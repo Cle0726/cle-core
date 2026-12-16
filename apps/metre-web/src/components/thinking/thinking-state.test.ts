@@ -189,3 +189,13 @@ describe("buildThinkingBlockView", () => {
     expect(view.expanded).toBe(false);
   });
 });
+
+it("keeps whole summary characters while reporting the original length", () => {
+  const prefix = "字".repeat(SUMMARY_MAX_CHARS - 1);
+  const raw = prefix + "🚀";
+  expect(truncateThinkingSummary(raw)).toEqual({
+    text: prefix, truncated: true, originalChars: raw.length,
+  });
+  const fits = prefix.slice(1) + "🚀";
+  expect(truncateThinkingSummary(fits + "!").text).toBe(fits);
+});
