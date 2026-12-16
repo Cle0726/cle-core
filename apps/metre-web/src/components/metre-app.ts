@@ -625,6 +625,7 @@ export class MetreApp extends LitElement {
   // Only a command staged by the picker is session-bound; ordinary typed drafts are untouched.
   private sessionThinkDraft: { text: string; revision: number } | null = null;
   private queueEditFocus: AbortController | null = null;
+  private newSessionFocusIntent: AbortController | null = null;
 
   @property({ attribute: false, noAccessor: true })
   get model(): MetreAppModel {
@@ -1156,6 +1157,8 @@ export class MetreApp extends LitElement {
     this.threadViewGeneration += 1;
     this.queueEditFocus?.abort();
     this.queueEditFocus = null;
+    this.newSessionFocusIntent?.abort();
+    this.newSessionFocusIntent = null;
     this.memoryEditorLive.dispose();
     this.ensembleBoardLive.dispose();
     this.scoreMemorySession = null;
@@ -1464,6 +1467,7 @@ export class MetreApp extends LitElement {
           }}
           @metre-topbar-notifications=${(event: Event) => this.toggleNotificationTray(event)}
           .unreadCount=${unreadNotificationCount({ items: this.model.notifications ?? [] })}
+          .notificationsExpanded=${this.activeOverlay === "notifications"}
         ></metre-topbar>
         <metre-sidebar-panel
           slot="sidebar"
@@ -1495,7 +1499,7 @@ export class MetreApp extends LitElement {
               type="button"
               class="sidebar-footer-all-sessions"
               aria-pressed=${this.activePaneMode === "sessions"}
-              @click=${() => this.toggleAllSessionsBoard()}
+              @click=${this.toggleAllSessionsBoard}
             >
               全部会话
             </button>
@@ -2141,11 +2145,14 @@ export class MetreApp extends LitElement {
   }
 
   private closeLivePane(event: Event): void {
-    const pane = this.activePaneMode === "workbench"
+    const mode = this.activePaneMode;
+    const pane = mode === "workbench"
       ? this.renderRoot.querySelector("metre-workbench-pane")
-      : this.activePaneMode === "diff"
+      : mode === "diff"
         ? this.renderRoot.querySelector("metre-diff-panel")
-        : null;
+        : mode === "sessions"
+          ? this.renderRoot.querySelector("metre-all-sessions-board")
+          : null;
     const opener = this.paneCloseOpener;
     this.paneCloseOpener = null;
     this.activePaneMode = null;
@@ -2157,12 +2164,13 @@ export class MetreApp extends LitElement {
     const origin = deepActiveElement(doc);
     const isUnfocused = (element: Element | null): boolean =>
       element === null || element === doc.body || element === doc.documentElement;
-    if (!isUnfocused(origin) && !pane.shadowRoot?.contains(origin)) {
+    if ((mode === "sessions" || !isUnfocused(origin)) && !pane.shadowRoot?.contains(origin)) {
       return;
     }
 
     const intent = new AbortController();
     const session = this.model.selectedKey;
+    const sessionsGeneration = mode === "sessions" ? this.threadViewGeneration : null;
     const stopOnFocusMove = () => {
       const focused = deepActiveElement(doc);
       if (focused !== origin && !isUnfocused(focused)) {
@@ -2184,6 +2192,8 @@ export class MetreApp extends LitElement {
           this.activePaneMode === null &&
           this.activeOverlay === null &&
           this.model.selectedKey === session &&
+          (sessionsGeneration === null ||
+            (sessionsGeneration === this.threadViewGeneration && !this.sidebarCollapsed)) &&
           isUnfocused(deepActiveElement(doc))
         ) {
           intent.abort();
@@ -2196,8 +2206,12 @@ export class MetreApp extends LitElement {
   /** Opens the all-sessions board (W9-W10-WIRE item ②'s sidebar-footer entry).
    * Re-selecting it while already open closes the workbench slot, matching
    * the topbar's own three-button toggle rule in `handleTopbarPaneSelect`. */
-  private toggleAllSessionsBoard(): void {
-    this.activePaneMode = this.activePaneMode === "sessions" ? null : "sessions";
+  private toggleAllSessionsBoard(event: MouseEvent): void {
+    const next = this.activePaneMode === "sessions" ? null : "sessions";
+    this.paneCloseOpener = next === "sessions" && event.currentTarget instanceof HTMLButtonElement
+      ? event.currentTarget
+      : null;
+    this.activePaneMode = next;
   }
 
   private resolveCompareModels(): readonly [
@@ -2364,6 +2378,72 @@ export class MetreApp extends LitElement {
     this.emitSessionJump(selection.key);
   }
 
+  private requestNewSessionFromKeyboard(): void {
+    this.newSessionFocusIntent?.abort();
+    const doc = this.ownerDocument;
+    const origin = this.shadowRoot?.activeElement;
+    const focusedBefore = deepActiveElement(doc);
+    const revision = this.queueSessionRevision;
+    const canFocusComposer = () => !this.model.locked && !this.model.lockStatus?.locked &&
+      !this.model.compareSendLocked && !writeGuard(this.connectionModel.status).disabled;
+    // Only transfer focus from a control in the disappearing thread, not a
+    // persistent control outside the stage (including the composer itself).
+    const intent = !this.scenarioSnapshot && this.model.selectedKey && origin?.closest(".live-stage--thread") &&
+      this.activeOverlay === null && canFocusComposer() ? new AbortController() : null;
+    this.newSessionFocusIntent = intent;
+    const isUnfocused = (element: Element | null): boolean =>
+      element === null || element === doc.body || element === doc.documentElement;
+    if (intent) {
+      const stopOnFocusMove = () => {
+        const focused = deepActiveElement(doc);
+        if (focused !== focusedBefore && !isUnfocused(focused)) {
+          intent.abort();
+        }
+      };
+      const options = { capture: true, signal: intent.signal };
+      this.renderRoot.addEventListener("focusin", stopOnFocusMove, options);
+      doc.addEventListener("focusin", stopOnFocusMove, options);
+    }
+
+    this.findController.close(false);
+    this.dispatchEvent(new CustomEvent("metre-new-session", { bubbles: true, composed: true }));
+    if (!intent) {
+      return;
+    }
+
+    // Give the host's selection a microtask, then check the rendered result.
+    // Do not retain an intention for a later, unrelated navigation.
+    void Promise.resolve()
+      .then(() => this.updateComplete)
+      .then(() => {
+        if (
+          intent.signal.aborted ||
+          this.newSessionFocusIntent !== intent ||
+          !this.isConnected ||
+          this.scenarioSnapshot !== null ||
+          origin?.isConnected ||
+          this.model.selectedKey !== null ||
+          this.queueSessionRevision !== revision + 1 ||
+          this.activeOverlay !== null ||
+          !canFocusComposer() ||
+          !isUnfocused(deepActiveElement(doc))
+        ) {
+          return;
+        }
+        const composer = this.shadowRoot?.querySelector<MetreComposerBar>("metre-composer-bar");
+        if (composer && !composer.disabled) {
+          intent.abort();
+          composer.focusInput();
+        }
+      })
+      .finally(() => {
+        intent.abort();
+        if (this.newSessionFocusIntent === intent) {
+          this.newSessionFocusIntent = null;
+        }
+      });
+  }
+
   private handleWorkspaceShortcut(action: ShortcutAction, event: ShortcutKeyEvent): boolean {
     const effect = resolveWorkspaceShortcut(action, event, {
       visibleSessionKeys: this.visibleSessionKeys(),
@@ -2380,8 +2460,7 @@ export class MetreApp extends LitElement {
         this.activeOverlay = toggleLiveOverlay(this.activeOverlay, "shortcuts-help");
         return true;
       case "new-session":
-        this.findController.close(false);
-        this.dispatchEvent(new CustomEvent("metre-new-session", { bubbles: true, composed: true }));
+        this.requestNewSessionFromKeyboard();
         return true;
       case "open-find-bar":
         this.findController.open();
