@@ -17,7 +17,6 @@ import {
   canDiscardBoth,
   canKeepSide,
   getSide,
-  nextFocusTarget,
   resolveDiscardBoth,
   resolveKeepSide,
   type CompareFocusTarget,
@@ -56,7 +55,7 @@ export class MetreCompare extends LitElement {
     resolution: null,
   };
 
-  @state() private focusedTarget: CompareFocusTarget = "a";
+  @state() private focusedTarget: CompareFocusTarget | null = null;
 
   static override styles = css`
     :host {
@@ -184,20 +183,44 @@ export class MetreCompare extends LitElement {
     this.emitResolution({ kind: "discard-both" });
   }
 
+  private enabledTargets(): CompareFocusTarget[] {
+    const [left, right] = this.model.sides;
+    const order: CompareFocusTarget[] = [left.id, right.id, "discard-both"];
+    return order.filter((target) =>
+      target === "discard-both" ? canDiscardBoth(this.model) : canKeepSide(this.model, target),
+    );
+  }
+
   private handleActionBarKeydown(event: KeyboardEvent): void {
-    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
       return;
     }
+    const enabled = this.enabledTargets();
+    if (enabled.length === 0) {
+      return;
+    }
+    const index = this.focusedTarget ? Math.max(0, enabled.indexOf(this.focusedTarget)) : 0;
+    let nextIndex: number;
+    switch (event.key) {
+      case "ArrowRight":
+        nextIndex = (index + 1) % enabled.length;
+        break;
+      case "ArrowLeft":
+        nextIndex = (index + enabled.length - 1) % enabled.length;
+        break;
+      case "Home":
+        nextIndex = 0;
+        break;
+      case "End":
+        nextIndex = enabled.length - 1;
+        break;
+      default:
+        return;
+    }
+    const next = enabled[nextIndex]!;
     event.preventDefault();
-    const direction = event.key === "ArrowRight" ? 1 : -1;
-    this.focusedTarget = nextFocusTarget(this.focusedTarget, direction);
-    this.updateComplete
-      .then(() => {
-        this.renderRoot.querySelector<HTMLButtonElement>(`[data-focus-target="${this.focusedTarget}"]`)?.focus();
-      })
-      .catch(() => {
-        // Focus restoration is best-effort; a missed frame is not fatal.
-      });
+    this.focusedTarget = next;
+    this.renderRoot.querySelector<HTMLButtonElement>(`[data-focus-target="${next}"]`)?.focus();
   }
 
   private renderColumn(side: CompareSideState): TemplateResult {
@@ -232,6 +255,8 @@ export class MetreCompare extends LitElement {
 
   override render(): TemplateResult {
     const [left, right] = this.model.sides;
+    const enabled = this.enabledTargets();
+    const tabStop = this.focusedTarget && enabled.includes(this.focusedTarget) ? this.focusedTarget : enabled[0];
     return html`
       <div class="board">${this.renderColumn(left)}${this.renderColumn(right)}</div>
       <div
@@ -242,19 +267,25 @@ export class MetreCompare extends LitElement {
       >
         <button
           type="button"
-          data-focus-target="a"
-          tabindex=${this.focusedTarget === "a" ? 0 : -1}
-          ?disabled=${!canKeepSide(this.model, "a")}
-          @click=${() => this.handleKeep("a")}
+          data-focus-target=${left.id}
+          tabindex=${tabStop === left.id ? 0 : -1}
+            @focus=${() => {
+              this.focusedTarget = left.id;
+            }}
+          ?disabled=${!enabled.includes(left.id)}
+          @click=${() => this.handleKeep(left.id)}
         >
           ${formatKeepSideLabel(left.label)}
         </button>
         <button
           type="button"
-          data-focus-target="b"
-          tabindex=${this.focusedTarget === "b" ? 0 : -1}
-          ?disabled=${!canKeepSide(this.model, "b")}
-          @click=${() => this.handleKeep("b")}
+          data-focus-target=${right.id}
+          tabindex=${tabStop === right.id ? 0 : -1}
+            @focus=${() => {
+              this.focusedTarget = right.id;
+            }}
+          ?disabled=${!enabled.includes(right.id)}
+          @click=${() => this.handleKeep(right.id)}
         >
           ${formatKeepSideLabel(right.label)}
         </button>
@@ -262,8 +293,11 @@ export class MetreCompare extends LitElement {
           type="button"
           class="discard"
           data-focus-target="discard-both"
-          tabindex=${this.focusedTarget === "discard-both" ? 0 : -1}
-          ?disabled=${!canDiscardBoth(this.model)}
+          tabindex=${tabStop === "discard-both" ? 0 : -1}
+            @focus=${() => {
+              this.focusedTarget = "discard-both";
+            }}
+          ?disabled=${!enabled.includes("discard-both")}
           @click=${() => this.handleDiscardBoth()}
         >
           都不留

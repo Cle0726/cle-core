@@ -25,7 +25,11 @@ export function sanitizeExportFilename(rawName: string, extension: string): stri
     .replace(/\s+/g, " ")
     .trim();
   const base = cleaned.length > 0 ? cleaned : FALLBACK_BASENAME;
-  const truncated = base.length > MAX_BASENAME_LENGTH ? base.slice(0, MAX_BASENAME_LENGTH).trim() : base;
+  // A supplementary character starting in the last slot needs two UTF-16 units.
+  const end = (base.codePointAt(MAX_BASENAME_LENGTH - 1) ?? 0) > 0xffff
+    ? MAX_BASENAME_LENGTH - 1
+    : MAX_BASENAME_LENGTH;
+  const truncated = base.slice(0, end).trim();
   const safeBase = truncated.length > 0 ? truncated : FALLBACK_BASENAME;
   const ext = extension.replace(/^\.+/, "");
   return `${safeBase}.${ext}`;

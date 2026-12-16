@@ -143,6 +143,34 @@ describe("metre-telemetry-bar mid watermark state", () => {
   });
 });
 
+describe("compaction warnings follow the displayed context window", () => {
+  it("clears a previous model's warning without losing the current session's usage", async () => {
+    const previousBudget = { window: 100_000, threshold: 90_000, triggerRatio: 0.9 };
+    const { el } = await mountBar({
+      context: contextCapacityOf(90_000, 100_000, { compactionBudget: previousBudget }),
+    });
+    expect(compactTrigger(el)).not.toBeNull();
+
+    // The model window changed before its new budget arrived.
+    for (const [used, percent, tier] of [[90_000, 45, "low"], [120_000, 60, "mid"]] as const) {
+      el.context = contextCapacityOf(used, 200_000, { approximate: true, compactionBudget: previousBudget });
+      await el.updateComplete;
+      const status = contextSegment(el)!;
+      expect(status.textContent).toContain(`${percent}% (约)`);
+      expect(status.classList.contains(`watermark-${tier}`)).toBe(true);
+      expect(status.title).not.toContain("90%");
+      expect(compactTrigger(el)).toBeNull();
+    }
+
+    el.context = contextCapacityOf(170_000, 200_000, {
+      compactionBudget: { window: 200_000, threshold: 180_000, triggerRatio: 0.9 },
+    });
+    await el.updateComplete;
+    expect(contextSegment(el)!.title).toContain("90%");
+    expect(compactTrigger(el)).not.toBeNull();
+  });
+});
+
 describe("metre-telemetry-bar high watermark (near auto-compaction) state", () => {
   it("shows the danger watermark class and a compaction trigger button", async () => {
     const { el } = await mountBar({ context: highCapacity() });
@@ -150,6 +178,22 @@ describe("metre-telemetry-bar high watermark (near auto-compaction) state", () =
     const segment = contextSegment(el)!;
     expect(segment.classList.contains("watermark-high")).toBe(true);
     expect(compactTrigger(el)).not.toBeNull();
+  });
+
+  it.each([null, lowCapacity(), midCapacity()])("ignores stale compaction clicks for %o", async (next) => {
+    const { el } = await mountBar({ context: highCapacity() });
+    const handler = vi.fn();
+    el.addEventListener(MetreTelemetryCompactEvent.eventType, handler);
+    el.context = next;
+    compactTrigger(el)!.click();
+    expect(handler).not.toHaveBeenCalled();
+    await el.updateComplete;
+    expect(compactTrigger(el)).toBeNull();
+
+    el.context = highCapacity();
+    await el.updateComplete;
+    compactTrigger(el)!.click();
+    expect(handler).toHaveBeenCalledOnce();
   });
 
   it("dispatches a bubbling, composed metre-telemetry-compact event when the trigger is clicked", async () => {

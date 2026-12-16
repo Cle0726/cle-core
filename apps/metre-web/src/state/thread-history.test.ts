@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { createThreadEventStore } from "../../../../src/gateway/thread-events.js";
 import type { ChatHistoryMessage } from "../transport/chat-history-client.js";
 import { projectTurnItems, type ThreadTurnItem } from "./thread-store.js";
 import {
@@ -79,6 +80,49 @@ describe("mergeThreadTimeline: old session history + live event stream", () => {
       "tool_call:",
       "assistant_message:第二答",
     ]);
+  });
+
+  it("retains both accepted same-text sends when replay no longer contains the first one", () => {
+    const store = createThreadEventStore();
+    const text = "继续";
+    const accept = (runId: string, at: number) =>
+      store.append(
+        THREAD_ID, "user_message", { role: "user", text, messageId: `${runId}:user` },
+        { commandId: runId, at },
+      );
+    accept("first", 1000);
+    for (let i = 0; i < 128; i++) {
+      store.append(THREAD_ID, "fixture.tick", null, { at: 2000 + i });
+    }
+    const last = accept("second", 3000);
+    const replay = store.replayAfter(THREAD_ID).events;
+    expect(replay).toHaveLength(128);
+    expect(replay[0]?.sequence).toBe(3);
+    const liveItems = projectTurnItems(replay);
+    const history = [historyMsg({ role: "user", text, timestamp: 1000, idempotencyKey: "first:user" })];
+    const timeline = mergeThreadTimeline({ threadId: THREAD_ID, history, liveItems, optimistic: [] });
+    const userRows = timeline.filter((item) => item.type === "event" && item.kind === "user_message");
+    expect(userRows.map((item) => [item.sequence, itemSummary(item)])).toEqual([
+      [0, "user_message:继续"],
+      [last.sequence, "user_message:继续"],
+    ]);
+    expect(timeline.slice(1)).toEqual(liveItems);
+  });
+
+  it.each([
+    ["same canonical send", { idempotencyKey: "current:user" }, "current", "current:user"],
+    ["only an unrelated history message ID", { messageId: "server:user" }, "current", "current:user"],
+    ["no historical identity", {}, "current", "current:user"],
+    ["no identifiers", {}, undefined, undefined],
+    ["an uncorroborated live message ID", { idempotencyKey: "older:user" }, undefined, "current:user"],
+    ["an ordinary live message ID", { idempotencyKey: "older:user" }, "current", "server-generated"],
+    ["an ordinary history idempotency key", { idempotencyKey: "legacy" }, "current", "current:user"],
+  ] as const)("preserves deduplication with %s", (_name, historyIds, commandId, messageId) => {
+    const history = [historyMsg({ role: "user", text: "继续", timestamp: 1000, ...historyIds })];
+    const liveItems = liveItemsFrom([
+      { kind: "user_message", at: 1100, commandId, payload: { role: "user", text: "继续", messageId } },
+    ]);
+    expect(mergeThreadTimeline({ threadId: THREAD_ID, history, liveItems, optimistic: [] })).toEqual(liveItems);
   });
 
   it("interleaves history user messages between live assistant replies when K1 user_message is absent", () => {
@@ -268,5 +312,131 @@ describe("mergeThreadTimeline: optimistic user echo (with and without K1 user_me
       "assistant_message:段1",
       "user_message:继续:opt",
     ]);
+  });
+
+  it("keeps a keyed pending echo after replay until the same send is actually accepted", () => {
+    const text = "继续";
+    const state = new ThreadHistoryState({ now: () => 10_000 });
+    const history = historyMsg({ role: "user", text, timestamp: 3000, idempotencyKey: "A:user" });
+    const live = (run: string, sequence: number) => ({
+      sequence, at: 5000 + sequence, kind: "user_message", commandId: run,
+      payload: { role: "user", text, messageId: `${run}:user` },
+    });
+    const b = live("B", 130);
+    const c = live("C", 131);
+    state.setHistory(THREAD_ID, [history]);
+    state.addOptimisticUserMessage(THREAD_ID, text, { idempotencyKey: "C", afterSequence: 130 });
+    const before = liveItemsFrom([b]);
+    state.pruneConfirmed(THREAD_ID, before);
+    expect(state.project(THREAD_ID, before).map((row) => [row.id, itemSummary(row)])).toEqual([
+      ["hist-user-0-0", "user_message:继续"],
+      ["ev-130", "user_message:继续"],
+      [expect.stringMatching(/^opt-/), "user_message:继续:opt"],
+    ]);
+    const accepted = liveItemsFrom([b, c]);
+    state.pruneConfirmed(THREAD_ID, accepted);
+    expect(state.project(THREAD_ID, accepted).map((row) => row.id)).toEqual([
+      "hist-user-0-0", "ev-130", "ev-131",
+    ]);
+  });
+
+  it("does not confuse an older canonical message ID with another pending send's raw key", () => {
+    const state = new ThreadHistoryState({ now: () => 3000 });
+    const accepted = liveItemsFrom([{
+      sequence: 1, kind: "user_message", commandId: "A", payload: { role: "user", text: "继续", messageId: "A:user" },
+    }]);
+    state.addOptimisticUserMessage(THREAD_ID, "继续", { idempotencyKey: "A:user", afterSequence: 1 });
+    state.pruneConfirmed(THREAD_ID, accepted);
+    expect(state.project(THREAD_ID, accepted).map(itemSummary)).toEqual(["user_message:继续", "user_message:继续:opt"]);
+  });
+
+  it("uses the canonical transcript send key for confirmation, not its text or an incidental server ID", () => {
+    const state = new ThreadHistoryState({ now: () => 30_000 });
+    state.addOptimisticUserMessage(THREAD_ID, "继续", { idempotencyKey: "C", afterSequence: 0 });
+    state.setHistory(THREAD_ID, [historyMsg({
+      role: "user", text: "继续", messageId: "C", idempotencyKey: "A:user", timestamp: 29_000,
+    })]);
+    state.pruneConfirmed(THREAD_ID, []);
+    expect(state.project(THREAD_ID, []).map(itemSummary)).toEqual(["user_message:继续", "user_message:继续:opt"]);
+    state.setHistory(THREAD_ID, [historyMsg({
+      role: "user", text: "confirmed alternate transcript content", idempotencyKey: "C:user",
+    })]);
+    state.pruneConfirmed(THREAD_ID, []);
+    expect(state.project(THREAD_ID, []).map(itemSummary)).toEqual(["user_message:confirmed alternate transcript content"]);
+  });
+
+  it.each([{}, { messageId: "server:user" }, { idempotencyKey: "legacy" }])(
+    "keeps the history-only fallback for receipts without a canonical send identity (%j)",
+    (ids) => {
+      const state = new ThreadHistoryState({ now: () => 10_000 });
+      state.setHistory(THREAD_ID, [historyMsg({ role: "user", text: "继续", timestamp: 3000, ...ids })]);
+      state.addOptimisticUserMessage(THREAD_ID, "继续", { idempotencyKey: "C", afterSequence: 0 });
+      state.pruneConfirmed(THREAD_ID, []);
+      expect(state.project(THREAD_ID, []).map(itemSummary)).toEqual(["user_message:继续"]);
+    },
+  );
+
+  it("keeps an own pending echo when another view's keyed same-text send is confirmed", () => {
+    const active = new ThreadHistoryState({ now: () => 100_000 });
+    const passive = new ThreadHistoryState();
+    const text = "继续";
+    active.addOptimisticUserMessage(THREAD_ID, text, {
+      idempotencyKey: "active-run",
+      afterSequence: 0,
+    });
+    const acceptedElsewhere = {
+      sequence: 1,
+      kind: "user_message",
+      commandId: "other-run",
+      payload: { role: "user", text, messageId: "other-run:user" },
+    };
+    const otherRows = liveItemsFrom([acceptedElsewhere]);
+    active.pruneConfirmed(THREAD_ID, otherRows);
+    expect(active.project(THREAD_ID, otherRows).map(itemSummary)).toEqual([
+      "user_message:继续:opt",
+      "user_message:继续",
+    ]);
+    expect(passive.project(THREAD_ID, otherRows).map(itemSummary)).toEqual(["user_message:继续"]);
+
+    const acceptedLocally = {
+      ...acceptedElsewhere,
+      sequence: 2,
+      commandId: "active-run",
+      payload: { role: "user", text, messageId: "active-run:user" },
+    };
+    const fullHistory = [
+      historyMsg({ role: "user", text, messageId: "other-run:user" }),
+      historyMsg({ role: "user", text, messageId: "active-run:user" }),
+    ];
+    const settled = liveItemsFrom([acceptedElsewhere, acceptedLocally]);
+    active.pruneConfirmed(THREAD_ID, settled);
+    // The own live row confirms before either transcript refreshes.
+    expect(active.project(THREAD_ID, settled)).toEqual(settled);
+    active.setHistory(THREAD_ID, fullHistory);
+    passive.setHistory(THREAD_ID, fullHistory);
+    const activeRows = active.project(THREAD_ID, settled);
+    expect(activeRows).toEqual(
+      passive.project(THREAD_ID, liveItemsFrom([acceptedLocally, acceptedElsewhere, acceptedLocally])),
+    );
+    expect(activeRows.map((row) => [row.id, itemSummary(row)])).toEqual([
+      ["ev-1", "user_message:继续"],
+      ["ev-2", "user_message:继续"],
+    ]);
+
+    // A server message ID or a generic event's command ID alone is not
+    // evidence that legacy input came from an explicitly different sender.
+    for (const legacyRow of [
+      { ...acceptedElsewhere, commandId: undefined },
+      { ...acceptedElsewhere, kind: "message.created" },
+    ]) {
+      const legacy = new ThreadHistoryState();
+      legacy.addOptimisticUserMessage(THREAD_ID, text, {
+        idempotencyKey: "legacy-local",
+        afterSequence: 0,
+      });
+      const rows = liveItemsFrom([legacyRow]);
+      legacy.pruneConfirmed(THREAD_ID, rows);
+      expect(legacy.project(THREAD_ID, rows)).toEqual(rows);
+    }
   });
 });

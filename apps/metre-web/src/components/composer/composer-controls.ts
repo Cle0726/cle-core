@@ -118,7 +118,7 @@ export function composerEscAction(state: EscState, now: number): EscAction {
   if (state.runState === "running") {
     return { kind: "stop" };
   }
-  if (state.armedAt !== null && now - state.armedAt <= DOUBLE_ESC_CLEAR_WINDOW_MS) {
+  if (state.armedAt !== null && now >= state.armedAt && now - state.armedAt <= DOUBLE_ESC_CLEAR_WINDOW_MS) {
     return { kind: "clear" };
   }
   return { kind: "arm", armedAt: now };

@@ -164,3 +164,13 @@ describe("handleMemoryEditKeydown", () => {
     expect(outcome).toEqual({ handled: false });
   });
 });
+
+it("keeps whole characters at the edit limit when loading and saving a draft", () => {
+  const prefix = "字".repeat(MAX_MEMORY_TEXT_LENGTH - 1);
+  const text = prefix + "𠮷";
+  expect(startMemoryEdit({ ...ITEM, text }).draft).toBe(prefix);
+  const editing = startMemoryEdit(ITEM);
+  expect(commitMemoryEdit(updateMemoryDraft(editing, text))).toMatchObject({ ok: true, text: prefix });
+  const fits = prefix.slice(1) + "𠮷";
+  expect(updateMemoryDraft(editing, fits + "!").draft).toBe(fits);
+});

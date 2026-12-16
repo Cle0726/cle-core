@@ -219,7 +219,8 @@ export class MetreExportDialog extends LitElement {
     // Native <dialog> fires a cancel event for Escape once shown via showModal(); jsdom
     // (no showModal) never reaches that path, so handle Escape directly here too -- both
     // routes converge on the same requestClose().
-    if (event.key === "Escape") {
+    if (event.key === "Escape" && !event.defaultPrevented) {
+      event.stopPropagation();
       event.preventDefault();
       this.requestClose();
     }

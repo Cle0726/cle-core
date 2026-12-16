@@ -42,6 +42,7 @@
 
 import { LitElement, css, html, nothing, type PropertyValues, type TemplateResult } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
+import { repeat } from "lit/directives/repeat.js";
 import { unsafeSVG } from "lit/directives/unsafe-svg.js";
 
 /** Lifecycle mark for a single voice, mirroring the gateway projection's `VoiceMark`. */
@@ -202,7 +203,26 @@ export class MetreEnsembleBoard extends LitElement {
   @property({ attribute: false }) model: EnsembleBoardModel = EMPTY_MODEL;
 
   @state() private pendingOnly = false;
-  @state() private focusedIndex = 0;
+  @state() private focusedThreadId: string | null = null;
+
+  protected override update(changedProperties: PropertyValues<this>): void {
+    const root = this.shadowRoot;
+    const active = changedProperties.has("model") ? root?.activeElement : null;
+    const focusedVoiceControl =
+      active instanceof HTMLElement && active.closest(".voice-item") ? active : null;
+
+    super.update(changedProperties);
+
+    // Moving a keyed row can blur its focused control even though Lit keeps the node.
+    // Restore only that same retained control, and never override focus moved elsewhere.
+    if (
+      focusedVoiceControl &&
+      root?.contains(focusedVoiceControl) &&
+      this.ownerDocument.activeElement === this.ownerDocument.body
+    ) {
+      focusedVoiceControl.focus({ preventScroll: true });
+    }
+  }
 
   static override styles = css`
     :host {
@@ -533,15 +553,8 @@ export class MetreEnsembleBoard extends LitElement {
     }
   `;
 
-  protected override updated(_changed: PropertyValues<this>): void {
-    // Cheap and side-effect free: re-clamp the focus index on every update so it
-    // never points past the end of whatever list (model.voices or the pending-only
-    // filter) is currently visible.
-    const length = this.visibleVoices().length;
-    if (this.focusedIndex > length - 1) {
-      this.focusedIndex = Math.max(length - 1, 0);
-    }
-  }
+  @property({ type: Boolean, attribute: false })
+  useLiveDetails = false;
 
   override render(): TemplateResult {
     const model = this.model;
@@ -550,11 +563,11 @@ export class MetreEnsembleBoard extends LitElement {
         ${this.renderHead()}
         ${this.renderStatCard(model)}
         <div class="sections">
-          ${this.renderProgrammeCard()}
+          ${this.useLiveDetails ? nothing : this.renderProgrammeCard()}
           ${this.renderPartsCard(model)}
-          ${this.renderCuesCard(model)}
-          ${this.renderBarsCard()}
-          ${this.renderRevisionsCard()}
+          ${this.useLiveDetails
+            ? html`<slot name="live-details"></slot>`
+            : html`${this.renderCuesCard(model)}${this.renderBarsCard()}${this.renderRevisionsCard()}`}
         </div>
       </div>
     `;
@@ -568,7 +581,9 @@ export class MetreEnsembleBoard extends LitElement {
           <h2 class="board-title">总谱</h2>
         </div>
         <div class="board-head__actions">
-          <button type="button" class="action-btn action-btn--pause" @click=${this.handlePause}>
+          ${this.useLiveDetails
+            ? nothing
+            : html`<button type="button" class="action-btn action-btn--pause" @click=${this.handlePause}>
             暂停分谱
           </button>
           <button type="button" class="action-btn action-btn--stop" @click=${this.handleStopAll}>
@@ -582,7 +597,7 @@ export class MetreEnsembleBoard extends LitElement {
             @click=${this.handleRefresh}
           >
             ${unsafeSVG(REFRESH_ICON_SVG)}
-          </button>
+          </button>`}
           <button
             type="button"
             class="icon-btn close-btn"
@@ -635,7 +650,7 @@ export class MetreEnsembleBoard extends LitElement {
       <div class="board-card__head">
         ${unsafeSVG(sectionIconSvg(icon))}
         <h3 class="board-card__title">${title}</h3>
-        <span class="board-card__en" aria-hidden="true">${en}</span>
+        ${this.useLiveDetails ? nothing : html`<span class="board-card__en" aria-hidden="true">${en}</span>`}
       </div>
     `;
   }
@@ -682,23 +697,32 @@ export class MetreEnsembleBoard extends LitElement {
       const message = this.pendingOnly ? "没有待答事项" : "当前没有活跃声部";
       return html`<div class="empty-state">${message}</div>`;
     }
+    const selectedId = visible.find((voice) => voice.threadId === this.focusedThreadId)?.threadId
+      ?? visible[0]!.threadId;
     return html`
       <div class="voice-list" role="listbox" aria-label="会话声部列表" @keydown=${this.handleKeydown}>
-        ${visible.map((voice, index) => this.renderVoice(voice, index))}
+        ${repeat(
+          visible,
+          (voice) => voice.threadId,
+          (voice) => this.renderVoice(voice, voice.threadId === selectedId),
+        )}
       </div>
     `;
   }
 
-  private renderVoice(voice: EnsembleVoiceView, index: number): TemplateResult {
+  private renderVoice(voice: EnsembleVoiceView, selected: boolean): TemplateResult {
     const nested = voice.parentThreadId !== null;
     const dotClass = isQuiet(voice) ? "dot--quiet" : MARK_DOT_CLASS[voice.mark];
     return html`
       <div
         class=${`voice-item${nested ? " nested" : ""}`}
         role="option"
-        aria-selected=${index === this.focusedIndex ? "true" : "false"}
-        tabindex=${index === this.focusedIndex ? "0" : "-1"}
+        aria-selected=${selected ? "true" : "false"}
+        tabindex=${selected ? "0" : "-1"}
         data-thread-id=${voice.threadId}
+        @focusin=${() => {
+          this.focusedThreadId = voice.threadId;
+        }}
         @click=${() => this.selectThread(voice.threadId)}
       >
         ${nested ? html`<span class="nested-marker">↳</span>` : nothing}
@@ -763,7 +787,7 @@ export class MetreEnsembleBoard extends LitElement {
 
   private togglePendingOnly(): void {
     this.pendingOnly = !this.pendingOnly;
-    this.focusedIndex = 0;
+    this.focusedThreadId = null;
   }
 
   private handleRefresh(): void {
@@ -804,35 +828,50 @@ export class MetreEnsembleBoard extends LitElement {
   }
 
   private handleKeydown(event: KeyboardEvent): void {
+    if (event.key !== "ArrowDown" && event.key !== "ArrowUp" && event.key !== "Enter") {
+      return;
+    }
     const visible = this.visibleVoices();
     if (visible.length === 0) {
       return;
     }
-    if (event.key === "ArrowDown") {
+    const targetRow = event.target instanceof Element
+      ? event.target.closest<HTMLElement>(".voice-item")
+      : null;
+    const threadId = targetRow?.dataset.threadId ?? this.focusedThreadId;
+    const found = visible.findIndex((voice) => voice.threadId === threadId);
+    // A snapshot may remove the focused voice before Lit has detached its row.
+    if (targetRow && found === -1) {
       event.preventDefault();
-      this.focusedIndex = Math.min(this.focusedIndex + 1, visible.length - 1);
-      this.focusItem(this.focusedIndex);
       return;
     }
-    if (event.key === "ArrowUp") {
+    const current = Math.max(0, found);
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
-      this.focusedIndex = Math.max(this.focusedIndex - 1, 0);
-      this.focusItem(this.focusedIndex);
+      const index = event.key === "ArrowDown"
+        ? Math.min(current + 1, visible.length - 1)
+        : Math.max(current - 1, 0);
+      this.focusItem(visible[index]!.threadId);
       return;
     }
     if (event.key === "Enter") {
+      // The pending-action button handles Enter through its native click.
+      if (event.target instanceof HTMLButtonElement) {
+        return;
+      }
       event.preventDefault();
-      const voice = visible[this.focusedIndex];
+      const voice = visible[current];
       if (voice) {
         this.selectThread(voice.threadId);
       }
     }
   }
 
-  private focusItem(index: number): void {
+  private focusItem(threadId: string): void {
+    this.focusedThreadId = threadId;
     void this.updateComplete.then(() => {
-      const items = this.shadowRoot?.querySelectorAll<HTMLElement>(".voice-item");
-      items?.[index]?.focus();
+      const rows = this.renderRoot.querySelectorAll<HTMLElement>(".voice-item");
+      Array.from(rows).find((row) => row.dataset.threadId === threadId)?.focus();
     });
   }
 }

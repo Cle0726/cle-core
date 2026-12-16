@@ -15,6 +15,7 @@
 
 import { LitElement, css, html, nothing, type PropertyValues, type TemplateResult } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
+import { isImeEvent } from "../../a11y/shortcut-router.js";
 import {
   MAX_DRAFT_STASH,
   clipDraft,
@@ -243,11 +244,17 @@ export class MetreDraftStash extends LitElement {
     this.hidden = !this.sessionKey;
   }
 
+  override connectedCallback(): void {
+    super.connectedCallback();
+    if (this.open) {
+      this.addDocumentListeners();
+    }
+  }
+
   override updated(changed: PropertyValues<this>): void {
     if (changed.has("open")) {
-      if (this.open) {
-        document.addEventListener("click", this.handleDocumentClick, true);
-        document.addEventListener("keydown", this.handleDocumentKeydown, true);
+      if (this.open && this.isConnected) {
+        this.addDocumentListeners();
       } else {
         this.removeDocumentListeners();
       }
@@ -437,16 +444,27 @@ export class MetreDraftStash extends LitElement {
   };
 
   private readonly handleDocumentKeydown = (event: KeyboardEvent): void => {
-    if (event.key === "Escape") {
+    // The stash is non-modal. A user can Tab back to the composer and open
+    // its slash menu; Escape then belongs to that control, not this dialog.
+    if (event.key !== "Escape" || isImeEvent(event)) {
+      return;
+    }
+    const ownsKey = event.composedPath().includes(this) || this.shadowRoot?.activeElement != null;
+    if (ownsKey) {
       event.preventDefault();
       event.stopPropagation();
       this.closeMenu(true);
     }
   };
 
+  private addDocumentListeners(): void {
+    this.ownerDocument.addEventListener("click", this.handleDocumentClick, true);
+    this.ownerDocument.addEventListener("keydown", this.handleDocumentKeydown, true);
+  }
+
   private removeDocumentListeners(): void {
-    document.removeEventListener("click", this.handleDocumentClick, true);
-    document.removeEventListener("keydown", this.handleDocumentKeydown, true);
+    this.ownerDocument.removeEventListener("click", this.handleDocumentClick, true);
+    this.ownerDocument.removeEventListener("keydown", this.handleDocumentKeydown, true);
   }
 }
 

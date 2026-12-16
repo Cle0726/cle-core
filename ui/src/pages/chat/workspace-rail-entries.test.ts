@@ -1,6 +1,14 @@
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { render } from "lit";
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  PARTY_ENTRY_ARIA_LABEL,
+  PARTY_ENTRY_HREF,
+  PARTY_ENTRY_ID,
+  PARTY_ENTRY_LABEL_TEXT,
+  PARTY_ENTRY_TITLE,
   ROUNDTABLE_ENTRY_ARIA_LABEL,
   ROUNDTABLE_ENTRY_HREF,
   ROUNDTABLE_ENTRY_ID,
@@ -12,8 +20,11 @@ import {
   type SessionWorkspaceProps,
 } from "./components/chat-session-workspace.ts";
 import {
+  PARTY_ENTRY_ASSET,
+  PARTY_ENTRY_STYLE_ID,
   ROUNDTABLE_ENTRY_ASSET,
   ROUNDTABLE_ENTRY_STYLE_ID,
+  bindWorkspaceRailEntriesModeSync,
   syncWorkspaceRailEntries,
   workspaceRailAssetPath,
 } from "./workspace-rail-entries.ts";
@@ -47,10 +58,80 @@ function addRail(): HTMLElement {
 
 const flush = () => Promise.resolve();
 
+const unbinders: Array<() => void> = [];
+
+function bindModeSync(): () => void {
+  const unbind = bindWorkspaceRailEntriesModeSync();
+  unbinders.push(unbind);
+  return unbind;
+}
+
+function switchMode(mode: "metre" | "chat"): void {
+  // Same order as the mode switcher: attribute first, then the window event.
+  if (mode === "metre") {
+    document.documentElement.setAttribute("data-laolao-mode", "metre");
+  } else {
+    document.documentElement.removeAttribute("data-laolao-mode");
+  }
+  window.dispatchEvent(new CustomEvent("laolao:modechange", { detail: { mode } }));
+}
+
 afterEach(() => {
+  for (const unbind of unbinders.splice(0)) {
+    unbind();
+  }
   document.body.innerHTML = "";
   document.getElementById(ROUNDTABLE_ENTRY_STYLE_ID)?.remove();
+  document.getElementById(PARTY_ENTRY_STYLE_ID)?.remove();
   document.documentElement.removeAttribute("data-laolao-mode");
+});
+
+describe("party entry wiring", () => {
+  it("mounts 派对空间 with the legacy text, href and avatar", () => {
+    const rail = addRail();
+
+    syncWorkspaceRailEntries();
+
+    const link = document.getElementById(PARTY_ENTRY_ID) as HTMLAnchorElement;
+    expect(link.parentElement).toBe(rail);
+    expect(link.href).toBe(PARTY_ENTRY_HREF);
+    expect(link.title).toBe(PARTY_ENTRY_TITLE);
+    expect(link.getAttribute("aria-label")).toBe(PARTY_ENTRY_ARIA_LABEL);
+    expect(link.querySelector("span")?.textContent).toBe(PARTY_ENTRY_LABEL_TEXT);
+    expect(link.querySelector("img")?.getAttribute("src")).toBe("/laolao-party-avatar-v1.png");
+    expect(workspaceRailAssetPath(PARTY_ENTRY_ASSET, "/openclaw/chat")).toBe(
+      "/openclaw/laolao-party-avatar-v1.png",
+    );
+  });
+
+  it("keeps the legacy load order: 派对空间 then 灵感圆桌 at the end of the rail", () => {
+    const rail = addRail();
+    rail.append(document.createElement("button"));
+
+    syncWorkspaceRailEntries();
+    syncWorkspaceRailEntries();
+
+    const ids = [...rail.children].map((node) => node.id);
+    expect(ids.slice(-2)).toEqual([PARTY_ENTRY_ID, ROUNDTABLE_ENTRY_ID]);
+    expect(document.querySelectorAll(`#${PARTY_ENTRY_STYLE_ID}`)).toHaveLength(1);
+    expect(document.getElementById(PARTY_ENTRY_STYLE_ID)?.textContent).toContain(
+      `#${PARTY_ENTRY_ID}`,
+    );
+  });
+
+  it("removes the party link without a rail and skips it in Metre", () => {
+    const rail = addRail();
+    syncWorkspaceRailEntries();
+    document.body.append(document.getElementById(PARTY_ENTRY_ID) as HTMLElement);
+    rail.remove();
+    syncWorkspaceRailEntries();
+    expect(document.getElementById(PARTY_ENTRY_ID)).toBeNull();
+
+    document.documentElement.setAttribute("data-laolao-mode", "metre");
+    addRail();
+    syncWorkspaceRailEntries();
+    expect(document.getElementById(PARTY_ENTRY_ID)).toBeNull();
+  });
 });
 
 describe("workspaceRailAssetPath", () => {
@@ -134,6 +215,34 @@ describe("syncWorkspaceRailEntries", () => {
     expect(document.getElementById(ROUNDTABLE_ENTRY_ID)).toBeNull();
     expect(document.getElementById(ROUNDTABLE_ENTRY_STYLE_ID)).toBeNull();
   });
+
+  it("detaches links mounted before Metre and mounts fresh nodes on return", () => {
+    const rail = addRail();
+    syncWorkspaceRailEntries();
+    const party = document.getElementById(PARTY_ENTRY_ID);
+    const roundtable = document.getElementById(ROUNDTABLE_ENTRY_ID);
+    expect(party?.isConnected).toBe(true);
+    expect(roundtable?.isConnected).toBe(true);
+
+    document.documentElement.setAttribute("data-laolao-mode", "metre");
+    syncWorkspaceRailEntries();
+
+    expect(document.getElementById(PARTY_ENTRY_ID)).toBeNull();
+    expect(document.getElementById(ROUNDTABLE_ENTRY_ID)).toBeNull();
+    expect(party?.isConnected).toBe(false);
+    expect(roundtable?.isConnected).toBe(false);
+    expect(rail.querySelector(`#${PARTY_ENTRY_ID}`)).toBeNull();
+    expect(rail.querySelector(`#${ROUNDTABLE_ENTRY_ID}`)).toBeNull();
+
+    document.documentElement.removeAttribute("data-laolao-mode");
+    syncWorkspaceRailEntries();
+
+    const next = document.getElementById(PARTY_ENTRY_ID);
+    expect(next).not.toBeNull();
+    expect(next).not.toBe(party);
+    expect(next?.parentElement).toBe(rail);
+    expect(document.getElementById(ROUNDTABLE_ENTRY_ID)).not.toBe(roundtable);
+  });
 });
 
 describe("renderSessionWorkspaceRail roundtable wiring", () => {
@@ -171,5 +280,86 @@ describe("renderSessionWorkspaceRail roundtable wiring", () => {
     render(renderSessionWorkspaceRail(undefined), host);
     await flush();
     expect(document.getElementById(ROUNDTABLE_ENTRY_ID)).toBeNull();
+  });
+});
+
+describe("modechange lifecycle on a fixed rail", () => {
+  it("detaches both old links into Metre and mounts two fresh nodes in order on the way back, without a manual sync", async () => {
+    const host = document.createElement("div");
+    document.body.append(host);
+    render(renderSessionWorkspaceRail(workspaceProps(true)), host);
+    await flush();
+    const rail = host.querySelector(".chat-workspace-rail") as HTMLElement;
+    const party = document.getElementById(PARTY_ENTRY_ID) as HTMLElement;
+    const roundtable = document.getElementById(ROUNDTABLE_ENTRY_ID) as HTMLElement;
+    expect(party.parentElement).toBe(rail);
+    expect(roundtable.parentElement).toBe(rail);
+
+    // From here on the rail is never re-rendered and sync is never called by
+    // hand: only the real window listener installed by the pane lifecycle.
+    bindModeSync();
+
+    switchMode("metre");
+    await flush();
+
+    expect(party.isConnected).toBe(false);
+    expect(roundtable.isConnected).toBe(false);
+    expect(document.getElementById(PARTY_ENTRY_ID)).toBeNull();
+    expect(document.getElementById(ROUNDTABLE_ENTRY_ID)).toBeNull();
+    expect(rail.querySelector(`#${PARTY_ENTRY_ID}`)).toBeNull();
+    expect(rail.querySelector(`#${ROUNDTABLE_ENTRY_ID}`)).toBeNull();
+
+    switchMode("chat");
+    await flush();
+
+    const nextParty = document.getElementById(PARTY_ENTRY_ID) as HTMLElement;
+    const nextRoundtable = document.getElementById(ROUNDTABLE_ENTRY_ID) as HTMLElement;
+    expect(nextParty).not.toBeNull();
+    expect(nextRoundtable).not.toBeNull();
+    expect(nextParty).not.toBe(party);
+    expect(nextRoundtable).not.toBe(roundtable);
+    expect(nextParty.parentElement).toBe(rail);
+    expect(nextRoundtable.parentElement).toBe(rail);
+    expect(document.querySelectorAll(`#${PARTY_ENTRY_ID}`)).toHaveLength(1);
+    expect(document.querySelectorAll(`#${ROUNDTABLE_ENTRY_ID}`)).toHaveLength(1);
+    expect(nextParty.querySelector("span")?.textContent).toBe(PARTY_ENTRY_LABEL_TEXT);
+    expect(nextRoundtable.querySelector("span")?.textContent).toBe(ROUNDTABLE_ENTRY_LABEL_TEXT);
+    expect(nextRoundtable.href).toBe(ROUNDTABLE_ENTRY_HREF);
+    expect([...rail.children].map((node) => node.id).slice(-2)).toEqual([
+      PARTY_ENTRY_ID,
+      ROUNDTABLE_ENTRY_ID,
+    ]);
+  });
+
+  it("stops following mode switches after the pane unbinds", async () => {
+    const host = document.createElement("div");
+    document.body.append(host);
+    render(renderSessionWorkspaceRail(workspaceProps(true)), host);
+    await flush();
+    const party = document.getElementById(PARTY_ENTRY_ID) as HTMLElement;
+    const roundtable = document.getElementById(ROUNDTABLE_ENTRY_ID) as HTMLElement;
+
+    const unbind = bindModeSync();
+    unbind();
+
+    switchMode("metre");
+    await flush();
+
+    expect(party.isConnected).toBe(true);
+    expect(roundtable.isConnected).toBe(true);
+  });
+});
+
+describe("chat pane wiring", () => {
+  it("binds the mode sync from the pane lifecycle and unbinds it on cleanup", () => {
+    const source = readFileSync(
+      resolve(dirname(fileURLToPath(import.meta.url)), "chat-pane.ts"),
+      "utf8",
+    );
+    expect(source).toContain(
+      'import { bindWorkspaceRailEntriesModeSync } from "./workspace-rail-entries.ts";',
+    );
+    expect(source).toContain("bindWorkspaceRailEntriesModeSync()");
+    expect(source).toContain("unbindRailEntriesModeSync()");
   });
 });

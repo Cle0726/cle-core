@@ -9,6 +9,7 @@
 
 import { LitElement, css, html, nothing, svg, type TemplateResult } from "lit";
 import { customElement, property, query, state } from "lit/decorators.js";
+import { repeat } from "lit/directives/repeat.js";
 import type { FocusManager } from "../../a11y/focus-manager.js";
 import { EngineMenuController } from "./engine-menu-controller.js";
 import { describeEngineRow, type EngineMenuRow } from "./engine-menu-row.js";
@@ -19,7 +20,7 @@ const CARET = svg`<svg class="caret" viewBox="0 0 10 10" aria-hidden="true"><pat
 // Small metronome mark in front of the model name (baseline model chip).
 const ENGINE_LOGO = svg`<svg class="logo" viewBox="0 0 16 16" aria-hidden="true"><path d="M5.2 14h5.6L9.4 2.5H6.6z"/><path d="M8 11.5l3.2-6.2"/></svg>`;
 
-const TRIGGER_ANCHOR_KEY = "engine-menu-trigger";
+type TriggerKind = "engine" | "model";
 
 /** Fired when the user picks an engine. `detail.state` is the new menu state. */
 export class EngineSelectEvent extends CustomEvent<{ engineId: string; state: EngineMenuState }> {
@@ -51,6 +52,8 @@ export class MetreEngineMenu extends LitElement {
   @state() private menuOpen = false;
 
   @query(".trigger") private triggerEl?: HTMLButtonElement;
+
+  @query(".model-chip") private modelTriggerEl?: HTMLButtonElement;
 
   private controller: EngineMenuController | null = null;
 
@@ -123,6 +126,20 @@ export class MetreEngineMenu extends LitElement {
       box-shadow: 0 12px 32px rgba(27, 26, 24, 0.14);
       padding: 6px;
       z-index: 20;
+    }
+    /* The leading composer slot sits near the viewport bottom. Keep standalone
+       menus on their original below-trigger anchor. */
+    :host([slot="leading"]) .menu {
+      top: auto;
+      bottom: calc(100% + 4px);
+      box-sizing: border-box;
+      max-block-size: min(320px, 45vh);
+      overflow-y: auto;
+    }
+    @supports (height: 1dvh) {
+      :host([slot="leading"]) .menu {
+        max-block-size: min(320px, 45dvh);
+      }
     }
     .row {
       display: flex;
@@ -210,7 +227,7 @@ export class MetreEngineMenu extends LitElement {
         data-testid="engine-chip"
         aria-haspopup="menu"
         aria-expanded=${this.menuOpen}
-        @click=${() => this.toggleMenu()}
+        @click=${() => this.toggleMenu("engine")}
       >
         <span class="trigger-name">${selected ? selected.label : "选择引擎"}</span>${CARET}
       </button>
@@ -223,7 +240,7 @@ export class MetreEngineMenu extends LitElement {
             aria-expanded=${this.menuOpen}
             aria-label="模型：${model.label}"
             title=${model.label}
-            @click=${() => this.toggleMenu()}
+            @click=${() => this.toggleMenu("model")}
           >
             ${ENGINE_LOGO}<span class="trigger-name">${model.label}</span>${CARET}
           </button>`
@@ -234,7 +251,7 @@ export class MetreEngineMenu extends LitElement {
 
   private renderMenu(): TemplateResult {
     const rows = this.menuState.engines.map((engine) => describeEngineRow(engine, this.menuState));
-    return html`<div class="menu" role="menu">${rows.map((row) => this.renderEngineRow(row))}</div>`;
+    return html`<div class="menu" role="menu" aria-label="引擎与模型">${rows.map((row) => this.renderEngineRow(row))}</div>`;
   }
 
   private renderEngineRow(row: EngineMenuRow): TemplateResult {
@@ -261,7 +278,9 @@ export class MetreEngineMenu extends LitElement {
   private renderModels(models: EngineMenuState["engines"][number]["models"]): TemplateResult {
     return html`
       <div class="models" role="group">
-        ${models.map(
+        ${repeat(
+          models,
+          (model) => model.id,
           (model) => html`
             <button
               type="button"
@@ -278,26 +297,27 @@ export class MetreEngineMenu extends LitElement {
     `;
   }
 
-  private toggleMenu(): void {
+  private toggleMenu(trigger: TriggerKind): void {
     if (this.menuOpen) {
       this.closeMenu();
     } else {
-      this.openMenu();
+      this.openMenu(trigger);
     }
   }
 
-  private openMenu(): void {
+  private openMenu(trigger: TriggerKind): void {
     if (this.menuOpen) {
       return;
     }
-    this.menuOpen = true;
-    this.getController().open({
-      key: TRIGGER_ANCHOR_KEY,
+    const controller = this.getController();
+    controller.open({
+      key: trigger + "-menu-trigger",
       // Resolved lazily at dismiss time so a chip repaint while the menu is
       // open (e.g. the trigger label changing after a selection) is
       // reflected in where focus lands, never the stale node captured here.
-      resolve: () => this.triggerEl ?? null,
+      resolve: () => (trigger === "model" ? this.modelTriggerEl ?? this.triggerEl : this.triggerEl) ?? null,
     });
+    this.menuOpen = controller.isOpen;
   }
 
   private closeMenu(): void {

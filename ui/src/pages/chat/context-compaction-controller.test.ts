@@ -413,6 +413,48 @@ describe("context-compaction-controller", () => {
     controller.dispose();
   });
 
+  it("refreshes the selected session during a pending fetch and ignores superseded responses", async () => {
+    const a = "agent:main:first";
+    const b = "agent:main:second";
+    let key = a;
+    const replies: Array<(value: unknown) => void> = [];
+    const request = vi.fn(
+      () =>
+        new Promise<unknown>((resolve) => {
+          replies.push(resolve);
+        }),
+    );
+    const controller = createContextCompactionController({
+      getSessionKey: () => key,
+      request: request as unknown as ContextCompactionRequestFn,
+      storage: createMemoryStorage(),
+      isLegacyActive: () => false,
+    });
+    cleanups.push(controller.dispose);
+    const reply = (i: number, sessionKey: string, tokens: number) =>
+      replies[i]({ sessions: [{ key: sessionKey, totalTokens: tokens, contextTokens: 100 }] });
+
+    const firstA = controller.fetchContextCapacity();
+    key = b;
+    const firstB = controller.fetchContextCapacity();
+    expect(controller.fetchContextCapacity({ force: true })).toBe(firstB);
+    expect(request).toHaveBeenCalledTimes(2);
+    reply(1, b, 27);
+    expect((await firstB)?.used).toBe(27);
+    expect(controller.getSnapshot().usage?.used).toBe(27);
+
+    key = a;
+    const latestA = controller.fetchContextCapacity();
+    expect(request).toHaveBeenCalledTimes(3);
+    reply(0, a, 11);
+    expect(await firstA).toBeNull();
+    expect(controller.getSnapshot().usage).toBeNull();
+    expect(controller.fetchContextCapacity({ force: true })).toBe(latestA);
+    reply(2, a, 42);
+    expect((await latestA)?.used).toBe(42);
+    expect(controller.getSnapshot().usage?.used).toBe(42);
+  });
+
   it("renders standard and Metre getSnapshot() view-models and isolates usage across session switches", () => {
     const storage = createMemoryStorage();
     let key = "agent:metre:score-1";

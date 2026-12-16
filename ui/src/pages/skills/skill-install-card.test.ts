@@ -1,0 +1,67 @@
+/* @vitest-environment jsdom */
+
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { SkillInstallCard } from "./skill-install-card.ts";
+import {
+  createSkillInstallController,
+  type SkillInstallRequest,
+} from "./skill-install-controller.ts";
+
+afterEach(() => document.body.replaceChildren());
+
+async function previewCard() {
+  const card = new SkillInstallCard();
+  const request = vi
+    .fn<SkillInstallRequest>()
+    .mockResolvedValueOnce({
+      token: "preview",
+      skills: [{ name: "demo" }],
+    })
+    .mockResolvedValue({ ok: true });
+  const controller = createSkillInstallController({
+    request,
+    onChange: (snapshot) => {
+      card.snapshot = snapshot;
+    },
+  });
+  card.controller = controller;
+  document.body.append(card);
+  controller.setUrl("https://github.com/example/demo");
+  await controller.preview();
+  await card.updateComplete;
+  const cancel = card.querySelector<HTMLButtonElement>(".pk-skill-install__cancel")!;
+  const url = card.querySelector<HTMLInputElement>(".pk-skill-install__url")!;
+  return { card, cancel, url, request };
+}
+
+describe("skill preview cancellation", () => {
+  it("returns keyboard focus to this card's address before cleanup settles", async () => {
+    const other = await previewCard();
+    const { card, cancel, url, request } = await previewCard();
+    cancel.focus();
+    cancel.click();
+    expect(document.activeElement).toBe(url);
+    expect(request).toHaveBeenLastCalledWith("pinkie.skills.installCancel", { token: "preview" });
+
+    other.url.focus();
+    await vi.waitFor(() => expect(card.snapshot?.busy).toBe(false));
+    await card.updateComplete;
+    expect(cancel.hidden).toBe(true);
+    expect(document.activeElement).toBe(other.url);
+  });
+
+  it("does not take focus from another card", async () => {
+    const { cancel } = await previewCard();
+    const other = await previewCard();
+    other.url.focus();
+    cancel.click();
+    expect(document.activeElement).toBe(other.url);
+  });
+
+  it("does not focus the address on pointer cancellation", async () => {
+    const { cancel, url } = await previewCard();
+    cancel.focus();
+    cancel.dispatchEvent(new MouseEvent("click", { detail: 1 }));
+    expect(document.activeElement).not.toBe(url);
+  });
+});

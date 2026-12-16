@@ -7,17 +7,46 @@ if ((process.env.SHOTS_MODE || "pinkie") !== "pinkie") {
 }
 
 const now = Date.now();
-const SESSION_KEY = "agent:main:mtfx-shot";
+const CHAT_SESSION = "agent:main:main";
+const METRE_SESSION = "agent:metre:main";
 const SESSION_TITLE = "下周发布会准备清单";
 const ASSISTANT_REPLY =
   "好的，已按时间节点排好：先确认场地与演讲稿定稿，周三前完成演示视频联调，周五发出媒体与嘉宾最终提醒。";
 const EXPECTED_MODES = ["chat", "project", "thinking", "learning", "unrestricted"];
 
-// Per-page counters for the legacy assets blocked in prepare().
-const interceptedByPage = new WeakMap();
+const isRoundTrip = (width, theme) => width === 1440 && theme === "light";
+const checksByPage = new WeakMap();
+
+function sessionsList(key, label) {
+  return {
+    count: 1,
+    defaults: { contextTokens: null, model: "gpt-5.5", modelProvider: "openai" },
+    path: "",
+    sessions: [
+      {
+        contextTokens: null,
+        displayName: label,
+        hasActiveRun: false,
+        key,
+        kind: "direct",
+        label,
+        model: "gpt-5.5",
+        modelProvider: "openai",
+        status: "done",
+        totalTokens: 0,
+        updatedAt: now,
+      },
+    ],
+    ts: now,
+  };
+}
+
+const chatSessions = sessionsList(CHAT_SESSION, SESSION_TITLE);
+const metreSessions = sessionsList(METRE_SESSION, "Metre");
 
 const scenario = {
-  sessionKey: SESSION_KEY,
+  activeMode: "chat",
+  sessionKey: CHAT_SESSION,
   assistantName: "Pinkie",
   models: [{ provider: "openai", id: "gpt-5.5", name: "GPT-5.5" }],
   historyMessages: [
@@ -42,52 +71,173 @@ const scenario = {
     },
     "pinkie.session.lineage": { children: {}, states: {}, away: {} },
     "pinkie.session.title.metadata": { rows: {} },
+    "pinkie.guard.metreStatus": { locked: false, required: false, unlocked: true },
     "sessions.list": {
-      sessions: [
-        {
-          key: SESSION_KEY,
-          agentId: "main",
-          kind: "direct",
-          label: SESSION_TITLE,
-          displayName: SESSION_TITLE,
-          model: "gpt-5.5",
-          modelProvider: "openai",
-          updatedAt: now,
-        },
+      cases: [
+        { match: { agentId: "metre" }, response: metreSessions },
+        { match: { agentId: "main" }, response: chatSessions },
+        { match: {}, response: chatSessions },
       ],
     },
   },
 };
+
+async function switchThroughMenu(page, mode, fromSessionKey, sessionKey, errors) {
+  const journal = await page.evaluateHandle((targetMode) => {
+    const controller = new AbortController();
+    const trace = { controller, doc: document, timeOrigin: performance.timeOrigin, events: [] };
+    for (const [step, type] of [
+      ["start", "laolao:mode-transition-start"],
+      ["handoff", "laolao:mode-session-handoff"],
+      ["change", "laolao:modechange"],
+      ["finished", "laolao:mode-transition-finished"],
+    ]) {
+      window.addEventListener(
+        type,
+        (event) => {
+          if (event.detail?.mode !== targetMode) {
+            return;
+          }
+          trace.events.push({ step, ...event.detail });
+          if (step !== "handoff") {
+            return;
+          }
+          // The real switcher raises handoff after both ready and covered settle,
+          // but before it changes the URL or stamps data-navigation on this node.
+          const selector =
+            targetMode === "metre"
+              ? ".pk-metre-transition"
+              : ".laolao-mode-transition--fx.laolao-mode-transition--chat";
+          const overlay = document.querySelector(selector);
+          const canvas = overlay?.querySelector(
+            targetMode === "metre" ? "canvas" : "canvas.laolao-mode-transition__gl",
+          );
+          const box = overlay?.getBoundingClientRect();
+          const layout = overlay && getComputedStyle(overlay);
+          const canvasStyle = canvas && getComputedStyle(canvas);
+          trace.overlay = overlay;
+          trace.cover = {
+            shell: layout && {
+              position: layout.position,
+              visibility: layout.visibility,
+              display: layout.display,
+              opacity: layout.opacity,
+              bounds: [box.width, box.height],
+            },
+            candidates: Array.from(
+              document.querySelectorAll(".laolao-mode-transition, .pk-metre-transition"),
+              (candidate) => candidate.className,
+            ),
+            visible: Boolean(
+              overlay?.isConnected &&
+              layout?.display !== "none" &&
+              layout?.visibility === "visible" &&
+              Number(layout?.opacity) > 0 &&
+              box?.width >= innerWidth * 0.9 &&
+              box?.height >= innerHeight * 0.9,
+            ),
+            canvas: canvas instanceof HTMLCanvasElement && canvas.width > 0 && canvas.height > 0,
+            fxStyle: canvasStyle && [
+              canvasStyle.position,
+              canvasStyle.pointerEvents,
+              canvasStyle.zIndex,
+            ],
+          };
+        },
+        { signal: controller.signal },
+      );
+    }
+    return trace;
+  }, mode);
+  try {
+    await page.locator("button.laolao-mode-switcher").click();
+    await page.locator('.laolao-mode-menu__option[data-mode="' + mode + '"]').click();
+    await page.waitForFunction(
+      (trace) => trace.events.some(({ step }) => step === "finished"),
+      journal,
+      { timeout: 25_000 },
+    );
+    const proof = await journal.evaluate((trace) => ({
+      events: trace.events,
+      sameDocument: trace.doc === document && trace.timeOrigin === performance.timeOrigin,
+      session: new URLSearchParams(location.search).get("session"),
+      mode: document.documentElement.getAttribute("data-laolao-mode"),
+      pending: document.documentElement.hasAttribute("data-laolao-mode-pending"),
+      cover: trace.cover,
+      navigation: trace.overlay?.dataset.navigation,
+      overlayRemoved: trace.overlay?.isConnected === false,
+    }));
+    assert.deepEqual(
+      proof.events.map(({ step }) => step),
+      ["start", "handoff", "change", "finished"],
+    );
+    assert.equal(proof.events[0].fromSessionKey, fromSessionKey);
+    assert.equal(proof.events[1].sessionKey, sessionKey);
+    assert.equal(proof.events[3].sessionKey, sessionKey);
+    assert.equal(proof.sameDocument, true, mode + ": did not stay in the same document");
+    assert.equal(proof.session, sessionKey, mode + ": route did not reach the real session");
+    assert.equal(proof.mode, mode, mode + ": presentation never settled");
+    assert.equal(proof.pending, false, mode + ": pending state was not cleared");
+    assert.equal(
+      proof.cover?.visible,
+      true,
+      mode + ": no real visible cover at handoff " + JSON.stringify(proof.cover),
+    );
+    assert.equal(proof.cover.canvas, true, mode + ": cover had no sized canvas surface");
+    assert.match(
+      proof.navigation ?? "",
+      /^(router|history)$/,
+      mode + ": legacy overlay handoff failed",
+    );
+    assert.equal(proof.overlayRemoved, true, mode + ": transition cover leaked after finish");
+    if (mode === "chat") {
+      assert.equal(proof.cover.shell.position, "fixed", "native cover is not viewport-fixed");
+      assert.deepEqual(proof.cover.fxStyle, ["absolute", "none", "0"], "native WebGL CSS");
+    }
+    assert.deepEqual(errors, [], mode + ": runtime error during the real switch");
+    console.log("[k6-mode-transition-fx] real menu handoff", mode, sessionKey, proof.navigation);
+  } catch (error) {
+    const events = await journal.evaluate((trace) => trace.events).catch(() => null);
+    throw new Error(mode + ": real switch failed; " + JSON.stringify({ events, errors }), {
+      cause: error,
+    });
+  } finally {
+    await journal.evaluate((trace) => trace.controller.abort()).catch(() => {});
+    await journal.dispose();
+  }
+}
 
 await captureShots({
   name: "k6-mode-transition-fx",
   route: "chat",
   scenario,
   widths: [1440, 820],
-  async prepare({ page }) {
+  async prepare({ page, width, theme }) {
     // Block only this PR's legacy assets before the first load so the native engine must carry the behaviour.
-    const counts = { js: 0, css: 0 };
-    interceptedByPage.set(page, counts);
+    const checks = { js: 0, css: 0, errors: [] };
+    checksByPage.set(page, checks);
+    if (isRoundTrip(width, theme)) {
+      // The shared screenshot harness defaults to reduced motion. This case
+      // specifically needs the real cover, never the reduced-motion stub.
+      await page.emulateMedia({ reducedMotion: "no-preference" });
+    }
     await page.route(/\/laolao-mode-transition-fx\.js(?:\?|$)/, (route) => {
-      counts.js += 1;
+      checks.js += 1;
       return route.fulfill({ status: 200, contentType: "application/javascript", body: "" });
     });
     await page.route(/\/laolao-mode-transition-fx\.css(?:\?|$)/, (route) => {
-      counts.css += 1;
+      checks.css += 1;
       return route.fulfill({ status: 200, contentType: "text/css", body: "" });
     });
   },
-  async setup({ page }) {
+  async setup({ page, width, theme }) {
     await page.getByText(ASSISTANT_REPLY).first().waitFor({ state: "visible", timeout: 30_000 });
-    await page
-      .locator("#laolao-splash")
-      .waitFor({ state: "hidden", timeout: 30_000 })
-      .catch(() => {});
+    await page.locator("#laolao-splash").waitFor({ state: "hidden", timeout: 30_000 });
 
-    const counts = interceptedByPage.get(page);
-    assert.ok(counts, "legacy asset interception should be installed in prepare()");
-    const interceptedJs = counts.js;
-    const interceptedCss = counts.css;
+    const checks = checksByPage.get(page);
+    assert.ok(checks, "legacy asset interception should be installed in prepare()");
+    const interceptedJs = checks.js;
+    const interceptedCss = checks.css;
     assert.ok(
       interceptedJs >= 1,
       `laolao-mode-transition-fx.js should be intercepted at least once (got ${interceptedJs})`,
@@ -148,41 +298,38 @@ await captureShots({
       );
     }
 
-    // Probe the native stylesheet with a hidden element that is removed immediately.
-    const probe = await page.evaluate(() => {
-      const wrapper = document.createElement("div");
-      wrapper.className = "laolao-mode-transition laolao-mode-transition--fx";
-      wrapper.setAttribute("aria-hidden", "true");
-      wrapper.style.visibility = "hidden";
-      const gl = document.createElement("canvas");
-      gl.className = "laolao-mode-transition__gl";
-      wrapper.append(gl);
-      document.body.append(wrapper);
-      try {
-        const style = getComputedStyle(gl);
-        return {
-          position: style.position,
-          pointerEvents: style.pointerEvents,
-          zIndex: style.zIndex,
-        };
-      } finally {
-        wrapper.remove();
+    if (isRoundTrip(width, theme)) {
+      const actual = await page.evaluate(() => ({
+        legacy: Boolean(document.querySelector('script[src*="/laolao-mode-switcher.js"]')),
+        reduced:
+          matchMedia("(prefers-reduced-motion: reduce)").matches ||
+          document.documentElement.hasAttribute("data-pinkie-reduce-motion") ||
+          Boolean(window.PinkieMotion?.reduced?.()),
+        supported: window.PinkieModeTransitionFx.supported("chat"),
+        mode: document.documentElement.getAttribute("data-laolao-mode"),
+      }));
+      assert.deepEqual(actual, { legacy: true, reduced: false, supported: true, mode: "chat" });
+      page.on("pageerror", (error) => checks.errors.push(error.message));
+      page.on("console", (message) => {
+        if (message.type() === "error" && /mode switch failed|dataset/i.test(message.text())) {
+          checks.errors.push(message.text());
+        }
+      });
+      await switchThroughMenu(page, "metre", CHAT_SESSION, METRE_SESSION, checks.errors);
+      await switchThroughMenu(page, "chat", METRE_SESSION, CHAT_SESSION, checks.errors);
+      // Returning to the default chat can open its real startup page. Resume
+      // the same conversation through its card; a hidden transcript is not proof.
+      const reply = page.getByText(ASSISTANT_REPLY, { exact: true }).filter({ visible: true });
+      const resume = page
+        .getByRole("region", { name: "继续之前的工作" })
+        .getByTitle(SESSION_TITLE, { exact: true })
+        .filter({ visible: true });
+      await reply.or(resume).first().waitFor({ state: "visible", timeout: 15_000 });
+      if (!(await reply.first().isVisible())) {
+        await resume.click();
       }
-    });
-    assert.equal(
-      probe.position,
-      "absolute",
-      "native mode-transition-fx.css should position .laolao-mode-transition__gl absolutely",
-    );
-    assert.equal(
-      probe.pointerEvents,
-      "none",
-      "native mode-transition-fx.css should disable pointer events on .laolao-mode-transition__gl",
-    );
-    assert.equal(
-      probe.zIndex,
-      "0",
-      "native mode-transition-fx.css should set z-index 0 on .laolao-mode-transition__gl",
-    );
+      await reply.first().waitFor({ state: "visible", timeout: 15_000 });
+      assert.equal(new URL(page.url()).searchParams.get("session"), CHAT_SESSION);
+    }
   },
 });

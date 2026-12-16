@@ -59,12 +59,19 @@ export class MetreThinkingBlock extends LitElement {
       background: var(--metre-surface);
       overflow: hidden;
     }
+    .header-row {
+      position: relative;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 12px;
+    }
     .header {
       display: flex;
       align-items: center;
       gap: 8px;
-      width: 100%;
-      padding: 8px 12px;
+      flex: 1 1 auto;
+      padding: 0;
       background: none;
       border: none;
       cursor: pointer;
@@ -72,8 +79,17 @@ export class MetreThinkingBlock extends LitElement {
       font: inherit;
       text-align: left;
     }
+    /* Keep the full row (including the chevron) clickable behind the sibling pin. */
+    .header::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+    }
     .header:focus-visible {
-      outline: 2px solid var(--metre-accent);
+      outline: none;
+    }
+    .header:focus-visible::after {
+      outline: 2px solid var(--metre-accent, currentColor);
       outline-offset: -2px;
     }
     .indicator {
@@ -111,10 +127,8 @@ export class MetreThinkingBlock extends LitElement {
       color: var(--metre-muted);
       flex: 0 0 auto;
     }
-    .spacer {
-      flex: 1 1 auto;
-    }
     .pin {
+      position: relative;
       flex: 0 0 auto;
       padding: 2px 6px;
       border: 1px solid var(--metre-border);
@@ -126,7 +140,7 @@ export class MetreThinkingBlock extends LitElement {
       cursor: pointer;
     }
     .pin:focus-visible {
-      outline: 2px solid var(--metre-accent);
+      outline: 2px solid var(--metre-accent, currentColor);
       outline-offset: -2px;
     }
     .pin.active {
@@ -135,6 +149,7 @@ export class MetreThinkingBlock extends LitElement {
     }
     .chevron {
       flex: 0 0 auto;
+      pointer-events: none;
       transition: transform var(--motion-fast, 120ms) ease;
     }
     .chevron.open {
@@ -184,28 +199,27 @@ export class MetreThinkingBlock extends LitElement {
     const bodyId = `thinking-body-${view.id}`;
     return html`
       <div class="block">
-        <button
-          id=${headerId}
-          class="header"
-          type="button"
-          aria-expanded=${view.expanded ? "true" : "false"}
-          aria-controls=${bodyId}
-          @click=${this.toggleExpanded}
-        >
-          <span class="indicator ${view.reducedMotionStatic ? "static" : ""}" aria-hidden="true"></span>
-          <span class="status">${view.statusLabel}</span>
-          ${view.durationLabel ? html`<span class="duration">${view.durationLabel}</span>` : nothing}
-          <span class="spacer"></span>
-          <span
-            class="pin ${view.pinned ? "active" : ""}"
-            role="button"
-            tabindex="0"
-            @click=${this.togglePin}
-            @keydown=${this.onPinKeydown}
-            >钉住</span
+        <div class="header-row">
+          <button
+            id=${headerId}
+            class="header"
+            type="button"
+            aria-expanded=${view.expanded ? "true" : "false"}
+            aria-controls=${bodyId}
+            @click=${this.toggleExpanded}
           >
+            <span class="indicator ${view.reducedMotionStatic ? "static" : ""}" aria-hidden="true"></span>
+            <span class="status">${view.statusLabel}</span>
+            ${view.durationLabel ? html`<span class="duration">${view.durationLabel}</span>` : nothing}
+          </button>
+          <button
+            class="pin ${view.pinned ? "active" : ""}"
+            type="button"
+            aria-pressed=${view.pinned ? "true" : "false"}
+            @click=${this.togglePin}
+          >钉住</button>
           <span class="chevron ${view.expanded ? "open" : ""}" aria-hidden="true">›</span>
-        </button>
+        </div>
         ${view.expanded ? this.renderBody(view, bodyId, headerId) : nothing}
       </div>
     `;
@@ -229,13 +243,6 @@ export class MetreThinkingBlock extends LitElement {
   private togglePin = (event: Event): void => {
     event.stopPropagation();
     this.dispatchEvent(new MetreThinkingPinEvent(!this.pinned));
-  };
-
-  private onPinKeydown = (event: KeyboardEvent): void => {
-    if (event.key === "Enter" || event.key === " ") {
-      event.preventDefault();
-      this.togglePin(event);
-    }
   };
 }
 

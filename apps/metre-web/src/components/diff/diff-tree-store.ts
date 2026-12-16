@@ -24,11 +24,70 @@ function pathForFile(file: DiffFile): string | null {
   return file.newPath ?? file.oldPath ?? null;
 }
 
+// The panel selects by path, so a text deletion followed by an addition at
+// that same path needs a single review row. Keep both original hunk lists.
+// Do not guess when records are missing text, binary, or ambiguous.
+function reviewFiles(files: readonly DiffFile[]): readonly DiffFile[] {
+  if (!files.some((f) => f.status === "deleted") || !files.some((f) => f.status === "added")) {
+    return files;
+  }
+  const byPath = new Map<string, DiffFile[]>();
+  for (const file of files) {
+    const path = pathForFile(file) ?? "";
+    const group = byPath.get(path);
+    if (group) {
+      group.push(file);
+    } else {
+      byPath.set(path, [file]);
+    }
+  }
+  if (byPath.size === files.length) {
+    return files;
+  }
+
+  const replacements = new Map<DiffFile, DiffFile[]>();
+  for (const [path, group] of byPath) {
+    if (!path || group.length !== 2) {
+      continue;
+    }
+    const removed = group.find((f) => f.status === "deleted" && f.newPath === null);
+    const added = group.find((f) => f.status === "added" && f.oldPath === null);
+    if (!removed || !added || !hasOnlyText(removed, "del") || !hasOnlyText(added, "add")) {
+      continue;
+    }
+    // Replace the first record in place and omit only its counterpart.
+    // Other paths may project to a shared tree slot, so never regroup them.
+    replacements.set(group[0]!, [
+      {
+        oldPath: path,
+        newPath: path,
+        status: "modified",
+        isBinary: false,
+        additions: removed.additions + added.additions,
+        deletions: removed.deletions + added.deletions,
+        hunks: [...removed.hunks, ...added.hunks],
+      },
+    ]);
+    replacements.set(group[1]!, []);
+  }
+  return replacements.size === 0 ? files : files.flatMap((file) => replacements.get(file) ?? file);
+}
+
+function hasOnlyText(file: DiffFile, type: "add" | "del"): boolean {
+  return (
+    !file.isBinary &&
+    file.hunks.length > 0 &&
+    file.hunks.every(
+      (hunk) => hunk.lines.length > 0 && hunk.lines.every((line) => line.type === type),
+    )
+  );
+}
+
 /** Builds a directory/file tree from a flat list of parsed diff files. */
 export function buildDiffFileTree(files: readonly DiffFile[]): readonly DiffTreeNode[] {
   const root: MutableNode = { kind: "directory", name: "", key: "", children: new Map(), file: null };
 
-  for (const file of files) {
+  for (const file of reviewFiles(files)) {
     const path = pathForFile(file);
     if (!path) {
       continue;
@@ -40,7 +99,10 @@ export function buildDiffFileTree(files: readonly DiffFile[]): readonly DiffTree
       const segment = segments[i]!;
       keyPrefix = keyPrefix ? `${keyPrefix}/${segment}` : segment;
       const isLeaf = i === segments.length - 1;
-      let child = node.children.get(segment);
+      // A diff can remove a file and add a directory at its old path, or the reverse.
+      // Keep both rows even though their filesystem path is the same.
+      const childKey = isLeaf ? `file:${segment}` : `directory:${segment}`;
+      let child = node.children.get(childKey);
       if (!child) {
         child = {
           kind: isLeaf ? "file" : "directory",
@@ -49,10 +111,9 @@ export function buildDiffFileTree(files: readonly DiffFile[]): readonly DiffTree
           children: new Map(),
           file: null,
         };
-        node.children.set(segment, child);
+        node.children.set(childKey, child);
       }
       if (isLeaf) {
-        child.kind = "file";
         child.file = file;
       }
       node = child;
@@ -102,7 +163,7 @@ export interface DiffFilesSummary {
   readonly byStatus: Readonly<Record<DiffFileStatus, number>>;
 }
 
-/** Aggregate additions/deletions/status counts across all parsed files. */
+/** Count the same logical files as the review tree without changing line totals. */
 export function summarizeDiffFiles(files: readonly DiffFile[]): DiffFilesSummary {
   const byStatus: Record<DiffFileStatus, number> = {
     added: 0,
@@ -110,15 +171,16 @@ export function summarizeDiffFiles(files: readonly DiffFile[]): DiffFilesSummary
     modified: 0,
     renamed: 0,
   };
+  const projected = reviewFiles(files);
   let totalAdditions = 0;
   let totalDeletions = 0;
-  for (const file of files) {
+  for (const file of projected) {
     totalAdditions += file.additions;
     totalDeletions += file.deletions;
     byStatus[file.status] += 1;
   }
   return {
-    fileCount: files.length,
+    fileCount: projected.length,
     totalAdditions,
     totalDeletions,
     byStatus,

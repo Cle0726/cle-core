@@ -25,6 +25,7 @@ vi.mock("./study-desk.ts", () => ({
 
 import { syncNightMode } from "../night-mode-boot.ts";
 import { installStudyDesk } from "./study-desk-boot.ts";
+import type { StudyDeskControllerOptions } from "./study-desk.ts";
 
 const LEGACY_SRC = "/laolao-study-desk.js";
 const DESK_HTML = '<div id="pinkie-study-desk"><div class="rail-foot"></div></div>';
@@ -92,6 +93,51 @@ afterEach(() => {
 });
 
 describe("installStudyDesk", () => {
+  it("reads notes and library hooks late, calls all four and preserves book anchors", async () => {
+    const target = makeTarget() as Record<string, unknown>;
+    install(target as never);
+    const options = created[0] as StudyDeskControllerOptions;
+    await expect(options.onQuizNotes?.([])).rejects.toThrow("聊天舞台还在连接");
+    await expect(options.onRetryAttempt?.({ attemptId: "attempt-1" })).rejects.toThrow(
+      "聊天舞台还在连接",
+    );
+    await expect(options.onOpenLibrary?.("book-1")).rejects.toThrow("书架还在连接");
+    const card = document.createElement("article");
+    expect(() => options.onAttachCorrection?.(card, "attempt-1", false)).not.toThrow();
+    const quiz = vi.fn().mockResolvedValue(undefined);
+    const retry = vi.fn().mockResolvedValue(undefined);
+    const correction = vi.fn();
+    const open = vi.fn().mockResolvedValue(undefined);
+    const legacyQuiz = vi.fn();
+    Reflect.set(target, "__pinkieLearningNotes", { quiz: legacyQuiz });
+    target.Pinkie = { learning: { notes: { quiz, retry, correction }, library: { open } } };
+
+    await options.onQuizNotes?.([]);
+    await options.onRetryAttempt?.({ attemptId: "attempt-1" });
+    options.onAttachCorrection?.(card, "attempt-1", false);
+    await options.onOpenLibrary?.("book-1", { location: "18", quote: "后置判断" });
+    await options.onOpenLibrary?.("book-2", { location: "not-a-page", quote: "保留原话" });
+    expect(quiz).toHaveBeenCalledExactlyOnceWith([]);
+    expect(legacyQuiz).not.toHaveBeenCalled();
+    expect(retry).toHaveBeenCalledExactlyOnceWith({ attemptId: "attempt-1" });
+    expect(correction).toHaveBeenCalledExactlyOnceWith(card, "attempt-1", false);
+    expect(open.mock.calls).toEqual([
+      ["book-1", { location: 18, quote: "后置判断" }],
+      ["book-2", { quote: "保留原话" }],
+    ]);
+  });
+
+  it("uses the already active legacy providers when native hooks are absent", async () => {
+    const retry = vi.fn().mockResolvedValue(undefined);
+    const open = vi.fn().mockResolvedValue(undefined);
+    install(makeTarget({ __pinkieLearningNotes: { retry }, __pinkieLibrary: { open } }));
+    const options = created[0] as StudyDeskControllerOptions;
+    await options.onRetryAttempt?.({ attemptId: "legacy-attempt" });
+    await options.onOpenLibrary?.("legacy-book", { location: 2 });
+    expect(retry).toHaveBeenCalledExactlyOnceWith({ attemptId: "legacy-attempt" });
+    expect(open).toHaveBeenCalledExactlyOnceWith("legacy-book", { location: 2 });
+  });
+
   it("passes syncNightMode as onApplyNightTheme", () => {
     const boot = install(makeTarget());
     expect(boot).not.toBeNull();

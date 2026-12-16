@@ -987,12 +987,53 @@ export function createExploreView(deps: ExploreViewDeps): ExploreViewApi {
   );
 
   // ---------- 渲染 ----------
+  function enableRadioKeys(group: HTMLElement): void {
+    const radios = [...group.querySelectorAll<HTMLButtonElement>('button[role="radio"]')];
+    const syncTabStop = () => {
+      const active = radios.find((b) => b.getAttribute("aria-checked") === "true") ?? radios[0];
+      for (const radio of radios) {
+        radio.tabIndex = radio === active ? 0 : -1;
+      }
+    };
+    // Let the existing click handlers select, enqueue and redraw exactly once.
+    syncTabStop();
+    group.addEventListener("click", syncTabStop);
+    group.addEventListener("keydown", (event) => {
+      if (
+        event.defaultPrevented ||
+        event.isComposing ||
+        event.altKey ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.shiftKey
+      ) {
+        return;
+      }
+      let step: number;
+      if (event.key === "ArrowRight" || event.key === "ArrowDown") {
+        step = 1;
+      } else if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
+        step = -1;
+      } else {
+        return;
+      }
+      const index = radios.findIndex((radio) => radio === event.target);
+      if (index < 0 || radios.length < 2) {
+        return;
+      }
+      event.preventDefault();
+      const next = radios[(index + step + radios.length) % radios.length];
+      next.click();
+      next.focus();
+    });
+  }
+
   function slider(
     entry: VarEntry,
     value: unknown,
     onInput: (value: unknown, input?: HTMLInputElement) => void,
   ): { wrap: HTMLElement; set: (x: number) => void } {
-    const wrap = E("label", "pil-control");
+    const wrap = E(entry.options ? "div" : "label", "pil-control");
     const head = E("span", "pil-control-head");
     const out = E("output", "pil-control-value");
     head.append(rich(E("span"), entry.label), out);
@@ -1014,6 +1055,7 @@ export function createExploreView(deps: ExploreViewDeps): ExploreViewApi {
         });
         group.append(b);
       }
+      enableRadioKeys(group);
       head.lastChild?.remove();
       wrap.append(group);
       return { wrap, set() {} };
@@ -1122,7 +1164,8 @@ export function createExploreView(deps: ExploreViewDeps): ExploreViewApi {
   function renderConcept(view: ExploreView, h: DeviceHost): void {
     const record = view.data.visual;
     const d = record.definition as { concept: string; vars: VarEntry[] };
-    const state = record.state as { values: Rec };
+    // The host can replace the visual record without remounting these controls.
+    const currentValues = () => (view.data.visual.state as { values: Rec }).values;
     const concept = Object.hasOwn(CONCEPTS, d.concept) ? CONCEPTS[d.concept] : undefined;
     if (!concept) {
       view.body.append(E("p", "pinkie-il-error", "这个实验需要更新碧琪后才能显示"));
@@ -1141,7 +1184,7 @@ export function createExploreView(deps: ExploreViewDeps): ExploreViewApi {
     const values = (): Rec =>
       Object.fromEntries(
         d.vars.map((entry) => {
-          const raw = state.values[entry.key];
+          const raw = currentValues()[entry.key];
           return [
             entry.key,
             entry.unit && FACTOR[entry.unit] ? (raw as number) * FACTOR[entry.unit] : raw,
@@ -1149,15 +1192,15 @@ export function createExploreView(deps: ExploreViewDeps): ExploreViewApi {
         }),
       );
     for (const entry of d.vars) {
-      const control = slider(entry, state.values[entry.key], (value, input) => {
+      const control = slider(entry, currentValues()[entry.key], (value, input) => {
         if (entry.type === "text" && !IPV4.test(String(value))) {
           view.say("请输入有效的 IPv4 地址，例如 192.168.10.34", true);
           if (input) {
-            input.value = String((record.state as { values: Rec }).values[entry.key]);
+            input.value = String(currentValues()[entry.key]);
           }
           return;
         }
-        (view.data.visual.state as { values: Rec }).values[entry.key] = value;
+        currentValues()[entry.key] = value;
         view.enqueue("visual", { state: { values: { [entry.key]: value } } });
         view.scheduleDraw();
       });
@@ -1181,7 +1224,7 @@ export function createExploreView(deps: ExploreViewDeps): ExploreViewApi {
         view,
         h,
         () =>
-          `实验：${record.title}（${d.concept}）\n参数：${JSON.stringify((view.data.visual.state as { values: Rec }).values)}\n当前结果：${concept
+          `实验：${record.title}（${d.concept}）\n参数：${JSON.stringify(currentValues())}\n当前结果：${concept
             .compute(values())
             .readouts.map(([a, b]) => `${a}=${b}`)
             .join("，")}`,
@@ -1205,7 +1248,7 @@ export function createExploreView(deps: ExploreViewDeps): ExploreViewApi {
   function renderLogic(view: ExploreView, h: DeviceHost): void {
     const record = view.data.visual;
     const d = record.definition as unknown as LogicDefinition;
-    const state = record.state as { inputs: Num; view: string };
+    const currentState = () => view.data.visual.state as { inputs: Num; view: string };
     const vars = d.variables;
     const root = E("div", "pil-x");
     const formula = E("div", "pil-formula");
@@ -1242,6 +1285,7 @@ export function createExploreView(deps: ExploreViewDeps): ExploreViewApi {
     sop.append(mchip);
     const lamp = E("div", "pil-lamp");
     const paint = (): void => {
+      const state = currentState();
       const env = state.inputs;
       const m = vars.reduce((acc, name) => acc * 2 + env[name], 0);
       const y = evalLogicTree(d.tree, env);
@@ -1273,6 +1317,7 @@ export function createExploreView(deps: ExploreViewDeps): ExploreViewApi {
       b.append(E("span", "", name), E("b", "", "0"));
       b.setAttribute("aria-label", `输入 ${name}`);
       b.addEventListener("click", () => {
+        const state = currentState();
         state.inputs[name] = 1 - state.inputs[name];
         view.enqueue("visual", { state: { inputs: { [name]: state.inputs[name] } } });
         paint();
@@ -1288,10 +1333,10 @@ export function createExploreView(deps: ExploreViewDeps): ExploreViewApi {
     ]) {
       const b = E("button", "pil-seg", text);
       b.type = "button";
-      b.setAttribute("aria-checked", String(state.view === key));
+      b.setAttribute("aria-checked", String(currentState().view === key));
       b.setAttribute("role", "radio");
       b.addEventListener("click", () => {
-        state.view = key;
+        currentState().view = key;
         for (const other of tabs.children) {
           other.setAttribute("aria-checked", String(other === b));
         }
@@ -1302,13 +1347,14 @@ export function createExploreView(deps: ExploreViewDeps): ExploreViewApi {
     }
     tabs.setAttribute("role", "radiogroup");
     tabs.setAttribute("aria-label", "视图");
+    enableRadioKeys(tabs);
     view.draw = paint;
     root.append(
       askButton(
         view,
         h,
         () =>
-          `逻辑函数 Y = ${d.expression}\n当前输入：${JSON.stringify(state.inputs)}，视图：${state.view}`,
+          `逻辑函数 Y = ${d.expression}\n当前输入：${JSON.stringify(currentState().inputs)}，视图：${currentState().view}`,
       ),
     );
     paint();

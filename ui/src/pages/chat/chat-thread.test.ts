@@ -1702,6 +1702,30 @@ describe("pinkie chat timeline", () => {
     expect(groups[0].messages[0].duplicateCount).toBeUndefined();
   });
 
+  it("keeps simultaneous pane runs distinct even when both turn identifiers match", () => {
+    const messages = [
+      { role: "user", content: "go", timestamp: 1, idempotencyKey: "shared-run:user" },
+      {
+        role: "assistant",
+        content: [{ type: "toolCall", id: "c1", name: "read", arguments: {} }],
+        stopReason: "toolUse",
+        timestamp: 2,
+      },
+      { role: "toolResult", toolCallId: "c1", toolName: "read", content: "ok", timestamp: 3 },
+    ];
+    for (const sessionKey of ["agent:project:left", "agent:project:right"]) {
+      const timeline = buildChatTimelineItems(createProps({ sessionKey, messages }));
+      expect(timeline).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            isProcessCard: true,
+            key: `pinkie:process:${sessionKey}:run:shared-run`,
+          }),
+        ]),
+      );
+    }
+  });
+
   it("keeps native grouping in buildChatItems and projects process cards only in the timeline", () => {
     const props = createProps({
       messages: [

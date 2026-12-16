@@ -109,6 +109,77 @@ describe("createSkillInstallController", () => {
     expect(h.controller.getSnapshot().status.text).toBe("");
   });
 
+  it.each(["resolve", "reject"])(
+    "retires only its replaced preview without waiting for cleanup to %s",
+    async (outcome) => {
+      const retired: string[] = [];
+      let finishCleanup!: () => void;
+      const request = async (method: string, params: Record<string, unknown>) => {
+        if (method === "pinkie.skills.installPreview") {
+          return { ...previewResult, token: params.url };
+        }
+        expect(method).toBe("pinkie.skills.installCancel");
+        retired.push(String(params.token));
+        if (params.token === "A") {
+          return new Promise<void>((resolve, reject) => {
+            finishCleanup = outcome === "resolve" ? resolve : () => reject(new Error("expired"));
+          });
+        }
+      };
+      const page = createSkillInstallController({ request });
+      const other = createSkillInstallController({ request });
+      other.setUrl("other");
+      await other.preview();
+      page.setUrl("A");
+      await page.preview();
+      page.setUrl("B");
+      expect(retired).toEqual([]);
+      await page.preview();
+      expect(retired).toEqual(["A"]);
+      expect(page.getSnapshot()).toMatchObject({ token: "B", busy: false, canCancel: true });
+      finishCleanup();
+      await Promise.resolve();
+      expect(page.getSnapshot()).toMatchObject({ token: "B", status: { state: "idle" } });
+      await page.cancel();
+      expect(retired).toEqual(["A", "B"]);
+      expect(other.getSnapshot().token).toBe("other");
+    },
+  );
+
+  it("keeps slow preview requests single-flight across a URL edit", async () => {
+    let release!: () => void;
+    const h = harness();
+    const late = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    h.request.mockImplementationOnce(async () => {
+      await late;
+      return { ...previewResult, token: "A" };
+    });
+    h.controller.setUrl("A");
+    const first = h.controller.preview();
+    h.controller.setUrl("B");
+    await h.controller.preview();
+    expect(h.request).toHaveBeenCalledTimes(1);
+    release();
+    await first;
+    h.request.mockResolvedValueOnce({ ...previewResult, token: "B" });
+    await h.controller.preview();
+    expect(h.controller.getSnapshot().token).toBe("B");
+    expect(h.request).toHaveBeenCalledWith("pinkie.skills.installCancel", { token: "A" });
+  });
+
+  it("does not retire the current token if a replacement still refers to it", async () => {
+    const h = harness();
+    await h.controller.preview();
+    await h.controller.preview();
+    expect(h.calls.map((call) => call.method)).toEqual([
+      "pinkie.skills.installPreview",
+      "pinkie.skills.installPreview",
+    ]);
+    expect(h.controller.getSnapshot().token).toBe("t1");
+  });
+
   it("cancel without a token makes no gateway call", async () => {
     const h = harness();
     await h.controller.cancel();

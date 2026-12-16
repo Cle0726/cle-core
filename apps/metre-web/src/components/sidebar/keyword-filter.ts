@@ -4,9 +4,8 @@
 import type { SessionTreeNode } from "../../state/session-tree-store.js";
 
 /**
- * Normalizes a keyword query for matching: trims surrounding whitespace and
- * lower-cases (ASCII only; CJK text has no case to fold, so this is a no-op
- * for Chinese labels and only affects latin-script session titles).
+ * Trim and lowercase the shared query. Only label comparisons use NFC;
+ * session keys keep their existing case-insensitive substring semantics.
  */
 export function normalizeSidebarKeyword(raw: string): string {
   return raw.trim().toLowerCase();
@@ -16,9 +15,9 @@ export function sessionMatchesKeyword(node: SessionTreeNode, normalizedKeyword: 
   if (normalizedKeyword.length === 0) {
     return true;
   }
-  const label = (node.session.label ?? "").toLowerCase();
+  const label = (node.session.label ?? "").toLowerCase().normalize("NFC");
   const key = node.session.key.toLowerCase();
-  return label.includes(normalizedKeyword) || key.includes(normalizedKeyword);
+  return label.includes(normalizedKeyword.normalize("NFC")) || key.includes(normalizedKeyword);
 }
 
 /**

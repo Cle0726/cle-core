@@ -161,7 +161,9 @@ export function truncateCardOutput(raw: unknown): TruncatedOutput {
     truncated = true;
   }
   if (text.length > OUTPUT_MAX_CHARS) {
-    text = text.slice(0, OUTPUT_MAX_CHARS);
+    // A supplementary code point starts at the last retained code unit: omit both halves.
+    const splitsPair = (text.codePointAt(OUTPUT_MAX_CHARS - 1) ?? 0) > 0xffff;
+    text = text.slice(0, splitsPair ? OUTPUT_MAX_CHARS - 1 : OUTPUT_MAX_CHARS);
     truncated = true;
   }
   return { text, truncated, originalLines, originalChars };
@@ -250,14 +252,29 @@ export function classifyCardStatus(rawStatus: unknown): ToolCardStatus {
   return STATUS_FROM_RAW[rawStatus.toLowerCase()] ?? "running";
 }
 
-/** Builds the title shown on a card's header: the tool/command name, or a generic fallback. */
-function titleOf(payload: unknown): string {
-  const name =
+/** Antigravity retains the ACP tool update under item. Only consume its terminal status. */
+function acpTerminalStatus(payload: unknown): "completed" | "failed" | null {
+  if (!isRecord(payload) || payload.provider !== "antigravity" || !isRecord(payload.item)) {
+    return null;
+  }
+  const item = payload.item;
+  if (
+    (item.sessionUpdate !== "tool_call" && item.sessionUpdate !== "tool_call_update") ||
+    !readString(item, "toolCallId")?.trim()
+  ) {
+    return null;
+  }
+  return item.status === "completed" || item.status === "failed" ? item.status : null;
+}
+
+/** Reads the tool name used for both the card heading and category. */
+function toolNameOf(payload: unknown): string | null {
+  return (
     readString(payload, "toolName") ??
     readString(payload, "name") ??
     readString(payload, "command") ??
-    readString(payload, "tool");
-  return name ?? "工具调用";
+    readString(payload, "tool")
+  );
 }
 
 /**
@@ -267,10 +284,9 @@ function titleOf(payload: unknown): string {
  * yet pinned down by the gateway contract).
  */
 export function buildToolCardView(id: string, payload: unknown): ToolCardView {
-  const rawName =
-    readString(payload, "toolName") ?? readString(payload, "name") ?? readString(payload, "command");
+  const rawName = toolNameOf(payload);
   const kind = classifyToolKind(rawName);
-  const rawStatus = readString(payload, "status") ?? readString(payload, "state");
+  const rawStatus = readString(payload, "status") ?? readString(payload, "state") ?? acpTerminalStatus(payload);
   const status = classifyCardStatus(rawStatus);
   const rawOutput =
     readString(payload, "output") ??
@@ -283,7 +299,7 @@ export function buildToolCardView(id: string, payload: unknown): ToolCardView {
     kindLabel: describeCardKind(kind),
     status,
     statusLabel: describeCardStatus(status),
-    title: titleOf(payload),
+    title: rawName ?? "工具调用",
     output: truncateCardOutput(rawOutput),
     expanded: false,
   };

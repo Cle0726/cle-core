@@ -62,7 +62,7 @@ describe("installMetreCite", () => {
     expect(target.Pinkie).toBe(pinkie);
     expect(pinkie.other).toBe(1);
     expect(watch).toHaveBeenCalledWith(
-      ".pinkie-sources, .pinkie-cite, .pk-mcite-row",
+      ".pinkie-sources, .pinkie-cite, .pk-mcite-row, #pk-mcite-card",
       expect.any(Function),
       { immediate: true },
     );

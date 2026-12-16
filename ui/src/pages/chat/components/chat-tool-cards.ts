@@ -26,6 +26,20 @@ import type { SidebarContent } from "./chat-sidebar.ts";
 
 type FullMessageRequest = NonNullable<SidebarContent["fullMessageRequest"]>;
 
+export function renderToolStreamRowDecor(kind: string, live?: boolean) {
+  // The legacy injection owns these decorations until it is removed. Keep
+  // data-tool-kind / data-tool-live on the row for skin and app consumers.
+  if (typeof window !== "undefined" && Reflect.get(window, "__laolaoToolStream")) {
+    return nothing;
+  }
+  return html`
+    ${live
+      ? html`<span class="chat-tool-live-badge">${localizedChromeLabel("Running")}</span>`
+      : nothing}
+    <span class="chat-tool-dot" data-kind=${kind} aria-hidden="true"></span>
+  `;
+}
+
 export function shouldToggleSelectableDisclosure(event: MouseEvent): boolean {
   if (event.detail === 0) {
     return true;
@@ -300,6 +314,7 @@ function renderCollapsedToolSummary(params: {
         }
       }}
     >
+      ${renderToolStreamRowDecor(toolKind.kind, live)}
       <span class="chat-tool-msg-summary__icon">${icon}</span>
       <span class="chat-tool-msg-summary__label">${displayLabel}</span>
       ${displayName

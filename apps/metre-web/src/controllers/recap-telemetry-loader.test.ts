@@ -256,6 +256,29 @@ describe("createRecapTelemetryLoader", () => {
       loader.dispose();
     });
 
+    it.each(["success", "error"])("ignores a late %s after a forced reload", async (outcome) => {
+      let finish!: () => void;
+      const pending = new Promise<void>((resolve) => { finish = resolve; });
+      const { rpc, request } = makeRpc(() => ({ input: 20, output: 0, turnCount: 2 }));
+      request.mockImplementationOnce(async () => {
+        await pending;
+        if (outcome === "error") {
+          throw new Error("late failure");
+        }
+        return { input: 10, output: 0, turnCount: 1 };
+      });
+      const loader = createRecapTelemetryLoader({ rpc });
+      const first = loader.loadSessionUsage("session-a");
+      const newest = await loader.loadSessionUsage("session-a", { force: true });
+      finish();
+      await first;
+      expect(loader.getSnapshot().sessionUsageState.get("session-a")).toEqual({
+        loading: false, error: null, summary: newest,
+      });
+      expect(loader.getSnapshot().perSessionUsage.get("session-a")).toEqual(newest);
+      loader.dispose();
+    });
+
     it("deduplicates concurrent loadSessionUsage calls for the same session", async () => {
       let resolvePayload: (value: unknown) => void = () => {};
       const pending = new Promise((resolve) => {

@@ -5,6 +5,8 @@ import {
   SESSION_BOARD_NATIVE_ATTR,
   SessionBoardController,
 } from "./session-board-controller.ts";
+import { buildView, createSessionBoard } from "./session-board-data.ts";
+import * as boardSource from "./session-board-source.ts";
 
 const metreGlobals = () => window as unknown as Record<string, unknown>;
 
@@ -300,5 +302,166 @@ describe("SessionBoardController native marker", () => {
     // The native board keeps drawing its Metre pill too (main behaviour, no yielding).
     expect(h.root.querySelector(`.pk-sb-pill[${SESSION_BOARD_NATIVE_ATTR}]`)).not.toBeNull();
     h.controller.detach();
+  });
+});
+
+// The console moves the existing node into a fresh body on every paint.
+// Drive only the view subscription: no gateway, usage lookup, or session navigation.
+function mountMetreList() {
+  document.documentElement.setAttribute("data-laolao-mode", "metre");
+  const slot = document.createElement("div");
+  const outside = document.createElement("button");
+  document.body.append(slot, outside);
+  let afterFill = () => {};
+  const host = {
+    isOpen: true,
+    fill(_name: string, node: Node) {
+      const body = document.createElement("div");
+      body.append(node);
+      slot.replaceChildren(body);
+      afterFill();
+    },
+  };
+  metreGlobals()[SESSION_BOARD_METRE_HOST_KEY] = host;
+  const a = "agent:metre:a";
+  const now = Date.now();
+  const view = buildView(
+    [
+      { ...running(a), startedAt: now - 180_000 },
+      ...Array.from({ length: 12 }, (_, i) => running("agent:metre:" + i)),
+      { ...running("agent:metre:subagent:c"), spawnedBy: a },
+      { key: "agent:metre:recent", updatedAt: now },
+    ],
+    {
+      doing: new Map(),
+      waiting: new Map(),
+      errors: new Map(),
+      started: new Map(),
+      stale: false,
+      openedAt: now,
+      expandedParents: new Set([a]),
+    },
+    now,
+    { allRows: true },
+  );
+  const source = createSessionBoard();
+  let repaint!: () => void;
+  source.view = () => view;
+  source.subscribe = (notify) => {
+    repaint = () => notify(view);
+    return vi.fn();
+  };
+  const spy = vi.spyOn(boardSource, "createSessionBoardSource").mockReturnValueOnce(source);
+  const h = setup();
+  spy.mockRestore();
+  repaint();
+  const find = (selector: string) => {
+    const node = slot.querySelector<HTMLElement>(selector);
+    if (!node) {
+      throw new Error("Missing control: " + selector);
+    }
+    return node;
+  };
+  return {
+    ...h,
+    host,
+    slot,
+    outside,
+    view,
+    find,
+    repaint,
+    onFill: (fn: () => void) => {
+      afterFill = fn;
+    },
+  };
+}
+
+describe("Metre all-session repaint", () => {
+  afterEach(() => {
+    delete metreGlobals()[SESSION_BOARD_METRE_HOST_KEY];
+    document.documentElement.removeAttribute("data-laolao-mode");
+    document.body.replaceChildren();
+  });
+
+  it.each([
+    '[data-sb-key="agent:metre:a"]',
+    '[data-sb-expand="agent:metre:a"]',
+    '[data-sb-kids="agent:metre:a"]',
+    ".is-child",
+    ".is-recent .pk-sb-row",
+    "[data-sb-fold]",
+  ])("keeps %s through content changes and reordering", (selector) => {
+    const h = mountMetreList();
+    try {
+      h.find(selector).focus();
+      h.view.rows[0]!.doing = "updated";
+      h.repaint();
+      expect(h.find(".pk-sb-doing").textContent).toBe("updated");
+      expect(document.activeElement).toBe(h.find(selector));
+      h.view.rows.unshift(...h.view.rows.splice(0, 2).toReversed());
+      h.repaint();
+      expect(document.activeElement).toBe(h.find(selector));
+      expect(h.find("[data-sb-kids]").getAttribute("aria-expanded")).toBe("true");
+      expect(h.request).not.toHaveBeenCalled();
+      expect(h.openSession).not.toHaveBeenCalled();
+    } finally {
+      h.controller.detach();
+    }
+  });
+
+  it("keeps the fold toggle usable and row navigation on the expanded list", () => {
+    const h = mountMetreList();
+    try {
+      h.find("[data-sb-fold]").click();
+      h.repaint();
+      expect(h.find("[data-sb-fold]").getAttribute("aria-expanded")).toBe("true");
+      expect(document.activeElement).toBe(h.find("[data-sb-fold]"));
+      h.find(".pk-sb-row").focus();
+      h.repaint();
+      document.activeElement?.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }),
+      );
+      expect(document.activeElement).toBe(h.find(".is-child"));
+    } finally {
+      h.controller.detach();
+    }
+  });
+
+  it("never focuses a neighbour or overrides an external focus change", () => {
+    const h = mountMetreList();
+    try {
+      h.outside.focus();
+      h.repaint();
+      expect(document.activeElement).toBe(h.outside);
+      h.find(".pk-sb-row").focus();
+      h.view.rows.shift();
+      h.repaint();
+      expect(h.slot.contains(document.activeElement)).toBe(false);
+      h.find("[data-sb-expand]").focus();
+      h.onFill(() => h.outside.focus());
+      h.repaint();
+      expect(document.activeElement).toBe(h.outside);
+    } finally {
+      h.controller.detach();
+    }
+  });
+
+  it("does not carry focus into a replacement host or a closing board", () => {
+    const h = mountMetreList();
+    try {
+      h.find(".pk-sb-row").focus();
+      const replacement = { ...h.host };
+      metreGlobals()[SESSION_BOARD_METRE_HOST_KEY] = replacement;
+      h.repaint();
+      expect(h.slot.contains(document.activeElement)).toBe(false);
+      h.find(".pk-sb-row").focus();
+      h.onFill(() => {
+        replacement.isOpen = false;
+      });
+      h.repaint();
+      expect(h.slot.contains(document.activeElement)).toBe(false);
+    } finally {
+      h.controller.detach();
+    }
   });
 });

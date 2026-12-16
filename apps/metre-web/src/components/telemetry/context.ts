@@ -62,7 +62,13 @@ export function contextUsedPercent(capacity: ContextCapacity): number {
  */
 export function contextWatermark(capacity: ContextCapacity): ContextWatermark {
   const budget = capacity.compactionBudget;
-  if (budget && capacity.used >= budget.threshold * 0.9) {
+  // A budget belongs to the model window it was calculated for.
+  if (
+    budget?.window === capacity.limit &&
+    budget.threshold > 0 &&
+    budget.threshold <= capacity.limit &&
+    capacity.used >= budget.threshold * 0.9
+  ) {
     return "high";
   }
   return contextUsedPercent(capacity) >= 50 ? "mid" : "low";
@@ -79,7 +85,7 @@ export function contextCompactionHint(capacity: ContextCapacity): string {
     return "";
   }
   if (watermark === "high" && capacity.compactionBudget) {
-    const pct = Math.round(capacity.compactionBudget.triggerRatio * 100);
+    const pct = Math.round((capacity.compactionBudget.threshold / capacity.limit) * 100);
     return `\u5373\u5c06\u81ea\u52a8\u6574\u7406\u4e0a\u4e0b\u6587\uff08${pct}%\uff09\uff0c\u5efa\u8bae\u73b0\u5728\u624b\u52a8\u6574\u7406`;
   }
   return "\u4e0a\u4e0b\u6587\u5df2\u8d85\u8fc7\u4e00\u534a\uff0c\u53ef\u8003\u8651\u6574\u7406\u4ee5\u8282\u7701\u7a97\u53e3";

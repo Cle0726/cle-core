@@ -253,6 +253,7 @@ export function createRecapTelemetryLoader(options: RecapTelemetryLoaderOptions)
   let disposed = false;
   let inFlight: Promise<RecapTelemetrySnapshot> | null = null;
   const sessionInFlight = new Map<string, Promise<SessionUsageSummary | null>>();
+  const activeLoads = new Map<string, symbol>();
 
   function setSnapshot(next: RecapTelemetrySnapshot): void {
     snapshot = next;
@@ -311,12 +312,17 @@ export function createRecapTelemetryLoader(options: RecapTelemetryLoaderOptions)
   }
 
   async function doLoadSessionUsage(sessionKey: string): Promise<SessionUsageSummary | null> {
+    const token = Symbol();
+    activeLoads.set(sessionKey, token);
     const previous = snapshot.sessionUsageState.get(sessionKey) ?? null;
     const loadingState = new Map(snapshot.sessionUsageState);
     loadingState.set(sessionKey, { summary: previous?.summary ?? null, loading: true, error: null });
     setSnapshot({ ...snapshot, sessionUsageState: loadingState });
     try {
       const payload = await rpc.request("sessions.usage", { key: sessionKey });
+      if (activeLoads.get(sessionKey) !== token) {
+        return null;
+      }
       const summary = toSessionUsageSummary(parseSessionUsage(payload));
       const nextState = new Map(snapshot.sessionUsageState);
       nextState.set(sessionKey, { summary, loading: false, error: null });
@@ -325,11 +331,18 @@ export function createRecapTelemetryLoader(options: RecapTelemetryLoaderOptions)
       setSnapshot({ ...snapshot, sessionUsageState: nextState, perSessionUsage: nextPerSession });
       return summary;
     } catch {
+      if (activeLoads.get(sessionKey) !== token) {
+        return null;
+      }
       const stale = snapshot.sessionUsageState.get(sessionKey) ?? null;
       const nextState = new Map(snapshot.sessionUsageState);
       nextState.set(sessionKey, { summary: stale?.summary ?? null, loading: false, error: USAGE_LOAD_ERROR });
       setSnapshot({ ...snapshot, sessionUsageState: nextState });
       return null;
+    } finally {
+      if (activeLoads.get(sessionKey) === token) {
+        activeLoads.delete(sessionKey);
+      }
     }
   }
 

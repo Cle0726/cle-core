@@ -77,6 +77,7 @@ export function createSkillInstallController(
     status: statusText("", "idle"),
   };
   let disposed = false;
+  let ownedPreviewToken = "";
 
   const emit = (): void => {
     if (!disposed) {
@@ -92,6 +93,7 @@ export function createSkillInstallController(
   const busy = (on: boolean): void => patch({ busy: on });
 
   const reset = (): void => {
+    ownedPreviewToken = "";
     patch({ token: "", files: [], skills: [], checked: {}, canConfirm: false, canCancel: false });
   };
 
@@ -105,10 +107,19 @@ export function createSkillInstallController(
     return request(method, params);
   };
 
+  const releasePreview = async (token: string): Promise<void> => {
+    try {
+      await guardedRequest("pinkie.skills.installCancel", { token });
+    } catch {
+      // Cancellation is best-effort: any temporary token expires server-side.
+    }
+  };
+
   async function preview(): Promise<void> {
     if (snapshot.busy) {
       return;
     }
+    const replacedToken = ownedPreviewToken;
     reset();
     patch({ status: statusText(SKILL_INSTALL_MESSAGES.previewing, "busy") });
     busy(true);
@@ -117,6 +128,7 @@ export function createSkillInstallController(
         url: snapshot.url.trim(),
       })) as SkillInstallPreview;
       const normalized = normalizePreview(result);
+      ownedPreviewToken = normalized.token;
       const checked = Object.fromEntries(normalized.skills.map((skill) => [skill.name, true]));
       patch({
         token: normalized.token,
@@ -135,6 +147,10 @@ export function createSkillInstallController(
         status: statusText(errorMessage(error, SKILL_INSTALL_MESSAGES.previewFailed), "error"),
       });
     } finally {
+      if (replacedToken && replacedToken !== ownedPreviewToken) {
+        // Cleanup must not block a newer preview or change its status when it settles.
+        void releasePreview(replacedToken);
+      }
       busy(false);
     }
   }
@@ -173,20 +189,15 @@ export function createSkillInstallController(
     if (snapshot.busy) {
       return;
     }
-    const token = snapshot.token;
+    const token = ownedPreviewToken;
     reset();
     patch({ status: statusText("", "idle") });
     if (!token) {
       return;
     }
     busy(true);
-    try {
-      await guardedRequest("pinkie.skills.installCancel", { token });
-    } catch {
-      // Cancellation is best-effort: any temporary token expires server-side.
-    } finally {
-      busy(false);
-    }
+    await releasePreview(token);
+    busy(false);
   }
 
   return {

@@ -436,6 +436,8 @@ export const id: TranslationMap = {
     security: {
       browserEnabled: "Browser enabled",
       toolProfile: "Tool profile",
+      permissionPresets: "Preset izin",
+      permissionPresetSaveFailed: "Preset tidak dapat disimpan: {error}",
     },
   },
   execApproval: {

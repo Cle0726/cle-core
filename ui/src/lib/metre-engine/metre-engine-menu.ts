@@ -589,11 +589,11 @@ export function createEngineMenu(deps: EngineMenuDeps): EngineMenu {
       store.loadCatalog(false),
       store.rpc("pinkie.engines.players", {}, 10000).catch(() => null),
     ]);
-    if (castView) {
-      store.cast = castView as EngineCast;
-    }
     if (menu !== node) {
       return;
+    }
+    if (castView) {
+      store.cast = castView as EngineCast;
     }
     const body = node.querySelector(".pk-eng-menu__body");
     if (!body) {

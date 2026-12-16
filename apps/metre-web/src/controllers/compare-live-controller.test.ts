@@ -373,3 +373,168 @@ describe("CompareLiveController", () => {
     expect(controller.getSnapshot().model).toBeNull();
   });
 });
+
+describe("compare abort acknowledgement ownership", () => {
+  it.each(["previous acknowledged", "previous rejected", "current acknowledged"] as const)(
+    "%s",
+    async (scenario) => {
+      const rpc = new FakeRpc();
+      rpc.setHandler("chat.send", async (params) => ({ runId: "run-" + params?.idempotencyKey }));
+      let complete!: (reply: unknown) => void;
+      let fail!: (reason: Error) => void;
+      const pending = new Promise((resolve, reject) => {
+        complete = resolve;
+        fail = reject;
+      });
+      rpc.setHandler("chat.abort", () => pending);
+      const controller = createCompareLiveController({
+        rpc,
+        createId: createIdSequence(["old", "new"]),
+      });
+      controller.startCompare(START_OPTIONS);
+      await flush();
+      const before = controller.getSnapshot();
+      controller.abortSide("a");
+      expect(rpc.callsFor("chat.abort")).toEqual([
+        { sessionKey: START_OPTIONS.sessionKey, runId: before.runIds.a },
+      ]);
+
+      if (scenario === "current acknowledged") {
+        complete({ ok: true, aborted: true, runIds: [before.runIds.a] });
+        await flush();
+        expect(controller.getSnapshot().model?.sides.map((side) => side.status)).toEqual([
+          "error",
+          "streaming",
+        ]);
+        expect(controller.getSnapshot().model?.sides[0].errorMessage).toBe("已停止");
+        return;
+      }
+
+      // The gateway broadcasts the terminal event before its ordinary ack; partial
+      // persistence may delay that ack while the user resolves and starts again.
+      controller.ingestChatEvent({
+        sessionKey: START_OPTIONS.sessionKey,
+        runId: before.runIds.a!,
+        state: "aborted",
+      });
+      controller.ingestChatEvent({
+        sessionKey: START_OPTIONS.sessionKey,
+        runId: before.runIds.b!,
+        state: "final",
+      });
+      controller.resolve({ kind: "discard-both" });
+      controller.reset();
+      controller.startCompare(START_OPTIONS); // Same thread key, new compare identity.
+      await flush();
+      const replacement = controller.getSnapshot();
+      expect(replacement.runIds.a).not.toBe(before.runIds.a);
+      expect(replacement.model?.sides.map((side) => side.status)).toEqual([
+        "streaming",
+        "streaming",
+      ]);
+      if (scenario === "previous rejected") {
+        fail(new Error("fixture acknowledgement lost"));
+      } else {
+        complete({ ok: true, aborted: true, runIds: [before.runIds.a] });
+      }
+      await flush();
+      expect(controller.getSnapshot()).toEqual(replacement);
+      expect(rpc.callsFor("chat.abort")).toHaveLength(1);
+    },
+  );
+
+  it("applies a current stop acknowledgement after both nested round snapshots change", async () => {
+    const rpc = new FakeRpc();
+    let announceA!: (reply: { runId: string }) => void;
+    let acknowledgeStop!: (reply: { ok: true; aborted: true; runIds: string[] }) => void;
+    const aRunId = "compare-current-a";
+    const bRunId = "compare-current-b";
+    rpc.setHandler("chat.send", (params) =>
+      params?.idempotencyKey === aRunId
+        ? new Promise<{ runId: string }>((resolve) => {
+            announceA = resolve;
+          })
+        : { runId: bRunId },
+    );
+    rpc.setHandler(
+      "chat.abort",
+      () =>
+        new Promise<{ ok: true; aborted: true; runIds: string[] }>((resolve) => {
+          acknowledgeStop = resolve;
+        }),
+    );
+    const controller = createCompareLiveController({ rpc, createId: () => "current" });
+    controller.startCompare(START_OPTIONS);
+    await flush();
+
+    const before = controller.getSnapshot();
+    expect(before.runIds).toEqual({ a: null, b: bRunId });
+    controller.abortSide("a");
+    // Stock chat.send uses the client's idempotency key as the run id.
+    expect(rpc.callsFor("chat.abort")).toEqual([
+      { sessionKey: START_OPTIONS.sessionKey, runId: aRunId },
+    ]);
+
+    controller.ingestChatEvent({
+      sessionKey: START_OPTIONS.sessionKey,
+      runId: bRunId,
+      state: "final",
+      text: "另一侧已经答完",
+    });
+    announceA({ runId: aRunId });
+    await flush();
+    const intervening = controller.getSnapshot();
+    expect(intervening.model).not.toBe(before.model);
+    expect(intervening.runIds).toEqual({ a: aRunId, b: bRunId });
+    expect(intervening.model?.sides.map((side) => side.status)).toEqual(["streaming", "complete"]);
+
+    acknowledgeStop({ ok: true, aborted: true, runIds: [aRunId] });
+    await flush();
+    const after = controller.getSnapshot();
+    expect(after.runIds).toEqual(intervening.runIds);
+    expect(after.model?.sides[0]).toMatchObject({ status: "error", errorMessage: "已停止" });
+    expect(after.model?.sides[1]).toEqual(intervening.model?.sides[1]);
+  });
+});
+
+describe("compare events before chat.send settles", () => {
+  it("stops matching the default run ID once the server assigns a different one", async () => {
+    const rpc = new FakeRpc();
+    rpc.setHandler("chat.send", (params) => ({ runId: params?.model }));
+    const controller = createCompareLiveController({ rpc, createId: () => "assigned" });
+    controller.startCompare(START_OPTIONS);
+    await flush();
+    controller.ingestChatEvent({ runId: "compare-assigned-b", state: "final", text: "过期" });
+    expect(controller.getSnapshot().model?.sides[1].status).toBe("streaming");
+    controller.ingestChatEvent({ runId: "model-b", state: "final", text: "新回答" });
+    expect(controller.getSnapshot().model?.sides[1].text).toBe("新回答");
+  });
+
+  it("routes an early final by the default run ID pending acknowledgement", async () => {
+    const rpc = new FakeRpc();
+    const controller = createCompareLiveController({ rpc, createId: () => "early" });
+    controller.startCompare(START_OPTIONS);
+    controller.ingestChatEvent({ runId: "compare-early-a", state: "final", text: "完成" });
+    await flush();
+    const model = controller.getSnapshot().model;
+    expect(model?.sides[0]).toMatchObject({ status: "complete", text: "完成" });
+    expect(model?.sides[1].status).toBe("streaming");
+  });
+
+  it("keeps a streamed final if the send acknowledgement later fails", async () => {
+    const rpc = new FakeRpc();
+    rpc.setHandler("chat.send", (params) => {
+      if (params?.model === "model-a") {
+        throw new Error("late response failure");
+      }
+      return { runId: "b" };
+    });
+    const controller = createCompareLiveController({ rpc, createId: () => "late" });
+    controller.startCompare(START_OPTIONS);
+    controller.ingestChatEvent({ idempotencyKey: "compare-late-a", state: "final", text: "保留" });
+    await flush();
+    expect(controller.getSnapshot().model?.sides[0]).toMatchObject({ status: "complete", text: "保留" });
+    controller.ingestChatEvent({ runId: "b", state: "final", text: "另一个回答" });
+    expect(() => controller.resolve({ kind: "keep", sideId: "a" })).not.toThrow();
+  });
+});

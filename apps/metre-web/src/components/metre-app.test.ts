@@ -60,12 +60,108 @@ import { INITIAL_CONNECTION_MODEL, startReconnecting } from "../state/connection
 import type { ThreadEventEnvelope, ThreadEventsReplayResult } from "../transport/rpc-types.js";
 import type { ThreadRpc } from "../transport/thread-stream-client.js";
 import type { SafetyControllerPorts } from "../controllers/safety-controller.js";
+import { RECAP_DISMISSED_MONTH_STORAGE_KEY } from "../controllers/recap-telemetry-wire.js";
 import type { CompareModel } from "../state/compare-state.js";
 import type { EngineMenuState } from "./engine-menu/engine-menu-state.js";
 import { loadScenarioFixture } from "../testing/scenario-loader.js";
 import { buildScenarioAppSnapshot } from "../testing/scenario-app-model.js";
 
 const THREAD_ID = "t1";
+
+describe("MetreApp live recap boot", () => {
+  afterEach(() => {
+    document.querySelector("metre-app")?.remove();
+    localStorage.removeItem(RECAP_DISMISSED_MONTH_STORAGE_KEY);
+  });
+
+  it("loads from the live session model, persists dismissal, and stops listening on detach", async () => {
+    const request = vi.fn(async (_method: string, _params: Readonly<Record<string, unknown>>) => ({
+      totals: { input: 100, output: 25 },
+      sessions: [{ key: "t1", input: 100, output: 25 }],
+      latency: { sampleCount: 1, avgFirstTokenMs: 100, avgTotalMs: 300, p95TotalMs: 300 },
+    }));
+    const app = document.createElement("metre-app");
+    app.model = { ...app.model, rpc: { request }, sessions: [{ key: "t1", label: "主对话" }] };
+    document.body.appendChild(app);
+    await app.updateComplete;
+    expect(request).not.toHaveBeenCalledWith("sessions.usage", expect.anything());
+
+    app.model = { ...app.model, connection: "connected" };
+    await vi.waitFor(() => expect(app.shadowRoot?.querySelector("metre-recap-bar")).not.toBeNull());
+    expect(request).toHaveBeenCalledWith("sessions.usage", {
+      sessions: ["t1"],
+      month: expect.stringMatching(/^\d{4}-\d{2}$/),
+    });
+
+    app.dispatchEvent(new CustomEvent("metre-recap-dismissed"));
+    await app.updateComplete;
+    expect(app.shadowRoot?.querySelector("metre-recap-bar")).toBeNull();
+    expect(localStorage.getItem(RECAP_DISMISSED_MONTH_STORAGE_KEY)).toMatch(/^\d{4}-\d{2}$/);
+    app.remove();
+    localStorage.removeItem(RECAP_DISMISSED_MONTH_STORAGE_KEY);
+    app.dispatchEvent(new CustomEvent("metre-recap-dismissed"));
+    expect(localStorage.getItem(RECAP_DISMISSED_MONTH_STORAGE_KEY)).toBeNull();
+  });
+
+  it("refreshes live usage when an onThreadEvent arrives after the throttle window", async () => {
+    const request = vi.fn(async (method: string) => {
+      if (method !== "sessions.usage") {
+        return {};
+      }
+      return { sessions: [{ key: THREAD_ID }], totals: { input: 1, output: 2 } };
+    });
+    const app = document.createElement("metre-app");
+    app.model = {
+      ...app.model,
+      rpc: { request },
+      sessions: [{ key: THREAD_ID, label: "Test" }],
+      connection: "connected",
+    };
+    document.body.appendChild(app);
+    await vi.waitFor(() => expect(app.shadowRoot?.querySelector("metre-recap-bar")).not.toBeNull());
+    const usageCalls = () => request.mock.calls.filter(([method]) => method === "sessions.usage");
+    expect(usageCalls()).toHaveLength(1);
+    const now = Date.now.bind(Date);
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => now() + 60_000);
+    try {
+      app.onThreadEvent(envelope(1));
+      expect(usageCalls()).toHaveLength(2);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it("renders live context as the composer's usage-ratio unless the shell supplies telemetrySummary", async () => {
+    const totals = { input: 100, output: 25, cacheRead: 0, cacheWrite: 0, costUsd: 0 };
+    const latency = { sampleCount: 1, avgFirstTokenMs: 10, avgTotalMs: 30, p95TotalMs: 30 };
+    const request = vi.fn(async () => ({
+      sessions: [{ key: THREAD_ID }],
+      totals,
+      latency,
+      context: { used: 128, limit: 512 },
+    }));
+    const app = document.createElement("metre-app");
+    app.model = {
+      ...app.model,
+      rpc: { request },
+      sessions: [{ key: THREAD_ID, label: "Test" }],
+      connection: "connected",
+    };
+    document.body.appendChild(app);
+    const usageRatio = () => app.shadowRoot?.querySelector("metre-composer-bar")?.getAttribute("usage-ratio");
+    await vi.waitFor(() => expect(usageRatio()).toBe("0.25"));
+    app.model = {
+      ...app.model,
+      telemetrySummary: {
+        usage: totals,
+        latency,
+        context: { used: 384, limit: 512, approximate: false, compactionBudget: null },
+      },
+    };
+    await app.updateComplete;
+    expect(usageRatio()).toBe("0.75");
+  });
+});
 
 function envelope(sequence: number, kind = "assistant_message"): ThreadEventEnvelope {
   return { sequence, threadId: THREAD_ID, kind, at: sequence * 10, payload: { n: sequence } };
@@ -111,6 +207,38 @@ class FakeGatewayServer {
 }
 
 describe("MetreThreadBridge reconnect consistency", () => {
+  it("waits for the new gateway stream before returning its restarted timeline", async () => {
+    const old = { ...envelope(1), streamId: "old" };
+    const first = { ...envelope(1), streamId: "new" };
+    const live = { ...envelope(2), streamId: "new" };
+    let finish: (value: unknown) => void = () => {};
+    let count = 0;
+    const bridge = new MetreThreadBridge({
+      rpc: {
+        async request(method) {
+          if (method !== "thread.events.replay") {
+            return { messages: [] };
+          }
+          count += 1;
+          if (count === 1) {
+            return { threadId: THREAD_ID, mode: "snapshot", events: [old], lastSequence: 1, synchronized: true, streamId: "old" };
+          }
+          if (count === 2) {
+            return await new Promise((resolve) => { finish = resolve; });
+          }
+          return { threadId: THREAD_ID, mode: "delta", events: [], lastSequence: 2, synchronized: true, streamId: "new" };
+        },
+      },
+    });
+    await bridge.sync(THREAD_ID);
+    let settled = false;
+    const pending = bridge.ingest(live).then((items) => { settled = true; return items; });
+    await Promise.resolve();
+    expect(settled).toBe(false);
+    finish({ threadId: THREAD_ID, mode: "snapshot", events: [first], lastSequence: 1, synchronized: true, streamId: "new" });
+    expect((await pending).map((item) => item.sequence)).toEqual([1, 2]);
+  });
+
   it("converges to the same projection after a disconnect as a client that stayed connected", async () => {
     const server = new FakeGatewayServer();
     server.publish(envelope(1));
@@ -918,6 +1046,57 @@ describe("MetreApp live-mode DOM wiring for settings, approval, and lock overlay
 
     expect(gate!.onCancel).toBe(onLockCancel);
     expect(gate!.dismissible).toBe(true);
+  });
+
+  it.each([
+    {
+      reason: "unknown method: pinkie.metre.memory",
+      expectedAlert: "记忆服务未启用",
+      editorAvailable: false,
+    },
+    {
+      reason: "connection lost",
+      expectedAlert: "加载项目记忆失败",
+      editorAvailable: true,
+    },
+  ])("shows one project memory alert for $reason", async ({ reason, expectedAlert, editorAvailable }) => {
+    const sessionKey = "agent:metre:memory-errors";
+    const request = vi.fn(async (method: string) => {
+      if (method === "pinkie.metre.memory") {
+        throw new Error(reason);
+      }
+      if (method === "chat.history") {
+        return { sessionKey, messages: [] };
+      }
+      return { threadId: sessionKey, mode: "snapshot", events: [], lastSequence: 0, synchronized: true };
+    });
+    const app = document.createElement("metre-app") as MetreApp;
+    app.model = {
+      sessions: [{ key: sessionKey, label: "主对话" }],
+      connection: "connected",
+      selectedKey: sessionKey,
+      rpc: { request },
+    };
+    document.body.appendChild(app);
+    await app.updateComplete;
+
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", ctrlKey: true, cancelable: true }));
+    await app.updateComplete;
+    const palette = app.shadowRoot!.querySelector("metre-command-palette")!;
+    const command = [...palette.shadowRoot!.querySelectorAll<HTMLElement>('[role="option"]')]
+      .find((option) => option.textContent?.includes("项目记忆"));
+    expect(command).toBeDefined();
+    command!.click();
+
+    await vi.waitFor(() => {
+      const overlay = app.shadowRoot!.querySelector('section[aria-label="项目记忆"]');
+      expect(overlay).not.toBeNull();
+      const feedback = [...overlay!.querySelectorAll('[role="status"], [role="alert"]')];
+      expect(feedback.map((message) => [message.getAttribute("role"), message.textContent]))
+        .toEqual([["alert", expectedAlert]]);
+      expect(overlay!.querySelector("metre-memory-editor") !== null).toBe(editorAvailable);
+    });
+    expect(request).toHaveBeenCalledWith("pinkie.metre.memory", { sessionKey, action: "list" });
   });
 
   it("loads chat.history on session select and immediately echoes optimistic user messages via recordOptimisticUserMessage", async () => {
