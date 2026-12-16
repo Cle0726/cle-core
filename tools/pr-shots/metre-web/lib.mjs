@@ -19,7 +19,9 @@ export function startShotManifest(out) {
       }
       const width = png.readUInt32BE(16);
       const height = png.readUInt32BE(20);
-      if (!width || !height) throw new Error(`Empty PNG dimensions for ${file}`);
+      if (!width || !height) {
+        throw new Error(`Empty PNG dimensions for ${file}`);
+      }
       // A repeated CLI selection overwrites the same file, not a second artifact.
       rows.set(file, {
         name: path.basename(file, ".png"),
