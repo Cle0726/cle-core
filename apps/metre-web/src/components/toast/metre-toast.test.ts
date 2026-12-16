@@ -130,6 +130,73 @@ describe("metre-toast", () => {
     expect(onResumeRequested).toHaveBeenCalledWith("t1");
   });
 
+  it.each(["focus", "hover"])("stays paused while %s remains active", async (remaining) => {
+    const onPauseRequested = vi.fn();
+    const onResumeRequested = vi.fn();
+    const { el } = await mountToast([item()], { onPauseRequested, onResumeRequested });
+    const toast = el.shadowRoot!.querySelector<HTMLElement>(".toast")!;
+
+    if (remaining === "focus") {
+      toast.focus();
+      toast.dispatchEvent(new MouseEvent("mouseenter"));
+      toast.dispatchEvent(new MouseEvent("mouseleave"));
+    } else {
+      toast.dispatchEvent(new MouseEvent("mouseenter"));
+      toast.focus();
+      toast.blur();
+    }
+
+    expect(onResumeRequested).not.toHaveBeenCalled();
+    expect(onPauseRequested).toHaveBeenCalledExactlyOnceWith("t1");
+    if (remaining === "focus") {
+      toast.blur();
+    } else {
+      toast.dispatchEvent(new MouseEvent("mouseleave"));
+    }
+    expect(onResumeRequested).toHaveBeenCalledExactlyOnceWith("t1");
+  });
+
+  it("keeps a continuous pause when focus moves between the action and close buttons", async () => {
+    const onPauseRequested = vi.fn();
+    const onResumeRequested = vi.fn();
+    const { el } = await mountToast([item({ action: { label: "撤销", actionId: "undo" } })], {
+      onPauseRequested,
+      onResumeRequested,
+    });
+    const action = el.shadowRoot!.querySelector<HTMLButtonElement>(".action")!;
+    const close = el.shadowRoot!.querySelector<HTMLButtonElement>(".close")!;
+
+    action.focus();
+    close.focus();
+    expect(onResumeRequested).not.toHaveBeenCalled();
+    expect(onPauseRequested).toHaveBeenCalledExactlyOnceWith("t1");
+    close.blur();
+    expect(onResumeRequested).toHaveBeenCalledExactlyOnceWith("t1");
+  });
+
+  it("isolates pauses across toasts and forgets a removed toast when its ID returns", async () => {
+    const onPauseRequested = vi.fn();
+    const onResumeRequested = vi.fn();
+    const first = item({ id: "a" });
+    const second = item({ id: "b" });
+    const { el } = await mountToast([first, second], { onPauseRequested, onResumeRequested });
+    const rows = () => el.shadowRoot!.querySelectorAll<HTMLElement>(".toast");
+
+    rows()[0]!.dispatchEvent(new MouseEvent("mouseenter"));
+    rows()[1]!.focus();
+    rows()[1]!.blur();
+    expect(onResumeRequested).toHaveBeenCalledExactlyOnceWith("b");
+
+    el.items = [second];
+    await el.updateComplete;
+    el.items = [first, second];
+    await el.updateComplete;
+    rows()[0]!.focus();
+    rows()[0]!.blur();
+    expect(onPauseRequested.mock.calls).toEqual([["a"], ["b"], ["a"]]);
+    expect(onResumeRequested.mock.calls).toEqual([["b"], ["a"]]);
+  });
+
   it("marks each toast as a polite live region for screen readers", async () => {
     const { el } = await mountToast([item()]);
 
