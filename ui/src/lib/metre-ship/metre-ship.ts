@@ -446,7 +446,10 @@ export function createMetreShip(deps: MetreShipDeps): MetreShip {
       }
       return;
     }
-    if (!s) {
+    // Pending requests retain their original state and render only into the
+    // old bar. A reused drawer must not inherit another session's loading flag.
+    if (!s || (s.key && s.key !== key)) {
+      s?.bar.remove();
       s = fresh(deps.doc);
       bars.set(drawer, s);
     }
@@ -460,19 +463,6 @@ export function createMetreShip(deps: MetreShipDeps): MetreShip {
     const sig = drawer.querySelector(".pk-eng-drawer__sum")?.textContent ?? "";
     if (s.open && s.key === key && s.sig === sig) {
       return;
-    }
-    if (s.key !== key) {
-      Object.assign(s, {
-        ask: "",
-        message: "",
-        title: "",
-        body: "",
-        draft: true,
-        result: "",
-        link: "",
-        data: null,
-        error: "",
-      });
     }
     Object.assign(s, { open: true, key, sig });
     void load(s);

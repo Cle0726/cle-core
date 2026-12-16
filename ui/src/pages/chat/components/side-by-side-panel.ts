@@ -127,12 +127,23 @@ export class SideBySidePanel extends LitElement {
           ${SIDE_BY_SIDE_SIDES.map((side, index) => {
             const info = view.sides?.[side] ?? {};
             const model = sideBySideSideModel(view, side, index);
+            const sideName =
+              side === "left" ? SIDE_BY_SIDE_COPY.leftModel : SIDE_BY_SIDE_COPY.rightModel;
+            // Avoid repeating a raw model key when no display name is available.
+            const displayName = modelNames?.get(model)?.trim();
+            const columnName =
+              displayName && displayName !== model ? `${sideName}：${displayName}` : sideName;
             const status = info.status || "running";
             const failed = isSideBySideFailedStatus(status);
             const used = usage?.sides?.[side];
             const usageText = formatSideBySideUsageText(used);
             return html`
-              <article class="pinkie-sbs__col" data-side=${side} data-status=${status}>
+              <article
+                class="pinkie-sbs__col"
+                data-side=${side}
+                data-status=${status}
+                aria-label=${columnName}
+              >
                 <header class="pinkie-sbs__col-head">
                   <span class="pinkie-sbs__model">${sideBySideModelLabel(model, modelNames)}</span>
                   <span class="pinkie-sbs__state">${sideBySideStatusLabel(status)}</span>
@@ -141,6 +152,7 @@ export class SideBySidePanel extends LitElement {
                         <button
                           class="pinkie-sbs__btn pinkie-sbs__stop"
                           type="button"
+                          aria-label=${`${SIDE_BY_SIDE_COPY.stop}，${columnName}`}
                           @click=${() => handlers?.onStopSide(side)}
                         >
                           ${SIDE_BY_SIDE_COPY.stop}
@@ -168,6 +180,7 @@ export class SideBySidePanel extends LitElement {
                   <button
                     class="pinkie-sbs__btn pinkie-sbs__adopt"
                     type="button"
+                    aria-label=${`${words.adopt}，${columnName}`}
                     ?disabled=${isSideBySideAdoptDisabled({ busy, phase: view.phase, status })}
                     @click=${() => handlers?.onAdopt(side)}
                   >
