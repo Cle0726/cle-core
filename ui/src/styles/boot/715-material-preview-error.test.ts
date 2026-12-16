@@ -46,4 +46,31 @@ describe("material preview error text", () => {
       style.remove();
     }
   });
+
+  it.each([
+    { mode: "no preview panel", className: "" },
+    { mode: "a preview outside the rail", className: "laolao-material-preview" },
+    {
+      mode: "an expanded preview outside the rail",
+      className: "laolao-material-preview is-expanded",
+    },
+    { mode: "an unrelated detached panel", className: "is-detached" },
+  ])("keeps normal wrapping in $mode", ({ className }) => {
+    const style = document.createElement("style");
+    style.textContent = css;
+    const host = document.createElement("section");
+    host.className = className;
+    const message = document.createElement("p");
+    message.className = "laolao-material-preview__error";
+    message.textContent = "SyntheticPreviewFailure".repeat(6);
+    host.append(message);
+    document.head.append(style);
+    document.body.append(host);
+    try {
+      expect(getComputedStyle(message).overflowWrap).toBe("normal");
+    } finally {
+      host.remove();
+      style.remove();
+    }
+  });
 });
