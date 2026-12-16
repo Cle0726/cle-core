@@ -81,10 +81,12 @@ export function installWorkbenchNotebook(
     },
   };
 
-  const notebook = new NotebookWorkbench({
-    gateway,
-    dom: { createElement: (tag) => doc.createElement(tag) },
-  });
+  // Each view owns its path, editable cells and in-flight cell indices.
+  const createNotebook = () =>
+    new NotebookWorkbench({
+      gateway,
+      dom: { createElement: (tag) => doc.createElement(tag) },
+    });
 
   // Same envelope rules as the view's own calls: no payload or `ok: false` rejects.
   const call = async (
@@ -105,8 +107,8 @@ export function installWorkbenchNotebook(
   };
 
   const api: PinkieNotebookApi = Object.freeze({
-    open: (host: HTMLElement, path: string) => notebook.open(host, path),
-    render: (host: HTMLElement, payload: NbLoadPayload) => notebook.render(host, payload),
+    open: (host: HTMLElement, path: string) => createNotebook().open(host, path),
+    render: (host: HTMLElement, payload: NbLoadPayload) => createNotebook().render(host, payload),
     call,
     ENDPOINT: () => "gateway-rpc",
   });

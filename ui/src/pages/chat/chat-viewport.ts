@@ -634,6 +634,23 @@ export function createChatViewport(options: ChatViewportOptions = {}): ChatViewp
       }
     });
     if (IO) {
+      // content-visibility: hidden blurs a focused control. Only defer its own row.
+      const deferred = new WeakSet<EventTarget>();
+      const onFocusOut = (event: Event): void => {
+        const row = event.composedPath().find((el): el is HTMLElement => deferred.has(el));
+        if (!row || !valid(c) || row.parentElement !== inner || !c.observed.has(row)) {
+          return;
+        }
+        const next = (event as FocusEvent).relatedTarget;
+        if (next instanceof Node && row.contains(next)) {
+          return;
+        }
+        // Ask the existing observer for a fresh result, not the pre-blur geometry.
+        deferred.delete(row);
+        c.io?.unobserve(row);
+        c.io?.observe(row);
+      };
+      listen("focusout", onFocusOut, true);
       const callback: IntersectionObserverCallback = (entries) => {
         if (!valid(c)) {
           return;
@@ -644,7 +661,11 @@ export function createChatViewport(options: ChatViewportOptions = {}): ChatViewp
           if (target.parentElement !== inner) {
             continue;
           }
-          if (entry.isIntersecting) {
+          deferred.delete(target);
+          if (entry.isIntersecting || target.contains(target.ownerDocument.activeElement)) {
+            if (!entry.isIntersecting) {
+              deferred.add(target);
+            }
             wake(target);
           } else {
             park(target);
