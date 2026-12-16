@@ -39,7 +39,7 @@ export const BIQI_NOTICE_SELECTOR = [
 
 /** Only real error boxes get the generic fallback line; other notices only matched rules. */
 export const BIQI_ERROR_BOX =
-  '.callout.danger:not(.update-banner), .callout.error, [role="alert"]:not(.update-banner)';
+  '.callout.danger:not(.update-banner), .callout.error, [role="alert"]:not(.update-banner, .callout.info)';
 
 const BUBBLE = ".chat-group.assistant .chat-bubble[data-message-text]";
 const CHAT_BANNER = "openclaw-chat-pane .callout.danger.callout--dismissible";
@@ -84,6 +84,18 @@ export function installBiqiNotices(
     doc.documentElement.getAttribute("data-laolao-mode") ?? undefined;
   const controller = createBiqiNoticesController({ getMode: mode });
 
+  const ownedRawParts = new WeakSet<Element>();
+  const watchedTones = new WeakSet<Element>();
+  const alertRewrites = new WeakMap<
+    HTMLElement,
+    {
+      priorTitle: string | null;
+      raw: string;
+      edits: Map<Text, { original: string; written: string }>;
+      undo: () => void;
+    }
+  >();
+
   // 「原文」按钮 + 折叠的原始报错，挂在提示框末尾（不插在 Lit 管理的文字中间）。
   const attachRaw = (host: Element, raw: string): void => {
     const toggle = host.querySelector(":scope > .pinkie-biqi-notice-raw-toggle");
@@ -103,6 +115,8 @@ export function installBiqiNotices(
         newBox.hidden = !newBox.hidden;
         newToggle.textContent = newBox.hidden ? "原文" : "收起";
       });
+      ownedRawParts.add(newToggle);
+      ownedRawParts.add(newBox);
       host.append(newToggle, newBox);
       box = newBox;
     }
@@ -130,7 +144,7 @@ export function installBiqiNotices(
   };
 
   // 第一个文字节点放译文，其余清空；Lit 之后改写这些节点时，characterData 记录会再换一次。
-  const rewrite = (el: HTMLElement, fallback: boolean): void => {
+  const rewrite = (el: HTMLElement, fallback: boolean, trackTone = false): void => {
     const nodes = textNodesOf(el);
     if (!nodes.length) {
       return;
@@ -150,6 +164,54 @@ export function installBiqiNotices(
     if (!decision.text) {
       delete el.dataset.pinkieBiqiSaid;
       return;
+    }
+    if (trackTone) {
+      // Lit can reuse both the alert and its text nodes when only its tone changes.
+      const previous = alertRewrites.get(el);
+      const title = el.getAttribute("title");
+      const priorTitle = previous && title === previous.raw ? previous.priorTitle : title;
+      const edits = previous?.edits ?? new Map<Text, { original: string; written: string }>();
+      // A later danger render may touch only some spans. Keep the other
+      // edits until their host restores or removes them.
+      for (const node of edits.keys()) {
+        if (!el.contains(node)) {
+          edits.delete(node);
+        }
+      }
+      const translation = decision.text;
+      nodes.forEach((node, i) => {
+        const prior = edits.get(node);
+        edits.set(node, {
+          original: prior && node.data === prior.written ? prior.original : node.data,
+          written: i === 0 ? translation : "",
+        });
+      });
+      alertRewrites.set(el, {
+        priorTitle,
+        raw: decision.raw,
+        edits,
+        undo: () => {
+          for (const [node, edit] of edits) {
+            if (node.isConnected && el.contains(node) && node.data === edit.written) {
+              node.data = edit.original;
+            }
+          }
+          if (el.getAttribute("title") === decision.raw) {
+            if (priorTitle === null) {
+              el.removeAttribute("title");
+            } else {
+              el.setAttribute("title", priorTitle);
+            }
+          }
+          for (const child of Array.from(el.children)) {
+            if (ownedRawParts.has(child)) {
+              child.remove();
+            }
+          }
+          delete el.dataset.pinkieBiqiSaid;
+          alertRewrites.delete(el);
+        },
+      });
     }
     nodes[0].nodeValue = decision.text;
     for (const node of nodes.slice(1)) {
@@ -179,13 +241,23 @@ export function installBiqiNotices(
       return;
     }
     const content = (box.querySelector(":scope > .callout__content") ?? box) as HTMLElement;
+    const typedAlert = box.matches('.callout[role="alert"]');
+    if (typedAlert && !watchedTones.has(box)) {
+      // Observe tone changes only on these reusable callouts, not app-wide.
+      watchedTones.add(box);
+      observer?.watch(box, { attributes: true, attributeFilter: ["class"] });
+    }
     const raw =
       box.getAttribute("title") || content.getAttribute("title") || content.textContent || "";
     const duplicate = isChatErrorBanner(box) && isBiqiModelFailure(raw) && chatShowsFailure(box);
     if (box.hasAttribute("data-pinkie-dup") !== duplicate) {
       box.toggleAttribute("data-pinkie-dup", duplicate);
     }
-    rewrite(content, box.matches(BIQI_ERROR_BOX));
+    if (typedAlert && box.matches(".info:not(.danger, .error)")) {
+      alertRewrites.get(content)?.undo();
+      return;
+    }
+    rewrite(content, box.matches(BIQI_ERROR_BOX), typedAlert);
   };
 
   // 网关代发的系统消息：只认「⚠️」开头的，不碰碧琪的正常回复。
@@ -258,7 +330,7 @@ export function installBiqiNotices(
     ((node as Element).classList.contains("pinkie-biqi-notice-raw") ||
       (node as Element).classList.contains("pinkie-biqi-notice-raw-toggle"));
 
-  const observer = target.Pinkie?.domWatch?.createObserver?.((records) => {
+  let observer = target.Pinkie?.domWatch?.createObserver?.((records) => {
     for (const record of records) {
       if (record.type !== "childList") {
         queue(ownerOf(record.target));
@@ -314,6 +386,9 @@ export function installBiqiNotices(
   return {
     scan,
     translate,
-    dispose: () => observer?.disconnect?.(),
+    dispose: () => {
+      observer?.disconnect?.();
+      observer = undefined;
+    },
   };
 }
