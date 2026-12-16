@@ -229,6 +229,41 @@ describe("renderDailyChartCompact", () => {
     expect(onSelectDay).toHaveBeenCalledWith("2026-05-04", true);
   });
 
+  it.each(["tokens", "cost"] as const)(
+    "reflects daily mode in the focused toggle pair for %s",
+    (metric) => {
+      const host = document.body.appendChild(document.createElement("div"));
+      const onMode = vi.fn();
+      const onDay = vi.fn();
+      const day = dailyEntry("2026-05-04", 500, 0.2);
+      const draw = (mode: "total" | "by-type", entries = [day]) => {
+        render(renderDailyChartCompact(entries, [day.date], metric, mode, onMode, onDay), host);
+      };
+      const toggles = () => [
+        ...host.querySelectorAll<HTMLButtonElement>(".daily-chart-header button"),
+      ];
+      draw("total");
+      const [total, byType] = toggles();
+      expect(toggles().map((button) => button.textContent?.trim())).toEqual(["Total", "By Type"]);
+      byType.focus();
+      for (const mode of ["total", "by-type", "total"] as const) {
+        draw(mode);
+        expect(toggles()[0]).toBe(total);
+        expect(document.activeElement).toBe(byType);
+        expect(total.getAttribute("aria-pressed")).toBe(String(mode === "total"));
+        expect(byType.getAttribute("aria-pressed")).toBe(String(mode === "by-type"));
+        expect(total.classList.contains("active")).toBe(mode === "total");
+        expect(byType.classList.contains("active")).toBe(mode === "by-type");
+        expect(host.querySelector(".daily-bar-wrapper")?.getAttribute("aria-pressed")).toBe("true");
+      }
+      draw("by-type", []);
+      expect(toggles()).toHaveLength(0);
+      expect(host.querySelector(".usage-empty-block")).not.toBeNull();
+      expect(onMode).not.toHaveBeenCalled();
+      expect(onDay).not.toHaveBeenCalled();
+    },
+  );
+
   it("labels the chart scale with the selected metric", () => {
     const container = document.createElement("div");
     render(
