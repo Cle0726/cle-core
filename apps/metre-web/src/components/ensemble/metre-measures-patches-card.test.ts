@@ -183,6 +183,50 @@ describe("metre-measures-patches-card", () => {
     expect(files[0]!.querySelector(".diff-removed")?.textContent).toBe("-2");
   });
 
+  it.each([
+    ["a file in the same voice", makeChange({ path: "src/new.ts" })],
+    ["another voice with the same path", makeChange({ threadId: "t2", path: "src/b.ts" })],
+  ] as const)("keeps the focused patch target when prepending %s", async (_, first) => {
+    const changesWithAdded = (added: number) => [
+      makeChange({ added }),
+      makeChange({ path: "src/b.ts", added }),
+    ];
+    const { el } = await mountCard({ changes: changesWithAdded(10) });
+    const root = el.shadowRoot!;
+    const focused = root.querySelectorAll<HTMLButtonElement>(".patch-file-btn")[1]!;
+    const handler = vi.fn();
+    el.addEventListener("metre-board-open-patch", (event) =>
+      handler((event as CustomEvent<MetreBoardOpenPatchDetail>).detail),
+    );
+    focused.focus();
+    el.changes = [first, ...changesWithAdded(20)];
+    await el.updateComplete;
+
+    const active = root.activeElement as HTMLButtonElement;
+    expect(active).toBeInstanceOf(HTMLButtonElement);
+    active.click();
+    expect(handler).toHaveBeenCalledExactlyOnceWith({ threadId: "t1", path: "src/b.ts" });
+    expect(active).toBe(focused);
+    expect(Array.from(root.querySelectorAll(".patch-file-path"), (span) => span.textContent)).toEqual([
+      first.path, "src/a.ts", "src/b.ts",
+    ]);
+  });
+
+  it("keeps separate change entries for a repeated path during refresh", async () => {
+    const repeatedChanges = () => [makeChange({ added: 1 }), makeChange({ added: 2 })];
+    const { el } = await mountCard({ changes: repeatedChanges() });
+    const buttons = () => Array.from(el.shadowRoot!.querySelectorAll<HTMLButtonElement>(".patch-file-btn"));
+    const second = buttons()[1]!;
+    second.focus();
+    el.changes = [makeChange({ path: "src/new.ts" }), ...repeatedChanges()];
+    await el.updateComplete;
+
+    expect(buttons()).toHaveLength(3);
+    expect(buttons()[2]).toBe(second);
+    expect(el.shadowRoot!.activeElement).toBe(second);
+    expect(second.querySelector(".diff-added")?.textContent).toBe("+2");
+  });
+
   it("dispatches metre-board-open-patch with the exact threadId/path when a file is clicked", async () => {
     const changes = [makeChange({ threadId: "t1", path: "src/a.ts" })];
     const { el } = await mountCard({ changes });

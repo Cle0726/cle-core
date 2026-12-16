@@ -135,6 +135,14 @@ describe("saved width persistence", () => {
     expect(readSavedPanelWidth(storage)).toBeNull();
   });
 
+  it("restores the default split when a saved width has a numeric prefix only", () => {
+    const storage = new FakeStorage();
+    storage.setItem("pk.metre.board.width", "900px!");
+    expect(computeSplitLayout(1600, readSavedPanelWidth(storage))).toEqual(
+      computeSplitLayout(1600, null),
+    );
+  });
+
   it("returns null when storage is unavailable", () => {
     expect(readSavedPanelWidth(null)).toBeNull();
   });

@@ -68,8 +68,9 @@ export function parseHistoryTimestamp(value: unknown): number | null {
       return null;
     }
     const numeric = Number(trimmed);
-    if (Number.isFinite(numeric) && numeric > 0) {
-      return numeric < 1e11 ? Math.round(numeric * 1000) : Math.round(numeric);
+    if (!Number.isNaN(numeric)) {
+      // Date.parse can interpret "0" and "-1" as calendar dates.
+      return parseHistoryTimestamp(numeric);
     }
     const parsed = Date.parse(trimmed);
     return Number.isFinite(parsed) && parsed > 0 ? parsed : null;

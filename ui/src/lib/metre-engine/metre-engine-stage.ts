@@ -109,6 +109,19 @@ export function createEngineStage(deps: EngineStageDeps): EngineStage {
       : text;
   };
 
+  // A reset can remount the same session, so the session key alone is not enough.
+  function stageGuard() {
+    const owner = stage;
+    const key = store.key;
+    const { engine, threadId } = pref();
+    return () =>
+      stage === owner &&
+      store.key === key &&
+      store.sessionKey() === key &&
+      pref().engine === engine &&
+      pref().threadId === threadId;
+  }
+
   const rows: RowContext = {
     doc,
     open: state.open,
@@ -119,7 +132,11 @@ export function createEngineStage(deps: EngineStageDeps): EngineStage {
     respond: (item, params) => void respond(item, params),
     runPlan: () =>
       void (async () => {
+        const current = stageGuard();
         await store.choose({ plan: false });
+        if (!current()) {
+          return;
+        }
         const area = q<HTMLTextAreaElement>("textarea");
         if (area) {
           area.value = "照这个方案开始做。";
@@ -206,6 +223,7 @@ export function createEngineStage(deps: EngineStageDeps): EngineStage {
 
   function unmount() {
     cle.drop();
+    state.sending = false;
     stage?.remove();
     stage = null;
     state.nodes.clear();
@@ -232,10 +250,11 @@ export function createEngineStage(deps: EngineStageDeps): EngineStage {
     area.value = "";
     area.style.height = "auto";
     paintDock();
+    const current = stageGuard();
     try {
       // 「新工作树」 only applies to the sentence that opens a new conversation:
       // once it is open, the folder it works in is settled.
-      store.view = (await store.rpc(
+      const view = (await store.rpc(
         "pinkie.engines.say",
         {
           sessionKey: key,
@@ -245,10 +264,14 @@ export function createEngineStage(deps: EngineStageDeps): EngineStage {
         },
         180000,
       )) as typeof store.view;
+      if (!current()) {
+        return;
+      }
+      store.view = view;
       state.stick = true;
       state.worktree = false;
     } catch (error) {
-      if (store.key === key) {
+      if (current()) {
         area.value = area.value ? text + "\n" + area.value : text;
         state.sendError =
           CODEX_GATEWAY_RE.test(errorText(error)) && pref().engine === "codex-pinkie"
@@ -256,9 +279,11 @@ export function createEngineStage(deps: EngineStageDeps): EngineStage {
             : "发送失败，请稍后重试。";
       }
     } finally {
-      state.sending = false;
-      paint();
-      deps.schedule(400);
+      if (q("textarea") === area) {
+        state.sending = false;
+        paint();
+        deps.schedule(400);
+      }
     }
   }
 
@@ -267,49 +292,78 @@ export function createEngineStage(deps: EngineStageDeps): EngineStage {
     if (!threadId) {
       return;
     }
+    const current = stageGuard();
     try {
       await store.rpc("pinkie.engines.stop", { threadId }, 30000);
+      if (!current()) {
+        return;
+      }
       store.toast("已经叫它停下");
     } catch (error) {
+      if (!current()) {
+        return;
+      }
       store.toast(errorText(error));
     }
     deps.schedule(0);
   }
 
   async function respond(item: StageItem, params: Record<string, unknown>) {
+    const current = stageGuard();
     try {
       const next = await store.rpc(
         "pinkie.engines.respond",
         { threadId: pref().threadId, requestId: item.requestId, ...params },
         30000,
       );
+      if (!current()) {
+        return;
+      }
       if (store.view) {
         store.view.summary = next as StageSummary;
       }
       paint();
     } catch (error) {
+      if (!current()) {
+        return;
+      }
       store.toast(errorText(error));
     }
     deps.schedule(300);
   }
 
   async function organize(action: "pin" | "archive") {
+    const current = stageGuard();
     try {
       await store.rpc("pinkie.engines.organize", { threadId: pref().threadId, action }, 20000);
+      if (!current()) {
+        return;
+      }
       store.toast(action === "pin" ? "已置顶" : "已归档");
     } catch (error) {
+      if (!current()) {
+        return;
+      }
       store.toast(errorText(error));
     }
   }
 
   async function detachThread() {
+    const current = stageGuard();
     try {
-      store.view = (await store.rpc(
+      const view = (await store.rpc(
         "pinkie.engines.choose",
         { sessionKey: store.key, newThread: true },
         20000,
       )) as typeof store.view;
+      if (!current()) {
+        return;
+      }
+      store.view = view;
     } catch (error) {
+      if (!current()) {
+        return;
+      }
       store.toast(errorText(error));
     }
     state.nodes.clear();

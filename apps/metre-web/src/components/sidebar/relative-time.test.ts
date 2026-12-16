@@ -43,3 +43,15 @@ describe("formatSidebarTimestamp", () => {
     expect(formatSidebarTimestamp(Number.NaN, NOW)).toBe("");
   });
 });
+
+describe("formatSidebarTimestamp malformed clocks", () => {
+  it("does not show NaN:NaN for a finite epoch outside the Date range", () => {
+    expect(formatSidebarTimestamp(-8.64e15 - 1, NOW)).toBe("");
+    expect(formatSidebarTimestamp(8.64e15 + 1, NOW)).toBe("");
+  });
+
+  it("omits the label when the reference clock is invalid", () => {
+    expect(formatSidebarTimestamp(NOW - 2 * 60_000, Number.NaN)).toBe("");
+    expect(formatSidebarTimestamp(NOW, Number.POSITIVE_INFINITY)).toBe("");
+  });
+});

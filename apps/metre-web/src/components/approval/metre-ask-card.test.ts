@@ -117,6 +117,32 @@ describe("metre-ask-card", () => {
     expect(handler).toHaveBeenCalledWith({ answer: "回车答案" });
   });
 
+  it.each([
+    { isComposing: true, keyCode: 13 },
+    { isComposing: false, keyCode: 229 },
+  ])("leaves IME candidate confirmation to the input ($isComposing, $keyCode)", async (ime) => {
+    const { el } = await mountCard("自由回答");
+    const answer = vi.fn();
+    el.addEventListener("ask-answer", (event) => answer((event as CustomEvent<AskAnswerDetail>).detail));
+    const input = el.shadowRoot!.querySelector<HTMLInputElement>(".ask-card__freetext-input")!;
+
+    input.value = "ni";
+    input.dispatchEvent(new Event("input"));
+    const candidateEnter = new KeyboardEvent("keydown", { key: "Enter", cancelable: true, ...ime });
+    input.dispatchEvent(candidateEnter);
+    await el.updateComplete;
+
+    expect(answer).not.toHaveBeenCalled();
+    expect(candidateEnter.defaultPrevented).toBe(false);
+    expect(input.value).toBe("ni");
+
+    input.value = "你";
+    input.dispatchEvent(new Event("input"));
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
+    expect(answer).toHaveBeenCalledTimes(1);
+    expect(answer).toHaveBeenCalledWith({ answer: "你" });
+  });
+
   it("emits ask-skip when 跳过 is clicked", async () => {
     const { el } = await mountCard("跳过测试", ["A"]);
     const handler = vi.fn();
