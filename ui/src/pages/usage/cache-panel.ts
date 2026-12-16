@@ -95,13 +95,17 @@ export function cacheNumbersLine(metrics: CacheMetrics): string {
   return `总输入 ${formatCacheCount(metrics.totalInput)} · 缓存命中 ${formatCacheCount(metrics.cacheRead)} · 缓存写入 ${formatCacheCount(metrics.cacheWrite)}`;
 }
 
-function renderRow(name: string, metrics: CacheMetrics) {
+type CacheRow = { name: string; metrics: CacheMetrics; rateText: string };
+
+function renderRow({ name, metrics, rateText }: CacheRow, index: number, repeated: boolean) {
   const rate = metrics.rate;
+  const rowLabel = `第 ${index + 1} 项 ${name}`.trim();
+  const barLabel = `缓存命中率 ${rateText}`;
   return html`
-    <div class="pk-cache__row">
+    <div class="pk-cache__row" role="group" aria-label=${rowLabel}>
       <div class="pk-cache__heading">
         <strong class="pk-cache__model">${name}</strong>
-        <strong class="pk-cache__rate">${formatCacheRate(rate)}</strong>
+        <strong class="pk-cache__rate">${rateText}</strong>
       </div>
       <div class="pk-cache__numbers">${cacheNumbersLine(metrics)}</div>
       ${rate == null
@@ -109,7 +113,7 @@ function renderRow(name: string, metrics: CacheMetrics) {
         : html`<div
             class="pk-cache__bar"
             role="img"
-            aria-label="缓存命中率 ${formatCacheRate(rate)}"
+            aria-label=${repeated ? `${barLabel}，${rowLabel}` : barLabel}
           >
             <span class="pk-cache__fill" style="width: ${rate * 100}%"></span>
           </div>`}
@@ -121,6 +125,14 @@ function renderRow(name: string, metrics: CacheMetrics) {
 export function renderCachePanel(models: readonly CachePanelModel[] | null | undefined) {
   const list = Array.isArray(models) ? models : [];
   const total = aggregateCacheMetrics(list.map((model) => ({ totals: model.totals ?? undefined })));
+  // Compare the displayed percentages: different fractions can round to the same graphic name.
+  const counts = new Map<string, number>();
+  const rows = list.map((model) => {
+    const metrics = cacheMetrics(model.totals ?? {});
+    const rateText = formatCacheRate(metrics.rate);
+    counts.set(rateText, (counts.get(rateText) ?? 0) + 1);
+    return { name: cacheModelName(model), metrics, rateText };
+  });
   return html`
     <section class="pk-cache">
       <div class="pk-cache__title">
@@ -128,7 +140,7 @@ export function renderCachePanel(models: readonly CachePanelModel[] | null | und
         <strong class="pk-cache__total">合计命中率 ${formatCacheRate(total.rate)}</strong>
       </div>
       ${list.length ? nothing : html`<p class="pk-cache__empty">暂无缓存用量数据</p>`}
-      ${list.map((model) => renderRow(cacheModelName(model), cacheMetrics(model.totals ?? {})))}
+      ${rows.map((row, index) => renderRow(row, index, counts.get(row.rateText) !== 1))}
     </section>
   `;
 }
