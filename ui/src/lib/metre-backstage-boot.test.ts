@@ -166,6 +166,73 @@ describe("metre-backstage-boot", () => {
     }
   });
 
+  it("keeps the focused sync button usable across ticks and board updates", () => {
+    const src = fakeSource({ status: { active: true } });
+    const boot = start([src], now);
+    try {
+      t += 3500;
+      boot?.paint();
+      band()?.click();
+      const sync = pop()!.querySelector<HTMLButtonElement>(".pk-bs__sync")!;
+      sync.focus();
+      vi.advanceTimersByTime(1000);
+      expect(document.activeElement).toBe(sync);
+
+      src.snap.queue = 3;
+      window.dispatchEvent(
+        new CustomEvent("pinkie:metre-board-state", {
+          detail: { snapshot: { voices: [{ external: true, title: "Solo", doing: true }] } },
+        }),
+      );
+      expect(rows()[2]).toBe("排队 3");
+      expect(rows().at(-1)).toBe("Solo 在跑");
+      expect(document.activeElement).toBe(sync);
+      window.dispatchEvent(new CustomEvent("pinkie:metre-board-state", { detail: null }));
+      expect(rows()).toHaveLength(4);
+      expect(document.activeElement).toBe(sync);
+      expect(src.resync).not.toHaveBeenCalled();
+      sync.click();
+      expect(src.resync).toHaveBeenCalledTimes(1);
+    } finally {
+      boot?.dispose();
+    }
+  });
+
+  it("does not reclaim focus after leaving sync, realigning or closing the dialog", () => {
+    const src = fakeSource({ status: { active: true } });
+    const boot = start([src], now);
+    const sync = () => pop()?.querySelector<HTMLButtonElement>(".pk-bs__sync");
+    try {
+      t += 3500;
+      boot?.paint();
+      band()?.click();
+      sync()!.focus();
+      band()!.focus();
+      boot?.paint();
+      expect(document.activeElement).toBe(band());
+
+      sync()!.focus();
+      src.snap.status = { active: false };
+      boot?.paint();
+      expect(sync()).toBeNull();
+      src.snap.status = { active: true };
+      boot?.paint();
+      t += 3500;
+      boot?.paint();
+      expect(sync()).toBeTruthy();
+      expect(document.activeElement).not.toBe(sync());
+
+      sync()!.focus();
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+      vi.advanceTimersByTime(1000);
+      expect(pop()).toBeNull();
+      expect(document.activeElement).toBe(band());
+      expect(src.resync).not.toHaveBeenCalled();
+    } finally {
+      boot?.dispose();
+    }
+  });
+
   it("says the run realigned for 2s once the page catches up", () => {
     const src = fakeSource({ status: { active: true } });
     const boot = start([src], now);
