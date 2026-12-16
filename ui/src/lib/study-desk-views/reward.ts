@@ -1154,10 +1154,10 @@ export function createRewardController(deps: RewardControllerDeps = {}): RewardC
     seal.append(createEl("b", "", String(days)), createEl("small", "", "天"));
 
     const row = createEl("div", "pk-week");
-    row.setAttribute("role", "img");
     const names = ["一", "二", "三", "四", "五", "六", "日"];
     names.forEach((name, i) => {
       const cell = createEl("span", "pk-week-cell");
+      cell.setAttribute("role", "img");
       cell.append(createEl("i", "", name));
       if (future.has(i)) {
         cell.dataset.state = "future";

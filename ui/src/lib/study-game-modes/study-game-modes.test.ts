@@ -69,7 +69,7 @@ import type {
 } from "./index.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const cssPath = path.resolve(here, "../../styles/study-game-modes.css");
+const modeStyles = ["battle", "shop", "world", "loadout", "practice", "exam"];
 
 function createMemoryStorage(): StudyStorageLike & { dump: () => Record<string, string> } {
   const map = new Map<string, string>();
@@ -1480,8 +1480,8 @@ describe("study-game-modes (K6-22b)", () => {
       }
     });
 
-    it("verifies study-game-modes.css invariants (no light-dark, no !important, balanced braces)", () => {
-      const css = readFileSync(cssPath, "utf8");
+    it.each(modeStyles)("verifies study-game-%s.css invariants", (mode) => {
+      const css = readFileSync(path.resolve(here, `../../styles/study-game-${mode}.css`), "utf8");
       expect(css.length).toBeGreaterThan(1000);
       expect(css).not.toContain("light-dark(");
       expect(css).not.toContain("!important");
