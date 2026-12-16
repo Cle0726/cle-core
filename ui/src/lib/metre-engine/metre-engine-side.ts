@@ -63,6 +63,7 @@ export function createSideLabels(deps: {
   let text = "";
   let timer: ReturnType<typeof setTimeout> | undefined;
   let loading = false;
+  let refreshPending = false;
   let disposed = false;
   const later = (ms: number) => {
     clearTimeout(timer);
@@ -72,10 +73,15 @@ export function createSideLabels(deps: {
   };
   async function refresh() {
     clearTimeout(timer);
+    timer = undefined;
     if (disposed) {
       return;
     }
-    if (!deps.active() || !deps.isMetre() || doc.hidden || loading) {
+    if (loading) {
+      refreshPending = true;
+      return;
+    }
+    if (!deps.active() || !deps.isMetre() || doc.hidden) {
       later(6000);
       return;
     }
@@ -99,7 +105,14 @@ export function createSideLabels(deps: {
     } finally {
       loading = false;
     }
-    later(running ? 4000 : 15000);
+    // Keep a navigation timer scheduled during the read. If it already
+    // fired, coalesce missed refreshes into one follow-up without overlap.
+    if (refreshPending) {
+      refreshPending = false;
+      later(0);
+    } else if (timer === undefined) {
+      later(running ? 4000 : 15000);
+    }
   }
   return {
     refresh,
