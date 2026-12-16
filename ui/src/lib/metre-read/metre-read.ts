@@ -109,16 +109,21 @@ export function readableText(group: Element): string {
 }
 
 export function chunks(text: string): string[] {
+  const maxUnits = 160;
   const out: string[] = [];
   for (const sentence of text.match(/[^。！？!?；;\n]+[。！？!?；;]?/gu) || []) {
     let rest = sentence.trim();
-    while (rest.length > 160) {
+    while (rest.length > maxUnits) {
       const cut = Math.max(
-        rest.lastIndexOf("，", 160),
-        rest.lastIndexOf(",", 160),
-        rest.lastIndexOf(" ", 160),
+        rest.lastIndexOf("，", maxUnits - 1),
+        rest.lastIndexOf(",", maxUnits - 1),
+        rest.lastIndexOf(" ", maxUnits - 1),
       );
-      const at = cut > 40 ? cut + 1 : 160;
+      let at = cut > 40 ? cut + 1 : maxUnits;
+      // If a surrogate pair straddles the limit, keep both units in the next chunk.
+      if ((rest.codePointAt(at - 1) ?? 0) > 0xffff) {
+        at -= 1;
+      }
       out.push(rest.slice(0, at));
       rest = rest.slice(at).trim();
     }
