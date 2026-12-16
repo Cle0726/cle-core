@@ -1,14 +1,22 @@
 // Control UI tests cover setLocale edge paths: no-op, failed loads and registered bundles.
+import { importFreshModule } from "openclaw/plugin-sdk/test-fixtures";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createStorageMock } from "../../test-helpers/storage.ts";
 import * as registry from "../lib/registry.ts";
-import * as translate from "../lib/translate.ts";
 
 describe("i18n setLocale edge paths", () => {
+  let translate: typeof import("../lib/translate.ts");
+  let importCase = 0;
+
   beforeEach(async () => {
     vi.stubGlobal("localStorage", createStorageMock());
     vi.stubGlobal("navigator", { language: "en-US" } as Navigator);
     localStorage.clear();
+    // A previously loaded locale bypasses the loader, even after switching back to English.
+    translate = await importFreshModule<typeof translate>(
+      import.meta.url,
+      `../lib/translate.ts?set-locale-edge=${++importCase}`,
+    );
     await translate.i18n.setLocale("en");
   });
 
@@ -28,15 +36,19 @@ describe("i18n setLocale edge paths", () => {
   it("keeps the current locale when the lazy loader returns null", async () => {
     const spy = vi.spyOn(registry, "loadLazyLocaleTranslation").mockResolvedValue(null);
     await translate.i18n.setLocale("fr");
+    expect(spy).toHaveBeenCalledWith("fr");
     expect(translate.i18n.getLocale()).toBe("en");
     expect(localStorage.getItem("openclaw.i18n.locale")).toBeNull();
     spy.mockRestore();
   });
 
   it("logs and keeps the current locale when the lazy loader throws", async () => {
-    vi.spyOn(registry, "loadLazyLocaleTranslation").mockRejectedValue(new Error("boom"));
+    const loader = vi
+      .spyOn(registry, "loadLazyLocaleTranslation")
+      .mockRejectedValue(new Error("boom"));
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     await translate.i18n.setLocale("es");
+    expect(loader).toHaveBeenCalledWith("es");
     expect(translate.i18n.getLocale()).toBe("en");
     expect(errorSpy).toHaveBeenCalled();
   });
