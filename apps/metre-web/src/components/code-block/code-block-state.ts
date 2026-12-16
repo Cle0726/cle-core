@@ -100,7 +100,8 @@ export function normalizeLanguageLabel(raw: string | null | undefined): string {
     return "纯文本";
   }
   const key = trimmed.toLowerCase();
-  return LANGUAGE_LABELS[key] ?? trimmed;
+  const knownLabel = Object.hasOwn(LANGUAGE_LABELS, key) ? LANGUAGE_LABELS[key] : undefined;
+  return knownLabel ?? trimmed;
 }
 
 export interface CopyButtonTimers {
