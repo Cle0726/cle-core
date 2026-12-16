@@ -149,6 +149,102 @@ describe("installBiqiNotices", () => {
     expect(banner.querySelector(".pinkie-biqi-notice-raw-toggle")).toBeNull();
   });
 
+  it("keeps an explicitly informational alert intact without weakening unclassified alerts", () => {
+    const info = callout("The disconnected items were restored.", "callout info");
+    const plain = callout("Synthetic operation failed", "");
+    for (const box of [info, plain]) {
+      box.setAttribute("role", "alert");
+      document.body.append(box);
+    }
+    const content = contentOf(info);
+    content.title = "Host hint";
+    const hostTool = document.createElement("button");
+    hostTool.className = "pinkie-biqi-notice-raw-toggle";
+    content.append(hostTool);
+    boot = installBiqiNotices(makeTarget().target);
+    expect(saidText(content)).toBe("The disconnected items were restored.");
+    expect(content.title).toBe("Host hint");
+    expect(hostTool.parentElement).toBe(content);
+    expect(saidText(contentOf(plain))).toBe(translateBiqiNotice("Synthetic operation failed"));
+  });
+
+  it("clears its prior error decoration when the same alert becomes informational", async () => {
+    const { target, settle } = makeTarget();
+    const box = callout("Synthetic operation failed");
+    box.setAttribute("role", "alert");
+    const content = contentOf(box);
+    content.title = "Host hint";
+    const message = content.firstChild as Text;
+    document.body.append(box);
+    boot = installBiqiNotices(target);
+    expect(content.title).toBe("Synthetic operation failed");
+    content.querySelector<HTMLButtonElement>("button")?.click();
+    box.className = "callout info";
+    message.data = "Update installed. Status will refresh.";
+    await settle();
+    expect(content.textContent).toBe(message.data);
+    expect(message.data).toBe("Update installed. Status will refresh.");
+    expect(content.title).toBe("Host hint");
+    expect(content.querySelector("button, .pinkie-biqi-notice-raw")).toBeNull();
+    expect(content.dataset.pinkieBiqiSaid).toBeUndefined();
+
+    // When only the tone changes, Lit leaves the existing text node alone.
+    box.className = "callout danger";
+    await settle();
+    expect(saidText(content)).toBe(translateBiqiNotice("Update installed. Status will refresh."));
+    content.title = "New host hint";
+    box.className = "callout info";
+    await settle();
+    expect(content.textContent).toBe("Update installed. Status will refresh.");
+    expect(content.title).toBe("New host hint");
+  });
+
+  it("undoes only still-owned text across repeated, partial alert renders", async () => {
+    const { target, settle } = makeTarget();
+    const box = callout("First failure");
+    box.setAttribute("role", "alert");
+    const content = contentOf(box);
+    const heading = content.firstChild as Text;
+    const detail = document.createElement("span");
+    const suffix = document.createElement("span");
+    const removed = document.createElement("span");
+    const action = document.createElement("button");
+    detail.textContent = " / old detail";
+    suffix.textContent = " / unchanged";
+    removed.textContent = " / removed";
+    action.textContent = "Host action";
+    content.append(detail, suffix, removed, action);
+    document.body.append(box);
+    boot = installBiqiNotices(target);
+    const detailText = detail.firstChild as Text;
+
+    heading.data = "Second failure";
+    await settle();
+    expect(suffix.textContent).toBe("");
+    removed.remove();
+    box.className = "callout info";
+    detailText.data = " / new detail";
+    content.title = "New host title";
+    await settle();
+    expect(heading.data).toBe("Second failure");
+    expect(detail.textContent).toBe(" / new detail");
+    expect(suffix.textContent).toBe(" / unchanged");
+    expect(removed.textContent).toBe("");
+    expect(content.title).toBe("New host title");
+    expect(content.querySelectorAll("button")).toHaveLength(1);
+    expect(action.parentElement).toBe(content);
+    expect(content.dataset.pinkieBiqiSaid).toBeUndefined();
+
+    box.className = "callout danger";
+    await settle();
+    box.className = "callout info";
+    heading.data = "Host replacement";
+    await settle();
+    expect(heading.data).toBe("Host replacement");
+    expect(detail.textContent).toBe(" / new detail");
+    expect(suffix.textContent).toBe(" / unchanged");
+  });
+
   it("rewrites only ⚠️ system bubbles from the gateway, not normal replies", () => {
     document.body.innerHTML = `
       <div class="chat-group assistant"><div class="chat-bubble" data-message-text="⚠️ ${RESTART}"><div class="chat-text">⚠️ ${RESTART}</div></div></div>

@@ -401,8 +401,8 @@ export function createPracticeMode(deps: PracticeModeDeps = {}) {
   };
 
   function recordBar(audio: ExamAudioLike): HTMLDivElement {
-    const mmss = (ms: number) => {
-      const s = Math.max(0, Math.floor(ms / 1000));
+    const mmss = (seconds: number) => {
+      const s = Math.max(0, Math.floor(seconds));
       return `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
     };
     const bar = el("div", "pke-record pkp-record");
@@ -413,6 +413,7 @@ export function createPracticeMode(deps: PracticeModeDeps = {}) {
     track.tabIndex = 0;
     track.setAttribute("role", "slider");
     track.setAttribute("aria-label", "录音进度");
+    track.setAttribute("aria-valuemin", "0");
     const fill = el("i", "pke-record__fill");
     track.append(el("i", "pke-record__rail"), fill);
     const time = el("span", "pke-record__time pkg-num", "00:00 / --:--");
@@ -422,46 +423,94 @@ export function createPracticeMode(deps: PracticeModeDeps = {}) {
         : '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" fill="currentColor"/></svg>';
       b.setAttribute("aria-label", audio.paused ? "播放原录音" : "暂停");
     };
-    const paint = () => {
+    const duration = () => {
       const d = audio.duration;
-      fill.style.transform = `scaleX(${Number.isFinite(d) && d > 0 ? audio.currentTime / d : 0})`;
-      time.textContent = `${mmss(audio.currentTime * 1000)} / ${Number.isFinite(d) ? mmss(d * 1000) : "--:--"}`;
+      return !bar.dataset.err && Number.isFinite(d) && d > 0 ? d : 0;
+    };
+    const position = (d: number) =>
+      Number.isFinite(audio.currentTime) ? Math.max(0, Math.min(d, audio.currentTime)) : 0;
+    const paintProgress = () => {
+      const d = duration();
+      const current = position(d);
+      const elapsed = Number.isFinite(audio.currentTime)
+        ? mmss(d ? current : audio.currentTime)
+        : "--:--";
+      if (!bar.dataset.err) {
+        time.textContent = `${elapsed} / ${d ? mmss(d) : "--:--"}`;
+      }
+      track.setAttribute("aria-disabled", String(!d));
+      track.setAttribute("aria-valuemax", String(d));
+      track.setAttribute("aria-valuenow", String(current));
+      track.setAttribute("aria-valuetext", time.textContent ?? "");
+      fill.style.transform = `scaleX(${d ? current / d : 0})`;
+    };
+    const paint = () => {
+      paintProgress();
       bar.dataset.on = audio.paused ? "" : "1";
       icon();
     };
     b.addEventListener("click", () => {
       if (audio.paused) {
         void audio.play().catch(() => {
-          time.textContent = "录音放不了，请检查声音输出";
+          if (!bar.dataset.err) {
+            time.textContent = "录音放不了，请检查声音输出";
+            track.setAttribute("aria-valuetext", time.textContent);
+          }
         });
       } else {
         audio.pause();
       }
     });
-    const seek = (x: number) => {
-      const r = track.getBoundingClientRect();
-      if (Number.isFinite(audio.duration) && r.width > 0) {
-        audio.currentTime = Math.max(0, Math.min(1, (x - r.left) / r.width)) * audio.duration;
+    const seek = (seconds: number, d: number) => {
+      if (!d || !Number.isFinite(seconds)) {
+        return false;
       }
+      audio.currentTime = Math.max(0, Math.min(d, seconds));
+      paintProgress();
+      return true;
+    };
+    const seekAt = (x: number) => {
+      const r = track.getBoundingClientRect();
+      const d = duration();
+      return r.width > 0 && seek(((x - r.left) / r.width) * d, d);
     };
     track.addEventListener("pointerdown", (e) => {
-      seek(e.clientX);
-      track.setPointerCapture?.(e.pointerId);
+      if (seekAt(e.clientX)) {
+        track.setPointerCapture?.(e.pointerId);
+      }
     });
     track.addEventListener("pointermove", (e) => {
       if (e.buttons) {
-        seek(e.clientX);
+        seekAt(e.clientX);
       }
     });
     track.addEventListener("keydown", (e) => {
-      if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
-        e.preventDefault();
-        audio.currentTime = Math.max(0, audio.currentTime + (e.key === "ArrowRight" ? 5 : -5));
+      if (e.defaultPrevented || e.isComposing) {
+        return;
       }
+      const d = duration();
+      if (!d || e.shiftKey || e.altKey || e.ctrlKey || e.metaKey) {
+        return;
+      }
+      let next: number;
+      if (e.key === "Home" || e.key === "End") {
+        next = e.key === "Home" ? 0 : d;
+      } else if (e.key === "ArrowRight" || e.key === "ArrowUp") {
+        next = position(d) + 5;
+      } else if (e.key === "ArrowLeft" || e.key === "ArrowDown") {
+        next = position(d) - 5;
+      } else {
+        return;
+      }
+      e.preventDefault();
+      seek(next, d);
     });
-    for (const ev of ["timeupdate", "play", "pause", "loadedmetadata", "ended"]) {
+    for (const ev of ["timeupdate", "play", "pause", "loadedmetadata", "durationchange", "ended"]) {
       audio.addEventListener(ev, () => {
         if (bar.isConnected) {
+          if (ev === "loadedmetadata") {
+            delete bar.dataset.err;
+          }
           paint();
         }
       });
@@ -470,9 +519,10 @@ export function createPracticeMode(deps: PracticeModeDeps = {}) {
       if (bar.isConnected) {
         time.textContent = "录音没加载上（重开这一组会重新取）";
         bar.dataset.err = "1";
+        paintProgress();
       }
     });
-    icon();
+    paint();
     bar.append(b, meta, track, time);
     return bar;
   }
