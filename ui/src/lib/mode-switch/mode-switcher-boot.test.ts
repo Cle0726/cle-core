@@ -303,6 +303,84 @@ describe("installModeSwitcher — render()", () => {
 });
 
 describe("installModeSwitcher — menu", () => {
+  function focusMenuItem(trigger = switcherEl()): HTMLButtonElement {
+    trigger.focus();
+    trigger.click();
+    const item = document.querySelector<HTMLButtonElement>(".laolao-mode-menu__option")!;
+    item.focus();
+    return item;
+  }
+
+  function escapeFrom(target: HTMLElement): void {
+    target.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  }
+
+  it.each([".laolao-mode-switcher", ".laolao-mode-dock-trigger"])(
+    "returns focus to %s when Escape dismisses its focused menu",
+    (selector) => {
+      const postMessage = vi.fn();
+      vi.stubGlobal("webkit", { messageHandlers: { laolaoWorkspaceDock: { postMessage } } });
+      try {
+        mountChrome();
+        install();
+        const trigger = document.querySelector<HTMLButtonElement>(selector)!;
+        const item = focusMenuItem(trigger);
+
+        escapeFrom(item);
+
+        expect(isMenuOpen()).toBe(false);
+        expect(trigger.getAttribute("aria-expanded")).toBe("false");
+        expect(document.activeElement).toBe(trigger);
+        expect(postMessage).not.toHaveBeenCalled();
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    },
+  );
+
+  it("leaves focus outside the menu alone on Escape", () => {
+    mountChrome();
+    install();
+    focusMenuItem();
+    const outside = document.createElement("button");
+    document.body.append(outside);
+    outside.focus();
+
+    escapeFrom(outside);
+
+    expect(isMenuOpen()).toBe(false);
+    expect(document.activeElement).toBe(outside);
+  });
+
+  it("does not override focus taken by a dialog as the menu closes", () => {
+    mountChrome();
+    install();
+    const item = focusMenuItem();
+    const menu = item.closest<HTMLElement>(".laolao-mode-menu")!;
+    const dialog = document.createElement("dialog");
+    const field = document.createElement("input");
+    dialog.append(field);
+    document.body.append(dialog);
+    const remove = menu.remove.bind(menu);
+    vi.spyOn(menu, "remove").mockImplementation(() => {
+      remove();
+      dialog.open = true;
+      field.focus();
+    });
+
+    escapeFrom(item);
+
+    expect(document.activeElement).toBe(field);
+  });
+
+  it("does not refocus the trigger on programmatic close", () => {
+    mountChrome();
+    const { publicApi } = install();
+    focusMenuItem();
+    publicApi.closeMenu();
+    expect(document.activeElement).not.toBe(switcherEl());
+  });
+
   it("opens .laolao-mode-menu with all six options on click", async () => {
     mountChrome();
     const { publicApi } = install();

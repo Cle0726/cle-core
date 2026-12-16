@@ -50,6 +50,7 @@ interface LiveMessageDescriptor {
   readonly messageId: string | null;
   readonly idempotencyKey: string | null;
   readonly authoritativeUserSendKey: string | null;
+  readonly canonicalUserSendKey: string | null;
   readonly runId: string | null;
   readonly at: number | null;
   readonly sequence: number;
@@ -146,6 +147,8 @@ function describeLiveMessage(item: ThreadTurnItem): LiveMessageDescriptor | null
     messageId: messageId ?? envelopeId,
     idempotencyKey: idempotencyKey ?? commandId,
     authoritativeUserSendKey: idempotencyKey ?? (isUserKind ? commandId : null),
+    canonicalUserSendKey:
+      isUserKind && commandId !== null && messageId === `${commandId}:user` ? commandId : null,
     runId: runId ?? commandId,
     at: typeof envelope.at === "number" && Number.isFinite(envelope.at) ? envelope.at : null,
     sequence: item.sequence,
@@ -214,9 +217,24 @@ function isDisplayableHistoryMessage(msg: ChatHistoryMessage): boolean {
   return (msg.role === "user" || msg.role === "assistant") && normalizeMessageText(msg.text).length > 0;
 }
 
+// chat.send persists "<runId>:user" as the transcript idempotency key. Only
+// compare it to a known local send key (or one corroborated by the live event).
+// An opaque server message ID is not evidence of a different send.
+function canonicalHistoryMatch(msg: ChatHistoryMessage, sendKey: string | null): boolean | null {
+  const key = msg.idempotencyKey;
+  if (!sendKey || msg.role !== "user" || !key?.endsWith(":user") || key.length <= ":user".length) {
+    return null;
+  }
+  return key === `${sendKey}:user`;
+}
+
 function historyMatchesLiveById(msg: ChatHistoryMessage, live: LiveMessageDescriptor): boolean {
   if (msg.role !== live.role) {
     return false;
+  }
+  const canonical = canonicalHistoryMatch(msg, live.canonicalUserSendKey);
+  if (canonical !== null) {
+    return canonical;
   }
   if (msg.messageId && live.messageId && msg.messageId === live.messageId) {
     return true;
@@ -244,6 +262,9 @@ function historyMatchesLiveById(msg: ChatHistoryMessage, live: LiveMessageDescri
 
 function historyMatchesLiveByContent(msg: ChatHistoryMessage, live: LiveMessageDescriptor): boolean {
   if (msg.role !== live.role) {
+    return false;
+  }
+  if (canonicalHistoryMatch(msg, live.canonicalUserSendKey) === false) {
     return false;
   }
   if (normalizeMessageText(msg.text) !== live.text) {
@@ -325,6 +346,9 @@ function optimisticMatchesLiveById(opt: OptimisticUserMessage, live: LiveMessage
   if (live.role !== "user" || !opt.idempotencyKey) {
     return false;
   }
+  if (live.canonicalUserSendKey !== null) {
+    return opt.idempotencyKey === live.canonicalUserSendKey;
+  }
   return (
     opt.idempotencyKey === live.idempotencyKey ||
     opt.idempotencyKey === live.messageId ||
@@ -336,7 +360,8 @@ function optimisticMatchesHistoryById(opt: OptimisticUserMessage, msg: ChatHisto
   if (msg.role !== "user" || !opt.idempotencyKey) {
     return false;
   }
-  return opt.idempotencyKey === msg.idempotencyKey || opt.idempotencyKey === msg.messageId;
+  return canonicalHistoryMatch(msg, opt.idempotencyKey) ??
+    (opt.idempotencyKey === msg.idempotencyKey || opt.idempotencyKey === msg.messageId);
 }
 
 /**
@@ -432,6 +457,9 @@ export function filterUnconfirmedOptimistic(
       }
       const msg = history[hi]!;
       if (msg.role !== "user" || normalizeMessageText(msg.text) !== optText) {
+        continue;
+      }
+      if (canonicalHistoryMatch(msg, opt.idempotencyKey) === false) {
         continue;
       }
       const afterFloor = hi >= opt.historyIndexFloor;

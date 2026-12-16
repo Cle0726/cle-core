@@ -156,6 +156,32 @@ describe("renderSkills", () => {
     expect(onAgentChange).toHaveBeenCalledWith("main");
   });
 
+  it("opens installed skill details from a focusable name separate from the toggle", () => {
+    const container = document.createElement("div");
+    document.body.append(container);
+    dialogRestores.push(() => container.remove());
+    const onDetailOpen = vi.fn();
+    const onToggle = vi.fn();
+    render(renderSkills(createProps({ onDetailOpen, onToggle })), container);
+
+    const row = container.querySelector<HTMLElement>(".skills-grid .list-item")!;
+    const name = row.querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]')!;
+    const toggle = row.querySelector<HTMLInputElement>(".skill-toggle")!;
+    expect(name).toBeInstanceOf(HTMLButtonElement);
+    expect(name.type).toBe("button");
+    expect(normalizeText(name)).toBe("Repo Skill");
+    expect(name.contains(toggle)).toBe(false);
+    name.focus();
+    expect(document.activeElement).toBe(name);
+    name.click();
+    expect(onDetailOpen.mock.calls).toEqual([["repo-skill"]]);
+    expect(onToggle).not.toHaveBeenCalled();
+
+    toggle.click();
+    expect(onToggle).toHaveBeenCalledTimes(1);
+    expect(onDetailOpen).toHaveBeenCalledTimes(1);
+  });
+
   it("does not transfer toggle state when a skill leaves the disabled tab", async () => {
     const container = document.createElement("div");
     document.body.append(container);

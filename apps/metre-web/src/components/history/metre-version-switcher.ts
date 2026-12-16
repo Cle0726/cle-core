@@ -12,6 +12,7 @@
 
 import { LitElement, css, html, nothing, type TemplateResult } from "lit";
 import { customElement, property } from "lit/decorators.js";
+import { isImeEvent } from "../../a11y/shortcut-router.js";
 import {
   adoptVersion,
   currentVersion,
@@ -169,6 +170,9 @@ export class MetreVersionSwitcher extends LitElement {
   }
 
   private handleKeydown(event: KeyboardEvent): void {
+    if (event.defaultPrevented || event.altKey || event.metaKey || event.ctrlKey || isImeEvent(event)) {
+      return;
+    }
     if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") {
       return;
     }

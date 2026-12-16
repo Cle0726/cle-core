@@ -54,6 +54,14 @@ export interface ProgramVoiceMetricItem {
   readonly usage?: ProgramVoiceUsage | null;
 }
 
+// Match the K8-4 board projection: a voice is stale only after 90 seconds.
+const STALE_VOICE_THRESHOLD_MS = 90_000;
+
+// Keep the full JavaScript Date range, including zero and pre-epoch timestamps.
+function isMetricTime(value: number | null): value is number {
+  return typeof value === "number" && Number.isFinite(value) && Math.abs(value) <= 8.64e15;
+}
+
 const STEP_STATE_LABEL: Readonly<Record<ProgramStepState, string>> = Object.freeze({
   done: "已完成",
   active: "进行中",
@@ -72,18 +80,17 @@ function formatHHMM(timestamp: number): string {
 
 /**
  * Formats the elapsed duration between `startedAt` and `endedAt` (or `now` while still
- * running) as Chinese-language text. Returns `""` when `startedAt` is `null` -- there is
- * nothing to measure yet.
+ * running) as Chinese-language text. Omit the duration if either endpoint is invalid.
  */
 export function formatElapsedDuration(
   startedAt: number | null,
   endedAt: number | null,
   now: number,
 ): string {
-  if (startedAt === null) {
+  const end = endedAt ?? now;
+  if (!isMetricTime(startedAt) || !isMetricTime(end)) {
     return "";
   }
-  const end = endedAt ?? now;
   const elapsedMs = Math.max(0, end - startedAt);
   const totalSeconds = Math.floor(elapsedMs / 1000);
   if (totalSeconds < 60) {
@@ -101,10 +108,10 @@ export function formatElapsedDuration(
 
 /**
  * Formats a voice's active time span as `"HH:MM–HH:MM"` when it has ended, or
- * `"HH:MM 起"` while it is still running. Returns `""` when `startedAt` is `null`.
+ * `"HH:MM 起"` while it is still running. Omit spans with invalid endpoints.
  */
 export function formatVoiceTimeSpan(startedAt: number | null, endedAt: number | null): string {
-  if (startedAt === null) {
+  if (!isMetricTime(startedAt) || (endedAt !== null && !isMetricTime(endedAt))) {
     return "";
   }
   const startLabel = formatHHMM(startedAt);
@@ -125,7 +132,7 @@ export function formatIdleNotice(
   now: number,
   thresholdMs = 60_000,
 ): string | null {
-  if (lastActiveAt === null) {
+  if (!isMetricTime(lastActiveAt) || !isMetricTime(now)) {
     return null;
   }
   const idleMs = now - lastActiveAt;
@@ -162,7 +169,7 @@ export class MetreProgramCard extends LitElement {
   @property({ attribute: false }) steps: readonly ProgramStepItem[] = [];
   @property({ attribute: false }) voices: readonly ProgramVoiceMetricItem[] = [];
   @property({ type: Boolean }) loading = false;
-  @property({ type: Number }) now = 0;
+  @property({ type: Number }) now?: number;
 
   static override styles = css`
     :host {
@@ -300,16 +307,24 @@ export class MetreProgramCard extends LitElement {
   }
 
   private renderVoiceStrip(): TemplateResult {
+    // The board already refreshes its snapshot. Sample one clock for all rows per render.
+    const now = this.now ?? Date.now();
     return html`
-      <div class="voice-strip">${this.voices.map((voice) => this.renderVoiceMetric(voice))}</div>
+      <div class="voice-strip">${this.voices.map((voice) => this.renderVoiceMetric(voice, now))}</div>
     `;
   }
 
-  private renderVoiceMetric(voice: ProgramVoiceMetricItem): TemplateResult {
-    const timeSpan = formatVoiceTimeSpan(voice.startedAt, voice.endedAt);
-    const elapsed = formatElapsedDuration(voice.startedAt, voice.endedAt, this.now);
+  private renderVoiceMetric(voice: ProgramVoiceMetricItem, now: number): TemplateResult {
+    const running = voice.mark === "run" && voice.endedAt === null;
+    // A quiet voice can have a start but no end. Only a running voice has an open span.
+    const start = running || voice.endedAt !== null ? voice.startedAt : null;
+    const timeSpan = formatVoiceTimeSpan(start, voice.endedAt);
+    const elapsed = formatElapsedDuration(start, voice.endedAt, now);
+    const lastActiveAt = voice.lastActiveAt ?? null;
     const idleNotice =
-      voice.mark === "run" ? formatIdleNotice(voice.lastActiveAt ?? null, this.now) : null;
+      running && lastActiveAt !== null && now - lastActiveAt > STALE_VOICE_THRESHOLD_MS
+        ? formatIdleNotice(lastActiveAt, now)
+        : null;
     const usageText = formatVoiceUsage(voice.usage);
     return html`
       <div class="voice-metric" data-thread-id=${voice.threadId}>
