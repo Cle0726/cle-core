@@ -176,6 +176,36 @@ export function createMetreMinimap(deps: MetreMinimapDeps): MetreMinimap {
     deps.document.body.append(rail);
   }
 
+  // Keep each tick attached to its question, not its position in the rendered
+  // history window. A removed question must not leave its button actionable.
+  function syncTicks(container: HTMLElement, found: HTMLElement[]): void {
+    const previous = new Map(groups.map((group, i) => [group, container.children[i]]));
+    const ticks = found.map((group) => {
+      const tick = previous.get(group);
+      if (tick) {
+        previous.delete(group);
+        return tick;
+      }
+      const button = el("button", "pk-mmap__tick");
+      button.type = "button";
+      return button;
+    });
+    for (const stale of previous.values()) {
+      stale?.remove();
+    }
+    // Reorder siblings around the focused tick: moving that node with
+    // insertBefore would blur it, even if it survives the update.
+    const active = deps.document.activeElement;
+    let before: Element | null = null;
+    for (let i = ticks.length - 1; i >= 0; i--) {
+      const tick = ticks[i];
+      if (tick !== active && (tick.parentNode !== container || tick.nextSibling !== before)) {
+        container.insertBefore(tick, before);
+      }
+      before = tick;
+    }
+  }
+
   function paint(): void {
     if (!isMetre()) {
       if (rail || root.dataset.pkMmap) {
@@ -246,7 +276,7 @@ export function createMetreMinimap(deps: MetreMinimapDeps): MetreMinimap {
       length,
     });
     const labels = found.map((g, i) => label(textOf(g), i));
-    groups = found;
+    const sameGroups = found.length === groups.length && found.every((g, i) => g === groups[i]);
     const sig = [
       Math.round(right),
       Math.round(top0),
@@ -257,7 +287,7 @@ export function createMetreMinimap(deps: MetreMinimapDeps): MetreMinimap {
       view.ticks.join(","),
       labels.join(String.fromCharCode(1)),
     ].join("|");
-    if (sig === last && rail?.isConnected) {
+    if (sameGroups && sig === last && rail?.isConnected) {
       return;
     }
     last = sig;
@@ -273,13 +303,9 @@ export function createMetreMinimap(deps: MetreMinimapDeps): MetreMinimap {
     rail.style.height = Math.round(length) + "px";
     band.style.top = view.band.top + "px";
     band.style.height = view.band.height + "px";
-    while (list.children.length < view.ticks.length) {
-      const b = el("button", "pk-mmap__tick");
-      b.type = "button";
-      list.append(b);
-    }
-    while (list.children.length > view.ticks.length) {
-      list.lastElementChild?.remove();
+    if (!sameGroups || list.children.length !== found.length) {
+      syncTicks(list, found);
+      groups = found;
     }
     view.ticks.forEach((y, i) => {
       const b = list!.children[i] as HTMLElement;
