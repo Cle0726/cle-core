@@ -477,3 +477,24 @@ describe("message pins in the timeline", () => {
     expect(pinButton(turns(el)[0]!)?.getAttribute("aria-pressed")).toBe("true");
   });
 });
+
+it.each([".go", ".unpin"])("ignores stale %s clicks during a session switch", async (selector) => {
+  const el = document.createElement("metre-message-pins");
+  el.open = true;
+  el.sessionKey = SESSION;
+  el.pins = [{ id: "shared", role: "user", text: "old", at: 1 }];
+  document.body.append(el);
+  await el.updateComplete;
+  const action = vi.fn(() => true);
+  el.sessionKey = "another";
+  el.pins = [{ id: "shared", role: "user", text: "new", at: 2 }];
+  el.onJump = action;
+  el.onUnpin = action;
+  const click = () => el.shadowRoot!.querySelector<HTMLButtonElement>(selector)!.click();
+  click();
+  expect(action).not.toHaveBeenCalled();
+  await el.updateComplete;
+  click();
+  expect(action).toHaveBeenCalledExactlyOnceWith("shared");
+  el.remove();
+});

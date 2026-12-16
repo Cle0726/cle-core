@@ -276,6 +276,105 @@ describe("createMetreBoard api", () => {
 });
 
 describe("entries", () => {
+  it.each([820, 1440])(
+    "restores the rebuilt sidebar opener after Escape at %ipx",
+    async (width) => {
+      vi.useFakeTimers();
+      vi.stubGlobal("innerWidth", width);
+      root.setAttribute("data-laolao-mode", "metre");
+      root.setAttribute("data-pinkie-reduce-motion", "");
+      document.body.innerHTML =
+        '<div class="shell"><aside class="sidebar"><div class="laolao-session-controls"></div></aside><input></div>';
+      const { api, start, dispose } = createMetreBoard({
+        doc: document,
+        win: window,
+        createObserver(handler) {
+          const observer = new MutationObserver(handler);
+          return {
+            watch: (node, options) => observer.observe(node, { ...options, subtree: true }),
+            disconnect: () => observer.disconnect(),
+          };
+        },
+      });
+      disposers.push(dispose);
+      start();
+      const controls = document.querySelector(".laolao-session-controls")!;
+      const opener = () => controls.querySelector<HTMLButtonElement>(".pk-metre-nav--board")!;
+      const original = opener();
+      original.focus();
+      original.click();
+      const close = document.querySelector<HTMLButtonElement>(".pk-metre-board__close")!;
+      close.focus();
+      controls.replaceChildren();
+      await vi.advanceTimersByTimeAsync(150);
+      expect(opener()).not.toBe(original);
+      expect(document.activeElement).toBe(close);
+      close.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      expect(api.isOpen).toBe(false);
+      expect(document.activeElement).toBe(opener());
+
+      opener().click();
+      controls.replaceChildren();
+      await vi.advanceTimersByTimeAsync(150);
+      const outside = document.querySelector("input")!;
+      outside.focus();
+      api.close();
+      expect(document.activeElement).toBe(outside);
+
+      // A synchronous closed listener can move focus before close() returns.
+      opener().focus();
+      opener().click();
+      close.focus();
+      controls.replaceChildren();
+      await vi.advanceTimersByTimeAsync(150);
+      const onClosed = vi.fn(() => outside.focus());
+      window.addEventListener("pinkie:metre-board-closed", onClosed, { once: true });
+      api.close();
+      expect(onClosed).toHaveBeenCalledTimes(1);
+      expect(document.activeElement).toBe(outside);
+    },
+  );
+
+  it.each([820, 1440])(
+    "keeps the new opener when reopening during the leave slide at %ipx",
+    async (width) => {
+      vi.useFakeTimers();
+      vi.stubGlobal("innerWidth", width);
+      root.setAttribute("data-laolao-mode", "metre");
+      root.setAttribute("data-laolao-startup-home", "");
+      document.body.innerHTML =
+        '<div class="shell"><aside class="sidebar"><div class="laolao-session-controls"></div></aside>' +
+        '<div class="laolao-startup-home"></div></div>';
+      const { api, start, dispose } = createMetreBoard({ doc: document, win: window });
+      disposers.push(dispose);
+      start();
+      const nav = document.querySelector<HTMLButtonElement>(".pk-metre-nav--board")!;
+      nav.focus();
+      nav.click();
+      const close = document.querySelector<HTMLButtonElement>(".pk-metre-board__close")!;
+      close.focus();
+      close.click();
+      await vi.advanceTimersByTimeAsync(80);
+      expect(document.querySelector(".pk-metre-board")?.classList.contains("is-leaving")).toBe(
+        true,
+      );
+
+      const quick = document.querySelector<HTMLButtonElement>(".pk-metre-quick__all")!;
+      quick.focus();
+      quick.click();
+      close.focus();
+      nav.remove();
+      window.dispatchEvent(new Event("resize"));
+      await vi.advanceTimersByTimeAsync(150);
+      expect(document.querySelector(".pk-metre-nav--board")).not.toBeNull();
+      expect(api.isOpen).toBe(true);
+      close.click();
+      expect(document.activeElement).toBe(quick);
+      await vi.advanceTimersByTimeAsync(300);
+      expect(document.activeElement).toBe(quick);
+    },
+  );
+
   it("adds the sidebar row and the home quick cards in Metre", async () => {
     vi.useFakeTimers();
     root.setAttribute("data-laolao-mode", "metre");

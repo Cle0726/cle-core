@@ -424,11 +424,11 @@ function renderScenarioEnsemble(snapshot: ScenarioAppSnapshot): TemplateResult {
         </thead>
         <tbody>
           ${snapshot.sessions.map(
-            (session, index) => html`
+            (session) => html`
               <tr>
                 <td>${session.labelZh}</td>
                 <td>${session.statusZh}</td>
-                ${hasUsageColumn ? html`<td>${(index + 1) * 120} 词元</td>` : nothing}
+                ${hasUsageColumn ? html`<td>${session.usageLabelZh}</td>` : nothing}
               </tr>
             `,
           )}

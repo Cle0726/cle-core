@@ -168,7 +168,7 @@ export class MetrePermChips extends LitElement {
   @state() private busy = false;
   @state() private errorText = "";
 
-  private levelOpener: HTMLButtonElement | null = null;
+  private menuOpener: HTMLButtonElement | null = null;
   private levelFocusGeneration = 0;
 
   static override styles = css`
@@ -457,8 +457,8 @@ export class MetrePermChips extends LitElement {
   private toggleMenu(menu: OpenMenu, opener: HTMLButtonElement | null = null): void {
     this.openMenu = this.openMenu === menu ? null : menu;
     const generation = ++this.levelFocusGeneration;
-    this.levelOpener = this.openMenu === "level" ? opener : null;
-    if (!this.levelOpener) {
+    this.menuOpener = this.openMenu ? opener : null;
+    if (!this.menuOpener || this.openMenu !== "level") {
       return;
     }
     const document = this.ownerDocument;
@@ -481,9 +481,10 @@ export class MetrePermChips extends LitElement {
     });
   }
 
-  private readonly handleLevelEscape = (event: KeyboardEvent): void => {
+  private readonly handleMenuEscape = (event: KeyboardEvent): void => {
     if (
-      this.openMenu !== "level" ||
+      this.openMenu === null ||
+      this.disabled ||
       event.key !== "Escape" ||
       event.defaultPrevented ||
       event.isComposing ||
@@ -493,8 +494,8 @@ export class MetrePermChips extends LitElement {
     }
     event.preventDefault();
     event.stopPropagation();
-    const opener = this.levelOpener;
-    this.toggleMenu("level");
+    const opener = this.menuOpener;
+    this.toggleMenu(null);
     if (opener?.isConnected && !opener.disabled) {
       opener.focus({ preventScroll: true });
     }
@@ -534,7 +535,7 @@ export class MetrePermChips extends LitElement {
         class="pk-perm-pop"
         role="menu"
         aria-label="放手程度"
-        @keydown=${this.handleLevelEscape}
+        @keydown=${this.handleMenuEscape}
         style=${`left:${placement.left}px;top:${placement.top}px;width:${placement.width}px;max-height:${placement.maxHeight}px;`}
       >
         ${APPROVAL_LEVELS.map(
@@ -567,6 +568,7 @@ export class MetrePermChips extends LitElement {
         class="pk-perm-pop"
         role="dialog"
         aria-label="允许清单"
+        @keydown=${this.handleMenuEscape}
         style=${`left:${placement.left}px;top:${placement.top}px;width:${placement.width}px;max-height:${placement.maxHeight}px;`}
       >
         ${(this.allowlistView?.entries ?? []).map(
@@ -600,6 +602,7 @@ export class MetrePermChips extends LitElement {
         class="pk-perm-pop"
         role="menu"
         aria-label="更多"
+        @keydown=${this.handleMenuEscape}
         style=${`left:${placement.left}px;top:${placement.top}px;width:${placement.width}px;max-height:${placement.maxHeight}px;`}
       >
         ${layout.overflowChips.map(
@@ -609,18 +612,11 @@ export class MetrePermChips extends LitElement {
               class="pk-perm-pop__item"
               data-chip-id=${chip.id}
               @click=${() => {
-                this.openMenu = null;
-                if (chip.id === "level") {
-                  this.toggleMenu(
-                    "level",
-                    this.renderRoot.querySelector<HTMLButtonElement>(".pk-perm-overflow"),
-                  );
-                }
-                if (chip.id === "allowlist") {
-                  this.toggleMenu("allowlist");
-                }
-                if (chip.id === "runtime-mode") {
-                  this.toggleMenu("runtime-mode");
+                const opener = this.renderRoot.querySelector<HTMLButtonElement>(".pk-perm-overflow");
+                this.toggleMenu(chip.id, opener);
+                // The overflow choice disappears when its submenu opens.
+                if (chip.id !== "level") {
+                  opener?.focus({ preventScroll: true });
                 }
               }}
             >
@@ -652,6 +648,7 @@ export class MetrePermChips extends LitElement {
         class="pk-perm-pop pk-perm-menu"
         role="menu"
         aria-label="引擎档位"
+        @keydown=${this.handleMenuEscape}
         style=${`left:${placement.left}px;top:${placement.top}px;width:${placement.width}px;max-height:${placement.maxHeight}px;`}
       >
         ${modes.map(
@@ -683,7 +680,7 @@ export class MetrePermChips extends LitElement {
             ?disabled=${this.disabled || this.busy}
             @click=${(event: MouseEvent) =>
               this.toggleMenu(menuForChip(chip.id), event.currentTarget as HTMLButtonElement)}
-            @keydown=${chip.id === "level" ? this.handleLevelEscape : nothing}
+            @keydown=${this.openMenu === chip.id ? this.handleMenuEscape : nothing}
           >
             ${chip.label}
           </button>
@@ -691,7 +688,15 @@ export class MetrePermChips extends LitElement {
       )}
       ${layout.folded
         ? html`
-            <button type="button" class="pk-perm-overflow" aria-label="更多" ?disabled=${this.disabled || this.busy} aria-expanded=${String(this.openMenu === "overflow")} @click=${() => this.toggleMenu("overflow")} @keydown=${this.handleLevelEscape}>
+            <button
+              type="button"
+              class="pk-perm-overflow"
+              aria-label="更多"
+              ?disabled=${this.disabled || this.busy}
+              aria-expanded=${String(this.openMenu === "overflow")}
+              @click=${(event: MouseEvent) => this.toggleMenu("overflow", event.currentTarget as HTMLButtonElement)}
+              @keydown=${this.handleMenuEscape}
+            >
               ⋯
             </button>
           `

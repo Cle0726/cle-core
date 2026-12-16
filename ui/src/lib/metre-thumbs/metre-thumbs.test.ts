@@ -367,6 +367,37 @@ describe("listeners", () => {
     expect(marked(img)).toBe(true);
   });
 
+  it.each(["Enter", " "])("leaves handled or composing %j to its owner", (keyName) => {
+    resetDom();
+    setMetre();
+    const { img } = addThumb({ src: "data:,synthetic" });
+    const viewer = { open: vi.fn() };
+    const { api } = make(viewer);
+    api.attach();
+    api.arm();
+    img.focus();
+    const later = vi.fn();
+    img.addEventListener("keydown", later);
+    for (const init of [{}, { isComposing: true }, { keyCode: 229 }]) {
+      const event = new KeyboardEvent("keydown", {
+        key: keyName,
+        bubbles: true,
+        cancelable: true,
+        ...init,
+      });
+      const handled = !Object.keys(init).length;
+      if (handled) {
+        event.preventDefault();
+      }
+      img.dispatchEvent(event);
+      expect(event.defaultPrevented).toBe(handled);
+    }
+    expect(viewer.open).not.toHaveBeenCalled();
+    expect(later).toHaveBeenCalledTimes(3);
+    expect(key(img, keyName).defaultPrevented).toBe(true);
+    expect(viewer.open).toHaveBeenCalledTimes(1);
+  });
+
   it("opens on Enter over a thumbnail", () => {
     resetDom();
     setMetre();

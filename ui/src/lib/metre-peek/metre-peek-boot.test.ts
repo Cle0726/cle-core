@@ -132,6 +132,55 @@ describe("installMetrePeek", () => {
     expect(row.querySelector("a")?.getAttribute("aria-describedby")).toBe("pk-mpeek");
   });
 
+  it("adds the preview to existing descriptions and removes only its own ID on Escape", () => {
+    const win = makeWin();
+    const b = install(win);
+    const row = drawRow();
+    const link = row.querySelector("a")!;
+    link.setAttribute("aria-describedby", "hint status");
+    b.mark(null, rows());
+    link.focus();
+    hover(row);
+    vi.advanceTimersByTime(b.DELAY);
+    expect(link.getAttribute("aria-describedby")).toBe("hint status pk-mpeek");
+
+    link.setAttribute("aria-describedby", "status\tpk-mpeek changed");
+    win.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true }));
+    expect(b.open).toBe(false);
+    expect(document.activeElement).toBe(link);
+    expect(link.getAttribute("aria-describedby")).toBe("status changed");
+  });
+
+  it("leaves a pre-existing preview ID alone, including on disposal", () => {
+    const b = install(makeWin());
+    const row = drawRow();
+    const link = row.querySelector("a")!;
+    link.setAttribute("aria-describedby", "hint pk-mpeek");
+    b.mark(null, rows());
+    hover(row);
+    vi.advanceTimersByTime(b.DELAY);
+    expect(b.open).toBe(true);
+    expect(link.getAttribute("aria-describedby")).toBe("hint pk-mpeek");
+    b.dispose();
+    expect(link.getAttribute("aria-describedby")).toBe("hint pk-mpeek");
+  });
+
+  it("cleans up the original link without clearing a replacement link's description", () => {
+    const b = install(makeWin());
+    const row = drawRow();
+    const link = row.querySelector("a")!;
+    b.mark(null, rows());
+    hover(row);
+    vi.advanceTimersByTime(b.DELAY);
+    expect(link.getAttribute("aria-describedby")).toBe("pk-mpeek");
+    const next = link.cloneNode(true) as HTMLAnchorElement;
+    next.setAttribute("aria-describedby", "replacement");
+    link.replaceWith(next);
+    b.hide();
+    expect(next.getAttribute("aria-describedby")).toBe("replacement");
+    expect(link.hasAttribute("aria-describedby")).toBe(false);
+  });
+
   it("shows 还没有消息 for an empty preview and no meta line without state/model/time", () => {
     const b = install(makeWin());
     const row = drawRow();

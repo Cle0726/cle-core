@@ -236,6 +236,29 @@ describe("metre-tool-card", () => {
     expect(writeText).toHaveBeenCalledTimes(mode === "denied" ? 1 : 0);
   });
 
+  it.each([true, false])("drops copy feedback across remount (already settled: %s)", async (settled) => {
+    let finish!: () => void;
+    writeText.mockImplementationOnce(() => new Promise<void>((resolve) => { finish = resolve; }));
+    const { el, root, copy } = await openOutput({ stdout: "first" });
+    const status = () => root.querySelector('[role="status"]')?.textContent;
+    copy.click();
+    if (settled) {
+      finish();
+      await vi.waitFor(() => expect(status()).toBe("已复制"));
+    }
+    el.remove();
+    document.body.append(el);
+    if (!settled) {
+      finish();
+      await Promise.resolve();
+    }
+    await el.updateComplete;
+    expect(status()).toBe("");
+    root.querySelector<HTMLButtonElement>(".copy")!.click();
+    await vi.waitFor(() => expect(status()).toBe("已复制"));
+    expect(writeText).toHaveBeenCalledTimes(2);
+  });
+
   it("ignores late completion after output replacement", async () => {
     let finish!: () => void;
     writeText.mockImplementationOnce(() => new Promise<void>((resolve) => { finish = resolve; }));

@@ -183,6 +183,25 @@ describe("metre-code-block", () => {
     await vi.waitFor(() => expect(copyButton?.getAttribute("data-copy-state")).toBe("error"));
   });
 
+  it.each([true, false])("clears feedback when code changes (already settled: %s)", async (settled) => {
+    const old = deferredCopy();
+    el.clipboard = { writeText: vi.fn().mockReturnValueOnce(old.promise) };
+    el.code = "first";
+    await render();
+    const button = el.shadowRoot!.querySelector<HTMLButtonElement>("[data-copy-state]")!;
+    button.click();
+    if (settled) {
+      await finishCopy(old, true);
+      expect(button.dataset.copyState).toBe("copied");
+    }
+    el.code = "second";
+    await render();
+    if (!settled) {
+      await finishCopy(old, false);
+    }
+    expect(button.dataset.copyState).toBe("idle");
+  });
+
   function deferredCopy() {
     let resolve!: () => void;
     let reject!: (reason: Error) => void;

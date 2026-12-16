@@ -29,12 +29,14 @@ export interface MetreFavStorage {
   setItem(key: string, value: string): void;
 }
 
+type MetreFavWatchHandle = { disconnect: () => void };
+
 export interface MetreFavDomWatch {
   watch: (
     selector: string,
     callback: (nodes: Element[]) => void,
     options?: { immediate?: boolean },
-  ) => void;
+  ) => MetreFavWatchHandle | void;
 }
 
 export interface MetreFavDeps {
@@ -126,6 +128,9 @@ function toggleKey(storage: MetreFavStorage | undefined, key: string): boolean {
 /** 工厂：创建一套挂/摘监听器的收藏实例，所有全局依赖走 `deps` 显式注入，模块加载零副作用。 */
 export function createMetreFav(deps: MetreFavDeps): MetreFavApi {
   const { doc, storage, isMetre } = deps;
+  // 两种菜单共用一次订阅。旧桥不一定返回 handle，换代后它的回调也必须失效。
+  type Subscription = { handle?: MetreFavWatchHandle | void };
+  let active: Subscription | undefined;
 
   function read(): string[] {
     return readList(storage);
@@ -136,6 +141,10 @@ export function createMetreFav(deps: MetreFavDeps): MetreFavApi {
   }
 
   function decorate(menu: Element): void {
+    decorateEngineMenu(menu);
+  }
+
+  function decorateEngineMenu(menu: Element, owner?: Subscription): void {
     if (!isMetre() || !menu.isConnected) {
       return;
     }
@@ -145,7 +154,7 @@ export function createMetreFav(deps: MetreFavDeps): MetreFavApi {
       return;
     }
     const items = Array.from(
-      body.querySelectorAll(':scope > .pk-eng-menu__item[role="menuitemradio"]'),
+      body.querySelectorAll<HTMLElement>(':scope > .pk-eng-menu__item[role="menuitemradio"]'),
     );
     if (items.length === 0) {
       return;
@@ -153,6 +162,7 @@ export function createMetreFav(deps: MetreFavDeps): MetreFavApi {
     const favs = readList(storage);
     const first: Element[] = [];
     const rest: Element[] = [];
+    let focused: HTMLElement | undefined;
     for (const item of items) {
       const slug = slugOf(item);
       if (!slug) {
@@ -172,6 +182,9 @@ export function createMetreFav(deps: MetreFavDeps): MetreFavApi {
         event.stopPropagation();
         paint(star, toggle(key), name);
       });
+      if (doc.activeElement === item) {
+        focused = item;
+      }
       item.replaceWith(row);
       row.append(item, star);
       (favs.includes(key) ? first : rest).push(row);
@@ -181,6 +194,17 @@ export function createMetreFav(deps: MetreFavDeps): MetreFavApi {
       for (const row of [...first, ...rest]) {
         body.append(row);
       }
+    }
+    // 观察回调可能晚于 Tab。等包行和排序都结束再回到原按键，不抢已移开的焦点。
+    // replaceWith 触发的 blur 可能已摘掉本次订阅；直接调用的 decorate 不依赖订阅。
+    if (
+      focused?.isConnected &&
+      body.contains(focused) &&
+      doc.activeElement === doc.body &&
+      isMetre() &&
+      (!owner || active === owner)
+    ) {
+      focused.focus();
     }
   }
 
@@ -246,22 +270,38 @@ export function createMetreFav(deps: MetreFavDeps): MetreFavApi {
     }
   }
 
-  // 一次 watch = 一个观察器：两种菜单共用这一个，和原生版一样不新增观察器/定时器。
   function attach(): void {
-    deps.domWatch?.watch(
+    if (active || !deps.domWatch) {
+      return;
+    }
+    const subscription: Subscription = {};
+    active = subscription;
+    subscription.handle = deps.domWatch.watch(
       ".pk-eng-menu, [data-pinkie-picker-surface]",
       (nodes) => {
         for (const menu of nodes) {
-          (menu.matches(".pk-eng-menu") ? decorate : decoratePicker)(menu);
+          if (active !== subscription) {
+            return;
+          }
+          if (menu.matches(".pk-eng-menu")) {
+            decorateEngineMenu(menu, subscription);
+          } else {
+            decoratePicker(menu);
+          }
         }
       },
       { immediate: true },
     );
+    // 同步首批回调中也可能已被摘掉。
+    if (active !== subscription) {
+      subscription.handle?.disconnect();
+    }
   }
 
   function detach(): void {
-    // dom-watch 的 watch() 目前不回传可取消的 handle（metre-preview 的 domWatch 依赖
-    // 是同样的限制），这里和 metre-suggest 一样留空占位，保持 attach()/detach() 对称。
+    const subscription = active;
+    active = undefined;
+    subscription?.handle?.disconnect();
   }
 
   return { read, toggle, decorate, pickerFavs, decoratePicker, attach, detach };
