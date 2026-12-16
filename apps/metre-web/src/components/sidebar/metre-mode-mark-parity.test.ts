@@ -22,7 +22,7 @@ const mark = [
 
 function cells(channel: "#" | "@") {
   return mark.flatMap((row, y) =>
-    [...row].flatMap((pixel, x) => (pixel === channel ? [{ x, y }] : [])),
+    row.split("").flatMap((pixel, x) => (pixel === channel ? [{ x, y }] : [])),
   );
 }
 
