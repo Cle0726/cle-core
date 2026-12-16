@@ -271,6 +271,10 @@ export class CompareLiveController {
         if (this.disposed || session === null || session.idempotencyKeys[sideId] !== idempotencyKey) {
           return;
         }
+        // A terminal stream event may arrive before the send acknowledgement.
+        if (isSideTerminal(getSide(session.model, sideId))) {
+          return;
+        }
         // Only this side fails -- the other side's own dispatch/stream is untouched, matching
         // W10's "一侧失败不拖睷另一侧" requirement.
         this.updateSide(sideId, (side) => ({
@@ -303,10 +307,10 @@ export class CompareLiveController {
     }
     if (payload.runId !== undefined) {
       const candidates: CompareSideId[] = [];
-      if (payload.runId === session.runIds.a) {
+      if (payload.runId === (session.runIds.a ?? session.idempotencyKeys.a)) {
         candidates.push("a");
       }
-      if (payload.runId === session.runIds.b) {
+      if (payload.runId === (session.runIds.b ?? session.idempotencyKeys.b)) {
         candidates.push("b");
       }
       const matched = pickNonTerminalSide(session.model, candidates);

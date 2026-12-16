@@ -496,3 +496,45 @@ describe("compare abort acknowledgement ownership", () => {
     expect(after.model?.sides[1]).toEqual(intervening.model?.sides[1]);
   });
 });
+
+describe("compare events before chat.send settles", () => {
+  it("stops matching the default run ID once the server assigns a different one", async () => {
+    const rpc = new FakeRpc();
+    rpc.setHandler("chat.send", (params) => ({ runId: params?.model }));
+    const controller = createCompareLiveController({ rpc, createId: () => "assigned" });
+    controller.startCompare(START_OPTIONS);
+    await flush();
+    controller.ingestChatEvent({ runId: "compare-assigned-b", state: "final", text: "过期" });
+    expect(controller.getSnapshot().model?.sides[1].status).toBe("streaming");
+    controller.ingestChatEvent({ runId: "model-b", state: "final", text: "新回答" });
+    expect(controller.getSnapshot().model?.sides[1].text).toBe("新回答");
+  });
+
+  it("routes an early final by the default run ID pending acknowledgement", async () => {
+    const rpc = new FakeRpc();
+    const controller = createCompareLiveController({ rpc, createId: () => "early" });
+    controller.startCompare(START_OPTIONS);
+    controller.ingestChatEvent({ runId: "compare-early-a", state: "final", text: "完成" });
+    await flush();
+    const model = controller.getSnapshot().model;
+    expect(model?.sides[0]).toMatchObject({ status: "complete", text: "完成" });
+    expect(model?.sides[1].status).toBe("streaming");
+  });
+
+  it("keeps a streamed final if the send acknowledgement later fails", async () => {
+    const rpc = new FakeRpc();
+    rpc.setHandler("chat.send", (params) => {
+      if (params?.model === "model-a") {
+        throw new Error("late response failure");
+      }
+      return { runId: "b" };
+    });
+    const controller = createCompareLiveController({ rpc, createId: () => "late" });
+    controller.startCompare(START_OPTIONS);
+    controller.ingestChatEvent({ idempotencyKey: "compare-late-a", state: "final", text: "保留" });
+    await flush();
+    expect(controller.getSnapshot().model?.sides[0]).toMatchObject({ status: "complete", text: "保留" });
+    controller.ingestChatEvent({ runId: "b", state: "final", text: "另一个回答" });
+    expect(() => controller.resolve({ kind: "keep", sideId: "a" })).not.toThrow();
+  });
+});
