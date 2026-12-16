@@ -162,6 +162,45 @@ describe("sidebar-autohide wiring", () => {
     expect(document.querySelector(".pinkie-sidebar-edge")).toBeNull();
   });
 
+  it("keeps the replacement sidebar owned when the old boot is stopped again", () => {
+    vi.useFakeTimers();
+    const before = stats().timerCount;
+    try {
+      document.body.innerHTML = SIDEBAR;
+      installSidebarStep();
+      const first = installSidebarAutohide();
+      assert.isNotNull(first);
+      const oldEdge = document.querySelector(".pinkie-sidebar-edge");
+      assert.isNotNull(oldEdge);
+      first.stop();
+      expect(oldEdge.isConnected).toBe(false);
+
+      document.body.innerHTML = SIDEBAR;
+      installSidebarStep();
+      expect(stats().timerCount).toBe(before + 1);
+      const replacement = installSidebarAutohide();
+      assert.isNotNull(replacement);
+      running.push(replacement);
+      first.stop();
+      installSidebarStep();
+      expect(stats().timerCount).toBe(before + 1);
+      expect(installSidebarAutohide()).toBe(replacement);
+
+      // A replacement toggle must still be reconciled by the surviving poll.
+      const shell = document.querySelector(".shell--chat");
+      assert.isNotNull(shell);
+      shell.outerHTML = SIDEBAR;
+      vi.advanceTimersByTime(350);
+      expect(document.querySelector(".sidebar [data-pinkie-sidebar-toggle]")).not.toBeNull();
+      expect(document.querySelectorAll(".pinkie-sidebar-edge")).toHaveLength(1);
+    } finally {
+      installSidebarAutohide()?.stop();
+      vi.useRealTimers();
+    }
+    expect(stats().timerCount).toBe(before);
+    expect(document.querySelector(".pinkie-sidebar-edge")).toBeNull();
+  });
+
   it("styles the states the controller paints, without forced or theme-function rules", () => {
     for (const hook of [
       ".pinkie-sidebar-edge",
