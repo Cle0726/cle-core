@@ -148,12 +148,20 @@ export function installFirstPerson(
       return;
     }
     const value = node.nodeValue;
+    const previous = renderedNodes.get(node);
+    if (previous) {
+      // Ignore our own mutation. Any other value replaces the source, even plain text.
+      if (value === previous.to) {
+        return;
+      }
+      renderedNodes.delete(node);
+    }
     if (!value || !value.includes("我")) {
       return;
     }
     const decision = controller.plan(value, firstPersonScopeOf(node, mode()));
     if (decision.apply) {
-      renderedNodes.set(node, { from: renderedNodes.get(node)?.from ?? value, to: decision.text });
+      renderedNodes.set(node, { from: value, to: decision.text });
       node.nodeValue = decision.text;
     }
   };
@@ -233,12 +241,11 @@ export function installFirstPerson(
   target.addEventListener?.("laolao:modechange", () => {
     if (isMetre()) {
       for (const [node, change] of renderedNodes) {
-        if (!node.isConnected) {
-          renderedNodes.delete(node);
-        } else if (node.nodeValue === change.to) {
+        if (node.isConnected && node.nodeValue === change.to) {
           node.nodeValue = change.from;
         }
       }
+      renderedNodes.clear();
       return;
     }
     renderTree(threadRoot());
