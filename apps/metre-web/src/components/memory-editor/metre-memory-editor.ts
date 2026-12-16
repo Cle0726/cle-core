@@ -124,10 +124,6 @@ export class MetreMemoryEditor extends LitElement {
     trigger?.focus();
   }
 
-  private returnFocusToTrigger(id: string): void {
-    void this.updateComplete.then(() => this.focusEditTrigger(id));
-  }
-
   private handleInput(value: string): void {
     this.editState = updateMemoryDraft(this.editState, value);
   }
@@ -150,7 +146,10 @@ export class MetreMemoryEditor extends LitElement {
     event.preventDefault();
     if (outcome.action === "cancel") {
       this.editState = outcome.nextState;
-      this.returnFocusToTrigger(outcome.editedId);
+      // The trigger is still mounted. Avoid a deferred focus change after Escape.
+      if (this.shadowRoot?.activeElement === event.target) {
+        this.focusEditTrigger(outcome.editedId);
+      }
       return;
     }
     // action === "commit"
