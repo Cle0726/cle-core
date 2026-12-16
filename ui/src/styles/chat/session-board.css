@@ -292,6 +292,9 @@ html[data-laolao-mode="metre"] .pk-sb-pill[data-ask="1"] {
 .pk-sb-empty p {
   margin: 0;
 }
+html:not([data-pinkie-night]) .pk-sb-panel .pk-sb-empty[data-skin="pinkie"] > p {
+  color: var(--card-muted, #7c6973);
+}
 .pk-sb-empty-art {
   width: 88px;
   height: 88px;
