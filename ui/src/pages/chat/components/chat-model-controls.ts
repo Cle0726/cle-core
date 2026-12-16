@@ -961,7 +961,9 @@ function renderChatModelReasoningSelect(params: {
                   class="chat-controls__provider-model-group"
                   data-chat-model-provider-group=${provider}
                   aria-label=${`${formatChatModelProviderLabel(provider)} models`}
-                  ?hidden=${provider !== selectedProvider}
+                  ?hidden=${surface
+                    ? !options.some((entry) => surface.row(entry.value)?.hidden === false)
+                    : provider !== selectedProvider}
                 >
                   ${repeat(
                     options,

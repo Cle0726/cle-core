@@ -463,6 +463,7 @@ export interface RecapControllerDeps {
   onSettingsReady: (handler: (target: Element | null) => void) => () => void;
   pollIntervalMs?: number;
   now?: () => Date;
+  isRpcReady?: () => boolean;
 }
 
 export interface RecapController {
@@ -514,6 +515,9 @@ export function createRecapController(deps: RecapControllerDeps): RecapControlle
       } else {
         main.append(card);
       }
+      return;
+    }
+    if (deps.isRpcReady && !deps.isRpcReady()) {
       return;
     }
     if (loadingSig === sig) {

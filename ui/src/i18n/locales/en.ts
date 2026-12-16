@@ -433,6 +433,8 @@ export const en: TranslationMap = {
     security: {
       browserEnabled: "Browser enabled",
       toolProfile: "Tool profile",
+      permissionPresets: "Permission presets",
+      permissionPresetSaveFailed: "Couldn't save the preset: {error}",
     },
   },
   execApproval: {

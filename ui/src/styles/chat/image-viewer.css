@@ -21,7 +21,7 @@
   display: block;
   max-width: min(94vw, 1500px);
   max-height: 88vh;
-  border: 1px solid rgba(255, 255, 255, 0.70);
+  border: 1px solid rgba(255, 255, 255, 0.7);
   border-radius: 16px;
   object-fit: contain;
   background: rgba(255, 252, 253, 0.92);
@@ -41,18 +41,51 @@
   border-radius: 50%;
   background: rgba(255, 250, 252, 0.76);
   color: #a82f66;
-  font: 500 26px/28px -apple-system, BlinkMacSystemFont, sans-serif;
+  font:
+    500 26px/28px -apple-system,
+    BlinkMacSystemFont,
+    sans-serif;
   cursor: pointer;
 }
 
+/* × 放到顶栏下方：top: 18px 正落在顶栏（--shell-topbar-height）右上角的按钮上。
+ * 多一层 .laolao-image-viewer > 提高优先级，压过运行时加载的 skin-theme.css 和旧注入里同名的 top。 */
+.laolao-image-viewer > .laolao-image-viewer__close {
+  top: calc(var(--shell-topbar-height, 44px) + 12px);
+}
 
-html[data-laolao-mode="metre"] .laolao-image-viewer { background: color-mix(in srgb, var(--metre-text, var(--text-strong)) 48%, transparent); }
-html[data-laolao-mode="metre"] .laolao-image-viewer__image { border: 1px solid var(--metre-line-strong, var(--border-strong)); border-radius: 4px; background: var(--metre-bg, var(--bg-elevated)); box-shadow: 0 18px 60px color-mix(in srgb, var(--metre-text, var(--text-strong)) 28%, transparent); }
+html[data-laolao-mode="metre"] .laolao-image-viewer {
+  background: color-mix(in srgb, var(--metre-text, var(--text-strong)) 48%, transparent);
+}
+/* 夜间 --metre-text 是浅色，混 48% 会把暗底冲成灰（#141413 → #7B7A77）。夜间改从 --metre-bg 再压暗，保证遮罩比底更深。 */
+html[data-laolao-mode="metre"]:is(
+    [data-pinkie-night],
+    [data-theme="dark"],
+    [data-theme-mode="dark"]
+  )
+  .laolao-image-viewer {
+  background: color-mix(
+    in srgb,
+    color-mix(in srgb, var(--metre-bg, var(--bg)) 60%, #000) 72%,
+    transparent
+  );
+}
+html[data-laolao-mode="metre"] .laolao-image-viewer__image {
+  border: 1px solid var(--metre-line-strong, var(--border-strong));
+  border-radius: 4px;
+  background: var(--metre-bg, var(--bg-elevated));
+  box-shadow: 0 18px 60px color-mix(in srgb, var(--metre-text, var(--text-strong)) 28%, transparent);
+}
 html[data-laolao-mode="metre"] .laolao-image-viewer__close {
   border: 1px solid var(--metre-line-strong, var(--border-strong));
   border-radius: 4px;
   background: var(--metre-bg, var(--bg-elevated));
   color: var(--metre-text, var(--text-strong));
 }
-html[data-laolao-mode="metre"] .laolao-image-viewer__close:hover { background: var(--metre-hover, var(--bg-hover)); }
-html[data-laolao-mode="metre"] .laolao-image-viewer__close:focus-visible { outline: 2px solid var(--metre-cobalt, var(--accent)); outline-offset: 2px; }
+html[data-laolao-mode="metre"] .laolao-image-viewer__close:hover {
+  background: var(--metre-hover, var(--bg-hover));
+}
+html[data-laolao-mode="metre"] .laolao-image-viewer__close:focus-visible {
+  outline: 2px solid var(--metre-cobalt, var(--accent));
+  outline-offset: 2px;
+}

@@ -41,6 +41,8 @@ interface InternalThreadState {
   synchronized: boolean;
   replaying: boolean;
   pendingReplay: boolean;
+  replayIdle: Promise<void> | null;
+  resolveReplayIdle: (() => void) | null;
   readonly liveBuffer: ThreadEventEnvelope[];
   readonly knownKinds: Set<string>;
 }
@@ -157,8 +159,25 @@ export class ThreadStreamClient {
       if (state.pendingReplay) {
         state.pendingReplay = false;
         void this.sync(key);
+      } else {
+        const resolveIdle = state.resolveReplayIdle;
+        state.replayIdle = null;
+        state.resolveReplayIdle = null;
+        resolveIdle?.();
       }
     }
+  }
+
+  /** Joins in-flight reconciliation and its coalesced trailing read without scheduling a request. */
+  waitForReplayIdle(threadId: string): Promise<void> {
+    const state = this.threads.get(threadId.trim());
+    if (!state?.replaying) {
+      return Promise.resolve();
+    }
+    state.replayIdle ??= new Promise<void>((resolve) => {
+      state.resolveReplayIdle = resolve;
+    });
+    return state.replayIdle;
   }
 
   /** Flushes buffered live envelopes that are newer than the reconciliation cursor. */
@@ -216,6 +235,8 @@ export class ThreadStreamClient {
         synchronized: false,
         replaying: false,
         pendingReplay: false,
+        replayIdle: null,
+        resolveReplayIdle: null,
         liveBuffer: [],
         knownKinds: new Set(),
       };

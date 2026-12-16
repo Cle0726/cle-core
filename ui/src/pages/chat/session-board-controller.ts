@@ -34,6 +34,13 @@ export interface SessionBoardMetreHost {
 /** Global the Metre console injection publishes (`laolao-metre-board.js`). */
 export const SESSION_BOARD_METRE_HOST_KEY = "__pinkieMetreBoard";
 
+/**
+ * Marks every node the native board draws (pill, panel host, Metre block). The legacy
+ * `laolao-session-board.js` injection checks for `.pk-sb-pill[data-native]` on every
+ * paint and draws nothing of its own while it is there, so the sidebar keeps one pill.
+ */
+export const SESSION_BOARD_NATIVE_ATTR = "data-native";
+
 export interface SessionBoardControllerOptions {
   /** Called whenever the board's own state changed and the host must re-render. */
   requestUpdate: () => void;
@@ -300,6 +307,7 @@ export class SessionBoardController {
     return html`<button
       type="button"
       class="pk-sb-pill"
+      data-native="1"
       ?hidden=${hidden}
       data-skin=${skin}
       data-ask=${ask ? "1" : "0"}
@@ -368,6 +376,7 @@ export class SessionBoardController {
     if (!this.panelNode) {
       this.panelNode = this.doc.createElement("div");
       this.panelNode.className = "pk-sb-panel-host";
+      this.panelNode.setAttribute(SESSION_BOARD_NATIVE_ATTR, "1");
     }
     if (!this.panelNode.isConnected) {
       this.doc.body.append(this.panelNode);
@@ -431,6 +440,7 @@ export class SessionBoardController {
     if (!this.metreNode) {
       const node = this.doc.createElement("div");
       node.className = "pk-sb-metre";
+      node.setAttribute(SESSION_BOARD_NATIVE_ATTR, "1");
       node.addEventListener("click", (event) => this.onListClick(event, false));
       node.addEventListener("keydown", (event) => this.onListKeydown(event, false));
       this.metreNode = node;

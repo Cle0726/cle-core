@@ -13,3 +13,16 @@ export {
   classifyShortcutAction,
   isImeEvent,
 } from "./shortcut-router.js";
+
+export {
+  EDITOR_TARGET_SELECTOR,
+  MODAL_SELECTOR,
+  TYPING_TARGET_SELECTOR,
+  collectEventPathElements,
+  deepActiveElement,
+  hasOpenModal,
+  isEditorElement,
+  isInsideModalElement,
+  isTypingElement,
+  toShortcutKeyEvent,
+} from "./keyboard-guard.js";

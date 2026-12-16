@@ -59,7 +59,7 @@ describe("buildVoices", () => {
 
   it("keeps a real label", () => {
     const rows = buildVoices([session({ key: "a", label: "Fix the thing" })], [], []);
-    expect(rows[0].title).toBe("Fix the thing");
+    expect(rows[0]!.title).toBe("Fix the thing");
   });
 
   it("prefers model over modelProvider, falls back to null", () => {
@@ -81,12 +81,12 @@ describe("buildVoices", () => {
       [{ id: "p1", sessionKey: "a", summary: "x", createdAt: 0 }],
       [],
     );
-    expect(rows[0].mark).toBe("wait");
+    expect(rows[0]!.mark).toBe("wait");
   });
 
   it("marks a voice with an error as fail", () => {
     const rows = buildVoices([session({ key: "a", hasActiveRun: true })], [], [{ sessionKey: "a", reason: "boom", at: 0 }]);
-    expect(rows[0].mark).toBe("fail");
+    expect(rows[0]!.mark).toBe("fail");
   });
 });
 
@@ -102,7 +102,7 @@ describe("buildPlan", () => {
     ];
     const plan = buildPlan(events);
     expect(plan).toHaveLength(1);
-    expect(plan[0].text).toBe("new");
+    expect(plan[0]!.text).toBe("new");
   });
 
   it("maps known status synonyms and defaults unknown ones to pending", () => {
@@ -136,8 +136,8 @@ describe("buildPlan", () => {
     ];
     const plan = buildPlan(events);
     expect(plan).toHaveLength(1);
-    expect(plan[0].text).toBe("has title");
-    expect(plan[0].id).toBe("env-5:1");
+    expect(plan[0]!.text).toBe("has title");
+    expect(plan[0]!.id).toBe("env-5:1");
   });
 
   it("tolerates a non-array/missing steps field", () => {
@@ -168,12 +168,12 @@ describe("buildPending", () => {
   it("reads sessionKey from payload and preserves createdAt", () => {
     const records = [pendingRecord({ id: "a", payload: { sessionKey: "child-1" }, createdAt: 42 })];
     const pending = buildPending(records);
-    expect(pending[0].sessionKey).toBe("child-1");
-    expect(pending[0].createdAt).toBe(42);
+    expect(pending[0]!.sessionKey).toBe("child-1");
+    expect(pending[0]!.createdAt).toBe(42);
   });
 
   it("sessionKey is null when payload lacks it", () => {
-    expect(buildPending([pendingRecord({ payload: {} })])[0].sessionKey).toBeNull();
+    expect(buildPending([pendingRecord({ payload: {} })])[0]!.sessionKey).toBeNull();
   });
 });
 
@@ -218,7 +218,7 @@ describe("buildErrors", () => {
 
   it("defaults a missing `at` to 0", () => {
     const events = [event({ kind: "agent_error", threadId: "s1", payload: {}, at: undefined })];
-    expect(buildErrors(events)[0].at).toBe(0);
+    expect(buildErrors(events)[0]!.at).toBe(0);
   });
 });
 
@@ -235,7 +235,7 @@ describe("buildScoreView", () => {
     const view = buildScoreView(sessions, events, pendingRecords);
 
     expect(view.voices).toHaveLength(1);
-    expect(view.voices[0].mark).toBe("wait");
+    expect(view.voices[0]!.mark).toBe("wait");
     expect(view.plan).toHaveLength(1);
     expect(view.pending).toHaveLength(1);
     expect(view.changes).toHaveLength(1);

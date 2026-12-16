@@ -463,6 +463,28 @@ export const SessionsCompactionGetParamsSchema = Type.Object(
   { additionalProperties: false },
 );
 
+/** Plans (read-only) a checkpoint rollback: which turn items are kept vs dropped. */
+export const SessionsCheckpointRollbackPlanParamsSchema = Type.Object(
+  {
+    key: NonEmptyString,
+    agentId: Type.Optional(NonEmptyString),
+    rollbackKey: NonEmptyString,
+    /** Items within the checkpoint range; classified purely by createdAt. */
+    items: Type.Array(
+      Type.Object(
+        {
+          turnId: NonEmptyString,
+          itemId: NonEmptyString,
+          createdAt: Type.Number(),
+        },
+        { additionalProperties: false },
+      ),
+      { maxItems: 5000 },
+    ),
+  },
+  { additionalProperties: false },
+);
+
 /** Creates a new branch from a compaction checkpoint. */
 export const SessionsCompactionBranchParamsSchema = Type.Object(
   {

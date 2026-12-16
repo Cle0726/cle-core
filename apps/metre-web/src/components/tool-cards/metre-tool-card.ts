@@ -10,7 +10,7 @@
 // `../panes/`, `../thread/`, `../../state/`, `../approval/`, `metre-app.ts`,
 // or legacy Control UI, per this PR's directory-isolation rule.
 
-import { LitElement, css, html, nothing, type TemplateResult } from "lit";
+import { LitElement, css, html, nothing, type PropertyValues, type TemplateResult } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import {
   buildToolCardView,
@@ -26,22 +26,35 @@ const STATUS_DOT_COLOR: Readonly<Record<ToolCardStatus, string>> = Object.freeze
   rejected: "var(--metre-muted)",
 });
 
-/** Dispatched when the card's copy-output action is used; carries the already-redacted text. */
+/** Carries only redacted output. Hosts taking over the copy should prevent the default write. */
 export class MetreToolCardCopyEvent extends Event {
   static readonly type = "metre-tool-card-copy";
   constructor(readonly text: string) {
-    super(MetreToolCardCopyEvent.type, { bubbles: true, composed: true });
+    super(MetreToolCardCopyEvent.type, { bubbles: true, composed: true, cancelable: true });
   }
 }
 
 @customElement("metre-tool-card")
 export class MetreToolCard extends LitElement {
   /** Opaque event id, used to build the header's stable DOM id for aria-controls. */
-  @property({ attribute: false }) id = "";
+  @property({ attribute: false }) override id = "";
   /** Raw envelope payload; the view model is derived from this, never stored pre-built. */
   @property({ attribute: false }) payload: unknown;
 
   @state() private expanded = false;
+  @state() private copyResult = "";
+  private copyAttempt = 0;
+
+  protected override willUpdate(changed: PropertyValues<this>): void {
+    if (changed.has("id") || changed.has("payload")) {
+      this.clearCopyResult();
+    }
+  }
+
+  private clearCopyResult(): void {
+    ++this.copyAttempt;
+    this.copyResult = "";
+  }
 
   static override styles = css`
     :host {
@@ -150,6 +163,11 @@ export class MetreToolCard extends LitElement {
       cursor: pointer;
       transition: border-color var(--motion-fast, 120ms) ease;
     }
+    .copy-result {
+      margin-inline-start: 6px;
+      font-size: 12px;
+      color: var(--metre-muted);
+    }
     .copy:hover {
       border-color: var(--metre-accent);
     }
@@ -174,7 +192,7 @@ export class MetreToolCard extends LitElement {
           class="header"
           type="button"
           aria-expanded=${this.expanded ? "true" : "false"}
-          aria-controls=${bodyId}
+          aria-controls=${this.expanded ? bodyId : nothing}
           @click=${this.toggle}
         >
           <span class="dot" style=${`background:${STATUS_DOT_COLOR[view.status]}`} aria-hidden="true"></span>
@@ -200,19 +218,37 @@ export class MetreToolCard extends LitElement {
             </div>`
           : nothing}
         ${view.output.text.length > 0
-          ? html`<button class="copy" type="button" @click=${() => this.copyOutput(view)}>复制输出</button>`
+          ? html`
+              <button class="copy" type="button" @click=${() => this.copyOutput(view)}>复制输出</button>
+              <span class="copy-result" role="status">${this.copyResult}</span>
+            `
           : nothing}
       </div>
     `;
   }
 
   private toggle = (): void => {
+    this.clearCopyResult();
     this.expanded = !this.expanded;
   };
 
-  private copyOutput(view: ToolCardView): void {
+  private async copyOutput(view: ToolCardView): Promise<void> {
+    this.clearCopyResult();
+    const attempt = this.copyAttempt;
     const redacted = redactCardOutputForCopy(view.output.text);
-    this.dispatchEvent(new MetreToolCardCopyEvent(redacted));
+    if (!this.dispatchEvent(new MetreToolCardCopyEvent(redacted))) {
+      return;
+    }
+    let result: string;
+    try {
+      await navigator.clipboard.writeText(redacted);
+      result = "已复制";
+    } catch {
+      result = "复制失败";
+    }
+    if (attempt === this.copyAttempt) {
+      this.copyResult = result;
+    }
   }
 }
 

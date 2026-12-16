@@ -31,6 +31,7 @@ import {
   getPresetById,
   type ConfigPresetId,
 } from "./presets.ts";
+import { PRESET_CARDS, type PresetId } from "./user-settings-rules.ts";
 
 // ── Types ──
 
@@ -81,6 +82,12 @@ export type QuickSettingsProps = {
   onPairMobile?: () => void;
   onBrowserEnabledToggle?: (enabled: boolean) => void;
   onToolProfileChange?: (profile: string) => void;
+  permissionPreset?: PresetId | null;
+  onPermissionPresetChange?: (id: PresetId) => void;
+  /** Pinkie mode: the legacy settings-user card owns the presets, so this row yields. */
+  permissionPresetsHidden?: boolean;
+  /** Last preset save failure (the highlight has already rolled back). */
+  permissionPresetError?: string | null;
 
   // Gateway host
   systemInfo?: SystemInfoResult | null;
@@ -516,6 +523,43 @@ function renderAutomationsCard(props: QuickSettingsProps) {
   `;
 }
 
+// 17a settings-user: the same three presets as the legacy 「碧琪能做什么」 card
+// (laolao-settings-user.js:489-503). Unlike the other rows in this card a choice saves at
+// once, as the legacy card does (permission-preset-save.ts): the quick view has no Save/Apply.
+// No match means a custom config.
+function renderPermissionPresetRow(
+  active: PresetId | null,
+  onChange: (id: PresetId) => void,
+  error: string | null,
+): TemplateResult {
+  return html`
+    <div class="qs-row qs-row--stacked" data-testid="qs-permission-presets">
+      <span class="qs-row__label">${t("quickSettings.security.permissionPresets")}</span>
+      <div class="qs-segmented">
+        ${PRESET_CARDS.map(
+          (card) => html`
+            <button
+              class="qs-segmented__btn qs-segmented__btn--compact ${card.id === active
+                ? "qs-segmented__btn--active"
+                : ""}"
+              aria-description=${card.detail}
+              aria-pressed=${card.id === active}
+              @click=${() => onChange(card.id as PresetId)}
+            >
+              ${card.title}
+            </button>
+          `,
+        )}
+      </div>
+      ${error
+        ? html`<div class="callout danger" role="alert" data-testid="qs-permission-presets-error">
+            ${t("quickSettings.security.permissionPresetSaveFailed", { error })}
+          </div>`
+        : nothing}
+    </div>
+  `;
+}
+
 function renderSecurityCard(props: QuickSettingsProps) {
   const { gatewayAuth, execPolicy, deviceAuth, browserEnabled, toolProfile } = props.security;
   const normalizedToolProfile = toolProfile.trim() || "full";
@@ -574,6 +618,13 @@ function renderSecurityCard(props: QuickSettingsProps) {
             )}
           </div>
         </div>
+        ${props.onPermissionPresetChange && !props.permissionPresetsHidden
+          ? renderPermissionPresetRow(
+              props.permissionPreset ?? null,
+              props.onPermissionPresetChange,
+              props.permissionPresetError ?? null,
+            )
+          : nothing}
         <div class="qs-row">
           <span class="qs-row__label">Device auth</span>
           <span class="qs-row__value">

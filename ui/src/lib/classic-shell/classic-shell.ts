@@ -148,7 +148,7 @@ export function renderBreadcrumb(host: Element, state: BreadcrumbState): void {
     breadcrumb.innerHTML = [
       `<strong class="${BREADCRUMB_MODE_CLASS}"></strong>`,
       '<span class="laolao-classic-breadcrumb__sep">›</span>',
-      '<span class="laolao-classic-breadcrumb__agent">碑琴</span>',
+      '<span class="laolao-classic-breadcrumb__agent">碧琪</span>',
       '<span class="laolao-classic-breadcrumb__sep">›</span>',
       "<em>聊天</em>",
     ].join("");

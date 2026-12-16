@@ -98,7 +98,7 @@ describe("installPageWarmup", () => {
       warmup?.warmRoute(`http://localhost:5173/p${i}`);
     }
     expect(prefetched()).toHaveLength(8);
-    warmup.dispose();
+    warmup!.dispose();
     document.head.innerHTML = "";
     const tuned = makeTarget({
       PinkieTuning: {

@@ -49,7 +49,7 @@ const row = (suffix: string) =>
   rows().find((el) => el.getAttribute("data-chat-model-option")!.endsWith(suffix))!;
 const visible = () =>
   rows()
-    .filter((el) => !el.hidden)
+    .filter((el) => !el.closest("[hidden]"))
     .map((el) => el.getAttribute("data-chat-model-option"));
 const tab = (brand: string) =>
   container.querySelector<HTMLButtonElement>(`[data-pinkie-model-filter="${brand}"]`)!;
@@ -80,6 +80,9 @@ describe("stock Control UI (no data-laolao-mode)", () => {
     expect(search()).toBeNull();
     expect(container.querySelector(".pinkie-model-filters")).toBeNull();
     expect(rows().every((el) => !el.hidden && !el.hasAttribute("data-pinkie-brand"))).toBe(true);
+    expect(
+      row("deepseek-chat").closest("[data-chat-model-provider-group]")?.hasAttribute("hidden"),
+    ).toBe(true);
     expect(Object.hasOwn(window, "Pinkie")).toBe(false);
     expect(localStorage.getItem(RECENT_MODELS_KEY)).toBeNull();
   });
@@ -164,6 +167,19 @@ describe("Pinkie shell", () => {
     row("deepseek-chat").click();
     // Drafted only (not saved): the recent list keeps its order.
     expect(JSON.parse(localStorage.getItem(RECENT_MODELS_KEY)!)).toEqual(stored);
+  });
+
+  it("keeps recent models through a render before the full catalog arrives", () => {
+    const recent = "deepseek/deepseek-chat";
+    localStorage.setItem(RECENT_MODELS_KEY, JSON.stringify([recent]));
+
+    paint({ modelCatalog: [CATALOG[0]!], modelsLoading: true });
+    expect(visible()).toHaveLength(1);
+    expect(JSON.parse(localStorage.getItem(RECENT_MODELS_KEY)!)).toEqual(["openai/gpt-5", recent]);
+
+    paint();
+    expect(row("deepseek-chat").hidden).toBe(false);
+    expect(visible()).toHaveLength(2);
   });
 
   it("searches the whole catalog and shows the empty line when nothing matches", () => {

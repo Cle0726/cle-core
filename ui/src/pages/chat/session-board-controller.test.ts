@@ -2,6 +2,7 @@ import { html, render } from "lit";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   SESSION_BOARD_METRE_HOST_KEY,
+  SESSION_BOARD_NATIVE_ATTR,
   SessionBoardController,
 } from "./session-board-controller.ts";
 
@@ -259,5 +260,45 @@ describe("SessionBoardController", () => {
     expect(document.body.querySelector(".pk-sb-panel-host")).not.toBeNull();
     h.controller.detach();
     expect(document.body.querySelector(".pk-sb-panel-host")).toBeNull();
+  });
+});
+
+// super-pinkie's legacy laolao-session-board.js still ships alongside this board and
+// yields to it by checking for `.pk-sb-pill[data-native]` on every paint (#731: two
+// 在跑 pills on main). Keep the marker on every node the native board draws.
+describe("SessionBoardController native marker", () => {
+  afterEach(() => {
+    delete metreGlobals()[SESSION_BOARD_METRE_HOST_KEY];
+    document.documentElement.removeAttribute("data-laolao-mode");
+    document.body.replaceChildren();
+  });
+
+  it("marks the pill and the panel host so the legacy injection can yield", async () => {
+    expect(SESSION_BOARD_NATIVE_ATTR).toBe("data-native");
+    const h = setup([running("agent:main:a")]);
+    // Present (hidden) before any count arrives, so the legacy pill yields from the start.
+    expect(document.querySelector(`.pk-sb-pill[${SESSION_BOARD_NATIVE_ATTR}]`)).toBe(
+      h.root.querySelector(".pk-sb-pill"),
+    );
+    h.controller.open();
+    await flush();
+    expect(
+      document.body.querySelector(".pk-sb-panel-host")?.getAttribute(SESSION_BOARD_NATIVE_ATTR),
+    ).toBe("1");
+    h.controller.detach();
+  });
+
+  it("marks the Metre 全部会话 block it fills", async () => {
+    document.documentElement.setAttribute("data-laolao-mode", "metre");
+    const fill = vi.fn();
+    metreGlobals()[SESSION_BOARD_METRE_HOST_KEY] = { isOpen: true, fill };
+    const h = setup([running("agent:metre:a")]);
+    window.dispatchEvent(new Event("pinkie:metre-board-open"));
+    await flush();
+    const node = fill.mock.calls.at(-1)?.[1] as HTMLElement;
+    expect(node.getAttribute(SESSION_BOARD_NATIVE_ATTR)).toBe("1");
+    // The native board keeps drawing its Metre pill too (main behaviour, no yielding).
+    expect(h.root.querySelector(`.pk-sb-pill[${SESSION_BOARD_NATIVE_ATTR}]`)).not.toBeNull();
+    h.controller.detach();
   });
 });

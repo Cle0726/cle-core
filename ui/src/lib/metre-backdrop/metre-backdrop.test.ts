@@ -377,9 +377,9 @@ function makeTimers(): Timers {
   const setTimeout = vi.fn((fn: () => void, ms: number) => {
     id += 1;
     pending.set(id, { fn, ms });
-    return id as unknown as ReturnType<typeof setTimeout>;
+    return id as unknown as ReturnType<typeof globalThis.setTimeout>;
   });
-  const clearTimeout = vi.fn((handle: ReturnType<typeof setTimeout> | null) => {
+  const clearTimeout = vi.fn((handle: ReturnType<typeof globalThis.setTimeout> | null) => {
     if (handle != null) {
       pending.delete(handle as unknown as number);
     }
@@ -545,6 +545,28 @@ describe("createMetreBackdrop", () => {
     expect(document.documentElement.hasAttribute("data-pk-metre-backdrop")).toBe(false);
     expect(document.documentElement.hasAttribute("data-metre-band-low")).toBe(false);
     expect(deps.observeDom).toHaveBeenCalled();
+  });
+
+  it("does not remount after a queued resize and can schedule again on reattach", () => {
+    document.documentElement.setAttribute("data-laolao-mode", "metre");
+    const api = createMetreBackdrop(makeDeps(timers));
+    try {
+      api.attach();
+      window.dispatchEvent(new Event("resize"));
+      api.detach();
+      timers.runAll();
+      expect(api.mounted).toBe(false);
+      expect(document.querySelector(".pk-metre-backdrop")).toBeNull();
+
+      api.attach();
+      expect(api.mounted).toBe(true);
+      document.documentElement.removeAttribute("data-laolao-mode");
+      window.dispatchEvent(new Event("resize"));
+      timers.runAll();
+      expect(api.mounted).toBe(false);
+    } finally {
+      api.destroy();
+    }
   });
 
   it("destroy clears pending timers", () => {

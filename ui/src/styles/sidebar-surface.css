@@ -4,7 +4,7 @@
    flags, theme variables instead of hue-mixed literals, and no forced
    declarations (native rules are overridden by specificity, not force).
    Scope carve-out: autohide behaviour belongs to kx2, side-layout to kx7 — this
-   file only paints the surface. */
+   file paints the surface and keeps the injection's 238px desktop column. */
 
 :root {
   --sb-ink: color-mix(in srgb, var(--accent) 22%, var(--text-strong));
@@ -24,16 +24,24 @@
 
 .sidebar {
   position: relative;
-  /* Thin mist over the chat fog: soft vertical fade, no hard border, no stacked glass. */
-  background:
-    linear-gradient(180deg, color-mix(in srgb, var(--panel) 92%, transparent), transparent 55%),
-    color-mix(in srgb, var(--accent) 4%, var(--panel));
   border: 0;
   border-radius: 0;
   box-shadow: none;
   padding: 0;
-  backdrop-filter: blur(26px) saturate(1.15);
+}
+
+/* Thin mist over the chat fog: soft vertical fade, no hard border, no stacked glass.
+   layout.css's light-theme `:root[data-theme-mode="light"] .sidebar` background is
+   (0,3,0); the injection's html:not():not() scope (0,3,1) keeps the mist above it. */
+.sidebar,
+html:not([data-laolao-plain-composer]):not([data-r2-off]) .sidebar {
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--panel) 92%, transparent), transparent 55%),
+    color-mix(in srgb, var(--accent) 4%, var(--panel));
+  /* -webkit- first: the build's minifier folds the pair and keeps only the
+     last declaration, so the unprefixed one must come last to survive. */
   -webkit-backdrop-filter: blur(26px) saturate(1.15);
+  backdrop-filter: blur(26px) saturate(1.15);
 }
 
 /* Right edge: a very faint light fade instead of a drawn line. */
@@ -78,14 +86,37 @@
   border-radius: 0;
   background: transparent;
   box-shadow: none;
-  backdrop-filter: none;
   -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }
 
-.sidebar .sidebar-brand {
+/* classic-shell.css and skin-ui-subtraction.css brand rules are (0,2,1); the
+   doubled attribute lifts this one above them, as the injection's
+   html:not():not() prefix did. Workbench modes keep their own compact brand. */
+.sidebar .sidebar-brand,
+html[data-laolao-classic-shell="1"][data-laolao-classic-shell="1"]:not([data-pinkie-wb="on"]):not(
+    [data-pk-wb-compact="1"]
+  )
+  .sidebar
+  .sidebar-brand {
   min-height: 50px;
   padding: 0 2px;
   gap: 8px;
+}
+
+/* Desktop classic chat: a 238px sidebar column (injection :172). Repeats
+   classic-shell.css's 258px selector plus the workspace modes the injection
+   left alone, so it wins by specificity; autohide (#494) keeps its own zero
+   column. */
+@media (min-width: 1101px) {
+  html[data-laolao-classic-shell="1"][data-laolao-classic-shell="1"]:not(
+      [data-laolao-plain-composer]
+    ):not([data-r2-off]):not([data-laolao-workspace-split="1"]):not(
+      [data-laolao-workspace-dock="1"]
+    ):not([data-laolao-browser-workspace="1"]):not([data-pinkie-sidebar-auto="1"])
+    .shell.shell--chat:not(:has(> .shell-nav .sidebar.sidebar--collapsed)) {
+    grid-template-columns: 238px minmax(0, 1fr);
+  }
 }
 
 /* Quiet entries: overview / more are two calm rows, no separators. */
@@ -117,8 +148,8 @@
   border-radius: 10px;
   background: transparent;
   box-shadow: none;
-  backdrop-filter: none;
   -webkit-backdrop-filter: none;
+  backdrop-filter: none;
   transform: none;
   position: relative;
 }
@@ -225,8 +256,8 @@
   border: 0;
   background: transparent;
   box-shadow: none;
-  backdrop-filter: none;
   -webkit-backdrop-filter: none;
+  backdrop-filter: none;
   color: var(--sb-muted);
   border-radius: 10px;
   transition:
@@ -241,8 +272,104 @@
   transform: translateY(-1px);
 }
 
+/* Hover fallback while no sliding glow is mounted (the glow mover sets
+   [data-sb-glide] on <html>; until then rows still answer the pointer). */
+html:not([data-sb-glide])
+  .sidebar
+  :is(
+    .sidebar-recent-session:not(.sidebar-recent-session--active),
+    .nav-item,
+    .laolao-classic-more
+  ):hover {
+  background: var(--sb-hover);
+}
+
+/* The classic "more" toggle is indented past the row icons and reads as a
+   normal row label (13px ink, normal case), not as layout.css's uppercase
+   section caption. The small muted caption of the injection only targets
+   its own .laolao-group__label. */
+.sidebar .laolao-classic-more {
+  padding-left: 33px;
+}
+
+.sidebar .laolao-classic-more .nav-section__label-text {
+  font-size: 13px;
+  color: var(--sb-ink);
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+/* New session: one quiet, full-width 32px row like the other shortcuts —
+   no card, no lift, ink text; only the plus keeps the accent. */
+.sidebar .sidebar-new-session:not(.sidebar-new-session--worktree) {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  height: 32px;
+  min-height: 32px;
+  margin: 0;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--sb-ink);
+  font-size: 13px;
+  font-weight: 400;
+  text-align: left;
+  transform: none;
+}
+
+.sidebar .sidebar-new-session:not(.sidebar-new-session--worktree):hover:not(:disabled) {
+  background: var(--sb-hover);
+  color: var(--sb-ink);
+  box-shadow: none;
+  transform: none;
+}
+
+.sidebar .sidebar-new-session .sidebar-new-session__icon {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 16px;
+  color: var(--accent);
+  transition: transform 0.35s cubic-bezier(0.3, 1.5, 0.5, 1);
+}
+
+.sidebar .sidebar-new-session:hover:not(:disabled) .sidebar-new-session__icon {
+  transform: rotate(90deg);
+}
+
+/* The worktree twin stays out of the quiet shortcut column. */
+.sidebar .sidebar-new-session--worktree {
+  display: none;
+}
+
+/* Collapsed icon rail: new session is a centred 36px icon button, no label. */
+.sidebar.sidebar--collapsed .sidebar-new-session:not(.sidebar-new-session--worktree) {
+  justify-content: center;
+  gap: 0;
+  width: 36px;
+  height: 36px;
+  min-height: 36px;
+  margin: 0 auto;
+  padding: 0;
+  border-radius: 9px;
+}
+
+.sidebar.sidebar--collapsed
+  .sidebar-new-session:not(.sidebar-new-session--worktree)
+  > :not(.sidebar-new-session__icon) {
+  display: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .sb-glide {
+  .sb-glide,
+  .sidebar .sidebar-new-session .sidebar-new-session__icon {
     transition: none;
+  }
+
+  .sidebar .sidebar-new-session:hover:not(:disabled) .sidebar-new-session__icon {
+    transform: none;
   }
 }

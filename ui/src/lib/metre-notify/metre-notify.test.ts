@@ -157,7 +157,15 @@ describe("textOf", () => {
 
   it("joins array content text parts and skips non-text entries", () => {
     expect(
-      textOf({ content: [{ text: "a" }, { foo: "bar" }, { text: "b" }, null, undefined] }),
+      textOf({
+        content: [
+          { text: "a" },
+          { foo: "bar" } as unknown as { text?: unknown },
+          { text: "b" },
+          null,
+          undefined,
+        ],
+      }),
     ).toBe("ab");
   });
 

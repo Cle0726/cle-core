@@ -3,7 +3,11 @@
 // K6-15 plan controller: TDD contract for native plan RPC + gateway event
 // orchestration, bridged through window.Pinkie.enginesSync (no new globals).
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { createPlanController, type PlanControllerOptions } from "./plan-controller.ts";
+import {
+  createPlanController,
+  type PlanControllerOptions,
+  type PlanRequest,
+} from "./plan-controller.ts";
 
 function makeHarness(overrides: Partial<PlanControllerOptions> = {}) {
   const plan = {
@@ -20,7 +24,7 @@ function makeHarness(overrides: Partial<PlanControllerOptions> = {}) {
   const options: PlanControllerOptions = {
     getSessionKey: () => "agent:main:main",
     isConnected: () => true,
-    request,
+    request: request as unknown as PlanRequest,
     isHostConnected: () => true,
     ...overrides,
   };
@@ -57,7 +61,7 @@ describe("createPlanController", () => {
     const controller = createPlanController({
       getSessionKey: () => key,
       isConnected: () => true,
-      request,
+      request: request as unknown as PlanRequest,
       isHostConnected: () => true,
     });
     void controller.refresh();
@@ -88,7 +92,7 @@ describe("createPlanController", () => {
     const controller = createPlanController({
       getSessionKey: () => "agent:main:main",
       isConnected: () => true,
-      request,
+      request: request as unknown as PlanRequest,
       isHostConnected: () => true,
     });
     void controller.refresh();

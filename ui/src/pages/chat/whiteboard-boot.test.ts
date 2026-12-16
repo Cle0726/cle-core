@@ -1,0 +1,307 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { installWhiteboard } from "./whiteboard-boot.ts";
+
+interface WhiteboardApi {
+  open: () => unknown;
+  close: () => unknown;
+  toggle: () => unknown;
+  isOpen: () => boolean;
+  exportPng: () => unknown;
+  allowed: (key: string) => boolean;
+}
+
+interface PinkieNs {
+  whiteboard?: WhiteboardApi | Record<string, unknown>;
+  domWatch?: { poll: (...args: unknown[]) => unknown };
+  [key: string]: unknown;
+}
+
+type TestWin = Window & { Pinkie?: PinkieNs } & Record<string, unknown>;
+
+type Handle = NonNullable<ReturnType<typeof installWhiteboard>>;
+
+const w = window as unknown as TestWin;
+const DUNDER_KEYS = ["__laolaoSidebar", "__pinkieQuiet"] as const;
+const THINKING_KEY = "agent:thinking:wb-1";
+
+let originalUrl = "";
+let hadPinkie = false;
+let originalPinkie: PinkieNs | undefined;
+let savedDunders: Array<{ key: string; had: boolean; value: unknown }> = [];
+let handles: Handle[] = [];
+let pollCallbacks: Array<() => unknown> = [];
+let stop: ReturnType<typeof vi.fn>;
+let poll: ReturnType<typeof vi.fn>;
+
+function install(options: Parameters<typeof installWhiteboard>[0] = {}): Handle | null {
+  const handle = installWhiteboard({
+    entryPollMs: 50,
+    now: () => new Date("2026-12-08T06:00:00Z"),
+    ...options,
+  });
+  if (handle) {
+    handles.push(handle);
+  }
+  return handle;
+}
+
+function api(): WhiteboardApi {
+  const board = w.Pinkie?.whiteboard as WhiteboardApi | undefined;
+  if (!board) {
+    throw new Error("window.Pinkie.whiteboard is not published");
+  }
+  return board;
+}
+
+async function tick(handle: Handle | null): Promise<void> {
+  for (const fn of pollCallbacks) {
+    await fn();
+  }
+  await (handle as unknown as { syncEntry?: () => unknown } | null)?.syncEntry?.();
+  await Promise.resolve();
+}
+
+function isShown(el: HTMLElement | null): boolean {
+  if (!el || !el.isConnected || el.hidden) {
+    return false;
+  }
+  return el.style.display !== "none" && !el.hasAttribute("hidden");
+}
+
+function dunderGlobals(): string[] {
+  return Object.getOwnPropertyNames(window)
+    .filter((key) => key.startsWith("__"))
+    .toSorted();
+}
+
+function mountPane(sessionKey: string): HTMLElement {
+  const pane = document.createElement("openclaw-chat-pane");
+  (pane as unknown as { state: { sessionKey: string } }).state = { sessionKey };
+  document.body.append(pane);
+  return pane;
+}
+
+beforeEach(() => {
+  originalUrl = `${location.pathname}${location.search}${location.hash}`;
+  hadPinkie = Object.hasOwn(window, "Pinkie");
+  originalPinkie = w.Pinkie;
+  savedDunders = DUNDER_KEYS.map((key) => ({
+    key,
+    had: Object.hasOwn(window, key),
+    value: w[key],
+  }));
+  for (const key of DUNDER_KEYS) {
+    Reflect.deleteProperty(w, key);
+  }
+  handles = [];
+  pollCallbacks = [];
+  stop = vi.fn();
+  const pollHandle = Object.assign(() => stop(), { stop: () => stop() });
+  poll = vi.fn((...args: unknown[]) => {
+    for (const arg of args) {
+      if (typeof arg === "function") {
+        pollCallbacks.push(arg as () => unknown);
+      }
+    }
+    return pollHandle;
+  });
+  w.Pinkie = { domWatch: { poll } };
+});
+
+afterEach(() => {
+  for (const handle of handles) {
+    handle.dispose();
+  }
+  handles = [];
+  for (const el of document.querySelectorAll(
+    ".pk-whiteboard, .pk-whiteboard-entry, openclaw-chat-pane",
+  )) {
+    el.remove();
+  }
+  if (hadPinkie) {
+    w.Pinkie = originalPinkie;
+  } else {
+    Reflect.deleteProperty(w, "Pinkie");
+  }
+  for (const { key, had, value } of savedDunders) {
+    if (had) {
+      w[key] = value;
+    } else {
+      Reflect.deleteProperty(w, key);
+    }
+  }
+  history.replaceState(null, "", originalUrl);
+  vi.restoreAllMocks();
+});
+
+describe("installWhiteboard", () => {
+  it("publishes a frozen window.Pinkie.whiteboard without new __ globals and polls via domWatch", () => {
+    const before = dunderGlobals();
+    const handle = install();
+
+    expect(handle).not.toBeNull();
+    const board = api();
+    expect(Object.isFrozen(board)).toBe(true);
+    for (const name of ["open", "close", "toggle", "isOpen", "exportPng", "allowed"] as const) {
+      expect(typeof board[name]).toBe("function");
+    }
+    expect(dunderGlobals()).toEqual(before);
+    expect(poll).toHaveBeenCalled();
+  });
+
+  it("stays inert when a legacy window.Pinkie.whiteboard already exists", () => {
+    const legacy = { legacy: true };
+    w.Pinkie = { domWatch: { poll }, whiteboard: legacy };
+
+    expect(install()).toBeNull();
+    expect(w.Pinkie?.whiteboard).toBe(legacy);
+    expect(poll).not.toHaveBeenCalled();
+    expect(document.querySelector(".pk-whiteboard-entry")).toBeNull();
+  });
+
+  it("allows thinking sessions on gateway and 32-hex keys on roundtable", () => {
+    const gateway = install({ host: "gateway" });
+    expect(api().allowed("agent:thinking:wb-1")).toBe(true);
+    expect(api().allowed("agent:main:wb-1")).toBe(false);
+    expect(api().allowed("agent:metre:wb-1")).toBe(false);
+
+    gateway?.dispose();
+    handles = handles.filter((h) => h !== gateway);
+
+    install({ host: "roundtable" });
+    expect(api().allowed("0123456789abcdef0123456789abcdef")).toBe(true);
+    expect(api().allowed("agent:main:wb-1")).toBe(false);
+  });
+
+  it("shows the entry button only for thinking chat panes", async () => {
+    const pane = mountPane("agent:thinking:demo-1");
+    const handle = install();
+
+    await tick(handle);
+    const entry = document.querySelector<HTMLElement>(".pk-whiteboard-entry");
+    expect(isShown(entry)).toBe(true);
+    expect(entry?.textContent).toContain("白板");
+
+    (pane as unknown as { state: { sessionKey: string } }).state = {
+      sessionKey: "agent:main:demo-1",
+    };
+    await tick(handle);
+    expect(isShown(document.querySelector<HTMLElement>(".pk-whiteboard-entry"))).toBe(false);
+  });
+
+  it("open() fetches via late gwRequest, renders items in SVG, and close() hides the dialog", async () => {
+    history.replaceState(null, "", `?session=${THINKING_KEY}`);
+    const handle = install();
+    await tick(handle);
+
+    const gwRequest = vi.fn(async (_method: string, _params?: unknown) => ({
+      ok: true,
+      rev: 1,
+      items: [
+        {
+          id: "n1",
+          kind: "note",
+          rev: 1,
+          by: "user",
+          updatedAt: 1,
+          x: 10,
+          y: 10,
+          w: 120,
+          h: 80,
+          text: "灵感便签",
+          color: "sun",
+        },
+        {
+          id: "b1",
+          kind: "box",
+          rev: 1,
+          by: "user",
+          updatedAt: 1,
+          x: 200,
+          y: 40,
+          w: 100,
+          h: 60,
+          label: "框",
+        },
+        {
+          id: "i1",
+          kind: "ink",
+          rev: 1,
+          by: "user",
+          updatedAt: 1,
+          points: [
+            [0, 0],
+            [10, 10],
+            [20, 5],
+          ],
+          width: 2,
+        },
+        {
+          id: "l1",
+          kind: "link",
+          rev: 1,
+          by: "user",
+          updatedAt: 1,
+          from: "n1",
+          to: "b1",
+          label: "",
+        },
+      ],
+    }));
+    w["__laolaoSidebar"] = { gwRequest };
+
+    await api().open();
+    await vi.waitFor(() => {
+      expect(gwRequest).toHaveBeenCalled();
+      expect(document.querySelector(".pk-whiteboard")?.textContent).toContain("灵感便签");
+    });
+
+    expect(gwRequest.mock.calls[0]?.[0]).toBe("pinkie.whiteboard.get");
+    const dialog = document.querySelector<HTMLElement>(".pk-whiteboard");
+    expect(dialog?.getAttribute("role")).toBe("dialog");
+    const svg = dialog?.querySelector("svg");
+    expect(svg).not.toBeNull();
+    expect(svg?.querySelectorAll("*").length ?? 0).toBeGreaterThanOrEqual(4);
+    expect(api().isOpen()).toBe(true);
+
+    await api().close();
+    expect(api().isOpen()).toBe(false);
+    expect(isShown(document.querySelector<HTMLElement>(".pk-whiteboard"))).toBe(false);
+  });
+
+  it("dispose() tears down dialog, entry and polling, and frees the namespace for reinstall", async () => {
+    history.replaceState(null, "", `?session=${THINKING_KEY}`);
+    const request = vi.fn(async (_method: string, _params?: unknown) => ({ ok: true, items: [] }));
+    const handle = install({ request });
+    await tick(handle);
+    await api().open();
+    await vi.waitFor(() => expect(document.querySelector(".pk-whiteboard")).not.toBeNull());
+
+    handle?.dispose();
+    handles = handles.filter((h) => h !== handle);
+
+    expect(document.querySelector(".pk-whiteboard")).toBeNull();
+    expect(document.querySelector(".pk-whiteboard-entry")).toBeNull();
+    expect(stop).toHaveBeenCalled();
+    expect(w.Pinkie?.whiteboard).toBeUndefined();
+
+    expect(install({ request })).not.toBeNull();
+    expect(typeof api().open).toBe("function");
+  });
+
+  it("ships an imported whiteboard stylesheet without !important or :host-context", () => {
+    const css = readFileSync(
+      resolve(import.meta.dirname, "../../styles/chat/whiteboard.css"),
+      "utf8",
+    );
+    const root = readFileSync(resolve(import.meta.dirname, "../../styles.css"), "utf8");
+
+    expect(root).toContain('@import "./styles/chat/whiteboard.css";');
+    expect(css).toMatch(/\.pk-whiteboard(?![-\w])/);
+    expect(css).toMatch(/\.pk-whiteboard-entry(?![-\w])/);
+    expect(css).not.toContain("!important");
+    expect(css).not.toContain(":host-context");
+  });
+});

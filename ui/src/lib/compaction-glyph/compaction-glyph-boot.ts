@@ -8,16 +8,26 @@
  * `laolao-context-compact` calls) and `window.Pinkie.compactionGlyph`. The
  * canvas resolution follows `window.PinkieTuning.pixelRatio` when present. The
  * glyph is disposed on `pagehide`. Inert when a legacy injection owns the
- * global. The palette is re-read on every draw (night attribute), so no
- * theme MutationObserver is needed.
+ * global. Theme changes (night attributes on <html>) are followed through the
+ * shared `Pinkie.domWatch` observer, resolved when a notice first mounts, so
+ * no private MutationObserver is added.
  */
-import { createCompactionGlyph, type CompactionGlyphHandle } from "./compaction-glyph.ts";
+import {
+  createCompactionGlyph,
+  type CompactionGlyphHandle,
+  type CompactionGlyphObserver,
+} from "./compaction-glyph.ts";
 
 type GlyphTarget = Record<string, unknown> & {
   document?: Document;
   addEventListener?: (type: string, listener: () => void) => void;
   devicePixelRatio?: number;
   PinkieTuning?: { pixelRatio?: (cap?: number) => number };
+  Pinkie?: unknown;
+};
+
+type DomWatchLike = {
+  createObserver?: (callback: MutationCallback) => CompactionGlyphObserver;
 };
 
 const LEGACY_KEY = "__pinkieCompactionGlyph";
@@ -37,6 +47,10 @@ export function installCompactionGlyph(
       target.PinkieTuning?.pixelRatio
         ? target.PinkieTuning.pixelRatio(cap)
         : Math.min(cap, target.devicePixelRatio || 1),
+    createObserver: (callback) =>
+      (target.Pinkie as { domWatch?: DomWatchLike } | null | undefined)?.domWatch?.createObserver?.(
+        callback,
+      ),
   });
   Object.defineProperty(target, LEGACY_KEY, {
     value: glyph,

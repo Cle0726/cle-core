@@ -150,6 +150,7 @@ describe("parseSubagentPayload, parseApprovalPayload, parseBackgroundPayload", (
       phase: "started",
       phaseLabelZh: "子会话开始",
       summary: null,
+      stopThreadId: "agent:metre:sub-42",
     });
 
     expect(
@@ -165,7 +166,36 @@ describe("parseSubagentPayload, parseApprovalPayload, parseBackgroundPayload", (
       phase: "completed",
       phaseLabelZh: "子会话回报",
       summary: "全部 12 条用例通过",
+      stopThreadId: "agent:metre:sub-42",
     });
+  });
+
+  it.each([
+    ["pending", "后台任务等待执行"],
+    ["running", "后台任务运行中"],
+    ["in_progress", "后台任务运行中"],
+    ["completed", "后台任务已完成"],
+    ["future-protocol-state", "后台任务运行中"],
+  ])("maps the background work status %s without altering its job details", (status, label) => {
+    expect(
+      parseBackgroundPayload("background_work", {
+        provider: "antigravity",
+        jobId: "job-1",
+        status,
+        summary: "构建任务",
+      }),
+    ).toEqual({
+      statusLabelZh: label,
+      jobId: "job-1",
+      detail: "构建任务",
+    });
+  });
+
+  it("keeps cancellation precedence when the last background status was pending", () => {
+    expect(
+      parseBackgroundPayload("continuation_cancelled", { jobId: "job-1", status: "pending" })
+        ?.statusLabelZh,
+    ).toBe("后台任务已取消");
   });
 
   it("parses approval and background work statuses", () => {
@@ -194,6 +224,8 @@ describe("parseSubagentPayload: childThreadId only from explicit keys", () => {
   it("does not fall back to parent threadId or toolu_ ids", () => {
     expect(parseSubagentPayload("subagent.updated", { threadId: "agent:main", id: "toolu_01", status: "running" })?.childThreadId).toBeNull();
     expect(parseSubagentPayload("subagent.updated", { childThreadId: "toolu_01", status: "running" })?.childThreadId).toBeNull();
+    expect(parseSubagentPayload("subagent.updated", { childThreadId: "toolu_01", status: "running" })?.stopThreadId).toBeNull();
+    expect(parseSubagentPayload("subagent.updated", { childSessionKey: "agent:x:sub", status: "running" })?.stopThreadId).toBeNull();
     expect(parseSubagentPayload("subagent.updated", { sessionKey: "agent:x:sub", status: "running" })?.childThreadId).toBeNull();
     expect(parseSubagentPayload("subagent.updated", { childThreadId: "agent:main:sub:1", status: "running" })?.childThreadId).toBe("agent:main:sub:1");
   });

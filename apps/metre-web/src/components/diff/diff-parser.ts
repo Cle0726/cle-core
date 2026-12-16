@@ -44,10 +44,35 @@ export interface ParseUnifiedDiffOptions {
 /** Default cap on input size before parsing stops and reports truncation. */
 export const DEFAULT_MAX_DIFF_BYTES = 2_000_000;
 
-const DIFF_GIT_RE = /^diff --git a\/(.*) b\/(.*)$/;
+const DIFF_GIT_RE = /^diff --git ("a\/(?:\\.|[^"\\])*"|a\/.*) ("b\/(?:\\.|[^"\\])*"|b\/.*)$/;
 const HUNK_HEADER_RE = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(.*)$/;
-const OLD_FILE_RE = /^--- (?:a\/(.*)|\/dev\/null)$/;
-const NEW_FILE_RE = /^\+\+\+ (?:b\/(.*)|\/dev\/null)$/;
+const OLD_FILE_RE = /^--- ("a\/(?:\\.|[^"\\])*"|a\/[^\t]*|\/dev\/null)(?:\t.*)?$/;
+const NEW_FILE_RE = /^\+\+\+ ("b\/(?:\\.|[^"\\])*"|b\/[^\t]*|\/dev\/null)(?:\t.*)?$/;
+
+// Git C-quotes unusual filenames. Octal runs encode bytes, not Unicode code points.
+const GIT_ESCAPES: Readonly<Record<string, string>> = {
+  a: "\x07", b: "\b", t: "\t", n: "\n", v: "\v", f: "\f", r: "\r", '"': '"', "\\": "\\",
+};
+const pathDecoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+
+function decodeGitPath(raw: string): string {
+  if (!raw.startsWith('"') || !raw.endsWith('"')) {
+    return raw;
+  }
+  return raw.slice(1, -1).replace(/\\(?:[0-3][0-7]{2}(?:\\[0-3][0-7]{2})*|[abtnvfr"\\])/g, (escape) => {
+    const code = escape.slice(1);
+    if (code.length === 1) {
+      return GIT_ESCAPES[code] ?? escape;
+    }
+    const bytes = Uint8Array.from(code.split("\\"), (octal) => Number.parseInt(octal, 8));
+    try {
+      return pathDecoder.decode(bytes);
+    } catch {
+      // Git also permits non-UTF-8 names. Keep these bytes visible rather than fabricating a character.
+      return escape;
+    }
+  });
+}
 
 interface MutableFile {
   oldPath: string | null;
@@ -66,13 +91,16 @@ interface MutableFile {
  * yields whatever files were successfully recognized.
  */
 export function parseUnifiedDiff(text: string, options: ParseUnifiedDiffOptions = {}): ParsedDiff {
-  const maxBytes = options.maxBytes ?? DEFAULT_MAX_DIFF_BYTES;
-  let truncated = false;
-  let input = text;
-  if (input.length > maxBytes) {
-    input = input.slice(0, maxBytes);
-    truncated = true;
-  }
+  const maxBytes = Math.max(0, Math.floor(options.maxBytes ?? DEFAULT_MAX_DIFF_BYTES));
+  // Three bytes per UTF-16 code unit is an upper bound, so ordinary small patches
+  // need no byte buffer. encodeInto never splits a multibyte code point.
+  const read = text.length <= maxBytes / 3
+    ? text.length
+    : new TextEncoder().encodeInto(text, new Uint8Array(maxBytes)).read;
+  const truncated = read < text.length;
+  // A partial record can itself look like a valid filename or added line.
+  // If the very next character is LF, the record already fits in full.
+  const input = truncated ? text.slice(0, Math.max(0, text.lastIndexOf("\n", read))) : text;
 
   if (input.length === 0) {
     return { files: [], truncated };
@@ -97,8 +125,8 @@ export function parseUnifiedDiff(text: string, options: ParseUnifiedDiffOptions 
     if (gitMatch) {
       flushHunk();
       current = {
-        oldPath: gitMatch[1] ?? null,
-        newPath: gitMatch[2] ?? null,
+        oldPath: decodeGitPath(gitMatch[1]!).slice(2),
+        newPath: decodeGitPath(gitMatch[2]!).slice(2),
         status: "modified",
         isBinary: false,
         additions: 0,
@@ -126,12 +154,12 @@ export function parseUnifiedDiff(text: string, options: ParseUnifiedDiffOptions 
     }
     if (rawLine.startsWith("rename from ")) {
       current.status = "renamed";
-      current.oldPath = rawLine.slice("rename from ".length);
+      current.oldPath = decodeGitPath(rawLine.slice("rename from ".length));
       continue;
     }
     if (rawLine.startsWith("rename to ")) {
       current.status = "renamed";
-      current.newPath = rawLine.slice("rename to ".length);
+      current.newPath = decodeGitPath(rawLine.slice("rename to ".length));
       continue;
     }
     if (rawLine.startsWith("similarity index") || rawLine.startsWith("index ")) {
@@ -142,19 +170,19 @@ export function parseUnifiedDiff(text: string, options: ParseUnifiedDiffOptions 
       continue;
     }
 
-    const oldFileMatch = OLD_FILE_RE.exec(rawLine);
+    const oldFileMatch = !hunk && OLD_FILE_RE.exec(rawLine);
     if (oldFileMatch) {
-      if (oldFileMatch[1] !== undefined) {
-        current.oldPath = oldFileMatch[1];
+      if (oldFileMatch[1] !== "/dev/null") {
+        current.oldPath = decodeGitPath(oldFileMatch[1]!).slice(2);
       } else if (current.status === "modified") {
         current.oldPath = null;
       }
       continue;
     }
-    const newFileMatch = NEW_FILE_RE.exec(rawLine);
+    const newFileMatch = !hunk && NEW_FILE_RE.exec(rawLine);
     if (newFileMatch) {
-      if (newFileMatch[1] !== undefined) {
-        current.newPath = newFileMatch[1];
+      if (newFileMatch[1] !== "/dev/null") {
+        current.newPath = decodeGitPath(newFileMatch[1]!).slice(2);
       } else if (current.status === "modified") {
         current.newPath = null;
       }

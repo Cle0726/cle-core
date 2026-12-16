@@ -10,7 +10,8 @@ import {
   normalizeToolCardPayload,
 } from "./metre-turn-item.ts";
 import type { MetreTurnItem } from "./metre-turn-item.ts";
-import type { ThreadTurnItem } from "../../state/thread-store.ts";
+import type { MetreTimeline } from "./metre-timeline.ts";
+import { projectTurnItems, type ThreadTurnItem } from "../../state/thread-store.ts";
 
 async function mountItem(
   item: ThreadTurnItem,
@@ -372,6 +373,46 @@ describe("metre-turn-item: tool_call renders <metre-tool-card>", () => {
   });
 });
 
+it("keeps a manual thinking toggle through replay, but never transfers it to a different thread", async () => {
+  await import("./metre-timeline.ts");
+  const timeline = document.createElement("metre-timeline") as MetreTimeline;
+  document.body.append(timeline);
+
+  async function showThinking(threadId: string, text: string) {
+    timeline.sessionKey = threadId;
+    timeline.items = projectTurnItems([
+      {
+        sequence: 7,
+        threadId,
+        kind: "agent_thinking",
+        payload: { runId: threadId, stream: "thinking", data: { text, delta: text } },
+      },
+    ]);
+    expect(timeline.items[0]?.id).toBe("ev-7");
+    await timeline.updateComplete;
+    const row = timeline.shadowRoot!.querySelector<MetreTurnItem>("metre-turn-item")!;
+    await row.updateComplete;
+    const block = row.shadowRoot!.querySelector("metre-thinking-block")!;
+    await block.updateComplete;
+    const header = block.shadowRoot!.querySelector<HTMLButtonElement>(".header")!;
+    return { block, header };
+  }
+
+  const before = await showThinking("agent:main:alpha", "first stream");
+  expect(before.header.getAttribute("aria-expanded")).toBe("true");
+  before.header.click();
+  await before.block.updateComplete;
+  expect(before.header.getAttribute("aria-expanded")).toBe("false");
+
+  const replay = await showThinking("agent:main:alpha", "first stream continued");
+  expect(replay.block === before.block).toBe(true);
+  expect(replay.header.getAttribute("aria-expanded")).toBe("false");
+
+  const next = await showThinking("agent:main:beta", "second stream");
+  expect(next.header.getAttribute("aria-expanded")).toBe("true");
+  expect(next.block.shadowRoot!.querySelector(".body p")?.textContent).toBe("second stream");
+});
+
 describe("metre-turn-item: command_output.delta renders <metre-code-block>", () => {
   it("wires a string payload through as the code text with no language hint", async () => {
     const item: ThreadTurnItem = {
@@ -631,6 +672,122 @@ describe("metre-turn-item W2: rich rendering for T3-EVENTS §7.2 kinds", () => {
       expect(jumpedKeys).toEqual(["agent:metre:main:subagent:worker-1"]);
     } finally {
       document.body.removeEventListener("metre-session-jump", onJump);
+    }
+  });
+
+  it("does not render a stop button when only fallback ids (sessionKey/threadId) are present", async () => {
+    const item: ThreadTurnItem = {
+      type: "event",
+      id: "sub-fb",
+      sequence: 31,
+      threadId: "t1",
+      kind: "subagent.updated",
+      envelope: {
+        sequence: 31,
+        threadId: "t1",
+        kind: "subagent.updated",
+        payload: { sessionKey: "agent:metre:main", threadId: "t1", title: "x", status: "running" },
+      },
+    };
+    const { el } = await mountItem(item);
+    expect(el.shadowRoot!.querySelector('[data-testid="turn-subagent-stop"]')).toBeNull();
+  });
+
+  it("does not show a stop button when childThreadId is a tool-use id (toolu_)", async () => {
+    const item: ThreadTurnItem = {
+      type: "event",
+      id: "sub-toolu",
+      sequence: 32,
+      threadId: "t1",
+      kind: "subagent.updated",
+      envelope: {
+        sequence: 32,
+        threadId: "t1",
+        kind: "subagent.updated",
+        payload: { childThreadId: "toolu_01", title: "x", status: "running" },
+      },
+    };
+    const { el } = await mountItem(item);
+    expect(el.shadowRoot!.querySelector('[data-testid="turn-subagent-stop"]')).toBeNull();
+  });
+
+  it("disables stop while the request is in flight and shows why it did not stop", async () => {
+    const settles: ((notice: string | null) => void)[] = [];
+    const onStop = (event: Event) => {
+      const settle = (event as CustomEvent<{ settle?: (notice: string | null) => void }>).detail.settle;
+      if (settle) {
+        settles.push(settle);
+      }
+    };
+    document.body.addEventListener("metre-subagent-stop", onStop);
+    try {
+      const { el } = await mountItem({
+        type: "event",
+        id: "sub-busy",
+        sequence: 33,
+        threadId: "t1",
+        kind: "subagent.updated",
+        envelope: {
+          sequence: 33,
+          threadId: "t1",
+          kind: "subagent.updated",
+          payload: { childThreadId: "agent:metre:main:subagent:w3", title: "x", status: "running" },
+        },
+      });
+      const btn = () => el.shadowRoot!.querySelector<HTMLButtonElement>('[data-testid="turn-subagent-stop"]')!;
+      const notice = () => el.shadowRoot!.querySelector('[data-testid="turn-subagent-stop-notice"]');
+      btn().click();
+      await el.updateComplete;
+      expect(btn().disabled).toBe(true);
+      btn().click();
+      expect(settles).toHaveLength(1);
+
+      settles[0]("子任务没有停下来");
+      await el.updateComplete;
+      expect(btn().disabled).toBe(false);
+      expect(notice()?.textContent?.trim()).toBe("子任务没有停下来");
+
+      btn().click();
+      await el.updateComplete;
+      expect(notice()).toBeNull();
+      settles[1](null);
+      await el.updateComplete;
+      expect(btn().disabled).toBe(false);
+      expect(notice()).toBeNull();
+    } finally {
+      document.body.removeEventListener("metre-subagent-stop", onStop);
+    }
+  });
+
+  it("shows a stop button on running subagent cards and emits metre-subagent-stop", async () => {
+    const stopped: string[] = [];
+    const onStop = (event: Event) => {
+      stopped.push((event as CustomEvent<{ childThreadId: string }>).detail.childThreadId);
+    };
+    document.body.addEventListener("metre-subagent-stop", onStop);
+    try {
+      const mk = (status: string): ThreadTurnItem => ({
+        type: "event",
+        id: "sub-s",
+        sequence: 30,
+        threadId: "t1",
+        kind: "subagent.updated",
+        envelope: {
+          sequence: 30,
+          threadId: "t1",
+          kind: "subagent.updated",
+          payload: { childThreadId: "agent:metre:main:subagent:w2", title: "跑测试", status },
+        },
+      });
+      const running = await mountItem(mk("running"));
+      const btn = running.el.shadowRoot!.querySelector<HTMLButtonElement>('[data-testid="turn-subagent-stop"]');
+      expect(btn).not.toBeNull();
+      btn!.click();
+      expect(stopped).toEqual(["agent:metre:main:subagent:w2"]);
+      const done = await mountItem(mk("completed"));
+      expect(done.el.shadowRoot!.querySelector('[data-testid="turn-subagent-stop"]')).toBeNull();
+    } finally {
+      document.body.removeEventListener("metre-subagent-stop", onStop);
     }
   });
 

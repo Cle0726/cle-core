@@ -1944,6 +1944,9 @@ html[data-pinkie-study-desk="chat"] [data-pinkie-lesson-space] {
   font-size: 14px;
   box-shadow: var(--lift);
 }
+#pinkie-study-desk .pinkie-desk-notes .n-toast[hidden] {
+  display: none;
+}
 #pinkie-study-desk .pinkie-desk-notes .n-toast button {
   background: none;
   border: 0;

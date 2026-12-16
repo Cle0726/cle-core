@@ -25,7 +25,7 @@ function buildPane(): {
   pane: HTMLElement;
   setHistory: (history: readonly MetrePreviewMessage[]) => void;
 } {
-  const pane = document.createElement("openclaw-chat-pane") as HTMLElement & {
+  const pane = document.createElement("openclaw-chat-pane") as unknown as HTMLElement & {
     state?: { chatMessages?: readonly MetrePreviewMessage[] };
   };
   pane.setAttribute("active", "");
@@ -176,7 +176,7 @@ describe("paint", () => {
     const { pane, setHistory } = buildPane();
     // groupIndex() resolves a bubble to a history entry via the msg:<id>: convention
     // that findMessageForId expects.
-    const group = buildGroup(pane, "msg:t1:0");
+    buildGroup(pane, "msg:t1:0");
     const history: MetrePreviewMessage[] = [
       { role: "user", id: "u1", text: "go" },
       { role: "toolresult", id: "t1", text: "http://localhost:4000/" },
@@ -191,7 +191,7 @@ describe("paint", () => {
 
   it("removes a stale row once there are no more URLs for that group", () => {
     const { pane, setHistory } = buildPane();
-    const group = buildGroup(pane, "msg:t1:0");
+    buildGroup(pane, "msg:t1:0");
     const history: MetrePreviewMessage[] = [
       { role: "user", id: "u1", text: "go" },
       { role: "toolresult", id: "t1", text: "http://localhost:4000/" },

@@ -62,6 +62,41 @@ describe("describeVoiceStatus", () => {
 });
 
 describe("metre-ensemble-board", () => {
+  it("keeps the narrow header title intact and lets the actions wrap underneath", async () => {
+    const { el, container } = await mountBoard(makeModel());
+    const root = el.shadowRoot!;
+    const header = root.querySelector<HTMLElement>(".board-head")!;
+    const title = header.querySelector("h2")!;
+    expect(title.textContent?.trim()).toBe("总谱");
+    const actions = header.querySelector<HTMLElement>(".board-head__actions")!;
+    expect(
+      Array.from(
+        actions.querySelectorAll("button"),
+        (button) => button.getAttribute("aria-label") || button.textContent?.trim(),
+      ),
+    ).toEqual(["暂停分谱", "全体收住", "刷新", "收起总谱"]);
+
+    // jsdom doesn't lay out a shadow tree. Apply the actual rendered stylesheet
+    // and a clone of the rendered nodes in light DOM to exercise the CSS cascade.
+    // The CI screenshot wrapper separately measures the real rectangles at 820px.
+    const style = document.createElement("style");
+    style.textContent = MetreEnsembleBoard.styles.cssText;
+    container.append(style);
+    const narrowHeader = header.cloneNode(true) as HTMLElement;
+    narrowHeader.style.width = "296px";
+    container.append(narrowHeader);
+    expect(getComputedStyle(narrowHeader).display).toBe("flex");
+    expect(getComputedStyle(narrowHeader).flexWrap).toBe("wrap");
+    const narrowTitle = narrowHeader.querySelector("h2")!;
+    expect(getComputedStyle(narrowTitle.parentElement!).flexShrink).toBe("0");
+    expect(getComputedStyle(narrowTitle).whiteSpace).toBe("nowrap");
+    expect(getComputedStyle(narrowTitle).overflow).not.toBe("hidden");
+    expect(getComputedStyle(narrowTitle).textOverflow).not.toBe("ellipsis");
+    const actionStyle = getComputedStyle(narrowHeader.querySelector(".board-head__actions")!);
+    expect(actionStyle.flexWrap).toBe("wrap");
+    expect(actionStyle.maxWidth).toBe("100%");
+  });
+
   it("shows the loading copy and no voice list while loading", async () => {
     const { el } = await mountBoard(makeModel({ loading: true }));
     expect(el.shadowRoot!.querySelector(".loading")?.textContent).toContain("正在读取总谱");

@@ -221,7 +221,9 @@ function el<K extends keyof HTMLElementTagNameMap>(
 }
 
 function activePane(): ChatPaneElement | null {
-  const panes = Array.from(document.querySelectorAll("openclaw-chat-pane")) as ChatPaneElement[];
+  const panes = Array.from(
+    document.querySelectorAll("openclaw-chat-pane"),
+  ) as unknown as ChatPaneElement[];
   const active = panes.find((p) => p.active === true);
   return active || panes[0] || null;
 }

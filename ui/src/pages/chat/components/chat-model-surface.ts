@@ -10,8 +10,8 @@
 import { html, nothing, type TemplateResult } from "lit";
 import { repeat } from "lit/directives/repeat.js";
 import {
-  RECENT_MODELS_KEY,
   recentModels,
+  rememberModel,
   type RecentStorage,
 } from "../../../lib/model-picker/catalog-order.ts";
 import {
@@ -164,18 +164,11 @@ export function resolveModelSurface(params: {
     confirmed: params.confirmed,
     previous: state.remembered,
   });
-  if (params.confirmed) {
-    if (selected) {
-      state.remembered = selected;
-    }
-    try {
-      const encoded = JSON.stringify(recent);
-      if (host.localStorage?.getItem(RECENT_MODELS_KEY) !== encoded) {
-        host.localStorage?.setItem(RECENT_MODELS_KEY, encoded);
-      }
-    } catch {
-      // Browser storage can be unavailable.
-    }
+  if (params.confirmed && selected && state.remembered !== selected) {
+    state.remembered = selected;
+    // The current view can start with only a fallback row or show an agent's subset.
+    // Only record the selection; never write the filtered view back to shared history.
+    rememberModel(host.localStorage, selected);
   }
   const view = surfaceView({
     rows: params.rows,

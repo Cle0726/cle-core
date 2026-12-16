@@ -9,15 +9,16 @@
 
 import { html, css, LitElement, nothing, type PropertyValues, type TemplateResult } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
+import { deepActiveElement } from "../../a11y/keyboard-guard.js";
 import {
   APPROVAL_LEVELS,
   loadApprovalLevel,
   setApprovalLevel,
   availableRuntimeModes,
-  runtimeModeCapNote,
   type ApprovalLevelId,
   type ExecApprovalsGateway,
   type RuntimeModeDef,
+  type RuntimeModeId,
   type RuntimePolicy,
 } from "./perm-policy.js";
 import {
@@ -28,6 +29,7 @@ import {
 } from "./allowlist-store.js";
 import {
   computeFloatingAnchorPlacement,
+  FLOATING_DEFAULT_MARGIN,
   foldChipsToFit,
   makeRect,
   Z_INDEX_LAYERS,
@@ -61,7 +63,20 @@ function estimateChipWidth(label: string): number {
 export function buildPermChipDefs(
   level: ApprovalLevelId | "custom",
   runtimePolicy: RuntimePolicy | null,
+  options?: { externalOnly?: boolean; selectedRuntimeMode?: RuntimeModeId | null },
 ): PermChipDef[] {
+  if (options?.externalOnly) {
+    // 外部引擎不走内置 exec.approvals：不出放手程度 / 允许清单芯片，只出引擎档位芯片。
+    if (!runtimePolicy) {
+      return [];
+    }
+    const modes = availableRuntimeModes(runtimePolicy);
+    const selected = options.selectedRuntimeMode ? modes.find((mode) => mode.id === options.selectedRuntimeMode) : undefined;
+    const selectedName = selected?.name ?? modes[modes.length - 1]?.name ?? "";
+    const label = "引擎：" + selectedName;
+    return [{ id: "runtime-mode", label, estimatedWidth: estimateChipWidth(label) }];
+  }
+
   const levelDef = APPROVAL_LEVELS.find((candidate) => candidate.id === level);
   const levelLabel = levelDef?.name ?? "自定义";
   const chips: PermChipDef[] = [{ id: "level", label: levelLabel, estimatedWidth: estimateChipWidth(levelLabel) }];
@@ -131,7 +146,7 @@ const DEFAULT_LAYOUT_INPUTS: PermChipsLayoutInputs = {
   avoidRects: [],
 };
 
-type OpenMenu = "level" | "allowlist" | "overflow" | null;
+type OpenMenu = "level" | "allowlist" | "runtime-mode" | "overflow" | null;
 
 @customElement("metre-perm-chips")
 export class MetrePermChips extends LitElement {
@@ -140,6 +155,10 @@ export class MetrePermChips extends LitElement {
   /** 不传表示内置会话（走 perm-policy 的三档）；传了表示外部引擎，按 maxRuntimeMode 封顶。 */
   @property({ attribute: false }) runtimePolicy: RuntimePolicy | null = null;
   @property({ attribute: false }) layoutInputs: PermChipsLayoutInputs = DEFAULT_LAYOUT_INPUTS;
+  /** 外部引擎会话：只出引擎档位芯片，不出内置 exec.approvals 的放手程度 / 允许清单芯片。 */
+  @property({ type: Boolean }) externalOnly = false;
+  /** 当前选中的引擎档位；为 null 或不在可选范围内时按最高可选档显示。 */
+  @property({ type: String }) runtimeMode: RuntimeModeId | null = null;
 
   @state() private level: ApprovalLevelId | "custom" | null = null;
   @state() private allowlistView: AllowlistSnapshotView | null = null;
@@ -149,9 +168,13 @@ export class MetrePermChips extends LitElement {
   @state() private busy = false;
   @state() private errorText = "";
 
+  private levelOpener: HTMLButtonElement | null = null;
+  private levelFocusGeneration = 0;
+
   static override styles = css`
     :host {
       display: flex;
+      flex-wrap: var(--metre-perm-chip-wrap, nowrap);
       align-items: center;
       gap: 8px;
       position: relative;
@@ -159,6 +182,7 @@ export class MetrePermChips extends LitElement {
       font-family: var(--metre-sans);
     }
     .pk-perm-chip {
+      white-space: var(--metre-perm-label-space, normal);
       border: 1px solid var(--metre-line);
       background: var(--metre-card);
       color: var(--metre-text);
@@ -212,6 +236,8 @@ export class MetrePermChips extends LitElement {
     }
     .pk-perm-pop {
       position: fixed;
+      /* The placement width and maximum height describe this outer box. */
+      box-sizing: border-box;
       display: flex;
       flex-direction: column;
       gap: 6px;
@@ -428,9 +454,51 @@ export class MetrePermChips extends LitElement {
     }
   }
 
-  private toggleMenu(menu: OpenMenu): void {
+  private toggleMenu(menu: OpenMenu, opener: HTMLButtonElement | null = null): void {
     this.openMenu = this.openMenu === menu ? null : menu;
+    const generation = ++this.levelFocusGeneration;
+    this.levelOpener = this.openMenu === "level" ? opener : null;
+    if (!this.levelOpener) {
+      return;
+    }
+    const document = this.ownerDocument;
+    const previous = deepActiveElement(document);
+    void this.updateComplete.then(() => {
+      if (generation !== this.levelFocusGeneration || !this.isConnected || this.openMenu !== "level") {
+        return;
+      }
+      const current = deepActiveElement(document);
+      if (current && current !== previous && current !== opener && current !== document.body) {
+        return;
+      }
+      const checked = this.renderRoot.querySelector<HTMLButtonElement>(
+        '[role="menuitemradio"][aria-checked="true"]:not(:disabled)',
+      );
+      const first = this.renderRoot.querySelector<HTMLButtonElement>(
+        '[role="menuitemradio"]:not(:disabled)',
+      );
+      (checked ?? first)?.focus({ preventScroll: true });
+    });
   }
+
+  private readonly handleLevelEscape = (event: KeyboardEvent): void => {
+    if (
+      this.openMenu !== "level" ||
+      event.key !== "Escape" ||
+      event.defaultPrevented ||
+      event.isComposing ||
+      event.keyCode === 229
+    ) {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    const opener = this.levelOpener;
+    this.toggleMenu("level");
+    if (opener?.isConnected && !opener.disabled) {
+      opener.focus({ preventScroll: true });
+    }
+  };
 
   private placementFor(contentWidth: number, contentHeight: number): FloatingAnchorPlacement {
     const rect = this.getBoundingClientRect();
@@ -441,11 +509,19 @@ export class MetrePermChips extends LitElement {
     // generic spot disconnected from the chip. Folding the chip's own rect into avoidRects makes
     // "hug the nearest avoidRects edge" hug the chip's own top/bottom edge instead.
     const viewport: Viewport = {
-      width: window.innerWidth || this.layoutInputs.viewport.width,
+      width: this.ownerDocument.documentElement.clientWidth || window.innerWidth || this.layoutInputs.viewport.width,
       height: window.innerHeight || this.layoutInputs.viewport.height,
     };
     const avoidRects = [...this.layoutInputs.avoidRects, anchor];
-    return computeFloatingAnchorPlacement({ anchorRect: anchor, avoidRects, contentWidth, contentHeight, viewport });
+    // Border-box width must fit between both viewport margins before horizontal placement.
+    const width = Math.min(contentWidth, Math.max(0, viewport.width - 2 * FLOATING_DEFAULT_MARGIN));
+    return computeFloatingAnchorPlacement({
+      anchorRect: anchor,
+      avoidRects,
+      contentWidth: width,
+      contentHeight,
+      viewport,
+    });
   }
 
   private renderLevelMenu(): TemplateResult | typeof nothing {
@@ -458,6 +534,7 @@ export class MetrePermChips extends LitElement {
         class="pk-perm-pop"
         role="menu"
         aria-label="放手程度"
+        @keydown=${this.handleLevelEscape}
         style=${`left:${placement.left}px;top:${placement.top}px;width:${placement.width}px;max-height:${placement.maxHeight}px;`}
       >
         ${APPROVAL_LEVELS.map(
@@ -534,10 +611,16 @@ export class MetrePermChips extends LitElement {
               @click=${() => {
                 this.openMenu = null;
                 if (chip.id === "level") {
-                  this.toggleMenu("level");
+                  this.toggleMenu(
+                    "level",
+                    this.renderRoot.querySelector<HTMLButtonElement>(".pk-perm-overflow"),
+                  );
                 }
                 if (chip.id === "allowlist") {
                   this.toggleMenu("allowlist");
+                }
+                if (chip.id === "runtime-mode") {
+                  this.toggleMenu("runtime-mode");
                 }
               }}
             >
@@ -549,21 +632,45 @@ export class MetrePermChips extends LitElement {
     `;
   }
 
-  private renderRuntimeModeNote(): TemplateResult | typeof nothing {
-    if (!this.runtimePolicy) {
+  private pickRuntimeMode(modeId: RuntimeModeId): void {
+    // 只更新本地选中档位并通知外层；引擎档位不走内置 exec.approvals，绝不碰 gateway。
+    this.runtimeMode = modeId;
+    this.openMenu = null;
+    this.dispatchEvent(new CustomEvent("metre-runtime-mode-change", { detail: { modeId }, bubbles: true, composed: true }));
+  }
+
+  private renderRuntimeModeMenu(): TemplateResult | typeof nothing {
+    if (this.openMenu !== "runtime-mode" || !this.runtimePolicy) {
       return nothing;
     }
     const modes: readonly RuntimeModeDef[] = availableRuntimeModes(this.runtimePolicy);
-    return html`<p class="pk-perm-note">${runtimeModeCapNote(this.runtimePolicy)}（可选：${modes.map((mode) => mode.name).join(" / ")}）</p>`;
+    const selected = this.runtimeMode ? modes.find((mode) => mode.id === this.runtimeMode) : undefined;
+    const activeId = selected?.id ?? modes[modes.length - 1]?.id ?? null;
+    const placement = this.placementFor(200, 180);
+    return html`
+      <div
+        class="pk-perm-pop pk-perm-menu"
+        role="menu"
+        aria-label="引擎档位"
+        style=${`left:${placement.left}px;top:${placement.top}px;width:${placement.width}px;max-height:${placement.maxHeight}px;`}
+      >
+        ${modes.map(
+          (mode) => html`
+            <button type="button" class="pk-perm-option" data-runtime-mode=${mode.id} aria-pressed=${String(activeId === mode.id)} @click=${() => this.pickRuntimeMode(mode.id)}>${mode.name}</button>
+          `,
+        )}
+      </div>
+    `;
   }
 
   override render(): TemplateResult {
     const level = this.level ?? "auto";
-    const chipDefs = buildPermChipDefs(level, this.runtimePolicy);
+    const chipDefs = buildPermChipDefs(level, this.runtimePolicy, { externalOnly: this.externalOnly, selectedRuntimeMode: this.runtimeMode });
     const { containerWidth, sendButtonWidth, overflowButtonWidth, gap } = this.layoutInputs;
     const layout = resolvePermChipLayout(chipDefs, containerWidth, sendButtonWidth, overflowButtonWidth, gap);
 
-    const menuForChip = (chipId: PermChipId): OpenMenu => (chipId === "level" ? "level" : chipId === "allowlist" ? "allowlist" : null);
+    const menuForChip = (chipId: PermChipId): OpenMenu =>
+      chipId === "level" ? "level" : chipId === "allowlist" ? "allowlist" : chipId === "runtime-mode" ? "runtime-mode" : null;
 
     return html`
       ${layout.visibleChips.map(
@@ -574,7 +681,9 @@ export class MetrePermChips extends LitElement {
             data-chip-id=${chip.id}
             aria-expanded=${String(this.openMenu !== null && this.openMenu === menuForChip(chip.id))}
             ?disabled=${this.disabled || this.busy}
-            @click=${() => this.toggleMenu(menuForChip(chip.id))}
+            @click=${(event: MouseEvent) =>
+              this.toggleMenu(menuForChip(chip.id), event.currentTarget as HTMLButtonElement)}
+            @keydown=${chip.id === "level" ? this.handleLevelEscape : nothing}
           >
             ${chip.label}
           </button>
@@ -582,7 +691,7 @@ export class MetrePermChips extends LitElement {
       )}
       ${layout.folded
         ? html`
-            <button type="button" class="pk-perm-overflow" aria-label="更多" ?disabled=${this.disabled || this.busy} aria-expanded=${String(this.openMenu === "overflow")} @click=${() => this.toggleMenu("overflow")}>
+            <button type="button" class="pk-perm-overflow" aria-label="更多" ?disabled=${this.disabled || this.busy} aria-expanded=${String(this.openMenu === "overflow")} @click=${() => this.toggleMenu("overflow")} @keydown=${this.handleLevelEscape}>
               ⋯
             </button>
           `
@@ -590,7 +699,7 @@ export class MetrePermChips extends LitElement {
       ${this.disabled ? nothing : this.renderLevelMenu()}
       ${this.disabled ? nothing : this.renderAllowlistMenu()}
       ${this.disabled ? nothing : this.renderOverflowMenu(layout)}
-      ${this.renderRuntimeModeNote()}
+      ${this.disabled ? nothing : this.renderRuntimeModeMenu()}
       ${this.errorText ? html`<p class="pk-perm-note" role="alert">${this.errorText}</p>` : nothing}
     `;
   }

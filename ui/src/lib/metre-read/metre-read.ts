@@ -30,6 +30,8 @@ export interface SpeechSynthesisLike {
   speak: (utterance: SpeechSynthesisUtteranceLike) => void;
 }
 
+type MetreReadWatchHandle = { disconnect: () => void };
+
 export interface MetreReadDeps {
   doc: Document;
   win: Window;
@@ -45,7 +47,7 @@ export interface MetreReadDeps {
       selector: string,
       callback: () => void,
       options?: { immediate?: boolean; always?: boolean },
-    ) => void;
+    ) => MetreReadWatchHandle | void;
   };
 }
 
@@ -310,12 +312,17 @@ export function createMetreRead(deps: MetreReadDeps): MetreRead {
     }
   }
 
+  type ReadRun = { watch: MetreReadWatchHandle | void };
+  let active: ReadRun | undefined;
   let frame = 0;
   const schedule = (): void => {
-    if (!frame) {
+    const run = active;
+    if (run && !frame) {
       frame = deps.requestAnimationFrame(() => {
-        frame = 0;
-        paint();
+        if (active === run) {
+          frame = 0;
+          paint();
+        }
       });
     }
   };
@@ -323,17 +330,19 @@ export function createMetreRead(deps: MetreReadDeps): MetreRead {
   const onSessionSelected = (): void => stop();
   const onPageHide = (): void => stop();
 
-  let started = false;
-
   function start(): void {
-    if (started) {
+    if (active) {
       return;
     }
-    started = true;
+    const run: ReadRun = { watch: undefined };
+    active = run;
     // 一个监听同时管两件事：新出现的按键行补上朗读键；正在念的那条被删掉（删除消息、换分支、会话重载）就停。
-    deps.domWatch?.watch(
+    run.watch = deps.domWatch?.watch(
       ".chat-group.assistant .chat-group-footer-actions",
       () => {
+        if (active !== run) {
+          return;
+        }
         if (current && !current.group.isConnected) {
           stop();
         }
@@ -347,10 +356,14 @@ export function createMetreRead(deps: MetreReadDeps): MetreRead {
   }
 
   function dispose(): void {
-    if (!started) {
+    const run = active;
+    if (!run) {
       return;
     }
-    started = false;
+    active = undefined;
+    if (run.watch && typeof run.watch.disconnect === "function") {
+      run.watch.disconnect();
+    }
     deps.win.removeEventListener("laolao:modechange", schedule);
     deps.win.removeEventListener("pinkie:session-selected", onSessionSelected);
     deps.win.removeEventListener("pagehide", onPageHide);
