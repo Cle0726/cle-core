@@ -60,6 +60,9 @@ export class MetreCodeBlock extends LitElement {
 
   @state() private expanded = false;
 
+  // Clipboard writes can settle out of order or after this element is reused.
+  private copyGeneration = 0;
+
   private readonly copyController = new CopyButtonController({
     onStateChange: (next) => {
       this.copyState = next;
@@ -68,9 +71,9 @@ export class MetreCodeBlock extends LitElement {
 
   override disconnectedCallback(): void {
     super.disconnectedCallback();
-    // Cancels any pending revert-to-idle timer so an unmounted block never
-    // fires a state update into a detached component.
+    ++this.copyGeneration;
     this.copyController.dispose();
+    this.copyState = "idle";
   }
 
   static override styles = css`
@@ -193,12 +196,18 @@ export class MetreCodeBlock extends LitElement {
   `;
 
   private async handleCopyClick(): Promise<void> {
+    const generation = ++this.copyGeneration;
     const languageLabel = normalizeLanguageLabel(this.language);
     try {
       await this.writeToClipboard(languageLabel);
-      this.copyController.markCopied();
     } catch {
-      this.copyController.markError();
+      if (this.isConnected && generation === this.copyGeneration) {
+        this.copyController.markError();
+      }
+      return;
+    }
+    if (this.isConnected && generation === this.copyGeneration) {
+      this.copyController.markCopied();
     }
   }
 

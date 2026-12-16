@@ -671,6 +671,70 @@ describe("metre-sidebar-panel … button", () => {
     expect(el.shadowRoot!.querySelector(".action-btn")).toBeNull();
   });
 
+  it.each([false, true])("navigates the open menu with arrows, without activating actions (archived=%s)", async (archived) => {
+    const { el, container } = await mountSidebarPanel();
+    if (archived) {
+      await expandArchived(el);
+    }
+    const key = archived ? ROW_C.key : ROW_B.key;
+    const root = el.shadowRoot!;
+    const more = moreButton(el, key)!;
+    const actions = vi.fn();
+    for (const name of [SIDEBAR_SELECT_EVENT, SIDEBAR_TOGGLE_PIN_EVENT, SIDEBAR_TOGGLE_ARCHIVE_EVENT, SIDEBAR_RENAME_EVENT, SIDEBAR_DELETE_EVENT]) {
+      el.addEventListener(name, actions);
+    }
+    more.focus();
+    more.click();
+    await el.updateComplete;
+    const buttons = Array.from(root.querySelectorAll<HTMLButtonElement>('.context-menu [role="menuitem"]'));
+    expect(buttons.length).toBe(archived ? 4 : 3);
+    expect(root.activeElement).toBe(buttons[0]);
+    const outerKey = vi.fn();
+    container.addEventListener("keydown", outerKey);
+    const press = (target: Element, navKey: string, extra: KeyboardEventInit = {}) => {
+      const ev = new KeyboardEvent("keydown", { key: navKey, bubbles: true, composed: true, cancelable: true, ...extra });
+      target.dispatchEvent(ev);
+      return ev.defaultPrevented;
+    };
+    for (const [nav, i] of [["ArrowDown", 1], ["ArrowUp", 0], ["ArrowUp", buttons.length - 1], ["ArrowDown", 0]] as const) {
+      const handled = press(root.activeElement!, nav);
+      expect(root.activeElement).toBe(buttons[i]);
+      expect(handled).toBe(true);
+    }
+    expect(outerKey).not.toHaveBeenCalled();
+    for (const [nav, extra] of [
+      ["Tab", {}], ["ArrowDown", { isComposing: true }], ["ArrowUp", { keyCode: 229 }],
+      ["ArrowDown", { ctrlKey: true }], ["ArrowUp", { altKey: true }],
+    ] as const) {
+      expect(press(root.activeElement!, nav, extra)).toBe(false);
+      expect(root.activeElement).toBe(buttons[0]);
+    }
+    expect(outerKey).toHaveBeenCalledTimes(5);
+    expect(more.getAttribute("aria-expanded")).toBe("true");
+    expect(root.querySelector(".context-menu-item.armed")).toBeNull();
+    expect(root.querySelector(".rename-input")).toBeNull();
+    expect(actions).not.toHaveBeenCalled();
+    press(root.activeElement!, "Escape");
+    await el.updateComplete;
+    expect(root.activeElement).toBe(more);
+    expect(root.querySelector(".context-menu")).toBeNull();
+  });
+
+  it("does not claim navigation from a pending menu with no enabled actions", async () => {
+    const { el } = await mountSidebarPanel({ pendingSessionKeys: new Set([ROW_B.key]) });
+    const root = el.shadowRoot!;
+    const more = moreButton(el, ROW_B.key)!;
+    more.focus();
+    more.click();
+    await el.updateComplete;
+    const menu = root.querySelector<HTMLElement>(".context-menu")!;
+    expect(menu.querySelectorAll("button:enabled")).toHaveLength(0);
+    const key = new KeyboardEvent("keydown", { key: "ArrowDown", cancelable: true, bubbles: true });
+    menu.dispatchEvent(key);
+    expect(key.defaultPrevented).toBe(false);
+    expect(root.activeElement).toBe(more);
+  });
+
   it("opens the same four-item menu as right-click, and a second click closes it", async () => {
     const { el } = await mountSidebarPanel();
     const more = moreButton(el, ROW_B.key)!;
