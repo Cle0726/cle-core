@@ -6,7 +6,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import "./metre-all-sessions-board.js";
 import type { MetreAllSessionsBoard, AllSessionsUsageStat } from "./metre-all-sessions-board.js";
-import type { AllSessionsRow, AllSessionsView } from "./all-sessions-store.js";
+import { buildAllSessionsView, type AllSessionsRow, type AllSessionsView } from "./all-sessions-store.js";
 
 async function mount(): Promise<MetreAllSessionsBoard> {
   const el = document.createElement("metre-all-sessions-board") as MetreAllSessionsBoard;
@@ -221,6 +221,70 @@ describe("live All Sessions row focus during catalog refresh", () => {
     } finally {
       app.remove();
     }
+  });
+});
+
+describe("All Sessions focus when a retained row moves", () => {
+  async function refresh(updatedAt: number) {
+    el.view = buildAllSessionsView([
+      { key: "a", label: "A", updatedAt: 2 },
+      { key: "b", label: "B", updatedAt },
+      { key: "c", label: "C", updatedAt: 1 },
+    ]);
+    await el.updateComplete;
+  }
+
+  async function focusB(selector: string) {
+    await refresh(3);
+    const root = shadow(el);
+    const list = root.querySelector(".rows")!;
+    const target = list.querySelector<HTMLButtonElement>(selector)!;
+    target.focus();
+    const insert = list.insertBefore.bind(list);
+    // jsdom retains focus where Chromium blurs a descendant of a moved row.
+    list.insertBefore = (node, before) => {
+      if (node.parentNode === list && node.contains(target)) {
+        target.blur();
+      }
+      return insert(node, before);
+    };
+    return target;
+  }
+
+  it.each([".row-title", ".usage-toggle"])("keeps B's %s across both moves", async (selector) => {
+    const target = await focusB(selector);
+    const root = shadow(el);
+    const titles = () =>
+      Array.from(root.querySelectorAll(".row-title"), (node) => node.textContent?.trim());
+    expect(titles()).toEqual(["B", "A", "C"]);
+    await refresh(0);
+    expect(titles()).toEqual(["A", "C", "B"]);
+    expect(root.querySelectorAll(selector)[2]).toBe(target);
+    expect(root.activeElement).toBe(target);
+    await refresh(3);
+    expect(titles()).toEqual(["B", "A", "C"]);
+    expect(root.querySelectorAll(selector)[0]).toBe(target);
+    expect(root.activeElement).toBe(target);
+  });
+
+  it("does not take focus back if a blur handler moved it elsewhere", async () => {
+    const target = await focusB(".row-title");
+    const outside = document.body.appendChild(document.createElement("button"));
+    try {
+      target.addEventListener("blur", () => outside.focus(), { once: true });
+      await refresh(0);
+      expect(document.activeElement).toBe(outside);
+    } finally {
+      outside.remove();
+    }
+  });
+
+  it("does not focus a replacement row when the focused session disappears", async () => {
+    const target = await focusB(".usage-toggle");
+    el.view = view({ rows: [row({ key: "a" }), row({ key: "c" })] });
+    await el.updateComplete;
+    expect(target.isConnected).toBe(false);
+    expect(shadow(el).activeElement).toBeNull();
   });
 });
 
