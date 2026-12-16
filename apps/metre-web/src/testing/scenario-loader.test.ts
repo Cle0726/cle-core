@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { FROZEN_TIME_MS } from "./frozen-clock.js";
 import { SCENARIO_IDS, VIEWPORT_COMPACT, VIEWPORT_NARROW, VIEWPORT_WIDE } from "./scenarios.js";
 import {
@@ -174,13 +174,20 @@ describe("loadScenarioFixture", () => {
     expect(snapshot.viewport).toEqual(VIEWPORT_WIDE);
   });
 
-  it("always pins frozenAtMs to FROZEN_TIME_MS, never wall time", () => {
-    for (const id of SCENARIO_IDS) {
-      const snapshot = loadScenarioFixture(id);
-      expect(snapshot.frozenAtMs).toBe(FROZEN_TIME_MS);
-      expect(Math.abs(snapshot.frozenAtMs - Date.now())).toBeGreaterThan(1_000);
-    }
-  });
+  it.each([0, 500, 60_000, 86_400_000])(
+    "pins every snapshot with the wall clock at +%i ms",
+    (offset) => {
+      // A capture can freeze the wall clock at the very same instant as the fixture.
+      const now = vi.spyOn(Date, "now").mockReturnValue(FROZEN_TIME_MS + offset);
+      try {
+        for (const id of SCENARIO_IDS) {
+          expect(loadScenarioFixture(id).frozenAtMs, id).toBe(FROZEN_TIME_MS);
+        }
+      } finally {
+        now.mockRestore();
+      }
+    },
+  );
 
   it("is deterministic: two calls for the same id and options are deep-equal", () => {
     const a = loadScenarioFixture("mw-timeline-stream", { theme: "night" });
