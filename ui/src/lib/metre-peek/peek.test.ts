@@ -18,6 +18,23 @@ suite("clip", () => {
     expect(result.slice(0, 159)).toBe("x".repeat(159));
   });
 
+  it.each(["🎵", "𠀀"])("omits %s if the ellipsis would bisect its UTF-16 pair", (symbol) => {
+    const prefix = "字".repeat(158);
+    expect(clip(prefix + symbol + "!")).toBe(prefix + "…");
+    expect(clip(prefix + symbol)).toBe(prefix + symbol);
+  });
+
+  it("keeps a whole pair that fits immediately before the ellipsis", () => {
+    const prefix = "a".repeat(157) + "🎵";
+    expect(clip(prefix + "bc")).toBe(prefix + "…");
+  });
+
+  it("reserves the ellipsis after normalizing whitespace at a custom limit", () => {
+    expect(clip(" 甲 \n\t 乙🎵! ", 5)).toBe("甲 乙…");
+    expect(clip("🎵x", 2)).toBe("…");
+    expect(clip("🎵xy", 3)).toBe("🎵…");
+  });
+
   it("respects a custom max", () => {
     expect(clip("hello world", 5)).toBe("hell…");
   });

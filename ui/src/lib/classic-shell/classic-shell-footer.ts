@@ -345,6 +345,45 @@ export function createClassicShellFooter(options: {
     return rows.length;
   };
 
+  const menuItems = (menu: HTMLElement) =>
+    menu.querySelectorAll<HTMLButtonElement>(
+      ':scope > button[role="menuitem"]:enabled:not([hidden], [inert], [aria-disabled="true"])',
+    );
+
+  const onMenuKey = (event: KeyboardEvent): void => {
+    const menu = footerMenu;
+    const modified = event.altKey || event.ctrlKey || event.metaKey || event.shiftKey;
+    if (
+      !menu?.isConnected ||
+      menu.hidden ||
+      footerMenuButton?.getAttribute("aria-expanded") !== "true" ||
+      event.currentTarget !== menu ||
+      event.target !== doc.activeElement ||
+      event.defaultPrevented ||
+      event.isComposing ||
+      event.keyCode === 229 ||
+      modified ||
+      !["ArrowDown", "ArrowUp", "Home", "End", "Escape"].includes(event.key)
+    ) {
+      return;
+    }
+    const items = Array.from(menuItems(menu));
+    const index = items.findIndex((item) => item === event.target);
+    if (index < 0) {
+      return;
+    }
+    if (event.key === "Escape") {
+      // The shell closes the menu on document keydown. Return focus before it hides this row.
+      if (!footerMenuButton.hidden) {
+        footerMenuButton.focus({ preventScroll: true });
+      }
+      return;
+    }
+    event.preventDefault();
+    const next = (index + (event.key === "ArrowUp" ? -1 : 1) + items.length) % items.length;
+    items[event.key === "Home" ? 0 : event.key === "End" ? items.length - 1 : next]?.focus();
+  };
+
   const toggleFooterMenu = (event: MouseEvent): void => {
     event.preventDefault();
     event.stopPropagation();
@@ -365,6 +404,12 @@ export function createClassicShellFooter(options: {
     }
     positionFooterMenu();
     footerMenu.scrollTop = 0;
+    // The menu is appended to body, not next to the trigger in tab order.
+    const trigger = footerMenuButton;
+    if (event.detail === 0 && event.currentTarget === trigger && doc.activeElement === trigger) {
+      // Let a short menu scroll past any disabled leading items.
+      menuItems(footerMenu)[0]?.focus();
+    }
   };
 
   const ensureFooterMenu = (modeId: ClassicShellModeId): void => {
@@ -382,6 +427,7 @@ export function createClassicShellFooter(options: {
       footerMenu.setAttribute("role", "menu");
       footerMenu.setAttribute("aria-label", MENU_LABEL);
       footerMenu.hidden = true;
+      footerMenu.addEventListener("keydown", onMenuKey);
       doc.body.append(footerMenu);
     }
     if (!footerMenuButton || !footerMenuButton.isConnected) {

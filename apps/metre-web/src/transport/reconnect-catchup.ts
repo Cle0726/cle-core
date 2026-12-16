@@ -157,6 +157,7 @@ export class ThreadReconnectCatchup {
   private readonly backgroundByThread = new Map<string, readonly BackgroundWorkRecord[]>();
   private readonly pendingSeq = new Map<string, number>();
   private readonly backgroundSeq = new Map<string, number>();
+  private readonly backgroundEventsDuringFetch = new Map<string, ThreadEventEnvelope[]>();
 
   constructor(private readonly ports: ThreadReconnectCatchupPorts) {}
 
@@ -253,6 +254,8 @@ export class ThreadReconnectCatchup {
     }
     const seq = (this.backgroundSeq.get(key) ?? 0) + 1;
     this.backgroundSeq.set(key, seq);
+    const liveEvents: ThreadEventEnvelope[] = [];
+    this.backgroundEventsDuringFetch.set(key, liveEvents);
     try {
       const raw = await this.ports.rpc.request("thread.background.list", { threadId: key });
       if (this.backgroundSeq.get(key) !== seq) {
@@ -267,9 +270,19 @@ export class ThreadReconnectCatchup {
       } else {
         this.backgroundByThread.set(key, parsed.jobs);
       }
-      return parsed.jobs;
+      // The response describes an earlier snapshot. Replay events received while it
+      // was in flight, including completions for jobs not yet in our cache.
+      this.backgroundEventsDuringFetch.delete(key);
+      for (const event of liveEvents) {
+        this.applyLiveThreadEvent(event);
+      }
+      return this.backgroundByThread.get(key) ?? [];
     } catch {
       return null;
+    } finally {
+      if (this.backgroundEventsDuringFetch.get(key) === liveEvents) {
+        this.backgroundEventsDuringFetch.delete(key);
+      }
     }
   }
 
@@ -337,6 +350,14 @@ export class ThreadReconnectCatchup {
     const key = normalizeThreadKey(envelope.threadId);
     if (!key) {
       return false;
+    }
+    if (
+      (envelope.kind === "background_work" ||
+        envelope.kind === "continuation_wake" ||
+        envelope.kind === "continuation_cancelled") &&
+      readJobIdFromPayload(envelope.payload)
+    ) {
+      this.backgroundEventsDuringFetch.get(key)?.push(envelope);
     }
     if (envelope.kind === "continuation_wake" || envelope.kind === "continuation_cancelled") {
       const jobId = readJobIdFromPayload(envelope.payload);

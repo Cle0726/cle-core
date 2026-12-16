@@ -87,7 +87,10 @@ export class MetreSessionTree extends LitElement {
 
   override render(): TemplateResult {
     const flat = flattenSessionTree(this.roots);
-    const rovingKey = this.focusedKey ?? this.selectedKey ?? flat[0]?.session.key ?? null;
+    const rovingKey =
+      [this.focusedKey, this.selectedKey].find(
+        (key) => key !== null && flat.some((node) => node.session.key === key),
+      ) ?? flat[0]?.session.key ?? null;
     return html`<ul role="tree" aria-label="会话树" @keydown=${this.handleKeydown}>
       ${this.roots.map((node) => this.renderNode(node, 0, rovingKey))}
     </ul>`;
@@ -144,14 +147,17 @@ export class MetreSessionTree extends LitElement {
       return;
     }
     event.preventDefault();
-    const currentKey = this.focusedKey ?? this.selectedKey ?? null;
+    const row = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-key]") : null;
+    const currentKey = row?.dataset.key ?? this.focusedKey ?? this.selectedKey ?? null;
     const nextKey = stepSessionTreeFocus(this.roots, currentKey, event.key as SessionTreeArrowKey);
     if (nextKey === null || nextKey === currentKey) {
       return;
     }
     this.onFocusChange(nextKey);
     this.updateComplete.then(() => {
-      const next = this.renderRoot.querySelector<HTMLElement>(`[data-key="${nextKey}"]`);
+      const next = Array.from(this.renderRoot.querySelectorAll<HTMLElement>("[data-key]")).find(
+        (item) => item.dataset.key === nextKey,
+      );
       next?.focus();
     });
   };

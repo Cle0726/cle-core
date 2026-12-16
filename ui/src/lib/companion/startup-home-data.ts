@@ -292,6 +292,9 @@ export function formatRelativeWhen(at: number, now: Date = new Date()): string {
     return "";
   }
   const date = new Date(at);
+  if (!Number.isFinite(date.getTime())) {
+    return "";
+  }
   const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
   const diff = Math.round((startOfDay(now) - startOfDay(date)) / 86_400_000);
   if (diff <= 0) {

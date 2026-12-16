@@ -128,6 +128,36 @@ describe("renderBreadcrumb", () => {
     expect(breadcrumbs[0]?.textContent ?? "").toContain(getClassicShellMode("project").label);
   });
 
+  it("keeps both chevrons visible but hides only the separators from assistive technology", () => {
+    renderBreadcrumb(container, computeBreadcrumbState("project"));
+    const crumb = container.querySelector(".laolao-classic-breadcrumb");
+    expect(crumb?.textContent).toBe("项目模式›碧琪›聊天");
+    const separators = container.querySelectorAll(".laolao-classic-breadcrumb__sep");
+    expect(separators).toHaveLength(2);
+    expect([...container.querySelectorAll('[aria-hidden="true"]')]).toEqual([...separators]);
+  });
+
+  it("keeps the same separators on redraw without hiding a sibling or another host's content", () => {
+    const peer = document.createElement("div");
+    renderBreadcrumb(peer, computeBreadcrumbState("thinking"));
+    renderBreadcrumb(container, computeBreadcrumbState("project"));
+    const crumb = container.querySelector(".laolao-classic-breadcrumb");
+    const separators = [...container.querySelectorAll(".laolao-classic-breadcrumb__sep")];
+    const extra = document.createElement("span");
+    extra.className = "laolao-classic-breadcrumb__sep";
+    extra.textContent = "附加文字";
+    crumb?.append(extra);
+
+    renderBreadcrumb(container, computeBreadcrumbState("metre"));
+
+    expect(container.querySelector(".laolao-classic-breadcrumb")).toBe(crumb);
+    expect(crumb?.textContent).toBe("Metre›碧琪›聊天附加文字");
+    expect(extra.hasAttribute("aria-hidden")).toBe(false);
+    expect(separators.map((el) => el.getAttribute("aria-hidden"))).toEqual(["true", "true"]);
+    expect(peer.textContent).toBe("想法模式›碧琪›聊天");
+    expect(peer.querySelectorAll('[aria-hidden="true"]')).toHaveLength(2);
+  });
+
   it("re-renders in place instead of appending duplicates when called again", () => {
     renderBreadcrumb(container, computeBreadcrumbState("project"));
     renderBreadcrumb(container, computeBreadcrumbState("metre"));

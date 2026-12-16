@@ -532,8 +532,11 @@ export function installModeSwitcher(
     { capture: true },
   );
   listen(doc, "keydown", (event) => {
-    if ((event as KeyboardEvent).key === "Escape") {
-      menu.closeMenu();
+    const key = event as KeyboardEvent;
+    if (key.key === "Escape") {
+      menu.closeMenu({
+        restoreFocus: !key.isComposing && !key.defaultPrevented && key.target === doc.activeElement,
+      });
     }
   });
 

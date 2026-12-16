@@ -5,6 +5,8 @@ import "./metre-attachment-tray.ts";
 import type { AttachmentRemovedEventDetail, MetreAttachmentTray } from "./metre-attachment-tray.ts";
 import {
   ATTACHMENT_KIND_LABEL,
+  addAttachments,
+  INITIAL_ATTACHMENT_MODEL,
   type AttachmentEntry,
   type AttachmentFile,
   type AttachmentModel,
@@ -66,6 +68,43 @@ describe("metre-attachment-tray", () => {
     ]);
     const names = [...el.shadowRoot!.querySelectorAll(".name")].map((node) => node.textContent);
     expect(names).toEqual(["a.png", "b.ts", "c.pdf", "d.bin"]);
+  });
+
+  it("distinguishes accepted same-name files on the chip, in its title and on its removal control", async () => {
+    // Metadata only: no file picker, FileReader, providers, or submission.
+    const { model, rejected } = addAttachments(INITIAL_ATTACHMENT_MODEL, [
+      file({ id: "first", name: "report.pdf", size: 1024 }),
+      file({ id: "second", name: "report.pdf", size: 1025 }),
+      file({ id: "other", name: "notes.pdf", size: 1024 }),
+    ]);
+    expect(rejected).toHaveLength(0);
+    const { el } = await mountTray(model);
+    const chips = () => [...el.shadowRoot!.querySelectorAll<HTMLElement>(".chip")];
+    const names = () => chips().map((chip) => chip.querySelector("button")!.getAttribute("aria-label"));
+    expect(names()).toEqual(["移除附件 report.pdf（1024 B）", "移除附件 report.pdf（1025 B）", "移除附件 notes.pdf"]);
+    expect(chips().map((chip) => chip.querySelector(".name")!.getAttribute("title"))).toEqual([
+      "report.pdf（1024 B）", "report.pdf（1025 B）", "notes.pdf",
+    ]);
+    expect(chips().map((chip) => chip.querySelector(".detail")?.textContent)).toEqual(["1024 B", "1025 B", undefined]);
+    const removed = vi.fn();
+    el.addEventListener("attachment-removed", (event) => removed((event as CustomEvent<AttachmentRemovedEventDetail>).detail.id));
+    chips()[1]!.querySelector("button")!.click();
+    expect(removed.mock.calls).toEqual([["second"]]);
+    el.model = { entries: model.entries.filter((item) => item.file.id !== "first") };
+    await el.updateComplete;
+    expect(names()).toEqual(["移除附件 report.pdf", "移除附件 notes.pdf"]);
+    expect(chips()[0]!.querySelector(".detail")).toBeNull();
+  });
+
+  it("disambiguates equal-size metadata whose sanitized display names coincide, without revealing raw names", async () => {
+    const { model, rejected } = addAttachments(INITIAL_ATTACHMENT_MODEL, [
+      file({ id: "a", name: " notes.txt", size: 16 }),
+      file({ id: "b", name: "notes.txt", size: 16 }),
+    ]);
+    expect(rejected).toHaveLength(0);
+    const { el } = await mountTray(model);
+    expect([...el.shadowRoot!.querySelectorAll(".remove")].map((button) => button.getAttribute("aria-label")))
+      .toEqual(["移除附件 notes.txt（16 B · 1/2）", "移除附件 notes.txt（16 B · 2/2）"]);
   });
 
   it("exposes list/listitem roles and a Chinese aria-label on the tray for screen readers", async () => {

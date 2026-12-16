@@ -88,6 +88,8 @@ interface InternalThreadState {
   lastSyncAt: number | null;
   replaying: boolean;
   pendingReplay: boolean;
+  streamId: string | null;
+  needsSnapshot: boolean;
   readonly notices: SessionReplacedNotice[];
 }
 
@@ -96,6 +98,7 @@ interface ParsedReplayResponse {
   readonly mode: "delta" | "snapshot";
   readonly snapshotSequence: number | null;
   readonly lastSequence: number | null;
+  readonly streamId: string | null;
 }
 
 const SESSION_REPLACED_COPY: Readonly<Record<string, SessionReplacedCopy>> = Object.freeze({
@@ -155,7 +158,8 @@ function parseReplayResponse(response: unknown): ParsedReplayResponse {
   const lastSequence = Number.isInteger(record.lastSequence)
     ? (record.lastSequence as number)
     : null;
-  return { events, mode, snapshotSequence, lastSequence };
+  const streamId = typeof record.streamId === "string" && record.streamId ? record.streamId : null;
+  return { events, mode, snapshotSequence, lastSequence, streamId };
 }
 
 function createEmptyState(): InternalThreadState {
@@ -168,6 +172,8 @@ function createEmptyState(): InternalThreadState {
     lastSyncAt: null,
     replaying: false,
     pendingReplay: false,
+    streamId: null,
+    needsSnapshot: false,
     notices: [],
   };
 }
@@ -227,11 +233,22 @@ export class ThreadEventsClient {
       return false;
     }
     const state = this.stateOf(envelope.threadId);
+    const incomingStream = typeof envelope.streamId === "string" ? envelope.streamId : null;
+    let streamChanged = false;
+    if (incomingStream && state.streamId && incomingStream !== state.streamId) {
+      this.resetStream(state, envelope.threadId, incomingStream);
+      streamChanged = true;
+    } else if (incomingStream && !state.streamId) {
+      state.streamId = incomingStream;
+    }
     const inserted = this.insertEnvelopeIntoState(state, envelope.threadId, envelope);
     if (!inserted) {
       return false;
     }
     this.emitUpdated(envelope.threadId, { mode: "delta", cursor: state.cursor, count: 1 });
+    if (streamChanged) {
+      void this.sync(envelope.threadId);
+    }
     return true;
   }
 
@@ -251,9 +268,25 @@ export class ThreadEventsClient {
       return null;
     }
     state.replaying = true;
+    const requestedStreamId = state.streamId;
     try {
-      const response = await this.requestReplay(key, state.cursor);
-      return this.applyReplay(key, state, response);
+      const response = await this.requestReplay(
+        key,
+        state.needsSnapshot ? null : state.cursor,
+        requestedStreamId,
+      );
+      const parsed = parseReplayResponse(response);
+      // A live event from a new gateway may arrive while an old replay is in flight.
+      // Never let the older response switch the client back to the previous stream.
+      if (
+        state.streamId !== requestedStreamId &&
+        parsed.streamId &&
+        parsed.streamId !== state.streamId
+      ) {
+        state.pendingReplay = true;
+        return null;
+      }
+      return this.applyReplay(key, state, parsed);
     } catch {
       state.synchronized = false;
       return null;
@@ -299,9 +332,15 @@ export class ThreadEventsClient {
     return state;
   }
 
-  private async requestReplay(threadId: string, afterSequence: number | null): Promise<unknown> {
+  private async requestReplay(
+    threadId: string,
+    afterSequence: number | null,
+    streamId: string | null,
+  ): Promise<unknown> {
     const params: Readonly<Record<string, unknown>> =
-      afterSequence === null ? { threadId } : { threadId, afterSequence };
+      afterSequence === null
+        ? { threadId }
+        : { threadId, afterSequence, ...(streamId ? { streamId } : {}) };
     const primary = this.preferredRpc ?? PRIMARY_REPLAY_METHOD;
     try {
       const response = await this.ports.rpc.request(primary, params, RPC_TIMEOUT_MS);
@@ -322,11 +361,17 @@ export class ThreadEventsClient {
   private applyReplay(
     threadId: string,
     state: InternalThreadState,
-    rawResponse: unknown,
+    parsed: ParsedReplayResponse,
   ): ThreadEventsState {
-    const parsed = parseReplayResponse(rawResponse);
+    if (parsed.streamId && state.streamId && parsed.streamId !== state.streamId) {
+      this.resetStream(state, threadId, parsed.streamId);
+    } else if (parsed.streamId && !state.streamId) {
+      state.streamId = parsed.streamId;
+    }
     const maxFromMeta = Math.max(parsed.snapshotSequence ?? 0, parsed.lastSequence ?? 0);
     if (parsed.mode === "snapshot") {
+      state.needsSnapshot = false;
+      const seenSequences = new Set(state.bySeq.keys());
       const incomingMax = parsed.events.reduce(
         (acc, env) => (env.sequence > acc ? env.sequence : acc),
         maxFromMeta,
@@ -336,10 +381,10 @@ export class ThreadEventsClient {
       state.bySeq.clear();
       state.cursor = incomingMax;
       for (const env of parsed.events) {
-        this.insertEnvelopeIntoState(state, threadId, env);
+        this.insertEnvelopeIntoState(state, threadId, env, !seenSequences.has(env.sequence));
       }
       for (const env of newerLive) {
-        this.insertEnvelopeIntoState(state, threadId, env);
+        this.insertEnvelopeIntoState(state, threadId, env, false);
       }
     } else {
       for (const env of parsed.events) {
@@ -363,10 +408,22 @@ export class ThreadEventsClient {
     return toPublicState(state);
   }
 
+  private resetStream(state: InternalThreadState, threadId: string, streamId: string): void {
+    state.events = [];
+    state.bySeq.clear();
+    state.cursor = null;
+    state.notices.length = 0;
+    state.synchronized = false;
+    state.streamId = streamId;
+    state.needsSnapshot = true;
+    this.ports.boardSink?.setNotices(threadId, []);
+  }
+
   private insertEnvelopeIntoState(
     state: InternalThreadState,
     threadId: string,
     envelope: ThreadEventEnvelope,
+    notify = true,
   ): boolean {
     if (state.bySeq.has(envelope.sequence)) {
       return false;
@@ -383,7 +440,7 @@ export class ThreadEventsClient {
     if (state.cursor === null || envelope.sequence > state.cursor) {
       state.cursor = envelope.sequence;
     }
-    if (envelope.kind === "session_replaced") {
+    if (notify && envelope.kind === "session_replaced") {
       this.handleSessionReplaced(state, threadId, envelope);
     }
     return true;
