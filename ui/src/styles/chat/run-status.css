@@ -118,10 +118,16 @@
     inset 0 0 0 1.5px rgba(233, 79, 145, 0.5),
     0 6px 20px rgba(233, 79, 145, 0.12);
 }
-.pinkie-run-native:is([data-tone="slow"], [data-tone="warn"], [data-tone="done"]) .pk-run__text {
+html:not([data-pinkie-night]):where(:not([data-laolao-mode="metre"]))
+  .agent-chat__composer-shell
+  .pinkie-run-native:is([data-tone="slow"], [data-tone="warn"], [data-tone="done"])
+  .pk-run__text {
   color: #831a4a;
 }
-.pinkie-run-native:is([data-tone="slow"], [data-tone="warn"], [data-tone="done"]) .pk-run__meta {
+html:not([data-pinkie-night]):where(:not([data-laolao-mode="metre"]))
+  .agent-chat__composer-shell
+  .pinkie-run-native:is([data-tone="slow"], [data-tone="warn"], [data-tone="done"])
+  .pk-run__meta {
   color: #69384f;
 }
 .pinkie-run-native .pk-run__dot {
@@ -198,10 +204,13 @@ html[data-pinkie-night] .pinkie-run-native .pk-run__text {
 html[data-pinkie-night] .pinkie-run-native .pk-run__meta {
   color: var(--n-muted, #a8959f);
 }
-html[data-pinkie-night]
+/* The product still loads a legacy night rule at ID specificity; scope this
+   to the native composer and keep the shared muted token for other tones. */
+html[data-pinkie-night]:not(#_n):where(:not([data-laolao-mode="metre"]))
+  .agent-chat__composer-shell
   .pinkie-run-native:is([data-tone="slow"], [data-tone="warn"], [data-tone="done"])
   .pk-run__meta {
-  color: var(--n-muted, #b39faa);
+  color: var(--n-run-status-meta, #b39faa);
 }
 html[data-pinkie-night] .pinkie-run-native .pk-run__btn {
   color: var(--n-ink, #efe5ea);

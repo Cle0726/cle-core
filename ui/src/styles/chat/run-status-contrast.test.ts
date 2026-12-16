@@ -54,7 +54,7 @@ describe("native slow, warning and completion status contrast", () => {
       const computed = (el: Element) => frame.contentWindow!.getComputedStyle(el);
       for (const [part, token] of [
         ["text", "--n-ink-strong"],
-        ["meta", "--n-muted"],
+        ["meta", "--n-run-status-meta"],
       ]) {
         const line = doc.createElement("span");
         line.className = "pk-run__" + part;
