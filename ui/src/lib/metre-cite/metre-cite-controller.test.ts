@@ -116,7 +116,9 @@ describe("metre-cite controller: painting", () => {
     expect(domWatch.watch).toHaveBeenCalledWith(CITE_WATCH_SELECTOR, expect.any(Function), {
       immediate: true,
     });
-    expect(CITE_WATCH_SELECTOR).toBe(".pinkie-sources, .pinkie-cite, .pk-mcite-row");
+    expect(CITE_WATCH_SELECTOR).toBe(
+      ".pinkie-sources, .pinkie-cite, .pk-mcite-row, #pk-mcite-card",
+    );
   });
 
   it("renumbers badges to this turn's sources and rebuilds the sources row", () => {
@@ -284,6 +286,123 @@ describe("metre-cite controller: hover card", () => {
     document.documentElement.setAttribute("data-laolao-mode", "classic");
     badge.dispatchEvent(new Event("pointerover", { bubbles: true }));
     expect(cite?.card).toBeNull();
+  });
+});
+
+describe("metre-cite controller: active card during repaint", () => {
+  function replaceSources(
+    pane: ReturnType<typeof mountPane>["pane"],
+    sources: { url: string; title?: string; snippet?: string }[],
+  ) {
+    pane.state = {
+      chatMessages: [HISTORY[0], { ...HISTORY[1], content: JSON.stringify(sources) }, HISTORY[2]],
+    };
+    cite?.paint();
+    flush();
+  }
+
+  it("keeps existing and concurrent descriptions when Escape dismisses the badge card", () => {
+    const { badge } = mountPane();
+    badge.setAttribute("aria-describedby", "manual note");
+    start();
+    badge.focus();
+    expect(badge.getAttribute("aria-describedby")).toBe("manual note pk-mcite-card");
+    badge.setAttribute("aria-describedby", "manual note pk-mcite-card later");
+    badge.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(badge.getAttribute("aria-describedby")).toBe("manual note later");
+    expect(document.activeElement).toBe(badge);
+    expect(cite?.card).toBeNull();
+  });
+
+  it("does not duplicate or own an inherited card ID", () => {
+    const { badge } = mountPane();
+    badge.setAttribute("aria-describedby", "other pk-mcite-card");
+    start();
+    badge.focus();
+    expect(badge.getAttribute("aria-describedby")).toBe("other pk-mcite-card");
+    cite?.stop();
+    expect(badge.getAttribute("aria-describedby")).toBe("other pk-mcite-card");
+  });
+
+  it("updates the same badge and snippet without rewriting subsequent stable frames", () => {
+    const { pane, badge } = mountPane();
+    start();
+    badge.focus();
+    const source = { url: "https://a.example/x", title: "Revised" };
+    replaceSources(pane, [{ ...source, snippet: "first" }]);
+    expect(cite?.card?.querySelector(".pk-mcite-card__title")?.textContent).toBe("Revised");
+    replaceSources(pane, [{ ...source, snippet: "second" }]);
+    expect(cite?.card?.querySelector(".pk-mcite-card__snippet")?.textContent).toBe("second");
+    const card = cite?.card;
+    const set = vi.spyOn(badge, "setAttribute");
+    replaceSources(pane, [{ ...source, snippet: "second" }]);
+    expect(cite?.card).toBe(card);
+    expect(set).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(badge);
+  });
+
+  it("keeps keyboard focus on the same URL after reordering but not after removal", () => {
+    const { pane, row } = mountPane();
+    start();
+    row.querySelector<HTMLElement>(".pk-mcite-chip")!.focus();
+    const first = { url: "https://www.b.example/y" };
+    replaceSources(pane, [first, { url: "https://a.example/x", title: "Revised" }]);
+    expect(document.activeElement).toBe(row.querySelectorAll(".pk-mcite-chip")[1]);
+    expect(cite?.card?.querySelector(".pk-mcite-card__n")?.textContent).toBe("2");
+    expect(cite?.card?.querySelector(".pk-mcite-card__title")?.textContent).toBe("Revised");
+    replaceSources(pane, [first]);
+    expect(row.contains(document.activeElement)).toBe(false);
+    expect(cite?.card).toBeNull();
+  });
+
+  it("keeps a dismissed card closed while restoring the focused chip", () => {
+    const { pane, row } = mountPane();
+    start();
+    const chip = row.querySelector<HTMLElement>(".pk-mcite-chip")!;
+    chip.focus();
+    chip.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(cite?.card).toBeNull();
+    replaceSources(pane, [{ url: "https://a.example/x", title: "Revised" }]);
+    expect(document.activeElement).toBe(row.querySelector(".pk-mcite-chip"));
+    expect(cite?.card).toBeNull();
+  });
+
+  it("does not steal focus from elsewhere when a hovered chip is detached", () => {
+    const { pane, row, badge } = mountPane();
+    start();
+    badge.focus();
+    const chip = row.querySelector<HTMLElement>(".pk-mcite-chip")!;
+    chip.dispatchEvent(new Event("pointerover", { bubbles: true }));
+    replaceSources(pane, [{ url: "https://a.example/x", title: "Revised" }]);
+    expect(chip.isConnected).toBe(false);
+    expect(document.activeElement).toBe(badge);
+    expect(cite?.card).toBeNull();
+    expect(chip.hasAttribute("aria-describedby")).toBe(false);
+  });
+
+  it("does not reopen a stale card when the source disappears from the same group", () => {
+    const { pane, badge } = mountPane();
+    start();
+    badge.focus();
+    replaceSources(pane, []);
+    expect(cite?.card).toBeNull();
+    badge.dispatchEvent(new Event("pointerover", { bubbles: true }));
+    expect(cite?.card).toBeNull();
+  });
+
+  it("still schedules cleanup when the orphan card is the last watched element", () => {
+    const { pane, badge } = mountPane();
+    const { domWatch } = start();
+    badge.dispatchEvent(new Event("pointerover", { bubbles: true }));
+    expect(cite?.card).not.toBeNull();
+    pane.remove();
+    if (document.querySelector(CITE_WATCH_SELECTOR)) {
+      domWatch.handlers[0]!();
+    }
+    flush();
+    expect(cite?.card).toBeNull();
+    expect(badge.hasAttribute("aria-describedby")).toBe(false);
+    expect(document.querySelector(CITE_WATCH_SELECTOR)).toBeNull();
   });
 });
 
