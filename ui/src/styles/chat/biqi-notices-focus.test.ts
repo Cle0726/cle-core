@@ -4,6 +4,14 @@ import { describe, expect, it, onTestFinished } from "vitest";
 
 const css = readFileSync(join(import.meta.dirname, "biqi-notices.css"), "utf8");
 
+function focusByKeyboard(button: HTMLButtonElement) {
+  // Shared jsdom workers can retain a click from another file. Tab sets the
+  // keyboard modality, but jsdom does not move focus on its own.
+  expect(button.matches(":focus-visible")).toBe(false);
+  document.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true }));
+  button.focus();
+}
+
 function notice(mode: string) {
   const root = document.documentElement;
   const previous = root.getAttribute("data-laolao-mode");
@@ -41,7 +49,7 @@ describe("Classic notice original-text button", () => {
   it.each(["chat", "project", "thinking"])("restores a focus-visible outline in %s", (mode) => {
     const { button, rings } = notice(mode);
     expect(rings()).toHaveLength(0);
-    button.focus();
+    focusByKeyboard(button);
     expect(button.matches(":focus-visible")).toBe(true);
     expect(document.activeElement).toBe(button);
     expect(rings()).toHaveLength(1);
@@ -60,7 +68,7 @@ describe("Classic notice original-text button", () => {
 
   it.each(["metre", "learning", "unrestricted", "other"])("leaves %s styling alone", (mode) => {
     const { button, rings } = notice(mode);
-    button.focus();
+    focusByKeyboard(button);
     expect(button.matches(":focus-visible")).toBe(true);
     expect(document.activeElement).toBe(button);
     expect(rings()).toHaveLength(0);
@@ -69,7 +77,7 @@ describe("Classic notice original-text button", () => {
   it("does not style an unrelated button", () => {
     const { button, rings } = notice("chat");
     button.className = "callout__dismiss";
-    button.focus();
+    focusByKeyboard(button);
     expect(button.matches(":focus-visible")).toBe(true);
     expect(rings()).toHaveLength(0);
   });
