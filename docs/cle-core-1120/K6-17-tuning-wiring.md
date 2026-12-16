@@ -13,3 +13,9 @@
 
 - `tuningConfig` 作为引擎加入 `window.Pinkie.enginesSync`；不改 `window.PinkieTuning` 读取桥、不新增 `window.__*` 全局。
 - 不改 CSS、不碰截图基线、不自动点击、不加品牌字样/说明文字。
+
+> **2026-12-14 静态补记**：上表「本单不接」指 [#119 · `34dd7b59`](https://github.com/Cle0726/cle-core/commit/34dd7b59ca832de54f96332eb6f1283aeeabde66)。[#407 · `d876e64f`](https://github.com/Cle0726/cle-core/commit/d876e64ff951c5955f88be43a8bba4fca53ab860) 增加了原生读取桥，[#583 · `fc38454c`](https://github.com/Cle0726/cle-core/commit/fc38454c28f7f860cbe152efa06ccda9bb4859e1) 将入口移到 [`080-tuning-config.ts`](https://github.com/Cle0726/cle-core/blob/5f2814a2f24b8ea06822824b094042c30e46328e/ui/src/boot/080-tuning-config.ts#L1-L6)。在内核 `5f2814a2`，目标对象有自有属性 `PinkieTuning` 时，[安装函数直接返回](https://github.com/Cle0726/cle-core/blob/5f2814a2f24b8ea06822824b094042c30e46328e/ui/src/lib/tuning-config-boot.ts#L237-L244)，不看属性值。
+>
+> **合成例**：假设原生桥已安装，`standard` 档、`auto` 开，[`history.pageSize`](https://github.com/Cle0726/cle-core/blob/5f2814a2f24b8ea06822824b094042c30e46328e/ui/src/lib/tuning-config.ts#L28) 的[有效减负值 `ease`](https://github.com/Cle0726/cle-core/blob/5f2814a2f24b8ea06822824b094042c30e46328e/ui/src/lib/tuning-config-boot.ts#L193-L225)为 64，调用方传入 500 兜底。无手改时，[纯函数 `tuningGet`](https://github.com/Cle0726/cle-core/blob/5f2814a2f24b8ea06822824b094042c30e46328e/ui/src/lib/tuning-config.ts#L95-L111) 返回 500，[桥的 `get`](https://github.com/Cle0726/cle-core/blob/5f2814a2f24b8ea06822824b094042c30e46328e/ui/src/lib/tuning-config-boot.ts#L79-L93) 优先取 64。手改为 256 时两者都取 256；选回标准档默认值 128 会[清除这项覆盖](https://github.com/Cle0726/cle-core/blob/5f2814a2f24b8ea06822824b094042c30e46328e/ui/src/lib/tuning-config.ts#L146-L161)，此时桥又取 64。
+>
+> 只核对固定源码与合成条件，未运行应用或读写实际设置，不证明设备上已启用原生桥，也不能据此删除旧注入。

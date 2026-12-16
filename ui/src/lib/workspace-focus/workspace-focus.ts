@@ -208,8 +208,15 @@ export function createWorkspaceFocusPresenter(): WorkspaceFocusPresenter {
       }
       section.dataset.laolaoWorkspaceSection = kind;
       const label = SECTION_LABELS.get(kind);
-      if (label !== undefined && title.textContent !== label) {
-        title.textContent = label;
+      const current = title.textContent;
+      if (label !== undefined && current !== label) {
+        // Preserve Lit's comment anchor so a later locale change can update the same text.
+        for (const child of title.childNodes) {
+          if (child.nodeType === child.TEXT_NODE && child.nodeValue === current) {
+            child.nodeValue = label;
+            break;
+          }
+        }
       }
     });
 

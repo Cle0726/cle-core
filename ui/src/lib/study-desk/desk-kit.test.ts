@@ -48,6 +48,49 @@ describe("createDeskKit", () => {
     expect(off.reduced).toBe(true);
   });
 
+  it("marks uncredited margin notes independently of adjacent text on redraw", () => {
+    const kit = createDeskKit({ document, matchMedia: reducedMotion });
+    const clipping = document.createElement("article");
+    const summary = document.createElement("p");
+    summary.textContent = "摘要";
+    const plan = kit.note("附注", { by: "" });
+    const note = kit.note("附注", { by: "" });
+    clipping.append(summary, note);
+    expect(note.getAttribute("role")).toBe("note");
+    expect(note.querySelector("small")).toBeNull();
+    expect(note.textContent).toBe("附注");
+
+    note.replaceWith(kit.note("新附注", { by: "" }));
+    expect(clipping.querySelectorAll('[role="note"]')).toHaveLength(1);
+    expect(clipping.querySelector('[role="note"]')?.textContent).toBe("新附注");
+    expect(summary.hasAttribute("role")).toBe(false);
+    expect(plan.getAttribute("role")).toBe("note");
+    expect(plan.textContent).toBe("附注");
+  });
+
+  it("keeps each margin note byline and literal body without duplicating them as a label", () => {
+    const kit = createDeskKit({ document, matchMedia: reducedMotion });
+    for (const by of [undefined, "旁批甲"]) {
+      const note = kit.note("<em>甲 & 乙</em>", by ? { by } : {});
+      expect(note.getAttribute("role")).toBe("note");
+      expect(note.hasAttribute("aria-label")).toBe(false);
+      expect(note.querySelector("small")?.textContent).toBe(by ?? "碧琪写在页边");
+      expect(note.childElementCount).toBe(1);
+      expect(note.lastChild?.textContent).toBe("<em>甲 & 乙</em>");
+    }
+  });
+
+  it("does not turn a blank margin note body into a note or discard its text", () => {
+    const kit = createDeskKit({ document, matchMedia: reducedMotion });
+    for (const text of ["", " \t\n", "\u3000", "\u200b\u2060\ufe0f"]) {
+      for (const by of ["", "旁批乙"]) {
+        const note = kit.note(text, { by });
+        expect(note.hasAttribute("role")).toBe(false);
+        expect(note.textContent).toBe(by + text);
+      }
+    }
+  });
+
   it("renders note, button and segmented controls", () => {
     const kit = createDeskKit({ document, matchMedia: noMotion });
     expect(kit.note("加油").querySelector("small")?.textContent).toBe("碧琪写在页边");

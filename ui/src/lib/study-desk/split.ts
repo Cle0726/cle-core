@@ -53,13 +53,25 @@ export function createDeskSplitController(
   }
 
   function toggle(force?: boolean): void {
-    if (!getRoot()) {
+    const root = getRoot();
+    if (!root) {
       return;
     }
-    options.desk()?.toggleChat?.(typeof force === "boolean" ? force : !isOpen());
+    const wasOpen = isOpen();
+    const next = typeof force === "boolean" ? force : !wasOpen;
+    const before = doc.activeElement;
+    const card = wasOpen && !next ? before?.closest<HTMLElement>("#pinkie-desk-chat") : null;
+    options.desk()?.toggleChat?.(next);
     apply();
     if (isOpen()) {
       focusChat();
+      return;
+    }
+    // Hiding the card can leave its old control active until the next layout.
+    const active = doc.activeElement;
+    const hiddenFocus = card?.hidden && active === before && card.contains(active);
+    if (card && (!active || active === doc.body || hiddenFocus)) {
+      root.querySelector<HTMLButtonElement>(".rail-foot [data-desk-split]")?.focus();
     }
   }
 

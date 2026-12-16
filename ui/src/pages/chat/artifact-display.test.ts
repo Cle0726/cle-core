@@ -19,6 +19,21 @@ describe("formatArtifactSize", () => {
     expect(formatArtifactSize(1024 * 1024)).toBe("1.0 MB");
     expect(formatArtifactSize("bad")).toBe("0 B");
   });
+
+  it("uses the existing zero-byte fallback for negative or non-finite sizes", () => {
+    for (const bytes of [-1, "-2048", Number.NaN, Infinity, -Infinity, "1e999"]) {
+      expect(formatArtifactSize(bytes)).toBe("0 B");
+    }
+  });
+
+  it("keeps numeric string thresholds without treating unrelated metadata as a size", () => {
+    expect(formatArtifactSize(" 1024 ")).toBe("1.0 KB");
+    expect(formatArtifactSize("10240")).toBe("10 KB");
+    expect(formatArtifactSize("1048576")).toBe("1.0 MB");
+    for (const bytes of [null, undefined, true, [1024], {}]) {
+      expect(formatArtifactSize(bytes)).toBe("0 B");
+    }
+  });
 });
 
 describe("formatArtifactWhen", () => {
@@ -39,6 +54,28 @@ describe("formatArtifactWhen", () => {
   it("returns empty for missing/invalid input", () => {
     expect(formatArtifactWhen(0, now)).toBe("");
     expect(formatArtifactWhen("bad", now)).toBe("");
+  });
+
+  it("treats serialized zero and blank timestamps like a missing numeric timestamp", () => {
+    for (const ms of ["0", " 000 ", "-0", "0.0", " ", "\t\n"]) {
+      expect(formatArtifactWhen(ms, now)).toBe("");
+    }
+  });
+
+  it("does not manufacture a date from malformed metadata or out-of-range values", () => {
+    for (const ms of [null, undefined, true, [], [123], {}, "1e999", 9e15]) {
+      expect(formatArtifactWhen(ms, now)).toBe("");
+    }
+  });
+
+  it("preserves pre-epoch dates and local boundaries for numeric strings", () => {
+    const early = new Date(1968, 1, 29, 13, 0);
+    expect(formatArtifactWhen(early.getTime(), now)).toBe("1968/2/29");
+    expect(formatArtifactWhen(String(early.getTime()), now)).toBe("1968/2/29");
+    expect(formatArtifactWhen(early, now)).toBe("1968/2/29");
+    const midnight = new Date(2026, 0, 1);
+    expect(formatArtifactWhen(String(midnight.getTime()), midnight)).toBe("00:00");
+    expect(formatArtifactWhen(String(midnight.getTime() - 1), midnight)).toBe("2025/12/31");
   });
 });
 
