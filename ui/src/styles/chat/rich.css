@@ -471,8 +471,14 @@ html:not(#p1):not(#p2):not(#p3) .chat-text .pk-math--block {
 html:not(#p1):not(#p2):not(#p3) .chat-text .pk-math .katex {
   font-size: 1.08em;
 }
-html:not(#p1):not(#p2):not(#p3) .chat-text .pk-math.is-error {
-  color: #c2412d;
+/* 失败时显示的是可读的 TeX 原文。原生默认深色，旧皮肤用夜间标记。 */
+html[data-theme-mode="light"]:not(#p1):not(#p2):not(#p3) .chat-text .pk-math.is-error {
+  color: #872519;
+}
+html:is([data-pinkie-night], :not([data-theme-mode="light"])):not(#p1):not(#p2):not(#p3)
+  .chat-text
+  .pk-math.is-error {
+  color: #ff9d88;
 }
 
 /* ── 表格：点表头排序 ── */
