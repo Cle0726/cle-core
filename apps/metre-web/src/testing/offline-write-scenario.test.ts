@@ -20,8 +20,28 @@ it("mw-offline-recover renders one named, natively disabled write button", () =>
     assert.instanceOf(button, HTMLButtonElement);
     expect(button.type).toBe("button");
     expect(button.matches(":disabled")).toBe(true);
-    expect(button.closest('[hidden], [inert], [aria-hidden="true"]')).toBeNull();
+    expect(button.closest('[hidden], [inert], [aria-hidden="true" i]')).toBeNull();
     expect(button.textContent?.trim()).toBe(label);
+
+    // Only the scene's plain labels: valid ID references outrank aria-label and text.
+    // This detached check does not model CSS or the full accessible-name algorithm.
+    const plainName = (element: Element) => {
+      const override = element.getAttribute("aria-label")?.trim();
+      if (override) {
+        return override;
+      }
+      const copy = element.cloneNode(true) as Element;
+      for (const hidden of copy.querySelectorAll('[hidden], [inert], [aria-hidden="true" i]')) {
+        hidden.remove();
+      }
+      return copy.textContent?.trim() ?? "";
+    };
+    const ids = button.getAttribute("aria-labelledby")?.match(/\S+/g) ?? [];
+    const targets = Array.from(root.querySelectorAll("[id]"));
+    const refs = Array.from(new Set(ids))
+      .map((id) => targets.find((element) => element.id === id))
+      .filter((element) => element !== undefined);
+    expect(refs.length ? refs.map(plainName).join(" ") : plainName(button)).toBe(label);
   }
 
   render(renderScenario(snapshot, focus, home, "dock"), root);
