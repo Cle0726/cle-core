@@ -5,6 +5,7 @@
 // the method catalog/scope boundary, and (cxw6b) routing thread.pending.resolve/cancel to the
 // real exec/plugin approval managers and the agents-bridge external-engine path.
 import { describe, expect, it, vi } from "vitest";
+import { ThreadEventsClient } from "../../../ui/src/lib/thread-events/thread-events-client.js";
 import {
   CORE_GATEWAY_METHOD_SPECS,
   resolveCoreOperatorGatewayMethodScope,
@@ -97,6 +98,53 @@ type ReplayPayload = {
 };
 
 describe("thread.events.replay — reconnect and replay window", () => {
+  it("reconnects the real replay client across a replacement subsystem", async () => {
+    let subsystem = createThreadEventsSubsystem();
+    subsystem.events.append("restart", "before");
+    const client = new ThreadEventsClient({
+      bus: { emit() {} },
+      rpc: {
+        async request(method, params) {
+          return okPayload(await invoke(subsystem, method, { ...params }));
+        },
+      },
+    });
+    expect((await client.sync("restart"))?.events.map((event) => event.kind)).toEqual(["before"]);
+    subsystem = createThreadEventsSubsystem();
+    subsystem.events.append("restart", "after");
+    expect((await client.sync("restart"))?.events.map((event) => event.kind)).toEqual(["after"]);
+  });
+
+  it("returns a fresh snapshot when the client reconnects to a different store", async () => {
+    const before = createThreadEventsSubsystem();
+    before.events.append("restart", "before");
+    const first = okPayload(
+      await invoke(before, "thread.events.replay", { threadId: "restart" }),
+    ) as ReplayPayload & { streamId: string };
+    const after = createThreadEventsSubsystem();
+    after.events.append("restart", "after");
+    const replay = okPayload(
+      await invoke(after, "thread.events.replay", {
+        threadId: "restart",
+        afterSequence: first.lastSequence,
+        streamId: first.streamId,
+      }),
+    ) as ReplayPayload & { streamId: string };
+    expect(first.streamId).toEqual(expect.any(String));
+    expect(replay.streamId).not.toBe(first.streamId);
+    expect(replay.mode).toBe("snapshot");
+    expect(replay.events.map((event) => event.kind)).toEqual(["after"]);
+    after.events.append("restart", "later");
+    const delta = okPayload(
+      await invoke(after, "thread.events.replay", {
+        threadId: "restart",
+        afterSequence: replay.lastSequence,
+        streamId: replay.streamId,
+      }),
+    ) as ReplayPayload;
+    expect(delta.mode).toBe("delta");
+    expect(delta.events.map((event) => event.kind)).toEqual(["later"]);
+  });
   it("returns an in-window delta and an out-of-window/no-cursor snapshot, both synchronized", async () => {
     const subsystem = createThreadEventsSubsystem({ maxItems: 4 });
     for (let i = 0; i < 6; i += 1) {

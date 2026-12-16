@@ -10,6 +10,7 @@
 // "尚未获取"/"暂无…" placeholder instead of invented content.
 
 import type {
+  MetreBoardPendingView,
   MetreBoardPendingSourceView,
   MetreBoardSnapshotView,
 } from "../../controllers/board-controller.js";
@@ -35,14 +36,14 @@ export function buildVoiceTitleMap(
   return map;
 }
 
-/** Maps the snapshot's plan steps onto 节目单's step list -- a direct field copy. */
+/** Maps the snapshot's plan states to the labels understood by 节目单. */
 export function projectProgramSteps(
   snapshot: MetreBoardSnapshotView | null | undefined,
 ): readonly ProgramStepItem[] {
   return (snapshot?.plan ?? []).map((step) => ({
     id: step.id,
     text: step.text,
-    state: step.state,
+    state: step.state === "completed" ? "done" : step.state === "in_progress" ? "active" : "pending",
   }));
 }
 
@@ -80,7 +81,7 @@ export function projectWaitingCardItems(
     return [];
   }
   const titles = buildVoiceTitleMap(snapshot);
-  return snapshot.pending.filter((item) => isAnswerableSource(item.source)).map((item) => ({
+  return snapshot.pending.filter((item): item is MetreBoardPendingView & { readonly source: "approval" | "user_question" } => isAnswerableSource(item.source)).map((item) => ({
     id: item.id,
     threadId: item.threadId,
     source: item.source,

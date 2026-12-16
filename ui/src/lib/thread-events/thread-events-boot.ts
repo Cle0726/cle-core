@@ -180,10 +180,12 @@ export function installThreadEvents(win: Window = window): ThreadEventsBridge | 
       return;
     }
     const hosts = Array.from(doc.querySelectorAll<HTMLElement>("[data-pinkie-compaction]"));
+    // The route can change before its keyed chat host mounts. Never redraw the
+    // previous session's slot; the new host requests a redraw when it mounts.
     const host =
       hosts.find((node) => node.dataset.pinkieCompaction === threadId) ??
-      hosts[0] ??
-      doc.querySelector(".chat-thread");
+      hosts.find((node) => !node.dataset.pinkieCompaction) ??
+      (hosts.length === 0 ? doc.querySelector(".chat-thread") : null);
     if (!host) {
       return;
     }

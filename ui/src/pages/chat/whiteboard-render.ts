@@ -96,6 +96,7 @@ export interface WhiteboardDomHandlers {
 }
 
 export interface WhiteboardDomRefs {
+  scrim: HTMLDivElement;
   dialog: HTMLDivElement;
   svg: SVGSVGElement;
   bg: SVGRectElement;
@@ -180,6 +181,10 @@ export function createWhiteboardDom(
   doc: Document,
   handlers: WhiteboardDomHandlers,
 ): WhiteboardDomRefs {
+  const scrim = htmlEl(doc, "div", "pk-whiteboard__scrim");
+  scrim.hidden = true;
+  scrim.setAttribute("aria-hidden", "true");
+  scrim.addEventListener("click", handlers.onClose);
   const dialog = htmlEl(doc, "div", "pk-whiteboard");
   setAttrs(dialog, { role: "dialog", "aria-modal": "true", "aria-label": "白板" });
   dialog.tabIndex = -1;
@@ -287,6 +292,7 @@ export function createWhiteboardDom(
   bar.append(title, toolsBox, colorsBox, delBtn, zoomBox, actionsBox);
   dialog.append(bar, stage, statusEl);
   return {
+    scrim,
     dialog,
     svg,
     bg,
