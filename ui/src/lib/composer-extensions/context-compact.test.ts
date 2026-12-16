@@ -181,6 +181,20 @@ describe("createContextCompactDom — legacy coexistence", () => {
     expect(viewer.hasAttribute("open")).toBe(true);
   });
 
+  it("leaves a legacy confirmation open and expanded across native render and disposal", () => {
+    document.body.innerHTML =
+      '<div class="agent-chat__composer-actions"><button class="laolao-context-compact-btn" aria-expanded="true"></button></div>' +
+      '<section id="laolao-context-compact-popover" role="dialog"></section>';
+    const button = document.querySelector("button")!;
+    const dialog = document.querySelector('[role="dialog"]')!;
+    const controller = makeController();
+    const handle = mountDom(controller, { isLegacyActive: () => true });
+    controller.emit(baseSnapshot());
+    handle.dispose();
+    expect(button.isConnected && dialog.isConnected).toBe(true);
+    expect(button.getAttribute("aria-expanded")).toBe("true");
+  });
+
   it("dispose() leaves a legacy floating panel in place", () => {
     document.body.innerHTML =
       '<section class="laolao-context-viewer__popover is-floating" role="dialog"></section>';
@@ -558,6 +572,50 @@ describe("createContextCompactDom — mount/dispose lifecycle", () => {
     handles.push(handle);
     expect(controller.subscribe).toHaveBeenCalledOnce();
     expect(document.querySelectorAll(".laolao-context-compact-btn")).toHaveLength(1);
+  });
+
+  it("rebinds the manual and viewer controls to the new pane when composer slots persist", async () => {
+    document.body.innerHTML =
+      '<div class="agent-chat__composer-actions"></div><div class="agent-chat__composer-meta"></div>';
+    const a = makeController(baseSnapshot({ sessionKey: "agent:main:old" }));
+    const b = makeController(baseSnapshot({ sessionKey: "agent:main:new" }));
+    mountDom(a).dispose();
+    mountDom(b);
+
+    document.querySelector<HTMLButtonElement>(".laolao-context-compact-btn")!.click();
+    document
+      .querySelector<HTMLButtonElement>("#laolao-context-compact-popover .is-primary")!
+      .click();
+    await flush();
+    const viewer = document.querySelector<HTMLDetailsElement>(".laolao-context-viewer")!;
+    viewer.open = true;
+    viewer.dispatchEvent(new Event("toggle"));
+    document.querySelector<HTMLButtonElement>(".laolao-context-viewer__compact")!.click();
+    await flush();
+    expect(a.compact).not.toHaveBeenCalled();
+    expect(b.compact).toHaveBeenCalledTimes(2);
+    expect(b.compact).toHaveBeenCalledWith({ sessionKey: "agent:main:new" });
+  });
+
+  it("does not recreate controls after a disposed pane's pending compact settles", async () => {
+    document.body.innerHTML = '<div class="agent-chat__composer-actions"></div>';
+    const controller = makeController();
+    let finish!: (result: Awaited<ReturnType<typeof controller.compact>>) => void;
+    vi.mocked(controller.compact).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const handle = mountDom(controller);
+    document.querySelector<HTMLButtonElement>(".laolao-context-compact-btn")!.click();
+    document
+      .querySelector<HTMLButtonElement>("#laolao-context-compact-popover .is-primary")!
+      .click();
+    handle.dispose();
+    finish({ ok: true, outcome: "complete", state: null });
+    await flush();
+    expect(document.querySelector(".laolao-context-compact-btn")).toBeNull();
   });
 
   it("dispose() tears down the popover, floating panel, and subscription so a repeat dispose is a no-op", () => {
