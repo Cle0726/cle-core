@@ -120,6 +120,58 @@ describe("installMetreList", () => {
     expect(dot.getAttribute("aria-hidden")).toBe("true");
   });
 
+  it("names each row action after its displayed session without changing the tooltip or glyph", () => {
+    const { win, doc } = setup();
+    const bridge = installMetreList(win as unknown as Window, doc)!;
+    const groups = groupsWithRow(doc, "a");
+    const first = groups.querySelector<HTMLElement>(".session-row-host")!;
+    const second = first.cloneNode(true) as HTMLElement;
+    second.dataset.sessionKey = "b";
+    first.after(second);
+    first.querySelector(".sidebar-recent-session__link")!.innerHTML = `
+      <span class="pinkie-session-origin">来源</span>
+      <span class="sidebar-recent-session__name"> Alpha </span>`;
+    second.querySelector(".sidebar-recent-session__link")!.innerHTML =
+      '<span class="sidebar-recent-session__name">Beta</span>';
+    bridge.decorate(groups, [{ key: "a" }, { key: "b" }], { state: { pins: ["b"] } });
+    const actions = groups.querySelectorAll<HTMLButtonElement>(".pk-ml-act");
+    expect(
+      Array.from(actions, (b) => [
+        b.getAttribute("aria-label"),
+        b.dataset.pinkieTooltip,
+        b.textContent,
+      ]),
+    ).toEqual([
+      ["置顶会话：Alpha", "置顶", "⤒"],
+      ["重命名会话：Alpha", "重命名", "✎"],
+      ["归档会话：Alpha", "归档", "⌫"],
+      ["取消置顶会话：Beta", "取消置顶", "⤓"],
+      ["重命名会话：Beta", "重命名", "✎"],
+      ["归档会话：Beta", "归档", "⌫"],
+    ]);
+  });
+
+  it.each([
+    "",
+    '<span class="sidebar-recent-session__name">   </span>',
+    '<span class="sidebar-recent-session__name" hidden>Hidden</span>',
+    '<span class="sidebar-recent-session__name" aria-hidden="true">Hidden</span>',
+  ])("keeps bare action names without a displayed title: %s", (markup) => {
+    const { win, doc } = setup();
+    const bridge = installMetreList(win as unknown as Window, doc)!;
+    const groups = groupsWithRow(doc, "a");
+    const link = groups.querySelector<HTMLElement>(".sidebar-recent-session__link")!;
+    link.dataset.pinkieTooltip = "Tooltip only";
+    link.innerHTML = '<span class="pinkie-session-origin">来源</span>' + markup;
+    bridge.decorate(groups, [{ key: "a" }], {});
+    const actions = groups.querySelectorAll(".pk-ml-act");
+    expect(Array.from(actions, (b) => b.getAttribute("aria-label"))).toEqual([
+      "置顶",
+      "重命名",
+      "归档",
+    ]);
+  });
+
   it("hands the groups to PinkieMetreWorktree.mark and Pinkie.metrePeek.mark, read on each call", () => {
     const { win, doc } = setup();
     const bridge = installMetreList(win as unknown as Window, doc)!;
