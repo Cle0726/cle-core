@@ -69,7 +69,7 @@ interface NativeBridges {
   };
 }
 
-export const CITE_WATCH_SELECTOR = ".pinkie-sources, .pinkie-cite, .pk-mcite-row";
+export const CITE_WATCH_SELECTOR = ".pinkie-sources, .pinkie-cite, .pk-mcite-row, #pk-mcite-card";
 const CARD_ID = "pk-mcite-card";
 
 export function createMetreCite(deps: MetreCiteDeps): MetreCite {
@@ -112,7 +112,7 @@ export function createMetreCite(deps: MetreCiteDeps): MetreCite {
     sourcesFor(history, index, fromResult);
 
   // ---------- 改角标和来源行（离开 Metre 时换回） ----------
-  const groupSources = new WeakMap<Element, Source[]>();
+  let groupSources = new WeakMap<Element, Source[]>();
   function groupIndex(group: Element, history: readonly ChatItem[]): number {
     const bubbles = group.querySelectorAll<HTMLElement>(".chat-bubble[data-message-id]");
     const last = bubbles[bubbles.length - 1];
@@ -144,6 +144,12 @@ export function createMetreCite(deps: MetreCiteDeps): MetreCite {
     }
   }
   function buildRow(row: HTMLElement, sources: readonly Source[]): void {
+    const active = doc.activeElement;
+    const cardWasOpen = active === cardFor;
+    const focusedUrl =
+      active?.parentElement === row && active.matches(".pk-mcite-chip")
+        ? active.getAttribute("href")
+        : null;
     row.textContent = "";
     row.classList.add("pk-mcite-row");
     row.setAttribute("role", "list");
@@ -163,12 +169,19 @@ export function createMetreCite(deps: MetreCiteDeps): MetreCite {
         chip.append(el("span", "pk-mcite-chip__host", source.host));
       }
       row.append(chip);
+      if (focusedUrl === source.url && doc.activeElement === doc.body) {
+        silentFocus = cardWasOpen ? null : chip;
+        chip.focus({ preventScroll: true });
+        silentFocus = null;
+      }
     });
   }
   function paintNow(): void {
+    groupSources = new WeakMap(); // 只允许当前帧仍能找到来源的分组显示卡片。
     const p = pane();
     const history = p?.state?.chatMessages;
     if (!p || !Array.isArray(history) || !history.length) {
+      hideCard();
       return;
     }
     const items = history as readonly ChatItem[];
@@ -195,6 +208,9 @@ export function createMetreCite(deps: MetreCiteDeps): MetreCite {
         row.dataset.pkCite = signature;
         buildRow(row, sources);
       }
+    }
+    if (cardFor) {
+      showCard(cardFor);
     }
   }
   function restore(): void {
@@ -223,6 +239,11 @@ export function createMetreCite(deps: MetreCiteDeps): MetreCite {
   // ---------- 引用卡 ----------
   let card: HTMLElement | null = null;
   let cardFor: HTMLElement | null = null;
+  let silentFocus: HTMLElement | null = null;
+  let cardSignature = "";
+  let ownsDescription = false;
+  const descriptions = (anchor: HTMLElement): string[] =>
+    anchor.getAttribute("aria-describedby")?.match(/\S+/g) ?? [];
   function lookup(anchor: HTMLElement): { n: number; source: Source } | null {
     const group = anchor.closest(".chat-group.assistant");
     const n = Number(anchor.dataset.pkCiteN || 0);
@@ -232,16 +253,26 @@ export function createMetreCite(deps: MetreCiteDeps): MetreCite {
   function hideCard(): void {
     card?.remove();
     card = null;
-    if (cardFor) {
-      cardFor.removeAttribute("aria-describedby");
+    if (cardFor && ownsDescription) {
+      const ids = descriptions(cardFor);
+      if (ids.includes(CARD_ID)) {
+        const rest = ids.filter((id) => id !== CARD_ID);
+        if (rest.length) {
+          cardFor.setAttribute("aria-describedby", rest.join(" "));
+        } else {
+          cardFor.removeAttribute("aria-describedby");
+        }
+      }
     }
+    ownsDescription = false;
     cardFor = null;
   }
   function showCard(anchor: HTMLElement): void {
-    if (anchor === cardFor) {
+    const info = lookup(anchor);
+    const signature = JSON.stringify(info);
+    if (anchor === cardFor && card?.isConnected && signature === cardSignature) {
       return;
     }
-    const info = lookup(anchor);
     hideCard();
     if (!info) {
       return;
@@ -269,7 +300,12 @@ export function createMetreCite(deps: MetreCiteDeps): MetreCite {
     doc.body.append(next);
     card = next;
     cardFor = anchor;
-    anchor.setAttribute("aria-describedby", CARD_ID);
+    cardSignature = signature;
+    const ids = descriptions(anchor);
+    ownsDescription = !ids.includes(CARD_ID);
+    if (ownsDescription) {
+      anchor.setAttribute("aria-describedby", [...ids, CARD_ID].join(" "));
+    }
     const a = anchor.getBoundingClientRect();
     const c = next.getBoundingClientRect();
     const gap = 8;
@@ -323,7 +359,7 @@ export function createMetreCite(deps: MetreCiteDeps): MetreCite {
     frame = 0;
     if (isMetre()) {
       paintNow();
-    } else if (doc.querySelector(".pk-mcite-row, .pinkie-cite[data-pk-cite-href]")) {
+    } else if (card || doc.querySelector(".pk-mcite-row, .pinkie-cite[data-pk-cite-href]")) {
       restore();
     }
   };
@@ -347,6 +383,9 @@ export function createMetreCite(deps: MetreCiteDeps): MetreCite {
     }
   };
   const onFocusIn = (event: Event) => {
+    if (event.target === silentFocus) {
+      return;
+    }
     const anchor = anchorOf(event.target);
     if (anchor) {
       showCard(anchor);
