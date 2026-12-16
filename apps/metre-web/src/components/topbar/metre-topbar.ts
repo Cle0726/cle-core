@@ -84,6 +84,7 @@ export class MetreTopbar extends LitElement implements TopbarViewModelInput {
   @property({ type: Boolean, attribute: "sidebar-expanded" }) sidebarExpanded = true;
   /** Unread notification count for the bell button's badge; 0 hides the badge. */
   @property({ type: Number, attribute: "unread-count" }) unreadCount = 0;
+  @property({ attribute: false }) notificationsExpanded: boolean | undefined = undefined;
 
   static override styles = css`
     :host {
@@ -321,7 +322,13 @@ export class MetreTopbar extends LitElement implements TopbarViewModelInput {
         : nothing}
       ${this.renderPaneGroup(model.writeDisabled, model.activeTopbarPane)}
       <div class="actions">
-        <button type="button" class="notifications-button" aria-label="通知" @click=${this.onNotificationsClick}>
+        <button
+          type="button"
+          class="notifications-button"
+          aria-label="通知"
+          aria-expanded=${this.notificationsExpanded ?? nothing}
+          @click=${this.onNotificationsClick}
+        >
           <span class="bell-glyph" aria-hidden="true">\u{1F514}</span>
           ${this.unreadCount > 0
             ? html`<span class="unread-badge">${this.unreadCount > 99 ? "99+" : this.unreadCount}</span>`
