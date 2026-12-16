@@ -87,6 +87,18 @@
   --metre-concert-hall-lamp: #808188;
 }
 
+/* Controls using the line tokens also need the OS contrast palette when
+   high contrast is enabled only in Settings. */
+:root[data-contrast="high"] {
+  --metre-line: #aaa79f;
+  --metre-line-strong: #77736b;
+}
+
+:root[data-contrast="high"][data-theme="dark"] {
+  --metre-line: #6c6964;
+  --metre-line-strong: #918d84;
+}
+
 @media (prefers-contrast: more) {
   :root {
     --metre-muted: #55514a;
