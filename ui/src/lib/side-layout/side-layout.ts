@@ -14,7 +14,8 @@ export interface SideLayoutWindow {
   };
   requestAnimationFrame(callback: () => void): number;
   cancelAnimationFrame(handle: number): void;
-  addEventListener(type: string, listener: () => void, options?: { once?: boolean }): void;
+  addEventListener(type: "pagehide", listener: EventListener): void;
+  removeEventListener?(type: "pagehide", listener: EventListener): void;
 }
 
 export interface SideLayoutHandle {
@@ -65,6 +66,7 @@ export function startSideLayoutWatcher(host: SideLayoutWindow): SideLayoutHandle
       return;
     }
     disposed = true;
+    host.removeEventListener?.("pagehide", onPageHide);
     if (observer) {
       observer.disconnect();
     }
@@ -73,13 +75,22 @@ export function startSideLayoutWatcher(host: SideLayoutWindow): SideLayoutHandle
     }
   };
 
+  // A cached page resumes the same document without running boot again.
+  // Keep listening across cache visits so a later real exit still disposes.
+  const onPageHide = (event: Event): void => {
+    if ("persisted" in event && event.persisted === true) {
+      return;
+    }
+    dispose();
+  };
+
   syncMoreButton(doc);
   const nav = doc.querySelector("aside.sidebar .sidebar-nav");
   if (nav && observer) {
     observer.watch(nav, { childList: true });
   }
 
-  host.addEventListener("pagehide", dispose, { once: true });
+  host.addEventListener("pagehide", onPageHide);
 
   return { dispose };
 }
