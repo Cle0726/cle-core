@@ -503,6 +503,8 @@ html:not(#_wg1):not(#_wg2) .laolao-web-gpt-connection__error {
 
 .laolao-web-gpt-panel__empty span {
   max-width: 260px;
+  overflow-wrap: anywhere;
+  color: #855b70;
   font-size: 10.5px;
   line-height: 1.65;
 }
