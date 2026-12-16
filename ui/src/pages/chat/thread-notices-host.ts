@@ -11,6 +11,23 @@
  * observer, no timer. A no-op while `Pinkie.threadEvents` is absent.
  */
 
+import { html } from "lit";
+import { keyed } from "lit/directives/keyed.js";
+import { ref } from "lit/directives/ref.js";
+
+export function renderThreadNoticesHost(sessionKey: string) {
+  // A pane is reused between sessions. Remount only this slot on a key change
+  // so the stable ref redraws cached notices even if the gateway is offline.
+  return keyed(
+    sessionKey,
+    html`<div
+      class="pinkie-chat-compaction"
+      data-pinkie-compaction=${sessionKey}
+      ${ref(redrawThreadNoticesOnHostMount)}
+    ></div>`,
+  );
+}
+
 type NoticeRenderer = { renderChatNotices?: unknown };
 
 function threadEventsOf(element: HTMLElement): NoticeRenderer | null {

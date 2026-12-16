@@ -156,6 +156,45 @@ describe("installThreadEvents", () => {
     expect(document.querySelector(".pk-thread-notices")).toBeNull();
   });
 
+  it("preserves the previous session's notice until the selected session's host mounts", () => {
+    bridge = installThreadEvents(window);
+    bridge!.ingest(replaced(1, "compaction"));
+    const oldHost = document.querySelector<HTMLElement>('[data-pinkie-compaction="s1"]')!;
+    const oldNotice = oldHost.querySelector(".pk-thread-notice");
+    expect(oldNotice).not.toBeNull();
+
+    window.history.replaceState(null, "", "/?session=s2");
+    bridge!.renderChatNotices("s2");
+    expect(oldHost.querySelector(".pk-thread-notice")).toBe(oldNotice);
+
+    bridge!.ingest(replaced(1, "new_session", "s2"));
+    expect(oldHost.querySelector(".pk-thread-notice")).toBe(oldNotice);
+    expect(document.querySelector('[data-thread-id="s2"]')).toBeNull();
+
+    const newHost = document.createElement("div");
+    newHost.dataset.pinkieCompaction = "s2";
+    oldHost.after(newHost);
+    bridge!.renderChatNotices("s2");
+    expect(newHost.querySelector<HTMLElement>(".pk-thread-notice")?.dataset.replaceReason).toBe(
+      "new_session",
+    );
+    expect(oldHost.querySelector(".pk-thread-notice")).toBe(oldNotice);
+  });
+
+  it.each([
+    [
+      "unkeyed compaction slot",
+      '<div class="chat-thread"><div data-pinkie-compaction></div></div>',
+      "[data-pinkie-compaction]",
+    ],
+    ["unmarked legacy thread", '<div class="chat-thread"></div>', ".chat-thread"],
+  ])("keeps rendering in an %s", (_name, html, selector) => {
+    document.body.innerHTML = html;
+    bridge = installThreadEvents(window);
+    bridge!.ingest(replaced(1, "compaction"));
+    expect(document.querySelector(selector)?.querySelector(".pk-thread-notice")).not.toBeNull();
+  });
+
   it("ingests thread.event from pinkie:gateway-event", () => {
     bridge = installThreadEvents(window);
     window.dispatchEvent(
