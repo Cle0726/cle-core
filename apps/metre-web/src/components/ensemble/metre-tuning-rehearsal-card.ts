@@ -98,11 +98,6 @@ export class MetreTuningRehearsalCard extends LitElement {
       font-weight: 600;
     }
 
-    .tuning-value.is-running {
-      color: var(--metre-ok);
-      font-weight: 600;
-    }
-
     .memory-error {
       color: var(--metre-danger);
       background: var(--metre-surface-2);
@@ -217,17 +212,10 @@ export class MetreTuningRehearsalCard extends LitElement {
   }
 
   private renderTuningSection() {
-    if (this.loading && !this.tuning) {
-      return html`<p class="placeholder">正在读取</p>`;
-    }
-    if (!this.tuning) {
-      return html`<p class="placeholder">尚未获取调音配置</p>`;
-    }
-
-    const { model, tempoLabel, permissionLabel, paused } = this.tuning;
+    const { model, tempoLabel, permissionLabel, paused } = this.tuning ?? {};
     const rows = [];
 
-    if (model) {
+    if (model?.trim()) {
       rows.push(html`
         <div class="tuning-row">
           <span class="tuning-label">模型</span>
@@ -235,7 +223,7 @@ export class MetreTuningRehearsalCard extends LitElement {
         </div>
       `);
     }
-    if (tempoLabel) {
+    if (tempoLabel?.trim()) {
       rows.push(html`
         <div class="tuning-row">
           <span class="tuning-label">节奏</span>
@@ -243,7 +231,7 @@ export class MetreTuningRehearsalCard extends LitElement {
         </div>
       `);
     }
-    if (permissionLabel) {
+    if (permissionLabel?.trim()) {
       rows.push(html`
         <div class="tuning-row">
           <span class="tuning-label">权限</span>
@@ -251,20 +239,22 @@ export class MetreTuningRehearsalCard extends LitElement {
         </div>
       `);
     }
+    // The controls default to false even when the snapshot failed or is unavailable.
+    if (rows.length === 0 && !paused) {
+      const placeholder = this.loading ? "正在读取" : "尚未获取调音配置";
+      return html`<p class="placeholder">${placeholder}</p>`;
+    }
     if (paused !== undefined) {
       rows.push(html`
         <div class="tuning-row">
           <span class="tuning-label">暂停态</span>
-          <span class="tuning-value ${paused ? "is-paused" : "is-running"}">
-            ${paused ? "已暂停" : "运行中"}
+          <span class=${paused ? "tuning-value is-paused" : "tuning-value"}>
+            ${paused ? "已暂停" : "未暂停"}
           </span>
         </div>
       `);
     }
 
-    if (rows.length === 0) {
-      return html`<p class="placeholder">尚未获取调音配置</p>`;
-    }
     return rows;
   }
 

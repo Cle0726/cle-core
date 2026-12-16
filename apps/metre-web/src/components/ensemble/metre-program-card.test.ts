@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { html, render } from "lit";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   formatElapsedDuration,
   formatIdleNotice,
@@ -34,6 +34,7 @@ async function mountCard(props: {
 }
 
 afterEach(() => {
+  vi.restoreAllMocks();
   document.body.innerHTML = "";
 });
 
@@ -92,6 +93,63 @@ describe("formatIdleNotice", () => {
 
   it("honors a custom threshold", () => {
     expect(formatIdleNotice(0, 30_000, 10_000)).toBe("1分钟没有动静");
+  });
+});
+
+describe("program metric timestamp bounds", () => {
+  const limit = 8.64e15;
+
+  it.each([-limit - 1, limit + 1, Number.NaN, -Infinity, Infinity])(
+    "omits only metrics that depend on the invalid timestamp %s",
+    (invalid) => {
+      expect(formatVoiceTimeSpan(invalid, null)).toBe("");
+      expect(formatVoiceTimeSpan(0, invalid)).toBe("");
+      expect(formatElapsedDuration(invalid, null, 90_001)).toBe("");
+      expect(formatElapsedDuration(0, invalid, 90_001)).toBe("");
+      expect(formatElapsedDuration(0, null, invalid)).toBe("");
+      expect(formatElapsedDuration(0, 15_000, invalid)).toBe("15秒");
+      expect(formatIdleNotice(invalid, 90_001)).toBeNull();
+      expect(formatIdleNotice(0, invalid)).toBeNull();
+    },
+  );
+
+  it("preserves both Date endpoints, pre-epoch clocks, and future skew", () => {
+    for (const start of [-limit, -1, 0, limit - 90_001]) {
+      const end = start + 90_001;
+      expect(formatVoiceTimeSpan(start, end)).toMatch(/^\d\d:\d\d–\d\d:\d\d$/);
+      expect(formatElapsedDuration(start, null, end)).toBe("1分30秒");
+      expect(formatIdleNotice(start, end)).toBe("1分钟没有动静");
+    }
+    expect(formatElapsedDuration(1, null, 0)).toBe("0秒");
+    expect(formatIdleNotice(1, 0)).toBeNull();
+  });
+
+  it("keeps valid sibling metrics and does not reopen an invalid closed span", async () => {
+    const voice: ProgramVoiceMetricItem = {
+      threadId: "live",
+      title: "在奏",
+      mark: "run",
+      startedAt: 0,
+      endedAt: null,
+      lastActiveAt: 0,
+    };
+    const { el } = await mountCard({
+      now: 90_001,
+      voices: [
+        { ...voice, threadId: "start", startedAt: limit + 1 },
+        { ...voice, threadId: "end", endedAt: limit + 1 },
+        { ...voice, threadId: "activity", lastActiveAt: -limit - 1 },
+        voice,
+      ],
+    });
+    const rows = el.shadowRoot!.querySelectorAll(".voice-metric");
+    expect(rows[0]!.querySelector(".voice-span, .voice-elapsed")).toBeNull();
+    expect(rows[0]!.querySelector(".voice-idle")?.textContent).toBe("1分钟没有动静");
+    expect(rows[1]!.querySelector(".voice-span, .voice-elapsed, .voice-idle")).toBeNull();
+    expect(rows[2]!.querySelector(".voice-idle")).toBeNull();
+    expect(rows[2]!.querySelector(".voice-elapsed")?.textContent).toBe("1分30秒");
+    expect(rows[3]!.querySelector(".voice-idle")?.textContent).toBe("1分钟没有动静");
+    expect(rows[3]!.querySelector(".voice-elapsed")?.textContent).toBe("1分30秒");
   });
 });
 
@@ -193,6 +251,83 @@ describe("metre-program-card", () => {
     expect(second.querySelector(".voice-fail")?.textContent).toBe("网关连接中断");
     expect(second.querySelector(".voice-doing")).toBeNull();
     expect(second.querySelector(".voice-usage")).toBeNull();
+  });
+
+  it("samples the current time on each board refresh when the host omits now", async () => {
+    const now = Date.UTC(2026, 11, 13, 12, 10);
+    const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+    const voice: ProgramVoiceMetricItem = {
+      threadId: "live",
+      title: "在奏",
+      mark: "run",
+      startedAt: now - 5 * 60_000,
+      endedAt: null,
+      lastActiveAt: now - 2 * 60_000,
+    };
+    // The live board sets voices but, unlike mountCard, never binds .now.
+    const el = document.createElement("metre-program-card");
+    el.voices = [voice];
+    document.body.append(el);
+    await el.updateComplete;
+    const root = el.shadowRoot!;
+    expect(root.querySelector(".voice-elapsed")?.textContent).toBe("5分");
+    expect(root.querySelector(".voice-idle")?.textContent).toBe("2分钟没有动静");
+
+    clock.mockReturnValue(now + 60_000);
+    el.voices = [{ ...voice }];
+    await el.updateComplete;
+    expect(root.querySelector(".voice-elapsed")?.textContent).toBe("6分");
+    expect(root.querySelector(".voice-idle")?.textContent).toBe("3分钟没有动静");
+  });
+
+  it.each([
+    [60_000, null],
+    [75_000, null],
+    [90_000, null],
+    [90_001, "1分钟没有动静"],
+  ] as const)("applies the board's strict 90s idle threshold at %i ms", async (gap, notice) => {
+    const now = Date.UTC(2026, 11, 13, 12, 10);
+    vi.spyOn(Date, "now").mockReturnValue(now);
+    const el = document.createElement("metre-program-card");
+    el.voices = [
+      {
+        threadId: "live",
+        title: "在奏",
+        mark: "run",
+        startedAt: now - 5 * 60_000,
+        endedAt: null,
+        lastActiveAt: now - gap,
+      },
+    ];
+    document.body.append(el);
+    await el.updateComplete;
+    expect(el.shadowRoot!.querySelector(".voice-idle")?.textContent ?? null).toBe(notice);
+  });
+
+  it("honors an explicit zero clock and never ticks a closed or quiet voice", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(600_000);
+    const voice: ProgramVoiceMetricItem = {
+      threadId: "live",
+      title: "在奏",
+      mark: "run",
+      startedAt: 0,
+      endedAt: null,
+      lastActiveAt: 0,
+    };
+    const { el } = await mountCard({
+      now: 0,
+      voices: [
+        voice,
+        { ...voice, threadId: "closed", mark: "done", endedAt: 15_000 },
+        { ...voice, threadId: "quiet", mark: "done" },
+      ],
+    });
+    const metrics = el.shadowRoot!.querySelectorAll(".voice-metric");
+    expect(metrics[0]!.querySelector(".voice-elapsed")?.textContent).toBe("0秒");
+    expect(metrics[1]!.querySelector(".voice-elapsed")?.textContent).toBe("15秒");
+    expect(metrics[2]!.querySelector(".voice-elapsed")).toBeNull();
+    expect(metrics[2]!.querySelector(".voice-span")).toBeNull();
+    expect(el.shadowRoot!.querySelector(".voice-idle")).toBeNull();
   });
 
   it("shows the idle notice only for running voices past the threshold, never fabricating one", async () => {

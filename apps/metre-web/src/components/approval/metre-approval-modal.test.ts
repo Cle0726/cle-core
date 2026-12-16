@@ -139,6 +139,44 @@ describe("metre-approval-modal", () => {
     expect(onQueueChanged).toHaveBeenCalledTimes(1);
   });
 
+  it("moves focus into the rejection reason and back to Reject when editing is dismissed", async () => {
+    const request = vi.fn(async () => ({}));
+    const controller = new ApprovalController(createPort(request), "agent:main:main");
+    const { el } = await mountModal(buildApprovalQueue([record()]), controller);
+    const root = el.shadowRoot!;
+    const reject = root.querySelector<HTMLButtonElement>(".approval-card__actions .approval-btn--danger")!;
+    reject.focus();
+    reject.click();
+    await el.updateComplete;
+
+    const reason = root.querySelector<HTMLTextAreaElement>(".approval-card__reason")!;
+    expect(root.activeElement).toBe(reason);
+    const dismiss = [...root.querySelectorAll<HTMLButtonElement>(".approval-card__actions button")]
+      .find((button) => button.textContent?.trim() === "取消")!;
+    dismiss.focus();
+    el.requestUpdate();
+    await el.updateComplete;
+    expect(root.activeElement).toBe(dismiss);
+    dismiss.click();
+    await el.updateComplete;
+
+    expect(root.querySelector(".approval-card__reason")).toBeNull();
+    const restored = root.querySelector<HTMLButtonElement>(".approval-card__actions .approval-btn--danger")!;
+    expect(restored.textContent?.trim()).toBe("拒绝");
+    expect(root.activeElement).toBe(restored);
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it("does not move focus to a replacement request after the reason editor was opened", async () => {
+    const { el } = await mountModal(buildApprovalQueue([record()]));
+    const root = el.shadowRoot!;
+    root.querySelector<HTMLButtonElement>(".approval-card__actions .approval-btn--danger")!.click();
+    el.queue = buildApprovalQueue([record({ id: "replacement" })]);
+    await el.updateComplete;
+
+    expect(root.activeElement?.matches(".approval-card__reason")).not.toBe(true);
+  });
+
   it("opens the reason textarea on 拒绝, then cancels with the trimmed reason persisted", async () => {
     const requestSpy = vi.fn(async () => ({}));
     const controller = new ApprovalController(createPort(requestSpy), "agent:main:main");

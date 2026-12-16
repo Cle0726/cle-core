@@ -68,6 +68,29 @@ describe("projectTurnItems: assistant streaming delta merging by run", () => {
     });
   });
 
+  it.each([
+    { label: "final", update: { state: "final", text: "修正结果", delta: "修正结果" }, expected: "修正结果" },
+    { label: "replace", update: { replace: true, text: "修正结果", delta: "修正结果" }, expected: "修正结果" },
+    {
+      label: "nested replace",
+      update: { data: { replace: true, text: "修正结果", delta: "修正结果" } },
+      expected: "修正结果",
+    },
+    { label: "increment", update: { text: "续写", delta: "续写" }, expected: "早期草稿续写" },
+    { label: "final delta only", update: { state: "final", delta: "结尾" }, expected: "早期草稿结尾" },
+  ])("distinguishes replacement text from increments during replay: $label", ({ update, expected }) => {
+    const items = projectTurnItems([
+      { sequence: 1, threadId: T, kind: "assistant_message", payload: { runId: "r1", text: "早期草稿" } },
+      { sequence: 2, threadId: T, kind: "assistant_message", payload: { runId: "r1", ...update } },
+    ]);
+
+    expect(items).toHaveLength(1);
+    expect((items[0] as EventTurnItem).envelope.payload).toMatchObject({
+      text: expected,
+      mergedSequences: [1, 2],
+    });
+  });
+
   it("merges cumulative snapshot updates keyed by turnId without duplicating the prefix", () => {
     const items = projectTurnItems([
       { sequence: 1, threadId: T, kind: "assistant_message", payload: { provider: "claude", turnId: "t-1", text: "正在" } },

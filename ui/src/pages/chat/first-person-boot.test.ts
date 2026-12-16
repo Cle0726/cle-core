@@ -159,3 +159,78 @@ describe("installFirstPerson", () => {
     expect(installFirstPerson({})).toBeNull();
   });
 });
+
+describe("first-person display on a reused text node", () => {
+  function setup() {
+    const app = mount('<div class="chat-group assistant"><p>我先检查甲</p></div>');
+    const node = app.querySelector("p")!.firstChild as Text;
+    const { target, listeners, observers } = makeTarget();
+    boot = installFirstPerson(target);
+    expect(node.data).toBe("碧琪先检查甲");
+    const notify = () =>
+      observers[0]!.callback(
+        [{ type: "characterData", target: node }] as unknown as MutationRecord[],
+        {} as MutationObserver,
+      );
+    const mode = (name: "chat" | "metre") => {
+      document.documentElement.setAttribute("data-laolao-mode", name);
+      listeners.get("laolao:modechange")!.forEach((fn) => fn());
+    };
+    return { node, notify, mode };
+  }
+
+  it("restores each latest source, even after observing its own display rewrite", () => {
+    const { node, notify, mode } = setup();
+    for (const [source, display] of [
+      ["我已完成乙", "碧琪已完成乙"],
+      ["我看了一下，我觉得可以", "碧琪看了一下，觉得可以"],
+      ["我觉得「我」可以", "碧琪觉得「我」可以"],
+    ] as const) {
+      node.data = source;
+      notify();
+      notify();
+      expect(node.data).toBe(display);
+      mode("metre");
+      expect(node.data).toBe(source);
+      mode("chat");
+      expect(node.data).toBe(display);
+    }
+  });
+
+  it.each(["", "合成文本", "我们一起去"])(
+    "forgets ownership after a non-rewrite %j, even if the former display text returns",
+    (replacement) => {
+      const { node, notify, mode } = setup();
+      node.data = replacement;
+      notify();
+      expect(node.data).toBe(replacement);
+      node.data = "碧琪先检查甲";
+      notify();
+      mode("metre");
+      expect(node.data).toBe("碧琪先检查甲");
+    },
+  );
+
+  it("does not reclaim a literal supplied in Metre after restoring the original", () => {
+    const { node, notify, mode } = setup();
+    mode("metre");
+    expect(node.data).toBe("我先检查甲");
+    node.data = "碧琪先检查甲";
+    notify();
+    mode("chat");
+    mode("metre");
+    expect(node.data).toBe("碧琪先检查甲");
+  });
+
+  it("leaves a replacement alone if the mode changes before mutation delivery", () => {
+    const { node, notify, mode } = setup();
+    node.data = "我已完成乙";
+    mode("metre");
+    notify();
+    expect(node.data).toBe("我已完成乙");
+    mode("chat");
+    expect(node.data).toBe("碧琪已完成乙");
+    mode("metre");
+    expect(node.data).toBe("我已完成乙");
+  });
+});

@@ -143,7 +143,11 @@ export class BoardActionsController {
     this.patch({ busyAction: "voice-send", inlineError: null });
     try {
       if (target.external) {
-        await this.rpc.request("agents.bridge.sendTurn", { threadId: target.threadId, text });
+        await this.rpc.request("agents.bridge.sendTurn", {
+          threadId: target.threadId,
+          turnId: createIdempotencyKey(),
+          input: text,
+        });
       } else {
         await this.rpc.request("chat.send", {
           sessionKey: target.threadId,

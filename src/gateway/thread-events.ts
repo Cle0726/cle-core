@@ -24,6 +24,8 @@
  *   advances the sequence, never errors" falls out naturally.
  */
 
+import { randomUUID } from "node:crypto";
+
 export const DEFAULT_MAX_ITEMS = 128;
 export const DEFAULT_MAX_BYTES = 1024 * 1024; // 1 MiB
 
@@ -47,6 +49,7 @@ export type ThreadEventEnvelope = {
   readonly at: number;
   readonly payload: unknown;
   readonly commandId?: string;
+  readonly streamId?: string;
 };
 
 export type SessionReplacedPayload = {
@@ -96,6 +99,7 @@ export type CreateEnvelopeParams = {
   at?: number;
   payload?: unknown;
   commandId?: string;
+  streamId?: string;
 };
 
 export type SessionReplacedDetails = {
@@ -122,6 +126,7 @@ export type ThreadEventStoreOptions = {
 };
 
 export type ThreadEventStore = {
+  readonly streamId: string;
   append: (
     threadId: string,
     kind: string,
@@ -180,6 +185,7 @@ export function createEnvelope({
   at,
   payload,
   commandId,
+  streamId,
 }: CreateEnvelopeParams): ThreadEventEnvelope {
   assertNonNegativeInt(sequence, "sequence");
   if (sequence < 1) {
@@ -202,6 +208,7 @@ export function createEnvelope({
     at: occurredAt,
     payload: payload === undefined ? null : payload,
     ...(commandId !== undefined ? { commandId } : {}),
+    ...(streamId !== undefined ? { streamId } : {}),
   });
   return envelope;
 }
@@ -308,6 +315,7 @@ export function createThreadEventStore({
     throw new TypeError("maxBytes must be an integer >= 1");
   }
 
+  const streamId = randomUUID();
   let globalSequence = 0;
   const threads = new Map<string, ThreadState>();
   const subscribers = new Map<string, Set<ThreadEventListener>>();
@@ -353,6 +361,7 @@ export function createThreadEventStore({
       at,
       payload,
       commandId,
+      streamId,
     });
     const size = byteSizeOf(envelope);
     state.events.push({ envelope, size });
@@ -424,6 +433,7 @@ export function createThreadEventStore({
   }
 
   return Object.freeze({
+    streamId,
     append,
     appendSessionReplaced,
     appendLifecycle,

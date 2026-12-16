@@ -3,7 +3,12 @@ import { html, render } from "lit";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MetreComposerBar } from "./metre-composer-bar.ts";
 import { MetrePermChips } from "../permissions/metre-perm-chips.ts";
-import { INITIAL_ATTACHMENT_MODEL, type AttachmentModel } from "../../state/attachment-state.ts";
+import {
+  addAttachments,
+  INITIAL_ATTACHMENT_MODEL,
+  removeAttachment,
+  type AttachmentModel,
+} from "../../state/attachment-state.ts";
 import type { ComposerQueueItem } from "../../state/composer-queue-store.ts";
 import type { SendKeyPreference } from "../settings/settings-store.ts";
 import { NO_QUOTED_REPLY, type QuoteReplyState } from "../assist/quote-reply-store.ts";
@@ -421,6 +426,81 @@ describe("metre-composer-bar attachments", () => {
     const tray = el.shadowRoot!.querySelector("metre-attachment-tray");
     expect(tray).not.toBeNull();
   });
+
+  async function mountWithFiles(...names: string[]) {
+    const { model } = addAttachments(
+      INITIAL_ATTACHMENT_MODEL,
+      names.map((name) => ({ id: name, name, size: 10 })),
+    );
+    const { el } = await mountComposerBar({ attachments: model, value: "draft" });
+    const tray = el.shadowRoot!.querySelector("metre-attachment-tray")!;
+    await tray.updateComplete;
+    const buttons = tray.shadowRoot!.querySelectorAll<HTMLButtonElement>(".remove");
+    return { el, tray, buttons };
+  }
+
+  it("keeps focus on a surviving chip, then returns to the draft after removing the last one", async () => {
+    const { el, tray, buttons } = await mountWithFiles("one.txt", "two.txt");
+    el.addEventListener("metre-composer-attachment-remove", (event) => {
+      const { id } = (event as CustomEvent<{ id: string }>).detail;
+      el.attachments = removeAttachment(el.attachments, id);
+    });
+    const input = textarea(el);
+    input.setSelectionRange(2, 2);
+    buttons[0]!.focus();
+    buttons[0]!.click();
+    await el.updateComplete;
+    await tray.updateComplete;
+    expect(tray.shadowRoot!.activeElement).toBe(buttons[1]);
+
+    buttons[1]!.click();
+    await el.updateComplete;
+    expect(tray.isConnected).toBe(false);
+    expect(el.shadowRoot!.activeElement).toBe(input);
+    expect(input.value).toBe("draft");
+    expect(input.selectionStart).toBe(2);
+  });
+
+  it("respects focus moving away before the last removal is rendered", async () => {
+    const { el, buttons } = await mountWithFiles("one.txt");
+    const outside = document.createElement("button");
+    document.body.append(outside);
+    buttons[0]!.focus();
+    buttons[0]!.click();
+    el.attachments = INITIAL_ATTACHMENT_MODEL;
+    outside.focus();
+    await el.updateComplete;
+    expect(document.activeElement).toBe(outside);
+  });
+
+  it("does not carry a declined removal into a later background clear", async () => {
+    const { el, tray, buttons } = await mountWithFiles("one.txt");
+    buttons[0]!.focus();
+    buttons[0]!.click();
+    await el.updateComplete;
+    expect(tray.shadowRoot!.activeElement).toBe(buttons[0]);
+    el.attachments = INITIAL_ATTACHMENT_MODEL;
+    await el.updateComplete;
+    expect(el.shadowRoot!.activeElement).not.toBe(textarea(el));
+  });
+
+  it.each(["disabled", "session change"])(
+    "does not focus the draft across a composer update: %s",
+    async (change) => {
+      const { el, buttons } = await mountWithFiles("one.txt");
+      const focus = vi.spyOn(textarea(el), "focus");
+      buttons[0]!.focus();
+      buttons[0]!.click();
+      if (change === "disabled") {
+        el.disabled = true;
+      } else {
+        el.queueSessionRevision += 1;
+      }
+      el.attachments = INITIAL_ATTACHMENT_MODEL;
+      await el.updateComplete;
+      expect(focus).not.toHaveBeenCalled();
+    },
+  );
 
   it("forwards the tray's attachment-removed as metre-composer-attachment-remove", async () => {
     const model: AttachmentModel = {

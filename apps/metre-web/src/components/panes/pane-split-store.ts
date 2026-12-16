@@ -67,7 +67,7 @@ export function defaultPanelWidth(room: number): number {
  * environments without localStorage (SSR, tests) can pass null safely.
  * Malformed or missing values yield null rather than throwing.
  */
-export function readSavedPanelWidth(storage: Storage | null): number | null {
+export function readSavedPanelWidth(storage: Pick<Storage, "getItem"> | null): number | null {
   if (!storage) {
     return null;
   }
@@ -77,11 +77,11 @@ export function readSavedPanelWidth(storage: Storage | null): number | null {
   } catch {
     return null;
   }
-  if (raw === null) {
+  if (typeof raw !== "string" || !/^\d+$/.test(raw.trim())) {
     return null;
   }
-  const value = Number.parseInt(raw, 10);
-  return Number.isFinite(value) && value > 0 ? value : null;
+  const value = Number(raw);
+  return Number.isSafeInteger(value) && value > 0 ? value : null;
 }
 
 /** Persists the panel width. Silently no-ops when storage is unavailable or throws (e.g. quota, private mode). */

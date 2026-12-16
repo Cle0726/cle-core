@@ -149,7 +149,10 @@ export function md(text: unknown): string {
     .replace(/\r\n?/g, "\n")
     .split("\n");
   // Held in an object: the flushers reset it, which plain `let` narrowing cannot see.
-  const open: { list: { tag: "ul" | "ol"; items: string[] } | null; para: string[] } = {
+  const open: {
+    list: { tag: "ul" | "ol"; start: number; items: string[] } | null;
+    para: string[];
+  } = {
     list: null,
     para: [],
   };
@@ -162,8 +165,17 @@ export function md(text: unknown): string {
   const flushList = () => {
     const list = open.list;
     if (list) {
+      let attrs = "";
+      if (list.tag === "ol" && list.start !== 1) {
+        attrs = ` start="${list.start}"`;
+        // The default gutter fits four digits. Reserve space for the widest native marker.
+        const digits = String(list.start + list.items.length - 1).length;
+        if (digits > 4) {
+          attrs += ` style="padding-inline-start: ${digits + 1}ch"`;
+        }
+      }
       out.push(
-        `<${list.tag}>${list.items.map((item) => `<li>${inline(item)}</li>`).join("")}</${list.tag}>`,
+        `<${list.tag}${attrs}>${list.items.map((item) => `<li>${inline(item)}</li>`).join("")}</${list.tag}>`,
       );
     }
     open.list = null;
@@ -182,7 +194,7 @@ export function md(text: unknown): string {
     }
     const heading = /^(#{1,4})\s+(.*)$/.exec(line);
     const bullet = /^\s*[-*+]\s+(.*)$/.exec(line);
-    const number = /^\s*\d+[.)]\s+(.*)$/.exec(line);
+    const number = /^\s*(\d+)[.)]\s+(.*)$/.exec(line);
     if (heading) {
       flushPara();
       flushList();
@@ -194,8 +206,13 @@ export function md(text: unknown): string {
       if (open.list?.tag !== tag) {
         flushList();
       }
-      open.list ??= { tag, items: [] };
-      open.list.items.push((bullet ?? number)?.[1] ?? "");
+      // Only the first marker sets the start. Keep the old fallback beyond nine digits.
+      open.list ??= {
+        tag,
+        start: number && number[1].length <= 9 ? Number(number[1]) : 1,
+        items: [],
+      };
+      open.list.items.push(bullet?.[1] ?? number?.[2] ?? "");
     } else if (!line.trim()) {
       flushPara();
       flushList();

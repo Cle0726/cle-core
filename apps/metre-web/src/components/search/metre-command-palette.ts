@@ -234,6 +234,11 @@ export class MetreCommandPalette extends LitElement {
     if (isImeEvent(event)) {
       return;
     }
+    // Options use aria-activedescendant; the combobox is this modal's only tab stop.
+    if (event.key === "Tab" && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      event.preventDefault();
+      return;
+    }
     if (event.key === "Escape") {
       if (event.defaultPrevented) {
         this.dialogFocus.restoreAfterDismiss();
@@ -261,6 +266,15 @@ export class MetreCommandPalette extends LitElement {
       if (index !== null) {
         this.dispatchRun(results[index]!.candidate.id);
       }
+    }
+  }
+
+  private handleDialogSurfaceClick(event: MouseEvent): void {
+    // A click on empty dialog chrome can leave focus on the page behind it.
+    // Only repair those surfaces, so input caret placement and option actions keep their focus.
+    const target = event.target;
+    if (target instanceof Element && target.matches(".dialog, .result-list, .empty-state")) {
+      this.renderRoot.querySelector<HTMLInputElement>(".palette-input")?.focus({ preventScroll: true });
     }
   }
 
@@ -317,7 +331,13 @@ export class MetreCommandPalette extends LitElement {
     const activeId = index !== null ? this.optionId(index) : undefined;
     return html`
       <div class="backdrop" @click=${(event: MouseEvent) => this.handleBackdropClick(event)}>
-        <div class="dialog" role="dialog" aria-modal="true" aria-label="命令面板">
+        <div
+          class="dialog"
+          role="dialog"
+          aria-modal="true"
+          aria-label="命令面板"
+          @click=${this.handleDialogSurfaceClick}
+        >
           <input
             type="text"
             class="palette-input"
