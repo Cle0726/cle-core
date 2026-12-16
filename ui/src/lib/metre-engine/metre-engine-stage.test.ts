@@ -200,6 +200,81 @@ describe("metre-engine stage", () => {
     ).toEqual(["b"]);
   });
 
+  it("does not send an old plan into a replacement stage", async () => {
+    const old = externalView(
+      summaryOf({ thread: { plan: true }, items: [{ kind: "plan", id: "p", text: "first" }] }),
+    );
+    const { stage, store, calls } = setup(old);
+    let finish!: () => void;
+    vi.spyOn(store, "choose").mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    stage.paint();
+    document.querySelector<HTMLButtonElement>(".pk-eng-score button")!.click();
+    stage.reset();
+    store.view = externalView(summaryOf(), { threadId: "t2" });
+    stage.paint();
+    const draft = document.querySelector<HTMLTextAreaElement>(".pk-eng-input textarea")!;
+    draft.value = "second";
+    finish();
+    await flush();
+    expect(draft.value).toBe("second");
+    expect(calls.some(([method]) => method === "pinkie.engines.say")).toBe(false);
+  });
+
+  it.each(["say", "respond", "choose"])(
+    "ignores a late %s after the stage resets",
+    async (action) => {
+      const old = externalView(
+        summaryOf({
+          items: [
+            {
+              id: "p",
+              kind: "approval",
+              open: true,
+              requestId: "r1",
+              requestKind: "command",
+              prompt: "test",
+            },
+          ],
+        }),
+      );
+      let finish!: () => void;
+      const pending = new Promise((resolve) => {
+        finish = () => resolve(action === "respond" ? old.summary : old);
+      });
+      const { stage, store, calls } = setup(old, { ["pinkie.engines." + action]: pending });
+      stage.paint();
+      const click = (selector: string) =>
+        document.querySelector<HTMLButtonElement>(selector)!.click();
+      if (action === "say") {
+        document.querySelector<HTMLTextAreaElement>(".pk-eng-input textarea")!.value = "first";
+        click(".pk-eng-send");
+      } else if (action === "respond") {
+        click(".pk-eng-card--ask .pk-eng-btn");
+      } else {
+        click(".pk-eng-chip--more");
+        click("body > .pk-eng-menu .pk-eng-menu__item:last-child");
+      }
+      expect(calls.some(([method]) => method === "pinkie.engines." + action)).toBe(true);
+      stage.reset();
+      const summary = summaryOf();
+      const next = externalView(summary, { threadId: "t2" });
+      store.view = next;
+      stage.paint();
+      const send = document.querySelector<HTMLButtonElement>(".pk-eng-send")!;
+      const disabled = send.disabled;
+      finish();
+      await flush();
+      expect(store.view).toBe(next);
+      expect(store.view?.summary).toBe(summary);
+      expect(disabled).toBe(false);
+    },
+  );
+
   it("Enter sends what was typed with the follow-up mode; IME Enter does not", async () => {
     const view = externalView(
       summaryOf({ status: "running", items: [{ id: "a", kind: "you", text: "x" }] }),
