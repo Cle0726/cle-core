@@ -19,19 +19,26 @@ export function escapeHtml(value: unknown): string {
   return String(value ?? "").replace(/[&<>"]/g, (ch) => map[ch]);
 }
 
-/** The `HH:MM` wall-clock text for a timestamp, or `"—"` when `at` is falsy. */
-export function clockTime(at: number | string | Date | null | undefined): string {
+function formatClock(at: number | string | Date | null | undefined, withSeconds: boolean): string {
   if (!at) {
     return "—";
   }
   const d = new Date(at);
-  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  if (Number.isNaN(d.getTime())) {
+    return "—";
+  }
+  const time = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  return withSeconds ? `${time}:${String(d.getSeconds()).padStart(2, "0")}` : time;
 }
 
-/** `clockTime()` with `:SS` appended. */
+/** Local `HH:MM`, or `"—"` for a falsy or invalid timestamp. */
+export function clockTime(at: number | string | Date | null | undefined): string {
+  return formatClock(at, false);
+}
+
+/** Local `HH:MM:SS`, with the same missing-time placeholder as `clockTime()`. */
 export function clockTimeWithSeconds(at: number | string | Date | null | undefined): string {
-  const d = new Date(at as number | string | Date);
-  return `${clockTime(at)}:${String(d.getSeconds()).padStart(2, "0")}`;
+  return formatClock(at, true);
 }
 
 /**
