@@ -1144,8 +1144,19 @@ export function createExamMode(deps: ExamModeDeps = {}) {
     }
 
     async function doSubmit(timeUp: boolean) {
+      if (!timeUp && saving) {
+        save.textContent = "正在保存，请稍后再交卷";
+        return;
+      }
       dirty = true;
       await flush().catch(() => {});
+      // A failed save or an edit during the request leaves a newer local draft.
+      if (!timeUp && (dirty || closed)) {
+        if (!closed && !save.dataset.err) {
+          save.textContent = "答案有变动，请重新交卷";
+        }
+        return;
+      }
       try {
         await deps.game?.call("exam.submit", { attemptId });
       } catch (e) {
