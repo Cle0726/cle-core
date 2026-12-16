@@ -418,7 +418,12 @@ describe("context-compaction-controller", () => {
     const b = "agent:main:second";
     let key = a;
     const replies: Array<(value: unknown) => void> = [];
-    const request = vi.fn(() => new Promise<unknown>((resolve) => replies.push(resolve)));
+    const request = vi.fn(
+      () =>
+        new Promise<unknown>((resolve) => {
+          replies.push(resolve);
+        }),
+    );
     const controller = createContextCompactionController({
       getSessionKey: () => key,
       request: request as unknown as ContextCompactionRequestFn,

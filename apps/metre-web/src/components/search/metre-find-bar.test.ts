@@ -2,6 +2,7 @@
 import { html, render } from "lit";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import "../thread/metre-timeline.ts";
+import type { MetreTurnItem } from "../thread/metre-turn-item.ts";
 import type { MetreTimeline } from "../thread/metre-timeline.ts";
 import type { ThreadTurnItem } from "../../state/thread-store.ts";
 import "./metre-find-bar.ts";
@@ -142,6 +143,71 @@ describe("<metre-find-bar>", () => {
     await bar.updateComplete;
     expect(registry.has(METRE_FIND_HIGHLIGHT)).toBe(false);
     expect(registry.has(METRE_FIND_CURRENT_HIGHLIGHT)).toBe(false);
+  });
+
+  it("retains the keyboard-selected occurrence in a surviving turn when earlier hits change", async () => {
+    const registry = new Map<string, { ranges: Range[] }>();
+    (globalThis as Record<string, unknown>).CSS = { highlights: registry };
+    (globalThis as Record<string, unknown>).Highlight = class {
+      constructor(...readonlyRanges: Range[]) { this.ranges = readonlyRanges; }
+      readonly ranges: Range[];
+    };
+    const a = makeMessage(1, "A mark"), b = makeMessage(2, "B mark mark"), c = makeMessage(3, "C mark");
+    const { bar, timeline } = await mountFindFixture([a, b, c]);
+    const input = bar.shadowRoot!.querySelector<HTMLInputElement>(".find-input")!;
+    const enter = async () => {
+      input.dispatchEvent(new KeyboardEvent("keydown", {key:"Enter", bubbles:true, cancelable:true}));
+      await bar.updateComplete;
+    };
+    const refresh = async (items: ThreadTurnItem[]) => {
+      // Same properties the live selected-thread shell binds. No controller or RPC is invoked.
+      timeline.items = items;
+      bar.refreshKey = items;
+      await timeline.updateComplete;
+      await Promise.all(Array.from(timeline.shadowRoot!.querySelectorAll<MetreTurnItem>("metre-turn-item"), row => row.updateComplete));
+      await bar.updateComplete;
+      await Promise.resolve();
+      await bar.updateComplete;
+    };
+    const hit = () => {
+      const range = registry.get(METRE_FIND_CURRENT_HIGHLIGHT)!.ranges[0]!;
+      const owner = (range.startContainer.getRootNode() as ShadowRoot).host as MetreTurnItem;
+      return [owner.item.threadId, owner.item.id, range.startOffset, bar.getState().label];
+    };
+    input.value = "mark";
+    input.dispatchEvent(new Event("input", {bubbles:true}));
+    await bar.updateComplete;
+    await enter();
+    await enter();
+    expect(hit()).toEqual(["t1","m-2",7,"3/4"]);
+    const originalNode = registry.get(METRE_FIND_CURRENT_HIGHLIGHT)!.ranges[0]!.startContainer;
+    await refresh([makeMessage(1,"A mark mark"), b, c]);
+    expect(hit()).toEqual(["t1","m-2",7,"4/5"]);
+    expect(registry.get(METRE_FIND_CURRENT_HIGHLIGHT)!.ranges[0]!.startContainer).toBe(originalNode);
+    expect(bar.shadowRoot!.activeElement).toBe(input);
+
+    // Prepending two rows reuses the old slot for a different turn, even though its text is identical.
+    await refresh([makeMessage(4,"X mark"), makeMessage(5,"B mark mark"), a, b, c]);
+    expect(hit()).toEqual(["t1","m-2",7,"6/7"]);
+    expect(registry.get(METRE_FIND_CURRENT_HIGHLIGHT)!.ranges[0]!.startContainer).not.toBe(originalNode);
+    await refresh([a, b, c]);
+    expect(hit()).toEqual(["t1","m-2",7,"3/4"]);
+    // When the original turn genuinely leaves, keep the existing clamped index.
+    await refresh([a,c]);
+    expect(hit()).toEqual(["t1","m-3",2,"2/2"]);
+    await enter();
+    expect(hit()).toEqual(["t1","m-1",2,"1/2"]);
+    await enter();
+    // A reused event id in a different thread must not anchor to the old match.
+    const otherThread = (item: ThreadTurnItem): ThreadTurnItem =>
+      item.type === "event" ? { ...item, threadId: "t2", envelope: { ...item.envelope, threadId: "t2" } } : item;
+    await refresh([otherThread(c), otherThread(a)]);
+    expect(hit()).toEqual(["t2","m-1",2,"2/2"]);
+    // Editing the query starts a fresh search; it must not inherit the old occurrence.
+    input.value = "mar";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    await bar.updateComplete;
+    expect(hit()).toEqual(["t2","m-3",2,"1/2"]);
   });
 
   it("shows '无匹配' and marks input aria-invalid when query has no hits", async () => {
