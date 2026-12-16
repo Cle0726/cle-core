@@ -28,3 +28,9 @@
 - 跨模块只走既有 `window.Pinkie.enginesSync`，不新增全局。
 - 注入保留的读取桥（`window.__laolaoSidebar?.gwRequest`、`window.pinkieNative`、`pinkie:art-viewer`、`pinkie:settings-ready`）在本单只**读取**，不覆盖、不改写。
 - 纯函数先迁配红→绿单测，再接控制器；控制器注入所有 I/O 和宿主回调，自身不碰 DOM。
+
+> **2026-12-14 静态补记**：上表 `appName(item)` 一行写的 `apps-name.ts` 不是实际文件名。[#74 · `9d57601e`](https://github.com/Cle0726/cle-core/commit/9d57601e519ac81ad35d8f67324a8d03b8b4d756) 的名称函数是 [`appNameForArtifact`](https://github.com/Cle0726/cle-core/blob/9d57601e519ac81ad35d8f67324a8d03b8b4d756/ui/src/pages/chat/desktop-apps-name.ts#L32-L39)，在内核 `5f2814a2` 仍位于 [`ui/src/pages/chat/desktop-apps-name.ts`](https://github.com/Cle0726/cle-core/blob/5f2814a2f24b8ea06822824b094042c30e46328e/ui/src/pages/chat/desktop-apps-name.ts#L32-L39)。
+>
+> 它先去掉标题末尾的一个 `.htm` 或 `.html`（不分大小写），再去掉首尾空白，空结果用“作品”。[原测试](https://github.com/Cle0726/cle-core/blob/5f2814a2f24b8ea06822824b094042c30e46328e/ui/src/pages/chat/desktop-apps-name.test.ts#L11-L18)保留了这个顺序。合成例：`Game.HTM` 得到 `Game`；末尾再加一个空格，结果反而是 `Game.HTM`。
+>
+> 只核对固定源码和合成标题，未读取真实作品或操作桌面，不代表应用验收。
