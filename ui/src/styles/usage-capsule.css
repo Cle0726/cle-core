@@ -128,6 +128,33 @@ html[data-theme-mode="dark"] .laolao-usage__chip--runtime[data-state="live"] {
   color: #ffe1ed;
 }
 
+/* 原生浅色的 --accent-muted 是实色，不能垫在深粉小字下。只改顶栏
+   静态计数；缓存读缺值还要算上整行的 0.88 透明度。 */
+html[data-theme-mode="light"]
+  :is(.dashboard-header, .chat-pane__header)
+  > .laolao-usage:not(.laolao-usage--live)
+  > .laolao-usage__chip:is(
+    [data-usage-key="input"],
+    [data-usage-key="output"],
+    [data-usage-key="cacheRead"]
+  ):not(:hover, .laolao-usage__chip--pulse) {
+  background: #ffd9e8;
+}
+
+html[data-theme-mode="light"]
+  :is(.dashboard-header, .chat-pane__header)
+  > .laolao-usage:not(.laolao-usage--live)
+  > .laolao-usage__chip--na[data-usage-key="cacheRead"]:not(:hover, .laolao-usage__chip--pulse) {
+  color: rgba(114, 36, 62, 0.9);
+}
+
+html[data-theme-mode="dark"]
+  :is(.dashboard-header, .chat-pane__header)
+  > .laolao-usage:not(.laolao-usage--live)
+  > .laolao-usage__chip--na[data-usage-key="cacheRead"]:not(:hover, .laolao-usage__chip--pulse) {
+  color: rgba(255, 217, 232, 0.8);
+}
+
 /* 数值上涨时的脉冲动效 */
 @keyframes laolao-usage-pulse {
   0% {
