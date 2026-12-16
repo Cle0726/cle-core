@@ -83,6 +83,7 @@
 
 import { LitElement, css, html, nothing, type PropertyValues, type TemplateResult } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
+import { live as liveProperty } from "lit/directives/live.js";
 import { install as installRecapTelemetry, recapTelemetryStyles } from "../boot/842-recap-telemetry.js";
 import {
   FocusManager,
@@ -1438,6 +1439,9 @@ export class MetreApp extends LitElement {
     const guard = writeGuard(this.connectionModel.status);
     const compareModels = this.resolveCompareModels();
     const selectedKey = this.model.selectedKey;
+    // Choosing inherit can leave the effective browser tier unchanged. Compare with
+    // the chip's live value, not Lit's previous binding, after it commits the choice.
+    const tempoTier = this.model.composerLive?.tempoTier ?? "off";
     const runningCount = this.model.sessions.filter((session) => session.hasActiveRun === true).length;
 
     return html`
@@ -1571,7 +1575,7 @@ export class MetreApp extends LitElement {
             ${this.renderSessionThinkDraftPicker()}
             <metre-tempo-chip
               slot="tempo"
-              .tier=${this.model.composerLive?.tempoTier ?? "off"}
+              .tier=${liveProperty(tempoTier)}
             ></metre-tempo-chip>
             <metre-draft-stash
               slot="stash"
