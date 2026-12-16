@@ -112,6 +112,12 @@ export function checkCssBraceBalance(css: string): CssBraceBalanceResult {
   const len = css.length;
   while (i < len) {
     const ch = css[i];
+    // Outside strings, a backslash escapes the next character too. Consuming
+    // pairs keeps a real brace after an escaped backslash visible to the scan.
+    if (ch === "\\") {
+      i += 2;
+      continue;
+    }
     if (ch === "/" && css[i + 1] === "*") {
       const end = css.indexOf("*/", i + 2);
       i = end === -1 ? len : end + 2;

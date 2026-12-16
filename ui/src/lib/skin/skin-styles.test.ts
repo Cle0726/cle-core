@@ -129,6 +129,26 @@ describe("skin-catalog pure helpers", () => {
       });
     });
 
+    it.each([
+      String.raw`.item\}\{-large { color: red; }`,
+      String.raw`.item\7d\7b-large { color: red; }`,
+      String.raw`.item\\\} { color: red; }`,
+    ])("ignores escaped selector braces in %s", (css) => {
+      expect(checkCssBraceBalance(css)).toStrictEqual({
+        balanced: true,
+        finalDepth: 0,
+        minDepth: 0,
+      });
+    });
+
+    it("counts a real block opening after an escaped backslash", () => {
+      expect(checkCssBraceBalance(String.raw`.item\\{ color: red;`)).toStrictEqual({
+        balanced: false,
+        finalDepth: 1,
+        minDepth: 0,
+      });
+    });
+
     it("ignores braces inside comments and quoted strings", () => {
       const result = checkCssBraceBalance(
         '/* unbalanced { comment */ .a { content: "{"; color: red; }',
