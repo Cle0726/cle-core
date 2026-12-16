@@ -223,3 +223,34 @@ it("installs the N21 entry once and leaves the existing sidebar rows in place", 
     vi.unstubAllGlobals();
   }
 });
+
+it.each(["popstate", "laolao:sessions-changed", "poll"])(
+  "ignores a late %s callback after disposal",
+  (source) => {
+    const { win, doc } = setup();
+    let deferred!: () => void;
+    let tick!: () => void;
+    win.setTimeout = (fn) => {
+      deferred = fn;
+      return 1;
+    };
+    win.Pinkie = {
+      domWatch: {
+        poll: (fn: () => void) => {
+          tick = fn;
+          return { stop: vi.fn() };
+        },
+      },
+    };
+    const bridge = install(win);
+    expect(nav(doc)).toHaveLength(1);
+    if (source !== "poll") {
+      win.dispatchEvent(new Event(source));
+    }
+    bridge.dispose();
+    doc.querySelector(".laolao-session-controls")!.replaceChildren();
+    const callback = source === "poll" ? tick : deferred;
+    callback();
+    expect(nav(doc)).toHaveLength(0);
+  },
+);
