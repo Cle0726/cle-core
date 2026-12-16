@@ -984,7 +984,7 @@ export function createStudyDeskController(
       const btn = button(
         `${i + 1}. ${label}`,
         () => {
-          if (stage.results[stage.index]) {
+          if (stage.pending || stage.results[stage.index]) {
             return;
           }
           stage.selected = [optId];
@@ -1007,6 +1007,9 @@ export function createStudyDeskController(
           return;
         }
         stage.pending = true;
+        opts.querySelectorAll("button").forEach((option) => {
+          option.disabled = true;
+        });
         void deskRequest<StudyDeskStageAnswerResult>(pane, "answer", {
           setId: stage.set.setId,
           questionId: q.id,
@@ -1048,6 +1051,9 @@ export function createStudyDeskController(
           })
           .catch((error: unknown) => {
             stage.pending = false;
+            opts.querySelectorAll("button").forEach((option) => {
+              option.disabled = false;
+            });
             feedbackEl.textContent = error instanceof Error ? error.message : String(error);
           });
       },

@@ -266,6 +266,16 @@ describe("metre-chat.css 静态契约", () => {
     expectRuleContains(`${SCOPE} .chat-timeline-overflow[open] > summary::before`, 'content: "▾ "');
   });
 
+  it("无用量时只让普通模型标签折长词，不动弹层摘要", () => {
+    const label = `${SCOPE} .chat-group.assistant span.msg-meta__summary > .msg-meta__model`;
+    expectRuleContains(label, "white-space: normal");
+    expectRuleContains(label, "overflow-wrap: anywhere");
+    const wrapping = allRules.filter(
+      (rule) => rule.header.includes(".msg-meta__model") && rule.body.includes("overflow-wrap"),
+    );
+    expect(wrapping.flatMap((rule) => splitSelectors(rule.header))).toEqual([label]);
+  });
+
   it("消息小字：弹层换皮、模型等宽、警告与危险色", () => {
     expectRuleContains(`${SCOPE} .msg-meta`, "color: var(--metre-chat-small)");
     expectRuleContains(`${SCOPE} .msg-meta__details`, "background: var(--metre-surface)");
