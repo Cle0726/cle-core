@@ -16,7 +16,7 @@
 // left to that host's own PR, matching the existing scope notes on
 // metre-offline-banner.ts and metre-code-block.ts.
 
-import { LitElement, css, html, nothing, type TemplateResult } from "lit";
+import { LitElement, css, html, nothing, type PropertyValues, type TemplateResult } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import { mapError, type RawErrorInput, type UserFacingError } from "./error-zh-mapper.ts";
 
@@ -62,6 +62,15 @@ export class MetreErrorCard extends LitElement {
   @state() private detailsExpanded = false;
 
   @state() private copyState: CopyState = "idle";
+
+  private copyRequest = 0;
+
+  protected override willUpdate(changed: PropertyValues<this>): void {
+    if (changed.has("error") || changed.has("errorCode")) {
+      this.copyRequest++;
+      this.copyState = "idle";
+    }
+  }
 
   static override styles = css`
     :host {
@@ -232,17 +241,22 @@ export class MetreErrorCard extends LitElement {
   }
 
   private async handleCopy(): Promise<void> {
-    const clipboard = this.clipboard;
+    const request = ++this.copyRequest;
+    const { clipboard, error, errorCode } = this;
     if (!clipboard) {
       this.copyState = "error";
       return;
     }
     const text = `诊断编号：${this.diagnosticCode}\n${this.mapped.sanitizedDetail}`;
+    let result: CopyState = "copied";
     try {
       await clipboard.writeText(text);
-      this.copyState = "copied";
     } catch {
-      this.copyState = "error";
+      result = "error";
+    }
+    // A reused card or a newer click owns the label, regardless of completion order.
+    if (request === this.copyRequest && error === this.error && errorCode === this.errorCode) {
+      this.copyState = result;
     }
   }
 }
