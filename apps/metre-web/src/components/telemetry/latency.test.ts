@@ -8,6 +8,20 @@ import {
 import type { LatencySample } from "./latency.js";
 
 describe("latencySampleFromEvent", () => {
+  it("keeps the total but drops a first token arriving after completion", () => {
+    expect(latencySampleFromEvent({ startedAt: 100, firstTokenAt: 400, completedAt: 300 }))
+      .toEqual({ firstTokenMs: null, totalMs: 200 });
+    expect(latencySampleFromEvent({ firstTokenMs: 201, totalMs: 200 }))
+      .toEqual({ firstTokenMs: null, totalMs: 200 });
+  });
+
+  it("excludes impossible first-token readings from summaries of stored samples", () => {
+    expect(summarizeLatency([
+      { firstTokenMs: 500, totalMs: 100 },
+      { firstTokenMs: 200, totalMs: 200 },
+    ])).toMatchObject({ sampleCount: 2, avgFirstTokenMs: 200, avgTotalMs: 150 });
+  });
+
   it("derives totalMs and firstTokenMs from timestamps", () => {
     const sample = latencySampleFromEvent({ startedAt: 1000, firstTokenAt: 1200, completedAt: 1900 });
     expect(sample).toEqual({ firstTokenMs: 200, totalMs: 900 });
