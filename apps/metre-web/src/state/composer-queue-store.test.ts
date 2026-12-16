@@ -50,6 +50,18 @@ describe("queueItemText", () => {
     expect(queueItemText({ id: "a", message: "👩‍💻  e\u0301" })).toBe("👩‍💻 e\u0301");
   });
 
+  it.each(["text", "message"] as const)("collapses Unicode NEXT LINE in %s previews only", (field) => {
+    const blank = Object.freeze({ id: "a", [field]: "\u0085" });
+    expect(queueItemText(blank)).toBe("（空）");
+    expect(queueItemText({ ...blank, attachments: [{}] })).toBe("（附件）");
+    expect(queueItemText({ ...blank, attachments: [{}, {}] })).toBe("（2 个附件）");
+
+    const original = "甲\ufeff\u0085\u0085乙";
+    const caption = Object.freeze({ id: "b", [field]: original });
+    expect(queueItemText(caption)).toBe("甲 乙");
+    expect(caption[field]).toBe(original);
+  });
+
   it("collapses internal whitespace", () => {
     expect(queueItemText(item({ id: "a", text: "hello\n\n  world" }))).toBe("hello world");
   });

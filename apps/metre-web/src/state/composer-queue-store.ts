@@ -33,7 +33,8 @@ export function visibleQueueItems(
 
 /** Flattened, whitespace-collapsed display text for one queue item. */
 export function queueItemText(item: ComposerQueueItem): string {
-  const raw = String(item.text ?? item.message ?? "").replace(/\s+/g, " ").trim();
+  // JavaScript \s omits Unicode NEXT LINE (U+0085).
+  const raw = String(item.text ?? item.message ?? "").replace(/[\s\u0085]+/g, " ").trim();
   const hasText = /[^\s\p{Default_Ignorable_Code_Point}]/u.test(raw);
   const count = item.attachments?.length ?? 0;
   if (!count) {
