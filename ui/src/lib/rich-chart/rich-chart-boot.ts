@@ -262,7 +262,7 @@ export function installRichChart(
       return text + (/^[%‰℃°]/.test(spec.unit) ? "" : " ") + spec.unit;
     };
 
-  async function render(box: ChartBox, src: string): Promise<void> {
+  async function render(box: ChartBox, src: string, sourceKey: HTMLButtonElement): Promise<void> {
     const spec = parse(src);
     const Chart = await loadChart();
     if (!box.isConnected) {
@@ -296,6 +296,15 @@ export function installRichChart(
     wrap.append(stage, bar);
     box.append(wrap);
 
+    // Distinguish repeated controls by the displayed title, not by the chart data.
+    const title = spec.title.trim();
+    const tableName = title ? `数据表：${title}` : "数据表";
+    if (title) {
+      sourceKey.setAttribute("aria-label", `源码：${title}`);
+      tableKey.setAttribute("aria-label", tableName);
+      copyKey.setAttribute("aria-label", `复制图片：${title}`);
+    }
+
     const chart = new Chart(canvas, {
       type: spec.type === "area" ? "line" : spec.type,
       data: { labels: spec.labels, datasets: datasetsOf(spec, pal) },
@@ -319,6 +328,7 @@ export function installRichChart(
       if (on && !grid) {
         // Lives inside the stage, over the plot, so toggling does not shift the layout.
         grid = tableOf(spec, el);
+        grid.querySelector("table")?.setAttribute("aria-label", tableName);
         stage.append(grid);
       }
       wrap.classList.toggle("is-table", on);
@@ -391,13 +401,17 @@ export function installRichChart(
     if (!wrapper.hasAttribute(HIDDEN_ATTR)) {
       wrapper.setAttribute(HIDDEN_ATTR, NATIVE_SOURCE_OWNER);
     }
+    if (wrapper.getAttribute(HIDDEN_ATTR) === NATIVE_SOURCE_OWNER) {
+      sourceKey.setAttribute("aria-pressed", "false");
+    }
     wrapper.after(box);
-    render(box, src).catch((error: unknown) => {
+    render(box, src, sourceKey).catch((error: unknown) => {
       if (entries.get(code) !== entry) {
         return;
       }
       // Show the original block again so the content never disappears.
       clearOwnedSourceMarker(wrapper, HIDDEN_ATTR);
+      sourceKey.removeAttribute("aria-pressed");
       wrapper.before(box);
       box.classList.add("is-error");
       box.append(
