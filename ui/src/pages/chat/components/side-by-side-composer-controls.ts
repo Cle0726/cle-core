@@ -21,6 +21,8 @@
  */
 
 import { html, nothing, type TemplateResult } from "lit";
+import { AsyncDirective } from "lit/async-directive.js";
+import { directive, type ElementPart } from "lit/directive.js";
 import { unsafeHTML } from "lit/directives/unsafe-html.js";
 import {
   computeSideBySidePickHint,
@@ -28,6 +30,7 @@ import {
   sideBySideModelLabel,
   sideBySideModelValueKey,
   type SideBySideModelOption,
+  type SideBySidePickHint,
   type SideBySideToggleState,
 } from "../side-by-side-helpers.ts";
 
@@ -51,6 +54,72 @@ export type SideBySideComposerControlsProps = {
   onToggle: () => void;
   onPickChange: (index: 0 | 1, value: string) => void;
 };
+
+// One id per rendered row, not per model or render. Only manage our own IDREF:
+// a host can supply other descriptions before or after the picker is mounted.
+class PickHintDescription extends AsyncDirective {
+  private static nextId = 0;
+  private id?: string;
+  private element?: Element;
+  private hint?: SideBySidePickHint;
+
+  override update(part: ElementPart, [hint]: [SideBySidePickHint]) {
+    this.element = part.element;
+    return this.render(hint);
+  }
+
+  override render(hint: SideBySidePickHint) {
+    this.hint = hint;
+    this.sync();
+    return nothing;
+  }
+
+  protected override disconnected() {
+    this.sync();
+  }
+
+  protected override reconnected() {
+    this.sync();
+  }
+
+  private sync() {
+    const { element, hint } = this;
+    if (!element || !hint) {
+      return;
+    }
+    const visible = this.isConnected && Boolean(hint.text);
+    if (visible && !this.id) {
+      do {
+        this.id = `pinkie-sbs-hint-${++PickHintDescription.nextId}`;
+      } while (element.ownerDocument.getElementById(this.id));
+    }
+    const id = this.id;
+    if (!id) {
+      return;
+    }
+    if (visible && element.id !== id) {
+      element.id = id;
+    } else if (!visible && element.id === id) {
+      element.removeAttribute("id");
+    }
+    const picks = element.previousElementSibling?.querySelectorAll(".pinkie-sbs-pick__select");
+    picks?.forEach((pick, index) => {
+      const describe = visible && (hint.invalid || index === 1);
+      const tokens = pick.getAttribute("aria-describedby")?.split(/\s+/u).filter(Boolean) ?? [];
+      if (describe === tokens.includes(id)) {
+        return;
+      }
+      const next = describe ? [...tokens, id] : tokens.filter((token) => token !== id);
+      if (next.length) {
+        pick.setAttribute("aria-describedby", next.join(" "));
+      } else {
+        pick.removeAttribute("aria-describedby");
+      }
+    });
+  }
+}
+
+const describePickHint = directive(PickHintDescription);
 
 function renderSideBySidePickSelect(
   index: 0 | 1,
@@ -132,7 +201,7 @@ export function renderSideBySideComposerControls(
                 <span class="pinkie-sbs-pick__vs">vs</span>
                 ${renderSideBySidePickSelect(1, pickRow, props.onPickChange)}
               </span>
-              <span class="pinkie-sbs-models__hint">${hint.text}</span>
+              <span class="pinkie-sbs-models__hint" ${describePickHint(hint)}>${hint.text}</span>
             </span>
           `;
         })()

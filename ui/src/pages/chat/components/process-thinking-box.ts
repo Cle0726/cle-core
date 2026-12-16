@@ -29,7 +29,16 @@ export type ProcessThinkingSlotEpisode = {
   typing: ProcessCardEpisodeTypingView;
 };
 
+let nextThinkingBoxId = 0;
+
+function createThinkingBoxId(): number {
+  nextThinkingBoxId += 1;
+  return nextThinkingBoxId;
+}
+
 export class ProcessThinkingBox extends LitElement {
+  private readonly boxId = createThinkingBoxId();
+
   /** This slot's own segment number (0..rowCount, or rowCount for the tail). */
   @property({ type: Number }) seg = 0;
   /** Total row count of the card (the tail slot's segment number). */
@@ -50,13 +59,17 @@ export class ProcessThinkingBox extends LitElement {
     if (!placed.length) {
       return nothing;
     }
-    return html`${placed.map((item) => this.renderBox(item))}`;
+    return html`${placed.map((item, slot) => this.renderBox(item, slot))}`;
   }
 
-  private renderBox(item: ProcessThinkingSlotEpisode): TemplateResult {
+  private renderBox(item: ProcessThinkingSlotEpisode, slot: number): TemplateResult {
+    // Each light-DOM slot needs its own target, even when panes repeat the same episode.
+    const bodyId = `pinkie-thought-${this.boxId}-${slot}`;
     const { typing } = item;
     const index = typing.index;
     const open = typing.live || this.opened.has(index);
+    // Only hide the text: the scrolling body can itself have keyboard focus.
+    const hidden = open ? nothing : "true";
     const toggle = (): void => {
       const next = new Set(this.opened);
       if (next.has(index)) {
@@ -77,17 +90,14 @@ export class ProcessThinkingBox extends LitElement {
           class="pinkie-thinking__head"
           type="button"
           aria-expanded=${String(open)}
-          aria-controls=${`pinkie-thought-${typing.episodeKey.replace(/[^a-zA-Z0-9_-]/g, "_")}`}
+          aria-controls=${bodyId}
           @click=${toggle}
         >
           <span class="pinkie-thinking__chev">›</span>
           <span class="pinkie-thinking__label">${typing.label}</span>
         </button>
-        <div
-          class="pinkie-thinking__body"
-          id=${`pinkie-thought-${typing.episodeKey.replace(/[^a-zA-Z0-9_-]/g, "_")}`}
-        >
-          <div class="pinkie-thinking__text">${typing.visibleText}</div>
+        <div class="pinkie-thinking__body" id=${bodyId}>
+          <div class="pinkie-thinking__text" aria-hidden=${hidden}>${typing.visibleText}</div>
         </div>
       </div>
     `;

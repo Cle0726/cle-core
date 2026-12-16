@@ -311,6 +311,94 @@ describe("createChatViewport scroll anchors", () => {
 });
 
 describe("createChatViewport offscreen parking", () => {
+  it.each(["button", "input", "row"])(
+    "defers just the row with focus on the %s and rechecks it on exit",
+    async (kind) => {
+      const h = harness();
+      const row = h.row("focused");
+      const target = kind === "row" ? row : document.createElement(kind);
+      if (target === row) {
+        row.tabIndex = 0;
+      } else {
+        row.append(target);
+      }
+      const sibling = document.createElement("button");
+      row.append(sibling);
+      const other = h.row("other");
+      h.inner.append(row, other);
+      h.addRows(["one", "two", "three", "four"], 600);
+      start(h);
+      await h.flush();
+      const io = FakeIO.last!;
+      const observe = vi.spyOn(io, "observe");
+      const unobserve = vi.spyOn(io, "unobserve");
+      target.focus();
+      h.thread.scrollTop = 2100;
+      io.fire(row, false);
+      io.fire(other, false);
+      expect(document.activeElement).toBe(target);
+      expect(h.thread.scrollTop).toBe(2100);
+      expect(row.hasAttribute(OFFSCREEN_ATTR)).toBe(false);
+      expect(row.style.getPropertyValue("contain-intrinsic-block-size")).toBe("");
+      expect(other.hasAttribute(OFFSCREEN_ATTR)).toBe(true);
+      sibling.focus();
+      expect(observe).not.toHaveBeenCalled();
+      expect(unobserve).not.toHaveBeenCalled();
+      sibling.blur();
+      expect(unobserve).toHaveBeenCalledExactlyOnceWith(row);
+      expect(observe).toHaveBeenCalledExactlyOnceWith(row);
+      // The old offscreen observation cannot decide the row's current position.
+      expect(row.hasAttribute(OFFSCREEN_ATTR)).toBe(false);
+      io.fire(row, false);
+      expect(row.hasAttribute(OFFSCREEN_ATTR)).toBe(true);
+      expect(row.style.getPropertyValue("contain-intrinsic-block-size")).toBe("100px");
+      expect(h.thread.scrollTop).toBe(2100);
+    },
+  );
+
+  it("rechecks actual focus and cancels the deferral when the row comes back", async () => {
+    const h = harness();
+    const row = h.row("focused");
+    const field = document.createElement("input");
+    row.append(field);
+    h.inner.append(row);
+    start(h);
+    await h.flush();
+    const io = FakeIO.last!;
+    const observe = vi.spyOn(io, "observe");
+    field.focus();
+    io.fire(row, false);
+    field.blur();
+    field.focus();
+    io.fire(row, false);
+    expect(row.hasAttribute(OFFSCREEN_ATTR)).toBe(false);
+    io.fire(row, true);
+    field.blur();
+    expect(observe).toHaveBeenCalledExactlyOnceWith(row);
+    expect(row.hasAttribute(OFFSCREEN_ATTR)).toBe(false);
+  });
+
+  it("does not reobserve or park a focused row through a released controller", async () => {
+    const h = harness();
+    const row = h.row("focused");
+    row.tabIndex = 0;
+    h.inner.append(row);
+    const vp = start(h);
+    await h.flush();
+    const old = FakeIO.last!;
+    row.focus();
+    old.fire(row, false);
+    vp.release(h.pane);
+    vp.sync(h.pane);
+    await h.flush();
+    row.blur();
+    old.fire(row, false);
+    expect(old.observed.size).toBe(0);
+    expect(row.hasAttribute(OFFSCREEN_ATTR)).toBe(false);
+    FakeIO.last!.fire(row, false);
+    expect(row.hasAttribute(OFFSCREEN_ATTR)).toBe(true);
+  });
+
   it("parks rows outside the buffer with their measured height and wakes them back", () => {
     const h = harness();
     h.addRows(["a", "b", "c"], 120);

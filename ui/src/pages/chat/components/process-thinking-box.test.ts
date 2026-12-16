@@ -185,3 +185,78 @@ describe("laolao-process-thinking", () => {
     expect(host.querySelectorAll(".pinkie-thinking")).toHaveLength(2);
   });
 });
+
+describe("thinking-box accessibility", () => {
+  const boxes = (host: HTMLElement) => [...host.querySelectorAll<HTMLElement>(".pinkie-thinking")];
+
+  function readTargets(host: HTMLElement) {
+    const targets = boxes(host).map((box) => {
+      const head = box.querySelector<HTMLButtonElement>(".pinkie-thinking__head")!;
+      const body = box.querySelector<HTMLElement>(".pinkie-thinking__body")!;
+      expect(head.getAttribute("aria-controls")).toBe(body.id);
+      expect(document.getElementById(body.id)).toBe(body);
+      return body.id;
+    });
+    expect(new Set(targets).size).toBe(targets.length);
+    return targets;
+  }
+
+  it("keeps identical episodes in separate light-DOM instances local to their own heads", async () => {
+    const episodes = [episodeAt(0, { episodeKey: "fixture:pair#0" })];
+    const host = await mount(html`
+      <laolao-process-thinking .episodes=${episodes}></laolao-process-thinking>
+      <laolao-process-thinking .episodes=${episodes}></laolao-process-thinking>
+    `);
+    expect(readTargets(host)).toHaveLength(2);
+    expect(boxes(host).map((box) => box.dataset.pinkieEp)).toEqual([
+      "fixture:pair#0",
+      "fixture:pair#0",
+    ]);
+  });
+
+  it("keeps local ownership for repeated and punctuation-colliding keys across renders", async () => {
+    const episodes = ["unit:x", "unit_x", "unit:x"].map((episodeKey, index) =>
+      episodeAt(0, { episodeKey, index, visibleText: "sample " + index }),
+    );
+    const host = await mount(
+      html`<laolao-process-thinking .episodes=${episodes}></laolao-process-thinking>`,
+    );
+    const el = host.querySelector<ProcessThinkingBox>("laolao-process-thinking")!;
+    const ids = readTargets(host);
+    expect(ids).toHaveLength(3);
+    const head = el.querySelector<HTMLButtonElement>("button")!;
+    head.focus();
+    el.episodes = [...episodes];
+    await el.updateComplete;
+    expect(readTargets(host)).toEqual(ids);
+    expect(document.activeElement).toBe(head);
+    el.episodes = [episodes[2]!, episodeAt(0, { visibleText: "" }), episodes[0]!];
+    await el.updateComplete;
+    expect(readTargets(host)).toHaveLength(2);
+    expect(document.activeElement).toBe(head);
+    expect(
+      boxes(host).map((box) => box.querySelector(".pinkie-thinking__text")?.textContent),
+    ).toEqual(["sample 2", "sample 0"]);
+  });
+
+  it("hides only the folded text, not its scroll container, and exposes it again when open", async () => {
+    const episode = (live: boolean) => episodeAt(0, { live, visibleText: "sample" });
+    const host = await mount(
+      html`<laolao-process-thinking .episodes=${[episode(false)]}></laolao-process-thinking>`,
+    );
+    const el = host.querySelector<ProcessThinkingBox>("laolao-process-thinking")!;
+    const [id] = readTargets(host);
+    const head = el.querySelector<HTMLButtonElement>("button")!;
+    const body = el.querySelector<HTMLElement>(".pinkie-thinking__body")!;
+    for (const open of [false, true, false]) {
+      el.episodes = [episode(open)];
+      await el.updateComplete;
+      expect(readTargets(host)).toEqual([id]);
+      expect(head.getAttribute("aria-expanded")).toBe(String(open));
+      expect(body.closest('[aria-hidden="true"]')).toBeNull();
+      const text = body.querySelector(".pinkie-thinking__text")!;
+      expect(text.getAttribute("aria-hidden")).toBe(open ? null : "true");
+      expect(text.textContent).toBe("sample");
+    }
+  });
+});

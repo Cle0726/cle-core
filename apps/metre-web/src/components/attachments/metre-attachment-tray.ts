@@ -17,6 +17,7 @@ import { repeat } from "lit/directives/repeat.js";
 import {
   ATTACHMENT_KIND_LABEL,
   INITIAL_ATTACHMENT_MODEL,
+  type AttachmentEntry,
   type AttachmentModel,
 } from "../../state/attachment-state.js";
 
@@ -62,6 +63,10 @@ export class MetreAttachmentTray extends LitElement {
       white-space: nowrap;
       text-overflow: ellipsis;
     }
+    .detail {
+      flex: 0 0 auto;
+      white-space: nowrap;
+    }
     .remove {
       flex: 0 0 auto;
       display: inline-flex;
@@ -84,6 +89,17 @@ export class MetreAttachmentTray extends LitElement {
       outline: none;
     }
   `;
+
+  private detailFor(entry: AttachmentEntry): string {
+    const sameName = this.model.entries.filter((other) => other.displayName === entry.displayName);
+    if (sameName.length < 2) {
+      return "";
+    }
+    // Distinct raw filenames can also sanitize to the same display name and size.
+    const sameSize = sameName.filter((other) => other.file.size === entry.file.size);
+    const ordinal = sameSize.length > 1 ? ` · ${sameSize.indexOf(entry) + 1}/${sameSize.length}` : "";
+    return `${entry.file.size} B${ordinal}`;
+  }
 
   private handleRemoveClick(id: string): void {
     this.dispatchEvent(
@@ -126,20 +142,25 @@ export class MetreAttachmentTray extends LitElement {
         ${repeat(
           this.model.entries,
           (entry) => entry.file.id,
-          (entry) => html`
-            <span class="chip" role="listitem">
-              <span class="kind">${ATTACHMENT_KIND_LABEL[entry.kind]}</span>
-              <span class="name" title=${entry.displayName}>${entry.displayName}</span>
-              <button
-                type="button"
-                class="remove"
-                aria-label=${`移除附件 ${entry.displayName}`}
-                @click=${() => this.handleRemoveClick(entry.file.id)}
-              >
-                ×
-              </button>
-            </span>
-          `,
+          (entry) => {
+            const detail = this.detailFor(entry);
+            const label = detail ? `${entry.displayName}（${detail}）` : entry.displayName;
+            return html`
+              <span class="chip" role="listitem">
+                <span class="kind">${ATTACHMENT_KIND_LABEL[entry.kind]}</span>
+                <span class="name" title=${label}>${entry.displayName}</span>
+                ${detail ? html`<span class="detail">${detail}</span>` : nothing}
+                <button
+                  type="button"
+                  class="remove"
+                  aria-label=${`移除附件 ${label}`}
+                  @click=${() => this.handleRemoveClick(entry.file.id)}
+                >
+                  ×
+                </button>
+              </span>
+            `;
+          },
         )}
       </div>
     `;

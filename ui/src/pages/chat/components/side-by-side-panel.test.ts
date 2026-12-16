@@ -135,3 +135,91 @@ describe("SideBySidePanel", () => {
     expect(handlers.onDiscard).toHaveBeenCalledOnce();
   });
 });
+
+describe("SideBySidePanel side names", () => {
+  const { leftModel, rightModel, stop } = SIDE_BY_SIDE_COPY;
+
+  function checkSide(el: SideBySidePanel, side: "left" | "right", name: string) {
+    const column = el.querySelector<HTMLElement>(`article[data-side="${side}"]`)!;
+    expect(column.getAttribute("aria-label")).toBe(name);
+    for (const button of column.querySelectorAll("button")) {
+      expect(button.getAttribute("aria-label")).toBe(`${button.textContent?.trim()}，${name}`);
+    }
+    return column;
+  }
+
+  it.each(["default", "metre"] as const)("distinguishes equal model names in %s", async (mode) => {
+    const words = SIDE_BY_SIDE_WORDS[mode];
+    const modelNames = new Map([
+      ["p/a", "同名"],
+      ["p/b", "同名"],
+    ]);
+    const el = mount(baseView({ metre: mode === "metre", words, modelNames }), null);
+    await el.updateComplete;
+    for (const [side, label] of [
+      ["left", leftModel],
+      ["right", rightModel],
+    ] as const) {
+      const col = checkSide(el, side, `${label}：同名`);
+      expect(col.querySelector(".pinkie-sbs__stop")?.textContent?.trim()).toBe(stop);
+      const adopt = col.querySelector<HTMLButtonElement>(".pinkie-sbs__adopt")!;
+      expect(adopt.textContent?.trim()).toBe(words.adopt);
+      expect(adopt.disabled).toBe(true);
+    }
+    expect(el.querySelector('[role="region"]')?.getAttribute("aria-label")).toBe(
+      SIDE_BY_SIDE_COPY.title,
+    );
+    for (const selector of [".pinkie-sbs__stop-all", ".pinkie-sbs__discard"]) {
+      expect(el.querySelector(selector)?.hasAttribute("aria-label")).toBe(false);
+    }
+  });
+
+  it.each([undefined, "", "   ", "p/a"])(
+    "uses only the side when the display name is %j",
+    async (name) => {
+      const modelNames = name == null ? null : new Map([["p/a", name]]);
+      const el = mount(baseView({ modelNames }), null);
+      await el.updateComplete;
+      checkSide(el, "left", leftModel);
+      const right = checkSide(el, "right", rightModel);
+      expect(right.querySelector(".pinkie-sbs__model")?.textContent).toBe("p/b");
+    },
+  );
+
+  it("keeps unlabelled model slots distinct without inventing identifiers", async () => {
+    const el = mount(baseView({ view: { phase: "running" } }), null);
+    await el.updateComplete;
+    checkSide(el, "left", leftModel);
+    checkSide(el, "right", rightModel);
+  });
+
+  it("refreshes names in place without affecting another panel or keyboard focus", async () => {
+    const view = {
+      phase: "choosing",
+      models: ["p/a", "p/b"],
+      sides: { left: { status: "final" }, right: { status: "error" } },
+    };
+    const first = mount(baseView({ view }), null);
+    const second = mount(baseView({ view }), null);
+    await Promise.all([first.updateComplete, second.updateComplete]);
+    const button = first.querySelector<HTMLButtonElement>(".pinkie-sbs__adopt")!;
+    button.focus();
+    first.view = baseView({
+      view,
+      metre: true,
+      modelNames: new Map([["p/a", "新名称"]]),
+      words: SIDE_BY_SIDE_WORDS.metre,
+    });
+    await first.updateComplete;
+    const left = checkSide(first, "left", `${leftModel}：新名称`);
+    expect(left.querySelector(".pinkie-sbs__adopt")).toBe(button);
+    expect(button.textContent?.trim()).toBe(SIDE_BY_SIDE_WORDS.metre.adopt);
+    expect(button.disabled).toBe(false);
+    expect(document.activeElement).toBe(button);
+    expect(first.querySelector(".pinkie-sbs__stop")).toBeNull();
+    const right = checkSide(first, "right", rightModel);
+    expect(right.querySelector<HTMLButtonElement>(".pinkie-sbs__adopt")?.disabled).toBe(true);
+    checkSide(second, "left", leftModel);
+    checkSide(second, "right", rightModel);
+  });
+});
