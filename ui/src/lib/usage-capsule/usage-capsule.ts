@@ -503,6 +503,9 @@ export function createUsageCapsule(deps: UsageCapsuleDeps): UsageCapsuleHandle {
           ? deps.sidebar.gwRequest("pinkie.usage.get", {}, 5000).catch(() => null)
           : null,
       ]);
+      if (disposed) {
+        return;
+      }
       const liveRecord = liveRuntime as Record<string, unknown> | null;
       // A packaged macOS App cannot rewrite JSON inside its signed bundle.
       // Keep its build-time aggregate as a floor and merge newer live RPC
@@ -564,6 +567,9 @@ export function createUsageCapsule(deps: UsageCapsuleDeps): UsageCapsuleHandle {
           fetchJson(deps.fetch, "/laolao-quota.json"),
           deps.sidebar?.gwRequest ? deps.sidebar.gwRequest("sessions.list", { limit: 1000 }) : null,
         ]);
+        if (disposed) {
+          return;
+        }
         const summary = summarize(payload);
         const quotaNote = (quotaFile && (quotaFile.note as string)) || "";
         view = {
@@ -590,6 +596,9 @@ export function createUsageCapsule(deps: UsageCapsuleDeps): UsageCapsuleHandle {
       linkLatency = linkOnline ? Math.max(0, Math.round(clock() - startedAt)) : null;
       render();
     } catch {
+      if (disposed) {
+        return;
+      }
       linkOnline = false;
       linkLatency = null;
       updateRuntimeChip();
