@@ -1129,7 +1129,12 @@ export function mountVocabView(root: HTMLElement, ctx: VocabViewContext): VocabV
     file.type = "file";
     file.accept = ".txt,.csv,text/plain,text/csv";
     file.setAttribute("aria-label", "选择词表文件");
+    let readVersion = 0;
+    text.addEventListener("input", () => {
+      readVersion++;
+    });
     file.addEventListener("change", async () => {
+      const version = ++readVersion;
       const f = file.files?.[0];
       if (!f) {
         return;
@@ -1138,7 +1143,20 @@ export function mountVocabView(root: HTMLElement, ctx: VocabViewContext): VocabV
         toast("文件太大，最多 2MB");
         return;
       }
-      text.value = await f.text();
+      let contents: string;
+      try {
+        contents = await f.text();
+      } catch {
+        if (alive && version === readVersion && root.contains(d)) {
+          file.value = "";
+          toast("无法读取词表文件，请重新选择");
+        }
+        return;
+      }
+      if (!alive || version !== readVersion || !root.contains(d)) {
+        return;
+      }
+      text.value = contents;
       if (!name.value) {
         name.value = f.name.replace(/\.[^.]+$/, "");
       }

@@ -161,6 +161,7 @@ interface LspDiagnostic {
 }
 
 export interface PublishDiagnosticsParams {
+  version?: number;
   uri: string;
   diagnostics?: LspDiagnostic[];
 }
@@ -168,7 +169,7 @@ export interface PublishDiagnosticsParams {
 interface LspWorkspaceEdit {
   changes?: Record<string, Array<{ range: LspRange; newText: string }>>;
   documentChanges?: Array<{
-    textDocument?: { uri: string };
+    textDocument?: { uri: string; version?: number | null };
     edits: Array<{ range: LspRange; newText: string }>;
   }>;
 }
@@ -342,7 +343,7 @@ export function createLocalStore(storage: Storage | undefined, prefix = "pinkie.
   };
 }
 
-/** monaco language id → language server id understood by `pinkie.lsp.start`. */
+/** Monaco language ID → LSP textDocument languageId. */
 export const LSP_LANGUAGE_SERVERS: Record<string, string> = {
   python: "python",
   shell: "shellscript",
@@ -505,8 +506,8 @@ export function runCommandFor(path: string, tools: PathTools, manifest = ""): st
 
 export interface LspClientHandlers {
   onStarted(client: LspClient): void;
-  onApplyEdit(edit: unknown): void;
-  onDiagnostics(params: PublishDiagnosticsParams): void;
+  onApplyEdit(edit: unknown, client: LspClient): boolean;
+  onDiagnostics(params: PublishDiagnosticsParams, client: LspClient): void;
   onProgress(): void;
   onShowMessage(text: string): void;
 }
@@ -543,12 +544,36 @@ export class LspClient {
     this.root = root;
   }
 
+  private retired = false;
+
+  stop(exited = false): Promise<unknown> {
+    if (this.retired) {
+      return Promise.resolve();
+    }
+    this.retired = true;
+    this.state = "stopped";
+    for (const request of this.pending.values()) {
+      clearTimeout(request.timer);
+      request.reject(new Error("语言服务已停止"));
+    }
+    this.pending.clear();
+    return this.id && !exited
+      ? this.rpc("pinkie.lsp.stop", { id: this.id }).catch(() => {})
+      : Promise.resolve();
+  }
+
   async start(): Promise<boolean> {
     const result = await this.rpc<LspStartResult>(
       "pinkie.lsp.start",
       { language: this.language },
       20000,
     );
+    if (this.retired) {
+      if (result.available && result.id) {
+        await this.rpc("pinkie.lsp.stop", { id: result.id }).catch(() => {});
+      }
+      return false;
+    }
     if (!result.available) {
       this.state = "missing";
       this.reason = result.reason ?? "";
@@ -619,6 +644,9 @@ export class LspClient {
       },
       60000,
     );
+    if (this.retired) {
+      return false;
+    }
     this.caps = init?.capabilities ?? {};
     this.notify("initialized", {});
     this.state = "ready";
@@ -626,6 +654,9 @@ export class LspClient {
   }
 
   request<T = unknown>(method: string, params: unknown, timeout = 15000): Promise<T> {
+    if (this.retired) {
+      return Promise.reject(new Error("语言服务已停止"));
+    }
     const id = ++this.seq;
     return new Promise<T>((resolve, reject) => {
       const timer = setTimeout(() => {
@@ -690,15 +721,28 @@ export class LspClient {
         return;
       }
       if (method === "workspace/applyEdit") {
-        this.handlers.onApplyEdit((params as { edit?: unknown } | undefined)?.edit);
-        this.reply(message.id, { applied: true });
+        let applied = false;
+        try {
+          applied = this.handlers.onApplyEdit(
+            (params as { edit?: unknown } | undefined)?.edit,
+            this,
+          );
+        } catch {
+          // A malformed edit or a Monaco rejection must still receive a response.
+        }
+        this.reply(
+          message.id,
+          applied
+            ? { applied }
+            : { applied, failureReason: "无法应用修改，请检查文件是否打开、可写且版本一致。" },
+        );
         return;
       }
       this.reply(message.id, null);
       return;
     }
     if (method === "textDocument/publishDiagnostics") {
-      this.handlers.onDiagnostics(params as PublishDiagnosticsParams);
+      this.handlers.onDiagnostics(params as PublishDiagnosticsParams, this);
       return;
     }
     if (method === "$/progress") {
@@ -783,12 +827,31 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
   });
   const fileUri = (absolutePath: string): string => monaco.Uri.file(absolutePath).toString();
 
+  // The shell normalizes both relative and absolute paths to one leading
+  // slash. Use the tab's original path and avoid decoding Uri.path twice.
+  function tabPath(resource: Monaco.Uri) {
+    const tab = wb.state.tabs.find(
+      (item) =>
+        item.model &&
+        (item.model.uri === resource ||
+          (resource.scheme === "pinkie" && item.model.uri.path === resource.path)),
+    );
+    return tab?.path ?? (resource.path ?? "").replace(/^\//, "");
+  }
+
   function workbenchPath(uri: string): string {
     const absolute = monaco.Uri.parse(uri).fsPath ?? "";
     const root = wb.state.root.replace(/\/$/, "");
     return absolute.startsWith(root + "/") ? absolute.slice(root.length + 1) : absolute;
   }
   function modelUri(uri: string): Monaco.Uri {
+    // The shell accepts both absolute and project-relative tab paths.
+    const existing = wb.state.tabs.find(
+      (tab) => tab.model && !tab.model.isDisposed() && fileUri(wb.absolute(tab.path)) === uri,
+    );
+    if (existing?.model) {
+      return existing.model.uri;
+    }
     return monaco.Uri.from({
       scheme: "pinkie",
       path: "/" + workbenchPath(uri).replace(/^\/+/, ""),
@@ -801,56 +864,153 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
   const byId = new Map<string, LspClient>();
 
   interface OpenDocument {
+    model: Monaco.editor.ITextModel;
     client: LspClient;
     version: number;
     uri: string;
     timer?: ReturnType<typeof setTimeout>;
+    changes?: Disposable;
+    disposal?: Disposable;
   }
   // key: monaco model uri string → open LSP document
   const docs = new Map<string, OpenDocument>();
 
-  function applyWorkspaceEdit(editValue: unknown): void {
-    const edit = editValue as LspWorkspaceEdit | undefined;
-    const groups = new Map<Monaco.editor.ITextModel, Array<{ range: LspRange; newText: string }>>();
-    let skipped = 0;
-    const push = (uri: string, edits: Array<{ range: LspRange; newText: string }>): boolean => {
-      const model = monaco.editor.getModel(modelUri(uri));
-      if (!model) {
-        return false;
-      }
-      groups.set(model, [...(groups.get(model) ?? []), ...edits]);
-      return true;
-    };
-    for (const [uri, edits] of Object.entries(edit?.changes ?? {})) {
-      if (!push(uri, edits)) {
-        skipped++;
-      }
-    }
-    for (const change of edit?.documentChanges ?? []) {
-      if (change.textDocument && !push(change.textDocument.uri, change.edits)) {
-        skipped++;
-      }
-    }
-    for (const [model, edits] of groups) {
-      model.pushEditOperations(
-        [],
-        edits.map((e) => ({ range: toRange(e.range), text: e.newText })),
-        () => null,
-      );
-    }
-    if (skipped) {
-      wb.toast("还有 " + skipped + " 个没打开的文件需要同样修改，打开后再执行一次即可。");
-    }
-  }
+  const opening = new WeakMap<Monaco.editor.ITextModel, symbol>();
 
-  function publishDiagnosticsToModel(params: PublishDiagnosticsParams): void {
-    const path = workbenchPath(params.uri);
-    const model = monaco.editor.getModel(
-      monaco.Uri.from({ scheme: "pinkie", path: "/" + path.replace(/^\/+/, "") }),
-    );
-    if (!model) {
+  function closeDocument(key: string, model: Monaco.editor.ITextModel) {
+    opening.delete(model);
+    const doc = docs.get(key);
+    if (doc?.model !== model) {
       return;
     }
+    detachDocument(key);
+    doc.client.notify("textDocument/didClose", { textDocument: { uri: doc.uri } });
+  }
+
+  function detachDocument(key: string) {
+    const doc = docs.get(key);
+    if (!doc) {
+      return;
+    }
+    docs.delete(key);
+    clearTimeout(doc.timer);
+    doc.changes?.dispose();
+    doc.disposal?.dispose();
+  }
+
+  // Capture every potential target before awaiting a rename or code action.
+  // LSP versions track flushed changes; Monaco versions also include local typing.
+  function workspaceSnapshot() {
+    const targets = new Map<string, { model: Monaco.editor.ITextModel; current: () => boolean }>();
+    for (const tab of wb.state.tabs) {
+      const model = tab.model;
+      if (model && !model.isDisposed()) {
+        targets.set(fileUri(wb.absolute(tab.path)), { model, current: modelGuard(model, tab) });
+      }
+    }
+    return targets;
+  }
+
+  function prepareWorkspaceEdit(
+    edit: LspWorkspaceEdit,
+    targets: ReturnType<typeof workspaceSnapshot>,
+  ) {
+    if (!edit || (!edit.changes && !edit.documentChanges)) {
+      return null;
+    }
+    const groups = new Map<Monaco.editor.ITextModel, Monaco.languages.IWorkspaceTextEdit[]>();
+    const ranges = new Map<Monaco.editor.ITextModel, LspRange[]>();
+    const compare = (a: LspPosition, b: LspPosition) =>
+      a.line - b.line || a.character - b.character;
+    const add = (
+      uri: string,
+      list: Array<{ range: LspRange; newText: string }>,
+      version?: number | null,
+    ) => {
+      const target = targets.get(uri);
+      if (!target?.current() || !Array.isArray(list)) {
+        return false;
+      }
+      const { model } = target;
+      const doc = docs.get(model.uri.toString());
+      if (doc?.timer || (version != null && (doc?.model !== model || doc.version !== version))) {
+        return false;
+      }
+      const valid = (p: LspPosition) =>
+        Number.isInteger(p.line) &&
+        p.line >= 0 &&
+        p.line < model.getLineCount() &&
+        Number.isInteger(p.character) &&
+        p.character >= 0 &&
+        p.character < model.getLineMaxColumn(p.line + 1);
+      const group = groups.get(model) ?? [];
+      const spans = ranges.get(model) ?? [];
+      for (const { range, newText } of list) {
+        if (
+          typeof newText !== "string" ||
+          !valid(range.start) ||
+          !valid(range.end) ||
+          compare(range.end, range.start) < 0
+        ) {
+          return false;
+        }
+        spans.push(range);
+        group.push({
+          resource: model.uri,
+          versionId: model.getVersionId(),
+          textEdit: { range: toRange(range), text: newText },
+        });
+      }
+      groups.set(model, group);
+      ranges.set(model, spans);
+      return true;
+    };
+    for (const [uri, list] of Object.entries(edit.changes ?? {})) {
+      if (!add(uri, list)) {
+        return null;
+      }
+    }
+    for (const change of edit.documentChanges ?? []) {
+      const id = change.textDocument;
+      if (!id || !add(id.uri, change.edits, id.version)) {
+        return null;
+      }
+    }
+    // Validate overlap without changing the order of same-position insertions.
+    for (const spans of ranges.values()) {
+      spans.sort((a, b) => compare(a.start, b.start) || compare(a.end, b.end));
+      if (spans.some((span, i) => i > 0 && compare(span.start, spans[i - 1].end) < 0)) {
+        return null;
+      }
+    }
+    return groups;
+  }
+
+  function providerEdits(source: OpenDocument) {
+    const targets = workspaceSnapshot();
+    return (edit: LspWorkspaceEdit) => {
+      if (docs.get(source.model.uri.toString()) !== source || !targets.get(source.uri)?.current()) {
+        return null;
+      }
+      const groups = prepareWorkspaceEdit(edit, targets);
+      return groups ? [...groups.values()].flat() : null;
+    };
+  }
+
+  function publishDiagnosticsToModel(params: PublishDiagnosticsParams, client: LspClient): void {
+    const doc = docs.get(modelUri(params.uri).toString());
+    if (
+      !doc ||
+      doc.client !== client ||
+      doc.uri !== params.uri ||
+      client.root !== wb.state.root ||
+      doc.model.isDisposed() ||
+      doc.timer ||
+      (params.version != null && params.version !== doc.version)
+    ) {
+      return;
+    }
+    const { model } = doc;
     monaco.editor.setModelMarkers(
       model,
       "lsp",
@@ -879,12 +1039,24 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
     onStarted(client) {
       byId.set(client.id, client);
     },
-    onApplyEdit(edit) {
-      applyWorkspaceEdit(edit);
+    onApplyEdit(edit, client) {
+      if (!mounted || wb.state.root !== client.root || byId.get(client.id) !== client) {
+        return false;
+      }
+      const groups = prepareWorkspaceEdit(edit as LspWorkspaceEdit, workspaceSnapshot());
+      if (!groups) {
+        return false;
+      }
+      for (const [model, edits] of groups) {
+        model.pushEditOperations(
+          [],
+          edits.map((e) => e.textEdit),
+          () => null,
+        );
+      }
+      return true;
     },
-    onDiagnostics(params) {
-      publishDiagnosticsToModel(params);
-    },
+    onDiagnostics: publishDiagnosticsToModel,
     onProgress() {
       wb.renderStatus();
     },
@@ -893,9 +1065,15 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
     },
   };
 
+  // The gateway keys servers by language family. Document language IDs are
+  // separate: clangd serves three languages and Bash expects "shellscript".
+  function serverLanguage(language: string) {
+    return language === "cpp" || language === "objective-c" ? "c" : language;
+  }
+
   async function clientFor(language: string): Promise<LspClient | null> {
-    const lsp = LSP_LANGUAGE_SERVERS[language];
-    if (!lsp || !wb.state.root) {
+    const lsp = serverLanguage(language);
+    if (!LSP_LANGUAGE_SERVERS[language] || !wb.state.root) {
       return null;
     }
     const key = wb.state.root + "\0" + lsp;
@@ -907,11 +1085,18 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
       created.ready = created
         .start()
         .catch((error: Error) => {
+          if (created.state === "stopped") {
+            return false;
+          }
           created.state = "error";
           created.reason = error.message;
           return false;
         })
-        .finally(() => wb.renderStatus());
+        .finally(() => {
+          if (mounted && clients.get(key) === created) {
+            wb.renderStatus();
+          }
+        });
       wb.renderStatus();
     }
     return (await client.ready) ? client : null;
@@ -919,7 +1104,7 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
 
   function flush(model: Monaco.editor.ITextModel): OpenDocument | null {
     const doc = docs.get(model.uri.toString());
-    if (!doc) {
+    if (doc?.model !== model) {
       return null;
     }
     if (doc.timer) {
@@ -941,15 +1126,12 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
     }
     const key = model.uri.toString();
     if (type === "close") {
-      const doc = docs.get(key);
-      if (doc) {
-        docs.delete(key);
-        doc.client.notify("textDocument/didClose", { textDocument: { uri: doc.uri } });
-      }
+      closeDocument(key, model);
       return;
     }
     if (type === "save") {
-      const doc = docs.get(key);
+      // The server must see all edits before it runs its save hooks.
+      const doc = flush(model);
       if (doc) {
         doc.client.notify("textDocument/didSave", {
           textDocument: { uri: doc.uri },
@@ -958,34 +1140,47 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
       }
       return;
     }
-    const client = await clientFor(model.getLanguageId());
-    if (!client || model.isDisposed()) {
+    const token = Symbol();
+    opening.set(model, token);
+    const language = model.getLanguageId();
+    const client = await clientFor(language);
+    if (opening.get(model) !== token) {
       return;
     }
-    const doc: OpenDocument = { client, version: 1, uri: fileUri(absolute ?? "") };
+    opening.delete(model);
+    if (
+      !mounted ||
+      !client ||
+      model.isDisposed() ||
+      docs.has(key) ||
+      model.getLanguageId() !== language ||
+      clients.get(wb.state.root + "\0" + serverLanguage(language)) !== client
+    ) {
+      return;
+    }
+    const doc: OpenDocument = { model, client, version: 1, uri: fileUri(absolute ?? "") };
     docs.set(key, doc);
     client.notify("textDocument/didOpen", {
       textDocument: {
         uri: doc.uri,
-        languageId: client.language,
+        languageId: LSP_LANGUAGE_SERVERS[language],
         version: 1,
         text: model.getValue(),
       },
     });
-    model.onDidChangeContent(() => {
+    doc.changes = model.onDidChangeContent(() => {
       clearTimeout(doc.timer);
       doc.timer = setTimeout(() => {
         if (docs.get(key) !== doc || model.isDisposed()) {
           return;
         }
-        doc.version++;
-        doc.client.notify("textDocument/didChange", {
-          textDocument: { uri: doc.uri, version: doc.version },
-          contentChanges: [{ text: model.getValue() }],
-        });
+        flush(model);
       }, 160);
     });
-    model.onWillDispose?.(() => monaco.editor.setModelMarkers(model, "lsp", []));
+    doc.disposal = model.onWillDispose?.(() => {
+      monaco.editor.setModelMarkers(model, "lsp", []);
+      closeDocument(key, model);
+    });
   }
 
   function dispatchModelEvent(detail: ModelEventDetail): void {
@@ -1339,6 +1534,10 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
           if (!doc || !doc.client.caps.documentFormattingProvider) {
             return [];
           }
+          const current = modelGuard(model);
+          if (!current()) {
+            return [];
+          }
           try {
             const r = await doc.client.request<Array<{ range: LspRange; newText: string }>>(
               "textDocument/formatting",
@@ -1348,6 +1547,9 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
               },
               20000,
             );
+            if (!current() || docs.get(model.uri.toString()) !== doc) {
+              return [];
+            }
             return (r ?? []).map((e) => ({ range: toRange(e.range), text: e.newText }));
           } catch (error) {
             wb.toast("格式化失败：" + (error as Error).message);
@@ -1364,50 +1566,21 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
           if (!doc) {
             return null;
           }
+          const prepare = providerEdits(doc);
           const r = await doc.client.request<LspWorkspaceEdit>(
             "textDocument/rename",
             { textDocument: { uri: doc.uri }, position: toPos(position), newName },
             20000,
           );
-          const edits: Monaco.languages.IWorkspaceTextEdit[] = [];
-          for (const [uri, list] of Object.entries(r?.changes ?? {})) {
-            for (const e of list) {
-              edits.push({
-                resource: modelUri(uri),
-                textEdit: { range: toRange(e.range), text: e.newText },
-                versionId: undefined,
-              });
-            }
+          if (!r) {
+            return null;
           }
-          for (const c of r?.documentChanges ?? []) {
-            if (c.textDocument) {
-              for (const e of c.edits) {
-                edits.push({
-                  resource: modelUri(c.textDocument.uri),
-                  textEdit: { range: toRange(e.range), text: e.newText },
-                  versionId: undefined,
-                });
-              }
-            }
+          const edits = prepare(r);
+          if (!edits) {
+            wb.toast("无法重命名，请确认相关文件均已打开、可写且没有新的修改。");
+            return null;
           }
-          const missing = new Set(
-            edits
-              .filter((e) => !monaco.editor.getModel(e.resource))
-              .map((e) => e.resource.path ?? ""),
-          );
-          if (missing.size) {
-            wb.toast(
-              "重命名还涉及 " +
-                missing.size +
-                " 个没打开的文件：" +
-                [...missing]
-                  .slice(0, 3)
-                  .map((p) => p.split("/").pop())
-                  .join("、") +
-                "，打开后再重命名一次。",
-            );
-          }
-          return { edits: edits.filter((e) => monaco.editor.getModel(e.resource)) };
+          return { edits };
         },
       }),
     );
@@ -1420,6 +1593,7 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
             return { actions: [], dispose() {} };
           }
           try {
+            const prepare = providerEdits(doc);
             const diagnostics = context.markers
               .filter((m) => m.owner === "lsp")
               .map((m) => ({
@@ -1458,34 +1632,19 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
               },
               context: { diagnostics },
             });
-            const actions = (r ?? [])
-              .filter((a) => a.edit)
-              .map((a) => ({
-                title: a.title,
-                kind: a.kind,
-                isPreferred: a.isPreferred,
-                edit: {
-                  edits: [
-                    ...Object.entries(a.edit?.changes ?? {}).flatMap(([uri, list]) =>
-                      list.map((e) => ({
-                        resource: modelUri(uri),
-                        textEdit: { range: toRange(e.range), text: e.newText },
-                        versionId: undefined,
-                      })),
-                    ),
-                    ...(a.edit?.documentChanges ?? [])
-                      .filter((c) => c.textDocument)
-                      .flatMap((c) =>
-                        c.edits.map((e) => ({
-                          resource: modelUri(c.textDocument!.uri),
-                          textEdit: { range: toRange(e.range), text: e.newText },
-                          versionId: undefined,
-                        })),
-                      ),
-                  ],
-                },
-              }));
-            return { actions: actions as Monaco.languages.CodeAction[], dispose() {} };
+            const actions: Monaco.languages.CodeAction[] = [];
+            for (const action of r ?? []) {
+              const edits = action.edit && prepare(action.edit);
+              if (edits?.length) {
+                actions.push({
+                  title: action.title,
+                  kind: action.kind,
+                  isPreferred: action.isPreferred,
+                  edit: { edits },
+                });
+              }
+            }
+            return { actions, dispose() {} };
           } catch {
             return { actions: [], dispose() {} };
           }
@@ -1496,20 +1655,25 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
 
   /* ── status bar: current file's language-server state, click to restart ── */
 
+  function retireClient(client: LspClient, exited = false) {
+    if (byId.get(client.id) === client) {
+      byId.delete(client.id);
+    }
+    for (const [uri, doc] of docs) {
+      if (doc.client === client) {
+        detachDocument(uri);
+      }
+    }
+    return client.stop(exited);
+  }
+
   function reconnect(onlyMissing: boolean): void {
     for (const [key, client] of clients) {
       if (onlyMissing && !["missing", "error", "stopped"].includes(client.state)) {
         continue;
       }
-      if (client.id) {
-        void wb.rpc("pinkie.lsp.stop", { id: client.id }).catch(() => {});
-      }
       clients.delete(key);
-      for (const [uri, doc] of docs) {
-        if (doc.client === client) {
-          docs.delete(uri);
-        }
-      }
+      void retireClient(client);
     }
     for (const t of wb.state.tabs) {
       if (
@@ -1525,11 +1689,18 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
 
   function renderLspStatus(tab?: WorkbenchTab): HTMLElement | null {
     const lang = tab?.model?.getLanguageId?.();
-    const lsp = lang ? LSP_LANGUAGE_SERVERS[lang] : undefined;
-    if (!lsp) {
+    if (!lang || !LSP_LANGUAGE_SERVERS[lang]) {
       return null;
     }
-    const client = clients.get(wb.state.root + "\0" + lsp);
+    const lsp = serverLanguage(lang);
+    const { root, key } = wb.state;
+    const clientKey = root + "\0" + lsp;
+    const client = clients.get(clientKey);
+    const current = () =>
+      mounted &&
+      wb.state.root === root &&
+      wb.state.key === key &&
+      clients.get(clientKey) === client;
     const b = el("button", "pk-wb-status__item");
     b.type = "button";
     const busy = !client || client.state === "starting" || Boolean(client.progress);
@@ -1568,22 +1739,26 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
         ? (client.reason || "") + " 点击去扩展市场安装"
         : client?.reason || "语言服务：补全、跳转、报错。点击重启";
     b.addEventListener("click", () => {
+      if (!current() || client?.state === "starting" || client?.state === "stopped") {
+        return;
+      }
       if (client?.state === "missing") {
         wb.showExtension(EXTENSION_MARKET_NAME_FOR_LANGUAGE[lang as string] || (lang as string));
         return;
       }
       void (async () => {
-        if (client?.id) {
-          await wb.rpc("pinkie.lsp.stop", { id: client.id }).catch(() => {});
-        }
-        clients.delete(wb.state.root + "\0" + lsp);
-        for (const [uri, doc] of docs) {
-          if (doc.client === client) {
-            docs.delete(uri);
+        if (client) {
+          await retireClient(client);
+          if (clients.get(clientKey) !== client) {
+            return;
+          }
+          clients.delete(clientKey);
+          if (!mounted || wb.state.root !== root || wb.state.key !== key) {
+            return;
           }
         }
         for (const t of wb.state.tabs) {
-          if (t.model && LSP_LANGUAGE_SERVERS[t.model.getLanguageId()] === lsp) {
+          if (t.model && serverLanguage(t.model.getLanguageId()) === lsp) {
             resyncTab(t);
           }
         }
@@ -1597,20 +1772,45 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
   const formatProviders = new Map<string, Disposable>();
   let formatOnSave = store.get<boolean>("formatOnSave", false);
 
+  // Async editor operations may finish after the tab has been replaced or edited.
+  function modelGuard(
+    model: Monaco.editor.ITextModel,
+    tab = wb.state.tabs.find((item) => item.model === model),
+  ) {
+    const { root, key } = wb.state;
+    const path = tab?.path;
+    const language = model.getLanguageId();
+    const version = model.getVersionId();
+    return () =>
+      mounted &&
+      wb.state.root === root &&
+      wb.state.key === key &&
+      tab?.model === model &&
+      tab.path === path &&
+      wb.state.tabs.includes(tab) &&
+      !tab.readOnly &&
+      !model.isDisposed() &&
+      model.getLanguageId() === language &&
+      model.getVersionId() === version &&
+      !(wb.editor?.getModel() === model && wb.editor.getRawOptions().readOnly);
+  }
+
   async function formatModel(model: Monaco.editor.ITextModel): Promise<{ text: string } | null> {
     const r = await wb.rpc<{ unavailable?: boolean; text: string }>(
       "pinkie.fs.format",
       {
-        path: decodeURIComponent((model.uri.path ?? "").slice(1)),
+        path: tabPath(model.uri),
         language: model.getLanguageId(),
         content: model.getValue(),
       },
       25000,
     );
-    return r.unavailable ? null : r;
+    return r.unavailable || typeof r.text !== "string" ? null : r;
   }
 
+  let formatterRevision = 0;
   async function refreshFormatters(): Promise<void> {
+    const revision = ++formatterRevision;
     let map: Record<string, string>;
     try {
       map =
@@ -1619,8 +1819,11 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
     } catch {
       return;
     }
+    if (!mounted || revision !== formatterRevision) {
+      return;
+    }
     for (const [lang, disposable] of formatProviders) {
-      if (!map[lang]) {
+      if (!map[lang] || map[lang] !== wb.formatters?.[lang]) {
         disposable.dispose();
         formatProviders.delete(lang);
       }
@@ -1634,9 +1837,18 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
         monaco.languages.registerDocumentFormattingEditProvider(lang, {
           displayName: name,
           async provideDocumentFormattingEdits(model) {
+            const current = modelGuard(model);
+            if (!current()) {
+              return [];
+            }
             try {
               const r = await formatModel(model);
-              if (!r || r.text === model.getValue()) {
+              if (
+                !r ||
+                !current() ||
+                wb.formatters?.[lang] !== name ||
+                r.text === model.getValue()
+              ) {
                 return [];
               }
               return [{ range: model.getFullModelRange(), text: r.text }];
@@ -1655,14 +1867,26 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
     if (!formatOnSave || !tab.model || !wb.formatters?.[tab.model.getLanguageId()]) {
       return;
     }
+    const model = tab.model;
+    const current = modelGuard(model, tab);
+    if (!current()) {
+      return;
+    }
+    const formatter = wb.formatters[model.getLanguageId()];
     try {
-      const r = await formatModel(tab.model);
-      if (r && r.text !== tab.model.getValue()) {
+      const r = await formatModel(model);
+      if (
+        r &&
+        formatOnSave &&
+        current() &&
+        formatter === wb.formatters?.[model.getLanguageId()] &&
+        r.text !== model.getValue()
+      ) {
         const editor = wb.editor;
-        const view = editor?.getModel() === tab.model ? editor.saveViewState() : null;
-        tab.model.pushEditOperations(
+        const view = editor?.getModel() === model ? editor.saveViewState() : null;
+        model.pushEditOperations(
           [],
-          [{ range: tab.model.getFullModelRange(), text: r.text }],
+          [{ range: model.getFullModelRange(), text: r.text }],
           () => null,
         );
         if (view) {
@@ -1685,24 +1909,60 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
   let aiOn = store.get<boolean>("aiComplete", true);
   let aiSeq = 0;
   let aiBusy = 0;
+  let cancelDelay: (() => void) | undefined;
+  function invalidateSuggestions() {
+    aiSeq++;
+    cancelDelay?.();
+    aiBusy = 0;
+  }
   let lastAi = "";
 
   function registerAiInlineCompletions(): void {
     toDispose.push(
       monaco.languages.registerInlineCompletionsProvider("*", {
         async provideInlineCompletions(model, position, context, token) {
-          if (!aiOn || model.uri.scheme !== "pinkie") {
+          if (
+            !mounted ||
+            !aiOn ||
+            token.isCancellationRequested ||
+            model.uri.scheme !== "pinkie" ||
+            model.isDisposed()
+          ) {
+            return { items: [] };
+          }
+          const editor = wb.editor;
+          const tab = wb.state.tabs.find((t) => t.model === model);
+          if (!editor || !tab || wb.state.active !== tab.path || editor.getModel() !== model) {
+            return { items: [] };
+          }
+          const writable = modelGuard(model, tab);
+          if (!writable()) {
             return { items: [] };
           }
           const seq = ++aiSeq;
+          cancelDelay?.();
+          const current = () =>
+            seq === aiSeq &&
+            aiOn &&
+            !token.isCancellationRequested &&
+            writable() &&
+            wb.state.active === tab.path &&
+            wb.editor === editor &&
+            editor.getModel() === model;
           // Automatic trigger: wait a beat so continuous typing doesn't fire a request per keystroke.
           if (context.triggerKind === 0) {
             await new Promise<void>((resolve) => {
-              setTimeout(resolve, 700);
+              const finish = () => {
+                cancelDelay = undefined;
+                clearTimeout(timer);
+                resolve();
+              };
+              const timer = setTimeout(finish, 700);
+              cancelDelay = finish;
             });
-            if (token.isCancellationRequested || seq !== aiSeq) {
-              return { items: [] };
-            }
+          }
+          if (!current()) {
+            return { items: [] };
           }
           const line = model.getLineContent(position.lineNumber);
           const after = line.slice(position.column - 1);
@@ -1722,25 +1982,25 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
             endLineNumber: Math.min(full.endLineNumber, position.lineNumber + 40),
             endColumn: 10000,
           });
-          aiBusy++;
+          aiBusy = seq;
           wb.renderStatus();
           try {
             const r = await wb.rpc<{ text?: string; model?: string; fallback?: boolean }>(
               "pinkie.ai.complete",
               {
-                path: decodeURIComponent((model.uri.path ?? "").slice(1)),
+                path: tabPath(model.uri),
                 language: model.getLanguageId(),
                 prefix,
                 suffix,
               },
               12000,
             );
+            if (!current() || !r.text?.trim()) {
+              return { items: [] };
+            }
             lastAi =
               (r.model ?? "").split("/").pop() +
               (r.fallback ? "（前面的模型没回应，已自动换）" : "");
-            if (token.isCancellationRequested || !r.text?.trim()) {
-              return { items: [] };
-            }
             return {
               items: [
                 {
@@ -1757,8 +2017,12 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
           } catch {
             return { items: [] };
           } finally {
-            aiBusy--;
-            wb.renderStatus();
+            if (aiBusy === seq) {
+              aiBusy = 0;
+              if (mounted) {
+                wb.renderStatus();
+              }
+            }
           }
         },
         freeInlineCompletions() {},
@@ -1789,7 +2053,11 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
             label: aiOn ? "关闭 AI 行内补全" : "打开 AI 行内补全",
             icon: aiOn ? "circle-slash" : "sparkle",
             run: () => {
+              if (!mounted) {
+                return;
+              }
               aiOn = !aiOn;
+              invalidateSuggestions();
               store.set("aiComplete", aiOn);
               wb.renderStatus();
             },
@@ -2226,6 +2494,25 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
       return;
     }
     editWidget?.dispose?.();
+    const { root, key, active } = wb.state;
+    const tab = wb.state.tabs.find((item) => item.path === active);
+    const current = (revision: number) =>
+      mounted &&
+      wb.editor === editor &&
+      wb.state.root === root &&
+      wb.state.key === key &&
+      wb.state.active === active &&
+      tab?.model === model &&
+      wb.state.tabs.includes(tab) &&
+      !tab.readOnly &&
+      !model.isDisposed() &&
+      editor.getModel() === model &&
+      !editor.getRawOptions().readOnly &&
+      model.getVersionId() === revision;
+    const version = model.getVersionId();
+    if (!current(version)) {
+      return;
+    }
     let sel = editor.getSelection();
     if (!sel) {
       return;
@@ -2258,23 +2545,38 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
         ],
       }),
     };
-    (widget as Monaco.editor.IContentWidget & Disposable).dispose = () => {
-      editor.removeContentWidget(widget);
-      editWidget = null;
-    };
-    editWidget = widget;
-    editor.addContentWidget(widget);
     const deco = editor.createDecorationsCollection([
       { range: selection, options: { className: "pk-wb-iedit-range", isWholeLine: false } },
     ]);
-    const close = () => {
+    const release = () => {
+      if (editWidget !== widget) {
+        return;
+      }
+      editWidget = null;
+      clearTimeout(focusTimer);
+      subscription.dispose();
       deco.clear();
-      (widget as Monaco.editor.IContentWidget & Disposable).dispose();
+      editor.removeContentWidget(widget);
+    };
+    const subscription = editor.onDidChangeModel(release);
+    const focusTimer = setTimeout(() => input.focus(), 30);
+    widget.dispose = release;
+    editWidget = widget;
+    editor.addContentWidget(widget);
+    const close = () => {
+      if (editWidget !== widget) {
+        return;
+      }
+      release();
       editor.focus();
     };
     const run = async () => {
       const instruction = input.value.trim();
-      if (!instruction) {
+      if (!instruction || input.disabled || editWidget !== widget) {
+        return;
+      }
+      if (!current(version)) {
+        release();
         return;
       }
       node.classList.add("is-busy");
@@ -2284,7 +2586,7 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
         const r = await wb.rpc<{ text: string }>(
           "pinkie.ai.edit",
           {
-            path: decodeURIComponent((model.uri.path ?? "").slice(1)),
+            path: tabPath(model.uri),
             language: model.getLanguageId(),
             instruction,
             code: model.getValueInRange(selection),
@@ -2303,12 +2605,26 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
           },
           70000,
         );
-        close();
+        if (editWidget !== widget || !current(version)) {
+          release();
+          return;
+        }
+        if (typeof r?.text !== "string") {
+          throw new Error("没有收到修改内容");
+        }
+        release();
         editor.pushUndoStop();
-        editor.executeEdits("pinkie.inlineEdit", [
-          { range: selection, text: r.text, forceMoveMarkers: true },
-        ]);
+        if (
+          !editor.executeEdits("pinkie.inlineEdit", [
+            { range: selection, text: r.text, forceMoveMarkers: true },
+          ])
+        ) {
+          wb.toast("未能应用行内修改");
+          return;
+        }
+        const applied = model.getVersionId();
         editor.pushUndoStop();
+        editor.focus();
         const lines = r.text.split("\n");
         const end = {
           lineNumber: selection.startLineNumber + lines.length - 1,
@@ -2327,11 +2643,18 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
         wb.toast("碧琪改好了", {
           label: "撤销",
           run: () => {
-            editor.focus();
+            if (applied === version || !current(applied)) {
+              return;
+            }
             editor.trigger("pinkie", "undo", {});
+            editor.focus();
           },
         });
       } catch (error) {
+        if (editWidget !== widget || !current(version)) {
+          release();
+          return;
+        }
         node.classList.remove("is-busy");
         input.disabled = false;
         go.disabled = false;
@@ -2351,7 +2674,6 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
       }
     });
     go.addEventListener("click", () => void run());
-    setTimeout(() => input.focus(), 30);
   }
 
   /* ── ▶ run current file ── */
@@ -2622,6 +2944,13 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
       return;
     }
     wiredEditors.add(editor);
+    toDispose.push(
+      editor.onDidChangeModel?.(() => {
+        if (wb.editor === editor) {
+          invalidateSuggestions();
+        }
+      }),
+    );
     editor.updateOptions({
       inlineSuggest: { enabled: true, showToolbar: "onHover" },
       quickSuggestions: { other: true, comments: false, strings: true },
@@ -2691,7 +3020,7 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
           if (resource.scheme !== "pinkie") {
             return false;
           }
-          const path = decodeURIComponent((resource.path ?? "").replace(/^\//, ""));
+          const path = tabPath(resource);
           const sel = selectionOrPosition as
             | {
                 startLineNumber?: number;
@@ -2712,11 +3041,6 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
     wb.extraStatus.set("ai", renderAiStatus);
     wb.tabActions.set("run", renderRunAction);
 
-    // Files already open (tabs restored before this module loaded) get synced once.
-    for (const t of wb.state.tabs) {
-      resyncTab(t);
-    }
-
     addWindowListener("pinkie:gateway-event", (event) => {
       const detail = (event as CustomEvent<GatewayEventDetail>).detail;
       if (detail?.event === "plugin.pinkie.lsp.message") {
@@ -2726,14 +3050,11 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
           return;
         }
         if (payload?.exited) {
-          client.state = "stopped";
-          byId.delete(client.id);
-          clients.delete(client.root + "\0" + client.language);
-          for (const [uri, doc] of docs) {
-            if (doc.client === client) {
-              docs.delete(uri);
-            }
+          const key = client.root + "\0" + client.language;
+          if (clients.get(key) === client) {
+            clients.delete(key);
           }
+          void retireClient(client, true);
           wb.renderStatus();
           return;
         }
@@ -2755,6 +3076,11 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
         manifestCache.clear();
       }
     });
+
+    // Files already open (tabs restored before this module loaded) get synced once.
+    for (const t of wb.state.tabs) {
+      resyncTab(t);
+    }
 
     addWindowListener("pinkie:wb-ext-changed", () => {
       reconnect(true);
@@ -2805,6 +3131,8 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
       return;
     }
     mounted = false;
+    invalidateSuggestions();
+    formatterRevision++;
 
     if (wireInterval) {
       clearInterval(wireInterval);
@@ -2838,17 +3166,17 @@ export function createCodeEditorFeature(deps: CodeEditorDeps): CodeEditorFeature
     formatProviders.clear();
     registeredLanguages.clear();
 
-    editWidget = null;
+    editWidget?.dispose?.();
     closeRunPicker?.();
 
     for (const client of clients.values()) {
-      if (client.id) {
-        void wb.rpc("pinkie.lsp.stop", { id: client.id }).catch(() => {});
-      }
+      void retireClient(client);
     }
     clients.clear();
     byId.clear();
-    docs.clear();
+    for (const key of docs.keys()) {
+      detachDocument(key);
+    }
     manifestCache.clear();
 
     wb.extraStatus.delete("lsp");
