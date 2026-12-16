@@ -52,6 +52,7 @@ export class MetreOfflineBanner extends LitElement {
     }
     .banner {
       display: flex;
+      flex-wrap: wrap;
       align-items: center;
       gap: 12px;
       box-sizing: border-box;
@@ -78,7 +79,7 @@ export class MetreOfflineBanner extends LitElement {
       background: var(--metre-accent);
     }
     .message {
-      flex: 1;
+      flex: 1 0 auto;
       color: var(--metre-text);
     }
     .countdown {
@@ -86,6 +87,9 @@ export class MetreOfflineBanner extends LitElement {
       font-size: 0.9em;
     }
     .retry-button {
+      font: inherit;
+      white-space: nowrap;
+      margin-inline-start: auto;
       border: 1px solid var(--metre-line);
       background: var(--metre-card);
       color: var(--metre-text);
@@ -121,10 +125,11 @@ export class MetreOfflineBanner extends LitElement {
     }
     .voice-part {
       font-size: 0.85em;
+      overflow-wrap: anywhere;
       color: var(--metre-muted);
       background: var(--metre-card);
       border: 1px solid var(--metre-line);
-      border-radius: 999px;
+      border-radius: 1em;
       padding: 2px 8px;
     }
     .voice-part[data-was-playing="true"] {

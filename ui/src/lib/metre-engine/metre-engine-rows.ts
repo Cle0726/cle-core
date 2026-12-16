@@ -46,6 +46,19 @@ const DECISION_WORD: Record<string, string> = {
   cancel: "取消这一步",
 };
 
+// The stage copies this cache key to data-sig. Keep it bounded and avoid
+// embedding the body in markup, especially when the detail is collapsed.
+function bodyKey(text = ""): string {
+  let a = 2166136261;
+  let b = 5381;
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    a = Math.imul(a ^ code, 16777619);
+    b = Math.imul(b, 33) ^ code;
+  }
+  return `${text.length}:${a >>> 0}:${b >>> 0}`;
+}
+
 /** What a row's look depends on: a row is redrawn only when this changes. */
 export function sigOf(item: StageItem, ctx: Pick<RowContext, "open" | "think">): string {
   return JSON.stringify([
@@ -53,7 +66,12 @@ export function sigOf(item: StageItem, ctx: Pick<RowContext, "open" | "think">):
     item.status,
     item.open,
     item.streaming,
-    (item.text || item.output || item.diff || item.prompt || "").length,
+    bodyKey(item.text),
+    item.kind === "command" ? [bodyKey(item.command), bodyKey(item.output)] : null,
+    item.kind === "edit"
+      ? [bodyKey(item.file), bodyKey(item.diff), item.additions, item.deletions]
+      : null,
+    item.prompt?.length ?? 0,
     item.exitCode,
     ctx.open.has(item.id),
     item.steps?.map((s) => s.status),

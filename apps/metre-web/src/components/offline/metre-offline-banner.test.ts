@@ -1,8 +1,7 @@
 /* @vitest-environment jsdom */
 import { html, render } from "lit";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import "./metre-offline-banner.ts";
-import type { MetreOfflineBanner } from "./metre-offline-banner.ts";
+import { MetreOfflineBanner } from "./metre-offline-banner.ts";
 import type { ConnectionModel, VoicePartDisconnectView } from "../../state/connection-state.ts";
 
 function model(overrides: Partial<ConnectionModel> = {}): ConnectionModel {
@@ -151,5 +150,51 @@ describe("metre-offline-banner", () => {
     for (const brand of ["Claude", "OpenAI", "Codex", "Gemini", "GPT", "Anthropic"]) {
       expect(fullText).not.toContain(brand);
     }
+  });
+});
+
+// jsdom doesn't lay out shadow content. Inspect the compiled Lit rules and
+// check the corresponding text and focus targets on the rendered element.
+function bannerRule(selector: string) {
+  const sheet = new CSSStyleSheet();
+  sheet.replaceSync(MetreOfflineBanner.styles.cssText);
+  for (const rule of sheet.cssRules) {
+    if (rule instanceof CSSStyleRule && rule.selectorText === selector) {
+      return rule.style;
+    }
+  }
+  throw new Error("Missing offline banner rule: " + selector);
+}
+
+describe("offline banner reflow", () => {
+  it("allows the enlarged retry control to move as one unit", async () => {
+    const { el } = await mountBanner(model({ status: "reconnecting", nextRetryAt: 30000 }));
+    const root = el.shadowRoot!;
+    const retry = root.querySelector<HTMLButtonElement>(".retry-button")!;
+    retry.focus();
+    expect(root.activeElement).toBe(retry);
+    expect(retry.textContent!.trim()).toBe("立即重试");
+    expect(root.querySelector(".message")!.textContent).toBe("重连中");
+    expect(root.querySelector(".countdown")!.textContent).toBe("30 秒后重试");
+    expect(bannerRule(".banner").flexWrap).toBe("wrap");
+    expect(bannerRule(".retry-button").font).toBe("inherit");
+    expect(bannerRule(".retry-button").whiteSpace).toBe("nowrap");
+  });
+
+  it("wraps unbroken voice names without dropping text or moving the playing marker", async () => {
+    const latin = "W".repeat(140);
+    const rtl = "ش".repeat(140);
+    const { el } = await mountBanner(model({ status: "offline" }), {
+      voiceParts: [
+        voicePart({ label: latin, wasPlayingBeforeDisconnect: true }),
+        voicePart({ id: "p2", label: rtl }),
+      ],
+    });
+    const items = el.shadowRoot!.querySelectorAll(".voice-part");
+    expect(Array.from(items, (item) => item.textContent!.trim())).toEqual([
+      latin + " · 断线前在奏",
+      rtl,
+    ]);
+    expect(bannerRule(".voice-part").overflowWrap).toBe("anywhere");
   });
 });
