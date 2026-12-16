@@ -43,6 +43,9 @@ html:is([data-pinkie-night], [data-theme-mode="dark"]) .pinkie-practice-dialog {
   margin: 8px;
   max-width: calc(100% - 16px);
 }
+.pinkie-practice-dialog > p.pinkie-il-source {
+  overflow-wrap: anywhere;
+}
 .pinkie-practice-field {
   display: grid;
   gap: 4px;
