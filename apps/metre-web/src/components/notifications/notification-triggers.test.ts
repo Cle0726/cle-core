@@ -61,6 +61,7 @@ function voice(threadId: string, mark: MetreBoardMarkView, title = `标题-${thr
     startedAt: null,
     endedAt: null,
     requestAt: null,
+    usage: { inputTokens: 0, outputTokens: 0, totalTokens: 0, points: 0 },
   };
 }
 
