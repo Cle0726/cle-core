@@ -85,6 +85,65 @@ export function createPlanCardDom(doc: Document = document): PlanCardDom {
     return node;
   };
 
+  // Reparenting restarts pk-in at opacity 0. Only its own fade to a visible card
+  // may bypass the opacity check; the button and the destination must remain visible.
+  const entering = (head: HTMLButtonElement): boolean => {
+    const section = head.parentElement;
+    if (
+      !head.checkVisibility?.({ visibilityProperty: true }) ||
+      !section?.parentElement?.checkVisibility?.({ opacityProperty: true }) ||
+      doc.defaultView?.getComputedStyle(head).opacity === "0"
+    ) {
+      return false;
+    }
+    return (
+      section.getAnimations?.().some((animation) => {
+        if (
+          !("animationName" in animation) ||
+          animation.animationName !== "pk-in" ||
+          animation.playState !== "running"
+        ) {
+          return false;
+        }
+        const effect = animation.effect as KeyframeEffect | null;
+        return Number(effect?.getKeyframes?.().at(-1)?.opacity) > 0;
+      }) ?? false
+    );
+  };
+
+  const focusHead = (head: HTMLButtonElement): void => {
+    if (
+      head.isConnected &&
+      !head.matches(":disabled, [aria-disabled=true]") &&
+      !head.closest("[hidden], [inert], [aria-hidden=true]") &&
+      (head.checkVisibility?.({ visibilityProperty: true, opacityProperty: true }) !== false ||
+        entering(head))
+    ) {
+      head.focus({ preventScroll: true });
+    }
+  };
+
+  const setFolded = (section: HTMLElement, next: boolean): void => {
+    const head = section.querySelector<HTMLButtonElement>(".pk-plan__head")!;
+    const list = section.querySelector<HTMLElement>(".pk-plan__list")!;
+    // Only the list collapses; the note can remain visible. Never hide a focused descendant.
+    if (next && list.contains(doc.activeElement)) {
+      focusHead(head);
+      if (list.contains(doc.activeElement)) {
+        return;
+      }
+    }
+    folded = next;
+    section.classList.toggle("is-folded", folded);
+    head.setAttribute("aria-expanded", String(!folded));
+    list.toggleAttribute("inert", folded);
+    if (folded) {
+      list.setAttribute("aria-hidden", "true");
+    } else {
+      list.removeAttribute("aria-hidden");
+    }
+  };
+
   const build = (): HTMLElement => {
     const section = el("section", "pk-plan");
     section.setAttribute("aria-label", "工作计划");
@@ -97,10 +156,8 @@ export function createPlanCardDom(doc: Document = document): PlanCardDom {
       el("span", "pk-plan__chev"),
     );
     head.addEventListener("click", () => {
-      folded = !folded;
       userFolded = true;
-      section.classList.toggle("is-folded", folded);
-      head.setAttribute("aria-expanded", String(!folded));
+      setFolded(section, !folded);
     });
     const bar = el("div", "pk-plan__bar");
     bar.setAttribute("aria-hidden", "true");
@@ -119,9 +176,7 @@ export function createPlanCardDom(doc: Document = document): PlanCardDom {
     section.dataset.state = view.state;
     section.querySelector(".pk-plan__title")!.textContent = view.title;
     section.querySelector(".pk-plan__count")!.textContent = view.count;
-    folded = view.folded;
-    section.classList.toggle("is-folded", folded);
-    section.querySelector(".pk-plan__head")!.setAttribute("aria-expanded", String(!folded));
+    setFolded(section, view.folded);
 
     const bar = section.querySelector(".pk-plan__bar")!;
     while (bar.children.length > view.total) {
@@ -135,15 +190,21 @@ export function createPlanCardDom(doc: Document = document): PlanCardDom {
     });
 
     const list = section.querySelector(".pk-plan__list")!;
-    const rows = new Map(
-      [...list.children].map((li) => [(li as HTMLElement).dataset.id ?? "", li as HTMLElement]),
-    );
+    // Optional and repeated ids need one row per occurrence. Pop in original DOM order.
+    const rows = new Map<string, HTMLElement[]>();
+    for (const node of [...list.children].toReversed()) {
+      const row = node as HTMLElement;
+      const id = row.dataset.id ?? "";
+      const bucket = rows.get(id) ?? [];
+      bucket.push(row);
+      rows.set(id, bucket);
+    }
     let prev: HTMLElement | null = null;
     for (const item of items) {
       const id = String(item.id ?? "");
       const status = normalize(item.status);
       const text = String(item.text ?? "");
-      let li = rows.get(id);
+      let li = rows.get(id)?.pop();
       if (!li) {
         li = el("li", "pk-plan__item");
         li.dataset.id = id;
@@ -152,7 +213,6 @@ export function createPlanCardDom(doc: Document = document): PlanCardDom {
           li.classList.add("is-new");
         }
       }
-      rows.delete(id);
       if (li.dataset.status !== status || li.dataset.text !== text) {
         li.setAttribute("aria-label", `${SAY[status]}：${text}`);
         li.dataset.text = text;
@@ -174,8 +234,10 @@ export function createPlanCardDom(doc: Document = document): PlanCardDom {
       }
       prev = li;
     }
-    for (const li of rows.values()) {
-      li.remove();
+    for (const unused of rows.values()) {
+      for (const li of unused) {
+        li.remove();
+      }
     }
     const note = section.querySelector<HTMLElement>(".pk-plan__note")!;
     note.textContent = view.note;
@@ -219,11 +281,22 @@ export function createPlanCardDom(doc: Document = document): PlanCardDom {
         return;
       }
       if (card.parentElement !== messages) {
+        const head = card.querySelector<HTMLButtonElement>(".pk-plan__head")!;
+        const focused = doc.activeElement === head;
         const process = messages.querySelector(":scope > .pinkie-process");
         if (process) {
           process.before(card);
         } else {
           messages.prepend(card);
+        }
+        // Moving a connected node can drop focus. Do not override another focus owner.
+        if (
+          focused &&
+          doc.activeElement === doc.body &&
+          head.parentElement === card &&
+          card.parentElement === messages
+        ) {
+          focusHead(head);
         }
       }
       sig = nextSig;
