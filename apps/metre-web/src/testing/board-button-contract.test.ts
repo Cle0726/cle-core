@@ -284,7 +284,7 @@ describe("board-button-contract: voice-send", () => {
     expect(el.shadowRoot?.querySelector(".inline-error")).toBeNull();
   });
 
-  it("voice-send on an external voice calls agents.bridge.sendTurn with threadId/text", async () => {
+  it("voice-send on an external voice calls agents.bridge.sendTurn with threadId, turnId and input", async () => {
     const { rpc, calls } = makeRecordingRpc();
     const controller = new BoardActionsController(rpc, "thread-1");
     const el = await mountControls({ controller, voices: [EXTERNAL_VOICE] });
@@ -298,9 +298,10 @@ describe("board-button-contract: voice-send", () => {
     expect(calls).toEqual([
       {
         method: "agents.bridge.sendTurn",
-        params: { threadId: EXTERNAL_VOICE.threadId, text: "hi there" },
+        params: { threadId: EXTERNAL_VOICE.threadId, input: "hi there", turnId: expect.any(String) },
       },
     ]);
+    expect((calls[0]!.params as { turnId: string }).turnId.length).toBeGreaterThan(0);
     expect(controller.getSnapshot().busyAction).toBeNull();
     expect(el.shadowRoot?.querySelector(".inline-error")).toBeNull();
   });
