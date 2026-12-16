@@ -144,6 +144,74 @@ describe("metre-ensemble-board", () => {
     expect(titles).toEqual(["A声部", "C声部", "D声部", "B声部"]);
   });
 
+  it.each(["row", "pending button"])(
+    "preserves focus on the same %s as its voice moves in both directions",
+    async (target) => {
+      const voices = (title: string) => [
+        makeVoice({ threadId: "a", title: "M", mark: "wait" }),
+        makeVoice({ threadId: "b", title, mark: "wait" }),
+        makeVoice({ threadId: "c", title: "T", mark: "wait" }),
+      ];
+      const { el } = await mountBoard(makeModel({ voices: voices("A") }));
+      const root = el.shadowRoot!;
+      const row = () => root.querySelector<HTMLElement>('[data-thread-id="b"]')!;
+      const control = () =>
+        target === "row" ? row() : row().querySelector<HTMLButtonElement>(".pending-action")!;
+      const focused = control();
+      focused.focus();
+      await el.updateComplete;
+      expect(root.activeElement).toBe(focused);
+
+      // jsdom keeps focus on an existing subtree during a move. Emulate Chromium's
+      // synchronous blur only when the focused row itself is moved by the renderer.
+      const list = row().parentElement!;
+      const insertBefore = list.insertBefore.bind(list);
+      const move = vi.spyOn(list, "insertBefore").mockImplementation((node, anchor) => {
+        const displacedFocus = node === row() && root.activeElement === focused;
+        const inserted = insertBefore(node, anchor);
+        if (displacedFocus) {
+          focused.blur();
+        }
+        return inserted;
+      });
+      try {
+        for (const [name, order] of [
+          ["Z", ["a", "c", "b"]],
+          ["A", ["b", "a", "c"]],
+        ] as const) {
+          el.model = makeModel({ voices: voices(name) });
+          await el.updateComplete;
+          expect(
+            Array.from(
+              root.querySelectorAll<HTMLElement>(".voice-item"),
+              (item) => item.dataset.threadId,
+            ),
+          ).toEqual(order);
+          expect(control()).toBe(focused);
+          expect(root.activeElement).toBe(focused);
+        }
+      } finally {
+        move.mockRestore();
+      }
+    },
+  );
+
+  it("does not move focus back to the board if the user has already left it", async () => {
+    const b = makeVoice({ threadId: "b", title: "A", mark: "wait" });
+    const a = makeVoice({ threadId: "a", title: "M", mark: "wait" });
+    const { el } = await mountBoard(makeModel({ voices: [a, b] }));
+    const root = el.shadowRoot!;
+    root.querySelector<HTMLElement>('[data-thread-id="b"]')!.focus();
+    await el.updateComplete;
+    const outside = document.body.appendChild(document.createElement("button"));
+    outside.focus();
+
+    el.model = makeModel({ voices: [a, { ...b, title: "Z" }] });
+    await el.updateComplete;
+    expect(document.activeElement).toBe(outside);
+    expect(root.activeElement).toBeNull();
+  });
+
   it("marks a voice with a parentThreadId as nested with the ↳ marker", async () => {
     const voices = [makeVoice({ threadId: "child", parentThreadId: "parent" })];
     const { el } = await mountBoard(makeModel({ voices }));
@@ -225,6 +293,63 @@ describe("metre-ensemble-board", () => {
     (el.shadowRoot!.querySelector(".pending-action") as HTMLButtonElement).click();
     expect(openHandler).toHaveBeenCalledWith({ threadId: "t-wait" });
     expect(selectHandler).not.toHaveBeenCalled();
+  });
+
+  it("leaves Enter on a pending-action button to its native activation", async () => {
+    const voices = [
+      makeVoice({ threadId: "failed-first", mark: "fail" }),
+      makeVoice({ threadId: "waiting-second", mark: "wait" }),
+    ];
+    const { el } = await mountBoard(makeModel({ voices }));
+    const selectHandler = vi.fn();
+    el.addEventListener("metre-board-select-thread", selectHandler);
+    const button = el.shadowRoot!.querySelector<HTMLButtonElement>(".pending-action")!;
+    button.focus();
+    const enter = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+    button.dispatchEvent(enter);
+
+    expect(selectHandler).not.toHaveBeenCalled();
+    expect(enter.defaultPrevented).toBe(false);
+  });
+
+  it("does not transfer a removed voice's focused pending action to a neighbor", async () => {
+    const voices = ["a", "b", "c"].map((id) => makeVoice({ threadId: id, title: id, mark: "wait" }));
+    const { el } = await mountBoard(makeModel({ voices, pendingCount: 3 }));
+    const root = el.shadowRoot!;
+    const button = root.querySelector<HTMLButtonElement>('[data-thread-id="b"] button')!;
+    button.focus();
+    const onOpen = vi.fn();
+    el.addEventListener("metre-board-open-pending", onOpen);
+
+    el.model = makeModel({ voices: voices.filter((voice) => voice.threadId !== "b"), pendingCount: 2 });
+    await el.updateComplete;
+
+    expect(button.isConnected).toBe(false);
+    expect(root.activeElement).toBeNull();
+    expect(onOpen).not.toHaveBeenCalled();
+    expect(root.querySelectorAll('.voice-item[tabindex="0"]')).toHaveLength(1);
+  });
+
+  it("keeps the active voice and its Enter action when an earlier voice disappears", async () => {
+    const voices = ["a", "b", "c"].map((id) => makeVoice({ threadId: id, title: id }));
+    const { el } = await mountBoard(makeModel({ voices }));
+    const root = el.shadowRoot!;
+    const row = root.querySelector<HTMLElement>('[data-thread-id="b"]')!;
+    row.focus();
+    const selected = vi.fn();
+    el.addEventListener("metre-board-select-thread", (event) =>
+      selected((event as CustomEvent<EnsembleBoardSelectThreadDetail>).detail.threadId),
+    );
+
+    el.model = makeModel({ voices: voices.slice(1) });
+    await el.updateComplete;
+
+    expect(root.activeElement).toBe(row);
+    expect(row.dataset.threadId).toBe("b");
+    expect(row.getAttribute("tabindex")).toBe("0");
+    expect(row.getAttribute("aria-selected")).toBe("true");
+    row.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    expect(selected).toHaveBeenCalledExactlyOnceWith("b");
   });
 
   it("only shows the pending-action button for voices marked wait", async () => {
