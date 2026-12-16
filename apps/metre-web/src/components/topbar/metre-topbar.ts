@@ -26,7 +26,7 @@ export class TopbarSidebarToggleEvent extends Event {
 /** Fired when the user picks one of the topbar's own pane buttons (总谱 / 差异 / 工作台). */
 export class TopbarPaneSelectEvent extends CustomEvent<{ mode: TopbarPaneMode }> {
   static readonly type = "metre-topbar-pane-select";
-  constructor(mode: TopbarPaneMode, readonly workbenchOpener: HTMLButtonElement | null = null) {
+  constructor(mode: TopbarPaneMode, readonly opener: HTMLButtonElement | null = null) {
     super(TopbarPaneSelectEvent.type, { detail: { mode }, bubbles: true, composed: true });
   }
 }
@@ -84,6 +84,7 @@ export class MetreTopbar extends LitElement implements TopbarViewModelInput {
   @property({ type: Boolean, attribute: "sidebar-expanded" }) sidebarExpanded = true;
   /** Unread notification count for the bell button's badge; 0 hides the badge. */
   @property({ type: Number, attribute: "unread-count" }) unreadCount = 0;
+  @property({ attribute: false }) notificationsExpanded: boolean | undefined = undefined;
 
   static override styles = css`
     :host {
@@ -229,7 +230,8 @@ export class MetreTopbar extends LitElement implements TopbarViewModelInput {
   }
 
   private onPaneButtonClick(mode: TopbarPaneMode, event: MouseEvent): void {
-    const opener = mode === "workbench" && event.currentTarget instanceof HTMLButtonElement
+    const opener = (mode === "workbench" || mode === "diff") &&
+      event.currentTarget instanceof HTMLButtonElement
       ? event.currentTarget
       : null;
     this.dispatchEvent(new TopbarPaneSelectEvent(mode, opener));
@@ -320,7 +322,13 @@ export class MetreTopbar extends LitElement implements TopbarViewModelInput {
         : nothing}
       ${this.renderPaneGroup(model.writeDisabled, model.activeTopbarPane)}
       <div class="actions">
-        <button type="button" class="notifications-button" aria-label="通知" @click=${this.onNotificationsClick}>
+        <button
+          type="button"
+          class="notifications-button"
+          aria-label="通知"
+          aria-expanded=${this.notificationsExpanded ?? nothing}
+          @click=${this.onNotificationsClick}
+        >
           <span class="bell-glyph" aria-hidden="true">\u{1F514}</span>
           ${this.unreadCount > 0
             ? html`<span class="unread-badge">${this.unreadCount > 99 ? "99+" : this.unreadCount}</span>`
