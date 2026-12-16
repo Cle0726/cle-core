@@ -2,6 +2,7 @@
 import { html, render } from "lit";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { projectTuningSummary } from "./board-cards-projection.ts";
 import {
   BOARD_OPEN_MEMORY_EVENT,
   type EnsembleMemoryEntry,
@@ -46,6 +47,46 @@ describe("metre-tuning-rehearsal-card", () => {
     const text = el.shadowRoot!.textContent ?? "";
     const occurrences = text.split("正在读取").length - 1;
     expect(occurrences).toBe(3);
+  });
+
+  it("does not treat the controls' default false flag as tuning data", async () => {
+    const tuning = projectTuningSummary(null, "parent-1", false);
+    const { el } = await mountCard({ loading: true, tuning });
+    const section = el.shadowRoot!.querySelector("section")!;
+    expect(section.querySelector(".placeholder")?.textContent).toBe("正在读取");
+    expect(section.querySelector(".tuning-row")).toBeNull();
+
+    // Failed, unsupported and empty snapshots all leave the same summary here.
+    el.loading = false;
+    await el.updateComplete;
+    expect(section.querySelector(".placeholder")?.textContent).toBe("尚未获取调音配置");
+    expect(section.querySelector(".tuning-row")).toBeNull();
+  });
+
+  it("does not infer a pause state from blank tuning fields", async () => {
+    const tuning = { model: " ", tempoLabel: "", permissionLabel: " ", paused: false };
+    const { el } = await mountCard({ tuning });
+    const section = el.shadowRoot!.querySelector("section")!;
+    expect(section.querySelector(".placeholder")?.textContent).toBe("尚未获取调音配置");
+    expect(section.querySelector(".tuning-row")).toBeNull();
+  });
+
+  it.each([
+    [{ model: "solo" }, "solo"],
+    [{ tempoLabel: "Andante" }, "Andante"],
+    [{ permissionLabel: "只读" }, "只读"],
+  ] as const)("shows the pause flag, not voice activity, with %o", async (fields, value) => {
+    const { el } = await mountCard({ tuning: { ...fields, paused: false } });
+    const section = el.shadowRoot!.querySelector("section")!;
+    expect(section.textContent).toContain(value);
+    expect(section.textContent).toContain("未暂停");
+    expect(section.textContent).not.toContain("运行中");
+    expect(section.querySelector(".is-running")).toBeNull();
+  });
+
+  it.each([true, false])("keeps a pause-only summary visible (loading: %s)", async (loading) => {
+    const { el } = await mountCard({ loading, tuning: { paused: true } });
+    expect(el.shadowRoot!.querySelector(".is-paused")?.textContent?.trim()).toBe("已暂停");
   });
 
   it("shows empty states with zero fake data when not loading", async () => {
