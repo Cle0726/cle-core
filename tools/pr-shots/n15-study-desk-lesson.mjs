@@ -63,6 +63,30 @@ async function openLesson({ page, theme }) {
     want,
   );
 
+  // The Product head registers these two vendor scripts before the lesson opens.
+  // Only excuse their existing bindings when the exact same-origin owner is present;
+  // a later replacement, late addition, or another desk global is still a leak.
+  const productVendors = await page.waitForFunction(
+    (owners) => {
+      const scripts = new Set(
+        [...document.scripts]
+          .map((script) => script.src)
+          .filter((src) => src.startsWith(location.origin + "/"))
+          .map((src) => new URL(src).pathname),
+      );
+      const registered = owners.filter(([, path]) => scripts.has(path));
+      if (registered.some(([key]) => !Object.hasOwn(window, key))) {
+        return false;
+      }
+      return new Map(registered.map(([key]) => [key, window[key]]));
+    },
+    [
+      ["__pinkieDeskIcons", "/vendor/lucide/icons.js"],
+      ["__pinkieDeskVendors", "/vendor/study-desk-after.js"],
+    ],
+    { timeout: 30_000 },
+  );
+
   // Open the stage from the desk rail, then pick the lesson ("讲") entry of the stage
   // header mode bar (ported from legacy laolao-study-desk.js stageHeader: .modes button[data-mode]).
   const stageNav = page.locator('#pinkie-study-desk .rail-nav [data-go="stage"]');
@@ -93,9 +117,14 @@ async function openLesson({ page, theme }) {
     .first()
     .waitFor({ state: "visible", timeout: 30_000 });
 
-  const leaked = await page.evaluate(() =>
-    Object.keys(window).filter((k) => /^__pinkieStudy|^__pinkieDesk|^__pinkieLesson/.test(k)),
+  const leaked = await productVendors.evaluate((baseline) =>
+    Object.getOwnPropertyNames(window).filter(
+      (key) =>
+        /^__pinkie(?:Study|Desk|Lesson)/.test(key) &&
+        !(baseline.has(key) && Object.is(baseline.get(key), window[key])),
+    ),
   );
+  await productVendors.dispose();
   // prepareHost blanks laolao-study-desk*.js; the other legacy injections stay installed
   // and some publish these globals lazily (e.g. laolao-learning-stage.js on the stage
   // click). Nothing in cle-core's lesson view writes any window.__* key.
@@ -108,7 +137,6 @@ async function openLesson({ page, theme }) {
     "__pinkieLibrary",
     "__pinkieSelectionActions",
     "__pinkieStudyConversation",
-    "__pinkieStudyDesk",
   ]);
   const unexpected = leaked.filter((k) => !LEGACY_OWNED.has(k));
   assert.deepEqual(
