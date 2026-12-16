@@ -25,14 +25,19 @@ describe("layout-shell.css: z-index ladder", () => {
 
   // Only the plain :root and layer rules in this sheet define the shared ladder.
   // Track enclosing blocks so a conditional rule cannot replace or override one.
-  const source = css.replace(/\/\*[\s\S]*?\*\//g, " ");
+  const literalSource = (style: string) =>
+    style.replace(
+      /\/\*[\s\S]*?\*\/|"(?:\\(?:\r\n|[\s\S])|[^"\\\r\n\f])*"|'(?:\\(?:\r\n|[\s\S])|[^'\\\r\n\f])*'/g,
+      (token) => (token.startsWith("/*") ? " " : token.charAt(0).repeat(2)),
+    );
+  const source = literalSource(css);
 
-  function declarations(selector: string, property: string) {
+  function declarations(selector: string, property: string, input = source) {
     const flags = property === "z-index" ? "gi" : "g";
     const pattern = new RegExp(`(?:^|;)\\s*${property}\\s*:\\s*([^;]*)`, flags);
     const stack: string[] = [];
     const values: string[] = [];
-    for (const [, text = "", brace] of source.matchAll(/([^{}]*)([{}])/g)) {
+    for (const [, text = "", brace] of input.matchAll(/([^{}]*)([{}])/g)) {
       if (brace === "{") {
         stack.push(text.trim());
         continue;
@@ -50,6 +55,31 @@ describe("layout-shell.css: z-index ladder", () => {
     }
     return values;
   }
+
+  const exampleLayer = ".metre-layer-content { z-index: var(--metre-z-content); }";
+
+  it("keeps an ordinary quoted opening brace out of the rule stack", () => {
+    const input = literalSource('.example::before { content: "{"; }\n' + exampleLayer);
+    expect(declarations(".metre-layer-content", "z-index", input)).toEqual([
+      "var(--metre-z-content)",
+    ]);
+  });
+
+  it("keeps a layer behind @media despite an ordinary quoted closing brace", () => {
+    const input = literalSource(
+      '@media print { .example::before { content: "}"; }\n' + exampleLayer + "\n}",
+    );
+    expect(() => declarations(".metre-layer-content", "z-index", input)).toThrow(
+      "must be unconditional",
+    );
+  });
+
+  it("does not count an ordinary quoted string as a z-index declaration", () => {
+    const input = literalSource(
+      '.metre-layer-content { --example: "; z-index: var(--metre-z-content);"; }',
+    );
+    expect(declarations(".metre-layer-content", "z-index", input)).toEqual([]);
+  });
 
   it.each(expectedLadder)("declares %s: %d exactly once in :root", (name, value) => {
     expect(declarations(":root", name)).toEqual([String(value)]);
