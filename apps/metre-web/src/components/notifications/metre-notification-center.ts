@@ -8,7 +8,7 @@
 // is rendered as-is here, with no fallback redaction, so a caller forgetting
 // to redact is a caller bug, not something this view can mask.
 
-import { LitElement, css, html, nothing, type TemplateResult } from "lit";
+import { LitElement, css, html, nothing, type PropertyValues, type TemplateResult } from "lit";
 import { customElement, property } from "lit/decorators.js";
 import { repeat } from "lit/directives/repeat.js";
 import { deepActiveElement } from "../../a11y/keyboard-guard.js";
@@ -132,6 +132,29 @@ export class MetreNotificationCenter extends LitElement {
     }
   `;
 
+  protected override update(changed: PropertyValues<this>): void {
+    const focused = changed.has("items") && this.classList.contains("notification-dropdown")
+      ? this.shadowRoot?.activeElement
+      : null;
+    const row = focused?.closest("li");
+    const anchors = row ? [row, row.nextElementSibling, row.previousElementSibling] : [];
+    super.update(changed);
+
+    if (!focused || focused.isConnected || !this.isConnected) {
+      return;
+    }
+    const doc = this.ownerDocument;
+    const active = deepActiveElement(doc);
+    if (active && active !== doc.body && active !== doc.documentElement) {
+      return;
+    }
+    // An updated list may remove the trigger itself. Park on a non-action anchor:
+    // another Enter must not clear a notification, and Escape must still reach the tray.
+    const anchor = anchors.find((el): el is HTMLElement => el instanceof HTMLElement && el.isConnected)
+      ?? this.renderRoot.querySelector<HTMLElement>(".notification-region");
+    anchor?.focus({ preventScroll: true });
+  }
+
   protected override firstUpdated(): void {
     // The standalone list is not a popup and must not take focus.
     if (!this.classList.contains("notification-dropdown")) {
@@ -196,7 +219,11 @@ export class MetreNotificationCenter extends LitElement {
 
   private renderItem(item: MetreNotification): TemplateResult {
     return html`
-      <li data-read=${item.read} aria-label=${item.title}>
+      <li
+        data-read=${item.read}
+        aria-label=${item.title}
+        tabindex=${this.classList.contains("notification-dropdown") ? "-1" : nothing}
+      >
         <div class="body">
           <span class="kind">${describeNotificationKind(item.kind)}</span>
           <span class="title">
