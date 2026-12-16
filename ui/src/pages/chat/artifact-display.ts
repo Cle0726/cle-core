@@ -25,7 +25,10 @@ export const ARTIFACT_KINDS = Object.freeze(Object.keys(ARTIFACT_KIND_LABEL));
 
 /** Compact, human token count / file size matching the injected `size()`. */
 export function formatArtifactSize(bytes: unknown): string {
-  const n = Number(bytes) || 0;
+  const n = typeof bytes === "number" || typeof bytes === "string" ? Number(bytes) : 0;
+  if (!Number.isFinite(n) || n < 0) {
+    return "0 B";
+  }
   if (n < 1024) {
     return `${n} B`;
   }
@@ -39,10 +42,15 @@ const pad2 = (n: number): string => String(n).padStart(2, "0");
 
 /** Time-relative label: HH:MM today, M月D日 this year, else Y/M/D. */
 export function formatArtifactWhen(ms: unknown, now: Date = new Date()): string {
-  if (!ms) {
+  if (typeof ms !== "number" && typeof ms !== "string" && !(ms instanceof Date)) {
     return "";
   }
-  const date = new Date(Number(ms));
+  // A blank or serialized zero is the same missing timestamp as 0, not the epoch.
+  const timestamp = Number(ms);
+  if (!timestamp) {
+    return "";
+  }
+  const date = new Date(timestamp);
   if (Number.isNaN(date.getTime())) {
     return "";
   }
