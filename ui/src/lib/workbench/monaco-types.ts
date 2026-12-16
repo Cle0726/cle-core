@@ -44,6 +44,7 @@ export namespace editor {
     getLineContent(lineNumber: number): string;
     getLineCount(): number;
     getLineMaxColumn(lineNumber: number): number;
+    getVersionId(): number;
     getValue(): string;
     getValueInRange(range: Range): string;
     getWordUntilPosition(position: Position): {
@@ -79,6 +80,8 @@ export namespace editor {
     executeEdits(source: string | null | undefined, edits: unknown[]): boolean;
     focus(): void;
     getModel(): ITextModel | null;
+    getRawOptions(): { readOnly?: boolean };
+    onDidChangeModel(listener: () => void): IDisposable;
     getSelection():
       | (Range & {
           isEmpty?: () => boolean;

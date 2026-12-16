@@ -205,6 +205,10 @@ html[data-laolao-mode="metre"] .msg-meta__model {
   color: var(--metre-text);
   font-family: var(--metre-mono);
 }
+html[data-laolao-mode="metre"] .chat-group.assistant span.msg-meta__summary > .msg-meta__model {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 html[data-laolao-mode="metre"] .msg-meta__cost {
   color: var(--metre-chat-small);
 }
