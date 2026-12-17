@@ -44,6 +44,7 @@ export class MemoryDrawer extends LitElement {
   isScopeCurrent?: () => boolean;
 
   @state() private records: MemoryRecord[] = [];
+  @state() private emptyMessage: string | null = null;
   @state() private status = "正在读取当前模式…";
   @state() private statusError = false;
   @state() private query = "";
@@ -138,11 +139,13 @@ export class MemoryDrawer extends LitElement {
       return;
     }
     const seq = ++this.loadSeq;
+    const query = this.query;
+    this.emptyMessage = null;
     this.setStatus("正在读取当前模式…");
     try {
       const result = (await this.call(
         "pinkie.memory.list",
-        { sessionKey: this.sessionKey, query: this.query, limit: 300 },
+        { sessionKey: this.sessionKey, query, limit: 300 },
         MEMORY_REQUEST_TIMEOUT_MS,
       )) as { records?: unknown } | null;
       if (seq !== this.loadSeq || !this.ensureCurrentScope()) {
@@ -150,6 +153,11 @@ export class MemoryDrawer extends LitElement {
       }
       const records = Array.isArray(result?.records) ? (result.records as MemoryRecord[]) : [];
       this.records = records;
+      if (records.length === 0) {
+        this.emptyMessage = query.trim()
+          ? "没有找到匹配的记忆。试试换个关键词。"
+          : "这个模式还没有长期记忆。重要偏好和稳定结论会留在这里。";
+      }
       this.setStatus(listStatus(records.length, this.mode));
     } catch (error) {
       if (seq !== this.loadSeq || !this.ensureCurrentScope()) {
@@ -335,9 +343,9 @@ export class MemoryDrawer extends LitElement {
 
   private renderRecords() {
     if (!this.records.length) {
-      return html`<div class="laolao-memory-empty">
-        这个模式还没有长期记忆。重要偏好和稳定结论会留在这里。
-      </div>`;
+      return this.emptyMessage
+        ? html`<div class="laolao-memory-empty">${this.emptyMessage}</div>`
+        : nothing;
     }
     return this.records.map((record) => {
       const armed = this.armedId !== null && this.armedId === String(record.id ?? "");
