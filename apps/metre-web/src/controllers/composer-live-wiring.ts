@@ -624,14 +624,8 @@ export class ComposerLiveWiring {
         if (!blob) {
           continue;
         }
-        const readPromise = reader(blob)
-          .then((base64) => {
-            if (base64) {
-              this.attachmentContents.set(entry.file.id, base64);
-            }
-            return base64;
-          })
-          .catch(() => undefined);
+        // The promise retains the result. A late read must not repopulate a consumed draft.
+        const readPromise = reader(blob).catch(() => undefined);
         this.attachmentContentPromises.set(entry.file.id, readPromise);
       }
     }
@@ -921,10 +915,12 @@ export class ComposerLiveWiring {
     }
     if (target?.attachmentEntries && target.attachmentEntries.length > 0) {
       this.attachments = { entries: [...this.attachments.entries, ...target.attachmentEntries] };
-      for (const att of target.attachments ?? []) {
-        const match = target.attachmentEntries.find((entry) => entry.displayName === att.fileName);
-        if (match && att.content) {
-          this.attachmentContents.set(match.file.id, att.content);
+      // resolveWireAttachments emits one slot per entry, even when a read fails.
+      // Display names alone are not unique (different sizes are allowed).
+      for (const [index, entry] of target.attachmentEntries.entries()) {
+        const content = target.attachments?.[index]?.content;
+        if (content) {
+          this.attachmentContents.set(entry.file.id, content);
         }
       }
     }

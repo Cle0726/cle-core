@@ -355,3 +355,21 @@ it.each(["detach", "replace"])("ignores a late unlock after %s", async (change) 
   await vi.runOnlyPendingTimersAsync();
   expect(onUnlocked).not.toHaveBeenCalled();
 });
+
+it.each(["replacement", "closed"])("blocks a stale submit before the %s render", async (change) => {
+  const request = vi.fn(async () => ({ ok: false, locked: true }));
+  const { el } = await mountGate(status(), new MetreLockController(createPort(request)));
+  const input = el.shadowRoot!.querySelector<HTMLInputElement>(".lock-gate__input")!;
+  input.value = "synthetic";
+  input.dispatchEvent(new Event("input"));
+  await el.updateComplete;
+  if (change === "replacement") {
+    el.controller = new MetreLockController(createPort(request));
+  } else {
+    el.status = null;
+  }
+  el.shadowRoot!.querySelector("form")!.dispatchEvent(new Event("submit", { cancelable: true }));
+  await el.updateComplete;
+  expect(request).not.toHaveBeenCalled();
+  expect(el.shadowRoot!.querySelector<HTMLInputElement>("input")?.value ?? "").toBe("");
+});

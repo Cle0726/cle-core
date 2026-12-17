@@ -141,7 +141,7 @@ function isThreadEventEnvelope(candidate: unknown): candidate is ThreadEventEnve
   );
 }
 
-function isPendingRequestRecord(candidate: unknown): candidate is PendingRequestRecord {
+export function isPendingRequestRecord(candidate: unknown): candidate is PendingRequestRecord {
   if (!isPlainRecord(candidate)) {
     return false;
   }

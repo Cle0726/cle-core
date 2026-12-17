@@ -11,6 +11,8 @@ import { redactSensitiveText } from "./redact.js";
 
 // oxlint-disable-next-line no-control-regex -- rejecting control characters in a filename is intentional
 const ILLEGAL_FILENAME_CHARS = /[\\/:*?"<>|\u0000-\u001f]/g;
+// Windows resolves device names before the first extension, including superscript digits.
+const WINDOWS_DEVICE = /^(?:con|prn|aux|nul|(?:com|lpt)[1-9¹²³]) *(?:\.|$)/i;
 const MAX_BASENAME_LENGTH = 80;
 const FALLBACK_BASENAME = "session";
 
@@ -32,7 +34,7 @@ export function sanitizeExportFilename(rawName: string, extension: string): stri
     ? MAX_BASENAME_LENGTH - 1
     : MAX_BASENAME_LENGTH;
   const truncated = base.slice(0, end).trim();
-  const safeBase = truncated.length > 0 ? truncated : FALLBACK_BASENAME;
+  const safeBase = truncated && !WINDOWS_DEVICE.test(truncated) ? truncated : FALLBACK_BASENAME;
   const ext = extension.replace(/^\.+/, "");
   return `${safeBase}.${ext}`;
 }

@@ -16,6 +16,7 @@
 import { addAllowlistEntry, entriesOf } from "../permissions/allowlist-store.js";
 import type { ExecApprovalsGateway } from "../permissions/perm-policy.js";
 import type { PendingRequestRecord } from "../../transport/rpc-types.ts";
+import { isPendingRequestRecord } from "../../transport/thread-rpc-client.js";
 import { buildApprovalQueue, type ApprovalQueue } from "./approval-queue-store.ts";
 
 export interface ApprovalRequestPort {
@@ -28,7 +29,7 @@ export interface ApprovalActionResult {
 }
 
 function asPendingArray(value: unknown): PendingRequestRecord[] {
-  return Array.isArray(value) ? (value as PendingRequestRecord[]) : [];
+  return Array.isArray(value) ? value.filter(isPendingRequestRecord) : [];
 }
 
 export class ApprovalController {
@@ -53,7 +54,7 @@ export class ApprovalController {
     if (payload?.threadId !== undefined && payload.threadId !== this.threadId) {
       return buildApprovalQueue([]);
     }
-    const own = asPendingArray(payload?.pending).filter((row) => row?.threadId === this.threadId);
+    const own = asPendingArray(payload?.pending).filter((row) => row.threadId === this.threadId);
     const descendants = asPendingArray(payload?.descendants);
     return buildApprovalQueue(own, descendants);
   }
