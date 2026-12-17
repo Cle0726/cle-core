@@ -1,6 +1,7 @@
 /* @vitest-environment jsdom */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { deepActiveElement } from "../a11y/keyboard-guard.js";
+import type { MetreDiffPanel } from "./diff/metre-diff-panel.js";
 import "./metre-app.js";
 
 afterEach(() => {
@@ -30,7 +31,7 @@ async function mountDiff(narrow: boolean) {
   opener.focus();
   opener.click();
   await app.updateComplete;
-  const pane = app.shadowRoot!.querySelector("metre-diff-panel")!;
+  const pane = app.shadowRoot!.querySelector<MetreDiffPanel>("metre-diff-panel")!;
   await pane.updateComplete;
   const closer = pane.shadowRoot!.querySelector<HTMLButtonElement>('button[aria-label="收起差异"]')!;
   expect(opener.getAttribute("aria-pressed")).toBe("true");

@@ -968,7 +968,22 @@ export class ComposerLiveWiring {
     this.updateQueueItem(id, { kind: undefined, sendState: "unconfirmed" });
     this.ports.onChange();
 
+    const canContinue = () => {
+      if (this.disposed) {
+        return false;
+      }
+      if (this.locked || (this.connectionKnown && !this.connected) || this.connectionEpoch !== epoch) {
+        this.updateQueueItem(id, { sendState: undefined });
+        this.parkAfterDisconnect(item.sessionKey, epoch);
+        this.ports.onChange();
+        return false;
+      }
+      return true;
+    };
     try {
+      if (!canContinue()) {
+        return false;
+      }
       if (running) {
         try {
           await this.ports.rpc.request("chat.abort", { sessionKey: item.sessionKey });
@@ -986,7 +1001,7 @@ export class ComposerLiveWiring {
           }
           return false;
         }
-        if (this.disposed) {
+        if (!canContinue()) {
           return false;
         }
       }

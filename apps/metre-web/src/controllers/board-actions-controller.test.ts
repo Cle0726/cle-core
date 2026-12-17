@@ -305,3 +305,19 @@ describe("BoardActionsController error surfacing", () => {
     unsubscribe();
   });
 });
+
+it.each([true, false])("deduplicates only identical in-flight voice sends (external=%s)", async (external) => {
+  const { rpc, calls } = makeRpc();
+  const controller = new BoardActionsController(rpc, "parent");
+  const target = { threadId: "voice", external };
+  const pending = controller.sendToVoice(target, "hello");
+  const duplicate = controller.sendToVoice({ ...target }, "hello");
+  const other = controller.sendToVoice({ ...target, threadId: "other" }, "hello");
+  const edited = controller.sendToVoice(target, "edited");
+  const stop = controller.stopVoice(target);
+  expect(calls).toHaveLength(4);
+  await Promise.all([pending, duplicate, other, edited, stop]);
+
+  await controller.sendToVoice(target, "hello");
+  expect(calls).toHaveLength(5);
+});

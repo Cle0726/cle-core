@@ -20,7 +20,7 @@ function fakeGateway(initial: Snap | null = null) {
           gates.push(resolve);
         });
       }
-      current = snapshot(String(params?.provider));
+      current = snapshot(String(params?.provider), { threadId: params?.threadId });
       return { session: current };
     }
     if (method === "agents.bridge.stop") { current = snapshot(current?.provider ?? "claude", { status: "closed" }); return { session: current }; }

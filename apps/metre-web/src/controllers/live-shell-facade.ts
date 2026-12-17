@@ -278,6 +278,7 @@ export class LiveShellFacade {
   private readonly externalHost: ReactiveControllerHost | undefined;
   private readonly providerClient: ProviderAvailabilityClient;
   private readonly providerController: ProviderAvailabilityController;
+  private readonly boardClient: MetreBoardClient;
   private readonly boardController: BoardController;
   private readonly boardListeners = new Set<(state: BoardControllerState) => void>();
 
@@ -313,12 +314,12 @@ export class LiveShellFacade {
     }
     this.providerController = new ProviderAvailabilityController(providerCtrlOptions);
 
-    const boardClient = new MetreBoardClient({ rpc: options.rpc });
+    this.boardClient = new MetreBoardClient({ rpc: options.rpc });
     const boardAdapterOptions: MetreBoardPortAdapterOptions = {
       connection: options.connection,
       ...(options.now !== undefined ? { now: options.now } : {}),
     };
-    const boardPort = createMetreBoardPort(boardClient, boardAdapterOptions);
+    const boardPort = createMetreBoardPort(this.boardClient, boardAdapterOptions);
 
     const internalHost: ReactiveControllerHost = {
       addController: (_controller: ReactiveController) => {},
@@ -464,6 +465,7 @@ export class LiveShellFacade {
       return;
     }
     if (state === "disconnected" || state === "reconnecting") {
+      this.boardClient.invalidate();
       this.providerNeedsRefresh = true;
       const current = this.boardController.getState();
       // 安全态优先：已锁定（locked）绝不因连接抖动降级回 stale；

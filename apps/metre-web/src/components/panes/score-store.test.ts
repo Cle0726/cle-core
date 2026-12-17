@@ -255,3 +255,13 @@ it("recognizes run IDs without overriding waiting or failed voices", () => {
   expect(markOfVoice(active, true, false)).toBe("fail");
   expect(markOfVoice(session({ activeRunIds: [] }), false, false)).toBe("done");
 });
+
+it("keeps one latest error per voice across replay and out-of-order delivery", () => {
+  const latest = event({ kind: "agent_error", sequence: 8, at: 30, payload: { reason: "latest" } });
+  const older = event({ kind: "agent_error", sequence: 3, payload: { reason: "old" } });
+  const other = event({ kind: "agent_error", threadId: "s2", payload: { message: "other" } });
+  expect(buildErrors([older, other, latest, latest, older])).toEqual([
+    { sessionKey: "s1", reason: "latest", at: 30 },
+    { sessionKey: "s2", reason: "other", at: 0 },
+  ]);
+});

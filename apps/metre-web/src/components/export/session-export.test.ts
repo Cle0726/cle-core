@@ -232,3 +232,23 @@ it("exports the same conversational text shown in the timeline without expanding
   expect(md).toContain("**assistant**：优先");
   expect(md).not.toContain("不可见");
 });
+
+it("redacts the JSON thread ID as well as nested event metadata", () => {
+  const json = exportSessionAsJson({ sessionTitle: "T", threadId: fakeSecret(), items: [] });
+  expect(json).not.toContain(fakeSecret());
+});
+
+it("redacts a free-text role even when the message body is safe", () => {
+  const item = assistantEvent(1, "hello");
+  const envelope = { ...item.envelope, payload: { role: fakeSecret(), text: "hello" } };
+  const md = exportSessionAsMarkdown({ sessionTitle: "T", threadId: "t", items: [{ ...item, envelope }] });
+  expect(md).toContain("hello");
+  expect(md).not.toContain(fakeSecret());
+});
+
+it("redacts unknown event kinds and speakers in the markdown fallback", () => {
+  const item = assistantEvent(1, "");
+  const envelope = { ...item.envelope, kind: fakeSecret(), payload: { speaker: fakeSecret() } };
+  const items = [{ ...item, kind: envelope.kind, envelope }];
+  expect(exportSessionAsMarkdown({ sessionTitle: "T", threadId: "t", items })).not.toContain(fakeSecret());
+});

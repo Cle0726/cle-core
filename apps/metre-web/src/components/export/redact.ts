@@ -19,9 +19,8 @@ const SECRET_PATTERNS: readonly RegExp[] = [
   /\b[A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD)\b\s*[=:]\s*(["']?)([^\s"'\x5c]+)\1/g,
   /[?&](?:access[-_]?token|auth[-_]?token|hook[-_]?token|refresh[-_]?token|api[-_]?key|client[-_]?secret|token|key|secret|password|pass|passwd|auth|signature)=([^&\s"'<>]+)/gi,
   /"(?:apiKey|token|secret|password|passwd|accessToken|refreshToken)"\s*:\s*"([^"]+)"/g,
-  /Authorization\s*[:=]\s*Bearer\s+([A-Za-z0-9._\-+=]+)/g,
-  /\bBearer\s+([A-Za-z0-9._\-+=]{18,})\b/g,
-  /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]+?-----END [A-Z ]*PRIVATE KEY-----/g,
+  /Authorization\s*[:=]\s*Bearer\s+([A-Za-z0-9._~/\-+=]+)/gi,
+  /\bBearer\s+([A-Za-z0-9._~/\-+=]{18,})/gi,
   /\b(sk-[A-Za-z0-9_-]{8,})\b/g,
   /\b(ghp_[A-Za-z0-9]{20,})\b/g,
   /\b(github_pat_[A-Za-z0-9_]{20,})\b/g,
@@ -38,18 +37,7 @@ function maskToken(token: string): string {
   return `${token.slice(0, 4)}...${token.slice(-4)}`;
 }
 
-function redactPemBlock(block: string): string {
-  const lines = block.split(/\r?\n/).filter(Boolean);
-  if (lines.length < 2) {
-    return "***";
-  }
-  return `${lines[0]}\n...redacted...\n${lines[lines.length - 1]}`;
-}
-
 function redactMatch(match: string, groups: readonly string[]): string {
-  if (match.includes("PRIVATE KEY-----")) {
-    return redactPemBlock(match);
-  }
   const token = groups.findLast((value) => typeof value === "string" && value.length > 0) ?? match;
   const masked = maskToken(token);
   return token === match ? masked : match.replace(token, masked);
@@ -62,7 +50,11 @@ function redactMatch(match: string, groups: readonly string[]): string {
  * unchanged, including ordinary Chinese prose.
  */
 export function redactSensitiveText(text: string): string {
-  let next = text;
+  // Keep only the delimiters, even when key material shares their lines.
+  let next = text.replace(
+    /(-----BEGIN [A-Z ]*PRIVATE KEY-----)[\s\S]+?(-----END [A-Z ]*PRIVATE KEY-----)/g,
+    "$1\n...redacted...\n$2",
+  );
   for (const pattern of SECRET_PATTERNS) {
     next = next.replace(pattern, (...args: string[]) => redactMatch(args[0] ?? "", args.slice(1, -2)));
   }

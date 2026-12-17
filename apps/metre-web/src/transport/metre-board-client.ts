@@ -492,6 +492,11 @@ export class MetreBoardClient {
 
   constructor(private readonly ports: MetreBoardClientPorts) {}
 
+  /** Forget requests owned by a previous gateway connection. */
+  invalidate(): void {
+    this.inFlight.clear();
+  }
+
   private dedupe<T>(
     method: string,
     params: Readonly<Record<string, unknown>>,
@@ -503,7 +508,10 @@ export class MetreBoardClient {
       return existing as Promise<T>;
     }
     const promise = run().finally(() => {
-      this.inFlight.delete(key);
+      // An older connection may finish after a replacement request took this key.
+      if (this.inFlight.get(key) === promise) {
+        this.inFlight.delete(key);
+      }
     });
     this.inFlight.set(key, promise);
     return promise;
