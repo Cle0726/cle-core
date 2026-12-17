@@ -102,3 +102,21 @@ describe("redactSensitiveText", () => {
     expect(result).toContain("done");
   });
 });
+
+it("recognizes mixed-case authorization and the full bearer token alphabet", () => {
+  const value = ["example", "private", "suffix"].join("~") + "/abc==";
+  const header = ["authorization:", "bEaReR", value].join(" ");
+  const masked = redactSensitiveText(header);
+  expect(masked).not.toContain("private");
+  expect(masked).toContain("authorization:");
+});
+
+it.each(["", "\n", "\r\n"])("drops compact PEM body data touching the markers (%j)", (separator) => {
+  const marker = ["PRIVATE", "KEY"].join(" ");
+  const begin = "-----BEGIN " + marker + "-----";
+  const end = "-----END " + marker + "-----";
+  const body = "M".repeat(30) + separator + "N".repeat(30);
+  const masked = redactSensitiveText(begin + body + end);
+  expect(masked).not.toContain("M".repeat(10));
+  expect(masked).not.toContain("N".repeat(10));
+});
