@@ -585,14 +585,68 @@ export class OpenClawTerminalPanel extends LitElement {
     }
   }
 
-  private switchTo(tabId: string): void {
+  private switchTo(tabId: string, focusTerminal = true): void {
     this.activeId = tabId;
     const tab = this.tabs.find((entry) => entry.id === tabId);
     // Refit after the container becomes visible so cols/rows match the viewport.
     void this.updateComplete.then(() => {
       tab?.controller.fit();
-      tab?.controller.terminal.focus();
+      if (focusTerminal) {
+        tab?.controller.terminal.focus();
+      }
     });
+  }
+
+  private onTabKeyDown(event: KeyboardEvent, tabId: string): void {
+    // Close buttons are nested in the tab but keep their native activation.
+    if (
+      event.target !== event.currentTarget ||
+      event.defaultPrevented ||
+      event.isComposing ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.shiftKey
+    ) {
+      return;
+    }
+    const index = this.tabs.findIndex((entry) => entry.id === tabId);
+    const count = this.tabs.length;
+    if (index < 0) {
+      return;
+    }
+    let next = index;
+    switch (event.key) {
+      case "ArrowLeft":
+        next = (index + count - 1) % count;
+        break;
+      case "ArrowRight":
+        next = (index + 1) % count;
+        break;
+      case "Home":
+        next = 0;
+        break;
+      case "End":
+        next = count - 1;
+        break;
+      case "Enter":
+      case " ":
+        break;
+      default:
+        return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    const from = event.currentTarget;
+    const nextId = this.tabs[next].id;
+    this.switchTo(nextId, false);
+    if (next !== index) {
+      void this.updateComplete.then(() => {
+        if (this.activeId === nextId && this.shadowRoot?.activeElement === from) {
+          this.renderRoot.querySelector<HTMLElement>('.tp-tab[aria-selected="true"]')?.focus();
+        }
+      });
+    }
   }
 
   private disposeTab(tab: TerminalTabState): void {
@@ -726,6 +780,8 @@ export class OpenClawTerminalPanel extends LitElement {
                   role="tab"
                   title=${tab.hint || nothing}
                   aria-selected=${tab.id === this.activeId ? "true" : "false"}
+                  tabindex=${tab.id === this.activeId ? 0 : -1}
+                  @keydown=${(event: KeyboardEvent) => this.onTabKeyDown(event, tab.id)}
                   @click=${() => this.switchTo(tab.id)}
                 >
                   <span class="tp-tab__icon" aria-hidden="true">${TERMINAL_GLYPH}</span>
@@ -738,6 +794,7 @@ export class OpenClawTerminalPanel extends LitElement {
                     type="button"
                     title=${t("terminal.closeSession")}
                     aria-label=${t("terminal.closeSession")}
+                    tabindex=${tab.id === this.activeId ? 0 : -1}
                     @click=${(e: Event) => {
                       e.stopPropagation();
                       this.closeTab(tab.id);
@@ -905,6 +962,10 @@ export class OpenClawTerminalPanel extends LitElement {
     .tp-tab:hover {
       color: var(--text, #d7dae0);
       background: color-mix(in srgb, var(--text, #d7dae0) 6%, transparent);
+    }
+    .tp-tab:focus-visible {
+      outline: 1px solid var(--accent, #4ec9a8);
+      outline-offset: -1px;
     }
     .tp-tab.is-active {
       color: var(--text, #d7dae0);
