@@ -465,11 +465,17 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
     ta.maxLength = isNote ? 2000 : 200;
     ta.placeholder = isNote ? "写点什么" : "分组名字";
     ta.setAttribute("aria-label", isNote ? "便签内容" : "分组名字");
+    // Constrain only the temporary editor. Moving the item would change its saved coordinates.
+    const rect = stage();
+    const width = Math.min(rect.width, Math.max(120, box.w * z));
+    const height = Math.min(rect.height, isNote ? Math.max(60, box.h * z) : 36);
+    const left = Math.max(0, Math.min(box.x * z + x, rect.width - width));
+    const top = Math.max(0, Math.min(box.y * z + y, rect.height - height));
     Object.assign(ta.style, {
-      left: `${roundToTenth(box.x * z + x)}px`,
-      top: `${roundToTenth(box.y * z + y)}px`,
-      width: `${roundToTenth(Math.max(120, box.w * z))}px`,
-      height: `${roundToTenth(isNote ? Math.max(60, box.h * z) : 36)}px`,
+      left: `${roundToTenth(left)}px`,
+      top: `${roundToTenth(top)}px`,
+      width: `${roundToTenth(width)}px`,
+      height: `${roundToTenth(height)}px`,
       fontSize: `${roundToTenth(Math.max(12, 14 * z))}px`,
     });
     ta.hidden = false;
