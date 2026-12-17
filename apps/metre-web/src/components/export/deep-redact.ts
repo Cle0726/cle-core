@@ -18,6 +18,11 @@ import { redactSensitiveText } from "./redact.js";
 /** Keys whose values pass through untouched -- never redacted, never recursed into differently. */
 export const USAGE_FIELD_NAMES: ReadonlySet<string> = new Set(["tokenUsage", "turnTokenUsage"]);
 
+// An opaque string can lose its credential context when scanned as a leaf.
+// Match complete names only, so e.g. tokenCount and passwordHint stay intact.
+const CREDENTIAL_FIELD =
+  /^(?:api[-_]?key|(?:(?:access|refresh|auth|id)[-_]?)?token|(?:client[-_]?)?secret|password|passwd|authorization)$/i;
+
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -42,7 +47,13 @@ export function deepRedactValue(
   if (isPlainObject(value)) {
     const out: Record<string, unknown> = {};
     for (const [key, inner] of Object.entries(value)) {
-      out[key] = preserveKeys.has(key) ? inner : deepRedactValue(inner, preserveKeys);
+      if (preserveKeys.has(key)) {
+        out[key] = inner;
+      } else if (typeof inner === "string" && inner.length > 0 && CREDENTIAL_FIELD.test(key)) {
+        out[key] = "***";
+      } else {
+        out[key] = deepRedactValue(inner, preserveKeys);
+      }
     }
     return out;
   }

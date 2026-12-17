@@ -3,6 +3,7 @@ import { customElement, property } from "lit/decorators.js";
 import {
   BOARD_CONTROL_BUTTON_IDS,
   BoardActionsController,
+  type BoardActionsState,
 } from "../../controllers/board-actions-controller";
 
 export interface BoardControlVoice {
@@ -151,6 +152,21 @@ export class MetreBoardControls extends LitElement {
   private restoreVoiceFocus: string | null = null;
 
   override willUpdate(changedProperties: PropertyValues): void {
+    if (changedProperties.has("controller")) {
+      this.unsubscribe?.();
+      this.unsubscribe = null;
+    }
+    if (this.isConnected && this.controller && !this.unsubscribe) {
+      const sync = (state: BoardActionsState) => {
+        this.connected = state.connected;
+        this.locked = state.locked;
+        this.paused = state.paused;
+        this.inlineError = state.inlineError;
+      };
+      sync(this.controller.getSnapshot());
+      this.unsubscribe = this.controller.subscribe(sync);
+    }
+
     if (!changedProperties.has("voices")) {
       return;
     }
@@ -163,7 +179,7 @@ export class MetreBoardControls extends LitElement {
     }
   }
 
-  override updated(changedProperties: PropertyValues): void {
+  override updated(): void {
     const restore = this.restoreVoiceFocus;
     this.restoreVoiceFocus = null;
     const active = this.ownerDocument.activeElement;
@@ -181,26 +197,12 @@ export class MetreBoardControls extends LitElement {
         preventScroll: true,
       });
     }
+  }
 
-    if (changedProperties.has("controller")) {
-      this.unsubscribe?.();
-      this.unsubscribe = null;
-
-      if (this.controller) {
-        const snapshot = this.controller.getSnapshot();
-        this.connected = snapshot.connected;
-        this.locked = snapshot.locked;
-        this.paused = snapshot.paused;
-        this.inlineError = snapshot.inlineError;
-
-        this.unsubscribe = this.controller.subscribe((state) => {
-          this.connected = state.connected;
-          this.locked = state.locked;
-          this.paused = state.paused;
-          this.inlineError = state.inlineError;
-        });
-      }
-    }
+  override connectedCallback(): void {
+    super.connectedCallback();
+    // Reattaching the same instance does not mark its controller as changed.
+    this.requestUpdate();
   }
 
   override disconnectedCallback(): void {

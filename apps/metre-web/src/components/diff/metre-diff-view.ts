@@ -22,7 +22,6 @@ export class MetreDiffView extends LitElement {
   static override styles = css`
     :host {
       display: block;
-      overflow: auto;
       font-family: var(--metre-mono);
       font-size: 13px;
       line-height: 1.55;
@@ -45,8 +44,13 @@ export class MetreDiffView extends LitElement {
       color: var(--metre-text);
       background: var(--metre-sidebar);
       display: flex;
+      flex-wrap: wrap;
       gap: 8px;
       align-items: baseline;
+    }
+    .path-header span {
+      min-width: 0;
+      overflow-wrap: anywhere;
     }
     .old-path {
       color: var(--metre-muted);
