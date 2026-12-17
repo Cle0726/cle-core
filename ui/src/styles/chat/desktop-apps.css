@@ -2,6 +2,7 @@
 .pk-apps-dialog__name { box-sizing:border-box;width:100%;height:34px;margin:0 0 16px;padding:0 10px;border:1px solid color-mix(in srgb,currentColor 22%,transparent);border-radius:8px;background:transparent;color:inherit;font:inherit;font-size:14px }
 .pk-apps-dialog__name:focus-visible { outline:2px solid color-mix(in srgb,currentColor 45%,transparent);outline-offset:1px }
 .pk-apps-list { display:flex;flex-direction:column;gap:2px }
+#laolao-user-settings .pk-apps-row .pinkie-user-settings__row-title { overflow-wrap:anywhere }
 .pk-apps-row__actions { display:flex;gap:6px;flex-shrink:0 }
 .pk-apps-dialog__perm-head { margin:0 0 6px }
 .pk-apps-dialog__perms { display:flex;flex-direction:column;gap:6px;margin:0 0 16px;max-height:180px;overflow:auto }
