@@ -409,6 +409,7 @@ export function createLessonController(desk: LessonDeskAdapter): LessonControlle
   let resizeObserver: ResizeObserver | null = null;
   let padding: { node: HTMLElement; value: string } | null = null;
   let currentRevision = 0;
+  let confirmKeys: AbortController | undefined;
   let openConfirm: { lessonId?: string; focused: boolean } | null = null;
 
   const data = (): LessonUiState => {
@@ -1541,6 +1542,7 @@ export function createLessonController(desk: LessonDeskAdapter): LessonControlle
   }
 
   function rememberConfirm(): void {
+    confirmKeys?.abort();
     if (!bar) {
       return;
     }
@@ -1689,6 +1691,7 @@ export function createLessonController(desk: LessonDeskAdapter): LessonControlle
 
   function paintBar(lesson: LessonData | null, local: LessonUiState): void {
     if (!lesson || (lesson.status !== "active" && lesson.status !== "paused")) {
+      confirmKeys?.abort();
       bar?.remove();
       bar = null;
       openConfirm = null;
@@ -1836,22 +1839,39 @@ export function createLessonController(desk: LessonDeskAdapter): LessonControlle
   }
 
   function confirmFinish(lesson: LessonData, anchor: HTMLButtonElement | null, focus = true): void {
+    confirmKeys?.abort();
+    const keys = (confirmKeys = new AbortController());
     bar?.querySelector(".lesson-finish-confirm")?.remove();
     const pop = createEl("div", "lesson-finish-confirm");
     pop.setAttribute("role", "region");
     pop.setAttribute("aria-label", "确认下课");
     const yes = btn("下课", (b) => finish(lesson, b), "lesson-primary");
-    pop.append(
-      createEl("p", "", "还没讲完，确定下课吗？"),
-      yes,
-      btn(
-        "再听一会",
-        () => {
-          pop.remove();
-          anchor?.focus();
-        },
-        "link",
-      ),
+    const dismiss = () => {
+      keys.abort();
+      pop.remove();
+      anchor?.focus();
+    };
+    pop.append(createEl("p", "", "还没讲完，确定下课吗？"), yes, btn("再听一会", dismiss, "link"));
+    // Catch only this confirmation before the study desk's document-wide Escape handler.
+    window.addEventListener(
+      "keydown",
+      (event) => {
+        if (
+          event.key !== "Escape" ||
+          event.isComposing ||
+          event.repeat ||
+          event.defaultPrevented ||
+          !pop.isConnected ||
+          !(event.target instanceof Node) ||
+          !pop.contains(event.target)
+        ) {
+          return;
+        }
+        event.preventDefault();
+        event.stopPropagation();
+        dismiss();
+      },
+      { capture: true, signal: keys.signal },
     );
     bar?.append(pop);
     if (focus) {
