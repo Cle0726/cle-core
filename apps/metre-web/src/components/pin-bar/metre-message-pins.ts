@@ -11,6 +11,7 @@
 import { LitElement, css, html, nothing, type PropertyValues, type TemplateResult } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import { repeat } from "lit/directives/repeat.js";
+import { deepActiveElement } from "../../a11y/keyboard-guard.js";
 import { isImeEvent } from "../../a11y/shortcut-router.js";
 import type { MessagePin } from "./message-pins.ts";
 
@@ -222,12 +223,18 @@ export class MetreMessagePins extends LitElement {
     `;
   }
 
-  override updated(): void {
+  override updated(changed: PropertyValues<this>): void {
     const at = this.refocusUnpinAt;
     if (at === null) {
       return;
     }
     this.refocusUnpinAt = null;
+    // A later focus move takes precedence over the pending unpin fallback.
+    const doc = this.ownerDocument;
+    const active = deepActiveElement(doc);
+    if (changed.has("sessionKey") || (active && active !== doc.body && active !== doc.documentElement)) {
+      return;
+    }
     const root = this.renderRoot as ShadowRoot;
     const buttons = root.querySelectorAll<HTMLButtonElement>(".unpin");
     const target = buttons[Math.min(at, buttons.length - 1)] ?? root.querySelector<HTMLButtonElement>(".toggle");
