@@ -20,6 +20,7 @@ function makeRpc(): ThreadRpc {
 function makeBoardState(overrides: Partial<BoardControllerState> = {}): BoardControllerState {
   return {
     status: "ready",
+    messageZh: null,
     snapshot: null,
     lastUpdatedAt: 100,
     onlyPending: false,
