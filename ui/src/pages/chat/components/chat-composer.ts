@@ -128,6 +128,7 @@ type ChatComposerProps = {
   onClearReply?: () => void;
   onScrollToBottom?: () => void;
   onAttachmentsChange?: (attachments: ChatAttachment[]) => void;
+  getPasteAttachments?: () => ChatAttachment[] | null;
   onGoalCommand?: (command: string) => void;
   research?: ChatComposerResearch;
 };
@@ -964,6 +965,7 @@ function renderSlashMenu(
 type ChatAttachmentControlsProps = {
   attachments?: ChatAttachment[];
   onAttachmentsChange?: (attachments: ChatAttachment[]) => void;
+  getPasteAttachments?: () => ChatAttachment[] | null;
 };
 
 type ChatQueueProps = {
@@ -1215,26 +1217,32 @@ function handleChatAttachmentPaste(e: ClipboardEvent, props: ChatAttachmentContr
     return;
   }
   e.preventDefault();
-  // Every reader sees the same attachment snapshot. Publish the whole paste once, in order.
+  // Publish the entire paste in order, against the draft that is still current.
   const reads = imageItems.map((item) => {
     const file = item.getAsFile();
     if (!file) {
       return null;
     }
-    return new Promise<ChatAttachment | null>((resolve) => {
+    return new Promise<{ file: File; dataUrl: string } | null>((resolve) => {
       const reader = new FileReader();
       reader.addEventListener("loadend", () => {
-        resolve(
-          typeof reader.result === "string" ? chatAttachmentFromFile(file, reader.result) : null,
-        );
+        resolve(typeof reader.result === "string" ? { file, dataUrl: reader.result } : null);
       });
       reader.readAsDataURL(file);
     });
   });
   void Promise.all(reads).then((results) => {
-    const additions = results.filter((attachment) => attachment !== null);
+    const current = props.getPasteAttachments
+      ? props.getPasteAttachments()
+      : (props.attachments ?? []);
+    if (current === null) {
+      return;
+    }
+    const additions = results.flatMap((result) =>
+      result ? [chatAttachmentFromFile(result.file, result.dataUrl)] : [],
+    );
     if (additions.length > 0) {
-      props.onAttachmentsChange?.([...(props.attachments ?? []), ...additions]);
+      props.onAttachmentsChange?.([...current, ...additions]);
     }
   });
 }
