@@ -312,6 +312,62 @@ describe("metre-ensemble-board", () => {
     expect(enter.defaultPrevented).toBe(false);
   });
 
+  it("keeps a nested external voice identifiable beside its pending action", async () => {
+    const provider = "external".repeat(8);
+    const voice = makeVoice({ parentThreadId: "parent", external: true, provider, mark: "wait" });
+    const { el, container } = await mountBoard(makeModel({ voices: [voice] }));
+    // Exercise the rendered CSS outside the shadow tree, as for the narrow header.
+    const style = document.createElement("style");
+    style.textContent = MetreEnsembleBoard.styles.cssText;
+    const row = el.shadowRoot!.querySelector(".voice-item")!.cloneNode(true) as HTMLElement;
+    container.append(style, row);
+    expect(getComputedStyle(row).flexWrap).toBe("wrap");
+    expect(getComputedStyle(row.querySelector(".title")!).flexBasis).toBe("4em");
+    const badge = row.querySelector(".badge-external")!;
+    expect(badge.textContent).toBe(provider);
+    expect(getComputedStyle(badge).overflowWrap).toBe("anywhere");
+    expect(row.querySelector(".pending-action")?.textContent?.trim()).toBe("去处理");
+  });
+
+  it("returns a resolved pending button's focus to its own retained row after reordering", async () => {
+    const a = makeVoice({ threadId: "a", title: "A", mark: "wait" });
+    const b = makeVoice({ threadId: "b", title: "B", mark: "wait" });
+    const c = makeVoice({ threadId: "c", title: "C", mark: "wait" });
+    const { el } = await mountBoard(makeModel({ voices: [a, b, c], pendingCount: 3 }));
+    const root = el.shadowRoot!;
+    const row = root.querySelector<HTMLElement>('[data-thread-id="b"]')!;
+    row.querySelector("button")!.focus();
+    await el.updateComplete;
+    const select = vi.fn();
+    el.addEventListener("metre-board-select-thread", (event) =>
+      select((event as CustomEvent<EnsembleBoardSelectThreadDetail>).detail.threadId),
+    );
+
+    el.model = makeModel({ voices: [a, { ...b, mark: "run" }, c], pendingCount: 2 });
+    await el.updateComplete;
+    expect(row.querySelector("button")).toBeNull();
+    expect(root.activeElement).toBe(row);
+    expect(row.tabIndex).toBe(0);
+    expect(select).not.toHaveBeenCalled();
+    row.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    expect(select).toHaveBeenCalledExactlyOnceWith("b");
+  });
+
+  it("does not restore a resolved pending action filtered out of the list", async () => {
+    const a = makeVoice({ threadId: "a", mark: "wait" });
+    const b = makeVoice({ threadId: "b", mark: "wait" });
+    const { el } = await mountBoard(makeModel({ voices: [a, b], pendingCount: 2 }));
+    const root = el.shadowRoot!;
+    root.querySelector<HTMLButtonElement>(".pending-badge")!.click();
+    await el.updateComplete;
+    root.querySelector<HTMLButtonElement>('[data-thread-id="b"] button')!.focus();
+    await el.updateComplete;
+    el.model = makeModel({ voices: [a, { ...b, mark: "done" }], pendingCount: 1 });
+    await el.updateComplete;
+    expect(root.querySelector('[data-thread-id="b"]')).toBeNull();
+    expect(root.activeElement).toBeNull();
+  });
+
   it("does not transfer a removed voice's focused pending action to a neighbor", async () => {
     const voices = ["a", "b", "c"].map((id) => makeVoice({ threadId: id, title: id, mark: "wait" }));
     const { el } = await mountBoard(makeModel({ voices, pendingCount: 3 }));
