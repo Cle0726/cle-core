@@ -138,11 +138,20 @@ function advanceAgentLifecycle(
       subsystem.lifecycle.markEnded(threadId, status, detail);
       return;
     }
+    // A late subscriber can see the terminal frame without its start. Running
+    // is a local transition and does not add a synthetic queued replay event.
+    if (isValidTransition(current, "running")) {
+      subsystem.lifecycle.markRunning(threadId);
+      subsystem.lifecycle.markEnded(threadId, status, detail);
+      return;
+    }
+    const previous = readRecord(subsystem.lifecycle.getState(threadId).detail);
+    if (detail.runId && previous?.runId === detail.runId) {
+      return;
+    }
     if (isValidTransition(current, "queued")) {
       subsystem.lifecycle.markQueued(threadId, detail);
-    }
-    const next = subsystem.lifecycle.getState(threadId).state;
-    if (isValidTransition(next, status)) {
+      subsystem.lifecycle.markRunning(threadId);
       subsystem.lifecycle.markEnded(threadId, status, detail);
     }
   }

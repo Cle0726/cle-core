@@ -143,6 +143,22 @@ describe("createMetreBoard api", () => {
     expect(document.getElementById("pk-metre-board")).toBeNull();
   });
 
+  it("reserves the resized dock width before resize dispatch returns", () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("innerWidth", 1440);
+    root.setAttribute("data-laolao-mode", "metre");
+    const created = createMetreBoard({ doc: document, win: window });
+    disposers.push(created.dispose);
+    created.start();
+    expect(created.api.open()).toBe(true);
+    const panel = document.getElementById("pk-metre-board")!;
+    expect(panel.style.width).toBe("605px");
+    vi.stubGlobal("innerWidth", 1200);
+    window.dispatchEvent(new Event("resize"));
+    expect(panel.style.width).toBe("504px");
+    expect(root.style.getPropertyValue("--metre-board-w")).toBe(panel.style.width);
+  });
+
   it("opens docked in Metre with nine placeholder cards and four stats", () => {
     root.setAttribute("data-laolao-mode", "metre");
     const opened = vi.fn();

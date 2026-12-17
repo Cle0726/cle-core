@@ -720,7 +720,17 @@ export function createMetreBoard(deps: MetreBoardDeps): MetreBoard {
       attributes: true,
       attributeFilter: ["data-laolao-mode", "data-laolao-startup-home"],
     });
-    win.addEventListener("resize", queue, { signal: listeners.signal });
+    win.addEventListener(
+      "resize",
+      () => {
+        // Keep the dock and chat reserve in sync during the resize event.
+        if (api.isOpen) {
+          place();
+        }
+        queue();
+      },
+      { signal: listeners.signal },
+    );
     // Esc closes only with focus in the panel or as an overlay; inputs handle their own Esc (K8-4).
     doc.addEventListener(
       "keydown",
