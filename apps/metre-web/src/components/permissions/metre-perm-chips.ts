@@ -372,32 +372,67 @@ export class MetrePermChips extends LitElement {
     }
   `;
 
+  private readGeneration = 0;
+
   override connectedCallback(): void {
     super.connectedCallback();
-    void this.refresh();
+    if (this.hasUpdated) {
+      void this.refresh();
+    }
+  }
+
+  override disconnectedCallback(): void {
+    this.readGeneration++;
+    super.disconnectedCallback();
+  }
+
+  protected override willUpdate(changed: PropertyValues<this>): void {
+    if (changed.has("gateway")) {
+      this.readGeneration++;
+      this.level = null;
+      this.allowlistView = null;
+      this.allowlistInput = "";
+      this.allowlistNote = "";
+      this.errorText = "";
+      this.busy = false;
+      this.openMenu = null;
+      this.menuOpener = null;
+    }
   }
 
   override updated(changed: PropertyValues<this>): void {
-    if (changed.has("gateway") && this.gateway) {
-      void this.refresh();
-    } else if (changed.has("disabled") && !this.disabled) {
+    if (changed.has("gateway") || (changed.has("disabled") && !this.disabled)) {
       void this.refresh();
     }
   }
 
   private async refresh(): Promise<void> {
-    if (!this.gateway) {
+    const gateway = this.gateway;
+    if (!gateway || !this.isConnected) {
       return;
     }
+    const generation = ++this.readGeneration;
+    const isCurrent = () => generation === this.readGeneration && gateway === this.gateway;
     this.busy = true;
     this.errorText = "";
     try {
-      this.level = await loadApprovalLevel(this.gateway);
-      this.allowlistView = this.level === "ask" ? await loadAllowlistView(this.gateway) : null;
+      const level = await loadApprovalLevel(gateway);
+      if (!isCurrent()) {
+        return;
+      }
+      this.level = level;
+      const view = level === "ask" ? await loadAllowlistView(gateway) : null;
+      if (isCurrent()) {
+        this.allowlistView = view;
+      }
     } catch (error) {
-      this.errorText = error instanceof Error ? error.message : String(error);
+      if (isCurrent()) {
+        this.errorText = error instanceof Error ? error.message : String(error);
+      }
     } finally {
-      this.busy = false;
+      if (isCurrent()) {
+        this.busy = false;
+      }
     }
   }
 
