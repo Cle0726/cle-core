@@ -103,15 +103,24 @@ export class MetreNotificationCenter extends LitElement {
       color: var(--metre-muted);
     }
     .title {
+      display: flex;
+      align-items: baseline;
+      gap: 4px;
+      min-width: 0;
       font-weight: 600;
       color: var(--metre-text);
+    }
+    .title-label {
+      min-width: 0;
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
     }
     .count {
+      flex: none;
       font-size: 12px;
       color: var(--metre-accent);
+      white-space: nowrap;
     }
     .actions {
       display: flex;
@@ -227,7 +236,7 @@ export class MetreNotificationCenter extends LitElement {
         <div class="body">
           <span class="kind">${describeNotificationKind(item.kind)}</span>
           <span class="title">
-            ${item.title}
+            <span class="title-label">${item.title}</span>
             ${item.count > 1 ? html`<span class="count">· ${item.count}</span>` : nothing}
           </span>
         </div>

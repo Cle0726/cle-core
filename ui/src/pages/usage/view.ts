@@ -396,19 +396,38 @@ function renderProviderUsage(providers: ProviderUsageSnapshot[]) {
   `;
 }
 
+const detailsClickListeners = new WeakMap<HTMLDetailsElement, (event: MouseEvent) => void>();
+
 function closeDetailsOnOutsideClick(e: Event) {
   const el = e.currentTarget as HTMLDetailsElement;
-  if (!el.open) {
+  const existing = detailsClickListeners.get(el);
+  if (existing) {
+    window.removeEventListener("click", existing, true);
+    detailsClickListeners.delete(el);
+  }
+  if (!el.open || !el.isConnected) {
     return;
   }
   const onClick = (ev: MouseEvent) => {
-    const path = ev.composedPath();
-    if (!path.includes(el)) {
+    if (!el.isConnected || !ev.composedPath().includes(el)) {
       el.open = false;
       window.removeEventListener("click", onClick, true);
+      detailsClickListeners.delete(el);
     }
   };
+  detailsClickListeners.set(el, onClick);
   window.addEventListener("click", onClick, true);
+}
+
+function dismissFilterOnEscape(event: KeyboardEvent) {
+  const details = event.currentTarget as HTMLDetailsElement;
+  if (event.key !== "Escape" || event.defaultPrevented || event.isComposing || !details.open) {
+    return;
+  }
+  event.preventDefault();
+  event.stopPropagation();
+  details.open = false;
+  details.querySelector("summary")?.focus({ preventScroll: true });
 }
 
 export function renderUsage(props: UsageProps) {
@@ -472,10 +491,10 @@ export function renderUsage(props: UsageProps) {
     agentScopedSessions,
     data.aggregates,
   );
-  const queryTerms = extractQueryTerms(filters.query);
+  const draftQueryTerms = extractQueryTerms(filters.queryDraft);
   const selectedValuesFor = (key: string): string[] => {
     const normalized = normalizeQueryText(key);
-    return queryTerms
+    return draftQueryTerms
       .filter((term) => normalizeQueryText(term.key ?? "") === normalized)
       .map((term) => term.value)
       .filter(Boolean);
@@ -646,7 +665,11 @@ export function renderUsage(props: UsageProps) {
       options.length > 0 && options.every((value) => selectedSet.has(normalizeQueryText(value)));
     const selectedCount = selected.length;
     return html`
-      <details class="usage-filter-select" @toggle=${closeDetailsOnOutsideClick}>
+      <details
+        class="usage-filter-select"
+        @toggle=${closeDetailsOnOutsideClick}
+        @keydown=${dismissFilterOnEscape}
+      >
         <summary>
           <span>${label}</span>
           ${selectedCount > 0
@@ -710,7 +733,11 @@ export function renderUsage(props: UsageProps) {
   const renderAgentScopeSelect = () => {
     const selected = filters.agentId ?? "";
     return html`
-      <details class="usage-filter-select" @toggle=${closeDetailsOnOutsideClick}>
+      <details
+        class="usage-filter-select"
+        @toggle=${closeDetailsOnOutsideClick}
+        @keydown=${dismissFilterOnEscape}
+      >
         <summary>
           <span>${t("usage.filters.agent")}</span>
           <span class="usage-filter-badge">${selected || t("usage.filters.all")}</span>
@@ -970,10 +997,10 @@ export function renderUsage(props: UsageProps) {
             ${renderFilterSelect("tool", t("usage.filters.tool"), toolOptions)}
             <span class="usage-query-hint">${t("usage.query.tip")}</span>
           </div>
-          ${queryTerms.length > 0
+          ${draftQueryTerms.length > 0
             ? html`
                 <div class="usage-query-chips">
-                  ${queryTerms.map((term) => {
+                  ${draftQueryTerms.map((term) => {
                     const label = term.raw;
                     return html`
                       <span class="usage-query-chip">

@@ -1,0 +1,15 @@
+/* Let long localized labels shrink inside the pill without clipping Retry.
+   Keep the screen-reader hint and the existing compact state breakpoint intact. */
+.connection-banner__pill
+  > :is(.connection-banner__title, .connection-banner__state, .connection-banner__retry) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* The global reduced-motion duration otherwise animates even the implicit
+   "all" transition, keeping the desktop sidebar offset for one narrow frame. */
+@media (prefers-reduced-motion: reduce) {
+  .connection-banner {
+    transition-property: none;
+  }
+}

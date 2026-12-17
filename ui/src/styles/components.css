@@ -3675,9 +3675,12 @@ td.data-table-key-col {
 
 .exec-approval-card {
   width: 100%;
-  max-height: inherit;
-  display: flex;
-  flex-direction: column;
+  max-height: min(90dvh, calc(100dvh - 48px)); /* The slot does not inherit the dialog cap. */
+  overflow-y: auto;
+  scroll-padding-block: 6px;
+  overflow-wrap: anywhere;
+  display: grid;
+  grid-auto-rows: max-content;
   background: var(--card);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
@@ -3742,7 +3745,8 @@ td.data-table-key-col {
 }
 
 .exec-approval-meta-row {
-  display: flex;
+  display: grid;
+  grid-template-columns: fit-content(50%) minmax(0, auto);
   justify-content: space-between;
   gap: 12px;
 }
@@ -5858,13 +5862,10 @@ details[open] > .ov-expandable-toggle::after {
 
   .exec-approval-card {
     padding: 16px;
-    display: flex;
-    flex-direction: column;
   }
 
   .exec-approval-actions {
     flex-direction: column;
-    flex-shrink: 0;
   }
 
   .exec-approval-actions .btn {
@@ -5875,7 +5876,6 @@ details[open] > .ov-expandable-toggle::after {
     font-size: 12px;
     padding: 8px 10px;
     max-height: 40dvh;
-    overflow-y: auto;
   }
 
   .table-head {
