@@ -99,9 +99,13 @@ export function createExternalEngineDispatch(options: {
         return bridge.stop(params.sessionKey, { reason: "user-requested" });
       }
     }
-    if ((method === "thread.pending.resolve" || method === "thread.pending.cancel") && typeof params.requestId === "string") {
+    if ((method === "thread.pending.resolve" || method === "thread.pending.cancel") &&
+        typeof params.requestId === "string" && typeof params.threadId === "string" && !params.descendant) {
       const sessions = await bridge.listSessions();
-      const session = sessions.find((item) => item.status === "open" && item.pendingRequestIds.includes(params.requestId as string));
+      // Request IDs are local to an adapter. Only the gateway knows the descendant tree.
+      const { threadId, requestId } = params;
+      const session = sessions.find((item) =>
+        item.threadId === threadId && item.status === "open" && item.pendingRequestIds.includes(requestId));
       if (session) {
         const resolution = params.resolution;
         const approved = method === "thread.pending.resolve" && typeof resolution === "object" && resolution !== null && "decision" in resolution && resolution.decision === "approve";
