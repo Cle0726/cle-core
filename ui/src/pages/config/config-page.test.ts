@@ -148,3 +148,105 @@ describe("settings user boot and config page wiring", () => {
     });
   });
 });
+
+describe("settings view tabs", () => {
+  it("moves focus and selection together in the active copy without intercepting other keys", () => {
+    const page = new ConfigPage() as unknown as { renderSettingsModeToggle(): TemplateResult };
+    const hosts = [document.createElement("div"), document.createElement("div")];
+    document.body.append(...hosts);
+    const draw = () => hosts.forEach((host) => render(page.renderSettingsModeToggle(), host));
+    try {
+      draw();
+      const [quick, advanced] = hosts[1].querySelectorAll<HTMLButtonElement>('[role="tab"]');
+      const press = (key: string, init: KeyboardEventInit = {}) => {
+        const event = new KeyboardEvent("keydown", {
+          key,
+          bubbles: true,
+          cancelable: true,
+          ...init,
+        });
+        document.activeElement!.dispatchEvent(event);
+        draw();
+        return event.defaultPrevented;
+      };
+      const expectActive = (button: HTMLButtonElement) => {
+        expect(document.activeElement).toBe(button);
+        for (const host of hosts) {
+          const tabs = [...host.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
+          expect(tabs.map((tab) => tab.tabIndex)).toEqual(button === quick ? [0, -1] : [-1, 0]);
+          expect(tabs.filter((tab) => tab.getAttribute("aria-selected") === "true")).toEqual([
+            tabs[button === quick ? 0 : 1],
+          ]);
+        }
+      };
+      quick.focus();
+      const changed = vi.fn();
+      hosts[1].addEventListener("click", changed);
+      expect(press("ArrowRight")).toBe(true);
+      expectActive(advanced);
+      expect(changed).toHaveBeenCalledTimes(1);
+      expect(press("ArrowRight")).toBe(true);
+      expectActive(quick);
+      expect(press("ArrowLeft")).toBe(true);
+      expectActive(advanced);
+      expect(press("Home")).toBe(true);
+      expectActive(quick);
+      expect(press("End")).toBe(true);
+      expectActive(advanced);
+      for (const key of ["Tab", "Enter", " ", "Escape", "ArrowDown", "ArrowUp"]) {
+        expect(press(key)).toBe(false);
+      }
+      for (const init of [
+        { isComposing: true },
+        { keyCode: 229 },
+        { shiftKey: true },
+        { ctrlKey: true },
+        { altKey: true },
+        { metaKey: true },
+      ]) {
+        expect(press("ArrowLeft", init)).toBe(false);
+      }
+      advanced.addEventListener("keydown", (event) => event.preventDefault(), { once: true });
+      press("Home");
+      expectActive(advanced);
+      expect(changed).toHaveBeenCalledTimes(5);
+    } finally {
+      hosts.forEach((host) => host.remove());
+    }
+  });
+
+  it("restores a hidden selected tab in its visible mirror without stealing focus", () => {
+    const page = new ConfigPage();
+    const view = page as unknown as { renderSettingsModeToggle(): TemplateResult };
+    const header = document.createElement("div");
+    const mobile = document.createElement("div");
+    page.append(header, mobile);
+    render(view.renderSettingsModeToggle(), header);
+    render(view.renderSettingsModeToggle(), mobile);
+    const tab = header.querySelector<HTMLButtonElement>('[aria-selected="true"]')!;
+    const mirror = mobile.querySelector<HTMLButtonElement>('[aria-selected="true"]')!;
+    const focus = vi.spyOn(mirror, "focus");
+    const hasFocus = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    const visible = [new DOMRect(0, 0, 60, 28)] as unknown as DOMRectList;
+    vi.spyOn(mirror, "getClientRects").mockReturnValue(visible);
+    const input = document.createElement("input");
+    document.body.append(input);
+    try {
+      tab.dispatchEvent(new FocusEvent("blur"));
+      expect(focus).toHaveBeenCalledOnce();
+      input.focus();
+      tab.dispatchEvent(new FocusEvent("blur"));
+      input.blur();
+      tab.dispatchEvent(new FocusEvent("blur", { relatedTarget: input }));
+      hasFocus.mockReturnValue(false);
+      tab.dispatchEvent(new FocusEvent("blur"));
+      hasFocus.mockReturnValue(true);
+      vi.spyOn(tab, "getClientRects").mockReturnValue(visible);
+      tab.dispatchEvent(new FocusEvent("blur"));
+      expect(focus).toHaveBeenCalledOnce();
+    } finally {
+      input.remove();
+      hasFocus.mockRestore();
+    }
+  });
+});
