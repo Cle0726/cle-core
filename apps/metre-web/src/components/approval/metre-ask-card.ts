@@ -180,7 +180,10 @@ export class MetreAskCard extends LitElement {
             this.freeTextDraft = (event.target as HTMLInputElement).value;
           }}
           @keydown=${(event: KeyboardEvent) => {
-            if (event.key === "Enter" && !isImeEvent(event) && this.freeTextDraft.trim()) {
+            if (event.defaultPrevented || event.repeat || isImeEvent(event)) {
+              return;
+            }
+            if (event.key === "Enter" && this.freeTextDraft.trim()) {
               this.emitAnswer(this.freeTextDraft.trim());
             }
           }}
