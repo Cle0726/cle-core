@@ -7,6 +7,8 @@
 // Lesson carried forward from #151: never let an illegal character reach
 // a save-file dialog or `fs.writeFile` path segment.
 
+import { redactSensitiveText } from "./redact.js";
+
 // oxlint-disable-next-line no-control-regex -- rejecting control characters in a filename is intentional
 const ILLEGAL_FILENAME_CHARS = /[\\/:*?"<>|\u0000-\u001f]/g;
 const MAX_BASENAME_LENGTH = 80;
@@ -20,7 +22,7 @@ const FALLBACK_BASENAME = "session";
  * to have no leading dot before being appended.
  */
 export function sanitizeExportFilename(rawName: string, extension: string): string {
-  const cleaned = rawName
+  const cleaned = redactSensitiveText(rawName)
     .replace(ILLEGAL_FILENAME_CHARS, " ")
     .replace(/\s+/g, " ")
     .trim();

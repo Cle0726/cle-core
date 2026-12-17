@@ -74,3 +74,16 @@ it("keeps complete characters and the extension at the title limit", () => {
   expect(sanitizeExportFilename(prefix + " 🚀", ".json")).toBe(prefix + ".json");
   expect(sanitizeExportFilename(prefix + "🚀!", "md")).toBe(prefix + "🚀.md");
 });
+
+it.each(["md", "json"])("masks title credentials before removing URL delimiters in %s filenames", (ext) => {
+  const token = "example" + "z".repeat(32);
+  const filename = sanitizeExportFilename("日志?token=" + token, ext);
+  expect(filename).not.toContain(token);
+  expect(filename.startsWith("日志")).toBe(true);
+  expect(filename.endsWith("." + ext)).toBe(true);
+});
+
+it("redacts before a long title is truncated", () => {
+  const value = "example" + "y".repeat(20);
+  expect(sanitizeExportFilename("a".repeat(64) + " sk-" + value, "md")).not.toContain("example");
+});
