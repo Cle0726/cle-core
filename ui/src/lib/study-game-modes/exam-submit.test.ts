@@ -3,14 +3,14 @@ import { expect, it, vi } from "vitest";
 import { createExamMode } from "./exam.ts";
 import type { StudyGameHost } from "./types.ts";
 
-it.each(["failed", "pending", "edited"])(
+it.each(["failed", "pending", "edited", "missing-ack"])(
   "keeps the draft when a save is %s at manual submit",
   async (mode) => {
     vi.useFakeTimers();
     const root = document.body.appendChild(document.createElement("div"));
     root.id = "pinkie-study-desk";
     const drafts = new Map<string, string>();
-    const call = vi.fn().mockResolvedValue({});
+    const call = vi.fn().mockResolvedValue({ savedAt: Date.now() });
     const exam = createExamMode({
       game: { call } as unknown as StudyGameHost,
       storage: {
@@ -53,6 +53,8 @@ it.each(["failed", "pending", "edited"])(
         await vi.advanceTimersByTimeAsync(15000);
       } else if (mode === "failed") {
         call.mockRejectedValueOnce(new Error("offline"));
+      } else if (mode === "missing-ack") {
+        call.mockResolvedValueOnce({});
       }
       submit();
       if (mode === "edited") {
@@ -63,6 +65,8 @@ it.each(["failed", "pending", "edited"])(
       expect(drafts.get("pinkie.exam.draft.sample")).toContain(
         mode === "edited" ? '"q":1' : '"q":0',
       );
+      const pending = JSON.parse(drafts.get("pinkie.exam.draft.sample")!).pending;
+      expect(pending).toEqual({ q: mode === "edited" ? 1 : 0 });
       if (mode === "pending") {
         release();
         await vi.advanceTimersByTimeAsync(0);
