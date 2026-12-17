@@ -184,3 +184,17 @@ describe("thread-find-engine", () => {
     expect(scrollIntoView).toHaveBeenCalledExactlyOnceWith({ block: "center", inline: "nearest" });
   });
 });
+
+it("does not concatenate adjacent source lines into a single search result", async () => {
+  const block = document.createElement("metre-code-block");
+  block.code = "alpha\nbeta\n\ngamma";
+  document.body.append(block);
+  try {
+    await block.updateComplete;
+    expect(collectThreadRanges(block, "beta").ranges.map((range) => range.toString())).toEqual(["beta"]);
+    expect(collectThreadRanges(block, "habeta").ranges).toHaveLength(0);
+    expect(collectThreadRanges(block, "tagamma").ranges).toHaveLength(0);
+  } finally {
+    block.remove();
+  }
+});
