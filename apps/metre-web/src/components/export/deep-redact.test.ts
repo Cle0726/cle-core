@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { deepRedactValue, USAGE_FIELD_NAMES } from "./deep-redact.js";
+import { exportSessionAsJson } from "./session-export.js";
 
 function fakeSecret(): string {
   return "sk-" + "a1b2c3".repeat(3);
@@ -86,5 +87,54 @@ describe("deepRedactValue", () => {
     expect(result.tokenUsage).toBe(5);
     expect(result.list[0]).not.toContain(fake);
     expect((result.list[1] as { nested: string }).nested).not.toContain(fake);
+  });
+});
+
+describe("structured credentials in session JSON", () => {
+  it("masks opaque values nested in event payloads without changing the source or usage", () => {
+    const credentials = { apiKey: "opaque-value", refresh_token: "another-value" };
+    const payload = {
+      requests: [{ credentials, headers: { Authorization: "Basic example" } }],
+      tokenUsage: { input: 12 },
+      tokenCount: 23,
+      key: "Enter",
+    };
+    const event = { sequence: 1, threadId: "thread", kind: "message", payload };
+    const content = exportSessionAsJson({
+      sessionTitle: "Example",
+      threadId: event.threadId,
+      items: [
+        {
+          type: "event",
+          id: "evt",
+          sequence: 1,
+          threadId: event.threadId,
+          kind: event.kind,
+          envelope: event,
+        },
+      ],
+    });
+    expect(JSON.parse(content).items[0].envelope.payload).toEqual({
+      ...payload,
+      requests: [
+        { credentials: { apiKey: "***", refresh_token: "***" }, headers: { Authorization: "***" } },
+      ],
+    });
+    expect(credentials.apiKey).toBe("opaque-value");
+  });
+
+  it("matches whole field names only and respects explicit preservation", () => {
+    const fields = {
+      Password: "sample",
+      "access-token": "opaque",
+      token: 5,
+      passwordHint: "hint",
+      secret: "kept",
+    };
+    expect(deepRedactValue(fields, new Set(["secret"]))).toEqual({
+      ...fields,
+      Password: "***",
+      "access-token": "***",
+    });
   });
 });
