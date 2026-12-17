@@ -198,4 +198,78 @@ describe("resizable-divider", () => {
     expect([...divider.classList]).toEqual([]);
     expect(releasePointerCapture).toHaveBeenCalledWith(7);
   });
+
+  it.each([
+    { horizontal: false, size: 1156, floor: 320 },
+    { horizontal: true, size: 852, floor: 200 },
+  ])(
+    "reverses immediately at both visible split limits (horizontal: $horizontal)",
+    async ({ horizontal, size, floor }) => {
+      const divider = await renderDivider();
+      const before = document.createElement("div");
+      const after = document.createElement("div");
+      const paneClass = horizontal ? "chat-split-view__pane" : "chat-split-view__column";
+      const minimum = horizontal ? "minHeight" : "minWidth";
+      for (const pane of [before, after]) {
+        pane.className = paneClass;
+        pane.style[minimum] = `${floor}px`;
+      }
+      divider.before(before);
+      divider.after(after);
+      divider.orientation = horizontal ? "horizontal" : "vertical";
+      divider.minRatio = 0.15;
+      divider.maxRatio = 0.85;
+      const resized = vi.fn();
+      divider.addEventListener("resize", resized);
+      for (const start of [0.15, 0.85]) {
+        const reversed = start > 0.5;
+        const first = reversed ? size - floor : floor;
+        before.getBoundingClientRect = () => new DOMRect(0, 0, first, first);
+        after.getBoundingClientRect = () => new DOMRect(0, 0, size - first, size - first);
+        divider.splitRatio = start;
+        await divider.updateComplete;
+        const ratio = reversed ? 1 - floor / size : floor / size;
+        expect(divider.getAttribute("aria-valuenow")).toBe(String(Math.round(ratio * 100)));
+        expect(divider.getAttribute(reversed ? "aria-valuemax" : "aria-valuemin")).toBe(
+          divider.getAttribute("aria-valuenow"),
+        );
+        const direction = reversed ? -1 : 1;
+        const key = horizontal
+          ? reversed
+            ? "ArrowUp"
+            : "ArrowDown"
+          : reversed
+            ? "ArrowLeft"
+            : "ArrowRight";
+        divider.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+        expectLastResizeRatio(resized, ratio + direction * 0.02);
+        const startKey = reversed ? "End" : "Home";
+        divider.dispatchEvent(new KeyboardEvent("keydown", { key: startKey, bubbles: true }));
+        expectLastResizeRatio(resized, ratio);
+        const move = horizontal ? { clientY: direction * 24 } : { clientX: direction * 24 };
+        dispatchPointer(divider, "pointerdown", 0);
+        document.dispatchEvent(new PointerEvent("pointermove", { ...move, pointerId: 7 }));
+        expectLastResizeRatio(resized, ratio + (direction * 24) / size);
+        dispatchPointer(document, "pointerup", 0);
+      }
+    },
+  );
+
+  it("keeps the legacy sidebar ratio when unrelated siblings also declare minimum sizes", async () => {
+    const divider = await renderDivider();
+    const left = document.createElement("div");
+    const right = document.createElement("div");
+    for (const sibling of [left, right]) {
+      sibling.style.minWidth = "180px";
+      sibling.getBoundingClientRect = () => new DOMRect(0, 0, 200, 200);
+    }
+    divider.before(left);
+    divider.after(right);
+    const resized = vi.fn();
+    divider.addEventListener("resize", resized);
+    divider.dispatchEvent(new KeyboardEvent("keydown", { key: "End" }));
+    expectLastResizeRatio(resized, 0.7);
+    divider.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft" }));
+    expectLastResizeRatio(resized, 0.58);
+  });
 });
