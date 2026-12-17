@@ -325,6 +325,41 @@
   }
 }
 
+/* Only the native drawer owns these grid tracks. The shell still uses the
+ * same class names on a separately mounted dialog. */
+openclaw-memory-drawer .laolao-memory-panel {
+  grid-template-columns: minmax(0, 1fr);
+  /* Preserve a strip of results or a search miss while editing. */
+  grid-template-rows: auto auto auto minmax(min(6rem, 20vh), 1fr) auto;
+}
+
+openclaw-memory-drawer .laolao-memory-editor {
+  overflow: auto;
+}
+
+@media (max-height: 720px) {
+  openclaw-memory-drawer .laolao-memory-editor:not([hidden]) + .laolao-memory-list {
+    &:has(> .laolao-memory-empty) {
+      align-content: safe center;
+      padding-block: 0;
+    }
+    & > .laolao-memory-empty {
+      padding-block: 0;
+    }
+  }
+}
+
+@media (max-height: 480px) {
+  openclaw-memory-drawer .laolao-memory-head,
+  openclaw-memory-drawer .laolao-memory-toolbar,
+  openclaw-memory-drawer .laolao-memory-foot {
+    padding-block: 4px;
+  }
+  openclaw-memory-drawer .laolao-memory-editor textarea {
+    min-height: 3rem;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .laolao-memory-layer {
     animation: none;
