@@ -126,7 +126,7 @@ export class MetreHomeStage extends LitElement {
     return html`
       <metre-concert-mark class="mark"></metre-concert-mark>
       ${this.model.guideText ? html`<p class="guide">${this.model.guideText}</p>` : nothing}
-      <div class="status" role="status">
+      <div class="status" role="status" aria-label="黑猫状态">
         <span class="dot"></span>
         <span>${catStatusLabel(this.model.catStatus)}</span>
       </div>

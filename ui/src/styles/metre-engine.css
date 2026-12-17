@@ -671,6 +671,7 @@ html[data-laolao-mode="metre"][data-pk-engine="on"] .chat-main > :not(.pk-eng-st
 }
 .pk-eng-empty__title {
   font: italic 400 26px/1.2 var(--metre-serif, Georgia, serif);
+  overflow-wrap: anywhere;
 }
 .pk-eng-empty__title span {
   font: 400 13px/1 var(--metre-mono, ui-monospace, monospace);
