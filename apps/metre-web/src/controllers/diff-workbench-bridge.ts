@@ -326,6 +326,8 @@ class DiffWorkbenchBridgeImpl implements DiffWorkbenchBridge {
   private readonly threadDiffBlocks = new Map<string, Map<string, string>>();
   private readonly rpcDiffOverride = new Map<string, string>();
   private readonly diffErrors = new Map<string, string | null>();
+  private readonly pendingDiffs = new Map<string, symbol>();
+  private readonly pendingReads = new Map<string, symbol>();
   private tabsState: WorkbenchTabsState = createEmptyWorkbenchTabsState();
   private readonly tabOutputs = new Map<string, TabOutputEntry>();
   private readonly listeners = new Set<(snapshot: DiffWorkbenchBridgeSnapshot) => void>();
@@ -377,15 +379,22 @@ class DiffWorkbenchBridgeImpl implements DiffWorkbenchBridge {
       fileMap.set(path, block);
     }
     // Fresher event data always wins over a previously cached RPC snapshot.
+    this.pendingDiffs.delete(envelope.threadId);
     this.rpcDiffOverride.delete(envelope.threadId);
+    this.diffErrors.delete(envelope.threadId);
   }
 
   async refreshDiff(threadId: string): Promise<void> {
-    if (!this.capabilities.diffRpc || !this.rpc) {
+    if (this.disposed || !this.capabilities.diffRpc || !this.rpc) {
       return;
     }
+    const request = Symbol();
+    this.pendingDiffs.set(threadId, request);
     try {
       const raw = await this.rpc.request(this.diffRpcMethod, { threadId });
+      if (this.pendingDiffs.get(threadId) !== request) {
+        return;
+      }
       const diffText = extractDiffTextFromRpcResult(raw);
       if (diffText === null) {
         throw new Error("diff RPC 返回了无法识别的结果");
@@ -393,9 +402,14 @@ class DiffWorkbenchBridgeImpl implements DiffWorkbenchBridge {
       this.rpcDiffOverride.set(threadId, diffText);
       this.diffErrors.set(threadId, null);
     } catch (error) {
+      if (this.pendingDiffs.get(threadId) !== request) {
+        return;
+      }
+      this.rpcDiffOverride.delete(threadId);
       const message = error instanceof Error ? error.message : String(error);
       this.diffErrors.set(threadId, `刷新差异失败，已回退到事件聚合结果：${message}`);
     }
+    this.pendingDiffs.delete(threadId);
     this.emit();
   }
 
@@ -422,11 +436,11 @@ class DiffWorkbenchBridgeImpl implements DiffWorkbenchBridge {
   // --- Workbench tabs --------------------------------------------------------
 
   private applyOpenedTabs(next: WorkbenchTabsState): void {
-    // LRU eviction does not go through closeTab. Drop the retired terminal's
-    // buffer before any more gateway events (or an in-flight file read) arrive.
+    // LRU eviction bypasses closeTab, so invalidate reads and buffers here too.
     const liveIds = new Set(next.tabs.map((tab) => tab.id));
     for (const tab of this.tabsState.tabs) {
-      if (tab.kind === "terminal" && !liveIds.has(tab.id)) {
+      if (!liveIds.has(tab.id)) {
+        this.pendingReads.delete(tab.id);
         this.tabOutputs.delete(tab.id);
       }
     }
@@ -434,7 +448,7 @@ class DiffWorkbenchBridgeImpl implements DiffWorkbenchBridge {
   }
 
   async openFileTab(filePath: string, label?: string): Promise<OpenTabOutcome> {
-    if (!this.capabilities.fileRead) {
+    if (this.disposed || !this.capabilities.fileRead) {
       return { opened: false, reason: "unsupported" };
     }
     const tabId = `file:${filePath}`;
@@ -450,6 +464,8 @@ class DiffWorkbenchBridgeImpl implements DiffWorkbenchBridge {
     }
     this.applyOpenedTabs(nextState);
     const resolvedTabId = nextState.activeTabId ?? tabId;
+    const request = Symbol();
+    this.pendingReads.set(resolvedTabId, request);
 
     let content = "";
     let error: string | null = null;
@@ -468,8 +484,11 @@ class DiffWorkbenchBridgeImpl implements DiffWorkbenchBridge {
     } else {
       error = "未提供 RPC 端口，无法读取文件内容";
     }
-    this.tabOutputs.set(resolvedTabId, { content, exited: false, exitCode: null, error });
-    this.emit();
+    if (this.pendingReads.get(resolvedTabId) === request) {
+      this.pendingReads.delete(resolvedTabId);
+      this.tabOutputs.set(resolvedTabId, { content, exited: false, exitCode: null, error });
+      this.emit();
+    }
     return { opened: true, tabId: resolvedTabId };
   }
 
@@ -532,6 +551,7 @@ class DiffWorkbenchBridgeImpl implements DiffWorkbenchBridge {
     const result = closeWorkbenchTab(this.tabsState, tabId, options?.force ?? false);
     this.tabsState = result.state;
     if (!result.blockedByDirtyState) {
+      this.pendingReads.delete(tabId);
       this.tabOutputs.delete(tabId);
     }
     this.emit();
@@ -568,6 +588,8 @@ class DiffWorkbenchBridgeImpl implements DiffWorkbenchBridge {
     this.threadDiffBlocks.clear();
     this.rpcDiffOverride.clear();
     this.diffErrors.clear();
+    this.pendingDiffs.clear();
+    this.pendingReads.clear();
     this.tabOutputs.clear();
   }
 
