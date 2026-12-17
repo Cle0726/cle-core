@@ -1,0 +1,121 @@
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it, vi } from "vitest";
+import type { BoardControllerState } from "../controllers/board-controller.js";
+import type { ThreadRpc } from "../transport/thread-stream-client.js";
+import { install, provideShellBoard, scoreDetailsStyles } from "./844-ensemble-board.ts";
+
+const cssSource = readFileSync(
+  join(dirname(fileURLToPath(import.meta.url)), "../styles/boot/844-ensemble-board.css"),
+  "utf8",
+);
+
+function makeRpc(): ThreadRpc {
+  return {
+    request: vi.fn(async () => ({})),
+  };
+}
+
+function makeBoardState(overrides: Partial<BoardControllerState> = {}): BoardControllerState {
+  return {
+    status: "ready",
+    snapshot: null,
+    lastUpdatedAt: 100,
+    onlyPending: false,
+    externalOnly: false,
+    ...overrides,
+  };
+}
+
+describe("844-ensemble-board boot", () => {
+  it("exports scoreDetailsStyles backed by non-empty 844-ensemble-board.css without !important", () => {
+    expect(typeof scoreDetailsStyles.cssText).toBe("string");
+    expect(cssSource.trim().length).toBeGreaterThan(0);
+    expect(cssSource).not.toContain("!important");
+  });
+
+  it("shares the shell board state via provideShellBoard and suppresses it while locked or unregistered", () => {
+    const rpc = makeRpc();
+    const state = makeBoardState({ lastUpdatedAt: 42 });
+    const release = provideShellBoard(rpc, () => state);
+    const onChange = vi.fn();
+    const handle = install(onChange);
+
+    try {
+      expect(handle.getState()).toBeNull();
+      expect(handle.getActions()).toBeNull();
+
+      handle.sync({ rpc, sessionKey: "agent:metre:s1", connected: true, locked: false });
+      expect(handle.getState()).toBe(state);
+      expect(handle.getActions()).not.toBeNull();
+      expect(handle.getActions()!.getSnapshot()).toMatchObject({
+        parentThreadId: "agent:metre:s1",
+        connected: true,
+        locked: false,
+      });
+
+      // Locking hides the live board state and propagates locked=true to actions.
+      handle.sync({ rpc, sessionKey: "agent:metre:s1", connected: true, locked: true });
+      expect(handle.getState()).toBeNull();
+      expect(handle.getActions()!.getSnapshot().locked).toBe(true);
+
+      // Going offline updates connected=false without tearing down the controller.
+      const prevActions = handle.getActions();
+      handle.sync({ rpc, sessionKey: "agent:metre:s1", connected: false, locked: false });
+      expect(handle.getActions()).toBe(prevActions);
+      expect(handle.getActions()!.getSnapshot().connected).toBe(false);
+      expect(handle.getState()).toBe(state);
+    } finally {
+      handle.dispose();
+      release();
+    }
+  });
+
+  it("rebuilds BoardActionsController on session or rpc changes and guards stale provider release", () => {
+    const rpcA = makeRpc();
+    const rpcB = makeRpc();
+    const stateA = makeBoardState({ lastUpdatedAt: 1 });
+    const stateA2 = makeBoardState({ lastUpdatedAt: 2 });
+    const stateB = makeBoardState({ lastUpdatedAt: 3 });
+
+    const releaseFirst = provideShellBoard(rpcA, () => stateA);
+    const releaseSecond = provideShellBoard(rpcA, () => stateA2);
+    const releaseB = provideShellBoard(rpcB, () => stateB);
+
+    const onChange = vi.fn();
+    const handle = install(onChange);
+    try {
+      // Stale release of the overwritten provider must not evict the newer provider.
+      releaseFirst();
+      handle.sync({ rpc: rpcA, sessionKey: "agent:metre:s1", connected: true, locked: false });
+      expect(handle.getState()).toBe(stateA2);
+      const actions1 = handle.getActions();
+
+      // Switching sessionKey rebuilds BoardActionsController.
+      handle.sync({ rpc: rpcA, sessionKey: "agent:metre:s2", connected: true, locked: false });
+      const actions2 = handle.getActions();
+      expect(actions2).not.toBe(actions1);
+      expect(actions2!.getSnapshot().parentThreadId).toBe("agent:metre:s2");
+
+      // Switching rpc picks up the new provider's state.
+      handle.sync({ rpc: rpcB, sessionKey: "agent:metre:s2", connected: true, locked: false });
+      expect(handle.getState()).toBe(stateB);
+      expect(handle.getActions()).not.toBe(actions2);
+
+      // Clearing sessionKey drops actions cleanly.
+      handle.sync({ rpc: rpcB, sessionKey: null, connected: true, locked: false });
+      expect(handle.getActions()).toBeNull();
+      expect(handle.getState()).toBe(stateB);
+
+      // Dispose clears both actions and rpc binding.
+      handle.dispose();
+      expect(handle.getActions()).toBeNull();
+      expect(handle.getState()).toBeNull();
+    } finally {
+      handle.dispose();
+      releaseSecond();
+      releaseB();
+    }
+  });
+});
