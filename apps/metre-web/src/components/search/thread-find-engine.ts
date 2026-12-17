@@ -172,7 +172,8 @@ function shouldSkipElement(element: Element): boolean {
 }
 
 function isBlockBoundary(element: Element): boolean {
-  return BLOCK_TAGS.has(element.tagName.toUpperCase());
+  // Metre renders each source line as a block span without a newline text node.
+  return element.classList.contains("code-line") || BLOCK_TAGS.has(element.tagName.toUpperCase());
 }
 
 function mapOffsetToTextNode(
