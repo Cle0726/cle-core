@@ -649,6 +649,25 @@ export class OpenClawTerminalPanel extends LitElement {
     }
   }
 
+  private restoreTabStripFocus(button: HTMLElement, nextId: string | null): void {
+    void this.updateComplete.then(() => {
+      // Lit can reuse the focused close button for a different tab, or remove it.
+      const pageFocus = this.ownerDocument.activeElement;
+      const lostFocus =
+        !button.isConnected && (!pageFocus || pageFocus === this.ownerDocument.body);
+      if (
+        !this.isConnected ||
+        !this.open ||
+        this.activeId !== nextId ||
+        (this.shadowRoot?.activeElement !== button && !lostFocus)
+      ) {
+        return;
+      }
+      const target = nextId ? '.tp-tab[aria-selected="true"]' : ".tp-new";
+      this.renderRoot.querySelector<HTMLElement>(target)?.focus();
+    });
+  }
+
   private disposeTab(tab: TerminalTabState): void {
     try {
       tab.controller.dispose();
@@ -797,7 +816,13 @@ export class OpenClawTerminalPanel extends LitElement {
                     tabindex=${tab.id === this.activeId ? 0 : -1}
                     @click=${(e: Event) => {
                       e.stopPropagation();
+                      const button = e.currentTarget as HTMLButtonElement;
+                      const restoreFocus =
+                        tab.status === "exited" && this.shadowRoot?.activeElement === button;
                       this.closeTab(tab.id);
+                      if (restoreFocus) {
+                        this.restoreTabStripFocus(button, this.activeId);
+                      }
                     }}
                   >
                     ${CLOSE_GLYPH}
