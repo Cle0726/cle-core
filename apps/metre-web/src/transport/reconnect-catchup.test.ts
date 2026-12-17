@@ -32,6 +32,29 @@ describe("selectReconnectTargetThreadIds", () => {
 });
 
 describe("ThreadReconnectCatchup", () => {
+  it("does not restore an approval cleared during reconnect prefetch", async () => {
+    const catchup = new ThreadReconnectCatchup({
+      rpc: {
+        request: async (_method, { threadId }) => ({
+          threadId,
+          pending: [{
+            id: "old", threadId, source: "exec_approval", state: "pending",
+            createdAt: 1000, payload: { command: "pnpm test" },
+          }],
+        }),
+      },
+      replayThread: async () => {},
+    });
+
+    const stale = catchup.refreshPendingForThread("s1");
+    const unrelated = catchup.refreshPendingForThread("s2");
+    catchup.setPendingQueue("s1", null);
+    await stale;
+    expect(catchup.getCachedApprovalQueue("s1")).toBeNull();
+    expect((await unrelated)?.primary?.id).toBe("old");
+    expect((await catchup.refreshPendingForThread("s1"))?.primary?.id).toBe("old");
+  });
+
   it("concurrently reconciles replay, thread.pending.list, and thread.background.list across watched sessions", async () => {
     const calls: Array<{ method: string; threadId: string }> = [];
     const replayed: string[] = [];

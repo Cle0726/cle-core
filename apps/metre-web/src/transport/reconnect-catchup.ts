@@ -176,6 +176,8 @@ export class ThreadReconnectCatchup {
     if (!key) {
       return;
     }
+    // A foreground refresh can resolve or clear approvals while catch-up is in flight.
+    this.pendingSeq.set(key, (this.pendingSeq.get(key) ?? 0) + 1);
     if (!queue || queue.primary === null) {
       this.pendingByThread.delete(key);
     } else {

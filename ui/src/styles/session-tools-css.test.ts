@@ -68,6 +68,43 @@ describe("styles/boot/758-session-tools.css (laolao-session-tools.css)", () => {
     expect(text).not.toMatch(/\.chat-attachment-thumb--file(?!\[data-pinkie-paste\])[^{]*\{/u);
   });
 
+  it.each(["chat", "thinking", "learning", "unrestricted", "project", "metre", "other"])(
+    "keeps the resting temporary-session entry legible only in the intended modes: %s",
+    (mode) => {
+      const html = document.documentElement;
+      const before = html.getAttribute("data-laolao-mode");
+      const style = document.createElement("style");
+      const entry = document.createElement("button");
+      entry.className = "pinkie-temp-entry";
+      // The product skin still repeats the old ghost-button rule after the native sheet.
+      const legacy = ".pinkie-temp-entry { color: rgb(120 60 90 / 55%); opacity: .75 }";
+      const project =
+        ':where(html[data-laolao-mode="project"]) .pinkie-temp-entry { color: var(--pt-quiet); opacity: 1 }';
+      try {
+        html.setAttribute("data-laolao-mode", mode);
+        style.textContent = [text, legacy, project].join("\n");
+        document.head.append(style);
+        document.body.append(entry);
+        const painted = getComputedStyle(entry);
+        if (mode === "metre" || mode === "other") {
+          expect(painted.opacity).toBe("0.75");
+          expect(painted.color).toBe("rgba(120, 60, 90, 0.55)");
+        } else {
+          expect(painted.opacity).toBe("1");
+          expect(painted.color).toBe("var(--pt-quiet)");
+        }
+      } finally {
+        entry.remove();
+        style.remove();
+        if (before === null) {
+          html.removeAttribute("data-laolao-mode");
+        } else {
+          html.setAttribute("data-laolao-mode", before);
+        }
+      }
+    },
+  );
+
   it("is auto-imported from styles/boot, not hand-imported by styles.css", () => {
     expect(readFileSync(registryUrl, "utf8")).toContain('import.meta.glob("../styles/boot/*.css"');
     expect(readFileSync(stylesUrl, "utf8")).not.toContain("session-tools.css");

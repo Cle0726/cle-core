@@ -225,6 +225,38 @@ describe("K6-23a study-desk core", () => {
     expect(document.getElementById("pinkie-study-desk")).toBeNull();
   });
 
+  it.each([
+    { key: "Escape", code: "Escape" },
+    { key: "k", code: "KeyK", ctrlKey: true },
+    { key: "k", code: "KeyK", metaKey: true },
+  ])("leaves %o to native chat after restoring a saved desk", (shortcut) => {
+    const session = "agent:learning:dashboard:restore";
+    const storageKey = `pinkie-desk-pages:${session}`;
+    document.documentElement.dataset.laolaoMode = "learning";
+    localStorage.setItem(storageKey, JSON.stringify({ panes: [{ view: "board" }] }));
+    const desk = createStudyDeskController({ getSessionKey: () => session });
+    try {
+      desk.reconcile();
+      const saved = localStorage.getItem(storageKey);
+      const press = (init: KeyboardEventInit) =>
+        document.body.dispatchEvent(
+          new KeyboardEvent("keydown", { ...init, bubbles: true, cancelable: true }),
+        );
+      expect(press(shortcut)).toBe(true);
+      expect(document.documentElement.dataset.pinkieStudyDesk).toBe("chat");
+      expect(localStorage.getItem(storageKey)).toBe(saved);
+      expect(desk.cards()[0].view).toBe("board");
+
+      desk.go("board");
+      expect(document.documentElement.dataset.pinkieStudyDesk).toBe("desk");
+      expect(press({ key: "Escape" })).toBe(false);
+      expect(desk.cards()[0].view).toBe("today");
+    } finally {
+      desk.destroy();
+      localStorage.removeItem(storageKey);
+    }
+  });
+
   it("handles board helpers, sparklines, safe headline rendering, and board view mount", async () => {
     expect(boardDayDiff("2026-12-01", "2026-12-11")).toBe(10);
     expect(formatBoardShortDate("2026-12-04")).toBe("12 月 04 日");

@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { projectMetreBoardFromEvents } from "../../../../src/gateway/metre-board-projection.js";
 import { createAgentsBridgeHandlers } from "../../../../src/gateway/server-methods/agents-bridge.js";
 vi.mock("../../../../src/gateway/agents-bridge-runtime.js", () => ({ getDefaultAgentsBridge: vi.fn() }));
 vi.mock("../../../../src/gateway/thread-events-subsystem.js", () => ({ getDefaultThreadEventsSubsystem: vi.fn() }));
@@ -77,6 +78,31 @@ describe("BoardActionsController header actions", () => {
 
     expect(calls).toEqual([{ method: "metre.board.resume", params: { parentThreadId: "thread-1" } }]);
     expect(controller.getSnapshot().paused).toBe(false);
+  });
+
+  it("accepts a projected snapshot without control and clears stale pause state", async () => {
+    const snapshot = projectMetreBoardFromEvents({ events: [], now: 100 });
+    const { rpc } = makeRpc(async (method) =>
+      method === "metre.board.snapshot" ? snapshot : makeControlResult({ paused: true, pausedAt: 42 }),
+    );
+    const controller = new BoardActionsController(rpc, "thread-1");
+    await controller.refresh();
+    expect(controller.getSnapshot().inlineError).toBeNull();
+    await controller.pause();
+    expect(controller.getSnapshot().paused).toBe(true);
+    await controller.refresh();
+    expect(controller.getSnapshot()).toMatchObject({
+      paused: false, pausedAt: null, lastStop: null, inlineError: null, busyAction: null,
+    });
+  });
+
+  it("does not treat a malformed snapshot or a missing write result as an idle board", async () => {
+    const { rpc } = makeRpc(async () => ({}));
+    const controller = new BoardActionsController(rpc, "thread-1");
+    await controller.refresh();
+    expect(controller.getSnapshot().inlineError).toBeTruthy();
+    await controller.pause();
+    expect(controller.getSnapshot().inlineError).toBeTruthy();
   });
 
   it("refresh() calls metre.board.snapshot", async () => {

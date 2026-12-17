@@ -2971,6 +2971,75 @@ describe("chat slash menu accessibility", () => {
 });
 
 describe("chat attachment picker", () => {
+  it("appends all pasted images in clipboard order in a single update", async () => {
+    const onAttachmentsChange = vi.fn();
+    const existing = { id: "existing", fileName: "note.txt", mimeType: "text/plain" };
+    const container = renderChatView({ attachments: [existing], onAttachmentsChange });
+    const textarea = requireElement(
+      container,
+      ".agent-chat__composer-combobox > textarea",
+      "composer textarea",
+    );
+    const images = ["first", "second"].map(
+      (name) => new File([name], `${name}.png`, { type: "image/png" }),
+    );
+    const event = new Event("paste", { bubbles: true, cancelable: true });
+    Object.defineProperty(event, "clipboardData", {
+      value: {
+        items: images.map((file) => ({ type: file.type, getAsFile: () => file })),
+      },
+    });
+
+    expect(textarea.dispatchEvent(event)).toBe(false);
+    await vi.waitFor(() => {
+      expect(requireFirstAttachmentsChange(onAttachmentsChange)).toHaveLength(3);
+    });
+    expect(onAttachmentsChange).toHaveBeenCalledTimes(1);
+    const [before, first, second] = requireFirstAttachmentsChange(onAttachmentsChange);
+    expect(before).toBe(existing);
+    expect(first.fileName).toBe("first.png");
+    expect(second.fileName).toBe("second.png");
+    expect(getChatAttachmentDataUrl(first)).toBe(`data:image/png;base64,${btoa("first")}`);
+    expect(getChatAttachmentDataUrl(second)).toBe(`data:image/png;base64,${btoa("second")}`);
+  });
+
+  it.each([
+    { name: "reads the live draft", current: [{ id: "added", mimeType: "text/plain" }] },
+    { name: "discards a paste from a departed draft", current: null },
+  ])("$name when an asynchronous paste completes", async ({ current }) => {
+    const onAttachmentsChange = vi.fn();
+    const previous = { id: "removed", mimeType: "text/plain" };
+    const getPasteAttachments = vi.fn((): ChatAttachment[] | null => [previous]);
+    const container = renderChatView({
+      attachments: [previous],
+      getPasteAttachments,
+      onAttachmentsChange,
+    });
+    const textarea = requireElement(
+      container,
+      ".agent-chat__composer-combobox > textarea",
+      "composer textarea",
+    );
+    const file = new File(["img"], "pasted.png", { type: "image/png" });
+    const event = new Event("paste", { bubbles: true, cancelable: true });
+    Object.defineProperty(event, "clipboardData", {
+      value: { items: [{ type: file.type, getAsFile: () => file }] },
+    });
+
+    expect(textarea.dispatchEvent(event)).toBe(false);
+    getPasteAttachments.mockReturnValue(current);
+    await vi.waitFor(() => expect(getPasteAttachments).toHaveBeenCalledOnce());
+
+    if (current === null) {
+      expect(onAttachmentsChange).not.toHaveBeenCalled();
+    } else {
+      expect(requireFirstAttachmentsChange(onAttachmentsChange)).toEqual([
+        ...current,
+        expect.objectContaining({ fileName: "pasted.png" }),
+      ]);
+    }
+  });
+
   it("converts pasted data image text into an attachment", () => {
     const onAttachmentsChange = vi.fn();
     const container = renderChatView({ onAttachmentsChange });

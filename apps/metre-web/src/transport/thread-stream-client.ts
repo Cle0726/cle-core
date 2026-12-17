@@ -70,6 +70,10 @@ export function parseReplayResult(raw: unknown, threadId: string): ReplayWithStr
   if (record.synchronized !== true || !Array.isArray(record.events)) {
     return null;
   }
+  // A foreign snapshot must not reset this thread or advance its replay cursor.
+  if (record.threadId !== undefined && record.threadId !== threadId) {
+    return null;
+  }
   const events = record.events.filter(isThreadEventEnvelope);
   const mode = record.mode === "delta" ? "delta" : "snapshot";
   const lastSequence =

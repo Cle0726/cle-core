@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { BoardActionsController } from "../../controllers/board-actions-controller.js";
 import { MetreBoardControls, type BoardControlVoice } from "./metre-board-controls";
 
 const testVoice = (threadId: string, title: string): BoardControlVoice => ({
@@ -51,5 +52,29 @@ describe("score per-voice draft accessible names", () => {
     expect(names[2]).toBe("给 " + "标记".repeat(39) + "标… 发消息");
     expect(inputs().map((input) => input.disabled)).toEqual([true, true, true]);
     expect(names.some((name) => name?.includes("synthetic-voice"))).toBe(false);
+  });
+});
+
+describe("score voice send during a snapshot change", () => {
+  it.each(["removed", "rerouted"])("ignores a stale button when a voice is %s", async (change) => {
+    const voice = testVoice("voice-a", "整理接口");
+    const { el } = await mount([voice]);
+    const request = vi.fn();
+    el.controller = new BoardActionsController({ request }, "parent");
+    el.draftByThread = { "voice-a": "keep this draft" };
+    await el.updateComplete;
+    const send = () => el.renderRoot.querySelector<HTMLButtonElement>('[data-contract-btn="voice-send"]')!;
+    el.voices = change === "removed" ? [] : [{ ...voice, external: true }];
+    send().click();
+    expect(request).not.toHaveBeenCalled();
+    expect(el.draftByThread["voice-a"]).toBe("keep this draft");
+
+    el.voices = [{ ...voice, external: true }];
+    await el.updateComplete;
+    send().click();
+    expect(request).toHaveBeenCalledExactlyOnceWith(
+      "agents.bridge.sendTurn",
+      expect.objectContaining({ threadId: "voice-a", input: "keep this draft" }),
+    );
   });
 });

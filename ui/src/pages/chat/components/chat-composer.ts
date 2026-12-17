@@ -128,6 +128,7 @@ type ChatComposerProps = {
   onClearReply?: () => void;
   onScrollToBottom?: () => void;
   onAttachmentsChange?: (attachments: ChatAttachment[]) => void;
+  getPasteAttachments?: () => ChatAttachment[] | null;
   onGoalCommand?: (command: string) => void;
   research?: ChatComposerResearch;
 };
@@ -964,6 +965,7 @@ function renderSlashMenu(
 type ChatAttachmentControlsProps = {
   attachments?: ChatAttachment[];
   onAttachmentsChange?: (attachments: ChatAttachment[]) => void;
+  getPasteAttachments?: () => ChatAttachment[] | null;
 };
 
 type ChatQueueProps = {
@@ -1215,20 +1217,34 @@ function handleChatAttachmentPaste(e: ClipboardEvent, props: ChatAttachmentContr
     return;
   }
   e.preventDefault();
-  for (const item of imageItems) {
+  // Publish the entire paste in order, against the draft that is still current.
+  const reads = imageItems.map((item) => {
     const file = item.getAsFile();
     if (!file) {
-      continue;
+      return null;
     }
-    const reader = new FileReader();
-    reader.addEventListener("load", () => {
-      const dataUrl = reader.result as string;
-      const newAttachment = chatAttachmentFromFile(file, dataUrl);
-      const current = props.attachments ?? [];
-      props.onAttachmentsChange?.([...current, newAttachment]);
+    return new Promise<{ file: File; dataUrl: string } | null>((resolve) => {
+      const reader = new FileReader();
+      reader.addEventListener("loadend", () => {
+        resolve(typeof reader.result === "string" ? { file, dataUrl: reader.result } : null);
+      });
+      reader.readAsDataURL(file);
     });
-    reader.readAsDataURL(file);
-  }
+  });
+  void Promise.all(reads).then((results) => {
+    const current = props.getPasteAttachments
+      ? props.getPasteAttachments()
+      : (props.attachments ?? []);
+    if (current === null) {
+      return;
+    }
+    const additions = results.flatMap((result) =>
+      result ? [chatAttachmentFromFile(result.file, result.dataUrl)] : [],
+    );
+    if (additions.length > 0) {
+      props.onAttachmentsChange?.([...current, ...additions]);
+    }
+  });
 }
 
 function handleChatAttachmentFileSelect(e: Event, props: ChatAttachmentControlsProps) {

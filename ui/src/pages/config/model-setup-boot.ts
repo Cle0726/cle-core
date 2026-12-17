@@ -56,11 +56,11 @@ export type ModelSetupBootRoot = Record<string, unknown> & {
   dispatchEvent?: (event: Event) => boolean;
 };
 
-type GwRequest = (
+type GwRequest = <T = unknown>(
   method: string,
   params: Record<string, unknown>,
   timeout: number,
-) => Promise<unknown>;
+) => Promise<T>;
 
 type CapabilityPatch = {
   vision?: boolean;
@@ -158,16 +158,16 @@ export function installModelSetup(
     return typeof request === "function" ? (request as GwRequest) : undefined;
   }
 
-  async function call(
+  async function call<T = unknown>(
     method: string,
     params: Record<string, unknown> = {},
     timeout = 20000,
-  ): Promise<unknown> {
+  ): Promise<T> {
     const request = rpc();
     if (typeof request !== "function") {
       throw new Error("还没连上碧琪，请稍等几秒再试。");
     }
-    return request(method, params, timeout);
+    return request<T>(method, params, timeout);
   }
 
   function el<K extends keyof HTMLElementTagNameMap>(
@@ -585,25 +585,31 @@ export function installModelSetup(
   }
 
   function openWizard(row?: ModelSetupProviderRow): void {
-    if (disposed) {
+    const listHost = state.list;
+    const win = listHost?.ownerDocument.defaultView;
+    if (disposed || !listHost || !win) {
       return;
     }
     closeWizard();
-    state.wizard = openModelSetupWizard({
-      document: doc!,
-      presets: state.presets,
-      row: row ?? null,
-      call,
-      onSaved: (data: ModelSetupListPayload | null) => {
-        state.data = data;
-        renderList();
-        dispatchModelsChanged();
-        if (!data?.needsSetup) {
-          hideGuide();
-        }
+    state.wizard = openModelSetupWizard(
+      {
+        doc: listHost.ownerDocument,
+        win,
+        listHost,
+        presets: state.presets,
+        call,
+        getData: () => state.data,
+        onSaved: (data) => {
+          state.data = data;
+          renderList();
+          if (!data.needsSetup) {
+            hideGuide();
+          }
+        },
+        onClose: closeWizard,
       },
-      onClose: closeWizard,
-    });
+      row,
+    );
   }
 
   // Settings card (mounted by the user-settings page).
