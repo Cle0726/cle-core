@@ -251,3 +251,17 @@ describe("ThreadStreamClient unknown kinds", () => {
     expect(state?.synchronized).toBe(false);
   });
 });
+
+it("releases buffered events when a late live event fills a gap left by replay", async () => {
+  const rpc = createRpc(() => replay([envelope(1)], "snapshot"));
+  const client = new ThreadStreamClient({ rpc });
+  await client.sync("t1");
+  client.ingestLive(envelope(3));
+  await client.waitForReplayIdle("t1");
+  expect(client.getState("t1").lastSequence).toBe(1);
+
+  expect(client.ingestLive(envelope(2))).toBe("applied");
+  expect(client.getState("t1").events.map((row) => row.sequence)).toEqual([1, 2, 3]);
+  expect(client.ingestLive(envelope(3))).toBe("duplicate");
+  expect(rpc.request).toHaveBeenCalledTimes(2);
+});
