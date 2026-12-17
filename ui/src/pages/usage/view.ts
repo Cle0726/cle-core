@@ -710,7 +710,7 @@ export function renderUsage(props: UsageProps) {
   const renderAgentScopeSelect = () => {
     const selected = filters.agentId ?? "";
     return html`
-      <details class="usage-filter-select">
+      <details class="usage-filter-select" @toggle=${closeDetailsOnOutsideClick}>
         <summary>
           <span>${t("usage.filters.agent")}</span>
           <span class="usage-filter-badge">${selected || t("usage.filters.all")}</span>
