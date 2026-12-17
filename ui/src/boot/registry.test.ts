@@ -102,6 +102,7 @@ describe("boot registry", () => {
       "400-metre-preview.ts",
       "410-laser-pointer.ts",
       "420-session-list.ts",
+      "425-sidebar-helpers.ts",
       "430-metre-fav.ts",
       "440-message-actions-bridge.ts",
       "450-metre-cite.ts",
