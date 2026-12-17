@@ -309,6 +309,10 @@ export class MetreLockGate extends LitElement {
   }
 
   private async submit(): Promise<void> {
+    // A form event can arrive after the host changes context but before Lit rerenders.
+    if (!this.isConnected || !this.status?.locked || this.controller !== this.lastController) {
+      return;
+    }
     if (this.busy || !this.configured || this.remainingMs > 0 || !this.controller) {
       return;
     }

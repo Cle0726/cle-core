@@ -278,3 +278,25 @@ it("keeps only own direct records alongside explicit descendants", async () => {
   expect(queue.primary?.id).toBe("child");
   expect(queue.queued.map((item) => item.id)).toEqual(["own"]);
 });
+
+it("keeps valid approvals when a descendant list contains a null row", async () => {
+  const controller = new ApprovalController(createPort(async () => ({
+    pending: [record()],
+    descendants: [null, record({ threadId: "child", id: "child-1", createdAt: 200 })],
+  })), "agent:main:main");
+
+  const queue = await controller.refresh();
+  expect(queue.primary?.id).toBe("req-1");
+  expect(queue.queued.map((row) => row.id)).toEqual(["child-1"]);
+});
+
+it("skips unaddressable requests before choosing the primary approval", async () => {
+  const controller = new ApprovalController(createPort(async () => ({
+    pending: [record({ id: "", createdAt: 1 }), record()],
+    descendants: [record({ threadId: "", id: "orphan", createdAt: 2 })],
+  })), "agent:main:main");
+
+  const queue = await controller.refresh();
+  expect(queue.primary?.id).toBe("req-1");
+  expect(queue.queued).toEqual([]);
+});

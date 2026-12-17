@@ -367,6 +367,32 @@ describe("metre-composer-bar queued count badge", () => {
 });
 
 describe("metre-composer-bar attachments", () => {
+  it("rejects a late file selection while disabled and allows a fresh pick after recovery", async () => {
+    const { el } = await mountComposerBar();
+    const attach = el.shadowRoot!.querySelector<HTMLButtonElement>(".attach")!;
+    const picker = el.shadowRoot!.querySelector<HTMLInputElement>(".file-input")!;
+    const opened = vi.spyOn(picker, "click");
+    const handler = vi.fn();
+    el.addEventListener("metre-composer-attach", handler);
+    attach.click();
+    el.disabled = true;
+    // The visible button can still be enabled until Lit updates.
+    attach.click();
+    Object.defineProperty(picker, "files", { value: [new File(["sample"], "note.txt")] });
+    picker.dispatchEvent(new Event("change", { bubbles: true }));
+    await el.updateComplete;
+    expect(handler).not.toHaveBeenCalled();
+    expect(opened).toHaveBeenCalledTimes(1);
+    expect(picker.disabled).toBe(true);
+
+    el.disabled = false;
+    await el.updateComplete;
+    expect(picker.disabled).toBe(false);
+    attach.click();
+    picker.dispatchEvent(new Event("change", { bubbles: true }));
+    expect(handler).toHaveBeenCalledTimes(1);
+  });
+
   it("dispatches metre-composer-attach with the picked files", async () => {
     const { el } = await mountComposerBar();
     const handler = vi.fn();
