@@ -9,8 +9,9 @@
 //  - 关闭按钮与可选的单个动作按钮（如“撤销”）均为一次性触发，点击后不自行移除条目——
 //    由调用方据此调用 dismissToast。
 
-import { LitElement, css, html, nothing, type TemplateResult } from "lit";
+import { LitElement, css, html, nothing, type PropertyValues, type TemplateResult } from "lit";
 import { customElement, property } from "lit/decorators.js";
+import { deepActiveElement } from "../../a11y/keyboard-guard.js";
 import { repeat } from "lit/directives/repeat.js";
 import type { ToastItem } from "./toast-queue-store.ts";
 
@@ -119,6 +120,24 @@ export class MetreToast extends LitElement {
         this.onResumeRequested(id);
       }
     }
+  }
+
+  protected override update(changed: PropertyValues<this>): void {
+    const focused = changed.has("items") ? this.shadowRoot?.activeElement : null;
+    const row = focused?.closest(".toast");
+    const index = row ? [...this.renderRoot.querySelectorAll(".toast")].indexOf(row) : -1;
+    super.update(changed);
+    if (index < 0 || focused?.isConnected || !this.isConnected) {
+      return;
+    }
+    const doc = this.ownerDocument;
+    const active = deepActiveElement(doc);
+    if (active && active !== doc.body && active !== doc.documentElement) {
+      return;
+    }
+    // Focus the row, never another close/undo action. Its focusin pauses the timer.
+    const rows = this.renderRoot.querySelectorAll<HTMLElement>(".toast");
+    rows[Math.min(index, rows.length - 1)]?.focus({ preventScroll: true });
   }
 
   override render(): TemplateResult {

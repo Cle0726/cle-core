@@ -205,3 +205,25 @@ describe("metre-toast", () => {
     expect(toastEl.getAttribute("aria-live")).toBe("polite");
   });
 });
+
+it("parks focus on a surviving toast without activating its buttons", async () => {
+  const first = item({ id: "a" });
+  const second = item({ id: "b" });
+  const third = item({ id: "c" });
+  const onPauseRequested = vi.fn();
+  const { el } = await mountToast([first, second, third], { onPauseRequested });
+  const root = el.shadowRoot!;
+  const rows = root.querySelectorAll<HTMLElement>(".toast");
+  rows[1]!.querySelector<HTMLButtonElement>(".close")!.focus();
+  el.items = [first, third];
+  await el.updateComplete;
+  expect(root.activeElement).toBe(rows[2]);
+  expect(onPauseRequested).toHaveBeenLastCalledWith("c");
+  el.items = [first];
+  await el.updateComplete;
+  expect(root.activeElement).toBe(rows[0]);
+  rows[0]!.blur();
+  el.items = [second];
+  await el.updateComplete;
+  expect(root.activeElement).toBeNull();
+});
