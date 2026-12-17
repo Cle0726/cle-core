@@ -62,6 +62,7 @@ export const BOARD_BLANK_SEND_ERROR = "消息内容不能为空";
 export class BoardActionsController {
   private readonly rpc: BoardActionsRpc;
   private readonly listeners = new Set<BoardActionsListener>();
+  private readonly pendingSends = new Set<string>();
   private state: BoardActionsState;
 
   constructor(rpc: BoardActionsRpc, parentThreadId: string) {
@@ -142,8 +143,13 @@ export class BoardActionsController {
       this.patch({ inlineError: BOARD_BLANK_SEND_ERROR });
       return;
     }
-    this.patch({ busyAction: "voice-send", inlineError: null });
+    const key = JSON.stringify([target.threadId, target.external, text]);
+    if (this.pendingSends.has(key)) {
+      return;
+    }
+    this.pendingSends.add(key);
     try {
+      this.patch({ busyAction: "voice-send", inlineError: null });
       if (target.external) {
         await this.rpc.request("agents.bridge.sendTurn", {
           threadId: target.threadId,
@@ -160,6 +166,8 @@ export class BoardActionsController {
       this.patch({ busyAction: null });
     } catch (error) {
       this.patch({ busyAction: null, inlineError: describeBoardError(error) });
+    } finally {
+      this.pendingSends.delete(key);
     }
   }
 
