@@ -729,6 +729,38 @@ describe("study-game-modes (K6-22b)", () => {
       rt!.unmount!();
     });
 
+    it("clears the hunt action while loading and ignores stale lists and errors", async () => {
+      let pending = Promise.withResolvers<unknown>();
+      const { game } = createFakeGame((_method, params) => {
+        if (params?.filter === "active") {
+          return pending.promise;
+        }
+        return { monsters: params?.filter === "due" ? [{ state: "due", name: "到期题" }] : [] };
+      });
+      const host = document.createElement("div");
+      document.body.append(host);
+      await createBattleMode({ game }).mountHunt(host, { local: () => ({}) });
+      expect(host.querySelector(".pkb-hunt__go")).not.toBeNull();
+      const [, active, captured] = host.querySelectorAll<HTMLButtonElement>(".pkg-seg button");
+      const grid = host.querySelector(".pkb-hunt__grid");
+      for (const failed of [false, true]) {
+        pending = Promise.withResolvers<unknown>();
+        active.click();
+        expect(host.querySelector(".pkb-hunt__go")).toBeNull();
+        captured.click();
+        await vi.waitFor(() => expect(grid?.textContent).toContain("还没有收服"));
+        if (failed) {
+          pending.reject(new Error("旧请求失败"));
+        } else {
+          pending.resolve({ monsters: [{ state: "lurking", name: "潜伏题" }] });
+        }
+        await new Promise<void>((resolve) => {
+          setTimeout(resolve, 0);
+        });
+        expect(grid?.textContent).toContain("还没有收服");
+      }
+    });
+
     it("mounts hunt list and launches hunt drill + handles pinkie:game-open", async () => {
       const { game } = createFakeGame((method) => {
         if (method === "monsters.list") {

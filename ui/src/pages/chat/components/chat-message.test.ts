@@ -2078,6 +2078,46 @@ describe("grouped chat rendering", () => {
     });
   });
 
+  it.each(["user", "assistant"])(
+    "opens the %s thumbnail once via the lightbox click path",
+    (role) => {
+      const container = document.createElement("div");
+      const url = "https://example.com/photo.png";
+      const content = role === "user" ? [{ type: "image", url }] : `MEDIA:${url}`;
+      renderGroupedMessage(container, { role, content, timestamp: 1 }, role);
+      const image = expectElement(container, ".chat-message-image", HTMLImageElement);
+      expect(image.tabIndex).toBe(0);
+      expect(image.getAttribute("role")).toBe("button");
+      const clicks = vi.fn((event: Event) => event.stopImmediatePropagation());
+      container.addEventListener("click", clicks, true);
+      const leaked = vi.fn();
+      container.addEventListener("keydown", leaked);
+      const press = (key: string, init: KeyboardEventInit = {}) => {
+        const event = new KeyboardEvent("keydown", {
+          key,
+          bubbles: true,
+          cancelable: true,
+          ...init,
+        });
+        image.dispatchEvent(event);
+        return event.defaultPrevented;
+      };
+      for (const key of ["Enter", " "]) {
+        clicks.mockClear();
+        expect(press(key)).toBe(true);
+        expect(press(key, { repeat: true })).toBe(true);
+        expect(clicks).toHaveBeenCalledTimes(1);
+        expect(clicks.mock.calls[0]?.[0].target).toBe(image);
+        expect(leaked).not.toHaveBeenCalled();
+      }
+      clicks.mockClear();
+      expect(press("Enter", { isComposing: true })).toBe(false);
+      expect(press(" ", { ctrlKey: true })).toBe(false);
+      expect(press("Tab")).toBe(false);
+      expect(clicks).not.toHaveBeenCalled();
+    },
+  );
+
   it("renders assistant MEDIA attachments, voice-note badge, and reply pill", () => {
     const container = document.createElement("div");
     renderAssistantMessage(

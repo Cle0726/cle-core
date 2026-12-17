@@ -149,6 +149,103 @@ describe("K6-23b study-desk-views", () => {
     expect(localState.vocabUi).toBeDefined();
   });
 
+  it("dismisses only the lesson finish confirmation on Escape, including after a repaint", async () => {
+    vi.spyOn(document, "hidden", "get").mockReturnValue(false);
+    const host = document.createElement("div");
+    document.body.append(host);
+    const localState = { today: { focus: { kind: "lesson" } } };
+    let lesson = { lessonId: "l1", status: "paused", segment: 1 };
+    const methods: string[] = [];
+    const go = vi.fn();
+    const controller = createLessonController({
+      icon: () => document.createElement("i"),
+      local: () => localState,
+      pane: () => ({ id: "p1", host }),
+      sessionKey: () => "agent:learning:test",
+      request: async <T>(method: string) => {
+        methods.push(method);
+        return structuredClone(lesson) as T;
+      },
+      chat: { active: () => true },
+      go,
+      refresh: vi.fn(),
+      switchStageMode: vi.fn(),
+      askBiqi: vi.fn(),
+      startSet: vi.fn(),
+    });
+    const anchor = () =>
+      Array.from(host.querySelectorAll<HTMLButtonElement>(".lesson-bar-actions button")).at(-1);
+    const pop = () => host.querySelector<HTMLElement>(".lesson-finish-confirm");
+    const bubbled = vi.fn();
+    const deskKey = vi.fn();
+    const listen = vi.spyOn(window, "addEventListener");
+    const confirmSignal = () =>
+      listen.mock.calls.findLast(([event]) => event === "keydown")?.[2] as
+        | AddEventListenerOptions
+        | undefined;
+    host.addEventListener("keydown", bubbled);
+    document.addEventListener("keydown", deskKey, true);
+    try {
+      controller.sync();
+      await vi.waitFor(() => expect(anchor()?.textContent).toBe("下课"));
+      anchor()?.click();
+      await vi.waitFor(() => expect(pop()?.contains(document.activeElement)).toBe(true));
+      const firstKeys = confirmSignal()?.signal;
+      expect(firstKeys?.aborted).toBe(false);
+      const before = host.querySelector(".lesson-bar");
+      lesson = { ...lesson, segment: 2 };
+      controller.sync();
+      await vi.waitFor(() => expect(host.querySelector(".lesson-bar")).not.toBe(before));
+      expect(pop()?.contains(document.activeElement)).toBe(true);
+      expect(firstKeys?.aborted).toBe(true);
+      const reopenedKeys = confirmSignal()?.signal;
+      expect(reopenedKeys?.aborted).toBe(false);
+      const other = new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true });
+      document.activeElement?.dispatchEvent(other);
+      expect(bubbled).toHaveBeenCalledOnce();
+      expect(pop()).not.toBeNull();
+      const composing = new KeyboardEvent("keydown", {
+        key: "Escape",
+        bubbles: true,
+        cancelable: true,
+        isComposing: true,
+      });
+      document.activeElement?.dispatchEvent(composing);
+      expect(composing.defaultPrevented).toBe(false);
+      expect(pop()).not.toBeNull();
+      expect(bubbled).toHaveBeenCalledTimes(2);
+      const escape = new KeyboardEvent("keydown", {
+        key: "Escape",
+        bubbles: true,
+        cancelable: true,
+      });
+      document.activeElement?.dispatchEvent(escape);
+      expect(escape.defaultPrevented).toBe(true);
+      expect(bubbled).toHaveBeenCalledTimes(2);
+      expect(deskKey).toHaveBeenCalledTimes(2);
+      expect(reopenedKeys?.aborted).toBe(true);
+      expect(pop()).toBeNull();
+      expect(document.activeElement).toBe(anchor());
+      const closedEscape = new KeyboardEvent("keydown", {
+        key: "Escape",
+        bubbles: true,
+        cancelable: true,
+      });
+      anchor()?.dispatchEvent(closedEscape);
+      expect(closedEscape.defaultPrevented).toBe(false);
+      expect(deskKey).toHaveBeenCalledTimes(3);
+      controller.sync();
+      await vi.waitFor(() => expect(methods).toHaveLength(3));
+      expect(pop()).toBeNull();
+      expect(host.querySelector(".lesson-bar")?.getAttribute("data-status")).toBe("paused");
+      expect(methods.every((method) => method.endsWith("lesson.current"))).toBe(true);
+      expect(go).not.toHaveBeenCalled();
+    } finally {
+      document.removeEventListener("keydown", deskKey, true);
+      controller.dispose();
+    }
+  });
+
   it("builds lesson transcripts and mounts prepared/mock lessons without MutationObserver", async () => {
     const transcript = buildLessonTranscript(
       [

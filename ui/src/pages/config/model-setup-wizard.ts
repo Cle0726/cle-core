@@ -309,22 +309,33 @@ export function openModelSetupWizard(
         : recommendedIds.map((id) => ({ id, name: id, vision: false }));
       all.sort((a, b) => Number(recommended.has(b.id)) - Number(recommended.has(a.id)));
 
-      for (const model of all) {
+      const box = el("div", "pinkie-model-setup__models", pick);
+      const rows: PickRow[] = [];
+      let filter: HTMLInputElement | null = null;
+      const applyFilter = (): void => {
+        const q = (filter?.value ?? "").trim().toLowerCase();
+        for (const row of rows) {
+          row.rowEl.hidden = Boolean(q) && !row.check.value.toLowerCase().includes(q);
+        }
+      };
+      const syncFilter = (): void => {
+        if (all.length <= 12) {
+          return;
+        }
+        if (!filter) {
+          filter = el("input", "pinkie-model-setup__input pinkie-model-setup__filter", null);
+          box.before(filter);
+          filter.addEventListener("input", applyFilter);
+        }
+        filter.placeholder = `搜索 ${all.length} 个模型`;
+        applyFilter();
+      };
+
+      const appendModel = (model: TestedModel): void => {
         if (!visionState.has(model.id)) {
           const prev = existingById.get(model.id);
           visionState.set(model.id, prev ? Boolean(prev.vision) : model.vision);
         }
-      }
-
-      let filter: HTMLInputElement | null = null;
-      if (all.length > 12) {
-        filter = el("input", "pinkie-model-setup__input pinkie-model-setup__filter", pick);
-        filter.placeholder = `搜索 ${all.length} 个模型`;
-      }
-
-      const box = el("div", "pinkie-model-setup__models", pick);
-      const rows: PickRow[] = [];
-      for (const model of all) {
         const rowEl = el("div", "pinkie-model-setup__model", box);
         const label = el("label", "pinkie-model-setup__model-pick", rowEl);
         const check = el("input", "", label);
@@ -349,28 +360,41 @@ export function openModelSetupWizard(
           },
         );
         visWrap.appendChild(visSwitch);
+        check.addEventListener("change", syncDefault);
         rows.push({ rowEl, check });
+      };
+      for (const model of all) {
+        appendModel(model);
       }
+      syncFilter();
 
       if (preset.id === "custom" || !all.length) {
         const manual = el("input", "pinkie-model-setup__input", pick);
         manual.placeholder = "列表里没有？手动填模型名，回车添加";
         manual.addEventListener("keydown", (event) => {
           const value = manual.value.trim();
-          if (event.key !== "Enter" || event.isComposing || !value) {
+          // WebKit can confirm composition with Enter and 229 after isComposing clears.
+          if (
+            event.key !== "Enter" ||
+            event.isComposing ||
+            Reflect.get(event, "keyCode") === 229 ||
+            !value
+          ) {
             return;
           }
-          all.push({ id: value, name: value, vision: false });
-          renderPick({ ...res, models: all });
+          event.preventDefault();
+          if (all.some((model) => model.id === value)) {
+            return;
+          }
+          // Keep the live draft, including explicit opt-outs and the focused input.
+          const model = { id: value, name: value, vision: false };
+          all.push(model);
+          appendModel(model);
+          manual.value = "";
+          syncFilter();
+          syncDefault();
         });
       }
-
-      filter?.addEventListener("input", () => {
-        const q = (filter?.value ?? "").trim().toLowerCase();
-        for (const row of rows) {
-          row.rowEl.hidden = Boolean(q) && !row.check.value.toLowerCase().includes(q);
-        }
-      });
 
       const defRow = el("label", "pinkie-model-setup__field", pick);
       el("span", "", defRow, "默认模型");
@@ -386,7 +410,7 @@ export function openModelSetupWizard(
         "聊天、项目、想法、学习四个模式都用它（之后可在模型匣里单独换）",
       );
 
-      const syncDefault = (): void => {
+      function syncDefault(): void {
         const keep = select.value;
         select.replaceChildren();
         el("option", "", select, "不改默认模型").value = "";
@@ -400,9 +424,6 @@ export function openModelSetupWizard(
         const data = deps.getData?.() ?? null;
         const pickFirst = !data || Boolean(data.needsSetup) || !data.defaultModel;
         select.value = pickFirst ? (rows.find((r) => r.check.checked)?.check.value ?? "") : "";
-      };
-      for (const row of rows) {
-        row.check.addEventListener("change", syncDefault);
       }
       syncDefault();
 
