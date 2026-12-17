@@ -199,7 +199,11 @@ export class MetreAskCard extends LitElement {
           type="button"
           class="ask-card__btn"
           ?disabled=${this.busy}
-          @click=${() => this.dispatchEvent(new CustomEvent("ask-skip", { bubbles: true, composed: true }))}
+          @click=${() => {
+            if (!this.busy) {
+              this.dispatchEvent(new CustomEvent("ask-skip", { bubbles: true, composed: true }));
+            }
+          }}
         >
           跳过
         </button>
@@ -208,7 +212,7 @@ export class MetreAskCard extends LitElement {
   }
 
   private emitAnswer(answer: string): void {
-    if (!answer) {
+    if (this.busy || !answer) {
       return;
     }
     this.dispatchEvent(
