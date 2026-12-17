@@ -10,18 +10,22 @@ import { collectPreparedPrepackErrors } from "./openclaw-prepack.ts";
 import { preparePackageChangelog, restorePackageChangelog } from "./package-changelog.mjs";
 
 function parseArgs(argv) {
-  let releaseTag = process.env.CLE_CORE_RELEASE_TAG?.trim() || "cle-core-v2027.1.1-c.0-ci";
+  let releaseTag = process.env.CLE_CORE_RELEASE_TAG?.trim() || "cle-core-v2027.1.2-c.0-ci";
   let outDir = process.cwd();
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === "--tag" || arg === "--version") {
       const val = argv[i + 1]?.trim();
-      if (!val) throw new Error(`Missing value after ${arg}`);
+      if (!val) {
+        throw new Error(`Missing value after ${arg}`);
+      }
       releaseTag = val.startsWith("cle-core-") ? val : `cle-core-${val}`;
       i += 1;
     } else if (arg === "--out-dir") {
       const val = argv[i + 1]?.trim();
-      if (!val) throw new Error("Missing value after --out-dir");
+      if (!val) {
+        throw new Error("Missing value after --out-dir");
+      }
       outDir = path.resolve(val);
       i += 1;
     }

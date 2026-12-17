@@ -2,6 +2,17 @@
 
 Docs: https://docs.openclaw.ai
 
+## 2027.1.2
+
+### Changes
+
+- **C.le. Core v2027.1.2:** bump C.le. Core release version to `2027.1.2` across package metadata, shrinkwraps, build identity, and release packaging. About 709 commits since `2027.1.1`.
+- **K6 wiring:** control-panel engine wiring (K6-15 through K6-26) so the shell no longer needs to inject these behaviors.
+- **K8-1 / K8-2 / K8-4 event stream and bridge:** bridge-v1 streaming wire, restart resume, cwd policy, `parentThreadId`, cumulative streaming, and Metre board projection aligned with the built-in chat/gateway bridges.
+- **K8-3 metre-web:** new Metre front-end (Lit views, session export dialog, queued approvals, prose message rendering, locked-stream gating).
+- **K8-6 redaction:** redacted session export for Metre.
+- **K7-3:** plugin market additions and related fixes; CI and pr-shots workflow fixes.
+
 ## 2027.1.1
 
 ### Changes
