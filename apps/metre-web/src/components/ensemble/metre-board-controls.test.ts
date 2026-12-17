@@ -78,3 +78,49 @@ describe("score voice send during a snapshot change", () => {
     );
   });
 });
+
+describe("board controls lifecycle", () => {
+  it("restores the same controller's lock snapshot and follows subsequent connection changes", async () => {
+    const { el, inputs } = await mount([testVoice("one", "One")]);
+    const controller = new BoardActionsController({ request: vi.fn() }, "parent");
+    el.controller = controller;
+    await el.updateComplete;
+    el.remove();
+    controller.setLocked(true);
+    document.body.append(el);
+    await el.updateComplete;
+    expect(inputs()[0]!.disabled).toBe(true);
+
+    controller.setLocked(false);
+    await el.updateComplete;
+    expect(inputs()[0]!.disabled).toBe(false);
+    controller.setConnected(false);
+    await el.updateComplete;
+    expect(inputs()[0]!.disabled).toBe(true);
+    controller.setConnected(true);
+    await el.updateComplete;
+    expect(inputs()[0]!.disabled).toBe(false);
+  });
+
+  it("waits for reattachment before subscribing to a replacement controller", async () => {
+    const { el, inputs } = await mount([testVoice("one", "One")]);
+    const old = new BoardActionsController({ request: vi.fn() }, "parent");
+    const next = new BoardActionsController({ request: vi.fn() }, "next");
+    const subscribe = vi.spyOn(next, "subscribe");
+    el.controller = old;
+    await el.updateComplete;
+    el.remove();
+    el.controller = next;
+    await el.updateComplete;
+    expect(subscribe).not.toHaveBeenCalled();
+    document.body.append(el);
+    await el.updateComplete;
+    expect(subscribe).toHaveBeenCalledTimes(1);
+    old.setLocked(true);
+    await el.updateComplete;
+    expect(inputs()[0]!.disabled).toBe(false);
+    next.setLocked(true);
+    await el.updateComplete;
+    expect(inputs()[0]!.disabled).toBe(true);
+  });
+});
