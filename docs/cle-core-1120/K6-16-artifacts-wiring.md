@@ -17,3 +17,9 @@
 - 无新 window 全局；通过 `pinkie-engines.ts` 的 `artifact-display` 引擎项暴露给下游读取。
 - 无 DOM 观察器、无 `IntersectionObserver`、无自动点击、无 `!important`。
 - 后端 RPC 缺失时控制器 `error` 字段显示中文，不影响其它功能。
+
+> **2026-12-14 静态补记**：上文“不接 UI”限定的是 [#127 · `323a7cb7`](https://github.com/Cle0726/cle-core/commit/323a7cb7a88f69d85e0717f38c520d0c7863b885)。[#602](https://github.com/Cle0726/cle-core/pull/602) 已关闭，未直接合并。[原协调记录](https://github.com/Cle0726/super-pinkie/issues/805#issuecomment-7538113311) 指定的旧头 [`305a4121`](https://github.com/Cle0726/cle-core/commit/305a4121fb7b52692e170f2882181b57cc1d32ea) 是 [`9031ed38`](https://github.com/Cle0726/cle-core/commit/9031ed389f5cbba5d0566277922b176b7aca25bd) 的第二父提交，随 [#753 · `3e250517`](https://github.com/Cle0726/cle-core/commit/3e250517a59d30be1d01d715950cee02f00142cf) 进入主线。
+>
+> 核对内核 `5f2814a2` 时看 [`ui/src/boot/890-artifacts.ts`](https://github.com/Cle0726/cle-core/blob/5f2814a2f24b8ea06822824b094042c30e46328e/ui/src/boot/890-artifacts.ts#L1-L5) 和 [`ui/src/styles/boot/160-chat-artifacts.css`](https://github.com/Cle0726/cle-core/blob/5f2814a2f24b8ea06822824b094042c30e46328e/ui/src/styles/boot/160-chat-artifacts.css#L1)，后者引入 `ui/src/styles/chat/artifacts.css`。这三处与 #753 合入时分别一致。
+>
+> 不要按 #602 末头 `e2dbb89c` 的两条 720 路径查主线：[`720-artifacts.css`](https://github.com/Cle0726/cle-core/blob/e2dbb89c8025199a40459597ef920cf007d0153c/ui/src/styles/boot/720-artifacts.css) 与上述 `chat/artifacts.css` 内容相同，但 [`720-artifacts.ts`](https://github.com/Cle0726/cle-core/blob/e2dbb89c8025199a40459597ef920cf007d0153c/ui/src/boot/720-artifacts.ts) 与 890 入口内容不同。仅核静态来源，未运行或验收界面，不据此判定旧注入可删。

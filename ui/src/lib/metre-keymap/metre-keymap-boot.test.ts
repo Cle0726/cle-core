@@ -91,6 +91,40 @@ describe("installMetreKeymap", () => {
     expect(event.defaultPrevented).toBe(true);
   });
 
+  it("? ignores a closed settings sheet without overlooking another open modal", () => {
+    const openShortcuts = vi.fn();
+    install(makeTarget({ PinkieArtifacts: { openShortcuts } }).target);
+    const sheet = document.createElement("section");
+    sheet.innerHTML = '<div role="dialog" aria-modal="true"><button>Settings</button></div>';
+    const other = document.createElement("dialog");
+    other.setAttribute("aria-modal", "true");
+    document.body.append(sheet, other);
+
+    expect(press({ key: "?" }, sheet.querySelector("button")!).defaultPrevented).toBe(false);
+    sheet.hidden = true;
+    other.open = true;
+    expect(press({ key: "?" }).defaultPrevented).toBe(false);
+    other.open = false;
+    expect(press({ key: "?" }).defaultPrevented).toBe(true);
+    sheet.hidden = false;
+    expect(press({ key: "?" }).defaultPrevented).toBe(false);
+    expect(openShortcuts).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves ? with the focused modal across a shadow boundary", () => {
+    const openShortcuts = vi.fn();
+    install(makeTarget({ PinkieArtifacts: { openShortcuts } }).target);
+    const host = document.createElement("section");
+    const shadow = host.attachShadow({ mode: "open" });
+    shadow.innerHTML = "<dialog open><slot></slot></dialog>";
+    const button = document.createElement("button");
+    host.append(button);
+    document.body.append(host);
+    button.focus();
+    expect(press({ key: "?", composed: true }, button).defaultPrevented).toBe(false);
+    expect(openShortcuts).not.toHaveBeenCalled();
+  });
+
   it("? without an overview opener, outside Metre, or in an input is left alone", () => {
     const { target } = makeTarget();
     install(target);

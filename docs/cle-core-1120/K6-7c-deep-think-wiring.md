@@ -17,7 +17,9 @@
 `pinkie.deepThink.arm/status` 与 `pinkie.tierComplete` 是 **super-pinkie 网关插件**提供的 RPC，cle-core 里**没有**对应实现（`src/` 全仓搜 `deepThink` 零命中）。因此本单**不新建 RPC、不新建全局变量**，而是把 #34 的纯投影接到「原生 Control UI 自己已有的会话/运行数据」上：
 
 - 原生侧真实存在的数据：`SessionsListResult`（会话行含 `model`、`modelProvider`、`thinkingLevel`/`reasoning` 等），以及消息元数据里的运行信息。
-- 接线点（本单）：`ui/src/lib/chat/thinking.ts` 的思考档位展示 + `ui/src/pages/chat/components/chat-message.ts` 的运行模型标签，补一处「深度思考档位可读名」的纯投影；并给 `deep-think-helpers` 增加一个**面向原生会话行**的适配函数，把「会话 → 档位/相位行」的映射用纯函数给出，供既有组件调用。
+- [#63](https://github.com/Cle0726/cle-core/commit/555c87e5544a993ea6271eed0723c19fc55b0f1c) 未改 `ui/src/lib/chat/thinking.ts`。[`chat-thread.ts`](https://github.com/Cle0726/cle-core/blob/555c87e5544a993ea6271eed0723c19fc55b0f1c/ui/src/pages/chat/components/chat-thread.ts#L683-L684) 用 `sessionDeepThinkTier(activeSession)` 取会话档位，[以 `deepThinkTier` 传给消息组件](https://github.com/Cle0726/cle-core/blob/555c87e5544a993ea6271eed0723c19fc55b0f1c/ui/src/pages/chat/components/chat-thread.ts#L830-L831)。[`chat-message.ts`](https://github.com/Cle0726/cle-core/blob/555c87e5544a993ea6271eed0723c19fc55b0f1c/ui/src/pages/chat/components/chat-message.ts#L1023-L1037) 在有消息元数据且档位有效时单独渲染档位徽标 `.msg-meta__tier`，不是模型名标签 `.msg-meta__model`。
+- [`sessionDeepThinkStatusView`](https://github.com/Cle0726/cle-core/blob/555c87e5544a993ea6271eed0723c19fc55b0f1c/ui/src/pages/chat/deep-think-helpers.ts#L621-L648) 只计算状态。上表「同上」不表示已接入状态横幅、角色行或后台工作面板。
+- [档位映射测试](https://github.com/Cle0726/cle-core/blob/555c87e5544a993ea6271eed0723c19fc55b0f1c/ui/src/pages/chat/deep-think-helpers.test.ts#L623-L634) 的预期是 `high` → `full`、`off` → 空串。[消息组件测试](https://github.com/Cle0726/cle-core/blob/555c87e5544a993ea6271eed0723c19fc55b0f1c/ui/src/pages/chat/components/chat-message.test.ts#L899-L931) 直接传入 `full`，预期徽标的可访问名称为「深度思考：全开档」；不传档位则不显示徽标。
 
 ## 严格约束（规矩同 W21）
 

@@ -247,3 +247,58 @@ describe("metre-queue-strip", () => {
   });
 
 });
+
+describe("queue changes before repaint", () => {
+  it.each(["disabled", "removed", "unconfirmed", "other session"])("ignores stale row actions when %s", async (mode) => {
+    const row = { id: "a", sessionKey: "one", text: "草稿" };
+    const { el } = await mountStrip([row]);
+    const root = el.shadowRoot!;
+    root.querySelector<HTMLButtonElement>(".toggle")!.click();
+    await el.updateComplete;
+    const intent = vi.fn();
+    for (const name of [QUEUE_REMOVE_EVENT, QUEUE_STEER_EVENT, QUEUE_EDIT_EVENT]) {
+      el.addEventListener(name, intent);
+    }
+    if (mode === "disabled") {
+      el.disabled = true;
+    }
+    if (mode === "removed") {
+      el.items = [];
+    }
+    if (mode === "unconfirmed") {
+      el.items = [{ ...row, sendState: "unconfirmed" }];
+    }
+    if (mode === "other session") {
+      el.items = [{ ...row, sessionKey: "two" }];
+    }
+    for (const selector of [".remove", ".steer", ".edit"]) {
+      root.querySelector<HTMLButtonElement>(selector)!.click();
+    }
+    expect(intent).not.toHaveBeenCalled();
+  });
+
+  it("does not move a row past a neighbor now in flight", async () => {
+    const { el } = await mountStrip([{ id: "a" }, { id: "b" }]);
+    const root = el.shadowRoot!;
+    root.querySelector<HTMLButtonElement>(".toggle")!.click();
+    await el.updateComplete;
+    const reorder = vi.fn();
+    el.addEventListener(QUEUE_REORDER_EVENT, reorder);
+    el.items = [{ id: "a" }, { id: "b", kind: "steered" }];
+    root.querySelector<HTMLButtonElement>(".down")!.click();
+    expect(reorder).not.toHaveBeenCalled();
+  });
+});
+
+it("does not resume or clear a different queue before repaint", async () => {
+  const { el } = await mountStrip([{ id: "a" }, { id: "b" }]);
+  el.paused = true;
+  await el.updateComplete;
+  const intent = vi.fn();
+  el.addEventListener(QUEUE_RESUME_EVENT, intent);
+  el.addEventListener(QUEUE_CLEAR_EVENT, intent);
+  el.items = [{ id: "c" }, { id: "d" }];
+  el.shadowRoot!.querySelector<HTMLButtonElement>(".resume")!.click();
+  el.shadowRoot!.querySelector<HTMLButtonElement>(".clear")!.click();
+  expect(intent).not.toHaveBeenCalled();
+});

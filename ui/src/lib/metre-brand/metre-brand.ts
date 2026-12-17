@@ -1,3 +1,5 @@
+import { handleBrandKey } from "./metre-brand-keys.ts";
+
 /**
  * Metre brand page and home-mark button, migrated from the legacy
  * laolao-metre-brand.js injection: the LED dot-matrix "about" page opened
@@ -510,11 +512,7 @@ export function createMetreBrand(deps: MetreBrandDeps): MetreBrandApi {
   let started = false;
 
   function onKeydown(rawEvent: Event): void {
-    const event = rawEvent as KeyboardEvent;
-    if (event.key === "Escape" && api.isOpen) {
-      event.stopPropagation();
-      api.close();
-    }
+    handleBrandKey(rawEvent as KeyboardEvent, api.isOpen && isMetre() ? page : null, api.close);
   }
   function onVisibilityChange(): void {
     if (doc.hidden) {

@@ -262,6 +262,14 @@ describe("wrapWhiteboardText", () => {
   it("truncates to maxLines and marks the cut with an ellipsis", () => {
     expect(wrapWhiteboardText("abcdef", 3, 1, measureWidth)).toEqual(["ab…"]);
   });
+
+  it("replaces a whole emoji at a measured line break with the ellipsis", () => {
+    expect(wrapWhiteboardText("a😀b", 3, 1, measureWidth)).toEqual(["a…"]);
+  });
+
+  it("replaces a whole supplementary Han character before a paragraph break", () => {
+    expect(wrapWhiteboardText("ab\n字𠮷\n末", 10, 2, measureWidth)).toEqual(["ab", "字…"]);
+  });
 });
 
 describe("sortWhiteboardItemsForRender", () => {

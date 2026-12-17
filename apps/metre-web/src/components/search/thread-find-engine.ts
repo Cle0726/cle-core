@@ -85,7 +85,8 @@ const adoptedRoots = new WeakSet<Document | ShadowRoot>();
 
 /** Preserves string length during case folding so Range character offsets never drift. */
 function foldCasePreservingLength(value: string): string {
-  const lowered = value.toLowerCase();
+  // Greek final sigma and ordinary sigma are the same case-insensitive letter.
+  const lowered = value.toLowerCase().replaceAll("ς", "σ");
   if (lowered.length === value.length) {
     return lowered;
   }

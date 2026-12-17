@@ -1119,6 +1119,9 @@ export class MetreSidebarPanel extends LitElement {
   };
 
   private readonly handleRenameKeydown = (event: KeyboardEvent, key: string): void => {
+    if (isImeEvent(event)) {
+      return;
+    }
     if (event.key === "Enter") {
       event.preventDefault();
       this.commitRename(key);

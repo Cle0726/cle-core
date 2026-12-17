@@ -454,6 +454,44 @@ describe("paint", () => {
     expect(addRange).toHaveBeenCalledTimes(1);
   });
 
+  it("maintains CSS Highlights without touching the document selection", () => {
+    const marks = new Map<string, unknown>();
+    const getSelection = vi.fn(() => null);
+    const { doc, api } = setup({
+      highlights: () => marks,
+      makeHighlight: (...ranges: Range[]) => ranges,
+      getSelection,
+    });
+    doc.blocks = [blockWith("one one")];
+    api.open();
+    getSelection.mockClear();
+    typeQuery(doc, "one");
+    expect(marks.get(HL)).toHaveLength(1);
+    expect(marks.get(HL_CUR)).toHaveLength(1);
+    typeQuery(doc, "none");
+    expect(marks.size).toBe(0);
+    expect(getSelection).not.toHaveBeenCalled();
+  });
+
+  it("leaves multi-range selections alone and tolerates an unavailable selection", () => {
+    const removeRange = vi.fn();
+    const selection = { rangeCount: 2, addRange: vi.fn(), removeAllRanges: vi.fn(), removeRange };
+    const getSelection = vi.fn(() => selection);
+    const { doc, api } = setup({ highlights: () => null, getSelection });
+    doc.blocks = [blockWith("one")];
+    api.open();
+    typeQuery(doc, "one");
+    typeQuery(doc, "");
+    expect(removeRange).not.toHaveBeenCalled();
+    expect(selection.removeAllRanges).toHaveBeenCalledTimes(1);
+    typeQuery(doc, "one");
+    getSelection.mockImplementationOnce(() => {
+      throw new Error("selection unavailable");
+    });
+    typeQuery(doc, "missing");
+    expect(api.state().label).toBe("无匹配");
+  });
+
   it("adds a + suffix when the match count reaches MAX", () => {
     const { doc, api } = setup({ highlights: () => ({ set: vi.fn(), delete: vi.fn() }) });
     doc.blocks = [blockWith("a".repeat(MAX + 5))];

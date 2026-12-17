@@ -21,18 +21,21 @@ export function isDisconnectAnomalyTransition(
   return previous === "connected" && (next === "reconnecting" || next === "disconnected");
 }
 
-/** Approval-prompt trigger: delegates to the existing kind-string heuristic
- * already used to decide whether a thread event should refresh the approval
- * queue (`isApprovalRelatedThreadEvent` in main.ts) -- a notification is
- * only ever as broad as the refresh it rides alongside. */
-export function isApprovalPromptThreadEvent(envelope: Pick<ThreadEventEnvelope, "kind">): boolean {
+/** Queue refreshes need every transition, but only open requests warrant a prompt. */
+export function isApprovalPromptThreadEvent(
+  envelope: Pick<ThreadEventEnvelope, "kind" | "payload">,
+): boolean {
   const kind = envelope.kind.toLowerCase();
-  return (
-    kind === "pending_request" ||
-    kind.startsWith("pending_request.") ||
-    kind.includes("approval") ||
-    kind.includes("user_question")
-  );
+  if (kind === "pending_request" || kind.startsWith("pending_request.")) {
+    // The gateway reuses pending_request and puts the transition in payload.state.
+    const { payload } = envelope;
+    const state =
+      payload && typeof payload === "object" && "state" in payload
+        ? payload.state
+        : kind.slice("pending_request.".length);
+    return state !== "resolved" && state !== "expired" && state !== "cancelled";
+  }
+  return kind.includes("approval") || kind.includes("user_question");
 }
 
 export interface TaskCompletionSignal {

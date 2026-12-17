@@ -110,3 +110,15 @@ describe("stepPaletteSelection", () => {
     expect(stepPaletteSelection(3, 0, "previous")).toBe(2);
   });
 });
+
+it("ranks adjacent characters after a supplementary character above scattered matches", () => {
+  const candidates = [
+    { kind: "session", id: "gap", label: "𠮷田家" },
+    { kind: "session", id: "adjacent", label: "𠮷家" },
+  ] as const;
+  expect(rankCommandPaletteCandidates(candidates, "𠮷家")[0]?.candidate.id).toBe("adjacent");
+});
+
+it("gives the same prefix bonus after one emoji as after one BMP character", () => {
+  expect(fuzzyMatchScore("🎵计划", "计划")).toBe(fuzzyMatchScore("新计划", "计划"));
+});

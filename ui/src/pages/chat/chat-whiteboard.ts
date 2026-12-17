@@ -292,7 +292,11 @@ export function wrapWhiteboardText(
     return lines;
   }
   const cut = lines.slice(0, maxLines);
-  cut[maxLines - 1] = cut[maxLines - 1].slice(0, -1) + "…";
+  // Match the wrapping loop: replace one code point, not one UTF-16 code unit.
+  cut[maxLines - 1] =
+    Array.from(cut[maxLines - 1])
+      .slice(0, -1)
+      .join("") + "…";
   return cut;
 }
 

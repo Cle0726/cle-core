@@ -601,6 +601,79 @@ describe("jump and interaction", () => {
     expect(document.activeElement).toBe(ticks[1]);
   });
 
+  it("keeps a focused question through earlier history appearing and disappearing", () => {
+    resetDom();
+    setMode("metre");
+    const h = makeHarness({ count: 4 });
+    const [earlier, first, question, next] = h.groups;
+    earlier.remove();
+    h.mm.paint();
+    const tick = document.querySelectorAll<HTMLButtonElement>(".pk-mmap__tick")[1];
+    tick.focus();
+
+    h.inner.prepend(earlier);
+    h.mm.paint();
+    expect(document.activeElement).toBe(tick);
+    expect(tick.dataset.index).toBe("2");
+    expect(tick.getAttribute("aria-label")).toBe("第 3 小节 · 问题 3");
+    tick.click();
+    expect(question.hasAttribute("data-pk-mmap-hit")).toBe(true);
+    expect(first.hasAttribute("data-pk-mmap-hit")).toBe(false);
+
+    earlier.remove();
+    h.mm.paint();
+    expect(document.activeElement).toBe(tick);
+    expect(tick.dataset.index).toBe("1");
+    tick.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+    (document.activeElement as HTMLButtonElement).click();
+    expect(next.hasAttribute("data-pk-mmap-hit")).toBe(true);
+  });
+
+  it("keeps the same tick focused when its group moves to the end", () => {
+    resetDom();
+    setMode("metre");
+    const h = makeHarness({ count: 4 });
+    h.mm.paint();
+    const tick = document.querySelectorAll<HTMLButtonElement>(".pk-mmap__tick")[1];
+    tick.focus();
+    h.inner.append(h.groups[1]);
+    h.mm.paint();
+    expect(document.activeElement).toBe(tick);
+    expect(tick.dataset.index).toBe("3");
+    tick.click();
+    expect(h.groups[1].hasAttribute("data-pk-mmap-hit")).toBe(true);
+  });
+
+  it("disconnects a removed question's focused tick instead of activating its neighbor", () => {
+    resetDom();
+    setMode("metre");
+    const h = makeHarness({ count: 4 });
+    h.mm.paint();
+    const tick = document.querySelectorAll<HTMLButtonElement>(".pk-mmap__tick")[1];
+    tick.focus();
+    h.groups[1].remove();
+    h.mm.paint();
+    expect(tick.isConnected).toBe(false);
+    expect(railOf()!.contains(document.activeElement)).toBe(false);
+    tick.click();
+    expect(h.scrollIntoView).not.toHaveBeenCalled();
+  });
+
+  it("does not carry focus into replacement groups with identical labels and positions", () => {
+    resetDom();
+    setMode("metre");
+    const h = makeHarness({ count: 3 });
+    h.mm.paint();
+    const tick = document.querySelectorAll<HTMLButtonElement>(".pk-mmap__tick")[1];
+    tick.focus();
+    h.setCount(3);
+    h.mm.paint();
+    expect(tick.isConnected).toBe(false);
+    expect(railOf()!.contains(document.activeElement)).toBe(false);
+    document.querySelectorAll<HTMLButtonElement>(".pk-mmap__tick")[1].click();
+    expect(h.groups[1].hasAttribute("data-pk-mmap-hit")).toBe(true);
+  });
+
   it("clamps ArrowUp at the first tick", () => {
     resetDom();
     setMode("metre");

@@ -2,6 +2,11 @@
 // cyclic next/previous navigation and XSS-safe snippet splitting.
 // No DOM, no gateway access, no third-party brand names.
 
+import { findMatchPositions } from "./thread-find-engine.js";
+
+// Reuse the thread matcher's original UTF-16 offsets, not its display limit.
+const ALL_MATCHES = Number.POSITIVE_INFINITY;
+
 export interface SearchableItem {
   readonly id: string;
   readonly text: string;
@@ -32,18 +37,10 @@ export function findMatches(
   if (trimmed.length === 0) {
     return [];
   }
-  const needle = trimmed.toLowerCase();
   const matches: SearchMatch[] = [];
   for (const item of items) {
-    const haystack = item.text.toLowerCase();
-    let fromIndex = 0;
-    for (;;) {
-      const index = haystack.indexOf(needle, fromIndex);
-      if (index === -1) {
-        break;
-      }
+    for (const [index] of findMatchPositions(item.text, trimmed, ALL_MATCHES)) {
       matches.push({ itemId: item.id, index });
-      fromIndex = index + needle.length;
     }
   }
   return matches;
@@ -88,20 +85,14 @@ export function splitTextForHighlight(
   if (trimmed.length === 0) {
     return text.length > 0 ? [{ text, isMatch: false }] : [];
   }
-  const needle = trimmed.toLowerCase();
-  const haystack = text.toLowerCase();
   const parts: SearchSnippetPart[] = [];
   let cursor = 0;
-  for (;;) {
-    const index = haystack.indexOf(needle, cursor);
-    if (index === -1) {
-      break;
+  for (const [start, end] of findMatchPositions(text, trimmed, ALL_MATCHES)) {
+    if (start > cursor) {
+      parts.push({ text: text.slice(cursor, start), isMatch: false });
     }
-    if (index > cursor) {
-      parts.push({ text: text.slice(cursor, index), isMatch: false });
-    }
-    parts.push({ text: text.slice(index, index + needle.length), isMatch: true });
-    cursor = index + needle.length;
+    parts.push({ text: text.slice(start, end), isMatch: true });
+    cursor = end;
   }
   if (cursor < text.length) {
     parts.push({ text: text.slice(cursor), isMatch: false });

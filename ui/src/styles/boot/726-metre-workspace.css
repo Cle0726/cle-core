@@ -110,6 +110,12 @@ html[data-laolao-mode="metre"] aside.sidebar .laolao-session-controls .pk-metre-
 /* —— 筛选菜单：谱纸底、一条细线、无圆角光晕 —— */
 html[data-laolao-mode="metre"] .pk-mw-filter-menu {
   position: fixed;
+  /* openMenu 按入口位置写入 top；只在下方放不下时滚动，不撑高短菜单。 */
+  bottom: 8px;
+  /* 至少一行：菜单上下边框和内边距 10px，菜单项至少 30px 或行高加 8px。 */
+  min-height: max(40px, calc(1.4em + 18px));
+  max-height: max-content;
+  overflow-y: auto;
   z-index: 60;
   min-width: 188px;
   box-sizing: border-box;

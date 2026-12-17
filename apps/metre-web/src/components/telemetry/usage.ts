@@ -23,8 +23,8 @@ export interface UsageTotals {
   readonly costUsd: number | null;
 }
 
-function finiteOrZero(value: number | null | undefined): number {
-  return typeof value === "number" && Number.isFinite(value) ? value : 0;
+function tokenCountOrZero(value: number | null | undefined): number {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : 0;
 }
 
 /**
@@ -39,10 +39,10 @@ export function accumulateUsage(turns: readonly UsageTurn[]): UsageTotals {
   let cacheWrite = 0;
   let costUsd: number | null = null;
   for (const turn of turns) {
-    input += finiteOrZero(turn.input);
-    output += finiteOrZero(turn.output);
-    cacheRead += finiteOrZero(turn.cacheRead);
-    cacheWrite += finiteOrZero(turn.cacheWrite);
+    input += tokenCountOrZero(turn.input);
+    output += tokenCountOrZero(turn.output);
+    cacheRead += tokenCountOrZero(turn.cacheRead);
+    cacheWrite += tokenCountOrZero(turn.cacheWrite);
     if (typeof turn.costUsd === "number" && Number.isFinite(turn.costUsd)) {
       costUsd = (costUsd ?? 0) + turn.costUsd;
     }
@@ -52,7 +52,7 @@ export function accumulateUsage(turns: readonly UsageTurn[]): UsageTotals {
 
 /** Formats a token count using the same K/M/B buckets as the legacy capsule. */
 export function formatTokenCount(n: number | null | undefined): string {
-  if (n == null || Number.isNaN(n)) {
+  if (n == null || !Number.isFinite(n) || n < 0) {
     return "\u2014";
   }
   if (n >= 1e9) {
@@ -87,8 +87,8 @@ export function cacheHitRatePercent(
   cacheRead: number | null | undefined,
   input: number | null | undefined,
 ): number | null {
-  const read = finiteOrZero(cacheRead);
-  const total = read + finiteOrZero(input);
+  const read = tokenCountOrZero(cacheRead);
+  const total = read + tokenCountOrZero(input);
   if (total <= 0) {
     return null;
   }

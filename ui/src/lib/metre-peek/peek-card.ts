@@ -80,6 +80,7 @@ export function createMetrePeek(deps: MetrePeekDeps): MetrePeekApi {
   let rows = new Map<string, PeekRow>();
   let card: HTMLElement | null = null;
   let anchor: HTMLElement | null = null;
+  let describedLink: Element | null = null;
   let pending: HTMLElement | null = null;
   let timer = 0;
 
@@ -163,11 +164,27 @@ export function createMetrePeek(deps: MetrePeekDeps): MetrePeekApi {
     box.style.top = `${top}px`;
   }
 
+  // ID references are separated by ASCII whitespace. Only undo our own
+  // addition: the sidebar can replace the link or edit its IDs while open.
+  const descriptionIds = (link: Element): string[] =>
+    link.getAttribute("aria-describedby")?.match(/[^\t\n\f\r ]+/g) ?? [];
+
   function hide(): void {
     win.clearTimeout(timer);
     timer = 0;
     pending = null;
-    linkOf(anchor)?.removeAttribute("aria-describedby");
+    if (describedLink) {
+      const ids = descriptionIds(describedLink);
+      if (ids.includes(CARD_ID)) {
+        const rest = ids.filter((id) => id !== CARD_ID);
+        if (rest.length) {
+          describedLink.setAttribute("aria-describedby", rest.join(" "));
+        } else {
+          describedLink.removeAttribute("aria-describedby");
+        }
+      }
+      describedLink = null;
+    }
     card?.remove();
     card = null;
     anchor = null;
@@ -197,7 +214,14 @@ export function createMetrePeek(deps: MetrePeekDeps): MetrePeekApi {
     if (tip && data.name && String(tip.textContent || "").startsWith(data.name)) {
       tip.remove();
     }
-    linkOf(row)?.setAttribute("aria-describedby", box.id);
+    const link = linkOf(row);
+    if (link) {
+      const ids = descriptionIds(link);
+      if (!ids.includes(box.id)) {
+        link.setAttribute("aria-describedby", [...ids, box.id].join(" "));
+        describedLink = link;
+      }
+    }
   }
 
   function arm(row: HTMLElement): void {

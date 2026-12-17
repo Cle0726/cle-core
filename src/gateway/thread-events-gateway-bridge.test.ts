@@ -416,3 +416,44 @@ describe("K8-3 PR-0a: runtime-state wiring (TDD red)", () => {
     }
   });
 });
+
+describe("agent lifecycle with missing start frames", () => {
+  it.each([
+    ["end", "completed"],
+    ["completed", "completed"],
+    ["error", "failed"],
+    ["failed", "failed"],
+  ])("records %s on a fresh thread without leaving it queued", (phase, expected) => {
+    const subsystem = createThreadEventsSubsystem();
+    const bridge = createGatewayThreadEventsBridge(subsystem);
+    const frame = { sessionKey: "fresh", runId: "one", stream: "lifecycle", data: { phase } };
+    bridge.handleBroadcast("agent", frame);
+    expect(subsystem.lifecycle.getState("fresh").state).toBe(expected);
+    expect(replay(subsystem, "fresh").map((event) => event.kind)).toEqual(["agent_lifecycle"]);
+  });
+
+  it("finishes a queued run without requiring another start broadcast", () => {
+    const subsystem = createThreadEventsSubsystem();
+    const bridge = createGatewayThreadEventsBridge(subsystem);
+    subsystem.lifecycle.markQueued("queued", { runId: "queued-run" });
+    bridge.handleBroadcast("agent", {
+      sessionKey: "queued",
+      runId: "queued-run",
+      stream: "lifecycle",
+      data: { phase: "end" },
+    });
+    expect(subsystem.lifecycle.getState("queued").state).toBe("completed");
+  });
+});
+
+it("does not requeue a repeated terminal frame but accepts a new run without start", () => {
+  const subsystem = createThreadEventsSubsystem();
+  const bridge = createGatewayThreadEventsBridge(subsystem);
+  const end = { sessionKey: "again", runId: "one", stream: "lifecycle", data: { phase: "end" } };
+  bridge.handleBroadcast("agent", end);
+  bridge.handleBroadcast("agent", end);
+  expect(subsystem.lifecycle.getState("again").state).toBe("completed");
+  expect(replay(subsystem, "again").filter((event) => event.kind === "lifecycle")).toHaveLength(0);
+  bridge.handleBroadcast("agent", { ...end, runId: "two", data: { phase: "failed" } });
+  expect(subsystem.lifecycle.getState("again").state).toBe("failed");
+});

@@ -206,3 +206,26 @@ describe("MetreExportDialog", () => {
     expect(closeHandler).toHaveBeenCalledTimes(1);
   });
 });
+
+it("consumes Escape once without closing an outer overlay", async () => {
+  const { container, el } = await mountDialog();
+  const close = vi.fn();
+  const outer = vi.fn();
+  el.addEventListener("metre-export-close", close);
+  container.addEventListener("keydown", outer);
+  const key = new KeyboardEvent("keydown", { key: "Escape", cancelable: true, bubbles: true, composed: true });
+  el.renderRoot.querySelector("select")!.dispatchEvent(key);
+  expect(close).toHaveBeenCalledTimes(1);
+  expect(key.defaultPrevented).toBe(true);
+  expect(outer).not.toHaveBeenCalled();
+});
+
+it("leaves an already handled Escape to the inner control", async () => {
+  const { el } = await mountDialog();
+  const close = vi.fn();
+  el.addEventListener("metre-export-close", close);
+  const key = new KeyboardEvent("keydown", { key: "Escape", cancelable: true, bubbles: true });
+  key.preventDefault();
+  el.renderRoot.querySelector("select")!.dispatchEvent(key);
+  expect(close).not.toHaveBeenCalled();
+});

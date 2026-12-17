@@ -21,6 +21,8 @@ export interface AppSessionSummary {
   readonly key: string;
   readonly labelZh: string;
   readonly statusZh: string;
+  /** The all-sessions fixture supplies its own display label per row. */
+  readonly usageLabelZh?: string;
 }
 
 export type AppConnectionState = "online" | "offline" | "reconnecting";
@@ -399,6 +401,7 @@ function buildSessionsAndTimeline(
         key: row.id,
         labelZh: row.sessionLabelZh,
         statusZh: row.statusZh,
+        usageLabelZh: row.usageLabelZh,
       }));
       return {
         sessions,

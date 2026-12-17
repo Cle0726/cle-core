@@ -210,11 +210,17 @@ export function installMetreEngine(
     loading = true;
     try {
       await store.loadView();
+      if (disposed) {
+        return;
+      }
       if (stage.external()) {
         await store.loadCatalog(false);
       }
     } finally {
       loading = false;
+    }
+    if (disposed) {
+      return;
     }
     if (store.key === key) {
       repaint();

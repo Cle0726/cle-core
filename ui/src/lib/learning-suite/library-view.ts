@@ -270,14 +270,31 @@ export function createLearningLibrary(deps: LearningLibraryDeps): LearningLibrar
     return holder;
   };
 
+  // Remember the origin, not the DOM node: the composer can replace its entry.
+  let openedFromEntry = false;
   function closeShelf(): void {
+    openedFromEntry = false;
     if (state.drawer) {
       state.drawer.hidden = true;
       state.drawer.inert = true;
     }
     state.button?.setAttribute("aria-expanded", "false");
   }
-  async function shelf(): Promise<void> {
+  function dismissShelf(): void {
+    const restore = openedFromEntry && state.drawer?.contains(doc.activeElement);
+    closeShelf();
+    const entry = state.button;
+    if (
+      restore &&
+      learning() &&
+      entry?.isConnected &&
+      !entry.matches(":disabled") &&
+      !entry.closest('[hidden], [inert], [aria-hidden="true"], [aria-disabled="true"]')
+    ) {
+      entry.focus();
+    }
+  }
+  async function shelf(activation?: Event): Promise<void> {
     if (!learning()) {
       return;
     }
@@ -290,7 +307,7 @@ export function createLearningLibrary(deps: LearningLibraryDeps): LearningLibrar
         el("div", "pinkie-library__eyebrow", "LEARNING LIBRARY"),
         el("h2", "", "我的资料"),
       );
-      const close = xMark(button("×", closeShelf, "pinkie-library__close"));
+      const close = xMark(button("×", dismissShelf, "pinkie-library__close"));
       head.append(heading, close);
       close.setAttribute("aria-label", "关闭资料库");
       const intro = el(
@@ -325,10 +342,22 @@ export function createLearningLibrary(deps: LearningLibraryDeps): LearningLibrar
       const list = el("div", "pinkie-library__list");
       drawer.append(head, intro, actions, search, status, list, clip);
       drawer.addEventListener("keydown", (event) => {
-        if (event.key === "Escape") {
-          closeShelf();
-          event.stopPropagation();
+        if (
+          event.key !== "Escape" ||
+          event.defaultPrevented ||
+          event.isComposing ||
+          // Some IMEs still report 229 after isComposing has cleared.
+          // oxlint-disable-next-line unicorn/prefer-keyboard-event-key
+          event.keyCode === 229 ||
+          drawer.hidden ||
+          drawer.inert ||
+          !drawer.contains(doc.activeElement)
+        ) {
+          return;
         }
+        event.preventDefault();
+        event.stopPropagation();
+        dismissShelf();
       });
       doc.body.append(drawer);
       state.drawer = drawer;
@@ -336,6 +365,17 @@ export function createLearningLibrary(deps: LearningLibraryDeps): LearningLibrar
     state.drawer.hidden = false;
     state.drawer.inert = false;
     state.button?.setAttribute("aria-expanded", "true");
+    if (
+      state.button?.isConnected &&
+      activation?.currentTarget === state.button &&
+      doc.activeElement === state.button
+    ) {
+      openedFromEntry = true;
+      // Move only for a focused keyboard activation, never after the async load.
+      if ("detail" in activation && activation.detail === 0) {
+        state.drawer.querySelector<HTMLInputElement>(".pinkie-library__search")?.focus();
+      }
+    }
     await loadShelf();
   }
   function clipForm(): HTMLFormElement {
@@ -1157,7 +1197,11 @@ export function createLearningLibrary(deps: LearningLibraryDeps): LearningLibrar
           task(shelf),
           "laolao-learning-notebook-button pinkie-library-entry",
         );
-        state.button.setAttribute("aria-expanded", "false");
+        const drawer = state.drawer;
+        state.button.setAttribute(
+          "aria-expanded",
+          String(Boolean(drawer?.isConnected && !drawer.hidden && !drawer.inert)),
+        );
         actions.prepend(state.button);
       }
     }

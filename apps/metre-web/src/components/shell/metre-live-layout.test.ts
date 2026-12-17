@@ -1,6 +1,6 @@
 /* @vitest-environment jsdom */
 import { html, render } from "lit";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, assert, describe, expect, it, vi } from "vitest";
 import "./metre-live-layout.ts";
 import { LIVE_LAYOUT_BREAKPOINT_PX, type MetreLiveLayout } from "./metre-live-layout.ts";
 import { PANEL_WIDTH_STORAGE_KEY, SPLIT_BREAKPOINT } from "../panes/pane-split-store.ts";
@@ -400,13 +400,17 @@ describe("metre-live-layout sidebar/workbench visibility", () => {
     document.body.append(detached);
     await detached.updateComplete;
     expect(observers).toHaveLength(1);
-    expect(observers[0].observe).toHaveBeenCalledTimes(3);
+    const first = observers[0];
+    assert.isDefined(first);
+    expect(first.observe).toHaveBeenCalledTimes(3);
     detached.remove();
-    expect(observers[0].disconnect).toHaveBeenCalledTimes(1);
+    expect(first.disconnect).toHaveBeenCalledTimes(1);
     document.body.append(detached);
     await detached.updateComplete;
     expect(observers).toHaveLength(2);
-    expect(observers[1].observe).toHaveBeenCalledTimes(3);
+    const second = observers[1];
+    assert.isDefined(second);
+    expect(second.observe).toHaveBeenCalledTimes(3);
   });
 
   it.each([[920, 221, 342, 341, 358], [1024, 240, 390, 379, 405]])(

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildDiffFileTree, flattenDiffFileTree, summarizeDiffFiles } from "./diff-tree-store.ts";
-import type { DiffFile } from "./diff-parser.ts";
+import { parseUnifiedDiff, type DiffFile } from "./diff-parser.ts";
 
 function makeFile(partial: Partial<DiffFile>): DiffFile {
   return {
@@ -116,5 +116,101 @@ describe("summarizeDiffFiles", () => {
     expect(summary.totalDeletions).toBe(0);
     expect(summary.fileCount).toBe(0);
     expect(summary.byStatus).toEqual({ added: 0, deleted: 0, modified: 0, renamed: 0 });
+  });
+});
+
+describe("same-path text replacement", () => {
+  const patch = `diff --git a/src/story.txt b/src/story.txt
+deleted file mode 100644
+--- a/src/story.txt
++++ /dev/null
+@@ -1,2 +0,0 @@
+-old title
+-old body
+diff --git a/src/story.txt b/src/story.txt
+new file mode 100644
+--- /dev/null
++++ b/src/story.txt
+@@ -0,0 +1 @@
++new story
+`;
+  const { files } = parseUnifiedDiff(patch);
+  const removed = files[0]!;
+  const added = files[1]!;
+
+  it.each([
+    { order: "deletion first", entries: [removed, added] },
+    { order: "addition first", entries: [added, removed] },
+  ])("shows both original hunks under one selectable path ($order)", ({ entries }) => {
+    const rows = flattenDiffFileTree(buildDiffFileTree(entries)).filter(
+      (node) => node.kind === "file",
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.key).toBe("src/story.txt");
+    const file = rows[0]!.file!;
+    expect(file).toMatchObject({
+      oldPath: "src/story.txt",
+      newPath: "src/story.txt",
+      status: "modified",
+      additions: 1,
+      deletions: 2,
+    });
+    expect(file.hunks).toEqual([...removed.hunks, ...added.hunks]);
+    expect(file.hunks.flatMap((hunk) => hunk.lines.map((line) => line.content))).toEqual([
+      "old title",
+      "old body",
+      "new story",
+    ]);
+    expect(summarizeDiffFiles(entries)).toEqual({
+      fileCount: 1,
+      totalAdditions: 1,
+      totalDeletions: 2,
+      byStatus: { added: 0, deleted: 0, modified: 1, renamed: 0 },
+    });
+    expect(files).toEqual(parseUnifiedDiff(patch).files);
+  });
+
+  it("keeps distinct paths separate even when the leaf names match", () => {
+    const entries = [removed, { ...added, newPath: "docs/story.txt" }];
+    const rows = flattenDiffFileTree(buildDiffFileTree(entries)).filter(
+      (node) => node.kind === "file",
+    );
+    expect(rows.map((node) => node.key)).toEqual(["docs/story.txt", "src/story.txt"]);
+    expect(summarizeDiffFiles(entries).fileCount).toBe(2);
+  });
+
+  it.each([false, true])("preserves interleaved row order (other replacement: %s)", (withPair) => {
+    // Exact paths differ, but the existing tree skips empty segments. The last
+    // unpaired record in this visible slot must remain the same object.
+    const middle = { ...added, newPath: "src//story.txt" };
+    const last = { ...added, additions: 0, hunks: [] };
+    const others = withPair
+      ? [{ ...removed, oldPath: "docs/item.txt" }, { ...added, newPath: "docs/item.txt" }]
+      : [];
+    const entries = [removed, middle, ...others, last];
+    const rows = flattenDiffFileTree(buildDiffFileTree(entries));
+    expect(rows.find((node) => node.key === "src/story.txt")?.file).toBe(last);
+    expect(summarizeDiffFiles(entries).fileCount).toBe(withPair ? 4 : 3);
+  });
+
+  it.each([
+    { kind: "binary deletion", entries: [{ ...removed, isBinary: true }, added] },
+    { kind: "binary addition", entries: [removed, { ...added, isBinary: true }] },
+    { kind: "empty deletion", entries: [{ ...removed, deletions: 0, hunks: [] }, added] },
+    { kind: "empty addition", entries: [removed, { ...added, additions: 0, hunks: [] }] },
+    {
+      kind: "header only",
+      entries: [removed, { ...added, hunks: [{ ...added.hunks[0]!, lines: [] }] }],
+    },
+    { kind: "mixed lines", entries: [removed, { ...added, hunks: removed.hunks }] },
+    { kind: "unexpected old path", entries: [removed, { ...added, oldPath: "src/other.txt" }] },
+    { kind: "three records", entries: [removed, added, removed] },
+    { kind: "two additions", entries: [added, added] },
+  ])("does not infer a text replacement from $kind", ({ entries }) => {
+    const row = flattenDiffFileTree(buildDiffFileTree(entries)).find((node) => node.kind === "file");
+    expect(entries).toContain(row?.file);
+    const summary = summarizeDiffFiles(entries);
+    expect(summary.fileCount).toBe(entries.length);
+    expect(summary.byStatus.modified).toBe(0);
   });
 });

@@ -102,6 +102,11 @@ async function fixture() {
     methods,
     events,
     handle,
+    client,
+    reconnect: () => {
+      (callbacks.onClose as () => void)();
+      (callbacks.onHelloOk as () => void)();
+    },
     call,
     frame: (v: RuntimeEventFrame) => (callbacks.onEvent as (v: RuntimeEventFrame) => void)(v),
   };
@@ -191,4 +196,32 @@ describe("K8-1 thread-runtime alignment", () => {
     ).toBe("session_replaced");
     expect(f.events.replayAfter("t").events.at(-1)?.kind).toBe("session_replaced");
   });
+});
+
+it("ignores an old list failure after a newer reconnect has synchronized", async () => {
+  const f = await fixture();
+  const params = { threadId: "agent:chat:reconnect" };
+  let rejectOld!: (reason: Error) => void;
+  const previous = new Promise<never>((_, reject) => {
+    rejectOld = reject;
+  });
+  f.client.request = async (method) => (method === "exec.approval.list" ? previous : []);
+  f.reconnect();
+  f.client.request = async () => [];
+  f.reconnect();
+  expect((await f.call("pinkie.thread.events", params)).ok).toBe(true);
+
+  rejectOld(new Error("previous connection closed"));
+  await new Promise<void>((resolve) => {
+    setImmediate(resolve);
+  });
+  expect((await f.call("pinkie.thread.events", params)).ok).toBe(true);
+  expect((await f.call("pinkie.thread.pending", params)).ok).toBe(true);
+
+  f.client.request = async () => {
+    throw new Error("current connection failed");
+  };
+  f.reconnect();
+  expect((await f.call("pinkie.thread.pending", params)).ok).toBe(false);
+  f.hooks.get("gateway_stop")!();
 });

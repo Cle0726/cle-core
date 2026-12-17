@@ -29,6 +29,11 @@ html[data-laolao-startup-home="1"] .pinkie-crew {
   margin-left: 2px;
   opacity: 0.45;
 }
+/* Metre 的分工条已用弱化色；+N 再叠透明度后，日夜都看不清。 */
+html[data-laolao-mode="metre"] .pinkie-crew__more {
+  color: var(--metre-chat-small, var(--metre-text, inherit));
+  opacity: 1;
+}
 /* 圆和圆之间一小段细线连着：是「同一件事分出去的几路」。 */
 .pinkie-crew__row {
   display: flex;

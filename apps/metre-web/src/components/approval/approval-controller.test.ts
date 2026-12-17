@@ -218,6 +218,35 @@ describe("ApprovalController.resolveAlways", () => {
     expect(requestSpy).toHaveBeenCalledWith("thread.pending.resolve", expect.objectContaining({ requestId: "req-1" }));
   });
 
+  it("does not treat an argument-limited rule as unconditional permission", async () => {
+    const requestSpy = vi.fn(async () => ({}));
+    const { gateway, getFile } = makeAllowlistGateway({
+      version: 1,
+      agents: { metre: { allowlist: [{ pattern: "git", argPattern: "^status$" }] } },
+    });
+    const controller = new ApprovalController(createPort(requestSpy), "agent:main:main", gateway);
+
+    const result = await controller.resolveAlways("req-1", "git", { decision: "approve" });
+
+    expect(result).toEqual({ ok: false, error: "已有的允许规则限制了参数，无法直接设为始终允许。请使用允许一次。" });
+    expect(gateway.set).not.toHaveBeenCalled();
+    expect(requestSpy).not.toHaveBeenCalled();
+    expect(getFile().agents?.metre?.allowlist).toEqual([{ pattern: "git", argPattern: "^status$" }]);
+  });
+
+  it("recognizes an unrestricted rule even when a restricted rule appears first", async () => {
+    const requestSpy = vi.fn(async () => ({}));
+    const { gateway } = makeAllowlistGateway({
+      version: 1,
+      agents: { metre: { allowlist: [{ pattern: "git", argPattern: "^status$" }, { pattern: "git" }] } },
+    });
+    const controller = new ApprovalController(createPort(requestSpy), "agent:main:main", gateway);
+
+    expect(await controller.resolveAlways("req-1", "git", { decision: "approve" })).toEqual({ ok: true });
+    expect(gateway.set).not.toHaveBeenCalled();
+    expect(requestSpy).toHaveBeenCalledTimes(1);
+  });
+
   it("rejects a blank pattern without touching the allowlist or resolving", async () => {
     const requestSpy = vi.fn(async () => ({}));
     const { gateway } = makeAllowlistGateway({ version: 1 });

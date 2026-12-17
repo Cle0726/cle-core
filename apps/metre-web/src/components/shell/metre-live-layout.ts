@@ -25,6 +25,7 @@
 import { LitElement, css, html, nothing, type PropertyValues, type TemplateResult } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import { styleMap } from "lit/directives/style-map.js";
+import { isImeEvent } from "../../a11y/shortcut-router.js";
 import {
   CHAT_MIN,
   PANEL_MAX_ABSOLUTE,
@@ -213,6 +214,7 @@ export class MetreLiveLayout extends LitElement {
   }
 
   private resizeFromKey(event: KeyboardEvent): void {
+    if (event.defaultPrevented || isImeEvent(event)) { return; }
     if (this.resizeDrag || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) { return; }
     const bounds = this.resizeLimits();
     if (!bounds) { return; }

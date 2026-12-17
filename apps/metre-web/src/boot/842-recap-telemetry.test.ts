@@ -5,7 +5,7 @@ import type { MetreAppModel } from "../components/metre-app.js";
 import { install } from "./842-recap-telemetry.js";
 
 class RecapTestHost extends LitElement {
-  static properties = { model: { attribute: false } };
+  static override properties = { model: { attribute: false } };
   declare model: Pick<MetreAppModel, "rpc" | "sessions" | "lockStatus" | "connection">;
   readonly recap = install(this);
 }

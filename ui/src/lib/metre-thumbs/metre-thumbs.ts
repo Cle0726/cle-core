@@ -141,6 +141,11 @@ export function createMetreThumbs(deps: MetreThumbDeps): MetreThumbs {
     if (keyboard.key !== "Enter" && keyboard.key !== " ") {
       return;
     }
+    // keyCode 229 兼容尚未上报 isComposing 的输入法。
+    // oxlint-disable-next-line unicorn/prefer-keyboard-event-key
+    if (keyboard.defaultPrevented || keyboard.isComposing || keyboard.keyCode === 229) {
+      return;
+    }
     if (closestOf(event.target, TYPING)) {
       return;
     }

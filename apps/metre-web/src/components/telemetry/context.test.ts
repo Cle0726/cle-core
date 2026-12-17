@@ -43,6 +43,20 @@ describe("contextUsedPercent", () => {
 });
 
 describe("contextWatermark", () => {
+  it.each([0, -10, 105])("ignores an invalid compaction threshold of %i", (threshold) => {
+    const compactionBudget = { window: 100, threshold, triggerRatio: threshold / 100 };
+    const capacity = { used: 5, limit: 100, approximate: false, compactionBudget };
+    expect(contextWatermark(capacity)).toBe("low");
+    expect(contextCompactionHint(capacity)).toBe("");
+    expect(contextWatermark({ ...capacity, used: 98 })).toBe("mid");
+  });
+
+  it("reports the threshold actually used to trigger the warning", () => {
+    const compactionBudget = { window: 100, threshold: 80, triggerRatio: 1.5 };
+    expect(contextCompactionHint({ used: 75, limit: 100, approximate: false, compactionBudget }))
+      .toContain("80%");
+  });
+
   it("is low under 50% with no budget", () => {
     expect(contextWatermark({ used: 10, limit: 100, approximate: false, compactionBudget: null })).toBe("low");
   });

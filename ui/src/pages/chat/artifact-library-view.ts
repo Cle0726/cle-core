@@ -306,6 +306,9 @@ export function createArtifactLibraryView(ctx: ArtifactHostContext): ArtifactLib
       if (event.key !== "Escape" || document.querySelector(".pinkie-art-viewer")) {
         return;
       }
+      if (event.target === search && event.isComposing) {
+        return;
+      }
       event.preventDefault();
       event.stopPropagation();
       closeLibrary();

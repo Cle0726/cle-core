@@ -1,6 +1,6 @@
 /* @vitest-environment jsdom */
 import { html, render } from "lit";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, assert, describe, expect, it } from "vitest";
 import "./metre-turn-item.ts";
 import {
   describeEventKind,
@@ -742,7 +742,9 @@ describe("metre-turn-item W2: rich rendering for T3-EVENTS §7.2 kinds", () => {
       btn().click();
       expect(settles).toHaveLength(1);
 
-      settles[0]("子任务没有停下来");
+      const firstStop = settles[0];
+      assert.isDefined(firstStop);
+      firstStop("子任务没有停下来");
       await el.updateComplete;
       expect(btn().disabled).toBe(false);
       expect(notice()?.textContent?.trim()).toBe("子任务没有停下来");
@@ -750,7 +752,10 @@ describe("metre-turn-item W2: rich rendering for T3-EVENTS §7.2 kinds", () => {
       btn().click();
       await el.updateComplete;
       expect(notice()).toBeNull();
-      settles[1](null);
+      expect(settles).toHaveLength(2);
+      const retry = settles[1];
+      assert.isDefined(retry);
+      retry(null);
       await el.updateComplete;
       expect(btn().disabled).toBe(false);
       expect(notice()).toBeNull();

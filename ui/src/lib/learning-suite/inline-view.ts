@@ -771,8 +771,29 @@ export function createLearningInline(deps: LearningInlineDeps): LearningInlineAp
           const tab = button(
             `${index + 1}${entry.result ? (entry.result.correct === true ? " ✓" : " ·") : ""}`,
             () => {
+              const focused = doc.activeElement === tab;
               this.activeItem = entry.id;
               preserve(this.element, () => this.renderQuiz());
+              // Repainting removes the number buttons. Respect focus moved by the viewport.
+              if (
+                focused &&
+                !tab.isConnected &&
+                doc.activeElement === doc.body &&
+                this.activeItem === entry.id &&
+                this.body.isConnected &&
+                this.body.parentElement === this.element &&
+                this.element.parentElement === this.slot
+              ) {
+                const current = this.body.querySelectorAll<HTMLButtonElement>(
+                  ".pinkie-il-items > button",
+                )[index];
+                if (
+                  current?.matches('[aria-current="true"]:enabled') &&
+                  !current.closest("[hidden], [inert]")
+                ) {
+                  current.focus({ preventScroll: true });
+                }
+              }
             },
           );
           tab.setAttribute("aria-current", String(entry.id === item.id));

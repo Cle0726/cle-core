@@ -1,7 +1,12 @@
 // Covers the Metre web preference's fail-closed default and persistence.
 import { describe, expect, it } from "vitest";
-import { closeOpenClawStateDatabaseForTest } from "../state/openclaw-state-db.js";
+import type { DB } from "../state/openclaw-state-db.generated.js";
+import {
+  closeOpenClawStateDatabaseForTest,
+  openOpenClawStateDatabase,
+} from "../state/openclaw-state-db.js";
 import { withTempDir } from "../test-utils/temp-dir.js";
+import { executeSqliteQuerySync, getNodeSqliteKysely } from "./kysely-sync.js";
 import {
   defaultMetreWebEnabled,
   loadMetreWebConfig,
@@ -30,6 +35,32 @@ describe("metre web preference", () => {
       });
     });
   });
+
+  it.each([-1, 2])(
+    "keeps the new frontend disabled for an invalid stored flag %i",
+    async (enabled) => {
+      await withMetreWebPrefTempDir(async (baseDir) => {
+        const { db } = openOpenClawStateDatabase({
+          env: { ...process.env, OPENCLAW_STATE_DIR: baseDir },
+        });
+        const state = getNodeSqliteKysely<Pick<DB, "metre_web_config">>(db);
+        executeSqliteQuerySync(
+          db,
+          state.insertInto("metre_web_config").values({
+            config_key: "default",
+            enabled,
+            updated_at_ms: 123,
+          }),
+        );
+        await expect(loadMetreWebConfig(baseDir)).resolves.toEqual({
+          enabled: false,
+          updatedAtMs: 123,
+        });
+        await setMetreWebEnabled(true, baseDir);
+        await expect(loadMetreWebConfig(baseDir)).resolves.toMatchObject({ enabled: true });
+      });
+    },
+  );
 
   it("persists an enabled preference across loads", async () => {
     await withMetreWebPrefTempDir(async (baseDir) => {

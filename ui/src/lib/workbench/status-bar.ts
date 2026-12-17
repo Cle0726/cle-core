@@ -30,6 +30,7 @@ export interface StatusBarDom {
 /* ───────── injected timers ───────── */
 
 export interface StatusBarTimers {
+  cancelAnimationFrame?(handle: number): void;
   requestAnimationFrame(callback: () => void): number;
   setTimeout(callback: () => void, delayMs: number): number;
   clearTimeout(handle: number): void;
@@ -114,6 +115,7 @@ export interface StatusBarDeps<TModel extends StatusBarEditorModel = StatusBarEd
   getState(): StatusBarState;
   findTab(path: string): Tab<TModel> | undefined;
   getEditor(): StatusBarEditor<TModel> | null;
+  isHeld?(path: string): boolean;
   /** Returns `[]` when no marker source (e.g. monaco) is available yet. */
   getMarkers(): StatusBarMarker[];
   modeName(mode: string): string;
@@ -181,6 +183,7 @@ export function createStatusBar<TModel extends StatusBarEditorModel = StatusBarE
   let root: HTMLElement | null = null;
   let statusFrame = 0;
   let flashTimer = 0;
+  let flashText = "";
 
   function fitStatus(): void {
     if (!root) {
@@ -265,7 +268,11 @@ export function createStatusBar<TModel extends StatusBarEditorModel = StatusBarE
     );
     problems.addEventListener("click", () => actions.togglePanel("problems", true));
     problems.dataset.opt = "problems";
-    left.append(problems, dom.el("span", "pk-wb-status__flash"));
+    const notice = dom.el("span", "pk-wb-status__flash", flashText);
+    if (flashText) {
+      notice.classList.add("is-on");
+    }
+    left.append(problems, notice);
 
     const tab = deps.findTab(state.active);
     if (tab?.readOnly) {
@@ -290,6 +297,14 @@ export function createStatusBar<TModel extends StatusBarEditorModel = StatusBarE
         lnButton.dataset.opt = "ln";
         lnButton.addEventListener("click", () => actions.showQuick(":"));
 
+        // Re-check at click time: a tool can start writing while the editor stays open.
+        const editable = () =>
+          !tab.readOnly &&
+          !deps.isHeld?.(tab.path) &&
+          deps.getState().active === tab.path &&
+          deps.findTab(tab.path) === tab &&
+          deps.getEditor()?.getModel() === model &&
+          tab.model === model;
         const opts = model.getOptions();
         const indentButton = dom.el(
           "button",
@@ -299,6 +314,9 @@ export function createStatusBar<TModel extends StatusBarEditorModel = StatusBarE
         indentButton.type = "button";
         indentButton.dataset.opt = "indent";
         indentButton.addEventListener("click", () => {
+          if (!editable()) {
+            return;
+          }
           const liveEditor = deps.getEditor();
           liveEditor?.focus();
           liveEditor?.trigger("status", "editor.action.indentationToSpaces");
@@ -308,6 +326,9 @@ export function createStatusBar<TModel extends StatusBarEditorModel = StatusBarE
         eolButton.type = "button";
         eolButton.dataset.opt = "eol";
         eolButton.addEventListener("click", () => {
+          if (!editable()) {
+            return;
+          }
           const crlf = model.getEOL() !== "\r\n";
           model.pushEOL(crlf ? 1 : 0);
           tab.eol = crlf ? "crlf" : "lf";
@@ -364,7 +385,7 @@ export function createStatusBar<TModel extends StatusBarEditorModel = StatusBarE
   }
 
   function scheduleRender(): void {
-    if (statusFrame) {
+    if (!root || statusFrame) {
       return;
     }
     statusFrame = deps.timers.requestAnimationFrame(() => {
@@ -381,13 +402,19 @@ export function createStatusBar<TModel extends StatusBarEditorModel = StatusBarE
     if (!node) {
       return;
     }
+    flashText = text;
     node.textContent = text;
     node.classList.add("is-on");
     fitStatus();
     deps.timers.clearTimeout(flashTimer);
     flashTimer = deps.timers.setTimeout(() => {
-      node.classList.remove("is-on");
-      node.textContent = "";
+      flashText = "";
+      flashTimer = 0;
+      const current = root?.querySelector<HTMLElement>(".pk-wb-status__flash");
+      if (current) {
+        current.classList.remove("is-on");
+        current.textContent = "";
+      }
       fitStatus();
     }, 2600);
   }
@@ -399,6 +426,10 @@ export function createStatusBar<TModel extends StatusBarEditorModel = StatusBarE
   function dispose(): void {
     deps.timers.clearTimeout(flashTimer);
     flashTimer = 0;
+    flashText = "";
+    if (statusFrame) {
+      deps.timers.cancelAnimationFrame?.(statusFrame);
+    }
     statusFrame = 0;
     root = null;
   }

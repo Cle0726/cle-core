@@ -56,6 +56,27 @@ function mount(visual: Record<string, unknown>) {
   return { view, body, queued, sent, said, button };
 }
 
+function press(key: string, init: KeyboardEventInit = {}) {
+  const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...init });
+  document.activeElement!.dispatchEvent(event);
+  return event.defaultPrevented;
+}
+
+function mountOptions(voltage: number) {
+  return mount({
+    kind: "concept_lab",
+    title: "欧姆定律",
+    definition: {
+      concept: "ohm",
+      vars: [
+        { key: "U", label: "电压", options: [6, 12, 18].map((v) => [v, `${v} V`]) },
+        { key: "R", label: "电阻", options: [10, 20].map((r) => [r, `${r} Ω`]) },
+      ],
+    },
+    state: { values: { U: voltage, R: 20 } },
+  });
+}
+
 describe("createExploreView", () => {
   afterEach(() => {
     vi.useRealTimers();
@@ -107,6 +128,89 @@ describe("createExploreView", () => {
       "实验：欧姆定律（ohm）",
     );
     expect(said).toContainEqual(["已把当前状态交给碧琪"]);
+  });
+
+  it("concept_lab: option headings name the groups without activating their first buttons", () => {
+    const { view, body, button, queued } = mountOptions(12);
+    const headings = body.querySelectorAll<HTMLElement>(".pil-control-head");
+    expect([...headings].map((h) => h.textContent)).toEqual(["电压", "电阻"]);
+    for (const heading of headings) {
+      heading.click();
+    }
+    expect(queued).toEqual([]);
+    expect(view.data.visual.state.values).toEqual({ U: 12, R: 20 });
+    expect(button("6 V").labels).toHaveLength(0);
+    expect(button("10 Ω").labels).toHaveLength(0);
+    const groups = body.querySelectorAll('[role="radiogroup"]');
+    expect([...groups].map((g) => g.getAttribute("aria-label"))).toEqual(["电压", "电阻"]);
+  });
+
+  it("concept_lab: arrow keys move one tab stop and change the value exactly once", () => {
+    const { body, button, queued } = mountOptions(12);
+    const voltage = [button("6 V"), button("12 V"), button("18 V")];
+    const resistance = [button("10 Ω"), button("20 Ω")];
+    expect(voltage.map((b) => b.tabIndex)).toEqual([-1, 0, -1]);
+    voltage[1].focus();
+    for (const [key, value] of [
+      ["ArrowRight", 18],
+      ["ArrowDown", 6],
+      ["ArrowLeft", 18],
+      ["ArrowUp", 12],
+    ] as const) {
+      const before = queued.length;
+      expect(press(key)).toBe(true);
+      const selected = button(`${value} V`);
+      expect(document.activeElement).toBe(selected);
+      expect(voltage.filter((b) => b.tabIndex === 0)).toEqual([selected]);
+      expect(voltage.filter((b) => b.getAttribute("aria-checked") === "true")).toEqual([selected]);
+      expect(body.querySelector(".pil-formula")?.textContent).toContain(`${value} V`);
+      expect(queued.slice(before)).toEqual([["visual", { state: { values: { U: value } } }]]);
+    }
+    expect(resistance.map((b) => b.tabIndex)).toEqual([-1, 0]);
+  });
+
+  it("concept_lab: redraws from the current values after the host replaces the record", () => {
+    const { view, body, button, queued } = mountOptions(12);
+    const original = view.data.visual;
+    view.data.visual = structuredClone(original);
+    button("12 V").focus();
+    expect(press("ArrowRight")).toBe(true);
+    expect(body.querySelector(".pil-formula")?.textContent).toContain("18 V ÷ 20 Ω = 900 mA");
+    expect(original.state.values).toEqual({ U: 12, R: 20 });
+
+    const previous = view.data.visual;
+    view.data.visual = structuredClone(previous);
+    button("10 Ω").click();
+    expect(body.querySelector(".pil-formula")?.textContent).toContain("18 V ÷ 10 Ω = 1.8 A");
+    expect(view.data.visual.state.values).toEqual({ U: 18, R: 10 });
+    expect(previous.state.values).toEqual({ U: 18, R: 20 });
+    expect(queued).toEqual([
+      ["visual", { state: { values: { U: 18 } } }],
+      ["visual", { state: { values: { R: 10 } } }],
+    ]);
+  });
+
+  it("concept_lab: unmatched options stay reachable without stealing shortcuts", () => {
+    const { body, button, queued } = mountOptions(9);
+    const first = button("6 V");
+    first.focus();
+    for (const init of [
+      { altKey: true },
+      { ctrlKey: true },
+      { metaKey: true },
+      { shiftKey: true },
+      { isComposing: true },
+    ]) {
+      expect(press("ArrowRight", init)).toBe(false);
+    }
+    expect(press("Tab")).toBe(false);
+    first.addEventListener("keydown", (event) => event.preventDefault(), { once: true });
+    press("ArrowRight");
+    expect(document.activeElement).toBe(first);
+    expect(queued).toEqual([]);
+    const group = body.querySelector('[role="radiogroup"][aria-label="电压"]')!;
+    expect(group.querySelector('[aria-checked="true"]')).toBeNull();
+    expect([first.tabIndex, button("12 V").tabIndex, button("18 V").tabIndex]).toEqual([0, -1, -1]);
   });
 
   it("concept_lab: rejects an invalid IPv4 and keeps the old value; unknown concepts say so", () => {
@@ -188,6 +292,51 @@ describe("createExploreView", () => {
     button("逻辑图").click();
     expect(body.querySelectorAll("svg rect.pil-gate")).toHaveLength(4);
     expect(body.querySelector("svg")?.textContent).toContain("Y=1");
+
+    // The pointer-selected view is now the group's sole Tab stop.
+    const tabs = [button("真值表"), button("卡诺图"), button("逻辑图")];
+    expect(tabs.map((tab) => tab.tabIndex)).toEqual([-1, -1, 0]);
+    tabs[2].focus();
+    const before = queued.length;
+    expect(press("ArrowRight")).toBe(true);
+    expect(document.activeElement).toBe(tabs[0]);
+    expect(tabs.map((tab) => tab.tabIndex)).toEqual([0, -1, -1]);
+    expect(tabs[0].getAttribute("aria-checked")).toBe("true");
+    expect(queued.slice(before)).toEqual([["visual", { state: { view: "table" } }]]);
+    expect(body.querySelector(".pil-row-current")).not.toBeNull();
+  });
+
+  it("logic_lab: keeps the current inputs and view after the host replaces the record", () => {
+    const { view, body, button, queued } = mount({
+      kind: "logic_lab",
+      title: "逻辑",
+      definition: {
+        variables: ["A", "B"],
+        expression: "A",
+        sop: [[{ v: "A" }]],
+        outputs: [0, 0, 1, 1],
+        tree: { op: "var", name: "A" },
+      },
+      state: { inputs: { A: 0, B: 0 }, view: "table" },
+    });
+    const original = view.data.visual;
+    view.data.visual = structuredClone(original);
+    button("真值表").focus();
+    expect(press("ArrowRight")).toBe(true);
+    expect(view.data.visual.state.view).toBe("kmap");
+    expect(body.querySelector("table.pil-kmap")).not.toBeNull();
+
+    const previous = view.data.visual;
+    view.data.visual = structuredClone(previous);
+    body.querySelector<HTMLButtonElement>('button[data-var="A"]')!.click();
+    expect(view.data.visual.state).toEqual({ inputs: { A: 1, B: 0 }, view: "kmap" });
+    expect(body.querySelector<HTMLElement>(".pil-lamp")?.dataset.on).toBe("true");
+    expect(original.state.view).toBe("table");
+    expect(previous.state.inputs).toEqual({ A: 0, B: 0 });
+    expect(queued).toEqual([
+      ["visual", { state: { view: "kmap" } }],
+      ["visual", { state: { inputs: { A: 1 } } }],
+    ]);
   });
 
   it("timing_lab: flips an input cell, moves the cursor and follows the JK equation", () => {
