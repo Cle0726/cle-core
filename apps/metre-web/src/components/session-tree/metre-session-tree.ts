@@ -5,6 +5,7 @@
 
 import { LitElement, css, html, nothing, type TemplateResult } from "lit";
 import { customElement, property } from "lit/decorators.js";
+import { repeat } from "lit/directives/repeat.js";
 import { flattenSessionTree, type SessionTreeNode } from "../../state/session-tree-store.js";
 import type { SessionTreeBadgeCounts } from "./session-tree-badges.js";
 import { stepSessionTreeFocus, type SessionTreeArrowKey } from "./session-tree-keyboard-nav.js";
@@ -92,7 +93,7 @@ export class MetreSessionTree extends LitElement {
         (key) => key !== null && flat.some((node) => node.session.key === key),
       ) ?? flat[0]?.session.key ?? null;
     return html`<ul role="tree" aria-label="会话树" @keydown=${this.handleKeydown}>
-      ${this.roots.map((node) => this.renderNode(node, 0, rovingKey))}
+      ${repeat(this.roots, (node) => node.session.key, (node) => this.renderNode(node, 0, rovingKey))}
     </ul>`;
   }
 
@@ -128,7 +129,11 @@ export class MetreSessionTree extends LitElement {
       </button>
       ${node.children.length > 0
         ? html`<ul role="group">
-            ${node.children.map((child) => this.renderNode(child, depth + 1, rovingKey))}
+            ${repeat(
+              node.children,
+              (child) => child.session.key,
+              (child) => this.renderNode(child, depth + 1, rovingKey),
+            )}
           </ul>`
         : nothing}
     </li>`;
