@@ -124,6 +124,7 @@ export function addAttachments(
   const accepted: AttachmentEntry[] = [];
   const rejected: AttachmentRejection[] = [];
 
+  const ids = new Set(model.entries.map((entry) => entry.file.id));
   for (const file of files) {
     if (model.entries.length + accepted.length >= MAX_ATTACHMENT_COUNT) {
       rejected.push({ file, reason: `最多只能添加 ${MAX_ATTACHMENT_COUNT} 个附件` });
@@ -138,6 +139,12 @@ export function addAttachments(
       rejected.push({ file, reason: "已添加过同名同大小的文件" });
       continue;
     }
+    // Removal and content lookup both address a single file by ID.
+    if (ids.has(file.id)) {
+      rejected.push({ file, reason: "附件标识重复，请重新选择文件" });
+      continue;
+    }
+    ids.add(file.id);
     accepted.push({
       file,
       kind: classifyAttachment(file),
