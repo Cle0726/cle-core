@@ -236,7 +236,7 @@ export class ThreadReconnectCatchup {
       if (this.pendingSeq.get(key) !== seq || this.ports.isLocked?.()) {
         return { ok: false, queue: null };
       }
-      const parsed = parsePendingListResult(raw);
+      const parsed = parsePendingListResult(raw, key);
       if (!parsed) {
         return { ok: false, queue: null };
       }
@@ -263,7 +263,7 @@ export class ThreadReconnectCatchup {
       if (this.backgroundSeq.get(key) !== seq) {
         return null;
       }
-      const parsed = parseBackgroundListResult(raw);
+      const parsed = parseBackgroundListResult(raw, key);
       if (!parsed) {
         return null;
       }

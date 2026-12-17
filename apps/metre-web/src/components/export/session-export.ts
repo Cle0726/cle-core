@@ -70,8 +70,10 @@ function formatEventMarkdown(item: EventTurnItem): string {
     : null;
   const defaultRole = item.kind === "user_message" ? "user" : item.kind === "assistant_message" ? "assistant" : "event";
   const nestedRole = readPayloadString(data, "role");
-  const role = readPayloadString(payload, "role") ?? readPayloadString(payload, "speaker") ??
-    (nestedRole === "user" || nestedRole === "assistant" ? nestedRole : defaultRole);
+  const role = redactSensitiveText(
+    readPayloadString(payload, "role") ?? readPayloadString(payload, "speaker") ??
+    (nestedRole === "user" || nestedRole === "assistant" ? nestedRole : defaultRole),
+  );
   // Only conversation events expose plain strings, deltas and nested data in the timeline.
   const text = conversational && typeof payload === "string"
     ? payload
@@ -82,7 +84,7 @@ function formatEventMarkdown(item: EventTurnItem): string {
     // Opaque/unknown event kind: no displayable text field. Keep the kind
     // visible so the export stays forward-compatible rather than silently
     // dropping unrecognized turns.
-    return `**${role}** _(${item.kind})_`;
+    return `**${role}** _(${redactSensitiveText(item.kind)})_`;
   }
   return `**${role}**：${redactSensitiveText(text)}`;
 }
@@ -120,7 +122,7 @@ export function exportSessionAsJson(input: SessionExportInput): string {
   const redactedItems = input.items.map((item) => deepRedactValue(item));
   const payload = {
     sessionTitle: redactSensitiveText(input.sessionTitle),
-    threadId: input.threadId,
+    threadId: redactSensitiveText(input.threadId),
     items: redactedItems,
   };
   return JSON.stringify(payload, null, 2);

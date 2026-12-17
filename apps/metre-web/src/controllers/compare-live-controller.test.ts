@@ -553,3 +553,28 @@ it("keeps receiving the side's answer when the gateway found no run to abort", a
   controller.ingestChatEvent({ runId: "compare-abc-a", state: "final", text: "完成" });
   expect(controller.getSnapshot().model?.sides[0]).toMatchObject({ status: "complete", text: "完成" });
 });
+
+it("coalesces a pending stop per side and permits retry after a failed stop", async () => {
+  const rpc = new FakeRpc();
+  rpc.setHandler("chat.send", async (params) => ({ runId: params?.idempotencyKey }));
+  let fail!: (error: Error) => void;
+  const pending = new Promise<never>((_, reject) => { fail = reject; });
+  rpc.setHandler("chat.abort", (params) =>
+    params?.runId === "compare-abc-a" ? pending : Promise.resolve({ ok: true }),
+  );
+  const controller = createCompareLiveController({ rpc, createId: () => "abc" });
+  controller.startCompare(START_OPTIONS);
+  await flush();
+  controller.abortSide("a");
+  controller.abortAll();
+  await flush();
+  expect(rpc.callsFor("chat.abort").map((call) => call?.runId))
+    .toEqual(["compare-abc-a", "compare-abc-b"]);
+  fail(new Error("offline"));
+  await flush();
+  rpc.setHandler("chat.abort", async () => ({ ok: true }));
+  controller.abortSide("a");
+  await flush();
+  expect(rpc.callsFor("chat.abort")).toHaveLength(3);
+  expect(controller.getSnapshot().model?.sides[0].status).toBe("error");
+});

@@ -52,3 +52,28 @@ describe("provider error feedback", () => {
     expect(error.message).not.toContain(message);
   });
 });
+
+it.each(["thread.pending.resolve", "thread.pending.cancel"])(
+  "routes %s by thread as well as request ID and leaves descendant lookup to the gateway",
+  async (method) => {
+    const request = vi.fn(async (name: string, params?: Readonly<Record<string, unknown>>) => {
+      if (name === "agents.bridge.listSessions") {
+        return { sessions: ["other", "target"].map((threadId) =>
+          snapshot("codex", { threadId, pendingRequestIds: ["shared"] })) };
+      }
+      return { resolution: params };
+    });
+    const rpc = createExternalEngineDispatch({
+      rpc: { request }, getConnectionState: () => "connected", getMenu: () => null, onError: vi.fn(),
+    });
+    const params = { threadId: "target", requestId: "shared",
+      ...(method === "thread.pending.resolve" ? { resolution: { decision: "approve" } } : {}) };
+    await rpc.request(method, params);
+    expect(request).toHaveBeenLastCalledWith("agents.bridge.respondApproval",
+      expect.objectContaining({ threadId: "target", requestId: "shared" }));
+    for (const input of [{ ...params, threadId: "native" }, { ...params, descendant: true }]) {
+      await rpc.request(method, input);
+      expect(request).toHaveBeenLastCalledWith(method, input);
+    }
+  },
+);

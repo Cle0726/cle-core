@@ -333,3 +333,25 @@ describe("metre-lock-gate card edge contrast", () => {
     expect(contrast(token(css, "--metre-line-strong"), bg)).toBeGreaterThanOrEqual(3);
   });
 });
+
+it.each(["detach", "replace"])("ignores a late unlock after %s", async (change) => {
+  let finish!: (value: unknown) => void;
+  const controller = new MetreLockController(createPort(() => new Promise((resolve) => { finish = resolve; })));
+  const onUnlocked = vi.fn();
+  const { el } = await mountGate(status(), controller, { onUnlocked });
+  const input = el.shadowRoot!.querySelector<HTMLInputElement>("input")!;
+  input.value = "test";
+  input.dispatchEvent(new Event("input"));
+  el.shadowRoot!.querySelector("form")!.dispatchEvent(new Event("submit", { cancelable: true }));
+  await el.updateComplete;
+
+  if (change === "detach") {
+    el.remove();
+  } else {
+    el.controller = new MetreLockController(createPort(async () => ({})));
+    await el.updateComplete;
+  }
+  finish({ ok: true, locked: false, lockedUntil: 0 });
+  await vi.runOnlyPendingTimersAsync();
+  expect(onUnlocked).not.toHaveBeenCalled();
+});

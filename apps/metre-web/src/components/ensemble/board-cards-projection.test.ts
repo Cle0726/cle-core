@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
+import { MetreBoardControls } from "./metre-board-controls.js";
 import { MetreProgramCard } from "./metre-program-card.js";
 import {
   buildVoiceTitleMap,
@@ -236,4 +237,31 @@ describe("projectMemoryEntries", () => {
   it("returns an empty array for an empty list", () => {
     expect(projectMemoryEntries([])).toEqual([]);
   });
+});
+
+const mixedBoard = makeSnapshot({
+  voices: [
+    makeVoice({ threadId: "ended", endedAt: 0 }),
+    makeVoice({ threadId: "live", external: true }),
+    makeVoice({ threadId: "failed", mark: "fail", endedAt: 2 }),
+    makeVoice({ threadId: "waiting", mark: "wait", endedAt: 3 }),
+  ],
+});
+
+it("shows the stop button only for an unfinished run", async () => {
+  const controls = new MetreBoardControls();
+  controls.voices = projectBoardControlVoices(mixedBoard);
+  document.body.append(controls);
+  try {
+    await controls.updateComplete;
+    const stops = controls.shadowRoot!.querySelectorAll('[data-contract-btn="voice-stop"]');
+    expect(Array.from(stops, (button) => button.parentElement?.dataset.threadId)).toEqual(["live"]);
+  } finally {
+    controls.remove();
+  }
+});
+
+it("projects settled program rows without changing failure or waiting states", () => {
+  expect(projectProgramVoiceMetrics(mixedBoard).map((voice) => voice.mark))
+    .toEqual(["done", "run", "fail", "wait"]);
 });

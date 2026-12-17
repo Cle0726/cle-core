@@ -1557,6 +1557,46 @@ describe("bootstrap (live mode)", () => {
     }
   }
 
+  it("ignores an older unlocked status after the live gate has locked", async () => {
+    await withLiveApp(async (app) => {
+      const status = { locked: true, unlocked: false, required: true, configured: true, lockedUntil: 0 };
+      const current = { ok: true, status };
+      let finish!: (value: typeof current) => void;
+      const slow = new Promise<typeof current>((resolve) => { finish = resolve; });
+      vi.spyOn(app.model.lockController!, "fetchStatus")
+        .mockReturnValueOnce(slow)
+        .mockResolvedValueOnce(current);
+      app.model.onLockUnlocked!();
+      app.model.onLockUnlocked!();
+      await Promise.resolve();
+      expect(app.model.locked).toBe(true);
+      finish({ ok: true, status: { ...status, locked: false, unlocked: true } });
+      await slow;
+      expect(app.model.locked).toBe(true);
+    });
+  });
+
+  it("propagates live lock changes to sidebar mutations", async () => {
+    const { SidebarManagementBridge } = await import("./controllers/sidebar-management-bridge.js");
+    const sync = vi.spyOn(SidebarManagementBridge.prototype, "setLocked");
+    try {
+      await withLiveApp(async (app) => {
+        const fetch = vi.spyOn(app.model.lockController!, "fetchStatus");
+        for (const locked of [true, false]) {
+          fetch.mockResolvedValueOnce({
+            ok: true,
+            status: { locked, unlocked: !locked, required: true, configured: true, lockedUntil: 0 },
+          });
+          app.model.onLockUnlocked!();
+          await Promise.resolve();
+          expect(sync).toHaveBeenLastCalledWith(locked);
+        }
+      });
+    } finally {
+      sync.mockRestore();
+    }
+  });
+
   it("starts without a paint TDZ ReferenceError and paints app.model", async () => {
     await withLiveApp(async (app) => {
       await app.updateComplete;

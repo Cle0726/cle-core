@@ -48,8 +48,12 @@ export class ApprovalController {
     const payload = (await this.port.request("thread.pending.list", {
       threadId: this.threadId,
       includeDescendants: true,
-    })) as { pending?: unknown; descendants?: unknown } | undefined;
-    const own = asPendingArray(payload?.pending);
+    })) as { threadId?: unknown; pending?: unknown; descendants?: unknown } | undefined;
+    // Older gateways omit the outer thread ID. Never project a foreign response.
+    if (payload?.threadId !== undefined && payload.threadId !== this.threadId) {
+      return buildApprovalQueue([]);
+    }
+    const own = asPendingArray(payload?.pending).filter((row) => row?.threadId === this.threadId);
     const descendants = asPendingArray(payload?.descendants);
     return buildApprovalQueue(own, descendants);
   }

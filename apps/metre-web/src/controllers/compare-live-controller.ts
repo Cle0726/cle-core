@@ -88,6 +88,7 @@ export interface CompareLiveSnapshot {
 }
 
 interface CompareSession {
+  readonly stopping: Set<CompareSideId>;
   readonly sessionKey: string;
   model: CompareModel;
   runIds: { a: string | null; b: string | null };
@@ -242,7 +243,7 @@ export class CompareLiveController {
       ],
       resolution: null,
     };
-    this.session = { sessionKey, model, runIds: { a: null, b: null }, idempotencyKeys };
+    this.session = { sessionKey, model, stopping: new Set(), runIds: { a: null, b: null }, idempotencyKeys };
 
     this.dispatchSide("a", sessionKey, prompt, sideA.model, idempotencyKeys.a);
     this.dispatchSide("b", sessionKey, prompt, sideB.model, idempotencyKeys.b);
@@ -388,9 +389,10 @@ export class CompareLiveController {
       return;
     }
     const side = getSide(session.model, sideId);
-    if (isSideTerminal(side)) {
+    if (isSideTerminal(side) || session.stopping.has(sideId)) {
       return;
     }
+    session.stopping.add(sideId);
     const runId = session.runIds[sideId] ?? session.idempotencyKeys[sideId];
     void this.rpc
       .request("chat.abort", { sessionKey: session.sessionKey, runId })
@@ -407,6 +409,9 @@ export class CompareLiveController {
       .catch(() => {
         // Safe fallback: no error-surfacing UI slot for a failed abort, matching
         // `bindLiveShellActions`'s own `handleAbortTurn` contract in main.ts.
+      })
+      .finally(() => {
+        session.stopping.delete(sideId);
       });
   }
 
