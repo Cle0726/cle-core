@@ -281,7 +281,7 @@ export class MetreBoardControls extends LitElement {
               type="button"
               data-contract-btn=${BOARD_CONTROL_BUTTON_IDS[5]}
               ?disabled=${writeDisabled}
-              @click=${() => this.handleStopVoiceClick(voice.threadId)}
+              @click=${() => this.handleStopVoiceClick(voice)}
             >
               停止
             </button>`
@@ -332,10 +332,10 @@ export class MetreBoardControls extends LitElement {
     );
   }
 
-  private handleStopVoiceClick(threadId: string): void {
-    // A snapshot can finish or remove the voice before Lit rerenders this button.
+  private handleStopVoiceClick({ threadId, external }: BoardControlVoice): void {
+    // A snapshot can finish, replace or remove the voice before Lit rerenders this button.
     const voice = this.voices.find((row) => row.threadId === threadId);
-    if (voice?.running) {
+    if (voice?.running && voice.external === external) {
       void this.controller?.stopVoice({ threadId, external: voice.external });
     }
   }
