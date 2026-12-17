@@ -202,7 +202,7 @@ export class AgentsBridgeClient {
     try {
       const raw = await this.ports.rpc.request("agents.bridge.start", { ...params });
       const session = isPlainRecord(raw) ? parseSessionSnapshot(raw.session) : null;
-      if (!session) {
+      if (!session || session.threadId !== params.threadId) {
         throw new BridgeRequestError("agents.bridge.start 返回了无法解析的会话快照");
       }
       return session;
@@ -229,7 +229,7 @@ export class AgentsBridgeClient {
     try {
       const raw = await this.ports.rpc.request("agents.bridge.stop", { threadId, ...options });
       const session = isPlainRecord(raw) ? parseSessionSnapshot(raw.session) : null;
-      if (!session) {
+      if (!session || session.threadId !== threadId) {
         throw new BridgeRequestError("agents.bridge.stop 返回了无法解析的会话快照");
       }
       return session;
@@ -243,7 +243,7 @@ export class AgentsBridgeClient {
     try {
       const raw = await this.ports.rpc.request("agents.bridge.respondApproval", { ...params });
       const resolution = isPlainRecord(raw) ? parseApprovalResolution(raw.resolution) : null;
-      if (!resolution) {
+      if (!resolution || resolution.threadId !== params.threadId || resolution.requestId !== String(params.requestId)) {
         throw new BridgeRequestError("agents.bridge.respondApproval 返回了无法解析的结果");
       }
       return resolution;
