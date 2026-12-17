@@ -147,7 +147,18 @@ export class MetreLockGate extends LitElement {
     }
   `;
 
+  private unlockAttempt = 0;
+  private lastController: MetreLockController | null = null;
+
+  private invalidateUnlock(): void {
+    this.unlockAttempt++;
+    this.busy = false;
+    this.secretDraft = "";
+    this.errorMessage = "";
+  }
+
   override disconnectedCallback(): void {
+    this.invalidateUnlock();
     super.disconnectedCallback();
     this.stopTimer();
   }
@@ -158,6 +169,10 @@ export class MetreLockGate extends LitElement {
       this.localLockedUntil = this.status?.lockedUntil ?? 0;
     }
     const isOpen = this.status?.locked === true;
+    if (this.controller !== this.lastController || (!isOpen && this.wasOpen)) {
+      this.invalidateUnlock();
+      this.lastController = this.controller;
+    }
     if (isOpen && !this.wasOpen) {
       this.focusPending = true;
       this.secretDraft = "";
@@ -302,10 +317,15 @@ export class MetreLockGate extends LitElement {
       this.errorMessage = "请输入开发者密码。";
       return;
     }
+    const attempt = ++this.unlockAttempt;
+    const controller = this.controller;
     this.busy = true;
     this.errorMessage = "";
     try {
-      const result = await this.controller.unlock(secret);
+      const result = await controller.unlock(secret);
+      if (attempt !== this.unlockAttempt || controller !== this.controller || !this.status?.locked) {
+        return;
+      }
       if (result.ok) {
         this.stopTimer();
         this.secretDraft = "";
@@ -316,9 +336,11 @@ export class MetreLockGate extends LitElement {
       this.errorMessage = describeUnlockFailure(result.code, result.error, result.remainingAttempts);
       this.secretDraft = "";
     } finally {
-      this.busy = false;
-      this.syncTimer();
-      this.focusPending = this.remainingMs <= 0;
+      if (attempt === this.unlockAttempt) {
+        this.busy = false;
+        this.syncTimer();
+        this.focusPending = this.remainingMs <= 0;
+      }
     }
   }
 }
