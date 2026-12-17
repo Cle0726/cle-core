@@ -171,6 +171,13 @@ export class MemoryEditorBridge {
     if (this.pendingList !== confirmed) {
       return;
     }
+    if (this.locked) {
+      this.pendingList = null;
+      this.loading = false;
+      this.error = LOCKED_ERROR;
+      this.emit();
+      return;
+    }
     try {
       const response = await this.rpc.request<ListMemoryResponse>(MEMORY_RPC_METHOD, {
         sessionKey: session.key,
@@ -234,10 +241,7 @@ export class MemoryEditorBridge {
       this.emit();
       return;
     }
-    this.setBusy(id, true);
-    this.error = null;
-    this.emit();
-    if (session !== this.session) {
+    if (!this.beginWrite(id)) {
       return;
     }
     try {
@@ -278,10 +282,7 @@ export class MemoryEditorBridge {
       this.emit();
       return;
     }
-    this.setBusy(id, true);
-    this.error = null;
-    this.emit();
-    if (session !== this.session) {
+    if (!this.beginWrite(id)) {
       return;
     }
     try {
@@ -322,10 +323,7 @@ export class MemoryEditorBridge {
       this.emit();
       return;
     }
-    this.setBusy(id, true);
-    this.error = null;
-    this.emit();
-    if (session !== this.session) {
+    if (!this.beginWrite(id)) {
       return;
     }
     try {
@@ -358,6 +356,24 @@ export class MemoryEditorBridge {
   private removeItem(id: string): void {
     this.pendingList?.set(id, null);
     this.items = this.items.filter((existing) => existing.id !== id);
+  }
+
+  private beginWrite(id: string): boolean {
+    const session = this.session;
+    this.setBusy(id, true);
+    this.error = null;
+    this.emit();
+    // A subscriber can switch sessions or lock this one before dispatch.
+    if (session !== this.session) {
+      return false;
+    }
+    if (this.locked) {
+      this.setBusy(id, false);
+      this.error = LOCKED_ERROR;
+      this.emit();
+      return false;
+    }
+    return true;
   }
 
   private setBusy(id: string, busy: boolean): void {

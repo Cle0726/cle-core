@@ -511,3 +511,27 @@ describe("MemoryEditorBridge lock gate", () => {
     expect(rpc.request).not.toHaveBeenCalled();
   });
 });
+
+describe("memory lock during synchronous notification", () => {
+  it.each(["list", "edit", "pin", "delete"])("stops %s before dispatch and resets busy state", async (action) => {
+    const rpc = makeRpc();
+    const bridge = new MemoryEditorBridge(rpc, SESSION_KEY);
+    const unsubscribe = bridge.subscribe(() => bridge.setLocked(true));
+    switch (action) {
+      case "list": await bridge.load(); break;
+      case "edit": await bridge.editItem("mem-1", "修改"); break;
+      case "pin": await bridge.togglePin("mem-1", true); break;
+      case "delete": await bridge.deleteItem("mem-1"); break;
+    }
+    expect(rpc.request).not.toHaveBeenCalled();
+    expect(bridge.getSnapshot().loading).toBe(false);
+    expect(bridge.getSnapshot().busyIds.size).toBe(0);
+    expect(bridge.getSnapshot().error).toMatch(/锁/);
+    unsubscribe();
+    bridge.setLocked(false);
+    rpc.request.mockResolvedValueOnce({ items: [makeItem()] });
+    await bridge.load();
+    expect(bridge.getSnapshot().items).toHaveLength(1);
+    expect(bridge.getSnapshot().error).toBeNull();
+  });
+});
