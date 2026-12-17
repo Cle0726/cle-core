@@ -102,11 +102,12 @@ export function filterSessionTree(
 }
 
 function matchesFilter(row: SessionRow, filter: Exclude<SessionFilter, "all">): boolean {
+  const running = row.hasActiveRun === true || (Array.isArray(row.activeRunIds) && row.activeRunIds.length > 0);
   switch (filter) {
     case "running":
-      return row.hasActiveRun === true;
+      return running;
     case "waiting":
-      return !row.hasActiveRun && row.label?.includes("等待") === true;
+      return !running && row.label?.includes("等待") === true;
     case "unread":
       return row.label?.includes("未读") === true;
     case "error":
