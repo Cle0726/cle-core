@@ -401,6 +401,13 @@ openclaw-logs-page {
   padding-inline: 0;
 }
 
+.qs-appearance .qs-segmented__btn {
+  /* Keep short labels on one line; let a long theme name use its own row. */
+  min-width: fit-content;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .qs-field {
   display: grid;
   gap: 6px;
