@@ -116,6 +116,7 @@ describe("boot registry", () => {
       "570-metre-notify.ts",
       "580-capabilities.ts",
       "590-rich.ts",
+      "595-rich-math-controller.ts",
       "600-mode-switcher.ts",
       "610-recap.ts",
       "620-desktop-apps.ts",
