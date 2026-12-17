@@ -497,6 +497,8 @@ export class MetreThreadBridge {
   async sync(threadId: string): Promise<readonly ThreadTurnItem[]> {
     await this.historyLoader.load(threadId, (messages) => this.history.setHistory(threadId, messages));
     await this.stream.sync(threadId);
+    // Concurrent syncs coalesce into a trailing replay. Join it before projecting.
+    await this.stream.waitForReplayIdle(threadId);
     return this.projectedItems(threadId);
   }
 

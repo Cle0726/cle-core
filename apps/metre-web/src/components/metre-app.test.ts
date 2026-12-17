@@ -1445,3 +1445,30 @@ describe("MetreApp W10 live compare entry/abort/reset buttons", () => {
     expect(onReset).toHaveBeenCalledTimes(1);
   });
 });
+
+it("waits for the trailing replay when reconnect overlaps an existing sync", async () => {
+  let finishFirst!: (value: unknown) => void;
+  let finishTrailing!: (value: unknown) => void;
+  const first = new Promise<unknown>((resolve) => { finishFirst = resolve; });
+  const trailing = new Promise<unknown>((resolve) => { finishTrailing = resolve; });
+  let reads = 0;
+  const bridge = new MetreThreadBridge({
+    rpc: {
+      async request(method) {
+        if (method !== "thread.events.replay") {
+          return { messages: [] };
+        }
+        return ++reads === 1 ? first : trailing;
+      },
+    },
+  });
+  const initial = bridge.sync(THREAD_ID);
+  await vi.waitFor(() => expect(reads).toBe(1));
+  const reconnect = bridge.handleConnectionRestored(THREAD_ID);
+  await new Promise((resolve) => { setTimeout(resolve, 0); });
+  finishFirst({ threadId: THREAD_ID, mode: "snapshot", events: [envelope(1)], lastSequence: 1, synchronized: true });
+  await vi.waitFor(() => expect(reads).toBe(2));
+  finishTrailing({ threadId: THREAD_ID, mode: "delta", events: [envelope(2)], lastSequence: 2, synchronized: true });
+  expect((await reconnect).map((item) => item.sequence)).toEqual([1, 2]);
+  await initial;
+});
