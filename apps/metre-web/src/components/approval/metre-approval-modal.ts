@@ -143,16 +143,25 @@ export class MetreApprovalModal extends LitElement {
     if (this.busyRequests.has(key)) {
       return false;
     }
+    this.errors.delete(key);
     this.busyRequests = new Set(this.busyRequests).add(key);
     return true;
   }
 
-  private finishRequest(item: ApprovalQueueItem): void {
+  private finishRequest(item: ApprovalQueueItem, result: ApprovalActionResult): void {
     const remaining = new Set(this.busyRequests);
-    remaining.delete(this.requestKey(item));
+    const key = this.requestKey(item);
+    remaining.delete(key);
     this.busyRequests = remaining;
+    if (!result.ok) {
+      this.errors.set(key, result.error ?? "操作失败");
+      return;
+    }
+    this.onQueueChanged?.();
   }
-  @state() private errorByRequestId: Record<string, string> = {};
+
+  // Each change coincides with a reactive busyRequests update.
+  private readonly errors = new Map<string, string>();
   @state() private reasonEditor: { item: ApprovalQueueItem; draft: string } | null = null;
 
   private editorFor(item: ApprovalQueueItem | null) {
@@ -354,7 +363,7 @@ export class MetreApprovalModal extends LitElement {
 
   private renderPrimaryCard(item: ApprovalQueueItem): TemplateResult {
     const busy = this.busyRequests.has(this.requestKey(item));
-    const error = this.errorByRequestId[item.id];
+    const error = this.errors.get(this.requestKey(item));
     const askPayload = item.source === "user_question" ? asAskUserPayload(item.payload) : null;
     if (askPayload) {
       // Free text belongs to this request, not to the primary slot in the queue.
@@ -496,16 +505,8 @@ export class MetreApprovalModal extends LitElement {
     if (!this.beginRequest(item)) {
       return;
     }
-    this.errorByRequestId = { ...this.errorByRequestId, [item.id]: "" };
     const result = await this.controller.resolve(item.id, { answer }, { descendant: item.isDescendant });
-    this.finishRequest(item);
-    if (!result.ok) {
-      this.errorByRequestId = { ...this.errorByRequestId, [item.id]: result.error ?? "操作失败" };
-      return;
-    }
-    const { [item.id]: _removed, ...rest } = this.errorByRequestId;
-    this.errorByRequestId = rest;
-    this.onQueueChanged?.();
+    this.finishRequest(item, result);
   }
 
   private async runQuestionSkip(item: ApprovalQueueItem): Promise<void> {
@@ -515,16 +516,8 @@ export class MetreApprovalModal extends LitElement {
     if (!this.beginRequest(item)) {
       return;
     }
-    this.errorByRequestId = { ...this.errorByRequestId, [item.id]: "" };
     const result = await this.controller.cancel(item.id, undefined, { descendant: item.isDescendant });
-    this.finishRequest(item);
-    if (!result.ok) {
-      this.errorByRequestId = { ...this.errorByRequestId, [item.id]: result.error ?? "操作失败" };
-      return;
-    }
-    const { [item.id]: _removed, ...rest } = this.errorByRequestId;
-    this.errorByRequestId = rest;
-    this.onQueueChanged?.();
+    this.finishRequest(item, result);
   }
 
   private renderQueuedList(items: readonly ApprovalQueueItem[]): TemplateResult {
@@ -578,7 +571,6 @@ export class MetreApprovalModal extends LitElement {
     if (!this.beginRequest(item)) {
       return;
     }
-    this.errorByRequestId = { ...this.errorByRequestId, [item.id]: "" };
     let result: ApprovalActionResult;
     if (kind === "resolve") {
       result = await this.controller.resolve(
@@ -596,14 +588,7 @@ export class MetreApprovalModal extends LitElement {
         this.reasonEditor = null;
       }
     }
-    this.finishRequest(item);
-    if (!result.ok) {
-      this.errorByRequestId = { ...this.errorByRequestId, [item.id]: result.error ?? "操作失败" };
-      return;
-    }
-    const { [item.id]: _removed, ...rest } = this.errorByRequestId;
-    this.errorByRequestId = rest;
-    this.onQueueChanged?.();
+    this.finishRequest(item, result);
   }
 
   /**
@@ -623,20 +608,12 @@ export class MetreApprovalModal extends LitElement {
     if (!this.beginRequest(item)) {
       return;
     }
-    this.errorByRequestId = { ...this.errorByRequestId, [item.id]: "" };
     const result = await this.controller.resolveAlways(
       item.id,
       pattern,
       { decision: "approve" },
       { descendant: item.isDescendant },
     );
-    this.finishRequest(item);
-    if (!result.ok) {
-      this.errorByRequestId = { ...this.errorByRequestId, [item.id]: result.error ?? "操作失败" };
-      return;
-    }
-    const { [item.id]: _removed, ...rest } = this.errorByRequestId;
-    this.errorByRequestId = rest;
-    this.onQueueChanged?.();
+    this.finishRequest(item, result);
   }
 }

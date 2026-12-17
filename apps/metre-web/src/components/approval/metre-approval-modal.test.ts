@@ -639,3 +639,22 @@ it("keeps parallel approvals busy independently and ignores repeat clicks before
   await vi.waitFor(() => expect(changed).toHaveBeenCalledTimes(2));
   expect(queued.disabled).toBe(false);
 });
+
+it("keeps a late approval error with its original thread when request ids match", async () => {
+  let fail!: (error: Error) => void;
+  const pending = new Promise<never>((_, reject) => { fail = reject; });
+  const controller = new ApprovalController(createPort(() => pending), "agent:main:main");
+  const first = buildApprovalQueue([record()]);
+  const { el } = await mountModal(first, controller);
+  const error = () => el.shadowRoot!.querySelector(".approval-card__error");
+  el.shadowRoot!.querySelector<HTMLButtonElement>(".approval-btn--primary")!.click();
+  el.queue = buildApprovalQueue([record({ threadId: "agent:main:other" })]);
+  await el.updateComplete;
+  fail(new Error("first thread only"));
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  await el.updateComplete;
+  expect(error()).toBeNull();
+  el.queue = first;
+  await el.updateComplete;
+  expect(error()?.textContent).toContain("first thread only");
+});
