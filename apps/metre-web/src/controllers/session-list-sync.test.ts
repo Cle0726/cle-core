@@ -76,6 +76,34 @@ const pair = (socket: ReturnType<typeof fakeSocket>, offset: number) =>
 const result = (...sessions: SessionRow[]) => ({ sessions });
 
 describe("bound Metre sessions.list and sessions.subscribe", () => {
+  it.each(["active", "archive"])("does not clear the sidebar on an entirely invalid %s list", async (side) => {
+    const { first, onSnapshot, sync } = harness();
+    first.hello();
+    await vi.waitFor(() => expect(first.sent[1]?.method).toBe("sessions.subscribe"));
+    const opening = sync.refresh();
+    first.accept(1, { subscribed: true });
+    await vi.waitFor(() => pair(first, 2));
+    first.accept(2, result({ key: "current" }));
+    first.accept(3, result({ key: "saved" }));
+    await opening;
+
+    const malformed = { sessions: [null, { label: "missing key" }, { key: 42 }] };
+    const refresh = sync.refresh();
+    first.accept(4, side === "active" ? malformed : { sessions: [null, { key: "new" }] });
+    first.accept(5, side === "archive" ? malformed : result());
+    await refresh;
+    expect(onSnapshot).toHaveBeenLastCalledWith([
+      { key: side === "active" ? "current" : "new" }, { key: "saved", archived: true },
+    ]);
+
+    const clear = sync.refresh();
+    first.accept(6, result());
+    first.accept(7, result());
+    await clear;
+    expect(onSnapshot).toHaveBeenLastCalledWith([]);
+    sync.dispose();
+  });
+
   it("subscribes only after hello with read scope, then reads once and rejects older overlapping results", async () => {
     const { first, onSnapshot, onConnectedSnapshot, sync } = harness();
     first.change();
