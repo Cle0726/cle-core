@@ -272,7 +272,7 @@ export class ClaudeAdapter {
     | undefined;
   readonly pendingReaps: Array<Promise<void>> = [];
   readonly threads = new Map<string, ThreadState>();
-  readonly approvals = new Map<string, ApprovalState>();
+  readonly approvals = new Map<string, Map<string, ApprovalState>>();
   queue: AdapterEvent[] = [];
   waiters: Array<(result: IteratorResult<AdapterEvent, undefined>) => void> = [];
   closed = false;
@@ -570,11 +570,15 @@ export class ClaudeAdapter {
     this.emit("turn.terminal", fields);
   }
   clearApprovals(state: ThreadState, turnId: string, deny: boolean): void {
-    for (const [id, approval] of this.approvals) {
-      if (approval.threadId !== state.threadId || approval.turnId !== turnId) {
+    const approvals = this.approvals.get(state.threadId);
+    if (!approvals) {
+      return;
+    }
+    for (const [id, approval] of approvals) {
+      if (approval.turnId !== turnId) {
         continue;
       }
-      this.approvals.delete(id);
+      approvals.delete(id);
       if (deny) {
         try {
           this.answer(state, id, false);
@@ -588,6 +592,9 @@ export class ClaudeAdapter {
         requestId: id,
         status: "cancelled",
       });
+    }
+    if (approvals.size === 0) {
+      this.approvals.delete(state.threadId);
     }
   }
   answer(state: ThreadState, requestId: unknown, allow: boolean, input?: unknown): void {
@@ -678,9 +685,13 @@ export class ClaudeAdapter {
         this.onControlRequest(state, msg);
         return;
       case "control_cancel_request": {
-        const approval = this.approvals.get(msg.request_id as string);
-        if (approval) {
-          this.approvals.delete(msg.request_id as string);
+        const approvals = this.approvals.get(state.threadId);
+        const approval = approvals?.get(msg.request_id as string);
+        if (approval && approvals) {
+          approvals.delete(msg.request_id as string);
+          if (approvals.size === 0) {
+            this.approvals.delete(state.threadId);
+          }
           this.emit("runtime_request.updated", {
             ...this.brief(approval),
             requestId: msg.request_id,
@@ -842,7 +853,9 @@ export class ClaudeAdapter {
       tool: request.tool_name,
       input: request.input,
     };
-    this.approvals.set(msg.request_id as string, approval);
+    const approvals = this.approvals.get(state.threadId) ?? new Map<string, ApprovalState>();
+    approvals.set(msg.request_id as string, approval);
+    this.approvals.set(state.threadId, approvals);
     this.emit("runtime_request.updated", {
       ...this.brief(approval),
       requestId: msg.request_id,
@@ -1066,13 +1079,29 @@ export class ClaudeAdapter {
     decision,
     input,
   }: RuntimeRequestParams): Promise<{ requestId: string; decision: "allow" | "deny" }> {
-    const approval = this.approvals.get(requestId);
-    if (!approval || (threadId !== undefined && approval.threadId !== threadId)) {
+    const matches =
+      threadId === undefined
+        ? [...this.approvals.values()].flatMap((items) => {
+            const item = items.get(requestId);
+            return item ? [item] : [];
+          })
+        : [this.approvals.get(threadId)?.get(requestId)].filter((item): item is ApprovalState =>
+            Boolean(item),
+          );
+    if (matches.length > 1) {
+      throw new Error("approval is ambiguous");
+    }
+    const approval = matches[0];
+    if (!approval) {
       throw new Error("approval is no longer pending");
     }
     const allow = ALLOW.has(String(decision).toLowerCase());
     this.answer(this.state(approval.threadId), requestId, allow, input ?? approval.input);
-    this.approvals.delete(requestId);
+    const approvals = this.approvals.get(approval.threadId)!;
+    approvals.delete(requestId);
+    if (approvals.size === 0) {
+      this.approvals.delete(approval.threadId);
+    }
     this.emit("runtime_request.updated", {
       ...this.brief(approval),
       requestId,
@@ -1100,9 +1129,9 @@ export class ClaudeAdapter {
       children: [...state.children.values()].map(({ id, status }) => ({ id, status })),
       background: [...state.background].map(([id, status]) => ({ id, status })),
       pendingBackgroundWork: this.pendingBackground(state),
-      pendingApprovals: [...this.approvals]
-        .filter(([, a]) => a.threadId === threadId)
-        .map(([id, a]) => ({ id, turnId: a.turnId, tool: a.tool })),
+      pendingApprovals: [...(this.approvals.get(threadId) ?? new Map<string, ApprovalState>())].map(
+        ([id, a]) => ({ id, turnId: a.turnId, tool: a.tool }),
+      ),
     };
   }
   // Rewind by resuming the session at an earlier assistant message (applied when the process restarts).
