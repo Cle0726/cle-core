@@ -1501,6 +1501,9 @@ html:not(#p1):not(#p2):not(#p3) #laolao-user-settings .pk-cap [hidden] {
   gap: 8px;
   flex-wrap: wrap;
 }
+#laolao-user-settings .pk-conn__head strong {
+  overflow-wrap: anywhere;
+}
 #laolao-user-settings .pk-conn__state {
   display: inline-flex;
   align-items: center;

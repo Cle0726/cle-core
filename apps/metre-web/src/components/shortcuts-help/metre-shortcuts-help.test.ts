@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "./metre-shortcuts-help.js";
 import type { MetreShortcutsHelp } from "./metre-shortcuts-help.js";
 
@@ -49,6 +49,90 @@ describe("metre-shortcuts-help", () => {
     expect(key.defaultPrevented).toBe(true);
     expect(root.activeElement).toBe(close);
     expect(closeRequests).toBe(0);
+  });
+
+  it.each([".description", "kbd", "h2", ".dialog"])(
+    "retains modal keyboard focus after clicking static content (%s) without scrolling",
+    async (selector) => {
+      el.open = true;
+      await el.updateComplete;
+      const root = el.shadowRoot!;
+      const close = root.querySelector<HTMLButtonElement>(".close-button")!;
+      const dialog = root.querySelector<HTMLElement>(".dialog")!;
+      dialog.scrollTop = 120;
+      // Browsers blur the only control on pointer down; jsdom's click does not.
+      close.blur();
+      const focus = vi.spyOn(close, "focus");
+      root.querySelector<HTMLElement>(selector)!.click();
+
+      expect(root.activeElement).toBe(close);
+      expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+      expect(dialog.scrollTop).toBe(120);
+    },
+  );
+
+  it("does not refocus Close on dismissal, a canceled click, or a chosen destination", async () => {
+    el.open = true;
+    await el.updateComplete;
+    const root = el.shadowRoot!;
+    const title = root.querySelector<HTMLElement>("h2")!;
+    const close = root.querySelector<HTMLButtonElement>(".close-button")!;
+    close.blur();
+    const focus = vi.spyOn(close, "focus");
+    title.addEventListener("click", (event) => event.preventDefault(), { once: true });
+    title.click();
+    close.click();
+    expect(focus).not.toHaveBeenCalled();
+
+    const destination = document.createElement("button");
+    document.body.append(destination);
+    try {
+      title.addEventListener("click", () => destination.focus(), { once: true });
+      title.click();
+      expect(document.activeElement).toBe(destination);
+    } finally {
+      destination.remove();
+    }
+  });
+
+  it("does not collapse a dragged selection in the sheet by moving focus", async () => {
+    el.open = true;
+    await el.updateComplete;
+    const root = el.shadowRoot!;
+    const close = root.querySelector<HTMLButtonElement>(".close-button")!;
+    close.blur();
+    // A shadow selection can report isCollapsed on the document despite type Range.
+    const selectionType = vi.spyOn(document.getSelection()!, "type", "get").mockReturnValue("Range");
+    try {
+      root.querySelector<HTMLElement>(".description")!.click();
+      expect(root.activeElement).toBeNull();
+    } finally {
+      selectionType.mockRestore();
+    }
+  });
+
+  it.each([false, true])("reveals Close on Tab only if scrolled out of view (shift=%s)", async (shiftKey) => {
+    el.open = true;
+    await el.updateComplete;
+    const root = el.shadowRoot!;
+    const dialog = root.querySelector<HTMLElement>(".dialog")!;
+    const close = root.querySelector<HTMLButtonElement>(".close-button")!;
+    vi.spyOn(dialog, "getBoundingClientRect").mockReturnValue(new DOMRect(10, 30, 400, 300));
+    const rect = vi.spyOn(close, "getBoundingClientRect");
+    const tab = () => close.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Tab", shiftKey, bubbles: true, cancelable: true }),
+    );
+
+    dialog.scrollTop = 5;
+    rect.mockReturnValue(new DOMRect(320, 45, 60, 28));
+    expect(tab()).toBe(false);
+    expect(dialog.scrollTop).toBe(5);
+
+    dialog.scrollTop = 120;
+    rect.mockReturnValue(new DOMRect(320, -70, 60, 28));
+    expect(tab()).toBe(false);
+    expect(dialog.scrollTop).toBe(0);
+    expect(root.activeElement).toBe(close);
   });
 
   it("does not consume modified tabs, composition, or sheet scrolling keys", async () => {

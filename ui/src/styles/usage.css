@@ -2000,6 +2000,27 @@ details.usage-filter-select summary::-webkit-details-marker,
   }
 }
 
+@container (max-width: 720px) {
+  /* Keep wrapped filter triggers reachable above the shared popup space. */
+  .usage-filter-row {
+    position: relative;
+  }
+
+  details.usage-filter-select {
+    position: static;
+  }
+
+  .usage-filter-popover {
+    left: auto;
+    inset-inline-start: 0;
+    width: min(320px, 100%);
+  }
+
+  .usage-filter-option {
+    overflow-wrap: anywhere;
+  }
+}
+
 @media (max-width: 900px) {
   .usage-grid,
   .usage-mosaic-grid,
@@ -2044,14 +2065,10 @@ details.usage-filter-select summary::-webkit-details-marker,
     justify-content: flex-start;
   }
 
-  .usage-filter-popover,
-  .usage-export-popover {
-    width: min(320px, calc(100vw - 40px));
-  }
-
   .usage-export-popover {
     right: auto;
     left: 0;
+    width: min(320px, calc(100vw - 40px));
   }
 
   .usage-daypart-grid {
