@@ -1,3 +1,5 @@
+import { parseMetreBoardSnapshot } from "../transport/metre-board-client.js";
+
 /**
  * Pure state controller for the ensemble board's header controls and
  * per-voice actions. Contains no DOM access, so it can be unit tested
@@ -167,14 +169,23 @@ export class BoardActionsController {
     }
     this.patch({ busyAction: buttonId, inlineError: null });
     try {
-      const result = await this.rpc.request<BoardControlResult>(method, {
+      const result = await this.rpc.request<{ control?: BoardControlResult["control"] }>(method, {
         parentThreadId: this.state.parentThreadId,
       });
+      // The gateway omits control until the first pause, stop or resume event.
+      const control = result?.control;
+      if (control === undefined && method === "metre.board.snapshot" && parseMetreBoardSnapshot(result)) {
+        this.patch({ busyAction: null, paused: false, pausedAt: null, lastStop: null });
+        return;
+      }
+      if (!control) {
+        throw new Error("总谱返回的控制状态无效");
+      }
       this.patch({
         busyAction: null,
-        paused: result.control.paused,
-        pausedAt: result.control.pausedAt,
-        lastStop: result.control.lastStop,
+        paused: control.paused,
+        pausedAt: control.pausedAt,
+        lastStop: control.lastStop,
       });
     } catch (error) {
       this.patch({ busyAction: null, inlineError: describeBoardError(error) });
