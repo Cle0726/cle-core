@@ -651,7 +651,9 @@ it("keeps a late approval error with its original thread when request ids match"
   el.queue = buildApprovalQueue([record({ threadId: "agent:main:other" })]);
   await el.updateComplete;
   fail(new Error("first thread only"));
-  await new Promise((resolve) => setTimeout(resolve, 0));
+  await new Promise<void>((resolve) => {
+    setTimeout(resolve, 0);
+  });
   await el.updateComplete;
   expect(error()).toBeNull();
   el.queue = first;
