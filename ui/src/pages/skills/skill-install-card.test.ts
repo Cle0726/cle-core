@@ -34,6 +34,29 @@ async function previewCard() {
   return { card, cancel, url, request };
 }
 
+it("associates each repository label with the address on its own card", async () => {
+  const request = vi.fn<SkillInstallRequest>();
+  const cards = [new SkillInstallCard(), new SkillInstallCard()];
+  for (const card of cards) {
+    card.controller = createSkillInstallController({ request });
+    card.snapshot = card.controller.getSnapshot();
+    document.body.append(card);
+    await card.updateComplete;
+  }
+
+  for (const card of cards) {
+    const input = card.querySelector<HTMLInputElement>(".pk-skill-install__url")!;
+    const caption = card.querySelector<HTMLElement>(".pk-skill-install__label")!;
+    expect(input.labels).toHaveLength(1);
+    expect(input.labels?.[0].textContent?.trim()).toBe("仓库地址");
+    const clicked = vi.fn();
+    input.addEventListener("click", clicked);
+    caption.click();
+    expect(clicked).toHaveBeenCalledTimes(1);
+  }
+  expect(request).not.toHaveBeenCalled();
+});
+
 describe("skill preview cancellation", () => {
   it("returns keyboard focus to this card's address before cleanup settles", async () => {
     const other = await previewCard();
