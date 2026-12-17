@@ -191,6 +191,24 @@ describe("installWhiteboard", () => {
     expect(isShown(document.querySelector<HTMLElement>(".pk-whiteboard-entry"))).toBe(false);
   });
 
+  it("uses the product gateway's key field for both loading and saving notes", async () => {
+    history.replaceState(null, "", `?session=${THINKING_KEY}`);
+    const request = vi.fn(async (_method: string, _params?: unknown) => ({ ok: true, items: [] }));
+    install({ request });
+    await api().open();
+    document.querySelector<HTMLButtonElement>('.pk-whiteboard [data-tool="note"]')!.click();
+    document
+      .querySelector(".pk-whiteboard__svg")!
+      .dispatchEvent(new MouseEvent("pointerdown", { clientX: 120, clientY: 100 }));
+
+    await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(2));
+    expect(request).toHaveBeenCalledWith("pinkie.whiteboard.get", { key: THINKING_KEY, since: 0 });
+    expect(request).toHaveBeenCalledWith("pinkie.whiteboard.apply", {
+      key: THINKING_KEY,
+      ops: [expect.objectContaining({ op: "put", baseRev: 0 })],
+    });
+  });
+
   it("open() fetches via late gwRequest, renders items in SVG, and close() hides the dialog", async () => {
     history.replaceState(null, "", `?session=${THINKING_KEY}`);
     const handle = install();

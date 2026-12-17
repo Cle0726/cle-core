@@ -6,6 +6,7 @@
 import { html, render } from "lit";
 import { afterEach, describe, expect, it } from "vitest";
 import "./metre-topbar.ts";
+import { ClassicSwitchEvent } from "../../state/classic-switch.ts";
 import {
   MetreTopbar,
   TopbarLockEvent,
@@ -113,21 +114,42 @@ describe("metre-topbar", () => {
     expect(detail).toStrictEqual([{ mode: "workbench" }]);
   });
 
-  it("dispatches the notification, theme, lock, settings and help events", async () => {
+  it("dispatches the notification, theme, lock, settings, classic and help events", async () => {
     const { el } = await mountTopbar();
     const seen: string[] = [];
     el.addEventListener(TopbarNotificationsEvent.type, () => seen.push("notifications"));
     el.addEventListener(TopbarThemeToggleEvent.type, () => seen.push("theme"));
     el.addEventListener(TopbarLockEvent.type, () => seen.push("lock"));
     el.addEventListener(TopbarSettingsEvent.type, () => seen.push("settings"));
+    el.addEventListener(ClassicSwitchEvent.eventType, () => seen.push("classic"));
     el.addEventListener(TopbarShortcutsHelpEvent.type, () => seen.push("help"));
 
     const actionButtons = Array.from(el.shadowRoot!.querySelectorAll(".actions button")) as HTMLButtonElement[];
-    expect(actionButtons).toHaveLength(5);
+    expect(actionButtons).toHaveLength(6);
     for (const button of actionButtons) {
       button.click();
     }
-    expect(seen).toStrictEqual(["notifications", "theme", "lock", "settings", "help"]);
+    expect(seen).toStrictEqual(["notifications", "theme", "lock", "settings", "classic", "help"]);
+  });
+
+  it("keeps a named classic switch for compact layouts and sends one composed navigation request", async () => {
+    const { el, container } = await mountTopbar();
+    const seen: ClassicSwitchEvent[] = [];
+    container.addEventListener(ClassicSwitchEvent.eventType, (event) => seen.push(event as ClassicSwitchEvent));
+    const button = el.shadowRoot!.querySelector<HTMLButtonElement>('[data-testid="topbar-classic-switch"]')!;
+    expect(button.getAttribute("aria-label")).toBe("切回经典版");
+    expect(button.title).toBe("切回经典版");
+    expect(button.textContent?.trim()).toBe("切回经典版");
+    button.click();
+    expect(seen).toHaveLength(1);
+    expect(seen[0]?.detail.mode).toBe("metre");
+    expect(seen[0]?.composed).toBe(true);
+    el.locked = true;
+    button.click(); // A queued click can arrive before the next render.
+    await el.updateComplete;
+    expect(button.disabled).toBe(true);
+    button.click();
+    expect(seen).toHaveLength(1);
   });
 
   it("hides the unread badge at zero and shows a capped count above 99 (W12 notification-center wiring)", async () => {
@@ -176,7 +198,9 @@ describe("metre-topbar", () => {
 
     it("keeps notifications, theme, lock, and shortcuts-help buttons enabled while locked (they carry no session data)", async () => {
       const { el } = await mountTopbar({ locked: true });
-      const actionButtons = Array.from(el.shadowRoot!.querySelectorAll(".actions button")) as HTMLButtonElement[];
+      const actionButtons = Array.from(
+        el.shadowRoot!.querySelectorAll<HTMLButtonElement>(".actions button:not(.classic-switch)"),
+      );
       expect(actionButtons).toHaveLength(5);
       expect(actionButtons.every((b) => !b.disabled)).toBe(true);
     });

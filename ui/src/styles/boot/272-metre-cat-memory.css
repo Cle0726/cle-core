@@ -1,0 +1,140 @@
+/* metre-cat-memory-boot.ts —— Metre 项目记忆芯片、9 类了解度浮层与换文件夹提示（迁自 laolao-metre-cat.css） */
+
+html:not([data-laolao-mode="metre"])
+  :is(.pk-metre-cat, .pk-metre-mem, .pk-metre-pop, .pk-metre-switch) {
+  display: none;
+}
+
+.pk-metre-cat--dot {
+  width: 32px;
+  height: 32px;
+}
+
+.pk-metre-mem {
+  flex: none;
+  appearance: none;
+  border: 1px solid var(--metre-line, #e8e6dc);
+  background: transparent;
+  color: var(--metre-muted, #73726c);
+  font:
+    500 11px/1 ui-monospace,
+    "SFMono-Regular",
+    Consolas,
+    monospace;
+  padding: 4px 7px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition:
+    color 160ms ease,
+    border-color 160ms ease;
+}
+
+.pk-metre-mem:hover {
+  color: var(--metre-text, #1f1e1d);
+  border-color: var(--metre-muted, #73726c);
+}
+
+.pk-metre-mem:focus-visible {
+  outline: 2px solid var(--metre-accent, #c96442);
+  outline-offset: 2px;
+}
+
+.pk-metre-mem.is-flash {
+  animation: pk-metre-flash 900ms ease-out 1;
+}
+
+@keyframes pk-metre-flash {
+  0% {
+    color: var(--metre-accent, #c96442);
+    border-color: var(--metre-accent, #c96442);
+    opacity: 0.55;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+.pk-metre-pop {
+  position: fixed;
+  z-index: 60;
+  min-width: 200px;
+  max-width: min(320px, calc(100vw - 32px));
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--metre-bg, #faf9f5);
+  color: var(--metre-text, #1f1e1d);
+  border: 1px solid var(--metre-line, #e8e6dc);
+  box-shadow: 0 6px 20px rgba(31, 30, 29, 0.08);
+  font-size: 12px;
+}
+
+.pk-metre-pop[hidden] {
+  display: none;
+}
+
+.pk-metre-pop__head {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pk-metre-pop__meta {
+  color: var(--metre-muted, #73726c);
+  margin: 4px 0 8px;
+}
+
+.pk-metre-known {
+  display: grid;
+  grid-template-columns: repeat(9, 1fr);
+  gap: 3px;
+}
+
+.pk-metre-known i {
+  display: block;
+  height: 6px;
+  border-radius: 1px;
+  background: var(--metre-line, #e8e6dc);
+}
+
+.pk-metre-known i.is-on {
+  background: var(--metre-text, #1f1e1d);
+}
+
+.pk-metre-switch {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 6px);
+  padding: 4px 10px;
+  border-radius: 6px;
+  background: var(--metre-bg, #faf9f5);
+  border: 1px solid var(--metre-line, #e8e6dc);
+  color: var(--metre-muted, #73726c);
+  font-size: 12px;
+  white-space: nowrap;
+  transition: opacity 500ms ease;
+}
+
+.pk-metre-switch.is-out {
+  opacity: 0;
+}
+
+html[data-laolao-mode="metre"] .pk-run__body > .pk-metre-cat:not(.pk-metre-cat--perch) {
+  display: none;
+}
+
+html[data-pinkie-reduce-motion] .pk-metre-mem.is-flash,
+html[data-pinkie-reduce-motion] .pk-metre-switch,
+html[data-pinkie-reduce-motion] .pk-metre-perch {
+  animation: none;
+  transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pk-metre-mem.is-flash,
+  .pk-metre-switch,
+  .pk-metre-perch {
+    animation: none;
+    transition: none;
+  }
+}
