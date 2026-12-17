@@ -498,3 +498,23 @@ it.each([".go", ".unpin"])("ignores stale %s clicks during a session switch", as
   expect(action).toHaveBeenCalledExactlyOnceWith("shared");
   el.remove();
 });
+
+it("does not reclaim focus moved away before the unpin update", async () => {
+  const storage = memoryStorage({
+    [STORAGE_KEY]: JSON.stringify([
+      { id: "m-user", role: "user", text: "a", at: 1 },
+      { id: "m-reply", role: "assistant", text: "b", at: 2 },
+    ]),
+  });
+  const el = await mount(storage);
+  const toggle = barPart(el, ".toggle")[0]!;
+  toggle.click();
+  await settle(el);
+  const remove = barPart(el, ".unpin")[0]!;
+  remove.focus();
+  remove.click();
+  toggle.focus();
+  await settle(el);
+  expect(barPart(el, ".unpin")).toHaveLength(1);
+  expect(bar(el)!.shadowRoot!.activeElement).toBe(toggle);
+});
