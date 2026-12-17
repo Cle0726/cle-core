@@ -227,7 +227,8 @@ describe("renderUsage", () => {
       const onAgentChange = vi.fn();
       props.callbacks.filters.onAgentChange = onAgentChange;
       render(renderUsage(props), container);
-      const [agent, channel] = container.querySelectorAll<HTMLDetailsElement>(".usage-filter-select");
+      const [agent, channel] =
+        container.querySelectorAll<HTMLDetailsElement>(".usage-filter-select");
 
       agent.open = true;
       agent.dispatchEvent(new Event("toggle"));
@@ -248,6 +249,86 @@ describe("renderUsage", () => {
     } finally {
       container.remove();
     }
+  });
+
+  it("dismisses only the focused filter on Escape and returns focus to its summary", () => {
+    const container = document.createElement("div");
+    document.body.append(container);
+    try {
+      const props = createUsageProps();
+      props.data.agents = ["research"];
+      props.data.sessions = [{ key: "sample", channel: "web", usage: null }];
+      render(renderUsage(props), container);
+      const [agent, channel] =
+        container.querySelectorAll<HTMLDetailsElement>(".usage-filter-select");
+      channel.open = true;
+      const input = channel.querySelector("input")!;
+      input.focus();
+      const escape = (options: KeyboardEventInit = {}) =>
+        new KeyboardEvent("keydown", {
+          key: "Escape",
+          bubbles: true,
+          cancelable: true,
+          ...options,
+        });
+
+      input.dispatchEvent(escape({ isComposing: true }));
+      const handled = escape();
+      handled.preventDefault();
+      input.dispatchEvent(handled);
+      expect(channel.open).toBe(true);
+
+      const dismiss = escape();
+      input.dispatchEvent(dismiss);
+      expect(channel.open).toBe(false);
+      expect(dismiss.defaultPrevented).toBe(true);
+      expect(document.activeElement).toBe(channel.querySelector("summary"));
+      expect(agent.open).toBe(false);
+
+      const closed = escape();
+      channel.querySelector("summary")!.dispatchEvent(closed);
+      expect(closed.defaultPrevented).toBe(false);
+    } finally {
+      container.remove();
+    }
+  });
+
+  it("updates filter controls from the draft without changing the applied session count", () => {
+    const props = createUsageProps();
+    props.data.sessions = [
+      { key: "sample", channel: "web", usage: null },
+      { key: "other", channel: "email", usage: null },
+    ];
+    const container = document.createElement("div");
+    const paint = () => render(renderUsage(props), container);
+    paint();
+    const matchHint = container.querySelector(
+      ".usage-query-actions .usage-query-hint",
+    )!.textContent;
+    const channel = () => container.querySelectorAll<HTMLDetailsElement>(".usage-filter-select")[1];
+    const clear = () => channel().querySelectorAll("button")[1];
+    const option = () => channel().querySelector<HTMLInputElement>("input")!;
+    props.filters.queryDraft = "channel:web";
+    paint();
+    expect(option().checked).toBe(true);
+    expect(clear().disabled).toBe(false);
+    expect(channel().querySelector(".usage-filter-badge")!.textContent).toBe("1");
+    expect(container.querySelector(".usage-query-actions .usage-query-hint")!.textContent).toBe(
+      matchHint,
+    );
+    props.filters.query = props.filters.queryDraft;
+    paint();
+    const appliedHint = container.querySelector(
+      ".usage-query-actions .usage-query-hint",
+    )!.textContent;
+    expect(appliedHint).not.toBe(matchHint);
+    props.filters.queryDraft = "";
+    paint();
+    expect(option().checked).toBe(false);
+    expect(clear().disabled).toBe(true);
+    expect(container.querySelector(".usage-query-actions .usage-query-hint")!.textContent).toBe(
+      appliedHint,
+    );
   });
 
   it("renders provider plans, quotas, and billing independently of session usage", () => {
