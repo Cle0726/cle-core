@@ -11,6 +11,7 @@
 // PR -- matching the existing scope notes on metre-offline-banner.ts and
 // shortcuts-help/metre-shortcuts-help.ts.
 
+import { deepActiveElement } from "../../a11y/keyboard-guard.js";
 import { LitElement, css, html, nothing, type PropertyValues, type TemplateResult } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import {
@@ -246,8 +247,24 @@ export class MetreCodeBlock extends LitElement {
     this.viewState = toggleWrapLines(this.viewState);
   }
 
-  private handleExpandClick(): void {
+  private async handleExpandClick(): Promise<void> {
     this.expanded = true;
+    const root = this.shadowRoot;
+    if (!root?.activeElement?.matches(".fold-button")) {
+      return;
+    }
+    const firstHidden = root.querySelectorAll(".code-line").length;
+    await this.updateComplete;
+    // Only repair focus lost with the removed button, never override a new target.
+    const active = deepActiveElement(this.ownerDocument);
+    if (!this.isConnected || (active && active !== this && active !== this.ownerDocument.body)) {
+      return;
+    }
+    const line = root.querySelectorAll<HTMLElement>(".code-line")[firstHidden];
+    if (line) {
+      line.tabIndex = -1;
+      line.focus();
+    }
   }
 
   private renderCode(): TemplateResult {
@@ -268,7 +285,7 @@ export class MetreCodeBlock extends LitElement {
         fold.isFolded
           ? html`
               <div class="fold-footer">
-                <button type="button" class="fold-button" @click=${() => this.handleExpandClick()}>
+                <button type="button" class="fold-button" @click=${() => void this.handleExpandClick()}>
                   展开剩余 ${fold.hiddenLineCount} 行
                 </button>
               </div>
