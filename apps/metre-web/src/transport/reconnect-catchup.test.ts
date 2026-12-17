@@ -270,3 +270,19 @@ describe("ThreadReconnectCatchup", () => {
     expect(catchup.getBackgroundJobs("s1")).toEqual([{ jobId: "new", startedAt: 3 }]);
   });
 });
+
+it("does not cache another thread's pending requests or background jobs after reconnect", async () => {
+  const catchup = new ThreadReconnectCatchup({
+    rpc: {
+      request: async () => ({
+        threadId: "other",
+        pending: [{ id: "r", threadId: "other", source: "exec_approval", state: "pending", createdAt: 1 }],
+        jobs: [{ jobId: "job", startedAt: 1 }],
+      }),
+    },
+    replayThread: async () => {},
+  });
+  const pending = await catchup.refreshPendingForThread("target");
+  const jobs = await catchup.refreshBackgroundForThread("target");
+  expect({ pending, jobs }).toEqual({ pending: null, jobs: null });
+});

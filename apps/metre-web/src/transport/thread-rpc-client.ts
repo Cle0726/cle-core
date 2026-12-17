@@ -188,15 +188,21 @@ export function parseReplayResult(raw: unknown): ThreadEventsReplayResult | null
 }
 
 /** Parses a `thread.pending.list` response; returns `null` for any shape it cannot trust. */
-export function parsePendingListResult(raw: unknown): PendingListResult | null {
+export function parsePendingListResult(raw: unknown, expectedThreadId?: string): PendingListResult | null {
   if (!isPlainRecord(raw)) {
     return null;
   }
   const { threadId } = raw;
+  if (expectedThreadId !== undefined && threadId !== expectedThreadId) {
+    return null;
+  }
   if (typeof threadId !== "string" || !threadId || !Array.isArray(raw.pending)) {
     return null;
   }
   const pending = raw.pending.filter(isPendingRequestRecord);
+  if (pending.some((row) => row.threadId !== threadId)) {
+    return null;
+  }
   const result: {
     threadId: string;
     pending: readonly PendingRequestRecord[];
@@ -244,11 +250,14 @@ function parseBackgroundWorkRecord(candidate: unknown): BackgroundWorkRecord | n
 }
 
 /** Parses a `thread.background.list` response; returns `null` for any shape it cannot trust. */
-export function parseBackgroundListResult(raw: unknown): BackgroundListResult | null {
+export function parseBackgroundListResult(raw: unknown, expectedThreadId?: string): BackgroundListResult | null {
   if (!isPlainRecord(raw)) {
     return null;
   }
   const { threadId } = raw;
+  if (expectedThreadId !== undefined && threadId !== expectedThreadId) {
+    return null;
+  }
   if (typeof threadId !== "string" || !threadId || !Array.isArray(raw.jobs)) {
     return null;
   }
@@ -383,7 +392,7 @@ export class ThreadRpcClient {
   async listPending(threadId: string, options?: ListPendingOptions): Promise<PendingListResult> {
     try {
       const raw = await this.ports.rpc.request("thread.pending.list", { threadId, ...options });
-      const result = parsePendingListResult(raw);
+      const result = parsePendingListResult(raw, threadId.trim());
       if (!result) {
         throw new ThreadRpcRequestError("thread.pending.list 返回了无法解析的待处理请求列表");
       }
@@ -397,7 +406,7 @@ export class ThreadRpcClient {
   async listBackground(threadId: string): Promise<BackgroundListResult> {
     try {
       const raw = await this.ports.rpc.request("thread.background.list", { threadId });
-      const result = parseBackgroundListResult(raw);
+      const result = parseBackgroundListResult(raw, threadId.trim());
       if (!result) {
         throw new ThreadRpcRequestError("thread.background.list 返回了无法解析的后台任务列表");
       }
@@ -420,7 +429,8 @@ export class ThreadRpcClient {
         ...options,
       });
       const result = parseCancelResult(raw);
-      if (!result) {
+      if (!result || result.threadId !== threadId.trim() || result.request.id !== requestId.trim() ||
+          (!options?.descendant && result.request.threadId !== result.threadId)) {
         throw new ThreadRpcRequestError("thread.pending.cancel 返回了无法解析的结果");
       }
       return result;
