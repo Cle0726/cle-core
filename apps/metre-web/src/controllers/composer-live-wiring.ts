@@ -52,6 +52,7 @@ import {
   type QueueEditEventDetail,
   type QueueItemEventDetail,
   type QueueReorderEventDetail,
+  type QueueSessionEventDetail,
 } from "../components/composer/metre-queue-strip.js";
 import { MetreTempoChangeEvent, MetreTempoMenuEvent, type TempoChoice } from "../components/composer/metre-tempo-chip.js";
 import {
@@ -1185,27 +1186,37 @@ export class ComposerLiveWiring {
     const onQuoteClear = (): void => {
       this.clearQuotedReply();
     };
+    // Session state can change before the old strip is replaced in the DOM.
+    const ownsRow = (id: unknown): id is string =>
+      !this.locked && typeof id === "string" &&
+      this.queue.some((item) => item.id === id && item.sessionKey === this.activeSessionKey);
+    const ownsQueue = (event: Event): boolean => {
+      const detail = (event as CustomEvent<QueueSessionEventDetail | null>).detail;
+      // Older event producers omit the session and address the current queue.
+      return !this.locked && Boolean(this.activeSessionKey) &&
+        (detail == null || detail.sessionKey === this.activeSessionKey);
+    };
     const onQueueRemove = (event: Event): void => {
       const detail = (event as CustomEvent<QueueItemEventDetail>).detail;
-      if (detail && typeof detail.id === "string") {
+      if (detail && ownsRow(detail.id)) {
         this.removeQueuedItem(detail.id);
       }
     };
     const onQueueSteer = (event: Event): void => {
       const detail = (event as CustomEvent<QueueItemEventDetail>).detail;
-      if (detail && typeof detail.id === "string") {
+      if (detail && ownsRow(detail.id)) {
         void this.steerQueuedItem(detail.id);
       }
     };
     const onQueueReorder = (event: Event): void => {
       const detail = (event as CustomEvent<QueueReorderEventDetail>).detail;
-      if (detail && typeof detail.id === "string" && (detail.direction === "up" || detail.direction === "down")) {
+      if (detail && ownsRow(detail.id) && (detail.direction === "up" || detail.direction === "down")) {
         this.reorderQueuedItem(detail.id, detail.direction);
       }
     };
     const onQueueEdit = (event: Event): void => {
       const detail = (event as CustomEvent<QueueEditEventDetail>).detail;
-      if (detail && typeof detail.id === "string") {
+      if (detail && ownsRow(detail.id)) {
         const origin = detail.focusOrigin;
         const root =
           typeof origin?.getRootNode === "function"
@@ -1215,8 +1226,15 @@ export class ComposerLiveWiring {
         this.restoreQueuedItem(detail.id, source && root?.host === source ? origin : undefined);
       }
     };
-    const onQueueClear = (): void => {
-      this.clearQueuedForSession();
+    const onQueueClear = (event: Event): void => {
+      if (ownsQueue(event)) {
+        this.clearQueuedForSession();
+      }
+    };
+    const onQueueResume = (event: Event): void => {
+      if (ownsQueue(event)) {
+        this.resumeQueued();
+      }
     };
     const onErrorDismiss = (): void => {
       this.dismissRuntimeError();
@@ -1252,7 +1270,7 @@ export class ComposerLiveWiring {
       [QUEUE_REORDER_EVENT, onQueueReorder],
       [QUEUE_EDIT_EVENT, onQueueEdit],
       [QUEUE_CLEAR_EVENT, onQueueClear],
-      [QUEUE_RESUME_EVENT, () => this.resumeQueued()],
+      [QUEUE_RESUME_EVENT, onQueueResume],
       ["metre-error-dismiss", onErrorDismiss],
       ["metre-toast-dismiss", onToastDismiss],
       ["metre-toast-pause", onToastPause],
