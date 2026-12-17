@@ -87,6 +87,7 @@ describe("boot registry", () => {
       "320-tool-images.ts",
       "330-first-person.ts",
       "340-game-demo.ts",
+      "345-game-lecture.ts",
       "350-biqi-notices.ts",
       "360-metre-home.ts",
       "370-composer-bang.ts",
