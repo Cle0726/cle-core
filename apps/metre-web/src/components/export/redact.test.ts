@@ -120,3 +120,20 @@ it.each(["", "\n", "\r\n"])("drops compact PEM body data touching the markers (%
   expect(masked).not.toContain("M".repeat(10));
   expect(masked).not.toContain("N".repeat(10));
 });
+
+describe("JSON credentials embedded in free text", () => {
+  it("masks the entire escaped string and keeps the surrounding JSON readable", () => {
+    const data = { password: 'before"hidden-tail\\end', note: "visible" };
+    const text = "log " + JSON.stringify(data);
+    const safe = redactSensitiveText(text);
+    expect(safe).toBe('log {"password":"***","note":"visible"}');
+  });
+
+  it("preserves the key when a short value also occurs in the field name", () => {
+    expect(redactSensitiveText('{"token": "token"}')).toBe('{"token": "***"}');
+  });
+});
+
+it("masks the value, not its identical assignment or query field name", () => {
+  expect(redactSensitiveText("TOKEN=TOKEN ?token=token")).toBe("TOKEN=*** ?token=***");
+});
