@@ -157,6 +157,7 @@ describe("boot registry", () => {
       "831-metre-read.ts",
       "840-game-stage.ts",
       "850-game-world.ts",
+      "852-game-exam-hall.ts",
       "855-context-compact.ts",
       "856-settings-user.ts",
       "857-metre-lock.ts",
