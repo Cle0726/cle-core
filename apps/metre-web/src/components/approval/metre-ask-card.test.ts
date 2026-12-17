@@ -26,6 +26,30 @@ afterEach(() => {
 });
 
 describe("metre-ask-card", () => {
+  it("keeps the draft and ignores answers and skip while busy before repaint", async () => {
+    const { el } = await mountCard("继续吗？", ["是"]);
+    const root = el.shadowRoot!;
+    const input = root.querySelector("input")!;
+    input.value = "稍后";
+    input.dispatchEvent(new Event("input"));
+    await el.updateComplete;
+    const answer = vi.fn();
+    const skip = vi.fn();
+    el.addEventListener("ask-answer", answer);
+    el.addEventListener("ask-skip", skip);
+    el.busy = true;
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
+    root.querySelectorAll("button").forEach((button) => button.click());
+    await el.updateComplete;
+    expect(answer).not.toHaveBeenCalled();
+    expect(skip).not.toHaveBeenCalled();
+    expect(input.value).toBe("稍后");
+    el.busy = false;
+    await el.updateComplete;
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
+    expect(answer).toHaveBeenCalledTimes(1);
+  });
+
   it("renders the question text and one button per option", async () => {
     const { el } = await mountCard("继续吗？", ["是", "否"]);
 

@@ -240,7 +240,10 @@ export class MetreExportDialog extends LitElement {
     return sanitizeExportFilename(this.sessionTitle, extensionForFormat(this.format));
   }
 
-  private handleConfirm(): void {
+  private handleConfirm(previewThreadId: string): void {
+    if (!this.open || this.threadId !== previewThreadId) {
+      return;
+    }
     const { content } = exportSession(
       { sessionTitle: this.sessionTitle, threadId: this.threadId, items: this.items },
       this.format,
@@ -268,6 +271,7 @@ export class MetreExportDialog extends LitElement {
       { sessionTitle: this.sessionTitle, threadId: this.threadId, items: this.items },
       this.format,
     );
+    const previewThreadId = this.threadId;
     const hitCount = countRedactionHits(content);
     return html`
       <dialog
@@ -309,7 +313,7 @@ export class MetreExportDialog extends LitElement {
             <button
               type="button"
               class="export-btn export-btn--primary"
-              @click=${() => this.handleConfirm()}
+              @click=${() => this.handleConfirm(previewThreadId)}
             >
               导出
             </button>
