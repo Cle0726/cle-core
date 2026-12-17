@@ -177,3 +177,40 @@ describe("metre-action-menu keyboard focus", () => {
     expect(stops()).toEqual([rows()[1]]);
   });
 });
+
+describe("destructive action confirmation", () => {
+  const actions = [
+    { id: "delete", label: "删除", disabled: false, destructive: true },
+    { id: "rename", label: "重命名", disabled: false },
+  ];
+
+  it("requires a fresh Enter after arming even when the key is held", async () => {
+    const { menu, rows, press } = await mount(actions);
+    const activate = vi.fn();
+    menu.addEventListener("action-menu-activated", activate);
+    const row = rows()[0]!;
+    row.focus();
+    await press("Enter");
+    const held = new KeyboardEvent("keydown", { key: "Enter", repeat: true, bubbles: true, cancelable: true });
+    row.dispatchEvent(held);
+    await menu.updateComplete;
+    expect(activate).not.toHaveBeenCalled();
+    expect(held.defaultPrevented).toBe(true);
+    expect(row.dataset.pendingConfirm).toBe("true");
+    await press("Enter");
+    expect(activate).toHaveBeenCalledTimes(1);
+  });
+
+  it("disarms when focus moves directly to a different row", async () => {
+    const { menu, rows, press } = await mount(actions);
+    const activate = vi.fn();
+    menu.addEventListener("action-menu-activated", activate);
+    rows()[0]!.focus();
+    await press("Enter");
+    rows()[1]!.focus();
+    rows()[0]!.focus();
+    await press("Enter");
+    expect(activate).not.toHaveBeenCalled();
+    expect(rows()[0]!.dataset.pendingConfirm).toBe("true");
+  });
+});
