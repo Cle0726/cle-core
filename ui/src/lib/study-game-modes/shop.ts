@@ -1945,12 +1945,18 @@ export function createShopMode(deps: ShopModeDeps = {}) {
       }
     }
 
+    let dismissResults: (() => void) | undefined;
     function showResults(results: GachaResultItem[]): Promise<void> {
       return new Promise((resolve) => {
         const sheet = el("div", "pks-results");
         sheet.setAttribute("role", "dialog");
         sheet.setAttribute("aria-label", "扭蛋结果");
         const grid = el("div", `pks-results__grid${results.length > 1 ? " is-ten" : ""}`);
+        if (results.length > 1) {
+          grid.tabIndex = 0;
+          grid.setAttribute("role", "group");
+          grid.setAttribute("aria-label", "扭蛋奖励明细");
+        }
         results.forEach((x, i) => {
           const card = el("article", "pks-card");
           card.dataset.rarity = x.rarity;
@@ -1998,13 +2004,16 @@ export function createShopMode(deps: ShopModeDeps = {}) {
           closed = true;
           sheet.classList.add("is-out");
           schedule(() => {
+            dismissResults = undefined;
             sheet.remove();
             resolve();
           }, 260);
         };
+        dismissResults = done;
         close.addEventListener("click", done);
         sheet.addEventListener("keydown", (e) => {
-          if (e.key === "Escape" || e.key === "Enter") {
+          if (e.key === "Escape") {
+            e.preventDefault();
             done();
           }
         });
@@ -2079,6 +2088,11 @@ export function createShopMode(deps: ShopModeDeps = {}) {
       busy = false;
       panel.classList.remove("is-busy");
       paintPanel();
+      if (wrap.isConnected && doc().activeElement === doc().body) {
+        panel
+          .querySelector<HTMLButtonElement>(n === 10 ? ".pks-pull.is-ten" : ".pks-pull")
+          ?.focus();
+      }
     }
 
     function paintPanel() {
@@ -2196,7 +2210,15 @@ export function createShopMode(deps: ShopModeDeps = {}) {
     paintPanel();
     await openMachine();
     return {
+      keydown(event) {
+        // The desk handles Escape in capture, before the sheet can see it.
+        if (event.key === "Escape" && dismissResults) {
+          event.preventDefault();
+          dismissResults();
+        }
+      },
       unmount() {
+        dismissResults = undefined;
         handle?.close?.();
       },
     };

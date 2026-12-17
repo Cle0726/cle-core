@@ -56,3 +56,25 @@ it.each([true, false])(
     );
   },
 );
+
+it.each([true, false])("ignores stale Stop after switching from external=%s", async (external) => {
+  const request = vi.fn(async () => undefined as never);
+  const el = document.createElement("metre-board-controls");
+  el.controller = new BoardActionsController({ request }, "parent");
+  const voice = { threadId: "voice", title: "Voice", external, running: true };
+  el.voices = [voice];
+  document.body.append(el);
+  await el.updateComplete;
+  const stop = () => el.renderRoot.querySelector<HTMLButtonElement>('[data-contract-btn="voice-stop"]')!;
+
+  el.voices = [{ ...voice, external: !external }];
+  stop().click();
+  expect(request).not.toHaveBeenCalled();
+
+  await el.updateComplete;
+  stop().click();
+  expect(request).toHaveBeenCalledExactlyOnceWith(
+    external ? "chat.abort" : "agents.bridge.stop",
+    external ? { sessionKey: "voice" } : { threadId: "voice" },
+  );
+});

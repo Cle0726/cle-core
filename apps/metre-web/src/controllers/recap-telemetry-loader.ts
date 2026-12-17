@@ -28,7 +28,7 @@ export interface RecapTelemetryRpc {
 
 export interface RecapTelemetryLoaderOptions {
   readonly rpc: RecapTelemetryRpc;
-  /** Minimum time between live `sessions.usage` calls; default 15s. */
+  /** Minimum time between same-scope live `sessions.usage` calls; default 15s. */
   readonly minIntervalMs?: number;
   /** Clock hook for tests; defaults to `Date.now`. */
   readonly now?: () => number;
@@ -251,7 +251,11 @@ export function createRecapTelemetryLoader(options: RecapTelemetryLoaderOptions)
   let snapshot = emptySnapshot();
   const listeners = new Set<(s: RecapTelemetrySnapshot) => void>();
   let disposed = false;
-  let inFlight: Promise<RecapTelemetrySnapshot> | null = null;
+  interface Scope {
+    key: string;
+    inFlight: Promise<RecapTelemetrySnapshot> | null;
+  }
+  let current: Scope | null = null;
   const sessionInFlight = new Map<string, Promise<SessionUsageSummary | null>>();
   const activeLoads = new Map<string, symbol>();
 
@@ -265,10 +269,13 @@ export function createRecapTelemetryLoader(options: RecapTelemetryLoaderOptions)
     }
   }
 
-  async function doRefresh(params: RefreshParams): Promise<RecapTelemetrySnapshot> {
+  async function doRefresh(params: RefreshParams, scope: Scope): Promise<RecapTelemetrySnapshot> {
     setSnapshot({ ...snapshot, loading: true, error: null });
     try {
       const payload = await rpc.request("sessions.usage", { sessions: params.sessions, month: params.month });
+      if (scope !== current) {
+        return snapshot;
+      }
       const parsed = parseUsagePayload(payload);
       const perSessionUsage = new Map<string, SessionUsageSummary>();
       const sessionUsageState = new Map<string, SessionUsageState>();
@@ -289,6 +296,9 @@ export function createRecapTelemetryLoader(options: RecapTelemetryLoaderOptions)
       setSnapshot(next);
       return next;
     } catch {
+      if (scope !== current) {
+        return snapshot;
+      }
       const next: RecapTelemetrySnapshot = { ...snapshot, loading: false, error: USAGE_LOAD_ERROR };
       setSnapshot(next);
       return next;
@@ -296,19 +306,25 @@ export function createRecapTelemetryLoader(options: RecapTelemetryLoaderOptions)
   }
 
   function refresh(params: RefreshParams): Promise<RecapTelemetrySnapshot> {
-    if (inFlight) {
-      return inFlight;
+    // Session order can change on every message without changing the totals.
+    const key = JSON.stringify([params.month, params.sessions.toSorted()]);
+    if (current?.key !== key) {
+      current = { key, inFlight: null };
+      snapshot = emptySnapshot();
+      activeLoads.clear();
+      sessionInFlight.clear();
+    }
+    const scope = current;
+    if (scope.inFlight) {
+      return scope.inFlight;
     }
     if (!params.force && snapshot.lastFetchedAt != null && now() - snapshot.lastFetchedAt < minIntervalMs) {
       return Promise.resolve(snapshot);
     }
-    const promise = doRefresh(params).finally(() => {
-      if (inFlight === promise) {
-        inFlight = null;
-      }
+    scope.inFlight = doRefresh(params, scope).finally(() => {
+      scope.inFlight = null;
     });
-    inFlight = promise;
-    return promise;
+    return scope.inFlight;
   }
 
   async function doLoadSessionUsage(sessionKey: string): Promise<SessionUsageSummary | null> {
