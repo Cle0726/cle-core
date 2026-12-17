@@ -128,6 +128,22 @@ export class MetreVersionSwitcher extends LitElement {
     }
   `;
 
+  protected override willUpdate(): void {
+    const active = this.shadowRoot?.activeElement;
+    if (!(active instanceof HTMLButtonElement)) {
+      return;
+    }
+    const version = currentVersion(this.model);
+    // Move before the patch: disabling or removing the button can blur it.
+    if (
+      (active.matches(".previous") && !hasPreviousVersion(this.model)) ||
+      (active.matches(".next") && !hasNextVersion(this.model)) ||
+      (active.matches(".adopt") && (version.status !== "complete" || isAdopted(this.model, version.id)))
+    ) {
+      active.closest<HTMLElement>(".switcher")?.focus({ preventScroll: true });
+    }
+  }
+
   private emitNavigated(model: TurnVersionModel): void {
     this.model = model;
     this.dispatchEvent(
@@ -201,12 +217,13 @@ export class MetreVersionSwitcher extends LitElement {
       <div
         class="switcher"
         role="group"
+        tabindex="-1"
         aria-label="历史版本切换"
         @keydown=${(event: KeyboardEvent) => this.handleKeydown(event)}
       >
         <button
           type="button"
-          class="step"
+          class="step previous"
           aria-label="上一版"
           ?disabled=${!hasPreviousVersion(this.model)}
           @click=${() => this.handlePrevious()}
@@ -216,7 +233,7 @@ export class MetreVersionSwitcher extends LitElement {
         <span class="label">${formatVersionLabel(this.model)}</span>
         <button
           type="button"
-          class="step"
+          class="step next"
           aria-label="下一版"
           ?disabled=${!hasNextVersion(this.model)}
           @click=${() => this.handleNext()}
