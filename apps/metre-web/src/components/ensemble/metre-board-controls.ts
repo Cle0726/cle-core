@@ -341,6 +341,10 @@ export class MetreBoardControls extends LitElement {
   }
 
   private handleSendVoiceClick(voice: BoardControlVoice): void {
+    // A stale click must not send the draft to a removed voice or a different engine.
+    if (!this.voices.some((row) => row.threadId === voice.threadId && row.external === voice.external)) {
+      return;
+    }
     const text = this.draftByThread[voice.threadId] ?? "";
     void this.controller?.sendToVoice({ threadId: voice.threadId, external: voice.external }, text);
   }
