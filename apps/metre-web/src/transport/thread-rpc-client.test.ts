@@ -437,3 +437,27 @@ describe("replay synchronization boundary", () => {
     expect(parseReplayResult({ ...replay, events: [{ ...event, threadId: "a", sequence: 2 }] })).toBeNull();
   });
 });
+
+describe("thread ownership of pending requests and background work", () => {
+  const child = { id: "r", threadId: "child", source: "user_question", state: "cancelled", createdAt: 1 };
+
+  it("rejects another thread's pending list or a foreign direct request", async () => {
+    for (const reply of [{ threadId: "other", pending: [] }, { threadId: "parent", pending: [child] }]) {
+      const { client } = makeClient({ request: async () => reply });
+      await expect(client.listPending("parent")).rejects.toBeInstanceOf(ThreadRpcRequestError);
+    }
+  });
+
+  it("rejects a background list for another thread", async () => {
+    const { client } = makeClient({ request: async () => ({ threadId: "other", jobs: [] }) });
+    await expect(client.listBackground("parent")).rejects.toBeInstanceOf(ThreadRpcRequestError);
+  });
+
+  it("binds cancellation to the requested thread and request ID", async () => {
+    const { client } = makeClient({ request: async () => ({ threadId: "parent", request: child }) });
+    await expect(client.cancelPending("parent", "r")).rejects.toBeInstanceOf(ThreadRpcRequestError);
+    await expect(client.cancelPending("parent", "other", { descendant: true })).rejects.toBeInstanceOf(ThreadRpcRequestError);
+    await expect(client.cancelPending("other", "r", { descendant: true })).rejects.toBeInstanceOf(ThreadRpcRequestError);
+    await expect(client.cancelPending("parent", "r", { descendant: true })).resolves.toMatchObject({ request: child });
+  });
+});
