@@ -212,7 +212,9 @@ describe("chat-resume foreground recovery", () => {
     expect(reload).toHaveBeenCalledTimes(1);
 
     deferred.resolve();
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await new Promise((resolve) => {
+      setTimeout(resolve, 0);
+    });
 
     h.advance(5000);
     h.fireOnline();
@@ -821,6 +823,59 @@ describe("K6-1d native pinkie:* event dispatch", () => {
       window.removeEventListener("pinkie:app-background", onBackground);
     }
   });
+
+  it("observes a fresh hide after the document became visible between panes", () => {
+    let visibility: DocumentVisibilityState = "visible";
+    const options = { visibilityState: () => visibility };
+    const first = makeHarness(options);
+    const onBackground = vi.fn();
+    window.addEventListener("pinkie:app-background", onBackground);
+    try {
+      visibility = "hidden";
+      first.fireVisibility();
+      expect(onBackground).toHaveBeenCalledTimes(1);
+      first.controller.dispose();
+
+      visibility = "visible";
+      first.fireVisibility(); // No pane is listening.
+      const next = makeHarness(options);
+      visibility = "hidden";
+      next.fireVisibility();
+      expect(onBackground).toHaveBeenCalledTimes(2);
+
+      // Remounting while still hidden is not another transition.
+      next.controller.dispose();
+      makeHarness(options).fireVisibility();
+      expect(onBackground).toHaveBeenCalledTimes(2);
+    } finally {
+      window.removeEventListener("pinkie:app-background", onBackground);
+    }
+  });
+
+  it.each(["first", "split"])(
+    "does not swallow a pending hide when the %s pane mounts before visibilitychange",
+    (pane) => {
+      let visibility: DocumentVisibilityState = "visible";
+      const options = { visibilityState: () => visibility };
+      const first = makeHarness(options);
+      const onBackground = vi.fn();
+      window.addEventListener("pinkie:app-background", onBackground);
+      try {
+        if (pane === "first") {
+          first.controller.dispose();
+        }
+        visibility = "hidden";
+        const next = makeHarness(options);
+        expect(onBackground).not.toHaveBeenCalled();
+        next.fireVisibility(); // One document event regardless of how many panes observed it.
+        expect(onBackground).toHaveBeenCalledTimes(1);
+        next.fireVisibility(); // Still hidden.
+        expect(onBackground).toHaveBeenCalledTimes(1);
+      } finally {
+        window.removeEventListener("pinkie:app-background", onBackground);
+      }
+    },
+  );
 
   it("never dispatches pinkie:gateway-reconnected or pinkie:app-background while legacy laolao-resume.js is active", () => {
     const h = makeHarness({ isLegacyResumeActive: () => true });

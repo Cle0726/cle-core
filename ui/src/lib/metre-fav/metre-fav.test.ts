@@ -108,6 +108,28 @@ describe("engineOf / slugOf / nameOf", () => {
     expect(engineOf(m)).toBe("Claude Code");
   });
 
+  it("菜单上有 data-engine 时直接用它，不要副标题", () => {
+    const m = menu(document, "Claude Code", MODELS);
+    m.querySelector(".pk-eng-menu__sub")?.remove();
+    expect(engineOf(m)).toBe("");
+    m.setAttribute("data-engine", "Claude Code · 本机网关");
+    expect(engineOf(m)).toBe("Claude Code · 本机网关");
+    m.setAttribute("data-engine", "  ");
+    expect(engineOf(m)).toBe("");
+  });
+
+  it("没有副标题、只有 data-engine 的选模型菜单照样加星标并按收藏排", () => {
+    const storage = makeStorage(["Claude Code/haiku"]);
+    const m = menu(document, "Claude Code", MODELS);
+    m.querySelector(".pk-eng-menu__sub")?.remove();
+    m.setAttribute("data-engine", "Claude Code");
+    document.body.append(m);
+    createMetreFav(makeDeps({ storage })).decorate(m);
+    expect(starsOf(m)).toHaveLength(MODELS.length);
+    expect(namesOf(m)[0]).toBe("Haiku");
+    m.remove();
+  });
+
   it("副标题不是该格式时返回空字符串", () => {
     const m = menu(document, "Claude Code", MODELS, "这段对话交给谁来做");
     expect(engineOf(m)).toBe("");

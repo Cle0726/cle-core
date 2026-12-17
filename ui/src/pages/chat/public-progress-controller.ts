@@ -3,11 +3,14 @@
  * settings migration and the default assistant-name alias, built on the pure
  * rules in `public-progress.ts`.
  *
- * Coexistence: the legacy `laolao-progress.js` injection still performs the
- * same work until the visual cutover, so this controller only writes when no
- * foreign legacy marker is present (`window.__pinkiePublicProgress` or
- * `window.Pinkie.publicProgress`). It adds no DOM observer, no CSS and no
- * `window.__*` globals of its own.
+ * The alias is re-applied on every `prepare()` while the name is still one of
+ * the defaults: the native identity load and every gateway snapshot write the
+ * configured name back, and the injection re-checked on each poll. Once the
+ * alias is set the name is no longer a default, so repeated calls are no-ops.
+ *
+ * Coexistence: the controller only writes when no foreign legacy marker is
+ * present (`window.__pinkiePublicProgress` or `window.Pinkie.publicProgress`).
+ * It adds no DOM observer, no CSS and no `window.__*` globals of its own.
  */
 import {
   isDefaultAssistantName,
@@ -72,7 +75,6 @@ export function createPublicProgressController(
   const storage = options.storage === undefined ? defaultStorage() : options.storage;
   const legacyActive = options.legacyActive ?? defaultLegacyActive;
   let disposed = false;
-  let aliasApplied = false;
 
   const prepare = () => {
     if (disposed || legacyActive()) {
@@ -91,12 +93,10 @@ export function createPublicProgressController(
       }
     }
     if (
-      !aliasApplied &&
       isPublicProgressSession(options.getSessionKey()) &&
       isDefaultAssistantName(options.getAssistantName())
     ) {
       options.renameAssistant(PUBLIC_PROGRESS_ASSISTANT_ALIAS);
-      aliasApplied = true;
       options.requestUpdate?.();
     }
   };

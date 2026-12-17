@@ -36,6 +36,31 @@ describe("metre-ask-card", () => {
     expect(buttons[1]?.textContent?.trim()).toBe("否");
   });
 
+  it("keeps focusable answer choices as native buttons in a named group", async () => {
+    const { el } = await mountCard("选颜色", ["红色", "蓝色"]);
+    const root = el.shadowRoot!;
+    const options = root.querySelector(".ask-card__options")!;
+    const choices = [...options.querySelectorAll<HTMLButtonElement>("button")];
+    const answered = vi.fn();
+    el.addEventListener("ask-answer", answered);
+
+    expect(choices.map((choice) => choice.textContent?.trim())).toEqual(["红色", "蓝色"]);
+    for (const choice of choices) {
+      choice.focus();
+      expect(root.activeElement).toBe(choice);
+    }
+    expect(answered).not.toHaveBeenCalled();
+    expect({
+      containerRole: options.getAttribute("role"),
+      groupName: options.getAttribute("aria-label"),
+      buttonRoleOverrides: choices.map((choice) => choice.getAttribute("role")),
+    }).toEqual({
+      containerRole: "group",
+      groupName: "可选答案",
+      buttonRoleOverrides: [null, null],
+    });
+  });
+
   it("renders no options list when options is empty, free text stays available", async () => {
     const { el } = await mountCard("请说明原因", []);
 
@@ -90,6 +115,32 @@ describe("metre-ask-card", () => {
     input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
 
     expect(handler).toHaveBeenCalledWith({ answer: "回车答案" });
+  });
+
+  it.each([
+    { isComposing: true, keyCode: 13 },
+    { isComposing: false, keyCode: 229 },
+  ])("leaves IME candidate confirmation to the input ($isComposing, $keyCode)", async (ime) => {
+    const { el } = await mountCard("自由回答");
+    const answer = vi.fn();
+    el.addEventListener("ask-answer", (event) => answer((event as CustomEvent<AskAnswerDetail>).detail));
+    const input = el.shadowRoot!.querySelector<HTMLInputElement>(".ask-card__freetext-input")!;
+
+    input.value = "ni";
+    input.dispatchEvent(new Event("input"));
+    const candidateEnter = new KeyboardEvent("keydown", { key: "Enter", cancelable: true, ...ime });
+    input.dispatchEvent(candidateEnter);
+    await el.updateComplete;
+
+    expect(answer).not.toHaveBeenCalled();
+    expect(candidateEnter.defaultPrevented).toBe(false);
+    expect(input.value).toBe("ni");
+
+    input.value = "你";
+    input.dispatchEvent(new Event("input"));
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
+    expect(answer).toHaveBeenCalledTimes(1);
+    expect(answer).toHaveBeenCalledWith({ answer: "你" });
   });
 
   it("emits ask-skip when 跳过 is clicked", async () => {

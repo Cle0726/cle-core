@@ -25,7 +25,7 @@ function buildPane(): {
   pane: HTMLElement;
   setHistory: (history: readonly MetrePreviewMessage[]) => void;
 } {
-  const pane = document.createElement("openclaw-chat-pane") as HTMLElement & {
+  const pane = document.createElement("openclaw-chat-pane") as unknown as HTMLElement & {
     state?: { chatMessages?: readonly MetrePreviewMessage[] };
   };
   pane.setAttribute("active", "");
@@ -176,7 +176,7 @@ describe("paint", () => {
     const { pane, setHistory } = buildPane();
     // groupIndex() resolves a bubble to a history entry via the msg:<id>: convention
     // that findMessageForId expects.
-    const group = buildGroup(pane, "msg:t1:0");
+    buildGroup(pane, "msg:t1:0");
     const history: MetrePreviewMessage[] = [
       { role: "user", id: "u1", text: "go" },
       { role: "toolresult", id: "t1", text: "http://localhost:4000/" },
@@ -191,7 +191,7 @@ describe("paint", () => {
 
   it("removes a stale row once there are no more URLs for that group", () => {
     const { pane, setHistory } = buildPane();
-    const group = buildGroup(pane, "msg:t1:0");
+    buildGroup(pane, "msg:t1:0");
     const history: MetrePreviewMessage[] = [
       { role: "user", id: "u1", text: "go" },
       { role: "toolresult", id: "t1", text: "http://localhost:4000/" },
@@ -346,5 +346,42 @@ describe("start / dispose", () => {
     lib.start();
     lib.dispose();
     expect(() => lib.dispose()).not.toThrow();
+  });
+});
+
+describe("preview observation lifetime", () => {
+  it("disconnects the native watcher exactly once per start", () => {
+    const disconnect = vi.fn();
+    const lib = createMetrePreview(createDeps({ domWatch: { watch: () => ({ disconnect }) } }));
+    lib.start();
+    lib.dispose();
+    lib.dispose();
+    expect(disconnect).toHaveBeenCalledTimes(1);
+  });
+
+  it("ignores old callbacks after disposal and restart even without a disconnect handle", () => {
+    const callbacks: Array<() => void> = [];
+    const frame = vi.fn(() => 1);
+    const lib = createMetrePreview(
+      createDeps({
+        requestAnimationFrame: frame,
+        cancelAnimationFrame: vi.fn(),
+        domWatch: {
+          watch: (_, callback) => {
+            callbacks.push(callback);
+          },
+        },
+      }),
+    );
+    lib.start();
+    lib.dispose();
+    callbacks[0]();
+    expect(frame).not.toHaveBeenCalled();
+    lib.start();
+    callbacks[0]();
+    expect(frame).not.toHaveBeenCalled();
+    callbacks[1]();
+    expect(frame).toHaveBeenCalledTimes(1);
+    lib.dispose();
   });
 });

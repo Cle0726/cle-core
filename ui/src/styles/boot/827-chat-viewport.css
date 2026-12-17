@@ -1,0 +1,4 @@
+/* Park only rows measured by the native viewport; its intrinsic block size preserves scroll height. */
+.chat-thread-inner > .chat-group[data-pinkie-offscreen] {
+  content-visibility: hidden;
+}

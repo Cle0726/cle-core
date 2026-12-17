@@ -1,5 +1,6 @@
 // Control UI view renders usage screen content.
 import { html, nothing } from "lit";
+import { isMetreMode } from "../../components/metre-perm-controller.ts";
 import { t } from "../../i18n/index.ts";
 import "../../components/tooltip.ts";
 import { getUsageCacheRefreshTitle } from "./cache-status.ts";
@@ -15,6 +16,7 @@ import {
   renderUsageMosaic,
   sessionTouchesSelectedHours,
 } from "./metrics.ts";
+import { renderUsageQueryInput } from "./query-input.ts";
 import {
   addQueryToken,
   applySuggestionToQuery,
@@ -124,7 +126,9 @@ function renderUsageLoadingState(filters: UsageFilterState) {
 function renderUsageEmptyState(onRefresh: () => void) {
   return html`
     <section class="card usage-empty-state">
-      <div class="usage-empty-state__title">${t("usage.empty.title")}</div>
+      ${isMetreMode()
+        ? nothing
+        : html`<div class="usage-empty-state__title">${t("usage.empty.title")}</div>`}
       <div class="card-sub usage-empty-state__subtitle">${t("usage.empty.subtitle")}</div>
       <div class="usage-empty-state__features">
         <span class="usage-empty-state__feature">${t("usage.empty.featureOverview")}</span>
@@ -927,20 +931,12 @@ export function renderUsage(props: UsageProps) {
 
         <div class="usage-query-section">
           <div class="usage-query-bar">
-            <input
-              class="usage-query-input"
-              type="text"
-              .value=${filters.queryDraft}
-              placeholder=${t("usage.query.placeholder")}
-              @input=${(e: Event) =>
-                filterActions.onQueryDraftChange((e.target as HTMLInputElement).value)}
-              @keydown=${(e: KeyboardEvent) => {
-                if (e.key === "Enter") {
-                  e.preventDefault();
-                  filterActions.onApplyQuery();
-                }
-              }}
-            />
+            ${renderUsageQueryInput({
+              draft: filters.queryDraft,
+              label: t("chat.selectors.sessionSearch"),
+              placeholder: isMetreMode() ? "" : t("usage.query.placeholder"),
+              actions: filterActions,
+            })}
             <div class="usage-query-actions">
               <button
                 class="btn btn--sm"

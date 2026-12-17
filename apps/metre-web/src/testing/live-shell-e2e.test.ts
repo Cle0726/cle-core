@@ -1047,3 +1047,75 @@ describe("场景8（W3）：重连后多会话并发补齐，开着会话 A 时�
     expect(threadBridge.projectedItems(sessionB).map((item) => item.sequence)).toEqual([1, 2]);
   });
 });
+
+// ---------------------------------------------------------------------------
+// 场景9（L4）：排队消息提升为插话（queued-message.promote-to-steer，后端见 #460）
+// ---------------------------------------------------------------------------
+
+describe("场景9（L4）：排队消息经环回网关提升为插话", () => {
+  it("请求只带 sessionKey + messageId；提升成功后返回 promoted/remaining，队列不再保留该消息", async () => {
+    const env = createEnvironment();
+    const { harness } = env;
+    const sessionKey = "agent:metre:session-L4";
+    const queue = [
+      { messageId: "msg-1", prompt: "先看日志" },
+      { messageId: "msg-2", prompt: "再跑测试" },
+    ];
+    const received: Array<Readonly<Record<string, unknown>>> = [];
+
+    harness.onRequest("queued-message.promote-to-steer", (params) => {
+      received.push(params ?? {});
+      const index = queue.findIndex((item) => item.messageId === params?.messageId);
+      if (index === -1) {
+        return { ok: false, promoted: false, unavailableReason: "not_queued" };
+      }
+      queue.splice(index, 1);
+      return { ok: true, promoted: true, sessionId: "run-1", remaining: queue.length };
+    });
+
+    harness.connectAndHandshake();
+    await flushAsync();
+
+    const promoted = await harness.gateway.request("queued-message.promote-to-steer", {
+      sessionKey,
+      messageId: "msg-2",
+    });
+    expect(promoted).toEqual({ ok: true, promoted: true, sessionId: "run-1", remaining: 1 });
+    expect(received).toEqual([{ sessionKey, messageId: "msg-2" }]);
+    expect(queue.map((item) => item.messageId)).toEqual(["msg-1"]);
+
+    const missing = await harness.gateway.request("queued-message.promote-to-steer", {
+      sessionKey,
+      messageId: "msg-2",
+    });
+    expect(missing).toEqual({ ok: false, promoted: false, unavailableReason: "not_queued" });
+  });
+
+  it("无活跃 run 时返回 no_active_run 且消息保留在队列；服务端校验失败以 request error 抛出", async () => {
+    const env = createEnvironment();
+    const { harness } = env;
+    const sessionKey = "agent:metre:session-L4-idle";
+    const queue = [{ messageId: "msg-9", prompt: "排队中" }];
+
+    harness.onRequest("queued-message.promote-to-steer", (params) => {
+      if (!params?.messageId && !params?.text) {
+        throw new Error("invalid queued-message.promote-to-steer params: messageId or text is required");
+      }
+      return { ok: false, promoted: false, unavailableReason: "no_active_run" };
+    });
+
+    harness.connectAndHandshake();
+    await flushAsync();
+
+    const idle = await harness.gateway.request("queued-message.promote-to-steer", {
+      sessionKey,
+      messageId: "msg-9",
+    });
+    expect(idle).toEqual({ ok: false, promoted: false, unavailableReason: "no_active_run" });
+    expect(queue).toHaveLength(1);
+
+    await expect(
+      harness.gateway.request("queued-message.promote-to-steer", { sessionKey }),
+    ).rejects.toThrow(/messageId or text is required/);
+  });
+});

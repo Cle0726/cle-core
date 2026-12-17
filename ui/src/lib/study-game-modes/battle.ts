@@ -80,6 +80,20 @@ export const BATTLE_SPECIES_SCENE: Record<string, string> = {
 
 export const BATTLE_BAND_SEGMENTS = 8;
 
+/**
+ * Overscan for the live form-stage hero canvas, so the figure's hair and jumps are not cut off.
+ * The form stage sizes its canvas inline (inset 0, 100% × 100%), which the injection overrode
+ * from CSS with an important flag; here it is set inline after mounting.
+ */
+export const BATTLE_HERO_CANVAS_OVERSCAN: Readonly<Record<string, string>> = Object.freeze({
+  left: "-18%",
+  top: "-22%",
+  right: "auto",
+  bottom: "auto",
+  width: "136%",
+  height: "122%",
+});
+
 export const BATTLE_TARGET_SVG =
   '<svg viewBox="0 0 120 120" aria-hidden="true"><defs><radialGradient id="pkb-paper" cx="45%" cy="38%"><stop offset="0" stop-color="#FFFDF8"/><stop offset="1" stop-color="#EFE4D8"/></radialGradient></defs><circle cx="60" cy="60" r="54" fill="url(#pkb-paper)" stroke="#3A2A35" stroke-opacity=".28" stroke-width="1"/><circle cx="60" cy="60" r="42" fill="none" stroke="#3A2A35" stroke-opacity=".22"/><circle cx="60" cy="60" r="30" fill="none" stroke="#DB1F74" stroke-opacity=".55" stroke-width="1.2"/><circle cx="60" cy="60" r="18" fill="none" stroke="#3A2A35" stroke-opacity=".22"/><circle cx="60" cy="60" r="7" fill="#DB1F74" fill-opacity=".85"/><path d="M60 2v14M60 104v14M2 60h14M104 60h14" stroke="#3A2A35" stroke-opacity=".35" stroke-width="1"/></svg>';
 
@@ -594,6 +608,10 @@ export function createBattleMode(deps: BattleModeDeps = {}) {
       heroImg.hidden = true;
       hero.classList.add("is-live");
       live = fs.mount(hero, id, { mode: "avatar", poke: false });
+      const canvas = hero.querySelector<HTMLCanvasElement>(":scope > canvas.pkfs");
+      if (canvas) {
+        Object.assign(canvas.style, BATTLE_HERO_CANVAS_OVERSCAN);
+      }
     };
     mountLive(currentForm?.id || "daily");
 

@@ -8,8 +8,10 @@
 // is rendered as-is here, with no fallback redaction, so a caller forgetting
 // to redact is a caller bug, not something this view can mask.
 
-import { LitElement, css, html, nothing, type TemplateResult } from "lit";
+import { LitElement, css, html, nothing, type PropertyValues, type TemplateResult } from "lit";
 import { customElement, property } from "lit/decorators.js";
+import { repeat } from "lit/directives/repeat.js";
+import { deepActiveElement } from "../../a11y/keyboard-guard.js";
 import type { MetreNotification, NotificationKind } from "./notification-store.js";
 
 const KIND_LABELS: Readonly<Record<NotificationKind, string>> = Object.freeze({
@@ -30,6 +32,8 @@ export interface NotificationActionDetail {
 @customElement("metre-notification-center")
 export class MetreNotificationCenter extends LitElement {
   @property({ attribute: false }) items: readonly MetreNotification[] = [];
+
+  @property({ attribute: false }) returnFocusTo: HTMLButtonElement | null = null;
 
   static override styles = css`
     :host {
@@ -101,10 +105,6 @@ export class MetreNotificationCenter extends LitElement {
     .title {
       font-weight: 600;
       color: var(--metre-text);
-    }
-    .summary {
-      font-size: 13px;
-      color: var(--metre-muted);
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
@@ -132,7 +132,77 @@ export class MetreNotificationCenter extends LitElement {
     }
   `;
 
+  protected override update(changed: PropertyValues<this>): void {
+    const focused = changed.has("items") && this.classList.contains("notification-dropdown")
+      ? this.shadowRoot?.activeElement
+      : null;
+    const row = focused?.closest("li");
+    const anchors = row ? [row, row.nextElementSibling, row.previousElementSibling] : [];
+    super.update(changed);
+
+    if (!focused || focused.isConnected || !this.isConnected) {
+      return;
+    }
+    const doc = this.ownerDocument;
+    const active = deepActiveElement(doc);
+    if (active && active !== doc.body && active !== doc.documentElement) {
+      return;
+    }
+    // An updated list may remove the trigger itself. Park on a non-action anchor:
+    // another Enter must not clear a notification, and Escape must still reach the tray.
+    const anchor = anchors.find((el): el is HTMLElement => el instanceof HTMLElement && el.isConnected)
+      ?? this.renderRoot.querySelector<HTMLElement>(".notification-region");
+    anchor?.focus({ preventScroll: true });
+  }
+
+  protected override firstUpdated(): void {
+    // The standalone list is not a popup and must not take focus.
+    if (!this.classList.contains("notification-dropdown")) {
+      return;
+    }
+    this.renderRoot
+      .querySelector<HTMLElement>(".notification-region")
+      ?.focus({ preventScroll: true });
+  }
+
+  private handleDropdownKeydown(event: KeyboardEvent): void {
+    if (
+      event.key !== "Escape" ||
+      !event.defaultPrevented ||
+      event.isComposing ||
+      event.keyCode === 229
+    ) {
+      return;
+    }
+    // The live shell already owns Escape and dismissal. Only return to the
+    // opener if that same event actually detached this tray.
+    const opener = this.returnFocusTo;
+    queueMicrotask(() => {
+      if (this.isConnected || !opener?.isConnected) {
+        return;
+      }
+      const doc = opener.ownerDocument;
+      const focused = deepActiveElement(doc);
+      if (!focused || focused === doc.body || focused === doc.documentElement) {
+        opener.focus({ preventScroll: true });
+      }
+    });
+  }
+
   override render(): TemplateResult {
+    return html`
+      <section
+        class="notification-region"
+        aria-label="通知中心"
+        tabindex="-1"
+        @keydown=${this.handleDropdownKeydown}
+      >
+        ${this.renderNotifications()}
+      </section>
+    `;
+  }
+
+  private renderNotifications(): TemplateResult {
     if (this.items.length === 0) {
       return html`<div class="empty" role="status">暂无通知</div>`;
     }
@@ -142,21 +212,24 @@ export class MetreNotificationCenter extends LitElement {
         <button type="button" @click=${this.handleClearAll}>清空</button>
       </div>
       <ul aria-label="通知列表">
-        ${this.items.map((item) => this.renderItem(item))}
+        ${repeat(this.items, (item) => item.id, (item) => this.renderItem(item))}
       </ul>
     `;
   }
 
   private renderItem(item: MetreNotification): TemplateResult {
     return html`
-      <li data-read=${item.read} aria-label=${item.title}>
+      <li
+        data-read=${item.read}
+        aria-label=${item.title}
+        tabindex=${this.classList.contains("notification-dropdown") ? "-1" : nothing}
+      >
         <div class="body">
           <span class="kind">${describeNotificationKind(item.kind)}</span>
           <span class="title">
             ${item.title}
             ${item.count > 1 ? html`<span class="count">· ${item.count}</span>` : nothing}
           </span>
-          <span class="summary">${item.summary}</span>
         </div>
         <div class="actions">
           ${!item.read

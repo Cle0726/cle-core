@@ -7,7 +7,7 @@ import {
   pasteAttachmentName,
   PASTE_CHAR_THRESHOLD,
   PASTE_LINE_THRESHOLD,
-} from "./session-tools-paste";
+} from "./session-tools-paste.ts";
 
 describe("isLongPaste", () => {
   it("is false for short, few-line text", () => {

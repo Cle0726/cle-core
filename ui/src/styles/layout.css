@@ -926,6 +926,25 @@
   text-align: center;
 }
 
+/* Progress on a running session: the ring jumps once (no loop). */
+.sidebar-recent-session[data-pinkie-run="running"][data-pinkie-beat="1"]
+  .sidebar-recent-session__name::before {
+  animation: pk-run-beat 0.24s ease-out;
+}
+
+@keyframes pk-run-beat {
+  50% {
+    transform: scale(1.35);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sidebar-recent-session[data-pinkie-run="running"][data-pinkie-beat="1"]
+    .sidebar-recent-session__name::before {
+    animation: none;
+  }
+}
+
 .sidebar-recent-session__aside {
   padding-right: 2px;
 }

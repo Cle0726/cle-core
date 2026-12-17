@@ -166,7 +166,11 @@ export function createDeskKit(options: DeskKitOptions = {}): StudyDeskKitApi {
     if (by) {
       node.append(el("small", "", by));
     }
-    node.append(doc.createTextNode(text));
+    const body = doc.createTextNode(text);
+    if (/[^\s\p{Default_Ignorable_Code_Point}]/u.test(body.data)) {
+      node.setAttribute("role", "note");
+    }
+    node.append(body);
     return node;
   }
 

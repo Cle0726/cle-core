@@ -119,6 +119,16 @@ export class MetreUsagePopover extends LitElement {
     }
   `;
 
+  private handleEscape(event: KeyboardEvent): void {
+    if (!this.expanded || event.key !== "Escape" || event.defaultPrevented || event.isComposing || event.keyCode === 229) {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    this.expanded = false;
+    this.renderRoot.querySelector<HTMLButtonElement>(".toggle")?.focus({ preventScroll: true });
+  }
+
   override render(): TemplateResult {
     return html`
       <button
@@ -127,6 +137,7 @@ export class MetreUsagePopover extends LitElement {
         aria-haspopup="true"
         aria-expanded=${this.expanded}
         aria-controls="usage-popover-panel"
+        @keydown=${this.handleEscape}
         @click=${this.toggleExpanded}
       >
         用量详情
@@ -140,7 +151,7 @@ export class MetreUsagePopover extends LitElement {
     const empty = isUsagePopoverEmpty(rows);
     return html`
       <div class="panel" id="usage-popover-panel" role="region" aria-label="用量详情">
-        <div class="group-tabs" role="group" aria-label="用量分组方式">
+        <div @keydown=${this.handleEscape} class="group-tabs" role="group" aria-label="用量分组方式">
           ${(Object.keys(GROUP_LABELS) as UsagePopoverGroupBy[]).map(
             (key) => html`
               <button

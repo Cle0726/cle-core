@@ -395,11 +395,51 @@ describe("start/dispose - 监听器注册与对等移除", () => {
     setMetre(true);
     const api = createMetrePr(makeDeps(wb));
     api.start();
-    expect(wb.extraStatus.has("pr")).toBe(true);
+    expect(wb.extraStatus!.has("pr")).toBe(true);
     expect(wb.renderStatus).toHaveBeenCalledTimes(1);
     api.dispose();
-    expect(wb.extraStatus.has("pr")).toBe(false);
+    expect(wb.extraStatus!.has("pr")).toBe(false);
     expect(wb.renderStatus).toHaveBeenCalledTimes(2);
+  });
+
+  it("晚挂上时「PR」仍排在 extra 项最前（同注入紧跟 laolao-workbench.js 的位置；「文件」靠 ~ 选择器跟它一起藏）", () => {
+    const outputs = () => null;
+    const lsp = () => null;
+    const wb = makeWorkbench({
+      extraStatus: new Map([
+        ["outputs", outputs],
+        ["lsp", lsp],
+      ]),
+    });
+    setMetre(true);
+    const api = createMetrePr(makeDeps(wb));
+    api.start();
+    expect([...wb.extraStatus.keys()]).toEqual(["pr", "outputs", "lsp"]);
+    expect(wb.extraStatus.get("outputs")).toBe(outputs);
+    expect(wb.extraStatus.get("lsp")).toBe(lsp);
+    api.dispose();
+    expect([...wb.extraStatus.keys()]).toEqual(["outputs", "lsp"]);
+  });
+
+  it("extraStatus 里已有 pr（旧注入先挂了）时不重排、不覆盖", () => {
+    const legacy = () => null;
+    const outputs = () => null;
+    const wb = makeWorkbench({
+      extraStatus: new Map([
+        ["pr", legacy],
+        ["outputs", outputs],
+      ]),
+    });
+    setMetre(true);
+    const api = createMetrePr(makeDeps(wb));
+    api.start();
+    expect([...wb.extraStatus.entries()]).toEqual([
+      ["pr", legacy],
+      ["outputs", outputs],
+    ]);
+    expect(wb.renderStatus).not.toHaveBeenCalled();
+    api.dispose();
+    expect(wb.extraStatus.get("pr")).toBe(legacy);
   });
 
   it("extraStatus 不存在时 start() 注册一次性 DOMContentLoaded 监听，dispose() 精确移除", () => {
@@ -420,10 +460,10 @@ describe("start/dispose - 监听器注册与对等移除", () => {
     const wb = makeWorkbench();
     const api = createMetrePr(makeDeps(wb));
     api.start();
-    expect(wb.extraStatus.has("pr")).toBe(true);
+    expect(wb.extraStatus!.has("pr")).toBe(true);
     expect(wb.renderStatus).toHaveBeenCalledTimes(1);
     expect(() => api.dispose()).not.toThrow();
-    expect(wb.extraStatus.has("pr")).toBe(false);
+    expect(wb.extraStatus!.has("pr")).toBe(false);
     expect(wb.renderStatus).toHaveBeenCalledTimes(2);
   });
 

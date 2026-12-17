@@ -61,6 +61,7 @@ export interface TabState {
   path: string;
   name: string;
   dirty: boolean;
+  saved?: number;
 }
 
 export interface SideState {
@@ -106,11 +107,15 @@ export interface OpenFileOptions {
 }
 export type OpenFileFn = (path: string, options: OpenFileOptions) => void;
 export type FindTabFn = (path: string) => TabState | undefined;
-export type ReloadTabFn = (tab: TabState, silent?: boolean) => Promise<void>;
+export type ReloadTabFn = (tab: TabState, force?: boolean) => Promise<void>;
 
 /** Mutable, caller-owned sequence counter used to discard stale search responses. */
 export interface SearchRunState {
   value: number;
+  replacing?: boolean;
+  undoToken?: symbol;
+  disposeUndoSaveWatch?: () => void;
+  timer?: ReturnType<typeof setTimeout>;
 }
 
 export interface ReplaceAllResult {
@@ -127,6 +132,8 @@ export interface SearchContext {
   search: SearchState;
   tabs: TabState[];
   runState: SearchRunState;
+  isCurrent?: () => boolean;
+  workbenchRoot?: string;
   el: ElFn;
   icon: IconFn;
   button: ButtonFn;
@@ -287,7 +294,23 @@ export function renderSearch(ctx: SearchContext): void {
   const s = ctx.search;
   const box = ctx.el("div", "pk-wb-search");
   const row = ctx.el("div", "pk-wb-search__row");
-  const expand = ctx.button(
+  // A redraw can reuse the search state and result object. Retire only the
+  // removed controls, leaving pending requests and undo actions intact.
+  const live = (node: HTMLElement) => ctx.sideBody.contains(node) && ctx.isCurrent?.() !== false;
+  const button: ButtonFn = (icon, title, click, className) => {
+    const node = ctx.button(
+      icon,
+      title,
+      () => {
+        if (live(node)) {
+          click();
+        }
+      },
+      className,
+    );
+    return node;
+  };
+  const expand = button(
     s.showReplace ? "chevron-down" : "chevron-right",
     "切换替换",
     () => {
@@ -304,16 +327,19 @@ export function renderSearch(ctx: SearchContext): void {
   q.value = s.query;
   q.spellcheck = false;
   q.addEventListener("input", () => {
+    if (!live(q)) {
+      return;
+    }
     s.query = q.value;
     ctx.searchSoon();
   });
   q.addEventListener("keydown", (e) => {
-    if ((e as KeyboardEvent).key === "Enter") {
+    if (live(q) && (e as KeyboardEvent).key === "Enter") {
       void runSearch(ctx);
     }
   });
   const chipCtx: ToggleChipContext = {
-    button: ctx.button,
+    button,
     search: s,
     onToggle: () => void runSearch(ctx),
   };
@@ -332,14 +358,18 @@ export function renderSearch(ctx: SearchContext): void {
     r.value = s.replace;
     r.spellcheck = false;
     r.addEventListener("input", () => {
+      if (!live(r)) {
+        return;
+      }
       s.replace = r.value;
+      renderResults(ctx);
     });
-    const all = ctx.button("replace-all", "全部替换", () => void replaceAll(ctx), "pk-wb-chip");
+    const all = button("replace-all", "全部替换", () => void replaceAll(ctx), "pk-wb-chip");
     rWrap.append(r, all);
     fields.append(rWrap);
   }
   row.append(expand, fields);
-  const more = ctx.button(
+  const more = button(
     "ellipsis",
     "包含 / 排除的文件",
     () => {
@@ -359,10 +389,16 @@ export function renderSearch(ctx: SearchContext): void {
     exc.placeholder = "要排除的文件";
     exc.value = s.exclude;
     inc.addEventListener("input", () => {
+      if (!live(inc)) {
+        return;
+      }
       s.include = inc.value;
       ctx.searchSoon();
     });
     exc.addEventListener("input", () => {
+      if (!live(exc)) {
+        return;
+      }
       s.exclude = exc.value;
       ctx.searchSoon();
     });
@@ -381,9 +417,14 @@ export function renderSearch(ctx: SearchContext): void {
 
 export async function runSearch(ctx: SearchContext): Promise<void> {
   const s = ctx.search;
+  if (ctx.isCurrent?.() === false) {
+    return;
+  }
+  clearTimeout(ctx.runState.timer);
   const seq = ++ctx.runState.value;
   if (!s.query) {
     s.results = null;
+    s.busy = false;
     renderResults(ctx);
     return;
   }
@@ -402,14 +443,15 @@ export async function runSearch(ctx: SearchContext): Promise<void> {
       },
       30000,
     );
-    if (seq !== ctx.runState.value) {
+    if (seq !== ctx.runState.value || ctx.isCurrent?.() === false) {
       return;
     }
     s.results = result;
   } catch (error) {
-    if (seq === ctx.runState.value) {
-      s.results = { error: (error as Error).message };
+    if (seq !== ctx.runState.value || ctx.isCurrent?.() === false) {
+      return;
     }
+    s.results = { error: (error as Error).message };
   }
   s.busy = false;
   renderResults(ctx);
@@ -481,25 +523,74 @@ export function renderResults(ctx: SearchContext, target?: HTMLElement): void {
       }
       line.append(ctx.el("span", "", post));
       line.title = file.path + ":" + match.line;
-      line.addEventListener("click", () =>
+      line.addEventListener("click", () => {
+        if (
+          !ctx.sideBody.contains(line) ||
+          ctx.isCurrent?.() === false ||
+          ctx.search.results !== r
+        ) {
+          return;
+        }
         ctx.openFile(file.path, {
           pinned: true,
           line: match.line,
           column: match.column,
           length: match.length,
           focus: false,
-        }),
-      );
+        });
+      });
       group.append(line);
     }
     box.append(group);
   }
 }
 
+interface UndoSaveWatch {
+  changed: () => boolean;
+  dispose: () => void;
+}
+
+/** Observe successful shell saves even after the saved tab closes. */
+function watchUndoSaves(ctx: SearchContext, paths: ReadonlySet<string>): UndoSaveWatch | undefined {
+  const view = ctx.sideBody.ownerDocument.defaultView;
+  if (!view || ctx.workbenchRoot === undefined) {
+    return undefined;
+  }
+  const root = ctx.workbenchRoot.replace(/\/$/, "");
+  const affected = new Set(
+    [...paths].map((path) => (path.startsWith("/") ? path : root + "/" + path)),
+  );
+  let changed = false;
+  const dispose = () => {
+    view.removeEventListener("pinkie:wb-model", onModel);
+    if (ctx.runState.disposeUndoSaveWatch === dispose) {
+      ctx.runState.disposeUndoSaveWatch = undefined;
+    }
+  };
+  const onModel = (event: Event) => {
+    if (ctx.isCurrent?.() === false) {
+      dispose();
+      return;
+    }
+    const detail = (event as CustomEvent<{ type?: string; absolute?: string }>).detail;
+    if (
+      detail?.type === "save" &&
+      typeof detail.absolute === "string" &&
+      affected.has(detail.absolute)
+    ) {
+      changed = true;
+      dispose();
+    }
+  };
+  view.addEventListener("pinkie:wb-model", onModel);
+  ctx.runState.disposeUndoSaveWatch = dispose;
+  return { changed: () => changed, dispose };
+}
+
 export async function replaceAll(ctx: SearchContext): Promise<void> {
   const s = ctx.search;
   const r = s.results;
-  if (!r?.total) {
+  if (!r?.total || s.busy || ctx.runState.replacing || ctx.isCurrent?.() === false) {
     return;
   }
   const dirtyOpen = ctx.tabs.filter((t) => t.dirty && r.results.some((f) => f.path === t.path));
@@ -507,6 +598,12 @@ export async function replaceAll(ctx: SearchContext): Promise<void> {
     ctx.toast("先保存这些文件再替换：" + dirtyOpen.map((t) => t.name).join("、"));
     return;
   }
+  ctx.runState.replacing = true;
+  ctx.runState.undoToken = undefined;
+  ctx.runState.disposeUndoSaveWatch?.();
+  const paths = new Set(r.results.map((file) => file.path));
+  const watch = watchUndoSaves(ctx, paths);
+  let offered = false;
   try {
     const result = await ctx.rpc<ReplaceAllResult>(
       "pinkie.fs.replaceAll",
@@ -520,34 +617,136 @@ export async function replaceAll(ctx: SearchContext): Promise<void> {
       },
       60000,
     );
-    ctx.toast("已在 " + result.changedFiles + " 个文件里替换 " + result.replacements + " 处", {
-      label: "撤销",
-      run: async () => {
-        for (const id of result.trashIds || []) {
-          await ctx
-            .rpc("pinkie.fs.restore", { trashId: id })
-            .catch((e) => ctx.toast((e as Error).message));
+    if (ctx.isCurrent?.() === false) {
+      return;
+    }
+    // The shell removes the action on click. Do not expose it while reloads
+    // still hold the replacement lock, or its first click will be lost.
+    await reloadMatches(ctx, r);
+    if (ctx.isCurrent?.() === false) {
+      return;
+    }
+    const summary = "已在 " + result.changedFiles + " 个文件里替换 " + result.replacements + " 处";
+    if (!result.trashIds?.length) {
+      ctx.toast(summary);
+      return;
+    }
+    offerRestore(ctx, r, result.trashIds, summary, paths, watch);
+    offered = true;
+  } catch (error) {
+    if (ctx.isCurrent?.() !== false) {
+      ctx.toast((error as Error).message);
+    }
+  } finally {
+    ctx.runState.replacing = false;
+    if (!offered) {
+      watch?.dispose();
+    }
+  }
+}
+
+function offerRestore(
+  ctx: SearchContext,
+  results: SearchSuccessResult,
+  ids: string[],
+  summary: string,
+  paths: ReadonlySet<string>,
+  watch: UndoSaveWatch | undefined,
+) {
+  const saved = new Map(
+    ctx.tabs.filter((tab) => paths.has(tab.path)).map((tab) => [tab, tab.saved]),
+  );
+  const run = ctx.runState;
+  let next = 0;
+  let expiry: ReturnType<typeof setTimeout> | undefined;
+  function offer(message: string, label: string) {
+    // Do not retain the toast closure or its captured tabs after it expires.
+    const token = Symbol();
+    run.undoToken = token;
+    clearTimeout(expiry);
+    // The actionable shell toast is removed after about 9 seconds. Bound the
+    // watcher even when that toast is dismissed without invoking the action.
+    if (watch) {
+      expiry = setTimeout(() => {
+        if (run.undoToken === token) {
+          run.undoToken = undefined;
+          watch.dispose();
         }
-        for (const f of r.results) {
-          const tab = ctx.findTab(f.path);
-          if (tab) {
-            await ctx.reloadTab(tab, true);
-          }
+      }, 30_000);
+    }
+    ctx.toast(message, { label, run: () => restore(token) });
+  }
+
+  async function restore(token: symbol) {
+    if (ctx.isCurrent?.() === false || run.replacing || run.undoToken !== token) {
+      return;
+    }
+    run.undoToken = undefined;
+    clearTimeout(expiry);
+    run.replacing = true;
+    try {
+      while (next < ids.length) {
+        if (ctx.isCurrent?.() === false) {
+          return;
         }
-        void runSearch(ctx);
-        ctx.refreshGit();
+        // A restore replaces the disk copy. Re-check between files and retries.
+        const tabs = ctx.tabs.filter((tab) => paths.has(tab.path));
+        // A user can save and close a tab before clicking Undo. Its saved
+        // revision still matters even after it leaves the live tab list.
+        const changed = Array.from(saved).some(([tab, revision]) => tab.saved !== revision);
+        if (changed || watch?.changed() || (!watch && tabs.some((tab) => !saved.has(tab)))) {
+          ctx.toast("文件已更改，已停止撤销，避免覆盖新内容");
+          return;
+        }
+        const dirty = tabs.filter((tab) => tab.dirty);
+        if (dirty.length) {
+          offer(
+            "有未保存的改动，已暂停撤销：" + dirty.map((tab) => tab.name).join("、"),
+            "重试撤销",
+          );
+          return;
+        }
+        await ctx.rpc("pinkie.fs.restore", { trashId: ids[next] });
+        next++;
+      }
+      await reloadMatches(ctx, results);
+      if (ctx.isCurrent?.() !== false) {
         ctx.toast("已撤销这次替换");
-      },
-    });
-    for (const f of r.results) {
-      const tab = ctx.findTab(f.path);
-      if (tab) {
-        await ctx.reloadTab(tab);
+      }
+    } catch (error) {
+      if (ctx.isCurrent?.() !== false) {
+        const message = error instanceof Error ? error.message : String(error);
+        if (next < ids.length) {
+          offer(message, "重试撤销");
+        } else {
+          ctx.toast(message);
+        }
+      }
+    } finally {
+      run.replacing = false;
+      if (!run.undoToken) {
+        watch?.dispose();
       }
     }
-    void runSearch(ctx);
-    ctx.refreshGit();
-  } catch (error) {
-    ctx.toast((error as Error).message);
   }
+  offer(summary, "撤销");
+}
+
+async function reloadMatches(ctx: SearchContext, results: SearchSuccessResult) {
+  for (const file of results.results) {
+    if (ctx.isCurrent?.() === false) {
+      return;
+    }
+    const tab = ctx.findTab(file.path);
+    if (tab && !tab.dirty) {
+      // The shell checks dirty again after the asynchronous read. Never force
+      // a reload over edits made while that read was in flight.
+      await ctx.reloadTab(tab);
+    }
+  }
+  if (ctx.isCurrent?.() === false) {
+    return;
+  }
+  void runSearch(ctx);
+  ctx.refreshGit();
 }

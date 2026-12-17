@@ -257,7 +257,8 @@ export function createRecapCardElement(
   options: RecapCardOptions = {},
 ): HTMLElement {
   const card = createElement(doc, "section", "laolao-startup-home__recap");
-  card.setAttribute("aria-label", "月度回顾");
+  const title = `${monthName(data.month)}回顾`;
+  card.setAttribute("aria-label", title);
   card.dataset.month = data.month;
   if (data.short) {
     card.dataset.short = "1";
@@ -266,11 +267,10 @@ export function createRecapCardElement(
   if (multiline) {
     card.dataset.multiline = "1";
   }
-
   const head = createElement(doc, "div", "laolao-startup-home__recap-head");
-  head.append(
-    createElement(doc, "h3", "laolao-startup-home__recap-title", `${monthName(data.month)}回顾`),
-  );
+  const heading = createElement(doc, "h3", "laolao-startup-home__recap-title", title);
+  heading.setAttribute("aria-label", title);
+  head.append(heading);
 
   if (options.onClose) {
     const actions = createElement(doc, "div", "laolao-startup-home__recap-actions");
@@ -463,6 +463,7 @@ export interface RecapControllerDeps {
   onSettingsReady: (handler: (target: Element | null) => void) => () => void;
   pollIntervalMs?: number;
   now?: () => Date;
+  isRpcReady?: () => boolean;
 }
 
 export interface RecapController {
@@ -514,6 +515,9 @@ export function createRecapController(deps: RecapControllerDeps): RecapControlle
       } else {
         main.append(card);
       }
+      return;
+    }
+    if (deps.isRpcReady && !deps.isRpcReady()) {
       return;
     }
     if (loadingSig === sig) {

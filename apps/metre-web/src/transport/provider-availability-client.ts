@@ -434,25 +434,30 @@ export class ProviderAvailabilityClient {
         return this.inflightCatalog;
       }
     }
-    const request = this.fetchCatalog();
+    const fetchedAt = this.now();
+    const request = this.fetchCatalog(fetchedAt);
     this.inflightCatalog = request;
     try {
-      return await request;
+      const snapshots = await request;
+      // A reconnect (or force-refresh) may have replaced this request while it was pending.
+      if (this.inflightCatalog === request) {
+        this.setCatalogCache(snapshots, fetchedAt);
+      }
+      return snapshots;
     } finally {
-      this.inflightCatalog = null;
+      if (this.inflightCatalog === request) {
+        this.inflightCatalog = null;
+      }
     }
   }
 
-  private async fetchCatalog(): Promise<readonly ProviderAvailabilitySnapshot[]> {
-    const now = this.now();
+  private async fetchCatalog(now: number): Promise<readonly ProviderAvailabilitySnapshot[]> {
     let raw: unknown;
     try {
       raw = await this.ports.rpc.request("agents.bridge.catalog", {});
     } catch (error) {
       if (isUnknownMethodError(error)) {
-        const degraded = PROBEABLE_EXTERNAL_PROVIDERS.map((provider) => makeDegradedSnapshot(provider, now));
-        this.setCatalogCache(degraded, now);
-        return degraded;
+        return PROBEABLE_EXTERNAL_PROVIDERS.map((provider) => makeDegradedSnapshot(provider, now));
       }
       throw toRequestError(error);
     }
@@ -464,7 +469,6 @@ export class ProviderAvailabilityClient {
         snapshots.push(snapshot);
       }
     }
-    this.setCatalogCache(snapshots, now);
     return snapshots;
   }
 
@@ -478,6 +482,8 @@ export class ProviderAvailabilityClient {
 
   /** Clears cached data so the next call refetches. Omit `provider` to clear everything. */
   invalidate(provider?: ExternalProviderName): void {
+    // A pending catalog covers every provider, including any single provider just invalidated.
+    this.inflightCatalog = null;
     if (provider === undefined) {
       this.catalogCache = null;
       this.availabilityCache.clear();

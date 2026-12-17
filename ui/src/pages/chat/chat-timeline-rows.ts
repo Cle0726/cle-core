@@ -1,5 +1,6 @@
 // Control UI chat module: row helpers for the 碧琪 chat timeline (failure
 // folding, tool-result pairing, run identity, steered-row rehoming).
+import { truncateUtf16Safe } from "@openclaw/normalization-core/utf16-slice";
 import type { ToolCard } from "../../lib/chat/chat-types.ts";
 import {
   asLoose,
@@ -17,6 +18,8 @@ import {
   type TimelineToolParser,
 } from "./chat-timeline.ts";
 
+const FAILURE_DETAIL_LIMIT = 180;
+
 function isFailedAssistantMessage(value: unknown): boolean {
   const message = asLoose(value);
   return lowerRole(message.role) === "assistant" && lowerRole(message.stopReason) === "error";
@@ -26,14 +29,11 @@ function failureDetail(message: LooseRecord): string {
   const detail = String(message.errorMessage || message.error || "")
     .replace(/\s+/gu, " ")
     .trim();
-  if (!detail || /assistant turn failed before producing content/iu.test(detail)) {
-    return "";
-  }
-  return detail.slice(0, 180);
+  return /assistant turn failed before producing content/iu.test(detail) ? "" : detail;
 }
 
 export function formatFailureSummary(message: LooseRecord, count = 1): string {
-  const detail = failureDetail(message);
+  const detail = truncateUtf16Safe(failureDetail(message), FAILURE_DETAIL_LIMIT);
   const summary = detail ? `这次没连上模型：${detail}` : "这次回复没能完成，请稍后再试。";
   return `${summary}${count > 1 ? `（连续 ${count} 次）` : ""}`;
 }
@@ -89,7 +89,7 @@ export function collapseFailedAssistantEntries(entries: TimelineItem[]): Timelin
     if (isFailureOnlyGroup) {
       for (const wrapped of failures) {
         const message = asLoose(wrapped.message);
-        const signature = failureDetail(message) || "model-failure";
+        const signature = failureDetail(message).slice(0, FAILURE_DETAIL_LIMIT) || "model-failure";
         if (pending && pending.signature !== signature) {
           flush();
         }
@@ -307,16 +307,18 @@ function activeRunsRegistry(): ActiveRuns | null {
     : null;
 }
 
-export function pinkieRunIsActive(): boolean {
+export function pinkieRunIsActive(paneSessionKey?: string): boolean {
   const activeRuns = activeRunsRegistry();
-  const sessionKey = currentSessionKey();
+  const sessionKey = paneSessionKey ?? currentSessionKey();
   if (sessionKey && activeRuns?.has(sessionKey)) {
     return activeRuns.get(sessionKey) === true;
   }
   const panes = Array.from(globalThis.document?.querySelectorAll?.("openclaw-chat-pane") || []).map(
     (pane) => asLoose(asLoose(pane).state),
   );
-  const state = panes.find((item) => !sessionKey || item.sessionKey === sessionKey) || panes[0];
+  const state =
+    panes.find((item) => !sessionKey || item.sessionKey === sessionKey) ||
+    (!paneSessionKey ? panes[0] : undefined);
   if (!state) {
     return false;
   }
@@ -360,8 +362,8 @@ export function pinkieProcessTurnKey(
   head: TimelineItem | undefined,
   ownerKey: string,
   byPosition = false,
+  session = currentSessionKey(),
 ): string {
-  const session = currentSessionKey();
   const runId = byPosition ? "" : pinkieTurnRunId(head);
   if (runId) {
     return `pinkie:process:${session}:run:${runId}`;

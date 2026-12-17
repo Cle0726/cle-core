@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   GatewayClient,
+  GatewayConnectionError,
+  isGatewayConnectionError,
   type GatewaySocket,
   type GatewaySocketFactory,
   type Scheduler,
@@ -86,6 +88,7 @@ function createManualPorts(sockets: GatewaySocket[]) {
     ports: { socketFactory: factory, scheduler, url: "ws://localhost/ws" },
     delays,
     connectCount: () => connectCount,
+    activeTimerCount: () => timers.size,
     fireLatestTimer: () => {
       const handle = [...timers.keys()].at(-1);
       const fn = handle === undefined ? undefined : timers.get(handle);
@@ -98,6 +101,49 @@ function createManualPorts(sockets: GatewaySocket[]) {
 }
 
 describe("GatewayClient handshake", () => {
+  it("ignores unsolicited and mismatched connect responses until the current handshake succeeds", async () => {
+    const socket = fakeSocket();
+    const { ports } = createPorts(socket);
+    const client = new GatewayClient(ports);
+    client.start();
+    client.handleFrame({ type: "res", id: "connect-1", ok: true, payload: { type: "hello-ok", protocol: 4 } });
+    expect(client.getState()).toBe("connecting");
+    await expect(client.request("sessions.list")).rejects.toBeInstanceOf(GatewayConnectionError);
+    client.handleFrame({ type: "event", event: "connect.challenge", payload: { nonce: "abc" } });
+    client.handleFrame({ type: "res", id: "connect-999", ok: true, payload: { type: "hello-ok", protocol: 4 } });
+    expect(client.getState()).toBe("connecting");
+    client.handleFrame({ type: "res", id: "connect-1", ok: true, payload: { type: "hello-ok", protocol: 4 } });
+    expect(client.getState()).toBe("connected");
+    client.handleFrame({ type: "res", id: "connect-999", ok: false, error: { message: "late" } });
+    expect(socket.closed).toBe(false);
+    expect(client.getState()).toBe("connected");
+  });
+
+  it.each([
+    null,
+    { type: "wrong", protocol: 4 },
+    { type: "hello-ok", protocol: 3 },
+  ])("does not mark an invalid hello payload connected: %s", (payload) => {
+    const socket = fakeSocket();
+    const { ports } = createPorts(socket);
+    const client = new GatewayClient(ports);
+    client.start();
+    client.handleFrame({ type: "event", event: "connect.challenge", payload: { nonce: "abc" } });
+    client.handleFrame({ type: "res", id: "connect-1", ok: true, payload });
+    expect(socket.closed).toBe(true);
+    expect(client.getState()).not.toBe("connected");
+    expect(client.getHello()).toBeNull();
+  });
+
+  it("ignores malformed response IDs", () => {
+    const socket = fakeSocket();
+    const { ports } = createPorts(socket);
+    const client = new GatewayClient(ports);
+    client.start();
+    expect(() => client.handleFrame({ type: "res", ok: true, id: null })).not.toThrow();
+    expect(client.getState()).toBe("connecting");
+  });
+
   it("waits for connect.challenge before sending the connect request", () => {
     const socket = fakeSocket();
     const { ports } = createPorts(socket);
@@ -172,6 +218,32 @@ describe("GatewayClient handshake", () => {
     await expect(promise).resolves.toEqual({ sessions: [] });
   });
 
+  it("tags connection-loss rejections: not-connected before sending, disconnected in flight", async () => {
+    const socket = fakeSocket();
+    const { ports } = createPorts(socket);
+    const client = new GatewayClient(ports);
+    client.start();
+
+    const early = await client.request("chat.send", {}).catch((error: unknown) => error);
+    expect(isGatewayConnectionError(early)).toBe(true);
+    expect(early).toMatchObject({ code: "not-connected", message: "gateway not connected" });
+
+    socket.fire("open");
+    client.handleFrame({ type: "event", event: "connect.challenge", payload: { nonce: "abc" } });
+    client.handleFrame({
+      type: "res",
+      id: "connect-1",
+      ok: true,
+      payload: { type: "hello-ok", protocol: 4 },
+    });
+    const inFlight = client.request("chat.send", {}).catch((error: unknown) => error);
+    socket.fire("close");
+    const lost = await inFlight;
+    expect(lost).toBeInstanceOf(GatewayConnectionError);
+    expect(lost).toMatchObject({ code: "disconnected", message: "gateway disconnected" });
+    expect(client.getState()).toBe("reconnecting");
+  });
+
   it("closes the socket on connect rejection without going online or resetting backoff", () => {
     const socket = fakeSocket();
     const { ports } = createPorts(socket);
@@ -221,6 +293,67 @@ describe("GatewayClient request correlation", () => {
 });
 
 describe("GatewayClient reconnect", () => {
+  it("keeps the in-progress connection when start is called twice", () => {
+    const first = fakeSocket();
+    const second = fakeSocket();
+    const { ports, connectCount } = createManualPorts([first, second]);
+    const client = new GatewayClient(ports);
+    client.start();
+    client.start();
+    expect(connectCount()).toBe(1);
+    first.fire("open");
+    first.fire("message", { data: JSON.stringify({ type: "event", event: "connect.challenge", payload: { nonce: "abc" } }) });
+    first.fire("message", { data: JSON.stringify({ type: "res", id: "connect-1", ok: true, payload: { type: "hello-ok", protocol: 4 } }) });
+    expect(client.getState()).toBe("connected");
+  });
+
+  it("keeps an in-flight request and connection when start is called while connected", async () => {
+    const first = fakeSocket();
+    const second = fakeSocket();
+    const { ports, connectCount } = createManualPorts([first, second]);
+    const client = new GatewayClient(ports);
+    client.start();
+    first.fire("message", { data: JSON.stringify({ type: "event", event: "connect.challenge", payload: { nonce: "abc" } }) });
+    first.fire("message", { data: JSON.stringify({ type: "res", id: "connect-1", ok: true, payload: { type: "hello-ok", protocol: 4 } }) });
+    const response = client.request("sessions.list", {});
+    const requestId = (JSON.parse(first.sent.at(-1)!) as { id: string }).id;
+    client.start();
+    expect(connectCount()).toBe(1);
+    first.fire("message", { data: JSON.stringify({ type: "res", id: requestId, ok: true, payload: { sessions: [] } }) });
+    await expect(response).resolves.toEqual({ sessions: [] });
+    expect(client.getState()).toBe("connected");
+  });
+
+  it("manual start during the reconnect delay retries immediately without a duplicate timer", () => {
+    const first = fakeSocket();
+    const second = fakeSocket();
+    const { ports, connectCount, fireLatestTimer } = createManualPorts([first, second]);
+    const client = new GatewayClient(ports);
+    client.start();
+    first.fire("close");
+    expect(client.getState()).toBe("reconnecting");
+    client.start();
+    expect(connectCount()).toBe(2);
+    second.fire("message", { data: JSON.stringify({ type: "event", event: "connect.challenge", payload: { nonce: "new" } }) });
+    second.fire("message", { data: JSON.stringify({ type: "res", id: "connect-1", ok: true, payload: { type: "hello-ok", protocol: 4 } }) });
+    fireLatestTimer();
+    expect(connectCount()).toBe(2);
+    expect(client.getState()).toBe("connected");
+  });
+
+  it("can start a fresh connection after an intentional stop", () => {
+    const first = fakeSocket();
+    const second = fakeSocket();
+    const { ports, connectCount } = createManualPorts([first, second]);
+    const client = new GatewayClient(ports);
+    client.start();
+    client.stop();
+    expect(first.closed).toBe(true);
+    client.start();
+    expect(connectCount()).toBe(2);
+    expect(client.getState()).toBe("connecting");
+  });
+
   it("backs off exponentially across actual reconnect attempts", () => {
     const first = fakeSocket();
     const second = fakeSocket();
@@ -254,6 +387,59 @@ describe("GatewayClient reconnect", () => {
     socket.fire("error");
     socket.fire("close");
     expect(delays.filter((delay) => delay < 1000)).toEqual([100]);
+  });
+
+  it("closes the old socket on error before retrying the connection", async () => {
+    const first = fakeSocket();
+    const second = fakeSocket();
+    const { ports, connectCount } = createManualPorts([first, second]);
+    const client = new GatewayClient(ports);
+    client.start();
+    first.fire("message", { data: JSON.stringify({ type: "event", event: "connect.challenge", payload: { nonce: "abc" } }) });
+    first.fire("message", { data: JSON.stringify({ type: "res", id: "connect-1", ok: true, payload: { type: "hello-ok", protocol: 4 } }) });
+    const pending = client.request("sessions.list").catch((error: unknown) => error);
+    first.fire("error");
+    expect(first.closed).toBe(true);
+    expect(await pending).toMatchObject({ code: "disconnected" });
+    client.start();
+    expect(connectCount()).toBe(2);
+    first.fire("close");
+    expect(connectCount()).toBe(2);
+    expect(client.getState()).toBe("reconnecting");
+  });
+
+  it("treats a synchronous socket send failure as a disconnect and clears the request", async () => {
+    const socket = fakeSocket();
+    const { ports, activeTimerCount } = createManualPorts([socket]);
+    const client = new GatewayClient(ports);
+    client.start();
+    socket.fire("message", { data: JSON.stringify({ type: "event", event: "connect.challenge", payload: { nonce: "abc" } }) });
+    socket.fire("message", { data: JSON.stringify({ type: "res", id: "connect-1", ok: true, payload: { type: "hello-ok", protocol: 4 } }) });
+    socket.send = () => { throw new Error("socket closed during send"); };
+    const error = await client.request("chat.send", {}).catch((value: unknown) => value);
+    expect(error).toMatchObject({ name: "GatewayConnectionError", code: "disconnected" });
+    expect(socket.closed).toBe(true);
+    expect(client.getState()).toBe("reconnecting");
+    expect(activeTimerCount()).toBe(1);
+  });
+
+  it("does not reconnect when request parameters cannot be serialized", async () => {
+    const socket = fakeSocket();
+    const { ports, activeTimerCount } = createManualPorts([socket]);
+    const client = new GatewayClient(ports);
+    client.start();
+    socket.fire("message", { data: JSON.stringify({ type: "event", event: "connect.challenge", payload: { nonce: "abc" } }) });
+    socket.fire("message", { data: JSON.stringify({ type: "res", id: "connect-1", ok: true, payload: { type: "hello-ok", protocol: 4 } }) });
+    const circular: Record<string, unknown> = {};
+    circular.self = circular;
+    await expect(client.request("chat.send", circular)).rejects.toBeInstanceOf(TypeError);
+    expect(socket.closed).toBe(false);
+    expect(client.getState()).toBe("connected");
+    expect(activeTimerCount()).toBe(0);
+    const next = client.request("sessions.list");
+    const requestId = (JSON.parse(socket.sent.at(-1)!) as { id: string }).id;
+    socket.fire("message", { data: JSON.stringify({ type: "res", id: requestId, ok: true, payload: [] }) });
+    await expect(next).resolves.toEqual([]);
   });
 });
 

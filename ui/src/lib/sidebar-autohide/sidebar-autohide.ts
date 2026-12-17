@@ -225,6 +225,10 @@ export function createSidebarAutohideController(
   let cardUntil = 0;
   let sidebar: HTMLElement | null = null;
   let edge: HTMLButtonElement | null = null;
+  let pendingEdgeFocus: HTMLElement | null = null;
+  let heldEnterTarget: HTMLButtonElement | null = null;
+  let destroyed = false;
+  let sidebarAbort: AbortController | null = null;
 
   let movementState: MovementState = { movedAt: -1e9, moveX: -1, moveY: -1 };
   let nearX = 999;
@@ -265,8 +269,11 @@ export function createSidebarAutohideController(
       return;
     }
     internal = true;
-    button.click();
-    internal = false;
+    try {
+      button.click();
+    } finally {
+      internal = false;
+    }
   };
 
   const setAttr = (node: Element, name: string, value: string | null): void => {
@@ -282,6 +289,9 @@ export function createSidebarAutohideController(
   };
 
   const paint = (): void => {
+    if (destroyed) {
+      return;
+    }
     const active = desktopNow() && Boolean(auto);
     const attrs = computePaintAttributes({
       active,
@@ -292,6 +302,14 @@ export function createSidebarAutohideController(
     setAttr(root, "data-pinkie-sidebar-peek", attrs.peek);
     setAttr(root, "data-pinkie-sidebar-auto", attrs.auto);
     setAttr(root, "data-pinkie-sidebar-card", attrs.card);
+    if (edge) {
+      setAttr(edge, "aria-expanded", String(Boolean(attrs.peek && sidebar?.isConnected)));
+    }
+    if (!attrs.peek) {
+      pendingEdgeFocus = null;
+      // Escape 归还焦点后，未松开的同一次 Enter 也不能重新展开。
+      heldEnterTarget = attrs.auto && heldEnterTarget ? edge : null;
+    }
     if (sidebar && sidebar.inert !== attrs.inert) {
       sidebar.inert = attrs.inert;
     }
@@ -359,6 +377,66 @@ export function createSidebarAutohideController(
     }
   };
 
+  // 把手按下 Enter 后，浏览器会把同一次长按的重复键发给新焦点。
+  // 仅取消原按键在把手和接焦开关上的重复激活；松开重按仍可固定侧栏。
+  const onEdgeEnter = (event: KeyboardEvent): void => {
+    if (event.key !== "Enter") {
+      return;
+    }
+    if (event.type === "keyup") {
+      heldEnterTarget = null;
+      return;
+    }
+    if (event.isComposing || event.keyCode === 229) {
+      return;
+    }
+    if (!event.repeat) {
+      heldEnterTarget = event.target === edge && doc.activeElement === edge ? edge : null;
+    } else if (
+      heldEnterTarget &&
+      event.target === heldEnterTarget &&
+      doc.activeElement === heldEnterTarget
+    ) {
+      event.preventDefault();
+    }
+  };
+
+  const onEdgeBlur = (event: FocusEvent): void => {
+    if (event.target === heldEnterTarget) {
+      heldEnterTarget = null;
+    }
+  };
+
+  const onEdgeClick = (event: MouseEvent): void => {
+    const panel = sidebar;
+    const fromKeyboard = event.detail === 0 && doc.activeElement === edge;
+    reveal();
+    if (!fromKeyboard || !panel || !peek) {
+      return;
+    }
+    // 把手在文档末尾。等原生开关重绘后再接焦，不抢用户已移开的焦点。
+    pendingEdgeFocus = panel;
+    win.requestAnimationFrame(() => {
+      if (pendingEdgeFocus !== panel) {
+        return;
+      }
+      pendingEdgeFocus = null;
+      if (
+        panel === sidebar &&
+        panel.isConnected &&
+        desktopNow() &&
+        !collapsedNow() &&
+        doc.activeElement === edge
+      ) {
+        const toggle = toggleButton();
+        if (heldEnterTarget === edge) {
+          heldEnterTarget = toggle;
+        }
+        toggle?.focus({ preventScroll: true });
+      }
+    });
+  };
+
   const menuOpenNow = (): boolean =>
     isMenuOpen(
       Array.from(doc.querySelectorAll<HTMLElement>(FLOATING_MENUS_SELECTOR)).map((node) => {
@@ -390,21 +468,25 @@ export function createSidebarAutohideController(
   };
 
   // 菜单挂在 body 上，离开侧栏去选菜单时继续保持展开；菜单关闭后再收回。
+  const checkConceal = (): void => {
+    if (destroyed) {
+      return;
+    }
+    const focused = doc.activeElement;
+    const typable =
+      focused !== null && (keyboard || focused.matches('input,textarea,[contenteditable="true"]'));
+    if (sidebar?.matches(":hover") || (sidebar?.contains(focused) && typable)) {
+      return;
+    }
+    if (menuOpenNow()) {
+      closeTimer.schedule(checkConceal, 180);
+      return;
+    }
+    conceal();
+  };
+
   const laterConceal = (): void => {
-    closeTimer.schedule(() => {
-      const focused = doc.activeElement;
-      const typable =
-        focused !== null &&
-        (keyboard || focused.matches('input,textarea,[contenteditable="true"]'));
-      if (sidebar?.matches(":hover") || (sidebar?.contains(focused) && typable)) {
-        return;
-      }
-      if (menuOpenNow()) {
-        closeTimer.schedule(laterConceal, 180);
-        return;
-      }
-      conceal();
-    }, 220);
+    closeTimer.schedule(checkConceal, 220);
   };
 
   const shiftFrom = (): ShiftSnapshot => {
@@ -419,7 +501,7 @@ export function createSidebarAutohideController(
   };
 
   const shiftTo = (before: ShiftSnapshot): void => {
-    if (reducedMotion()) {
+    if (destroyed || reducedMotion()) {
       return;
     }
     for (const [measure, move, left] of before) {
@@ -567,16 +649,37 @@ export function createSidebarAutohideController(
     });
   };
 
+  // 捕获时避开已打开的菜单，冒泡时再确认按键没被目标控件消费。
+  const escapes = new WeakSet<KeyboardEvent>();
   const onKeydown = (event: KeyboardEvent): void => {
     keyboard = true;
-    if (event.key === "Escape" && peek && !menuOpenNow()) {
-      conceal();
+    if (
+      event.key === "Escape" &&
+      peek &&
+      !event.isComposing &&
+      event.keyCode !== 229 &&
+      !menuOpenNow()
+    ) {
+      escapes.add(event);
+    }
+  };
+
+  const onEscape = (event: KeyboardEvent): void => {
+    if (!escapes.delete(event) || event.defaultPrevented || !peek || menuOpenNow()) {
+      return;
+    }
+    const focused = doc.activeElement;
+    const inside = sidebar?.contains(focused);
+    conceal();
+    if (inside && (doc.activeElement === focused || doc.activeElement === doc.body)) {
       edge?.focus({ preventScroll: true });
     }
   };
 
   const onPointerdown = (event: PointerEvent): void => {
     keyboard = false;
+    pendingEdgeFocus = null;
+    heldEnterTarget = null;
     const target = event.target;
     const insideSidebar = target instanceof Node && (sidebar?.contains(target) ?? false);
     const insideFloatingMenu =
@@ -647,16 +750,33 @@ export function createSidebarAutohideController(
   };
 
   const reconcile = (): void => {
-    const current = doc.querySelector<HTMLElement>(".shell--chat .sidebar");
-    if (!current) {
-      root.removeAttribute("data-pinkie-sidebar-auto");
+    if (destroyed) {
       return;
     }
-    if (sidebar !== current) {
+    const current = doc.querySelector<HTMLElement>(".shell--chat .sidebar");
+    const changed = sidebar !== current;
+    if (changed) {
+      heldEnterTarget = null;
+    }
+    if (!current) {
+      root.removeAttribute("data-pinkie-sidebar-auto");
+      if (edge) {
+        setAttr(edge, "aria-expanded", "false");
+      }
+      pendingEdgeFocus = null;
+      return;
+    }
+    if (changed) {
+      if (sidebar) {
+        sidebar.inert = false;
+      }
+      sidebarAbort?.abort();
+      sidebarAbort = new AbortController();
+      const { signal } = sidebarAbort;
       sidebar = current;
-      sidebar.addEventListener("pointerenter", () => closeTimer.clear());
-      sidebar.addEventListener("pointerleave", laterConceal);
-      sidebar.addEventListener("focusout", laterConceal);
+      sidebar.addEventListener("pointerenter", () => closeTimer.clear(), { signal });
+      sidebar.addEventListener("pointerleave", laterConceal, { signal });
+      sidebar.addEventListener("focusout", laterConceal, { signal });
     }
     if (auto === null) {
       auto = collapsedNow();
@@ -681,15 +801,25 @@ export function createSidebarAutohideController(
         revealTimer.clear();
         laterConceal();
       });
-      edge.addEventListener("click", reveal);
+      edge.addEventListener("click", onEdgeClick);
       doc.body.append(edge);
+    }
+    if (changed && sidebarAbort) {
+      const enterListeners = { capture: true, signal: sidebarAbort.signal };
+      for (const target of [edge, current]) {
+        target.addEventListener("keydown", onEdgeEnter, enterListeners);
+        target.addEventListener("keyup", onEdgeEnter, enterListeners);
+        target.addEventListener("focusout", onEdgeBlur, enterListeners);
+      }
     }
     paint();
   };
 
   const destroy = (): void => {
+    destroyed = true;
     doc.removeEventListener("click", onDocumentClick, true);
     doc.removeEventListener("keydown", onKeydown, true);
+    doc.removeEventListener("keydown", onEscape);
     doc.removeEventListener("pointerdown", onPointerdown, true);
     win.removeEventListener("resize", onResize);
     doc.removeEventListener("pointermove", onDocumentPointermove);
@@ -702,12 +832,32 @@ export function createSidebarAutohideController(
     collapseTimer.clear();
     edge?.remove();
     edge = null;
+    pendingEdgeFocus = null;
+    heldEnterTarget = null;
     glide?.remove();
     glide = null;
+    glideRow = null;
+    sidebarAbort?.abort();
+    sidebarAbort = null;
+    if (sidebar) {
+      sidebar.inert = false;
+    }
+    sidebar = null;
+    for (const name of [
+      "data-pinkie-sidebar-peek",
+      "data-pinkie-sidebar-auto",
+      "data-pinkie-sidebar-card",
+      "data-sb-glide",
+    ]) {
+      root.removeAttribute(name);
+    }
+    peek = false;
+    auto = null;
   };
 
   doc.addEventListener("click", onDocumentClick, true);
   doc.addEventListener("keydown", onKeydown, true);
+  doc.addEventListener("keydown", onEscape);
   doc.addEventListener("pointerdown", onPointerdown, true);
   win.addEventListener("resize", onResize);
   doc.addEventListener("pointermove", onDocumentPointermove, { passive: true });

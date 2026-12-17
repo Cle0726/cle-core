@@ -631,24 +631,33 @@ describe("mount()：结构、重复挂载、文案与 data-* 键", () => {
     const title = skillsCard.querySelector("." + S + "card-title");
     expect(title?.textContent).toBe("技能");
   });
-  it("六个分组 id 与 aria-labelledby 一一对应", () => {
-    const deps = makeDeps();
+  it.each([
+    { platform: "Win32", modifier: "Ctrl" },
+    { platform: "MacIntel", modifier: "⌘" },
+  ])("$platform：五个分组各自关联标题和读屏说明，不增加可见文案", ({ platform, modifier }) => {
+    const deps = makeDeps({ navigator: { platform }, storage: null });
     const prefs = createMetrePrefs(deps);
     const scroll = makeSettingsHost();
+    setMetre(true);
     prefs.mount(scroll);
     const card = prefs.state.card as HTMLElement;
-    const ids = [
-      "pk-metre-prefs-scroll",
-      "pk-metre-prefs-text",
-      "pk-metre-prefs-leading",
-      "pk-metre-prefs-send",
-      "pk-metre-prefs-suggest",
-    ];
-    for (const id of ids) {
-      const title = card.querySelector(`#${id}`);
-      expect(title).not.toBeNull();
-      const group = card.querySelector(`[aria-labelledby="${id}"]`);
-      expect(group).not.toBeNull();
+    const rows = [
+      ["scroll", "自动滚动", "你往上翻着看的时候不打断你"],
+      ["text", "字号", "回答和你发的话的字号"],
+      ["leading", "行距", "宽松读长文更轻松"],
+      ["send", "发送键", `选 ${modifier} + Enter 时，Enter 只换行`],
+      ["suggest", "下一句建议", "只填进输入框，不会直接发出去"],
+    ] as const;
+    expect(card.querySelectorAll('[role="group"]')).toHaveLength(rows.length);
+    const visibleText = card.textContent?.replaceAll("\u00a0", " ");
+    for (const [field, label, hint] of rows) {
+      const id = `pk-metre-prefs-${field}`;
+      expect(card.querySelector(`#${id}`)?.textContent).toBe(label);
+      const group = card.querySelector(`[role="group"][aria-labelledby="${id}"]`);
+      expect(group?.querySelector(`button[data-${field}]`)).toBeTruthy();
+      const description = group?.getAttribute("aria-description") ?? "";
+      expect(description.replaceAll("\u00a0", " "), label).toContain(hint);
+      expect(visibleText).not.toContain(hint);
     }
   });
   it("按钮的 data-scroll/data-text/data-leading/data-send/data-suggest 键齐全", () => {

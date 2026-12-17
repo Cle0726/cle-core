@@ -5,6 +5,7 @@
  * Strictly uses `agent:learning:desk-chat:*` sessions and never shares or reads
  * ordinary chat sessions. Zero `MutationObserver`, zero `window.__*` globals.
  */
+import { appendDeskParagraph } from "./conversation-paragraph.ts";
 import type { StudyDeskHostBridge } from "./types.ts";
 
 export interface DeskInlineCardRef {
@@ -284,12 +285,7 @@ export function createDeskConversationController(
         continue;
       }
       for (const line of part.split("\n")) {
-        if (!line.trim()) {
-          continue;
-        }
-        const p = el("p", /^[-*]\s/.test(line) ? "pk-chat-list" : "");
-        renderInline(p, line.replace(/^#{1,6}\s+/, "").replace(/^[-*]\s+/, ""));
-        host.append(p);
+        appendDeskParagraph(host, line, renderInline);
       }
     }
   }

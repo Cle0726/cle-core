@@ -3,7 +3,7 @@
 // the live shell -- the settings panel's 回退旧版界面 row (opened from the
 // sidebar footer gear; the dead 启用新版界面 toggle must be gone) and the topbar
 // 切回经典版 button -- and clicks each, asserting a whole-page navigation to
-// /?mode=metre&session=<selected key>. Day/night x 1440/820.
+// /?mode=metre&session=<selected key>. Day/night × 1440/1024/920/820.
 //
 // Same harness as w5-composer-live.mjs: builds apps/metre-web, serves
 // dist/metre-web under /metre/, and replaces the page's WebSocket with a
@@ -119,7 +119,7 @@ function installMockGatewaySocket(selectedKey) {
       key: "agent:project:board:build",
       label: "修构建脚本",
       updatedAt: now - 5 * 60_000,
-      hasActiveRun: false,
+      hasActiveRun: true,
     },
     {
       key: "agent:main:board:notes",
@@ -139,6 +139,7 @@ function installMockGatewaySocket(selectedKey) {
   // unparseable or failed reply there surfaces as the stage's generic error
   // banner, which would not be evidence of anything this PR changed.
   const responses = {
+    "pinkie.guard.metreStatus": () => ({ locked: false, unlocked: true }),
     "sessions.list": () => ({ sessions }),
     "chat.history": (params) => ({ sessionKey: params?.sessionKey ?? selectedKey, messages: [] }),
     "thread.events.replay": (params) => ({
@@ -228,7 +229,7 @@ function installMockGatewaySocket(selectedKey) {
 }
 
 const THEMES = ["day", "night"];
-const WIDTHS = [1440, 820];
+const WIDTHS = [1440, 1024, 920, 820];
 const VIEWPORT_HEIGHT = 900;
 // Below metre-live-layout's 920px breakpoint the sidebar is an overlay drawer
 // that starts open over the stage.
@@ -327,6 +328,29 @@ async function capture(theme, width) {
       }
       const classic = page.locator("metre-topbar button.classic-switch");
       await classic.waitFor({ state: "visible", timeout: 15_000 });
+      // The old merge preserved all buttons but pushed the last actions
+      // off-screen when both side panels were docked with three active runs.
+      if (width === 920 || width === 1024) {
+        const workbench = page.locator("metre-topbar").getByRole("button", { name: "工作台" });
+        if ((await workbench.getAttribute("aria-pressed")) !== "true") {
+          await workbench.click();
+        }
+        await page.locator('metre-live-layout[split-mode="dock"][sidebar-open][workbench-open]').waitFor();
+        await page.locator("metre-topbar").getByRole("button", { name: "在跑 3" }).waitFor();
+        const clipped = await page.locator("metre-topbar").evaluate((bar) => {
+          const box = bar.getBoundingClientRect();
+          return Array.from(bar.shadowRoot.querySelectorAll("button"))
+            .filter((button) => {
+              const rect = button.getBoundingClientRect();
+              const hit = bar.shadowRoot.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
+              return rect.left < box.left || rect.right > box.right || !button.contains(hit);
+            })
+            .map((button) => button.ariaLabel || button.textContent.trim());
+        });
+        if (clipped.length > 0) {
+          errors.push({ tag, kind: "assert", message: "offscreen topbar buttons: " + clipped.join(", ") });
+        }
+      }
       await shot(page, "topbar-classic");
       await classic.click();
       await expectClassicNavigation(page, classicHits, tag, "topbar 切回经典版");

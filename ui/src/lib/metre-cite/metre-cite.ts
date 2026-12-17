@@ -9,9 +9,8 @@
  * Zero DOM, zero globals: no `document`/`window` access, no mutation of
  * citation anchors or chip elements, no hover/click/paint wiring, no
  * open-in-browser dispatch. The `.pinkie-cite`/`.pk-mcite-row` DOM
- * painting, the hover card, and `openUrl()` all stay in the injection --
- * see this module's index.ts barrel for the legacy global name -> new API
- * mapping used in the migration report.
+ * painting, the hover card, and `openUrl()` live in metre-cite-controller.ts;
+ * metre-cite-boot.ts publishes them as `window.Pinkie.metreCite`.
  */
 
 /** The minimal shape this module reads off one chat-history entry. */
@@ -150,19 +149,23 @@ export function parseResult(item: HistoryItem): Source[] {
  * non-internal user message), then forward across that turn's
  * `web_search`/`web_fetch`/`pinkie_search` tool results, merging links by
  * URL (first title/snippet wins). Capped at {@link MAX} sources.
+ *
+ * When no such user message exists (a paged history that starts mid-turn),
+ * the walk runs from the top of `history`, as the legacy injection does.
+ * `parse` lets a caller memoize {@link parseResult} per history entry (the
+ * injection keeps a WeakMap, because streaming repaints every frame).
  */
-export function sourcesFor(history: readonly HistoryItem[], index: number): Source[] {
+export function sourcesFor(
+  history: readonly HistoryItem[],
+  index: number,
+  parse: (item: HistoryItem) => readonly Source[] = parseResult,
+): Source[] {
   let start = index;
-  let foundTurnStart = false;
   for (; start > 0; start--) {
     const item = history[start - 1];
     if (item?.role === "user" && textOf(item).trim() && !INTERNAL.test(textOf(item))) {
-      foundTurnStart = true;
       break;
     }
-  }
-  if (!foundTurnStart) {
-    return [];
   }
   const sources: Source[] = [];
   for (let i = start; i <= index; i++) {
@@ -175,7 +178,7 @@ export function sourcesFor(history: readonly HistoryItem[], index: number): Sour
     ) {
       continue;
     }
-    for (const source of parseResult(item)) {
+    for (const source of parse(item)) {
       const old = sources.find((entry) => entry.url === source.url);
       if (old) {
         old.title ||= source.title;

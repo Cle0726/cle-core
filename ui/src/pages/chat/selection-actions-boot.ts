@@ -13,6 +13,9 @@ import {
   type SelectionActionsController,
 } from "./selection-actions-controller.ts";
 
+// The legacy injection's registry name (read only here; see selection-actions-toolbar.ts).
+const LEGACY_BRIDGE = "__pinkieSelectionActions";
+
 export type SelectionActionsBootOptions = {
   /** Override the legacy-presence check (tests / explicit cutover). */
   legacyActive?: () => boolean;
@@ -52,8 +55,14 @@ export function installSelectionActions(
     (typeof target.dispatchEvent === "function"
       ? (event: Event) => (target.dispatchEvent as (event: Event) => void)(event)
       : undefined);
+  // Decide legacy ownership once, at install: the native toolbar later
+  // publishes the same `__pinkieSelectionActions` name as its compat bridge,
+  // which a live check would mistake for the legacy injection.
+  const legacyValue = target[LEGACY_BRIDGE];
+  const legacyAtInstall =
+    Object.hasOwn(target, LEGACY_BRIDGE) && legacyValue !== undefined && legacyValue !== null;
   const controller = createSelectionActionsController({
-    legacyActive: options.legacyActive,
+    legacyActive: options.legacyActive ?? (() => legacyAtInstall),
     onReady: dispatch ? (event) => dispatch(event) : undefined,
   });
   Object.defineProperty(pinkie, "selectionActions", {

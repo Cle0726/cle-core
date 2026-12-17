@@ -31,7 +31,7 @@ export type BoardVoiceView = {
   requestAt: number | null;
   /** 最近一次有动静的事件时间（总谱「N 没有动静」只用它，不看账本）。 */
   lastActiveAt: number | null;
-  /** 正在做的事：最近一次工具调用的名字；声部结束、失败或等人后清空。 */
+  /** 正在做的事：最近启动且尚未返回的工具；声部结束、失败或等人后清空。 */
   doingText: string | null;
   /** 声部失败的一句原因（只来自事件，声部行直接显示，不再进基建错误列表）。 */
   failReason: string | null;
@@ -176,7 +176,7 @@ type VoiceAccumulator = {
   endedAt: number | null;
   requestAt: number | null;
   lastActiveAt: number | null;
-  doingText: string | null;
+  activeTools: Map<string, { name: string; count: number }>;
   failReason: string | null;
   usage: UsageAccumulator;
 };
@@ -677,6 +677,54 @@ function toolNameOf(payload: UnknownRecord): string | null {
   return deepString(payload, ["tool", "toolName", "tool_name", "name"], 1);
 }
 
+// The gateway sends starts, progress and results as tool_call with the phase inside data.
+function toolActivityOf(threadId: string, kind: string, payload: UnknownRecord) {
+  if (!kind.endsWith("toolcall") && !kind.endsWith("toolresult")) {
+    return null;
+  }
+  const frame = payload.stream === "tool" && isRecord(payload.data) ? payload.data : payload;
+  const result = kind.endsWith("toolresult") || frame.phase === "result";
+  const name = toolNameOf(payload);
+  const callId = stringOf(frame, ["toolCallId", "tool_call_id"]);
+  const key = JSON.stringify([
+    threadId,
+    readString(payload.runId),
+    callId,
+    callId === null ? name : null,
+  ]);
+  return {
+    key,
+    name,
+    result,
+    identified: callId !== null,
+    started: frame.phase === "start",
+    update: !result && frame.phase === "update",
+  };
+}
+
+function applyToolActivity(
+  voice: VoiceAccumulator,
+  tool: NonNullable<ReturnType<typeof toolActivityOf>>,
+) {
+  const active = voice.activeTools.get(tool.key);
+  if (tool.result) {
+    if (active && active.count > 1) {
+      active.count--;
+    } else {
+      voice.activeTools.delete(tool.key);
+    }
+  } else if (tool.name !== null) {
+    // Without an ID, counted starts with the same name each require a result.
+    // Legacy name-only events still reorder the visible label without adding starts.
+    if (!tool.identified) {
+      voice.activeTools.delete(tool.key);
+    }
+    const count =
+      !tool.identified && tool.started ? (active?.count ?? 0) + 1 : (active?.count ?? 1);
+    voice.activeTools.set(tool.key, { name: tool.name, count });
+  }
+}
+
 function isWriteTool(name: string | null): boolean {
   const normalized = normalForMatch(name);
   if (!normalized) {
@@ -1122,6 +1170,8 @@ export function projectMetreBoardFromEvents(
   }
 
   const voices = new Map<string, VoiceAccumulator>();
+  // Only observed terminal calls in this replay; an earlier start can already be out of the window.
+  const settledToolCalls = new Set<string>();
   const planUpdates: ThreadEventEnvelope[] = [];
   const measures: BoardMeasureView[] = [];
   const changes: BoardFileChangeView[] = [];
@@ -1148,7 +1198,7 @@ export function projectMetreBoardFromEvents(
       endedAt: null,
       requestAt: null,
       lastActiveAt: null,
-      doingText: null,
+      activeTools: new Map(),
       failReason: null,
       usage: emptyUsage(),
     };
@@ -1160,6 +1210,15 @@ export function projectMetreBoardFromEvents(
     const kind = normalizedKind(event.kind);
     const payload = payloadOf(event);
     const infra = isInfraErrorEvent(event);
+    const tool = toolActivityOf(event.threadId, kind, payload);
+    if (tool?.identified) {
+      if (tool.result) {
+        // Includes filtered infra results, even if no visible voice has been created yet.
+        settledToolCalls.add(tool.key);
+      } else if (tool.started && !infra) {
+        settledToolCalls.delete(tool.key);
+      }
+    }
 
     if (usageKind(kind) && !infra) {
       const part = usageFromPayload(payload);
@@ -1196,6 +1255,11 @@ export function projectMetreBoardFromEvents(
     }
 
     if (infra) {
+      // A filtered result can still settle a known call, without creating or failing a voice.
+      const existing = voices.get(event.threadId);
+      if (existing && tool?.result) {
+        applyToolActivity(existing, tool);
+      }
       // 基建错误单独成列：不进声部错误、不改声部记号、不算用量。
       if (
         /error|fail|disconnect|offline|lost|reset|timeout/.test(kind) ||
@@ -1327,8 +1391,9 @@ export function projectMetreBoardFromEvents(
       voice.mark = higherMark(voice.mark, "fail");
       voice.failReason = errorReasonOf(payload) || voice.failReason || "出错";
     }
-    if (kind === "toolcall" || kind.endsWith("toolcall")) {
-      voice.doingText = toolNameOf(payload) ?? voice.doingText;
+    // A keyed update can recover an evicted start, but cannot revive an observed result.
+    if (tool && (!tool.update || (tool.identified && !settledToolCalls.has(tool.key)))) {
+      applyToolActivity(voice, tool);
     }
     if (isEndKind(kind)) {
       voice.mark = higherMark(voice.mark, "done");
@@ -1381,6 +1446,17 @@ export function projectMetreBoardFromEvents(
     }
   }
 
+  // 只有定型待答记录、没有线程事件时（例如打开会话前就已挂起的审批），事件循环
+  // 不会建出声部；按待答项补一个「等你」声部，否则总谱把它当成已完成/不显示。
+  const pendingViews = projectPending(events, input?.pendingRecords);
+  for (const pending of pendingViews) {
+    const voice = voiceFor(pending.threadId);
+    voice.mark = higherMark(voice.mark, "wait");
+    if (voice.requestAt === null && pending.createdAt !== null) {
+      voice.requestAt = pending.createdAt;
+    }
+  }
+
   const voiceViews: BoardVoiceView[] = [...voices.values()].map((entry) => ({
     threadId: entry.threadId,
     parentThreadId: entry.parentThreadId,
@@ -1395,7 +1471,10 @@ export function projectMetreBoardFromEvents(
     endedAt: entry.endedAt,
     requestAt: entry.requestAt,
     lastActiveAt: entry.lastActiveAt,
-    doingText: entry.mark === "run" && entry.endedAt === null ? entry.doingText : null,
+    doingText:
+      entry.mark === "run" && entry.endedAt === null
+        ? ([...entry.activeTools.values()].at(-1)?.name ?? null)
+        : null,
     failReason: entry.mark === "fail" ? entry.failReason : null,
     usage: usageSummary(entry.usage),
     stale:
@@ -1404,7 +1483,6 @@ export function projectMetreBoardFromEvents(
       now - entry.lastActiveAt > STALE_VOICE_THRESHOLD_MS,
   }));
   const staleVoiceCount = voiceViews.filter((voice) => voice.stale).length;
-  const pendingViews = projectPending(events, input?.pendingRecords);
   // 标记取最高优先级，所以已结束（endedAt 非空）的声部即使记号仍是 run 也不算在奏。
   const settled = (v: BoardVoiceView) => v.endedAt !== null && v.mark === "run";
   const counts: BoardCounts = {

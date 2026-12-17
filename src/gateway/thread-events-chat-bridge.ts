@@ -240,7 +240,17 @@ export function createChatThreadEventsBridge(
 
     if (state === "delta") {
       // Deduplicate repeated streaming deltas and ignore late deltas for already-ended runs.
-      if (existingPhase === "started" || existingPhase === "terminal") {
+      if (existingPhase === "terminal") {
+        return;
+      }
+      if (existingPhase === "started") {
+        // A later frame may supply the parent before the first approval arrives.
+        if (payload.spawnedBy !== undefined || payload.parentSessionKey !== undefined) {
+          const parent = inferParentThreadId(threadId, payload);
+          if (parent) {
+            ensureThreadRegistered(subsystem, threadId, parent);
+          }
+        }
         return;
       }
       const parentThreadId = inferParentThreadId(threadId, payload);

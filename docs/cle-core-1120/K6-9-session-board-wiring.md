@@ -23,3 +23,9 @@
 ## super-pinkie 侧（升 `core-manifest.json` 的同一个 PR）
 
 删 `ui/injections/laolao-session-board.js`、`laolao-session-board-data.js`、`laolao-session-board.css`、`laolao-metre-session-board.css`，以及 `laolao-head.fragment.html` 第 131–134 行，再重采基线。
+
+> **2026-12-14 静态补记**：上文保留 [#405 · `ba2f9911`](https://github.com/Cle0726/cle-core/commit/ba2f9911e6ee873e1a97f387800ffe244aefa30d) 的原记录。[#805 的四图人工复核](https://github.com/Cle0726/super-pinkie/issues/805#issuecomment-7529815053) 引用[手动任务 48147641825](https://github.com/Cle0726/cle-core/actions/runs/48147641825/job/147770917837)，其 `head_sha` 为 [`f6486788`](https://github.com/Cle0726/cle-core/commit/f648678830eff00f89bf24c03a354bf968b7ea5d)。该提交树里已有 `ui/src/pages/chat/session-board-data-boot.ts`，尚无 `ui/src/boot/746-session-board-data.ts`。
+>
+> 沿 #724 的第一父链看，[`5a3441f9`](https://github.com/Cle0726/cle-core/commit/5a3441f952b57cbf34fe0c6d67ec6797055e7907) 的第一父是上面的 `f6486788`；`5a3441f9` 与其后的 [末头 `d483cd59`](https://github.com/Cle0726/cle-core/commit/d483cd5979733bc5692469ad014e5c3bc72b73c7) 均含该编号入口。末头对应的 [PR 任务 48223526109](https://github.com/Cle0726/cle-core/actions/runs/48223526109/job/148032526997) 中，`Capture` 和上传步骤成功。未查阅截图，不能凭 `head_sha` 断定实际检出的版本，也不能沿用旧四图的人工结论。
+>
+> 末头经列车内提交 [`7fbb9394`](https://github.com/Cle0726/cle-core/commit/7fbb939415e37ddbc0ad8776923c04c30bb4f488) 随 [#758 · `f44bb187`](https://github.com/Cle0726/cle-core/commit/f44bb1876cd834af663026ba9ee8add91c1959b1) 合入。末头、#758 合入点和[内核 `5f2814a2`](https://github.com/Cle0726/cle-core/tree/5f2814a2f24b8ea06822824b094042c30e46328e/ui/src) 的上述两个文件逐一相同，`ui/src/boot/registry.test.ts` 则三处不同。仅核静态来源，不作验收或删除依据。

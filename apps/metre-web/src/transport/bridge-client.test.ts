@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { createExternalEngineDispatch } from "../controllers/external-engine-dispatch.js";
 
 import {
   AgentsBridgeClient,
@@ -58,6 +59,14 @@ describe("parseSessionSnapshot", () => {
 
   it("rejects an unknown provider name", () => {
     expect(parseSessionSnapshot(makeSnapshotPayload({ provider: "unknown-engine" }))).toBeNull();
+  });
+
+  it.each([undefined, null, "pending", "failed", "OPEN"])("rejects an unknown session status %s", (status) => {
+    expect(parseSessionSnapshot(makeSnapshotPayload({ status }))).toBeNull();
+  });
+
+  it.each([undefined, null, "r-1", ["r-1", 42]])("rejects an invalid pending request list %s", (pendingRequestIds) => {
+    expect(parseSessionSnapshot(makeSnapshotPayload({ pendingRequestIds }))).toBeNull();
   });
 
   it("rejects a non-object payload", () => {
@@ -207,10 +216,35 @@ describe("AgentsBridgeClient read-only operations", () => {
     expect(await client.getSession("missing")).toBeNull();
   });
 
-  it("listSessions() parses an array and drops malformed entries", async () => {
+  it.each([
+    {},
+    { session: makeSnapshotPayload({ status: "failed" }) },
+    { session: makeSnapshotPayload({ threadId: "other" }) },
+  ])("getSession() rejects an invalid or mismatched response instead of treating it as no session", async (response) => {
+    const { client } = makeClient({ request: async () => response });
+    await expect(client.getSession("t-1")).rejects.toBeInstanceOf(BridgeRequestError);
+  });
+
+  it("does not start or send an external turn when the session response is invalid", async () => {
+    const request = vi.fn(async () => ({ session: makeSnapshotPayload({ status: "failed" }) }));
+    const onError = vi.fn();
+    const dispatch = createExternalEngineDispatch({
+      rpc: { request },
+      getConnectionState: () => "connected",
+      getMenu: () => ({ engines: [], selectedEngineId: "claude", selectedModelId: null }),
+      onError,
+    });
+    await expect(dispatch.request("chat.send", { sessionKey: "t-1", message: "hi", idempotencyKey: "1" }))
+      .rejects.toBeInstanceOf(BridgeRequestError);
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(request).toHaveBeenCalledWith("agents.bridge.getSession", { threadId: "t-1" });
+    expect(onError).toHaveBeenCalledTimes(1);
+  });
+
+  it("listSessions() parses valid sessions", async () => {
     const { client, request } = makeClient({
       request: async () => ({
-        sessions: [makeSnapshotPayload({ threadId: "a" }), { threadId: "" }, makeSnapshotPayload({ threadId: "b" })],
+        sessions: [makeSnapshotPayload({ threadId: "a" }), makeSnapshotPayload({ threadId: "b" })],
       }),
     });
     const sessions = await client.listSessions();
@@ -218,9 +252,32 @@ describe("AgentsBridgeClient read-only operations", () => {
     expect(request).toHaveBeenCalledWith("agents.bridge.listSessions");
   });
 
-  it("listSessions() returns an empty array for a malformed payload", async () => {
-    const { client } = makeClient({ request: async () => ({}) });
-    expect(await client.listSessions()).toEqual([]);
+  it.each([{}, { sessions: [makeSnapshotPayload(), { threadId: "" }] }])(
+    "listSessions() rejects malformed lists instead of silently hiding sessions", async (response) => {
+      const { client } = makeClient({ request: async () => response });
+      await expect(client.listSessions()).rejects.toBeInstanceOf(BridgeRequestError);
+    },
+  );
+
+  it("does not route an approval to the wrong backend when the session list is malformed", async () => {
+    const request = vi.fn(async () => ({ sessions: [makeSnapshotPayload({ status: "failed", pendingRequestIds: ["r-1"] })] }));
+    const dispatch = createExternalEngineDispatch({
+      rpc: { request }, getConnectionState: () => "connected", getMenu: () => null, onError: vi.fn(),
+    });
+    await expect(dispatch.request("thread.pending.resolve", { threadId: "t-1", requestId: "r-1", resolution: { decision: "approve" } }))
+      .rejects.toBeInstanceOf(BridgeRequestError);
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(request).toHaveBeenCalledWith("agents.bridge.listSessions");
+  });
+
+  it("does not route an approval when a session hides its pending requests", async () => {
+    const request = vi.fn(async () => ({ sessions: [makeSnapshotPayload({ pendingRequestIds: "r-1" })] }));
+    const dispatch = createExternalEngineDispatch({
+      rpc: { request }, getConnectionState: () => "connected", getMenu: () => null, onError: vi.fn(),
+    });
+    await expect(dispatch.request("thread.pending.resolve", { threadId: "t-1", requestId: "r-1", resolution: { decision: "approve" } }))
+      .rejects.toBeInstanceOf(BridgeRequestError);
+    expect(request).toHaveBeenCalledTimes(1);
   });
 
   it("propagates a transport rejection as a BridgeRequestError", async () => {

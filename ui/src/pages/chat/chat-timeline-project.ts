@@ -93,6 +93,7 @@ export function projectTimelineTurn(
   maxRows: number,
   isLatestTurn = false,
   followedByUser = false,
+  sessionKey?: string,
 ): TimelineItem[] {
   if (!entries.length) {
     return [];
@@ -233,10 +234,10 @@ export function projectTimelineTurn(
       entries[0]?.messages?.[0]?.key ||
       "turn",
   );
-  const processKey = pinkieProcessTurnKey(head || entries[0], ownerKey);
-  const processPriorKey = pinkieProcessTurnKey(head || entries[0], ownerKey, true);
+  const processKey = pinkieProcessTurnKey(head || entries[0], ownerKey, false, sessionKey);
+  const processPriorKey = pinkieProcessTurnKey(head || entries[0], ownerKey, true, sessionKey);
   // Metre is not a Pinkie room: its process card carries no Pinkie name.
-  const metreSession = routedSessionKey().startsWith("agent:metre:");
+  const metreSession = (sessionKey ?? routedSessionKey()).startsWith("agent:metre:");
   const historyThinking = historySegments.map((segment) => segment.text).join("\n\n");
   const toolAnchors: Record<string, number> = {};
   steps.forEach((row, index) => {
@@ -258,7 +259,7 @@ export function projectTimelineTurn(
   for (const char of JSON.stringify([historySegments, toolAnchors])) {
     historyVersion = Math.imul(historyVersion ^ char.charCodeAt(0), 16777619) >>> 0;
   }
-  const live = isLatestTurn && (liveItems || pinkieRunIsActive());
+  const live = isLatestTurn && (liveItems || pinkieRunIsActive(sessionKey));
   // The live turn always gets its card, so thinking has a place before the
   // first step. A finished plain answer keeps one only when the page recorded
   // its thinking.
@@ -271,7 +272,7 @@ export function projectTimelineTurn(
       (keep.has(processKey) ||
         keep.has(processPriorKey) ||
         keep.has(legacyKey) ||
-        keep.has(pinkieProcessTurnKey(undefined, legacyOwner))),
+        keep.has(pinkieProcessTurnKey(undefined, legacyOwner, false, sessionKey))),
     ) || savedThinkingMatches([processKey, processPriorKey]);
   if (!steps.length && !live && !kept && !historyThinking) {
     return [...(head ? [head] : []), ...tail];
@@ -460,6 +461,7 @@ export function pinkieBuildTimeline(
   getToolCalls: TimelineToolParser = () => [],
   maxRows = MAX_TIMELINE_ROWS,
   options?: unknown,
+  sessionKey?: string,
 ): TimelineItem[] {
   const pageIsLive = !options || !pinkieLegacyHistoryView(options).browsing;
   const pagePresentation = (timeline: TimelineItem[]) =>
@@ -545,11 +547,23 @@ export function pinkieBuildTimeline(
     // selected session's backend run state still tells us whether this orphan
     // chunk is live. Earlier chunks separated by compaction remain historical.
     return pagePresentation(
-      projectOrphanEntries(safeEntries, getToolCalls, maxRows, pageIsLive && pinkieRunIsActive()),
+      projectOrphanEntries(
+        safeEntries,
+        getToolCalls,
+        maxRows,
+        pageIsLive && pinkieRunIsActive(sessionKey),
+        sessionKey,
+      ),
     );
   }
 
-  const timeline = projectOrphanEntries(safeEntries.slice(0, turnStarts[0]), getToolCalls, maxRows);
+  const timeline = projectOrphanEntries(
+    safeEntries.slice(0, turnStarts[0]),
+    getToolCalls,
+    maxRows,
+    false,
+    sessionKey,
+  );
   for (let turnIndex = 0; turnIndex < turnStarts.length; turnIndex += 1) {
     const start = turnStarts[turnIndex];
     const end = turnStarts[turnIndex + 1] ?? safeEntries.length;
@@ -560,7 +574,8 @@ export function pinkieBuildTimeline(
           safeEntries.slice(start + 1, end),
           getToolCalls,
           maxRows,
-          pageIsLive && latest && pinkieRunIsActive(),
+          pageIsLive && latest && pinkieRunIsActive(sessionKey),
+          sessionKey,
         ),
       );
       continue;
@@ -574,6 +589,7 @@ export function pinkieBuildTimeline(
         !latest &&
           isRealUserGroup(safeEntries[turnStarts[turnIndex + 1]]) &&
           !failedHeads.has(lastEntryKey(safeEntries[start])),
+        sessionKey,
       ),
     );
   }
@@ -641,6 +657,7 @@ export function projectOrphanEntries(
   getToolCalls: TimelineToolParser,
   maxRows: number,
   latestChunkIsLive = false,
+  sessionKey?: string,
 ): TimelineItem[] {
   if (!entries.length) {
     return [];
@@ -650,13 +667,13 @@ export function projectOrphanEntries(
   // narration visible on both sides of the divider rather than folding the
   // prefix as if it were already finished.
   if (latestChunkIsLive) {
-    return projectTimelineTurn(entries, getToolCalls, maxRows, true);
+    return projectTimelineTurn(entries, getToolCalls, maxRows, true, false, sessionKey);
   }
   const output: TimelineItem[] = [];
   let chunk: TimelineItem[] = [];
   const flush = () => {
     if (chunk.length) {
-      output.push(...projectTimelineTurn(chunk, getToolCalls, maxRows));
+      output.push(...projectTimelineTurn(chunk, getToolCalls, maxRows, false, false, sessionKey));
     }
     chunk = [];
   };

@@ -111,7 +111,7 @@ export function markOfVoice(row: SessionRow, hasError: boolean, hasPending: bool
   if (hasError) {
     return "fail";
   }
-  return row.hasActiveRun === true ? "run" : "done";
+  return row.hasActiveRun === true || (row.activeRunIds?.length ?? 0) > 0 ? "run" : "done";
 }
 
 /** 谁在做：one row per voice (child session), each with exactly one status mark. */

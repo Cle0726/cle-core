@@ -18,6 +18,8 @@
 | 收起侧栏的滑出/把手/感应区                                                      | **不迁**（归 kx2 autohide）                             | —                                                                |
 | `grid-template-columns` 布局改写                                                | **不迁**（归 kx7 side-layout）                          | —                                                                |
 
+> 后续补记：上表保留 #155 的分工。#727 将经典聊天的 [238px 侧栏列宽](https://github.com/Cle0726/cle-core/blob/6c66f89aca68606c86d2ced0e1b21229ebe78974/ui/src/styles/sidebar-surface.css#L107-L120) 列为 [`sidebar-surface` 的原生规则](https://github.com/Cle0726/cle-core/blob/6c66f89aca68606c86d2ced0e1b21229ebe78974/ui/src/styles/sidebar-surface.test.ts#L100-L114)，并补了[对应断言](https://github.com/Cle0726/cle-core/blob/6c66f89aca68606c86d2ced0e1b21229ebe78974/ui/src/styles/sidebar-surface.test.ts#L236-L251)，不代表通用布局也迁到这里。该规则仅适用于视口 ≥ 1101px 的展开侧栏，排除自动隐藏、工作区分栏、停靠、浏览器工作区，以及带 `data-laolao-plain-composer` 或 `data-r2-off` 的页面。
+
 ## 约束（全部有测试守）
 
 - **无 `!important`**、**无 `light-dark()`**、**无品牌词/说明文字** —— 三条都由 `sidebar-surface.test.ts` 断言。

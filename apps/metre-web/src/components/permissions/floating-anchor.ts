@@ -189,19 +189,20 @@ export function foldChipsToFit(input: ChipFoldInput): ChipFoldResult {
       return 0;
     }
     const chips = chipWidths.slice(0, count).reduce((sum, width) => sum + width, 0);
+    // 每个可见芯片后面还有一个控件（下一个芯片、溢出键或发送键）。
     const gaps = gap * count;
     return chips + gaps;
   };
 
   // 全部芯片 + 发送键（含芯片与发送键之间的一个 gap）放得下吗？
-  const fullWidth = widthOfFirst(n) + (n > 0 ? gap : 0) + sendButtonWidth;
+  const fullWidth = widthOfFirst(n) + sendButtonWidth;
   if (fullWidth <= containerWidth) {
     return { visibleCount: n, folded: false };
   }
 
-  // 放不下：从全部收起开始，逐步多显示一个芯片，直到加上溢出键和发送键还放得下为止。
+  // 放不下：从末尾逐个收起芯片，直到加上溢出键和发送键还放得下为止。
   for (let visibleCount = n - 1; visibleCount >= 0; visibleCount--) {
-    const reserved = overflowButtonWidth + gap + sendButtonWidth + gap;
+    const reserved = overflowButtonWidth + gap + sendButtonWidth;
     const used = widthOfFirst(visibleCount) + reserved;
     if (used <= containerWidth) {
       return { visibleCount, folded: visibleCount < n };

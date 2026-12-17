@@ -9,6 +9,7 @@
 
 import { LitElement, css, html, nothing, type TemplateResult } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
+import { keyed } from "lit/directives/keyed.js";
 import type { ApprovalActionResult, ApprovalController } from "./approval-controller.ts";
 import type { ApprovalQueue, ApprovalQueueItem } from "./approval-queue-store.ts";
 import type { AskAnswerDetail } from "./metre-ask-card.ts";
@@ -82,6 +83,22 @@ export function formatApprovalPayload(payload: unknown): string {
   } catch {
     return "";
   }
+}
+
+// The gateway's native exec bridge marks the queued request and carries its
+// redacted command text. Match the request identity and use only that same
+// display field as the primary card, never the raw-payload fallbacks.
+function queuedNativeCommandPreview(item: ApprovalQueueItem): string {
+  const payload = item.payload;
+  if (item.source !== "exec_approval" || !payload || typeof payload !== "object") {
+    return "";
+  }
+  const record = payload as Record<string, unknown>;
+  return record.approvalKind === "exec" &&
+    record.approvalId === item.id &&
+    typeof record.command === "string"
+    ? record.command.trim()
+    : "";
 }
 
 /**
@@ -178,6 +195,9 @@ export class MetreApprovalModal extends LitElement {
       font-size: 12px;
       color: var(--metre-danger);
     }
+    .approval-card__reason::placeholder {
+      color: var(--metre-muted);
+    }
     .approval-card__reason {
       width: 100%;
       box-sizing: border-box;
@@ -244,10 +264,20 @@ export class MetreApprovalModal extends LitElement {
       padding: 6px 10px;
     }
     .approval-queue-row__label {
+      min-width: 0;
+      color: var(--metre-muted);
+    }
+    .approval-queue-row__source {
+      display: block;
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
-      color: var(--metre-muted);
+    }
+    .approval-queue-row__command {
+      display: block;
+      color: var(--metre-text);
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
     }
     .approval-queue-row__actions {
       display: flex;
@@ -298,7 +328,11 @@ export class MetreApprovalModal extends LitElement {
     const error = this.errorByRequestId[item.id];
     const askPayload = item.source === "user_question" ? asAskUserPayload(item.payload) : null;
     if (askPayload) {
-      return this.renderAskCard(item, askPayload, busy, error);
+      // Free text belongs to this request, not to the primary slot in the queue.
+      return html`${keyed(
+        JSON.stringify([item.threadId, item.id]),
+        this.renderAskCard(item, askPayload, busy, error),
+      )}`;
     }
     const body = formatApprovalPayload(item.payload);
     return html`
@@ -338,10 +372,7 @@ export class MetreApprovalModal extends LitElement {
                   type="button"
                   class="approval-btn"
                   ?disabled=${busy}
-                  @click=${() => {
-                    this.reasonOpen = false;
-                    this.reasonDraft = "";
-                  }}
+                  @click=${() => this.setReasonEditorOpen(item, false)}
                 >
                   取消
                 </button>
@@ -351,9 +382,7 @@ export class MetreApprovalModal extends LitElement {
                   type="button"
                   class="approval-btn approval-btn--danger"
                   ?disabled=${busy}
-                  @click=${() => {
-                    this.reasonOpen = true;
-                  }}
+                  @click=${() => this.setReasonEditorOpen(item, true)}
                 >
                   拒绝
                 </button>
@@ -381,6 +410,29 @@ export class MetreApprovalModal extends LitElement {
         </div>
       </div>
     `;
+  }
+
+  private async setReasonEditorOpen(item: ApprovalQueueItem, open: boolean): Promise<void> {
+    this.reasonOpen = open;
+    if (!open) {
+      this.reasonDraft = "";
+    }
+    // The clicked button leaves the DOM. Transfer focus only for this interaction,
+    // not on every render or after another request has taken the primary slot.
+    await this.updateComplete;
+    const primary = this.queue.primary;
+    if (
+      !this.isConnected ||
+      this.reasonOpen !== open ||
+      primary?.id !== item.id ||
+      primary.threadId !== item.threadId
+    ) {
+      return;
+    }
+    const selector = open
+      ? ".approval-card__reason"
+      : ".approval-card__actions .approval-btn--danger";
+    this.renderRoot.querySelector<HTMLElement>(selector)?.focus();
   }
 
   private renderAskCard(
@@ -447,17 +499,25 @@ export class MetreApprovalModal extends LitElement {
   private renderQueuedList(items: readonly ApprovalQueueItem[]): TemplateResult {
     return html`
       <div class="approval-queue-rest" role="list" aria-label="排队中的审批">
-        ${items.map((item) => {
+        ${items.map((item, index) => {
           const busy = this.busyRequestId === item.id;
+          const command = queuedNativeCommandPreview(item);
+          const descriptionId = command ? `queued-approval-command-${index}` : nothing;
           return html`
             <div class="approval-queue-row" role="listitem">
               <span class="approval-queue-row__label">
-                ${sourceLabel(item.source)}${item.isDescendant ? `（子会话）` : ""}
+                <span class="approval-queue-row__source">
+                  ${sourceLabel(item.source)}${item.isDescendant ? `（子会话）` : ""}
+                </span>
+                ${command
+                  ? html`<code class="approval-queue-row__command" id=${descriptionId}>${command}</code>`
+                  : nothing}
               </span>
               <span class="approval-queue-row__actions">
                 <button
                   type="button"
                   class="approval-btn approval-btn--compact"
+                  aria-describedby=${descriptionId}
                   ?disabled=${busy}
                   @click=${() => this.runAction(item, "cancel")}
                 >
@@ -466,6 +526,7 @@ export class MetreApprovalModal extends LitElement {
                 <button
                   type="button"
                   class="approval-btn approval-btn--primary approval-btn--compact"
+                  aria-describedby=${descriptionId}
                   ?disabled=${busy}
                   @click=${() => this.runAction(item, "resolve")}
                 >

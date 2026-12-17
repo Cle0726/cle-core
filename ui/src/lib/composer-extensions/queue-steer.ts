@@ -93,6 +93,52 @@ export interface QueueSteerControllerOptions {
   onQueueRecovery?: QueueRecoveryBridge;
   /** Bridges a chat-pane repaint/refresh (K6-1 contract). */
   onRefreshCurrentChat?: (pane: ChatPane) => void;
+  /**
+   * When false, `setFollowUpMode` / `syncQueueControls` keep the follow-up
+   * state but never create the toggle or touch pane classes/datasets: a native
+   * renderer draws them from `resolveFollowUpMode` instead. Defaults to true.
+   */
+  renderDomControls?: boolean;
+}
+
+/** Legacy `laolao-queue-steer.js` queue-row status label. */
+export function queueRowLabel(item: Pick<ChatQueueItem, "kind" | "sendState">): string {
+  if (item.kind === "steered") {
+    return "确认追加中";
+  }
+  if (item.sendState === "unconfirmed") {
+    return "送达待确认";
+  }
+  return item.sendState === "failed" ? "发送失败" : "结束后发送";
+}
+
+export interface FollowUpToggleCopy {
+  label: string;
+  ariaLabel: string;
+  title: string;
+  pressed: boolean;
+}
+
+/**
+ * Follow-up toggle copy (label, aria-label, title) for a mode, verbatim from
+ * the legacy injection: the button says「结束后发」while the queue row and
+ * toasts say「结束后发送」. K6 is a faithful port; unifying the wording is a
+ * separate ticket (#468 re-review ruling).
+ */
+export function followUpToggleCopy(mode: FollowUpMode): FollowUpToggleCopy {
+  return mode === "queue"
+    ? {
+        label: "结束后发",
+        ariaLabel: "当前：结束后发（点击切换为立即追加）",
+        title: "当前发送方式：本轮结束后发。点此切换为立即追加。",
+        pressed: true,
+      }
+    : {
+        label: "立即追加",
+        ariaLabel: "当前：立即追加（点击切换为结束后发）",
+        title: "当前发送方式：立即追加。输入后按 Enter 或点发送；点此切换为结束后发。",
+        pressed: false,
+      };
 }
 
 interface PendingSteerTicket {
@@ -143,6 +189,7 @@ export class QueueSteerController {
   private readonly notify: (message: string) => void;
   private readonly recoveryBridge: QueueRecoveryBridge | undefined;
   private readonly refreshCurrentChat: ((pane: ChatPane) => void) | undefined;
+  private readonly renderDomControls: boolean;
 
   private readonly steeringByPane = new WeakMap<ChatPane, Map<string, Promise<SteerOutcome>>>();
   private readonly pendingByPane = new WeakMap<ChatPane, PendingSteerTicket[]>();
@@ -156,6 +203,7 @@ export class QueueSteerController {
     this.notify = options.notify ?? (() => {});
     this.recoveryBridge = options.onQueueRecovery;
     this.refreshCurrentChat = options.onRefreshCurrentChat;
+    this.renderDomControls = options.renderDomControls ?? true;
   }
 
   /** Resolves the chat pane an Enter/click event was dispatched within. */
@@ -675,7 +723,8 @@ export class QueueSteerController {
     return index >= 0 && index < visible.length ? (visible[index]?.id ?? null) : null;
   }
 
-  private isIncludedModePane(pane: ChatPane | null): boolean {
+  /** True when the pane's session is offered the steer/queue follow-up toggle. */
+  isIncludedModePane(pane: ChatPane | null): boolean {
     const key = String(pane?.state?.sessionKey ?? "");
     if (key) {
       return QueueSteerController.supportedQueueSession(key);
@@ -691,9 +740,14 @@ export class QueueSteerController {
       : "steer";
   }
 
-  private syncPaneFollowUpControls(pane: ChatPane): void {
-    if (!this.isIncludedModePane(pane)) {
-      return;
+  /**
+   * The pane's effective follow-up mode, after the legacy reset rules: a
+   * "queue" choice is dropped once the session changes or the run ends. Pure
+   * state — never touches the DOM, so a native renderer can call it per render.
+   */
+  resolveFollowUpMode(pane: ChatPane | null): FollowUpMode {
+    if (!pane) {
+      return "steer";
     }
     const busy = this.paneBusy(pane);
     const entry = this.followUpModeByPane.get(pane);
@@ -703,7 +757,18 @@ export class QueueSteerController {
     if (!busy && this.followUpModeByPane.has(pane)) {
       this.followUpModeByPane.delete(pane);
     }
-    const mode: FollowUpMode = busy ? this.getFollowUpMode(pane) : "steer";
+    return busy ? this.getFollowUpMode(pane) : "steer";
+  }
+
+  private syncPaneFollowUpControls(pane: ChatPane): void {
+    if (!this.isIncludedModePane(pane)) {
+      return;
+    }
+    const mode = this.resolveFollowUpMode(pane);
+    if (!this.renderDomControls) {
+      return;
+    }
+    const busy = this.paneBusy(pane);
     if (pane.dataset.pinkieFollowupMode !== mode) {
       pane.dataset.pinkieFollowupMode = mode;
     }
@@ -723,21 +788,12 @@ export class QueueSteerController {
         actions.append(toggle);
       }
       if (toggle && toggle.dataset.pinkieFollowupMode !== mode) {
+        const copy = followUpToggleCopy(mode);
         toggle.dataset.pinkieFollowupMode = mode;
-        toggle.dataset.pinkieFollowupLabel = mode === "queue" ? "结束后发" : "立即追加";
-        toggle.setAttribute("aria-pressed", mode === "queue" ? "true" : "false");
-        toggle.setAttribute(
-          "aria-label",
-          mode === "queue"
-            ? "当前：结束后发（点击切换为立即追加）"
-            : "当前：立即追加（点击切换为结束后发）",
-        );
-        toggle.setAttribute(
-          "title",
-          mode === "queue"
-            ? "当前发送方式：本轮结束后发。点此切换为立即追加。"
-            : "当前发送方式：立即追加。输入后按 Enter 或点发送；点此切换为结束后发。",
-        );
+        toggle.dataset.pinkieFollowupLabel = copy.label;
+        toggle.setAttribute("aria-pressed", copy.pressed ? "true" : "false");
+        toggle.setAttribute("aria-label", copy.ariaLabel);
+        toggle.setAttribute("title", copy.title);
       }
     }
 
@@ -858,6 +914,9 @@ export class QueueSteerController {
     for (const pane of panes) {
       void this.pruneDelivered(pane);
       this.syncPaneFollowUpControls(pane);
+      if (!this.renderDomControls) {
+        continue;
+      }
       const visible = this.visibleQueueFor(pane);
       const rows = pane.querySelectorAll(".chat-queue__item");
       rows.forEach((row, index) => {
@@ -872,14 +931,7 @@ export class QueueSteerController {
           return;
         }
         el.dataset.pinkieQueueId = item.id;
-        el.dataset.pinkieQueueLabel =
-          item.kind === "steered"
-            ? "确认追加中"
-            : item.sendState === "unconfirmed"
-              ? "送达待确认"
-              : item.sendState === "failed"
-                ? "发送失败"
-                : "结束后发送";
+        el.dataset.pinkieQueueLabel = queueRowLabel(item);
         el.querySelector(".chat-queue__pinkie-defer")?.remove();
       });
     }

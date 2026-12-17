@@ -221,7 +221,9 @@ function el<K extends keyof HTMLElementTagNameMap>(
 }
 
 function activePane(): ChatPaneElement | null {
-  const panes = Array.from(document.querySelectorAll("openclaw-chat-pane")) as ChatPaneElement[];
+  const panes = Array.from(
+    document.querySelectorAll("openclaw-chat-pane"),
+  ) as unknown as ChatPaneElement[];
   const active = panes.find((p) => p.active === true);
   return active || panes[0] || null;
 }
@@ -366,7 +368,6 @@ function paintTotal(history: unknown): void {
   if (!chip) {
     chip = el("button", "pk-chat-usage-total");
     chip.type = "button";
-    chip.setAttribute("aria-label", "本会话用量，点开用量页看明细");
     chip.addEventListener("click", openUsagePage);
     meta.prepend(chip);
   }
@@ -375,6 +376,10 @@ function paintTotal(history: unknown): void {
   }
   if (chip.textContent !== line) {
     chip.textContent = line;
+  }
+  const label = `${line}，点开用量页看明细`;
+  if (chip.getAttribute("aria-label") !== label) {
+    chip.setAttribute("aria-label", label);
   }
 }
 

@@ -15,6 +15,7 @@
 
 import { LitElement, css, html, nothing, type TemplateResult } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
+import { isImeEvent } from "../../a11y/shortcut-router.js";
 import type { MetreLockController, MetreLockStatus, MetreUnlockCode } from "./metre-lock-controller.ts";
 
 function formatWaitLabel(ms: number): string {
@@ -83,7 +84,8 @@ export class MetreLockGate extends LitElement {
     .lock-gate__dialog {
       width: min(400px, 100%);
       box-sizing: border-box;
-      border: 1px solid var(--metre-line);
+      /* --metre-line is ~1.2:1 on --metre-bg; line-strong keeps the card edge >= 3:1 day and night. */
+      border: 1px solid var(--metre-line-strong);
       border-radius: 16px;
       background: var(--metre-card);
       color: var(--metre-text);
@@ -98,12 +100,6 @@ export class MetreLockGate extends LitElement {
       font-weight: 600;
       margin: 0;
     }
-    .lock-gate__desc {
-      font-size: 12px;
-      color: var(--metre-muted);
-      margin: 0;
-      line-height: 1.55;
-    }
     .lock-gate__input {
       box-sizing: border-box;
       width: 100%;
@@ -113,6 +109,9 @@ export class MetreLockGate extends LitElement {
       color: var(--metre-text);
       padding: 10px 12px;
       font: inherit;
+    }
+    .lock-gate__input::placeholder {
+      color: var(--metre-muted);
     }
     .lock-gate__input:disabled {
       opacity: 0.6;
@@ -217,7 +216,7 @@ export class MetreLockGate extends LitElement {
           }
         }}
         @keydown=${(event: KeyboardEvent) => {
-          if (event.key === "Escape") {
+          if (event.key === "Escape" && !event.defaultPrevented && !isImeEvent(event)) {
             event.preventDefault();
             event.stopPropagation();
             this.requestCancel();
@@ -231,7 +230,6 @@ export class MetreLockGate extends LitElement {
           aria-labelledby="metre-lock-gate-title"
         >
           <p class="lock-gate__title" id="metre-lock-gate-title">输入开发者密码解锁 Metre</p>
-          <p class="lock-gate__desc">正式版里 Metre 默认锁定。输入开发者密码后，这台电脑会记住解锁状态。</p>
           <form
             @submit=${(event: Event) => {
               event.preventDefault();

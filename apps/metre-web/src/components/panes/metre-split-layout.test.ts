@@ -133,6 +133,22 @@ describe("metre-split-layout", () => {
     expect(el.panelOpen).toBe(true);
   });
 
+  it.each([1440, SPLIT_BREAKPOINT - 1])("respects inner Escape handling at %i px", async (room) => {
+    const { el } = await mountLayout(room, true);
+    const panel = el.querySelector('[slot="panel"]')!;
+    let closed = 0;
+    el.addEventListener(MetrePanelCloseEvent.type, () => { closed += 1; });
+    const init = { key: "Escape", bubbles: true, composed: true, cancelable: true };
+    panel.dispatchEvent(new KeyboardEvent("keydown", { ...init, isComposing: true }));
+    panel.dispatchEvent(new KeyboardEvent("keydown", { ...init, keyCode: 229 }));
+    const handled = new KeyboardEvent("keydown", init);
+    handled.preventDefault();
+    panel.dispatchEvent(handled);
+    expect(closed).toBe(0);
+    panel.dispatchEvent(new KeyboardEvent("keydown", init));
+    expect(closed).toBe(1);
+  });
+
   it("dispatches metre-panel-close on Escape while the overlay panel has focus", async () => {
     const { el } = await mountLayout(SPLIT_BREAKPOINT - 1, true);
     const panel = el.shadowRoot!.querySelector(".panel-overlay") as HTMLElement;

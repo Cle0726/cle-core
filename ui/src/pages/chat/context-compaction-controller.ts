@@ -226,8 +226,12 @@ function isBridgeObject(value: unknown): value is object {
  * `laolao-context-compact.js` is present. Excludes anything this module
  * installed itself (see `ownedBridgeValues`), so a native-takeover install
  * can never be mistaken for legacy evidence on a later check.
+ *
+ * Exported so a native DOM render layer (K6-3d) can reuse the exact same
+ * coexistence guard instead of re-deriving it, mirroring chat-resume.ts's
+ * exported `defaultLegacyResumeActive`.
  */
-function defaultIsLegacyActive(): boolean {
+export function defaultIsLegacyActive(): boolean {
   const g = bridgeGlobalScope();
   const value = g["__laolaoContextCompact"];
   if (value === undefined) {
@@ -489,7 +493,7 @@ export function createContextCompactionController(
   let sessionInfo: SessionInfoLike | null = null;
   let usage: ContextCapacity | null = null;
   let fetchedAt = 0;
-  let inFlightFetch: Promise<ContextCapacity | null> | null = null;
+  let inFlightFetch: { key: string; promise: Promise<ContextCapacity | null> } | null = null;
   let busy = false;
   let followupTimer: ReturnType<typeof setTimeout> | null = null;
   let disposed = false;
@@ -580,21 +584,21 @@ export function createContextCompactionController(
     if (!force && fetchedAt && now - fetchedAt < USAGE_CACHE_TTL_MS) {
       return Promise.resolve(usage);
     }
-    if (inFlightFetch) {
-      return inFlightFetch;
+    if (inFlightFetch?.key === key) {
+      return inFlightFetch.promise;
     }
     if (!requestFn) {
       return Promise.resolve(usage);
     }
 
-    // Declared before the IIFE so the finally block can compare its own
-    // promise to inFlightFetch without TS2454 (self-reference in initializer).
-    const promise: Promise<ContextCapacity | null> = (async (): Promise<ContextCapacity | null> => {
+    // A -> B -> A may leave two fetches for A in flight. Only the latest
+    // request can update the active meter, even when their session keys match.
+    const run = async (): Promise<ContextCapacity | null> => {
       try {
         const agentId = resolveAgentIdForKey(key);
         const response = await requestFn<unknown>("sessions.list", { agentId, limit: 1000 });
-        if (disposed || usageKey !== key) {
-          return usage;
+        if (disposed || usageKey !== key || inFlightFetch?.promise !== promise) {
+          return null;
         }
         const session = findSessionRow(response, key);
         const defaults = responseDefaults(response);
@@ -614,14 +618,15 @@ export function createContextCompactionController(
         notify();
         return usage;
       } catch {
-        return usage;
-      } finally {
-        if (inFlightFetch === promise) {
-          inFlightFetch = null;
-        }
+        return !disposed && usageKey === key ? usage : null;
       }
-    })();
-    inFlightFetch = promise;
+    };
+    const promise: Promise<ContextCapacity | null> = run().finally(() => {
+      if (inFlightFetch?.promise === promise) {
+        inFlightFetch = null;
+      }
+    });
+    inFlightFetch = { key, promise };
     return promise;
   };
 

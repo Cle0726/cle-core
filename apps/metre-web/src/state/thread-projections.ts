@@ -213,19 +213,17 @@ function extractAssistantChunk(envelope: ThreadEventEnvelope): ExtractedAssistan
 
 function combineAssistantText(prev: string, next: ExtractedAssistantChunk): string {
   if (next.text !== null && next.text.length > 0) {
+    // A final or replacement snapshot wins even when the sender repeats it in delta.
+    if (next.isFinalReplace || next.text.startsWith(prev)) {
+      return next.text;
+    }
     if (next.delta !== null && next.delta.length > 0) {
-      if (next.text.startsWith(prev)) {
-        return next.text;
-      }
       if (next.text === next.delta) {
         return prev + next.delta;
       }
       return next.text;
     }
-    if (next.text.startsWith(prev)) {
-      return next.text;
-    }
-    if (next.isFinalReplace || next.messageId !== null) {
+    if (next.messageId !== null) {
       return next.text;
     }
     return prev + next.text;

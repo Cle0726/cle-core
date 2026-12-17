@@ -10,7 +10,7 @@ import {
   type BoardThreadMeta,
   type ProjectMetreBoardInput,
 } from "./metre-board-projection.js";
-import type { ThreadEventEnvelope } from "./thread-events.js";
+import { createThreadEventStore, type ThreadEventEnvelope } from "./thread-events.js";
 
 function ev(
   overrides: Partial<ThreadEventEnvelope> & { sequence: number; threadId: string; kind: string },
@@ -1381,6 +1381,162 @@ describe("K8-3 B1：总谱快照补齐字段", () => {
     expect(ended.voices[0]?.doingText).toBeNull();
     expect(ended.voices[0]?.doing).toBe(false);
     expect(ended.voices[0]?.endedAt).toBe(13_000);
+  });
+
+  function toolFrame(
+    seq: number,
+    toolCallId: string | undefined,
+    name: string,
+    phase: "start" | "update" | "result",
+  ) {
+    return T(seq, "tool_call", {
+      runId: "run-fixture",
+      stream: "tool",
+      data: {
+        name,
+        phase,
+        ...(toolCallId ? { toolCallId } : {}),
+        ...(phase === "result" ? { isError: false } : {}),
+      },
+    });
+  }
+
+  it("真实网关工具结果只结束对应工具，不结束声部", () => {
+    const start = toolFrame(1, "call-1", "read", "start");
+    const result = toolFrame(2, "call-1", "read", "result");
+    expect(projectMetreBoardFromEvents({ events: [start] }).voices[0].doingText).toBe("read");
+    for (const events of [[start, result], [result]]) {
+      expect(projectMetreBoardFromEvents({ events }).voices[0]).toMatchObject({
+        mark: "run",
+        doing: true,
+        doingText: null,
+      });
+    }
+  });
+
+  it("并行工具按调用 ID 收尾，无论完成顺序都显示仍在进行的工具", () => {
+    const starts = [toolFrame(1, "a", "read", "start"), toolFrame(2, "b", "search", "start")];
+    const textAfter = (...events: ThreadEventEnvelope[]) =>
+      projectMetreBoardFromEvents({ events: [...starts, ...events] }).voices[0].doingText;
+    const readResult = toolFrame(3, "a", "read", "result");
+    const searchResult = toolFrame(4, "b", "search", "result");
+    expect(textAfter(readResult)).toBe("search");
+    expect(textAfter(searchResult)).toBe("read");
+    expect(textAfter(readResult, searchResult)).toBeNull();
+    expect(textAfter(toolFrame(3, "unknown", "search", "result"))).toBe("search");
+  });
+
+  it("同名工具的不同调用互不收尾，无 ID 的旧格式仍显示最近调用", () => {
+    const calls = [
+      toolFrame(1, "first", "read", "start"),
+      toolFrame(2, "second", "read", "start"),
+      toolFrame(3, "first", "read", "result"),
+    ];
+    expect(projectMetreBoardFromEvents({ events: calls }).voices[0].doingText).toBe("read");
+    expect(
+      projectMetreBoardFromEvents({ events: [...calls, toolFrame(4, "second", "read", "result")] })
+        .voices[0].doingText,
+    ).toBeNull();
+    const legacy = ["read", "search", "read"].map((tool, i) => T(i + 1, "tool_call", { tool }));
+    expect(projectMetreBoardFromEvents({ events: legacy }).voices[0].doingText).toBe("read");
+  });
+
+  it("同一轮同名且无 ID 的两个 start 各自需要一个 result", () => {
+    const starts = [
+      toolFrame(1, undefined, "read", "start"),
+      toolFrame(2, undefined, "read", "start"),
+    ];
+    const afterOne = [...starts, toolFrame(3, undefined, "read", "result")];
+    expect(projectMetreBoardFromEvents({ events: afterOne }).voices[0].doingText).toBe("read");
+    expect(
+      projectMetreBoardFromEvents({
+        events: [...afterOne, toolFrame(4, undefined, "read", "result")],
+      }).voices[0].doingText,
+    ).toBeNull();
+  });
+
+  it("迟到的工具 update 不会让已返回的调用复活或抢走并行工具的状态", () => {
+    const events = [
+      toolFrame(1, "a", "read", "start"),
+      toolFrame(2, "b", "search", "start"),
+      toolFrame(3, "a", "read", "result"),
+      toolFrame(4, "a", "read", "update"),
+    ];
+    expect(projectMetreBoardFromEvents({ events }).voices[0].doingText).toBe("search");
+    expect(
+      projectMetreBoardFromEvents({
+        events: [...events, toolFrame(5, "b", "search", "result")],
+      }).voices[0].doingText,
+    ).toBeNull();
+  });
+
+  it("基础设施错误的工具 result 仍然结束对应调用，不把声部变成失败", () => {
+    const result = T(3, "tool_call", {
+      stream: "tool",
+      runId: "run-fixture",
+      data: {
+        phase: "result",
+        name: "search",
+        toolCallId: "b",
+        isError: true,
+        result: { message: "network error" },
+      },
+    });
+    expect(isInfraErrorEvent(result)).toBe(true);
+    const events = [
+      toolFrame(1, "a", "read", "start"),
+      toolFrame(2, "b", "search", "start"),
+      result,
+    ];
+    const snapshot = projectMetreBoardFromEvents({ events });
+    expect(snapshot.voices[0]).toMatchObject({ doingText: "read", mark: "run", failReason: null });
+    expect(snapshot.errors).toEqual([]);
+    expect(projectMetreBoardFromEvents({ events: [result] }).voices).toEqual([]);
+  });
+
+  it("工具 start 被真实保留窗口挤出后，同一调用的 update 仍能恢复运行状态", () => {
+    const store = createThreadEventStore();
+    const add = (id: string, name: string, phase: "start" | "update" | "result") =>
+      store.append("v1", "tool_call", toolFrame(1, id, name, phase).payload);
+    const replay = () => store.replayAfter("v1").events;
+    const label = () => projectMetreBoardFromEvents({ events: replay() }).voices[0].doingText;
+    add("a", "read", "start");
+    for (let i = 0; i < 128; i++) {
+      add("a", "read", "update");
+    }
+    expect(replay()).toHaveLength(128);
+    expect(replay()[0].sequence).toBe(2);
+    expect(label()).toBe("read");
+    add("b", "search", "start");
+    add("a", "read", "update");
+    expect(label()).toBe("search");
+    add("b", "search", "result");
+    expect(label()).toBe("read");
+  });
+
+  it("只有同线程同轮的已知终态抑制迟到 update，不推断没有 ID 的进度", () => {
+    const result = T(1, "tool_call", {
+      stream: "tool",
+      runId: "run-fixture",
+      data: {
+        name: "read",
+        toolCallId: "a",
+        phase: "result",
+        isError: true,
+        result: { message: "network error" },
+      },
+    });
+    const progress = toolFrame(2, "a", "read", "update");
+    const labels = (events: ThreadEventEnvelope[]) =>
+      projectMetreBoardFromEvents({ events }).voices;
+    expect(labels([result, progress])[0].doingText).toBeNull();
+    expect(labels([result, { ...progress, threadId: "another-thread" }])[0].doingText).toBe("read");
+    const nextRun = {
+      ...progress,
+      payload: { ...(progress.payload as Record<string, unknown>), runId: "another-run" },
+    };
+    expect(labels([result, nextRun])[0].doingText).toBe("read");
+    expect(labels([toolFrame(1, undefined, "read", "update")])[0].doingText).toBeNull();
   });
 
   it("没有任何事件的声部（只有元数据）lastActiveAt 为 null，不造假", () => {

@@ -3720,6 +3720,7 @@ export const chatHandlers: GatewayRequestHandlers = {
       sessionId?: string;
       message: string;
       thinking?: string;
+      model?: string;
       fastMode?: FastMode;
       fastAutoOnSeconds?: number;
       deliver?: boolean;
@@ -4870,6 +4871,8 @@ export const chatHandlers: GatewayRequestHandlers = {
                   images: replyOptionImages,
                   imageOrder: imageOrder.length > 0 ? imageOrder : undefined,
                   thinkingLevelOverride: p.thinking,
+                  modelOverride: p.model,
+                  modelOverrideUnrestricted: p.model ? hasGatewayAdminScope(client) : undefined,
                   fastModeOverride: p.fastMode,
                   userTurnTranscriptRecorder: userTurnRecorder,
                   fastModeAutoOnSecondsOverride: p.fastAutoOnSeconds,
