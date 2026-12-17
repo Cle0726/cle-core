@@ -96,6 +96,74 @@ describe("OpenClawTerminalPanel", () => {
     });
   });
 
+  it("uses roving keyboard focus for terminal tabs without entering the shell", async () => {
+    const focusTerminal = vi.fn();
+    createGhosttyTerminalMock.mockImplementation(async () => ({
+      terminal: { cols: 100, rows: 30, viewportY: 0, write: vi.fn(), focus: focusTerminal },
+      write: vi.fn(),
+      fit: vi.fn(),
+      dispose: vi.fn(),
+    }));
+    let opened = 0;
+    const methods: string[] = [];
+    const panel = document.createElement("openclaw-terminal-panel") as OpenClawTerminalPanel;
+    panel.client = {
+      request: async <T>(method: string) => {
+        methods.push(method);
+        if (method === "terminal.open") {
+          opened += 1;
+          return { sessionId: `session-${opened}`, shell: "/bin/synthetic", cwd: "/work" } as T;
+        }
+        return {} as T;
+      },
+      addEventListener: () => () => {},
+    };
+    panel.fullscreen = true;
+    panel.available = true;
+    document.body.append(panel);
+    const tabs = () => Array.from(panel.renderRoot.querySelectorAll<HTMLElement>(".tp-tab"));
+    const newTab = () => panel.renderRoot.querySelector<HTMLButtonElement>(".tp-new");
+    await vi.waitFor(() => expect(newTab()?.disabled).toBe(false));
+    newTab()!.click();
+    await vi.waitFor(() => {
+      expect(tabs().map((tab) => tab.tabIndex)).toEqual([-1, 0]);
+      expect(newTab()?.disabled).toBe(false);
+    });
+    const [first, second] = tabs();
+    const close = (tab: HTMLElement) => tab.querySelector<HTMLButtonElement>(".tp-tab__close")!;
+    expect([close(first).tabIndex, close(second).tabIndex]).toEqual([-1, 0]);
+    focusTerminal.mockClear();
+    second.focus();
+    const press = (target: HTMLElement, key: string) =>
+      target.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+    for (const [from, key, to] of [
+      [second, "ArrowLeft", first],
+      [first, "ArrowLeft", second],
+      [second, "Home", first],
+      [first, "End", second],
+      [second, "Enter", second],
+      [second, " ", second],
+    ] as const) {
+      expect(press(from, key)).toBe(false);
+      await vi.waitFor(() => {
+        expect(panel.shadowRoot?.activeElement).toBe(to);
+        expect(to.getAttribute("aria-selected")).toBe("true");
+        expect(tabs().filter((tab) => tab.tabIndex === 0)).toEqual([to]);
+      });
+    }
+    close(second).focus();
+    expect(press(close(second), "Enter")).toBe(true);
+    expect(second.getAttribute("aria-selected")).toBe("true");
+    expect(focusTerminal).not.toHaveBeenCalled();
+    expect(methods).not.toContain("terminal.input");
+    first.click();
+    await vi.waitFor(() => expect(focusTerminal).toHaveBeenCalledOnce());
+    expect(first.getAttribute("aria-selected")).toBe("true");
+    close(first).click();
+    await vi.waitFor(() => expect(methods).toContain("terminal.close"));
+    expect(newTab()?.disabled).toBe(false);
+  });
+
   it("fullscreen mode auto-opens without dock chrome and survives last-tab close", async () => {
     createGhosttyTerminalMock.mockImplementation(async () => {
       return {
