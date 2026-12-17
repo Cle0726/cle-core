@@ -118,6 +118,7 @@ describe("boot registry", () => {
       "590-rich.ts",
       "600-mode-switcher.ts",
       "610-recap.ts",
+      "615-splash-immersion.ts",
       "620-desktop-apps.ts",
       "630-sidebar-autohide.ts",
       "640-metre-pins.ts",
