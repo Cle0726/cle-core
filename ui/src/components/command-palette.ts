@@ -243,6 +243,10 @@ function trapFocus(event: KeyboardEvent, root: HTMLElement) {
   }
 }
 
+function isCompositionKey(event: KeyboardEvent) {
+  return event.isComposing || event.keyCode === 229;
+}
+
 function handleKeydown(e: KeyboardEvent, props: CommandPaletteProps) {
   if (e.key === "Tab") {
     const dialog = (e.currentTarget as HTMLElement | null)?.closest("dialog");
@@ -377,6 +381,7 @@ function renderCommandPalette(props: CommandPaletteProps) {
   const activeItem = items[props.activeIndex];
   const activeOptionId = activeItem ? getOptionId(activeItem) : nothing;
   const paletteLabel = t("overview.palette.placeholder");
+  let imeEscape = false;
 
   return html`
     <dialog
@@ -385,7 +390,10 @@ function renderCommandPalette(props: CommandPaletteProps) {
       aria-labelledby=${paletteDialogLabelId}
       @cancel=${(e: Event) => {
         e.preventDefault();
-        closePalette(props);
+        if (!imeEscape) {
+          closePalette(props);
+        }
+        imeEscape = false;
       }}
       @click=${(e: Event) => {
         if (e.target === e.currentTarget) {
@@ -396,7 +404,17 @@ function renderCommandPalette(props: CommandPaletteProps) {
       <div
         class="cmd-palette"
         @click=${(e: Event) => e.stopPropagation()}
-        @keydown=${(e: KeyboardEvent) => handleKeydown(e, props)}
+        @keydown=${(e: KeyboardEvent) => {
+          if (!isCompositionKey(e)) {
+            handleKeydown(e, props);
+          } else if (e.key === "Escape") {
+            // Let the IME handle Escape, but suppress its native dialog cancel.
+            imeEscape = true;
+            requestAnimationFrame(() => {
+              imeEscape = false;
+            });
+          }
+        }}
       >
         <label id=${paletteDialogLabelId} class="cmd-palette__label" for=${paletteInputId}
           >${paletteLabel}</label
@@ -659,7 +677,10 @@ export class CommandPalette extends LitElement {
   }
 
   private readonly handleGlobalKeydown = (event: KeyboardEvent) => {
-    if (!event.defaultPrevented && event.key === "Escape" && this.open) {
+    if (event.defaultPrevented || isCompositionKey(event)) {
+      return;
+    }
+    if (event.key === "Escape" && this.open) {
       const owner = dialogFocus(this.ownerDocument).dialog;
       if (owner && owner !== activeDialog) {
         return;
@@ -670,7 +691,9 @@ export class CommandPalette extends LitElement {
     }
     if ((event.metaKey || event.ctrlKey) && !event.shiftKey && event.key.toLowerCase() === "k") {
       event.preventDefault();
-      this.togglePalette();
+      if (!event.repeat) {
+        this.togglePalette();
+      }
     }
   };
 
