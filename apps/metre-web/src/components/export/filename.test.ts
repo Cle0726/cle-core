@@ -87,3 +87,16 @@ it("redacts before a long title is truncated", () => {
   const value = "example" + "y".repeat(20);
   expect(sanitizeExportFilename("a".repeat(64) + " sk-" + value, "md")).not.toContain("example");
 });
+
+describe("Windows device filenames", () => {
+  it.each(["CON", "nul", "PrN.log", "AUX .backup", "com1", "LPT9.notes", "COM²", "LPT³"])(
+    "avoids the reserved device stem %s even with another extension",
+    (title) => {
+      expect(sanitizeExportFilename(title, ".json")).toBe("session.json");
+    },
+  );
+
+  it.each(["console", "com10", "lpt0", "report.nul", "辅助"])("keeps %s intact", (title) => {
+    expect(sanitizeExportFilename(title, "md")).toBe(title + ".md");
+  });
+});
