@@ -291,7 +291,7 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
         if (!ops.length) {
           return;
         }
-        const r = asRecord(await request("pinkie.whiteboard.apply", { sessionKey: k, ops }));
+        const r = asRecord(await request("pinkie.whiteboard.apply", { key: k, ops }));
         if (k !== key) {
           return;
         }
@@ -366,7 +366,7 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
     }
     try {
       const r = asRecord(
-        await request("pinkie.whiteboard.get", { sessionKey: k, since: full ? 0 : rev }),
+        await request("pinkie.whiteboard.get", { key: k, since: full ? 0 : rev }),
       );
       if (k !== key) {
         return;
