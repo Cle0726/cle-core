@@ -1863,12 +1863,28 @@ function renderChatPrimaryActions(props: ChatRunControlsProps) {
     }
     props.onSend();
   };
+  const stopGeneration = (event: MouseEvent) => {
+    const button = event.currentTarget as HTMLButtonElement;
+    props.onAbort?.();
+    // Transfer focus before the stop button disappears. A delayed abort must
+    // never reclaim focus. WebKit leaves body focused on a real pointer click.
+    const doc = button.ownerDocument;
+    if (
+      button.matches(":focus") ||
+      (event.isTrusted && event.detail > 0 && doc.activeElement === doc.body)
+    ) {
+      button
+        .closest(".agent-chat__input")
+        ?.querySelector<HTMLTextAreaElement>(".agent-chat__composer-combobox > textarea")
+        ?.focus({ preventScroll: true });
+    }
+  };
   const abortAction = props.canAbort
     ? html`
         <openclaw-tooltip .content=${t("chat.runControls.stop")}>
           <button
             class="chat-send-btn chat-send-btn--stop"
-            @click=${props.onAbort}
+            @click=${stopGeneration}
             aria-label=${t("chat.runControls.stopGenerating")}
           >
             ${icons.stop}
@@ -1910,16 +1926,7 @@ function renderChatPrimaryActions(props: ChatRunControlsProps) {
                   </openclaw-tooltip>
                 `
               : nothing}
-            <openclaw-tooltip .content=${t("chat.runControls.stop")}>
-              <button
-                class="chat-send-btn chat-send-btn--stop"
-                @click=${props.onAbort}
-                aria-label=${t("chat.runControls.stopGenerating")}
-              >
-                ${icons.stop}
-                <span class="agent-chat__control-label">${t("chat.runControls.stop")}</span>
-              </button>
-            </openclaw-tooltip>
+            ${abortAction}
           `
         : hasComposedContent || !props.onToggleVoice
           ? html`
