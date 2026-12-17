@@ -330,3 +330,28 @@ describe("AgentsBridgeClient.getLegacyAvailability compat fallback", () => {
     expect(request).toHaveBeenCalled();
   });
 });
+
+it("does not dispatch a turn after start acknowledges a different session", async () => {
+  const request = vi.fn(async (method: string) => ({
+    session: method === "agents.bridge.getSession" ? null : makeSnapshotPayload({ threadId: "other" }),
+  }));
+  const dispatch = createExternalEngineDispatch({
+    rpc: { request },
+    getConnectionState: () => "connected",
+    getMenu: () => ({ engines: [], selectedEngineId: "claude", selectedModelId: null }),
+    onError: vi.fn(),
+  });
+  await expect(dispatch.request("chat.send", { sessionKey: "t-1", message: "hi", idempotencyKey: "1" }))
+    .rejects.toBeInstanceOf(BridgeRequestError);
+  expect(request.mock.calls.map(([method]) => method)).toEqual(["agents.bridge.getSession", "agents.bridge.start"]);
+});
+
+it("rejects a stop acknowledgement for another thread", async () => {
+  const { client } = makeClient({ request: async () => ({ session: makeSnapshotPayload({ threadId: "other", status: "closed" }) }) });
+  await expect(client.stop("t-1")).rejects.toBeInstanceOf(BridgeRequestError);
+});
+
+it.each([["other", "1"], ["t-1", "2"]])("checks approval acknowledgement %s/%s", async (threadId, requestId) => {
+  const { client } = makeClient({ request: async () => ({ resolution: { threadId, requestId, decision: "allow" } }) });
+  await expect(client.respondApproval({ threadId: "t-1", requestId: 1 })).rejects.toBeInstanceOf(BridgeRequestError);
+});
