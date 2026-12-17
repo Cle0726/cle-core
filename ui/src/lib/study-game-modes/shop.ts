@@ -2089,7 +2089,9 @@ export function createShopMode(deps: ShopModeDeps = {}) {
       panel.classList.remove("is-busy");
       paintPanel();
       if (wrap.isConnected && doc().activeElement === doc().body) {
-        panel.querySelector<HTMLButtonElement>(n === 10 ? ".pks-pull.is-ten" : ".pks-pull")?.focus();
+        panel
+          .querySelector<HTMLButtonElement>(n === 10 ? ".pks-pull.is-ten" : ".pks-pull")
+          ?.focus();
       }
     }
 
