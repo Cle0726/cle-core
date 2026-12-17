@@ -208,19 +208,20 @@ export class MetreEnsembleBoard extends LitElement {
   protected override update(changedProperties: PropertyValues<this>): void {
     const root = this.shadowRoot;
     const active = changedProperties.has("model") ? root?.activeElement : null;
-    const focusedVoiceControl =
-      active instanceof HTMLElement && active.closest(".voice-item") ? active : null;
+    const control = active instanceof HTMLElement ? active : null;
+    const row = control?.closest<HTMLElement>(".voice-item");
 
     super.update(changedProperties);
 
-    // Moving a keyed row can blur its focused control even though Lit keeps the node.
-    // Restore only that same retained control, and never override focus moved elsewhere.
-    if (
-      focusedVoiceControl &&
-      root?.contains(focusedVoiceControl) &&
-      this.ownerDocument.activeElement === this.ownerDocument.body
-    ) {
-      focusedVoiceControl.focus({ preventScroll: true });
+    // A snapshot may reorder the row or retire its pending action. Preserve the
+    // original control when possible, otherwise only its own retained keyed row.
+    const current = this.ownerDocument.activeElement;
+    if (row && root?.contains(row) && (!current || current === this.ownerDocument.body)) {
+      if (control && row.contains(control)) {
+        control.focus({ preventScroll: true });
+      } else {
+        row.focus();
+      }
     }
   }
 
@@ -484,6 +485,7 @@ export class MetreEnsembleBoard extends LitElement {
     }
     .voice-item {
       display: flex;
+      flex-wrap: wrap;
       align-items: center;
       gap: 8px;
       padding: 8px 0;
@@ -525,7 +527,7 @@ export class MetreEnsembleBoard extends LitElement {
       background: var(--metre-muted, #77736b);
     }
     .title {
-      flex: 1;
+      flex: 1 1 4em;
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
@@ -535,6 +537,9 @@ export class MetreEnsembleBoard extends LitElement {
       color: var(--metre-muted, #77736b);
     }
     .badge-external {
+      box-sizing: border-box;
+      max-width: 100%;
+      overflow-wrap: anywhere;
       font-size: 11px;
       padding: 1px 6px;
       border-radius: 4px;
