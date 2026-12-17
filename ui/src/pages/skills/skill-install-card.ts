@@ -33,7 +33,7 @@ export class SkillInstallCard extends LitElement {
           <span class="pk-skill-install__icon" aria-hidden="true">⤓</span>
           <h3 class="pk-skill-install__title">从 GitHub 安装</h3>
         </header>
-        <div class="pk-skill-install__row">
+        <label class="pk-skill-install__row">
           <span class="pk-skill-install__label">仓库地址</span>
           <input
             class="pk-skill-install__url"
@@ -44,7 +44,7 @@ export class SkillInstallCard extends LitElement {
             .value=${snapshot.url}
             @input=${(event: Event) => controller?.setUrl((event.target as HTMLInputElement).value)}
           />
-        </div>
+        </label>
         <div class="pk-skill-install__actions">
           <button
             class="pk-skill-install__preview"
