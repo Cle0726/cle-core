@@ -1279,8 +1279,7 @@ export function handleChatAttachmentDrop(e: DragEvent, props: ChatAttachmentCont
   if (!files || !props.onAttachmentsChange) {
     return;
   }
-  const current = props.attachments ?? [];
-  const additions: ChatAttachment[] = [];
+  const additions: { file: File; dataUrl: string }[] = [];
   let pending = 0;
   for (const file of files) {
     if (!isSupportedChatAttachmentFile(file)) {
@@ -1289,10 +1288,22 @@ export function handleChatAttachmentDrop(e: DragEvent, props: ChatAttachmentCont
     pending++;
     const reader = new FileReader();
     reader.addEventListener("load", () => {
-      additions.push(chatAttachmentFromFile(file, reader.result as string));
+      additions.push({ file, dataUrl: reader.result as string });
       pending--;
       if (pending === 0) {
-        props.onAttachmentsChange?.([...current, ...additions]);
+        // Use the same live-draft guard as paste; the active session and its attachments
+        // may have changed while the dropped files were being read.
+        const current = props.getPasteAttachments
+          ? props.getPasteAttachments()
+          : (props.attachments ?? []);
+        if (current !== null) {
+          props.onAttachmentsChange?.([
+            ...current,
+            ...additions.map(({ file: droppedFile, dataUrl }) =>
+              chatAttachmentFromFile(droppedFile, dataUrl),
+            ),
+          ]);
+        }
       }
     });
     reader.readAsDataURL(file);

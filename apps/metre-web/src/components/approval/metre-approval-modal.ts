@@ -134,8 +134,18 @@ export class MetreApprovalModal extends LitElement {
 
   @state() private busyRequestId: string | null = null;
   @state() private errorByRequestId: Record<string, string> = {};
-  @state() private reasonDraft = "";
-  @state() private reasonOpen = false;
+  @state() private reasonEditor: { item: ApprovalQueueItem; draft: string } | null = null;
+
+  private editorFor(item: ApprovalQueueItem | null) {
+    const editor = this.reasonEditor;
+    return editor && item && editor.item.threadId === item.threadId &&
+      editor.item.source === item.source && editor.item.id === item.id
+      ? editor : null;
+  }
+
+  override willUpdate(): void {
+    this.reasonEditor = this.editorFor(this.queue.primary);
+  }
 
   static override styles = css`
     :host {
@@ -334,6 +344,7 @@ export class MetreApprovalModal extends LitElement {
         this.renderAskCard(item, askPayload, busy, error),
       )}`;
     }
+    const editor = this.editorFor(item);
     const body = formatApprovalPayload(item.payload);
     return html`
       <div class="approval-card">
@@ -345,20 +356,20 @@ export class MetreApprovalModal extends LitElement {
         </div>
         <div class="approval-card__body">${body}</div>
         ${error ? html`<div class="approval-card__error">${error}</div>` : nothing}
-        ${this.reasonOpen
+        ${editor
           ? html`
               <textarea
                 class="approval-card__reason"
                 placeholder="拒绝原因（可选）"
-                .value=${this.reasonDraft}
+                .value=${editor.draft}
                 @input=${(event: Event) => {
-                  this.reasonDraft = (event.target as HTMLTextAreaElement).value;
+                  editor.draft = (event.target as HTMLTextAreaElement).value;
                 }}
               ></textarea>
             `
           : nothing}
         <div class="approval-card__actions">
-          ${this.reasonOpen
+          ${editor
             ? html`
                 <button
                   type="button"
@@ -413,17 +424,14 @@ export class MetreApprovalModal extends LitElement {
   }
 
   private async setReasonEditorOpen(item: ApprovalQueueItem, open: boolean): Promise<void> {
-    this.reasonOpen = open;
-    if (!open) {
-      this.reasonDraft = "";
-    }
+    this.reasonEditor = open ? { item, draft: "" } : null;
     // The clicked button leaves the DOM. Transfer focus only for this interaction,
     // not on every render or after another request has taken the primary slot.
     await this.updateComplete;
     const primary = this.queue.primary;
     if (
       !this.isConnected ||
-      this.reasonOpen !== open ||
+      Boolean(this.editorFor(item)) !== open ||
       primary?.id !== item.id ||
       primary.threadId !== item.threadId
     ) {
@@ -554,11 +562,14 @@ export class MetreApprovalModal extends LitElement {
         { descendant: item.isDescendant },
       );
     } else {
-      result = await this.controller.cancel(item.id, this.reasonDraft, {
+      const editor = this.editorFor(item);
+      result = await this.controller.cancel(item.id, editor?.draft, {
         descendant: item.isDescendant,
       });
-      this.reasonOpen = false;
-      this.reasonDraft = "";
+      // A queued rejection or a late reply must not close another request's editor.
+      if (editor && this.reasonEditor === editor) {
+        this.reasonEditor = null;
+      }
     }
     this.busyRequestId = null;
     if (!result.ok) {

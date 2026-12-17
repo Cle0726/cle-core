@@ -1230,12 +1230,21 @@ export function createLearningStage(deps: LearningStageDeps): LearningStageContr
     }
   };
 
+  // Mode and route can change in separate turns. Neither may override a contrary owner.
+  const canPollSession = (sessionKey: string): boolean => {
+    const mode = doc.documentElement.getAttribute("data-laolao-mode");
+    const owner = /^agent:([^:]+):/.exec(sessionKey)?.[1];
+    return mode ? mode === "learning" && (!owner || owner === "learning") : owner === "learning";
+  };
   const poll = async (): Promise<void> => {
-    if (state.polling || !inLearningMode()) {
-      return;
-    }
     const sessionKey = pageSessionKey();
-    if (!sessionKey || doc.hidden || state.disposed) {
+    if (
+      state.polling ||
+      !sessionKey ||
+      doc.hidden ||
+      state.disposed ||
+      !canPollSession(sessionKey)
+    ) {
       return;
     }
     const now = deps.now();
@@ -1251,7 +1260,7 @@ export function createLearningStage(deps: LearningStageDeps): LearningStageContr
         { sessionKey },
         8000,
       )) as StageRemote;
-      if (state.disposed || pageSessionKey() !== sessionKey) {
+      if (state.disposed || pageSessionKey() !== sessionKey || !canPollSession(sessionKey)) {
         return;
       }
       if (state.sessionKey !== sessionKey || state.revision !== Number(result?.revision)) {
