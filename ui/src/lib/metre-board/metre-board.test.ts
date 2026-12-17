@@ -159,6 +159,48 @@ describe("createMetreBoard api", () => {
     expect(root.style.getPropertyValue("--metre-board-w")).toBe(panel.style.width);
   });
 
+  it("counts a pinned sidebar but ignores the same sidebar while it becomes a fixed drawer", () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("innerWidth", 1440);
+    root.setAttribute("data-laolao-mode", "metre");
+    const sidebar = document.createElement("aside");
+    sidebar.className = "shell-nav";
+    document.body.append(sidebar);
+    vi.spyOn(sidebar, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 320, 800));
+
+    const created = createMetreBoard({ doc: document, win: window });
+    disposers.push(created.dispose);
+    created.start();
+    expect(created.api.open()).toBe(true);
+    const panel = document.getElementById("pk-metre-board")!;
+    expect(panel.style.width).toBe("470px");
+
+    // When the drawer detaches, its transition can still report the old visible rect.
+    sidebar.style.position = "fixed";
+    vi.stubGlobal("innerWidth", 1100);
+    window.dispatchEvent(new Event("resize"));
+    expect(root.getAttribute("data-metre-board")).toBe("dock");
+    expect(panel.style.width).toBe("462px");
+    expect(root.style.getPropertyValue("--metre-board-w")).toBe("462px");
+  });
+
+  it("still opens a focused overlay when the window is too narrow without the fixed drawer", () => {
+    vi.stubGlobal("innerWidth", 850);
+    root.setAttribute("data-laolao-mode", "metre");
+    const drawer = document.createElement("aside");
+    drawer.className = "shell-nav";
+    drawer.style.position = "fixed";
+    document.body.append(drawer);
+    vi.spyOn(drawer, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 320, 800));
+
+    expect(board().open()).toBe(true);
+    const panel = document.getElementById("pk-metre-board")!;
+    expect(root.getAttribute("data-metre-board")).toBe("overlay");
+    expect(panel.style.left).toBe("0px");
+    expect(root.style.getPropertyValue("--metre-board-w")).toBe("");
+    expect(document.activeElement).toBe(panel);
+  });
+
   it("opens docked in Metre with nine placeholder cards and four stats", () => {
     root.setAttribute("data-laolao-mode", "metre");
     const opened = vi.fn();
