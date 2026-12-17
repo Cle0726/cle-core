@@ -105,6 +105,7 @@ const APPROVAL_ROUTES = {
     source: "session_action_approval",
   },
   requestUserInput: { tool: "user_input", source: "session_action_approval" },
+  "item/tool/requestUserInput": { tool: "user_input", source: "session_action_approval" },
 } as const;
 
 type ApprovalRoute = (typeof APPROVAL_ROUTES)[keyof typeof APPROVAL_ROUTES] & {
@@ -150,7 +151,7 @@ const approvalResponse = (
   if (result !== undefined) {
     return result;
   }
-  if (method === "requestUserInput") {
+  if (method === "requestUserInput" || method === "item/tool/requestUserInput") {
     const answers = asRecord(decision);
     const provided = Object.hasOwn(asRecord(decision), "answers") ? answers.answers : decision;
     return { answers: asRecord(provided) };

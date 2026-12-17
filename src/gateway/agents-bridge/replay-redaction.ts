@@ -95,6 +95,9 @@ export function inspectRecord(
   line = 0,
 ): RedactionFinding[] {
   if (typeof value === "string") {
+    if (CREDENTIAL_VALUE_PATTERNS.some((pattern) => pattern.test(value))) {
+      findings.push({ line, path, reason: "credential-like-value" });
+    }
     if (isPersonalPathLike(value)) {
       findings.push({ line, path, reason: "personal-path" });
     }
@@ -109,9 +112,6 @@ export function inspectRecord(
       const childPath = `${path}.${key}`;
       if (isSensitiveField(key)) {
         findings.push({ line, path: childPath, reason: "sensitive-key" });
-      }
-      if (typeof child === "string" && CREDENTIAL_VALUE_PATTERNS.some((re) => re.test(child))) {
-        findings.push({ line, path: childPath, reason: "credential-like-value" });
       }
       inspectRecord(child, childPath, findings, line);
     }

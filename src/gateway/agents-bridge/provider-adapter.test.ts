@@ -136,6 +136,29 @@ describe("provider-adapter contract", () => {
     });
   });
 
+  it("only retains numeric or parseable ISO timestamps in a quota failure resetAt", () => {
+    const synthetic = "example-sensitive-value";
+    for (const resetAt of [
+      synthetic,
+      `2030-01-01T00:00:00Z ${synthetic}`,
+      "2030-99-01T00:00:00Z",
+    ]) {
+      expect(classifyAdapterFailure({ status: 429, resetAt })).toEqual({ class: "usage_limit" });
+    }
+    for (const resetAt of [
+      "2030-01-01T00:00:00Z",
+      "2030-01-01T08:30:00.123+08:00",
+      "2030-01-01T00:00:00.123456Z",
+      0,
+      1900000000000,
+    ]) {
+      expect(classifyAdapterFailure({ status: 429, resetAt })).toEqual({
+        class: "usage_limit",
+        resetAt,
+      });
+    }
+  });
+
   // K8E-1 boundary gaps: the classifier joins every recognized field into one
   // string and matches in usage→auth→network→interrupted priority order.
   it("failure classification covers mixed Chinese/English text and conflicting status fields", () => {
