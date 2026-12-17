@@ -259,3 +259,22 @@ describe("ApprovalController.resolveAlways", () => {
     expect(requestSpy).not.toHaveBeenCalled();
   });
 });
+
+it("ignores a pending response for another thread including its children", async () => {
+  const controller = new ApprovalController(createPort(async () => ({
+    threadId: "other",
+    pending: [record({ threadId: "other" })],
+    descendants: [record({ id: "child", threadId: "other-child" })],
+  })), "agent:main:main");
+  expect((await controller.refresh()).primary).toBeNull();
+});
+
+it("keeps only own direct records alongside explicit descendants", async () => {
+  const controller = new ApprovalController(createPort(async () => ({
+    pending: [record({ id: "foreign", threadId: "other" }), record({ id: "own" })],
+    descendants: [record({ id: "child", threadId: "other-child", createdAt: 50 })],
+  })), "agent:main:main");
+  const queue = await controller.refresh();
+  expect(queue.primary?.id).toBe("child");
+  expect(queue.queued.map((item) => item.id)).toEqual(["own"]);
+});
