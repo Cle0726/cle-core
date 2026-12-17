@@ -2,7 +2,7 @@
 
 // K6: native update dialog boot (replaces laolao-update-dialog.js + .css).
 import { readFileSync } from "node:fs";
-import path from "node:path";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   UPDATE_DIALOG_ID,
@@ -291,6 +291,103 @@ describe("update dialog keyboard navigation", () => {
     expect(localStorage.getItem(UPDATE_ROUTE_KEY)).toBe("official");
     expect(calls).toHaveLength(0);
   });
+
+  it("keeps focus inside during a route recheck and lets Escape return it after a failure", async () => {
+    const opener = document.createElement("button");
+    document.body.append(opener);
+    opener.focus();
+    const { calls, localStorage } = openAvailable();
+    const official = $('[data-route="official"]');
+    const mirror = $('[data-route="mirror"]');
+    const panel = $(".pinkie-upd");
+    official.focus();
+    expect(press("ArrowRight")).toBe(true);
+    expect(document.activeElement).toBe(mirror);
+    // jsdom does not synthesize a click from Enter.
+    mirror.click();
+    expect(localStorage.getItem(UPDATE_ROUTE_KEY)).toBe("mirror");
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toMatchObject({ method: "check", args: ["mirror"] });
+    expect(dialog()?.dataset.stage).toBe("check");
+    expect($(".pinkie-upd__route").hidden).toBe(true);
+    expect(document.activeElement).toBe(panel);
+
+    calls[0].settle.reject(new Error("offline"));
+    await flush();
+    expect(dialog()?.dataset.stage).toBe("error");
+    expect($(".pinkie-upd__route").hidden).toBe(false);
+    expect(document.activeElement).toBe(panel);
+    expect(press("Escape")).toBe(true);
+    expect(dialog()).toBeNull();
+    expect(document.activeElement).toBe(opener);
+  });
+
+  it("marks the route recheck busy before focus listeners can reopen it", async () => {
+    const { calls } = openAvailable();
+    const mirror = $('[data-route="mirror"]');
+    const busyOnFocus: boolean[] = [];
+    $(".pinkie-upd").addEventListener(
+      "focus",
+      () => {
+        busyOnFocus.push(boot?.state().busy === true);
+        boot?.bridge.open();
+      },
+      { once: true },
+    );
+    mirror.focus();
+    mirror.click();
+    expect(calls).toHaveLength(1);
+    expect(busyOnFocus).toEqual([true]);
+    calls[0].settle.resolve({ available: false });
+    await flush();
+    expect(dialog()?.dataset.stage).toBe("current");
+  });
+
+  it("keeps focus inside when the alternate route button disappears during a check", async () => {
+    const { calls } = openAvailable();
+    boot?.bridge.open();
+    calls[0].settle.resolve({ temporaryError: true });
+    await flush();
+    const alternate = $(".pinkie-upd__switch");
+    expect(alternate.hidden).toBe(false);
+    alternate.focus();
+    alternate.click();
+    expect(calls[1]).toMatchObject({ method: "check", args: ["mirror"] });
+    expect(alternate.hidden).toBe(true);
+    expect(document.activeElement).toBe($(".pinkie-upd"));
+    calls[1].settle.resolve({ available: true, version: "3.0.1" });
+    await flush();
+    expect(dialog()?.dataset.stage).toBe("available");
+    expect(document.activeElement).toBe($(".pinkie-upd"));
+  });
+
+  it.each(["the close button", "outside the dialog"])(
+    "does not steal focus from %s during a route recheck",
+    async (location) => {
+      const { calls } = openAvailable();
+      const outside = document.createElement("button");
+      document.body.append(outside);
+      const focused = location === "the close button" ? $(".pinkie-upd__close") : outside;
+      focused.focus();
+      $('[data-route="mirror"]').click();
+      expect(dialog()?.dataset.stage).toBe("check");
+      expect(document.activeElement).toBe(focused);
+      calls[0].settle.reject(new Error("offline"));
+      await flush();
+      expect(dialog()?.dataset.stage).toBe("error");
+      expect(document.activeElement).toBe(focused);
+    },
+  );
+
+  it("does not move focus or recheck when activating the already selected route", () => {
+    const { calls } = openAvailable();
+    const official = $('[data-route="official"]');
+    official.focus();
+    official.click();
+    expect(dialog()?.dataset.stage).toBe("available");
+    expect(document.activeElement).toBe(official);
+    expect(calls).toHaveLength(0);
+  });
 });
 
 describe("macOS updater flow (laolaoUpdate message handler)", () => {
@@ -381,7 +478,7 @@ describe("showInstalled()", () => {
 });
 
 describe("update-dialog.css", () => {
-  const css = readFileSync(path.resolve(process.cwd(), "ui/src/styles/update-dialog.css"), "utf8");
+  const css = readFileSync(join(import.meta.dirname, "../../styles/update-dialog.css"), "utf8");
   it("follows the K6 CSS rules", () => {
     expect(css).not.toMatch(/!important/);
     expect(css).not.toMatch(/light-dark\(/);
