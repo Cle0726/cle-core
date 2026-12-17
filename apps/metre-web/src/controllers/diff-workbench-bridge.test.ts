@@ -591,3 +591,90 @@ describe("subscribe and dispose", () => {
     expect(seen).toHaveLength(0);
   });
 });
+
+describe("late workbench replies", () => {
+  function setup(method: string) {
+    const rpc = new FakeRpc();
+    let resolve!: (text: string) => void;
+    let reject!: (error: Error) => void;
+    const pending = new Promise<string>((ok, fail) => {
+      resolve = ok;
+      reject = fail;
+    });
+    rpc.setHandler(method, () => pending);
+    const bridge = createDiffWorkbenchBridge({
+      rpc, maxTabs: 1, capabilities: { diffRpc: true, fileRead: true, terminal: true },
+    });
+    bridge.setActiveThread("one");
+    return { bridge, rpc, resolve, reject };
+  }
+
+  it.each(["success", "failure"])("ignores a superseded refresh %s without losing another thread", async (result) => {
+    const { bridge, rpc, resolve, reject } = setup("pinkie.engines.diff");
+    const first = bridge.refreshDiff("one");
+    const other = bridge.refreshDiff("two");
+    rpc.setHandler("pinkie.engines.diff", async () => "latest");
+    await bridge.refreshDiff("one");
+    if (result === "success") {
+      resolve("earlier");
+    } else {
+      reject(new Error("offline"));
+    }
+    await Promise.all([first, other]);
+    expect(bridge.getSnapshot()).toMatchObject({ diffText: "latest", diffError: null });
+    bridge.setActiveThread("two");
+    if (result === "success") {
+      expect(bridge.getSnapshot().diffText).toBe("earlier");
+    } else {
+      expect(bridge.getSnapshot().diffError).toContain("offline");
+    }
+  });
+
+  it("keeps a patch received during refresh", async () => {
+    const { bridge, resolve } = setup("pinkie.engines.diff");
+    const refresh = bridge.refreshDiff("one");
+    bridge.ingestThreadEvent(patchEnvelope("one", { path: "a.ts", before: "", after: "live" }));
+    resolve("old");
+    await refresh;
+    expect(bridge.getSnapshot().diffText).toContain("+live");
+  });
+
+  it("falls back to events after a previously successful refresh fails", async () => {
+    const { bridge, rpc, resolve } = setup("pinkie.engines.diff");
+    bridge.ingestThreadEvent(patchEnvelope("one", { path: "a.ts", before: "", after: "local" }));
+    resolve("cached");
+    await bridge.refreshDiff("one");
+    rpc.setHandler("pinkie.engines.diff", async () => { throw new Error("offline"); });
+    await bridge.refreshDiff("one");
+    expect(bridge.getSnapshot().diffError).toContain("offline");
+    expect(bridge.getSnapshot().diffText).toContain("+local");
+  });
+
+  it.each(["close", "evict", "dispose"])("drops an unfinished file read on %s", async (action) => {
+    const { bridge, resolve } = setup("pinkie.fs.read");
+    const read = bridge.openFileTab("a.ts");
+    if (action === "close") {
+      bridge.closeTab("file:a.ts");
+    } else if (action === "evict") {
+      bridge.openTerminalTab("terminal");
+    } else {
+      bridge.dispose();
+    }
+    resolve("late");
+    await read;
+    expect(bridge.getSnapshot().tabOutputs["file:a.ts"]).toBeUndefined();
+  });
+
+  it("keeps the reopened file when the original read fails late", async () => {
+    const { bridge, rpc, reject } = setup("pinkie.fs.read");
+    const first = bridge.openFileTab("a.ts");
+    bridge.closeTab("file:a.ts");
+    rpc.setHandler("pinkie.fs.read", async () => "new");
+    await bridge.openFileTab("a.ts");
+    reject(new Error("old failure"));
+    await first;
+    expect(bridge.getSnapshot().activeContent).toBe("new");
+    bridge.openTerminalTab("terminal");
+    expect(bridge.getSnapshot().tabOutputs["file:a.ts"]).toBeUndefined();
+  });
+});
