@@ -1523,6 +1523,11 @@ export function createStudyDeskController(
     if (event.defaultPrevented || event.repeat || event.isComposing) {
       return;
     }
+    // A restored pane still names its saved view while native chat is visible.
+    // Let chat own its shortcuts instead of navigating the hidden desk.
+    if (workspace().chat) {
+      return;
+    }
     if ((event.metaKey || event.ctrlKey) && event.code === "KeyK") {
       current().focusAsk = true;
       if (current().view !== "today") {
@@ -1561,7 +1566,7 @@ export function createStudyDeskController(
         return;
       }
     }
-    if (workspace().chat || workspace().chatFocus) {
+    if (workspace().chatFocus) {
       return;
     }
     const pane = focusedPane();
