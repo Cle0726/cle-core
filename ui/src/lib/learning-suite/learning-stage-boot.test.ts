@@ -102,6 +102,56 @@ describe("installLearningStage", () => {
     expect(Object.getOwnPropertyDescriptor(learning, "notes")?.writable).toBe(true);
   });
 
+  it.each([
+    ["learning", "agent:main:dashboard:study-test"],
+    ["chat", "agent:learning:dashboard:study-test"],
+  ])("waits for both mode and route before polling (%s / %s)", async (mode, key) => {
+    page(key);
+    document.documentElement.dataset.laolaoMode = mode;
+    const { t, request } = target();
+    bridges.push(installLearningStage(t as never));
+    await settle();
+    expect(request).not.toHaveBeenCalled();
+
+    const sessionKey = "agent:learning:dashboard:study-test";
+    page(sessionKey);
+    document.documentElement.dataset.laolaoMode = "learning";
+    window.dispatchEvent(new Event("pinkie:session-selected"));
+    await settle();
+    expect(request).toHaveBeenCalledWith("pinkie.learning.current", { sessionKey }, 8000);
+  });
+
+  it("preserves the legacy poll attempt for unprefixed keys in explicit learning mode", async () => {
+    page("course-a");
+    document.documentElement.dataset.laolaoMode = "learning";
+    const { t, request } = target();
+    bridges.push(installLearningStage(t as never));
+    await settle();
+    expect(request).toHaveBeenCalledWith(
+      "pinkie.learning.current",
+      { sessionKey: "course-a" },
+      8000,
+    );
+  });
+
+  it("discards a learning response when the mode changed before the URL", async () => {
+    page();
+    document.documentElement.dataset.laolaoMode = "learning";
+    const { t, request } = target();
+    const bridge = installLearningStage(t as never);
+    bridges.push(bridge);
+    expect(request).toHaveBeenCalledWith(
+      "pinkie.learning.current",
+      { sessionKey: "agent:learning:main" },
+      8000,
+    );
+    document.documentElement.dataset.laolaoMode = "chat";
+    await settle();
+    expect(bridge?.current()).toBeNull();
+    expect(document.querySelector(".laolao-learning-stage")).toBeNull();
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+
   it("draws the fallback stage above the composer and hides control turns", async () => {
     page();
     const { t, request, registry } = target();
