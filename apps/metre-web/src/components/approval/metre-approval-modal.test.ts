@@ -614,3 +614,28 @@ describe("queued native exec approval descriptions", () => {
     expect(el.controller).toBeNull();
   });
 });
+
+it("keeps parallel approvals busy independently and ignores repeat clicks before repaint", async () => {
+  const finish: Array<() => void> = [];
+  const request = vi.fn(() => new Promise((resolve) => { finish.push(() => resolve({})); }));
+  const controller = new ApprovalController(createPort(request), "agent:main:main");
+  const child = record({ id: "child", threadId: "child-thread", createdAt: 101 });
+  const changed = vi.fn();
+  const { el } = await mountModal(buildApprovalQueue([record()], [child]), controller, changed);
+  const primary = el.shadowRoot!.querySelector<HTMLButtonElement>(".approval-card__actions .approval-btn--primary")!;
+  const queued = el.shadowRoot!.querySelector<HTMLButtonElement>(".approval-queue-row__actions .approval-btn--primary")!;
+  primary.click();
+  queued.click();
+  queued.click();
+  await el.updateComplete;
+  expect(request).toHaveBeenCalledTimes(2);
+  expect(primary.disabled).toBe(true);
+  expect(queued.disabled).toBe(true);
+  finish[0]!();
+  await vi.waitFor(() => expect(changed).toHaveBeenCalledOnce());
+  expect(primary.disabled).toBe(false);
+  expect(queued.disabled).toBe(true);
+  finish[1]!();
+  await vi.waitFor(() => expect(changed).toHaveBeenCalledTimes(2));
+  expect(queued.disabled).toBe(false);
+});
