@@ -296,6 +296,14 @@ export function installUpdateDialog(
       return;
     }
     Object.assign(state, { busy: true, stage: "check", progress: null, errorMessage: "" });
+    const root = node();
+    const routeControl = doc.activeElement?.closest<HTMLElement>(
+      ".pinkie-upd__route, .pinkie-upd__switch",
+    );
+    // The check hides route controls. Keep their focus in the dialog before repainting.
+    if (routeControl && !routeControl.hidden && root?.contains(routeControl)) {
+      root.querySelector<HTMLElement>(".pinkie-upd")?.focus({ preventScroll: true });
+    }
     paint();
     try {
       const info = (await api()?.check_for_updates?.(state.route)) as
