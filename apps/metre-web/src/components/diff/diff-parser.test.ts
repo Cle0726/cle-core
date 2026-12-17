@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_MAX_DIFF_BYTES, parseUnifiedDiff } from "./diff-parser.ts";
+import { DEFAULT_MAX_DIFF_BYTES, parseGitDiffHeader, parseUnifiedDiff } from "./diff-parser.ts";
 
 const MODIFIED_SAMPLE = `diff --git a/src/a.ts b/src/a.ts
 index 1111111..2222222 100644
@@ -292,5 +292,24 @@ rename to renamed.txt
     expect(MULTI_FILE_SAMPLE.length).toBeLessThan(DEFAULT_MAX_DIFF_BYTES);
     const result = parseUnifiedDiff(MULTI_FILE_SAMPLE);
     expect(result.truncated).toBe(false);
+  });
+});
+
+describe("Git headers with embedded path separators", () => {
+  it.each(["pkg b/x.ts", "nested b/dir b/item", "文 b/😀.ts"])("keeps both copies of %s intact", (path) => {
+    const header = `diff --git a/${path} b/${path}`;
+    expect(parseGitDiffHeader(header)).toEqual({ oldPath: path, newPath: path });
+    // Mode-only changes have no ---/+++ lines to correct the parsed name.
+    const diff = parseUnifiedDiff([header, "old mode 100644", "new mode 100755"].join("\n"));
+    expect(diff.files[0]).toMatchObject({ oldPath: path, newPath: path });
+  });
+
+  it("still handles different paths and quoted paths", () => {
+    expect(parseGitDiffHeader("diff --git a/old name b/new name")).toEqual({
+      oldPath: "old name", newPath: "new name",
+    });
+    expect(parseGitDiffHeader('diff --git "a/pkg b/x" "b/pkg b/x"')).toEqual({
+      oldPath: "pkg b/x", newPath: "pkg b/x",
+    });
   });
 });

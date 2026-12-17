@@ -76,6 +76,18 @@ function decodeGitPath(raw: string): string {
 
 /** Use the same decoded file identity for patch aggregation and review. */
 export function parseGitDiffHeader(line: string): { oldPath: string; newPath: string } | null {
+  // Git leaves spaces unquoted. For unchanged paths, the separator is
+  // exactly in the middle even when the filename itself contains " b/".
+  const prefix = "diff --git a/";
+  if (line.startsWith(prefix)) {
+    const middle = (line.length + prefix.length - " b/".length) / 2;
+    if (Number.isInteger(middle) && line.startsWith(" b/", middle)) {
+      const path = line.slice(prefix.length, middle);
+      if (path === line.slice(middle + " b/".length)) {
+        return { oldPath: path, newPath: path };
+      }
+    }
+  }
   const match = DIFF_GIT_RE.exec(line);
   if (!match) {
     return null;
