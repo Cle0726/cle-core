@@ -37,9 +37,8 @@
 // - `isStoredThemeModeSet`, the exact guard `bindTheme`'s system-preference
 //   `onChange` composes to decide whether a later system theme change may
 //   repaint `<html>`, or must defer to an explicit choice already
-//   persisted at `pk.metre.theme.mode` (see that function's doc comment --
-//   `bindTheme` itself touches `window`/`document` directly and is covered
-//   by the e2e harness, not here).
+//   persisted at `pk.metre.theme.mode`. The bootstrap integration tests
+//   exercise the media binding with a controllable browser query.
 
 import { describe, expect, it, vi } from "vitest";
 import {
@@ -260,9 +259,8 @@ describe("resolveStoredThemeMode feeding createThemeController on reload", () =>
 // subscription must defer to an explicit choice already persisted at
 // `pk.metre.theme.mode` instead of repainting `<html>` from the new system
 // value -- `isStoredThemeModeSet` is the exact guard predicate that
-// decision composes on (see `bindTheme`'s doc comment). `bindTheme` itself
-// touches `window`/`document` directly and stays outside unit-test reach
-// (per file header), so this pins the guard predicate instead.
+// decision composes on (see `bindTheme`'s doc comment). Bootstrap tests
+// below separately exercise the integrated preference and media path.
 describe("isStoredThemeModeSet (bindTheme's explicit-persistence guard)", () => {
   it("is false when nothing was ever persisted -- a system change may repaint", () => {
     const storage = createMemoryStorage();
@@ -1291,10 +1289,230 @@ describe("Phase 2b live-shell projections", () => {
   });
 });
 
+
+// Leave the independently observed layout breakpoint in its wide state.
+const inertMediaQuery = {
+  matches: false,
+  addEventListener: () => {},
+  removeEventListener: () => {},
+};
+
+// Real bootstrap and real DOM; only the OS theme is driven by the fixture.
+function browserDarkQuery(initialDark: boolean, api: "modern" | "legacy" = "modern") {
+  let dark = initialDark;
+  const listeners = new Set<() => void>();
+  const add = vi.fn((listener: () => void) => {
+    listeners.add(listener);
+  });
+  const remove = vi.fn((listener: () => void) => {
+    listeners.delete(listener);
+  });
+  const query = {
+    get matches() {
+      return dark;
+    },
+    ...(api === "modern"
+      ? {
+          addEventListener: (_: string, listener: () => void) => add(listener),
+          removeEventListener: (_: string, listener: () => void) => remove(listener),
+        }
+      : { addListener: add, removeListener: remove }),
+  };
+  return {
+    matchMedia: vi.fn((media: string) => {
+      return media === "(prefers-color-scheme: dark)" ? query : inertMediaQuery;
+    }),
+    listeners,
+    add,
+    remove,
+    flip(next: boolean) {
+      if (next === dark) {
+        return;
+      }
+      dark = next;
+      for (const listener of listeners) {
+        listener();
+      }
+    },
+  };
+}
+
+function themePageHide(persisted: boolean): Event {
+  return Object.assign(new Event("pagehide"), { persisted });
+}
+
+describe("bootstrap (system theme)", () => {
+  const modeKey = "pk.metre.theme.mode";
+  async function withThemeScenario(
+    match: ((query: string) => unknown) | undefined,
+    check: () => void | Promise<void>,
+    options: { stored?: string; search?: string; query?: string } = {},
+  ) {
+    const prior = localStorage.getItem(modeKey);
+    const html = document.documentElement;
+    const attrs = ["data-theme", "data-contrast", "data-reduced-motion"] as const;
+    const original = attrs.map((attr) => html.getAttribute(attr));
+    vi.stubGlobal(
+      "matchMedia",
+      match
+        ? (query: string) =>
+            query === "(prefers-color-scheme: dark)" ? match(query) : inertMediaQuery
+        : undefined,
+    );
+    if (options.stored === undefined) {
+      localStorage.removeItem(modeKey);
+    } else {
+      localStorage.setItem(modeKey, options.stored);
+    }
+    history.replaceState(null, "", "/metre/" + (options.search ?? "?scenario=mw-home-recap" + (options.query ?? "")));
+    const app = document.createElement("metre-app");
+    document.body.append(app);
+    try {
+      await bootstrap();
+      await check();
+    } finally {
+      window.dispatchEvent(themePageHide(false));
+      app.remove();
+      document.querySelector("metre-gallery-page")?.remove();
+      Reflect.deleteProperty(window, "Pinkie");
+      history.replaceState(null, "", "/");
+      for (const [i, attr] of attrs.entries()) {
+        const priorValue = original[i];
+        if (priorValue === null || priorValue === undefined) {
+          html.removeAttribute(attr);
+        } else {
+          html.setAttribute(attr, priorValue);
+        }
+      }
+      if (prior === null) {
+        localStorage.removeItem(modeKey);
+      } else {
+        localStorage.setItem(modeKey, prior);
+      }
+      vi.unstubAllGlobals();
+    }
+  }
+
+  it.each(["modern", "legacy"] as const)(
+    "starts dark, follows both directions, and cleans up the %s listener without changing preferences",
+    async (api) => {
+      const media = browserDarkQuery(true, api);
+      await withThemeScenario(media.matchMedia, () => {
+        const html = document.documentElement;
+        expect(html.dataset.theme).toBe("dark");
+        expect(media.listeners.size).toBe(1);
+        media.flip(false);
+        expect(html.dataset.theme).toBe("light");
+        window.dispatchEvent(themePageHide(true));
+        expect(media.listeners.size).toBe(1);
+        media.flip(true);
+        expect(html.dataset.theme).toBe("dark");
+        expect(localStorage.getItem(modeKey)).toBeNull();
+        window.dispatchEvent(themePageHide(false));
+        expect(media.listeners.size).toBe(0);
+        window.dispatchEvent(themePageHide(false));
+        expect(media.remove).toHaveBeenCalledTimes(1);
+        media.flip(false);
+        expect(html.dataset.theme).toBe("dark");
+      });
+    },
+  );
+
+  it.each([
+    { stored: "light", osDark: true, expected: "light" },
+    { stored: "night", osDark: false, expected: "dark" },
+  ])("keeps explicit $stored while the system changes", async ({ stored, osDark, expected }) => {
+    const media = browserDarkQuery(osDark);
+    await withThemeScenario(
+      media.matchMedia,
+      () => {
+        expect(document.documentElement.dataset.theme).toBe(expected);
+        media.flip(!osDark);
+        media.flip(osDark);
+        expect(document.documentElement.dataset.theme).toBe(expected);
+        expect(localStorage.getItem(modeKey)).toBe(stored);
+        expect(media.add).not.toHaveBeenCalled();
+      },
+      { stored },
+    );
+  });
+
+  it("keeps an explicit scenario theme above a stored choice and media changes", async () => {
+    const media = browserDarkQuery(false);
+    await withThemeScenario(
+      media.matchMedia,
+      () => {
+        expect(document.documentElement.dataset.theme).toBe("light");
+        media.flip(true);
+        expect(document.documentElement.dataset.theme).toBe("light");
+        expect(localStorage.getItem(modeKey)).toBe("night");
+        expect(media.add).not.toHaveBeenCalled();
+      },
+      { stored: "night", query: "&theme=day" },
+    );
+  });
+
+  it("keeps the gallery's default day capture pinned after an OS theme change", async () => {
+    const media = browserDarkQuery(false);
+    await withThemeScenario(
+      media.matchMedia,
+      () => {
+        expect(document.querySelector("metre-gallery-page")).not.toBeNull();
+        expect(document.documentElement.dataset.theme).toBe("light");
+        media.flip(true);
+        expect(document.documentElement.dataset.theme).toBe("light");
+        expect(media.add).not.toHaveBeenCalled();
+      },
+      { search: "?gallery=1" },
+    );
+  });
+
+  it("does not overwrite a manual choice made after system boot", async () => {
+    const media = browserDarkQuery(true);
+    await withThemeScenario(media.matchMedia, () => {
+      expect(document.documentElement.dataset.theme).toBe("dark");
+      localStorage.setItem(modeKey, "night");
+      media.flip(false);
+      expect(document.documentElement.dataset.theme).toBe("dark");
+      expect(localStorage.getItem(modeKey)).toBe("night");
+    });
+  });
+
+  it.each([
+    undefined,
+    () => {
+      throw new Error("no media query");
+    },
+  ])("falls back to light if media is unavailable (%s)", async (match) => {
+    await withThemeScenario(match, () => {
+      expect(document.documentElement.dataset.theme).toBe("light");
+      expect(localStorage.getItem(modeKey)).toBeNull();
+    });
+  });
+});
+
 // Regression: live-mode bootstrap() used to hit a paint TDZ `ReferenceError`
 // when `bindDiffWorkbenchLive`'s onChange / `setActiveThread(selectedKey)`
 // ran before `paint` was declared.
 describe("bootstrap (live mode)", () => {
+  it("repaints the live model as the system theme changes without storing a choice", async () => {
+    const media = browserDarkQuery(true);
+    vi.stubGlobal("matchMedia", media.matchMedia);
+    await withLiveApp(async (app) => {
+      expect(app.model.theme).toBe("dark");
+      media.flip(false);
+      await app.updateComplete;
+      expect(document.documentElement.dataset.theme).toBe("light");
+      expect(app.model.theme).toBe("light");
+      media.flip(true);
+      await app.updateComplete;
+      expect(app.model.theme).toBe("dark");
+      expect(window.localStorage.getItem("pk.metre.theme.mode")).toBeNull();
+      window.dispatchEvent(themePageHide(false));
+      expect(media.listeners.size).toBe(0);
+    });
+  });
+
   class FakeWebSocket {
     readyState = 0;
     readonly sent: string[] = [];
