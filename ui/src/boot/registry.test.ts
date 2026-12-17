@@ -69,6 +69,7 @@ describe("boot registry", () => {
       "130-motion.ts",
       "140-splash-fx.ts",
       "150-crew.ts",
+      "155-crew-summary.ts",
       "160-compaction-glyph.ts",
       "170-cle-signature.ts",
       "175-cle-stage.ts",
