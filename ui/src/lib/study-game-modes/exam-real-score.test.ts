@@ -31,7 +31,7 @@ it("rejects a blank real score, accepts an explicit zero and hides the completed
     await vi.waitFor(() => expect(host.querySelector(".pke-real input")).toBeNull());
     expect(host.querySelector(".pke-real")?.textContent).toContain("已记录");
   } finally {
-    page.unmount();
+    page.unmount?.();
     host.remove();
   }
 });
