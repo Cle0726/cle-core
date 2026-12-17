@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  ChatHistoryLoader,
   extractChatHistoryMessageText,
   fetchChatHistory,
   parseChatHistoryResult,
@@ -123,6 +124,19 @@ describe("parseChatHistoryResult", () => {
 });
 
 describe("fetchChatHistory", () => {
+  it("does not publish another session's history and still accepts legacy responses", async () => {
+    const messages = [{ id: "m1", role: "user", content: "hello" }];
+    const request = vi.fn()
+      .mockResolvedValueOnce({ sessionKey: "other", messages })
+      .mockResolvedValueOnce({ messages });
+    const loader = new ChatHistoryLoader({ request });
+    const publish = vi.fn();
+    await loader.load("current", publish);
+    expect(publish).not.toHaveBeenCalled();
+    await loader.load("current", publish);
+    expect(publish).toHaveBeenCalledExactlyOnceWith([expect.objectContaining({ text: "hello" })]);
+  });
+
   it("requests chat.history with sessionKey and options", async () => {
     const request = vi.fn(async () => ({
       sessionKey: "agent:metre:s1",
