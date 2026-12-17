@@ -1400,6 +1400,26 @@ function resolveRenderableMessageImages(
   });
 }
 
+function handleMessageImageKeyDown(event: KeyboardEvent) {
+  if (
+    event.defaultPrevented ||
+    event.isComposing ||
+    event.altKey ||
+    event.ctrlKey ||
+    event.metaKey ||
+    event.shiftKey ||
+    (event.key !== "Enter" && event.key !== " ")
+  ) {
+    return;
+  }
+  event.preventDefault();
+  event.stopPropagation();
+  if (!event.repeat && event.currentTarget instanceof HTMLImageElement) {
+    // Reuse the same capture-phase lightbox and focus return path as a pointer click.
+    event.currentTarget.click();
+  }
+}
+
 function renderMessageImages(images: RenderableImageBlock[], opts?: ImageRenderOptions) {
   if (images.length === 0) {
     return nothing;
@@ -1414,6 +1434,9 @@ function renderMessageImages(images: RenderableImageBlock[], opts?: ImageRenderO
       src=${previewUrl}
       alt=${img.alt ?? "Attached image"}
       class="chat-message-image"
+      role="button"
+      tabindex="0"
+      @keydown=${handleMessageImageKeyDown}
       width=${img.width ?? nothing}
       height=${img.height ?? nothing}
       @click=${() => openImage(previewUrl)}
@@ -1940,6 +1963,9 @@ function renderAssistantAttachments(
               src=${attachmentUrl}
               alt=${attachment.label}
               class="chat-message-image"
+              role="button"
+              tabindex="0"
+              @keydown=${handleMessageImageKeyDown}
               @click=${() => openExternalUrlSafe(attachmentUrl, { allowDataImage: true })}
             />
           `;
