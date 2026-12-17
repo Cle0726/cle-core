@@ -14,6 +14,7 @@ import type {
   MetreBoardPendingSourceView,
   MetreBoardSnapshotView,
 } from "../../controllers/board-controller.js";
+import { projectedVoiceMark } from "./board-projection.js";
 import type { MemoryItem } from "../memory-editor/memory-editor-state.js";
 import type { ProgramStepItem, ProgramVoiceMetricItem } from "./metre-program-card.js";
 import type { WaitingCardItem } from "./metre-waiting-card.js";
@@ -54,7 +55,7 @@ export function projectProgramVoiceMetrics(
   return (snapshot?.voices ?? []).map((voice) => ({
     threadId: voice.threadId,
     title: voice.title,
-    mark: voice.mark,
+    mark: projectedVoiceMark(voice),
     startedAt: voice.startedAt,
     endedAt: voice.endedAt,
     lastActiveAt: voice.lastActiveAt,
@@ -114,7 +115,7 @@ export function projectBoardControlVoices(
     threadId: voice.threadId,
     title: voice.title || voice.threadId,
     external: voice.external,
-    running: voice.mark === "run",
+    running: projectedVoiceMark(voice) === "run",
   }));
 }
 

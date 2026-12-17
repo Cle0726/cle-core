@@ -20,6 +20,14 @@ function isEnsembleBoardModel(
   return "pendingCount" in value && "loading" in value && "stale" in value;
 }
 
+// The gateway counts a run with an end timestamp as settled even when
+// its historical activity mark is still "run".
+export function projectedVoiceMark(
+  voice: Pick<EnsembleVoiceView, "mark" | "endedAt">,
+): EnsembleVoiceView["mark"] {
+  return voice.mark === "run" && voice.endedAt != null ? "done" : voice.mark;
+}
+
 // Let the board's existing null fallback name the external badge and its list option.
 function needsProviderFallback(voice: EnsembleVoiceView): boolean {
   return voice.external && voice.provider?.trim() === "";
@@ -35,14 +43,16 @@ export function projectLiveEnsembleBoardModel(
     return EMPTY_ENSEMBLE_BOARD_MODEL;
   }
   if (isEnsembleBoardModel(source)) {
-    if (!source.voices.some(needsProviderFallback)) {
+    if (!source.voices.some((voice) => needsProviderFallback(voice) || projectedVoiceMark(voice) !== voice.mark)) {
       return source;
     }
     return {
       ...source,
-      voices: source.voices.map((voice) =>
-        needsProviderFallback(voice) ? { ...voice, provider: null } : voice,
-      ),
+      voices: source.voices.map((voice) => {
+        const mark = projectedVoiceMark(voice);
+        const provider = needsProviderFallback(voice) ? null : voice.provider;
+        return mark === voice.mark && provider === voice.provider ? voice : { ...voice, mark, provider };
+      }),
     };
   }
   return {
@@ -52,7 +62,7 @@ export function projectLiveEnsembleBoardModel(
       title: voice.title,
       external: voice.external,
       provider: needsProviderFallback(voice) ? null : voice.provider,
-      mark: voice.mark,
+      mark: projectedVoiceMark(voice),
       endedAt: voice.endedAt,
     })),
     pendingCount: source.pending.length,
