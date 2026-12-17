@@ -225,6 +225,74 @@ describe("Windows updater flow (pywebview api)", () => {
   });
 });
 
+describe("update dialog keyboard navigation", () => {
+  function openAvailable() {
+    const { api, calls } = windowsApi();
+    const localStorage = memoryStorage({ [UPDATE_ROUTE_KEY]: "official" });
+    boot = installUpdateDialog({ document, localStorage, pywebview: { api } });
+    boot?.bridge.open({ available: true, version: "3.0.0" });
+    return { calls, localStorage };
+  }
+
+  function press(key: string, options?: KeyboardEventInit) {
+    const event = new KeyboardEvent("keydown", {
+      bubbles: true,
+      cancelable: true,
+      key,
+      ...options,
+    });
+    document.activeElement?.dispatchEvent(event);
+    return event.defaultPrevented;
+  }
+
+  it("wraps the opening Shift+Tab and lets Escape return focus to the launcher", () => {
+    const opener = document.createElement("button");
+    document.body.append(opener);
+    opener.focus();
+    const { calls } = openAvailable();
+    const close = $(".pinkie-upd__close");
+    const primary = $(".pinkie-upd__primary");
+    // jsdom has no layout. Only these two buttons are needed to exercise the focus boundary.
+    for (const button of [close, primary]) {
+      Object.defineProperty(button, "offsetParent", { value: dialog() });
+    }
+    expect(document.activeElement).toBe($(".pinkie-upd"));
+    expect(press("Tab", { shiftKey: true })).toBe(true);
+    expect(document.activeElement).toBe(primary);
+    expect(press("Tab")).toBe(true);
+    expect(document.activeElement).toBe(close);
+    press("Escape");
+    expect(dialog()).toBeNull();
+    expect(document.activeElement).toBe(opener);
+    expect(calls).toHaveLength(0);
+  });
+
+  it("moves route focus with arrows without choosing a different source or checking again", () => {
+    const { calls, localStorage } = openAvailable();
+    const official = $('[data-route="official"]');
+    const mirror = $('[data-route="mirror"]');
+    official.focus();
+    for (const [key, next] of [
+      ["ArrowRight", mirror],
+      ["ArrowRight", official],
+      ["ArrowLeft", mirror],
+      ["ArrowDown", official],
+      ["ArrowUp", mirror],
+    ] as const) {
+      expect(press(key)).toBe(true);
+      expect(document.activeElement).toBe(next);
+    }
+    for (const options of [{ altKey: true }, { metaKey: true }, { isComposing: true }]) {
+      expect(press("ArrowLeft", options)).toBe(false);
+      expect(document.activeElement).toBe(mirror);
+    }
+    expect(official.getAttribute("aria-checked")).toBe("true");
+    expect(mirror.getAttribute("aria-checked")).toBe("false");
+    expect(localStorage.getItem(UPDATE_ROUTE_KEY)).toBe("official");
+    expect(calls).toHaveLength(0);
+  });
+});
+
 describe("macOS updater flow (laolaoUpdate message handler)", () => {
   it("posts check requests and resolves them through __pinkieUpdateResult", async () => {
     const messages: { action: string; request: number; route?: string }[] = [];
