@@ -295,6 +295,51 @@ function applyTextScale(value: unknown) {
   );
 }
 
+function onSettingsViewKeyDown(event: KeyboardEvent) {
+  if (
+    event.defaultPrevented ||
+    event.isComposing ||
+    event.keyCode === 229 ||
+    event.altKey ||
+    event.ctrlKey ||
+    event.metaKey ||
+    event.shiftKey ||
+    !(event.target instanceof HTMLButtonElement)
+  ) {
+    return;
+  }
+  // Keep focus in the visible tablist, not its desktop/mobile mirror.
+  const list = event.currentTarget as HTMLElement;
+  const tabs = [...list.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
+  const index = tabs.indexOf(event.target);
+  if (index < 0) {
+    return;
+  }
+  let next: HTMLButtonElement;
+  switch (event.key) {
+    case "ArrowLeft":
+      next = tabs[(index + tabs.length - 1) % tabs.length];
+      break;
+    case "ArrowRight":
+      next = tabs[(index + 1) % tabs.length];
+      break;
+    case "Home":
+      next = tabs[0];
+      break;
+    case "End":
+      next = tabs[tabs.length - 1];
+      break;
+    default:
+      return;
+  }
+  event.preventDefault();
+  next.focus();
+  if (next.getAttribute("aria-selected") !== "true") {
+    // The product shell also listens for tab clicks to swap the common settings panel.
+    next.click();
+  }
+}
+
 export class ConfigPage extends LitElement {
   @consume({ context: applicationContext, subscribe: false })
   private context!: ApplicationContext;
@@ -913,6 +958,25 @@ export class ConfigPage extends LitElement {
     });
   }
 
+  private keepSettingsTabFocus(event: FocusEvent) {
+    const tab = event.currentTarget as HTMLButtonElement;
+    const doc = tab.ownerDocument;
+    if (
+      event.relatedTarget ||
+      !doc.hasFocus() ||
+      (doc.activeElement !== doc.body && doc.activeElement !== tab) ||
+      tab.getAttribute("aria-selected") !== "true" ||
+      tab.getClientRects().length
+    ) {
+      return;
+    }
+    // On narrow screens the shell can swap the header for the in-body tablist.
+    const selected = this.querySelectorAll<HTMLButtonElement>(
+      '.config-view-toggle [role="tab"][aria-selected="true"]',
+    );
+    [...selected].find((button) => button.getClientRects().length)?.focus();
+  }
+
   private renderSettingsModeToggle() {
     if (this.pageId !== "config") {
       return nothing;
@@ -922,15 +986,23 @@ export class ConfigPage extends LitElement {
       ["advanced", "Advanced"],
     ] as const;
     return html`
-      <div class="config-view-toggle qs-segmented" role="tablist" aria-label="Settings view">
+      <div
+        class="config-view-toggle qs-segmented"
+        role="tablist"
+        aria-label="Settings view"
+        @keydown=${onSettingsViewKeyDown}
+      >
         ${modes.map(
           ([mode, label]) => html`
             <button
               class="qs-segmented__btn ${this.settingsMode === mode
                 ? "qs-segmented__btn--active"
                 : ""}"
+              type="button"
               role="tab"
+              tabindex=${this.settingsMode === mode ? 0 : -1}
               aria-selected=${this.settingsMode === mode}
+              @blur=${(event: FocusEvent) => this.keepSettingsTabFocus(event)}
               @click=${() => (this.settingsMode = mode)}
             >
               ${label}
