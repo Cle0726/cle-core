@@ -45,6 +45,14 @@ const NARROW_SPLIT_QUERY = "(max-width: 1099px)";
 type DropIndicator = { paneId: string; zone: SplitDropZone; rect: SplitDropRect };
 type ChatPaneElement = HTMLElement & { paneId?: string };
 
+function isVisiblePaneSelector(node: Element | null): node is HTMLSelectElement {
+  if (!node?.matches("select.chat-pane__session-select:enabled")) {
+    return false;
+  }
+  const { width, height } = node.getBoundingClientRect();
+  return width > 0 && height > 0 && node.checkVisibility?.({ visibilityProperty: true }) !== false;
+}
+
 export class ChatPage extends LitElement {
   @consume({ context: applicationContext, subscribe: false })
   private context!: ApplicationContext;
@@ -119,6 +127,40 @@ export class ChatPage extends LitElement {
     this.readingViewController?.dispose();
     this.readingViewController = null;
     super.disconnectedCallback();
+  }
+
+  override willUpdate(changed: Map<PropertyKey, unknown>) {
+    const layout = this.layout;
+    if (!layout || !changed.has("narrow") || changed.get("narrow") === this.narrow) {
+      return;
+    }
+    // The narrow and wide templates replace the pane, even when its ID stays the same.
+    const doc = this.ownerDocument;
+    const previous = doc.activeElement;
+    if (!this.contains(previous) || !isVisiblePaneSelector(previous)) {
+      return;
+    }
+    const paneId = previous.closest<ChatPaneElement>("openclaw-chat-pane")?.paneId;
+    if (!paneId || paneId !== layout.activePaneId) {
+      return;
+    }
+    void this.updateComplete.then(() => {
+      if (
+        !this.isConnected ||
+        this.layout !== layout ||
+        previous.isConnected ||
+        doc.activeElement !== doc.body
+      ) {
+        return;
+      }
+      const pane = [...this.querySelectorAll<ChatPaneElement>("openclaw-chat-pane")].find(
+        (item) => item.paneId === paneId,
+      );
+      const next = pane?.querySelector(".chat-pane__session-select") ?? null;
+      if (isVisiblePaneSelector(next)) {
+        next.focus({ preventScroll: true });
+      }
+    });
   }
 
   override updated(changedProperties: Map<PropertyKey, unknown>) {
