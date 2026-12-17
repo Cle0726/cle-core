@@ -56,6 +56,7 @@ describe("boot registry", () => {
       "020-motion-preference.ts",
       "025-metre-skin.ts",
       "030-pinkie-engines.ts",
+      "035-agents-bridge-availability.ts",
       "040-dom-watch.ts",
       "050-metre-brand.ts",
       "060-desensitize.ts",
