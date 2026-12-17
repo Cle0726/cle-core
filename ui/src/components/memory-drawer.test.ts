@@ -197,6 +197,129 @@ describe("openclaw-memory-drawer", () => {
     expect(q(el, ".laolao-memory-status").textContent).toBe("1 条记忆");
   });
 
+  function controlledSave() {
+    const pending: { resolve: () => void; reject: (error: Error) => void }[] = [];
+    const gw = fakeGateway([RECORD]);
+    const request: MemoryRequest = (method, params) =>
+      method === "pinkie.memory.remember"
+        ? new Promise<void>((resolve, reject) => {
+            pending.push({ resolve, reject });
+          })
+        : gw.request(method, params);
+    return { request, pending };
+  }
+
+  it("submits once while saving and lets a failed draft retry", async () => {
+    const { request, pending } = controlledSave();
+    const { el } = await mount(request);
+    buttonByText(el, "＋ 新增").click();
+    await settle(el);
+    type(el, '[name="text"]', "保留的草稿");
+    const save = buttonByText(el, "保存记忆");
+    save.click();
+    save.click();
+    await settle(el);
+    expect(pending).toHaveLength(1);
+    expect(save.disabled).toBe(true);
+    expect(save.textContent?.trim()).toBe("保存中…");
+    pending[0].reject(new Error("离线"));
+    await settle(el);
+    expect(q(el, ".laolao-memory-status").textContent).toBe("离线");
+    expect(q<HTMLTextAreaElement>(el, '[name="text"]').value).toBe("保留的草稿");
+    expect(save.disabled).toBe(false);
+    save.click();
+    pending[1].resolve();
+    await settle(el);
+    expect(q(el, ".laolao-memory-editor").hidden).toBe(true);
+    expect(save.textContent?.trim()).toBe("保存记忆");
+  });
+
+  it.each(["continue typing", "another new draft", "same record again"])(
+    "keeps a newer editor open when the previous save completes: %s",
+    async (action) => {
+      const { request, pending } = controlledSave();
+      const { el } = await mount(request);
+      const opener = buttonByText(el, action === "same record again" ? "编辑" : "＋ 新增");
+      opener.click();
+      await settle(el);
+      type(el, '[name="text"]', "已提交");
+      const save = buttonByText(el, "保存记忆");
+      save.click();
+      if (action === "continue typing") {
+        type(el, '[name="text"]', "提交后追加文字");
+      } else {
+        opener.click();
+      }
+      await settle(el);
+      const draft = q<HTMLTextAreaElement>(el, '[name="text"]').value;
+      pending[0].resolve();
+      await settle(el);
+      expect(q(el, ".laolao-memory-editor").hidden).toBe(false);
+      expect(q<HTMLTextAreaElement>(el, '[name="text"]').value).toBe(draft);
+      expect(save.disabled).toBe(false);
+    },
+  );
+
+  it.each([false, true])(
+    "identifies an earlier failure and keeps newer text (cancel and reopen: %s)",
+    async (reopen) => {
+      const { request, pending } = controlledSave();
+      const { el } = await mount(request);
+      buttonByText(el, "＋ 新增").click();
+      await settle(el);
+      type(el, '[name="text"]', "原稿");
+      const save = buttonByText(el, "保存记忆");
+      save.click();
+      if (reopen) {
+        buttonByText(el, "取消").click();
+        await settle(el);
+        expect(q(el, ".laolao-memory-editor").hidden).toBe(true);
+        buttonByText(el, "＋ 新增").click();
+        await settle(el);
+      }
+      type(el, '[name="text"]', "新文字");
+      pending[0].reject(new Error("离线"));
+      await settle(el);
+      expect(q(el, ".laolao-memory-status").textContent).toBe("上一份记忆未保存：离线");
+      expect(q(el, ".laolao-memory-editor").hidden).toBe(false);
+      expect(q<HTMLTextAreaElement>(el, '[name="text"]').value).toBe("新文字");
+      expect(save.disabled).toBe(false);
+    },
+  );
+
+  it.each(["resolve", "reject"])(
+    "does not disturb a new drawer's pending save when the old one settles: %s",
+    async (outcome) => {
+      const { request, pending } = controlledSave();
+      const { el } = await mount(request);
+      buttonByText(el, "＋ 新增").click();
+      await settle(el);
+      type(el, '[name="text"]', "旧草稿");
+      buttonByText(el, "保存记忆").click();
+      el.close();
+      const { el: next } = await mount(request);
+      buttonByText(next, "＋ 新增").click();
+      await settle(next);
+      type(next, '[name="text"]', "另一份");
+      const save = buttonByText(next, "保存记忆");
+      save.click();
+      const status = q(next, ".laolao-memory-status").textContent;
+      if (outcome === "resolve") {
+        pending[0].resolve();
+      } else {
+        pending[0].reject(new Error("旧请求失败"));
+      }
+      await settle(next);
+      expect(q(next, ".laolao-memory-status").textContent).toBe(status);
+      expect(q(next, ".laolao-memory-editor").hidden).toBe(false);
+      expect(q<HTMLTextAreaElement>(next, '[name="text"]').value).toBe("另一份");
+      expect(save.disabled).toBe(true);
+      pending[1].resolve();
+      await settle(next);
+      expect(q(next, ".laolao-memory-editor").hidden).toBe(true);
+    },
+  );
+
   it("deletes only on the second click within three seconds", async () => {
     const gw = fakeGateway([RECORD]);
     const { el } = await mount(gw.request);
