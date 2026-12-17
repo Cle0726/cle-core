@@ -48,6 +48,7 @@ export class MemoryDrawer extends LitElement {
   @state() private statusError = false;
   @state() private query = "";
   @state() private editorOpen = false;
+  @state() private saving = false;
   @state() private draft: EditorDraft = EMPTY_DRAFT;
   @state() private armedId: string | null = null;
   @state() private clearConfirm = false;
@@ -190,23 +191,32 @@ export class MemoryDrawer extends LitElement {
   }
 
   private async save() {
+    if (this.saving || !this.editorOpen || !this.ensureCurrentScope()) {
+      return;
+    }
+    // Both opening an editor and changing a field replace the draft, even for the same record.
+    const submitted = this.draft;
+    const payload = memoryPayload(submitted, this.sessionKey, this.editing);
+    this.saving = true;
+    try {
+      await this.call("pinkie.memory.remember", payload, MEMORY_REQUEST_TIMEOUT_MS);
+    } catch (error) {
+      if (this.ensureCurrentScope()) {
+        const reason = errorMessage(error) || "保存失败";
+        this.setStatus(submitted === this.draft ? reason : `上一份记忆未保存：${reason}`, true);
+      }
+      return;
+    } finally {
+      this.saving = false;
+    }
     if (!this.ensureCurrentScope()) {
       return;
     }
-    const payload = memoryPayload(this.draft, this.sessionKey, this.editing);
-    try {
-      await this.call("pinkie.memory.remember", payload, MEMORY_REQUEST_TIMEOUT_MS);
-      if (!this.ensureCurrentScope()) {
-        return;
-      }
+    if (submitted === this.draft) {
       this.closeEditor();
       this.setStatus("已保存到当前模式，不会同步到其他模式");
-      await this.load();
-    } catch (error) {
-      if (this.ensureCurrentScope()) {
-        this.setStatus(errorMessage(error) || "保存失败", true);
-      }
     }
+    await this.load();
   }
 
   private async forget(record: MemoryRecord) {
@@ -313,9 +323,10 @@ export class MemoryDrawer extends LitElement {
           <button
             class="laolao-memory-button laolao-memory-button--primary"
             type="button"
+            ?disabled=${this.saving}
             @click=${() => void this.save()}
           >
-            保存记忆
+            ${this.saving ? "保存中…" : "保存记忆"}
           </button>
         </div>
       </section>
