@@ -492,3 +492,32 @@ describe("LiveShellFacade composition over #333 and #342", () => {
     expect(rpc.callCount("metre.board.snapshot")).toBe(callsAfterDispose);
   });
 });
+
+it.each(["reconnecting", "disconnected"] as const)(
+  "reads a fresh board after %s even while the old snapshot is pending",
+  async (state) => {
+    const rpc = new FakeRpc();
+    const conn = new FakeConnection("connected");
+    let finish!: () => void;
+    const pending = new Promise<void>((resolve) => { finish = resolve; });
+    rpc.setHandler("agents.bridge.catalog", async () => catalogPayload());
+    rpc.setHandler("metre.board.snapshot", async () => {
+      await pending;
+      return boardSnapshotPayload(41);
+    });
+    const facade = new LiveShellFacade({ rpc, connection: conn, boardScheduler: new ManualScheduler() });
+    facade.hostConnected();
+    await flushMicrotasks();
+    conn.setState(state);
+    rpc.setHandler("metre.board.snapshot", async () => boardSnapshotPayload(42));
+    conn.setState("connected");
+    await flushMicrotasks();
+    const afterReconnect = facade.getBoardState().snapshot?.lastSequence;
+    finish();
+    await flushMicrotasks();
+    expect(facade.getBoardState().snapshot?.lastSequence).toBe(42);
+    expect(afterReconnect).toBe(42);
+    expect(rpc.callCount("metre.board.snapshot")).toBe(2);
+    facade.dispose();
+  },
+);
