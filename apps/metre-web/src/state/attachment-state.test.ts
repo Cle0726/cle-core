@@ -212,3 +212,12 @@ describe("clearAttachments", () => {
     expect(clearAttachments(INITIAL_ATTACHMENT_MODEL)).toBe(INITIAL_ATTACHMENT_MODEL);
   });
 });
+
+it.each([true, false])("rejects conflicting attachment IDs before removal (same batch: %s)", (sameBatch) => {
+  const first = file({ id: "shared", name: "first.txt", size: 1 });
+  const second = file({ id: "shared", name: "second.txt", size: 2 });
+  const initial = sameBatch ? INITIAL_ATTACHMENT_MODEL : addAttachments(INITIAL_ATTACHMENT_MODEL, [first]).model;
+  const result = addAttachments(initial, sameBatch ? [first, second] : [second]);
+  expect(result.model.entries.map((entry) => entry.file)).toEqual([first]);
+  expect(result.rejected).toEqual([{ file: second, reason: expect.stringContaining("标识") }]);
+});
