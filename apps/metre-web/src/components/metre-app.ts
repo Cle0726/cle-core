@@ -83,6 +83,7 @@
 
 import { LitElement, css, html, nothing, type PropertyValues, type TemplateResult } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
+import { keyed } from "lit/directives/keyed.js";
 import { live as liveProperty } from "lit/directives/live.js";
 import { install as installRecapTelemetry, recapTelemetryStyles } from "../boot/842-recap-telemetry.js";
 import {
@@ -1750,7 +1751,10 @@ export class MetreApp extends LitElement {
                     ${memoryEditor?.error
                       ? html`<p class="memory-overlay-error" role="alert">${memoryEditor.error}</p>`
                       : nothing}
-                    <metre-memory-editor .items=${memoryEditor?.items ?? []}></metre-memory-editor>
+                    ${keyed(
+                      this.model.selectedKey,
+                      html`<metre-memory-editor .items=${memoryEditor?.items ?? []}></metre-memory-editor>`,
+                    )}
                   `}
             </section>
           </div>`
