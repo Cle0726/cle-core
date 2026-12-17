@@ -209,9 +209,17 @@ export class GatewayClient {
     }
   }
 
+  // State listeners run synchronously and may stop the client or start a replacement.
+  private canOpenSocket(): boolean {
+    return !this.disposed && !this.intentionallyClosed && !this.socket;
+  }
+
   private openSocket(): void {
     this.clearReconnect();
     this.updateState(this.reconnectAttempt > 0 ? "reconnecting" : "connecting");
+    if (!this.canOpenSocket()) {
+      return;
+    }
     const socket = this.ports.socketFactory.connect(this.ports.url);
     this.socket = socket;
     this.hello = null;
@@ -341,6 +349,9 @@ export class GatewayClient {
     this.clearConnectTimeout();
     this.rejectAllPending(new GatewayConnectionError("disconnected"));
     this.updateState("reconnecting");
+    if (!this.canOpenSocket()) {
+      return;
+    }
     const base = this.ports.reconnectBaseDelayMs ?? RECONNECT_BASE_DELAY_MS;
     const max = this.ports.reconnectMaxDelayMs ?? RECONNECT_MAX_DELAY_MS;
     const delay = Math.min(max, base * 2 ** Math.min(this.reconnectAttempt, 10));
