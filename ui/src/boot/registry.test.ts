@@ -101,6 +101,7 @@ describe("boot registry", () => {
       "440-message-actions-bridge.ts",
       "450-metre-cite.ts",
       "460-game-shop.ts",
+      "465-game-exam-forms.ts",
       "470-metre-library.ts",
       "475-learning-stage.ts",
       "480-composer-tray.ts",
