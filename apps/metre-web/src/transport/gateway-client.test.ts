@@ -293,6 +293,53 @@ describe("GatewayClient request correlation", () => {
 });
 
 describe("GatewayClient reconnect", () => {
+  it("honors a stop from the connecting callback before opening a socket", () => {
+    const { ports, connectCount, activeTimerCount } = createManualPorts([fakeSocket()]);
+    const client = new GatewayClient(ports);
+    client.onState((state) => {
+      if (state === "connecting") {
+        client.stop();
+      }
+    });
+
+    client.start();
+    expect(client.getState()).toBe("disconnected");
+    expect(connectCount()).toBe(0);
+    expect(activeTimerCount()).toBe(0);
+  });
+
+  it("does not schedule a retry after disposal from the reconnecting callback", () => {
+    const first = fakeSocket();
+    const { ports, activeTimerCount } = createManualPorts([first]);
+    const client = new GatewayClient(ports);
+    client.onState((state) => {
+      if (state === "reconnecting") {
+        client.dispose();
+      }
+    });
+
+    client.start();
+    first.fire("close");
+    expect(client.getState()).toBe("disconnected");
+    expect(activeTimerCount()).toBe(0);
+  });
+
+  it("keeps only the new socket timeout when a reconnecting listener retries immediately", () => {
+    const first = fakeSocket();
+    const { ports, connectCount, activeTimerCount } = createManualPorts([first, fakeSocket()]);
+    const client = new GatewayClient(ports);
+    client.onState((state) => {
+      if (state === "reconnecting") {
+        client.start();
+      }
+    });
+
+    client.start();
+    first.fire("close");
+    expect(connectCount()).toBe(2);
+    expect(activeTimerCount()).toBe(1);
+  });
+
   it("keeps the in-progress connection when start is called twice", () => {
     const first = fakeSocket();
     const second = fakeSocket();

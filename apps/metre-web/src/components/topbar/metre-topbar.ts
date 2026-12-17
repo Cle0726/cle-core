@@ -7,6 +7,7 @@
 
 import { LitElement, css, html, nothing, type TemplateResult } from "lit";
 import { customElement, property } from "lit/decorators.js";
+import { ClassicSwitchEvent } from "../../state/classic-switch.ts";
 import {
   TOPBAR_PANE_MODES,
   buildTopbarViewModel,
@@ -88,6 +89,7 @@ export class MetreTopbar extends LitElement implements TopbarViewModelInput {
 
   static override styles = css`
     :host {
+      container-type: inline-size;
       display: flex;
       align-items: center;
       gap: 8px;
@@ -99,6 +101,7 @@ export class MetreTopbar extends LitElement implements TopbarViewModelInput {
       color: var(--metre-text);
     }
     button {
+      min-inline-size: 24px;
       border: none;
       background: transparent;
       color: inherit;
@@ -190,10 +193,28 @@ export class MetreTopbar extends LitElement implements TopbarViewModelInput {
 
     /* Docking can leave a much narrower topbar than the viewport. Compact
        the groups that cannot shrink without hiding or reordering controls. */
-    @container (max-width: 400px) {
+    @media (max-width: 600px) {
       :host {
         gap: 3px;
         padding-inline: 4px;
+      }
+    }
+    @media (max-width: 350px) {
+      :host {
+        gap: 1px;
+        padding-inline: 1px;
+      }
+    }
+    @container (max-width: 600px) {
+      :host {
+        gap: 3px;
+        padding-inline: 4px;
+      }
+      .classic-switch span {
+        display: none;
+      }
+      .classic-switch::before {
+        content: "↩";
       }
       button {
         min-inline-size: 26px;
@@ -223,6 +244,30 @@ export class MetreTopbar extends LitElement implements TopbarViewModelInput {
         white-space: nowrap;
       }
     }
+    /* Both side panels can leave under 360px at the 920px dock breakpoint.
+       Keep every action reachable, even with an unread count. */
+    @container (max-width: 390px) {
+      button {
+        min-inline-size: 24px;
+      }
+      .pane-group {
+        gap: 1px;
+        padding-inline: 1px;
+      }
+      .pane-button {
+        padding-inline: 1px;
+        font-size: 12px;
+      }
+      .notifications-button {
+        position: relative;
+        justify-content: center;
+      }
+      .unread-badge {
+        position: absolute;
+        top: -6px;
+        right: 0;
+      }
+    }
   `;
 
   private onHamburgerClick(): void {
@@ -247,6 +292,12 @@ export class MetreTopbar extends LitElement implements TopbarViewModelInput {
 
   private onLockClick(): void {
     this.dispatchEvent(new TopbarLockEvent());
+  }
+
+  private onClassicClick(): void {
+    if (!this.locked) {
+      this.dispatchEvent(new ClassicSwitchEvent("metre"));
+    }
   }
 
   private onShortcutsHelpClick(event: MouseEvent): void {
@@ -313,6 +364,7 @@ export class MetreTopbar extends LitElement implements TopbarViewModelInput {
             <button
               type="button"
               class="running-pill"
+              title=${model.runningLabel}
               ?disabled=${model.writeDisabled}
               @click=${this.onRunningPillClick}
             >
@@ -345,6 +397,17 @@ export class MetreTopbar extends LitElement implements TopbarViewModelInput {
           @click=${this.onSettingsClick}
         >
           ⚙
+        </button>
+        <button
+          type="button"
+          class="classic-switch"
+          data-testid="topbar-classic-switch"
+          aria-label="切回经典版"
+          title="切回经典版"
+          ?disabled=${model.writeDisabled}
+          @click=${this.onClassicClick}
+        >
+          <span>切回经典版</span>
         </button>
         <button type="button" aria-label="快捷键一览" @click=${this.onShortcutsHelpClick}>?</button>
       </div>

@@ -1173,22 +1173,25 @@ describe("study-game-modes (K6-22b)", () => {
       hall!.escape();
       expect(rootEl.querySelector(".pke-hall")).not.toBeNull();
 
-      // Auto-save fires after 15s
+      // Await the autosave acknowledgement, not just the call, before hitting the deadline.
       nowMs += 15_000;
-      vi.advanceTimersByTime(15_000);
-      await vi.waitFor(() => {
-        expect(callSpy).toHaveBeenCalledWith("exam.save", {
-          attemptId: "ex-1",
-          answers: { i1: 0 },
-        });
+      await vi.advanceTimersByTimeAsync(15_000);
+      expect(callSpy).toHaveBeenCalledWith("exam.save", {
+        attemptId: "ex-1",
+        answers: { i1: 0 },
       });
+      expect(rootEl.querySelector(".pke-save")?.textContent).toMatch(/^已保存 /);
+      expect(onDone).not.toHaveBeenCalled();
 
-      // Countdown hits 0 -> auto-submits
+      // Countdown hits 0 -> a final save is acknowledged and the attempt is submitted once.
       nowMs += 46_000;
-      vi.advanceTimersByTime(1000);
-      await vi.waitFor(() => {
-        expect(onDone).toHaveBeenCalledWith("ex-1", true);
-      });
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(callSpy.mock.calls).toEqual([
+        ["exam.save", { attemptId: "ex-1", answers: { i1: 0 } }],
+        ["exam.save", { attemptId: "ex-1", answers: {} }],
+        ["exam.submit", { attemptId: "ex-1" }],
+      ]);
+      expect(onDone).toHaveBeenCalledExactlyOnceWith("ex-1", true);
       expect(storage.getItem("pinkie.exam.draft.ex-1")).toBeNull();
       expect(rootEl.dataset.exam).toBeUndefined();
     });
