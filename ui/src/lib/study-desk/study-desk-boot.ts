@@ -25,6 +25,7 @@
 import type { LearningLibraryApi } from "../learning-suite/library-view.ts";
 import type { LearningNotesApi } from "../learning-suite/stage-view.ts";
 import { syncNightMode } from "../night-mode-boot.ts";
+import { installLessonView } from "../study-desk-views/lesson-wire.ts";
 import { createDeskConversationController } from "./conversation.ts";
 import { createDeskChatController, type DeskChatController } from "./desk-chat.ts";
 import { createDeskKit } from "./desk-kit.ts";
@@ -173,6 +174,7 @@ export function installStudyDesk(
     window: win,
   });
   chat = deskChat;
+  const lesson = installLessonView(controller, { window: win });
 
   let disposed = false;
   const teardown = (): void => {
@@ -182,6 +184,7 @@ export function installStudyDesk(
     disposed = true;
     live.delete(target);
     doc.removeEventListener("DOMContentLoaded", onReady);
+    lesson.dispose();
     deskChat.destroy();
     conversation.destroy();
     deskSplit.destroy();
