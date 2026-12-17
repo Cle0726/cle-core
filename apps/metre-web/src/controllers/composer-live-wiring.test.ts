@@ -727,3 +727,22 @@ describe("existing live queue: parking and ownership", () => {
     ).toEqual(["first"]);
   });
 });
+
+it.each(["lock", "disconnect"])("keeps an interruption queued on %s during abort", async (reason) => {
+  const h = createWiringHarness();
+  const state = { sessionKey: "s1", streaming: true, locked: false, connected: true };
+  h.wiring.syncSessionState(state);
+  const item = await h.wiring.submit({ sessionKey: "s1", text: "待发送" });
+  const pending = h.wiring.steerQueuedItem(item.queueItemId!);
+  expect(h.request).toHaveBeenCalledWith("chat.abort", { sessionKey: "s1" });
+  h.wiring.syncSessionState({ ...state, locked: reason === "lock", connected: reason !== "disconnect" });
+  expect(await pending).toBe(false);
+  expect(h.request).toHaveBeenCalledOnce();
+  h.wiring.syncSessionState(state);
+  const queued = h.wiring.getState().queuedItems[0];
+  expect(queued?.id).toBe(item.queueItemId);
+  expect(queued?.sendState).toBeUndefined();
+
+  expect(await h.wiring.steerQueuedItem(item.queueItemId!)).toBe(true);
+  expect(h.wiring.getState().queuedItems).toHaveLength(0);
+});
