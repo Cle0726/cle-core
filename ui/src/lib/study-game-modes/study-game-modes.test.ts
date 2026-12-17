@@ -1108,6 +1108,9 @@ describe("study-game-modes (K6-22b)", () => {
         if (method === "exam.save") {
           return { savedAt: nowMs };
         }
+        if (method === "exam.submit") {
+          return { attemptId: "ex-1", status: "grading" };
+        }
         return {};
       });
       const fx = createFakeFx();

@@ -1109,6 +1109,8 @@ export function createExamMode(deps: ExamModeDeps = {}) {
       );
     }
 
+    let submitting = false;
+    let verifySubmission = false;
     const saveTimer = scheduleInt(() => {
       void flush();
     }, 15000);
@@ -1118,6 +1120,12 @@ export function createExamMode(deps: ExamModeDeps = {}) {
       tVal.textContent = formatExamMmss(left);
       timer.dataset.low = left < 5 * 60000 ? "1" : "";
       if (left <= 0 && !closed) {
+        // A pending autosave can predate the final edit. Let it settle before the last flush.
+        body.inert = true;
+        cancelInt(saveTimer);
+        if (saving || submitting) {
+          return;
+        }
         cancelInt(tickTimer);
         void doSubmit(true);
       }
@@ -1174,27 +1182,68 @@ export function createExamMode(deps: ExamModeDeps = {}) {
     }
 
     async function doSubmit(timeUp: boolean) {
-      if (!timeUp && saving) {
+      if (closed || submitting || !deps.game) {
+        return;
+      }
+      if (saving) {
         save.textContent = "正在保存，请稍后再交卷";
         return;
       }
-      dirty = true;
-      await flush().catch(() => {});
-      // A failed save or an edit during the request leaves a newer local draft.
-      if (!timeUp && (dirty || closed)) {
-        if (!closed && !save.dataset.err) {
-          save.textContent = "答案有变动，请重新交卷";
-        }
-        return;
-      }
+      submitting = true;
+      const expired = () => timeUp || now() >= start.endsAt;
       try {
-        await deps.game?.call("exam.submit", { attemptId });
-      } catch (e) {
-        if (!timeUp) {
-          save.textContent = errorMessage(e, "交卷失败，再点一次");
-          save.dataset.err = "1";
-          return;
+        if (!verifySubmission) {
+          dirty = true;
+          await flush();
+          // A failed save or an edit during the request leaves a newer local draft.
+          if (dirty || closed || !hall.parentNode) {
+            if (!closed && !save.dataset.err) {
+              save.textContent = "答案有变动，请重新交卷";
+            }
+            return;
+          }
+          try {
+            const receipt = await deps.game.call<{ attemptId?: string }>("exam.submit", {
+              attemptId,
+            });
+            verifySubmission = expired() && receipt?.attemptId !== attemptId;
+          } catch (e) {
+            if (!expired()) {
+              throw e;
+            }
+            verifySubmission = true;
+          }
         }
+        if (verifySubmission) {
+          // A lost reply may mean the server already closed this attempt. Read before retrying:
+          // exam.save rejects submitted attempts, and a timeout must not discard an open draft.
+          const result = await deps.game.call<{ attemptId?: string; status?: string }>(
+            "exam.result",
+            { attemptId },
+          );
+          if (result?.attemptId != null && result.attemptId !== attemptId) {
+            throw new Error("未确认交卷，请重试");
+          }
+          if (result?.status === "open") {
+            verifySubmission = false;
+            throw new Error("尚未交卷，请重试");
+          }
+          if (
+            result?.status !== "grading" &&
+            !(result?.status === "done" && result.attemptId === attemptId)
+          ) {
+            throw new Error("未确认交卷，请重试");
+          }
+        }
+      } catch (e) {
+        save.textContent = errorMessage(e, "交卷失败，再点一次");
+        save.dataset.err = "1";
+        return;
+      } finally {
+        submitting = false;
+      }
+      if (closed || !hall.parentNode) {
+        return;
       }
       store.del(draftKey);
       store.set("pinkie.exam.last", { attemptId, at: now(), seen: false });
