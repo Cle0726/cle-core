@@ -233,6 +233,10 @@ export class MetreCommandPalette extends LitElement {
   }
 
   private dispatchRun(commandId: string): void {
+    // The previous option can still receive a click until Lit patches the list.
+    if (!this.open || !this.results().some(({ candidate }) => candidate.id === commandId)) {
+      return;
+    }
     this.dispatchEvent(
       new CustomEvent<CommandRunEventDetail>("metre-command-run", {
         detail: { commandId },
