@@ -154,6 +154,12 @@ export class MetreAttachmentTray extends LitElement {
                   type="button"
                   class="remove"
                   aria-label=${`移除附件 ${label}`}
+                  @keydown=${(event: KeyboardEvent) => {
+                    // Focus follows removal. A held Enter must not delete the next file.
+                    if (event.key === "Enter" && event.repeat) {
+                      event.preventDefault();
+                    }
+                  }}
                   @click=${() => this.handleRemoveClick(entry.file.id)}
                 >
                   ×
