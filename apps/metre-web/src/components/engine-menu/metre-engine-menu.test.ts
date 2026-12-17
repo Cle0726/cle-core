@@ -246,3 +246,24 @@ describe("<metre-engine-menu> composer triggers", () => {
     expect(scoped).toContain("overflow-y: auto;");
   });
 });
+
+it("keeps the focused engine when a preceding adapter goes offline and disappears", async () => {
+  const engines = ["a", "b", "c"].map((id): EngineDescriptor => ({
+    id, label: "Engine " + id, kind: "external-adapter", available: true, models: [],
+  }));
+  const state = { engines, selectedEngineId: "c", selectedModelId: null };
+  const el = await mount(state);
+  q(el, '[data-testid="engine-chip"]')!.click();
+  await el.updateComplete;
+  const rows = () => el.shadowRoot!.querySelectorAll<HTMLButtonElement>(".row");
+  const button = rows()[1]!;
+  button.focus();
+  el.menuState = { ...state, engines: engines.slice(1) };
+  await el.updateComplete;
+  expect(el.shadowRoot!.activeElement).toBe(button);
+  expect(button.textContent?.trim()).toBe("Engine b");
+  el.menuState = { ...state, engines: engines.slice(2) };
+  await el.updateComplete;
+  expect(button.isConnected).toBe(false);
+  expect(el.focusManager.popTopLayer()).toBe(true);
+});
