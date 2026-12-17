@@ -114,6 +114,7 @@ export interface ExamStartPayload {
   attemptId: string;
   title?: string;
   resumed?: boolean;
+  savedAt?: number;
   endsAt: number;
   answers?: Record<string, string | number>;
   paper: ExamPaper;
@@ -567,17 +568,30 @@ export function createExamMode(deps: ExamModeDeps = {}) {
     const paper = start.paper;
     const attemptId = start.attemptId;
     const draftKey = `pinkie.exam.draft.${attemptId}`;
-    const savedDraft = store.get<{
+    type AnswerPatch = Record<string, string | number | null>;
+    type Draft = {
       answers?: Record<string, string | number>;
+      pending?: AnswerPatch;
       flags?: string[];
       at?: number;
-    }>(draftKey);
-    const answers: Record<string, string | number> = {
-      ...start.answers,
-      ...savedDraft?.answers,
     };
+    const savedDraft = store.get<Draft>(draftKey);
+    // exam.save merges by key. Only legacy drafts need a timestamp comparison:
+    // a newer server save on another question cannot acknowledge our pending edits.
+    const newer = (savedDraft?.at ?? 0) > (start.savedAt ?? 0);
+    const pending: AnswerPatch = {
+      ...(savedDraft?.pending ?? (newer ? savedDraft?.answers : {})),
+    };
+    const answers = { ...start.answers };
+    for (const [key, value] of Object.entries(pending)) {
+      if (value === null) {
+        delete answers[key];
+      } else {
+        answers[key] = value;
+      }
+    }
     const flags = new Set<string>(savedDraft?.flags || []);
-    let dirty = Object.keys(savedDraft?.answers || {}).length > 0;
+    let dirty = Object.keys(pending).length > 0;
     let saving = false;
     let closed = false;
 
@@ -705,8 +719,9 @@ export function createExamMode(deps: ExamModeDeps = {}) {
       } else {
         answers[it.id] = v;
       }
+      pending[it.id] = answers[it.id] ?? null;
       dirty = true;
-      store.set(draftKey, { answers, flags: [...flags], at: now() });
+      store.set(draftKey, { answers, pending, flags: [...flags], at: now() });
       refreshCard();
     }
 
@@ -834,7 +849,7 @@ export function createExamMode(deps: ExamModeDeps = {}) {
           flags.add(it.id);
         }
         flag.setAttribute("aria-pressed", String(flags.has(it.id)));
-        store.set(draftKey, { answers, flags: [...flags], at: now() });
+        store.set(draftKey, { answers, pending, flags: [...flags], at: now() });
         refreshCard();
       });
       flag.setAttribute("aria-pressed", String(flags.has(it.id)));
@@ -1011,15 +1026,30 @@ export function createExamMode(deps: ExamModeDeps = {}) {
         return;
       }
       saving = true;
-      const snap = { ...answers };
+      const snap = { ...pending };
       dirty = false;
       try {
         const res = await deps.game.call<{ savedAt?: number }>("exam.save", {
           attemptId,
           answers: snap,
         });
-        const savedAt = res?.savedAt || now();
-        save.textContent = `已保存 ${formatClock(savedAt)}`;
+        if (typeof res?.savedAt !== "number" || !Number.isFinite(res.savedAt)) {
+          throw new Error("没有收到保存回执");
+        }
+        // Re-read before acknowledging: the user may have edited or reopened the draft.
+        const latest = store.get<Draft>(draftKey);
+        for (const [key, value] of Object.entries(snap)) {
+          if (pending[key] === value) {
+            delete pending[key];
+          }
+          if (latest?.pending?.[key] === value) {
+            delete latest.pending[key];
+          }
+        }
+        if (latest?.pending) {
+          store.set(draftKey, latest);
+        }
+        save.textContent = `已保存 ${formatClock(res.savedAt)}`;
         save.removeAttribute("data-err");
       } catch {
         dirty = true;
@@ -1933,7 +1963,9 @@ export function createExamMode(deps: ExamModeDeps = {}) {
       // Real score submission
       const real = el("section", "pke-real");
       real.append(el("small", "pkb-kicker", "THE REAL ONE"), el("h3", "", "真实成绩"));
-      if (daysLeft > 0) {
+      if (boss.phase === "done") {
+        real.append(el("p", "", "真实成绩已记录。"));
+      } else if (daysLeft > 0) {
         real.append(el("p", "", `12 月 13 日考完，成绩出来以后填在这里。还有 ${daysLeft} 天。`));
       } else {
         const inp = el("input", "pke-fill pkg-num");
@@ -1943,8 +1975,10 @@ export function createExamMode(deps: ExamModeDeps = {}) {
         inp.placeholder = "0–100";
         const go = btn("填好了", "pkg-btn");
         go.addEventListener("click", () => {
-          const v = Number(inp.value);
+          const v = inp.valueAsNumber;
           if (!(v >= 0 && v <= 100)) {
+            inp.focus();
+            g.toast("请填写 0 到 100 之间的真实成绩");
             return;
           }
           go.disabled = true;

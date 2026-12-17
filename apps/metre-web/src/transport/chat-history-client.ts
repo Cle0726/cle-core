@@ -223,6 +223,9 @@ export async function fetchChatHistory(
   if (!parsed) {
     throw new Error("chat.history 返回了无法解析的历史消息结果");
   }
+  if (parsed.sessionKey !== key) {
+    throw new Error("chat.history 返回的会话与请求不一致");
+  }
   return parsed;
 }
 

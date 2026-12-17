@@ -239,6 +239,7 @@ class ChatPane extends LitElement {
 
   private readonly chatState = new ChatStateController<ChatPageHost>(this);
   private state: ChatPageHost | undefined;
+  private attachmentSessionGeneration = 0;
   private connectedClient: GatewayBrowserClient | null = null;
   private connectionGeneration = 0;
   private nativeDraftCleanup: (() => void) | null = null;
@@ -341,6 +342,7 @@ class ChatPane extends LitElement {
     const previousSessionsResult = state.sessionsResult;
     const nextSessionRow = state.sessionsResult?.sessions.find((row) => row.key === nextSessionKey);
     const nextSessionLabel = resolveSessionDisplayName(nextSessionKey, nextSessionRow);
+    this.attachmentSessionGeneration++;
     resetChatStateForRouteSession(state, nextSessionKey);
     void this.runStatusRuntime?.selectSession(nextSessionKey);
     this.markSessionRead(nextSessionRow);
@@ -1872,6 +1874,8 @@ class ChatPane extends LitElement {
           },
         } satisfies SideBySideComposerControlsProps)
       : nothing;
+    const attachmentSessionKey = state.sessionKey;
+    const attachmentSessionGeneration = this.attachmentSessionGeneration;
     const props: ChatProps = {
       paneId: this.paneId,
       sessionKey: state.sessionKey,
@@ -2025,6 +2029,12 @@ class ChatPane extends LitElement {
       showNewMessages: state.chatNewMessagesBelow && !state.chatManualRefreshInFlight,
       onScrollToBottom: state.scrollToBottom,
       attachments: state.chatAttachments,
+      getPasteAttachments: () =>
+        this.state === state &&
+        this.attachmentSessionGeneration === attachmentSessionGeneration &&
+        state.sessionKey === attachmentSessionKey
+          ? (state.chatAttachments ?? [])
+          : null,
       onAttachmentsChange: (next) => {
         state.chatAttachments = next;
         state.requestUpdate?.();

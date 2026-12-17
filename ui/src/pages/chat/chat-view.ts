@@ -111,6 +111,7 @@ export type ChatProps = {
   autoExpandToolCalls?: boolean;
   attachments?: ChatAttachment[];
   onAttachmentsChange?: (attachments: ChatAttachment[]) => void;
+  getPasteAttachments?: () => ChatAttachment[] | null;
   onAssistantAttachmentLoaded?: () => void;
   showNewMessages?: boolean;
   onScrollToBottom?: () => void;
@@ -303,6 +304,7 @@ export function renderChat(props: ChatProps) {
     onClearReply: props.onClearReply,
     onScrollToBottom: props.onScrollToBottom,
     onAttachmentsChange: props.onAttachmentsChange,
+    getPasteAttachments: props.getPasteAttachments,
   });
 
   return html`
