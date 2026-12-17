@@ -107,6 +107,131 @@ describe("installImageViewer", () => {
     expect(document.getElementById("laolao-image-viewer")).toBeNull();
   });
 
+  it("contains forward and reverse Tab on the close button and returns focus to the trigger", () => {
+    boot = installImageViewer(target());
+    const trigger = document.createElement("button");
+    const image = thumbnail("chat-message-image");
+    trigger.append(image);
+    document.body.append(trigger);
+    trigger.focus();
+    click(image);
+    const close = document.querySelector("#laolao-image-viewer button");
+    expect(document.activeElement).toBe(close);
+    for (const shiftKey of [false, true]) {
+      const tab = new KeyboardEvent("keydown", {
+        key: "Tab",
+        shiftKey,
+        bubbles: true,
+        cancelable: true,
+      });
+      document.activeElement?.dispatchEvent(tab);
+      expect(tab.defaultPrevented).toBe(true);
+      expect(document.activeElement).toBe(close);
+    }
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(document.activeElement).toBe(trigger);
+    const tab = new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true });
+    trigger.dispatchEvent(tab);
+    expect(tab.defaultPrevented).toBe(false);
+  });
+
+  it("yields Tab, Escape and focus restoration to a second modal with keyboard focus", () => {
+    boot = installImageViewer(target());
+    const opener = document.createElement("button");
+    document.body.append(opener);
+    opener.focus();
+    boot?.bridge.open("https://x/lower.png");
+
+    const upper = document.createElement("div");
+    upper.setAttribute("role", "alertdialog");
+    upper.setAttribute("aria-modal", "true");
+    const action = document.createElement("button");
+    upper.append(action);
+    document.body.append(upper);
+    action.focus();
+    for (const key of ["Tab", "Escape"]) {
+      const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+      action.dispatchEvent(event);
+      expect(event.defaultPrevented).toBe(false);
+      expect(document.activeElement).toBe(action);
+      expect(document.getElementById("laolao-image-viewer")).not.toBeNull();
+    }
+    boot?.bridge.close();
+    expect(document.activeElement).toBe(action);
+  });
+
+  it("yields both Tab directions when the upper modal owns focus through a slot", () => {
+    boot = installImageViewer(target());
+    const trigger = document.createElement("button");
+    document.body.append(trigger);
+    trigger.focus();
+    boot?.bridge.open("https://x/lower.png");
+
+    const host = document.createElement("div");
+    const root = host.attachShadow({ mode: "open" });
+    root.innerHTML = '<section role="dialog" aria-modal="true"><slot></slot></section>';
+    const actions = document.createElement("div");
+    const action = document.createElement("button");
+    actions.append(action);
+    host.append(actions);
+    document.body.append(host);
+    action.focus();
+    for (const shiftKey of [false, true]) {
+      const tab = new KeyboardEvent("keydown", {
+        key: "Tab",
+        shiftKey,
+        bubbles: true,
+        composed: true,
+        cancelable: true,
+      });
+      action.dispatchEvent(tab);
+      expect(tab.defaultPrevented).toBe(false);
+      expect(document.activeElement).toBe(action);
+    }
+    boot?.bridge.close();
+    expect(document.activeElement).toBe(action);
+  });
+
+  it("recaptures Tab when focus drifts to an ordinary background control", () => {
+    boot = installImageViewer(target());
+    boot?.bridge.open("https://x/view.png");
+    const background = document.createElement("button");
+    document.body.append(background);
+    background.focus();
+    const tab = new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true });
+    background.dispatchEvent(tab);
+    expect(tab.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(document.querySelector("#laolao-image-viewer button"));
+  });
+
+  it("returns to a bare chat image without permanently changing its tab order", () => {
+    boot = installImageViewer(target());
+    const image = thumbnail("chat-message-image");
+    click(image);
+    boot?.bridge.open("https://x/replacement.png");
+    click(document.querySelector("#laolao-image-viewer button") as Element);
+    expect(document.activeElement).toBe(image);
+    expect(image.tabIndex).toBe(-1);
+    image.blur();
+    expect(image.hasAttribute("tabindex")).toBe(false);
+  });
+
+  it("preserves a bridge opener and safely closes when that opener disappears", () => {
+    boot = installImageViewer(target());
+    const trigger = document.createElement("button");
+    document.body.append(trigger);
+    trigger.focus();
+    boot?.bridge.open("https://x/1.png");
+    boot?.bridge.open("https://x/2.png");
+    boot?.bridge.close();
+    expect(document.activeElement).toBe(trigger);
+    boot?.bridge.open("https://x/3.png");
+    trigger.remove();
+    boot?.dispose();
+    expect(document.getElementById("laolao-image-viewer")).toBeNull();
+    expect(document.activeElement).toBe(document.body);
+  });
+
   it("replaces a previous overlay when opening again", () => {
     boot = installImageViewer(target());
     boot?.bridge.open("https://x/1.png");

@@ -286,12 +286,25 @@ export function startMetreBackstage(
       closePop();
       return;
     }
-    pop.replaceChildren(
+    const rows = [
       ...view.cells.map(cellRow),
       ...voices.map((v) =>
         seg(v.tone === "done" ? "ok" : v.tone, `${v.name} ${VOICE_WORD[v.tone]}`),
       ),
-    );
+    ];
+    // Keep unchanged rows connected: replacing the sync button on every tick
+    // drops keyboard focus and can interrupt a Space press before keyup.
+    for (const [index, row] of rows.entries()) {
+      const currentRow = pop.children.item(index);
+      if (!currentRow) {
+        pop.append(row);
+      } else if (!currentRow.isEqualNode(row)) {
+        currentRow.replaceWith(row);
+      }
+    }
+    while (pop.childElementCount > rows.length) {
+      pop.lastElementChild?.remove();
+    }
     const r = band.getBoundingClientRect();
     const w = pop.getBoundingClientRect().width;
     pop.style.left = `${Math.round(Math.max(8, Math.min(r.right - w, target.innerWidth - w - 8)))}px`;

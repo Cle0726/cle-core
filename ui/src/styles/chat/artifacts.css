@@ -731,9 +731,10 @@ html[data-pinkie-night] .pinkie-art-viewer {
   align-items: center;
   justify-content: space-between;
 }
-.pinkie-shortcuts__grid {
+/* Outrank the old host sheet and size the track to the dialog's padded content box. */
+.pinkie-shortcuts > .pinkie-shortcuts__grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr));
   gap: 6px 28px;
   margin-top: 6px;
 }
@@ -758,14 +759,15 @@ html[data-pinkie-night] .pinkie-art-viewer {
 .pinkie-shortcuts__row dt {
   margin: 0;
 }
-.pinkie-shortcuts__row dd {
+.pinkie-shortcuts .pinkie-shortcuts__row dd {
   margin: 0;
   font:
     12px ui-monospace,
     Menlo,
     Consolas,
     monospace;
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
   padding: 1px 6px;
   border-radius: 5px;
   background: rgba(96, 50, 73, 0.07);

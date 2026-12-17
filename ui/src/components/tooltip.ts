@@ -1,4 +1,4 @@
-import { LitElement, html } from "lit";
+import { LitElement, html, type PropertyValues } from "lit";
 import { property } from "lit/decorators.js";
 
 const HOVER_DELAY = 150;
@@ -121,6 +121,18 @@ class Tooltip extends LitElement {
 
   protected override firstUpdated() {
     this.attachTrigger();
+  }
+
+  protected override updated(changed: PropertyValues<this>) {
+    if (!changed.has("content") || !this.portal) {
+      return;
+    }
+    if (!this.content?.trim()) {
+      this.close();
+      return;
+    }
+    this.portal.textContent = this.content;
+    this.positionTooltip();
   }
 
   override disconnectedCallback() {
@@ -281,7 +293,7 @@ class Tooltip extends LitElement {
   };
 
   private scheduleOpen() {
-    if (this.open || !this.trigger || !this.content.trim()) {
+    if (this.open || !this.trigger || !this.content?.trim()) {
       return;
     }
     this.clearOpenTimer();
@@ -294,13 +306,16 @@ class Tooltip extends LitElement {
 
   private show() {
     const trigger = this.trigger;
-    if (!trigger || !this.content.trim()) {
+    if (!trigger || !this.content?.trim()) {
       return;
     }
     this.clearTimers();
+    if (this.open) {
+      return;
+    }
     this.provider?.openTooltip(this);
     this.open = true;
-    this.describedBy ??= trigger.getAttribute("aria-describedby");
+    this.describedBy = trigger.getAttribute("aria-describedby");
     this.portal = document.createElement("div");
     this.portal.className = "openclaw-tooltip";
     this.portal.id = this.tooltipId;
@@ -308,10 +323,7 @@ class Tooltip extends LitElement {
     this.portal.textContent = this.content;
     this.portal.dataset.open = "true";
     document.body.append(this.portal);
-    trigger.setAttribute(
-      "aria-describedby",
-      this.describedBy ? `${this.describedBy} ${this.tooltipId}` : this.tooltipId,
-    );
+    trigger.setAttribute("aria-describedby", this.descriptionWithTooltip());
     window.addEventListener("resize", this.handleViewportChange);
     window.addEventListener("scroll", this.handleViewportChange, true);
     const viewport = window.visualViewport;
@@ -347,16 +359,32 @@ class Tooltip extends LitElement {
     this.close();
   }
 
+  private descriptionWithTooltip() {
+    return this.describedBy ? `${this.describedBy} ${this.tooltipId}` : this.tooltipId;
+  }
+
   private restoreDescription() {
-    if (!this.trigger) {
+    if (!this.trigger || !this.portal) {
       return;
     }
-    if (this.describedBy === null) {
+    const current = this.trigger.getAttribute("aria-describedby");
+    const attached = this.descriptionWithTooltip();
+    let remaining = this.describedBy;
+    this.describedBy = null;
+    // Preserve the exact original value unless the host edited its references while open.
+    if (current !== attached) {
+      // ID references are separated by ASCII whitespace, not by all Unicode spaces.
+      const ids = current?.split(/[\t\n\f\r ]+/);
+      if (!ids?.includes(this.tooltipId)) {
+        return;
+      }
+      remaining = ids.filter((id) => id && id !== this.tooltipId).join(" ") || null;
+    }
+    if (remaining === null) {
       this.trigger.removeAttribute("aria-describedby");
     } else {
-      this.trigger.setAttribute("aria-describedby", this.describedBy);
+      this.trigger.setAttribute("aria-describedby", remaining);
     }
-    this.describedBy = null;
   }
 
   private readonly handleViewportChange = () => {

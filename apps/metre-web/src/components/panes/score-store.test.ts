@@ -247,3 +247,11 @@ describe("buildScoreView", () => {
     expect(view).toEqual({ voices: [], plan: [], pending: [], changes: [], errors: [] });
   });
 });
+
+it("recognizes run IDs without overriding waiting or failed voices", () => {
+  const active = session({ activeRunIds: ["r1"] });
+  expect(markOfVoice(active, false, false)).toBe("run");
+  expect(markOfVoice(active, false, true)).toBe("wait");
+  expect(markOfVoice(active, true, false)).toBe("fail");
+  expect(markOfVoice(session({ activeRunIds: [] }), false, false)).toBe("done");
+});

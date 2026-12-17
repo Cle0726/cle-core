@@ -210,6 +210,11 @@
   line-height: 1.6;
 }
 
+/* Keep the 11–12px notebook captions distinct from the translucent chat mute. */
+html:not([data-pinkie-night]) .pk-nb-host :is(.pk-nb-sub, .pk-nb-count, .pk-nb-meta) {
+  color: rgba(42, 34, 51, 0.66);
+}
+
 /* 夜间 */
 html[data-pinkie-night] .pk-nb-host {
   background: #241c31;
@@ -247,6 +252,9 @@ html[data-pinkie-night] .pk-nb-stream.is-stderr,
 html[data-pinkie-night] .pk-nb-error {
   color: #ff9b93;
   background: rgba(255, 120, 110, 0.12);
+}
+html[data-pinkie-night] .pk-nb-host .pk-nb-warn {
+  color: #ff9b93;
 }
 html[data-pinkie-night] .pk-nb-failed-title {
   color: #ffe8f3;

@@ -166,11 +166,18 @@ export function parseReplayResult(raw: unknown): ThreadEventsReplayResult | null
     typeof threadId !== "string" ||
     !threadId ||
     (mode !== "snapshot" && mode !== "delta") ||
-    typeof lastSequence !== "number"
+    raw.synchronized !== true ||
+    !Array.isArray(raw.events) ||
+    typeof lastSequence !== "number" ||
+    !Number.isSafeInteger(lastSequence) ||
+    lastSequence < 0
   ) {
     return null;
   }
-  const events = Array.isArray(raw.events) ? raw.events.filter(isThreadEventEnvelope) : [];
+  const events = raw.events.filter(isThreadEventEnvelope);
+  if (events.some((event) => event.threadId !== threadId || event.sequence < 0 || event.sequence > lastSequence)) {
+    return null;
+  }
   return {
     threadId,
     mode,
@@ -363,7 +370,7 @@ export class ThreadRpcClient {
         ...(afterSequence !== undefined ? { afterSequence } : {}),
       });
       const result = parseReplayResult(raw);
-      if (!result) {
+      if (!result || result.threadId !== threadId.trim()) {
         throw new ThreadRpcRequestError("thread.events.replay 返回了无法解析的事件回放结果");
       }
       return result;

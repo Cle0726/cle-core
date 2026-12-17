@@ -119,3 +119,13 @@ describe("held Enter in the inline session title", () => {
     expect(seen).toEqual([]);
   });
 });
+
+it("keeps focus on the host's chosen destination after Enter commits a rename", async () => {
+  const { el, edit, nextButton, seen, changeTitle } = await startTitleEdit();
+  el.addEventListener(SESSION_META_RENAME_EVENT, () => nextButton.focus());
+  changeTitle();
+  edit.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+  await el.updateComplete;
+  expect(seen).toEqual(["新标题"]);
+  expect(document.activeElement).toBe(nextButton);
+});

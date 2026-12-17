@@ -11,7 +11,7 @@
 // PR -- matching the existing scope notes on metre-offline-banner.ts and
 // shortcuts-help/metre-shortcuts-help.ts.
 
-import { LitElement, css, html, nothing, type TemplateResult } from "lit";
+import { LitElement, css, html, nothing, type PropertyValues, type TemplateResult } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import {
   buildCodeClipboardHtml,
@@ -71,6 +71,16 @@ export class MetreCodeBlock extends LitElement {
 
   override disconnectedCallback(): void {
     super.disconnectedCallback();
+    this.resetCopyFeedback();
+  }
+
+  protected override willUpdate(changed: PropertyValues<this>): void {
+    if (changed.has("code")) {
+      this.resetCopyFeedback();
+    }
+  }
+
+  private resetCopyFeedback(): void {
     ++this.copyGeneration;
     this.copyController.dispose();
     this.copyState = "idle";

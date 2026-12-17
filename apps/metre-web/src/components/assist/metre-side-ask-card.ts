@@ -63,13 +63,25 @@ export class MetreSideAskCard extends LitElement {
     }
   `;
 
+  private handleEscape(event: KeyboardEvent): void {
+    if (event.key !== "Escape" || event.defaultPrevented || event.isComposing || event.keyCode === 229) {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    this.handleDismiss();
+  }
+
   override render(): TemplateResult {
     if (this.state.status === "idle") {
       return html``;
     }
     return html`
       <div class="card" role="status">
-        <button type="button" class="dismiss" aria-label="关闭旁问结果" @click=${() => this.handleDismiss()}>
+        <button type="button" class="dismiss" aria-label="关闭旁问结果"
+          @keydown=${this.handleEscape}
+          @click=${() => this.handleDismiss()}
+        >
           ✕
         </button>
         <div class="question">${this.state.question}</div>

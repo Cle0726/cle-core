@@ -68,6 +68,7 @@ describe("buildScenarioAppSnapshot: mw-ensemble-all session list", () => {
       key: "session-1",
       labelZh: "会话 1",
       statusZh: "运行中",
+      usageLabelZh: "120 词元",
     });
     expect(snapshot.selectedKey).toBe("session-1");
   });

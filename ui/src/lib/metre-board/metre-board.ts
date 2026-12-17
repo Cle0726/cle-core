@@ -450,7 +450,8 @@ export function createMetreBoard(deps: MetreBoardDeps): MetreBoard {
         return false;
       }
       const node = ensure();
-      if (node.hidden) {
+      // Reopening during the leave slide starts a new focus session before the node is hidden.
+      if (!api.isOpen) {
         lastFocus = doc.activeElement;
       }
       win.clearTimeout(leaveTimer);
@@ -494,7 +495,9 @@ export function createMetreBoard(deps: MetreBoardDeps): MetreBoard {
         node.classList.add("is-leaving");
         leaveTimer = win.setTimeout(done, LEAVE_MS);
       }
-      if (hadFocus) {
+      // A synchronous closed listener may have reopened the board or focused another control.
+      const active = doc.activeElement;
+      if (hadFocus && !api.isOpen && (!active || active === doc.body || node.contains(active))) {
         (lastFocus as HTMLElement | null)?.focus?.({ preventScroll: true });
       }
     },
@@ -605,6 +608,10 @@ export function createMetreBoard(deps: MetreBoardDeps): MetreBoard {
     btn.type = "button";
     btn.addEventListener("click", () => api.toggle());
     controls.append(btn);
+    // The shell can replace the entire sidebar while the board is open.
+    if (api.isOpen && lastFocus?.matches("button.pk-metre-nav--board") && !lastFocus.isConnected) {
+      lastFocus = btn;
+    }
   }
 
   function homeCards(): void {
@@ -706,12 +713,24 @@ export function createMetreBoard(deps: MetreBoardDeps): MetreBoard {
     shellObserver?.watch?.(shell, { childList: true });
     // 1:1 port of super-pinkie ui/injections/laolao-metre-board.js:342 (same root target,
     // attributeFilter and callback); moves onto Pinkie.domWatch with the dom-watch sweep.
-    rootObserver = new win.MutationObserver(queue);
+    rootObserver = new (
+      win as Window & Pick<typeof globalThis, "MutationObserver">
+    ).MutationObserver(queue);
     rootObserver.observe(root, {
       attributes: true,
       attributeFilter: ["data-laolao-mode", "data-laolao-startup-home"],
     });
-    win.addEventListener("resize", queue, { signal: listeners.signal });
+    win.addEventListener(
+      "resize",
+      () => {
+        // Keep the dock and chat reserve in sync during the resize event.
+        if (api.isOpen) {
+          place();
+        }
+        queue();
+      },
+      { signal: listeners.signal },
+    );
     // Esc closes only with focus in the panel or as an overlay; inputs handle their own Esc (K8-4).
     doc.addEventListener(
       "keydown",

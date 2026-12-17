@@ -213,6 +213,10 @@ export class MetreRecapBar extends LitElement {
 
   private readonly onKeydown = (event: KeyboardEvent): void => {
     if (event.key === "Escape" && this.expanded) {
+      // Move focus before the expanded-only close button leaves the DOM.
+      if (this.shadowRoot?.activeElement?.matches("button.close")) {
+        this.shadowRoot.querySelector<HTMLButtonElement>("button[aria-expanded]")?.focus({ preventScroll: true });
+      }
       this.toggle();
     }
   };

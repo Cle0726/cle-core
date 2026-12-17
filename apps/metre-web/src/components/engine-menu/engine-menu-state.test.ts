@@ -154,6 +154,20 @@ describe("selectModel", () => {
     expect(next.selectedModelId).toBe("smart");
   });
 
+  it("rejects cached models while the selected engine is unavailable and allows them on recovery", () => {
+    const adapter = engine({
+      id: "external",
+      kind: "external-adapter",
+      models: [{ id: "fast", label: "快" }, { id: "smart", label: "智能" }],
+    });
+    const selected = selectEngine(createEngineMenuState([adapter]), adapter.id);
+    const offline = { ...selected, engines: [{ ...adapter, available: false }] };
+    expect(selectModel(offline, "smart")).toBe(offline);
+    expect(offline.selectedModelId).toBe("fast");
+    const recovered = { ...offline, engines: [adapter] };
+    expect(selectModel(recovered, "smart").selectedModelId).toBe("smart");
+  });
+
   it("is a no-op when no engine is selected", () => {
     const state = createEngineMenuState([
       engine({ id: "built-in", models: [{ id: "fast", label: "A" }] }),

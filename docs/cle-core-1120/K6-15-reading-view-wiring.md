@@ -12,6 +12,12 @@
 | `requestAnimationFrame` + `MutationObserver` 监听 pane 子树增删后重算                                                | 无                                      | 完全没有                                                                                | **不迁**：控制器由 `persistLayout()` 直接刷新，无 DOM 观察器                                       |
 | `window.__pinkieReadingViews = {isReading, refresh}` 写全局                                                          | 无                                      | `composer-persistence.ts` **只读** `__pinkieReadingViews.isReading(pane)`；测试 stub 它 | 控制器只在旧值缺失时安装同名只读桥（非枚举、非覆盖），保持读取契约；已有注入值绝不覆盖             |
 
+> **2026-12-14 补记｜上表「替换/提升」的边界**：[原 #102 · `e0c835f4`](https://github.com/Cle0726/cle-core/commit/e0c835f477801b692e657bd927875248af60f90d) 与 `5f2814a2` 的规则一致。[原主窗格 ID 仍在则保留](https://github.com/Cle0726/cle-core/blob/5f2814a2f24b8ea06822824b094042c30e46328e/ui/src/pages/chat/reading-view-helpers.ts#L15-L21)；否则取首项，列表为空则无主窗格。
+>
+> [`carriedDraft`](https://github.com/Cle0726/cle-core/blob/5f2814a2f24b8ea06822824b094042c30e46328e/ui/src/pages/chat/reading-view-helpers.ts#L46-L59) 仅在前后状态都存在、`sessionKey` 相同、旧值为字符串且新旧文本不同时返回旧值。[跨会话或文本相同返回 `null`](https://github.com/Cle0726/cle-core/blob/5f2814a2f24b8ea06822824b094042c30e46328e/ui/src/pages/chat/reading-view-helpers.test.ts#L51-L74)。同会话下旧值为 `""`、新值为 `"x"` 时，返回的是空串，不是 `null`。
+>
+> [控制器](https://github.com/Cle0726/cle-core/blob/5f2814a2f24b8ea06822824b094042c30e46328e/ui/src/pages/chat/reading-view-controller.ts#L79-L107) 只在刷新后存在主窗格且返回值不为 `null` 时尝试调用可选的 `handleChatDraftChange`，不要求窗格 ID 改变。本次只核源码与合成示例，未运行页面或验证持久化。
+
 ## 约束与兼容
 
 - `composer-persistence.ts` 的 `pinkieComposerReadOnly` 读取 `window.__pinkieReadingViews.isReading(pane)` 的契约**保持不变**：共存态走注入的旧值；原生接管态走控制器的同形状桥。

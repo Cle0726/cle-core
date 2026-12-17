@@ -130,3 +130,34 @@ describe("metre-usage-popover", () => {
     expect(text).not.toContain("Authorization");
   });
 });
+
+it("closes only the expanded usage panel on Escape and restores its toggle", async () => {
+  const { container, el } = await mount([turn()]);
+  const root = el.shadowRoot!;
+  const toggle = root.querySelector<HTMLButtonElement>(".toggle")!;
+  const press = (target: HTMLElement, init: KeyboardEventInit = {}, handled = false) => {
+    const key = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, composed: true, cancelable: true, ...init });
+    if (handled) {
+      key.preventDefault();
+    }
+    target.dispatchEvent(key);
+    return key;
+  };
+  expect(press(toggle).defaultPrevented).toBe(false);
+  toggle.click();
+  await el.updateComplete;
+  const group = root.querySelector<HTMLButtonElement>(".group-tabs button")!;
+  group.focus();
+  expect(press(group, { isComposing: true }).defaultPrevented).toBe(false);
+  expect(press(group, { keyCode: 229 }).defaultPrevented).toBe(false);
+  press(group, {}, true);
+  await el.updateComplete;
+  expect(root.activeElement).toBe(group);
+  let escaped = false;
+  container.addEventListener("keydown", () => { escaped = true; });
+  expect(press(group).defaultPrevented).toBe(true);
+  await el.updateComplete;
+  expect(escaped).toBe(false);
+  expect(root.querySelector(".panel")).toBeNull();
+  expect(root.activeElement).toBe(toggle);
+});

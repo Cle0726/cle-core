@@ -424,6 +424,18 @@ class DiffWorkbenchBridgeImpl implements DiffWorkbenchBridge {
 
   // --- Workbench tabs --------------------------------------------------------
 
+  private applyOpenedTabs(next: WorkbenchTabsState): void {
+    // LRU eviction does not go through closeTab. Drop the retired terminal's
+    // buffer before any more gateway events (or an in-flight file read) arrive.
+    const liveIds = new Set(next.tabs.map((tab) => tab.id));
+    for (const tab of this.tabsState.tabs) {
+      if (tab.kind === "terminal" && !liveIds.has(tab.id)) {
+        this.tabOutputs.delete(tab.id);
+      }
+    }
+    this.tabsState = next;
+  }
+
   async openFileTab(filePath: string, label?: string): Promise<OpenTabOutcome> {
     if (!this.capabilities.fileRead) {
       return { opened: false, reason: "unsupported" };
@@ -439,7 +451,7 @@ class DiffWorkbenchBridgeImpl implements DiffWorkbenchBridge {
     if (nextState === previousState) {
       return { opened: false, reason: "invalid_path" };
     }
-    this.tabsState = nextState;
+    this.applyOpenedTabs(nextState);
     const resolvedTabId = nextState.activeTabId ?? tabId;
 
     let content = "";
@@ -469,12 +481,13 @@ class DiffWorkbenchBridgeImpl implements DiffWorkbenchBridge {
       return { opened: false, reason: "unsupported" };
     }
     const tabId = `terminal:${sessionId}`;
-    this.tabsState = openWorkbenchTab(
+    const nextState = openWorkbenchTab(
       this.tabsState,
       { id: tabId, kind: "terminal", label: label ?? sessionId },
       this.now(),
       this.maxTabs as number,
     );
+    this.applyOpenedTabs(nextState);
     if (!this.tabOutputs.has(tabId)) {
       this.tabOutputs.set(tabId, { content: "", exited: false, exitCode: null, error: null });
     }

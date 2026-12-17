@@ -60,6 +60,7 @@ describe("metre-home-stage cat status strip", () => {
       const statusEl = el.shadowRoot!.querySelector(".status");
       expect(statusEl).not.toBeNull();
       expect(statusEl!.getAttribute("role")).toBe("status");
+      expect(statusEl!.getAttribute("aria-label")).toBe("黑猫状态");
       expect(statusEl!.textContent).toContain(label);
     });
   }

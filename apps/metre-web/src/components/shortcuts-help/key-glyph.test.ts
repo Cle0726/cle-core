@@ -14,6 +14,17 @@ describe("detectShortcutPlatform", () => {
     expect(detectShortcutPlatform("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)")).toBe("mac");
   });
 
+  it.each(["iPad", "iPhone", "iPod"])("uses the same glyphs for %s and its user agent", (name) => {
+    const platform = detectShortcutPlatform(name);
+    const userAgent = detectShortcutPlatform("Mozilla/5.0 (" + name + "; CPU OS like Mac OS X)");
+    expect(platform).toBe("mac");
+    expect(platform).toBe(userAgent);
+  });
+
+  it.each(["Android", "Linux armv8l", "Windows Phone"])("keeps Ctrl for %s", (name) => {
+    expect(detectShortcutPlatform(name)).toBe("other");
+  });
+
   it("falls back to 'other' for Windows", () => {
     expect(detectShortcutPlatform("Win32")).toBe("other");
   });

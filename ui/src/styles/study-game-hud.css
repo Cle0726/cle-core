@@ -2599,9 +2599,6 @@ html:has(#pinkie-study-desk .pkg-camp) .pk-awards {
   color: var(--pkg-gold, #b8893a);
   font-weight: 700;
 }
-#pinkie-study-desk .pkg-target[data-phase="after"] {
-  opacity: 0.55;
-}
 #pinkie-study-desk .pkg-target.is-add {
   flex: 0 1 auto;
   border-style: dashed;

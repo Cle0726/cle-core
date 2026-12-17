@@ -778,13 +778,10 @@ export function createHandbookController(deps: HandbookControllerDeps): Handbook
         cell.setAttribute("role", "gridcell");
         if (day.today) {
           cell.dataset.today = "";
+          cell.setAttribute("aria-current", "date");
         }
-        if (day.future) {
-          cell.dataset.future = "";
-        }
-        if (day.off) {
-          cell.dataset.off = "";
-        }
+        cell.toggleAttribute("data-future", Boolean(day.future));
+        cell.toggleAttribute("data-off", Boolean(day.off));
         if (day.weekday === 0 || day.weekday === 6) {
           cell.dataset.weekend = "";
         }

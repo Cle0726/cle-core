@@ -816,7 +816,7 @@ export function createDeskChatController(options: DeskChatControllerOptions): De
   let strip: HTMLElement | null = null;
   let stripData: DeskTodayData | null = null;
   let stripAt = 0;
-  let stripLoading: Promise<void> | null = null;
+  let stripLoading: { key: string; job: Promise<void> } | null = null;
 
   function paintStrip(): void {
     const threadEl = options.conversation()?.thread();
@@ -893,21 +893,19 @@ export function createDeskChatController(options: DeskChatControllerOptions): De
   }
 
   function loadStrip(config: { force?: boolean } = {}): Promise<void> | null {
-    if (!inLearning() || stripLoading) {
-      return stripLoading;
-    }
-    if (
-      !config.force &&
-      stripData &&
-      stripData.session === sessionKey() &&
-      now() - stripAt < 60_000
-    ) {
+    if (!inLearning()) {
       return null;
     }
     const k = sessionKey();
-    stripLoading = request<DeskTodayData>("pinkie.learning.desk.today", { sessionKey: k })
+    if (stripLoading?.key === k) {
+      return stripLoading.job;
+    }
+    if (!config.force && stripData && stripData.session === k && now() - stripAt < 60_000) {
+      return null;
+    }
+    const job = request<DeskTodayData>("pinkie.learning.desk.today", { sessionKey: k })
       .then((today) => {
-        if (k !== sessionKey()) {
+        if (stripLoading?.job !== job || k !== sessionKey()) {
           return;
         }
         stripData = { ...today, session: k, rhythmLateAfter: today.rhythm?.lateAfter };
@@ -916,9 +914,12 @@ export function createDeskChatController(options: DeskChatControllerOptions): De
       })
       .catch(() => {})
       .finally(() => {
-        stripLoading = null;
+        if (stripLoading?.job === job) {
+          stripLoading = null;
+        }
       });
-    return stripLoading;
+    stripLoading = { key: k, job };
+    return job;
   }
 
   let frame: ReturnType<typeof setTimeout> | undefined;
@@ -1054,6 +1055,7 @@ export function createDeskChatController(options: DeskChatControllerOptions): De
   win.dispatchEvent(new Event("pinkie:desk-chat-ready"));
 
   function destroy(): void {
+    stripLoading = null;
     if (frame !== undefined) {
       clearTimeout(frame);
       frame = undefined;

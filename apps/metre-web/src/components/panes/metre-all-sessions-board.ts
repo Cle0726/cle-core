@@ -10,7 +10,7 @@
 // informational only (see METRE-BOARD-SPEC.md 三 3.3 / 六(2)'s "dead button"
 // finding) -- it renders as a label, never a `<button>`.
 
-import { LitElement, css, html, type CSSResultGroup, type TemplateResult } from "lit";
+import { LitElement, css, html, type CSSResultGroup, type PropertyValues, type TemplateResult } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import { repeat } from "lit/directives/repeat.js";
 import type { AllSessionsMark, AllSessionsRow, AllSessionsView } from "./all-sessions-store.js";
@@ -294,6 +294,23 @@ export class MetreAllSessionsBoard extends LitElement {
   @property({ attribute: false }) usageErrorsByKey: ReadonlyMap<string, string> = new Map();
 
   @state() private expandedKeys: ReadonlySet<string> = new Set();
+
+  protected override update(changed: PropertyValues<this>): void {
+    const focused = changed.has("view") ? this.shadowRoot?.activeElement : null;
+    super.update(changed);
+
+    // Moving a keyed row can blur its button even though repeat kept the node.
+    // Never redirect focus from a new owner or to a replacement row.
+    if (
+      focused instanceof HTMLButtonElement &&
+      focused.isConnected &&
+      focused.matches(".row-title, .usage-toggle") &&
+      this.shadowRoot?.contains(focused) &&
+      this.ownerDocument.activeElement === this.ownerDocument.body
+    ) {
+      focused.focus({ preventScroll: true });
+    }
+  }
 
   private emitFilter(value: SessionFilter): void {
     this.dispatchEvent(

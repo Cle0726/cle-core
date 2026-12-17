@@ -119,10 +119,15 @@ export function createMetreList(deps: MetreListDeps): MetreListApi {
     return n;
   }
 
-  function mini(label: string, glyph: string, fn: (event: MouseEvent) => void): HTMLButtonElement {
+  function mini(
+    rowTitle: string | undefined,
+    label: string,
+    glyph: string,
+    fn: (event: MouseEvent) => void,
+  ): HTMLButtonElement {
     const b = el("button", "pk-ml-act", glyph);
     b.type = "button";
-    b.setAttribute("aria-label", label);
+    b.setAttribute("aria-label", rowTitle ? `${label}会话：${rowTitle}` : label);
     b.dataset.pinkieTooltip = label;
     b.addEventListener("click", (event) => {
       event.preventDefault();
@@ -160,10 +165,15 @@ export function createMetreList(deps: MetreListDeps): MetreListApi {
     aside.insertBefore(time, actions);
     if (actions && !s.archived && !n.classList.contains("pinkie-session-part")) {
       const pinned = Boolean(api.state?.pins?.includes(s.key));
+      const rowTitle = link
+        .querySelector(':scope > .sidebar-recent-session__name:not([hidden], [aria-hidden="true"])')
+        ?.textContent?.trim();
       actions.prepend(
-        mini(pinned ? "取消置顶" : "置顶", pinned ? "⤓" : "⤒", () => api.togglePin?.(s.key)),
-        mini("重命名", "✎", () => deps.beginRename?.(s.key)),
-        mini("归档", "⌫", () => api.archiveWithUndo?.(s.key)),
+        mini(rowTitle, pinned ? "取消置顶" : "置顶", pinned ? "⤓" : "⤒", () =>
+          api.togglePin?.(s.key),
+        ),
+        mini(rowTitle, "重命名", "✎", () => deps.beginRename?.(s.key)),
+        mini(rowTitle, "归档", "⌫", () => api.archiveWithUndo?.(s.key)),
       );
     }
   }

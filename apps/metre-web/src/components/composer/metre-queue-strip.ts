@@ -237,10 +237,11 @@ export class MetreQueueStrip extends LitElement {
                   type="button"
                   class="resume"
                   ?disabled=${this.disabled}
-                  @click=${() =>
-                    this.dispatchEvent(
-                      new CustomEvent(QUEUE_RESUME_EVENT, { bubbles: true, composed: true }),
-                    )}
+                  @click=${this.queueAction(() => {
+                    if (this.paused) {
+                      this.dispatchEvent(new CustomEvent(QUEUE_RESUME_EVENT, { bubbles: true, composed: true }));
+                    }
+                  })}
                 >
                   继续
                 </button>`
@@ -252,7 +253,7 @@ export class MetreQueueStrip extends LitElement {
                     class="steer"
                     aria-description="打断当前这一轮并马上发送"
                     ?disabled=${this.disabled || !canSteerQueueItem(head)}
-                    @click=${() => this.emitSteer(head.id)}
+                    @click=${this.queueAction(() => this.emitSteer(head.id))}
                   >
                     插话
                   </button>
@@ -273,7 +274,7 @@ export class MetreQueueStrip extends LitElement {
                     class="remove"
                     aria-label="取消排队"
                     ?disabled=${this.disabled || queueItemInFlight(head)}
-                    @click=${() => this.emitRemove(head.id)}
+                    @click=${this.queueAction(() => this.emitRemove(head.id))}
                   >
                     ×
                   </button>
@@ -284,7 +285,7 @@ export class MetreQueueStrip extends LitElement {
                     class="clear"
                     aria-label="全部清空"
                     ?disabled=${!this.canClear}
-                    @click=${this.emitClear}
+                    @click=${this.queueAction(this.emitClear)}
                   >
                     清空
                   </button>
@@ -314,7 +315,7 @@ export class MetreQueueStrip extends LitElement {
                   index === 0 ||
                   queueItemInFlight(item) ||
                   queueItemInFlight(this.items[index - 1])}
-                  @click=${() => this.emitReorder(item.id, "up")}
+                  @click=${this.queueAction(() => this.emitReorder(item.id, "up"))}
                 >
                   ↑
                 </button>
@@ -326,7 +327,7 @@ export class MetreQueueStrip extends LitElement {
                   index === this.items.length - 1 ||
                   queueItemInFlight(item) ||
                   queueItemInFlight(this.items[index + 1])}
-                  @click=${() => this.emitReorder(item.id, "down")}
+                  @click=${this.queueAction(() => this.emitReorder(item.id, "down"))}
                 >
                   ↓
                 </button>
@@ -335,7 +336,7 @@ export class MetreQueueStrip extends LitElement {
                   class="edit"
                   aria-label="编辑"
                   ?disabled=${this.disabled || queueItemInFlight(item)}
-                  @click=${() => this.emitEdit(item.id)}
+                  @click=${this.queueAction(() => this.emitEdit(item.id))}
                 >
                   编辑
                 </button>
@@ -344,7 +345,7 @@ export class MetreQueueStrip extends LitElement {
                   class="steer"
                   aria-description="打断当前这一轮并马上发送"
                   ?disabled=${this.disabled || !canSteerQueueItem(item)}
-                  @click=${() => this.emitSteer(item.id)}
+                  @click=${this.queueAction(() => this.emitSteer(item.id))}
                 >
                   插话
                 </button>
@@ -353,7 +354,7 @@ export class MetreQueueStrip extends LitElement {
                   class="remove"
                   aria-label="取消排队"
                   ?disabled=${this.disabled || queueItemInFlight(item)}
-                  @click=${() => this.emitRemove(item.id)}
+                  @click=${this.queueAction(() => this.emitRemove(item.id))}
                 >
                   ×
                 </button>
@@ -368,6 +369,16 @@ export class MetreQueueStrip extends LitElement {
   private readonly toggleExpanded = (): void => {
     this.expanded = !this.expanded;
   };
+
+  // An old button may still be enabled until Lit paints the new queue.
+  private queueAction(action: () => void): () => void {
+    const renderedItems = this.items;
+    return () => {
+      if (!this.disabled && this.items === renderedItems) {
+        action();
+      }
+    };
+  }
 
   private emitRemove(id: string): void {
     this.dispatchEvent(

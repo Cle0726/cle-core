@@ -1,8 +1,8 @@
 // Control UI tests cover locale resolution, subscriptions and brand text in translate.
+import { importFreshModule } from "openclaw/plugin-sdk/test-fixtures";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createStorageMock } from "../../test-helpers/storage.ts";
 import { resolveNavigatorLocale } from "../lib/registry.ts";
-import * as translate from "../lib/translate.ts";
 
 describe("resolveNavigatorLocale", () => {
   it.each([
@@ -26,10 +26,18 @@ describe("resolveNavigatorLocale", () => {
 });
 
 describe("i18n manager extras", () => {
+  let translate: typeof import("../lib/translate.ts");
+  let importCase = 0;
+
   beforeEach(async () => {
     vi.stubGlobal("localStorage", createStorageMock());
     vi.stubGlobal("navigator", { language: "en-US" } as Navigator);
     localStorage.clear();
+    // Registered translations replace entire bundles. Do not leak test copy to the shared worker.
+    translate = await importFreshModule<typeof translate>(
+      import.meta.url,
+      `../lib/translate.ts?extra=${++importCase}`,
+    );
     await translate.i18n.setLocale("en");
   });
 

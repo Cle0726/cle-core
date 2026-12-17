@@ -174,6 +174,7 @@ export const PROVIDER_CAPABILITIES: Record<ExternalProviderName, ExternalProvide
 };
 
 const DEFAULT_TIMEOUT_MS = 2_000;
+const TIMEOUT_EXIT_CODE = 124;
 const MAX_OUTPUT_CHARS = 64 * 1024;
 
 const UNKNOWN_STATUS_HINT_ZH =
@@ -186,6 +187,10 @@ const VERSION_PATTERN = /\bv?(\d+\.\d+\.\d+(?:[-+][0-9A-Za-z][0-9A-Za-z.-]{0,20}
 const LOGGED_OUT_MARKERS = [
   "not logged in",
   "not signed in",
+  "not currently logged in",
+  "not currently signed in",
+  "not yet logged in",
+  "not yet signed in",
   "no login",
   "logged out",
   "signed out",
@@ -317,7 +322,7 @@ export function normalizeExecFileExitCode(
     return 0;
   }
   if (error.killed === true || Boolean(error.signal)) {
-    return 124;
+    return TIMEOUT_EXIT_CODE;
   }
   if (typeof error.code === "number" && Number.isFinite(error.code)) {
     return error.code;
@@ -411,6 +416,10 @@ async function resolveBinaryPathSafely(
   }
 }
 
+function assertNoUnhandledProvider(_provider: never): never {
+  throw new RangeError("Unsupported external provider");
+}
+
 export function getProviderLoginGuidanceZh(provider: ExternalProviderName): string {
   assertProvider(provider);
   switch (provider) {
@@ -420,6 +429,8 @@ export function getProviderLoginGuidanceZh(provider: ExternalProviderName): stri
       return "请在终端运行 codex login 并完成官方登录（或在 Codex 客户端里登录）；本系统不会读取或保存你的账号密码、令牌或登录态。";
     case "antigravity":
       return "请在 Antigravity 客户端里完成官方登录，或在终端运行其官方登录命令；本系统不会读取或保存你的账号密码、令牌或登录态。";
+    default:
+      return assertNoUnhandledProvider(provider);
   }
 }
 
@@ -432,6 +443,8 @@ export function getProviderInstallGuidanceZh(provider: ExternalProviderName): st
       return "请先按官方文档安装 Codex 命令行工具，确认 codex 命令可用后重新打开终端再试。";
     case "antigravity":
       return "请先安装 Antigravity 官方客户端或命令行工具，确认 antigravity 命令可用后重新打开终端再试。";
+    default:
+      return assertNoUnhandledProvider(provider);
   }
 }
 
@@ -465,6 +478,15 @@ export function classifyLoginCheckResult(result: {
   }
   if (JSON_LOGIN_FALSE_PATTERN.test(text)) {
     return false;
+  }
+  // Keep explicit sign-outs, but partial output from a failed or interrupted
+  // runner cannot establish readiness. Other provider exit codes vary.
+  if (
+    !Number.isInteger(result.exitCode) ||
+    result.exitCode < 0 ||
+    result.exitCode === TIMEOUT_EXIT_CODE
+  ) {
+    return null;
   }
   if (JSON_LOGIN_TRUE_PATTERN.test(text)) {
     return true;

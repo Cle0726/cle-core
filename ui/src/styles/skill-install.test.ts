@@ -1,0 +1,70 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { SkillInstallCard } from "../pages/skills/skill-install-card.ts";
+import { installedMessage } from "../pages/skills/skill-install-helpers.ts";
+
+const css = readFileSync(resolve(import.meta.dirname, "skill-install.css"), "utf8");
+const name = "offlinecommunityskillrepositorypreviewaccessibilityfixture";
+const messages = {
+  idle: "",
+  error: `同一次安装里有两个同名技能：${name}`,
+  ok: installedMessage([name]),
+};
+
+describe.each(["ltr", "rtl"])("skill install card wrapping (%s)", (dir) => {
+  let style: HTMLStyleElement;
+  let card: SkillInstallCard;
+
+  beforeEach(() => {
+    style = document.createElement("style");
+    style.textContent = css;
+    document.head.append(style);
+    card = new SkillInstallCard();
+    card.dir = dir;
+    document.body.append(card);
+  });
+
+  afterEach(() => {
+    card.remove();
+    style.remove();
+  });
+
+  async function render(state: keyof typeof messages) {
+    const preview = state !== "ok";
+    card.snapshot = {
+      url: "",
+      token: "",
+      busy: false,
+      canConfirm: preview,
+      canCancel: preview,
+      checked: {},
+      files: preview ? [{ path: "scripts/demo.js", isScript: true }] : [],
+      skills: preview ? [{ name }, { name: state === "error" ? name : "demo-skill" }] : [],
+      status: { state, text: messages[state] },
+    };
+    await card.updateComplete;
+  }
+
+  it("lets the full skill name wrap beside its checkbox without shrinking the script badge", async () => {
+    await render("idle");
+    const names = card.querySelectorAll(".pk-skill-install__pick-row .pk-skill-install__pick-name");
+    expect(Array.from(names, (node) => node.textContent)).toEqual([name, "demo-skill"]);
+    expect(getComputedStyle(names[0]).overflowWrap).toBe("anywhere");
+    expect(getComputedStyle(names[0]).whiteSpace).not.toBe("nowrap");
+    const badge = card.querySelector(".pk-skill-install__file--script .pk-skill-install__badge")!;
+    expect(badge.textContent).toBe("脚本");
+    expect(getComputedStyle(badge).flexShrink).toBe("0");
+  });
+
+  it.each(["error", "ok"] as const)(
+    "wraps the complete %s message in the live region",
+    async (state) => {
+      await render(state);
+      const status = card.querySelector(`[aria-live="polite"][data-state="${state}"]`)!;
+      expect(status.textContent?.trim()).toBe(messages[state]);
+      expect(getComputedStyle(status).overflowWrap).toBe("anywhere");
+      expect(getComputedStyle(status).whiteSpace).not.toBe("nowrap");
+    },
+  );
+});

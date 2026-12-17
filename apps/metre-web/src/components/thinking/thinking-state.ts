@@ -105,7 +105,11 @@ export function truncateThinkingSummary(raw: unknown): TruncatedSummary {
   if (raw.length <= SUMMARY_MAX_CHARS) {
     return { text: raw, truncated: false, originalChars };
   }
-  return { text: raw.slice(0, SUMMARY_MAX_CHARS), truncated: true, originalChars };
+  // A supplementary character starting in the last slot needs two UTF-16 units.
+  const end = (raw.codePointAt(SUMMARY_MAX_CHARS - 1) ?? 0) > 0xffff
+    ? SUMMARY_MAX_CHARS - 1
+    : SUMMARY_MAX_CHARS;
+  return { text: raw.slice(0, end), truncated: true, originalChars };
 }
 
 /** True when a thinking block's summary text is empty or whitespace-only. */

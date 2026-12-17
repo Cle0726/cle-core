@@ -300,6 +300,33 @@ describe("metre-command-palette", () => {
     expect(closeCount).toBe(0);
   });
 
+  it("recovers combobox focus after a click on the dialog padding or empty message", async () => {
+    el.candidates = [];
+    el.open = true;
+    await el.updateComplete;
+    const input = queryInput(el)!;
+    for (const selector of [".dialog", ".empty-state"]) {
+      // jsdom does not implement the browser's blur on a non-focusable surface.
+      input.blur();
+      el.shadowRoot!.querySelector<HTMLElement>(selector)!.click();
+      expect(el.shadowRoot!.activeElement).toBe(input);
+    }
+  });
+
+  it("leaves an option's chosen focus destination alone", async () => {
+    const destination = document.createElement("button");
+    document.body.append(destination);
+    try {
+      el.open = true;
+      await el.updateComplete;
+      el.addEventListener("metre-command-run", () => destination.focus(), { once: true });
+      el.shadowRoot!.querySelector<HTMLElement>('[role="option"] .label')!.click();
+      expect(document.activeElement).toBe(destination);
+    } finally {
+      destination.remove();
+    }
+  });
+
   it("resets the query and re-selects the first row each time it is reopened", async () => {
     el.open = true;
     await el.updateComplete;
@@ -389,7 +416,25 @@ describe("let the IME keep the mounted palette input", () => {
     return event;
   }
 
+  it.each([false, true])("keeps Tab in the modal combobox (shift=%s)", (shiftKey) => {
+    const active = input.getAttribute("aria-activedescendant");
+    expect(sendKey("Tab", { shiftKey }).defaultPrevented).toBe(true);
+    expect(el.shadowRoot?.activeElement).toBe(input);
+    expect(input.getAttribute("aria-activedescendant")).toBe(active);
+    expect(closeCount).toBe(0);
+    expect(intents).toEqual([]);
+  });
+
+  it.each([{ ctrlKey: true }, { metaKey: true }, { altKey: true }])(
+    "leaves modified Tab to the host or browser (%o)",
+    (modifiers) => {
+      expect(sendKey("Tab", modifiers).defaultPrevented).toBe(false);
+    },
+  );
+
   it.each([
+    ["Tab", { isComposing: true }],
+    ["Tab", { keyCode: 229 }],
     ["Escape", { isComposing: true }],
     ["Enter", { isComposing: true }],
     ["ArrowDown", { isComposing: true }],

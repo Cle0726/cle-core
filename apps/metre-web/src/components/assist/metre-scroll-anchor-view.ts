@@ -46,6 +46,8 @@ export class MetreScrollAnchorView extends LitElement {
     .scroll {
       flex: 1;
       overflow-y: auto;
+      /* The prepend and reflow methods already compensate for anchor movement. */
+      overflow-anchor: none;
       min-height: 0;
     }
     .back-to-bottom {

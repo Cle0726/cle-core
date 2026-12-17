@@ -227,6 +227,9 @@ const AUTH_PATTERN = /\b401\b|\b403\b|auth|unauthori[sz]ed|forbidden|login|crede
 const NETWORK_PATTERN =
   /network|fetch failed|econn|enotfound|eai_again|etimedout|socket|网络|连接超时/i;
 const INTERRUPTED_PATTERN = /interrupt|abort|cancel|停止|中断|取消/i;
+// The provider controls resetAt; never copy arbitrary error text into an event.
+const RESET_AT_ISO_PATTERN =
+  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/;
 
 /** Normalize provider failures without retaining messages or credentials in the result. */
 export function classifyAdapterFailure(error: unknown): ClassifiedAdapterFailure {
@@ -255,7 +258,9 @@ export function classifyAdapterFailure(error: unknown): ClassifiedAdapterFailure
   const result: ClassifiedAdapterFailure = { class: kind };
   if (
     kind === "usage_limit" &&
-    ((typeof obj.resetAt === "string" && obj.resetAt.trim()) ||
+    ((typeof obj.resetAt === "string" &&
+      RESET_AT_ISO_PATTERN.test(obj.resetAt) &&
+      Number.isFinite(Date.parse(obj.resetAt))) ||
       (typeof obj.resetAt === "number" && Number.isFinite(obj.resetAt)))
   ) {
     result.resetAt = obj.resetAt as string | number;

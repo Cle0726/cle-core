@@ -98,6 +98,105 @@ afterEach(() => {
 });
 
 describe("native chart lifecycle", () => {
+  it("names repeated controls and tables by their visible chart titles", async () => {
+    const replies = ["甲样本", "乙样本 <B>"].map((title) => ({
+      title,
+      group: appendReply(spec(title)).group,
+    }));
+    startHarness();
+    await flushDom();
+    for (const { title, group } of replies) {
+      const box = chartIn(group);
+      const keys = Array.from(box.querySelectorAll("button"));
+      const actions = ["源码", "数据表", "复制图片"];
+      expect(keys.map((key) => key.textContent)).toEqual(actions);
+      expect(keys.map((key) => key.getAttribute("aria-label"))).toEqual(
+        actions.map((action) => action + "：" + title),
+      );
+      const tableKey = box.querySelector<HTMLButtonElement>(".pk-chart__key")!;
+      tableKey.click();
+      const table = box.querySelector("table")!;
+      expect(table.getAttribute("aria-label")).toBe("数据表：" + title);
+      expect(table.hasAttribute("data-pk-nosort")).toBe(true);
+      expect(table.querySelectorAll('th[scope="row"]')).toHaveLength(LABELS.length);
+      expect(box.querySelector("b")).toBeNull();
+    }
+  });
+
+  it.each(["", "   "])(
+    "keeps generic names for a blank title %j without reading the data",
+    async (title) => {
+      const { group } = appendReply(spec(title));
+      startHarness();
+      await flushDom();
+      const box = chartIn(group);
+      expect(
+        Array.from(
+          box.querySelectorAll("button"),
+          (b) => b.getAttribute("aria-label") ?? b.textContent,
+        ),
+      ).toEqual(["源码", "数据表", "复制图片"]);
+      box.querySelector<HTMLButtonElement>(".pk-chart__key")!.click();
+      expect(box.querySelector("table")?.getAttribute("aria-label")).toBe("数据表");
+    },
+  );
+
+  it("announces the initial source state without resetting a toggle made before rendering", async () => {
+    const { group, wrapper } = appendReply(spec("   本图   "));
+    const { resolveVendor } = startHarness({ deferVendor: true });
+    const source = group.querySelector<HTMLButtonElement>(".pk-rich__src")!;
+    expect(source.getAttribute("aria-pressed")).toBe("false");
+    source.click();
+    resolveVendor();
+    await flushDom();
+    expect(source.getAttribute("aria-label")).toBe("源码：本图");
+    expect(source.getAttribute("aria-pressed")).toBe("true");
+    expect(wrapper.hasAttribute("data-pk-hidden")).toBe(false);
+    source.click();
+    expect(source.getAttribute("aria-pressed")).toBe("false");
+    expect(wrapper.hasAttribute("data-pk-hidden")).toBe(true);
+  });
+
+  it("uses the replacement title when the same reply is redrawn", async () => {
+    const { group, code } = appendReply(spec("旧图"));
+    const { installed } = startHarness();
+    await flushDom();
+    const original = chartIn(group);
+    code.textContent = spec("新图");
+    installed.scan();
+    await flushDom();
+    const current = chartIn(group);
+    expect(current).not.toBe(original);
+    expect(current.querySelector(".pk-rich__src")?.getAttribute("aria-label")).toBe("源码：新图");
+    current.querySelector<HTMLButtonElement>(".pk-chart__key")!.click();
+    expect(current.querySelector("table")?.getAttribute("aria-label")).toBe("数据表：新图");
+  });
+
+  it("does not claim another renderer's source state or chart", async () => {
+    const marked = appendReply(spec("已有图表"));
+    marked.code.setAttribute("data-pk-seen", "other");
+    const { group, wrapper } = appendReply(spec("已有源码状态"));
+    wrapper.setAttribute("data-pk-hidden", "other");
+    startHarness();
+    await flushDom();
+    expect(marked.group.querySelector(CHART)).toBeNull();
+    const source = chartIn(group).querySelector<HTMLButtonElement>(".pk-rich__src")!;
+    expect(source.hasAttribute("aria-pressed")).toBe(false);
+    expect(wrapper.getAttribute("data-pk-hidden")).toBe("other");
+  });
+
+  it("drops the pending source state if the chart falls back to plain text", async () => {
+    const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { group, wrapper } = appendReply("invalid");
+    startHarness();
+    await flushDom();
+    expect(warning).toHaveBeenCalledOnce();
+    expect(wrapper.hasAttribute("data-pk-hidden")).toBe(false);
+    const source = group.querySelector<HTMLButtonElement>(".is-error .pk-rich__src")!;
+    expect(source.hasAttribute("aria-pressed")).toBe(false);
+    expect(source.hasAttribute("aria-label")).toBe(false);
+  });
+
   it("destroys a detached chart once and rebuilds when the exact reply nodes are reinserted", async () => {
     // This intentionally reuses the original Element objects. Ordinary chat
     // A → B → A uses a keyed message renderer and can create fresh Elements.
