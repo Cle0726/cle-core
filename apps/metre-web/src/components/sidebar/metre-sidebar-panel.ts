@@ -1054,13 +1054,18 @@ export class MetreSidebarPanel extends LitElement {
     this.archivedExpanded = !this.archivedExpanded;
   };
 
+  private findSessionControl<T extends HTMLElement>(selector: string, key: string): T | undefined {
+    // Session keys are opaque. Compare them literally, without CSS escape processing.
+    return Array.from(this.renderRoot.querySelectorAll<T>(selector)).find((node) => node.dataset.key === key);
+  }
+
   private moveFocus(key: string | null): void {
     if (key === null) {
       return;
     }
     this.focusedKey = key;
     this.updateComplete.then(() => {
-      this.renderRoot.querySelector<HTMLElement>(`[data-key="${key}"]`)?.focus();
+      this.findSessionControl<HTMLElement>("[data-key]", key)?.focus();
     });
   }
 
@@ -1110,7 +1115,7 @@ export class MetreSidebarPanel extends LitElement {
     this.renameDraft = currentLabel;
     this.renameCommitted = false;
     this.updateComplete.then(() => {
-      const input = this.renderRoot.querySelector<HTMLInputElement>(`.rename-input[data-key="${key}"]`);
+      const input = this.findSessionControl<HTMLInputElement>(".rename-input", key);
       input?.focus();
       input?.select();
     });
@@ -1324,7 +1329,7 @@ export class MetreSidebarPanel extends LitElement {
     this.closeContextMenu();
     if (menu.fromButton) {
       this.updateComplete.then(() => {
-        this.renderRoot.querySelector<HTMLButtonElement>(`.more-btn[data-key="${menu.key}"]`)?.focus();
+        this.findSessionControl<HTMLButtonElement>(".more-btn", menu.key)?.focus();
       });
     }
   };

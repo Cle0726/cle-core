@@ -215,3 +215,18 @@ describe("metre-attachment-tray", () => {
     expect(emptiedAgain.shadowRoot!.querySelector(".tray")).toBeNull();
   });
 });
+
+it("suppresses held Enter on the next remove button but allows a fresh press", async () => {
+  const entries = ["a", "b"].map((id) => entry({ file: file({ id, name: id + ".png" }) }));
+  const { el } = await mountTray({ entries });
+  const root = el.shadowRoot!;
+  root.querySelector<HTMLButtonElement>(".remove")!.focus();
+  el.model = { entries: [entries[1]!] };
+  await el.updateComplete;
+  const next = root.querySelector<HTMLButtonElement>(".remove")!;
+  expect(root.activeElement).toBe(next);
+  const press = (repeat: boolean) =>
+    next.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", repeat, cancelable: true, bubbles: true }));
+  expect(press(true)).toBe(false);
+  expect(press(false)).toBe(true);
+});

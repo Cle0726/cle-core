@@ -34,6 +34,24 @@ describe("metre-command-palette", () => {
     el.remove();
   });
 
+  it("ignores a withdrawn command and a closing palette before repaint", async () => {
+    el.open = true;
+    await el.updateComplete;
+    const run = vi.fn();
+    el.addEventListener("metre-command-run", run);
+    const first = () => el.shadowRoot!.querySelector<HTMLElement>('[role="option"]')!;
+    el.candidates = CANDIDATES.slice(1);
+    first().click();
+    expect(run).not.toHaveBeenCalled();
+    await el.updateComplete;
+    first().click();
+    expect(run).toHaveBeenCalledTimes(1);
+    el.open = false;
+    first().click();
+    queryInput(el)!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
   it("renders nothing while closed", async () => {
     await el.updateComplete;
     expect(el.shadowRoot?.querySelector(".backdrop")).toBeNull();
