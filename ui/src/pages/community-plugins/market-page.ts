@@ -151,6 +151,12 @@ export class CommunityMarket extends LitElement {
       ${this.tab === "market" ? this.renderMarket() : this.renderInstalled()}
     </section>`;
   }
+  private renderListStatus(count: number, empty: string) {
+    if (!this.hasUpdated || !this.client || this.error || count > 0) {
+      return nothing;
+    }
+    return html`<div class="muted" role="status">${this.busy ? "正在加载插件…" : empty}</div>`;
+  }
   private renderMarket() {
     if (this.preview) {
       const p = this.preview;
@@ -206,6 +212,7 @@ export class CommunityMarket extends LitElement {
         <button class="btn" ?disabled=${this.busy || !this.client}>搜索</button>
       </form>
       <div class="community-market__grid">
+        ${this.renderListStatus(this.plugins.length, "未找到插件，可尝试其他关键词。")}
         ${this.plugins.map(
           (p) => html`<article class="card community-market__item">
             <div class="community-market__heading">
@@ -230,6 +237,7 @@ export class CommunityMarket extends LitElement {
   }
   private renderInstalled() {
     return html`<div class="community-market__grid">
+      ${this.renderListStatus(this.installed.length, "暂无可显示的插件，可点「已安装」刷新。")}
       ${this.installed.map(
         (p) => html`<article class="card community-market__item">
           <div class="community-market__heading">
