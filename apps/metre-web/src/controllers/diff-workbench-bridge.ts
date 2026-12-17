@@ -14,7 +14,7 @@
 // Scope boundary: this file and its sibling test file only. No DOM, no
 // global `window`/`document`, zero `any`, zero third-party brand names.
 
-import { parseUnifiedDiff, type ParsedDiff } from "../components/diff/diff-parser.js";
+import { parseGitDiffHeader, parseUnifiedDiff, type ParsedDiff } from "../components/diff/diff-parser.js";
 import {
   activateWorkbenchTab,
   closeWorkbenchTab,
@@ -93,7 +93,6 @@ const DEFAULT_DIFF_RPC_METHOD = "pinkie.engines.diff";
 const DEFAULT_FILE_READ_METHOD = "pinkie.fs.read";
 const DEFAULT_TERMINAL_BUFFER_LIMIT = 64 * 1024;
 
-const DIFF_GIT_HEADER_RE = /^diff --git a\/(.*) b\/(.*)$/;
 const NEW_PATH_RE = /^\+\+\+ (?:b\/(.*)|\/dev\/null)$/;
 const OLD_PATH_RE = /^--- (?:a\/(.*)|\/dev\/null)$/;
 
@@ -153,11 +152,6 @@ function buildDiffFileHeader(path: string): string {
   return `diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}`;
 }
 
-function ensureGitHeader(blockText: string, path: string): string {
-  const firstLine = blockText.slice(0, blockText.indexOf("\n") === -1 ? blockText.length : blockText.indexOf("\n"));
-  return DIFF_GIT_HEADER_RE.test(firstLine) ? blockText : `diff --git a/${path} b/${path}\n${blockText}`;
-}
-
 function pathFromBlockLines(lines: readonly string[]): string | null {
   for (const line of lines) {
     const match = NEW_PATH_RE.exec(line);
@@ -192,17 +186,20 @@ function splitDiffIntoBlocks(text: string): readonly DiffBlock[] {
     }
     const path = currentPath ?? pathFromBlockLines(currentLines);
     if (path !== null) {
-      blocks.push({ path, block: ensureGitHeader(currentLines.join("\n"), path) });
+      if (currentPath === null) {
+        currentLines.unshift(`diff --git a/${path} b/${path}`);
+      }
+      blocks.push({ path, block: currentLines.join("\n") });
     }
     currentLines = [];
     currentPath = null;
   };
 
   for (const line of lines) {
-    const gitMatch = DIFF_GIT_HEADER_RE.exec(line);
+    const gitMatch = parseGitDiffHeader(line);
     if (gitMatch) {
       flush();
-      currentPath = gitMatch[2] || gitMatch[1] || null;
+      currentPath = gitMatch.newPath || gitMatch.oldPath || null;
     }
     currentLines.push(line);
   }

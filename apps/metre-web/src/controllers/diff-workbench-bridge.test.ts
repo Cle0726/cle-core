@@ -38,6 +38,37 @@ function patchEnvelope(
 }
 
 describe("diff aggregation", () => {
+  const quotedPatch = [
+    String.raw`diff --git "a/\346\226\207.txt" "b/\346\226\207.txt"`,
+    String.raw`--- "a/\346\226\207.txt"`,
+    String.raw`+++ "b/\346\226\207.txt"`,
+    "@@ -1 +1 @@",
+    "-old",
+    "+new",
+  ].join("\n");
+
+  it("retains a Git-quoted patch and replaces it by decoded path on a later event", () => {
+    const bridge = createDiffWorkbenchBridge();
+    bridge.setActiveThread("t1");
+    bridge.ingestThreadEvent(patchEnvelope("t1", { diff: quotedPatch }));
+    expect(bridge.getSnapshot().parsedDiff.files.map((file) => file.newPath)).toEqual(["文.txt"]);
+
+    bridge.ingestThreadEvent(patchEnvelope("t1", { path: "文.txt", before: "new", after: "latest" }));
+    expect(bridge.getSnapshot().parsedDiff.files).toHaveLength(1);
+    expect(bridge.getSnapshot().diffText).toContain("+latest");
+    expect(bridge.getSnapshot().diffText).not.toContain("+new");
+  });
+
+  it("keeps quoted files independent when a neighboring file is refreshed", () => {
+    const bridge = createDiffWorkbenchBridge();
+    bridge.setActiveThread("t1");
+    const diff = ["diff --git a/a.txt b/a.txt", "--- a/a.txt", "+++ b/a.txt", "@@ -1 +1 @@", "-a", "+b", quotedPatch].join("\n");
+    bridge.ingestThreadEvent(patchEnvelope("t1", { adapterKind: "turn_item.updated", diff }, "provider_event"));
+    bridge.ingestThreadEvent(patchEnvelope("t1", { path: "a.txt", before: "b", after: "c" }));
+    expect(bridge.getSnapshot().parsedDiff.files.map((file) => file.newPath)).toEqual(["a.txt", "文.txt"]);
+    expect(bridge.getSnapshot().diffText).toContain(quotedPatch);
+  });
+
   it("aggregates an agent_patch raw unified diff (possibly multi-file) into diffText and parsedDiff.files", () => {
     const rawDiff = [
       "diff --git a/src/a.ts b/src/a.ts",
