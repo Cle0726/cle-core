@@ -58,6 +58,8 @@ export class MetreCommandPalette extends LitElement {
 
   @state() private query = "";
   @state() private selectedId: string | null = null;
+  private revealPending = false;
+  private lastMouse: { x: number; y: number } | null = null;
 
   static override styles = css`
     :host {
@@ -190,15 +192,35 @@ export class MetreCommandPalette extends LitElement {
     // pass that a caller's single `await el.updateComplete` does not wait
     // for, so the dialog would render one frame behind (stale selection,
     // leftover query) on every open.
+    this.lastMouse = null;
     this.query = "";
     this.selectedId = this.candidates[0]?.id ?? null;
   }
 
   protected override updated(changed: PropertyValues<this>): void {
-    if (!changed.has("open") || !this.open) {
+    if (changed.has("open") && this.open) {
+      this.dialogFocus.opened(this.renderRoot.querySelector<HTMLInputElement>(".palette-input"));
+    }
+    // Follow keyboard navigation and typing, not a pointer hover or a background refresh.
+    if (!this.revealPending) {
       return;
     }
-    this.dialogFocus.opened(this.renderRoot.querySelector<HTMLInputElement>(".palette-input"));
+    this.revealPending = false;
+    const list = this.renderRoot.querySelector<HTMLElement>(".result-list");
+    const row = list?.querySelector<HTMLElement>('[aria-selected="true"]');
+    if (!list || !row || !list.clientHeight) {
+      return;
+    }
+    // Adjust only the list, never the underlying page or the combobox focus.
+    const top = list.getBoundingClientRect().top + list.clientTop;
+    const rect = row.getBoundingClientRect();
+    const start = rect.top - top;
+    const end = rect.bottom - (top + list.clientHeight);
+    if (start > 0 && end > 0) {
+      list.scrollTop += Math.ceil(Math.min(start, end));
+    } else if (start < 0 && end < 0) {
+      list.scrollTop += Math.floor(Math.max(start, end));
+    }
   }
 
   private results(): readonly CommandPaletteResult[] {
@@ -225,9 +247,18 @@ export class MetreCommandPalette extends LitElement {
     this.dialogFocus.restoreAfterDismiss();
   }
 
+  private selectAndReveal(id: string | null): void {
+    this.selectedId = id;
+    this.revealPending = id !== null;
+    // Replacing selected text can leave both the query and result ID unchanged.
+    if (this.revealPending) {
+      this.requestUpdate();
+    }
+  }
+
   private handleInput(event: InputEvent): void {
     this.query = (event.target as HTMLInputElement).value;
-    this.selectedId = this.results()[0]?.candidate.id ?? null;
+    this.selectAndReveal(this.results()[0]?.candidate.id ?? null);
   }
 
   private handleKeydown(event: KeyboardEvent): void {
@@ -256,7 +287,7 @@ export class MetreCommandPalette extends LitElement {
         this.selectedIndex(results),
         event.key === "ArrowDown" ? "next" : "previous",
       );
-      this.selectedId = index === null ? null : results[index]!.candidate.id;
+      this.selectAndReveal(index === null ? null : results[index]!.candidate.id);
       return;
     }
     if (event.key === "Enter") {
@@ -304,7 +335,14 @@ export class MetreCommandPalette extends LitElement {
               aria-selected=${selected}
               class="result-item ${selected ? "selected" : ""}"
               @click=${() => this.dispatchRun(candidate.id)}
-              @mouseenter=${() => {
+              @mousemove=${(event: MouseEvent) => {
+                // Scrolling rows under a stationary pointer fires mouseenter, and
+                // WebKit may even synthesize mousemove at the same coordinates.
+                const { clientX: x, clientY: y } = event;
+                if (this.lastMouse?.x === x && this.lastMouse.y === y) {
+                  return;
+                }
+                this.lastMouse = { x, y };
                 this.selectedId = candidate.id;
               }}
             >
@@ -330,7 +368,14 @@ export class MetreCommandPalette extends LitElement {
     const index = this.selectedIndex(results);
     const activeId = index !== null ? this.optionId(index) : undefined;
     return html`
-      <div class="backdrop" @click=${(event: MouseEvent) => this.handleBackdropClick(event)}>
+      <div
+        class="backdrop"
+        @mouseenter=${(event: MouseEvent) => {
+          // The palette may open under a pointer that has not moved yet.
+          this.lastMouse = { x: event.clientX, y: event.clientY };
+        }}
+        @click=${(event: MouseEvent) => this.handleBackdropClick(event)}
+      >
         <div
           class="dialog"
           role="dialog"
