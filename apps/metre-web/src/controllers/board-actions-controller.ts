@@ -62,6 +62,8 @@ export const BOARD_BLANK_SEND_ERROR = "消息内容不能为空";
 export class BoardActionsController {
   private readonly rpc: BoardActionsRpc;
   private readonly listeners = new Set<BoardActionsListener>();
+  private controlSequence = 0;
+  private appliedControlSequence = 0;
   private readonly pendingSends = new Set<string>();
   private state: BoardActionsState;
 
@@ -175,28 +177,35 @@ export class BoardActionsController {
     if (!this.guard()) {
       return;
     }
+    const sequence = ++this.controlSequence;
     this.patch({ busyAction: buttonId, inlineError: null });
     try {
       const result = await this.rpc.request<{ control?: BoardControlResult["control"] }>(method, {
         parentThreadId: this.state.parentThreadId,
       });
-      // The gateway omits control until the first pause, stop or resume event.
-      const control = result?.control;
-      if (control === undefined && method === "metre.board.snapshot" && parseMetreBoardSnapshot(result)) {
-        this.patch({ busyAction: null, paused: false, pausedAt: null, lastStop: null });
+      if (sequence < this.appliedControlSequence) {
         return;
+      }
+      // The gateway omits control until the first pause, stop or resume event.
+      let control = result?.control;
+      if (control === undefined && method === "metre.board.snapshot" && parseMetreBoardSnapshot(result)) {
+        control = { paused: false, pausedAt: null, lastStop: null };
       }
       if (!control) {
         throw new Error("总谱返回的控制状态无效");
       }
+      // A newer failed request must not discard an acknowledged state change.
+      this.appliedControlSequence = sequence;
       this.patch({
-        busyAction: null,
+        ...(sequence === this.controlSequence ? { busyAction: null } : {}),
         paused: control.paused,
         pausedAt: control.pausedAt,
         lastStop: control.lastStop,
       });
     } catch (error) {
-      this.patch({ busyAction: null, inlineError: describeBoardError(error) });
+      if (sequence === this.controlSequence) {
+        this.patch({ busyAction: null, inlineError: describeBoardError(error) });
+      }
     }
   }
 

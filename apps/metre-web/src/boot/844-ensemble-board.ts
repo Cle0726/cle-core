@@ -40,6 +40,7 @@ export function install(onChange: () => void) {
   function dispose(): void {
     unsubscribe?.();
     unsubscribe = null;
+    actions?.setConnected(false);
     actions = null;
     rpc = null;
     sessionKey = null;
