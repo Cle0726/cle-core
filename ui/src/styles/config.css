@@ -2217,10 +2217,15 @@
 
 .mcp-server-row__title {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   min-width: 0;
   font-weight: 600;
+}
+
+.mcp-server-row__title > span:first-child {
+  overflow-wrap: anywhere;
 }
 
 .mcp-server-row__launch {
