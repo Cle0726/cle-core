@@ -3040,6 +3040,58 @@ describe("chat attachment picker", () => {
     }
   });
 
+  it.each([
+    { name: "keeps a newer paste", current: [{ id: "pasted", mimeType: "image/png" }] },
+    { name: "does not restore a removed file", current: [] },
+    { name: "does not append to a departed draft", current: null },
+  ])("$name when a file drop completes", async ({ current }) => {
+    const onAttachmentsChange = vi.fn();
+    const previous = { id: "original", mimeType: "text/plain" };
+    const getPasteAttachments = vi.fn((): ChatAttachment[] | null => [previous]);
+    const container = renderChatView({
+      attachments: [previous],
+      getPasteAttachments,
+      onAttachmentsChange,
+    });
+    const textarea = requireElement(
+      container,
+      ".agent-chat__composer-combobox > textarea",
+      "composer textarea",
+    );
+    const file = new File(["drop"], "dropped.txt", { type: "text/plain" });
+    const event = new Event("drop", { bubbles: true, cancelable: true });
+    Object.defineProperty(event, "dataTransfer", { value: { files: [file] } });
+
+    const readAsDataURL = FileReader.prototype.readAsDataURL;
+    let fileRead: Promise<void> | undefined;
+    const reader = vi.spyOn(FileReader.prototype, "readAsDataURL").mockImplementation(function (
+      this: FileReader,
+      blob: Blob,
+    ) {
+      fileRead = new Promise<void>((resolve) => {
+        this.addEventListener("loadend", () => resolve(), { once: true });
+      });
+      readAsDataURL.call(this, blob);
+    });
+    try {
+      expect(textarea.dispatchEvent(event)).toBe(false);
+      expect(fileRead).toBeDefined();
+      getPasteAttachments.mockReturnValue(current);
+      await fileRead;
+    } finally {
+      reader.mockRestore();
+    }
+    if (current === null) {
+      expect(onAttachmentsChange).not.toHaveBeenCalled();
+    } else {
+      expect(onAttachmentsChange).toHaveBeenCalledOnce();
+      expect(requireFirstAttachmentsChange(onAttachmentsChange)).toEqual([
+        ...current,
+        expect.objectContaining({ fileName: "dropped.txt" }),
+      ]);
+    }
+  });
+
   it("converts pasted data image text into an attachment", () => {
     const onAttachmentsChange = vi.fn();
     const container = renderChatView({ onAttachmentsChange });
