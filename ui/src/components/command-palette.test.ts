@@ -77,6 +77,99 @@ describe("command palette native dialog lifecycle", () => {
     restoreDialogPolyfill();
   });
 
+  it.each([{ isComposing: true }, { keyCode: 229 }])(
+    "keeps IME candidate keys out of the palette (%o)",
+    async (ime) => {
+      const navigate = vi.fn();
+      palette.onNavigate = navigate;
+      toggle();
+      await settled();
+      const input = palette.querySelector("input")!;
+      input.focus();
+      const selected = input.getAttribute("aria-activedescendant");
+      expect(selected).toBeTruthy();
+      for (const key of ["ArrowDown", "ArrowUp", "Enter", "Escape"]) {
+        const event = new KeyboardEvent("keydown", {
+          key,
+          ...ime,
+          bubbles: true,
+          cancelable: true,
+        });
+        input.dispatchEvent(event);
+        if (key === "Escape") {
+          palette.querySelector("dialog")!.dispatchEvent(new Event("cancel", { cancelable: true }));
+        }
+        await settled();
+        expect(navigate).not.toHaveBeenCalled();
+        expect(palette.querySelector("dialog")?.open).toBe(true);
+        expect(document.activeElement).toBe(input);
+        expect(input.getAttribute("aria-activedescendant")).toBe(selected);
+        expect(event.defaultPrevented).toBe(false);
+      }
+
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+      await settled();
+      expect(input.getAttribute("aria-activedescendant")).not.toBe(selected);
+      escape(input);
+      await settled();
+      await nextFrame();
+      expect(palette.querySelector("dialog")).toBeNull();
+    },
+  );
+
+  it.each([{ isComposing: true }, { keyCode: 229 }])(
+    "keeps document-level shortcuts out of an IME session (%o)",
+    async (ime) => {
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "k", ctrlKey: true, ...ime }));
+      await settled();
+      expect(palette.querySelector("dialog")).toBeNull();
+      toggle();
+      await settled();
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", ...ime }));
+      await settled();
+      expect(palette.querySelector("dialog")?.open).toBe(true);
+    },
+  );
+
+  it("does not swallow a later native cancel when the IME consumed Escape", async () => {
+    toggle();
+    await settled();
+    const input = palette.querySelector("input")!;
+    input.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", isComposing: true, bubbles: true }),
+    );
+    await nextFrame();
+    expect(palette.querySelector("dialog")?.open).toBe(true);
+    palette.querySelector("dialog")!.dispatchEvent(new Event("cancel", { cancelable: true }));
+    await settled();
+    expect(palette.querySelector("dialog")).toBeNull();
+  });
+
+  it.each([{ ctrlKey: true }, { metaKey: true }])(
+    "toggles only on the initial shortcut, not auto-repeat or a handled key (%o)",
+    async (modifier) => {
+      const key = { key: "k", cancelable: true, ...modifier };
+      const handled = new KeyboardEvent("keydown", key);
+      handled.preventDefault();
+      document.dispatchEvent(handled);
+      await settled();
+      expect(palette.querySelector("dialog")).toBeNull();
+
+      document.dispatchEvent(new KeyboardEvent("keydown", key));
+      await settled();
+      const dialog = palette.querySelector("dialog");
+      expect(dialog?.open).toBe(true);
+      const repeat = new KeyboardEvent("keydown", { ...key, repeat: true });
+      document.dispatchEvent(repeat);
+      await settled();
+      expect(repeat.defaultPrevented).toBe(true);
+      expect(palette.querySelector("dialog")).toBe(dialog);
+      document.dispatchEvent(new KeyboardEvent("keydown", key));
+      await settled();
+      expect(palette.querySelector("dialog")).toBeNull();
+    },
+  );
+
   it("opens a connected native dialog rather than a nonmodal fallback", async () => {
     toggle();
     await settled();
