@@ -147,6 +147,14 @@
   height: 1px;
   background: var(--line);
 }
+/* Keep unbroken build IDs, diagnostics and checksums inside the update card. */
+#pinkie-update-v2 .pinkie-upd__headline,
+#pinkie-update-v2 .pinkie-upd__notes {
+  overflow-wrap: anywhere;
+}
+#pinkie-update-v2 .pinkie-upd__hero:has(.pinkie-upd__mascot.is-missing) .pinkie-upd__eyebrow {
+  padding-inline-end: 32px;
+}
 #pinkie-update-v2 .pinkie-upd__headline {
   flex: 1;
   min-width: 0;
