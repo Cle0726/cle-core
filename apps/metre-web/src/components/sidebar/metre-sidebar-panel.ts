@@ -853,7 +853,7 @@ export class MetreSidebarPanel extends LitElement {
               ${iconMore()}
             </button>
           </span>
-          <button type="button" class="collapse-button" aria-label="收起侧栏" @click=${this.emitClose}>收起</button>
+          <button type="button" class="collapse-button" aria-label="收起侧栏" tabindex="-1" @click=${this.emitClose}>收起</button>
         </div>
       </div>
       ${this.renderContextMenu()}

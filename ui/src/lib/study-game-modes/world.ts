@@ -1005,6 +1005,7 @@ export function createWorldMode(deps: WorldModeDeps = {}) {
     onPick: (
       node: StudyWorldNode,
       rect: { left: number; top: number; width: number; height: number },
+      trigger: HTMLButtonElement,
     ) => void,
   ): void {
     box.replaceChildren();
@@ -1058,7 +1059,7 @@ export function createWorldMode(deps: WorldModeDeps = {}) {
         "aria-label",
         `${n.name} · ${WORLD_NODE_STATES[n.state]?.[0] || ""}${n.due ? ` · ${n.due} 张到期` : ""}${n.monsters ? ` · ${n.monsters} 只错题怪` : ""}`,
       );
-      b.addEventListener("click", () => onPick(n, b.getBoundingClientRect()));
+      b.addEventListener("click", () => onPick(n, b.getBoundingClientRect(), b));
       wrap.append(b);
     });
     box.append(outer);
@@ -1159,10 +1160,24 @@ export function createWorldMode(deps: WorldModeDeps = {}) {
     let mode: "3d" | "flat" = resolveInitialMapMode(local.mapMode, fxs);
     let handle: StudyGameSceneHandle<BookSceneInstance> | null = null;
 
+    let cardTrigger: HTMLButtonElement | undefined;
+    function closeCard(restoreFocus = false) {
+      card.hidden = true;
+      void handle?.instance?.focus(null);
+      if (restoreFocus) {
+        const target =
+          cardTrigger ?? modeSeg.querySelector<HTMLButtonElement>('button[aria-selected="true"]');
+        target?.focus({ preventScroll: true });
+      }
+      cardTrigger = undefined;
+    }
+
     function openCard(
       n: StudyWorldNode,
       rect: { left: number; top: number; width: number; height: number },
+      trigger?: HTMLButtonElement,
     ) {
+      cardTrigger = trigger;
       card.replaceChildren();
       card.dataset.state = n.state;
       const sr = stage.getBoundingClientRect();
@@ -1207,21 +1222,12 @@ export function createWorldMode(deps: WorldModeDeps = {}) {
       const close = el("button", "pkb-x pkw-card__x", "×");
       close.type = "button";
       close.setAttribute("aria-label", "关上");
-      close.addEventListener("click", () => {
-        card.hidden = true;
-        void handle?.instance?.focus(null);
-      });
+      close.addEventListener("click", () => closeCard(true));
       card.append(act, close);
+      card.style.setProperty("--pkw-card-x", `${rect.left - sr.left + rect.width / 2 + 52}px`);
+      card.style.setProperty("--pkw-card-y", `${rect.top - sr.top - 40}px`);
       card.hidden = false;
-
-      const w = 300;
-      const left = Math.min(
-        sr.width - w - 16,
-        Math.max(16, rect.left - sr.left + rect.width / 2 + 52),
-      );
-      const top = Math.min(sr.height - 220, Math.max(16, rect.top - sr.top - 40));
-      card.style.left = `${left}px`;
-      card.style.top = `${top}px`;
+      (act.querySelector<HTMLButtonElement>(".pkg-btn") ?? close).focus({ preventScroll: true });
     }
 
     async function go(i: number) {
@@ -1235,6 +1241,7 @@ export function createWorldMode(deps: WorldModeDeps = {}) {
         b.setAttribute("aria-selected", String(k === i));
       });
       card.hidden = true;
+      cardTrigger = undefined;
       if (mode === "3d" && handle?.instance) {
         await handle.instance.focus(null);
         void handle.instance.show(regions[i], { flip: dir });
@@ -1245,6 +1252,7 @@ export function createWorldMode(deps: WorldModeDeps = {}) {
 
     async function apply(): Promise<void> {
       card.hidden = true;
+      cardTrigger = undefined;
       if (mode === "3d") {
         registerBookScene();
         flatHost.hidden = true;
@@ -1342,8 +1350,7 @@ export function createWorldMode(deps: WorldModeDeps = {}) {
       const inst = handle.instance;
       const m = inst.pick(e.clientX, e.clientY);
       if (!m || !m.node) {
-        card.hidden = true;
-        void inst.focus(null);
+        closeCard();
         return;
       }
       const pickedNode = m.node;
@@ -1372,6 +1379,11 @@ export function createWorldMode(deps: WorldModeDeps = {}) {
         handle?.close?.();
       },
       keydown(e: KeyboardEvent) {
+        if (e.key === "Escape" && !card.hidden) {
+          e.preventDefault();
+          closeCard(true);
+          return;
+        }
         if (e.key === "ArrowRight") {
           void go(Math.min(regions.length - 1, idx + 1));
         }
