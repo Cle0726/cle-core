@@ -74,6 +74,18 @@ function decodeGitPath(raw: string): string {
   });
 }
 
+/** Use the same decoded file identity for patch aggregation and review. */
+export function parseGitDiffHeader(line: string): { oldPath: string; newPath: string } | null {
+  const match = DIFF_GIT_RE.exec(line);
+  if (!match) {
+    return null;
+  }
+  return {
+    oldPath: decodeGitPath(match[1]!).slice(2),
+    newPath: decodeGitPath(match[2]!).slice(2),
+  };
+}
+
 interface MutableFile {
   oldPath: string | null;
   newPath: string | null;
@@ -121,12 +133,12 @@ export function parseUnifiedDiff(text: string, options: ParseUnifiedDiffOptions 
   };
 
   for (const rawLine of lines) {
-    const gitMatch = DIFF_GIT_RE.exec(rawLine);
+    const gitMatch = parseGitDiffHeader(rawLine);
     if (gitMatch) {
       flushHunk();
       current = {
-        oldPath: decodeGitPath(gitMatch[1]!).slice(2),
-        newPath: decodeGitPath(gitMatch[2]!).slice(2),
+        oldPath: gitMatch.oldPath,
+        newPath: gitMatch.newPath,
         status: "modified",
         isBinary: false,
         additions: 0,
