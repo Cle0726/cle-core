@@ -452,3 +452,23 @@ describe("SidebarManagementBridge", () => {
     });
   });
 });
+
+it.each(["patch", "delete"])("blocks %s when publishing pending state triggers a lock", async (kind) => {
+  const rpc = makeRpc();
+  const bridge = new SidebarManagementBridge(rpc);
+  bridge.syncSessions([makeRow("a", { archived: true })]);
+  const unsubscribe = bridge.subscribe(() => {
+    const state = bridge.getSnapshot();
+    if (!state.locked && state.pendingKeys.includes("a")) {
+      bridge.setLocked(true);
+    }
+  });
+  const act = () => kind === "patch" ? bridge.toggleArchive("a") : bridge.deleteSession("a", { archivedOnly: true });
+  expect(await act()).toMatchObject({ ok: false, error: expect.stringContaining("锁定") });
+  expect(rpc.request).not.toHaveBeenCalled();
+  expect(bridge.getSnapshot().pendingKeys).toEqual([]);
+  expect(bridge.getMetaByKey().get("a")?.archived).toBe(true);
+  unsubscribe();
+  bridge.setLocked(false);
+  expect(await act()).toEqual({ ok: true });
+});

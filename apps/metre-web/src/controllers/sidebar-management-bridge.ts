@@ -189,13 +189,26 @@ export class SidebarManagementBridge {
     return this.metaByKey.get(key)?.archived === true;
   }
 
+  private beginMutation(key: string): boolean {
+    this.pendingKeys.add(key);
+    this.notify();
+    // A subscriber may synchronously lock the workspace while rendering pending state.
+    if (!this.locked) {
+      return true;
+    }
+    this.pendingKeys.delete(key);
+    this.notify();
+    return false;
+  }
+
   private async runPatch(
     key: string,
     params: Readonly<Record<string, unknown>>,
     onSuccess: () => void,
   ): Promise<SidebarActionResult> {
-    this.pendingKeys.add(key);
-    this.notify();
+    if (!this.beginMutation(key)) {
+      return { ok: false, error: "已锁定，解锁后才能操作会话" };
+    }
     try {
       await this.rpc.request("sessions.patch", { key, ...params });
       onSuccess();
@@ -287,8 +300,9 @@ export class SidebarManagementBridge {
     if (this.pendingKeys.has(key)) {
       return { ok: false, error: "操作进行中，请稍候" };
     }
-    this.pendingKeys.add(key);
-    this.notify();
+    if (!this.beginMutation(key)) {
+      return { ok: false, error: "已锁定，解锁后才能操作会话" };
+    }
     try {
       await this.rpc.request("sessions.delete", {
         key,
