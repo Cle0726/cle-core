@@ -4,7 +4,19 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("./chat-pane.ts", () => {
   if (!customElements.get("openclaw-chat-pane")) {
-    customElements.define("openclaw-chat-pane", class extends HTMLElement {});
+    customElements.define(
+      "openclaw-chat-pane",
+      class extends HTMLElement {
+        connectedCallback() {
+          if (this.hasAttribute("data-reading-id") && !this.querySelector("select")) {
+            const select = document.createElement("select");
+            select.className = "chat-pane__session-select";
+            select.getBoundingClientRect = () => new DOMRect(0, 0, 120, 24);
+            this.append(select);
+          }
+        }
+      },
+    );
   }
   return {};
 });
@@ -57,19 +69,12 @@ function setNavigationContext(page: ChatPage) {
 }
 
 function stubMatchMedia(matches: boolean) {
-  vi.stubGlobal(
-    "matchMedia",
-    vi.fn(() => ({
-      matches,
-      media: "(max-width: 1099px)",
-      onchange: null,
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-      addListener: vi.fn(),
-      removeListener: vi.fn(),
-      dispatchEvent: vi.fn(),
-    })),
-  );
+  const query = Object.assign(new EventTarget(), { matches, media: "(max-width: 1099px)" });
+  vi.stubGlobal("matchMedia", () => query);
+  return (narrow: boolean) => {
+    query.matches = narrow;
+    query.dispatchEvent(Object.assign(new Event("change"), { matches: narrow }));
+  };
 }
 
 describe("chat page split layout host", () => {
@@ -143,6 +148,70 @@ describe("chat page split layout host", () => {
     expect(panes[0].active).toBe(true);
     expect(panes[0].chrome).toBe("pane");
     expect(page.querySelector("resizable-divider")).toBeNull();
+  });
+
+  it.each(["p1", "p2"])(
+    "keeps the focused session selector for %s across both split breakpoints",
+    async (activePaneId) => {
+      const resize = stubMatchMedia(false);
+      const page = new ChatPage();
+      page.data = { sessionKey: "main" };
+      document.body.append(page);
+      const layout = { ...createSplitLayout("main"), activePaneId };
+      setLayout(page, layout);
+      await page.updateComplete;
+      const picker = () =>
+        page.querySelector<HTMLSelectElement>(
+          `[data-reading-id="${activePaneId}"] .chat-pane__session-select`,
+        )!;
+      picker().focus();
+      for (const narrow of [true, false]) {
+        const previous = picker();
+        resize(narrow);
+        await page.updateComplete;
+        await Promise.resolve();
+        expect(previous.isConnected).toBe(false);
+        expect(document.activeElement).toBe(picker());
+        expect(getLayout(page)).toBe(layout);
+      }
+    },
+  );
+
+  it("does not reclaim focus from outside the split, including while a replacement mounts", async () => {
+    const resize = stubMatchMedia(false);
+    const page = new ChatPage();
+    const outside = document.createElement("button");
+    page.data = { sessionKey: "main" };
+    document.body.append(page, outside);
+    setLayout(page, createSplitLayout("main"));
+    await page.updateComplete;
+    outside.focus();
+    resize(true);
+    await page.updateComplete;
+    await Promise.resolve();
+    expect(document.activeElement).toBe(outside);
+    page.querySelector<HTMLSelectElement>(".chat-pane__session-select")!.focus();
+    resize(false);
+    await page.updateComplete;
+    outside.focus();
+    await Promise.resolve();
+    expect(document.activeElement).toBe(outside);
+  });
+
+  it("skips a replacement hidden by the layout", async () => {
+    const resize = stubMatchMedia(false);
+    const page = new ChatPage();
+    page.data = { sessionKey: "main" };
+    document.body.append(page);
+    setLayout(page, createSplitLayout("main"));
+    await page.updateComplete;
+    page.querySelector<HTMLSelectElement>('[data-reading-id="p2"] select')!.focus();
+    resize(true);
+    await page.updateComplete;
+    const replacement = page.querySelector<HTMLSelectElement>("select")!;
+    replacement.getBoundingClientRect = () => new DOMRect();
+    await Promise.resolve();
+    expect(document.activeElement).toBe(document.body);
   });
 
   it("routes a classic-mode center drop without creating a layout", () => {
