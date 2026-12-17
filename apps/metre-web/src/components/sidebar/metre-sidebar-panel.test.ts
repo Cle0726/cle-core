@@ -235,6 +235,41 @@ describe("metre-sidebar-panel grouping and badges", () => {
 });
 
 describe("metre-sidebar-panel keyword filter", () => {
+  it("keeps the initially folded empty filter out of the sequential tab order", async () => {
+    const { el } = await mountSidebarPanel();
+    const input = filterInput(el);
+
+    expect(input.closest(".filter-row")?.classList.contains("filter-row--expanded")).toBe(false);
+    expect(input.tabIndex).toBe(-1);
+  });
+
+  it("restores the tab stop and focuses the input when Search opens the filter", async () => {
+    const { el } = await mountSidebarPanel();
+    const input = filterInput(el);
+    const search = el.shadowRoot!.querySelector<HTMLButtonElement>(
+      '.top-icons button[aria-label="搜索"]',
+    )!;
+
+    search.click();
+    await el.updateComplete;
+
+    expect(input.closest(".filter-row")?.classList.contains("filter-row--expanded")).toBe(true);
+    expect(input.tabIndex).toBe(0);
+    expect(el.shadowRoot!.activeElement).toBe(input);
+  });
+
+  it("leaves a non-empty filter visible and tabbable without activating Search", async () => {
+    const { el } = await mountSidebarPanel();
+    const input = filterInput(el);
+    input.value = "等待";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    await el.updateComplete;
+
+    expect(input.closest(".filter-row")?.classList.contains("filter-row--expanded")).toBe(true);
+    expect(input.tabIndex).toBe(0);
+    expect(rowKeys(el)).toEqual([ROW_B.key]);
+  });
+
   it("filters the visible rows by keyword, matching label text", async () => {
     const { el } = await mountSidebarPanel();
 

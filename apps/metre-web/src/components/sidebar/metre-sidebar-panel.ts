@@ -737,6 +737,7 @@ export class MetreSidebarPanel extends LitElement {
     const rovingKey =
       rovingCandidate !== null && visible.includes(rovingCandidate) ? rovingCandidate : visible[0] ?? null;
     this.currentRovingKey = rovingKey;
+    const filterVisible = this.searchExpanded || this.keyword.length > 0;
 
     return html`
       <div class="panel">
@@ -759,12 +760,13 @@ export class MetreSidebarPanel extends LitElement {
 
         <div class="header">
           <button type="button" class="new-button" @click=${this.emitNew}>${iconPlus()} 新会话</button>
-          <div class="filter-row ${this.searchExpanded || this.keyword.length > 0 ? "filter-row--expanded" : ""}">
+          <div class="filter-row ${filterVisible ? "filter-row--expanded" : ""}">
             <input
               type="text"
               class="filter-input"
               placeholder="筛选会话"
               aria-label="筛选会话"
+              tabindex=${filterVisible ? nothing : -1}
               .value=${this.keyword}
               @input=${this.handleKeywordInput}
               @keydown=${this.handleFilterKeydown}
