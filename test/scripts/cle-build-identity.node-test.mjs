@@ -54,10 +54,10 @@ test("changed source gets a cache-busting identity", () => {
 });
 
 test("a version drift fails the build", () => {
-  assert.throws(
-    () => resolveBuildIdentity({ version: "2026.7.1-2", head: "", productSourceChanged: false }),
-    /must be 2027\.1\.1/,
-  );
+  const version = "2026.7.1-2";
+  assert.throws(() => resolveBuildIdentity({ version, head: "", productSourceChanged: false }), {
+    message: `package.json version must be ${CLE_CORE_VERSION}, got ${version}`,
+  });
 });
 
 test("packing cannot rebuild and releases cannot be overwritten", () => {
