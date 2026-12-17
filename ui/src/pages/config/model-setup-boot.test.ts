@@ -51,10 +51,10 @@ const emptyPayload = {
 
 type GwMock = ReturnType<typeof makeGw>;
 
-function makeGw(listPayload: ModelSetupListPayload) {
+function makeGw(listPayload: ModelSetupListPayload, presets: { id: string; label: string }[] = []) {
   return vi.fn(async (method: string) => {
     if (method === "pinkie.modelSetup.presets") {
-      return { presets: [] };
+      return { presets };
     }
     if (method === "pinkie.modelSetup.list") {
       return listPayload;
@@ -270,6 +270,56 @@ describe("native mount and api surface", () => {
     await api.refresh();
     expect(container.querySelector(".pinkie-model-setup__empty")).not.toBeNull();
     expect(container.querySelectorAll(".pinkie-model-setup__provider")).toHaveLength(0);
+  });
+});
+
+describe("model setup wizard entry points", () => {
+  const presets = [{ id: "deepseek", label: "Example provider" }];
+
+  function clickButton(card: HTMLElement, label: string) {
+    const button = Array.from(card.querySelectorAll("button")).find(
+      (item) => item.textContent === label,
+    );
+    if (!button) {
+      throw new Error(`Missing button: ${label}`);
+    }
+    button.click();
+  }
+
+  it("opens the picker on first setup and lets the user reopen it after cancelling", async () => {
+    const gw = makeGw(emptyPayload, presets);
+    const { root } = makeRoot(gw, "/settings/general");
+    const card = requireApi(install(root)).mount(document.body);
+    await flush();
+    const wizard = ".pinkie-model-setup__wizard";
+    expect(
+      card.querySelector(".pinkie-model-setup__list")?.nextElementSibling?.matches(wizard),
+    ).toBe(true);
+    expect(card.querySelector(wizard)?.textContent).toContain("Example provider");
+    expect(card.querySelector<HTMLElement>(".pinkie-model-setup__status")?.hidden).toBe(true);
+    clickButton(card, "取消");
+    expect(card.querySelector(wizard)).toBeNull();
+    clickButton(card, "＋ 添加服务商");
+    expect(card.querySelectorAll(wizard)).toHaveLength(1);
+    expect(card.querySelector(wizard)?.textContent).toContain("Example provider");
+    expect(
+      gw.mock.calls.every(([method]) =>
+        ["pinkie.modelSetup.list", "pinkie.modelSetup.presets"].includes(method),
+      ),
+    ).toBe(true);
+  });
+
+  it("opens the selected provider in edit mode and closes on back", async () => {
+    const gw = makeGw({ providers: [{ ...managedRow, preset: "deepseek" }] }, presets);
+    const { root } = makeRoot(gw, "/settings/general");
+    const card = requireApi(install(root)).mount(document.body);
+    await flush();
+    expect(card.querySelector(".pinkie-model-setup__wizard")).toBeNull();
+    clickButton(card, "编辑");
+    expect(card.querySelector(".pinkie-model-setup__step")?.textContent).toBe("编辑 · DeepSeek");
+    clickButton(card, "返回");
+    expect(card.querySelector(".pinkie-model-setup__wizard")).toBeNull();
+    expect(card.querySelector(".pinkie-model-setup__provider")).not.toBeNull();
   });
 });
 
