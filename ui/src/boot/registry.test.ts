@@ -135,6 +135,7 @@ describe("boot registry", () => {
       "726-metre-workspace.ts",
       "728-handoff-bootstrap.ts",
       "730-metre-board.ts",
+      "736-metre-stash.ts",
       "743-metre-outputs.ts",
       "745-deep-think.ts",
       "746-session-board-data.ts",
