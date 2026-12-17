@@ -2,7 +2,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { MetreTempoChip } from "./composer/metre-tempo-chip.js";
 import { MetreApp } from "./metre-app.js";
-import { createBoundComposerWiring } from "../controllers/composer-live-wiring.js";
+import { createBoundComposerWiring, TEMPO_DEFAULT_STORAGE_KEY } from "../controllers/composer-live-wiring.js";
 import { createMemoryStorage } from "../state/workspace-prefs-bridge.js";
 
 function press(target: HTMLElement, key: string): void {
@@ -93,4 +93,59 @@ describe("installed Metre composer tempo", () => {
       outside.remove();
     }
   });
+
+  it.each(["high", "off"] as const)(
+    "keeps showing the effective browser default %s when choosing inherit",
+    async (tier) => {
+      const app = new MetreApp();
+      const storage = createMemoryStorage();
+      storage.setItem(TEMPO_DEFAULT_STORAGE_KEY, tier);
+      const request = vi.fn(async () => ({ ok: true }));
+      const { wiring, dispose } = createBoundComposerWiring(app, {
+        rpc: { request },
+        storage,
+        refreshSessions: () => {},
+        onChange: () => {
+          app.model = { ...app.model, composerLive: wiring.getState() };
+        },
+      });
+
+      try {
+        app.model = { sessions: [{ key: "A" }], selectedKey: "A", connection: "connected" };
+        wiring.syncSessionState({
+          sessionKey: "A", streaming: false, locked: false, connected: true,
+        });
+        wiring.setTempoTier(tier, "A");
+        document.body.append(app);
+        await app.updateComplete;
+        const chip = app.shadowRoot!.querySelector<MetreTempoChip>("metre-tempo-chip")!;
+        await chip.updateComplete;
+        const trigger = chip.shadowRoot!.querySelector<HTMLButtonElement>(".trigger")!;
+        const label = trigger.textContent;
+        expect(chip.tier).toBe(tier);
+        trigger.click();
+        await chip.updateComplete;
+        const slider = chip.shadowRoot!.querySelector<HTMLElement>("[role=slider]")!;
+        press(slider, "Home");
+        press(slider, "Enter");
+        await app.updateComplete;
+        await chip.updateComplete;
+        expect(wiring.getState().tempoTier).toBe(tier);
+        expect(chip.tier).toBe(tier);
+        expect(trigger.textContent).toBe(label);
+        expect(chip.shadowRoot!.activeElement).toBe(trigger);
+
+        // Clearing the browser default now reveals whether the session override really cleared.
+        wiring.setTempoTier("inherit", null);
+        await app.updateComplete;
+        await chip.updateComplete;
+        expect(chip.tier).toBe("inherit");
+        expect(trigger.textContent).toContain("默认");
+        expect(request).not.toHaveBeenCalled();
+      } finally {
+        dispose();
+        app.remove();
+      }
+    },
+  );
 });

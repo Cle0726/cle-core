@@ -1,9 +1,7 @@
-// Covers the model-option click wiring added in K6-11c: selecting a model now runs
-// the ported `modelSelectionPatch` engine (model-family-folding.ts) so the
-// workbuddy streaming override from the injection's click handler
-// (`laolao-model-picker.js` around the model-option click) takes effect even
-// though the TS picker has no family/grouping UI yet (so `family` is always
-// "" and the family-routing branch of `modelSelectionPatch` stays inert).
+// Covers the model-option click wiring: selecting a model runs the ported
+// `modelSelectionPatch` engine (model-family-folding.ts), so the workbuddy streaming
+// override from the injection's click handler (`laolao-model-picker.js`) takes effect.
+// Family routing (a real `family`) is covered in `../model-picker-family.test.ts`.
 import { describe, expect, it } from "vitest";
 import type { ModelCatalogEntry } from "../../../api/types.ts";
 import { applyChatModelOptionSelection } from "./chat-model-controls.ts";

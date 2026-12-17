@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { bindSessionListSync } from "./session-list-sync.js";
-import { GatewayClient, type GatewaySocket } from "../transport/gateway-client.js";
+import { GatewayClient, PROTOCOL_VERSION, type GatewaySocket } from "../transport/gateway-client.js";
 import type { GatewayRequestFrame, SessionRow } from "../transport/rpc-types.js";
 
 function fakeSocket() {
@@ -29,7 +29,12 @@ function fakeSocket() {
         error: { code: "INVALID_REQUEST", message: "request unavailable" } }),
     hello: () => {
       receive({ type: "event", event: "connect.challenge", payload: { nonce: "nonce" } });
-      receive({ type: "res", ok: true, id: sent[0]!.id, payload: { type: "hello-ok" } });
+      receive({
+        type: "res",
+        ok: true,
+        id: sent[0]!.id,
+        payload: { type: "hello-ok", protocol: PROTOCOL_VERSION },
+      });
     },
   };
 }
