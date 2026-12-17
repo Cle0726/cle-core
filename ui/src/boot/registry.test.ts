@@ -104,6 +104,7 @@ describe("boot registry", () => {
       "470-metre-library.ts",
       "475-learning-stage.ts",
       "480-composer-tray.ts",
+      "485-composer-history.ts",
       "490-metre-allow.ts",
       "500-metre-ship.ts",
       "510-metre-backdrop.ts",
