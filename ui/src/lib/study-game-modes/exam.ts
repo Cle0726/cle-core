@@ -1933,7 +1933,9 @@ export function createExamMode(deps: ExamModeDeps = {}) {
       // Real score submission
       const real = el("section", "pke-real");
       real.append(el("small", "pkb-kicker", "THE REAL ONE"), el("h3", "", "真实成绩"));
-      if (daysLeft > 0) {
+      if (boss.phase === "done") {
+        real.append(el("p", "", "真实成绩已记录。"));
+      } else if (daysLeft > 0) {
         real.append(el("p", "", `12 月 13 日考完，成绩出来以后填在这里。还有 ${daysLeft} 天。`));
       } else {
         const inp = el("input", "pke-fill pkg-num");
@@ -1943,8 +1945,10 @@ export function createExamMode(deps: ExamModeDeps = {}) {
         inp.placeholder = "0–100";
         const go = btn("填好了", "pkg-btn");
         go.addEventListener("click", () => {
-          const v = Number(inp.value);
+          const v = inp.valueAsNumber;
           if (!(v >= 0 && v <= 100)) {
+            inp.focus();
+            g.toast("请填写 0 到 100 之间的真实成绩");
             return;
           }
           go.disabled = true;
