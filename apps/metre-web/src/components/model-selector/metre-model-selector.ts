@@ -9,6 +9,7 @@
 
 import { LitElement, css, html, type TemplateResult } from "lit";
 import { customElement, property } from "lit/decorators.js";
+import { repeat } from "lit/directives/repeat.js";
 import { isImeEvent } from "../../a11y/shortcut-router.js";
 import {
   buildModelSelectorGroups,
@@ -138,7 +139,11 @@ export class MetreModelSelector extends LitElement {
       </div>
       ${groups.length === 0
         ? html`<div class="empty">无匹配模型</div>`
-        : groups.map((group) => this.renderGroup(group))}
+        : repeat(
+            groups,
+            (group) => group.id,
+            (group) => this.renderGroup(group),
+          )}
     `;
   }
 
@@ -151,7 +156,7 @@ export class MetreModelSelector extends LitElement {
       <div>
         <div class="group-label">${group.label}</div>
         <ul role="listbox" aria-label=${group.label}>
-          ${group.entries.map((entry) => this.renderEntry(entry))}
+          ${repeat(group.entries, (entry) => entry.id, (entry) => this.renderEntry(entry))}
         </ul>
       </div>
     `;

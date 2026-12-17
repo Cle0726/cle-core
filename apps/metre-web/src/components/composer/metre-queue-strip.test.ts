@@ -302,3 +302,19 @@ it("does not resume or clear a different queue before repaint", async () => {
   el.shadowRoot!.querySelector<HTMLButtonElement>(".clear")!.click();
   expect(intent).not.toHaveBeenCalled();
 });
+
+it("identifies the rendered session on queue-wide actions", async () => {
+  const { el } = await mountStrip([{ id: "a", sessionKey: "one" }, { id: "b", sessionKey: "one" }]);
+  el.paused = true;
+  await el.updateComplete;
+  const root = el.shadowRoot!;
+  root.querySelector<HTMLButtonElement>(".toggle")!.click();
+  await el.updateComplete;
+  const details: unknown[] = [];
+  for (const type of [QUEUE_CLEAR_EVENT, QUEUE_RESUME_EVENT]) {
+    el.addEventListener(type, (event) => details.push((event as CustomEvent).detail));
+  }
+  root.querySelector<HTMLButtonElement>(".clear")!.click();
+  root.querySelector<HTMLButtonElement>(".resume")!.click();
+  expect(details).toEqual([{ sessionKey: "one" }, { sessionKey: "one" }]);
+});

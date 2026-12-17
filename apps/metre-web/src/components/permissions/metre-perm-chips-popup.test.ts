@@ -210,3 +210,35 @@ describe("Escape in permission popups", () => {
     expect(outer).toHaveBeenCalledOnce();
   });
 });
+
+it("closes the previous gateway's allowlist on disconnect", async () => {
+  const { el, set } = await mount(800, 800, new DOMRect());
+  chip(el, "allowlist").click();
+  await el.updateComplete;
+  expect(panel(el)).not.toBeNull();
+  el.gateway = null;
+  await el.updateComplete;
+  expect(panel(el)).toBeNull();
+  expect(el.shadowRoot?.querySelector('[data-chip-id="allowlist"]')).toBeNull();
+  expect(set).not.toHaveBeenCalled();
+});
+
+it("does not follow a stale level read with an allowlist read on the next gateway", async () => {
+  const { el, get, set } = await mount(800, 800, new DOMRect());
+  const ask = await get();
+  let finish!: (snapshot: ExecApprovalsSnapshot) => void;
+  const slow = new Promise<ExecApprovalsSnapshot>((resolve) => { finish = resolve; });
+  el.gateway = { get: () => slow, set };
+  await el.updateComplete;
+  const next = vi.fn<ExecApprovalsGateway["get"]>().mockResolvedValue({
+    file: { version: 1, defaults: { security: "deny", ask: "off" }, agents: {} },
+  });
+  el.gateway = { get: next, set };
+  await el.updateComplete;
+  await vi.waitFor(() => expect(chip(el, "level").disabled).toBe(false));
+  finish(ask);
+  await new Promise((resolve) => { setTimeout(resolve, 0); });
+  expect(next).toHaveBeenCalledTimes(1);
+  expect(el.shadowRoot?.querySelector('[data-chip-id="allowlist"]')).toBeNull();
+  expect(set).not.toHaveBeenCalled();
+});

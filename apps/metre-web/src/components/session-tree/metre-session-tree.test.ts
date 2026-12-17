@@ -29,3 +29,26 @@ it("moves from the actual focused row to a key containing a backslash", async ()
   await tree.updateComplete;
   expect(tree.shadowRoot!.activeElement).toBe(rows[1]);
 });
+
+it.each([false, true])("keeps focus on a surviving session after sibling removal (nested: %s)", async (nested) => {
+  const tree = new MetreSessionTree();
+  const siblings = ["a", "b", "c"].map((key, i) => ({
+    key, updatedAt: 3 - i, parentSessionKey: nested ? "parent" : undefined,
+  }));
+  const parents = nested ? [{ key: "parent", updatedAt: 4 }] : [];
+  const selected: string[] = [];
+  tree.onSelect = (key) => selected.push(key);
+  tree.roots = buildSessionTree([...parents, ...siblings]);
+  document.body.append(tree);
+  await tree.updateComplete;
+  const button = tree.shadowRoot!.querySelector<HTMLButtonElement>('[data-key="b"]')!;
+  button.focus();
+  tree.roots = buildSessionTree([...parents, ...siblings.slice(1)]);
+  await tree.updateComplete;
+  expect(tree.shadowRoot!.activeElement).toBe(button);
+  button.click();
+  expect(selected).toEqual(["b"]);
+  tree.roots = buildSessionTree([...parents, ...siblings.slice(2)]);
+  await tree.updateComplete;
+  expect(button.isConnected).toBe(false);
+});

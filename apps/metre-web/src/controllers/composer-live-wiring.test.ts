@@ -777,3 +777,55 @@ it.each([true, false])(
     );
   },
 );
+
+describe("queue events during a session transition", () => {
+  const session = { sessionKey: "a", streaming: true, locked: false, connected: true };
+  it.each([QUEUE_EDIT_EVENT, QUEUE_REMOVE_EVENT, QUEUE_REORDER_EVENT, QUEUE_STEER_EVENT])(
+    "ignores a stale %s without consuming or sending the hidden queue",
+    async (type) => {
+      const h = createWiringHarness();
+      h.wiring.syncSessionState(session);
+      const first = await h.wiring.submit({ sessionKey: "a", text: "first" });
+      await h.wiring.submit({ sessionKey: "a", text: "second" });
+      h.wiring.syncSessionState({ ...session, sessionKey: "b" });
+      dispatch(h.target, type, { id: first.queueItemId, direction: "down" });
+      expect(h.onRestoreDraft).not.toHaveBeenCalled();
+      expect(h.request).not.toHaveBeenCalled();
+      h.wiring.syncSessionState(session);
+      expect(h.wiring.getState().queuedItems.map((item) => item.text)).toEqual(["first", "second"]);
+    },
+  );
+
+  it("keeps a locked row intact and allows editing it after unlock", async () => {
+    const h = createWiringHarness();
+    h.wiring.syncSessionState(session);
+    const first = await h.wiring.submit({ sessionKey: "a", text: "draft" });
+    h.wiring.syncSessionState({ ...session, locked: true });
+    dispatch(h.target, QUEUE_EDIT_EVENT, { id: first.queueItemId });
+    expect(h.onRestoreDraft).not.toHaveBeenCalled();
+    h.wiring.syncSessionState(session);
+    dispatch(h.target, QUEUE_EDIT_EVENT, { id: first.queueItemId });
+    expect(h.onRestoreDraft).toHaveBeenCalledWith("draft");
+  });
+
+  it("ignores clear and resume from the previous session and while locked", async () => {
+    const h = createWiringHarness();
+    h.wiring.syncSessionState(session);
+    await h.wiring.submit({ sessionKey: "a", text: "keep" });
+    h.wiring.pauseQueued("a");
+    for (const locked of [false, true]) {
+      h.wiring.syncSessionState({ ...session, locked });
+      const detail = { sessionKey: locked ? "a" : "b" };
+      dispatch(h.target, QUEUE_RESUME_EVENT, detail);
+      if (!locked) {
+        expect(h.wiring.getState().queuePaused).toBe(true);
+      }
+      dispatch(h.target, QUEUE_CLEAR_EVENT, detail);
+      h.wiring.syncSessionState(session);
+      expect(h.wiring.getState().queuedItems).toHaveLength(1);
+      expect(h.wiring.getState().queuePaused).toBe(true);
+    }
+    dispatch(h.target, QUEUE_CLEAR_EVENT, { sessionKey: "a" });
+    expect(h.wiring.getState().queuedItems).toHaveLength(0);
+  });
+});
