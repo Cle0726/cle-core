@@ -84,6 +84,7 @@ describe("boot registry", () => {
       "290-image-viewer.ts",
       "300-metre-thumbs.ts",
       "310-game-exam.ts",
+      "315-game-progress.ts",
       "320-tool-images.ts",
       "330-first-person.ts",
       "340-game-demo.ts",
