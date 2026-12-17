@@ -70,6 +70,7 @@ describe("boot registry", () => {
       "150-crew.ts",
       "160-compaction-glyph.ts",
       "170-cle-signature.ts",
+      "175-cle-stage.ts",
       "180-metre-keymap.ts",
       "190-metre-stagefx.ts",
       "200-metre-transition.ts",
