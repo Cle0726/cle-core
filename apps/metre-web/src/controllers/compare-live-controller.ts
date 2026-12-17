@@ -394,7 +394,11 @@ export class CompareLiveController {
     const runId = session.runIds[sideId] ?? session.idempotencyKeys[sideId];
     void this.rpc
       .request("chat.abort", { sessionKey: session.sessionKey, runId })
-      .then(() => {
+      .then((result) => {
+        // An acknowledged abort may have matched no run. Its final event can still arrive.
+        if (result && typeof result === "object" && "aborted" in result && result.aborted === false) {
+          return;
+        }
         if (this.disposed || this.session !== session) {
           return;
         }
