@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 const created: Array<Record<string, unknown>> = [];
 let chatOpen = false;
 const controller = {
+  registerStageMode: vi.fn(),
   reconcile: vi.fn(),
   destroy: vi.fn(),
   hasChat: vi.fn(() => chatOpen),
@@ -86,6 +87,7 @@ afterEach(() => {
   document.body.innerHTML = "";
   chatOpen = false;
   created.length = 0;
+  controller.registerStageMode.mockClear();
   controller.reconcile.mockReset();
   controller.destroy.mockClear();
   controller.hasChat.mockClear();
@@ -182,6 +184,23 @@ describe("installStudyDesk", () => {
     addLegacyScript();
     expect(install(makeTarget())).toBeNull();
     expect(document.getElementById("pk-sprite")).toBeNull();
+  });
+
+  it("registers one N15 learn mode per live boot and releases lesson listeners on teardown", () => {
+    const removeEventListener = vi.fn();
+    const target = makeTarget({ removeEventListener });
+    const boot = install(target);
+    expect(install(target)).toBe(boot);
+    expect(controller.registerStageMode).toHaveBeenCalledExactlyOnceWith(
+      "learn",
+      expect.objectContaining({ title: "讲", mount: expect.any(Function) }),
+    );
+    boot?.dispose();
+    expect(removeEventListener).toHaveBeenCalledWith(
+      "pinkie:desk-lesson-host",
+      expect.any(Function),
+    );
+    expect(controller.destroy).toHaveBeenCalledTimes(1);
   });
 
   it("publishes no window globals", () => {
