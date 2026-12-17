@@ -66,6 +66,20 @@ describe("metre-notification-center", () => {
     expect(merged.shadowRoot!.querySelector(".count")!.textContent).toBe("· 3");
   });
 
+  it("keeps the merge count outside the text that is shortened", async () => {
+    const title = "很长的通知标题".repeat(18);
+    const item = { ...SAMPLE, title, count: 12 };
+    const { el } = await mountCenter([item]);
+    const row = el.shadowRoot!.querySelector("li")!;
+    const text = row.querySelector(".title-label");
+    const count = row.querySelector(".count");
+    expect(row.getAttribute("aria-label")).toBe(title);
+    expect(row.getAttribute("data-read")).toBe("false");
+    expect(text?.textContent).toBe(title);
+    expect(text?.nextElementSibling).toBe(count);
+    expect(count?.textContent).toBe("· 12");
+  });
+
   it("dispatches notification-mark-read with the item's id, and hides the mark-read button once read", async () => {
     const { el } = await mountCenter([SAMPLE]);
     let seenId: string | undefined;
