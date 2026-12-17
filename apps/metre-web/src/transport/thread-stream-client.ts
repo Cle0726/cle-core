@@ -144,6 +144,10 @@ export class ThreadStreamClient {
       return "gap";
     }
     this.insert(state, envelope);
+    // A replay can finish before the missing live event reaches us.
+    if (state.liveBuffer.length > 0) {
+      this.flushBuffered(state);
+    }
     return "applied";
   }
 
