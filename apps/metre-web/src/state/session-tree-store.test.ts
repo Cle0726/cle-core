@@ -66,3 +66,17 @@ describe("session tree projection", () => {
     ]);
   });
 });
+
+it("keeps the ancestor path of a child running by active IDs alone", () => {
+  const roots = buildSessionTree([parent, { ...child, activeRunIds: ["r1"] }]);
+  expect(flattenSessionTree(filterSessionTree(roots, "running")).map((n) => n.session.key))
+    .toEqual([parent.key, child.key]);
+});
+
+it("excludes active IDs from waiting even with a stale inactive flag", () => {
+  const roots = buildSessionTree([
+    { key: "active", label: "等待", hasActiveRun: false, activeRunIds: ["r"] },
+    { key: "idle", label: "等待", activeRunIds: [] },
+  ]);
+  expect(filterSessionTree(roots, "waiting").map((n) => n.session.key)).toEqual(["idle"]);
+});
