@@ -948,6 +948,11 @@
 #pinkie-study-desk .pks-results__grid {
   display: grid;
   grid-template-columns: repeat(1, minmax(0, 220px));
+  min-height: 0;
+  max-width: 100%;
+  grid-auto-rows: max-content;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   gap: 12px;
   perspective: 900px;
 }
