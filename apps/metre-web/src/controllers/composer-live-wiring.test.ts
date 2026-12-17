@@ -746,3 +746,34 @@ it.each(["lock", "disconnect"])("keeps an interruption queued on %s during abort
   expect(await h.wiring.steerQueuedItem(item.queueItemId!)).toBe(true);
   expect(h.wiring.getState().queuedItems).toHaveLength(0);
 });
+
+it.each([true, false])(
+  "keeps same-name attachments in their own slots after queue editing (first read succeeds: %s)",
+  async (firstReadable) => {
+    const h = createWiringHarness({
+      readAttachmentContent: async (file) => {
+        if (file.size === 1) {
+          return firstReadable ? "YQ==" : undefined;
+        }
+        return "YmI=";
+      },
+    });
+    const session = { sessionKey: "s1", connected: true, locked: false };
+    h.wiring.syncSessionState({ ...session, streaming: true });
+    h.wiring.addFiles([new File(["a"], "notes.txt"), new File(["bb"], "notes.txt")]);
+    const queued = await h.wiring.submit({ sessionKey: "s1", text: "draft" });
+    expect(h.wiring.editQueuedItem(queued.queueItemId!)).toBe("draft");
+    h.wiring.syncSessionState({ ...session, streaming: false });
+    await h.wiring.submit({ sessionKey: "s1", text: "edited" });
+    expect(h.request).toHaveBeenCalledWith(
+      "chat.send",
+      expect.objectContaining({
+        message: "edited",
+        attachments: [
+          { type: "document", fileName: "notes.txt", size: 1, ...(firstReadable ? { content: "YQ==" } : {}) },
+          { type: "document", fileName: "notes.txt", size: 2, content: "YmI=" },
+        ],
+      }),
+    );
+  },
+);
