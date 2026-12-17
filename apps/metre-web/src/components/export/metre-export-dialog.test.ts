@@ -69,6 +69,25 @@ describe("countRedactionHits", () => {
   });
 });
 
+describe("export confirmation ownership", () => {
+  it("blocks confirmation during a thread switch and after dismissal", async () => {
+    const { el } = await mountDialog({ threadId: "before" });
+    const confirm = vi.fn();
+    el.addEventListener("metre-export-confirm", confirm);
+    const button = () => el.renderRoot.querySelector<HTMLButtonElement>(".export-btn--primary")!;
+    el.threadId = "after";
+    el.sessionTitle = "新会话";
+    button().click();
+    expect(confirm).not.toHaveBeenCalled();
+    await el.updateComplete;
+    button().click();
+    expect(confirm).toHaveBeenCalledTimes(1);
+    el.open = false;
+    button().click();
+    expect(confirm).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("MetreExportDialog", () => {
   it("renders nothing when closed", async () => {
     const { el } = await mountDialog({ open: false });
