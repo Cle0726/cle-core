@@ -155,6 +155,23 @@ export class MetreShortcutsHelp extends LitElement {
     this.dialogFocus.restoreAfterDismiss();
   }
 
+  private handleDialogClick(event: MouseEvent): void {
+    // Clicking static content can blur Close to the body, so the sheet would
+    // miss Tab or Escape. Refocusing during text selection clears it in WebKit.
+    const doc = this.ownerDocument;
+    const active = doc.activeElement;
+    if (
+      !this.open ||
+      event.defaultPrevented ||
+      (event.target instanceof Element && event.target.closest("button")) ||
+      (active && active !== doc.body && active !== doc.documentElement) ||
+      doc.getSelection()?.type === "Range"
+    ) {
+      return;
+    }
+    this.renderRoot.querySelector<HTMLButtonElement>(".close-button")?.focus({ preventScroll: true });
+  }
+
   private handleDialogKeydown(event: KeyboardEvent): void {
     if (event.isComposing || event.keyCode === 229) {
       return;
@@ -163,6 +180,17 @@ export class MetreShortcutsHelp extends LitElement {
     // Keep its native tab cycle inside the modal without owning modified tabs.
     if (event.key === "Tab" && !event.ctrlKey && !event.altKey && !event.metaKey) {
       event.preventDefault();
+      // PageDown can scroll the header above the viewport while Close
+      // stays focused. Trapping Tab also suppresses the native scroll to it.
+      const dialog = event.currentTarget as HTMLElement;
+      const close = dialog.querySelector<HTMLButtonElement>(".close-button");
+      if (
+        dialog.scrollTop > 0 &&
+        close &&
+        close.getBoundingClientRect().top < dialog.getBoundingClientRect().top + dialog.clientTop
+      ) {
+        dialog.scrollTop = 0;
+      }
       return;
     }
     if (event.key !== "Escape") {
@@ -218,6 +246,7 @@ export class MetreShortcutsHelp extends LitElement {
           role="dialog"
           aria-modal="true"
           aria-label="快捷键一览"
+          @click=${this.handleDialogClick}
           @keydown=${(event: KeyboardEvent) => this.handleDialogKeydown(event)}
         >
           <div class="header">
