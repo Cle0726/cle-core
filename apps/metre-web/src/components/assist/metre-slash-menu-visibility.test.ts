@@ -37,3 +37,22 @@ it("reveals the highlighted slash result at the nearest menu edge without moving
   expect(await highlight(5)).toBe(90); // wrap from first result to last
   expect(await highlight(0)).toBe(0); // wrap back
 });
+
+it("keeps primary mouse selection from blurring the editor without swallowing the click", async () => {
+  const view = new MetreSlashMenuView();
+  view.commands = [{ id: "help", label: "帮助" }];
+  view.state = { isOpen: true, query: "", highlightedIndex: 0 };
+  document.body.append(view);
+  await view.updateComplete;
+  const label = view.shadowRoot!.querySelector<HTMLElement>(".label")!;
+  const select = vi.fn();
+  view.addEventListener("slash-select", select);
+  for (const button of [0, 2]) {
+    const down = new MouseEvent("mousedown", { bubbles: true, cancelable: true, button });
+    label.dispatchEvent(down);
+    expect(down.defaultPrevented).toBe(button === 0);
+  }
+  label.click();
+  expect(select).toHaveBeenCalledTimes(1);
+  expect(view.shadowRoot!.querySelector('[role="listbox"]')?.getAttribute("aria-label")).toBe("斜杠命令");
+});
