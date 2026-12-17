@@ -420,6 +420,7 @@ export function installUpdateDialog(
     const backdrop = doc.createElement("div");
     backdrop.id = UPDATE_DIALOG_ID;
     backdrop.innerHTML = MARKUP;
+    const panel = backdrop.querySelector(".pinkie-upd") as HTMLElement;
     const img = backdrop.querySelector(".pinkie-upd__mascot img") as HTMLImageElement;
     img.addEventListener("error", () => {
       img.closest(".pinkie-upd__mascot")?.classList.add("is-missing");
@@ -434,11 +435,22 @@ export function installUpdateDialog(
     backdrop
       .querySelector(".pinkie-upd__switch")
       ?.addEventListener("click", () => chooseRoute("mirror"));
-    backdrop
-      .querySelectorAll<HTMLButtonElement>(".pinkie-upd__segments button")
-      .forEach((button) =>
-        button.addEventListener("click", () => chooseRoute(button.dataset.route)),
-      );
+    const routes = backdrop.querySelectorAll<HTMLButtonElement>(".pinkie-upd__segments button");
+    routes.forEach((button, index) => {
+      button.addEventListener("click", () => chooseRoute(button.dataset.route));
+      button.addEventListener("keydown", (event) => {
+        if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
+          return;
+        }
+        const previous = event.key === "ArrowLeft" || event.key === "ArrowUp";
+        if (!previous && event.key !== "ArrowRight" && event.key !== "ArrowDown") {
+          return;
+        }
+        // Choosing a route can start a request. Arrow keys only move focus; Enter/Space confirm.
+        event.preventDefault();
+        routes[(index + (previous ? -1 : 1) + routes.length) % routes.length].focus();
+      });
+    });
     backdrop.addEventListener("keydown", (event) => {
       if (event.key === "Escape" && state.stage !== "install") {
         event.preventDefault();
@@ -457,7 +469,7 @@ export function installUpdateDialog(
       }
       const first = controls[0];
       const last = controls[controls.length - 1];
-      if (event.shiftKey && doc.activeElement === first) {
+      if (event.shiftKey && (doc.activeElement === panel || doc.activeElement === first)) {
         event.preventDefault();
         last.focus();
       } else if (!event.shiftKey && doc.activeElement === last) {
@@ -467,7 +479,7 @@ export function installUpdateDialog(
     });
     doc.body.append(backdrop);
     // 焦点先放在对话框本身：读屏会读标题，键盘 Tab 一下就到按钮，也不会一打开就在关闭键上画一圈焦点框。
-    (backdrop.querySelector(".pinkie-upd") as HTMLElement).focus({ preventScroll: true });
+    panel.focus({ preventScroll: true });
     return backdrop;
   };
 
