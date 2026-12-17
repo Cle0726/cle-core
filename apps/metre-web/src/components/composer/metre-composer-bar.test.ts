@@ -11,6 +11,7 @@ import {
 } from "../../state/attachment-state.ts";
 import type { ComposerQueueItem } from "../../state/composer-queue-store.ts";
 import type { SendKeyPreference } from "../settings/settings-store.ts";
+import type { MetreQuoteReplyPill } from "../assist/metre-quote-reply-pill.ts";
 import { NO_QUOTED_REPLY, type QuoteReplyState } from "../assist/quote-reply-store.ts";
 import type { SlashCommand } from "../assist/slash-menu-state.ts";
 
@@ -990,4 +991,22 @@ describe("metre-composer-bar usage ring label", () => {
       ),
     ).toBe("1");
   });
+});
+
+it.each([false, true])("returns quote dismissal focus unless the host moved it (moved=%s)", async (moved) => {
+  const { el } = await mountComposerBar({ value: "draft", quotedReply: { messageId: "q", excerpt: "引用" } });
+  const pill = el.shadowRoot!.querySelector<MetreQuoteReplyPill>("metre-quote-reply-pill")!;
+  await pill.updateComplete;
+  const button = pill.shadowRoot!.querySelector("button")!;
+  el.addEventListener("metre-composer-quote-clear", () => {
+    el.quotedReply = null;
+    if (moved) {
+      submitButton(el).focus();
+    }
+  });
+  button.focus();
+  button.click();
+  await el.updateComplete;
+  expect(el.shadowRoot!.activeElement).toBe(moved ? submitButton(el) : textarea(el));
+  expect(el.value).toBe("draft");
 });
