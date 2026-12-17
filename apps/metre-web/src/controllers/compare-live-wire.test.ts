@@ -264,3 +264,21 @@ describe("bindCompareLive", () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 });
+
+it("does not turn an invalid side into a request to abort both answers", async () => {
+  const rpc = new FakeRpc();
+  rpc.setHandler("chat.send", async (params) => ({ runId: params?.idempotencyKey }));
+  rpc.setHandler("chat.abort", async () => ({}));
+  const target = new FakeTarget();
+  const handle = bindCompareLive({ target, rpc, onChange: vi.fn(), createId: () => "abc" });
+  target.dispatch("metre-compare-start", START_DETAIL);
+  await flush();
+  for (const sideId of ["c", "", null, undefined]) {
+    target.dispatch("metre-compare-abort", { sideId });
+  }
+  await flush();
+  expect(rpc.callsFor("chat.abort")).toHaveLength(0);
+  expect(handle.getModelFields().compareModel?.sides.map((side) => side.status))
+    .toEqual(["streaming", "streaming"]);
+  handle.dispose();
+});
