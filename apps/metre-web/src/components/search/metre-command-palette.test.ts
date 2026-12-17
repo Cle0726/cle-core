@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "./metre-command-palette.js";
 import type {
   MetreCommandPalette,
@@ -232,6 +232,80 @@ describe("metre-command-palette", () => {
     await el.updateComplete;
     const items = el.shadowRoot?.querySelectorAll(".result-item") ?? [];
     expect(items[2]?.classList.contains("selected")).toBe(true);
+  });
+
+  async function scrollablePalette() {
+    el.candidates = Array.from({ length: 6 }, (_, i) => ({
+      id: String(i),
+      kind: "action" as const,
+      label: `Command ${i}`,
+    }));
+    el.open = true;
+    await el.updateComplete;
+    const input = queryInput(el)!;
+    const list = el.shadowRoot!.querySelector<HTMLElement>('[role="listbox"]')!;
+    const rows = [...list.querySelectorAll<HTMLElement>('[role="option"]')];
+    // jsdom has no layout. Model a bordered three-row viewport with a real scroll offset.
+    vi.spyOn(list, "clientTop", "get").mockReturnValue(2);
+    vi.spyOn(list, "clientHeight", "get").mockReturnValue(90);
+    vi.spyOn(list, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 100, 200, 94));
+    rows.forEach((row, i) => {
+      vi.spyOn(row, "getBoundingClientRect").mockImplementation(
+        () => new DOMRect(0, 102 + i * 30 - list.scrollTop, 200, 30),
+      );
+    });
+    async function press(key: string) {
+      input.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+      await el.updateComplete;
+      expect(el.shadowRoot!.activeElement).toBe(input);
+      return [activeLabel(), list.scrollTop];
+    }
+    return { list, input, rows, press };
+  }
+
+  it("reveals arrow selections at the nearest list edge, including wraparound", async () => {
+    const { press } = await scrollablePalette();
+    expect(await press("ArrowUp")).toEqual(["Command 5", 90]);
+    expect(await press("ArrowDown")).toEqual(["Command 0", 0]);
+    expect(await press("ArrowDown")).toEqual(["Command 1", 0]);
+    expect(await press("ArrowDown")).toEqual(["Command 2", 0]);
+    expect(await press("ArrowDown")).toEqual(["Command 3", 30]);
+    expect(await press("ArrowUp")).toEqual(["Command 2", 30]);
+  });
+
+  it("reveals even the same first match after typing, not after an unrelated refresh", async () => {
+    const { list, input } = await scrollablePalette();
+    list.scrollTop = 90;
+    el.candidates = [...el.candidates];
+    await el.updateComplete;
+    expect(list.scrollTop).toBe(90);
+    // Pasting over selected text can also leave both the query and the ID unchanged.
+    for (let i = 0; i < 2; i++) {
+      list.scrollTop = 90;
+      input.value = "Command";
+      input.dispatchEvent(new InputEvent("input", { bubbles: true }));
+      await el.updateComplete;
+      expect([activeLabel(), list.scrollTop]).toEqual(["Command 0", 0]);
+    }
+  });
+
+  it("ignores stationary pointer events from scrolling but still follows a moving mouse", async () => {
+    const { rows, press } = await scrollablePalette();
+    function hover(index: number, clientY: number) {
+      for (const type of ["mouseenter", "mousemove"]) {
+        rows[index]!.dispatchEvent(new MouseEvent(type, { clientX: 40, clientY }));
+      }
+    }
+    el.shadowRoot!.querySelector(".backdrop")!.dispatchEvent(
+      new MouseEvent("mouseenter", { clientX: 40, clientY: 115 }),
+    );
+    await press("ArrowUp");
+    hover(3, 115);
+    await el.updateComplete;
+    expect(activeLabel()).toBe("Command 5");
+    hover(3, 118);
+    await el.updateComplete;
+    expect(activeLabel()).toBe("Command 3");
   });
 
   it("dispatches metre-command-run with the selected candidate's id on Enter", async () => {
