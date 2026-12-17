@@ -237,7 +237,10 @@ export function formatNextReviewLabel(at?: number | null, now = Date.now()): str
   return `${days} 天后复习`;
 }
 
-export function speakEnglishTerm(text: string, synth?: SpeechSynthesis | null): void {
+export function speakEnglishTerm(
+  text: string,
+  synth?: SpeechSynthesis | null,
+): SpeechSynthesisUtterance | undefined {
   const engine = synth ?? (typeof window !== "undefined" ? window.speechSynthesis : null);
   if (!engine || !text) {
     return;
@@ -251,6 +254,7 @@ export function speakEnglishTerm(text: string, synth?: SpeechSynthesis | null): 
     say.voice = voice;
   }
   engine.speak(say);
+  return say;
 }
 
 export function computeVocabMemoryLevel(reviewLevel?: number, reviewCount?: number): number {
@@ -371,6 +375,13 @@ export function mountVocabView(root: HTMLElement, ctx: VocabViewContext): VocabV
     timeout = 20_000,
   ) => ctx.request<T>(`pinkie.learning.vocab.${method}`, params, timeout);
 
+  const synth =
+    ctx.speechSynthesis ?? (typeof window !== "undefined" ? window.speechSynthesis : null);
+  let speaking: { id: string; utterance: SpeechSynthesisUtterance } | undefined;
+  const stopPronunciation = () => {
+    speaking = undefined;
+    synth?.cancel();
+  };
   let alive = true;
   let revision = 0;
   let filter: VocabFilter = "all";
@@ -634,6 +645,9 @@ export function mountVocabView(root: HTMLElement, ctx: VocabViewContext): VocabV
           ...raw?.counts,
         },
       };
+      if (speaking && !words.some((word) => word.id === speaking?.id)) {
+        stopPronunciation();
+      }
       data = result;
       render();
 
@@ -1199,14 +1213,25 @@ export function mountVocabView(root: HTMLElement, ctx: VocabViewContext): VocabV
     item.dataset.id = word.id;
     const head = createEl("div", "v-head");
     head.append(createEl("h3", "v-word", word.word));
-    const synth =
-      ctx.speechSynthesis ?? (typeof window !== "undefined" ? window.speechSynthesis : null);
     if (synth) {
       const say = createEl("button", "v-say");
       say.type = "button";
       say.setAttribute("aria-label", `朗读 ${word.word}`);
       say.append(icon("volume-2"));
-      say.addEventListener("click", () => speakEnglishTerm(word.word, synth));
+      say.addEventListener("click", () => {
+        const utterance = speakEnglishTerm(word.word, synth);
+        if (!utterance) {
+          return;
+        }
+        speaking = { id: word.id, utterance };
+        const clear = () => {
+          if (speaking?.utterance === utterance) {
+            speaking = undefined;
+          }
+        };
+        utterance.addEventListener("end", clear, { once: true });
+        utterance.addEventListener("error", clear, { once: true });
+      });
       head.append(say);
     }
     if (word.exams?.length) {
@@ -1424,9 +1449,7 @@ export function mountVocabView(root: HTMLElement, ctx: VocabViewContext): VocabV
     clearTimeout(poll);
     clearTimeout(searchTimer);
     clearTimeout(toastTimer);
-    (
-      ctx.speechSynthesis ?? (typeof window !== "undefined" ? window.speechSynthesis : null)
-    )?.cancel();
+    stopPronunciation();
     keyHandler = null;
   };
 
@@ -1436,9 +1459,7 @@ export function mountVocabView(root: HTMLElement, ctx: VocabViewContext): VocabV
     keydown: (event) => keyHandler?.(event),
     pause() {
       clearTimeout(poll);
-      (
-        ctx.speechSynthesis ?? (typeof window !== "undefined" ? window.speechSynthesis : null)
-      )?.cancel();
+      stopPronunciation();
     },
     resume() {
       if (alive && (data?.counts?.pending || data?.retagging)) {
