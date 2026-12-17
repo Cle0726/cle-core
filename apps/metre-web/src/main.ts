@@ -29,6 +29,7 @@ import {
   applyThemeAttributes,
   createThemeController,
   type AttributeTarget,
+  type MediaPreferenceSource,
   type ResolvedThemeAttributes,
   type ScenarioThemeOverride,
   type ThemeMode,
@@ -523,6 +524,40 @@ async function bootstrapGallery(app: MetreApp, query: GalleryQuerySuccess): Prom
   window.Pinkie = { metreWeb: { version: "pr2d", ready: true } };
 }
 
+// Contrast and motion come from explicit Metre settings below. Only a
+// system-driven theme needs a browser media query and change listener.
+function browserSystemThemeSource(): MediaPreferenceSource | undefined {
+  let query: MediaQueryList | undefined;
+  try {
+    query = window.matchMedia?.("(prefers-color-scheme: dark)");
+  } catch {
+    return;
+  }
+  if (!query) {
+    return;
+  }
+  const dark = query;
+  return {
+    prefersDark: () => dark.matches,
+    prefersHighContrast: () => false,
+    prefersReducedMotion: () => false,
+    subscribe(listener) {
+      if (
+        typeof dark.addEventListener === "function" &&
+        typeof dark.removeEventListener === "function"
+      ) {
+        dark.addEventListener("change", listener);
+        return () => dark.removeEventListener("change", listener);
+      }
+      if (typeof dark.addListener === "function" && typeof dark.removeListener === "function") {
+        dark.addListener(listener);
+        return () => dark.removeListener(listener);
+      }
+      return () => {}; // Initial detection still works without live change support.
+    },
+  };
+}
+
 /** Paints the resolved theme/contrast/motion attributes onto <html>, from
  * persisted settings plus any §5.3 scenario query override, and keeps them
  * in sync with later system-preference changes the controller observes.
@@ -543,14 +578,33 @@ async function bootstrapGallery(app: MetreApp, query: GalleryQuerySuccess): Prom
  * tokens. Otherwise the repaint proceeds and the optional `notifyThemeChange`
  * callback lets `bootstrap()` keep its own `theme` state (and
  * `<metre-app>`'s model) in sync with the genuinely system-driven change. */
-function bindTheme(notifyThemeChange?: (theme: "light" | "dark") => void): "light" | "dark" {
+function bindTheme(
+  followSystem: boolean,
+  notifyThemeChange?: (theme: "light" | "dark") => void,
+): "light" | "dark" {
   const settings = readMetreSettings(window.localStorage);
+  const themeMode = resolveStoredThemeMode(window.localStorage);
+  const scenarioOverride = resolveScenarioThemeOverride(location.search);
+  const mediaSource =
+    followSystem && themeMode === "system" && scenarioOverride.theme === undefined
+      ? browserSystemThemeSource()
+      : undefined;
   const controller = createThemeController({
-    themeMode: resolveStoredThemeMode(window.localStorage),
+    themeMode,
     contrastMode: settings.highContrast ? "high" : "normal",
     motionMode: settings.reducedMotion ? "reduced" : "normal",
-    scenarioOverride: resolveScenarioThemeOverride(location.search),
+    scenarioOverride,
+    mediaSource,
   });
+  if (mediaSource) {
+    const dispose = (event: PageTransitionEvent) => {
+      if (!event.persisted) {
+        controller.dispose();
+        window.removeEventListener("pagehide", dispose);
+      }
+    };
+    window.addEventListener("pagehide", dispose);
+  }
   const initialAttrs = controller.getAttributes();
   applyThemeAttributes(document.documentElement, initialAttrs);
   controller.onChange((attrs) => {
@@ -961,6 +1015,7 @@ export function bindNotificationActions(
 }
 
 export async function bootstrap(): Promise<void> {
+  const galleryQuery = parseGalleryQuery(location.search);
   // Current effective theme, fed into `app.model.theme` from `paint()` below so
   // <metre-topbar>'s day/night icon and aria-label always reflect what is
   // actually painted on <html> -- initialized directly from `bindTheme()`'s
@@ -969,7 +1024,9 @@ export async function bootstrap(): Promise<void> {
   // `paint` once it exists below; `bindTheme`'s callback can fire before that
   // (e.g. in scenario mode, which returns early) so it stays optional.
   let requestRepaint: (() => void) | null = null;
-  let theme: "light" | "dark" = bindTheme((next) => {
+  // The component gallery owns a deterministic palette, even without a
+  // theme query parameter. Do not attach a system listener to that surface.
+  let theme: "light" | "dark" = bindTheme(!galleryQuery.show, (next) => {
     theme = next;
     requestRepaint?.();
   });
@@ -984,7 +1041,6 @@ export async function bootstrap(): Promise<void> {
   // unrecognized/absent query param falls through to the next path rather
   // than failing closed). Checked first since it is the narrower, purely
   // additive query param -- a URL can only ever ask for one of the two.
-  const galleryQuery = parseGalleryQuery(location.search);
   if (galleryQuery.show) {
     await bootstrapGallery(app, galleryQuery);
     return;
