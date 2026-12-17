@@ -22,7 +22,7 @@ import {
   type StartCompareOptions,
 } from "./compare-live-controller.js";
 import type { CompareResolvedEventDetail } from "../components/compare/metre-compare.js";
-import type { CompareModel, CompareSideId } from "../state/compare-state.js";
+import type { CompareModel } from "../state/compare-state.js";
 import { extractChatHistoryMessageText } from "../transport/chat-history-client.js";
 
 /** The handful of fields the host shell actually renders from a `CompareLiveSnapshot` --
@@ -177,10 +177,19 @@ export function bindCompareLive(options: BindCompareLiveOptions): CompareLiveWir
   };
 
   const handleAbort = (event: Event): void => {
-    const sideId = (event as CustomEvent<{ readonly sideId?: CompareSideId }>).detail?.sideId;
-    if (sideId === "a" || sideId === "b") {
-      controller.abortSide(sideId);
-    } else {
+    const detail = (event as CustomEvent<unknown>).detail;
+    if (detail === null || detail === undefined) {
+      controller.abortAll();
+      return;
+    }
+    if (typeof detail !== "object" || Array.isArray(detail)) {
+      return;
+    }
+    if ("sideId" in detail) {
+      if (detail.sideId === "a" || detail.sideId === "b") {
+        controller.abortSide(detail.sideId);
+      }
+    } else if (Object.keys(detail).length === 0) {
       controller.abortAll();
     }
   };
