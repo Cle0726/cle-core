@@ -289,13 +289,16 @@ export function createMetreBoard(deps: MetreBoardDeps): MetreBoard {
     if (!page || page.hidden) {
       return;
     }
-    // A floating (autohide) sidebar takes no room: measuring it would make the
-    // board jump between dock and overlay as the sidebar slides in and out.
+    // Auto-hide and fixed drawers do not reserve room, even while their
+    // transition still reports the last visible sidebar rect.
     const floating = root.getAttribute("data-pinkie-sidebar-auto") === "1";
     const nav = floating ? null : doc.querySelector(".shell-nav");
     const placement = metreBoardPlacement({
       innerWidth: win.innerWidth,
-      navRect: nav?.getBoundingClientRect(),
+      navRect:
+        nav && win.getComputedStyle(nav).position !== "fixed"
+          ? nav.getBoundingClientRect()
+          : undefined,
       savedWidth,
     });
     if (placement.mode === "overlay") {
