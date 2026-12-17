@@ -140,6 +140,12 @@ export class MetreActionMenu extends LitElement {
     if (!NAVIGATION_KEYS.has(event.key)) {
       return;
     }
+    // Holding Enter is one gesture, never a second confirmation.
+    if (event.key === "Enter" && event.repeat) {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
     const keyEvent: ActionMenuKeyEvent = { key: event.key };
     const outcome = handleActionMenuKeydown(this.items, this.menuState, keyEvent);
     if (outcome.type === "ignored") {
@@ -216,7 +222,7 @@ export class MetreActionMenu extends LitElement {
         tabindex=${item.disabled ? nothing : isActive ? 0 : -1}
         @focus=${() => {
           if (!item.disabled && this.menuState.activeIndex !== index) {
-            this.menuState = { ...this.menuState, activeIndex: index };
+            this.menuState = { activeIndex: index, pendingConfirmId: null };
           }
         }}
         @click=${() => this.handleItemClick(item, index)}
