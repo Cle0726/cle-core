@@ -263,7 +263,7 @@ describe("metre-workbench-pane", () => {
         expect(layout.workbenchOpen).toBe(false);
         expect(deepActiveElement(document) === openButton).toBe(true);
       } else if (focusCase === "move-then-blur" || focusCase === "sibling-move-then-blur") {
-        expect([null, document.body, document.documentElement].includes(focused)).toBe(true);
+        expect(focused === null || focused === document.body || focused === document.documentElement).toBe(true);
       } else {
         expect(focused === other).toBe(true);
       }
