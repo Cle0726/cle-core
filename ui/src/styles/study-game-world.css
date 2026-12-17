@@ -12,6 +12,7 @@
 }
 #pinkie-study-desk .pkw-bar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 14px;
   min-width: 0;
@@ -22,7 +23,7 @@
   min-width: 0;
   overflow-x: auto;
   scrollbar-width: none;
-  flex: 1;
+  flex: 1 1 10rem;
 }
 #pinkie-study-desk .pkw-tab {
   appearance: none;
@@ -81,6 +82,7 @@
   flex: none;
 }
 #pinkie-study-desk .pkw-gen {
+  min-width: 0;
   font-size: 11.5px;
   color: var(--pkg-ink-3);
 }
@@ -165,7 +167,14 @@
 #pinkie-study-desk .pkw-card {
   position: absolute;
   z-index: 3;
-  width: 300px;
+  --pkw-card-width: min(300px, calc(100% - 32px));
+  --pkw-card-top: clamp(16px, var(--pkw-card-y, 16px), calc(100% - 220px));
+  box-sizing: border-box;
+  width: var(--pkw-card-width);
+  left: clamp(16px, var(--pkw-card-x, 16px), calc(100% - var(--pkw-card-width) - 16px));
+  top: var(--pkw-card-top);
+  max-height: calc(100% - var(--pkw-card-top) - 16px);
+  overflow: auto;
   display: grid;
   gap: 8px;
   padding: 16px 16px 14px;
@@ -210,6 +219,7 @@
 }
 #pinkie-study-desk .pkw-card__act {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   margin-top: 4px;
 }
