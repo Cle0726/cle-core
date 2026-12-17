@@ -234,7 +234,7 @@ export class MetreDraftStash extends LitElement {
   override willUpdate(changed: PropertyValues<this>): void {
     if (!this.hasUpdated || changed.has("sessionKey") || changed.has("storage")) {
       this.items = loadDraftStash(this.storage, this.sessionKey);
-      if (this.hasUpdated && changed.has("sessionKey")) {
+      if (this.hasUpdated) {
         this.open = false;
       }
     }
@@ -317,6 +317,8 @@ export class MetreDraftStash extends LitElement {
   }
 
   private renderMenu(list: readonly DraftStashItem[]): TemplateResult {
+    const { sessionKey, storage } = this;
+    const isCurrent = () => this.sessionKey === sessionKey && this.storage === storage;
     const now = this.now();
     const canTake = this.draft === "";
     return html`
@@ -333,14 +335,14 @@ export class MetreDraftStash extends LitElement {
                   class="menu-btn take"
                   ?disabled=${!canTake}
                   aria-label=${`取回到输入框：${clipDraft(item.text, 20)}`}
-                  @click=${() => this.restore(item.id)}
+                  @click=${() => isCurrent() && this.restore(item.id)}
                 >取回</button>
                 <button
                   type="button"
                   class="menu-btn drop"
                   aria-label="删除这条暂存"
                   title="删除这条暂存"
-                  @click=${() => this.drop(item.id)}
+                  @click=${() => isCurrent() && this.drop(item.id)}
                 >×</button>
               </li>
             `,
@@ -384,7 +386,8 @@ export class MetreDraftStash extends LitElement {
 
   /** Restore one stashed draft into an empty composer. */
   restore(id: string): boolean {
-    const list = loadDraftStash(this.storage, this.sessionKey);
+    const { storage, sessionKey } = this;
+    const list = loadDraftStash(storage, sessionKey);
     const item = list?.find((entry) => entry.id === id);
     if (!list || !item || this.draft !== "") {
       return false;
@@ -392,6 +395,10 @@ export class MetreDraftStash extends LitElement {
     // Write the draft back before removing it from the stash: a failed
     // storage write can only duplicate the draft, never lose it.
     this.emitDraft(item.text);
+    // A host listener can synchronously switch owners before dispatch returns.
+    if (this.sessionKey !== sessionKey || this.storage !== storage) {
+      return false;
+    }
     const next = removeDraftStash(list, id);
     if (!saveDraftStash(this.storage, this.sessionKey, next)) {
       this.items = list;
