@@ -131,6 +131,7 @@ describe("boot registry", () => {
       "660-study-desk.ts",
       "665-vocab-view.ts",
       "670-game-hud.ts",
+      "675-game-exam-review.ts",
       "680-game-loadout.ts",
       "690-classic-shell.ts",
       "695-thread-events.ts",
