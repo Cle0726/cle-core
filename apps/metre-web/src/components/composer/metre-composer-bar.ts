@@ -644,6 +644,7 @@ export class MetreComposerBar extends LitElement {
             <input
               class="file-input"
               type="file"
+              ?disabled=${this.disabled}
               multiple
               tabindex="-1"
               aria-hidden="true"
@@ -902,6 +903,9 @@ export class MetreComposerBar extends LitElement {
   };
 
   private readonly handleAttachClick = (): void => {
+    if (this.disabled) {
+      return;
+    }
     const input = this.renderRoot.querySelector<HTMLInputElement>(".file-input");
     input?.click();
   };
@@ -910,7 +914,7 @@ export class MetreComposerBar extends LitElement {
     const input = event.target as HTMLInputElement;
     const files = Array.from(input.files ?? []);
     input.value = "";
-    if (files.length === 0) {
+    if (this.disabled || files.length === 0) {
       return;
     }
     this.dispatchEvent(
