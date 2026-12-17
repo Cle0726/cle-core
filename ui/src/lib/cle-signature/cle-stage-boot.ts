@@ -1,0 +1,210 @@
+/**
+ * K6 cle-stage boot: installs the native C.le. work-process stage controller
+ * (`stage-controller.ts`, `space.ts`, `ink.ts`, `classic.ts`, `forms.ts`,
+ * `kit.ts`, `steps.ts`, `mark-svg.ts`), replacing super-pinkie
+ * `ui/injections/laolao-cle-stage.js` and its helper family.
+ *
+ * Publishes the legacy `window.__cleStage` facade (`{ run, steps, space, args }`)
+ * and `window.Pinkie.cleStage`. Defers until DOMContentLoaded (or window load
+ * fallback; "complete" decides immediately) so any legacy `<script defer>`
+ * injection runs first; when `__cleStage` or `Pinkie.cleStage` is already owned,
+ * stays 100% inert.
+ */
+import { CLE_MARK_SVG, CLE_MARK_SVG_DATA_URI } from "./mark-svg.ts";
+import { CLE_SIGNATURE } from "./signature-geometry.ts";
+import { createCleSpaceFactory, type ThreeLoader, type ThreeNamespace } from "./space.ts";
+import {
+  createCleStageController,
+  type CleChatMessageLike,
+  type CleQuietController,
+  type CleStageController,
+  type CleToolKindRefineFn,
+  type CleToolKindRefiner,
+  type CleToolTrace,
+} from "./stage-controller.ts";
+
+export type CleStageTarget = Record<string, unknown> & {
+  document?: Document;
+  devicePixelRatio?: number;
+  addEventListener?: (
+    type: string,
+    listener: () => void,
+    options?: AddEventListenerOptions,
+  ) => void;
+};
+
+export interface StartCleStageOptions {
+  loadThree?: ThreeLoader;
+  eagerLoadSpace?: boolean;
+}
+
+interface SidebarStateLike {
+  state?: {
+    sessionKey?: string;
+    chatMessages?: readonly CleChatMessageLike[] | null;
+  };
+}
+
+interface MotionBridgeLike {
+  reduced?: () => boolean;
+}
+
+interface DomWatchLike {
+  watch?: (
+    selector: string,
+    handler: () => void,
+    options?: { always?: boolean },
+  ) => { disconnect?: () => void } | null | undefined;
+}
+
+function asObject(value: unknown): Record<string, unknown> | null | undefined {
+  if (value === null || value === undefined) {
+    return undefined;
+  }
+  return typeof value === "object" ? (value as Record<string, unknown>) : null;
+}
+
+function defaultThreeLoader(target: CleStageTarget): ThreeLoader {
+  return async () => {
+    const existing = Reflect.get(target, "THREE") as ThreeNamespace | undefined;
+    if (existing) {
+      return existing;
+    }
+    const loader = Reflect.get(target, "__pinkieLoadThree") as ThreeLoader | undefined;
+    if (typeof loader === "function") {
+      return await loader();
+    }
+    return null;
+  };
+}
+
+/** Installs now. Returns null without a DOM or when `__cleStage` / `Pinkie.cleStage` is already owned. */
+export function startCleStage(
+  target: CleStageTarget = globalThis as unknown as CleStageTarget,
+  options: StartCleStageOptions = {},
+): CleStageController | null {
+  const doc = target.document;
+  if (!doc?.documentElement) {
+    return null;
+  }
+  if (Reflect.get(target, "__cleStage")) {
+    return null;
+  }
+  const pinkieIn = asObject(target.Pinkie);
+  if (pinkieIn === null || pinkieIn?.cleStage) {
+    return null;
+  }
+
+  const win = target as unknown as Window;
+  const quiet = Reflect.get(target, "__pinkieQuiet") as CleQuietController | undefined;
+  const toolKindRefine = Reflect.get(target, "__laolaoToolKindRefine") as
+    | CleToolKindRefiner
+    | CleToolKindRefineFn
+    | undefined;
+  const toolLabels = Reflect.get(target, "__laolaoToolLabels") as
+    | Readonly<Record<string, string>>
+    | undefined;
+
+  const spaceLoader = createCleSpaceFactory(options.loadThree ?? defaultThreeLoader(target));
+
+  const controller = createCleStageController({
+    doc,
+    win,
+    storage: (() => {
+      try {
+        return (target.localStorage as Pick<Storage, "getItem" | "setItem"> | undefined) ?? null;
+      } catch {
+        return null;
+      }
+    })(),
+    signature: CLE_SIGNATURE,
+    toolKindRefine: toolKindRefine ?? null,
+    toolLabels: toolLabels ?? null,
+    toolImageTraces: () =>
+      (Reflect.get(target, "__laolaoToolImageTraces") as
+        | Readonly<Record<string, CleToolTrace>>
+        | undefined) ?? null,
+    pixelRatio: (maxRatio) => {
+      const fn = Reflect.get(target, "__pinkiePixelRatio") as ((max: number) => number) | undefined;
+      if (typeof fn === "function") {
+        return fn(maxRatio);
+      }
+      return Math.min(target.devicePixelRatio || 1, maxRatio);
+    },
+    reducedMotion: () => {
+      const motion = Reflect.get(target, "__pinkieMotion") as MotionBridgeLike | undefined;
+      if (typeof motion?.reduced === "function") {
+        return Boolean(motion.reduced());
+      }
+      return doc.documentElement.hasAttribute("data-pinkie-reduce-motion");
+    },
+    quietController: quiet ?? null,
+    spaceLoader,
+    getSessionKey: () => {
+      const sidebar = Reflect.get(target, "__laolaoSidebar") as SidebarStateLike | undefined;
+      return sidebar?.state?.sessionKey || "";
+    },
+    getChatMessages: () => {
+      const sidebar = Reflect.get(target, "__laolaoSidebar") as SidebarStateLike | undefined;
+      return sidebar?.state?.chatMessages ?? null;
+    },
+    isMetreMode: () => doc.documentElement.getAttribute("data-laolao-mode") === "metre",
+    eagerLoadSpace: options.eagerLoadSpace ?? false,
+  });
+
+  const legacyFacade = {
+    get run() {
+      return controller.run;
+    },
+    get steps() {
+      return controller.steps;
+    },
+    get space() {
+      return controller.space;
+    },
+    args: controller.args,
+  };
+  Reflect.set(target, "__cleStage", legacyFacade);
+
+  const pinkie = pinkieIn ?? {};
+  if (!pinkieIn) {
+    target.Pinkie = pinkie;
+  }
+  pinkie.cleStage = Object.freeze({
+    controller,
+    markSvg: CLE_MARK_SVG,
+    markSvgDataUri: CLE_MARK_SVG_DATA_URI,
+    createSpaceFactory: createCleSpaceFactory,
+  });
+
+  controller.start();
+
+  const domWatch = asObject(pinkie.domWatch) as DomWatchLike | undefined;
+  const watchHandle = domWatch?.watch?.(".chat-thread-inner", () => controller.schedule(), {
+    always: true,
+  });
+  if (watchHandle?.disconnect) {
+    target.addEventListener?.("pagehide", () => watchHandle.disconnect?.(), { once: true });
+  }
+
+  return controller;
+}
+
+/** Boot entry: defers until DOMContentLoaded/load unless `readyState === "complete"`. */
+export function installCleStage(
+  target: CleStageTarget = globalThis as unknown as CleStageTarget,
+): void {
+  const doc = target.document;
+  if (!doc) {
+    return;
+  }
+  if (doc.readyState === "complete") {
+    startCleStage(target);
+    return;
+  }
+  const start = () => {
+    startCleStage(target);
+  };
+  doc.addEventListener("DOMContentLoaded", start, { once: true });
+  target.addEventListener?.("load", start, { once: true });
+}
