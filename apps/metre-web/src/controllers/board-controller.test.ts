@@ -504,3 +504,19 @@ describe("BoardController filters and sorting", () => {
     expect(controller.getTotalPendingCount()).toBe(0);
   });
 });
+
+it("retains the lock notice through failed polls until a valid snapshot arrives", async () => {
+  const board = makeFakeBoard();
+  const controller = new BoardController(makeFakeHost(), { board });
+  board.fetchSnapshotMock.mockResolvedValueOnce(failResult("locked"));
+  await controller.refreshNow();
+  const locked = controller.getState();
+  for (const reason of ["error", "invalid_payload"] as const) {
+    board.fetchSnapshotMock.mockResolvedValueOnce(failResult(reason));
+    await controller.refreshNow();
+    expect(controller.getState()).toEqual(locked);
+  }
+  board.fetchSnapshotMock.mockResolvedValueOnce(okResult(makeSnapshot(), 42));
+  await controller.refreshNow();
+  expect(controller.getState()).toMatchObject({ status: "ready", lastUpdatedAt: 42 });
+});

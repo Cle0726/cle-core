@@ -355,7 +355,10 @@ export class BoardController implements ReactiveController {
         return;
       }
       default: {
-        // "invalid_payload" or "error": both degrade the same way below.
+        // A failed poll cannot establish that the gateway has unlocked.
+        if (this.state.status === "locked") {
+          return;
+        }
         if (this.state.snapshot) {
           // 断连保旧：已有一份快照时，失败降级为 stale 而不是清空。
           this.updateState({ status: "stale", messageZh: STALE_MESSAGE_ZH });
