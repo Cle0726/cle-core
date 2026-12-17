@@ -1359,20 +1359,23 @@ export async function bootstrap(): Promise<void> {
   });
   refreshSessions = sessionListSync.refresh;
 
+  let lockReadSequence = 0;
+  let appliedLockRead = 0;
   refreshLockStatus = async () => {
+    const seq = ++lockReadSequence;
     const result = await lockController.fetchStatus();
-    if (disposed) {
+    if (disposed || seq < appliedLockRead || !result.ok || !result.status) {
       return;
     }
-    if (result.ok && result.status) {
-      lockStatus = result.status;
-      if (lockStatus.locked) {
-        approvalRefreshSeq += 1;
-        approvalQueue = null;
-        reconnectCatchup.clearPendingForLock();
-      }
-      paint();
+    appliedLockRead = seq;
+    lockStatus = result.status;
+    if (lockStatus.locked) {
+      approvalRefreshSeq += 1;
+      approvalQueue = null;
+      reconnectCatchup.clearPendingForLock();
     }
+    // setLocked synchronously notifies the paint subscriber after cleanup.
+    sidebarBridge.setLocked(lockStatus.locked);
   };
 
   refreshApprovals = async () => {
