@@ -1215,20 +1215,28 @@ function handleChatAttachmentPaste(e: ClipboardEvent, props: ChatAttachmentContr
     return;
   }
   e.preventDefault();
-  for (const item of imageItems) {
+  // Every reader sees the same attachment snapshot. Publish the whole paste once, in order.
+  const reads = imageItems.map((item) => {
     const file = item.getAsFile();
     if (!file) {
-      continue;
+      return null;
     }
-    const reader = new FileReader();
-    reader.addEventListener("load", () => {
-      const dataUrl = reader.result as string;
-      const newAttachment = chatAttachmentFromFile(file, dataUrl);
-      const current = props.attachments ?? [];
-      props.onAttachmentsChange?.([...current, newAttachment]);
+    return new Promise<ChatAttachment | null>((resolve) => {
+      const reader = new FileReader();
+      reader.addEventListener("loadend", () => {
+        resolve(
+          typeof reader.result === "string" ? chatAttachmentFromFile(file, reader.result) : null,
+        );
+      });
+      reader.readAsDataURL(file);
     });
-    reader.readAsDataURL(file);
-  }
+  });
+  void Promise.all(reads).then((results) => {
+    const additions = results.filter((attachment) => attachment !== null);
+    if (additions.length > 0) {
+      props.onAttachmentsChange?.([...(props.attachments ?? []), ...additions]);
+    }
+  });
 }
 
 function handleChatAttachmentFileSelect(e: Event, props: ChatAttachmentControlsProps) {
