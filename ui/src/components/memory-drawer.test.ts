@@ -152,6 +152,39 @@ describe("openclaw-memory-drawer", () => {
     expect(gw.calls[1].params.query).toBe("语气");
   });
 
+  it("distinguishes an empty library, a search miss, and a cleared search", async () => {
+    const gw = fakeGateway([]);
+    const { el } = await mount(gw.request);
+    const empty = () => q(el, ".laolao-memory-empty").textContent?.trim();
+    expect(empty()).toContain("还没有长期记忆");
+
+    vi.useFakeTimers();
+    type(el, ".laolao-memory-search", "不存在的测试词");
+    vi.advanceTimersByTime(MEMORY_SEARCH_DEBOUNCE_MS);
+    await settle(el);
+    expect(empty()).toBe("没有找到匹配的记忆。试试换个关键词。");
+
+    type(el, ".laolao-memory-search", "");
+    vi.advanceTimersByTime(MEMORY_SEARCH_DEBOUNCE_MS);
+    await settle(el);
+    expect(empty()).toContain("还没有长期记忆");
+  });
+
+  it("does not present a pending or failed list read as an empty library", async () => {
+    let rejectRead!: (reason: Error) => void;
+    const pending = new Promise<never>((_, reject) => {
+      rejectRead = reject;
+    });
+    const { el } = await mount(() => pending);
+    expect(q(el, ".laolao-memory-status").textContent).toContain("正在读取");
+    expect(el.querySelector(".laolao-memory-empty")).toBeNull();
+
+    rejectRead(new Error("合成读取错误"));
+    await settle(el);
+    expect(q(el, ".laolao-memory-status").textContent).toBe("合成读取错误");
+    expect(el.querySelector(".laolao-memory-empty")).toBeNull();
+  });
+
   it("adds a memory through the editor", async () => {
     const gw = fakeGateway([]);
     const { el } = await mount(gw.request);
