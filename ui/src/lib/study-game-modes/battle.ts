@@ -1535,7 +1535,10 @@ export function createBattleMode(deps: BattleModeDeps = {}) {
     const body = el("div", "pkb-hunt__grid");
     const foot = el("div", "pkb-hunt__foot");
 
+    let revision = 0;
     async function load() {
+      const current = ++revision;
+      foot.replaceChildren();
       body.replaceChildren(el("p", "pkb-empty", "正在点名…"));
       if (!g) {
         body.replaceChildren(el("p", "pkb-empty", "游戏服务未就绪"));
@@ -1546,7 +1549,12 @@ export function createBattleMode(deps: BattleModeDeps = {}) {
         const res = await g.call<{ monsters?: StudyMonsterRecord[] }>("monsters.list", { filter });
         list = res?.monsters || [];
       } catch (e) {
-        body.replaceChildren(el("p", "pkb-empty", errorMessage(e, "名单加载失败")));
+        if (current === revision) {
+          body.replaceChildren(el("p", "pkb-empty", errorMessage(e, "名单加载失败")));
+        }
+        return;
+      }
+      if (current !== revision) {
         return;
       }
       body.replaceChildren();
@@ -1600,7 +1608,6 @@ export function createBattleMode(deps: BattleModeDeps = {}) {
         card.append(pic, info);
         body.append(card);
       }
-      foot.replaceChildren();
       const dueN = list.filter((m) => m.state === "due").length;
       if (filter === "due" && dueN) {
         const go = el("button", "pkg-go pkb-hunt__go");
