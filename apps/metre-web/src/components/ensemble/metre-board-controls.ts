@@ -1,5 +1,6 @@
 import { LitElement, css, html, type PropertyValues } from "lit";
 import { customElement, property } from "lit/decorators.js";
+import { repeat } from "lit/directives/repeat.js";
 import {
   BOARD_CONTROL_BUTTON_IDS,
   BoardActionsController,
@@ -260,7 +261,7 @@ export class MetreBoardControls extends LitElement {
             刷新总谱
           </button>
         </div>
-        ${this.voices.map((voice) => this.renderVoiceRow(voice, writeDisabled))}
+        ${repeat(this.voices, (voice) => voice.threadId, (voice) => this.renderVoiceRow(voice, writeDisabled))}
       </div>
     `;
   }
