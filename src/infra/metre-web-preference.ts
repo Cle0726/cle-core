@@ -44,7 +44,7 @@ export async function loadMetreWebConfig(baseDir?: string): Promise<MetreWebConf
     return { enabled: defaultMetreWebEnabled(), updatedAtMs: 0 };
   }
   return {
-    enabled: row.enabled !== 0,
+    enabled: row.enabled === 1,
     updatedAtMs: row.updated_at_ms,
   };
 }
