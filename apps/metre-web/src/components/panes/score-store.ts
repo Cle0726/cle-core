@@ -223,15 +223,21 @@ export function buildChanges(events: readonly ThreadEventEnvelope[]): readonly F
 
 /** 出了什么错：one reason per failing voice, from `agent_error` events. */
 export function buildErrors(events: readonly ThreadEventEnvelope[]): readonly VoiceErrorView[] {
-  const out: VoiceErrorView[] = [];
+  const latest = new Map<string, ThreadEventEnvelope>();
   for (const event of events) {
     if (event.kind !== "agent_error") {
       continue;
     }
-    const reason = readString(event.payload, "reason") ?? readString(event.payload, "message") ?? "出错";
-    out.push({ sessionKey: event.threadId, reason, at: event.at ?? 0 });
+    const previous = latest.get(event.threadId);
+    if (!previous || event.sequence > previous.sequence) {
+      latest.set(event.threadId, event);
+    }
   }
-  return out;
+  return Array.from(latest.values(), (event) => ({
+    sessionKey: event.threadId,
+    reason: readString(event.payload, "reason") ?? readString(event.payload, "message") ?? "出错",
+    at: event.at ?? 0,
+  }));
 }
 
 /**
