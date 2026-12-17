@@ -159,6 +159,7 @@ function detailRows(row: SessionBoardRow, cost: string) {
 export function renderSessionBoardRow(
   row: SessionBoardRow | SessionBoardTopRow,
   ctx: SessionBoardRowContext,
+  position = "会话",
 ): TemplateResult {
   const { skin, now, child = false, cross = "" } = ctx;
   const offline = Boolean(ctx.offline);
@@ -168,7 +169,18 @@ export function renderSessionBoardRow(
   const childRows = top?.children ?? [];
   const kidCount = childRows.length + (top?.childMore ?? 0);
   const doing = sessionBoardDoingText(row, skin, offline);
+  const elapsed = formatSessionBoardElapsed(row, now);
   const detailOpen = Boolean(ctx.detailOpen?.has(row.key));
+  // Disambiguate equal titles by visible position, never by a session identifier.
+  const title = skin === "metre" ? row.title?.trim() : "";
+  const spokenTitle = title && title !== row.key ? title : "新会话";
+  const owner = `${position}「${spokenTitle}」`;
+  const kidText = childRows.length ? `另有 ${kidCount} 个分身在跑` : "";
+  // Keep nested action names out of the option name when arrow keys focus the row.
+  const summary =
+    skin === "metre"
+      ? [row.modeLabel, spokenTitle, doing, elapsed, kidText, position].filter(Boolean).join(" ")
+      : nothing;
   const kids =
     top && childRows.length
       ? html`<button
@@ -176,6 +188,9 @@ export function renderSessionBoardRow(
           class="pk-sb-kids"
           data-sb-kids=${row.key}
           aria-expanded=${String(Boolean(top.expanded))}
+          aria-label=${skin === "metre"
+            ? `${kidText}，${top.expanded ? "收起" : "展开"}${owner}的分身`
+            : nothing}
         >
           另有 ${kidCount} 个分身在跑
         </button>`
@@ -184,9 +199,9 @@ export function renderSessionBoardRow(
     top && top.expanded && childRows.length
       ? html`${childRows
           .slice(0, MAX_KIDS)
-          .map((kid) => renderSessionBoardRow(kid, { ...ctx, child: true }))}${kidCount -
-          Math.min(childRows.length, MAX_KIDS) >
-        0
+          .map((kid, i) =>
+            renderSessionBoardRow(kid, { ...ctx, child: true }, `${position} 的分身 ${i + 1}`),
+          )}${kidCount - Math.min(childRows.length, MAX_KIDS) > 0
           ? html`<li class="pk-sb-kid-more">
               还有 ${kidCount - Math.min(childRows.length, MAX_KIDS)} 个
             </li>`
@@ -198,19 +213,20 @@ export function renderSessionBoardRow(
       data-state=${row.state}
       data-offline=${offline ? "1" : nothing}
       role="option"
+      aria-label=${summary}
       tabindex="-1"
       title=${hint}
     >
       ${lead(row, skin, offline)}<span class="pk-sb-mode">${row.modeLabel || ""}</span>
       <span class="pk-sb-title">${row.title || "新会话"}</span>
       <span class="pk-sb-doing" title=${doing}>${doing}</span>
-      <span class="pk-sb-time">${formatSessionBoardElapsed(row, now)}</span>${usageBar(row, skin)}
+      <span class="pk-sb-time">${elapsed}</span>${usageBar(row, skin)}
       <button
         type="button"
         class="pk-sb-more"
         data-sb-expand=${row.key}
         aria-expanded=${String(detailOpen)}
-        aria-label="展开"
+        aria-label=${skin === "metre" ? `${detailOpen ? "收起" : "展开"}${owner}的详情` : "展开"}
       >
         ›
       </button>
@@ -265,6 +281,9 @@ export function renderSessionBoardList(
             type="button"
             data-sb-fold
             aria-expanded=${skin === "metre" ? String(unfolded) : nothing}
+            aria-label=${skin === "metre"
+              ? `${foldLabel}，${unfolded ? `显示前 ${SESSION_BOARD_MAX_ROWS} 个会话` : "展开全部会话"}`
+              : nothing}
           >
             ${foldLabel}
           </button>
@@ -273,13 +292,23 @@ export function renderSessionBoardList(
   return html`${v.offline
       ? html`<p class="pk-sb-offline" role="status">网关断了，下面是断线前的样子</p>`
       : nothing}
-    <ul class="pk-sb-list" role="listbox" data-skin=${skin}>
-      ${rows.map((row) => renderSessionBoardRow(row, ctx))}${fold}
+    <ul
+      class="pk-sb-list"
+      role="listbox"
+      data-skin=${skin}
+      aria-label=${skin === "metre" ? "当前会话" : nothing}
+    >
+      ${rows.map((row, i) => renderSessionBoardRow(row, ctx, `会话 ${i + 1}`))}${fold}
     </ul>
     ${recent.length
       ? html`<h4 class="pk-sb-sub">刚做完</h4>
-          <ul class="pk-sb-list is-recent" role="listbox" data-skin=${skin}>
-            ${recent.map((row) => renderSessionBoardRow(row, ctx))}
+          <ul
+            class="pk-sb-list is-recent"
+            role="listbox"
+            data-skin=${skin}
+            aria-label=${skin === "metre" ? "刚做完的会话" : nothing}
+          >
+            ${recent.map((row, i) => renderSessionBoardRow(row, ctx, `刚做完的会话 ${i + 1}`))}
           </ul>`
       : nothing}`;
 }

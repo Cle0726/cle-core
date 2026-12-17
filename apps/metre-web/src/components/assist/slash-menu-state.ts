@@ -82,7 +82,9 @@ export function moveSlashMenuHighlight(
     return state;
   }
   const delta = direction === "next" ? 1 : -1;
-  const nextIndex = (state.highlightedIndex + delta + visibleCount) % visibleCount;
+  // Start from the same visible row that Enter would submit after a list shrink.
+  const currentIndex = Math.min(state.highlightedIndex, visibleCount - 1);
+  const nextIndex = (currentIndex + delta + visibleCount) % visibleCount;
   return { ...state, highlightedIndex: nextIndex };
 }
 

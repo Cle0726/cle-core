@@ -440,3 +440,17 @@ describe("ComposerController", () => {
     });
   });
 });
+
+it("keeps the double-Escape window local to one continuous session", () => {
+  const controller = makeController();
+  controller.setActiveSessionKey("one");
+  controller.handleEsc(1000);
+  controller.setActiveSessionKey("two");
+  expect(controller.handleEsc(1100)).toEqual({ kind: "arm", armedAt: 1100 });
+  controller.setActiveSessionKey("two");
+  expect(controller.handleEsc(1200)).toEqual({ kind: "clear" });
+  controller.handleEsc(1300);
+  controller.setActiveSessionKey(null);
+  controller.setActiveSessionKey("two");
+  expect(controller.handleEsc(1400)).toEqual({ kind: "arm", armedAt: 1400 });
+});

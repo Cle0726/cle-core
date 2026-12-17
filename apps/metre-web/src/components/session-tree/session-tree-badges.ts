@@ -40,7 +40,8 @@ export function computeSessionTreeBadgeCounts(
     }
     visiting.add(key);
 
-    let runningCount = node.session.hasActiveRun === true ? 1 : 0;
+    const running = node.session.hasActiveRun === true || (node.session.activeRunIds?.length ?? 0) > 0;
+    let runningCount = running ? 1 : 0;
     let pendingDescendantCount = 0;
     for (const child of node.children) {
       const childCounts = visit(child);

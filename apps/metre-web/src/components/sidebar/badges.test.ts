@@ -61,3 +61,10 @@ describe("classifySessionRowBadge", () => {
     expect(classifySessionRowBadge(row, new Set(["agent:other:main"]))).toBe("idle");
   });
 });
+
+it("uses active run IDs below pending and above unread", () => {
+  const active = { key: "a", label: "未读", activeRunIds: ["r1"] };
+  expect(classifySessionRowBadge(active)).toBe("running");
+  expect(classifySessionRowBadge(active, new Set(["a"]))).toBe("pending");
+  expect(classifySessionRowBadge({ ...active, activeRunIds: [] })).toBe("unread");
+});

@@ -17,6 +17,7 @@
 
 import { LitElement, css, html, nothing, type TemplateResult } from "lit";
 import { customElement, property } from "lit/decorators.js";
+import { repeat } from "lit/directives/repeat.js";
 
 export const WAITING_ANSWER_EVENT = "metre-waiting-answer";
 
@@ -203,7 +204,9 @@ export class MetreWaitingCard extends LitElement {
       return html`<div class="empty">当前没有等你拍板的事项</div>`;
     }
     return html`
-      <div class="item-list">${this.items.map((item) => this.renderItem(item))}</div>
+      <div class="item-list">
+        ${repeat(this.items, (item) => item.id, (item) => this.renderItem(item))}
+      </div>
     `;
   }
 

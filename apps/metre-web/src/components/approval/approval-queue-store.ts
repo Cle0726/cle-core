@@ -29,11 +29,22 @@ export function buildApprovalQueue(
   own: readonly PendingRequestRecord[],
   descendants: readonly PendingRequestRecord[] = [],
 ): ApprovalQueue {
+  // A replay can overlap the local and descendant snapshots. Prefer the local copy.
+  const seen = new Set<string>();
+  const firstPending = (record: PendingRequestRecord): boolean => {
+    if (record.state !== "pending") {
+      return false;
+    }
+    const key = JSON.stringify([record.threadId, record.source, record.id]);
+    if (seen.has(key)) {
+      return false;
+    }
+    seen.add(key);
+    return true;
+  };
   const merged = [
-    ...own.filter((record) => record.state === "pending").map((record) => tag(record, false)),
-    ...descendants
-      .filter((record) => record.state === "pending")
-      .map((record) => tag(record, true)),
+    ...own.filter(firstPending).map((record) => tag(record, false)),
+    ...descendants.filter(firstPending).map((record) => tag(record, true)),
   ].toSorted((a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 
   const [primary = null, ...queued] = merged;

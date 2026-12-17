@@ -111,3 +111,17 @@ describe("FocusManager", () => {
     expect(manager.depth).toBe(1);
   });
 });
+
+it("ignores an old dismissal handle after reopening the same layer", () => {
+  const manager = new FocusManager();
+  const layer = { id: "engine-menu", anchorEl: fakeAnchor(), onDismiss: vi.fn() };
+  const first = manager.pushLayer(layer);
+  manager.popTopLayer();
+  const second = manager.pushLayer(layer);
+  first.dismiss();
+  expect(manager.topLayerId).toBe("engine-menu");
+  expect(layer.onDismiss).toHaveBeenCalledTimes(1);
+  expect(layer.anchorEl.focus).toHaveBeenCalledTimes(1);
+  second.dismiss();
+  expect(manager.depth).toBe(0);
+});

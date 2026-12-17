@@ -145,6 +145,25 @@ describe("run-notify string helpers", () => {
     expect(firstNotifySentence("x".repeat(80))).toBe("x".repeat(59) + "…");
   });
 
+  it.each(["🎼", "𠮷"])("firstNotifySentence never splits %s before the ellipsis", (glyph) => {
+    const prefix = "甲".repeat(58);
+    expect(firstNotifySentence(prefix + glyph + "尾")).toBe(prefix + "…");
+  });
+
+  it("firstNotifySentence measures the cleaned first sentence, not the Markdown", () => {
+    const prefix = "乙".repeat(57);
+    expect(firstNotifySentence("**" + prefix + "**\n\t>𠮷尾")).toBe(prefix + " …");
+    expect(firstNotifySentence(prefix + "！第二句很长")).toBe(prefix + "！");
+  });
+
+  it("firstNotifySentence preserves a fitting pair and the existing 60-unit budget", () => {
+    const prefix = "丙".repeat(58);
+    expect(firstNotifySentence(prefix + "🎼")).toBe(prefix + "🎼");
+    const fits = "甲".repeat(57) + "🎼";
+    expect(firstNotifySentence(fits + "末尾")).toBe(fits + "…");
+    expect(firstNotifySentence(prefix + "乙🎼")).toBe(prefix + "乙…");
+  });
+
   it("notifyTextOf handles string and part-array content", () => {
     expect(notifyTextOf({ content: "hello" })).toBe("hello");
     expect(

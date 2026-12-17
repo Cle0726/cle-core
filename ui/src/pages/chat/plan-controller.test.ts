@@ -3,7 +3,11 @@
 // K6-15 plan controller: TDD contract for native plan RPC + gateway event
 // orchestration, bridged through window.Pinkie.enginesSync (no new globals).
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { createPlanController, type PlanControllerOptions } from "./plan-controller.ts";
+import {
+  createPlanController,
+  type PlanControllerOptions,
+  type PlanRequest,
+} from "./plan-controller.ts";
 
 function makeHarness(overrides: Partial<PlanControllerOptions> = {}) {
   const plan = {
@@ -20,7 +24,7 @@ function makeHarness(overrides: Partial<PlanControllerOptions> = {}) {
   const options: PlanControllerOptions = {
     getSessionKey: () => "agent:main:main",
     isConnected: () => true,
-    request,
+    request: request as unknown as PlanRequest,
     isHostConnected: () => true,
     ...overrides,
   };
@@ -32,6 +36,46 @@ describe("createPlanController", () => {
     document.body.replaceChildren();
   });
 
+  it.each(["before", "after"])(
+    "ignores a first visit that settles %s the next visit to the same session",
+    async (order) => {
+      let key = "a";
+      const replies: Array<(reply: unknown) => void> = [];
+      const request = vi.fn(
+        () =>
+          new Promise((resolve) => {
+            replies.push(resolve);
+          }),
+      );
+      const { options } = makeHarness({
+        getSessionKey: () => key,
+        request: request as unknown as PlanRequest,
+      });
+      const controller = createPlanController(options);
+      const first = controller.refresh();
+      key = "b";
+      controller.handleSessionChange(key);
+      key = "a";
+      controller.handleSessionChange(key);
+      const next = controller.refresh();
+      const finishFirst = async () => {
+        replies[0]!({ plan: { title: "old", items: [] } });
+        await first;
+      };
+      if (order === "before") {
+        await finishFirst();
+        void controller.refresh();
+        expect(request).toHaveBeenCalledTimes(2);
+        expect(controller.getPlan()).toBeNull();
+      }
+      replies[1]!({ plan: { title: "new", items: [] } });
+      await next;
+      if (order === "after") {
+        await finishFirst();
+      }
+      expect(controller.getPlan()?.title).toBe("new");
+    },
+  );
   it("fetches a plan for the current session", async () => {
     const { controller, request } = makeHarness();
     await controller.refresh();
@@ -57,7 +101,7 @@ describe("createPlanController", () => {
     const controller = createPlanController({
       getSessionKey: () => key,
       isConnected: () => true,
-      request,
+      request: request as unknown as PlanRequest,
       isHostConnected: () => true,
     });
     void controller.refresh();
@@ -88,7 +132,7 @@ describe("createPlanController", () => {
     const controller = createPlanController({
       getSessionKey: () => "agent:main:main",
       isConnected: () => true,
-      request,
+      request: request as unknown as PlanRequest,
       isHostConnected: () => true,
     });
     void controller.refresh();

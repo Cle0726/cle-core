@@ -43,7 +43,9 @@ function clock(start = 1_000_000) {
     tick(ms: number): void {
       now += ms;
       for (;;) {
-        const due = timers.filter((t) => t.at <= now).sort((a, b) => a.at - b.at || a.id - b.id);
+        const due = timers
+          .filter((t) => t.at <= now)
+          .toSorted((a, b) => a.at - b.at || a.id - b.id);
         if (!due.length) {
           break;
         }
@@ -144,7 +146,9 @@ function setup(sessions: SessionRow[] = []) {
 
 const settle = async () => {
   for (let i = 0; i < 5; i += 1) {
-    await new Promise((resolve) => setImmediate(resolve));
+    await new Promise((resolve) => {
+      setImmediate(resolve);
+    });
   }
 };
 
@@ -321,6 +325,156 @@ describe("buildView limits and children", () => {
 });
 
 describe("session board lifecycle", () => {
+  it.each([true, false])(
+    "keeps the latest successful list when refresh succeeds=%s",
+    async (ok) => {
+      const clk = clock();
+      let finish!: (value: unknown) => void;
+      const pending = new Promise((resolve) => {
+        finish = resolve;
+      });
+      const gw = mockGw([row("agent:main:new", { hasActiveRun: true })]);
+      let calls = 0;
+      const board = createSessionBoard({
+        ...clk,
+        gwRequest: async (method) => {
+          if (method === "sessions.list") {
+            if (++calls === 1) {
+              return pending;
+            }
+            if (!ok) {
+              throw new Error("refresh failed");
+            }
+          }
+          return gw(method);
+        },
+      });
+      const initial = board.start();
+      board.requestList();
+      clk.tick(1000);
+      await settle();
+      expect(calls).toBe(2);
+      finish({ sessions: [row("agent:main:old", { hasActiveRun: true })] });
+      await initial;
+      expect(board.view().rows[0]?.key).toBe(ok ? "agent:main:new" : "agent:main:old");
+      board.dispose();
+    },
+  );
+
+  it.each(["reconnect", "reopen"])("ignores a previous list after %s", async (mode) => {
+    const clk = clock();
+    let finish!: (value: unknown) => void;
+    const pending = new Promise((resolve) => {
+      finish = resolve;
+    });
+    const gw = mockGw([row("agent:main:new", { hasActiveRun: true })]);
+    let first = true;
+    const board = createSessionBoard({
+      ...clk,
+      gwRequest: async (method) => {
+        if (first && method === "sessions.list") {
+          first = false;
+          return pending;
+        }
+        return gw(method);
+      },
+    });
+    const initial = board.start();
+    if (mode === "reconnect") {
+      board.handleLost();
+      await board.handleReady();
+    } else {
+      board.stop();
+      await board.start();
+    }
+    finish({ sessions: [row("agent:main:old", { hasActiveRun: true })] });
+    await initial;
+    expect(board.view().rows[0]?.key).toBe("agent:main:new");
+    board.dispose();
+  });
+
+  it.each(["exec", "plugin"])(
+    "does not revive a stale %s approval on reconnect",
+    async (source) => {
+      const key = "agent:main:a";
+      let finish!: (value: unknown) => void;
+      const pending = new Promise((resolve) => {
+        finish = resolve;
+      });
+      const gw = mockGw([row(key, { hasActiveRun: true })]);
+      const board = createSessionBoard({
+        ...clock(),
+        gwRequest: async (method) => (method === source + ".approval.list" ? pending : gw(method)),
+      });
+      const initial = board.start();
+      await settle();
+      board.handleLost();
+      await board.handleReady();
+      finish([{ id: "old", sessionKey: key, request: { command: "old" } }]);
+      await initial;
+      expect(board.view().rows[0]?.state).toBe("run");
+      board.dispose();
+    },
+  );
+
+  it("drops approvals resolved while the board was closed and reads the current ones", async () => {
+    const key = "agent:main:a";
+    const { board, gw } = setup([row(key, { hasActiveRun: true })]);
+    gw.execApprovals = [{ id: "old", sessionKey: key, command: "old" }];
+    await board.start();
+    expect(board.view().rows[0].state).toBe("ask");
+    board.stop();
+    gw.execApprovals = [];
+    await board.start();
+    expect(board.view().rows[0].state).toBe("run");
+    board.stop();
+    gw.pluginApprovals = [{ id: "current", sessionKey: key, command: "current" }];
+    await board.start();
+    expect(board.view().rows[0].doing).toBe("等你确认：current");
+    board.dispose();
+  });
+
+  it.each(["exec", "plugin"])(
+    "keeps live changes ahead of a delayed %s approval list",
+    async (source) => {
+      const sessionKeys = ["resolved", "replaced", "unrelated", "by-key"].map(
+        (name) => "agent:main:" + name,
+      );
+      const gw = mockGw(sessionKeys.map((key) => row(key, { hasActiveRun: true })));
+      let finish!: (value: unknown[]) => void;
+      const pending = new Promise<unknown[]>((resolve) => {
+        finish = resolve;
+      });
+      const board = createSessionBoard({
+        ...clock(),
+        gwRequest: async (method) => (method === source + ".approval.list" ? pending : gw(method)),
+      });
+      const opening = board.start();
+      await settle();
+      const event = source + ".approval.";
+      board.handleGateway({ event: event + "resolved", payload: { id: "old-0" } });
+      board.handleGateway({
+        event: event + "requested",
+        payload: { id: "new", sessionKey: sessionKeys[1], command: "new" },
+      });
+      board.handleGateway({ event: event + "resolved", payload: { sessionKey: sessionKeys[3] } });
+      finish(
+        sessionKeys.map((sessionKey, index) => ({
+          id: "old-" + index,
+          sessionKey,
+          command: "listed",
+        })),
+      );
+      await opening;
+      const doing = (key: string) => board.view().rows.find((item) => item.key === key)?.doing;
+      expect(doing(sessionKeys[0])).toBe("在跑");
+      expect(doing(sessionKeys[1])).toBe("等你确认：new");
+      expect(doing(sessionKeys[2])).toBe("等你确认：listed");
+      expect(doing(sessionKeys[3])).toBe("在跑");
+      board.dispose();
+    },
+  );
+
   it("reads list and approvals on start; approval requested marks ask, resolved clears it; reconnect wipes doing and waiting", async () => {
     const sessions = [row("agent:main:a", { label: "甲", hasActiveRun: true })];
     const { board, gw, gateway, fire } = setup(sessions);
@@ -494,8 +648,8 @@ describe("session board lifecycle", () => {
 
   it("subscribe fires on changes and stops after unsubscribe; view shape is stable", async () => {
     const { board, gateway, gw } = setup([row("agent:main:a", { hasActiveRun: true })]);
-    expect(Object.keys(board.view()).sort()).toEqual(
-      ["more", "offline", "recent", "rows", "running"].sort(),
+    expect(Object.keys(board.view()).toSorted()).toEqual(
+      ["more", "offline", "recent", "rows", "running"].toSorted(),
     );
     const views: SessionBoardView[] = [];
     const unsub = board.subscribe((next) => views.push(next));

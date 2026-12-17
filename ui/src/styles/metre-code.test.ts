@@ -261,8 +261,8 @@ describe("metre-code.css 静态契约", () => {
     }
   });
 
-  it("未接入 ui/src/styles.css", () => {
-    expect(stylesSource).not.toContain("metre-code.css");
+  it("已接入 ui/src/styles.css", () => {
+    expect(stylesSource).toContain('@import "./styles/metre-code.css";');
   });
 
   it("夜间代码块规则使用高特异度选择器且零 !important", () => {
@@ -302,14 +302,13 @@ describe("metre-code.css 静态契约", () => {
     expectExactColor(declarations(dayRule("addition").body).get("color"), "#3E6431", "addition");
     expectExactColor(declarations(dayRule("deletion").body).get("color"), "#9A3B2F", "deletion");
     expectExactColor(declarations(dayRule("meta").body).get("color"), "#7A5416", "meta");
-    expectExactColor(
-      declarations(dayRule("comment").body)
-        .get("color")
-        ?.match(/#[0-9a-fA-F]{6}/)?.[0],
-      "#73726C",
-      "comment/section",
+    const comment = dayRule("comment");
+    expect(comment.selector).toContain("code.hljs.language-diff");
+    expect(declarations(comment.body).get("color")).toBe(
+      "var(--metre-chat-small, var(--metre-muted, #73726c))",
     );
-    expect(declarations(dayRule("comment").body).get("color")).toContain("var(--metre-muted");
+    const ink = compositeColor("rgba(119, 115, 107, 0.88)", "#000000");
+    expect(contrastRatio(ink, hexToRgb("#F7F6F3"))).toBeGreaterThanOrEqual(AA_MIN);
   });
 
   it("夜间 diff 四种语义色精确匹配规范", () => {

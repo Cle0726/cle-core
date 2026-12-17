@@ -342,22 +342,21 @@ export function recentPage(
   currentKey: string,
 ): SessionTreeNode[] {
   const visible = roots.slice(0, limit);
-  const contains = (node: SessionTreeNode): boolean =>
-    node.session.key === currentKey ||
-    node.workers.some((worker) => worker.key === currentKey) ||
-    node.parts.some((part) => part.key === currentKey) ||
+  const contains = (node: SessionTreeNode, matches: (row: SessionDisplayRow) => boolean): boolean =>
+    matches(node.session) ||
+    node.workers.some(matches) ||
+    node.parts.some(matches) ||
     node.children.some(
-      (child) =>
-        child.session.key === currentKey ||
-        child.workers.some((worker) => worker.key === currentKey) ||
-        child.parts.some((part) => part.key === currentKey),
+      (child) => matches(child.session) || child.workers.some(matches) || child.parts.some(matches),
     );
-  const selected = currentKey ? roots.find(contains) : undefined;
+  const selected = currentKey
+    ? roots.find((node) => contains(node, (row) => row.key === currentKey))
+    : undefined;
   if (selected && !visible.includes(selected)) {
     visible.push(selected);
   }
   for (const node of roots) {
-    if (!visible.includes(node) && isLive(node.session)) {
+    if (!visible.includes(node) && contains(node, isLive)) {
       visible.push(node);
     }
   }

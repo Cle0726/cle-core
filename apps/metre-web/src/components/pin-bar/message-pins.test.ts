@@ -142,3 +142,8 @@ describe("loadMessagePins / saveMessagePins", () => {
     expect(loadMessagePins(null, KEY)).toEqual([]);
   });
 });
+
+it.each(["😄", "𠮷"])("keeps %s intact at the message preview limit", (character) => {
+  const prefix = "字".repeat(139);
+  expect(pinPreview(prefix + character + "尾")).toBe(prefix + character);
+});

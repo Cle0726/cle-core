@@ -358,3 +358,34 @@ describe("MetreRuntimeController reserved injection points", () => {
     expect(controller.hasThreadRpc()).toBe(true);
   });
 });
+
+describe("runtime replay thread identity", () => {
+  it("reads retained events with the same identifier used to attach", async () => {
+    const { controller, gateway } = makeController();
+    gateway.requestMock.mockResolvedValueOnce({
+      synchronized: true,
+      mode: "snapshot",
+      events: [makeEnvelope({ sequence: 1, kind: "continuation_wake" })],
+      lastSequence: 1,
+    });
+    await controller.attachThread(" t-1 ");
+    expect(controller.getThreadStreamState(" t-1 ").events).toHaveLength(1);
+    expect(controller.getTurnItems(" t-1 ")).toHaveLength(1);
+  });
+
+  it("does not replay a detached alias after reconnect", async () => {
+    const { controller, gateway } = makeController();
+    gateway.requestMock.mockResolvedValue({
+      synchronized: true, mode: "snapshot", events: [], lastSequence: 0,
+    });
+    await controller.attachThread(" t-1 ");
+    await controller.attachThread("t-2");
+    controller.detachThread("t-1");
+    gateway.requestMock.mockClear();
+    gateway.setState("reconnecting");
+    gateway.setState("connected");
+    await Promise.resolve();
+    expect(gateway.requestMock).toHaveBeenCalledTimes(1);
+    expect(gateway.requestMock).toHaveBeenCalledWith("thread.events.replay", { threadId: "t-2" });
+  });
+});

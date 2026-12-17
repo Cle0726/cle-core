@@ -12,6 +12,17 @@ export interface BoardControlVoice {
   readonly running: boolean;
 }
 
+/** Use the displayed title, not the thread ID used as an upstream fallback. */
+function voiceDraftLabel(voice: BoardControlVoice): string {
+  const title = voice.title.trim();
+  if (!title || title === voice.threadId) {
+    return "给声部发消息";
+  }
+  const characters = Array.from(title);
+  const name = characters.length > 80 ? `${characters.slice(0, 79).join("")}…` : title;
+  return `给 ${name} 发消息`;
+}
+
 @customElement("metre-board-controls")
 export class MetreBoardControls extends LitElement {
   static override styles = css`
@@ -137,8 +148,40 @@ export class MetreBoardControls extends LitElement {
   draftByThread: Readonly<Record<string, string>> = {};
 
   private unsubscribe: (() => void) | null = null;
+  private restoreVoiceFocus: string | null = null;
+
+  override willUpdate(changedProperties: PropertyValues): void {
+    if (!changedProperties.has("voices")) {
+      return;
+    }
+    const active = this.shadowRoot?.activeElement;
+    const threadId = active?.matches('[data-contract-btn="voice-stop"]')
+      ? active.closest<HTMLElement>(".voice-row")?.dataset.threadId
+      : undefined;
+    if (threadId && this.voices.some((voice) => voice.threadId === threadId && !voice.running)) {
+      this.restoreVoiceFocus = threadId;
+    }
+  }
 
   override updated(changedProperties: PropertyValues): void {
+    const restore = this.restoreVoiceFocus;
+    this.restoreVoiceFocus = null;
+    const active = this.ownerDocument.activeElement;
+    const root = this.getRootNode();
+    const stillOnHost = (root instanceof ShadowRoot ? root.activeElement : active) === this;
+    if (
+      restore &&
+      !this.shadowRoot?.activeElement &&
+      (!active || active === this.ownerDocument.body || stillOnHost)
+    ) {
+      const row = [...this.renderRoot.querySelectorAll<HTMLElement>(".voice-row")].find(
+        (voiceRow) => voiceRow.dataset.threadId === restore,
+      );
+      row?.querySelector<HTMLButtonElement>('[data-contract-btn="voice-open"]')?.focus({
+        preventScroll: true,
+      });
+    }
+
     if (changedProperties.has("controller")) {
       this.unsubscribe?.();
       this.unsubscribe = null;
@@ -224,7 +267,7 @@ export class MetreBoardControls extends LitElement {
     const draft = this.draftByThread[voice.threadId] ?? "";
 
     return html`
-      <div class="voice-row">
+      <div class="voice-row" data-thread-id=${voice.threadId}>
         <span class="voice-title">${voice.title}</span>
         <button
           type="button"
@@ -233,16 +276,19 @@ export class MetreBoardControls extends LitElement {
         >
           打开
         </button>
-        <button
-          type="button"
-          data-contract-btn=${BOARD_CONTROL_BUTTON_IDS[5]}
-          ?disabled=${writeDisabled}
-          @click=${() => this.handleStopVoiceClick(voice)}
-        >
-          停止
-        </button>
+        ${voice.running
+          ? html`<button
+              type="button"
+              data-contract-btn=${BOARD_CONTROL_BUTTON_IDS[5]}
+              ?disabled=${writeDisabled}
+              @click=${() => this.handleStopVoiceClick(voice.threadId)}
+            >
+              停止
+            </button>`
+          : null}
         <input
           class="voice-input"
+          aria-label=${voiceDraftLabel(voice)}
           type="text"
           .value=${draft}
           ?disabled=${writeDisabled}
@@ -286,8 +332,12 @@ export class MetreBoardControls extends LitElement {
     );
   }
 
-  private handleStopVoiceClick(voice: BoardControlVoice): void {
-    void this.controller?.stopVoice({ threadId: voice.threadId, external: voice.external });
+  private handleStopVoiceClick(threadId: string): void {
+    // A snapshot can finish or remove the voice before Lit rerenders this button.
+    const voice = this.voices.find((row) => row.threadId === threadId);
+    if (voice?.running) {
+      void this.controller?.stopVoice({ threadId, external: voice.external });
+    }
   }
 
   private handleSendVoiceClick(voice: BoardControlVoice): void {

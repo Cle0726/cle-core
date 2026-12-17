@@ -183,6 +183,115 @@ describe("metre-code-block", () => {
     await vi.waitFor(() => expect(copyButton?.getAttribute("data-copy-state")).toBe("error"));
   });
 
+  it.each([true, false])("clears feedback when code changes (already settled: %s)", async (settled) => {
+    const old = deferredCopy();
+    el.clipboard = { writeText: vi.fn().mockReturnValueOnce(old.promise) };
+    el.code = "first";
+    await render();
+    const button = el.shadowRoot!.querySelector<HTMLButtonElement>("[data-copy-state]")!;
+    button.click();
+    if (settled) {
+      await finishCopy(old, true);
+      expect(button.dataset.copyState).toBe("copied");
+    }
+    el.code = "second";
+    await render();
+    if (!settled) {
+      await finishCopy(old, false);
+    }
+    expect(button.dataset.copyState).toBe("idle");
+  });
+
+  function deferredCopy() {
+    let resolve!: () => void;
+    let reject!: (reason: Error) => void;
+    const promise = new Promise<void>((ok, fail) => {
+      resolve = ok;
+      reject = fail;
+    });
+    return { promise, resolve, reject };
+  }
+
+  // Let both the mock write and the component's own async handler settle before
+  // observing Lit. No clipboard permission or browser clipboard is exercised.
+  async function finishCopy(
+    write: ReturnType<typeof deferredCopy>,
+    success: boolean,
+  ): Promise<void> {
+    if (success) {
+      write.resolve();
+    } else {
+      write.reject(new Error("synthetic copy failure"));
+    }
+    await write.promise.catch(() => undefined);
+    await Promise.resolve();
+    await render();
+  }
+
+  it.each(["copied", "error"] as const)(
+    "keeps the latest %s feedback when an earlier write settles last",
+    async (latestState) => {
+      const earlier = deferredCopy();
+      const latest = deferredCopy();
+      const writeText = vi.fn()
+        .mockReturnValueOnce(earlier.promise)
+        .mockReturnValueOnce(latest.promise);
+      el.clipboard = { writeText };
+      el.code = "earlier";
+      await render();
+      const button = el.shadowRoot!.querySelector<HTMLButtonElement>("[data-copy-state]")!;
+      button.click();
+      el.code = "latest";
+      await render();
+      button.click();
+      expect(writeText.mock.calls).toEqual([["earlier"], ["latest"]]);
+
+      await finishCopy(latest, latestState === "copied");
+      expect(button.dataset.copyState).toBe(latestState);
+      await finishCopy(earlier, latestState !== "copied");
+      expect(button.dataset.copyState).toBe(latestState);
+    },
+  );
+
+  it("ignores an old mount's completion when the same element reconnects", async () => {
+    const old = deferredCopy();
+    const fresh = deferredCopy();
+    el.clipboard = {
+      writeText: vi.fn().mockReturnValueOnce(old.promise).mockReturnValueOnce(fresh.promise),
+    };
+    await render();
+    const button = el.shadowRoot!.querySelector<HTMLButtonElement>("[data-copy-state]")!;
+    button.click();
+    el.remove();
+    document.body.appendChild(el);
+    await render();
+    await finishCopy(old, false);
+    expect(button.dataset.copyState).toBe("idle");
+    button.click();
+    await finishCopy(fresh, true);
+    expect(button.dataset.copyState).toBe("copied");
+    el.remove();
+    document.body.appendChild(el);
+    await render();
+    expect(button.dataset.copyState).toBe("idle");
+  });
+
+  it("does not rearm the revert timer if a write settles after removal", async () => {
+    vi.useFakeTimers();
+    try {
+      const old = deferredCopy();
+      el.clipboard = { writeText: vi.fn().mockReturnValueOnce(old.promise) };
+      await render();
+      el.shadowRoot!.querySelector<HTMLButtonElement>("[data-copy-state]")!.click();
+      el.remove();
+      const timers = vi.getTimerCount();
+      await finishCopy(old, true);
+      expect(vi.getTimerCount()).toBe(timers);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("disposing on disconnect does not throw and does not leave a dangling revert timer running", async () => {
     vi.useFakeTimers();
     try {

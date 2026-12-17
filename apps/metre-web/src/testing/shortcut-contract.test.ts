@@ -12,9 +12,10 @@ import { html, render } from "lit";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   classifyShortcutAction,
+  toShortcutKeyEvent,
   type ShortcutAction,
   type ShortcutKeyEvent,
-} from "../a11y/shortcut-router.ts";
+} from "../a11y/index.ts";
 import { resolveWorkspaceShortcut, type WorkspaceShortcutEffect } from "../components/metre-app.ts";
 import "../components/composer/metre-composer-bar.ts";
 import type { MetreComposerBar } from "../components/composer/metre-composer-bar.ts";
@@ -70,10 +71,14 @@ async function mountComposer(props: { value?: string; streaming?: boolean }): Pr
 }
 
 async function composerKey(
-  props: { value?: string; streaming?: boolean },
+  props: { value?: string; streaming?: boolean; sendKey?: MetreComposerBar["sendKey"] },
   init: { key: string; shiftKey?: boolean; ctrlKey?: boolean; metaKey?: boolean },
 ): Promise<string> {
   const el = await mountComposer(props);
+  if (props.sendKey !== undefined) {
+    el.sendKey = props.sendKey;
+    await el.updateComplete;
+  }
   const seen: string[] = [];
   el.addEventListener("metre-composer-submit", () => seen.push("submit"));
   el.addEventListener("metre-composer-abort", () => seen.push("abort"));
@@ -95,9 +100,24 @@ const ROWS: readonly Row[] = [
     id: "help-question-typing-guard",
     legacy: { keys: "输入框 / 编辑器 / 模态里按 ? 是一个字，不拦", source: "laolao-metre-keymap.js TYPING / EDITOR / MODAL" },
     expected: "none",
-    status: "diverges",
-    note: "ShortcutKeyEvent 没有 target，分类器与 workspace 层无从判断焦点在输入框；输入框里打 ? 会开快捷键一览并被 preventDefault",
-    probe: () => workspace(ev({ key: "?" })) === "toggle-shortcuts-help" ? "toggle-shortcuts-help" : "none",
+    status: "wired",
+    probe: async () => {
+      const el = await mountComposer({ value: "" });
+      const input = el.shadowRoot!.querySelector(".input") as HTMLTextAreaElement;
+      let observed = "none";
+      const onKey = (event: KeyboardEvent): void => {
+        observed = workspace(toShortcutKeyEvent(event, document));
+      };
+      window.addEventListener("keydown", onKey, true);
+      try {
+        input.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "?", bubbles: true, composed: true, cancelable: true }),
+        );
+      } finally {
+        window.removeEventListener("keydown", onKey, true);
+      }
+      return observed;
+    },
   },
   {
     id: "help-mod-slash",
@@ -131,8 +151,7 @@ const ROWS: readonly Row[] = [
     id: "new-session-mod-n",
     legacy: { keys: "Ctrl/⌘ + N", source: "原生 app-shell 新建会话" },
     expected: "new-session",
-    status: "missing",
-    note: "分类器认得 new-session，但 workspace 层不处理（resolveWorkspaceShortcut 返回 none），按了没反应；入口只有侧栏按钮",
+    status: "wired",
     probe: () => workspace(ev({ key: "n", ctrlKey: true })),
   },
   {
@@ -167,8 +186,7 @@ const ROWS: readonly Row[] = [
     id: "find-in-thread",
     legacy: { keys: "Ctrl/⌘ + F", source: "laolao-metre-find.js onKey()" },
     expected: "open-find-bar",
-    status: "missing",
-    note: "新前台没有会话内查找；Ctrl/⌘+F 落到浏览器自带查找，且快捷键一览里也没有这一行",
+    status: "wired",
     probe: () => workspace(ev({ key: "f", ctrlKey: true })),
   },
   {
@@ -189,24 +207,44 @@ const ROWS: readonly Row[] = [
     id: "send-key-preference-modifier",
     legacy: { keys: "偏好选「Ctrl/⌘+Enter 发送」后单按 Enter 只换行", source: "laolao-metre-prefs.js（I7）" },
     expected: "none",
-    status: "missing",
-    note: "设置里能存 sendKey，但输入框不读它（无 sendKey 属性），单按 Enter 仍然发送",
-    probe: () => composerKey({ value: "你好" }, { key: "Enter" }),
+    status: "wired",
+    probe: () => composerKey({ value: "你好", sendKey: "modifier-enter" }, { key: "Enter" }),
+  },
+  {
+    id: "send-key-modifier-shift-enter",
+    legacy: { keys: "修饰键发送偏好下 Shift+Enter 仍换行", source: "laolao-metre-prefs.js（I7）+ 原生输入框" },
+    expected: "none",
+    status: "wired",
+    probe: () => composerKey({ value: "你好", sendKey: "modifier-enter" }, { key: "Enter", shiftKey: true }),
+  },
+  {
+    id: "send-key-modifier-ctrl-enter",
+    legacy: { keys: "修饰键发送偏好下 Ctrl+Enter 发送", source: "laolao-metre-prefs.js（I7）" },
+    expected: "submit",
+    status: "wired",
+    probe: () => composerKey({ value: "你好", sendKey: "modifier-enter" }, { key: "Enter", ctrlKey: true }),
+  },
+  {
+    id: "send-key-modifier-cmd-enter",
+    legacy: { keys: "修饰键发送偏好下 ⌘+Enter 发送", source: "laolao-metre-prefs.js（I7）" },
+    expected: "submit",
+    status: "wired",
+    probe: () => composerKey({ value: "你好", sendKey: "modifier-enter" }, { key: "Enter", metaKey: true }),
   },
   {
     id: "esc-stop-running-turn",
     legacy: { keys: "Esc 停止正在回答的这一轮", source: "laolao-metre-workspace.js escape()" },
     expected: "abort",
-    status: "logic-only",
-    note: "composerEscAction 的状态机有（running -> stop），但只被孤儿 composer-controller 引用，输入框不处理 Esc，按了没反应",
+    status: "wired",
+    note: "composerEscAction 现已接进 metre-composer-bar.ts 的 handleKeydown/handleEscapeKey（孤儿 composer-controller 已删除）",
     probe: () => composerKey({ value: "", streaming: true }, { key: "Escape" }),
   },
   {
     id: "esc-double-clear",
     legacy: { keys: "Esc 连按两下清空输入框", source: "laolao-metre-workspace.js DOUBLE_ESC_MS" },
     expected: "clear",
-    status: "logic-only",
-    note: "同上：纯函数有（窗口 500ms），没有接线；这里探测输入框 Esc 后草稿是否被清",
+    status: "wired",
+    note: "同上：composerEscAction/nextEscArmedAt（窗口 500ms）现已接进 handleEscapeKey",
     probe: async () => {
       const el = await mountComposer({ value: "草稿" });
       const input = el.shadowRoot!.querySelector(".input") as HTMLTextAreaElement;
@@ -281,25 +319,28 @@ describe("T2 键位对照核验表", () => {
 
   it("缺口清单（对着这份清单派单，补上一项就把对应行改成 wired）", () => {
     const gaps = ROWS.filter((row) => row.status !== "wired").map((row) => `${row.status}:${row.id}`);
-    expect(gaps).toStrictEqual([
-      "diverges:help-question-typing-guard",
-      "missing:new-session-mod-n",
-      "missing:find-in-thread",
-      "missing:send-key-preference-modifier",
-      "logic-only:esc-stop-running-turn",
-      "logic-only:esc-double-clear",
-    ]);
+    expect(gaps).toStrictEqual([]);
   });
 
   it("快捷键一览（cheat sheet）覆盖了所有 wired 的全局键位，且没有写旧版没有的键", () => {
     const text = flattenShortcutEntries()
       .map((entry) => entry.keys.join("+"))
       .join("|");
-    for (const needle of ["Ctrl/Cmd+K", "Ctrl/Cmd+N", "Ctrl/Cmd+1..9", "Ctrl+Tab", "Ctrl+Shift+Tab", "Ctrl/Cmd+B", "?", "Ctrl/Cmd+/", "Esc", "Enter"]) {
+    for (const needle of [
+      "Ctrl/Cmd+K",
+      "Ctrl/Cmd+N",
+      "Ctrl/Cmd+F",
+      "Ctrl/Cmd+1..9",
+      "Ctrl+Tab",
+      "Ctrl+Shift+Tab",
+      "Ctrl/Cmd+B",
+      "?",
+      "Ctrl/Cmd+/",
+      "Esc",
+      "Enter",
+    ]) {
       expect(text, needle).toContain(needle);
     }
-    // 一览里没有 Ctrl/Cmd+F：与 find-in-thread 缺失一致。
-    expect(text).not.toContain("Ctrl/Cmd+F");
   });
 
   it("composerEscAction 的状态机本身与旧版一致（running 一次即停；空闲 500ms 内连按清空）", () => {

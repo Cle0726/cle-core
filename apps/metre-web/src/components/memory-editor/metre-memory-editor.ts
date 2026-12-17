@@ -1,7 +1,7 @@
 // Thin Lit view for the project-memory list's inline-edit affordance (K8-3-FRONTEND-DESIGN.md
 // §3.4 table B row 5). All decision logic lives in `./memory-editor-state.js`; this component
 // only renders that model, forwards keydown events through `handleMemoryEditKeydown`, and
-// restores focus to the editing trigger button on cancel -- it does not call the gateway
+// restores focus to the editing trigger on cancel or submit -- it does not call the gateway
 // itself. A successful commit is surfaced as a `memory-edit-committed` CustomEvent; the host
 // is responsible for persisting it (e.g. via `pinkie.metre.memory` action: 'edit') and for
 // re-supplying `items` once that round-trips, matching the strict directory-isolation rule
@@ -11,6 +11,7 @@
 
 import { LitElement, css, html, nothing, type TemplateResult } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
+import { deepActiveElement } from "../../a11y/keyboard-guard.js";
 import {
   INITIAL_MEMORY_EDIT_STATE,
   cancelMemoryEdit,
@@ -105,14 +106,22 @@ export class MetreMemoryEditor extends LitElement {
   `;
 
   private startEdit(item: MemoryItem): void {
-    this.editState = startMemoryEdit(item);
+    const origin = deepActiveElement(this.ownerDocument);
+    // The Edit button stays visible during editing. Re-entering the same row
+    // should resume its draft, not seed it again from the last saved text.
+    if (this.editState.editingId !== item.id) {
+      this.editState = startMemoryEdit(item);
+    }
+    void this.updateComplete.then(() => {
+      if (this.isConnected && this.editState.editingId === item.id && deepActiveElement(this.ownerDocument) === origin) {
+        this.renderRoot.querySelector<HTMLInputElement>(".edit-input")?.focus();
+      }
+    });
   }
 
-  private returnFocusToTrigger(id: string): void {
-    void this.updateComplete.then(() => {
-      const trigger = this.renderRoot.querySelector<HTMLElement>(memoryEditTriggerSelector(id));
-      trigger?.focus();
-    });
+  private focusEditTrigger(id: string): void {
+    const trigger = this.renderRoot.querySelector<HTMLElement>(memoryEditTriggerSelector(id));
+    trigger?.focus();
   }
 
   private handleInput(value: string): void {
@@ -137,7 +146,10 @@ export class MetreMemoryEditor extends LitElement {
     event.preventDefault();
     if (outcome.action === "cancel") {
       this.editState = outcome.nextState;
-      this.returnFocusToTrigger(outcome.editedId);
+      // The trigger is still mounted. Avoid a deferred focus change after Escape.
+      if (this.shadowRoot?.activeElement === event.target) {
+        this.focusEditTrigger(outcome.editedId);
+      }
       return;
     }
     // action === "commit"
@@ -147,6 +159,11 @@ export class MetreMemoryEditor extends LitElement {
       return;
     }
     this.editState = outcome.result.nextState;
+    // The Edit button is already present. Move focus before Lit removes the
+    // focused input and before the host can deliberately choose another target.
+    if (this.shadowRoot?.activeElement === event.target) {
+      this.focusEditTrigger(outcome.result.id);
+    }
     this.dispatchEvent(
       new CustomEvent<MemoryEditCommittedEventDetail>("memory-edit-committed", {
         detail: { id: outcome.result.id, text: outcome.result.text },
@@ -169,6 +186,7 @@ export class MetreMemoryEditor extends LitElement {
                 maxlength="400"
                 .value=${this.editState.draft}
                 aria-label="编辑项目记忆"
+                data-metre-local-escape
                 @input=${(event: InputEvent) => this.handleInput((event.target as HTMLInputElement).value)}
                 @keydown=${(event: KeyboardEvent) => this.handleKeydown(event)}
               />

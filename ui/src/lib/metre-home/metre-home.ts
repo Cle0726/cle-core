@@ -546,6 +546,7 @@ export function createMetreHome(deps: MetreHomeDeps): MetreHome {
   let today: TodayData | null = null;
   let todayFor = "";
   let todayAt = 0;
+  let todayRequest = 0;
   let titleEl: HTMLSpanElement | null = null;
   let enterTimer: ReturnType<typeof setTimeout> | null = null;
   const clearMainTimer = (): void => {
@@ -699,7 +700,7 @@ export function createMetreHome(deps: MetreHomeDeps): MetreHome {
         : { day: stamp, shown: 0, count: 0, types: {} as Record<string, boolean>, last: "" };
     const name = userName();
     const candidates = eggCandidates({
-      today,
+      today: todayFor === sessionKey() ? today : null,
       now,
       name,
       eggsToday: day.types,
@@ -752,14 +753,18 @@ export function createMetreHome(deps: MetreHomeDeps): MetreHome {
     if (today && todayFor === key && nowFn() - todayAt < 30 * 60_000) {
       return;
     }
-    todayFor = key;
-    todayAt = nowFn();
+    const request = ++todayRequest;
+    if (todayFor !== key) {
+      today = null;
+      todayFor = key;
+    }
     try {
       const result = await rpc(
         "pinkie.metre.today",
         key.startsWith("agent:metre:") ? { sessionKey: key } : {},
       );
-      if (result && result.ok !== false) {
+      if (request === todayRequest && sessionKey() === key && result && result.ok !== false) {
+        todayAt = nowFn();
         today = result as TodayData;
       }
     } catch {

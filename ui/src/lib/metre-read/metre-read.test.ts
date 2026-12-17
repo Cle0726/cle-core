@@ -136,6 +136,27 @@ describe("chunks", () => {
     expect(parts.every((p) => p.length <= 160)).toBe(true);
     expect(parts.join("")).toBe(long);
   });
+
+  it.each(["，", ",", " "])("only includes a %j break inside the 160-unit limit", (separator) => {
+    const lib = createMetreRead(createDeps());
+    const prefix = "甲".repeat(159);
+    expect(lib.chunks(prefix + separator + "乙")).toEqual([prefix + separator, "乙"]);
+    const full = prefix + "甲";
+    expect(lib.chunks(full + separator + "乙")).toEqual([full, (separator + "乙").trim()]);
+  });
+
+  it("prefers an earlier break over one just beyond the limit", () => {
+    const lib = createMetreRead(createDeps());
+    const first = "甲".repeat(80) + "，";
+    const second = "乙".repeat(79) + ",丙";
+    expect(lib.chunks(first + second)).toEqual([first, second]);
+  });
+
+  it("keeps a complete supplementary character that fits exactly at the limit", () => {
+    const lib = createMetreRead(createDeps());
+    const first = "甲".repeat(158) + "𠮷";
+    expect(lib.chunks(first + "乙")).toEqual([first, "乙"]);
+  });
 });
 
 describe("play / stop", () => {
@@ -300,6 +321,26 @@ describe("paint", () => {
 });
 
 describe("button click", () => {
+  it("passes intact characters to each successive utterance at hard breaks", () => {
+    enterMetre();
+    const first = "甲".repeat(159);
+    const second = "𠮷" + "乙".repeat(157);
+    const third = "😊丙。";
+    const { footerSlot } = buildGroup(first + second + third);
+    const { synth, spoken, speakAndFinish } = createFakeSynth();
+    const lib = createMetreRead(createDeps({ speechSynthesis: () => synth }));
+    lib.paint();
+    footerSlot.querySelector<HTMLButtonElement>(".pk-mread")?.click();
+
+    expect(spoken).toEqual([first]);
+    speakAndFinish();
+    expect(spoken).toEqual([first, second]);
+    speakAndFinish();
+    expect(spoken).toEqual([first, second, third]);
+    speakAndFinish();
+    expect(lib.playing).toBe(false);
+  });
+
   it("clicking the button plays, and clicking it again while playing stops", () => {
     enterMetre();
     const { footerSlot } = buildGroup("点一下就念这句。");

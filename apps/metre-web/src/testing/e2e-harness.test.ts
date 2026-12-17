@@ -135,6 +135,67 @@ describe("MetreE2EHarness: dual-client same-session consistency", () => {
     expect(result.clientBTurnItems.map((item) => item.sequence)).toEqual([1, 2, 3]);
   });
 
+  it("ignores object key order at the envelope and nested array levels without changing either input", () => {
+    const validator = new DualClientConsistencyValidator();
+    const left = Object.freeze(envelope({
+      payload: Object.freeze({ parts: Object.freeze([Object.freeze({ text: "A", index: 0 })]), done: false }),
+    }));
+    const right = Object.freeze({
+      payload: Object.freeze({ done: false, parts: Object.freeze([Object.freeze({ index: 0, text: "A" })]) }),
+      kind: left.kind,
+      threadId: left.threadId,
+      sequence: left.sequence,
+    });
+    const before = JSON.stringify([left, right]);
+    validator.deliver(left, "a");
+    validator.deliver(right, "b");
+    const result = validator.check();
+    expect(result.equal).toBe(true);
+    expect(JSON.stringify([left, right])).toBe(before);
+    expect(result.clientATurnItems).toEqual(result.clientBTurnItems);
+  });
+
+  it("compares a projected wake detail by its own keys, even on a null-prototype object", () => {
+    const validator = new DualClientConsistencyValidator();
+    const wake = (detail: unknown) =>
+      envelope({ kind: "continuation_wake", payload: { jobId: "j1", detail } });
+    const detail = { ["__proto__"]: { value: 1 }, label: "ok" };
+    Object.setPrototypeOf(detail, null);
+    validator.deliver(wake(Object.freeze(detail)), "a");
+    validator.deliver(wake({ label: "ok", ["__proto__"]: { value: 1 } }), "b");
+    expect(validator.check().equal).toBe(true);
+    validator.deliver(wake({ label: "ok", ["__proto__"]: { value: 2 } }), "b");
+    expect(validator.check().equal).toBe(false);
+  });
+
+  it("preserves array order, value types, missing fields and array versus object distinctions", () => {
+    const payload = { rows: ["a", "b"], count: 0 };
+    for (const other of [
+      { rows: ["b", "a"], count: 0 },
+      { rows: ["a", "b"], count: "0" },
+      { rows: ["a", "b"] },
+      { rows: ["a", "b"], total: 0 },
+      { rows: { 0: "a", 1: "b" }, count: 0 },
+    ]) {
+      const validator = new DualClientConsistencyValidator();
+      validator.deliver(envelope({ payload }), "a");
+      validator.deliver(envelope({ payload: other }), "b");
+      expect(validator.check().equal).toBe(false);
+    }
+  });
+
+  it("compares the latest projected values after overlapping, out-of-order replay", () => {
+    const validator = new DualClientConsistencyValidator();
+    validator.deliver(envelope({ sequence: 2 }));
+    validator.deliver(envelope({ payload: { text: "old" } }));
+    validator.deliver(envelope({ payload: { text: "new", count: -0 } }), "a");
+    expect(validator.check().equal).toBe(false);
+    validator.deliver(envelope({ payload: { count: 0, text: "new" } }), "b");
+    const result = validator.check();
+    expect(result.equal).toBe(true);
+    expect(result.clientATurnItems.map((item) => item.sequence)).toEqual([1, 2]);
+  });
+
   it("flags a real divergence (one client missing an envelope) instead of silently passing", () => {
     const validator = new DualClientConsistencyValidator();
     validator.deliver(envelope({ sequence: 1 }));

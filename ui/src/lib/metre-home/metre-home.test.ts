@@ -534,6 +534,37 @@ describe("createMetreHome syncTitle", () => {
 });
 
 describe("createMetreHome refreshToday", () => {
+  it.each(["cached", "late"])(
+    "does not reuse a %s result from another session after a failed switch",
+    async (order) => {
+      let session = "a";
+      let finish!: () => void;
+      const first = new Promise((resolve) => {
+        finish = () => resolve({ ok: true, festivals: ["A"] });
+      });
+      const rpc = vi
+        .fn()
+        .mockReturnValueOnce(first)
+        .mockRejectedValueOnce(new Error("offline"))
+        .mockResolvedValue({ ok: true });
+      const { home } = makeEnv({
+        rpc,
+        getLocationHref: () => "https://example.test/?session=agent:metre:" + session,
+      });
+      const old = home.refreshToday();
+      if (order === "cached") {
+        finish();
+        await old;
+      }
+      session = "b";
+      await home.refreshToday();
+      finish();
+      await old;
+      await home.refreshToday();
+      expect(rpc).toHaveBeenCalledTimes(3);
+      expect(rpc).toHaveBeenLastCalledWith("pinkie.metre.today", { sessionKey: "agent:metre:b" });
+    },
+  );
   it("caches the today payload for 30 minutes per session", async () => {
     const rpc = vi.fn().mockResolvedValue({ ok: true, festivals: [] });
     const { home, setNow } = makeEnv({ rpc });
