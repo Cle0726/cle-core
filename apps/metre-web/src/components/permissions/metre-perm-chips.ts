@@ -610,13 +610,14 @@ export class MetrePermChips extends LitElement {
           (entry) => html`
             <div class="pk-perm-allow__row">
               <span class="pk-perm-allow__pattern">${entry.pattern}</span>
-              <button type="button" class="pk-perm-allow__remove" ?disabled=${this.busy || this.disabled} @click=${() => this.removeAllowlistPattern(entry.pattern)}>移除</button>
+              <button type="button" class="pk-perm-allow__remove" aria-label=${"移除 " + entry.pattern} ?disabled=${this.busy || this.disabled} @click=${() => this.removeAllowlistPattern(entry.pattern)}>移除</button>
             </div>
           `,
         )}
         <input
           type="text"
           class="pk-perm-allow__input"
+          aria-label="添加允许清单规则"
           .value=${this.allowlistInput}
           ?disabled=${this.busy || this.disabled}
           @input=${(event: Event) => (this.allowlistInput = (event.target as HTMLInputElement).value)}
