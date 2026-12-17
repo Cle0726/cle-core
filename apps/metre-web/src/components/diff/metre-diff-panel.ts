@@ -22,9 +22,8 @@ export class MetreDiffPanel extends LitElement {
 
   static override styles = css`
     :host {
-      display: grid;
-      grid-template-columns: 240px 1fr;
-      grid-template-rows: auto minmax(0, 1fr);
+      display: block;
+      container-type: inline-size;
       min-height: 0;
       height: 100%;
       border: 1px solid var(--metre-line);
@@ -32,6 +31,22 @@ export class MetreDiffPanel extends LitElement {
       overflow: hidden;
       background: var(--metre-card);
       box-shadow: 0 1px 2px rgba(27, 26, 24, 0.04);
+    }
+    .panel {
+      display: grid;
+      grid-template-columns: clamp(160px, 40%, 240px) minmax(0, 1fr);
+      grid-template-rows: auto minmax(0, 1fr);
+      height: 100%;
+    }
+    @container (max-width: 380px) {
+      .panel {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: auto minmax(0, 28%) minmax(0, 1fr);
+      }
+      .tree-pane {
+        border-right: 0;
+        border-bottom: 1px solid var(--metre-line);
+      }
     }
     /* Panel title row, same geometry as <metre-ensemble-board>'s .board-head. */
     .board-head {
@@ -116,6 +131,10 @@ export class MetreDiffPanel extends LitElement {
       min-width: 0;
       background: var(--metre-card);
     }
+    .view-pane:focus-visible {
+      outline: 2px solid var(--metre-accent, #2f4bb0);
+      outline-offset: -2px;
+    }
   `;
 
   override render(): TemplateResult {
@@ -133,46 +152,54 @@ export class MetreDiffPanel extends LitElement {
     const previewScrollTop = guard([visibleKey], () => live(0));
 
     return html`
-      <div class="board-head">
-        <h2 class="board-title">差异</h2>
-        <button
-          type="button"
-          class="close-btn"
-          aria-label="收起差异"
-          title="收起"
-          @click=${this.handleClose}
-        >
-          <svg
-            viewBox="0 0 20 20"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.5"
-            stroke-linecap="round"
-            aria-hidden="true"
+      <div class="panel">
+        <div class="board-head">
+          <h2 class="board-title">差异</h2>
+          <button
+            type="button"
+            class="close-btn"
+            aria-label="收起差异"
+            title="收起"
+            @click=${this.handleClose}
           >
-            <path d="M5 5l10 10M15 5L5 15" />
-          </svg>
-        </button>
-      </div>
-      <div class="tree-pane">
-        <div class="summary">
-          <span>共 ${summary.fileCount} 个文件</span>
-          <span class="add">+${summary.totalAdditions}</span>
-          <span class="del">-${summary.totalDeletions}</span>
+            <svg
+              viewBox="0 0 20 20"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.5"
+              stroke-linecap="round"
+              aria-hidden="true"
+            >
+              <path d="M5 5l10 10M15 5L5 15" />
+            </svg>
+          </button>
         </div>
-        ${parsed.truncated
-          ? html`<div class="truncated-note">差异过大，已截断显示。</div>`
-          : ""}
-        <metre-diff-tree
-          .nodes=${tree}
-          .selectedKey=${visibleKey}
-          .onSelect=${(key: string) => {
-            this.selectedKey = key;
-          }}
-        ></metre-diff-tree>
-      </div>
-      <div class="view-pane" .scrollTop=${previewScrollTop}>
-        <metre-diff-view .file=${selected}></metre-diff-view>
+        <div class="tree-pane">
+          <div class="summary">
+            <span>共 ${summary.fileCount} 个文件</span>
+            <span class="add">+${summary.totalAdditions}</span>
+            <span class="del">-${summary.totalDeletions}</span>
+          </div>
+          ${parsed.truncated
+            ? html`<div class="truncated-note">差异过大，已截断显示。</div>`
+            : ""}
+          <metre-diff-tree
+            .nodes=${tree}
+            .selectedKey=${visibleKey}
+            .onSelect=${(key: string) => {
+              this.selectedKey = key;
+            }}
+          ></metre-diff-tree>
+        </div>
+        <div
+          class="view-pane"
+          role="region"
+          aria-label="代码差异"
+          tabindex=${selected ? 0 : -1}
+          .scrollTop=${previewScrollTop}
+        >
+          <metre-diff-view .file=${selected}></metre-diff-view>
+        </div>
       </div>
     `;
   }
