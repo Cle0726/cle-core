@@ -659,7 +659,10 @@ export class MetreTurnItem extends LitElement {
         )}`;
       case "command_output.delta": {
         const { code, language } = normalizeCodeBlockPayload(item.envelope.payload);
-        return html`<metre-code-block .code=${code} .language=${language}></metre-code-block>`;
+        return html`${keyed(
+          JSON.stringify([item.threadId, item.id]),
+          html`<metre-code-block .code=${code} .language=${language}></metre-code-block>`,
+        )}`;
       }
       case "agent_patch": {
         const parsed = parsePatchPayload(item.envelope.payload);

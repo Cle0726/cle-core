@@ -834,3 +834,28 @@ describe("metre-turn-item W2: rich rendering for T3-EVENTS §7.2 kinds", () => {
     expect(bEl.shadowRoot!.querySelector("pre")).toBeNull();
   });
 });
+
+it.each([["alpha", 8], ["beta", 7]] as const)("scopes expanded output across row reuse by %s/%i", async (threadId, sequence) => {
+  const row = document.createElement("metre-turn-item") as MetreTurnItem;
+  document.body.append(row);
+  async function show(thread: string, seq: number, text: string) {
+    row.item = projectTurnItems([{
+      sequence: seq, threadId: thread, kind: "command_output.delta", payload: text.repeat(50),
+    }])[0]!;
+    await row.updateComplete;
+    const block = row.shadowRoot!.querySelector("metre-code-block")!;
+    await block.updateComplete;
+    return block;
+  }
+  try {
+    const first = await show("alpha", 7, "output\n");
+    first.shadowRoot!.querySelector<HTMLButtonElement>(".fold-button")!.click();
+    await first.updateComplete;
+    const updated = await show("alpha", 7, "more\n");
+    expect(updated.shadowRoot!.querySelector(".fold-button")).toBeNull();
+    const next = await show(threadId, sequence, "more\n");
+    expect(next.shadowRoot!.querySelector(".fold-button")).not.toBeNull();
+  } finally {
+    row.remove();
+  }
+});
