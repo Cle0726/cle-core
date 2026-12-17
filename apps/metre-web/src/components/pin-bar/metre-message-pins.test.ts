@@ -518,3 +518,29 @@ it("does not reclaim focus moved away before the unpin update", async () => {
   expect(barPart(el, ".unpin")).toHaveLength(1);
   expect(bar(el)!.shadowRoot!.activeElement).toBe(toggle);
 });
+
+it("does not unpin the next message on a held Enter", async () => {
+  const storage = memoryStorage({
+    [STORAGE_KEY]: JSON.stringify([
+      { id: "m-user", role: "user", text: "a", at: 1 },
+      { id: "m-reply", role: "assistant", text: "b", at: 2 },
+    ]),
+  });
+  const el = await mount(storage);
+  barPart(el, ".toggle")[0]!.click();
+  await settle(el);
+  const first = barPart(el, ".unpin")[0]!;
+  first.focus();
+  first.click();
+  await settle(el);
+  const next = barPart(el, ".unpin")[0]!;
+  expect(deepActiveElement()).toBe(next);
+  for (const repeat of [true, false]) {
+    const key = new KeyboardEvent("keydown", { key: "Enter", repeat, bubbles: true, cancelable: true });
+    if (next.dispatchEvent(key)) {
+      next.click();
+    }
+    await settle(el);
+    expect(barPart(el, ".unpin")).toHaveLength(repeat ? 1 : 0);
+  }
+});
