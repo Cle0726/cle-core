@@ -22,6 +22,10 @@ export const QUEUE_EDIT_EVENT = "metre-queue-edit";
 export const QUEUE_RESUME_EVENT = "metre-queue-resume";
 export const QUEUE_CLEAR_EVENT = "metre-queue-clear";
 
+export interface QueueSessionEventDetail {
+  readonly sessionKey: string;
+}
+
 export interface QueueItemEventDetail {
   readonly id: string;
 }
@@ -239,7 +243,7 @@ export class MetreQueueStrip extends LitElement {
                   ?disabled=${this.disabled}
                   @click=${this.queueAction(() => {
                     if (this.paused) {
-                      this.dispatchEvent(new CustomEvent(QUEUE_RESUME_EVENT, { bubbles: true, composed: true }));
+                      this.emitQueueAction(QUEUE_RESUME_EVENT);
                     }
                   })}
                 >
@@ -432,8 +436,17 @@ export class MetreQueueStrip extends LitElement {
     if (!this.canClear) {
       return;
     }
-    this.dispatchEvent(new CustomEvent<void>(QUEUE_CLEAR_EVENT, { bubbles: true, composed: true }));
+    this.emitQueueAction(QUEUE_CLEAR_EVENT);
   };
+
+  private emitQueueAction(type: typeof QUEUE_CLEAR_EVENT | typeof QUEUE_RESUME_EVENT): void {
+    const sessionKey = this.items[0]?.sessionKey;
+    this.dispatchEvent(new CustomEvent<QueueSessionEventDetail | null>(type, {
+      detail: sessionKey ? { sessionKey } : null,
+      bubbles: true,
+      composed: true,
+    }));
+  }
 }
 
 declare global {
