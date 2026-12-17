@@ -996,6 +996,24 @@ describe("metre-sidebar-panel event contract", () => {
     expect(event.detail.key).toBe(ROW_D.key);
   });
 
+  it("keeps only the visible sidebar collapse control in sequential keyboard navigation", async () => {
+    const { el } = await mountSidebarPanel();
+    const header = el.shadowRoot!.querySelector<HTMLButtonElement>(
+      '.top-icons button[aria-label="收起侧栏"]',
+    )!;
+    const footer = el.shadowRoot!.querySelector<HTMLButtonElement>(
+      '.collapse-button[aria-label="收起侧栏"]',
+    )!;
+    const onClose = vi.fn();
+    el.addEventListener(SIDEBAR_CLOSE_EVENT, onClose);
+
+    expect(header.tabIndex).toBe(0);
+    expect(footer.tabIndex).toBe(-1);
+
+    header.click();
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
   it("dispatches a bubbling, composed metre-sidebar-close event from the collapse button", async () => {
     const { el } = await mountSidebarPanel();
     const handler = vi.fn();
