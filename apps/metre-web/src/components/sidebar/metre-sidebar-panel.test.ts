@@ -1200,3 +1200,42 @@ describe("sidebar rename during IME composition", () => {
     expect(rename).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("literal session keys in sidebar focus", () => {
+  const row = { ...ROW_B, key: "agent:b:folder\\notes" };
+
+  async function mountRows() {
+    const { el } = await mountSidebarPanel({ roots: buildSessionTree([ROW_A, row]), selectedKey: ROW_A.key });
+    const root = el.shadowRoot!;
+    const more = root.querySelectorAll<HTMLButtonElement>(".more-btn")[1]!;
+    return { el, root, more };
+  }
+
+  it("moves to the exact next key", async () => {
+    const { el, root } = await mountRows();
+    dispatchKeydown(listEl(el), "ArrowDown");
+    await el.updateComplete;
+    expect(root.activeElement).toBe(root.querySelectorAll(".row-main")[1]);
+  });
+
+  it("focuses the rename field", async () => {
+    const { el, root, more } = await mountRows();
+    more.click();
+    await el.updateComplete;
+    const actions = root.querySelectorAll<HTMLButtonElement>(".context-menu-item");
+    [...actions].find((button) => button.textContent?.trim() === "重命名")!.click();
+    await el.updateComplete;
+    const input = root.querySelector(".rename-input");
+    expect(input).not.toBeNull();
+    expect(root.activeElement).toBe(input);
+  });
+
+  it("returns to the matching menu opener on Escape", async () => {
+    const { el, root, more } = await mountRows();
+    more.click();
+    await el.updateComplete;
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await el.updateComplete;
+    expect(root.activeElement).toBe(more);
+  });
+});
