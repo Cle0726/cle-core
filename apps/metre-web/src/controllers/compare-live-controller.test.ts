@@ -538,3 +538,18 @@ describe("compare events before chat.send settles", () => {
     expect(() => controller.resolve({ kind: "keep", sideId: "a" })).not.toThrow();
   });
 });
+
+it("keeps receiving the side's answer when the gateway found no run to abort", async () => {
+  const rpc = new FakeRpc();
+  rpc.setHandler("chat.send", async (params) => ({ runId: params?.idempotencyKey }));
+  rpc.setHandler("chat.abort", async () => ({ ok: true, aborted: false, runIds: [] }));
+  const controller = createCompareLiveController({ rpc, createId: () => "abc" });
+  controller.startCompare(START_OPTIONS);
+  await flush();
+
+  controller.abortSide("a");
+  await flush();
+  expect(controller.getSnapshot().model?.sides[0].status).toBe("streaming");
+  controller.ingestChatEvent({ runId: "compare-abc-a", state: "final", text: "完成" });
+  expect(controller.getSnapshot().model?.sides[0]).toMatchObject({ status: "complete", text: "完成" });
+});
