@@ -19,6 +19,22 @@ function createRpc(responder: (method: string, params: Record<string, unknown>) 
 }
 
 describe("ThreadStreamClient replay reconciliation", () => {
+  it("rejects another thread's snapshot without resetting the local cursor", async () => {
+    const replies = [
+      replay([envelope(1)], "snapshot"),
+      { ...replay([], "snapshot", 99), threadId: "t2", streamId: "other" },
+      replay([envelope(2)]),
+    ];
+    const rpc = createRpc(() => replies.shift());
+    const client = new ThreadStreamClient({ rpc });
+    await client.sync("t1");
+    const rejected = await client.sync("t1");
+    expect(rejected).toMatchObject({ synchronized: false, lastSequence: 1, events: [envelope(1)] });
+    await client.sync("t1");
+    expect(rpc.request).toHaveBeenLastCalledWith("thread.events.replay", { threadId: "t1", afterSequence: 1 });
+    expect(client.getState("t1").events).toEqual([envelope(1), envelope(2)]);
+  });
+
   it("requests and applies a fresh stream after gateway restart reuses a sequence", async () => {
     let calls = 0;
     const old = { ...envelope(1, "old"), streamId: "old" };
