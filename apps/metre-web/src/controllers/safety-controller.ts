@@ -154,10 +154,16 @@ export class SafetyAndA11yController {
 
   // ---------- Metre 锁屏门禁 ----------
 
+  // 只按成功回包的发起顺序推进，后发请求失败时仍接收在途锁屏结果。
+  private lockSequence = 0;
+  private appliedLockSequence = 0;
+
   /** 拉取最新锁屏状态；成功时同步内部状态（驱动 isLocked / 锁屏层 isActive()）。 */
   async refreshLockStatus(): Promise<MetreLockActionResult> {
+    const seq = ++this.lockSequence;
     const result = await this.lockController.fetchStatus();
-    if (result.ok && result.status) {
+    if (seq > this.appliedLockSequence && result.ok && result.status) {
+      this.appliedLockSequence = seq;
       this.lockStatus = result.status;
     }
     return result;
@@ -165,8 +171,10 @@ export class SafetyAndA11yController {
 
   /** 提交解锁口令；无论对错都解析出合法结果，只有传输层失败才不更新状态。 */
   async unlock(secretInput: string): Promise<MetreUnlockResult> {
+    const seq = ++this.lockSequence;
     const result = await this.lockController.unlock(secretInput);
-    if (result.ok) {
+    if (seq > this.appliedLockSequence && result.ok) {
+      this.appliedLockSequence = seq;
       this.lockStatus = {
         locked: result.locked,
         required: this.lockStatus?.required ?? true,
@@ -180,8 +188,10 @@ export class SafetyAndA11yController {
 
   /** 重新锁屏。 */
   async relock(): Promise<MetreLockActionResult> {
+    const seq = ++this.lockSequence;
     const result = await this.lockController.lock();
-    if (result.ok && result.status) {
+    if (seq > this.appliedLockSequence && result.ok && result.status) {
+      this.appliedLockSequence = seq;
       this.lockStatus = result.status;
     }
     return result;

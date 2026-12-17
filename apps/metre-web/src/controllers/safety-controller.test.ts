@@ -89,6 +89,24 @@ describe("SafetyAndA11yController lock status", () => {
     expect(controller.lock).toBeNull();
   });
 
+  it.each(["unlock", "refresh"] as const)("keeps a newer relock after a late %s", async (action) => {
+    let finish!: (value: unknown) => void;
+    const slow = new Promise<unknown>((resolve) => { finish = resolve; });
+    const controller = new SafetyAndA11yController(
+      makePorts({
+        lockPort: lockPort(async (method) =>
+          method === "pinkie.guard.metreLock" ? { locked: true, lockedUntil: 99 } : slow,
+        ),
+      }),
+    );
+    const pending = action === "unlock" ? controller.unlock("test") : controller.refreshLockStatus();
+    await controller.relock();
+    finish({ ok: true, locked: false, unlocked: true });
+    await pending;
+    expect(controller.isLocked).toBe(true);
+    expect(controller.lock?.lockedUntil).toBe(99);
+  });
+
   it("refreshLockStatus syncs isLocked from a locked payload", async () => {
     const controller = new SafetyAndA11yController(
       makePorts({
