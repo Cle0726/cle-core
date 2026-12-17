@@ -80,3 +80,22 @@ describe.each(["board", "snapshot"])("external badges from a %s", (kind) => {
     }
   });
 });
+
+it.each(["board", "snapshot"])("counts a settled run as completed in the %s view", async (kind) => {
+  const voice = Object.freeze({ ...local, endedAt: 2 });
+  const source = kind === "board" ? { ...board(null), voices: [voice] } : snapshot([voice]);
+  const el = new MetreEnsembleBoard();
+  el.model = projectLiveEnsembleBoardModel(source);
+  el.useLiveDetails = true;
+  document.body.append(el);
+  try {
+    await el.updateComplete;
+    const text = (selector: string) => el.shadowRoot!.querySelector(selector)?.textContent?.trim();
+    expect(text(".status-label")).toBe("已完成");
+    expect(text(".stat-cell--running .stat-value")).toBe("0 / —");
+    expect(text(".stat-cell--done .stat-value")).toBe("1 · 0");
+    expect(source.voices[0]?.mark).toBe("run");
+  } finally {
+    el.remove();
+  }
+});
