@@ -132,7 +132,26 @@ export class MetreApprovalModal extends LitElement {
   @property({ attribute: false }) controller: ApprovalController | null = null;
   @property({ attribute: false }) onQueueChanged: (() => void) | null = null;
 
-  @state() private busyRequestId: string | null = null;
+  @state() private busyRequests = new Set<string>();
+
+  private requestKey(item: ApprovalQueueItem): string {
+    return JSON.stringify([item.threadId, item.id]);
+  }
+
+  private beginRequest(item: ApprovalQueueItem): boolean {
+    const key = this.requestKey(item);
+    if (this.busyRequests.has(key)) {
+      return false;
+    }
+    this.busyRequests = new Set(this.busyRequests).add(key);
+    return true;
+  }
+
+  private finishRequest(item: ApprovalQueueItem): void {
+    const remaining = new Set(this.busyRequests);
+    remaining.delete(this.requestKey(item));
+    this.busyRequests = remaining;
+  }
   @state() private errorByRequestId: Record<string, string> = {};
   @state() private reasonEditor: { item: ApprovalQueueItem; draft: string } | null = null;
 
@@ -334,13 +353,13 @@ export class MetreApprovalModal extends LitElement {
   }
 
   private renderPrimaryCard(item: ApprovalQueueItem): TemplateResult {
-    const busy = this.busyRequestId === item.id;
+    const busy = this.busyRequests.has(this.requestKey(item));
     const error = this.errorByRequestId[item.id];
     const askPayload = item.source === "user_question" ? asAskUserPayload(item.payload) : null;
     if (askPayload) {
       // Free text belongs to this request, not to the primary slot in the queue.
       return html`${keyed(
-        JSON.stringify([item.threadId, item.id]),
+        this.requestKey(item),
         this.renderAskCard(item, askPayload, busy, error),
       )}`;
     }
@@ -474,10 +493,12 @@ export class MetreApprovalModal extends LitElement {
     if (!this.controller) {
       return;
     }
-    this.busyRequestId = item.id;
+    if (!this.beginRequest(item)) {
+      return;
+    }
     this.errorByRequestId = { ...this.errorByRequestId, [item.id]: "" };
     const result = await this.controller.resolve(item.id, { answer }, { descendant: item.isDescendant });
-    this.busyRequestId = null;
+    this.finishRequest(item);
     if (!result.ok) {
       this.errorByRequestId = { ...this.errorByRequestId, [item.id]: result.error ?? "操作失败" };
       return;
@@ -491,10 +512,12 @@ export class MetreApprovalModal extends LitElement {
     if (!this.controller) {
       return;
     }
-    this.busyRequestId = item.id;
+    if (!this.beginRequest(item)) {
+      return;
+    }
     this.errorByRequestId = { ...this.errorByRequestId, [item.id]: "" };
     const result = await this.controller.cancel(item.id, undefined, { descendant: item.isDescendant });
-    this.busyRequestId = null;
+    this.finishRequest(item);
     if (!result.ok) {
       this.errorByRequestId = { ...this.errorByRequestId, [item.id]: result.error ?? "操作失败" };
       return;
@@ -508,7 +531,7 @@ export class MetreApprovalModal extends LitElement {
     return html`
       <div class="approval-queue-rest" role="list" aria-label="排队中的审批">
         ${items.map((item, index) => {
-          const busy = this.busyRequestId === item.id;
+          const busy = this.busyRequests.has(this.requestKey(item));
           const command = queuedNativeCommandPreview(item);
           const descriptionId = command ? `queued-approval-command-${index}` : nothing;
           return html`
@@ -552,7 +575,9 @@ export class MetreApprovalModal extends LitElement {
     if (!this.controller) {
       return;
     }
-    this.busyRequestId = item.id;
+    if (!this.beginRequest(item)) {
+      return;
+    }
     this.errorByRequestId = { ...this.errorByRequestId, [item.id]: "" };
     let result: ApprovalActionResult;
     if (kind === "resolve") {
@@ -571,7 +596,7 @@ export class MetreApprovalModal extends LitElement {
         this.reasonEditor = null;
       }
     }
-    this.busyRequestId = null;
+    this.finishRequest(item);
     if (!result.ok) {
       this.errorByRequestId = { ...this.errorByRequestId, [item.id]: result.error ?? "操作失败" };
       return;
@@ -595,7 +620,9 @@ export class MetreApprovalModal extends LitElement {
     if (!pattern) {
       return;
     }
-    this.busyRequestId = item.id;
+    if (!this.beginRequest(item)) {
+      return;
+    }
     this.errorByRequestId = { ...this.errorByRequestId, [item.id]: "" };
     const result = await this.controller.resolveAlways(
       item.id,
@@ -603,7 +630,7 @@ export class MetreApprovalModal extends LitElement {
       { decision: "approve" },
       { descendant: item.isDescendant },
     );
-    this.busyRequestId = null;
+    this.finishRequest(item);
     if (!result.ok) {
       this.errorByRequestId = { ...this.errorByRequestId, [item.id]: result.error ?? "操作失败" };
       return;
