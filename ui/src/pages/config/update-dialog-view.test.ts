@@ -41,6 +41,45 @@ describe("updateDialogView", () => {
     );
   });
 
+  it.each(["check", "error"] as const)(
+    "%s: omits previous release text until this check confirms an update",
+    (stage) => {
+      const info = {
+        version: "2.5.48",
+        summary: "上次安装的说明",
+        details: ["一", "二", "三"],
+        manualUrl: "https://mirror.example/pinkie.exe",
+      };
+      const view = updateDialogView(
+        state({
+          stage,
+          info,
+          route: "mirror",
+          busy: stage === "check",
+          errorAt: 0,
+          notesOpen: true,
+        }),
+      );
+      expect(view.version).toBe("");
+      expect(view.notesHidden).toBe(true);
+      expect(view.summary).toBe("");
+      expect(view.details).toEqual([]);
+      expect(view.manualHref).toBe(info.manualUrl);
+      expect(view.manualHidden).toBe(stage !== "error");
+      expect(info.version).toBe("2.5.48");
+    },
+  );
+
+  it.each([1, 3])("keeps confirmed release text after a failure at step %i", (errorAt) => {
+    const info = { version: "3.0.0", notes: "本次更新\n修复了问题" };
+    const view = updateDialogView(state({ stage: "error", errorAt, info }));
+    expect(view.version).toBe("新版本 3.0.0");
+    expect(view.notesHidden).toBe(false);
+    expect(view.summary).toBe("本次更新");
+    expect(view.details).toEqual(["修复了问题"]);
+    expect(view.primaryLabel).toBe("重新试试");
+  });
+
   it("available: version eyebrow, route picker, unchanged-checkout wording", () => {
     const view = updateDialogView(state({ stage: "available", info: { version: "3.0.0" } }));
     expect(view.version).toBe("新版本 3.0.0");

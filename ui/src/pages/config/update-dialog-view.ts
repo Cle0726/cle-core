@@ -207,7 +207,10 @@ export function updateDialogView(state: UpdateDialogState): UpdateDialogView {
     left = `${left} · 国内线路`;
   }
 
-  const notes = notesOf(state.info);
+  // A fresh check may still carry the last release. Keep the manual link but only
+  // show release text once the check has identified a version.
+  const release = s === "check" || (s === "error" && state.errorAt === 0) ? null : state.info;
+  const notes = notesOf(release);
   // 两三句短话就直接摆出来；多了只给摘要，旁边放碧琪的展开入口。
   const long = isLongNotes(notes);
   const open = !long || state.notesOpen;
@@ -218,8 +221,8 @@ export function updateDialogView(state: UpdateDialogState): UpdateDialogView {
     stage: s,
     title: texts[0] || "",
     intro: texts[1] || "",
-    version: state.info?.version
-      ? `${s === "installed" ? "现在是" : "新版本"} ${state.info.version}`
+    version: release?.version
+      ? `${s === "installed" ? "现在是" : "新版本"} ${release.version}`
       : "",
     panelHidden: s === "installed",
     reassureHidden: s === "installed",
