@@ -18,7 +18,6 @@
 const SECRET_PATTERNS: readonly RegExp[] = [
   /\b[A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD)\b\s*[=:]\s*(["']?)([^\s"'\x5c]+)\1/g,
   /[?&](?:access[-_]?token|auth[-_]?token|hook[-_]?token|refresh[-_]?token|api[-_]?key|client[-_]?secret|token|key|secret|password|pass|passwd|auth|signature)=([^&\s"'<>]+)/gi,
-  /"(?:apiKey|token|secret|password|passwd|accessToken|refreshToken)"\s*:\s*"([^"]+)"/g,
   /Authorization\s*[:=]\s*Bearer\s+([A-Za-z0-9._~/\-+=]+)/gi,
   /\bBearer\s+([A-Za-z0-9._~/\-+=]{18,})/gi,
   /\b(sk-[A-Za-z0-9_-]{8,})\b/g,
@@ -40,7 +39,11 @@ function maskToken(token: string): string {
 function redactMatch(match: string, groups: readonly string[]): string {
   const token = groups.findLast((value) => typeof value === "string" && value.length > 0) ?? match;
   const masked = maskToken(token);
-  return token === match ? masked : match.replace(token, masked);
+  if (token === match) {
+    return masked;
+  }
+  const start = match.lastIndexOf(token);
+  return match.slice(0, start) + masked + match.slice(start + token.length);
 }
 
 /**
@@ -54,6 +57,12 @@ export function redactSensitiveText(text: string): string {
   let next = text.replace(
     /(-----BEGIN [A-Z ]*PRIVATE KEY-----)[\s\S]+?(-----END [A-Z ]*PRIVATE KEY-----)/g,
     "$1\n...redacted...\n$2",
+  );
+  // Match escaped pairs as part of the value. Mask in place by capture boundary:
+  // looking up the value in the match can replace the field name instead.
+  next = next.replace(
+    /("(?:apiKey|token|secret|password|passwd|accessToken|refreshToken)"\s*:\s*")(?:[^"\\]|\\[\s\S])+"/g,
+    '$1***"',
   );
   for (const pattern of SECRET_PATTERNS) {
     next = next.replace(pattern, (...args: string[]) => redactMatch(args[0] ?? "", args.slice(1, -2)));
