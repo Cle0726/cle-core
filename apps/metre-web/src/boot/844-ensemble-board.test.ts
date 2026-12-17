@@ -120,3 +120,23 @@ describe("844-ensemble-board boot", () => {
     }
   });
 });
+
+it("prevents retained controls from dispatching after a session or gateway swap and disposal", async () => {
+  const rpc = makeRpc();
+  const other = makeRpc();
+  const handle = install(vi.fn());
+  const context = { rpc, sessionKey: "one", connected: true, locked: false };
+  handle.sync(context);
+  const first = handle.getActions()!;
+  handle.sync({ ...context, sessionKey: "two" });
+  const second = handle.getActions()!;
+  handle.sync({ ...context, sessionKey: "two", rpc: other });
+  const last = handle.getActions()!;
+  await first.pause();
+  await second.stopAll();
+  expect(rpc.request).not.toHaveBeenCalled();
+  await last.resume();
+  handle.dispose();
+  await last.stopVoice({ threadId: "voice", external: false });
+  expect(other.request).toHaveBeenCalledTimes(1);
+});
