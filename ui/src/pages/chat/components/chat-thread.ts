@@ -494,7 +494,7 @@ export function renderChatPinnedMessages(
 
 let activeReplyContextMenu: HTMLElement | null = null;
 let activeReplyContextMenuPaneId: string | null = null;
-let contextMenuDocumentClickHandler: ((event: MouseEvent) => void) | null = null;
+let contextMenuOutsideHandler: ((event: Event) => void) | null = null;
 let contextMenuKeydownHandler: ((event: KeyboardEvent) => void) | null = null;
 
 function removeReplyContextMenu(paneId?: string) {
@@ -505,9 +505,10 @@ function removeReplyContextMenu(paneId?: string) {
   activeReplyContextMenu = null;
   activeReplyContextMenuPaneId = null;
   document.querySelector(".chat-reply-context-menu")?.remove();
-  if (contextMenuDocumentClickHandler) {
-    document.removeEventListener("click", contextMenuDocumentClickHandler);
-    contextMenuDocumentClickHandler = null;
+  if (contextMenuOutsideHandler) {
+    document.removeEventListener("click", contextMenuOutsideHandler);
+    document.removeEventListener("focusin", contextMenuOutsideHandler);
+    contextMenuOutsideHandler = null;
   }
   if (contextMenuKeydownHandler) {
     document.removeEventListener("keydown", contextMenuKeydownHandler);
@@ -604,28 +605,26 @@ function handleChatContextMenu(event: MouseEvent, props: ChatThreadProps) {
   }
   menu.style.left = `${Math.max(0, left)}px`;
   menu.style.top = `${Math.max(0, top)}px`;
-  button.focus();
-  requestAnimationFrame(() => {
-    if (!menu.isConnected || activeReplyContextMenu !== menu) {
+  contextMenuOutsideHandler = (nextEvent) => {
+    if (!menu.contains(nextEvent.target as Node | null)) {
+      removeReplyContextMenu();
+    }
+  };
+  contextMenuKeydownHandler = (nextEvent) => {
+    if (nextEvent.key === "Escape") {
+      nextEvent.preventDefault();
+      nextEvent.stopPropagation();
+    } else if (nextEvent.key !== "Tab" || !menu.contains(nextEvent.target as Node | null)) {
       return;
     }
-    contextMenuDocumentClickHandler = (nextEvent: MouseEvent) => {
-      if (!menu.contains(nextEvent.target as Node | null)) {
-        removeReplyContextMenu();
-      }
-    };
-    const handleKeydown = (nextEvent: KeyboardEvent) => {
-      if (nextEvent.key === "Escape") {
-        nextEvent.preventDefault();
-        nextEvent.stopPropagation();
-        removeReplyContextMenu();
-        props.onFocusComposer?.();
-      }
-    };
-    contextMenuKeydownHandler = handleKeydown;
-    document.addEventListener("click", contextMenuDocumentClickHandler);
-    document.addEventListener("keydown", handleKeydown);
-  });
+    // The menu lives at the end of body. Resume native Tab order from this pane's composer.
+    removeReplyContextMenu();
+    props.onFocusComposer?.();
+  };
+  document.addEventListener("click", contextMenuOutsideHandler);
+  document.addEventListener("focusin", contextMenuOutsideHandler);
+  document.addEventListener("keydown", contextMenuKeydownHandler);
+  button.focus();
 }
 
 function renderLoadingSkeleton() {
