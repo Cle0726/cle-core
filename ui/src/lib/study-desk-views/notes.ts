@@ -323,6 +323,8 @@ export function mountNotesView(root: HTMLElement, ctx: NotesViewContext): NotesV
 
   let alive = true;
   let revision = 0;
+  let loadedRevision = 0;
+  let manuscriptRoute: NotesRoute | undefined;
   let data: NotesListResponse | null = null;
   let toc: NoteTocData | null = null;
   let menu: { node: HTMLElement; anchor: HTMLElement; scrollTop?: number } | null = null;
@@ -847,8 +849,10 @@ export function mountNotesView(root: HTMLElement, ctx: NotesViewContext): NotesV
       }
       toc = results[0] as NoteTocData;
       data = results[1] as NotesListResponse;
+      loadedRevision = token;
       if (route.subject && mode === "manuscript") {
         section = results[2] as ManuscriptResponse;
+        manuscriptRoute = route;
       }
       if (route.view === "inbox") {
         moves = results[2] as NotesMovesPreview | null;
@@ -1919,7 +1923,13 @@ export function mountNotesView(root: HTMLElement, ctx: NotesViewContext): NotesV
 
   function exportMarkdown(): void {
     const md = section?.section?.markdown;
-    if (!route.subject || !md) {
+    if (
+      loadedRevision !== revision ||
+      !route.subject ||
+      manuscriptRoute?.exam !== route.exam ||
+      manuscriptRoute?.subject !== route.subject ||
+      !md
+    ) {
       toast("请先打开一节整理稿");
       return;
     }
@@ -1927,6 +1937,10 @@ export function mountNotesView(root: HTMLElement, ctx: NotesViewContext): NotesV
   }
 
   function exportAnki(): void {
+    if (!data || loadedRevision !== revision) {
+      toast("请先载入当前笔记再导出");
+      return;
+    }
     downloadFile(buildAnkiCsv(data?.notes || []), "笔记-Anki.csv", "text/csv");
   }
 
