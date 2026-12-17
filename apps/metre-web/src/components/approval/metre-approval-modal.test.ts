@@ -75,6 +75,61 @@ afterEach(() => {
 });
 
 describe("metre-approval-modal", () => {
+  const rejectSelector = ".approval-card__actions button.approval-btn--danger";
+  async function draft(el: MetreApprovalModal, value: string) {
+    const root = el.shadowRoot!;
+    if (!root.querySelector("textarea")) {
+      root.querySelector<HTMLButtonElement>(rejectSelector)!.click();
+    }
+    await el.updateComplete;
+    const input = root.querySelector<HTMLTextAreaElement>(".approval-card__reason")!;
+    input.value = value;
+    input.dispatchEvent(new Event("input"));
+    await el.updateComplete;
+  }
+
+  it("rejects a queued child without submitting or clearing the primary draft", async () => {
+    const request = vi.fn(async () => ({}));
+    const changed = vi.fn();
+    const controller = new ApprovalController(createPort(request), "agent:main:main");
+    const child = record({ id: "child", threadId: "child-thread", createdAt: 101 });
+    const { el } = await mountModal(buildApprovalQueue([record()], [child]), controller, changed);
+    await draft(el, "primary only");
+    el.shadowRoot!.querySelector<HTMLButtonElement>(".approval-queue-row__actions button:first-child")!.click();
+    await vi.waitFor(() => expect(changed).toHaveBeenCalledOnce());
+    expect(request).toHaveBeenCalledExactlyOnceWith("thread.pending.cancel", {
+      threadId: "agent:main:main", requestId: "child", descendant: true,
+    });
+    expect(el.shadowRoot!.querySelector<HTMLTextAreaElement>("textarea")?.value).toBe("primary only");
+  });
+
+  it("retains a reason on refresh but discards it when another thread reuses the ID", async () => {
+    const { el } = await mountModal(buildApprovalQueue([record()]));
+    await draft(el, "original");
+    el.queue = buildApprovalQueue([record()]);
+    await el.updateComplete;
+    expect(el.shadowRoot!.querySelector<HTMLTextAreaElement>("textarea")?.value).toBe("original");
+    el.queue = buildApprovalQueue([record({ threadId: "replacement" })]);
+    await el.updateComplete;
+    expect(el.shadowRoot!.querySelector("textarea")).toBeNull();
+  });
+
+  it("does not close a replacement editor when the prior cancellation settles", async () => {
+    let finish!: () => void;
+    const pending = new Promise<void>((resolve) => { finish = resolve; });
+    const controller = new ApprovalController(createPort(() => pending), "agent:main:main");
+    const changed = vi.fn();
+    const { el } = await mountModal(buildApprovalQueue([record()]), controller, changed);
+    await draft(el, "first");
+    el.shadowRoot!.querySelector<HTMLButtonElement>(rejectSelector)!.click();
+    el.queue = buildApprovalQueue([record({ id: "second" })]);
+    await el.updateComplete;
+    await draft(el, "second");
+    finish();
+    await vi.waitFor(() => expect(changed).toHaveBeenCalledOnce());
+    expect(el.shadowRoot!.querySelector<HTMLTextAreaElement>("textarea")?.value).toBe("second");
+  });
+
   it("opens the native dialog modally when a primary request is present", async () => {
     const queue = buildApprovalQueue([record()]);
     const { el } = await mountModal(queue);
