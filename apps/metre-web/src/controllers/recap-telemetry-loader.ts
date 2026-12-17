@@ -261,9 +261,6 @@ export function createRecapTelemetryLoader(options: RecapTelemetryLoaderOptions)
 
   function setSnapshot(next: RecapTelemetrySnapshot): void {
     snapshot = next;
-    if (disposed) {
-      return;
-    }
     for (const listener of listeners) {
       listener(snapshot);
     }
@@ -271,6 +268,9 @@ export function createRecapTelemetryLoader(options: RecapTelemetryLoaderOptions)
 
   async function doRefresh(params: RefreshParams, scope: Scope): Promise<RecapTelemetrySnapshot> {
     setSnapshot({ ...snapshot, loading: true, error: null });
+    if (scope !== current) {
+      return snapshot;
+    }
     try {
       const payload = await rpc.request("sessions.usage", { sessions: params.sessions, month: params.month });
       if (scope !== current) {
@@ -306,6 +306,9 @@ export function createRecapTelemetryLoader(options: RecapTelemetryLoaderOptions)
   }
 
   function refresh(params: RefreshParams): Promise<RecapTelemetrySnapshot> {
+    if (disposed) {
+      return Promise.resolve(snapshot);
+    }
     // Session order can change on every message without changing the totals.
     const key = JSON.stringify([params.month, params.sessions.toSorted()]);
     if (current?.key !== key) {
@@ -334,6 +337,9 @@ export function createRecapTelemetryLoader(options: RecapTelemetryLoaderOptions)
     const loadingState = new Map(snapshot.sessionUsageState);
     loadingState.set(sessionKey, { summary: previous?.summary ?? null, loading: true, error: null });
     setSnapshot({ ...snapshot, sessionUsageState: loadingState });
+    if (activeLoads.get(sessionKey) !== token) {
+      return null;
+    }
     try {
       const payload = await rpc.request("sessions.usage", { key: sessionKey });
       if (activeLoads.get(sessionKey) !== token) {
@@ -363,6 +369,9 @@ export function createRecapTelemetryLoader(options: RecapTelemetryLoaderOptions)
   }
 
   function loadSessionUsage(sessionKey: string, opts?: { force?: boolean }): Promise<SessionUsageSummary | null> {
+    if (disposed) {
+      return Promise.resolve(null);
+    }
     const existingCall = sessionInFlight.get(sessionKey);
     if (existingCall && !opts?.force) {
       return existingCall;
@@ -385,13 +394,19 @@ export function createRecapTelemetryLoader(options: RecapTelemetryLoaderOptions)
   return {
     getSnapshot: () => snapshot,
     subscribe: (listener) => {
-      listeners.add(listener);
+      if (!disposed) {
+        listeners.add(listener);
+      }
       return () => listeners.delete(listener);
     },
     refresh,
     loadSessionUsage,
     dispose: () => {
       disposed = true;
+      current = null;
+      activeLoads.clear();
+      sessionInFlight.clear();
+      snapshot = emptySnapshot();
       listeners.clear();
     },
   };

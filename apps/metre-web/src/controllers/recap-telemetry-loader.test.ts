@@ -372,3 +372,35 @@ describe("recap query scope", () => {
     expect((await next).recap).toBeNull();
   });
 });
+
+describe("recap loader teardown", () => {
+  const params = { sessions: ["session-a"], month: "2026-11" };
+
+  it("drops late totals and per-session results", async () => {
+    const { rpc } = makeRpc(() => SAMPLE_PAYLOAD);
+    const loader = createRecapTelemetryLoader({ rpc });
+    const totals = loader.refresh(params);
+    const usage = loader.loadSessionUsage("session-a");
+    loader.dispose();
+    const snapshot = loader.getSnapshot();
+    expect(await usage).toBeNull();
+    expect(await totals).toBe(snapshot);
+    expect(loader.getSnapshot()).toBe(snapshot);
+  });
+
+  it("stops before dispatch when a loading listener tears down the loader", async () => {
+    const { rpc, calls } = makeRpc(() => SAMPLE_PAYLOAD);
+    for (const first of ["totals", "usage"]) {
+      const loader = createRecapTelemetryLoader({ rpc });
+      loader.subscribe(() => loader.dispose());
+      if (first === "totals") {
+        await loader.refresh(params);
+      } else {
+        await loader.loadSessionUsage("session-a");
+      }
+      await loader.refresh({ ...params, force: true });
+      await loader.loadSessionUsage("session-b");
+    }
+    expect(calls).toHaveLength(0);
+  });
+});
