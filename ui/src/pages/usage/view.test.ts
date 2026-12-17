@@ -217,6 +217,39 @@ describe("renderUsage", () => {
     expect(agentFilter?.textContent).toContain("research");
   });
 
+  it("keeps agent choices interactive but closes their popover on an outside click", () => {
+    const container = document.createElement("div");
+    document.body.append(container);
+    try {
+      const props = createUsageProps();
+      props.data.agents = ["research"];
+      props.data.sessions = [{ key: "sample", channel: "web", usage: null }];
+      const onAgentChange = vi.fn();
+      props.callbacks.filters.onAgentChange = onAgentChange;
+      render(renderUsage(props), container);
+      const [agent, channel] = container.querySelectorAll<HTMLDetailsElement>(".usage-filter-select");
+
+      agent.open = true;
+      agent.dispatchEvent(new Event("toggle"));
+      agent.querySelectorAll<HTMLInputElement>('input[type="radio"]')[1].click();
+      expect(onAgentChange).toHaveBeenCalledWith("research");
+      expect(agent.open).toBe(true);
+
+      channel.querySelector("summary")!.click();
+      expect(agent.open).toBe(false);
+      expect(channel.open).toBe(true);
+      channel.open = false;
+
+      agent.open = true;
+      agent.dispatchEvent(new Event("toggle"));
+      container.querySelector<HTMLInputElement>(".usage-query-input")!.click();
+      expect(agent.open).toBe(false);
+      expect(onAgentChange).toHaveBeenCalledTimes(1);
+    } finally {
+      container.remove();
+    }
+  });
+
   it("renders provider plans, quotas, and billing independently of session usage", () => {
     const container = document.createElement("div");
 
