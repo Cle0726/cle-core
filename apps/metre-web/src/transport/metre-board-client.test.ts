@@ -447,3 +447,20 @@ it("keeps valid voice counts when another counter is invalid", () => {
     total: 2, running: 1, failed: 0, waiting: 0,
   });
 });
+
+it("keeps the new connection's shared request when the old one settles", async () => {
+  const replies: Array<(value: { count: number }) => void> = [];
+  const { client, request } = makeClient(() =>
+    new Promise<{ count: number }>((resolve) => { replies.push(resolve); }),
+  );
+  const old = client.getPendingCount();
+  client.invalidate();
+  const current = client.getPendingCount();
+  expect(request).toHaveBeenCalledTimes(2);
+  replies[0]!({ count: 1 });
+  await old;
+  const repeated = client.getPendingCount();
+  expect(request).toHaveBeenCalledTimes(2);
+  replies[1]!({ count: 2 });
+  expect(await Promise.all([current, repeated])).toEqual([2, 2]);
+});
