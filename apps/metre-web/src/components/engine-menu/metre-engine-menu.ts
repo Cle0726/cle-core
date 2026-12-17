@@ -251,7 +251,11 @@ export class MetreEngineMenu extends LitElement {
 
   private renderMenu(): TemplateResult {
     const rows = this.menuState.engines.map((engine) => describeEngineRow(engine, this.menuState));
-    return html`<div class="menu" role="menu" aria-label="引擎与模型">${rows.map((row) => this.renderEngineRow(row))}</div>`;
+    return html`<div class="menu" role="menu" aria-label="引擎与模型">${repeat(
+      rows,
+      (row) => row.id,
+      (row) => this.renderEngineRow(row),
+    )}</div>`;
   }
 
   private renderEngineRow(row: EngineMenuRow): TemplateResult {
