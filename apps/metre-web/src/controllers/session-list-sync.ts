@@ -25,7 +25,12 @@ export function bindSessionListSync(gateway: SessionSyncGateway, options: Sessio
 
   async function read(params: Readonly<Record<string, unknown>>): Promise<SessionRow[] | null> {
     const payload = (await gateway.request("sessions.list", params)) as SessionsListResult | null;
-    return Array.isArray(payload?.sessions) ? payload.sessions.filter(isSessionRow) : null;
+    if (!Array.isArray(payload?.sessions)) {
+      return null;
+    }
+    const rows = payload.sessions.filter(isSessionRow);
+    // Only an explicitly empty list confirms that all previous rows are gone.
+    return payload.sessions.length > 0 && rows.length === 0 ? null : rows;
   }
 
   async function load(connection: Connection): Promise<void> {
