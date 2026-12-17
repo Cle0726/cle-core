@@ -13,6 +13,7 @@ export class ResizableDivider extends LitElement {
   @property({ type: String }) label = "Resize split view";
   @property({ type: String, reflect: true }) orientation: "vertical" | "horizontal" = "vertical";
 
+  private observedPair?: { previous: Element; next: Element; observer: ResizeObserver };
   private isDragging = false;
   private startPosition = 0;
   private startRatio = 0;
@@ -68,6 +69,9 @@ export class ResizableDivider extends LitElement {
   override connectedCallback() {
     super.connectedCallback();
     this.setStaticAccessibilityAttributes();
+    if (this.hasUpdated) {
+      this.syncRange();
+    }
     this.addEventListener("pointerdown", this.handlePointerDown);
     this.addEventListener("keydown", this.handleKeyDown);
   }
@@ -76,13 +80,67 @@ export class ResizableDivider extends LitElement {
     super.disconnectedCallback();
     this.removeEventListener("pointerdown", this.handlePointerDown);
     this.removeEventListener("keydown", this.handleKeyDown);
+    this.observedPair?.observer.disconnect();
+    this.observedPair = undefined;
     this.stopDragging();
   }
 
+  // A split pane may reach its CSS minimum before the configured ratio limit.
+  // Keep Home/End, the next drag or key step and the announced range in sync.
+  private paneRange() {
+    const previous = this.previousElementSibling;
+    const next = this.nextElementSibling;
+    const horizontal = this.orientation === "horizontal";
+    const pane = horizontal ? "chat-split-view__pane" : "chat-split-view__column";
+    const fallback = { min: this.minRatio, max: this.maxRatio };
+    if (!previous?.classList.contains(pane) || !next?.classList.contains(pane)) {
+      return fallback;
+    }
+    const axis = horizontal ? "height" : "width";
+    const size = previous.getBoundingClientRect()[axis] + next.getBoundingClientRect()[axis];
+    if (size <= 0) {
+      return fallback;
+    }
+    const floor = (el: Element) => {
+      const value = getComputedStyle(el)[horizontal ? "minHeight" : "minWidth"];
+      return value.endsWith("px") ? Number.parseFloat(value) / size : 0;
+    };
+    const min = Math.max(this.minRatio, floor(previous));
+    const max = Math.min(this.maxRatio, 1 - floor(next));
+    return { min, max: Math.max(min, max) };
+  }
+
+  private syncRange() {
+    // In a three-pane split an adjacent divider can move without resizing the parent.
+    const previous = this.previousElementSibling;
+    const next = this.nextElementSibling;
+    if (this.observedPair?.previous !== previous || this.observedPair?.next !== next) {
+      this.observedPair?.observer.disconnect();
+      this.observedPair = undefined;
+      if (
+        this.isConnected &&
+        this.parentElement?.matches(".chat-split-view, .chat-split-view__column") &&
+        previous &&
+        next &&
+        typeof ResizeObserver === "function"
+      ) {
+        const observer = new ResizeObserver(() => this.syncRange());
+        this.observedPair = { previous, next, observer };
+        observer.observe(previous);
+        observer.observe(next);
+      }
+    }
+    const range = this.paneRange();
+    this.setAttribute("aria-valuemin", String(this.toAriaValue(range.min)));
+    this.setAttribute("aria-valuemax", String(this.toAriaValue(range.max)));
+    this.setAttribute(
+      "aria-valuenow",
+      String(this.toAriaValue(this.clampRatio(this.splitRatio, range))),
+    );
+  }
+
   protected override updated() {
-    this.setAttribute("aria-valuemin", String(this.toAriaValue(this.minRatio)));
-    this.setAttribute("aria-valuemax", String(this.toAriaValue(this.maxRatio)));
-    this.setAttribute("aria-valuenow", String(this.toAriaValue(this.splitRatio)));
+    this.syncRange();
     if (this.label) {
       this.setAttribute("aria-label", this.label);
     } else {
@@ -97,7 +155,7 @@ export class ResizableDivider extends LitElement {
     }
     this.isDragging = true;
     this.startPosition = this.orientation === "horizontal" ? e.clientY : e.clientX;
-    this.startRatio = this.splitRatio;
+    this.startRatio = this.clampRatio(this.splitRatio);
     this.classList.add("dragging");
     this.focus();
     this.capturePointer(e.pointerId);
@@ -147,9 +205,9 @@ export class ResizableDivider extends LitElement {
     const decreaseKey = this.orientation === "horizontal" ? "ArrowUp" : "ArrowLeft";
     const increaseKey = this.orientation === "horizontal" ? "ArrowDown" : "ArrowRight";
     if (e.key === decreaseKey) {
-      nextRatio = this.splitRatio - step;
+      nextRatio = this.clampRatio(this.splitRatio) - step;
     } else if (e.key === increaseKey) {
-      nextRatio = this.splitRatio + step;
+      nextRatio = this.clampRatio(this.splitRatio) + step;
     } else if (e.key === "Home") {
       nextRatio = this.minRatio;
     } else if (e.key === "End") {
@@ -188,8 +246,8 @@ export class ResizableDivider extends LitElement {
     );
   }
 
-  private clampRatio(value: number) {
-    return Math.max(this.minRatio, Math.min(this.maxRatio, value));
+  private clampRatio(value: number, range = this.paneRange()) {
+    return Math.max(range.min, Math.min(range.max, value));
   }
 
   private toAriaValue(value: number) {
