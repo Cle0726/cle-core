@@ -368,3 +368,38 @@ it.each(["Escape", "outside click"])("dismisses a reattached open stash on %s", 
   await el.updateComplete;
   expect(q(el, ".menu")).toBeNull();
 });
+
+describe("draft stash ownership", () => {
+  const other = "agent:metre:s2";
+  const otherKey = DRAFT_STASH_STORAGE_PREFIX + other;
+  const original = JSON.stringify([{ id: "same", text: "first", at: NOW }]);
+  const separate = JSON.stringify([{ id: "same", text: "second", at: NOW }]);
+
+  it.each([".take", ".drop"])("ignores a stale %s click before the next session renders", async (action) => {
+    const storage = memoryStorage({ [KEY]: original, [otherKey]: separate });
+    const { el, changes } = await mount(storage);
+    await click(el, ".count");
+    el.sessionKey = other;
+    await click(el, action);
+    expect(changes).toEqual([]);
+    expect(storage.data.get(otherKey)).toBe(separate);
+    expect(storage.data.get(KEY)).toBe(original);
+  });
+
+  it.each(["session", "storage"])("does not remove a draft after a synchronous %s switch", async (change) => {
+    const storage = memoryStorage({ [KEY]: original, [otherKey]: separate });
+    const replacement = memoryStorage({ [KEY]: separate });
+    const { el } = await mount(storage);
+    el.addEventListener(DRAFT_STASH_CHANGE_EVENT, () => {
+      if (change === "session") {
+        el.sessionKey = other;
+      } else {
+        el.storage = replacement;
+      }
+    });
+    expect(el.restore("same")).toBe(false);
+    expect(storage.data.get(KEY)).toBe(original);
+    expect(storage.data.get(otherKey)).toBe(separate);
+    expect(replacement.data.get(KEY)).toBe(separate);
+  });
+});
