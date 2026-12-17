@@ -256,3 +256,41 @@ describe("metre-version-switcher", () => {
     }
   });
 });
+
+describe("version switcher focus", () => {
+  it("keeps keyboard navigation available when either step becomes disabled", async () => {
+    const { el } = await mountSwitcher(model({ versions: [version(), version({ id: "v2" })] }));
+    const root = el.shadowRoot!;
+    const group = root.querySelector<HTMLElement>(".switcher")!;
+    for (const step of ["下一版", "上一版"]) {
+      const button = root.querySelector<HTMLButtonElement>(`[aria-label="${step}"]`)!;
+      button.focus();
+      button.click();
+      await el.updateComplete;
+      expect(button.disabled).toBe(true);
+      expect(root.activeElement).toBe(group);
+    }
+    root.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+    expect(el.model.currentIndex).toBe(1);
+  });
+
+  it("keeps focus in the group when adoption replaces the button", async () => {
+    const { el } = await mountSwitcher(model());
+    const root = el.shadowRoot!;
+    const adopt = root.querySelector<HTMLButtonElement>("button.adopt")!;
+    adopt.focus();
+    adopt.click();
+    await el.updateComplete;
+    expect(root.activeElement).toBe(root.querySelector(".switcher"));
+  });
+
+  it("leaves external focus alone when a model update disables a button", async () => {
+    const { el, container } = await mountSwitcher(model({ versions: [version(), version({ id: "v2" })] }));
+    const outside = document.createElement("button");
+    container.append(outside);
+    outside.focus();
+    el.jumpTo("v2");
+    await el.updateComplete;
+    expect(document.activeElement).toBe(outside);
+  });
+});
