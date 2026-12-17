@@ -97,6 +97,7 @@ describe("boot registry", () => {
       "370-composer-bang.ts",
       "375-metre-cat.ts",
       "376-metre-backstage.ts",
+      "377-metre-cat-memory.ts",
       "380-feedback.ts",
       "390-metre-prefs.ts",
       "400-metre-preview.ts",
