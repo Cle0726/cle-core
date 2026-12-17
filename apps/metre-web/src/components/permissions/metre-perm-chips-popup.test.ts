@@ -242,3 +242,27 @@ it("does not follow a stale level read with an allowlist read on the next gatewa
   expect(el.shadowRoot?.querySelector('[data-chip-id="allowlist"]')).toBeNull();
   expect(set).not.toHaveBeenCalled();
 });
+
+it("names the allowlist field and identifies each removal target", async () => {
+  const { el, set } = await mount(800, 800, new DOMRect());
+  const patterns = ["tool-a", "tool-b"];
+  el.gateway = {
+    get: async () => ({
+      file: {
+        version: 1,
+        defaults: { security: "allowlist", ask: "on-miss" },
+        agents: { metre: { allowlist: patterns.map((pattern) => ({ pattern })) } },
+      },
+    }),
+    set,
+  };
+  await el.updateComplete;
+  await vi.waitFor(() => expect(chip(el, "allowlist").disabled).toBe(false));
+  chip(el, "allowlist").click();
+  await el.updateComplete;
+  const dialog = panel(el)!;
+  expect(dialog.querySelector("input")?.getAttribute("aria-label")).toBe("添加允许清单规则");
+  const names = [...dialog.querySelectorAll(".pk-perm-allow__remove")].map((button) => button.getAttribute("aria-label"));
+  expect(names).toEqual(["移除 tool-a", "移除 tool-b"]);
+  expect(set).not.toHaveBeenCalled();
+});
