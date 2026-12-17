@@ -161,6 +161,7 @@ describe("boot registry", () => {
       "830-usage-stats.ts",
       "831-metre-read.ts",
       "840-game-stage.ts",
+      "845-game-practice-session.ts",
       "850-game-world.ts",
       "855-context-compact.ts",
       "856-settings-user.ts",
