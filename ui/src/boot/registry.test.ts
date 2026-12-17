@@ -145,6 +145,7 @@ describe("boot registry", () => {
       "746-session-board-data.ts",
       "748-splash.ts",
       "758-session-tools.ts",
+      "759-metre-web-flag.ts",
       "760-ask-user.ts",
       "770-metre-suggest.ts",
       "780-metre-find.ts",
