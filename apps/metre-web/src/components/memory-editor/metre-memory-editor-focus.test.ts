@@ -115,6 +115,30 @@ describe("opening a row from the project-memory dialog", () => {
     return { app, dialog, editor, trigger, committed };
   }
 
+  it("keeps a draft on refresh but never carries it to a matching id in another session", async () => {
+    const { app, editor, committed } = await openDialog();
+    await beginEdit(editor);
+    const memory = app.model.memoryEditor!;
+    app.model = { ...app.model, memoryEditor: { ...memory, items: [{ ...item }] } };
+    await app.updateComplete;
+    await editor.updateComplete;
+    expect(editor.shadowRoot!.querySelector("input")?.value).toBe("New draft");
+
+    const key = "synthetic:other";
+    app.model = {
+      ...app.model, selectedKey: key, sessions: [{ key, label: "Other" }],
+      memoryEditor: { ...memory, sessionKey: key, items: [{ ...item, text: "Other text" }] },
+    };
+    await app.updateComplete;
+    const next = app.shadowRoot!.querySelector("metre-memory-editor")!;
+    await next.updateComplete;
+    expect(next.shadowRoot!.querySelector("input")).toBeNull();
+    next.shadowRoot!.querySelector<HTMLButtonElement>(".trigger")!.click();
+    await next.updateComplete;
+    expect(next.shadowRoot!.querySelector("input")?.value).toBe("Other text");
+    expect(committed).not.toHaveBeenCalled();
+  });
+
   it("focuses the edit field and returns to the same unsaved text on repeated Edit", async () => {
     const { app, dialog, editor, trigger, committed } = await openDialog();
     trigger.focus();
