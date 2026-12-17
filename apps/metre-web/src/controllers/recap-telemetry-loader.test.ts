@@ -326,3 +326,49 @@ describe("createRecapTelemetryLoader", () => {
     });
   });
 });
+
+describe("recap query scope", () => {
+  const initial = { sessions: ["one", "two"], month: "2026-11" };
+
+  it.each([
+    { sessions: ["two"], month: "2026-11" },
+    { sessions: ["one", "two"], month: "2026-12" },
+  ])("fetches a changed scope within the throttle window: %j", async (next) => {
+    const { rpc, calls } = makeRpc(() => SAMPLE_PAYLOAD);
+    const loader = createRecapTelemetryLoader({ rpc, now: () => 0 });
+    await loader.refresh(initial);
+    await loader.refresh({ ...initial, sessions: ["two", "one"] });
+    expect(calls).toHaveLength(1);
+    await loader.refresh(next);
+    expect(calls).toHaveLength(2);
+    expect(calls[1]?.params).toEqual(next);
+  });
+
+  it.each(["success", "failure"])("ignores an old scope's late %s", async (result) => {
+    let finish!: () => void;
+    const pending = new Promise((resolve, reject) => {
+      finish = () => result === "success" ? resolve(SAMPLE_PAYLOAD) : reject(new Error("late"));
+    });
+    const { rpc, calls } = makeRpc((_, params) => params?.month === initial.month ? pending : SAMPLE_PAYLOAD);
+    const loader = createRecapTelemetryLoader({ rpc });
+    const old = loader.refresh(initial);
+    const current = loader.refresh({ ...initial, month: "2026-12" });
+    expect(calls).toHaveLength(2);
+    await current;
+    const committed = loader.getSnapshot();
+    finish();
+    await old;
+    expect(loader.getSnapshot()).toBe(committed);
+    expect(loader.getSnapshot()).toMatchObject({ recap: { month: "2026-12" }, error: null, loading: false });
+  });
+
+  it("does not display another month's totals when the new month fails", async () => {
+    const { rpc, request } = makeRpc(() => SAMPLE_PAYLOAD);
+    const loader = createRecapTelemetryLoader({ rpc });
+    await loader.refresh(initial);
+    request.mockRejectedValueOnce(new Error("offline"));
+    const next = loader.refresh({ ...initial, month: "2026-12", force: true });
+    expect(loader.getSnapshot().recap).toBeNull();
+    expect((await next).recap).toBeNull();
+  });
+});
