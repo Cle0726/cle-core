@@ -88,15 +88,14 @@ export function classifyAttachment(file: AttachmentFile): AttachmentKind {
 }
 
 /**
- * Strips any path segment and C0/DEL control characters so a crafted filename
+ * Strips any path segment and control characters, line separators and bidi controls so a crafted filename
  * (e.g. `../../etc/passwd` or one carrying control codes) can never spoof a
  * directory segment or inject control codes into the display tray. Falls back
  * to a placeholder when nothing printable survives.
  */
 export function sanitizeDisplayName(name: string): string {
   const base = name.split(/[\\/]/).pop() ?? name;
-  // eslint-disable-next-line no-control-regex -- intentionally stripping control characters
-  const stripped = base.replace(/[\u0000-\u001f\u007f]/g, "");
+  const stripped = base.replace(/[\p{Cc}\p{Bidi_Control}\u2028\u2029]/gu, "");
   const trimmed = stripped.trim();
   return trimmed.length > 0 ? trimmed : "未命名文件";
 }
