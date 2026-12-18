@@ -109,7 +109,7 @@ describe("sessionTotalLine", () => {
   });
 });
 
-describe("paint session total button", () => {
+describe("paint chat usage controls", () => {
   beforeEach(() => {
     // Keep the synthetic pane separate from any custom elements registered by other UI tests.
     const frame = document.body.appendChild(document.createElement("iframe"));
@@ -132,6 +132,60 @@ describe("paint session total button", () => {
       return meta.querySelector<HTMLButtonElement>(".pk-chat-usage-total");
     };
   }
+
+  function mountUsageEntry(selector: string) {
+    const shell = document.body.appendChild(document.createElement("openclaw-app-shell"));
+    const sidebar = shell.appendChild(document.createElement("aside"));
+    sidebar.className = "sidebar";
+    sidebar.appendChild(document.createElement("div")).className = "laolao-session-controls";
+    mount()([{ role: "assistant", usage: { input: 12 } }]);
+    const button = document.querySelector<HTMLButtonElement>(selector);
+    assert.isNotNull(button);
+    return { shell, button };
+  }
+
+  describe.each([".pk-chat-usage-nav", ".pk-chat-usage-total"])("%s navigation", (selector) => {
+    function router() {
+      return {
+        route: "chat",
+        navigate(route: string) {
+          this.route = route;
+        },
+      };
+    }
+
+    it("prefers the shell and calls navigate on the shell itself", () => {
+      const { shell, button } = mountUsageEntry(selector);
+      const context = router();
+      const host = Object.assign(shell, router(), { context });
+      button.click();
+      expect(host.route).toBe("usage");
+      expect(context.route).toBe("chat");
+    });
+
+    it("calls the context as receiver when the shell has no navigate method", () => {
+      const { shell, button } = mountUsageEntry(selector);
+      const context = router();
+      Object.assign(shell, { context });
+      button.click();
+      expect(context.route).toBe("usage");
+    });
+  });
+
+  it("pushes /usage and signals popstate when neither navigation API is available", () => {
+    const { button } = mountUsageEntry(".pk-chat-usage-nav");
+    const push = vi.spyOn(window.history, "pushState").mockImplementation(() => {});
+    const onPopState = vi.fn();
+    window.addEventListener("popstate", onPopState);
+    try {
+      button.click();
+      expect(push).toHaveBeenCalledExactlyOnceWith({}, "", "/usage");
+      expect(onPopState).toHaveBeenCalledTimes(1);
+    } finally {
+      push.mockRestore();
+      window.removeEventListener("popstate", onPopState);
+    }
+  });
 
   it.each([
     [{ input: 0, output: 0 }, "本会话 输入 0 · 输出 0"],
