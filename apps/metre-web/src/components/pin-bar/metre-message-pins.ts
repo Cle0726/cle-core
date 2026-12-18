@@ -216,6 +216,12 @@ export class MetreMessagePins extends LitElement {
         <button
           type="button"
           class="unpin"
+          @keydown=${(event: KeyboardEvent) => {
+            // Focus moves to the next unpin button before the key may be released.
+            if (event.key === "Enter" && event.repeat) {
+              event.preventDefault();
+            }
+          }}
           aria-label=${`取消置顶：${pin.text.slice(0, 30)}`}
           @click=${() => this.handleUnpin(sessionKey, pin.id, index)}
         >取消置顶</button>
