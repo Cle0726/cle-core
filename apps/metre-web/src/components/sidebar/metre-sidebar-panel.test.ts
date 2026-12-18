@@ -1239,3 +1239,26 @@ describe("literal session keys in sidebar focus", () => {
     expect(root.activeElement).toBe(more);
   });
 });
+
+it("requires a separate gesture to confirm archived deletion after Enter", async () => {
+  const { el } = await mountSidebarPanel();
+  await expandArchived(el);
+  const deleted = vi.fn();
+  el.addEventListener(SIDEBAR_DELETE_EVENT, deleted);
+  const button = (await actionButton(el, ROW_C.key, "删除"))!;
+  button.focus();
+  button.click();
+  await el.updateComplete;
+  expect(button.textContent?.trim()).toBe("确认删除");
+  // jsdom does not generate the default native click from Enter.
+  const press = (repeat: boolean) => {
+    const event = new KeyboardEvent("keydown", { key: "Enter", repeat, bubbles: true, cancelable: true });
+    if (button.dispatchEvent(event)) {
+      button.click();
+    }
+  };
+  press(true);
+  expect(deleted).not.toHaveBeenCalled();
+  press(false);
+  expect(deleted).toHaveBeenCalledOnce();
+});
