@@ -194,3 +194,22 @@ describe("metre-ask-card", () => {
     expect(skipButton.disabled).toBe(true);
   });
 });
+
+it.each(["claimed", "repeat"])("preserves a typed answer on %s Enter", async (mode) => {
+  const { el } = await mountCard("继续吗？");
+  const input = el.shadowRoot!.querySelector("input")!;
+  const answer = vi.fn();
+  el.addEventListener("ask-answer", answer);
+  input.value = "稍后";
+  input.dispatchEvent(new Event("input"));
+  const key = new KeyboardEvent("keydown", { key: "Enter", repeat: mode === "repeat", cancelable: true });
+  if (mode === "claimed") {
+    key.preventDefault();
+  }
+  input.dispatchEvent(key);
+  await el.updateComplete;
+  expect(answer).not.toHaveBeenCalled();
+  expect(input.value).toBe("稍后");
+  input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
+  expect(answer).toHaveBeenCalledTimes(1);
+});
