@@ -403,3 +403,20 @@ describe("draft stash ownership", () => {
     expect(replacement.data.get(KEY)).toBe(separate);
   });
 });
+
+it("does not let held Enter activate another draft deletion after focus moves", async () => {
+  const storage = memoryStorage({
+    [KEY]: JSON.stringify(["a", "b"].map((id) => ({ id, text: id, at: NOW }))),
+  });
+  const { el } = await mount(storage, "busy");
+  await click(el, ".count");
+  await click(el, ".drop");
+  const next = el.shadowRoot!.activeElement!;
+  expect(next).toBe(q(el, ".drop"));
+  for (const repeat of [true, false]) {
+    const key = new KeyboardEvent("keydown", { key: "Enter", repeat, bubbles: true, cancelable: true });
+    next.dispatchEvent(key);
+    expect(key.defaultPrevented).toBe(repeat);
+  }
+  expect(JSON.parse(storage.data.get(KEY)!)).toHaveLength(1);
+});

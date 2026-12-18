@@ -505,6 +505,15 @@ export class MetreComposerBar extends LitElement {
   `;
 
   protected override willUpdate(changed: PropertyValues<this>): void {
+    // Return focus before removing the pill, only if its dismiss button still owns it.
+    if (
+      changed.has("quotedReply") && !this.quotedReply && !this.disabled &&
+      !changed.has("queueSessionRevision") &&
+      this.shadowRoot?.activeElement?.matches("metre-quote-reply-pill")
+    ) {
+      this.renderRoot.querySelector<HTMLTextAreaElement>(".input")?.focus({ preventScroll: true });
+    }
+
     // The tray handles surviving neighbors itself. Only hand focus back before
     // Lit unmounts the whole tray, while the user is still on that last chip.
     const tray = this.pendingAttachmentFocus;
