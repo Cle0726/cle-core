@@ -352,6 +352,57 @@ describe("createWorkspaceFocusPresenter", () => {
     presenter.dispose();
   });
 
+  it.each(["toggle", "outside"] as const)(
+    "removes the zero-count control from layout and keeps %s focus usable across updates",
+    (owner) => {
+      const presenter = createWorkspaceFocusPresenter();
+      const rail = buildRail();
+      rail.classList.add("chat-workspace-rail");
+      const style = document.createElement("style");
+      style.textContent = readFileSync(
+        path.resolve(
+          path.dirname(fileURLToPath(import.meta.url)),
+          "../../styles/workspace-focus.css",
+        ),
+        "utf8",
+      );
+      const outside = document.createElement("button");
+      const collapse = document.createElement("button");
+      collapse.className = "chat-workspace-rail__collapse-toggle";
+      rail.querySelector(".chat-workspace-rail__header")!.append(collapse);
+      document.body.append(style, outside, rail);
+      try {
+        presenter.decorate(rail);
+        const control = rail.querySelector<HTMLElement>(".laolao-workspace-focus")!;
+        const toggle = control.querySelector("button")!;
+        const extraRows = [
+          ...rail.querySelectorAll<HTMLElement>('[data-laolao-focus-hidden="true"]'),
+        ];
+        expect(extraRows.length).toBeGreaterThan(0);
+        const section = extraRows[0]!.parentElement!;
+        (owner === "toggle" ? toggle : outside).focus();
+        for (const row of extraRows) {
+          row.remove();
+        }
+        presenter.decorate(rail);
+        expect(control.hidden).toBe(true);
+        expect(getComputedStyle(control).display).toBe("none");
+        expect(document.activeElement).toBe(owner === "toggle" ? collapse : outside);
+        section.append(extraRows[0]!);
+        presenter.decorate(rail);
+        expect(control.hidden).toBe(false);
+        expect(getComputedStyle(control).display).toBe("flex");
+        expect(toggle.textContent).toContain("（1）");
+        expect(document.activeElement).toBe(owner === "toggle" ? collapse : outside);
+      } finally {
+        presenter.dispose();
+        style.remove();
+        outside.remove();
+        rail.remove();
+      }
+    },
+  );
+
   it("treats a missing-badge row as internal regardless of its path", () => {
     const rail = buildRail();
     const section = rail.querySelector(".chat-workspace-rail__section") as HTMLElement;

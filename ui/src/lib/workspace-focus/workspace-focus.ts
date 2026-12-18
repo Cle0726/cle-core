@@ -316,6 +316,12 @@ export function createWorkspaceFocusPresenter(): WorkspaceFocusPresenter {
       return;
     }
     if (count === 0) {
+      // Hiding the focused toggle would otherwise send the user's next Tab to the page.
+      if (toggle === rail.ownerDocument.activeElement) {
+        rail
+          .querySelector<HTMLButtonElement>(".chat-workspace-rail__collapse-toggle")
+          ?.focus({ preventScroll: true });
+      }
       control.hidden = true;
       return;
     }
