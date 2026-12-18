@@ -108,12 +108,16 @@ export class MetreActionMenu extends LitElement {
       return;
     }
     // Items may arrive after connection, or the current row may become disabled.
-    const { activeIndex } = this.menuState;
-    if (activeIndex === null || this.items[activeIndex]?.disabled !== false) {
+    const { activeIndex, pendingConfirmId } = this.menuState;
+    const activeItem = activeIndex === null ? undefined : this.items[activeIndex];
+    if (!activeItem || activeItem.disabled) {
       // Capture focus before Lit removes the row or its tabindex. An external
       // focus target must not be disturbed by a background items update.
       this.transferRowFocus = this.shadowRoot?.activeElement?.matches('[role="menuitem"]') === true;
-      this.menuState = { ...this.menuState, activeIndex: firstEnabledIndex(this.items) };
+      this.menuState = { activeIndex: firstEnabledIndex(this.items), pendingConfirmId: null };
+    } else if (pendingConfirmId !== null && (activeItem.id !== pendingConfirmId || !activeItem.destructive)) {
+      // A different action may now occupy the same enabled row.
+      this.menuState = { activeIndex, pendingConfirmId: null };
     }
   }
 
