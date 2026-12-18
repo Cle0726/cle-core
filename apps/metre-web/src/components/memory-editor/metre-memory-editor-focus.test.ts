@@ -209,3 +209,25 @@ it("retains the active memory draft and selection when another item is prepended
   input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
   expect(editor.shadowRoot!.activeElement?.getAttribute("data-memory-edit-trigger")).toBe(item.id);
 });
+
+it("rejects an Enter racing removal of the edited memory", async () => {
+  const editor = mount();
+  const commit = vi.fn();
+  editor.addEventListener("memory-edit-committed", commit);
+  const input = await beginEdit(editor);
+  editor.items = [];
+  enter(input);
+  await editor.updateComplete;
+  expect(commit).not.toHaveBeenCalled();
+});
+
+it("does not restore an orphaned draft when a removed ID returns", async () => {
+  const editor = mount();
+  await beginEdit(editor);
+  editor.items = [];
+  await editor.updateComplete;
+  editor.items = [{ ...item, text: "Replacement" }];
+  await editor.updateComplete;
+  expect(editor.shadowRoot!.querySelector("input")).toBeNull();
+  expect(editor.shadowRoot!.querySelector(".text")?.textContent).toBe("Replacement");
+});
