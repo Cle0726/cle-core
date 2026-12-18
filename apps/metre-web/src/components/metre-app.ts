@@ -1867,11 +1867,14 @@ export class MetreApp extends LitElement {
     return html`
       ${errorBanner}
       ${sessionMeta
-        ? html`<metre-session-meta
-            .model=${sessionMeta}
-            @metre-session-meta-rename=${(event: CustomEvent<SessionMetaRenameDetail>) =>
-              this.emitSessionRename(event.detail)}
-          ></metre-session-meta>`
+        ? keyed(
+            selectedKey,
+            html`<metre-session-meta
+              .model=${sessionMeta}
+              @metre-session-meta-rename=${(event: CustomEvent<SessionMetaRenameDetail>) =>
+                this.emitSessionRename(selectedKey, event.detail)}
+            ></metre-session-meta>`,
+          )
         : nothing}
       ${telemetry
         ? html`<metre-telemetry-bar
@@ -2072,9 +2075,9 @@ export class MetreApp extends LitElement {
   /** Forwards `<metre-session-meta>`'s commit as a rename intent for the
    * selected session; the host decides how to persist it (same forwarding
    * contract as `emitSessionJump`/`handleRecapClose`). */
-  private emitSessionRename(detail: SessionMetaRenameDetail): void {
-    const key = this.model.selectedKey;
-    if (!key) {
+  private emitSessionRename(key: string | null, detail: SessionMetaRenameDetail): void {
+    // Blur can commit the old editor after selection changes but before Lit renders.
+    if (!key || key !== this.model.selectedKey) {
       return;
     }
     this.dispatchEvent(
