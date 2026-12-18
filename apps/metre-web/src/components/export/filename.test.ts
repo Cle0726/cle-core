@@ -100,3 +100,9 @@ describe("Windows device filenames", () => {
     expect(sanitizeExportFilename(title, "md")).toBe(title + ".md");
   });
 });
+
+it("drops bidi formatting controls without removing ordinary RTL letters", () => {
+  expect(sanitizeExportFilename("تقرير\u202Etxt\u202C", "md")).toBe("تقريرtxt.md");
+  expect(sanitizeExportFilename("\u061C\u200E\u200F\u2066\u2067\u2068\u2069", "json")).toBe("session.json");
+  expect(sanitizeExportFilename("CO\u202DN", "md")).toBe("session.md");
+});
