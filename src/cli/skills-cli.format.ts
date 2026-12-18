@@ -68,10 +68,10 @@ const REMAINING_ESC_SEQUENCE_REGEX = new RegExp(
 );
 const JSON_CONTROL_CHAR_REGEX = new RegExp(String.raw`[\u0000-\u001f\u007f-\u009f]`, "g");
 
-function sanitizeJsonString(value: string): string {
+function sanitizeJsonString(value: string, preserveLf = false): string {
   return stripAnsi(value)
     .replace(REMAINING_ESC_SEQUENCE_REGEX, "")
-    .replace(JSON_CONTROL_CHAR_REGEX, "");
+    .replace(JSON_CONTROL_CHAR_REGEX, (char) => (preserveLf && char === "\n" ? char : ""));
 }
 
 function sanitizeJsonValue(value: unknown): unknown {
@@ -88,6 +88,18 @@ function sanitizeJsonValue(value: unknown): unknown {
   }
   return value;
 }
+// Only skill descriptions have semantic line breaks; JSON.stringify escapes each LF.
+function sanitizeSkillJson<T extends { description: string }>(skill: T) {
+  return Object.fromEntries(
+    Object.entries(skill).map(([key, value]) => [
+      key,
+      key === "description"
+        ? sanitizeJsonString(skill.description, true)
+        : sanitizeJsonValue(value),
+    ]),
+  );
+}
+
 function formatSkillName(skill: SkillStatusEntry): string {
   const emoji = normalizeSkillEmoji(skill.emoji);
   const name = theme.command(sanitizeForLog(skill.name));
@@ -121,27 +133,29 @@ export function formatSkillsList(report: SkillStatusReport, opts: SkillsListOpti
   const skills = opts.eligible ? report.skills.filter(isReadyForAgent) : report.skills;
 
   if (opts.json) {
-    const jsonReport = sanitizeJsonValue({
-      workspaceDir: report.workspaceDir,
-      managedSkillsDir: report.managedSkillsDir,
-      skills: skills.map((s) => ({
-        name: s.name,
-        description: s.description,
-        emoji: s.emoji,
-        eligible: s.eligible,
-        disabled: s.disabled,
-        blockedByAllowlist: s.blockedByAllowlist,
-        blockedByAgentFilter: s.blockedByAgentFilter,
-        modelVisible: s.modelVisible,
-        userInvocable: s.userInvocable,
-        commandVisible: s.commandVisible,
-        source: s.source,
-        bundled: s.bundled,
-        primaryEnv: s.primaryEnv,
-        homepage: s.homepage,
-        missing: s.missing,
-      })),
-    });
+    const jsonReport = {
+      workspaceDir: sanitizeJsonString(report.workspaceDir),
+      managedSkillsDir: sanitizeJsonString(report.managedSkillsDir),
+      skills: skills.map((s) =>
+        sanitizeSkillJson({
+          name: s.name,
+          description: s.description,
+          emoji: s.emoji,
+          eligible: s.eligible,
+          disabled: s.disabled,
+          blockedByAllowlist: s.blockedByAllowlist,
+          blockedByAgentFilter: s.blockedByAgentFilter,
+          modelVisible: s.modelVisible,
+          userInvocable: s.userInvocable,
+          commandVisible: s.commandVisible,
+          source: s.source,
+          bundled: s.bundled,
+          primaryEnv: s.primaryEnv,
+          homepage: s.homepage,
+          missing: s.missing,
+        }),
+      ),
+    };
     return JSON.stringify(jsonReport, null, 2);
   }
 
@@ -215,7 +229,7 @@ export function formatSkillInfo(
   }
 
   if (opts.json) {
-    return JSON.stringify(sanitizeJsonValue(skill), null, 2);
+    return JSON.stringify(sanitizeSkillJson(skill), null, 2);
   }
 
   const lines: string[] = [];
