@@ -106,7 +106,7 @@ export class MetreSlashMenuView extends LitElement {
     const visible = filterSlashCommands(this.commands, this.state.query);
     const highlighted = resolveHighlightedSlashCommand(this.state, visible);
     return html`
-      <div class="menu" role="listbox">
+      <div class="menu" role="listbox" aria-label="斜杠命令">
         ${visible.length === 0
           ? html`<div class="empty">无匹配命令</div>`
           : visible.map(
@@ -115,6 +115,11 @@ export class MetreSlashMenuView extends LitElement {
                   class=${command.id === highlighted?.id ? "row highlighted" : "row"}
                   role="option"
                   aria-selected=${command.id === highlighted?.id}
+                  @mousedown=${(event: MouseEvent) => {
+                    if (event.button === 0) {
+                      event.preventDefault();
+                    }
+                  }}
                   @click=${() => this.handleSelect(command)}
                 >
                   <span class="label">${command.label}</span>
