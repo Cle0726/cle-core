@@ -104,6 +104,29 @@ describe("metre-code-block", () => {
     expect(el.shadowRoot?.querySelector(".fold-button")).toBeNull();
   });
 
+  it("keeps keyboard focus on the first newly revealed line", async () => {
+    el.code = Array.from({ length: 50 }, (_, i) => String(i + 1)).join("\n");
+    await render();
+    const button = el.shadowRoot!.querySelector<HTMLButtonElement>(".fold-button")!;
+    button.focus();
+    button.click();
+    await render();
+    expect(el.shadowRoot!.activeElement?.textContent).toBe("21");
+    expect(el.shadowRoot!.activeElement?.getAttribute("tabindex")).toBe("-1");
+  });
+
+  it("does not steal focus if the user moves away before expansion renders", async () => {
+    el.code = "line\n".repeat(50);
+    await render();
+    const button = el.shadowRoot!.querySelector<HTMLButtonElement>(".fold-button")!;
+    button.focus();
+    button.click();
+    const other = el.shadowRoot!.querySelector<HTMLButtonElement>(".toolbar button")!;
+    other.focus();
+    await render();
+    expect(el.shadowRoot!.activeElement).toBe(other);
+  });
+
   it("does not show a fold footer for a short block", async () => {
     el.code = "a\nb\nc";
     await render();

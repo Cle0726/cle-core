@@ -195,3 +195,17 @@ it("does not reclaim focus moved after Escape cancels the edit", async () => {
   expect(editor.shadowRoot!.querySelector("input")).toBeNull();
   expect(document.activeElement).toBe(outside);
 });
+
+it("retains the active memory draft and selection when another item is prepended", async () => {
+  const editor = mount();
+  const input = await beginEdit(editor);
+  await editor.updateComplete;
+  input.setSelectionRange(1, 4);
+  editor.items = [{ ...item, id: "new", text: "Another" }, { ...item }];
+  await editor.updateComplete;
+  expect(editor.shadowRoot!.activeElement).toBe(input);
+  expect(input.value).toBe("New draft");
+  expect([input.selectionStart, input.selectionEnd]).toEqual([1, 4]);
+  input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  expect(editor.shadowRoot!.activeElement?.getAttribute("data-memory-edit-trigger")).toBe(item.id);
+});
