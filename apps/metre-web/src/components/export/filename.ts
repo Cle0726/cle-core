@@ -24,7 +24,8 @@ const FALLBACK_BASENAME = "session";
  * to have no leading dot before being appended.
  */
 export function sanitizeExportFilename(rawName: string, extension: string): string {
-  const cleaned = redactSensitiveText(rawName)
+  // Remove directional overrides before redaction and device-name checks.
+  const cleaned = redactSensitiveText(rawName.replace(/\p{Bidi_Control}/gu, ""))
     .replace(ILLEGAL_FILENAME_CHARS, " ")
     .replace(/\s+/g, " ")
     .trim();
