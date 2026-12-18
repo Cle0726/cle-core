@@ -221,12 +221,13 @@ export class MetreNotificationCenter extends LitElement {
         <button type="button" @click=${this.handleClearAll}>清空</button>
       </div>
       <ul aria-label="通知列表">
-        ${repeat(this.items, (item) => item.id, (item) => this.renderItem(item))}
+        ${repeat(this.items, (item) => item.id, (item, index) => this.renderItem(item, index))}
       </ul>
     `;
   }
 
-  private renderItem(item: MetreNotification): TemplateResult {
+  private renderItem(item: MetreNotification, index: number): TemplateResult {
+    const titleId = `notification-title-${index}`;
     return html`
       <li
         data-read=${item.read}
@@ -236,7 +237,7 @@ export class MetreNotificationCenter extends LitElement {
         <div class="body">
           <span class="kind">${describeNotificationKind(item.kind)}</span>
           <span class="title">
-            <span class="title-label">${item.title}</span>
+            <span class="title-label" id=${titleId}>${item.title}</span>
             ${item.count > 1 ? html`<span class="count">· ${item.count}</span>` : nothing}
           </span>
         </div>
@@ -245,12 +246,13 @@ export class MetreNotificationCenter extends LitElement {
             ? html`<button
                 type="button"
                 aria-label="标为已读"
+                aria-describedby=${titleId}
                 @click=${() => this.handleMarkRead(item.id)}
               >
                 已读
               </button>`
             : nothing}
-          <button type="button" aria-label="清除" @click=${() => this.handleClear(item.id)}>
+          <button type="button" aria-label="清除" aria-describedby=${titleId} @click=${() => this.handleClear(item.id)}>
             ✕
           </button>
         </div>
