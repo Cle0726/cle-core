@@ -12,6 +12,7 @@ import {
   collectThreadRanges,
   findMatchPositions,
   formatFindCountLabel,
+  readSelectedFindSeed,
   revealMatchRange,
 } from "./thread-find-engine.ts";
 
@@ -196,5 +197,24 @@ it("does not concatenate adjacent source lines into a single search result", asy
     expect(collectThreadRanges(block, "tagamma").ranges).toHaveLength(0);
   } finally {
     block.remove();
+  }
+});
+
+it("does not join words across an explicit line break", () => {
+  const scope = document.createElement("div");
+  scope.append("before", document.createElement("br"), "after");
+  expect(collectThreadRanges(scope, "beforeafter").ranges).toHaveLength(0);
+  expect(collectThreadRanges(scope, "after").ranges[0]?.toString()).toBe("after");
+});
+
+it("rejects multiline find seeds even when the selection uses only carriage returns", () => {
+  const selection = window.getSelection()!;
+  const spy = vi.spyOn(selection, "toString").mockReturnValue("first\rsecond");
+  try {
+    expect(readSelectedFindSeed()).toBe("");
+    spy.mockReturnValue("  single  ");
+    expect(readSelectedFindSeed()).toBe("single");
+  } finally {
+    spy.mockRestore();
   }
 });
