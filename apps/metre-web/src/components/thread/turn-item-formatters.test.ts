@@ -238,3 +238,12 @@ describe("parseSubagentPayload: childThreadId only from explicit keys", () => {
     expect(parseSubagentPayload("subagent.updated", { childThreadId: "agent:main:sub:1", status: "running" })?.childThreadId).toBe("agent:main:sub:1");
   });
 });
+
+it("counts checked Markdown steps in string arrays just as in plain plan text", () => {
+  const steps = ["- [x] 已核对", "* [X] 已测试", "- [ ] 待复查"];
+  expect(parsePlanPayload({ steps })).toEqual(parsePlanPayload(steps.join("\n")));
+  expect(parsePlanPayload({ steps: ["- ordinary", "  plain  "] })?.steps).toEqual([
+    { text: "- ordinary", status: "pending" },
+    { text: "plain", status: "pending" },
+  ]);
+});

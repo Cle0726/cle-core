@@ -443,6 +443,11 @@ export function planStepStatusLabelZh(status: PlanStepStatus): string {
   }
 }
 
+function parseChecklistStep(line: string): PlanStepItem | null {
+  const match = /^[-*]\s*\[([xX\s])\]\s+(.+)$/.exec(line);
+  return match ? { text: match[2]!.trim(), status: match[1]!.trim() ? "completed" : "pending" } : null;
+}
+
 export function parsePlanPayload(payload: unknown): ParsedPlanPayload | null {
   if (typeof payload === "string") {
     const lines = payload
@@ -452,17 +457,9 @@ export function parsePlanPayload(payload: unknown): ParsedPlanPayload | null {
     if (lines.length === 0) {
       return null;
     }
-    const steps: PlanStepItem[] = lines.map((line) => {
-      const doneMatch = /^[-*]\s*\[[xX]\]\s+(.+)$/.exec(line);
-      if (doneMatch) {
-        return { text: doneMatch[1]!.trim(), status: "completed" };
-      }
-      const todoMatch = /^[-*]\s*\[\s\]\s+(.+)$/.exec(line);
-      if (todoMatch) {
-        return { text: todoMatch[1]!.trim(), status: "pending" };
-      }
-      return { text: line.replace(/^[-*]\s+/, ""), status: "pending" };
-    });
+    const steps: PlanStepItem[] = lines.map((line) =>
+      parseChecklistStep(line) ?? { text: line.replace(/^[-*]\s+/, ""), status: "pending" },
+    );
     return {
       title: null,
       steps,
@@ -485,7 +482,7 @@ export function parsePlanPayload(payload: unknown): ParsedPlanPayload | null {
   if (rawSteps) {
     for (const raw of rawSteps) {
       if (typeof raw === "string" && raw.trim().length > 0) {
-        steps.push({ text: raw.trim(), status: "pending" });
+        steps.push(parseChecklistStep(raw.trim()) ?? { text: raw.trim(), status: "pending" });
         continue;
       }
       if (!isRecord(raw)) {
