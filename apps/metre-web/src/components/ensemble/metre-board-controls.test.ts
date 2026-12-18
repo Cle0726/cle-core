@@ -142,3 +142,17 @@ it("keeps typing in the same voice when a new voice appears above it", async () 
   input.dispatchEvent(new Event("input", { bubbles: true }));
   expect(el.draftByThread).toEqual({ a: "updated" });
 });
+
+it("identifies per-voice actions without announcing fallback thread IDs", async () => {
+  const { el } = await mount([
+    { ...testVoice("a", "整理接口"), running: true },
+    testVoice("b", "补单测"),
+    testVoice("private-id", "private-id"),
+  ]);
+  const buttons = el.renderRoot.querySelectorAll(".voice-row button");
+  expect(Array.from(buttons, (button) => button.getAttribute("aria-label"))).toEqual([
+    "打开 整理接口", "停止 整理接口", "给 整理接口 发消息",
+    "打开 补单测", "给 补单测 发消息",
+    "打开 声部", "给声部发消息",
+  ]);
+});
