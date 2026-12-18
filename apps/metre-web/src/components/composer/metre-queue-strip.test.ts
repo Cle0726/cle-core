@@ -318,3 +318,24 @@ it("identifies the rendered session on queue-wide actions", async () => {
   root.querySelector<HTMLButtonElement>(".resume")!.click();
   expect(details).toEqual([{ sessionKey: "one" }, { sessionKey: "one" }]);
 });
+
+it("does not steer the next queue head on a held Enter", async () => {
+  const second = { id: "two", text: "second" };
+  const { el } = await mountStrip([{ id: "one", text: "first" }, second]);
+  const ids: string[] = [];
+  el.addEventListener(QUEUE_STEER_EVENT, (event) => ids.push((event as CustomEvent).detail.id));
+  const button = el.shadowRoot!.querySelector<HTMLButtonElement>(".steer")!;
+  button.focus();
+  button.click();
+  el.items = [second];
+  await el.updateComplete;
+  expect(el.shadowRoot!.activeElement).toBe(button);
+  for (const repeat of [true, false]) {
+    const key = new KeyboardEvent("keydown", { key: "Enter", repeat, bubbles: true, cancelable: true });
+    // Model native button activation only when keydown was not canceled.
+    if (button.dispatchEvent(key)) {
+      button.click();
+    }
+    expect(ids).toEqual(repeat ? ["one"] : ["one", "two"]);
+  }
+});
