@@ -586,3 +586,49 @@ describe("metre-cite controller: reusing a group after its match disappears", ()
     expect(group.dataset.pinkieSources).toBe("shared-signature");
   });
 });
+
+it("returns an empty withdrawn row to the shared painter on leaving Metre", () => {
+  const { pane, group, badge, row } = mountPane();
+  badge.remove(); // Source rows do not always have inline references to signal cleanup.
+  start();
+  expect(row.classList.contains("pk-mcite-row")).toBe(true);
+  const other = document.createElement("button");
+  document.body.append(other);
+  other.focus();
+
+  pane.state = { chatMessages: [] };
+  cite?.paint();
+  flush();
+  expect(row.isConnected).toBe(true);
+  expect(row.hasChildNodes()).toBe(false);
+  expect(row.classList.contains("pk-mcite-row")).toBe(false);
+  expect(group.dataset.pinkieSources).toBe("shared-signature");
+
+  document.documentElement.setAttribute("data-laolao-mode", "classic");
+  bus.dispatchEvent(new Event("laolao:modechange"));
+  flush();
+  expect(row.isConnected).toBe(false);
+  expect(group.dataset.pinkieSources).toBeUndefined();
+  expect(document.activeElement).toBe(other);
+});
+
+it("leaves a foreign successor row and its shared signature intact at mode exit", () => {
+  const { pane, group, row } = mountPane();
+  start();
+  pane.state = { chatMessages: [] };
+  cite?.paint();
+  flush();
+
+  const successor = document.createElement("div");
+  successor.className = "pinkie-sources";
+  successor.textContent = "new shared row";
+  group.append(successor);
+  group.dataset.pinkieSources = "another-owner-signature";
+  document.documentElement.setAttribute("data-laolao-mode", "classic");
+  bus.dispatchEvent(new Event("laolao:modechange"));
+  flush();
+  expect(row.isConnected).toBe(false);
+  expect(successor.isConnected).toBe(true);
+  expect(successor.textContent).toBe("new shared row");
+  expect(group.dataset.pinkieSources).toBe("another-owner-signature");
+});

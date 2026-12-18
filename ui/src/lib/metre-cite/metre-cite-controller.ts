@@ -117,7 +117,13 @@ export function createMetreCite(deps: MetreCiteDeps): MetreCite {
   const badges = new WeakMap<HTMLElement, Attributes>();
   const rows = new WeakMap<
     HTMLElement,
-    { attrs: Attributes; children: HTMLElement[]; ownsClass: boolean }
+    {
+      attrs: Attributes;
+      children: HTMLElement[];
+      ownsClass: boolean;
+      group: HTMLElement | null;
+      sharedSignature: string | undefined;
+    }
   >();
   const chips = new WeakSet<HTMLAnchorElement>();
   function writeAttribute(node: HTMLElement, name: string, value: string | null): void {
@@ -227,7 +233,14 @@ export function createMetreCite(deps: MetreCiteDeps): MetreCite {
     if (owned) {
       removeRowChildren(row, owned.children);
     } else {
-      owned = { attrs: new Map(), children: [], ownsClass: false };
+      const group = row.closest<HTMLElement>(".chat-group");
+      owned = {
+        attrs: new Map(),
+        children: [],
+        ownsClass: false,
+        group,
+        sharedSignature: group?.dataset.pinkieSources,
+      };
       rows.set(row, owned);
       row.textContent = "";
     }
@@ -318,20 +331,25 @@ export function createMetreCite(deps: MetreCiteDeps): MetreCite {
         badges.delete(cite);
       }
     }
-    // Drop a fully owned row so the common module can rebuild it in the other mode.
-    for (const row of doc.querySelectorAll<HTMLElement>(".pk-mcite-row")) {
+    // A withdrawn row no longer carries our class, but an empty row still blocks the
+    // common module from rebuilding the same signature in the other mode.
+    for (const row of doc.querySelectorAll<HTMLElement>(".pinkie-sources")) {
       const owned = rows.get(row);
-      if (!owned) {
+      if (!owned || (!owned.ownsClass && row.classList.contains("pk-mcite-row"))) {
         continue;
       }
-      const ownsClass = owned.ownsClass;
-      const group = row.closest<HTMLElement>(".chat-group");
       withdrawRow(row);
-      if (ownsClass && !row.hasChildNodes()) {
-        if (group) {
+      const group = row.closest<HTMLElement>(".chat-group");
+      if (!row.hasChildNodes() && group === owned.group) {
+        rows.delete(row);
+        row.remove();
+        if (
+          group &&
+          group.dataset.pinkieSources === owned.sharedSignature &&
+          !group.querySelector(".pinkie-sources")
+        ) {
           delete group.dataset.pinkieSources;
         }
-        row.remove();
       }
     }
   }
@@ -455,11 +473,14 @@ export function createMetreCite(deps: MetreCiteDeps): MetreCite {
 
   // ---------- 什么时候重画 ----------
   let frame = 0;
+  let paintedMetre = false;
   const tick = () => {
     frame = 0;
     if (isMetre()) {
+      paintedMetre = true;
       paintNow();
-    } else if (card || doc.querySelector(".pk-mcite-row, .pinkie-cite[data-pk-cite-href]")) {
+    } else if (paintedMetre) {
+      paintedMetre = false;
       restore();
     }
   };
