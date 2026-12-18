@@ -50,7 +50,7 @@ function readPayloadText(payload: unknown): string | null {
 function markdownEscapeHeading(text: string): string {
   // Headings are rendered inside a fenced `## ` line -- strip newlines only,
   // never other characters, so the exported title stays legible.
-  return text.replace(/\r?\n/g, " ").trim();
+  return text.replace(/\r\n?|\n/g, " ").trim();
 }
 
 function formatSessionReplacedMarkdown(item: SessionReplacedBannerItem): string {
