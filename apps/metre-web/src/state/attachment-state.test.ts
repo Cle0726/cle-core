@@ -221,3 +221,16 @@ it.each([true, false])("rejects conflicting attachment IDs before removal (same 
   expect(result.model.entries.map((entry) => entry.file)).toEqual([first]);
   expect(result.rejected).toEqual([{ file: second, reason: expect.stringContaining("标识") }]);
 });
+
+it("keeps file extensions in logical order without altering the source file", () => {
+  const name = "ملف\u202egnp\u202c\u2066.\u2069txt";
+  const source = file({ id: "a", name });
+  const result = addAttachments(INITIAL_ATTACHMENT_MODEL, [source]);
+  expect(result.accepted[0]?.displayName).toBe("ملفgnp.txt");
+  expect(result.accepted[0]?.file.name).toBe(name);
+});
+
+it("removes line separators and directional marks while preserving emoji joiners", () => {
+  expect(sanitizeDisplayName("👩‍💻\u0085x\u2028y\u2029z.md")).toBe("👩‍💻xyz.md");
+  expect(sanitizeDisplayName("\u061c\u200e\u200f")).toBe("未命名文件");
+});
