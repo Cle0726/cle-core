@@ -340,6 +340,12 @@ export class MetreDraftStash extends LitElement {
                 <button
                   type="button"
                   class="menu-btn drop"
+                  @keydown=${(event: KeyboardEvent) => {
+                    // The next delete button can receive focus before Enter is released.
+                    if (event.key === "Enter" && event.repeat) {
+                      event.preventDefault();
+                    }
+                  }}
                   aria-label="删除这条暂存"
                   title="删除这条暂存"
                   @click=${() => isCurrent() && this.drop(item.id)}
