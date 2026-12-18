@@ -829,3 +829,26 @@ describe("queue events during a session transition", () => {
     expect(h.wiring.getState().queuedItems).toHaveLength(0);
   });
 });
+
+it.each(["success", "failure"])("ignores a prior connection's command list after a newer %s", async (result) => {
+  const h = createWiringHarness();
+  let resolveOld!: (payload: unknown) => void;
+  h.request.mockReturnValueOnce(new Promise((resolve) => {
+    resolveOld = resolve;
+  }));
+  const pending = h.wiring.refreshSlashCommands();
+  if (result === "success") {
+    h.request.mockResolvedValueOnce({ commands: [{ name: "current" }] });
+  } else {
+    h.request.mockRejectedValueOnce(new Error("unsupported"));
+  }
+  await h.wiring.refreshSlashCommands();
+  const current = h.wiring.getState().slashCommands;
+  expect(current.some((cmd) => cmd.id === "current")).toBe(result === "success");
+  h.onChange.mockClear();
+  resolveOld({ commands: [{ name: "obsolete" }] });
+  await pending;
+  expect(h.wiring.getState().slashCommands).toEqual(current);
+  expect(h.onChange).not.toHaveBeenCalled();
+  h.wiring.dispose();
+});
