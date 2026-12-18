@@ -359,3 +359,29 @@ describe("metre-workbench-pane", () => {
     expect(el.shadowRoot!.activeElement).toBe(tabEls[0]);
   });
 });
+
+it.each(["Enter", " "])("activates the rendered tab on %s while a reorder is pending", async (key) => {
+  const first = makeTab();
+  const second = makeTab({ id: "second", label: "second.ts" });
+  const { el } = await mountPane([first, second], first.id);
+  const tab = el.shadowRoot!.querySelectorAll<HTMLElement>(".tab")[1]!;
+  const selected = vi.fn();
+  el.addEventListener("workbench-tab-select", selected);
+  tab.focus();
+  el.tabs = [second, first];
+  tab.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+  expect(selected).toHaveBeenCalledOnce();
+  expect((selected.mock.calls[0]![0] as CustomEvent).detail).toEqual({ tabId: second.id });
+});
+
+it("ignores stale tab and close clicks after removal before the next render", async () => {
+  const { el } = await mountPane([makeTab()], "t1");
+  const tab = el.shadowRoot!.querySelector<HTMLElement>(".tab")!;
+  const action = vi.fn();
+  el.addEventListener("workbench-tab-select", action);
+  el.addEventListener("workbench-tab-close", action);
+  el.tabs = [];
+  tab.querySelector<HTMLButtonElement>(".tab-close")!.click();
+  tab.click();
+  expect(action).not.toHaveBeenCalled();
+});
