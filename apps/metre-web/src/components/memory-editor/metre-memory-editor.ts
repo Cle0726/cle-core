@@ -11,6 +11,7 @@
 
 import { LitElement, css, html, nothing, type TemplateResult } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
+import { repeat } from "lit/directives/repeat.js";
 import { deepActiveElement } from "../../a11y/keyboard-guard.js";
 import {
   INITIAL_MEMORY_EDIT_STATE,
@@ -210,7 +211,7 @@ export class MetreMemoryEditor extends LitElement {
     }
     return html`
       <ul>
-        ${this.items.map((item) => this.renderItem(item))}
+        ${repeat(this.items, (item) => item.id, (item) => this.renderItem(item))}
       </ul>
     `;
   }

@@ -124,3 +124,21 @@ describe("board controls lifecycle", () => {
     expect(inputs()[0]!.disabled).toBe(true);
   });
 });
+
+it("keeps typing in the same voice when a new voice appears above it", async () => {
+  const voice = testVoice("a", "整理");
+  const { el, inputs } = await mount([voice]);
+  const input = inputs()[0]!;
+  input.focus();
+  input.value = "draft";
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+  await el.updateComplete;
+  input.setSelectionRange(1, 3);
+  el.voices = [testVoice("b", "检查"), { ...voice }];
+  await el.updateComplete;
+  expect(el.shadowRoot!.activeElement).toBe(inputs()[1]);
+  expect([input.selectionStart, input.selectionEnd]).toEqual([1, 3]);
+  input.value = "updated";
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+  expect(el.draftByThread).toEqual({ a: "updated" });
+});
