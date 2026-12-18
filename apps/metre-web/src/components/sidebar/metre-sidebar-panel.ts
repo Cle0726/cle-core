@@ -897,6 +897,12 @@ export class MetreSidebarPanel extends LitElement {
               class=${armed ? "context-menu-item danger armed" : "context-menu-item danger"}
               role="menuitem"
               ?disabled=${pending}
+              @keydown=${(event: KeyboardEvent) => {
+                // Native buttons click again on each repeated Enter keydown.
+                if (event.key === "Enter" && event.repeat) {
+                  event.preventDefault();
+                }
+              }}
               @click=${() => this.handleMenuDelete(menu.key)}
             >
               ${armed ? "确认删除" : "删除"}
