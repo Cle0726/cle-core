@@ -111,7 +111,16 @@ export function loadMessagePins(
     if (!Array.isArray(parsed)) {
       return [];
     }
-    return parsed.map(normalizePin).filter((pin): pin is MessagePin => pin !== null);
+    // Rows are keyed by ID. Keep the last occurrence in append order.
+    const pins = new Map<string, MessagePin>();
+    for (const entry of parsed) {
+      const pin = normalizePin(entry);
+      if (pin) {
+        pins.delete(pin.id);
+        pins.set(pin.id, pin);
+      }
+    }
+    return [...pins.values()];
   } catch {
     return [];
   }
