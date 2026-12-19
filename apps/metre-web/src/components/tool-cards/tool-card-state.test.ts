@@ -250,3 +250,9 @@ describe("buildToolCardView", () => {
     expect(() => buildToolCardView("ev-6", undefined)).not.toThrow();
   });
 });
+
+it("redacts the complete Bearer value including punctuation and padding", () => {
+  const text = "Authorization: Bearer synthetic.test~more+data/only==, ok";
+  expect(redactCardOutputForCopy(text)).toBe("Authorization: [已脱敏], ok");
+  expect(redactCardOutputForCopy("bearer abc/def+ghi=")).toBe("[已脱敏]");
+});

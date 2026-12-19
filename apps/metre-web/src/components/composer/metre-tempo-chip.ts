@@ -19,6 +19,7 @@
 // `metre-tempo-change` 事件、以及零硬编码十六进制色值（本文件的品牌卫生单测
 // 断言样式表里不得出现任何 `#xxxxxx`，所以这里和原文件一样只用 CSS 变量）。
 
+import { isImeEvent } from "../../a11y/shortcut-router.js";
 import { LitElement, css, html, nothing, type PropertyValues, type TemplateResult } from "lit";
 import { customElement, property, query, state } from "lit/decorators.js";
 import {
@@ -286,7 +287,7 @@ export class MetreTempoChip extends LitElement {
   }
 
   private onSliderKeydown(event: KeyboardEvent): void {
-    if (!this.open || event.currentTarget !== this.popoverEl) {
+    if (!this.open || event.currentTarget !== this.popoverEl || isImeEvent(event)) {
       return;
     }
     const choices = this.choices;

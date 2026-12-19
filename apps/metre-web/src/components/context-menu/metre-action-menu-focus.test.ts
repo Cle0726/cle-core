@@ -201,6 +201,30 @@ describe("destructive action confirmation", () => {
     expect(activate).toHaveBeenCalledTimes(1);
   });
 
+  it.each(["lock", "replace"])("requires fresh confirmation after a menu %s", async (change) => {
+    const { menu, rows, press } = await mount(actions);
+    const activate = vi.fn();
+    menu.addEventListener("action-menu-activated", activate);
+    rows()[0]!.focus();
+    await press("Enter");
+    menu.items = actions.map((item) => ({ ...item }));
+    await menu.updateComplete;
+    expect(rows()[0]!.dataset.pendingConfirm).toBe("true");
+
+    menu.items = change === "lock"
+      ? actions.map((item) => ({ ...item, disabled: true }))
+      : [actions[1]!];
+    await menu.updateComplete;
+    menu.items = actions;
+    await menu.updateComplete;
+    rows()[0]!.focus();
+    await press("Enter");
+    expect(activate).not.toHaveBeenCalled();
+    expect(rows()[0]!.dataset.pendingConfirm).toBe("true");
+    await press("Enter");
+    expect(activate).toHaveBeenCalledTimes(1);
+  });
+
   it("disarms when focus moves directly to a different row", async () => {
     const { menu, rows, press } = await mount(actions);
     const activate = vi.fn();

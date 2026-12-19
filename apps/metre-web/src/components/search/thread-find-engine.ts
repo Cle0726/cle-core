@@ -17,6 +17,7 @@ const BLOCK_TAGS = new Set([
   "ARTICLE",
   "ASIDE",
   "BLOCKQUOTE",
+  "BR",
   "DD",
   "DIV",
   "DL",
@@ -151,7 +152,7 @@ export function readSelectedFindSeed(): string {
     return "";
   }
   const raw = String(window.getSelection()?.toString() ?? "").trim();
-  if (raw.length === 0 || raw.length > MAX_SELECTION_SEED_LENGTH || raw.includes("\n")) {
+  if (raw.length === 0 || raw.length > MAX_SELECTION_SEED_LENGTH || /[\r\n]/.test(raw)) {
     return "";
   }
   return raw;

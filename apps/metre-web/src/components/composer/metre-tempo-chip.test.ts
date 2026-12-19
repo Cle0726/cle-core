@@ -246,3 +246,23 @@ describe("metre-tempo-chip", () => {
     expect(cssText).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
   });
 });
+
+it.each(["Enter", " ", "Escape", "ArrowRight"])("leaves %s to the input method", async (key) => {
+  const { el } = await mount("low");
+  await open(el);
+  keydown(el, "ArrowRight");
+  await el.updateComplete;
+  const slider = popover(el)!;
+  const pending = slider.getAttribute("aria-valuetext");
+  for (const ime of [{ isComposing: true }, { keyCode: 229 }]) {
+    const event = new KeyboardEvent("keydown", { ...ime, key, bubbles: true, cancelable: true });
+    slider.dispatchEvent(event);
+    await el.updateComplete;
+    expect(event.defaultPrevented).toBe(false);
+    expect(popover(el)?.getAttribute("aria-valuetext")).toBe(pending);
+    expect(el.tier).toBe("low");
+  }
+  keydown(el, "Enter");
+  await el.updateComplete;
+  expect(el.tier).toBe("medium");
+});

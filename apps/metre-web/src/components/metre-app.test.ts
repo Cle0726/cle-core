@@ -925,6 +925,42 @@ describe("MetreApp live-mode DOM wiring for settings, approval, and lock overlay
     expect(panel!.model).toEqual(DEFAULT_METRE_SETTINGS);
   });
 
+  it.each(["before", "after"])("isolates title drafts when blur fires %s a same-label session switch renders", async (timing) => {
+    const app = document.createElement("metre-app") as MetreApp;
+    app.model = {
+      sessions: [{ key: "a", label: "同名" }, { key: "b", label: "同名" }],
+      connection: "connected",
+      selectedKey: "a",
+    };
+    const rename = vi.fn();
+    app.addEventListener("metre-session-rename", rename);
+    document.body.appendChild(app);
+    await app.updateComplete;
+    const card = () => app.shadowRoot!.querySelector<MetreSessionMeta>("metre-session-meta")!;
+    const first = card();
+    await first.updateComplete;
+    first.shadowRoot!.querySelector<HTMLElement>(".title-text")!.click();
+    await first.updateComplete;
+    const draft = first.shadowRoot!.querySelector<HTMLInputElement>("input")!;
+    draft.value = "甲的草稿";
+    draft.dispatchEvent(new Event("input"));
+    app.model = { ...app.model };
+    await app.updateComplete;
+    expect(card().shadowRoot!.querySelector("input")?.value).toBe("甲的草稿");
+
+    app.model = { ...app.model, selectedKey: "b" };
+    if (timing === "after") {
+      await app.updateComplete;
+    }
+    draft.dispatchEvent(new Event("blur"));
+    await app.updateComplete;
+    await card().updateComplete;
+    expect(rename).not.toHaveBeenCalled();
+    expect(card()).not.toBe(first);
+    expect(card().shadowRoot!.querySelector("input")).toBeNull();
+    expect(card().model.title).toBe("同名");
+  });
+
   it("mounts metre-session-meta with the selected session's title/lock state, forwards a rename as metre-session-rename, and omits the card with no selection", async () => {
     const app = document.createElement("metre-app") as MetreApp;
     app.model = {

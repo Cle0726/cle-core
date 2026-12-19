@@ -9,6 +9,7 @@
 
 import { LitElement, css, html, nothing, type TemplateResult } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
+import { repeat } from "lit/directives/repeat.js";
 import { keyed } from "lit/directives/keyed.js";
 import type { ApprovalActionResult, ApprovalController } from "./approval-controller.ts";
 import type { ApprovalQueue, ApprovalQueueItem } from "./approval-queue-store.ts";
@@ -124,6 +125,11 @@ function asAskUserPayload(payload: unknown): AskUserPayload | null {
     question: record.question,
     options: record.options.filter((option): option is string => typeof option === "string"),
   };
+}
+
+// Match the queue store's identity even when two sources reuse a request ID.
+function approvalRowKey(item: ApprovalQueueItem): string {
+  return JSON.stringify([item.threadId, item.source, item.id]);
 }
 
 @customElement("metre-approval-modal")
@@ -355,7 +361,7 @@ export class MetreApprovalModal extends LitElement {
     const primary = this.queue.primary;
     return html`
       <dialog class="approval-dialog" aria-label="审批请求">
-        ${primary ? this.renderPrimaryCard(primary) : nothing}
+        ${primary ? keyed(approvalRowKey(primary), this.renderPrimaryCard(primary)) : nothing}
         ${primary && this.queue.queued.length > 0 ? this.renderQueuedList(this.queue.queued) : nothing}
       </dialog>
     `;
@@ -366,11 +372,7 @@ export class MetreApprovalModal extends LitElement {
     const error = this.errors.get(this.requestKey(item));
     const askPayload = item.source === "user_question" ? asAskUserPayload(item.payload) : null;
     if (askPayload) {
-      // Free text belongs to this request, not to the primary slot in the queue.
-      return html`${keyed(
-        this.requestKey(item),
-        this.renderAskCard(item, askPayload, busy, error),
-      )}`;
+      return this.renderAskCard(item, askPayload, busy, error);
     }
     const editor = this.editorFor(item);
     const body = formatApprovalPayload(item.payload);
@@ -523,7 +525,7 @@ export class MetreApprovalModal extends LitElement {
   private renderQueuedList(items: readonly ApprovalQueueItem[]): TemplateResult {
     return html`
       <div class="approval-queue-rest" role="list" aria-label="排队中的审批">
-        ${items.map((item, index) => {
+        ${repeat(items, approvalRowKey, (item, index) => {
           const busy = this.busyRequests.has(this.requestKey(item));
           const command = queuedNativeCommandPreview(item);
           const descriptionId = command ? `queued-approval-command-${index}` : nothing;
