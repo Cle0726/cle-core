@@ -678,3 +678,16 @@ describe("late workbench replies", () => {
     expect(bridge.getSnapshot().tabOutputs["file:a.ts"]).toBeUndefined();
   });
 });
+
+it("keeps CRLF files independent when refreshing one path", () => {
+  const bridge = createDiffWorkbenchBridge();
+  bridge.setActiveThread("t1");
+  const diff = ["diff --git a/a b/a", "@@ -1 +1 @@", "-old", "+one",
+    "diff --git a/b b/b", "@@ -1 +1 @@", "-old", "+two"].join("\r\n");
+  bridge.ingestThreadEvent(patchEnvelope("t1", { diff }));
+  bridge.ingestThreadEvent(patchEnvelope("t1", { path: "a", before: "one", after: "latest" }));
+  const { parsedDiff, diffText } = bridge.getSnapshot();
+  expect(parsedDiff.files.map((file) => file.newPath)).toEqual(["a", "b"]);
+  expect(diffText).toContain("+two");
+  expect(diffText).not.toContain("+one");
+});
