@@ -106,3 +106,18 @@ it("drops bidi formatting controls without removing ordinary RTL letters", () =>
   expect(sanitizeExportFilename("\u061C\u200E\u200F\u2066\u2067\u2068\u2069", "json")).toBe("session.json");
   expect(sanitizeExportFilename("CO\u202DN", "md")).toBe("session.md");
 });
+
+it.each([
+  ["👩‍💻", 78],
+  ["e\u0301", 79],
+  ["🇨🇳", 78],
+] as const)("drops the whole %s cluster when it crosses the 80-unit boundary", (cluster, count) => {
+  const prefix = "x".repeat(count);
+  expect(sanitizeExportFilename(prefix + cluster, ".md")).toBe(prefix + ".md");
+  const fits = "x".repeat(80 - cluster.length) + cluster;
+  expect(sanitizeExportFilename(fits + "!", "json")).toBe(fits + ".json");
+});
+
+it("falls back if even the first grapheme exceeds the limit", () => {
+  expect(sanitizeExportFilename("e" + "\u0301".repeat(80), "md")).toBe("session.md");
+});
