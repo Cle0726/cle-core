@@ -182,9 +182,9 @@ export class CopyButtonController {
   }
 }
 
-/** Splits code text into lines, normalizing CRLF to LF first so line counts are platform-independent. */
+/** Splits code text into lines, treating CRLF, CR and LF as single breaks so line counts are platform-independent. */
 export function splitCodeLines(code: string): readonly string[] {
-  return code.replace(/\r\n/g, "\n").split("\n");
+  return code.split(/\r\n?|\n/);
 }
 
 export interface CodeFoldOptions {
