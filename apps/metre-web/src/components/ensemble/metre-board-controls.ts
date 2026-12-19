@@ -15,14 +15,13 @@ export interface BoardControlVoice {
 }
 
 /** Use the displayed title, not the thread ID used as an upstream fallback. */
-function voiceDraftLabel(voice: BoardControlVoice): string {
+function voiceLabelTitle(voice: BoardControlVoice): string {
   const title = voice.title.trim();
   if (!title || title === voice.threadId) {
-    return "给声部发消息";
+    return "";
   }
   const characters = Array.from(title);
-  const name = characters.length > 80 ? `${characters.slice(0, 79).join("")}…` : title;
-  return `给 ${name} 发消息`;
+  return characters.length > 80 ? `${characters.slice(0, 79).join("")}…` : title;
 }
 
 @customElement("metre-board-controls")
@@ -268,6 +267,8 @@ export class MetreBoardControls extends LitElement {
 
   private renderVoiceRow(voice: BoardControlVoice, writeDisabled: boolean) {
     const draft = this.draftByThread[voice.threadId] ?? "";
+    const name = voiceLabelTitle(voice);
+    const messageLabel = name ? `给 ${name} 发消息` : "给声部发消息";
 
     return html`
       <div class="voice-row" data-thread-id=${voice.threadId}>
@@ -275,6 +276,7 @@ export class MetreBoardControls extends LitElement {
         <button
           type="button"
           data-contract-btn=${BOARD_CONTROL_BUTTON_IDS[4]}
+          aria-label=${`打开 ${name || "声部"}`}
           @click=${() => this.handleOpenVoiceClick(voice)}
         >
           打开
@@ -283,6 +285,7 @@ export class MetreBoardControls extends LitElement {
           ? html`<button
               type="button"
               data-contract-btn=${BOARD_CONTROL_BUTTON_IDS[5]}
+              aria-label=${`停止 ${name || "声部"}`}
               ?disabled=${writeDisabled}
               @click=${() => this.handleStopVoiceClick(voice)}
             >
@@ -291,7 +294,7 @@ export class MetreBoardControls extends LitElement {
           : null}
         <input
           class="voice-input"
-          aria-label=${voiceDraftLabel(voice)}
+          aria-label=${messageLabel}
           type="text"
           .value=${draft}
           ?disabled=${writeDisabled}
@@ -300,6 +303,7 @@ export class MetreBoardControls extends LitElement {
         <button
           type="button"
           data-contract-btn=${BOARD_CONTROL_BUTTON_IDS[6]}
+          aria-label=${messageLabel}
           ?disabled=${writeDisabled}
           @click=${() => this.handleSendVoiceClick(voice)}
         >

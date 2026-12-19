@@ -477,6 +477,7 @@ export class ComposerLiveWiring {
   private readonly attachmentContentPromises = new Map<string, Promise<string | undefined>>();
   private readonly attachmentContents = new Map<string, string>();
   private quotedReply: QuoteReplyState = NO_QUOTED_REPLY;
+  private slashRefreshSequence = 0;
   private slashCommands: readonly SlashCommand[] = DEFAULT_METRE_SLASH_COMMANDS;
 
   private runtimeError: RawErrorInput | null = null;
@@ -653,9 +654,10 @@ export class ComposerLiveWiring {
     if (this.disposed) {
       return;
     }
+    const sequence = ++this.slashRefreshSequence;
     try {
       const payload = await this.ports.rpc.request("commands.list", { scope: "text" });
-      if (this.disposed) {
+      if (this.disposed || sequence !== this.slashRefreshSequence) {
         return;
       }
       this.slashCommands = projectGatewaySlashCommands(payload);

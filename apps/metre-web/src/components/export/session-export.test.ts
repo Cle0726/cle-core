@@ -252,3 +252,13 @@ it("redacts unknown event kinds and speakers in the markdown fallback", () => {
   const items = [{ ...item, kind: envelope.kind, envelope }];
   expect(exportSessionAsMarkdown({ sessionTitle: "T", threadId: "t", items })).not.toContain(fakeSecret());
 });
+
+it("keeps lone carriage returns out of the heading but preserves body line breaks", () => {
+  const md = exportSessionAsMarkdown({
+    sessionTitle: "One\r# Two\r\nThree\nFour",
+    threadId: "t1",
+    items: [assistantEvent(1, "body\rnext")],
+  });
+  expect(md.startsWith("# One # Two Three Four\n\n")).toBe(true);
+  expect(md).toContain("body\rnext");
+});
