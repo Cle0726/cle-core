@@ -321,6 +321,7 @@ function renderFileSidebarContent(
                         <button
                           class="btn btn--sm sidebar-file-view__action"
                           type="button"
+                          data-workspace-rail-reveal
                           aria-label="Show in Files"
                           @click=${() => controls.onReveal?.(content.path)}
                         >

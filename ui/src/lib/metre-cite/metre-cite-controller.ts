@@ -113,6 +113,89 @@ export function createMetreCite(deps: MetreCiteDeps): MetreCite {
 
   // ---------- 改角标和来源行（离开 Metre 时换回） ----------
   let groupSources = new WeakMap<Element, Source[]>();
+  type Attributes = Map<string, { before: string | null; written: string | null }>;
+  const badges = new WeakMap<HTMLElement, Attributes>();
+  const rows = new WeakMap<
+    HTMLElement,
+    {
+      attrs: Attributes;
+      children: HTMLElement[];
+      ownsClass: boolean;
+      group: HTMLElement | null;
+      sharedSignature: string | undefined;
+    }
+  >();
+  const chips = new WeakSet<HTMLAnchorElement>();
+  function writeAttribute(node: HTMLElement, name: string, value: string | null): void {
+    if (node.getAttribute(name) === value) {
+      return;
+    }
+    if (value === null) {
+      node.removeAttribute(name);
+    } else {
+      node.setAttribute(name, value);
+    }
+  }
+  function ownAttribute(node: HTMLElement, attrs: Attributes, name: string, value: string | null) {
+    const current = node.getAttribute(name);
+    const prior = attrs.get(name);
+    if (current === value) {
+      if (prior && current !== prior.written) {
+        attrs.delete(name);
+      }
+      return;
+    }
+    attrs.set(name, {
+      before: prior && current === prior.written ? prior.before : current,
+      written: value,
+    });
+    writeAttribute(node, name, value);
+  }
+  function releaseAttribute(node: HTMLElement, attrs: Attributes, name: string): void {
+    const prior = attrs.get(name);
+    if (prior && node.getAttribute(name) === prior.written) {
+      writeAttribute(node, name, prior.before);
+    }
+    attrs.delete(name);
+  }
+  function withdrawBadge(cite: HTMLElement): void {
+    const attrs = badges.get(cite);
+    if (!attrs) {
+      return;
+    }
+    const href = attrs.get("href");
+    if (href && cite.getAttribute("href") === href.written) {
+      // The underlying shared badge may also point to the old source. Only restore
+      // its inherited href on leaving Metre, not while the current match is unknown.
+      ownAttribute(cite, attrs, "href", null);
+    }
+    releaseAttribute(cite, attrs, "aria-label");
+    releaseAttribute(cite, attrs, "data-pk-cite-n");
+  }
+  function removeRowChildren(row: HTMLElement, children: HTMLElement[]): void {
+    for (const child of children.splice(0)) {
+      if (chips.has(child as HTMLAnchorElement)) {
+        child.removeAttribute("href");
+      }
+      if (child.parentElement === row) {
+        child.remove();
+      }
+    }
+  }
+  function withdrawRow(row: HTMLElement): void {
+    const owned = rows.get(row);
+    if (!owned) {
+      return;
+    }
+    removeRowChildren(row, owned.children);
+    for (const name of owned.attrs.keys()) {
+      releaseAttribute(row, owned.attrs, name);
+    }
+    if (owned.ownsClass) {
+      row.classList.remove("pk-mcite-row");
+      owned.ownsClass = false;
+    }
+  }
   function groupIndex(group: Element, history: readonly ChatItem[]): number {
     const bubbles = group.querySelectorAll<HTMLElement>(".chat-bubble[data-message-id]");
     const last = bubbles[bubbles.length - 1];
@@ -125,36 +208,52 @@ export function createMetreCite(deps: MetreCiteDeps): MetreCite {
     const n = Number(cite.dataset.pkCiteN || (cite.textContent ?? "").trim());
     const source = sources[n - 1];
     if (!source) {
+      withdrawBadge(cite);
       return;
     }
-    if (!cite.hasAttribute("data-pk-cite-href")) {
-      cite.dataset.pkCiteHref = cite.getAttribute("href") || "";
-      cite.dataset.pkCiteLabel = cite.getAttribute("aria-label") || "";
+    let attrs = badges.get(cite);
+    if (!attrs) {
+      attrs = new Map();
+      badges.set(cite, attrs);
+      ownAttribute(cite, attrs, "data-pk-cite-href", cite.getAttribute("href") || "");
+      ownAttribute(cite, attrs, "data-pk-cite-label", cite.getAttribute("aria-label") || "");
     }
-    // 只在值真的变了时才写：共用观察器连属性变化也看，写同样的值也会再触发一次重画，转成死循环。
-    if (cite.dataset.pkCiteN !== String(n)) {
-      cite.dataset.pkCiteN = String(n);
-    }
-    if (cite.getAttribute("href") !== source.url) {
-      cite.setAttribute("href", source.url);
-    }
-    const label = sourceLabel(n, source);
-    if (cite.getAttribute("aria-label") !== label) {
-      cite.setAttribute("aria-label", label);
-    }
+    ownAttribute(cite, attrs, "data-pk-cite-n", String(n));
+    ownAttribute(cite, attrs, "href", source.url);
+    ownAttribute(cite, attrs, "aria-label", sourceLabel(n, source));
   }
-  function buildRow(row: HTMLElement, sources: readonly Source[]): void {
+  function buildRow(row: HTMLElement, sources: readonly Source[], signature: string): void {
     const active = doc.activeElement;
     const cardWasOpen = active === cardFor;
     const focusedUrl =
       active?.parentElement === row && active.matches(".pk-mcite-chip")
         ? active.getAttribute("href")
         : null;
-    row.textContent = "";
-    row.classList.add("pk-mcite-row");
-    row.setAttribute("role", "list");
-    row.setAttribute("aria-label", sourcesRowLabel(sources.length));
-    row.append(el("span", "pinkie-sources__label pk-mcite-row__label", "Sources"));
+    let owned = rows.get(row);
+    if (owned) {
+      removeRowChildren(row, owned.children);
+    } else {
+      const group = row.closest<HTMLElement>(".chat-group");
+      owned = {
+        attrs: new Map(),
+        children: [],
+        ownsClass: false,
+        group,
+        sharedSignature: group?.dataset.pinkieSources,
+      };
+      rows.set(row, owned);
+      row.textContent = "";
+    }
+    if (!row.classList.contains("pk-mcite-row")) {
+      row.classList.add("pk-mcite-row");
+      owned.ownsClass = true;
+    }
+    ownAttribute(row, owned.attrs, "role", "list");
+    ownAttribute(row, owned.attrs, "aria-label", sourcesRowLabel(sources.length));
+    ownAttribute(row, owned.attrs, "data-pk-cite", signature);
+    const label = el("span", "pinkie-sources__label pk-mcite-row__label", "Sources");
+    owned.children.push(label);
+    row.append(label);
     sources.forEach((source, i) => {
       const chip = el("a", "pinkie-sources__item pk-mcite-chip");
       chip.href = source.url;
@@ -168,6 +267,8 @@ export function createMetreCite(deps: MetreCiteDeps): MetreCite {
       if (source.title) {
         chip.append(el("span", "pk-mcite-chip__host", source.host));
       }
+      chips.add(chip);
+      owned.children.push(chip);
       row.append(chip);
       if (focusedUrl === source.url && doc.activeElement === doc.body) {
         silentFocus = cardWasOpen ? null : chip;
@@ -180,11 +281,11 @@ export function createMetreCite(deps: MetreCiteDeps): MetreCite {
     groupSources = new WeakMap(); // 只允许当前帧仍能找到来源的分组显示卡片。
     const p = pane();
     const history = p?.state?.chatMessages;
-    if (!p || !Array.isArray(history) || !history.length) {
+    if (!p) {
       hideCard();
       return;
     }
-    const items = history as readonly ChatItem[];
+    const items = (Array.isArray(history) ? history : []) as readonly ChatItem[];
     for (const group of p.querySelectorAll(".chat-group.assistant")) {
       const row = group.querySelector<HTMLElement>(".pinkie-sources");
       const cites = group.querySelectorAll<HTMLElement>(".chat-bubble .pinkie-cite");
@@ -192,11 +293,14 @@ export function createMetreCite(deps: MetreCiteDeps): MetreCite {
         continue;
       }
       const index = groupIndex(group, items);
-      if (index < 0) {
-        continue;
-      }
-      const sources = sourcesForTurn(items, index);
+      const sources = index < 0 ? [] : sourcesForTurn(items, index);
       if (!sources.length) {
+        for (const cite of cites) {
+          withdrawBadge(cite);
+        }
+        if (row) {
+          withdrawRow(row);
+        }
         continue;
       }
       groupSources.set(group, sources);
@@ -204,9 +308,12 @@ export function createMetreCite(deps: MetreCiteDeps): MetreCite {
         fixCite(cite, sources);
       }
       const signature = sources.map((source) => source.url + "\u0001" + source.title).join("|");
-      if (row && row.dataset.pkCite !== signature) {
-        row.dataset.pkCite = signature;
-        buildRow(row, sources);
+      if (
+        row &&
+        row.dataset.pkCite !== signature &&
+        (rows.has(row) || !row.classList.contains("pk-mcite-row"))
+      ) {
+        buildRow(row, sources, signature);
       }
     }
     if (cardFor) {
@@ -216,23 +323,34 @@ export function createMetreCite(deps: MetreCiteDeps): MetreCite {
   function restore(): void {
     hideCard();
     for (const cite of doc.querySelectorAll<HTMLElement>(".pinkie-cite[data-pk-cite-href]")) {
-      cite.setAttribute("href", cite.dataset.pkCiteHref ?? "");
-      if (cite.dataset.pkCiteLabel) {
-        cite.setAttribute("aria-label", cite.dataset.pkCiteLabel);
-      } else {
-        cite.removeAttribute("aria-label");
+      const attrs = badges.get(cite);
+      if (attrs) {
+        for (const name of attrs.keys()) {
+          releaseAttribute(cite, attrs, name);
+        }
+        badges.delete(cite);
       }
-      delete cite.dataset.pkCiteHref;
-      delete cite.dataset.pkCiteLabel;
-      delete cite.dataset.pkCiteN;
     }
-    // 来源行整行拿掉，并清掉共用模块的签名，它下一次重画时按原样重建。
-    for (const row of doc.querySelectorAll(".pk-mcite-row")) {
-      const group = row.closest<HTMLElement>(".chat-group");
-      if (group) {
-        delete group.dataset.pinkieSources;
+    // A withdrawn row no longer carries our class, but an empty row still blocks the
+    // common module from rebuilding the same signature in the other mode.
+    for (const row of doc.querySelectorAll<HTMLElement>(".pinkie-sources")) {
+      const owned = rows.get(row);
+      if (!owned || (!owned.ownsClass && row.classList.contains("pk-mcite-row"))) {
+        continue;
       }
-      row.remove();
+      withdrawRow(row);
+      const group = row.closest<HTMLElement>(".chat-group");
+      if (!row.hasChildNodes() && group === owned.group) {
+        rows.delete(row);
+        row.remove();
+        if (
+          group &&
+          group.dataset.pinkieSources === owned.sharedSignature &&
+          !group.querySelector(".pinkie-sources")
+        ) {
+          delete group.dataset.pinkieSources;
+        }
+      }
     }
   }
 
@@ -355,11 +473,14 @@ export function createMetreCite(deps: MetreCiteDeps): MetreCite {
 
   // ---------- 什么时候重画 ----------
   let frame = 0;
+  let paintedMetre = false;
   const tick = () => {
     frame = 0;
     if (isMetre()) {
+      paintedMetre = true;
       paintNow();
-    } else if (card || doc.querySelector(".pk-mcite-row, .pinkie-cite[data-pk-cite-href]")) {
+    } else if (paintedMetre) {
+      paintedMetre = false;
       restore();
     }
   };
@@ -412,20 +533,21 @@ export function createMetreCite(deps: MetreCiteDeps): MetreCite {
   // 角标在回答正文里，链接预览模块已经接管点击；来源行在正文外面，这里接住，免得整页被导航走。
   const onClick = (event: Event) => {
     const mouse = event as MouseEvent;
-    if (
-      mouse.button !== 0 ||
-      mouse.metaKey ||
-      mouse.ctrlKey ||
-      mouse.shiftKey ||
-      mouse.altKey ||
-      !isMetre()
-    ) {
+    if (mouse.button !== 0 || !isMetre()) {
       return;
     }
     const chip = (event.target as Element | null)?.closest?.<HTMLAnchorElement>(
       ".pk-mcite-chip[href]",
     );
-    if (!chip) {
+    if (!chip || !chips.has(chip)) {
+      return;
+    }
+    if (!pane()?.contains(chip) || lookup(chip)?.source.url !== chip.getAttribute("href")) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      return;
+    }
+    if (mouse.metaKey || mouse.ctrlKey || mouse.shiftKey || mouse.altKey) {
       return;
     }
     event.preventDefault();

@@ -480,6 +480,29 @@ describe("skills-cli", () => {
       assert(parsed);
     });
 
+    it("preserves paragraph and literal line breaks only in skill descriptions in JSON", () => {
+      const name = "c19-twin";
+      const description = "First line.\nSecond line.\n\nNew paragraph.";
+      const report = createMockReport([
+        createMockSkill({
+          name,
+          description:
+            "First line.\r\nSecond line.\n\n\u001b[31mNew\u001b[0m paragraph.\u0007\u009f",
+          homepage: "https://example.com/\npath",
+        }),
+      ]);
+
+      const list = formatSkillsList(report, { json: true });
+      const info = formatSkillInfo(report, name, { json: true });
+      for (const skill of [JSON.parse(list).skills[0], JSON.parse(info)]) {
+        expect(skill.description).toBe(description);
+        expect(skill.homepage).toBe("https://example.com/path");
+      }
+      for (const json of [list, info]) {
+        expect(json).toContain(JSON.stringify(description));
+      }
+    });
+
     it("sanitizes ANSI and C1 controls in skills list JSON output", () => {
       const report = createMockReport([
         createMockSkill({
