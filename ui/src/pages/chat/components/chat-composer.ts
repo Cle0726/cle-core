@@ -1217,12 +1217,18 @@ function handleChatAttachmentPaste(e: ClipboardEvent, props: ChatAttachmentContr
     return;
   }
   e.preventDefault();
-  // Publish the entire paste in order, against the draft that is still current.
-  const reads = imageItems.map((item) => {
-    const file = item.getAsFile();
-    if (!file) {
-      return null;
-    }
+  appendReadChatAttachments(
+    imageItems.flatMap((item) => {
+      const file = item.getAsFile();
+      return file ? [file] : [];
+    }),
+    props,
+  );
+}
+
+// Finish the batch in selection order and publish only against the still-current draft.
+function appendReadChatAttachments(files: File[], props: ChatAttachmentControlsProps) {
+  const reads = files.map((file) => {
     return new Promise<{ file: File; dataUrl: string } | null>((resolve) => {
       const reader = new FileReader();
       reader.addEventListener("loadend", () => {
@@ -1252,24 +1258,7 @@ function handleChatAttachmentFileSelect(e: Event, props: ChatAttachmentControlsP
   if (!input.files || !props.onAttachmentsChange) {
     return;
   }
-  const current = props.attachments ?? [];
-  const additions: ChatAttachment[] = [];
-  let pending = 0;
-  for (const file of input.files) {
-    if (!isSupportedChatAttachmentFile(file)) {
-      continue;
-    }
-    pending++;
-    const reader = new FileReader();
-    reader.addEventListener("load", () => {
-      additions.push(chatAttachmentFromFile(file, reader.result as string));
-      pending--;
-      if (pending === 0) {
-        props.onAttachmentsChange?.([...current, ...additions]);
-      }
-    });
-    reader.readAsDataURL(file);
-  }
+  appendReadChatAttachments(Array.from(input.files).filter(isSupportedChatAttachmentFile), props);
   input.value = "";
 }
 
