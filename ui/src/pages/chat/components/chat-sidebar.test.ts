@@ -119,7 +119,7 @@ describe("markdown sidebar", () => {
       container,
     );
 
-    const link = container.querySelector<HTMLAnchorElement>("a.markdown-file-link");
+    const link = container.querySelector<HTMLButtonElement>(".markdown-file-link");
     expect(link?.dataset.filePath).toBe("ui/src/components/markdown.ts");
     expect(link?.dataset.fileLine).toBe("1146");
     expect(link?.hasAttribute("href")).toBe(false);
@@ -140,7 +140,7 @@ describe("markdown sidebar", () => {
     document.body.append(panel);
     await panel.updateComplete;
 
-    panel.querySelector<HTMLAnchorElement>("a.markdown-file-link")?.click();
+    panel.querySelector<HTMLButtonElement>(".markdown-file-link")?.click();
 
     expect(onOpenWorkspaceFile).toHaveBeenCalledWith({
       path: "ui/src/pages/chat/chat-view.ts",

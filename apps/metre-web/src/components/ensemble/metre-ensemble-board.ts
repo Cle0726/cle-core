@@ -812,6 +812,10 @@ export class MetreEnsembleBoard extends LitElement {
   }
 
   private selectThread(threadId: string): void {
+    // A pointer click may reach the previous row before Lit applies a snapshot.
+    if (!this.visibleVoices().some((voice) => voice.threadId === threadId)) {
+      return;
+    }
     this.dispatchEvent(
       new CustomEvent<EnsembleBoardSelectThreadDetail>("metre-board-select-thread", {
         detail: { threadId },
@@ -823,6 +827,9 @@ export class MetreEnsembleBoard extends LitElement {
 
   private openPending(event: Event, threadId: string): void {
     event.stopPropagation();
+    if (!this.model.voices.some((voice) => voice.threadId === threadId && voice.mark === "wait")) {
+      return;
+    }
     this.dispatchEvent(
       new CustomEvent<EnsembleBoardOpenPendingDetail>("metre-board-open-pending", {
         detail: { threadId },

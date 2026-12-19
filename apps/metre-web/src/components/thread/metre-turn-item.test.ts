@@ -859,3 +859,24 @@ it.each([["alpha", 8], ["beta", 7]] as const)("scopes expanded output across row
     row.remove();
   }
 });
+
+it.each([["t1", "ev-2"], ["t2", "ev-1"]])("does not transfer pin focus to %s/%s", async (nextThread, nextId) => {
+  const message = (threadId: string, id: string): ThreadTurnItem => ({
+    type: "event", id, threadId, sequence: 1, kind: "assistant_message",
+    envelope: { threadId, sequence: 1, kind: "assistant_message", payload: { text: "消息" } },
+  });
+  const { el } = await mountItem(message("t1", "ev-1"));
+  el.pinId = "ev-1";
+  await el.updateComplete;
+  const root = el.shadowRoot!;
+  const pin = root.querySelector<HTMLButtonElement>("button.pin")!;
+  pin.focus();
+  el.pinned = true;
+  await el.updateComplete;
+  expect(root.activeElement).toBe(pin);
+  el.item = message(nextThread, nextId);
+  el.pinId = nextId;
+  await el.updateComplete;
+  expect(root.querySelector("button.pin")).not.toBeNull();
+  expect(pin.isConnected).toBe(false);
+});

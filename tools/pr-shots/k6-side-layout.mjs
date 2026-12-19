@@ -314,7 +314,7 @@ await captureShots({
     const compact = await railGeometry(rail);
     assertCollapsedGeometry(compact);
 
-    await page.locator('a.markdown-file-link[data-file-path="' + fixtureFile.path + '"]').click();
+    await page.locator('.markdown-file-link[data-file-path="' + fixtureFile.path + '"]').click();
     const preview = page.locator(".chat-workbench__main openclaw-chat-detail-panel");
     const reveal = preview.getByRole("button", { name: "Show in Files", exact: true });
     const collapse = rail.locator(

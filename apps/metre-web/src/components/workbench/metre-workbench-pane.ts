@@ -150,6 +150,9 @@ export class MetreWorkbenchPane extends LitElement {
   `;
 
   private dispatchTabSelect(tabId: string): void {
+    if (!this.tabs.some((tab) => tab.id === tabId)) {
+      return;
+    }
     this.dispatchEvent(
       new CustomEvent<WorkbenchTabSelectEventDetail>("workbench-tab-select", {
         detail: { tabId },
@@ -161,6 +164,9 @@ export class MetreWorkbenchPane extends LitElement {
 
   private dispatchTabClose(tabId: string, event: Event): void {
     event.stopPropagation();
+    if (!this.tabs.some((tab) => tab.id === tabId)) {
+      return;
+    }
     this.dispatchEvent(
       new CustomEvent<WorkbenchTabCloseEventDetail>("workbench-tab-close", {
         detail: { tabId },
@@ -174,29 +180,28 @@ export class MetreWorkbenchPane extends LitElement {
     this.dispatchEvent(new CustomEvent<void>("workbench-close", { bubbles: true, composed: true }));
   }
 
-  private handleTabKeydown(event: KeyboardEvent, index: number): void {
+  private handleTabKeydown(event: KeyboardEvent, tabId: string): void {
     // The nested close button owns its native keyboard activation.
     if (event.target !== event.currentTarget) {
       return;
     }
     if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
-      const tab = this.tabs[index];
-      if (tab) {
-        this.dispatchTabSelect(tab.id);
-      }
+      // A pending reorder can put a different tab at the rendered index.
+      this.dispatchTabSelect(tabId);
       return;
     }
     if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") {
       return;
     }
-    if (this.tabs.length === 0) {
+    const buttons = Array.from(this.renderRoot.querySelectorAll<HTMLElement>(".tab"));
+    const index = buttons.findIndex((button) => button === event.currentTarget);
+    if (index < 0) {
       return;
     }
     event.preventDefault();
     const delta = event.key === "ArrowRight" ? 1 : -1;
-    const nextIndex = (index + delta + this.tabs.length) % this.tabs.length;
-    const buttons = this.renderRoot.querySelectorAll<HTMLButtonElement>(".tab");
+    const nextIndex = (index + delta + buttons.length) % buttons.length;
     buttons[nextIndex]?.focus();
   }
 
@@ -206,7 +211,7 @@ export class MetreWorkbenchPane extends LitElement {
     }
     return html`
       <div class="tab-bar" role="tablist" aria-label="工作台标签栏">
-        ${repeat(this.tabs, (tab) => tab.id, (tab, index) => {
+        ${repeat(this.tabs, (tab) => tab.id, (tab) => {
           const selected = tab.id === this.activeTabId;
           return html`
             <div
@@ -217,7 +222,7 @@ export class MetreWorkbenchPane extends LitElement {
               tabindex=${selected ? 0 : -1}
               title=${tab.label}
               @click=${() => this.dispatchTabSelect(tab.id)}
-              @keydown=${(event: KeyboardEvent) => this.handleTabKeydown(event, index)}
+              @keydown=${(event: KeyboardEvent) => this.handleTabKeydown(event, tab.id)}
             >
               <span class="tab-label" id=${selected ? "workbench-active-label" : nothing}>${tab.label}</span>
               ${tab.dirty ? html`<span class="dirty-dot" aria-label="未保存"></span>` : nothing}

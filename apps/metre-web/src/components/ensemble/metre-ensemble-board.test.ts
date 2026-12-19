@@ -438,3 +438,25 @@ describe("metre-ensemble-board", () => {
     expect(handler).toHaveBeenCalledWith({ threadId: "b" });
   });
 });
+
+it("ignores a click on a removed voice before the board renders", async () => {
+  const { el } = await mountBoard(makeModel({ voices: [makeVoice({ threadId: "old" })] }));
+  const select = vi.fn();
+  el.addEventListener("metre-board-select-thread", select);
+  const row = el.shadowRoot!.querySelector<HTMLElement>(".voice-item")!;
+  el.model = makeModel({ voices: [] });
+  row.click();
+  expect(select).not.toHaveBeenCalled();
+});
+
+it("ignores a resolved pending action without selecting its voice", async () => {
+  const voice = makeVoice({ threadId: "v", mark: "wait" });
+  const { el } = await mountBoard(makeModel({ voices: [voice] }));
+  const action = vi.fn();
+  el.addEventListener("metre-board-open-pending", action);
+  el.addEventListener("metre-board-select-thread", action);
+  const button = el.shadowRoot!.querySelector<HTMLButtonElement>(".pending-action")!;
+  el.model = makeModel({ voices: [{ ...voice, mark: "run" }] });
+  button.click();
+  expect(action).not.toHaveBeenCalled();
+});
