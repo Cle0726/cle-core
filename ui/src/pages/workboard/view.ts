@@ -336,11 +336,18 @@ function trapWorkboardDialogFocus(event: KeyboardEvent, root: HTMLElement) {
   }
 }
 
+function isUnclaimedWorkboardKeydown(event: KeyboardEvent): boolean {
+  return !event.defaultPrevented && !event.isComposing && event.keyCode !== 229;
+}
+
 function handleWorkboardDialogKeydown(
   event: KeyboardEvent,
   props: WorkboardProps,
   close: () => void,
 ) {
+  if (!isUnclaimedWorkboardKeydown(event)) {
+    return;
+  }
   if (event.key === "Escape") {
     event.preventDefault();
     event.stopPropagation();
@@ -938,6 +945,9 @@ function focusWorkboardSelectTypeaheadOption(details: HTMLDetailsElement, key: s
 }
 
 function handleWorkboardSelectKeydown(event: KeyboardEvent) {
+  if (!isUnclaimedWorkboardKeydown(event)) {
+    return;
+  }
   const details = event.currentTarget as HTMLDetailsElement;
   const target = event.target;
   const trigger = details.querySelector<HTMLElement>(".workboard-select__trigger");
@@ -969,13 +979,7 @@ function handleWorkboardSelectKeydown(event: KeyboardEvent) {
   if (target instanceof HTMLButtonElement && event.key === " ") {
     return;
   }
-  if (
-    event.key.length === 1 &&
-    !event.altKey &&
-    !event.ctrlKey &&
-    !event.metaKey &&
-    !event.isComposing
-  ) {
+  if (event.key.length === 1 && !event.altKey && !event.ctrlKey && !event.metaKey) {
     event.preventDefault();
     focusWorkboardSelectTypeaheadOption(details, event.key);
   }
