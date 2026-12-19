@@ -36,15 +36,19 @@ export function renderOverviewLogTail(props: OverviewLogTailProps) {
         <span class="nav-item__icon">${icons.scrollText}</span>
         ${t("overview.logTail.title")}
         <span class="ov-count-badge">${props.lines.length}</span>
-        <span
-          class="ov-log-refresh"
+        <button
+          type="button"
+          class="btn btn--ghost ov-log-refresh"
+          style="padding: 0;"
+          aria-label=${`${t("common.refresh")}: ${t("overview.logTail.title")}`}
           @click=${(e: Event) => {
             e.preventDefault();
             e.stopPropagation();
             props.onRefreshLogs();
           }}
-          >${icons.loader}</span
         >
+          <span aria-hidden="true">${icons.loader}</span>
+        </button>
       </summary>
       <pre class="ov-log-tail-content">${displayLines}</pre>
     </details>
