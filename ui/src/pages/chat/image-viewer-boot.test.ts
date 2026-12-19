@@ -135,6 +135,21 @@ describe("installImageViewer", () => {
     expect(tab.defaultPrevented).toBe(false);
   });
 
+  it("closes on Escape without stealing an ordinary external text focus", () => {
+    boot = installImageViewer(target());
+    const trigger = document.createElement("button");
+    const draft = document.createElement("textarea");
+    document.body.append(trigger, draft);
+    trigger.focus();
+    boot?.bridge.open("https://x/view.png");
+    draft.focus();
+    const escape = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+    draft.dispatchEvent(escape);
+    expect(document.getElementById("laolao-image-viewer")).toBeNull();
+    expect(document.activeElement).toBe(draft);
+    expect(escape.defaultPrevented).toBe(false);
+  });
+
   it("yields Tab, Escape and focus restoration to a second modal with keyboard focus", () => {
     boot = installImageViewer(target());
     const opener = document.createElement("button");
