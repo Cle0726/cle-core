@@ -487,3 +487,148 @@ describe("metre-cite controller: lifecycle", () => {
     expect(badge.getAttribute("href")).toBe("https://a.example/x");
   });
 });
+
+describe("metre-cite controller: reusing a group after its match disappears", () => {
+  const first = { role: "assistant", timestamp: 23, __openclaw: { idempotencyKey: "retry" } };
+  const sameSend = { ...first };
+  const unrelated = { ...first, __openclaw: { idempotencyKey: "other" } };
+  const historyWith = (items: unknown[], url = "https://a.example/x") => [
+    HISTORY[0],
+    { ...HISTORY[1], content: JSON.stringify([{ url, title: "Source" }]) },
+    ...items,
+  ];
+
+  it("withdraws stale links without moving outside focus and can paint a recovered source", () => {
+    const { pane, group, badge, row } = mountPane(historyWith([first, sameSend]));
+    badge.removeAttribute("href");
+    group.querySelector<HTMLElement>(".chat-bubble")!.dataset.messageId = "msg:assistant:23:1";
+    const { win } = start();
+    const stale = row.querySelector<HTMLAnchorElement>(".pk-mcite-chip")!;
+    const note = document.createElement("span");
+    row.append(note);
+    const external = document.createElement("button");
+    document.body.append(external);
+    external.focus();
+    badge.dispatchEvent(new Event("pointerover", { bubbles: true }));
+    expect(cite?.card).not.toBeNull();
+
+    pane.state = { chatMessages: historyWith([first, unrelated]) };
+    cite?.paint();
+    flush();
+
+    expect(badge.hasAttribute("href")).toBe(false);
+    expect(badge.getAttribute("aria-label")).toBe("旧标签");
+    expect(row.querySelector(".pk-mcite-chip")).toBeNull();
+    expect(stale.hasAttribute("href")).toBe(false);
+    expect(row.contains(note)).toBe(true);
+    expect(cite?.card).toBeNull();
+    expect(document.activeElement).toBe(external);
+    stale.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    expect(win.open).not.toHaveBeenCalled();
+    const untouchedBadge = vi.spyOn(badge, "setAttribute");
+    const untouchedRow = vi.spyOn(row, "setAttribute");
+    const untouchedClasses = vi.spyOn(row.classList, "remove");
+    cite?.paint();
+    flush();
+    expect(untouchedBadge).not.toHaveBeenCalled();
+    expect(untouchedRow).not.toHaveBeenCalled();
+    expect(untouchedClasses).not.toHaveBeenCalled();
+
+    pane.state = { chatMessages: historyWith([sameSend], "https://new.example/y") };
+    cite?.paint();
+    flush();
+    expect(badge.getAttribute("href")).toBe("https://new.example/y");
+    expect(row.contains(note)).toBe(true);
+    const fresh = row.querySelector<HTMLAnchorElement>(".pk-mcite-chip")!;
+    expect(fresh.href).toBe("https://new.example/y");
+    expect(document.activeElement).toBe(external);
+    fresh.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    expect(win.open).toHaveBeenCalledExactlyOnceWith("https://new.example/y", "_blank", "noopener");
+  });
+
+  it("does not roll back a host edit when the group becomes unmatched", () => {
+    const { pane, badge, row } = mountPane();
+    start();
+    badge.setAttribute("href", "https://host-edited.example/");
+    badge.setAttribute("aria-label", "host-edited badge");
+    row.setAttribute("role", "group");
+    row.setAttribute("aria-label", "host-edited row");
+
+    pane.state = { chatMessages: [] };
+    cite?.paint();
+    flush();
+
+    expect(badge.getAttribute("href")).toBe("https://host-edited.example/");
+    expect(badge.getAttribute("aria-label")).toBe("host-edited badge");
+    expect(badge.dataset.pkCiteN).toBeUndefined();
+    expect(row.querySelector(".pk-mcite-chip")).toBeNull();
+    expect(row.getAttribute("role")).toBe("group");
+    expect(row.getAttribute("aria-label")).toBe("host-edited row");
+  });
+  it("leaves a foreign decorated row intact during paint, invalidation, and mode exit", () => {
+    const { pane, group, row } = mountPane();
+    row.classList.add("pk-mcite-row");
+    row.textContent = "";
+    row.setAttribute("aria-label", "owned elsewhere");
+    start();
+    expect(row.childNodes).toHaveLength(0);
+
+    pane.state = { chatMessages: [] };
+    cite?.paint();
+    flush();
+    expect(row.classList.contains("pk-mcite-row")).toBe(true);
+    document.documentElement.setAttribute("data-laolao-mode", "classic");
+    bus.dispatchEvent(new Event("laolao:modechange"));
+    flush();
+    expect(row.isConnected).toBe(true);
+    expect(row.classList.contains("pk-mcite-row")).toBe(true);
+    expect(row.getAttribute("aria-label")).toBe("owned elsewhere");
+    expect(group.dataset.pinkieSources).toBe("shared-signature");
+  });
+});
+
+it("returns an empty withdrawn row to the shared painter on leaving Metre", () => {
+  const { pane, group, badge, row } = mountPane();
+  badge.remove(); // Source rows do not always have inline references to signal cleanup.
+  start();
+  expect(row.classList.contains("pk-mcite-row")).toBe(true);
+  const other = document.createElement("button");
+  document.body.append(other);
+  other.focus();
+
+  pane.state = { chatMessages: [] };
+  cite?.paint();
+  flush();
+  expect(row.isConnected).toBe(true);
+  expect(row.hasChildNodes()).toBe(false);
+  expect(row.classList.contains("pk-mcite-row")).toBe(false);
+  expect(group.dataset.pinkieSources).toBe("shared-signature");
+
+  document.documentElement.setAttribute("data-laolao-mode", "classic");
+  bus.dispatchEvent(new Event("laolao:modechange"));
+  flush();
+  expect(row.isConnected).toBe(false);
+  expect(group.dataset.pinkieSources).toBeUndefined();
+  expect(document.activeElement).toBe(other);
+});
+
+it("leaves a foreign successor row and its shared signature intact at mode exit", () => {
+  const { pane, group, row } = mountPane();
+  start();
+  pane.state = { chatMessages: [] };
+  cite?.paint();
+  flush();
+
+  const successor = document.createElement("div");
+  successor.className = "pinkie-sources";
+  successor.textContent = "new shared row";
+  group.append(successor);
+  group.dataset.pinkieSources = "another-owner-signature";
+  document.documentElement.setAttribute("data-laolao-mode", "classic");
+  bus.dispatchEvent(new Event("laolao:modechange"));
+  flush();
+  expect(row.isConnected).toBe(false);
+  expect(successor.isConnected).toBe(true);
+  expect(successor.textContent).toBe("new shared row");
+  expect(group.dataset.pinkieSources).toBe("another-owner-signature");
+});
