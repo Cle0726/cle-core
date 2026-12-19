@@ -237,9 +237,13 @@ const CONTROLS = "aside.sidebar .laolao-session-controls";
 // composer 上方的本会话合计胶囊，点它跳 /usage（原生路由优先，老版本退回 history + popstate）。
 export function openUsagePage(): void {
   const shell = document.querySelector("openclaw-app-shell") as AppShellElement | null;
-  const navigate = shell?.navigate || shell?.context?.navigate;
-  if (typeof navigate === "function") {
-    navigate("usage");
+  if (typeof shell?.navigate === "function") {
+    shell.navigate("usage");
+    return;
+  }
+  const context = shell?.context;
+  if (typeof context?.navigate === "function") {
+    context.navigate("usage");
     return;
   }
   window.history.pushState({}, "", "/usage");
