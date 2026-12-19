@@ -189,7 +189,27 @@ export class MetreFindBar extends LitElement {
     }
   `;
 
+  private revealScope: Element | null = null;
+  private readonly onCodeLinesRevealed = () => this.refresh();
+
+  private observeCodeLines(scope: Element | null): void {
+    if (scope === this.revealScope) {
+      return;
+    }
+    this.revealScope?.removeEventListener("metre-code-lines-revealed", this.onCodeLinesRevealed);
+    this.revealScope = scope;
+    scope?.addEventListener("metre-code-lines-revealed", this.onCodeLinesRevealed);
+  }
+
+  override connectedCallback(): void {
+    super.connectedCallback();
+    if (this.hasUpdated && this.open) {
+      this.observeCodeLines(this.resolveScope());
+    }
+  }
+
   override disconnectedCallback(): void {
+    this.observeCodeLines(null);
     this.resetMatches();
     super.disconnectedCallback();
   }
@@ -208,6 +228,7 @@ export class MetreFindBar extends LitElement {
   }
 
   protected override updated(changed: PropertyValues<this>): void {
+    this.observeCodeLines(this.open && this.isConnected ? this.resolveScope() : null);
     if (!this.open) {
       return;
     }

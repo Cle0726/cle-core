@@ -1481,7 +1481,10 @@ export function createBattleMode(deps: BattleModeDeps = {}) {
         }
         if (event.key === "Enter") {
           const target = event.target instanceof Element ? event.target : null;
-          if (target?.closest(".pk-drill-check, .pk-sheet .pk-btn, .pkb-guard__explain .pk-btn")) {
+          if (
+            back.contains(target) ||
+            target?.closest(".pk-drill-check, .pk-sheet .pk-btn, .pkb-guard__explain .pk-btn")
+          ) {
             return;
           }
           const nextBtn = qWrap.querySelector<HTMLButtonElement>(
