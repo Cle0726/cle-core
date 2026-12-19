@@ -217,3 +217,16 @@ describe("notification action ownership as the queue changes", () => {
     expect(button.isConnected).toBe(false);
   });
 });
+
+it("describes row actions with the visible notification title after insertion", async () => {
+  const { el } = await mountCenter([SAMPLE]);
+  el.items = [{ ...SAMPLE, id: "second", title: "新通知" }, SAMPLE];
+  await el.updateComplete;
+  const root = el.shadowRoot!;
+  const actions = root.querySelectorAll(".actions button");
+  expect(actions).toHaveLength(4);
+  for (const action of actions) {
+    const title = action.closest("li")!.querySelector(".title-label");
+    expect(root.getElementById(action.getAttribute("aria-describedby") ?? "")).toBe(title);
+  }
+});
