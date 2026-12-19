@@ -734,6 +734,33 @@ PY
       expect(fragment.querySelector("a button, button button")).toBeNull();
     });
 
+    it("keeps citation-like numbers literal in file labels without disabling ordinary citations", () => {
+      const fragment = htmlFragment(
+        toSanitizedMarkdownHtml(
+          "[报告 &#91;1&#93; **&#91;12&#93;**](README.md) 来源 [1] [普通](docs/plain.md)",
+          { fileLinks: true },
+        ),
+      );
+      const file = fragment.querySelector<HTMLButtonElement>(
+        'button.markdown-file-link[data-file-path="README.md"]',
+      )!;
+      expect(file.textContent).toBe("报告 [1] [12]");
+      expect(file.querySelector("strong")?.textContent).toBe("[12]");
+      expect(file.querySelector("a, button, [tabindex]")).toBeNull();
+      const visibleNumbers = (node: Node) => {
+        const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+        const matches: string[] = [];
+        while (walker.nextNode()) {
+          matches.push(...(walker.currentNode.nodeValue?.match(/\[\d{1,2}\]/g) ?? []));
+        }
+        return matches;
+      };
+      // The stock Product autolinker scans whole marker strings one text node at a time.
+      expect(visibleNumbers(file)).toEqual([]);
+      expect(visibleNumbers(fragment)).toEqual(["[1]"]);
+      expect(fragment.querySelector('[data-file-path="docs/plain.md"]')?.textContent).toBe("普通");
+    });
+
     it("leaves http links as normal links", () => {
       const fragment = htmlFragment(
         toSanitizedMarkdownHtml("https://example.com/a/b.ts", { fileLinks: true }),
