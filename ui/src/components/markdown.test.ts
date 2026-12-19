@@ -630,14 +630,14 @@ PY
       const enabled = htmlFragment(
         toSanitizedMarkdownHtml("see src/lib/foo.ts for details", { fileLinks: true }),
       );
-      const link = enabled.querySelector<HTMLAnchorElement>("a.markdown-file-link");
+      const link = enabled.querySelector<HTMLButtonElement>(".markdown-file-link");
       expect(link?.dataset.filePath).toBe("src/lib/foo.ts");
       expect(link?.hasAttribute("href")).toBe(false);
 
       const disabled = htmlFragment(
         toSanitizedMarkdownHtml("see src/lib/foo.ts and src/lib/foo.ts:42 for details"),
       );
-      expect(disabled.querySelector("a[data-file-path]")).toBeNull();
+      expect(disabled.querySelector("[data-file-path]")).toBeNull();
     });
 
     it("links prefixed single-segment paths but not bare prose filenames", () => {
@@ -645,7 +645,7 @@ PY
         toSanitizedMarkdownHtml("~/notes.md ./x.ts ../y.ts foo.ts", { fileLinks: true }),
       );
       expect(
-        [...fragment.querySelectorAll<HTMLAnchorElement>("a.markdown-file-link")].map(
+        [...fragment.querySelectorAll<HTMLButtonElement>(".markdown-file-link")].map(
           (link) => link.dataset.filePath,
         ),
       ).toEqual(["~/notes.md", "./x.ts", "../y.ts"]);
@@ -656,7 +656,7 @@ PY
       const fragment = htmlFragment(
         toSanitizedMarkdownHtml("src/lib/foo.ts:42 and foo.ts:7:3", { fileLinks: true }),
       );
-      const links = [...fragment.querySelectorAll<HTMLAnchorElement>("a.markdown-file-link")];
+      const links = [...fragment.querySelectorAll<HTMLButtonElement>(".markdown-file-link")];
       expect(links[0]?.dataset.filePath).toBe("src/lib/foo.ts");
       expect(links[0]?.dataset.fileLine).toBe("42");
       expect(links[0]?.textContent).toBe("src/lib/foo.ts:42");
@@ -671,7 +671,7 @@ PY
           fileLinks: true,
         }),
       );
-      const links = [...fragment.querySelectorAll<HTMLAnchorElement>("a.markdown-file-link")];
+      const links = [...fragment.querySelectorAll<HTMLButtonElement>(".markdown-file-link")];
       expect(links.map((link) => link.dataset.filePath)).toEqual([
         "C:/repo/src/foo.ts",
         "D:\\work\\bar.ts",
@@ -686,7 +686,7 @@ PY
         }),
       );
       expect(
-        [...fragment.querySelectorAll<HTMLAnchorElement>("a.markdown-file-link")].map(
+        [...fragment.querySelectorAll<HTMLButtonElement>(".markdown-file-link")].map(
           (link) => link.dataset.filePath,
         ),
       ).toEqual(["src/lib/foo.ts", "navigation.ts"]);
@@ -700,7 +700,7 @@ PY
           fileLinks: true,
         }),
       );
-      const links = [...fragment.querySelectorAll<HTMLAnchorElement>("a.markdown-file-link")];
+      const links = [...fragment.querySelectorAll<HTMLButtonElement>(".markdown-file-link")];
       expect(links).toHaveLength(2);
       expect(links[0]?.dataset).toMatchObject({
         filePath: "src/utils/foo.ts",
@@ -712,6 +712,26 @@ PY
       const disabled = htmlFragment(toSanitizedMarkdownHtml("[x](/Users/a/b.ts)"));
       expect(disabled.querySelector("a")?.hasAttribute("href")).toBe(false);
       expect(disabled.querySelector("a")?.hasAttribute("data-file-path")).toBe(false);
+    });
+
+    it("renders local targets as native preview buttons without nesting controls", () => {
+      const fragment = htmlFragment(
+        toSanitizedMarkdownHtml(
+          "src/a.ts:1 `src/b.ts:2` [`src/c.ts:3`](src/c.ts:3) [`src/d.ts:4`](https://example.org)",
+          { fileLinks: true },
+        ),
+      );
+      const buttons = [
+        ...fragment.querySelectorAll<HTMLButtonElement>("button.markdown-file-link"),
+      ];
+      expect(buttons.map((b) => [b.type, b.dataset.filePath, b.dataset.fileLine])).toEqual([
+        ["button", "src/a.ts", "1"],
+        ["button", "src/b.ts", "2"],
+        ["button", "src/c.ts", "3"],
+      ]);
+      expect(buttons[2]?.querySelector("code")?.textContent).toBe("src/c.ts:3");
+      expect(fragment.querySelector("a[href] code")?.textContent).toBe("src/d.ts:4");
+      expect(fragment.querySelector("a button, button button")).toBeNull();
     });
 
     it("leaves http links as normal links", () => {
@@ -727,7 +747,7 @@ PY
       const fragment = htmlFragment(
         toSanitizedMarkdownHtml("```ts\nsrc/lib/foo.ts:42\n```", { fileLinks: true }),
       );
-      expect(fragment.querySelector("a[data-file-path]")).toBeNull();
+      expect(fragment.querySelector("[data-file-path]")).toBeNull();
       expect(fragment.querySelector("code")?.textContent).toContain("src/lib/foo.ts:42");
     });
 
@@ -735,7 +755,7 @@ PY
       const fragment = htmlFragment(
         toSanitizedMarkdownHtml("Node.js, e.g. version 1.2.3", { fileLinks: true }),
       );
-      expect(fragment.querySelector("a[data-file-path]")).toBeNull();
+      expect(fragment.querySelector("[data-file-path]")).toBeNull();
     });
   });
 
