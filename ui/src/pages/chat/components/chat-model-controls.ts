@@ -36,6 +36,7 @@ import {
   type FoldedModelOption,
 } from "../model-picker-family.ts";
 import { resolveNineTier, selectNineTier } from "../reasoning-tiers.ts";
+import { resolveModelSurface, surfaceRowStyle } from "./chat-model-surface.ts";
 
 // Ported from the injection's model-option click handler (laolao-model-picker.js):
 // selecting a model re-runs `modelSelectionPatch`. A plain model keeps the workbuddy
@@ -917,9 +918,34 @@ function renderChatModelReasoningSelect(params: {
     selectedModelValue === ""
       ? (orderedProviderGroups[0]?.[0] ?? selectedModelProvider)
       : selectedModelProvider;
+  const pickerDraft = draftStore.get();
+  const surface = resolveModelSurface({
+    sessionKey,
+    rows: (catalog.length ? displayOptions : [])
+      .filter((option) => option.value !== "")
+      .map((option) => {
+        const selected = option.sources.includes(selectedModelValue);
+        const source = selected ? selectedModelValue : option.value;
+        return {
+          value: option.value,
+          label: formatCombinedPickerModelOptionLabel(option, selected),
+          providerLabel: formatChatModelProviderLabel(option.provider),
+          contextWindow: catalog.find(
+            (entry) => `${entry.provider}/${entry.id}` === source || entry.id === source,
+          )?.contextWindow,
+          disabled,
+        };
+      }),
+    selected: displayOptions.find((option) => option.sources.includes(selectedModelValue))?.value ?? "",
+    confirmed:
+      !pickerDraft ||
+      (!pickerDraft.saving && pickerDraft.modelValue === pickerDraft.initialModelValue),
+    onRequestUpdate,
+  });
   const renderModelOption = (entry: FoldedModelOption<ChatModelProviderOption>) => {
     const selected = entry.sources.includes(selectedModelValue);
-    const modelLabel = formatCombinedPickerModelOptionLabel(entry, selected);
+    const surfaceRow = surface?.row(entry.value);
+    const modelLabel = surfaceRow?.label ?? formatCombinedPickerModelOptionLabel(entry, selected);
     return html`
       <div class="chat-controls__combined-model">
         <openclaw-tooltip .content=${modelLabel}>
@@ -928,6 +954,14 @@ function renderChatModelReasoningSelect(params: {
               ? "chat-controls__inline-select-option--selected"
               : ""}"
             data-chat-model-option=${entry.value}
+            data-pinkie-brand=${surfaceRow?.brand ?? nothing}
+            data-pinkie-context=${surfaceRow?.context ?? nothing}
+            title=${surfaceRow?.title ?? nothing}
+            aria-label=${surfaceRow?.ariaLabel ?? nothing}
+            style=${surfaceRow ? surfaceRowStyle(surfaceRow) : nothing}
+            ?hidden=${surfaceRow?.hidden ?? false}
+            ?data-pinkie-filter-hidden=${surfaceRow?.hidden ?? false}
+            ?data-chat-model-highlighted=${surfaceRow?.highlighted ?? false}
             role="option"
             aria-selected=${selected ? "true" : "false"}
             type="button"
@@ -976,9 +1010,20 @@ function renderChatModelReasoningSelect(params: {
       </div>
     `;
   };
+  const renderedGroups = surface && !catalog.length ? [] : orderedProviderGroups;
   return html`
     <details
       class="chat-controls__session chat-controls__inline-select chat-controls__model"
+      @keydown=${(event: KeyboardEvent) => {
+        const details = event.currentTarget as HTMLDetailsElement;
+        if (event.key !== "Escape" || !details.open || event.defaultPrevented) {
+          return;
+        }
+        event.preventDefault();
+        event.stopPropagation();
+        details.open = false;
+        details.querySelector("summary")?.focus({ preventScroll: true });
+      }}
       @toggle=${(event: Event) => {
         const details = event.currentTarget as HTMLDetailsElement;
         if (details.open) {
@@ -1022,14 +1067,18 @@ function renderChatModelReasoningSelect(params: {
       <div
         class="chat-controls__inline-select-menu chat-controls__inline-select-menu--combined"
         aria-label=${t("chat.selectors.model")}
+        data-pinkie-picker-surface=${surface ? "1" : nothing}
+        ?data-pinkie-keyboard=${surface?.keyboard ?? false}
+        @pointerdown=${() => surface?.onPointerDown()}
       >
+        ${surface?.head ?? nothing}
         <div class="chat-controls__model-browser">
           <div class="chat-controls__provider-list" aria-label=${t("sessionsView.provider")}>
             <div class="chat-controls__inline-select-section-label">
               ${t("sessionsView.provider")}
             </div>
             ${repeat(
-              orderedProviderGroups,
+              renderedGroups,
               ([provider]) => provider,
               ([provider]) => {
                 const active = provider === selectedProvider;
@@ -1050,14 +1099,16 @@ function renderChatModelReasoningSelect(params: {
           </div>
           <div class="chat-controls__provider-models">
             ${repeat(
-              orderedProviderGroups,
+              renderedGroups,
               ([provider]) => provider,
               ([provider, options]) => html`
                 <div
                   class="chat-controls__provider-model-group"
                   data-chat-model-provider-group=${provider}
                   aria-label=${`${formatChatModelProviderLabel(provider)} models`}
-                  ?hidden=${provider !== selectedProvider}
+                  ?hidden=${surface
+                    ? !options.some((entry) => surface.row(entry.value)?.hidden === false)
+                    : provider !== selectedProvider}
                 >
                   ${repeat(
                     options,
@@ -1069,6 +1120,7 @@ function renderChatModelReasoningSelect(params: {
             )}
           </div>
         </div>
+        ${surface?.empty ?? nothing}
         ${showReasoningPanel
           ? html`
               <div class="chat-controls__reasoning-panel">
