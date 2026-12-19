@@ -248,16 +248,20 @@ export class MetreCodeBlock extends LitElement {
   }
 
   private async handleExpandClick(): Promise<void> {
-    this.expanded = true;
     const root = this.shadowRoot;
-    if (!root?.activeElement?.matches(".fold-button")) {
+    const firstHidden = root?.activeElement?.matches(".fold-button")
+      ? root.querySelectorAll(".code-line").length
+      : null;
+    this.expanded = true;
+    await this.updateComplete;
+    if (!this.isConnected) {
       return;
     }
-    const firstHidden = root.querySelectorAll(".code-line").length;
-    await this.updateComplete;
+    this.dispatchEvent(new CustomEvent("metre-code-lines-revealed", { bubbles: true, composed: true }));
+
     // Only repair focus lost with the removed button, never override a new target.
     const active = deepActiveElement(this.ownerDocument);
-    if (!this.isConnected || (active && active !== this && active !== this.ownerDocument.body)) {
+    if (!root || firstHidden === null || (active && active !== this && active !== this.ownerDocument.body)) {
       return;
     }
     const line = root.querySelectorAll<HTMLElement>(".code-line")[firstHidden];
