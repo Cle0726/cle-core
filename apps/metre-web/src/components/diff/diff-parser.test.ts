@@ -313,3 +313,17 @@ describe("Git headers with embedded path separators", () => {
     });
   });
 });
+
+it("parses CRLF-framed patches without changing the original byte budget", () => {
+  const windows = MODIFIED_SAMPLE.replaceAll("\n", "\r\n");
+  expect(parseUnifiedDiff(windows)).toEqual(parseUnifiedDiff(MODIFIED_SAMPLE));
+  const cut = windows.indexOf("\n+line two point five");
+  const partial = parseUnifiedDiff(windows, { maxBytes: cut });
+  expect(partial.files[0]?.hunks[0]?.lines.at(-1)?.content).toBe("line two changed");
+  expect(parseUnifiedDiff(windows, { maxBytes: MODIFIED_SAMPLE.length }).truncated).toBe(true);
+});
+
+it("keeps source carriage returns in an LF-framed Git patch", () => {
+  const diff = MODIFIED_SAMPLE.replace("-line two\n", "-line two\r\n");
+  expect(parseUnifiedDiff(diff).files[0]?.hunks[0]?.lines[1]?.content).toBe("line two\r");
+});

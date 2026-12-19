@@ -242,3 +242,11 @@ describe("CopyButtonController", () => {
     }
   });
 });
+
+it("counts CR-only source lines toward folding without double-counting CRLF", () => {
+  const lines = Array.from({ length: 41 }, (_, i) => String(i));
+  const folded = foldCodeLines(splitCodeLines(lines.join("\r")));
+  expect(folded.visibleLines).toEqual(lines.slice(0, 20));
+  expect(folded.hiddenLineCount).toBe(21);
+  expect(splitCodeLines("a\r\nb\r\rc\n")).toEqual(["a", "b", "", "c", ""]);
+});

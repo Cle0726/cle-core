@@ -104,6 +104,24 @@ describe("metre-code-block", () => {
     expect(el.shadowRoot?.querySelector(".fold-button")).toBeNull();
   });
 
+  it.each(["\r", "\n"])("notifies the timeline after %j code lines become visible", async (separator) => {
+    el.code = Array.from({ length: 41 }, (_, i) => String(i + 1)).join(separator);
+    await render();
+    const shown: string[] = [];
+    const readExpandedLines = () => {
+      shown.push(el.shadowRoot!.querySelector(".code-lines .code-line:last-child")!.textContent!);
+    };
+    document.body.addEventListener("metre-code-lines-revealed", readExpandedLines, { once: true });
+    try {
+      el.shadowRoot!.querySelector<HTMLButtonElement>(".fold-button")!.click();
+      await render();
+      expect(shown).toEqual(["41"]);
+      expect(el.shadowRoot!.querySelectorAll(".code-line")).toHaveLength(41);
+    } finally {
+      document.body.removeEventListener("metre-code-lines-revealed", readExpandedLines);
+    }
+  });
+
   it("keeps keyboard focus on the first newly revealed line", async () => {
     el.code = Array.from({ length: 50 }, (_, i) => String(i + 1)).join("\n");
     await render();
