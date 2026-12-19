@@ -83,6 +83,38 @@ describe("renderActivity", () => {
     expect(container.querySelector(".activity-entry")?.getAttribute("role")).toBe("listitem");
   });
 
+  it("keeps focus on the same tool call when an earlier entry stops matching the filter", () => {
+    const container = document.createElement("div");
+    document.body.append(container);
+    const entries = ["alpha", "bravo", "charlie"].map((toolCallId) =>
+      createEntry({ id: `run-1:${toolCallId}`, toolCallId, toolName: toolCallId }),
+    );
+    const props = createProps({
+      entries,
+      statusFilters: { running: true, done: false, error: false },
+    });
+    render(renderActivity(props), container);
+
+    const summaries = () => container.querySelectorAll<HTMLElement>(".activity-entry__summary");
+    const original = summaries()[1];
+    original.focus();
+    expect(document.activeElement).toBe(original);
+
+    render(
+      renderActivity({
+        ...props,
+        entries: [{ ...entries[0], status: "done" }, ...entries.slice(1)],
+      }),
+      container,
+    );
+
+    expect(summaries()).toHaveLength(2);
+    expect(document.activeElement).toBe(summaries()[0]);
+    expect(document.activeElement?.querySelector(".activity-entry__tool")?.textContent).toBe(
+      "bravo",
+    );
+  });
+
   it("lets the route shell own the page heading", async () => {
     await i18n.setLocale("en");
     const container = document.createElement("div");
