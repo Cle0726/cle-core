@@ -32,7 +32,7 @@ export type SessionWorkspaceProps = {
   loading: boolean;
   error: string | null;
   activeId: string | null;
-  onToggleCollapsed: () => void;
+  onToggleCollapsed: (event?: Event) => void;
   onRefresh: () => void;
   onBrowsePath: (path: string) => void;
   onCopyPath: (path: string) => void;
@@ -449,6 +449,53 @@ function openArtifact(
   );
 }
 
+// Lit replaces the collapse button when switching rail templates. Only restore the
+// focus lost with that button, within the same mounted pane and workspace generation.
+function returnCollapsedRailFocus(
+  state: SessionWorkspaceHost,
+  workspace: SessionWorkspaceState,
+  button: HTMLButtonElement,
+  workbench: Element,
+) {
+  const doc = button.ownerDocument;
+  doc.defaultView?.requestAnimationFrame(() => {
+    if (
+      !workbench.isConnected ||
+      button.isConnected ||
+      doc.activeElement !== doc.body ||
+      state.sessionWorkspaceState !== workspace ||
+      !workspace.collapsed ||
+      state.sessionKey !== workspace.sessionKey ||
+      workspaceAgentId(state) !== workspace.agentId
+    ) {
+      return;
+    }
+
+    // Some skins hide the native collapsed toggle; the preview's Show in Files
+    // action opens this same rail. Never redirect to a different pane or action.
+    for (const selector of [
+      ":scope > .chat-workspace-rail--collapsed .chat-workspace-rail__collapse-toggle",
+      "openclaw-chat-detail-panel button[data-workspace-rail-reveal]",
+    ]) {
+      const target = workbench.querySelector<HTMLButtonElement>(selector);
+      if (!target || target.disabled || target.closest(".chat-workbench") !== workbench) {
+        continue;
+      }
+      const { width, height } = target.getBoundingClientRect();
+      if (
+        width > 0 &&
+        height > 0 &&
+        target.checkVisibility?.({ visibilityProperty: true }) !== false
+      ) {
+        target.focus({ preventScroll: true });
+        if (doc.activeElement !== doc.body) {
+          return;
+        }
+      }
+    }
+  });
+}
+
 export function createSessionWorkspaceProps(state: SessionWorkspaceHost): SessionWorkspaceProps {
   const workspace = getWorkspaceState(state);
   if (
@@ -468,12 +515,23 @@ export function createSessionWorkspaceProps(state: SessionWorkspaceHost): Sessio
     loading: workspace.loading,
     error: workspace.error,
     activeId: workspace.activeId,
-    onToggleCollapsed: () => {
+    onToggleCollapsed: (event) => {
+      const source = event?.currentTarget;
+      const returnTo =
+        !workspace.collapsed &&
+        source instanceof HTMLButtonElement &&
+        source.ownerDocument.activeElement === source
+          ? source
+          : null;
+      const workbench = returnTo?.closest(".chat-workbench");
       workspace.collapsed = !workspace.collapsed;
       if (!workspace.collapsed && workspace.list?.sessionKey !== state.sessionKey) {
         loadWorkspace(state, workspace);
       }
       requestUpdate(state);
+      if (returnTo && workbench) {
+        returnCollapsedRailFocus(state, workspace, returnTo, workbench);
+      }
     },
     onRefresh: () => loadWorkspace(state, workspace, true),
     onBrowsePath: (path) => {

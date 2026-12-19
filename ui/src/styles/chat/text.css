@@ -87,18 +87,38 @@
   opacity: 0.8;
 }
 
-.chat-text :where(a.markdown-file-link) {
+.markdown-file-link {
+  display: inline;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: inherit;
+  overflow-wrap: inherit;
   color: var(--accent);
   cursor: pointer;
   text-decoration: none;
 }
 
-.chat-text :where(a.markdown-file-link:hover) {
+.sidebar-markdown :where(.markdown-file-link) {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  text-decoration-color: color-mix(in srgb, var(--accent) 40%, transparent);
+}
+
+.markdown-file-link:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.chat-text :where(.markdown-file-link:hover) {
+  opacity: 0.8;
   text-decoration: underline dotted;
   text-underline-offset: 3px;
 }
 
-.chat-text :where(a.markdown-file-link > code) {
+.chat-text :where(.markdown-file-link > code) {
   color: var(--accent);
 }
 

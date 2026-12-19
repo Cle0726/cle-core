@@ -495,7 +495,7 @@ export function markdownFileLinkFromEvent(
   if (!(target instanceof Element)) {
     return null;
   }
-  const link = target.closest<HTMLAnchorElement>("a[data-file-path]");
+  const link = target.closest<HTMLButtonElement>("button.markdown-file-link[data-file-path]");
   const path = link?.dataset.filePath;
   if (!path) {
     return null;
@@ -941,7 +941,6 @@ export const md = new MarkdownIt({
   breaks: true,
   linkify: true,
 });
-const defaultCodeInlineRenderer = md.renderer.rules.code_inline!;
 
 // Super Pinkie patch apply-chat-math: plain markdown eats TeX (`\\` -> `\`, `\{` -> `{`,
 // `\(` -> `(`). An inline rule ($…$, $$…$$, \(…\), \[…\]) runs before markdown-it's escape
@@ -1349,12 +1348,22 @@ md.core.ruler.after("linkify", "file-links", (state) => {
   if (env?.fileLinks !== true) {
     return;
   }
+  function openFileAction(target: { path: string; line: number | null }) {
+    const open = new state.Token("file_preview_open", "button", 1);
+    open.attrSet("type", "button");
+    open.attrSet("class", "markdown-file-link");
+    open.attrSet("data-file-path", target.path);
+    if (target.line !== null) {
+      open.attrSet("data-file-line", String(target.line));
+    }
+    return open;
+  }
   for (const blockToken of state.tokens) {
     if (blockToken.type !== "inline" || !blockToken.children) {
       continue;
     }
     const children = blockToken.children;
-    let linkDepth = 0;
+    const linkTags: string[] = [];
     for (let index = 0; index < children.length; index += 1) {
       const token = children[index];
       if (token.type === "link_open") {
@@ -1371,23 +1380,41 @@ md.core.ruler.after("linkify", "file-links", (state) => {
               parseFileLinkTarget(decodedHref) ??
               (isHostLocalFileHref(decodedHref) ? splitFileLineSuffix(decodedHref.trim()) : null);
             if (target) {
-              token.attrs = token.attrs?.filter(([name]) => name !== "href") ?? null;
-              token.attrJoin("class", "markdown-file-link");
-              token.attrSet("data-file-path", target.path);
-              if (target.line !== null) {
-                token.attrSet("data-file-line", String(target.line));
+              const action = openFileAction(target);
+              const title = token.attrGet("title");
+              if (title !== null) {
+                action.attrSet("title", title);
               }
+              children[index] = action;
             }
           }
         }
-        linkDepth += 1;
+        linkTags.push(children[index].tag);
         continue;
       }
       if (token.type === "link_close") {
-        linkDepth = Math.max(0, linkDepth - 1);
+        token.tag = linkTags.pop() ?? token.tag;
         continue;
       }
-      if (linkDepth > 0 || token.type !== "text") {
+      // Labels (including inline code) must not become a second interactive control.
+      if (linkTags.length > 0) {
+        continue;
+      }
+      if (token.type === "code_inline") {
+        const target = parseFileLinkTarget(token.content);
+        if (target) {
+          children.splice(
+            index,
+            1,
+            openFileAction(target),
+            token,
+            new state.Token("file_preview_close", "button", -1),
+          );
+          index += 2;
+        }
+        continue;
+      }
+      if (token.type !== "text") {
         continue;
       }
 
@@ -1413,18 +1440,13 @@ md.core.ruler.after("linkify", "file-links", (state) => {
           leading.content = token.content.slice(cursor, matchIndex);
           replacements.push(leading);
         }
-        const open = new state.Token("link_open", "a", 1);
-        open.markup = "file-link";
-        open.attrSet("class", "markdown-file-link");
-        open.attrSet("data-file-path", target.path);
-        if (target.line !== null) {
-          open.attrSet("data-file-line", String(target.line));
-        }
         const label = new state.Token("text", "", 0);
         label.content = matched;
-        const close = new state.Token("link_close", "a", -1);
-        close.markup = "file-link";
-        replacements.push(open, label, close);
+        replacements.push(
+          openFileAction(target),
+          label,
+          new state.Token("file_preview_close", "button", -1),
+        );
         cursor = matchEnd;
       }
       if (replacements.length === 0) {
@@ -1437,6 +1459,52 @@ md.core.ruler.after("linkify", "file-links", (state) => {
       }
       children.splice(index, 1, ...replacements);
       index += replacements.length - 1;
+    }
+  }
+});
+
+// Older Product shells scan individual text nodes for [n], but do not
+// recognize native file preview buttons as controls. Keep markers in these
+// labels literal. Run after text_join so entity escapes are already decoded.
+md.core.ruler.after("text_join", "file-preview-citation-labels", (state) => {
+  const env = state.env as Partial<MarkdownRenderEnv> | undefined;
+  if (env?.fileLinks !== true) {
+    return;
+  }
+  for (const block of state.tokens) {
+    const children = block.type === "inline" ? block.children : null;
+    if (!children) {
+      continue;
+    }
+    let inFilePreview = false;
+    for (let index = 0; index < children.length; index += 1) {
+      const token = children[index];
+      if (token.tag === "button") {
+        inFilePreview = token.type === "file_preview_open";
+      }
+      if (!inFilePreview || token.type !== "text") {
+        continue;
+      }
+
+      const label: typeof children = [];
+      let cursor = 0;
+      const appendText = (content: string) => {
+        const text = new state.Token("text", "", 0);
+        text.content = content;
+        label.push(text);
+      };
+      for (const match of token.content.matchAll(/\[(\d{1,2})\]/g)) {
+        appendText(token.content.slice(cursor, match.index + 1));
+        label.push(new state.Token("span_open", "span", 1));
+        appendText(match[1]);
+        label.push(new state.Token("span_close", "span", -1));
+        cursor = match.index + match[0].length - 1;
+      }
+      if (cursor > 0) {
+        appendText(token.content.slice(cursor));
+        children.splice(index, 1, ...label);
+        index += label.length - 1;
+      }
     }
   }
 });
@@ -1502,18 +1570,6 @@ md.renderer.rules.html_inline = (tokens, idx) => {
 function isStandaloneLineBreak(token: { type: string; content?: string }): boolean {
   return token.type === "html_inline" && /^<br\s*\/?\s*>$/i.test(String(token.content || ""));
 }
-
-md.renderer.rules.code_inline = (tokens, idx, options, env, self) => {
-  const rendered = defaultCodeInlineRenderer(tokens, idx, options, env, self);
-  const renderEnv = env as Partial<MarkdownRenderEnv> | undefined;
-  const target = renderEnv?.fileLinks === true ? parseFileLinkTarget(tokens[idx].content) : null;
-  if (!target) {
-    return rendered;
-  }
-  const lineAttr =
-    target.line === null ? "" : ` data-file-line="${escapeHtml(String(target.line))}"`;
-  return `<a class="markdown-file-link" data-file-path="${escapeHtml(target.path)}"${lineAttr}>${rendered}</a>`;
-};
 
 // Override image to only allow base64 data URIs (#15437)
 md.renderer.rules.image = (tokens, idx) => {
