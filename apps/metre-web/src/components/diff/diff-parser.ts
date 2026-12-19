@@ -108,6 +108,12 @@ interface MutableFile {
   hunks: DiffHunk[];
 }
 
+/** Detect transport newlines from the header, never from a source line in a hunk. */
+export function splitDiffRecords(text: string): string[] {
+  const header = /^(?:diff --git |--- )[^\n]*\n/m.exec(text);
+  return header?.[0].endsWith("\r\n") ? text.split(/\r?\n/) : text.split("\n");
+}
+
 /**
  * Parses unified diff text (as produced by `git diff`) into a structured,
  * render-ready model. Unrecognized/stray lines are skipped rather than
@@ -124,13 +130,13 @@ export function parseUnifiedDiff(text: string, options: ParseUnifiedDiffOptions 
   const truncated = read < text.length;
   // A partial record can itself look like a valid filename or added line.
   // If the very next character is LF, the record already fits in full.
-  const input = truncated ? text.slice(0, Math.max(0, text.lastIndexOf("\n", read))) : text;
+  const input = truncated ? text.slice(0, text.lastIndexOf("\n", read) + 1) : text;
 
   if (input.length === 0) {
     return { files: [], truncated };
   }
 
-  const lines = input.split("\n");
+  const lines = splitDiffRecords(input);
   const files: MutableFile[] = [];
   let current: MutableFile | null = null;
   let hunk: (DiffHunk & { lines: DiffLine[] }) | null = null;

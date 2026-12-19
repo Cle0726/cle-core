@@ -14,7 +14,7 @@
 // Scope boundary: this file and its sibling test file only. No DOM, no
 // global `window`/`document`, zero `any`, zero third-party brand names.
 
-import { parseGitDiffHeader, parseUnifiedDiff, type ParsedDiff } from "../components/diff/diff-parser.js";
+import { parseGitDiffHeader, parseUnifiedDiff, splitDiffRecords, type ParsedDiff } from "../components/diff/diff-parser.js";
 import {
   activateWorkbenchTab,
   closeWorkbenchTab,
@@ -175,7 +175,7 @@ interface DiffBlock {
 
 /** Splits a (possibly multi-file) unified diff into per-file blocks, synthesizing a header for any file missing one. */
 function splitDiffIntoBlocks(text: string): readonly DiffBlock[] {
-  const lines = text.split("\n");
+  const lines = splitDiffRecords(text);
   const blocks: DiffBlock[] = [];
   let currentLines: string[] = [];
   let currentPath: string | null = null;
