@@ -147,3 +147,16 @@ it.each(["😄", "𠮷"])("keeps %s intact at the message preview limit", (chara
   const prefix = "字".repeat(139);
   expect(pinPreview(prefix + character + "尾")).toBe(prefix + character);
 });
+
+it("restores one row per pin in last-occurrence order without rewriting storage", () => {
+  const key = MESSAGE_PINS_STORAGE_PREFIX + KEY;
+  const a = { id: "a", role: "user", text: "old", at: 1 };
+  const b = { ...a, id: "b", at: 2 };
+  const latest = { ...a, text: "updated", at: 3 };
+  const raw = JSON.stringify([a, b, null, latest]);
+  const storage = memoryStorage({ [key]: raw });
+  const pins = loadMessagePins(storage, KEY);
+  expect(pins).toEqual([b, latest]);
+  expect(removeMessagePin(pins, "a")).toEqual([b]);
+  expect(storage.data.get(key)).toBe(raw);
+});
