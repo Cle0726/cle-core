@@ -2,6 +2,7 @@
 import { html, render } from "lit";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import "../thread/metre-timeline.ts";
+import type { MetreCodeBlock } from "../code-block/metre-code-block.ts";
 import type { MetreTurnItem } from "../thread/metre-turn-item.ts";
 import type { MetreTimeline } from "../thread/metre-timeline.ts";
 import type { ThreadTurnItem } from "../../state/thread-store.ts";
@@ -50,6 +51,57 @@ async function mountFindFixture(items: readonly ThreadTurnItem[]): Promise<{
 }
 
 describe("<metre-find-bar>", () => {
+  it.each(["\r", "\n"])("finds line 41 on expansion without retyping or stealing focus (%j)", async (sep) => {
+    const needle = "unique-last-line";
+    const text = [...Array<string>(40).fill("ordinary"), needle].join(sep);
+    const item: ThreadTurnItem = {
+      type: "event", id: "cmd", sequence: 1, threadId: "t1", kind: "command_output.delta",
+      envelope: { sequence: 1, threadId: "t1", kind: "command_output.delta", payload: { text, language: "text" } },
+    };
+    const { bar, timeline } = await mountFindFixture([item]);
+    const turn = timeline.shadowRoot!.querySelector("metre-turn-item")!;
+    const block = turn.shadowRoot!.querySelector<MetreCodeBlock>("metre-code-block")!;
+    await block.updateComplete;
+    const input = bar.shadowRoot!.querySelector<HTMLInputElement>(".find-input")!;
+    input.value = needle;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    await bar.updateComplete;
+    expect(bar.getState().total).toBe(0);
+    const fold = block.shadowRoot!.querySelector<HTMLButtonElement>(".fold-button")!;
+    fold.focus();
+    fold.click();
+    await block.updateComplete;
+    await bar.updateComplete;
+    expect(bar.getState()).toMatchObject({ query: needle, total: 1, label: "1/1" });
+    expect(block.shadowRoot!.activeElement).toBe(block.shadowRoot!.querySelectorAll(".code-line")[20]);
+    expect(bar.step("next")).toBe(true);
+  });
+
+  it("unsubscribes the old timeline on scope change, close, and disconnect", async () => {
+    const { bar, timeline } = await mountFindFixture([]);
+    const other = document.createElement("section");
+    document.body.append(other);
+    const refresh = vi.spyOn(bar, "refresh");
+    const revealed = (scope: Element) => scope.dispatchEvent(new Event("metre-code-lines-revealed"));
+    bar.scopeResolver = () => other;
+    await bar.updateComplete;
+    refresh.mockClear();
+    revealed(timeline);
+    expect(refresh).not.toHaveBeenCalled();
+    revealed(other);
+    expect(refresh).toHaveBeenCalledTimes(1);
+    bar.open = false;
+    await bar.updateComplete;
+    revealed(other);
+    expect(refresh).toHaveBeenCalledTimes(1);
+    bar.open = true;
+    await bar.updateComplete;
+    bar.remove();
+    refresh.mockClear();
+    revealed(other);
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
   it("drops collapsed hits before stepping when a matching row was removed", async () => {
     const { bar, timeline } = await mountFindFixture([makeMessage(1, "节拍")]);
     const input = bar.shadowRoot!.querySelector<HTMLInputElement>(".find-input")!;
