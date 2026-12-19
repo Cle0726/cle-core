@@ -179,7 +179,7 @@ export function truncateCardOutput(raw: unknown): TruncatedOutput {
 // prefixes) without importing any gateway/logging module -- this file stays
 // dependency-free per the directory-isolation rule for this PR.
 const REDACT_PATTERNS: readonly RegExp[] = [
-  /\bBearer\s+[A-Za-z0-9._-]{8,}/gi,
+  /\bBearer\s+[A-Za-z0-9._~+/-]{8,}=*/gi,
   /\b(?:api[_-]?key|token|secret|password|passwd)\s*[:=]\s*["']?[^\s"']{4,}["']?/gi,
   /\bsk-[A-Za-z0-9]{16,}\b/gi,
   /\bgh[pousr]_[A-Za-z0-9]{20,}\b/gi,
