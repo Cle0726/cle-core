@@ -27,6 +27,10 @@
   color: #94627b;
 }
 
+.chat-workspace-rail[data-laolao-workspace-focus="1"] .laolao-workspace-focus[hidden] {
+  display: none;
+}
+
 .chat-workspace-rail[data-laolao-workspace-focus="1"] .laolao-workspace-focus__copy {
   min-width: 0;
   margin: 0;
