@@ -106,6 +106,13 @@ export class MetreMemoryEditor extends LitElement {
     }
   `;
 
+  protected override willUpdate(): void {
+    const id = this.editState.editingId;
+    if (id !== null && !this.items.some((item) => item.id === id)) {
+      this.editState = cancelMemoryEdit(this.editState);
+    }
+  }
+
   private startEdit(item: MemoryItem): void {
     const origin = deepActiveElement(this.ownerDocument);
     // The Edit button stays visible during editing. Re-entering the same row
@@ -159,15 +166,21 @@ export class MetreMemoryEditor extends LitElement {
       // than saving a blank memory or exiting without feedback.
       return;
     }
+    // The host may have removed the row before Lit renders the new list.
+    const { id } = outcome.result;
+    if (!this.items.some((item) => item.id === id)) {
+      this.editState = cancelMemoryEdit(this.editState);
+      return;
+    }
     this.editState = outcome.result.nextState;
     // The Edit button is already present. Move focus before Lit removes the
     // focused input and before the host can deliberately choose another target.
     if (this.shadowRoot?.activeElement === event.target) {
-      this.focusEditTrigger(outcome.result.id);
+      this.focusEditTrigger(id);
     }
     this.dispatchEvent(
       new CustomEvent<MemoryEditCommittedEventDetail>("memory-edit-committed", {
-        detail: { id: outcome.result.id, text: outcome.result.text },
+        detail: { id, text: outcome.result.text },
         bubbles: true,
         composed: true,
       }),

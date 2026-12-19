@@ -604,7 +604,9 @@ export class MetreTurnItem extends LitElement {
       >
         <span class=${kindClass}>${readable ? readable.label : describeEventKind(item.kind)}</span>
         ${this.renderEventBody(item, readable)}
-        ${readable?.role && this.pinId ? this.renderPinFooter(readable.role, readable.text) : nothing}
+        ${readable?.role && this.pinId
+          ? keyed(JSON.stringify([item.threadId, this.pinId]), this.renderPinFooter(readable.role, readable.text))
+          : nothing}
       </div>
     `;
   }

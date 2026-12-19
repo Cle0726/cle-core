@@ -660,3 +660,30 @@ it("keeps a late approval error with its original thread when request ids match"
   await el.updateComplete;
   expect(error()?.textContent).toContain("first thread only");
 });
+
+it("does not transfer a focused approval button to a replacement primary", async () => {
+  const { el } = await mountModal(buildApprovalQueue([record()]));
+  const root = el.shadowRoot!;
+  const allow = root.querySelector<HTMLButtonElement>(".approval-btn--primary")!;
+  allow.focus();
+  el.queue = buildApprovalQueue([record()]);
+  await el.updateComplete;
+  expect(root.activeElement).toBe(allow);
+  el.queue = buildApprovalQueue([record({ threadId: "other" })]);
+  await el.updateComplete;
+  expect(allow.isConnected).toBe(false);
+  expect(root.activeElement).not.toBe(root.querySelector(".approval-btn--primary"));
+});
+
+it("keeps focus with the queued request when an earlier request arrives", async () => {
+  const last = record({ id: "last", createdAt: 300 });
+  const { el } = await mountModal(buildApprovalQueue([record(), last]));
+  const root = el.shadowRoot!;
+  const selector = ".approval-queue-row .approval-btn--primary";
+  const allow = root.querySelector<HTMLButtonElement>(selector)!;
+  allow.focus();
+  el.queue = buildApprovalQueue([record(), record({ id: "middle", createdAt: 200 }), last]);
+  await el.updateComplete;
+  expect(root.activeElement).toBe(allow);
+  expect(root.querySelectorAll(selector)[1]).toBe(allow);
+});
