@@ -210,6 +210,7 @@ export class MetreTempoChip extends LitElement {
         aria-expanded=${this.open}
         aria-controls="metre-tempo-popover"
         style="--metre-tempo-period: ${periodMs}ms"
+        @keydown=${this.guardRepeatedActivation}
         @click=${this.onTriggerClick}
       >
         <span class="label ${isOff ? "off" : "active"}">
@@ -286,8 +287,24 @@ export class MetreTempoChip extends LitElement {
     this.triggerEl?.focus();
   }
 
+  private guardRepeatedActivation(event: KeyboardEvent): boolean {
+    if (!event.repeat || isImeEvent(event) || (event.key !== "Enter" && event.key !== " ")) {
+      return false;
+    }
+    // Opening and closing move focus between the trigger and the slider.
+    // A held activation key must not commit or reopen on the new target.
+    event.preventDefault();
+    event.stopPropagation();
+    return true;
+  }
+
   private onSliderKeydown(event: KeyboardEvent): void {
-    if (!this.open || event.currentTarget !== this.popoverEl || isImeEvent(event)) {
+    if (
+      !this.open ||
+      event.currentTarget !== this.popoverEl ||
+      isImeEvent(event) ||
+      this.guardRepeatedActivation(event)
+    ) {
       return;
     }
     const choices = this.choices;
