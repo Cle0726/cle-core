@@ -17,11 +17,15 @@ const MAX_BASENAME_LENGTH = 80;
 const FALLBACK_BASENAME = "session";
 
 function truncateBasename(name: string): string {
-  if (name.length <= MAX_BASENAME_LENGTH) return name;
+  if (name.length <= MAX_BASENAME_LENGTH) {
+    return name;
+  }
   // The limit counts UTF-16 units, but never split a user-visible character.
   const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(name);
   for (const { index, segment } of graphemes) {
-    if (index + segment.length > MAX_BASENAME_LENGTH) return name.slice(0, index).trimEnd();
+    if (index + segment.length > MAX_BASENAME_LENGTH) {
+      return name.slice(0, index).trimEnd();
+    }
   }
   return name;
 }
