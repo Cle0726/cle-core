@@ -193,7 +193,9 @@ export class MetreFindBar extends LitElement {
   private readonly onCodeLinesRevealed = () => this.refresh();
 
   private observeCodeLines(scope: Element | null): void {
-    if (scope === this.revealScope) return;
+    if (scope === this.revealScope) {
+      return;
+    }
     this.revealScope?.removeEventListener("metre-code-lines-revealed", this.onCodeLinesRevealed);
     this.revealScope = scope;
     scope?.addEventListener("metre-code-lines-revealed", this.onCodeLinesRevealed);
@@ -201,7 +203,9 @@ export class MetreFindBar extends LitElement {
 
   override connectedCallback(): void {
     super.connectedCallback();
-    if (this.hasUpdated && this.open) this.observeCodeLines(this.resolveScope());
+    if (this.hasUpdated && this.open) {
+      this.observeCodeLines(this.resolveScope());
+    }
   }
 
   override disconnectedCallback(): void {
