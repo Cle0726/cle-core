@@ -16,6 +16,20 @@ const WINDOWS_DEVICE = /^(?:con|prn|aux|nul|(?:com|lpt)[1-9¹²³]) *(?:\.|$)/i;
 const MAX_BASENAME_LENGTH = 80;
 const FALLBACK_BASENAME = "session";
 
+function truncateBasename(name: string): string {
+  if (name.length <= MAX_BASENAME_LENGTH) {
+    return name;
+  }
+  // The limit counts UTF-16 units, but never split a user-visible character.
+  const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(name);
+  for (const { index, segment } of graphemes) {
+    if (index + segment.length > MAX_BASENAME_LENGTH) {
+      return name.slice(0, index).trimEnd();
+    }
+  }
+  return name;
+}
+
 /**
  * Produces a safe `<name>.<extension>` filename from a possibly-unsafe raw
  * title. Illegal characters become spaces, runs of whitespace collapse to
@@ -30,11 +44,7 @@ export function sanitizeExportFilename(rawName: string, extension: string): stri
     .replace(/\s+/g, " ")
     .trim();
   const base = cleaned.length > 0 ? cleaned : FALLBACK_BASENAME;
-  // A supplementary character starting in the last slot needs two UTF-16 units.
-  const end = (base.codePointAt(MAX_BASENAME_LENGTH - 1) ?? 0) > 0xffff
-    ? MAX_BASENAME_LENGTH - 1
-    : MAX_BASENAME_LENGTH;
-  const truncated = base.slice(0, end).trim();
+  const truncated = truncateBasename(base);
   const safeBase = truncated && !WINDOWS_DEVICE.test(truncated) ? truncated : FALLBACK_BASENAME;
   const ext = extension.replace(/^\.+/, "");
   return `${safeBase}.${ext}`;
