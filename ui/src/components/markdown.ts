@@ -1463,6 +1463,52 @@ md.core.ruler.after("linkify", "file-links", (state) => {
   }
 });
 
+// Older Product shells scan individual text nodes for [n], but do not
+// recognize native file preview buttons as controls. Keep markers in these
+// labels literal. Run after text_join so entity escapes are already decoded.
+md.core.ruler.after("text_join", "file-preview-citation-labels", (state) => {
+  const env = state.env as Partial<MarkdownRenderEnv> | undefined;
+  if (env?.fileLinks !== true) {
+    return;
+  }
+  for (const block of state.tokens) {
+    const children = block.type === "inline" ? block.children : null;
+    if (!children) {
+      continue;
+    }
+    let inFilePreview = false;
+    for (let index = 0; index < children.length; index += 1) {
+      const token = children[index];
+      if (token.tag === "button") {
+        inFilePreview = token.type === "file_preview_open";
+      }
+      if (!inFilePreview || token.type !== "text") {
+        continue;
+      }
+
+      const label: typeof children = [];
+      let cursor = 0;
+      const appendText = (content: string) => {
+        const text = new state.Token("text", "", 0);
+        text.content = content;
+        label.push(text);
+      };
+      for (const match of token.content.matchAll(/\[(\d{1,2})\]/g)) {
+        appendText(token.content.slice(cursor, match.index + 1));
+        label.push(new state.Token("span_open", "span", 1));
+        appendText(match[1]);
+        label.push(new state.Token("span_close", "span", -1));
+        cursor = match.index + match[0].length - 1;
+      }
+      if (cursor > 0) {
+        appendText(token.content.slice(cursor));
+        children.splice(index, 1, ...label);
+        index += label.length - 1;
+      }
+    }
+  }
+});
+
 // Enable GFM task list checkboxes (- [x] / - [ ]).
 // enabled: false keeps checkboxes read-only (disabled="") — task lists in
 // chat messages are display-only, not interactive forms.
