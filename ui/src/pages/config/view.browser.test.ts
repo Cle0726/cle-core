@@ -587,6 +587,24 @@ describe("config view", () => {
     expect(onSearchChange).toHaveBeenCalledWith("gateway");
   });
 
+  it("returns focus to this search input when its clear button disappears", () => {
+    const container = document.body.appendChild(document.createElement("div"));
+    try {
+      const draw = (searchQuery: string) =>
+        render(renderConfig({ ...baseProps(), searchQuery, onSearchChange: draw }), container);
+      draw("gateway");
+      const input = queryRequired(container, ".config-search__input", HTMLInputElement);
+      const clear = queryRequired(container, ".config-search__clear", HTMLButtonElement);
+      clear.focus();
+      clear.click();
+      expect(input.value).toBe("");
+      expect(clear.isConnected).toBe(false);
+      expect(document.activeElement).toBe(input);
+    } finally {
+      container.remove();
+    }
+  });
+
   it("shows section hero and hides nested card header in single-section form view", () => {
     const { container } = renderConfigView({
       activeSection: "auth",
