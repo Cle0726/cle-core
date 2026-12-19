@@ -204,8 +204,13 @@ export class MetreQueueStrip extends LitElement {
       // control, never a recycled neighbor, disabled action or external focus.
       if (retained?.isConnected && !retained.disabled) {
         retained.focus({ preventScroll: true });
-      } else if (removed && !removed.isConnected) {
-        this.renderRoot.querySelector<HTMLButtonElement>(".toggle")?.focus();
+      } else if (
+        (removed && !removed.isConnected) ||
+        (retained?.classList.contains("remove") && !retained.isConnected)
+      ) {
+        // A removed cancel button has no safe row successor. Keep keyboard
+        // navigation in this queue without targeting the next destructive action.
+        this.renderRoot.querySelector<HTMLButtonElement>(".toggle")?.focus({ preventScroll: true });
       }
     }
   }
