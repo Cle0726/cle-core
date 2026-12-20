@@ -391,36 +391,39 @@ export class ProviderAvailabilityClient {
         return inflight;
       }
     }
-    const request = this.fetchProviderAvailability(provider);
+    const fetchedAt = this.now();
+    const request = this.fetchProviderAvailability(provider, fetchedAt);
     this.inflightAvailability.set(provider, request);
     try {
-      return await request;
+      const snapshot = await request;
+      if (this.inflightAvailability.get(provider) === request) {
+        this.availabilityCache.set(provider, { snapshot, fetchedAt });
+      }
+      return snapshot;
     } finally {
-      this.inflightAvailability.delete(provider);
+      if (this.inflightAvailability.get(provider) === request) {
+        this.inflightAvailability.delete(provider);
+      }
     }
   }
 
   private async fetchProviderAvailability(
     provider: ExternalProviderName,
+    now: number,
   ): Promise<ProviderAvailabilitySnapshot> {
-    const now = this.now();
     let raw: unknown;
     try {
       raw = await this.ports.rpc.request("agents.bridge.availability", { provider });
     } catch (error) {
       if (isUnknownMethodError(error)) {
-        const degraded = makeDegradedSnapshot(provider, now);
-        this.availabilityCache.set(provider, { snapshot: degraded, fetchedAt: now });
-        return degraded;
+        return makeDegradedSnapshot(provider, now);
       }
       throw toRequestError(error);
     }
     const reportRaw = isPlainRecord(raw)
       ? raw.provider ?? (Array.isArray(raw.providers) ? raw.providers[0] : undefined)
       : undefined;
-    const snapshot = parseProviderAvailabilityReport(reportRaw, now) ?? makeDegradedSnapshot(provider, now);
-    this.availabilityCache.set(provider, { snapshot, fetchedAt: now });
-    return snapshot;
+    return parseProviderAvailabilityReport(reportRaw, now) ?? makeDegradedSnapshot(provider, now);
   }
 
   async getCatalog(
@@ -486,9 +489,11 @@ export class ProviderAvailabilityClient {
     this.inflightCatalog = null;
     if (provider === undefined) {
       this.catalogCache = null;
+      this.inflightAvailability.clear();
       this.availabilityCache.clear();
       return;
     }
+    this.inflightAvailability.delete(provider);
     this.availabilityCache.delete(provider);
     if (this.catalogCache && this.catalogCache.snapshots.has(provider)) {
       const map = new Map(this.catalogCache.snapshots);
