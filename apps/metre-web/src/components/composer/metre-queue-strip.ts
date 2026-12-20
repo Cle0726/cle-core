@@ -245,6 +245,7 @@ export class MetreQueueStrip extends LitElement {
               ? html`<button
                   type="button"
                   class="resume"
+                  @keydown=${this.guardActionRepeat}
                   ?disabled=${this.disabled}
                   @click=${this.queueAction(() => {
                     if (this.paused) {
@@ -260,7 +261,7 @@ export class MetreQueueStrip extends LitElement {
                   <button
                     type="button"
                     class="steer"
-                    @keydown=${this.guardSteerRepeat}
+                    @keydown=${this.guardActionRepeat}
                     aria-description="打断当前这一轮并马上发送"
                     ?disabled=${this.disabled || !canSteerQueueItem(head)}
                     @click=${this.queueAction(() => this.emitSteer(head.id))}
@@ -282,6 +283,7 @@ export class MetreQueueStrip extends LitElement {
                   <button
                     type="button"
                     class="remove"
+                    @keydown=${this.guardActionRepeat}
                     aria-label="取消排队"
                     ?disabled=${this.disabled || queueItemInFlight(head)}
                     @click=${this.queueAction(() => this.emitRemove(head.id))}
@@ -293,6 +295,7 @@ export class MetreQueueStrip extends LitElement {
                   <button
                     type="button"
                     class="clear"
+                    @keydown=${this.guardActionRepeat}
                     aria-label="全部清空"
                     ?disabled=${!this.canClear}
                     @click=${this.queueAction(this.emitClear)}
@@ -353,7 +356,7 @@ export class MetreQueueStrip extends LitElement {
                 <button
                   type="button"
                   class="steer"
-                  @keydown=${this.guardSteerRepeat}
+                  @keydown=${this.guardActionRepeat}
                   aria-description="打断当前这一轮并马上发送"
                   ?disabled=${this.disabled || !canSteerQueueItem(item)}
                   @click=${this.queueAction(() => this.emitSteer(item.id))}
@@ -401,8 +404,8 @@ export class MetreQueueStrip extends LitElement {
     );
   }
 
-  private guardSteerRepeat(event: KeyboardEvent): void {
-    // The compact button can stay focused while the queue head changes.
+  private guardActionRepeat(event: KeyboardEvent): void {
+    // Compact buttons can retain focus across queue head and session changes.
     if (event.key === "Enter" && event.repeat) {
       event.preventDefault();
     }
