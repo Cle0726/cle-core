@@ -982,7 +982,27 @@ function renderSessionsCard(
         @click=${(e: MouseEvent) => onSelectSession(s.key, e.shiftKey)}
         title="${s.key}"
       >
-        <div class="session-bar-label">
+        <div
+          class="session-bar-label"
+          role="button"
+          tabindex="0"
+          aria-label=${displayLabel}
+          aria-pressed=${String(isSelected)}
+          @keydown=${(event: KeyboardEvent) => {
+            if (
+              event.defaultPrevented ||
+              event.isComposing ||
+              event.keyCode === 229 ||
+              (event.key !== "Enter" && event.key !== " ")
+            ) {
+              return;
+            }
+            event.preventDefault();
+            if (!event.repeat) {
+              onSelectSession(s.key, event.shiftKey);
+            }
+          }}
+        >
           <div class="session-bar-title">${displayLabel}</div>
           ${meta.length > 0
             ? html`<div class="session-bar-meta">${meta.join(" · ")}</div>`
