@@ -224,6 +224,8 @@ export class BoardController implements ReactiveController {
 
   private state: BoardControllerState = INITIAL_STATE;
   private requestSeq = 0;
+  private refreshing = false;
+  private eventPending = false;
   private refreshTimer: unknown = null;
   private disposed = false;
 
@@ -253,6 +255,8 @@ export class BoardController implements ReactiveController {
 
   hostDisconnected(): void {
     this.disposed = true;
+    this.eventPending = false;
+    this.refreshing = false;
     if (this.refreshTimer !== null) {
       this.scheduler.clearInterval(this.refreshTimer);
       this.refreshTimer = null;
@@ -263,7 +267,23 @@ export class BoardController implements ReactiveController {
 
   /** Call when the host's thread.event stream signals something changed on the board. */
   notifyThreadEvent(): void {
-    void this.refresh();
+    // The transport shares identical in-flight reads. The event may be newer
+    // than that snapshot, so collapse the burst into one read after it settles.
+    if (this.disposed || this.eventPending) {
+      return;
+    }
+    this.eventPending = true;
+    if (!this.refreshing) {
+      // Batch events delivered in the same turn before starting the RPC.
+      queueMicrotask(() => this.flushEvents());
+    }
+  }
+
+  private flushEvents(): void {
+    if (this.eventPending && !this.refreshing) {
+      this.eventPending = false;
+      void this.refresh();
+    }
   }
 
   /** Forces an immediate re-fetch, bypassing the interval timer (e.g. a manual refresh button). */
@@ -315,12 +335,18 @@ export class BoardController implements ReactiveController {
       return;
     }
     const seq = ++this.requestSeq;
-    const result = await this.board.fetchSnapshot(this.scope);
-    if (this.disposed || seq !== this.requestSeq) {
-      // Superseded by a newer request (or disposed while in flight); discard silently.
-      return;
+    this.refreshing = true;
+    try {
+      const result = await this.board.fetchSnapshot(this.scope);
+      if (!this.disposed && seq === this.requestSeq) {
+        this.applyResult(result);
+      }
+    } finally {
+      if (seq === this.requestSeq) {
+        this.refreshing = false;
+        this.flushEvents();
+      }
     }
-    this.applyResult(result);
   }
 
   private applyResult(result: MetreBoardResult<MetreBoardSnapshotView>): void {
