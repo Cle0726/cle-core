@@ -73,14 +73,16 @@ function taskDetail(task: TaskSummary): string | null {
   return task.terminalSummary ?? task.error ?? task.progressSummary ?? null;
 }
 
-function renderSessionLink(task: TaskSummary, props: TasksProps) {
+function renderSessionLink(task: TaskSummary, props: TasksProps, title: string) {
   const sessionKey = task.childSessionKey ?? task.sessionKey;
   if (!sessionKey) {
     return nothing;
   }
   const href = `${pathForRoute("chat", props.basePath)}${searchForSession(sessionKey)}`;
+  const label = t("tasksPage.openSession");
   return html`<a
     class="session-link"
+    aria-label=${`${label}: ${title}`}
     href=${href}
     @click=${(event: MouseEvent) => {
       if (
@@ -96,7 +98,7 @@ function renderSessionLink(task: TaskSummary, props: TasksProps) {
       event.preventDefault();
       props.onNavigateToChat(sessionKey);
     }}
-    >${t("tasksPage.openSession")}</a
+    >${label}</a
   >`;
 }
 
@@ -123,7 +125,7 @@ function renderTask(task: TaskSummary, props: TasksProps) {
         ${timestamp > 0
           ? html`<span title=${formatMs(timestamp)}>${formatRelativeTimestamp(timestamp)}</span>`
           : html`<span>${t("common.na")}</span>`}
-        ${renderSessionLink(task, props)}
+        ${renderSessionLink(task, props, title)}
         ${active && props.canCancel
           ? html`<button
               class="btn"
