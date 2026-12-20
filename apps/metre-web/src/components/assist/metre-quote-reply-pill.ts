@@ -11,6 +11,7 @@ import type { QuoteReplyState } from "./quote-reply-store.js";
 
 @customElement("metre-quote-reply-pill")
 export class MetreQuoteReplyPill extends LitElement {
+  @property({ type: Boolean }) disabled = false;
   @property({ attribute: false }) state: QuoteReplyState = null;
 
   static override styles = css`
@@ -73,7 +74,7 @@ export class MetreQuoteReplyPill extends LitElement {
   `;
 
   private handleEscape(event: KeyboardEvent): void {
-    if (event.key !== "Escape" || event.defaultPrevented || event.isComposing || event.keyCode === 229) {
+    if (this.disabled || event.key !== "Escape" || event.defaultPrevented || event.isComposing || event.keyCode === 229) {
       return;
     }
     event.preventDefault();
@@ -91,6 +92,7 @@ export class MetreQuoteReplyPill extends LitElement {
         ${message.authorLabel ? html`<span class="author">${message.authorLabel}</span>` : nothing}
         <span class="excerpt">${message.excerpt}</span>
         <button type="button" class="dismiss" aria-label="取消引用"
+          ?disabled=${this.disabled}
           @keydown=${this.handleEscape}
           @click=${() => this.handleDismiss()}
         >

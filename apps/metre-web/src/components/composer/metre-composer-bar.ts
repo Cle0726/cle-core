@@ -615,6 +615,7 @@ export class MetreComposerBar extends LitElement {
             ${this.attachments.entries.length > 0
               ? html`<metre-attachment-tray
                   .model=${this.attachments}
+                .disabled=${this.disabled}
                   @attachment-removed=${this.handleAttachmentRemoved}
                 ></metre-attachment-tray>`
               : nothing}
@@ -622,6 +623,7 @@ export class MetreComposerBar extends LitElement {
           ${this.quotedReply
             ? html`<metre-quote-reply-pill
                 .state=${this.quotedReply}
+                .disabled=${this.disabled}
                 @quote-dismiss=${this.handleQuoteDismiss}
               ></metre-quote-reply-pill>`
             : nothing}
@@ -938,6 +940,9 @@ export class MetreComposerBar extends LitElement {
   private readonly handleAttachmentRemoved = (
     event: CustomEvent<AttachmentRemovedEventDetail>,
   ): void => {
+    if (this.disabled) {
+      return;
+    }
     const focused = this.shadowRoot?.activeElement;
     const last = this.attachments.entries.length === 1 ? this.attachments.entries[0] : null;
     this.dispatchEvent(
@@ -956,6 +961,9 @@ export class MetreComposerBar extends LitElement {
   };
 
   private readonly handleQuoteDismiss = (): void => {
+    if (this.disabled) {
+      return;
+    }
     this.dispatchEvent(
       new CustomEvent<void>(COMPOSER_QUOTE_CLEAR_EVENT, { bubbles: true, composed: true }),
     );
