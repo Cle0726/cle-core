@@ -243,6 +243,16 @@ function emptySnapshot(): RecapTelemetrySnapshot {
   };
 }
 
+// Install the shared promise before the loading notification can re-enter the
+// loader. Dispatch still starts synchronously, including for forced reloads.
+function startShared<T>(register: (pending: Promise<T>) => void, start: () => Promise<T>): Promise<T> {
+  let resolve!: (value: Promise<T>) => void;
+  const pending = new Promise<T>((done) => { resolve = done; });
+  register(pending);
+  resolve(start());
+  return pending;
+}
+
 export function createRecapTelemetryLoader(options: RecapTelemetryLoaderOptions): RecapTelemetryLoader {
   const { rpc } = options;
   const minIntervalMs = options.minIntervalMs ?? DEFAULT_MIN_INTERVAL_MS;
@@ -324,10 +334,12 @@ export function createRecapTelemetryLoader(options: RecapTelemetryLoaderOptions)
     if (!params.force && snapshot.lastFetchedAt != null && now() - snapshot.lastFetchedAt < minIntervalMs) {
       return Promise.resolve(snapshot);
     }
-    scope.inFlight = doRefresh(params, scope).finally(() => {
-      scope.inFlight = null;
-    });
-    return scope.inFlight;
+    return startShared<RecapTelemetrySnapshot>(
+      (pending) => { scope.inFlight = pending; },
+      () => doRefresh(params, scope).finally(() => {
+        scope.inFlight = null;
+      }),
+    );
   }
 
   async function doLoadSessionUsage(sessionKey: string): Promise<SessionUsageSummary | null> {
@@ -382,12 +394,14 @@ export function createRecapTelemetryLoader(options: RecapTelemetryLoaderOptions)
         return Promise.resolve(cached.summary);
       }
     }
-    const promise = doLoadSessionUsage(sessionKey).finally(() => {
-      if (sessionInFlight.get(sessionKey) === promise) {
-        sessionInFlight.delete(sessionKey);
-      }
-    });
-    sessionInFlight.set(sessionKey, promise);
+    const promise: Promise<SessionUsageSummary | null> = startShared<SessionUsageSummary | null>(
+      (pending) => sessionInFlight.set(sessionKey, pending),
+      () => doLoadSessionUsage(sessionKey).finally(() => {
+        if (sessionInFlight.get(sessionKey) === promise) {
+          sessionInFlight.delete(sessionKey);
+        }
+      }),
+    );
     return promise;
   }
 
