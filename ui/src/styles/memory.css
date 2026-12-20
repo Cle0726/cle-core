@@ -481,3 +481,14 @@ html[data-laolao-mode="metre"] .laolao-memory-entry:focus-visible {
     max-height: calc(100dvh - 20px);
   }
 }
+
+/* On very short, narrow Metre windows, a second footer row can be clipped
+ * while the editor and inline confirmation are both open. */
+@media (max-width: 720px) and (max-height: 270px) {
+  html[data-laolao-mode="metre"]
+    openclaw-memory-drawer
+    .laolao-memory-editor:not([hidden])
+    ~ .laolao-memory-foot:has(> .laolao-memory-confirm:not([hidden])) {
+    flex-wrap: nowrap;
+  }
+}
