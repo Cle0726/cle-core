@@ -286,3 +286,35 @@ it("does not cache another thread's pending requests or background jobs after re
   const jobs = await catchup.refreshBackgroundForThread("target");
   expect({ pending, jobs }).toEqual({ pending: null, jobs: null });
 });
+
+describe("live background job updates", () => {
+  function startJob() {
+    const catchup = new ThreadReconnectCatchup({
+      rpc: { request: vi.fn(async () => ({})) },
+      replayThread: async () => {},
+    });
+    catchup.applyLiveThreadEvent({
+      sequence: 1, threadId: "s1", kind: "background_work", at: 100,
+      payload: { jobId: "j1", summary: "编译" },
+    });
+    return catchup;
+  }
+
+  it("keeps the original start and detail on a status-only progress update", () => {
+    const catchup = startJob();
+    catchup.applyLiveThreadEvent({
+      sequence: 2, threadId: "s1", kind: "background_work", at: 200,
+      payload: { jobId: "j1", status: "running" },
+    });
+    expect(catchup.getBackgroundJobs("s1")).toEqual([{ jobId: "j1", detail: "编译", startedAt: 100 }]);
+  });
+
+  it("resolves a nested job ID ahead of a generic event ID and removes the finished job", () => {
+    const catchup = startJob();
+    catchup.applyLiveThreadEvent({
+      sequence: 2, threadId: "s1", kind: "background_work", at: 200,
+      payload: { id: "event", data: { jobId: "j1", status: " DONE " } },
+    });
+    expect(catchup.getBackgroundJobs("s1")).toEqual([]);
+  });
+});
