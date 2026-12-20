@@ -218,3 +218,16 @@ it("does not subtract negative counters from the session breakdown", () => {
   expect(rows[0]?.totals).toEqual(accumulateUsagePopoverTotals([turn()]));
   expect(formatUsagePopoverTokenCount(-1)).toBe("—");
 });
+
+it("keeps literal model IDs distinct from provider paths and the unknown bucket", () => {
+  const rows = buildUsagePopoverRows([
+    turn({ modelProvider: "a", model: "b/c", input: 1 }),
+    turn({ modelProvider: "a/b", model: "c", input: 2 }),
+    turn({ modelProvider: null, model: "a/b/c", input: 4 }),
+    turn({ modelProvider: null, model: "__unknown__", input: 8 }),
+    turn({ modelProvider: null, model: null, input: 16 }),
+  ], "model");
+
+  expect(new Set(rows.map((row) => row.key)).size).toBe(5);
+  expect(rows.map((row) => row.totals.input)).toEqual([16, 8, 4, 2, 1]);
+});
