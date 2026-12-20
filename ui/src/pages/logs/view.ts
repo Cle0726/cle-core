@@ -6,6 +6,7 @@ import type { LogEntry, LogLevel } from "./log-lines.ts";
 
 const LEVELS: LogLevel[] = ["trace", "debug", "info", "warn", "error", "fatal"];
 type ExportFileLabel = "filtered" | "visible";
+const WRAP_META = "overflow-wrap: anywhere;";
 
 type LogsProps = {
   loading: boolean;
@@ -120,7 +121,7 @@ export function renderLogs(props: LogsProps) {
 
       ${props.file
         ? html`
-            <div class="muted" style="margin-top: 10px;">
+            <div class="muted" style=${`margin-top: 10px; ${WRAP_META}`}>
               ${t("logsView.file", { file: props.file })}
             </div>
           `
@@ -140,7 +141,7 @@ export function renderLogs(props: LogsProps) {
                 <div class="log-row">
                   <div class="log-time mono">${formatTime(entry.time)}</div>
                   <div class="log-level ${entry.level ?? ""}">${entry.level ?? ""}</div>
-                  <div class="log-subsystem mono">${entry.subsystem ?? ""}</div>
+                  <div class="log-subsystem mono" style=${WRAP_META}>${entry.subsystem ?? ""}</div>
                   <div class="log-message mono">${entry.message ?? entry.raw}</div>
                 </div>
               `,
