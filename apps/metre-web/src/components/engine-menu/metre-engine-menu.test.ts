@@ -267,3 +267,44 @@ it("keeps the focused engine when a preceding adapter goes offline and disappear
   expect(button.isConnected).toBe(false);
   expect(el.focusManager.popTopLayer()).toBe(true);
 });
+
+it.each([".row", ".model-row"])("retains a moved %s without overriding external focus", async (selector) => {
+  const catalog = (ids: string) => {
+    const models = [...ids].map((id) => ({ id, label: id }));
+    return models.map((model): EngineDescriptor => ({
+      id: model.id, label: model.label, kind: "external-adapter", available: true, models,
+    }));
+  };
+  const state = { engines: catalog("abc"), selectedEngineId: "a", selectedModelId: "a" };
+  const el = await mount(state);
+  q(el, ".trigger")!.click();
+  await el.updateComplete;
+  const root = el.shadowRoot!;
+  const outside = document.createElement("button");
+  document.body.append(outside);
+  for (const order of ["cab", "bca"]) {
+    const button = root.querySelectorAll<HTMLButtonElement>(selector)[2]!;
+    button.focus();
+    const parent = button.parentElement!;
+    const insert = parent.insertBefore.bind(parent);
+    // jsdom does not always blur a focused button on a native DOM move.
+    parent.insertBefore = (node, before) => {
+      if (node.isSameNode(button)) {
+        button.blur();
+        if (order === "bca") {
+          outside.focus();
+        }
+      }
+      return insert(node, before);
+    };
+    el.menuState = { ...state, engines: catalog(order) };
+    await el.updateComplete;
+    parent.insertBefore = insert;
+    expect(root.querySelector(selector)).toBe(button);
+    if (order === "cab") {
+      expect(root.activeElement).toBe(button);
+    } else {
+      expect(document.activeElement).toBe(outside);
+    }
+  }
+});

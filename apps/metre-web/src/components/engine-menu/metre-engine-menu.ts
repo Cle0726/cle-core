@@ -7,7 +7,7 @@
 // this codebase's existing convention for Lit views (metre-timeline.ts,
 // metre-turn-item.ts) in an environment without jsdom.
 
-import { LitElement, css, html, nothing, svg, type TemplateResult } from "lit";
+import { LitElement, css, html, nothing, svg, type PropertyValues, type TemplateResult } from "lit";
 import { customElement, property, query, state } from "lit/decorators.js";
 import { repeat } from "lit/directives/repeat.js";
 import type { FocusManager } from "../../a11y/focus-manager.js";
@@ -209,6 +209,24 @@ export class MetreEngineMenu extends LitElement {
       font-weight: 600;
     }
   `;
+
+  protected override update(changed: PropertyValues<this>): void {
+    const focused = changed.has("menuState") ? this.shadowRoot?.activeElement : null;
+    super.update(changed);
+
+    // Lit can move an existing keyed button via insertBefore, losing native
+    // focus. Only restore that same live option if focus fell back to the page.
+    if (
+      focused instanceof HTMLButtonElement &&
+      focused.matches(".row, .model-row") &&
+      focused.isConnected &&
+      !focused.disabled &&
+      this.shadowRoot?.contains(focused) &&
+      this.ownerDocument.activeElement === this.ownerDocument.body
+    ) {
+      focused.focus({ preventScroll: true });
+    }
+  }
 
   override disconnectedCallback(): void {
     super.disconnectedCallback();
