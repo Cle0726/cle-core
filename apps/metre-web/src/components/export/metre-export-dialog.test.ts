@@ -248,3 +248,8 @@ it("leaves an already handled Escape to the inner control", async () => {
   el.renderRoot.querySelector("select")!.dispatchEvent(key);
   expect(close).not.toHaveBeenCalled();
 });
+
+it.each(["abcd1234ef==", "~abc1234defg"])("reports masked non-word token edges in the export preview (%s)", async (sample) => {
+  const { el } = await mountDialog({ items: makeItems({ text: "Authorization: Bearer " + sample }) });
+  expect(el.renderRoot.querySelector(".redaction-hint")?.textContent?.trim()).toBe("已脱敏 1 处潜在敏感内容");
+});
