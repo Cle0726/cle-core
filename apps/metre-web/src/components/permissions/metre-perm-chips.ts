@@ -401,7 +401,7 @@ export class MetrePermChips extends LitElement {
   }
 
   override updated(changed: PropertyValues<this>): void {
-    if (changed.has("gateway") || (changed.has("disabled") && !this.disabled)) {
+    if (changed.has("gateway") || (changed.has("disabled") && !this.disabled && !this.busy)) {
       void this.refresh();
     }
   }
@@ -436,57 +436,58 @@ export class MetrePermChips extends LitElement {
     }
   }
 
-  private async pickLevel(levelId: ApprovalLevelId): Promise<void> {
-    if (!this.gateway || this.busy || this.disabled) {
+  private async writePermission<T>(
+    write: (gateway: ExecApprovalsGateway) => Promise<T>,
+    shouldRefresh: (result: T) => boolean,
+    closeLevelMenu = false,
+  ): Promise<void> {
+    const gateway = this.gateway;
+    if (!gateway || !this.isConnected || this.busy || this.disabled) {
       return;
     }
+    const generation = this.readGeneration;
+    const isCurrent = () => generation === this.readGeneration && gateway === this.gateway;
     this.busy = true;
+    let refreshNeeded = false;
     try {
-      await setApprovalLevel(this.gateway, levelId);
-      await this.refresh();
+      const result = await write(gateway);
+      refreshNeeded = isCurrent() && shouldRefresh(result);
     } catch (error) {
-      this.errorText = error instanceof Error ? error.message : String(error);
+      if (isCurrent()) {
+        this.errorText = error instanceof Error ? error.message : String(error);
+      }
     } finally {
-      this.busy = false;
-      this.openMenu = null;
+      if (isCurrent()) {
+        this.busy = false;
+        if (closeLevelMenu) {
+          this.openMenu = null;
+        }
+      }
+    }
+    if (refreshNeeded) {
+      await this.refresh();
     }
   }
 
-  private async addAllowlistPattern(confirmed: boolean): Promise<void> {
-    if (!this.gateway || this.busy || this.disabled) {
-      return;
-    }
-    this.busy = true;
-    try {
-      const outcome = await addAllowlistEntry(this.gateway, this.allowlistInput, { confirmed });
-      this.allowlistNote = outcome.note;
-      if (outcome.added) {
-        this.allowlistInput = "";
-      }
-      if (outcome.added || !outcome.needsBareStarConfirm) {
-        await this.refresh();
-      }
-      // needsBareStarConfirm 为 true 时不刷新：保留当前清单视图，只更新 allowlistNote 提示二次确认。
-    } catch (error) {
-      this.errorText = error instanceof Error ? error.message : String(error);
-    } finally {
-      this.busy = false;
-    }
+  private pickLevel(levelId: ApprovalLevelId): Promise<void> {
+    return this.writePermission((gateway) => setApprovalLevel(gateway, levelId), () => true, true);
   }
 
-  private async removeAllowlistPattern(pattern: string): Promise<void> {
-    if (!this.gateway || this.busy || this.disabled) {
-      return;
-    }
-    this.busy = true;
-    try {
-      await removeAllowlistEntry(this.gateway, { pattern });
-      await this.refresh();
-    } catch (error) {
-      this.errorText = error instanceof Error ? error.message : String(error);
-    } finally {
-      this.busy = false;
-    }
+  private addAllowlistPattern(confirmed: boolean): Promise<void> {
+    return this.writePermission(
+      (gateway) => addAllowlistEntry(gateway, this.allowlistInput, { confirmed }),
+      (outcome) => {
+        this.allowlistNote = outcome.note;
+        if (outcome.added) {
+          this.allowlistInput = "";
+        }
+        return outcome.added || !outcome.needsBareStarConfirm;
+      },
+    );
+  }
+
+  private removeAllowlistPattern(pattern: string): Promise<void> {
+    return this.writePermission((gateway) => removeAllowlistEntry(gateway, { pattern }), () => true);
   }
 
   private toggleMenu(menu: OpenMenu, opener: HTMLButtonElement | null = null): void {
