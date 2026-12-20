@@ -2,9 +2,9 @@
 
 import { render } from "lit";
 import { expect, it } from "vitest";
+import { renderOverview } from "./view.ts";
 import baseCss from "../../styles/base.css?raw";
 import componentsCss from "../../styles/components.css?raw";
-import { renderOverview } from "./view.ts";
 
 type OverviewProps = Parameters<typeof renderOverview>[0];
 
