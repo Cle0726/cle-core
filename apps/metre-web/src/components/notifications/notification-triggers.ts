@@ -4,6 +4,7 @@
 // closure (K8-3 W12) so this logic is directly unit-testable without a real
 // gateway/WebSocket, same rationale as bindLiveShellActions in main.ts.
 
+import { projectedVoiceMark } from "../ensemble/board-projection.js";
 import type { GatewayConnectionState } from "../../transport/gateway-client.js";
 import type { ThreadEventEnvelope } from "../../transport/rpc-types.js";
 import type { MetreBoardMarkView, MetreBoardVoiceView } from "../../controllers/board-controller.js";
@@ -44,14 +45,9 @@ export interface TaskCompletionSignal {
 }
 
 /**
- * Task-complete trigger: diffs a fresh board snapshot's voices against the
- * previously-seen `mark` per threadId, returning one signal per voice that
- * just transitioned away from "run" into "done" -- the only real completion
- * signal available today (no `agent_lifecycle`/`turn_failed` event kind
- * exists anywhere in this codebase, verified by a full-repo search before
- * writing this). Mutates `lastMarkByThreadId` in place (every voice's
- * current mark is recorded, matched or not) so the next call only sees
- * genuinely new transitions.
+ * Track the same effective mark as the ensemble board. A completed run
+ * may keep its historical "run" mark until a later snapshot, so both the
+ * transition and the next baseline must use the projected value.
  */
 export function detectTaskCompletions(
   voices: readonly MetreBoardVoiceView[],
@@ -60,10 +56,11 @@ export function detectTaskCompletions(
   const signals: TaskCompletionSignal[] = [];
   for (const voice of voices) {
     const previousMark = lastMarkByThreadId.get(voice.threadId);
-    if (previousMark === "run" && voice.mark === "done") {
+    const mark = projectedVoiceMark(voice);
+    if (previousMark === "run" && mark === "done") {
       signals.push({ threadId: voice.threadId, title: voice.title });
     }
-    lastMarkByThreadId.set(voice.threadId, voice.mark);
+    lastMarkByThreadId.set(voice.threadId, mark);
   }
   return signals;
 }
