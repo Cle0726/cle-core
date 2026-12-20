@@ -200,3 +200,9 @@ it("recovers the cap after dirty overflow without evicting unsaved or active tab
   expect(state.tabs.map((tab) => tab.id)).toEqual(["c", "d"]);
   expect(state.activeTabId).toBe("d");
 });
+
+it.each([".", "././", ".//C:/work/file.txt", "./D:notes"])("rejects %s after normalization", (path) => {
+  const state = createEmptyWorkbenchTabsState();
+  expect(sanitizeWorkbenchPath(path)).toBeNull();
+  expect(openWorkbenchTab(state, { id: "bad", kind: "file", label: path, path }, 1)).toBe(state);
+});
