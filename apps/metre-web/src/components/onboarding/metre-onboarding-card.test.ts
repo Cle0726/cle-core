@@ -27,6 +27,24 @@ describe("Metre onboarding prompt chip focus", () => {
 
   afterEach(() => card.remove());
 
+  it.each([
+    { altKey: true }, { metaKey: true }, { ctrlKey: true }, { isComposing: true }, { keyCode: 229 },
+  ])("leaves system and IME arrow keys alone (%o)", (options) => {
+    chips[1]!.focus();
+    const event = new KeyboardEvent("keydown", { key: "ArrowLeft", cancelable: true, ...options });
+    chips[1]!.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(false);
+    expect(card.shadowRoot!.activeElement).toBe(chips[1]);
+  });
+
+  it("does not move focus for an already consumed Home key", () => {
+    chips[1]!.focus();
+    const event = new KeyboardEvent("keydown", { key: "Home", cancelable: true });
+    event.preventDefault();
+    chips[1]!.dispatchEvent(event);
+    expect(card.shadowRoot!.activeElement).toBe(chips[1]);
+  });
+
   it("keeps one tab stop on the chip directly given focus", async () => {
     chips[1]!.focus();
     await card.updateComplete;
