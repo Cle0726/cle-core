@@ -28,7 +28,14 @@ export function bindSessionListSync(gateway: SessionSyncGateway, options: Sessio
     if (!Array.isArray(payload?.sessions)) {
       return null;
     }
-    const rows = payload.sessions.filter(isSessionRow);
+    const seen = new Set<string>();
+    const rows = payload.sessions.filter(isSessionRow).filter((row) => {
+      if (!row.key.trim() || seen.has(row.key)) {
+        return false;
+      }
+      seen.add(row.key);
+      return true;
+    });
     // Only an explicitly empty list confirms that all previous rows are gone.
     return payload.sessions.length > 0 && rows.length === 0 ? null : rows;
   }
@@ -47,13 +54,7 @@ export function bindSessionListSync(gateway: SessionSyncGateway, options: Sessio
       // An archive read failure is not an empty result. A confirmed active row still
       // supersedes any archived copy, so a later partial read cannot resurrect it.
       const seen = new Set(active.map((row) => row.key));
-      confirmedArchives = (archiveRead ?? confirmedArchives).filter((row) => {
-        if (seen.has(row.key)) {
-          return false;
-        }
-        seen.add(row.key);
-        return true;
-      });
+      confirmedArchives = (archiveRead ?? confirmedArchives).filter((row) => !seen.has(row.key));
       connection.committed = revision;
       options.onSnapshot([
         ...active,
