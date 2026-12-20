@@ -233,16 +233,24 @@ describe("bound Metre sessions.list and sessions.subscribe", () => {
   });
 });
 
-it("publishes each usable session key once, preferring the first active row", async () => {
+it("publishes each usable session key once, preferring the newest active row", async () => {
   const { first, onSnapshot, sync } = harness();
   first.hello();
   await vi.waitFor(() => expect(first.sent[1]?.method).toBe("sessions.subscribe"));
   const opening = sync.refresh();
   first.accept(1, { subscribed: true });
   await vi.waitFor(() => pair(first, 2));
-  first.accept(2, result({ key: "a" }, { key: "  " }, { key: "a", label: "duplicate" }));
-  first.accept(3, result({ key: "a" }, { key: "" }, { key: "b" }, { key: "b" }));
+  const latest = { key: "a", updatedAt: 30, label: "latest" };
+  first.accept(2, result(
+    { key: "a", updatedAt: 10 }, { key: "  " }, latest, { key: "a", updatedAt: 20 },
+    { key: "c", label: "first" }, { key: "c", label: "last" },
+  ));
+  first.accept(3, result(
+    { key: "a", updatedAt: 50 }, { key: "" }, { key: "b", updatedAt: 5 }, { key: "b", updatedAt: 10 },
+  ));
   await opening;
-  expect(onSnapshot).toHaveBeenLastCalledWith([{ key: "a" }, { key: "b", archived: true }]);
+  expect(onSnapshot).toHaveBeenLastCalledWith([
+    latest, { key: "c", label: "last" }, { key: "b", updatedAt: 10, archived: true },
+  ]);
   sync.dispose();
 });

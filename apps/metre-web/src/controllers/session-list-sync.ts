@@ -28,14 +28,19 @@ export function bindSessionListSync(gateway: SessionSyncGateway, options: Sessio
     if (!Array.isArray(payload?.sessions)) {
       return null;
     }
-    const seen = new Set<string>();
-    const rows = payload.sessions.filter(isSessionRow).filter((row) => {
-      if (!row.key.trim() || seen.has(row.key)) {
-        return false;
+    // Match buildSessionTree: keep the latest timestamp, with the last row
+    // winning ties. Map replacement preserves the key's original position.
+    const byKey = new Map<string, SessionRow>();
+    for (const row of payload.sessions) {
+      if (!isSessionRow(row) || !row.key.trim()) {
+        continue;
       }
-      seen.add(row.key);
-      return true;
-    });
+      const prior = byKey.get(row.key);
+      if (!prior || (prior.updatedAt ?? 0) <= (row.updatedAt ?? 0)) {
+        byKey.set(row.key, row);
+      }
+    }
+    const rows = [...byKey.values()];
     // Only an explicitly empty list confirms that all previous rows are gone.
     return payload.sessions.length > 0 && rows.length === 0 ? null : rows;
   }
