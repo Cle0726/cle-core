@@ -102,6 +102,33 @@ describe("<metre-find-bar>", () => {
     expect(refresh).not.toHaveBeenCalled();
   });
 
+  it("does not step into a still-connected old scope before refresh", async () => {
+    const { bar, timeline } = await mountFindFixture([makeMessage(1, "节拍")]);
+    const input = bar.shadowRoot!.querySelector<HTMLInputElement>(".find-input")!;
+    input.value = "节拍";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    await bar.updateComplete;
+    expect(bar.getState().total).toBe(1);
+    const other = document.createElement("div");
+    document.body.append(other);
+    bar.scopeResolver = () => other;
+    expect(timeline.isConnected).toBe(true);
+    expect(bar.step("next")).toBe(false);
+    expect(bar.getState().total).toBe(0);
+  });
+
+  it.each([["next", 0], ["previous", 1]] as const)("starts %s at the new scope boundary", async (direction, current) => {
+    const { bar } = await mountFindFixture([makeMessage(1, "节拍")]);
+    const other = await mountFindFixture([makeMessage(2, "节拍 节拍")]);
+    const input = bar.shadowRoot!.querySelector<HTMLInputElement>(".find-input")!;
+    input.value = "节拍";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    await bar.updateComplete;
+    bar.scopeResolver = () => other.timeline;
+    expect(bar.step(direction)).toBe(true);
+    expect(bar.getState()).toMatchObject({ total: 2, current });
+  });
+
   it("drops collapsed hits before stepping when a matching row was removed", async () => {
     const { bar, timeline } = await mountFindFixture([makeMessage(1, "节拍")]);
     const input = bar.shadowRoot!.querySelector<HTMLInputElement>(".find-input")!;
