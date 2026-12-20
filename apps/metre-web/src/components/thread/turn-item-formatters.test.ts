@@ -238,3 +238,12 @@ describe("parseSubagentPayload: childThreadId only from explicit keys", () => {
     expect(parseSubagentPayload("subagent.updated", { childThreadId: "agent:main:sub:1", status: "running" })?.childThreadId).toBe("agent:main:sub:1");
   });
 });
+
+it("keeps a wrapped text-only background hint without stringifying structured details", () => {
+  expect(parseBackgroundPayload("background_work", { data: { detail: "  编译中  " } })).toEqual({
+    statusLabelZh: "后台任务运行中",
+    jobId: null,
+    detail: "编译中",
+  });
+  expect(parseBackgroundPayload("background_work", { data: { detail: { exitCode: 0 } } })).toBeNull();
+});
