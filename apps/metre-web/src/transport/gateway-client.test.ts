@@ -455,6 +455,18 @@ describe("GatewayClient reconnect", () => {
     expect(client.getState()).toBe("reconnecting");
   });
 
+  it("reconnects immediately when sending the handshake throws", () => {
+    const socket = fakeSocket();
+    const { ports, activeTimerCount } = createManualPorts([socket]);
+    const client = new GatewayClient(ports);
+    client.start();
+    socket.send = () => { throw new Error("closed during handshake"); };
+    expect(() => client.handleFrame({ type: "event", event: "connect.challenge", payload: { nonce: "abc" } })).not.toThrow();
+    expect(socket.closed).toBe(true);
+    expect(client.getState()).toBe("reconnecting");
+    expect(activeTimerCount()).toBe(1);
+  });
+
   it("treats a synchronous socket send failure as a disconnect and clears the request", async () => {
     const socket = fakeSocket();
     const { ports, activeTimerCount } = createManualPorts([socket]);
