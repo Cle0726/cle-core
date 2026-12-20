@@ -96,7 +96,7 @@ class SessionsPage extends LitElement {
   private routeDataEnabled = true;
   private appliedRouteData?: SessionsRouteData;
   private ignorePendingSharedRefresh = false;
-  private sessionMutationPending = false;
+  @state() private sessionMutationPending = false;
   private sessionReloadQueued = false;
   private sharedSessionsResult: SessionsListResult | null = null;
   private sharedSessionsLoading = false;
@@ -463,7 +463,7 @@ class SessionsPage extends LitElement {
   private async deleteSelected() {
     const context = this.context;
     const keys = [...this.selectedKeys];
-    if (!context || keys.length === 0 || this.loading) {
+    if (!context || keys.length === 0 || this.loading || this.sessionMutationPending) {
       return;
     }
     if (
@@ -751,7 +751,7 @@ class SessionsPage extends LitElement {
         </div>
       </section>
       ${renderSessions({
-        loading: this.loading,
+        loading: this.loading || this.sessionMutationPending,
         result: this.result,
         error: this.error,
         activeMinutes: this.activeMinutes,
