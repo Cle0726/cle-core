@@ -49,14 +49,15 @@ export function sanitizeWorkbenchPath(path: string | undefined | null): string |
   if (trimmed.length === 0 || trimmed.indexOf(BACKSLASH) !== -1) {
     return null;
   }
-  if (trimmed.charAt(0) === "/" || isDriveLetterPrefix(trimmed)) {
+  if (trimmed.charAt(0) === "/") {
     return null;
   }
   const segments = trimmed.split("/");
   if (segments.some((segment) => segment === "..")) {
     return null;
   }
-  return segments.filter((segment) => segment.length > 0 && segment !== ".").join("/");
+  const normalized = segments.filter((segment) => segment.length > 0 && segment !== ".").join("/");
+  return normalized && !isDriveLetterPrefix(normalized) ? normalized : null;
 }
 
 export function createEmptyWorkbenchTabsState(): WorkbenchTabsState {
