@@ -103,7 +103,14 @@ export function renderSkillWorkshop(props: SkillWorkshopProps) {
   return html`
     <section class="skill-workshop sw-mode-${props.mode}">
       ${props.error ? html`<div class="sw-error" role="status">${props.error}</div>` : nothing}
-      <div class="sw-view" data-mode=${props.mode}>
+      <div
+        class="sw-view"
+        id="sw-mode-panel"
+        role="tabpanel"
+        aria-labelledby=${`sw-mode-${props.mode}`}
+        tabindex="0"
+        data-mode=${props.mode}
+      >
         ${keyed(props.mode, html`<div class="sw-view__pane">${body}</div>`)}
       </div>
     </section>

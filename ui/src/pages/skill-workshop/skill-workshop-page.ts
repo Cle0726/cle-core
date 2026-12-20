@@ -28,6 +28,7 @@ import {
   saveSkillWorkshopUseCurrentChatForRevisions,
 } from "./storage.ts";
 import { renderSkillWorkshop } from "./view.ts";
+import "./workshop-mode-switch.css";
 
 type SkillWorkshopPageContext = ApplicationContext & SkillWorkshopContext;
 
@@ -123,6 +124,48 @@ function setSkillWorkshopMode(
   requestUpdate();
 }
 
+function onWorkshopModeKeydown(event: KeyboardEvent) {
+  if (
+    event.defaultPrevented ||
+    event.isComposing ||
+    event.keyCode === 229 ||
+    event.altKey ||
+    event.ctrlKey ||
+    event.metaKey ||
+    event.shiftKey
+  ) {
+    return;
+  }
+  const tablist = event.currentTarget as HTMLElement;
+  const tabs = Array.from(tablist.querySelectorAll<HTMLButtonElement>('button[role="tab"]'));
+  const current = tabs.findIndex((button) => button === event.target);
+  if (current < 0) {
+    return;
+  }
+  let target: number;
+  switch (event.key) {
+    case "ArrowLeft":
+      target = (current - 1 + tabs.length) % tabs.length;
+      break;
+    case "ArrowRight":
+      target = (current + 1) % tabs.length;
+      break;
+    case "Home":
+      target = 0;
+      break;
+    case "End":
+      target = tabs.length - 1;
+      break;
+    default:
+      return;
+  }
+  event.preventDefault();
+  if (!event.repeat) {
+    tabs[target]?.focus();
+    tabs[target]?.click();
+  }
+}
+
 function renderSkillWorkshopHeaderControls(state: SkillWorkshopState, requestUpdate: () => void) {
   const useCurrentChatLabel = t("skillWorkshop.header.useCurrentChat");
   return html`
@@ -150,11 +193,15 @@ function renderSkillWorkshopHeaderControls(state: SkillWorkshopState, requestUpd
         role="tablist"
         aria-label="Workshop view"
         data-mode=${state.skillWorkshopMode}
+        @keydown=${onWorkshopModeKeydown}
       >
         <button
           type="button"
           class="sw-mode-switch__opt ${state.skillWorkshopMode === "board" ? "is-active" : ""}"
           role="tab"
+          id="sw-mode-board"
+          aria-controls="sw-mode-panel"
+          tabindex=${state.skillWorkshopMode === "board" ? 0 : -1}
           aria-selected=${state.skillWorkshopMode === "board" ? "true" : "false"}
           @click=${() => setSkillWorkshopMode(state, "board", requestUpdate)}
         >
@@ -169,6 +216,9 @@ function renderSkillWorkshopHeaderControls(state: SkillWorkshopState, requestUpd
           type="button"
           class="sw-mode-switch__opt ${state.skillWorkshopMode === "today" ? "is-active" : ""}"
           role="tab"
+          id="sw-mode-today"
+          aria-controls="sw-mode-panel"
+          tabindex=${state.skillWorkshopMode === "today" ? 0 : -1}
           aria-selected=${state.skillWorkshopMode === "today" ? "true" : "false"}
           @click=${() => setSkillWorkshopMode(state, "today", requestUpdate)}
         >
@@ -199,7 +249,7 @@ function renderSkillWorkshopPage(
   return html`
     <section class=${pageClass}>
       <section class="content-header">
-        <div>
+        <div class="sw-page-heading">
           <div class="page-title">${t("tabs.skillWorkshop")}</div>
           <div class="page-sub">${t("subtitles.skillWorkshop")}</div>
         </div>
