@@ -192,6 +192,9 @@ export class MetreCompare extends LitElement {
   }
 
   private handleActionBarKeydown(event: KeyboardEvent): void {
+    if (event.defaultPrevented || event.isComposing || event.keyCode === 229) {
+      return;
+    }
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
       return;
     }
