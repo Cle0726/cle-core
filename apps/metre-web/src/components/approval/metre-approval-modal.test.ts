@@ -88,6 +88,74 @@ describe("metre-approval-modal", () => {
     await el.updateComplete;
   }
 
+  it("retains a failed rejection reason for retry and closes it after success", async () => {
+    const request = vi.fn(async () => ({})).mockRejectedValueOnce(new Error("offline"));
+    const changed = vi.fn();
+    const controller = new ApprovalController(createPort(request), "agent:main:main");
+    const { el } = await mountModal(buildApprovalQueue([record()]), controller, changed);
+    const root = el.shadowRoot!;
+    await draft(el, "稍后处理");
+    root.querySelector<HTMLButtonElement>(rejectSelector)!.click();
+    await vi.waitFor(() => expect(root.querySelector(".approval-card__error")?.textContent).toContain("offline"));
+    expect(root.querySelector("textarea")?.value).toBe("稍后处理");
+    expect(changed).not.toHaveBeenCalled();
+    root.querySelector<HTMLButtonElement>(rejectSelector)!.click();
+    await vi.waitFor(() => expect(changed).toHaveBeenCalledOnce());
+    expect(request).toHaveBeenLastCalledWith("thread.pending.cancel", expect.objectContaining({ reason: "稍后处理" }));
+    expect(root.querySelector("textarea")).toBeNull();
+  });
+
+  it("keeps the original free text after failure and clears it only after a successful retry", async () => {
+    const request = vi.fn(async () => ({})).mockRejectedValueOnce(new Error("offline"));
+    const changed = vi.fn();
+    const controller = new ApprovalController(createPort(request), "agent:main:main");
+    const queue = buildApprovalQueue([
+      record({ source: "user_question", payload: { question: "说明", options: [] } }),
+    ]);
+    const { el } = await mountModal(queue, controller, changed);
+    const root = el.shadowRoot!;
+    const card = root.querySelector<MetreAskCard>("metre-ask-card")!;
+    await card.updateComplete;
+    const input = card.shadowRoot!.querySelector("input")!;
+    input.value = "  我的答案  ";
+    input.dispatchEvent(new Event("input"));
+    await card.updateComplete;
+    const submit = card.shadowRoot!.querySelector<HTMLButtonElement>(".ask-card__btn--primary")!;
+    submit.click();
+    await vi.waitFor(() => expect(root.querySelector(".approval-card__error")?.textContent).toContain("offline"));
+    expect(input.value).toBe("  我的答案  ");
+    expect(changed).not.toHaveBeenCalled();
+    submit.click();
+    await vi.waitFor(() => expect(changed).toHaveBeenCalledOnce());
+    expect(request).toHaveBeenLastCalledWith("thread.pending.resolve", expect.objectContaining({
+      resolution: { answer: "我的答案" },
+    }));
+    expect(input.value).toBe("");
+  });
+
+  it("does not clear a replacement question when an earlier answer succeeds", async () => {
+    let finish!: () => void;
+    const pending = new Promise<void>((resolve) => { finish = resolve; });
+    const changed = vi.fn();
+    const controller = new ApprovalController(createPort(() => pending), "agent:main:main");
+    const question = (threadId: string) => buildApprovalQueue([
+      record({ threadId, source: "user_question", payload: { question: "说明", options: [] } }),
+    ]);
+    const { el } = await mountModal(question("agent:main:main"), controller, changed);
+    const card = () => el.shadowRoot!.querySelector<MetreAskCard>("metre-ask-card")!;
+    card().dispatchEvent(new CustomEvent("ask-answer", { detail: { answer: "第一条" }, cancelable: true }));
+    el.queue = question("agent:main:other");
+    await el.updateComplete;
+    await card().updateComplete;
+    const input = card().shadowRoot!.querySelector("input")!;
+    input.value = "第二条";
+    input.dispatchEvent(new Event("input"));
+    await card().updateComplete;
+    finish();
+    await vi.waitFor(() => expect(changed).toHaveBeenCalledOnce());
+    expect(input.value).toBe("第二条");
+  });
+
   it("rejects a queued child without submitting or clearing the primary draft", async () => {
     const request = vi.fn(async () => ({}));
     const changed = vi.fn();

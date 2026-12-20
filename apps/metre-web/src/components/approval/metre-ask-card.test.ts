@@ -118,6 +118,8 @@ describe("metre-ask-card", () => {
     submit.click();
 
     expect(handler).toHaveBeenCalledWith({ answer: "我的答案" });
+    await el.updateComplete;
+    expect(input.value).toBe("");
   });
 
   it("disables the submit button while the free-text draft is blank", async () => {
