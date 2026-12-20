@@ -78,15 +78,16 @@ export function installImageViewer(
 
   const removeOverlay = (): void => {
     const viewer = doc.getElementById(IMAGE_VIEWER_ID);
-    const keepModalFocus = viewer && anotherModalHasFocus(viewer);
+    const active = doc.activeElement;
+    const keepExternalFocus = active && active !== doc.body && !viewer?.contains(active);
     viewer?.remove();
     removeKeyListener?.();
     removeKeyListener = null;
     const opener = returnFocus;
     returnFocus = null;
-    // If the opener was removed with its route, let the document keep its
-    // current focus rather than picking an unrelated background control.
-    if (!opener?.isConnected || keepModalFocus) {
+    // Restore only if the viewer still owns focus (or focus was lost).
+    // A user who moved elsewhere must keep that focus on close.
+    if (!opener?.isConnected || keepExternalFocus) {
       return;
     }
     const bareImage = opener instanceof HTMLImageElement && !opener.hasAttribute("tabindex");

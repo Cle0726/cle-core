@@ -3500,24 +3500,24 @@ export function createCompanionController(
       const event = rawEvent as KeyboardEvent;
       const menuShown = Boolean(menu?.classList.contains("is-shown"));
       const bubbleShown = Boolean(bubble?.classList.contains("is-shown"));
+      const target = event.target instanceof Node ? event.target : null;
+      const ownsFocus = target && (buddy?.contains(target) || menu?.contains(target));
       if (event.key === "Escape" && (menuShown || bubbleShown)) {
         if (bubble?.classList.contains("is-card")) {
           requestVersion += 1;
           setState("rest");
         }
-        event.preventDefault();
         hideMenu();
         hideBubble();
-        figure?.focus();
+        if (ownsFocus) {
+          event.preventDefault();
+          if (figure?.isConnected) {
+            figure.focus();
+          }
+        }
         return;
       }
-      const target = event.target instanceof Node ? event.target : null;
-      if (
-        !menuShown ||
-        !buddy ||
-        !menu ||
-        (target && !buddy.contains(target) && !menu.contains(target))
-      ) {
+      if (!menuShown || !buddy || !menu || (target && !ownsFocus)) {
         return;
       }
       if (event.key === "Tab") {
