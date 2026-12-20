@@ -74,7 +74,8 @@ export function parseReplayResult(raw: unknown, threadId: string): ReplayWithStr
   if (record.threadId !== undefined && record.threadId !== threadId) {
     return null;
   }
-  const events = record.events.filter(isThreadEventEnvelope);
+  // Applying a higher sequence first would discard earlier events as duplicates.
+  const events = record.events.filter(isThreadEventEnvelope).toSorted((a, b) => a.sequence - b.sequence);
   const mode = record.mode === "delta" ? "delta" : "snapshot";
   const lastSequence =
     typeof record.lastSequence === "number" && Number.isInteger(record.lastSequence)

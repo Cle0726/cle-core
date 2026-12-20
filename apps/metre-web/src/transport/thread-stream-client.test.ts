@@ -124,6 +124,15 @@ describe("ThreadStreamClient replay reconciliation", () => {
     await client.waitForReplayIdle("t1");
     expect(client.getState("t1").events.map((event) => event.kind)).toEqual(["first", "live"]);
   });
+  it.each(["snapshot", "delta"] as const)("orders %s events before advancing the cursor", async (mode) => {
+    const rpc = createRpc(() => replay([envelope(3), envelope(2), envelope(2)], mode, 3));
+    const client = new ThreadStreamClient({ rpc });
+    client.ingestLive(envelope(1));
+    const state = await client.sync("t1");
+    expect(state?.events.map((event) => event.sequence)).toEqual(mode === "snapshot" ? [2, 3] : [1, 2, 3]);
+    expect(state?.lastSequence).toBe(3);
+  });
+
   it("applies a first snapshot in sequence order", async () => {
     const rpc = createRpc(() => replay([envelope(1), envelope(2)], "snapshot"));
     const client = new ThreadStreamClient({ rpc });
