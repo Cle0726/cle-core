@@ -561,6 +561,15 @@ describe("let the IME keep the mounted palette input", () => {
     });
   });
 
+  it("respects claimed Enter and ignores auto-repeat while allowing arrow repeat", () => {
+    input.addEventListener("keydown", (event) => event.preventDefault(), { capture: true, once: true });
+    sendKey("Enter");
+    sendKey("ArrowDown", { repeat: true });
+    expect(sendKey("Enter", { repeat: true }).defaultPrevented).toBe(true);
+    sendKey("Enter");
+    expect(intents).toEqual(["fixture-two"]);
+  });
+
   it("keeps ordinary arrow selection, Enter intent, Escape and focus return", async () => {
     expect(sendKey("ArrowDown").defaultPrevented).toBe(true);
     await el.updateComplete;
