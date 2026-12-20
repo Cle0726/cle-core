@@ -481,9 +481,14 @@ function planStepsFrom(payload: UnknownRecord): BoardPlanStepView[] {
   const steps: BoardPlanStepView[] = [];
   for (const candidate of candidates) {
     if (!isRecord(candidate)) {
+      const text = readString(candidate);
+      if (text) {
+        steps.push({ id: text, text, state: "pending" });
+      }
       continue;
     }
-    const text = stringOf(candidate, ["text", "title", "label", "content", "description"]) ?? "";
+    const text =
+      stringOf(candidate, ["text", "title", "label", "content", "description", "step"]) ?? "";
     const id = stringOf(candidate, ["id", "stepId", "step_id", "key"]) ?? text;
     if (!id && !text) {
       continue;

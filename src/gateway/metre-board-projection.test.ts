@@ -306,6 +306,33 @@ describe("plan.updated 全量替换", () => {
     ]);
   });
 
+  it("保留 plan 中的 step、状态和纯文字步骤，跳过空项", () => {
+    const events = [
+      ev({
+        sequence: 1,
+        threadId: "t1",
+        kind: "plan.updated",
+        payload: {
+          turnId: "turn1",
+          plan: [
+            { step: " 读取配置 ", status: "completed" },
+            { step: "校验结果", status: "inProgress" },
+            "  整理记录  ",
+            "   ",
+            { step: 42 },
+            { id: "last", text: "交付", step: "备用标题", status: "pending" },
+          ],
+        },
+      }),
+    ];
+    expect(projectMetreBoardFromEvents({ events }).plan).toEqual([
+      { id: "读取配置", text: "读取配置", state: "done" },
+      { id: "校验结果", text: "校验结果", state: "active" },
+      { id: "整理记录", text: "整理记录", state: "pending" },
+      { id: "last", text: "交付", state: "pending" },
+    ]);
+  });
+
   it("无 steps 数组时计划为空", () => {
     expect(
       projectMetreBoardFromEvents({
