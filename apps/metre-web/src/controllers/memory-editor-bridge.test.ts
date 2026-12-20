@@ -535,3 +535,61 @@ describe("memory lock during synchronous notification", () => {
     expect(bridge.getSnapshot().error).toBeNull();
   });
 });
+
+it("orders edits to one item without blocking other rows", async () => {
+  const rpc = makeRpc();
+  const bridge = new MemoryEditorBridge(rpc, SESSION_KEY);
+  const first = deferred<{ item: MemoryItem }>();
+  rpc.request.mockResolvedValueOnce({ items: [makeItem()] })
+    .mockReturnValueOnce(first.promise)
+    .mockResolvedValueOnce({ item: makeItem({ id: "other" }) })
+    .mockResolvedValueOnce({ item: makeItem({ text: "last" }) });
+  await bridge.load();
+  const save = bridge.editItem("mem-1", "first");
+  const next = bridge.editItem("mem-1", "last");
+  await bridge.togglePin("other", true);
+  expect(rpc.request).toHaveBeenCalledTimes(3);
+  expect(bridge.getSnapshot().busyIds.has("mem-1")).toBe(true);
+  first.resolve({ item: makeItem({ text: "first" }) });
+  await Promise.all([save, next]);
+  expect(bridge.getSnapshot().items[0]?.text).toBe("last");
+  expect(bridge.getSnapshot().busyIds.size).toBe(0);
+});
+
+it("drops queued changes when the session changes before dispatch", async () => {
+  const rpc = makeRpc();
+  const bridge = new MemoryEditorBridge(rpc, SESSION_KEY);
+  const first = deferred<{ item: MemoryItem }>();
+  rpc.request.mockReturnValueOnce(first.promise);
+  const save = bridge.editItem("mem-1", "first");
+  const remove = bridge.deleteItem("mem-1");
+  bridge.setSessionKey("new");
+  first.resolve({ item: makeItem() });
+  await Promise.all([save, remove]);
+  expect(rpc.request).toHaveBeenCalledOnce();
+});
+
+it("rechecks the lock before sending a queued pin", async () => {
+  const rpc = makeRpc();
+  const bridge = new MemoryEditorBridge(rpc, SESSION_KEY);
+  const first = deferred<{ item: MemoryItem }>();
+  rpc.request.mockReturnValueOnce(first.promise);
+  const edit = bridge.editItem("mem-1", "edited");
+  const pin = bridge.togglePin("mem-1", true);
+  bridge.setLocked(true);
+  first.resolve({ item: makeItem() });
+  await Promise.all([edit, pin]);
+  expect(rpc.request).toHaveBeenCalledOnce();
+  expect(bridge.getSnapshot().error).toContain("锁");
+  expect(bridge.getSnapshot().busyIds.size).toBe(0);
+});
+
+it("releases a row for a queued retry after a rejected save", async () => {
+  const rpc = makeRpc();
+  const bridge = new MemoryEditorBridge(rpc, SESSION_KEY);
+  rpc.request.mockRejectedValueOnce(new Error("failed")).mockResolvedValueOnce({ item: makeItem() });
+  await Promise.all([bridge.editItem("mem-1", "first"), bridge.editItem("mem-1", "retry")]);
+  expect(rpc.request).toHaveBeenCalledTimes(2);
+  expect(bridge.getSnapshot().error).toBeNull();
+  expect(bridge.getSnapshot().busyIds.size).toBe(0);
+});
