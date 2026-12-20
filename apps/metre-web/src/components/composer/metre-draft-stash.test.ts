@@ -386,6 +386,25 @@ describe("draft stash ownership", () => {
     expect(storage.data.get(KEY)).toBe(original);
   });
 
+  it("preserves a draft added to the same session during restore", async () => {
+    const storage = memoryStorage({ [KEY]: original });
+    const { el } = await mount(storage);
+    const added = { id: "new", text: "new draft", at: NOW + 1 };
+    el.addEventListener(DRAFT_STASH_CHANGE_EVENT, () => {
+      storage.setItem(KEY, JSON.stringify([added, ...JSON.parse(original)]));
+    });
+    expect(el.restore("same")).toBe(true);
+    expect(storage.data.get(KEY)).toBe(JSON.stringify([added]));
+  });
+
+  it.each([separate, "broken"])("does not overwrite changed storage on restore (%s)", async (updated) => {
+    const storage = memoryStorage({ [KEY]: original });
+    const { el } = await mount(storage);
+    el.addEventListener(DRAFT_STASH_CHANGE_EVENT, () => storage.setItem(KEY, updated));
+    expect(el.restore("same")).toBe(false);
+    expect(storage.data.get(KEY)).toBe(updated);
+  });
+
   it.each(["session", "storage"])("does not remove a draft after a synchronous %s switch", async (change) => {
     const storage = memoryStorage({ [KEY]: original, [otherKey]: separate });
     const replacement = memoryStorage({ [KEY]: separate });
