@@ -307,7 +307,12 @@ function extractFileContent(raw: unknown): string | null {
     return raw;
   }
   if (isPlainRecord(raw)) {
-    return firstString(raw.content, raw.text, raw.data);
+    // Empty files are valid. Only fall back to aliases for non-string fields.
+    for (const value of [raw.content, raw.text, raw.data]) {
+      if (typeof value === "string") {
+        return value;
+      }
+    }
   }
   return null;
 }
