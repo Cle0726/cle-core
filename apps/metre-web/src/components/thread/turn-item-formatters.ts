@@ -656,7 +656,7 @@ export function parseBackgroundPayload(kind: string, payload: unknown): ParsedBa
   const detail =
     readFieldStr(payload, "summary") ??
     readFieldStr(payload, "command") ??
-    (typeof (unwrap(payload).outer?.detail) === "string" ? (unwrap(payload).outer!.detail as string) : null);
+    readFieldStr(payload, "detail");
   if (!jobId && !detail && kind === "background_work" && !rawStatus) {
     return null;
   }
