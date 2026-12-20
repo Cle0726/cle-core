@@ -87,7 +87,7 @@ describe("bound Metre sessions.list and sessions.subscribe", () => {
     first.accept(3, result({ key: "saved" }));
     await opening;
 
-    const malformed = { sessions: [null, { label: "missing key" }, { key: 42 }] };
+    const malformed = { sessions: [null, { label: "missing key" }, { key: 42 }, { key: "" }, { key: "   " }] };
     const refresh = sync.refresh();
     first.accept(4, side === "active" ? malformed : { sessions: [null, { key: "new" }] });
     first.accept(5, side === "archive" ? malformed : result());
@@ -231,4 +231,18 @@ describe("bound Metre sessions.list and sessions.subscribe", () => {
     expect(onSnapshot).toHaveBeenCalledTimes(1);
     expect(onConnectedSnapshot).toHaveBeenCalledTimes(1);
   });
+});
+
+it("publishes each usable session key once, preferring the first active row", async () => {
+  const { first, onSnapshot, sync } = harness();
+  first.hello();
+  await vi.waitFor(() => expect(first.sent[1]?.method).toBe("sessions.subscribe"));
+  const opening = sync.refresh();
+  first.accept(1, { subscribed: true });
+  await vi.waitFor(() => pair(first, 2));
+  first.accept(2, result({ key: "a" }, { key: "  " }, { key: "a", label: "duplicate" }));
+  first.accept(3, result({ key: "a" }, { key: "" }, { key: "b" }, { key: "b" }));
+  await opening;
+  expect(onSnapshot).toHaveBeenLastCalledWith([{ key: "a" }, { key: "b", archived: true }]);
+  sync.dispose();
 });
