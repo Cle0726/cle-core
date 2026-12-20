@@ -202,6 +202,29 @@ describe("metre-compare", () => {
     expect(el.model.resolution).toBeNull();
   });
 
+  it.each(["cancelled", "composing", "legacy IME"])("ignores %s navigation toward discard", async (mode) => {
+    const { el } = await mountCompare(buildModel({ status: "complete" }, { status: "complete" }));
+    const [, b] = actionBarButtons(el);
+    b!.focus();
+    await el.updateComplete;
+    const event = new KeyboardEvent("keydown", {
+      key: "ArrowRight",
+      bubbles: true,
+      cancelable: true,
+      isComposing: mode === "composing",
+    });
+    if (mode === "cancelled") {
+      event.preventDefault();
+    } else if (mode === "legacy IME") {
+      Object.defineProperty(event, "keyCode", { value: 229 });
+    }
+    b!.dispatchEvent(event);
+    await el.updateComplete;
+    expect(el.shadowRoot!.activeElement).toBe(b);
+    expect(event.defaultPrevented).toBe(mode === "cancelled");
+    expect(b!.tabIndex).toBe(0);
+  });
+
   it("navigates from the button actually focused and leaves Tab and modified arrows native", async () => {
     const { el } = await mountCompare(buildModel({ status: "complete" }, { status: "complete" }));
     const [a, b, discard] = actionBarButtons(el);
