@@ -635,6 +635,15 @@ function renderCategoryCell(row: GatewaySessionRow, props: SessionsProps) {
   `;
 }
 
+function isSessionDisclosureKey(event: KeyboardEvent): boolean {
+  return (
+    !event.defaultPrevented &&
+    !event.isComposing &&
+    event.keyCode !== 229 &&
+    (event.key === "Enter" || event.key === " ")
+  );
+}
+
 function isRowControlTarget(target: EventTarget | null): boolean {
   return (
     target instanceof Element &&
@@ -1114,13 +1123,15 @@ function renderRows(row: GatewaySessionRow, props: SessionsProps) {
         props.onToggleDetails(row.key);
       }}
       @keydown=${(e: KeyboardEvent) => {
-        if (isRowControlTarget(e.target)) {
+        if (isRowControlTarget(e.target) || !isSessionDisclosureKey(e)) {
           return;
         }
-        if (e.key === "Enter" || e.key === " ") {
-          e.preventDefault();
-          props.onToggleDetails(row.key);
+        e.preventDefault();
+        if (e.repeat) {
+          e.stopPropagation();
+          return;
         }
+        props.onToggleDetails(row.key);
       }}
     >
       <td class="data-table-checkbox-col">
@@ -1199,6 +1210,12 @@ function renderRows(row: GatewaySessionRow, props: SessionsProps) {
             aria-expanded=${String(isExpanded)}
             aria-controls=${detailsId}
             aria-label=${detailsToggleLabel}
+            @keydown=${(e: KeyboardEvent) => {
+              if (e.repeat && isSessionDisclosureKey(e)) {
+                e.preventDefault();
+                e.stopPropagation();
+              }
+            }}
             @click=${(e: MouseEvent) => {
               e.stopPropagation();
               props.onToggleDetails(row.key);
