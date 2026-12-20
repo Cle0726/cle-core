@@ -4,6 +4,7 @@ import {
   filterSessionTree,
   flattenSessionTree,
   inferParentKey,
+  resolveSessionLabel,
 } from "./session-tree-store.ts";
 import type { SessionRow } from "../transport/rpc-types.ts";
 
@@ -79,4 +80,16 @@ it("excludes active IDs from waiting even with a stale inactive flag", () => {
     { key: "idle", label: "等待", activeRunIds: [] },
   ]);
   expect(filterSessionTree(roots, "waiting").map((n) => n.session.key)).toEqual(["idle"]);
+});
+
+it("keeps sessions with malformed labels searchable without treating them as status labels", () => {
+  const roots = buildSessionTree([{ key: "s1", label: 42 }, { key: "s2", label: "未读" }]);
+  expect(filterSessionTree(roots, "unread").map((node) => node.session.key)).toEqual(["s2"]);
+  expect(roots[0]?.session.label).toBeUndefined();
+  expect(roots).toHaveLength(2);
+});
+
+it("uses the key for a malformed title even before building the tree", () => {
+  const rows = JSON.parse('[{"key":"s1","label":{"text":"bad"}}]');
+  expect(resolveSessionLabel(rows, "s1")).toBe("s1");
 });
