@@ -68,6 +68,17 @@ class ActivityPage extends LitElement {
     });
   }
 
+  override willUpdate(changed: Map<PropertyKey, unknown>) {
+    if (
+      changed.has("entries") &&
+      this.toolFilter &&
+      !this.entries.some((entry) => entry.toolName === this.toolFilter)
+    ) {
+      // The displayed options come from retained entries, not from text or status filters.
+      this.toolFilter = "";
+    }
+  }
+
   override updated(changed: Map<PropertyKey, unknown>) {
     if (this.autoFollow && this.atBottom && (changed.has("entries") || changed.has("autoFollow"))) {
       this.scheduleScroll(changed.has("autoFollow"));
