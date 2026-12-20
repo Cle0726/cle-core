@@ -142,6 +142,18 @@ describe("metre-diff-tree", () => {
     expect(fileRows).toHaveLength(2);
   });
 
+  it("names same-basename files by path with status and counts", async () => {
+    const nodes = buildDiffFileTree(["a/index.ts", "b/index.ts"].map((newPath) =>
+      fakeFile({ newPath, status: "added", additions: 3, deletions: 0 }),
+    ));
+    const { el } = await mountTree(nodes, null);
+    const rows = el.shadowRoot!.querySelectorAll(".file-row");
+    expect(Array.from(rows, (row) => row.getAttribute("aria-label"))).toEqual([
+      "a/index.ts，新增，+3 -0",
+      "b/index.ts，新增，+3 -0",
+    ]);
+  });
+
   it("marks the selected file row with aria-current and leaves others unmarked", async () => {
     const nodes = buildDiffFileTree([fakeFile({ newPath: "src/a.ts" }), fakeFile({ newPath: "src/b.ts" })]);
     const { el } = await mountTree(nodes, "src/b.ts");
