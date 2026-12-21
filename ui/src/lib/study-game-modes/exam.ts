@@ -2,6 +2,9 @@
 // Quiet full-screen exam hall (timer, autosave, draft, audio/TTS, submit), Babel Beast settlement,
 // score report, and exam lobby.
 
+import { createExamForms } from "./exam-forms.ts";
+import { createExamHall, type ExamHallStartPayload } from "./exam-hall.ts";
+import { createExamReview, type ExamReviewPayload } from "./exam-review.ts";
 import type {
   StudyGameAward,
   StudyModeBaseDeps,
@@ -110,7 +113,7 @@ export interface ExamPaper {
   sections: ExamSection[];
 }
 
-export interface ExamStartPayload {
+export interface ExamStartPayload extends ExamHallStartPayload {
   attemptId: string;
   title?: string;
   resumed?: boolean;
@@ -140,6 +143,13 @@ export interface ExamPaperSummary {
   attempts?: number;
   best?: number | null;
   open?: boolean;
+  openAttemptId?: string;
+  openDone?: number;
+  openRemainingMs?: number;
+  openOvertime?: boolean;
+  openSavedAt?: number;
+  items?: number;
+  lastAttemptId?: string;
   audio?: boolean;
   status?: "ready" | "generating" | "failed" | string;
   createdAt?: string | number;
@@ -555,11 +565,147 @@ export function createExamMode(deps: ExamModeDeps = {}) {
     return null;
   };
 
+  function recordBar(
+    aud: ExamAudioLike,
+    subtitle = "听力原录音 · 和考场里放的一样",
+  ): HTMLDivElement {
+    const bar = el("div", "pke-record");
+    bar.dataset.on = aud.paused ? "" : "1";
+    const b = btn("", "pke-play");
+    b.setAttribute("aria-label", "播放原录音");
+    const icon = () => {
+      b.innerHTML = aud.paused
+        ? '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M7 5v14l12-7z" fill="currentColor"/></svg>'
+        : '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" fill="currentColor"/></svg>';
+      b.setAttribute("aria-label", aud.paused ? "播放原录音" : "暂停");
+    };
+    const meta = el("div", "pke-record__meta");
+    meta.append(el("small", "pkb-kicker", "ORIGINAL RECORDING"), el("b", "", subtitle));
+    const track = el("div", "pke-record__track");
+    const fill = el("i");
+    track.append(fill);
+    track.setAttribute("role", "slider");
+    track.setAttribute("aria-label", "录音进度");
+    track.tabIndex = 0;
+    const time = el("span", "pke-record__time pkg-num", "00:00 / --:--");
+    const paint = () => {
+      const d = aud.duration;
+      fill.style.transform = `scaleX(${Number.isFinite(d) && d > 0 ? aud.currentTime / d : 0})`;
+      time.textContent = `${formatExamMmss(aud.currentTime * 1000)} / ${Number.isFinite(d) ? formatExamMmss(d * 1000) : "--:--"}`;
+      track.setAttribute("aria-valuenow", String(Math.round(aud.currentTime)));
+      bar.dataset.on = aud.paused ? "" : "1";
+      icon();
+    };
+    b.addEventListener("click", () => {
+      if (aud.paused) {
+        void aud.play().catch(() => {
+          time.textContent = "录音放不了，请检查声音输出";
+        });
+      } else {
+        aud.pause();
+      }
+    });
+    const seek = (x: number) => {
+      const rect = track.getBoundingClientRect();
+      if (Number.isFinite(aud.duration) && rect.width > 0) {
+        aud.currentTime = Math.max(0, Math.min(1, (x - rect.left) / rect.width)) * aud.duration;
+      }
+    };
+    track.addEventListener("pointerdown", (e) => {
+      seek(e.clientX);
+      track.setPointerCapture?.(e.pointerId);
+      const mv = (ev: PointerEvent) => seek(ev.clientX);
+      track.addEventListener("pointermove", mv);
+      track.addEventListener("pointerup", () => track.removeEventListener("pointermove", mv), {
+        once: true,
+      });
+    });
+    track.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+        e.preventDefault();
+        aud.currentTime = Math.max(0, aud.currentTime + (e.key === "ArrowRight" ? 5 : -5));
+      }
+    });
+    for (const ev of ["timeupdate", "play", "pause", "loadedmetadata", "ended"]) {
+      aud.addEventListener(ev, () => {
+        if (bar.isConnected) {
+          paint();
+        }
+      });
+    }
+    aud.addEventListener("error", () => {
+      if (bar.isConnected) {
+        time.textContent = "录音没加载上（重开考场会重新取）";
+        bar.dataset.err = "1";
+      }
+    });
+    paint();
+    bar.append(b, meta, track, time);
+    return bar;
+  }
+
+  function examViews() {
+    const game = deps.game;
+    if (!game) {
+      throw new Error("考场打不开");
+    }
+    const common = {
+      doc: doc(),
+      G: () => game,
+      desk: () => deps.desk,
+      root: getRoot,
+      el,
+      btn,
+      PART_ZH: EXAM_PART_ZH,
+      ROMAN: EXAM_ROMAN,
+      LETTERS: EXAM_LETTERS,
+      fmtScore: formatExamScore,
+      latin: <T extends HTMLElement>(node: T, text: string) => {
+        if (isPureLatinText(text)) {
+          node.lang = "en";
+        }
+        return node;
+      },
+      makeRecordBar: recordBar,
+      ...createExamForms({ doc: doc(), el, btn, LETTERS: EXAM_LETTERS }),
+    };
+    const open = createExamHall({
+      ...common,
+      now,
+      store,
+      mmss: formatExamMmss,
+      clock: formatClock,
+      tts: {
+        stop: tts.stop,
+        play: (spec, onLine) => tts.play(spec && typeof spec === "object" ? spec : null, onLine),
+      },
+      startTimers({ autoSave, tick }) {
+        const saveId = scheduleInt(autoSave, 15000);
+        const tickId = scheduleInt(tick, 1000);
+        return () => {
+          cancelInt(saveId);
+          cancelInt(tickId);
+        };
+      },
+    });
+    const review = createExamReview({
+      ...common,
+      tts,
+      renderLectureNode: (text) => el("div", "pkp-fb__lecture", text),
+    });
+    return { open, ...review };
+  }
+
   function openHall(opts: {
     start: ExamStartPayload;
     onDone?: (attemptId: string, timeUp: boolean) => void;
     onLeave?: () => void;
   }): ExamHallHandle | undefined {
+    // Current servers track active time, including an explicit zero on resume.
+    // Older servers supply only an absolute deadline and expect incremental answer patches.
+    if (typeof opts.start.remainingMs === "number" || typeof opts.start.durationMs === "number") {
+      return examViews().open(opts);
+    }
     const { start, onDone, onLeave } = opts;
     const r = getRoot();
     if (!r) {
@@ -723,85 +869,6 @@ export function createExamMode(deps: ExamModeDeps = {}) {
       dirty = true;
       store.set(draftKey, { answers, pending, flags: [...flags], at: now() });
       refreshCard();
-    }
-
-    function recordBar(aud: ExamAudioLike): HTMLDivElement {
-      const bar = el("div", "pke-record");
-      bar.dataset.on = aud.paused ? "" : "1";
-      const b = btn("", "pke-play");
-      b.setAttribute("aria-label", "播放原录音");
-      const icon = () => {
-        b.innerHTML = aud.paused
-          ? '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M7 5v14l12-7z" fill="currentColor"/></svg>'
-          : '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" fill="currentColor"/></svg>';
-        b.setAttribute("aria-label", aud.paused ? "播放原录音" : "暂停");
-      };
-      const meta = el("div", "pke-record__meta");
-      meta.append(
-        el("small", "pkb-kicker", "ORIGINAL RECORDING"),
-        el("b", "", "听力原录音 · 和考场里放的一样"),
-      );
-      const track = el("div", "pke-record__track");
-      const fill = el("i");
-      track.append(fill);
-      track.setAttribute("role", "slider");
-      track.setAttribute("aria-label", "录音进度");
-      track.tabIndex = 0;
-      const time = el("span", "pke-record__time pkg-num", "00:00 / --:--");
-      const paint = () => {
-        const d = aud.duration;
-        fill.style.transform = `scaleX(${Number.isFinite(d) && d > 0 ? aud.currentTime / d : 0})`;
-        time.textContent = `${formatExamMmss(aud.currentTime * 1000)} / ${Number.isFinite(d) ? formatExamMmss(d * 1000) : "--:--"}`;
-        track.setAttribute("aria-valuenow", String(Math.round(aud.currentTime)));
-        bar.dataset.on = aud.paused ? "" : "1";
-        icon();
-      };
-      b.addEventListener("click", () => {
-        if (aud.paused) {
-          void aud.play().catch(() => {
-            time.textContent = "录音放不了，请检查声音输出";
-          });
-        } else {
-          aud.pause();
-        }
-      });
-      const seek = (x: number) => {
-        const rect = track.getBoundingClientRect();
-        if (Number.isFinite(aud.duration) && rect.width > 0) {
-          aud.currentTime = Math.max(0, Math.min(1, (x - rect.left) / rect.width)) * aud.duration;
-        }
-      };
-      track.addEventListener("pointerdown", (e) => {
-        seek(e.clientX);
-        track.setPointerCapture?.(e.pointerId);
-        const mv = (ev: PointerEvent) => seek(ev.clientX);
-        track.addEventListener("pointermove", mv);
-        track.addEventListener("pointerup", () => track.removeEventListener("pointermove", mv), {
-          once: true,
-        });
-      });
-      track.addEventListener("keydown", (e) => {
-        if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
-          e.preventDefault();
-          aud.currentTime = Math.max(0, aud.currentTime + (e.key === "ArrowRight" ? 5 : -5));
-        }
-      });
-      for (const ev of ["timeupdate", "play", "pause", "loadedmetadata", "ended"]) {
-        aud.addEventListener(ev, () => {
-          if (bar.isConnected) {
-            paint();
-          }
-        });
-      }
-      aud.addEventListener("error", () => {
-        if (bar.isConnected) {
-          time.textContent = "录音没加载上（重开考场会重新取）";
-          bar.dataset.err = "1";
-        }
-      });
-      paint();
-      bar.append(b, meta, track, time);
-      return bar;
     }
 
     function listenBar(spec: ExamTtsSpec, label: string): HTMLDivElement {
@@ -1602,6 +1669,43 @@ export function createExamMode(deps: ExamModeDeps = {}) {
       await lobby();
     }
 
+    async function openPaperReview(
+      attemptId: string,
+      opts: { filter?: "all" | "wrong"; jumpId?: string } = {},
+    ) {
+      if (!g || hall) {
+        return;
+      }
+      try {
+        const review = await g.call<ExamReviewPayload & { status: string }>("exam.review", {
+          attemptId,
+        });
+        if (!alive || hall) {
+          return;
+        }
+        if (review.status !== "done") {
+          await showResult(attemptId, { replay: false });
+          return;
+        }
+        clearPoll();
+        hall =
+          examViews().openReview({
+            review,
+            ...opts,
+            onReport: () => {
+              hall = null;
+              void showResult(attemptId, { replay: false });
+            },
+            onLeave: () => {
+              hall = null;
+              void lobby();
+            },
+          }) ?? null;
+      } catch (error) {
+        g.toast(errorMessage(error, "整卷打不开"));
+      }
+    }
+
     async function showResult(attemptId: string, opts: { replay: boolean }) {
       clearPoll();
       main.replaceChildren();
@@ -1664,7 +1768,10 @@ export function createExamMode(deps: ExamModeDeps = {}) {
       if (!alive) {
         return;
       }
-      report(main, res, {
+      examViews().report(main, res, {
+        onReview: (opts) => {
+          void openPaperReview(attemptId, opts);
+        },
         onMap: () => deps.desk?.go("gamemap"),
         onHunt: () => deps.desk?.go("gamehunt"),
         onAgain: () => {
@@ -1676,6 +1783,122 @@ export function createExamMode(deps: ExamModeDeps = {}) {
       } catch {
         // Ignore refresh error
       }
+    }
+
+    let overlay: HTMLElement | null = null;
+    function dismiss() {
+      overlay?.remove();
+      overlay = null;
+    }
+
+    function modal(title: string, detail: string, buttons: HTMLButtonElement[]) {
+      dismiss();
+      const panel = el("div", "pke-modal pke-lobby-modal");
+      const card = el("div", "pke-modal__card");
+      const actions = el("div", "pke-modal__act");
+      actions.append(...buttons);
+      card.append(el("h3", "", title), el("p", "", detail), actions);
+      panel.append(card);
+      panel.addEventListener("click", (event) => {
+        if (event.target === panel) {
+          dismiss();
+        }
+      });
+      (getRoot() ?? host).append(panel);
+      overlay = panel;
+      buttons[0]?.focus();
+    }
+
+    function progress(p: ExamPaperSummary) {
+      const count = p.openDone
+        ? `已答 ${p.openDone}${p.items ? " / " + p.items : ""} 题`
+        : "已开考（尚未答题）";
+      const time = p.openOvertime ? "不限时" : "剩余 " + formatExamMmss(p.openRemainingMs ?? 0);
+      return [count, time, ...(p.openSavedAt ? ["保存于 " + formatClock(p.openSavedAt)] : [])].join(
+        " · ",
+      );
+    }
+
+    function abandon(p: ExamPaperSummary, trigger: HTMLButtonElement) {
+      const attemptId = p.openAttemptId;
+      if (!g || !attemptId) {
+        return;
+      }
+      const confirm = btn("确认放弃", "pkg-btn", async () => {
+        trigger.disabled = confirm.disabled = true;
+        try {
+          await g.call("exam.abandon", { attemptId });
+          store.del(`pinkie.exam.draft.${attemptId}`);
+          if (alive) {
+            dismiss();
+            await lobby();
+          }
+        } catch (error) {
+          g.toast(errorMessage(error, "放弃失败"));
+          trigger.disabled = confirm.disabled = false;
+        }
+      });
+      modal(
+        "放弃这次未交卷的记录？",
+        `${p.title}（${progress(p)}）。放弃后草稿会被清空，不会记入成绩，也不会生成错题怪。`,
+        [btn("再看看", "pks-pull pke-nav", dismiss), confirm],
+      );
+    }
+
+    function choose(p: ExamPaperSummary, trigger: HTMLButtonElement) {
+      const last = p.lastAttemptId;
+      if (!last) {
+        void begin(p, trigger);
+        return;
+      }
+      const actions = [btn("取消", "pkb-link", dismiss)];
+      if (p.openAttemptId) {
+        actions.push(btn("放弃草稿", "pkb-link pke-danger", () => abandon(p, trigger)));
+      }
+      actions.push(
+        btn("看上次解析", "pks-pull pke-nav", () => {
+          dismiss();
+          void openPaperReview(last);
+        }),
+        btn(p.open ? "接着考" : "再考一次", "pkg-btn", () => {
+          dismiss();
+          void begin(p, trigger);
+        }),
+      );
+      modal(
+        p.title,
+        p.open
+          ? progress(p)
+          : `这套卷考过 ${p.attempts} 次。要回看上次的整卷答案与解析，还是重新开考？`,
+        actions,
+      );
+    }
+
+    function resumeList(papers: ExamPaperSummary[]) {
+      const open = papers.filter((p) => p.open && p.status !== "generating");
+      if (!open.length) {
+        return;
+      }
+      const banner = el("section", "pke-resume");
+      const rows = el("div", "pke-resume__list");
+      for (const p of open) {
+        const item = el("div", "pke-resume__item");
+        const text = el("div", "pke-resume__txt");
+        text.append(el("b", "", p.title || p.paperId), el("span", "pkg-num", progress(p)));
+        const actions = el("div", "pke-resume__act");
+        if (p.openAttemptId) {
+          const drop = btn("放弃", "pkb-link pke-danger", () => abandon(p, drop));
+          actions.append(drop);
+        }
+        const resume = btn("接着考", "pkg-btn", () => {
+          void begin(p, resume);
+        });
+        actions.append(resume);
+        item.append(text, actions);
+        rows.append(item);
+      }
+      banner.append(el("small", "pkb-kicker", "IN PROGRESS · 未交卷（离开时已暂停计时）"), rows);
+      main.append(banner);
     }
 
     async function begin(p: ExamPaperSummary, b?: HTMLButtonElement | null) {
@@ -1693,6 +1916,9 @@ export function createExamMode(deps: ExamModeDeps = {}) {
         if (b) {
           b.disabled = false;
         }
+        return;
+      }
+      if (!alive || hall) {
         return;
       }
       start.title = p.title;
@@ -1786,6 +2012,8 @@ export function createExamMode(deps: ExamModeDeps = {}) {
       );
       bp.append(img, info);
 
+      resumeList([...(list.real ?? []), ...list.papers]);
+
       // Paper shelves
       const pc = el("section", "pke-papers");
       const realCol = el("div", "pke-shelf pke-shelf--real");
@@ -1860,7 +2088,7 @@ export function createExamMode(deps: ExamModeDeps = {}) {
           ),
         );
         c.addEventListener("click", () => {
-          void begin(p, c);
+          choose(p, c);
         });
         return c;
       };
@@ -1953,7 +2181,7 @@ export function createExamMode(deps: ExamModeDeps = {}) {
             p.attempts ? "pks-pull pke-nav" : "pkg-btn",
           );
           openBtn.addEventListener("click", () => {
-            void begin(p, openBtn);
+            choose(p, openBtn);
           });
           row.append(openBtn);
         } else if (p.status === "generating") {
@@ -2066,10 +2294,16 @@ export function createExamMode(deps: ExamModeDeps = {}) {
       unmount() {
         alive = false;
         clearPoll();
+        dismiss();
         hall?.close();
         tts.stop();
       },
       keydown(e: KeyboardEvent) {
+        if (e.key === "Escape" && overlay) {
+          e.preventDefault();
+          dismiss();
+          return;
+        }
         if (e.key === "Escape" && hall) {
           e.preventDefault();
           hall.escape();

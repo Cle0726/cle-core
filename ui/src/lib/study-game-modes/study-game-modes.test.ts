@@ -1246,6 +1246,17 @@ describe("study-game-modes (K6-22b)", () => {
       expect(rootEl.dataset.exam).toBeUndefined();
     });
 
+    it("guards the boss animation and preserves exam line breaks and WebKit blur", () => {
+      const source = readFileSync(path.join(here, "exam.ts"), "utf8");
+      expect(source).toMatch(
+        /!doc\(\)\.documentElement\.hasAttribute\("data-pinkie-reduce-motion"\)\s*&&\s*typeof art\.animate === "function"\s*\)\s*\{\s*art\.animate\(/,
+      );
+      const css = readFileSync(path.resolve(here, "../../styles/study-game-exam.css"), "utf8");
+      expect(css).toMatch(/\.pke-item__q\s*\{[^}]*white-space:\s*pre-wrap/);
+      expect(css).toMatch(/\.pke-note p[^{]*\{[^}]*white-space:\s*pre-wrap/);
+      expect(css).toContain("-webkit-backdrop-filter:");
+    });
+
     it("plays skippable bossSettle with broken beam cinematic and renders report & lobby", async () => {
       const { game, playSpy } = createFakeGame((method) => {
         if (method === "boss.state") {
