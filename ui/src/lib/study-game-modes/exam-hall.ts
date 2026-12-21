@@ -251,10 +251,11 @@ export function createExamHall(deps: ExamHallDeps): ExamHallOpenFn {
   const makeAudio = deps.createAudio ?? ((url: string) => new Audio(url));
 
   function openHall({ start, onDone, onLeave }: ExamHallOpenArgs): ExamHallHandle | undefined {
-    const r = root();
-    if (!r) {
+    const container = root();
+    if (!container) {
       return undefined;
     }
+    const r = container;
     const paper = start.paper;
     const attemptId = start.attemptId;
     const draftKey = `pinkie.exam.draft.${attemptId}`;
@@ -561,11 +562,8 @@ export function createExamHall(deps: ExamHallDeps): ExamHallOpenFn {
       const rows = groupTermRows(partItems, noOf);
       const stepV = rows.some((row) => row.slots.length > 1) ? 2 : 1;
       const crossKey = partItems[0]?.id || "t4";
-      let crossed = crossedByPart.get(crossKey);
-      if (!crossed) {
-        crossed = new Set();
-        crossedByPart.set(crossKey, crossed);
-      }
+      const crossed = crossedByPart.get(crossKey) ?? new Set<string>();
+      crossedByPart.set(crossKey, crossed);
 
       let activeIdx = partItems.findIndex((it) => !answered(it));
       if (activeIdx < 0) {

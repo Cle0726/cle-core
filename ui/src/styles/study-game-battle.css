@@ -1010,6 +1010,12 @@ html[data-theme-mode="dark"]:has(#pinkie-study-desk .pkb-guard) .pk-award-title 
    form stage mounts, because the stage sizes its canvas inline. */
 #pinkie-study-desk .pkb-hero.is-live > canvas.pkfs {
   pointer-events: none;
+  left: -18%;
+  top: -22%;
+  right: auto;
+  bottom: auto;
+  width: 136%;
+  height: 122%;
 }
 #pinkie-study-desk .pkb-hero.is-live > .pkb-shadow {
   opacity: 0.6;
