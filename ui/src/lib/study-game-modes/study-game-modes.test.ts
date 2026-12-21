@@ -738,6 +738,50 @@ describe("study-game-modes (K6-22b)", () => {
       rt!.unmount!();
     });
 
+    it("resumes guard progress without resubmitting answers and retries failed settlement", async () => {
+      const key = "pinkie-guard-resume-v1";
+      const { game, callSpy } = createFakeGame((method) => {
+        if (method === "guard.finish" && failed) {
+          failed = false;
+          throw new Error("offline");
+        }
+        return { passed: true };
+      });
+      let failed = true;
+      const host = document.createElement("div");
+      document.body.append(host);
+      const { stageHost } = createFakeStageHost();
+      const battle = createBattleMode({ game, stage: stageHost });
+      const items = ["a", "b"].map((itemId) => ({
+        itemId,
+        prompt: itemId,
+        options: ["yes", "no"],
+      }));
+      const payload = { attemptId: "resume", items, doneIds: ["a"], combo: 1, rightCount: 1 };
+      try {
+        const first = battle.mountGuard(host, { local: () => ({ guardRoute: { payload } }) });
+        expect(host.querySelector(".pkb-guard__count")?.textContent).toBe("2 / 2");
+        first?.keydown?.(new KeyboardEvent("keydown", { key: "Escape" }));
+        expect(host.querySelector("dialog")?.textContent).toContain("下次可接着打");
+        first?.unmount?.();
+        host.replaceChildren();
+        localStorage.setItem(key, JSON.stringify({ payload: { ...payload, doneIds: ["a", "b"] } }));
+        const restored = battle.mountGuard(host);
+        await vi.waitFor(() =>
+          expect(host.querySelector(".pkg-btn")?.textContent).toBe("再结算一次"),
+        );
+        expect(localStorage.getItem(key)).not.toBeNull();
+        host.querySelector<HTMLButtonElement>(".pkg-btn")!.click();
+        await vi.waitFor(() => expect(host.querySelector(".pkb-result")).not.toBeNull());
+        expect(localStorage.getItem(key)).toBeNull();
+        expect(callSpy.mock.calls.filter(([m]) => m === "guard.answer")).toHaveLength(0);
+        expect(callSpy.mock.calls.filter(([m]) => m === "guard.finish")).toHaveLength(2);
+        restored?.unmount?.();
+      } finally {
+        localStorage.removeItem(key);
+      }
+    });
+
     it("clears the hunt action while loading and ignores stale lists and errors", async () => {
       let pending = Promise.withResolvers<unknown>();
       const { game } = createFakeGame((_method, params) => {
@@ -1620,6 +1664,28 @@ describe("study-game-modes (K6-22b)", () => {
         expect(src).not.toContain("MutationObserver");
         expect(src).not.toMatch(/window\.__/);
       }
+    });
+
+    it("supports the loadout night attribute, night camp tabs and compact 720p layout", () => {
+      const read = (name: string) =>
+        readFileSync(
+          path.resolve(here, "../../styles/study-game-" + name + ".css"),
+          "utf8",
+        ).replace(/\s+/g, "");
+      expect(read("loadout")).toContain("[data-pinkie-night]");
+      const hud = read("hud");
+      expect(hud).toContain(
+        '#pinkie-study-desk[data-theme="night"].pkg-segbutton[aria-selected="true"]{background:rgba(240,103,159,0.24);color:#f59ac2;box-shadow:inset0001pxrgba(240,103,159,0.45);}',
+      );
+      expect(hud).toContain(
+        ".pkg-entry__book{position:absolute;top:10px;right:12px;width:30px;height:40px;",
+      );
+      const compact = hud.split("@media(max-height:760px)")[1];
+      expect(compact).toContain(".pkg-entry__book{top:6px;right:8px;width:22px;height:28px;");
+      expect(compact).toContain(".view.pkg-camp{gap:12px;padding-block:14px16px;}");
+      expect(compact).toContain(".pkg-camp__body{gap:16px;");
+      expect(compact).toContain(".pkg-side{gap:10px;");
+      expect(compact).not.toContain("padding:14px22px");
     });
 
     it.each(modeStyles)("verifies study-game-%s.css invariants", (mode) => {
