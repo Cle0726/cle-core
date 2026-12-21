@@ -5,6 +5,7 @@ import { installLessonView } from "../study-desk-views/lesson-wire.ts";
 import { createDeskConversationController } from "./conversation.ts";
 import { createDeskChatController, type DeskChatController } from "./desk-chat.ts";
 import { createDeskKit } from "./desk-kit.ts";
+import { deskMotion } from "./desk-motion.ts";
 /**
  * N10 study-desk boot: mounts the native Study Desk host
  * (replaces super-pinkie `ui/injections/laolao-study-desk.js`).
@@ -111,6 +112,7 @@ export function installStudyDesk(
   let chat: DeskChatController | null = null;
 
   const controller = createStudyDeskController({
+    lessonFor: (ctx) => lesson.forContext(ctx),
     gwRequest,
     deskKit: () => kit,
     onApplyNightTheme: syncNightMode,
@@ -177,7 +179,18 @@ export function installStudyDesk(
   });
   chat = deskChat;
   const releaseGameHost = bindGameHost(target, controller, doc, { conversation, chat: deskChat });
-  const lesson = installLessonView(controller, { window: win });
+  const lesson = installLessonView(controller, {
+    window: win,
+    chat: () => ({
+      active: deskChat.active,
+      open: deskChat.open,
+      messageColumn: () => deskChat.messageColumn() ?? null,
+      lessonHost: () => {
+        const host = deskChat.lessonHost();
+        return host instanceof HTMLElement ? host : null;
+      },
+    }),
+  });
 
   const pinkie = target.Pinkie as { learning?: Record<string, unknown> } | undefined;
   if (
@@ -191,10 +204,13 @@ export function installStudyDesk(
   const namespace = pinkie?.learning;
   const desk = {
     ...nativeGameHost(target),
+    motion: overrides.motion ?? deskMotion(win, doc),
     split: deskSplit,
     chat: deskChat,
     conversation,
-    lesson,
+    get lesson() {
+      return controller.activeLesson?.();
+    },
     kit,
   };
   if (

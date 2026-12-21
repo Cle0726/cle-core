@@ -10,6 +10,7 @@ function adaptGo(go: StudyDeskController["go"]) {
 
 type GameView = {
   title: string;
+  unmount?: () => void;
   mount: (
     host: HTMLElement,
     ctx: Omit<StudyDeskViewContext, "go"> & { go: ReturnType<typeof adaptGo> },
@@ -40,7 +41,7 @@ function createHost(controller: StudyDeskController, doc: Document, services?: S
               view?.unmount?.();
               return;
             }
-            runtime = view;
+            runtime = view ?? (spec.unmount ? { unmount: () => spec.unmount?.() } : undefined);
             if (paused) {
               runtime?.pause?.();
             }

@@ -135,12 +135,49 @@ describe("N10 study-desk stage header (legacy stageHeader)", () => {
       "q-meta",
       "q-text",
       "opts",
+      "conf",
       "confirm confirm-answer",
       "link",
       "say",
     ]);
     expect(column?.querySelectorAll(".opts > li")).toHaveLength(2);
     desk.destroy();
+  });
+
+  it("grades once per item, ignores held Enter, and ends the set", async () => {
+    const { desk, gwRequest } = mountDesk();
+    try {
+      await desk.startSet();
+      for (const [index, question] of QUESTIONS.entries()) {
+        const host = stageHost()!;
+        expect(host.querySelector(".q-text")?.textContent).toBe(question.q);
+        expect(host.querySelector(".side .fig img")).toBeTruthy();
+        expect(host.querySelectorAll(".side .ln")).toHaveLength(2);
+        host.querySelector<HTMLButtonElement>(".opt")!.click();
+        host.querySelector<HTMLButtonElement>(".conf button")!.click();
+        const submit = host.querySelector<HTMLButtonElement>(".confirm-answer")!;
+        submit.click();
+        submit.click();
+        await flush();
+        submit.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "Enter", bubbles: true, repeat: true }),
+        );
+        expect(stageHost()).toBe(host);
+        expect(host.querySelectorAll(".opt.answered")).toHaveLength(2);
+        expect(gwRequest.mock.calls.filter(([method]) => method.endsWith(".answer"))).toHaveLength(
+          index + 1,
+        );
+        expect(gwRequest).toHaveBeenCalledWith(
+          "pinkie.learning.desk.answer",
+          expect.objectContaining({ confidence: 40, questionId: question.id }),
+          expect.anything(),
+        );
+        submit.click();
+      }
+      expect(stageHost()?.querySelector(".summary.on")?.textContent).toContain("答对 3 题");
+    } finally {
+      desk.destroy();
+    }
   });
 
   it("keeps the clock running after focus moves to the desk chat and back", async () => {
