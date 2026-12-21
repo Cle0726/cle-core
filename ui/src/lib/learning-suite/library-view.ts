@@ -92,8 +92,6 @@ export interface LibraryState {
   split: Element | null;
   session: string;
   quote?: string;
-  matches?: LearningLibrarySearchHit[];
-  matchIndex?: number;
   pdfAPI?: PdfModule;
   pdfTask?: PdfLoadingTask | null;
   heavyRelease?: (() => void) | null;
@@ -111,6 +109,7 @@ export interface LearningLibraryDeps {
   studyDesk: () =>
     | {
         icon?: (name: string, options?: { size?: string }) => Node | null | undefined;
+        back?: () => void;
         readerContext?: () =>
           | false
           | { host?: Element | null; release?: () => void }
@@ -281,6 +280,11 @@ export function createLearningLibrary(deps: LearningLibraryDeps): LearningLibrar
     state.button?.setAttribute("aria-expanded", "false");
   }
   function dismissShelf(): void {
+    const desk = deps.studyDesk();
+    if (state.drawer?.closest('.view[data-view="library"]') && desk?.back) {
+      desk.back();
+      return;
+    }
     const restore = openedFromEntry && state.drawer?.contains(doc.activeElement);
     closeShelf();
     const entry = state.button;
@@ -318,15 +322,11 @@ export function createLearningLibrary(deps: LearningLibraryDeps): LearningLibrar
       const clip = clipForm();
       clip.hidden = true;
       const actions = el("div", "pinkie-library__actions");
-      actions.append(
-        button("＋ 打开电子书", chooseFile, "pinkie-library__primary"),
-        button("剪藏网页", () => {
-          clip.hidden = !clip.hidden;
-          if (!clip.hidden) {
-            clip.querySelector("input")?.focus();
-          }
-        }),
-      );
+      const toggle = button("剪藏网页", () => {
+        clip.hidden = !clip.hidden;
+        if (!clip.hidden) clip.querySelector("input")?.focus();
+      });
+      actions.append(button("＋ 打开电子书", chooseFile, "pinkie-library__primary"), toggle);
       const search = el("input", "pinkie-library__search");
       search.type = "search";
       search.placeholder = "搜索书名，或正文里的中英文关键词…";
@@ -355,8 +355,19 @@ export function createLearningLibrary(deps: LearningLibraryDeps): LearningLibrar
         ) {
           return;
         }
-        event.preventDefault();
         event.stopPropagation();
+        if (event.repeat) {
+          event.preventDefault();
+          return;
+        }
+        if (!clip.hidden) {
+          event.preventDefault();
+          clip.hidden = true;
+          toggle.focus();
+          return;
+        }
+        if (event.target === search && search.value) return;
+        event.preventDefault();
         dismissShelf();
       });
       doc.body.append(drawer);
@@ -533,6 +544,23 @@ export function createLearningLibrary(deps: LearningLibraryDeps): LearningLibrar
             return;
           }
           const confirm = el("div", "pinkie-library__confirm");
+          const cancel = () => {
+            confirm.remove();
+            remove.focus();
+          };
+          const keep = button("保留", cancel);
+          confirm.addEventListener("keydown", (event) => {
+            if (
+              event.key !== "Escape" ||
+              event.defaultPrevented ||
+              event.isComposing ||
+              event.repeat
+            )
+              return;
+            event.preventDefault();
+            event.stopPropagation();
+            cancel();
+          });
           confirm.append(
             el("p", "", `删除《${book.title}》？资料和阅读进度会移出书架，学习笔记仍保留。`),
             button(
@@ -546,9 +574,10 @@ export function createLearningLibrary(deps: LearningLibraryDeps): LearningLibrar
               }),
               "pinkie-library__primary",
             ),
-            button("保留", () => confirm.remove()),
+            keep,
           );
           card.append(confirm);
+          keep.focus();
         },
         "pinkie-library__remove",
       ),
@@ -698,40 +727,50 @@ export function createLearningLibrary(deps: LearningLibraryDeps): LearningLibrar
     query.setAttribute("aria-label", "查找原文");
     const submit = button("定位", () => {});
     submit.type = "submit";
-    find.append(query, submit);
+    let hits: LearningLibrarySearchHit[] = [];
+    let index = 0;
+    let revision = 0;
+    const next = button(
+      "下一处",
+      task(async () => {
+        if (!hits.length) return;
+        index = (index + 1) % hits.length;
+        await go(hits[index].location, query.value);
+      }),
+    );
+    const clearMatches = () => {
+      revision++;
+      hits = [];
+      index = 0;
+      next.disabled = true;
+    };
+    clearMatches();
+    query.addEventListener("input", clearMatches);
+    find.append(query, submit, next);
     find.addEventListener(
       "submit",
       task(async (event) => {
         event.preventDefault();
-        if (!query.value.trim()) {
-          return;
-        }
-        const matches = await rpc<{ results?: LearningLibrarySearchHit[] }>("search", {
-          query: query.value,
-          id: (state.book as Book).id,
+        clearMatches();
+        const text = query.value.trim();
+        if (!text || !state.book) return;
+        const ticket = revision;
+        const id = state.book.id;
+        const result = await rpc<{ results?: LearningLibrarySearchHit[] }>("search", {
+          query: text,
+          id,
           limit: 30,
         });
-        state.matches = matches.results || [];
-        state.matchIndex = 0;
-        if (!state.matches.length) {
+        if (revision !== ticket || state.book?.id !== id || !find.isConnected) return;
+        hits = result.results || [];
+        if (!hits.length) {
           notice("这份资料里没有找到");
           return;
         }
-        await go(state.matches[0].location, query.value);
-        notice(`找到 ${state.matches.length} 处原文`);
+        next.disabled = false;
+        await go(hits[0].location, text);
+        if (revision === ticket && find.isConnected) notice(`找到 ${hits.length} 处原文`);
       }),
-    );
-    find.append(
-      button(
-        "下一处",
-        task(async () => {
-          if (!state.matches?.length) {
-            return;
-          }
-          state.matchIndex = ((state.matchIndex || 0) + 1) % state.matches.length;
-          await go(state.matches[state.matchIndex].location, query.value);
-        }),
-      ),
     );
     const body = el("div", "pinkie-reader__body");
     const content = el("article", "pinkie-reader__content");
@@ -1129,7 +1168,8 @@ export function createLearningLibrary(deps: LearningLibraryDeps): LearningLibrar
     }
   }
   function closeReader(): void {
-    void flushProgress();
+    deps.clearTimeout(state.progressTimer);
+    void flushProgress().then(loadShelf);
     ++state.openTicket;
     ++state.renderTicket;
     state.reader?.remove();

@@ -147,6 +147,18 @@ describe("learning library", () => {
     expect(document.querySelector(".pinkie-library__confirm p")?.textContent).toBe(
       "删除《网页文章》？资料和阅读进度会移出书架，学习笔记仍保留。",
     );
+    expect(document.activeElement?.textContent).toBe("保留");
+    const escape = (repeat: boolean) =>
+      document.activeElement?.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true, repeat, cancelable: true }),
+      );
+    escape(false);
+    expect(document.querySelector(".pinkie-library__confirm")).toBeNull();
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("删除 网页文章");
+    escape(true);
+    expect(document.querySelector<HTMLElement>(".pinkie-library")?.hidden).toBe(false);
+    escape(false);
+    expect(document.querySelector<HTMLElement>(".pinkie-library")?.hidden).toBe(true);
     api.stop();
     expect(document.querySelector(".pinkie-library")).toBeNull();
   });
