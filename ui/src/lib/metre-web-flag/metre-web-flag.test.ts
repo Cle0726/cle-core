@@ -91,7 +91,7 @@ describe("K6 metre-web-flag controller", () => {
     expect(navigate).toHaveBeenCalledWith("/");
   });
 
-  it("stays off when status RPC fails and surfaces server error messages without navigating", async () => {
+  it("shows unconfirmed when status RPC fails and surfaces server error messages without navigating", async () => {
     const navigate = vi.fn();
     const rpc = vi
       .fn()
@@ -117,5 +117,32 @@ describe("K6 metre-web-flag controller", () => {
       expect(status?.textContent).toBe("写入配置失败");
     });
     expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it.each([true, false])("reconciles a delayed read after write success=%s", async (success) => {
+    const initial = Promise.withResolvers<unknown>();
+    const rpc = vi
+      .fn()
+      .mockReturnValueOnce(initial.promise)
+      .mockResolvedValueOnce(success ? { enabled: true } : { ok: false, error: "写入失败" });
+    controller = createMetreWebFlag({ doc: document, win: window, rpc, navigate: vi.fn() });
+    controller.attach();
+    const host = makeSettingsHost();
+    window.dispatchEvent(new CustomEvent("pinkie:settings-engines", { detail: { host } }));
+    const status = host.querySelector("[data-pk-metre-web-status]")!;
+    const buttons = [...host.querySelectorAll<HTMLButtonElement>("[data-pk-metre-web-action]")];
+    const pressed = () => buttons.map((b) => b.getAttribute("aria-pressed"));
+    expect(status.textContent).toBe("正在读取开关状态…");
+    expect(pressed()).toEqual(["false", "false"]);
+    host.querySelector<HTMLButtonElement>('[data-pk-metre-web-action="enable"]')!.click();
+    await vi.waitFor(() =>
+      expect(status.textContent).toBe(success ? METRE_WEB_FLAG_STATUS_ON : "写入失败"),
+    );
+    initial.resolve({ enabled: false });
+    await initial.promise;
+    expect(status.textContent).toBe(success ? METRE_WEB_FLAG_STATUS_ON : "写入失败");
+    expect(pressed()).toEqual(
+      buttons.map((b) => String((b.dataset.pkMetreWebAction === "enable") === success)),
+    );
   });
 });
