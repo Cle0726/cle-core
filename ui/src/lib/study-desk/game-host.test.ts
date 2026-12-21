@@ -18,6 +18,7 @@ it("registers native game views without a legacy global and releases late mounts
     expect(game?.registered()).toBe(true);
     expect(target).not.toHaveProperty("__pinkieStudyDesk");
     desk.reconcile();
+    expect(host.pane()?.state).toBe(desk.local?.());
     const mounted = Promise.withResolvers<{ unmount: () => void }>();
     const mount = vi.fn(() => mounted.promise);
     host.registerView("gamepractice", { title: "刷题", mount });
