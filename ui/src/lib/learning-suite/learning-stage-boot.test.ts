@@ -88,6 +88,19 @@ describe("installLearningStage", () => {
     history.replaceState(null, "", "/");
   });
 
+  it("registers note on the toolbar that owns the selection", () => {
+    page();
+    const legacy = { register: vi.fn() };
+    const inactive = { register: vi.fn(), isLegacyActive: () => true };
+    const { t } = target({
+      Pinkie: { selectionActions: inactive },
+      __pinkieSelectionActions: legacy,
+    });
+    bridges.push(installLearningStage(t as never));
+    expect(legacy.register).toHaveBeenCalledWith("note", expect.objectContaining({ order: 1 }));
+    expect(inactive.register).not.toHaveBeenCalled();
+  });
+
   it("publishes Pinkie.learning.stage / .notes without writing the legacy global", () => {
     page();
     const { t } = target();
@@ -276,6 +289,15 @@ describe("installLearningStage", () => {
     expect(
       (second.t.Pinkie as { learning: Record<string, unknown> }).learning.notes,
     ).toBeUndefined();
+  });
+
+  it("uses revision-based restoration and shared events without idle polling", () => {
+    const view = read("ui/src/lib/learning-suite/stage-view.ts");
+    expect(view).toContain("state.sessionKey !== sessionKey || state.revision");
+    expect(view).toContain("stage.replaceChildren()");
+    expect(view).toContain("doc.hidden");
+    expect(view).not.toMatch(/learning_notes|setInterval\(/);
+    expect(read("ui/src/lib/learning-suite/stage.ts")).toContain("CLEKK_LEARNING_BATCH_V1");
   });
 
   it("follows the K6 CSS rules and keeps only classes something still renders", () => {

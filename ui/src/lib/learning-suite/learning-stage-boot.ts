@@ -170,7 +170,18 @@ export function installLearningStage(
     deskChat: () => nativeGameHost(target)?.services?.chat ?? (legacy("deskChat") as never),
     library: () => (asObject(asObject(native("learning"))?.library) || legacy("library")) as never,
     inline: () => (asObject(asObject(native("learning"))?.inline) || legacy("inline")) as never,
-    selectionActions: () => (native("selectionActions") || legacy("selection")) as never,
+    selectionActions: () => {
+      // The native registry remains published but ignores registrations if the
+      // product toolbar was installed first.
+      const registry = native("selectionActions");
+      if (
+        !registry ||
+        (typeof registry.isLegacyActive === "function" && registry.isLegacyActive())
+      ) {
+        return legacy("selection") as never;
+      }
+      return registry as never;
+    },
   });
 
   const notes: LearningNotesApi = Object.freeze({ ...controller.notes });
