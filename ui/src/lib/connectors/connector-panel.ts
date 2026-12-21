@@ -5,6 +5,13 @@
  * 全部从 deps 注入，模块内部不读写任何 window 全局。
  */
 
+import {
+  buildCustomConnectorConfig,
+  deriveConnectorNameStem,
+  describeConnectorServerState,
+  resolveConnectorSaveName,
+} from "./index.ts";
+
 export type ConnectorRequestFn = (
   name: string,
   params?: Record<string, unknown>,
@@ -32,7 +39,6 @@ export const SETTINGS_CLASS_PREFIX = "pk-settings__";
 
 const PANEL_ID = "pinkie-connectors";
 const SLOW_REQUEST_MS = 70_000;
-const NAME_PATTERN = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
 
 type RecipeKind = "token" | "oauth" | "folder" | "custom";
 
@@ -175,47 +181,6 @@ function parseLogin(value: unknown): { authorized: boolean; url: string | undefi
 
 const recipeOf = (server: ServerEntry): Recipe =>
   RECIPES.find((r) => r.id === server.name.replace(/-\d+$/, "")) ?? CUSTOM_RECIPE;
-
-function nameStem(config: JsonRecord): string {
-  const url = asString(config.url);
-  if (url) {
-    try {
-      const host = new URL(url).hostname.split(".").slice(-2, -1)[0];
-      if (host) {
-        return host;
-      }
-    } catch {
-      // 地址解析不了就退回按命令起名。
-    }
-  }
-  const command = asString(config.command);
-  if (!command) {
-    return "";
-  }
-  return (
-    command
-      .replace(/\.(cmd|exe|bat)$/i, "")
-      .split(/[\\/]/)
-      .pop() ?? ""
-  );
-}
-
-function connectorName(recipe: Recipe, config: JsonRecord, typed: string): string {
-  if (typed) {
-    if (!NAME_PATTERN.test(typed)) {
-      throw new Error("名称请用 1–64 个字母、数字、短横线或下划线。");
-    }
-    return typed;
-  }
-  if (recipe.kind !== "custom") {
-    return recipe.id;
-  }
-  const base = (nameStem(config) || "service")
-    .toLowerCase()
-    .replace(/[^a-z0-9_-]/g, "")
-    .slice(0, 40);
-  return base || "service";
-}
 
 /* ── 状态行 ── */
 
@@ -484,15 +449,6 @@ export function createConnectorPanel(deps: ConnectorPanelDeps): ConnectorPanelHa
     const recipeButtons = new Map<string, HTMLButtonElement>();
     const rows = new Map<string, HTMLElement>();
 
-    function uniqueName(base: string): string {
-      let name = base;
-      let i = 2;
-      while (servers.some((s) => s.name === name)) {
-        name = `${base}-${i++}`;
-      }
-      return name;
-    }
-
     function markSelected(id: string | null): void {
       for (const [recipeId, b] of recipeButtons) {
         b.classList.toggle("is-selected", recipeId === id);
@@ -644,66 +600,21 @@ export function createConnectorPanel(deps: ConnectorPanelDeps): ConnectorPanelHa
       const json = textArea(more, '{"command":"npx","args":["-y","…"]}', 4);
       sheet.append(more);
 
-      function readLocal(fieldsNow: NonNullable<typeof local>): JsonRecord {
-        const command = fieldsNow.command.value.trim();
-        if (!command) {
-          throw new Error("填一下启动命令。");
-        }
-        const argText = fieldsNow.args.value.trim();
-        const config: JsonRecord = { command, args: argText ? argText.split(/\s+/) : [] };
-        const pairs = fieldsNow.env.value
-          .split("\n")
-          .map((row) => row.trim())
-          .filter(Boolean)
-          .map((row): [string, string] => {
-            const i = row.indexOf("=");
-            if (i < 1) {
-              throw new Error("环境变量一行一个，写成 KEY=VALUE。");
-            }
-            return [row.slice(0, i).trim(), row.slice(i + 1).trim()];
-          });
-        if (pairs.length) {
-          config.env = Object.fromEntries(pairs);
-        }
-        return config;
-      }
-
-      function readRemote(fieldsNow: NonNullable<typeof remote>): JsonRecord {
-        const url = fieldsNow.url.value.trim();
-        if (!/^https?:\/\//.test(url)) {
-          throw new Error("填一下服务地址。");
-        }
-        const config: JsonRecord = { url, transport: "streamable-http" };
-        const auth = fieldsNow.auth.value.trim();
-        if (auth) {
-          config.headers = { Authorization: `Bearer ${auth}` };
-        }
-        return config;
-      }
-
       return {
         focusTarget: () => remote?.url ?? local?.command ?? null,
         readConfig: () => {
-          const raw = json.value.trim();
-          if (raw) {
-            let parsed: unknown;
-            try {
-              parsed = JSON.parse(raw);
-            } catch {
-              throw new Error("这段配置不是有效的 JSON。");
-            }
-            if (!isRecord(parsed)) {
-              throw new Error("这段配置不是有效的 JSON。");
-            }
-            return parsed;
+          const jsonText = json.value.trim();
+          if (!jsonText && local && !local.command.value.trim()) {
+            throw new Error("填一下启动命令。");
           }
-          if (local) {
-            return readLocal(local);
-          }
-          if (remote) {
-            return readRemote(remote);
-          }
-          throw new Error("填一下服务地址。");
+          return buildCustomConnectorConfig({
+            jsonText,
+            command: local?.command.value ?? "",
+            argsText: local?.args.value ?? "",
+            envText: local?.env.value ?? "",
+            url: remote?.url.value ?? "",
+            authToken: remote?.auth.value ?? "",
+          });
         },
         typedName: () => serverName?.value.trim() ?? "",
         clearSecrets: () => {
@@ -738,7 +649,11 @@ export function createConnectorPanel(deps: ConnectorPanelDeps): ConnectorPanelHa
           s,
           async () => {
             const config = form.readConfig(currentItem());
-            const name = uniqueName(connectorName(recipe, config, form.typedName()));
+            const name = resolveConnectorSaveName(
+              form.typedName(),
+              deriveConnectorNameStem(recipe, config),
+              servers,
+            );
             await request("pinkie.connectors.add", { name, config });
             form.clearSecrets();
             await load();
@@ -760,14 +675,17 @@ export function createConnectorPanel(deps: ConnectorPanelDeps): ConnectorPanelHa
     }
 
     function serverState(server: ServerEntry): [string, string] {
-      if (!server.enabled) {
-        return ["off", "已暂停"];
+      const badge = describeConnectorServerState(server, probed.get(server.name));
+      switch (badge.state) {
+        case "off":
+          return ["off", "已暂停"];
+        case "idle":
+          return ["idle", "还没测试"];
+        case "on":
+          return ["on", `能用 · ${badge.toolCount} 个功能`];
+        case "bad":
+          return ["bad", "连不上"];
       }
-      const probe = probed.get(server.name);
-      if (!probe) {
-        return ["idle", "还没测试"];
-      }
-      return probe.ok ? ["on", `能用 · ${probe.tools} 个功能`] : ["bad", "连不上"];
     }
 
     function loginButton(server: ServerEntry, row: HTMLElement): HTMLButtonElement {

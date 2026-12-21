@@ -148,3 +148,29 @@ describe("connector catalog at submit time", () => {
     expect(input.value).toBe(path);
   });
 });
+
+describe("custom connector panel", () => {
+  it("rejects non-object JSON before saving and keeps the form usable after correction", async () => {
+    const f = fixture();
+    f.lists[0].resolve(snapshot("current"));
+    await expect.poll(() => document.querySelectorAll("[data-name]").length).toBe(2);
+    document.querySelector<HTMLButtonElement>('button[data-id="custom"]')!.click();
+    const config = document.querySelector<HTMLTextAreaElement>(".pk-cap__more textarea")!;
+    for (const invalid of ["null", "[]", "1", "bad json"]) {
+      config.value = invalid;
+      f.submit();
+      await f.ready();
+      expect(f.add).not.toHaveBeenCalled();
+      expect(document.querySelector(".pk-cap__sheet .pk-cap__status")?.textContent).toContain(
+        "有效的 JSON",
+      );
+    }
+    config.value = JSON.stringify({ url: "https://tools.second.test/mcp" });
+    f.submit();
+    await f.ready();
+    expect(f.add).toHaveBeenCalledExactlyOnceWith({
+      name: "second-2",
+      config: { url: "https://tools.second.test/mcp" },
+    });
+  });
+});
