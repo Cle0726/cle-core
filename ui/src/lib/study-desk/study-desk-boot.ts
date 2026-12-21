@@ -29,7 +29,7 @@ import { createDeskKit } from "./desk-kit.ts";
  *   The legacy split rides on the same host, so yielding here also keeps ⌘J from
  *   being bound twice on `document`.
  */
-import { bindGameHost } from "./game-host.ts";
+import { bindGameHost, nativeGameHost } from "./game-host.ts";
 import { createDeskSplitController, type DeskSplitController } from "./split.ts";
 import {
   createStudyDeskController,
@@ -153,7 +153,6 @@ export function installStudyDesk(
     ...overrides,
   });
 
-  const releaseGameHost = bindGameHost(target, controller, doc);
   const deskSplit = createDeskSplitController({
     desk: () => controller,
     document: doc,
@@ -177,7 +176,35 @@ export function installStudyDesk(
     window: win,
   });
   chat = deskChat;
+  const releaseGameHost = bindGameHost(target, controller, doc, { conversation, chat: deskChat });
   const lesson = installLessonView(controller, { window: win });
+
+  const pinkie = target.Pinkie as { learning?: Record<string, unknown> } | undefined;
+  if (
+    pinkie &&
+    typeof pinkie === "object" &&
+    pinkie.learning === undefined &&
+    Object.isExtensible(pinkie)
+  ) {
+    pinkie.learning = {};
+  }
+  const namespace = pinkie?.learning;
+  const desk = {
+    ...nativeGameHost(target),
+    split: deskSplit,
+    chat: deskChat,
+    conversation,
+    lesson,
+    kit,
+  };
+  if (
+    namespace &&
+    typeof namespace === "object" &&
+    !("desk" in namespace) &&
+    Object.isExtensible(namespace)
+  ) {
+    namespace.desk = desk;
+  }
 
   let disposed = false;
   const teardown = (): void => {
@@ -186,6 +213,9 @@ export function installStudyDesk(
     }
     disposed = true;
     live.delete(target);
+    if (namespace?.desk === desk) {
+      delete namespace.desk;
+    }
     releaseGameHost();
     doc.removeEventListener("DOMContentLoaded", onReady);
     lesson.dispose();
