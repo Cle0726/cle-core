@@ -132,10 +132,14 @@ export function buildCustomConnectorConfig(
   const json = input.jsonText.trim();
   if (json) {
     try {
-      return JSON.parse(json) as Record<string, unknown>;
+      const parsed: unknown = JSON.parse(json);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        return parsed as Record<string, unknown>;
+      }
     } catch {
-      throw new Error("这段配置不是有效的 JSON。");
+      // Syntax errors and non-object payloads share the same form feedback.
     }
+    throw new Error("这段配置不是有效的 JSON。");
   }
   const command = input.command.trim();
   if (command) {
@@ -212,9 +216,10 @@ export function deriveConnectorNameStem(
   }
   let host: string;
   try {
-    host = config.url
-      ? (new URL(String(config.url)).hostname.split(".").slice(-2, -1)[0] ?? "")
-      : "";
+    host =
+      typeof config.url === "string" && config.url
+        ? (new URL(config.url).hostname.split(".").slice(-2, -1)[0] ?? "")
+        : "";
   } catch {
     host = "";
   }

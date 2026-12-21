@@ -68,7 +68,6 @@ const KNOWN_LEGACY_ORPHANS: readonly OrphanEntry[] = [
     "桶文件:汇总 bang/dock/history/live-voice/queue-steer/tray/web-gpt-collab",
     "无任何引用(桶文件/孤立)",
   ],
-  ["lib/connectors/index.ts", "laolao-capabilities.js", "无生产引用,仅 1 个测试引用"],
   ["lib/crew/index.ts", "laolao-crew.js", "无任何引用(桶文件/孤立)"],
   [
     "lib/desensitize/index.ts",
