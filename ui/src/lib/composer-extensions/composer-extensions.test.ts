@@ -7,6 +7,25 @@ import type { ChatPaneLike } from "./history.ts";
 import { cleanText, sentenceHighlights, speechVersion } from "./live-voice.ts";
 
 describe("dock layout", () => {
+  it("keeps Ultra and run status apart across wide, stacked and expanded layouts", () => {
+    const bar = { height: 34 },
+      dot = { ...bar, dot: true },
+      work = { height: 30 };
+    for (const [width, run] of [
+      [880, bar],
+      [390, dot],
+    ] as const) {
+      const result = layout(width, run, work);
+      expect(result).toMatchObject({ workOffset: 0, reserve: 46 });
+      expect(result.runWidth + result.workWidth + GAP).toBeLessThanOrEqual(width);
+    }
+    expect(layout(540, bar, work)).toMatchObject({ runWidth: 540, workOffset: 40, reserve: 82 });
+    const expanded = layout(390, { ...dot, extra: 88 }, { ...work, extra: 92 });
+    expect(expanded.workOffset).toBe(134);
+    expect(expanded.reserve).toBeGreaterThan(expanded.workOffset + 30 + 92);
+    expect(layout(390, null, work).reserve).toBe(42);
+    expect(layout(390, null, null).reserve).toBe(0);
+  });
   it("exposes the gap constant used between docked panes", () => {
     expect(GAP).toBe(6);
   });
