@@ -2,7 +2,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { GatewayBrowserClient } from "../../api/gateway.ts";
 import { marketResults, previewResult } from "./fixtures.ts";
-import { CommunityMarket } from "./market-page.ts";
+import type { CommunityMarket } from "./market-page.ts";
+import "./market-page.ts";
 
 const fixtureResults = [
   marketResults[0],
@@ -12,6 +13,10 @@ const fixtureResults = [
 async function mount(readPreview = Promise.resolve(previewResult)) {
   const request = vi.fn(async (method: string) => {
     switch (method) {
+      case "communityPlugins.status":
+        return { enabled: true };
+      case "communityPlugins.cancel":
+        return { cancelled: true };
       case "communityPlugins.market.search":
         return { results: fixtureResults };
       case "communityPlugins.preview":
@@ -20,7 +25,7 @@ async function mount(readPreview = Promise.resolve(previewResult)) {
         throw new Error("Only synthetic market reads are supported");
     }
   });
-  const element = new CommunityMarket();
+  const element = document.createElement("openclaw-community-market") as CommunityMarket;
   element.client = { request } as unknown as GatewayBrowserClient;
   document.body.append(element);
   await vi.waitFor(() =>
@@ -66,8 +71,10 @@ describe("Community Market detail focus", () => {
       await vi.waitFor(() => expect(document.activeElement).toBe(detailButton(element)));
       expect(back.isConnected).toBe(false);
       expect(request.mock.calls).toEqual([
+        ["communityPlugins.status", {}],
         ["communityPlugins.market.search", { query: "" }],
         ["communityPlugins.preview", { sourceSpec: "fixture:second" }],
+        ["communityPlugins.cancel", { token: "preview-token" }],
       ]);
     },
   );
