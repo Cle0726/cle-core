@@ -5,6 +5,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { NotesViewContext } from "../study-desk-views/notes.ts";
 import { buildMockTodayData, createStudyDeskController } from "./index.ts";
 
+// Shared Vitest workers may have imported the real desk before this file installs the spy.
+vi.hoisted(() => vi.resetModules());
+
 const notesSpy = vi.hoisted(() => ({
   mounted: 0,
   unmounted: 0,

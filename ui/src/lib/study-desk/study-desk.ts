@@ -748,7 +748,7 @@ export function createStudyDeskController(
       request,
       sessionKey: conversationKey,
       go: (id, opts) => goPane(pane, id, opts),
-      pane: { state: pane.state },
+      pane: { state: pane.state, builtin: { mountToday: (host) => mountTodayView(pane, host) } },
       motion,
       icon,
       sticker,

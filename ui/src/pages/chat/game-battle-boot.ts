@@ -17,6 +17,7 @@
  *   with the injection's own retry (every 150 ms, give up after 20 s), and `pinkie:game-open`
  *   hands the guard route to the open pane, as before. No DOM observer.
  */
+import { nativeGameHost } from "../../lib/study-desk/game-host.ts";
 import { createBattleMode, type BattleModeDeps } from "../../lib/study-game-modes/battle.ts";
 import type {
   StudyDeskHost,
@@ -86,7 +87,7 @@ export function installGameBattle(
   // Getters, so each use sees whatever the other study-desk pieces have published by then.
   const mode = create({
     get desk() {
-      return live<StudyDeskHost>(DESK);
+      return nativeGameHost(target) ?? live<StudyDeskHost>(DESK);
     },
     get game() {
       return live<StudyGameHost>(GAME);

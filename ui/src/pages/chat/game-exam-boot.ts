@@ -20,6 +20,7 @@
  * - The native N10 desk host (#532) publishes no global; once it owns the desk,
  *   it passes itself in through `options.desk` instead.
  */
+import { nativeGameHost } from "../../lib/study-desk/game-host.ts";
 import { createExamMode, type ExamModeDeps } from "../../lib/study-game-modes/exam.ts";
 import type {
   StudyDeskHost,
@@ -72,7 +73,7 @@ export function installGameExam(
     return null;
   }
   const live = <T>(key: string): T | null => (target[key] as T | undefined) ?? null;
-  const desk = options.desk ?? (() => live<StudyDeskHost>(DESK));
+  const desk = options.desk ?? (() => nativeGameHost(target) ?? live<StudyDeskHost>(DESK));
   const create = options.create ?? createExamMode;
   // Getters, so each use sees whatever the other study-desk pieces have published by then.
   const mode = create({

@@ -1,3 +1,10 @@
+import type { LearningLibraryApi } from "../learning-suite/library-view.ts";
+import type { LearningNotesApi } from "../learning-suite/stage-view.ts";
+import { syncNightMode } from "../night-mode-boot.ts";
+import { installLessonView } from "../study-desk-views/lesson-wire.ts";
+import { createDeskConversationController } from "./conversation.ts";
+import { createDeskChatController, type DeskChatController } from "./desk-chat.ts";
+import { createDeskKit } from "./desk-kit.ts";
 /**
  * N10 study-desk boot: mounts the native Study Desk host
  * (replaces super-pinkie `ui/injections/laolao-study-desk.js`).
@@ -22,13 +29,7 @@
  *   The legacy split rides on the same host, so yielding here also keeps ⌘J from
  *   being bound twice on `document`.
  */
-import type { LearningLibraryApi } from "../learning-suite/library-view.ts";
-import type { LearningNotesApi } from "../learning-suite/stage-view.ts";
-import { syncNightMode } from "../night-mode-boot.ts";
-import { installLessonView } from "../study-desk-views/lesson-wire.ts";
-import { createDeskConversationController } from "./conversation.ts";
-import { createDeskChatController, type DeskChatController } from "./desk-chat.ts";
-import { createDeskKit } from "./desk-kit.ts";
+import { bindGameHost } from "./game-host.ts";
 import { createDeskSplitController, type DeskSplitController } from "./split.ts";
 import {
   createStudyDeskController,
@@ -148,9 +149,11 @@ export function installStudyDesk(
     },
     document: doc,
     window: win,
+    hasGameLayer: () => Boolean(Reflect.get(target, "__pinkieGame")),
     ...overrides,
   });
 
+  const releaseGameHost = bindGameHost(target, controller, doc);
   const deskSplit = createDeskSplitController({
     desk: () => controller,
     document: doc,
@@ -183,6 +186,7 @@ export function installStudyDesk(
     }
     disposed = true;
     live.delete(target);
+    releaseGameHost();
     doc.removeEventListener("DOMContentLoaded", onReady);
     lesson.dispose();
     deskChat.destroy();

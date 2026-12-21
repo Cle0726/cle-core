@@ -517,7 +517,7 @@ export interface StudyDeskPane {
 export interface StudyDeskViewContext {
   local?: () => Record<string, unknown>;
   go?: (view: string) => void;
-  pane?: () => StudyDeskPane | null | undefined;
+  pane?: StudyDeskPane | (() => StudyDeskPane | null | undefined);
 }
 
 export interface StudyDeskViewDef {

@@ -26,6 +26,7 @@
  * - `pinkie:game-ready` is dispatched once the client exists, as the injection
  *   did when it loaded.
  */
+import { nativeGameHost } from "../../lib/study-desk/game-host.ts";
 import { createStudyGameHud } from "../../lib/study-game/hud.ts";
 import type {
   StudyGameClient,
@@ -132,7 +133,7 @@ export function installGameHud(
   }
   const create = options.create ?? createStudyGameHud;
   const live = <T>(name: string): T | null => (target[name] as T | undefined) ?? null;
-  const desk = () => live<StudyGameDeskBridge>("__pinkieStudyDesk");
+  const desk = () => nativeGameHost(target) ?? live<StudyGameDeskBridge>("__pinkieStudyDesk");
 
   let client: StudyGameClient | null = null;
   let bridge: GameHudBridge | null = null;

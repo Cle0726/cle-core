@@ -1,3 +1,4 @@
+import { nativeGameHost } from "../../lib/study-desk/game-host.ts";
 import type {
   StudyDeskHost,
   StudyGameFxHost,
@@ -80,7 +81,7 @@ export function installGameWorld(
     return null;
   }
   const live = <T>(key: string): T | null => (target[key] as T | undefined) ?? null;
-  const desk = options.desk ?? (() => live<StudyDeskHost>(DESK));
+  const desk = options.desk ?? (() => nativeGameHost(target) ?? live<StudyDeskHost>(DESK));
   const create = options.create ?? createWorldMode;
   // Getters, so each use sees whatever the other study-desk pieces have published by then.
   const mode = create({
