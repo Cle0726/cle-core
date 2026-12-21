@@ -74,23 +74,21 @@ export interface PracticeRuntimeLike {
 export interface PracticeLocalLike {
   practiceSet?: unknown;
   practiceParams?: Record<string, unknown>;
-  [key: string]: unknown;
 }
 
 export interface PracticeItemLike {
   itemId: string;
   qkind?: string;
   material?: string;
-  no?: string;
-  prompt: string;
-  options?: Record<string, string>;
+  no?: string | number;
+  prompt?: string;
+  options?: Record<string, string> | string[];
 }
 
 export interface PracticeAnswerRecord {
   given?: string;
   key?: string;
   why?: string;
-  [key: string]: unknown;
 }
 
 export interface PracticeSessionData {
@@ -98,18 +96,17 @@ export interface PracticeSessionData {
   updatedAt?: number;
   cursor?: number;
   audioTime?: number;
-  drafts?: Record<string, string>;
+  drafts?: Record<string, string | number>;
   crossed?: Record<string, string[]>;
   answered?: Record<string, PracticeAnswerRecord>;
   materials?: Record<string, string>;
   items: PracticeItemLike[];
-  [key: string]: unknown;
 }
 
 export interface PracticeSessionState {
-  drafts: Record<string, string>;
+  drafts: Record<string, string | number>;
   crossed: Record<string, string[]>;
-  write: (item: PracticeItemLike, value: string | null | undefined) => void;
+  write: (item: PracticeItemLike, value: string | number | null | undefined) => void;
   bind: (
     input: HTMLInputElement | HTMLTextAreaElement,
     item: PracticeItemLike,
@@ -160,7 +157,7 @@ export interface PracticeSessionOptions {
   doc?: Document;
   win?: Window;
   localStorage?: () => Storage | null;
-  sessionStorage?: () => Storage | null;
+  sessionStorage?: () => Pick<Storage, "getItem" | "removeItem"> | null;
   now?: () => number;
   getGame?: () => PracticeGameBridge | null | undefined;
   getDesk?: () => StudyDeskBridge | null | undefined;
@@ -535,23 +532,24 @@ export function createPracticeSession(options: PracticeSessionOptions = {}): Pra
     answered: Record<string, PracticeAnswerRecord>,
   ): PracticeSessionState {
     const { setId } = data;
-    let localCopy: {
+    type LocalCopy = {
       at?: number;
       cursor?: number;
       audioTime?: number;
-      drafts?: Record<string, string>;
+      drafts?: Record<string, string | number>;
       crossed?: Record<string, string[]>;
-    } | null = null;
+    };
+    let localCopy: LocalCopy | null = null;
     try {
       localCopy = JSON.parse(
         getLocalStorage()?.getItem(draftKey(setId)) || "null",
-      ) as typeof localCopy;
+      ) as LocalCopy | null;
     } catch {
       // Optional local cache.
     }
     const useLocal = Boolean(localCopy && (localCopy.at || 0) > (data.updatedAt || 0));
     const source = useLocal && localCopy ? localCopy : data;
-    const drafts: Record<string, string> = { ...source.drafts };
+    const drafts: Record<string, string | number> = { ...source.drafts };
     const crossed: Record<string, string[]> = { ...source.crossed };
     let cursor = source.cursor || 0;
     let audioTime = source.audioTime || 0;
@@ -634,7 +632,7 @@ export function createPracticeSession(options: PracticeSessionOptions = {}): Pra
       }, 450);
     }
 
-    function write(it: PracticeItemLike, value: string | null | undefined): void {
+    function write(it: PracticeItemLike, value: string | number | null | undefined): void {
       if (answered[it.itemId]) {
         return;
       }
@@ -808,11 +806,11 @@ export function createPracticeSession(options: PracticeSessionOptions = {}): Pra
     }
 
     let line: HTMLDivElement | undefined;
-    let lastNo: string | undefined;
+    let lastNo: string | number | undefined;
     for (const value of items) {
       if (!line || !value.no || value.no !== lastNo || line.children.length >= 3) {
         line = el("div", "pkq-term-row");
-        line.append(el("b", "", value.no || ""));
+        line.append(el("b", "", String(value.no ?? "")));
         sheet.append(line);
       }
       lastNo = value.no;
@@ -921,7 +919,9 @@ export function createPracticeSession(options: PracticeSessionOptions = {}): Pra
       const given = record.given;
       const givenLabel =
         (given !== undefined && entry.options && given in entry.options
-          ? entry.options[given]
+          ? Array.isArray(entry.options)
+            ? entry.options[Number(given)]
+            : entry.options[given]
           : given) ?? "—";
       line.append(
         el("b", "", entry.prompt),
