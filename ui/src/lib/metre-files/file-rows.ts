@@ -57,7 +57,6 @@ function buildRow(doc: Document, files: TouchedFile[]) {
   return row;
 }
 
-// The existing injection schedules paints, delegates clicks and owns R5②.
 // Resolve all three late-bound dependencies when used, in either boot order.
 export function installMetreFileRows(host: Host = globalThis as unknown as Host) {
   if (!host.document || (!host.Pinkie && !Object.isExtensible(host))) {
