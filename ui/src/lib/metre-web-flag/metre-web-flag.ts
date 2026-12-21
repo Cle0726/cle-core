@@ -4,14 +4,15 @@
  * (`.pinkie-user-settings__engines`).
  *
  * Ported 1:1 from super-pinkie `ui/injections/laolao-metre-web-flag.js`.
- * Default off; stays off when status cannot be read; navigates to `/metre/`
+ * Default off; shows unknown until confirmed; navigates to `/metre/`
  * only while in Metre mode (`data-laolao-mode="metre"`).
  */
 
+export const METRE_WEB_FLAG_STATUS_PENDING = "正在读取开关状态…";
 export const METRE_WEB_FLAG_STATUS_OFF = "当前为旧版界面（默认关闭）";
 export const METRE_WEB_FLAG_STATUS_ON = "新版 Metre 已开启（实验性）";
 export const METRE_WEB_FLAG_STATUS_BACK = "已回退到原版 Metre 界面";
-export const METRE_WEB_FLAG_STATUS_UNKNOWN = "无法读取开关状态，已保持默认关闭（旧版界面）";
+export const METRE_WEB_FLAG_STATUS_UNKNOWN = "无法读取开关状态，当前状态未确认";
 export const METRE_WEB_FLAG_ACTION_ERROR = "操作失败，请稍后重试";
 
 export interface SettingsEnginesKitLike {
@@ -129,12 +130,14 @@ export function createMetreWebFlag(options: MetreWebFlagOptions = {}): MetreWebF
     note.dataset.pkMetreWebStatus = "1";
     note.setAttribute("role", "status");
     note.setAttribute("aria-live", "polite");
-    note.textContent = METRE_WEB_FLAG_STATUS_OFF;
+    note.textContent = METRE_WEB_FLAG_STATUS_PENDING;
     host.append(note);
 
-    let enabled = false;
+    let enabled: boolean | null = null;
+    let writeConfirmed = false;
+    let writeError = "";
     let busy = false;
-    let currentMessage = METRE_WEB_FLAG_STATUS_OFF;
+    let currentMessage: string = METRE_WEB_FLAG_STATUS_PENDING;
 
     const setPressed = (button: HTMLButtonElement, pressed: boolean): void => {
       if (typeof kit.setPressed === "function") {
@@ -145,11 +148,11 @@ export function createMetreWebFlag(options: MetreWebFlagOptions = {}): MetreWebF
     };
 
     const paint = (): void => {
-      setPressed(enableBtn, enabled);
-      setPressed(rollbackBtn, !enabled);
+      setPressed(enableBtn, enabled === true);
+      setPressed(rollbackBtn, enabled === false);
       enableBtn.disabled = busy;
       rollbackBtn.disabled = busy;
-      note.textContent = currentMessage || METRE_WEB_FLAG_STATUS_OFF;
+      note.textContent = currentMessage;
     };
 
     const say = (text: string): void => {
@@ -157,8 +160,6 @@ export function createMetreWebFlag(options: MetreWebFlagOptions = {}): MetreWebF
       paint();
     };
 
-    setPressed(enableBtn, false);
-    setPressed(rollbackBtn, true);
     paint();
 
     async function syncStatus(): Promise<void> {
@@ -166,20 +167,20 @@ export function createMetreWebFlag(options: MetreWebFlagOptions = {}): MetreWebF
       try {
         result = await rpc("pinkie.metreWeb.status", {}, 8000);
       } catch {
-        say(METRE_WEB_FLAG_STATUS_UNKNOWN);
+        result = null;
+      }
+      // A late initial read cannot supersede a confirmed write.
+      if (writeConfirmed) return;
+      const typed =
+        result && typeof result === "object"
+          ? (result as { ok?: unknown; enabled?: unknown })
+          : null;
+      if (!typed || typeof typed.enabled !== "boolean" || typed.ok === false) {
+        say(writeError || METRE_WEB_FLAG_STATUS_UNKNOWN);
         return;
       }
-      if (!result || typeof result !== "object") {
-        say(METRE_WEB_FLAG_STATUS_UNKNOWN);
-        return;
-      }
-      const typed = result as { ok?: unknown; enabled?: unknown };
-      if (typeof typed.enabled !== "boolean" || typed.ok === false) {
-        say(METRE_WEB_FLAG_STATUS_UNKNOWN);
-        return;
-      }
-      enabled = typed.enabled === true;
-      say(enabled ? METRE_WEB_FLAG_STATUS_ON : METRE_WEB_FLAG_STATUS_OFF);
+      enabled = typed.enabled;
+      say(writeError || (enabled ? METRE_WEB_FLAG_STATUS_ON : METRE_WEB_FLAG_STATUS_OFF));
     }
 
     async function act(next: boolean): Promise<void> {
@@ -202,10 +203,12 @@ export function createMetreWebFlag(options: MetreWebFlagOptions = {}): MetreWebF
           ? (result as { ok?: unknown; enabled?: unknown })
           : null;
       if (caughtError || !typed || typed.ok === false || typed.enabled !== next) {
-        say(resolveErrorText(result, caughtError));
-        paint();
+        writeError = resolveErrorText(result, caughtError);
+        say(writeError);
         return;
       }
+      writeConfirmed = true;
+      writeError = "";
       enabled = next;
       if (next) {
         say(METRE_WEB_FLAG_STATUS_ON);
