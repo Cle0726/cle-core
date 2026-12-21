@@ -56,21 +56,10 @@ export interface MetreWebFlagController extends MetreWebFlagApi {
 }
 
 function resolveErrorText(result: unknown, error: unknown): string {
-  if (result && typeof result === "object") {
-    const errField = (result as { error?: unknown }).error;
-    if (typeof errField === "string" && errField) {
-      return errField;
-    }
-  }
-  if (error instanceof Error && error.message) {
-    return error.message;
-  }
-  if (error && typeof error === "object") {
-    const msg = (error as { message?: unknown }).message;
-    if (typeof msg === "string" && msg) {
-      return msg;
-    }
-  }
+  const reason = (result as { error?: unknown } | null)?.error;
+  if (typeof reason === "string" && reason) return reason;
+  const message = (error as { message?: unknown } | null)?.message;
+  if (typeof message === "string" && message) return message;
   return METRE_WEB_FLAG_ACTION_ERROR;
 }
 
@@ -137,7 +126,6 @@ export function createMetreWebFlag(options: MetreWebFlagOptions = {}): MetreWebF
     let writeConfirmed = false;
     let writeError = "";
     let busy = false;
-    let currentMessage: string = METRE_WEB_FLAG_STATUS_PENDING;
 
     const setPressed = (button: HTMLButtonElement, pressed: boolean): void => {
       if (typeof kit.setPressed === "function") {
@@ -147,17 +135,12 @@ export function createMetreWebFlag(options: MetreWebFlagOptions = {}): MetreWebF
       }
     };
 
-    const paint = (): void => {
+    const paint = (message?: string): void => {
       setPressed(enableBtn, enabled === true);
       setPressed(rollbackBtn, enabled === false);
       enableBtn.disabled = busy;
       rollbackBtn.disabled = busy;
-      note.textContent = currentMessage;
-    };
-
-    const say = (text: string): void => {
-      currentMessage = text;
-      paint();
+      if (message !== undefined) note.textContent = message;
     };
 
     paint();
@@ -176,11 +159,11 @@ export function createMetreWebFlag(options: MetreWebFlagOptions = {}): MetreWebF
           ? (result as { ok?: unknown; enabled?: unknown })
           : null;
       if (!typed || typeof typed.enabled !== "boolean" || typed.ok === false) {
-        say(writeError || METRE_WEB_FLAG_STATUS_UNKNOWN);
+        paint(writeError || METRE_WEB_FLAG_STATUS_UNKNOWN);
         return;
       }
       enabled = typed.enabled;
-      say(writeError || (enabled ? METRE_WEB_FLAG_STATUS_ON : METRE_WEB_FLAG_STATUS_OFF));
+      paint(writeError || (enabled ? METRE_WEB_FLAG_STATUS_ON : METRE_WEB_FLAG_STATUS_OFF));
     }
 
     async function act(next: boolean): Promise<void> {
@@ -204,25 +187,24 @@ export function createMetreWebFlag(options: MetreWebFlagOptions = {}): MetreWebF
           : null;
       if (caughtError || !typed || typed.ok === false || typed.enabled !== next) {
         writeError = resolveErrorText(result, caughtError);
-        say(writeError);
+        paint(writeError);
         return;
       }
       writeConfirmed = true;
       writeError = "";
       enabled = next;
       if (next) {
-        say(METRE_WEB_FLAG_STATUS_ON);
+        paint(METRE_WEB_FLAG_STATUS_ON);
         if (doc.documentElement?.getAttribute("data-laolao-mode") === "metre") {
           navigate("/metre/");
         }
       } else {
-        say(METRE_WEB_FLAG_STATUS_BACK);
+        paint(METRE_WEB_FLAG_STATUS_BACK);
         const pathname = String(getPathname() || "");
         if (pathname === "/metre" || pathname.startsWith("/metre/")) {
           navigate("/");
         }
       }
-      paint();
     }
 
     enableBtn.addEventListener("click", () => {
