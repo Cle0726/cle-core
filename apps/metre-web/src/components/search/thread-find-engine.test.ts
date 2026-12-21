@@ -173,6 +173,26 @@ describe("thread-find-engine", () => {
     expect(registry.has(METRE_FIND_CURRENT_HIGHLIGHT)).toBe(false);
   });
 
+  it("centers the hit inside a tall paragraph across timeline shadow roots", async () => {
+    const timeline = await mountTimeline([makeMessage(1, "开头 中段 结尾")]);
+    const scroll = timeline.shadowRoot!.querySelector<HTMLElement>(".scroll")!;
+    Object.defineProperties(scroll, {
+      clientHeight: { value: 200 },
+      scrollHeight: { value: 1200 },
+    });
+    scroll.style.overflowY = "auto";
+    scroll.getBoundingClientRect = () => new DOMRect(0, 50, 400, 200);
+    const scrollBy = vi.fn();
+    scroll.scrollBy = scrollBy;
+    for (const [word, top] of [["开头", -310], ["结尾", 590]] as const) {
+      const range = collectThreadRanges(timeline, word).ranges[0]!;
+      range.startContainer.parentElement!.getBoundingClientRect = () => new DOMRect(0, -320, 400, 950);
+      range.getBoundingClientRect = () => new DOMRect(0, top, 32, 20);
+      revealMatchRange(range);
+      expect(scrollBy).toHaveBeenLastCalledWith({ top: top + 10 - 150 });
+    }
+  });
+
   it("scrolls the matched element into center view via revealMatchRange", () => {
     const p = document.createElement("p");
     p.textContent = "滚动目标";

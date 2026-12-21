@@ -401,12 +401,37 @@ export function clearThreadHighlights(): void {
   support.registry.delete(METRE_FIND_CURRENT_HIGHLIGHT);
 }
 
-/** Scrolls the active match's host element to the vertical center of the viewport. */
+function findScrollParent(element: Element): Element | null {
+  let current: Element | null = element;
+  while (current) {
+    if (
+      current.clientHeight > 0 &&
+      current.scrollHeight > current.clientHeight &&
+      ["auto", "scroll"].includes(getComputedStyle(current).overflowY)
+    ) {
+      return current;
+    }
+    const root = current.getRootNode();
+    current = current.parentElement ?? (root instanceof ShadowRoot ? root.host : null);
+  }
+  return null;
+}
+
+/** Reveal the actual hit, even when its paragraph spans several screens. */
 export function revealMatchRange(range: Range | undefined): void {
   if (!range) {
     return;
   }
   const node = range.startContainer;
   const host = node.nodeType === 3 ? node.parentElement : (node as Element | null);
+  const hit = range.getBoundingClientRect?.();
+  if (host && hit && hit.height > 0) {
+    const scroll = findScrollParent(host);
+    if (scroll && scroll.scrollBy && host.getBoundingClientRect().height > scroll.clientHeight) {
+      const center = scroll.getBoundingClientRect().top + scroll.clientTop + scroll.clientHeight / 2;
+      scroll.scrollBy({ top: hit.top + hit.height / 2 - center });
+      return;
+    }
+  }
   host?.scrollIntoView?.({ block: "center", inline: "nearest" });
 }
