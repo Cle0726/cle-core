@@ -1,10 +1,50 @@
-// K6 R5① publishes the row API even if the outputs page is already owned.
-// Boot step 743: K6 Metre workbench 「本会话文件」 + 「文件 N」 status item
-// (window.Pinkie.metreOutputs); inert when a legacy injection owns it.
 import { installMetreFileRows } from "../lib/metre-files/file-rows.ts";
 import { installMetreOutputs } from "../lib/metre-outputs/metre-outputs-boot.ts";
+import {
+  isLegacyMetreFilesPresent,
+  whenDeferredScriptsRan,
+} from "../pages/chat/metre-files-controller.ts";
+
+type Registry = {
+  domWatch?: {
+    watch?(selector: string, callback: () => void, options: { immediate: boolean }): unknown;
+  };
+};
 
 export function install(): void {
   installMetreOutputs();
-  installMetreFileRows();
+  const rows = installMetreFileRows();
+  if (!rows || typeof window === "undefined") return;
+  whenDeferredScriptsRan(document, window, () => {
+    if (isLegacyMetreFilesPresent(window)) return;
+    const active = () => document.documentElement.getAttribute("data-laolao-mode") === "metre";
+    let frame: number | undefined;
+    const schedule = () => {
+      if (frame !== undefined) return;
+      frame = window.requestAnimationFrame(() => {
+        frame = undefined;
+        if (isLegacyMetreFilesPresent(window)) return;
+        if (active()) rows.paint();
+        else for (const row of document.querySelectorAll(".pk-mfile-row")) row.remove();
+      });
+    };
+    const registry = (window as unknown as { Pinkie?: Registry }).Pinkie;
+    registry?.domWatch?.watch?.(".chat-group.assistant", schedule, { immediate: true });
+    window.addEventListener("laolao:modechange", schedule);
+    window.addEventListener("pinkie:session-selected", schedule);
+    document.addEventListener("click", (event) => {
+      if (
+        event.button !== 0 ||
+        !(event.target instanceof Element) ||
+        !active() ||
+        isLegacyMetreFilesPresent(window)
+      )
+        return;
+      const chip = event.target.closest<HTMLElement>(".pk-mfile-chip");
+      if (!chip) return;
+      event.preventDefault();
+      void rows.openChip(chip);
+    });
+    schedule();
+  });
 }
