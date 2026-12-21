@@ -2,6 +2,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { restoreHistoryAfterEach } from "../../test-helpers/restore-history.ts";
 import {
   METRE_LOCK_KEY,
   installMetreLock,
@@ -53,6 +54,8 @@ function submit(value: string) {
     .querySelector(".laolao-metre-lock-dialog__form")
     ?.dispatchEvent(new Event("submit", { cancelable: true }));
 }
+
+restoreHistoryAfterEach();
 
 beforeEach(() => {
   vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {

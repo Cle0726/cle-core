@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { restoreHistoryAfterEach } from "../../test-helpers/restore-history.ts";
 import { installMetreEngine, LEGACY_SCRIPT_SELECTOR } from "./metre-engine-boot.ts";
 import { CLE_HOLD, createCleLine, type CleSpaceCtor } from "./metre-engine-cle.ts";
 import { createEngineMenu } from "./metre-engine-menu.ts";
@@ -69,6 +70,8 @@ function setup(view: EngineView, overrides: Record<string, unknown> = {}) {
   });
   return { stage, store, menu, rpc, calls, toast, schedule, navigateSession };
 }
+
+restoreHistoryAfterEach();
 
 beforeEach(() => {
   document.documentElement.setAttribute("data-laolao-mode", "metre");

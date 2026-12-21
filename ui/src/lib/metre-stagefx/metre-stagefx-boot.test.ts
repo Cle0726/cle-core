@@ -2,7 +2,7 @@
 
 // K6 metre-stagefx boot: window.PinkieMetreStage publishing and the four-moment
 // contract laolao-metre-home.js / laolao-metre-backdrop.js call, through the bridge.
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { installMetreStageFx } from "./metre-stagefx-boot.ts";
 
 const KEY = "PinkieMetreStage";
@@ -38,6 +38,10 @@ function withCanvas() {
     (callback: () => void) => setTimeout(callback, 16) as unknown as number,
   );
 }
+
+beforeEach(() => {
+  document.body.replaceChildren();
+});
 
 afterEach(() => {
   vi.restoreAllMocks();

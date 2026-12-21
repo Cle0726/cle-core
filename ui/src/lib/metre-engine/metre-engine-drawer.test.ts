@@ -2,6 +2,7 @@
 // K6 metre-engine (3/3): the changes drawer, moved from laolao-metre-engine.js
 // (loadDiff / paintDrawer and the aside in the stage markup).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { restoreHistoryAfterEach } from "../../test-helpers/restore-history.ts";
 import { installMetreEngine } from "./metre-engine-boot.ts";
 import { createEngineMenu } from "./metre-engine-menu.ts";
 import { createEngineStage } from "./metre-engine-stage.ts";
@@ -86,6 +87,8 @@ const chip = () => $(".pk-eng-stage .pk-eng-chip--changes")!;
 const drawer = () => $(".pk-eng-stage > aside.pk-eng-drawer")!;
 const diffBox = () => $(".pk-eng-drawer .pk-eng-diff")!;
 const drawerOpen = () => $(".pk-eng-stage")!.classList.contains("pk-eng-stage--drawer");
+
+restoreHistoryAfterEach();
 
 beforeEach(() => {
   document.documentElement.setAttribute("data-laolao-mode", "metre");
