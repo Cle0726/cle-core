@@ -211,10 +211,20 @@ describe("chat.send intercept", () => {
     const ready = await startEnabled();
     runReplies = [{ status: "confirm", command: "rm x", cwd: "F:/proj" }];
     const reply = vi.fn();
+    textarea().focus();
     const pending = ready.bridge.intercept("s1", sendRequest("!rm x"), reply);
     await flush();
     textarea().value = "";
+    expect(document.querySelector('[role="alertdialog"]')?.getAttribute("aria-modal")).toBe("true");
+    expect(document.activeElement?.textContent).toBe("算了");
+    for (const shiftKey of [true, false]) {
+      const tab = new KeyboardEvent("keydown", { key: "Tab", shiftKey, cancelable: true });
+      document.dispatchEvent(tab);
+      expect(tab.defaultPrevented).toBe(true);
+      expect(document.activeElement?.textContent).toBe(shiftKey ? "跑" : "算了");
+    }
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true }));
+    expect(document.activeElement).toBe(textarea());
 
     expect(await pending).toBe(true);
     await flush();

@@ -191,7 +191,9 @@ export function startComposerBang(target: ComposerBangTarget): ComposerBangBoot 
     new Promise((resolve) => {
       const mask = el("div", `laolao-modal-mask pinkie-tools-mask pinkie-art-confirm ${B}__mask`);
       const box = el("div", `laolao-modal pinkie-tools-modal ${B}__dialog`);
+      const opener = doc.activeElement;
       box.setAttribute("role", "alertdialog");
+      box.setAttribute("aria-modal", "true");
       box.setAttribute("aria-label", "跑这条命令？");
       box.append(
         el("h3", "laolao-modal__title", "跑这条命令？"),
@@ -203,20 +205,26 @@ export function startComposerBang(target: ComposerBangTarget): ComposerBangBoot 
           event.preventDefault();
           event.stopPropagation();
           done(false);
+        } else if (event.key === "Tab") {
+          event.preventDefault();
+          event.stopPropagation();
+          (doc.activeElement === cancel ? run : cancel).focus({ preventScroll: true });
         }
       };
       const done = (result: boolean) => {
         mask.remove();
         doc.removeEventListener("keydown", onKey, true);
+        if (opener instanceof HTMLElement && opener.isConnected)
+          opener.focus({ preventScroll: true });
         resolve(result);
       };
       doc.addEventListener("keydown", onKey, true);
       const cancel = button("算了", "laolao-modal__button", () => done(false));
       const buttons = el("div", "laolao-modal__buttons");
-      buttons.append(
-        cancel,
-        button("跑", "laolao-modal__button laolao-modal__button--primary", () => done(true)),
+      const run = button("跑", "laolao-modal__button laolao-modal__button--primary", () =>
+        done(true),
       );
+      buttons.append(cancel, run);
       box.append(buttons);
       mask.append(box);
       doc.body.append(mask);
