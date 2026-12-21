@@ -77,7 +77,10 @@ function buildService(overrides: Partial<CommunityPluginsService["manager"]> = {
     })),
     ...overrides,
   };
-  const host = { ensureLoaded: vi.fn(async () => ({ loaded: [record.id], failed: [] })) };
+  const host = {
+    ensureLoaded: vi.fn(async () => ({ loaded: [record.id], failed: [] })),
+    reload: vi.fn(async () => ({ loaded: [record.id], failed: [] })),
+  };
   return { manager, host } as unknown as CommunityPluginsService;
 }
 
@@ -330,5 +333,37 @@ describe("communityPlugins gateway methods", () => {
     const response = await call(handlers, "communityPlugins.setEnabled", { id: "x" });
     expect(response[0]).toBe(false);
     expect(service.manager.setEnabled).not.toHaveBeenCalled();
+  });
+});
+
+describe("communityPlugins host refresh", () => {
+  it.each([
+    ["communityPlugins.confirm", { token: "abc123", acceptedPermissions: [] }, "confirm"],
+    ["communityPlugins.setEnabled", { id: record.id, enabled: false }, "setEnabled"],
+    ["communityPlugins.remove", { id: record.id }, "remove"],
+    [
+      "communityPlugins.setAgentAccess",
+      { id: record.id, agentId: "metre", allowed: true },
+      "setAgentAccess",
+    ],
+  ] as const)("awaits reload after successful %s", async (method, params, mutate) => {
+    const service = buildService();
+    const result = await call(createCommunityPluginsHandlers(service), method, params);
+    expect(result[0]).toBe(true);
+    expect(service.host.reload).toHaveBeenCalledTimes(1);
+    expect(service.manager[mutate]).toHaveBeenCalledBefore(vi.mocked(service.host.reload));
+  });
+
+  it("does not load plugins when listing installed records while disabled", async () => {
+    const service = buildService();
+    const result = await call(
+      createCommunityPluginsHandlers(service),
+      "communityPlugins.list",
+      {},
+      { getRuntimeConfig: () => ({ communityPlugins: { enabled: false } }) },
+    );
+    expect(result[0]).toBe(true);
+    expect(service.manager.list).toHaveBeenCalledTimes(1);
+    expect(service.host.ensureLoaded).not.toHaveBeenCalled();
   });
 });

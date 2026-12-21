@@ -43,7 +43,7 @@ type ManagerService = Pick<
   | "setAgentAccess"
   | "searchMarket"
 >;
-type HostService = Pick<CommunityPluginHost, "ensureLoaded">;
+type HostService = Pick<CommunityPluginHost, "ensureLoaded" | "reload">;
 
 export type CommunityPluginsService = {
   manager: ManagerService;
@@ -223,6 +223,7 @@ export function createCommunityPluginsHandlers(
       }
       try {
         const record = await service.manager.confirm(params.token, { acceptedPermissions });
+        await service.host.reload();
         respond(true, toInstalledPlugin(record), undefined);
       } catch (error) {
         respondDomainError(respond, error);
@@ -239,7 +240,7 @@ export function createCommunityPluginsHandlers(
         respondDomainError(respond, error);
       }
     },
-    "communityPlugins.list": async ({ params, respond }) => {
+    "communityPlugins.list": async ({ params, respond, context }) => {
       if (!validateCommunityPluginsListParams(params)) {
         invalidParams(respond);
         return;
@@ -247,7 +248,9 @@ export function createCommunityPluginsHandlers(
       try {
         const [records, report] = await Promise.all([
           service.manager.list(),
-          service.host.ensureLoaded(),
+          context.getRuntimeConfig().communityPlugins?.enabled === true
+            ? service.host.ensureLoaded()
+            : { loaded: [], failed: [] },
         ]);
         respond(
           true,
@@ -267,6 +270,7 @@ export function createCommunityPluginsHandlers(
       }
       try {
         await service.manager.setEnabled(params.id, params.enabled);
+        await service.host.reload();
         respond(true, { id: params.id, enabled: params.enabled }, undefined);
       } catch (error) {
         respondDomainError(respond, error);
@@ -278,7 +282,11 @@ export function createCommunityPluginsHandlers(
         return;
       }
       try {
-        respond(true, { removed: await service.manager.remove(params.id) }, undefined);
+        const removed = await service.manager.remove(params.id);
+        if (removed) {
+          await service.host.reload();
+        }
+        respond(true, { removed }, undefined);
       } catch (error) {
         respondDomainError(respond, error);
       }
@@ -290,6 +298,7 @@ export function createCommunityPluginsHandlers(
       }
       try {
         await service.manager.setAgentAccess(params.id, params.agentId, params.allowed);
+        await service.host.reload();
         respond(
           true,
           { id: params.id, agentId: params.agentId, allowed: params.allowed },
