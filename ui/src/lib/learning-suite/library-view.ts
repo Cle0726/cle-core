@@ -889,7 +889,7 @@ export function createLearningLibrary(deps: LearningLibraryDeps): LearningLibrar
     state.pdfTask = null;
     state.pdf = null;
   }
-  async function go(location: number, quote = "", scroll = 0): Promise<void> {
+  async function go(location: number, quote = "", scroll: number | null = 0): Promise<void> {
     if (
       !state.book ||
       !Number.isInteger(location) ||
@@ -933,7 +933,10 @@ export function createLearningLibrary(deps: LearningLibraryDeps): LearningLibrar
     (controls[0] as HTMLButtonElement).disabled = location <= 1;
     (controls[2] as HTMLButtonElement).disabled = location >= book.locations;
     const body = reader.querySelector(".pinkie-reader__body") as HTMLElement;
-    const content = reader.querySelector(".pinkie-reader__content") as HTMLElement;
+    const current = reader.querySelector(".pinkie-reader__content") as HTMLElement;
+    // Keep the scrollable page mounted while a zoom redraw is in flight.
+    // A pending progress save must still see the reader's actual position.
+    const content = scroll === null ? (current.cloneNode(false) as HTMLElement) : current;
     content.replaceChildren();
     content.style.fontSize = `${16 * state.zoom}px`;
     (reader.querySelector(".pinkie-reader__zoom") as HTMLElement).textContent =
@@ -1005,9 +1008,13 @@ export function createLearningLibrary(deps: LearningLibraryDeps): LearningLibrar
     if (ticket !== state.renderTicket) {
       return;
     }
-    body.scrollTop = scroll * Math.max(0, body.scrollHeight - body.clientHeight);
-    if (quote) {
-      highlight(quote);
+    const reflow = scroll === null;
+    if (scroll === null) {
+      scroll = body.scrollTop / Math.max(1, body.scrollHeight - body.clientHeight);
+      current.replaceWith(content);
+    }
+    if (!quote || !highlight(quote) || reflow) {
+      body.scrollTop = scroll * Math.max(0, body.scrollHeight - body.clientHeight);
     }
     await flushProgress();
     win.dispatchEvent(
@@ -1094,7 +1101,7 @@ export function createLearningLibrary(deps: LearningLibraryDeps): LearningLibrar
   }
   async function zoom(delta: number): Promise<void> {
     state.zoom = Math.max(0.6, Math.min(2, Math.round((state.zoom + delta) * 10) / 10));
-    await go(state.location, state.quote);
+    await go(state.location, state.quote, null);
   }
   function scheduleProgress(): void {
     deps.clearTimeout(state.progressTimer);
