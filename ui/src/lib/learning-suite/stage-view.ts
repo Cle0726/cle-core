@@ -72,7 +72,7 @@ type Step = {
   topic?: string;
   label?: string;
 };
-type Selected = { text: string; assistant?: unknown; library?: unknown; desk?: boolean };
+type Selected = { text: string; assistant?: Element | null; library?: unknown; desk?: boolean };
 type Draft = {
   answer: unknown;
   confidence: number | null;

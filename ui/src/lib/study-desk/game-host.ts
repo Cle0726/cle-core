@@ -1,3 +1,5 @@
+import type { DeskConversationController } from "./conversation.ts";
+import type { DeskChatController } from "./desk-chat.ts";
 import type { StudyDeskController } from "./study-desk.ts";
 import type { StudyDeskViewContext, StudyDeskViewHandle } from "./types.ts";
 
@@ -16,9 +18,12 @@ type GameView = {
 
 const hosts = new WeakMap<object, ReturnType<typeof createHost>>();
 
-function createHost(controller: StudyDeskController, doc: Document) {
+type Services = { conversation: DeskConversationController; chat: DeskChatController };
+
+function createHost(controller: StudyDeskController, doc: Document, services?: Services) {
   return {
     ...controller,
+    services,
     icon: (name: string, opts?: { size?: string }) => controller.icon?.(name, opts) ?? "",
     go: adaptGo(controller.go),
     pane: () => controller.pages().find((page) => page.focused) ?? null,
@@ -73,8 +78,13 @@ function createHost(controller: StudyDeskController, doc: Document) {
   };
 }
 
-export function bindGameHost(target: object, controller: StudyDeskController, doc: Document) {
-  const host = createHost(controller, doc);
+export function bindGameHost(
+  target: object,
+  controller: StudyDeskController,
+  doc: Document,
+  services?: Services,
+) {
+  const host = createHost(controller, doc, services);
   hosts.set(target, host);
   return () => {
     if (hosts.get(target) === host) {

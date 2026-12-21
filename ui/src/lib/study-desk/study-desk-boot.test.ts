@@ -203,6 +203,19 @@ describe("installStudyDesk", () => {
     expect(controller.destroy).toHaveBeenCalledTimes(1);
   });
 
+  it("releases the desk from the existing learning namespace without overwriting a successor", () => {
+    const learning: Record<string, unknown> = {};
+    const target = Object.assign(makeTarget(), { Pinkie: { learning } });
+    const boot = install(target)!;
+    expect(learning.desk).toMatchObject({ split: boot.split, chat: boot.chat });
+    boot.dispose();
+    expect(learning).not.toHaveProperty("desk");
+    const next = install(target)!;
+    learning.desk = "successor";
+    next.dispose();
+    expect(learning.desk).toBe("successor");
+  });
+
   it("publishes no window globals", () => {
     const target = makeTarget() as Record<string, unknown>;
     const before = Object.keys(target).toSorted();

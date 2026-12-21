@@ -26,6 +26,7 @@
  * `notes` object is not a takeover (`legacyOwns`).
  * Page styles live in `styles/learning-stage.css` (imported from styles.css).
  */
+import { nativeGameHost } from "../study-desk/game-host.ts";
 import { createLearningStage, type LearningNotesApi, type StageRemote } from "./stage-view.ts";
 
 type AnyRecord = Record<string, unknown>;
@@ -140,10 +141,22 @@ export function installLearningStage(
           >)
         : null;
     },
-    studyDesk: () => legacy("studyDesk") as never,
+    studyDesk: () => {
+      const desk = nativeGameHost(target);
+      if (!desk) {
+        return legacy("studyDesk") as never;
+      }
+      return {
+        go: desk.go,
+        sticker: desk.sticker,
+        icon: (name, opts) =>
+          desk.icon(name, typeof opts === "object" && opts ? { ...opts } : undefined) || null,
+      };
+    },
     deskReward: () => legacy("reward") as never,
-    studyConversation: () => legacy("conversation") as never,
-    deskChat: () => legacy("deskChat") as never,
+    studyConversation: () =>
+      nativeGameHost(target)?.services?.conversation ?? (legacy("conversation") as never),
+    deskChat: () => nativeGameHost(target)?.services?.chat ?? (legacy("deskChat") as never),
     library: () => (asObject(asObject(native("learning"))?.library) || legacy("library")) as never,
     inline: () => (asObject(asObject(native("learning"))?.inline) || legacy("inline")) as never,
     selectionActions: () => (native("selectionActions") || legacy("selection")) as never,

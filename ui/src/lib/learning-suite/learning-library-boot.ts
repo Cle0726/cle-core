@@ -27,6 +27,7 @@
  * until laolao-theme.css is migrated (coordinator ruling (a), see the PR body).
  * The namespace slot is writable so a legacy script loaded later can still assign it.
  */
+import { nativeGameHost } from "../study-desk/game-host.ts";
 import { createLearningLibrary, type LearningLibraryApi } from "./library-view.ts";
 
 type AnyRecord = Record<string, unknown>;
@@ -105,7 +106,7 @@ export function installLearningLibrary(
       const request = asObject(target[SIDEBAR_KEY])?.gwRequest;
       return typeof request === "function" ? (request as Request) : undefined;
     },
-    studyDesk: () => asObject(target[STUDY_DESK_KEY]) || undefined,
+    studyDesk: () => asObject(nativeGameHost(target) ?? target[STUDY_DESK_KEY]) || undefined,
     asset: (path) => {
       const hook = target[ASSET_KEY];
       return typeof hook === "function" ? String((hook as (p: string) => unknown)(path)) : path;

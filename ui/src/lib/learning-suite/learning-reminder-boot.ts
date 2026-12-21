@@ -23,6 +23,7 @@
  * (laolao-quiet activates it after this module) the controller yields to it.
  * Page styles live in `styles/learning-reminder.css` (imported from styles.css).
  */
+import { nativeGameHost } from "../study-desk/game-host.ts";
 import {
   createLearningReminderController,
   type LearningReminderExam,
@@ -78,7 +79,7 @@ function* sessionKeyCandidates(target: AnyRecord, doc: Document): Generator<unkn
       // Not a URL: skip this source.
     }
   }
-  const desk = asObject(target[DESK_KEY]);
+  const desk = asObject(nativeGameHost(target) ?? target[DESK_KEY]);
   if (typeof desk?.sessionKey === "function") {
     yield (desk.sessionKey as () => unknown).call(desk);
   }
@@ -131,7 +132,7 @@ export function installLearningReminder(
     return "";
   };
   const request: Request = (method, params, timeoutMs) => {
-    const desk = asObject(target[DESK_KEY]);
+    const desk = asObject(nativeGameHost(target) ?? target[DESK_KEY]);
     const sidebar = asObject(target[SIDEBAR_KEY]);
     const owner = desk?.request ? desk : sidebar;
     const fn = desk?.request || sidebar?.gwRequest;
