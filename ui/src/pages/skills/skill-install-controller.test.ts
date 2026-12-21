@@ -54,12 +54,12 @@ describe("createSkillInstallController", () => {
     expect(snapshot.busy).toBe(false);
   });
 
-  it("reports no skills as an error and hides the install button", async () => {
+  it("reports no skills or MCP services as an error and hides the install button", async () => {
     const h = harness();
     h.request.mockResolvedValueOnce({ token: "t2", files: [], skills: [] });
     await h.controller.preview();
     expect(h.controller.getSnapshot().status).toEqual({
-      text: "这个仓库里没有找到技能。",
+      text: "这个仓库里没有找到技能或 MCP 服务。",
       state: "error",
     });
     expect(h.controller.getSnapshot().canConfirm).toBe(false);
