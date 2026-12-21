@@ -61,7 +61,10 @@ type InstalledResult = {
 };
 type Requester = Pick<GatewayBrowserClient, "request">;
 export function communityPluginClient(client: Requester) {
+  const cancel = (token: string) =>
+    client.request<{ cancelled: boolean }>("communityPlugins.cancel", { token });
   return {
+    status: () => client.request<{ enabled: boolean }>("communityPlugins.status", {}),
     search: async (query: string) => {
       const { results } = await client.request<{ results: MarketResult[] }>(
         "communityPlugins.market.search",
@@ -88,6 +91,11 @@ export function communityPluginClient(client: Requester) {
         sourceSpec: plugin.source,
       });
       if (!Array.isArray(p.tools)) {
+        if (p.token) {
+          void Promise.resolve()
+            .then(() => cancel(p.token))
+            .catch(() => {});
+        }
         throw new Error("Preview tool list unavailable");
       }
       return {
@@ -106,8 +114,7 @@ export function communityPluginClient(client: Requester) {
     },
     confirm: (token: string, acceptedPermissions: string[]) =>
       client.request<{ id: string }>("communityPlugins.confirm", { token, acceptedPermissions }),
-    cancel: (token: string) =>
-      client.request<{ cancelled: boolean }>("communityPlugins.cancel", { token }),
+    cancel,
     list: async () => {
       const { plugins } = await client.request<{ plugins: InstalledResult[] }>(
         "communityPlugins.list",
