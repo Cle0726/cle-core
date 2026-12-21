@@ -8,6 +8,7 @@ import {
   CommunityPluginHost,
   CommunityPluginManager,
 } from "../../packages/dsh-compat/src/index.js";
+import { getRuntimeConfig } from "../config/config.js";
 import { resolveStateDir } from "../config/paths.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 
@@ -26,4 +27,14 @@ export const communityPluginManager = new CommunityPluginManager({
   rootDir: communityPluginsRoot(),
 });
 
-export const communityPluginHost = new CommunityPluginHost(communityPluginManager, hostLogger);
+export const communityPluginHost = new CommunityPluginHost(
+  communityPluginManager,
+  hostLogger,
+  () => {
+    try {
+      return getRuntimeConfig().communityPlugins ?? { enabled: false };
+    } catch {
+      return { enabled: false };
+    }
+  },
+);
