@@ -164,6 +164,8 @@ interface NotesBinding {
 }
 
 export interface StudyDeskControllerOptions {
+  mountInline?: (card: unknown, host: HTMLElement) => void;
+
   lessonFor?: (context: StudyDeskViewContext) => LessonController;
   gwRequest?: StudyDeskRequestFn;
   getSessionKey?: () => string;
@@ -178,6 +180,7 @@ export interface StudyDeskControllerOptions {
   onRevealOrigin?: (origin: Record<string, unknown> | undefined) => void;
   onApplyNightTheme?: () => void;
   onMountLearningInline?: (payload: unknown, slot: HTMLElement) => void;
+  onCloseDeskReader?: (host: HTMLElement) => void;
   onMountLibraryShelf?: () => Promise<void> | void;
   onStartDrill?: HandbookControllerDeps["startDrill"];
   onOpenLessonPoint?: HandbookControllerDeps["openLessonPoint"];
@@ -1078,6 +1081,187 @@ export function createStudyDeskController(
     host.append(top);
   }
 
+  function mountOtherStage(pane: StudyDeskPaneRecord, host: HTMLElement) {
+    function emptyState(title: string, detail: string, actions: HTMLElement[]) {
+      const box = el("div", "stage-empty");
+      box.append(el("h3", "", title), el("p", "", detail), ...actions);
+      return box;
+    }
+    async function rateCard(rating: string) {
+      const local = pane.state,
+        flash = local.flash;
+      if (!flash || !flash.flipped || flash.pending) return;
+      const note = flash.notes[flash.index];
+      if (!note) return;
+      flash.pending = true;
+      try {
+        await request(
+          note.recallId ? "pinkie.learning.notes.recall.review" : "pinkie.learning.notes.review",
+          {
+            sessionKey: "agent:learning:notes-library",
+            id: note.id,
+            recallId: note.recallId,
+            rating,
+          },
+        );
+        flash.index++;
+        flash.flipped = false;
+        flash.pending = false;
+        if (pane.state === local && pane.view === "stage" && local.stageMode === "flashcard")
+          renderPane(pane, "stage");
+      } catch (error) {
+        flash.pending = false;
+        notice(error instanceof Error ? error.message : String(error));
+      }
+    }
+    function flipCard() {
+      const flash = pane.state.flash;
+      if (!flash || flash.pending) return;
+      flash.flipped = !flash.flipped;
+      renderPane(pane, "stage");
+    }
+    let inlineRevision = 0;
+    async function loadInline(kind: string, visual: Record<string, unknown>) {
+      const local = pane.state,
+        mode = local.stageMode!,
+        key = state.key;
+      const slot = host.querySelector<HTMLElement>(".desk-inline-slot");
+      if (!slot) return;
+      const revision = ++inlineRevision;
+      slot.textContent = "正在准备…";
+      try {
+        const data = await request("pinkie.learning.practice.open", { kind, visual });
+        if (
+          revision !== inlineRevision ||
+          !slot.isConnected ||
+          state.key !== key ||
+          pane.state.stageMode !== mode
+        )
+          return;
+        local.inline ||= {};
+        local.inline[mode] = data.inline;
+        slot.replaceChildren();
+        if (!options.mountInline) throw Error("互动卡片组件正在连接，请稍后重试");
+        options.mountInline(data.inline, slot);
+      } catch (error) {
+        if (slot.isConnected && revision === inlineRevision) {
+          slot.textContent = error instanceof Error ? error.message : String(error);
+          slot.append(button("重试", () => void loadInline(kind, visual), "link"));
+        }
+      }
+    }
+
+    const local = pane.state,
+      mode = local.stageMode!;
+    mountStageHeader(pane, host);
+    const body = el("div", "other-stage");
+    host.append(body);
+    if (mode === "flashcard") {
+      const render = () => {
+        if (!host.isConnected) return;
+        const flash = local.flash,
+          note = flash?.notes[flash.index] as Record<string, string> | undefined;
+        body.replaceChildren();
+        if (!flash || !note) {
+          body.append(
+            emptyState(
+              flash?.notes.length ? "这一轮复习完成。" : "今天没有到期闪卡。",
+              flash?.notes.length ? "这些卡片会按记忆曲线再回来。" : "到期的卡片会自动出现在这里。",
+              [button("回到今日", () => goPane(pane, "today"), "link")],
+            ),
+          );
+          return;
+        }
+        body.append(el("div", "q-meta", `闪卡 ${flash.index + 1} / ${flash.notes.length}`));
+        const card = button("", flipCard, "flashcard" + (flash.flipped ? " flipped" : ""));
+        card.setAttribute("aria-label", flash.flipped ? "查看闪卡正面" : "翻开闪卡");
+        if (flash.flipped) {
+          card.append(
+            el("p", "", note.recallAnswer || note.meaning || note.content || ""),
+            el("small", "", note.example || note.note || ""),
+          );
+        } else {
+          card.append(
+            el(
+              "h2",
+              "",
+              note.recallQuestion ||
+                (note.cue && /[?？]|什么|怎么|如何|哪/.test(note.cue)
+                  ? note.cue
+                  : "请回忆这条笔记的关键知识点。"),
+            ),
+            el("p", "", "先在心里回忆，再按空格翻面。"),
+          );
+        }
+        body.append(card);
+        if (flash.flipped) {
+          body.append(el("p", "hint", "对照原笔记自评"));
+          const grades = el("div", "flash-grades");
+          for (const [i, [rating, label]] of [
+            ["forgot", "忘了"],
+            ["fuzzy", "模糊"],
+            ["remembered", "记得"],
+          ].entries()) {
+            const b = button(`${i + 1} · ${label}`, () => void rateCard(rating), "confirm");
+            b.disabled = Boolean(flash.pending);
+            grades.append(b);
+          }
+          body.append(grades);
+        }
+      };
+      if (local.flash) {
+        render();
+        return;
+      }
+      body.textContent = "正在读取闪卡…";
+      request<{ notes?: Record<string, string>[] }>("pinkie.learning.notes.recall.queue", {
+        sessionKey: "agent:learning:notes-library",
+        limit: 10,
+      })
+        .then((data) => {
+          if (!body.isConnected) return;
+          local.flash = { notes: data.notes || [], index: 0, flipped: false };
+          render();
+        })
+        .catch((error) => {
+          if (body.isConnected) {
+            body.textContent = error.message;
+            body.append(button("重试", () => renderPane(pane, "stage"), "link"));
+          }
+        });
+      return;
+    }
+    const tabs = el("div", "inline-tabs");
+    if (mode === "experiment") {
+      for (const [label, kind, visual] of [
+        ["RC 暂态", "concept_lab", { concept: "rc_transient" }],
+        ["指针内存", "memory_lab", {}],
+        ["C 语言", "c_program", {}],
+        ["电路", "circuit_lab", {}],
+        ["网络", "network_lab", {}],
+        ["数学", "math_check", {}],
+      ] as const)
+        tabs.append(button(label, () => void loadInline(kind, visual), "link"));
+    } else {
+      for (const [paper, label] of [
+        ["pro", "专业综合"],
+        ["c", "C 语言"],
+        ["ee", "电工电子"],
+        ["net", "网络"],
+        ["math", "高数"],
+        ["en", "英语"],
+      ])
+        tabs.append(button(label, () => void loadInline("mock_exam", { bank: { paper } }), "link"));
+    }
+    const slot = el("div", "desk-inline-slot");
+    body.append(tabs, slot);
+    if (local.inline?.[mode] && options.mountInline) options.mountInline(local.inline[mode], slot);
+    else
+      void loadInline(
+        mode === "mock" ? "mock_exam" : "concept_lab",
+        mode === "mock" ? { bank: { paper: "pro" } } : { concept: "rc_transient" },
+      );
+  }
   function mountStageView(pane: StudyDeskPaneRecord, host: HTMLElement): void {
     host.classList.add("stage");
     const customMode = pane.state.stageMode ? stageModes.get(pane.state.stageMode) : undefined;
@@ -1086,11 +1270,15 @@ export function createStudyDeskController(
       customMode.mount(host, buildViewContext(pane));
       return;
     }
+    if (["flashcard", "experiment", "mock"].includes(pane.state.stageMode ?? ""))
+      return mountOtherStage(pane, host);
     const stage = pane.state.stage;
     if (!stage) {
       mountStageHeader(pane, host);
       const startBtn = button("开始练习", () => void startSetForPane(pane), "confirm");
-      host.append(el("div", "stage-empty", "先从一小组开始。"), startBtn);
+      const empty = el("div", "stage-empty", "先从一小组开始。");
+      empty.append(startBtn);
+      host.append(empty);
       return;
     }
     mountStageHeader(pane, host, stage);
@@ -1127,7 +1315,27 @@ export function createStudyDeskController(
       });
     }
     speak(`这组有 ${stage.set.questions.length} 道题。`, "先把已知条件写在草稿上～");
-    side.append(figure, note);
+    const more = el("div", "more");
+    for (const label of ["换个说法讲", "画执行过程"]) {
+      more.append(
+        button(label, () => {
+          const result = stage.results[stage.index];
+          const choices = (q.o ?? [])
+            .map(
+              (o, i) =>
+                `${q.optionIds?.[i] ?? resolveOptionId(o, i)}. ${typeof o === "object" ? (o.label ?? o.text) : o}`,
+            )
+            .join("\n");
+          const status = result
+            ? `我选了：${stage.selected.join("、") || stage.blank || ""}\n核对结果：${result.correct ? "答对" : "待复测"}\n解析：${result.explanation || ""}`
+            : "我还没提交答案，请先引导，不要直接给答案。";
+          void askBiqi(
+            `${label}。请结合这道题讲给我听。\n\n正在学习：${stage.set.title}\n题目：${q.q}\n${choices}\n${status}\n\n我可以点左侧「学习台」回到原题。`,
+          ).catch((error) => notice(error.message));
+        }),
+      );
+    }
+    side.append(figure, note, more);
     host.append(questionColumn, side);
     const text = el("div", "q-text");
     stem.split("\n").forEach((line, index) => {
@@ -1329,7 +1537,11 @@ export function createStudyDeskController(
 
   /** Built-in mock / experiment only take the heavy slot once a stage mode actually mounts them. */
   function isHeavyStageMode(mode: string | undefined): boolean {
-    return Boolean(mode && ["mock", "experiment"].includes(mode) && stageModes.has(mode));
+    return Boolean(
+      mode &&
+      ["mock", "experiment"].includes(mode) &&
+      (stageModes.has(mode) || options.mountInline),
+    );
   }
 
   function isHeavy(pane: StudyDeskPaneRecord, mode = pane.state.stageMode): boolean {
@@ -1849,6 +2061,27 @@ export function createStudyDeskController(
         return;
       }
     }
+    if (
+      pane.view === "stage" &&
+      pane.state.stageMode === "flashcard" &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      !event.altKey
+    ) {
+      const action =
+        event.key === " " && !target?.closest?.("button")
+          ? pane.body?.querySelector<HTMLButtonElement>(".flashcard")
+          : /^[1-3]$/.test(event.key)
+            ? pane.body?.querySelectorAll<HTMLButtonElement>(".flash-grades button")[
+                Number(event.key) - 1
+              ]
+            : null;
+      if (action) {
+        event.preventDefault();
+        action.click();
+        return;
+      }
+    }
     (pane.runtime?.keydown ?? views.get(pane.view)?.keydown)?.(event, buildViewContext(pane));
   }
 
@@ -1860,6 +2093,16 @@ export function createStudyDeskController(
 
     const root = (state.root = el("div", "pk-ink"));
     root.id = "pinkie-study-desk";
+    const updateMotion = () => {
+      root.dataset.reduced = String(Boolean(motion.reduced));
+      if (motion.reduced) {
+        for (const animation of root.getAnimations?.({ subtree: true }) ?? []) {
+          if ("transitionProperty" in animation || "animationName" in animation) animation.cancel();
+        }
+      }
+    };
+    updateMotion();
+    win.addEventListener("pinkie:motion-change", updateMotion, { signal: state.controller.signal });
     root.setAttribute("aria-label", "碧琪学习台");
     const plate = el("div", "plate");
     plate.setAttribute("aria-hidden", "true");
@@ -1890,7 +2133,17 @@ export function createStudyDeskController(
     modelBtn.dataset.builtinModel = "";
     modelBtn.setAttribute("aria-label", "切换内置模型");
     foot.append(themeBtn, modelBtn);
-    rail.append(nav, foot);
+    const logo = button(
+      "",
+      () => {
+        go("chat");
+        doc.querySelector<HTMLElement>(".laolao-mode-switcher, .laolao-mode-button")?.click();
+      },
+      "logo",
+    );
+    logo.setAttribute("aria-label", "切换模式");
+    logo.append(icon("pinkie:brand", { size: "sm" }), el("span", "nav-tip", "切换模式"));
+    rail.append(logo, nav, foot);
 
     const status = el("div", "desk-status");
     status.setAttribute("role", "status");
@@ -2144,9 +2397,42 @@ export function createStudyDeskController(
         host.append(el("p", "desk-loading", "书架正在连接"));
         return;
       }
-      void Promise.resolve(options.onMountLibraryShelf()).catch((error: unknown) =>
-        notice(error instanceof Error ? error.message : String(error)),
-      );
+      let drawer: HTMLElement | null = null;
+      let original: HTMLElement | null = null;
+      let disposed = false;
+      const reveal = () => {
+        if (!disposed && host.isConnected && drawer) {
+          drawer.hidden = false;
+          drawer.inert = false;
+        }
+      };
+      win.addEventListener("pinkie:library-closed", reveal);
+      void Promise.resolve()
+        .then(() => (disposed ? undefined : options.onMountLibraryShelf?.()))
+        .then(() => {
+          if (disposed || !host.isConnected) return;
+          drawer = doc.querySelector<HTMLElement>(".pinkie-library");
+          if (drawer) {
+            original = drawer.parentElement;
+            host.append(drawer);
+            reveal();
+          }
+        })
+        .catch((error: unknown) => {
+          if (!disposed) notice(error instanceof Error ? error.message : String(error));
+        });
+      return {
+        unmount() {
+          disposed = true;
+          win.removeEventListener("pinkie:library-closed", reveal);
+          options.onCloseDeskReader?.(host);
+          if (drawer && drawer.parentElement === host) {
+            drawer.hidden = true;
+            drawer.inert = true;
+            original?.append(drawer);
+          }
+        },
+      };
     },
   });
 

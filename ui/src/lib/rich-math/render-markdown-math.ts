@@ -10,7 +10,7 @@ let loadPromise: Promise<Katex> | null = null;
 
 /** Singleton cached promise: the heavy KaTeX bundle (JS + mhchem + fonts/CSS) is
  * fetched at most once, only once a `.pk-math` placeholder is actually found. */
-function loadKatex(): Promise<Katex> {
+export function loadKatex(): Promise<Katex> {
   if (katexApi) {
     return Promise.resolve(katexApi);
   }

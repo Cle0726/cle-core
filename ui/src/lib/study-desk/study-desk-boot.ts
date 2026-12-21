@@ -1,7 +1,9 @@
 import type { LearningLibraryApi } from "../learning-suite/library-view.ts";
 import type { LearningNotesApi } from "../learning-suite/stage-view.ts";
 import { syncNightMode } from "../night-mode-boot.ts";
+import { loadKatex } from "../rich-math/render-markdown-math.ts";
 import { installLessonView } from "../study-desk-views/lesson-wire.ts";
+import { createRewardController } from "../study-desk-views/reward.ts";
 import { createDeskConversationController } from "./conversation.ts";
 import { createDeskChatController, type DeskChatController } from "./desk-chat.ts";
 import { createDeskKit } from "./desk-kit.ts";
@@ -92,7 +94,7 @@ export function installStudyDesk(
         | {
             learning?: {
               notes?: Partial<LearningNotesApi>;
-              library?: Pick<LearningLibraryApi, "open">;
+              library?: Pick<LearningLibraryApi, "open" | "shelf" | "state" | "closeReader">;
             };
           }
         | undefined
@@ -102,7 +104,9 @@ export function installStudyDesk(
     (Reflect.get(target, "__pinkieLearningNotes") as Partial<LearningNotesApi> | undefined);
   const learningLibrary = () =>
     learning()?.library ??
-    (Reflect.get(target, "__pinkieLibrary") as Pick<LearningLibraryApi, "open"> | undefined);
+    (Reflect.get(target, "__pinkieLibrary") as
+      | Pick<LearningLibraryApi, "open" | "shelf" | "state" | "closeReader">
+      | undefined);
 
   const win = target as unknown as Window;
   const kit = createDeskKit({ document: doc });
@@ -144,6 +148,23 @@ export function installStudyDesk(
         ...(anchor?.quote ? { quote: anchor.quote } : {}),
       });
     },
+    onCloseDeskReader(host) {
+      const library = learningLibrary();
+      if (library?.state?.deskHost === host) library.closeReader();
+    },
+    onMountLibraryShelf() {
+      const library = learningLibrary();
+      if (!library?.shelf) return Promise.reject(new Error("书架正在连接"));
+      return library.shelf();
+    },
+    mountInline(card, host) {
+      type Inline = { mount?: (card: unknown, host: HTMLElement) => void };
+      const inline =
+        (target.Pinkie as { learning?: { inline?: Inline } } | undefined)?.learning?.inline ??
+        (target.__pinkieLearningInline as Inline | undefined);
+      if (!inline?.mount) throw Error("互动卡片组件正在连接，请稍后重试");
+      inline.mount(card, host);
+    },
     onSendDeskChat: (text) => chat?.send(text) ?? Promise.resolve(undefined),
     onOpenSplit: () => split?.open(),
     onRevealOrigin: (origin) => {
@@ -178,8 +199,28 @@ export function installStudyDesk(
     window: win,
   });
   chat = deskChat;
-  const releaseGameHost = bindGameHost(target, controller, doc, { conversation, chat: deskChat });
+  const reward = createRewardController({
+    getStickerSrc: controller.sticker,
+    getMotion: () => ({ reduced: controller.motion?.reduced }),
+  });
+  const releaseGameHost = bindGameHost(target, controller, doc, {
+    conversation,
+    chat: deskChat,
+    reward,
+  });
   const lesson = installLessonView(controller, {
+    async renderMath(nodes) {
+      const katex = await loadKatex();
+      for (const node of nodes)
+        if (node.isConnected)
+          katex.render(node.dataset.tex ?? "", node, {
+            displayMode: true,
+            throwOnError: false,
+            strict: "ignore",
+            trust: false,
+            output: "htmlAndMathml",
+          });
+    },
     window: win,
     chat: () => ({
       active: deskChat.active,
