@@ -1490,13 +1490,7 @@ function renderDiarySection(props: DreamingProps) {
       : activeDiarySubTab === "insights"
         ? props.wikiImportInsightsError
         : props.wikiMemoryPalaceError;
-  if (diaryError && !memoryWikiUnavailable) {
-    return html`
-      <section class="dreams-diary">
-        <div class="dreams-diary__error">${diaryError}</div>
-      </section>
-    `;
-  }
+  const showDiaryError = Boolean(diaryError && !memoryWikiUnavailable);
 
   return html`
     <section class="dreams-diary">
@@ -1585,31 +1579,33 @@ function renderDiarySection(props: DreamingProps) {
         ${renderDiarySubtabExplainer(activeDiarySubTab)}
       </div>
 
-      ${memoryWikiUnavailable
-        ? html`
-            <div class="dreams-diary__empty">
-              <div class="dreams-diary__empty-text">Memory Wiki is not enabled</div>
-              <div class="dreams-diary__empty-hint">
-                Imported Insights and Memory Palace are provided by the bundled
-                <code>memory-wiki</code> plugin.
+      ${showDiaryError
+        ? html`<div class="dreams-diary__error">${diaryError}</div>`
+        : memoryWikiUnavailable
+          ? html`
+              <div class="dreams-diary__empty">
+                <div class="dreams-diary__empty-text">Memory Wiki is not enabled</div>
+                <div class="dreams-diary__empty-hint">
+                  Imported Insights and Memory Palace are provided by the bundled
+                  <code>memory-wiki</code> plugin.
+                </div>
+                <div class="dreams-diary__empty-hint">
+                  Enable <code>plugins.entries.memory-wiki.enabled = true</code>, then reload this
+                  tab.
+                </div>
+                <div class="dreams-diary__empty-actions">
+                  <button class="btn btn--subtle btn--sm" @click=${() => props.onOpenConfig()}>
+                    Open Config
+                  </button>
+                </div>
               </div>
-              <div class="dreams-diary__empty-hint">
-                Enable <code>plugins.entries.memory-wiki.enabled = true</code>, then reload this
-                tab.
-              </div>
-              <div class="dreams-diary__empty-actions">
-                <button class="btn btn--subtle btn--sm" @click=${() => props.onOpenConfig()}>
-                  Open Config
-                </button>
-              </div>
-            </div>
-          `
-        : activeDiarySubTab === "dreams"
-          ? renderDreamDiaryEntries(props)
-          : activeDiarySubTab === "insights"
-            ? renderDiaryImportsSection(props)
-            : renderMemoryPalaceSection(props)}
-      ${renderWikiPreviewOverlay(props)}
+            `
+          : activeDiarySubTab === "dreams"
+            ? renderDreamDiaryEntries(props)
+            : activeDiarySubTab === "insights"
+              ? renderDiaryImportsSection(props)
+              : renderMemoryPalaceSection(props)}
+      ${showDiaryError ? nothing : renderWikiPreviewOverlay(props)}
     </section>
   `;
 }

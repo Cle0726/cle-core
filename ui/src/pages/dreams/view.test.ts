@@ -727,6 +727,44 @@ describe("dreaming view", () => {
     setDreamSubTab("scene");
   });
 
+  it.each([
+    ["dreams", "dreamDiaryError", "onRefreshDiary"],
+    ["insights", "wikiImportInsightsError", "onRefreshImports"],
+    ["palace", "wikiMemoryPalaceError", "onRefreshMemoryPalace"],
+  ] as const)(
+    "keeps navigation and retry when the %s diary tab fails",
+    (tab, errorKey, refreshKey) => {
+      setDreamSubTab("diary");
+      setDreamDiarySubTab(tab);
+      const refresh = vi.fn();
+      const container = document.createElement("div");
+      const props = buildProps({
+        [errorKey]: "fixture read failed",
+        [refreshKey]: refresh,
+        onViewStateChange: () => render(renderDreaming(props), container),
+      });
+      render(renderDreaming(props), container);
+
+      expect(compactText(container.querySelector(".dreams-diary__error"))).toBe(
+        "fixture read failed",
+      );
+      const tabs = container.querySelectorAll<HTMLButtonElement>(".dreams-diary__subtab");
+      expect(tabs).toHaveLength(3);
+      const retry = container.querySelector<HTMLButtonElement>(".dreams-diary__header > button");
+      expect(retry?.disabled).toBe(false);
+      expect(compactText(retry)).toBe("Reload");
+      expect(container.querySelector(".dreams-diary__header .dreams-diary__error")).toBeNull();
+      expect(container.querySelector(".dreams-diary__entry")).toBeNull();
+      retry?.click();
+      expect(refresh).toHaveBeenCalledOnce();
+
+      const healthyTab = tab === "dreams" ? tabs[1] : tabs[0];
+      healthyTab?.click();
+      expect(container.querySelector(".dreams-diary__error")).toBeNull();
+      expect(healthyTab?.classList.contains("dreams-diary__subtab--active")).toBe(true);
+    },
+  );
+
   it("renders operator actions and evidence lists on the advanced tab", () => {
     setDreamSubTab("advanced");
     setDreamAdvancedWaitingSort("recent");

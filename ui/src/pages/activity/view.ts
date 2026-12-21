@@ -1,5 +1,6 @@
 // Control UI view renders activity screen content.
 import { html, nothing } from "lit";
+import { repeat } from "lit/directives/repeat.js";
 import { icons } from "../../components/icons.ts";
 import { t } from "../../i18n/index.ts";
 import { formatTimeMs } from "../../lib/format.ts";
@@ -268,7 +269,11 @@ export function renderActivity(props: ActivityProps) {
                   : t("activity.emptyFiltered")}
               </div>
             `
-          : filtered.map((entry) => renderEntry(props, entry))}
+          : repeat(
+              filtered,
+              (entry) => entry.id,
+              (entry) => renderEntry(props, entry),
+            )}
       </div>
     </section>
   `;

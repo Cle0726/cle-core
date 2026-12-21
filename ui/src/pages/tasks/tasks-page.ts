@@ -16,6 +16,11 @@ import {
 } from "./data.ts";
 import { renderTasks } from "./view.ts";
 
+// The event reducer validates these identifiers before the page journals a delta.
+type TaskDeltaIdentity =
+  | { action: "upserted"; task: { id: string } }
+  | { action: "deleted"; taskId: string };
+
 function formatTaskError(error: unknown, fallback: string): string {
   if (error instanceof Error && error.message.trim()) {
     return error.message.trim();
@@ -39,6 +44,7 @@ class TasksPage extends LitElement {
 
   private client: GatewayBrowserClient | null = null;
   private loadGeneration = 0;
+  private pendingTaskDeltas: Map<string, unknown> | null = null;
   private stopGatewaySubscription?: () => void;
   private stopGatewayEvents?: () => void;
 
@@ -63,6 +69,12 @@ class TasksPage extends LitElement {
         return;
       }
       this.tasks = result.tasks;
+      if (this.pendingTaskDeltas) {
+        const delta = event.payload as TaskDeltaIdentity;
+        const id = delta.action === "upserted" ? delta.task.id : delta.taskId;
+        // Only the last observed delta per task matters, including deletion.
+        this.pendingTaskDeltas.set(id.trim(), event.payload);
+      }
     });
     if (this.connected) {
       void this.refreshTasks();
@@ -71,6 +83,7 @@ class TasksPage extends LitElement {
 
   override disconnectedCallback() {
     this.loadGeneration += 1;
+    this.pendingTaskDeltas = null;
     this.stopGatewaySubscription?.();
     this.stopGatewaySubscription = undefined;
     this.stopGatewayEvents?.();
@@ -82,6 +95,7 @@ class TasksPage extends LitElement {
     const gateway = this.context.gateway.snapshot;
     if (this.client !== gateway.client) {
       this.loadGeneration += 1;
+      this.pendingTaskDeltas = null;
       this.client = gateway.client;
       this.tasks = [];
       this.loading = false;
@@ -97,6 +111,8 @@ class TasksPage extends LitElement {
       return;
     }
     const generation = ++this.loadGeneration;
+    const pendingDeltas = new Map<string, unknown>();
+    this.pendingTaskDeltas = pendingDeltas;
     this.loading = true;
     this.error = null;
     try {
@@ -111,9 +127,12 @@ class TasksPage extends LitElement {
       if (!active || !recent) {
         throw new Error(t("tasksPage.invalidResponse"));
       }
-      const tasks = mergeTaskLists(recent, active);
       if (generation === this.loadGeneration && client === this.client) {
-        this.tasks = tasks;
+        // The two RPC snapshots can predate updates already shown from the live feed.
+        this.tasks = [...pendingDeltas.values()].reduce<TaskSummary[]>(
+          (tasks, delta) => applyTaskEvent(tasks, delta).tasks,
+          mergeTaskLists(recent, active),
+        );
       }
     } catch (error) {
       if (generation === this.loadGeneration && client === this.client) {
@@ -121,6 +140,7 @@ class TasksPage extends LitElement {
       }
     } finally {
       if (generation === this.loadGeneration && client === this.client) {
+        this.pendingTaskDeltas = null;
         this.loading = false;
       }
     }
