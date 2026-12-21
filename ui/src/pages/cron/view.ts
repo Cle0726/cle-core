@@ -1619,6 +1619,24 @@ function renderFieldError(message?: string, id?: string) {
   return html`<div id=${ifDefined(id)} class="cron-help cron-error">${t(message)}</div>`;
 }
 
+function handleCronJobMenuKeydown(event: KeyboardEvent): void {
+  const menu = event.currentTarget;
+  if (
+    event.key !== "Escape" ||
+    event.defaultPrevented ||
+    event.isComposing ||
+    event.keyCode === 229 ||
+    !(menu instanceof HTMLDetailsElement) ||
+    !menu.open
+  ) {
+    return;
+  }
+  event.preventDefault();
+  event.stopPropagation();
+  menu.open = false;
+  menu.querySelector("summary")?.focus({ preventScroll: true });
+}
+
 function renderJob(job: CronJob, props: CronProps) {
   const isSelected = props.runsJobId === job.id;
   const itemClass = [
@@ -1682,7 +1700,7 @@ function renderJob(job: CronJob, props: CronProps) {
           >
             ${t("cron.jobList.edit")}
           </button>
-          <details class="cron-job-menu">
+          <details class="cron-job-menu" @keydown=${handleCronJobMenuKeydown}>
             <summary
               class="btn btn--sm cron-job-menu__trigger"
               role="button"

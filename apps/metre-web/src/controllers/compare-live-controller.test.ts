@@ -578,3 +578,23 @@ it("coalesces a pending stop per side and permits retry after a failed stop", as
   expect(rpc.callsFor("chat.abort")).toHaveLength(3);
   expect(controller.getSnapshot().model?.sides[0].status).toBe("error");
 });
+
+it("rejects stale starts after disposal without sending either prompt", () => {
+  const rpc = new FakeRpc();
+  const controller = new CompareLiveController({ rpc });
+  controller.dispose();
+  expect(() => controller.startCompare(START_OPTIONS)).toThrow(/已销毁/);
+  expect(rpc.calls).toHaveLength(0);
+});
+
+it("releases the active session on disposal so stale controls cannot abort runs", async () => {
+  const rpc = new FakeRpc();
+  rpc.setHandler("chat.send", async (params) => ({ runId: params?.idempotencyKey }));
+  const controller = new CompareLiveController({ rpc, createId: () => "old" });
+  controller.startCompare(START_OPTIONS);
+  await flush();
+  controller.dispose();
+  controller.abortAll();
+  expect(rpc.callsFor("chat.abort")).toHaveLength(0);
+  expect(controller.getSnapshot().model).toBeNull();
+});

@@ -80,17 +80,66 @@ export class CommunityMarket extends LitElement {
       }
     });
   }
-  private open(plugin: MarketPlugin) {
+  private open(plugin: MarketPlugin, opener: HTMLButtonElement) {
     if (!plugin.compatible || !this.client) {
       return;
     }
     const client = this.client;
+    const doc = this.ownerDocument;
+    const openerOwnsFocus = () => doc.activeElement === opener || doc.activeElement === doc.body;
+    const focusWasOnOpener = openerOwnsFocus();
     return this.run(async () => {
       const preview = await communityPluginClient(client).preview(plugin);
-      if (client === this.client) {
-        this.preview = preview;
+      if (client !== this.client) {
+        return;
+      }
+      const moveFocus = focusWasOnOpener && openerOwnsFocus();
+      this.preview = preview;
+      await this.updateComplete;
+      if (moveFocus && this.preview === preview && openerOwnsFocus()) {
+        this.querySelector<HTMLButtonElement>("[data-market-preview-back]")?.focus();
       }
     });
+  }
+
+  private async closePreview() {
+    const preview = this.preview;
+    if (!preview) {
+      return;
+    }
+    const client = this.client;
+    const doc = this.ownerDocument;
+    const detail = this.querySelector(".community-market__detail");
+    const withinPreview = doc.activeElement === doc.body || detail?.contains(doc.activeElement);
+    this.preview = null;
+    await this.updateComplete;
+    if (
+      !withinPreview ||
+      this.preview ||
+      this.client !== client ||
+      doc.activeElement !== doc.body
+    ) {
+      return;
+    }
+    const opener = Array.from(
+      this.querySelectorAll<HTMLButtonElement>("[data-market-plugin-id]:enabled"),
+    ).find((button) => button.dataset.marketPluginId === preview.plugin.id);
+    (opener ?? this.querySelector<HTMLInputElement>(".community-market__search input"))?.focus();
+  }
+
+  private handlePreviewKeydown(event: KeyboardEvent) {
+    if (
+      event.key !== "Escape" ||
+      event.defaultPrevented ||
+      event.isComposing ||
+      event.keyCode === 229 ||
+      event.repeat
+    ) {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    void this.closePreview();
   }
   private confirm() {
     const preview = this.preview;
@@ -160,10 +209,15 @@ export class CommunityMarket extends LitElement {
   private renderMarket() {
     if (this.preview) {
       const p = this.preview;
-      return html`<div class="card community-market__detail">
+      return html`<div
+        class="card community-market__detail"
+        @keydown=${(event: KeyboardEvent) => this.handlePreviewKeydown(event)}
+      >
         <div class="community-market__heading">
           <h2>${p.plugin.name}</h2>
-          <button class="btn" @click=${() => (this.preview = null)}>返回</button>
+          <button class="btn" data-market-preview-back @click=${() => void this.closePreview()}>
+            返回
+          </button>
         </div>
         <dl>
           <dt>来源</dt>
@@ -226,8 +280,10 @@ export class CommunityMarket extends LitElement {
             ${!p.compatible ? html`<div role="status">${p.reason}</div>` : nothing}
             <button
               class="btn community-market__item-action"
+              data-market-plugin-id=${p.id}
               ?disabled=${this.busy || !p.compatible}
-              @click=${() => void this.open(p)}
+              @click=${(event: Event) =>
+                void this.open(p, event.currentTarget as HTMLButtonElement)}
             >
               详情
             </button>

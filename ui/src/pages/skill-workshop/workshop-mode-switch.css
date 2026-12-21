@@ -1,0 +1,17 @@
+/* Keep the switch itself visible when the shell hides ordinary mobile headers. */
+@media (max-width: 768px), (max-width: 932px) and (max-height: 500px) and (orientation: landscape) {
+  .content--skill-workshop > .content-header {
+    display: flex;
+    max-height: none;
+    overflow: visible;
+  }
+
+  .content--skill-workshop .sw-page-heading {
+    display: none;
+  }
+}
+
+.sw-mode-switch .sw-mode-switch__opt:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
