@@ -14,6 +14,9 @@ export type SkillInstallSkill = {
   duplicateOf?: string;
 };
 
+export type SkillInstallMcp = { name: string };
+export type SkillSelection = string | { name: string; dir: string };
+
 export type SkillInstallPreview = {
   token?: string;
   files?: SkillInstallFile[];
@@ -48,27 +51,74 @@ export function normalizePreview(result: SkillInstallPreview | null | undefined)
   token: string;
   files: SkillInstallFile[];
   skills: SkillInstallSkill[];
+  mcp: SkillInstallMcp[];
+  mcpWarnings: string[];
 } {
+  const names = new Set<string>();
+  if (Array.isArray(result?.mcp)) {
+    for (const item of result.mcp) {
+      const name = item && typeof item === "object" && "name" in item ? item.name : undefined;
+      if (typeof name === "string" && /^[a-z0-9][a-z0-9_-]{0,63}$/i.test(name)) {
+        names.add(name);
+      }
+    }
+  }
   return {
     token: typeof result?.token === "string" ? result.token : "",
     files: Array.isArray(result?.files) ? result.files : [],
     skills: Array.isArray(result?.skills) ? result.skills : [],
+    mcp: [...names].map((name) => ({ name })),
+    mcpWarnings: Array.isArray(result?.mcpWarnings)
+      ? result.mcpWarnings.filter(
+          (line): line is string => typeof line === "string" && line.length > 0,
+        )
+      : [],
   };
+}
+
+export function skillChoices(skills: readonly SkillInstallSkill[]) {
+  const counts = new Map<string, number>();
+  for (const { name } of skills) {
+    counts.set(name, (counts.get(name) ?? 0) + 1);
+  }
+  return skills.map(({ name, dir }) => {
+    if ((counts.get(name) ?? 0) < 2) {
+      return { key: name, label: name, selection: name };
+    }
+    const selection = { name, dir: dir || "." };
+    return {
+      key: JSON.stringify([name, selection.dir]),
+      label: `${name} · ${selection.dir}`,
+      selection,
+    };
+  });
 }
 
 export function pickedSkillNames(
   skills: readonly SkillInstallSkill[],
   checked: Readonly<Record<string, boolean>>,
-): string[] {
-  return skills.filter((skill) => checked[skill.name] !== false).map((skill) => skill.name);
+): SkillSelection[] {
+  return skillChoices(skills)
+    .filter(({ key }) => checked[key] !== false)
+    .map(({ selection }) => selection);
 }
+
+export const mcpChoiceKey = (name: string): string => `mcp:${name}`;
 
 export function isScriptFile(file: SkillInstallFile): boolean {
   return file.isScript === true;
 }
 
-export function installedMessage(installed: readonly string[]): string {
-  return `已安装：${installed.join("、")}`;
+export function installedMessage(
+  installed: readonly string[],
+  mcp: readonly string[] = [],
+): string {
+  return [
+    installed.length ? `已安装：${installed.join("、")}` : "",
+    mcp.length ? `已安装 MCP：${mcp.join("、")}` : "",
+  ]
+    .filter(Boolean)
+    .join("；");
 }
 
 export function errorMessage(error: unknown, fallback: string): string {
