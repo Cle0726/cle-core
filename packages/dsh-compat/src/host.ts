@@ -9,6 +9,20 @@ export type HostLogger = {
   warn(message: string): void;
 };
 
+export type CommunityPluginLoadPolicy = {
+  enabled?: boolean;
+  allow?: readonly string[];
+  deny?: readonly string[];
+};
+
+export function isCommunityPluginAdmitted(policy: CommunityPluginLoadPolicy, id: string): boolean {
+  return (
+    policy.enabled === true &&
+    (!policy.allow || policy.allow.includes(id)) &&
+    !policy.deny?.includes(id)
+  );
+}
+
 export type ToolSummary = {
   /** `<plugin id>/<tool name>`, the name the model uses. */
   id: string;
@@ -25,34 +39,63 @@ export class CommunityPluginHost {
   private records: InstalledPluginRecord[] = [];
   private loading: Promise<LoadReport> | undefined;
   private finished = false;
+  private loadPolicyKey: string | undefined;
 
   constructor(
     private readonly manager: CommunityPluginManager,
     private readonly logger: HostLogger = { info() {}, warn() {} },
+    private readonly readPolicy: () => CommunityPluginLoadPolicy = () => ({ enabled: true }),
   ) {}
 
-  /** Load once; later calls share the same result until `reload()`. */
+  /** Concurrent calls under the same policy share a load. Policy changes reload serially. */
   ensureLoaded(): Promise<LoadReport> {
-    this.loading ??= this.loadAll();
+    return this.loadForCurrentPolicy(false);
+  }
+
+  reload(): Promise<LoadReport> {
+    return this.loadForCurrentPolicy(true);
+  }
+
+  private loadForCurrentPolicy(force: boolean): Promise<LoadReport> {
+    const current = this.readPolicy();
+    const policy = {
+      enabled: current.enabled === true,
+      allow: current.allow?.slice(),
+      deny: current.deny?.slice(),
+    };
+    const key = JSON.stringify(policy);
+    if (this.loading && !force && key === this.loadPolicyKey) {
+      return this.loading;
+    }
+    const previous = this.loading;
+    this.loadPolicyKey = key;
+    this.loading = (async () => {
+      await previous?.catch(() => undefined);
+      await this.disposeLoaded();
+      return await this.loadAll(policy);
+    })();
     return this.loading;
   }
 
-  async reload(): Promise<LoadReport> {
-    await this.dispose();
-    this.loading = this.loadAll();
-    return await this.loading;
-  }
-
-  private async loadAll(): Promise<LoadReport> {
-    this.finished = false;
+  private async loadAll(policy: CommunityPluginLoadPolicy): Promise<LoadReport> {
     const report: LoadReport = { loaded: [], failed: [] };
-    this.records = (await this.manager.list()).filter((record) => record.enabled);
+    this.records = policy.enabled
+      ? (await this.manager.list()).filter(
+          (record) => record.enabled && isCommunityPluginAdmitted(policy, record.id),
+        )
+      : [];
     for (const record of this.records) {
+      if (!isCommunityPluginAdmitted(this.readPolicy(), record.id)) {
+        continue;
+      }
       const changed = await this.manager.verifyIntegrity(record);
       if (changed.length > 0) {
         const reason = `插件文件和安装时确认的不一致（${changed.slice(0, 3).join("、")}），已停用；请卸载后重新安装。`;
         report.failed.push({ id: record.id, reason });
         this.logger.warn(`community plugin ${record.id}: ${reason}`);
+        continue;
+      }
+      if (!isCommunityPluginAdmitted(this.readPolicy(), record.id)) {
         continue;
       }
       try {
@@ -82,7 +125,11 @@ export class CommunityPluginHost {
   }
 
   private allowedRecords(agentId: string | undefined): InstalledPluginRecord[] {
-    return this.records.filter((record) => isAgentAllowed(agentId, record.allowAgents));
+    const policy = this.readPolicy();
+    return this.records.filter(
+      (record) =>
+        isCommunityPluginAdmitted(policy, record.id) && isAgentAllowed(agentId, record.allowAgents),
+    );
   }
 
   /** Synchronous view for tool factories; uses cached names until loading finishes. */
@@ -116,12 +163,15 @@ export class CommunityPluginHost {
     args: unknown,
     options: { agentId?: string; signal?: AbortSignal; workspaceDir?: string } = {},
   ): Promise<ToolCallOutcome> {
-    await this.ensureLoaded();
     const slash = toolId.indexOf("/");
     const pluginId = slash > 0 ? toolId.slice(0, slash) : "";
     const name = slash > 0 ? toolId.slice(slash + 1) : toolId;
-    const record = this.records.find((entry) => entry.id === pluginId);
-    if (!record || !isAgentAllowed(options.agentId, record.allowAgents)) {
+    if (!isCommunityPluginAdmitted(this.readPolicy(), pluginId)) {
+      return { ok: false, code: "UNKNOWN_TOOL", text: `没有可用的社区插件工具 ${toolId}。` };
+    }
+    await this.ensureLoaded();
+    const record = this.allowedRecords(options.agentId).find((entry) => entry.id === pluginId);
+    if (!record) {
       return { ok: false, code: "UNKNOWN_TOOL", text: `没有可用的社区插件工具 ${toolId}。` };
     }
     const tool = this.loaded
@@ -142,9 +192,16 @@ export class CommunityPluginHost {
   }
 
   async dispose(): Promise<void> {
+    await this.loading?.catch(() => undefined);
+    this.loading = undefined;
+    this.loadPolicyKey = undefined;
+    await this.disposeLoaded();
+  }
+
+  private async disposeLoaded(): Promise<void> {
     const plugins = [...this.loaded.values()];
     this.loaded.clear();
-    this.loading = undefined;
+    this.records = [];
     this.finished = false;
     for (const plugin of plugins) {
       await plugin.dispose().catch(() => undefined);

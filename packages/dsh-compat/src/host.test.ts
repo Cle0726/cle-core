@@ -217,3 +217,22 @@ describe("CommunityPluginHost lifecycle", () => {
     expect(loadPluginMock).toHaveBeenCalledTimes(2);
   });
 });
+
+describe("community plugin load admission", () => {
+  it("filters by id before evaluating plugin code and re-evaluates live policy", async () => {
+    const manager = fakeManager([record("alpha"), record("beta"), record("gamma")]);
+    loadPluginMock.mockImplementation(async ({ id }: { id: string }) => fakePlugin([fakeTool(id)]));
+    const policy = { enabled: false, allow: ["alpha", "beta"], deny: ["beta"] };
+    const host = new CommunityPluginHost(manager as never, logger(), () => policy);
+    expect(await host.ensureLoaded()).toEqual({ loaded: [], failed: [] });
+    expect(loadPluginMock).not.toHaveBeenCalled();
+    policy.enabled = true;
+    expect((await host.ensureLoaded()).loaded).toEqual(["alpha"]);
+    expect(loadPluginMock.mock.calls.map((call) => call[0].id)).toEqual(["alpha"]);
+    policy.deny = ["alpha"];
+    expect(host.listTools("main")).toEqual([]);
+    expect((await host.call("alpha/alpha", {}, { agentId: "main" })).ok).toBe(false);
+    expect((await host.ensureLoaded()).loaded).toEqual(["beta"]);
+    expect(loadPluginMock.mock.calls.map((call) => call[0].id)).toEqual(["alpha", "beta"]);
+  });
+});
