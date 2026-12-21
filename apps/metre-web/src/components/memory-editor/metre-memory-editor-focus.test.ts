@@ -231,3 +231,28 @@ it("does not restore an orphaned draft when a removed ID returns", async () => {
   expect(editor.shadowRoot!.querySelector("input")).toBeNull();
   expect(editor.shadowRoot!.querySelector(".text")?.textContent).toBe("Replacement");
 });
+
+it("requires a fresh Enter to save after opening and to reopen after saving", async () => {
+  const editor = mount();
+  const committed = vi.fn();
+  editor.addEventListener("memory-edit-committed", committed);
+  const input = await beginEdit(editor);
+  const repeat = (isComposing = false) =>
+    new KeyboardEvent("keydown", { key: "Enter", repeat: true, isComposing, bubbles: true, cancelable: true });
+
+  expect(input.dispatchEvent(repeat(true))).toBe(true);
+  expect(input.dispatchEvent(repeat())).toBe(false);
+  await editor.updateComplete;
+  expect(committed).not.toHaveBeenCalled();
+  expect(editor.shadowRoot!.activeElement).toBe(input);
+
+  enter(input);
+  await editor.updateComplete;
+  expect(committed).toHaveBeenCalledTimes(1);
+  expect(committed.mock.calls[0]![0].detail.text).toBe("New draft");
+  const trigger = editor.shadowRoot!.querySelector("button")!;
+  expect(editor.shadowRoot!.activeElement).toBe(trigger);
+  expect(trigger.dispatchEvent(repeat())).toBe(false);
+  expect(trigger.dispatchEvent(repeat(true))).toBe(true);
+  expect(trigger.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", cancelable: true }))).toBe(true);
+});
