@@ -133,7 +133,9 @@ afterEach(() => {
 describe("metre-outputs styles and source", () => {
   it("keeps metre-outputs.css out of styles.css (auto-imported from styles/boot by boot/registry.ts)", () => {
     expect(read("../../styles.css")).not.toContain("metre-outputs.css");
-    expect(existsSync(path.join(import.meta.dirname, "../../styles/boot/743-metre-outputs.css"))).toBe(true);
+    expect(
+      existsSync(path.join(import.meta.dirname, "../../styles/boot/743-metre-outputs.css")),
+    ).toBe(true);
   });
 
   it("metre-outputs.css is Metre-scoped with no forced priority or host-context hooks", () => {
@@ -142,6 +144,17 @@ describe("metre-outputs styles and source", () => {
     expect(css).not.toContain(HOST_CONTEXT);
     expect(css).toContain('html[data-laolao-mode="metre"] .pk-mout__row');
     expect(css).toContain(".pk-mout__status");
+    const selectors = css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{/g);
+    let count = 0;
+    for (const [, group] of selectors) {
+      if (group.trim().startsWith("@")) continue;
+      for (const selector of group.split(/,(?![^(]*\))/)) {
+        expect(selector.trim()).toMatch(/^html\[data-laolao-mode="metre"\]\s/);
+        expect(selector).toContain(".pk-mout");
+        count++;
+      }
+    }
+    expect(count).toBeGreaterThanOrEqual(15);
   });
 
   it("the boot uses no observers or timers", () => {
@@ -247,6 +260,25 @@ describe("installMetreOutputs", () => {
     bench.extraStatus.set("pr", () => null);
     h?.attach();
     expect([...bench.extraStatus.keys()]).toEqual(["pr", OUTPUTS_PAGE]);
+  });
+
+  it("discards late failures and clears an open outputs page outside Metre", async () => {
+    mountPane();
+    const { bench, box } = makeBench();
+    const h = install(makeTarget({ [WORKBENCH_KEY]: bench }))!;
+    await h.api.open();
+    const delayed = Promise.withResolvers<never>();
+    bench.rpc.mockImplementationOnce(() => delayed.promise);
+    const old = h.load();
+    await h.load();
+    delayed.reject(new Error("stale"));
+    await old;
+    expect(h.api.state.error).toBe("");
+    expect(box.querySelectorAll(".pk-mout__row")).toHaveLength(3);
+    document.documentElement.setAttribute("data-laolao-mode", "project");
+    window.dispatchEvent(new Event("laolao:modechange"));
+    expect(box.textContent).toBe("");
+    expect(h.api.state.art).toBeNull();
   });
 
   it("is Metre-only: no status item and no page outside Metre", async () => {
