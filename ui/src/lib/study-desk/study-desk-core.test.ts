@@ -194,7 +194,8 @@ describe("K6-23a study-desk core", () => {
     expect.soft(heading?.parentElement).toBe(subtitle?.parentElement);
     expect.soft(subtitle?.previousElementSibling).toBe(heading);
     expect(task?.parentElement).toBe(heading?.parentElement);
-    expect(task?.textContent).toBe("开始练习");
+    expect(task?.querySelector("h3")?.textContent).toBe("C 语言 · 循环结构");
+    expect(task?.querySelector(".go")?.textContent).toBe("开始练习");
 
     // Register deskchat view and toggle chat split via controller
     desk.registerView("deskchat", {
