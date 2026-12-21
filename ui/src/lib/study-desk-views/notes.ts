@@ -1963,6 +1963,18 @@ export function mountNotesView(root: HTMLElement, ctx: NotesViewContext): NotesV
       closeMenu(true);
       return;
     }
+    if (
+      event.key === "Escape" &&
+      root.classList.contains("n-directory-open") &&
+      directory.offsetWidth
+    ) {
+      event.preventDefault();
+      event.stopPropagation();
+      root.classList.remove("n-directory-open");
+      directory.setAttribute("aria-expanded", "false");
+      directory.focus();
+      return;
+    }
     if (menu && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
       event.preventDefault();
       const items = [...menu.node.children] as HTMLElement[];

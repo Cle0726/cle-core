@@ -115,7 +115,9 @@ export function installStudyDesk(
   let split: DeskSplitController | null = null;
   let chat: DeskChatController | null = null;
 
+  const motion = overrides.motion ?? deskMotion(win, doc);
   const controller = createStudyDeskController({
+    motion,
     lessonFor: (ctx) => lesson.forContext(ctx),
     gwRequest,
     deskKit: () => kit,
@@ -245,7 +247,8 @@ export function installStudyDesk(
   const namespace = pinkie?.learning;
   const desk = {
     ...nativeGameHost(target),
-    motion: overrides.motion ?? deskMotion(win, doc),
+    motion,
+    reward,
     split: deskSplit,
     chat: deskChat,
     conversation,
@@ -274,6 +277,7 @@ export function installStudyDesk(
       delete namespace.desk;
     }
     releaseGameHost();
+    reward.dispose();
     doc.removeEventListener("DOMContentLoaded", onReady);
     lesson.dispose();
     deskChat.destroy();

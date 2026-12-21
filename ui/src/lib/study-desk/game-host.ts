@@ -32,7 +32,11 @@ function createHost(controller: StudyDeskController, doc: Document, services?: S
     services,
     icon: (name: string, opts?: { size?: string }) => controller.icon?.(name, opts) ?? "",
     go: adaptGo(controller.go),
-    pane: () => controller.pages().find((page) => page.focused) ?? null,
+    pane: () => {
+      // A game can launch from chat before its study pane is visible.
+      const current = controller.local?.();
+      return controller.pages().find((page) => page.state === current || page.focused) ?? null;
+    },
     rootElement: () => doc.getElementById("pinkie-study-desk"),
     registerView(id: string, spec: GameView) {
       return controller.registerView(id, {

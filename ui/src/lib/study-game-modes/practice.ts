@@ -112,6 +112,7 @@ export interface PracticeSetItem {
   itemId: string;
   qkind: string;
   prompt?: string;
+  stem?: string;
   base?: string;
   point?: string;
   difficulty?: string;
@@ -2133,7 +2134,7 @@ export function createPracticeMode(deps: PracticeModeDeps = {}) {
             ? "听对话，回答问题"
             : it.qkind === "listen-conversation"
               ? "听长对话 / 短文，回答问题"
-              : it.prompt || "";
+              : it.prompt || it.stem || "";
       qCol.append(meta, stemNode(it, prompt));
 
       const fire = S!.actionButton("出手", { hint: "Enter" });
@@ -2181,6 +2182,20 @@ export function createPracticeMode(deps: PracticeModeDeps = {}) {
           }
         }
         qCol.append(list);
+        if (it.qkind === "term-match") {
+          sessions().terms({
+            it,
+            data: data!,
+            list,
+            qCol,
+            state: session,
+            answered,
+            fire,
+            clear: () => {
+              picked = null;
+            },
+          });
+        }
         fire.addEventListener("click", () => {
           if (!picked || busy || fire.getAttribute("aria-disabled") === "true") {
             return;
@@ -2313,11 +2328,6 @@ export function createPracticeMode(deps: PracticeModeDeps = {}) {
           return;
         }
         const key = String(event.key || "").toLowerCase();
-        if (key === "q" && battle?.skill?.ready) {
-          event.preventDefault();
-          stage.skillButton.click();
-          return;
-        }
         const choices = [
           ...(qCol?.querySelectorAll<HTMLButtonElement>(".pkq-opt:not(:disabled)") || []),
         ];
@@ -2330,8 +2340,13 @@ export function createPracticeMode(deps: PracticeModeDeps = {}) {
             return;
           }
         }
+        if (key === "q" && battle?.skill?.ready) {
+          event.preventDefault();
+          stage.skillButton.click();
+          return;
+        }
         if (event.key === "Enter") {
-          if (target?.closest(".pkq-act")) {
+          if (target?.closest("button:not(.pkq-opt),.pkq-act")) {
             return;
           }
           const next = qCol?.querySelector<HTMLButtonElement>(

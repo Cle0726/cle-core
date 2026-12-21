@@ -27,6 +27,7 @@ import {
 } from "../study-desk-views/notes.ts";
 import { createStudyDeskBoardViewSpec } from "./board.ts";
 import { createDrillViewSpec } from "./drill-view.ts";
+import { createModelPanel } from "./model-panel.ts";
 import {
   GAME_PAGE_VIEWS,
   HAND_ICONS,
@@ -1572,12 +1573,28 @@ export function createStudyDeskController(
     pane.updateClock = null;
   }
 
+  function loadPaper(root: HTMLElement, file: string, property: string, theme?: string) {
+    const image = doc.createElement("img");
+    image.onload = () => {
+      if (root !== state.root || (theme && root.dataset.theme !== theme)) return;
+      root.style.setProperty(property, `url("${image.src}")`);
+      if (theme) root.dataset.backplate = "true";
+    };
+    image.src = baseUrl + "study-desk/" + file;
+  }
   function syncTheme(): void {
     if (!state.root) {
       return;
     }
     const night = docEl.hasAttribute("data-pinkie-night") || docEl.dataset.themeMode === "dark";
-    state.root.dataset.theme = night ? "night" : "day";
+    const root = state.root;
+    const theme = night ? "night" : "day";
+    if (root.dataset.theme !== theme) {
+      root.dataset.theme = theme;
+      root.dataset.backplate = "false";
+      root.style.removeProperty("--desk-backplate");
+      loadPaper(root, "backplate-" + theme + ".webp", "--desk-backplate", theme);
+    }
     const toggleBtn = state.root.querySelector<HTMLButtonElement>("[data-theme-toggle]");
     if (toggleBtn) {
       toggleBtn.replaceChildren(
@@ -1963,31 +1980,13 @@ export function createStudyDeskController(
     };
   }
 
-  function openBuiltinModel(): void {
-    if (!state.root) {
-      return;
-    }
-    const existing = state.root.querySelector<HTMLDialogElement>("dialog.desk-builtin-model");
-    if (existing?.open) {
-      existing.querySelector<HTMLInputElement>(".desk-model-search input")?.focus();
-      return;
-    }
-    existing?.remove();
-    const dialog = el("dialog", "desk-builtin-model");
-    dialog.setAttribute("aria-labelledby", "desk-model-title");
-    const title = el("h2", "", "内置模型");
-    title.id = "desk-model-title";
-    const closeBtn = button("关闭", () => dialog.close?.(), "desk-model-close");
-    dialog.append(title, closeBtn);
-    state.root.append(dialog);
-    dialog.addEventListener("close", () => dialog.remove(), { once: true });
-    if (typeof dialog.showModal === "function") {
-      dialog.showModal();
-    } else {
-      dialog.setAttribute("open", "");
-    }
-  }
-
+  const { openBuiltinModel, builtinModelMark } = createModelPanel({
+    state,
+    el,
+    button,
+    request,
+    doc,
+  });
   function onKey(event: KeyboardEvent): void {
     if (state.root?.querySelector("dialog[open]")) {
       return;
@@ -1998,6 +1997,17 @@ export function createStudyDeskController(
     // A restored pane still names its saved view while native chat is visible.
     // Let chat own its shortcuts instead of navigating the hidden desk.
     if (workspace().chat) {
+      return;
+    }
+    const mac = /Mac/.test(win.navigator.platform);
+    if (
+      event.altKey &&
+      !event.shiftKey &&
+      event.code === "KeyB" &&
+      (mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey)
+    ) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
       return;
     }
     if ((event.metaKey || event.ctrlKey) && event.code === "KeyK") {
@@ -2093,6 +2103,8 @@ export function createStudyDeskController(
 
     const root = (state.root = el("div", "pk-ink"));
     root.id = "pinkie-study-desk";
+    loadPaper(root, "grain.png", "--grain");
+    loadPaper(root, "paper.webp", "--paper-texture");
     const updateMotion = () => {
       root.dataset.reduced = String(Boolean(motion.reduced));
       if (motion.reduced) {
@@ -2132,6 +2144,7 @@ export function createStudyDeskController(
     const modelBtn = button("", openBuiltinModel);
     modelBtn.dataset.builtinModel = "";
     modelBtn.setAttribute("aria-label", "切换内置模型");
+    modelBtn.append(builtinModelMark(), el("span", "nav-tip", "内置模型"));
     foot.append(themeBtn, modelBtn);
     const logo = button(
       "",

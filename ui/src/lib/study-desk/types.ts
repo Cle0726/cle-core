@@ -28,9 +28,9 @@ export interface StudyDeskMotionApi {
   readonly reduced?: boolean;
   readonly gsap?: {
     to: (target: Record<string, unknown>, vars: Record<string, unknown>) => StudyDeskMotionTween;
-  };
+  } | null;
   drawIn?: (element: SVGElement) => StudyDeskMotionTween | undefined;
-  splitIn?: (element: HTMLElement) => StudyDeskMotionTween | undefined;
+  splitIn?: (element: HTMLElement) => StudyDeskMotionTween | null | undefined;
   confettiAt?: (element: HTMLElement, size?: string) => void;
 }
 
