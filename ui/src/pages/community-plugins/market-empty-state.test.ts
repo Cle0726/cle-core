@@ -2,13 +2,17 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { GatewayBrowserClient } from "../../api/gateway.ts";
 import { installedResult, marketResults } from "./fixtures.ts";
-import { CommunityMarket } from "./market-page.ts";
+import type { CommunityMarket } from "./market-page.ts";
+import "./market-page.ts";
 
 type TestRequest = (method: string) => Promise<unknown>;
 
 function mount(request: TestRequest) {
-  const element = new CommunityMarket();
-  element.client = { request } as unknown as GatewayBrowserClient;
+  const element = document.createElement("openclaw-community-market") as CommunityMarket;
+  element.client = {
+    request: (method: string) =>
+      method === "communityPlugins.status" ? Promise.resolve({ enabled: true }) : request(method),
+  } as unknown as GatewayBrowserClient;
   document.body.append(element);
   return element;
 }
@@ -60,13 +64,17 @@ describe("community market list feedback", () => {
         element.client = null;
         await element.updateComplete;
       }
-      const replacement = vi.fn<TestRequest>().mockResolvedValue({ results: [] });
+      const replacement = vi
+        .fn<TestRequest>()
+        .mockResolvedValueOnce({ enabled: true })
+        .mockResolvedValueOnce({ results: [] });
       element.client = { request: replacement } as unknown as GatewayBrowserClient;
       await vi.waitFor(() =>
         expect(status(element)).toBe("暂无可显示的插件，可点「已安装」刷新。"),
       );
       expect(element.querySelector("article")).toBeNull();
       expect(replacement.mock.calls.map(([method]) => method)).toEqual([
+        "communityPlugins.status",
         "communityPlugins.market.search",
       ]);
     },

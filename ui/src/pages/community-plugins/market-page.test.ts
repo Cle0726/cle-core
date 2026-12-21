@@ -1,9 +1,10 @@
 /* @vitest-environment jsdom */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { GatewayBrowserClient } from "../../api/gateway.ts";
+import { GatewayRequestError, type GatewayBrowserClient } from "../../api/gateway.ts";
 import { communityPluginClient } from "./client.ts";
 import { installedResult, marketResults, previewResult, sample } from "./fixtures.ts";
-import { CommunityMarket } from "./market-page.ts";
+import type { CommunityMarket } from "./market-page.ts";
+import "./market-page.ts";
 
 async function settled(element: CommunityMarket) {
   await new Promise((resolve) => {
@@ -25,6 +26,9 @@ describe("community plugin market", () => {
   it("previews permissions, confirms installation and manages installed tools", async () => {
     let current = { ...installedResult };
     const request = vi.fn(async (method: string) => {
+      if (method === "communityPlugins.status") {
+        return { enabled: true };
+      }
       if (method === "communityPlugins.market.search") {
         return { results: marketResults };
       }
@@ -39,7 +43,7 @@ describe("community plugin market", () => {
       }
       return {};
     });
-    const element = new CommunityMarket();
+    const element = document.createElement("openclaw-community-market") as CommunityMarket;
     element.client = { request } as unknown as GatewayBrowserClient;
     document.body.append(element);
     await settled(element);
@@ -104,7 +108,7 @@ describe("community plugin market", () => {
     expect(request).not.toHaveBeenCalledWith("communityPlugins.confirm", expect.anything());
   });
   it("shows a short error without disclosing gateway details", async () => {
-    const element = new CommunityMarket();
+    const element = document.createElement("openclaw-community-market") as CommunityMarket;
     element.client = {
       request: vi.fn().mockRejectedValue(new Error("private detail")),
     } as unknown as GatewayBrowserClient;
@@ -112,5 +116,109 @@ describe("community plugin market", () => {
     await settled(element);
     expect(element.textContent).toContain("操作失败，请重试");
     expect(element.textContent).not.toContain("private detail");
+  });
+});
+
+describe("market preview lifecycle and status", () => {
+  function setup(request: ReturnType<typeof vi.fn>) {
+    const element = document.createElement("openclaw-community-market") as CommunityMarket;
+    element.client = { request } as unknown as GatewayBrowserClient;
+    document.body.append(element);
+    return element;
+  }
+  function fixture(enabled = true) {
+    return vi.fn(async (method: string, _params?: object): Promise<unknown> => {
+      switch (method) {
+        case "communityPlugins.status":
+          return { enabled };
+        case "communityPlugins.market.search":
+          return { results: marketResults };
+        case "communityPlugins.preview":
+          return previewResult;
+        case "communityPlugins.list":
+          return { plugins: [installedResult] };
+        default:
+          return {};
+      }
+    });
+  }
+
+  it("shows the disabled status while still allowing installed-list access", async () => {
+    const request = fixture(false);
+    const element = setup(request);
+    await settled(element);
+    expect(element.textContent).toContain("社区插件未启用");
+    expect(request).toHaveBeenCalledWith("communityPlugins.status", {});
+    expect(request).not.toHaveBeenCalledWith("communityPlugins.preview", expect.anything());
+    button(element, "已安装").click();
+    await settled(element);
+    expect(element.textContent).toContain("sample.search");
+  });
+
+  it.each(["back", "tab", "client", "detach"])("cancels the token once on %s", async (action) => {
+    const request = fixture();
+    const element = setup(request);
+    await settled(element);
+    button(element, "详情").click();
+    await settled(element);
+    switch (action) {
+      case "back":
+        button(element, "返回").click();
+        break;
+      case "tab":
+        button(element, "已安装").click();
+        break;
+      case "client":
+        element.client = { request: fixture() } as unknown as GatewayBrowserClient;
+        break;
+      case "detach":
+        element.remove();
+        break;
+    }
+    await settled(element);
+    expect(request.mock.calls.filter(([method]) => method === "communityPlugins.cancel")).toEqual([
+      ["communityPlugins.cancel", { token: "preview-token" }],
+    ]);
+  });
+
+  it("cancels late tokens with their original gateway after a client swap", async () => {
+    const fallback = fixture();
+    let finish!: (value: typeof previewResult) => void;
+    const request = vi.fn(async (method: string) =>
+      method === "communityPlugins.preview"
+        ? new Promise<typeof previewResult>((resolve) => {
+            finish = resolve;
+          })
+        : fallback(method),
+    );
+    const element = setup(request);
+    await settled(element);
+    button(element, "详情").click();
+    const replacement = fixture();
+    element.client = { request: replacement } as unknown as GatewayBrowserClient;
+    await settled(element);
+    finish(previewResult);
+    await settled(element);
+    expect(request).toHaveBeenCalledWith("communityPlugins.cancel", { token: "preview-token" });
+    expect(replacement).not.toHaveBeenCalledWith("communityPlugins.cancel", expect.anything());
+    expect(element.querySelector(".community-market__detail")).toBeNull();
+  });
+
+  it("shows actionable gateway validation errors without exposing local internals", async () => {
+    const fallback = fixture();
+    const request = vi.fn(async (method: string) => {
+      if (method === "communityPlugins.preview") {
+        throw new GatewayRequestError({
+          code: "INVALID_REQUEST",
+          message: "安装预览已过期，请重试。",
+        });
+      }
+      return fallback(method);
+    });
+    const element = setup(request);
+    await settled(element);
+    button(element, "详情").click();
+    await settled(element);
+    expect(element.querySelector('[role="alert"]')?.textContent).toBe("安装预览已过期，请重试。");
   });
 });
