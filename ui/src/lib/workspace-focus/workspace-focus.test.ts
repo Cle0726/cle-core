@@ -113,6 +113,17 @@ describe("rowPath", () => {
     expect(rowPath(row)).toBe("final/report.pdf");
   });
 
+  it.each([
+    ["AGENTS.md", "122 B", "internal"],
+    ["report.txt", "1.5 KB", "internal"],
+    ["input.csv", "0 B", "material"],
+    ["final.pdf", "2 MB", "delivery"],
+  ])("classifies a top-level %s by its name when metadata is just %s", (name, size, kind) => {
+    const path = rowPath(buildRow(name, size));
+    expect(path).toBe(name);
+    expect(classifyPath(path)).toBe(kind);
+  });
+
   it("falls back to meta text verbatim when it has no size suffix", () => {
     const row = buildRow("report.pdf", "final/report.pdf");
     expect(rowPath(row)).toBe("final/report.pdf");
