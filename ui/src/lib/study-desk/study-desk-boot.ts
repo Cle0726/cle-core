@@ -266,6 +266,11 @@ export function installStudyDesk(
     namespace.desk = desk;
   }
 
+  type ThemeWatch = {
+    watch: (root: Element, options: MutationObserverInit) => void;
+    disconnect: () => void;
+  };
+  let themeWatch: ThemeWatch | undefined;
   let disposed = false;
   const teardown = (): void => {
     if (disposed) {
@@ -276,6 +281,7 @@ export function installStudyDesk(
     if (namespace?.desk === desk) {
       delete namespace.desk;
     }
+    themeWatch?.disconnect();
     releaseGameHost();
     reward.dispose();
     doc.removeEventListener("DOMContentLoaded", onReady);
@@ -295,6 +301,14 @@ export function installStudyDesk(
       teardown();
       return;
     }
+    const registry = target.Pinkie as
+      | { domWatch?: { createObserver?: (fn: () => void) => ThemeWatch } }
+      | undefined;
+    themeWatch = registry?.domWatch?.createObserver?.(() => controller.syncTheme());
+    themeWatch?.watch(doc.documentElement, {
+      attributes: true,
+      attributeFilter: ["data-pinkie-night", "data-theme-mode"],
+    });
     controller.reconcile();
     deskSplit.addButton();
     conversation.sync();
