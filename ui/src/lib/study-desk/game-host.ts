@@ -1,3 +1,4 @@
+import type { RewardController } from "../study-desk-views/reward.ts";
 import type { DeskConversationController } from "./conversation.ts";
 import type { DeskChatController } from "./desk-chat.ts";
 import type { StudyDeskController } from "./study-desk.ts";
@@ -19,7 +20,11 @@ type GameView = {
 
 const hosts = new WeakMap<object, ReturnType<typeof createHost>>();
 
-type Services = { conversation: DeskConversationController; chat: DeskChatController };
+type Services = {
+  reward: RewardController;
+  conversation: DeskConversationController;
+  chat: DeskChatController;
+};
 
 function createHost(controller: StudyDeskController, doc: Document, services?: Services) {
   return {

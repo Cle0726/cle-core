@@ -8,7 +8,7 @@ const QUESTIONS = [
   { id: "q3", q: "3 + 3 = ?", o: ["6", "7"], k: "math", kind: "single" },
 ];
 
-function mountDesk() {
+function mountDesk(mountInline?: (card: unknown, host: HTMLElement) => void) {
   document.documentElement.dataset.laolaoMode = "learning";
   const gwRequest = vi.fn(async (method: string, params?: Record<string, unknown>) => {
     if (method === "pinkie.learning.desk.set") {
@@ -21,6 +21,7 @@ function mountDesk() {
   });
   const kit = createDeskKit();
   const desk = createStudyDeskController({
+    mountInline,
     gwRequest: gwRequest as unknown as StudyDeskRequestFn,
     getSessionKey: () => "agent:learning:main",
     deskKit: () => kit,
@@ -142,6 +143,49 @@ describe("N10 study-desk stage header (legacy stageHeader)", () => {
     ]);
     expect(column?.querySelectorAll(".opts > li")).toHaveLength(2);
     desk.destroy();
+  });
+
+  it("keeps the latest experiment when the previous request resolves late", async () => {
+    const mount = vi.fn();
+    const { desk, gwRequest } = mountDesk(mount);
+    try {
+      const first = Promise.withResolvers<{ inline: string }>();
+      gwRequest.mockImplementation(async (method, params) => {
+        if (method !== "pinkie.learning.practice.open") return {};
+        return params?.kind === "memory_lab" ? { inline: "memory" } : first.promise;
+      });
+      await desk.switchStageMode("experiment");
+      stageHost()!.querySelectorAll<HTMLButtonElement>(".inline-tabs button")[1].click();
+      await flush();
+      first.resolve({ inline: "old" });
+      await flush();
+      expect(mount).toHaveBeenCalledExactlyOnceWith(
+        "memory",
+        stageHost()!.querySelector(".desk-inline-slot"),
+      );
+    } finally {
+      desk.destroy();
+    }
+  });
+
+  it("does not grade a flashcard twice while waiting for the review", async () => {
+    const { desk, gwRequest } = mountDesk();
+    try {
+      gwRequest.mockResolvedValueOnce({
+        notes: [{ id: "n", recallId: "r", recallQuestion: "问题", recallAnswer: "答案" }],
+      });
+      await desk.switchStageMode("flashcard");
+      await flush();
+      stageHost()!.querySelector<HTMLButtonElement>(".flashcard")!.click();
+      const grade = stageHost()!.querySelector<HTMLButtonElement>(".flash-grades button")!;
+      grade.click();
+      grade.click();
+      await flush();
+      expect(gwRequest.mock.calls.filter(([m]) => m.endsWith("recall.review"))).toHaveLength(1);
+      expect(stageHost()?.textContent).toContain("这一轮复习完成");
+    } finally {
+      desk.destroy();
+    }
   });
 
   it("grades once per item, ignores held Enter, and ends the set", async () => {

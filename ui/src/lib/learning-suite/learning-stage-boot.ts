@@ -153,7 +153,18 @@ export function installLearningStage(
           desk.icon(name, typeof opts === "object" && opts ? { ...opts } : undefined) || null,
       };
     },
-    deskReward: () => legacy("reward") as never,
+    deskReward: () => {
+      const reward = nativeGameHost(target)?.services?.reward;
+      if (!reward) return legacy("reward") as never;
+      return {
+        sound(kind) {
+          if (kind === "right" || kind === "wrong") reward.sound(kind);
+        },
+        sticker(host, kind) {
+          if (host instanceof HTMLElement) void reward.sticker(host, kind);
+        },
+      };
+    },
     studyConversation: () =>
       nativeGameHost(target)?.services?.conversation ?? (legacy("conversation") as never),
     deskChat: () => nativeGameHost(target)?.services?.chat ?? (legacy("deskChat") as never),

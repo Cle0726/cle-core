@@ -23,7 +23,9 @@ const SYNC_EVENTS = [
   "pinkie:desk-changed",
   "pinkie:study-desk-view",
   "pinkie:study-desk-mounted",
+  "pinkie:study-desk-focus",
   "pinkie:learning-state",
+  "pinkie:desk-conversation-ready",
   "pinkie:desk-chat-ready",
   "pinkie:session-selected",
 ] as const;
@@ -121,7 +123,17 @@ export function installLessonView(
       run(c);
     }
   };
-  const onSync = (): void => each((c) => c.sync());
+  const onMessages = () => each((c) => c.notifyMessagesChanged());
+  let activityId: string | null = null;
+  const onSync = (event: Event): void => {
+    // Background learning snapshots can repeat without a lesson transition.
+    if (event.type === "pinkie:learning-state" && event instanceof CustomEvent && event.detail) {
+      const next = event.detail.current?.id ?? null;
+      if (next === activityId) return;
+      activityId = next;
+    }
+    each((c) => c.sync());
+  };
   const onPlace = (): void => each((c) => c.place());
   const disposeAll = (): void => {
     each((c) => c.dispose());
@@ -138,6 +150,7 @@ export function installLessonView(
   for (const name of SYNC_EVENTS) {
     win.addEventListener(name, onSync);
   }
+  win.addEventListener("pinkie:desk-conversation-rendered", onMessages);
   win.addEventListener(PLACE_EVENT, onPlace);
   win.addEventListener(DISPOSE_EVENT, onDispose);
   win.addEventListener("pagehide", onPageHide);
@@ -149,6 +162,7 @@ export function installLessonView(
       for (const name of SYNC_EVENTS) {
         win.removeEventListener(name, onSync);
       }
+      win.removeEventListener("pinkie:desk-conversation-rendered", onMessages);
       win.removeEventListener(PLACE_EVENT, onPlace);
       win.removeEventListener(DISPOSE_EVENT, onDispose);
       win.removeEventListener("pagehide", onPageHide);
