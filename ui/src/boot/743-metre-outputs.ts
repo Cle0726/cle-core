@@ -2,6 +2,7 @@ import { installMetreFileRows } from "../lib/metre-files/file-rows.ts";
 import { installMetreOutputs } from "../lib/metre-outputs/metre-outputs-boot.ts";
 import {
   isLegacyMetreFilesPresent,
+  installSidebarMetreFiles,
   whenDeferredScriptsRan,
 } from "../pages/chat/metre-files-controller.ts";
 
@@ -17,6 +18,7 @@ export function install(): void {
   if (!rows || typeof window === "undefined") return;
   whenDeferredScriptsRan(document, window, () => {
     if (isLegacyMetreFilesPresent(window)) return;
+    installSidebarMetreFiles();
     const active = () => document.documentElement.getAttribute("data-laolao-mode") === "metre";
     let frame: number | undefined;
     const schedule = () => {
