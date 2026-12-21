@@ -22,6 +22,7 @@
  *   `getRenderer()`, and the injection also fell back to `window.__pinkieGameFxRenderer`),
  *   so the engine is handed over through a per-engine view that adds it.
  */
+import { nativeGameHost } from "../../lib/study-desk/game-host.ts";
 import { createShopMode, type ShopModeDeps } from "../../lib/study-game-modes/shop.ts";
 import type {
   StudyDeskHost,
@@ -91,7 +92,7 @@ export function installGameShop(
     return null;
   }
   const live = <T>(key: string): T | null => (target[key] as T | undefined) ?? null;
-  const desk = options.desk ?? (() => live<StudyDeskHost>(DESK));
+  const desk = options.desk ?? (() => nativeGameHost(target) ?? live<StudyDeskHost>(DESK));
   const create = options.create ?? createShopMode;
 
   const fxViews = new WeakMap<object, StudyGameFxHost>();

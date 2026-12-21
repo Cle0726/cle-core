@@ -1,0 +1,88 @@
+import type { StudyDeskController } from "./study-desk.ts";
+import type { StudyDeskViewContext, StudyDeskViewHandle } from "./types.ts";
+
+function adaptGo(go: StudyDeskController["go"]) {
+  return (view: string, opts?: unknown) =>
+    go(view, opts && typeof opts === "object" ? { ...opts } : undefined);
+}
+
+type GameView = {
+  title: string;
+  mount: (
+    host: HTMLElement,
+    ctx: Omit<StudyDeskViewContext, "go"> & { go: ReturnType<typeof adaptGo> },
+  ) => StudyDeskViewHandle | void | Promise<StudyDeskViewHandle | void>;
+};
+
+const hosts = new WeakMap<object, ReturnType<typeof createHost>>();
+
+function createHost(controller: StudyDeskController, doc: Document) {
+  return {
+    ...controller,
+    icon: (name: string, opts?: { size?: string }) => controller.icon?.(name, opts) ?? "",
+    go: adaptGo(controller.go),
+    pane: () => controller.pages().find((page) => page.focused) ?? null,
+    rootElement: () => doc.getElementById("pinkie-study-desk"),
+    registerView(id: string, spec: GameView) {
+      return controller.registerView(id, {
+        title: spec.title,
+        mount(host, ctx) {
+          let disposed = false;
+          let paused = false;
+          let runtime: StudyDeskViewHandle | void;
+          const attach = (view: StudyDeskViewHandle | void) => {
+            if (disposed) {
+              view?.unmount?.();
+              return;
+            }
+            runtime = view;
+            if (paused) {
+              runtime?.pause?.();
+            }
+          };
+          const result = spec.mount(host, { ...ctx, go: adaptGo(ctx.go) });
+          if (result && "then" in result) {
+            void result.then(attach, (error) => {
+              if (!disposed) {
+                controller.notice(error instanceof Error ? error.message : String(error));
+              }
+            });
+          } else {
+            attach(result);
+          }
+          return {
+            unmount() {
+              disposed = true;
+              runtime?.unmount?.();
+            },
+            keydown(event) {
+              runtime?.keydown?.(event);
+            },
+            pause() {
+              paused = true;
+              runtime?.pause?.();
+            },
+            resume() {
+              paused = false;
+              runtime?.resume?.();
+            },
+          };
+        },
+      });
+    },
+  };
+}
+
+export function bindGameHost(target: object, controller: StudyDeskController, doc: Document) {
+  const host = createHost(controller, doc);
+  hosts.set(target, host);
+  return () => {
+    if (hosts.get(target) === host) {
+      hosts.delete(target);
+    }
+  };
+}
+
+export function nativeGameHost(target: object) {
+  return hosts.get(target);
+}

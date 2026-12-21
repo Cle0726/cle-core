@@ -52,7 +52,7 @@ export interface StudyDeskViewContext {
   request: StudyDeskRequestFn;
   sessionKey: string | (() => string);
   go: (view: string, params?: Record<string, unknown>) => void;
-  pane?: { state: StudyDeskPaneState };
+  pane?: { state: StudyDeskPaneState; builtin?: { mountToday: (host: HTMLElement) => void } };
   motion?: StudyDeskMotionApi;
   icon?: StudyDeskIconFn;
   sticker?: StudyDeskStickerFn;
@@ -85,8 +85,10 @@ export interface StudyDeskMasterySubject {
 }
 
 export interface StudyDeskLocalSnapshot {
+  gameStack?: string[];
   deskView?: string;
   today?: {
+    focus?: import("../study-game/types.ts").StudyGameFocusPayload;
     mastery?: {
       subjects?: StudyDeskMasterySubject[];
     };
