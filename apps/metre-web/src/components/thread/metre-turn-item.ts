@@ -718,7 +718,12 @@ export class MetreTurnItem extends LitElement {
         if (SUBAGENT_KINDS.has(item.kind)) {
           const parsed = parseSubagentPayload(item.kind, item.envelope.payload);
           if (parsed) {
-            return this.renderSubagentCard(parsed);
+            // Progress updates change the event id. Keep focus only while
+            // the reused timeline row still controls the same child.
+            return html`${keyed(
+              JSON.stringify([item.threadId, parsed.childThreadId]),
+              this.renderSubagentCard(parsed),
+            )}`;
           }
         }
         if (readable) {

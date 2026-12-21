@@ -632,6 +632,38 @@ describe("metre-turn-item W2: rich rendering for T3-EVENTS §7.2 kinds", () => {
     expect(el.shadowRoot!.querySelector("pre")).toBeNull();
   });
 
+  it.each([".subagent-jump", ".subagent-stop"])(
+    "keeps %s focus only for updates to the same parent and child",
+    async (selector) => {
+      const card = (threadId: string, childThreadId: string, sequence: number) =>
+        projectTurnItems([{
+          threadId,
+          sequence,
+          kind: "subagent.updated",
+          payload: { childThreadId, status: "running" },
+        }])[0]!;
+      const { el } = await mountItem(card("parent", "first", 1));
+      const button = () => el.shadowRoot!.querySelector<HTMLButtonElement>(selector)!;
+      const original = button();
+      original.focus();
+      el.item = card("parent", "first", 2);
+      await el.updateComplete;
+      expect(el.shadowRoot!.activeElement).toBe(original);
+
+      el.item = card("parent", "second", 3);
+      await el.updateComplete;
+      expect(original.isConnected).toBe(false);
+      expect(el.shadowRoot!.activeElement).not.toBe(button());
+
+      const second = button();
+      second.focus();
+      el.item = card("other", "second", 3);
+      await el.updateComplete;
+      expect(second.isConnected).toBe(false);
+      expect(el.shadowRoot!.activeElement).not.toBe(button());
+    },
+  );
+
   it("renders subagent.updated start/report cards and emits metre-session-jump when clicked", async () => {
     const jumpedKeys: string[] = [];
     const onJump = (event: Event) => {
