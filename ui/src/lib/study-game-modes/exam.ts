@@ -5,6 +5,7 @@
 import { createExamForms } from "./exam-forms.ts";
 import { createExamHall, type ExamHallStartPayload } from "./exam-hall.ts";
 import { createExamReview, type ExamReviewPayload } from "./exam-review.ts";
+import { createStudyLecture } from "./game-lecture.ts";
 import type {
   StudyGameAward,
   StudyModeBaseDeps,
@@ -691,7 +692,7 @@ export function createExamMode(deps: ExamModeDeps = {}) {
     const review = createExamReview({
       ...common,
       tts,
-      renderLectureNode: (text) => el("div", "pkp-fb__lecture", text),
+      renderLectureNode: createStudyLecture({ doc: doc() }).lectureNode,
     });
     return { open, ...review };
   }

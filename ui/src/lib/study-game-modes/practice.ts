@@ -3,6 +3,8 @@
 
 import { BATTLE_ULT_TITLES, computeGaugeFraction, ultThreshold } from "./battle.ts";
 import type { ExamAudioLike } from "./exam.ts";
+import { createStudyLecture } from "./game-lecture.ts";
+import { createPracticeSession, type PracticeOverviewLike } from "./practice-session.ts";
 import type {
   StudyDeskViewContext,
   StudyGameAward,
@@ -93,7 +95,7 @@ export interface PracticeReservedPaper {
   locked?: boolean;
 }
 
-export interface PracticeOverviewResponse {
+export interface PracticeOverviewResponse extends PracticeOverviewLike {
   total: number;
   papers?: number;
   wrong?: number;
@@ -151,6 +153,10 @@ export interface PracticeAnswerRecord {
 }
 
 export interface PracticeSetData {
+  updatedAt?: number;
+  drafts?: Record<string, string | number>;
+  cursor?: number;
+  audioTime?: number;
   setId: string;
   empty?: boolean;
   why?: string;
@@ -366,6 +372,15 @@ export function createPracticeMode(deps: PracticeModeDeps = {}) {
       return null;
     }
   };
+
+  const sessions = () =>
+    createPracticeSession({
+      doc: doc(),
+      getGame: () => deps.game,
+      getDesk: () => deps.desk,
+      sessionStorage: getSessionStorage,
+      now,
+    });
 
   const el = <K extends keyof HTMLElementTagNameMap>(
     tag: K,
@@ -768,6 +783,7 @@ export function createPracticeMode(deps: PracticeModeDeps = {}) {
       );
     }
 
+    sessions().home({ body, go, ov, g });
     const quick = el("nav", "pkp-quick");
     quick.setAttribute("aria-label", "刷题方式");
     const addQuickCard = (
@@ -1060,6 +1076,14 @@ export function createPracticeMode(deps: PracticeModeDeps = {}) {
       return { unmount() {} };
     }
 
+    if (!data && ctx.local) {
+      return sessions().resume(
+        host,
+        local,
+        () => mountSet(host, { ...ctx, local: () => local }),
+        leaveNow,
+      );
+    }
     const items = data?.items || [];
     const tight =
       items.some(
@@ -1104,6 +1128,7 @@ export function createPracticeMode(deps: PracticeModeDeps = {}) {
     }
 
     const answered: Record<string, PracticeAnswerRecord> = { ...data.answered };
+    const session = sessions().session(data, answered);
     let i = items.findIndex((it) => !answered[it.itemId]);
     if (i < 0) {
       i = items.length;
@@ -1224,7 +1249,11 @@ export function createPracticeMode(deps: PracticeModeDeps = {}) {
       audio = makeAudio(data.audio.url);
       if (audio) {
         audio.preload = "metadata";
-        host.append(recordBar(audio));
+        host.append(
+          typeof HTMLAudioElement !== "undefined" && audio instanceof HTMLAudioElement
+            ? session.audioBar(audio)
+            : recordBar(audio),
+        );
       }
     } else if (data.mode === "listening") {
       host.append(el("p", "pkp-warn", "本机没有这套的原录音，只能看题。"));
@@ -1235,7 +1264,7 @@ export function createPracticeMode(deps: PracticeModeDeps = {}) {
 
     const askLeave = () => {
       const doneCount = Object.keys(answered).length;
-      if (finished || !doneCount) {
+      if (finished || (!doneCount && !session.hasDraft())) {
         leaveNow();
         return;
       }
@@ -1413,6 +1442,7 @@ export function createPracticeMode(deps: PracticeModeDeps = {}) {
       } catch {
         // Ignore audio error
       }
+      session.stop();
       stage.destroy();
       host.replaceChildren();
       host.classList.remove("pkq", "pkp-set");
@@ -1463,6 +1493,7 @@ export function createPracticeMode(deps: PracticeModeDeps = {}) {
       let r: PracticeFinishResponse;
       try {
         r = await g!.call<PracticeFinishResponse>("practice.finish", { setId: data!.setId });
+        session.stop(true);
       } catch (e) {
         qCol.replaceChildren(el("p", "pkq-wait", errorMessage(e, "结算失败，再点一次")));
         const retry = S!.ghostButton("再结算一次");
@@ -1835,53 +1866,18 @@ export function createPracticeMode(deps: PracticeModeDeps = {}) {
         show();
       });
 
-      const explain = S!.ghostButton("讲给我听");
-      const explainText = explain.querySelector("span") || explain;
-      let explainNotice: HTMLElement | null = null;
-      const failed = (message?: string) => {
-        if (!box.isConnected) {
-          return;
-        }
-        explain.disabled = false;
-        explainText.textContent = "再讲一次";
-        explainNotice = el(
-          "p",
-          "pkq-fb__note",
-          message || "这次没有生成讲解，请检查内置模型后重试。",
-        );
-        const switchModel = btn("pkb-link", "切换模型");
-        switchModel.addEventListener("click", () => deps.desk?.openBuiltinModel?.());
-        explainNotice.append(doc().createTextNode(" "), switchModel);
-        row.before(explainNotice);
-      };
-      explain.addEventListener("click", () => {
-        explainNotice?.remove();
-        explainNotice = null;
-        explain.disabled = true;
-        explainText.textContent = "碧琪在按标准答案讲…";
-        void g!
-          .call<{ text?: string; error?: string }>(
-            "practice.explain",
-            { setId: data!.setId, itemId: it.itemId },
-            260000,
-          )
-          .then((res) => {
-            if (!box.isConnected) {
-              return;
-            }
-            if (res?.text) {
-              explain.remove();
-              row.before(el("p", "pkq-fb__lecture", res.text));
-              return;
-            }
-            failed(res?.error);
-          })
-          .catch((e: unknown) => {
-            failed(errorMessage(e, "讲解暂时没连上，请重试。"));
-          });
-      });
-
-      row.append(next, explain);
+      const lecture = createStudyLecture({ doc: doc() });
+      row.append(
+        next,
+        ...lecture.makeExplanation({
+          box,
+          row,
+          makeButton: (label) => S!.ghostButton(label),
+          base: { setId: data!.setId, itemId: it.itemId },
+          request: (payload) => g!.call("practice.explain", payload, 260000),
+          openModel: () => deps.desk?.openBuiltinModel?.(),
+        }),
+      );
       box.append(row);
       qCol?.append(box);
       next.focus({ preventScroll: true });
@@ -1946,7 +1942,7 @@ export function createPracticeMode(deps: PracticeModeDeps = {}) {
       }
       waitNote?.remove();
       b?.classList.remove("is-lock");
-      answered[it.itemId] = r;
+      session.answeredItem(it, r);
 
       const list = qCol.querySelector(".pkq-opts");
       list?.classList.add("is-done");
@@ -2058,6 +2054,7 @@ export function createPracticeMode(deps: PracticeModeDeps = {}) {
         return;
       }
       picked = { answer, el: b };
+      session.write(items[i], answer);
       S!.sfx("ui-pick");
       for (const n of list.querySelectorAll(".pkq-opt")) {
         n.classList.toggle("is-on", n === b);
@@ -2079,6 +2076,7 @@ export function createPracticeMode(deps: PracticeModeDeps = {}) {
         void finish();
         return;
       }
+      session.position(i);
       const w = waveOf(i);
       if (w && w.index !== waveNow) {
         enterWave(w, waveNow < 0);
@@ -2175,6 +2173,12 @@ export function createPracticeMode(deps: PracticeModeDeps = {}) {
           const b = S!.optionButton(o.key, o.text);
           b.addEventListener("click", () => choose(o.answer, b, list, fire));
           list.append(b);
+          if (session.drafts[it.itemId] === o.answer) {
+            picked = { answer: o.answer, el: b };
+            b.classList.add("is-on");
+            b.setAttribute("aria-pressed", "true");
+            fire.setAttribute("aria-disabled", "false");
+          }
         }
         qCol.append(list);
         fire.addEventListener("click", () => {
@@ -2207,26 +2211,9 @@ export function createPracticeMode(deps: PracticeModeDeps = {}) {
             ? "在这里写作文（80–100 词）。写完交给碧琪阅卷。"
             : "在这里写中文译文。";
         ta.setAttribute("aria-label", "你的作答");
-        const draftKey = `pkp-draft:${data!.setId}:${it.itemId}`;
-        try {
-          ta.value = getSessionStorage()?.getItem(draftKey) || "";
-        } catch {
-          // Ignore storage error
-        }
+        session.bind(ta, it, fire);
         const updateReady = () => fire.setAttribute("aria-disabled", String(!ta.value.trim()));
-        ta.addEventListener("input", () => {
-          try {
-            getSessionStorage()?.setItem(draftKey, ta.value);
-          } catch {
-            // Ignore storage error
-          }
-          updateReady();
-        });
-        const actText = fire.querySelector(".pkq-act__text");
-        if (actText) {
-          actText.textContent = "交给碧琪阅卷";
-        }
-        fire.querySelector(".pkq-act__kbd")?.remove();
+        ta.addEventListener("input", updateReady);
         updateReady();
         fire.addEventListener("click", () => {
           if (busy || !ta.value.trim()) {
@@ -2251,6 +2238,7 @@ export function createPracticeMode(deps: PracticeModeDeps = {}) {
         field.append(input, fieldLine());
         fillForm.append(field);
         qCol.append(fillForm);
+        session.bind(input, it, fire);
         input.addEventListener("input", () => {
           const ok = Boolean(input.value.trim());
           if (ok && fire.getAttribute("aria-disabled") === "true") {
@@ -2294,6 +2282,7 @@ export function createPracticeMode(deps: PracticeModeDeps = {}) {
     return {
       unmount() {
         alive = false;
+        session.stop();
         stage.destroy();
         try {
           audio?.pause();
