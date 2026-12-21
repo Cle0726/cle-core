@@ -6,6 +6,8 @@
  * Zero global `window.__*` mutations, zero `MutationObserver`, zero module-load side effects.
  */
 
+import { createStudyLecture } from "../study-game-modes/game-lecture.ts";
+import { createStudyProgress } from "../study-game-modes/game-progress.ts";
 import type { RewardController, RewardMotionAdapter, RewardSummary } from "./reward.js";
 
 export type DrillMode =
@@ -793,27 +795,25 @@ export function mountDrillView(root: HTMLElement, ctx: DrillContext): DrillHandl
     return ctx.desk?.backName?.(dest) || DRILL_RETURN_LABELS[dest] || "返回";
   };
 
-  function snapshot(): void {
-    local.drillSaved = {
-      source: route.source,
-      scope: route.scope,
-      size: route.size,
-      returnTo: route.returnTo,
-      task: route.task,
-      sessionId,
-      queue,
-      index,
-      combo,
-      maxCombo,
-      stars,
-      pendingN,
-      original,
-      startedAt,
-      correct: [...correctIds],
-      first: [...firstDone],
-      firstRight: [...firstRight],
-    } satisfies DrillSavedSnapshot;
-  }
+  const progress = createStudyProgress({
+    doc: root.ownerDocument,
+    getStudyLecture: () => createStudyLecture({ doc: root.ownerDocument }),
+  });
+  const { snapshot, stop, clear, label, saved } = progress.drill({ ...route }, local, () => ({
+    phase,
+    index,
+    sessionId,
+    queue,
+    combo,
+    maxCombo,
+    stars,
+    pendingN,
+    original,
+    startedAt,
+    correct: [...correctIds],
+    first: [...firstDone],
+    firstRight: [...firstRight],
+  }));
 
   async function rpc<T = unknown>(
     name: string,
@@ -1580,6 +1580,7 @@ export function mountDrillView(root: HTMLElement, ctx: DrillContext): DrillHandl
       shake(result.shake);
     }
     phase = "sheet";
+    snapshot(index + 1);
     busy = false;
     check.hidden = true;
     bar.hidden = true;
@@ -1640,7 +1641,7 @@ export function mountDrillView(root: HTMLElement, ctx: DrillContext): DrillHandl
             return;
           }
           if (r?.text && r.source === "model") {
-            p.textContent = r.text;
+            progress.explain(p, r.text);
           } else {
             retry(r?.error, r?.text || known);
           }
@@ -1658,6 +1659,7 @@ export function mountDrillView(root: HTMLElement, ctx: DrillContext): DrillHandl
 
   function advance(): void {
     index += 1;
+    snapshot(index);
     if (index >= queue.length) {
       void maybeFinish();
       return;
@@ -1684,7 +1686,12 @@ export function mountDrillView(root: HTMLElement, ctx: DrillContext): DrillHandl
       summary = localSummary();
       live.textContent = `${error instanceof Error ? error.message : ""}。${lines().failed}`;
     }
-    local.drillSaved = null;
+    if (!route.demo && !summary.failed) {
+      clear();
+    }
+    if (!alive) {
+      return;
+    }
     try {
       battle?.finish?.(summary);
     } catch {
@@ -1719,10 +1726,15 @@ export function mountDrillView(root: HTMLElement, ctx: DrillContext): DrillHandl
       onBack: () => goBack(summary),
       onRetry: async () => {
         const done = await rpc<RewardSummary>("finish", { sessionId });
-        if (!alive || !done) {
+        if (!alive || !done || done.failed) {
           return false;
         }
-        setTimeout(() => showDone(done), 0);
+        clear();
+        setTimeout(() => {
+          if (alive) {
+            showDone(done);
+          }
+        }, 0);
         return true;
       },
     });
@@ -1791,11 +1803,6 @@ export function mountDrillView(root: HTMLElement, ctx: DrillContext): DrillHandl
     );
   }
 
-  const sameSaved = (saved?: DrillSavedSnapshot | null): saved is DrillSavedSnapshot =>
-    Boolean(
-      saved && saved.source === route.source && scopeKey(saved.scope) === scopeKey(route.scope),
-    );
-
   function resumeSaved(saved: DrillSavedSnapshot): void {
     sessionId = saved.sessionId;
     queue = saved.queue || [];
@@ -1826,7 +1833,7 @@ export function mountDrillView(root: HTMLElement, ctx: DrillContext): DrillHandl
     phase = "ask";
     q.replaceChildren(
       createEl("h3", "pk-drill-stem", "接着上次那组？"),
-      createEl("p", "pk-drill-extra", "进度还在这一页上。"),
+      createEl("p", "pk-drill-extra", label),
     );
     const row = createEl("div", "pk-done-actions");
     const yes = createEl("button", "pk-btn", `接着${verb}`);
@@ -1836,7 +1843,7 @@ export function mountDrillView(root: HTMLElement, ctx: DrillContext): DrillHandl
     no.type = "button";
     yes.addEventListener("click", () => resumeSaved(saved));
     no.addEventListener("click", () => {
-      local.drillSaved = null;
+      clear();
       void openFresh();
     });
     row.append(yes, no);
@@ -2014,6 +2021,7 @@ export function mountDrillView(root: HTMLElement, ctx: DrillContext): DrillHandl
       }
       return;
     }
+    const choice = progress.choice(event);
     if (phase === "ask" && /^[1-9]$/.test(event.key)) {
       event.preventDefault();
       pickAt(Number(event.key) - 1);
@@ -2021,7 +2029,7 @@ export function mountDrillView(root: HTMLElement, ctx: DrillContext): DrillHandl
     }
     if (
       phase === "ask" &&
-      /^[a-i]$/i.test(event.key) &&
+      choice > 0 &&
       !event.metaKey &&
       !event.ctrlKey &&
       !event.altKey &&
@@ -2029,11 +2037,10 @@ export function mountDrillView(root: HTMLElement, ctx: DrillContext): DrillHandl
       !target?.closest?.("input,textarea")
     ) {
       event.preventDefault();
-      pickAt("abcdefghi".indexOf(event.key.toLowerCase()));
+      pickAt(choice - 1);
     }
   }
 
-  const saved = local.drillSaved as DrillSavedSnapshot | undefined;
   if (route.demo) {
     route.items = route.items || [
       structuredClone(DRILL_FIXTURES.choice),
@@ -2046,14 +2053,15 @@ export function mountDrillView(root: HTMLElement, ctx: DrillContext): DrillHandl
       },
     ];
     void openFresh();
-  } else if (!route.force && sameSaved(saved)) {
-    askResume(saved);
+  } else if (!route.force && saved) {
+    askResume(saved as unknown as DrillSavedSnapshot);
   } else {
     void openFresh();
   }
 
   return {
     unmount() {
+      stop();
       alive = false;
       stemResizeObserver?.disconnect();
       stemResizeObserver = null;
@@ -2072,6 +2080,7 @@ export function mountDrillView(root: HTMLElement, ctx: DrillContext): DrillHandl
     },
     keydown: onKey,
     pause() {
+      snapshot();
       synth?.cancel();
     },
     resume() {},
