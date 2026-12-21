@@ -568,9 +568,14 @@ describe("study-game-modes (K6-22b)", () => {
       root.append(top);
       document.body.append(root);
 
+      vi.spyOn(top, "getBoundingClientRect").mockReturnValue(new DOMRect(100, 40, 400, 40));
       const handle = battle.attach(root, { route: { source: "hunt" }, top });
       expect(handle).not.toBeNull();
       expect(root.dataset.battle).toBe("1");
+      vi.advanceTimersByTime(20);
+      const style = document.documentElement.style;
+      expect(style.getPropertyValue("--pkb-arena-bottom")).toBe("80px");
+      expect(style.getPropertyValue("--pkb-arena-cx")).toBe("300px");
 
       handle!.show(
         { monster: { id: "m1", species: "echo-bat", name: "回声蝙蝠", level: 3, wins: 1 } },
@@ -664,7 +669,7 @@ describe("study-game-modes (K6-22b)", () => {
       document.body.append(host);
       const rt = battle.mountGuard(host, {
         local: () => ({
-          returnView: "gamemap",
+          returnView: "today",
           guardRoute: {
             node: { id: "n1", name: "第一关", region: "vocab" },
             payload: {
@@ -726,6 +731,10 @@ describe("study-game-modes (K6-22b)", () => {
         expect(host.querySelector(".pkb-result")?.getAttribute("data-passed")).toBe("true");
       });
       expect(instances[0].defeat).toHaveBeenCalledOnce();
+      ctxGo.mockClear();
+      host.querySelector<HTMLButtonElement>(".pkb-result__act .pkg-btn")!.click();
+      expect(ctxGo).toHaveBeenCalledExactlyOnceWith("today");
+      expect(goSpy).not.toHaveBeenCalled();
       rt!.unmount!();
     });
 
@@ -777,7 +786,12 @@ describe("study-game-modes (K6-22b)", () => {
       });
       const drillStart = vi.fn<(opts: Record<string, unknown>) => void>();
       const { desk, paneState } = createFakeDesk();
-      const battle = createBattleMode({ game, desk, drill: { start: drillStart } });
+      const goBack = vi.fn<() => void>();
+      const battle = createBattleMode({
+        game: { ...game, goBack, backLabel: () => "回地图" },
+        desk,
+        drill: { start: drillStart },
+      });
 
       const host = document.createElement("div");
       document.body.append(host);
@@ -793,6 +807,10 @@ describe("study-game-modes (K6-22b)", () => {
         });
       });
 
+      const back = host.querySelector<HTMLButtonElement>(".pkb-x")!;
+      expect(back.getAttribute("aria-label")).toBe("回地图");
+      back.click();
+      expect(goBack).toHaveBeenCalledOnce();
       const target = new EventTarget();
       const unbind = battle.bindOpenEvent(target);
       target.dispatchEvent(
@@ -1365,6 +1383,79 @@ describe("study-game-modes (K6-22b)", () => {
       ).toBeNull();
     });
 
+    it("keeps the practice entry and question selectors used by redo-qa distinct", () => {
+      const src = readFileSync(path.join(here, "practice.ts"), "utf8");
+      expect(src).toContain("pane.state.practiceSet = ");
+      for (const name of [
+        "pkp-set",
+        "pkp-quick",
+        "pkp-points",
+        "pkg-seg",
+        "pkq-opt",
+        "pkq-input",
+        "pkq-essay",
+        "pkq-fb",
+        "pkq-result",
+      ]) {
+        expect(src).toContain(name);
+      }
+      for (const name of [
+        "pk-drill-q",
+        "pk-drill-count",
+        "pkb-opt",
+        "pkp-letter",
+        "pkp-input",
+        "pkp-essay",
+        "pk-drill-check",
+        "pkp-fb",
+        "pkb-result",
+      ]) {
+        expect(src).not.toContain(name);
+      }
+    });
+
+    it("forwards Escape once and unmounts the latest set after repeated replay", async () => {
+      const { desk, paneState, goSpy } = createFakeDesk();
+      const { stageHost, instances } = createFakeStageHost();
+      let seq = 0;
+      const nextSet = () => ({
+        setId: String(++seq),
+        mode: "random",
+        items: [{ itemId: "q", qkind: "choice", prompt: "Choose", options: ["A", "B"] }],
+      });
+      paneState.practiceSet = nextSet();
+      const { game } = createFakeGame((method) => {
+        if (method === "practice.start") {
+          return nextSet();
+        }
+        if (method === "practice.answer") {
+          return { correct: true, answer: 0, key: "A", combo: 1 };
+        }
+        return { scored: 1, correct: 1, maxCombo: 1, awards: [] };
+      });
+      const host = document.createElement("div");
+      document.body.append(host);
+      const practice = createPracticeMode({ desk, game, stage: stageHost, fx: createFakeFx() });
+      const rt = practice.mountSet(host, { local: () => paneState });
+      for (let round = 1; round <= 3; round++) {
+        rt.keydown!(new KeyboardEvent("keydown", { key: "Escape" }));
+        expect(goSpy).toHaveBeenCalledTimes(round);
+        if (round === 3) {
+          break;
+        }
+        const option = host.querySelector<HTMLButtonElement>(".pkq-opt")!;
+        option.click();
+        option.click();
+        await vi.waitFor(() => expect(host.querySelector(".pkq-fb .pkq-next")).not.toBeNull());
+        host.querySelector<HTMLButtonElement>(".pkq-fb .pkq-next")!.click();
+        await vi.waitFor(() => expect(host.querySelector(".pkq-again")).not.toBeNull());
+        host.querySelector<HTMLButtonElement>(".pkq-again")!.click();
+        await vi.waitFor(() => expect(instances).toHaveLength(round + 1));
+      }
+      rt.unmount!();
+      expect(instances[2].destroy).toHaveBeenCalledOnce();
+    });
+
     it("orchestrates practice set: skill eliminate, knockdown/revive, explain on demand, and finish rank", async () => {
       let answerStep = 0;
       const { game, callSpy } = createFakeGame((method) => {
@@ -1497,6 +1588,8 @@ describe("study-game-modes (K6-22b)", () => {
         "gameshop",
         "gamewardrobe",
       ]);
+      expect(views.get("gameguard")?.wide).toBe(720);
+      expect(views.get("gamehunt")?.wide).toBe(720);
       expect(fx.registerScene).toHaveBeenCalledTimes(2);
     });
 
