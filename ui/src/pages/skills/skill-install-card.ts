@@ -11,7 +11,7 @@ import type {
   SkillInstallControllerApi,
   SkillInstallSnapshot,
 } from "./skill-install-controller.ts";
-import { isScriptFile } from "./skill-install-helpers.ts";
+import { isScriptFile, mcpChoiceKey, skillChoices } from "./skill-install-helpers.ts";
 
 export class SkillInstallCard extends LitElement {
   @property({ attribute: false }) controller: SkillInstallControllerApi | null = null;
@@ -27,6 +27,18 @@ export class SkillInstallCard extends LitElement {
       return nothing;
     }
     const controller = this.controller;
+    const picks = [
+      ...skillChoices(snapshot.skills).map(({ key, label }) => ({
+        key,
+        label,
+        checked: snapshot.checked[key] !== false,
+      })),
+      ...snapshot.mcp.map(({ name }) => ({
+        key: mcpChoiceKey(name),
+        label: `MCP · ${name}`,
+        checked: snapshot.checked[mcpChoiceKey(name)] === true,
+      })),
+    ];
     return html`
       <section class="pk-skill-install" aria-label="从 GitHub 安装">
         <header class="pk-skill-install__head">
@@ -42,6 +54,7 @@ export class SkillInstallCard extends LitElement {
             autocomplete="off"
             spellcheck="false"
             .value=${snapshot.url}
+            ?readonly=${snapshot.installing}
             @input=${(event: Event) => controller?.setUrl((event.target as HTMLInputElement).value)}
           />
         </label>
@@ -58,7 +71,7 @@ export class SkillInstallCard extends LitElement {
             class="pk-skill-install__confirm"
             type="button"
             ?hidden=${!snapshot.canConfirm}
-            ?disabled=${snapshot.busy}
+            ?disabled=${snapshot.busy || !picks.some(({ checked }) => checked)}
             @click=${() => void controller?.confirm()}
           >
             安装
@@ -103,22 +116,30 @@ export class SkillInstallCard extends LitElement {
           )}
         </ul>
         <div class="pk-skill-install__picks">
-          ${snapshot.skills.map(
-            (skill) => html`
+          ${picks.map(
+            ({ key, label, checked }) => html`
               <label class="pk-skill-install__pick-row">
                 <input
                   class="pk-skill-install__pick"
                   type="checkbox"
-                  .value=${skill.name}
-                  .checked=${snapshot.checked[skill.name] !== false}
+                  .value=${key}
+                  .checked=${checked}
+                  ?disabled=${snapshot.busy}
                   @change=${(event: Event) =>
-                    controller?.setChecked(skill.name, (event.target as HTMLInputElement).checked)}
+                    controller?.setChecked(key, (event.target as HTMLInputElement).checked)}
                 />
-                <span class="pk-skill-install__pick-name">${skill.name}</span>
+                <span class="pk-skill-install__pick-name">${label}</span>
               </label>
             `,
           )}
         </div>
+        ${snapshot.mcpWarnings.length
+          ? html`<ul class="pk-skill-install__files" aria-label="MCP 预览警告">
+              ${snapshot.mcpWarnings.map(
+                (warning) => html`<li class="pk-skill-install__file">${warning}</li>`,
+              )}
+            </ul>`
+          : nothing}
       </section>
     `;
   }

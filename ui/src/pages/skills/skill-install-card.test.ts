@@ -88,3 +88,35 @@ describe("skill preview cancellation", () => {
     expect(document.activeElement).not.toBe(url);
   });
 });
+
+it("renders duplicate directory labels and explicitly selected MCP without exposing configuration", async () => {
+  const card = document.createElement("pk-skill-install-card") as SkillInstallCard;
+  const request = vi.fn<SkillInstallRequest>().mockResolvedValue({
+    token: "fixture",
+    skills: [
+      { name: "demo", dir: "." },
+      { name: "demo", dir: "sub" },
+    ],
+    mcp: [{ name: "connector", config: { command: "fixture-hidden-config" } }],
+    mcpWarnings: ["忽略了一条无效配置。"],
+  });
+  const controller = createSkillInstallController({
+    request,
+    onChange: (snapshot) => {
+      card.snapshot = snapshot;
+    },
+  });
+  card.controller = controller;
+  document.body.append(card);
+  await controller.preview();
+  await card.updateComplete;
+  expect(card.textContent).toContain("demo · .");
+  expect(card.textContent).toContain("demo · sub");
+  expect(card.textContent).toContain("MCP · connector");
+  expect(card.textContent).not.toContain("fixture-hidden-config");
+  expect(card.textContent).toContain("忽略了一条无效配置。");
+  const picks = [...card.querySelectorAll<HTMLInputElement>(".pk-skill-install__pick")];
+  expect(picks.map((box) => box.checked)).toEqual([true, true, false]);
+  picks[0].click();
+  expect(controller.getSnapshot().checked['["demo","."]']).toBe(false);
+});
