@@ -36,10 +36,10 @@ function fixture() {
         lists.push(request);
         return request.promise;
       }
-      if (method === "pinkie.connectors.setEnabled") {
+      if (method === "pinkie.connectors.toggle") {
         return {};
       }
-      if (method === "pinkie.connectors.add") {
+      if (method === "pinkie.connectors.save") {
         return add(params);
       }
       throw new Error(`Unexpected method: ${method}`);
