@@ -294,8 +294,11 @@ export class MetreCommandPalette extends LitElement {
       this.selectAndReveal(index === null ? null : results[index]!.candidate.id);
       return;
     }
-    if (event.key === "Enter") {
+    if (event.key === "Enter" && !event.defaultPrevented) {
       event.preventDefault();
+      if (event.repeat) {
+        return;
+      }
       const results = this.results();
       const index = this.selectedIndex(results);
       if (index !== null) {
