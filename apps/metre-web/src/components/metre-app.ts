@@ -143,6 +143,7 @@ import "./workbench/metre-workbench-pane.js";
 import type { WorkbenchTab } from "./workbench/workbench-tabs-store.js";
 import "./diff/metre-diff-panel.js";
 import "./panes/metre-all-sessions-board.js";
+import { AllSessionsUsage } from "../controllers/all-sessions-usage.js";
 import type { AllSessionsUsageStat } from "./panes/metre-all-sessions-board.js";
 import { buildAllSessionsView } from "./panes/all-sessions-store.js";
 import "./shell/metre-live-layout.js";
@@ -667,6 +668,7 @@ export class MetreApp extends LitElement {
    * `TopbarPaneMode` deliberately excludes them -- see that file's header). */
   @state() private activePaneMode: PaneMode | null = null;
   private paneCloseOpener: HTMLButtonElement | null = null;
+  private readonly inlineUsage = new AllSessionsUsage();
   /** Local filter pill selection for the all-sessions board (W9-W10-WIRE
    * item ②). Kept here rather than in `MetreAppModel` since it is pure
    * client-side UI state with no gateway round-trip, same as `composerDraft`. */
@@ -1158,6 +1160,7 @@ export class MetreApp extends LitElement {
   }
 
   override disconnectedCallback(): void {
+    this.inlineUsage.sync(null);
     this.threadViewGeneration += 1;
     this.queueEditFocus?.abort();
     this.queueEditFocus = null;
@@ -1232,6 +1235,7 @@ export class MetreApp extends LitElement {
     );
     if (this.isConnected) {
       if (changed.has("model")) {
+        this.inlineUsage.sync(this.model);
         this.syncMemoryEditor();
         this.syncEnsembleBoard();
       }
@@ -1927,9 +1931,9 @@ export class MetreApp extends LitElement {
           .view=${buildAllSessionsView(this.model.sessions, this.allSessionsFilter)}
           .filter=${this.allSessionsFilter}
           .selectedKey=${this.model.selectedKey}
-          .usageByKey=${this.model.allSessionsUsageByKey ?? new Map()}
-          .usageLoadingKeys=${this.model.allSessionsUsageLoadingKeys ?? new Set()}
-          .usageErrorsByKey=${this.model.allSessionsUsageErrorsByKey ?? new Map()}
+          .usageByKey=${this.model.allSessionsUsageByKey ?? this.inlineUsage.rows}
+          .usageLoadingKeys=${this.model.allSessionsUsageLoadingKeys ?? this.inlineUsage.loading}
+          .usageErrorsByKey=${this.model.allSessionsUsageErrorsByKey ?? this.inlineUsage.errors}
           @metre-all-sessions-filter=${(event: CustomEvent<{ filter: SessionFilter }>) => {
             this.allSessionsFilter = event.detail.filter;
           }}
@@ -1937,7 +1941,12 @@ export class MetreApp extends LitElement {
             this.emitSessionJump(event.detail.sessionKey)}
           @metre-all-sessions-expand-usage=${(event: CustomEvent<{ sessionKey: string; expanded: boolean }>) => {
             if (event.detail.expanded) {
-              this.model.onExpandAllSessionsUsage?.(event.detail.sessionKey);
+              const { sessionKey } = event.detail;
+              if (this.model.onExpandAllSessionsUsage) {
+                this.model.onExpandAllSessionsUsage(sessionKey);
+              } else if (this.isConnected) {
+                void this.inlineUsage.expand(this.model, sessionKey, () => this.requestUpdate());
+              }
             }
           }}
         ></metre-all-sessions-board>`;
