@@ -33,6 +33,7 @@ import {
 import "../pin-bar/metre-message-pins.js";
 import {
   extractReadableMessage,
+  isVisibleTurnItem,
   type MetreTurnItem,
   type TurnPinToggleDetail,
 } from "./metre-turn-item.js";
@@ -245,7 +246,7 @@ export class MetreTimeline extends LitElement {
         @wheel=${() => this.cancelInitialAnchor()}
         @keydown=${() => this.cancelInitialAnchor()}
       >
-        ${this.items.length === 0
+        ${this.visibleItems.length === 0
           ? html`<div class="empty">暂无内容</div>`
           : html`
               <div
@@ -265,7 +266,7 @@ export class MetreTimeline extends LitElement {
               </div>
             `}
       </div>
-      ${!this.pinnedToBottom && this.items.length > 0
+      ${!this.pinnedToBottom && this.visibleItems.length > 0
         ? html`
             <button type="button" class="back-to-bottom" @click=${() => this.handleBackToBottom()}>
               回到底部
@@ -278,10 +279,21 @@ export class MetreTimeline extends LitElement {
     `;
   }
 
+  private projectedItems: readonly ThreadTurnItem[] | undefined;
+  private visibleItemsCache: readonly ThreadTurnItem[] = [];
+
+  private get visibleItems(): readonly ThreadTurnItem[] {
+    if (this.projectedItems !== this.items) {
+      this.projectedItems = this.items;
+      this.visibleItemsCache = this.items.filter(isVisibleTurnItem);
+    }
+    return this.visibleItemsCache;
+  }
+
   private renderItems(): TemplateResult[] {
     const pinnedIds = new Set(this.messagePins.map((pin) => pin.id));
     const pinsOn = this.pinStorage !== null && isPinnableSessionKey(this.sessionKey);
-    return this.items.map((item) => {
+    return this.visibleItems.map((item) => {
       const pinId = pinsOn ? pinIdForTurn(item) : "";
       return html`<metre-turn-item
         .item=${item}
@@ -323,7 +335,7 @@ export class MetreTimeline extends LitElement {
   }
 
   override firstUpdated(): void {
-    if (this.sessionKey && this.items.length === 0 && this.scrollEl?.scrollTop === 0) {
+    if (this.sessionKey && this.visibleItems.length === 0 && this.scrollEl?.scrollTop === 0) {
       this.awaitingInitialSession = this.sessionKey;
     }
     this.scrollToBottom();
@@ -347,13 +359,13 @@ export class MetreTimeline extends LitElement {
     const baseline = this.awaitingUnreadBaseline;
     if (
       baseline &&
-      this.items.length > 0 &&
-      this.items.every((row) => row.threadId === this.sessionKey)
+      this.visibleItems.length > 0 &&
+      this.visibleItems.every((row) => row.threadId === this.sessionKey)
     ) {
       this.awaitingUnreadBaseline = false;
     }
     if (changed.has("items")) {
-      const nextItemCount = this.items.length;
+      const nextItemCount = this.visibleItems.length;
       // A shrinking item list means the thread was replaced (e.g. a session
       // switch), not that unread messages arrived -- any unread count left
       // over from the previous thread is stale and must not survive onto
@@ -361,7 +373,9 @@ export class MetreTimeline extends LitElement {
       const shrunk = nextItemCount < this.previousItemCount;
       let arrived = Math.max(0, nextItemCount - this.previousItemCount);
       // Even a growing replay window can evict old rows or backfill earlier ones.
-      const previousItems = changed.get("items") as readonly ThreadTurnItem[] | undefined;
+      const previousItems = (changed.get("items") as readonly ThreadTurnItem[] | undefined)?.filter(
+        isVisibleTurnItem,
+      );
       if (
         this.sessionKey &&
         !changed.has("sessionKey") &&
@@ -370,11 +384,11 @@ export class MetreTimeline extends LitElement {
           (!shrunk &&
             this.isUserScrolledUp &&
             isSequencedWindow(previousItems, this.sessionKey) &&
-            isSequencedWindow(this.items, this.sessionKey)))
+            isSequencedWindow(this.visibleItems, this.sessionKey)))
       ) {
         const previousLastSequence = previousItems.reduce((max, item) => Math.max(max, item.sequence), 0);
         if (previousLastSequence > 0) {
-          arrived = this.items.filter((item) => item.sequence > previousLastSequence).length;
+          arrived = this.visibleItems.filter((item) => item.sequence > previousLastSequence).length;
         }
       }
       this.pinnedToBottom = shouldStickToBottom({
@@ -392,7 +406,7 @@ export class MetreTimeline extends LitElement {
   override updated(): void {
     const session = this.awaitingInitialSession;
     const initialRowsArrived =
-      session !== null && session === this.sessionKey && this.items.length > 0;
+      session !== null && session === this.sessionKey && this.visibleItems.length > 0;
     const scroll = initialRowsArrived ? this.scrollEl : undefined;
     const prePlacement = scroll?.scrollTop;
     const placement =
@@ -413,7 +427,7 @@ export class MetreTimeline extends LitElement {
     }
     if (placement) {
       this.initialHistoryPlacement = placement;
-      void this.settleFirstHistoryAnchor(placement, this.items).finally(() => {
+      void this.settleFirstHistoryAnchor(placement, this.visibleItems).finally(() => {
         if (this.initialHistoryPlacement === placement) {
           this.initialHistoryPlacement = null;
         }
@@ -444,8 +458,8 @@ export class MetreTimeline extends LitElement {
       this.sessionKey !== session ||
       this.scrollEl !== scroll ||
       scroll.scrollTop !== placedTop ||
-      this.items.length !== items.length ||
-      this.items.some((item, index) => {
+      this.visibleItems.length !== items.length ||
+      this.visibleItems.some((item, index) => {
         const original = items[index];
         return (
           item !== original &&
