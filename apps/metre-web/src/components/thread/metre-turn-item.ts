@@ -245,6 +245,8 @@ export function normalizeCodeBlockPayload(payload: unknown): NormalizedCodeBlock
         readOptionalString(nested, "stdout") ??
         readOptionalString(nested, "stderr"))
       : null) ??
+    readOptionalString(payload, "delta") ??
+    (nested ? readOptionalString(nested, "delta") : null) ??
     "";
   return {
     code,
