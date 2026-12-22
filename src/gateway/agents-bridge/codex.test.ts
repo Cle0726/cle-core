@@ -255,6 +255,7 @@ readline.createInterface({input: process.stdin}).on('line', line => {
   if (x.method === 'thread/rollback' || x.method === 'turn/steer' || x.method === 'turn/interrupt') send({id:x.id,result:{}});
   if (x.method === 'turn/start') { if (p.input?.[0]?.text === 'slow') deferredStart = x.id; else send({id:x.id,result:{turn:{id:'native-turn'}}}); }
   if (x.method === 'test/release' && deferredStart) { send({id:deferredStart,result:{turn:{id:'native-turn'}}}); deferredStart = null; }
+  if (x.method === 'test/output') notify('item/commandExecution/outputDelta',{itemId:'job',delta:p.delta});
   if (x.method === 'test/background/start') notify('item/started',{item:{type:'commandExecution',id:'job'}});
   if (x.method === 'test/background/end') notify('item/completed',{item:{type:'commandExecution',id:'job'}});
   if (x.method === 'test/child') notify('item/started',{item:{type:'collabAgentToolCall',receiverThreadIds:['child']}});
@@ -319,6 +320,22 @@ async function fixture() {
 describe("codex adapter", () => {
   it("fake process passes all adapter traps", async () => {
     await runAdapterTraps(fixture);
+  });
+
+  it("redacts synthetic command output before emitting the delta", async () => {
+    const f = await fixture();
+    try {
+      await f.adapter.startTurn({ threadId: "parent", turnId: "turn", input: "fixture" });
+      const secret = "sk-SYNTHETIC_FIXTURE_12345678901234567890";
+      await f.adapter.transport.request("test/output", { delta: "public line\nAPI_KEY=" + secret });
+      const delta = (await f.controls.events()).find(
+        (event) => event.kind === "command_output.delta",
+      );
+      expect(delta?.delta).toContain("public line");
+      expect(delta?.delta).not.toContain(secret);
+    } finally {
+      await f.dispose();
+    }
   });
 
   it("pre-start interruption is terminal and never starts the provider turn", async () => {

@@ -767,11 +767,15 @@ export class ClaudeAdapter {
       } else if (state.background.get(owner.id) === "running") {
         this.setBackground(state, owner.id, status);
       }
-    } else if (msg.subtype === "status" || msg.subtype === "compact_boundary") {
+    } else if (
+      msg.subtype === "status" ||
+      msg.subtype === "compact_boundary" ||
+      msg.subtype === "api_retry"
+    ) {
       this.emit("provider_thread.updated", {
         threadId,
         turnId,
-        status: msg.status ?? msg.subtype,
+        status: msg.subtype === "api_retry" ? "api_retry" : (msg.status ?? msg.subtype),
       });
     }
   }
