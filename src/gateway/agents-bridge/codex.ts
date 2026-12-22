@@ -1,6 +1,7 @@
 // Transport for the local Codex app-server. It does not inspect login state or credentials.
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
+import { redactSensitiveText } from "../../logging/redact.js";
 import {
   classifyAdapterFailure,
   createAdapterEvent,
@@ -944,7 +945,10 @@ export class CodexAdapter {
         threadId,
         turnId,
         itemId: params.itemId,
-        delta: params.delta,
+        delta:
+          typeof params.delta === "string"
+            ? redactSensitiveText(params.delta, { mode: "tools" })
+            : undefined,
       });
     } else if (method === "thread/status/changed") {
       this.emit("provider_thread.updated", { threadId, status: params.status });

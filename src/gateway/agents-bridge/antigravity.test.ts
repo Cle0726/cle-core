@@ -32,6 +32,7 @@ readline.createInterface({input:process.stdin}).on('line', line => {
  else if (x.method === 'test/release') { if (deferredNew) send({id:deferredNew,result:{sessionId:'native'}}); send({id:x.id,result:{}}); }
  else if (x.method === 'test/background/start') { update({sessionUpdate:'tool_call',toolCallId:'job',kind:'execute',status:'in_progress'}); send({id:x.id,result:{}}); }
  else if (x.method === 'test/background/end') { update({sessionUpdate:'tool_call_update',toolCallId:'job',status:'completed'}); send({id:x.id,result:{}}); }
+ else if (x.method === 'test/output') { update({...p,toolCallId:'job'}); send({id:x.id,result:{}}); }
  else if (x.method === 'test/child') { update({sessionUpdate:'tool_call',toolCallId:'child-call',kind:'think',status:'in_progress',_meta:{subagentId:'child'}}); send({id:x.id,result:{}}); }
  else if (x.method === 'test/approval') { send({id:99,method:'session/request_permission',params:{sessionId:'native',toolCall:{toolCallId:'job'},options:[{optionId:'yes',name:'Allow',kind:'allow_once'}]}}); send({id:x.id,result:{}}); }
  else if (x.method === 'test/parent/end') { send({id:prompt,result:{stopReason:'end_turn'}}); send({id:x.id,result:{}}); }
@@ -41,8 +42,12 @@ readline.createInterface({input:process.stdin}).on('line', line => {
 });`;
 
 // Ignores the requested executable: the fake ACP peer is a local node process.
-const spawnFake: AntigravitySpawn = (_command, _args, options) =>
-  spawn(process.execPath, ["-e", peer], options as SpawnOptions) as unknown as AntigravityChild;
+const spawnFake: AntigravitySpawn = (_command, _args, options) => {
+  // The shim needs verbatim cmd.exe arguments; the fake Node peer does not.
+  const forwarded: SpawnOptions = { ...options };
+  delete forwarded.windowsVerbatimArguments;
+  return spawn(process.execPath, ["-e", peer], forwarded) as unknown as AntigravityChild;
+};
 
 type Fixture = {
   runtime: AntigravityAdapter;
@@ -96,6 +101,34 @@ async function fixture(): Promise<Fixture> {
     },
   };
 }
+
+it("redacts both nested tool content and diffs before emitting updates", async () => {
+  const f = await fixture();
+  try {
+    const secret = "sk-SYNTHETIC_FIXTURE_12345678901234567890";
+    const output = "API_KEY=" + secret;
+    await f.runtime.transport.request("test/output", {
+      sessionUpdate: "tool_call",
+      kind: "execute",
+      content: [{ type: "text", content: { type: "text", text: "public line " + output } }],
+    });
+    await f.runtime.transport.request("test/output", {
+      sessionUpdate: "tool_call_update",
+      status: "completed",
+      diff: { oldText: output, newText: "public diff " + output, nested: [[output]] },
+    });
+    const events = (await f.controls.events()).filter(
+      (event) => event.kind === "turn_item.updated" || event.kind === "node.updated",
+    );
+    expect(events).toHaveLength(4);
+    const emitted = JSON.stringify(events);
+    expect(emitted).toContain("public line");
+    expect(emitted).toContain("public diff");
+    expect(emitted).not.toContain(secret);
+  } finally {
+    await f.dispose();
+  }
+});
 
 describe("antigravity transport", () => {
   it.skipIf(process.platform !== "win32")(
