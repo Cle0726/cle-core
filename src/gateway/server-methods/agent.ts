@@ -176,6 +176,7 @@ import {
   resolveSessionStoreKey,
   resolveSessionModelRef,
 } from "../session-utils.js";
+import { SESSION_REPLACEMENT_RECORDED } from "../thread-events-session-replacement.js";
 import { formatForLog } from "../ws-log.js";
 import { waitForAgentJob } from "./agent-job.js";
 import {
@@ -1411,13 +1412,16 @@ export const agentHandlers: GatewayRequestHandlers = {
           },
         });
         respond(true, responsePayload, undefined, { runId });
-        emitSessionsChanged(context, {
+        // The reset service already recorded the session_replaced event with old/new IDs.
+        const changed = {
           sessionKey: completion.sessionKey,
           ...(completion.sessionKey === "global" && completion.agentId
             ? { agentId: completion.agentId }
             : {}),
           reason: completion.reason,
-        });
+          [SESSION_REPLACEMENT_RECORDED]: true,
+        };
+        emitSessionsChanged(context, changed);
         return true;
       }
       const stopReason = AGENT_RUN_RESTART_ABORT_STOP_REASON;
@@ -2135,11 +2139,14 @@ export const agentHandlers: GatewayRequestHandlers = {
             },
           });
           respond(true, responsePayload, undefined, { runId });
-          emitSessionsChanged(context, {
+          // The reset service already recorded the session_replaced event with old/new IDs.
+          const changed = {
             sessionKey: resetResult.key,
             ...(resetResult.key === "global" && agentId ? { agentId } : {}),
             reason: resetReason,
-          });
+            [SESSION_REPLACEMENT_RECORDED]: true,
+          };
+          emitSessionsChanged(context, changed);
           return;
         }
       }
