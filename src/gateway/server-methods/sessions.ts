@@ -1432,11 +1432,14 @@ export const sessionsHandlers: GatewayRequestHandlers = {
         },
         undefined,
       );
-      emitSessionsChanged(context, {
+      // The reset service already recorded the session_replaced event with old/new IDs.
+      const changed = {
         sessionKey: created.key,
         ...(created.key === "global" ? { agentId: created.agentId } : {}),
         reason: "new",
-      });
+        [SESSION_REPLACEMENT_RECORDED]: true,
+      };
+      emitSessionsChanged(context, changed);
       return;
     }
 

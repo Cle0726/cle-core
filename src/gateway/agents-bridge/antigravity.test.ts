@@ -111,11 +111,13 @@ it("redacts both nested tool content and diffs before emitting updates", async (
       sessionUpdate: "tool_call",
       kind: "execute",
       content: [{ type: "text", content: { type: "text", text: "public line " + output } }],
+      rawInput: { command: "public input " + output },
     });
     await f.runtime.transport.request("test/output", {
       sessionUpdate: "tool_call_update",
       status: "completed",
       diff: { oldText: output, newText: "public diff " + output, nested: [[output]] },
+      rawOutput: { stdout: "public raw " + output },
     });
     const events = (await f.controls.events()).filter(
       (event) => event.kind === "turn_item.updated" || event.kind === "node.updated",
@@ -123,7 +125,9 @@ it("redacts both nested tool content and diffs before emitting updates", async (
     expect(events).toHaveLength(4);
     const emitted = JSON.stringify(events);
     expect(emitted).toContain("public line");
+    expect(emitted).toContain("public input");
     expect(emitted).toContain("public diff");
+    expect(emitted).toContain("public raw");
     expect(emitted).not.toContain(secret);
   } finally {
     await f.dispose();

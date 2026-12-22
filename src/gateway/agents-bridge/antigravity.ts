@@ -840,6 +840,8 @@ export class AntigravityAdapter {
         ...update,
         ...("content" in update ? { content: redactToolContent(update.content) } : {}),
         ...("diff" in update ? { diff: redactToolContent(update.diff) } : {}),
+        ...("rawInput" in update ? { rawInput: redactToolContent(update.rawInput) } : {}),
+        ...("rawOutput" in update ? { rawOutput: redactToolContent(update.rawOutput) } : {}),
         kind,
         status,
       };
