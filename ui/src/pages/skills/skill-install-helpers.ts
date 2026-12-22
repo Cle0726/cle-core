@@ -31,7 +31,7 @@ export const SKILL_INSTALL_MESSAGES = Object.freeze({
   previewing: "正在预览…",
   installing: "正在安装…",
   disconnected: "还没连上碧琪，稍等一下再试。",
-  empty: "这个仓库里没有找到技能。",
+  empty: "这个仓库里没有找到技能或 MCP 服务。",
   pick: "请选择要安装的技能。",
   previewFailed: "预览没有完成，再试一次。",
   installFailed: "安装没有完成，再试一次。",
