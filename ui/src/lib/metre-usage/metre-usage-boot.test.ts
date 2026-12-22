@@ -1,5 +1,7 @@
 /* @vitest-environment jsdom */
 
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { install as installBoot } from "../../boot/815-metre-usage.ts";
 import { POLL_MS, installMetreUsage, type MetreUsageBridge } from "./metre-usage-boot.ts";
@@ -254,3 +256,24 @@ it.each(["popstate", "laolao:sessions-changed", "poll"])(
     expect(nav(doc)).toHaveLength(0);
   },
 );
+
+it("scopes usage styles to Metre and uses the shared refresh mechanism", () => {
+  const css = readFileSync(
+    resolve(import.meta.dirname, "../../styles/boot/815-metre-usage.css"),
+    "utf8",
+  );
+  expect(css).not.toMatch(/!\s*important/i);
+  const sheet = new CSSStyleSheet();
+  sheet.replaceSync(css);
+  expect(sheet.cssRules.length).toBeGreaterThan(0);
+  for (const rule of sheet.cssRules) {
+    expect(rule).toBeInstanceOf(CSSStyleRule);
+    for (const selector of (rule as CSSStyleRule).selectorText.split(",")) {
+      expect(selector.trim()).toMatch(/^html\[data-laolao-mode="metre"\]/);
+    }
+  }
+  for (const file of ["usage-nav.ts", "metre-usage-boot.ts"]) {
+    const source = readFileSync(resolve(import.meta.dirname, file), "utf8");
+    expect(source).not.toMatch(/setInterval\(|new MutationObserver|window\.__\w+\s*=/);
+  }
+});
