@@ -182,7 +182,7 @@ describe("K8-3 event dictionary across the live Metre shell", () => {
     });
   });
 
-  it("advances the replay cursor past an unknown kind and still renders the next known event", async () => {
+  it("advances the replay cursor past an unknown kind without showing a row", async () => {
     const { app, log, mount, replays } = harness();
     const before = log.append(threadId, "user_message", { text: "之前" });
     mount();
@@ -201,9 +201,7 @@ describe("K8-3 event dictionary across the live Metre shell", () => {
         "之后",
       ),
     );
-    expect(turns(app).at(-1)?.item.sequence).toBe(after.sequence);
-    // This checks forward progress, not the separate presentation contract that
-    // an unsupported kind should leave no visible row. See the Draft's red repro.
+    expect(turns(app).map((row) => row.item.sequence)).toEqual([before.sequence, after.sequence]);
   });
 
   it.each([

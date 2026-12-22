@@ -77,6 +77,11 @@ const EVENT_KIND_LABELS: Readonly<Record<string, string>> = Object.freeze({
   continuation_cancelled: "后台任务",
 });
 
+/** Unknown envelopes remain in the stream but have no timeline presentation. */
+export function isVisibleTurnItem(item: ThreadTurnItem): boolean {
+  return item.type !== "event" || Object.hasOwn(EVENT_KIND_LABELS, item.kind);
+}
+
 const LIFECYCLE_KINDS: ReadonlySet<string> = new Set([
   "agent_lifecycle",
   "lifecycle",
