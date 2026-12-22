@@ -182,6 +182,32 @@ describe("K8-3 event dictionary across the live Metre shell", () => {
     });
   });
 
+  it("renders adapter command output from flat and nested delta fields", async () => {
+    const { app, log, mount } = harness();
+    const delta = {
+      provider: "claude",
+      turnId: "turn",
+      itemId: "item",
+      channel: "stdout",
+      delta: "echo hi\n",
+    };
+    log.append(threadId, "command_output.delta", delta);
+    log.append(threadId, "command_output.delta", { data: { ...delta, delta: "nested output" } });
+    log.append(threadId, "command_output.delta", { ...delta, data: { output: "existing output" } });
+    mount();
+    await vi.waitFor(() => {
+      const rows = turns(app);
+      expect(rows).toHaveLength(3);
+      for (const [index, expected] of ["echo hi", "nested output", "existing output"].entries()) {
+        const view = rows[index]?.shadowRoot;
+        expect(view?.querySelector("metre-code-block")?.shadowRoot?.textContent).toContain(
+          expected,
+        );
+        expect(view?.querySelector(".event > pre")).toBeNull();
+      }
+    });
+  });
+
   it("advances the replay cursor past an unknown kind without showing a row", async () => {
     const { app, log, mount, replays } = harness();
     const before = log.append(threadId, "user_message", { text: "之前" });

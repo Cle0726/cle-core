@@ -233,3 +233,33 @@ it.each(["Escape", "close button"] as const)(
     expect(deepActiveElement(document)).toBe(opener);
   },
 );
+
+it("moves focus inside on a pointer click which does not focus the opener, so Escape closes", async () => {
+  const { root, opener } = await mount();
+  expect(deepActiveElement(document)).toBe(document.body);
+  opener.click();
+  const board = () => root.querySelector("metre-ensemble-board");
+  const close = () => board()?.shadowRoot?.querySelector<HTMLButtonElement>(".close-btn");
+  await vi.waitFor(() => {
+    expect(close()).toBeTruthy();
+    expect(deepActiveElement(document)).toBe(close());
+  });
+  deepActiveElement(document)?.dispatchEvent(
+    new KeyboardEvent("keydown", { key: "Escape", bubbles: true, composed: true }),
+  );
+  await vi.waitFor(() => expect(board()).toBeNull());
+  expect(deepActiveElement(document)).toBe(opener);
+});
+
+it("does not move an existing outside focus when the score opens", async () => {
+  const { root, opener } = await mount();
+  const outside = document.body.appendChild(document.createElement("button"));
+  outside.focus();
+  opener.click();
+  await vi.waitFor(() =>
+    expect(
+      root.querySelector("metre-ensemble-board")?.shadowRoot?.querySelector(".close-btn"),
+    ).toBeTruthy(),
+  );
+  expect(deepActiveElement(document)).toBe(outside);
+});
