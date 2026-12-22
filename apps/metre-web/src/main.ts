@@ -1,3 +1,4 @@
+import type { MetreBoardOpenPatchDetail } from "./components/ensemble/metre-measures-patches-card.js";
 import { createExternalEngineDispatch, describeDispatchError } from "./controllers/external-engine-dispatch.js";
 import { bindCompareLive } from "./controllers/compare-live-wire.js";
 import { bindDiffWorkbenchLive } from "./controllers/diff-workbench-wire.js";
@@ -1180,6 +1181,8 @@ export async function bootstrap(): Promise<void> {
     rpc: gateway,
     getConnectionState: () => gateway.getState(),
     onChange: () => requestRepaint?.(),
+    sessionFileRead: true,
+    capabilities: { fileRead: true, terminal: true },
   });
 
   // W7-WIRE (#426): sidebar pin/archive/rename/delete + status filter,
@@ -1343,7 +1346,7 @@ export async function bootstrap(): Promise<void> {
       sidebarActions,
       backgroundJobs: locked ? [] : reconnectCatchup.getBackgroundJobs(selectedKey),
       ...compareWire.getModelFields(),
-      ...diffWorkbenchWire.getModelFields(),
+      ...(locked ? {} : diffWorkbenchWire.getModelFields()),
     };
   };
   requestRepaint = paint;
@@ -1525,6 +1528,20 @@ export async function bootstrap(): Promise<void> {
         paint();
       }
     });
+  });
+
+  app.addEventListener("metre-board-open-patch", (event) => {
+    const detail = (event as CustomEvent<MetreBoardOpenPatchDetail>).detail;
+    if (
+      !detail ||
+      detail.threadId !== selectedKey ||
+      typeof detail.path !== "string" ||
+      lockStatus?.locked ||
+      disposed
+    ) {
+      return;
+    }
+    void diffWorkbenchWire.getBridge().openFileTab(detail.path);
   });
 
   // <metre-session-meta>'s inline title edit commits here: `sessions.patch`
