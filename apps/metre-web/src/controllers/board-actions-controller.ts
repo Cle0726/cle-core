@@ -124,7 +124,9 @@ export class BoardActionsController {
     if (!this.guard()) {
       return;
     }
-    this.patch({ busyAction: "voice-stop", inlineError: null });
+    if (!this.beginAction("voice-stop")) {
+      return;
+    }
     try {
       if (target.external) {
         await this.rpc.request("agents.bridge.stop", { threadId: target.threadId });
@@ -151,7 +153,9 @@ export class BoardActionsController {
     }
     this.pendingSends.add(key);
     try {
-      this.patch({ busyAction: "voice-send", inlineError: null });
+      if (!this.beginAction("voice-send")) {
+        return;
+      }
       if (target.external) {
         await this.rpc.request("agents.bridge.sendTurn", {
           threadId: target.threadId,
@@ -178,7 +182,9 @@ export class BoardActionsController {
       return;
     }
     const sequence = ++this.controlSequence;
-    this.patch({ busyAction: buttonId, inlineError: null });
+    if (!this.beginAction(buttonId)) {
+      return;
+    }
     try {
       const result = await this.rpc.request<{ control?: BoardControlResult["control"] }>(method, {
         parentThreadId: this.state.parentThreadId,
@@ -207,6 +213,19 @@ export class BoardActionsController {
         this.patch({ busyAction: null, inlineError: describeBoardError(error) });
       }
     }
+  }
+
+  private beginAction(busyAction: BoardControlButtonId): boolean {
+    this.patch({ busyAction, inlineError: null });
+    // A synchronous listener can lock the board or disconnect before dispatch.
+    if (this.state.connected && !this.state.locked) {
+      return true;
+    }
+    this.patch({
+      busyAction: null,
+      inlineError: this.state.connected ? BOARD_LOCKED_ERROR : BOARD_OFFLINE_ERROR,
+    });
+    return false;
   }
 
   private guard(): boolean {
