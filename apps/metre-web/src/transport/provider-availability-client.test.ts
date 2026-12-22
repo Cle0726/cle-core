@@ -460,6 +460,57 @@ describe("ProviderAvailabilityClient.getCatalog", () => {
 });
 
 describe("ProviderAvailabilityClient.invalidate", () => {
+  it.each([undefined, "claude"] as const)(
+    "detaches pending probes when invalidating %s",
+    async (provider) => {
+      const resolve: Array<(value: unknown) => void> = [];
+      const { client, request } = makeClient({
+        request: () => new Promise((done) => {
+          resolve.push(done);
+        }),
+      });
+      const previous = client.getProviderAvailability("claude");
+      client.invalidate(provider);
+      const current = client.getProviderAvailability("claude");
+      expect(request).toHaveBeenCalledTimes(2);
+      resolve[1]?.({ provider: makeReportPayload({ version: "2.0.0" }) });
+      await current;
+      resolve[0]?.({ provider: makeReportPayload() });
+      expect((await previous).version).toBe("1.2.3");
+      expect((await client.getProviderAvailability("claude")).version).toBe("2.0.0");
+    },
+  );
+
+  it("keeps a forced refresh shareable after an earlier probe fails", async () => {
+    const { client, request } = makeClient();
+    let finish!: (value: unknown) => void;
+    request.mockRejectedValueOnce(new Error("offline")).mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    const previous = client.getProviderAvailability("claude");
+    const current = client.getProviderAvailability("claude", { forceRefresh: true });
+    await expect(previous).rejects.toThrow();
+    const shared = client.getProviderAvailability("claude");
+    finish({ provider: makeReportPayload() });
+    expect(await shared).toBe(await current);
+    expect(request).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not let a late degraded probe replace a forced refresh", async () => {
+    const { client, request } = makeClient();
+    let rejectOld!: (reason: Error) => void;
+    request.mockReturnValueOnce(new Promise((_, reject) => {
+      rejectOld = reject;
+    })).mockResolvedValueOnce({ provider: makeReportPayload() });
+    const previous = client.getProviderAvailability("claude");
+    const current = await client.getProviderAvailability("claude", { forceRefresh: true });
+    rejectOld(new Error("unknown method"));
+    expect((await previous).status).toBe("unknown");
+    expect(await client.getProviderAvailability("claude")).toBe(current);
+  });
+
   it.each([undefined, "codex"] as const)(
     "starts a new catalog request after invalidating %s and ignores a late old cache write",
     async (provider) => {
