@@ -27,6 +27,21 @@ describe("Metre sidebar worktree ink", () => {
     expect(active.opacity).toBe("0.72");
   });
 
+  it("keeps all styling local to Metre without forced overrides", () => {
+    for (const entry of sheet.cssRules) {
+      expect(entry.cssText).toMatch(/^html\[data-laolao-mode="metre"\]\s/);
+      expect(entry.cssText).not.toMatch(/!\s*important/i);
+    }
+  });
+
+  it("reserves the title width before allocating space to the tag", () => {
+    expect(rule(`${row} span.pk-ml-wt`).flexBasis).toBe("0px");
+    expect(
+      rule(`${row} .sidebar-recent-session__link:has(> .pk-ml-wt) > .sidebar-recent-session__name`)
+        .flex,
+    ).toBe("0 1 auto");
+  });
+
   it("retains the short-label cutoff and long-branch ellipsis", () => {
     expect(rule(`${row} .pk-ml-wt__text`).minWidth).toBe("6ch");
     expect(rule(`${row} .pk-ml-wt__branch`).textOverflow).toBe("ellipsis");
