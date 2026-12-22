@@ -309,3 +309,18 @@ describe("projectThreadLineage & projectThreadSnapshot", () => {
     expect(snapshot.lastSequence).toBe(3);
   });
 });
+
+it("replays wrapped background details and uses the wake payload's actual completion time", () => {
+  const start = {
+    sequence: 1, threadId: T, kind: "background_work", at: 100,
+    payload: { data: { jobId: "task", command: "build", startedAt: 75 } },
+  };
+  expect(projectBackgroundWork([start])[0]).toMatchObject({ detail: "build", startedAt: 75 });
+  const wake = {
+    sequence: 2, threadId: T, kind: "continuation_wake", at: 250,
+    payload: { data: { jobId: "task", detail: { exitCode: 0 }, endedAt: 220 } },
+  };
+  expect(projectBackgroundWork([start, wake])[0]).toMatchObject({
+    status: "completed", detail: { exitCode: 0 }, startedAt: 75, endedAt: 220,
+  });
+});

@@ -244,3 +244,48 @@ it("keeps a remounted layer active when its previous cleanup runs twice", () => 
   cleanup();
   expect(router.isLayerRegistered("overlay")).toBe(false);
 });
+
+describe("held Escape stays on the first dismissal", () => {
+  it("requires a fresh press for each stacked overlay and the assist layer beneath", () => {
+    const router = new ShortcutRouter();
+    const stack = ["details", "menu"];
+    const closed: string[] = [];
+    router.registerLayer({
+      id: "overlay",
+      isActive: () => stack.length > 0,
+      handle: () => {
+        closed.push(stack.pop()!);
+        return true;
+      },
+    });
+    router.registerLayer(layer("assist", true, () => {
+      closed.push("find");
+      return true;
+    }));
+    const press = key({ key: "Escape" });
+    const held = { ...press, repeat: true };
+    expect(router.dispatch(press)).toBe(true);
+    expect(router.dispatch(held)).toBe(true);
+    expect(closed).toEqual(["menu"]);
+    expect(router.dispatch(press)).toBe(true);
+    expect(router.dispatch(held)).toBe(true);
+    expect(closed).toEqual(["menu", "details"]);
+    expect(router.dispatch(press)).toBe(true);
+    expect(closed).toEqual(["menu", "details", "find"]);
+  });
+
+  it("preserves composition, local Escape ownership and higher priority modal handling", () => {
+    const router = new ShortcutRouter();
+    const held = key({ key: "Escape", repeat: true });
+    router.registerLayer(layer("overlay", true));
+    expect(router.dispatch({ ...held, keyCode: 229 })).toBe(false);
+    expect(router.dispatch({ ...held, isLocalEscapeTarget: true })).toBe(false);
+    let handled = false;
+    router.registerLayer(layer("lock-or-modal", true, () => {
+      handled = true;
+      return true;
+    }));
+    expect(router.dispatch(held)).toBe(true);
+    expect(handled).toBe(true);
+  });
+});

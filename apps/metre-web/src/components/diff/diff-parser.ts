@@ -209,6 +209,7 @@ export function parseUnifiedDiff(text: string, options: ParseUnifiedDiffOptions 
         current.oldPath = decodeGitPath(oldFileMatch[1]!).slice(2);
       } else if (current.status === "modified") {
         current.oldPath = null;
+        current.status = "added";
       }
       continue;
     }
@@ -218,6 +219,7 @@ export function parseUnifiedDiff(text: string, options: ParseUnifiedDiffOptions 
         current.newPath = decodeGitPath(newFileMatch[1]!).slice(2);
       } else if (current.status === "modified") {
         current.newPath = null;
+        current.status = "deleted";
       }
       continue;
     }

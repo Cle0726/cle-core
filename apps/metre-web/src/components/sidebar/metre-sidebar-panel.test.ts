@@ -950,6 +950,30 @@ describe("metre-sidebar-panel keyboard navigation", () => {
     expect(handler).not.toHaveBeenCalled();
   });
 
+  it.each([
+    { key: "Enter", isComposing: true },
+    { key: "ArrowDown", keyCode: 229 },
+    { key: "Enter", claimed: true },
+    { key: "End", claimed: true },
+  ])("leaves IME and claimed list keys alone (%o)", async (mode) => {
+    const { el } = await mountSidebarPanel();
+    const handler = vi.fn();
+    el.addEventListener(SIDEBAR_SELECT_EVENT, handler);
+    const row = rowButton(el, ROW_A.key)!;
+    row.focus();
+    const event = new KeyboardEvent("keydown", { ...mode, bubbles: true, cancelable: true });
+    const claimed = "claimed" in mode;
+    if (claimed) {
+      event.preventDefault();
+    }
+    row.dispatchEvent(event);
+    await el.updateComplete;
+    expect(handler).not.toHaveBeenCalled();
+    expect(event.defaultPrevented).toBe(claimed);
+    expect(el.shadowRoot!.activeElement).toBe(row);
+    expect(row.tabIndex).toBe(0);
+  });
+
   it("Enter selects the currently roved row", async () => {
     const { el } = await mountSidebarPanel();
     const handler = vi.fn();

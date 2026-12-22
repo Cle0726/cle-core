@@ -72,6 +72,7 @@ import { loadScenarioFixture, parseScenarioQuery, type ScenarioQuerySuccess } fr
 import { buildScenarioAppSnapshot, type AppConnectionState, type AppSessionSummary } from "./testing/scenario-app-model.js";
 import { buildClassicUrl, isClassicTargetMode } from "./state/classic-switch.js";
 import type { GatewayConnectionState } from "./transport/gateway-client.js";
+import { notifyBackground } from "./components/notifications/desktop-notify-bridge.js";
 import {
   enqueueNotification,
   markNotificationRead,
@@ -1152,6 +1153,7 @@ export async function bootstrap(): Promise<void> {
       createdAt: Date.now(),
     });
     paint();
+    notifyBackground(kind, document.hidden, () => window.Notification);
   };
   let approvalRefreshSeq = 0;
   let disposed = false;

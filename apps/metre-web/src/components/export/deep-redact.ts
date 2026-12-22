@@ -27,6 +27,14 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+// Multi-value headers keep the same credential field name for each value.
+function redactCredential(value: unknown, preserveKeys: ReadonlySet<string>): unknown {
+  if (Array.isArray(value)) {
+    return value.map((item) => redactCredential(item, preserveKeys));
+  }
+  return typeof value === "string" && value.length > 0 ? "***" : deepRedactValue(value, preserveKeys);
+}
+
 /**
  * Recursively redacts string leaves in `value`. Arrays and plain objects
  * are walked; any object key present in `preserveKeys` is copied through
@@ -49,8 +57,8 @@ export function deepRedactValue(
     for (const [key, inner] of Object.entries(value)) {
       if (preserveKeys.has(key)) {
         out[key] = inner;
-      } else if (typeof inner === "string" && inner.length > 0 && CREDENTIAL_FIELD.test(key)) {
-        out[key] = "***";
+      } else if (CREDENTIAL_FIELD.test(key)) {
+        out[key] = redactCredential(inner, preserveKeys);
       } else {
         out[key] = deepRedactValue(inner, preserveKeys);
       }

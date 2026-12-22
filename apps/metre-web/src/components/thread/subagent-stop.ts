@@ -1,3 +1,5 @@
+import { sanitizeDiagnosticSummary } from "../error-boundary/error-zh-mapper.js";
+
 // Outcome of a metre.subagent.stop request, as the line shown under the subagent card.
 // null means the child was stopped and nothing needs to be said.
 
@@ -28,5 +30,5 @@ export function describeSubagentStopReply(reply: unknown): string | null {
 
 export function describeSubagentStopError(error: unknown): string {
   const message = error instanceof Error ? error.message : typeof error === "string" ? error : "";
-  return message.trim() ? `${SUBAGENT_STOP_TEXT.failed}：${message.trim()}` : SUBAGENT_STOP_TEXT.failed;
+  return message.trim() ? `${SUBAGENT_STOP_TEXT.failed}：${sanitizeDiagnosticSummary({ message })}` : SUBAGENT_STOP_TEXT.failed;
 }

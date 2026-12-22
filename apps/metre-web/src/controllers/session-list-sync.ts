@@ -28,7 +28,19 @@ export function bindSessionListSync(gateway: SessionSyncGateway, options: Sessio
     if (!Array.isArray(payload?.sessions)) {
       return null;
     }
-    const rows = payload.sessions.filter(isSessionRow);
+    // Match buildSessionTree: keep the latest timestamp, with the last row
+    // winning ties. Map replacement preserves the key's original position.
+    const byKey = new Map<string, SessionRow>();
+    for (const row of payload.sessions) {
+      if (!isSessionRow(row) || !row.key.trim()) {
+        continue;
+      }
+      const prior = byKey.get(row.key);
+      if (!prior || (prior.updatedAt ?? 0) <= (row.updatedAt ?? 0)) {
+        byKey.set(row.key, row);
+      }
+    }
+    const rows = [...byKey.values()];
     // Only an explicitly empty list confirms that all previous rows are gone.
     return payload.sessions.length > 0 && rows.length === 0 ? null : rows;
   }
@@ -47,13 +59,7 @@ export function bindSessionListSync(gateway: SessionSyncGateway, options: Sessio
       // An archive read failure is not an empty result. A confirmed active row still
       // supersedes any archived copy, so a later partial read cannot resurrect it.
       const seen = new Set(active.map((row) => row.key));
-      confirmedArchives = (archiveRead ?? confirmedArchives).filter((row) => {
-        if (seen.has(row.key)) {
-          return false;
-        }
-        seen.add(row.key);
-        return true;
-      });
+      confirmedArchives = (archiveRead ?? confirmedArchives).filter((row) => !seen.has(row.key));
       connection.committed = revision;
       options.onSnapshot([
         ...active,
