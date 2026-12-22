@@ -2162,19 +2162,74 @@ export class MetreApp extends LitElement {
     // on its own `TopbarPaneMode` contract) for `topbar-state.ts`'s own callers.
     const { mode } = event.detail;
     const next = this.activePaneMode === mode ? null : mode;
-    this.paneCloseOpener = next === "workbench" || next === "diff" ? event.opener : null;
+    let opener = event.opener;
+    if (next === "score" && !opener) {
+      const topbar = this.renderRoot.querySelector("metre-topbar");
+      const focused = deepActiveElement(this.ownerDocument);
+      opener =
+        focused instanceof HTMLButtonElement &&
+        topbar?.shadowRoot?.contains(focused) &&
+        (focused.matches(".running-pill") || focused.textContent?.trim() === "总谱")
+          ? focused
+          : ([
+              ...(topbar?.shadowRoot?.querySelectorAll<HTMLButtonElement>(".pane-button") ?? []),
+            ].find((button) => button.textContent?.trim() === "总谱") ?? null);
+    }
+    this.paneCloseOpener =
+      next === "workbench" || next === "diff" || next === "score" ? opener : null;
     this.activePaneMode = next;
+    if (next === "score") {
+      // The scope of this key listener is the panel itself: nested widgets
+      // can consume Escape before it reaches the score.
+      void this.updateComplete.then(async () => {
+        const pane = this.renderRoot.querySelector("metre-ensemble-board");
+        if (!pane || this.activePaneMode !== "score" || this.paneCloseOpener !== opener) {
+          return;
+        }
+        pane.addEventListener("keydown", (key) => {
+          if (
+            key.key === "Escape" &&
+            !key.defaultPrevented &&
+            !key.isComposing &&
+            this.activePaneMode === "score" &&
+            this.activeOverlay === null &&
+            this.focusManager.depth === 0
+          ) {
+            key.preventDefault();
+            key.stopPropagation();
+            pane.dispatchEvent(
+              new CustomEvent("workbench-close", { bubbles: true, composed: true }),
+            );
+          }
+        });
+        await pane.updateComplete;
+        if (
+          pane.isConnected &&
+          this.activePaneMode === "score" &&
+          this.activeOverlay === null &&
+          this.paneCloseOpener === opener &&
+          deepActiveElement(this.ownerDocument) === opener
+        ) {
+          pane.shadowRoot
+            ?.querySelector<HTMLButtonElement>(".close-btn")
+            ?.focus({ preventScroll: true });
+        }
+      });
+    }
   }
 
   private closeLivePane(event: Event): void {
     const mode = this.activePaneMode;
-    const pane = mode === "workbench"
-      ? this.renderRoot.querySelector("metre-workbench-pane")
-      : mode === "diff"
-        ? this.renderRoot.querySelector("metre-diff-panel")
-        : mode === "sessions"
-          ? this.renderRoot.querySelector("metre-all-sessions-board")
-          : null;
+    const pane =
+      mode === "workbench"
+        ? this.renderRoot.querySelector("metre-workbench-pane")
+        : mode === "diff"
+          ? this.renderRoot.querySelector("metre-diff-panel")
+          : mode === "sessions"
+            ? this.renderRoot.querySelector("metre-all-sessions-board")
+            : mode === "score"
+              ? this.renderRoot.querySelector("metre-ensemble-board")
+              : null;
     const opener = this.paneCloseOpener;
     this.paneCloseOpener = null;
     this.activePaneMode = null;
@@ -2186,7 +2241,16 @@ export class MetreApp extends LitElement {
     const origin = deepActiveElement(doc);
     const isUnfocused = (element: Element | null): boolean =>
       element === null || element === doc.body || element === doc.documentElement;
-    if ((mode === "sessions" || !isUnfocused(origin)) && !pane.shadowRoot?.contains(origin)) {
+    let focusInPane = Boolean(pane.shadowRoot?.contains(origin));
+    if (mode === "score") {
+      // Live score controls can be slotted and have their own shadow roots.
+      for (let element = origin; element && !focusInPane; ) {
+        focusInPane = pane.contains(element) || Boolean(pane.shadowRoot?.contains(element));
+        const root = element.getRootNode();
+        element = root instanceof ShadowRoot ? root.host : null;
+      }
+    }
+    if ((mode === "sessions" || !isUnfocused(origin)) && !focusInPane) {
       return;
     }
 
