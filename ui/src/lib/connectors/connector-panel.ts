@@ -654,7 +654,7 @@ export function createConnectorPanel(deps: ConnectorPanelDeps): ConnectorPanelHa
               deriveConnectorNameStem(recipe, config),
               servers,
             );
-            await request("pinkie.connectors.add", { name, config });
+            await request("pinkie.connectors.save", { name, config });
             form.clearSecrets();
             await load();
             closeSheet();
@@ -766,7 +766,7 @@ export function createConnectorPanel(deps: ConnectorPanelDeps): ConnectorPanelHa
           out,
           async () => {
             const outcome = parseProbe(
-              await request("pinkie.connectors.test", { name: server.name }, SLOW_REQUEST_MS),
+              await request("pinkie.connectors.probe", { name: server.name }, SLOW_REQUEST_MS),
               server.name,
             );
             if (outcome.tools === null || outcome.diagnosticCount > 0) {
@@ -805,7 +805,7 @@ export function createConnectorPanel(deps: ConnectorPanelDeps): ConnectorPanelHa
         server.enabled,
         `${server.enabled ? "暂停" : "启用"}「${server.name}」`,
         attempt(out, async (on: boolean) => {
-          await request("pinkie.connectors.setEnabled", { name: server.name, enabled: on });
+          await request("pinkie.connectors.toggle", { name: server.name, enabled: on });
           await load();
           say(out, on ? "已启用，新开的对话里生效。" : "已暂停。", "ok");
         }),
