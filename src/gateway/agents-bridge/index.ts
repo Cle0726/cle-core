@@ -286,17 +286,22 @@ function resolveStream(runtime: SessionRuntime): AdapterEventStream {
   return typeof runtime.events === "function" ? runtime.events() : runtime.events;
 }
 
-function pickAgyOption(decision: string | undefined, options: readonly ApprovalOption[]): string {
+function pickAgyOption(
+  decision: string | undefined,
+  options: readonly ApprovalOption[],
+): string | null {
   const wantAllow = decision === undefined || ALLOW_SET.has(decision.toLowerCase());
-  const match = options.find((opt) => {
-    const kind = String(opt.kind ?? "").toLowerCase();
-    return wantAllow ? kind.includes("allow") : kind.includes("reject") || kind.includes("deny");
-  });
-  const chosen = match?.optionId ?? options[0]?.optionId;
-  if (!chosen) {
-    throw new RangeError("approval has no selectable optionId");
+  // A decision on this request is not a persistent permission. Never fall
+  // back to the first option (which may grant the opposite decision).
+  const kind = wantAllow ? "allow_once" : "reject_once";
+  const match = options.find((option) => option.kind === kind && option.optionId);
+  if (!match?.optionId) {
+    if (!wantAllow) {
+      return null;
+    } // ACP cancellation denies without granting an ongoing rule.
+    throw new RangeError(`approval has no ${kind} option`);
   }
-  return chosen;
+  return match.optionId;
 }
 
 function snapshotOf(s: ManagedSession): ExternalSessionSnapshot {
@@ -733,8 +738,22 @@ export function createAgentsBridge(options: AgentsBridgeOptions): AgentsBridge {
     let effective = params.decision ?? params.optionId ?? "allow";
     if (session.provider === "antigravity") {
       const optionId = params.optionId ?? pickAgyOption(params.decision, tracked.options);
-      effective = params.decision ?? optionId;
-      await runtime.respondToRuntimeRequest({ requestId: tracked.rawRequestId, optionId });
+      if (params.optionId && params.decision) {
+        const kind = tracked.options.find((option) => option.optionId === params.optionId)?.kind;
+        const wantAllow = ALLOW_SET.has(params.decision.toLowerCase());
+        if (
+          !(wantAllow ? ["allow_once", "allow_always"] : ["reject_once", "reject_always"]).includes(
+            kind ?? "",
+          )
+        ) {
+          throw new RangeError("ACP option conflicts with the requested decision");
+        }
+      }
+      effective = params.decision ?? optionId ?? "deny";
+      await runtime.respondToRuntimeRequest({
+        requestId: tracked.rawRequestId,
+        ...(optionId === null ? { cancelled: true } : { optionId }),
+      });
     } else if (session.provider === "claude") {
       await runtime.respondToRuntimeRequest({
         threadId,

@@ -18,9 +18,9 @@
  */
 
 export const CREDENTIAL_TOKEN_KEY =
-  /(?:^|_|-)(?:access|refresh|id|api|auth|bearer|session|private|secret)?_?tokens?(?:_?value)?$|(?:^|_)token(?:_value)?$/i;
+  /(?:^|_|-)(?:access|refresh|id|api|auth|bearer|session|private|secret)?[_-]?tokens?(?:[_-]?value)?$|(?:^|_)token(?:_value)?$/i;
 export const SENSITIVE_KEY =
-  /secret|password|passwd|credential|api[_-]?key|authorization|cookie|bearer/i;
+  /secret|password|passwd|credential|(?:api|private)[_-]?key|authorization|cookie|bearer/i;
 
 /** Token-usage counters are not credentials, even though their names contain "token". */
 export const NON_CREDENTIAL_TOKEN_KEYS = new Set([
@@ -71,7 +71,7 @@ const CREDENTIAL_VALUE_PATTERNS = [
  */
 const PERSONAL_PATH_PATTERNS = [
   // macOS /Users/<name>... and Linux /home/<name>..., optionally file:// or file:///
-  /(?:^|[\s"'`(=:,;[\]{}])(?:file:\/\/\/?)?\/+(?:Users|home)\/+[A-Za-z0-9._-]+(?:\/|$|[\s"'`),;\]}])/i,
+  /(?:^|[\s"'`(=:,;[\]{}])(?:file:\/\/\/?)?\/+(?:Users|home)\/+[\p{L}\p{M}\p{N}._-]+(?:\/|$|[\s"'`),;\]}])/iu,
   // Windows drive paths with optional intermediate subpaths and single or JSON-escaped separators
   // e.g. C:\Users\alice, C:/Users/alice, F:\profiles\Users\alice\work, C:\\Users\\alice\\file
   /(?:^|[\s"'`(=:,;[\]{}])(?:file:\/\/\/?)?[A-Za-z]:[\\/]+(?:[^\\/\r\n"'<>|]+[\\/]+)*?Users[\\/]+[^\\/\s"'`),;\]}]+/i,
@@ -95,6 +95,23 @@ export function inspectRecord(
   line = 0,
 ): RedactionFinding[] {
   if (typeof value === "string") {
+    // Tool output may itself be serialized JSON, including a quoted path.
+    // Inspect decoded fields and separators, but replay the original record unchanged.
+    if (/^\s*["{[]/.test(value)) {
+      let decoded: unknown;
+      try {
+        decoded = JSON.parse(value);
+      } catch {
+        // Ordinary log text can also start with a brace; scan it below.
+      }
+      if (decoded !== undefined) {
+        const priorFindings = findings.length;
+        inspectRecord(decoded, path, findings, line);
+        if (findings.length !== priorFindings) {
+          return findings;
+        }
+      }
+    }
     if (CREDENTIAL_VALUE_PATTERNS.some((pattern) => pattern.test(value))) {
       findings.push({ line, path, reason: "credential-like-value" });
     }
