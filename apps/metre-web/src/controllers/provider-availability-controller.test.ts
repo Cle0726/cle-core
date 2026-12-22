@@ -472,3 +472,28 @@ describe("ProviderAvailabilityController host lifecycle cleanup", () => {
     expect(listener).not.toHaveBeenCalled();
   });
 });
+
+it("shares a catalog request with a loading listener inside the debounce window", async () => {
+  const listProviders = vi.fn(async () => [snapshot("claude", "available")]);
+  const controller = new ProviderAvailabilityController({
+    port: fakePort({ listProviders }), now: () => 0, debounceMs: 500,
+  });
+  let nested: Promise<void> | undefined;
+  const unsubscribe = controller.onStateChange(() => {
+    unsubscribe();
+    nested = controller.refresh();
+  });
+  const outer = controller.refresh();
+  expect(nested).toBeDefined();
+  await Promise.all([outer, nested]);
+  expect(listProviders).toHaveBeenCalledOnce();
+  expect(controller.getState().loadState).toBe("ready");
+});
+
+it("skips catalog dispatch if the loading listener disconnects the host", async () => {
+  const listProviders = vi.fn(async () => []);
+  const controller = new ProviderAvailabilityController({ port: fakePort({ listProviders }) });
+  controller.onStateChange(() => controller.hostDisconnected());
+  await controller.refresh();
+  expect(listProviders).not.toHaveBeenCalled();
+});

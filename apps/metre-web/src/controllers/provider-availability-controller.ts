@@ -239,9 +239,12 @@ export class ProviderAvailabilityController {
       return this.inFlight;
     }
     const seq = this.beginRequest(now);
-    const promise = this.runCatalogRefresh(seq);
+    // Loading listeners may synchronously refresh or tear down the host.
+    let resolve!: (request: Promise<void>) => void;
+    const promise = new Promise<void>((done) => { resolve = done; });
     this.inFlight = promise;
     try {
+      resolve(this.runCatalogRefresh(seq));
       await promise;
     } finally {
       if (this.inFlight === promise) {
@@ -291,6 +294,9 @@ export class ProviderAvailabilityController {
   private async runCatalogRefresh(seq: number): Promise<void> {
     if (this.state.catalog.length === 0) {
       this.setState({ ...this.state, loadState: "loading" });
+    }
+    if (!this.isCurrent(seq)) {
+      return;
     }
     try {
       const catalog = await this.port.listProviders();
