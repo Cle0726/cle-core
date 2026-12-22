@@ -60,6 +60,20 @@ describe("rankCommandPaletteCandidates", () => {
     expect(results.every((r) => r.score === 0)).toBe(true);
   });
 
+  it.each(["Café", "Cafe\u0301", "한글", "한글".normalize("NFD")])(
+    "ranks canonically equivalent titles together without changing their labels (%s)",
+    (query) => {
+      const titles: CommandPaletteCandidate[] = [
+        { id: "first", kind: "session", label: query.normalize("NFD") },
+        { id: "second", kind: "session", label: query.normalize("NFC") },
+      ];
+      const results = rankCommandPaletteCandidates(titles, query.toUpperCase());
+      expect(results.map((result) => result.candidate)).toEqual(titles);
+      expect(results[0]!.score).toBe(results[1]!.score);
+      expect(results[0]!.candidate).toBe(titles[0]);
+    },
+  );
+
   it("filters out candidates that don't match at all", () => {
     const results = rankCommandPaletteCandidates(candidates, "侧栏");
     expect(results.map((r) => r.candidate.id)).toEqual(["s2"]);
