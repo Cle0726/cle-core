@@ -243,6 +243,25 @@ describe("Claude adapter", () => {
     }
   });
 
+  it("surfaces API retry status without emitting the retry diagnostic body", async () => {
+    const h = makeHarness();
+    try {
+      await h.adapter.startTurn({ threadId: "scope", turnId: "turn", input: "synthetic" });
+      await send(h, { type: "system", subtype: "api_retry", status: "pending", error: "fixture" });
+      expect(h.captured).toContainEqual(
+        expect.objectContaining({
+          kind: "provider_thread.updated",
+          threadId: "scope",
+          turnId: "turn",
+          status: "api_retry",
+        }),
+      );
+      expect(JSON.stringify(h.captured)).not.toContain('"error":"fixture"');
+    } finally {
+      h.adapter.close();
+    }
+  });
+
   it("implements the full SessionRuntime contract", () => {
     const adapter = createClaudeAdapter({
       spawnImpl: () => {
