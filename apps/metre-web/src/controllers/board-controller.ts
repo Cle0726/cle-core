@@ -135,6 +135,7 @@ export interface MetreBoardScope {
  * lightweight fake instead.
  */
 export interface MetreBoardPort {
+  invalidate?(): void;
   fetchSnapshot(scope?: MetreBoardScope): Promise<MetreBoardResult<MetreBoardSnapshotView>>;
   fetchPendingCount(scope?: MetreBoardScope): Promise<MetreBoardResult<number>>;
   fetchExternalVoices(scope?: MetreBoardScope): Promise<MetreBoardResult<readonly MetreBoardVoiceView[]>>;
@@ -217,7 +218,8 @@ export function sortVoicesByUrgency(
 export class BoardController implements ReactiveController {
   private readonly host: ReactiveControllerHost;
   private readonly board: MetreBoardPort;
-  private readonly scope: MetreBoardScope | undefined;
+  private scope: MetreBoardScope | undefined;
+  private connected = false;
   private readonly refreshIntervalMs: number;
   private readonly scheduler: BoardControllerSchedulerPort;
   private readonly now: () => number;
@@ -233,6 +235,9 @@ export class BoardController implements ReactiveController {
     this.host = host;
     this.board = ports.board;
     this.scope = ports.scope;
+    if (this.scope?.threadIds?.length === 0) {
+      this.state = { ...INITIAL_STATE, status: "ready" };
+    }
     this.refreshIntervalMs = ports.refreshIntervalMs ?? DEFAULT_REFRESH_INTERVAL_MS;
     this.scheduler = ports.scheduler ?? DEFAULT_SCHEDULER;
     this.now = ports.now ?? (() => Date.now());
@@ -246,6 +251,7 @@ export class BoardController implements ReactiveController {
   // --- Lit ReactiveController lifecycle --------------------------------------
 
   hostConnected(): void {
+    this.connected = true;
     this.disposed = false;
     void this.refresh();
     this.refreshTimer = this.scheduler.setInterval(() => {
@@ -254,6 +260,7 @@ export class BoardController implements ReactiveController {
   }
 
   hostDisconnected(): void {
+    this.connected = false;
     this.disposed = true;
     this.eventPending = false;
     this.refreshing = false;
@@ -282,6 +289,36 @@ export class BoardController implements ReactiveController {
   private flushEvents(): void {
     if (this.eventPending && !this.refreshing) {
       this.eventPending = false;
+      void this.refresh();
+    }
+  }
+
+  /** Drop data and in-flight ownership before loading a different workspace. */
+  setScope(scope?: MetreBoardScope): void {
+    const next =
+      scope && (scope.parentThreadId || scope.threadIds !== undefined) ? scope : { threadIds: [] };
+    const previous = this.scope;
+    if (
+      previous?.parentThreadId === next.parentThreadId &&
+      previous?.now === next.now &&
+      previous?.threadIds?.length === next.threadIds?.length &&
+      (previous?.threadIds?.every((id, i) => id === next.threadIds?.[i]) ?? true)
+    ) {
+      return;
+    }
+
+    this.scope = next;
+    this.requestSeq += 1;
+    this.refreshing = false;
+    this.eventPending = false;
+    this.board.invalidate?.();
+    this.updateState({
+      status: next.threadIds?.length === 0 ? "ready" : "loading",
+      snapshot: null,
+      messageZh: null,
+      lastUpdatedAt: null,
+    });
+    if (this.connected) {
       void this.refresh();
     }
   }
@@ -331,7 +368,7 @@ export class BoardController implements ReactiveController {
   }
 
   private async refresh(): Promise<void> {
-    if (this.disposed) {
+    if (this.disposed || this.scope?.threadIds?.length === 0) {
       return;
     }
     const seq = ++this.requestSeq;
