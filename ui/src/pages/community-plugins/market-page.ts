@@ -8,6 +8,14 @@ import {
   type PluginPreview,
 } from "./client.ts";
 
+// Match dsh-compat's PERMISSION_LABEL without importing the Node inspector into the UI.
+const permissionLabels = new Map([
+  ["credentials", "读取或保存凭据（API 密钥、令牌、环境变量）"],
+  ["filesystem", "读写你电脑上的文件"],
+  ["network", "联网"],
+  ["exec", "执行命令 / 启动其他程序"],
+]);
+
 export class CommunityMarket extends LitElement {
   override createRenderRoot() {
     return this;
@@ -330,7 +338,12 @@ export class CommunityMarket extends LitElement {
         <h3>权限</h3>
         <div class="community-market__permissions">
           ${p.permissions.length
-            ? p.permissions.map((permission) => html`<strong>${permission}</strong>`)
+            ? p.permissions.map(
+                (permission) =>
+                  html`<strong title=${permission}
+                    >${permissionLabels.get(permission) ?? permission}</strong
+                  >`,
+              )
             : "无"}
         </div>
         ${!p.plugin.compatible ? html`<div role="alert">不支持：${p.plugin.reason}</div>` : nothing}
