@@ -310,6 +310,26 @@ describe("metre-allow card", () => {
     expect(active!.state.confirmAll).toBe(false);
   });
 
+  it("ignores a stale reload that completes after a successful add", async () => {
+    const { gateway } = start();
+    await vi.waitFor(() => expect(rows()).toHaveLength(2));
+    let resume!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      resume = resolve;
+    });
+    gateway.gwRequest.mockImplementationOnce(async () => {
+      await gate;
+      return { file: clone(ASK_FILE), hash: "h1" };
+    });
+    const pending = active!.reload();
+    typeAndAdd("node");
+    await vi.waitFor(() => expect(rowTitles()).toContain("node"));
+    resume();
+    await pending;
+    expect(rowTitles()).toEqual(["git", "/usr/local/bin/node", "node"]);
+    expect(gateway.sets()).toHaveLength(1);
+  });
+
   it("re-reads and retries when the base hash changed under it", async () => {
     const { gateway } = start();
     await vi.waitFor(() => expect(rows()).toHaveLength(2));
