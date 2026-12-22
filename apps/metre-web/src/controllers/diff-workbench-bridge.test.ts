@@ -691,3 +691,11 @@ it("keeps CRLF files independent when refreshing one path", () => {
   expect(diffText).toContain("+two");
   expect(diffText).not.toContain("+one");
 });
+
+it.each(["content", "text", "data"])("accepts empty file content in the %s field", async (field) => {
+  const rpc = new FakeRpc();
+  rpc.setHandler("pinkie.fs.read", async () => ({ [field]: "" }));
+  const bridge = createDiffWorkbenchBridge({ capabilities: { fileRead: true, terminal: false }, rpc });
+  const outcome = await bridge.openFileTab("empty.txt");
+  expect(bridge.getSnapshot().tabOutputs[outcome.tabId!]).toMatchObject({ content: "", error: null });
+});
