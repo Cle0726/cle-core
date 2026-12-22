@@ -457,6 +457,33 @@ describe("createMetreBackdrop", () => {
     api.destroy();
   });
 
+  it("breathes for one minute, runs on half beats and stops for reduced motion", () => {
+    const root = document.documentElement;
+    root.setAttribute("data-laolao-mode", "metre");
+    let now = 1000;
+    const api = createMetreBackdrop({ ...makeDeps(timers), now: () => now });
+    api.attach();
+    api.sync();
+    const beat = 60000 / 72;
+    const pending = () => [...timers.pending.values()].map((t) => t.ms);
+    expect(pending()).toEqual([beat - (now % beat)]);
+    now += 60001;
+    timers.runAll();
+    expect(pending()).toEqual([]);
+    api.preview(["run"]);
+    api.sync();
+    expect(pending()).toEqual([beat / 2]);
+    now += beat / 2;
+    timers.runAll();
+    expect(api.step).toBe(1);
+    root.setAttribute("data-pinkie-reduce-motion", "");
+    api.sync();
+    expect(pending()).toEqual([]);
+    expect(api.tap(600, 700)).toBe(false);
+    root.removeAttribute("data-pinkie-reduce-motion");
+    api.destroy();
+  });
+
   it("mounts a canvas as the first body child and sets the root flag", () => {
     document.documentElement.setAttribute("data-laolao-mode", "metre");
     const api = createMetreBackdrop(makeDeps(timers));
@@ -508,7 +535,8 @@ describe("createMetreBackdrop", () => {
 
   it("tap emits a tap event and starts a ripple when not reduced", () => {
     document.documentElement.setAttribute("data-laolao-mode", "metre");
-    const deps = makeDeps(timers);
+    let now = 1000;
+    const deps = { ...makeDeps(timers), now: () => now };
     const api = createMetreBackdrop(deps);
     api.attach();
     api.sync();
@@ -516,6 +544,14 @@ describe("createMetreBackdrop", () => {
     canvas.getBoundingClientRect = () => rect(0, 400, 800, 400);
     expect(api.tap(300, 760)).toBe(true);
     expect(deps.emitTap).toHaveBeenCalledWith(300, 760);
+    expect(deps.raf).toHaveBeenCalledTimes(1);
+    const fallback = [...timers.pending.values()].find((t) => t.ms === 50);
+    expect(fallback).toBeDefined();
+    now += 2000;
+    fallback?.fn();
+    expect(deps.cancelRaf).toHaveBeenCalledWith(7);
+    expect(deps.raf).toHaveBeenCalledTimes(1);
+    expect([...timers.pending.values()].some((t) => t.ms === 50)).toBe(false);
     api.destroy();
   });
 
