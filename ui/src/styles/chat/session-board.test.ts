@@ -208,3 +208,10 @@ describe("session board stylesheet (Metre skin)", () => {
     expect(decls(`${SCOPE} .pk-sb-use`, NARROW)).toEqual({ display: "none" });
   });
 });
+
+it("keeps the day panel opaque and leaves room for the top inset", () => {
+  const panel = css.match(/(?:^|\n)\.pk-sb-panel \{([^}]*)\}/)?.[1];
+  expect(panel).not.toMatch(/background:\s*var\(--pt-card/);
+  expect(panel).toMatch(/background:\s*#[0-9a-f]{3,6}\b/i);
+  expect(panel).toMatch(/top:\s*var\(--pk-sb-top,\s*12px\)/);
+});
