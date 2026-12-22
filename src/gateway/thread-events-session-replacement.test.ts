@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createEmptyPluginRegistry } from "../plugins/registry.js";
+import { agentHandlers } from "./server-methods/agent.js";
 import { sessionsHandlers } from "./server-methods/sessions.js";
 import { createThreadEventsHandlers } from "./server-methods/thread-events.js";
 import { createGatewayRuntimeState } from "./server-runtime-state.js";
@@ -395,6 +396,132 @@ describe("thread events: session replacement", () => {
       const tailReplay = invokeReplay(getDefaultThreadEventsSubsystem(), "agent:main:main", 2);
       const tailReplaced = tailReplay.events.filter((e) => e.kind === "session_replaced");
       expect(tailReplaced.map((e) => e.sequence)).toEqual([3, 4, 5]);
+    } finally {
+      await new Promise<void>((resolve) => {
+        runtimeState.httpServer.close(() => resolve());
+      });
+      runtimeState.wss.close();
+    }
+  });
+
+  it("sessions.create(resetExisting) and bare agent /new & /reset record session_replaced strictly once", async () => {
+    const { storePath } = await writeCompactFixture(tmpDir);
+    testRuntimeConfig.current = { session: { store: storePath, dmScope: "main" } };
+
+    const runtimeState = await createGatewayRuntimeState({
+      cfg: { session: { store: storePath, dmScope: "main" } } as never,
+      bindHost: "127.0.0.1",
+      port: 0,
+      controlUiEnabled: false,
+      controlUiBasePath: "",
+      controlUiRoot: undefined,
+      openAiChatCompletionsEnabled: false,
+      openAiChatCompletionsConfig: undefined,
+      openResponsesEnabled: false,
+      openResponsesConfig: undefined,
+      strictTransportSecurityHeader: undefined,
+      resolvedAuth: { mode: "none" } as never,
+      rateLimiter: undefined,
+      gatewayTls: { enabled: false },
+      hooksConfig: null,
+      pluginRegistry: createEmptyPluginRegistry(),
+      deps: {} as never,
+      canvasRuntime: {} as never,
+      canvasHostEnabled: false,
+      allowCanvasHostInTests: false,
+      logCanvas: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } as never,
+      log: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } as never,
+      logHooks: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } as never,
+      logPlugins: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } as never,
+    });
+
+    const sent: unknown[] = [];
+    runtimeState.clients.add({
+      connId: "c-ui",
+      connect: { role: "operator", scopes: ["operator.read", "operator.admin"] },
+      socket: {
+        bufferedAmount: 0,
+        send: (data: string) => sent.push(JSON.parse(data)),
+        close: vi.fn(),
+      },
+    } as unknown as GatewayWsClient);
+
+    try {
+      const key = "agent:main:main";
+      const context = {
+        ...(buildCompactContext(storePath) as object),
+        getRuntimeConfig: () => ({ session: { store: storePath, dmScope: "main" } }),
+        broadcast: runtimeState.broadcast,
+        broadcastToConnIds: runtimeState.broadcastToConnIds,
+        getSessionEventSubscriberConnIds: () => new Set(["c-ui"]),
+        dedupe: new Map(),
+        logGateway: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
+      } as never;
+
+      const ids: string[] = ["sess-compact-1"];
+      const createRespond = vi.fn();
+      await sessionsHandlers["sessions.create"]({
+        req: { type: "req", id: "create-reset", method: "sessions.create" },
+        params: { parentSessionKey: key, emitCommandHooks: true },
+        respond: createRespond,
+        context,
+        client: null,
+        isWebchatConnect: () => false,
+      });
+      expect(createRespond).toHaveBeenCalledWith(
+        true,
+        expect.objectContaining({ ok: true, key }),
+        undefined,
+      );
+      ids.push(JSON.parse(await fs.readFile(storePath, "utf8"))[key].sessionId);
+
+      for (const [cmd, idem] of [
+        ["/new", "k8-1-idem-new"],
+        ["/reset", "k8-1-idem-reset"],
+      ] as const) {
+        const respond = vi.fn();
+        await agentHandlers.agent({
+          req: { type: "req", id: idem, method: "agent" },
+          params: { message: cmd, sessionKey: key, idempotencyKey: idem },
+          respond,
+          context,
+          client: { connect: { role: "operator", scopes: ["operator.admin"] } } as never,
+          isWebchatConnect: () => false,
+        });
+        expect(respond).toHaveBeenCalledWith(
+          true,
+          expect.objectContaining({ runId: idem, status: "ok" }),
+          undefined,
+          expect.anything(),
+        );
+        ids.push(JSON.parse(await fs.readFile(storePath, "utf8"))[key].sessionId);
+      }
+
+      expect(new Set(ids).size).toBe(4);
+      const replacedFrames = sent.filter(
+        (f) =>
+          typeof f === "object" &&
+          f !== null &&
+          (f as { payload?: { kind?: string } }).payload?.kind === "session_replaced",
+      ) as Array<{ payload: { sequence: number; payload: { reason: string } } }>;
+      expect(replacedFrames).toHaveLength(3);
+      expect(replacedFrames.map((f) => f.payload.sequence)).toEqual([1, 2, 3]);
+      expect(replacedFrames.map((f) => f.payload.payload.reason)).toEqual([
+        "new_session",
+        "new_session",
+        "new_session",
+      ]);
+
+      const replay = invokeReplay(getDefaultThreadEventsSubsystem(), key);
+      const replayed = replay.events.filter((e) => e.kind === "session_replaced");
+      expect(replayed.map((e) => e.sequence)).toEqual([1, 2, 3]);
+      expect(
+        replayed.map(({ payload }) => [payload.previousSessionKey, payload.newSessionKey]),
+      ).toEqual([
+        [ids[0], ids[1]],
+        [ids[1], ids[2]],
+        [ids[2], ids[3]],
+      ]);
     } finally {
       await new Promise<void>((resolve) => {
         runtimeState.httpServer.close(() => resolve());

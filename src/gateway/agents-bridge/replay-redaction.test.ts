@@ -314,6 +314,8 @@ describe("agents-bridge JSONL redaction boundary: escaped recordings", () => {
     String.raw`E:\Users\fixture\docs`,
     String.raw`F:\\Users\\fixture\\docs`,
     "file:///Z:/Users/fixture/docs",
+    "file://localhost/Users/alice/doc.md",
+    "file://localhost/C:/Users/alice/doc.md",
     "/Users/样本/Documents",
     "file:///home/δοκιμή/project",
   ];
