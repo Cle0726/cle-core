@@ -18,6 +18,7 @@ import {
   cancelMemoryEdit,
   commitMemoryEdit,
   handleMemoryEditKeydown,
+  isMemoryEditImeEvent,
   startMemoryEdit,
   updateMemoryDraft,
   type MemoryEditKeyEvent,
@@ -136,7 +137,20 @@ export class MetreMemoryEditor extends LitElement {
     this.editState = updateMemoryDraft(this.editState, value);
   }
 
+  // Enter moves focus between the trigger and input. Auto-repeat must not
+  // activate the newly focused control before the user releases the key.
+  private guardRepeatedEnter(event: KeyboardEvent): void {
+    if (event.key === "Enter" && event.repeat && !isMemoryEditImeEvent(event)) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  }
+
   private handleKeydown(event: KeyboardEvent): void {
+    this.guardRepeatedEnter(event);
+    if (event.defaultPrevented) {
+      return;
+    }
     const keyEvent: MemoryEditKeyEvent = {
       key: event.key,
       isComposing: event.isComposing,
@@ -210,6 +224,7 @@ export class MetreMemoryEditor extends LitElement {
           type="button"
           class="trigger"
           data-memory-edit-trigger=${item.id}
+          @keydown=${this.guardRepeatedEnter}
           @click=${() => this.startEdit(item)}
         >
           编辑
