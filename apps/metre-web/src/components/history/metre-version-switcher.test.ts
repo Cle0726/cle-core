@@ -294,3 +294,18 @@ describe("version switcher focus", () => {
     expect(document.activeElement).toBe(outside);
   });
 });
+
+it("does not adopt an unseen version from the previous render's button", async () => {
+  const { el } = await mountSwitcher(model({ versions: [version(), version({ id: "v2" })] }));
+  const adopted = vi.fn();
+  el.addEventListener("version-adopted", adopted);
+  const button = el.shadowRoot!.querySelector<HTMLButtonElement>("button.adopt")!;
+  el.jumpTo("v2");
+  button.click();
+  expect(adopted).not.toHaveBeenCalled();
+  expect(el.model.adoptedId).toBeNull();
+  await el.updateComplete;
+  el.shadowRoot!.querySelector<HTMLButtonElement>("button.adopt")!.click();
+  expect(el.model.adoptedId).toBe("v2");
+  expect(adopted).toHaveBeenCalledTimes(1);
+});

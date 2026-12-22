@@ -169,8 +169,11 @@ export class MetreVersionSwitcher extends LitElement {
     this.emitNavigated(goToNextVersion(this.model));
   }
 
-  private handleAdopt(): void {
+  private handleAdopt(renderedId: string): void {
     const version = currentVersion(this.model);
+    if (version.id !== renderedId) {
+      return;
+    }
     const next = adoptVersion(this.model, version.id);
     if (next === this.model) {
       return;
@@ -248,7 +251,7 @@ export class MetreVersionSwitcher extends LitElement {
               class="adopt"
               data-adopted="false"
               ?disabled=${!canAdopt}
-              @click=${() => this.handleAdopt()}
+              @click=${() => this.handleAdopt(version.id)}
             >
               采纳此版
             </button>`}
