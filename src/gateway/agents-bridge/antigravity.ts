@@ -429,9 +429,9 @@ export class AntigravityAdapter {
       if (this.closed) {
         return;
       }
-      const next = await new Promise<IteratorResult<AdapterEvent>>((resolve) =>
-        this.waiters.push(resolve),
-      );
+      const next = await new Promise<IteratorResult<AdapterEvent>>((resolve) => {
+        this.waiters.push(resolve);
+      });
       if (next.done) {
         return;
       }
@@ -478,6 +478,12 @@ export class AntigravityAdapter {
 
   policy(policy?: unknown): NormalizedRuntimePolicy {
     const normalized = normalizeRuntimePolicy(policy);
+    // request_permission gives the client a vote only when the peer asks.
+    // Even agy's default review mode honors existing permission rules; it is
+    // not a guarantee that an approval is requested before every action.
+    if (normalized.runtimeMode === "approval-required") {
+      unsupported("enforced approval-required mode; ACP can only answer peer permission requests");
+    }
     // ACP has no standard sandbox or plan controls. Never pretend to enforce a ceiling.
     if (
       normalized.runtimeMode !== "full-access" ||
@@ -501,10 +507,10 @@ export class AntigravityAdapter {
     policy?: RuntimePolicy;
   }): Promise<{ threadId: string; providerThreadId: string }> {
     const state = this.state(threadId);
+    const normalized = this.policy(Object.keys(policy).length ? policy : (state.policy ?? policy));
     if (state.sessionId) {
       return { threadId, providerThreadId: state.sessionId };
     }
-    const normalized = this.policy(policy);
     const { cwd } = normalized;
     state.policy = normalized;
     if (!state.creating) {
@@ -689,15 +695,22 @@ export class AntigravityAdapter {
   async respondToRuntimeRequest({
     requestId,
     optionId,
+    cancelled = false,
   }: {
     requestId: number;
-    optionId: string;
+    optionId?: string;
+    cancelled?: boolean;
   }): Promise<void> {
     const approval = this.approvals.get(requestId);
-    if (!approval || !approval.options.some((o) => o.optionId === optionId)) {
+    if (
+      !approval ||
+      (!cancelled && (!optionId || !approval.options.some((o) => o.optionId === optionId)))
+    ) {
       throw new Error("Invalid or expired ACP approval");
     }
-    this.transport.respond(requestId, { outcome: { outcome: "selected", optionId } });
+    this.transport.respond(requestId, {
+      outcome: cancelled ? { outcome: "cancelled" } : { outcome: "selected", optionId },
+    });
     this.approvals.delete(requestId);
     this.emit("runtime_request.updated", {
       threadId: approval.threadId,
@@ -709,14 +722,18 @@ export class AntigravityAdapter {
 
   async readThreadSnapshot({ threadId }: { threadId: string }): Promise<AntigravityThreadSnapshot> {
     const s = this.state(threadId);
+    const pendingApprovals: AntigravityThreadSnapshot["pendingApprovals"] = [];
+    for (const [id, approval] of this.approvals) {
+      if (approval.threadId === threadId) {
+        pendingApprovals.push({ id, ...approval });
+      }
+    }
     return {
       threadId,
       providerThreadId: s.sessionId,
       turnStatus: [...s.turns.values()].at(-1)?.status || "idle",
       children: [...s.children.values()],
-      pendingApprovals: [...this.approvals.entries()]
-        .filter(([, a]) => a.threadId === threadId)
-        .map(([id, a]) => ({ id, ...a })),
+      pendingApprovals,
     };
   }
 
@@ -813,9 +830,11 @@ export class AntigravityAdapter {
           status: status === "in_progress" ? "running" : status,
         });
       }
-      if (kind === "think" && (update._meta as { subagentId?: string } | undefined)?.subagentId) {
+      const { _meta: metadata } = update;
+      const childId = (metadata as { subagentId?: string } | undefined)?.subagentId;
+      if (kind === "think" && childId) {
         const child: ChildState = {
-          id: (update._meta as { subagentId: string }).subagentId,
+          id: childId,
           status: (status === "in_progress" ? "running" : status) as string,
         };
         state.children.set(child.id, child);

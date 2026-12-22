@@ -5,6 +5,11 @@ import { createInterface } from "node:readline";
 import { PassThrough } from "node:stream";
 import { describe, expect, it } from "vitest";
 import {
+  type AdapterTrapControls,
+  type AdapterTrapFixture,
+  runAdapterTraps,
+} from "./adapter-traps.test-helper.js";
+import {
   ClaudeAdapter,
   createClaudeAdapter,
   claudePermissionMode,
@@ -15,7 +20,6 @@ import {
   assertSessionRuntime,
   normalizeRuntimePolicy,
   type AdapterEvent,
-  type SessionRuntime,
 } from "./provider-adapter.js";
 
 // Fake `claude` process: a pair of in-memory pipes speaking stream-json. No real CLI, no account.
@@ -125,148 +129,6 @@ const result = (extra: Record<string, unknown> = {}) => ({
   ...extra,
 });
 
-// ---------------------------------------------------------------------------
-// Reusable acceptance fixture protocol for P5-1..3 (inlined from the source
-// helper so this migration adds exactly two files). `makeRuntime()` creates a
-// fresh isolated session and returns `{runtime, controls, dispose?}`. Controls
-// translate test stimuli into provider-protocol input, not manufactured
-// observations. `snapshot()` reads actual projected state; `events()` returns
-// captured adapter events. The fixture creates the parent thread and uses
-// threadId='parent', turnId='turn', childId='child'. Adapter start/interrupt
-// calls must go through the real runtime under test. `finishParent()` simulates
-// a provider terminal message, not the child finishing. `dispose()` releases
-// resources.
-// ---------------------------------------------------------------------------
-
-type AdapterTrapSnapshot = {
-  turnStatus: "idle" | "running" | "starting" | "completed" | "failed" | "interrupted" | string;
-  children: Array<{ id: string; status: string }>;
-  pendingApprovals: Array<{ id: string }>;
-};
-
-type AdapterTrapControls = {
-  beginBackground(): Promise<unknown>;
-  completeBackground(): Promise<unknown>;
-  beginChild(): Promise<unknown>;
-  finishParent(): Promise<unknown>;
-  openApproval(): Promise<unknown>;
-  fail(error: unknown): Promise<unknown>;
-  snapshot(): Promise<AdapterTrapSnapshot>;
-  events(): Promise<AdapterEvent[]>;
-};
-
-type AdapterTrapFixture = {
-  runtime: SessionRuntime;
-  controls: AdapterTrapControls;
-  dispose?(): unknown;
-};
-
-async function runAdapterTraps(
-  makeRuntime: () => AdapterTrapFixture | Promise<AdapterTrapFixture>,
-): Promise<void> {
-  async function scenario(
-    run: (runtime: SessionRuntime, controls: AdapterTrapControls) => Promise<void>,
-  ) {
-    const fixture = await makeRuntime();
-    try {
-      assertSessionRuntime(fixture.runtime);
-      await run(fixture.runtime, fixture.controls);
-    } finally {
-      await fixture.dispose?.();
-    }
-  }
-  const threadId = "parent";
-  const turnId = "turn";
-  const childId = "child";
-  const start = (runtime: SessionRuntime) => runtime.startTurn({ threadId, turnId });
-  const stop = (runtime: SessionRuntime) => runtime.interruptTurn({ threadId, turnId });
-  const isRunning = (state: AdapterTrapSnapshot) =>
-    ["running", "starting"].includes(state.turnStatus);
-
-  await scenario(async (runtime, controls) => {
-    await stop(runtime);
-    // A pre-empted start may reject; it must not activate the turn either way.
-    try {
-      await start(runtime);
-    } catch {
-      // ignore
-    }
-    expect(isRunning(await controls.snapshot()), "pre-start stop left turn running").toBe(false);
-    const events = await controls.events();
-    expect(
-      events.some((e) => e.kind === "provider_turn.updated" && e.status === "running"),
-      "pre-start stop emitted a running turn",
-    ).toBe(false);
-  });
-  await scenario(async (runtime, controls) => {
-    await start(runtime);
-    expect((await controls.snapshot()).turnStatus, "turn did not start").toBe("running");
-    await controls.beginBackground();
-    const before = (await controls.events()).length;
-    await controls.completeBackground();
-    const after = (await controls.events()).slice(before);
-    expect(
-      after.some(
-        (e) =>
-          e.kind === "background_work.updated" &&
-          e.threadId === threadId &&
-          e.status === "completed",
-      ),
-      "background completion did not notify parent",
-    ).toBe(true);
-  });
-  await scenario(async (runtime, controls) => {
-    await start(runtime);
-    expect((await controls.snapshot()).turnStatus, "turn did not start").toBe("running");
-    await controls.beginChild();
-    expect(
-      (await controls.snapshot()).children.some((c) => c.id === childId && c.status === "running"),
-      "child must be running before parent ends",
-    ).toBe(true);
-    await controls.finishParent();
-    const snapshot = await controls.snapshot();
-    expect(snapshot.turnStatus, "parent must end before checking child").toBe("completed");
-    expect(
-      snapshot.children.some((c) => c.id === childId && c.status === "running"),
-      "child lost when parent ended",
-    ).toBe(true);
-  });
-  for (const ending of ["failure", "stop"] as const) {
-    await scenario(async (runtime, controls) => {
-      await start(runtime);
-      expect((await controls.snapshot()).turnStatus, "turn did not start").toBe("running");
-      await controls.openApproval();
-      expect(
-        (await controls.snapshot()).pendingApprovals.length,
-        "approval was not opened",
-      ).toBeGreaterThan(0);
-      if (ending === "failure") {
-        await controls.fail(new Error("provider failed"));
-      } else {
-        await stop(runtime);
-      }
-      const snapshot = await controls.snapshot();
-      expect(snapshot.turnStatus, `${ending} did not end turn`).toBe(
-        ending === "failure" ? "failed" : "interrupted",
-      );
-      expect(snapshot.pendingApprovals.length, `${ending} left a pending approval`).toBe(0);
-    });
-  }
-  await scenario(async (runtime, controls) => {
-    await start(runtime);
-    const before = (await controls.events()).length;
-    await controls.fail(new Error("429 rate limit"));
-    const events = (await controls.events()).slice(before);
-    expect(
-      events.some(
-        (e) =>
-          e.kind === "turn.terminal" && e.status === "failed" && e.failure?.class === "usage_limit",
-      ),
-      "quota failure was not emitted as usage_limit",
-    ).toBe(true);
-  });
-}
-
 function makeFixture(): AdapterTrapFixture {
   const harness = makeHarness();
   const { adapter } = harness;
@@ -330,6 +192,55 @@ function makeFixture(): AdapterTrapFixture {
 describe("Claude adapter", () => {
   it("passes the reusable adapter trap protocol", async () => {
     await runAdapterTraps(() => makeFixture());
+  });
+
+  it("projects command output only for its matching native tool, once, without forwarding raw input or patch bodies", async () => {
+    const h = makeHarness();
+    try {
+      await h.adapter.startTurn({ threadId: "scope", turnId: "turn", input: "synthetic" });
+      const use = (id: string, name: string) =>
+        send(h, {
+          type: "assistant",
+          message: {
+            content: [{ type: "tool_use", id, name, input: { marker: "PRIVATE-LITERAL" } }],
+          },
+        });
+      const sendResult = (id: string, data: Record<string, unknown>) =>
+        send(h, {
+          type: "user",
+          message: { content: [{ type: "tool_result", tool_use_id: id, content: "opaque" }] },
+          tool_use_result: data,
+        });
+      await use("custom", "CustomTool");
+      await sendResult("custom", {
+        stdout: "unrelated output",
+        structuredPatch: [{ raw: "PRIVATE-LITERAL" }],
+      });
+      await use("cmd", "Bash");
+      await sendResult("cmd", { stdout: "public output", stderr: "public diagnostic" });
+      await sendResult("cmd", { stdout: "duplicate output" });
+      await use("edit", "Edit");
+      await sendResult("edit", {
+        structuredPatch: [{ before: "PRIVATE-LITERAL" }],
+        stdout: "unrelated output",
+      });
+      expect(
+        h.captured
+          .filter((e) => e.kind === "command_output.delta")
+          .map((e) => [e.channel, e.delta]),
+      ).toEqual([
+        ["stdout", "public output"],
+        ["stderr", "public diagnostic"],
+      ]);
+      expect(
+        h.captured.filter(
+          (e) => e.kind === "turn_item.updated" && (e.item as { type?: string })?.type === "diff",
+        ),
+      ).toHaveLength(1);
+      expect(JSON.stringify(h.captured)).not.toContain("PRIVATE-LITERAL");
+    } finally {
+      h.adapter.close();
+    }
   });
 
   it("implements the full SessionRuntime contract", () => {
