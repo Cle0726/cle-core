@@ -262,6 +262,8 @@ export interface LiveShellFacadeOptions {
   readonly providerCacheTtlMs?: number;
   /** Forwarded to #342 `BoardController` scope. */
   readonly boardScope?: MetreBoardScope;
+  /** Resolves URL-selected children once their asynchronously loaded parents are known. */
+  readonly resolveBoardScope?: (state: BoardControllerState) => MetreBoardScope | undefined;
   /** Forwarded to #342 `BoardController` periodic refresh interval. */
   readonly boardRefreshIntervalMs?: number;
   /** Injectable scheduler forwarded to #342 `BoardController` for deterministic timer tests. */
@@ -280,6 +282,7 @@ export class LiveShellFacade {
   private readonly providerController: ProviderAvailabilityController;
   private readonly boardClient: MetreBoardClient;
   private readonly boardController: BoardController;
+  private readonly resolveBoardScope: LiveShellFacadeOptions["resolveBoardScope"];
   private readonly boardListeners = new Set<(state: BoardControllerState) => void>();
 
   private unsubscribeConnection: (() => void) | null = null;
@@ -289,6 +292,7 @@ export class LiveShellFacade {
 
   constructor(options: LiveShellFacadeOptions) {
     this.connection = options.connection;
+    this.resolveBoardScope = options.resolveBoardScope;
     this.externalHost = options.host;
 
     const providerClientOptions: { ttlMs?: number } = {};
@@ -336,7 +340,7 @@ export class LiveShellFacade {
       refreshIntervalMs?: number;
       scheduler?: BoardControllerSchedulerPort;
       now?: () => number;
-    } = { board: boardPort };
+    } = { board: { ...boardPort, invalidate: () => this.boardClient.invalidate() } };
     if (options.boardScope !== undefined) {
       boardPorts.scope = options.boardScope;
     }
@@ -377,7 +381,16 @@ export class LiveShellFacade {
   // --- Board controller delegation (#342) --------------------------------------
 
   getBoardState(): BoardControllerState {
+    if (this.resolveBoardScope && !this.disposed) {
+      this.setBoardScope(this.resolveBoardScope(this.boardController.getState()));
+    }
     return this.boardController.getState();
+  }
+
+  setBoardScope(scope?: MetreBoardScope): void {
+    if (!this.disposed) {
+      this.boardController.setScope(scope);
+    }
   }
 
   onBoardStateChange(listener: (state: BoardControllerState) => void): () => void {

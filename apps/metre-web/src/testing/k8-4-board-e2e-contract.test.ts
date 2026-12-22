@@ -137,7 +137,9 @@ function rig(options: { fileReply?: Promise<string> } = {}) {
         return respond(true, { type: "hello-ok", protocol: PROTOCOL_VERSION });
       }
       if (method === "sessions.list") {
-        return respond(true, { sessions: [{ key: parent }, { key: voice }] });
+        return respond(true, {
+          sessions: [{ key: parent }, { key: voice }, { key: "other", parentSessionKey: parent }],
+        });
       }
       if (method === "pinkie.guard.metreStatus") {
         return respond(true, { ok: true, locked: false });
@@ -222,7 +224,7 @@ it.each(["allow", "deny"] as const)(
     const { seed, open, threads, calls, req, summary, manager } = rig();
     seed();
     // An unrelated initial selection has no approval modal obscuring the board.
-    threads.registerThread({ threadId: "other" });
+    threads.registerThread({ threadId: "other", parentThreadId: parent });
     const { root, app } = await open("other");
     expect(root.querySelector("metre-approval-modal")).toBeNull();
     const card = root.querySelector("metre-waiting-card")!;
@@ -415,7 +417,7 @@ it("reports native send/stop refusal without changing the selected voice, draft 
 it("opens a pending voice from the parts list without deciding the approval", async () => {
   const { open, seed, calls, threads, req } = rig();
   seed();
-  threads.registerThread({ threadId: "other" });
+  threads.registerThread({ threadId: "other", parentThreadId: parent });
   const { app, root } = await open("other");
   const board = root.querySelector("metre-ensemble-board")!;
   await vi.waitFor(() => expect(board.renderRoot.querySelector(".pending-action")).not.toBeNull());
