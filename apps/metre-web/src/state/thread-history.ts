@@ -70,7 +70,7 @@ function readString(record: Record<string, unknown>, key: string): string | null
 }
 
 function normalizeMessageText(text: string): string {
-  return text.replace(/\r\n/g, "\n").trim();
+  return text.replace(/\r\n?/g, "\n").trim();
 }
 
 function describeLiveMessage(item: ThreadTurnItem): LiveMessageDescriptor | null {
