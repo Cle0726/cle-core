@@ -13,7 +13,7 @@ import { repeat } from "lit/directives/repeat.js";
 import { keyed } from "lit/directives/keyed.js";
 import type { ApprovalActionResult, ApprovalController } from "./approval-controller.ts";
 import type { ApprovalQueue, ApprovalQueueItem } from "./approval-queue-store.ts";
-import type { AskAnswerDetail } from "./metre-ask-card.ts";
+import type { AskAnswerDetail, MetreAskCard } from "./metre-ask-card.ts";
 import "./metre-ask-card.ts";
 
 type ActionKind = "resolve" | "cancel";
@@ -493,14 +493,18 @@ export class MetreApprovalModal extends LitElement {
           .options=${payload.options}
           .busy=${busy}
           @ask-answer=${(event: CustomEvent<AskAnswerDetail>) =>
-            this.runQuestionAnswer(item, event.detail.answer)}
+            this.runQuestionAnswer(item, event)}
           @ask-skip=${() => this.runQuestionSkip(item)}
         ></metre-ask-card>
       </div>
     `;
   }
 
-  private async runQuestionAnswer(item: ApprovalQueueItem, answer: string): Promise<void> {
+  private async runQuestionAnswer(item: ApprovalQueueItem, event: CustomEvent<AskAnswerDetail>): Promise<void> {
+    event.preventDefault();
+    // Capture the keyed card before awaiting: the next question may already be visible on completion.
+    const card = event.currentTarget as MetreAskCard;
+    const { answer } = event.detail;
     if (!this.controller) {
       return;
     }
@@ -508,6 +512,9 @@ export class MetreApprovalModal extends LitElement {
       return;
     }
     const result = await this.controller.resolve(item.id, { answer }, { descendant: item.isDescendant });
+    if (result.ok) {
+      card.clearDraft();
+    }
     this.finishRequest(item, result);
   }
 
@@ -586,7 +593,7 @@ export class MetreApprovalModal extends LitElement {
         descendant: item.isDescendant,
       });
       // A queued rejection or a late reply must not close another request's editor.
-      if (editor && this.reasonEditor === editor) {
+      if (result.ok && editor && this.reasonEditor === editor) {
         this.reasonEditor = null;
       }
     }
