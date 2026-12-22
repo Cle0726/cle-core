@@ -1160,7 +1160,37 @@ export async function bootstrap(): Promise<void> {
 
   // K8-3/K8-4 live-shell data facade (#349): composes provider-availability
   // and metre-board state under the gateway's own connection lifecycle.
-  const liveFacade = new LiveShellFacade({ rpc: gateway, connection: gateway });
+  // Keep lineage learned from the session catalog or a scoped score, even
+  // while the next score snapshot is loading and the old one has been dropped.
+  const scoreParents = new Map<string, string>();
+  const resolveScoreScope = (state?: ReturnType<LiveShellFacade["getBoardState"]>) => {
+    for (const voice of state?.snapshot?.voices ?? []) {
+      if (voice.parentThreadId) {
+        scoreParents.set(voice.threadId, voice.parentThreadId);
+      }
+    }
+    if (!selectedKey) {
+      return { threadIds: [] };
+    }
+    let root = selectedKey;
+    const visited = new Set([root]);
+    for (;;) {
+      const row = sessions.find(({ key }) => key === root);
+      const parent = row?.parentSessionKey ?? row?.spawnedBy ?? scoreParents.get(root);
+      if (!parent || visited.has(parent)) {
+        break;
+      }
+      visited.add(parent);
+      root = parent;
+    }
+    return { parentThreadId: root };
+  };
+  const liveFacade = new LiveShellFacade({
+    rpc: gateway,
+    connection: gateway,
+    boardScope: resolveScoreScope(),
+    resolveBoardScope: resolveScoreScope,
+  });
   const lockController = new MetreLockController(gateway);
   const compareWire = bindCompareLive({
     target: app,
@@ -1512,7 +1542,9 @@ export async function bootstrap(): Promise<void> {
     if (!detail || typeof detail.key !== "string") {
       return;
     }
+    const previousScore = liveFacade.getBoardState();
     selectedKey = detail.key;
+    liveFacade.setBoardScope(resolveScoreScope(previousScore));
     syncApprovalController(selectedKey);
     diffWorkbenchWire.setActiveThread(selectedKey);
     const url = new URL(location.href);
