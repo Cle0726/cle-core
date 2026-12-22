@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import type { Mock } from "vitest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { RECAP_PREFS_KEY, installRecap } from "./recap-boot.ts";
+import { createRecapCardElement } from "./recap.ts";
 
 type TestWindow = Window & Record<string, unknown>;
 type RecapHandle = NonNullable<ReturnType<typeof installRecap>>;
@@ -309,6 +310,52 @@ describe("recap.css Metre regressions", () => {
   const here = dirname(fileURLToPath(import.meta.url));
   const recapCss = readFileSync(resolve(here, "../../styles/recap.css"), "utf8");
   const flat = recapCss.replace(/\s+/g, " ");
+
+  it("keeps the Metre strip above the stage and respects reduced motion", () => {
+    expect(flat).toMatch(/\.laolao-startup-home__recap \{[^}]*\border: 2;/m);
+    expect(flat).toMatch(/\.laolao-startup-home__recap-more \{ display: none; \}/);
+    expect(flat).toMatch(
+      /html\[data-laolao-mode="metre"\] \.laolao-startup-home__recap \{[^}]*background: var\(--metre-surface\);/,
+    );
+    expect(flat).toMatch(
+      /html\[data-laolao-mode="metre"\] \.chat-main > \.laolao-startup-home__recap \{[^}]*order: -1;[^}]*animation: laolao-recap-metre-in 180ms ease both;/,
+    );
+    expect(flat).toMatch(
+      /html\[data-laolao-mode="metre"\] \.chat-main > \.laolao-startup-home__recap\[data-expanded="1"\] \.laolao-startup-home__recap-body \{[^}]*position: absolute;/,
+    );
+    expect(flat).toMatch(
+      /html\[data-laolao-mode="metre"\] \.chat-main:has\(> \.laolao-startup-home__recap\) \{[^}]*--metre-recap-h: 52px;/,
+    );
+    expect(flat).toMatch(
+      /html\[data-laolao-mode="metre"\]\[data-pinkie-reduce-motion\] \.chat-main > \.laolao-startup-home__recap/,
+    );
+    expect(flat).toMatch(/@media \(prefers-reduced-motion: reduce\) \{[\s\S]*animation: none;/);
+    const source = readFileSync(resolve(here, "recap.ts"), "utf8");
+    expect(source).not.toMatch(
+      /innerHTML|outerHTML|insertAdjacentHTML|new MutationObserver|setInterval\(|window\.__\w+\s*=/,
+    );
+    expect(source).not.toMatch(/chat\.send|sessions\.send|agent\.run|fetch\(|XMLHttpRequest/);
+    expect(source + recapCss).not.toMatch(/Claude|OpenClaw|Artifacts/i);
+  });
+
+  it("restores focus after Escape collapses the preview", () => {
+    const card = createRecapCardElement(
+      document,
+      { month: "2026-11", short: false, lines: ["第一行", "第二行"] },
+      { onClose: vi.fn() },
+    );
+    document.body.append(card);
+    try {
+      const more = card.querySelector<HTMLButtonElement>(".laolao-startup-home__recap-more")!;
+      more.click();
+      expect(card.dataset.expanded).toBe("1");
+      card.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+      expect(card.dataset.expanded).toBeUndefined();
+      expect(document.activeElement).toBe(more);
+    } finally {
+      card.remove();
+    }
+  });
 
   it("has zero !important and zero :host-context(", () => {
     expect(recapCss.match(/!important/g)).toBeNull();
