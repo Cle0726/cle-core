@@ -405,9 +405,16 @@ export class MetreDraftStash extends LitElement {
     if (this.sessionKey !== sessionKey || this.storage !== storage) {
       return false;
     }
-    const next = removeDraftStash(list, id);
-    if (!saveDraftStash(this.storage, this.sessionKey, next)) {
-      this.items = list;
+    // The same listener can also write to this session's stash. Remove only
+    // the exact draft we emitted, preserving any edits to the other entries.
+    const latest = loadDraftStash(storage, sessionKey);
+    this.items = latest;
+    const current = latest?.find((entry) => entry.id === id);
+    if (!latest || !current || current.text !== item.text || current.at !== item.at) {
+      return false;
+    }
+    const next = removeDraftStash(latest, id);
+    if (!saveDraftStash(storage, sessionKey, next)) {
       return false;
     }
     this.items = next;
