@@ -347,6 +347,7 @@ export interface MetreAppModel {
   readonly workbenchActiveTabId?: string | null;
   /** Active tab text content rendered inside `<metre-workbench-pane>`'s default slot. */
   readonly workbenchActiveContent?: string | null;
+  readonly workbenchActiveError?: string | null;
   /** Optional engine/model picker state for `<metre-engine-menu>` inside the
    * composer leading slot (K8-3 Phase 2). Absent/null keeps it unmounted. */
   readonly engineMenuState?: EngineMenuState | null;
@@ -1956,9 +1957,11 @@ export class MetreApp extends LitElement {
         return html`<metre-workbench-pane
           .tabs=${this.model.workbenchTabs ?? []}
           .activeTabId=${this.model.workbenchActiveTabId ?? null}
-        >${this.model.workbenchActiveContent != null
-          ? html`<pre class="workbench-content">${this.model.workbenchActiveContent}</pre>`
-          : nothing}</metre-workbench-pane>`;
+        >${this.model.workbenchActiveError
+          ? html`<p role="alert">${this.model.workbenchActiveError}</p>`
+          : this.model.workbenchActiveContent != null
+            ? html`<pre class="workbench-content">${this.model.workbenchActiveContent}</pre>`
+            : nothing}</metre-workbench-pane>`;
       case "score":
         return this.renderScoreSlot();
       default:
@@ -2022,8 +2025,13 @@ export class MetreApp extends LitElement {
                   .changes=${change.changes}
                   .voiceTitles=${buildVoiceTitleMap(snapshot)}
                   ?loading=${loading}
-                  @metre-board-open-patch=${(event: CustomEvent<MetreBoardOpenPatchDetail>) =>
-                    this.emitSessionJump(event.detail.threadId)}
+                  @metre-board-open-patch=${(event: CustomEvent<MetreBoardOpenPatchDetail>) => {
+                    if (!locked) {
+                      this.emitSessionJump(event.detail.threadId);
+                      this.paneCloseOpener = null;
+                      this.activePaneMode = "workbench";
+                    }
+                  }}
                 ></metre-measures-patches-card>
                 <metre-tuning-rehearsal-card
                   .tuning=${projectTuningSummary(snapshot, this.model.selectedKey, actions?.getSnapshot().paused)}
