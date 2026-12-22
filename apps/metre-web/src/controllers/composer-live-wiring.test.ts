@@ -852,3 +852,20 @@ it.each(["success", "failure"])("ignores a prior connection's command list after
   expect(h.onChange).not.toHaveBeenCalled();
   h.wiring.dispose();
 });
+
+it.each(["duplicate", "limit"])("preserves the queue and draft on attachment conflict: %s", async (kind) => {
+  const h = createWiringHarness();
+  h.wiring.syncSessionState({ sessionKey: "s1", connected: true, locked: false, streaming: true });
+  h.wiring.addFiles([new File(["a"], "notes.txt")]);
+  const queued = await h.wiring.submit({ sessionKey: "s1", text: "draft" });
+  h.wiring.addFiles(kind === "duplicate"
+    ? [new File(["b"], "notes.txt")]
+    : Array.from({ length: 10 }, (_, i) => new File(["b"], i + ".txt")));
+  const before = h.wiring.getState();
+  expect(h.wiring.editQueuedItem(queued.queueItemId!)).toBeNull();
+  expect(h.wiring.getState().queuedItems).toEqual(before.queuedItems);
+  expect(h.wiring.getState().attachments).toEqual(before.attachments);
+  expect(h.wiring.getToasts().at(-1)?.message).toContain(kind === "duplicate" ? "同名" : "最多");
+  h.wiring.removeAttachmentById(before.attachments.entries[0]!.file.id);
+  expect(h.wiring.editQueuedItem(queued.queueItemId!)).toBe("draft");
+});

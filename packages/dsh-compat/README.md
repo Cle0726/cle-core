@@ -194,7 +194,7 @@ are denied by default (see above). Exposed for completeness; the MVP market
 `schemastery` (all MIT, by Shigma), plus three of dsh's own internal
 packages (`dsh-error`, `dsh-tools`, `dsh-util-values`, also MIT). All six
 are copied byte-for-byte from the pinned dsh commit — see
-`src/vendor/VENDOR.md` for exact source paths and the upgrade procedure, and
+[VENDOR.md](./VENDOR.md) for exact source paths and the upgrade procedure, and
 the repository root's `THIRD_PARTY_NOTICES.md` for the license text. Two
 files in `src/vendor/` are **not** vendored — `dsh-tools/dsh-llm-types.ts`
 and `standard-schema.ts` — they're small type/value stand-ins this repo

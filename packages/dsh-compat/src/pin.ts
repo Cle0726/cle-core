@@ -1,6 +1,6 @@
 // The single DeepSeek Harness (dsh) release this compatibility layer targets.
 // K7-3 fixes the target: newer dsh releases are not followed unless a new plan
-// says so. Keep in sync with UPSTREAM.md section 4 and VENDOR.md.
+// says so. Keep in sync with section 5 of the root UPSTREAM.md and VENDOR.md.
 export const DSH_PIN = Object.freeze({
   repository: "deepseek-ai/deepseek-harness",
   tag: "dsh-v0.2.2-rc.5",

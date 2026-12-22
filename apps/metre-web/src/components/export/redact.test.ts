@@ -137,3 +137,15 @@ describe("JSON credentials embedded in free text", () => {
 it("masks the value, not its identical assignment or query field name", () => {
   expect(redactSensitiveText("TOKEN=TOKEN ?token=token")).toBe("TOKEN=*** ?token=***");
 });
+
+it("masks OAuth JSON fields without changing adjacent token metadata", () => {
+  const value = ["example", "only"].join('"');
+  const text = JSON.stringify({
+    access_token: value, refresh_token: value, id_token: value, client_secret: value,
+    token_type: "Bearer", expires_in: 3600,
+  });
+  expect(JSON.parse(redactSensitiveText(text))).toEqual({
+    access_token: "***", refresh_token: "***", id_token: "***", client_secret: "***",
+    token_type: "Bearer", expires_in: 3600,
+  });
+});

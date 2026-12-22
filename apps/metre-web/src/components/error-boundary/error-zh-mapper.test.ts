@@ -244,3 +244,10 @@ describe("mapError", () => {
     expect(result.wasRedacted).toBe(false);
   });
 });
+
+it.each(["Bearer", "bAsIc"])("removes the complete %s authorization field", (scheme) => {
+  const sample = ["short", "example"].join(".");
+  const input = { message: "拒绝 Authorization: " + scheme + "\t" + sample + ", 请重试" };
+  expect(sanitizeDiagnosticSummary(input)).toBe("拒绝 [凭证已脱敏], 请重试");
+  expect(wouldRedact(input)).toBe(true);
+});

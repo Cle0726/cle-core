@@ -25,7 +25,7 @@ export function renderDiscordCard(params: {
     accountCountLabel,
     statusRows: [
       { label: t("common.configured"), value: formatNullableBoolean(configured) },
-      { label: t("common.running"), value: discord?.running ? t("common.yes") : t("common.no") },
+      { label: t("common.running"), value: formatNullableBoolean(discord?.running ?? null) },
       {
         label: t("common.lastStart"),
         value: discord?.lastStartAt ? formatRelativeTimestamp(discord.lastStartAt) : t("common.na"),

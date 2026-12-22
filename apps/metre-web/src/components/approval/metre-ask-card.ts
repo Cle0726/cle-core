@@ -218,13 +218,21 @@ export class MetreAskCard extends LitElement {
     if (this.busy || !answer) {
       return;
     }
-    this.dispatchEvent(
+    // A host handling an async submission can defer clearing until the RPC succeeds.
+    const clearImmediately = this.dispatchEvent(
       new CustomEvent<AskAnswerDetail>("ask-answer", {
         detail: { answer },
+        cancelable: true,
         bubbles: true,
         composed: true,
       }),
     );
+    if (clearImmediately) {
+      this.clearDraft();
+    }
+  }
+
+  clearDraft(): void {
     this.freeTextDraft = "";
   }
 }

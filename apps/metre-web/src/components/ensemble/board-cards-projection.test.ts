@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
 import { MetreBoardControls } from "./metre-board-controls.js";
+import { MetreWaitingCard } from "./metre-waiting-card.js";
 import { MetreProgramCard } from "./metre-program-card.js";
 import {
   buildVoiceTitleMap,
@@ -128,6 +129,33 @@ describe("projectProgramVoiceMetrics", () => {
 });
 
 describe("projectWaitingCardItems", () => {
+  it("shows wait times on mount and refresh using only the projected snapshot", async () => {
+    const snapshot = makeSnapshot({
+      generatedAt: 91_000,
+      pending: [
+        { id: "a", threadId: "t1", source: "approval", summary: "审批", createdAt: 1_000 },
+        { id: "q", threadId: "t2", source: "user_question", summary: "提问", createdAt: 81_000 },
+        { id: "u", threadId: "t3", source: "approval", summary: "未知", createdAt: null },
+      ],
+    });
+    const card = new MetreWaitingCard();
+    const labels = () => Array.from(card.shadowRoot!.querySelectorAll(".wait-elapsed"), (el) => el.textContent);
+    card.items = projectWaitingCardItems(snapshot);
+    document.body.append(card);
+    try {
+      await card.updateComplete;
+      expect(labels()).toEqual(["等待1分", "等待10秒"]);
+      card.items = projectWaitingCardItems({ ...snapshot, generatedAt: 151_000 });
+      await card.updateComplete;
+      expect(labels()).toEqual(["等待2分", "等待1分"]);
+      card.now = 11_000;
+      await card.updateComplete;
+      expect(labels()).toEqual(["等待10秒"]);
+    } finally {
+      card.remove();
+    }
+  });
+
   it("attaches the voice title to each pending item", () => {
     const snapshot = makeSnapshot({
       voices: [makeVoice({ threadId: "t1", title: "声部一" })],
@@ -142,6 +170,7 @@ describe("projectWaitingCardItems", () => {
         source: "approval",
         summary: "需要批准",
         createdAt: 5,
+        snapshotAt: 0,
         threadTitle: "声部一",
       },
     ]);

@@ -66,6 +66,27 @@ function voice(threadId: string, mark: MetreBoardMarkView, title = `标题-${thr
 }
 
 describe("detectTaskCompletions", () => {
+  it("notifies once per run even when the gateway retains the run mark after completion", () => {
+    const marks = new Map<string, MetreBoardMarkView>();
+    const running = voice("t1", "run");
+    const settled = { ...running, doing: false, endedAt: 100 };
+    const signal = { threadId: running.threadId, title: running.title };
+
+    expect(detectTaskCompletions([running], marks)).toEqual([]);
+    expect(detectTaskCompletions([settled], marks)).toEqual([signal]);
+    expect(detectTaskCompletions([settled], marks)).toEqual([]);
+    expect(detectTaskCompletions([{ ...settled, mark: "done" }], marks)).toEqual([]);
+    expect(detectTaskCompletions([running], marks)).toEqual([]);
+    expect(detectTaskCompletions([{ ...settled, endedAt: 200 }], marks)).toEqual([signal]);
+  });
+
+  it("does not report an already settled first snapshot when its mark later becomes done", () => {
+    const marks = new Map<string, MetreBoardMarkView>();
+    const settled = { ...voice("t1", "run"), doing: false, endedAt: 100 };
+    expect(detectTaskCompletions([settled], marks)).toEqual([]);
+    expect(detectTaskCompletions([{ ...settled, mark: "done" }], marks)).toEqual([]);
+  });
+
   it("emits a signal only for a voice that transitions from run to done", () => {
     const lastMark = new Map<string, MetreBoardMarkView>([["t1", "run"]]);
     const signals = detectTaskCompletions([voice("t1", "done", "任务一")], lastMark);

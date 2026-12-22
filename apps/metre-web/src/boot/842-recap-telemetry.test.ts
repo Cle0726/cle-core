@@ -55,3 +55,49 @@ it("never exposes the previous RPC's snapshot or refetches while locked", async 
   expect(used()).toBe(80);
   expect(first).toHaveBeenCalledTimes(1);
 });
+
+it("requests a calendar month and projects the gateway's aggregate cost and latency", async () => {
+  const request = vi.fn(async (_method: string, params: Readonly<Record<string, unknown>>) => {
+    if ("month" in params || "sessions" in params) {
+      throw new Error("additional properties are not allowed");
+    }
+    return {
+      sessions: [{ key: "first", usage: { input: 11, output: 22, totalCost: 0.12 } }],
+      totals: { input: 11, output: 22, cacheRead: 4, cacheWrite: 0, totalCost: 0.12 },
+      aggregates: { latency: { count: 3, avgMs: 124, p95Ms: 240 } },
+    };
+  });
+  const clock = vi.spyOn(Date, "now").mockReturnValue(new Date(2024, 1, 15, 12).getTime());
+  const host = document.createElement("recap-842-test-host") as RecapTestHost;
+  try {
+    host.model = { rpc: { request }, sessions: [{ key: "first" }], connection: "connected" };
+    document.body.append(host);
+    await host.updateComplete;
+    expect(request).toHaveBeenCalledWith("sessions.usage", expect.objectContaining({
+      startDate: "2024-02-01", endDate: "2024-02-29", mode: "specific",
+      utcOffset: expect.stringMatching(/^UTC[+-]\d{1,2}(:\d{2})?$/),
+    }));
+    await vi.waitFor(() => expect(host.recap.fields()?.recap?.lines.join(" ")).toContain("37 tokens"));
+    expect(host.recap.fields()?.recap?.lines.join(" ")).toContain("$0.12");
+    expect(host.recap.fields()?.telemetrySummary).toMatchObject({
+      usage: { input: 11, output: 22, costUsd: 0.12 },
+      latency: { sampleCount: 3, avgTotalMs: 124, p95TotalMs: 240, avgFirstTokenMs: null },
+    });
+    host.recap.notifyThreadEvent();
+    expect(request).toHaveBeenCalledTimes(1);
+  } finally {
+    clock.mockRestore();
+  }
+});
+
+it("keeps aggregate totals and qualifies the count when the gateway fills the page", async () => {
+  const host = document.createElement("recap-842-test-host") as RecapTestHost;
+  const request = vi.fn(async (_method: string, params: Readonly<Record<string, unknown>>) => ({
+    sessions: Array.from({ length: Number(params.limit) }, (_, i) => ({ key: String(i), usage: { input: 1 } })),
+    totals: { input: 701, output: 0, totalCost: 0 },
+  }));
+  host.model = { rpc: { request }, sessions: [{ key: "1" }], connection: "connected" };
+  document.body.append(host);
+  await vi.waitFor(() => expect(host.recap.fields()?.recap?.lines[0]).toContain("至少有 500 个会话，消耗 701 tokens"));
+  expect(host.recap.fields()?.telemetrySummary).toBeNull();
+});

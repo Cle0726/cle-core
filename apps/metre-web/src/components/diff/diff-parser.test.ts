@@ -327,3 +327,20 @@ it("keeps source carriage returns in an LF-framed Git patch", () => {
   const diff = MODIFIED_SAMPLE.replace("-line two\n", "-line two\r\n");
   expect(parseUnifiedDiff(diff).files[0]?.hunks[0]?.lines[1]?.content).toBe("line two\r");
 });
+
+describe("workbench patches without file mode records", () => {
+  it.each([
+    ["added", "/dev/null", "b/note.txt", "@@ -0,0 +1 @@\n+new", null, "note.txt"],
+    ["deleted", "a/note.txt", "/dev/null", "@@ -1 +0,0 @@\n-old", "note.txt", null],
+  ] as const)("recognizes %s from the file markers", (status, before, after, hunk, oldPath, newPath) => {
+    const patch = `diff --git a/note.txt b/note.txt\n--- ${before}\n+++ ${after}\n${hunk}\n`;
+    expect(parseUnifiedDiff(patch).files[0]).toMatchObject({ status, oldPath, newPath });
+  });
+
+  it("keeps marker-like lines in hunk bodies as ordinary edits", () => {
+    const patch = "diff --git a/a b/a\n--- a/a\n+++ b/a\n@@ -1 +1 @@\n--- /dev/null\n+++ /dev/null\n";
+    expect(parseUnifiedDiff(patch).files[0]).toMatchObject({
+      status: "modified", oldPath: "a", newPath: "a", additions: 1, deletions: 1,
+    });
+  });
+});

@@ -25,6 +25,8 @@ import {
   formatNextRun,
 } from "../../lib/presenter.ts";
 
+const previewBackdropPresses = new WeakSet<HTMLDialogElement>();
+
 function countWords(text: string) {
   const normalized = text.trim();
   return normalized ? normalized.split(/\s+/).length : 0;
@@ -579,14 +581,31 @@ export function renderAgentFiles(params: {
                     <dialog
                       class="md-preview-dialog"
                       aria-labelledby=${previewTitleId}
+                      @pointerdown=${(e: PointerEvent) => {
+                        const dialog = e.currentTarget as HTMLDialogElement;
+                        if (e.target === dialog && e.button === 0) {
+                          previewBackdropPresses.add(dialog);
+                        } else {
+                          previewBackdropPresses.delete(dialog);
+                        }
+                      }}
+                      @pointerup=${(e: PointerEvent) => {
+                        if (e.target !== e.currentTarget) {
+                          previewBackdropPresses.delete(e.currentTarget as HTMLDialogElement);
+                        }
+                      }}
+                      @pointercancel=${(e: PointerEvent) => {
+                        previewBackdropPresses.delete(e.currentTarget as HTMLDialogElement);
+                      }}
                       @click=${(e: Event) => {
                         const dialog = e.currentTarget as HTMLDialogElement;
-                        if (e.target === dialog) {
+                        if (previewBackdropPresses.delete(dialog) && e.target === dialog) {
                           dialog.close();
                         }
                       }}
                       @close=${(e: Event) => {
-                        const dialog = e.currentTarget as HTMLElement;
+                        const dialog = e.currentTarget as HTMLDialogElement;
+                        previewBackdropPresses.delete(dialog);
                         dialog
                           .querySelector(".md-preview-dialog__panel")
                           ?.classList.remove("fullscreen");

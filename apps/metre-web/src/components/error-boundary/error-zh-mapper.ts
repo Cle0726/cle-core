@@ -125,6 +125,8 @@ const STACK_FRAME_LINE = /^[ \t]*at[ \t]+.+$/gm;
 // password assignment (key, then ":" or "=", then a value run with no whitespace).
 // Matches the keyword plus everything up to the next whitespace/comma/semicolon/closing
 // bracket so the value itself is never retained in the sanitized output.
+// Consume the scheme and value together before the single-value field pass.
+const AUTHORIZATION_HEADER = /\bauthorization[ \t]*[:=][ \t]*(?:bearer|basic)[ \t]+[^\s,;)\]]+/gi;
 const LABELLED_CREDENTIAL_FIELD =
   /\b(?:bearer|authorization|token|api[_-]?key|apikey|secret|password|pwd)\b\s*[:=]\s*[^\s,;)\]]+/gi;
 
@@ -174,6 +176,7 @@ function sanitize(input: RawErrorInput): { readonly text: string; readonly redac
   // first avoids that, and can never let a real credential leak either way since a
   // path match is replaced wholesale regardless of which regex claims it.
   let text = raw.replace(STACK_FRAME_LINE, () => markRedacted(" "));
+  text = text.replace(AUTHORIZATION_HEADER, () => markRedacted(REPLACEMENT_LABEL));
   text = text.replace(LABELLED_CREDENTIAL_FIELD, () => markRedacted(REPLACEMENT_LABEL));
   text = text
     .replace(WINDOWS_PATH, () => markRedacted(PATH_REPLACEMENT_LABEL))

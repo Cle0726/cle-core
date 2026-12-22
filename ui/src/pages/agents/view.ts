@@ -364,6 +364,7 @@ function renderAgentTabs(
           <button
             class="agent-tab ${active === tab.id ? "active" : ""}"
             type="button"
+            aria-pressed=${String(active === tab.id)}
             @click=${() => onSelect(tab.id)}
           >
             ${tab.label}${counts[tab.id] != null

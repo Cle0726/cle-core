@@ -38,6 +38,7 @@ export interface WaitingCardItem {
   readonly source: WaitingCardSource;
   readonly summary: string;
   readonly createdAt: number | null;
+  readonly snapshotAt?: number;
   readonly threadTitle?: string | null;
 }
 
@@ -67,7 +68,7 @@ export class MetreWaitingCard extends LitElement {
   @property({ type: Boolean }) loading = false;
   @property({ type: Boolean }) disabled = false;
   @property({ type: String }) disabledReason = "";
-  @property({ type: Number }) now = 0;
+  @property({ type: Number }) now?: number;
 
   static override styles = css`
     :host {
@@ -211,9 +212,11 @@ export class MetreWaitingCard extends LitElement {
   }
 
   private renderItem(item: WaitingCardItem): TemplateResult {
+    // Use the gateway clock for both endpoints unless the host supplies a clock.
+    const now = this.now ?? item.snapshotAt;
     const waitLabel =
-      item.createdAt !== null && this.now > item.createdAt
-        ? formatWaitElapsed(item.createdAt, this.now)
+      item.createdAt !== null && now !== undefined && now > item.createdAt
+        ? formatWaitElapsed(item.createdAt, now)
         : "";
     return html`
       <div class="item" data-id=${item.id}>

@@ -24,6 +24,7 @@ function button(element: HTMLElement, name: string): HTMLButtonElement {
 afterEach(() => document.body.replaceChildren());
 describe("community plugin market", () => {
   it("previews permissions, confirms installation and manages installed tools", async () => {
+    const codes = ["network", "exec", "filesystem", "credentials", "future.permission"];
     let current = { ...installedResult };
     const request = vi.fn(async (method: string) => {
       if (method === "communityPlugins.status") {
@@ -33,7 +34,7 @@ describe("community plugin market", () => {
         return { results: marketResults };
       }
       if (method === "communityPlugins.preview") {
-        return previewResult;
+        return { ...previewResult, requiredPermissions: codes };
       }
       if (method === "communityPlugins.list") {
         return { plugins: [current] };
@@ -56,17 +57,24 @@ describe("community plugin market", () => {
     button(element, "详情").click();
     await settled(element);
     expect(element.textContent).toContain("index.js");
-    expect(element.textContent).toContain("network");
     expect(element.querySelector(".community-market__list code")?.textContent).toBe("abc123");
-    expect(element.querySelector(".community-market__permissions strong")?.textContent).toBe(
-      "network",
-    );
+    const permissions = [
+      ...element.querySelectorAll<HTMLElement>(".community-market__permissions strong"),
+    ];
+    expect(permissions.map((item) => item.textContent)).toEqual([
+      "联网",
+      "执行命令 / 启动其他程序",
+      "读写你电脑上的文件",
+      "读取或保存凭据（API 密钥、令牌、环境变量）",
+      "future.permission",
+    ]);
+    expect(permissions.map((item) => item.title)).toEqual(codes);
     expect(request).not.toHaveBeenCalledWith("communityPlugins.confirm", expect.anything());
     button(element, "确认安装").click();
     await settled(element);
     expect(request).toHaveBeenCalledWith("communityPlugins.confirm", {
       token: "preview-token",
-      acceptedPermissions: ["network"],
+      acceptedPermissions: codes,
     });
     expect(element.textContent).toContain("sample.search");
     expect(element.querySelector(".pill--ok")?.textContent).toBe("已启用");

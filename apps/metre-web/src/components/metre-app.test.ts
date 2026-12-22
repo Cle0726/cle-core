@@ -89,8 +89,12 @@ describe("MetreApp live recap boot", () => {
     app.model = { ...app.model, connection: "connected" };
     await vi.waitFor(() => expect(app.shadowRoot?.querySelector("metre-recap-bar")).not.toBeNull());
     expect(request).toHaveBeenCalledWith("sessions.usage", {
-      sessions: ["t1"],
-      month: expect.stringMatching(/^\d{4}-\d{2}$/),
+      startDate: expect.stringMatching(/^\d{4}-\d{2}-01$/),
+      endDate: expect.stringMatching(/^\d{4}-\d{2}-(28|29|30|31)$/),
+      mode: "specific",
+      utcOffset: expect.stringMatching(/^UTC[+-]\d{1,2}(:\d{2})?$/),
+      groupBy: "family",
+      limit: 500,
     });
 
     app.dispatchEvent(new CustomEvent("metre-recap-dismissed"));

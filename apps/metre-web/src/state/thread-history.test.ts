@@ -42,6 +42,15 @@ function itemSummary(item: ThreadTurnItem): string {
 }
 
 describe("mergeThreadTimeline: old session history + live event stream", () => {
+  it("matches CR-only history to live line breaks without rewriting the displayed text", () => {
+    const history = [historyMsg({ role: "assistant", text: "甲\r乙\r\n丙", timestamp: 1000 })];
+    const liveItems = liveItemsFrom([
+      { kind: "assistant_message", at: 1000, payload: { text: "甲\n乙\r\n丙" } },
+    ]);
+    const items = mergeThreadTimeline({ threadId: THREAD_ID, history, liveItems, optimistic: [] });
+    expect(items.map(itemSummary)).toEqual(["assistant_message:甲\n乙\r\n丙"]);
+  });
+
   it("renders persisted history turns in order when replay is empty", () => {
     const items = mergeThreadTimeline({
       threadId: THREAD_ID,
