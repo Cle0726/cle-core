@@ -41,11 +41,24 @@ describe("extractChatHistoryMessageText", () => {
     ).toBe("第一段\n第二段");
     expect(extractChatHistoryMessageText({ text: "备用文本" })).toBe("备用文本");
     expect(extractChatHistoryMessageText({ message: "消息字段" })).toBe("消息字段");
+    expect(extractChatHistoryMessageText({ content: [{ type: "text", text: "  " }] })).toBe("  ");
     expect(extractChatHistoryMessageText({})).toBe("");
   });
 });
 
 describe("parseChatHistoryResult", () => {
+  it("uses visible fallback text when earlier fields are blank", () => {
+    const result = parseChatHistoryResult({
+      messages: [
+        { role: "user", content: "  ", text: "  保留缩进" },
+        { role: "assistant", content: [{ type: "text", text: "\n" }], text: " ", message: "回复" },
+        { role: "user", content: "原文", text: "备用" },
+        { role: "assistant", content: [{ type: "thinking", text: "隐藏" }], text: " " },
+      ],
+    }, "session");
+    expect(result?.messages.map((entry) => entry.text)).toEqual(["  保留缩进", "回复", "原文"]);
+  });
+
   it("uses the next valid time when a numeric timestamp string is non-positive", () => {
     const parsed = parseChatHistoryResult({
       sessionKey: "agent:metre:s1",
