@@ -18,6 +18,7 @@
  * Pure in-memory module: no timers, filesystem, network or third-party imports.
  */
 import {
+  SESSION_REPLACEMENT_RECORDED,
   mapSessionEndReasonToReplacedReason,
   recordSessionReplacedEvent,
 } from "./thread-events-session-replacement.js";
@@ -348,6 +349,9 @@ function processSessionEvent(
   if (!record) {
     return;
   }
+  if ((record as { [SESSION_REPLACEMENT_RECORDED]?: true })[SESSION_REPLACEMENT_RECORDED]) {
+    return;
+  }
   const threadId = readString(record.sessionKey) ?? readString(record.threadId);
   if (!threadId) {
     return;
@@ -358,7 +362,10 @@ function processSessionEvent(
     if (readString(record.operation) !== "compact") {
       return;
     }
-    if (readString(record.phase) !== "end" || record.compacted !== true) {
+    if (
+      readString(record.phase) !== "end" ||
+      (record.compacted !== true && record.completed !== true)
+    ) {
       return;
     }
     reason = "compaction";

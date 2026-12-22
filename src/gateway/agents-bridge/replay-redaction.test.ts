@@ -10,6 +10,34 @@ import {
 } from "./replay-redaction.ts";
 
 describe("agents-bridge recording redaction validator (K8 §3.6 S4)", () => {
+  it.each([
+    ["/mnt/c/Users/fixture/private/file.txt", "personal-path"],
+    ["/c/Users/fixture/private/file.txt", "personal-path"],
+    [String.raw`~\fixtures\settings.json`, "personal-path"],
+    ["~/文档/fixture.txt", "personal-path"],
+    ["file:///Users/Fixture%20Person/doc.md", "personal-path"],
+    [String.raw`log: {"cwd":"\/Users\/fixture\/work"}`, "personal-path"],
+    ["AIza" + "SyntheticFixture".repeat(2), "credential-like-value"],
+    ["Authorization: Bearer synthetic-opaque-fixture-000000", "credential-like-value"],
+    [{ oauthToken: "synthetic" }, "sensitive-key"],
+  ])("rejects a synthetic unsafe recording (%#)", (sample, reason) => {
+    const report = validateJsonlRecording(JSON.stringify({ payload: sample }));
+    expect(report.ok).toBe(false);
+    expect(report.findings).toEqual([expect.objectContaining({ reason })]);
+  });
+
+  it("preserves token counters, safe placeholders, and ordinary percent-encoded URLs", () => {
+    const sample = {
+      tokenUsage: { inputTokens: 1, totalTokens: 2 },
+      outputTokens: 1,
+      output: "read <HOME>/doc.txt or https://example.test/draft%20copy",
+      note: "a ~ b",
+    };
+    const record = JSON.stringify(sample);
+    expect(validateJsonlRecording(record)).toMatchObject({ ok: true, findings: [] });
+    expect(replayJsonlRecording(record)).toEqual([sample]);
+  });
+
   it("matches real credential field names but keeps token-usage counters", () => {
     for (const key of ["apiKey", "access_token", "refreshToken", "authorization", "cookie"]) {
       expect(SENSITIVE_KEY.test(key) || CREDENTIAL_TOKEN_KEY.test(key)).toBe(true);

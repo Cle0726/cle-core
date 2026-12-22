@@ -3,6 +3,7 @@
 import { spawn, type SpawnOptions } from "node:child_process";
 import path from "node:path";
 import { createInterface, type Interface as ReadlineInterface } from "node:readline";
+import { redactSensitiveText } from "../../logging/redact.js";
 import { buildWindowsCmdExeCommandLine } from "../../process/windows-command.js";
 import {
   classifyAdapterFailure,
@@ -18,6 +19,22 @@ import { captureStderr, type StderrBuffer } from "./stderr-diagnostics.js";
 
 const ended = (status: AntigravityTurnStatus): boolean =>
   ["completed", "interrupted", "cancelled", "failed"].includes(status);
+
+// ACP data is JSON. Scrub tool text before recording or emitting it.
+function redactToolContent(value: unknown): unknown {
+  if (typeof value === "string") {
+    return redactSensitiveText(value, { mode: "tools" });
+  }
+  if (Array.isArray(value)) {
+    return value.map(redactToolContent);
+  }
+  if (value !== null && typeof value === "object") {
+    return Object.fromEntries(
+      Object.entries(value).map(([key, child]) => [key, redactToolContent(child)]),
+    );
+  }
+  return value;
+}
 
 const WINDOWS_CMD_SHIM = /\.(?:cmd|bat)$/i;
 
@@ -818,7 +835,14 @@ export class AntigravityAdapter {
       const previous = state.background.get(id);
       const kind = update.kind || previous?.kind;
       const status = update.status || previous?.status || "pending";
-      const item: BackgroundItem = { ...previous, ...update, kind, status };
+      const item: BackgroundItem = {
+        ...previous,
+        ...update,
+        ...("content" in update ? { content: redactToolContent(update.content) } : {}),
+        ...("diff" in update ? { diff: redactToolContent(update.diff) } : {}),
+        kind,
+        status,
+      };
       state.background.set(id, item);
       this.emit("turn_item.updated", { threadId, turnId, item });
       this.emit("node.updated", { threadId, turnId, item });
