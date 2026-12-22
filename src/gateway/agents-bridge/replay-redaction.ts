@@ -76,14 +76,14 @@ const CREDENTIAL_VALUE_PATTERNS = [
  * ordinary identifiers, never match.
  */
 const PERSONAL_PATH_PATTERNS = [
-  // macOS /Users/<name>... and Linux /home/<name>..., optionally file:// or file:///
-  /(?:^|[\s"'`(=:,;[\]{}])(?:file:\/\/\/?)?\/+(?:Users|home)\/+[\p{L}\p{M}\p{N}._-]+(?:\/|$|[\s"'`),;\]}])/iu,
+  // macOS /Users/<name>... and Linux /home/<name>..., optionally file://, file:///, or file://localhost/
+  /(?:^|[\s"'`(=:,;[\]{}])(?:file:\/\/(?:localhost)?\/?)?\/+(?:Users|home)\/+[\p{L}\p{M}\p{N}._-]+(?:\/|$|[\s"'`),;\]}])/iu,
   // MSYS/WSL profile paths and file URIs with encoded user names.
   /(?:^|[\s"'`(=:,;[\]{}])\/(?:mnt\/)?[a-z]\/Users\/[^/\s"'`),;\]}]+/iu,
-  /(?:^|[\s"'`(=:,;[\]{}])file:\/\/\/(?:Users|home)\/(?:[\p{L}\p{M}\p{N}._-]|%[0-9a-f]{2})+(?:\/|$|[\s"'`),;\]}])/iu,
+  /(?:^|[\s"'`(=:,;[\]{}])file:\/\/(?:localhost)?\/+(?:Users|home)\/(?:[\p{L}\p{M}\p{N}._-]|%[0-9a-f]{2})+(?:\/|$|[\s"'`),;\]}])/iu,
   // Windows drive paths with optional intermediate subpaths and single or JSON-escaped separators
   // e.g. C:\Users\alice, C:/Users/alice, F:\profiles\Users\alice\work, C:\\Users\\alice\\file
-  /(?:^|[\s"'`(=:,;[\]{}])(?:file:\/\/\/?)?[A-Za-z]:[\\/]+(?:[^\\/\r\n"'<>|]+[\\/]+)*?Users[\\/]+[^\\/\s"'`),;\]}]+/i,
+  /(?:^|[\s"'`(=:,;[\]{}])(?:file:\/\/(?:localhost)?\/?)?[A-Za-z]:[\\/]+(?:[^\\/\r\n"'<>|]+[\\/]+)*?Users[\\/]+[^\\/\s"'`),;\]}]+/i,
   // bare \Users\name or \\Users\\name without a drive letter
   /(?:^|[\s"'`(=:,;[\]{}])\\+Users\\+[^\\/\s"'`),;\]}]+/i,
   // tilde home paths like ~/.ssh/id_rsa (not CSS "a ~ b" or "~10ms")
