@@ -26,6 +26,7 @@ export interface DiffWorkbenchModelFields {
   readonly workbenchTabs: readonly WorkbenchTab[];
   readonly workbenchActiveTabId: string | null;
   readonly workbenchActiveContent: string | null;
+  readonly workbenchActiveError?: string | null;
 }
 
 /** Projects a bridge snapshot onto the four live-model fields `metre-app.ts` renders. */
@@ -35,6 +36,9 @@ export function projectDiffWorkbenchModel(snapshot: DiffWorkbenchBridgeSnapshot)
     workbenchTabs: snapshot.tabsState.tabs,
     workbenchActiveTabId: snapshot.tabsState.activeTabId,
     workbenchActiveContent: snapshot.activeContent,
+    workbenchActiveError: snapshot.tabsState.activeTabId
+      ? snapshot.tabOutputs[snapshot.tabsState.activeTabId]?.error ?? null
+      : null,
   };
 }
 
@@ -49,6 +53,7 @@ export interface BindDiffWorkbenchOptions {
   readonly getConnectionState: () => string;
   readonly onChange: () => void;
   readonly capabilities?: DiffWorkbenchBridgeCapabilities;
+  readonly sessionFileRead?: boolean;
 }
 
 export interface DiffWorkbenchWireHandle {
@@ -72,7 +77,7 @@ function extractTabId(detail: { readonly tabId?: string } | undefined): string |
  * / `terminal.exit` gateway events always open/update a tab) and the
  * event-aggregated diff path (so `agent_patch` / `turn_item.updated` thread
  * events always populate `diffText`), while leaving `fileRead` and `diffRpc`
- * off by default: `fileRead` has no live `main.ts` port yet, and `diffRpc`
+ * off by default: native session file reads are opt-in, and `diffRpc`
  * would otherwise spam a standalone gateway with an unsupported RPC method
  * on every thread switch.
  */
@@ -82,7 +87,11 @@ export function bindDiffWorkbenchLive(options: BindDiffWorkbenchOptions): DiffWo
     terminal: options.capabilities?.terminal ?? true,
     diffRpc: options.capabilities?.diffRpc ?? false,
   };
-  const bridge = createDiffWorkbenchBridge({ rpc: options.rpc, capabilities });
+  const bridge = createDiffWorkbenchBridge({
+    rpc: options.rpc,
+    capabilities,
+    sessionFileRead: options.sessionFileRead,
+  });
 
   let disposed = false;
   let activeThreadId: string | null = null;

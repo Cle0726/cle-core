@@ -53,7 +53,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function rig() {
+function rig(options: { fileReply?: Promise<string> } = {}) {
   const threads = createThreadEventsSubsystem();
   threads.registerThread({ threadId: parent, title: "总谱" });
   threads.registerThread({ threadId: voice, parentThreadId: parent, title: "晨星" });
@@ -156,6 +156,13 @@ function rig() {
             },
           ],
         });
+      }
+      if (method === "sessions.files.get") {
+        if (params.sessionKey === voice && params.path === "sample.ts") {
+          const content = options.fileReply ? await options.fileReply : "合成文件正文";
+          return respond(true, { sessionKey: voice, file: { path: "sample.ts", content } });
+        }
+        return respond(false, undefined, { code: "UNAVAILABLE", message: "Missing synthetic file" });
       }
       const handler = handlers[method];
       if (!handler) {
@@ -450,7 +457,7 @@ it("opens the warmed project-memory editor from the score and reloads only that 
   ]);
 });
 
-it("hands the selected patch path and voice to the shell without a write", async () => {
+it("opens the selected score patch in its voice workspace without a write", async () => {
   const { threads, open, calls } = rig();
   threads.events.append(voice, "agent_patch", {
     path: "sample.ts",
@@ -464,6 +471,13 @@ it("hands the selected patch path and voice to the shell without a write", async
   await vi.waitFor(() => expect(patches.renderRoot.textContent).toContain("sample.ts"));
   const before = calls.length;
   patches.renderRoot.querySelector<HTMLButtonElement>(".patch-file-btn")!.click();
+  await vi.waitFor(() =>
+    expect(root.querySelector("metre-workbench-pane")?.textContent).toContain("合成文件正文"),
+  );
+  expect(app.model.selectedKey).toBe(voice);
+  expect(calls.slice(before).filter(({ method }) => method === "sessions.files.get")).toEqual([
+    { method: "sessions.files.get", params: { sessionKey: voice, path: "sample.ts" } },
+  ]);
   expect(detail).toHaveBeenCalledExactlyOnceWith({ threadId: voice, path: "sample.ts" });
   expect(
     calls
@@ -472,6 +486,48 @@ it("hands the selected patch path and voice to the shell without a write", async
         /^(chat.send|agents.bridge.sendTurn|thread.pending.resolve)$/.test(method),
       ),
   ).toBe(false);
+});
+
+it("shows a read failure without falling back to another workspace", async () => {
+  const { open, threads, calls } = rig();
+  threads.events.append(voice, "agent_patch", { path: "missing.ts", before: "one", after: "two" });
+  const { app, root } = await open();
+  const patches = root.querySelector("metre-measures-patches-card")!;
+  await vi.waitFor(() => expect(patches.renderRoot.textContent).toContain("missing.ts"));
+  patches.renderRoot.querySelector<HTMLButtonElement>(".patch-file-btn")!.click();
+  await vi.waitFor(() =>
+    expect(root.querySelector("metre-workbench-pane [role=alert]")?.textContent).toBe("文件无法预览"),
+  );
+  expect(app.model.selectedKey).toBe(voice);
+  expect(calls.filter(({ method }) => method === "sessions.files.get")).toEqual([
+    { method: "sessions.files.get", params: { sessionKey: voice, path: "missing.ts" } },
+  ]);
+});
+
+it("does not repaint a pending patch preview after leaving its session", async () => {
+  let resolveFile!: (content: string) => void;
+  const fileReply = new Promise<string>((resolve) => {
+    resolveFile = resolve;
+  });
+  const { open, threads, calls } = rig({ fileReply });
+  threads.events.append(voice, "agent_patch", { path: "sample.ts", before: "one", after: "two" });
+  const { app, root } = await open();
+  const patches = root.querySelector("metre-measures-patches-card")!;
+  await vi.waitFor(() => expect(patches.renderRoot.textContent).toContain("sample.ts"));
+  patches.renderRoot.querySelector<HTMLButtonElement>(".patch-file-btn")!.click();
+  await vi.waitFor(() => expect(calls.some(({ method }) => method === "sessions.files.get")).toBe(true));
+  expect(app.model.selectedKey).toBe(voice);
+  app.dispatchEvent(new CustomEvent("metre-session-jump", { detail: { key: parent } }));
+  expect(app.model.selectedKey).toBe(parent);
+  resolveFile("不应出现在另一会话的内容");
+  await new Promise<void>((resolve) => {
+    setTimeout(resolve, 0);
+  });
+  await app.updateComplete;
+  expect(app.model.workbenchTabs).toEqual([]);
+  expect(root.querySelector("metre-workbench-pane")?.textContent).not.toContain(
+    "不应出现在另一会话的内容",
+  );
 });
 
 it("accounts for the live score's rendered buttons with running and waiting voices and a patch", async () => {
