@@ -7,10 +7,7 @@ import { sessionsHandlers } from "./server-methods/sessions.js";
 import { createThreadEventsHandlers } from "./server-methods/thread-events.js";
 import { createGatewayRuntimeState } from "./server-runtime-state.js";
 import type { GatewayWsClient } from "./server/ws-types.js";
-import {
-  emitGatewaySessionEndPluginHook,
-  performGatewaySessionReset,
-} from "./session-reset-service.js";
+import { emitGatewaySessionEndPluginHook } from "./session-reset-service.js";
 import {
   getDefaultThreadEventsSubsystem,
   resetDefaultThreadEventsSubsystemForTests,
@@ -200,37 +197,50 @@ describe("thread events: session replacement", () => {
     expect(replayAfterOthers.events.filter((e) => e.kind === "session_replaced")).toHaveLength(2);
   });
 
-  it("performGatewaySessionReset emits a replayable new_session session_replaced event", async () => {
-    const storePath = path.join(tmpDir, "sessions.json");
-    await fs.writeFile(
-      storePath,
-      JSON.stringify({
-        "agent:main:main": {
-          sessionId: "sess-before-reset",
-          updatedAt: Date.now(),
+  it.each(["new", "reset"] as const)(
+    "sessions.reset (%s) persists one replacement and replays its new id",
+    async (reason) => {
+      const key = "agent:main:main";
+      const storePath = path.join(tmpDir, "sessions.json");
+      await fs.writeFile(
+        storePath,
+        JSON.stringify({ [key]: { sessionId: "sess-before-reset", updatedAt: Date.now() } }),
+      );
+      testRuntimeConfig.current = { session: { store: storePath } };
+      const respond = vi.fn();
+
+      await sessionsHandlers["sessions.reset"]({
+        req: { type: "req", id: reason, method: "sessions.reset" },
+        params: { key, reason },
+        respond,
+        context: { getSessionEventSubscriberConnIds: () => new Set() } as never,
+        client: null,
+        isWebchatConnect: () => false,
+      });
+
+      const stored = JSON.parse(await fs.readFile(storePath, "utf8"));
+      const sessionId: string = stored[key].sessionId;
+      expect(sessionId).toEqual(expect.any(String));
+      expect(sessionId).not.toBe("");
+      expect(sessionId).not.toBe("sess-before-reset");
+      expect(respond).toHaveBeenCalledWith(
+        true,
+        expect.objectContaining({ ok: true, key, entry: expect.objectContaining({ sessionId }) }),
+        undefined,
+      );
+
+      const replay = invokeReplay(getDefaultThreadEventsSubsystem(), key);
+      expect(replay.events.filter((event) => event.kind === "session_replaced")).toMatchObject([
+        {
+          payload: {
+            reason: "new_session",
+            previousSessionKey: "sess-before-reset",
+            newSessionKey: sessionId,
+          },
         },
-      }),
-    );
-    testRuntimeConfig.current = { session: { store: storePath } };
-
-    const result = (await performGatewaySessionReset({
-      key: "agent:main:main",
-      reason: "reset",
-      commandSource: "test",
-    } as never)) as { entry: { sessionId: string } };
-
-    expect(result.entry.sessionId).toBeTruthy();
-    expect(result.entry.sessionId).not.toBe("sess-before-reset");
-
-    const replay = invokeReplay(getDefaultThreadEventsSubsystem(), "agent:main:main");
-    const replaced = replay.events.filter((e) => e.kind === "session_replaced");
-    expect(replaced).toHaveLength(1);
-    expect(replaced[0]?.payload).toMatchObject({
-      reason: "new_session",
-      previousSessionKey: "sess-before-reset",
-      newSessionKey: result.entry.sessionId,
-    });
-  });
+      ]);
+    },
+  );
 
   it("end-to-end: unified sequence across all 3 sources broadcasts over WS and replays correctly", async () => {
     const { storePath } = await writeCompactFixture(tmpDir);
