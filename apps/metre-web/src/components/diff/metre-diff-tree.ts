@@ -264,6 +264,9 @@ export class MetreDiffTree extends LitElement {
         role="treeitem"
         aria-current=${this.selectedKey === node.key}
         style=${`padding-left:${indent}px`}
+        aria-label=${file
+          ? `${node.key}，${STATUS_LABEL[file.status]}，+${file.additions} -${file.deletions}`
+          : node.key}
         title=${node.key}
         @click=${() => this.onSelect(node.key)}
       >
