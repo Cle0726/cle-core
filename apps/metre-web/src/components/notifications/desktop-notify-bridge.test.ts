@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  notifyBackground,
   notifyDesktopOrToast,
   requestDesktopNotifyPermission,
   type DesktopNotifyDeps,
@@ -100,5 +101,38 @@ describe("requestDesktopNotifyPermission", () => {
     (ctor.requestPermission as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error("boom"));
     const result = await requestDesktopNotifyPermission(ctor);
     expect(result).toBe("denied");
+  });
+});
+
+describe("notifyBackground", () => {
+  it.each([
+    ["task_complete", "任务已完成"],
+    ["approval_prompt", "有新的待审批请求"],
+    ["disconnect_anomaly", "连接已断开"],
+  ] as const)("uses content-free copy for %s", (kind, title) => {
+    const shown = vi.fn();
+    class Desktop {
+      static permission = "granted" as const;
+      static requestPermission = vi.fn(async () => "granted" as const);
+      constructor(label: string, options?: { readonly body?: string }) {
+        shown(label, options);
+      }
+    }
+    notifyBackground(kind, true, () => Desktop);
+    expect(shown).toHaveBeenCalledExactlyOnceWith(title, { body: "打开 Metre 查看" });
+    expect(Desktop.requestPermission).not.toHaveBeenCalled();
+  });
+
+  it("does not access the desktop API in the foreground", () => {
+    const getCtor = vi.fn(() => makeCtor());
+    notifyBackground("task_complete", false, getCtor);
+    expect(getCtor).not.toHaveBeenCalled();
+  });
+
+  it("leaves delivery to the center when API access is blocked", () => {
+    expect(() => notifyBackground("approval_prompt", true, () => {
+      throw new Error("blocked");
+    })).not.toThrow();
+    expect(() => notifyBackground("disconnect_anomaly", true, () => undefined)).not.toThrow();
   });
 });
