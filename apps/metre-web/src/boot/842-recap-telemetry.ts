@@ -1,3 +1,4 @@
+import { MONTH_ROW_LIMIT, monthlyUsageRpc } from "./monthly-usage-rpc.js";
 import { unsafeCSS, type ReactiveController, type ReactiveControllerHost } from "lit";
 import recapTelemetryCss from "../styles/boot/842-recap-telemetry.css?inline";
 import type { MetreAppModel } from "../components/metre-app.js";
@@ -46,7 +47,7 @@ export function install(host: RecapHost & EventTarget) {
         wireRpc = rpc;
         wire = bindRecapTelemetryLive({
           target: host,
-          rpc: { request: (method, params = {}) => rpc.request(method, params) },
+          rpc: monthlyUsageRpc(rpc),
           storage: localStorageIfAvailable(),
           getConnectionState: () => host.model.lockStatus?.locked ? "disconnected" : host.model.connection,
           onChange: () => host.requestUpdate(),
@@ -64,10 +65,18 @@ export function install(host: RecapHost & EventTarget) {
   };
   host.addController(controller);
   return {
-    fields: () =>
-      host.model.lockStatus?.locked || !host.model.sessions.length || host.model.rpc !== wireRpc
-        ? undefined
-        : wire?.getModelFields(),
+    fields: () => {
+      if (host.model.lockStatus?.locked || !host.model.sessions.length || host.model.rpc !== wireRpc || !wire) {
+        return undefined;
+      }
+      const fields = wire.getModelFields();
+      // Gateway totals include hidden rows. A full page gives only a lower bound on the count.
+      if (fields.recap && wire.getLoader().getSnapshot().perSessionUsage.size >= MONTH_ROW_LIMIT) {
+        const lines = fields.recap.lines.map((line) => line.replace("共 ", "至少有 "));
+        return { ...fields, recap: { ...fields.recap, lines } };
+      }
+      return fields;
+    },
     notifyThreadEvent: () => {
       if (wasConnected) {
         wire?.notifyThreadEvent();
