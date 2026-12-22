@@ -2187,6 +2187,11 @@ export class MetreApp extends LitElement {
       next === "workbench" || next === "diff" || next === "score" ? opener : null;
     this.activePaneMode = next;
     if (next === "score") {
+      const doc = this.ownerDocument;
+      const session = this.model.selectedKey;
+      const isUnfocused = (element: Element | null) =>
+        element === null || element === doc.body || element === doc.documentElement;
+      const startedUnfocused = isUnfocused(deepActiveElement(doc));
       // The scope of this key listener is the panel itself: nested widgets
       // can consume Escape before it reaches the score.
       void this.updateComplete.then(async () => {
@@ -2211,12 +2216,14 @@ export class MetreApp extends LitElement {
           }
         });
         await pane.updateComplete;
+        const focused = deepActiveElement(doc);
         if (
           pane.isConnected &&
           this.activePaneMode === "score" &&
           this.activeOverlay === null &&
           this.paneCloseOpener === opener &&
-          deepActiveElement(this.ownerDocument) === opener
+          this.model.selectedKey === session &&
+          (focused === opener || (startedUnfocused && isUnfocused(focused)))
         ) {
           pane.shadowRoot
             ?.querySelector<HTMLButtonElement>(".close-btn")
