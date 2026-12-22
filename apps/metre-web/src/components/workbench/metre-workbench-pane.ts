@@ -12,9 +12,10 @@
 // intentionally not wired into `metre-app.ts`, `main.ts`, or any other
 // K8-3 surface -- that integration lands with later K8-3 work.
 
-import { LitElement, css, html, nothing, type TemplateResult } from "lit";
+import { LitElement, css, html, nothing, type PropertyValues, type TemplateResult } from "lit";
 import { customElement, property } from "lit/decorators.js";
 import { repeat } from "lit/directives/repeat.js";
+import { deepActiveElement } from "../../a11y/keyboard-guard.js";
 import type { WorkbenchTab } from "./workbench-tabs-store.js";
 
 export interface WorkbenchTabSelectEventDetail {
@@ -148,6 +149,24 @@ export class MetreWorkbenchPane extends LitElement {
       border-radius: 4px;
     }
   `;
+
+  protected override update(changed: PropertyValues<this>): void {
+    const focused = changed.has("tabs") ? this.shadowRoot?.activeElement : null;
+    const wasInTab = focused?.closest(".tab");
+    super.update(changed);
+    if (!wasInTab || !focused || focused.isConnected || !this.isConnected) {
+      return;
+    }
+    const doc = this.ownerDocument;
+    const active = deepActiveElement(doc);
+    if (active && active !== doc.body && active !== doc.documentElement) {
+      return;
+    }
+    // Focus a navigation target, never another close button.
+    const target = this.renderRoot.querySelector<HTMLElement>('.tab[aria-selected="true"]')
+      ?? this.renderRoot.querySelector<HTMLElement>(".tab, .back-to-chat");
+    target?.focus({ preventScroll: true });
+  }
 
   private dispatchTabSelect(tabId: string): void {
     if (!this.tabs.some((tab) => tab.id === tabId)) {
