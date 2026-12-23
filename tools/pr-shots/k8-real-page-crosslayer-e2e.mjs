@@ -564,9 +564,9 @@ async function verifyBoardPage(page, fixture, calls) {
   }
   assert.equal(fixture.decisions.length, 2);
 
-  const parentPart = board.locator(`[role="option"][data-thread-id="${boardParent}"]`);
-  await parentPart.click();
-  await choose(boardParent);
+  const part = board.locator(`[role="option"][data-thread-id="${boardOpenerVoice}"]`);
+  await part.click();
+  await choose(boardOpenerVoice);
   const command = async (id, method, pressed) => {
     const start = calls.length;
     await btn(id).click();
@@ -583,6 +583,10 @@ async function verifyBoardPage(page, fixture, calls) {
     ]);
   };
   await command("pause", "metre.board.pause", true);
+  const voice = bar.locator(`[data-thread-id="${externalVoice}"]`);
+  await voice.getByRole("button", { name: "打开 晚星" }).click();
+  await choose(externalVoice);
+  assert.equal(await btn("pause").getAttribute("aria-pressed"), "true");
   fixture.setResumeFailure(true);
   await command("resume", "metre.board.resume", true);
   await bar.getByRole("alert").getByText("合成服务暂不可用", { exact: true }).waitFor();
@@ -590,7 +594,6 @@ async function verifyBoardPage(page, fixture, calls) {
   await command("resume", "metre.board.resume", false);
   await bar.getByRole("alert").waitFor({ state: "detached" });
 
-  const voice = bar.locator(`[data-thread-id="${externalVoice}"]`);
   const beforeSend = calls.length;
   await voice.getByRole("textbox", { name: "给 晚星 发消息" }).fill("合成声部消息");
   await voice.getByRole("button", { name: "给 晚星 发消息" }).click();
@@ -626,12 +629,9 @@ async function verifyBoardPage(page, fixture, calls) {
     [],
   );
 
-  const part = board.locator(`[role="option"][data-thread-id="${boardOpenerVoice}"]`);
   await part.click();
   await choose(boardOpenerVoice);
   assert.equal(await part.getAttribute("aria-selected"), "true");
-  await parentPart.click();
-  await choose(boardParent);
   await command("stop-all", "metre.board.stopAll", true);
   await command("refresh", "metre.board.snapshot", true);
   const actions = fixture.threads.events

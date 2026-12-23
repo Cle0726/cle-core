@@ -24,3 +24,9 @@ test("selects only screenshot scenarios under the permitted directory", () => {
   );
   assert.throws(() => matrixEntry("tools/pr-shots/../../x.mjs"));
 });
+
+test("keeps the non-screenshot K8 cross-layer E2E out of the matrix", () => {
+  const file = "tools/pr-shots/k8-real-page-crosslayer-e2e.mjs";
+  assert.equal(isScenario(file), false);
+  assert.throws(() => matrixEntry(file), /Invalid screenshot script/);
+});
