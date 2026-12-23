@@ -2,66 +2,64 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { FORM_OF, formOf } from "./forms.ts";
+import { CleInk, TIME } from "./ink.ts";
 import {
   ALPHA,
-  CLE_MARK_SVG,
-  CLE_MARK_SVG_DATA_URI,
-  CLE_SIGNATURE,
-  CLE_SIGNATURE_STROKES,
-  CLE_SIGNATURE_VIEW,
-  CLE_SPACE_PALETTES,
-  CLE_STAGE_ARGS_KEY,
-  CLE_STAGE_TOOL_KIND,
-  CLE_STAGE_VERB,
-  CleInk,
-  CleSpace,
-  FORM_OF,
-  HOLD,
   PART,
-  RESULT,
-  RUSH,
   STRIDE,
-  TIME,
   assign,
   buildParticles,
   buildSignature,
-  buildSignatureOutline,
   buildTimeline,
   bump,
   centerline,
   clamp,
-  computeDomCenterline,
-  countPendingBackgroundImages,
-  createCleSpace,
-  createCleSpaceFactory,
-  createCleStageController,
-  createSteps,
-  detectNightMode,
-  formOf,
-  formatDoneWord,
-  formatDurationZh,
-  formatToolArgText,
   fract,
-  kindOfLabel,
-  kindOfToolCall,
   lerp,
-  liveKind,
-  normToolName,
   pen,
   pingPong3,
   polyline,
-  signatureStrokeWidth,
-  skewSignaturePoint,
   smooth,
   viewX,
   viewY,
   worldX,
   worldY,
-  type CleSpaceInstance,
+} from "./kit.ts";
+import { CLE_MARK_SVG, CLE_MARK_SVG_DATA_URI } from "./mark-svg.ts";
+import {
+  CLE_SIGNATURE,
+  CLE_SIGNATURE_STROKES,
+  CLE_SIGNATURE_VIEW,
+  buildSignatureOutline,
+  computeDomCenterline,
+  signatureStrokeWidth,
+  skewSignaturePoint,
   type PathStrokeSpec,
-  type StepDisplay,
+} from "./signature-geometry.ts";
+import {
+  CLE_SPACE_PALETTES,
+  CleSpace,
+  createCleSpace,
+  createCleSpaceFactory,
+  detectNightMode,
+  type CleSpaceInstance,
   type ThreeNamespace,
-} from "./index.ts";
+} from "./space.ts";
+import {
+  CLE_STAGE_ARGS_KEY,
+  CLE_STAGE_TOOL_KIND,
+  CLE_STAGE_VERB,
+  countPendingBackgroundImages,
+  createCleStageController,
+  formatDoneWord,
+  formatDurationZh,
+  formatToolArgText,
+  kindOfLabel,
+  kindOfToolCall,
+  normToolName,
+} from "./stage-controller.ts";
+import { HOLD, RESULT, RUSH, createSteps, liveKind, type StepDisplay } from "./steps.ts";
 
 const DT = 1 / 60;
 const TEST_COUNT = 180;

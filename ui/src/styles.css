@@ -63,6 +63,9 @@
 @import "./styles/recap.css";
 @import "./styles/study-desk-core.css";
 @import "./styles/study-game-loadout.css";
+@import "./styles/classic-shell.css";
+@import "./styles/cle-stage.css";
+@import "./styles/metre-contrast.css";
 @import "@create-markdown/preview/themes/system.css";
 
 .cm-preview {

@@ -7,7 +7,14 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const strip = (source: string) => source.replace(/\/\*[\s\S]*?\*\//g, "");
-const css = strip(readFileSync(join(import.meta.dirname, "cle-stage.css"), "utf8"));
+const guardedCss = strip(readFileSync(join(import.meta.dirname, "cle-stage.css"), "utf8"));
+// The zero-specificity coexistence predicate does not change the theme tokens.
+const css = guardedCss
+  .replace(
+    /:where\(\s*(?::root)?\s*:not\(:has\(> head > link\[rel~="stylesheet"\]\[href\*="laolao-cle-stage\.css"\]\)\)\s*\)/g,
+    "",
+  )
+  .replace(/\s+\{/g, " {");
 const base = strip(readFileSync(join(import.meta.dirname, "base.css"), "utf8"));
 
 function block(source: string, selector: string): string {
@@ -109,4 +116,30 @@ describe("cle-stage focus dim", () => {
       }
     });
   }
+});
+
+describe("native stylesheet unlocks", () => {
+  it.each(["classic-shell", "cle-stage", "metre-contrast"])(
+    "imports %s and leaves the existing Product stylesheet owner in control",
+    (name) => {
+      const imports = readFileSync(join(import.meta.dirname, "../styles.css"), "utf8");
+      expect(imports).toContain(`@import "./styles/${name}.css";`);
+      const native = strip(readFileSync(join(import.meta.dirname, `${name}.css`), "utf8"));
+      const predicate = `link[rel~="stylesheet"][href*="laolao-${name}.css"]`;
+      // Every ordinary selector group must be guarded, including selectors in
+      // media queries. Keyframe steps are not selectors.
+      const groups = [...native.matchAll(/([^{}]+)\{/g)]
+        .map((match) => match[1].trim())
+        .filter((selector) => !selector.startsWith("@") && !/^(?:from|to|\d+%)$/.test(selector));
+      expect(groups.length).toBeGreaterThan(0);
+      for (const group of groups) {
+        // The guard uses a selector list without commas; matching it once per
+        // top-level selector is sufficient even with commas inside :is/:not.
+        expect(group).toContain(predicate);
+        expect(group).toContain(":where(");
+      }
+      expect(native).not.toContain("light-dark(");
+      expect(native).not.toContain("!important");
+    },
+  );
 });
