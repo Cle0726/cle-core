@@ -251,3 +251,19 @@ it.each(["Bearer", "bAsIc"])("removes the complete %s authorization field", (sch
   expect(sanitizeDiagnosticSummary(input)).toBe("拒绝 [凭证已脱敏], 请重试");
   expect(wouldRedact(input)).toBe(true);
 });
+
+describe("external engine failure classes", () => {
+  it.each([
+    ["auth", "auth-expired"],
+    ["usage_limit", "rate-limited"],
+    ["NETWORK", "disconnected"],
+  ])("maps exact code %s without a raw error message", (code, category) => {
+    expect(mapError({ code }).category).toBe(category);
+  });
+
+  it("lets a specific message override the generic network class", () => {
+    expect(classifyError({ code: "network", message: "request timed out" })).toBe(
+      "network-timeout",
+    );
+  });
+});

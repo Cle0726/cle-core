@@ -36,9 +36,9 @@ export interface UserFacingError {
   readonly wasRedacted: boolean;
 }
 
-const AUTH_CODES: ReadonlySet<string> = new Set(["401", "403"]);
+const AUTH_CODES: ReadonlySet<string> = new Set(["401", "403", "auth"]);
 const TIMEOUT_CODES: ReadonlySet<string> = new Set(["408", "504", "etimedout"]);
-const RATE_LIMIT_CODES: ReadonlySet<string> = new Set(["429"]);
+const RATE_LIMIT_CODES: ReadonlySet<string> = new Set(["429", "usage_limit"]);
 
 function normalizedCode(input: RawErrorInput): string | null {
   if (input.code === undefined || input.code === null) {
@@ -85,6 +85,7 @@ export function classifyError(input: RawErrorInput): ErrorCategory {
   // Keep specific text classifications above; only exact structured disconnect
   // codes get the same fallback as their existing free-text equivalents.
   if (
+    code === "network" ||
     code === "econnreset" ||
     code === "econnrefused" ||
     /econnrefused|econnreset|disconnected|connection closed|socket hang up|network error|offline|网络错误|断线|连接已断开|已断开连接/.test(

@@ -290,6 +290,7 @@ export function parseErrorPayload(payload: unknown): UserFacingError {
     nestedError?.statusCode ??
     outer?.statusCode ??
     nestedError?.kind ??
+    readStr(nestedError, "class") ??
     outer?.errorKind;
   const code =
     typeof rawCode === "string" || typeof rawCode === "number" ? rawCode : undefined;
@@ -351,6 +352,13 @@ export function parseLifecyclePayload(kind: string, payload: unknown): ParsedLif
     readFieldNum(payload, "durationMs") ??
     (startedAt !== null && endedAt !== null && endedAt >= startedAt ? endedAt - startedAt : null);
   const durationZh = durationMs !== null ? formatDurationMsZh(durationMs) : null;
+
+  const failureClass =
+    readStr(isRecord(outer?.failure) ? outer.failure : null, "class") ??
+    readStr(isRecord(inner?.failure) ? inner.failure : null, "class");
+  if (kind === "turn_failed" && failureClass?.toLowerCase() === "interrupted") {
+    return { labelZh: "已中断", tone: "interrupted", durationZh, detailZh: null };
+  }
 
   if (kind === "run.started" || phase === "start" || phase === "running") {
     return { labelZh: phase === "start" ? "开始执行" : "运行中", tone: "running", durationZh, detailZh: null };
@@ -448,35 +456,38 @@ function parseChecklistStep(line: string): PlanStepItem | null {
   return match ? { text: match[2]!.trim(), status: match[1]!.trim() ? "completed" : "pending" } : null;
 }
 
-export function parsePlanPayload(payload: unknown): ParsedPlanPayload | null {
-  if (typeof payload === "string") {
-    const lines = payload
-      .split(/\r?\n/)
-      .map((line) => line.trim())
-      .filter((line) => line.length > 0);
-    if (lines.length === 0) {
-      return null;
-    }
-    const steps: PlanStepItem[] = lines.map((line) =>
-      parseChecklistStep(line) ?? { text: line.replace(/^[-*]\s+/, ""), status: "pending" },
+function parseChecklistText(text: string): PlanStepItem[] {
+  return text
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0)
+    .map(
+      (line) =>
+        parseChecklistStep(line) ?? { text: line.replace(/^[-*]\s+/, ""), status: "pending" },
     );
-    return {
-      title: null,
-      steps,
-      completedCount: steps.filter((s) => s.status === "completed").length,
-    };
-  }
-  const { outer } = unwrap(payload);
-  if (!outer) {
+}
+
+export function parsePlanPayload(payload: unknown): ParsedPlanPayload | null {
+  const { outer, inner } = unwrap(payload);
+  if (!outer && typeof payload !== "string") {
     return null;
   }
-  const title = readFieldStr(payload, "title") ?? readFieldStr(payload, "summary");
+  const plan = isRecord(outer?.plan) ? outer.plan : isRecord(inner?.plan) ? inner.plan : null;
+  const title =
+    readFieldStr(payload, "title") ??
+    readFieldStr(payload, "summary") ??
+    readStr(plan, "title") ??
+    readStr(plan, "explanation");
   const rawSteps =
     readFieldArray(payload, "steps") ??
     readFieldArray(payload, "items") ??
     readFieldArray(payload, "tasks") ??
     readFieldArray(payload, "todos") ??
-    readFieldArray(payload, "plan");
+    readFieldArray(payload, "plan") ??
+    readFieldArray(plan, "steps") ??
+    readFieldArray(plan, "items") ??
+    readFieldArray(plan, "tasks") ??
+    readFieldArray(plan, "todos");
 
   const steps: PlanStepItem[] = [];
   if (rawSteps) {
@@ -508,13 +519,15 @@ export function parsePlanPayload(payload: unknown): ParsedPlanPayload | null {
     }
   }
 
-  if (steps.length === 0 && title === null) {
+  const text = typeof payload === "string" ? payload : null;
+  const visibleSteps = steps.length === 0 && text ? parseChecklistText(text) : steps;
+  if (visibleSteps.length === 0 && title === null) {
     return null;
   }
   return {
     title,
-    steps,
-    completedCount: steps.filter((s) => s.status === "completed").length,
+    steps: visibleSteps,
+    completedCount: visibleSteps.filter((s) => s.status === "completed").length,
   };
 }
 
@@ -612,11 +625,23 @@ function subagentPhaseLabelZh(phase: SubagentPhase): string {
   }
 }
 
+function readToolCallDetail(value: unknown): string | null {
+  if (typeof value === "string") {
+    return value.trim() || null;
+  }
+  return isRecord(value)
+    ? (readStr(value, "title") ??
+        readStr(value, "name") ??
+        readStr(value, "command") ??
+        readStr(value, "kind"))
+    : null;
+}
+
 export function parseApprovalPayload(payload: unknown): ParsedApprovalPayload | null {
   if (typeof payload === "string") {
     return payload.trim().length > 0 ? { statusLabelZh: "等待审批", detail: payload.trim() } : null;
   }
-  const { outer } = unwrap(payload);
+  const { outer, inner } = unwrap(payload);
   if (!outer) {
     return null;
   }
@@ -633,7 +658,9 @@ export function parseApprovalPayload(payload: unknown): ParsedApprovalPayload | 
     readFieldStr(payload, "command") ??
     readFieldStr(payload, "tool") ??
     readFieldStr(payload, "summary") ??
-    readFieldStr(payload, "title");
+    readFieldStr(payload, "title") ??
+    readToolCallDetail(outer.toolCall) ??
+    readToolCallDetail(inner?.toolCall);
   return { statusLabelZh, detail };
 }
 
