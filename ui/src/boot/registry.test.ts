@@ -47,7 +47,7 @@ describe("boot registry", () => {
     }
   });
 
-  it("keeps the exact legacy main.ts install order", () => {
+  it("keeps the legacy install order and explicit native early wiring slots", () => {
     const files = readdirSync(here)
       .filter((f) => /^\d+-.+\.ts$/.test(f) && !f.endsWith(".test.ts"))
       .toSorted();
@@ -67,6 +67,7 @@ describe("boot registry", () => {
       "110-power-settings.ts",
       "120-page-warmup.ts",
       "130-motion.ts",
+      "135-stream-fx.ts",
       "140-splash-fx.ts",
       "150-crew.ts",
       "155-crew-summary.ts",
@@ -77,6 +78,7 @@ describe("boot registry", () => {
       "190-metre-stagefx.ts",
       "200-metre-transition.ts",
       "210-model-name-util.ts",
+      "215-tool-kind.ts",
       "220-metre-cmdout.ts",
       "230-metre-engine-upstream.ts",
       "240-pinkie-icons.ts",

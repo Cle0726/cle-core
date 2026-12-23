@@ -12,7 +12,7 @@ import {
   type RunStatusPlan,
   type RunStatusView,
 } from "./run-status-describe.ts";
-import { createRunStatusEventHandler } from "./run-status-events.ts";
+import { createRunStatusEventHandler, normalizeRunStatusSessionKey } from "./run-status-events.ts";
 import { createRunStatusSource } from "./run-status-source.ts";
 
 type Request = (
@@ -312,7 +312,8 @@ export function createRunStatusRuntime(options: Options) {
     options.onChange();
   }
   return {
-    async selectSession(next: string) {
+    async selectSession(sessionKey: string) {
+      const next = normalizeRunStatusSessionKey(sessionKey);
       if (next === key) {
         return;
       }

@@ -577,6 +577,35 @@ describe("createContextCompactDom — compaction notice", () => {
     expect(notice.querySelector(".laolao-compaction-notice__elapsed")?.textContent).toBe("3s");
   });
 
+  it("keeps another native pane's compaction notice intact on render and dispose", () => {
+    document.body.innerHTML =
+      '<div data-pinkie-compaction="agent:main:a"></div><div data-pinkie-compaction="agent:main:b"></div>';
+    const notice = { message: "a is compacting", description: "d", elapsed: "1s" };
+    const a = makeController(baseSnapshot({ sessionKey: "agent:main:a", notice }));
+    const b = makeController(baseSnapshot({ sessionKey: "agent:main:b", notice: null }));
+    const aHandle = mountDom(a);
+    const aNotice = document.querySelector(
+      '[data-pinkie-compaction="agent:main:a"] .laolao-compaction-notice',
+    );
+    expect(aNotice).not.toBeNull();
+    mountDom(b);
+    expect(aNotice?.isConnected).toBe(true);
+    b.emit(
+      baseSnapshot({
+        sessionKey: "agent:main:b",
+        notice: { ...notice, message: "b is compacting" },
+      }),
+    );
+    a.emit(baseSnapshot({ sessionKey: "agent:main:a", notice: { ...notice, elapsed: "2s" } }));
+    const bNotice = document.querySelector(
+      '[data-pinkie-compaction="agent:main:b"] .laolao-compaction-notice',
+    );
+    expect(aNotice?.isConnected).toBe(true);
+    expect(bNotice?.textContent).toContain("b is compacting");
+    aHandle.dispose();
+    expect(bNotice?.isConnected).toBe(true);
+  });
+
   it("does nothing when there is no notice on the snapshot", () => {
     document.body.innerHTML = '<div data-pinkie-compaction="agent:main:main"></div>';
     mountDom(makeController(baseSnapshot({ sessionKey: "agent:main:main", notice: null })));
@@ -608,6 +637,76 @@ describe("createContextCompactDom — compaction divider localization", () => {
     const rule = document.querySelector(".chat-divider__rule") as HTMLElement;
     expect(label.textContent).toBe("已整理");
     expect(rule.getAttribute("aria-label")).toBe("已整理");
+  });
+});
+
+describe("createContextCompactDom — native pane ownership", () => {
+  function pane(key: string) {
+    const host = Object.assign(document.createElement("openclaw-chat-pane"), {
+      state: { sessionKey: key },
+    });
+    host.innerHTML =
+      '<div class="agent-chat__composer-actions"></div><div class="agent-chat__composer-meta"></div>';
+    document.body.append(host);
+    return host;
+  }
+
+  const manual = (host: HTMLElement) =>
+    host.querySelector<HTMLButtonElement>(".laolao-context-compact-btn");
+
+  it("binds different-key native panes to their own buttons, viewers and confirmation", async () => {
+    const a = pane("agent:main:a");
+    const b = pane("agent:main:b");
+    const ac = makeController(baseSnapshot({ sessionKey: "agent:main:a" }));
+    const bc = makeController(baseSnapshot({ sessionKey: "agent:main:b" }));
+    mountDom(bc);
+    mountDom(ac);
+    expect(manual(a)).not.toBeNull();
+    expect(manual(b)).not.toBeNull();
+    expect(a.querySelector(".laolao-context-viewer")).not.toBeNull();
+    expect(b.querySelector(".laolao-context-viewer")).not.toBeNull();
+    manual(b)!.click();
+    document
+      .querySelector<HTMLButtonElement>("#laolao-context-compact-popover .is-primary")!
+      .click();
+    await flush();
+    expect(ac.compact).not.toHaveBeenCalled();
+    expect(bc.compact).toHaveBeenCalledExactlyOnceWith({ sessionKey: "agent:main:b" });
+  });
+
+  it("withdraws ambiguous same-key controls and refuses an already-open confirmation", async () => {
+    const a = pane("agent:main:a");
+    const ac = makeController(baseSnapshot({ sessionKey: "agent:main:a" }));
+    mountDom(ac);
+    manual(a)!.click();
+    const confirm = document.querySelector<HTMLButtonElement>(
+      "#laolao-context-compact-popover .is-primary",
+    )!;
+    const b = pane("agent:main:a");
+    confirm.click();
+    await flush();
+    expect(ac.compact).not.toHaveBeenCalled();
+    ac.emit(baseSnapshot({ sessionKey: "agent:main:a" }));
+    expect(manual(a)).toBeNull();
+    expect(manual(b)).toBeNull();
+    expect(document.querySelector(".laolao-context-viewer")).toBeNull();
+    expect(document.querySelector("#laolao-context-compact-popover")).toBeNull();
+  });
+
+  it("does not confirm an old session after the controller and its pane switch keys", async () => {
+    const a = pane("agent:main:a");
+    const ac = makeController(baseSnapshot({ sessionKey: "agent:main:a" }));
+    mountDom(ac);
+    manual(a)!.click();
+    const confirm = document.querySelector<HTMLButtonElement>(
+      "#laolao-context-compact-popover .is-primary",
+    )!;
+    a.state.sessionKey = "agent:main:new";
+    ac.emit(baseSnapshot({ sessionKey: "agent:main:new" }));
+    confirm.click();
+    await flush();
+    expect(ac.compact).not.toHaveBeenCalled();
+    expect(manual(a)).not.toBeNull();
   });
 });
 

@@ -159,10 +159,16 @@ describe("message-actions bridge install", () => {
 
   it("is wired from the UI entry", () => {
     const main = readFileSync(join(import.meta.dirname, "..", "..", "main.ts"), "utf8");
-    expect(main).toContain(
-      'import { installMessageActionsBridge } from "./pages/chat/message-actions-bridge.ts";',
+    expect(main).toContain('import { installBootModules } from "./boot/registry.ts";');
+    expect(main).toMatch(/^installBootModules\(\);$/m);
+    const boot = readFileSync(
+      join(import.meta.dirname, "..", "..", "boot", "440-message-actions-bridge.ts"),
+      "utf8",
     );
-    expect(main).toMatch(/^installMessageActionsBridge\(\);$/m);
+    expect(boot).toContain(
+      'import { installMessageActionsBridge } from "../pages/chat/message-actions-bridge.ts";',
+    );
+    expect(boot).toMatch(/export function install\(\): void \{\s*installMessageActionsBridge\(\);/);
   });
 });
 
@@ -251,6 +257,36 @@ describe("message-actions bridge members", () => {
     await still?.reloadHistory(pane, "k", "e-user");
     reduced.clock.flush();
     expect(userBubble.scrollIntoView).toHaveBeenCalledWith({ block: "center", behavior: "auto" });
+  });
+
+  it("does not scroll a matching entry in a different session after history reload or two-frame wait", async () => {
+    const root = document.createElement("div");
+    root.innerHTML = '<div class="chat-bubble" data-message-id="msg:assistant:2000:0"></div>';
+    const answer = root.querySelector<HTMLElement>(".chat-bubble")!;
+    answer.scrollIntoView = vi.fn();
+    const pane = Object.assign(root, {
+      state: { sessionKey: "k", chatMessages: history },
+      requestUpdate: vi.fn(),
+    });
+    const { target, clock } = makeTarget();
+    const load = vi.fn(async () => {});
+    const bridge = startMessageActionsBridge(target, { loadHistory: load });
+    await bridge?.reloadHistory(pane, "wrong-key", "e-answer");
+    clock.flush();
+    expect(answer.scrollIntoView).not.toHaveBeenCalled();
+
+    await bridge?.reloadHistory(pane, "k", "e-answer");
+    pane.state.sessionKey = "next";
+    clock.flush();
+    expect(answer.scrollIntoView).not.toHaveBeenCalled();
+
+    pane.state.sessionKey = "k";
+    load.mockImplementationOnce(async () => {
+      pane.state.sessionKey = "next";
+    });
+    await bridge?.reloadHistory(pane, "k", "e-answer");
+    clock.flush();
+    expect(answer.scrollIntoView).not.toHaveBeenCalled();
   });
 
   it("paint coalesces into one frame and re-renders every chat pane", () => {

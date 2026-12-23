@@ -1,4 +1,6 @@
 // Native OpenUI card renderer. The product supplies only the pinned local parser.
+import { CONTROL_UI_BASE_PATH_ATTRIBUTE } from "../../../../src/gateway/control-ui-contract.js";
+import { inferBasePathFromPathname, normalizeBasePath } from "../../app-route-paths.ts";
 import { makeTableSortable } from "./rich-ui-card.ts";
 
 type Catalog = Map<string, { params: { name: string; required: boolean }[] }>;
@@ -17,16 +19,39 @@ export type OpenUIParser = (
   meta: { statementCount: number; incomplete: boolean; errors: unknown[]; unresolved: unknown[] };
 };
 
+/** Resolve the pinned Product parser relative to the UI mount, not a chat route. */
+export function resolveOpenUIParserUrl(win: Window & Record<string, unknown>, doc: Document): URL {
+  const path = "./vendor/openui/lang-core.js";
+  const explicit = win["__OPENCLAW_CONTROL_UI_BASE_PATH__"];
+  const configured =
+    typeof explicit === "string"
+      ? explicit
+      : doc.documentElement.getAttribute(CONTROL_UI_BASE_PATH_ATTRIBUTE);
+  const basePath =
+    configured === null
+      ? inferBasePathFromPathname(win.location.pathname)
+      : normalizeBasePath(configured);
+  const base = new URL(`${basePath}/`, win.location.origin);
+  const expected = new URL(path, base);
+  const resolve = win["__pinkieAsset"];
+  const url = new URL(typeof resolve === "function" ? resolve(path) : path, base);
+  if (
+    url.origin !== win.location.origin ||
+    url.protocol !== win.location.protocol ||
+    url.pathname !== expected.pathname ||
+    url.username ||
+    url.password
+  ) {
+    throw new Error("OpenUI parser must be a local asset");
+  }
+  return url;
+}
+
 export async function loadOpenUIParser(
   win: Window & Record<string, unknown>,
   doc: Document,
 ): Promise<OpenUIParser> {
-  const path = "./vendor/openui/lang-core.js";
-  const resolve = win["__pinkieAsset"];
-  const url = new URL(typeof resolve === "function" ? resolve(path) : path, doc.baseURI);
-  if (url.origin !== win.location.origin || url.protocol !== win.location.protocol) {
-    throw new Error("OpenUI parser must be a local asset");
-  }
+  const url = resolveOpenUIParserUrl(win, doc);
   const core = (await import(/* @vite-ignore */ url.href)) as { parse?: OpenUIParser };
   if (typeof core.parse !== "function") {
     throw new Error("OpenUI parser unavailable");

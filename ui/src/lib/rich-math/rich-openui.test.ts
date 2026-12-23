@@ -124,6 +124,40 @@ describe("native OpenUI rich dispatch", () => {
     expect(resolve).toHaveBeenCalledWith("./vendor/openui/lang-core.js");
   });
 
+  it("resolves the pinned parser at the Control UI mount from trailing and nested chat routes", () => {
+    const target = {
+      location: new URL("https://fixture.invalid/mount/chat/"),
+    } as unknown as typeof win;
+    const doc = document.implementation.createHTMLDocument();
+    expect(openui.resolveOpenUIParserUrl(target, doc).href).toBe(
+      "https://fixture.invalid/mount/vendor/openui/lang-core.js",
+    );
+    const resolve = vi.fn(() => "./vendor/openui/lang-core.js?v=fixture-hash");
+    target["__pinkieAsset"] = resolve;
+    expect(openui.resolveOpenUIParserUrl(target, doc).href).toBe(
+      "https://fixture.invalid/mount/vendor/openui/lang-core.js?v=fixture-hash",
+    );
+    expect(resolve).toHaveBeenCalledWith("./vendor/openui/lang-core.js");
+    const next = {
+      location: new URL("https://fixture.invalid/mount/chat"),
+      __pinkieAsset: resolve,
+    } as unknown as typeof win;
+    doc.documentElement.setAttribute("data-openclaw-control-ui-base-path", "/mount");
+    expect(openui.resolveOpenUIParserUrl(next, doc).pathname).toBe(
+      "/mount/vendor/openui/lang-core.js",
+    );
+  });
+
+  it("rejects a different same-origin module instead of importing it as a parser", async () => {
+    const target = {
+      location: new URL("https://fixture.invalid/mount/chat"),
+      __pinkieAsset: () => "https://fixture.invalid/mount/vendor/other.js",
+    } as unknown as typeof win;
+    await expect(
+      openui.loadOpenUIParser(target, document.implementation.createHTMLDocument()),
+    ).rejects.toThrow("local asset");
+  });
+
   it.each([
     ["empty choices", component("Choices", { label: "选择", items: [] })],
     ["malformed row", component("Table", { label: "表", columns: ["一", "二"], rows: [[1]] })],
