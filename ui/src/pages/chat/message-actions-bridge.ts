@@ -100,15 +100,20 @@ export function createMessageActionsBridge(
     if (!state || typeof key !== "string" || !key) {
       return;
     }
+    const current = () => host?.state === state && state.sessionKey === key;
+    if (!current()) {
+      return;
+    }
     try {
-      if (state.sessionKey === key) {
-        await loadHistory(state);
-        if (state.sessionKey === key) {
-          host?.requestUpdate?.();
-        }
+      await loadHistory(state);
+      if (current()) {
+        host?.requestUpdate?.();
       }
     } catch {
       // Same as the injection: a failed reload leaves the thread as it was.
+    }
+    if (!current()) {
+      return;
     }
     const focus = typeof focusId === "string" ? focusId : "";
     if (!focus) {
@@ -116,6 +121,9 @@ export function createMessageActionsBridge(
     }
     nextFrame(() =>
       nextFrame(() => {
+        if (!current()) {
+          return;
+        }
         const bubbles = Array.from(host?.querySelectorAll?.(".chat-bubble[data-message-id]") ?? []);
         const hit = bubbles.find(
           (node) =>

@@ -265,7 +265,7 @@ export function createSidebarAutohideController(
 
   const nativeToggleClick = (): void => {
     const button = toggleButton();
-    if (!button) {
+    if (!button || !sidebar?.isConnected || !desktopNow()) {
       return;
     }
     internal = true;
@@ -292,7 +292,7 @@ export function createSidebarAutohideController(
     if (destroyed) {
       return;
     }
-    const active = desktopNow() && Boolean(auto);
+    const active = Boolean(sidebar?.isConnected) && desktopNow() && Boolean(auto);
     const attrs = computePaintAttributes({
       active,
       peek,
@@ -355,7 +355,7 @@ export function createSidebarAutohideController(
   };
 
   const reveal = (): void => {
-    if (!desktopNow() || !auto || peek) {
+    if (!sidebar?.isConnected || !desktopNow() || !auto || peek) {
       return;
     }
     closeTimer.clear();
@@ -450,6 +450,19 @@ export function createSidebarAutohideController(
       }),
     );
 
+  // A desktop hover/collapse animation owns only its current desktop nav.
+  // Never let its delayed native click operate on a narrow drawer or replacement.
+  const clearDesktopTransition = (): void => {
+    closeTimer.clear();
+    revealTimer.clear();
+    cardTimer.clear();
+    collapseTimer.clear();
+    pendingEdgeFocus = null;
+    heldEnterTarget = null;
+    peek = false;
+    cardUntil = 0;
+  };
+
   const conceal = (): void => {
     closeTimer.clear();
     if (!peek) {
@@ -460,7 +473,7 @@ export function createSidebarAutohideController(
     paint();
     cardTimer.schedule(paint, 240);
     collapseTimer.schedule(() => {
-      if (!peek && auto && !collapsedNow()) {
+      if (sidebar?.isConnected && desktopNow() && !peek && auto && !collapsedNow()) {
         nativeToggleClick();
       }
       paint();
@@ -567,6 +580,7 @@ export function createSidebarAutohideController(
     // 保留它原生的状态/渲染，让 Escape、外部点击和导航能正常关闭它。
     if (
       drawerToggle &&
+      sidebar?.isConnected &&
       desktopNow() &&
       auto &&
       /^(?:chat|project|thinking|learning|unrestricted)$/.test(
@@ -607,7 +621,13 @@ export function createSidebarAutohideController(
       }
     }
     const button = target.closest(CLICK_TOGGLE_SELECTOR);
-    if (!button || internal || !desktopNow()) {
+    if (
+      !button ||
+      internal ||
+      !sidebar?.isConnected ||
+      !sidebar.contains(button) ||
+      !desktopNow()
+    ) {
       return;
     }
     closeTimer.clear();
@@ -633,7 +653,7 @@ export function createSidebarAutohideController(
       paint();
       shiftTo(before);
       collapseTimer.schedule(() => {
-        if (auto && !peek && !collapsedNow()) {
+        if (sidebar?.isConnected && desktopNow() && auto && !peek && !collapsedNow()) {
           nativeToggleClick();
         }
         paint();
@@ -691,7 +711,7 @@ export function createSidebarAutohideController(
 
   const onResize = (): void => {
     if (!desktopNow()) {
-      conceal();
+      clearDesktopTransition();
     }
     paint();
   };
@@ -756,27 +776,31 @@ export function createSidebarAutohideController(
     const current = doc.querySelector<HTMLElement>(".shell--chat .sidebar");
     const changed = sidebar !== current;
     if (changed) {
-      heldEnterTarget = null;
-    }
-    if (!current) {
-      root.removeAttribute("data-pinkie-sidebar-auto");
-      if (edge) {
-        setAttr(edge, "aria-expanded", "false");
-      }
-      pendingEdgeFocus = null;
-      return;
-    }
-    if (changed) {
+      clearDesktopTransition();
       if (sidebar) {
         sidebar.inert = false;
       }
       sidebarAbort?.abort();
+      sidebarAbort = null;
+      glide?.remove();
+      glide = null;
+      glideRow = null;
+      root.removeAttribute("data-sb-glide");
+      sidebar = current;
+    }
+    if (!current) {
+      paint();
+      return;
+    }
+    if (!desktopNow()) {
+      clearDesktopTransition();
+    }
+    if (changed) {
       sidebarAbort = new AbortController();
       const { signal } = sidebarAbort;
-      sidebar = current;
-      sidebar.addEventListener("pointerenter", () => closeTimer.clear(), { signal });
-      sidebar.addEventListener("pointerleave", laterConceal, { signal });
-      sidebar.addEventListener("focusout", laterConceal, { signal });
+      current.addEventListener("pointerenter", () => closeTimer.clear(), { signal });
+      current.addEventListener("pointerleave", laterConceal, { signal });
+      current.addEventListener("focusout", laterConceal, { signal });
     }
     if (auto === null) {
       auto = collapsedNow();

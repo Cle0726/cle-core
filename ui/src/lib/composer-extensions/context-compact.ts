@@ -78,7 +78,8 @@ export function createContextCompactDom(
   const isMetre =
     options.isMetre ?? (() => doc.documentElement.getAttribute("data-laolao-mode") === "metre");
   const isStreaming =
-    options.isStreaming ?? (() => Boolean(doc.querySelector(".chat-send-btn--stop")));
+    options.isStreaming ??
+    (() => Boolean(ownerForCurrentSession()?.root.querySelector(".chat-send-btn--stop")));
   const isLegacyActive = options.isLegacyActive ?? defaultIsLegacyActive;
 
   let mounted = false;
@@ -90,6 +91,37 @@ export function createContextCompactDom(
   // the very same class names, so withdrawal must never select by class
   // alone or it deletes the legacy viewer (and its open state) every poll.
   const owned = new WeakSet<Element>();
+  type Pane = HTMLElement & { state?: { sessionKey?: string } };
+  type Binding = { root: Document | Pane; key: string };
+  let binding: Binding | null = null;
+  let hasSeenNativePane = false;
+
+  function ownerForCurrentSession(): Binding | null {
+    const key = controller.currentSessionKey();
+    const panes = Array.from(doc.querySelectorAll<Pane>("openclaw-chat-pane"));
+    // Standalone callers without chat-pane hosts retain their existing scope.
+    if (panes.length === 0) {
+      return hasSeenNativePane ? null : { root: doc, key };
+    }
+    hasSeenNativePane = true;
+    const matches = key ? panes.filter((pane) => pane.state?.sessionKey === key) : [];
+    // A session can appear twice in split layouts. Never guess the owner.
+    return matches.length === 1 ? { root: matches[0], key } : null;
+  }
+
+  function isCurrentBinding(owner: Binding, source: Element): boolean {
+    const current = ownerForCurrentSession();
+    return (
+      mounted &&
+      !isLegacyActive() &&
+      binding === owner &&
+      current?.root === owner.root &&
+      current.key === owner.key &&
+      source.isConnected &&
+      owner.root.contains(source) &&
+      owned.has(source)
+    );
+  }
 
   const panelOf = (viewer: ViewerElement): HTMLElement | null => viewer["__lcvPanel"] ?? null;
 
@@ -111,7 +143,15 @@ export function createContextCompactDom(
 
   // ---- composer-actions button + confirm popover -------------------------
 
-  const runCompact = async (button: HTMLButtonElement): Promise<void> => {
+  const runCompact = async (
+    button: HTMLButtonElement,
+    owner: Binding,
+    source: Element = button,
+  ): Promise<void> => {
+    if (!isCurrentBinding(owner, source)) {
+      closePopover();
+      return;
+    }
     const snapshot = controller.getSnapshot({ metre: isMetre(), streaming: isStreaming() });
     if (snapshot.busy) {
       return;
@@ -120,7 +160,7 @@ export function createContextCompactDom(
       toast("当前回复完成后再整理上下文");
       return;
     }
-    const sessionKey = controller.currentSessionKey();
+    const sessionKey = owner.key;
     if (!sessionKey || sessionKey.includes(":subagent:")) {
       toast("当前会话还没连接好");
       return;
@@ -139,9 +179,16 @@ export function createContextCompactDom(
     }
   };
 
-  const openPopover = (button: HTMLButtonElement): void => {
+  const openPopover = (button: HTMLButtonElement, owner: Binding): void => {
+    if (!isCurrentBinding(owner, button)) {
+      return;
+    }
     if (popover) {
       closePopover();
+      return;
+    }
+    if (doc.getElementById(POPOVER_ID)) {
+      // Another valid native handle owns the single shared overlay.
       return;
     }
     popoverButton = button;
@@ -164,7 +211,7 @@ export function createContextCompactDom(
     confirm.type = "button";
     confirm.className = "is-primary";
     confirm.textContent = "开始整理";
-    confirm.addEventListener("click", () => void runCompact(button));
+    confirm.addEventListener("click", () => void runCompact(button, owner));
     actions.append(cancel, confirm);
     popover.append(copy, actions);
     doc.body.append(popover);
@@ -175,7 +222,7 @@ export function createContextCompactDom(
     button.setAttribute("aria-expanded", "true");
   };
 
-  const makeButton = (): HTMLButtonElement => {
+  const makeButton = (owner: Binding): HTMLButtonElement => {
     const button = doc.createElement("button");
     owned.add(button);
     button.type = "button";
@@ -184,20 +231,23 @@ export function createContextCompactDom(
     button.setAttribute("aria-expanded", "false");
     button.innerHTML =
       "<svg viewBox='0 0 24 24' aria-hidden='true'><path d='M5 8h5V3M19 16h-5v5M10 8 4 2M14 16l6 6'/><path d='M14 8h5V3M10 16H5v5'/></svg>";
-    button.addEventListener("click", () => openPopover(button));
+    button.addEventListener("click", () => openPopover(button, owner));
     return button;
   };
 
-  const renderButton = (): void => {
+  const renderButton = (owner: Binding): void => {
     doc.querySelectorAll(`.${BUTTON_CLASS}`).forEach((node) => {
-      if (!node.closest(".agent-chat__composer-actions")) {
+      if (
+        owned.has(node) &&
+        (!owner.root.contains(node) || !node.closest(".agent-chat__composer-actions"))
+      ) {
         node.remove();
       }
     });
-    const actions = doc.querySelector(".agent-chat__composer-actions");
+    const actions = owner.root.querySelector(".agent-chat__composer-actions");
     if (actions && !actions.querySelector(`.${BUTTON_CLASS}`)) {
       const deepThink = actions.querySelector(".laolao-deep-think-btn");
-      const button = makeButton();
+      const button = makeButton(owner);
       if (deepThink) {
         actions.insertBefore(button, deepThink);
       } else {
@@ -257,7 +307,7 @@ export function createContextCompactDom(
     }
   };
 
-  const buildContextViewer = (): ViewerElement => {
+  const buildContextViewer = (owner: Binding): ViewerElement => {
     const viewer = doc.createElement("details") as ViewerElement;
     viewer.className = "laolao-context-viewer";
     viewer.innerHTML =
@@ -276,25 +326,32 @@ export function createContextCompactDom(
     owned.add(panel);
     panel.querySelector(".laolao-context-viewer__compact")?.addEventListener("click", (event) => {
       event.preventDefault();
+      if (!isCurrentBinding(owner, viewer)) {
+        return;
+      }
       viewer.removeAttribute("open");
-      const button = (doc.querySelector(`.${BUTTON_CLASS}`) as HTMLButtonElement) ?? makeButton();
-      void runCompact(button);
+      const button =
+        owner.root.querySelector<HTMLButtonElement>(`.${BUTTON_CLASS}`) ?? makeButton(owner);
+      if (!owned.has(button)) {
+        return;
+      }
+      void runCompact(button, owner, viewer);
     });
     viewer.addEventListener("toggle", () => {
-      if (!mounted || !viewer.isConnected) {
+      if (!isCurrentBinding(owner, viewer)) {
         return;
       }
       dockPanel(viewer);
       if (viewer.open) {
         void controller.fetchContextCapacity({ force: true });
-        renderViewer();
+        renderViewer(owner);
       }
     });
     return viewer;
   };
 
-  const renderViewer = (): void => {
-    const metas = doc.querySelectorAll(".agent-chat__composer-meta");
+  const renderViewer = (bindingOwner: Binding): void => {
+    const metas = bindingOwner.root.querySelectorAll(".agent-chat__composer-meta");
     const metaSet = new Set(Array.from(metas));
     // Prune only viewers that no longer belong to any live composer-meta
     // slot. A transient Lit re-render can momentarily yield zero or two
@@ -309,7 +366,7 @@ export function createContextCompactDom(
     // update* one still requires exactly one meta, enforced below.
     doc.querySelectorAll(".laolao-context-viewer").forEach((node) => {
       const owner = (node as HTMLElement).closest(".agent-chat__composer-meta");
-      if (!owner || !metaSet.has(owner)) {
+      if (owned.has(node) && (!owner || !metaSet.has(owner))) {
         node.remove();
         panelOf(node as ViewerElement)?.remove();
       }
@@ -318,7 +375,7 @@ export function createContextCompactDom(
       const owner = Array.from(doc.querySelectorAll(".laolao-context-viewer")).find(
         (node) => panelOf(node as ViewerElement) === panel,
       ) as ViewerElement | undefined;
-      if (!owner?.open) {
+      if (owned.has(panel) && !owner?.open) {
         panel.remove();
       }
     });
@@ -335,8 +392,10 @@ export function createContextCompactDom(
     }
     let viewer = meta.querySelector(".laolao-context-viewer") as ViewerElement | null;
     if (!viewer) {
-      viewer = buildContextViewer();
+      viewer = buildContextViewer(bindingOwner);
       meta.append(viewer);
+    } else if (!owned.has(viewer)) {
+      return;
     }
     const panel = panelOf(viewer);
     const setText = (selector: string, value: string) => {
@@ -443,26 +502,31 @@ export function createContextCompactDom(
 
   // ---- compaction notice (mounted into the native per-session slot) ------
 
-  const renderNotice = (): void => {
+  const renderNotice = (owner: Binding): void => {
     const snapshot = controller.getSnapshot({ metre: isMetre(), streaming: isStreaming() });
     const key = snapshot.sessionKey;
     const notice = snapshot.notice;
     doc.querySelectorAll(".laolao-compaction-notice").forEach((node) => {
       const host = node.closest("[data-pinkie-compaction]") as HTMLElement | null;
-      if (!notice || host?.dataset.pinkieCompaction !== key) {
+      if (owned.has(node) && (!notice || host?.dataset.pinkieCompaction !== key)) {
         node.remove();
       }
     });
     if (!notice) {
       return;
     }
-    const host = Array.from(doc.querySelectorAll("[data-pinkie-compaction]")).find(
+    const host = Array.from(owner.root.querySelectorAll("[data-pinkie-compaction]")).find(
       (node) => (node as HTMLElement).dataset.pinkieCompaction === key,
     ) as HTMLElement | undefined;
     if (!host) {
       return;
     }
     let node = host.querySelector(".laolao-compaction-notice") as HTMLElement | null;
+    // A native handle must neither withdraw nor repaint another handle's
+    // notice (or a foreign node if ownership changes during coexistence).
+    if (node && !owned.has(node)) {
+      return;
+    }
     if (!node) {
       node = doc.createElement("div");
       owned.add(node);
@@ -506,9 +570,9 @@ export function createContextCompactDom(
 
   // ---- chat-divider label localization ------------------------------------
 
-  const localizeCompactionDividers = (): void => {
+  const localizeCompactionDividers = (owner: Binding): void => {
     const labelText = "已整理";
-    doc.querySelectorAll(".chat-divider").forEach((divider) => {
+    owner.root.querySelectorAll(".chat-divider").forEach((divider) => {
       const label = divider.querySelector(".chat-divider__label");
       if (!label) {
         return;
@@ -546,14 +610,25 @@ export function createContextCompactDom(
     if (!mounted) {
       return;
     }
-    if (isLegacyActive()) {
+    const owner = isLegacyActive() ? null : ownerForCurrentSession();
+    if (!owner) {
       removeOwnedDom();
+      binding = null;
       return;
     }
-    renderButton();
-    renderViewer();
-    renderNotice();
-    localizeCompactionDividers();
+    // A standalone viewer may temporarily lack a session during a slot
+    // update. Leave its DOM intact, but its previous binding cannot act.
+    if (owner.root === doc && !owner.key && binding?.root === doc) {
+      return;
+    }
+    if (binding?.root !== owner.root || binding.key !== owner.key) {
+      removeOwnedDom();
+      binding = owner;
+    }
+    renderButton(binding);
+    renderViewer(binding);
+    renderNotice(binding);
+    localizeCompactionDividers(binding);
   }
 
   // The document-level handlers below select viewers by global class, so
@@ -570,13 +645,17 @@ export function createContextCompactDom(
     if (
       popover &&
       !popover.contains(target) &&
-      !(target as Element)?.closest?.(`.${BUTTON_CLASS}`)
+      !(popoverButton && popoverButton.contains(target))
     ) {
       closePopover();
     }
     doc.querySelectorAll(".laolao-context-viewer[open]").forEach((node) => {
       const viewer = node as ViewerElement;
-      if (!viewer.contains(target) && !panelOf(viewer)?.contains(target as Node)) {
+      if (
+        owned.has(viewer) &&
+        !viewer.contains(target) &&
+        !panelOf(viewer)?.contains(target as Node)
+      ) {
         viewer.removeAttribute("open");
       }
     });
@@ -593,7 +672,9 @@ export function createContextCompactDom(
       return;
     }
     closePopover();
-    const open = doc.querySelector(".laolao-context-viewer[open]") as ViewerElement | null;
+    const open = Array.from(
+      doc.querySelectorAll<ViewerElement>(".laolao-context-viewer[open]"),
+    ).find((viewer) => owned.has(viewer));
     const target = event.target as Node | null;
     const ownsEscape = Boolean(
       open && target && (open.contains(target) || panelOf(open)?.contains(target)),
@@ -611,9 +692,11 @@ export function createContextCompactDom(
     if (isLegacyActive()) {
       return;
     }
-    doc
-      .querySelectorAll(".laolao-context-viewer[open]")
-      .forEach((node) => placePanel(node as ViewerElement));
+    doc.querySelectorAll(".laolao-context-viewer[open]").forEach((node) => {
+      if (owned.has(node)) {
+        placePanel(node as ViewerElement);
+      }
+    });
   };
 
   function mount(): void {

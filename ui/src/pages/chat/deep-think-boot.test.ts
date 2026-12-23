@@ -183,6 +183,21 @@ describe("legacy yield", () => {
     expect(calls).toEqual([]);
   });
 
+  it("still yields to an executable legacy deep-think script", () => {
+    const script = document.createElement("script");
+    script.type = "text/javascript";
+    script.src = "/laolao-deep-think.js?v=fixture";
+    document.head.append(script);
+    try {
+      boot = startDeepThink(makeTarget());
+      expect(boot!.mount()).toBe(false);
+      expect(nativeBtn()).toBeNull();
+      expect(calls).toEqual([]);
+    } finally {
+      script.remove();
+    }
+  });
+
   it("steps down once the legacy menu appears and stops polling", () => {
     boot = startDeepThink(makeTarget());
     expect(nativeBtn()).not.toBeNull();
@@ -401,6 +416,30 @@ describe("laolao-web-gpt-collab.js yield (win-coord #805, until #631)", () => {
     expect(Object.hasOwn(target.Pinkie as object, "deepThink")).toBe(false);
     expect(polls).toEqual([]);
     await expectUntouchedSends();
+  });
+
+  it("keeps native selection available when old deep-think and collaboration tags are parked", () => {
+    const scripts = ["deep-think", "web-gpt-collab"].map((name) => {
+      const script = document.createElement("script");
+      script.type = "application/x-pinkie-legacy";
+      script.src = `/laolao-${name}.js?v=fixture`;
+      document.head.append(script);
+      return script;
+    });
+    try {
+      const target = makeTarget();
+      boot = installDeepThink(target);
+      expect(boot).not.toBeNull();
+      expect(nativeBtn()).not.toBeNull();
+      expect(boot!.api.setTier("boost")).toBe("boost");
+      expect(nativeBtn()!.dataset.tier).toBe("boost");
+      for (const poll of polls) {
+        poll();
+      }
+      expect(nativeBtn()).not.toBeNull();
+    } finally {
+      scripts.forEach((script) => script.remove());
+    }
   });
 
   it("yields completely when the web-gpt-collab script tag is present at install", async () => {

@@ -73,7 +73,9 @@ export function createDeskSplitController(
     const active = doc.activeElement;
     const hiddenFocus = card?.hidden && active === before && card.contains(active);
     if (card && (!active || active === doc.body || hiddenFocus)) {
-      root.querySelector<HTMLButtonElement>(".rail-foot [data-desk-split]")?.focus();
+      root
+        .querySelector<HTMLButtonElement>(".rail-foot [data-desk-split]")
+        ?.focus({ preventScroll: true });
     }
   }
 

@@ -315,6 +315,46 @@ describe("installThreadEvents", () => {
     expect(gwRequest.mock.calls[0]?.[1]).toEqual({ threadId: "s2" });
   });
 
+  it("keeps late replay notices on their owning route while the next nav host mounts", async () => {
+    const pending = new Map<string, (result: unknown) => void>();
+    w[SIDEBAR] = {
+      gwRequest: (_method: string, params: { threadId: string }) =>
+        new Promise((resolve) => {
+          pending.set(params.threadId, resolve);
+        }),
+    };
+    bridge = installThreadEvents(window);
+    expect(pending.has("s1")).toBe(true);
+    window.history.replaceState(null, "", "/?session=s2");
+    window.dispatchEvent(new Event("pinkie:session-selected"));
+    const oldHost = document.querySelector("[data-pinkie-compaction]")!;
+    pending.get("s2")!({
+      synchronized: true,
+      mode: "delta",
+      lastSequence: 2,
+      events: [replaced(2, "new_session", "s2")],
+    });
+    await flush();
+    expect(oldHost.querySelector(".pk-thread-notices")).toBeNull();
+
+    const newHost = document.createElement("div");
+    newHost.dataset.pinkieCompaction = "s2";
+    oldHost.replaceWith(newHost);
+    bridge!.renderChatNotices("s2");
+    expect(newHost.querySelector(".pk-thread-notice")?.textContent).toContain("新会话记录");
+    pending.get("s1")!({
+      synchronized: true,
+      mode: "delta",
+      lastSequence: 1,
+      events: [replaced(1, "compaction", "s1")],
+    });
+    await flush();
+    expect(newHost.querySelectorAll(".pk-thread-notice")).toHaveLength(1);
+    expect(newHost.querySelector(".pk-thread-notice")?.textContent).toContain("新会话记录");
+    expect(bridge!.getState("s1").cursor).toBe(1);
+    expect(bridge!.getState("s2").cursor).toBe(2);
+  });
+
   it("returns null from sync when the gateway is not there", async () => {
     bridge = installThreadEvents(window);
     await expect(bridge!.sync("s1")).resolves.toBeNull();

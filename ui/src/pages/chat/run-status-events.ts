@@ -6,6 +6,11 @@ const SESSION = /^agent:(?:main|project|thinking|learning|unrestricted|metre):/;
 function object(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" ? (value as Record<string, unknown>) : {};
 }
+/** Match the legacy gateway shorthand without merging unrelated sessions. */
+export function normalizeRunStatusSessionKey(key: string): string {
+  return key === "main" ? "agent:main:main" : key;
+}
+
 export function createRunStatusEventHandler({
   getKey,
   entry,
@@ -48,7 +53,9 @@ export function createRunStatusEventHandler({
   }
   function event(frame: Pick<GatewayEventFrame, "event" | "payload">, now = Date.now()) {
     const payload = object(frame.payload);
-    const eventKey = typeof payload.sessionKey === "string" ? payload.sessionKey : getKey();
+    const eventKey = normalizeRunStatusSessionKey(
+      typeof payload.sessionKey === "string" && payload.sessionKey ? payload.sessionKey : getKey(),
+    );
     if (!SESSION.test(eventKey) || eventKey.includes(":subagent:")) {
       return;
     }

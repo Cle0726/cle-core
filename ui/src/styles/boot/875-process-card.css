@@ -182,11 +182,61 @@ laolao-process-status {
   font-weight: 600;
 }
 /* Keep settled text legible where dark backgrounds show through the pill. */
-html[data-pinkie-night]
+html:is(
+    [data-pinkie-night],
+    [data-theme-mode="dark"],
+    :where(:not([data-theme-mode]))[data-theme="dark"]
+  )
   .pinkie-status-pill:is([data-state="done"], [data-state="oops"])
   > .pinkie-status__phrase:not(.is-shimmer) {
   color: #6e405a;
 }
+/* Inside the stage the retained night sheet gives all text light ink.
+   Match the original dark feedback surface instead of fighting that cascade. */
+html:is(
+    [data-pinkie-night],
+    [data-theme-mode="dark"],
+    :where(:not([data-theme-mode]))[data-theme="dark"]
+  )
+  .pinkie-process
+  .pinkie-status-pill {
+  background: rgba(40, 30, 46, 0.9);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.07),
+    0 4px 14px rgba(0, 0, 0, 0.3);
+  color: #cdbdc6;
+}
+html:is(
+    [data-pinkie-night],
+    [data-theme-mode="dark"],
+    :where(:not([data-theme-mode]))[data-theme="dark"]
+  )
+  .pinkie-process
+  .pinkie-status-pill:is([data-state="done"], [data-state="oops"])
+  > .pinkie-status__phrase:not(.is-shimmer) {
+  color: #cdbdc6;
+}
+html:is(
+    [data-pinkie-night],
+    [data-theme-mode="dark"],
+    :where(:not([data-theme-mode]))[data-theme="dark"]
+  )
+  .pinkie-process
+  .pinkie-status-pill
+  .pinkie-status__phrase.is-shimmer {
+  background-image: linear-gradient(90deg, #cdbdc6 35%, #ffafd0 50%, #cdbdc6 65%);
+}
+html:is(
+    [data-pinkie-night],
+    [data-theme-mode="dark"],
+    :where(:not([data-theme-mode]))[data-theme="dark"]
+  )
+  .pinkie-process
+  .pinkie-status-pill
+  .pinkie-status__time {
+  color: #b39faa;
+}
+
 .pinkie-status__time {
   color: #a36b82;
   font-variant-numeric: tabular-nums;

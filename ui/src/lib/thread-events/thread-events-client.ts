@@ -275,6 +275,9 @@ export class ThreadEventsClient {
         state.needsSnapshot ? null : state.cursor,
         requestedStreamId,
       );
+      if (this.disposed) {
+        return null;
+      }
       const parsed = parseReplayResponse(response);
       // A live event from a new gateway may arrive while an old replay is in flight.
       // Never let the older response switch the client back to the previous stream.
@@ -292,7 +295,7 @@ export class ThreadEventsClient {
       return null;
     } finally {
       state.replaying = false;
-      if (state.pendingReplay) {
+      if (state.pendingReplay && !this.disposed) {
         state.pendingReplay = false;
         void this.sync(key);
       }
@@ -349,6 +352,9 @@ export class ThreadEventsClient {
       }
       return response;
     } catch (error) {
+      if (this.disposed) {
+        throw error;
+      }
       const message = error instanceof Error ? error.message : String(error);
       if (primary === PRIMARY_REPLAY_METHOD && UNKNOWN_METHOD_RE.test(message)) {
         this.preferredRpc = FALLBACK_REPLAY_METHOD;
