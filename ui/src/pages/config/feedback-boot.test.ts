@@ -250,6 +250,124 @@ describe("feedback boot — settings card", () => {
   });
 });
 
+describe("feedback boot — keyboard and preview ownership", () => {
+  function key(target: Element, keyName: string, shiftKey = false): boolean {
+    return target.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: keyName,
+        shiftKey,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+  }
+
+  it("cycles preview focus both ways, exposes the pre, and restores its opener without leaking Escape", async () => {
+    settingsScroll();
+    boot = startFeedback(makeTarget());
+    await flush();
+    const opener = button("看看会上传什么");
+    opener.focus();
+    await boot!.openPreview();
+    const dialog = document.querySelector<HTMLElement>(".pinkie-feedback-modal--wide")!;
+    const pre = dialog.querySelector<HTMLElement>("pre")!;
+    const close = dialog.querySelector<HTMLButtonElement>(".pinkie-feedback-modal__close")!;
+    const ok = button("知道了");
+    expect(pre.tabIndex).toBe(0);
+    expect(document.activeElement).toBe(ok);
+    for (const [from, to, reverse] of [
+      [ok, close, false],
+      [close, pre, false],
+      [pre, ok, false],
+      [ok, pre, true],
+      [pre, close, true],
+      [close, ok, true],
+    ] as const) {
+      expect(key(from, "Tab", reverse)).toBe(false);
+      expect(document.activeElement).toBe(to);
+    }
+    const bubbled = vi.fn();
+    document.addEventListener("keydown", bubbled);
+    try {
+      expect(key(ok, "Escape")).toBe(false);
+      expect(bubbled).not.toHaveBeenCalled();
+      expect(dialog.isConnected).toBe(false);
+      expect(document.activeElement).toBe(opener);
+    } finally {
+      document.removeEventListener("keydown", bubbled);
+    }
+  });
+
+  it("does not steal focus when the opener loses focus, becomes hidden, or is disposed during preview", async () => {
+    const scroll = settingsScroll();
+    const pending: ((value: unknown) => void)[] = [];
+    boot = startFeedback(
+      makeTarget({
+        __laolaoSidebar: {
+          gwRequest(method: string, params: Record<string, unknown>) {
+            return method === "pinkie.feedback.preview"
+              ? new Promise((resolve) => {
+                  pending.push(resolve);
+                })
+              : gwRequest(method, params);
+          },
+        },
+      }),
+    );
+    await flush();
+    const opener = button("看看会上传什么");
+    opener.focus();
+    const old = boot!.openPreview();
+    const current = boot!.openPreview();
+    pending[1](preview);
+    await current;
+    const dialog = document.querySelector<HTMLElement>(".pinkie-feedback-modal--wide")!;
+    pending[0]({ sample: { stale: true } });
+    await old;
+    expect(document.querySelectorAll(".pinkie-feedback-modal--wide")).toHaveLength(1);
+    expect(dialog.querySelector("pre")!.textContent).not.toContain("stale");
+    sw().focus();
+    dialog.querySelector<HTMLButtonElement>(".pinkie-feedback-modal__close")!.click();
+    expect(document.activeElement).toBe(sw());
+    opener.focus();
+    const moved = boot!.openPreview();
+    sw().focus();
+    pending[2](preview);
+    await moved;
+    expect(document.querySelector(".pinkie-feedback-modal--wide")).toBeNull();
+    opener.focus();
+    const hidden = boot!.openPreview();
+    scroll.parentElement!.hidden = true;
+    pending[3](preview);
+    await hidden;
+    expect(document.querySelector(".pinkie-feedback-modal--wide")).toBeNull();
+    scroll.parentElement!.hidden = false;
+    opener.focus();
+    const disposed = boot!.openPreview();
+    boot!.dispose();
+    boot = null;
+    pending[4](preview);
+    await disposed;
+    expect(document.querySelector(".pinkie-feedback-modal--wide")).toBeNull();
+  });
+
+  it("wraps the first-launch dialog edges without choosing consent", async () => {
+    status = { ok: true, isRelease: true, consent: false, asked: false };
+    boot = startFeedback(makeTarget());
+    await flush();
+    const dialog = document.querySelector<HTMLElement>("#pinkie-feedback-onboarding")!;
+    const close = dialog.querySelector<HTMLButtonElement>(".pinkie-feedback-modal__close")!;
+    const accept = button("愿意帮忙");
+    accept.focus();
+    expect(key(accept, "Tab")).toBe(false);
+    expect(document.activeElement).toBe(close);
+    expect(key(close, "Tab", true)).toBe(false);
+    expect(document.activeElement).toBe(accept);
+    expect(calls.some((call) => call.method === "pinkie.feedback.setPrefs")).toBe(false);
+    expect(dialog.isConnected).toBe(true);
+  });
+});
+
 describe("feedback boot — first-launch question", () => {
   it("asks once on release builds that never asked, and decline saves consent:false", async () => {
     status = { ok: true, isRelease: true, consent: false, asked: false, queueCount: 0 };
