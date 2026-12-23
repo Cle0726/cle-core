@@ -77,4 +77,20 @@ class PinkieCardsTest {
       assertEquals("""{"id":"q","decision":"answer","note":"一分钟以内","picks":["视频"]}""", asked.last())
       assertTrue(cards.waiting.value.isEmpty())
     }
+
+  @Test
+  fun fullTrustIsReadAndChangedOnTheComputer() =
+    runTest {
+      val asked = mutableListOf<Pair<String, String>>()
+      val cards =
+        PinkieCards { method, params, _ ->
+          asked += method to params
+          if (method == "pinkie.trust.set") """{"full":true}""" else """{"full":false}"""
+        }
+      cards.refreshTrust()
+      assertEquals(false, cards.fullTrust.value)
+      cards.setFullTrust(true)
+      assertEquals(true, cards.fullTrust.value)
+      assertEquals("pinkie.trust.set" to """{"full":true}""", asked.last())
+    }
 }
