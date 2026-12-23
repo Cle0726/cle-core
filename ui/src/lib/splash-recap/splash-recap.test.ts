@@ -261,6 +261,53 @@ describe("immersion toggle, energy persistence, and listener cleanup", () => {
     removeSpy.mockRestore();
   });
 
+  it.each([
+    { guard: "isComposing", isComposing: true, keyCode: 13 },
+    { guard: "keyCode 229", isComposing: false, keyCode: 229 },
+  ])(
+    "ignores IME Enter ($guard), then animates the next ordinary Enter",
+    ({ isComposing, keyCode }) => {
+      const composer = document.createElement("div");
+      composer.className = "agent-chat__composer-combobox";
+      const textarea = document.createElement("textarea");
+      textarea.value = "输入法合成的文字";
+      composer.append(textarea);
+      document.body.append(composer);
+
+      const animate = Object.getOwnPropertyDescriptor(Element.prototype, "animate");
+      Object.defineProperty(Element.prototype, "animate", {
+        configurable: true,
+        value: () => ({ finished: Promise.resolve() }),
+      });
+      const controller = createImmersionController(createControllerOptions());
+      controller.attach();
+      try {
+        const confirmed = new KeyboardEvent("keydown", {
+          key: "Enter",
+          bubbles: true,
+          isComposing,
+        });
+        Object.defineProperty(confirmed, "keyCode", { value: keyCode });
+        textarea.dispatchEvent(confirmed);
+        expect(document.body.querySelector(".r3-ghost")).toBeNull();
+        expect(controller.energy).toBe(0);
+
+        textarea.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+        expect(document.body.querySelector(".r3-ghost")?.textContent).toBe(textarea.value);
+        expect(controller.energy).toBe(0.6);
+      } finally {
+        controller.detach();
+        composer.remove();
+        document.body.querySelector(".r3-ghost")?.remove();
+        if (animate) {
+          Object.defineProperty(Element.prototype, "animate", animate);
+        } else {
+          Reflect.deleteProperty(Element.prototype, "animate");
+        }
+      }
+    },
+  );
+
   it("tick is safe to call before attach and does not throw when nothing is running", () => {
     const controller = createImmersionController(createControllerOptions());
     expect(() => controller.tick(0)).not.toThrow();

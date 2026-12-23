@@ -133,6 +133,7 @@ export function createMaterialPreviewPanel(
   const previousToast = win[TOAST_GLOBAL];
   let requestNumber = 0;
   let actionMenu: HTMLElement | null = null;
+  let actionCheck: object | null = null;
   let disposed = false;
 
   const later = (callback: () => void, delay: number): number => {
@@ -156,6 +157,9 @@ export function createMaterialPreviewPanel(
     const handler = handlers?.[name];
     return isMessageHandler(handler) ? handler : null;
   };
+
+  const outputPreview = (): Record<string, unknown> | null =>
+    asRecord(asRecord(win["Pinkie"])?.["outputPreview"]);
 
   const windowsBridge = (): PreviewBridge | null => {
     const api = asRecord(asRecord(win["pywebview"])?.["api"]);
@@ -227,13 +231,15 @@ export function createMaterialPreviewPanel(
     }
     const bridge = windowsBridge();
     if (bridge) {
-      return Promise.resolve(bridge(payload)).then((value) => {
-        const result = toResult(value);
-        if (result.ok === false) {
-          throw new Error(failureMessage(result, "这个文件暂时无法打开。"));
-        }
-        return result;
-      });
+      return Promise.resolve()
+        .then(() => bridge(payload))
+        .then((value) => {
+          const result = toResult(value);
+          if (result.ok === false) {
+            throw new Error(failureMessage(result, "这个文件暂时无法打开。"));
+          }
+          return result;
+        });
     }
     return Promise.reject(new Error("当前 App 还没有加载文件操作功能。"));
   }
@@ -497,6 +503,7 @@ export function createMaterialPreviewPanel(
   function closeActionMenu(): void {
     actionMenu?.remove();
     actionMenu = null;
+    actionCheck = null;
   }
 
   function showFileActionError(message: string): void {
@@ -562,12 +569,19 @@ export function createMaterialPreviewPanel(
     anchor: Element,
     rail: Element | null = null,
   ): void {
+    const check = {};
+    actionCheck = check;
+    const current = (): boolean => actionCheck === check && anchor.isConnected;
     void requestNativeAction(target, "check")
       .then(() => {
-        showActionMenu(target, anchor, rail);
+        if (current()) {
+          showActionMenu(target, anchor, rail);
+        }
       })
       .catch((error: unknown) => {
-        showFileActionError(errorMessage(error, "这个文件不存在或无法打开。"));
+        if (current()) {
+          showFileActionError(errorMessage(error, "这个文件不存在或无法打开。"));
+        }
       });
   }
 
@@ -613,7 +627,7 @@ export function createMaterialPreviewPanel(
       toast.remove();
     }, 12_000);
   }
-  win[TOAST_GLOBAL] = (payload: unknown): void => {
+  const onNativeToast = (payload: unknown): void => {
     const record = asRecord(payload);
     revealToast({
       message: textOf(record?.["message"]),
@@ -621,6 +635,7 @@ export function createMaterialPreviewPanel(
       actionLabel: textOf(record?.["actionLabel"]),
     });
   };
+  win[TOAST_GLOBAL] = onNativeToast;
 
   const loadingText = (kind: string): string => {
     if (kind === "pdf") {
@@ -756,6 +771,17 @@ export function createMaterialPreviewPanel(
         }
         panel.classList.remove("is-loading");
         body.replaceChildren();
+        const documents = outputPreview();
+        const isDocument = documents?.["isDocument"];
+        const fromNative = documents?.["fromNative"];
+        if (
+          typeof isDocument === "function" &&
+          isDocument.call(documents, target.path) === true &&
+          typeof fromNative === "function" &&
+          /^data:/i.test(source)
+        ) {
+          return fromNative.call(documents, body, target, source, signal);
+        }
         if (target.kind === "pdf" || target.kind === "html" || target.kind === "text") {
           const frame = doc.createElement("iframe");
           frame.className = `laolao-material-preview__document laolao-material-preview__${target.kind}`;
@@ -798,6 +824,13 @@ export function createMaterialPreviewPanel(
         message.className = "laolao-material-preview__error";
         message.textContent = error instanceof Error ? error.message : "这个材料暂时无法预览。";
         body.replaceChildren(message);
+        const documents = outputPreview();
+        const offerDefault = documents?.["offerDefault"];
+        if (typeof offerDefault === "function") {
+          offerDefault.call(documents, body, target, () => {
+            void runFileAction(target, "open-default", rail);
+          });
+        }
       });
   }
 
@@ -837,10 +870,12 @@ export function createMaterialPreviewPanel(
         delete win[RESULT_GLOBAL];
       }
     }
-    if (hadPreviousToast) {
-      win[TOAST_GLOBAL] = previousToast;
-    } else {
-      delete win[TOAST_GLOBAL];
+    if (win[TOAST_GLOBAL] === onNativeToast) {
+      if (hadPreviousToast) {
+        win[TOAST_GLOBAL] = previousToast;
+      } else {
+        delete win[TOAST_GLOBAL];
+      }
     }
   }
 

@@ -91,6 +91,7 @@ type Target = Record<string, unknown> & { document?: Document };
 type SelectionRegistry = { register?: (id: string, action: unknown) => unknown };
 type QuietRegistry = {
   register?: (id: string, hooks: { suspend(): void; resume(): void }) => unknown;
+  unregister?: (id: string) => unknown;
 };
 
 const objectAt = <T>(target: Target, key: string): T | null => {
@@ -129,7 +130,13 @@ export function installCompanion(
   options: InstallCompanionOptions = {},
 ): CompanionBoot | null {
   const doc = target.document;
-  if (!doc || target[COMPANION_KEY]) {
+  if (
+    !doc ||
+    target[COMPANION_KEY] ||
+    Array.from(doc.querySelectorAll<HTMLScriptElement>('script[src*="/laolao-companion.js"]')).some(
+      (script) => script.type.toLowerCase() !== "application/x-pinkie-legacy",
+    )
+  ) {
     return null;
   }
   const win = target as unknown as Window;
@@ -185,16 +192,21 @@ export function installCompanion(
       }
       return library.askSelection(context);
     },
-    rigFactory: (figure) => rigGlobal()?.attach?.(figure) ?? null,
+    rigFactory: (figure) => {
+      const provider = rigGlobal();
+      return typeof provider?.attach === "function" ? (provider.attach(figure) ?? null) : undefined;
+    },
     rigWarmer: (srcs) => rigGlobal()?.warm?.(srcs),
   };
   const controller = createCompanionController(controllerOptions);
 
   const ask: CompanionSelectionActionDescriptor = controller.createAskSelectionAction();
   selectionRegistry(target)?.register?.(ask.id, ask);
-  objectAt<QuietRegistry>(target, QUIET_KEY)?.register?.("companion", {
-    suspend: () => controller.suspend(),
-    resume: () => controller.resume(),
+  const quiet = objectAt<QuietRegistry>(target, QUIET_KEY);
+  let activeController: CompanionController | null = controller;
+  quiet?.register?.("companion", {
+    suspend: () => activeController?.suspend(),
+    resume: () => activeController?.resume(),
   });
 
   const api: CompanionGlobal = Object.freeze({
@@ -228,10 +240,15 @@ export function installCompanion(
     controller,
     api,
     dispose() {
-      controller.destroy();
+      if (!activeController) {
+        return;
+      }
+      activeController = null;
       if (target[COMPANION_KEY] === api) {
+        quiet?.unregister?.("companion");
         delete target[COMPANION_KEY];
       }
+      controller.destroy();
     },
   };
 }

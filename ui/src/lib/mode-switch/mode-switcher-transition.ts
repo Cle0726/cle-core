@@ -20,7 +20,10 @@ export interface TransitionOverlayState {
 
 export interface ModeSwitcherTransitionController {
   preloadTransitions: (modes: readonly ModeEntry[]) => Promise<void>;
-  playModeTransition: (mode: ModeEntry, currentModeId: string) => Promise<TransitionOverlayState>;
+  playModeTransition: (
+    mode: ModeEntry,
+    currentModeId: string,
+  ) => Promise<TransitionOverlayState | null>;
   finishModeTransition: (
     mode: ModeEntry,
     ui: TransitionOverlayState,
@@ -81,7 +84,6 @@ type Navigate = (route: string, options: { search: string }) => void;
 type AppShell = Element & { navigate?: unknown; context?: { navigate?: unknown } };
 
 const WAITING_TEXT = "模式小屋正在开门，稍等…";
-const TRANSIENT_SELECTOR = ".laolao-mode-transition, .laolao-mode-fx-burst";
 
 const asObject = <O extends object>(value: unknown): O | null =>
   typeof value === "object" && value !== null ? (value as O) : null;
@@ -109,6 +111,34 @@ export function createModeSwitcherTransition(options: {
   const { win, doc, closeMenu } = options;
   const timeouts = new Set<number>();
   const frames = new Set<number>();
+  const lifetime = new AbortController();
+  const transients = new Set<HTMLElement>();
+  const ownTransient = (node: HTMLElement) => {
+    transients.add(node);
+    return () => {
+      node.remove();
+      transients.delete(node);
+    };
+  };
+  const pendingFx = new Set<ModeFx>();
+  const untilDisposed = async <Value, C>(
+    promise: Promise<Value>,
+    cancelled: C,
+  ): Promise<Value | C> => {
+    if (lifetime.signal.aborted) {
+      return cancelled;
+    }
+    let cancel: () => void = () => undefined;
+    const stopped = new Promise<C>((resolve) => {
+      cancel = () => resolve(cancelled);
+      lifetime.signal.addEventListener("abort", cancel, { once: true });
+    });
+    try {
+      return await Promise.race([promise, stopped]);
+    } finally {
+      lifetime.signal.removeEventListener("abort", cancel);
+    }
+  };
   let disposed = false;
   let preloading = false;
   let metreExit: MetreExit | null = null;
@@ -190,7 +220,7 @@ export function createModeSwitcherTransition(options: {
     const metre =
       root.getAttribute("data-laolao-mode") === "metre" ||
       root.hasAttribute("data-laolao-splash-metre");
-    if (preloading || metre) {
+    if (disposed || preloading || metre) {
       return;
     }
     preloading = true;
@@ -199,20 +229,26 @@ export function createModeSwitcherTransition(options: {
     const decorated = modes.filter((mode) => !mode.plain);
     decorated.forEach((mode) => fxApi()?.warm?.(mode.id));
     await Promise.all(decorated.map((mode) => m.preload(mode.transition)));
-    await Promise.all(decorated.map((mode) => m.modeAssets(mode.id)));
+    if (!disposed) {
+      await Promise.all(decorated.map((mode) => m.modeAssets(mode.id)));
+    }
   };
 
   const coverWith = async (fx: ModeFx | null, assets: () => Promise<unknown>) => {
     if (!fx) {
       return null;
     }
+    pendingFx.add(fx);
     try {
-      await fx.ready;
       // Do not touch the router while a corner can still show the old page.
-      await fx.covered;
-      return { overlay: fx.overlay ?? doc.createElement("section"), fx, assets: assets() };
+      await untilDisposed(Promise.all([fx.ready, fx.covered]), null);
+      return disposed
+        ? null
+        : { overlay: fx.overlay ?? doc.createElement("section"), fx, assets: assets() };
     } catch {
-      fx.abort?.();
+      if (pendingFx.delete(fx)) {
+        fx.abort?.();
+      }
       return null;
     }
   };
@@ -220,7 +256,10 @@ export function createModeSwitcherTransition(options: {
   const playModeTransition = async (
     mode: ModeEntry,
     currentModeId: string,
-  ): Promise<TransitionOverlayState> => {
+  ): Promise<TransitionOverlayState | null> => {
+    if (disposed) {
+      return null;
+    }
     const m = motion();
     if (mode.plain) {
       // Metre's own pixel count-in cover. It declines under reduced motion; the stub lets finish wait without drawing.
@@ -233,7 +272,9 @@ export function createModeSwitcherTransition(options: {
         abort: () => undefined,
         finish: () => Promise.resolve(),
       };
-      return own ?? { overlay: doc.createElement("section"), fx: stub, assets: Promise.resolve() };
+      return disposed
+        ? null
+        : (own ?? { overlay: doc.createElement("section"), fx: stub, assets: Promise.resolve() });
     }
     // Metre → 碧琪：先播 Metre 离场；目标模式原来的转场趁离场备贴图，到 handoff.hold 那一拍才起
     if (currentModeId === "metre") {
@@ -247,65 +288,79 @@ export function createModeSwitcherTransition(options: {
       return covered;
     }
     // 碧琪的图形转场放不了时：等 Metre 离场收空，再放原来的 overlay
-    await settle(metreExit?.covered);
-    return new Promise<TransitionOverlayState>((resolve) => {
-      const overlay = el("section", `laolao-mode-transition laolao-mode-transition--${mode.id}`);
-      overlay.setAttribute("role", "status");
-      overlay.setAttribute("aria-live", "polite");
-      overlay.setAttribute("aria-label", `正在切换到${mode.label}`);
-      overlay.style.setProperty("--laolao-mode-transition-image", `url("${mode.transition}")`);
-      const progress = el("div", "laolao-mode-transition__progress");
-      progress.setAttribute("role", "progressbar");
-      progress.setAttribute("aria-valuemin", "0");
-      progress.setAttribute("aria-valuemax", "100");
-      progress.setAttribute("aria-valuenow", "8");
-      const fill = el("span", "laolao-mode-transition__fill");
-      const message = el("span", "laolao-mode-transition__message", mode.phrases[0] ?? "");
-      const percentage = el("span", "laolao-mode-transition__percentage", "8%");
-      progress.append(fill, message, percentage);
-      const content = el("div", "laolao-mode-transition__content");
-      content.append(
-        el("p", "laolao-mode-transition__eyebrow", "碧琪的模式切换"),
-        el("h2", "laolao-mode-transition__title", mode.label),
-        progress,
-      );
-      overlay.append(
-        el("div", "laolao-mode-transition__scene"),
-        el("div", "laolao-mode-transition__sweep"),
-        content,
-      );
-      doc.body.append(overlay);
-      m.progress(fill, percentage, progress, 8);
-      const assets = m.modeAssets(mode.id);
-      // Keep the current page visible until the transition artwork is decoded.
-      const decoded = m.preload(mode.transition);
-      void decoded.then(() => m.frames()).then(() => overlay.classList.add("is-visible"));
-
-      let startedAt = now();
-      // Assets are decoded in the background: show a concise handoff, then start the real route.
-      const runDuration = m.reduced() ? 100 : 420;
-      const tick = () => {
-        const ratio = Math.min(1, (now() - startedAt) / runDuration);
-        const phraseIndex = Math.min(
-          mode.phrases.length - 1,
-          Math.floor(ratio * mode.phrases.length),
+    await untilDisposed(settle(metreExit?.covered), undefined);
+    if (disposed) {
+      return null;
+    }
+    return untilDisposed(
+      new Promise<TransitionOverlayState>((resolve) => {
+        const overlay = el("section", `laolao-mode-transition laolao-mode-transition--${mode.id}`);
+        overlay.setAttribute("role", "status");
+        overlay.setAttribute("aria-live", "polite");
+        overlay.setAttribute("aria-label", `正在切换到${mode.label}`);
+        overlay.style.setProperty("--laolao-mode-transition-image", `url("${mode.transition}")`);
+        const progress = el("div", "laolao-mode-transition__progress");
+        progress.setAttribute("role", "progressbar");
+        progress.setAttribute("aria-valuemin", "0");
+        progress.setAttribute("aria-valuemax", "100");
+        progress.setAttribute("aria-valuenow", "8");
+        const fill = el("span", "laolao-mode-transition__fill");
+        const message = el("span", "laolao-mode-transition__message", mode.phrases[0] ?? "");
+        const percentage = el("span", "laolao-mode-transition__percentage", "8%");
+        progress.append(fill, message, percentage);
+        const content = el("div", "laolao-mode-transition__content");
+        content.append(
+          el("p", "laolao-mode-transition__eyebrow", "碧琪的模式切换"),
+          el("h2", "laolao-mode-transition__title", mode.label),
+          progress,
         );
-        m.progress(fill, percentage, progress, Math.min(68, Math.round(8 + ratio * 60)));
-        m.text(message, mode.phrases[phraseIndex]);
-        if (ratio < 1) {
+        overlay.append(
+          el("div", "laolao-mode-transition__scene"),
+          el("div", "laolao-mode-transition__sweep"),
+          content,
+        );
+        doc.body.append(overlay);
+        ownTransient(overlay);
+        m.progress(fill, percentage, progress, 8);
+        const assets = m.modeAssets(mode.id);
+        // Keep the current page visible until the transition artwork is decoded.
+        const decoded = m.preload(mode.transition);
+        void settle(decoded).then(async () => {
+          if (!disposed) {
+            await m.frames();
+          }
+          if (!disposed) {
+            overlay.classList.add("is-visible");
+          }
+        });
+
+        let startedAt = now();
+        // Assets are decoded in the background: show a concise handoff, then start the real route.
+        const runDuration = m.reduced() ? 100 : 420;
+        const tick = () => {
+          const ratio = Math.min(1, (now() - startedAt) / runDuration);
+          const phraseIndex = Math.min(
+            mode.phrases.length - 1,
+            Math.floor(ratio * mode.phrases.length),
+          );
+          m.progress(fill, percentage, progress, Math.min(68, Math.round(8 + ratio * 60)));
+          m.text(message, mode.phrases[phraseIndex]);
+          if (ratio < 1) {
+            nextFrame(tick);
+            return;
+          }
+          m.progress(fill, percentage, progress, 68);
+          message.textContent = WAITING_TEXT;
+          resolve({ overlay, progress, fill, message, percentage, assets });
+        };
+        // Start the timeline with the decoded scene, not with the network request.
+        void settle(decoded).then(() => {
+          startedAt = now();
           nextFrame(tick);
-          return;
-        }
-        m.progress(fill, percentage, progress, 68);
-        message.textContent = WAITING_TEXT;
-        resolve({ overlay, progress, fill, message, percentage, assets });
-      };
-      // Start the timeline with the decoded scene, not with the network request.
-      void decoded.then(() => {
-        startedAt = now();
-        nextFrame(tick);
-      });
-    });
+        });
+      }),
+      null,
+    );
   };
 
   const navigateWithinApp = (next: URL): "router" | "history" => {
@@ -327,106 +382,122 @@ export function createModeSwitcherTransition(options: {
     ui,
     hooks,
   ) =>
-    new Promise<void>((resolve) => {
-      const m = motion();
-      const fx = asObject<ModeFx>(ui.fx);
-      const { fill, percentage, progress, message, overlay } = ui;
-      const startedAt = now();
-      let progressAnimation: ProgressAnimation | null = null;
-      let completed = false;
-      let fallbackStarted = false;
-      let assetsReady = false;
-      void ui.assets.then(() => {
-        assetsReady = true;
-      });
-      if (fx) {
-        fx.waiting?.(WAITING_TEXT);
-      } else if (!m.reduced()) {
-        progressAnimation = m.animateProgress(
-          fill,
-          percentage,
-          progress,
-          68,
-          96,
-          28 * 92,
-          "linear",
-        );
-      }
-      const destinationReady = m.stable(
-        () =>
-          assetsReady &&
-          resolveCurrentSessionKey(win, doc) === mode.sessionKey &&
-          m.chatReady(mode.id),
-        140,
-      );
-      const done = () => {
-        hooks.onComplete();
-        resolve();
-      };
-
-      const complete = async () => {
-        completed = true;
-        // Paint the destination while the cover is still opaque; removing it first exposed the source mode.
-        hooks.onBeforeReveal();
-        if (!m.reduced()) {
-          await m.frames();
-        }
+    untilDisposed(
+      new Promise<void>((resolve) => {
+        const m = motion();
+        const fx = asObject<ModeFx>(ui.fx);
+        const { fill, percentage, progress, message, overlay } = ui;
+        const removeOverlay = ownTransient(overlay);
+        const startedAt = now();
+        let progressAnimation: ProgressAnimation | null = null;
+        let completed = false;
+        let fallbackStarted = false;
+        let assetsReady = false;
+        void ui.assets.then(() => {
+          assetsReady = true;
+        });
         if (fx) {
-          await settle(fx.finish?.());
-          done();
-          return;
+          fx.waiting?.(WAITING_TEXT);
+        } else if (!m.reduced()) {
+          progressAnimation = m.animateProgress(
+            fill,
+            percentage,
+            progress,
+            68,
+            96,
+            28 * 92,
+            "linear",
+          );
         }
-        message?.replaceChildren(mode.readyPhrase);
-        if (progressAnimation) {
-          const visualValue = m.displayedProgress(fill) ?? 68;
-          progressAnimation.cancel();
-          progressAnimation = null;
-          fill?.style.setProperty("transform", `scaleX(${visualValue / 100})`);
-          m.updateProgress(fill, percentage, progress, visualValue);
-        }
-        await m.finishProgress(fill, percentage, progress, 160);
-        const leave = () => {
-          m.enter();
-          overlay.classList.add("is-leaving");
-          later(() => {
-            overlay.remove();
-            done();
-          }, 240);
+        const destinationReady = m.stable(
+          () =>
+            assetsReady &&
+            resolveCurrentSessionKey(win, doc) === mode.sessionKey &&
+            m.chatReady(mode.id),
+          140,
+        );
+        const cancelProgress = () => progressAnimation?.cancel();
+        lifetime.signal.addEventListener("abort", cancelProgress, { once: true });
+        const done = () => {
+          lifetime.signal.removeEventListener("abort", cancelProgress);
+          if (fx) {
+            pendingFx.delete(fx);
+            transients.delete(overlay);
+          }
+          if (!disposed) {
+            hooks.onComplete();
+          }
+          resolve();
         };
-        later(leave, m.reduced() ? 0 : 40);
-      };
 
-      const tick = () => {
-        if (completed) {
-          return;
-        }
-        const elapsed = now() - startedAt;
-        const value = Math.min(96, Math.round(68 + elapsed / 92));
-        if (!fx) {
-          (progressAnimation ? m.updateProgress : m.progress)(fill, percentage, progress, value);
-          m.text(message, elapsed < 1200 ? WAITING_TEXT : mode.phrases.at(-1));
-        }
-        if (destinationReady(now()) && elapsed >= 120) {
-          void complete();
-          return;
-        }
-        // Only if a future build hides its router internals: fall back to a normal reload instead of hanging.
-        if (!fallbackStarted && elapsed >= 12000) {
-          fallbackStarted = true;
-          fx?.abort?.();
-          win.sessionStorage.setItem(SKIP_ENTRY_SPLASH_KEY, "1");
-          const handoff = { mode: mode.id, progress: value, startedAt: Date.now() };
-          win.sessionStorage.setItem(MODE_HANDOFF_KEY, JSON.stringify(handoff));
-          const fallbackUrl = new URL(win.location.href);
-          fallbackUrl.searchParams.set("session", mode.sessionKey);
-          fallbackUrl.searchParams.set(SKIP_ENTRY_SPLASH_PARAM, "1");
-          win.location.assign(fallbackUrl.href);
-          return;
-        }
+        const complete = async () => {
+          completed = true;
+          // Paint the destination while the cover is still opaque; removing it first exposed the source mode.
+          hooks.onBeforeReveal();
+          if (!m.reduced()) {
+            await m.frames();
+          }
+          if (disposed) {
+            return;
+          }
+          if (fx) {
+            await settle(fx.finish?.());
+            done();
+            return;
+          }
+          message?.replaceChildren(mode.readyPhrase);
+          if (progressAnimation) {
+            const visualValue = m.displayedProgress(fill) ?? 68;
+            progressAnimation.cancel();
+            progressAnimation = null;
+            fill?.style.setProperty("transform", `scaleX(${visualValue / 100})`);
+            m.updateProgress(fill, percentage, progress, visualValue);
+          }
+          await m.finishProgress(fill, percentage, progress, 160);
+          const leave = () => {
+            m.enter();
+            overlay.classList.add("is-leaving");
+            later(() => {
+              removeOverlay();
+              done();
+            }, 240);
+          };
+          later(leave, m.reduced() ? 0 : 40);
+        };
+
+        const tick = () => {
+          if (completed) {
+            return;
+          }
+          const elapsed = now() - startedAt;
+          const value = Math.min(96, Math.round(68 + elapsed / 92));
+          if (!fx) {
+            (progressAnimation ? m.updateProgress : m.progress)(fill, percentage, progress, value);
+            m.text(message, elapsed < 1200 ? WAITING_TEXT : mode.phrases.at(-1));
+          }
+          if (destinationReady(now()) && elapsed >= 120) {
+            void complete();
+            return;
+          }
+          // Only if a future build hides its router internals: fall back to a normal reload instead of hanging.
+          if (!fallbackStarted && elapsed >= 12000) {
+            fallbackStarted = true;
+            fx?.abort?.();
+            win.sessionStorage.setItem(SKIP_ENTRY_SPLASH_KEY, "1");
+            const handoff = { mode: mode.id, progress: value, startedAt: Date.now() };
+            win.sessionStorage.setItem(MODE_HANDOFF_KEY, JSON.stringify(handoff));
+            const fallbackUrl = new URL(win.location.href);
+            fallbackUrl.searchParams.set("session", mode.sessionKey);
+            fallbackUrl.searchParams.set(SKIP_ENTRY_SPLASH_PARAM, "1");
+            win.location.assign(fallbackUrl.href);
+            return;
+          }
+          nextFrame(tick);
+        };
         nextFrame(tick);
-      };
-      nextFrame(tick);
-    });
+      }),
+      undefined,
+    );
 
   // The menu is removed as soon as a switch starts; this short-lived ghost on body lets the portrait burst.
   const launchSelectionBurst = (sourceOption: Element | null, mode: ModeEntry) => {
@@ -447,7 +518,7 @@ export function createModeSwitcherTransition(options: {
     avatar.draggable = false;
     burst.append(avatar, ...Array.from({ length: 5 }, () => doc.createElement("i")));
     doc.body.append(burst);
-    const clean = () => burst.remove();
+    const clean = ownTransient(burst);
     burst.addEventListener("animationend", (event) => {
       if (event.target === avatar) {
         clean();
@@ -477,12 +548,19 @@ export function createModeSwitcherTransition(options: {
   };
 
   const dispose = () => {
+    if (disposed) {
+      return;
+    }
     disposed = true;
+    lifetime.abort();
     timeouts.forEach((id) => win.clearTimeout(id));
     frames.forEach((id) => win.cancelAnimationFrame(id));
     timeouts.clear();
     frames.clear();
-    doc.querySelectorAll(TRANSIENT_SELECTOR).forEach((node) => node.remove());
+    pendingFx.forEach((fx) => attempt(() => fx.abort?.()));
+    pendingFx.clear();
+    transients.forEach((node) => node.remove());
+    transients.clear();
     releaseMetreExit();
   };
 

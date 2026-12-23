@@ -80,7 +80,13 @@ export function installBuddyRig(
   options: InstallBuddyRigOptions = {},
 ): BuddyRigBoot | null {
   const doc = target.document;
-  if (!doc || target[BUDDY_RIG_KEY]) {
+  if (
+    !doc ||
+    target[BUDDY_RIG_KEY] ||
+    Array.from(doc.querySelectorAll<HTMLScriptElement>('script[src*="/laolao-buddy-rig.js"]')).some(
+      (script) => script.type.toLowerCase() !== "application/x-pinkie-legacy",
+    )
+  ) {
     return null;
   }
   const win = target as unknown as Window;
@@ -102,19 +108,38 @@ export function installBuddyRig(
   const isResting = (): boolean =>
     Boolean((target[PINKIE_REST_KEY] as { rest?: unknown } | null | undefined)?.rest);
 
+  const rigs = new Set<BuddyRigHandle>();
+  let disposed = false;
   const api: BuddyRigGlobal = Object.freeze({
     prepare,
     analyse,
-    attach: (figure: HTMLElement) =>
-      attachBuddyRig(figure, {
+    attach: (figure: HTMLElement) => {
+      if (disposed) {
+        return null;
+      }
+      const rig = attachBuddyRig(figure, {
         document: doc,
         window: win,
         prepareImage: prepare,
         getPixelRatio,
         isResting,
         getWebGLContext: options.getWebGLContext,
-      }),
-    warm: (srcs: readonly string[]) => cache.warm(srcs),
+      });
+      if (rig) {
+        const destroy = rig.destroy.bind(rig);
+        rig.destroy = () => {
+          rigs.delete(rig);
+          destroy();
+        };
+        rigs.add(rig);
+      }
+      return rig;
+    },
+    warm: (srcs: readonly string[]) => {
+      if (!disposed) {
+        cache.warm(srcs);
+      }
+    },
     GRID_X: BUDDY_RIG_GRID_X,
     GRID_Y: BUDDY_RIG_GRID_Y,
   });
@@ -128,6 +153,11 @@ export function installBuddyRig(
   return {
     api,
     dispose() {
+      if (disposed) {
+        return;
+      }
+      disposed = true;
+      rigs.forEach((rig) => rig.destroy());
       if (target[BUDDY_RIG_KEY] === api) {
         delete target[BUDDY_RIG_KEY];
       }

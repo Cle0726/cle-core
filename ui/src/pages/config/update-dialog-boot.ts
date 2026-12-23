@@ -26,7 +26,13 @@ import {
  * turn returns early when `__pinkieUpdateDialog` exists, so only one runs.
  * No MutationObserver, no timers besides the per-request native timeout.
  */
-import { isUpdateSupportedMode, notesOf, resolveUpdateRoute } from "./update-dialog.ts";
+import {
+  isNewerUpdate,
+  isUpdateSupportedMode,
+  isValidNumber,
+  notesOf,
+  resolveUpdateRoute,
+} from "./update-dialog.ts";
 
 export const UPDATE_DIALOG_ID = "pinkie-update-v2";
 export const UPDATE_ROUTE_KEY = "pinkie-update-route";
@@ -135,6 +141,30 @@ function publish(target: UpdateDialogTarget, key: string, value: unknown): void 
   });
 }
 
+/** A metadata event or prepare result may use either native notes format. */
+function mergeReleaseMetadata(
+  previous: UpdateInfo | null,
+  response: Record<string, unknown>,
+): UpdateInfo {
+  const version = typeof response.version === "string" ? response.version : previous?.version;
+  const notes = typeof response.notes === "string" ? response.notes : undefined;
+  const summary = typeof response.summary === "string" ? response.summary : undefined;
+  const details = Array.isArray(response.details) ? response.details : undefined;
+  // A version-only result keeps notes for that release, not for a previous one.
+  const inherit =
+    version === previous?.version &&
+    notes === undefined &&
+    summary === undefined &&
+    details === undefined;
+  return {
+    ...previous,
+    version,
+    notes: inherit ? previous?.notes : notes,
+    summary: inherit ? previous?.summary : summary,
+    details: inherit ? previous?.details : details,
+  };
+}
+
 /** Installs the dialog bridge. Returns null without a document or when legacy owns it. */
 export function installUpdateDialog(
   target: UpdateDialogTarget = globalThis as unknown as UpdateDialogTarget,
@@ -158,6 +188,7 @@ export function installUpdateDialog(
     errorMessage: "",
   };
   let opener: Element | null = null;
+  let preparing = false;
 
   // macOS: request/response over the WebKit message handler, answered by
   // window.__pinkieUpdateResult(id, value).
@@ -317,8 +348,8 @@ export function installUpdateDialog(
           errorMessage: typeof info.message === "string" ? info.message : "",
           stage: "error",
         });
-      } else if (info?.available) {
-        Object.assign(state, { info, stage: "available" });
+      } else if (info?.available && isNewerUpdate(info.version, info.currentVersion)) {
+        Object.assign(state, { info, stage: info.ready ? "ready" : "available" });
       } else {
         Object.assign(state, { info: null, stage: "current" });
       }
@@ -334,15 +365,21 @@ export function installUpdateDialog(
     if (state.busy) {
       return;
     }
+    preparing = true;
     Object.assign(state, { busy: true, stage: "download", progress: null, errorMessage: "" });
     paint();
     try {
       const result = (await api()?.prepare_update?.(state.route)) as
-        | { ready?: unknown; message?: unknown }
+        | (UpdateInfo & { message?: unknown })
         | null
         | undefined;
       if (result?.ready) {
-        state.stage = "ready";
+        const release = mergeReleaseMetadata(state.info, result);
+        if (isNewerUpdate(release.version, result.currentVersion ?? state.info?.currentVersion)) {
+          Object.assign(state, { info: release, stage: "ready" });
+        } else {
+          Object.assign(state, { info: null, stage: "current" });
+        }
       } else {
         Object.assign(state, {
           errorAt: 1,
@@ -353,6 +390,7 @@ export function installUpdateDialog(
     } catch {
       Object.assign(state, { errorAt: 1, stage: "error" });
     } finally {
+      preparing = false;
       state.busy = false;
       paint();
     }
@@ -502,23 +540,16 @@ export function installUpdateDialog(
   };
 
   const onProgress = (event: unknown): void => {
-    if (!state.busy || !event || typeof event !== "object") {
+    if (!preparing || !event || typeof event !== "object") {
       return;
     }
     const e = event as Record<string, unknown>;
     if (e.stage === "metadata") {
-      state.info = {
-        ...state.info,
-        version: e.version as string | undefined,
-        notes: e.notes as string | undefined,
-        summary: e.summary as string | undefined,
-        details: e.details as unknown[] | undefined,
-      };
+      state.info = mergeReleaseMetadata(state.info, e);
     } else if (
       e.stage === "download" &&
-      typeof e.downloaded === "number" &&
-      Number.isFinite(e.downloaded) &&
-      e.downloaded >= 0
+      state.stage === "download" &&
+      isValidNumber(e.downloaded)
     ) {
       state.stage = "download";
       state.progress = e;
@@ -540,10 +571,13 @@ export function installUpdateDialog(
         paint();
         return true;
       }
-      if (info?.available) {
-        Object.assign(state, { info, stage: "available", notesOpen: false });
+      if (info?.available && isNewerUpdate(info.version, info.currentVersion)) {
+        Object.assign(state, { info, stage: info.ready ? "ready" : "available", notesOpen: false });
         paint();
-      } else if (state.stage === "ready") {
+      } else if (
+        state.stage === "ready" &&
+        isNewerUpdate(state.info?.version, info?.currentVersion)
+      ) {
         paint();
       } else {
         void check();

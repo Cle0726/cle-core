@@ -96,9 +96,12 @@ export function installModeSwitcher(
   if (hub["modeSwitcher"]) {
     return null;
   }
-  const hasLegacyScript = (): boolean => Boolean(doc.querySelector(LEGACY_SCRIPT_SELECTOR));
-  // Parsing is done, so every injected script tag is already in the DOM.
-  if (doc.readyState !== "loading" && hasLegacyScript()) {
+  const hasLegacyScript = (): boolean =>
+    Array.from(doc.querySelectorAll<HTMLScriptElement>(LEGACY_SCRIPT_SELECTOR)).some(
+      (script) => script.type.toLowerCase() !== "application/x-pinkie-legacy",
+    );
+  // Respect a parsed legacy owner before it has published its global.
+  if (hasLegacyScript()) {
     return null;
   }
 
@@ -156,9 +159,14 @@ export function installModeSwitcher(
     });
     frames.add(id);
   };
+  let releaseFrameWait: (() => void) | null = null;
   const waitFrames = () =>
     new Promise<void>((resolve) => {
-      nextFrame(() => nextFrame(resolve));
+      releaseFrameWait = () => {
+        releaseFrameWait = null;
+        resolve();
+      };
+      nextFrame(() => nextFrame(() => releaseFrameWait?.()));
     });
   const emit = (type: string, detail: Record<string, unknown>) => {
     win.dispatchEvent(new CustomEvent(type, { detail }));
@@ -252,13 +260,16 @@ export function installModeSwitcher(
       menu.closeMenu();
       return;
     }
-    if (!(await transition.ensureModeUnlocked(mode))) {
-      return;
-    }
     switching = true;
-    transitionTargetId = mode.id;
     try {
-      const exactTarget = requestedKey ? await resolveTargetSession(mode, requestedKey) : null;
+      if (!(await transition.ensureModeUnlocked(mode)) || disposed) {
+        return;
+      }
+      transitionTargetId = mode.id;
+      const exactTarget = requestedKey ? await resolveTargetSession(win, mode, requestedKey) : null;
+      if (disposed) {
+        return;
+      }
       if (requestedKey && !exactTarget) {
         sidebar()?.toast?.("这条会话已归档或不存在");
         (win["PinkieSessionList"] as { invalidate?: () => void } | undefined)?.invalidate?.();
@@ -287,10 +298,16 @@ export function installModeSwitcher(
       // Resolve concurrently, but release the Metre sheet as soon as the cover is up.
       const targetSessionPromise = exactTarget
         ? Promise.resolve(exactTarget)
-        : resolveTargetSession(mode);
+        : resolveTargetSession(win, mode);
       const ui = await transition.playModeTransition(mode, fromModeId);
+      if (disposed || !ui) {
+        return;
+      }
       transition.releaseMetreExit();
       const targetSessionKey = await targetSessionPromise;
+      if (disposed) {
+        return;
+      }
       if (!targetSessionKey) {
         throw new Error(`no target session for mode ${mode.id}`);
       }
@@ -304,11 +321,21 @@ export function installModeSwitcher(
       root.setAttribute("data-laolao-mode-pending", mode.id);
       syncModePresentation(targetMode);
       await transition.finishModeTransition(targetMode, ui, {
-        onBeforeReveal: () => syncModePresentation(targetMode),
+        onBeforeReveal: () => {
+          if (!disposed) {
+            syncModePresentation(targetMode);
+          }
+        },
         onComplete: () => undefined,
       });
+      if (disposed) {
+        return;
+      }
       if (!isModeFxReduced(win)) {
         await waitFrames();
+      }
+      if (disposed) {
+        return;
       }
       transitionTargetId = null;
       syncModePresentation(targetMode);
@@ -317,11 +344,13 @@ export function installModeSwitcher(
       render();
       flushPendingPortraitFx(targetMode);
     } catch (error) {
-      console.error("[laolao-mode-switcher] mode switch failed", error);
+      if (!disposed) {
+        console.error("[laolao-mode-switcher] mode switch failed", error);
+      }
     } finally {
       switching = false;
       // A failed transition must never leave the presentation frozen.
-      if (transitionTargetId === mode.id) {
+      if (!disposed && transitionTargetId === mode.id) {
         transitionTargetId = null;
         doc.querySelector(".laolao-mode-transition")?.remove();
         transition.releaseMetreExit();
@@ -564,6 +593,14 @@ export function installModeSwitcher(
       return;
     }
     disposed = true;
+    if (
+      transitionTargetId &&
+      root.getAttribute("data-laolao-mode-pending") === transitionTargetId
+    ) {
+      root.removeAttribute("data-laolao-mode-pending");
+    }
+    transitionTargetId = null;
+    releaseFrameWait?.();
     observer?.disconnect?.();
     timers.forEach((id) => win.clearTimeout(id));
     frames.forEach((id) => win.cancelAnimationFrame(id));

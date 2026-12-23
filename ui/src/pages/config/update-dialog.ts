@@ -19,6 +19,24 @@ export function isUpdateSupportedMode(mode: string | null | undefined): boolean 
   return UPDATE_MODES.has(String(mode ?? ""));
 }
 
+// Match the Product offer guard; versionless development builds can update manually.
+function versionParts(value: unknown): number[] | null {
+  const match = /^v?(\d{1,9}(?:\.\d{1,9}){0,3})$/.exec(String(value ?? "").trim());
+  return match ? match[1].split(".").map(Number).concat(0, 0, 0).slice(0, 4) : null;
+}
+
+export function isNewerUpdate(version: unknown, currentVersion: unknown): boolean {
+  const current = versionParts(currentVersion);
+  if (!current?.some(Boolean)) {
+    return true;
+  }
+  const target = versionParts(version);
+  const firstDifference = target?.findIndex((part, index) => part !== current[index]) ?? -1;
+  return (
+    target !== null && firstDifference >= 0 && target[firstDifference] > current[firstDifference]
+  );
+}
+
 const clean = (value: unknown): string =>
   String(value ?? "")
     .replace(/\s+/g, " ")

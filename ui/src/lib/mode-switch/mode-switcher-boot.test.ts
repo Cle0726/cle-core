@@ -528,6 +528,39 @@ describe("installModeSwitcher — legacy laolao-mode-switcher.js", () => {
     },
   );
 
+  it("mounts when the legacy placeholder is disabled", () => {
+    setReadyState("complete");
+    mountChrome();
+    appendLegacyScript();
+    document.head.querySelector("script")!.type = "application/x-pinkie-legacy";
+
+    install();
+    expect(document.querySelectorAll(".laolao-mode-switcher")).toHaveLength(1);
+  });
+
+  it("does not resume mode switching after a pending unlock is disposed", async () => {
+    setReadyState("complete");
+    mountChrome();
+    const unlock = Promise.withResolvers<boolean>();
+    const lock = { ensureUnlocked: () => unlock.promise };
+    Object.defineProperty(window, "__pinkieMetreLock", { value: lock, configurable: true });
+    const started = vi.fn();
+    window.addEventListener("laolao:mode-transition-start", started);
+    try {
+      const handle = install();
+      const switching = handle.publicApi.switchMode("metre");
+      release(handle);
+      unlock.resolve(true);
+      await flush();
+      expect(started).not.toHaveBeenCalled();
+      await switching;
+      expect(document.documentElement.hasAttribute("data-laolao-mode-pending")).toBe(false);
+    } finally {
+      Reflect.deleteProperty(window, "__pinkieMetreLock");
+      window.removeEventListener("laolao:mode-transition-start", started);
+    }
+  });
+
   it("yields at DOMContentLoaded when the legacy script tag was parsed", async () => {
     setReadyState("loading");
     mountChrome();
