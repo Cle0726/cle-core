@@ -151,6 +151,7 @@ type ProviderMessage = {
   status?: string;
   is_error?: boolean;
   result?: string;
+  usage?: Record<string, unknown>;
   api_error_status?: unknown;
 };
 
@@ -935,6 +936,13 @@ export class ClaudeAdapter {
     // The reply to an already-interrupted/failed turn is dropped; it must not end a newer turn.
     if (!head || TERMINAL.has(head.status)) {
       return;
+    }
+    const rawUsage = msg.usage;
+    if (rawUsage && typeof rawUsage === "object" && !Array.isArray(rawUsage)) {
+      const usage = normalizeTurnUsage(rawUsage);
+      if (usage) {
+        head.usage = mergeUsage(head.usage, usage);
+      }
     }
     state.history.push({ turnId: head.id, uuid: head.lastUuid });
     if (

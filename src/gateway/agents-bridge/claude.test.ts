@@ -1027,6 +1027,49 @@ describe("Claude thinking + usage stream fields (K8)", () => {
     h.adapter.close();
   });
 
+  it.each([
+    {
+      name: "result-only",
+      deltaUsage: undefined,
+      expected: { inputTokens: 100, outputTokens: 35, cacheReadTokens: 7, cacheCreationTokens: 3 },
+    },
+    {
+      name: "cumulative result and delta",
+      deltaUsage: { input_tokens: 110, output_tokens: 20, cache_read_input_tokens: 5 },
+      expected: { inputTokens: 110, outputTokens: 35, cacheReadTokens: 7, cacheCreationTokens: 3 },
+    },
+  ])(
+    "projects $name usage without double counting on the terminal event",
+    async ({ deltaUsage, expected }) => {
+      const h = makeHarness();
+      try {
+        await h.adapter.startTurn({ threadId: "t", turnId: "one", input: "a" });
+        if (deltaUsage) {
+          await send(h, {
+            type: "stream_event",
+            event: { type: "message_delta", usage: deltaUsage },
+          });
+        }
+        await send(h, {
+          type: "result",
+          subtype: "success",
+          usage: {
+            input_tokens: 100,
+            output_tokens: 35,
+            cache_read_input_tokens: 7,
+            cache_creation_input_tokens: 3,
+            apiKey: "synthetic-secret",
+          },
+        });
+        const terminal = h.captured.find((e) => e.kind === "turn.terminal");
+        expect(terminal?.status).toBe("completed");
+        expect(terminal?.usage).toStrictEqual(expected);
+      } finally {
+        h.adapter.close();
+      }
+    },
+  );
+
   it("message_delta usage is forwarded as normalized token counts", async () => {
     const h = makeHarness();
     await h.adapter.startTurn({ threadId: "t", turnId: "one", input: "a" });
