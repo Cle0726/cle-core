@@ -15,6 +15,7 @@ afterEach(() => {
   style?.remove();
   document.documentElement.removeAttribute("data-pinkie-tray");
   document.documentElement.removeAttribute("data-pinkie-night");
+  document.documentElement.removeAttribute("data-laolao-mode");
 });
 
 it.each([
@@ -86,5 +87,77 @@ it.each([
     await userEvent.keyboard("{Escape}");
     expect(opened()).toBe(false);
     expect(document.activeElement).toBe(anchor);
+  },
+);
+
+it.each(["chat", "metre"])(
+  "keeps %s side-by-side tray focus through the retained relay",
+  async (mode) => {
+    await page.viewport(820, 540);
+    document.documentElement.dataset.laolaoMode = mode;
+    style = document.createElement("style");
+    style.textContent = css;
+    document.head.append(style);
+    fixture = document.createElement("section");
+    fixture.innerHTML = `
+    <div class="agent-chat__input">
+      <textarea aria-label="输入"></textarea>
+      <div class="agent-chat__composer-actions">
+        <button class="pinkie-sbs-toggle" aria-pressed="false">并排答</button>
+      </div>
+    </div>
+    <button data-tray-after>其他控件</button>`;
+    document.body.append(fixture);
+    const target = window as unknown as Record<string, unknown>;
+    const input = fixture.querySelector(".agent-chat__input")!;
+    const composer = fixture.querySelector("textarea")!;
+    const toggle = fixture.querySelector<HTMLButtonElement>(".pinkie-sbs-toggle")!;
+    let clicks = 0;
+    const legacyTray = () =>
+      Reflect.get(target, "__pinkieComposerTray") as
+        | { forwards?: (node: HTMLElement) => boolean; rows?: TrayController["rows"] }
+        | undefined;
+    toggle.addEventListener("click", async () => {
+      clicks++;
+      // Same synchronous capture as the retained side-by-side injection, before awaiting.
+      const focusComposer = !legacyTray()?.forwards?.(toggle);
+      await Promise.resolve();
+      toggle.setAttribute("aria-pressed", String(toggle.getAttribute("aria-pressed") !== "true"));
+      if (focusComposer) {
+        composer.focus();
+      }
+    });
+    tray = installComposerTray(target);
+    tray?.mount();
+    const anchor = fixture.querySelector<HTMLButtonElement>(".pinkie-tray-btn")!;
+    await page.elementLocator(anchor).click();
+    const row = () =>
+      document.querySelector<HTMLButtonElement>(
+        '.pinkie-tray__row[data-key="sidebyside"] .pinkie-tray__item',
+      )!;
+    await page.elementLocator(row()).click();
+    for (const expected of [true, false, true]) {
+      await expect.poll(() => row()?.getAttribute("aria-checked")).toBe(String(expected));
+      expect(anchor.getAttribute("aria-expanded")).toBe("true");
+      expect(document.activeElement).toBe(row());
+      expect(legacyTray()?.forwards?.(toggle)).toBe(false);
+      expect(legacyTray()?.rows?.(input)).toContainEqual({
+        key: "sidebyside",
+        kind: "switch",
+        on: expected,
+      });
+      if (expected === false || clicks === 1) {
+        await userEvent.keyboard("{Enter}");
+      }
+    }
+    expect(clicks).toBe(3);
+    await userEvent.keyboard("{Escape}");
+    expect(anchor.getAttribute("aria-expanded")).toBe("false");
+    expect(document.activeElement).toBe(anchor);
+    // Direct original action still focuses the composer: the relay flag is not sticky.
+    toggle.click();
+    await expect.poll(() => document.activeElement).toBe(composer);
+    expect(clicks).toBe(4);
+    document.documentElement.removeAttribute("data-laolao-mode");
   },
 );

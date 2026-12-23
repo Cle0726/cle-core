@@ -201,5 +201,26 @@ it.each([320, 390, 820].flatMap((width) => [false, true].map((dark) => ({ width,
     await expect.poll(() => Boolean(sidebar.querySelector("[data-k6-cleanup-dialog]"))).toBe(false);
     await expect.element(trigger).toHaveFocus();
     expect(remove).not.toHaveBeenCalled();
+
+    // The retained Workbench's reference folder may use its own read-only validator.
+    const referenceRequest = vi.fn(async (_method: string, _params?: unknown) => ({
+      path: "/synthetic/reference-canonical",
+    }));
+    const listBridge = host.PinkieSessionList as {
+      chooseFolder(path: string, validator: typeof referenceRequest): Promise<unknown>;
+    };
+    const chosen = listBridge.chooseFolder("/initial", referenceRequest);
+    const pathInput = page.getByRole("textbox", { name: "项目文件夹完整路径" });
+    await expect.element(pathInput).toHaveValue("/initial");
+    await pathInput.fill(" /synthetic/reference ");
+    await page.getByRole("button", { name: "使用这个文件夹" }).click();
+    expect(await chosen).toEqual({
+      path: "/synthetic/reference-canonical",
+      name: "reference-canonical",
+    });
+    expect(referenceRequest).toHaveBeenCalledExactlyOnceWith("pinkie.project.validate", {
+      path: "/synthetic/reference",
+    });
+    expect(request.mock.calls.some(([method]) => method === "pinkie.project.validate")).toBe(false);
   },
 );

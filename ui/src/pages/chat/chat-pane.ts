@@ -1106,11 +1106,25 @@ class ChatPane extends LitElement {
       },
       onAnswer: (text) => {
         const state = this.state;
-        if (!state || state !== pageState) {
+        if (
+          !this.isConnected ||
+          !state ||
+          state !== pageState ||
+          this.askUserCard?.sessionKey !== state.sessionKey
+        ) {
           return;
         }
-        state.handleChatDraftChange(text);
-        void state.handleSendChat();
+        // A card answer is an explicit message, not the user's unsent composer.
+        // The override path never clears the draft or sends its attachments.
+        // Avoid a delayed draft restore, which could overwrite newly typed text.
+        const sessionKey = state.sessionKey;
+        void state.handleSendChat(text, { restoreDraft: true }).catch((error: unknown) => {
+          if (this.state === state && state.sessionKey === sessionKey && this.isConnected) {
+            state.lastError = error instanceof Error ? error.message : String(error);
+            state.chatError = state.lastError;
+            state.requestUpdate?.();
+          }
+        });
       },
       onError: () => {
         // No composer: keep the card open so the user can retry or dismiss.
@@ -2149,9 +2163,24 @@ class ChatPane extends LitElement {
         ? html`<laolao-ask-card
             .view=${askCard}
             .handlers=${{
-              onPick: (labels: string[], other?: string) =>
-                this.askUserController?.submit(labels, other),
-              onLater: () => this.askUserController?.close("dismiss"),
+              onPick: (labels: string[], other?: string) => {
+                if (
+                  this.askUserCard === askCard &&
+                  this.state === state &&
+                  askCard.sessionKey === state.sessionKey
+                ) {
+                  this.askUserController?.submit(labels, other);
+                }
+              },
+              onLater: () => {
+                if (
+                  this.askUserCard === askCard &&
+                  this.state === state &&
+                  askCard.sessionKey === state.sessionKey
+                ) {
+                  this.askUserController?.close("dismiss");
+                }
+              },
             }}
           ></laolao-ask-card>`
         : nothing}

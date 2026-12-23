@@ -322,8 +322,10 @@ class AppSidebar extends LitElement {
     this.disposeSidebarToast = installSidebarToast();
     this.disposeManagedList = attachManagedList({
       invalidate: this.onManagedSessionsChange,
-      chooseFolder: (path) =>
-        this.nativeManagedMode() ? this.projects().pickFolder(path) : Promise.resolve(null),
+      chooseFolder: (path, request) =>
+        this.nativeManagedMode()
+          ? this.projects().pickFolder(path, request)
+          : Promise.resolve(null),
       viewChildren: (key) => this.viewManagedChildren(key),
       beginRename: (key) => {
         if (!this.nativeManagedMode()) {

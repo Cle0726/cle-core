@@ -35,6 +35,28 @@ describe("native managed list live bridge", () => {
     bridge.invalidate();
     expect(active.invalidate).toHaveBeenCalledTimes(1);
   });
+  it("forwards a caller-specific folder validator without changing it or the source receiver", async () => {
+    const target: Record<string, unknown> = {};
+    const bridge = offerManagedListBridge(target) as {
+      chooseFolder(
+        path: string,
+        request: (method: string, params?: unknown) => Promise<unknown>,
+      ): Promise<unknown>;
+    };
+    const request = vi.fn(async () => ({ path: "/reference" }));
+    const active = source();
+    const verify = vi.fn(async function (this: typeof active) {
+      expect(this).toBe(active);
+      return { path: "/fixture" };
+    });
+    active.chooseFolder = verify;
+    const dispose = attachManagedList(active, target);
+    await expect(bridge.chooseFolder("/initial", request)).resolves.toEqual({ path: "/fixture" });
+    expect(verify).toHaveBeenCalledExactlyOnceWith("/initial", request);
+    dispose();
+    await expect(bridge.chooseFolder("/initial", request)).resolves.toBeNull();
+    expect(verify).toHaveBeenCalledTimes(1);
+  });
   it("lets a late legacy assignment win; a previously installed pure fallback is not legacy", () => {
     const target: Record<string, unknown> = {};
     const bridge = offerManagedListBridge(target) as ReturnType<typeof source>;

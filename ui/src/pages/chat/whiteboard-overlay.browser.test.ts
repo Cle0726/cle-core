@@ -1,0 +1,92 @@
+import { expect, it } from "vitest";
+import { createWhiteboardController } from "./whiteboard-controller.ts";
+import whiteboardCss from "../../styles/chat/whiteboard.css?raw";
+
+it.each([
+  [1440, "day"],
+  [1024, "day"],
+  [820, "day"],
+  [1440, "night"],
+  [1024, "night"],
+  [820, "night"],
+] as const)("places the actual whiteboard below native controls at %spx (%s)", (width, theme) => {
+  const frame = document.createElement("iframe");
+  frame.style.cssText = `width:${width}px;height:900px;border:0;display:block`;
+  document.body.append(frame);
+  const doc = frame.contentDocument!;
+  const win = frame.contentWindow!;
+  doc.documentElement.toggleAttribute("data-pinkie-night", theme === "night");
+  const style = doc.createElement("style");
+  style.textContent = whiteboardCss;
+  doc.head.append(style);
+  const topbar = doc.createElement("div");
+  topbar.className = "topbar";
+  topbar.style.cssText = "position:fixed;top:0;left:0;right:0;height:44px";
+  const drag = doc.createElement("div");
+  drag.id = "pinkie-native-drag-strip";
+  drag.style.cssText = "position:fixed;top:0;left:50px;width:200px;height:34px";
+  const controls = doc.createElement("div");
+  controls.id = "pinkie-native-window-controls";
+  controls.style.cssText = "position:fixed;top:4px;right:12px;width:190px;height:36px";
+  const closed = doc.createElement("div");
+  closed.id = "fixture-prior-inert";
+  closed.inert = true;
+  doc.body.append(topbar, drag, controls, closed);
+  const pane = doc.createElement("openclaw-chat-pane") as HTMLElement & {
+    state: { sessionKey: string };
+  };
+  pane.state = { sessionKey: "agent:thinking:overlay-browser" };
+  doc.body.append(pane);
+  const board = createWhiteboardController({
+    win: win as unknown as Window & Record<string, unknown>,
+    doc,
+    request: async () => ({ ok: true, items: [] }),
+  });
+  try {
+    board.open();
+    const dialog = doc.querySelector<HTMLElement>(".pk-whiteboard")!;
+    const scrim = doc.querySelector<HTMLElement>(".pk-whiteboard__scrim")!;
+    expect(board.isOpen()).toBe(true);
+    expect(dialog.getBoundingClientRect().top).toBe(52);
+    expect(dialog.getAttribute("aria-modal")).toBe("true");
+    expect(scrim.hidden).toBe(false);
+    const alpha = Number(
+      win.getComputedStyle(scrim).backgroundColor.split(",").at(-1)?.slice(0, -1),
+    );
+    if (theme === "night") {
+      expect(alpha).toBeGreaterThanOrEqual(0.6);
+    } else {
+      expect(alpha).toBe(0.48);
+    }
+    expect(topbar.inert).toBe(true);
+    expect(controls.inert).toBe(false);
+    expect(drag.inert).toBe(false);
+    const top = dialog.style.top;
+    dialog.style.removeProperty("top");
+    expect(dialog.getBoundingClientRect().top).toBeLessThan(topbar.getBoundingClientRect().bottom);
+    dialog.style.top = top;
+
+    controls.style.height = "53.5px";
+    win.dispatchEvent(new Event("resize"));
+    expect(dialog.getBoundingClientRect().top).toBe(66);
+    // Ignore zero-height and below-header candidates, and reset to CSS when none remain.
+    topbar.style.top = "80px";
+    controls.style.display = "none";
+    drag.style.display = "none";
+    win.dispatchEvent(new Event("resize"));
+    expect(dialog.style.top).toBe("");
+
+    board.close();
+    expect(topbar.inert).toBe(false);
+    expect(closed.inert).toBe(true);
+    expect(scrim.hidden).toBe(true);
+    controls.style.display = "";
+    win.dispatchEvent(new Event("resize"));
+    expect(dialog.style.top).toBe("");
+    board.open();
+    expect(dialog.getBoundingClientRect().top).toBe(66);
+  } finally {
+    board.dispose();
+    frame.remove();
+  }
+});

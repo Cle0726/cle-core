@@ -467,6 +467,7 @@ export interface TrayController {
   mount: () => void;
   close: (restoreFocus?: boolean) => void;
   rows: (input: Element) => Array<{ key: string } & TrayRowState>;
+  forwards: (node: HTMLElement) => boolean;
   dispose: () => void;
 }
 
@@ -501,6 +502,7 @@ export const createComposerTrayController = (adapters: TrayAdapters = {}): TrayC
   let anchor: HTMLButtonElement | null = null;
   let timer = 0;
   let signature = "";
+  let forwarded: HTMLElement | null = null;
   let domReadyHandler: (() => void) | null = null;
 
   function close(restoreFocus = false): void {
@@ -608,11 +610,22 @@ export const createComposerTrayController = (adapters: TrayAdapters = {}): TrayC
             doc,
             entry,
             ctx,
-            () => {
+            (event) => {
               if (entry.row.closes) {
                 close();
+                entry.node.click();
+                return;
               }
-              entry.node.click();
+              // Keep the live row focused across the async consumer's repaint,
+              // and expose the same scoped forwarding contract as the legacy tray.
+              (event.currentTarget as HTMLElement).focus({ preventScroll: true });
+              const previous = forwarded;
+              forwarded = entry.node;
+              try {
+                entry.node.click();
+              } finally {
+                forwarded = previous;
+              }
             },
             entry.row.more
               ? () => {
@@ -806,5 +819,5 @@ export const createComposerTrayController = (adapters: TrayAdapters = {}): TrayC
     }
   }
 
-  return { mount, close, rows: rowsFor, dispose };
+  return { mount, close, rows: rowsFor, forwards: (node) => forwarded === node, dispose };
 };

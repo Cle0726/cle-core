@@ -40,6 +40,7 @@ export interface SidebarProjectContext {
   host?: FolderHost;
   document?: Document;
 }
+export type FolderValidationRequest = SidebarProjectContext["request"];
 type PendingFolder = {
   resolve: (result: PickedFolder | null) => void;
   timer: ReturnType<typeof setTimeout>;
@@ -88,15 +89,23 @@ export function createSidebarProjectController(ctx: SidebarProjectContext) {
   const active = (mode = ctx.getMode()) =>
     !disposed && !legacyOwnsProjects() && (ctx.isNativeOwner?.() ?? true) && ctx.getMode() === mode;
   const getBridge = () => host.webkit?.messageHandlers?.laolaoProjectFolder;
-  const validate = async (path: string) => {
-    const value = text(record(await ctx.request("pinkie.project.validate", { path })).path);
+  const validate = async (path: string, request?: FolderValidationRequest) => {
+    // The retained Workbench supplies its own reference-folder validator. Keep the
+    // default request's receiver and call custom validators exactly as the legacy picker did.
+    const result = request
+      ? await request("pinkie.project.validate", { path })
+      : await ctx.request("pinkie.project.validate", { path });
+    const value = text(record(result).path);
     if (!value) {
       throw new Error("文件夹路径无效");
     }
     return value;
   };
 
-  function chooseBrowser(path: string): Promise<PickedFolder | null> {
+  function chooseBrowser(
+    path: string,
+    request?: FolderValidationRequest,
+  ): Promise<PickedFolder | null> {
     if (!doc || cancelDialog) {
       return Promise.resolve(null);
     }
@@ -159,7 +168,7 @@ export function createSidebarProjectController(ctx: SidebarProjectContext) {
         }
         ok.disabled = true;
         try {
-          const validated = await validate(input.value.trim());
+          const validated = await validate(input.value.trim(), request);
           finish({ path: validated, name: folderName(validated) });
         } catch (cause) {
           if (!finished) {
@@ -186,13 +195,16 @@ export function createSidebarProjectController(ctx: SidebarProjectContext) {
       input.focus();
     });
   }
-  async function chooseFolder(path: string): Promise<PickedFolder | null> {
+  async function chooseFolder(
+    path: string,
+    request?: FolderValidationRequest,
+  ): Promise<PickedFolder | null> {
     if (!active()) {
       return null;
     }
     const bridge = getBridge();
     if (!bridge) {
-      return chooseBrowser(path);
+      return chooseBrowser(path, request);
     }
     if (host[FOLDER_RESULT_KEY] && host[FOLDER_RESULT_KEY] !== callback) {
       return null;
@@ -620,7 +632,8 @@ export function createSidebarProjectController(ctx: SidebarProjectContext) {
     assignSession,
     createSession,
     adoptPlacements,
-    pickFolder: (path = "") => (active() ? chooseFolder(path) : Promise.resolve(null)),
+    pickFolder: (path = "", request?: FolderValidationRequest) =>
+      active() ? chooseFolder(path, request) : Promise.resolve(null),
     revealFolder,
     dispose,
     legacyOwnsProjects,
