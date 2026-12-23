@@ -65,6 +65,7 @@ class PinkieLiveScreenTest {
     runTest {
       val live = PinkieLiveScreen { method, params, _ -> """{"rev":2,"available":true,"control":{"mine":${method.endsWith("control") && params.contains("take")},"name":"Pixel","since":1}}""" }
       live.takeOver()
-      assertEquals(true, live.state.value.control?.mine)
+      val control = live.state.value.control
+      assertEquals(true, control?.mine)
     }
 }

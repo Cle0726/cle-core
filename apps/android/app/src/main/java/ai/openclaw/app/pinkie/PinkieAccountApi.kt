@@ -1,5 +1,6 @@
 package ai.openclaw.app.pinkie
 
+import ai.openclaw.app.BuildConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -64,7 +65,7 @@ data class PinkieEvent(
 
 /** Account service (sign-in, credits) and link service (devices, reminders), which share one host. */
 class PinkieAccountApi(
-  baseUrl: String = DEFAULT_BASE_URL,
+  baseUrl: String = BuildConfig.PINKIE_BASE_URL,
   private val client: OkHttpClient =
     OkHttpClient
       .Builder()
@@ -73,7 +74,6 @@ class PinkieAccountApi(
       .build(),
 ) {
   companion object {
-    const val DEFAULT_BASE_URL = "https://api.cle0726.cv"
     private const val QUOTA_PER_POINT = 5_000L
   }
 
@@ -81,6 +81,7 @@ class PinkieAccountApi(
   private val json = Json { ignoreUnknownKeys = true }
 
   val host: String = base.host
+  val port: Int = base.port
 
   private data class Reply(
     val status: Int,
@@ -231,4 +232,3 @@ class PinkieAccountApi(
 internal fun JsonObject?.text(key: String): String? = (this?.get(key) as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotEmpty() }
 
 internal fun JsonObject?.flag(key: String): Boolean? = (this?.get(key) as? JsonPrimitive)?.booleanOrNull
-
