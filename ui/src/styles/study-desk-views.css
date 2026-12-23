@@ -4074,3 +4074,15 @@ html[data-pinkie-study-desk="chat"] [data-pinkie-lesson-space] {
     font-size: 18px;
   }
 }
+
+/* The drill sheet is loaded after the desk's base reduced-motion guard. */
+#pinkie-study-desk[data-reduced="true"] :is(.pk-enter, .pk-fade, .pk-shake, .pk-press) {
+  animation: none;
+  transition: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  #pinkie-study-desk :is(.pk-enter, .pk-fade, .pk-shake, .pk-press) {
+    animation: none;
+    transition: none;
+  }
+}

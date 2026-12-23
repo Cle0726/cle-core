@@ -158,6 +158,9 @@ html:is([data-pinkie-night], [data-theme-mode="dark"]) :is(.pld-root, .pld-guide
 }
 /* Host buttons carry .pinkie-il-button; outrank its base, :hover, pressed and coarse-pointer rules. */
 .pinkie-il-button.pld-bit {
+  font:
+    600 15px ui-monospace,
+    monospace;
   min-height: 32px;
 }
 .pinkie-il-button.pld-bit[aria-pressed="true"],
@@ -309,6 +312,18 @@ html:is([data-pinkie-night], [data-theme-mode="dark"]) :is(.pld-root, .pld-guide
   font-size: 15px;
   margin: 0 0 8px;
   line-height: 1.5;
+}
+/* Preserve the learning transcript's heading scale after the legacy skin retires.
+   The later inline sheet's generic h3 rule otherwise inherits the 13px body font. */
+html[data-laolao-mode="learning"]
+  .chat-group
+  .chat-text
+  .pinkie-il-body
+  :is(.pld-guide-copy, .pld-size-section, .pld-memory)
+  h3 {
+  font-size: 16.5px;
+  line-height: 1.5;
+  font-weight: 650;
 }
 .pld-guide-copy p,
 .pinkie-il-body .pld-guide-copy p,

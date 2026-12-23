@@ -788,10 +788,128 @@ html:is([data-theme-mode="dark"], [data-theme="dark"]) .laolao-learning-packs__t
   background: rgba(151, 45, 85, 0.94);
 }
 
-html[data-theme-mode="dark"] .laolao-learning-stage__confidence[aria-pressed="true"] {
+/* The live fallback stage inherits the legacy night palette without relying on injected skin. */
+html:is([data-theme-mode="dark"], [data-theme="dark"]) .laolao-learning-stage {
+  background:
+    radial-gradient(circle at 91% 12%, rgba(255, 127, 179, 0.14) 0 8%, transparent 28%),
+    linear-gradient(
+      136deg,
+      rgba(42, 32, 50, 0.96),
+      rgba(36, 28, 46, 0.94) 62%,
+      rgba(34, 30, 52, 0.94)
+    );
+  border-color: rgba(255, 255, 255, 0.09);
+  box-shadow:
+    0 15px 44px rgba(0, 0, 0, 0.4),
+    inset 0 1px rgba(255, 255, 255, 0.05);
+  --learning-ink: #ece2f2;
+  --learning-paper: rgba(36, 28, 44, 0.94);
+  --learning-pink-deep: #ff9cc6;
+  color: var(--learning-ink);
+}
+html:is([data-theme-mode="dark"], [data-theme="dark"]) .laolao-learning-stage.is-resolved {
+  background:
+    radial-gradient(circle at 88% 18%, rgba(255, 220, 140, 0.12), transparent 25%),
+    linear-gradient(136deg, rgba(42, 32, 50, 0.96), rgba(34, 30, 52, 0.94));
+}
+html:is([data-theme-mode="dark"], [data-theme="dark"]) .laolao-learning-stage::before {
+  border-color: rgba(255, 127, 179, 0.06);
+}
+html:is([data-theme-mode="dark"], [data-theme="dark"]) .laolao-learning-stage::after {
+  background: rgba(255, 255, 255, 0.6);
+  box-shadow:
+    17px 18px 0 2px rgba(255, 160, 210, 0.3),
+    -19px 29px 0 1px rgba(255, 255, 255, 0.4);
+}
+html:is([data-theme-mode="dark"], [data-theme="dark"]) .laolao-learning-stage__eyebrow {
+  color: #ff9cc6;
+}
+html:is([data-theme-mode="dark"], [data-theme="dark"]) .laolao-learning-stage__question {
+  color: #f7eefb;
+}
+html:is([data-theme-mode="dark"], [data-theme="dark"])
+  :is(
+    .laolao-learning-stage__lead,
+    .laolao-learning-result__feedback,
+    .laolao-learning-result__explanation,
+    .laolao-learning-stage__status,
+    .laolao-learning-stage__hint
+  ) {
+  color: #c3b4cc;
+}
+html:is([data-theme-mode="dark"], [data-theme="dark"]) .laolao-learning-stage__hint summary {
+  color: #ff9cc6;
+}
+html:is([data-theme-mode="dark"], [data-theme="dark"]) .laolao-learning-option {
+  background: rgba(255, 255, 255, 0.05);
+  border-color: rgba(255, 255, 255, 0.1);
+}
+html:is([data-theme-mode="dark"], [data-theme="dark"])
+  .laolao-learning-option:is(.is-selected, [aria-pressed="true"], [aria-checked="true"]) {
+  background: rgba(255, 127, 179, 0.14);
+  border-color: rgba(255, 127, 179, 0.5);
+}
+html:is([data-theme-mode="dark"], [data-theme="dark"]) .laolao-learning-option__badge {
+  color: #ffb3d3;
+  background: rgba(255, 127, 179, 0.16);
+}
+html:is([data-theme-mode="dark"], [data-theme="dark"]) .laolao-learning-option__text {
+  color: #e4d9ea;
+}
+html:is([data-theme-mode="dark"], [data-theme="dark"]) .laolao-learning-stage__answer {
+  color: #f1e8f5;
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(255, 255, 255, 0.12);
+}
+html:is([data-theme-mode="dark"], [data-theme="dark"])
+  .laolao-learning-stage
+  .laolao-learning-button,
+html:is([data-theme-mode="dark"], [data-theme="dark"]) .laolao-learning-notebook-button {
+  color: #e6d9e0;
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(255, 255, 255, 0.12);
+}
+html:is([data-theme-mode="dark"], [data-theme="dark"])
+  .laolao-learning-stage
+  .laolao-learning-button:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+html:is([data-theme-mode="dark"], [data-theme="dark"])
+  .laolao-learning-stage
+  .laolao-learning-button--primary {
+  color: #2a0f1d;
+  background: #ff9cc6;
+  border-color: transparent;
+}
+html:is([data-theme-mode="dark"], [data-theme="dark"]) .laolao-learning-result {
+  color: #d6c6e6;
+  background: rgba(180, 160, 240, 0.12);
+}
+html:is([data-theme-mode="dark"], [data-theme="dark"]) .laolao-learning-result.is-correct {
+  color: #8fe0c0;
+  background: rgba(80, 200, 150, 0.14);
+}
+html:is([data-theme-mode="dark"], [data-theme="dark"]) .laolao-learning-result.is-incorrect {
+  color: #ffa3c0;
+  background: rgba(255, 110, 150, 0.14);
+}
+html:is([data-theme-mode="dark"], [data-theme="dark"])
+  :is(
+    .laolao-learning-selection-save:not(.laolao-learning-selection-vocab),
+    .laolao-learning-toast:not([data-error="1"])
+  ) {
+  color: #f3e8ee;
+  background: rgba(46, 35, 52, 0.97);
+  border-color: rgba(255, 255, 255, 0.1);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+}
+
+html[data-theme-mode="dark"] .laolao-learning-stage__confidence[aria-pressed="true"],
+html[data-theme="dark"] .laolao-learning-stage__confidence[aria-pressed="true"] {
   color: #ffb9d9;
 }
-html[data-theme-mode="dark"] .laolao-learning-selection-save.laolao-learning-selection-vocab {
+html:is([data-theme-mode="dark"], [data-theme="dark"])
+  .laolao-learning-selection-save.laolao-learning-selection-vocab {
   border-color: transparent;
   color: #17131b;
   background: #f0679f;

@@ -6,6 +6,7 @@ import explore from "./learning-explore.css?inline";
 import inline from "./learning-inline.css?inline";
 import library from "./learning-library.css?inline";
 import practice from "./learning-practice.css?inline";
+import stage from "./learning-stage.css?inline";
 import skin from "./skin-theme.css?inline";
 import desk from "./study-desk-core.css?inline";
 import views from "./study-desk-views.css?inline";
@@ -17,15 +18,26 @@ afterEach(() => {
   style?.remove();
   fixture?.remove();
   document.documentElement.removeAttribute("data-laolao-mode");
+  document.documentElement.removeAttribute("data-theme-mode");
+  document.documentElement.removeAttribute("data-theme");
 });
 
 function setup(width: number) {
   document.documentElement.setAttribute("data-laolao-mode", "learning");
   style = document.createElement("style");
   // Learning devices precedes inline/explore in the native boot registry.
-  style.textContent = [base, skin, desk, library, devices, practice, inline, explore, views].join(
-    "\n",
-  );
+  style.textContent = [
+    base,
+    skin,
+    desk,
+    library,
+    devices,
+    practice,
+    inline,
+    explore,
+    views,
+    stage,
+  ].join("\n");
   document.head.append(style);
   fixture = document.createElement("div");
   fixture.style.cssText = `width:${width}px;max-width:100%;`;
@@ -116,3 +128,94 @@ it("preserves the global reduced-motion fallback while the desk disables motion 
     expect(durations(outside, pseudo)).toEqual([0.00001, 0.00001]);
   }
 });
+
+it.each([820, 1366])(
+  "keeps the real learning guide/device type hierarchy at %dpx",
+  async (width) => {
+    await page.viewport(width, 800);
+    setup(width);
+    // skin-theme is staged, not imported by the current native registry.
+    style!.textContent = style!.textContent!.replace(skin, "");
+    const root = fixture!.querySelector(".pld-root")!;
+    root.insertAdjacentHTML(
+      "beforeend",
+      '<button class="pinkie-il-button pld-bit" aria-pressed="true">1</button>',
+    );
+    fixture!.querySelector(".pld-guide-copy")!.insertAdjacentHTML("afterbegin", "<h3>说明</h3>");
+    expect(computed(".pld-guide-copy h3").fontSize).toBe("16.5px");
+    expect(computed(".pld-guide-copy h3").lineHeight).toBe("24.75px");
+    expect(computed(".pld-bit").fontSize).toBe("15px");
+    expect(computed(".pld-bit").fontFamily).toContain("monospace");
+  },
+);
+
+it("honors reduced motion on the actual ink page and drill press selectors", async () => {
+  await page.viewport(820, 800);
+  setup(820);
+  const studyDesk = fixture!.querySelector("#pinkie-study-desk")!;
+  studyDesk.classList.add("pk-ink");
+  studyDesk.insertAdjacentHTML(
+    "beforeend",
+    '<div class="view in"><div class="flashcard flipped"></div><button class="pk-press">1</button></div>',
+  );
+  const actual = style!.textContent!;
+  style!.textContent = actual.replaceAll("(prefers-reduced-motion: reduce)", "not all");
+  expect(computed(".view.in").animationName).toBe("pk-page");
+  expect(computed(".flashcard.flipped").animationName).toBe("pk-page");
+  expect(computed(".pk-press").animationName).toBe("pk-drill-press");
+  studyDesk.setAttribute("data-reduced", "true");
+  for (const selector of [".view.in", ".flashcard.flipped", ".pk-press"]) {
+    expect(computed(selector).animationName).toBe("none");
+    expect(computed(selector).transitionProperty).toBe("none");
+  }
+  studyDesk.removeAttribute("data-reduced");
+  style!.textContent = actual.replaceAll("(prefers-reduced-motion: reduce)", "all");
+  for (const selector of [".view.in", ".flashcard.flipped", ".pk-press"]) {
+    expect(computed(selector).animationName).toBe("none");
+    expect(computed(selector).transitionProperty).toBe("none");
+  }
+});
+
+it.each(["data-theme-mode", "data-theme"])(
+  "keeps the live fallback stage night palette with %s alone",
+  async (attr) => {
+    await page.viewport(820, 800);
+    setup(820);
+    fixture!.insertAdjacentHTML(
+      "beforeend",
+      '<div class="laolao-learning-stage"><div class="laolao-learning-stage__body"><h3 class="laolao-learning-stage__question">问题</h3><div class="laolao-learning-option is-selected"><span class="laolao-learning-option__text">选项</span></div><button class="laolao-learning-button laolao-learning-button--primary">确认</button><div class="laolao-learning-result is-correct">正确</div></div></div>',
+    );
+    // Disable transitions only for instant computed-style sampling; style contents stay intact.
+    style!.textContent = style!.textContent!.replaceAll(
+      "(prefers-reduced-motion: no-preference)",
+      "not all",
+    );
+    expect(computed(".laolao-learning-stage").color).toBe("rgb(63, 49, 89)");
+    document.documentElement.setAttribute(attr, "dark");
+    expect(computed(".laolao-learning-stage").color).toBe("rgb(236, 226, 242)");
+    expect(computed(".laolao-learning-stage").backgroundImage).toContain("rgba(42, 32, 50, 0.96)");
+    expect(computed(".laolao-learning-stage__question").color).toBe("rgb(247, 238, 251)");
+    expect(computed(".laolao-learning-option__text").color).toBe("rgb(228, 217, 234)");
+    expect(computed(".laolao-learning-button--primary").backgroundColor).toBe("rgb(255, 156, 198)");
+    expect(computed(".laolao-learning-result.is-correct").color).toBe("rgb(143, 224, 192)");
+  },
+);
+
+it.each(["day", "night"])(
+  "keeps the bookshelf remove button's existing %s paper ink",
+  async (theme) => {
+    await page.viewport(820, 800);
+    setup(820);
+    const wrapper = fixture!.querySelector("#pinkie-study-desk")!;
+    wrapper.classList.add("pk-ink");
+    wrapper.setAttribute("data-theme", theme);
+    wrapper.insertAdjacentHTML(
+      "beforeend",
+      '<div class="pinkie-library"><article class="pinkie-library__card"><div class="pinkie-library__cover"></div><div>synthetic title</div><button class="pinkie-library__remove">×</button></article></div>',
+    );
+    const remove = computed(".pinkie-library__remove");
+    expect(remove.fontSize).toBe("17px");
+    expect(remove.padding).toBe("0px");
+    expect(remove.color).toBe(theme === "night" ? "rgb(142, 130, 148)" : "rgb(114, 101, 119)");
+  },
+);
