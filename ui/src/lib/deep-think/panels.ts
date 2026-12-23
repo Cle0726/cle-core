@@ -190,15 +190,25 @@ export function createProgressPanels(options: Options) {
     statusNode.classList.toggle("is-active", view.isActive);
     statusNode.classList.toggle("is-expanded", statusExpanded);
     statusNode.hidden = false;
+    const existingRoleKeys = Array.from(
+      statusNode.querySelectorAll<HTMLElement>(".laolao-deep-think-status__role"),
+      (row) => row.dataset.role ?? "",
+    );
     render(
-      statusView(status, view, statusExpanded, () => {
-        if (!owns()) {
-          return;
-        }
-        statusExpanded = !statusExpanded;
-        paintStatus();
-        position();
-      }),
+      statusView(
+        status,
+        view,
+        statusExpanded,
+        () => {
+          if (!owns()) {
+            return;
+          }
+          statusExpanded = !statusExpanded;
+          paintStatus();
+          position();
+        },
+        existingRoleKeys,
+      ),
       statusNode,
     );
   }

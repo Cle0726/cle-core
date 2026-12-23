@@ -1,4 +1,4 @@
-// Install before boot/420's inert fallback, without taking over the legacy
+// Share one live bridge with boot/420, without taking over the legacy
 // object. The existing global is a compatibility boundary, not a new namespace.
 import {
   buildTree,
@@ -45,7 +45,7 @@ export function offerManagedListBridge(target: Target = globalThis as unknown as
   };
   slots.set(bridge, slot);
   // Legacy code may assign the existing global when it loads afterwards.
-  target[KEY] = bridge;
+  target[KEY] = Object.freeze(bridge);
   return bridge;
 }
 
@@ -54,8 +54,7 @@ export function isForeignManagedList(target: Target): boolean {
   if (!existing || typeof existing !== "object") {
     return Boolean(existing);
   }
-  // Recognize the older frozen boot/420 pure adapter too, if it installed first.
-  return !slots.has(existing) && (existing as { buildTree?: unknown }).buildTree !== buildTree;
+  return !slots.has(existing);
 }
 
 export function attachManagedList(

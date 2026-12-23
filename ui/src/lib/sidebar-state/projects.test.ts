@@ -1,6 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 import type { SkinMode } from "../skin/skin-catalog.ts";
-import { createSidebarProjectController, FOLDER_RESULT_KEY } from "./projects.ts";
+import {
+  createSidebarProjectController,
+  FOLDER_RESULT_KEY,
+  prepareProjectSend,
+  readProjectSendScope,
+} from "./projects.ts";
 import { emptySidebarState, type SidebarProjectState } from "./state.ts";
 
 function fixture() {
@@ -236,5 +241,72 @@ describe("native sidebar projects", () => {
     );
     expect(f.state.projects.work).toEqual([key]);
     expect(await f.controller.createSession("work", "learning")).toBeNull();
+  });
+});
+
+describe("native project send scope", () => {
+  it("does not bind unrelated RPCs or take over an installed legacy sidebar", () => {
+    const storage = { getItem: vi.fn(() => null), setItem: vi.fn() };
+    expect(readProjectSendScope("chat.history", { key: "agent:main:fixture" }, storage)).toBeNull();
+    expect(
+      readProjectSendScope("chat.send", { key: "agent:main:fixture" }, storage, {
+        __laolaoSidebar: { sessionMenu: () => {} },
+      }),
+    ).toBeNull();
+    expect(storage.getItem).not.toHaveBeenCalled();
+  });
+  it("retains the confirmed immutable root after a local group is removed", async () => {
+    const doc = document.implementation.createHTMLDocument("fixture");
+    const pane = doc.createElement("openclaw-chat-pane") as HTMLElement & {
+      sessionKey: string;
+      active: boolean;
+    };
+    pane.sessionKey = "agent:main:fixture";
+    pane.active = true;
+    pane.innerHTML = '<div class="agent-chat__input"></div>';
+    doc.body.append(pane);
+    const scope = readProjectSendScope(
+      "chat.send",
+      { key: pane.sessionKey },
+      { getItem: () => null, setItem: () => {} },
+      {},
+      doc,
+      true,
+    )!;
+    const rpc = vi.fn(async () => ({ binding: { root: "/synthetic/folder" } }));
+    await prepareProjectSend(scope, rpc, () => {}, doc);
+    expect(rpc).toHaveBeenCalledExactlyOnceWith("pinkie.project.bind", {
+      key: pane.sessionKey,
+      path: null,
+      name: "",
+    });
+    expect(pane.querySelector("#laolao-project-scope")?.textContent).toBe(
+      "当前项目 · /synthetic/folder",
+    );
+    expect(pane.querySelector("#laolao-project-scope")?.getAttribute("data-bound")).toBe("true");
+  });
+  it("ignores a late non-project folder error if the source scope is no longer current", async () => {
+    const doc = document.implementation.createHTMLDocument("fixture");
+    const pane = doc.createElement("openclaw-chat-pane") as HTMLElement & {
+      sessionKey: string;
+      active: boolean;
+    };
+    pane.sessionKey = "agent:learning:fixture";
+    pane.active = true;
+    pane.innerHTML = '<div class="agent-chat__input"></div>';
+    doc.body.append(pane);
+    await expect(
+      prepareProjectSend(
+        { key: pane.sessionKey, mode: "learning", name: "test", path: "/synthetic/old" },
+        async () => {
+          throw new Error("目录无法解析");
+        },
+        () => {
+          throw new Error("项目范围已变更");
+        },
+        doc,
+      ),
+    ).rejects.toThrow("项目范围已变更");
+    expect(pane.querySelector("#laolao-project-scope")).toBeNull();
   });
 });

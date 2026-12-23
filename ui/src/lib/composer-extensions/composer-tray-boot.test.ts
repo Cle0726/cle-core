@@ -38,6 +38,44 @@ afterEach(() => {
   document.documentElement.removeAttribute("data-pinkie-tray");
 });
 
+function keyboardFixture() {
+  const { actions } = composer();
+  const before = document.createElement("button");
+  const after = document.createElement("button");
+  document.body.prepend(before);
+  document.body.append(after);
+  for (const className of [
+    "pinkie-chip--web",
+    "laolao-research-btn",
+    "laolao-web-gpt-collab",
+    "chat-open-split-view",
+  ]) {
+    const button = document.createElement("button");
+    button.className = className;
+    if (className === "laolao-research-btn") {
+      button.disabled = true;
+    }
+    actions.append(button);
+  }
+  tray = installComposerTray(window as unknown as Record<string, unknown>);
+  tray?.mount();
+  const anchor = trayButtons(actions)[0]!;
+  anchor.focus();
+  // Pointer opening retains focus on the trigger.
+  anchor.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
+  const menu = document.querySelector<HTMLElement>(".pinkie-tray")!;
+  const item = (key: string) =>
+    menu.querySelector<HTMLButtonElement>(`[data-key="${key}"] .pinkie-tray__item`)!;
+  const more = menu.querySelector<HTMLButtonElement>(".pinkie-tray__more")!;
+  return { anchor, before, after, menu, item, more };
+}
+
+function press(target: EventTarget, key: string, options: KeyboardEventInit = {}) {
+  const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...options });
+  target.dispatchEvent(event);
+  return event;
+}
+
 describe("installComposerTray", () => {
   it("stays inert while the legacy injection owns __pinkieComposerTray", () => {
     const { actions } = composer();
@@ -77,6 +115,53 @@ describe("installComposerTray", () => {
     trayButtons(actions).forEach((button) => button.remove());
     vi.advanceTimersByTime(3000);
     expect(trayButtons(actions)).toHaveLength(0);
+  });
+
+  it("moves ArrowUp from the pointer-open trigger to the last enabled row, and wraps", () => {
+    const { anchor, item } = keyboardFixture();
+    expect(document.activeElement).toBe(anchor);
+    expect(press(anchor, "ArrowUp").defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(item("split"));
+    press(item("split"), "ArrowDown");
+    expect(document.activeElement).toBe(item("web"));
+    press(item("web"), "ArrowDown");
+    expect(document.activeElement).toBe(item("webgpt"));
+  });
+
+  it("moves from the management button using its containing row", () => {
+    const { more, item } = keyboardFixture();
+    more.focus();
+    press(more, "ArrowDown");
+    expect(document.activeElement).toBe(item("split"));
+    more.focus();
+    press(more, "ArrowUp");
+    expect(document.activeElement).toBe(item("web"));
+  });
+
+  it.each([false, true])(
+    "closes at the Tab boundary without consuming the key (reverse=%s)",
+    (shiftKey) => {
+      const { anchor, menu, item } = keyboardFixture();
+      const edge = item(shiftKey ? "web" : "split");
+      edge.focus();
+      expect(press(edge, "Tab", { shiftKey }).defaultPrevented).toBe(false);
+      expect(menu.isConnected).toBe(false);
+      expect(anchor.getAttribute("aria-expanded")).toBe("false");
+      expect(document.activeElement).toBe(anchor);
+    },
+  );
+
+  it("closes on external focus without stealing it; interior Tab and IME keys leave the menu open", () => {
+    const { anchor, after, menu, item } = keyboardFixture();
+    item("web").focus();
+    expect(press(item("web"), "Tab").defaultPrevented).toBe(false);
+    expect(menu.isConnected).toBe(true);
+    expect(press(item("web"), "Escape", { isComposing: true }).defaultPrevented).toBe(false);
+    expect(menu.isConnected).toBe(true);
+    after.focus();
+    expect(menu.isConnected).toBe(false);
+    expect(document.activeElement).toBe(after);
+    expect(anchor.getAttribute("aria-expanded")).toBe("false");
   });
 
   it("collects the native research switch and split view, skipping switches not on the page", () => {
