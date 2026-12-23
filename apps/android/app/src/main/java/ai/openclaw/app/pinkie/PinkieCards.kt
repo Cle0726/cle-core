@@ -6,10 +6,12 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
-/** Something Pinkie wants a yes for before doing it, or wants the user to know. Lives on the computer. */
+/** Something Pinkie wants a yes for before doing it, wants to ask, or wants the user to know. Lives on the computer. */
 @Serializable
 data class PinkieCard(
   val id: String,
@@ -21,6 +23,9 @@ data class PinkieCard(
   val editable: Boolean = false,
   /** Label of the agree button, e.g. "发送". */
   val action: String = "",
+  /** Choices of a question; the user may also write an answer of their own. */
+  val options: List<Option> = emptyList(),
+  val multiSelect: Boolean = false,
   val session: String = "",
   val at: Long = 0,
   val state: String = "waiting",
@@ -31,8 +36,15 @@ data class PinkieCard(
     val value: String,
   )
 
+  @Serializable
+  data class Option(
+    val label: String,
+    val description: String = "",
+  )
+
   val isWaiting: Boolean get() = state == "waiting"
   val isNotice: Boolean get() = kind == "notice"
+  val isQuestion: Boolean get() = kind == "ask"
 }
 
 /** [request] sends an operator RPC to the connected computer and returns its JSON payload. */
@@ -68,11 +80,19 @@ class PinkieCards(
 
   suspend fun seen(card: PinkieCard) = decide(card, "seen")
 
+  /** Answers a question with the labels picked, the user's own words, or both. */
+  suspend fun answer(
+    card: PinkieCard,
+    picks: List<String>,
+    note: String = "",
+  ) = decide(card, "answer", note = note, picks = picks)
+
   private suspend fun decide(
     card: PinkieCard,
     decision: String,
     body: String? = null,
     note: String = "",
+    picks: List<String>? = null,
   ) {
     call(
       "pinkie.cards.decide",
@@ -81,6 +101,7 @@ class PinkieCards(
         put("decision", decision)
         body?.let { put("body", it) }
         if (note.isNotBlank()) put("note", note)
+        picks?.let { labels -> put("picks", JsonArray(labels.map(::JsonPrimitive))) }
       }.toString(),
     )
     _waiting.value = _waiting.value.filter { it.id != card.id }
