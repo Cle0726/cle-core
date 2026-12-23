@@ -100,7 +100,7 @@ export function watchTree(
   }
   return {
     disconnect: () => observer.disconnect(),
-    reconnect: (nextTarget, nextOptions) => observer.watch(nextTarget, nextOptions ?? options),
+    reconnect: (nextTarget, nextOptions) => observer.watch(nextTarget, nextOptions || options),
     takeRecords: () => observer.takeRecords(),
   };
 }

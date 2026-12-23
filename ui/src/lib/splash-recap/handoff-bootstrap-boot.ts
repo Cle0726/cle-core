@@ -26,7 +26,8 @@ export interface HandoffBootstrapResult {
 const FALLBACK_MOTION: ProgressMotion = {
   progress(fill, percentage, progressbar, value) {
     const clamped = Math.max(0, Math.min(100, Math.round(value)));
-    fill.style.width = `${clamped}%`;
+    // The full-width fill is scaled from its left edge, just like PinkieMotion.
+    fill.style.transform = `scaleX(${clamped / 100})`;
     percentage.textContent = `${clamped}%`;
     progressbar?.setAttribute("aria-valuenow", String(clamped));
   },

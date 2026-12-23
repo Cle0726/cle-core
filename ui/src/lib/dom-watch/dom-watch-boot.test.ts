@@ -101,6 +101,35 @@ describe("installDomWatch", () => {
     expect(foreign.Pinkie).toBe("legacy");
   });
 
+  it.each([undefined, null, false, 0, ""])(
+    "takes over the falsey legacy placeholder %s",
+    (slot) => {
+      const pinkie: Record<string, unknown> = { domWatch: slot, other: 1 };
+      const target = { Pinkie: pinkie };
+      expect(installDomWatch(target)).toBe(true);
+      expect(target.Pinkie).toBe(pinkie);
+      expect(pinkie.domWatch).toBe(DOM_WATCH_API);
+      expect(pinkie.other).toBe(1);
+    },
+  );
+
+  it.each([undefined, null, false, 0, ""])(
+    "creates the namespace from the falsey legacy value %s",
+    (namespace) => {
+      const target: Record<string, unknown> = { Pinkie: namespace };
+      expect(installDomWatch(target)).toBe(true);
+      expect((target.Pinkie as { domWatch: unknown }).domWatch).toBe(DOM_WATCH_API);
+    },
+  );
+
+  it("preserves an inherited truthy DOM-watch owner like the legacy boot", () => {
+    const foreign = { watch() {} };
+    const pinkie = Object.create({ domWatch: foreign }) as Record<string, unknown>;
+    expect(installDomWatch({ Pinkie: pinkie })).toBe(false);
+    expect(pinkie.domWatch).toBe(foreign);
+    expect(Object.hasOwn(pinkie, "domWatch")).toBe(false);
+  });
+
   it("is idempotent across repeated boots", () => {
     const target: Record<string, unknown> = {};
     expect(installDomWatch(target)).toBe(true);

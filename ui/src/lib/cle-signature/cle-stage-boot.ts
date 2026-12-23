@@ -10,12 +10,12 @@
  * injection runs first; when `__cleStage` or `Pinkie.cleStage` is already owned,
  * stays 100% inert.
  */
+import { TOOL_LABELS } from "../../pages/chat/phrases.ts";
 import { CLE_MARK_SVG, CLE_MARK_SVG_DATA_URI } from "./mark-svg.ts";
 import { CLE_SIGNATURE } from "./signature-geometry.ts";
 import { createCleSpaceFactory, type ThreeLoader, type ThreeNamespace } from "./space.ts";
 import {
   createCleStageController,
-  type CleChatMessageLike,
   type CleQuietController,
   type CleStageController,
   type CleToolKindRefineFn,
@@ -36,13 +36,6 @@ export type CleStageTarget = Record<string, unknown> & {
 export interface StartCleStageOptions {
   loadThree?: ThreeLoader;
   eagerLoadSpace?: boolean;
-}
-
-interface SidebarStateLike {
-  state?: {
-    sessionKey?: string;
-    chatMessages?: readonly CleChatMessageLike[] | null;
-  };
 }
 
 interface MotionBridgeLike {
@@ -87,7 +80,7 @@ export function startCleStage(
   if (!doc?.documentElement) {
     return null;
   }
-  if (Reflect.get(target, "__cleStage")) {
+  if (Reflect.get(target, "__cleStage") || Reflect.get(target, "__laolaoCleStage")) {
     return null;
   }
   const pinkieIn = asObject(target.Pinkie);
@@ -97,14 +90,6 @@ export function startCleStage(
 
   const win = target as unknown as Window;
   const quiet = Reflect.get(target, "__pinkieQuiet") as CleQuietController | undefined;
-  const toolKindRefine = Reflect.get(target, "__laolaoToolKindRefine") as
-    | CleToolKindRefiner
-    | CleToolKindRefineFn
-    | undefined;
-  const toolLabels = Reflect.get(target, "__laolaoToolLabels") as
-    | Readonly<Record<string, string>>
-    | undefined;
-
   const spaceLoader = createCleSpaceFactory(options.loadThree ?? defaultThreeLoader(target));
 
   const controller = createCleStageController({
@@ -118,8 +103,14 @@ export function startCleStage(
       }
     })(),
     signature: CLE_SIGNATURE,
-    toolKindRefine: toolKindRefine ?? null,
-    toolLabels: toolLabels ?? null,
+    getToolKindRefine: () =>
+      Reflect.get(target, "__pinkieToolKind") as
+        | CleToolKindRefiner
+        | CleToolKindRefineFn
+        | undefined,
+    getToolLabels: () =>
+      (Reflect.get(target, "__pinkieToolLabels") as Readonly<Record<string, string>> | undefined) ??
+      TOOL_LABELS,
     toolImageTraces: () =>
       (Reflect.get(target, "__laolaoToolImageTraces") as
         | Readonly<Record<string, CleToolTrace>>
@@ -140,14 +131,6 @@ export function startCleStage(
     },
     quietController: quiet ?? null,
     spaceLoader,
-    getSessionKey: () => {
-      const sidebar = Reflect.get(target, "__laolaoSidebar") as SidebarStateLike | undefined;
-      return sidebar?.state?.sessionKey || "";
-    },
-    getChatMessages: () => {
-      const sidebar = Reflect.get(target, "__laolaoSidebar") as SidebarStateLike | undefined;
-      return sidebar?.state?.chatMessages ?? null;
-    },
     isMetreMode: () => doc.documentElement.getAttribute("data-laolao-mode") === "metre",
     eagerLoadSpace: options.eagerLoadSpace ?? false,
   });
@@ -164,6 +147,8 @@ export function startCleStage(
     },
     args: controller.args,
   };
+  // The original module checks this marker before attaching its listeners.
+  Reflect.set(target, "__laolaoCleStage", true);
   Reflect.set(target, "__cleStage", legacyFacade);
 
   const pinkie = pinkieIn ?? {};

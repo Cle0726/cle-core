@@ -72,18 +72,16 @@ export function installDomWatch(
   target: Record<string, unknown> = globalThis as Record<string, unknown>,
 ): boolean {
   const existingPinkie = target.Pinkie;
-  if (
-    existingPinkie !== null &&
-    existingPinkie !== undefined &&
-    typeof existingPinkie !== "object"
-  ) {
+  if (existingPinkie && typeof existingPinkie !== "object") {
     return false;
   }
   const pinkie: Record<string, unknown> =
-    existingPinkie !== null && existingPinkie !== undefined
+    existingPinkie && typeof existingPinkie === "object"
       ? (existingPinkie as Record<string, unknown>)
       : {};
-  if (Object.hasOwn(pinkie, "domWatch")) {
+  // The legacy first-owner check is a truthiness check, including inherited
+  // values. Falsey placeholders are not an installed owner.
+  if (pinkie.domWatch) {
     return false;
   }
   if (pinkie !== existingPinkie) {

@@ -62,15 +62,13 @@ afterEach(() => {
 it.each(["sidebar-footer-actions", "sidebar-footer-bar"])(
   "focuses the first enabled item on keyboard open and returns on Escape in %s",
   (host) => {
-    const { controller, trigger, menu, open } = setup(host);
+    const { trigger, menu, open } = setup(host);
     const [disabled, first] = open();
     expect(disabled?.disabled).toBe(true);
     expect(menu.querySelector('[role="separator"]')).not.toBeNull();
     expect(document.activeElement).toBe(first);
-    expect(key("Escape")).toBe(false);
+    expect(key("Escape")).toBe(true);
     expect(document.activeElement).toBe(trigger);
-    // The separate classic-shell-boot document listener owns closing.
-    controller.closeFooterMenu();
     expect(menu.hidden).toBe(true);
     expect(trigger.getAttribute("aria-expanded")).toBe("false");
     const reopened = open();
@@ -78,6 +76,22 @@ it.each(["sidebar-footer-actions", "sidebar-footer-bar"])(
     expect(document.activeElement).toBe(reopened[1]);
   },
 );
+
+it("opens the footer menu on trigger arrows, and Tab restores focus before closing", () => {
+  const { trigger, menu } = setup();
+  trigger.focus();
+  expect(key("ArrowUp")).toBe(true);
+  const rows = [...menu.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:enabled')];
+  expect(menu.hidden).toBe(false);
+  expect(document.activeElement).toBe(rows.at(-1));
+  expect(key("Tab")).toBe(false);
+  expect(menu.hidden).toBe(true);
+  expect(document.activeElement).toBe(trigger);
+  expect(key("ArrowDown")).toBe(true);
+  expect(document.activeElement).toBe(menu.querySelector('[role="menuitem"]:enabled'));
+  expect(key("Escape", { isComposing: true })).toBe(false);
+  expect(menu.hidden).toBe(false);
+});
 
 it("wraps within available rows, skipping separators, disabled and hidden items", () => {
   const { open } = setup();
@@ -114,11 +128,10 @@ it("does not move focus for pointer opens, external opens or ordinary closes", (
   expect(document.activeElement).toBe(outside);
 });
 
-it("leaves tab, unrelated, modified, composing and already handled keys alone", () => {
+it("leaves unrelated, modified, composing and already handled keys alone", () => {
   const { open } = setup();
   const [, first] = open();
   first!.focus();
-  expect(key("Tab")).toBe(false);
   expect(key("ArrowRight")).toBe(false);
   expect(key("End", { ctrlKey: true })).toBe(false);
   expect(key("ArrowDown", { isComposing: true })).toBe(false);

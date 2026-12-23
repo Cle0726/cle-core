@@ -64,15 +64,42 @@ describe("mermaid rendering", () => {
   it("initializes only for the current theme", async () => {
     const h = harness();
     await h.controller.renderMermaid("graph TD;A-->B");
-    expect(h.initialize).not.toHaveBeenCalled(); // no theme yet
+    const dayOptions = h.initialize.mock.calls[0]?.[0] as Record<string, unknown> | undefined;
+    expect(dayOptions?.securityLevel).toBe("strict");
+    expect((dayOptions?.themeVariables as Record<string, unknown>)?.darkMode).toBe(false);
+    await h.controller.renderMermaid("graph TD;A-->C");
+    expect(h.initialize).toHaveBeenCalledTimes(1);
 
     h.controller.setTheme("night");
     await h.controller.renderMermaid("graph TD;A-->B");
-    expect(h.initialize).toHaveBeenCalledTimes(1);
-    const options = h.initialize.mock.calls[0][0] as Record<string, unknown>;
+    expect(h.initialize).toHaveBeenCalledTimes(2);
+    const options = h.initialize.mock.calls[1][0] as Record<string, unknown>;
     expect(options.securityLevel).toBe("strict");
     const vars = options.themeVariables as Record<string, unknown>;
     expect(vars.darkMode).toBe(true);
+  });
+
+  it("never emits an older-theme diagram when the theme changes during an asynchronous parse", async () => {
+    const h = harness();
+    h.controller.setTheme("day");
+    let release: (() => void) | undefined;
+    h.parse.mockImplementationOnce(
+      () =>
+        new Promise<boolean>((resolve) => {
+          release = () => resolve(true);
+        }),
+    );
+    const drawing = h.controller.renderMermaid("graph TD;A-->B");
+    await vi.waitFor(() => expect(release).toBeTypeOf("function"));
+    h.controller.setTheme("night");
+    release?.();
+    await drawing;
+    expect(h.initialize).toHaveBeenCalledTimes(2);
+    expect((h.initialize.mock.calls[1][0].themeVariables as Record<string, unknown>).darkMode).toBe(
+      true,
+    );
+    expect(h.onMermaidSvg).toHaveBeenCalledTimes(1);
+    expect(h.render).toHaveBeenCalledTimes(1);
   });
 
   it("reports a parse failure without emitting an svg", async () => {
@@ -120,6 +147,19 @@ describe("math rendering", () => {
     expect(blockOptions.displayMode).toBe(true);
     expect(inlineOptions.trust).toBe(false);
     expect(h.onMathRendered).toHaveBeenCalledTimes(2);
+  });
+
+  it("uses textContent for an unmarked legacy formula and accepts the real DOM class list", async () => {
+    const h = harness();
+    const node = document.createElement("div");
+    node.className = "pk-math pk-math--display";
+    node.textContent = "x^2";
+    await h.controller.renderMath([node]);
+    expect(h.katexRender).toHaveBeenCalledWith(
+      "x^2",
+      node,
+      expect.objectContaining({ displayMode: true, trust: false }),
+    );
   });
 
   it("skips already-rendered nodes", async () => {
