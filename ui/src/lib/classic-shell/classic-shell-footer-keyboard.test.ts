@@ -158,16 +158,38 @@ it("keeps focus on the trigger when all rows are disabled", () => {
   expect(document.activeElement).toBe(trigger);
 });
 
-it("does not send Escape focus to a replacement trigger that did not open the menu", () => {
-  const { trigger, controller, open } = setup();
+it("keeps the open menu and restores Escape focus when the shell redraws its trigger", () => {
+  const { trigger, controller, menu, open } = setup();
   const [, first] = open();
   first!.focus();
   trigger.remove();
   controller.ensureFooterMenu("chat");
   const replacement = document.querySelector<HTMLButtonElement>(".laolao-footer-more")!;
+  expect(replacement).not.toBe(trigger);
+  expect(menu.hidden).toBe(false);
+  expect(replacement.getAttribute("aria-expanded")).toBe("true");
+  expect(document.activeElement).toBe(first);
+  expect(key("Escape")).toBe(true);
+  expect(menu.hidden).toBe(true);
   expect(replacement.getAttribute("aria-expanded")).toBe("false");
-  key("Escape");
-  expect(document.activeElement).not.toBe(replacement);
+  expect(document.activeElement).toBe(replacement);
+});
+
+it("preserves Metre keyboard toggle focus and does not intercept its navigation keys", () => {
+  const { controller, trigger, menu, open, outside } = setup();
+  controller.ensureFooterMenu("metre");
+  trigger.focus();
+  expect(key("ArrowDown")).toBe(false);
+  expect(menu.hidden).toBe(true);
+  open();
+  expect(document.activeElement).toBe(trigger);
+  expect(key("ArrowDown")).toBe(false);
+  expect(key("Tab")).toBe(false);
+  expect(menu.hidden).toBe(false);
+  outside.focus();
+  controller.closeFooterMenu();
+  expect(document.activeElement).toBe(outside);
+  expect(menu.hidden).toBe(true);
 });
 
 it("ignores a retained menu after the shell has created a new one", () => {
