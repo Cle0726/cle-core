@@ -149,12 +149,14 @@ export interface CollabConnectionState {
 export interface WebGptCollabState {
   connection: CollabConnectionState | null;
   connectionBusy: boolean;
+  connectionRevision: number;
   pendingBrowserControls: Map<string, PendingBrowserControl>;
 }
 
 export const createWebGptCollabState = (): WebGptCollabState => ({
   connection: null,
   connectionBusy: false,
+  connectionRevision: 0,
   pendingBrowserControls: new Map(),
 });
 
@@ -162,8 +164,10 @@ export const createWebGptCollabState = (): WebGptCollabState => ({
 
 export const resolveSessionKey = (env: CollabEnv): string => {
   const routed = new URLSearchParams(env.location.search).get("session") ?? "";
-  if (SESSION_KEY_PATTERN.test(routed)) {
-    return routed;
+  if (routed) {
+    // An explicit unsupported session (e.g. Metre) must not inherit a stale
+    // active sidebar session's opt-in.
+    return SESSION_KEY_PATTERN.test(routed) ? routed : "";
   }
   const active = env.domQuery.querySelector("[data-session-key].sidebar-recent-session--active");
   const key = active?.dataset.sessionKey ?? "";
@@ -341,6 +345,11 @@ export const loadConnection = async (
     return null;
   }
   const params = buildConnectionParams(env);
+  const revision = ++state.connectionRevision;
+  const current = () =>
+    revision === state.connectionRevision &&
+    resolveSessionKey(env) === key &&
+    resolveSelectedWorkspace(env) === params.workspace;
   state.connectionBusy = true;
   try {
     const result = (await gateway.request(
@@ -348,20 +357,22 @@ export const loadConnection = async (
       params,
       35_000,
     )) as CollabConnectionState;
-    if (resolveSessionKey(env) === key) {
+    if (current()) {
       state.connection = result;
     }
   } catch (error) {
-    if (resolveSessionKey(env) === key) {
+    if (current()) {
       state.connection = {
         ...state.connection,
         error: error instanceof Error ? error.message : "连接状态暂时不可用",
       };
     }
   } finally {
-    state.connectionBusy = false;
+    if (current()) {
+      state.connectionBusy = false;
+    }
   }
-  return resolveSessionKey(env) === key ? state.connection : null;
+  return current() ? state.connection : null;
 };
 
 // Sending a Chat message needs only the local project binding, never a
@@ -428,7 +439,7 @@ export const copyPairingCode = async (env: CollabEnv, value: string | undefined)
 // ---- Activity log (event list) -------------------------------------------------------------
 
 /** Stage of one collaboration activity-log entry. Matches the CSS `[data-stage]` selectors on `.laolao-web-gpt-event` and the toggle button's status dot, and the `appendActivity(stage, ...)` call shape from the source. */
-export type CollabActivityStage = "note" | "sent" | "received" | "failed";
+export type CollabActivityStage = "queued" | "note" | "sent" | "received" | "failed";
 
 /** One entry in the collaboration activity log, as appended via `activity.append` and read back via `activity.get`. */
 export interface CollabActivityEntry {
@@ -445,9 +456,10 @@ export interface CollabActivityPage {
   page: number;
   pageSize: number;
   total: number;
+  latestStage: CollabActivityStage | "";
 }
 
-const ACTIVITY_PAGE_SIZE = 20;
+const ACTIVITY_PAGE_SIZE = 1;
 
 /** Mutable activity-log view state held across calls. Created once per panel instance via `createWebGptActivityState`. */
 export interface WebGptActivityState {
@@ -455,6 +467,7 @@ export interface WebGptActivityState {
   data: CollabActivityPage | null;
   loading: boolean;
   error: string;
+  requestRevision: number;
 }
 
 export const createWebGptActivityState = (): WebGptActivityState => ({
@@ -462,6 +475,7 @@ export const createWebGptActivityState = (): WebGptActivityState => ({
   data: null,
   loading: false,
   error: "",
+  requestRevision: 0,
 });
 
 /** Records one activity-log entry. Logging failures are swallowed: they must never block the collaboration flow that triggered them (matches the source's best-effort `appendActivity`). */
@@ -476,7 +490,7 @@ export const appendActivity = async (
   if (!gateway || !sessionKey) {
     return;
   }
-  const entry: CollabActivityEntry = { stage, title, detail, sessionKey, at: Date.now() };
+  const entry = { stage, label: title, text: detail, sessionKey };
   try {
     await gateway.request(WEB_GPT_RPC_METHODS.activityAppend, entry, 12_000);
   } catch {
@@ -495,24 +509,64 @@ export const loadActivityPage = async (
   if (!gateway || !sessionKey) {
     return null;
   }
+  const revision = ++activity.requestRevision;
+  const isCurrent = () =>
+    revision === activity.requestRevision && resolveSessionKey(env) === sessionKey;
   activity.loading = true;
   activity.error = "";
   try {
     const result = (await gateway.request(
       WEB_GPT_RPC_METHODS.activityGet,
-      { sessionKey, page, pageSize: ACTIVITY_PAGE_SIZE },
-      20_000,
-    )) as CollabActivityPage;
-    if (resolveSessionKey(env) === sessionKey) {
-      activity.data = result;
-      activity.page = result.page ?? page;
+      { sessionKey, limit: ACTIVITY_PAGE_SIZE, offset: page },
+      8_000,
+    )) as {
+      sessionKey?: unknown;
+      events?: Array<{ stage?: unknown; label?: unknown; text?: unknown; at?: unknown }>;
+      totalEvents?: unknown;
+      latestStage?: unknown;
+    };
+    if (!isCurrent()) {
+      return null;
     }
+    if (result?.sessionKey !== sessionKey || !Array.isArray(result.events)) {
+      activity.data = null;
+      activity.error = "协作记录暂时不可用";
+      return null;
+    }
+    const stages = ["queued", "note", "sent", "received", "failed"] as const;
+    const validStage = (stage: unknown): stage is CollabActivityStage =>
+      stages.some((value) => value === stage);
+    const entries = result.events
+      .filter((entry) => entry && validStage(entry.stage))
+      .map(
+        (entry): CollabActivityEntry => ({
+          stage: entry.stage as CollabActivityStage,
+          title: typeof entry.label === "string" ? entry.label : "",
+          detail: typeof entry.text === "string" ? entry.text : "",
+          sessionKey,
+          at: Number(entry.at) || Date.now(),
+        }),
+      )
+      .toReversed();
+    const total = Math.max(entries.length, Number(result.totalEvents) || 0);
+    activity.page = Math.max(0, Math.min(total - 1, page));
+    activity.data = {
+      page: activity.page,
+      pageSize: ACTIVITY_PAGE_SIZE,
+      entries,
+      total,
+      latestStage: validStage(result.latestStage) ? result.latestStage : "",
+    };
   } catch (error) {
-    activity.error = error instanceof Error ? error.message : "活动记录加载失败";
+    if (isCurrent()) {
+      activity.error = error instanceof Error ? error.message : "活动记录加载失败";
+    }
   } finally {
-    activity.loading = false;
+    if (isCurrent()) {
+      activity.loading = false;
+    }
   }
-  return activity.data;
+  return isCurrent() ? activity.data : null;
 };
 
 export const canGoToPreviousActivityPage = (activity: WebGptActivityState): boolean =>
@@ -605,6 +659,8 @@ export const createWebGptPanel = (env: CollabEnv): WebGptPanelElements => {
   enableToggle.type = "button";
   enableToggle.className = "laolao-web-gpt-panel__toggle";
   enableToggle.setAttribute("aria-label", "开启或关闭这个会话的网页 GPT 协作");
+  enableToggle.setAttribute("role", "switch");
+  enableToggle.setAttribute("aria-checked", "false");
   const toggleKnob = env.dom.createElement("i");
   enableToggle.append(toggleKnob);
   const closeButton = env.dom.createElement("button");
@@ -620,9 +676,59 @@ export const createWebGptPanel = (env: CollabEnv): WebGptPanelElements => {
   const connectionSummary = env.dom.createElement("summary");
   const connectionSummarySpan = env.dom.createElement("span");
   connectionSummarySpan.textContent = "连接与配对";
-  connectionSummary.append(connectionSummarySpan);
+  const connectionState = env.dom.createElement("em");
+  connectionState.className = "laolao-web-gpt-connection__state";
+  connectionState.textContent = "尚未检查";
+  connectionSummary.append(connectionSummarySpan, connectionState);
   const connectionBody = env.dom.createElement("div");
   connectionBody.className = "laolao-web-gpt-connection__body";
+  const auto = env.dom.createElement("div");
+  auto.className = "laolao-web-gpt-connection__auto";
+  auto.hidden = true;
+  const autoLabel = env.dom.createElement("div");
+  const autoTitle = env.dom.createElement("strong");
+  autoTitle.textContent = "本项目新会话自动开启";
+  const autoHint = env.dom.createElement("span");
+  autoHint.textContent = "只继承开关；每个会话的网页对话仍独立";
+  autoLabel.append(autoTitle, autoHint);
+  const autoButton = env.dom.createElement("button");
+  autoButton.type = "button";
+  autoButton.disabled = true;
+  autoButton.dataset.action = "project-auto";
+  autoButton.setAttribute("role", "switch");
+  autoButton.setAttribute("aria-label", "本项目新会话自动开启网页 GPT 协作");
+  autoButton.setAttribute("aria-checked", "false");
+  autoButton.append(env.dom.createElement("i"));
+  auto.append(autoLabel, autoButton);
+  const fields = env.dom.createElement("dl");
+  for (const [key, label, placeholder] of [
+    ["workspace", "工作区", "未绑定用户项目"],
+    ["connector", "高级连接器（聊天无需）", "尚未配对"],
+    ["account", "ChatGPT 账号", "由右侧 ChatGPT 页面显示"],
+  ]) {
+    const row = env.dom.createElement("div");
+    const dt = env.dom.createElement("dt");
+    dt.textContent = label;
+    const dd = env.dom.createElement("dd");
+    dd.dataset.field = key;
+    dd.textContent = placeholder;
+    row.append(dt, dd);
+    fields.append(row);
+  }
+  const scopeNotice = env.dom.createElement("p");
+  scopeNotice.textContent =
+    "聊天模式会把当前绑定项目中相关文本文件的正文只读发送给 ChatGPT，并记录实际文件路径；无需连接器配对。图片和视频尚未接入这条聊天路径。";
+  const error = env.dom.createElement("p");
+  error.className = "laolao-web-gpt-connection__error";
+  error.hidden = true;
+  const actions = env.dom.createElement("div");
+  actions.className = "laolao-web-gpt-connection__actions";
+  const refresh = env.dom.createElement("button");
+  refresh.type = "button";
+  refresh.dataset.action = "refresh";
+  refresh.textContent = "检查连接";
+  actions.append(refresh);
+  connectionBody.append(auto, fields, scopeNotice, actions, error);
   connection.append(connectionSummary, connectionBody);
 
   const list = env.dom.createElement("div");
@@ -632,11 +738,13 @@ export const createWebGptPanel = (env: CollabEnv): WebGptPanelElements => {
   pager.className = "laolao-web-gpt-panel__pager";
   const pagerPrev = env.dom.createElement("button");
   pagerPrev.type = "button";
-  pagerPrev.textContent = "上一页";
+  pagerPrev.textContent = "较早";
+  pagerPrev.dataset.page = "older";
   const pagerLabel = env.dom.createElement("span");
   const pagerNext = env.dom.createElement("button");
   pagerNext.type = "button";
-  pagerNext.textContent = "下一页";
+  pagerNext.textContent = "较新";
+  pagerNext.dataset.page = "newer";
   pager.append(pagerPrev, pagerLabel, pagerNext);
 
   root.append(head, connection, list, pager);
@@ -655,6 +763,7 @@ export const createWebGptPanel = (env: CollabEnv): WebGptPanelElements => {
 };
 
 const STAGE_LABELS: Record<CollabActivityStage, string> = {
+  queued: "本轮请求已排队",
   note: "提示",
   sent: "发往网页 GPT",
   received: "网页 GPT 返回",
@@ -676,13 +785,38 @@ export const renderActivityEntry = (env: CollabEnv, entry: CollabActivityEntry):
   strong.textContent = entry.title || STAGE_LABELS[entry.stage];
   const preview = env.dom.createElement("span");
   preview.className = "laolao-web-gpt-event__preview";
-  preview.textContent = entry.detail;
+  const retired =
+    entry.stage === "sent" &&
+    /Codex with ChatGPT · workspace(?:-project|-thinking|-learning|-unrestricted)?/i.test(
+      entry.detail,
+    );
+  if (retired) {
+    details.dataset.retired = "true";
+    strong.textContent = "历史记录";
+  }
+  let compact = entry.detail.trim();
+  if (entry.stage === "sent") {
+    compact = /(?:^|\n)GOAL:\s*\n?([\s\S]*?)(?:\n\nINSTRUCTION:|$)/i.exec(compact)?.[1] || compact;
+  } else if (entry.stage === "received") {
+    compact = compact
+      .replace(/^\s*\[C2C\]\s*/i, "")
+      .replace(/^(?:STATE|TASK_ID|ITERATION)\s*:[^\n]*\n?/gim, "")
+      .replace(/^\s*PLAN\s*:\s*/i, "");
+  }
+  compact = compact.replace(/\s+/g, " ").trim();
+  preview.textContent = retired
+    ? "修复前记录，内部工作区连接现已停用"
+    : compact.length > 72
+      ? `${compact.slice(0, 72).trim()}…`
+      : compact || "没有内容摘要";
   const time = env.dom.createElement("time");
   time.textContent = formatActivityTime(entry.at);
   summary.append(strong, preview, time);
 
   const pre = env.dom.createElement("pre");
-  pre.textContent = entry.detail;
+  pre.textContent = retired
+    ? `【修复前历史记录】现在已经禁止读取碧琪记忆和内部工作区。\n\n${entry.detail}`
+    : entry.detail || "没有可显示的文字";
 
   details.append(summary, pre);
   return details;
@@ -716,8 +850,8 @@ export const renderActivityPage = (
   const total = data?.total ?? 0;
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
   elements.pagerLabel.textContent = `${page + 1} / ${totalPages}`;
-  elements.pagerPrev.disabled = !canGoToPreviousActivityPage(activity);
-  elements.pagerNext.disabled = !canGoToNextActivityPage(activity);
+  elements.pagerPrev.disabled = !canGoToNextActivityPage(activity);
+  elements.pagerNext.disabled = !canGoToPreviousActivityPage(activity);
 };
 
 // ---- Controller factory (mount/dispose lifecycle) --------------------------------------------
@@ -769,6 +903,8 @@ export const createWebGptCollab = (deps: WebGptCollabDeps): WebGptCollabControll
   let mounted = false;
   let panelOpen = false;
   let lastSessionKey = "";
+  let lastWorkspace = "";
+  let lastActivityLoad = 0;
   const unsubscribers: Array<() => void> = [];
   const on = <K extends keyof HTMLElementEventMap>(
     target: HTMLElement,
@@ -781,7 +917,7 @@ export const createWebGptCollab = (deps: WebGptCollabDeps): WebGptCollabControll
 
   const currentStage = (): CollabButtonStage => {
     const entries = activity.data?.entries ?? [];
-    return (entries[0]?.stage as CollabButtonStage) ?? "";
+    return activity.data?.latestStage || entries[0]?.stage || "";
   };
 
   const syncButton = (): void => {
@@ -800,6 +936,56 @@ export const createWebGptCollab = (deps: WebGptCollabDeps): WebGptCollabControll
           : connection?.started
             ? "已连接"
             : "未连接";
+    const workspace = resolveSelectedWorkspace(env).trim();
+    const stateEl = panel.root.querySelector(".laolao-web-gpt-connection__state");
+    if (stateEl) {
+      stateEl.textContent = busy
+        ? "正在检查…"
+        : connection?.error
+          ? "连接状态不可用"
+          : connection?.projectRequired
+            ? "未绑定项目 · 仅网页对话"
+            : "聊天模式可只读发送项目文本";
+    }
+    const field = (name: string, value: string): void => {
+      const node = panel.root.querySelector(`[data-field="${name}"]`);
+      if (node) {
+        node.textContent = value;
+      }
+    };
+    field(
+      "workspace",
+      connection?.projectRequired
+        ? "未绑定用户项目（内部记忆不会共享）"
+        : connection?.workspace || workspace || "未绑定用户项目",
+    );
+    field(
+      "connector",
+      connection?.projectRequired
+        ? "绑定项目后建立只读连接器"
+        : connection?.conversation?.connectorName ||
+            connection?.diagnostics?.chatgptRepair?.connectorName ||
+            connection?.bridge?.connectorName ||
+            connection?.started?.connectorName ||
+            "尚未配对",
+    );
+    field("account", connection?.accountIdentity || "由右侧 ChatGPT 页面显示");
+    const auto = panel.root.querySelector<HTMLElement>(".laolao-web-gpt-connection__auto");
+    if (auto) {
+      auto.hidden = !workspace || !resolveSessionKey(env);
+      const control = auto.querySelector("button");
+      control?.setAttribute("aria-checked", String(isProjectAutoEnabled(env)));
+      control?.classList.toggle("is-active", isProjectAutoEnabled(env));
+    }
+    const refresh = panel.root.querySelector<HTMLButtonElement>('[data-action="refresh"]');
+    if (refresh) {
+      refresh.disabled = busy || !resolveSessionKey(env);
+    }
+    const error = panel.root.querySelector<HTMLElement>(".laolao-web-gpt-connection__error");
+    if (error) {
+      error.hidden = !connection?.error;
+      error.textContent = connection?.error || "";
+    }
     panel.statusEl.dataset.tone = busy
       ? "waiting"
       : connection?.error
@@ -809,8 +995,9 @@ export const createWebGptCollab = (deps: WebGptCollabDeps): WebGptCollabControll
           : "";
   };
 
-  const refreshActivity = async (): Promise<void> => {
-    await loadActivityPage(activity, env, 0);
+  const refreshActivity = async (page = 0): Promise<void> => {
+    lastActivityLoad = Date.now();
+    await loadActivityPage(activity, env, page);
     renderActivityPage(env, panel, activity);
     syncButton();
   };
@@ -819,18 +1006,28 @@ export const createWebGptCollab = (deps: WebGptCollabDeps): WebGptCollabControll
     syncButton();
     renderConnectionStatus();
     panel.enableToggle.classList.toggle("is-active", isCollabEnabled(env));
+    panel.enableToggle.setAttribute("aria-checked", String(isCollabEnabled(env)));
   };
 
   /** Mirrors the source's composer-level session-change detection: re-renders when the routed/active session key changes, without any MutationObserver. */
   const syncSession = (): void => {
     const key = resolveSessionKey(env);
-    if (key === lastSessionKey) {
+    const workspace = resolveSelectedWorkspace(env).trim();
+    if (key === lastSessionKey && workspace === lastWorkspace) {
+      sync();
       return;
     }
     lastSessionKey = key;
+    lastWorkspace = workspace;
+    state.connectionRevision += 1;
     state.connection = null;
+    state.connectionBusy = false;
+    activity.requestRevision += 1;
     activity.data = null;
     activity.page = 0;
+    activity.error = "";
+    activity.loading = false;
+    renderActivityPage(env, panel, activity);
     sync();
     if (panelOpen) {
       void refreshActivity();
@@ -870,6 +1067,7 @@ export const createWebGptCollab = (deps: WebGptCollabDeps): WebGptCollabControll
     }
     mounted = true;
     lastSessionKey = resolveSessionKey(env);
+    lastWorkspace = resolveSelectedWorkspace(env).trim();
     attachButtonToComposer();
     deps.panelContainer().appendChild(panel.root);
 
@@ -897,16 +1095,24 @@ export const createWebGptCollab = (deps: WebGptCollabDeps): WebGptCollabControll
       toggleCollabEnabled(env);
       sync();
     });
+    const refresh = panel.root.querySelector<HTMLButtonElement>('[data-action="refresh"]');
+    if (refresh) {
+      on(refresh, "click", () => {
+        const pending = loadConnection(state, env);
+        renderConnectionStatus();
+        void pending.then(renderConnectionStatus);
+      });
+    }
     on(panel.pagerPrev, "click", () => {
-      if (canGoToPreviousActivityPage(activity)) {
-        void loadActivityPage(activity, env, activity.page - 1).then(() => {
+      if (canGoToNextActivityPage(activity)) {
+        void loadActivityPage(activity, env, activity.page + 1).then(() => {
           renderActivityPage(env, panel, activity);
         });
       }
     });
     on(panel.pagerNext, "click", () => {
-      if (canGoToNextActivityPage(activity)) {
-        void loadActivityPage(activity, env, activity.page + 1).then(() => {
+      if (canGoToPreviousActivityPage(activity)) {
+        void loadActivityPage(activity, env, activity.page - 1).then(() => {
           renderActivityPage(env, panel, activity);
         });
       }
@@ -915,6 +1121,9 @@ export const createWebGptCollab = (deps: WebGptCollabDeps): WebGptCollabControll
     const unsubscribeTick = scheduler.onTick(() => {
       attachButtonToComposer();
       syncSession();
+      if (panelOpen && !activity.loading && Date.now() - lastActivityLoad >= 1500) {
+        void refreshActivity(activity.page);
+      }
     });
     unsubscribers.push(unsubscribeTick);
 
@@ -925,6 +1134,8 @@ export const createWebGptCollab = (deps: WebGptCollabDeps): WebGptCollabControll
     for (const unsubscribe of unsubscribers.splice(0)) {
       unsubscribe();
     }
+    activity.requestRevision += 1;
+    state.connectionRevision += 1;
     button.root.remove();
     panel.root.remove();
     mounted = false;

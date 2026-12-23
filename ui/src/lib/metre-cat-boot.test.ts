@@ -64,6 +64,28 @@ describe("metre-cat-boot", () => {
     delete (window as unknown as Record<string, unknown>)[legacyKey];
   });
 
+  it("pauses on document visibility changes and wakes without duplicating the perch", () => {
+    const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(false);
+    const boot = startMetreCat(target());
+    try {
+      vi.advanceTimersByTime(10);
+      expect(document.querySelectorAll(".pk-metre-perch")).toHaveLength(1);
+      expect(vi.getTimerCount()).toBeGreaterThan(0);
+      hidden.mockReturnValue(true);
+      document.dispatchEvent(new Event("visibilitychange"));
+      expect(vi.getTimerCount()).toBe(0);
+      hidden.mockReturnValue(false);
+      document.dispatchEvent(new Event("visibilitychange"));
+      vi.advanceTimersByTime(10);
+      expect(document.querySelectorAll(".pk-metre-perch")).toHaveLength(1);
+      expect(vi.getTimerCount()).toBeGreaterThan(0);
+    } finally {
+      boot?.dispose();
+    }
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it("stays idle when run-view reports idle", () => {
     const boot = startMetreCat(target());
     vi.advanceTimersByTime(10);

@@ -330,6 +330,69 @@ describe("createDesensitizeController", () => {
     controller.closePopover();
   });
 
+  it("anchors the native popover above its trigger with the legacy viewport margins", () => {
+    const btn = document.createElement("button");
+    document.body.appendChild(btn);
+    vi.spyOn(btn, "getBoundingClientRect").mockReturnValue({
+      left: 350,
+      right: 380,
+      top: 500,
+      bottom: 528,
+      width: 30,
+      height: 28,
+      x: 350,
+      y: 500,
+      toJSON: () => ({}),
+    });
+    const controller = createDesensitizeController(buildDeps());
+    const pop = controller.openPopover(btn);
+    expect(pop.style.left).toBe(`${Math.max(8, Math.min(70, window.innerWidth - 318))}px`);
+    expect(pop.style.bottom).toBe(`${Math.max(8, window.innerHeight - 500 + 6)}px`);
+    controller.closePopover();
+  });
+
+  it("ignores the closed dialog's delayed result and leaves the new progress timer and draft alone", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    const pending: Array<(value: unknown) => void> = [];
+    const gwRequest = vi.fn(
+      () =>
+        new Promise((resolve) => {
+          pending.push(resolve);
+        }),
+    );
+    const deps = buildDeps({ gwRequest });
+    const controller = createDesensitizeController(deps);
+    const btn = document.createElement("button");
+    document.body.appendChild(btn);
+    const run = (text: string) => {
+      const pop = controller.openPopover(btn);
+      pop.querySelector<HTMLTextAreaElement>("#ds-src")!.value = text;
+      pop.querySelector<HTMLButtonElement>("#ds-run")!.click();
+      return pop;
+    };
+    try {
+      const first = run("测试一");
+      controller.closePopover();
+      const second = run("测试二");
+      expect(pending).toHaveLength(2);
+      pending[0]({ rewritten: "过期结果" });
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(first.isConnected).toBe(false);
+      expect(readDraft(deps.storage, DRAFT_TGT_KEY)).toBe("");
+      vi.advanceTimersByTime(300);
+      expect(second.querySelector("#ds-status")?.textContent).toBe("生成中 0.3s");
+      pending[1]({ rewritten: "本轮结果" });
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(second.querySelector<HTMLTextAreaElement>("#ds-tgt")?.value).toBe("本轮结果");
+      expect(readDraft(deps.storage, DRAFT_TGT_KEY)).toBe("本轮结果");
+    } finally {
+      controller.closePopover();
+      vi.useRealTimers();
+    }
+  });
+
   it("shows a friendly error message when the rewrite request fails", async () => {
     const gwRequest = vi.fn().mockRejectedValue(new Error("fetch failed"));
     const deps = buildDeps({ gwRequest });

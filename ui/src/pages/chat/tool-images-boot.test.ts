@@ -24,7 +24,7 @@ let events: EventTarget;
 
 const img = (name: string, extra: Record<string, unknown> = {}) => ({
   name,
-  url: `/pinkie-trace/${encodeURIComponent(name)}?key=k`,
+  url: `/pinkie-tool-image/session-id/${encodeURIComponent(name)}?key=k`,
   ...extra,
 });
 
@@ -258,6 +258,63 @@ describe("tool-images boot", () => {
     expect(strip("#r9")).toBeNull();
   });
 
+  it("does not paint an unbound split pane or accept untrusted image URLs", async () => {
+    document.body.innerHTML = `${row("r1", "c1")}<openclaw-chat-pane id="pending">${row("r9", "c1")}</openclaw-chat-pane>`;
+    reply = {
+      calls: {
+        c1: {
+          images: [
+            img("合成.png"),
+            img("wrong", { url: "/unexpected-resource?key=k" }),
+            img("external", { url: "https://invalid.test/pinkie-tool-image/session-id/x?key=k" }),
+            img("no-key", { url: "/pinkie-tool-image/session-id/x" }),
+          ],
+        },
+      },
+    };
+    boot = startToolImages(makeTarget());
+    await boot!.bridge.refresh();
+    expect(strip("#r1")?.querySelectorAll("img")).toHaveLength(1);
+    expect(strip("#r9")).toBeNull();
+  });
+
+  it("rejects old thumbnail activation immediately after a routed session changes", async () => {
+    const target = makeTarget();
+    reply = { calls: { c1: { images: [img("旧.png")] } } };
+    boot = startToolImages(target);
+    await boot!.bridge.refresh();
+    const thumb = strip("#r1")!.querySelector("img")!;
+    target.location!.search = "?session=s2";
+    expect(boot!.bridge.traces).toEqual({});
+    const click = new MouseEvent("click", { button: 0, cancelable: true });
+    Object.defineProperty(click, "target", { value: thumb });
+    events.dispatchEvent(click);
+    expect(opened).toEqual([]);
+    expect(document.querySelector(".pinkie-tool-thumbs")).toBeNull();
+  });
+
+  it("ignores a late list result after A to B to A session selection", async () => {
+    let finish!: (value: unknown) => void;
+    const target = makeTarget({
+      __laolaoSidebar: {
+        gwRequest: () =>
+          new Promise((resolve) => {
+            finish = resolve;
+          }),
+      },
+    });
+    boot = startToolImages(target);
+    const pending = boot!.bridge.refresh();
+    target.location!.search = "?session=s2";
+    events.dispatchEvent(new Event("pinkie:session-selected"));
+    target.location!.search = "?session=s1";
+    events.dispatchEvent(new Event("pinkie:session-selected"));
+    finish({ calls: { c1: { images: [img("迟到.png")] } } });
+    await pending;
+    expect(strip("#r1")).toBeNull();
+    expect(traceEvents).toEqual([]);
+  });
+
   it("opens a thumbnail in the image viewer before the row handles the click", async () => {
     reply = {
       calls: {
@@ -274,7 +331,7 @@ describe("tool-images boot", () => {
     const click = new MouseEvent("click", { button: 0, cancelable: true });
     Object.defineProperty(click, "target", { value: thumb });
     events.dispatchEvent(click);
-    expect(opened).toEqual([["/pinkie-trace/%E4%B8%80.png?key=k", "一.png"]]);
+    expect(opened).toEqual([["/pinkie-tool-image/session-id/%E4%B8%80.png?key=k", "一.png"]]);
     expect(click.defaultPrevented).toBe(true);
     expect(rowClicks).toBe(0);
 

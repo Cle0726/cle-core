@@ -198,6 +198,12 @@ export function createLiveVoiceController(deps: LiveVoiceDeps): LiveVoiceControl
   const scheduleSpeech = (group: Element, track: SpeechTrack): void => {
     window.clearTimeout(track.timer);
     track.timer = window.setTimeout(() => {
+      // A session switch can remove a tracked DOM group while its timer is
+      // pending. Never speak from a detached or different pane's reply.
+      if (!enabled() || !group.isConnected || !root.contains(group)) {
+        tracks.delete(group);
+        return;
+      }
       // The UI keeps a Stop button for the complete duration of a run. Wait
       // for that to disappear so a long response can be summarized before any
       // audio has started, rather than reading its first paragraph aloud.
@@ -221,7 +227,7 @@ export function createLiveVoiceController(deps: LiveVoiceDeps): LiveVoiceControl
   };
 
   const processGroup = (group: Element): void => {
-    if (!group.matches(ASSISTANT_GROUP_SELECTOR)) {
+    if (!root.contains(group) || !group.matches(ASSISTANT_GROUP_SELECTOR)) {
       return;
     }
     let track = tracks.get(group);
@@ -290,7 +296,16 @@ export function createLiveVoiceController(deps: LiveVoiceDeps): LiveVoiceControl
   };
 
   const onDictationDraft = (): void => {
-    dictationDraftReady = true;
+    if (!enabled()) {
+      return;
+    }
+    // The Mac bridge marks its textarea before broadcasting this window-wide
+    // event. In split chat, only that pane may consume the voice draft. Keep
+    // the old event-only fallback for a page with a single composer.
+    const input = root.querySelector<HTMLTextAreaElement>(TEXTAREA_SELECTOR);
+    dictationDraftReady =
+      input?.dataset[VOICE_DRAFT_DATASET_KEY] === "1" ||
+      Boolean(input && document.querySelectorAll(TEXTAREA_SELECTOR).length === 1);
   };
 
   const onComposerInput = (event: Event): void => {

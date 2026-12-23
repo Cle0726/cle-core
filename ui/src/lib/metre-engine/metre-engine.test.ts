@@ -256,6 +256,7 @@ describe("metre-engine menu", () => {
     menu.paintComposerChip();
     const chip = document.querySelector<HTMLButtonElement>(".pk-eng-chip");
     expect(chip?.previousElementSibling?.classList.contains("pinkie-baton")).toBe(true);
+    chip?.focus();
     await menu.open(chip as HTMLElement);
     const esc = new KeyboardEvent("keydown", { key: "Escape", cancelable: true });
     window.dispatchEvent(esc);

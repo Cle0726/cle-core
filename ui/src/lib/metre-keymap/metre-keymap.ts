@@ -62,6 +62,15 @@ function inside(target: EventTarget | null, selector: string): boolean {
   );
 }
 
+// Shadow DOM retargets a keyboard event to the custom element host. Keep
+// keystrokes inside nested typing fields/workbench editors with their owner.
+function withinEvent(event: KeyboardEvent, selector: string): boolean {
+  return (
+    inside(event.target, selector) ||
+    Boolean(event.composedPath?.().some((node) => inside(node, selector)))
+  );
+}
+
 /**
  * Explicit-DI factory for the legacy `ns.metreKeymap` IIFE. Module load has no
  * side effects; callers must call `attach()` to wire up listeners.
@@ -94,8 +103,8 @@ export function createMetreKeymap(deps: MetreKeymapDeps): MetreKeymapApi {
       return false;
     }
     if (
-      inside(event.target, TYPING) ||
-      inside(event.target, EDITOR) ||
+      withinEvent(event, TYPING) ||
+      withinEvent(event, EDITOR) ||
       doc.querySelector(MODAL) ||
       // A shared dialog may live in a shadow root with its focused controls slotted in.
       event
@@ -126,7 +135,7 @@ export function createMetreKeymap(deps: MetreKeymapDeps): MetreKeymapApi {
     ) {
       return false;
     }
-    if (inside(event.target, EDITOR)) {
+    if (withinEvent(event, EDITOR)) {
       return false;
     }
     const shell = doc.querySelector("openclaw-app-shell") as

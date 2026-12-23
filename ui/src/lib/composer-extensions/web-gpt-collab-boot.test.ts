@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { installWebGptCollab } from "./web-gpt-collab-boot.ts";
 import { runWebGptBeforeSend } from "./web-gpt-collab-send-hook.ts";
+import { appendActivity, type CollabEnv } from "./web-gpt-collab.ts";
 
 type InstallHandle = NonNullable<ReturnType<typeof installWebGptCollab>>;
 type Globals = Record<string, unknown>;
@@ -46,24 +47,28 @@ function respond(method: string): unknown {
       connected: true,
       status: "connected",
       state: "connected",
+      projectRequired: false,
+      workspace: "合成项目",
+      conversation: { connectorName: "合成连接器" },
+      accountIdentity: "合成账号",
     };
   }
   if (method === ACTIVITY_METHOD) {
-    const entries = [
-      {
-        id: "act-1",
-        kind: "send",
-        stage: "sent",
-        text: ACTIVITY_TEXT,
-        summary: ACTIVITY_TEXT,
-        title: ACTIVITY_TEXT,
-        message: ACTIVITY_TEXT,
-        label: ACTIVITY_TEXT,
-        at: 1_765_000_000_000,
-        ts: 1_765_000_000_000,
-      },
-    ];
-    return { ok: true, entries, items: entries, activity: entries };
+    return {
+      v: 1,
+      sessionKey: SESSION_KEY,
+      events: [
+        {
+          id: "act-1",
+          stage: "sent",
+          label: "合成记录",
+          text: ACTIVITY_TEXT,
+          at: 1_765_000_000_000,
+        },
+      ],
+      totalEvents: 3,
+      latestStage: "received",
+    };
   }
   return { ok: true };
 }
@@ -324,10 +329,20 @@ describe("installWebGptCollab", () => {
       const methods = gatewayRequest.mock.calls.map((call) => call[0]);
       expect(methods).toContain(CONNECTION_METHOD);
       expect(methods).toContain(ACTIVITY_METHOD);
+      expect(gatewayRequest).toHaveBeenCalledWith(
+        ACTIVITY_METHOD,
+        { sessionKey: SESSION_KEY, limit: 1, offset: 0 },
+        8000,
+      );
     });
     await vi.waitFor(() => {
       expect(panel.textContent).toContain("已连接");
       expect(panel.textContent).toContain(ACTIVITY_TEXT);
+      expect(panel.querySelector('[data-field="workspace"]')?.textContent).toBe("合成项目");
+      expect(panel.querySelector('[data-field="connector"]')?.textContent).toBe("合成连接器");
+      expect(panel.querySelector('[data-field="account"]')?.textContent).toBe("合成账号");
+      expect(panel.querySelector(".laolao-web-gpt-panel__pager")?.textContent).toContain("1 / 3");
+      expect(panel.querySelector('[data-page="older"]')).not.toBeNull();
     });
 
     panel.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
@@ -344,6 +359,110 @@ describe("installWebGptCollab", () => {
     expect(globals()["__laolaoWebGptPrepareNextTurn"]).toBeUndefined();
     expect(globals()["__laolaoWebGptAllowNextSend"]).toBeUndefined();
     expect(await beforeSend()).toBe("native");
+  });
+
+  it("writes actual label/text activity fields without real service calls", async () => {
+    const env = { gateway: () => ({ request: gatewayRequest }) } as unknown as CollabEnv;
+    await appendActivity(env, "received", "合成标题", "合成正文", SESSION_KEY);
+    expect(gatewayRequest).toHaveBeenCalledWith(
+      "pinkie.webGpt.activity.append",
+      {
+        sessionKey: SESSION_KEY,
+        stage: "received",
+        label: "合成标题",
+        text: "合成正文",
+      },
+      12000,
+    );
+  });
+
+  it("shows project auto preference read-only and session disable overrides it", async () => {
+    const scope = document.createElement("div");
+    scope.id = "laolao-project-scope";
+    scope.title = "当前项目 · synthetic";
+    document.body.append(scope);
+    await activate();
+    await Promise.resolve(callFn(publicApi(), "openPanel"));
+    const control = document.querySelector<HTMLButtonElement>('[data-action="project-auto"]')!;
+    expect(control.getAttribute("aria-checked")).toBe("false");
+    expect(localStorage.getItem("laolao:web-gpt-collab:project:auto:synthetic")).toBeNull();
+    expect(control.disabled).toBe(true);
+    control.click();
+    expect(localStorage.getItem("laolao:web-gpt-collab:project:auto:synthetic")).toBeNull();
+    localStorage.setItem("laolao:web-gpt-collab:project:auto:synthetic", "1");
+    callFn(publicApi(), "sync");
+    expect(control.getAttribute("aria-checked")).toBe("true");
+    localStorage.setItem(COLLAB_FLAG_KEY, "0");
+    expect(callFn(publicApi(), "isEnabled")).toBe(false);
+    expect(
+      gatewayRequest.mock.calls.every(
+        ([method]) => method === CONNECTION_METHOD || method === ACTIVITY_METHOD,
+      ),
+    ).toBe(true);
+  });
+
+  it("does not inherit the active sidebar opt-in on an explicit unsupported session", async () => {
+    await activate();
+    localStorage.setItem(COLLAB_FLAG_KEY, "1");
+    const stale = document.createElement("div");
+    stale.className = "sidebar-recent-session--active";
+    stale.dataset.sessionKey = SESSION_KEY;
+    document.body.append(stale);
+    window.history.replaceState({}, "", "/chat?session=agent:metre:synthetic");
+    expect(callFn(publicApi(), "isEnabled")).toBe(false);
+    expect(gatewayRequest).not.toHaveBeenCalled();
+  });
+
+  it("ignores old connection and activity responses after a round-trip session switch", async () => {
+    const finish: Array<() => void> = [];
+    let seenConnection = 0;
+    let seenActivity = 0;
+    gatewayRequest.mockImplementation(async (method, params) => {
+      const { sessionKey } = params as { sessionKey: string };
+      const status = (label: string) => ({ workspace: label, projectRequired: false });
+      const activity = (label: string) => ({
+        sessionKey,
+        events: [{ stage: "received", label, text: label, at: 1 }],
+        totalEvents: 1,
+        latestStage: "received",
+      });
+      if (method === CONNECTION_METHOD) {
+        if (++seenConnection === 1) {
+          return new Promise((done) => {
+            finish.push(() => done(status("旧连接记录")));
+          });
+        }
+        return status("当前连接记录");
+      }
+      if (method === ACTIVITY_METHOD) {
+        if (++seenActivity === 1) {
+          return new Promise((done) => {
+            finish.push(() => done(activity("旧活动记录")));
+          });
+        }
+        return activity("当前活动记录");
+      }
+      throw new Error("unexpected RPC");
+    });
+    await activate();
+    const first = Promise.resolve(callFn(publicApi(), "openPanel"));
+    await vi.waitFor(() => expect(finish).toHaveLength(2));
+    window.history.replaceState({}, "", "/chat?session=agent:project:other");
+    callFn(publicApi(), "sync");
+    window.history.replaceState({}, "", `/chat?session=${SESSION_KEY}`);
+    callFn(publicApi(), "sync");
+    const panel = document.querySelector(PANEL_SELECTOR)!;
+    await vi.waitFor(() => {
+      expect(panel.textContent).toContain("当前连接记录");
+      expect(panel.textContent).toContain("当前活动记录");
+    });
+    for (const done of finish) {
+      done();
+    }
+    await first;
+    expect(panel.textContent).not.toContain("旧连接记录");
+    expect(panel.textContent).not.toContain("旧活动记录");
+    expect(panel.textContent).toContain("当前活动记录");
   });
 
   it("dispose() leaves a foreign window.Pinkie.webGptCollab in place", async () => {

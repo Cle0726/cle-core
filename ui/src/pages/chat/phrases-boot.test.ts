@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi, type Mock } from "vitest";
+import { createObserver as createNativeObserver } from "../../lib/dom-watch/dom-watch.ts";
 import { installPhrases } from "./phrases-boot.ts";
 
 type InstallHandle = NonNullable<ReturnType<typeof installPhrases>>;
@@ -135,6 +136,36 @@ afterEach(() => {
 });
 
 describe("installPhrases", () => {
+  it("rebrands a replacement title after the initial title was already localized", async () => {
+    // Use an isolated realm: other shell suites can intentionally leave
+    // Metre selected, in which case phrases correctly refuses to rename.
+    const frame = document.body.appendChild(document.createElement("iframe"));
+    const fixtureDoc = frame.contentDocument!;
+    const fixtureWin = frame.contentWindow! as Window & typeof globalThis & Record<string, unknown>;
+    vi.spyOn(fixtureDoc, "readyState", "get").mockReturnValue("complete");
+    fixtureDoc.documentElement.setAttribute(MODE_ATTR, "chat");
+    fixtureDoc.title = "OpenClaw Control";
+    fixtureWin.Pinkie = {
+      domWatch: {
+        createObserver: (callback: MutationCallback) =>
+          createNativeObserver(callback, { MutationObserverCtor: fixtureWin.MutationObserver }),
+      },
+    };
+    const installed = installPhrases({ win: fixtureWin, doc: fixtureDoc });
+    try {
+      expect(installed).not.toBeNull();
+      expect(fixtureDoc.title).toBe("C.le. Control");
+      expect(fixtureDoc.head.dataset.pinkieBrandTitleWatch).toBe("1");
+      const replacement = fixtureDoc.createElement("title");
+      replacement.textContent = "OpenClaw Updated";
+      fixtureDoc.querySelector("title")!.replaceWith(replacement);
+      await vi.waitFor(() => expect(fixtureDoc.title).toBe("C.le. Updated"));
+    } finally {
+      installed?.dispose();
+      frame.remove();
+    }
+  });
+
   it("returns null and preserves a pre-existing window.Pinkie.phrases", () => {
     const existing = { marker: "keep-me" };
     host().Pinkie = { phrases: existing };

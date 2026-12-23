@@ -128,6 +128,31 @@ export function startToolImages(target: ToolImagesTarget): ToolImagesBoot | null
   const sessionKey = (): string =>
     new URLSearchParams(target.location?.search ?? "").get("session") || "";
 
+  let observedSession = sessionKey();
+  let revision = 0;
+  const ownedCells = new WeakMap<
+    HTMLElement,
+    { src: string; name: string; session: string; revision: number }
+  >();
+  // The backend exposes only capability URLs, not filesystem paths or arbitrary resources.
+  const isCapabilityUrl = (value: unknown): value is string => {
+    if (
+      typeof value !== "string" ||
+      !/^\/pinkie-tool-image\/[^/?#]+\/[^/?#]+\?[^#]+$/.test(value)
+    ) {
+      return false;
+    }
+    try {
+      const url = new URL(value, doc.baseURI);
+      return (
+        url.origin === new URL(doc.baseURI).origin &&
+        url.pathname.startsWith("/pinkie-tool-image/") &&
+        Boolean(url.searchParams.get("key"))
+      );
+    } catch {
+      return false;
+    }
+  };
   let traces: Record<string, ToolTrace> = {};
   let tracesFor = "";
   const sent = new Map<string, string>();
@@ -147,7 +172,9 @@ export function startToolImages(target: ToolImagesTarget): ToolImagesBoot | null
   };
 
   async function refresh(): Promise<void> {
+    syncSession();
     const key = sessionKey();
+    const requestRevision = revision;
     if (!key || disposed) {
       return;
     }
@@ -160,7 +187,7 @@ export function startToolImages(target: ToolImagesTarget): ToolImagesBoot | null
         const result = (await request("pinkie.toolTrace.list", { sessionKey: key })) as {
           calls?: unknown;
         } | null;
-        if (key !== sessionKey() || disposed) {
+        if (key !== sessionKey() || requestRevision !== revision || disposed) {
           return;
         }
         if (tracesFor !== key) {
@@ -234,6 +261,7 @@ export function startToolImages(target: ToolImagesTarget): ToolImagesBoot | null
         pic.loading = "lazy";
         // Deleted after the list was read: switch to the grey box.
         pic.addEventListener("error", () => markGone(cell), { once: true });
+        ownedCells.set(cell, { src: img.url, name: img.name, session: tracesFor, revision });
         pic.src = img.url;
         cell.append(pic);
       }
@@ -255,7 +283,7 @@ export function startToolImages(target: ToolImagesTarget): ToolImagesBoot | null
 
   const ensure = (host: Element, images: ToolImage[]): void => {
     let strip = host.querySelector<HTMLElement>(`:scope > .${STRIP}`);
-    const model = stripModel(images);
+    const model = stripModel(images.filter((image) => isCapabilityUrl(image?.url)));
     if (!model.shown.length) {
       strip?.remove();
       return;
@@ -272,14 +300,17 @@ export function startToolImages(target: ToolImagesTarget): ToolImagesBoot | null
     render(strip, model);
   };
 
-  const imagesOf = (row: Element): ToolImage[] => {
+  const paneMatches = (row: Element): boolean => {
     const pane = row.closest("openclaw-chat-pane") as {
       state?: { sessionKey?: unknown };
       sessionKey?: unknown;
     } | null;
     const paneSession = pane?.state?.sessionKey || pane?.sessionKey || "";
     // Another split pane may reuse the call id; never paint it with this session's trace.
-    if (paneSession && paneSession !== tracesFor) {
+    return !pane || paneSession === tracesFor;
+  };
+  const imagesOf = (row: Element): ToolImage[] => {
+    if (!paneMatches(row)) {
       return [];
     }
     const trace = traces[callIdOf(row)];
@@ -287,6 +318,9 @@ export function startToolImages(target: ToolImagesTarget): ToolImagesBoot | null
   };
 
   function paint(): void {
+    if (syncSession() && !disposed) {
+      schedule(200);
+    }
     if (disposed || tracesFor !== sessionKey()) {
       return;
     }
@@ -312,11 +346,23 @@ export function startToolImages(target: ToolImagesTarget): ToolImagesBoot | null
   }
 
   const clear = (): void => {
+    revision += 1;
+    sent.clear();
     traces = {};
     tracesFor = "";
     for (const strip of doc.querySelectorAll(`.${STRIP}`)) {
       strip.remove();
     }
+  };
+
+  const syncSession = (): boolean => {
+    const now = sessionKey();
+    if (now === observedSession) {
+      return false;
+    }
+    observedSession = now;
+    clear();
+    return true;
   };
 
   // Catch the thumbnail before the process card / tool row toggles itself.
@@ -335,10 +381,26 @@ export function startToolImages(target: ToolImagesTarget): ToolImagesBoot | null
     }
     event.preventDefault();
     event.stopImmediatePropagation();
+    if (syncSession() && !disposed) {
+      schedule(200);
+    }
+    const owned = ownedCells.get(cell);
+    if (
+      !owned ||
+      disposed ||
+      !cell.isConnected ||
+      owned.revision !== revision ||
+      owned.session !== sessionKey() ||
+      !paneMatches(cell) ||
+      owned.src !== cell.dataset.src ||
+      !isCapabilityUrl(owned.src)
+    ) {
+      return;
+    }
     const viewer = target[IMAGE_VIEWER] as
       | { open?: (src: string, alt?: string) => void }
       | undefined;
-    viewer?.open?.(cell.dataset.src ?? "", cell.dataset.name || "");
+    viewer?.open?.(owned.src, owned.name);
   };
   const onClick = (event: Event): void => {
     if ((event as MouseEvent).button === 0) {
@@ -359,6 +421,7 @@ export function startToolImages(target: ToolImagesTarget): ToolImagesBoot | null
     }
   };
   const onSessionSelected = (): void => {
+    observedSession = sessionKey();
     clear();
     schedule(300);
   };
@@ -371,15 +434,12 @@ export function startToolImages(target: ToolImagesTarget): ToolImagesBoot | null
   type Handle = { stop?: () => void } | undefined;
   const poll = (pinkie.domWatch as { poll?: (fn: () => void, ms: number) => Handle } | undefined)
     ?.poll;
-  let last = sessionKey();
   const watches: Handle[] = [
     poll?.(paint, 1500),
     // The address bar changed session without session-selected (history, direct URL edit).
     poll?.(() => {
-      const now = sessionKey();
-      if (now !== last) {
-        last = now;
-        clear();
+      if (observedSession !== sessionKey()) {
+        syncSession();
         schedule(200);
       }
     }, 1000),
@@ -391,7 +451,7 @@ export function startToolImages(target: ToolImagesTarget): ToolImagesBoot | null
     paint,
     stripModel,
     get traces() {
-      return traces;
+      return tracesFor === sessionKey() ? traces : {};
     },
   });
   // Native installed first, so it wins: a late `Pinkie.toolImages = …` write
