@@ -10,25 +10,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonObject
-import java.util.Base64
-
-/** One-time code shown by the computer: the kernel's setup code plus the id of the computer it came from. */
-data class PinkiePairingCode(
-  val computerId: String,
-  val bootstrapToken: String,
-) {
-  companion object {
-    private val computerIdPattern = Regex("[0-9a-f]{16}")
-
-    fun parse(raw: String): PinkiePairingCode? {
-      val decoded = runCatching { String(Base64.getUrlDecoder().decode(raw.trim().trimEnd('=')), Charsets.UTF_8) }.getOrNull() ?: return null
-      val body = runCatching { Json.parseToJsonElement(decoded) as? JsonObject }.getOrNull()
-      val computerId = body.text("pinkieHost")?.takeIf(computerIdPattern::matches) ?: return null
-      return PinkiePairingCode(computerId, body.text("bootstrapToken") ?: return null)
-    }
-  }
-}
 
 /** Signs this phone in, lists the user's computers and connects the existing gateway runtime to one of them. */
 class PinkieLink(
@@ -40,6 +21,7 @@ class PinkieLink(
     const val TOKEN_HEADER = "X-Pinkie-Link"
     const val COMPUTER_HEADER = "X-Pinkie-Host"
     private const val SESSION_KEY = "pinkie.session"
+    private const val OFFLINE = "电脑不在线。请确认电脑开着，碧琪正在运行。"
     private const val EVENT_CURSOR_KEY = "pinkie.events.after"
   }
 
@@ -74,22 +56,24 @@ class PinkieLink(
 
   suspend fun points(): Long? = signedIn { api.points(it) }
 
-  /** True once this phone holds its own access to the computer; before that a pairing code is needed. */
+  /** True once this phone holds its own access to the computer; before that it asks the computer for it. */
   fun isPaired(computerId: String): Boolean {
     val stableId = GatewayEndpoint.linkedStableId(computerId)
     return linkedEntries().any { it.stableId == stableId && it.lastConnectedAtMs > 0 }
   }
 
-  suspend fun pair(code: String): PinkieDevice {
-    val parsed = PinkiePairingCode.parse(code) ?: throw PinkieException("配对码不对，请在电脑上重新打开配对码。")
-    val computer = computers().firstOrNull { it.id == parsed.computerId } ?: throw PinkieException("这台电脑登录的不是同一个账号。")
-    connect(computer, NodeRuntime.GatewayConnectAuth(token = null, bootstrapToken = parsed.bootstrapToken, password = null))
-    return computer
-  }
-
-  suspend fun connect(computer: PinkieDevice) {
-    if (!isPaired(computer.id)) throw PinkieException("请先扫电脑上的配对码。")
-    connect(computer, auth = null)
+  /**
+   * Connects to one of the user's computers. The first time, or when [again] says the kept access no
+   * longer works (the computer was reinstalled), fresh access is fetched from the computer itself.
+   */
+  suspend fun connect(
+    computer: PinkieDevice,
+    again: Boolean = false,
+  ) {
+    if (isPaired(computer.id) && !again) return connect(computer, auth = null)
+    if (computer.online == false) throw PinkieException(OFFLINE)
+    val token = signedIn { api.join(it, computer.id) }
+    connect(computer, NodeRuntime.GatewayConnectAuth(token = null, bootstrapToken = token, password = null))
   }
 
   private suspend fun connect(
@@ -97,7 +81,7 @@ class PinkieLink(
     auth: NodeRuntime.GatewayConnectAuth?,
   ) {
     val current = _session.value ?: throw PinkieException("请先登录。", signedOut = true)
-    if (computer.online == false) throw PinkieException("电脑不在线。请确认电脑开着，碧琪正在运行。")
+    if (computer.online == false) throw PinkieException(OFFLINE)
     val endpoint = GatewayEndpoint.linked(computerId = computer.id, name = computer.name, host = api.host, port = api.port)
     if (auth != null && linkedEntries().any { it.stableId == endpoint.stableId }) {
       runtime().forgetGateway(endpoint.stableId)

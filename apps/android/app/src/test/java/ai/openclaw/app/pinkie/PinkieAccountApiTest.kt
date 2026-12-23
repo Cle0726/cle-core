@@ -1,6 +1,9 @@
 package ai.openclaw.app.pinkie
 
 import kotlinx.coroutines.test.runTest
+import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -111,5 +114,42 @@ class PinkieAccountApiTest {
     runTest {
       reply("GET /api/usage/token/", """{"data":{"user_quota":{"total_available":4999999}}}""")
       assertEquals(999L, api().points(session))
+    }
+
+  @Test
+  fun joiningOnlyNeedsTheSignedInPhone() =
+    runTest {
+      val heard = mutableListOf<String>()
+      replies["GET /"] =
+        MockResponse().withWebSocketUpgrade(
+          object : WebSocketListener() {
+            override fun onOpen(
+              webSocket: WebSocket,
+              response: Response,
+            ) {
+              webSocket.send("""{"type":"event","event":"connect.challenge"}""")
+            }
+
+            override fun onMessage(
+              webSocket: WebSocket,
+              text: String,
+            ) {
+              heard += text
+              webSocket.send("""{"type":"pinkie.join","bootstrapToken":"once"}""")
+              webSocket.close(1000, null)
+            }
+          },
+        )
+      assertEquals("once", api().join(session, "00112233445566bb"))
+      assertEquals(listOf("""{"type":"pinkie.join"}"""), heard)
+      assertEquals("link", seen.last().getHeader("X-Pinkie-Link"))
+      assertEquals("00112233445566bb", seen.last().getHeader("X-Pinkie-Host"))
+    }
+
+  @Test
+  fun aComputerThatIsNotThereIsReportedInPlainWords() =
+    runTest {
+      reply("GET /", "{}", code = 404)
+      assertTrue(problem { api().join(session, "00112233445566bb") }.message.orEmpty().contains("没有连上电脑"))
     }
 }

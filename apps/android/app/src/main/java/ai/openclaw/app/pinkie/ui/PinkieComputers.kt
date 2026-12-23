@@ -4,37 +4,23 @@ import ai.openclaw.app.MainViewModel
 import ai.openclaw.app.NodeApp
 import ai.openclaw.app.pinkie.PinkieDevice
 import ai.openclaw.app.pinkie.PinkieException
-import ai.openclaw.app.ui.QrCameraPreview
-import android.Manifest
-import android.content.pm.PackageManager
-import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -44,21 +30,18 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
-import com.google.mlkit.vision.barcode.BarcodeScannerOptions
-import com.google.mlkit.vision.barcode.BarcodeScanning
-import com.google.mlkit.vision.barcode.common.Barcode
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 
-private const val CONNECT_WAIT_MS = 40_000L
+private const val CONNECT_WAIT_MS = 25_000L
+private const val LOOK_AGAIN_MS = 4_000L
 
+/** The user's computers. With just one online there is nothing to choose, so it connects by itself. */
 @Composable
 internal fun ComputersScreen(
   app: NodeApp,
@@ -67,87 +50,78 @@ internal fun ComputersScreen(
   onConnected: () -> Unit,
 ) {
   var computers by remember { mutableStateOf<List<PinkieDevice>?>(null) }
-  var scanning by rememberSaveable { mutableStateOf(false) }
-  var typing by rememberSaveable { mutableStateOf(false) }
-  var code by rememberSaveable { mutableStateOf("") }
+  // Only the first arrival after signing in connects unasked; coming back here is for choosing.
+  var automatic by rememberSaveable { mutableStateOf(onBack == null) }
   val action = rememberAction()
   val active by viewModel.activeGatewayStableId.collectAsState()
   val connection by viewModel.gatewayConnectionDisplay.collectAsState()
+  val behind = rememberHazeState()
 
-  LaunchedEffect(Unit) { action.run { computers = app.pinkie.computers() } }
-
-  fun connect(block: suspend () -> Unit) =
+  fun connect(computer: PinkieDevice) =
     action.run {
-      block()
-      val runtime = app.ensureRuntime()
-      withTimeoutOrNull(CONNECT_WAIT_MS) { runtime.gatewayConnectionDisplay.first { it.isConnected } }
-        ?: throw PinkieException("没有连上，请确认电脑开着，碧琪正在运行。")
+      app.pinkie.connect(computer)
+      if (!app.connects()) {
+        app.pinkie.connect(computer, again = true)
+        if (!app.connects()) throw PinkieException("没有连上，请确认电脑开着，碧琪正在运行。")
+      }
       onConnected()
     }
 
-  if (scanning) {
-    ScanScreen(onClose = { scanning = false }) { scanned ->
-      scanning = false
-      connect { app.pinkie.pair(scanned) }
+  LaunchedEffect(Unit) {
+    while (true) {
+      // A computer that signs in while this page is open shows up by itself.
+      quietly { computers = app.pinkie.computers() }
+      val online = computers.orEmpty().filter { it.online == true }
+      if (automatic && online.isNotEmpty()) {
+        automatic = false
+        online.singleOrNull()?.let { connect(it) }
+      }
+      delay(LOOK_AGAIN_MS)
     }
-    return
   }
-  val behind = rememberHazeState()
+
   Backdrop(modifier = Modifier.hazeSource(behind))
   Column(
     modifier =
       Modifier
         .fillMaxSize()
         .safeDrawingPadding()
-        .imePadding()
         .verticalScroll(rememberScrollState())
         .padding(horizontal = 16.dp),
     verticalArrangement = Arrangement.spacedBy(12.dp),
   ) {
     Row(modifier = Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
       if (onBack != null) RoundButton(Icons.AutoMirrored.Filled.ArrowBack, "返回", behind, onClick = onBack)
-      Text("我的电脑", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-      RoundButton(Icons.Default.Refresh, "刷新", behind) { action.run { computers = app.pinkie.computers() } }
+      Text("我的电脑", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
     }
     Column(modifier = Modifier.fillMaxWidth().glass(behind, Radii.card).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
       computers?.forEach { computer ->
-        val paired = app.pinkie.isPaired(computer.id)
-        val current = paired && active?.endsWith(computer.id) == true && connection.isConnected
-        ComputerRow(
-          computer = computer,
-          label =
-            when {
-              current -> "已连接"
-              paired -> "连接"
-              else -> null
-            },
-          enabled = !action.busy,
-        ) { if (current) onConnected() else connect { app.pinkie.connect(computer) } }
+        val current = active?.endsWith(computer.id) == true && connection.isConnected
+        ComputerRow(computer = computer, label = if (current) "已连接" else "连接", enabled = !action.busy) { if (current) onConnected() else connect(computer) }
       }
       if (computers?.isEmpty() == true) {
-        Text("还没有电脑。在电脑的碧琪里登录同一个账号，并打开「手机连接」。", color = LocalGlass.current.inkSoft, modifier = Modifier.padding(6.dp))
+        Text("在电脑的碧琪里登录同一个账号", color = LocalGlass.current.inkSoft, modifier = Modifier.padding(6.dp))
       }
-      if (typing) {
-        GlassField(value = code, onValueChange = { code = it }, label = "配对码")
-        MainPill(text = "配对", enabled = !action.busy && code.isNotBlank(), modifier = Modifier.fillMaxWidth()) { connect { app.pinkie.pair(code) } }
-      } else {
-        MainPill(text = "扫码配对", enabled = !action.busy, modifier = Modifier.fillMaxWidth()) { scanning = true }
-        QuietPill(text = "输入配对码", modifier = Modifier.fillMaxWidth()) { typing = true }
+      if (computers == null || action.busy) {
+        Text("正在连接电脑…", color = LocalGlass.current.inkSoft, modifier = Modifier.padding(6.dp))
       }
     }
     Problem(action.problem, modifier = Modifier.fillMaxWidth())
-    if (action.busy) Text("请稍候…", color = LocalGlass.current.inkSoft, modifier = Modifier.align(Alignment.CenterHorizontally))
     if (onBack == null) {
       TextButton(onClick = { action.run { app.pinkie.signOut() } }, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("退出登录") }
     }
-    Spacer(Modifier.height(24.dp))
   }
+}
+
+private suspend fun NodeApp.connects(): Boolean {
+  val display = ensureRuntime().gatewayConnectionDisplay
+  return withTimeoutOrNull(CONNECT_WAIT_MS) { display.first { it.isConnected } } != null
 }
 
 @Composable
 private fun ComputerRow(
   computer: PinkieDevice,
-  label: String?,
+  label: String,
   enabled: Boolean,
   onClick: () -> Unit,
 ) {
@@ -162,32 +136,6 @@ private fun ComputerRow(
       Text(computer.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
       Text(if (online) "在线" else "离线", style = MaterialTheme.typography.bodySmall, color = LocalGlass.current.inkSoft)
     }
-    if (label != null) TextButton(onClick = onClick, enabled = enabled && online) { Text(label, fontWeight = FontWeight.SemiBold) }
-  }
-}
-
-@Composable
-private fun ScanScreen(
-  onClose: () -> Unit,
-  onCode: (String) -> Unit,
-) {
-  val context = LocalContext.current
-  var allowed by remember { mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) }
-  var broken by remember { mutableStateOf(false) }
-  val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed = it }
-  LaunchedEffect(Unit) { if (!allowed) ask.launch(Manifest.permission.CAMERA) }
-  BackHandler(onBack = onClose)
-  Box(modifier = Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
-    if (allowed && !broken) {
-      val scanner = remember { BarcodeScanning.getClient(BarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).build()) }
-      DisposableEffect(scanner) { onDispose { scanner.close() } }
-      QrCameraPreview(scanner = scanner, onCodeScanned = onCode, onCameraError = { broken = true }, modifier = Modifier.fillMaxSize())
-    } else {
-      Text(if (broken) "相机打不开，请改用配对码。" else "没有相机权限，请改用配对码。", color = Color.White)
-    }
-    Row(modifier = Modifier.align(Alignment.TopStart).safeDrawingPadding().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-      IconButton(onClick = onClose) { Icon(Icons.Default.Close, contentDescription = "关闭", tint = Color.White) }
-      Text("对准电脑上的配对码", color = Color.White)
-    }
+    TextButton(onClick = onClick, enabled = enabled && online) { Text(label, fontWeight = FontWeight.SemiBold) }
   }
 }
