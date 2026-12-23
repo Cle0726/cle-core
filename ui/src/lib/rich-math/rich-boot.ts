@@ -1,9 +1,10 @@
 /* rich-boot —— 碧琪回复里的富内容：扫描、昼夜重画与启动（移植自 laolao-rich.js）
  *
- * 扫描碧琪消息里带语言标记的代码块（ui / chart / mermaid / followups / app）、公式和表格，
+ * 扫描碧琪消息里带语言标记的代码块（ui / openui / chart / mermaid / followups / app）、公式和表格，
  * 交给 rich-renderers 原地渲染。流式输出中的气泡先不动，写完再变。
  * 旧版 laolao-rich.js 已经接管时（window.__laolaoRich 已设置）这里什么都不做。 */
 import { activeChartDocuments, OWNED_CHART_ATTR } from "../rich-chart/native-chart-owner.ts";
+import { loadOpenUIParser, renderOpenUI } from "./rich-openui.ts";
 import { createRichRenderers } from "./rich-renderers.ts";
 
 export interface InstallRichOptions {
@@ -45,7 +46,7 @@ interface ChatPaneState {
   handleSendChat?: (text: string, options: { restoreDraft: boolean }) => unknown;
 }
 
-const LANGS = ["ui", "chart", "mermaid", "followups", "app"] as const;
+const LANGS = ["ui", "openui", "chart", "mermaid", "followups", "app"] as const;
 type RichLang = (typeof LANGS)[number];
 const isLang = (value: string): value is RichLang => (LANGS as readonly string[]).includes(value);
 
@@ -272,6 +273,22 @@ export function installRich(options: InstallRichOptions = {}): RichBootHandle | 
       if (lang === "ui") {
         const spec: unknown = JSON.parse(src);
         renderers.renderUI(box, spec as Parameters<typeof renderers.renderUI>[1], key);
+      } else if (lang === "openui") {
+        const session = sessionFor(code);
+        const originalPane = paneFor(code);
+        const parse = await loadOpenUIParser(win, doc);
+        if (disposed || !code.isConnected || !box.isConnected || done.get(code)?.box !== box) {
+          return;
+        }
+        renderOpenUI(box, src, parse, () =>
+          !disposed &&
+          code.isConnected &&
+          session &&
+          paneFor(code) === originalPane &&
+          sessionFor(code) === session
+            ? originalPane
+            : null,
+        );
       } else if (lang === "chart") {
         await renderers.renderChart(box, src);
       } else if (lang === "mermaid") {
@@ -280,6 +297,12 @@ export function installRich(options: InstallRichOptions = {}): RichBootHandle | 
         await renderers.renderApp(box, src, wrapper);
       }
     } catch (err) {
+      if (
+        lang === "openui" &&
+        (disposed || !code.isConnected || !box.isConnected || done.get(code)?.box !== box)
+      ) {
+        return;
+      }
       // 写错了就把原代码块露出来，别让内容消失
       wrapper.removeAttribute("data-pk-hidden");
       wrapper.before(box);
