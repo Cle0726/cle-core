@@ -33,4 +33,14 @@ describe("formatPlotFormula", () => {
       ]),
     ).toBe("x + 0.3333");
   });
+
+  it("handles zero amplitudes, constant terms and rounded unit coefficients", () => {
+    expect(formatPlotFormula("sine", { a: -0, b: 2, c: 3 })).toBe("f(x) = 0");
+    expect(formatPlotFormula("sine", { a: 0.99999, b: -1, c: 2 })).toBe("f(x) = sin(−x + 2)");
+    expect(formatPlotFormula("sine", { a: 2, b: 0, c: -1 })).toBe("f(x) = 2 sin(−1)");
+    expect(formatPlotFormula("linear", { a: 0, b: -1 })).toBe("f(x) = −1");
+    expect(formatPlotFormula("quadratic", { a: 0.99999, b: 1 / 3, c: 0 })).toBe(
+      "f(x) = x² + 0.3333x",
+    );
+  });
 });

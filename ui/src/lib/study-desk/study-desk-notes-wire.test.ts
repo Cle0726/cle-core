@@ -5,6 +5,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { NotesViewContext } from "../study-desk-views/notes.ts";
 import { buildMockTodayData, createStudyDeskController } from "./index.ts";
 
+// Shared Vitest workers may have imported the real desk before this file installs the spy.
+vi.hoisted(() => vi.resetModules());
+
 const notesSpy = vi.hoisted(() => ({
   mounted: 0,
   unmounted: 0,
@@ -74,6 +77,7 @@ function createDesk(
   options: NonNullable<Parameters<typeof createStudyDeskController>[0]> = {},
 ) {
   document.documentElement.dataset.laolaoMode = "learning";
+  document.documentElement.setAttribute("data-pinkie-desk-preview", "1");
   return createStudyDeskController({
     ...options,
     gwRequest: gwRequest as unknown as DeskRequest,
@@ -109,6 +113,8 @@ afterEach(() => {
   document.body.innerHTML = "";
   delete document.documentElement.dataset.pinkieStudyDesk;
   delete document.documentElement.dataset.laolaoMode;
+  document.documentElement.removeAttribute("data-pinkie-desk-preview");
+  document.documentElement.removeAttribute("data-pinkie-desk-entry");
   localStorage.clear();
   notesSpy.mounted = 0;
   notesSpy.unmounted = 0;

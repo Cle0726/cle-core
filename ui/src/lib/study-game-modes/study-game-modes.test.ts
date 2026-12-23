@@ -486,6 +486,70 @@ describe("study-game-modes (K6-22b)", () => {
         false,
       );
     });
+
+    it("replaces stale result previews on replay, reflows popup, and cancels detached/reduced timers", async () => {
+      vi.useFakeTimers();
+      const { game } = createFakeGame();
+      const fx = createFakeFx();
+      const motion = { reduced: false };
+      const loadout = createLoadoutMode({
+        game,
+        fx,
+        desk: { motion } as unknown as StudyDeskHost,
+      });
+
+      const ribbonCard = document.createElement("div");
+      const popupCard = document.createElement("div");
+      document.body.append(ribbonCard, popupCard);
+
+      // Replay replaces previous :scope > .pkl-res and suppresses the replaced burst timer.
+      await loadout.result(ribbonCard, { style: getLoadoutStyle("result:ribbon"), rank: "A" });
+      expect(ribbonCard.querySelectorAll(":scope > .pkl-res")).toHaveLength(1);
+      vi.advanceTimersByTime(180);
+      await loadout.result(ribbonCard, { style: getLoadoutStyle("result:ribbon"), rank: "A" });
+      expect(ribbonCard.querySelectorAll(":scope > .pkl-res")).toHaveLength(1);
+      vi.advanceTimersByTime(210);
+      expect(fx.burst).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(200);
+      expect(fx.burst).toHaveBeenCalledTimes(1);
+      expect(fx.burst).toHaveBeenCalledWith("confetti", expect.any(Object), expect.any(Object));
+
+      // Another card's preview must not cancel ribbonCard's still-visible layer.
+      await loadout.result(popupCard, { style: getLoadoutStyle("result:popup"), rank: "A" });
+      expect(ribbonCard.querySelectorAll(":scope > .pkl-res")).toHaveLength(1);
+      expect(popupCard.querySelectorAll(":scope > .pkl-res")).toHaveLength(1);
+      expect(popupCard.classList.contains("pkl-popup")).toBe(true);
+
+      // Replaying popup forces a reflow before re-adding .pkl-popup and cancels old burst & class timers.
+      const offsetWidthGetter = vi.spyOn(popupCard, "offsetWidth", "get").mockReturnValue(120);
+      vi.advanceTimersByTime(110);
+      await loadout.result(popupCard, { style: getLoadoutStyle("result:popup"), rank: "A" });
+      expect(offsetWidthGetter).toHaveBeenCalledTimes(1);
+      expect(popupCard.querySelectorAll(":scope > .pkl-res")).toHaveLength(1);
+      expect(popupCard.classList.contains("pkl-popup")).toBe(true);
+      // At t=1250ms from first popup (1140ms into second), old 420ms burst was suppressed
+      // and old 1200ms timer must NOT strip .pkl-popup from the active replay.
+      vi.advanceTimersByTime(1140);
+      expect(popupCard.classList.contains("pkl-popup")).toBe(true);
+      expect(fx.burst).toHaveBeenCalledTimes(2);
+      expect(fx.burst).toHaveBeenLastCalledWith("cards", expect.any(Object), expect.any(Object));
+
+      // Switching to reduced motion clears existing preview layer and popup class.
+      motion.reduced = true;
+      await loadout.result(popupCard, { style: getLoadoutStyle("result:popup"), rank: "A" });
+      expect(popupCard.querySelectorAll(":scope > .pkl-res")).toHaveLength(0);
+      expect(popupCard.classList.contains("pkl-popup")).toBe(false);
+
+      // Detaching host suppresses delayed timers for fireworks & stamp-rain.
+      motion.reduced = false;
+      vi.mocked(fx.burst!).mockClear();
+      vi.mocked(fx.sfx!).mockClear();
+      await loadout.result(popupCard, { style: getLoadoutStyle("result:fireworks"), rank: "S" });
+      popupCard.remove();
+      vi.advanceTimersByTime(3000);
+      expect(fx.burst).not.toHaveBeenCalled();
+      expect(fx.sfx).not.toHaveBeenCalled();
+    });
   });
 
   // ───────────── 2. Battle (Hotspot #28) ─────────────
@@ -568,9 +632,14 @@ describe("study-game-modes (K6-22b)", () => {
       root.append(top);
       document.body.append(root);
 
+      vi.spyOn(top, "getBoundingClientRect").mockReturnValue(new DOMRect(100, 40, 400, 40));
       const handle = battle.attach(root, { route: { source: "hunt" }, top });
       expect(handle).not.toBeNull();
       expect(root.dataset.battle).toBe("1");
+      vi.advanceTimersByTime(20);
+      const style = document.documentElement.style;
+      expect(style.getPropertyValue("--pkb-arena-bottom")).toBe("80px");
+      expect(style.getPropertyValue("--pkb-arena-cx")).toBe("300px");
 
       handle!.show(
         { monster: { id: "m1", species: "echo-bat", name: "回声蝙蝠", level: 3, wins: 1 } },
@@ -664,7 +733,7 @@ describe("study-game-modes (K6-22b)", () => {
       document.body.append(host);
       const rt = battle.mountGuard(host, {
         local: () => ({
-          returnView: "gamemap",
+          returnView: "today",
           guardRoute: {
             node: { id: "n1", name: "第一关", region: "vocab" },
             payload: {
@@ -726,7 +795,55 @@ describe("study-game-modes (K6-22b)", () => {
         expect(host.querySelector(".pkb-result")?.getAttribute("data-passed")).toBe("true");
       });
       expect(instances[0].defeat).toHaveBeenCalledOnce();
+      ctxGo.mockClear();
+      host.querySelector<HTMLButtonElement>(".pkb-result__act .pkg-btn")!.click();
+      expect(ctxGo).toHaveBeenCalledExactlyOnceWith("today");
+      expect(goSpy).not.toHaveBeenCalled();
       rt!.unmount!();
+    });
+
+    it("resumes guard progress without resubmitting answers and retries failed settlement", async () => {
+      const key = "pinkie-guard-resume-v1";
+      const { game, callSpy } = createFakeGame((method) => {
+        if (method === "guard.finish" && failed) {
+          failed = false;
+          throw new Error("offline");
+        }
+        return { passed: true };
+      });
+      let failed = true;
+      const host = document.createElement("div");
+      document.body.append(host);
+      const { stageHost } = createFakeStageHost();
+      const battle = createBattleMode({ game, stage: stageHost });
+      const items = ["a", "b"].map((itemId) => ({
+        itemId,
+        prompt: itemId,
+        options: ["yes", "no"],
+      }));
+      const payload = { attemptId: "resume", items, doneIds: ["a"], combo: 1, rightCount: 1 };
+      try {
+        const first = battle.mountGuard(host, { local: () => ({ guardRoute: { payload } }) });
+        expect(host.querySelector(".pkb-guard__count")?.textContent).toBe("2 / 2");
+        first?.keydown?.(new KeyboardEvent("keydown", { key: "Escape" }));
+        expect(host.querySelector("dialog")?.textContent).toContain("下次可接着打");
+        first?.unmount?.();
+        host.replaceChildren();
+        localStorage.setItem(key, JSON.stringify({ payload: { ...payload, doneIds: ["a", "b"] } }));
+        const restored = battle.mountGuard(host);
+        await vi.waitFor(() =>
+          expect(host.querySelector(".pkg-btn")?.textContent).toBe("再结算一次"),
+        );
+        expect(localStorage.getItem(key)).not.toBeNull();
+        host.querySelector<HTMLButtonElement>(".pkg-btn")!.click();
+        await vi.waitFor(() => expect(host.querySelector(".pkb-result")).not.toBeNull());
+        expect(localStorage.getItem(key)).toBeNull();
+        expect(callSpy.mock.calls.filter(([m]) => m === "guard.answer")).toHaveLength(0);
+        expect(callSpy.mock.calls.filter(([m]) => m === "guard.finish")).toHaveLength(2);
+        restored?.unmount?.();
+      } finally {
+        localStorage.removeItem(key);
+      }
     });
 
     it("clears the hunt action while loading and ignores stale lists and errors", async () => {
@@ -777,7 +894,12 @@ describe("study-game-modes (K6-22b)", () => {
       });
       const drillStart = vi.fn<(opts: Record<string, unknown>) => void>();
       const { desk, paneState } = createFakeDesk();
-      const battle = createBattleMode({ game, desk, drill: { start: drillStart } });
+      const goBack = vi.fn<() => void>();
+      const battle = createBattleMode({
+        game: { ...game, goBack, backLabel: () => "回地图" },
+        desk,
+        drill: { start: drillStart },
+      });
 
       const host = document.createElement("div");
       document.body.append(host);
@@ -793,6 +915,10 @@ describe("study-game-modes (K6-22b)", () => {
         });
       });
 
+      const back = host.querySelector<HTMLButtonElement>(".pkb-x")!;
+      expect(back.getAttribute("aria-label")).toBe("回地图");
+      back.click();
+      expect(goBack).toHaveBeenCalledOnce();
       const target = new EventTarget();
       const unbind = battle.bindOpenEvent(target);
       target.dispatchEvent(
@@ -979,6 +1105,114 @@ describe("study-game-modes (K6-22b)", () => {
       });
       expect(callSpy).toHaveBeenCalledWith("awards.ack", { ids: ["aw-1"] });
       gaRt?.unmount?.();
+    });
+
+    it("guards codex tab switches and detached hosts with revision/ticket ownership and atomic paint", async () => {
+      const pendingMonsters: Array<{
+        filter: string;
+        resolve: (value: { monsters: Array<{ species: string }> }) => void;
+      }> = [];
+      let releasePreload: (() => void) | null = null;
+      const preloadGate = new Promise<void>((resolve) => {
+        releasePreload = resolve;
+      });
+      const forms: StudyGameForm[] = [
+        createFakeForm({ id: "pinkie", name: "碧琪", owned: true, awakened: false }),
+      ];
+      const { game } = createFakeGame(
+        (method, params) => {
+          if (method === "monsters.list") {
+            return new Promise<{ monsters: Array<{ species: string }> }>((resolve) => {
+              pendingMonsters.push({ filter: String(params?.filter ?? ""), resolve });
+            });
+          }
+          if (method === "shop.catalog") {
+            return { shelves: { permanent: [{ kind: "hit", itemId: "hit:ink", name: "墨水" }] } };
+          }
+          return {};
+        },
+        undefined,
+        forms,
+      );
+      const origManifest = game.manifest;
+      game.manifest = vi.fn(async () => {
+        await preloadGate;
+        return origManifest();
+      });
+
+      const fx = createFakeFx();
+      const loadout = createLoadoutMode({ game, fx });
+      const shop = createShopMode({ game, fx, loadout });
+
+      const host = document.createElement("div");
+      document.body.append(host);
+
+      const mountPromise = shop.mountCodex(host, { local: () => ({}) });
+      const tabBtn = (label: string) =>
+        [...host.querySelectorAll<HTMLButtonElement>(".pkg-seg button")].find(
+          (b) => b.textContent === label,
+        )!;
+
+      // User clicks "收藏品" before initial preload resolves: initial !revision guard must not clobber it.
+      tabBtn("收藏品").click();
+      await vi.waitFor(() => {
+        expect(host.querySelector(".pks-dex.is-items")).not.toBeNull();
+      });
+      releasePreload!();
+      await mountPromise;
+      expect(host.querySelector(".pks-dex.is-items")).not.toBeNull();
+      expect(pendingMonsters).toHaveLength(0);
+
+      // Switch to "错题怪" (request batch 0..1), then immediately to "收藏品": late monsters reply must be dropped.
+      tabBtn("错题怪").click();
+      await vi.waitFor(() => expect(pendingMonsters).toHaveLength(2));
+      tabBtn("收藏品").click();
+      await vi.waitFor(() => expect(host.querySelector(".pks-dex.is-items")).not.toBeNull());
+      for (const req of pendingMonsters.slice(0, 2)) {
+        req.resolve({ monsters: req.filter === "captured" ? [{ species: "echo-bat" }] : [] });
+      }
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(host.querySelector(".pks-dex.is-items")).not.toBeNull();
+
+      // Switch monsters -> forms -> monsters: newer monsters reply (batch 4..5) must not be overwritten by older (batch 2..3).
+      tabBtn("错题怪").click();
+      await vi.waitFor(() => expect(pendingMonsters).toHaveLength(4));
+      tabBtn("形态").click();
+      await vi.waitFor(() => expect(host.querySelector(".pks-dex.is-forms")).not.toBeNull());
+      tabBtn("错题怪").click();
+      await vi.waitFor(() => expect(pendingMonsters).toHaveLength(6));
+
+      for (const req of pendingMonsters.slice(4, 6)) {
+        req.resolve({ monsters: req.filter === "captured" ? [{ species: "paper-fox" }] : [] });
+      }
+      await vi.waitFor(() => {
+        const names = [...host.querySelectorAll('.pks-dex__card[data-state="caught"] b')].map(
+          (el) => el.textContent,
+        );
+        expect(names).toEqual(["纸狐"]);
+      });
+      for (const req of pendingMonsters.slice(2, 4)) {
+        req.resolve({ monsters: req.filter === "captured" ? [{ species: "echo-bat" }] : [] });
+      }
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(
+        [...host.querySelectorAll('.pks-dex__card[data-state="caught"] b')].map(
+          (el) => el.textContent,
+        ),
+      ).toEqual(["纸狐"]);
+
+      // Detaching host while a tab request is in-flight prevents painting into the detached DOM.
+      tabBtn("错题怪").click();
+      await vi.waitFor(() => expect(pendingMonsters).toHaveLength(8));
+      host.remove();
+      for (const req of pendingMonsters.slice(6, 8)) {
+        req.resolve({ monsters: req.filter === "captured" ? [{ species: "echo-bat" }] : [] });
+      }
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(host.querySelector(".pks-dex")).toBeNull();
     });
   });
 
@@ -1228,6 +1462,17 @@ describe("study-game-modes (K6-22b)", () => {
       expect(rootEl.dataset.exam).toBeUndefined();
     });
 
+    it("guards the boss animation and preserves exam line breaks and WebKit blur", () => {
+      const source = readFileSync(path.join(here, "exam.ts"), "utf8");
+      expect(source).toMatch(
+        /!doc\(\)\.documentElement\.hasAttribute\("data-pinkie-reduce-motion"\)\s*&&\s*typeof art\.animate === "function"\s*\)\s*\{\s*art\.animate\(/,
+      );
+      const css = readFileSync(path.resolve(here, "../../styles/study-game-exam.css"), "utf8");
+      expect(css).toMatch(/\.pke-item__q\s*\{[^}]*white-space:\s*pre-wrap/);
+      expect(css).toMatch(/\.pke-note p[^{]*\{[^}]*white-space:\s*pre-wrap/);
+      expect(css).toContain("-webkit-backdrop-filter:");
+    });
+
     it("plays skippable bossSettle with broken beam cinematic and renders report & lobby", async () => {
       const { game, playSpy } = createFakeGame((method) => {
         if (method === "boss.state") {
@@ -1365,6 +1610,79 @@ describe("study-game-modes (K6-22b)", () => {
       ).toBeNull();
     });
 
+    it("keeps the practice entry and question selectors used by redo-qa distinct", () => {
+      const src = readFileSync(path.join(here, "practice.ts"), "utf8");
+      expect(src).toContain("pane.state.practiceSet = ");
+      for (const name of [
+        "pkp-set",
+        "pkp-quick",
+        "pkp-points",
+        "pkg-seg",
+        "pkq-opt",
+        "pkq-input",
+        "pkq-essay",
+        "pkq-fb",
+        "pkq-result",
+      ]) {
+        expect(src).toContain(name);
+      }
+      for (const name of [
+        "pk-drill-q",
+        "pk-drill-count",
+        "pkb-opt",
+        "pkp-letter",
+        "pkp-input",
+        "pkp-essay",
+        "pk-drill-check",
+        "pkp-fb",
+        "pkb-result",
+      ]) {
+        expect(src).not.toContain(name);
+      }
+    });
+
+    it("forwards Escape once and unmounts the latest set after repeated replay", async () => {
+      const { desk, paneState, goSpy } = createFakeDesk();
+      const { stageHost, instances } = createFakeStageHost();
+      let seq = 0;
+      const nextSet = () => ({
+        setId: String(++seq),
+        mode: "random",
+        items: [{ itemId: "q", qkind: "choice", prompt: "Choose", options: ["A", "B"] }],
+      });
+      paneState.practiceSet = nextSet();
+      const { game } = createFakeGame((method) => {
+        if (method === "practice.start") {
+          return nextSet();
+        }
+        if (method === "practice.answer") {
+          return { correct: true, answer: 0, key: "A", combo: 1 };
+        }
+        return { scored: 1, correct: 1, maxCombo: 1, awards: [] };
+      });
+      const host = document.createElement("div");
+      document.body.append(host);
+      const practice = createPracticeMode({ desk, game, stage: stageHost, fx: createFakeFx() });
+      const rt = practice.mountSet(host, { local: () => paneState });
+      for (let round = 1; round <= 3; round++) {
+        rt.keydown!(new KeyboardEvent("keydown", { key: "Escape" }));
+        expect(goSpy).toHaveBeenCalledTimes(round);
+        if (round === 3) {
+          break;
+        }
+        const option = host.querySelector<HTMLButtonElement>(".pkq-opt")!;
+        option.click();
+        option.click();
+        await vi.waitFor(() => expect(host.querySelector(".pkq-fb .pkq-next")).not.toBeNull());
+        host.querySelector<HTMLButtonElement>(".pkq-fb .pkq-next")!.click();
+        await vi.waitFor(() => expect(host.querySelector(".pkq-again")).not.toBeNull());
+        host.querySelector<HTMLButtonElement>(".pkq-again")!.click();
+        await vi.waitFor(() => expect(instances).toHaveLength(round + 1));
+      }
+      rt.unmount!();
+      expect(instances[2].destroy).toHaveBeenCalledOnce();
+    });
+
     it("orchestrates practice set: skill eliminate, knockdown/revive, explain on demand, and finish rank", async () => {
       let answerStep = 0;
       const { game, callSpy } = createFakeGame((method) => {
@@ -1497,6 +1815,8 @@ describe("study-game-modes (K6-22b)", () => {
         "gameshop",
         "gamewardrobe",
       ]);
+      expect(views.get("gameguard")?.wide).toBe(720);
+      expect(views.get("gamehunt")?.wide).toBe(720);
       expect(fx.registerScene).toHaveBeenCalledTimes(2);
     });
 
@@ -1516,6 +1836,28 @@ describe("study-game-modes (K6-22b)", () => {
         expect(src).not.toContain("MutationObserver");
         expect(src).not.toMatch(/window\.__/);
       }
+    });
+
+    it("supports the loadout night attribute, night camp tabs and compact 720p layout", () => {
+      const read = (name: string) =>
+        readFileSync(
+          path.resolve(here, "../../styles/study-game-" + name + ".css"),
+          "utf8",
+        ).replace(/\s+/g, "");
+      expect(read("loadout")).toContain("[data-pinkie-night]");
+      const hud = read("hud");
+      expect(hud).toContain(
+        '#pinkie-study-desk[data-theme="night"].pkg-segbutton[aria-selected="true"]{background:rgba(240,103,159,0.24);color:#f59ac2;box-shadow:inset0001pxrgba(240,103,159,0.45);}',
+      );
+      expect(hud).toContain(
+        ".pkg-entry__book{position:absolute;top:10px;right:12px;width:30px;height:40px;",
+      );
+      const compact = hud.split("@media(max-height:760px)")[1];
+      expect(compact).toContain(".pkg-entry__book{top:6px;right:8px;width:22px;height:28px;");
+      expect(compact).toContain(".view.pkg-camp{gap:12px;padding-block:14px16px;}");
+      expect(compact).toContain(".pkg-camp__body{gap:16px;");
+      expect(compact).toContain(".pkg-side{gap:10px;");
+      expect(compact).not.toContain("padding:14px22px");
     });
 
     it.each(modeStyles)("verifies study-game-%s.css invariants", (mode) => {

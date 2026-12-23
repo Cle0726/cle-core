@@ -110,3 +110,69 @@ it("keeps a newer preview actionable when another section finishes saving", asyn
     root.remove();
   }
 });
+
+it("refocuses the same note card with preventScroll when inline edit is cancelled", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  let writes = 0;
+  const request = vi.fn(async (method: string, params?: { view?: string }) => {
+    if (method.endsWith("notes.toc")) {
+      return { inbox: 0, resting: 2, exams: [] };
+    }
+    if (method.endsWith("notes.list")) {
+      const notes =
+        params?.view === "resting"
+          ? ["甲笔记", "乙笔记"].map((title, index) => ({
+              id: String(index),
+              title,
+              content: `${title}原正文`,
+            }))
+          : [];
+      return { notes };
+    }
+    if (method.endsWith("notes.update") || method.endsWith("notes.save")) {
+      writes++;
+      throw new Error("取消不应发送保存请求");
+    }
+    return {};
+  });
+  const view = mountNotesView(root, {
+    desk: {
+      icon: () => document.createElement("i"),
+      local: () => ({ notesRoute: { view: "resting" } }),
+    },
+    request: request as unknown as Parameters<typeof mountNotesView>[1]["request"],
+  });
+  try {
+    await vi.waitFor(() => expect(root.querySelectorAll("[data-note-id]")).toHaveLength(2));
+    const card = root.querySelector<HTMLElement>('[data-note-id="1"]')!;
+    card.focus();
+    card.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+
+    const titleInput = root.querySelector<HTMLInputElement>('input[aria-label="笔记标题"]')!;
+    expect(document.activeElement).toBe(titleInput);
+    titleInput.value = "不保存的标题";
+
+    const focusSpy = vi.spyOn(HTMLElement.prototype, "focus");
+    const cancel = [...root.querySelectorAll<HTMLButtonElement>(".n-actions button")].find(
+      (b) => b.textContent === "取消",
+    )!;
+    cancel.click();
+
+    await vi.waitFor(() => expect(root.querySelector('input[aria-label="笔记标题"]')).toBeNull());
+    expect(writes).toBe(0);
+    const restoredCard = root.querySelector<HTMLElement>('[data-note-id="1"]')!;
+    expect(restoredCard.textContent).toContain("乙笔记原正文");
+    expect(document.activeElement).toBe(restoredCard);
+    expect(focusSpy).toHaveBeenCalledWith({ preventScroll: true });
+
+    // Pressing Enter again re-opens the same note card with its original title intact.
+    restoredCard.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    expect(root.querySelector<HTMLInputElement>('input[aria-label="笔记标题"]')?.value).toBe(
+      "乙笔记",
+    );
+    focusSpy.mockRestore();
+  } finally {
+    view.unmount();
+    root.remove();
+  }
+});

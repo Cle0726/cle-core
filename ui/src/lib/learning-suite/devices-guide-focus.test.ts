@@ -139,4 +139,67 @@ describe("illustrated guide image focus", () => {
     fail();
     expect(document.activeElement).toBe(outside);
   });
+
+  it("dismisses lightbox only on a full backdrop pointerdown+click or close button, never on inner padding or drags", () => {
+    const { zoom, fail, active } = mountGuide(true);
+    zoom.focus();
+    const dialog = openLightbox(zoom);
+    vi.spyOn(dialog, "getBoundingClientRect").mockReturnValue({
+      x: 100,
+      y: 100,
+      top: 100,
+      left: 100,
+      right: 300,
+      bottom: 300,
+      width: 200,
+      height: 200,
+      toJSON: () => ({}),
+    } as DOMRect);
+    const closeSpy = vi.fn(() => {
+      dialog.open = false;
+      dialog.dispatchEvent(new Event("close"));
+    });
+    dialog.close = closeSpy;
+
+    const fire = (type: "pointerdown" | "click", clientX: number, clientY: number) =>
+      dialog.dispatchEvent(new MouseEvent(type, { clientX, clientY, bubbles: true }));
+
+    // Inner padding click (target === dialog, coordinates inside rect) keeps dialog open.
+    fire("pointerdown", 108, 108);
+    fire("click", 108, 108);
+    expect(closeSpy).not.toHaveBeenCalled();
+    expect(dialog.isConnected).toBe(true);
+
+    // Drag starting inside and releasing outside keeps dialog open.
+    fire("pointerdown", 150, 150);
+    fire("click", 50, 50);
+    expect(closeSpy).not.toHaveBeenCalled();
+    expect(dialog.isConnected).toBe(true);
+
+    // Drag starting outside and releasing inside keeps dialog open.
+    fire("pointerdown", 50, 50);
+    fire("click", 150, 150);
+    expect(closeSpy).not.toHaveBeenCalled();
+    expect(dialog.isConnected).toBe(true);
+
+    // True backdrop press + click closes and removes the dialog.
+    fire("pointerdown", 50, 50);
+    fire("click", 50, 50);
+    expect(closeSpy).toHaveBeenCalledTimes(1);
+    expect(dialog.isConnected).toBe(false);
+
+    // Close button still closes via dialog.close() and preserves failed-thumbnail focus restore.
+    zoom.focus();
+    const second = openLightbox(zoom);
+    const secondClose = vi.fn(() => {
+      second.open = false;
+      second.dispatchEvent(new Event("close"));
+    });
+    second.close = secondClose;
+    const retry = fail();
+    second.querySelector<HTMLButtonElement>("button")!.click();
+    expect(secondClose).toHaveBeenCalledTimes(1);
+    expect(second.isConnected).toBe(false);
+    expect(active()).toBe(retry);
+  });
 });

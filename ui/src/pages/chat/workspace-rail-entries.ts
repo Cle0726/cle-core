@@ -35,7 +35,7 @@ type WorkspaceRailEntry = {
   styleId: string;
   asset: string;
   styleText: () => string;
-  mount: (rail: Element, assetURL: string) => HTMLAnchorElement;
+  mount: (rail: Element, assetURL: string) => HTMLButtonElement;
 };
 
 const WORKSPACE_RAIL_ENTRIES: readonly WorkspaceRailEntry[] = [

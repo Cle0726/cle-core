@@ -5,6 +5,13 @@
  * 全部从 deps 注入，模块内部不读写任何 window 全局。
  */
 
+import {
+  buildCustomConnectorConfig,
+  deriveConnectorNameStem,
+  describeConnectorServerState,
+  resolveConnectorSaveName,
+} from "./index.ts";
+
 export type ConnectorRequestFn = (
   name: string,
   params?: Record<string, unknown>,
@@ -32,7 +39,35 @@ export const SETTINGS_CLASS_PREFIX = "pk-settings__";
 
 const PANEL_ID = "pinkie-connectors";
 const SLOW_REQUEST_MS = 70_000;
-const NAME_PATTERN = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
+const SVG_NS = "http://www.w3.org/2000/svg";
+const PAGE_ICON_PATHS: Record<string, string> = {
+  plug: "M8 3v5m8-5v5M5 8h14v2a7 7 0 0 1-14 0Zm7 9v5",
+};
+
+function putPageIcon(doc: Document, host: Element, name: string): void {
+  const putIcon = (
+    doc.defaultView as {
+      Pinkie?: { pageTools?: { putIcon?: (target: Element, icon: string) => void } };
+    } | null
+  )?.Pinkie?.pageTools?.putIcon;
+  if (typeof putIcon === "function") {
+    putIcon(host, name);
+    return;
+  }
+  const pathData = PAGE_ICON_PATHS[name];
+  if (!pathData) {
+    host.textContent = name;
+    return;
+  }
+  const svg = doc.createElementNS(SVG_NS, "svg");
+  const path = doc.createElementNS(SVG_NS, "path");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("class", "pinkie-page-mark");
+  svg.setAttribute("aria-hidden", "true");
+  path.setAttribute("d", pathData);
+  svg.append(path);
+  host.append(svg);
+}
 
 type RecipeKind = "token" | "oauth" | "folder" | "custom";
 
@@ -175,47 +210,6 @@ function parseLogin(value: unknown): { authorized: boolean; url: string | undefi
 
 const recipeOf = (server: ServerEntry): Recipe =>
   RECIPES.find((r) => r.id === server.name.replace(/-\d+$/, "")) ?? CUSTOM_RECIPE;
-
-function nameStem(config: JsonRecord): string {
-  const url = asString(config.url);
-  if (url) {
-    try {
-      const host = new URL(url).hostname.split(".").slice(-2, -1)[0];
-      if (host) {
-        return host;
-      }
-    } catch {
-      // 地址解析不了就退回按命令起名。
-    }
-  }
-  const command = asString(config.command);
-  if (!command) {
-    return "";
-  }
-  return (
-    command
-      .replace(/\.(cmd|exe|bat)$/i, "")
-      .split(/[\\/]/)
-      .pop() ?? ""
-  );
-}
-
-function connectorName(recipe: Recipe, config: JsonRecord, typed: string): string {
-  if (typed) {
-    if (!NAME_PATTERN.test(typed)) {
-      throw new Error("名称请用 1–64 个字母、数字、短横线或下划线。");
-    }
-    return typed;
-  }
-  if (recipe.kind !== "custom") {
-    return recipe.id;
-  }
-  const base = (nameStem(config) || "service")
-    .toLowerCase()
-    .replace(/[^a-z0-9_-]/g, "")
-    .slice(0, 40);
-  return base || "service";
-}
 
 /* ── 状态行 ── */
 
@@ -377,7 +371,8 @@ function createKit(doc: Document, prefix: string, signal: AbortSignal) {
   function card(parent: Element, icon: string, title: string, hint: string): HTMLElement {
     const s = node("section", `${prefix}card pk-cap`);
     const h = node("header", `${prefix}card-header`);
-    const ic = node("span", `${prefix}icon`, icon);
+    const ic = node("span", `${prefix}icon`);
+    putPageIcon(doc, ic, icon);
     ic.setAttribute("aria-hidden", "true");
     h.append(ic, node("h3", `${prefix}card-title`, title));
     s.append(h, node("p", `${prefix}card-hint`, hint));
@@ -466,7 +461,7 @@ export function createConnectorPanel(deps: ConnectorPanelDeps): ConnectorPanelHa
 
     const box = card(
       parent,
-      "🔌",
+      "plug",
       "连接器",
       "把你自己的账号和资料接给碧琪，她就能直接去查、去读。密钥只存在这台电脑上。",
     );
@@ -483,15 +478,6 @@ export function createConnectorPanel(deps: ConnectorPanelDeps): ConnectorPanelHa
     const probed = new Map<string, ProbeState>();
     const recipeButtons = new Map<string, HTMLButtonElement>();
     const rows = new Map<string, HTMLElement>();
-
-    function uniqueName(base: string): string {
-      let name = base;
-      let i = 2;
-      while (servers.some((s) => s.name === name)) {
-        name = `${base}-${i++}`;
-      }
-      return name;
-    }
 
     function markSelected(id: string | null): void {
       for (const [recipeId, b] of recipeButtons) {
@@ -644,66 +630,21 @@ export function createConnectorPanel(deps: ConnectorPanelDeps): ConnectorPanelHa
       const json = textArea(more, '{"command":"npx","args":["-y","…"]}', 4);
       sheet.append(more);
 
-      function readLocal(fieldsNow: NonNullable<typeof local>): JsonRecord {
-        const command = fieldsNow.command.value.trim();
-        if (!command) {
-          throw new Error("填一下启动命令。");
-        }
-        const argText = fieldsNow.args.value.trim();
-        const config: JsonRecord = { command, args: argText ? argText.split(/\s+/) : [] };
-        const pairs = fieldsNow.env.value
-          .split("\n")
-          .map((row) => row.trim())
-          .filter(Boolean)
-          .map((row): [string, string] => {
-            const i = row.indexOf("=");
-            if (i < 1) {
-              throw new Error("环境变量一行一个，写成 KEY=VALUE。");
-            }
-            return [row.slice(0, i).trim(), row.slice(i + 1).trim()];
-          });
-        if (pairs.length) {
-          config.env = Object.fromEntries(pairs);
-        }
-        return config;
-      }
-
-      function readRemote(fieldsNow: NonNullable<typeof remote>): JsonRecord {
-        const url = fieldsNow.url.value.trim();
-        if (!/^https?:\/\//.test(url)) {
-          throw new Error("填一下服务地址。");
-        }
-        const config: JsonRecord = { url, transport: "streamable-http" };
-        const auth = fieldsNow.auth.value.trim();
-        if (auth) {
-          config.headers = { Authorization: `Bearer ${auth}` };
-        }
-        return config;
-      }
-
       return {
         focusTarget: () => remote?.url ?? local?.command ?? null,
         readConfig: () => {
-          const raw = json.value.trim();
-          if (raw) {
-            let parsed: unknown;
-            try {
-              parsed = JSON.parse(raw);
-            } catch {
-              throw new Error("这段配置不是有效的 JSON。");
-            }
-            if (!isRecord(parsed)) {
-              throw new Error("这段配置不是有效的 JSON。");
-            }
-            return parsed;
+          const jsonText = json.value.trim();
+          if (!jsonText && local && !local.command.value.trim()) {
+            throw new Error("填一下启动命令。");
           }
-          if (local) {
-            return readLocal(local);
-          }
-          if (remote) {
-            return readRemote(remote);
-          }
-          throw new Error("填一下服务地址。");
+          return buildCustomConnectorConfig({
+            jsonText,
+            command: local?.command.value ?? "",
+            argsText: local?.args.value ?? "",
+            envText: local?.env.value ?? "",
+            url: remote?.url.value ?? "",
+            authToken: remote?.auth.value ?? "",
+          });
         },
         typedName: () => serverName?.value.trim() ?? "",
         clearSecrets: () => {
@@ -738,8 +679,12 @@ export function createConnectorPanel(deps: ConnectorPanelDeps): ConnectorPanelHa
           s,
           async () => {
             const config = form.readConfig(currentItem());
-            const name = uniqueName(connectorName(recipe, config, form.typedName()));
-            await request("pinkie.connectors.add", { name, config });
+            const name = resolveConnectorSaveName(
+              form.typedName(),
+              deriveConnectorNameStem(recipe, config),
+              servers,
+            );
+            await request("pinkie.connectors.save", { name, config });
             form.clearSecrets();
             await load();
             closeSheet();
@@ -760,14 +705,17 @@ export function createConnectorPanel(deps: ConnectorPanelDeps): ConnectorPanelHa
     }
 
     function serverState(server: ServerEntry): [string, string] {
-      if (!server.enabled) {
-        return ["off", "已暂停"];
+      const badge = describeConnectorServerState(server, probed.get(server.name));
+      switch (badge.state) {
+        case "off":
+          return ["off", "已暂停"];
+        case "idle":
+          return ["idle", "还没测试"];
+        case "on":
+          return ["on", `能用 · ${badge.toolCount} 个功能`];
+        case "bad":
+          return ["bad", "连不上"];
       }
-      const probe = probed.get(server.name);
-      if (!probe) {
-        return ["idle", "还没测试"];
-      }
-      return probe.ok ? ["on", `能用 · ${probe.tools} 个功能`] : ["bad", "连不上"];
     }
 
     function loginButton(server: ServerEntry, row: HTMLElement): HTMLButtonElement {
@@ -848,7 +796,7 @@ export function createConnectorPanel(deps: ConnectorPanelDeps): ConnectorPanelHa
           out,
           async () => {
             const outcome = parseProbe(
-              await request("pinkie.connectors.test", { name: server.name }, SLOW_REQUEST_MS),
+              await request("pinkie.connectors.probe", { name: server.name }, SLOW_REQUEST_MS),
               server.name,
             );
             if (outcome.tools === null || outcome.diagnosticCount > 0) {
@@ -887,7 +835,7 @@ export function createConnectorPanel(deps: ConnectorPanelDeps): ConnectorPanelHa
         server.enabled,
         `${server.enabled ? "暂停" : "启用"}「${server.name}」`,
         attempt(out, async (on: boolean) => {
-          await request("pinkie.connectors.setEnabled", { name: server.name, enabled: on });
+          await request("pinkie.connectors.toggle", { name: server.name, enabled: on });
           await load();
           say(out, on ? "已启用，新开的对话里生效。" : "已暂停。", "ok");
         }),

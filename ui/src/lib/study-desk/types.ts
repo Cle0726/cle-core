@@ -28,9 +28,9 @@ export interface StudyDeskMotionApi {
   readonly reduced?: boolean;
   readonly gsap?: {
     to: (target: Record<string, unknown>, vars: Record<string, unknown>) => StudyDeskMotionTween;
-  };
+  } | null;
   drawIn?: (element: SVGElement) => StudyDeskMotionTween | undefined;
-  splitIn?: (element: HTMLElement) => StudyDeskMotionTween | undefined;
+  splitIn?: (element: HTMLElement) => StudyDeskMotionTween | null | undefined;
   confettiAt?: (element: HTMLElement, size?: string) => void;
 }
 
@@ -51,8 +51,8 @@ export interface StudyDeskPaneState {
 export interface StudyDeskViewContext {
   request: StudyDeskRequestFn;
   sessionKey: string | (() => string);
-  go: (view: string, params?: Record<string, unknown>) => void;
-  pane?: { state: StudyDeskPaneState };
+  go: (view: string, params?: Record<string, unknown>) => boolean | void;
+  pane?: { state: StudyDeskPaneState; builtin?: { mountToday: (host: HTMLElement) => void } };
   motion?: StudyDeskMotionApi;
   icon?: StudyDeskIconFn;
   sticker?: StudyDeskStickerFn;
@@ -85,8 +85,10 @@ export interface StudyDeskMasterySubject {
 }
 
 export interface StudyDeskLocalSnapshot {
+  gameStack?: string[];
   deskView?: string;
   today?: {
+    focus?: import("../study-game/types.ts").StudyGameFocusPayload;
     mastery?: {
       subjects?: StudyDeskMasterySubject[];
     };
@@ -100,10 +102,10 @@ export interface StudyDeskHostBridge {
   sessionKey?: () => string;
   icon?: StudyDeskIconFn;
   sticker?: StudyDeskStickerFn;
-  go: (view: string, params?: Record<string, unknown>) => void;
+  go: (view: string, params?: Record<string, unknown>) => boolean | void;
   local?: () => StudyDeskLocalSnapshot;
   hasChat?: () => boolean;
-  toggleChat?: (force?: boolean) => void;
+  toggleChat?: (force?: boolean) => boolean | void;
   registerView?: (id: string, spec: StudyDeskViewSpec) => void;
   startSet?: (options: { chapter: string; item: number; size?: number }) => Promise<unknown>;
   openRef?: (ref: string, fallback?: Record<string, unknown>) => void;

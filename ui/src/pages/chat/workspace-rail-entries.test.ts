@@ -2,15 +2,13 @@ import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { render } from "lit";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
-  PARTY_ENTRY_ARIA_LABEL,
-  PARTY_ENTRY_HREF,
+  PARTY_ENTRY_DEV_TOAST,
   PARTY_ENTRY_ID,
   PARTY_ENTRY_LABEL_TEXT,
   PARTY_ENTRY_TITLE,
-  ROUNDTABLE_ENTRY_ARIA_LABEL,
-  ROUNDTABLE_ENTRY_HREF,
+  ROUNDTABLE_ENTRY_DEV_TOAST,
   ROUNDTABLE_ENTRY_ID,
   ROUNDTABLE_ENTRY_LABEL_TEXT,
   ROUNDTABLE_ENTRY_TITLE,
@@ -76,6 +74,8 @@ function switchMode(mode: "metre" | "chat"): void {
   window.dispatchEvent(new CustomEvent("laolao:modechange", { detail: { mode } }));
 }
 
+const TOAST_KEY = "__laolaoToast";
+
 afterEach(() => {
   for (const unbind of unbinders.splice(0)) {
     unbind();
@@ -84,24 +84,31 @@ afterEach(() => {
   document.getElementById(ROUNDTABLE_ENTRY_STYLE_ID)?.remove();
   document.getElementById(PARTY_ENTRY_STYLE_ID)?.remove();
   document.documentElement.removeAttribute("data-laolao-mode");
+  delete (window as unknown as Record<string, unknown>)[TOAST_KEY];
 });
 
 describe("party entry wiring", () => {
-  it("mounts 派对空间 with the legacy text, href and avatar", () => {
+  it("mounts 派对空间 as a dev-gated button with avatar and toast click behavior", () => {
     const rail = addRail();
+    const toast = vi.fn();
+    (window as unknown as Record<string, unknown>)[TOAST_KEY] = toast;
 
     syncWorkspaceRailEntries();
 
-    const link = document.getElementById(PARTY_ENTRY_ID) as HTMLAnchorElement;
-    expect(link.parentElement).toBe(rail);
-    expect(link.href).toBe(PARTY_ENTRY_HREF);
-    expect(link.title).toBe(PARTY_ENTRY_TITLE);
-    expect(link.getAttribute("aria-label")).toBe(PARTY_ENTRY_ARIA_LABEL);
-    expect(link.querySelector("span")?.textContent).toBe(PARTY_ENTRY_LABEL_TEXT);
-    expect(link.querySelector("img")?.getAttribute("src")).toBe("/laolao-party-avatar-v1.png");
+    const button = document.getElementById(PARTY_ENTRY_ID) as HTMLButtonElement;
+    expect(button.tagName).toBe("BUTTON");
+    expect(button.type).toBe("button");
+    expect(button.parentElement).toBe(rail);
+    expect(button.getAttribute("href")).toBeNull();
+    expect(button.getAttribute("aria-label")).toBeNull();
+    expect(button.title).toBe(PARTY_ENTRY_TITLE);
+    expect(button.querySelector("span")?.textContent).toBe(PARTY_ENTRY_LABEL_TEXT);
+    expect(button.querySelector("img")?.getAttribute("src")).toBe("/laolao-party-avatar-v1.png");
     expect(workspaceRailAssetPath(PARTY_ENTRY_ASSET, "/openclaw/chat")).toBe(
       "/openclaw/laolao-party-avatar-v1.png",
     );
+    button.click();
+    expect(toast).toHaveBeenCalledExactlyOnceWith(PARTY_ENTRY_DEV_TOAST);
   });
 
   it("keeps the legacy load order: 派对空间 then 灵感圆桌 at the end of the rail", () => {
@@ -149,22 +156,28 @@ describe("workspaceRailAssetPath", () => {
 });
 
 describe("syncWorkspaceRailEntries", () => {
-  it("mounts the roundtable link as the last child of the rail, like the legacy script", () => {
+  it("mounts the roundtable button as the last child of the rail, without href", () => {
     const rail = addRail();
     rail.append(document.createElement("button"));
+    const toast = vi.fn();
+    (window as unknown as Record<string, unknown>)[TOAST_KEY] = toast;
 
     syncWorkspaceRailEntries();
 
-    const link = document.getElementById(ROUNDTABLE_ENTRY_ID) as HTMLAnchorElement;
-    expect(link.parentElement).toBe(rail);
-    expect(rail.lastElementChild).toBe(link);
-    expect(link.href).toBe(ROUNDTABLE_ENTRY_HREF);
-    expect(link.title).toBe(ROUNDTABLE_ENTRY_TITLE);
-    expect(link.getAttribute("aria-label")).toBe(ROUNDTABLE_ENTRY_ARIA_LABEL);
-    expect(link.querySelector("span")?.textContent).toBe(ROUNDTABLE_ENTRY_LABEL_TEXT);
-    expect(link.querySelector("img")?.getAttribute("src")).toBe(
+    const button = document.getElementById(ROUNDTABLE_ENTRY_ID) as HTMLButtonElement;
+    expect(button.tagName).toBe("BUTTON");
+    expect(button.type).toBe("button");
+    expect(button.parentElement).toBe(rail);
+    expect(rail.lastElementChild).toBe(button);
+    expect(button.getAttribute("href")).toBeNull();
+    expect(button.getAttribute("aria-label")).toBeNull();
+    expect(button.title).toBe(ROUNDTABLE_ENTRY_TITLE);
+    expect(button.querySelector("span")?.textContent).toBe(ROUNDTABLE_ENTRY_LABEL_TEXT);
+    expect(button.querySelector("img")?.getAttribute("src")).toBe(
       "/laolao-roundtable-entry-v2-clean.png",
     );
+    button.click();
+    expect(toast).toHaveBeenCalledExactlyOnceWith(ROUNDTABLE_ENTRY_DEV_TOAST);
   });
 
   it("injects the entry style once and reuses the mounted link", () => {
@@ -324,7 +337,8 @@ describe("modechange lifecycle on a fixed rail", () => {
     expect(document.querySelectorAll(`#${ROUNDTABLE_ENTRY_ID}`)).toHaveLength(1);
     expect(nextParty.querySelector("span")?.textContent).toBe(PARTY_ENTRY_LABEL_TEXT);
     expect(nextRoundtable.querySelector("span")?.textContent).toBe(ROUNDTABLE_ENTRY_LABEL_TEXT);
-    expect(nextRoundtable.href).toBe(ROUNDTABLE_ENTRY_HREF);
+    expect(nextRoundtable.tagName).toBe("BUTTON");
+    expect(nextRoundtable.getAttribute("href")).toBeNull();
     expect([...rail.children].map((node) => node.id).slice(-2)).toEqual([
       PARTY_ENTRY_ID,
       ROUNDTABLE_ENTRY_ID,

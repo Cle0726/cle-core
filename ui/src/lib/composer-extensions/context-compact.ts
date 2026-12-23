@@ -226,6 +226,7 @@ export function createContextCompactDom(
     }
   };
 
+  // Dock under body to escape the composer's stacking context; preserve any focus lost in the move.
   const dockPanel = (viewer: ViewerElement): void => {
     const panel = panelOf(viewer);
     if (!panel) {
@@ -233,8 +234,17 @@ export function createContextCompactDom(
     }
     if (viewer.open && viewer.isConnected) {
       if (panel.parentElement !== doc.body) {
+        const focused = doc.activeElement;
         doc.body.append(panel);
         panel.classList.add("is-floating");
+        if (
+          doc.activeElement === doc.body &&
+          focused &&
+          panel.contains(focused) &&
+          typeof (focused as HTMLElement).focus === "function"
+        ) {
+          (focused as HTMLElement).focus({ preventScroll: true });
+        }
       }
       placePanel(viewer);
     } else if (panel.parentElement !== viewer) {
@@ -573,14 +583,27 @@ export function createContextCompactDom(
   };
 
   const onKeyDown = (event: KeyboardEvent): void => {
-    if (event.key !== "Escape" || isLegacyActive()) {
+    if (
+      event.key !== "Escape" ||
+      event.defaultPrevented ||
+      event.isComposing ||
+      event.keyCode === 229 ||
+      isLegacyActive()
+    ) {
       return;
     }
     closePopover();
     const open = doc.querySelector(".laolao-context-viewer[open]") as ViewerElement | null;
+    const target = event.target as Node | null;
+    const ownsEscape = Boolean(
+      open && target && (open.contains(target) || panelOf(open)?.contains(target)),
+    );
     if (open) {
       open.removeAttribute("open");
-      open.querySelector("summary")?.focus();
+      if (ownsEscape) {
+        event.preventDefault();
+        open.querySelector("summary")?.focus({ preventScroll: true });
+      }
     }
   };
 

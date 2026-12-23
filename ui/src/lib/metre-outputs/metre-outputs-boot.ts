@@ -190,12 +190,22 @@ export function installMetreOutputs(
     }
   };
 
+  // A stale failure must not replace a newer list or clear its loading indicator.
+  let revision = 0;
+  function invalidate() {
+    revision++;
+    s.busy = false;
+    s.art = null;
+    s.error = "";
+  }
   async function load(): Promise<void> {
     const bench = wb();
     const key = sessionNow();
     if (disposed || !bench?.rpc || !key || !isMetre()) {
       return;
     }
+    const ticket = ++revision;
+    const current = () => ticket === revision && !disposed && isMetre() && sessionNow() === key;
     s.busy = true;
     s.error = "";
     bench.refreshPage?.(OUTPUTS_PAGE);
@@ -208,19 +218,20 @@ export function installMetreOutputs(
       if (result?.ok === false) {
         throw new Error(String(result.error || "没有成功"));
       }
-      if (sessionNow() === key) {
+      if (current()) {
         s.art = {
           key,
           items: Array.isArray(result?.items) ? (result.items as ArtifactItem[]) : [],
         };
       }
     } catch (error) {
+      if (!current()) return;
       const message = (error as { message?: unknown } | null)?.message;
       s.error = String(message || error);
     } finally {
-      s.busy = false;
+      if (ticket === revision) s.busy = false;
     }
-    if (disposed) {
+    if (!current()) {
       return;
     }
     bench.refreshPage?.(OUTPUTS_PAGE);
@@ -255,6 +266,7 @@ export function installMetreOutputs(
   };
 
   function render(box: HTMLElement): void {
+    if (disposed || !isMetre()) return;
     const page = el("div", "pk-wb-page pk-mout");
     page.append(el("h1", "pk-wb-page__title", PAGE_TITLE));
     const rows = rowsNow();
@@ -372,8 +384,7 @@ export function installMetreOutputs(
   };
   const onSessionSelected: EventListener = () => {
     attach();
-    s.art = null;
-    s.error = "";
+    invalidate();
     if (pageOpen() && isMetre()) {
       void load();
     } else {
@@ -382,6 +393,7 @@ export function installMetreOutputs(
   };
   const onModeChange: EventListener = () => {
     attach();
+    if (!isMetre()) invalidate();
     repaint();
   };
   const onReady: EventListener = () => attach();

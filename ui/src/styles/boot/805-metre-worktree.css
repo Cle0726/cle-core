@@ -50,31 +50,16 @@ html[data-laolao-mode="metre"]
   color: var(--metre-text);
   opacity: 0.72;
 }
-/* A tagged row reserves the title and lets the branch use the remaining width. */
-@media (max-width: 1100px) {
-  html[data-laolao-mode="metre"]
-    aside.sidebar
-    .session-row-host
-    .sidebar-recent-session__link:has(> .pk-ml-wt)
-    > .sidebar-recent-session__name {
-    flex: 0 1 auto;
-    max-width: 50%;
-  }
-}
-@media (min-width: 1101px) {
-  html[data-laolao-mode="metre"]
-    aside.sidebar
-    .session-row-host
-    .sidebar-recent-session__link:has(> .pk-ml-wt)
-    > .sidebar-recent-session__name {
-    flex: 0 1 auto;
-    min-width: 3em;
-    max-width: none;
-  }
-  html[data-laolao-mode="metre"] aside.sidebar .session-row-host .pk-ml-wt:has(.pk-ml-wt__branch) {
-    flex: 1 1 auto;
-    min-width: 0;
-  }
+/* Let the title keep its intrinsic width, including on narrow sidebars.
+ * The zero-basis tag takes only the space left after laying out the title. */
+html[data-laolao-mode="metre"]
+  aside.sidebar
+  .session-row-host
+  .sidebar-recent-session__link:has(> .pk-ml-wt)
+  > .sidebar-recent-session__name {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: none;
 }
 /* Branch takes the first line. A project and its dot must fit together with at least
  * five visible letters plus an ellipsis; otherwise they wrap onto the clipped second line.

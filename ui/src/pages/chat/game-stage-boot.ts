@@ -18,6 +18,7 @@
  *   (`__pinkieStudyDesk`) and loadout (`__pinkieLoadout`) are resolved live at
  *   call time, as the injection did, so they may arrive after the stage.
  */
+import { nativeGameHost } from "../../lib/study-desk/game-host.ts";
 import { createStudyGameStage } from "../../lib/study-game/stage.ts";
 import type {
   StudyGameClient,
@@ -86,7 +87,7 @@ export function installGameStage(
       storage: readStorage(target),
       getGame: () => live<Pick<StudyGameClient, "art" | "portrait" | "fxForm">>(GAME),
       getFx: () => live<StudyGameFxEngine>(FX),
-      getDesk: () => live<Pick<StudyGameDeskBridge, "motion">>(DESK),
+      getDesk: () => nativeGameHost(target) ?? live<Pick<StudyGameDeskBridge, "motion">>(DESK),
       // The stage reads `options.loadout` at burst/hit time; keep it live like the injection.
       get loadout() {
         return live<StudyGameLoadoutBridge>(LOADOUT);

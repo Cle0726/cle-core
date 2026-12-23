@@ -14,6 +14,7 @@ import {
   lampPop,
   LIGHTS_DURATION_MS,
   lightFactor,
+  melodySpeed,
   melodyWordTiming,
   mixChannel,
   parseRgbTriplet,
@@ -25,6 +26,9 @@ import {
   turnFrame,
   turnPalette,
   TURN_DURATION_MS,
+  TURN_MAX_PIXELS,
+  TURN_RAPID_WINDOW_MS,
+  TURN_REAL_DURATION_MS,
   type MetreStageFxOptions,
 } from "./metre-stagefx.ts";
 
@@ -91,19 +95,26 @@ function createMock2DContext(
   } as unknown as CanvasRenderingContext2D;
 }
 
+let listenersController: AbortController;
+
 beforeEach(() => {
+  listenersController = new AbortController();
   document.documentElement.removeAttribute("data-laolao-mode");
   document.documentElement.removeAttribute("data-theme");
   document.documentElement.removeAttribute("data-pinkie-night");
   document.documentElement.removeAttribute("data-metre-band-low");
+  document.documentElement.removeAttribute("data-pinkie-reduce-motion");
 });
 
 afterEach(() => {
+  listenersController.abort();
   document.body.innerHTML = "";
   document.documentElement.removeAttribute("data-laolao-mode");
   document.documentElement.removeAttribute("data-theme");
   document.documentElement.removeAttribute("data-pinkie-night");
   document.documentElement.removeAttribute("data-metre-band-low");
+  document.documentElement.removeAttribute("data-pinkie-reduce-motion");
+  delete (window as unknown as Record<string, unknown>).Pinkie;
   vi.restoreAllMocks();
 });
 
@@ -348,9 +359,12 @@ describe("melodyWordTiming（纯函数，逐词下落时间轴）", () => {
     expect(t0.land).toBe(t0.fall + 190);
   });
 
-  it("y 的大小由 random(index, 13) 决定，且始终为负（向上）", () => {
-    const timing = melodyWordTiming(2, 5, () => 0);
-    expect(timing.y).toBeLessThan(0);
+  it("y 的大小由 random(index, 13) 决定，且始终为负（向上）；quick 档位步幅更小且速度缩放更快", () => {
+    const normal = melodyWordTiming(2, 5, () => 0, false);
+    const quick = melodyWordTiming(2, 5, () => 0, true);
+    expect(normal.y).toBe(-5);
+    expect(quick.y).toBe(-2);
+    expect(melodySpeed(5, true)).toBeLessThan(melodySpeed(5, false));
   });
 });
 
@@ -362,6 +376,7 @@ function createOptions(overrides: Partial<MetreStageFxOptions> = {}): MetreStage
     isReducedMotion: () => false,
     devicePixelRatio: () => 1,
     random: () => 0.5,
+    signal: listenersController.signal,
     ...overrides,
   };
 }
@@ -380,19 +395,21 @@ describe("createMetreStageFx().turn（画布换页动效）", () => {
     expect(document.querySelector("canvas.pk-metre-turn")).toBeNull();
   });
 
-  it("矩形过小时不创建画布", async () => {
+  it("矩形过小（宽 < 80 或高 < 90）或页面隐藏时不创建画布", async () => {
     setMetre(true);
+    vi.spyOn(document, "hidden", "get").mockReturnValue(false);
     const fx = createMetreStageFx(createOptions());
-    await fx.turn({ left: 0, top: 0, width: 40, height: 40 });
+    await fx.turn({ left: 0, top: 0, width: 40, height: 120 });
+    await fx.turn({ left: 0, top: 0, width: 120, height: 85 });
+    expect(document.querySelector("canvas.pk-metre-turn")).toBeNull();
+
+    vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+    await fx.turn({ left: 0, top: 0, width: 300, height: 300 });
     expect(document.querySelector("canvas.pk-metre-turn")).toBeNull();
   });
 
-  it("Metre 模式下运行到底后移除画布（伪造 rAF 驱动到完成）", async () => {
+  it("Metre 模式下按 320ms 实际时长运行到底后移除画布，并按像素预算限制 DPR", async () => {
     setMetre(true);
-    // jsdom reports `document.hidden === true` by default (no
-    // `pretendToBeVisual`), which would make `frame()` take its real,
-    // un-mocked `setTimeout` branch instead of the fake `requestAnimationFrame`
-    // this test drives — stub it visible so the fake raf path actually runs.
     vi.spyOn(document, "hidden", "get").mockReturnValue(false);
     const fakeRaf = createFakeRaf();
     let elapsed = 0;
@@ -412,33 +429,31 @@ describe("createMetreStageFx().turn（画布换页动效）", () => {
     const fx = createMetreStageFx(
       createOptions({
         now: () => elapsed,
+        devicePixelRatio: () => 2,
         requestAnimationFrame: fakeRaf.requestAnimationFrame,
       }),
     );
-    const turnPromise = fx.turn({ left: 0, top: 0, width: 300, height: 300 });
-    // Drive past TURN_DURATION_MS so the internal while-loop exits. Each
-    // `fakeRaf.step()` resolves the pending `frame()` promise, but its
-    // `await frame()` continuation inside `turn()` only runs as a microtask —
-    // yield one tick after every step so that continuation has a chance to
-    // re-register (or stop registering) the next requestAnimationFrame
-    // before we check `pendingCount()` again.
-    for (let i = 0; i < 20 && fakeRaf.pendingCount() > 0; i += 1) {
-      elapsed += 100;
-      fakeRaf.step();
-      await Promise.resolve();
-    }
+    // 1600 * 1000 = 1_600_000 CSS px -> DPR 2 would be 6.4M px, capped by sqrt(2.2M / 1.6M) ~= 1.1726.
+    const turnPromise = fx.turn({ left: 0, top: 0, width: 1600, height: 1000 });
+    const cv = document.querySelector<HTMLCanvasElement>("canvas.pk-metre-turn")!;
+    expect(cv).not.toBeNull();
+    expect(cv.width * cv.height).toBeLessThanOrEqual(TURN_MAX_PIXELS + 5000);
+    expect(cv.width).toBeLessThan(1600 * 2);
+
+    // 320ms completes the turn (shortened from 580ms).
+    elapsed = TURN_REAL_DURATION_MS;
+    fakeRaf.step();
+    await Promise.resolve();
     await turnPromise;
     expect(document.querySelector("canvas.pk-metre-turn")).toBeNull();
     createElementSpy.mockRestore();
   });
 
-  it("同一时刻只允许一次换页动效在跑", async () => {
+  it("打断进行中的翻谱不叠新页（即使时间已超 360ms），且 360ms 内连切也被抑制", async () => {
     setMetre(true);
-    // Same jsdom `document.hidden` quirk as the previous test — stub it
-    // visible so `frame()` takes the fake-raf branch this test drives.
     vi.spyOn(document, "hidden", "get").mockReturnValue(false);
     const fakeRaf = createFakeRaf();
-    let elapsed = 0;
+    let elapsed = 1000;
     const ctx = createMock2DContext();
     const originalCreateElement = document.createElement.bind(document);
     vi.spyOn(document, "createElement").mockImplementation((tag: string) => {
@@ -457,14 +472,30 @@ describe("createMetreStageFx().turn（画布换页动效）", () => {
       }),
     );
     const first = fx.turn({ left: 0, top: 0, width: 300, height: 300 });
-    const second = fx.turn({ left: 0, top: 0, width: 300, height: 300 });
     expect(document.querySelectorAll("canvas.pk-metre-turn")).toHaveLength(1);
-    for (let i = 0; i < 20 && fakeRaf.pendingCount() > 0; i += 1) {
-      elapsed += 100;
+
+    // Even if drawing the first frame stalled past 360ms, interrupting an active turn suppresses starting a second turn.
+    elapsed += 500;
+    const second = fx.turn({ left: 0, top: 0, width: 300, height: 300 });
+    expect(document.querySelectorAll("canvas.pk-metre-turn")).toHaveLength(0);
+
+    // Rapid follow-up within 360ms is also suppressed.
+    elapsed += TURN_RAPID_WINDOW_MS - 10;
+    const third = fx.turn({ left: 0, top: 0, width: 300, height: 300 });
+    expect(document.querySelectorAll("canvas.pk-metre-turn")).toHaveLength(0);
+
+    // After >= 360ms with no turn in flight, a new turn is allowed and pointerdown settles it.
+    elapsed += TURN_RAPID_WINDOW_MS;
+    const fourth = fx.turn({ left: 0, top: 0, width: 300, height: 300 });
+    expect(document.querySelectorAll("canvas.pk-metre-turn")).toHaveLength(1);
+    document.dispatchEvent(new Event("pointerdown"));
+    expect(document.querySelectorAll("canvas.pk-metre-turn")).toHaveLength(0);
+
+    for (let i = 0; i < 4 && fakeRaf.pendingCount() > 0; i += 1) {
       fakeRaf.step();
       await Promise.resolve();
     }
-    await Promise.all([first, second]);
+    await Promise.all([first, second, third, fourth]);
   });
 });
 
@@ -537,8 +568,9 @@ describe("createMetreStageFx().melody（引导语逐词动效，同步排程部�
     expect(line.classList.contains("is-sung")).toBe(false);
   });
 
-  it("Metre 模式下隐藏原行并创建飞字层", () => {
+  it("Metre 模式下隐藏原行并创建飞字层，支持 finishLine 与 settle 事件打断", () => {
     setMetre(true);
+    vi.spyOn(document, "hidden", "get").mockReturnValue(false);
     const line = document.createElement("div");
     line.innerHTML = '<span class="pk-metre-ch">你</span><span class="pk-metre-ch">好</span>';
     document.body.append(line);
@@ -563,10 +595,22 @@ describe("createMetreStageFx().melody（引导语逐词动效，同步排程部�
     expect(line.classList.contains("is-sung")).toBe(true);
     expect(line.style.visibility).toBe("hidden");
     expect(document.querySelector(".pk-metre-fly")).not.toBeNull();
+
+    fx.finishLine();
+    expect(line.style.visibility).toBe("");
+    expect(document.querySelector(".pk-metre-fly")).toBeNull();
+
+    // Settled on laolao:modechange and pinkie:motion-change when reduced motion activates.
+    fx.melody(line, true);
+    expect(document.querySelector(".pk-metre-fly")).not.toBeNull();
+    window.dispatchEvent(new Event("laolao:modechange"));
+    expect(document.querySelector(".pk-metre-fly")).toBeNull();
+    expect(line.style.visibility).toBe("");
   });
 
-  it("重复调用会清掉上一次的飞字层", () => {
+  it("重复调用会清掉上一次的飞字层，减弱动效事件立即结算", () => {
     setMetre(true);
+    vi.spyOn(document, "hidden", "get").mockReturnValue(false);
     const line = document.createElement("div");
     line.innerHTML = '<span class="pk-metre-ch">你</span>';
     document.body.append(line);
@@ -584,10 +628,65 @@ describe("createMetreStageFx().melody（引导语逐词动效，同步排程部�
     });
     ch.animate = vi.fn() as unknown as HTMLElement["animate"];
 
-    const fx = createMetreStageFx(createOptions());
+    let reduced = false;
+    const fx = createMetreStageFx(createOptions({ isReducedMotion: () => reduced }));
     fx.melody(line);
     fx.melody(line);
     expect(document.querySelectorAll(".pk-metre-fly")).toHaveLength(1);
+
+    reduced = true;
+    window.dispatchEvent(new CustomEvent("pinkie:motion-change", { detail: { reduce: true } }));
+    expect(document.querySelectorAll(".pk-metre-fly")).toHaveLength(0);
+    expect(line.style.visibility).toBe("");
+  });
+
+  it("quick=true 时动画时长与定时结算都按快速档缩放", () => {
+    setMetre(true);
+    vi.spyOn(document, "hidden", "get").mockReturnValue(false);
+    const line = document.createElement("div");
+    line.innerHTML = Array.from(
+      { length: 12 },
+      (_, i) => `<span class="pk-metre-ch">${i}</span>`,
+    ).join("");
+    document.body.append(line);
+    for (const ch of line.querySelectorAll("span")) {
+      vi.spyOn(ch, "getBoundingClientRect").mockReturnValue({
+        left: 0,
+        top: 0,
+        width: 10,
+        height: 10,
+        right: 10,
+        bottom: 10,
+        x: 0,
+        y: 0,
+        toJSON: () => ({}),
+      });
+    }
+    const animateSpy = vi.spyOn(HTMLElement.prototype, "animate").mockReturnValue({} as Animation);
+    const scheduled: number[] = [];
+    const fx = createMetreStageFx(
+      createOptions({
+        setTimeout: (_cb, ms) => {
+          scheduled.push(ms);
+          return scheduled.length;
+        },
+        clearTimeout: () => {},
+      }),
+    );
+
+    fx.melody(line, false);
+    const normalDuration = (animateSpy.mock.calls[0]?.[1] as KeyframeAnimationOptions)
+      ?.duration as number;
+    const normalTimer = scheduled[0]!;
+
+    animateSpy.mockClear();
+    fx.melody(line, true);
+    const quickDuration = (animateSpy.mock.calls[0]?.[1] as KeyframeAnimationOptions)
+      ?.duration as number;
+    const quickTimer = scheduled[1]!;
+
+    expect(quickDuration).toBeLessThan(normalDuration);
+    expect(quickTimer).toBeLessThan(normalTimer);
   });
 });
 
@@ -621,6 +720,54 @@ describe("createMetreStageFx().lights（舞台灯光，边界条件）", () => {
     const fx = createMetreStageFx(createOptions());
     await fx.lights();
     expect(document.querySelector("canvas.pk-metre-lights")).toBeNull();
+  });
+
+  it("委托 window.Pinkie.metreInteraction.illuminate 并在中断时还原底图透明度", async () => {
+    setMetre(true);
+    vi.spyOn(document, "hidden", "get").mockReturnValue(false);
+    const backdrop = document.createElement("canvas");
+    backdrop.className = "pk-metre-backdrop";
+    backdrop.width = 200;
+    backdrop.height = 100;
+    backdrop.dataset.podX = "42";
+    backdrop.style.opacity = "0.8";
+    document.body.append(backdrop);
+
+    let activeCheck: (() => boolean) | undefined;
+    let release!: () => void;
+    const illuminate = vi.fn(
+      ({ src, active }: { src: HTMLCanvasElement; active: () => boolean }) => {
+        activeCheck = active;
+        src.style.opacity = "0";
+        return new Promise<void>((resolve) => {
+          release = resolve;
+        });
+      },
+    );
+    (window as unknown as Record<string, unknown>).Pinkie = {
+      metreInteraction: { illuminate },
+    };
+
+    const fx = createMetreStageFx(createOptions());
+    const pending = fx.lights();
+    expect(illuminate).toHaveBeenCalledTimes(1);
+    expect(illuminate.mock.calls[0]?.[0]).toMatchObject({
+      src: backdrop,
+      anchor: 42,
+      cols: 100,
+      rows: 50,
+    });
+    expect(activeCheck?.()).toBe(true);
+    expect(document.querySelector("canvas.pk-metre-lights")).not.toBeNull();
+
+    // Opening the board settles lights immediately and restores prior opacity.
+    window.dispatchEvent(new Event("pinkie:metre-board-open"));
+    expect(activeCheck?.()).toBe(false);
+    expect(backdrop.style.opacity).toBe("0.8");
+    expect(document.querySelector("canvas.pk-metre-lights")).toBeNull();
+
+    release();
+    await pending;
   });
 });
 

@@ -474,11 +474,15 @@ export function mountVocabView(root: HTMLElement, ctx: VocabViewContext): VocabV
   const cover = createEl("div", "v-cover");
 
   const add = createEl("form", "v-add");
+  let draftRevision = 0;
   const input = createEl("textarea");
   input.rows = 2;
   input.placeholder =
     "写下生词，一行一个，可以在后面附中文\n例如：ambulance　或　look forward to 期待";
   input.setAttribute("aria-label", "要加入生词本的单词或短语");
+  input.addEventListener("input", () => {
+    draftRevision++;
+  });
   const submit = createEl("button", "v-add-button", "加入生词本");
   submit.type = "submit";
   submit.prepend(icon("book-a"));
@@ -1409,10 +1413,14 @@ export function mountVocabView(root: HTMLElement, ctx: VocabViewContext): VocabV
     if (!text || submit.disabled) {
       return;
     }
+    const submittedRevision = draftRevision;
+    const restoreFocus = document.activeElement === submit;
     submit.disabled = true;
     try {
       const result = await request<VocabAddResult>("add", { text });
-      input.value = "";
+      if (submittedRevision === draftRevision) {
+        input.value = "";
+      }
       const parts: string[] = [];
       if (result.added.length) {
         parts.push(`加入 ${result.added.length} 个，碧琪正在整理`);
@@ -1438,7 +1446,9 @@ export function mountVocabView(root: HTMLElement, ctx: VocabViewContext): VocabV
       toast(error instanceof Error && error.message ? error.message : "加入失败");
     } finally {
       submit.disabled = false;
-      input.focus();
+      if (alive && restoreFocus && document.activeElement === document.body) {
+        input.focus();
+      }
     }
   }
 

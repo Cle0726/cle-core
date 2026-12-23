@@ -147,6 +147,36 @@ describe("installStudyDesk", () => {
     expect(controller.reconcile).toHaveBeenCalledTimes(1);
   });
 
+  it("wires onToast (preferring __laolaoToast, else laolao:toast) and Pinkie.domWatch observer", () => {
+    const legacyToast = vi.fn();
+    const watch = vi.fn();
+    const disconnect = vi.fn();
+    const createObserver = vi.fn(() => ({ watch, disconnect }));
+    const target = makeEventTarget();
+    target.Pinkie = { domWatch: { createObserver } };
+    Reflect.set(target, "__laolaoToast", legacyToast);
+
+    install(target as never);
+    const options = created[0] as StudyDeskControllerOptions;
+    options.onToast?.("这个模式还在开发中，碧琪先陪你在这里聊吧。");
+    expect(legacyToast).toHaveBeenCalledExactlyOnceWith(
+      "这个模式还在开发中，碧琪先陪你在这里聊吧。",
+    );
+
+    Reflect.deleteProperty(target, "__laolaoToast");
+    const received: string[] = [];
+    (target as unknown as EventTarget).addEventListener("laolao:toast", (event) => {
+      received.push((event as CustomEvent<{ message?: string }>).detail?.message ?? "");
+    });
+    options.onToast?.("备用通知");
+    expect(received).toEqual(["备用通知"]);
+
+    const cb = vi.fn();
+    const observer = options.createDomObserver?.(cb);
+    expect(createObserver).toHaveBeenCalledWith(cb);
+    expect(observer).toEqual({ watch, disconnect });
+  });
+
   it("is inert when the DOM has the legacy study-desk script entry", () => {
     addLegacyScript();
     const target = makeTarget();
@@ -201,6 +231,19 @@ describe("installStudyDesk", () => {
       expect.any(Function),
     );
     expect(controller.destroy).toHaveBeenCalledTimes(1);
+  });
+
+  it("releases the desk from the existing learning namespace without overwriting a successor", () => {
+    const learning: Record<string, unknown> = {};
+    const target = Object.assign(makeTarget(), { Pinkie: { learning } });
+    const boot = install(target)!;
+    expect(learning.desk).toMatchObject({ split: boot.split, chat: boot.chat });
+    boot.dispose();
+    expect(learning).not.toHaveProperty("desk");
+    const next = install(target)!;
+    learning.desk = "successor";
+    next.dispose();
+    expect(learning.desk).toBe("successor");
   });
 
   it("publishes no window globals", () => {
