@@ -1,5 +1,6 @@
 package ai.openclaw.app
 
+import ai.openclaw.app.pinkie.PinkieReminders
 import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
@@ -38,6 +39,7 @@ class NodeForegroundService : Service() {
       stopSelf()
       return
     }
+    scope.launch { PinkieReminders(this@NodeForegroundService, (application as NodeApp).pinkie, runtime).run() }
     // Keep the connection tuple atomic, then split connection and capture work so notification text
     // can update without restarting runtime-owned connection work.
     notificationJob =

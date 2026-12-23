@@ -1671,6 +1671,11 @@ class NodeRuntime private constructor(
         if (host.isEmpty() || port !in 1..65535) return null
         GatewayEndpoint.manual(host = host, port = port)
       }
+      GatewayRegistryEntryKind.LINKED -> {
+        val host = entry.host?.trim().orEmpty()
+        if (host.isEmpty()) return null
+        GatewayEndpoint(stableId = entry.stableId, name = entry.name, host = host, port = entry.port ?: 443, tlsEnabled = true)
+      }
       GatewayRegistryEntryKind.DISCOVERED -> {
         val endpoint = gateways.value.firstOrNull { it.stableId == entry.stableId } ?: return null
         val storedFingerprint = prefs.loadGatewayTlsFingerprint(endpoint.stableId)?.trim().orEmpty()
@@ -1690,6 +1695,11 @@ class NodeRuntime private constructor(
           val port = entry.port ?: return false
           if (host.isEmpty() || port !in 1..65535) return false
           GatewayEndpoint.manual(host, port)
+        }
+        GatewayRegistryEntryKind.LINKED -> {
+          val host = entry.host?.trim().orEmpty()
+          if (host.isEmpty()) return false
+          GatewayEndpoint(stableId = entry.stableId, name = entry.name, host = host, port = entry.port ?: 443, tlsEnabled = true)
         }
         GatewayRegistryEntryKind.DISCOVERED ->
           gateways.value.firstOrNull { it.stableId == stableId }
@@ -1734,6 +1744,13 @@ class NodeRuntime private constructor(
       true
     }
   }
+
+  /** Sends one operator request to the connected computer; rejections keep the gateway's own message. */
+  internal suspend fun operatorRequest(
+    method: String,
+    paramsJson: String?,
+    timeoutMs: Long = 15_000,
+  ): String = operatorSession.request(method, paramsJson, timeoutMs)
 
   private fun autoConnectIfNeeded() {
     if (didAutoConnect) return
@@ -2529,7 +2546,7 @@ class NodeRuntime private constructor(
     chat.onGatewayScopeChanging()
     _pendingGatewayTrust.value = null
     val tls = connectionManager.resolveTlsParams(endpoint)
-    if (tls?.required == true) {
+    if (tls?.required == true && !endpoint.isLinked) {
       val expectedFingerprint =
         tls.expectedFingerprint
           ?.let(::normalizeGatewayTlsFingerprint)
@@ -2877,6 +2894,16 @@ class NodeRuntime private constructor(
           host = endpoint.host,
           port = endpoint.port,
           tls = existing?.tls ?: manualTls.value,
+          lastConnectedAtMs = existing?.lastConnectedAtMs ?: 0L,
+        )
+      } else if (endpoint.isLinked) {
+        GatewayRegistryEntry(
+          stableId = endpoint.stableId,
+          kind = GatewayRegistryEntryKind.LINKED,
+          name = endpoint.name,
+          host = endpoint.host,
+          port = endpoint.port,
+          tls = true,
           lastConnectedAtMs = existing?.lastConnectedAtMs ?: 0L,
         )
       } else {
