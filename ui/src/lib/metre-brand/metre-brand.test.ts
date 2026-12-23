@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { observe } from "../dom-watch/dom-watch.ts";
 import {
   createMetreBrand,
   mark,
@@ -191,7 +192,7 @@ function getListener(
 }
 
 describe("createMetreBrand(): observer wiring in start()", () => {
-  it("observes `.shell` with childList:true when present", () => {
+  it("observes the full `.shell` subtree when present", () => {
     const { deps, realDoc } = createDeps();
     const shell = realDoc.createElement("div");
     shell.className = "shell";
@@ -199,7 +200,33 @@ describe("createMetreBrand(): observer wiring in start()", () => {
     const calls = withObserveCapture(deps);
     createMetreBrand(deps).start();
     expect(calls[0]?.target).toBe(shell);
-    expect(calls[0]?.options).toEqual({ childList: true });
+    expect(calls[0]?.options).toEqual({ childList: true, subtree: true });
+  });
+
+  it("reacts to a prompt inserted under an existing nested shell child", async () => {
+    const { deps, realDoc, setMode } = createDeps();
+    setMode("metre");
+    const shell = realDoc.createElement("div");
+    shell.className = "shell";
+    const nested = realDoc.createElement("div");
+    shell.append(nested);
+    realDoc.body.append(shell);
+    deps.observe = (target, options, callback) => observe(target, callback, options);
+    const api = createMetreBrand(deps);
+    api.start();
+    try {
+      const timers = deps.setTimeout as ReturnType<typeof vi.fn>;
+      (timers.mock.calls[0][0] as () => void)();
+      const prompt = realDoc.createElement("div");
+      prompt.className = "pk-metre-prompt";
+      nested.append(prompt);
+      await Promise.resolve();
+      expect(timers).toHaveBeenCalledTimes(2);
+      (timers.mock.calls[1][0] as () => void)();
+      expect(prompt.querySelectorAll(".pk-metre-home-mark")).toHaveLength(1);
+    } finally {
+      api.dispose();
+    }
   });
 
   it("falls back to doc.body when `.shell` is absent", () => {

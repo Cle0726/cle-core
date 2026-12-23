@@ -45,7 +45,8 @@ export function installMetreBrand(
   const api = createMetreBrand({
     doc,
     win: root as unknown as MetreBrandWindow,
-    now: () => root.performance?.now?.() ?? Date.now(),
+    // The background pendulum and cat share the epoch beat, not the page-local clock.
+    now: () => Date.now(),
     setTimeout: (fn, ms) => (root.setTimeout ?? globalThis.setTimeout)(fn, ms),
     clearTimeout: (id) => (root.clearTimeout ?? globalThis.clearTimeout)(id),
     requestAnimationFrame: (cb) =>

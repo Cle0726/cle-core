@@ -74,6 +74,7 @@ export interface MetreBrandMutationRecord {
 
 export interface MetreBrandObserveOptions {
   childList?: boolean;
+  subtree?: boolean;
   attributes?: boolean;
   attributeFilter?: string[];
 }
@@ -534,7 +535,7 @@ export function createMetreBrand(deps: MetreBrandDeps): MetreBrandApi {
     }
     started = true;
     const shell = doc.querySelector(".shell") ?? doc.body;
-    shellObserver = observe(shell, { childList: true }, (records) => {
+    shellObserver = observe(shell, { childList: true, subtree: true }, (records) => {
       if (!isMetre()) {
         return;
       }

@@ -53,7 +53,7 @@ export interface NativeRpcController {
   request: (method: string, params?: Record<string, unknown>, timeout?: number) => Promise<unknown>;
   loadPrefs: (force?: boolean) => Promise<NativeRpcPrefs>;
   savePrefs: (patch: Record<string, unknown>) => Promise<NativeRpcPrefs>;
-  openSession: (key: string) => void;
+  openSession: (key: string, isCurrent?: () => boolean) => void;
   currentMode: () => string;
   dispose: () => void;
 }
@@ -109,15 +109,24 @@ export function hasNative(win: NativeBridgeWindowLike): boolean {
 
 type TimerHandle = ReturnType<typeof setTimeout>;
 
+// A replaced controller can start within the same clock tick. Request ids
+// remain opaque to the shell, but must never collide with an old callback.
+let requestSequence = 0;
+const disposedError = () => new Error("原生连接已关闭");
+
 export function createNativeRpc(deps: NativeRpcDeps): NativeRpcController {
-  const pending = new Map<string, (value: unknown) => void>();
+  const pending = new Map<
+    string,
+    { resolve: (value: unknown) => void; reject: (reason: Error) => void }
+  >();
   const timers = new Map<string, TimerHandle>();
+  const windowsPending = new Set<(reason: Error) => void>();
+  let disposed = false;
   const now = deps.now ?? Date.now;
   const scheduleTimeout: (handler: () => void, timeoutMs: number) => TimerHandle =
     deps.setTimeout ?? (setTimeout as (handler: () => void, timeoutMs: number) => TimerHandle);
   const cancelTimeout: (timer: TimerHandle) => void =
     deps.clearTimeout ?? (clearTimeout as (timer: TimerHandle) => void);
-  let sequence = 0;
   let prefs: NativeRpcPrefs | null = null;
   let prefsAt = 0;
   const page =
@@ -127,12 +136,15 @@ export function createNativeRpc(deps: NativeRpcDeps): NativeRpcController {
   let disposePage: (() => void) | undefined;
 
   function pinkieNativeImpl(message: Record<string, unknown>, timeout = 120_000): Promise<unknown> {
+    if (disposed) {
+      return Promise.reject(disposedError());
+    }
     const mac = deps.win.webkit?.messageHandlers?.pinkieNative;
     if (mac) {
-      sequence += 1;
+      requestSequence += 1;
       // Both owners can have requests pending during the defer handoff.
       // The shell echoes this opaque string; reserve a native-only suffix.
-      const reqId = `n${sequence}-${now().toString(36)}-core`;
+      const reqId = `n${requestSequence}-${now().toString(36)}-core`;
       return new Promise((resolve, reject) => {
         const timer = scheduleTimeout(() => {
           pending.delete(reqId);
@@ -140,10 +152,13 @@ export function createNativeRpc(deps: NativeRpcDeps): NativeRpcController {
           reject(new Error("原生端没有回应"));
         }, timeout);
         timers.set(reqId, timer);
-        pending.set(reqId, (value) => {
-          cancelTimeout(timer);
-          timers.delete(reqId);
-          resolve(value);
+        pending.set(reqId, {
+          resolve: (value) => {
+            cancelTimeout(timer);
+            timers.delete(reqId);
+            resolve(value);
+          },
+          reject,
         });
         try {
           // Not window.postMessage: this is the WKWebView script message handler bridge
@@ -160,7 +175,26 @@ export function createNativeRpc(deps: NativeRpcDeps): NativeRpcController {
     }
     const pywebviewFn = deps.win.pywebview?.api?.pinkieNative;
     if (typeof pywebviewFn === "function") {
-      return Promise.resolve(pywebviewFn(message)).then((value) => value || { ok: true });
+      return new Promise((resolve, reject) => {
+        windowsPending.add(reject);
+        try {
+          Promise.resolve(pywebviewFn(message)).then(
+            (value) => {
+              if (windowsPending.delete(reject)) {
+                resolve(value || { ok: true });
+              }
+            },
+            (error: unknown) => {
+              if (windowsPending.delete(reject)) {
+                reject(error);
+              }
+            },
+          );
+        } catch (error) {
+          windowsPending.delete(reject);
+          reject(error);
+        }
+      });
     }
     return Promise.reject(new Error("这个功能要在碧琪 App 里用"));
   }
@@ -171,7 +205,7 @@ export function createNativeRpc(deps: NativeRpcDeps): NativeRpcController {
       return;
     }
     pending.delete(reqId);
-    done(payload);
+    done.resolve(payload);
   }
 
   function request(
@@ -179,7 +213,7 @@ export function createNativeRpc(deps: NativeRpcDeps): NativeRpcController {
     params: Record<string, unknown> = {},
     timeout = 15_000,
   ): Promise<unknown> {
-    return deps.request(method, params, timeout);
+    return disposed ? Promise.reject(disposedError()) : deps.request(method, params, timeout);
   }
 
   async function loadPrefs(force = false): Promise<NativeRpcPrefs> {
@@ -191,7 +225,7 @@ export function createNativeRpc(deps: NativeRpcDeps): NativeRpcController {
         | (NativeRpcPrefs & { ok?: boolean })
         | null
         | undefined;
-      if (value && value.ok !== false) {
+      if (!disposed && value && value.ok !== false) {
         prefs = value;
         prefsAt = now();
       }
@@ -206,6 +240,9 @@ export function createNativeRpc(deps: NativeRpcDeps): NativeRpcController {
       | (NativeRpcPrefs & { ok?: boolean; error?: string })
       | null
       | undefined;
+    if (disposed) {
+      throw disposedError();
+    }
     if (value?.ok === false) {
       throw new Error(value.error || "没保存上");
     }
@@ -219,12 +256,15 @@ export function createNativeRpc(deps: NativeRpcDeps): NativeRpcController {
     return deps.getSidebarMode?.() || modeOf(currentKeyOf(deps.win.location.href)) || "chat";
   }
 
-  function openSession(key: string): void {
-    if (!key) {
+  function openSession(key: string, isCurrent: () => boolean = () => true): void {
+    if (!key || disposed || !isCurrent()) {
       return;
     }
     const mode = modeOf(key);
     const go = (): void => {
+      if (disposed || !isCurrent()) {
+        return;
+      }
       if (mode && mode !== currentMode()) {
         // Another mode: hand the key to the mode switcher's own restore path.
         try {
@@ -249,11 +289,14 @@ export function createNativeRpc(deps: NativeRpcDeps): NativeRpcController {
       const unlock =
         deps.ensureMetreUnlocked?.() ?? page?.["__pinkieMetreLock"]?.ensureUnlocked?.();
       if (unlock) {
-        void unlock.then((ok) => {
-          if (ok) {
-            go();
-          }
-        });
+        void unlock.then(
+          (ok) => {
+            if (ok) {
+              go();
+            }
+          },
+          () => {},
+        );
         return;
       }
     }
@@ -261,8 +304,19 @@ export function createNativeRpc(deps: NativeRpcDeps): NativeRpcController {
   }
 
   function dispose(): void {
+    if (disposed) {
+      return;
+    }
+    disposed = true;
     disposePage?.();
+    for (const entry of pending.values()) {
+      entry.reject(disposedError());
+    }
     pending.clear();
+    for (const reject of windowsPending) {
+      reject(disposedError());
+    }
+    windowsPending.clear();
     for (const timer of timers.values()) {
       cancelTimeout(timer);
     }

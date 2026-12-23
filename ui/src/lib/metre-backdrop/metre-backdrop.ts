@@ -50,6 +50,8 @@ export interface MetreBackdrop {
   detach: () => void;
   destroy: () => void;
   readonly mounted: boolean;
+  readonly running: boolean;
+  readonly breathing: boolean;
   readonly step: number;
   readonly lamps: LampState[];
 }
@@ -120,6 +122,8 @@ export function createMetreBackdrop(deps: MetreBackdropDeps): MetreBackdrop {
   let disposeRoot: (() => void) | null = null;
   let disposeShell: (() => void) | null = null;
   let disposeResize: (() => void) | null = null;
+  let classMain: Element | null = null;
+  let disposeMainClass: (() => void) | null = null;
   const listeners: Listener[] = [];
 
   const on = (
@@ -563,6 +567,17 @@ export function createMetreBackdrop(deps: MetreBackdropDeps): MetreBackdrop {
   // ---------- 什么时候有 ----------
   function sync(): void {
     const main = isMetre() ? mainEl() : null;
+    // A router can reuse the exact same main node and only change its class.
+    // Keep the class watch while Metre is on even on a non-chat route so
+    // the band can be removed AND restored without a structural mutation.
+    const nextClassMain = isMetre() ? (main ?? doc.querySelector("main.content")) : null;
+    if (classMain !== nextClassMain) {
+      disposeMainClass?.();
+      classMain = nextClassMain;
+      disposeMainClass = classMain
+        ? deps.observeDom(classMain, queue, { attributes: true, attributeFilter: ["class"] })
+        : null;
+    }
     if (!main) {
       unmount();
       return;
@@ -668,6 +683,9 @@ export function createMetreBackdrop(deps: MetreBackdropDeps): MetreBackdrop {
     disposeRoot = null;
     disposeShell?.();
     disposeShell = null;
+    disposeMainClass?.();
+    disposeMainClass = null;
+    classMain = null;
     unmount();
   }
 
@@ -695,6 +713,12 @@ export function createMetreBackdrop(deps: MetreBackdropDeps): MetreBackdrop {
     destroy,
     get mounted(): boolean {
       return Boolean(canvas);
+    },
+    get running(): boolean {
+      return timer !== null && timerLive;
+    },
+    get breathing(): boolean {
+      return timer !== null && !timerLive;
     },
     get step(): number {
       return step;

@@ -139,6 +139,48 @@ describe("live voice", () => {
     expect(speak).not.toHaveBeenCalled();
   });
 
+  it("only marks the dictated pane when a second chat composer is mounted", () => {
+    const dictated = mountPane();
+    const typed = mountPane();
+    const voice = start(dictated);
+    const other = createLiveVoiceController({
+      realtimeTalk: { speak, stop: stopSpeech },
+      nativeDictation: { stop: stopDictation },
+      eventRoot: typed,
+    });
+    try {
+      dictated.querySelector("textarea")!.dataset.laolaoVoiceDraft = "1";
+      window.dispatchEvent(new Event("laolao:dictation-draft"));
+      clickSend(typed);
+      addReply(typed, "相邻打字窗口的回复。");
+      other.notifyRendered(typed);
+      vi.advanceTimersByTime(1000);
+      expect(speak).not.toHaveBeenCalled();
+
+      clickSend(dictated);
+      addReply(dictated, "这才是语音窗口的回复。");
+      voice.notifyRendered(dictated);
+      vi.advanceTimersByTime(1000);
+      expect(speak).toHaveBeenCalledExactlyOnceWith("这才是语音窗口的回复。");
+    } finally {
+      other.dispose();
+    }
+  });
+
+  it("does not speak a pending reply removed before its completion timer", () => {
+    const pane = mountPane();
+    const voice = start(pane);
+    pane.querySelector("textarea")!.dataset.laolaoVoiceDraft = "1";
+    clickSend(pane);
+    const previous = addReply(pane, "已离开的会话。");
+    voice.notifyRendered(pane);
+    vi.advanceTimersByTime(300);
+    previous.remove();
+    addReply(pane, "新会话的回复。");
+    vi.advanceTimersByTime(1000);
+    expect(speak).not.toHaveBeenCalled();
+  });
+
   it("arms and speaks nothing while disabled", () => {
     const pane = mountPane();
     let enabled = false;

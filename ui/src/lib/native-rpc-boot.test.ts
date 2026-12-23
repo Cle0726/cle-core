@@ -72,6 +72,21 @@ describe("installNativeRpc", () => {
     expect(installNativeRpc(target)).not.toBeNull();
   });
 
+  it("preserves late legacy globals when the old native controller disposes", () => {
+    const { target } = makeTarget();
+    const controller = installNativeRpc(target)!;
+    const legacyReply = vi.fn();
+    const legacyRequest = vi.fn();
+    target[REPLY_KEY] = legacyReply;
+    target.pinkieNative = legacyRequest;
+    controller.dispose();
+    expect(target[REPLY_KEY]).toBe(legacyReply);
+    expect(target.pinkieNative).toBe(legacyRequest);
+    resetNativeRpcForTests();
+    expect(target[REPLY_KEY]).toBe(legacyReply);
+    expect(target.pinkieNative).toBe(legacyRequest);
+  });
+
   it("does not claim the legacy __pinkieNativeBridge name", () => {
     const { target } = makeTarget();
     installNativeRpc(target);

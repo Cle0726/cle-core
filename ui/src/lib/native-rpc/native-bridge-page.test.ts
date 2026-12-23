@@ -46,6 +46,7 @@ function fixture(state: DocumentReadyState = "complete") {
     __laolaoAskUser: { parseRecord: (s: string) => ({ question: s }) },
   });
   const controller = createNativeRpc({ win, request });
+  remove.add(controller.dispose);
   remove.add(
     installNativeBridgePage({
       win: win as unknown as Parameters<typeof installNativeBridgePage>[0]["win"],
@@ -66,6 +67,7 @@ function fixture(state: DocumentReadyState = "complete") {
     focus,
     request,
     postMessage,
+    controller,
     advance: (n: number) => {
       ms += n;
     },
@@ -73,12 +75,13 @@ function fixture(state: DocumentReadyState = "complete") {
 }
 
 afterEach(() => {
-  for (const dispose of remove) {
+  for (const dispose of [...remove].toReversed()) {
     dispose();
   }
   remove.clear();
   resetNativeRpcForTests();
   vi.restoreAllMocks();
+  vi.useRealTimers();
 });
 
 describe("native shell bridge", () => {
@@ -188,5 +191,124 @@ describe("native shell bridge", () => {
     expect(typeof bridge?.onChat).toBe("function");
     resetNativeRpcForTests();
     expect(carrier["__pinkieNativeBridge"]).toBeUndefined();
+  });
+});
+
+describe("native context lease lifecycle (inert synthetic shell)", () => {
+  function event(win: EventTarget, name: string) {
+    win.dispatchEvent(
+      new CustomEvent("pinkie:gateway-event", { detail: { event: name, payload: {} } }),
+    );
+  }
+
+  it("keeps sending running heartbeats, retries a failed empty context and suppresses only acknowledged empties", async () => {
+    vi.useFakeTimers();
+    const { win, request, postMessage, controller } = fixture();
+    let running = true;
+    request.mockImplementation(async () => ({
+      sessions: running
+        ? [
+            { key, label: "合成运行", hasActiveRun: true },
+            { key: "agent:main:subagent:test", label: "不应出现", hasActiveRun: true },
+          ]
+        : [],
+    }));
+    postMessage.mockImplementation((message: unknown) => {
+      const sent = message as { reqId: string; running: unknown[] };
+      // A rejected clear must not turn into a locally acknowledged signature.
+      controller.handleReply(sent.reqId, { ok: sent.running.length > 0 });
+    });
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(postMessage).toHaveBeenCalledTimes(1);
+    expect(postMessage.mock.calls[0][0]).toMatchObject({
+      type: "context",
+      running: [{ key, title: "合成运行" }],
+    });
+    await vi.advanceTimersByTimeAsync(12_000);
+    expect(postMessage).toHaveBeenCalledTimes(2);
+    running = false;
+    event(win, "sessions.changed");
+    await vi.advanceTimersByTimeAsync(400);
+    expect(postMessage).toHaveBeenCalledTimes(3);
+    expect(postMessage.mock.calls[2][0]).toMatchObject({ type: "context", running: [] });
+    postMessage.mockImplementation((message: unknown) => {
+      controller.handleReply((message as { reqId: string }).reqId, { ok: true });
+    });
+    await vi.advanceTimersByTimeAsync(14_600);
+    expect(postMessage).toHaveBeenCalledTimes(4);
+    expect(postMessage.mock.calls[3][0]).toMatchObject({ type: "context", running: [] });
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(postMessage).toHaveBeenCalledTimes(4);
+  });
+
+  it("invalidates stale running snapshots and sends only the trailing context", async () => {
+    vi.useFakeTimers();
+    const { win, request, postMessage, controller } = fixture();
+    let finish!: (value: unknown) => void;
+    request.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    request.mockResolvedValueOnce({
+      sessions: [{ key: "agent:main:new", label: "新会话", status: "running" }],
+    });
+    postMessage.mockImplementation((message: unknown) =>
+      controller.handleReply((message as { reqId: string }).reqId, { ok: true }),
+    );
+    await vi.advanceTimersByTimeAsync(3000);
+    event(win, "sessions.changed");
+    await vi.advanceTimersByTimeAsync(400);
+    expect(request).toHaveBeenCalledTimes(1);
+    finish({ sessions: [{ key: "agent:main:old", label: "旧会话", status: "running" }] });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(postMessage).toHaveBeenCalledTimes(1);
+    expect(postMessage.mock.calls[0][0]).toMatchObject({
+      running: [{ key: "agent:main:new", title: "新会话" }],
+    });
+  });
+
+  it("does not renew a lease after a deferred native owner replacement", async () => {
+    vi.useFakeTimers();
+    const { win, request, postMessage } = fixture();
+    let finish!: (value: unknown) => void;
+    request.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    await vi.advanceTimersByTimeAsync(3000);
+    const legacy = { openSettings: vi.fn(), shouldNotify: vi.fn(), onChat: vi.fn() };
+    win["__pinkieNativeBridge"] = legacy;
+    finish({ sessions: [{ key, status: "running" }] });
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(postMessage).not.toHaveBeenCalled();
+    expect(request).toHaveBeenCalledOnce();
+    expect(win["__pinkieNativeBridge"]).toBe(legacy);
+  });
+
+  it("does not send a quick ask after the initiating page owner is replaced", async () => {
+    const { win, request } = fixture();
+    let finish!: (value: unknown) => void;
+    request.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    win.dispatchEvent(
+      new CustomEvent("pinkie-native", {
+        detail: { type: "quickAsk", mode: "chat", text: "合成草稿" },
+      }),
+    );
+    expect(request.mock.calls[0][0]).toBe("sessions.create");
+    win["__pinkieNativeBridge"] = { openSettings: vi.fn(), shouldNotify: vi.fn(), onChat: vi.fn() };
+    finish({ key: "agent:main:synthetic" });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(request).toHaveBeenCalledOnce();
   });
 });

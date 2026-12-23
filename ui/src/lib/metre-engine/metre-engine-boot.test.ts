@@ -51,3 +51,46 @@ it.each(["session", "catalog"])(
     }
   },
 );
+
+it("dismisses the engine menu immediately on popstate rather than waiting for a new session RPC", async () => {
+  const url = location.href;
+  const mode = document.documentElement.getAttribute("data-laolao-mode");
+  history.replaceState(null, "", "/chat?session=agent:metre:a");
+  document.documentElement.setAttribute("data-laolao-mode", "metre");
+  const anchor = document.createElement("button");
+  document.body.append(anchor);
+  const gwRequest = vi.fn(async (method: string) => {
+    if (method === "pinkie.engines.catalog") {
+      return { enabled: false, engines: [] };
+    }
+    if (method === "pinkie.engines.players") {
+      return { players: [] };
+    }
+    throw new Error("Only synthetic read-only chooser methods are available");
+  });
+  vi.stubGlobal("__laolaoSidebar", { gwRequest });
+  vi.stubGlobal("Pinkie", {});
+  const boot = installMetreEngine()!;
+  try {
+    await boot.menu.open(anchor);
+    expect(boot.menu.isOpen()).toBe(true);
+    history.replaceState(null, "", "/chat?session=agent:metre:b");
+    window.dispatchEvent(new Event("popstate"));
+    expect(boot.menu.isOpen()).toBe(false);
+    expect(
+      gwRequest.mock.calls.every(([method]) =>
+        ["pinkie.engines.catalog", "pinkie.engines.players"].includes(method),
+      ),
+    ).toBe(true);
+  } finally {
+    boot.dispose();
+    vi.unstubAllGlobals();
+    anchor.remove();
+    history.replaceState(null, "", url);
+    if (mode === null) {
+      document.documentElement.removeAttribute("data-laolao-mode");
+    } else {
+      document.documentElement.setAttribute("data-laolao-mode", mode);
+    }
+  }
+});

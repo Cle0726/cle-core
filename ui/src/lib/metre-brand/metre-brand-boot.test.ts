@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { installMetreBrand, type MetreBrandBootRoot } from "./metre-brand-boot.ts";
+import * as brand from "./metre-brand.ts";
 import type { MetreBrandDocument } from "./metre-brand.ts";
 
 const BRAND_KEY = "__pinkieMetreBrand";
@@ -260,6 +261,20 @@ afterEach(() => {
 });
 
 describe("installMetreBrand", () => {
+  it("uses the shared epoch clock rather than the page-local performance clock", () => {
+    const { root } = createRoot();
+    const epoch = 1_800_000_000_123;
+    vi.spyOn(Date, "now").mockReturnValue(epoch);
+    const create = vi.spyOn(brand, "createMetreBrand");
+    const api = installMetreBrand(root);
+    try {
+      const deps = create.mock.calls[0]?.[0];
+      expect(deps?.now()).toBe(epoch);
+    } finally {
+      api?.dispose();
+    }
+  });
+
   it("publishes the brand API on the root with the expected surface", () => {
     installMutationObserverTrap();
     const { root } = createRoot();

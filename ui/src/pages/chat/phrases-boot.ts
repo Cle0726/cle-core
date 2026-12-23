@@ -392,7 +392,9 @@ export function installPhrases(options: InstallPhrasesOptions = {}): PhrasesBoot
     if (!doc.head || doc.head.dataset.pinkieBrandTitleWatch === "1") {
       return;
     }
-    const target = doc.querySelector("title") ?? doc.head;
+    // Upstream replaces the entire title node after gateway readiness.
+    // Keep the observer on the stable head, not the soon-detached title.
+    const target = doc.head;
     if (!domWatch) {
       return;
     }

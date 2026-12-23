@@ -10,8 +10,9 @@
  *   - root attributes / shell structure go through the shared `dom-watch` helpers (no new
  *     MutationObserver here); the shell watch keeps the injection's subtree + record filter;
  *   - a tap on the backdrop dispatches `pinkie:metre-tap` ({ x, y }) for the composer cat.
- * Publishes `window.Pinkie.metreBackdrop` (mounted / step / lamps / tap / preview / sync, the
- * injection's preview & acceptance handle) instead of a `window.__*` global.
+ * Publishes the existing `window.__pinkieMetreBackdrop` acceptance/ownership
+ * contract and the native `Pinkie.metreBackdrop` alias, with identical live
+ * mounted / running / breathing / step / lamps / tap / preview / sync members.
  *
  * Decides at DOMContentLoaded, after every deferred injection has run: inert when the legacy
  * injection already owns `__pinkieMetreBackdrop` (or something owns `Pinkie.metreBackdrop`).
@@ -19,7 +20,7 @@
 import { createObserver, observe } from "../dom-watch/dom-watch.ts";
 import { createMetreBackdrop, type LampState, type MetreBackdrop } from "./metre-backdrop.ts";
 
-// Legacy globals this boot only reads (never adds).
+// Established Product legacy ownership contract and read-only upstream ports.
 const LEGACY_OWNER = "__pinkieMetreBackdrop";
 const BOARD_DATA = "__pinkieMetreBoardData";
 const BRAND = "__pinkieMetreBrand";
@@ -33,6 +34,8 @@ export type MetreBackdropTarget = Record<string, unknown> & {
 
 export type MetreBackdropBridge = {
   readonly mounted: boolean;
+  readonly running: boolean;
+  readonly breathing: boolean;
   readonly step: number;
   readonly lamps: LampState[];
   tap(x: number, y: number): boolean;
@@ -146,6 +149,12 @@ export function startMetreBackdrop(
     get mounted() {
       return backdrop.mounted;
     },
+    get running() {
+      return backdrop.running;
+    },
+    get breathing() {
+      return backdrop.breathing;
+    },
     get step() {
       return backdrop.step;
     },
@@ -165,6 +174,14 @@ export function startMetreBackdrop(
     configurable: true,
   });
 
+  // Existing Product uses this exact global as its ownership guard. After
+  // the deferred owner decision, publish the same frozen bridge under both
+  // names, and never claim or replace a foreign alias.
+  Object.defineProperty(target, LEGACY_OWNER, {
+    get: () => bridge,
+    enumerable: true,
+    configurable: true,
+  });
   return {
     bridge,
     backdrop,
@@ -173,23 +190,37 @@ export function startMetreBackdrop(
       if (Object.getOwnPropertyDescriptor(pinkie, "metreBackdrop")?.get?.() === bridge) {
         delete pinkie.metreBackdrop;
       }
+      if (Object.getOwnPropertyDescriptor(target, LEGACY_OWNER)?.get?.() === bridge) {
+        delete target[LEGACY_OWNER];
+      }
     },
   };
 }
 
-/** Boot entry: decides at DOMContentLoaded, after every deferred injection has run. */
+const pending = new WeakSet<object>();
+/** Boot entry: decides once after deferred scripts, even during interactive. */
 export function installMetreBackdrop(
   target: MetreBackdropTarget = globalThis as unknown as MetreBackdropTarget,
-): void {
+): MetreBackdropBoot | null {
   const doc = target.document;
   if (!doc) {
-    return;
+    return null;
   }
-  if (doc.readyState === "loading") {
-    doc.addEventListener("DOMContentLoaded", () => void startMetreBackdrop(target), {
-      once: true,
-    });
-  } else {
+  if (doc.readyState === "complete") {
+    return startMetreBackdrop(target);
+  }
+  if (pending.has(target)) {
+    return null;
+  }
+  pending.add(target);
+  const win = target as unknown as Window;
+  const decide = () => {
+    doc.removeEventListener("DOMContentLoaded", decide);
+    win.removeEventListener("load", decide);
+    pending.delete(target);
     startMetreBackdrop(target);
-  }
+  };
+  doc.addEventListener("DOMContentLoaded", decide, { once: true });
+  win.addEventListener("load", decide, { once: true });
+  return null;
 }
