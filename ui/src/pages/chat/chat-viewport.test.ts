@@ -523,7 +523,19 @@ describe("installChatViewport", () => {
       target[BRIDGE] = { install() {} };
     }).not.toThrow();
     expect(target[BRIDGE]).toBe(bridge);
-    expect("__laolaoPerf" in target).toBe(false);
+    expect(target["__laolaoPerf"]).toBe(true);
+    expect(() => {
+      target["__laolaoPerf"] = false;
+    }).not.toThrow();
+    expect(target["__laolaoPerf"]).toBe(true);
+    (bridge.dispose as () => void)();
+    expect(target["__laolaoPerf"]).toBe(false);
+    (bridge.install as () => void)();
+    expect(target["__laolaoPerf"]).toBe(true);
+    viewport?.dispose();
+    expect(target["__laolaoPerf"]).toBe(false);
+    viewport?.install();
+    expect(target["__laolaoPerf"]).toBe(true);
   });
 
   it("shares the installed viewport with a separately evaluated chat-pane entry", async () => {
@@ -544,10 +556,19 @@ describe("installChatViewport", () => {
     expect(second.getChatViewport({ [BRIDGE]: { install() {} } })).toBeNull();
   });
 
+  it("adopts an existing configurable marker only when no legacy bridge owns the viewport", () => {
+    const target: Record<string, unknown> = { __laolaoPerf: false };
+    viewport = installChatViewport(target, harness().options);
+    expect(target["__laolaoPerf"]).toBe(true);
+    viewport?.dispose();
+    expect(target["__laolaoPerf"]).toBe(false);
+  });
+
   it("stays inert when a legacy injection already owns the name", () => {
     const legacy = { install() {} };
-    const target: Record<string, unknown> = { [BRIDGE]: legacy };
+    const target: Record<string, unknown> = { [BRIDGE]: legacy, __laolaoPerf: false };
     expect(installChatViewport(target, harness().options)).toBeNull();
     expect(target[BRIDGE]).toBe(legacy);
+    expect(target["__laolaoPerf"]).toBe(false);
   });
 });

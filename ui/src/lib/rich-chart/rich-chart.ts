@@ -526,7 +526,7 @@ function pngViaDataUrl(canvas: CanvasLike): Blob {
   if (!toDataURL) {
     throw new Error("toDataURL 不可用。");
   }
-  const url = toDataURL("image/png");
+  const url = toDataURL.call(canvas, "image/png");
   const comma = url.indexOf(",");
   if (!url.startsWith("data:image/png") || comma < 0 || comma === url.length - 1) {
     throw new Error("toDataURL 格式有误。");
@@ -559,13 +559,17 @@ export function pngOf(canvas: CanvasLike): Promise<Blob> {
       return;
     }
     try {
-      toBlob((blob) => {
-        if (blob && blob.size) {
-          resolve(blob);
-        } else {
-          fallback();
-        }
-      }, "image/png");
+      toBlob.call(
+        canvas,
+        (blob) => {
+          if (blob && blob.size) {
+            resolve(blob);
+          } else {
+            fallback();
+          }
+        },
+        "image/png",
+      );
     } catch {
       fallback();
     }

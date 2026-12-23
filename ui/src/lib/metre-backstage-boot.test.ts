@@ -68,6 +68,7 @@ describe("metre-backstage-boot", () => {
     document.body.innerHTML = "";
     document.documentElement.removeAttribute("data-laolao-mode");
     delete win().PinkieMetreBackstage;
+    delete win()["__pinkieMetreBoardData"];
   });
 
   it("is the legacy button with a colour dot in the composer controls and shows gateway state", () => {
@@ -306,6 +307,49 @@ describe("metre-backstage-boot", () => {
       band()?.click();
       expect(rows().slice(3)).toEqual(["引擎 2 · 1 等你 · 1 在跑", "Codex 等你", "Claude 在跑"]);
     } finally {
+      boot?.dispose();
+    }
+  });
+
+  it("shows external voices from the retained legacy board and refreshes their current display state", () => {
+    win()["__pinkieMetreBoardData"] = {
+      data: {
+        sessions: [
+          { key: "x", engineName: "Codex", title: "ignored", external: true, state: "done" },
+          { key: "y", title: "Claude", external: true, state: "fail" },
+          { key: "z", title: "hidden", external: false, state: "run" },
+        ],
+      },
+    };
+    const boot = start([fakeSource()], now);
+    try {
+      band()?.click();
+      expect(rows().slice(-2)).toEqual(["Codex 交回", "Claude 失败"]);
+      win()["__pinkieMetreBoardData"] = { data: null };
+      boot?.paint();
+      expect(rows()).not.toContain("Codex 交回");
+      expect(rows()).not.toContain("Claude 失败");
+    } finally {
+      boot?.dispose();
+    }
+  });
+
+  it("repaints after a later legacy selection listener clears the old voice", async () => {
+    win()["__pinkieMetreBoardData"] = {
+      data: { sessions: [{ key: "old", title: "Old", external: true, state: "wait" }] },
+    };
+    const boot = start([fakeSource()], now);
+    const clear = () => {
+      win()["__pinkieMetreBoardData"] = { data: null };
+    };
+    window.addEventListener("pinkie:session-selected", clear);
+    try {
+      expect(text()).toBe("引擎 1 等你");
+      window.dispatchEvent(new Event("pinkie:session-selected"));
+      await Promise.resolve();
+      expect(text()).not.toContain("等你");
+    } finally {
+      window.removeEventListener("pinkie:session-selected", clear);
       boot?.dispose();
     }
   });

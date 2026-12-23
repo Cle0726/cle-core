@@ -521,6 +521,25 @@ describe("createMetreBoardRpcClient view state machine", () => {
     expect(client.getViewState()).toBe(stale);
   });
 
+  it("clears a selected session's data and invalidates late replies before requesting again", async () => {
+    const old = deferredReply();
+    const request = vi
+      .fn()
+      .mockResolvedValueOnce(snapshot({ rawCount: 1 }))
+      .mockReturnValueOnce(old.promise)
+      .mockResolvedValueOnce(snapshot({ rawCount: 2 }));
+    const client = createClient({ request });
+    await client.fetchSnapshot();
+    const pending = client.fetchSnapshot();
+    client.clearSnapshot();
+    expect(client.getViewState().snapshot).toBeNull();
+    expect(client.getViewState().status).toBe("loading");
+    await client.fetchSnapshot();
+    old.resolve(snapshot({ rawCount: 99 }));
+    await pending;
+    expect(client.getViewState().snapshot?.rawCount).toBe(2);
+  });
+
   it("does not overwrite a newer snapshot when the old connection responds last", async () => {
     const old = deferredReply();
     const request = vi

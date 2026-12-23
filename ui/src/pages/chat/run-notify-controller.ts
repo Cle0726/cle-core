@@ -191,12 +191,18 @@ export function createRunNotifyController(
     carriedStart = 0,
   ): void {
     const run = runs.get(key);
+    // A delayed final/error/recovery may belong to the previous run in this
+    // session. It must not clear the current mark or the current end timer.
+    if (outcome !== "ask" && staleTerminal(key, runId)) {
+      return;
+    }
     const id = runId || run?.runId || "";
     const token = `${key}|${id}`;
     const already = told.has(token);
     const startedAt = run?.startedAt || Number(carriedStart) || 0;
     const durationMs = startedAt ? Math.max(0, now() - startedAt) : 0;
     if (outcome !== "ask") {
+      clearPendingEnd(key);
       runs.delete(key);
     }
     if (already) {
@@ -253,12 +259,19 @@ export function createRunNotifyController(
   function start(key: string, runId: string): void {
     const run = runs.get(key);
     if (!run || (runId && run.runId && run.runId !== runId && !told.has(`${key}|${run.runId}`))) {
+      // Cancel any grace timer belonging to the previous run before replacing it.
+      clearPendingEnd(key);
       runs.set(key, { runId: runId || "", startedAt: now() });
     } else if (runId && !run.runId) {
       run.runId = runId;
     }
     setMark(key, prefs.list ? "running" : null);
     emit();
+  }
+
+  function staleTerminal(key: string, runId: string): boolean {
+    const currentId = runs.get(key)?.runId;
+    return Boolean(runId && currentId && currentId !== runId);
   }
 
   function clearPendingEnd(key: string): void {
@@ -280,12 +293,17 @@ export function createRunNotifyController(
       settle(key, runId, "error", "");
       return;
     }
-    if (phase === "end") {
+    if (phase === "end" && !staleTerminal(key, runId)) {
       // The chat `final` carries the reply text and normally arrives right
       // after; wait for it, then fall back to a "done" reminder.
       clearPendingEnd(key);
       const aborted = data.aborted === true || /abort|error/i.test(cleanString(data.stopReason));
       const handle = setTimeoutFn(() => {
+        // A canceled callback can already be queued. Never let it consume a
+        // newer timer for the same session.
+        if (pendingEnd.get(key) !== handle) {
+          return;
+        }
         pendingEnd.delete(key);
         if (runs.has(key)) {
           settle(key, runId, aborted ? "error" : "done", "");
@@ -330,7 +348,6 @@ export function createRunNotifyController(
       eventName === "chat" &&
       ["final", "error", "aborted"].includes(cleanString(payload.state))
     ) {
-      clearPendingEnd(key);
       if (payload.state === "final") {
         settle(key, runId, "done", notifyTextOf(payload.message));
       } else {
