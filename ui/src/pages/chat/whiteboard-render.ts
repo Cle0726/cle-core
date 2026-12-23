@@ -7,6 +7,7 @@
 // engine in `./chat-whiteboard.ts`; pointer gestures, sync, and view
 // persistence stay with `whiteboard-controller.ts`.
 
+import { pngOf, type CanvasLike } from "../../lib/rich-chart/rich-chart.ts";
 import {
   WHITEBOARD_NOTE_COLORS,
   WHITEBOARD_TOOLS,
@@ -687,12 +688,9 @@ export async function exportWhiteboardPng(
   }
   ctx.scale(scale, scale);
   ctx.drawImage(img, 0, 0, w, h);
-  const blob = await new Promise<Blob | null>((resolve) => {
-    canvas.toBlob(resolve, "image/png");
-  });
-  if (!blob) {
-    return false;
-  }
+  // Use the same resilient encoder as chart export: some WebKit canvases
+  // return null from toBlob even though a data URL or raw pixels are available.
+  const blob = await pngOf(canvas as unknown as CanvasLike);
   const href = view.URL.createObjectURL(blob);
   const a = doc.createElement("a");
   a.href = href;

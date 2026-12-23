@@ -17,12 +17,8 @@
  * tested, DOM-free logic in ./session-list-tree.ts and ./session-titles.ts —
  * no new behavior, no duplication.
  *
- * DOM/gateway-coupled members (render, invalidate, chooseFolder,
- * viewChildren, handleLinkClick, beginRename) only make sense wired into
- * app-sidebar.ts's live Lit lifecycle and gateway client, which is a later
- * K6 block (the visual cutover). Implementing them here against nothing
- * would be untested dead code, so they are explicit, documented no-ops
- * until that patch wires them to a real implementation.
+ * DOM/gateway-coupled methods delegate to the live native sidebar once
+ * it attaches, whether the boot step or the Lit element runs first.
  */
 import {
   cardActions,
@@ -44,12 +40,13 @@ import {
   sessionStatus,
 } from "./session-list-tree.ts";
 import { isBadTitle } from "./session-titles.ts";
+import { offerManagedListBridge } from "./sidebar-publish/managed-list-bridge.ts";
 
 /** Shape of the legacy `window.PinkieSessionList` reading bridge. */
 export type PinkieSessionListBridge = {
   render: (...args: unknown[]) => void;
   invalidate: (...args: unknown[]) => void;
-  chooseFolder: (...args: unknown[]) => Promise<string | null>;
+  chooseFolder: (...args: unknown[]) => Promise<unknown>;
   isBadTitle: typeof isBadTitle;
   buildTree: typeof buildTree;
   recentPage: typeof recentPage;
@@ -62,29 +59,6 @@ export type PinkieSessionListBridge = {
   handleLinkClick: (...args: unknown[]) => boolean;
   beginRename: (...args: unknown[]) => void;
 };
-
-/**
- * Intentionally inert until the visual-cutover patch wires these to
- * app-sidebar.ts's real DOM/gateway. Not claimed as tested behavior.
- */
-function notYetWired(): PinkieSessionListBridge {
-  return {
-    render: () => {},
-    invalidate: () => {},
-    chooseFolder: () => Promise.resolve(null),
-    isBadTitle,
-    buildTree,
-    recentPage,
-    viewChildren: () => {},
-    sessionStatus,
-    dateGroup,
-    dateLabel,
-    searchRanges,
-    nextSelection,
-    handleLinkClick: () => false,
-    beginRename: () => {},
-  };
-}
 
 /**
  * Shape of the legacy `window.PinkieSessionCards` object published by
@@ -139,11 +113,6 @@ export function installSessionListBridge(
   if (Object.hasOwn(target, "PinkieSessionList")) {
     return false;
   }
-  Object.defineProperty(target, "PinkieSessionList", {
-    value: Object.freeze(notYetWired()),
-    writable: false,
-    enumerable: true,
-    configurable: false,
-  });
+  offerManagedListBridge(target);
   return true;
 }

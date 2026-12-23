@@ -234,7 +234,10 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
   const isOpen = (): boolean => refs.dialog.isConnected && !refs.dialog.hidden;
   const editingId = (): string => (refs.editor.hidden ? "" : (refs.editor.dataset.id ?? ""));
   const hint = (): string =>
-    describeWhiteboardHint(activeTool, /Mac|iPhone|iPad/iu.test(win.navigator.userAgent));
+    describeWhiteboardHint(
+      activeTool,
+      /Mac|iPhone|iPad/iu.test(win.navigator.platform || win.navigator.userAgent || ""),
+    );
 
   function say(text: string): void {
     refs.statusEl.textContent = text;

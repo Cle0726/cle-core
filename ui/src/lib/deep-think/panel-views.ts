@@ -17,12 +17,29 @@ export function statusView(
   view: DeepThinkStatusView,
   expanded: boolean,
   toggle: () => void,
+  existingRoleKeys: readonly string[],
 ) {
   const { rows, retryNotice } = buildDeepThinkRoleRows(
     status.roles,
     status.failedChildren,
     status.workflow,
   );
+  // The legacy reconciler only prepends the workflow kind. Surviving rows
+  // stay in their original order, and new route/stage/role rows append.
+  const remaining = new Map(rows.map((row) => [row.key, row]));
+  const ordered: typeof rows = [];
+  const take = (key: string) => {
+    const row = remaining.get(key);
+    if (row) {
+      ordered.push(row);
+      remaining.delete(key);
+    }
+  };
+  if (status.workflow?.kindLabel) {
+    take("workflow-kind");
+  }
+  existingRoleKeys.forEach(take);
+  ordered.push(...remaining.values());
   return html`<button
       class="laolao-deep-think-status__summary"
       type="button"
@@ -42,7 +59,7 @@ export function statusView(
     </div>
     <div class="laolao-deep-think-status__details" ?hidden=${!expanded}>
       ${repeat(
-        rows,
+        ordered,
         (r) => r.key,
         (r) =>
           html`<div class="laolao-deep-think-status__role" data-role=${r.key}>

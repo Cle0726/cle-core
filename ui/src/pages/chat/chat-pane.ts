@@ -806,6 +806,7 @@ class ChatPane extends LitElement {
           : Promise.reject(new Error("gateway unavailable"));
       },
       onChange: () => this.requestUpdate(),
+      isActive: () => this.active && this.state === pageState,
       storage: runStatusStorage("localStorage"),
       sessionStorage: runStatusStorage("sessionStorage"),
       metre: () => document.documentElement.getAttribute("data-laolao-mode") === "metre",

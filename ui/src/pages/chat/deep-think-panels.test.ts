@@ -128,6 +128,56 @@ describe("native W-K6-DT session-owned status and work", () => {
     expect(complete).toHaveBeenCalledTimes(1);
     expect(complete.mock.calls[0][0].detail).toEqual({ sessionKey: A, endedAt: now.endedAt });
   });
+  it("prepends a late workflow kind but appends other new rows without replacing existing roles", async () => {
+    const role = { role: "x", completed: 0, required: 1 };
+    let now: Record<string, unknown> = {
+      ...status,
+      roles: [role],
+      workflow: null,
+      failedChildren: 0,
+    };
+    const h = harness(async (method, { sessionKey }) =>
+      method === "pinkie.deepThink.status" ? now : { sessionKey },
+    );
+    const rowKeys = () =>
+      Array.from(
+        document.querySelectorAll<HTMLElement>(".laolao-deep-think-status__role"),
+        (row) => row.dataset.role,
+      );
+    h.poll();
+    await flush();
+    click(".laolao-deep-think-status__summary");
+    expect(rowKeys()).toEqual(["x"]);
+    const x = q('[data-role="x"]');
+    expect(x).not.toBeNull();
+
+    const workflow = {
+      kindLabel: "PPT",
+      label: "PPT",
+      stages: [{ label: "排版", used: true }],
+    };
+    now = { ...now, workflow, roles: [{ ...role, completed: 1 }] };
+    h.switchTo(A);
+    await flush();
+    expect(rowKeys()).toEqual(["workflow-kind", "x", "workflow-stages"]);
+    expect(q('[data-role="x"]')).toBe(x);
+    expect(x?.textContent).toContain("1/1");
+    expect(q('[data-role="workflow-stages"]')?.textContent).toContain("排版 / 无");
+
+    now = { ...now, workflow: null, roles: [{ role: "y" }, role] };
+    h.switchTo(A);
+    await flush();
+    expect(rowKeys()).toEqual(["x", "y"]);
+    expect(q('[data-role="x"]')).toBe(x);
+    expect(q('[data-role="workflow-kind"]')).toBeNull();
+    expect(q('[data-role="workflow-stages"]')).toBeNull();
+
+    h.switchTo(B);
+    await flush();
+    expect(rowKeys()).toEqual(["y", "x"]);
+    expect(q('[data-role="x"]')).not.toBe(x);
+  });
+
   it("publishes the current projection, renders jobs/children/commands, opens detail and cancels only its review", async () => {
     const payload = work(A),
       data = "<b>只作文字</b>";

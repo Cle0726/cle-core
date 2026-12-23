@@ -29,6 +29,7 @@ import {
   peekStoredDeviceIdentityId,
   signDevicePayload,
 } from "../lib/nodes/index.ts";
+import { prepareProjectSend, readProjectSendScope } from "../lib/sidebar-state/projects.ts";
 import { generateUUID } from "../lib/uuid.ts";
 
 export type GatewayEventFrame = {
@@ -537,9 +538,17 @@ export function shouldRetryWithDeviceToken(params: DeviceTokenRetryDecision): bo
   );
 }
 
+type ProjectSendPending = {
+  promise: Promise<unknown>;
+  cancelled: boolean;
+  previous?: ProjectSendPending;
+};
+
 export class GatewayBrowserClient {
   private ws: WebSocket | null = null;
   private pending = new Map<string, Pending>();
+  private projectSends = new Map<string, ProjectSendPending>();
+  private readonly projectSendBoundKeys = new Set<string>();
   private closed = false;
   private lastSeq: number | null = null;
   private connectNonce: string | null = null;
@@ -1124,7 +1133,81 @@ export class GatewayBrowserClient {
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
       return Promise.reject(new Error("gateway not connected"));
     }
-    return this.requestOnSocket(this.ws, method, params);
+    const ws = this.ws;
+    const input = params as { sessionKey?: string; key?: string } | undefined;
+    const key = input?.sessionKey || input?.key;
+    if (key && ["chat.abort", "sessions.abort"].includes(method)) {
+      let pending = this.projectSends.get(key);
+      while (pending) {
+        pending.cancelled = true;
+        pending = pending.previous;
+      }
+    }
+    // The project extension treats path:null as a read-only lookup, and
+    // never unbinds an immutable root. Revalidate the known binding after a
+    // local group is removed rather than silently trusting old state.
+    const readScope = () =>
+      readProjectSendScope(
+        method,
+        params,
+        undefined,
+        undefined,
+        undefined,
+        Boolean(key && (this.projectSendBoundKeys.has(key) || this.projectSends.has(key))),
+      );
+    const scope = readScope();
+    if (!scope) {
+      return this.requestOnSocket(ws, method, params);
+    }
+    const previous = this.projectSends.get(scope.key);
+    const pending: ProjectSendPending = {
+      previous,
+      cancelled: false,
+      promise: Promise.resolve(),
+    };
+    const checkCurrent = () => {
+      if (pending.cancelled) {
+        throw new Error("发送已取消");
+      }
+      if (ws !== this.ws || ws.readyState !== WebSocket.OPEN) {
+        throw new Error("gateway not connected");
+      }
+      const current = readScope();
+      if (
+        !current ||
+        current.key !== scope.key ||
+        current.path !== scope.path ||
+        current.name !== scope.name
+      ) {
+        throw new Error("项目范围已变更，请重新发送");
+      }
+    };
+    return new Promise<T>((resolve, reject) => {
+      pending.promise = (previous?.promise ?? Promise.resolve())
+        .then(async () => {
+          checkCurrent();
+          await prepareProjectSend(
+            scope,
+            async (rpc, args) => {
+              const result = await this.requestOnSocket(ws, rpc, args);
+              this.projectSendBoundKeys.add(scope.key);
+              return result;
+            },
+            checkCurrent,
+          );
+          checkCurrent();
+          // Preserve legacy ordering: serialize preparation and dispatch,
+          // not the server ACK for a previously forwarded message.
+          void this.requestOnSocket<T>(ws, method, params).then(resolve, reject);
+        })
+        .catch(reject)
+        .finally(() => {
+          if (this.projectSends.get(scope.key) === pending) {
+            this.projectSends.delete(scope.key);
+          }
+        });
+      this.projectSends.set(scope.key, pending);
+    });
   }
 
   private requestOnSocket<T = unknown>(
