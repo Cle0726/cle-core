@@ -17,12 +17,14 @@
  * deferred injection has run, and backs off if `window.__pinkieMetreCat` or a
  * foreign `.pk-metre-perch` exists. `mountPerch` re-checks for a foreign perch
  * right before appending, so no ordering can mount two cats.
- * Publishes nothing on `window`.
+ * Publishes only the existing __pinkieMetreCat contract for native ownership.
+ * Its memory getter reads the separate native memory controller, without issuing RPCs.
  *
  * Source: ui/injections/laolao-metre-cat.js
  */
 import { ACTS, STATES, draw, type CatFrame } from "./metre-cat-frames/index.ts";
 import { frameIndex, stateFor, SLEEP_AFTER_MS, type RunViewDetail } from "./metre-cat/index.ts";
+import type { MetreCatMemoryApi, MetreMemoryStats } from "./metre-cat/metre-cat-memory-boot.ts";
 
 const SCALE = 2;
 const TICK_MS = 125;
@@ -32,8 +34,23 @@ const LIVELY_MS = 60_000;
 const ACT_GAP: [number, number] = [2000, 3000];
 const ACT_GAP_UNWATCHED: [number, number] = [20_000, 20_000];
 const HOST = ".agent-chat__composer-combobox";
-// Read-only check for the legacy injection's placeholder; this file never publishes it.
 const LEGACY = "__pinkieMetreCat";
+const nativeOwners = new WeakMap<object, () => MetreCatCompat>();
+
+export interface MetreCatCompat {
+  readonly stateFor: typeof stateFor;
+  readonly frameIndex: typeof frameIndex;
+  readonly SLEEP_AFTER_MS: number;
+  readonly state: string;
+  readonly memory: MetreMemoryStats;
+  paint(): void;
+}
+
+/** A native alias is not a legacy owner of the separate memory chip. */
+export function isNativeMetreCatOwner(target: object): boolean {
+  const getter = nativeOwners.get(target);
+  return Boolean(getter && Object.getOwnPropertyDescriptor(target, LEGACY)?.get === getter);
+}
 
 interface ActSpec {
   name: string;
@@ -276,12 +293,19 @@ export function startMetreCat(
 
   let stopped = false;
   function stop(): void {
+    if (stopped) {
+      return;
+    }
     stopped = true;
     halt();
     for (const off of offs.splice(0)) {
       off();
     }
     perch?.remove();
+    if (isNativeMetreCatOwner(target)) {
+      Reflect.deleteProperty(target, LEGACY);
+    }
+    nativeOwners.delete(target);
   }
 
   function halt(): void {
@@ -431,13 +455,48 @@ export function startMetreCat(
     offs.push(on(type, noticeInput, { capture: true, passive: true }));
   }
 
+  const compat: MetreCatCompat = Object.freeze({
+    stateFor,
+    frameIndex,
+    SLEEP_AFTER_MS,
+    get state() {
+      return state;
+    },
+    get memory() {
+      const api = (target.Pinkie as { metreCatMemory?: MetreCatMemoryApi } | undefined)
+        ?.metreCatMemory;
+      return (
+        api?.getMemory() ?? {
+          count: null,
+          key: "",
+          folder: "",
+          name: "",
+          byCategory: {},
+          known: 0,
+        }
+      );
+    },
+    paint: () => {
+      if (!stopped) {
+        paint(true);
+      }
+    },
+  });
+  const getter = () => compat;
+  nativeOwners.set(target, getter);
+  Object.defineProperty(target, LEGACY, {
+    get: getter,
+    set: () => {},
+    enumerable: true,
+    configurable: true,
+  });
   nextBlink = now() + blinkGap(now());
   kick();
   return {
     get state() {
       return state;
     },
-    paint: () => paint(true),
+    paint: compat.paint,
     dispose: stop,
   };
 }

@@ -305,7 +305,22 @@ function makeTimer() {
       entry.cb();
     }
   };
-  return { setTimeout: setTimeoutFn, clearTimeout: clearTimeoutFn, run, size: () => pending.size };
+  const runAt = (ms: number) => {
+    // Callbacks may reschedule themselves; only this clock tick's snapshot runs.
+    const batch = Array.from(pending.entries());
+    for (const [id, entry] of batch) {
+      if (entry.ms === ms && pending.delete(id)) {
+        entry.cb();
+      }
+    }
+  };
+  return {
+    setTimeout: setTimeoutFn,
+    clearTimeout: clearTimeoutFn,
+    run,
+    runAt,
+    size: () => pending.size,
+  };
 }
 
 const visible = <T extends Element>(node: T): T => {
@@ -606,9 +621,10 @@ describe("createMetreHome enter / onSwitch", () => {
     expect(root.getAttribute("data-metre-enter")).toBe("home");
     expect(lights).toHaveBeenCalled();
     expect(line()?.classList.contains("is-wait")).toBe(true);
-    timer.run();
+    timer.runAt(208);
     expect(line()?.classList.contains("is-enter")).toBe(true);
     expect(melody).toHaveBeenCalledWith(line());
+    timer.runAt(1700);
     expect(root.hasAttribute("data-metre-enter")).toBe(false);
   });
   it("marks chat-entry when no prompt box is mounted and skips lights", () => {
@@ -659,6 +675,165 @@ describe("createMetreHome enter / onSwitch", () => {
     home.onSwitch();
     expect(turn).not.toHaveBeenCalled();
   });
+});
+
+describe("createMetreHome melody cancellation", () => {
+  it.each(["pinkie:motion-change", "pinkie:metre-board-open", "pinkie:session-selected"])(
+    "%s finishes the current line and cancels a pending entrance melody",
+    (event) => {
+      const finishLine = vi.fn();
+      const melody = vi.fn();
+      const turn = vi.fn();
+      const stage = { finishLine, melody, turn };
+      let reduce = false;
+      const { home, timer } = makeEnv({ stage, isReducedMotion: () => reduce });
+      try {
+        home.attach();
+        timer.runAt(0);
+        home.enter(false);
+        expect(line()?.classList.contains("is-wait")).toBe(true);
+        finishLine.mockClear();
+        melody.mockClear();
+        if (event === "pinkie:motion-change") {
+          reduce = true;
+        }
+        window.dispatchEvent(new Event(event));
+        expect(finishLine).toHaveBeenCalledTimes(1);
+        expect(line()?.classList.contains("is-wait")).toBe(false);
+        timer.runAt(208);
+        timer.runAt(417);
+        expect(melody).not.toHaveBeenCalled();
+      } finally {
+        home.destroy();
+      }
+    },
+  );
+
+  it.each([false, true])(
+    "releases ownership once when a mounted welcome is removed (prompt detached first: %s)",
+    (detachPrompt) => {
+      const finishLine = vi.fn();
+      const stage = { finishLine };
+      const { home, welcome } = makeEnv({ stage });
+      try {
+        home.sync();
+        finishLine.mockClear();
+        if (detachPrompt) {
+          box()?.remove();
+        }
+        welcome.remove();
+        home.sync();
+        expect(finishLine).toHaveBeenCalledTimes(1);
+        home.sync();
+        home.sync();
+        expect(finishLine).toHaveBeenCalledTimes(1);
+      } finally {
+        home.destroy();
+      }
+    },
+  );
+
+  it("does not interrupt unrelated animation in another mode without a prompt", () => {
+    const finishLine = vi.fn();
+    const stage = { finishLine };
+    const { home, timer } = makeEnv({ stage, isReducedMotion: () => true }, { metre: false });
+    try {
+      home.attach();
+      timer.runAt(0);
+      home.sync();
+      for (const event of [
+        "pinkie:motion-change",
+        "pinkie:metre-board-open",
+        "pinkie:session-selected",
+      ]) {
+        window.dispatchEvent(new Event(event));
+      }
+      timer.runAt(0);
+      expect(finishLine).not.toHaveBeenCalled();
+    } finally {
+      home.destroy();
+    }
+  });
+
+  it("does not cancel entrance melody when the motion event leaves motion enabled", () => {
+    const finishLine = vi.fn();
+    const melody = vi.fn();
+    const stage = { finishLine, melody };
+    const { home, timer } = makeEnv({ stage });
+    try {
+      home.attach();
+      timer.runAt(0);
+      home.enter(false);
+      finishLine.mockClear();
+      melody.mockClear();
+      window.dispatchEvent(new Event("pinkie:motion-change"));
+      expect(finishLine).not.toHaveBeenCalled();
+      expect(line()?.classList.contains("is-wait")).toBe(true);
+      timer.runAt(208);
+      timer.runAt(417);
+      expect(melody).toHaveBeenCalledTimes(1);
+      expect(line()?.classList.contains("is-wait")).toBe(false);
+    } finally {
+      home.destroy();
+    }
+  });
+
+  it("does not restart melody from an existing leave-animation write after board open", () => {
+    const finishLine = vi.fn();
+    const melody = vi.fn();
+    const stage = { finishLine, melody };
+    const { home, timer } = makeEnv({ stage });
+    try {
+      home.attach();
+      timer.runAt(0);
+      home.show();
+      expect(line()?.classList.contains("is-leave")).toBe(true);
+      finishLine.mockClear();
+      melody.mockClear();
+      window.dispatchEvent(new Event("pinkie:metre-board-open"));
+      expect(finishLine).toHaveBeenCalledTimes(1);
+      timer.runAt(220);
+      timer.runAt(208);
+      timer.runAt(417);
+      expect(melody).not.toHaveBeenCalled();
+      expect(line()?.classList.contains("is-leave")).toBe(false);
+      expect(line()?.classList.contains("is-enter")).toBe(false);
+      expect(line()?.textContent).toBeTruthy();
+    } finally {
+      home.destroy();
+    }
+  });
+
+  it.each(["hidden", "detached", "different mode", "reduced motion"])(
+    "never starts an entrance melody when the line becomes %s before the timer fires",
+    (change) => {
+      const melody = vi.fn();
+      const stage = { melody };
+      let reduce = false;
+      const { home, timer, welcome } = makeEnv({ stage, isReducedMotion: () => reduce });
+      const hidden = vi.spyOn(document, "hidden", "get");
+      try {
+        home.sync();
+        home.enter(false);
+        melody.mockClear();
+        if (change === "hidden") {
+          hidden.mockReturnValue(true);
+        } else if (change === "detached") {
+          welcome.remove();
+        } else if (change === "different mode") {
+          document.documentElement.setAttribute("data-laolao-mode", "chat");
+        } else {
+          reduce = true;
+        }
+        timer.runAt(208);
+        timer.runAt(417);
+        expect(melody).not.toHaveBeenCalled();
+      } finally {
+        hidden.mockRestore();
+        home.destroy();
+      }
+    },
+  );
 });
 
 describe("createMetreHome attach / detach / destroy", () => {

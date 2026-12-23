@@ -20,6 +20,8 @@
 //   - Summaries take the top 4 kinds by frequency, with separate wording for a
 //     running group versus a finished one.
 
+import { refine } from "./tool-kind.ts";
+
 export type ToolKindInfo = {
   readonly kind: string;
   readonly label: string;
@@ -97,6 +99,7 @@ export function classifyToolLabel(labelText: string): ToolKindInfo {
 export function resolveToolRowKind(
   explicitKind: string | null | undefined,
   labelText: string,
+  call?: { name: string; args?: unknown },
 ): ToolKindInfo {
   if (typeof explicitKind === "string" && explicitKind) {
     const label = TOOL_KIND_LABELS[explicitKind];
@@ -104,7 +107,25 @@ export function resolveToolRowKind(
       return { kind: explicitKind, label };
     }
   }
-  return classifyToolLabel(labelText);
+  const base = classifyToolLabel(labelText);
+  // Only the actual structured arguments of a recognized execution tool can
+  // refine a command. Result text and display labels are not commands to infer
+  // from, and a later Stage-provided explicit kind still takes precedence.
+  if (
+    base.kind === "exec" &&
+    call &&
+    /^(?:exec|run[_-]command)$/i.test(call.name) &&
+    call.args !== null &&
+    typeof call.args === "object" &&
+    !Array.isArray(call.args)
+  ) {
+    const kind = refine(base.kind, call.name, call.args);
+    const label = TOOL_KIND_LABELS[kind];
+    if (label) {
+      return { kind, label };
+    }
+  }
+  return base;
 }
 
 export type ToolKindSummaryOptions = {

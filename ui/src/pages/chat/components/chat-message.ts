@@ -817,6 +817,7 @@ export function renderMessageGroup(group: MessageGroup, opts: RenderMessageGroup
       resolveToolRowKind(
         null,
         `${card.name} ${resolveToolDisplay({ name: card.name, args: card.args }).label ?? ""}`,
+        card,
       ),
     );
     const kindSummary = summarizeToolKinds(toolKinds, { active: group.isStreaming === true });
@@ -2622,6 +2623,7 @@ export function renderGroupedMessage(
   const standaloneToolRowKind = resolveToolRowKind(
     null,
     [rowToolName, toolMessageLabel, toolSummaryLabel].filter(Boolean).join(" "),
+    singleToolCard ?? undefined,
   );
   const assistantViewContent =
     sourceRole === "assistant" && assistantViewBlocks.length > 0

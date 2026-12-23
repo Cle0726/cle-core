@@ -24,6 +24,46 @@ type Pane = HTMLElement & {
 };
 const START = "__pinkieStartSessionCards";
 const SIDEBAR = "__laolaoSidebar";
+const READONLY_COMPOSER = ".agent-chat__input, .agent-chat__composer-shell, .chat-composer";
+const DECISION_NOT_CONFIRMED = "没有收到有效的卡片确认，请刷新后再试。";
+
+function record(value: unknown): Record<string, unknown> | null {
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+function decisionReceipt(card: Card, payload: unknown): Card {
+  const envelope = record(payload);
+  if (envelope?.ok === false) {
+    throw new Error(
+      typeof envelope.error === "string" && envelope.error
+        ? envelope.error
+        : DECISION_NOT_CONFIRMED,
+    );
+  }
+  const next = card.kind === "manage" ? record(envelope?.card) : envelope;
+  // A successful gateway response is not necessarily a successful card
+  // decision. Only the same card in a known terminal state is a receipt.
+  const states =
+    card.kind === "manage"
+      ? ["done", "failed", "dismissed", "expired"]
+      : card.kind === "metre-role-draft"
+        ? ["adopted", "rejected"]
+        : ["started", "here", "dismissed", "expired"];
+  if (
+    !next ||
+    next.ok === false ||
+    next.id !== card.id ||
+    next.kind !== card.kind ||
+    typeof next.state !== "string" ||
+    !states.includes(next.state)
+  ) {
+    throw new Error(DECISION_NOT_CONFIRMED);
+  }
+  return next as Card;
+}
+
 type Host = {
   __laolaoSidebar?: {
     gwRequest: Request;
@@ -168,17 +208,13 @@ export function startSessionCards() {
     paint();
     try {
       const params = { key, id: card.id, action };
-      const next =
-        card.kind === "manage"
-          ? (await request<{ card?: Card }>("pinkie.session.manage.confirm", params, 45000))?.card
-          : await request<Card>("pinkie.session.card.act", params, 45000);
-      if (
-        current(key, token) &&
-        alive() &&
-        data &&
-        next?.id === card.id &&
-        next.kind === card.kind
-      ) {
+      const payload = await request<unknown>(
+        card.kind === "manage" ? "pinkie.session.manage.confirm" : "pinkie.session.card.act",
+        params,
+        45000,
+      );
+      const next = decisionReceipt(card, payload);
+      if (current(key, token) && alive() && data) {
         sequence++;
         installSnapshot({
           ...data,
@@ -188,7 +224,10 @@ export function startSessionCards() {
       bridge.PinkieSessionList?.invalidate?.();
     } catch (error) {
       if (current(key, token) && alive()) {
-        errors.set(card.id, error instanceof Error ? error.message : "这次没有完成，请再试一次");
+        errors.set(
+          card.id,
+          (error instanceof Error && error.message) || "这次没有完成，请再试一次",
+        );
       }
     } finally {
       if (epoch === token) {
@@ -440,6 +479,33 @@ export function startSessionCards() {
     pane.dispatchEvent(new CustomEvent("pk-chat-turns", { bubbles: true, detail: { key } }));
   }
 
+  // The legacy theme's important display:grid can out-rank the native
+  // readonly input rule. Keep the already-confirmed read-only controls inert
+  // even in that cascade, without changing the card/session access decision.
+  const inertByUs = new Set<HTMLElement>();
+  function syncReadonlyComposer(pane: Pane | null, readonly: boolean) {
+    for (const node of inertByUs) {
+      if (
+        !node.isConnected ||
+        !node.matches(READONLY_COMPOSER) ||
+        !readonly ||
+        node.closest("openclaw-chat-pane[data-pinkie-session-readonly]") !== pane
+      ) {
+        node.removeAttribute("inert");
+        inertByUs.delete(node);
+      }
+    }
+    if (!pane || !readonly) {
+      return;
+    }
+    for (const node of pane.querySelectorAll<HTMLElement>(READONLY_COMPOSER)) {
+      if (!node.hasAttribute("inert")) {
+        node.setAttribute("inert", "");
+        inertByUs.add(node);
+      }
+    }
+  }
+
   function paint() {
     if (stopped) {
       return;
@@ -447,9 +513,11 @@ export function startSessionCards() {
     window.clearTimeout(expiryTimer);
     const pane = activePane(),
       key = currentKey();
+    const readonly = /:subagent:/i.test(key);
     if (pane) {
-      pane.toggleAttribute("data-pinkie-session-readonly", /:subagent:/i.test(key));
+      pane.toggleAttribute("data-pinkie-session-readonly", readonly);
     }
+    syncReadonlyComposer(pane, readonly);
     const thread = pane?.querySelector(".chat-thread-inner");
     const signature = JSON.stringify([selected, data?.parentKey, data?.parentTitle]);
     if (!pane || !thread || !data || key !== selected || /:subagent:/i.test(key)) {
@@ -713,6 +781,10 @@ export function startSessionCards() {
     cancelAnimationFrame(frame);
     window.clearTimeout(refreshTimer);
     window.clearTimeout(expiryTimer);
+    for (const node of inertByUs) {
+      node.removeAttribute("inert");
+    }
+    inertByUs.clear();
     for (const panel of panels.values()) {
       panel.remove();
     }
