@@ -1,0 +1,18 @@
+/* The old drill sheet was loaded before the ink sheet. Native boot loads
+   drill views later; restore the ink page's daylight paper layers only here.
+   The night sheet already wins with its theme-specific selector. */
+#pinkie-study-desk.pk-ink[data-theme="day"] .view.pk-drill {
+  background:
+    linear-gradient(
+        90deg,
+        transparent var(--pk-margin-x, 84px),
+        var(--pk-page-margin, var(--pk-margin)) var(--pk-margin-x, 84px)
+          calc(var(--pk-margin-x, 84px) + 1.5px),
+        transparent calc(var(--pk-margin-x, 84px) + 1.5px)
+      )
+      local,
+    var(--pk-lines) local,
+    linear-gradient(90deg, rgba(46, 34, 54, 0.09), transparent 18px),
+    var(--paper-texture, none) 0 0/512px,
+    var(--paper);
+}
