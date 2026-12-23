@@ -4,6 +4,9 @@
 
 export const PREVIEWABLE = new Map<string, string>([
   ["pdf", "pdf"],
+  ["docx", "word"],
+  ["xlsx", "sheet"],
+  ["pptx", "slides"],
   ["html", "html"],
   ["htm", "html"],
   ["png", "image"],
@@ -93,6 +96,9 @@ export function typeLabel(kind: string): string {
     (
       {
         pdf: "文档",
+        word: "Word 正文",
+        sheet: "表格",
+        slides: "演示文稿",
         html: "网页",
         image: "图片",
         video: "视频",
