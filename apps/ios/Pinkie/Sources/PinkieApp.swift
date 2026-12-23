@@ -16,9 +16,9 @@ struct PinkieApp: App {
                     }
                 }
         }
-        .backgroundTask(.appRefresh(PinkieReminders.taskID)) {
+        .backgroundTask(.appRefresh(PinkieReminders.taskID)) { [model = self.model] in
             await PinkieReminders.schedule()
-            await PinkieReminders.look(self.model)
+            await PinkieReminders.look(model)
         }
     }
 }
