@@ -3,6 +3,7 @@
 import { render } from "lit";
 import { describe, expect, it, vi } from "vitest";
 import { renderQuickSettings, type QuickSettingsProps } from "./quick.ts";
+import { defineSettingsUserCards } from "./settings-user-cards.ts";
 
 function expectButtonByText(container: Element, text: string): HTMLButtonElement {
   const button = Array.from(container.querySelectorAll("button")).find(
@@ -694,4 +695,28 @@ describe("renderQuickSettings", () => {
       expect(row(container)).toBeNull();
     });
   });
+});
+
+it("mounts supplemental settings through Quick Settings and yields to the legacy page", async () => {
+  defineSettingsUserCards();
+  const host = document.createElement("div");
+  document.body.append(host);
+  const request = vi.fn(async () => ({}));
+  try {
+    render(renderQuickSettings(createProps({ settingsUserRequest: request })), host);
+    await Promise.resolve();
+    window.dispatchEvent(new Event("load"));
+    await vi.waitFor(() =>
+      expect(host.querySelector("#pinkie-native-user-settings h3")?.textContent).toBe("通知与快捷"),
+    );
+    render(
+      renderQuickSettings(
+        createProps({ settingsUserRequest: request, permissionPresetsHidden: true }),
+      ),
+      host,
+    );
+    expect(host.querySelector("#pinkie-native-user-settings")).toBeNull();
+  } finally {
+    host.remove();
+  }
 });
