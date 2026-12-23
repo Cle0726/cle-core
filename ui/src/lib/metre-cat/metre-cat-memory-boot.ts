@@ -10,6 +10,8 @@
 // Inert when `window.__pinkieMetreCat` or a foreign `.pk-metre-mem` already owns
 // the chip. Zero new `window.__*` globals, zero `innerHTML`, zero `MutationObserver`.
 
+import { isNativeMetreCatOwner } from "../metre-cat-boot.ts";
+
 export const METRE_MEMORY_CATEGORIES: Readonly<Record<string, string>> = Object.freeze({
   overview: "项目概况",
   structure: "目录和关键文件",
@@ -129,7 +131,10 @@ export function startMetreCatMemory(
   if (!doc) {
     return null;
   }
-  if (Object.hasOwn(target, LEGACY_METRE_CAT) || doc.querySelector(".pk-metre-mem")) {
+  if (
+    (Object.hasOwn(target, LEGACY_METRE_CAT) && !isNativeMetreCatOwner(target)) ||
+    doc.querySelector(".pk-metre-mem")
+  ) {
     return null;
   }
   const pinkie = (target.Pinkie ??= {});
@@ -318,6 +323,7 @@ export function startMetreCatMemory(
         return;
       }
       const next: MetreMemoryStats = {
+        ...(raw.ok === true ? { ok: true } : {}),
         count: typeof raw.count === "number" ? raw.count : null,
         key: typeof raw.key === "string" ? raw.key : "",
         folder: typeof raw.folder === "string" ? raw.folder : "",

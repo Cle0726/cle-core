@@ -28,10 +28,19 @@ describe("Metre sidebar worktree ink", () => {
   });
 
   it("keeps all styling local to Metre without forced overrides", () => {
-    for (const entry of sheet.cssRules) {
-      expect(entry.cssText).toMatch(/^html\[data-laolao-mode="metre"\]\s/);
-      expect(entry.cssText).not.toMatch(/!\s*important/i);
+    function checkRules(rules: CSSRuleList) {
+      for (const entry of rules) {
+        if (entry instanceof CSSStyleRule) {
+          expect(entry.cssText).toMatch(/^html\[data-laolao-mode="metre"\]/);
+          expect(entry.cssText).not.toMatch(/!\s*important/i);
+        } else if ("cssRules" in entry) {
+          checkRules((entry as CSSGroupingRule).cssRules);
+        } else {
+          throw new Error(`Unexpected workspace rule: ${entry.cssText}`);
+        }
+      }
     }
+    checkRules(sheet.cssRules);
   });
 
   it("reserves the title width before allocating space to the tag", () => {

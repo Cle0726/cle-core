@@ -64,6 +64,21 @@ function pointerClick(element: Element) {
 }
 
 describe("tool-cards", () => {
+  it("renders the structured exec build kind on a collapsed tool card", () => {
+    const host = document.createElement("div");
+    render(
+      renderToolCard(
+        { id: "build-fixture", name: "exec", args: { command: "npm run build" } },
+        { expanded: false, onToggleExpanded: vi.fn() },
+      ),
+      host,
+    );
+    expect(host.querySelector(".chat-tool-msg-summary")?.getAttribute("data-tool-kind")).toBe(
+      "build",
+    );
+    expect(host.querySelector(".chat-tool-dot")?.getAttribute("data-kind")).toBe("build");
+  });
+
   it("keeps selected summary text from toggling the disclosure", () => {
     const container = document.createElement("div");
     document.body.append(container);

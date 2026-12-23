@@ -5,7 +5,9 @@
  * 正文弹性基准 0、最少 6ch、最多自身宽，放不下 6ch 就折到第二行被裁掉，不会出现「b…」。
  * 和会话名之间的 6px、和右边时间之间的 8px 都是正文自己的外边距（这一行的列间距归零），所以小字折掉时外框宽 0，会话名一像素不少。
  * 右边 8px：时间那一栏和链接之间没有间距，小字顶满时会和「刚刚」贴住（09:17Z 截图 Windows 820 只剩 3px）。 */
-html[data-laolao-mode="metre"]
+/* Match the existing Metre row rule specificity so its 6px default gap
+ * does not consume title width when the zero-width worktree wraps away. */
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4):not(#_m5)
   aside.sidebar
   .session-row-host
   .sidebar-recent-session__link:has(> .pk-ml-wt) {
@@ -98,4 +100,49 @@ html[data-laolao-mode="metre"] aside.sidebar .session-row-host .pk-ml-wt__sep {
   margin-inline: 2px;
   white-space: normal;
   text-align: center;
+}
+
+/* Hovered row actions occupy real layout width. Keep a small separation
+ * from the title even when the base sidebar name has its own inline margin.
+ * This applies equally to tagged and untagged rows. */
+html[data-laolao-mode="metre"]
+  aside.sidebar
+  .session-row-host:is(:hover, :focus-within):has(.laolao-row-actions)
+  > .sidebar-recent-session__link {
+  margin-inline-end: 4px;
+}
+
+/* In a very narrow sidebar, keep the name before the compact timestamp.
+ * The full time stays in the DOM; hover/focus action controls are unchanged.
+ * At normal sidebar widths both the full time and worktree are unchanged. */
+@container metre-side (max-width: 148px) {
+  html[data-laolao-mode="metre"]
+    aside.sidebar
+    .session-row-host:not(:hover, :focus-within)
+    > .session-row-aside {
+    min-inline-size: 0;
+    max-inline-size: max(26px, calc(100cqi - 94px));
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+  html[data-laolao-mode="metre"]
+    aside.sidebar
+    .session-row-host:not(:hover, :focus-within)
+    > .session-row-aside
+    > .pinkie-session-time {
+    max-inline-size: 100%;
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+}
+
+/* Managed Metre rows with dispatched children need separate hit targets.
+ * The generic row grid otherwise stacks the fold disclosure, time and
+ * management actions in one cell. Keep the native and legacy managers alike. */
+html[data-laolao-mode="metre"]
+  #laolao-session-manager
+  .session-row-aside:has(> .pinkie-session-fold) {
+  display: flex;
+  align-items: center;
+  gap: 3px;
 }

@@ -407,7 +407,8 @@ export function tokens(text: unknown): Token[] {
 export const charDelay = (length: number): number => Math.min(18, 1200 / Math.max(1, length));
 
 export interface MetreStage {
-  melody?(line: Element): void;
+  melody?(line: Element, quick?: boolean): void;
+  finishLine?(): void;
   lights?(): void;
   turn?(rect?: DOMRect | null): void;
 }
@@ -549,6 +550,35 @@ export function createMetreHome(deps: MetreHomeDeps): MetreHome {
   let todayRequest = 0;
   let titleEl: HTMLSpanElement | null = null;
   let enterTimer: ReturnType<typeof setTimeout> | null = null;
+  let melodyTimer: ReturnType<typeof setTimeout> | null = null;
+  let renderTimer: ReturnType<typeof setTimeout> | null = null;
+  let mountedLine = false;
+  let melodyEpoch = 0;
+  let renderEpoch = 0;
+  const canAnimateLine = (line: Element): boolean =>
+    line.isConnected && isMetre() && !reduced() && !doc.hidden;
+  function finishLine(): void {
+    melodyEpoch += 1;
+    if (melodyTimer !== null) {
+      clearTimer(melodyTimer);
+      melodyTimer = null;
+    }
+    deps.stage?.finishLine?.();
+    box?.querySelector(".pk-metre-prompt__text")?.classList.remove("is-wait");
+  }
+  const ownsLine = (): boolean => mountedLine || melodyTimer !== null || renderTimer !== null;
+  const finishActiveLine = (): void => {
+    if (isMetre() || ownsLine()) {
+      finishLine();
+    }
+  };
+  function clearRenderTimer(): void {
+    renderEpoch += 1;
+    if (renderTimer !== null) {
+      clearTimer(renderTimer);
+      renderTimer = null;
+    }
+  }
   const clearMainTimer = (): void => {
     if (timer !== null) {
       clearTimer(timer);
@@ -599,15 +629,19 @@ export function createMetreHome(deps: MetreHomeDeps): MetreHome {
       arm();
     });
     next.addEventListener("click", () => {
-      show();
+      show(true);
     });
     return boxEl;
   }
 
-  function render(item: CurrentItem): void {
+  function render(item: CurrentItem, manual: boolean): void {
     if (!box) {
       return;
     }
+    finishLine();
+    clearRenderTimer();
+    const owner = melodyEpoch;
+    const renderOwner = renderEpoch;
     const label = box.querySelector<HTMLSpanElement>(".pk-metre-prompt__kind")!;
     const line = box.querySelector<HTMLParagraphElement>(".pk-metre-prompt__text")!;
     label.textContent = item.kind === "egg" ? "" : (item.en ?? "");
@@ -620,8 +654,18 @@ export function createMetreHome(deps: MetreHomeDeps): MetreHome {
     line.setAttribute("aria-label", stripMarks(item.text));
     const list = tokens(item.text);
     const step = charDelay(list.length);
-    const animate = !reduced();
+    const animate = canAnimateLine(line);
     const write = () => {
+      if (renderOwner !== renderEpoch) {
+        return;
+      }
+      renderTimer = null;
+      if (!line.isConnected) {
+        return;
+      }
+      // A cancelled melody may still have a pending text update; settle the
+      // latest prompt without starting another animation.
+      const play = animate && owner === melodyEpoch && canAnimateLine(line);
       // 逐字一个 span（浮现用）；同一个关键词的字包在一个 .pk-metre-kw 里（下划线连成一条）；行尾标点与前字绑定防行首孤立逗号。
       const nodes: HTMLElement[] = [];
       const NO_START = /^[，。！？、；：）》」』】…—.,!?;:)]$/;
@@ -630,7 +674,7 @@ export function createMetreHome(deps: MetreHomeDeps): MetreHome {
         const span = doc.createElement("span");
         span.className = "pk-metre-ch";
         span.textContent = ch;
-        if (animate) {
+        if (play) {
           span.style.animationDelay = `${Math.round(index * step)}ms`;
         }
         if (kw) {
@@ -659,22 +703,22 @@ export function createMetreHome(deps: MetreHomeDeps): MetreHome {
       });
       line.replaceChildren(...nodes);
       line.classList.remove("is-sung");
-      line.classList.toggle("is-enter", animate);
+      line.classList.toggle("is-enter", play);
       line.style.setProperty("--metre-reveal", Math.round(list.length * step + 320) + "ms");
       line.classList.remove("is-leave");
-      if (animate && !line.classList.contains("is-wait")) {
-        deps.stage?.melody?.(line);
+      if (play && firstShown && !line.classList.contains("is-wait")) {
+        deps.stage?.melody?.(line, manual);
       }
     };
     if (animate && line.childNodes.length) {
       line.classList.add("is-leave");
-      setTimer(write, 220);
+      renderTimer = setTimer(write, 220);
     } else {
       write();
     }
   }
 
-  function show(): void {
+  function show(manual = false): void {
     if (!box) {
       return;
     }
@@ -728,7 +772,7 @@ export function createMetreHome(deps: MetreHomeDeps): MetreHome {
     day.shown += 1;
     save(EGG_KEY, day);
     current = item;
-    render(item);
+    render(item, manual);
     arm();
   }
 
@@ -835,14 +879,23 @@ export function createMetreHome(deps: MetreHomeDeps): MetreHome {
     const line = box?.isConnected ? box.querySelector<HTMLElement>(".pk-metre-prompt__text") : null;
     main.getBoundingClientRect();
     if (line) {
+      finishLine();
+      const owner = melodyEpoch;
       line.classList.remove("is-enter");
       line.classList.add("is-wait");
-      setTimer(() => {
+      melodyTimer = setTimer(() => {
+        if (owner !== melodyEpoch) {
+          return;
+        }
+        melodyTimer = null;
         line.classList.remove("is-wait");
+        if (!canAnimateLine(line)) {
+          return;
+        }
         void line.offsetWidth;
         line.classList.add("is-enter");
         deps.stage?.melody?.(line);
-      }, 417);
+      }, 208);
     }
     if (!withLine && root.getAttribute("data-metre-enter") === "home") {
       deps.stage?.lights?.();
@@ -856,6 +909,7 @@ export function createMetreHome(deps: MetreHomeDeps): MetreHome {
 
   // 换会话：等新内容到了再显（第一组消息换了、或者出了欢迎页），最多等 600ms；预备拍还盖着时不另做
   function onSwitch(): void {
+    finishActiveLine();
     if (!isMetre() || reduced() || doc.querySelector(".pk-metre-transition")) {
       return;
     }
@@ -884,11 +938,14 @@ export function createMetreHome(deps: MetreHomeDeps): MetreHome {
         )
       : null;
     if (!welcome) {
+      if (ownsLine()) {
+        finishLine();
+        clearRenderTimer();
+        box?.remove();
+        mountedLine = false;
+      }
       hovering = false;
       clearMainTimer();
-      if (box?.isConnected) {
-        box.remove();
-      }
       if (doc.documentElement.getAttribute("data-metre-enter") === "wait") {
         doc.documentElement.removeAttribute("data-metre-enter");
       }
@@ -899,6 +956,7 @@ export function createMetreHome(deps: MetreHomeDeps): MetreHome {
     }
     if (box!.parentElement !== welcome) {
       welcome.append(box!);
+      mountedLine = true;
       // 第一句马上出；今天的数据（彩蛋用）回来后从下一句起才可能用上。
       void refreshToday();
       show();
@@ -921,8 +979,14 @@ export function createMetreHome(deps: MetreHomeDeps): MetreHome {
   const onVisibility = () => {
     if (doc.hidden) {
       clearMainTimer();
+      finishActiveLine();
     } else {
       arm();
+    }
+  };
+  const onMotionChange = () => {
+    if (reduced()) {
+      finishActiveLine();
     }
   };
   const queueSync = () => {
@@ -968,6 +1032,8 @@ export function createMetreHome(deps: MetreHomeDeps): MetreHome {
     attached = true;
     primeStartupEnter();
     doc.addEventListener("visibilitychange", onVisibility);
+    win.addEventListener("pinkie:motion-change", onMotionChange);
+    win.addEventListener("pinkie:metre-board-open", finishActiveLine);
     win.addEventListener("pinkie:metre-sweep", onSweep);
     win.addEventListener("pinkie:session-selected", onSessionSelected);
     win.addEventListener("laolao:modechange", queueSync);
@@ -1020,11 +1086,17 @@ export function createMetreHome(deps: MetreHomeDeps): MetreHome {
       return;
     }
     attached = false;
+    if (ownsLine()) {
+      finishLine();
+      clearRenderTimer();
+    }
     if (syncTimer !== null) {
       clearTimer(syncTimer);
       syncTimer = null;
     }
     doc.removeEventListener("visibilitychange", onVisibility);
+    win.removeEventListener("pinkie:motion-change", onMotionChange);
+    win.removeEventListener("pinkie:metre-board-open", finishActiveLine);
     win.removeEventListener("pinkie:metre-sweep", onSweep);
     win.removeEventListener("pinkie:session-selected", onSessionSelected);
     win.removeEventListener("laolao:modechange", queueSync);
@@ -1035,6 +1107,10 @@ export function createMetreHome(deps: MetreHomeDeps): MetreHome {
   }
 
   function destroy(): void {
+    if (!attached && ownsLine()) {
+      finishLine();
+      clearRenderTimer();
+    }
     detach();
     clearMainTimer();
     clearEnterTimer();
@@ -1044,6 +1120,7 @@ export function createMetreHome(deps: MetreHomeDeps): MetreHome {
       box.remove();
     }
     box = null;
+    mountedLine = false;
     titleEl?.remove();
     titleEl = null;
     current = null;

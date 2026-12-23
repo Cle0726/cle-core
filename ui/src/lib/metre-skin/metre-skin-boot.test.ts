@@ -64,17 +64,116 @@ describe("installMetreSkin", () => {
     expect(slots[METRE_SHOWS_TEXT_GLOBAL]).toBe(showsOwnText);
   });
 
-  it("adds no other window global", () => {
+  it("adds only the three established globals and preserves native ownership", () => {
     const before = new Set(Object.getOwnPropertyNames(window));
     boot();
     const added = Object.getOwnPropertyNames(window).filter((name) => !before.has(name));
-    expect(added.toSorted()).toEqual([LEGACY_SKIN_GLOBAL, METRE_SHOWS_TEXT_GLOBAL].toSorted());
+    expect(added.toSorted()).toEqual(
+      [LEGACY_SKIN_GLOBAL, LEGACY_WORDS_GLOBAL, METRE_SHOWS_TEXT_GLOBAL].toSorted(),
+    );
     // The legacy guard name is held (accessor, no-op setter) so a late injection stays inert.
     const skin = Object.getOwnPropertyDescriptor(window, LEGACY_SKIN_GLOBAL);
     expect(typeof skin?.get).toBe("function");
     slots[LEGACY_SKIN_GLOBAL] = { on: true };
-    expect(slots[LEGACY_SKIN_GLOBAL]).toEqual({ native: true });
-    expect(Object.hasOwn(window, "__pinkieMetreWords")).toBe(false);
+    expect(slots[LEGACY_SKIN_GLOBAL]).toMatchObject({ native: true, on: false });
+    expect(Object.hasOwn(window, LEGACY_WORDS_GLOBAL)).toBe(true);
+  });
+
+  it("publishes tempo, decor, and word aliases with the live controller state", () => {
+    const decor = addSheet("/laolao-redesign.css?v=1");
+    const host = document.createElement("div");
+    host.className = "pinkie-effort-trigger";
+    const label = document.createElement("span");
+    label.textContent = "high";
+    host.append(label);
+    document.body.append(host);
+    const settings = document.createElement("div");
+    settings.id = "laolao-user-settings";
+    settings.textContent = "碧琪工作台";
+    document.body.append(settings);
+    boot();
+    const skin = slots[LEGACY_SKIN_GLOBAL] as {
+      DECOR: RegExp;
+      apply(): void;
+      placePops(): void;
+      on: boolean;
+      tempoOf(text: string): { level: string; name: string; bpm: number };
+      tempoPeriod(value: unknown): string;
+      syncTempo(el: HTMLElement): void;
+    };
+    const words = slots[LEGACY_WORDS_GLOBAL] as {
+      word(text: string): string;
+      attach(): void;
+      detach(): void;
+    };
+    expect(skin.DECOR.test("/laolao-redesign.css?v=1")).toBe(true);
+    expect(skin.on).toBe(false);
+    expect(skin.tempoOf("high")).toMatchObject({ level: "high" });
+    expect(skin.tempoPeriod(skin.tempoOf("off"))).toBe("0s");
+    expect(skin.tempoPeriod(skin.tempoOf("adaptive"))).toBe("1.90s");
+    skin.syncTempo(label);
+    expect(label.dataset.metreTempo).toBe(skin.tempoOf("high").name);
+    expect(host.dataset.metreTempoLevel).toBe("high");
+    expect(host.style.getPropertyValue("--metre-tempo-period")).toBe(
+      skin.tempoPeriod(skin.tempoOf("high")),
+    );
+    label.textContent = "unknown";
+    skin.syncTempo(label);
+    expect(label.hasAttribute("data-metre-tempo")).toBe(false);
+    expect(host.hasAttribute("data-metre-tempo-level")).toBe(false);
+    expect(host.style.getPropertyValue("--metre-tempo-period")).toBe("");
+    expect(words.word("碧琪工作台")).toBe("工作台");
+    expect(words.word("Configure →")).toBe("设置 →");
+    root.setAttribute("data-laolao-mode", "metre");
+    skin.apply();
+    words.attach();
+    expect(skin.on).toBe(true);
+    expect(decor.disabled).toBe(true);
+    expect(settings.textContent).toBe("工作台");
+    words.detach();
+    expect(settings.textContent).toBe("碧琪工作台");
+    root.setAttribute("data-laolao-mode", "chat");
+    skin.apply();
+    expect(decor.disabled).toBe(false);
+    expect(skin.on).toBe(false);
+    skin.placePops();
+    controller?.dispose();
+    expect(Object.hasOwn(window, LEGACY_SKIN_GLOBAL)).toBe(false);
+    expect(Object.hasOwn(window, LEGACY_WORDS_GLOBAL)).toBe(false);
+  });
+
+  it("yields only word observers to the unguarded late legacy words IIFE", async () => {
+    root.setAttribute("data-laolao-mode", "metre");
+    const settings = document.createElement("div");
+    settings.id = "laolao-user-settings";
+    settings.textContent = "碧琪工作台";
+    document.body.append(settings);
+    boot();
+    expect(settings.textContent).toBe("工作台");
+    const order: string[] = [];
+    const legacy = {
+      word: (text: string) => text,
+      detach: () => {
+        order.push("detach");
+      },
+      attach: () => {
+        order.push("attach");
+        expect(settings.textContent).toBe("碧琪工作台");
+      },
+    };
+    slots[LEGACY_WORDS_GLOBAL] = legacy;
+    expect(slots[LEGACY_WORDS_GLOBAL]).toBe(legacy);
+    expect(order).toEqual(["detach", "attach"]);
+    window.dispatchEvent(new Event("laolao:modechange"));
+    settings.textContent = "碧琪工作台";
+    await flush();
+    expect(settings.textContent).toBe("碧琪工作台");
+    const decor = addSheet("/laolao-redesign.css?v=1");
+    await flush();
+    expect(decor.disabled).toBe(true);
+    controller?.dispose();
+    expect(slots[LEGACY_WORDS_GLOBAL]).toBe(legacy);
+    expect(decor.disabled).toBe(false);
   });
 
   it("answers the sidebar's call the way the legacy showsItsText did", () => {
