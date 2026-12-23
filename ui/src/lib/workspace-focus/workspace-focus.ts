@@ -113,6 +113,11 @@ const rowName = (row: HTMLElement): string =>
 export const rowPath = (row: HTMLElement): string => {
   const name = rowName(row);
   const meta = row.querySelector(".chat-workspace-rail__file-meta")?.textContent?.trim() ?? "";
+  // Session rows put the path in the name and only the size in the metadata.
+  // Browser rows can instead show "relative/path / size" below a basename.
+  if (/^\d+(?:\.\d+)?\s*(?:B|KB|MB|GB)$/i.test(meta)) {
+    return name;
+  }
   const sizedPath = meta.match(/^(.*?)\s+\/\s+\d+(?:\.\d+)?\s*(?:B|KB|MB|GB)$/i)?.[1]?.trim();
   return sizedPath || (/[\\/]/.test(name) ? name : meta || name);
 };

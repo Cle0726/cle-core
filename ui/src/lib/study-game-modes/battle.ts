@@ -1,6 +1,7 @@
 // Ported from super-pinkie/ui/injections/laolao-game-battle.js (K6-22b, Hotspot #28).
 // Preserves all combo/crit/timing/guard/cinematic/skip/leave-confirm/keyboard invariants.
 
+import { createStudyProgress } from "./game-progress.ts";
 import type {
   StudyDeskViewContext,
   StudyDrillHost,
@@ -1034,7 +1035,8 @@ export function createBattleMode(deps: BattleModeDeps = {}) {
   function mountGuard(host: HTMLElement, ctx: StudyDeskViewContext = {}): StudyViewRuntime | void {
     const g = deps.game;
     const local = ctx.local?.() || {};
-    const opts = (local.guardRoute || local.gameOpts || {}) as GuardRouteOptions;
+    const progress = createStudyProgress({ doc: doc(), now }).guard(local);
+    const opts = progress.opts as GuardRouteOptions;
     host.classList.add("pkb-guard");
 
     const top = el("header", "pk-drill-top pkb-top pkb-guard__top");
@@ -1079,10 +1081,12 @@ export function createBattleMode(deps: BattleModeDeps = {}) {
     const items = payload?.items ?? [];
     let finished = false;
     let asking = false;
-    let i = 0;
+    let i = progress.start;
+    let right = progress.payload.rightCount ?? 0;
+    let combo = progress.payload.combo ?? 0;
 
     const askLeave = () => {
-      if (finished || i === 0 || !items.length) {
+      if (finished || !progress.done.size || !items.length) {
         leaveNow();
         return;
       }
@@ -1092,13 +1096,7 @@ export function createBattleMode(deps: BattleModeDeps = {}) {
       asking = true;
       const dialog = el("dialog", "lesson-dialog pk-drill-ask");
       dialog.setAttribute("aria-label", "退出守关战");
-      dialog.append(
-        el(
-          "p",
-          "",
-          `守关卷做到第 ${Math.min(i + 1, items.length)} / ${items.length} 题。现在退出，这次不算，下次重新出卷。`,
-        ),
-      );
+      dialog.append(el("p", "", progress.prompt(right, combo)));
       const row = el("div", "pk-done-actions");
       const stay = el("button", "pk-btn", "接着打");
       stay.type = "button";
@@ -1156,8 +1154,8 @@ export function createBattleMode(deps: BattleModeDeps = {}) {
       level: 3,
       note: opts.node?.name || "",
     });
-    a.setHp(1, { instant: true });
-    a.setCombo(0);
+    a.setHp(1 - right / items.length, { instant: true });
+    a.setCombo(combo);
 
     const stage = el("div", "pk-drill-stage pkb-guard__stage");
     const qWrap = el("section", "pk-drill-col pkb-guard__q");
@@ -1168,8 +1166,6 @@ export function createBattleMode(deps: BattleModeDeps = {}) {
     liveRegion.setAttribute("aria-live", "polite");
     host.append(liveRegion);
 
-    let right = 0;
-    let combo = 0;
     let busy = false;
     let alive = true;
     let picked: { k: number; b: HTMLButtonElement } | null = null;
@@ -1185,6 +1181,7 @@ export function createBattleMode(deps: BattleModeDeps = {}) {
         const r = await g!.call<GuardFinishResponse>("guard.finish", {
           attemptId: payload!.attemptId,
         });
+        progress.clear();
         if (!alive) {
           return;
         }
@@ -1244,7 +1241,20 @@ export function createBattleMode(deps: BattleModeDeps = {}) {
           void g!.play(r.awards, { from: a.foe });
         }
       } catch (e) {
-        qWrap.replaceChildren(el("p", "pkb-empty", errorMessage(e, "结算失败，再点一次")));
+        if (!alive) {
+          return;
+        }
+        finished = false;
+        const retry = el("button", "pkg-btn", "再结算一次");
+        retry.type = "button";
+        retry.addEventListener(
+          "click",
+          () => {
+            void finish();
+          },
+          { once: true },
+        );
+        qWrap.replaceChildren(el("p", "pkb-empty", errorMessage(e, "结算失败，再点一次")), retry);
       }
     }
 
@@ -1295,6 +1305,7 @@ export function createBattleMode(deps: BattleModeDeps = {}) {
         combo = 0;
         a.dodge();
       }
+      progress.save(currentItem.itemId, right, combo);
       a.setCombo(combo);
       a.setHp(1 - right / items.length);
       if (r.correct && combo > 0 && combo % a.threshold === 0) {
@@ -1303,7 +1314,9 @@ export function createBattleMode(deps: BattleModeDeps = {}) {
       qWrap.querySelector(".pk-drill-bar")?.remove();
 
       const next = () => {
-        i++;
+        do {
+          i++;
+        } while (i < items.length && progress.done.has(items[i].itemId));
         busy = false;
         show();
       };

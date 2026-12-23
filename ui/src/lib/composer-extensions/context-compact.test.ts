@@ -478,14 +478,63 @@ describe("createContextCompactDom — context-ring viewer", () => {
     expect(panel.classList.contains("is-floating")).toBe(false);
   });
 
-  it("closes an open viewer on Escape and returns focus to its summary", () => {
-    document.body.innerHTML = '<div class="agent-chat__composer-meta"></div>';
+  it("closes an open viewer on Escape and returns focus to its summary only when owned", () => {
+    document.body.innerHTML =
+      '<div class="agent-chat__composer-meta"></div><textarea id="draft">合成草稿</textarea>';
     mountDom(makeController());
     const viewer = document.querySelector(".laolao-context-viewer") as HTMLDetailsElement;
+    const summary = viewer.querySelector("summary") as HTMLElement;
+    const draft = document.getElementById("draft") as HTMLTextAreaElement;
+
+    // Escape while focus is in the external draft closes the passive panel without stealing focus.
     viewer.open = true;
     viewer.dispatchEvent(new Event("toggle"));
-    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    draft.focus();
+    const externalEsc = new KeyboardEvent("keydown", {
+      key: "Escape",
+      bubbles: true,
+      cancelable: true,
+    });
+    draft.dispatchEvent(externalEsc);
     expect(viewer.hasAttribute("open")).toBe(false);
+    expect(externalEsc.defaultPrevented).toBe(false);
+    expect(document.activeElement).toBe(draft);
+    expect(draft.value).toBe("合成草稿");
+    // Browser dispatches toggle after closing <details>, docking the panel back into viewer.
+    viewer.dispatchEvent(new Event("toggle"));
+
+    // Focus inside the nested panel before docking is preserved when dockPanel moves panel to body.
+    viewer.open = true;
+    const panel = viewer.querySelector(".laolao-context-viewer__popover") as HTMLElement;
+    const compactBtn = panel.querySelector(".laolao-context-viewer__compact") as HTMLButtonElement;
+    expect(panel.parentElement).toBe(viewer);
+    compactBtn.focus();
+    expect(document.activeElement).toBe(compactBtn);
+    viewer.dispatchEvent(new Event("toggle"));
+    expect(panel.parentElement).toBe(document.body);
+    expect(document.activeElement).toBe(compactBtn);
+
+    // IME composing Escape does not close the panel or prevent default.
+    const imeEsc = new KeyboardEvent("keydown", {
+      key: "Escape",
+      bubbles: true,
+      cancelable: true,
+      isComposing: true,
+    });
+    compactBtn.dispatchEvent(imeEsc);
+    expect(imeEsc.defaultPrevented).toBe(false);
+    expect(viewer.hasAttribute("open")).toBe(true);
+
+    // Real Escape from inside the owned floating panel closes it and returns focus to summary.
+    const ownedEsc = new KeyboardEvent("keydown", {
+      key: "Escape",
+      bubbles: true,
+      cancelable: true,
+    });
+    compactBtn.dispatchEvent(ownedEsc);
+    expect(ownedEsc.defaultPrevented).toBe(true);
+    expect(viewer.hasAttribute("open")).toBe(false);
+    expect(document.activeElement).toBe(summary);
   });
 
   it("closes an open viewer when pointerdown lands outside it", () => {

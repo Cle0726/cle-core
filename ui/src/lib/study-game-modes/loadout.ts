@@ -362,6 +362,9 @@ export function createLoadoutMode(deps: LoadoutModeDeps = {}): StudyLoadoutApi {
     if (!st || !host?.isConnected) {
       return false;
     }
+    host.querySelector(":scope > .pkl-res")?.remove();
+    const restartPopup = host.classList.contains("pkl-popup");
+    host.classList.remove("pkl-popup");
     if (reduced()) {
       return true;
     }
@@ -374,6 +377,13 @@ export function createLoadoutMode(deps: LoadoutModeDeps = {}): StudyLoadoutApi {
     host.classList.add("pkl-res-host");
     host.append(layer);
 
+    // 旧层被重播替换或随货架离开后，不再发出延迟声画。
+    const later = (fn: () => void, ms: number) =>
+      schedule(() => {
+        if (layer.isConnected) {
+          fn();
+        }
+      }, ms);
     const done = (ms: number) =>
       schedule(() => {
         layer.remove();
@@ -401,17 +411,14 @@ export function createLoadoutMode(deps: LoadoutModeDeps = {}): StudyLoadoutApi {
       ];
       const count = rank === "C" ? 2 : rank === "B" ? 3 : 5;
       for (const [i, [x, y, kind]] of shots.slice(0, count).entries()) {
-        schedule(() => {
-          if (!host.isConnected) {
-            return;
-          }
+        later(() => {
           const trail = el("i", "pkl-rocket");
           trail.style.left = `${x * 100}%`;
           trail.style.setProperty("--y", `${y * 100}%`);
           trail.style.setProperty("--tone", pals[i][0]);
           layer.append(trail);
           sfx("firework", { pitch2: 1 + i * 0.12 });
-          schedule(() => {
+          later(() => {
             try {
               deps.fx?.burst?.(kind, point(x, y), { palette: pals[i], scale: 1.25 });
             } catch {
@@ -430,7 +437,7 @@ export function createLoadoutMode(deps: LoadoutModeDeps = {}): StudyLoadoutApi {
         layer.append(r);
       }
       sfx("ribbon");
-      schedule(() => {
+      later(() => {
         try {
           deps.fx?.burst?.("confetti", point(0.5, 0.1), { palette: pal, scale: 1.2 });
         } catch {
@@ -446,24 +453,24 @@ export function createLoadoutMode(deps: LoadoutModeDeps = {}): StudyLoadoutApi {
             ? ["阅", "加", "油"]
             : ["阅", "赞", "稳", "过", "好"];
       for (const [i, w] of words.entries()) {
-        schedule(() => {
-          if (!host.isConnected) {
-            return;
-          }
+        later(() => {
           const s = el("div", "pkl-seal", w);
           s.style.left = `${8 + ((i * 37) % 84)}%`;
           s.style.top = `${10 + ((i * 53) % 62)}%`;
           s.style.setProperty("--rot", `${((i * 47) % 40) - 20}deg`);
           layer.append(s);
-          schedule(() => {
+          later(() => {
             sfx("hit-stamp");
           }, 130);
         }, i * 150);
       }
       done(3000);
     } else if (st.name === "popup") {
+      if (restartPopup) {
+        void host.offsetWidth; // 先提交上一次动画的移除，再重新播放。
+      }
       host.classList.add("pkl-popup");
-      schedule(() => {
+      later(() => {
         host.classList.remove("pkl-popup");
       }, 1200);
       for (let i = 0; i < 5; i++) {
@@ -473,7 +480,7 @@ export function createLoadoutMode(deps: LoadoutModeDeps = {}): StudyLoadoutApi {
         layer.append(p);
       }
       sfx("popup");
-      schedule(() => {
+      later(() => {
         try {
           deps.fx?.burst?.("cards", point(0.5, 0.3), { palette: pal, scale: 1.1 });
         } catch {

@@ -6,6 +6,7 @@ import {
   type HandbookKitAdapter,
   type HandbookTodayData,
 } from "../study-desk-views/handbook.ts";
+import type { LessonController, MaterialsStatus } from "../study-desk-views/lesson.ts";
 /**
  * Native Study Desk shell controller (migrated from `laolao-study-desk.js`).
  *
@@ -26,6 +27,7 @@ import {
 } from "../study-desk-views/notes.ts";
 import { createStudyDeskBoardViewSpec } from "./board.ts";
 import { createDrillViewSpec } from "./drill-view.ts";
+import { createModelPanel } from "./model-panel.ts";
 import {
   GAME_PAGE_VIEWS,
   HAND_ICONS,
@@ -46,6 +48,7 @@ import {
   tileWorkspacePanes,
   type WorkspacePaneRect,
 } from "./study-desk-data.ts";
+import { mountTodayProgress, type TodayProgress } from "./today-progress.ts";
 import type {
   StudyDeskHostBridge,
   StudyDeskKitApi,
@@ -64,6 +67,13 @@ const DESK_MUTATING_METHOD =
   /^pinkie\.learning\.(?:desk\.answer|notes\.(?:recall\.)?review|vocab\.review|desk\.lesson\.(?:begin|event|finish)|ref\.(?:collect|undo))$/;
 
 const UNKNOWN_METHOD_PATTERN = /unknown method|method (?:not found|not registered)|未知方法/i;
+
+const DESK_BLOCKED_TOAST = "这个模式还在开发中，碧琪先陪你在这里聊吧。";
+
+export interface StudyDeskDomObserver {
+  watch: (root: Element, options: MutationObserverInit) => void;
+  disconnect: () => void;
+}
 
 export interface StudyDeskStageQuestion {
   id: string;
@@ -162,6 +172,9 @@ interface NotesBinding {
 }
 
 export interface StudyDeskControllerOptions {
+  mountInline?: (card: unknown, host: HTMLElement) => void;
+
+  lessonFor?: (context: StudyDeskViewContext) => LessonController;
   gwRequest?: StudyDeskRequestFn;
   getSessionKey?: () => string;
   deskKit?: () => StudyDeskKitApi | null | undefined;
@@ -175,6 +188,7 @@ export interface StudyDeskControllerOptions {
   onRevealOrigin?: (origin: Record<string, unknown> | undefined) => void;
   onApplyNightTheme?: () => void;
   onMountLearningInline?: (payload: unknown, slot: HTMLElement) => void;
+  onCloseDeskReader?: (host: HTMLElement) => void;
   onMountLibraryShelf?: () => Promise<void> | void;
   onStartDrill?: HandbookControllerDeps["startDrill"];
   onOpenLessonPoint?: HandbookControllerDeps["openLessonPoint"];
@@ -185,6 +199,8 @@ export interface StudyDeskControllerOptions {
   onRetryAttempt?: NotesViewContext["retryAttempt"];
   onAttachCorrection?: NotesViewContext["attachCorrection"];
   onOpenLibrary?: NotesViewContext["openLibrary"];
+  onToast?: (message: string) => void;
+  createDomObserver?: (callback: () => void) => StudyDeskDomObserver | null | undefined;
   storage?: Storage;
   document?: Document;
   window?: Window;
@@ -193,11 +209,12 @@ export interface StudyDeskControllerOptions {
 }
 
 export interface StudyDeskController extends StudyDeskHostBridge {
+  activeLesson?: () => LessonController | undefined;
   registerView: (id: string, spec: StudyDeskViewSpec) => () => void;
   registerStageMode: (id: string, spec: StudyDeskViewSpec) => void;
   backName: (view?: string) => string;
   backView: () => string;
-  back: () => void;
+  back: () => boolean | void;
   notice: (text: string, ms?: number) => void;
   handIcon: (name: string) => HTMLElement;
   motion: StudyDeskMotionApi;
@@ -206,11 +223,11 @@ export interface StudyDeskController extends StudyDeskHostBridge {
   startSet: (params?: Record<string, unknown>, source?: HTMLButtonElement) => Promise<void>;
   switchStageMode: (mode: string) => Promise<void>;
   openBuiltinModel: () => void;
-  openOtherPage: (id: string, opts?: Record<string, unknown>) => void;
-  setLayout: (value: string) => void;
+  openOtherPage: (id: string, opts?: Record<string, unknown>, fromRail?: boolean) => boolean | void;
+  setLayout: (value: string) => boolean | void;
   tile: () => void;
   hasChat: () => boolean;
-  toggleChat: (force?: boolean) => void;
+  toggleChat: (force?: boolean) => boolean | void;
   cards: () => Array<{ id: string; view: string; rect: WorkspacePaneRect; z: number }>;
   pages: () => Array<{ id: string; view: string; focused: boolean; state: StudyDeskLocalSnapshot }>;
   focusPane: (id: string) => void;
@@ -259,6 +276,7 @@ export function createStudyDeskController(
     controller: AbortController | null;
     generation: number;
     native: Map<HTMLElement, boolean>;
+    entryObserver: StudyDeskDomObserver | null;
   } = {
     root: null,
     active: "",
@@ -266,6 +284,7 @@ export function createStudyDeskController(
     controller: null,
     generation: 0,
     native: new Map(),
+    entryObserver: null,
   };
 
   let noticeTimer: ReturnType<typeof setTimeout> | undefined;
@@ -748,7 +767,7 @@ export function createStudyDeskController(
       request,
       sessionKey: conversationKey,
       go: (id, opts) => goPane(pane, id, opts),
-      pane: { state: pane.state },
+      pane: { state: pane.state, builtin: { mountToday: (host) => mountTodayView(pane, host) } },
       motion,
       icon,
       sticker,
@@ -773,7 +792,12 @@ export function createStudyDeskController(
         host.setAttribute("aria-busy", "false");
         const focus =
           (data.focus as
-            | { title?: string; subtitle?: string; payload?: Record<string, unknown> }
+            | {
+                kind?: string;
+                title?: string;
+                subtitle?: string;
+                payload?: Record<string, unknown>;
+              }
             | undefined) ?? {};
         const title = focus.title || "今日练习";
         const left = el("div", "h-left");
@@ -786,11 +810,85 @@ export function createStudyDeskController(
           : rawDate;
         const dateRow = el("div", "desk-date-row");
         dateRow.append(el("div", "date", dateLabel));
-        const heading = el("h2", "greet", `${rawDate} · ${title}`);
+        const almanac = data.almanac as
+          | {
+              hour?: number;
+              protagonist?: { greeting?: string; late?: boolean; quiet?: boolean };
+              notes?: string[];
+              period?: { label?: string };
+            }
+          | undefined;
+        const hero = almanac?.protagonist;
+        const hour =
+          almanac?.hour ??
+          Number(
+            new Intl.DateTimeFormat("en-GB", {
+              timeZone: "Asia/Shanghai",
+              hour: "numeric",
+              hourCycle: "h23",
+            }).format(new Date()),
+          );
+        const night = hour >= 18 || hour < 5;
+        const period = night ? "晚上" : hour < 12 ? "早上" : "下午";
+        const greeting = hero?.greeting?.replace(/，先生$/, "") || period + "好";
+        const heading = el("h2", "greet", greeting + "。");
+        heading.append(
+          el(
+            "span",
+            "greet-sub",
+            hero?.late
+              ? "剩下的明天再做，早点睡。"
+              : hero?.quiet
+                ? "今晚只做这一件。"
+                : night
+                  ? "今晚只做一件事就好。"
+                  : "今天只做一件事就好。",
+          ),
+        );
+        dateRow.firstElementChild?.append(" · " + (almanac?.period?.label || period));
+        if (almanac?.notes?.length)
+          dateRow.firstElementChild?.append(el("span", "pk-alm", almanac.notes.join(" · ")));
+        host.append(el("span", "pk-stamp pk-mstamp", `第 ${data.studyDay || 1} 天`));
+        const lesson = options.lessonFor?.(buildViewContext(pane));
+        if (lesson)
+          void lesson
+            .mountStatus(dateRow, data.materials as MaterialsStatus | undefined)
+            .catch((error) => {
+              if (host.isConnected) notice(String(error));
+            });
+        const kind = focus.kind ?? "set";
         const startBtn = button(
-          "开始练习",
-          () => void startSetForPane(pane, focus.payload),
+          "",
+          () => {
+            if (focus.payload?.practiceInChat) {
+              startBtn.disabled = true;
+              void askBiqi(`请围绕「${title}」出一道理解练习题，一次只出一题。`)
+                .catch((error) => notice(error.message))
+                .finally(() => {
+                  startBtn.disabled = false;
+                });
+            } else if (lesson && (kind === "lesson" || kind === "learn")) {
+              void lesson
+                .openFocus({ kind, payload: focus.payload })
+                .catch((error) => notice(error.message));
+            } else void startSetForPane(pane, focus.payload, startBtn);
+          },
           "task",
+        );
+        if (focus.title)
+          startBtn.append(
+            el(
+              "h3",
+              "",
+              /^(?:学|继续|继续上课)\s*·/.test(title)
+                ? title
+                : (kind === "learn" ? "学 · " : kind === "lesson" ? "继续 · " : "") + title,
+            ),
+          );
+        startBtn.dataset.kind = kind;
+        startBtn.setAttribute("aria-label", "开始：" + title);
+        startBtn.append(
+          el("span", "go", kind === "lesson" ? "继续" : kind === "learn" ? "去学" : "开始练习"),
         );
         left.append(
           dateRow,
@@ -798,7 +896,68 @@ export function createStudyDeskController(
           el("p", "home-subtitle", focus.subtitle || "先从一小组开始。"),
           startBtn,
         );
+        const ask = el("form", "ask"),
+          input = el("input"),
+          send = el("button", "ask-send"),
+          errorText = el("p", "ask-error");
+        input.placeholder = "问碧琪，或者说「出 3 道 RC 暂态」";
+        input.setAttribute("aria-label", "问碧琪");
+        send.type = "submit";
+        send.disabled = true;
+        send.setAttribute("aria-label", "发送");
+        send.append(icon("arrow-up", { size: "sm" }));
+        errorText.setAttribute("role", "alert");
+        errorText.hidden = true;
+        ask.append(
+          input,
+          el("kbd", "", /Mac/.test(win.navigator.platform) ? "⌘K" : "Ctrl K"),
+          send,
+        );
+        input.addEventListener("input", () => {
+          errorText.hidden = true;
+          send.disabled = input.readOnly || !input.value.trim();
+        });
+        ask.addEventListener("click", (event) => {
+          if (!send.contains(event.target as Node)) input.focus();
+        });
+        ask.addEventListener("submit", async (event) => {
+          event.preventDefault();
+          if (input.readOnly || !input.value.trim()) return;
+          input.readOnly = send.disabled = errorText.hidden = true;
+          ask.classList.add("sending");
+          send.replaceChildren(icon("loader-circle", { size: "sm", label: "发送中" }));
+          try {
+            await askBiqi(input.value);
+            input.value = "";
+          } catch (error) {
+            errorText.textContent =
+              "没发出去：" +
+              (error instanceof Error ? error.message : "连接断了") +
+              "。文字还在，再按一次发送。";
+            errorText.hidden = false;
+          } finally {
+            input.readOnly = false;
+            send.disabled = !input.value.trim();
+            ask.classList.remove("sending");
+            send.replaceChildren(icon("arrow-up", { size: "sm" }));
+          }
+        });
+        left.append(ask, errorText);
+        mountTodayProgress(host, right, data as TodayProgress, {
+          kit: options.deskKit?.(),
+          lesson,
+          request,
+          refresh: () => renderPane(pane, "today"),
+          startSet: (params) => void startSetForPane(pane, params, startBtn),
+          icon,
+          el,
+          button,
+        });
         host.append(left, right);
+        if (pane.state.focusAsk && isFocused(pane)) {
+          pane.state.focusAsk = false;
+          input.focus();
+        }
         if (pane.state.demo) {
           host.append(el("small", "demo-label", "示意数据"));
         }
@@ -934,6 +1093,187 @@ export function createStudyDeskController(
     host.append(top);
   }
 
+  function mountOtherStage(pane: StudyDeskPaneRecord, host: HTMLElement) {
+    function emptyState(title: string, detail: string, actions: HTMLElement[]) {
+      const box = el("div", "stage-empty");
+      box.append(el("h3", "", title), el("p", "", detail), ...actions);
+      return box;
+    }
+    async function rateCard(rating: string) {
+      const local = pane.state,
+        flash = local.flash;
+      if (!flash || !flash.flipped || flash.pending) return;
+      const note = flash.notes[flash.index];
+      if (!note) return;
+      flash.pending = true;
+      try {
+        await request(
+          note.recallId ? "pinkie.learning.notes.recall.review" : "pinkie.learning.notes.review",
+          {
+            sessionKey: "agent:learning:notes-library",
+            id: note.id,
+            recallId: note.recallId,
+            rating,
+          },
+        );
+        flash.index++;
+        flash.flipped = false;
+        flash.pending = false;
+        if (pane.state === local && pane.view === "stage" && local.stageMode === "flashcard")
+          renderPane(pane, "stage");
+      } catch (error) {
+        flash.pending = false;
+        notice(error instanceof Error ? error.message : String(error));
+      }
+    }
+    function flipCard() {
+      const flash = pane.state.flash;
+      if (!flash || flash.pending) return;
+      flash.flipped = !flash.flipped;
+      renderPane(pane, "stage");
+    }
+    let inlineRevision = 0;
+    async function loadInline(kind: string, visual: Record<string, unknown>) {
+      const local = pane.state,
+        mode = local.stageMode!,
+        key = state.key;
+      const slot = host.querySelector<HTMLElement>(".desk-inline-slot");
+      if (!slot) return;
+      const revision = ++inlineRevision;
+      slot.textContent = "正在准备…";
+      try {
+        const data = await request("pinkie.learning.practice.open", { kind, visual });
+        if (
+          revision !== inlineRevision ||
+          !slot.isConnected ||
+          state.key !== key ||
+          pane.state.stageMode !== mode
+        )
+          return;
+        local.inline ||= {};
+        local.inline[mode] = data.inline;
+        slot.replaceChildren();
+        if (!options.mountInline) throw Error("互动卡片组件正在连接，请稍后重试");
+        options.mountInline(data.inline, slot);
+      } catch (error) {
+        if (slot.isConnected && revision === inlineRevision) {
+          slot.textContent = error instanceof Error ? error.message : String(error);
+          slot.append(button("重试", () => void loadInline(kind, visual), "link"));
+        }
+      }
+    }
+
+    const local = pane.state,
+      mode = local.stageMode!;
+    mountStageHeader(pane, host);
+    const body = el("div", "other-stage");
+    host.append(body);
+    if (mode === "flashcard") {
+      const render = () => {
+        if (!host.isConnected) return;
+        const flash = local.flash,
+          note = flash?.notes[flash.index] as Record<string, string> | undefined;
+        body.replaceChildren();
+        if (!flash || !note) {
+          body.append(
+            emptyState(
+              flash?.notes.length ? "这一轮复习完成。" : "今天没有到期闪卡。",
+              flash?.notes.length ? "这些卡片会按记忆曲线再回来。" : "到期的卡片会自动出现在这里。",
+              [button("回到今日", () => goPane(pane, "today"), "link")],
+            ),
+          );
+          return;
+        }
+        body.append(el("div", "q-meta", `闪卡 ${flash.index + 1} / ${flash.notes.length}`));
+        const card = button("", flipCard, "flashcard" + (flash.flipped ? " flipped" : ""));
+        card.setAttribute("aria-label", flash.flipped ? "查看闪卡正面" : "翻开闪卡");
+        if (flash.flipped) {
+          card.append(
+            el("p", "", note.recallAnswer || note.meaning || note.content || ""),
+            el("small", "", note.example || note.note || ""),
+          );
+        } else {
+          card.append(
+            el(
+              "h2",
+              "",
+              note.recallQuestion ||
+                (note.cue && /[?？]|什么|怎么|如何|哪/.test(note.cue)
+                  ? note.cue
+                  : "请回忆这条笔记的关键知识点。"),
+            ),
+            el("p", "", "先在心里回忆，再按空格翻面。"),
+          );
+        }
+        body.append(card);
+        if (flash.flipped) {
+          body.append(el("p", "hint", "对照原笔记自评"));
+          const grades = el("div", "flash-grades");
+          for (const [i, [rating, label]] of [
+            ["forgot", "忘了"],
+            ["fuzzy", "模糊"],
+            ["remembered", "记得"],
+          ].entries()) {
+            const b = button(`${i + 1} · ${label}`, () => void rateCard(rating), "confirm");
+            b.disabled = Boolean(flash.pending);
+            grades.append(b);
+          }
+          body.append(grades);
+        }
+      };
+      if (local.flash) {
+        render();
+        return;
+      }
+      body.textContent = "正在读取闪卡…";
+      request<{ notes?: Record<string, string>[] }>("pinkie.learning.notes.recall.queue", {
+        sessionKey: "agent:learning:notes-library",
+        limit: 10,
+      })
+        .then((data) => {
+          if (!body.isConnected) return;
+          local.flash = { notes: data.notes || [], index: 0, flipped: false };
+          render();
+        })
+        .catch((error) => {
+          if (body.isConnected) {
+            body.textContent = error.message;
+            body.append(button("重试", () => renderPane(pane, "stage"), "link"));
+          }
+        });
+      return;
+    }
+    const tabs = el("div", "inline-tabs");
+    if (mode === "experiment") {
+      for (const [label, kind, visual] of [
+        ["RC 暂态", "concept_lab", { concept: "rc_transient" }],
+        ["指针内存", "memory_lab", {}],
+        ["C 语言", "c_program", {}],
+        ["电路", "circuit_lab", {}],
+        ["网络", "network_lab", {}],
+        ["数学", "math_check", {}],
+      ] as const)
+        tabs.append(button(label, () => void loadInline(kind, visual), "link"));
+    } else {
+      for (const [paper, label] of [
+        ["pro", "专业综合"],
+        ["c", "C 语言"],
+        ["ee", "电工电子"],
+        ["net", "网络"],
+        ["math", "高数"],
+        ["en", "英语"],
+      ])
+        tabs.append(button(label, () => void loadInline("mock_exam", { bank: { paper } }), "link"));
+    }
+    const slot = el("div", "desk-inline-slot");
+    body.append(tabs, slot);
+    if (local.inline?.[mode] && options.mountInline) options.mountInline(local.inline[mode], slot);
+    else
+      void loadInline(
+        mode === "mock" ? "mock_exam" : "concept_lab",
+        mode === "mock" ? { bank: { paper: "pro" } } : { concept: "rc_transient" },
+      );
+  }
   function mountStageView(pane: StudyDeskPaneRecord, host: HTMLElement): void {
     host.classList.add("stage");
     const customMode = pane.state.stageMode ? stageModes.get(pane.state.stageMode) : undefined;
@@ -942,11 +1282,15 @@ export function createStudyDeskController(
       customMode.mount(host, buildViewContext(pane));
       return;
     }
+    if (["flashcard", "experiment", "mock"].includes(pane.state.stageMode ?? ""))
+      return mountOtherStage(pane, host);
     const stage = pane.state.stage;
     if (!stage) {
       mountStageHeader(pane, host);
       const startBtn = button("开始练习", () => void startSetForPane(pane), "confirm");
-      host.append(el("div", "stage-empty", "先从一小组开始。"), startBtn);
+      const empty = el("div", "stage-empty", "先从一小组开始。");
+      empty.append(startBtn);
+      host.append(empty);
       return;
     }
     mountStageHeader(pane, host, stage);
@@ -954,7 +1298,7 @@ export function createStudyDeskController(
     if (!q || stage.summary) {
       const correctCount = stage.results.filter((r) => r?.correct).length;
       host.append(
-        el("h3", "", `这一组，答对 ${correctCount} 题。`),
+        el("h3", "summary on", `这一组，答对 ${correctCount} 题。`),
         button(
           getBackViewName(getBackViewOf(pane.state), Boolean(options.hasGameLayer?.())),
           () => goPane(pane, getBackViewOf(pane.state)),
@@ -963,19 +1307,79 @@ export function createStudyDeskController(
       );
       return;
     }
-    const { stem, code, judge } = parseQuestionStemParts(q);
+    const { stem, code, judge, part } = parseQuestionStemParts(q);
     const questionColumn = el("div", "qcol");
-    host.append(questionColumn);
+    const side = el("aside", "side");
+    const figure = el("div", "fig");
+    const buddy = el("img", "pk-sticker");
+    buddy.alt = "碧琪";
+    buddy.src = sticker("stage-thinking");
+    figure.append(buddy);
+    const note = el("div", "say");
+    function speak(...lines: string[]) {
+      note.replaceChildren(el("div", "who", "碧琪写在页边"));
+      lines.forEach((line, index) => {
+        const paragraph = el("p");
+        const span = el("span", "ln", line);
+        span.style.animationDelay = index * 90 + "ms";
+        paragraph.append(span);
+        note.append(paragraph);
+      });
+    }
+    speak(`这组有 ${stage.set.questions.length} 道题。`, "先把已知条件写在草稿上～");
+    const more = el("div", "more");
+    for (const label of ["换个说法讲", "画执行过程"]) {
+      more.append(
+        button(label, () => {
+          const result = stage.results[stage.index];
+          const choices = (q.o ?? [])
+            .map(
+              (o, i) =>
+                `${q.optionIds?.[i] ?? resolveOptionId(o, i)}. ${typeof o === "object" ? (o.label ?? o.text) : o}`,
+            )
+            .join("\n");
+          const status = result
+            ? `我选了：${stage.selected.join("、") || stage.blank || ""}\n核对结果：${result.correct ? "答对" : "待复测"}\n解析：${result.explanation || ""}`
+            : "我还没提交答案，请先引导，不要直接给答案。";
+          void askBiqi(
+            `${label}。请结合这道题讲给我听。\n\n正在学习：${stage.set.title}\n题目：${q.q}\n${choices}\n${status}\n\n我可以点左侧「学习台」回到原题。`,
+          ).catch((error) => notice(error.message));
+        }),
+      );
+    }
+    side.append(figure, note, more);
+    host.append(questionColumn, side);
+    const text = el("div", "q-text");
+    stem.split("\n").forEach((line, index) => {
+      if (index) text.append(el("br"));
+      text.append(line);
+    });
     questionColumn.append(
       el(
         "div",
         "q-meta",
-        `第 ${stage.index + 1} 题 · ${judge ? "判断" : q.kind === "blank" ? "填空" : "单选"} · ${STUDY_DESK_CHAPTERS.get(q.k) ?? q.k}`,
+        `第 ${stage.index + 1} 题 · ${judge ? "判断" : q.kind === "blank" ? "填空" : q.kind === "multi" ? "多选" : "单选"} · ${STUDY_DESK_CHAPTERS.get(q.k) ?? q.k}`,
       ),
-      el("div", "q-text", stem),
+      text,
     );
     if (code) {
       questionColumn.append(el("pre", "q-code", code));
+    }
+    const blank = el("input", "blank-answer");
+    if (q.kind === "blank") {
+      if (part)
+        questionColumn.append(el("div", "q-part", /^[①-⑳]$/.test(part) ? `填第 ${part} 空` : part));
+      blank.setAttribute("aria-label", "你的答案");
+      blank.value = stage.blank ?? "";
+      blank.addEventListener("input", () => {
+        stage.blank = blank.value;
+      });
+      blank.addEventListener("keydown", (event) => {
+        if (event.key === "Enter" && !event.repeat && !event.isComposing) {
+          event.preventDefault();
+          if (!stage.results[stage.index]) submitBtn.click();
+        }
+      });
     }
     const opts = el("ol", "opts");
     (q.o ?? []).forEach((opt, i) => {
@@ -987,9 +1391,14 @@ export function createStudyDeskController(
           if (stage.pending || stage.results[stage.index]) {
             return;
           }
-          stage.selected = [optId];
+          stage.selected =
+            q.kind !== "multi"
+              ? [optId]
+              : stage.selected.includes(optId)
+                ? stage.selected.filter((id) => id !== optId)
+                : [...stage.selected, optId];
           opts.querySelectorAll("button").forEach((n) => {
-            n.classList.toggle("sel", n === btn);
+            n.classList.toggle("sel", stage.selected.includes(n.dataset.option ?? ""));
           });
         },
         `opt${stage.selected.includes(optId) ? " sel" : ""}`,
@@ -999,21 +1408,61 @@ export function createStudyDeskController(
       li.append(btn);
       opts.append(li);
     });
+    const confidence = el("div", "conf");
+    for (const [value, label] of [
+      [40, "没把握"],
+      [70, "有点把握"],
+      [95, "很确定"],
+    ] as const) {
+      const control = button(label, () => {
+        if (stage.pending || stage.results[stage.index]) return;
+        stage.confidence = value;
+        for (const item of confidence.querySelectorAll("button")) {
+          item.setAttribute("aria-pressed", String(item === control));
+        }
+      });
+      control.setAttribute("aria-pressed", String(stage.confidence === value));
+      confidence.append(control);
+    }
     const feedbackEl = el("div", "say");
+    feedbackEl.setAttribute("role", "status");
     const submitBtn = button(
       "提交",
       () => {
-        if (!stage.selected.length || stage.pending || stage.results[stage.index]) {
+        if (stage.pending) return;
+        if (stage.results[stage.index]) {
+          if (stage.index + 1 >= stage.set.questions.length) stage.summary = true;
+          else {
+            stage.index++;
+            stage.selected = [];
+            stage.blank = "";
+            stage.confidence = null;
+            stage.hintUsed = false;
+            stage.questionAt = now();
+          }
+          renderPane(pane, "stage");
+          return;
+        }
+        if (q.kind === "blank" ? !blank.value.trim() : !stage.selected.length) {
+          feedbackEl.textContent = "先写下你的答案";
           return;
         }
         stage.pending = true;
+        submitBtn.disabled = blank.disabled = true;
+        submitBtn.textContent = "正在核对…";
         opts.querySelectorAll("button").forEach((option) => {
           option.disabled = true;
         });
         void deskRequest<StudyDeskStageAnswerResult>(pane, "answer", {
           setId: stage.set.setId,
           questionId: q.id,
-          answer: stage.selected[0],
+          answer:
+            q.kind === "blank"
+              ? blank.value.trim()
+              : q.kind === "multi"
+                ? [...stage.selected].sort()
+                : stage.selected[0],
+          ms: Math.max(0, now() - stage.questionAt),
           confidence: stage.confidence,
           hintUsed: stage.hintUsed,
         })
@@ -1037,23 +1486,18 @@ export function createStudyDeskController(
               streakEl.classList.toggle("on", stage.streak >= 2);
               streakEl.textContent = stage.streak >= 2 ? `连对 ${stage.streak}` : "";
             }
-            feedbackEl.textContent = formatQuestionFeedback(stage, result, q);
-            const expected = normalizeAnswerIds(result.answer);
-            opts.querySelectorAll<HTMLButtonElement>("button").forEach((b) => {
-              const id = b.dataset.option ?? "";
-              b.disabled = true;
-              if (expected.includes(id)) {
-                b.classList.add(result.correct ? "ok" : "rev");
-              } else if (stage.selected.includes(id)) {
-                b.classList.add("no");
-              }
-            });
+            if (pane.state.stage === stage && pane.view === "stage") {
+              if (host.isConnected) paint(result);
+              else renderPane(pane, "stage");
+            }
           })
           .catch((error: unknown) => {
             stage.pending = false;
             opts.querySelectorAll("button").forEach((option) => {
               option.disabled = false;
             });
+            submitBtn.disabled = blank.disabled = false;
+            submitBtn.textContent = "提交";
             feedbackEl.textContent = error instanceof Error ? error.message : String(error);
           });
       },
@@ -1063,16 +1507,53 @@ export function createStudyDeskController(
       "提示 H",
       () => {
         stage.hintUsed = true;
-        feedbackEl.textContent = STUDY_DESK_HINT_TEXT;
+        speak(STUDY_DESK_HINT_TEXT, "已记录使用提示，这次答对后先不算独立掌握。");
       },
       "link",
     );
-    questionColumn.append(opts, submitBtn, hintBtn, feedbackEl);
+    function paint(result: StudyDeskStageAnswerResult) {
+      submitBtn.disabled = false;
+      blank.disabled = true;
+      hintBtn.disabled = true;
+      submitBtn.textContent =
+        stage!.index + 1 >= stage!.set.questions.length ? "看看这一组" : "下一题";
+      buddy.src = sticker(result.correct ? "correct" : "wrong-eraser");
+      speak(formatQuestionFeedback(stage!, result, q));
+      feedbackEl.textContent = "";
+      const expected = normalizeAnswerIds(result.answer);
+      opts.querySelectorAll<HTMLButtonElement>("button").forEach((b) => {
+        const id = b.dataset.option ?? "";
+        b.disabled = true;
+        b.classList.add("answered");
+        if (expected.includes(id)) {
+          b.classList.add(result.correct ? "ok" : "rev");
+        } else if (stage!.selected.includes(id)) {
+          b.classList.add("no");
+        }
+      });
+    }
+    submitBtn.addEventListener("keydown", (event) => {
+      if (event.repeat && (event.key === "Enter" || event.key === " ")) event.preventDefault();
+    });
+    questionColumn.append(
+      q.kind === "blank" ? blank : opts,
+      confidence,
+      submitBtn,
+      hintBtn,
+      feedbackEl,
+    );
+    const prior = stage.results[stage.index];
+    if (prior) paint(prior);
+    else if (stage.pending) submitBtn.disabled = blank.disabled = true;
   }
 
   /** Built-in mock / experiment only take the heavy slot once a stage mode actually mounts them. */
   function isHeavyStageMode(mode: string | undefined): boolean {
-    return Boolean(mode && ["mock", "experiment"].includes(mode) && stageModes.has(mode));
+    return Boolean(
+      mode &&
+      ["mock", "experiment"].includes(mode) &&
+      (stageModes.has(mode) || options.mountInline),
+    );
   }
 
   function isHeavy(pane: StudyDeskPaneRecord, mode = pane.state.stageMode): boolean {
@@ -1103,12 +1584,28 @@ export function createStudyDeskController(
     pane.updateClock = null;
   }
 
+  function loadPaper(root: HTMLElement, file: string, property: string, theme?: string) {
+    const image = doc.createElement("img");
+    image.onload = () => {
+      if (root !== state.root || (theme && root.dataset.theme !== theme)) return;
+      root.style.setProperty(property, `url("${image.src}")`);
+      if (theme) root.dataset.backplate = "true";
+    };
+    image.src = baseUrl + "study-desk/" + file;
+  }
   function syncTheme(): void {
     if (!state.root) {
       return;
     }
     const night = docEl.hasAttribute("data-pinkie-night") || docEl.dataset.themeMode === "dark";
-    state.root.dataset.theme = night ? "night" : "day";
+    const root = state.root;
+    const theme = night ? "night" : "day";
+    if (root.dataset.theme !== theme) {
+      root.dataset.theme = theme;
+      root.dataset.backplate = "false";
+      root.style.removeProperty("--desk-backplate");
+      loadPaper(root, "backplate-" + theme + ".webp", "--desk-backplate", theme);
+    }
     const toggleBtn = state.root.querySelector<HTMLButtonElement>("[data-theme-toggle]");
     if (toggleBtn) {
       toggleBtn.replaceChildren(
@@ -1140,6 +1637,110 @@ export function createStudyDeskController(
     docEl.dataset.pinkieStudyDesk = show ? "chat" : "desk";
     if (state.root) {
       state.root.dataset.view = show ? "chat" : current().view;
+    }
+    syncEntry(show);
+  }
+
+  const deskPreview = (): boolean => docEl.hasAttribute("data-pinkie-desk-preview");
+
+  function notifyToast(message: string): void {
+    if (options.onToast) {
+      options.onToast(message);
+      return;
+    }
+    const legacyToast = Reflect.get(win, "__laolaoToast");
+    if (typeof legacyToast === "function") {
+      (legacyToast as (text: string) => void)(message);
+      return;
+    }
+    if (typeof CustomEvent !== "undefined") {
+      win.dispatchEvent?.(new CustomEvent("laolao:toast", { detail: { message } }));
+    }
+  }
+
+  function blockDeskEntry(): boolean {
+    if (deskPreview()) {
+      return false;
+    }
+    notifyToast(DESK_BLOCKED_TOAST);
+    return true;
+  }
+
+  const createDomObserver = (callback: () => void): StudyDeskDomObserver | null | undefined => {
+    if (options.createDomObserver) {
+      return options.createDomObserver(callback);
+    }
+    const registry = (
+      win as unknown as {
+        Pinkie?: { domWatch?: { createObserver?: (fn: () => void) => StudyDeskDomObserver } };
+      }
+    ).Pinkie;
+    return registry?.domWatch?.createObserver?.(callback);
+  };
+
+  // 展开时只放一个学习台入口，收起时挪到面包屑；没有宿主时保留细导航。
+  const entryHost = (): Element | null =>
+    doc.querySelector("aside.sidebar:not(.sidebar--collapsed) .sidebar-nav .nav-section__items") ||
+    doc.querySelector(".dashboard-header__breadcrumb");
+
+  function syncEntry(show: boolean): void {
+    let entry = doc.querySelector<HTMLButtonElement>(".pinkie-desk-entry");
+    if (!show) {
+      entry?.remove();
+      state.entryObserver?.disconnect();
+      state.entryObserver = null;
+      docEl.removeAttribute("data-pinkie-desk-entry");
+      return;
+    }
+    const host = entryHost();
+    if (entry && entry.parentElement !== host) {
+      entry.remove();
+      entry = null;
+    }
+    if (host && !entry) {
+      const inSidebar = host.classList.contains("nav-section__items");
+      entry = el(
+        "button",
+        inSidebar ? "nav-item pinkie-desk-entry" : "pinkie-desk-entry pinkie-desk-entry--crumb",
+      );
+      entry.type = "button";
+      entry.title = deskPreview() ? "回到学习台" : "学习台（开发中）";
+      const mark = icon("star", { size: "sm" });
+      mark.className = inSidebar ? "nav-item__icon" : "pinkie-desk-entry__icon";
+      mark.setAttribute("aria-hidden", "true");
+      entry.append(mark, el("span", inSidebar ? "nav-item__text" : "", "学习台"));
+      entry.addEventListener("click", (event) => {
+        event.preventDefault();
+        go(current().deskView || "today");
+      });
+      if (inSidebar) {
+        host.prepend(entry);
+      } else {
+        host.append(entry);
+      }
+    } else if (entry) {
+      entry.title = deskPreview() ? "回到学习台" : "学习台（开发中）";
+    }
+    docEl.toggleAttribute("data-pinkie-desk-entry", Boolean(host));
+    if (!state.entryObserver && doc.body) {
+      // 原生页面由 Lit 重绘，侧栏也会收起或展开；入口被冲掉或位置不对时补回。
+      const observer = createDomObserver(() => {
+        if (docEl.dataset.pinkieStudyDesk !== "chat") {
+          return;
+        }
+        const found = doc.querySelector(".pinkie-desk-entry");
+        if (!found || found.parentElement !== entryHost()) {
+          syncEntry(true);
+        }
+      });
+      if (observer) {
+        state.entryObserver = observer;
+        observer.watch(doc.body, {
+          childList: true,
+          attributes: true,
+          attributeFilter: ["class"],
+        });
+      }
     }
   }
 
@@ -1350,9 +1951,12 @@ export function createStudyDeskController(
     saveWorkspace();
   }
 
-  function toggleChat(force?: boolean): void {
+  function toggleChat(force?: boolean): boolean | void {
     if (!state.root) {
       return;
+    }
+    if (blockDeskEntry()) {
+      return false;
     }
     const w = workspace();
     const card = chatCard();
@@ -1377,10 +1981,17 @@ export function createStudyDeskController(
     goPane(pane, "deskchat");
   }
 
-  function goPane(pane: StudyDeskPaneRecord, rawId: string, opts?: Record<string, unknown>): void {
+  function goPane(
+    pane: StudyDeskPaneRecord,
+    rawId: string,
+    opts?: Record<string, unknown>,
+  ): boolean | void {
     const id = rawId === "home" ? "today" : rawId;
     if (!state.root) {
       return;
+    }
+    if (id !== "chat" && blockDeskEntry()) {
+      return false;
     }
     const w = workspace();
     if (id === "chat") {
@@ -1464,7 +2075,8 @@ export function createStudyDeskController(
     );
   }
 
-  const go = (id: string, opts?: Record<string, unknown>): void => goPane(focusedPane(), id, opts);
+  const go = (id: string, opts?: Record<string, unknown>): boolean | void =>
+    goPane(focusedPane(), id, opts);
 
   function registerView(id: string, spec: StudyDeskViewSpec): () => void {
     if (!id || typeof spec?.mount !== "function") {
@@ -1494,38 +2106,34 @@ export function createStudyDeskController(
     };
   }
 
-  function openBuiltinModel(): void {
-    if (!state.root) {
-      return;
-    }
-    const existing = state.root.querySelector<HTMLDialogElement>("dialog.desk-builtin-model");
-    if (existing?.open) {
-      existing.querySelector<HTMLInputElement>(".desk-model-search input")?.focus();
-      return;
-    }
-    existing?.remove();
-    const dialog = el("dialog", "desk-builtin-model");
-    dialog.setAttribute("aria-labelledby", "desk-model-title");
-    const title = el("h2", "", "内置模型");
-    title.id = "desk-model-title";
-    const closeBtn = button("关闭", () => dialog.close?.(), "desk-model-close");
-    dialog.append(title, closeBtn);
-    state.root.append(dialog);
-    dialog.addEventListener("close", () => dialog.remove(), { once: true });
-    if (typeof dialog.showModal === "function") {
-      dialog.showModal();
-    } else {
-      dialog.setAttribute("open", "");
-    }
-  }
-
+  const { openBuiltinModel, builtinModelMark } = createModelPanel({
+    state,
+    el,
+    button,
+    request,
+    doc,
+  });
   function onKey(event: KeyboardEvent): void {
+    if (state.root?.querySelector("dialog[open]")) {
+      return;
+    }
     if (event.defaultPrevented || event.repeat || event.isComposing) {
       return;
     }
     // A restored pane still names its saved view while native chat is visible.
     // Let chat own its shortcuts instead of navigating the hidden desk.
     if (workspace().chat) {
+      return;
+    }
+    const mac = /Mac/.test(win.navigator.platform);
+    if (
+      event.altKey &&
+      !event.shiftKey &&
+      event.code === "KeyB" &&
+      (mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey)
+    ) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
       return;
     }
     if ((event.metaKey || event.ctrlKey) && event.code === "KeyK") {
@@ -1570,6 +2178,46 @@ export function createStudyDeskController(
       return;
     }
     const pane = focusedPane();
+    if (
+      pane.view === "stage" &&
+      pane.state.stageMode === "practice" &&
+      !event.altKey &&
+      !event.ctrlKey &&
+      !event.metaKey
+    ) {
+      const key = event.key;
+      const action = /^[1-9]$/.test(key)
+        ? pane.body?.querySelectorAll<HTMLButtonElement>(".opt")[Number(key) - 1]
+        : key === "Enter"
+          ? pane.body?.querySelector<HTMLButtonElement>(".confirm-answer")
+          : null;
+      if (action) {
+        event.preventDefault();
+        if (!event.repeat && !event.isComposing) action.click();
+        return;
+      }
+    }
+    if (
+      pane.view === "stage" &&
+      pane.state.stageMode === "flashcard" &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      !event.altKey
+    ) {
+      const action =
+        event.key === " " && !target?.closest?.("button")
+          ? pane.body?.querySelector<HTMLButtonElement>(".flashcard")
+          : /^[1-3]$/.test(event.key)
+            ? pane.body?.querySelectorAll<HTMLButtonElement>(".flash-grades button")[
+                Number(event.key) - 1
+              ]
+            : null;
+      if (action) {
+        event.preventDefault();
+        action.click();
+        return;
+      }
+    }
     (pane.runtime?.keydown ?? views.get(pane.view)?.keydown)?.(event, buildViewContext(pane));
   }
 
@@ -1581,6 +2229,18 @@ export function createStudyDeskController(
 
     const root = (state.root = el("div", "pk-ink"));
     root.id = "pinkie-study-desk";
+    loadPaper(root, "grain.png", "--grain");
+    loadPaper(root, "paper.webp", "--paper-texture");
+    const updateMotion = () => {
+      root.dataset.reduced = String(Boolean(motion.reduced));
+      if (motion.reduced) {
+        for (const animation of root.getAnimations?.({ subtree: true }) ?? []) {
+          if ("transitionProperty" in animation || "animationName" in animation) animation.cancel();
+        }
+      }
+    };
+    updateMotion();
+    win.addEventListener("pinkie:motion-change", updateMotion, { signal: state.controller.signal });
     root.setAttribute("aria-label", "碧琪学习台");
     const plate = el("div", "plate");
     plate.setAttribute("aria-hidden", "true");
@@ -1597,7 +2257,9 @@ export function createStudyDeskController(
       ["chat", "对话"],
     ] as const) {
       const target = id === "chat" ? "deskchat" : id;
-      const b = button("", () => (id === "chat" ? toggleChat(!chatCard()) : openCard(target)));
+      const b = button("", () => {
+        openOtherPage(target, undefined, true);
+      });
       b.dataset.go = target;
       b.setAttribute("aria-label", label);
       b.append(handIcon(id), el("span", "nav-tip", label));
@@ -1610,8 +2272,19 @@ export function createStudyDeskController(
     const modelBtn = button("", openBuiltinModel);
     modelBtn.dataset.builtinModel = "";
     modelBtn.setAttribute("aria-label", "切换内置模型");
+    modelBtn.append(builtinModelMark(), el("span", "nav-tip", "内置模型"));
     foot.append(themeBtn, modelBtn);
-    rail.append(nav, foot);
+    const logo = button(
+      "",
+      () => {
+        go("chat");
+        doc.querySelector<HTMLElement>(".laolao-mode-switcher, .laolao-mode-button")?.click();
+      },
+      "logo",
+    );
+    logo.setAttribute("aria-label", "切换模式");
+    logo.append(icon("pinkie:brand", { size: "sm" }), el("span", "nav-tip", "切换模式"));
+    rail.append(logo, nav, foot);
 
     const status = el("div", "desk-status");
     status.setAttribute("role", "status");
@@ -1636,21 +2309,25 @@ export function createStudyDeskController(
     );
   }
 
-  function openCard(view: string): void {
+  // 导轨和「在另一页打开」共用主页面；重复点击当前导轨项只拉回焦点。
+  function openOtherPage(
+    id: string,
+    opts?: Record<string, unknown>,
+    fromRail = false,
+  ): boolean | void {
+    if (id === "deskchat") {
+      return toggleChat(fromRail ? undefined : true);
+    }
     const w = workspace();
     const page = mainPage(w);
-    if (view === "deskchat") {
-      toggleChat(true);
-      return;
-    }
     if (!page) {
       return;
     }
-    if (page.view === view && !w.chat) {
+    if (fromRail && page.view === id && !w.chat) {
       focusPage(page);
       return;
     }
-    goPane(page, view);
+    return goPane(page, id, opts);
   }
 
   function unmount(): void {
@@ -1670,6 +2347,7 @@ export function createStudyDeskController(
       clearTimeout(noticeTimer);
       noticeTimer = undefined;
     }
+    syncEntry(false);
     for (const [node, inert] of state.native) {
       node.inert = inert;
     }
@@ -1865,9 +2543,42 @@ export function createStudyDeskController(
         host.append(el("p", "desk-loading", "书架正在连接"));
         return;
       }
-      void Promise.resolve(options.onMountLibraryShelf()).catch((error: unknown) =>
-        notice(error instanceof Error ? error.message : String(error)),
-      );
+      let drawer: HTMLElement | null = null;
+      let original: HTMLElement | null = null;
+      let disposed = false;
+      const reveal = () => {
+        if (!disposed && host.isConnected && drawer) {
+          drawer.hidden = false;
+          drawer.inert = false;
+        }
+      };
+      win.addEventListener("pinkie:library-closed", reveal);
+      void Promise.resolve()
+        .then(() => (disposed ? undefined : options.onMountLibraryShelf?.()))
+        .then(() => {
+          if (disposed || !host.isConnected) return;
+          drawer = doc.querySelector<HTMLElement>(".pinkie-library");
+          if (drawer) {
+            original = drawer.parentElement;
+            host.append(drawer);
+            reveal();
+          }
+        })
+        .catch((error: unknown) => {
+          if (!disposed) notice(error instanceof Error ? error.message : String(error));
+        });
+      return {
+        unmount() {
+          disposed = true;
+          win.removeEventListener("pinkie:library-closed", reveal);
+          options.onCloseDeskReader?.(host);
+          if (drawer && drawer.parentElement === host) {
+            drawer.hidden = true;
+            drawer.inert = true;
+            original?.append(drawer);
+          }
+        },
+      };
     },
   });
 
@@ -1887,7 +2598,10 @@ export function createStudyDeskController(
   win.addEventListener("pinkie:night", onReconcile);
   win.addEventListener("pagehide", onPageHide);
 
-  function setLayout(value: string): void {
+  function setLayout(value: string): boolean | void {
+    if (blockDeskEntry()) {
+      return false;
+    }
     const withChat = String(value).endsWith("-chat");
     const w = workspace();
     const card = chatCard();
@@ -1958,20 +2672,12 @@ export function createStudyDeskController(
     handIcon,
     sticker,
     local: current,
+    activeLesson: () => options.lessonFor?.(buildViewContext(focusedPane())),
     askBiqi,
     startSet: (params, source) => startSetForPane(focusedPane(), params, source),
     switchStageMode: (mode) => switchStageModeForPane(focusedPane(), mode),
     openBuiltinModel,
-    openOtherPage: (id, opts) => {
-      if (id === "deskchat") {
-        toggleChat(true);
-        return;
-      }
-      const page = mainPage(workspace());
-      if (page) {
-        goPane(page, id, opts);
-      }
-    },
+    openOtherPage,
     setLayout,
     tile: () => {
       tileWorkspacePanes(workspace());
@@ -2016,8 +2722,8 @@ export function createStudyDeskController(
       if (!allowHeavy(pane, "pdf")) {
         return false;
       }
-      if (pane.view !== "library" || workspace().chat) {
-        goPane(pane, "library");
+      if ((pane.view !== "library" || workspace().chat) && goPane(pane, "library") === false) {
+        return false;
       }
       const token = { kind: "pdf" };
       pane.heavy = token;

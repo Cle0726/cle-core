@@ -201,3 +201,70 @@ describe("K6 study-game-modes practice-session", () => {
     state.stop(true);
   });
 });
+
+it("does not erase newer unsynced edits after remount and preserves choice zero", async () => {
+  const local = makeMemoryStorage();
+  const pendingSave = Promise.withResolvers<{ ok: boolean }>();
+  const call = vi.fn().mockReturnValueOnce(pendingSave.promise).mockResolvedValue({ ok: false });
+  const api = createPracticeSession({
+    localStorage: () => local,
+    getGame: () => ({ call, toast: vi.fn() }),
+  });
+  const pending = () => JSON.parse(local.getItem("pinkie-practice-pending:one") ?? "null");
+  const first = api.session({ setId: "one", items: [] }, {});
+  first.write({ itemId: "A" }, 0);
+  first.write({ itemId: "B" }, "old");
+  const request = first.flush();
+  first.stop();
+  await Promise.resolve();
+  const second = api.session({ setId: "one", items: [], updatedAt: 1 }, {});
+  expect(second.drafts.A).toBe(0);
+  second.write({ itemId: "B" }, "new input");
+  pendingSave.resolve({ ok: true });
+  await request;
+  expect(pending().drafts).toEqual({ A: 0, B: "new input" });
+  second.write({ itemId: "B" }, "");
+  await second.flush();
+  expect(pending().drafts).toEqual({ A: 0 });
+  expect(call).toHaveBeenCalledTimes(2);
+  expect(call).toHaveBeenLastCalledWith(
+    "practice.saveDraft",
+    expect.objectContaining({ replace: true }),
+    15000,
+  );
+  second.stop(true);
+  expect(pending()).toBeNull();
+});
+
+it("ignores late restores and delegates keys, pause and cleanup to the active view", async () => {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const first = Promise.withResolvers<unknown>();
+  const call = vi
+    .fn()
+    .mockReturnValueOnce(first.promise)
+    .mockResolvedValue({ setId: "live", items: [{}] });
+  const api = createPracticeSession({ getGame: () => ({ call, toast: vi.fn() }) });
+  const events: string[] = [];
+  const mount = () => {
+    events.push("mounted");
+    return {
+      keydown: (event: KeyboardEvent) => events.push(event.key),
+      pause: () => events.push("paused"),
+      unmount: () => events.push("destroyed"),
+    };
+  };
+  const state: { practiceSet?: unknown } = {};
+  const late = api.resume(host, state, mount, vi.fn());
+  late.unmount?.();
+  first.resolve({ setId: "late", items: [{}] });
+  await first.promise;
+  expect(events).toEqual([]);
+  const live = api.resume(host, state, mount, vi.fn());
+  await vi.waitFor(() => expect(state.practiceSet).toMatchObject({ setId: "live" }));
+  live.keydown?.(new KeyboardEvent("keydown", { key: "Enter" }));
+  live.pause?.();
+  live.unmount?.();
+  expect(events).toEqual(["mounted", "Enter", "paused", "destroyed"]);
+  host.remove();
+});

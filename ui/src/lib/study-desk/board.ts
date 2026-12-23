@@ -681,7 +681,7 @@ export function mountStudyDeskBoard(
     }
 
     renderPlainBoardHeadline(headline, result.headline || "先看看这段时间留下的学习证据。", doc);
-    animate(motion.splitIn?.(headline));
+    animate(motion.splitIn?.(headline) ?? undefined);
     const rows = result.digest?.rows ?? digest?.rows ?? [];
     (result.findings ?? []).forEach((finding, index) => {
       const item = el("div", "b-finding");
@@ -774,6 +774,7 @@ export function mountStudyDeskBoard(
         renderMetrics(data[0].value);
         renderPace(data[0].value?.pace);
       } catch (error) {
+        console.warn("[pinkie] 看板渲染失败", error);
         metricsFailed(failText(error, "统计暂时读不到，稍后重试。"));
       }
     } else {

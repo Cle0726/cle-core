@@ -1,3 +1,13 @@
+import type { LearningLibraryApi } from "../learning-suite/library-view.ts";
+import type { LearningNotesApi } from "../learning-suite/stage-view.ts";
+import { syncNightMode } from "../night-mode-boot.ts";
+import { loadKatex } from "../rich-math/render-markdown-math.ts";
+import { installLessonView } from "../study-desk-views/lesson-wire.ts";
+import { createRewardController } from "../study-desk-views/reward.ts";
+import { createDeskConversationController } from "./conversation.ts";
+import { createDeskChatController, type DeskChatController } from "./desk-chat.ts";
+import { createDeskKit } from "./desk-kit.ts";
+import { deskMotion } from "./desk-motion.ts";
 /**
  * N10 study-desk boot: mounts the native Study Desk host
  * (replaces super-pinkie `ui/injections/laolao-study-desk.js`).
@@ -22,13 +32,7 @@
  *   The legacy split rides on the same host, so yielding here also keeps ⌘J from
  *   being bound twice on `document`.
  */
-import type { LearningLibraryApi } from "../learning-suite/library-view.ts";
-import type { LearningNotesApi } from "../learning-suite/stage-view.ts";
-import { syncNightMode } from "../night-mode-boot.ts";
-import { installLessonView } from "../study-desk-views/lesson-wire.ts";
-import { createDeskConversationController } from "./conversation.ts";
-import { createDeskChatController, type DeskChatController } from "./desk-chat.ts";
-import { createDeskKit } from "./desk-kit.ts";
+import { bindGameHost, nativeGameHost } from "./game-host.ts";
 import { createDeskSplitController, type DeskSplitController } from "./split.ts";
 import {
   createStudyDeskController,
@@ -39,6 +43,7 @@ import type { StudyDeskRequestFn } from "./types.ts";
 
 const LEGACY_DESK_SCRIPT = 'script[src*="/laolao-study-desk.js"]';
 const LEGACY_SIDEBAR = "__laolaoSidebar";
+const LEGACY_TOAST = "__laolaoToast";
 
 // One live boot per target (module-level, no `window.__*`): a second install returns the
 // first instead of stacking a second split button, ⌘J listener and chat controller.
@@ -90,7 +95,7 @@ export function installStudyDesk(
         | {
             learning?: {
               notes?: Partial<LearningNotesApi>;
-              library?: Pick<LearningLibraryApi, "open">;
+              library?: Pick<LearningLibraryApi, "open" | "shelf" | "state" | "closeReader">;
             };
           }
         | undefined
@@ -100,16 +105,41 @@ export function installStudyDesk(
     (Reflect.get(target, "__pinkieLearningNotes") as Partial<LearningNotesApi> | undefined);
   const learningLibrary = () =>
     learning()?.library ??
-    (Reflect.get(target, "__pinkieLibrary") as Pick<LearningLibraryApi, "open"> | undefined);
+    (Reflect.get(target, "__pinkieLibrary") as
+      | Pick<LearningLibraryApi, "open" | "shelf" | "state" | "closeReader">
+      | undefined);
 
   const win = target as unknown as Window;
+  type ThemeWatch = {
+    watch: (root: Element, options: MutationObserverInit) => void;
+    disconnect: () => void;
+  };
+  const createDomObserver = (fn: () => void): ThemeWatch | undefined =>
+    (
+      target.Pinkie as
+        | { domWatch?: { createObserver?: (cb: () => void) => ThemeWatch } }
+        | undefined
+    )?.domWatch?.createObserver?.(fn);
+  const onToast = (message: string): void => {
+    const toast = Reflect.get(target, LEGACY_TOAST);
+    if (typeof toast === "function") {
+      (toast as (text: string) => void)(message);
+      return;
+    }
+    if (typeof CustomEvent !== "undefined") {
+      win.dispatchEvent?.(new CustomEvent("laolao:toast", { detail: { message } }));
+    }
+  };
   const kit = createDeskKit({ document: doc });
   // Built after the controller (split reads desk() while constructing); the controller's
   // callbacks only run later, from user actions, and tolerate the not-yet-built case.
   let split: DeskSplitController | null = null;
   let chat: DeskChatController | null = null;
 
+  const motion = overrides.motion ?? deskMotion(win, doc);
   const controller = createStudyDeskController({
+    motion,
+    lessonFor: (ctx) => lesson.forContext(ctx),
     gwRequest,
     deskKit: () => kit,
     onApplyNightTheme: syncNightMode,
@@ -141,13 +171,33 @@ export function installStudyDesk(
         ...(anchor?.quote ? { quote: anchor.quote } : {}),
       });
     },
+    onCloseDeskReader(host) {
+      const library = learningLibrary();
+      if (library?.state?.deskHost === host) library.closeReader();
+    },
+    onMountLibraryShelf() {
+      const library = learningLibrary();
+      if (!library?.shelf) return Promise.reject(new Error("书架正在连接"));
+      return library.shelf();
+    },
+    mountInline(card, host) {
+      type Inline = { mount?: (card: unknown, host: HTMLElement) => void };
+      const inline =
+        (target.Pinkie as { learning?: { inline?: Inline } } | undefined)?.learning?.inline ??
+        (target.__pinkieLearningInline as Inline | undefined);
+      if (!inline?.mount) throw Error("互动卡片组件正在连接，请稍后重试");
+      inline.mount(card, host);
+    },
     onSendDeskChat: (text) => chat?.send(text) ?? Promise.resolve(undefined),
     onOpenSplit: () => split?.open(),
     onRevealOrigin: (origin) => {
       chat?.reveal(origin);
     },
+    onToast,
+    createDomObserver,
     document: doc,
     window: win,
+    hasGameLayer: () => Boolean(Reflect.get(target, "__pinkieGame")),
     ...overrides,
   });
 
@@ -174,8 +224,72 @@ export function installStudyDesk(
     window: win,
   });
   chat = deskChat;
-  const lesson = installLessonView(controller, { window: win });
+  const reward = createRewardController({
+    getStickerSrc: controller.sticker,
+    getMotion: () => ({ reduced: controller.motion?.reduced }),
+  });
+  const releaseGameHost = bindGameHost(target, controller, doc, {
+    conversation,
+    chat: deskChat,
+    reward,
+  });
+  const lesson = installLessonView(controller, {
+    async renderMath(nodes) {
+      const katex = await loadKatex();
+      for (const node of nodes)
+        if (node.isConnected)
+          katex.render(node.dataset.tex ?? "", node, {
+            displayMode: true,
+            throwOnError: false,
+            strict: "ignore",
+            trust: false,
+            output: "htmlAndMathml",
+          });
+    },
+    window: win,
+    chat: () => ({
+      active: deskChat.active,
+      open: deskChat.open,
+      messageColumn: () => deskChat.messageColumn() ?? null,
+      lessonHost: () => {
+        const host = deskChat.lessonHost();
+        return host instanceof HTMLElement ? host : null;
+      },
+    }),
+  });
 
+  const pinkie = target.Pinkie as { learning?: Record<string, unknown> } | undefined;
+  if (
+    pinkie &&
+    typeof pinkie === "object" &&
+    pinkie.learning === undefined &&
+    Object.isExtensible(pinkie)
+  ) {
+    pinkie.learning = {};
+  }
+  const namespace = pinkie?.learning;
+  const desk = {
+    ...nativeGameHost(target),
+    motion,
+    reward,
+    split: deskSplit,
+    chat: deskChat,
+    conversation,
+    get lesson() {
+      return controller.activeLesson?.();
+    },
+    kit,
+  };
+  if (
+    namespace &&
+    typeof namespace === "object" &&
+    !("desk" in namespace) &&
+    Object.isExtensible(namespace)
+  ) {
+    namespace.desk = desk;
+  }
+
+  let themeWatch: ThemeWatch | undefined;
   let disposed = false;
   const teardown = (): void => {
     if (disposed) {
@@ -183,6 +297,12 @@ export function installStudyDesk(
     }
     disposed = true;
     live.delete(target);
+    if (namespace?.desk === desk) {
+      delete namespace.desk;
+    }
+    themeWatch?.disconnect();
+    releaseGameHost();
+    reward.dispose();
     doc.removeEventListener("DOMContentLoaded", onReady);
     lesson.dispose();
     deskChat.destroy();
@@ -200,6 +320,11 @@ export function installStudyDesk(
       teardown();
       return;
     }
+    themeWatch = createDomObserver(() => controller.syncTheme());
+    themeWatch?.watch(doc.documentElement, {
+      attributes: true,
+      attributeFilter: ["data-pinkie-night", "data-theme-mode"],
+    });
     controller.reconcile();
     deskSplit.addButton();
     conversation.sync();

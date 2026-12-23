@@ -16,6 +16,7 @@
  *   publish (`__pinkieStudyDesk`, `__pinkieGame`, `__pinkieGameFx`) and never written, so a
  *   piece that appears later is picked up on the next call. No timers, no DOM observer.
  */
+import { nativeGameHost } from "../../lib/study-desk/game-host.ts";
 import { createLoadoutMode, type LoadoutModeDeps } from "../../lib/study-game-modes/loadout.ts";
 import type {
   StudyDeskHost,
@@ -60,7 +61,7 @@ export function installGameLoadout(
   // Getters, so each call sees whatever the other study-desk pieces have published by then.
   const api = create({
     get desk() {
-      return live<StudyDeskHost>(DESK);
+      return nativeGameHost(target) ?? live<StudyDeskHost>(DESK);
     },
     get game() {
       return live<StudyGameHost>(GAME);

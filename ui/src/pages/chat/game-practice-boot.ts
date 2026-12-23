@@ -20,6 +20,7 @@
  * - Both views are registered with the injection's own retry (every 150 ms,
  *   give up after 20 s); no DOM observer.
  */
+import { nativeGameHost } from "../../lib/study-desk/game-host.ts";
 import { createPracticeMode, type PracticeModeDeps } from "../../lib/study-game-modes/practice.ts";
 import type {
   StudyDeskHost,
@@ -79,7 +80,7 @@ export function installGamePractice(
     return null;
   }
   const live = <T>(key: string): T | null => (target[key] as T | undefined) ?? null;
-  const desk = options.desk ?? (() => live<StudyDeskHost>(DESK));
+  const desk = options.desk ?? (() => nativeGameHost(target) ?? live<StudyDeskHost>(DESK));
   const create = options.create ?? createPracticeMode;
   // Getters, so each use sees whatever the other study-desk pieces have published by then.
   const mode = create({

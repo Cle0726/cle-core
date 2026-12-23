@@ -1,18 +1,11 @@
 /* Independent party space, mounted only in the chat's right workspace rail. */
 
 export const PARTY_ENTRY_ID = "pinkie-party-entry";
-export const PARTY_ENTRY_HREF = "http://127.0.0.1:18889/";
-export const PARTY_ENTRY_TITLE = "进入碧琪的派对空间";
-export const PARTY_ENTRY_ARIA_LABEL = "进入派对空间";
+export const PARTY_ENTRY_TITLE = "派对空间（开发中）";
 export const PARTY_ENTRY_LABEL_TEXT = "派对空间";
+export const PARTY_ENTRY_DEV_TOAST = "这个模式还在开发中，碧琪先陪你在这里聊吧。";
 
-interface PartyNativeMessageHandlerWindow extends Window {
-  webkit?: {
-    messageHandlers?: {
-      laolaoParty?: { postMessage: (message: unknown) => void };
-    };
-  };
-}
+const LEGACY_TOAST_KEY = "__laolaoToast";
 
 export function createPartyEntryStyleText(): string {
   return `
@@ -27,21 +20,18 @@ export function createPartyEntryStyleText(): string {
   `;
 }
 
-function handlePartyEntryClick(event: MouseEvent): void {
-  const native = (window as PartyNativeMessageHandlerWindow).webkit?.messageHandlers?.laolaoParty;
-  if (native) {
-    event.preventDefault();
-    // oxlint-disable-next-line unicorn/require-post-message-target-origin -- WKWebView message handler, not window.postMessage: no targetOrigin.
-    native.postMessage({ action: "open" });
+function handlePartyEntryClick(): void {
+  const toast = (window as unknown as Record<string, unknown>)[LEGACY_TOAST_KEY];
+  if (typeof toast === "function") {
+    (toast as (message: string) => void)(PARTY_ENTRY_DEV_TOAST);
   }
 }
 
-function createPartyEntryLink(assetURL: string): HTMLAnchorElement {
-  const link = document.createElement("a");
-  link.id = PARTY_ENTRY_ID;
-  link.href = PARTY_ENTRY_HREF;
-  link.title = PARTY_ENTRY_TITLE;
-  link.setAttribute("aria-label", PARTY_ENTRY_ARIA_LABEL);
+function createPartyEntryButton(assetURL: string): HTMLButtonElement {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.id = PARTY_ENTRY_ID;
+  button.title = PARTY_ENTRY_TITLE;
 
   const art = document.createElement("img");
   art.src = assetURL;
@@ -51,23 +41,23 @@ function createPartyEntryLink(assetURL: string): HTMLAnchorElement {
   const label = document.createElement("span");
   label.textContent = PARTY_ENTRY_LABEL_TEXT;
 
-  link.append(art, label);
-  link.addEventListener("click", handlePartyEntryClick);
-  return link;
+  button.append(art, label);
+  button.addEventListener("click", handlePartyEntryClick);
+  return button;
 }
 
 /**
- * Mounts (or reuses) the party entry link inside `rail`. Idempotent: if the
- * link already lives in `rail`, it is returned unchanged; if it lives
+ * Mounts (or reuses) the party entry button inside `rail`. Idempotent: if the
+ * entry already lives in `rail`, it is returned unchanged; if it lives
  * elsewhere, it is removed and recreated inside `rail`.
  */
-export function mountPartyEntry(rail: Element, assetURL: string): HTMLAnchorElement {
+export function mountPartyEntry(rail: Element, assetURL: string): HTMLButtonElement {
   const existing = document.getElementById(PARTY_ENTRY_ID);
   if (existing?.parentElement === rail) {
-    return existing as HTMLAnchorElement;
+    return existing as HTMLButtonElement;
   }
   existing?.remove();
-  const link = createPartyEntryLink(assetURL);
-  rail.append(link);
-  return link;
+  const button = createPartyEntryButton(assetURL);
+  rail.append(button);
+  return button;
 }

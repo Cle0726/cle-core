@@ -13,6 +13,8 @@ afterEach(() => {
   // would otherwise leak into later test files that reuse the same session key.
   localStorage.clear();
   document.documentElement.removeAttribute("data-pinkie-night");
+  document.documentElement.removeAttribute("data-pinkie-desk-preview");
+  document.documentElement.removeAttribute("data-pinkie-desk-entry");
   delete document.documentElement.dataset.laolaoMode;
   delete document.documentElement.dataset.themeMode;
 });
@@ -23,6 +25,7 @@ function setup(
   card: Record<string, unknown> | null = null,
 ) {
   document.documentElement.dataset.laolaoMode = "learning";
+  document.documentElement.setAttribute("data-pinkie-desk-preview", "1");
   const gwRequest = vi.fn<StudyDeskRequestFn>((async (method: string) => {
     if (method === "pinkie.learning.ref.resolve") {
       return { cards: [{ ok: true, title: "T", ...card }] };
@@ -155,9 +158,15 @@ describe("study-desk handbook wiring", () => {
 
   it("today view mounts .desk-date-row in .h-left and hands it to handbook.mountToday", async () => {
     document.documentElement.dataset.laolaoMode = "learning";
+    document.documentElement.setAttribute("data-pinkie-desk-preview", "1");
     const gwRequest = vi.fn<StudyDeskRequestFn>((async (method: string) => {
       if (method === "pinkie.learning.desk.today") {
-        return { date: "2026-12-08", focus: { title: "今日练习" }, streak: { current: 3 } };
+        return {
+          date: "2026-12-08",
+          almanac: { hour: 14 },
+          focus: { title: "今日练习" },
+          streak: { current: 3 },
+        };
       }
       if (method === "pinkie.learning.desk.month") {
         return {
@@ -187,7 +196,7 @@ describe("study-desk handbook wiring", () => {
 
     const row = root()?.querySelector(".home > .h-left > .desk-date-row");
     expect(row).not.toBeNull();
-    expect(row?.querySelector(".date")?.textContent).toBe("12 月 8 日 · 星期二");
+    expect(row?.querySelector(".date")?.textContent).toBe("12 月 8 日 · 星期二 · 下午");
     expect(root()?.querySelector(".home > .h-right")).not.toBeNull();
     // handbook.mountToday ran: it marks the today host with the ink class.
     expect(root()?.querySelector(".home")?.classList.contains("pk-ink")).toBe(true);

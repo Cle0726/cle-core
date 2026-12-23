@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { join, posix } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { hashPinText } from "../../../../apps/metre-web/src/components/pin-bar/message-pins.ts";
+import { restoreHistoryAfterEach } from "../../test-helpers/restore-history.ts";
 import { installMetrePins, startMetrePins, type MetrePinsTarget } from "./metre-pins-boot.ts";
 import { createMetrePins, PINS_WATCH_SELECTOR, stableId, type MetrePins } from "./metre-pins.ts";
 
@@ -63,6 +64,8 @@ function setSession(key: string) {
 }
 
 let pins: MetrePins | null = null;
+
+restoreHistoryAfterEach();
 
 beforeEach(() => {
   localStorage.clear();

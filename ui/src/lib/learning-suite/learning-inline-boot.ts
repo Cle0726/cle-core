@@ -1,3 +1,4 @@
+import { nativeGameHost } from "../study-desk/game-host.ts";
 /**
  * K6 learning-inline boot: native replacement for super-pinkie
  * `ui/injections/laolao-learning-inline.js` (+ `.css`).
@@ -182,10 +183,18 @@ export function installLearningInline(
       asObject(target[VIEWPORT_KEY]) as
         | { preserve?: (pane: Element, fn: () => void) => void }
         | undefined,
-    deskChat: () =>
-      asObject(target[DESK_CHAT_KEY]) as
+    deskChat: () => {
+      const chat = nativeGameHost(target)?.services?.chat;
+      if (chat)
+        return {
+          bind(slot, refs, key) {
+            if (slot instanceof HTMLDivElement) chat.bind(slot, refs, key);
+          },
+        };
+      return asObject(target[DESK_CHAT_KEY]) as
         | { bind?: (slot: Element, refs: unknown[], sessionKey: string) => void }
-        | undefined,
+        | undefined;
+    },
   });
 
   let disposed = false;

@@ -254,3 +254,63 @@ export function createMetreFilesController(
     },
   };
 }
+
+// A mounted chat pane consumes its own gateway stream. Until it mounts,
+// the sidebar can already send workbench events through the window.
+const connectedPanes = new WeakSet<Element>();
+let sidebarController: MetreFilesControllerApi | undefined;
+type ChatPane = HTMLElement & { state?: { sessionKey?: string } };
+const activePane = () =>
+  document.querySelector<ChatPane>("openclaw-chat-pane[active]") ??
+  document.querySelector<ChatPane>("openclaw-chat-pane");
+let owner: Element | null = null;
+
+export function connectMetreFilesPane(pane: Element) {
+  const controller = installSidebarMetreFiles();
+  connectedPanes.add(pane);
+  if (activePane() === pane) owner = pane;
+  return {
+    handleGatewayEvent(event: string, payload: MetreFilesGatewayPayload | null) {
+      if (activePane() !== pane || !connectedPanes.has(pane)) return;
+      owner = pane;
+      controller.handleGatewayEvent(event, payload);
+    },
+    dispose() {
+      connectedPanes.delete(pane);
+      if (owner === pane) {
+        owner = null;
+        controller.releaseAll();
+      }
+    },
+  };
+}
+
+export function installSidebarMetreFiles(): MetreFilesControllerApi {
+  if (sidebarController) return sidebarController;
+  const controller = createMetreFilesController({
+    getWorkbench: () => Reflect.get(window, "__pinkieWorkbench") as MetreFilesWorkbench | undefined,
+    isMetre: () => document.documentElement.getAttribute("data-laolao-mode") === "metre",
+    getSessionKey: () =>
+      activePane()?.state?.sessionKey || new URLSearchParams(location.search).get("session") || "",
+    legacyPresent: () => isLegacyMetreFilesPresent(window),
+  });
+  sidebarController = controller;
+  window.addEventListener("pinkie:gateway-event", (event) => {
+    const current = activePane();
+    if (current && connectedPanes.has(current)) return;
+    const detail = (event as CustomEvent<{ event: string; payload: MetreFilesGatewayPayload }>)
+      .detail;
+    if (detail) {
+      owner = current;
+      controller.handleGatewayEvent(detail.event, detail.payload);
+    }
+  });
+  window.addEventListener("pinkie:run-view", (event) =>
+    controller.handleRunView(
+      (event as CustomEvent<{ live?: { active?: boolean } }>).detail?.live?.active,
+    ),
+  );
+  window.addEventListener("pinkie:session-selected", controller.handleSessionSelected);
+  window.addEventListener("laolao:modechange", controller.handleModeChange);
+  return controller;
+}

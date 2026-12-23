@@ -307,10 +307,11 @@ export function createExamReview(deps: ExamReviewDeps): ExamReviewApi {
     onReport,
     onLeave,
   }: ExamReviewOpenArgs): ExamReviewHandle | undefined {
-    const r = root();
-    if (!r) {
+    const container = root();
+    if (!container) {
       return undefined;
     }
+    const r = container;
     const attemptId = review.attemptId;
     let onlyWrong = filter === "wrong";
     let closed = false;

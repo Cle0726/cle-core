@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   createMetreWorktree,
@@ -725,4 +727,11 @@ describe("publishMetreWorktreeBridge", () => {
     expect(row.querySelector(".pk-ml-wt__text")?.textContent).toContain("login-blue");
     unpublish?.();
   });
+});
+
+it("does not poll or observe the DOM and clears the request watchdog", () => {
+  const source = readFileSync(join(import.meta.dirname, "metre-worktree.ts"), "utf8");
+  expect(source).not.toMatch(/setInterval|MutationObserver|ResizeObserver|window\.__\w+\s*=/);
+  expect(source.match(/\.setTimeout\(/g)).toHaveLength(1);
+  expect(source).toContain(".finally(() => win.clearTimeout(timer))");
 });

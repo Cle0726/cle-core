@@ -372,6 +372,60 @@ describe("createExploreView", () => {
     expect(queued.at(-1)).toEqual(["visual", { state: { q0: 1 } }]);
   });
 
+  it("timing_lab: retains keyboard focus on the edited .pil-hit cell across redraws and ignores key repeat", () => {
+    const { body, queued, button } = mount({
+      kind: "timing_lab",
+      title: "JK",
+      definition: {
+        device: "jk",
+        name: "JK 触发器",
+        edge: "falling",
+        inputNames: ["J", "K"],
+        clocks: 4,
+      },
+      state: { q0: 0, inputs: { J: [0, 0, 0, 0], K: [0, 0, 0, 0] }, cursor: 0 },
+    });
+    const hits = () => [...body.querySelectorAll<SVGElement>(".pil-hit")];
+    // K is the second input row (4 clocks for J, then 4 clocks for K => K2 is index 5).
+    const k2Index = 5;
+    const oldK2 = hits()[k2Index];
+    expect(oldK2.getAttribute("aria-label")).toBe("K 第 2 个周期 = 0，点击切换");
+    oldK2.focus();
+    expect(document.activeElement).toBe(oldK2);
+
+    const enter = new KeyboardEvent("keydown", { key: "Enter", cancelable: true });
+    oldK2.dispatchEvent(enter);
+    expect(enter.defaultPrevented).toBe(true);
+    expect(oldK2.isConnected).toBe(false);
+    const updatedK2 = hits()[k2Index];
+    expect(updatedK2.getAttribute("aria-label")).toBe("K 第 2 个周期 = 1，点击切换");
+    expect(document.activeElement).toBe(updatedK2);
+
+    // Held repeat key must preventDefault without toggling K2 back.
+    const queuedBeforeRepeat = queued.length;
+    const repeat = new KeyboardEvent("keydown", { key: "Enter", repeat: true, cancelable: true });
+    updatedK2.dispatchEvent(repeat);
+    expect(repeat.defaultPrevented).toBe(true);
+    expect(queued.length).toBe(queuedBeforeRepeat);
+    expect(hits()[k2Index].getAttribute("aria-label")).toBe("K 第 2 个周期 = 1，点击切换");
+
+    // Space also toggles and keeps focus on the active cell.
+    const k3Index = 6;
+    const oldK3 = hits()[k3Index];
+    oldK3.focus();
+    const space = new KeyboardEvent("keydown", { key: " ", cancelable: true });
+    oldK3.dispatchEvent(space);
+    expect(space.defaultPrevented).toBe(true);
+    expect(hits()[k3Index].getAttribute("aria-label")).toBe("K 第 3 个周期 = 1，点击切换");
+    expect(document.activeElement).toBe(hits()[k3Index]);
+
+    // A redraw triggered from another control must not reclaim focus into the SVG.
+    const initBtn = button("初态 Q = 0（点击切换）");
+    initBtn.focus();
+    initBtn.click();
+    expect(document.activeElement).toBe(initBtn);
+  });
+
   it("sequence_lab: steps, fills seeds and auto-plays until the end, stopped by cleanup", () => {
     vi.useFakeTimers();
     const { view, body, button } = mount({

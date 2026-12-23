@@ -118,10 +118,9 @@ import {
   type MessageActionsRuntime,
 } from "./message-actions-runtime.ts";
 import {
-  createMetreFilesController,
+  connectMetreFilesPane,
   isLegacyMetreFilesPresent,
   type MetreFilesControllerApi,
-  type MetreFilesWorkbench,
   whenDeferredScriptsRan,
 } from "./metre-files-controller.ts";
 import { createPlanCardDom, type PlanCardDom } from "./plan-card-dom.ts";
@@ -257,7 +256,7 @@ class ChatPane extends LitElement {
   private sideBySideController: SideBySideController | null = null;
   private linkViewerController: LinkViewerController | null = null;
   private runNotifyHost: RunNotifyHost | null = null;
-  private metreFilesController: MetreFilesControllerApi | null = null;
+  private metreFilesController: ReturnType<typeof connectMetreFilesPane> | null = null;
   private runNotifyAsk: RunNotifyAsk | null = null;
   private runNotifyAskOpen = false;
   private runNotifyNotifyPrefs: NotifyPrefs = { done: true, waiting: true };
@@ -772,8 +771,7 @@ class ChatPane extends LitElement {
       sessionKey: () => pageState.sessionKey,
       sessionId: () => pageState.currentSessionId,
       connectionGeneration: () => this.connectionGeneration,
-      connected: () =>
-        pageState.connected && pageState.client === this.connectedClient,
+      connected: () => pageState.connected && pageState.client === this.connectedClient,
       historyReady: () => !pageState.chatLoading,
       history: () => pageState.chatMessages,
       running: () => isCheckpointRunActive(pageState),
@@ -1318,50 +1316,16 @@ class ChatPane extends LitElement {
         }
       }),
     );
-    // N11 metre-files: hold-while-writing decisions drive the workbench held map.
-    // Reads the workbench's own public held map (read-only access; no new window global).
-    // The legacy `laolao-metre-files.js` injection writes the same held map. It is a
-    // `defer` script that runs after this module even when readyState is already
-    // "interactive", so the controller is only built once deferred scripts ran, only if
-    // `window.Pinkie.metreFiles` is absent, and it re-checks that before every hold.
-    const metreFilesDisposers: Array<() => void> = [];
-    const WORKBENCH_GLOBAL = ["__pinkie", "Workbench"].join("");
-    const startMetreFiles = () => {
-      if (this.metreFilesController || isLegacyMetreFilesPresent(window)) {
-        return;
+    // The workbench is shared. Only the active pane drives its file holds.
+    const cancelFiles = whenDeferredScriptsRan(document, window, () => {
+      if (!this.metreFilesController && !isLegacyMetreFilesPresent(window)) {
+        this.metreFilesController = connectMetreFilesPane(this);
       }
-      const metreFiles = createMetreFilesController({
-        getWorkbench: () =>
-          Reflect.get(window, WORKBENCH_GLOBAL) as MetreFilesWorkbench | undefined,
-        isMetre: () => document.documentElement.getAttribute("data-laolao-mode") === "metre",
-        getSessionKey: () => this.state?.sessionKey ?? "",
-        legacyPresent: () => isLegacyMetreFilesPresent(window),
-      });
-      this.metreFilesController = metreFiles;
-      const handleRunView = (event: Event) => {
-        const detail = (event as CustomEvent<{ live?: { active?: boolean } } | null>).detail;
-        metreFiles.handleRunView(detail?.live?.active);
-      };
-      const handleMetreSessionSelected = () => metreFiles.handleSessionSelected();
-      const handleMetreModeChange = () => metreFiles.handleModeChange();
-      window.addEventListener("pinkie:run-view", handleRunView);
-      window.addEventListener("pinkie:session-selected", handleMetreSessionSelected);
-      window.addEventListener("laolao:modechange", handleMetreModeChange);
-      metreFilesDisposers.push(() => {
-        window.removeEventListener("pinkie:run-view", handleRunView);
-        window.removeEventListener("pinkie:session-selected", handleMetreSessionSelected);
-        window.removeEventListener("laolao:modechange", handleMetreModeChange);
-        metreFiles.dispose();
-        if (this.metreFilesController === metreFiles) {
-          this.metreFilesController = null;
-        }
-      });
-    };
-    metreFilesDisposers.push(whenDeferredScriptsRan(document, window, startMetreFiles));
+    });
     chatState.addCleanup(() => {
-      for (const dispose of metreFilesDisposers.splice(0)) {
-        dispose();
-      }
+      cancelFiles();
+      this.metreFilesController?.dispose();
+      this.metreFilesController = null;
     });
     this.applyGatewaySnapshot(this.context.gateway.snapshot);
     void runStatusRuntime.connection(this.context.gateway.snapshot.connected);

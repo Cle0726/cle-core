@@ -251,3 +251,18 @@ describe("installGameFx", () => {
     }
   });
 });
+
+it("guards scripted award pulses and CSS animations using the presence of the reduced-motion attribute", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { fileURLToPath } = await import("node:url");
+  const { dirname, resolve } = await import("node:path");
+  const src = dirname(fileURLToPath(import.meta.url));
+  const fx = readFileSync(resolve(src, "../../lib/study-game/fx.ts"), "utf8");
+  expect(fx).toContain('hasAttribute("data-pinkie-reduce-motion")');
+  expect(fx).not.toMatch(/dataset\.pinkieReduceMotion === "1"/);
+  expect(fx).toMatch(
+    /function pulse\([^]*?if \(settings\(\)\.reduced \|\| typeof node.animate !== "function"\) \{\s*return;\s*\}\s*node\.animate\(/,
+  );
+  const css = readFileSync(resolve(src, "../../styles/boot/896-study-game-fx.css"), "utf8");
+  expect(css).toContain("html[data-pinkie-reduce-motion] .pk-gamefx-layer *");
+});

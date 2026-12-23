@@ -2,7 +2,7 @@
 
 // K6 metre-stagefx boot: window.PinkieMetreStage publishing and the four-moment
 // contract laolao-metre-home.js / laolao-metre-backdrop.js call, through the bridge.
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { installMetreStageFx } from "./metre-stagefx-boot.ts";
 
 const KEY = "PinkieMetreStage";
@@ -28,8 +28,12 @@ function fakeContext(): CanvasRenderingContext2D {
   }) as unknown as CanvasRenderingContext2D;
 }
 
-/** Gives canvases a working context and the window a frame clock, so a missed guard really draws. */
+/** Gives canvases a working context, visible document, Web Animations stub, and frame clock. */
 function withCanvas() {
+  vi.spyOn(document, "hidden", "get").mockReturnValue(false);
+  if (typeof HTMLElement.prototype.animate !== "function") {
+    HTMLElement.prototype.animate = vi.fn(() => ({}) as Animation);
+  }
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(
     () => fakeContext() as never,
   );
@@ -38,6 +42,10 @@ function withCanvas() {
     (callback: () => void) => setTimeout(callback, 16) as unknown as number,
   );
 }
+
+beforeEach(() => {
+  document.body.replaceChildren();
+});
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -49,10 +57,16 @@ afterEach(() => {
 });
 
 describe("installMetreStageFx", () => {
-  it("publishes a frozen, read-only window.PinkieMetreStage with the injection's four moments", () => {
+  it("publishes a frozen, read-only window.PinkieMetreStage with the stage API including finishLine", () => {
     const stage = installMetreStageFx();
     expect((window as unknown as Record<string, unknown>)[KEY]).toBe(stage);
-    expect(Object.keys(stage ?? {}).toSorted()).toEqual(["lights", "lowStaff", "melody", "turn"]);
+    expect(Object.keys(stage ?? {}).toSorted()).toEqual([
+      "finishLine",
+      "lights",
+      "lowStaff",
+      "melody",
+      "turn",
+    ]);
     expect(Object.isFrozen(stage)).toBe(true);
     expect(Object.getOwnPropertyDescriptor(window, KEY)?.writable).toBe(false);
     // Nothing is mounted until a caller asks for a moment.
@@ -184,5 +198,10 @@ describe("installMetreStageFx", () => {
     expect(layer).not.toBeNull();
     expect(layer?.getAttribute("aria-hidden")).toBe("true");
     expect(line.textContent).toBe("把事交给我");
+    expect(line.style.visibility).toBe("hidden");
+
+    stage?.finishLine();
+    expect(document.querySelector(".pk-metre-fly")).toBeNull();
+    expect(line.style.visibility).toBe("");
   });
 });

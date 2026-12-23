@@ -758,7 +758,7 @@ export function createStudyGameHud(options: StudyGameHudOptions = {}): StudyGame
     host.append(bar);
 
     const paint = (s: StudyGameState | null, first = false) => {
-      if (!s || (!first && !bar.isConnected)) {
+      if (!s?.form || !s.wallet || (!first && !bar.isConnected)) {
         return;
       }
       const form = formOf(s.form.equipped);

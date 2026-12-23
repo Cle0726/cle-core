@@ -147,6 +147,18 @@ describe("learning library", () => {
     expect(document.querySelector(".pinkie-library__confirm p")?.textContent).toBe(
       "删除《网页文章》？资料和阅读进度会移出书架，学习笔记仍保留。",
     );
+    expect(document.activeElement?.textContent).toBe("保留");
+    const escape = (repeat: boolean) =>
+      document.activeElement?.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true, repeat, cancelable: true }),
+      );
+    escape(false);
+    expect(document.querySelector(".pinkie-library__confirm")).toBeNull();
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("删除 网页文章");
+    escape(true);
+    expect(document.querySelector<HTMLElement>(".pinkie-library")?.hidden).toBe(false);
+    escape(false);
+    expect(document.querySelector<HTMLElement>(".pinkie-library")?.hidden).toBe(true);
     api.stop();
     expect(document.querySelector(".pinkie-library")).toBeNull();
   });
@@ -171,6 +183,30 @@ describe("learning library", () => {
     expect(
       document.querySelector(".chat-split-container")?.classList.contains("pinkie-library-layout"),
     ).toBe(false);
+    api.stop();
+  });
+
+  it("keeps the visible article mounted until zoom completes and saves the latest scroll", async () => {
+    const { api, calls } = setup();
+    api.start();
+    await api.open("art", { location: 1 });
+    const body = document.querySelector<HTMLElement>(".pinkie-reader__body")!;
+    const previous = body.querySelector(".pinkie-reader__content")!;
+    Object.defineProperties(body, {
+      clientHeight: { value: 200 },
+      scrollHeight: { get: () => (previous.isConnected ? 1200 : 2200) },
+    });
+    body.scrollTop = 420;
+    document.querySelector<HTMLButtonElement>('[aria-label="放大原文"]')?.click();
+    expect(previous.isConnected).toBe(true);
+    expect(previous.textContent).toContain("Hello World");
+    body.scrollTop = 630;
+    await settle();
+    expect(previous.isConnected).toBe(false);
+    expect(body.scrollTop).toBe(1260);
+    expect(calls.at(-1)?.params).toMatchObject({ location: 1, zoom: 1.1, scroll: 0.63 });
+    await api.go(2);
+    expect(body.scrollTop).toBe(0);
     api.stop();
   });
 

@@ -48,6 +48,8 @@ afterEach(() => {
   delete document.documentElement.dataset.themeMode;
   document.documentElement.removeAttribute("data-pinkie-night");
   document.documentElement.removeAttribute("data-pinkie-desk-chat-active");
+  document.documentElement.removeAttribute("data-pinkie-desk-preview");
+  document.documentElement.removeAttribute("data-pinkie-desk-entry");
 });
 
 describe("K6-23a study-desk core", () => {
@@ -153,6 +155,7 @@ describe("K6-23a study-desk core", () => {
 
   it("mounts study-desk shell, manages views, chat split toggle, theme, and cleans up cleanly", async () => {
     document.documentElement.dataset.laolaoMode = "learning";
+    document.documentElement.setAttribute("data-pinkie-desk-preview", "1");
     const gwRequest = vi.fn(async (method: string) => {
       if (method === "pinkie.learning.desk.today") {
         return buildMockTodayData();
@@ -194,7 +197,8 @@ describe("K6-23a study-desk core", () => {
     expect.soft(heading?.parentElement).toBe(subtitle?.parentElement);
     expect.soft(subtitle?.previousElementSibling).toBe(heading);
     expect(task?.parentElement).toBe(heading?.parentElement);
-    expect(task?.textContent).toBe("开始练习");
+    expect(task?.querySelector("h3")?.textContent).toBe("C 语言 · 循环结构");
+    expect(task?.querySelector(".go")?.textContent).toBe("开始练习");
 
     // Register deskchat view and toggle chat split via controller
     desk.registerView("deskchat", {
@@ -233,6 +237,7 @@ describe("K6-23a study-desk core", () => {
     const session = "agent:learning:dashboard:restore";
     const storageKey = `pinkie-desk-pages:${session}`;
     document.documentElement.dataset.laolaoMode = "learning";
+    document.documentElement.setAttribute("data-pinkie-desk-preview", "1");
     localStorage.setItem(storageKey, JSON.stringify({ panes: [{ view: "board" }] }));
     const desk = createStudyDeskController({ getSessionKey: () => session });
     try {
@@ -347,6 +352,7 @@ describe("K6-23a study-desk core", () => {
     expect(refs.length).toBe(1);
 
     document.documentElement.dataset.laolaoMode = "learning";
+    document.documentElement.setAttribute("data-pinkie-desk-preview", "1");
     const kit = createDeskKit();
     const req = vi.fn(async (method: string) => {
       if (method === "chat.history") {
@@ -427,6 +433,231 @@ describe("K6-23a study-desk core", () => {
     const ink = specificity("#pinkie-study-desk.pk-ink .rail-foot button");
     expect(compareSpecificity(pressed, ink)).toBeGreaterThan(0);
     expect(rule![1]).toContain("[data-desk-split].on");
+  });
+
+  it("blocks study-desk entries by default without data-pinkie-desk-preview and mounts button entry", () => {
+    document.documentElement.dataset.laolaoMode = "learning";
+    document.body.innerHTML = `
+      <aside class="sidebar">
+        <nav class="sidebar-nav"><div class="nav-section__items"></div></nav>
+      </aside>
+      <div class="dashboard-header__breadcrumb"></div>
+      <textarea id="native-composer">这段学习草稿应保留</textarea>
+    `;
+    const composer = document.getElementById("native-composer") as HTMLTextAreaElement;
+    composer.focus();
+
+    const observerCallbacks: Array<() => void> = [];
+    const watch = vi.fn();
+    const disconnect = vi.fn();
+    const toasts: string[] = [];
+    const desk = createStudyDeskController({
+      getSessionKey: () => "agent:learning:main",
+      onToast: (message) => toasts.push(message),
+      createDomObserver: (cb) => {
+        observerCallbacks.push(cb);
+        return { watch, disconnect };
+      },
+    });
+    const split = createDeskSplitController({ desk: () => desk });
+    const openSplit = vi.fn();
+    const chat = createDeskChatController({
+      kit: () => createDeskKit(),
+      desk: () => desk,
+      conversation: () => null,
+      openSplit,
+    });
+
+    try {
+      desk.reconcile();
+      expect(document.documentElement.dataset.pinkieStudyDesk).toBe("chat");
+      expect(document.documentElement.hasAttribute("data-pinkie-desk-entry")).toBe(true);
+      expect(watch).toHaveBeenCalledWith(document.body, {
+        childList: true,
+        attributes: true,
+        attributeFilter: ["class"],
+      });
+
+      const entry = document.querySelector<HTMLButtonElement>(".pinkie-desk-entry");
+      expect(entry).not.toBeNull();
+      expect(entry?.tagName).toBe("BUTTON");
+      expect(entry?.type).toBe("button");
+      expect(entry?.getAttribute("href")).toBeNull();
+      expect(entry?.textContent).toBe("学习台");
+      expect(entry?.title).toBe("学习台（开发中）");
+      expect(entry?.parentElement?.classList.contains("nav-section__items")).toBe(true);
+
+      // Collapsing the sidebar relocates the entry button into the header breadcrumb.
+      document.querySelector("aside.sidebar")?.classList.add("sidebar--collapsed");
+      for (const cb of observerCallbacks) {
+        cb();
+      }
+      const crumbEntry = document.querySelector<HTMLButtonElement>(".pinkie-desk-entry");
+      expect(crumbEntry?.classList.contains("pinkie-desk-entry--crumb")).toBe(true);
+      expect(crumbEntry?.getAttribute("href")).toBeNull();
+      expect(crumbEntry?.textContent).toBe("学习台");
+
+      const expectedToast = "这个模式还在开发中，碧琪先陪你在这里聊吧。";
+      const assertBlocked = (action: () => unknown, expectFalse = false) => {
+        toasts.length = 0;
+        const result = action();
+        if (expectFalse) {
+          expect(result).toBe(false);
+        }
+        expect(toasts).toEqual([expectedToast]);
+        expect(document.documentElement.dataset.pinkieStudyDesk).toBe("chat");
+        expect(composer.value).toBe("这段学习草稿应保留");
+      };
+
+      assertBlocked(() => crumbEntry?.click());
+      assertBlocked(() => desk.go("today"), true);
+      assertBlocked(() => desk.go("home"), true);
+      assertBlocked(() => desk.toggleChat(), true);
+      assertBlocked(() => desk.setLayout("single-chat"), true);
+      assertBlocked(() => desk.openOtherPage("notes"), true);
+      assertBlocked(() => desk.readerContext(), true);
+      assertBlocked(() =>
+        document.querySelector<HTMLButtonElement>('#pinkie-study-desk [data-go="today"]')?.click(),
+      );
+      composer.focus();
+      assertBlocked(() =>
+        document.dispatchEvent(
+          new KeyboardEvent("keydown", { code: "KeyJ", metaKey: true, bubbles: true }),
+        ),
+      );
+      expect(document.activeElement).toBe(composer);
+
+      // desk-chat openDesk must stop before opening split when desk.go() returns false.
+      openSplit.mockClear();
+      assertBlocked(() => chat.openDesk({ view: "today" }));
+      expect(openSplit).not.toHaveBeenCalled();
+
+      // Staying in ordinary learning chat never fires the in-development toast.
+      toasts.length = 0;
+      desk.go("chat");
+      expect(toasts).toEqual([]);
+
+      // Enabling preview unlocks entry and lets desk-chat open split cleanly.
+      document.documentElement.setAttribute("data-pinkie-desk-preview", "1");
+      desk.go("chat");
+      expect(document.querySelector<HTMLButtonElement>(".pinkie-desk-entry")?.title).toBe(
+        "回到学习台",
+      );
+      document.querySelector<HTMLButtonElement>(".pinkie-desk-entry")?.click();
+      expect(document.documentElement.dataset.pinkieStudyDesk).toBe("desk");
+      expect(document.querySelector(".pinkie-desk-entry")).toBeNull();
+      expect(document.documentElement.hasAttribute("data-pinkie-desk-entry")).toBe(false);
+
+      chat.openDesk({ view: "today" });
+      expect(openSplit).toHaveBeenCalledTimes(1);
+    } finally {
+      chat.destroy();
+      split.destroy();
+      desk.destroy();
+    }
+    expect(disconnect).toHaveBeenCalled();
+    expect(document.querySelector(".pinkie-desk-entry")).toBeNull();
+    expect(document.documentElement.hasAttribute("data-pinkie-desk-entry")).toBe(false);
+  });
+
+  it("routes blocked-entry toast to __laolaoToast when present, else laolao:toast event", () => {
+    document.documentElement.dataset.laolaoMode = "learning";
+    const events: string[] = [];
+    const onToastEvent = (event: Event) => {
+      events.push((event as CustomEvent<{ message?: string }>).detail?.message ?? "");
+    };
+    window.addEventListener("laolao:toast", onToastEvent);
+    const desk = createStudyDeskController({ getSessionKey: () => "agent:learning:main" });
+    try {
+      desk.reconcile();
+      expect(desk.go("today")).toBe(false);
+      expect(events).toEqual(["这个模式还在开发中，碧琪先陪你在这里聊吧。"]);
+
+      const legacy = vi.fn();
+      Reflect.set(window, "__laolaoToast", legacy);
+      try {
+        expect(desk.setLayout("single-chat")).toBe(false);
+        expect(legacy).toHaveBeenCalledExactlyOnceWith(
+          "这个模式还在开发中，碧琪先陪你在这里聊吧。",
+        );
+        expect(events).toHaveLength(1);
+      } finally {
+        Reflect.deleteProperty(window, "__laolaoToast");
+      }
+    } finally {
+      window.removeEventListener("laolao:toast", onToastEvent);
+      desk.destroy();
+    }
+  });
+
+  it("preserves newer or cleared conversation drafts when chat.send fails", async () => {
+    document.documentElement.dataset.laolaoMode = "learning";
+    document.documentElement.setAttribute("data-pinkie-desk-preview", "1");
+    let rejectSend: ((err: Error) => void) | null = null;
+    const req = vi.fn(async (method: string) => {
+      if (method === "chat.history") {
+        return { messages: [] };
+      }
+      if (method === "chat.send") {
+        return new Promise<Record<string, unknown>>((_, reject) => {
+          rejectSend = reject;
+        });
+      }
+      if (method === "pinkie.learning.desk.today") {
+        return buildMockTodayData();
+      }
+      return {};
+    });
+    const desk = createStudyDeskController({
+      gwRequest: req as unknown as DeskRequest,
+      getSessionKey: () => "agent:learning:main",
+      randomId: () => "33333333-3333-4333-8333-333333333333",
+    });
+    const conv = createDeskConversationController({
+      desk: () => desk,
+      isSplitOpen: () => true,
+    });
+    try {
+      desk.reconcile();
+      desk.go("today");
+      conv.sync();
+
+      const panel = conv.root()!;
+      const field = panel.querySelector<HTMLTextAreaElement>("textarea")!;
+      const sendBtn = panel.querySelector<HTMLButtonElement>(".pk-chat-send")!;
+      const status = panel.querySelector<HTMLElement>('[role="status"]')!;
+
+      for (const action of ["untouched", "rewrite", "clear"] as const) {
+        field.value = "先问这个";
+        field.dispatchEvent(new Event("input"));
+        const sending = conv.send(field.value).catch(() => {});
+        await vi.waitFor(() => expect(rejectSend).not.toBeNull());
+        expect(field.value).toBe("");
+
+        if (action !== "untouched") {
+          field.value = "下一题的草稿";
+          field.dispatchEvent(new Event("input"));
+        }
+        if (action === "clear") {
+          field.value = "";
+          field.dispatchEvent(new Event("input"));
+        }
+
+        const fail = rejectSend!;
+        rejectSend = null;
+        fail(new Error("fixture refusal"));
+        await sending;
+
+        expect(status.textContent).toContain("fixture refusal");
+        const expected =
+          action === "untouched" ? "先问这个" : action === "rewrite" ? "下一题的草稿" : "";
+        expect(field.value, action).toBe(expected);
+        expect(sendBtn.disabled, action).toBe(!expected);
+      }
+    } finally {
+      conv.destroy();
+      desk.destroy();
+    }
   });
 });
 

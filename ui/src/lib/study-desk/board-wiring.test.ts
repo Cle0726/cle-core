@@ -11,6 +11,8 @@ afterEach(() => {
   delete document.documentElement.dataset.laolaoMode;
   delete document.documentElement.dataset.themeMode;
   document.documentElement.removeAttribute("data-pinkie-night");
+  document.documentElement.removeAttribute("data-pinkie-desk-preview");
+  document.documentElement.removeAttribute("data-pinkie-desk-entry");
 });
 
 function makeRequest() {
@@ -48,6 +50,7 @@ function makeRequest() {
 describe("study-desk board wiring", () => {
   it("registers the board view natively and mounts it in a pane", async () => {
     document.documentElement.dataset.laolaoMode = "learning";
+    document.documentElement.setAttribute("data-pinkie-desk-preview", "1");
     const req = makeRequest();
     const desk = createStudyDeskController({
       gwRequest: req,
@@ -71,6 +74,7 @@ describe("study-desk board wiring", () => {
 
   it("lets a host re-register board without throwing and publishes no window globals", async () => {
     document.documentElement.dataset.laolaoMode = "learning";
+    document.documentElement.setAttribute("data-pinkie-desk-preview", "1");
     const before = Object.keys(window).filter((k) => k.startsWith("__"));
     const desk = createStudyDeskController({
       gwRequest: makeRequest(),

@@ -20,7 +20,6 @@ export interface ExamTermEntry {
 export interface ExamTermItemLike {
   id?: string;
   no?: number | string;
-  [key: string]: unknown;
 }
 
 export interface ExamTermSlot<T extends ExamTermItemLike = ExamTermItemLike> {

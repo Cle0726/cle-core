@@ -35,6 +35,8 @@ describe("N16 reward view wiring", () => {
       }
     }
     document.body.replaceChildren();
+    document.documentElement.removeAttribute("data-pinkie-desk-preview");
+    document.documentElement.removeAttribute("data-pinkie-desk-entry");
     vi.restoreAllMocks();
   });
 
@@ -117,6 +119,7 @@ describe("N16 reward view wiring", () => {
       }
     });
     root.dataset.laolaoMode = "learning";
+    root.setAttribute("data-pinkie-desk-preview", "1");
     localStorage.setItem(
       pagesKey,
       JSON.stringify({
@@ -199,6 +202,7 @@ describe("N16 reward view wiring", () => {
       }
     });
     root.dataset.laolaoMode = "learning";
+    root.setAttribute("data-pinkie-desk-preview", "1");
     localStorage.setItem(pagesKey, JSON.stringify({ panes }));
     return { key, pagesKey };
   }

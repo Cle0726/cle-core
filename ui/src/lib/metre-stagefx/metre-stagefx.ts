@@ -44,9 +44,28 @@ export interface MetreStageFxDOMRect {
 export interface MetreStageFx {
   turn: (rect: MetreStageFxDOMRect | null | undefined) => Promise<void>;
   lights: () => Promise<void>;
-  melody: (line: HTMLElement | null | undefined) => void;
+  melody: (line: HTMLElement | null | undefined, quick?: boolean) => void;
   lowStaff: (canvas: HTMLElement | null | undefined, on: boolean) => void;
+  finishLine: () => void;
 }
+
+export interface MetreIlluminateParams {
+  src: HTMLCanvasElement;
+  cv: HTMLCanvasElement;
+  cols: number;
+  rows: number;
+  cellCss: number;
+  cellDev: number;
+  Q: number;
+  E8: number;
+  S32: number;
+  frame: () => Promise<void>;
+  clamp: (value: number, min?: number, max?: number) => number;
+  anchor: number;
+  active: () => boolean;
+}
+
+export type MetreIlluminateFn = (params: MetreIlluminateParams) => Promise<void> | void;
 
 export interface MetreStageFxOptions {
   document?: Document;
@@ -56,9 +75,13 @@ export interface MetreStageFxOptions {
   setTimeout?: (callback: () => void, ms: number) => unknown;
   clearTimeout?: (handle: unknown) => void;
   isReducedMotion?: () => boolean;
-  /** Raw `window.devicePixelRatio`-equivalent (unclamped); `turn` clamps it to 2 itself, matching the legacy script. */
+  /** Raw `window.devicePixelRatio`-equivalent (unclamped); `turn` caps it by 2 and pixel budget. */
   devicePixelRatio?: () => number;
   random?: (index: number, salt?: number) => number;
+  /** Override for `window.Pinkie.metreInteraction.illuminate`. */
+  illuminate?: MetreIlluminateFn;
+  /** Optional abort signal to remove the `settle()` listeners registered on `window`/`document`. */
+  signal?: AbortSignal;
 }
 
 // ---------------------------------------------------------------------------
@@ -155,6 +178,9 @@ export function turnPalette(dark: boolean): TurnPalette {
 }
 
 export const TURN_DURATION_MS = 580;
+export const TURN_REAL_DURATION_MS = 320;
+export const TURN_RAPID_WINDOW_MS = 360;
+export const TURN_MAX_PIXELS = 2_200_000;
 export const TURN_STAVE_GAP_PX = 8;
 export const TURN_STAVE_ROW_STEP_PX = 112;
 export const TURN_STAVE_TOP_PX = 40;
@@ -315,9 +341,10 @@ function paintTurnFrame(
     ctx.fillStyle = shadow;
     ctx.fillRect(edgeX, 0, shadowWidth, height);
 
-    for (let i = 0; i < TURN_STRIP_COUNT; i += 1) {
-      const a0 = i / TURN_STRIP_COUNT;
-      const a1 = (i + 1) / TURN_STRIP_COUNT;
+    const strips = Math.min(TURN_STRIP_COUNT, Math.ceil(width / 32));
+    for (let i = 0; i < strips; i += 1) {
+      const a0 = i / strips;
+      const a1 = (i + 1) / strips;
       const x0 = width * a0 * cosAngle;
       const x1 = width * a1 * cosAngle;
       const grow = 1 + 0.24 * a1 * sinAngle;
@@ -537,7 +564,8 @@ export function lightFactor(params: LightFactorParams): number {
 // ---------------------------------------------------------------------------
 
 export const MELODY_PUNCTUATION = /[，。、！？；：,.!?…—]/;
-export const MELODY_PITCH_STEP_PX = 6;
+export const MELODY_PITCH_STEP_PX = 5;
+export const MELODY_QUICK_PITCH_STEP_PX = 2;
 
 export interface MelodyCharLike {
   text: string;
@@ -587,15 +615,24 @@ export interface MelodyWordTiming {
   settle: number;
 }
 
+/** Scales a melody phrase's duration so normal lines fit within ~1120ms and quick swaps within ~420ms. */
+export function melodySpeed(wordCount: number, quick = false): number {
+  const step = Math.min(THIRTYSECOND_MS, 640 / Math.max(1, wordCount));
+  const fallStart = wordCount * 30 + 180;
+  return Math.min(1, (quick ? 420 : 1120) / (fallStart + wordCount * step + 280));
+}
+
 /** When word `index` (of `wordCount`) appears, falls, lands, and settles, and how far "up" it rests beforehand — all derived from the same per-line beat so the words read as one phrase. */
 export function melodyWordTiming(
   index: number,
   wordCount: number,
   random: (index: number, salt?: number) => number,
+  quick = false,
 ): MelodyWordTiming {
-  const step = Math.min(THIRTYSECOND_MS, 900 / Math.max(1, wordCount));
-  const fallStart = wordCount * 30 + 280;
-  const y = -(Math.round(random(index, 13) * 4) + 1) * MELODY_PITCH_STEP_PX;
+  const step = Math.min(THIRTYSECOND_MS, 640 / Math.max(1, wordCount));
+  const fallStart = wordCount * 30 + 180;
+  const pitchStep = quick ? MELODY_QUICK_PITCH_STEP_PX : MELODY_PITCH_STEP_PX;
+  const y = -(Math.round(random(index, 13) * 4) + 1) * pitchStep;
   const appear = index * 30;
   const fall = fallStart + index * step;
   const land = fall + 190;
@@ -622,9 +659,62 @@ export function createMetreStageFx(options: MetreStageFxOptions = {}): MetreStag
   const rawDevicePixelRatio = options.devicePixelRatio ?? (() => win.devicePixelRatio || 1);
   const random = options.random ?? seededRandom;
 
-  let turningInFlight = false;
-  let lightingInFlight = false;
-  const melodyTimers = new WeakMap<HTMLElement, unknown>();
+  // 三个舞台各只有一个拥有者；中断当帧就还原真内容，旧 rAF 不会清掉新实例。
+  let stopTurn: (() => void) | null = null;
+  let stopLights: (() => void) | null = null;
+  let stopMelody: (() => void) | null = null;
+  let lastTurn = -Infinity;
+
+  function settle(): void {
+    stopTurn?.();
+    stopLights?.();
+    stopMelody?.();
+  }
+
+  const listenerOpts = options.signal ? { signal: options.signal } : undefined;
+  if (typeof win?.addEventListener === "function") {
+    win.addEventListener("laolao:modechange", settle, listenerOpts);
+    win.addEventListener("pinkie:metre-board-open", settle, listenerOpts);
+    win.addEventListener("pinkie:metre-board-closed", settle, listenerOpts);
+    win.addEventListener(
+      "pinkie:motion-change",
+      () => {
+        if (reducedMotion()) {
+          settle();
+        }
+      },
+      listenerOpts,
+    );
+    win.addEventListener(
+      "resize",
+      (event) => {
+        if (event.isTrusted) {
+          settle();
+        }
+      },
+      listenerOpts,
+    );
+  }
+  if (typeof doc?.addEventListener === "function") {
+    doc.addEventListener(
+      "visibilitychange",
+      () => {
+        if (doc.hidden) {
+          settle();
+        }
+      },
+      listenerOpts,
+    );
+    for (const eventName of ["pointerdown", "keydown", "wheel"] as const) {
+      doc.addEventListener(
+        eventName,
+        () => {
+          stopTurn?.();
+        },
+        { capture: true, passive: true, ...(options.signal ? { signal: options.signal } : {}) },
+      );
+    }
+  }
 
   function frame(): Promise<void> {
     return new Promise((resolve) => {
@@ -637,24 +727,45 @@ export function createMetreStageFx(options: MetreStageFxOptions = {}): MetreStag
   }
 
   async function turn(rect: MetreStageFxDOMRect | null | undefined): Promise<void> {
+    const wasTurning = Boolean(stopTurn);
+    settle();
     if (
       !isMetreMode(doc) ||
       reducedMotion() ||
-      turningInFlight ||
+      doc.hidden ||
       !rect ||
       rect.width < 80 ||
-      rect.height < 80 ||
+      rect.height < 90 ||
       doc.querySelector(".pk-metre-transition")
     ) {
       return;
     }
-    turningInFlight = true;
+    // 连续浏览只展示最终会话，不重叠翻页、不让上一张纸盖着下一页。
+    const tNow = now();
+    const rapid = wasTurning || tNow - lastTurn < TURN_RAPID_WINDOW_MS;
+    lastTurn = tNow;
+    if (rapid) {
+      return;
+    }
     const canvas = doc.createElement("canvas");
+    // 被下一次选择打断时，旧循环的 finally 也会执行。
+    // 先核对所有者，避免删除后来会话的画布。
+    const stop = (stopTurn = () => {
+      if (stopTurn !== stop) {
+        return;
+      }
+      stopTurn = null;
+      canvas.remove();
+    });
     try {
       const palette = turnPalette(isDarkTheme(doc));
       const width = Math.round(rect.width);
       const height = Math.round(rect.height);
-      const pixelRatio = Math.min(2, rawDevicePixelRatio());
+      const pixelRatio = Math.min(
+        2,
+        rawDevicePixelRatio(),
+        Math.sqrt(TURN_MAX_PIXELS / (width * height)),
+      );
       canvas.className = "pk-metre-turn";
       canvas.setAttribute("aria-hidden", "true");
       Object.assign(canvas.style, {
@@ -672,6 +783,7 @@ export function createMetreStageFx(options: MetreStageFxOptions = {}): MetreStag
       if (!ctx) {
         return;
       }
+      ctx.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
       doc.body.append(canvas);
 
       const rows = buildStaveRows(height);
@@ -685,10 +797,14 @@ export function createMetreStageFx(options: MetreStageFxOptions = {}): MetreStag
         paintTurnSheet(sheetCtx, palette, width, height, pixelRatio, rows, endColumnX);
       }
 
-      ctx.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
       const start = now();
       let elapsed = 0;
-      while ((elapsed = now() - start) < TURN_DURATION_MS) {
+      const isTurnActive = (): boolean => stopTurn === stop && isMetreMode(doc) && !reducedMotion();
+      // 保留翻页和指挥棒的相对节拍，实际总时长 320ms。
+      while (
+        isTurnActive() &&
+        (elapsed = ((now() - start) * TURN_DURATION_MS) / TURN_REAL_DURATION_MS) < TURN_DURATION_MS
+      ) {
         paintTurnFrame(ctx, palette, turnFrame(elapsed, width), {
           width,
           height,
@@ -700,15 +816,75 @@ export function createMetreStageFx(options: MetreStageFxOptions = {}): MetreStag
         await frame();
       }
     } finally {
-      canvas.remove();
-      turningInFlight = false;
+      stop();
+    }
+  }
+
+  async function defaultIlluminate(params: MetreIlluminateParams): Promise<void> {
+    const { src, cv, cols, rows, cellCss, cellDev, active } = params;
+    const ctx = cv.getContext("2d", { willReadFrequently: true });
+    const low = doc.createElement("canvas");
+    low.width = cols;
+    low.height = rows;
+    const lowCtx = low.getContext("2d", { willReadFrequently: true });
+    if (!ctx || !lowCtx || !cols || !rows) {
+      return;
+    }
+    lowCtx.imageSmoothingEnabled = false;
+    const computed = win.getComputedStyle(doc.documentElement);
+    const [br, bgc, bb] = parseRgbTriplet(computed.backgroundColor) ?? [247, 246, 243];
+    const bandCss =
+      Number.parseFloat(computed.getPropertyValue("--metre-band")) || rows * cellCss * 0.4;
+    const bandRows = Math.round(bandCss / cellCss);
+    const floorY = rows - bandRows + Math.round(bandRows * 0.4);
+    const centerX = cols / 2;
+    const podiumX = Number.isFinite(params.anchor) ? params.anchor : centerX;
+    const { lamps } = buildLightsLayout({ cols, rows, floorY, podiumX });
+    const { zone, wallAt, near, dist } = classifyLightsPixels(cols, rows, floorY, lamps);
+    const pixelCount = cols * rows;
+    src.style.opacity = "0";
+    const start = now();
+    let elapsed = 0;
+    let prev = -Infinity;
+    while (active() && src.isConnected && (elapsed = now() - start) < LIGHTS_DURATION_MS) {
+      // 像素灯只需 30fps，不能在高刷屏每帧都回读整张底图。
+      if (elapsed - prev < 32) {
+        await frame();
+        continue;
+      }
+      prev = elapsed;
+      lowCtx.clearRect(0, 0, cols, rows);
+      lowCtx.drawImage(src, 0, 0, cols * cellDev, rows * cellDev, 0, 0, cols, rows);
+      const image = lowCtx.getImageData(0, 0, cols, rows);
+      const data = image.data;
+      for (let p = 0, i = 0; p < pixelCount; p += 1, i += 4) {
+        if (!data[i + 3]) {
+          continue;
+        }
+        const f = lightFactor({
+          inZone: zone[p] === 1,
+          elapsedMs: elapsed,
+          wallAt: wallAt[p],
+          lampAt: lamps[near[p]]?.at ?? 0,
+          poolDist: dist[p],
+        });
+        if (f === 1) {
+          continue;
+        }
+        data[i] = mixChannel(data[i], br, f);
+        data[i + 1] = mixChannel(data[i + 1], bgc, f);
+        data[i + 2] = mixChannel(data[i + 2], bb, f);
+      }
+      ctx.putImageData(image, 0, 0);
+      await frame();
     }
   }
 
   async function lights(): Promise<void> {
     const src = doc.querySelector<HTMLCanvasElement>("canvas.pk-metre-backdrop");
     if (
-      lightingInFlight ||
+      stopLights ||
+      doc.hidden ||
       !isMetreMode(doc) ||
       reducedMotion() ||
       !src ||
@@ -717,7 +893,6 @@ export function createMetreStageFx(options: MetreStageFxOptions = {}): MetreStag
     ) {
       return;
     }
-    lightingInFlight = true;
     const ratio = rawDevicePixelRatio();
     const cellDev = Math.max(2, Math.round(2 * ratio));
     const cellCss = cellDev / ratio;
@@ -739,68 +914,54 @@ export function createMetreStageFx(options: MetreStageFxOptions = {}): MetreStag
       pointerEvents: "none",
       imageRendering: "pixelated",
     });
-    src.after(cv);
-    const ctx = cv.getContext("2d", { willReadFrequently: true });
-    const low = doc.createElement("canvas");
-    low.width = cols;
-    low.height = rows;
-    const lowCtx = low.getContext("2d", { willReadFrequently: true });
-    if (!ctx || !lowCtx) {
-      lightingInFlight = false;
-      return;
-    }
-    lowCtx.imageSmoothingEnabled = false;
-    const computed = win.getComputedStyle(doc.documentElement);
-    const [br, bgc, bb] = parseRgbTriplet(computed.backgroundColor) ?? [247, 246, 243];
-    const bandCss =
-      Number.parseFloat(computed.getPropertyValue("--metre-band")) || rows * cellCss * 0.4;
-    const bandRows = Math.round(bandCss / cellCss);
-    const floorY = rows - bandRows + Math.round(bandRows * 0.4);
-    const centerX = cols / 2;
-    const podXAttr = Number.parseFloat(src.dataset.podX ?? "");
-    const podiumX = Number.isFinite(podXAttr) ? podXAttr : centerX;
-    const { lamps } = buildLightsLayout({ cols, rows, floorY, podiumX });
-    const { zone, wallAt, near, dist } = classifyLightsPixels(cols, rows, floorY, lamps);
-    const pixelCount = cols * rows;
-    src.style.opacity = "0";
-    const start = now();
-    try {
-      let elapsed = 0;
-      while ((elapsed = now() - start) < LIGHTS_DURATION_MS && isMetreMode(doc)) {
-        lowCtx.clearRect(0, 0, cols, rows);
-        lowCtx.drawImage(src, 0, 0, cols * cellDev, rows * cellDev, 0, 0, cols, rows);
-        const image = lowCtx.getImageData(0, 0, cols, rows);
-        const data = image.data;
-        for (let p = 0, i = 0; p < pixelCount; p += 1, i += 4) {
-          if (!data[i + 3]) {
-            continue;
-          }
-          const f = lightFactor({
-            inZone: zone[p] === 1,
-            elapsedMs: elapsed,
-            wallAt: wallAt[p],
-            lampAt: lamps[near[p]]?.at ?? 0,
-            poolDist: dist[p],
-          });
-          if (f === 1) {
-            continue;
-          }
-          data[i] = mixChannel(data[i], br, f);
-          data[i + 1] = mixChannel(data[i + 1], bgc, f);
-          data[i + 2] = mixChannel(data[i + 2], bb, f);
-        }
-        ctx.putImageData(image, 0, 0);
-        await frame();
+    const prior = src.style.opacity;
+    const stop = (stopLights = () => {
+      if (stopLights !== stop) {
+        return;
       }
-    } finally {
-      src.style.opacity = "";
+      stopLights = null;
+      src.style.opacity = prior;
       cv.remove();
-      lightingInFlight = false;
+    });
+    try {
+      src.after(cv);
+      const windowIlluminate = (
+        win as unknown as {
+          Pinkie?: { metreInteraction?: { illuminate?: MetreIlluminateFn } };
+        }
+      )?.Pinkie?.metreInteraction?.illuminate;
+      const illuminate =
+        options.illuminate ??
+        (typeof windowIlluminate === "function" ? windowIlluminate : defaultIlluminate);
+      await illuminate({
+        src,
+        cv,
+        cols,
+        rows,
+        cellCss,
+        cellDev,
+        Q: QUARTER_MS,
+        E8: EIGHTH_MS,
+        S32: THIRTYSECOND_MS,
+        frame,
+        clamp,
+        anchor: Number.parseFloat(src.dataset.podX ?? ""),
+        active: () => stopLights === stop && isMetreMode(doc) && !reducedMotion(),
+      });
+    } finally {
+      stop();
     }
   }
 
-  function melody(line: HTMLElement | null | undefined): void {
-    if (!line || reducedMotion() || !isMetreMode(doc)) {
+  function melody(line: HTMLElement | null | undefined, quick = false): void {
+    stopMelody?.();
+    if (
+      !line?.isConnected ||
+      doc.hidden ||
+      reducedMotion() ||
+      !isMetreMode(doc) ||
+      typeof line.animate !== "function"
+    ) {
       return;
     }
     const charElements = Array.from(line.querySelectorAll<HTMLElement>(".pk-metre-ch"));
@@ -819,11 +980,6 @@ export function createMetreStageFx(options: MetreStageFxOptions = {}): MetreStag
     }));
     const words = groupMelodyChars(chars);
 
-    doc.querySelectorAll(".pk-metre-fly").forEach((node) => node.remove());
-    const pendingTimer = melodyTimers.get(line);
-    if (pendingTimer !== undefined) {
-      clearTimer(pendingTimer);
-    }
     const layer = doc.createElement("div");
     layer.className = "pk-metre-fly";
     layer.setAttribute("aria-hidden", "true");
@@ -831,17 +987,46 @@ export function createMetreStageFx(options: MetreStageFxOptions = {}): MetreStag
     (doc.querySelector("openclaw-app") ?? doc.body).append(layer);
     line.classList.add("is-sung");
     line.style.visibility = "hidden";
+    let timer: unknown = null;
+    const stop = (stopMelody = () => {
+      if (stopMelody !== stop) {
+        return;
+      }
+      stopMelody = null;
+      if (timer !== null) {
+        clearTimer(timer);
+        timer = null;
+      }
+      line.style.visibility = "";
+      layer.remove();
+    });
+    // 集中读完每个字的位置再写入，避免每个字交替触发布局。
+    const metrics = new Map(
+      charElements.map((ch) => {
+        const cs = win.getComputedStyle(ch);
+        return [
+          ch,
+          {
+            rect: ch.getBoundingClientRect(),
+            font: cs.font,
+            color: cs.color,
+            letterSpacing: cs.letterSpacing,
+          },
+        ];
+      }),
+    );
+    const speed = melodySpeed(words.length, quick);
     let total = 0;
     words.forEach((word, i) => {
-      const timing = melodyWordTiming(i, words.length, random);
+      const timing = melodyWordTiming(i, words.length, random, quick);
       total = Math.max(total, timing.settle);
       const transform = `translateY(${timing.y}px)`;
       word.forEach((ch) => {
-        const rect = ch.element.getBoundingClientRect();
-        const style = win.getComputedStyle(ch.element);
-        if (!rect.width) {
+        const measured = metrics.get(ch.element);
+        if (!measured || !measured.rect.width) {
           return;
         }
+        const { rect } = measured;
         const clone = doc.createElement("span");
         clone.textContent = ch.text;
         Object.assign(clone.style, {
@@ -851,9 +1036,9 @@ export function createMetreStageFx(options: MetreStageFxOptions = {}): MetreStag
           width: `${rect.width}px`,
           height: `${rect.height}px`,
           lineHeight: `${rect.height}px`,
-          font: style.font,
-          color: style.color,
-          letterSpacing: style.letterSpacing,
+          font: measured.font,
+          color: measured.color,
+          letterSpacing: measured.letterSpacing,
           whiteSpace: "pre",
         });
         layer.append(clone);
@@ -876,16 +1061,12 @@ export function createMetreStageFx(options: MetreStageFxOptions = {}): MetreStag
             },
             { offset: 1, opacity: 1, transform: "none" },
           ],
-          { duration: timing.settle, fill: "both" },
+          { duration: timing.settle * speed, fill: "both" },
         );
       });
     });
     line.style.setProperty("--metre-reveal", `${Math.round(total)}ms`);
-    const timerHandle = setTimer(() => {
-      line.style.visibility = "";
-      layer.remove();
-    }, total + 30);
-    melodyTimers.set(line, timerHandle);
+    timer = setTimer(stop, total * speed + 24);
   }
 
   function lowStaff(canvas: HTMLElement | null | undefined, on: boolean): void {
@@ -905,5 +1086,13 @@ export function createMetreStageFx(options: MetreStageFxOptions = {}): MetreStag
     staff.style.width = canvas.style.width;
   }
 
-  return { turn, lights, melody, lowStaff };
+  return {
+    turn,
+    lights,
+    melody,
+    lowStaff,
+    finishLine: () => {
+      stopMelody?.();
+    },
+  };
 }

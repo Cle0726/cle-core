@@ -301,7 +301,7 @@ describe("createCronPanel", () => {
     container.remove();
   });
 
-  it("mount 后父节点含面板根节点，class 带 pinkie-user-settings__ 前缀", async () => {
+  it("mount 后父节点含面板根节点，class 带 pinkie-user-settings__ 前缀，并渲染 alarm SVG 图标", async () => {
     const { deps } = makeDeps();
     createCronPanel(deps).mount(container);
     await flush();
@@ -309,6 +309,36 @@ describe("createCronPanel", () => {
     expect(box).not.toBeNull();
     expect(box!.className).toContain("pinkie-user-settings__card");
     expect(box!.className).toContain("pk-cap");
+    const icon = box!.querySelector(".pinkie-user-settings__icon");
+    expect(icon?.textContent).toBe("");
+    const svg = icon?.querySelector("svg.pinkie-page-mark");
+    expect(svg?.getAttribute("viewBox")).toBe("0 0 24 24");
+    expect(svg?.querySelector("path")?.getAttribute("d")).toBe(
+      "M4 13a8 8 0 1 0 16 0 8 8 0 1 0-16 0ZM12 9v4l3 2M3 6l4-3m10 0 4 3",
+    );
+  });
+
+  it("存在 Pinkie.pageTools.putIcon 时优先委托绘制 alarm 图标", async () => {
+    const win = window as unknown as Record<string, unknown>;
+    const prevPinkie = win.Pinkie;
+    const putIcon = vi.fn((host: Element, name: string) => {
+      host.setAttribute("data-icon-name", name);
+    });
+    win.Pinkie = { pageTools: { putIcon } };
+    try {
+      const { deps } = makeDeps();
+      createCronPanel(deps).mount(container);
+      await flush();
+      const icon = container.querySelector("#pinkie-schedules .pinkie-user-settings__icon");
+      expect(putIcon).toHaveBeenCalledWith(icon, "alarm");
+      expect(icon?.getAttribute("data-icon-name")).toBe("alarm");
+    } finally {
+      if (prevPinkie === undefined) {
+        delete win.Pinkie;
+      } else {
+        win.Pinkie = prevPinkie;
+      }
+    }
   });
 
   it("mount 时按 load() 实现并发调用 cron.list / cron.status / pinkie.cron.targets", async () => {

@@ -20,6 +20,7 @@
 import {
   createComposerBangController,
   parseBang,
+  type BangDraftOwner,
   type BangSendRequest,
   type ComposerBangController,
 } from "../../lib/composer-extensions/bang.ts";
@@ -28,6 +29,8 @@ const S = "pinkie-user-settings__";
 const B = "laolao-composer-bang";
 const COMBO = ".agent-chat__composer-combobox";
 const INPUT = `${COMBO} textarea`;
+const SVG_NS = "http://www.w3.org/2000/svg";
+const TERMINAL_ICON_PATH = "M4 5h16q2 0 2 2v10q0 2-2 2H4q-2 0-2-2V7q0-2 2-2Zm3 4 3 3-3 3m6 0h4";
 // Legacy globals this boot only reads (never adds): the sidebar injection's RPC + toast.
 const LEGACY_SIDEBAR = "__laolaoSidebar";
 const LEGACY_TOAST = "__laolaoToast";
@@ -120,6 +123,11 @@ export function startComposerBang(target: ComposerBangTarget): ComposerBangBoot 
     return node;
   };
 
+  type ChatPaneLike = HTMLElement & {
+    state?: { sessionKey?: unknown; chatMessage?: unknown; requestUpdate?: () => void };
+    requestUpdate?: () => void;
+  };
+
   let tagInput: HTMLTextAreaElement | null = null;
   const setCommandTag = (on: boolean): void => {
     const input = tagInput ?? doc.querySelector<HTMLTextAreaElement>(INPUT);
@@ -136,9 +144,9 @@ export function startComposerBang(target: ComposerBangTarget): ComposerBangBoot 
     }
     combo.classList.toggle(`${B}--on`, on);
   };
-  const setHint = (text: string): void => {
-    const combo = doc.querySelector(COMBO);
-    let node = combo?.querySelector(`.${B}__hint`);
+  const setHintFor = (text: string, input: HTMLTextAreaElement | null): void => {
+    const combo = input?.closest(COMBO) ?? null;
+    let node = combo?.querySelector(`.${B}__hint`) ?? null;
     if (!text) {
       node?.remove();
       return;
@@ -154,6 +162,9 @@ export function startComposerBang(target: ComposerBangTarget): ComposerBangBoot 
     }
     node.textContent = text;
   };
+  const setHint = (text: string): void => {
+    setHintFor(text, tagInput ?? doc.querySelector<HTMLTextAreaElement>(INPUT));
+  };
   const repaint = (input: HTMLTextAreaElement | null, trusted: boolean): void => {
     if (!input) {
       return;
@@ -165,17 +176,40 @@ export function startComposerBang(target: ComposerBangTarget): ComposerBangBoot 
       tagInput = null;
     }
   };
-  // The native send clears the input first; a command that didn't run goes back in.
-  const restoreComposerText = (text: string): void => {
-    const input = doc.querySelector<HTMLTextAreaElement>(INPUT);
-    if (!input) {
+  const sessionFromLocation = (): string | null => {
+    const href =
+      (target.location as { href?: string } | undefined)?.href ??
+      doc.defaultView?.location?.href ??
+      (typeof location !== "undefined" ? location.href : undefined);
+    if (!href) {
+      return null;
+    }
+    try {
+      return new URL(href).searchParams.get("session");
+    } catch {
+      return null;
+    }
+  };
+  const paneOf = (input: HTMLTextAreaElement | null): ChatPaneLike | null =>
+    (input?.closest("openclaw-chat-pane") as ChatPaneLike | null) ?? null;
+  const sessionOf = (input: HTMLTextAreaElement | null): string | null => {
+    const paneKey = paneOf(input)?.state?.sessionKey;
+    if (typeof paneKey === "string") {
+      return paneKey;
+    }
+    return sessionFromLocation();
+  };
+  // The native send clears the input first; a command that didn't run goes back in
+  // only when the originating draft is still empty / unchanged.
+  const restoreInputText = (input: HTMLTextAreaElement, text: string): void => {
+    const pane = paneOf(input);
+    const stateDraft = pane?.state?.chatMessage;
+    if (
+      (input.value && input.value !== text) ||
+      (typeof stateDraft === "string" && stateDraft && stateDraft !== text)
+    ) {
       return;
     }
-    const pane = (input.closest("openclaw-chat-pane") ??
-      doc.querySelector("openclaw-chat-pane")) as {
-      state?: { chatMessage?: unknown; requestUpdate?: () => void };
-      requestUpdate?: () => void;
-    } | null;
     if (pane?.state && typeof pane.state.chatMessage === "string") {
       pane.state.chatMessage = text;
       pane.state.requestUpdate?.();
@@ -187,11 +221,42 @@ export function startComposerBang(target: ComposerBangTarget): ComposerBangBoot 
     }
     repaint(input, false);
   };
+  const restoreComposerText = (text: string): void => {
+    const input = doc.querySelector<HTMLTextAreaElement>(INPUT);
+    if (input) {
+      restoreInputText(input, text);
+    }
+  };
+  const captureDraftOwner = (sessionKey: string): BangDraftOwner | null => {
+    const inputs = [...doc.querySelectorAll<HTMLTextAreaElement>(INPUT)];
+    const owners = inputs.filter((input) => sessionOf(input) === sessionKey);
+    const active = doc.activeElement;
+    const owner = owners.includes(active as HTMLTextAreaElement)
+      ? (active as HTMLTextAreaElement)
+      : owners.length === 1
+        ? owners[0]
+        : inputs.length === 1 && !sessionOf(inputs[0])
+          ? inputs[0]
+          : null;
+    if (!owner) {
+      return null;
+    }
+    const stillOwns = (): boolean =>
+      owner.isConnected && (sessionOf(owner) || sessionKey) === sessionKey;
+    return {
+      stillOwns,
+      setHint: (message: string) => setHintFor(message, owner),
+      restoreComposerText: (text: string) => restoreInputText(owner, text),
+      paintTag: () => repaint(owner, false),
+    };
+  };
   const confirmRun = (command: string, cwd: string): Promise<boolean> =>
     new Promise((resolve) => {
       const mask = el("div", `laolao-modal-mask pinkie-tools-mask pinkie-art-confirm ${B}__mask`);
       const box = el("div", `laolao-modal pinkie-tools-modal ${B}__dialog`);
+      const opener = doc.activeElement;
       box.setAttribute("role", "alertdialog");
+      box.setAttribute("aria-modal", "true");
       box.setAttribute("aria-label", "跑这条命令？");
       box.append(
         el("h3", "laolao-modal__title", "跑这条命令？"),
@@ -203,20 +268,27 @@ export function startComposerBang(target: ComposerBangTarget): ComposerBangBoot 
           event.preventDefault();
           event.stopPropagation();
           done(false);
+        } else if (event.key === "Tab") {
+          event.preventDefault();
+          event.stopPropagation();
+          (doc.activeElement === cancel ? run : cancel).focus({ preventScroll: true });
         }
       };
       const done = (result: boolean) => {
         mask.remove();
         doc.removeEventListener("keydown", onKey, true);
+        if (opener instanceof HTMLElement && opener.isConnected) {
+          opener.focus({ preventScroll: true });
+        }
         resolve(result);
       };
       doc.addEventListener("keydown", onKey, true);
       const cancel = button("算了", "laolao-modal__button", () => done(false));
       const buttons = el("div", "laolao-modal__buttons");
-      buttons.append(
-        cancel,
-        button("跑", "laolao-modal__button laolao-modal__button--primary", () => done(true)),
+      const run = button("跑", "laolao-modal__button laolao-modal__button--primary", () =>
+        done(true),
       );
+      buttons.append(cancel, run);
       box.append(buttons);
       mask.append(box);
       doc.body.append(mask);
@@ -230,6 +302,7 @@ export function startComposerBang(target: ComposerBangTarget): ComposerBangBoot 
     setCommandTag,
     restoreComposerText,
     confirmRun,
+    captureDraftOwner,
   });
 
   const bridge: ComposerBangBridge = Object.freeze({
@@ -238,11 +311,7 @@ export function startComposerBang(target: ComposerBangTarget): ComposerBangBoot 
       if (!params || typeof params !== "object") {
         return false;
       }
-      const result = await controller.intercept(sessionKey, req as BangSendRequest, reply);
-      if (result === true) {
-        repaint(doc.querySelector<HTMLTextAreaElement>(INPUT), false);
-      }
-      return result;
+      return controller.intercept(sessionKey, req as BangSendRequest, reply);
     },
     parseBang,
     isEnabled: () => controller.isEnabled(),
@@ -255,7 +324,22 @@ export function startComposerBang(target: ComposerBangTarget): ComposerBangBoot 
     }
     const card = el("section", `${S}card pk-shell-card`);
     const head = el("header", `${S}card-header`);
-    const icon = el("span", `${S}icon`, "$");
+    const icon = el("span", `${S}icon`);
+    const putIcon = (
+      pinkie.pageTools as { putIcon?: (host: Element, name: string) => void } | undefined
+    )?.putIcon;
+    if (typeof putIcon === "function") {
+      putIcon(icon, "terminal");
+    } else {
+      const svg = doc.createElementNS(SVG_NS, "svg");
+      const path = doc.createElementNS(SVG_NS, "path");
+      svg.setAttribute("viewBox", "0 0 24 24");
+      svg.setAttribute("class", "pinkie-page-mark");
+      svg.setAttribute("aria-hidden", "true");
+      path.setAttribute("d", TERMINAL_ICON_PATH);
+      svg.append(path);
+      icon.append(svg);
+    }
     icon.setAttribute("aria-hidden", "true");
     head.append(icon, el("h3", `${S}card-title`, TITLE));
     const row = el("div", `${S}row`);

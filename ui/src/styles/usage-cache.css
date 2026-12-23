@@ -26,13 +26,29 @@ html[data-pinkie-night] .pk-cache {
   --cache-line: var(--n-line, rgba(255, 255, 255, 0.08));
   --cache-miss: var(--n-line-strong, rgba(255, 255, 255, 0.14));
 }
+/* The Pinkie shell uses opaque cache bars in both palettes. Keep the
+ * standalone Control UI theme tokens above for pages outside the shell. */
+html[data-laolao-mode] .pk-cache {
+  --cache-bg: #fff8fb;
+  --cache-text: #351724;
+  --cache-muted: #62384b;
+  --cache-line: var(--cache-muted);
+  --cache-hit: #a12c60;
+  --cache-miss: #565d69;
+}
+html[data-laolao-mode]:is([data-pinkie-night], [data-theme-mode="dark"]) .pk-cache {
+  --cache-bg: #281720;
+  --cache-text: #fff1f6;
+  --cache-muted: #edcedb;
+  --cache-hit: #ff8ebd;
+  --cache-miss: #aeb9cd;
+}
 html[data-laolao-mode="metre"] .pk-cache {
   --cache-bg: #f7f6f3;
   --cache-text: #1b1a18;
   --cache-muted: #49463f;
-  --cache-line: color-mix(in srgb, var(--cache-text) 14%, transparent);
   --cache-hit: #304caf;
-  --cache-miss: color-mix(in srgb, var(--cache-text) 10%, transparent);
+  --cache-miss: #62605c;
   border-radius: 4px;
   font-family: var(--metre-sans, sans-serif);
 }
@@ -40,10 +56,9 @@ html[data-laolao-mode="metre"][data-theme-mode="dark"] .pk-cache,
 html[data-laolao-mode="metre"][data-pinkie-night] .pk-cache {
   --cache-bg: #232321;
   --cache-text: #f5f3ed;
-  --cache-muted: #a7a39a;
-  --cache-line: color-mix(in srgb, var(--cache-text) 10%, transparent);
+  --cache-muted: #d1cec6;
   --cache-hit: #a7b5ff;
-  --cache-miss: color-mix(in srgb, var(--cache-text) 12%, transparent);
+  --cache-miss: #a7a39a;
 }
 .pk-cache__title,
 .pk-cache__heading {

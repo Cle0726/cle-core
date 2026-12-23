@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { restoreHistoryAfterEach } from "../../test-helpers/restore-history.ts";
 import {
   installMetreEngine,
   isLegacyMetreEngineInstalled,
@@ -79,6 +80,8 @@ function composer() {
     '<div class="chat-main"><div class="agent-chat__input"><div class="agent-chat__composer-controls"><span class="pinkie-baton"></span></div></div></div>';
   return document.querySelector(".agent-chat__composer-controls") as HTMLElement;
 }
+
+restoreHistoryAfterEach();
 
 beforeEach(() => {
   document.documentElement.setAttribute("data-laolao-mode", "metre");

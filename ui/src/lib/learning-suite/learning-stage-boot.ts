@@ -26,6 +26,7 @@
  * `notes` object is not a takeover (`legacyOwns`).
  * Page styles live in `styles/learning-stage.css` (imported from styles.css).
  */
+import { nativeGameHost } from "../study-desk/game-host.ts";
 import { createLearningStage, type LearningNotesApi, type StageRemote } from "./stage-view.ts";
 
 type AnyRecord = Record<string, unknown>;
@@ -140,13 +141,47 @@ export function installLearningStage(
           >)
         : null;
     },
-    studyDesk: () => legacy("studyDesk") as never,
-    deskReward: () => legacy("reward") as never,
-    studyConversation: () => legacy("conversation") as never,
-    deskChat: () => legacy("deskChat") as never,
+    studyDesk: () => {
+      const desk = nativeGameHost(target);
+      if (!desk) {
+        return legacy("studyDesk") as never;
+      }
+      return {
+        go: desk.go,
+        sticker: desk.sticker,
+        icon: (name, opts) =>
+          desk.icon(name, typeof opts === "object" && opts ? { ...opts } : undefined) || null,
+      };
+    },
+    deskReward: () => {
+      const reward = nativeGameHost(target)?.services?.reward;
+      if (!reward) return legacy("reward") as never;
+      return {
+        sound(kind) {
+          if (kind === "right" || kind === "wrong") reward.sound(kind);
+        },
+        sticker(host, kind) {
+          if (host instanceof HTMLElement) void reward.sticker(host, kind);
+        },
+      };
+    },
+    studyConversation: () =>
+      nativeGameHost(target)?.services?.conversation ?? (legacy("conversation") as never),
+    deskChat: () => nativeGameHost(target)?.services?.chat ?? (legacy("deskChat") as never),
     library: () => (asObject(asObject(native("learning"))?.library) || legacy("library")) as never,
     inline: () => (asObject(asObject(native("learning"))?.inline) || legacy("inline")) as never,
-    selectionActions: () => (native("selectionActions") || legacy("selection")) as never,
+    selectionActions: () => {
+      // The native registry remains published but ignores registrations if the
+      // product toolbar was installed first.
+      const registry = native("selectionActions");
+      if (
+        !registry ||
+        (typeof registry.isLegacyActive === "function" && registry.isLegacyActive())
+      ) {
+        return legacy("selection") as never;
+      }
+      return registry as never;
+    },
   });
 
   const notes: LearningNotesApi = Object.freeze({ ...controller.notes });

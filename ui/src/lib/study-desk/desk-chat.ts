@@ -252,7 +252,9 @@ export function createDeskChatController(options: DeskChatControllerOptions): De
     if (!d) {
       return;
     }
-    d.go(open.view || "today", open.params);
+    if (d.go(open.view || "today", open.params) === false) {
+      return;
+    }
     options.openSplit?.();
   }
 

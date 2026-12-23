@@ -535,7 +535,7 @@
 }
 #pinkie-study-desk .pke-paper {
   overflow: auto;
-  padding: 30px max(28px, calc((100% - 820px) / 2)) 60px;
+  padding: 30px max(28px, calc((100% - 980px) / 2)) 60px;
   scroll-behavior: smooth;
 }
 #pinkie-study-desk .pke-sec {
@@ -545,11 +545,11 @@
 }
 #pinkie-study-desk .pke-sec h2 {
   margin: 8px 0 4px;
-  font-size: 30px;
+  font-size: 40px;
 }
 #pinkie-study-desk .pke-sec__zh {
   margin: 0;
-  font-size: 12.5px;
+  font-size: 20px;
   color: var(--pkg-ink-3);
 }
 #pinkie-study-desk .pke-part {
@@ -560,11 +560,11 @@
   gap: 12px;
   align-items: baseline;
   margin-bottom: 12px;
-  font-size: 12.5px;
+  font-size: 20px;
   color: var(--pkg-ink-2);
 }
 #pinkie-study-desk .pke-part__head b {
-  font: 600 11px/1 var(--pkg-num);
+  font: 600 16px/1 var(--pkg-num);
   letter-spacing: 0.2em;
   text-transform: uppercase;
   color: var(--pkg-ink);
@@ -575,7 +575,7 @@
   border-left: 2px solid var(--pkg-line-2);
   background: var(--pkg-card);
   font:
-    15px/1.75 "Iowan Old Style",
+    24px/1.7 "Iowan Old Style",
     "Palatino",
     "Georgia",
     var(--pkg-display);
@@ -587,32 +587,33 @@
   grid-template-columns: repeat(2, 1fr);
   gap: 4px 24px;
   white-space: normal;
-  font-size: 14px;
+  font-size: 22px;
 }
 #pinkie-study-desk .pke-item {
   display: grid;
-  grid-template-columns: 34px 1fr 28px;
-  gap: 6px;
-  padding: 14px 0;
+  grid-template-columns: 48px 1fr 32px;
+  gap: 8px;
+  padding: 18px 0;
   border-bottom: 1px solid var(--pkg-line);
 }
 #pinkie-study-desk .pke-item__no {
-  font: 600 13px/1.9 var(--pkg-num);
+  font: 600 20px/1.6 var(--pkg-num);
   color: var(--pkg-ink-3);
 }
 #pinkie-study-desk .pke-item__main {
   display: grid;
-  gap: 9px;
+  gap: 12px;
   min-width: 0;
 }
 #pinkie-study-desk .pke-item__q {
   margin: 0;
   font:
-    15px/1.7 "Iowan Old Style",
+    26px/1.55 "Iowan Old Style",
     "Palatino",
     "Georgia",
     var(--pkg-display);
   color: var(--pkg-ink);
+  white-space: pre-wrap;
 }
 #pinkie-study-desk .pke-base {
   font-family: var(--pk-sans, system-ui);
@@ -620,7 +621,7 @@
 }
 #pinkie-study-desk .pke-pts {
   justify-self: start;
-  font-size: 10.5px;
+  font-size: 13px;
   color: var(--pkg-ink-3);
   letter-spacing: 0.08em;
 }
@@ -636,9 +637,9 @@
 #pinkie-study-desk .pke-opt {
   appearance: none;
   display: flex;
-  gap: 10px;
+  gap: 12px;
   align-items: flex-start;
-  padding: 8px 10px;
+  padding: 12px 14px;
   border: 0;
   border-radius: 8px;
   background: none;
@@ -646,7 +647,7 @@
   text-align: left;
   cursor: pointer;
   font:
-    14.5px/1.5 "Iowan Old Style",
+    24px/1.45 "Iowan Old Style",
     "Palatino",
     "Georgia",
     var(--pkg-display);
@@ -660,12 +661,12 @@
 }
 #pinkie-study-desk .pke-opt i {
   flex: none;
-  width: 22px;
-  height: 22px;
+  width: 32px;
+  height: 32px;
   border-radius: 50%;
   display: grid;
   place-items: center;
-  font: 600 11px/1 var(--pkg-num);
+  font: 600 16px/1 var(--pkg-num);
   font-style: normal;
   box-shadow: inset 0 0 0 1px var(--pkg-line-2);
   color: var(--pkg-ink-2);
@@ -704,14 +705,14 @@
 #pinkie-study-desk .pke-write {
   appearance: none;
   width: 100%;
-  max-width: 340px;
+  max-width: 420px;
   padding: 8px 2px;
   border: 0;
   border-bottom: 1px solid var(--pkg-line-2);
   background: transparent;
   color: var(--pkg-ink);
   font:
-    15px/1.5 "Iowan Old Style",
+    24px/1.5 "Iowan Old Style",
     "Palatino",
     "Georgia",
     serif;
@@ -801,7 +802,7 @@
   letter-spacing: 0.1em;
 }
 #pinkie-study-desk .pke-card__stat {
-  font-size: 11.5px;
+  font-size: 13px;
   color: var(--pkg-ink-2);
 }
 #pinkie-study-desk .pke-grid {
@@ -817,7 +818,7 @@
   border-radius: 5px;
   background: none;
   box-shadow: inset 0 0 0 1px var(--pkg-line-2);
-  font-size: 11px;
+  font-size: 16px;
   color: var(--pkg-ink-3);
   cursor: pointer;
   padding: 0;
@@ -908,6 +909,8 @@
   justify-content: flex-end;
   gap: 8px;
   margin-top: 20px;
+  flex-wrap: wrap;
+  align-items: center;
 }
 #pinkie-study-desk .pke-modal__act .pkg-btn {
   padding: 9px 22px;
@@ -1233,6 +1236,7 @@
   font-size: 13px;
   line-height: 1.6;
   color: var(--pkg-ink-2);
+  white-space: pre-wrap;
 }
 #pinkie-study-desk .pke-miss__key {
   color: var(--pkg-ink);
@@ -1268,6 +1272,7 @@
   font-size: 12.5px;
   line-height: 1.7;
   color: var(--pkg-ink-2);
+  white-space: pre-wrap;
 }
 #pinkie-study-desk .pke-note small {
   font-size: 11px;
@@ -1295,6 +1300,12 @@
   flex-wrap: wrap;
   gap: 12px;
   align-items: center;
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  margin-top: 16px;
+  padding: 12px 0;
+  background: linear-gradient(to top, var(--pkg-paper, var(--paper)) 70%, transparent);
 }
 #pinkie-study-desk .pke-report__act .pkg-btn {
   padding: 10px 20px;
@@ -1320,4 +1331,32 @@
 }
 #pinkie-study-desk .pke-hall [lang="en"] {
   font-family: "Iowan Old Style", "Palatino", "Georgia", "Times New Roman", serif;
+}
+#pinkie-study-desk .pke-timer[data-paused="1"] b {
+  color: #8a6114;
+}
+#pinkie-study-desk .pke-timer[data-overtime="1"] b {
+  font-size: 18px;
+  letter-spacing: 0.08em;
+  color: var(--pkg-ink-2);
+}
+#pinkie-study-desk[data-theme="night"] .pke-timer[data-paused="1"] b {
+  color: #f2ca7a;
+}
+#pinkie-study-desk .pke-pause-btn {
+  white-space: nowrap;
+}
+#pinkie-study-desk .pke-modal__act .pke-danger {
+  margin-right: auto;
+}
+#pinkie-study-desk .pke-danger {
+  color: #b5304e;
+}
+#pinkie-study-desk[data-theme="night"] .pke-danger {
+  color: #f08ca0;
+}
+#pinkie-study-desk .pke-pause-ov {
+  -webkit-backdrop-filter: blur(10px);
+  background: rgba(30, 18, 32, 0.52);
+  backdrop-filter: blur(10px);
 }

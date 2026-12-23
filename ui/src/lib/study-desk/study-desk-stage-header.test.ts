@@ -8,8 +8,9 @@ const QUESTIONS = [
   { id: "q3", q: "3 + 3 = ?", o: ["6", "7"], k: "math", kind: "single" },
 ];
 
-function mountDesk() {
+function mountDesk(mountInline?: (card: unknown, host: HTMLElement) => void) {
   document.documentElement.dataset.laolaoMode = "learning";
+  document.documentElement.setAttribute("data-pinkie-desk-preview", "1");
   const gwRequest = vi.fn(async (method: string, params?: Record<string, unknown>) => {
     if (method === "pinkie.learning.desk.set") {
       return { setId: "set-1", title: "加法热身", questions: QUESTIONS };
@@ -21,6 +22,7 @@ function mountDesk() {
   });
   const kit = createDeskKit();
   const desk = createStudyDeskController({
+    mountInline,
     gwRequest: gwRequest as unknown as StudyDeskRequestFn,
     getSessionKey: () => "agent:learning:main",
     deskKit: () => kit,
@@ -49,6 +51,8 @@ afterEach(() => {
   delete document.documentElement.dataset.laolaoMode;
   delete document.documentElement.dataset.themeMode;
   document.documentElement.removeAttribute("data-pinkie-night");
+  document.documentElement.removeAttribute("data-pinkie-desk-preview");
+  document.documentElement.removeAttribute("data-pinkie-desk-entry");
 });
 
 describe("N10 study-desk stage header (legacy stageHeader)", () => {
@@ -135,12 +139,92 @@ describe("N10 study-desk stage header (legacy stageHeader)", () => {
       "q-meta",
       "q-text",
       "opts",
+      "conf",
       "confirm confirm-answer",
       "link",
       "say",
     ]);
     expect(column?.querySelectorAll(".opts > li")).toHaveLength(2);
     desk.destroy();
+  });
+
+  it("keeps the latest experiment when the previous request resolves late", async () => {
+    const mount = vi.fn();
+    const { desk, gwRequest } = mountDesk(mount);
+    try {
+      const first = Promise.withResolvers<{ inline: string }>();
+      gwRequest.mockImplementation(async (method, params) => {
+        if (method !== "pinkie.learning.practice.open") return {};
+        return params?.kind === "memory_lab" ? { inline: "memory" } : first.promise;
+      });
+      await desk.switchStageMode("experiment");
+      stageHost()!.querySelectorAll<HTMLButtonElement>(".inline-tabs button")[1].click();
+      await flush();
+      first.resolve({ inline: "old" });
+      await flush();
+      expect(mount).toHaveBeenCalledExactlyOnceWith(
+        "memory",
+        stageHost()!.querySelector(".desk-inline-slot"),
+      );
+    } finally {
+      desk.destroy();
+    }
+  });
+
+  it("does not grade a flashcard twice while waiting for the review", async () => {
+    const { desk, gwRequest } = mountDesk();
+    try {
+      gwRequest.mockResolvedValueOnce({
+        notes: [{ id: "n", recallId: "r", recallQuestion: "问题", recallAnswer: "答案" }],
+      });
+      await desk.switchStageMode("flashcard");
+      await flush();
+      stageHost()!.querySelector<HTMLButtonElement>(".flashcard")!.click();
+      const grade = stageHost()!.querySelector<HTMLButtonElement>(".flash-grades button")!;
+      grade.click();
+      grade.click();
+      await flush();
+      expect(gwRequest.mock.calls.filter(([m]) => m.endsWith("recall.review"))).toHaveLength(1);
+      expect(stageHost()?.textContent).toContain("这一轮复习完成");
+    } finally {
+      desk.destroy();
+    }
+  });
+
+  it("grades once per item, ignores held Enter, and ends the set", async () => {
+    const { desk, gwRequest } = mountDesk();
+    try {
+      await desk.startSet();
+      for (const [index, question] of QUESTIONS.entries()) {
+        const host = stageHost()!;
+        expect(host.querySelector(".q-text")?.textContent).toBe(question.q);
+        expect(host.querySelector(".side .fig img")).toBeTruthy();
+        expect(host.querySelectorAll(".side .ln")).toHaveLength(2);
+        host.querySelector<HTMLButtonElement>(".opt")!.click();
+        host.querySelector<HTMLButtonElement>(".conf button")!.click();
+        const submit = host.querySelector<HTMLButtonElement>(".confirm-answer")!;
+        submit.click();
+        submit.click();
+        await flush();
+        submit.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "Enter", bubbles: true, repeat: true }),
+        );
+        expect(stageHost()).toBe(host);
+        expect(host.querySelectorAll(".opt.answered")).toHaveLength(2);
+        expect(gwRequest.mock.calls.filter(([method]) => method.endsWith(".answer"))).toHaveLength(
+          index + 1,
+        );
+        expect(gwRequest).toHaveBeenCalledWith(
+          "pinkie.learning.desk.answer",
+          expect.objectContaining({ confidence: 40, questionId: question.id }),
+          expect.anything(),
+        );
+        submit.click();
+      }
+      expect(stageHost()?.querySelector(".summary.on")?.textContent).toContain("答对 3 题");
+    } finally {
+      desk.destroy();
+    }
   });
 
   it("keeps the clock running after focus moves to the desk chat and back", async () => {

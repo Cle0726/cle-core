@@ -11,6 +11,7 @@
   --pkg-out: cubic-bezier(0.16, 1, 0.3, 1);
   --pkg-in: cubic-bezier(0.7, 0, 0.84, 0);
   --pkg-gold: #b8893a;
+  --pkg-gold-ink: #7e5812;
   --pkg-gold-hi: #e2c07a;
   --pkg-line: rgba(58, 42, 53, 0.12);
   --pkg-line-2: rgba(58, 42, 53, 0.2);
@@ -23,6 +24,7 @@
 }
 #pinkie-study-desk[data-theme="night"] {
   --pkg-gold: #d9b26a;
+  --pkg-gold-ink: #d9b26a;
   --pkg-gold-hi: #f3d99c;
   --pkg-line: rgba(242, 233, 239, 0.09);
   --pkg-line-2: rgba(242, 233, 239, 0.16);
@@ -2596,7 +2598,7 @@ html:has(#pinkie-study-desk .pkg-camp) .pk-awards {
   font-weight: 700;
 }
 #pinkie-study-desk .pkg-target[data-phase="final"] .pkg-target__t em {
-  color: var(--pkg-gold, #b8893a);
+  color: var(--pkg-gold-ink, var(--pkg-gold, #7e5812));
   font-weight: 700;
 }
 #pinkie-study-desk .pkg-target.is-add {

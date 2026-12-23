@@ -42,6 +42,7 @@ afterEach(() => {
   document.body.innerHTML = "";
   document.documentElement.removeAttribute("data-laolao-mode");
   document.documentElement.removeAttribute("data-pinkie-study-desk");
+  document.documentElement.removeAttribute("data-pinkie-desk-preview");
   vi.restoreAllMocks();
 });
 
@@ -255,5 +256,27 @@ describe("installLearningReminder", () => {
     window.dispatchEvent(new Event("pageshow"));
     await settle();
     expect(line()).toBeNull();
+  });
+
+  it("pauses the exam countdown in normal learning chat when requireDeskPreview is true and mounts once preview is enabled", async () => {
+    document.documentElement.dataset.laolaoMode = "learning";
+    const gwRequest = vi.fn(async () => EXAMS);
+    const bridge = installLearningReminder(makeTarget({ __laolaoSidebar: { gwRequest } }), {
+      requireDeskPreview: true,
+    });
+    expect(bridge).not.toBeNull();
+    installed.push(bridge!);
+    const header = addHeader();
+    await settle();
+    expect(line()).toBeNull();
+    expect(gwRequest).not.toHaveBeenCalled();
+
+    document.documentElement.setAttribute("data-pinkie-desk-preview", "");
+    await vi.waitFor(() => expect(line()?.parentElement).toBe(header));
+    await vi.waitFor(() => expect(line()?.textContent).toBe("英语 B 级30天专升本120天"));
+    expect(gwRequest).toHaveBeenCalledTimes(1);
+
+    document.documentElement.removeAttribute("data-pinkie-desk-preview");
+    await vi.waitFor(() => expect(line()).toBeNull());
   });
 });

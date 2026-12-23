@@ -61,7 +61,9 @@ export function createDeskSplitController(
     const next = typeof force === "boolean" ? force : !wasOpen;
     const before = doc.activeElement;
     const card = wasOpen && !next ? before?.closest<HTMLElement>("#pinkie-desk-chat") : null;
-    options.desk()?.toggleChat?.(next);
+    if (options.desk()?.toggleChat?.(next) === false) {
+      return;
+    }
     apply();
     if (isOpen()) {
       focusChat();

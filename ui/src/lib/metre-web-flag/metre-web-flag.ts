@@ -4,14 +4,15 @@
  * (`.pinkie-user-settings__engines`).
  *
  * Ported 1:1 from super-pinkie `ui/injections/laolao-metre-web-flag.js`.
- * Default off; stays off when status cannot be read; navigates to `/metre/`
+ * Default off; shows unknown until confirmed; navigates to `/metre/`
  * only while in Metre mode (`data-laolao-mode="metre"`).
  */
 
+export const METRE_WEB_FLAG_STATUS_PENDING = "正在读取开关状态…";
 export const METRE_WEB_FLAG_STATUS_OFF = "当前为旧版界面（默认关闭）";
 export const METRE_WEB_FLAG_STATUS_ON = "新版 Metre 已开启（实验性）";
 export const METRE_WEB_FLAG_STATUS_BACK = "已回退到原版 Metre 界面";
-export const METRE_WEB_FLAG_STATUS_UNKNOWN = "无法读取开关状态，已保持默认关闭（旧版界面）";
+export const METRE_WEB_FLAG_STATUS_UNKNOWN = "无法读取开关状态，当前状态未确认";
 export const METRE_WEB_FLAG_ACTION_ERROR = "操作失败，请稍后重试";
 
 export interface SettingsEnginesKitLike {
@@ -55,21 +56,10 @@ export interface MetreWebFlagController extends MetreWebFlagApi {
 }
 
 function resolveErrorText(result: unknown, error: unknown): string {
-  if (result && typeof result === "object") {
-    const errField = (result as { error?: unknown }).error;
-    if (typeof errField === "string" && errField) {
-      return errField;
-    }
-  }
-  if (error instanceof Error && error.message) {
-    return error.message;
-  }
-  if (error && typeof error === "object") {
-    const msg = (error as { message?: unknown }).message;
-    if (typeof msg === "string" && msg) {
-      return msg;
-    }
-  }
+  const reason = (result as { error?: unknown } | null)?.error;
+  if (typeof reason === "string" && reason) return reason;
+  const message = (error as { message?: unknown } | null)?.message;
+  if (typeof message === "string" && message) return message;
   return METRE_WEB_FLAG_ACTION_ERROR;
 }
 
@@ -129,12 +119,13 @@ export function createMetreWebFlag(options: MetreWebFlagOptions = {}): MetreWebF
     note.dataset.pkMetreWebStatus = "1";
     note.setAttribute("role", "status");
     note.setAttribute("aria-live", "polite");
-    note.textContent = METRE_WEB_FLAG_STATUS_OFF;
+    note.textContent = METRE_WEB_FLAG_STATUS_PENDING;
     host.append(note);
 
-    let enabled = false;
+    let enabled: boolean | null = null;
+    let writeConfirmed = false;
+    let writeError = "";
     let busy = false;
-    let currentMessage = METRE_WEB_FLAG_STATUS_OFF;
 
     const setPressed = (button: HTMLButtonElement, pressed: boolean): void => {
       if (typeof kit.setPressed === "function") {
@@ -144,21 +135,14 @@ export function createMetreWebFlag(options: MetreWebFlagOptions = {}): MetreWebF
       }
     };
 
-    const paint = (): void => {
-      setPressed(enableBtn, enabled);
-      setPressed(rollbackBtn, !enabled);
+    const paint = (message?: string): void => {
+      setPressed(enableBtn, enabled === true);
+      setPressed(rollbackBtn, enabled === false);
       enableBtn.disabled = busy;
       rollbackBtn.disabled = busy;
-      note.textContent = currentMessage || METRE_WEB_FLAG_STATUS_OFF;
+      if (message !== undefined) note.textContent = message;
     };
 
-    const say = (text: string): void => {
-      currentMessage = text;
-      paint();
-    };
-
-    setPressed(enableBtn, false);
-    setPressed(rollbackBtn, true);
     paint();
 
     async function syncStatus(): Promise<void> {
@@ -166,20 +150,20 @@ export function createMetreWebFlag(options: MetreWebFlagOptions = {}): MetreWebF
       try {
         result = await rpc("pinkie.metreWeb.status", {}, 8000);
       } catch {
-        say(METRE_WEB_FLAG_STATUS_UNKNOWN);
+        result = null;
+      }
+      // A late initial read cannot supersede a confirmed write.
+      if (writeConfirmed) return;
+      const typed =
+        result && typeof result === "object"
+          ? (result as { ok?: unknown; enabled?: unknown })
+          : null;
+      if (!typed || typeof typed.enabled !== "boolean" || typed.ok === false) {
+        paint(writeError || METRE_WEB_FLAG_STATUS_UNKNOWN);
         return;
       }
-      if (!result || typeof result !== "object") {
-        say(METRE_WEB_FLAG_STATUS_UNKNOWN);
-        return;
-      }
-      const typed = result as { ok?: unknown; enabled?: unknown };
-      if (typeof typed.enabled !== "boolean" || typed.ok === false) {
-        say(METRE_WEB_FLAG_STATUS_UNKNOWN);
-        return;
-      }
-      enabled = typed.enabled === true;
-      say(enabled ? METRE_WEB_FLAG_STATUS_ON : METRE_WEB_FLAG_STATUS_OFF);
+      enabled = typed.enabled;
+      paint(writeError || (enabled ? METRE_WEB_FLAG_STATUS_ON : METRE_WEB_FLAG_STATUS_OFF));
     }
 
     async function act(next: boolean): Promise<void> {
@@ -202,24 +186,25 @@ export function createMetreWebFlag(options: MetreWebFlagOptions = {}): MetreWebF
           ? (result as { ok?: unknown; enabled?: unknown })
           : null;
       if (caughtError || !typed || typed.ok === false || typed.enabled !== next) {
-        say(resolveErrorText(result, caughtError));
-        paint();
+        writeError = resolveErrorText(result, caughtError);
+        paint(writeError);
         return;
       }
+      writeConfirmed = true;
+      writeError = "";
       enabled = next;
       if (next) {
-        say(METRE_WEB_FLAG_STATUS_ON);
+        paint(METRE_WEB_FLAG_STATUS_ON);
         if (doc.documentElement?.getAttribute("data-laolao-mode") === "metre") {
           navigate("/metre/");
         }
       } else {
-        say(METRE_WEB_FLAG_STATUS_BACK);
+        paint(METRE_WEB_FLAG_STATUS_BACK);
         const pathname = String(getPathname() || "");
         if (pathname === "/metre" || pathname.startsWith("/metre/")) {
           navigate("/");
         }
       }
-      paint();
     }
 
     enableBtn.addEventListener("click", () => {

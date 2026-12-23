@@ -36,10 +36,10 @@ function fixture() {
         lists.push(request);
         return request.promise;
       }
-      if (method === "pinkie.connectors.setEnabled") {
+      if (method === "pinkie.connectors.toggle") {
         return {};
       }
-      if (method === "pinkie.connectors.add") {
+      if (method === "pinkie.connectors.save") {
         return add(params);
       }
       throw new Error(`Unexpected method: ${method}`);
@@ -146,5 +146,65 @@ describe("connector catalog at submit time", () => {
     expect(f.add).toHaveBeenCalledTimes(1);
     expect(f.add).toHaveBeenCalledWith({ name: "files-2", config: { args: ["new option", path] } });
     expect(input.value).toBe(path);
+  });
+});
+
+describe("custom connector panel", () => {
+  it("rejects non-object JSON before saving and keeps the form usable after correction", async () => {
+    const f = fixture();
+    f.lists[0].resolve(snapshot("current"));
+    await expect.poll(() => document.querySelectorAll("[data-name]").length).toBe(2);
+    document.querySelector<HTMLButtonElement>('button[data-id="custom"]')!.click();
+    const config = document.querySelector<HTMLTextAreaElement>(".pk-cap__more textarea")!;
+    for (const invalid of ["null", "[]", "1", "bad json"]) {
+      config.value = invalid;
+      f.submit();
+      await f.ready();
+      expect(f.add).not.toHaveBeenCalled();
+      expect(document.querySelector(".pk-cap__sheet .pk-cap__status")?.textContent).toContain(
+        "有效的 JSON",
+      );
+    }
+    config.value = JSON.stringify({ url: "https://tools.second.test/mcp" });
+    f.submit();
+    await f.ready();
+    expect(f.add).toHaveBeenCalledExactlyOnceWith({
+      name: "second-2",
+      config: { url: "https://tools.second.test/mcp" },
+    });
+  });
+
+  it("renders the plug SVG header icon and delegates to Pinkie.pageTools.putIcon when present", () => {
+    fixture();
+    const icon = document.querySelector("#pinkie-connectors .pk-settings__icon");
+    expect(icon?.textContent).toBe("");
+    const svg = icon?.querySelector("svg.pinkie-page-mark");
+    expect(svg?.getAttribute("viewBox")).toBe("0 0 24 24");
+    expect(svg?.querySelector("path")?.getAttribute("d")).toBe(
+      "M8 3v5m8-5v5M5 8h14v2a7 7 0 0 1-14 0Zm7 9v5",
+    );
+
+    panel?.dispose();
+    panel = undefined;
+    document.body.replaceChildren();
+
+    const win = window as unknown as Record<string, unknown>;
+    const prevPinkie = win.Pinkie;
+    const putIcon = vi.fn((host: Element, name: string) => {
+      host.setAttribute("data-icon-name", name);
+    });
+    win.Pinkie = { pageTools: { putIcon } };
+    try {
+      fixture();
+      const delegated = document.querySelector("#pinkie-connectors .pk-settings__icon");
+      expect(putIcon).toHaveBeenCalledWith(delegated, "plug");
+      expect(delegated?.getAttribute("data-icon-name")).toBe("plug");
+    } finally {
+      if (prevPinkie === undefined) {
+        delete win.Pinkie;
+      } else {
+        win.Pinkie = prevPinkie;
+      }
+    }
   });
 });
