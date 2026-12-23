@@ -19,3 +19,8 @@ export {
   quotaStatusTone,
   rankQuotaWindow,
 } from "./metre-perm.ts";
+
+export { bootMetrePerm, installMetrePerm } from "./metre-perm-runtime.ts";
+import { bootMetrePerm } from "./metre-perm-runtime.ts";
+
+bootMetrePerm();

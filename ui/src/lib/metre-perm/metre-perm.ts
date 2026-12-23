@@ -17,13 +17,9 @@
  * to call these functions with live RPC results and use the results to paint
  * the composer chip, approval-card overlay, and popovers.
  *
- * Not yet connected to a live chat-pane host; see K6-next.md — 已接/纯函数未接
- * for this block is "完全没有": no existing cle-core module reads
- * `exec.approvals.get/set`, re-skins the native exec-approval dialog for a
- * mode, or tracks Metre plan-mode/quota/auto-resume state. The native
- * `openclaw-exec-approval` component this re-skins already exists (see
- * `ui/src/components/exec-approval.ts`); wiring the Metre-specific overlay
- * onto it is left to a follow-up controller.
+ * W3-5 connects these helpers through metre-perm-runtime.ts and the
+ * guarded app-barrel boot; the native approval card remains
+ * responsible for actual approval decisions.
  */
 
 /* ---------- P2: 放手程度 (how much leash) levels ---------- */
