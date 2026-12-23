@@ -38,3 +38,10 @@ describe("describeSubagentStopError", () => {
     expect(describeSubagentStopError({})).toBe(SUBAGENT_STOP_TEXT.failed);
   });
 });
+
+it("sanitizes stop diagnostics before displaying them on the subagent card", () => {
+  const message = "无法访问 /home/example/private.log token=" + ["fake", "value"].join(".");
+  for (const error of [message, new Error(message)]) {
+    expect(describeSubagentStopError(error)).toBe("停止失败：无法访问 [路径已脱敏] [凭证已脱敏]");
+  }
+});

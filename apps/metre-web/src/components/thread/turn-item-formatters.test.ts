@@ -238,3 +238,76 @@ describe("parseSubagentPayload: childThreadId only from explicit keys", () => {
     expect(parseSubagentPayload("subagent.updated", { childThreadId: "agent:main:sub:1", status: "running" })?.childThreadId).toBe("agent:main:sub:1");
   });
 });
+
+it("keeps a wrapped text-only background hint without stringifying structured details", () => {
+  expect(parseBackgroundPayload("background_work", { data: { detail: "  编译中  " } })).toEqual({
+    statusLabelZh: "后台任务运行中",
+    jobId: null,
+    detail: "编译中",
+  });
+  expect(parseBackgroundPayload("background_work", { data: { detail: { exitCode: 0 } } })).toBeNull();
+});
+
+describe("external engine timeline formats", () => {
+  it.each([
+    ["usage_limit", "rate-limited", "请求过于频繁"],
+    ["auth", "auth-expired", "登录状态已失效"],
+    ["network", "disconnected", "网关连接已断开"],
+  ])("shows a safe Chinese explanation for failure.class %s", (errorClass, category, title) => {
+    const payload = { failure: { class: errorClass } };
+    expect(parseErrorPayload(payload)).toMatchObject({ category, title });
+    expect(parseLifecyclePayload("turn_failed", payload)).toMatchObject({
+      labelZh: "执行失败",
+      detailZh: title,
+    });
+  });
+
+  it("shows a classified interruption as interrupted even with failed status", () => {
+    expect(
+      parseLifecyclePayload("turn_failed", {
+        data: { status: "failed", failure: { class: "Interrupted" }, durationMs: 2500 },
+      }),
+    ).toEqual({ labelZh: "已中断", tone: "interrupted", durationZh: "2.5 秒", detailZh: null });
+  });
+
+  it.each([
+    { plan: { explanation: "阶段计划", steps: [{ step: "已核对", status: "completed" }] } },
+    { data: { plan: { title: "阶段计划", items: ["- [x] 已核对"] } } },
+  ])("uses the nested plan steps or items and title", (payload) => {
+    expect(parsePlanPayload(payload)).toEqual({
+      title: "阶段计划",
+      steps: [{ text: "已核对", status: "completed" }],
+      completedCount: 1,
+    });
+  });
+
+  it("keeps unmatched Codex plan deltas as raw previews", () => {
+    expect(
+      parsePlanPayload({
+        provider: "codex",
+        turnId: "turn-fixture",
+        delta: "- [x] 已核对\r\n- [ ] 待检查",
+      }),
+    ).toBeNull();
+  });
+
+  it.each([
+    [{ title: "合成标题", name: "合成名称" }, "合成标题"],
+    [{ title: " ", name: "合成名称", command: "合成命令" }, "合成名称"],
+    [{ command: "合成命令", kind: "待检查" }, "合成命令"],
+    [{ kind: "待检查" }, "待检查"],
+    ["  合成工具  ", "合成工具"],
+  ])("shows usable ACP toolCall detail", (toolCall, detail) => {
+    expect(parseApprovalPayload({ data: { toolCall } })).toEqual({
+      statusLabelZh: "等待审批",
+      detail,
+    });
+  });
+
+  it("keeps the existing explicit detail ahead of the ACP fallback", () => {
+    expect(
+      parseApprovalPayload({ command: "合成说明", toolCall: { title: "合成标题" } })?.detail,
+    ).toBe("合成说明");
+    expect(parseApprovalPayload({ toolCall: { title: " ", name: 42 } })?.detail).toBeNull();
+  });
+});

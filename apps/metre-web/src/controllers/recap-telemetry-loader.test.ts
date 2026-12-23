@@ -404,3 +404,36 @@ describe("recap loader teardown", () => {
     expect(calls).toHaveLength(0);
   });
 });
+
+it.each(["totals", "session"])("shares %s work with synchronous loading subscribers", async (kind) => {
+  const { rpc, calls } = makeRpc(() => SAMPLE_PAYLOAD);
+  const loader = createRecapTelemetryLoader({ rpc });
+  const load = () => kind === "totals"
+    ? loader.refresh({ sessions: ["a"], month: "2026-11" })
+    : loader.loadSessionUsage("a");
+  let nested: Promise<unknown> | undefined;
+  const unsubscribe = loader.subscribe(() => {
+    unsubscribe();
+    nested = load();
+  });
+  const outer = load();
+  await Promise.all([outer, nested]);
+  expect(nested).toBe(outer);
+  expect(calls).toHaveLength(1);
+});
+
+it("keeps a forced reload started from a loading listener as the shared request", async () => {
+  const { rpc, calls } = makeRpc(() => ({ input: 5, output: 1, turnCount: 1 }));
+  const loader = createRecapTelemetryLoader({ rpc });
+  let forced: Promise<unknown> | undefined;
+  const unsubscribe = loader.subscribe(() => {
+    unsubscribe();
+    forced = loader.loadSessionUsage("a", { force: true });
+  });
+  const superseded = loader.loadSessionUsage("a");
+  const shared = loader.loadSessionUsage("a");
+  expect(shared).toBe(forced);
+  expect(await superseded).toBeNull();
+  expect(await shared).not.toBeNull();
+  expect(calls).toHaveLength(1);
+});

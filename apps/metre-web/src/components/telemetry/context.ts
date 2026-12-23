@@ -71,7 +71,7 @@ export function contextWatermark(capacity: ContextCapacity): ContextWatermark {
   ) {
     return "high";
   }
-  return contextUsedPercent(capacity) >= 50 ? "mid" : "low";
+  return capacity.used >= capacity.limit / 2 ? "mid" : "low";
 }
 
 /**

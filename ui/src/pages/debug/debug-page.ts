@@ -33,6 +33,7 @@ class DebugPage extends LitElement {
   @state() private debugCallError: string | null = null;
   @state() private eventLog: readonly EventLogEntry[] = [];
 
+  private manualCallGeneration = 0;
   private debugPollInterval: ReturnType<typeof globalThis.setInterval> | null = null;
   private stopGatewaySubscription?: () => void;
   private stopEventLogSubscription?: () => void;
@@ -58,6 +59,7 @@ class DebugPage extends LitElement {
   }
 
   override disconnectedCallback() {
+    this.manualCallGeneration += 1;
     this.stopPolling();
     this.stopGatewaySubscription?.();
     this.stopGatewaySubscription = undefined;
@@ -73,6 +75,7 @@ class DebugPage extends LitElement {
   }
 
   private resetServerState() {
+    this.manualCallGeneration += 1;
     this.debugLoading = false;
     this.debugStatus = null;
     this.debugHealth = null;
@@ -141,6 +144,9 @@ class DebugPage extends LitElement {
     if (!client || !this.connected) {
       return;
     }
+    const generation = ++this.manualCallGeneration;
+    const ownsResult = () =>
+      generation === this.manualCallGeneration && this.client === client && this.connected;
     this.debugCallError = null;
     this.debugCallResult = null;
     try {
@@ -148,11 +154,11 @@ class DebugPage extends LitElement {
         ? (JSON.parse(this.debugCallParams) as unknown)
         : {};
       const res = await client.request(this.debugCallMethod.trim(), params);
-      if (this.client === client) {
+      if (ownsResult()) {
         this.debugCallResult = JSON.stringify(res, null, 2);
       }
     } catch (err) {
-      if (this.client === client) {
+      if (ownsResult()) {
         this.debugCallError = String(err);
       }
     }

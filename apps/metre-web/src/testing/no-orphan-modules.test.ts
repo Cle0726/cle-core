@@ -33,7 +33,6 @@ const KNOWN_LEGACY_UNWIRED: readonly UnwiredEntry[] = [
   ["components/history/metre-version-switcher.ts", "K8-3 history", "轮次历史版本切换条 Lit 视图，待接入时间线"],
   ["components/model-selector/metre-model-selector.ts", "K8-3 model-selector", "独立模型选择器 Lit 视图，待接入引擎菜单"],
   ["components/model-selector/model-selector-state.ts", "K8-3 model-selector", "模型选择器状态机，仅被 metre-model-selector 引用"],
-  ["components/notifications/desktop-notify-bridge.ts", "K8-3 notifications", "桌面系统通知纯 DI 桥，待接入主壳通知链路"],
   ["components/onboarding/capability-bar.ts", "K8-3 onboarding", "首次进入能力条纯数据，仅被 onboarding 簇引用"],
   ["components/onboarding/index.ts", "K8-3 barrel", "onboarding 目录桶文件"],
   ["components/onboarding/metre-onboarding-card.ts", "K8-3 onboarding", "首次进入引导卡 Lit 视图，待接入空态舞台"],

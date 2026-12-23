@@ -199,6 +199,11 @@ export class ShortcutRouter {
     if (!layer) {
       return false;
     }
+    // The first press can expose another overlay or the find bar before
+    // keyup. Consume auto-repeat without dismissing the newly exposed UI.
+    if (action === "escape" && event.repeat && (layerId === "overlay" || layerId === "assist")) {
+      return true;
+    }
     return layer.handle(action, event);
   }
 }

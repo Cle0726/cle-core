@@ -10,6 +10,34 @@ import {
 } from "./replay-redaction.ts";
 
 describe("agents-bridge recording redaction validator (K8 §3.6 S4)", () => {
+  it.each([
+    ["/mnt/c/Users/fixture/private/file.txt", "personal-path"],
+    ["/c/Users/fixture/private/file.txt", "personal-path"],
+    [String.raw`~\fixtures\settings.json`, "personal-path"],
+    ["~/文档/fixture.txt", "personal-path"],
+    ["file:///Users/Fixture%20Person/doc.md", "personal-path"],
+    [String.raw`log: {"cwd":"\/Users\/fixture\/work"}`, "personal-path"],
+    ["AIza" + "SyntheticFixture".repeat(2), "credential-like-value"],
+    ["Authorization: Bearer synthetic-opaque-fixture-000000", "credential-like-value"],
+    [{ oauthToken: "synthetic" }, "sensitive-key"],
+  ])("rejects a synthetic unsafe recording (%#)", (sample, reason) => {
+    const report = validateJsonlRecording(JSON.stringify({ payload: sample }));
+    expect(report.ok).toBe(false);
+    expect(report.findings).toEqual([expect.objectContaining({ reason })]);
+  });
+
+  it("preserves token counters, safe placeholders, and ordinary percent-encoded URLs", () => {
+    const sample = {
+      tokenUsage: { inputTokens: 1, totalTokens: 2 },
+      outputTokens: 1,
+      output: "read <HOME>/doc.txt or https://example.test/draft%20copy",
+      note: "a ~ b",
+    };
+    const record = JSON.stringify(sample);
+    expect(validateJsonlRecording(record)).toMatchObject({ ok: true, findings: [] });
+    expect(replayJsonlRecording(record)).toEqual([sample]);
+  });
+
   it("matches real credential field names but keeps token-usage counters", () => {
     for (const key of ["apiKey", "access_token", "refreshToken", "authorization", "cookie"]) {
       expect(SENSITIVE_KEY.test(key) || CREDENTIAL_TOKEN_KEY.test(key)).toBe(true);
@@ -277,5 +305,68 @@ describe("agents-bridge recording redaction validator: personal paths (K8-6)", (
         expect(findings).toEqual([]);
       }
     });
+  });
+});
+
+describe("agents-bridge JSONL redaction boundary: escaped recordings", () => {
+  const profilePaths = [
+    "C:/Users/fixture/docs",
+    String.raw`E:\Users\fixture\docs`,
+    String.raw`F:\\Users\\fixture\\docs`,
+    "file:///Z:/Users/fixture/docs",
+    "file://localhost/Users/alice/doc.md",
+    "file://localhost/C:/Users/alice/doc.md",
+    "/Users/样本/Documents",
+    "file:///home/δοκιμή/project",
+  ];
+
+  it.each(profilePaths)("refuses a serialized nested profile path: %s", (profile) => {
+    const payload = JSON.stringify({ files: [{ profile }] }).replaceAll("/", "\\/");
+    const jsonl = JSON.stringify({ event: { payload } });
+    expect(validateJsonlRecording(jsonl)).toEqual({
+      ok: false,
+      lines: 1,
+      findings: [{ line: 1, path: "$.event.payload.files[0].profile", reason: "personal-path" }],
+    });
+    expect(() => replayJsonlRecording(jsonl)).toThrow(/redaction validation/);
+  });
+
+  it.each([
+    "refresh_token",
+    "access-token",
+    "session-token-value",
+    "Authorization",
+    "privateKey",
+    "api-key",
+    "cookie",
+  ])("refuses credential field %s even when a tool result is serialized JSON", (key) => {
+    const payload = JSON.stringify([{ [key]: "synthetic fixture" }]);
+    const jsonl = [JSON.stringify({ kind: "meta" }), JSON.stringify({ payload })].join("\n");
+    expect(validateJsonlRecording(jsonl)).toEqual({
+      ok: false,
+      lines: 2,
+      findings: [{ line: 2, path: "$.payload[0]." + key, reason: "sensitive-key" }],
+    });
+    expect(() => replayJsonlRecording(jsonl)).toThrow(/redaction validation/);
+  });
+
+  it("checks the decoded path when a field contains a single JSON string literal", () => {
+    const payload = JSON.stringify("/home/样本/work").replaceAll("/", "\\/");
+    const jsonl = JSON.stringify({ payload });
+    expect(validateJsonlRecording(jsonl).findings).toEqual([
+      { line: 1, path: "$.payload", reason: "personal-path" },
+    ]);
+    expect(() => replayJsonlRecording(jsonl)).toThrow(/redaction validation/);
+  });
+
+  it("preserves serialized synthetic tool output, counters and placeholders on replay", () => {
+    const records = [
+      { kind: "meta", provider: "fixture" },
+      { kind: "tool", payload: JSON.stringify({ files: ["<HOME>/note"], inputTokens: 2 }) },
+      { kind: "result", text: "{plain log, not JSON}", publicKey: "fixture-id" },
+    ];
+    const jsonl = records.map((record) => JSON.stringify(record)).join("\r\n") + "\r\n";
+    expect(validateJsonlRecording(jsonl)).toEqual({ lines: 3, findings: [], ok: true });
+    expect(replayJsonlRecording(jsonl)).toEqual(records);
   });
 });

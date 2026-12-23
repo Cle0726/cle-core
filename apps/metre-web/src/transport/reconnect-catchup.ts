@@ -122,27 +122,16 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function readJobIdFromPayload(payload: unknown): string | null {
-  if (!isPlainRecord(payload)) {
-    return null;
-  }
-  for (const key of ["jobId", "id", "toolCallId"] as const) {
-    const val = payload[key];
-    if (typeof val === "string" && val.trim().length > 0) {
-      return val.trim();
-    }
-  }
-  return null;
-}
-
-function readDetailTextFromPayload(payload: unknown): string | undefined {
+function backgroundText(payload: unknown, ...keys: string[]): string | undefined {
   if (!isPlainRecord(payload)) {
     return undefined;
   }
-  for (const key of ["summary", "command", "detail"] as const) {
-    const val = payload[key];
-    if (typeof val === "string" && val.trim().length > 0) {
-      return val.trim();
+  const data = isPlainRecord(payload.data) ? payload.data : undefined;
+  for (const key of keys) {
+    for (const value of [payload[key], data?.[key]]) {
+      if (typeof value === "string" && value.trim()) {
+        return value.trim();
+      }
     }
   }
   return undefined;
@@ -354,18 +343,26 @@ export class ThreadReconnectCatchup {
       return false;
     }
     if (
-      (envelope.kind === "background_work" ||
-        envelope.kind === "continuation_wake" ||
-        envelope.kind === "continuation_cancelled") &&
-      readJobIdFromPayload(envelope.payload)
+      envelope.kind !== "background_work" &&
+      envelope.kind !== "continuation_wake" &&
+      envelope.kind !== "continuation_cancelled"
     ) {
-      this.backgroundEventsDuringFetch.get(key)?.push(envelope);
+      return false;
     }
-    if (envelope.kind === "continuation_wake" || envelope.kind === "continuation_cancelled") {
-      const jobId = readJobIdFromPayload(envelope.payload);
-      if (!jobId) {
-        return false;
-      }
+    const jobId = backgroundText(envelope.payload, "jobId", "id", "toolCallId");
+    if (!jobId) {
+      return false;
+    }
+    this.backgroundEventsDuringFetch.get(key)?.push(envelope);
+    const status = backgroundText(envelope.payload, "status")?.toLowerCase();
+    if (
+      envelope.kind !== "background_work" ||
+      status === "completed" ||
+      status === "done" ||
+      status === "failed" ||
+      status === "cancelled" ||
+      status === "interrupted"
+    ) {
       const existing = this.backgroundByThread.get(key);
       if (!existing) {
         return false;
@@ -381,50 +378,19 @@ export class ThreadReconnectCatchup {
       }
       return true;
     }
-    if (envelope.kind === "background_work") {
-      const jobId = readJobIdFromPayload(envelope.payload);
-      if (!jobId) {
-        return false;
-      }
-      const rawStatus =
-        isPlainRecord(envelope.payload) && typeof envelope.payload.status === "string"
-          ? envelope.payload.status.trim().toLowerCase()
-          : "running";
-      const existing = this.backgroundByThread.get(key) ?? [];
-      if (
-        rawStatus === "completed" ||
-        rawStatus === "done" ||
-        rawStatus === "failed" ||
-        rawStatus === "cancelled" ||
-        rawStatus === "interrupted"
-      ) {
-        const next = existing.filter((job) => job.jobId !== jobId);
-        if (next.length === existing.length) {
-          return false;
-        }
-        if (next.length === 0) {
-          this.backgroundByThread.delete(key);
-        } else {
-          this.backgroundByThread.set(key, next);
-        }
-        return true;
-      }
-      const detail = readDetailTextFromPayload(envelope.payload);
-      const startedAt =
-        typeof envelope.at === "number" && Number.isFinite(envelope.at) ? envelope.at : 0;
-      const nextRecord: BackgroundWorkRecord = {
-        jobId,
-        ...(detail !== undefined ? { detail } : {}),
-        startedAt,
-      };
-      const idx = existing.findIndex((job) => job.jobId === jobId);
-      const next =
-        idx === -1
-          ? [...existing, nextRecord]
-          : existing.map((job, i) => (i === idx ? nextRecord : job));
-      this.backgroundByThread.set(key, next);
-      return true;
-    }
-    return false;
+    const existing = this.backgroundByThread.get(key) ?? [];
+    const idx = existing.findIndex((job) => job.jobId === jobId);
+    const previous = existing[idx];
+    const detail = backgroundText(envelope.payload, "summary", "command", "detail") ?? previous?.detail;
+    const nextRecord: BackgroundWorkRecord = {
+      jobId,
+      ...(detail !== undefined ? { detail } : {}),
+      startedAt: previous?.startedAt ?? (typeof envelope.at === "number" && Number.isFinite(envelope.at) ? envelope.at : 0),
+    };
+    const next = idx === -1
+      ? [...existing, nextRecord]
+      : existing.map((job, i) => (i === idx ? nextRecord : job));
+    this.backgroundByThread.set(key, next);
+    return true;
   }
 }

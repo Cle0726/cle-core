@@ -215,12 +215,14 @@ function startOfLocalDay(ms: number): number {
 }
 
 function recencyGroup(ms: number): SkillWorkshopProposal["recencyGroup"] {
-  const today = startOfLocalDay(Date.now());
+  const today = new Date(startOfLocalDay(Date.now()));
   const day = startOfLocalDay(ms);
-  if (day === today) {
+  if (day === today.getTime()) {
     return "today";
   }
-  if (day === today - 24 * 60 * 60 * 1000) {
+  // Move by a local calendar day: daylight-saving transitions need not be 24 hours.
+  today.setDate(today.getDate() - 1);
+  if (day === today.getTime()) {
     return "yesterday";
   }
   return "earlier";

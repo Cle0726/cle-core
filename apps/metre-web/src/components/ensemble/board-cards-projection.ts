@@ -88,6 +88,7 @@ export function projectWaitingCardItems(
     source: item.source,
     summary: item.summary,
     createdAt: item.createdAt,
+    snapshotAt: snapshot.generatedAt,
     threadTitle: titles.get(item.threadId) ?? null,
   }));
 }

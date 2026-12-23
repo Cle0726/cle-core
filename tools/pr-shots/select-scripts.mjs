@@ -14,13 +14,21 @@ export function isScenario(file) {
     // `--dist` is ever passed by the workflow), so it must stay excluded
     // like lib.mjs/select-scripts.mjs or pr-shots.yml's Capture step breaks
     // on it for any PR that only touches tools/pr-shots/.
-    !["lib.mjs", "select-scripts.mjs", "metre-web-suite.mjs"].includes(path.posix.basename(file)) &&
+    ![
+      "lib.mjs",
+      "select-scripts.mjs",
+      "metre-web-suite.mjs",
+      // The K8 cross-layer E2E does not produce screenshots.
+      "k8-real-page-crosslayer-e2e.mjs",
+    ].includes(path.posix.basename(file)) &&
     !file.endsWith(".test.mjs")
   );
 }
 
 export function matrixEntry(file) {
-  if (!isScenario(file)) throw new Error(`Invalid screenshot script: ${file}`);
+  if (!isScenario(file)) {
+    throw new Error(`Invalid screenshot script: ${file}`);
+  }
   const root = realpathSync("tools/pr-shots");
   const actual = realpathSync(file);
   if (!actual.startsWith(root + path.sep) || !statSync(actual).isFile()) {
@@ -56,4 +64,6 @@ function main() {
   );
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main();
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main();
+}

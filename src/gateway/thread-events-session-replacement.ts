@@ -4,6 +4,10 @@ import {
 } from "./thread-events-subsystem.js";
 import type { SessionReplacedReason, ThreadEventEnvelope } from "./thread-events.js";
 
+// In-process marker: object spread preserves it for the runtime observer,
+// but JSON broadcast frames never expose it to clients.
+export const SESSION_REPLACEMENT_RECORDED = Symbol("sessionReplacementRecorded");
+
 export function mapSessionEndReasonToReplacedReason(reason: string): SessionReplacedReason | null {
   if (reason === "compaction") {
     return "compaction";

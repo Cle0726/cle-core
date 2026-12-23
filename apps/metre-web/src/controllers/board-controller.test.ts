@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { MetreBoardClient } from "../transport/metre-board-client.js";
+import { createMetreBoardPort } from "./live-shell-facade.js";
 import type { ReactiveController, ReactiveControllerHost } from "lit";
 
 import {
@@ -362,6 +364,38 @@ describe("BoardController anti-reorder (requestSeq)", () => {
 });
 
 describe("BoardController host-driven refresh triggers", () => {
+  it("reads approvals once more after events during a deduplicated snapshot", async () => {
+    const first = defer<unknown>();
+    const request = vi.fn().mockReturnValueOnce(first.promise).mockResolvedValue({
+      ...makeSnapshot(),
+      pending: [{ id: "a", threadId: "t", source: "approval" }],
+    });
+    const board = createMetreBoardPort(new MetreBoardClient({ rpc: { request } }));
+    const controller = new BoardController(makeFakeHost(), { board });
+    const initial = controller.refreshNow();
+    controller.notifyThreadEvent();
+    controller.notifyThreadEvent();
+    expect(request).toHaveBeenCalledTimes(1);
+    first.resolve(makeSnapshot());
+    await initial;
+    await vi.waitFor(() => expect(controller.getTotalPendingCount()).toBe(1));
+    expect(request).toHaveBeenCalledTimes(2);
+  });
+
+  it("drops a queued event refresh on disconnect", async () => {
+    const board = makeFakeBoard();
+    const first = defer<MetreBoardResult<MetreBoardSnapshotView>>();
+    board.fetchSnapshotMock.mockReturnValue(first.promise);
+    const controller = new BoardController(makeFakeHost(), { board });
+    const initial = controller.refreshNow();
+    controller.notifyThreadEvent();
+    controller.hostDisconnected();
+    first.resolve(okResult(makeSnapshot()));
+    await initial;
+    expect(board.fetchSnapshotMock).toHaveBeenCalledTimes(1);
+    expect(controller.getState().snapshot).toBeNull();
+  });
+
   it("notifyThreadEvent triggers a fresh fetchSnapshot call", async () => {
     const host = makeFakeHost();
     const board = makeFakeBoard();

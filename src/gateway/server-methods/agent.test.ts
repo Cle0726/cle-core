@@ -40,6 +40,7 @@ import {
 } from "../../tasks/task-registry.js";
 import { withTempDir } from "../../test-helpers/temp-dir.js";
 import { captureEnv, setTestEnvValue } from "../../test-utils/env.js";
+import { getDefaultThreadEventsSubsystem } from "../thread-events-subsystem.js";
 import { setGatewayDedupeEntry } from "./agent-wait-dedupe.js";
 import { agentHandlers } from "./agent.js";
 import { chatHandlers } from "./chat.js";
@@ -4826,6 +4827,14 @@ describe("gateway agent handler", () => {
   });
 
   it("rolls stale gateway agent sessions even when updatedAt was recently touched", async () => {
+    // Exercise the real replacement emitter from the rollover decision, not just its call shape.
+    const { emitGatewaySessionEndPluginHook } = await vi.importActual<
+      typeof import("../session-reset-service.js")
+    >("../session-reset-service.js");
+    mocks.emitGatewaySessionEndPluginHook.mockImplementation(emitGatewaySessionEndPluginHook);
+    const { events } = getDefaultThreadEventsSubsystem();
+    const key = "agent:main:main";
+    const cursor = events.stats(key).lastSequence;
     const now = Date.parse("2026-04-25T12:00:00.000Z");
     vi.useFakeTimers();
     vi.setSystemTime(now);
@@ -4886,6 +4895,19 @@ describe("gateway agent handler", () => {
       }>();
       expect(call.sessionKey).toBe("agent:main:main");
       expect(call.sessionId).not.toBe("stale-session-id");
+      expect(call.sessionId).toEqual(expect.any(String));
+      const rollover = events
+        .replayAfter(key, cursor)
+        .events.filter((e) => e.kind === "session_replaced");
+      expect(rollover).toMatchObject([
+        {
+          payload: {
+            reason: "midnight_rollover",
+            previousSessionKey: "stale-session-id",
+            newSessionKey: call.sessionId,
+          },
+        },
+      ]);
       expect(capturedEntry?.sessionStartedAt).toBe(now);
       expect(capturedEntry?.lastInteractionAt).toBe(now);
       expect(mocks.emitGatewaySessionEndPluginHook).toHaveBeenCalledTimes(1);

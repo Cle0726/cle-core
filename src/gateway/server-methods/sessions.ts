@@ -129,7 +129,10 @@ import {
 } from "../session-utils.js";
 import { projectSessionsPatchEntry } from "../sessions-patch.js";
 import { resolveSessionKeyFromResolveParams } from "../sessions-resolve.js";
-import { recordSessionReplacedEvent } from "../thread-events-session-replacement.js";
+import {
+  recordSessionReplacedEvent,
+  SESSION_REPLACEMENT_RECORDED,
+} from "../thread-events-session-replacement.js";
 import { setGatewayDedupeEntry } from "./agent-wait-dedupe.js";
 import { chatHandlers } from "./chat.js";
 import { loadOptionalServerMethodModelCatalog } from "./optional-model-catalog.js";
@@ -280,7 +283,7 @@ function shouldAttachPendingMessageSeq(params: { payload: unknown; cached?: bool
 
 function emitSessionOperation(
   context: Pick<GatewayRequestContext, "broadcastToConnIds" | "getSessionEventSubscriberConnIds">,
-  payload: Omit<SessionOperationEvent, "ts">,
+  payload: Omit<SessionOperationEvent, "ts"> & { [SESSION_REPLACEMENT_RECORDED]?: true },
 ) {
   const connIds = context.getSessionEventSubscriberConnIds();
   if (connIds.size === 0) {
@@ -1429,11 +1432,14 @@ export const sessionsHandlers: GatewayRequestHandlers = {
         },
         undefined,
       );
-      emitSessionsChanged(context, {
+      // The reset service already recorded the session_replaced event with old/new IDs.
+      const changed = {
         sessionKey: created.key,
         ...(created.key === "global" ? { agentId: created.agentId } : {}),
         reason: "new",
-      });
+        [SESSION_REPLACEMENT_RECORDED]: true,
+      };
+      emitSessionsChanged(context, changed);
       return;
     }
 
@@ -2265,11 +2271,14 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       return;
     }
     respond(true, { ok: true, key: result.key, entry: result.entry }, undefined);
-    emitSessionsChanged(context, {
+    // The reset service owns the replacement and has the actual old/new IDs.
+    const changed = {
       sessionKey: result.key,
       ...(result.key === "global" ? { agentId: result.agentId } : {}),
       reason,
-    });
+      [SESSION_REPLACEMENT_RECORDED]: true,
+    };
+    emitSessionsChanged(context, changed);
   },
   "sessions.delete": async ({ params, respond, client, isWebchatConnect, context }) => {
     if (!assertValidParams(params, validateSessionsDeleteParams, "sessions.delete", respond)) {
@@ -2823,7 +2832,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
               undefined,
             );
             if (trimResult.compacted) {
-              recordSessionReplacedEvent({
+              const replacement = recordSessionReplacedEvent({
                 threadId: target.canonicalKey,
                 reason: "compaction",
                 previousSessionKey: sessionId,
@@ -2836,6 +2845,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
                   : {}),
                 reason: "compact",
                 compacted: true,
+                ...(replacement ? { [SESSION_REPLACEMENT_RECORDED]: true } : {}),
               });
             }
             return;
@@ -2877,7 +2887,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
               ? { agentId: target.agentId }
               : {}),
           });
-          const emitCompactionEnd = (completed: boolean, reason?: string) =>
+          const emitCompactionEnd = (completed: boolean, reason?: string, recorded = false) =>
             emitSessionOperation(context, {
               operationId,
               operation: "compact",
@@ -2888,6 +2898,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
                 : {}),
               completed,
               reason,
+              ...(recorded ? { [SESSION_REPLACEMENT_RECORDED]: true as const } : {}),
             });
           let result: Awaited<ReturnType<typeof compactEmbeddedAgentSession>>;
           try {
@@ -2982,7 +2993,16 @@ export const sessionsHandlers: GatewayRequestHandlers = {
             }
           }
 
-          emitCompactionEnd(result.ok && result.compacted, result.reason);
+          const replacement =
+            result.ok && result.compacted
+              ? recordSessionReplacedEvent({
+                  threadId: target.canonicalKey,
+                  reason: "compaction",
+                  previousSessionKey: sessionId,
+                  newSessionKey: result.result?.sessionId ?? sessionId,
+                })
+              : null;
+          emitCompactionEnd(result.ok && result.compacted, result.reason, Boolean(replacement));
           respond(
             true,
             {
@@ -3002,14 +3022,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
                 : {}),
               reason: "compact",
               compacted: result.compacted,
-            });
-          }
-          if (result.ok && result.compacted) {
-            recordSessionReplacedEvent({
-              threadId: target.canonicalKey,
-              reason: "compaction",
-              previousSessionKey: sessionId,
-              newSessionKey: result.result?.sessionId ?? sessionId,
+              ...(replacement ? { [SESSION_REPLACEMENT_RECORDED]: true } : {}),
             });
           }
         },

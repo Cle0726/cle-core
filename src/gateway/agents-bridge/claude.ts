@@ -5,6 +5,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { createInterface, type Interface } from "node:readline";
+import { redactSensitiveText } from "../../logging/redact.js";
 import { ClaudeProcessGroup, type Platform, type ProcessSignal } from "./process-group.js";
 import {
   classifyAdapterFailure,
@@ -72,7 +73,13 @@ type TurnStatus =
   | "interrupted"
   | "cancelled";
 
-type TurnState = { id: string; status: TurnStatus; lastUuid: string | null; usage?: TurnUsage };
+type TurnState = {
+  id: string;
+  status: TurnStatus;
+  lastUuid: string | null;
+  pendingOutputs?: Map<string, "command" | "patch">;
+  usage?: TurnUsage;
+};
 type ChildState = { id: string; status: string; background?: boolean };
 type ApprovalState = { threadId: string; turnId: string; tool: unknown; input: unknown };
 type ProcessState = {
@@ -140,9 +147,11 @@ type ProviderMessage = {
   task_id?: string;
   task_type?: string;
   tool_use_id?: string;
+  tool_use_result?: { stdout?: unknown; stderr?: unknown; structuredPatch?: unknown };
   status?: string;
   is_error?: boolean;
   result?: string;
+  usage?: Record<string, unknown>;
   api_error_status?: unknown;
 };
 
@@ -544,6 +553,7 @@ export class ClaudeAdapter {
       return;
     }
     turn.status = status;
+    turn.pendingOutputs?.clear();
     this.clearApprovals(state, turn.id, status !== "interrupted");
     this.emit("provider_turn.updated", { threadId: state.threadId, turnId: turn.id, status });
     const fields: Record<string, unknown> = {
@@ -758,11 +768,15 @@ export class ClaudeAdapter {
       } else if (state.background.get(owner.id) === "running") {
         this.setBackground(state, owner.id, status);
       }
-    } else if (msg.subtype === "status" || msg.subtype === "compact_boundary") {
+    } else if (
+      msg.subtype === "status" ||
+      msg.subtype === "compact_boundary" ||
+      msg.subtype === "api_retry"
+    ) {
       this.emit("provider_thread.updated", {
         threadId,
         turnId,
-        status: msg.status ?? msg.subtype,
+        status: msg.subtype === "api_retry" ? "api_retry" : (msg.status ?? msg.subtype),
       });
     }
   }
@@ -789,6 +803,17 @@ export class ClaudeAdapter {
           text: block.text,
         });
       } else if (assistant && block.type === "tool_use") {
+        if (turn && LIVE.has(turn.status) && typeof block.id === "string") {
+          const outputKind =
+            block.name === "Bash" || block.name === "PowerShell"
+              ? "command"
+              : ["Edit", "MultiEdit", "Write", "NotebookEdit"].includes(block.name)
+                ? "patch"
+                : undefined;
+          if (outputKind) {
+            (turn.pendingOutputs ??= new Map()).set(block.id, outputKind);
+          }
+        }
         const item = { id: block.id, type: "tool_use", name: block.name };
         this.emit("turn_item.updated", { threadId, turnId, item, status: "running" });
         this.emit("node.updated", { threadId, turnId, item, status: "running" });
@@ -813,6 +838,38 @@ export class ClaudeAdapter {
           item: { id: block.tool_use_id, type: "tool_use" },
           status: failed ? "failed" : "completed",
         });
+        // stream-json user tool_result messages carry the native result next
+        // to message.content. Project only known output, not the entire result
+        // (which may include a full file, image or the original patch).
+        const outputKind = turn?.pendingOutputs?.get(block.tool_use_id);
+        turn?.pendingOutputs?.delete(block.tool_use_id);
+        if (outputKind && blocks.length === 1 && msg.tool_use_result) {
+          for (const channel of ["stdout", "stderr"] as const) {
+            const value = msg.tool_use_result[channel];
+            if (outputKind === "command" && typeof value === "string" && value) {
+              this.emit("command_output.delta", {
+                threadId,
+                turnId,
+                itemId: block.tool_use_id,
+                channel,
+                delta: redactSensitiveText(value, { mode: "tools" }),
+              });
+            }
+          }
+          if (
+            outputKind === "patch" &&
+            !failed &&
+            Array.isArray(msg.tool_use_result.structuredPatch) &&
+            msg.tool_use_result.structuredPatch.length
+          ) {
+            this.emit("turn_item.updated", {
+              threadId,
+              turnId,
+              item: { id: block.tool_use_id, type: "diff", hasDiff: true },
+              status: "completed",
+            });
+          }
+        }
         const child = state.children.get(block.tool_use_id);
         // A background agent returns its "started" result at once; the task notification ends it.
         if (child?.status === "running" && !child.background) {
@@ -879,6 +936,13 @@ export class ClaudeAdapter {
     // The reply to an already-interrupted/failed turn is dropped; it must not end a newer turn.
     if (!head || TERMINAL.has(head.status)) {
       return;
+    }
+    const rawUsage = msg.usage;
+    if (rawUsage && typeof rawUsage === "object" && !Array.isArray(rawUsage)) {
+      const usage = normalizeTurnUsage(rawUsage);
+      if (usage) {
+        head.usage = mergeUsage(head.usage, usage);
+      }
     }
     state.history.push({ turnId: head.id, uuid: head.lastUuid });
     if (

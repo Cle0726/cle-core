@@ -6,6 +6,7 @@ import type { SessionRow } from "../../transport/rpc-types.js";
 export type SessionStatusBadge = "running" | "pending" | "error" | "unread" | "idle";
 
 export interface SessionBadgeInput {
+  readonly unread?: boolean;
   readonly hasActiveRun?: boolean;
   readonly label?: string;
   readonly hasPendingRequest?: boolean;
@@ -28,7 +29,7 @@ export function classifySessionBadge(input: SessionBadgeInput): SessionStatusBad
   if (input.hasActiveRun === true) {
     return "running";
   }
-  if (label.includes("未读")) {
+  if (typeof input.unread === "boolean" ? input.unread : label.includes("未读")) {
     return "unread";
   }
   return "idle";
@@ -41,6 +42,7 @@ export function classifySessionRowBadge(
   return classifySessionBadge({
     hasActiveRun: row.hasActiveRun === true || (row.activeRunIds?.length ?? 0) > 0,
     label: row.label,
+    unread: row.unread,
     hasPendingRequest: pendingSessionKeys.has(row.key),
   });
 }

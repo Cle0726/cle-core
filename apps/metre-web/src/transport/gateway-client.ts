@@ -363,7 +363,13 @@ export class GatewayClient {
     if (!this.socket || this.socket.readyState !== 1) {
       return;
     }
-    this.socket.send(JSON.stringify(frame));
+    const socket = this.socket;
+    const serialized = JSON.stringify(frame);
+    try {
+      socket.send(serialized);
+    } catch {
+      this.handleClose(socket);
+    }
   }
 
   private setConnectTimeout(): void {

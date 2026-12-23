@@ -8,6 +8,14 @@ import {
   type PluginPreview,
 } from "./client.ts";
 
+// Match dsh-compat's PERMISSION_LABEL without importing the Node inspector into the UI.
+const permissionLabels = new Map([
+  ["credentials", "读取或保存凭据（API 密钥、令牌、环境变量）"],
+  ["filesystem", "读写你电脑上的文件"],
+  ["network", "联网"],
+  ["exec", "执行命令 / 启动其他程序"],
+]);
+
 export class CommunityMarket extends LitElement {
   override createRenderRoot() {
     return this;
@@ -21,13 +29,51 @@ export class CommunityMarket extends LitElement {
   @state() private removing: string | null = null;
   @state() private busy = false;
   @state() private error = "";
+  @state() private marketEnabled: boolean | null = null;
   private generation = 0;
+  private previewClient: GatewayBrowserClient | null = null;
+  private confirming: PluginPreview | null = null;
+
+  override connectedCallback() {
+    super.connectedCallback();
+    if (this.hasUpdated && this.client) {
+      void this.search();
+    }
+  }
+
+  override disconnectedCallback() {
+    this.generation++;
+    this.discardPreview();
+    this.busy = false;
+    this.marketEnabled = null;
+    super.disconnectedCallback();
+  }
+
+  private cancelToken(client: GatewayBrowserClient | null, token: string) {
+    if (client && token) {
+      void Promise.resolve()
+        .then(() => communityPluginClient(client).cancel(token))
+        .catch(() => {});
+    }
+  }
+
+  private discardPreview() {
+    const preview = this.preview;
+    const client = this.previewClient;
+    this.preview = null;
+    this.previewClient = null;
+    if (preview && this.confirming !== preview) {
+      this.cancelToken(client, preview.token);
+    }
+  }
 
   override updated(changed: Map<PropertyKey, unknown>) {
     if (changed.has("client")) {
       this.generation++;
       this.busy = false;
-      this.preview = null;
+      this.discardPreview();
+      this.marketEnabled = null;
+      this.error = "";
       this.plugins = [];
       this.installed = [];
       if (this.client) {
@@ -36,7 +82,7 @@ export class CommunityMarket extends LitElement {
     }
   }
   private async run(action: () => Promise<void>) {
-    if (!this.client || this.busy) {
+    if (!this.client || !this.isConnected || this.busy) {
       return;
     }
     const generation = this.generation;
@@ -44,9 +90,20 @@ export class CommunityMarket extends LitElement {
     this.error = "";
     try {
       await action();
-    } catch {
+    } catch (error) {
       if (generation === this.generation) {
-        this.error = "操作失败，请重试";
+        const gatewayError = error as {
+          name?: unknown;
+          gatewayCode?: unknown;
+          message?: unknown;
+        } | null;
+        this.error =
+          gatewayError?.name === "GatewayRequestError" &&
+          gatewayError.gatewayCode === "INVALID_REQUEST" &&
+          typeof gatewayError.message === "string" &&
+          gatewayError.message
+            ? gatewayError.message
+            : "操作失败，请重试";
       }
     } finally {
       if (generation === this.generation) {
@@ -59,16 +116,30 @@ export class CommunityMarket extends LitElement {
     if (!client) {
       return;
     }
+    const generation = this.generation;
     return this.run(async () => {
-      const result = await communityPluginClient(client).search(this.query);
-      if (client === this.client) {
+      const api = communityPluginClient(client);
+      const isCurrent = () =>
+        client === this.client && generation === this.generation && this.isConnected;
+      if (this.marketEnabled === null) {
+        const status = await api.status();
+        if (!isCurrent()) {
+          return;
+        }
+        this.marketEnabled = status.enabled === true;
+      }
+      if (!this.marketEnabled) {
+        return;
+      }
+      const result = await api.search(this.query);
+      if (isCurrent()) {
         this.plugins = result.plugins;
       }
     });
   }
   private showInstalled() {
     this.tab = "installed";
-    this.preview = null;
+    this.discardPreview();
     const client = this.client;
     if (!client) {
       return;
@@ -80,30 +151,107 @@ export class CommunityMarket extends LitElement {
       }
     });
   }
-  private open(plugin: MarketPlugin) {
-    if (!plugin.compatible || !this.client) {
+  private open(plugin: MarketPlugin, opener: HTMLButtonElement) {
+    if (!plugin.compatible || !this.client || this.marketEnabled !== true) {
       return;
     }
     const client = this.client;
+    const doc = this.ownerDocument;
+    const openerOwnsFocus = () => doc.activeElement === opener || doc.activeElement === doc.body;
+    const focusWasOnOpener = openerOwnsFocus();
+    const generation = this.generation;
     return this.run(async () => {
       const preview = await communityPluginClient(client).preview(plugin);
-      if (client === this.client) {
-        this.preview = preview;
+      if (
+        client !== this.client ||
+        generation !== this.generation ||
+        !this.isConnected ||
+        this.tab !== "market"
+      ) {
+        this.cancelToken(client, preview.token);
+        return;
+      }
+      const moveFocus = focusWasOnOpener && openerOwnsFocus();
+      this.discardPreview();
+      this.previewClient = client;
+      this.preview = preview;
+      await this.updateComplete;
+      if (moveFocus && this.preview === preview && openerOwnsFocus()) {
+        this.querySelector<HTMLButtonElement>("[data-market-preview-back]")?.focus();
       }
     });
+  }
+
+  private async closePreview() {
+    const preview = this.preview;
+    if (!preview) {
+      return;
+    }
+    const client = this.client;
+    const doc = this.ownerDocument;
+    const detail = this.querySelector(".community-market__detail");
+    const withinPreview = doc.activeElement === doc.body || detail?.contains(doc.activeElement);
+    this.discardPreview();
+    await this.updateComplete;
+    if (
+      !withinPreview ||
+      this.preview ||
+      this.client !== client ||
+      doc.activeElement !== doc.body
+    ) {
+      return;
+    }
+    const opener = Array.from(
+      this.querySelectorAll<HTMLButtonElement>("[data-market-plugin-id]:enabled"),
+    ).find((button) => button.dataset.marketPluginId === preview.plugin.id);
+    (opener ?? this.querySelector<HTMLInputElement>(".community-market__search input"))?.focus();
+  }
+
+  private handlePreviewKeydown(event: KeyboardEvent) {
+    if (
+      event.key !== "Escape" ||
+      event.defaultPrevented ||
+      event.isComposing ||
+      event.keyCode === 229 ||
+      event.repeat
+    ) {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    void this.closePreview();
   }
   private confirm() {
     const preview = this.preview;
     const client = this.client;
-    if (!client || !preview?.plugin.compatible) {
+    if (!client || !preview?.plugin.compatible || this.marketEnabled !== true) {
       return;
     }
+    const generation = this.generation;
+    const isCurrent = () =>
+      client === this.client && generation === this.generation && this.isConnected;
     return this.run(async () => {
-      await communityPluginClient(client).confirm(preview.token, preview.permissions);
-      if (client === this.client) {
+      this.confirming = preview;
+      try {
+        await communityPluginClient(client).confirm(preview.token, preview.permissions);
+      } catch (error) {
+        if (this.preview !== preview || !isCurrent()) {
+          this.cancelToken(client, preview.token);
+        }
+        throw error;
+      } finally {
+        if (this.confirming === preview) {
+          this.confirming = null;
+        }
+      }
+      if (isCurrent() && this.preview === preview) {
         this.preview = null;
+        this.previewClient = null;
         this.tab = "installed";
-        this.installed = (await communityPluginClient(client).list()).plugins;
+        const result = await communityPluginClient(client).list();
+        if (isCurrent()) {
+          this.installed = result.plugins;
+        }
       }
     });
   }
@@ -131,7 +279,7 @@ export class CommunityMarket extends LitElement {
           ?disabled=${this.busy}
           @click=${() => {
             this.tab = "market";
-            this.preview = null;
+            this.discardPreview();
             void this.search();
           }}
         >
@@ -148,6 +296,9 @@ export class CommunityMarket extends LitElement {
       </nav>
       ${!this.client ? html`<div role="alert">未连接</div>` : nothing}
       ${this.error ? html`<div role="alert">${this.error}</div>` : nothing}
+      ${this.marketEnabled === false
+        ? html`<p role="status">社区插件未启用，仍可查看已安装插件。</p>`
+        : nothing}
       ${this.tab === "market" ? this.renderMarket() : this.renderInstalled()}
     </section>`;
   }
@@ -160,10 +311,15 @@ export class CommunityMarket extends LitElement {
   private renderMarket() {
     if (this.preview) {
       const p = this.preview;
-      return html`<div class="card community-market__detail">
+      return html`<div
+        class="card community-market__detail"
+        @keydown=${(event: KeyboardEvent) => this.handlePreviewKeydown(event)}
+      >
         <div class="community-market__heading">
           <h2>${p.plugin.name}</h2>
-          <button class="btn" @click=${() => (this.preview = null)}>返回</button>
+          <button class="btn" data-market-preview-back @click=${() => void this.closePreview()}>
+            返回
+          </button>
         </div>
         <dl>
           <dt>来源</dt>
@@ -182,13 +338,18 @@ export class CommunityMarket extends LitElement {
         <h3>权限</h3>
         <div class="community-market__permissions">
           ${p.permissions.length
-            ? p.permissions.map((permission) => html`<strong>${permission}</strong>`)
+            ? p.permissions.map(
+                (permission) =>
+                  html`<strong title=${permission}
+                    >${permissionLabels.get(permission) ?? permission}</strong
+                  >`,
+              )
             : "无"}
         </div>
         ${!p.plugin.compatible ? html`<div role="alert">不支持：${p.plugin.reason}</div>` : nothing}
         <button
           class="btn primary"
-          ?disabled=${this.busy || !p.plugin.compatible}
+          ?disabled=${this.busy || this.marketEnabled !== true || !p.plugin.compatible}
           @click=${() => void this.confirm()}
         >
           确认安装
@@ -209,10 +370,14 @@ export class CommunityMarket extends LitElement {
             .value=${this.query}
             @input=${(e: Event) => (this.query = (e.target as HTMLInputElement).value)}
         /></label>
-        <button class="btn" ?disabled=${this.busy || !this.client}>搜索</button>
+        <button class="btn" ?disabled=${this.busy || !this.client || this.marketEnabled === false}>
+          搜索
+        </button>
       </form>
       <div class="community-market__grid">
-        ${this.renderListStatus(this.plugins.length, "未找到插件，可尝试其他关键词。")}
+        ${this.marketEnabled === false
+          ? nothing
+          : this.renderListStatus(this.plugins.length, "未找到插件，可尝试其他关键词。")}
         ${this.plugins.map(
           (p) => html`<article class="card community-market__item">
             <div class="community-market__heading">
@@ -226,8 +391,10 @@ export class CommunityMarket extends LitElement {
             ${!p.compatible ? html`<div role="status">${p.reason}</div>` : nothing}
             <button
               class="btn community-market__item-action"
-              ?disabled=${this.busy || !p.compatible}
-              @click=${() => void this.open(p)}
+              data-market-plugin-id=${p.id}
+              ?disabled=${this.busy || this.marketEnabled !== true || !p.compatible}
+              @click=${(event: Event) =>
+                void this.open(p, event.currentTarget as HTMLButtonElement)}
             >
               详情
             </button>

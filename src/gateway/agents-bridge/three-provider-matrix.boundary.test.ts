@@ -1,8 +1,9 @@
 import type { ChildProcess } from "node:child_process";
 import { EventEmitter } from "node:events";
+import fs from "node:fs";
 import { createInterface } from "node:readline";
 import { PassThrough } from "node:stream";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createChildRequestProjection } from "../child-requests.js";
 import { createContinuationWakeTracker } from "../continuation-wake.js";
 import { createPendingRequestStore } from "../pending-requests.js";
@@ -96,7 +97,52 @@ function createFakePipeChild(): FakePipeChild {
   return child;
 }
 
-function createFakeClaudeSpawn() {
+type PeerDecision = "allow" | "deny";
+type Packet = Record<string, unknown>;
+const record = (value: unknown): Packet =>
+  value && typeof value === "object" ? (value as Packet) : {};
+// The fake consumes only a valid native reply to its own request. A gateway
+// state update or a response for another ID must not release the operation.
+function nativeDecision(provider: Provider, packet: Packet): PeerDecision | undefined {
+  if (provider === "claude") {
+    const reply = record(packet.response);
+    if (
+      packet.type !== "control_response" ||
+      reply.subtype !== "success" ||
+      reply.request_id !== APPROVAL_IDS.claude
+    ) {
+      return;
+    }
+    const behavior = record(reply.response).behavior;
+    return behavior === "allow" || behavior === "deny" ? behavior : undefined;
+  }
+  if (packet.id !== APPROVAL_IDS[provider] || packet.method !== undefined) {
+    return;
+  }
+  const result = record(packet.result);
+  if (provider === "codex") {
+    return result.decision === "accept"
+      ? "allow"
+      : result.decision === "decline"
+        ? "deny"
+        : undefined;
+  }
+  const outcome = record(result.outcome);
+  if (outcome.outcome === "cancelled") {
+    return "deny";
+  }
+  if (outcome.outcome !== "selected") {
+    return;
+  }
+  return outcome.optionId === "allow-once"
+    ? "allow"
+    : outcome.optionId === "deny"
+      ? "deny"
+      : undefined;
+}
+
+type OnPeerDecision = (provider: Provider, decision: PeerDecision) => void;
+function createFakeClaudeSpawn(onDecision?: OnPeerDecision) {
   const written: Array<Record<string, unknown>> = [];
   let activeChild: FakePipeChild | null = null;
   const send = (payload: Record<string, unknown>) => {
@@ -111,6 +157,10 @@ function createFakeClaudeSpawn() {
       }
       const msg = JSON.parse(line) as Record<string, unknown>;
       written.push(msg);
+      const decision = nativeDecision("claude", msg);
+      if (decision) {
+        onDecision?.("claude", decision);
+      }
       const req = msg.request as { subtype?: string } | undefined;
       if (msg.type === "control_request" && req?.subtype === "interrupt") {
         send({
@@ -137,7 +187,7 @@ function createFakeClaudeSpawn() {
   };
 }
 
-function createFakeCodexSpawn() {
+function createFakeCodexSpawn(onDecision?: OnPeerDecision) {
   const written: Array<Record<string, unknown>> = [];
   let activeChild: FakePipeChild | null = null;
   let usageMessage: string | null = null;
@@ -157,6 +207,10 @@ function createFakeCodexSpawn() {
         params?: Record<string, unknown>;
       };
       written.push(msg as Record<string, unknown>);
+      const decision = nativeDecision("codex", msg);
+      if (decision) {
+        onDecision?.("codex", decision);
+      }
       if (msg.method === "initialize") {
         send({ id: msg.id, result: {} });
       } else if (msg.method === "thread/start") {
@@ -190,7 +244,7 @@ function createFakeCodexSpawn() {
   };
 }
 
-function createFakeAntigravitySpawn() {
+function createFakeAntigravitySpawn(onDecision?: OnPeerDecision) {
   const written: Array<Record<string, unknown>> = [];
   let activeChild: FakePipeChild | null = null;
   let promptRequestId: number | null = null;
@@ -212,6 +266,10 @@ function createFakeAntigravitySpawn() {
       }
       const msg = JSON.parse(line) as { id?: number; method?: string };
       written.push(msg as Record<string, unknown>);
+      const decision = nativeDecision("antigravity", msg);
+      if (decision) {
+        onDecision?.("antigravity", decision);
+      }
       if (msg.method === "initialize") {
         send({
           id: msg.id,
@@ -254,7 +312,7 @@ function createFakeAntigravitySpawn() {
   };
 }
 
-type HarnessOptions = { maxItems?: number };
+type HarnessOptions = { maxItems?: number; onDecision?: OnPeerDecision };
 
 function createHarness(options: HarnessOptions = {}) {
   let clock = 1000;
@@ -262,9 +320,9 @@ function createHarness(options: HarnessOptions = {}) {
     clock += 10;
     return clock;
   };
-  const claudeFake = createFakeClaudeSpawn();
-  const codexFake = createFakeCodexSpawn();
-  const agyFake = createFakeAntigravitySpawn();
+  const claudeFake = createFakeClaudeSpawn(options.onDecision);
+  const codexFake = createFakeCodexSpawn(options.onDecision);
+  const agyFake = createFakeAntigravitySpawn(options.onDecision);
 
   const claude = createClaudeAdapter({ spawnImpl: claudeFake.spawnImpl, interruptSettleMs: 20 });
   const codex = createCodexAdapter({ spawnImpl: codexFake.spawnImpl, timeout: 5000 });
@@ -559,6 +617,175 @@ async function runConcurrentIsolation(h: Harness, stoppedProvider: Provider | nu
   }
   expect(h.childRequests.list("parent-main")).toEqual([]);
 }
+
+// Only the fake peer that receives a wire-level grant will emit these
+// harmless observations. No command or file edit ever runs in this fixture.
+function emitApprovedOperation(h: Harness, provider: Provider) {
+  const output = "synthetic-command-output";
+  if (provider === "claude") {
+    for (const [id, name, result] of [
+      ["cmd", "Bash", { stdout: output, stderr: "" }],
+      ["edit", "Edit", { structuredPatch: [{ oldStart: 1, newStart: 1 }] }],
+    ] as const) {
+      h.claudeFake.send({
+        type: "assistant",
+        message: { content: [{ type: "tool_use", id, name, input: {} }] },
+      });
+      h.claudeFake.send({
+        type: "user",
+        message: { content: [{ type: "tool_result", tool_use_id: id, content: "ok" }] },
+        tool_use_result: result,
+      });
+    }
+  } else if (provider === "codex") {
+    const ids = { threadId: "codex-native-1", turnId: "codex-turn-1" };
+    h.codexFake.send({
+      method: "item/commandExecution/outputDelta",
+      params: { ...ids, itemId: "cmd", delta: output },
+    });
+    h.codexFake.send({
+      method: "turn/diff/updated",
+      params: { ...ids, diff: "@@ synthetic change @@" },
+    });
+  } else {
+    h.agyFake.sendUpdate({
+      sessionUpdate: "tool_call_update",
+      toolCallId: `tool-${provider}`,
+      status: "completed",
+      content: [{ type: "content", content: { type: "text", text: output } }],
+    });
+    h.agyFake.sendUpdate({
+      sessionUpdate: "tool_call",
+      toolCallId: "edit",
+      kind: "edit",
+      status: "completed",
+      content: [{ type: "diff", path: "sample.txt", oldText: "before", newText: "after" }],
+    });
+  }
+}
+
+describe("K8-2 permission decisions consumed by the fake peers", () => {
+  for (const provider of PROVIDERS) {
+    for (const expected of ["allow", "deny"] as const) {
+      it(`${provider}: the peer consumes ${expected}; only a grant releases command output and the patch`, async () => {
+        const received: PeerDecision[] = [];
+        const h = createHarness({
+          onDecision: (source, decision) => {
+            expect(source).toBe(provider);
+            received.push(decision);
+            if (decision === "allow") {
+              emitApprovedOperation(h, source);
+            }
+          },
+        });
+        // None of these in-memory CLIs needs a file. Fail before a real read,
+        // rather than actually opening credentials to see what was accessed.
+        const rejectRead = () => {
+          throw new Error("unexpected bridge filesystem read");
+        };
+        const reads = [
+          vi.spyOn(fs, "readFileSync").mockImplementation(rejectRead),
+          vi.spyOn(fs, "readFile").mockImplementation(rejectRead),
+          vi.spyOn(fs, "openSync").mockImplementation(rejectRead),
+          vi.spyOn(fs, "open").mockImplementation(rejectRead),
+          vi.spyOn(fs.promises, "readFile").mockImplementation(rejectRead),
+          vi.spyOn(fs.promises, "open").mockImplementation(rejectRead),
+        ];
+        const thread = THREAD_IDS[provider];
+        try {
+          await startProvider(h, provider);
+          await dispatchTurn(h, provider);
+          streamPartial(h, provider);
+          raiseApproval(h, provider);
+          await waitFor(() => h.pendingRequestStore.listPending(thread).length === 1);
+          expect(received).toEqual([]);
+          const cursor = h.threadEventStore.stats(thread).lastSequence;
+          const pending = h.pendingRequestStore.listPending(thread)[0]!;
+          await h.bridge.respondApproval({
+            threadId: thread,
+            requestId: pending.id,
+            decision: expected,
+          });
+          await waitFor(() => received.length === 1);
+          expect(received).toEqual([expected]);
+          finishTurn(h, provider);
+          await waitFor(() => h.events(thread).some((e) => e.kind === "turn_completed"));
+          const replay = h.threadEventStore.replayAfter(thread, cursor);
+          expect(replay.events).toEqual(h.events(thread).filter((e) => e.sequence > cursor));
+          const payloads = replay.events.map((e) => payloadOf(e));
+          const output = payloads.some(
+            (v) =>
+              v.delta === "synthetic-command-output" ||
+              JSON.stringify(record(v.item).content)?.includes("synthetic-command-output"),
+          );
+          const patch = payloads.some((v) => {
+            const item = record(v.item);
+            return (
+              (item.type === "diff" && item.hasDiff === true) ||
+              (item.kind === "edit" &&
+                Array.isArray(item.content) &&
+                item.content.some((x) => record(x).type === "diff"))
+            );
+          });
+          expect(output).toBe(expected === "allow");
+          expect(patch).toBe(expected === "allow");
+          expect(h.events(thread).some((e) => e.kind === "tool_call")).toBe(true);
+          for (const read of reads) {
+            expect(read).not.toHaveBeenCalled();
+          }
+        } finally {
+          for (const read of reads) {
+            read.mockRestore();
+          }
+          await h.bridge.closeAll();
+        }
+      });
+    }
+  }
+});
+
+describe("ACP permission choice scope", () => {
+  it("a single refusal cancels on the wire if the peer offers no one-time refusal", async () => {
+    const received: PeerDecision[] = [];
+    const h = createHarness({ onDecision: (_provider, decision) => received.push(decision) });
+    const threadId = THREAD_IDS.antigravity;
+    try {
+      await startProvider(h, "antigravity");
+      await dispatchTurn(h, "antigravity");
+      h.agyFake.send({
+        id: APPROVAL_IDS.antigravity,
+        method: "session/request_permission",
+        params: {
+          sessionId: "agy-native-1",
+          toolCall: { toolCallId: "synthetic" },
+          options: [
+            { optionId: "always", kind: "allow_always" },
+            { optionId: "never", kind: "reject_always" },
+          ],
+        },
+      });
+      await waitFor(() => h.pendingRequestStore.listPending(threadId).length === 1);
+      const requestId = h.pendingRequestStore.listPending(threadId)[0]!.id;
+      await expect(
+        h.bridge.respondApproval({ threadId, requestId, decision: "allow" }),
+      ).rejects.toThrow(/no allow_once/);
+      await expect(
+        h.bridge.respondApproval({ threadId, requestId, decision: "deny", optionId: "always" }),
+      ).rejects.toThrow(/conflicts/);
+      expect(received).toEqual([]);
+      await h.bridge.respondApproval({ threadId, requestId, decision: "deny" });
+      await waitFor(() => received.length === 1);
+      expect(received).toEqual(["deny"]);
+      expect(h.agyFake.written).toContainEqual({
+        jsonrpc: "2.0",
+        id: APPROVAL_IDS.antigravity,
+        result: { outcome: { outcome: "cancelled" } },
+      });
+    } finally {
+      await h.bridge.closeAll();
+    }
+  });
+});
 
 describe("K8-2 three-provider boundary matrix: scenario A (mid-turn stop)", () => {
   for (const provider of PROVIDERS) {

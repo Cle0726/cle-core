@@ -89,6 +89,7 @@ export class MetreFindBar extends LitElement {
   @state() private totalMatches = 0;
   @state() private currentIndex = -1;
 
+  private matchScope: Element | null = null;
   private matchRanges: readonly Range[] = [];
   private matchLocations: readonly (MatchLocation | null)[] = [];
   private shadowRoots: readonly ShadowRoot[] = [];
@@ -259,17 +260,20 @@ export class MetreFindBar extends LitElement {
 
   /** Moves to the next or previous match, wrapping at both ends. */
   step(direction: StepDirection): boolean {
-    if (this.matchRanges.some((range) => range.collapsed || !range.startContainer.isConnected)) {
+    if (!this.open || !this.isConnected) {
+      return false;
+    }
+    const scopeChanged = this.matchScope !== this.resolveScope();
+    if (scopeChanged || this.matchRanges.some((range) => range.collapsed || !range.startContainer.isConnected)) {
       this.runSearch(false);
     }
     if (this.matchRanges.length === 0) {
       return false;
     }
-    const next = stepMatchIndex(
-      this.matchRanges.length,
-      this.currentIndex >= 0 ? this.currentIndex : null,
-      direction,
-    );
+    // A different timeline has no current hit to advance past.
+    const next = scopeChanged
+      ? (direction === "next" ? 0 : this.matchRanges.length - 1)
+      : stepMatchIndex(this.matchRanges.length, this.currentIndex >= 0 ? this.currentIndex : null, direction);
     if (next === null) {
       return false;
     }
@@ -417,6 +421,7 @@ export class MetreFindBar extends LitElement {
     const previous = fresh ? undefined : this.matchRanges[this.currentIndex];
     const location = fresh ? null : this.matchLocations[this.currentIndex];
     const collected = collectThreadRanges(scope, this.query, MAX_FIND_MATCHES);
+    this.matchScope = scope;
     this.matchRanges = collected.ranges;
     this.matchLocations = locateMatches(this.matchRanges);
     this.shadowRoots = collected.shadowRoots;
@@ -462,6 +467,7 @@ export class MetreFindBar extends LitElement {
   }
 
   private resetMatches(): void {
+    this.matchScope = null;
     this.matchRanges = [];
     this.matchLocations = [];
     this.shadowRoots = [];

@@ -22,8 +22,20 @@ describe("statusText", () => {
 
 describe("normalizePreview", () => {
   it("handles missing/partial preview results", () => {
-    expect(normalizePreview(null)).toEqual({ token: "", files: [], skills: [] });
-    expect(normalizePreview({})).toEqual({ token: "", files: [], skills: [] });
+    expect(normalizePreview(null)).toEqual({
+      token: "",
+      files: [],
+      skills: [],
+      mcp: [],
+      mcpWarnings: [],
+    });
+    expect(normalizePreview({})).toEqual({
+      token: "",
+      files: [],
+      skills: [],
+      mcp: [],
+      mcpWarnings: [],
+    });
     expect(
       normalizePreview({
         token: "t1",
@@ -34,6 +46,8 @@ describe("normalizePreview", () => {
       token: "t1",
       files: [{ path: "SKILL.md", isScript: false }],
       skills: [{ name: "demo" }],
+      mcp: [],
+      mcpWarnings: [],
     });
   });
 });

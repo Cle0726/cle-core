@@ -20,6 +20,7 @@ import {
   closeWorkbenchTab,
   createEmptyWorkbenchTabsState,
   openWorkbenchTab,
+  sanitizeWorkbenchPath,
   type CloseTabResult,
   type WorkbenchTabsState,
 } from "../components/workbench/workbench-tabs-store.js";
@@ -66,6 +67,8 @@ export interface DiffWorkbenchBridgeOptions {
   readonly rpc?: DiffWorkbenchBridgeRpc;
   readonly diffRpcMethod?: string;
   readonly fileReadMethod?: string;
+  /** Use the native, session-scoped workspace preview instead of the legacy port. */
+  readonly sessionFileRead?: boolean;
   readonly now?: () => number;
   readonly maxTabs?: number;
   readonly terminalBufferLimit?: number;
@@ -307,9 +310,21 @@ function extractFileContent(raw: unknown): string | null {
     return raw;
   }
   if (isPlainRecord(raw)) {
-    return firstString(raw.content, raw.text, raw.data);
+    // Empty files are valid. Only fall back to aliases for non-string fields.
+    for (const value of [raw.content, raw.text, raw.data]) {
+      if (typeof value === "string") {
+        return value;
+      }
+    }
   }
   return null;
+}
+
+function readSessionFileContent(raw: unknown, sessionKey: string | null): string | null {
+  if (!isPlainRecord(raw) || raw.sessionKey !== sessionKey || !isPlainRecord(raw.file)) {
+    return null;
+  }
+  return typeof raw.file.content === "string" ? raw.file.content : null;
 }
 
 /** K8-3 diff + workbench real-data bridge. See module header for scope. */
@@ -318,6 +333,7 @@ class DiffWorkbenchBridgeImpl implements DiffWorkbenchBridge {
   private readonly rpc: DiffWorkbenchBridgeRpc | undefined;
   private readonly diffRpcMethod: string;
   private readonly fileReadMethod: string;
+  private readonly sessionFileRead: boolean;
   private readonly now: () => number;
   private readonly maxTabs: number | undefined;
   private readonly terminalBufferLimit: number;
@@ -342,6 +358,7 @@ class DiffWorkbenchBridgeImpl implements DiffWorkbenchBridge {
     this.rpc = options.rpc;
     this.diffRpcMethod = options.diffRpcMethod ?? DEFAULT_DIFF_RPC_METHOD;
     this.fileReadMethod = options.fileReadMethod ?? DEFAULT_FILE_READ_METHOD;
+    this.sessionFileRead = options.sessionFileRead ?? false;
     this.now = options.now ?? (() => Date.now());
     this.maxTabs = options.maxTabs;
     this.terminalBufferLimit = options.terminalBufferLimit ?? DEFAULT_TERMINAL_BUFFER_LIMIT;
@@ -414,6 +431,16 @@ class DiffWorkbenchBridgeImpl implements DiffWorkbenchBridge {
   }
 
   setActiveThread(threadId: string | null): void {
+    if (this.sessionFileRead && this.activeThreadId !== threadId) {
+      // File tabs belong to the selected workspace; retain terminal tabs.
+      let next = this.tabsState;
+      for (const tab of next.tabs) {
+        if (tab.kind === "file") {
+          next = closeWorkbenchTab(next, tab.id).state;
+        }
+      }
+      this.applyOpenedTabs(next);
+    }
     this.activeThreadId = threadId;
     this.emit();
   }
@@ -451,11 +478,16 @@ class DiffWorkbenchBridgeImpl implements DiffWorkbenchBridge {
     if (this.disposed || !this.capabilities.fileRead) {
       return { opened: false, reason: "unsupported" };
     }
-    const tabId = `file:${filePath}`;
+    const sessionKey = this.activeThreadId;
+    const path = this.sessionFileRead ? sanitizeWorkbenchPath(filePath) : filePath;
+    if (!path || (this.sessionFileRead && !sessionKey)) {
+      return { opened: false, reason: "invalid_path" };
+    }
+    const tabId = `file:${path}`;
     const previousState = this.tabsState;
     const nextState = openWorkbenchTab(
       previousState,
-      { id: tabId, kind: "file", label: label ?? filePath, path: filePath },
+      { id: tabId, kind: "file", label: label ?? path, path },
       this.now(),
       this.maxTabs as number,
     );
@@ -467,19 +499,30 @@ class DiffWorkbenchBridgeImpl implements DiffWorkbenchBridge {
     const request = Symbol();
     this.pendingReads.set(resolvedTabId, request);
 
+    this.tabOutputs.delete(resolvedTabId);
+    this.emit();
+
     let content = "";
     let error: string | null = null;
     if (this.rpc) {
       try {
-        const raw = await this.rpc.request(this.fileReadMethod, { path: filePath });
-        const read = extractFileContent(raw);
+        const raw = this.sessionFileRead
+          ? await this.rpc.request("sessions.files.get", { sessionKey, path })
+          : await this.rpc.request(this.fileReadMethod, { path: filePath });
+        const read = this.sessionFileRead
+          ? readSessionFileContent(raw, sessionKey)
+          : extractFileContent(raw);
         if (read === null) {
           error = "文件内容读取失败：返回结果无法识别";
         } else {
           content = read;
         }
       } catch (err) {
-        error = err instanceof Error ? err.message : String(err);
+        error = this.sessionFileRead
+          ? "文件无法预览"
+          : err instanceof Error
+            ? err.message
+            : String(err);
       }
     } else {
       error = "未提供 RPC 端口，无法读取文件内容";

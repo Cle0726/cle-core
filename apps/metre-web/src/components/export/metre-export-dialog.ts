@@ -31,7 +31,8 @@ export interface ExportConfirmDetail {
 
 const PEM_REDACTED_MARKER = "...redacted...";
 const MASKED_SHORT_TOKEN_RE = /\*\*\*/g;
-const MASKED_LONG_TOKEN_RE = /\b[A-Za-z0-9+/=_.-]{4}\.\.\.[A-Za-z0-9+/=_.-]{4}\b/g;
+// Token edges can be punctuation (e.g. base64 padding), so word boundaries miss valid masks.
+const MASKED_LONG_TOKEN_RE = /(?<!\w)[A-Za-z0-9+/=_.~-]{4}\.\.\.[A-Za-z0-9+/=_.~-]{4}(?!\w)/g;
 
 /**
  * Counts masking markers already present in redacted export content. Never inspects

@@ -160,6 +160,7 @@ import {
   createCodeModeTools,
   resolveCodeModeConfig,
 } from "../../code-mode.js";
+import { createCommunityPluginTools } from "../../community-plugin-tools.js";
 import {
   resolveConversationCapabilityProfile,
   type ResolvedConversationCapabilityProfile,
@@ -1721,7 +1722,32 @@ export async function runEmbeddedAttempt(
         toolMeta: (tool) => getPluginToolMeta(tool),
       },
     );
-    const allowedBundledTools = [...allowedBundleMcpTools, ...allowedBundleLspTools];
+    const communityTools =
+      toolsEnabled && !params.disableTools && !isRawModelRun && effectiveToolsAllow?.length !== 0
+        ? await createCommunityPluginTools({
+            cfg: params.config,
+            agentId: sessionAgentId,
+            workspaceDir: effectiveWorkspace,
+            reservedToolNames: [
+              ...tools.map((tool) => tool.name),
+              ...(clientTools?.map((tool) => tool.function.name) ?? []),
+              ...(bundleMcpRuntime?.tools.map((tool) => tool.name) ?? []),
+              ...(bundleLspRuntime?.tools.map((tool) => tool.name) ?? []),
+            ],
+          })
+        : [];
+    const allowedCommunityTools = applyEmbeddedAttemptToolsAllow(
+      communityTools,
+      effectiveToolsAllow,
+      {
+        toolMeta: (tool) => getPluginToolMeta(tool),
+      },
+    );
+    const allowedBundledTools = [
+      ...allowedBundleMcpTools,
+      ...allowedBundleLspTools,
+      ...allowedCommunityTools,
+    ];
     const filteredBundledTools = applyFinalEffectiveToolPolicy({
       bundledTools: allowedBundledTools,
       config: params.config,

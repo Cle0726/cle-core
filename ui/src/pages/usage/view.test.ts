@@ -293,6 +293,34 @@ describe("renderUsage", () => {
     }
   });
 
+  it("returns to the export summary on Escape without downloading a file", () => {
+    const container = document.createElement("div");
+    document.body.append(container);
+    try {
+      const props = createUsageProps();
+      props.data.sessions = [{ key: "sample", channel: "web", usage: null }];
+      render(renderUsage(props), container);
+      const menu = container.querySelector<HTMLDetailsElement>(".usage-export-menu")!;
+      menu.open = true;
+      const item = menu.querySelector<HTMLButtonElement>("button:not(:disabled)")!;
+      item.focus();
+      const clicked = vi.fn();
+      item.addEventListener("click", clicked);
+      const escape = new KeyboardEvent("keydown", {
+        key: "Escape",
+        bubbles: true,
+        cancelable: true,
+      });
+      item.dispatchEvent(escape);
+      expect(menu.open).toBe(false);
+      expect(document.activeElement).toBe(menu.querySelector("summary"));
+      expect(escape.defaultPrevented).toBe(true);
+      expect(clicked).not.toHaveBeenCalled();
+    } finally {
+      container.remove();
+    }
+  });
+
   it("updates filter controls from the draft without changing the applied session count", () => {
     const props = createUsageProps();
     props.data.sessions = [

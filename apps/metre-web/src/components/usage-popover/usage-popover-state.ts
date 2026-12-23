@@ -83,7 +83,8 @@ function modelRowKey(model: string | null | undefined, provider: string | null |
   if (!model) {
     return "__unknown__";
   }
-  return provider ? `${provider}/${model}` : model;
+  // A slash can also be part of the model ID itself.
+  return JSON.stringify([provider || "", model]);
 }
 
 /**

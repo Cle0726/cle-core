@@ -27,6 +27,7 @@ export interface AttachmentRemovedEventDetail {
 
 @customElement("metre-attachment-tray")
 export class MetreAttachmentTray extends LitElement {
+  @property({ type: Boolean }) disabled = false;
   @property({ attribute: false }) model: AttachmentModel = INITIAL_ATTACHMENT_MODEL;
 
   static override styles = css`
@@ -153,6 +154,7 @@ export class MetreAttachmentTray extends LitElement {
                 <button
                   type="button"
                   class="remove"
+                  ?disabled=${this.disabled}
                   aria-label=${`移除附件 ${label}`}
                   @keydown=${(event: KeyboardEvent) => {
                     // Focus follows removal. A held Enter must not delete the next file.

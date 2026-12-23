@@ -41,6 +41,7 @@ class LogsPage extends LitElement {
   @state() private logsAtBottom = true;
 
   private logsCursor: number | null = null;
+  private activeTail: symbol | null = null;
   private readonly logsLimit = 500;
   private readonly logsMaxBytes = 250_000;
   private logsPollInterval: ReturnType<typeof globalThis.setInterval> | null = null;
@@ -113,6 +114,7 @@ class LogsPage extends LitElement {
   }
 
   private resetServerState() {
+    this.activeTail = null;
     this.logsLoading = false;
     this.logsError = null;
     this.logsFile = null;
@@ -153,9 +155,12 @@ class LogsPage extends LitElement {
   private async loadLogs(opts?: { reset?: boolean; quiet?: boolean }) {
     const client = this.client;
     const quiet = opts?.quiet === true;
-    if (!client || !this.connected || (this.logsLoading && !quiet)) {
+    if (!client || !this.connected || this.logsLoading || (quiet && this.activeTail !== null)) {
       return;
     }
+    // A manual refresh supersedes a pending poll; a poll never supersedes another read.
+    const tail = Symbol();
+    this.activeTail = tail;
     if (!quiet) {
       this.logsLoading = true;
     }
@@ -166,7 +171,7 @@ class LogsPage extends LitElement {
         limit: this.logsLimit,
         maxBytes: this.logsMaxBytes,
       });
-      if (this.client !== client) {
+      if (this.activeTail !== tail) {
         return;
       }
       const payload = res as {
@@ -188,7 +193,7 @@ class LogsPage extends LitElement {
       this.logsFile = typeof payload.file === "string" ? payload.file : this.logsFile;
       this.logsTruncated = Boolean(payload.truncated);
     } catch (err) {
-      if (this.client !== client) {
+      if (this.activeTail !== tail) {
         return;
       }
       if (isMissingOperatorReadScopeError(err)) {
@@ -198,7 +203,8 @@ class LogsPage extends LitElement {
         this.logsError = String(err);
       }
     } finally {
-      if (this.client === client && !quiet) {
+      if (this.activeTail === tail) {
+        this.activeTail = null;
         this.logsLoading = false;
       }
     }

@@ -143,12 +143,13 @@ export async function addAllowlistEntry(
     const agents = { ...nextFile.agents };
     const agent = { ...agents[AGENT_ID] };
     const list = entriesOf(nextFile);
-    const nextList = list.some((entry) => normPattern(entry.pattern) === trimmed) ? list : [...list, { pattern: trimmed }];
-    if (nextList.length) {
-      agent.allowlist = nextList;
-    } else {
-      delete agent.allowlist;
+    // A concurrent edit can introduce a restricted rule after validation.
+    // Recheck every fresh snapshot before reporting an unconditional grant.
+    const matches = list.filter((entry) => normPattern(entry.pattern) === trimmed);
+    if (matches.length > 0 && matches.every((entry) => entry.argPattern)) {
+      throw new Error("已有的允许规则限制了参数，无法直接设为始终允许。请使用允许一次。");
     }
+    agent.allowlist = matches.length > 0 ? list : [...list, { pattern: trimmed }];
     agents[AGENT_ID] = agent;
     return { ...nextFile, agents };
   });

@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import { describe, expect, it } from "vitest";
+import { type AdapterTrapControls, runAdapterTraps } from "./adapter-traps.test-helper.js";
 import {
   CodexAdapter,
   CodexTransport,
@@ -26,6 +27,7 @@ readline.createInterface({input: process.stdin}).on('line', line => {
   if (x.method === 'die') process.exit(1);
   if (x.method === 'trigger/approval') { send({method:'item/commandExecution/requestApproval',id:99,params:{threadId:'parent'}}); send({id:x.id,result:{}}); }
   if (x.id === 99 && x.result) send({method:'fake/approvalResult',params:{decision:x.result.decision}});
+  if (x.method === 'fail/structured') send({id:x.id,error:{code:-32000,message:'synthetic private detail',...x.params}});
   if (x.method === 'fail/auth') send({id:x.id,error:{code:401,message:'login expired'}});
   if (x.method === 'fail/network') send({id:x.id,error:{code:-1,message:'ECONNRESET'}});
   if (x.method === 'fail/interrupted') send({id:x.id,error:{code:-1,message:'interrupted'}});
@@ -51,6 +53,25 @@ describe("codex transport", () => {
         failure: { class: "usage_limit", resetAt: "2030-01-01T00:00:00Z" },
         message: "Codex request failed",
       });
+    } finally {
+      transport.close();
+    }
+  });
+
+  it("classifies structured RPC failures without exposing their payload", async () => {
+    const transport = new CodexTransport({ spawnImpl: spawnFake });
+    try {
+      await transport.open();
+      for (const [params, expected] of [
+        [{ codexErrorInfo: "usageLimitExceeded" }, "usage_limit"],
+        [{ data: { codexErrorInfo: { httpConnectionFailed: { httpStatusCode: 401 } } } }, "auth"],
+        [{ data: { codexErrorInfo: "responseStreamDisconnected" } }, "network"],
+      ] as const) {
+        await expect(transport.request("fail/structured", params)).rejects.toMatchObject({
+          message: "Codex request failed",
+          failure: { class: expected },
+        });
+      }
     } finally {
       transport.close();
     }
@@ -254,6 +275,7 @@ readline.createInterface({input: process.stdin}).on('line', line => {
   if (x.method === 'thread/rollback' || x.method === 'turn/steer' || x.method === 'turn/interrupt') send({id:x.id,result:{}});
   if (x.method === 'turn/start') { if (p.input?.[0]?.text === 'slow') deferredStart = x.id; else send({id:x.id,result:{turn:{id:'native-turn'}}}); }
   if (x.method === 'test/release' && deferredStart) { send({id:deferredStart,result:{turn:{id:'native-turn'}}}); deferredStart = null; }
+  if (x.method === 'test/output') notify('item/commandExecution/outputDelta',{itemId:'job',delta:p.delta});
   if (x.method === 'test/background/start') notify('item/started',{item:{type:'commandExecution',id:'job'}});
   if (x.method === 'test/background/end') notify('item/completed',{item:{type:'commandExecution',id:'job'}});
   if (x.method === 'test/child') notify('item/started',{item:{type:'collabAgentToolCall',receiverThreadIds:['child']}});
@@ -267,142 +289,14 @@ const spawnRuntimeFake: CodexSpawn = () =>
     stdio: ["pipe", "pipe", "ignore"],
   }) as unknown as CodexChildProcess;
 
-type AdapterTrapSnapshot = {
-  turnStatus: string;
-  children: Array<{ id: string; status: string }>;
-  pendingApprovals: Array<{ id: string | number }>;
-};
-
-type AdapterTrapControls = {
-  beginBackground(): Promise<unknown>;
-  completeBackground(): Promise<unknown>;
-  beginChild(): Promise<unknown>;
-  finishParent(): Promise<unknown>;
-  openApproval(): Promise<unknown>;
-  fail(error: unknown): Promise<unknown>;
-  snapshot(): Promise<AdapterTrapSnapshot>;
-  events(): Promise<AdapterEvent[]>;
-};
-
-type AdapterTrapFixture = {
-  runtime: SessionRuntime;
-  controls: AdapterTrapControls;
-  dispose?(): unknown;
-};
-
-// Reusable acceptance fixture protocol for P5-1..3, mirrored from the source helper.
-async function runAdapterTraps(
-  makeRuntime: () => AdapterTrapFixture | Promise<AdapterTrapFixture>,
-): Promise<void> {
-  async function scenario(
-    run: (runtime: SessionRuntime, controls: AdapterTrapControls) => Promise<void>,
-  ): Promise<void> {
-    const fixture = await makeRuntime();
-    try {
-      assertSessionRuntime(fixture.runtime);
-      await run(fixture.runtime, fixture.controls);
-    } finally {
-      await fixture.dispose?.();
-    }
-  }
-  const threadId = "parent";
-  const turnId = "turn";
-  const childId = "child";
-  const start = (runtime: SessionRuntime) => runtime.startTurn({ threadId, turnId });
-  const stop = (runtime: SessionRuntime) => runtime.interruptTurn({ threadId, turnId });
-  const isRunning = (state: AdapterTrapSnapshot) =>
-    ["running", "starting"].includes(state.turnStatus);
-
-  await scenario(async (runtime, controls) => {
-    await stop(runtime);
-    // A pre-empted start may reject; it must not activate the turn either way.
-    try {
-      await start(runtime);
-    } catch {
-      // ignore
-    }
-    expect(isRunning(await controls.snapshot()), "pre-start stop left turn running").toBe(false);
-    const events = await controls.events();
-    expect(
-      events.some((e) => e.kind === "provider_turn.updated" && e.status === "running"),
-      "pre-start stop emitted a running turn",
-    ).toBe(false);
-  });
-  await scenario(async (runtime, controls) => {
-    await start(runtime);
-    expect((await controls.snapshot()).turnStatus, "turn did not start").toBe("running");
-    await controls.beginBackground();
-    const before = (await controls.events()).length;
-    await controls.completeBackground();
-    const after = (await controls.events()).slice(before);
-    expect(
-      after.some(
-        (e) =>
-          e.kind === "background_work.updated" &&
-          e.threadId === threadId &&
-          e.status === "completed",
-      ),
-      "background completion did not notify parent",
-    ).toBe(true);
-  });
-  await scenario(async (runtime, controls) => {
-    await start(runtime);
-    expect((await controls.snapshot()).turnStatus, "turn did not start").toBe("running");
-    await controls.beginChild();
-    expect(
-      (await controls.snapshot()).children.some((c) => c.id === childId && c.status === "running"),
-      "child must be running before parent ends",
-    ).toBe(true);
-    await controls.finishParent();
-    const snapshot = await controls.snapshot();
-    expect(snapshot.turnStatus, "parent must end before checking child").toBe("completed");
-    expect(
-      snapshot.children.some((c) => c.id === childId && c.status === "running"),
-      "child lost when parent ended",
-    ).toBe(true);
-  });
-  for (const ending of ["failure", "stop"] as const) {
-    await scenario(async (runtime, controls) => {
-      await start(runtime);
-      expect((await controls.snapshot()).turnStatus, "turn did not start").toBe("running");
-      await controls.openApproval();
-      expect(
-        (await controls.snapshot()).pendingApprovals.length,
-        "approval was not opened",
-      ).toBeGreaterThan(0);
-      if (ending === "failure") {
-        await controls.fail(new Error("provider failed"));
-      } else {
-        await stop(runtime);
-      }
-      const snapshot = await controls.snapshot();
-      expect(snapshot.turnStatus, `${ending} did not end turn`).toBe(
-        ending === "failure" ? "failed" : "interrupted",
-      );
-      expect(snapshot.pendingApprovals.length, `${ending} left a pending approval`).toBe(0);
-    });
-  }
-  await scenario(async (runtime, controls) => {
-    await start(runtime);
-    const before = (await controls.events()).length;
-    await controls.fail(new Error("429 rate limit"));
-    const events = (await controls.events()).slice(before);
-    expect(
-      events.some(
-        (e) =>
-          e.kind === "turn.terminal" && e.status === "failed" && e.failure?.class === "usage_limit",
-      ),
-      "quota failure was not emitted as usage_limit",
-    ).toBe(true);
-  });
-}
-
 async function fixture() {
   const adapter = createCodexAdapter({ spawnImpl: spawnRuntimeFake });
   assertSessionRuntime(adapter);
   const captured: AdapterEvent[] = [];
   const pump = (async () => {
-    for await (const event of adapter.events()) captured.push(event);
+    for await (const event of adapter.events()) {
+      captured.push(event);
+    }
   })();
   const control = (name: string, params?: Record<string, unknown>) =>
     adapter.transport.request(`test/${name}`, params);
@@ -426,7 +320,9 @@ async function fixture() {
       };
     },
     events: async () => {
-      await new Promise((resolve) => setImmediate(resolve));
+      await new Promise((resolve) => {
+        setImmediate(resolve);
+      });
       return [...captured];
     },
   };
@@ -444,6 +340,22 @@ async function fixture() {
 describe("codex adapter", () => {
   it("fake process passes all adapter traps", async () => {
     await runAdapterTraps(fixture);
+  });
+
+  it("redacts synthetic command output before emitting the delta", async () => {
+    const f = await fixture();
+    try {
+      await f.adapter.startTurn({ threadId: "parent", turnId: "turn", input: "fixture" });
+      const secret = "sk-SYNTHETIC_FIXTURE_12345678901234567890";
+      await f.adapter.transport.request("test/output", { delta: "public line\nAPI_KEY=" + secret });
+      const delta = (await f.controls.events()).find(
+        (event) => event.kind === "command_output.delta",
+      );
+      expect(delta?.delta).toContain("public line");
+      expect(delta?.delta).not.toContain(secret);
+    } finally {
+      await f.dispose();
+    }
   });
 
   it("pre-start interruption is terminal and never starts the provider turn", async () => {
