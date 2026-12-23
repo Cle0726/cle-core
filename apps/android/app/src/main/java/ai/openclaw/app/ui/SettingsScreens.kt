@@ -1254,6 +1254,7 @@ private fun GatewaySettingsScreen(
                 when (entry.kind) {
                   GatewayRegistryEntryKind.MANUAL -> "${entry.host}:${entry.port}"
                   GatewayRegistryEntryKind.DISCOVERED -> entry.stableId
+                  GatewayRegistryEntryKind.LINKED -> null
                 },
               leading = {
                 if (entry.stableId == activeGatewayStableId) {

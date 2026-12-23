@@ -16,6 +16,10 @@ enum class GatewayRegistryEntryKind {
 
   @SerialName("discovered")
   DISCOVERED,
+
+  /** One of the user's own computers, reached through the Pinkie link service. */
+  @SerialName("linked")
+  LINKED,
 }
 
 @Serializable

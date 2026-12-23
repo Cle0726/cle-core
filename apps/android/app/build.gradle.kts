@@ -90,6 +90,8 @@ android {
     targetSdk = 36
     versionCode = openClawAndroidVersionCode
     versionName = openClawAndroidVersionName
+    // Tests point a debug build at a local stand-in with -PpinkieBaseUrl.
+    buildConfigField("String", "PINKIE_BASE_URL", "\"${providers.gradleProperty("pinkieBaseUrl").orElse("https://api.cle0726.cv").get()}\"")
     ndk {
       // Support all major ABIs — native libs are tiny (~47 KB per ABI)
       abiFilters += listOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
