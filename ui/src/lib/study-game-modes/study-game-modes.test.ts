@@ -7,54 +7,61 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   BATTLE_BAND_SEGMENTS,
-  CODEX_SPECIES,
-  LOADOUT_TABLES,
-  SHOP_RARITY,
-  canDemoLoadoutItem,
-  classifyPointState,
-  computeFlatPinPosition,
   computeGaugeFraction,
-  computePracticeRank,
-  computePracticeRecommendation,
-  computePracticeSplitKey,
   computeStrikeOutcome,
   createBattleMode,
+  monsterEnemy,
+  shouldTriggerUlt,
+  ultThreshold,
+  type BattleModeDeps,
+} from "./battle.ts";
+import {
   createExamMode,
   createExamTts,
-  createLoadoutMode,
-  createPracticeMode,
-  createShopMode,
-  createStudyGameModes,
-  createWorldMode,
   formatExamMmss,
   formatExamScore,
   formatExamVerdict,
-  formatGachaRateText,
-  formatPracticePct,
-  formatShopNumber,
-  getHighestRarityResult,
+  isPureLatinText,
+  splitTtsDialogueLines,
+  type ExamAudioLike,
+  type ExamSpeechSynthesisLike,
+  type ExamSpeechUtteranceLike,
+  type ExamStartPayload,
+  type ExamModeDeps,
+} from "./exam.ts";
+import {
+  LOADOUT_TABLES,
+  canDemoLoadoutItem,
+  createLoadoutMode,
   getLoadoutStyle,
   getLoadoutTag,
-  getShopItemName,
-  isPureLatinText,
-  layoutWorldNodes,
-  learnShopItemNames,
-  letterChoices,
-  monsterEnemy,
-  resolveInitialMapMode,
-  resolveInitialRegionIndex,
-  shouldTriggerUlt,
-  splitGachaAwards,
   splitLoadoutId,
-  splitTtsDialogueLines,
-  ultThreshold,
-} from "./index.ts";
+  type LoadoutModeDeps,
+} from "./loadout.ts";
+import {
+  classifyPointState,
+  computePracticeRank,
+  computePracticeRecommendation,
+  computePracticeSplitKey,
+  createPracticeMode,
+  formatPracticePct,
+  letterChoices,
+  type PracticeSetData,
+  type PracticeModeDeps,
+} from "./practice.ts";
+import {
+  CODEX_SPECIES,
+  SHOP_RARITY,
+  createShopMode,
+  formatGachaRateText,
+  formatShopNumber,
+  getHighestRarityResult,
+  getShopItemName,
+  learnShopItemNames,
+  splitGachaAwards,
+  type ShopModeDeps,
+} from "./shop.ts";
 import type {
-  ExamAudioLike,
-  ExamSpeechSynthesisLike,
-  ExamSpeechUtteranceLike,
-  ExamStartPayload,
-  PracticeSetData,
   StudyDeskHost,
   StudyDeskViewDef,
   StudyGameForm,
@@ -66,7 +73,125 @@ import type {
   StudyStageWave,
   StudyStorageLike,
   StudyWorldRegion,
-} from "./index.ts";
+  StudyDrillHost,
+  StudyFormStageHost,
+  StudyModeBaseDeps,
+  StudyRewardHost,
+} from "./types.ts";
+import {
+  computeFlatPinPosition,
+  createWorldMode,
+  layoutWorldNodes,
+  resolveInitialMapMode,
+  resolveInitialRegionIndex,
+  type WorldModeDeps,
+} from "./world.ts";
+
+interface StudyGameModesDeps extends StudyModeBaseDeps {
+  stage?: StudyStageHost | null;
+  formStage?: StudyFormStageHost | null;
+  drill?: StudyDrillHost | null;
+  reward?: StudyRewardHost | null;
+  storage?: StudyStorageLike | null;
+  sessionStorage?: StudyStorageLike | null;
+  now?: () => number;
+  perfNow?: () => number;
+  random?: () => number;
+}
+
+function createStudyGameModes(deps: StudyGameModesDeps = {}) {
+  const loadoutDeps: LoadoutModeDeps = {
+    game: deps.game,
+    fx: deps.fx,
+    desk: deps.desk,
+    document: deps.document,
+    random: deps.random,
+  };
+  const loadout = createLoadoutMode(loadoutDeps);
+
+  const battleDeps: BattleModeDeps = {
+    game: deps.game,
+    fx: deps.fx,
+    desk: deps.desk,
+    document: deps.document,
+    stage: deps.stage,
+    formStage: deps.formStage,
+    loadout,
+    drill: deps.drill,
+    reward: deps.reward,
+    now: deps.now,
+    perfNow: deps.perfNow,
+    random: deps.random,
+  };
+  const battle = createBattleMode(battleDeps);
+
+  const shopDeps: ShopModeDeps = {
+    game: deps.game,
+    fx: deps.fx,
+    desk: deps.desk,
+    document: deps.document,
+    loadout,
+    formStage: deps.formStage,
+    stage: deps.stage,
+    now: deps.now,
+  };
+  const shop = createShopMode(shopDeps);
+
+  const worldDeps: WorldModeDeps = {
+    game: deps.game,
+    fx: deps.fx,
+    desk: deps.desk,
+    document: deps.document,
+    loadout,
+    random: deps.random,
+  };
+  const world = createWorldMode(worldDeps);
+
+  const examDeps: ExamModeDeps = {
+    game: deps.game,
+    fx: deps.fx,
+    desk: deps.desk,
+    document: deps.document,
+    storage: deps.storage,
+    now: deps.now,
+  };
+  const exam = createExamMode(examDeps);
+
+  const practiceDeps: PracticeModeDeps = {
+    game: deps.game,
+    fx: deps.fx,
+    desk: deps.desk,
+    document: deps.document,
+    stage: deps.stage,
+    loadout,
+    sessionStorage: deps.sessionStorage,
+    now: deps.now,
+    perfNow: deps.perfNow,
+    random: deps.random,
+  };
+  const practice = createPracticeMode(practiceDeps);
+
+  function registerAll(): boolean {
+    const results = [
+      battle.register(),
+      shop.register(),
+      world.register(),
+      exam.register(),
+      practice.register(),
+    ];
+    return results.every(Boolean);
+  }
+
+  return {
+    loadout,
+    battle,
+    shop,
+    world,
+    exam,
+    practice,
+    registerAll,
+  };
+}
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const modeStyles = ["battle", "shop", "world", "loadout", "practice", "exam"];
@@ -1829,7 +1954,6 @@ describe("study-game-modes (K6-22b)", () => {
         "world.ts",
         "exam.ts",
         "practice.ts",
-        "index.ts",
       ];
       for (const file of moduleFiles) {
         const src = readFileSync(path.join(here, file), "utf8");

@@ -4,7 +4,10 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const css = readFileSync(join(import.meta.dirname, "sidebar-surface.css"), "utf8");
-const classicCss = readFileSync(join(import.meta.dirname, "classic-shell.css"), "utf8");
+const classicCss = readFileSync(join(import.meta.dirname, "classic-shell.css"), "utf8").replace(
+  /:where\(\s*(?::root)?\s*:not\(:has\(> head > link\[rel~="stylesheet"\]\[href\*="laolao-classic-shell\.css"\]\)\)\s*\)/g,
+  "",
+); // The coexistence predicate has zero specificity.
 const layoutCss = readFileSync(join(import.meta.dirname, "layout.css"), "utf8");
 
 describe("sidebar surface skin", () => {

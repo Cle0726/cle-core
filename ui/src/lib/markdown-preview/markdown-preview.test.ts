@@ -6,7 +6,7 @@ import {
   previewImageSource,
   renderMarkdownPreviewDocument,
   type PreviewMathRenderer,
-} from "./index.ts";
+} from "./markdown-preview.ts";
 
 const TOKEN = "0123abcd-4567-89ab-cdef-0123456789ab";
 

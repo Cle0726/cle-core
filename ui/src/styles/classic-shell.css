@@ -1,10 +1,15 @@
+/* Native CSS yields while the corresponding Product stylesheet is present. */
 /* CLE Kk classic chat shell on the 2026.9 runtime. */
-html[data-laolao-classic-shell="1"][data-laolao-classic-shell="1"] {
+html[data-laolao-classic-shell="1"][data-laolao-classic-shell="1"]:where(
+  :not(:has(> head > link[rel~="stylesheet"][href*="laolao-classic-shell.css"]))
+) {
   --oc-assistant-reserve-right: 0px;
   --laolao-classic-rail-width: 42px;
 }
 
-html[data-laolao-classic-shell="1"][data-laolao-classic-shell="1"]
+html[data-laolao-classic-shell="1"][data-laolao-classic-shell="1"]:where(
+    :not(:has(> head > link[rel~="stylesheet"][href*="laolao-classic-shell.css"]))
+  )
   .shell.shell--chat:not(:has(> .shell-nav .sidebar.sidebar--collapsed)) {
   grid-template-columns: 258px minmax(0, 1fr);
   /* The desktop shell keeps two columns at narrow widths; upstream's mobile
@@ -12,7 +17,9 @@ html[data-laolao-classic-shell="1"][data-laolao-classic-shell="1"]
   grid-template-areas: "nav topbar" "nav content";
 }
 
-html[data-laolao-classic-shell="1"][data-laolao-classic-shell="1"]
+html[data-laolao-classic-shell="1"][data-laolao-classic-shell="1"]:where(
+    :not(:has(> head > link[rel~="stylesheet"][href*="laolao-classic-shell.css"]))
+  )
   .shell.shell--chat
   > main.content {
   width: auto;
@@ -20,15 +27,27 @@ html[data-laolao-classic-shell="1"][data-laolao-classic-shell="1"]
   margin-right: var(--laolao-classic-rail-width);
 }
 
-html[data-laolao-classic-shell="1"][data-laolao-classic-shell="1"] openclaw-assistant-panel,
-html[data-laolao-classic-shell="1"][data-laolao-classic-shell="1"] .assistant-panel,
-html[data-laolao-classic-shell="1"][data-laolao-classic-shell="1"] .assistant-panel-resizer {
+html[data-laolao-classic-shell="1"][data-laolao-classic-shell="1"]:where(
+    :not(:has(> head > link[rel~="stylesheet"][href*="laolao-classic-shell.css"]))
+  )
+  openclaw-assistant-panel,
+html[data-laolao-classic-shell="1"][data-laolao-classic-shell="1"]:where(
+    :not(:has(> head > link[rel~="stylesheet"][href*="laolao-classic-shell.css"]))
+  )
+  .assistant-panel,
+html[data-laolao-classic-shell="1"][data-laolao-classic-shell="1"]:where(
+    :not(:has(> head > link[rel~="stylesheet"][href*="laolao-classic-shell.css"]))
+  )
+  .assistant-panel-resizer {
   display: none;
   visibility: hidden;
   pointer-events: none;
 }
 
-html[data-laolao-classic-shell="1"] .sidebar-brand {
+html[data-laolao-classic-shell="1"]:where(
+    :not(:has(> head > link[rel~="stylesheet"][href*="laolao-classic-shell.css"]))
+  )
+  .sidebar-brand {
   min-height: 66px;
   box-sizing: border-box;
   padding: 10px 10px 8px;
@@ -36,7 +55,9 @@ html[data-laolao-classic-shell="1"] .sidebar-brand {
   min-width: 0;
 }
 
-html[data-laolao-classic-shell="1"][data-laolao-classic-shell="1"]
+html[data-laolao-classic-shell="1"][data-laolao-classic-shell="1"]:where(
+    :not(:has(> head > link[rel~="stylesheet"][href*="laolao-classic-shell.css"]))
+  )
   .sidebar-brand
   > openclaw-sidebar-agent-card {
   display: none;
@@ -46,7 +67,10 @@ html[data-laolao-classic-shell="1"][data-laolao-classic-shell="1"]
    current runtime. The former direct-child selector was therefore inert: all
    four header controls competed at their intrinsic width and the mode pill
    got physically cropped. Keep this group flex-shrinkable, never clip it. */
-html[data-laolao-classic-shell="1"][data-laolao-classic-shell="1"] .sidebar-brand__identity {
+html[data-laolao-classic-shell="1"][data-laolao-classic-shell="1"]:where(
+    :not(:has(> head > link[rel~="stylesheet"][href*="laolao-classic-shell.css"]))
+  )
+  .sidebar-brand__identity {
   display: flex;
   align-items: center;
   gap: 4px;
@@ -55,7 +79,11 @@ html[data-laolao-classic-shell="1"][data-laolao-classic-shell="1"] .sidebar-bran
   overflow: hidden;
 }
 
-html[data-laolao-classic-shell="1"] .sidebar-brand__identity > .laolao-mode-switcher {
+html[data-laolao-classic-shell="1"]:where(
+    :not(:has(> head > link[rel~="stylesheet"][href*="laolao-classic-shell.css"]))
+  )
+  .sidebar-brand__identity
+  > .laolao-mode-switcher {
   width: auto;
   height: 38px;
   min-width: 126px;
@@ -64,7 +92,9 @@ html[data-laolao-classic-shell="1"] .sidebar-brand__identity > .laolao-mode-swit
   order: initial;
 }
 
-html[data-laolao-classic-shell="1"]
+html[data-laolao-classic-shell="1"]:where(
+    :not(:has(> head > link[rel~="stylesheet"][href*="laolao-classic-shell.css"]))
+  )
   .sidebar-brand__identity
   > .laolao-mode-switcher
   .laolao-mode-button__label {
@@ -73,16 +103,23 @@ html[data-laolao-classic-shell="1"]
   text-overflow: clip;
 }
 
-html[data-laolao-classic-shell="1"] .sidebar-brand__actions {
+html[data-laolao-classic-shell="1"]:where(
+    :not(:has(> head > link[rel~="stylesheet"][href*="laolao-classic-shell.css"]))
+  )
+  .sidebar-brand__actions {
   gap: 2px;
   margin-left: auto;
   flex: 0 0 auto;
 }
 
-html[data-laolao-classic-shell="1"][data-laolao-classic-shell="1"]
+html[data-laolao-classic-shell="1"][data-laolao-classic-shell="1"]:where(
+    :not(:has(> head > link[rel~="stylesheet"][href*="laolao-classic-shell.css"]))
+  )
   .sidebar-brand__actions
   > openclaw-tooltip:has(.sidebar-brand__new-thread),
-html[data-laolao-classic-shell="1"][data-laolao-classic-shell="1"]
+html[data-laolao-classic-shell="1"][data-laolao-classic-shell="1"]:where(
+    :not(:has(> head > link[rel~="stylesheet"][href*="laolao-classic-shell.css"]))
+  )
   .sidebar-brand__actions
   .sidebar-new-session {
   display: none;
@@ -91,48 +128,71 @@ html[data-laolao-classic-shell="1"][data-laolao-classic-shell="1"]
 /* The tiny magnifier duplicated the actual session search below and stole the
    width required for a readable mode name. Command palette shortcuts remain
    available; this only removes its redundant header button. */
-html[data-laolao-classic-shell="1"][data-laolao-classic-shell="1"]
+html[data-laolao-classic-shell="1"][data-laolao-classic-shell="1"]:where(
+    :not(:has(> head > link[rel~="stylesheet"][href*="laolao-classic-shell.css"]))
+  )
   .sidebar-brand__actions
   > openclaw-tooltip:has(.sidebar-search),
-html[data-laolao-classic-shell="1"][data-laolao-classic-shell="1"]
+html[data-laolao-classic-shell="1"][data-laolao-classic-shell="1"]:where(
+    :not(:has(> head > link[rel~="stylesheet"][href*="laolao-classic-shell.css"]))
+  )
   .sidebar-brand__actions
   .sidebar-search {
   display: none;
 }
 
-html[data-laolao-classic-shell="1"]
+html[data-laolao-classic-shell="1"]:where(
+    :not(:has(> head > link[rel~="stylesheet"][href*="laolao-classic-shell.css"]))
+  )
   .sidebar-brand__actions
   > openclaw-tooltip:has(.sidebar-brand__collapse) {
   order: 1;
 }
 
-html[data-laolao-classic-shell="1"][data-laolao-classic-shell="1"] .sidebar-shell__content {
+html[data-laolao-classic-shell="1"][data-laolao-classic-shell="1"]:where(
+    :not(:has(> head > link[rel~="stylesheet"][href*="laolao-classic-shell.css"]))
+  )
+  .sidebar-shell__content {
   border-top: 0;
 }
 
-html[data-laolao-classic-shell="1"][data-laolao-classic-shell="1"] .sidebar-nav {
+html[data-laolao-classic-shell="1"][data-laolao-classic-shell="1"]:where(
+    :not(:has(> head > link[rel~="stylesheet"][href*="laolao-classic-shell.css"]))
+  )
+  .sidebar-nav {
   display: block;
   padding: 0 10px 8px;
 }
 
-html[data-laolao-classic-shell="1"][data-laolao-classic-shell="1"] .sidebar-nav__head {
+html[data-laolao-classic-shell="1"][data-laolao-classic-shell="1"]:where(
+    :not(:has(> head > link[rel~="stylesheet"][href*="laolao-classic-shell.css"]))
+  )
+  .sidebar-nav__head {
   display: none;
 }
 
-html[data-laolao-classic-shell="1"][data-laolao-classic-shell="1"]
+html[data-laolao-classic-shell="1"][data-laolao-classic-shell="1"]:where(
+    :not(:has(> head > link[rel~="stylesheet"][href*="laolao-classic-shell.css"]))
+  )
   .sidebar-nav
   .nav-section__items {
   display: block;
 }
 
-html[data-laolao-classic-shell="1"][data-laolao-classic-shell="1"]
+html[data-laolao-classic-shell="1"][data-laolao-classic-shell="1"]:where(
+    :not(:has(> head > link[rel~="stylesheet"][href*="laolao-classic-shell.css"]))
+  )
   .sidebar-nav
   .nav-section--collapsed
   > .nav-section__items {
   display: none;
 }
 
-html[data-laolao-classic-shell="1"][data-laolao-classic-shell="1"] .sidebar-nav .nav-item--home {
+html[data-laolao-classic-shell="1"][data-laolao-classic-shell="1"]:where(
+    :not(:has(> head > link[rel~="stylesheet"][href*="laolao-classic-shell.css"]))
+  )
+  .sidebar-nav
+  .nav-item--home {
   display: flex;
   min-height: 36px;
   padding: 8px 10px;
@@ -141,19 +201,24 @@ html[data-laolao-classic-shell="1"][data-laolao-classic-shell="1"] .sidebar-nav 
   background: transparent;
 }
 
-html[data-laolao-classic-shell="1"][data-laolao-classic-shell="1"]
+html[data-laolao-classic-shell="1"][data-laolao-classic-shell="1"]:where(
+    :not(:has(> head > link[rel~="stylesheet"][href*="laolao-classic-shell.css"]))
+  )
   .sidebar-nav
   .sidebar-zone-entry {
   display: none;
 }
 
-html[data-laolao-classic-shell="1"][data-laolao-classic-shell="1"]
+html[data-laolao-classic-shell="1"][data-laolao-classic-shell="1"]:where(
+    :not(:has(> head > link[rel~="stylesheet"][href*="laolao-classic-shell.css"]))
+  )
   .sidebar-nav[data-laolao-more-open="1"]
   .sidebar-zone-entry {
   display: block;
 }
 
-.laolao-classic-more {
+:where(:root:not(:has(> head > link[rel~="stylesheet"][href*="laolao-classic-shell.css"])))
+  .laolao-classic-more {
   display: flex;
   align-items: center;
   width: 100%;
@@ -174,28 +239,44 @@ html[data-laolao-classic-shell="1"][data-laolao-classic-shell="1"]
 
 /* The current runtime already renders and rotates .nav-section__chevron.
    Do not draw a second pseudo-element arrow on the same native button. */
-.nav-section--more > .nav-section__label.laolao-classic-more.laolao-classic-more::after {
+:where(:root:not(:has(> head > link[rel~="stylesheet"][href*="laolao-classic-shell.css"])))
+  .nav-section--more
+  > .nav-section__label.laolao-classic-more.laolao-classic-more::after {
   display: none;
   content: none;
 }
 
-html[data-laolao-classic-shell="1"] .sidebar-session-toolbar {
+html[data-laolao-classic-shell="1"]:where(
+    :not(:has(> head > link[rel~="stylesheet"][href*="laolao-classic-shell.css"]))
+  )
+  .sidebar-session-toolbar {
   min-height: 49px;
   padding: 5px 16px 3px;
 }
 
-html[data-laolao-classic-shell="1"][data-laolao-classic-shell="1"]
+html[data-laolao-classic-shell="1"][data-laolao-classic-shell="1"]:where(
+    :not(:has(> head > link[rel~="stylesheet"][href*="laolao-classic-shell.css"]))
+  )
   .sidebar-session-toolbar
   > .sidebar-recent-sessions__label-text,
-html[data-laolao-classic-shell="1"][data-laolao-classic-shell="1"] .sidebar-session-sort {
+html[data-laolao-classic-shell="1"][data-laolao-classic-shell="1"]:where(
+    :not(:has(> head > link[rel~="stylesheet"][href*="laolao-classic-shell.css"]))
+  )
+  .sidebar-session-sort {
   display: none;
 }
 
-html[data-laolao-classic-shell="1"] .sidebar-session-toolbar openclaw-tooltip {
+html[data-laolao-classic-shell="1"]:where(
+    :not(:has(> head > link[rel~="stylesheet"][href*="laolao-classic-shell.css"]))
+  )
+  .sidebar-session-toolbar
+  openclaw-tooltip {
   width: 100%;
 }
 
-html[data-laolao-classic-shell="1"][data-laolao-classic-shell="1"]
+html[data-laolao-classic-shell="1"][data-laolao-classic-shell="1"]:where(
+    :not(:has(> head > link[rel~="stylesheet"][href*="laolao-classic-shell.css"]))
+  )
   .sidebar-session-toolbar
   .sidebar-new-session {
   display: flex;
@@ -213,42 +294,57 @@ html[data-laolao-classic-shell="1"][data-laolao-classic-shell="1"]
   text-decoration: none;
 }
 
-.laolao-classic-new-label.laolao-classic-new-label {
+:where(:root:not(:has(> head > link[rel~="stylesheet"][href*="laolao-classic-shell.css"])))
+  .laolao-classic-new-label.laolao-classic-new-label {
   display: inline;
   color: inherit;
   font: inherit;
 }
 
-html[data-laolao-classic-shell="1"][data-laolao-classic-shell="1"]
+html[data-laolao-classic-shell="1"][data-laolao-classic-shell="1"]:where(
+    :not(:has(> head > link[rel~="stylesheet"][href*="laolao-classic-shell.css"]))
+  )
   .sidebar-shell__footer
   openclaw-lobster-pet {
   display: none;
 }
 
-html[data-laolao-classic-shell="1"] .sidebar-shell__footer {
+html[data-laolao-classic-shell="1"]:where(
+    :not(:has(> head > link[rel~="stylesheet"][href*="laolao-classic-shell.css"]))
+  )
+  .sidebar-shell__footer {
   min-height: 48px;
   padding: 4px 10px;
   background: transparent;
 }
 
-html[data-laolao-classic-shell="1"] .sidebar-footer-bar {
+html[data-laolao-classic-shell="1"]:where(
+    :not(:has(> head > link[rel~="stylesheet"][href*="laolao-classic-shell.css"]))
+  )
+  .sidebar-footer-bar {
   width: 100%;
   justify-content: flex-start;
   gap: 4px;
 }
 
-html[data-laolao-classic-shell="1"] .sidebar-footer-actions {
+html[data-laolao-classic-shell="1"]:where(
+    :not(:has(> head > link[rel~="stylesheet"][href*="laolao-classic-shell.css"]))
+  )
+  .sidebar-footer-actions {
   width: auto;
   gap: 4px;
 }
 
-html[data-laolao-classic-shell="1"][data-laolao-classic-shell="1"]
+html[data-laolao-classic-shell="1"][data-laolao-classic-shell="1"]:where(
+    :not(:has(> head > link[rel~="stylesheet"][href*="laolao-classic-shell.css"]))
+  )
   .sidebar-shell__footer
   :is([data-laolao-footer-secondary="1"], .laolao-memory-entry) {
   display: none;
 }
 
-.laolao-footer-more.laolao-footer-more {
+:where(:root:not(:has(> head > link[rel~="stylesheet"][href*="laolao-classic-shell.css"])))
+  .laolao-footer-more.laolao-footer-more {
   width: 32px;
   min-width: 32px;
   height: 32px;
@@ -259,13 +355,16 @@ html[data-laolao-classic-shell="1"][data-laolao-classic-shell="1"]
   background: rgba(255, 251, 253, 0.18);
 }
 
-.laolao-footer-more svg {
+:where(:root:not(:has(> head > link[rel~="stylesheet"][href*="laolao-classic-shell.css"])))
+  .laolao-footer-more
+  svg {
   width: 17px;
   height: 17px;
   fill: currentColor;
 }
 
-.laolao-footer-overflow {
+:where(:root:not(:has(> head > link[rel~="stylesheet"][href*="laolao-classic-shell.css"])))
+  .laolao-footer-overflow {
   position: fixed;
   z-index: 10080;
   display: grid;
@@ -288,11 +387,13 @@ html[data-laolao-classic-shell="1"][data-laolao-classic-shell="1"]
   -webkit-backdrop-filter: blur(24px) saturate(118%);
 }
 
-.laolao-footer-overflow[hidden][hidden] {
+:where(:root:not(:has(> head > link[rel~="stylesheet"][href*="laolao-classic-shell.css"])))
+  .laolao-footer-overflow[hidden][hidden] {
   display: none;
 }
 
-.laolao-footer-overflow__item {
+:where(:root:not(:has(> head > link[rel~="stylesheet"][href*="laolao-classic-shell.css"])))
+  .laolao-footer-overflow__item {
   display: flex;
   align-items: center;
   width: 100%;
@@ -312,18 +413,23 @@ html[data-laolao-classic-shell="1"][data-laolao-classic-shell="1"]
   cursor: pointer;
 }
 
-.laolao-footer-overflow__item:hover,
-.laolao-footer-overflow__item:focus-visible {
+:where(:root:not(:has(> head > link[rel~="stylesheet"][href*="laolao-classic-shell.css"])))
+  .laolao-footer-overflow__item:hover,
+:where(:root:not(:has(> head > link[rel~="stylesheet"][href*="laolao-classic-shell.css"])))
+  .laolao-footer-overflow__item:focus-visible {
   outline: none;
   color: #a9366d;
   background: rgba(244, 215, 229, 0.48);
 }
 
-.laolao-footer-overflow__item:active {
+:where(:root:not(:has(> head > link[rel~="stylesheet"][href*="laolao-classic-shell.css"])))
+  .laolao-footer-overflow__item:active {
   transform: scale(0.985);
 }
 
-.laolao-footer-overflow__item svg {
+:where(:root:not(:has(> head > link[rel~="stylesheet"][href*="laolao-classic-shell.css"])))
+  .laolao-footer-overflow__item
+  svg {
   width: 17px;
   height: 17px;
   flex: 0 0 17px;
@@ -334,7 +440,9 @@ html[data-laolao-classic-shell="1"][data-laolao-classic-shell="1"]
   stroke-linejoin: round;
 }
 
-html[data-laolao-classic-shell="1"][data-laolao-classic-shell="1"]
+html[data-laolao-classic-shell="1"][data-laolao-classic-shell="1"]:where(
+    :not(:has(> head > link[rel~="stylesheet"][href*="laolao-classic-shell.css"]))
+  )
   .sidebar-shell__footer
   .sidebar-identity-card {
   width: 32px;
@@ -348,42 +456,76 @@ html[data-laolao-classic-shell="1"][data-laolao-classic-shell="1"]
   box-shadow: inset 0 1px rgba(255, 255, 255, 0.48);
 }
 
-html[data-laolao-classic-shell="1"][data-laolao-classic-shell="1"]
+html[data-laolao-classic-shell="1"][data-laolao-classic-shell="1"]:where(
+    :not(:has(> head > link[rel~="stylesheet"][href*="laolao-classic-shell.css"]))
+  )
   .sidebar-shell__footer
   .sidebar-identity-card__text {
   display: none;
 }
 
-html[data-laolao-classic-shell="1"] .sidebar-shell__footer .viewer-avatar--footer,
-html[data-laolao-classic-shell="1"] .sidebar-shell__footer .laolao-classic-account-avatar {
+html[data-laolao-classic-shell="1"]:where(
+    :not(:has(> head > link[rel~="stylesheet"][href*="laolao-classic-shell.css"]))
+  )
+  .sidebar-shell__footer
+  .viewer-avatar--footer,
+html[data-laolao-classic-shell="1"]:where(
+    :not(:has(> head > link[rel~="stylesheet"][href*="laolao-classic-shell.css"]))
+  )
+  .sidebar-shell__footer
+  .laolao-classic-account-avatar {
   display: block;
   width: 26px;
   height: 26px;
   border-radius: 9px;
 }
 
-html[data-laolao-classic-shell="1"] .sidebar-shell__footer .laolao-classic-account-avatar {
+html[data-laolao-classic-shell="1"]:where(
+    :not(:has(> head > link[rel~="stylesheet"][href*="laolao-classic-shell.css"]))
+  )
+  .sidebar-shell__footer
+  .laolao-classic-account-avatar {
   object-fit: cover;
   filter: drop-shadow(0 2px 5px rgba(181, 72, 122, 0.18));
 }
 
-html[data-pinkie-native-glass="1"],
-html[data-pinkie-native-glass="1"] body,
-html[data-pinkie-native-glass="1"] .shell {
+html[data-pinkie-native-glass="1"]:where(
+  :not(:has(> head > link[rel~="stylesheet"][href*="laolao-classic-shell.css"]))
+),
+html[data-pinkie-native-glass="1"]:where(
+    :not(:has(> head > link[rel~="stylesheet"][href*="laolao-classic-shell.css"]))
+  )
+  body,
+html[data-pinkie-native-glass="1"]:where(
+    :not(:has(> head > link[rel~="stylesheet"][href*="laolao-classic-shell.css"]))
+  )
+  .shell {
   border-radius: 22px;
 }
 
-html[data-pinkie-native-glass="1"][data-pinkie-native-glass="1"] body,
-html[data-pinkie-native-glass="1"][data-pinkie-native-glass="1"] .shell {
+html[data-pinkie-native-glass="1"][data-pinkie-native-glass="1"]:where(
+    :not(:has(> head > link[rel~="stylesheet"][href*="laolao-classic-shell.css"]))
+  )
+  body,
+html[data-pinkie-native-glass="1"][data-pinkie-native-glass="1"]:where(
+    :not(:has(> head > link[rel~="stylesheet"][href*="laolao-classic-shell.css"]))
+  )
+  .shell {
   overflow: hidden;
 }
 
-html[data-pinkie-native-glass="1"] :is(.laolao-splash, .laolao-mode-transition) {
+html[data-pinkie-native-glass="1"]:where(
+    :not(:has(> head > link[rel~="stylesheet"][href*="laolao-classic-shell.css"]))
+  )
+  :is(.laolao-splash, .laolao-mode-transition) {
   inset: 1px;
   border-radius: 21px;
 }
 
-html[data-laolao-classic-shell="1"][data-laolao-classic-shell="1"] .chat-pane__header {
+html[data-laolao-classic-shell="1"][data-laolao-classic-shell="1"]:where(
+    :not(:has(> head > link[rel~="stylesheet"][href*="laolao-classic-shell.css"]))
+  )
+  .chat-pane__header {
   min-height: 45px;
   height: 45px;
   padding: 0 12px 0 18px;
@@ -393,17 +535,27 @@ html[data-laolao-classic-shell="1"][data-laolao-classic-shell="1"] .chat-pane__h
   -webkit-backdrop-filter: blur(22px) saturate(115%);
 }
 
-html[data-laolao-classic-shell="1"][data-laolao-classic-shell="1"] .chat-pane__crumbs,
-html[data-laolao-classic-shell="1"][data-laolao-classic-shell="1"] .chat-pane__header-trailing {
+html[data-laolao-classic-shell="1"][data-laolao-classic-shell="1"]:where(
+    :not(:has(> head > link[rel~="stylesheet"][href*="laolao-classic-shell.css"]))
+  )
+  .chat-pane__crumbs,
+html[data-laolao-classic-shell="1"][data-laolao-classic-shell="1"]:where(
+    :not(:has(> head > link[rel~="stylesheet"][href*="laolao-classic-shell.css"]))
+  )
+  .chat-pane__header-trailing {
   display: none;
 }
 
-html[data-laolao-classic-shell="1"] .chat-pane__header-leading {
+html[data-laolao-classic-shell="1"]:where(
+    :not(:has(> head > link[rel~="stylesheet"][href*="laolao-classic-shell.css"]))
+  )
+  .chat-pane__header-leading {
   min-width: 0;
   flex: 1;
 }
 
-.laolao-classic-breadcrumb {
+:where(:root:not(:has(> head > link[rel~="stylesheet"][href*="laolao-classic-shell.css"])))
+  .laolao-classic-breadcrumb {
   display: flex;
   align-items: center;
   min-width: 0;
@@ -413,31 +565,51 @@ html[data-laolao-classic-shell="1"] .chat-pane__header-leading {
   white-space: nowrap;
 }
 
-.laolao-classic-breadcrumb strong {
+:where(:root:not(:has(> head > link[rel~="stylesheet"][href*="laolao-classic-shell.css"])))
+  .laolao-classic-breadcrumb
+  strong {
   color: #d5427f;
   font-size: 14px;
   font-weight: 800;
 }
 
-.laolao-classic-breadcrumb em {
+:where(:root:not(:has(> head > link[rel~="stylesheet"][href*="laolao-classic-shell.css"])))
+  .laolao-classic-breadcrumb
+  em {
   color: #df4b88;
   font-style: normal;
   font-weight: 650;
 }
 
-.laolao-classic-breadcrumb__sep {
+:where(:root:not(:has(> head > link[rel~="stylesheet"][href*="laolao-classic-shell.css"])))
+  .laolao-classic-breadcrumb__sep {
   opacity: 0.55;
 }
 
-html[data-laolao-classic-shell="1"][data-laolao-classic-shell="1"] .chat-main__conversation-column,
-html[data-laolao-classic-shell="1"][data-laolao-classic-shell="1"] .chat-pane-primary-column,
-html[data-laolao-classic-shell="1"][data-laolao-classic-shell="1"] .chat-main,
-html[data-laolao-classic-shell="1"][data-laolao-classic-shell="1"] .chat-split-container {
+html[data-laolao-classic-shell="1"][data-laolao-classic-shell="1"]:where(
+    :not(:has(> head > link[rel~="stylesheet"][href*="laolao-classic-shell.css"]))
+  )
+  .chat-main__conversation-column,
+html[data-laolao-classic-shell="1"][data-laolao-classic-shell="1"]:where(
+    :not(:has(> head > link[rel~="stylesheet"][href*="laolao-classic-shell.css"]))
+  )
+  .chat-pane-primary-column,
+html[data-laolao-classic-shell="1"][data-laolao-classic-shell="1"]:where(
+    :not(:has(> head > link[rel~="stylesheet"][href*="laolao-classic-shell.css"]))
+  )
+  .chat-main,
+html[data-laolao-classic-shell="1"][data-laolao-classic-shell="1"]:where(
+    :not(:has(> head > link[rel~="stylesheet"][href*="laolao-classic-shell.css"]))
+  )
+  .chat-split-container {
   width: 100%;
   max-width: none;
 }
 
-html[data-laolao-classic-shell="1"] .agent-chat__composer-shell {
+html[data-laolao-classic-shell="1"]:where(
+    :not(:has(> head > link[rel~="stylesheet"][href*="laolao-classic-shell.css"]))
+  )
+  .agent-chat__composer-shell {
   width: min(780px, calc(100% - 56px));
   margin-right: auto;
   margin-left: auto;
@@ -447,13 +619,18 @@ html[data-laolao-classic-shell="1"] .agent-chat__composer-shell {
    active. The Windows desktop input instead loses focus on pointerdown, so
    moving the whole toolbar at that moment can drop the click on pointerup. */
 @media (max-width: 768px) {
-  html[data-pinkie-platform="windows"]
+  html[data-pinkie-platform="windows"]:where(
+      :not(:has(> head > link[rel~="stylesheet"][href*="laolao-classic-shell.css"]))
+    )
     .agent-chat__composer-shell:has(.agent-chat__composer-combobox > textarea:focus) {
     margin-bottom: calc(14px + var(--safe-area-bottom, 0px));
   }
 }
 
-html[data-laolao-classic-shell="1"][data-laolao-classic-shell="1"] .agent-chat__input {
+html[data-laolao-classic-shell="1"][data-laolao-classic-shell="1"]:where(
+    :not(:has(> head > link[rel~="stylesheet"][href*="laolao-classic-shell.css"]))
+  )
+  .agent-chat__input {
   width: 100%;
   max-width: none;
 }
@@ -461,7 +638,8 @@ html[data-laolao-classic-shell="1"][data-laolao-classic-shell="1"] .agent-chat__
 /* Only the compatibility fallback receives the legacy fixed rail treatment.
    The runtime-owned rail is laid out directly by laolao-side-layout.css so it
    never gets reparented, retagged, or briefly painted on top of the chat. */
-.chat-workspace-rail[data-laolao-fallback-rail="1"] {
+:where(:root:not(:has(> head > link[rel~="stylesheet"][href*="laolao-classic-shell.css"])))
+  .chat-workspace-rail[data-laolao-fallback-rail="1"] {
   position: fixed;
   z-index: 18;
   top: 0;
@@ -480,19 +658,23 @@ html[data-laolao-classic-shell="1"][data-laolao-classic-shell="1"] .agent-chat__
   -webkit-backdrop-filter: blur(22px) saturate(115%);
 }
 
-.chat-workspace-rail[data-laolao-fallback-rail="1"]:not(.chat-workspace-rail--collapsed) {
+:where(:root:not(:has(> head > link[rel~="stylesheet"][href*="laolao-classic-shell.css"])))
+  .chat-workspace-rail[data-laolao-fallback-rail="1"]:not(.chat-workspace-rail--collapsed) {
   width: min(300px, 34vw);
   align-items: stretch;
 }
 
-.chat-workspace-rail[data-laolao-fallback-rail="1"]::before,
-.chat-workspace-rail[data-laolao-fallback-rail="1"]::after {
+:where(:root:not(:has(> head > link[rel~="stylesheet"][href*="laolao-classic-shell.css"])))
+  .chat-workspace-rail[data-laolao-fallback-rail="1"]::before,
+:where(:root:not(:has(> head > link[rel~="stylesheet"][href*="laolao-classic-shell.css"])))
+  .chat-workspace-rail[data-laolao-fallback-rail="1"]::after {
   position: absolute;
   pointer-events: none;
   content: "";
 }
 
-.chat-workspace-rail[data-laolao-fallback-rail="1"]::before {
+:where(:root:not(:has(> head > link[rel~="stylesheet"][href*="laolao-classic-shell.css"])))
+  .chat-workspace-rail[data-laolao-fallback-rail="1"]::before {
   top: 44px;
   right: 0;
   left: 0;
@@ -500,7 +682,8 @@ html[data-laolao-classic-shell="1"][data-laolao-classic-shell="1"] .agent-chat__
   background: rgba(217, 89, 143, 0.18);
 }
 
-.chat-workspace-rail[data-laolao-fallback-rail="1"]::after {
+:where(:root:not(:has(> head > link[rel~="stylesheet"][href*="laolao-classic-shell.css"])))
+  .chat-workspace-rail[data-laolao-fallback-rail="1"]::after {
   top: 45px;
   bottom: 0;
   left: 0;
@@ -508,7 +691,8 @@ html[data-laolao-classic-shell="1"][data-laolao-classic-shell="1"] .agent-chat__
   background: rgba(217, 89, 143, 0.17);
 }
 
-.laolao-classic-rail__toggle {
+:where(:root:not(:has(> head > link[rel~="stylesheet"][href*="laolao-classic-shell.css"])))
+  .laolao-classic-rail__toggle {
   display: grid;
   width: 32px;
   height: 32px;
@@ -522,7 +706,8 @@ html[data-laolao-classic-shell="1"][data-laolao-classic-shell="1"] .agent-chat__
   cursor: pointer;
 }
 
-.laolao-classic-rail__toggle::before {
+:where(:root:not(:has(> head > link[rel~="stylesheet"][href*="laolao-classic-shell.css"])))
+  .laolao-classic-rail__toggle::before {
   width: 11px;
   height: 13px;
   border: 1px solid currentColor;
@@ -532,14 +717,27 @@ html[data-laolao-classic-shell="1"][data-laolao-classic-shell="1"] .agent-chat__
 }
 
 @media (max-width: 920px) {
-  html[data-laolao-classic-shell="1"][data-laolao-classic-shell="1"] .shell.shell--chat {
+  html[data-laolao-classic-shell="1"][data-laolao-classic-shell="1"]:where(
+      :not(:has(> head > link[rel~="stylesheet"][href*="laolao-classic-shell.css"]))
+    )
+    .shell.shell--chat {
     grid-template-columns: min(238px, 31vw) minmax(0, 1fr);
   }
-  html[data-laolao-classic-shell="1"] .sidebar-brand__identity > .laolao-mode-switcher {
+  html[data-laolao-classic-shell="1"]:where(
+      :not(:has(> head > link[rel~="stylesheet"][href*="laolao-classic-shell.css"]))
+    )
+    .sidebar-brand__identity
+    > .laolao-mode-switcher {
     flex-basis: 86px;
   }
-  html[data-laolao-classic-shell="1"] .laolao-usage__chip[data-usage-key="cacheRead"],
-  html[data-laolao-classic-shell="1"] .laolao-usage__chip[data-usage-key="output"] {
+  html[data-laolao-classic-shell="1"]:where(
+      :not(:has(> head > link[rel~="stylesheet"][href*="laolao-classic-shell.css"]))
+    )
+    .laolao-usage__chip[data-usage-key="cacheRead"],
+  html[data-laolao-classic-shell="1"]:where(
+      :not(:has(> head > link[rel~="stylesheet"][href*="laolao-classic-shell.css"]))
+    )
+    .laolao-usage__chip[data-usage-key="output"] {
     display: none;
   }
 }
@@ -551,7 +749,9 @@ html[data-laolao-classic-shell="1"][data-laolao-classic-shell="1"] .agent-chat__
       [data-laolao-plain-composer]
     ):not([data-r2-off]):not([data-laolao-workspace-split="1"]):not(
       [data-laolao-workspace-dock="1"]
-    ):not([data-laolao-browser-workspace="1"])
+    ):not([data-laolao-browser-workspace="1"]):where(
+      :not(:has(> head > link[rel~="stylesheet"][href*="laolao-classic-shell.css"]))
+    )
     body
     .shell.shell--chat {
     grid-template-columns: 0 minmax(0, 1fr);
@@ -559,7 +759,8 @@ html[data-laolao-classic-shell="1"][data-laolao-classic-shell="1"] .agent-chat__
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .laolao-classic-more::after {
+  :where(:root:not(:has(> head > link[rel~="stylesheet"][href*="laolao-classic-shell.css"])))
+    .laolao-classic-more::after {
     transition: none;
   }
 }
