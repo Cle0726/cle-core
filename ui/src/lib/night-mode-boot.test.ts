@@ -171,6 +171,43 @@ describe("installNightMode", () => {
     expect(root.hasAttribute("data-pinkie-night")).toBe(false);
   });
 
+  it("does not replace a bridge installed during the initial notification", () => {
+    const { target, listeners, mediaListeners } = makeTarget();
+    const legacy = { on: true };
+    target.dispatchEvent = () => {
+      target[LEGACY_KEY] = legacy;
+      return true;
+    };
+    expect(installNightMode(target as never)).toBeNull();
+    expect(target[LEGACY_KEY]).toBe(legacy);
+    expect(listeners.size).toBe(0);
+    expect(mediaListeners).toHaveLength(0);
+  });
+
+  it("yields stale native handles and event listeners if a foreign owner takes over", () => {
+    const { target, root, events, messages, listeners } = makeTarget({ theme: "dark" });
+    const setMode = vi.fn();
+    (target.document as { querySelector: unknown }).querySelector = () => ({
+      context: { theme: { setMode } },
+    });
+    const bridge = installNightMode(target as never);
+    const foreign = { on: true, apply: vi.fn() };
+    target[LEGACY_KEY] = foreign;
+    root.setAttribute("data-theme-mode", "light");
+    syncNightMode();
+    listeners.get("pageshow")?.forEach((fn) => fn({}));
+    listeners.get("storage")?.forEach((fn) => fn({}));
+    bridge?.apply();
+    expect(bridge?.toggle()).toBe(false);
+    expect(setMode).not.toHaveBeenCalled();
+    expect(target[LEGACY_KEY]).toBe(foreign);
+    expect((target.Pinkie as { night: unknown }).night).toBe(foreign);
+    expect(root.hasAttribute("data-pinkie-night")).toBe(true);
+    expect(events).toHaveLength(1);
+    expect(messages).toHaveLength(1);
+    expect(installNightMode(target as never)).toBeNull();
+  });
+
   it("does not clobber a foreign non-object Pinkie global", () => {
     const { target } = makeTarget();
     target.Pinkie = "legacy";

@@ -1,0 +1,204 @@
+// Execute the actual parser-blocking HTML script, not a duplicate resolver.
+import { readFileSync } from "node:fs";
+import { JSDOM } from "jsdom";
+import { describe, expect, it, vi } from "vitest";
+import { loadSettings } from "../app/settings.ts";
+import { resolveTheme } from "../app/theme.ts";
+
+const prefix = "openclaw.control.settings.v1";
+const html = readFileSync("index.html", "utf8");
+
+function parseHead(
+  options: {
+    storage?: Record<string, string>;
+    systemDark?: boolean;
+    legacyNight?: boolean;
+    denyStorage?: boolean;
+    viteDev?: boolean;
+    basePath?: string;
+  } = {},
+) {
+  const messages: unknown[] = [];
+  let markup = html;
+  if (options.basePath) {
+    markup = markup.replace(
+      '<html lang="en"',
+      '<html lang="en" data-openclaw-control-ui-base-path="' + options.basePath + '"',
+    );
+  }
+  if (options.viteDev) {
+    markup = markup.replace("<head>", '<head><script type="module" src="/@vite/client"></script>');
+  }
+  const dom = new JSDOM(markup, {
+    url: "http://localhost:4177" + (options.basePath ? options.basePath + "/chat" : ""),
+    runScripts: "dangerously",
+    // No external resources or module scripts run.
+    beforeParse(window) {
+      if (options.denyStorage) {
+        Object.defineProperty(window, "localStorage", {
+          get() {
+            throw new Error("storage denied");
+          },
+        });
+      } else {
+        for (const [key, value] of Object.entries(options.storage ?? {})) {
+          window.localStorage.setItem(key, value);
+        }
+      }
+      Object.defineProperty(window, "matchMedia", {
+        value: (query: string) => ({
+          matches: query.includes("dark") === (options.systemDark ?? false),
+        }),
+      });
+      Object.defineProperty(window, "webkit", {
+        value: {
+          messageHandlers: {
+            laolaoWindowControl: { postMessage: (m: unknown) => messages.push(m) },
+          },
+        },
+      });
+      window.addEventListener("pinkie:night", (event) => messages.push(event));
+      if (options.legacyNight) {
+        Object.defineProperty(window, "__pinkieNight", { value: { on: true } });
+      }
+    },
+  });
+  try {
+    const root = dom.window.document.documentElement;
+    // Compare the same isolated page storage to the eventual native resolver.
+    vi.stubGlobal("location", dom.window.location);
+    vi.stubGlobal("document", dom.window.document);
+    vi.stubGlobal("localStorage", options.denyStorage ? undefined : dom.window.localStorage);
+    vi.stubGlobal("sessionStorage", dom.window.sessionStorage);
+    vi.stubGlobal("matchMedia", dom.window.matchMedia);
+    const settings = loadSettings();
+    const nativeTheme = resolveTheme(settings.theme, settings.themeMode);
+    if (!options.legacyNight) {
+      expect(root.getAttribute("data-theme")).toBe(nativeTheme);
+      expect(root.hasAttribute("data-pinkie-night")).toBe(!nativeTheme.endsWith("light"));
+    }
+    return {
+      readyState: dom.window.document.readyState,
+      theme: root.getAttribute("data-theme"),
+      mode: root.getAttribute("data-theme-mode"),
+      night: root.hasAttribute("data-pinkie-night"),
+      messages,
+    };
+  } finally {
+    vi.unstubAllGlobals();
+    dom.window.close();
+  }
+}
+
+describe("parser-time night attributes", () => {
+  it("selects the active gateway before an unrelated or fallback key", () => {
+    expect(
+      parseHead({
+        storage: {
+          [prefix + ":ws://unrelated"]: JSON.stringify({ theme: "dash", themeMode: "light" }),
+          [prefix + ":ws://localhost:18789"]: JSON.stringify({ theme: "claw", themeMode: "light" }),
+          "openclaw.control.currentGateway.v1:ws://localhost:4177": "ws://selected/",
+          [prefix + ":ws://selected"]: JSON.stringify({ theme: "knot", themeMode: "dark" }),
+        },
+        legacyNight: true,
+      }),
+    ).toEqual({
+      readyState: "loading",
+      theme: "openknot",
+      mode: "dark",
+      night: true,
+      messages: [],
+    });
+  });
+
+  it("matches selected native gateway even when an unrelated gateway was stored first", () => {
+    expect(
+      parseHead({
+        storage: {
+          [prefix + ":ws://unrelated"]: JSON.stringify({ theme: "dash", themeMode: "light" }),
+          "openclaw.control.currentGateway.v1:ws://localhost:4177": " ws://selected/ ",
+          [prefix + ":ws://selected"]: JSON.stringify({ theme: "knot", themeMode: "dark" }),
+        },
+      }),
+    ).toMatchObject({ theme: "openknot", mode: "dark", night: true, messages: [] });
+  });
+
+  it("matches native development default, without falling back to a stale page-scope record", () => {
+    expect(
+      parseHead({
+        viteDev: true,
+        systemDark: true,
+        storage: {
+          [prefix + ":ws://localhost:4177"]: JSON.stringify({ theme: "dash", themeMode: "light" }),
+        },
+      }),
+    ).toMatchObject({ theme: "dark", mode: "dark", night: true, messages: [] });
+  });
+
+  it("uses the gateway-provided base path to avoid another mount's theme", () => {
+    expect(
+      parseHead({
+        basePath: "/fixture",
+        storage: {
+          [prefix + ":ws://localhost:4177"]: JSON.stringify({ theme: "claw", themeMode: "light" }),
+          [prefix + ":ws://localhost:4177/fixture"]: JSON.stringify({
+            theme: "dash",
+            themeMode: "dark",
+          }),
+        },
+      }),
+    ).toMatchObject({ theme: "dash", mode: "dark", night: true, messages: [] });
+  });
+
+  it.each([true, false])("follows system preference when saved (dark=%s)", (systemDark) => {
+    expect(
+      parseHead({
+        storage: {
+          [prefix + ":ws://localhost:4177"]: JSON.stringify({ theme: "dash", themeMode: "system" }),
+        },
+        systemDark,
+      }),
+    ).toMatchObject({
+      readyState: "loading",
+      theme: systemDark ? "dash" : "dash-light",
+      mode: systemDark ? "dark" : "light",
+      night: systemDark,
+      messages: [],
+    });
+  });
+
+  it.each([true, false])(
+    "matches native system default with no settings (dark=%s)",
+    (systemDark) => {
+      expect(parseHead({ systemDark })).toMatchObject({
+        theme: systemDark ? "dark" : "light",
+        mode: systemDark ? "dark" : "light",
+        night: systemDark,
+        messages: [],
+      });
+    },
+  );
+
+  it("preserves native legacy theme aliases when no explicit mode exists", () => {
+    expect(
+      parseHead({
+        storage: {
+          [prefix]: JSON.stringify({ theme: "clawdash", gatewayUrl: "ws://localhost:4177" }),
+        },
+      }),
+    ).toMatchObject({
+      theme: "dash-light",
+      mode: "light",
+      night: false,
+    });
+  });
+
+  it("still sets attributes when storage is inaccessible", () => {
+    expect(parseHead({ denyStorage: true, systemDark: true })).toMatchObject({
+      theme: "dark",
+      mode: "dark",
+      night: true,
+      messages: [],
+    });
+  });
+});

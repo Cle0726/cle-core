@@ -3,8 +3,8 @@
  * `ui/injections/laolao-night.js`.
  *
  * Keeps `html[data-pinkie-night]` in step with the native colour scheme:
- *  - applied once at boot (before first paint) from the saved `themeMode` and
- *    the system colour scheme, so night users never see a white flash;
+ *  - applied synchronously when the boot module runs from saved `themeMode`
+ *    and system colour scheme; this is not a parser-time first-paint guarantee;
  *  - re-applied from `applyStartupPresentation` (the single writer of
  *    `data-theme-mode`) through {@link syncNightMode}. No MutationObserver is
  *    needed: the native theme controller calls us after it writes the attribute;
@@ -103,9 +103,14 @@ export function installNightMode(
       systemDark: Boolean(media?.matches),
     });
 
+  let published = false;
   let last: boolean | null = null;
   let lastMode: ThemeMode | null = null;
   const apply = (): void => {
+    // A late foreign owner must not race the native writer or its listeners.
+    if (published && target["__pinkieNight"] !== bridge) {
+      return;
+    }
     const night = resolve();
     const mode = savedMode();
     if (night === last && mode === lastMode) {
@@ -128,6 +133,9 @@ export function installNightMode(
   };
 
   const setMode = (mode: string, element?: unknown): boolean => {
+    if (published && target["__pinkieNight"] !== bridge) {
+      return false;
+    }
     if (mode !== "light" && mode !== "dark") {
       return false;
     }
@@ -152,6 +160,10 @@ export function installNightMode(
   };
 
   apply();
+  // The synchronous initial notification can itself install a foreign bridge.
+  if (Object.hasOwn(target, "__pinkieNight")) {
+    return null;
+  }
   media?.addEventListener?.("change", () => setTimeout(apply, 0));
   target.addEventListener?.("storage", apply);
   target.addEventListener?.("pageshow", apply);
@@ -159,10 +171,11 @@ export function installNightMode(
 
   Object.defineProperty(target, "__pinkieNight", {
     value: bridge,
-    writable: false,
+    writable: true,
     enumerable: true,
     configurable: true,
   });
+  published = true;
   const existingPinkie = target.Pinkie;
   if (
     existingPinkie === null ||
@@ -176,7 +189,8 @@ export function installNightMode(
     }
     if (!Object.hasOwn(pinkie, "night")) {
       Object.defineProperty(pinkie, "night", {
-        value: bridge,
+        // Keep both existing names in step if a deferred legacy script takes over.
+        get: () => target["__pinkieNight"],
         enumerable: true,
         configurable: true,
       });

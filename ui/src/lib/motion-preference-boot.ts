@@ -202,9 +202,13 @@ export function installMotionPreference(
       // Not running inside the macOS shell.
     }
   };
-  const apply = (next: unknown): void => {
+  const apply = (value: unknown): void => {
+    const next = Boolean(value);
+    if (next === reduce) {
+      return;
+    }
     const before = new Map([...lists].map((list) => [list, list.matches] as const));
-    reduce = Boolean(next);
+    reduce = next;
     root.toggleAttribute(MOTION_REDUCE_ATTRIBUTE, reduce);
     rewriteAll();
     for (const [list, was] of before) {
