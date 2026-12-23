@@ -83,3 +83,45 @@ describe("tool-kind consumer compatibility", () => {
     expect(rowCallId(row(root, "msg:assistant:41:9:timeline:tool:fallback:0"))).toBe("");
   });
 });
+
+describe("tool-kind early boot for historical tool-image rows", () => {
+  const steps = import.meta.glob("../../boot/215-tool-kind.ts", { eager: true });
+  it("publishes the row resolver before lazy chat/tool modules are imported", () => {
+    const target = window as unknown as Record<string, unknown>;
+    const previous = target["__pinkieToolKind"];
+    delete target["__pinkieToolKind"];
+    try {
+      const step = steps["../../boot/215-tool-kind.ts"] as { install?: () => void } | undefined;
+      expect(typeof step?.install).toBe("function");
+      step?.install?.();
+      const api = target["__pinkieToolKind"] as { rowCallId: typeof rowCallId };
+      const message = {
+        role: "assistant",
+        id: "historical",
+        content: [
+          { type: "text", text: "fixture" },
+          { type: "toolCall", id: "picture-1", name: "read", arguments: {} },
+          { type: "toolCall", id: "picture-2", name: "read", arguments: {} },
+        ],
+      };
+      const root = pane([message]);
+      expect(api.rowCallId(row(root, "msg:historical:timeline:tool:1"))).toBe("picture-1");
+      expect(api.rowCallId(row(root, "msg:historical:timeline:tool:2"))).toBe("picture-2");
+      expect(api.rowCallId(row(root, "msg:historical:timeline:tool:0"))).toBe("");
+      const other = pane([
+        {
+          ...message,
+          content: [{ type: "toolCall", id: "other-pane", name: "read", arguments: {} }],
+        },
+      ]);
+      expect(api.rowCallId(row(other, "msg:historical:timeline:tool:0"))).toBe("other-pane");
+      expect(api.rowCallId(row(root, "tool:read:standalone-picture"))).toBe("standalone-picture");
+    } finally {
+      if (previous === undefined) {
+        delete target["__pinkieToolKind"];
+      } else {
+        target["__pinkieToolKind"] = previous;
+      }
+    }
+  });
+});

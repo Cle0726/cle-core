@@ -103,6 +103,43 @@ describe("native resume compatibility, mounted panes and a synthetic gateway", (
       0, 24, 51,
     ]);
   });
+  it("deduplicates a persisted page without dropping repeated user instructions or tool cards", async () => {
+    const repeatedOne = msg("u1", "user", "相同指令");
+    const repeatedTwo = msg("u2", "user", "相同指令");
+    const anonymous = { role: "user", content: "无持久编号的相同指令" };
+    const tool = {
+      messageId: "tool",
+      role: "assistant",
+      content: [{ type: "toolCall", id: "t1", name: "fixture", arguments: {} }],
+    };
+    const final = msg("tail", "assistant", "完成");
+    const req = vi.fn(async (method) =>
+      method === "sessions.list"
+        ? rows(false)
+        : history([
+            repeatedOne,
+            { ...repeatedOne },
+            repeatedTwo,
+            anonymous,
+            { ...anonymous },
+            msg("blank", "assistant", "\u200b"),
+            tool,
+            final,
+            { ...final },
+          ]),
+    );
+    const { state } = mount(req);
+    expect(await api["__laolaoSyncSelectedSession"](key)).toBe(true);
+    expect(state.chatMessages).toEqual([
+      repeatedOne,
+      repeatedTwo,
+      anonymous,
+      anonymous,
+      tool,
+      final,
+    ]);
+  });
+
   it("rejects bad cursors, failed requests, session resets and does not advance the old cursor", async () => {
     const req = vi
       .fn()

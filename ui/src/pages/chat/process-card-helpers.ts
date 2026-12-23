@@ -267,6 +267,11 @@ export function processCardKey(session: string, id: string): string {
   return `pinkie:process:${session}:${id}`;
 }
 
+/** The product gateway uses the short main alias for some replayed events. */
+export function normalizeProcessSessionKey(key: string): string {
+  return key === "main" ? "agent:main:main" : key;
+}
+
 /** Stable id of one episode inside a card ("<card key>#<index>"). */
 export function processEpisodeKey(cardKey: string, index: number): string {
   return `${cardKey}#${index}`;
@@ -683,7 +688,9 @@ export function transitionProcessRun(input: {
   if (!payload) {
     return { kind: "none" };
   }
-  const own = !payload.sessionKey || payload.sessionKey === session;
+  const own =
+    !payload.sessionKey ||
+    normalizeProcessSessionKey(payload.sessionKey) === normalizeProcessSessionKey(session);
 
   if (event === "agent" || event === "session.tool") {
     if (!own) {
@@ -693,7 +700,10 @@ export function transitionProcessRun(input: {
     if (payload.stream === "lifecycle") {
       if (data.phase === "start") {
         // A follow-up while waiting for confirmation keeps the same run.
-        if (run.state !== "asking" || run.session !== session) {
+        if (
+          run.state !== "asking" ||
+          normalizeProcessSessionKey(run.session) !== normalizeProcessSessionKey(session)
+        ) {
           return { kind: "run-start" };
         }
         return { kind: "none" };
