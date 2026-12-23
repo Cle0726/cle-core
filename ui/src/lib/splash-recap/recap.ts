@@ -39,6 +39,28 @@ const RECENT_SELECTOR = ":scope > .laolao-startup-home__recent";
 const SETTINGS_SCROLL_SELECTOR = "#laolao-user-settings .pinkie-user-settings__scroll";
 const SETTINGS_FOOTER_SELECTOR = `.${SETTINGS_PREFIX}footer`;
 const SETTINGS_CARD_MARK_SELECTOR = ".laolao-recap-settings";
+const SVG_NS = "http://www.w3.org/2000/svg";
+const RECAP_ICON_PATH = "M20 15A9 9 0 0 1 9 4a9 9 0 1 0 11 11ZM17 3v6m-3-3h6";
+
+function putRecapIcon(doc: Document, host: Element): void {
+  const putIcon = (
+    doc.defaultView as {
+      Pinkie?: { pageTools?: { putIcon?: (target: Element, name: string) => void } };
+    } | null
+  )?.Pinkie?.pageTools?.putIcon;
+  if (typeof putIcon === "function") {
+    putIcon(host, "recap");
+    return;
+  }
+  const svg = doc.createElementNS(SVG_NS, "svg");
+  const path = doc.createElementNS(SVG_NS, "path");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("class", "pinkie-page-mark");
+  svg.setAttribute("aria-hidden", "true");
+  path.setAttribute("d", RECAP_ICON_PATH);
+  svg.append(path);
+  host.append(svg);
+}
 
 function modeOfKey(key: string | null | undefined): AgentMode | "" {
   const match = /^agent:([^:]+):/.exec(String(key ?? ""));
@@ -368,16 +390,18 @@ export interface SettingsCardDeps {
   rpc: RpcClient;
   store: PrefsStore;
   onRecapChanged?: () => void;
+  onUnrestrictedChanged?: () => void;
   now?: () => Date;
 }
 
 export function createSettingsCardElement(doc: Document, deps: SettingsCardDeps): HTMLElement {
-  const { rpc, store, onRecapChanged } = deps;
+  const { rpc, store, onRecapChanged, onUnrestrictedChanged } = deps;
   const now = deps.now ?? (() => new Date());
 
   const card = createElement(doc, "section", `${SETTINGS_PREFIX}card laolao-recap-settings`);
   const head = createElement(doc, "header", `${SETTINGS_PREFIX}card-header`);
-  const icon = createElement(doc, "span", `${SETTINGS_PREFIX}icon`, "☾");
+  const icon = createElement(doc, "span", `${SETTINGS_PREFIX}icon`);
+  putRecapIcon(doc, icon);
   icon.setAttribute("aria-hidden", "true");
   head.append(icon, createElement(doc, "h3", `${SETTINGS_PREFIX}card-title`, "月度回顾"));
   card.append(
@@ -389,6 +413,39 @@ export function createSettingsCardElement(doc: Document, deps: SettingsCardDeps)
       "每月头一周，首页放一张上个月的回顾。数都在这台电脑上算，不往外发。",
     ),
   );
+
+  const open = createElement(
+    doc,
+    "button",
+    `${SETTINGS_PREFIX}button laolao-recap-open`,
+    "看上个月",
+  );
+  open.type = "button";
+  const slot = createElement(doc, "div", "laolao-recap-preview");
+  slot.setAttribute("aria-live", "polite");
+  let previewRevision = 0;
+
+  async function showPreview(): Promise<void> {
+    const revision = ++previewRevision;
+    open.disabled = true;
+    slot.replaceChildren(createElement(doc, "p", `${SETTINGS_PREFIX}hint`, "在算…"));
+    try {
+      const data = await buildRecap(rpc, lastMonth(now()), Boolean(store.get().unrestricted));
+      if (revision === previewRevision) {
+        slot.replaceChildren(createRecapCardElement(doc, data));
+      }
+    } catch {
+      if (revision === previewRevision) {
+        slot.replaceChildren(
+          createElement(doc, "p", `${SETTINGS_PREFIX}hint`, "这会儿读不到，过一会儿再试。"),
+        );
+      }
+    } finally {
+      if (revision === previewRevision) {
+        open.disabled = false;
+      }
+    }
+  }
 
   card.append(
     createToggleRow(
@@ -411,8 +468,18 @@ export function createSettingsCardElement(doc: Document, deps: SettingsCardDeps)
       "默认不算无限制模式里的会话。",
       () => Boolean(store.get().unrestricted),
       (value) => {
+        if (value === Boolean(store.get().unrestricted)) {
+          return;
+        }
         store.patch({ unrestricted: value });
-        onRecapChanged?.();
+        if (onUnrestrictedChanged) {
+          onUnrestrictedChanged();
+        } else {
+          onRecapChanged?.();
+        }
+        if (slot.hasChildNodes()) {
+          void showPreview();
+        }
       },
     ),
   );
@@ -424,28 +491,8 @@ export function createSettingsCardElement(doc: Document, deps: SettingsCardDeps)
     createElement(doc, "span", `${SETTINGS_PREFIX}hint`, "不用等到月初，随时看上个月。"),
   );
   const control = createElement(doc, "div", `${SETTINGS_PREFIX}row-control`);
-  const open = createElement(
-    doc,
-    "button",
-    `${SETTINGS_PREFIX}button laolao-recap-open`,
-    "看上个月",
-  );
-  open.type = "button";
-  const slot = createElement(doc, "div", "laolao-recap-preview");
-  slot.setAttribute("aria-live", "polite");
   open.addEventListener("click", () => {
-    open.disabled = true;
-    slot.replaceChildren(createElement(doc, "p", `${SETTINGS_PREFIX}hint`, "在算…"));
-    buildRecap(rpc, lastMonth(now()), Boolean(store.get().unrestricted))
-      .then((data) => slot.replaceChildren(createRecapCardElement(doc, data)))
-      .catch(() =>
-        slot.replaceChildren(
-          createElement(doc, "p", `${SETTINGS_PREFIX}hint`, "这会儿读不到，过一会儿再试。"),
-        ),
-      )
-      .finally(() => {
-        open.disabled = false;
-      });
+    void showPreview();
   });
   control.append(open);
   row.append(copy, control);
@@ -539,7 +586,16 @@ export function createRecapController(deps: RecapControllerDeps): RecapControlle
     if (disposed || !target || target.querySelector(SETTINGS_CARD_MARK_SELECTOR)) {
       return;
     }
-    const card = createSettingsCardElement(doc, { rpc, store, onRecapChanged: onHome, now });
+    const card = createSettingsCardElement(doc, {
+      rpc,
+      store,
+      onRecapChanged: onHome,
+      onUnrestrictedChanged: () => {
+        cache = null;
+        onHome();
+      },
+      now,
+    });
     const footer = target.querySelector(SETTINGS_FOOTER_SELECTOR);
     if (footer) {
       footer.before(card);

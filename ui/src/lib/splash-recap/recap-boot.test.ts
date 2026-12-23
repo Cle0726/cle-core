@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import type { Mock } from "vitest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { RECAP_PREFS_KEY, installRecap } from "./recap-boot.ts";
-import { createRecapCardElement } from "./recap.ts";
+import { createRecapCardElement, createSettingsCardElement, type RecapPrefs } from "./recap.ts";
 
 type TestWindow = Window & Record<string, unknown>;
 type RecapHandle = NonNullable<ReturnType<typeof installRecap>>;
@@ -375,5 +375,114 @@ describe("recap.css Metre regressions", () => {
     expect(flat).toContain(
       'html[data-laolao-mode="metre"][data-pinkie-night] .laolao-startup-home__recap, html[data-laolao-mode="metre"][data-theme-mode="dark"] .laolao-startup-home__recap { border-color: var(--metre-muted',
     );
+  });
+});
+
+describe("createSettingsCardElement icon and live preview preferences", () => {
+  afterEach(() => {
+    document.body.innerHTML = "";
+    delete (window as unknown as Record<string, unknown>).Pinkie;
+  });
+
+  it("renders the recap SVG icon and delegates to Pinkie.pageTools.putIcon when present", () => {
+    let prefs: RecapPrefs = {};
+    const store = {
+      get: () => prefs,
+      patch: (patch: Partial<RecapPrefs>) => {
+        prefs = { ...prefs, ...patch };
+      },
+    };
+    const rpc = { call: vi.fn(async () => ({})) };
+    const card = createSettingsCardElement(document, { rpc, store });
+    const icon = card.querySelector(".pinkie-user-settings__icon");
+    expect(icon?.textContent).toBe("");
+    const svg = icon?.querySelector("svg.pinkie-page-mark");
+    expect(svg?.getAttribute("viewBox")).toBe("0 0 24 24");
+    expect(svg?.querySelector("path")?.getAttribute("d")).toBe(
+      "M20 15A9 9 0 0 1 9 4a9 9 0 1 0 11 11ZM17 3v6m-3-3h6",
+    );
+
+    const putIcon = vi.fn((host: Element, name: string) => {
+      host.setAttribute("data-icon-name", name);
+    });
+    (window as unknown as Record<string, unknown>).Pinkie = { pageTools: { putIcon } };
+    const delegated = createSettingsCardElement(document, { rpc, store });
+    const delegatedIcon = delegated.querySelector(".pinkie-user-settings__icon");
+    expect(putIcon).toHaveBeenCalledWith(delegatedIcon, "recap");
+    expect(delegatedIcon?.getAttribute("data-icon-name")).toBe("recap");
+  });
+
+  it("re-renders an open preview on unrestricted toggle and ignores stale responses", async () => {
+    const now = () => new Date(2026, 11, 3);
+    const updatedAt = new Date(2026, 10, 15).getTime();
+    const sessions = [
+      "main:a",
+      "main:b",
+      "project:c",
+      "unrestricted:d",
+      "unrestricted:e",
+      "unrestricted:f",
+    ].map((id) => ({ key: `agent:${id}`, updatedAt }));
+    let prefs: RecapPrefs = {};
+    const store = {
+      get: () => prefs,
+      patch: (patch: Partial<RecapPrefs>) => {
+        prefs = { ...prefs, ...patch };
+      },
+    };
+    let count = 0;
+    let releaseFirst: (() => void) | null = null;
+    const rpc = {
+      call: vi.fn(async (method: string) => {
+        if (method === "pinkie.recap.month") {
+          return {};
+        }
+        if (method === "sessions.list") {
+          count += 1;
+          if (count === 1) {
+            return new Promise((done) => {
+              releaseFirst = () => done({ sessions });
+            });
+          }
+          return { sessions };
+        }
+        throw new Error(`Unexpected RPC: ${method}`);
+      }),
+    };
+
+    const card = createSettingsCardElement(document, { rpc, store, now });
+    document.body.append(card);
+    const group = card.querySelector('[aria-labelledby="laolao-recap-unrestricted"]')!;
+    const [onBtn, offBtn] = [...group.querySelectorAll<HTMLButtonElement>("button")];
+    const openBtn = card.querySelector<HTMLButtonElement>(".laolao-recap-open")!;
+    const preview = card.querySelector<HTMLElement>(".laolao-recap-preview")!;
+
+    // Turn unrestricted ON and start preview (first request stays pending).
+    onBtn.click();
+    openBtn.click();
+    await vi.waitFor(() => expect(releaseFirst).toBeTypeOf("function"));
+
+    // Toggle unrestricted OFF while first preview is still in flight -> starts revision 2.
+    offBtn.click();
+    expect(offBtn.getAttribute("aria-pressed")).toBe("true");
+    await vi.waitFor(() => expect(preview.textContent).toContain("一起聊了 3 个会话"));
+    expect(preview.textContent).not.toContain("无限制");
+    expect(openBtn.disabled).toBe(false);
+
+    // Clicking the already-selected OFF button is a no-op (no extra RPC).
+    const callsBeforeNoop = rpc.call.mock.calls.length;
+    offBtn.click();
+    expect(rpc.call.mock.calls.length).toBe(callsBeforeNoop);
+
+    // Late arrival of revision 1 must not overwrite revision 2's preview.
+    releaseFirst!();
+    await flush();
+    expect(preview.textContent).toContain("一起聊了 3 个会话");
+    expect(preview.textContent).not.toContain("无限制");
+
+    // Toggling unrestricted ON while preview is open re-renders live with all 6 sessions.
+    onBtn.click();
+    await vi.waitFor(() => expect(preview.textContent).toContain("一起聊了 6 个会话"));
+    expect(preview.textContent).toContain("无限制 3 个");
   });
 });

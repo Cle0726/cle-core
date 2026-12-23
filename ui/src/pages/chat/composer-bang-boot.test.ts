@@ -253,6 +253,93 @@ describe("chat.send intercept", () => {
     ready.controller.onComposerInput("!ls", true);
     expect(combo().querySelector(".laolao-composer-bang__hint")).toBeNull();
   });
+
+  it("restores only the originating empty draft and never clobbers another session or a newer draft", async () => {
+    const sessionA = "agent:project:dashboard:harness0001";
+    const sessionB = "agent:project:dashboard:prev01";
+    document.body.innerHTML =
+      '<openclaw-chat-pane active><form class="agent-chat__composer-combobox"><textarea></textarea></form></openclaw-chat-pane>';
+    const pane = document.querySelector("openclaw-chat-pane") as HTMLElement & {
+      state: { sessionKey: string; chatMessage: string };
+    };
+    pane.state = { sessionKey: sessionA, chatMessage: "" };
+
+    const pendingRejects: Array<() => void> = [];
+    const deferGwRequest = (method: string, params: Record<string, unknown>) => {
+      calls.push({ method, params });
+      if (method === "pinkie.shell.config.get") {
+        return Promise.resolve({ enabled: true });
+      }
+      if (method === "pinkie.shell.run") {
+        return new Promise((_, reject) => {
+          pendingRejects.push(() => reject(new Error("合成拒绝")));
+        });
+      }
+      return Promise.reject(new Error(`unexpected ${method}`));
+    };
+
+    boot = startComposerBang(makeTarget({ __laolaoSidebar: { gwRequest: deferGwRequest } }));
+    await flush();
+
+    const command = "!synthetic-never-executes";
+    const reply = vi.fn();
+
+    // 1) Run in session A, switch to session B, type draft in B, then A's command rejects.
+    textarea().value = "";
+    pane.state.chatMessage = "";
+    const run1 = boot!.bridge.intercept(
+      sessionA,
+      { params: { sessionKey: sessionA, message: command } },
+      reply,
+    );
+    await flush();
+    expect(pendingRejects).toHaveLength(1);
+    pane.state.sessionKey = sessionB;
+    pane.state.chatMessage = "合成 B 的草稿";
+    textarea().value = "合成 B 的草稿";
+    pendingRejects[0]!();
+    await run1;
+    await flush();
+    expect(textarea().value).toBe("合成 B 的草稿");
+    expect(pane.state.chatMessage).toBe("合成 B 的草稿");
+    expect(combo().querySelector(".laolao-composer-bang__hint")).toBeNull();
+
+    // 2) Switch back to session A, run again, type a newer draft in A, then reject.
+    pane.state.sessionKey = sessionA;
+    pane.state.chatMessage = "";
+    textarea().value = "";
+    const run2 = boot!.bridge.intercept(
+      sessionA,
+      { params: { sessionKey: sessionA, message: command } },
+      reply,
+    );
+    await flush();
+    expect(pendingRejects).toHaveLength(2);
+    pane.state.chatMessage = "合成 A 的新草稿";
+    textarea().value = "合成 A 的新草稿";
+    pendingRejects[1]!();
+    await run2;
+    await flush();
+    expect(textarea().value).toBe("合成 A 的新草稿");
+    expect(pane.state.chatMessage).toBe("合成 A 的新草稿");
+
+    // 3) Run again in session A while draft stays empty: refusal restores command.
+    pane.state.chatMessage = "";
+    textarea().value = "";
+    const run3 = boot!.bridge.intercept(
+      sessionA,
+      { params: { sessionKey: sessionA, message: command } },
+      reply,
+    );
+    await flush();
+    expect(pendingRejects).toHaveLength(3);
+    pendingRejects[2]!();
+    await run3;
+    await flush();
+    expect(textarea().value).toBe(command);
+    expect(pane.state.chatMessage).toBe(command);
+    expect(combo().querySelector(".laolao-composer-bang__hint")?.textContent).toBe("合成拒绝");
+  });
 });
 
 describe("settings switch card", () => {
@@ -280,11 +367,32 @@ describe("settings switch card", () => {
     expect(cards[0]?.querySelector(".pinkie-user-settings__card-title")?.textContent).toBe(
       "聊天里用 ! 直接跑命令",
     );
+    const icon = cards[0]?.querySelector(".pinkie-user-settings__icon");
+    expect(icon?.textContent).toBe("");
+    const svg = icon?.querySelector("svg.pinkie-page-mark");
+    expect(svg?.getAttribute("viewBox")).toBe("0 0 24 24");
+    expect(svg?.querySelector("path")?.getAttribute("d")).toBe(
+      "M4 5h16q2 0 2 2v10q0 2-2 2H4q-2 0-2-2V7q0-2 2-2Zm3 4 3 3-3 3m6 0h4",
+    );
     const sw = cards[0]!.querySelector<HTMLButtonElement>('[role="switch"]')!;
     expect(sw.getAttribute("aria-checked")).toBe("false");
     // Metre: title + switch only, no standing explanatory copy.
     expect(cards[0]!.querySelector(".pinkie-user-settings__hint")).toBeNull();
     expect(cards[0]!.textContent).not.toContain("模型看不到");
+  });
+
+  it("delegates the settings card icon to Pinkie.pageTools.putIcon when present", async () => {
+    const putIcon = vi.fn((host: Element, name: string) => {
+      host.setAttribute("data-icon-name", name);
+    });
+    const target = makeTarget({ Pinkie: { pageTools: { putIcon } } });
+    boot = startComposerBang(target);
+    const root = settingsRoot();
+    boot!.mountSettingsCard(root);
+    await flush();
+    const icon = root.querySelector(".pk-shell-card .pinkie-user-settings__icon");
+    expect(putIcon).toHaveBeenCalledWith(icon, "terminal");
+    expect(icon?.getAttribute("data-icon-name")).toBe("terminal");
   });
 
   it("flips the gateway flag from the switch", async () => {
