@@ -293,7 +293,15 @@ export function installClassicShell(
   const onResize = (): void => footer.positionFooterMenu();
   const onPointerDown = (event: Event): void => footer.handlePointerDown(event.target);
   const onKeyDown = (event: Event): void => {
-    if ((event as KeyboardEvent).key === "Escape") {
+    const keyEvent = event as KeyboardEvent;
+    if (
+      activeMode() === "metre"
+        ? keyEvent.key === "Escape"
+        : ["Escape", "Tab"].includes(keyEvent.key) &&
+          !keyEvent.defaultPrevented &&
+          !keyEvent.isComposing &&
+          keyEvent.keyCode !== 229
+    ) {
       closeFooterMenu();
     }
   };

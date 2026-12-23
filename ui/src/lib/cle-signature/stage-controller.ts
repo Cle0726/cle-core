@@ -255,6 +255,8 @@ export interface CleStageControllerOptions {
   signature?: CleSignatureGeometry;
   toolKindRefine?: CleToolKindRefiner | CleToolKindRefineFn | null;
   toolLabels?: Readonly<Record<string, string>> | null;
+  getToolKindRefine?: () => CleToolKindRefiner | CleToolKindRefineFn | null | undefined;
+  getToolLabels?: () => Readonly<Record<string, string>> | null | undefined;
   toolImageTraces?:
     | Readonly<Record<string, CleToolTrace>>
     | (() => Readonly<Record<string, CleToolTrace>> | null | undefined)
@@ -673,8 +675,9 @@ export function createCleStageController(
   const win = options.win ?? doc.defaultView ?? window;
   const root = doc.documentElement;
   const signature = options.signature ?? CLE_SIGNATURE;
-  const refiner = normalizeRefiner(options.toolKindRefine);
-  const toolLabels = options.toolLabels ?? {};
+  const currentRefiner = () =>
+    normalizeRefiner(options.getToolKindRefine?.() ?? options.toolKindRefine);
+  const currentToolLabels = () => options.getToolLabels?.() ?? options.toolLabels ?? {};
   const quietController = options.quietController ?? null;
   const spaceLoader = options.spaceLoader ?? null;
   const now = options.now ?? (() => Date.now());
@@ -852,35 +855,86 @@ export function createCleStageController(
     }
   }
 
+  const normalizeSessionKey = (key: string): string => (key === "main" ? "agent:main:main" : key);
+  type StagePane = HTMLElement & {
+    active?: boolean;
+    state?: { sessionKey?: string; chatMessages?: readonly CleChatMessageLike[] };
+  };
+  function panes(): StagePane[] {
+    return [...doc.querySelectorAll<StagePane>("openclaw-chat-pane")];
+  }
+  function uniquePane(candidates: StagePane[]): StagePane | null {
+    if (candidates.length === 1) {
+      return candidates[0];
+    }
+    const active = candidates.filter((pane) => pane.active === true);
+    return active.length === 1 ? active[0] : null;
+  }
+  function selectedPane(): StagePane | null {
+    const key = getSessionKey();
+    return key
+      ? uniquePane(
+          panes().filter((pane) => normalizeSessionKey(pane.state?.sessionKey ?? "") === key),
+        )
+      : null;
+  }
+  function selectedScope(): ParentNode {
+    return panes().length ? (selectedPane() ?? doc.createDocumentFragment()) : doc;
+  }
   function getSessionKey(): string {
     if (options.getSessionKey) {
-      return options.getSessionKey();
+      return normalizeSessionKey(options.getSessionKey());
     }
+    let url: URL | null = null;
     try {
-      const routed = new URL(win.location.href).searchParams.get("session") ?? "";
-      if (routed) {
-        return routed;
-      }
+      url = new URL(win.location.href);
     } catch {
       // Ignore malformed location URLs in test environments.
     }
     const active = doc.querySelector<HTMLElement>(
       ".sidebar-recent-session--active[data-session-key]",
     );
-    return active?.dataset.sessionKey ?? "";
+    const candidates = panes();
+    const pane = uniquePane(candidates);
+    const explicit = url?.searchParams.get("session") || active?.dataset.sessionKey;
+    if (explicit) {
+      return normalizeSessionKey(explicit);
+    }
+    if (candidates.length > 1 && !pane) {
+      return "";
+    }
+    const shell = doc.querySelector("openclaw-app-shell") as {
+      context?: { gateway?: { snapshot?: { sessionKey?: string } } };
+    } | null;
+    const raw = pane?.state?.sessionKey || shell?.context?.gateway?.snapshot?.sessionKey || "";
+    if (raw) {
+      return normalizeSessionKey(raw);
+    }
+    const mode = root.getAttribute("data-laolao-mode") || "chat";
+    return url && /^\/(?:chat(?:\/|$)|$)/.test(url.pathname)
+      ? `agent:${/^(?:project|thinking|learning|unrestricted|metre)$/.test(mode) ? mode : "main"}:main`
+      : "";
+  }
+
+  let lastContextKey: string | null = null;
+  function syncSessionContext(): string {
+    const key = getSessionKey();
+    if (lastContextKey !== null && lastContextKey !== key) {
+      handleSessionSelected();
+    }
+    lastContextKey = key;
+    return key;
   }
 
   function getChatMessages(): readonly CleChatMessageLike[] | null {
     if (options.getChatMessages) {
       return options.getChatMessages() ?? null;
     }
-    const pane = doc.querySelector("openclaw-chat-pane") as {
-      state?: { chatMessages?: readonly CleChatMessageLike[] };
-    } | null;
-    return pane?.state?.chatMessages ?? null;
+    return selectedPane()?.state?.chatMessages ?? null;
   }
 
   function callIdOf(row: Element): string {
+    const refiner = currentRefiner();
     const host = row.closest<HTMLElement>("[data-message-id]");
     const match = host ? /^tool:[^:]+:([^:]+)/.exec(host.dataset.messageId ?? "") : null;
     if (match) {
@@ -890,6 +944,8 @@ export function createCleStageController(
   }
 
   function kindOfRow(row: Element): string {
+    const refiner = currentRefiner();
+    const toolLabels = currentToolLabels();
     const id = callIdOf(row);
     const rec = id ? storedArgs[id] : undefined;
     if (rec?.k) {
@@ -915,7 +971,9 @@ export function createCleStageController(
   }
 
   function cards(): NodeListOf<HTMLElement> {
-    return doc.querySelectorAll<HTMLElement>(".chat-group--process details.pinkie-process");
+    return selectedScope().querySelectorAll<HTMLElement>(
+      ".chat-group--process details.pinkie-process",
+    );
   }
 
   function lastCard(): HTMLElement | null {
@@ -924,13 +982,13 @@ export function createCleStageController(
   }
 
   function busy(): boolean {
-    return [...doc.querySelectorAll(".chat-send-btn--stop")].some(
+    return [...selectedScope().querySelectorAll(".chat-send-btn--stop")].some(
       (b) => !/语音|voice|听写|dictat/i.test(b.getAttribute("aria-label") ?? ""),
     );
   }
 
   function turnCard(): HTMLElement | null {
-    const groups = doc.querySelectorAll(".chat-thread-inner > .chat-group");
+    const groups = selectedScope().querySelectorAll(".chat-thread-inner > .chat-group");
     for (let i = groups.length - 1; i >= 0; i--) {
       const g = groups[i];
       if (g.classList.contains("user")) {
@@ -1007,6 +1065,7 @@ export function createCleStageController(
     if (!b || !span || !em || !i) {
       return;
     }
+    const refiner = currentRefiner();
     const verb =
       (kind === "git" && refiner?.ing ? refiner.ing("git", text) : CLE_STAGE_VERB[kind]) ||
       CLE_STAGE_VERB.think;
@@ -1367,6 +1426,8 @@ export function createCleStageController(
   }
 
   function handleGatewayEvent(detail: CleGatewayEventDetail | null | undefined): void {
+    const refiner = currentRefiner();
+    const toolLabels = currentToolLabels();
     if (disposed) {
       return;
     }
@@ -1375,7 +1436,11 @@ export function createCleStageController(
     if (!p) {
       return;
     }
-    if (p.sessionKey && p.sessionKey !== getSessionKey()) {
+    const key = syncSessionContext();
+    if (
+      (panes().length && !selectedPane()) ||
+      (p.sessionKey && normalizeSessionKey(p.sessionKey) !== key)
+    ) {
       return;
     }
     const d = p.data ?? {};
@@ -1478,6 +1543,7 @@ export function createCleStageController(
   }
 
   function handleToolTrace(detail: CleToolTraceEventDetail | null | undefined): void {
+    const refiner = currentRefiner();
     if (disposed) {
       return;
     }
@@ -1503,7 +1569,7 @@ export function createCleStageController(
       k = (refiner?.ofCommand ? refiner.ofCommand(trace.command) : "") || "exec";
       t = trace.command;
     } else {
-      for (const b of doc.querySelectorAll(
+      for (const b of selectedScope().querySelectorAll(
         ".pinkie-process .chat-tool-msg-summary[data-tool-kind]",
       )) {
         if (callIdOf(b) === callId) {
@@ -1520,6 +1586,7 @@ export function createCleStageController(
   }
 
   function handleSessionSelected(): void {
+    lastContextKey = getSessionKey();
     if (live) {
       live.removeAttribute("data-cle-run");
       live = null;
@@ -1551,6 +1618,7 @@ export function createCleStageController(
   }
 
   function runLabel(rows: Element[]): string {
+    const refiner = currentRefiner();
     const count: Record<string, number> = {};
     for (const r of rows) {
       const k = r.getAttribute("data-tool-kind") || "exec";
@@ -1572,7 +1640,7 @@ export function createCleStageController(
   }
 
   function shapeRows(): void {
-    for (const b of doc.querySelectorAll(".pinkie-process .chat-tool-msg-summary")) {
+    for (const b of selectedScope().querySelectorAll(".pinkie-process .chat-tool-msg-summary")) {
       const id = callIdOf(b);
       const known = id ? storedArgs[id] : undefined;
       if (known?.k) {
@@ -1597,7 +1665,9 @@ export function createCleStageController(
       b.append(s);
     }
 
-    for (const box of doc.querySelectorAll<HTMLElement>(".pinkie-process .pinkie-process__rows")) {
+    for (const box of selectedScope().querySelectorAll<HTMLElement>(
+      ".pinkie-process .pinkie-process__rows",
+    )) {
       const card = box.closest<HTMLElement>("details.pinkie-process");
       const liveCard = Boolean(
         card && card.dataset.live === "1" && !card.hasAttribute("data-cle-ended"),
@@ -1702,6 +1772,7 @@ export function createCleStageController(
     if (disposed) {
       return;
     }
+    syncSessionContext();
     shapeRows();
     for (const card of cards()) {
       decorate(card);

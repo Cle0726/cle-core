@@ -15,21 +15,27 @@ export function loadKatex(): Promise<Katex> {
     return Promise.resolve(katexApi);
   }
   if (!loadPromise) {
-    loadPromise = Promise.all([
-      import("katex"),
-      import("katex/contrib/mhchem"),
-      import("katex/dist/katex.min.css"),
-    ]).then(([mod]) => {
-      const resolved = (mod as unknown as { default?: Katex }).default ?? (mod as unknown as Katex);
-      katexApi = resolved;
-      return resolved;
-    });
+    loadPromise = Promise.all([import("katex"), import("katex/dist/katex.min.css")])
+      .then(async ([mod]) => {
+        // Match the Product loader: chemistry notation is optional, ordinary
+        // formulas remain readable when that extra chunk is unavailable.
+        await import("katex/contrib/mhchem").catch(() => undefined);
+        const resolved =
+          (mod as unknown as { default?: Katex }).default ?? (mod as unknown as Katex);
+        katexApi = resolved;
+        return resolved;
+      })
+      .catch((error: unknown) => {
+        // An asset failure must not permanently poison all later formulas.
+        loadPromise = null;
+        throw error;
+      });
   }
   return loadPromise;
 }
 
 function typesetNode(katex: Katex, node: HTMLElement): void {
-  const tex = node.textContent ?? "";
+  const tex = node.getAttribute("data-pk-tex") ?? node.textContent ?? "";
   const display = isDisplayMath(Array.from(node.classList));
   try {
     katex.render(tex, node, {
@@ -73,12 +79,17 @@ export function renderMarkdownMath(root: ParentNode): void {
     }
     return;
   }
-  void loadKatex().then((katex) => {
-    const stillPending = document.querySelectorAll<HTMLElement>(PENDING_MATH_SELECTOR);
-    for (const node of stillPending) {
-      typesetNode(katex, node);
-    }
-  });
+  void loadKatex()
+    .then((katex) => {
+      const stillPending = document.querySelectorAll<HTMLElement>(PENDING_MATH_SELECTOR);
+      for (const node of stillPending) {
+        typesetNode(katex, node);
+      }
+    })
+    .catch(() => {
+      // Keep the original placeholder text and pending marker readable; the
+      // next Markdown render can retry rather than caching a broken result.
+    });
 }
 
 /**

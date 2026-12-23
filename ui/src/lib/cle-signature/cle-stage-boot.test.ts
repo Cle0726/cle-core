@@ -22,6 +22,81 @@ describe("K6 cle-stage boot coexistence", () => {
     expect((withPinkieOwned.Pinkie as Record<string, unknown>).cleStage).toBe(legacyApi);
   });
 
+  it("honors the legacy stage guard before the facade exists", () => {
+    const target: CleStageTarget = {
+      document,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    };
+    Reflect.set(target, "__laolaoCleStage", true);
+    const accidental = startCleStage(target);
+    accidental?.dispose();
+    expect(accidental).toBeNull();
+    expect(Reflect.get(target, "__cleStage")).toBeUndefined();
+  });
+
+  it("owns the legacy guard, follows the real selected pane and accepts main alias replay", () => {
+    const target: CleStageTarget = {
+      document,
+      location: window.location,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    };
+    const root = document.documentElement;
+    root.dataset.pinkieLite = "1";
+    const oldPath = window.location.pathname + window.location.search;
+    window.history.replaceState(null, "", "/chat?session=main");
+    const pane = document.createElement("openclaw-chat-pane") as HTMLElement & { state?: unknown };
+    pane.state = { sessionKey: "agent:main:main" };
+    document.body.append(pane);
+    const controller = startCleStage(target);
+    try {
+      expect(controller).not.toBeNull();
+      expect(Reflect.get(target, "__laolaoCleStage")).toBe(true);
+      controller!.handleGatewayEvent({
+        event: "agent",
+        payload: { sessionKey: "main", stream: "lifecycle", data: { phase: "start" } },
+      });
+      expect(controller!.run.on).toBe(true);
+      const refine = vi.fn(() => "create");
+      Reflect.set(target, "__pinkieToolKind", { refine });
+      controller!.handleGatewayEvent({
+        event: "agent",
+        payload: {
+          sessionKey: "agent:main:main",
+          stream: "tool",
+          data: {
+            phase: "start",
+            name: "write",
+            toolCallId: "fixture",
+            args: { path: "synthetic.txt" },
+          },
+        },
+      });
+      expect(refine).toHaveBeenCalled();
+      expect(controller!.args.fixture?.k).toBe("create");
+      controller!.handleGatewayEvent({
+        event: "agent",
+        payload: {
+          sessionKey: "agent:project:foreign",
+          stream: "lifecycle",
+          data: { phase: "end" },
+        },
+      });
+      expect(controller!.run.on).toBe(true);
+      controller!.handleGatewayEvent({
+        event: "agent",
+        payload: { sessionKey: "main", stream: "lifecycle", data: { phase: "end" } },
+      });
+      expect(controller!.run.on).toBe(false);
+    } finally {
+      controller?.dispose();
+      pane.remove();
+      window.history.replaceState(null, "", oldPath);
+      delete root.dataset.pinkieLite;
+    }
+  });
+
   it("defers during interactive readyState and installs __cleStage + Pinkie.cleStage on DOMContentLoaded", () => {
     vi.spyOn(document, "readyState", "get").mockReturnValue("interactive");
     const domWatchCalls: string[] = [];

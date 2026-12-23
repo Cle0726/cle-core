@@ -41,7 +41,8 @@ export type RichMathControllerApi = {
   renderMath: (
     nodes: readonly {
       getAttribute: (name: string) => string | null;
-      classList: readonly string[];
+      classList: Iterable<string>;
+      textContent?: string | null;
     }[],
   ) => Promise<void>;
   getSnapshot: () => RichMathSnapshot;
@@ -55,6 +56,9 @@ export function createRichMathController(
   let disposed = false;
   let mermaid: MermaidRenderer | null = null;
   let katex: KatexRenderer | null = null;
+  let initializedTheme: RichTheme | null = null;
+  let renderSequence = 0;
+  const effectiveTheme = (): RichTheme => snapshot.theme ?? "day";
 
   const emit = (): void => {
     if (!disposed) {
@@ -82,22 +86,38 @@ export function createRichMathController(
       try {
         const mermaidModule = mermaid ?? (await options.loadMermaid());
         mermaid = mermaidModule;
-        // Initialize only when the theme actually changes (injection behavior).
-        if (snapshot.theme !== null) {
-          mermaidModule.initialize(mermaidInitOptions(snapshot.theme));
+        // A theme change can arrive while Mermaid awaits parse/render. Retry
+        // the same source under the latest theme, never publish stale SVG.
+        for (;;) {
+          if (disposed) {
+            return;
+          }
+          const currentTheme = effectiveTheme();
+          if (initializedTheme !== currentTheme) {
+            mermaidModule.initialize(mermaidInitOptions(currentTheme));
+            initializedTheme = currentTheme;
+          }
+          // Validate first: a bad diagram must not leave a broken SVG behind.
+          await mermaidModule.parse(source);
+          if (disposed) {
+            return;
+          }
+          if (effectiveTheme() !== currentTheme) {
+            continue;
+          }
+          const sequence = ++renderSequence;
+          const id = `pk-mermaid-${sequence}`;
+          const { svg } = await mermaidModule.render(id, source);
+          if (disposed) {
+            return;
+          }
+          if (effectiveTheme() !== currentTheme) {
+            continue;
+          }
+          patch({ mermaidSeq: sequence });
+          options.onMermaidSvg?.(svg, id);
+          break;
         }
-        // Validate first: a bad diagram must not leave a broken SVG behind.
-        await mermaidModule.parse(source);
-        if (disposed) {
-          return;
-        }
-        const id = `pk-mermaid-${snapshot.mermaidSeq + 1}`;
-        const { svg } = await mermaidModule.render(id, source);
-        if (disposed) {
-          return;
-        }
-        patch({ mermaidSeq: snapshot.mermaidSeq + 1 });
-        options.onMermaidSvg?.(svg, id);
       } catch (error) {
         patch({ error: error instanceof Error ? error.message : "流程图渲染失败" });
       } finally {
@@ -122,8 +142,8 @@ export function createRichMathController(
           if (node.getAttribute("data-pk-done") !== null) {
             continue;
           }
-          const tex = node.getAttribute("data-pk-tex") ?? "";
-          const displayMode = isDisplayMath(node.classList);
+          const tex = node.getAttribute("data-pk-tex") ?? node.textContent ?? "";
+          const displayMode = isDisplayMath(Array.from(node.classList));
           try {
             katexModule.render(tex, node, katexOptions(displayMode));
             options.onMathRendered?.(node);

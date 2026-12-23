@@ -563,7 +563,7 @@ export function createMetreHome(deps: MetreHomeDeps): MetreHome {
   };
   let lineEl: HTMLElement | null = null;
   let firstShown = false;
-  let syncQueued = false;
+  let syncTimer: ReturnType<typeof setTimeout> | null = null;
   let observer: { disconnect(): void } | null = null;
   let attached = false;
 
@@ -884,9 +884,10 @@ export function createMetreHome(deps: MetreHomeDeps): MetreHome {
         )
       : null;
     if (!welcome) {
+      hovering = false;
+      clearMainTimer();
       if (box?.isConnected) {
         box.remove();
-        clearMainTimer();
       }
       if (doc.documentElement.getAttribute("data-metre-enter") === "wait") {
         doc.documentElement.removeAttribute("data-metre-enter");
@@ -925,13 +926,14 @@ export function createMetreHome(deps: MetreHomeDeps): MetreHome {
     }
   };
   const queueSync = () => {
-    if (syncQueued) {
+    if (!attached || syncTimer !== null) {
       return;
     }
-    syncQueued = true;
-    setTimer(() => {
-      syncQueued = false;
-      sync();
+    syncTimer = setTimer(() => {
+      syncTimer = null;
+      if (attached) {
+        sync();
+      }
     }, 0);
   };
   const onSweep = () => enter(false);
@@ -1018,6 +1020,10 @@ export function createMetreHome(deps: MetreHomeDeps): MetreHome {
       return;
     }
     attached = false;
+    if (syncTimer !== null) {
+      clearTimer(syncTimer);
+      syncTimer = null;
+    }
     doc.removeEventListener("visibilitychange", onVisibility);
     win.removeEventListener("pinkie:metre-sweep", onSweep);
     win.removeEventListener("pinkie:session-selected", onSessionSelected);

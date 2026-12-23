@@ -736,6 +736,34 @@ describe("createMetreHome attach / detach / destroy", () => {
     home.attach();
     expect(document.documentElement.hasAttribute("data-metre-enter")).toBe(false);
   });
+  it("resumes prompt rotation on a newly mounted welcome after leaving while hovered", () => {
+    const { home, welcome, timer } = makeEnv({ isReducedMotion: () => true });
+    home.sync();
+    expect(box()).not.toBeNull();
+    box()!.dispatchEvent(new MouseEvent("mouseenter"));
+    welcome.remove();
+    home.sync();
+    expect(timer.size()).toBe(0);
+    const replacement = visible(document.createElement("div"));
+    replacement.className = "agent-chat__welcome";
+    document.body.append(replacement);
+    home.sync();
+    expect(box()?.parentElement).toBe(replacement);
+    expect(timer.size()).toBeGreaterThan(0);
+    home.destroy();
+  });
+
+  it("does not remount a queued initial welcome after its owner is destroyed", () => {
+    const { home, timer } = makeEnv({ isReducedMotion: () => true });
+    home.attach();
+    expect(timer.size()).toBe(1);
+    home.destroy();
+    timer.run();
+    expect(box()).toBeNull();
+    expect(home.current).toBeNull();
+    expect(timer.size()).toBe(0);
+  });
+
   it("destroy removes the box, title and timers", () => {
     const { home, storage } = makeEnv();
     home.sync();

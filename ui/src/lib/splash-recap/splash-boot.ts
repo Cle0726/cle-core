@@ -1,5 +1,6 @@
 import {
   createSplashController,
+  takeDockedSplash,
   type MetreBrand,
   type SplashAssetResolver,
   type SplashController,
@@ -37,6 +38,13 @@ function mountNow(root: SplashBootRoot): SplashController | null {
   // Legacy `laolao-splash.js` (or a previous install) already owns it.
   if (splash.dataset.laolaoSplashController === "1") {
     return null;
+  }
+  // Unlike a cold start, this route must uncover the live companion before
+  // waiting for the motion provider or consulting session/local storage.
+  const docked = takeDockedSplash(doc, root as unknown as SplashControllerWindow);
+  if (docked) {
+    splash.dataset.laolaoSplashNative = "1";
+    return docked;
   }
   const motion = root.PinkieMotion;
   if (!motion) {
