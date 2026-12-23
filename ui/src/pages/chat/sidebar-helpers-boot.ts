@@ -45,6 +45,7 @@ import {
   uniqueProjectName,
   uniqueSessionLabel,
 } from "../../lib/sidebar-project-naming/naming.ts";
+import { installSidebarToast } from "../../lib/sidebar-publish/toast.ts";
 import {
   isTextFullyShown,
   tooltipPosition,
@@ -146,6 +147,11 @@ export function installSidebarHelpersBoot(
 ): PinkieSidebarHelpersApi | null {
   if (!win) {
     return null;
+  }
+  // Shared public toast has page lifetime, even before Lit mounts the sidebar.
+  // A synthetic host (including unit test fixtures) must not affect the page.
+  if (typeof window !== "undefined" && win === (window as unknown as PinkieHostWindow)) {
+    installSidebarToast(window);
   }
   const pinkie = (win.Pinkie ??= {});
   if (pinkie.sidebarHelpers) {
