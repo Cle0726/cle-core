@@ -41,6 +41,109 @@ import {
 
 type Scope = Record<string, unknown>;
 
+type MetreSteer = (id: string) => Promise<unknown> | undefined;
+const nativeMetreSteers = new WeakMap<HTMLElement, MetreSteer>();
+const pendingMetreSteers = new WeakMap<
+  QueueSteerPane,
+  {
+    state: NonNullable<QueueSteerPane["state"]>;
+    sessionKey: string | undefined;
+    sessionId: string | undefined;
+    byId: Map<string, Promise<void>>;
+  }
+>();
+
+/**
+ * The compact Metre queue uses in-run steering, not the interrupt-then-send
+ * behavior offered by the classic composer. Prefer the existing Product API
+ * when callable; otherwise use the pane's registered native controller.
+ * An ambiguous rejection never retries through the other owner.
+ */
+export function steerQueuedFromMetre(
+  pane: HTMLElement,
+  id: string,
+  scope: object = globalThis,
+): Promise<void> {
+  const target = pane as QueueSteerPane & { active?: boolean };
+  const state = target.state;
+  if (!state || target.active === false) {
+    return Promise.resolve();
+  }
+  const sessionKey = state.sessionKey;
+  const sessionId = state.currentSessionId;
+  const rows = (state.chatQueue ?? []).filter((item) => item.id === id);
+  if (rows.length !== 1 || !matchesQueueItemSession(rows[0], sessionKey)) {
+    return Promise.resolve();
+  }
+  const isCurrent = () =>
+    target.active !== false &&
+    target.state === state &&
+    state.sessionKey === sessionKey &&
+    state.currentSessionId === sessionId;
+  let pending = pendingMetreSteers.get(target);
+  if (
+    !pending ||
+    pending.state !== state ||
+    pending.sessionKey !== sessionKey ||
+    pending.sessionId !== sessionId
+  ) {
+    pending = { state, sessionKey, sessionId, byId: new Map() };
+    pendingMetreSteers.set(target, pending);
+  }
+  const { byId } = pending;
+  const existing = byId.get(id);
+  if (existing) {
+    return existing;
+  }
+  let complete!: () => void;
+  const task = new Promise<void>((resolve) => {
+    complete = resolve;
+  });
+  byId.set(id, task);
+  // Reserve the ID before invoking either owner, including a synchronously
+  // re-entrant callback. Legacy callers keep their synchronous dispatch.
+  void (async () => {
+    try {
+      if (!isCurrent() || !state.chatQueue?.includes(rows[0])) {
+        return;
+      }
+      const legacy = (scope as Scope)["__laolaoQueueSteer"] as
+        | {
+            steerQueued?: (
+              pane: HTMLElement,
+              id: string,
+              options: { automatic: boolean },
+            ) => unknown;
+          }
+        | undefined;
+      if (typeof legacy?.steerQueued === "function") {
+        await legacy.steerQueued(pane, id, { automatic: false });
+      } else {
+        const native = nativeMetreSteers.get(pane);
+        if (native) {
+          await native(id);
+        } else {
+          notifyQueueSteer("暂时无法插话，这条消息仍在队列里。", scope);
+        }
+      }
+    } catch {
+      if (isCurrent()) {
+        // A rejected owner may already have submitted the request. Do not
+        // retry through the other owner or claim delivery was confirmed.
+        try {
+          notifyQueueSteer("暂时没能确认追加结果，请核对消息后再试。", scope);
+        } catch {
+          // A host toast failure must not turn an ambiguous send into a retry.
+        }
+      }
+    } finally {
+      byId.delete(id);
+      complete();
+    }
+  })();
+  return task;
+}
+
 /** True while the legacy `laolao-queue-steer.js` injection is installed. */
 export function isLegacyQueueSteerInstalled(scope: object = globalThis): boolean {
   const legacy = (scope as Scope)["__laolaoQueueSteer"];
@@ -332,6 +435,21 @@ export function createNativeQueueSteer(
     return serialize(intent, () => interruptThenSend(intent, original));
   };
 
+  // This manual Metre action intentionally bypasses the classic follow-up
+  // inclusion check. It retains the same native queue/recovery controller.
+  const nativeMetreSteer: MetreSteer = (id) => {
+    if (disposed || nativeMetreSteers.get(target) !== nativeMetreSteer) {
+      return undefined;
+    }
+    const intent = readScope();
+    const item = findItem(intent, id);
+    if (!item || item.localCommandName || hasConflictingId(intent, item)) {
+      return undefined;
+    }
+    return controller.steerQueued(target, id, { automatic: false });
+  };
+  nativeMetreSteers.set(target, nativeMetreSteer);
+
   return {
     controller,
     diagnostics() {
@@ -410,6 +528,9 @@ export function createNativeQueueSteer(
     },
     dispose() {
       disposed = true;
+      if (nativeMetreSteers.get(target) === nativeMetreSteer) {
+        nativeMetreSteers.delete(target);
+      }
       // Each stop() removes itself; deleting the visited entry is safe for a Set.
       for (const stop of waits) {
         stop();

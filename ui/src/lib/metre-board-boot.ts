@@ -176,10 +176,25 @@ export function startMetreBoardBoot(
       return;
     }
     const requestedGeneration = generation;
-    await client.fetchSnapshot();
+    const result = await client.fetchSnapshot();
     // The legacy injection may have taken over (DOMContentLoaded) while the fetch was in flight.
     if (!disposed && requestedGeneration === generation && !yieldedToLegacy()) {
       announce();
+      // The RPC client stores only the initiating caller's parsed snapshot; coalesced
+      // callers parse their own copies. Notify the retained data consumers only after
+      // the accepted snapshot is published and still belongs to our bridge. Native
+      // state listeners may synchronously change selection or dispose this boot.
+      if (
+        result.ok &&
+        !disposed &&
+        requestedGeneration === generation &&
+        bridge &&
+        target[LEGACY] === bridge &&
+        client.getViewState().status === "ready" &&
+        client.getViewState().snapshot === result.data
+      ) {
+        target.dispatchEvent(new CustomEvent("pinkie:metre-board-data"));
+      }
     }
   }
 
