@@ -110,6 +110,30 @@ afterEach(() => {
 });
 
 describe("K6 managed sidebar production component", () => {
+  it("honors the retained Workbench's browser folder validator through the public list bridge", async () => {
+    const { request } = await mount();
+    const referenceRequest = vi.fn(async (_method: string, _params?: unknown) => ({
+      path: "/canonical/reference",
+    }));
+    const bridge = host.PinkieSessionList as {
+      chooseFolder(path: string, validator: typeof referenceRequest): Promise<unknown>;
+    };
+    const pending = bridge.chooseFolder("/initial", referenceRequest);
+    const modal = document.querySelector<HTMLElement>(
+      ".laolao-modal-mask[data-k6-sidebar-native]",
+    )!;
+    expect(modal.querySelector<HTMLInputElement>("input")!.value).toBe("/initial");
+    modal.querySelector<HTMLInputElement>("input")!.value = "  /synthetic/reference  ";
+    modal
+      .querySelector("form")!
+      .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    expect(referenceRequest).toHaveBeenCalledExactlyOnceWith("pinkie.project.validate", {
+      path: "/synthetic/reference",
+    });
+    await expect(pending).resolves.toEqual({ path: "/canonical/reference", name: "reference" });
+    expect(request.mock.calls.some(([method]) => method === "pinkie.project.validate")).toBe(false);
+  });
+
   it("renders a project group, pinned row and archived view without duplicate roots", async () => {
     const { sidebar, patch } = await mount();
     expect(sidebar.querySelectorAll("#laolao-projects")).toHaveLength(1);

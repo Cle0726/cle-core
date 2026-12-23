@@ -84,6 +84,20 @@ describe("installComposerTray", () => {
     expect(document.documentElement.hasAttribute("data-pinkie-tray")).toBe(false);
   });
 
+  it("publishes only the existing tray contract and refuses duplicate ownership", () => {
+    const { actions } = composer();
+    const target = window as unknown as Record<string, unknown>;
+    const legacyKey = "__pinkieComposerTray";
+    tray = installComposerTray(target);
+    const api = Reflect.get(target, legacyKey);
+    expect(Object.keys(api).toSorted()).toEqual(["close", "forwards", "mount", "rows"]);
+    expect(installComposerTray(target)).toBeNull();
+    expect(trayButtons(actions)).toHaveLength(1);
+    tray?.dispose();
+    tray = null;
+    expect(Object.hasOwn(target, legacyKey)).toBe(false);
+  });
+
   it("prepends one tray button per composer and marks the root", () => {
     const { actions } = composer();
     const send = document.createElement("button");

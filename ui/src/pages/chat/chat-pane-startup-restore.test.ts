@@ -38,7 +38,7 @@ vi.mock("../../lib/rich-math/render-markdown-math.ts", () => ({
   hasPendingMath: () => false,
 }));
 
-import { createAskUserController } from "./ask-user-controller.ts";
+import { createAskUserController, type AskUserControllerApi } from "./ask-user-controller.ts";
 import type { ChatPageHost } from "./chat-state.ts";
 import { createPublicProgressController } from "./public-progress-controller.ts";
 import { createSideBySideController } from "./side-by-side-controller.ts";
@@ -467,6 +467,116 @@ async function mountSideBySidePane(options: {
     },
   };
 }
+describe("chat-pane ask-user answer preserves the unsent composer", () => {
+  async function mountAskPane(questionId: string) {
+    const h = await mountSideBySidePane({
+      catalog: [],
+      sessionModel: { model: "a", modelProvider: "provider" },
+      rememberedPair: ["provider/a", "provider/b"],
+    });
+    const controller = (h.pane as unknown as { askUserController: AskUserControllerApi })
+      .askUserController;
+    const state = h.pane.state;
+    state.handleChatDraftChange("unsent original");
+    const attachment = { id: "unsent", mimeType: "application/pdf" } as ChatAttachment;
+    state.chatAttachments = [attachment];
+    controller.show({
+      id: questionId,
+      question: "Pick a choice",
+      options: [{ label: "A" }, { label: "B" }],
+    });
+    await h.pane.updateComplete;
+    return { ...h, controller, state, attachment };
+  }
+
+  it("sends once by explicit override and never rewrites a newer draft or attachment", async () => {
+    const h = await mountAskPane("ask-draft-preservation");
+    try {
+      const pending = Promise.withResolvers<void>();
+      const send = vi.fn((override?: string) => {
+        if (override == null) {
+          h.state.chatMessage = "";
+          h.state.chatAttachments = [];
+        }
+        return pending.promise;
+      });
+      h.state.handleSendChat = send;
+      h.controller.submit(["A"], "extra");
+      h.controller.submit(["A"], "extra");
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(send).toHaveBeenCalledWith(expect.stringContaining("Pick a choice"), {
+        restoreDraft: true,
+      });
+      expect(h.state.chatMessage).toBe("unsent original");
+      expect(h.state.chatAttachments).toEqual([h.attachment]);
+      h.state.handleChatDraftChange("new input while answer pending");
+      pending.resolve();
+      await pending.promise;
+      expect(h.state.chatMessage).toBe("new input while answer pending");
+      expect(h.state.chatAttachments).toEqual([h.attachment]);
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  it("queues only the answer in the actual busy native composer", async () => {
+    const h = await mountAskPane("ask-real-queue");
+    try {
+      h.state.chatRunId = "synthetic-in-progress";
+      h.controller.submit(["B"]);
+      await h.pane.updateComplete;
+      expect(h.state.chatQueue).toHaveLength(1);
+      expect(h.state.chatQueue[0]?.text).toContain("Pick a choice");
+      expect(h.state.chatQueue[0]?.text).toContain("B");
+      expect(h.state.chatQueue[0]?.attachments).toBeUndefined();
+      expect(h.state.chatMessage).toBe("unsent original");
+      expect(h.state.chatAttachments).toEqual([h.attachment]);
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  it("ignores a stale rendered card handler after a replacement question", async () => {
+    const h = await mountAskPane("ask-replaced-question");
+    try {
+      const send = vi.fn(async () => {});
+      h.state.handleSendChat = send;
+      const oldHandler = (
+        h.pane.querySelector("laolao-ask-card") as unknown as {
+          handlers: { onPick(labels: string[]): void; onLater(): void };
+        }
+      ).handlers;
+      h.controller.show({
+        id: "ask-new-question",
+        question: "New question",
+        options: [{ label: "C" }, { label: "D" }],
+      });
+      oldHandler.onPick(["A"]);
+      oldHandler.onLater();
+      expect(send).not.toHaveBeenCalled();
+      expect(h.controller.getSnapshot().card?.record.id).toBe("ask-new-question");
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  it("never sends a card belonging to the previous session", async () => {
+    const h = await mountAskPane("ask-session-preservation");
+    try {
+      const send = vi.fn(async () => {});
+      h.state.handleSendChat = send;
+      h.state.sessionKey = "agent:main:other";
+      h.state.handleChatDraftChange("other session draft");
+      h.controller.submit(["B"]);
+      expect(send).not.toHaveBeenCalled();
+      expect(h.state.chatMessage).toBe("other session draft");
+      expect(h.state.chatAttachments).toEqual([h.attachment]);
+    } finally {
+      h.cleanup();
+    }
+  });
+});
+
 describe("chat-pane side-by-side send wiring", () => {
   it("arms the mounted native controls with the live session model, mode and catalog", async () => {
     const pane = document.createElement(PANE_TAG) as HTMLElement & {

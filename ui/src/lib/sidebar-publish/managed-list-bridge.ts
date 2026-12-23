@@ -10,12 +10,13 @@ import {
   sessionStatus,
 } from "../session-list-tree.ts";
 import { isBadTitle } from "../session-titles.ts";
+import type { FolderValidationRequest } from "../sidebar-state/projects.ts";
 
 const KEY = "PinkieSessionList";
 type Target = Record<string, unknown>;
 export interface ManagedListSource {
   invalidate(): void;
-  chooseFolder(path: string): Promise<unknown>;
+  chooseFolder(path: string, request?: FolderValidationRequest): Promise<unknown>;
   viewChildren(key: string): void;
   beginRename(key: string): void;
 }
@@ -30,7 +31,9 @@ export function offerManagedListBridge(target: Target = globalThis as unknown as
   const bridge = {
     render: () => live()?.invalidate(),
     invalidate: () => live()?.invalidate(),
-    chooseFolder: (path = "") => live()?.chooseFolder(path) ?? Promise.resolve(null),
+    chooseFolder: (path = "", request?: FolderValidationRequest) =>
+      (request ? live()?.chooseFolder(path, request) : live()?.chooseFolder(path)) ??
+      Promise.resolve(null),
     viewChildren: (key: string) => live()?.viewChildren(key),
     beginRename: (key: string) => live()?.beginRename(key),
     handleLinkClick: () => false, // Native Lit link owns clicks; legacy receives its own events.
