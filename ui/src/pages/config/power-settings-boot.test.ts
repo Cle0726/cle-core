@@ -295,6 +295,40 @@ describe("installPowerSettings: native mount and API surface", () => {
     expect(root[POWER_KEY]?.isOpen).toBe(true);
   });
 
+  it("keeps the first reverse Tab inside the newly focused sheet, wraps both directions, and restores the opener", () => {
+    makeRail(false);
+    const root = makeRoot({ tuning: makeTuning() });
+    install(root);
+    const opener = entry()!;
+    opener.focus();
+    opener.click();
+    const dialog = sheet()!.querySelector<HTMLElement>('[role="dialog"]')!;
+    const first = dialog.querySelector<HTMLButtonElement>(".pinkie-power__close")!;
+    const last = dialog.querySelector<HTMLButtonElement>(".pinkie-power__done")!;
+    expect(document.activeElement).toBe(dialog);
+
+    const tab = (shiftKey = false) => {
+      const event = new KeyboardEvent("keydown", {
+        key: "Tab",
+        shiftKey,
+        bubbles: true,
+        cancelable: true,
+      });
+      document.activeElement!.dispatchEvent(event);
+      expect(event.defaultPrevented).toBe(true);
+    };
+    tab(true);
+    expect(document.activeElement).toBe(last);
+    tab();
+    expect(document.activeElement).toBe(first);
+    tab(true);
+    expect(document.activeElement).toBe(last);
+
+    last.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(root[POWER_KEY]?.isOpen).toBe(false);
+    expect(document.activeElement).toBe(opener);
+  });
+
   it("close() hides the sheet and clears the document mark", () => {
     const root = makeRoot({ tuning: makeTuning() });
     install(root);

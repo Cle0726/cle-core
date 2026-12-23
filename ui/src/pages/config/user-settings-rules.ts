@@ -362,6 +362,11 @@ export function guardPresentation(data: Dict | null | undefined): GuardView {
   return { label, tone, detail };
 }
 
+/** Brand-only About-page credit retained by the legacy read-only settings helper. */
+export function kernelCredit(version: unknown): string {
+  return `C.le. 内核 ${String(version)}`;
+}
+
 export function configuredModelValue(config: unknown): string {
   const cfg = (isObject(config) ? config : {}) as Dict;
   const defaults = isObject(cfg.agents) ? (cfg.agents as Dict).defaults : null;

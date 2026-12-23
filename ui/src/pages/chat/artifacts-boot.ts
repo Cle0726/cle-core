@@ -19,6 +19,11 @@ import {
   type OpenLibraryOptions,
   type OpenViewerOptions,
 } from "./artifact-library-view.ts";
+import {
+  artifactCanOpen,
+  artifactOutputPreview,
+  createArtifactPreviewReader,
+} from "./artifact-output-preview.ts";
 
 export interface InstallArtifactsOptions {
   win?: Window & Record<string, unknown>;
@@ -50,6 +55,7 @@ interface CardVersion {
   size?: number;
   ts: number;
   sessionKey?: string;
+  snapshot?: boolean;
 }
 
 interface CardItem {
@@ -58,6 +64,7 @@ interface CardItem {
   title: string;
   kind?: string;
   total?: number;
+  version?: number | string;
   exists?: boolean;
   sessionKey?: string;
   versions?: CardVersion[];
@@ -78,7 +85,7 @@ interface CardTurn {
 }
 
 interface PaneLike extends Element {
-  state?: { chatMessages?: unknown };
+  state?: { chatMessages?: unknown; sessionKey?: string };
 }
 
 interface MessageActions {
@@ -145,11 +152,12 @@ function isQuietMutation(mutation: MutationRecord): boolean {
 export function installArtifacts(
   options: InstallArtifactsOptions = {},
 ): ArtifactsBootHandle | null {
-  const win =
+  const target =
     options.win ?? (typeof window === "undefined" ? undefined : (window as unknown as BootWindow));
-  if (!win) {
+  if (!target) {
     return null;
   }
+  const win: BootWindow = target;
   if (win["PinkieArtifacts"]) {
     return null;
   }
@@ -160,6 +168,7 @@ export function installArtifacts(
     options.request ? { win, doc, request: options.request } : { win, doc },
   );
   const view = createArtifactLibraryView(ctx);
+  const readPreview = createArtifactPreviewReader(ctx);
   const shortcuts = createShortcutsController(ctx);
 
   let disposed = false;
@@ -169,8 +178,11 @@ export function installArtifacts(
 
   const currentKey = (): string => String(ctx.currentKey() || "");
   const readPane = (): PaneLike | null => {
-    const pane: unknown = ctx.pane();
-    return (pane ?? null) as PaneLike | null;
+    const pane =
+      doc.querySelector<PaneLike>("openclaw-chat-pane[active]") ??
+      doc.querySelector<PaneLike>("openclaw-chat-pane");
+    const key = pane?.state?.sessionKey;
+    return key && key !== currentKey() ? null : pane;
   };
 
   function el<K extends keyof HTMLElementTagNameMap>(
@@ -213,23 +225,26 @@ export function installArtifacts(
     if (cardData.loading && cardData.key === key) {
       return cardData.loading;
     }
-    cardData.key = key;
-    cardData.loading = (async () => {
+    const pending: CardData = { key, at: 0, items: [], loading: null };
+    cardData = pending;
+    pending.loading = (async () => {
       try {
         const result: unknown = await ctx.rpcOk(
           "pinkie.artifacts.list",
           { sessionKey: key, mode: "all", limit: 200 },
           CARD_LIST_TIMEOUT_MS,
         );
-        if (currentKey() === key) {
+        if (cardData === pending && currentKey() === key) {
           cardData = { key, at: Date.now(), items: readItems(result), loading: null };
         }
       } catch {
-        cardData = { key, at: Date.now(), items: [], loading: null };
+        if (cardData === pending && currentKey() === key) {
+          cardData = { key, at: Date.now(), items: [], loading: null };
+        }
       }
       return cardData;
     })();
-    return cardData.loading;
+    return pending.loading;
   }
 
   function fileCard(item: CardItem, version: CardVersion): HTMLDivElement {
@@ -242,9 +257,8 @@ export function installArtifacts(
     const name = el("button", "pinkie-file-card__name", item.title);
     name.type = "button";
     name.title = "在作品库里看这个版本";
-    name.addEventListener("click", () => {
-      void view.openViewer(item.id, { v: version.v }).catch(() => {});
-    });
+    const openViewer = () => void view.openViewer(item.id, { v: version.v }).catch(() => {});
+    name.addEventListener("click", openViewer);
     const versionIndex = (item.versions ?? []).findIndex((entry) => entry.v === version.v) + 1;
     const meta = el(
       "span",
@@ -254,13 +268,24 @@ export function installArtifacts(
     info.append(name, meta);
     const actions = el("span", "pinkie-file-card__actions");
     const revealText = ctx.revealLabel();
+    const preview =
+      item.kind === "html" ||
+      item.kind === "image" ||
+      Boolean(artifactOutputPreview(win)?.isDocument?.(item.path));
+    const verb = preview ? "预览" : "打开";
     const open = button(
-      `打开 ${item.title}`,
+      `${verb} ${item.title}`,
       "pinkie-file-card__btn",
       () => {
-        void Promise.resolve(ctx.openFile(item.path)).catch(() => {});
+        if (preview) {
+          openViewer();
+        } else if (artifactCanOpen(win, item.path)) {
+          void ctx.openFile(item.path);
+        } else {
+          void ctx.revealFile(item.path);
+        }
       },
-      "打开",
+      verb,
     );
     const reveal = button(
       `${revealText} ${item.title}`,
@@ -271,12 +296,13 @@ export function installArtifacts(
       revealText,
     );
     if (!item.exists) {
-      open.disabled = true;
+      open.disabled = !preview || !version.snapshot;
       reveal.disabled = true;
       meta.textContent += " · 原文件已不在";
     }
     actions.append(open, reveal);
     card.append(visual, info, actions);
+    artifactOutputPreview(win)?.mountCard?.(card, item, version, openViewer, readPreview);
     return card;
   }
 
@@ -325,6 +351,7 @@ export function installArtifacts(
 
   function placeCards(
     turns: CardTurn[],
+    groups: Element[],
   ): Map<Element, Map<string, { item: CardItem; version: CardVersion }>> {
     const placements = new Map<Element, Map<string, { item: CardItem; version: CardVersion }>>();
     for (const item of cardData.items) {
@@ -341,14 +368,13 @@ export function installArtifacts(
             turn = candidate;
           }
         }
-        if (!turn?.reply || turn.streaming) {
-          continue;
+        if (!turn && version.v === item.version) {
+          const found = artifactOutputPreview(win)?.findTurn?.(groups, item);
+          if (found) {
+            turn = { at: 0, reply: found.reply };
+          }
         }
-        if (
-          turn.reply.querySelector(
-            `.laolao-delivery-card[data-laolao-material-path="${CSS.escape(item.path)}"]`,
-          )
-        ) {
+        if (!turn?.reply || turn.streaming) {
           continue;
         }
         const list =
@@ -362,7 +388,8 @@ export function installArtifacts(
 
   function paintCards(): void {
     const pane = readPane();
-    const thread = pane?.querySelector(".chat-thread-inner") ?? null;
+    const thread =
+      pane?.querySelector(".chat-thread-inner") ?? pane?.querySelector(".chat-thread") ?? null;
     const history = pane?.state?.chatMessages;
     if (!thread || !Array.isArray(history) || cardData.key !== currentKey()) {
       const stale = thread
@@ -374,9 +401,32 @@ export function installArtifacts(
       return;
     }
     const groups = [...thread.children].filter((node) => node.classList.contains("chat-group"));
-    const placements = placeCards(collectTurns(groups, history));
+    const placements = placeCards(collectTurns(groups, history), groups);
     const keep = new Set<Element>();
     for (const [reply, entries] of placements) {
+      const bridge = artifactOutputPreview(win);
+      if (bridge?.mountExisting) {
+        bridge.mountExisting(
+          reply,
+          entries,
+          (id, viewerOptions) => view.openViewer(id, viewerOptions),
+          readPreview,
+        );
+      } else {
+        // Without the preview bridge, avoid duplicates under an existing delivery.
+        for (const [id, { item }] of entries) {
+          if (
+            [...reply.querySelectorAll<HTMLElement>(".laolao-delivery-card")].some(
+              (card) => card.dataset["laolaoMaterialPath"] === item.path,
+            )
+          ) {
+            entries.delete(id);
+          }
+        }
+      }
+      if (!entries.size) {
+        continue;
+      }
       const signature = JSON.stringify(
         [...entries.values()].map(({ item, version }) => [
           item.id,

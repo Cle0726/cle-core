@@ -8,6 +8,7 @@
  * Settings-card I/O goes through `createDesktopAppsController`; install keeps
  * the legacy flow so the letter icon still reaches `pinkie.apps.install`.
  */
+import { pngOf, type CanvasLike } from "../../lib/rich-chart/rich-chart.ts";
 import {
   createDesktopAppsController,
   type DesktopAppsNative,
@@ -93,6 +94,26 @@ function toArtifact(item: Record<string, unknown>): DesktopAppArtifact {
 
 function defaultWindow(): HostWindow | undefined {
   return typeof window === "undefined" ? undefined : (window as unknown as HostWindow);
+}
+
+/** Encode a generated icon without importing retired product chart assets. */
+export async function encodeDesktopAppIcon(canvas: HTMLCanvasElement): Promise<string> {
+  const url = canvas.toDataURL("image/png");
+  if (/^data:image\/png;base64,./.test(url)) {
+    return url;
+  }
+  // WebKit can return data:,; keep the same toBlob / dataURL / pixel fallback.
+  const blob = await pngOf(canvas as unknown as CanvasLike);
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.addEventListener("load", () => {
+      resolve(typeof reader.result === "string" ? reader.result : "");
+    });
+    reader.addEventListener("error", () => {
+      reject(reader.error ?? new Error("读不出图标"));
+    });
+    reader.readAsDataURL(blob);
+  });
 }
 
 export function installDesktopApps(
@@ -232,33 +253,7 @@ export function installDesktopApps(
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.fillText([...name][0]?.toUpperCase() || "★", 128, 138);
-      const url = canvas.toDataURL("image/png");
-      if (/^data:image\/png;base64,./.test(url)) {
-        return url;
-      }
-      // 本机 WebKit 编码不出时回 data:, 不抛错：借图表那份 pngOf（toBlob → toDataURL → 像素自拼 PNG）
-      const assetFn = win["__pinkieAsset"];
-      const asset =
-        typeof assetFn === "function"
-          ? (assetFn as (path: string) => string)
-          : (path: string): string => path;
-      const href = new URL(asset("./laolao-rich-chart.js"), doc.baseURI).href;
-      const chartModule: unknown = await import(/* @vite-ignore */ href);
-      const pngOf = pick(chartModule, "pngOf");
-      if (typeof pngOf !== "function") {
-        return "";
-      }
-      const blob = await (pngOf as (canvas: HTMLCanvasElement) => Promise<Blob>)(canvas);
-      return await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.addEventListener("load", () => {
-          resolve(typeof reader.result === "string" ? reader.result : "");
-        });
-        reader.addEventListener("error", () => {
-          reject(reader.error ?? new Error("读不出图标"));
-        });
-        reader.readAsDataURL(blob);
-      });
+      return await encodeDesktopAppIcon(canvas);
     } catch {
       return "";
     }

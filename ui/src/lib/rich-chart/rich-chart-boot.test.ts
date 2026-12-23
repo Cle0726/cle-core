@@ -322,10 +322,18 @@ describe("installRichChart", () => {
     const rich = installRich();
     expect(rich).not.toBeNull();
     try {
-      boot = installRichChart(target(), { loadChart: () => Promise.resolve(FakeChartCtor) });
-      const { code, text } = reply(SPEC);
+      const asset = vi.fn((name: string) => name);
+      vi.stubGlobal("__pinkieAsset", asset);
+      const { code, text, wrapper } = reply(SPEC);
+      // Real boot order: rich step 590 can run before chart step 814.
       rich?.publicApi.scan();
+      await flush();
       expect(code.hasAttribute("data-pk-seen")).toBe(false);
+      expect(wrapper.hasAttribute("data-pk-hidden")).toBe(false);
+      expect(text.querySelector(".pk-rich--chart")).toBeNull();
+      expect(asset.mock.calls.flat()).not.toContain("./laolao-rich-chart.js");
+      expect(asset.mock.calls.flat()).not.toContain("./laolao-rich-chart.css");
+      boot = installRichChart(target(), { loadChart: () => Promise.resolve(FakeChartCtor) });
       boot?.scan();
       await flush();
       const first = text.querySelector(".pk-rich--chart[data-pk-native-chart]");

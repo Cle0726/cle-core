@@ -156,6 +156,8 @@ export interface MetreBoardRpcClient {
   ): Promise<MetreBoardResult<readonly MetreBoardVoiceView[]>>;
   getViewState(): MetreBoardStateView;
   markDisconnected(): void;
+  /** Discard the prior session snapshot and any pending response ownership. */
+  clearSnapshot(): void;
 }
 
 type UnknownRecord = Record<string, unknown>;
@@ -602,6 +604,11 @@ export function createMetreBoardRpcClient(
 
     getViewState() {
       return viewState;
+    },
+
+    clearSnapshot() {
+      inFlight = new Map();
+      viewState = INITIAL_VIEW_STATE;
     },
 
     markDisconnected() {

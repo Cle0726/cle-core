@@ -12,7 +12,8 @@
  *
  * Yields to the legacy injection (`window.__pinkieMetreBoardData`), decided lazily
  * (after DOMContentLoaded and before every fetch) because the legacy script is deferred.
- * Publishes nothing on `window`.
+ * When legacy is absent, publishes the established read-only board-data
+ * bridge for the retained backstage and backdrop session consumers.
  *
  * Source: ui/injections/laolao-metre-board-data.js
  */
@@ -21,14 +22,57 @@ import {
   type MetreBoardRpcClient,
   type MetreBoardRpcTransport,
   type MetreBoardStateView,
+  type MetreBoardSnapshotView,
+  type MetreBoardVoiceView,
 } from "./metre-board-data/index.ts";
 
 export const METRE_BOARD_STATE_EVENT = "pinkie:metre-board-state";
 const LEGACY = ["_", "_pinkieMetreBoardData"].join("");
+const SESSION_SELECTED = "pinkie:session-selected";
 /** Both trigger a fetch, but only while the score panel is open (see `isBoardOpen`). */
 const REFRESH_EVENTS = ["pinkie:run-view", "pinkie:metre-board-open"] as const;
 const BOARD_OPEN_ATTR = "data-metre-board";
 const REFRESH_DEBOUNCE_MS = 400;
+
+/** The published legacy consumers need the session identity and display state only. */
+export interface MetreBoardLegacySession {
+  readonly key: string;
+  readonly threadId: string;
+  readonly title: string;
+  readonly engineName: string | null;
+  readonly external: boolean;
+  readonly state: MetreBoardVoiceView["mark"];
+  readonly status: string;
+}
+
+interface MetreBoardLegacyData {
+  readonly sessions: readonly MetreBoardLegacySession[];
+}
+
+export interface MetreBoardLegacyBridge {
+  refresh(): void;
+  readonly data: MetreBoardLegacyData | null;
+  readonly stale: boolean;
+}
+
+function projectLegacyData(snapshot: MetreBoardSnapshotView): MetreBoardLegacyData {
+  return Object.freeze({
+    sessions: Object.freeze(
+      snapshot.voices.map((voice) =>
+        Object.freeze({
+          key: voice.threadId,
+          threadId: voice.threadId,
+          // `provider` is a protocol identifier, not the legacy engine display name.
+          title: voice.title || voice.provider || "引擎",
+          engineName: null,
+          external: voice.external,
+          state: voice.mark,
+          status: voice.status || voice.mark,
+        }),
+      ),
+    ),
+  });
+}
 
 export interface MetreBoardBootClient {
   request: (method: string, params?: unknown) => Promise<unknown>;
@@ -61,13 +105,16 @@ export function startMetreBoardBoot(
   // The legacy injection is a deferred script that publishes its global only after
   // parsing, so yielding is decided lazily: once the document has finished loading,
   // and again before every fetch.
-  const legacyOwns = (): boolean => Object.hasOwn(target, LEGACY);
+  let bridge: MetreBoardLegacyBridge | null = null;
+  const legacyOwns = (): boolean => Object.hasOwn(target, LEGACY) && target[LEGACY] !== bridge;
   if (legacyOwns() && doc.readyState !== "loading") {
     return null;
   }
   let gateway: MetreBoardBootClient | null = initial;
+  let lastConnected: MetreBoardBootClient | null = initial;
   let timer: ReturnType<typeof setTimeout> | 0 = 0;
   let disposed = false;
+  let generation = 0;
 
   const rpc: MetreBoardRpcTransport = {
     request(method, params, timeoutMs) {
@@ -128,23 +175,70 @@ export function startMetreBoardBoot(
       announce();
       return;
     }
+    const requestedGeneration = generation;
     await client.fetchSnapshot();
     // The legacy injection may have taken over (DOMContentLoaded) while the fetch was in flight.
-    if (!disposed && !yielded) {
+    if (!disposed && requestedGeneration === generation && !yieldedToLegacy()) {
       announce();
     }
   }
 
-  const schedule = (): void => {
+  const schedule = (delay = REFRESH_DEBOUNCE_MS): void => {
     if (timer || disposed || yielded) {
       return;
     }
     timer = target.setTimeout(() => {
       timer = 0;
       void refresh();
-    }, REFRESH_DEBOUNCE_MS);
+    }, delay);
   };
   const onEvent: EventListener = () => schedule();
+  const onSessionSelected: EventListener = () => {
+    if (disposed || yieldedToLegacy()) {
+      return;
+    }
+    generation += 1;
+    client.clearSnapshot();
+    if (isMetre() && isBoardOpen()) {
+      announce();
+    }
+    schedule();
+  };
+  let lastSnapshot: MetreBoardSnapshotView | null = null;
+  let projected: MetreBoardLegacyData | null = null;
+  function claimBridge(): void {
+    if (disposed || yieldedToLegacy() || bridge) {
+      return;
+    }
+    bridge = Object.freeze({
+      refresh: () => {
+        if (isMetre() && isBoardOpen()) {
+          schedule(0);
+        }
+      },
+      get data() {
+        if (disposed || yielded) {
+          return null;
+        }
+        const snapshot = client.getViewState().snapshot;
+        if (snapshot !== lastSnapshot) {
+          lastSnapshot = snapshot;
+          projected = snapshot ? projectLegacyData(snapshot) : null;
+        }
+        return projected;
+      },
+      get stale() {
+        const { status } = client.getViewState();
+        return !disposed && !yielded && (status === "stale" || status === "error");
+      },
+    });
+    Object.defineProperty(target, LEGACY, {
+      value: bridge,
+      configurable: true,
+      writable: true,
+      enumerable: true,
+    });
+  }
   function teardown(): void {
     if (timer) {
       target.clearTimeout(timer);
@@ -154,19 +248,29 @@ export function startMetreBoardBoot(
       target.removeEventListener(type, onEvent);
     }
     target.removeEventListener("DOMContentLoaded", onReady);
+    target.removeEventListener("load", onReady);
+    target.removeEventListener(SESSION_SELECTED, onSessionSelected);
+    if (bridge && target[LEGACY] === bridge) {
+      delete target[LEGACY];
+    }
     if (doc.documentElement.getAttribute("data-metre-board-status") !== null && announced) {
       doc.documentElement.removeAttribute("data-metre-board-status");
     }
   }
   const onReady: EventListener = () => {
     target.removeEventListener("DOMContentLoaded", onReady);
-    yieldedToLegacy();
+    target.removeEventListener("load", onReady);
+    claimBridge();
   };
   for (const type of REFRESH_EVENTS) {
     target.addEventListener(type, onEvent);
   }
-  if (doc.readyState === "loading") {
+  target.addEventListener(SESSION_SELECTED, onSessionSelected);
+  if (doc.readyState === "complete") {
+    claimBridge();
+  } else {
     target.addEventListener("DOMContentLoaded", onReady);
+    target.addEventListener("load", onReady);
   }
 
   return {
@@ -177,12 +281,27 @@ export function startMetreBoardBoot(
       }
       const was = gateway;
       gateway = next;
+      if (disposed || yieldedToLegacy()) {
+        return;
+      }
+      generation += 1;
       if (was && !next) {
-        if (isMetre() && !yieldedToLegacy()) {
-          client.markDisconnected();
+        // Keep stale data across an ordinary disconnect from the same client,
+        // but invalidate pending reads even if another mode is visible.
+        client.markDisconnected();
+        if (isMetre()) {
           announce();
         }
       } else if (next) {
+        if (lastConnected && next !== lastConnected) {
+          // A distinct gateway can represent a different data source. Never
+          // publish the previous client's snapshot while its replacement loads.
+          client.clearSnapshot();
+          if (isMetre()) {
+            announce();
+          }
+        }
+        lastConnected = next;
         schedule();
       }
     },
@@ -190,7 +309,6 @@ export function startMetreBoardBoot(
     dispose() {
       disposed = true;
       teardown();
-      doc.documentElement.removeAttribute("data-metre-board-status");
     },
   };
 }

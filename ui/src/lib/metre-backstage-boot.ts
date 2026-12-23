@@ -7,12 +7,13 @@
  * the `.pk-bs__pop` details dialog with the four cells (gateway / this run / queue / engines),
  * one row per external-engine voice, and the 「同步」 resync button while the run is unsynced.
  *
- * Data comes only from native sources, never from legacy globals:
+ * Data comes from native sources and the existing board-data compatibility bridge:
  * - the active chat pane registers a {@link MetreBackstageSource} (connection and backend run
  *   state from the native run-status runtime, page busy / writing / queue from its own state,
  *   `pinkie.engines.status`, and resync = refresh run status, clear a stale "running" page
  *   state when the backend is idle, reload `chat.history`);
- * - external-engine voices from the native board boot's `pinkie:metre-board-state` event.
+ * - external-engine voices from the native board state event, or the existing
+ *   board-data bridge while the legacy board still owns the data layer.
  *
  * Yields to the legacy injection (own `window.PinkieMetreBackstage` or a `.pk-metre-backstage`
  * that is not ours) at start and again on every paint; read-only check. Publishes nothing on
@@ -115,6 +116,7 @@ interface BoardVoice {
   external?: unknown;
   status?: unknown;
   doing?: unknown;
+  mark?: unknown;
 }
 
 function parseEngines(value: unknown): EngineAvailability | null {
@@ -136,7 +138,28 @@ function parseVoices(detail: unknown): VoiceRow[] {
     .map((v) => ({
       key: String(v.threadId ?? ""),
       name: String(v.title || v.provider || "引擎").slice(0, 18),
-      tone: voiceState({ state: v.doing === true ? "run" : "", status: v.status ?? "" }),
+      tone: voiceState({
+        state: v.mark ?? (v.doing === true ? "run" : ""),
+        status: v.status ?? "",
+      }),
+    }));
+}
+
+function readBoardBridgeVoices(target: MetreBackstageTarget): VoiceRow[] | undefined {
+  const bridge = target["__pinkieMetreBoardData"];
+  if (!bridge || typeof bridge !== "object") {
+    return;
+  }
+  const sessions = (bridge as { data?: { sessions?: unknown } | null }).data?.sessions;
+  if (!Array.isArray(sessions)) {
+    return [];
+  }
+  return sessions
+    .filter((s) => s && s.external === true)
+    .map((s) => ({
+      key: String(s.key ?? s.threadId ?? ""),
+      name: String(s.engineName || s.title || s.label || "引擎").slice(0, 18),
+      tone: voiceState(s),
     }));
 }
 
@@ -233,6 +256,7 @@ export function startMetreBackstage(
       }
     }
     askEngines(t);
+    voices = readBoardBridgeVoices(target) ?? voices;
     view = describe({
       conn,
       status,
@@ -444,10 +468,12 @@ export function startMetreBackstage(
     paint();
   });
   on(target as unknown as EventTarget, "pinkie:session-selected", () => {
+    voices = [];
     lastPair = "";
     enginesAt = 0;
     closePop();
-    paint();
+    // The legacy board may clear its data in a later selection listener.
+    queueMicrotask(paint);
   });
   on(target as unknown as EventTarget, "laolao:modechange", () => {
     syncTimer();

@@ -19,7 +19,6 @@ export interface RichRenderers {
   shell: (kind: string, src: string, wrapper: HTMLElement) => HTMLElement;
   fail: (box: HTMLElement, msg: string) => void;
   renderUI: (box: HTMLElement, spec: Record<string, unknown>, key: string) => void;
-  renderChart: (box: HTMLElement, src: string) => Promise<void>;
   renderMermaid: (box: HTMLElement, src: string) => Promise<void>;
   renderApp: (box: HTMLElement, src: string, wrapper: HTMLElement) => Promise<void>;
   renderMath: (nodes: HTMLElement[]) => Promise<void>;
@@ -35,17 +34,6 @@ interface AppEntry {
   id: string;
   token: string;
   lastHeight?: string;
-}
-interface ChartHelpers {
-  el: (tag: string, cls?: string, text?: string | null) => HTMLElement;
-  script: (src: string) => Promise<void>;
-  css: (href: string) => void;
-  toast: (m: string) => void;
-  chartSrc: string;
-  cssHref: string;
-}
-interface ChartModule {
-  renderChart: (box: HTMLElement, src: string, helpers: ChartHelpers) => Promise<void>;
 }
 interface MermaidApi {
   initialize: (config: Record<string, unknown>) => void;
@@ -113,18 +101,7 @@ export function createRichRenderers(deps: RichRenderersDeps): RichRenderers {
   };
   const night = (): boolean => doc.documentElement.hasAttribute("data-pinkie-night");
   const themeOf = (): "day" | "night" => (night() ? "night" : "day");
-  const toast = (m: string): void => {
-    const fn = win["__laolaoToast"];
-    try {
-      if (typeof fn === "function") {
-        (fn as (m: string) => void)(m);
-      }
-    } catch {
-      /* 提示失败不影响渲染 */
-    }
-  };
   const VENDOR = {
-    chart: asset("./laolao-vendor-chart.js"),
     mermaid: asset("./laolao-vendor-mermaid.js"),
     katex: asset("./laolao-katex/katex.min.js"),
     katexCss: asset("./laolao-katex/katex.min.css"),
@@ -165,28 +142,6 @@ export function createRichRenderers(deps: RichRenderersDeps): RichRenderers {
     l.href = href;
     l.dataset["pkCss"] = href;
     doc.head.append(l);
-  };
-
-  /* ── ```chart ── */
-  let chartMod: Promise<ChartModule> | null = null;
-  const renderChart = async (box: HTMLElement, src: string): Promise<void> => {
-    chartMod ??= (
-      import(
-        /* @vite-ignore */ new URL(asset("./laolao-rich-chart.js"), doc.baseURI).href
-      ) as Promise<ChartModule>
-    ).catch((e: unknown) => {
-      chartMod = null;
-      throw e;
-    });
-    const mod = await chartMod;
-    await mod.renderChart(box, src, {
-      el,
-      script,
-      css,
-      toast,
-      chartSrc: VENDOR.chart,
-      cssHref: asset("./laolao-rich-chart.css"),
-    });
   };
 
   /* ── ```mermaid ── */
@@ -459,7 +414,6 @@ export function createRichRenderers(deps: RichRenderersDeps): RichRenderers {
     renderUI: (box, spec, key) => {
       renderRichUI({ win, doc, send: deps.send }, box, spec, key);
     },
-    renderChart,
     renderMermaid,
     renderApp,
     renderMath,
