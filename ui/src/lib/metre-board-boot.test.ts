@@ -41,7 +41,7 @@ describe("metre-board-boot", () => {
 
   it("fetches the snapshot on run-view and announces the state", async () => {
     document.documentElement.setAttribute("data-metre-board", "plan");
-    const request = vi.fn(async () => SNAPSHOT);
+    const request = vi.fn(async (_method: string) => SNAPSHOT);
     const seen: string[] = [];
     const onState = (event: Event) =>
       seen.push((event as CustomEvent<{ status: string }>).detail.status);
@@ -58,6 +58,56 @@ describe("metre-board-boot", () => {
     window.removeEventListener(METRE_BOARD_STATE_EVENT, onState);
     boot?.dispose();
     expect(document.documentElement.hasAttribute("data-metre-board-status")).toBe(false);
+  });
+
+  it("notifies legacy board consumers exactly once per accepted snapshot, after publishing data", async () => {
+    document.documentElement.setAttribute("data-metre-board", "plan");
+    const request = vi.fn(async () => SNAPSHOT);
+    const snapshots: unknown[] = [];
+    const onData = (event: Event) => {
+      snapshots.push({ detail: (event as CustomEvent).detail, data: getBridge()?.data });
+    };
+    const boot = startMetreBoardBoot(target(), { request });
+    window.addEventListener("pinkie:metre-board-data", onData);
+    try {
+      // Both callers observe the same in-flight request; only one may notify consumers.
+      await Promise.all([boot?.refresh(), boot?.refresh()]);
+      expect(request).toHaveBeenCalledTimes(1);
+      expect(snapshots).toEqual([{ detail: null, data: { sessions: [] } }]);
+
+      // Even identical data from a new request is a fresh accepted snapshot.
+      await boot?.refresh();
+      expect(request).toHaveBeenCalledTimes(2);
+      expect(snapshots).toHaveLength(2);
+      request.mockRejectedValueOnce(new Error("fixture failure"));
+      await boot?.refresh();
+      boot?.setClient(null);
+      await boot?.refresh();
+      window.dispatchEvent(new Event("pinkie:session-selected"));
+      expect(snapshots).toHaveLength(2);
+    } finally {
+      window.removeEventListener("pinkie:metre-board-data", onData);
+      boot?.dispose();
+    }
+  });
+
+  it("does not notify legacy board consumers if native state listeners invalidate the snapshot", async () => {
+    document.documentElement.setAttribute("data-metre-board", "plan");
+    const request = vi.fn(async () => SNAPSHOT);
+    const onData = vi.fn();
+    const invalidate = () => window.dispatchEvent(new Event("pinkie:session-selected"));
+    const boot = startMetreBoardBoot(target(), { request });
+    window.addEventListener("pinkie:metre-board-data", onData);
+    window.addEventListener(METRE_BOARD_STATE_EVENT, invalidate, { once: true });
+    try {
+      await boot?.refresh();
+      expect(getBridge()?.data).toBeNull();
+      expect(onData).not.toHaveBeenCalled();
+    } finally {
+      window.removeEventListener("pinkie:metre-board-data", onData);
+      window.removeEventListener(METRE_BOARD_STATE_EVENT, invalidate);
+      boot?.dispose();
+    }
   });
 
   it("does not pull the snapshot while the score panel is closed, and resumes when it opens", async () => {
@@ -138,6 +188,8 @@ describe("metre-board-boot", () => {
     const onState = (event: Event) =>
       seen.push((event as CustomEvent<{ status: string }>).detail.status);
     window.addEventListener(METRE_BOARD_STATE_EVENT, onState);
+    const onData = vi.fn();
+    window.addEventListener("pinkie:metre-board-data", onData);
     const boot = startMetreBoardBoot(target(), { request });
     try {
       expect(boot).not.toBeNull();
@@ -151,9 +203,11 @@ describe("metre-board-boot", () => {
       await inFlight;
       await vi.advanceTimersByTimeAsync(500);
       expect(seen).toEqual([]);
+      expect(onData).not.toHaveBeenCalled();
       expect(document.documentElement.hasAttribute("data-metre-board-status")).toBe(false);
     } finally {
       window.removeEventListener(METRE_BOARD_STATE_EVENT, onState);
+      window.removeEventListener("pinkie:metre-board-data", onData);
       delete (window as unknown as Record<string, unknown>)[key];
       readyState.mockRestore();
       boot?.dispose();
@@ -356,6 +410,8 @@ describe("metre-board-boot", () => {
         }),
     );
     const boot = startMetreBoardBoot(target(), { request });
+    const onData = vi.fn();
+    window.addEventListener("pinkie:metre-board-data", onData);
     try {
       const pending = boot?.refresh();
       window.dispatchEvent(new Event("pinkie:session-selected"));
@@ -363,7 +419,9 @@ describe("metre-board-boot", () => {
       await pending;
       expect(getBridge()?.data).toBeNull();
       expect(boot?.client.getViewState().status).toBe("loading");
+      expect(onData).not.toHaveBeenCalled();
     } finally {
+      window.removeEventListener("pinkie:metre-board-data", onData);
       boot?.dispose();
     }
   });
