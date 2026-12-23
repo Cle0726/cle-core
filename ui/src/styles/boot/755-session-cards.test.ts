@@ -75,9 +75,19 @@ describe("K6-26 755-session-cards boot stylesheet", () => {
     expect(getComputedStyle(input).display).toBe("none");
     expect(getComputedStyle(shell).display).toBe("none");
     expect(getComputedStyle(composer).display).toBe("none");
+    for (const element of [input, shell, composer]) {
+      const computed = getComputedStyle(element);
+      expect(computed.visibility).toBe("hidden");
+      expect(computed.pointerEvents).toBe("none");
+      expect(computed.blockSize).toBe("0px");
+      expect(computed.maxBlockSize).toBe("0px");
+      expect(computed.overflow).toBe("clip");
+    }
 
     pane.removeAttribute("data-pinkie-session-readonly");
     expect(getComputedStyle(input).display).not.toBe("none");
+    expect(getComputedStyle(input).visibility).not.toBe("hidden");
+    expect(getComputedStyle(input).pointerEvents).not.toBe("none");
   });
 
   it("sets dark fork-action background under both data-pinkie-night and data-theme-mode=dark", () => {

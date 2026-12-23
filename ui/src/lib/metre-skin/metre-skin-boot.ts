@@ -12,9 +12,10 @@
  * Contract kept for not-yet-migrated readers: `window.__pinkieMetreShowsText`
  * (read by `laolao-sidebar.js`). It is an accessor with a no-op setter, so a
  * late legacy assignment is ignored instead of throwing. The legacy guard name
- * `__pinkieMetreSkin` is held the same way (no readers; an existing name, not a
- * new global), so a legacy injection that runs after this module stays inert.
- * `__pinkieMetreWords` has no readers and is not republished.
+ * `__pinkieMetreSkin` exposes the existing skin API and keeps its early guard.
+ * `__pinkieMetreWords` is the existing word-rewriter API. The legacy script has
+ * a second, unguarded IIFE; if it publishes its own words later, native hands
+ * that observer lifecycle to the legacy owner rather than running both.
  *
  * Tempo marks, the word-rewrite scopes and the window title observe through the
  * shared `Pinkie.domWatch`, read on every call. This boot runs before
@@ -32,7 +33,11 @@ import {
 } from "../dom-watch/dom-watch.ts";
 import {
   createMetreSkin,
+  DECOR_STYLESHEET_PATTERN,
+  rewriteWord,
   showsOwnText,
+  tempoOf,
+  tempoPeriod,
   type DomWatchObserver,
   type MetreSkinController,
 } from "./metre-skin.ts";
@@ -40,9 +45,14 @@ import {
 export const METRE_SHOWS_TEXT_GLOBAL = "__pinkieMetreShowsText";
 
 const LEGACY_SKIN_GLOBAL = "__pinkieMetreSkin";
-const NATIVE_SKIN_MARK = Object.freeze({ native: true });
+const LEGACY_WORDS_GLOBAL = "__pinkieMetreWords";
+const OWNER_GLOBALS = [LEGACY_SKIN_GLOBAL, LEGACY_WORDS_GLOBAL, METRE_SHOWS_TEXT_GLOBAL];
 
-const OWNER_GLOBALS = [LEGACY_SKIN_GLOBAL, "__pinkieMetreWords", METRE_SHOWS_TEXT_GLOBAL];
+interface WordApi {
+  word(text: string | null | undefined): string | null | undefined;
+  attach(): void;
+  detach(): void;
+}
 
 /** The part of `Pinkie.domWatch` the skin uses. */
 interface SharedDomWatch {
@@ -92,17 +102,76 @@ export function installMetreSkin(
       shared()?.watch?.(selector, handler) ?? watchDom(selector, handler, {}, env),
   });
   controller.start();
-  Object.defineProperty(target, METRE_SHOWS_TEXT_GLOBAL, {
-    get: () => showsOwnText,
-    set: () => {},
-    enumerable: true,
-    configurable: true,
+  const skin = Object.freeze({
+    native: true,
+    DECOR: DECOR_STYLESHEET_PATTERN,
+    apply: controller.apply,
+    placePops: controller.placePops,
+    tempoOf,
+    tempoPeriod,
+    syncTempo: controller.syncTempo,
+    get on() {
+      return controller.on;
+    },
   });
-  Object.defineProperty(target, LEGACY_SKIN_GLOBAL, {
-    get: () => NATIVE_SKIN_MARK,
-    set: () => {},
-    enumerable: true,
-    configurable: true,
+  const words: WordApi = Object.freeze({
+    word: (text: string | null | undefined) => rewriteWord(text, false),
+    attach: controller.attachWords,
+    detach: controller.detachWords,
   });
+  const showsGetter = () => showsOwnText;
+  const skinGetter = () => skin;
+  const wordsGetter = () => words;
+  const define = (
+    name: string,
+    getter: () => unknown,
+    setter: (value: unknown) => void = () => {},
+  ) =>
+    Object.defineProperty(target, name, {
+      get: getter,
+      set: setter,
+      enumerable: true,
+      configurable: true,
+    });
+  define(METRE_SHOWS_TEXT_GLOBAL, showsGetter);
+  define(LEGACY_SKIN_GLOBAL, skinGetter);
+  define(LEGACY_WORDS_GLOBAL, wordsGetter, (value) => {
+    if (!value || value === words || typeof value !== "object") {
+      return;
+    }
+    const legacy = value as Partial<WordApi>;
+    if (
+      typeof legacy.word !== "function" ||
+      typeof legacy.attach !== "function" ||
+      typeof legacy.detach !== "function"
+    ) {
+      return;
+    }
+    // The old second IIFE can already have attached before assignment. Release
+    // both word observers, restore native-owned text, then let legacy attach to
+    // the original DOM, preserving its own restoration map.
+    legacy.detach();
+    controller.yieldWords();
+    Object.defineProperty(target, LEGACY_WORDS_GLOBAL, {
+      value,
+      writable: true,
+      enumerable: true,
+      configurable: true,
+    });
+    legacy.attach();
+  });
+  const dispose = controller.dispose;
+  controller.dispose = () => {
+    dispose();
+    for (const [name, getter] of [
+      [METRE_SHOWS_TEXT_GLOBAL, showsGetter],
+      [LEGACY_SKIN_GLOBAL, skinGetter],
+      [LEGACY_WORDS_GLOBAL, wordsGetter],
+    ] as const) {
+      if (Object.getOwnPropertyDescriptor(target, name)?.get === getter) {
+        Reflect.deleteProperty(target, name);
+      }
+    }
+  };
   return controller;
 }

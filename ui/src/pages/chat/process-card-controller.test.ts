@@ -122,6 +122,92 @@ afterEach(() => {
   delete g["__pinkieProcessKeep"];
 });
 
+describe("process-card sticker preloading", () => {
+  const expected = [
+    "/laolao-pinkie-status-thinking.png",
+    "/laolao-pinkie-status-working.png",
+    "/laolao-pinkie-status-writing.png",
+    "/laolao-pinkie-status-asking.png",
+    "/laolao-pinkie-status-done.png",
+    "/laolao-pinkie-status-oops.png",
+  ];
+
+  function imageWindow() {
+    const requested: string[] = [];
+    class ImageAdapter {
+      set src(url: string) {
+        requested.push(url);
+      }
+    }
+    const actualWindow = Object.assign(new EventTarget(), {
+      Image: ImageAdapter,
+    }) as unknown as Window;
+    const legacyBoot = () => {
+      const scope = testGlobal();
+      if (scope["__laolaoProcessCard"]) {
+        return;
+      }
+      for (const src of expected) {
+        new ImageAdapter().src = src;
+      }
+      scope["__laolaoProcessCard"] = { schedule() {} };
+    };
+    return { actualWindow, requested, legacyBoot };
+  }
+
+  it("warms all six absolute sticker paths before a run, only once across split panes and remounts", () => {
+    const { actualWindow, requested } = imageWindow();
+    const a = makeHarness({ window: actualWindow });
+    expect(requested).toEqual(expected);
+    const b = makeHarness({ window: actualWindow });
+    a.controller.start();
+    a.controller.dispose();
+    b.controller.dispose();
+    makeHarness({ window: actualWindow });
+    expect(requested).toEqual(expected);
+
+    // Another page/window has its own independent cache lifetime.
+    const other = imageWindow();
+    makeHarness({ window: other.actualWindow });
+    expect(other.requested).toEqual(expected);
+  });
+
+  it("does not repeat the legacy owner's synchronous preload, even during a later native pane handoff", () => {
+    const { actualWindow, requested, legacyBoot } = imageWindow();
+    legacyBoot();
+    const legacy = testGlobal()["__laolaoProcessCard"];
+    const a = makeHarness({ window: actualWindow });
+    expect(a.controller.isLegacyActive()).toBe(true);
+    expect(testGlobal()["__laolaoProcessCard"]).toBe(legacy);
+    expect(requested).toEqual(expected);
+    a.controller.dispose();
+    delete testGlobal()["__laolaoProcessCard"];
+    makeHarness({ window: actualWindow });
+    expect(requested).toEqual(expected);
+  });
+
+  it("preloads natively when first to own the bridge; a late legacy guard cannot reload the images", () => {
+    const { actualWindow, requested, legacyBoot } = imageWindow();
+    const a = makeHarness({ window: actualWindow });
+    const owner = testGlobal()["__laolaoProcessCard"];
+    expect(owner).toBeTruthy();
+    expect(requested).toEqual(expected);
+    // The filed Product script begins with `if (window.__laolaoProcessCard) return;`
+    // before its own Image loop. A late execution therefore sees our owner.
+    legacyBoot();
+    expect(a.controller.isLegacyActive()).toBe(false);
+    expect(testGlobal()["__laolaoProcessCard"]).toBe(owner);
+    expect(requested).toEqual(expected);
+  });
+
+  it("does not block controller startup where Image is unavailable", () => {
+    const actualWindow = new EventTarget() as unknown as Window;
+    const a = makeHarness({ window: actualWindow });
+    expect(() => a.controller.start()).not.toThrow();
+    expect(testGlobal()["__laolaoProcessCard"]).toBeDefined();
+  });
+});
+
 describe("storage loading, persistence, pruning and trimming", () => {
   it("loads existing records from PROCESS_STORE_KEY and seeds keep", () => {
     const seeded: ProcessStore = {

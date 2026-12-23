@@ -109,9 +109,13 @@
   box-shadow: none;
 }
 
-/* The skin has a timeline marker of its own. Only one dot should paint:
-   the native marker wins when present, otherwise leave the skin marker alone. */
-.pinkie-process .chat-tool-msg-summary:has(> :is(.chat-tool-dot, .laolao-tool-dot))::before {
+/* Timeline rows already have a skin marker keyed to the row's data-tool-kind.
+   Stage may refine that attribute after Lit has painted a coarse native dot
+   (e.g. exec -> build). Keep the row-owned pseudo-element in charge, including
+   its themed colour, size and ring. Activity rows outside the process retain
+   the native tool dot. A real legacy marker still owns its row as before. */
+.pinkie-process .chat-tool-msg-summary > .chat-tool-dot,
+.pinkie-process .chat-tool-msg-summary:has(> .laolao-tool-dot)::before {
   display: none;
 }
 
