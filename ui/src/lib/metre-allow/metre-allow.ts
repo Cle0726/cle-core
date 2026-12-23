@@ -33,6 +33,29 @@ export const CARD_CLASS = "pk-metre-allow";
 /** 两次轮询检查之间的间隔，和源文件一致。 */
 export const POLL_MS = 1500;
 
+const SVG_NS = "http://www.w3.org/2000/svg";
+const SHIELD_ICON_PATH = "m12 2 8 3v6q0 7-8 11-8-4-8-11V5l8-3Zm-4 10 3 3 5-6";
+
+function putShieldIcon(doc: Document, win: Window, host: Element): void {
+  const putIcon = (
+    win as unknown as {
+      Pinkie?: { pageTools?: { putIcon?: (target: Element, name: string) => void } };
+    }
+  )?.Pinkie?.pageTools?.putIcon;
+  if (typeof putIcon === "function") {
+    putIcon(host, "shield");
+    return;
+  }
+  const svg = doc.createElementNS(SVG_NS, "svg");
+  const path = doc.createElementNS(SVG_NS, "path");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("class", "pinkie-page-mark");
+  svg.setAttribute("aria-hidden", "true");
+  path.setAttribute("d", SHIELD_ICON_PATH);
+  svg.append(path);
+  host.append(svg);
+}
+
 export interface AllowEntry {
   id?: string;
   pattern: string;
@@ -471,7 +494,8 @@ export function createMetreAllow(deps: MetreAllowDeps): MetreAllow {
     }
     card = node("section", S + "card " + CARD_CLASS);
     const head = node("header", S + "card-header");
-    const icon = node("span", S + "icon", "♮");
+    const icon = node("span", S + "icon");
+    putShieldIcon(doc, win, icon);
     icon.setAttribute("aria-hidden", "true");
     head.append(icon, node("h3", S + "card-title", "允许的命令"));
     card.append(head);

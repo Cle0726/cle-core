@@ -195,6 +195,35 @@ type ChoicesHandle<T> = {
 };
 
 const S = "pinkie-user-settings__";
+const SVG_NS = "http://www.w3.org/2000/svg";
+const PAGE_ICON_PATHS: Record<string, string> = {
+  alarm: "M4 13a8 8 0 1 0 16 0 8 8 0 1 0-16 0ZM12 9v4l3 2M3 6l4-3m10 0 4 3",
+};
+
+function putPageIcon(doc: Document, host: Element, name: string): void {
+  const putIcon = (
+    doc.defaultView as {
+      Pinkie?: { pageTools?: { putIcon?: (target: Element, icon: string) => void } };
+    } | null
+  )?.Pinkie?.pageTools?.putIcon;
+  if (typeof putIcon === "function") {
+    putIcon(host, name);
+    return;
+  }
+  const pathData = PAGE_ICON_PATHS[name];
+  if (!pathData) {
+    host.textContent = name;
+    return;
+  }
+  const svg = doc.createElementNS(SVG_NS, "svg");
+  const path = doc.createElementNS(SVG_NS, "path");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("class", "pinkie-page-mark");
+  svg.setAttribute("aria-hidden", "true");
+  path.setAttribute("d", pathData);
+  svg.append(path);
+  host.append(svg);
+}
 
 type TemplateTuple = [
   string,
@@ -381,7 +410,8 @@ export function createCronPanel(deps: CronPanelDeps): CronPanelHandle {
   function card(parent: Element, icon: string, title: string, hint: string): HTMLElement {
     const s = node("section", S + "card pk-cap");
     const h = node("header", S + "card-header");
-    const ic = node("span", S + "icon", icon);
+    const ic = node("span", S + "icon");
+    putPageIcon(doc, ic, icon);
     ic.setAttribute("aria-hidden", "true");
     h.append(ic, node("h3", S + "card-title", title));
     s.append(h, node("p", S + "card-hint", hint));
@@ -516,7 +546,7 @@ export function createCronPanel(deps: CronPanelDeps): CronPanelHandle {
   function init(): void {
     box = card(
       doc.createDocumentFragment() as unknown as Element,
-      "⏰",
+      "alarm",
       "定时任务",
       "让碧琪按时去做一件事，做完把结果推给你。也可以直接在聊天里说「每天早上 8 点把天气发我飞书」。",
     );

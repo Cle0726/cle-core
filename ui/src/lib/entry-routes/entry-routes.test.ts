@@ -1,12 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
-  PARTY_ENTRY_ARIA_LABEL,
-  PARTY_ENTRY_HREF,
+  PARTY_ENTRY_DEV_TOAST,
   PARTY_ENTRY_ID,
   PARTY_ENTRY_LABEL_TEXT,
   PARTY_ENTRY_TITLE,
-  ROUNDTABLE_ENTRY_ARIA_LABEL,
-  ROUNDTABLE_ENTRY_HREF,
+  ROUNDTABLE_ENTRY_DEV_TOAST,
   ROUNDTABLE_ENTRY_ID,
   ROUNDTABLE_ENTRY_LABEL_TEXT,
   ROUNDTABLE_ENTRY_TITLE,
@@ -16,7 +14,10 @@ import {
   mountRoundtableEntry,
 } from "./index.ts";
 
-interface TestNativeMessageHandlerWindow extends Window {
+const TOAST_KEY = "__laolaoToast";
+
+interface TestEntryWindow extends Window {
+  [TOAST_KEY]?: (message: string) => void;
   webkit?: {
     messageHandlers?: {
       laolaoParty?: { postMessage: (message: unknown) => void };
@@ -25,36 +26,41 @@ interface TestNativeMessageHandlerWindow extends Window {
   };
 }
 
-function clearNativeMessageHandlers(): void {
-  delete (window as TestNativeMessageHandlerWindow).webkit;
+function clearWindowStubs(): void {
+  const win = window as TestEntryWindow;
+  delete win.webkit;
+  delete win[TOAST_KEY];
 }
 
 afterEach(() => {
   document.body.innerHTML = "";
-  clearNativeMessageHandlers();
+  clearWindowStubs();
 });
 
 describe("mountPartyEntry", () => {
-  it("appends a party entry link into the given rail", () => {
+  it("appends a dev-gated party entry button into the given rail without href or aria-label", () => {
     const rail = document.createElement("div");
     document.body.append(rail);
 
-    const link = mountPartyEntry(rail, "party-avatar.png");
+    const button = mountPartyEntry(rail, "party-avatar.png");
 
-    expect(link.id).toBe(PARTY_ENTRY_ID);
-    expect(link.href).toBe(PARTY_ENTRY_HREF);
-    expect(link.title).toBe(PARTY_ENTRY_TITLE);
-    expect(link.getAttribute("aria-label")).toBe(PARTY_ENTRY_ARIA_LABEL);
-    expect(link.parentElement).toBe(rail);
+    expect(button.tagName).toBe("BUTTON");
+    expect(button.type).toBe("button");
+    expect(button.id).toBe(PARTY_ENTRY_ID);
+    expect(button.getAttribute("href")).toBeNull();
+    expect(button.getAttribute("aria-label")).toBeNull();
+    expect(button.title).toBe("派对空间（开发中）");
+    expect(button.title).toBe(PARTY_ENTRY_TITLE);
+    expect(button.parentElement).toBe(rail);
 
-    const img = link.querySelector("img");
-    const span = link.querySelector("span");
+    const img = button.querySelector("img");
+    const span = button.querySelector("span");
     expect(img?.getAttribute("src")).toBe("party-avatar.png");
     expect(img?.draggable).toBe(false);
     expect(span?.textContent).toBe(PARTY_ENTRY_LABEL_TEXT);
   });
 
-  it("is idempotent when the link is already mounted in the rail", () => {
+  it("is idempotent when the button is already mounted in the rail", () => {
     const rail = document.createElement("div");
     document.body.append(rail);
 
@@ -65,43 +71,43 @@ describe("mountPartyEntry", () => {
     expect(rail.querySelectorAll(`#${PARTY_ENTRY_ID}`)).toHaveLength(1);
   });
 
-  it("re-mounts into a new rail when the link previously lived elsewhere", () => {
+  it("re-mounts into a new rail when the button previously lived elsewhere", () => {
     const oldRail = document.createElement("div");
     const newRail = document.createElement("div");
     document.body.append(oldRail, newRail);
 
     mountPartyEntry(oldRail, "party-avatar.png");
-    const link = mountPartyEntry(newRail, "party-avatar.png");
+    const button = mountPartyEntry(newRail, "party-avatar.png");
 
-    expect(link.parentElement).toBe(newRail);
+    expect(button.parentElement).toBe(newRail);
     expect(oldRail.childElementCount).toBe(0);
   });
 
-  it("delegates the click to the native party handler when present", () => {
+  it("toasts the in-development message on click without posting to webkit or navigating", () => {
     const rail = document.createElement("div");
     document.body.append(rail);
+    const toast = vi.fn();
     const postMessage = vi.fn();
-    (window as TestNativeMessageHandlerWindow).webkit = {
+    const win = window as TestEntryWindow;
+    win[TOAST_KEY] = toast;
+    win.webkit = {
       messageHandlers: { laolaoParty: { postMessage } },
     };
 
-    const link = mountPartyEntry(rail, "party-avatar.png");
-    const event = new MouseEvent("click", { cancelable: true });
-    link.dispatchEvent(event);
+    const button = mountPartyEntry(rail, "party-avatar.png");
+    button.click();
 
-    expect(postMessage).toHaveBeenCalledWith({ action: "open" });
-    expect(event.defaultPrevented).toBe(true);
+    expect(toast).toHaveBeenCalledExactlyOnceWith(PARTY_ENTRY_DEV_TOAST);
+    expect(toast).toHaveBeenCalledWith("这个模式还在开发中，碧琪先陪你在这里聊吧。");
+    expect(postMessage).not.toHaveBeenCalled();
   });
 
-  it("leaves the default navigation untouched when no native handler is present", () => {
+  it("does not throw when clicking without __laolaoToast", () => {
     const rail = document.createElement("div");
     document.body.append(rail);
 
-    const link = mountPartyEntry(rail, "party-avatar.png");
-    const event = new MouseEvent("click", { cancelable: true });
-    link.dispatchEvent(event);
-
-    expect(event.defaultPrevented).toBe(false);
+    const button = mountPartyEntry(rail, "party-avatar.png");
+    expect(() => button.click()).not.toThrow();
   });
 });
 
@@ -113,22 +119,25 @@ describe("createPartyEntryStyleText", () => {
 });
 
 describe("mountRoundtableEntry", () => {
-  it("appends a roundtable entry link into the given rail", () => {
+  it("appends a dev-gated roundtable entry button into the given rail without href or aria-label", () => {
     const rail = document.createElement("div");
     document.body.append(rail);
 
-    const link = mountRoundtableEntry(rail, "roundtable.png");
+    const button = mountRoundtableEntry(rail, "roundtable.png");
 
-    expect(link.id).toBe(ROUNDTABLE_ENTRY_ID);
-    expect(link.href).toBe(ROUNDTABLE_ENTRY_HREF);
-    expect(link.title).toBe(ROUNDTABLE_ENTRY_TITLE);
-    expect(link.getAttribute("aria-label")).toBe(ROUNDTABLE_ENTRY_ARIA_LABEL);
+    expect(button.tagName).toBe("BUTTON");
+    expect(button.type).toBe("button");
+    expect(button.id).toBe(ROUNDTABLE_ENTRY_ID);
+    expect(button.getAttribute("href")).toBeNull();
+    expect(button.getAttribute("aria-label")).toBeNull();
+    expect(button.title).toBe("灵感圆桌（开发中）");
+    expect(button.title).toBe(ROUNDTABLE_ENTRY_TITLE);
 
-    const span = link.querySelector("span");
+    const span = button.querySelector("span");
     expect(span?.textContent).toBe(ROUNDTABLE_ENTRY_LABEL_TEXT);
   });
 
-  it("is idempotent when the link is already mounted in the rail", () => {
+  it("is idempotent when the button is already mounted in the rail", () => {
     const rail = document.createElement("div");
     document.body.append(rail);
 
@@ -139,31 +148,31 @@ describe("mountRoundtableEntry", () => {
     expect(rail.querySelectorAll(`#${ROUNDTABLE_ENTRY_ID}`)).toHaveLength(1);
   });
 
-  it("delegates the click to the native roundtable handler when present", () => {
+  it("toasts the in-development message on click without posting to webkit or navigating", () => {
     const rail = document.createElement("div");
     document.body.append(rail);
+    const toast = vi.fn();
     const postMessage = vi.fn();
-    (window as TestNativeMessageHandlerWindow).webkit = {
+    const win = window as TestEntryWindow;
+    win[TOAST_KEY] = toast;
+    win.webkit = {
       messageHandlers: { laolaoRoundtable: { postMessage } },
     };
 
-    const link = mountRoundtableEntry(rail, "roundtable.png");
-    const event = new MouseEvent("click", { cancelable: true });
-    link.dispatchEvent(event);
+    const button = mountRoundtableEntry(rail, "roundtable.png");
+    button.click();
 
-    expect(postMessage).toHaveBeenCalledWith({ action: "open" });
-    expect(event.defaultPrevented).toBe(true);
+    expect(toast).toHaveBeenCalledExactlyOnceWith(ROUNDTABLE_ENTRY_DEV_TOAST);
+    expect(toast).toHaveBeenCalledWith("这个模式还在开发中，碧琪先陪你在这里聊吧。");
+    expect(postMessage).not.toHaveBeenCalled();
   });
 
-  it("leaves the default navigation untouched when no native handler is present", () => {
+  it("does not throw when clicking without __laolaoToast", () => {
     const rail = document.createElement("div");
     document.body.append(rail);
 
-    const link = mountRoundtableEntry(rail, "roundtable.png");
-    const event = new MouseEvent("click", { cancelable: true });
-    link.dispatchEvent(event);
-
-    expect(event.defaultPrevented).toBe(false);
+    const button = mountRoundtableEntry(rail, "roundtable.png");
+    expect(() => button.click()).not.toThrow();
   });
 });
 

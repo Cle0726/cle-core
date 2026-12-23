@@ -215,6 +215,24 @@ describe("metre-allow card", () => {
     window.dispatchEvent(new CustomEvent("pinkie:settings-ready", { detail: scroll }));
     expect(document.querySelectorAll(".pk-metre-allow")).toHaveLength(1);
     expect(card()!.querySelector("h3")?.textContent).toBe("允许的命令");
+    const icon = card()!.querySelector(".pinkie-user-settings__icon");
+    expect(icon?.textContent).toBe("");
+    const svg = icon?.querySelector("svg.pinkie-page-mark");
+    expect(svg?.getAttribute("viewBox")).toBe("0 0 24 24");
+    expect(svg?.querySelector("path")?.getAttribute("d")).toBe(
+      "m12 2 8 3v6q0 7-8 11-8-4-8-11V5l8-3Zm-4 10 3 3 5-6",
+    );
+  });
+
+  it("delegates the header icon to Pinkie.pageTools.putIcon when present", () => {
+    const putIcon = vi.fn((host: Element, name: string) => {
+      host.setAttribute("data-icon-name", name);
+    });
+    (window as unknown as Record<string, unknown>).Pinkie = { pageTools: { putIcon } };
+    start(ASK_FILE, "classic");
+    const icon = card()!.querySelector(".pinkie-user-settings__icon");
+    expect(putIcon).toHaveBeenCalledWith(icon, "shield");
+    expect(icon?.getAttribute("data-icon-name")).toBe("shield");
   });
 
   it("loads the metre allowlist and paints rows, path segments and arg hints", async () => {
