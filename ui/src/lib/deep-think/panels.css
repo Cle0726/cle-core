@@ -1,0 +1,124 @@
+/* Scoped to nodes created by the native boot; a retained injection styles its own. */
+[data-native-deep-think] {
+  --work-surface: var(--card, #fff7fb);
+  --work-ink: var(--text, #5d3550);
+  --work-line: var(--border, #dbc8d3);
+  position: fixed;
+  z-index: 2147482800;
+  width: min(340px, calc(100vw - 24px));
+  color: var(--work-ink);
+  font-size: 12px;
+}
+:is([data-theme-mode="dark"], [data-theme="dark"]) [data-native-deep-think] {
+  --work-surface: var(--card, #261e2e);
+  --work-ink: var(--text, #ecdff0);
+  --work-line: var(--border, #4c3a50);
+}
+[data-native-deep-think][hidden],
+[data-native-deep-think] [hidden],
+html[data-pinkie-work] #laolao-deep-think-status[data-native-deep-think],
+html:has(#pinkie-work-panel[data-native-deep-think]:not([hidden])) #pinkie-reasoning-progress {
+  display: none;
+}
+body:has(> .laolao-modal-mask) [data-native-deep-think] {
+  z-index: 99997;
+}
+[data-native-deep-think] button {
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+#laolao-deep-think-status[data-native-deep-think],
+[data-native-deep-think] :is(.pinkie-work__pill, .pinkie-work__card) {
+  box-sizing: border-box;
+  background: var(--work-surface);
+  border: 1px solid var(--work-line);
+  border-radius: 14px;
+  box-shadow: 0 6px 20px rgba(70, 40, 60, 0.15);
+}
+[data-native-deep-think] .laolao-deep-think-status__summary,
+[data-native-deep-think] .pinkie-work__pill {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  max-width: 100%;
+}
+[data-native-deep-think] .laolao-deep-think-status__summary {
+  width: 100%;
+  border: 0;
+  background: none;
+}
+[data-native-deep-think] .laolao-deep-think-status__pulse {
+  width: 7px;
+  height: 7px;
+  background: var(--accent, #b55585);
+  border-radius: 50%;
+}
+[data-native-deep-think] .laolao-deep-think-status__track {
+  margin: 0 10px 6px;
+  height: 3px;
+  overflow: hidden;
+  background: var(--work-line);
+}
+[data-native-deep-think] .laolao-deep-think-status__track span {
+  display: block;
+  height: 100%;
+  transform-origin: left;
+  background: var(--accent, #b55585);
+}
+[data-native-deep-think] .laolao-deep-think-status__details {
+  padding: 4px 10px 8px;
+}
+[data-native-deep-think] :is(.laolao-deep-think-status__role, .pinkie-work__head) {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+}
+[data-native-deep-think] .pinkie-work__pill {
+  margin-left: auto;
+  border-radius: 99px;
+}
+[data-native-deep-think] .pinkie-work__card {
+  padding: 8px;
+  margin-top: 6px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+html:has(.agent-chat__composer-shell[data-pinkie-composer-dock])
+  [data-native-deep-think]
+  .pinkie-work__card {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 6px);
+  width: 100%;
+  max-height: min(36vh, 230px);
+}
+[data-native-deep-think] .pinkie-work__rows {
+  max-height: min(36vh, 280px);
+  overflow: auto;
+}
+[data-native-deep-think] .pinkie-work__row {
+  display: grid;
+  grid-template-columns: 14px minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 6px;
+  margin: 3px 0;
+}
+[data-native-deep-think] .pinkie-work__main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+[data-native-deep-think] :is(.pinkie-work__name, .pinkie-work__title, .pinkie-work__sum) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: start;
+}
+[data-native-deep-think] .pinkie-work__detail {
+  max-height: min(40vh, 360px);
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
