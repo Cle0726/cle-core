@@ -146,6 +146,7 @@ describe("boot registry", () => {
       "695-thread-events.ts",
       "700-game-sig.ts",
       "710-buddy-rig.ts",
+      "714-output-preview.ts",
       "715-material-preview.ts",
       "716-markdown-preview.ts",
       "720-composer-dock.ts",
