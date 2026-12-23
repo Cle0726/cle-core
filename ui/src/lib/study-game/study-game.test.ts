@@ -2,7 +2,146 @@ import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import * as StudyGame from "./index.ts";
+import { createStudyGameFormStage } from "./form-stage.ts";
+import { createStudyGameFx } from "./fx.ts";
+import { createStudyGameHud } from "./hud.ts";
+import { createStudyGameSig } from "./sig.ts";
+import { createStudyGameStage } from "./stage.ts";
+import type {
+  BuddyRigLike,
+  FormStageGameBridge,
+  GsapLike,
+  StudyGameClient,
+  StudyGameDeskBridge,
+  StudyGameDrillBridge,
+  StudyGameFormStageApi,
+  StudyGameFxEngine,
+  StudyGameHandbookBridge,
+  StudyGameLessonBridge,
+  StudyGameLoadoutBridge,
+  StudyGamePracticeBridge,
+  StudyGameSigEngine,
+  StudyGameStageApi,
+  ThreeAddonsLike,
+  ThreeLike,
+} from "./types.ts";
+
+interface StudyGameCoreDeps {
+  document?: Document;
+  window?: Window;
+  storage?: Storage;
+  sessionStorage?: Storage;
+  fetch?: typeof fetch;
+  baseUrl?: string;
+  artBaseUrl?: string;
+  desk?: StudyGameDeskBridge | null;
+  getDesk?: () => StudyGameDeskBridge | null;
+  game?: FormStageGameBridge | null;
+  getGame?: () => FormStageGameBridge | null;
+  rig?: BuddyRigLike | null;
+  getRig?: () => BuddyRigLike | null;
+  loadout?: StudyGameLoadoutBridge | null;
+  practice?: StudyGamePracticeBridge | null;
+  lesson?: StudyGameLessonBridge | null;
+  drill?: StudyGameDrillBridge | null;
+  handbook?: StudyGameHandbookBridge | null;
+  resolveAsset?: (path: string) => string;
+  beijingHour?: () => number;
+  attachWindowListeners?: boolean;
+  gsap?: GsapLike | null;
+  loadThree?: () => Promise<ThreeLike | null>;
+  loadAddons?: () => Promise<ThreeAddonsLike | null>;
+  defaultShakeTarget?: () => Element | null;
+  autoApply?: boolean;
+  audioGesture?: boolean;
+  getResolutionScale?: () => number;
+  random?: () => number;
+  onError?: (message: string) => void;
+}
+
+interface StudyGameCore {
+  sig: StudyGameSigEngine;
+  fx: StudyGameFxEngine;
+  formStage: StudyGameFormStageApi;
+  hud: StudyGameClient;
+  stage: StudyGameStageApi;
+}
+
+function createStudyGameCore(deps: StudyGameCoreDeps = {}): StudyGameCore {
+  const sig = createStudyGameSig({
+    document: deps.document,
+    window: deps.window,
+    getResolutionScale: deps.getResolutionScale,
+    random: deps.random,
+  });
+
+  const fx = createStudyGameFx({
+    baseUrl: deps.baseUrl,
+    document: deps.document,
+    window: deps.window,
+    storage: deps.storage,
+    sig,
+    gsap: deps.gsap,
+    loadThree: deps.loadThree,
+    loadAddons: deps.loadAddons,
+    defaultShakeTarget: deps.defaultShakeTarget,
+    autoApply: deps.autoApply,
+    audioGesture: deps.audioGesture,
+  });
+
+  const formStage = createStudyGameFormStage({
+    game: deps.game,
+    getGame: deps.getGame,
+    rig: deps.rig,
+    getRig: deps.getRig,
+    document: deps.document,
+    window: deps.window,
+    onError: deps.onError,
+  });
+
+  const hud = createStudyGameHud({
+    baseUrl: deps.baseUrl,
+    artBaseUrl: deps.artBaseUrl,
+    desk: deps.desk,
+    getDesk: deps.getDesk,
+    fx,
+    sig,
+    formStage,
+    loadout: deps.loadout,
+    practice: deps.practice,
+    lesson: deps.lesson,
+    drill: deps.drill,
+    handbook: deps.handbook,
+    resolveAsset: deps.resolveAsset,
+    beijingHour: deps.beijingHour,
+    fetch: deps.fetch,
+    sessionStorage: deps.sessionStorage,
+    document: deps.document,
+    window: deps.window,
+    attachWindowListeners: deps.attachWindowListeners,
+  });
+
+  const stage = createStudyGameStage({
+    game: hud,
+    fx,
+    desk: deps.desk ?? undefined,
+    loadout: deps.loadout,
+    storage: deps.storage,
+    document: deps.document,
+    window: deps.window,
+  });
+
+  return { sig, fx, formStage, hud, stage };
+}
+
+const StudyGame = {
+  createStudyGameCore,
+  createStudyGameSig,
+  createStudyGameFx,
+  createStudyGameFormStage,
+  createStudyGameHud,
+  createStudyGameStage,
+};
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -15,8 +154,8 @@ const FACTORY_NAMES = [
   "createStudyGameStage",
 ] as const;
 
-describe("study-game barrel exports", () => {
-  it("exports all documented factories as functions", () => {
+describe("study-game factories", () => {
+  it("provides all documented factories as functions", () => {
     for (const name of FACTORY_NAMES) {
       expect(typeof (StudyGame as Record<string, unknown>)[name]).toBe("function");
     }
@@ -63,15 +202,7 @@ describe("study-game source hygiene", () => {
   const forbiddenObserver = ["Mutation", "Observer"].join("");
   const forbiddenGlobal = ["window.", "__"].join("");
 
-  const sourceFiles = [
-    "types.ts",
-    "sig.ts",
-    "fx.ts",
-    "form-stage.ts",
-    "hud.ts",
-    "stage.ts",
-    "index.ts",
-  ];
+  const sourceFiles = ["types.ts", "sig.ts", "fx.ts", "form-stage.ts", "hud.ts", "stage.ts"];
 
   it("contains none of the forbidden patterns in any of the 7 source modules", () => {
     for (const file of sourceFiles) {

@@ -4,46 +4,58 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   DEVICES,
-  LEARNING_EXPLORE_CONCEPTS,
-  LEARNING_PRACTICE_LABS,
   applyDevicePatchBatched,
-  buildInlineJournalKey,
-  buildLearningExplainPrompt,
-  buildLearningNextQuestionPrompt,
-  computeLibraryChapterRange,
-  computeTimingWave,
-  countEnglishWords,
   createDeviceState,
-  createLearningLibraryController,
-  createLearningPracticeDialog,
-  createLearningReminderController,
   deviceContext,
   deviceResult,
-  encodeLibraryBytesBase64,
-  evalLogicTree,
-  extractInlineRefsFromMessages,
-  extractLearningActivityItems,
-  fillSequenceTemplate,
-  formatExploreUnit,
-  formatInlineOptionText,
-  formatLearningAnswerLabel,
-  formatLibraryAuthorLabel,
-  formatLibraryBookTypeLabel,
-  formatMockExamCountdown,
-  formatReminderDayLabel,
-  isInternalLearningControlMessage,
-  isValidInlineRef,
-  looksLikeCodeSnippet,
-  mergeInlineState,
   normalizeDevice,
-  plotPracticeSamplesSvg,
-  resolveLearningItemPhase,
   saveDeviceState,
-  sortReminderExams,
   zenerResult,
   type DeviceLabState,
   type DeviceRecord,
-} from "./index.ts";
+} from "./devices-engine.ts";
+import {
+  LEARNING_EXPLORE_CONCEPTS,
+  computeTimingWave,
+  evalLogicTree,
+  fillSequenceTemplate,
+  formatExploreUnit,
+} from "./explore.ts";
+import {
+  buildInlineJournalKey,
+  extractInlineRefsFromMessages,
+  formatInlineOptionText,
+  isValidInlineRef,
+  looksLikeCodeSnippet,
+  mergeInlineState,
+} from "./inline.ts";
+import {
+  computeLibraryChapterRange,
+  createLearningLibraryController,
+  encodeLibraryBytesBase64,
+  formatLibraryAuthorLabel,
+  formatLibraryBookTypeLabel,
+} from "./library.ts";
+import {
+  LEARNING_PRACTICE_LABS,
+  countEnglishWords,
+  createLearningPracticeDialog,
+  formatMockExamCountdown,
+  plotPracticeSamplesSvg,
+} from "./practice.ts";
+import {
+  createLearningReminderController,
+  formatReminderDayLabel,
+  sortReminderExams,
+} from "./reminder.ts";
+import {
+  buildLearningExplainPrompt,
+  buildLearningNextQuestionPrompt,
+  extractLearningActivityItems,
+  formatLearningAnswerLabel,
+  isInternalLearningControlMessage,
+  resolveLearningItemPhase,
+} from "./stage.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const cssPath = path.resolve(here, "../../styles/learning-suite.css");

@@ -6,10 +6,32 @@ import {
   BUDDY_RIG_GRID_X,
   BUDDY_RIG_GRID_Y,
   BuddyRig,
-  COMPANION_MODES,
+  analyseBuddyImagePixels,
+  attachBuddyRig,
+  type BuddyRigHandle,
+  type BuddyRigPreparedImage,
+} from "./buddy-rig.ts";
+import {
   COMPANION_PREF_KEY,
   COMPANION_STATES,
   DEFAULT_COMPANION_PREFS,
+  buildClarifyMessage,
+  companionArtPath,
+  computeBuddyMenuLayout,
+  computeHomeLift,
+  createCompanionController,
+  demoClarifyResult,
+  formatZhCompanionError,
+  loadCompanionPrefs,
+  pickCompanionTerms,
+  renderQuoteSvgShape,
+  saveCompanionPrefs,
+  translateProcessNarration,
+  type CompanionStorage,
+} from "./companion-controller.ts";
+import { createStartupHomeController, type StartupHomeStorage } from "./startup-home-controller.ts";
+import {
+  COMPANION_MODES,
   FESTIVAL_WEIGHT,
   STARTUP_HOME_FESTIVAL_KEY,
   STARTUP_HOME_FESTIVAL_LINES,
@@ -17,33 +39,14 @@ import {
   STARTUP_HOME_ONCE_KEY,
   STARTUP_HOME_SKIP_SPLASH_KEY,
   agentForMode,
-  analyseBuddyImagePixels,
-  attachBuddyRig,
-  buildClarifyMessage,
-  companionArtPath,
-  computeBuddyMenuLayout,
-  computeHomeLift,
-  createCompanionController,
-  createStartupHomeController,
   decideStartupHomeLaunch,
-  demoClarifyResult,
   deriveRecentSessionTitle,
   formatRelativeWhen,
-  formatZhCompanionError,
   greeting,
   isBlankDraftSession,
   isStartupSendButton,
-  loadCompanionPrefs,
-  pickCompanionTerms,
-  renderQuoteSvgShape,
-  saveCompanionPrefs,
   timeBucket,
-  translateProcessNarration,
-  type BuddyRigHandle,
-  type BuddyRigPreparedImage,
-  type CompanionStorage,
-  type StartupHomeStorage,
-} from "./index.ts";
+} from "./startup-home-data.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const stylesDir = path.resolve(here, "../../styles");
@@ -1288,7 +1291,6 @@ describe("K6-20 CSS and module hygiene invariants", () => {
       "startup-home-controller.ts",
       "buddy-rig.ts",
       "companion-controller.ts",
-      "index.ts",
     ];
     for (const file of files) {
       const source = readFileSync(path.join(here, file), "utf8");

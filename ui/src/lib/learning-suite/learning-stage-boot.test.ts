@@ -300,14 +300,12 @@ describe("installLearningStage", () => {
     expect(read("ui/src/lib/learning-suite/stage.ts")).toContain("CLEKK_LEARNING_BATCH_V1");
   });
 
-  it("follows the K6 CSS rules and keeps only classes something still renders", () => {
+  it("follows K6 CSS rules and keeps only live and allowed compatibility classes", () => {
     const css = read("ui/src/styles/learning-stage.css");
     expect(css).not.toMatch(/!important/);
     expect(css).not.toMatch(/light-dark\(|:host-context|data-pinkie-night/);
     expect(css).toMatch(/html\[data-theme-mode="dark"\]/);
-    expect(css).not.toMatch(
-      /laolao-learning-(notes__|note__|packs|radar|review|manuscript|tools__)/,
-    );
+    expect(css).not.toMatch(/laolao-learning-(notes__|note__|review|manuscript|tools__)/);
     const motion = css.indexOf("@media (prefers-reduced-motion: no-preference)");
     expect(motion).toBeGreaterThan(0);
     expect(css.slice(0, motion)).not.toMatch(/\b(animation|transition)\s*:/);

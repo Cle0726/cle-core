@@ -1,3 +1,4 @@
+/* Native CSS yields while the corresponding Product stylesheet is present. */
 /* metre-contrast —— 系统打开「提高对比度」（prefers-contrast: more）时，Metre 的小字和线加深（夜间提亮）。
  * 真页面核实：Metre 日间弱化色 #77736B 在页面底 / 侧栏 / 悬停底上
  * 只有 4.37 / 4.10 / 4.03:1，侧栏历史时间、分组标题、输入区下那排 chip 的小字都用它，到不了 4.5。
@@ -9,20 +10,22 @@
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):is(
   [data-pinkie-night],
   [data-theme="dark"]
-) {
+):where(:not(:has(> head > link[rel~="stylesheet"][href*="laolao-metre-contrast.css"]))) {
   --sb-ink: var(--metre-text);
   --sb-ink-active: var(--metre-text);
 } /* 覆盖侧栏日间混色 */
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):is(
     [data-pinkie-night],
     [data-theme="dark"]
-  )
+  ):where(:not(:has(> head > link[rel~="stylesheet"][href*="laolao-metre-contrast.css"])))
   aside.sidebar
   :is(.pinkie-session-date, .pinkie-session-time, .laolao-group__label, .laolao-group__count) {
   opacity: 1;
 }
 @media (prefers-contrast: more) {
-  html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3) {
+  html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):where(
+    :not(:has(> head > link[rel~="stylesheet"][href*="laolao-metre-contrast.css"]))
+  ) {
     --metre-muted: #5e5a53;
     --metre-side-muted: var(
       --metre-muted
@@ -38,7 +41,7 @@ html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):is(
   html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):is(
     [data-pinkie-night],
     [data-theme="dark"]
-  ) {
+  ):where(:not(:has(> head > link[rel~="stylesheet"][href*="laolao-metre-contrast.css"]))) {
     --metre-muted: #ada9a0;
     --metre-line: #85827a;
     --metre-line-strong: #ada9a0;
@@ -48,12 +51,17 @@ html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):is(
       --metre-text
     ); /* 选中的会话标题：侧栏表面样式表 accent 45% + #3d3036，夜间 accent 下只有约 2.96:1（日间 8.5:1，不动） */
   }
-  html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3) .laolao-memory-layer {
+  html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):where(
+      :not(:has(> head > link[rel~="stylesheet"][href*="laolao-metre-contrast.css"]))
+    )
+    .laolao-memory-layer {
     background: rgba(27, 26, 24, 0.36);
   }
   /* 截图 + CI 核对：侧栏日期行「今天」（侧栏样式表 opacity .58）、历史时间（.56）、分组标题（.7）、计数（.45）
    * 自己带透明度，光换弱化色实际只到约 2.5（日）/ 3.3（夜）:1。高对比时这几处不透明；三个 id 级 :not() 压过侧栏会话管理器的高权重选择器，不用强制覆盖。 */
-  html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3)
+  html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):where(
+      :not(:has(> head > link[rel~="stylesheet"][href*="laolao-metre-contrast.css"]))
+    )
     aside.sidebar
     :is(.pinkie-session-date, .pinkie-session-time, .laolao-group__label, .laolao-group__count) {
     opacity: 1;

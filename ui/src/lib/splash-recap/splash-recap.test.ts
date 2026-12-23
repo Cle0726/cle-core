@@ -1,11 +1,11 @@
-// Control UI tests cover the splash-recap barrel's pure exports and factory
+// Control UI tests cover the splash-recap pure exports and controller
 // lifecycles, plus hygiene invariants for the module group and its CSS.
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve as resolvePath } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { applySplashModeHandoff, splitSplashTitleIntoLetters } from "./handoff-bootstrap.ts";
 import {
-  applySplashModeHandoff,
   bumpImmersionEnergy,
   createImmersionController,
   createImmersionEnergyState,
@@ -13,8 +13,7 @@ import {
   currentImmersionMode,
   decayImmersionEnergy,
   isImmersionOff,
-  splitSplashTitleIntoLetters,
-} from "./index.ts";
+} from "./immersion.ts";
 
 const moduleDir = dirname(fileURLToPath(import.meta.url));
 
@@ -39,14 +38,13 @@ function buildSplashDom(): void {
 
 // ---------------------------------------------------------------------------
 // Hygiene: no DOM mutation observer, no global window bag, anywhere in the
-// six non-test splash-recap modules.
+// five non-test splash-recap modules.
 // ---------------------------------------------------------------------------
 
 describe("splash-recap module hygiene", () => {
   const forbiddenDomObserver = ["Mutation", "Observer"].join("");
   const forbiddenGlobalWindowBag = ["window.", "__"].join("");
   const moduleFiles = [
-    "index.ts",
     "handoff-bootstrap.ts",
     "immersion.ts",
     "splash.ts",
