@@ -1,0 +1,218 @@
+/* 碧琪毛玻璃：和手机端同一套规格（圆角、玻璃、墨色按钮），最后加载。
+   五个模式各自的强调色保留；Metre 只改圆角和浮层，颜色仍由它自己的皮肤决定。
+   玻璃（backdrop-filter）只用在浮在内容上的东西：侧栏、输入框、菜单、弹窗；
+   长列表、消息气泡一律不用，流式输出时不掉帧。 */
+
+html:not(#_g1):not(#_g2) {
+  --radius-sm: 10px;
+  --radius-md: 14px;
+  --radius-lg: 22px;
+  --radius-xl: 28px;
+  --radius: 14px;
+  --laolao-radius-sm: 14px;
+  --laolao-radius-md: 20px;
+  --glass-blur: blur(24px) saturate(140%);
+  --glass-radius-sheet: 32px;
+  --glass-radius-card: 26px;
+  --glass-radius-cell: 18px;
+}
+
+html[data-theme-mode="light"]:not(#_g1):not(#_g2) {
+  --glass: rgba(255, 255, 255, 0.58);
+  --glass-strong: rgba(255, 255, 255, 0.86);
+  --glass-edge: rgba(255, 255, 255, 0.7);
+  --glass-cell: rgba(255, 255, 255, 0.72);
+  --glass-line: rgba(29, 24, 27, 0.08);
+  --glass-mine: rgba(249, 198, 217, 0.8);
+  --glass-ink: #1d181b;
+  --glass-ink-soft: #6a5c64;
+  --glass-on-ink: #ffffff;
+  --glass-shadow: 0 10px 32px rgba(92, 32, 60, 0.1);
+}
+
+html[data-theme-mode="dark"]:not(#_g1):not(#_g2),
+html[data-pinkie-night]:not(#_g1):not(#_g2) {
+  --glass: rgba(43, 35, 41, 0.62);
+  --glass-strong: rgba(43, 35, 41, 0.9);
+  --glass-edge: rgba(255, 255, 255, 0.12);
+  --glass-cell: rgba(255, 255, 255, 0.08);
+  --glass-line: rgba(255, 255, 255, 0.1);
+  --glass-mine: rgba(107, 47, 76, 0.8);
+  --glass-ink: #f6edf1;
+  --glass-ink-soft: #bba9b2;
+  --glass-on-ink: #1d181b;
+  --glass-shadow: 0 12px 36px rgba(0, 0, 0, 0.36);
+}
+
+/* ── 共用变量：墨色正文、白色内容格、细线 ─────────────────────── */
+html:where(:not([data-laolao-mode="metre"]))[data-theme-mode]:not(#_g1):not(#_g2),
+html:where(:not([data-laolao-mode="metre"]))[data-pinkie-night]:not(#_g1):not(#_g2) {
+  --text: var(--glass-ink) !important;
+  --text-strong: var(--glass-ink) !important;
+  --chat-text: var(--glass-ink) !important;
+  --card-foreground: var(--glass-ink) !important;
+  --popover-foreground: var(--glass-ink) !important;
+  --secondary-foreground: var(--glass-ink) !important;
+  --muted: var(--glass-ink-soft) !important;
+  --muted-strong: var(--glass-ink-soft) !important;
+  --muted-foreground: var(--glass-ink-soft) !important;
+  --card: var(--glass) !important;
+  --popover: var(--glass-strong) !important;
+  --bg-elevated: var(--glass-cell) !important;
+  --secondary: var(--glass-line) !important;
+  --bg-hover: var(--glass-line) !important;
+  --panel-hover: var(--glass-line) !important;
+  --border: var(--glass-line) !important;
+  --input: var(--glass-line) !important;
+}
+
+/* 唠嗑模式（默认）的强调色对齐手机端。 */
+html[data-laolao-mode="chat"][data-theme-mode="light"]:not(#_g1):not(#_g2) {
+  --accent: #cf3a7b !important;
+  --accent-hover: #b92f6c !important;
+  --primary: #cf3a7b !important;
+  --ring: #cf3a7b !important;
+}
+html[data-laolao-mode="chat"][data-pinkie-night]:not(#_g1):not(#_g2) {
+  --accent: #ff93c0 !important;
+  --accent-hover: #ffaed0 !important;
+  --primary: #ff93c0 !important;
+  --ring: #ff93c0 !important;
+  --primary-foreground: #4a0d2a !important;
+}
+
+/* ── 按钮：全圆；每屏的主按钮是墨色胶囊 ──────────────────────── */
+html:not(#_g1):not(#_g2) :is(.btn, .btn--icon, .btn--sm, .btn--xs) {
+  border-radius: 999px;
+}
+html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2) .btn:is(.primary, .btn--primary) {
+  background: var(--glass-ink);
+  border-color: transparent;
+  color: var(--glass-on-ink);
+  box-shadow: none;
+}
+html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2)
+  .btn:is(.primary, .btn--primary):hover:not(:disabled) {
+  background: color-mix(in srgb, var(--glass-ink) 86%, var(--accent));
+  box-shadow: var(--glass-shadow);
+}
+
+/* ── 侧栏：一整块浮着的毛玻璃 ─────────────────────────────────── */
+html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2) .shell-nav > openclaw-app-sidebar > aside.sidebar {
+  margin: 8px 0 8px 8px;
+  height: calc(100% - 16px);
+  /* 皮肤里这几项带 !important，这里也要带。 */
+  border: 1px solid var(--glass-edge) !important;
+  border-radius: var(--glass-radius-card) !important;
+  background: var(--glass) !important;
+  box-shadow: var(--glass-shadow);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+}
+
+/* 顶栏不再是一条实心带子，只留上面的控件。 */
+html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2) .shell > header.topbar {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+/* ── 输入框：浮在对话上的胶囊 ─────────────────────────────────── */
+html:not(#_g1):not(#_g2) .agent-chat__input {
+  border-radius: 28px;
+}
+html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2) .agent-chat__input::before {
+  border: 1px solid var(--glass-edge);
+  border-radius: 26px;
+  background: var(--glass-strong);
+  box-shadow: var(--glass-shadow);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+}
+html:not(#_g1):not(#_g2) .agent-chat__input::after {
+  border-radius: 26px;
+}
+
+/* ── 对话气泡：对方是白色内容格，自己是浅粉（和手机端一致）───────
+   super-pinkie 还在注入的旧分隔线样式 laolao-divider.css 用了三个 id 加 !important，
+   这里用四个盖过去；那个文件下线后 !important 可以一起去掉。 */
+html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3):not(#_g4)
+  .chat-group.assistant:not(.chat-group--forwarded)
+  .chat-group-messages
+  > .chat-bubble:not(.chat-bubble--tool-shell):not(.chat-reading-indicator):not(
+    .chat-bubble--workspace-conflict
+  ) {
+  padding: 14px 18px !important;
+  border: 1px solid var(--glass-edge) !important;
+  border-radius: 22px !important;
+  background: var(--glass-cell) !important;
+  box-shadow: none !important;
+}
+html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3):not(#_g4)
+  .chat-group.user
+  .chat-bubble:not(.chat-bubble--tool-shell) {
+  padding: 10px 16px !important;
+  border: 0 !important;
+  border-radius: 22px !important;
+  background: var(--glass-mine) !important;
+  box-shadow: none !important;
+}
+html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3):not(#_g4)
+  .chat-group
+  :is(.chat-bubble, .chat-group-content)
+  .chat-text
+  :is(p, li, span, strong, em, blockquote, h1, h2, h3, h4, td, th),
+html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3):not(#_g4)
+  .chat-group
+  :is(.chat-bubble, .chat-group-content)
+  .chat-text {
+  color: var(--glass-ink) !important;
+  text-shadow: none !important;
+}
+html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3):not(#_g4) .chat-thread {
+  background: none !important;
+}
+html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3):not(#_g4)
+  .chat-thread-inner
+  > .chat-group.user {
+  margin-top: 16px !important;
+  padding-top: 0 !important;
+}
+html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3):not(#_g4)
+  .chat-thread-inner
+  > .chat-group.user:is(::before, ::after) {
+  display: none !important;
+}
+
+/* Metre 保留自己的纸面配色，只把圆角对齐。 */
+html[data-laolao-mode="metre"]:not(#_g1):not(#_g2):not(#_g3):not(#_g4) .agent-chat__input {
+  border-radius: 24px !important;
+}
+html[data-laolao-mode="metre"]:not(#_g1):not(#_g2):not(#_g3):not(#_g4)
+  .agent-chat__composer-combobox {
+  border-radius: 24px 24px 0 0 !important;
+}
+html[data-laolao-mode="metre"]:not(#_g1):not(#_g2):not(#_g3):not(#_g4)
+  :is(.sidebar-new-session, .sidebar-nav__item, .sidebar-recent-session) {
+  border-radius: 12px !important;
+}
+
+/* ── 卡片和弹层 ───────────────────────────────────────────────── */
+html:not(#_g1):not(#_g2) .card:not(.chat) {
+  border-radius: var(--glass-radius-card);
+}
+html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2) .card:not(.chat) {
+  border: 1px solid var(--glass-edge);
+  box-shadow: none;
+}
+html:not(#_g1):not(#_g2)
+  :is(.laolao-mode-menu, .agent-chat__attach-menu-popover, .agent-chat__talk-select-menu, .chat-settings-popover) {
+  border-radius: 22px;
+  border: 1px solid var(--glass-edge);
+  background: var(--glass-strong);
+  box-shadow: var(--glass-shadow);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+}
