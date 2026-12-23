@@ -333,3 +333,84 @@ describe("queue-steer native wiring", () => {
     expect(heard).toHaveBeenCalledWith("b");
   });
 });
+
+describe("queue-steer scope and diagnostics", () => {
+  it("reports legacy ownership and never calls the recovery/actions seam while it owns the page", () => {
+    const prune = vi.fn(async () => ["q1"]);
+    const run = makeRunningPane({ queue: [{ id: "q1", text: "pending", sendAttempts: 0 }] });
+    const native = createNativeQueueSteer(run.pane, {
+      scope: { __laolaoQueueSteer: {}, __laolaoQueueRecovery: { pruneDelivered: prune } },
+    });
+    expect(native.diagnostics()).toEqual({ ownership: "legacy", pendingInterrupts: 0 });
+    native.tick();
+    expect(native.steer("q1")).toBe(false);
+    expect(prune).not.toHaveBeenCalled();
+    expect(run.abort).not.toHaveBeenCalled();
+    native.dispose();
+    expect(native.diagnostics().ownership).toBe("disposed");
+  });
+
+  it("does not claim a new session's card after an asynchronous composer submission", async () => {
+    const run = makeRunningPane();
+    const native = createNativeQueueSteer(run.pane, { scope: {} });
+    await native.interceptSend(async () => {
+      run.state.sessionKey = "agent:project:other";
+      run.state.chatQueue = [{ id: "q1", text: "new session", sendAttempts: 0 }];
+    });
+    expect(run.abort).not.toHaveBeenCalled();
+    expect(run.retry).not.toHaveBeenCalled();
+  });
+
+  it("releases the old scope without hiding or retrying a reused ID after record replacement", async () => {
+    vi.useFakeTimers();
+    const toast = vi.fn();
+    const run = makeRunningPane({
+      queue: [{ id: "q1", text: "old record", sendAttempts: 0 }],
+    });
+    run.state.currentSessionId = "record-a";
+    const native = createNativeQueueSteer(run.pane, { scope: { __laolaoToast: toast } });
+    expect(native.steer("q1")).toBe(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(native.diagnostics().pendingInterrupts).toBe(1);
+    expect(native.view()?.hiddenQueueIds).toEqual(["q1"]);
+
+    run.state.currentSessionId = "record-b";
+    run.state.chatQueue = [{ id: "q1", text: "new record", sendAttempts: 0 }];
+    expect(native.view()?.hiddenQueueIds).toEqual([]);
+    expect(native.diagnostics().pendingInterrupts).toBe(0);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(run.retry).not.toHaveBeenCalled();
+    expect(toast).not.toHaveBeenCalled();
+  });
+
+  it("never hides or sends a replacement row that reuses an ID in the same session", async () => {
+    vi.useFakeTimers();
+    const notify = vi.fn();
+    const run = makeRunningPane({ queue: [{ id: "q1", text: "original", sendAttempts: 0 }] });
+    const native = createNativeQueueSteer(run.pane, { scope: { __laolaoToast: notify } });
+    expect(native.steer("q1")).toBe(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(native.view()?.hiddenQueueIds).toEqual(["q1"]);
+    run.state.chatQueue = [{ id: "q1", text: "replacement", sendAttempts: 0 }];
+    expect(native.view()?.hiddenQueueIds).toEqual([]);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(run.retry).not.toHaveBeenCalled();
+    expect(notify).not.toHaveBeenCalled();
+    expect(native.diagnostics().pendingInterrupts).toBe(0);
+  });
+
+  it.each(["submitting", "unconfirmed", "held", "delivery-unknown"])(
+    "never aborts or resends a card with %s delivery status",
+    async (sendState) => {
+      const run = makeRunningPane({
+        queue: [{ id: "q1", text: "pending", sendAttempts: 1, sendState }],
+      });
+      const native = createNativeQueueSteer(run.pane, { scope: {} });
+      expect(native.steer("q1")).toBe(true);
+      await Promise.resolve();
+      expect(native.diagnostics().pendingInterrupts).toBe(0);
+      expect(run.abort).not.toHaveBeenCalled();
+      expect(run.retry).not.toHaveBeenCalled();
+    },
+  );
+});

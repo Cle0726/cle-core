@@ -48,6 +48,8 @@ const CHAT_CONTENT =
 // the sidebar's /settings/general must reach the native router.
 const APP_ROUTE =
   /^\/(?:settings|chat|overview|agents|cron|skills|sessions|logs|config|channels|nodes|plugins|usage)(?:[/?#]|$)/i;
+const LEGACY_SCRIPT = 'script[src*="laolao-material-preview.js"]';
+const DISABLED_LEGACY_TYPE = "application/x-pinkie-legacy";
 const DELIVERY_PATH_ATTR = "data-laolao-material-path";
 const DELIVERY_CARD = `.laolao-delivery-card[${DELIVERY_PATH_ATTR}]`;
 const DELIVERY_GLYPHS: Record<string, string> = {
@@ -115,14 +117,20 @@ export function installMaterialPreview(
   } else {
     return null;
   }
-  if (ns["materialPreview"]) {
+  const legacyScript = Array.from(doc.querySelectorAll<HTMLScriptElement>(LEGACY_SCRIPT)).some(
+    (script) => script.type.trim().toLowerCase() !== DISABLED_LEGACY_TYPE,
+  );
+  if (ns["materialPreview"] || legacyScript) {
     return null;
   }
 
   const panel = createMaterialPreviewPanel({ win, doc });
   const controller = new AbortController();
   const { signal } = controller;
-  const deliveryCards = new WeakMap<Element, string>();
+  const deliveryCards = new WeakMap<
+    Element,
+    { target: MaterialTarget; native: boolean; pathAttribute: string }
+  >();
   const viewportWatchers = new Set<IntersectionObserver>();
   let disposed = false;
   let cardsTimer: number | null = null;
@@ -273,19 +281,41 @@ export function installMaterialPreview(
           return;
         }
       }
+      if (
+        origin.closest(
+          ".laolao-delivery-card, .pinkie-file-cards, .laolao-material-preview, .pinkie-art-viewer",
+        )
+      ) {
+        return;
+      }
       const target = targetFromPath(pathFromChatClick(event, origin));
       if (!target) {
         return;
       }
       event.preventDefault();
       event.stopImmediatePropagation();
-      panel.checkAndShowActionMenu(target, origin, rail ?? doc.querySelector(RAIL));
+      const previewRail = rail ?? doc.querySelector(RAIL);
+      if (
+        origin.closest("a[href]") &&
+        method(ns["outputPreview"], "isDocument")?.(target.path) === true
+      ) {
+        void panel.runFileAction(target, "preview", previewRail);
+      } else {
+        panel.checkAndShowActionMenu(target, origin, previewRail);
+      }
     },
     { capture: true, signal },
   );
 
-  const alive = (card: Element, target: MaterialTarget): boolean =>
-    !disposed && card.isConnected && deliveryCards.get(card) === target.path;
+  const alive = (card: Element, target: MaterialTarget): boolean => {
+    const current = deliveryCards.get(card);
+    return (
+      !disposed &&
+      card.isConnected &&
+      current?.target === target &&
+      card.getAttribute(DELIVERY_PATH_ATTR) === current.pathAttribute
+    );
+  };
 
   /* 图片、视频直接在聊天里显示：图片默认大图，点一下全屏看；视频显示封面，点一下就在原地播放。
      地址每次现取（Mac 的 clekk-material 地址 15 分钟后失效，失效了就重取一次；Windows 是 data: 地址）。 */
@@ -327,18 +357,20 @@ export function installMaterialPreview(
       image.decoding = "async";
       let retried = false;
       const load = (): Promise<void> =>
-        mediaSource(target).then(
-          (source) => {
-            if (alive(card, target)) {
-              image.src = source;
-            }
-          },
-          () => {
-            if (alive(card, target)) {
-              stage.classList.add("is-failed");
-            }
-          },
-        );
+        !alive(card, target)
+          ? Promise.resolve()
+          : mediaSource(target).then(
+              (source) => {
+                if (alive(card, target)) {
+                  image.src = source;
+                }
+              },
+              () => {
+                if (alive(card, target)) {
+                  stage.classList.add("is-failed");
+                }
+              },
+            );
       image.addEventListener("load", () => stage.classList.add("is-ready"), { signal });
       image.addEventListener(
         "error",
@@ -358,7 +390,7 @@ export function installMaterialPreview(
           event.preventDefault();
           event.stopPropagation();
           const source = image.currentSrc || image.src;
-          if (source) {
+          if (source && alive(card, target)) {
             openImageLarge(source, target.name);
           }
         },
@@ -410,7 +442,7 @@ export function installMaterialPreview(
     const start = (event: Event): void => {
       event.preventDefault();
       event.stopPropagation();
-      if (stage.classList.contains("is-loading")) {
+      if (!alive(card, target) || stage.classList.contains("is-loading")) {
         return;
       }
       stage.classList.add("is-loading");
@@ -463,11 +495,19 @@ export function installMaterialPreview(
   };
 
   const decorateDeliveryCard = (card: Element): void => {
-    const target = targetFromPath(card.getAttribute(DELIVERY_PATH_ATTR));
-    if (!target || deliveryCards.get(card) === target.path) {
+    const pathAttribute = card.getAttribute(DELIVERY_PATH_ATTR);
+    const target = targetFromPath(pathAttribute);
+    const native = panel.nativeBridgeAvailable();
+    const previous = deliveryCards.get(card);
+    if (
+      !target ||
+      pathAttribute === null ||
+      (previous?.pathAttribute === pathAttribute && previous.native === native)
+    ) {
       return;
     }
-    deliveryCards.set(card, target.path);
+    deliveryCards.set(card, { target, native, pathAttribute });
+    card.classList.remove("is-unavailable", "is-media", "is-image", "is-video");
     // The bundle supplies an empty host; Lit keeps ownership of the surrounding
     // interpolation. Only this host's children belong to the injection.
     card.replaceChildren();
@@ -488,6 +528,35 @@ export function installMaterialPreview(
     name.className = "laolao-delivery-card__name";
     name.textContent = target.name;
     name.title = target.name;
+    if (native && target.kind !== "external") {
+      const open = (): void => {
+        if (alive(card, target)) {
+          void panel.runFileAction(target, "preview", doc.querySelector(RAIL));
+        }
+      };
+      const bindOutputTitle = method(ns["outputPreview"], "bindTitle");
+      if (bindOutputTitle) {
+        bindOutputTitle(name, target, open);
+      } else {
+        name.tabIndex = 0;
+        name.setAttribute("role", "button");
+        name.addEventListener("click", open, { signal });
+        name.addEventListener(
+          "keydown",
+          (event) => {
+            if (
+              (event.key === "Enter" || event.key === " ") &&
+              !event.repeat &&
+              !event.isComposing
+            ) {
+              event.preventDefault();
+              open();
+            }
+          },
+          { signal },
+        );
+      }
+    }
     const meta = doc.createElement("span");
     meta.className = "laolao-delivery-card__meta";
     meta.textContent = typeText;
@@ -495,8 +564,7 @@ export function installMaterialPreview(
     const actions = doc.createElement("div");
     actions.className = "laolao-delivery-card__actions";
     const buttons: Element[] = [];
-    const inline =
-      (target.kind === "image" || target.kind === "video") && panel.nativeBridgeAvailable();
+    const inline = (target.kind === "image" || target.kind === "video") && native;
     const allEntries: Array<[string, DeliveryAction]> = [
       ["预览", "preview"],
       ["保存到下载", "save"],
@@ -514,7 +582,9 @@ export function installMaterialPreview(
         (event) => {
           event.preventDefault();
           event.stopPropagation();
-          panel.runFileAction(target, action, doc.querySelector(RAIL));
+          if (alive(card, target)) {
+            void panel.runFileAction(target, action, doc.querySelector(RAIL));
+          }
         },
         { signal },
       );
@@ -537,7 +607,7 @@ export function installMaterialPreview(
       card.append(visual, info, actions);
     }
     card.dispatchEvent(new CustomEvent("laolao-delivery-ready"));
-    if (!panel.nativeBridgeAvailable()) {
+    if (!native) {
       meta.textContent = `${typeText} · 请在碧琪中打开`;
       return;
     }
@@ -619,6 +689,9 @@ export function installMaterialPreview(
     }
     cardsTimer = win.setTimeout(decorateDeliveries, 60);
   };
+
+  win.addEventListener("pinkie-native-bridge-ready", scheduleDeliveries, { signal });
+  win.addEventListener("pywebviewready", scheduleDeliveries, { signal });
 
   const initialize = (): void => {
     if (disposed) {

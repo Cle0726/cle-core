@@ -116,8 +116,7 @@ export function createModeSwitcherDock(options: {
 
   // A dock is a clean second workspace, not a copy of a cached recent chat.
   const openWorkspaceDock = async (mode: ModeEntry): Promise<void> => {
-    const bridge = getDockBridge(win);
-    if (!bridge || isDockedWorkspace(win, doc)) {
+    if (disposed || !hasWorkspaceDock(win) || isDockedWorkspace(win, doc)) {
       return;
     }
     if (!(await ensureModeUnlocked(mode)) || disposed) {
@@ -125,6 +124,10 @@ export function createModeSwitcherDock(options: {
     }
     closeMenu();
     const sessionKey = (await resolveTargetSession(win, mode)) ?? mode.sessionKey;
+    const bridge = getDockBridge(win);
+    if (disposed || !bridge || isDockedWorkspace(win, doc)) {
+      return;
+    }
     const url = new URL(win.location.href);
     url.searchParams.set("laolao-dock", "1");
     url.searchParams.set("session", sessionKey);
@@ -135,7 +138,7 @@ export function createModeSwitcherDock(options: {
   // branch is source-agnostic, and the docked half hosts the exit button.
   const closeWorkspaceDock = (): void => {
     const bridge = getDockBridge(win);
-    if (!bridge) {
+    if (disposed || !bridge) {
       return;
     }
     closeMenu();

@@ -172,6 +172,62 @@ describe("Windows updater flow (pywebview api)", () => {
     expect($(".pinkie-upd__steps li.failed span").textContent).toBe("安装");
   });
 
+  it.each(["v3.0.0.0", "2.9.9", "not-a-release"])(
+    "rejects stale or invalid offers for a known installed version (%s)",
+    async (version) => {
+      const { api, calls } = windowsApi();
+      boot = installUpdateDialog({ document, localStorage: memoryStorage(), pywebview: { api } });
+      const stale = { available: true, ready: true, version, currentVersion: "3.0" };
+      boot?.bridge.open(stale);
+      expect(calls[0]?.method).toBe("check");
+      calls[0].settle.resolve(stale);
+      await flush();
+      expect(dialog()?.dataset.stage).toBe("current");
+      expect(calls.map(({ method }) => method)).toEqual(["check"]);
+    },
+  );
+
+  it.each([
+    ["Windows", { summary: "碧琪的新安装版", details: ["更新后会自动打开"] }],
+    ["portable", { notes: "碧琪的新便携版\n设置会自动保留" }],
+  ])(
+    "renders the verified %s offer and its release notes without another download",
+    async (platform, notes) => {
+      const { api, calls } = windowsApi();
+      boot = installUpdateDialog({ document, localStorage: memoryStorage(), pywebview: { api } });
+      boot?.bridge.open();
+      calls[0].settle.resolve({
+        available: true,
+        ready: true,
+        version: "3.1.0",
+        currentVersion: "v3.0.0.0",
+        ...notes,
+      });
+      await flush();
+      expect(dialog()?.dataset.stage).toBe("ready");
+      expect(text(".pinkie-upd__summary > span")).toBe(
+        platform === "Windows" ? "碧琪的新安装版" : "碧琪的新便携版",
+      );
+      expect(text(".pinkie-upd__notes li span")).toBe(
+        platform === "Windows" ? "更新后会自动打开" : "设置会自动保留",
+      );
+      expect(calls.map(({ method }) => method)).toEqual(["check"]);
+    },
+  );
+
+  it("clears a ready offer when the native bridge now reports that version installed", async () => {
+    const { api, calls } = windowsApi();
+    boot = installUpdateDialog({ document, localStorage: memoryStorage(), pywebview: { api } });
+    const offer = { available: true, ready: true, version: "3.1", currentVersion: "3.0" };
+    boot?.bridge.open(offer);
+    expect(dialog()?.dataset.stage).toBe("ready");
+    boot?.bridge.open({ ...offer, currentVersion: "3.1.0" });
+    expect(dialog()?.dataset.stage).toBe("check");
+    calls[0].settle.resolve({ available: false, currentVersion: "3.1.0" });
+    await flush();
+    expect(dialog()?.dataset.stage).toBe("current");
+  });
+
   it("ignores progress when no request is running", () => {
     const { api } = windowsApi();
     const target: UpdateDialogTarget = {
@@ -411,6 +467,45 @@ describe("macOS updater flow (laolaoUpdate message handler)", () => {
     result(messages[0].request, { available: false });
     await flush();
     expect(dialog()?.dataset.stage).toBe("available");
+  });
+
+  it("renders unknown-size progress and final macOS notes without using stale events", async () => {
+    const messages: { action: string; request: number }[] = [];
+    const target: UpdateDialogTarget = {
+      document,
+      localStorage: memoryStorage(),
+      __pinkieMacUpdaterV2: true,
+      webkit: {
+        messageHandlers: { laolaoUpdate: { postMessage: (m) => void messages.push(m as never) } },
+      },
+    };
+    boot = installUpdateDialog(target);
+    const respond = target[RESULT_KEY] as (id: number, value: unknown) => void;
+    const progress = target[PROGRESS_KEY] as (value: unknown) => void;
+    boot?.bridge.open();
+    progress({ stage: "download", downloaded: 31, total: null });
+    expect(dialog()?.dataset.stage).toBe("check");
+    respond(messages[0].request, { available: true, version: "3.0.0", summary: "旧的检查说明" });
+    await flush();
+    $(".pinkie-upd__primary").click();
+    expect(messages[1].action).toBe("prepare");
+    progress({ stage: "download", downloaded: 3145728, total: null, etaSeconds: 4 });
+    expect(text(".pinkie-upd__measure strong")).toBe("已下载 3.0 MB");
+    expect($(".pinkie-upd__track").getAttribute("aria-valuenow")).toBeNull();
+    expect(text(".pinkie-upd__detail span:last-child")).toBe("暂时拿不到文件总大小");
+    progress({ stage: "verify" });
+    progress({ stage: "download", downloaded: 4194304, total: null });
+    expect(dialog()?.dataset.stage).toBe("verify");
+    progress({
+      stage: "metadata",
+      version: "3.1.0",
+      notes: "碧琪的 macOS 新变化\n安装完成后自动回来",
+    });
+    respond(messages[1].request, { ready: true, version: "3.1.0" });
+    await flush();
+    expect(dialog()?.dataset.stage).toBe("ready");
+    expect(text(".pinkie-upd__summary > span")).toBe("碧琪的 macOS 新变化");
+    expect(text(".pinkie-upd__notes li span")).toBe("安装完成后自动回来");
   });
 
   it("times a request out into the error stage", async () => {

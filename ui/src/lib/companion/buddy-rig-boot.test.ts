@@ -103,6 +103,32 @@ describe("K6-20 buddy-rig boot (laolao-buddy-rig.js)", () => {
     expect(Object.isFrozen(api)).toBe(true);
   });
 
+  it("leaves an active legacy script in charge, but accepts disabled placeholders", () => {
+    const script = document.createElement("script");
+    script.src = "/laolao-buddy-rig.js";
+    script.defer = true;
+    document.head.append(script);
+    try {
+      expect(install()).toBeNull();
+      script.type = "application/x-pinkie-legacy";
+      expect(install()).not.toBeNull();
+    } finally {
+      script.remove();
+    }
+  });
+
+  it("releases owned WebGL rigs and stops stale API handles on dispose", () => {
+    const { gl, loseContext } = createProxyGl();
+    const installed = install(gl)!;
+    const node = figure();
+    const rig = installed.api.attach(node);
+    expect(rig?.canvas.isConnected).toBe(true);
+    installed.dispose();
+    expect(rig?.canvas.isConnected).toBe(false);
+    expect(loseContext).toHaveBeenCalledTimes(1);
+    expect(installed.api.attach(node)).toBeNull();
+  });
+
   it("prepare resolves legacy-shaped data (W / H aliases) and analyses each picture once", async () => {
     const api = install()!.api;
     const first = await api.prepare("/buddy/rest.png");

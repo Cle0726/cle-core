@@ -103,6 +103,29 @@ describe("K6-20 companion boot (laolao-companion.js)", () => {
     expect(host[COMPANION_KEY]).toBe(legacy);
   });
 
+  it("yields to a pending classic script but mounts for a disabled placeholder", () => {
+    const script = document.createElement("script");
+    script.src = "/laolao-companion.js?v=1";
+    script.defer = true;
+    document.head.append(script);
+    try {
+      expect(install()).toBeNull();
+      script.type = "application/x-pinkie-legacy";
+      expect(install()).not.toBeNull();
+    } finally {
+      script.remove();
+    }
+  });
+
+  it("stops retaining the quiet hook when its native registration can be removed", () => {
+    const unregister = vi.fn();
+    host["__pinkieQuiet"] = { register: vi.fn(), unregister };
+    const installed = install()!;
+    installed.dispose();
+    installed.dispose();
+    expect(unregister).toHaveBeenCalledExactlyOnceWith("companion");
+  });
+
   it("prefs is a live view: power-settings' in-place write reaches the controller", () => {
     const installed = install()!;
     const prefs = installed.api.prefs;
@@ -170,6 +193,24 @@ describe("K6-20 companion boot (laolao-companion.js)", () => {
     expect(attach).toHaveBeenCalledTimes(1);
     expect(attach.mock.calls[0][0]).toBe(document.querySelector(".pinkie-buddy__figure"));
     expect(installed.api.rig).toBe(rig);
+  });
+
+  it("attaches after the rig bridge arrives past the first eligible mount", () => {
+    composerShell();
+    const installed = install()!;
+    installed.controller.mount();
+    perf = 2000;
+    installed.controller.mount();
+    const attach = vi.fn(() => ({
+      destroy: vi.fn(),
+      setMood: vi.fn(),
+      setImage: vi.fn(async () => true),
+    }));
+    host["__pinkieBuddyRig"] = { attach };
+
+    installed.controller.mount();
+    expect(attach).toHaveBeenCalledTimes(1);
+    expect(installed.api.rig).not.toBeNull();
   });
 
   it("reads __laolaoSidebar.gwRequest at call time", async () => {

@@ -91,3 +91,52 @@ it.each([
     frame.remove();
   }
 });
+
+it.each([
+  ["project", 320, 245],
+  ["metre", 390, 260],
+] as const)("keeps %s clear confirmation reachable at %d×%d", async (mode, width, height) => {
+  const frame = document.createElement("iframe");
+  frame.style.cssText = `display:block;width:${width}px;height:${height}px;border:0`;
+  document.body.append(frame);
+  const drawer = new MemoryDrawer();
+  try {
+    const doc = frame.contentDocument!;
+    doc.documentElement.dataset.laolaoMode = mode;
+    const style = doc.createElement("style");
+    style.textContent = [baseCss, memoryCss].join("\n");
+    doc.head.append(style);
+    drawer.mode = mode;
+    drawer.request = async (method) => {
+      if (method !== "pinkie.memory.list") {
+        throw new Error("Only synthetic list reads are expected");
+      }
+      return { records: [{ id: "m1", text: "Fixture" }] };
+    };
+    doc.body.append(drawer);
+    await expect.poll(() => Boolean(drawer.querySelector(".laolao-memory-card"))).toBe(true);
+    drawer.querySelector<HTMLButtonElement>(".laolao-memory-card button")!.click();
+    await drawer.updateComplete;
+    const editor = drawer.querySelector<HTMLElement>(".laolao-memory-editor")!;
+    expect(editor.clientHeight).toBeGreaterThan(0);
+    expect(editor.clientHeight).toBeLessThanOrEqual(Math.ceil(height * 0.42));
+    const trigger = drawer.querySelector<HTMLButtonElement>(".laolao-memory-clear")!;
+    expectHit(trigger);
+    trigger.focus();
+    trigger.click();
+    await drawer.updateComplete;
+    const controls = drawer.querySelectorAll<HTMLButtonElement>(".laolao-memory-confirm button");
+    expect(doc.activeElement).toBe(controls[0]);
+    for (const control of controls) {
+      expectHit(control);
+    }
+    controls[0].click();
+    await drawer.updateComplete;
+    expect(doc.activeElement).toBe(trigger);
+    expectHit(trigger);
+    expect(editor.hidden).toBe(false);
+  } finally {
+    drawer.remove();
+    frame.remove();
+  }
+});

@@ -26,6 +26,8 @@ export type UpdateRoute = "mirror" | "official";
 
 export type UpdateInfo = {
   available?: boolean;
+  ready?: boolean;
+  currentVersion?: string;
   version?: string;
   notes?: string;
   summary?: string;

@@ -230,7 +230,8 @@ export interface CompanionControllerOptions {
   readonly immersion?: CompanionImmersionProvider | null;
   readonly power?: { open(): void } | null;
   readonly askLibrarySelection?: ((context: CompanionSelectionContext) => Promise<void>) | null;
-  readonly rigFactory?: ((figure: HTMLButtonElement) => BuddyRigHandle | null) | null;
+  // undefined: the cross-platform bridge has not arrived; null: it declined.
+  readonly rigFactory?: ((figure: HTMLButtonElement) => BuddyRigHandle | null | undefined) | null;
   readonly rigWarmer?: ((srcs: readonly string[]) => void) | null;
   readonly isReducedMotion?: () => boolean;
   readonly preview?: boolean;
@@ -951,6 +952,7 @@ export function createCompanionController(
   let liftRaf = 0;
   let rigResumeTimer: ReturnType<typeof win.setTimeout> | null = null;
   let ambientTransitionTimer: ReturnType<typeof win.setTimeout> | null = null;
+  let ambientTransitionPending = false;
   let menuPositionFrame = 0;
   let wasRunning = false;
   let happyUntil = 0;
@@ -1378,9 +1380,12 @@ export function createCompanionController(
     if (!pageSettled()) {
       return;
     }
-    rigTried = true;
     if (options.rigFactory) {
-      rig = options.rigFactory(figure);
+      const handle = options.rigFactory(figure);
+      if (handle === undefined) {
+        return;
+      }
+      rig = handle;
     } else {
       const cache = ensureRigCache();
       rig = attachBuddyRig(figure, {
@@ -1394,6 +1399,7 @@ export function createCompanionController(
         prepareImage: (src) => cache.prepare(src),
       });
     }
+    rigTried = true;
     if (!rig) {
       return;
     }
@@ -1908,6 +1914,7 @@ export function createCompanionController(
       const card = doc.querySelector(".card.chat");
       const want = Boolean(
         !suspended &&
+        !ambientTransitionPending &&
         prefs.ambient &&
         !isReducedMotion() &&
         !doc.hidden &&
@@ -3624,6 +3631,7 @@ export function createCompanionController(
     );
 
     addListener(root, "pointerleave", () => {
+      lookAt = null;
       rig?.look(null);
     });
 
@@ -3661,11 +3669,16 @@ export function createCompanionController(
     );
 
     addListener(win, "laolao:mode-transition-start", () => {
+      ambientTransitionPending = true;
+      clearTrackedTimeout(ambientTransitionTimer);
+      ambientTransitionTimer = null;
       rig?.pause(true);
       clearTrackedTimeout(rigResumeTimer);
       rigResumeTimer = trackTimeout(() => {
         rigResumeTimer = null;
+        ambientTransitionPending = false;
         rig?.pause(false);
+        ambient.sync();
       }, 15_000);
       ambient.hide();
     });
@@ -3677,6 +3690,7 @@ export function createCompanionController(
       clearTrackedTimeout(ambientTransitionTimer);
       ambientTransitionTimer = trackTimeout(() => {
         ambientTransitionTimer = null;
+        ambientTransitionPending = false;
         ambient.sync();
       }, 300);
     });
@@ -3845,7 +3859,10 @@ export function createCompanionController(
     id: "ask",
     order: 2,
     when: ({ text, library, desk }) =>
-      rawMode() !== "metre" && !desk && (library ? text.length <= 20_000 : text.length <= 60),
+      !destroyed &&
+      rawMode() !== "metre" &&
+      !desk &&
+      (library ? text.length <= 20_000 : text.length <= 60),
     create: () => {
       const askChip = createEl("button", "pinkie-buddy-ask");
       const ico = createEl("span", "pinkie-buddy__ico");
@@ -3854,6 +3871,9 @@ export function createCompanionController(
       return askChip;
     },
     run: (selected) => {
+      if (destroyed) {
+        return;
+      }
       if (selected.library && options.askLibrarySelection) {
         void options.askLibrarySelection(selected).catch((error: unknown) => {
           say(formatZhCompanionError(error, "碧琪这次没连上，请稍后再试", warnLog));

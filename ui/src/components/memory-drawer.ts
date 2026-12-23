@@ -53,6 +53,7 @@ export class MemoryDrawer extends LitElement {
   @state() private draft: EditorDraft = EMPTY_DRAFT;
   @state() private armedId: string | null = null;
   @state() private clearConfirm = false;
+  @state() private clearing = false;
 
   private revoked = false;
   private editing: MemoryRecord | null = null;
@@ -138,6 +139,7 @@ export class MemoryDrawer extends LitElement {
     if (!this.ensureCurrentScope()) {
       return;
     }
+    clearTimeout(this.searchTimer);
     const seq = ++this.loadSeq;
     const query = this.query;
     this.emptyMessage = null;
@@ -169,7 +171,14 @@ export class MemoryDrawer extends LitElement {
   }
 
   private onSearch(event: Event) {
-    this.query = (event.target as HTMLInputElement).value;
+    const query = (event.target as HTMLInputElement).value;
+    if (query === this.query) {
+      return;
+    }
+    this.query = query;
+    // Reject an in-flight response at the keystroke, not when the debounce expires.
+    this.loadSeq += 1;
+    this.emptyMessage = null;
     clearTimeout(this.searchTimer);
     this.searchTimer = setTimeout(() => void this.load(), MEMORY_SEARCH_DEBOUNCE_MS);
   }
@@ -256,10 +265,34 @@ export class MemoryDrawer extends LitElement {
     }
   }
 
+  private setClearConfirm(open: boolean) {
+    const doc = this.ownerDocument;
+    const active = doc.activeElement;
+    const restoreFocus =
+      active !== null &&
+      this.contains(active) &&
+      (open ? active.matches(".laolao-memory-clear") : active.closest(".laolao-memory-confirm"));
+    this.clearConfirm = open;
+    if (restoreFocus) {
+      void this.updateComplete.then(() => {
+        if (
+          this.clearConfirm === open &&
+          this.ensureCurrentScope() &&
+          (doc.activeElement === active || doc.activeElement === doc.body)
+        ) {
+          this.querySelector<HTMLButtonElement>(
+            open ? ".laolao-memory-confirm__cancel" : ".laolao-memory-clear",
+          )?.focus();
+        }
+      });
+    }
+  }
+
   private async clearAll() {
-    if (!this.ensureCurrentScope()) {
+    if (!this.clearConfirm || this.clearing || !this.ensureCurrentScope()) {
       return;
     }
+    this.clearing = true;
     try {
       const result = (await this.call(
         "pinkie.memory.clear",
@@ -269,13 +302,15 @@ export class MemoryDrawer extends LitElement {
       if (!this.ensureCurrentScope()) {
         return;
       }
-      this.clearConfirm = false;
+      this.setClearConfirm(false);
       this.setStatus(`已清空 ${result?.deleted || 0} 条，仅限当前范围`);
       await this.load();
     } catch (error) {
       if (this.ensureCurrentScope()) {
         this.setStatus(errorMessage(error) || "清空失败", true);
       }
+    } finally {
+      this.clearing = false;
     }
   }
 
@@ -423,25 +458,30 @@ export class MemoryDrawer extends LitElement {
           ${this.renderEditor()}
           <main class="laolao-memory-list">${this.renderRecords()}</main>
           <footer class="laolao-memory-foot">
-            <span class="laolao-memory-status" data-error=${this.statusError ? "1" : "0"}
+            <span
+              class="laolao-memory-status"
+              role="status"
+              data-error=${this.statusError ? "1" : "0"}
               >${this.status}</span
             >
             <button
-              class="laolao-memory-button laolao-memory-button--danger"
+              class="laolao-memory-button laolao-memory-button--danger laolao-memory-clear"
               type="button"
-              @click=${() => {
-                this.clearConfirm = true;
-              }}
+              ?hidden=${this.clearConfirm}
+              @click=${() => this.setClearConfirm(true)}
             >
               清空当前范围
             </button>
             <span class="laolao-memory-confirm" ?hidden=${!this.clearConfirm}>
               <span>不会影响其他模式</span>
               <button
-                class="laolao-memory-button"
+                class="laolao-memory-button laolao-memory-confirm__cancel"
                 type="button"
+                aria-disabled=${this.clearing ? "true" : "false"}
                 @click=${() => {
-                  this.clearConfirm = false;
+                  if (!this.clearing) {
+                    this.setClearConfirm(false);
+                  }
                 }}
               >
                 取消
@@ -449,9 +489,10 @@ export class MemoryDrawer extends LitElement {
               <button
                 class="laolao-memory-button laolao-memory-button--danger"
                 type="button"
+                aria-disabled=${this.clearing ? "true" : "false"}
                 @click=${() => void this.clearAll()}
               >
-                确认清空
+                ${this.clearing ? "清空中…" : "确认清空"}
               </button>
             </span>
           </footer>
