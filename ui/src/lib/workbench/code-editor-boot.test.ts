@@ -1,7 +1,7 @@
 /* @vitest-environment jsdom */
 import { afterEach, expect, it, vi } from "vitest";
 import { createDeferred } from "../../../../src/test-utils/deferred.js";
-import { installCodeEditorLoader } from "./code-editor-boot.ts";
+import { disposeWorkbenchCode, installCodeEditorLoader } from "./code-editor-boot.ts";
 import { createCodeEditorFeature, type MonacoApi, type WorkbenchHost } from "./code-editor.ts";
 
 const START = "__pinkieStartWorkbenchCode";
@@ -101,6 +101,25 @@ it("leaves another workbench alone when the host changes during import", async (
   expect(await loading).toBe(false);
   expect(wb.extraStatus.size).toBe(0);
   expect(target[READY]).toBeUndefined();
+});
+it("disposes native registrations and does not remount a retired host", async () => {
+  const { target, wb, dispose } = fixture();
+  installCodeEditorLoader(target);
+  expect(await target[START]!()).toBe(true);
+  disposeWorkbenchCode(wb, target);
+  expect(target[READY]).toBeUndefined();
+  expect(dispose).toHaveBeenCalled();
+  expect(wb.extraStatus.size).toBe(0);
+  expect(await target[START]!()).toBe(false);
+});
+it("does not finish a feature import after its host is disposed", async () => {
+  const { target, wb } = fixture();
+  installCodeEditorLoader(target);
+  const loading = target[START]!();
+  disposeWorkbenchCode(wb, target);
+  expect(await loading).toBe(false);
+  expect(target[READY]).toBeUndefined();
+  expect(wb.extraStatus.size).toBe(0);
 });
 it("cleans partially registered providers and allows fallback after mount failure", async () => {
   const { target, wb, dispose } = fixture();
