@@ -33,11 +33,13 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DesktopWindows
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -52,6 +54,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -299,16 +302,43 @@ private fun MenuSheet(
   val session by app.pinkie.session.collectAsState()
   val action = rememberAction()
   val points by produceState<Long?>(null) { quietly { value = app.pinkie.points() } }
+  val trust by app.pinkieCards.fullTrust.collectAsState()
+  LaunchedEffect(Unit) { quietly { app.pinkieCards.refreshTrust() } }
   GlassSheet(behind = behind, onClose = onClose, title = session?.username.orEmpty()) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
       points?.let { Text("剩余 $it 积分", color = LocalGlass.current.inkSoft, modifier = Modifier.padding(start = 4.dp)) }
       GlassGroup {
+        // Unknown until the computer says; no switch rather than a wrong one.
+        trust?.let { on ->
+          SwitchRow("完全授权", on = on, enabled = !action.busy) { wanted -> action.run { app.pinkieCards.setFullTrust(wanted) } }
+          GroupLine()
+        }
         MenuRow("我的电脑", onClick = onComputers)
         GroupLine()
         MenuRow("退出登录") { action.run { app.pinkie.signOut() } }
       }
       Problem(action.problem)
     }
+  }
+}
+
+@Composable
+private fun SwitchRow(
+  title: String,
+  on: Boolean,
+  enabled: Boolean,
+  onChange: (Boolean) -> Unit,
+) {
+  Row(
+    modifier =
+      Modifier
+        .fillMaxWidth()
+        .toggleable(value = on, enabled = enabled, role = Role.Switch, onValueChange = onChange)
+        .padding(horizontal = 16.dp, vertical = 4.dp),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    Text(title, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+    Switch(checked = on, onCheckedChange = null, modifier = Modifier.padding(vertical = 12.dp))
   }
 }
 
