@@ -148,7 +148,7 @@ private fun Messages(
   val outbox by viewModel.chatOutboxItems.collectAsState()
   val timeline =
     remember(messages, running, tools, streaming, outbox, sessionKey, mainKey) {
-      buildChatTimeline(messages, running, tools, streaming, outboxItemsForSession(outbox, sessionKey, mainKey))
+      buildChatTimeline(messages.filter(::showsSomething), running, tools, streaming, outboxItemsForSession(outbox, sessionKey, mainKey))
     }
   val reader = rememberChatReaderScrollController(sessionKey = sessionKey, timeline = timeline, historyLoading = loading)
   // Opening a chat shows its newest line, not the last question with the answer under the composer.
@@ -194,6 +194,9 @@ private fun Messages(
     }
   }
 }
+
+/** Tool calls and their results have nothing to show here; left in the list, each would still take up space. */
+internal fun showsSomething(message: ChatMessage): Boolean = message.content.any { (it.type == "text" && !it.text.isNullOrBlank()) || (it.type == "image" && it.base64 != null) }
 
 private val automatic = Regex("^(?:\\[[^\\]]{6,40}]\\s*)?【(盯着|确认卡|卡片回复|接着做)】([^\\n]*)")
 
