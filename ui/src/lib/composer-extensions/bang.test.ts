@@ -230,6 +230,101 @@ describe("createComposerBangController intercept", () => {
     expect(ctl.isEnabled()).toBe(false);
     expect(reply).not.toHaveBeenCalled();
   });
+
+  it("drops hint and draft restore when the captured draft owner loses ownership mid-flight", async () => {
+    let rejectRun!: (error: Error) => void;
+    const host = makeHost((method) => {
+      if (method === "pinkie.shell.config.get") {
+        return { enabled: true };
+      }
+      return new Promise((_, reject) => {
+        rejectRun = reject;
+      });
+    });
+    let owns = true;
+    const owner = {
+      stillOwns: () => owns,
+      setHint: vi.fn(),
+      restoreComposerText: vi.fn(),
+      paintTag: vi.fn(),
+    };
+    host.captureDraftOwner = vi.fn(() => owner);
+    const ctl = createComposerBangController(host);
+    const reply = vi.fn<Reply>();
+
+    const pending = ctl.intercept("session-a", req("!ls"), reply);
+    await vi.waitFor(() => expect(rejectRun).toBeTypeOf("function"));
+    owns = false;
+    rejectRun(new Error("合成拒绝"));
+    await expect(pending).resolves.toBe(true);
+    vi.runAllTimers();
+
+    expect(host.captureDraftOwner).toHaveBeenCalledWith("session-a");
+    expect(reply).toHaveBeenCalledWith(false, "合成拒绝");
+    expect(owner.setHint).toHaveBeenCalledTimes(1);
+    expect(owner.setHint).toHaveBeenCalledWith("");
+    expect(owner.restoreComposerText).not.toHaveBeenCalled();
+    expect(owner.paintTag).not.toHaveBeenCalled();
+  });
+
+  it("skips delayed restore if ownership is lost between refusal and restore tick", async () => {
+    let owns = true;
+    const owner = {
+      stillOwns: () => owns,
+      setHint: vi.fn(),
+      restoreComposerText: vi.fn(),
+    };
+    const host = makeHost((method) => {
+      if (method === "pinkie.shell.config.get") {
+        return { enabled: true };
+      }
+      throw new Error("失败");
+    });
+    host.captureDraftOwner = vi.fn(() => owner);
+    const ctl = createComposerBangController(host);
+    const reply = vi.fn<Reply>();
+
+    await expect(ctl.intercept("session-a", req("!ls"), reply)).resolves.toBe(true);
+    expect(owner.setHint).toHaveBeenLastCalledWith("失败");
+    owns = false;
+    vi.runAllTimers();
+    expect(owner.restoreComposerText).not.toHaveBeenCalled();
+  });
+
+  it("repaints tag on completion only while the originating owner still owns the session", async () => {
+    let resolveRun!: (value: unknown) => void;
+    const host = makeHost((method) => {
+      if (method === "pinkie.shell.config.get") {
+        return { enabled: true };
+      }
+      return new Promise((resolve) => {
+        resolveRun = resolve;
+      });
+    });
+    let owns = true;
+    const owner = {
+      stillOwns: () => owns,
+      setHint: vi.fn(),
+      restoreComposerText: vi.fn(),
+      paintTag: vi.fn(),
+    };
+    host.captureDraftOwner = vi.fn(() => owner);
+    const ctl = createComposerBangController(host);
+
+    const first = ctl.intercept("session-a", req("!ls"), vi.fn<Reply>());
+    await vi.waitFor(() => expect(resolveRun).toBeTypeOf("function"));
+    resolveRun({ status: "ok" });
+    await first;
+    expect(owner.paintTag).toHaveBeenCalledTimes(1);
+
+    resolveRun = undefined as unknown as (value: unknown) => void;
+    const second = ctl.intercept("session-a", req("!pwd"), vi.fn<Reply>());
+    await vi.waitFor(() => expect(resolveRun).toBeTypeOf("function"));
+    owns = false;
+    resolveRun({ status: "ok" });
+    await second;
+    expect(owner.paintTag).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("createComposerBangController onComposerInput", () => {

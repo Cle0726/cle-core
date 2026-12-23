@@ -32,6 +32,7 @@ const KNOWN_TEST_ONLY_INFRA: readonly OrphanEntry[] = [
   ["test-helpers/lit-warnings.setup.ts", "源码未标注注入名(待协调者确认)", "仅测试引用(测试基建)"],
   ["test-helpers/load-styles.ts", "源码未标注注入名(待协调者确认)", "仅测试引用(测试基建)"],
   ["test-helpers/modal-dialog.ts", "源码未标注注入名(待协调者确认)", "仅测试引用(测试基建)"],
+  ["test-helpers/restore-history.ts", "源码未标注注入名(待协调者确认)", "仅测试引用(测试基建)"],
   ["test-helpers/storage.ts", "源码未标注注入名(待协调者确认)", "仅测试引用(测试基建)"],
 ];
 
