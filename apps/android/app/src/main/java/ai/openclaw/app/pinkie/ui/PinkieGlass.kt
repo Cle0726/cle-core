@@ -31,6 +31,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -55,6 +56,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import dev.chrisbanes.haze.HazeProgressive
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeStyle
 import dev.chrisbanes.haze.HazeTint
@@ -74,6 +76,8 @@ internal data class GlassColors(
   val mine: Color,
   val ink: Color,
   val inkSoft: Color,
+  /** Divider inside a cell. */
+  val line: Color,
 )
 
 internal val dayGlass =
@@ -87,6 +91,7 @@ internal val dayGlass =
     mine = Color(0xFFF9C6D9).copy(alpha = 0.8f),
     ink = Color(0xFF1D181B),
     inkSoft = Color(0xFF6A5C64),
+    line = Color(0xFF1D181B).copy(alpha = 0.08f),
   )
 
 internal val nightGlass =
@@ -100,6 +105,7 @@ internal val nightGlass =
     mine = Color(0xFF6B2F4C).copy(alpha = 0.8f),
     ink = Color(0xFFF6EDF1),
     inkSoft = Color(0xFFBBA9B2),
+    line = Color.White.copy(alpha = 0.1f),
   )
 
 internal val LocalGlass = staticCompositionLocalOf { dayGlass }
@@ -146,6 +152,36 @@ internal fun Modifier.glass(
   return clip(shape)
     .hazeEffect(state = behind, style = style)
     .border(1.dp, colors.hairline, shape)
+}
+
+/** Soft blur under the floating top bar that fades out downwards, so messages never collide with it. */
+@Composable
+internal fun Modifier.glassFade(behind: HazeState): Modifier {
+  val colors = LocalGlass.current
+  val style =
+    HazeStyle(
+      backgroundColor = colors.sky[0],
+      tint = HazeTint(colors.sky[0].copy(alpha = 0.72f)),
+      blurRadius = 24.dp,
+      noiseFactor = 0f,
+    )
+  return hazeEffect(state = behind, style = style) {
+    progressive = HazeProgressive.verticalGradient(startIntensity = 1f, endIntensity = 0f)
+  }
+}
+
+/** Cells stacked into one rounded group with hairlines between them. */
+@Composable
+internal fun GlassGroup(
+  modifier: Modifier = Modifier,
+  content: @Composable ColumnScope.() -> Unit,
+) {
+  Column(modifier = modifier.fillMaxWidth().clip(Radii.cell).background(LocalGlass.current.cell), content = content)
+}
+
+@Composable
+internal fun GroupLine() {
+  HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), thickness = 1.dp, color = LocalGlass.current.line)
 }
 
 /** Round floating button, 44 dp. */
@@ -232,7 +268,7 @@ internal fun GlassField(
       OutlinedTextFieldDefaults.colors(
         focusedContainerColor = colors.cell,
         unfocusedContainerColor = colors.cell,
-        focusedBorderColor = colors.ink.copy(alpha = 0.35f),
+        focusedBorderColor = colors.ink.copy(alpha = 0.2f),
         unfocusedBorderColor = colors.hairline,
         focusedPlaceholderColor = colors.inkSoft,
         unfocusedPlaceholderColor = colors.inkSoft,

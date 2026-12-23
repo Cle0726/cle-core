@@ -69,21 +69,23 @@ internal fun CardSheet(
     }
   GlassSheet(behind = behind, onClose = onClose, title = card.title) {
     Column(modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-      if (card.details.isNotEmpty()) {
-        Column(modifier = Modifier.fillMaxWidth().background(colors.cell, Radii.cell).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-          card.details.forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+      val editing = card.editable && !refusing
+      if (card.details.isNotEmpty() || !editing) {
+        GlassGroup {
+          card.details.forEachIndexed { index, row ->
+            if (index > 0) GroupLine()
+            Row(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
               Text(row.label, color = colors.inkSoft, modifier = Modifier.width(64.dp))
               Text(row.value, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
             }
           }
+          if (!editing) {
+            if (card.details.isNotEmpty()) GroupLine()
+            SelectionContainer { Text(card.body, modifier = Modifier.fillMaxWidth().padding(16.dp)) }
+          }
         }
       }
-      if (card.editable && !refusing) {
-        GlassField(value = body, onValueChange = { body = it }, label = "内容", shape = Radii.cell, singleLine = false)
-      } else {
-        SelectionContainer { Text(card.body, modifier = Modifier.fillMaxWidth().background(colors.cell, Radii.cell).padding(14.dp)) }
-      }
+      if (editing) GlassField(value = body, onValueChange = { body = it }, label = "内容", shape = Radii.cell, singleLine = false)
       if (refusing) GlassField(value = note, onValueChange = { note = it }, label = "要怎么改（可不填）", shape = Radii.cell, singleLine = false)
     }
     Problem(action.problem, modifier = Modifier.padding(top = 10.dp))
