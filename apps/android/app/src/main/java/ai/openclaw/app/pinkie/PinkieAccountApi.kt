@@ -197,47 +197,50 @@ class PinkieAccountApi(
         .header(PinkieLink.COMPUTER_HEADER, computerId)
         .build()
     val token =
-      withTimeoutOrNull(JOIN_WAIT_MS) {
-        suspendCancellableCoroutine { waiting ->
-          val socket =
-            client.newWebSocket(
-              request,
-              object : WebSocketListener() {
-                override fun onOpen(
-                  webSocket: WebSocket,
-                  response: Response,
-                ) {
-                  webSocket.send(JOIN)
-                }
+      // The wait is for a real network, so it runs on real time like every other call here.
+      withContext(Dispatchers.IO) {
+        withTimeoutOrNull(JOIN_WAIT_MS) {
+          suspendCancellableCoroutine { waiting ->
+            val socket =
+              client.newWebSocket(
+                request,
+                object : WebSocketListener() {
+                  override fun onOpen(
+                    webSocket: WebSocket,
+                    response: Response,
+                  ) {
+                    webSocket.send(JOIN)
+                  }
 
-                override fun onMessage(
-                  webSocket: WebSocket,
-                  text: String,
-                ) {
-                  // The gateway behind the computer greets first; only the answer to JOIN counts.
-                  val reply = runCatching { json.parseToJsonElement(text) as? JsonObject }.getOrNull()
-                  if (reply.text("type") == "pinkie.join" && waiting.isActive) waiting.resume(reply.text("bootstrapToken"))
-                }
+                  override fun onMessage(
+                    webSocket: WebSocket,
+                    text: String,
+                  ) {
+                    // The gateway behind the computer greets first; only the answer to JOIN counts.
+                    val reply = runCatching { json.parseToJsonElement(text) as? JsonObject }.getOrNull()
+                    if (reply.text("type") == "pinkie.join" && waiting.isActive) waiting.resume(reply.text("bootstrapToken"))
+                  }
 
-                override fun onClosing(
-                  webSocket: WebSocket,
-                  code: Int,
-                  reason: String,
-                ) {
-                  webSocket.close(1000, null)
-                  if (waiting.isActive) waiting.resume(null)
-                }
+                  override fun onClosing(
+                    webSocket: WebSocket,
+                    code: Int,
+                    reason: String,
+                  ) {
+                    webSocket.close(1000, null)
+                    if (waiting.isActive) waiting.resume(null)
+                  }
 
-                override fun onFailure(
-                  webSocket: WebSocket,
-                  t: Throwable,
-                  response: Response?,
-                ) {
-                  if (waiting.isActive) waiting.resume(null)
-                }
-              },
-            )
-          waiting.invokeOnCancellation { socket.cancel() }
+                  override fun onFailure(
+                    webSocket: WebSocket,
+                    t: Throwable,
+                    response: Response?,
+                  ) {
+                    if (waiting.isActive) waiting.resume(null)
+                  }
+                },
+              )
+            waiting.invokeOnCancellation { socket.cancel() }
+          }
         }
       }
     return token ?: throw PinkieException("没有连上电脑，请确认电脑开着，碧琪正在运行。")
