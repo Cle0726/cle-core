@@ -140,6 +140,18 @@ describe("renderSessionBoardList", () => {
     expect(open.querySelector("[data-sb-fold]")?.getAttribute("aria-expanded")).toBe("true");
   });
 
+  it("keeps both Pinkie fold states labeled and the collapse button present", () => {
+    const rows = Array.from({ length: 16 }, (_, i) => running(`agent:main:s${i}`));
+    const view = buildView(rows, bag(), NOW, { allRows: true });
+    for (const expandedPanel of [false, true]) {
+      const root = mount(view, { skin: "pinkie", now: NOW, expandedPanel });
+      const fold = root.querySelector("[data-sb-fold]");
+      expect(root.querySelectorAll(".pk-sb-row")).toHaveLength(expandedPanel ? 16 : 12);
+      expect(fold?.textContent?.trim()).toBe(expandedPanel ? "收起" : "还有 4 个在跑");
+      expect(fold?.getAttribute("aria-expanded")).toBe(String(expandedPanel));
+    }
+  });
+
   it("adds a cross-mode hint only for rows from another mode", () => {
     const root = mount(viewOf([running("agent:main:a"), running("agent:project:b")]), {
       skin: "pinkie",

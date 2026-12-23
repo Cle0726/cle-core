@@ -9,7 +9,7 @@
  */
 
 export const MODES = {
-  chat: { name: "嘎嘎模式" },
+  chat: { name: "唠嗑模式" },
   project: { name: "项目模式" },
   ideas: { name: "想法模式" },
   thinking: { name: "想法模式" },

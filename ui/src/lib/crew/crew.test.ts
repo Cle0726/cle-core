@@ -330,6 +330,18 @@ describe("token (via render)", () => {
     expect(button?.getAttribute("aria-label")).toBe(button?.dataset.pinkieTooltip);
   });
 
+  it("keeps the legacy 唠嗑模式 name in both accessible and visible crew labels", () => {
+    const crew = createCrew(createDeps());
+    const composer = host();
+    crew.render(composer, [
+      row({ key: "fixture", status: "running", title: "聊天", mode: "chat" }),
+    ]);
+    const button = document.querySelector<HTMLButtonElement>(".pinkie-crew__one")!;
+    expect(button.getAttribute("aria-label")).toBe("聊天 · 唠嗑模式 · 正在忙");
+    expect(button.dataset.pinkieTooltip).toBe("聊天 · 唠嗑模式 · 正在忙");
+    expect(button.querySelector(".pinkie-crew__where")?.textContent).toBe("唠嗑模式 · 正在忙");
+  });
+
   it("falls back to a default title when none is given", () => {
     const crew = createCrew(createDeps());
     const composer = host();

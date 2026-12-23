@@ -49,3 +49,64 @@ it("keeps note and group editors inside the canvas even when zoomed past its wid
     }
   }
 });
+
+it.each(["box", "note"] as const)(
+  "keeps IME candidates in the %s editor until normal confirmation",
+  async (kind) => {
+    const url = location.href;
+    const key = "agent:thinking:editor-ime";
+    history.replaceState(null, "", `?session=${key}`);
+    const request = vi.fn(async () => ({ ok: true, items: [] }));
+    const board = createWhiteboardController({
+      win: window as unknown as Window & Record<string, unknown>,
+      doc: document,
+      request,
+    });
+    try {
+      board.open();
+      await Promise.resolve();
+      const dialog = document.querySelector<HTMLElement>(".pk-whiteboard")!;
+      const canvas = dialog.querySelector<SVGSVGElement>(".pk-whiteboard__svg")!;
+      const editor = dialog.querySelector<HTMLTextAreaElement>(".pk-whiteboard__edit")!;
+      vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue(new DOMRect(20, 80, 350, 380));
+      dialog.querySelector<HTMLButtonElement>(`button[data-tool="${kind}"]`)!.click();
+      canvas.dispatchEvent(new MouseEvent("pointerdown", { clientX: 100, clientY: 150 }));
+      canvas.dispatchEvent(new MouseEvent("pointerup"));
+      expect(document.activeElement).toBe(editor);
+      editor.value = "合成候选";
+      const bubbled = vi.fn();
+      dialog.addEventListener("keydown", bubbled);
+      for (const fields of [
+        { key: "Enter", isComposing: true },
+        { key: "Enter", keyCode: 229 },
+        { key: "Enter", isComposing: true, ctrlKey: true },
+        { key: "Enter", keyCode: 229, metaKey: true },
+        { key: "Escape", isComposing: true },
+        { key: "Escape", keyCode: 229 },
+      ]) {
+        const event = new KeyboardEvent("keydown", { ...fields, bubbles: true, cancelable: true });
+        editor.dispatchEvent(event);
+        expect(event.defaultPrevented).toBe(false);
+        expect(editor.hidden).toBe(false);
+        expect(document.activeElement).toBe(editor);
+        expect(board.isOpen()).toBe(true);
+        expect(editor.value).toBe("合成候选");
+      }
+      expect(bubbled).not.toHaveBeenCalled();
+      const committed = new KeyboardEvent("keydown", {
+        key: "Enter",
+        ctrlKey: kind === "note",
+        bubbles: true,
+        cancelable: true,
+      });
+      editor.dispatchEvent(committed);
+      expect(committed.defaultPrevented).toBe(true);
+      expect(editor.hidden).toBe(true);
+      expect(board.isOpen()).toBe(true);
+    } finally {
+      board.dispose();
+      history.replaceState(null, "", url);
+      localStorage.removeItem(`pinkie-whiteboard-view:${key}`);
+    }
+  },
+);
