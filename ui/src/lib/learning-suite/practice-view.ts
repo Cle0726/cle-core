@@ -364,7 +364,7 @@ export function createPracticeView(deps: PracticeViewDeps): PracticeViewApi {
               return;
             }
             view.say("正在运行…");
-            const revision = view.data.visual.revision;
+            const { revision, state: inputAtRun } = view.data.visual;
             const result = (await call("pinkie.learning.practice.run", {
               sessionKey: view.ref.sessionKey,
               id: view.ref.id,
@@ -373,20 +373,14 @@ export function createPracticeView(deps: PracticeViewDeps): PracticeViewApi {
             if (view.disposed) {
               return;
             }
-            // A response cannot overwrite input typed while the compiler worked.
-            view.data.visual = result.visual;
-            for (const pending of view.pending.values()) {
-              if (pending.state) {
-                view.data.visual.state = mergeState(view.data.visual.state, pending.state);
-              }
-            }
-            if (view.pending.size) {
-              view.data.visual.state.result = null;
+            // Edits replace the state even if the save queue drains before this reply.
+            if (view.data.visual.state !== inputAtRun) {
               view.say("输入已修改，请重新运行");
-            } else {
-              view.say("核验完成");
-              redraw();
+              return;
             }
+            view.data.visual = result.visual;
+            view.say("核验完成");
+            redraw();
           } catch (error) {
             view.say((error as Error).message, true);
           } finally {

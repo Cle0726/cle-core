@@ -678,15 +678,27 @@ export function createDevices(deps: DevicesDeps): DevicesApi {
   ): void {
     const restoreFocus = opener.matches(":focus");
     const dialog = E("dialog", "pld-lightbox");
-    const close = h.button("关闭", () => {
-      dialog.close();
-      dialog.remove();
-    });
+    const close = h.button("关闭", () => dialog.close());
     const img = E("img");
     img.src = image.url;
     img.alt = image.alt;
     img.referrerPolicy = "no-referrer";
-    dialog.append(close, img, hint(image.caption || image.alt));
+    let backdropPress = false;
+    const onBackdrop = (e: PointerEvent | MouseEvent): boolean => {
+      const r = dialog.getBoundingClientRect();
+      return (
+        e.target === dialog &&
+        (e.clientX < r.left || e.clientX >= r.right || e.clientY < r.top || e.clientY >= r.bottom)
+      );
+    };
+    dialog.addEventListener("pointerdown", (e) => {
+      backdropPress = onBackdrop(e);
+    });
+    dialog.addEventListener("click", (e) => {
+      if (backdropPress && onBackdrop(e)) {
+        dialog.close();
+      }
+    });
     dialog.addEventListener(
       "close",
       () => {
@@ -700,11 +712,7 @@ export function createDevices(deps: DevicesDeps): DevicesApi {
       },
       { once: true },
     );
-    dialog.addEventListener("click", (e) => {
-      if (e.target === dialog) {
-        dialog.close();
-      }
-    });
+    dialog.append(close, img, hint(image.caption || image.alt));
     doc.body.append(dialog);
     dialog.showModal();
     close.focus();

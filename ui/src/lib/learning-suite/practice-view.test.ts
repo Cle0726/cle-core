@@ -153,6 +153,130 @@ describe("createPracticeView", () => {
     expect(body.textContent).toContain("左极限 1；右极限 1");
   });
 
+  it("math_check: discards a late verification reply after input changed even if the save queue already drained", async () => {
+    let releaseFirstRun: ((value: unknown) => void) | null = null;
+    let runCount = 0;
+    const said: unknown[] = [];
+    const element = document.createElement("div");
+    const body = document.createElement("div");
+    element.append(body);
+    document.body.append(element);
+
+    const visual = {
+      kind: "math_check",
+      revision: 1,
+      definition: {},
+      state: { operation: "derivative", expression: "x^2", answer: "", result: null },
+    } as unknown as PracticeRecord;
+    const h: PracticeHost = {
+      node: (tag, cls, text) => {
+        const n = document.createElement(tag);
+        if (cls) {
+          n.className = cls;
+        }
+        if (text !== undefined) {
+          n.textContent = String(text);
+        }
+        return n;
+      },
+      button: (text, onClick, cls) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.textContent = text;
+        b.className = cls || "pinkie-il-button";
+        b.addEventListener("click", () => void onClick());
+        return b;
+      },
+      preserve: (_el, fn) => fn(),
+      uid: () => "u1",
+      call: async (method) => {
+        if (method === "pinkie.learning.practice.run") {
+          runCount++;
+          if (runCount === 1) {
+            return new Promise((resolve) => {
+              releaseFirstRun = resolve;
+            });
+          }
+          return {
+            visual: {
+              ...visual,
+              revision: 4,
+              state: {
+                ...view.data.visual.state,
+                result: { result: "3*x^2", message: "已核验" },
+              },
+            },
+          };
+        }
+        return {};
+      },
+      mergeState: (state, patch) => ({ ...state, ...(patch as object) }),
+    };
+    const view: PracticeView = {
+      body,
+      element,
+      data: { visual },
+      ref: { sessionKey: "agent:learning:main", id: "math-1" },
+      pending: new Map(),
+      disposed: false,
+      visible: true,
+      expanded: true,
+      renderContent: () => {
+        body.replaceChildren();
+        api.render(view, h);
+      },
+      enqueue: () => {
+        // Simulate save draining before the slow run returns (view.pending stays empty).
+      },
+      flush: async () => true,
+      say: (message, isError) => said.push([message, Boolean(isError)]),
+      load: async () => undefined,
+    };
+    api.render(view, h);
+
+    const runBtn = () =>
+      [...body.querySelectorAll("button")].find((b) => b.textContent === "运行核验")!;
+    const expr = () => body.querySelector<HTMLInputElement>('input[aria-label="表达式"]')!;
+
+    runBtn().click();
+    await settle();
+    expect(releaseFirstRun).not.toBeNull();
+    expect(runBtn().disabled).toBe(true);
+
+    // User edits expression while first run is in flight; save queue is empty (already drained).
+    expr().value = "x^3";
+    expr().dispatchEvent(new Event("input"));
+    expect(view.pending.size).toBe(0);
+
+    // First run resolves late with old x^2 -> 2*x result.
+    releaseFirstRun!({
+      visual: {
+        kind: "math_check",
+        revision: 2,
+        definition: {},
+        state: {
+          operation: "derivative",
+          expression: "x^2",
+          answer: "",
+          result: { result: "2*x", message: "已核验" },
+        },
+      },
+    });
+    await settle();
+
+    expect(expr().value).toBe("x^3");
+    expect(view.data.visual.state.expression).toBe("x^3");
+    expect(body.querySelector(".pinkie-practice-output")).toBeNull();
+    expect(said.at(-1)).toEqual(["输入已修改，请重新运行", false]);
+    expect(runBtn().disabled).toBe(false);
+
+    // Re-running verifies x^3 cleanly.
+    runBtn().click();
+    await settle();
+    expect(body.querySelector(".pinkie-practice-output")?.textContent).toContain("3*x^2");
+    expect(said.at(-1)).toEqual(["核验完成", false]);
+  });
+
   it("circuit_lab: draws the RC diagram and plots samples after checking", () => {
     const { body } = setup({
       kind: "circuit_lab",

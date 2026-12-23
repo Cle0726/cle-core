@@ -56,12 +56,31 @@ export function formatReminderDayLabel(exam: LearningReminderExam): string {
   return `${days} 天`;
 }
 
+function examRank(days: number | null | undefined): number {
+  if (typeof days !== "number" || !Number.isFinite(days)) {
+    return 2;
+  }
+  return days < 0 ? 1 : 0;
+}
+
 export function sortReminderExams(
   exams: readonly LearningReminderExam[] | undefined,
 ): LearningReminderExam[] {
   return (Array.isArray(exams) ? exams : [])
     .filter((e): e is LearningReminderExam => Boolean(e && typeof e.name === "string"))
-    .toSorted((a, b) => (a.daysLeft ?? Infinity) - (b.daysLeft ?? Infinity));
+    .toSorted((a, b) => {
+      const rankDiff = examRank(a.daysLeft) - examRank(b.daysLeft);
+      if (rankDiff !== 0) {
+        return rankDiff;
+      }
+      if (typeof a.daysLeft !== "number" || !Number.isFinite(a.daysLeft)) {
+        return 0;
+      }
+      if (typeof b.daysLeft !== "number" || !Number.isFinite(b.daysLeft)) {
+        return 0;
+      }
+      return Math.abs(a.daysLeft) - Math.abs(b.daysLeft);
+    });
 }
 
 export function createLearningReminderController(

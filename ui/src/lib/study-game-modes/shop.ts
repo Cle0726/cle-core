@@ -1111,12 +1111,19 @@ export function createShopMode(deps: ShopModeDeps = {}) {
     const g = deps.game;
     const local = ctx.local?.() || {};
     let tab = typeof local.codexTab === "string" ? local.codexTab : "monsters";
+    let revision = 0;
     const tabs = el("div", "pkg-seg");
     const body = el("div", "pks-codex__body");
     host.append(tabs, body);
 
+    function paint(summary: string, grid: HTMLElement): void {
+      body.replaceChildren(el("p", "pks-codex__lede", summary), grid);
+    }
+
     async function load() {
+      const ticket = ++revision;
       body.replaceChildren(el("p", "pkb-empty", "翻开图鉴…"));
+      const live = () => ticket === revision && host.isConnected;
       if (!g) {
         body.replaceChildren(el("p", "pkb-empty", "图鉴暂时打不开"));
         return;
@@ -1136,16 +1143,11 @@ export function createShopMode(deps: ShopModeDeps = {}) {
         } catch {
           // Empty codex fallback
         }
-        body.replaceChildren();
+        if (!live()) {
+          return;
+        }
         const seen = new Set([...caught, ...active].map((m) => m.species));
         const got = new Set(caught.map((m) => m.species));
-        body.append(
-          el(
-            "p",
-            "pks-codex__lede",
-            `收服 ${caught.length} 只 · 见过 ${seen.size} / ${CODEX_SPECIES.length} 种。每收服 10 只得 1 金印。`,
-          ),
-        );
         const grid = el("div", "pks-dex");
         for (const [sp, name, region] of CODEX_SPECIES) {
           const c = el("article", "pks-dex__card");
@@ -1168,16 +1170,15 @@ export function createShopMode(deps: ShopModeDeps = {}) {
           );
           grid.append(c);
         }
-        body.append(grid);
+        paint(
+          `收服 ${caught.length} 只 · 见过 ${seen.size} / ${CODEX_SPECIES.length} 种。每收服 10 只得 1 金印。`,
+          grid,
+        );
       } else if (tab === "forms") {
         const forms = await g.forms(true).catch(() => [] as StudyGameForm[]);
-        body.replaceChildren(
-          el(
-            "p",
-            "pks-codex__lede",
-            `${forms.filter((f) => f.owned).length} / ${forms.length} 个形态 · ${forms.filter((f) => f.awakened).length} 个觉醒`,
-          ),
-        );
+        if (!live()) {
+          return;
+        }
         const grid = el("div", "pks-dex is-forms");
         for (const f of forms) {
           const c = el("article", "pks-dex__card");
@@ -1204,26 +1205,23 @@ export function createShopMode(deps: ShopModeDeps = {}) {
           );
           grid.append(c);
         }
-        body.append(grid);
+        paint(
+          `${forms.filter((f) => f.owned).length} / ${forms.length} 个形态 · ${forms.filter((f) => f.awakened).length} 个觉醒`,
+          grid,
+        );
       } else {
         const s = await g.refresh().catch(() => null);
+        if (!live()) {
+          return;
+        }
         const owned = new Set(s?.items?.owned || []);
-        let cat: ShopCatalogResponse | null = null;
-        try {
-          cat = await g.call<ShopCatalogResponse>("shop.catalog");
-        } catch {
-          // Owned items still render without catalog
+        const cat = await g.call<ShopCatalogResponse>("shop.catalog").catch(() => null);
+        if (!live()) {
+          return;
         }
         for (const list of Object.values(cat?.shelves || {})) {
           learnNames(list);
         }
-        body.replaceChildren(
-          el(
-            "p",
-            "pks-codex__lede",
-            `收藏品 ${owned.size} 件（命中特效、粒子主题、大招过场、结算动画、书封、贴纸、称号）。`,
-          ),
-        );
         const grid = el("div", "pks-dex is-items");
         const ids = [...owned];
         if (!ids.length) {
@@ -1241,7 +1239,10 @@ export function createShopMode(deps: ShopModeDeps = {}) {
           );
           grid.append(c);
         }
-        body.append(grid);
+        paint(
+          `收藏品 ${owned.size} 件（命中特效、粒子主题、大招过场、结算动画、书封、贴纸、称号）。`,
+          grid,
+        );
       }
     }
 
@@ -1272,7 +1273,9 @@ export function createShopMode(deps: ShopModeDeps = {}) {
         g.state().catch(() => null),
       ]);
     }
-    await load();
+    if (!revision && host.isConnected) {
+      await load();
+    }
   }
 
   function registerGachaScene(): boolean {
