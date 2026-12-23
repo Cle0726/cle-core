@@ -20,14 +20,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -60,10 +56,10 @@ fun PinkieApp(viewModel: MainViewModel) {
   val hasComputer = gateways.any { it.kind == GatewayRegistryEntryKind.LINKED && it.lastConnectedAtMs > 0 }
   var showComputers by rememberSaveable { mutableStateOf(false) }
 
-  Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+  Backdrop {
     if (session == null) {
       SignInScreen(app)
-      return@Surface
+      return@Backdrop
     }
     // The connection runtime starts with the first signed-in screen and on every later launch.
     LaunchedEffect(Unit) { viewModel.setOnboardingCompleted(true) }
@@ -127,38 +123,20 @@ private fun SignInScreen(app: NodeApp) {
     horizontalAlignment = Alignment.CenterHorizontally,
     verticalArrangement = Arrangement.spacedBy(14.dp),
   ) {
-    Spacer(Modifier.height(72.dp))
-    Image(painter = painterResource(R.drawable.pinkie_avatar), contentDescription = null, modifier = Modifier.size(104.dp).clip(RoundedCornerShape(28.dp)))
-    Text("碧琪", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
-    Spacer(Modifier.height(12.dp))
-    OutlinedTextField(
-      value = name,
-      onValueChange = { name = it },
-      label = { Text("账号") },
-      singleLine = true,
-      shape = RoundedCornerShape(14.dp),
-      keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-      modifier = Modifier.fillMaxWidth(),
-    )
-    OutlinedTextField(
+    Spacer(Modifier.height(96.dp))
+    Image(painter = painterResource(R.drawable.pinkie_avatar), contentDescription = null, modifier = Modifier.size(96.dp).clip(Radii.card))
+    Text("碧琪", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.SemiBold)
+    Spacer(Modifier.height(20.dp))
+    GlassField(value = name, onValueChange = { name = it }, label = "账号", keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next))
+    GlassField(
       value = password,
       onValueChange = { password = it },
-      label = { Text("密码") },
-      singleLine = true,
-      shape = RoundedCornerShape(14.dp),
+      label = "密码",
       visualTransformation = PasswordVisualTransformation(),
       keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
       keyboardActions = KeyboardActions(onDone = { submit() }),
-      modifier = Modifier.fillMaxWidth(),
     )
     Problem(action.problem)
-    Button(onClick = submit, enabled = !action.busy, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().height(50.dp)) {
-      Text(if (action.busy) "登录中…" else "登录")
-    }
+    MainPill(text = if (action.busy) "登录中…" else "登录", enabled = !action.busy, modifier = Modifier.fillMaxWidth(), onClick = submit)
   }
-}
-
-@Composable
-internal fun Problem(text: String?) {
-  if (text != null) Text(text, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
 }

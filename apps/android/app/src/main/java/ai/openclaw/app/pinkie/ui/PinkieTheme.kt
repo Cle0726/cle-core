@@ -5,6 +5,7 @@ import ai.openclaw.app.ui.OpenClawSystemBarAppearance
 import ai.openclaw.app.ui.darkMobileColors
 import ai.openclaw.app.ui.lightMobileColors
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -12,66 +13,53 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
 
-private val pink = Color(0xFFD63D80)
-private val pinkNight = Color(0xFFFF8FBE)
-
 private val day =
   lightColorScheme(
-    primary = pink,
+    primary = Color(0xFFCF3A7B),
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFFFE1EC),
-    onPrimaryContainer = Color(0xFF5E1638),
-    background = Color(0xFFFFFBFC),
-    onBackground = Color(0xFF2B1A22),
-    surface = Color(0xFFFFFBFC),
-    onSurface = Color(0xFF2B1A22),
-    surfaceVariant = Color(0xFFF8EDF1),
-    onSurfaceVariant = Color(0xFF6B5560),
-    surfaceContainerLow = Color(0xFFFFF6F9),
-    surfaceContainer = Color(0xFFFBF0F4),
-    surfaceContainerHigh = Color(0xFFF8EBF0),
+    background = dayGlass.sky[1],
+    onBackground = dayGlass.ink,
+    surface = dayGlass.sky[1],
+    onSurface = dayGlass.ink,
+    onSurfaceVariant = dayGlass.inkSoft,
     outline = Color(0xFF9B838D),
     outlineVariant = Color(0xFFECDCE3),
+    error = Color(0xFFB3261E),
   )
 
 private val night =
   darkColorScheme(
-    primary = pinkNight,
+    primary = Color(0xFFFF93C0),
     onPrimary = Color(0xFF4A0D2A),
-    primaryContainer = Color(0xFF5A2440),
-    onPrimaryContainer = Color(0xFFFFD9E6),
-    background = Color(0xFF181216),
-    onBackground = Color(0xFFF2E6EB),
-    surface = Color(0xFF181216),
-    onSurface = Color(0xFFF2E6EB),
-    surfaceVariant = Color(0xFF30262B),
-    onSurfaceVariant = Color(0xFFC9B4BE),
-    surfaceContainerLow = Color(0xFF1F171B),
-    surfaceContainer = Color(0xFF251C21),
-    surfaceContainerHigh = Color(0xFF2E2429),
+    background = nightGlass.sky[1],
+    onBackground = nightGlass.ink,
+    surface = nightGlass.sky[1],
+    onSurface = nightGlass.ink,
+    onSurfaceVariant = nightGlass.inkSoft,
     outline = Color(0xFF9A8690),
     outlineVariant = Color(0xFF43363D),
+    error = Color(0xFFFFB4AB),
   )
 
 @Composable
 fun PinkieTheme(content: @Composable () -> Unit) {
   val dark = isSystemInDarkTheme()
+  val glass = if (dark) nightGlass else dayGlass
   val scheme = if (dark) night else day
   // The Markdown renderer reads these tokens.
   val base = if (dark) darkMobileColors() else lightMobileColors()
   val tokens =
     base.copy(
-      surface = scheme.surface,
-      surfaceStrong = scheme.surfaceVariant,
-      cardSurface = scheme.surfaceContainerLow,
+      surface = glass.sky[1],
+      surfaceStrong = glass.cell,
+      cardSurface = glass.cell,
       border = scheme.outlineVariant,
-      text = scheme.onSurface,
-      textSecondary = scheme.onSurfaceVariant,
+      text = glass.ink,
+      textSecondary = glass.inkSoft,
       accent = scheme.primary,
-      accentSoft = scheme.primaryContainer,
     )
   OpenClawSystemBarAppearance(lightAppearance = !dark)
-  CompositionLocalProvider(LocalMobileColors provides tokens) {
+  CompositionLocalProvider(LocalMobileColors provides tokens, LocalGlass provides glass, LocalContentColor provides glass.ink) {
     MaterialTheme(colorScheme = scheme, content = content)
   }
 }

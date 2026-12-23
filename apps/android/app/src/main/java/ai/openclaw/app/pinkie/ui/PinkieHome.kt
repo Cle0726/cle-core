@@ -14,6 +14,7 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,24 +23,17 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DesktopWindows
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Menu
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -57,6 +51,8 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.delay
 
 private const val CARD_POLL_MS = 5_000L
@@ -95,25 +91,32 @@ internal fun HomeScreen(
     return
   }
   val shownSince = live.windowSince()
-  Box(modifier = Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
-    Column(modifier = Modifier.fillMaxSize()) {
-      HomeBar(viewModel = viewModel, connected = connection.isConnected, onSessions = { sheet = HomeSheet.SESSIONS }, onScreen = { fullScreen = true }, onMenu = { sheet = HomeSheet.MENU })
-      ChatPane(viewModel = viewModel, cards = cards, onOpenCard = { openCard = it }, modifier = Modifier.weight(1f))
-    }
+  val behind = rememberHazeState()
+  Box(modifier = Modifier.fillMaxSize()) {
+    ChatPane(viewModel = viewModel, cards = cards, behind = behind, onOpenCard = { openCard = it })
+    HomeBar(viewModel = viewModel, connected = connection.isConnected, behind = behind, onSessions = { sheet = HomeSheet.SESSIONS }, onScreen = { fullScreen = true }, onMenu = { sheet = HomeSheet.MENU })
     if (connection.isConnected && live.available && shownSince > 0 && shownSince != hiddenSince) {
-      LiveMiniWindow(live = app.liveScreen, onOpen = { fullScreen = true }, onClose = { hiddenSince = shownSince }, modifier = Modifier.align(Alignment.TopEnd).padding(top = 64.dp, end = 12.dp))
+      LiveMiniWindow(
+        live = app.liveScreen,
+        onOpen = { fullScreen = true },
+        onClose = { hiddenSince = shownSince },
+        modifier =
+          Modifier
+            .align(Alignment.TopEnd)
+            .statusBarsPadding()
+            .padding(top = 74.dp, end = 14.dp),
+      )
     }
-  }
-
-  openCard?.let { card -> CardSheet(cards = app.pinkieCards, card = card, onClose = { openCard = null }) }
-  when (sheet) {
-    HomeSheet.SESSIONS -> SessionsSheet(viewModel = viewModel, onClose = { sheet = null })
-    HomeSheet.MENU ->
-      MenuSheet(app = app, onClose = { sheet = null }) {
-        sheet = null
-        onComputers()
-      }
-    null -> Unit
+    openCard?.let { card -> CardSheet(cards = app.pinkieCards, card = card, behind = behind, onClose = { openCard = null }) }
+    when (sheet) {
+      HomeSheet.SESSIONS -> SessionsSheet(viewModel = viewModel, behind = behind, onClose = { sheet = null })
+      HomeSheet.MENU ->
+        MenuSheet(app = app, behind = behind, onClose = { sheet = null }) {
+          sheet = null
+          onComputers()
+        }
+      null -> Unit
+    }
   }
 }
 
@@ -138,10 +141,12 @@ private fun AskForReminders() {
   LaunchedEffect(Unit) { ask.launch(Manifest.permission.POST_NOTIFICATIONS) }
 }
 
+/** Three floating pieces: menu, who you are talking to, the computer. */
 @Composable
 private fun HomeBar(
   viewModel: MainViewModel,
   connected: Boolean,
+  behind: HazeState,
   onSessions: () -> Unit,
   onScreen: () -> Unit,
   onMenu: () -> Unit,
@@ -150,21 +155,29 @@ private fun HomeBar(
   val sessions by viewModel.chatSessions.collectAsState()
   val mainKey by viewModel.mainSessionKey.collectAsState()
   val running by viewModel.pendingRunCount.collectAsState()
-  Row(modifier = Modifier.fillMaxWidth().padding(start = 8.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-    IconButton(onClick = onMenu) { Icon(Icons.Default.Menu, contentDescription = "菜单") }
+  Row(
+    modifier =
+      Modifier
+        .fillMaxWidth()
+        .statusBarsPadding()
+        .padding(horizontal = 14.dp, vertical = 8.dp),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.SpaceBetween,
+  ) {
+    RoundButton(Icons.Default.Menu, "菜单", behind, onClick = onMenu)
     Row(
       modifier =
         Modifier
-          .weight(1f)
-          .clip(RoundedCornerShape(12.dp))
-          .clickable(onClick = onSessions)
-          .padding(horizontal = 6.dp, vertical = 4.dp),
+          .widthIn(max = 230.dp)
+          .glass(behind, CircleShape)
+          .clickable(onClickLabel = "对话列表", onClick = onSessions)
+          .padding(start = 6.dp, end = 16.dp, top = 5.dp, bottom = 5.dp),
       verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(8.dp),
+      horizontalArrangement = Arrangement.spacedBy(9.dp),
     ) {
-      Image(painterResource(R.drawable.pinkie_avatar), contentDescription = null, modifier = Modifier.size(34.dp).clip(RoundedCornerShape(11.dp)))
-      Column(modifier = Modifier.weight(1f, fill = false)) {
-        Text(sessionTitle(sessionKey, mainKey, sessions), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+      Image(painterResource(R.drawable.pinkie_avatar), contentDescription = null, modifier = Modifier.size(36.dp).clip(CircleShape))
+      Column {
+        Text(sessionTitle(sessionKey, mainKey, sessions), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
           StatusDot(connected)
           Text(
@@ -173,15 +186,13 @@ private fun HomeBar(
               running > 0 -> "正在干活"
               else -> "电脑在线"
             },
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.labelSmall,
+            color = LocalGlass.current.inkSoft,
           )
         }
       }
-      Icon(Icons.Default.ExpandMore, contentDescription = "对话列表", modifier = Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
-    IconButton(onClick = onScreen, enabled = connected) { Icon(Icons.Default.DesktopWindows, contentDescription = "看电脑") }
-    IconButton(onClick = { viewModel.startNewChat() }, enabled = connected && running == 0) { Icon(Icons.Default.Edit, contentDescription = "新对话") }
+    RoundButton(Icons.Default.DesktopWindows, "看电脑", behind, enabled = connected, onClick = onScreen)
   }
 }
 
@@ -210,21 +221,26 @@ internal fun visibleSessions(
     .sortedWith(compareByDescending<ChatSessionEntry> { it.pinned == true }.thenByDescending { it.updatedAtMs ?: 0L })
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SessionsSheet(
   viewModel: MainViewModel,
+  behind: HazeState,
   onClose: () -> Unit,
 ) {
   val sessions by viewModel.chatSessions.collectAsState()
   val mainKey by viewModel.mainSessionKey.collectAsState()
   val current by viewModel.chatSessionKey.collectAsState()
+  val running by viewModel.pendingRunCount.collectAsState()
   LaunchedEffect(Unit) { viewModel.refreshChatSessions(limit = 100) }
-  ModalBottomSheet(onDismissRequest = onClose) {
+  GlassSheet(behind = behind, onClose = onClose, title = "对话") {
     val rows = visibleSessions(sessions, mainKey)
-    LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 520.dp).navigationBarsPadding()) {
-      if (rows.none { it.key == mainKey }) item { SessionRow("碧琪", current == mainKey) { open(viewModel, mainKey, onClose) } }
-      items(rows, key = { it.key }) { row -> SessionRow(rowTitle(row, mainKey, sessions), row.key == current) { open(viewModel, row.key, onClose) } }
+    LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+      if (rows.none { it.key == mainKey }) item { SheetRow("碧琪", current == mainKey) { open(viewModel, mainKey, onClose) } }
+      items(rows, key = { it.key }) { row -> SheetRow(rowTitle(row, mainKey, sessions), row.key == current) { open(viewModel, row.key, onClose) } }
+    }
+    MainPill(text = "新对话", enabled = running == 0, modifier = Modifier.fillMaxWidth().padding(top = 14.dp)) {
+      viewModel.startNewChat()
+      onClose()
     }
   }
 }
@@ -245,40 +261,44 @@ private fun open(
 }
 
 @Composable
-private fun SessionRow(
+private fun SheetRow(
   title: String,
   selected: Boolean,
   onClick: () -> Unit,
 ) {
+  val colors = LocalGlass.current
   Text(
     title,
     maxLines = 1,
     overflow = TextOverflow.Ellipsis,
-    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+    style = MaterialTheme.typography.bodyLarge,
     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-    modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 24.dp, vertical = 14.dp),
+    modifier =
+      Modifier
+        .fillMaxWidth()
+        .clip(Radii.cell)
+        .background(if (selected) colors.mine else colors.cell)
+        .clickable(onClick = onClick)
+        .padding(horizontal = 16.dp, vertical = 14.dp),
   )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun MenuSheet(
   app: NodeApp,
+  behind: HazeState,
   onClose: () -> Unit,
   onComputers: () -> Unit,
 ) {
   val session by app.pinkie.session.collectAsState()
   val action = rememberAction()
   val points by produceState<Long?>(null) { quietly { value = app.pinkie.points() } }
-  ModalBottomSheet(onDismissRequest = onClose) {
-    Column(modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 12.dp)) {
-      Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(session?.username.orEmpty(), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-        points?.let { Text("$it 积分", color = MaterialTheme.colorScheme.onSurfaceVariant) }
-      }
-      SessionRow("我的电脑", selected = false, onClick = onComputers)
-      SessionRow("退出登录", selected = false) { action.run { app.pinkie.signOut() } }
-      Box(modifier = Modifier.padding(horizontal = 24.dp)) { Problem(action.problem) }
+  GlassSheet(behind = behind, onClose = onClose, title = session?.username.orEmpty()) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+      points?.let { Text("剩余 $it 积分", color = LocalGlass.current.inkSoft, modifier = Modifier.padding(bottom = 6.dp)) }
+      SheetRow("我的电脑", selected = false, onClick = onComputers)
+      SheetRow("退出登录", selected = false) { action.run { app.pinkie.signOut() } }
+      Problem(action.problem)
     }
   }
 }

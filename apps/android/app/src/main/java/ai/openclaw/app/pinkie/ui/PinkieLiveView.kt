@@ -29,10 +29,11 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -41,17 +42,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -77,6 +75,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.withContext
@@ -120,9 +121,9 @@ internal fun LiveMiniWindow(
     modifier =
       modifier
         .offset { IntOffset(moved.x.roundToInt(), moved.y.roundToInt()) }
-        .width(176.dp)
-        .shadow(10.dp, RoundedCornerShape(14.dp))
-        .clip(RoundedCornerShape(14.dp))
+        .width(184.dp)
+        .shadow(14.dp, Radii.cell)
+        .clip(Radii.cell)
         .background(Color.Black)
         .pointerInput(Unit) {
           detectDragGestures { change, by ->
@@ -143,7 +144,12 @@ internal fun LiveMiniWindow(
       style = MaterialTheme.typography.labelSmall,
       maxLines = 1,
       overflow = TextOverflow.Ellipsis,
-      modifier = Modifier.align(Alignment.BottomStart).padding(6.dp).background(Color.Black.copy(alpha = 0.6f), CircleShape).padding(horizontal = 8.dp, vertical = 3.dp),
+      modifier =
+        Modifier
+          .align(Alignment.BottomStart)
+          .padding(7.dp)
+          .background(Color.Black.copy(alpha = 0.55f), CircleShape)
+          .padding(horizontal = 9.dp, vertical = 4.dp),
     )
     IconButton(onClick = onClose, modifier = Modifier.align(Alignment.TopEnd).size(36.dp)) {
       Icon(Icons.Default.Close, contentDescription = "收起画面", tint = Color.White, modifier = Modifier.size(22.dp).background(Color.Black.copy(alpha = 0.55f), CircleShape).padding(4.dp))
@@ -180,20 +186,39 @@ internal fun LiveFullScreen(
   }
   BackHandler(onBack = onClose)
   OpenClawSystemBarAppearance(lightAppearance = false)
-  Column(modifier = Modifier.fillMaxSize().background(Color.Black).safeDrawingPadding().imePadding()) {
-    Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-      IconButton(onClick = onClose) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", tint = Color.White) }
-      Text(liveLabel(state), color = Color.White, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-      Button(
-        onClick = { action.run { if (mine) live.handBack() else live.takeOver() } },
-        enabled = !action.busy && (mine || state.available),
-        modifier = Modifier.padding(end = 10.dp),
-      ) { Text(if (mine) "交还" else "接管") }
+  val behind = rememberHazeState()
+  CompositionLocalProvider(LocalGlass provides nightGlass, LocalContentColor provides nightGlass.ink) {
+    Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
+      ScreenPicture(live = live, mine = mine, onInput = { inputs.trySend(it) }, modifier = Modifier.fillMaxSize().hazeSource(behind))
+      Row(
+        modifier =
+          Modifier
+            .fillMaxWidth()
+            .statusBarsPadding()
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+      ) {
+        RoundButton(Icons.AutoMirrored.Filled.ArrowBack, "返回", behind, onClick = onClose)
+        Text(liveLabel(state), style = MaterialTheme.typography.titleSmall, modifier = Modifier.glass(behind, CircleShape).padding(horizontal = 18.dp, vertical = 12.dp))
+        MainPill(text = if (mine) "交还" else "接管", enabled = !action.busy && (mine || state.available)) { action.run { if (mine) live.handBack() else live.takeOver() } }
+      }
+      Column(
+        modifier =
+          Modifier
+            .align(Alignment.BottomCenter)
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .imePadding()
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+      ) {
+        val words = action.problem ?: failure ?: problem ?: if (state.available) null else "这台电脑没有开放画面。"
+        if (words != null) Text(words, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.glass(behind, CircleShape).padding(horizontal = 18.dp, vertical = 10.dp))
+        if (mine) KeyPanel(behind) { inputs.trySend(it) }
+      }
     }
-    ScreenPicture(live = live, mine = mine, onInput = { inputs.trySend(it) }, modifier = Modifier.weight(1f).fillMaxWidth())
-    val words = action.problem ?: failure ?: problem ?: if (state.available) null else "这台电脑没有开放画面。"
-    if (words != null) Text(words, color = Color(0xFFFFB3C8), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
-    if (mine) KeyPanel { inputs.trySend(it) }
   }
 }
 
@@ -288,37 +313,31 @@ private val keys =
   listOf("回车" to "enter", "退格" to "backspace", "Esc" to "esc", "Tab" to "tab", "复制" to "ctrl+c", "粘贴" to "ctrl+v", "撤销" to "ctrl+z", "全选" to "ctrl+a", "切换窗口" to "alt+tab", "↑" to "up", "↓" to "down", "←" to "left", "→" to "right")
 
 @Composable
-private fun KeyPanel(onInput: (PinkieInput) -> Unit) {
+private fun KeyPanel(
+  behind: HazeState,
+  onInput: (PinkieInput) -> Unit,
+) {
   var text by remember { mutableStateOf("") }
-  Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+  Column(modifier = Modifier.fillMaxWidth().glass(behind, Radii.card).padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
     Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
       keys.forEach { (label, combo) ->
-        AssistChip(onClick = { onInput(PinkieInput.keys(combo)) }, label = { Text(label) }, colors = AssistChipDefaults.assistChipColors(labelColor = Color.White))
+        Text(
+          label,
+          style = MaterialTheme.typography.labelLarge,
+          modifier =
+            Modifier
+              .clip(CircleShape)
+              .background(LocalGlass.current.cell)
+              .clickable { onInput(PinkieInput.keys(combo)) }
+              .padding(horizontal = 16.dp, vertical = 11.dp),
+        )
       }
     }
-    Surface(shape = RoundedCornerShape(24.dp), color = Color(0xFF241C20)) {
-      Row(verticalAlignment = Alignment.CenterVertically) {
-        OutlinedTextField(
-          value = text,
-          onValueChange = { text = it },
-          placeholder = { Text("在电脑上打字", color = Color.White.copy(alpha = 0.6f)) },
-          maxLines = 3,
-          colors =
-            OutlinedTextFieldDefaults.colors(
-              focusedTextColor = Color.White,
-              unfocusedTextColor = Color.White,
-              focusedBorderColor = Color.Transparent,
-              unfocusedBorderColor = Color.Transparent,
-            ),
-          modifier = Modifier.weight(1f),
-        )
-        IconButton(
-          onClick = {
-            onInput(PinkieInput.text(text))
-            text = ""
-          },
-          enabled = text.isNotEmpty(),
-        ) { Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "打到电脑上", tint = if (text.isEmpty()) Color.Gray else Color.White) }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+      GlassField(value = text, onValueChange = { text = it }, label = "在电脑上打字", modifier = Modifier.weight(1f))
+      RoundButton(Icons.AutoMirrored.Filled.Send, "打到电脑上", behind, enabled = text.isNotEmpty()) {
+        onInput(PinkieInput.text(text))
+        text = ""
       }
     }
   }
