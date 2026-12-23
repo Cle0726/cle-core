@@ -100,6 +100,10 @@ export interface LaserPointerHost {
   storage: Storage | null;
   /** Read on every use, like the injection's `window.PinkieTuning` lookups. */
   tuning?: () => LaserTuning | null | undefined;
+  /** Shared rail insertion contract, read from the current domWatch owner. */
+  placeInRail?: (rail: Element, button: HTMLElement) => boolean;
+  /** The quiet scheduler can suppress the toolbox while Metre is activating. */
+  quiet?: () => boolean;
   /** Defaults to `win.matchMedia('(prefers-reduced-motion: reduce)')`, read once. */
   reducedMotion?: boolean;
   now?: () => number;
@@ -141,6 +145,8 @@ export function createLaserPointer(host: LaserPointerHost): LaserPointer {
     host.reducedMotion ?? win.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches ?? false;
   const now = host.now ?? (() => win.performance.now());
   const tuning = (): LaserTuning | null | undefined => host.tuning?.();
+  const isMetre = () =>
+    root.getAttribute("data-laolao-mode") === "metre" || host.quiet?.() === true;
 
   const settings = loadLaserSettings((key) => {
     try {
@@ -725,6 +731,10 @@ export function createLaserPointer(host: LaserPointerHost): LaserPointer {
     panel.style.removeProperty("bottom");
   }
   function openSettings(anchor?: Element | null) {
+    if (isMetre()) {
+      closeSettings();
+      return;
+    }
     if (settingsPanel) {
       closeSettings();
       return;
@@ -922,7 +932,7 @@ export function createLaserPointer(host: LaserPointerHost): LaserPointer {
   };
 
   function on() {
-    if (active) {
+    if (active || isMetre()) {
       return;
     }
     active = true;
@@ -1000,7 +1010,6 @@ export function createLaserPointer(host: LaserPointerHost): LaserPointer {
     });
     return btn;
   };
-  const isMetre = () => root.getAttribute("data-laolao-mode") === "metre";
 
   // The toolbox is global, not tied to one mode's workspace rail: it mounts
   // into the sidebar footer icon bar. Metre has no laser pointer.
@@ -1012,9 +1021,10 @@ export function createLaserPointer(host: LaserPointerHost): LaserPointer {
       footer;
     const existing = doc.getElementById(LASER_ENTRY_ID);
     const metre = isMetre();
-    if (metre && active) {
-      // Switching into Metre closes an open toolbox: canvas and listeners go.
+    if (metre) {
+      // The fallback poll also closes settings when no overlay was active.
       off();
+      closeSettings();
     }
     if (!bar || metre) {
       existing?.remove();
@@ -1055,8 +1065,20 @@ export function createLaserPointer(host: LaserPointerHost): LaserPointer {
       "pinkie-rail-quick",
       pinkieIconMarkup("wand") || laserSvg(LASER_TOOLS.laser.icon),
     );
-    const anchor = rail.querySelector("#laolao-browser-workspace-entry, #pinkie-party-entry");
-    rail.insertBefore(btn, anchor?.parentElement === rail ? anchor : null);
+    if (host.placeInRail?.(rail, btn)) {
+      return;
+    }
+    // Older native domWatch builds do not publish placeInRail yet. Use the
+    // same order for this launcher without claiming or mutating that global.
+    const anchor = Array.from(rail.children).find((child) =>
+      [
+        "laolao-browser-workspace-entry",
+        "pinkie-party-entry",
+        "pinkie-roundtable-entry",
+        "pinkie-power-entry",
+      ].includes(child.id),
+    );
+    rail.insertBefore(btn, anchor ?? null);
   };
 
   return {

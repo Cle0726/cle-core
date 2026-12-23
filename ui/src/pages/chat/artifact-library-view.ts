@@ -144,6 +144,10 @@ export function createArtifactLibraryView(ctx: ArtifactHostContext): ArtifactLib
 
   function openLibrary(options: OpenLibraryOptions = {}): HTMLDivElement {
     closeLibrary();
+    let opener = document.activeElement;
+    while (opener?.shadowRoot?.activeElement) {
+      opener = opener.shadowRoot.activeElement;
+    }
     const plain = isMetre(); // Metre 里不带碧琪的称呼
 
     const page = el("div", "pinkie-art-page");
@@ -157,6 +161,15 @@ export function createArtifactLibraryView(ctx: ArtifactHostContext): ArtifactLib
     search.placeholder = "搜索作品";
     search.setAttribute("aria-label", "搜索作品");
     const close = button("关闭作品库", "pinkie-art-close", closeLibrary, "×");
+    const pageTools = (
+      win as SidebarWindow & {
+        Pinkie?: { pageTools?: { back?: (close: () => void, label: string) => HTMLElement } };
+      }
+    ).Pinkie?.pageTools;
+    const back = pageTools?.back?.(closeLibrary, "返回上一页");
+    if (back) {
+      head.append(back);
+    }
     head.append(title, search, close);
 
     const filters = el("div", "pinkie-art-filters");
@@ -243,7 +256,10 @@ export function createArtifactLibraryView(ctx: ArtifactHostContext): ArtifactLib
       card.append(thumb, info);
 
       card.addEventListener("click", () => {
-        void preview.openViewer(item.id, { onChange: () => void controller.load() });
+        void preview.openViewer(item.id, {
+          libraryPage: page,
+          onChange: () => void controller.load(),
+        });
       });
       card.addEventListener("keydown", (event) => {
         if (event.key === "Enter" || event.key === " ") {
@@ -303,10 +319,15 @@ export function createArtifactLibraryView(ctx: ArtifactHostContext): ArtifactLib
     search.addEventListener("input", onInput);
 
     const onKey = (event: KeyboardEvent): void => {
-      if (event.key !== "Escape" || document.querySelector(".pinkie-art-viewer")) {
-        return;
-      }
-      if (event.target === search && event.isComposing) {
+      if (
+        event.key !== "Escape" ||
+        event.defaultPrevented ||
+        event.isComposing ||
+        event.keyCode === 229 ||
+        document.querySelector(".pinkie-art-viewer, .pinkie-art-confirm") ||
+        !(event.target instanceof Node) ||
+        !page.contains(event.target)
+      ) {
         return;
       }
       event.preventDefault();
@@ -337,7 +358,16 @@ export function createArtifactLibraryView(ctx: ArtifactHostContext): ArtifactLib
         document.removeEventListener("keydown", onKey, true);
         window.removeEventListener("resize", onResize);
         controller.dispose();
+        const owned = page.contains(document.activeElement);
         page.remove();
+        if (
+          owned &&
+          opener instanceof HTMLElement &&
+          opener.isConnected &&
+          document.activeElement === document.body
+        ) {
+          opener.focus({ preventScroll: true });
+        }
       },
     };
 

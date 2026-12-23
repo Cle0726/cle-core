@@ -4,6 +4,7 @@
 // dynamically so the module stays inert outside the Pinkie app shell.
 
 import { artifactAgentFor, artifactRevealLabel } from "./artifact-display.ts";
+import { artifactCanOpen } from "./artifact-output-preview.ts";
 import { createShortcutSheetFocus } from "./artifact-shortcuts-focus.ts";
 
 export type ArtifactRpcFn = (
@@ -238,7 +239,8 @@ export function createArtifactHostContext(options: {
 
   const openFile = async (path: string): Promise<void> => {
     try {
-      await native({ type: "openFile", path });
+      // A preview never authorizes running a generated script or executable.
+      await native({ type: artifactCanOpen(win, path) ? "openFile" : "revealFile", path });
     } catch (error) {
       toast(errorText(error, "没能打开"));
     }

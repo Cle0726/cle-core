@@ -4,6 +4,9 @@
 // laolao-laser-pointer.js guard reads, the DOMContentLoaded decision, inertness
 // next to the legacy window.__laolaoLaser, and the footer / rail re-mount poll.
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { installDomWatch } from "../dom-watch/dom-watch-boot.ts";
+import { stats as domWatchStats } from "../dom-watch/dom-watch.ts";
+import { installQuiet, resetQuietForTests } from "../quiet-boot.ts";
 import {
   LEGACY_API,
   NATIVE_FLAG,
@@ -22,6 +25,8 @@ afterEach(() => {
   delete win[NATIVE_FLAG];
   delete win[LEGACY_API];
   delete win.Pinkie;
+  delete win["__pinkieQuiet"];
+  document.documentElement.removeAttribute("data-laolao-mode");
   document.body.replaceChildren();
   vi.restoreAllMocks();
 });
@@ -201,6 +206,158 @@ describe("startLaserPointer", () => {
     expect(document.getElementById("pinkie-laser-entry")).toBeNull();
     tick();
     expect(document.getElementById("pinkie-laser-entry")).toBeNull();
+  });
+
+  it("uses the current domWatch.placeInRail contract, falling back to the ordered rail anchors", () => {
+    rail();
+    const host = document.querySelector(".chat-workspace-rail")!;
+    host.innerHTML =
+      '<button id="pinkie-night-rail-entry"></button><button id="pinkie-power-entry"></button>';
+    started = startLaserPointer(win);
+    const ids = () => Array.from(host.children, (child) => child.id);
+    expect(ids()).toEqual([
+      "pinkie-night-rail-entry",
+      "pinkie-laser-rail-entry",
+      "pinkie-power-entry",
+    ]);
+
+    // A legacy domWatch owner can be published after the native boot.
+    const placeInRail = vi.fn(function (this: unknown, container: Element, button: Element) {
+      container.insertBefore(button, container.querySelector("#pinkie-power-entry"));
+      expect(this).toBe(win.Pinkie?.domWatch);
+    });
+    win.Pinkie = { domWatch: { placeInRail } };
+    host.querySelector("#pinkie-laser-rail-entry")?.remove();
+    started!.mountRail();
+    expect(placeInRail).toHaveBeenCalledWith(host, host.querySelector("#pinkie-laser-rail-entry"));
+    expect(ids()).toEqual([
+      "pinkie-night-rail-entry",
+      "pinkie-laser-rail-entry",
+      "pinkie-power-entry",
+    ]);
+  });
+
+  it("stops a native domWatch handle and unregisters quiet hooks on disposal", () => {
+    const stop = vi.fn();
+    const poll = vi.fn(() => ({ stop }));
+    const register = vi.fn();
+    const unregister = vi.fn();
+    win.Pinkie = { domWatch: { poll } };
+    win["__pinkieQuiet"] = { quiet: false, register, unregister };
+    started = startLaserPointer(win);
+    expect(register).toHaveBeenCalledWith("laser", {
+      suspend: expect.any(Function),
+      resume: expect.any(Function),
+    });
+    expect(poll).toHaveBeenCalledTimes(1);
+    started!.dispose();
+    expect(stop).toHaveBeenCalledTimes(1);
+    expect(unregister).toHaveBeenCalledWith("laser");
+    started = null;
+    const hooks = register.mock.calls[0][1] as { resume: () => void };
+    hooks.resume();
+    expect(poll).toHaveBeenCalledTimes(1);
+  });
+
+  it("suspends all toolbox UI immediately in quiet mode and restores one poll on exit", () => {
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+    const stop = vi.fn();
+    const poll = vi.fn(() => ({ stop }));
+    const register = vi.fn();
+    const quiet = { quiet: false, register };
+    win.Pinkie = { domWatch: { poll } };
+    win["__pinkieQuiet"] = quiet;
+    footer();
+    rail();
+    started = startLaserPointer(win);
+    started!.on();
+    started!.openSettings();
+    expect(document.getElementById("pinkie-laser-settings")).not.toBeNull();
+    expect(document.getElementById("pinkie-laser-canvas")).not.toBeNull();
+
+    const hooks = register.mock.calls[0][1] as { suspend: () => void; resume: () => void };
+    quiet.quiet = true;
+    document.documentElement.setAttribute("data-laolao-mode", "metre");
+    hooks.suspend();
+    expect(stop).toHaveBeenCalledTimes(1);
+    for (const id of [
+      "pinkie-laser-settings",
+      "pinkie-laser-canvas",
+      "pinkie-laser-entry",
+      "pinkie-laser-rail-entry",
+    ]) {
+      expect(document.getElementById(id)).toBeNull();
+    }
+    started!.on();
+    started!.openSettings();
+    expect(started!.active()).toBe(false);
+    expect(document.getElementById("pinkie-laser-settings")).toBeNull();
+    document.documentElement.setAttribute("data-laolao-mode", "chat");
+    quiet.quiet = false;
+    hooks.resume();
+    hooks.resume();
+    expect(poll).toHaveBeenCalledTimes(2);
+    expect(document.querySelectorAll("#pinkie-laser-entry")).toHaveLength(1);
+    expect(document.querySelectorAll("#pinkie-laser-rail-entry")).toHaveLength(1);
+    expect(started!.active()).toBe(false);
+  });
+
+  it("starts in quiet mode with no launcher, timer, or overlay and wakes only on exit", () => {
+    const register = vi.fn();
+    const poll = vi.fn();
+    const quiet = { quiet: true, register };
+    win.Pinkie = { domWatch: { poll } };
+    win["__pinkieQuiet"] = quiet;
+    document.documentElement.setAttribute("data-laolao-mode", "metre");
+    footer();
+    rail();
+    started = startLaserPointer(win);
+    expect(poll).not.toHaveBeenCalled();
+    expect(document.getElementById("pinkie-laser-entry")).toBeNull();
+    started!.on();
+    expect(started!.active()).toBe(false);
+    const hooks = register.mock.calls[0][1] as { resume: () => void };
+    quiet.quiet = false;
+    document.documentElement.setAttribute("data-laolao-mode", "chat");
+    hooks.resume();
+    expect(poll).toHaveBeenCalledTimes(1);
+    expect(document.getElementById("pinkie-laser-entry")).not.toBeNull();
+  });
+
+  it("native domWatch timer count reaches zero in Metre with the real quiet scheduler", async () => {
+    const events = new EventTarget();
+    const target = {
+      document,
+      addEventListener: events.addEventListener.bind(events),
+      removeEventListener: events.removeEventListener.bind(events),
+      dispatchEvent: events.dispatchEvent.bind(events),
+    } as LaserPointerTarget;
+    const before = domWatchStats().timerCount;
+    installDomWatch(target);
+    installQuiet(target);
+    footer();
+    rail();
+    try {
+      started = startLaserPointer(target);
+      expect(domWatchStats().timerCount).toBe(before + 1);
+      document.documentElement.setAttribute("data-laolao-mode", "metre");
+      await Promise.resolve();
+      expect(domWatchStats().timerCount).toBe(before);
+      expect(document.getElementById("pinkie-laser-entry")).toBeNull();
+      document.documentElement.setAttribute("data-laolao-mode", "chat");
+      await Promise.resolve();
+      expect(domWatchStats().timerCount).toBe(before + 1);
+      expect(document.getElementById("pinkie-laser-entry")).not.toBeNull();
+      started!.dispose();
+      started = null;
+      expect(domWatchStats().timerCount).toBe(before);
+    } finally {
+      started?.dispose();
+      started = null;
+      resetQuietForTests();
+      document.documentElement.removeAttribute("data-laolao-mode");
+      document.documentElement.removeAttribute("data-pinkie-quiet");
+    }
   });
 
   it("switching into Metre closes an open toolbox and drops the launcher on the next tick", () => {

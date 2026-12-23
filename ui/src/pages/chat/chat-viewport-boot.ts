@@ -21,6 +21,7 @@ import {
 } from "./chat-viewport.ts";
 
 const BRIDGE = "__pinkieChatViewport";
+const PERF_MARKER = "__laolaoPerf";
 
 // The skin can load the entry twice, with and without its cache query. Keep
 // native ownership on the installation target, not in either module instance.
@@ -39,6 +40,35 @@ export function installChatViewport(
     return null;
   }
   const viewport = createChatViewport(options);
+  // This boolean was published by the legacy install/dispose pair and is
+  // read by downstream compatibility checks (e.g. metre-pins). Keep it tied
+  // to the controller even when native callers use the viewport directly.
+  let installed = false;
+  const marker = Object.getOwnPropertyDescriptor(target, PERF_MARKER);
+  if (!marker || marker.configurable) {
+    Object.defineProperty(target, PERF_MARKER, {
+      get: () => installed,
+      set: () => {},
+      enumerable: true,
+      configurable: false,
+    });
+  }
+  const publishMarker = (next: boolean) => {
+    installed = next;
+    if (marker && !marker.configurable && marker.writable) {
+      target[PERF_MARKER] = installed;
+    }
+  };
+  const install = viewport.install;
+  const dispose = viewport.dispose;
+  viewport.install = () => {
+    install();
+    publishMarker(true);
+  };
+  viewport.dispose = () => {
+    dispose();
+    publishMarker(false);
+  };
   const bridge: ChatViewportApi = {
     install: viewport.install,
     dispose: viewport.dispose,

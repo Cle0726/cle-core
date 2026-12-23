@@ -446,7 +446,7 @@ function activate(root: PowerSettingsBootRoot, doc: Document): PowerSettingsBoot
       }
       const first = focusables[0];
       const last = focusables[focusables.length - 1];
-      if (event.shiftKey && doc.activeElement === first) {
+      if (event.shiftKey && (doc.activeElement === first || doc.activeElement === sheetDialog)) {
         event.preventDefault();
         last.focus();
       } else if (!event.shiftKey && doc.activeElement === last) {

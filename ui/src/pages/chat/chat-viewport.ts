@@ -22,8 +22,8 @@
  * Differences from the injection, by design: no MutationObserver and no 1s
  * polling. The chat pane calls {@link ChatViewport.sync} after each render and
  * {@link ChatViewport.release} on disconnect. The `<style>` tag the injection
- * appended lives in the stylesheet instead. `window.__laolaoPerf` had no
- * readers and is not set.
+ * appended lives in the stylesheet instead. The compatibility marker
+ * `window.__laolaoPerf` is owned by chat-viewport-boot.ts.
  */
 import { normalizeMessageKey, OFFSCREEN_BUFFER_PX } from "../../lib/perf-keys.ts";
 

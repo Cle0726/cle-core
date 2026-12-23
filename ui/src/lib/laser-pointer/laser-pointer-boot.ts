@@ -14,7 +14,8 @@
  * existing contract: classic-shell and the 进阶调节 checks read it, it is not a
  * new global; classic-shell's 演示工具设置 calls its `openSettings`) and
  * re-mounts the rail and footer launchers through `Pinkie.domWatch.poll` at
- * the injection's 1.5s, looked up at attach time. No observers.
+ * the injection's 1.5s, looked up at attach time. The quiet scheduler owns
+ * suspend/resume, so there are no polls or active toolbox in Metre. No observers.
  */
 import { createLaserPointer, type LaserPointer, type LaserTuning } from "./laser-pointer.ts";
 
@@ -23,13 +24,25 @@ export const LEGACY_API = "__laolaoLaser";
 const MOUNT_POLL_MS = 1500;
 
 type PinkieLike = {
-  domWatch?: { poll?: (handler: () => void, ms: number) => unknown };
+  domWatch?: {
+    poll?: (handler: () => void, ms: number) => unknown;
+    placeInRail?: (rail: Element, button: Element) => unknown;
+  };
 };
+
+type QuietLike = {
+  quiet?: boolean;
+  register?: (name: string, hooks: { suspend: () => void; resume: () => void }) => unknown;
+  unregister?: (name: string) => unknown;
+};
+
+const QUIET_KEY = "__pinkieQuiet";
 
 export type LaserPointerTarget = Record<string, unknown> & {
   document?: Document;
   Pinkie?: PinkieLike | null;
   PinkieTuning?: LaserTuning | null;
+  [QUIET_KEY]?: QuietLike | null;
 };
 
 function readStorage(target: LaserPointerTarget): Storage | null {
@@ -52,6 +65,15 @@ export function startLaserPointer(target: LaserPointerTarget): LaserPointer | nu
     win,
     storage: readStorage(target),
     tuning: () => target.PinkieTuning,
+    quiet: () => target[QUIET_KEY]?.quiet === true,
+    placeInRail: (rail, button) => {
+      const domWatch = target.Pinkie?.domWatch;
+      if (typeof domWatch?.placeInRail !== "function") {
+        return false;
+      }
+      domWatch.placeInRail(rail, button);
+      return true;
+    },
   });
   Object.defineProperty(target, LEGACY_API, {
     value: Object.freeze({
@@ -74,34 +96,64 @@ export function startLaserPointer(target: LaserPointerTarget): LaserPointer | nu
     enumerable: false,
     configurable: true,
   });
-  // The re-mount tick goes quiet on dispose(): the interval fallback is
-  // cleared, and a domWatch.poll handle is stopped when it hands one back.
+  const disposePointer = pointer.dispose;
   let disposed = false;
+  let polling = false;
+  let stopPoll: (() => void) | undefined;
   const tick = () => {
-    if (!disposed) {
-      pointer.mountRail();
+    if (!disposed && target[QUIET_KEY]?.quiet !== true) {
       pointer.mountLauncher();
+      pointer.mountRail();
     }
   };
-  let stopPoll: (() => void) | undefined;
-  const poll = target.Pinkie?.domWatch?.poll;
-  if (typeof poll === "function") {
-    const handle = poll(tick, MOUNT_POLL_MS);
-    if (typeof handle === "function") {
-      stopPoll = handle as () => void;
+  const startPolling = () => {
+    if (disposed || polling) {
+      return;
     }
-  } else {
-    const id = win.setInterval(tick, MOUNT_POLL_MS);
-    stopPoll = () => win.clearInterval(id);
-  }
-  const disposePointer = pointer.dispose;
-  pointer.dispose = () => {
-    disposed = true;
+    polling = true;
+    const domWatch = target.Pinkie?.domWatch;
+    if (typeof domWatch?.poll === "function") {
+      const handle = domWatch.poll(tick, MOUNT_POLL_MS);
+      if (typeof handle === "function") {
+        stopPoll = handle as () => void;
+      } else if (handle && typeof (handle as { stop?: unknown }).stop === "function") {
+        stopPoll = () => (handle as { stop: () => void }).stop();
+      }
+    } else {
+      const id = win.setInterval(tick, MOUNT_POLL_MS);
+      stopPoll = () => win.clearInterval(id);
+    }
+  };
+  const stopPolling = () => {
+    polling = false;
     stopPoll?.();
+    stopPoll = undefined;
+  };
+  const suspend = () => {
+    stopPolling();
+    // Unlike a mount tick alone, this also closes settings when the overlay
+    // was inactive and stops its RAF/listeners before quiet mode is painted.
     disposePointer();
   };
-  pointer.mountLauncher();
-  pointer.mountRail();
+  const resume = () => {
+    if (!disposed && target[QUIET_KEY]?.quiet !== true) {
+      tick();
+      startPolling();
+    }
+  };
+  const quiet = target[QUIET_KEY];
+  if (typeof quiet?.register === "function") {
+    quiet.register("laser", { suspend, resume });
+  }
+  resume();
+  pointer.dispose = () => {
+    if (disposed) {
+      return;
+    }
+    disposed = true;
+    suspend();
+    quiet?.unregister?.("laser");
+  };
   return pointer;
 }
 

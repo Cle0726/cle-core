@@ -301,6 +301,32 @@ describe("pngFromPixels / pngOf", () => {
     expect(blob.size).toBeGreaterThan(8);
   });
 
+  it("preserves the DOM canvas receiver when encoding or falling back to a data URL", async () => {
+    const encoded = new Blob([new Uint8Array([1, 2, 3])], { type: "image/png" });
+    const direct = makeFakeCanvas({
+      toBlob(cb) {
+        if (this !== direct) {
+          throw new TypeError("Illegal invocation");
+        }
+        cb(encoded);
+      },
+    });
+    expect(await pngOf(direct)).toBe(encoded);
+
+    const fallback = makeFakeCanvas({
+      toBlob(cb) {
+        cb(null);
+      },
+      toDataURL() {
+        if (this !== fallback) {
+          throw new TypeError("Illegal invocation");
+        }
+        return "data:image/png;base64,AQID";
+      },
+    });
+    expect((await pngOf(fallback)).size).toBe(3);
+  });
+
   it("falls back from toBlob to pixel packing", async () => {
     const canvas = makeFakeCanvas(
       { width: 2, height: 2, toBlob: (cb) => cb(null) },

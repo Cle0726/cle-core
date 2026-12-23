@@ -4,7 +4,11 @@ import {
   METRE_BOARD_STATE_EVENT,
   startMetreBoardBoot,
   type MetreBoardBootTarget,
+  type MetreBoardLegacyBridge,
 } from "./metre-board-boot.ts";
+
+const bridgeKey = ["_", "_pinkieMetreBoardData"].join("");
+const getBridge = () => target()[bridgeKey] as MetreBoardLegacyBridge | undefined;
 
 function target(): MetreBoardBootTarget {
   return window as unknown as MetreBoardBootTarget;
@@ -192,6 +196,70 @@ describe("metre-board-boot", () => {
     boot?.dispose();
   });
 
+  it("preserves stale data on reconnect to the same gateway but clears it before a different gateway loads", async () => {
+    document.documentElement.setAttribute("data-metre-board", "plan");
+    const first = { request: vi.fn(async () => SNAPSHOT) };
+    const other = { request: vi.fn(async () => ({ ...SNAPSHOT, rawCount: 2 })) };
+    const boot = startMetreBoardBoot(target(), first);
+    try {
+      await boot?.refresh();
+      const bridge = getBridge()!;
+      const prior = bridge.data;
+      expect(prior).not.toBeNull();
+      boot?.setClient(null);
+      expect(bridge.data).toBe(prior);
+      expect(bridge.stale).toBe(true);
+      boot?.setClient(first);
+      expect(bridge.data).toBe(prior);
+      expect(bridge.stale).toBe(true);
+      await vi.advanceTimersByTimeAsync(500);
+      expect(bridge.stale).toBe(false);
+      boot?.setClient(null);
+      boot?.setClient(other);
+      expect(bridge.data).toBeNull();
+      expect(bridge.stale).toBe(false);
+      expect(boot?.client.getViewState().status).toBe("loading");
+      expect(other.request).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(500);
+      expect(boot?.client.getViewState().snapshot?.rawCount).toBe(2);
+      expect(bridge.data).not.toBeNull();
+    } finally {
+      boot?.dispose();
+    }
+  });
+
+  it("invalidates old in-flight reads when a distinct gateway replaces the current one outside Metre", async () => {
+    document.documentElement.setAttribute("data-metre-board", "plan");
+    let release: (value: unknown) => void = () => {};
+    const first = {
+      request: vi.fn(
+        () =>
+          new Promise((resolve) => {
+            release = resolve;
+          }),
+      ),
+    };
+    const next = { request: vi.fn(async () => ({ ...SNAPSHOT, rawCount: 2 })) };
+    const boot = startMetreBoardBoot(target(), first);
+    try {
+      const pending = boot?.refresh();
+      document.documentElement.setAttribute("data-laolao-mode", "pinkie");
+      boot?.setClient(next);
+      expect(getBridge()?.data).toBeNull();
+      release({ ...SNAPSHOT, rawCount: 99 });
+      await pending;
+      expect(getBridge()?.data).toBeNull();
+      expect(document.documentElement.hasAttribute("data-metre-board-status")).toBe(false);
+      await vi.advanceTimersByTimeAsync(500);
+      expect(next.request).not.toHaveBeenCalled();
+      document.documentElement.setAttribute("data-laolao-mode", "metre");
+      await boot?.refresh();
+      expect(boot?.client.getViewState().snapshot?.rawCount).toBe(2);
+    } finally {
+      boot?.dispose();
+    }
+  });
+
   it("classifies a locked gateway without throwing", async () => {
     document.documentElement.setAttribute("data-metre-board", "plan");
     const request = vi.fn(async () => {
@@ -213,14 +281,90 @@ describe("metre-board-boot", () => {
     boot?.dispose();
   });
 
-  it("is inert when the legacy injection owns the data layer, and publishes no global", () => {
+  it("is inert when the legacy injection owns the data layer, and publishes only its existing contract", () => {
     const key = ["_", "_pinkieMetreBoardData"].join("");
     (window as unknown as Record<string, unknown>)[key] = {};
     expect(startMetreBoardBoot(target(), null)).toBeNull();
     delete (window as unknown as Record<string, unknown>)[key];
     const before = Object.keys(window).filter((k) => k.startsWith("__"));
     const boot = startMetreBoardBoot(target(), null);
-    expect(Object.keys(window).filter((k) => k.startsWith("__"))).toEqual(before);
+    expect(Object.keys(window).filter((k) => k.startsWith("__"))).toEqual([...before, key]);
+    expect(getBridge()?.data).toBeNull();
     boot?.dispose();
+    expect(getBridge()).toBeUndefined();
+  });
+  it("projects validated snapshot voices into the legacy read-only sessions contract", async () => {
+    document.documentElement.setAttribute("data-metre-board", "plan");
+    const voice = {
+      threadId: "fixture-thread",
+      parentThreadId: null,
+      title: "Fixture",
+      model: null,
+      external: true,
+      provider: "Codex",
+      mark: "done",
+      status: null,
+      doing: false,
+      startedAt: null,
+      endedAt: null,
+      requestAt: null,
+      usage: SNAPSHOT.usage,
+    };
+    const request = vi.fn(async () => ({ ...SNAPSHOT, voices: [voice] }));
+    const boot = startMetreBoardBoot(target(), { request });
+    try {
+      const bridge = getBridge()!;
+      expect(bridge.data).toBeNull();
+      expect(bridge.stale).toBe(false);
+      bridge.refresh();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(request).toHaveBeenCalledTimes(1);
+      expect(bridge.data?.sessions).toEqual([
+        {
+          key: "fixture-thread",
+          threadId: "fixture-thread",
+          title: "Fixture",
+          engineName: null,
+          external: true,
+          state: "done",
+          status: "done",
+        },
+      ]);
+      expect(Object.isFrozen(bridge.data?.sessions)).toBe(true);
+      boot?.setClient(null);
+      expect(bridge.stale).toBe(true);
+      expect(bridge.data?.sessions).toHaveLength(1);
+      window.dispatchEvent(new Event("pinkie:session-selected"));
+      expect(bridge.data).toBeNull();
+      expect(bridge.stale).toBe(false);
+      document.documentElement.removeAttribute("data-metre-board");
+      bridge.refresh();
+      await vi.advanceTimersByTimeAsync(500);
+      expect(request).toHaveBeenCalledTimes(1);
+    } finally {
+      boot?.dispose();
+    }
+  });
+
+  it("does not publish a stale bridge snapshot when selection supersedes an in-flight read", async () => {
+    document.documentElement.setAttribute("data-metre-board", "plan");
+    let release: (value: unknown) => void = () => {};
+    const request = vi.fn(
+      () =>
+        new Promise((resolve) => {
+          release = resolve;
+        }),
+    );
+    const boot = startMetreBoardBoot(target(), { request });
+    try {
+      const pending = boot?.refresh();
+      window.dispatchEvent(new Event("pinkie:session-selected"));
+      release(SNAPSHOT);
+      await pending;
+      expect(getBridge()?.data).toBeNull();
+      expect(boot?.client.getViewState().status).toBe("loading");
+    } finally {
+      boot?.dispose();
+    }
   });
 });
