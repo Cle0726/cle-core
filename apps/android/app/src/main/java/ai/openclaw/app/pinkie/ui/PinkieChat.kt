@@ -151,6 +151,14 @@ private fun Messages(
       buildChatTimeline(messages, running, tools, streaming, outboxItemsForSession(outbox, sessionKey, mainKey))
     }
   val reader = rememberChatReaderScrollController(sessionKey = sessionKey, timeline = timeline, historyLoading = loading)
+  // Opening a chat shows its newest line, not the last question with the answer under the composer.
+  var landed by remember(sessionKey) { mutableStateOf(false) }
+  LaunchedEffect(sessionKey, loading, timeline.items.isEmpty()) {
+    if (!landed && !loading && timeline.items.isNotEmpty()) {
+      landed = true
+      reader.jumpToLatest()
+    }
+  }
   val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 78.dp
   Box(modifier = Modifier.fillMaxSize()) {
     LazyColumn(
