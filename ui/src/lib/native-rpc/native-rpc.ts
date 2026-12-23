@@ -4,11 +4,10 @@
  *
  * Covers the native <-> page request/reply bridge (`pinkieNative`), the
  * fixed agent/mode mappings, and `pinkie.prefs.get` / `pinkie.prefs.set`
- * caching. Everything else from the legacy script — notification dispatch,
- * the native-context heartbeat, and the `pinkie:gateway-event` /
- * `pinkie-native` window listeners — is wiring the caller does; this module
- * has zero import-time side effects and touches no `window.__*` global.
+ * caching. Browser-only shell actions are installed lazily after legacy defer
+ * scripts have had the chance to claim the bridge.
  */
+import { installNativeBridgePage, type NativeBridgePageTarget } from "./native-bridge-page.ts";
 
 export interface NativeBridgeWindowLike {
   webkit?: {
@@ -121,12 +120,19 @@ export function createNativeRpc(deps: NativeRpcDeps): NativeRpcController {
   let sequence = 0;
   let prefs: NativeRpcPrefs | null = null;
   let prefsAt = 0;
+  const page =
+    typeof window !== "undefined" && deps.win === window
+      ? (window as NativeBridgePageTarget)
+      : undefined;
+  let disposePage: (() => void) | undefined;
 
   function pinkieNativeImpl(message: Record<string, unknown>, timeout = 120_000): Promise<unknown> {
     const mac = deps.win.webkit?.messageHandlers?.pinkieNative;
     if (mac) {
       sequence += 1;
-      const reqId = `n${sequence}-${now().toString(36)}`;
+      // Both owners can have requests pending during the defer handoff.
+      // The shell echoes this opaque string; reserve a native-only suffix.
+      const reqId = `n${sequence}-${now().toString(36)}-core`;
       return new Promise((resolve, reject) => {
         const timer = scheduleTimeout(() => {
           pending.delete(reqId);
@@ -233,20 +239,29 @@ export function createNativeRpc(deps: NativeRpcDeps): NativeRpcController {
         deps.win.location.assign(next.href);
         return;
       }
-      deps.navigateSession?.(key);
+      if (deps.navigateSession) {
+        deps.navigateSession(key);
+      } else {
+        page?.["__laolaoSidebar"]?.navigateSession?.(key);
+      }
     };
-    if (mode === "metre" && deps.ensureMetreUnlocked) {
-      void deps.ensureMetreUnlocked().then((ok) => {
-        if (ok) {
-          go();
-        }
-      });
-      return;
+    if (mode === "metre") {
+      const unlock =
+        deps.ensureMetreUnlocked?.() ?? page?.["__pinkieMetreLock"]?.ensureUnlocked?.();
+      if (unlock) {
+        void unlock.then((ok) => {
+          if (ok) {
+            go();
+          }
+        });
+        return;
+      }
     }
     go();
   }
 
   function dispose(): void {
+    disposePage?.();
     pending.clear();
     for (const timer of timers.values()) {
       cancelTimeout(timer);
@@ -254,7 +269,7 @@ export function createNativeRpc(deps: NativeRpcDeps): NativeRpcController {
     timers.clear();
   }
 
-  return {
+  const controller: NativeRpcController = {
     pinkieNative: pinkieNativeImpl,
     handleReply,
     request,
@@ -264,4 +279,17 @@ export function createNativeRpc(deps: NativeRpcDeps): NativeRpcController {
     currentMode,
     dispose,
   };
+  if (page) {
+    disposePage = installNativeBridgePage({
+      win: page,
+      controller,
+      now,
+      currentKey: () => currentKeyOf(page.location.href),
+      agentOf,
+      modeAgents: MODE_AGENT,
+      modeLabels: MODE_LABEL,
+      hasNative: () => hasNative(deps.win),
+    });
+  }
+  return controller;
 }
