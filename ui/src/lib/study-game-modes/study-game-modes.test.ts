@@ -486,6 +486,70 @@ describe("study-game-modes (K6-22b)", () => {
         false,
       );
     });
+
+    it("replaces stale result previews on replay, reflows popup, and cancels detached/reduced timers", async () => {
+      vi.useFakeTimers();
+      const { game } = createFakeGame();
+      const fx = createFakeFx();
+      const motion = { reduced: false };
+      const loadout = createLoadoutMode({
+        game,
+        fx,
+        desk: { motion } as unknown as StudyDeskHost,
+      });
+
+      const ribbonCard = document.createElement("div");
+      const popupCard = document.createElement("div");
+      document.body.append(ribbonCard, popupCard);
+
+      // Replay replaces previous :scope > .pkl-res and suppresses the replaced burst timer.
+      await loadout.result(ribbonCard, { style: getLoadoutStyle("result:ribbon"), rank: "A" });
+      expect(ribbonCard.querySelectorAll(":scope > .pkl-res")).toHaveLength(1);
+      vi.advanceTimersByTime(180);
+      await loadout.result(ribbonCard, { style: getLoadoutStyle("result:ribbon"), rank: "A" });
+      expect(ribbonCard.querySelectorAll(":scope > .pkl-res")).toHaveLength(1);
+      vi.advanceTimersByTime(210);
+      expect(fx.burst).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(200);
+      expect(fx.burst).toHaveBeenCalledTimes(1);
+      expect(fx.burst).toHaveBeenCalledWith("confetti", expect.any(Object), expect.any(Object));
+
+      // Another card's preview must not cancel ribbonCard's still-visible layer.
+      await loadout.result(popupCard, { style: getLoadoutStyle("result:popup"), rank: "A" });
+      expect(ribbonCard.querySelectorAll(":scope > .pkl-res")).toHaveLength(1);
+      expect(popupCard.querySelectorAll(":scope > .pkl-res")).toHaveLength(1);
+      expect(popupCard.classList.contains("pkl-popup")).toBe(true);
+
+      // Replaying popup forces a reflow before re-adding .pkl-popup and cancels old burst & class timers.
+      const offsetWidthGetter = vi.spyOn(popupCard, "offsetWidth", "get").mockReturnValue(120);
+      vi.advanceTimersByTime(110);
+      await loadout.result(popupCard, { style: getLoadoutStyle("result:popup"), rank: "A" });
+      expect(offsetWidthGetter).toHaveBeenCalledTimes(1);
+      expect(popupCard.querySelectorAll(":scope > .pkl-res")).toHaveLength(1);
+      expect(popupCard.classList.contains("pkl-popup")).toBe(true);
+      // At t=1250ms from first popup (1140ms into second), old 420ms burst was suppressed
+      // and old 1200ms timer must NOT strip .pkl-popup from the active replay.
+      vi.advanceTimersByTime(1140);
+      expect(popupCard.classList.contains("pkl-popup")).toBe(true);
+      expect(fx.burst).toHaveBeenCalledTimes(2);
+      expect(fx.burst).toHaveBeenLastCalledWith("cards", expect.any(Object), expect.any(Object));
+
+      // Switching to reduced motion clears existing preview layer and popup class.
+      motion.reduced = true;
+      await loadout.result(popupCard, { style: getLoadoutStyle("result:popup"), rank: "A" });
+      expect(popupCard.querySelectorAll(":scope > .pkl-res")).toHaveLength(0);
+      expect(popupCard.classList.contains("pkl-popup")).toBe(false);
+
+      // Detaching host suppresses delayed timers for fireworks & stamp-rain.
+      motion.reduced = false;
+      vi.mocked(fx.burst!).mockClear();
+      vi.mocked(fx.sfx!).mockClear();
+      await loadout.result(popupCard, { style: getLoadoutStyle("result:fireworks"), rank: "S" });
+      popupCard.remove();
+      vi.advanceTimersByTime(3000);
+      expect(fx.burst).not.toHaveBeenCalled();
+      expect(fx.sfx).not.toHaveBeenCalled();
+    });
   });
 
   // ───────────── 2. Battle (Hotspot #28) ─────────────
@@ -1041,6 +1105,114 @@ describe("study-game-modes (K6-22b)", () => {
       });
       expect(callSpy).toHaveBeenCalledWith("awards.ack", { ids: ["aw-1"] });
       gaRt?.unmount?.();
+    });
+
+    it("guards codex tab switches and detached hosts with revision/ticket ownership and atomic paint", async () => {
+      const pendingMonsters: Array<{
+        filter: string;
+        resolve: (value: { monsters: Array<{ species: string }> }) => void;
+      }> = [];
+      let releasePreload: (() => void) | null = null;
+      const preloadGate = new Promise<void>((resolve) => {
+        releasePreload = resolve;
+      });
+      const forms: StudyGameForm[] = [
+        createFakeForm({ id: "pinkie", name: "碧琪", owned: true, awakened: false }),
+      ];
+      const { game } = createFakeGame(
+        (method, params) => {
+          if (method === "monsters.list") {
+            return new Promise<{ monsters: Array<{ species: string }> }>((resolve) => {
+              pendingMonsters.push({ filter: String(params?.filter ?? ""), resolve });
+            });
+          }
+          if (method === "shop.catalog") {
+            return { shelves: { permanent: [{ kind: "hit", itemId: "hit:ink", name: "墨水" }] } };
+          }
+          return {};
+        },
+        undefined,
+        forms,
+      );
+      const origManifest = game.manifest;
+      game.manifest = vi.fn(async () => {
+        await preloadGate;
+        return origManifest();
+      });
+
+      const fx = createFakeFx();
+      const loadout = createLoadoutMode({ game, fx });
+      const shop = createShopMode({ game, fx, loadout });
+
+      const host = document.createElement("div");
+      document.body.append(host);
+
+      const mountPromise = shop.mountCodex(host, { local: () => ({}) });
+      const tabBtn = (label: string) =>
+        [...host.querySelectorAll<HTMLButtonElement>(".pkg-seg button")].find(
+          (b) => b.textContent === label,
+        )!;
+
+      // User clicks "收藏品" before initial preload resolves: initial !revision guard must not clobber it.
+      tabBtn("收藏品").click();
+      await vi.waitFor(() => {
+        expect(host.querySelector(".pks-dex.is-items")).not.toBeNull();
+      });
+      releasePreload!();
+      await mountPromise;
+      expect(host.querySelector(".pks-dex.is-items")).not.toBeNull();
+      expect(pendingMonsters).toHaveLength(0);
+
+      // Switch to "错题怪" (request batch 0..1), then immediately to "收藏品": late monsters reply must be dropped.
+      tabBtn("错题怪").click();
+      await vi.waitFor(() => expect(pendingMonsters).toHaveLength(2));
+      tabBtn("收藏品").click();
+      await vi.waitFor(() => expect(host.querySelector(".pks-dex.is-items")).not.toBeNull());
+      for (const req of pendingMonsters.slice(0, 2)) {
+        req.resolve({ monsters: req.filter === "captured" ? [{ species: "echo-bat" }] : [] });
+      }
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(host.querySelector(".pks-dex.is-items")).not.toBeNull();
+
+      // Switch monsters -> forms -> monsters: newer monsters reply (batch 4..5) must not be overwritten by older (batch 2..3).
+      tabBtn("错题怪").click();
+      await vi.waitFor(() => expect(pendingMonsters).toHaveLength(4));
+      tabBtn("形态").click();
+      await vi.waitFor(() => expect(host.querySelector(".pks-dex.is-forms")).not.toBeNull());
+      tabBtn("错题怪").click();
+      await vi.waitFor(() => expect(pendingMonsters).toHaveLength(6));
+
+      for (const req of pendingMonsters.slice(4, 6)) {
+        req.resolve({ monsters: req.filter === "captured" ? [{ species: "paper-fox" }] : [] });
+      }
+      await vi.waitFor(() => {
+        const names = [...host.querySelectorAll('.pks-dex__card[data-state="caught"] b')].map(
+          (el) => el.textContent,
+        );
+        expect(names).toEqual(["纸狐"]);
+      });
+      for (const req of pendingMonsters.slice(2, 4)) {
+        req.resolve({ monsters: req.filter === "captured" ? [{ species: "echo-bat" }] : [] });
+      }
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(
+        [...host.querySelectorAll('.pks-dex__card[data-state="caught"] b')].map(
+          (el) => el.textContent,
+        ),
+      ).toEqual(["纸狐"]);
+
+      // Detaching host while a tab request is in-flight prevents painting into the detached DOM.
+      tabBtn("错题怪").click();
+      await vi.waitFor(() => expect(pendingMonsters).toHaveLength(8));
+      host.remove();
+      for (const req of pendingMonsters.slice(6, 8)) {
+        req.resolve({ monsters: req.filter === "captured" ? [{ species: "echo-bat" }] : [] });
+      }
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(host.querySelector(".pks-dex")).toBeNull();
     });
   });
 

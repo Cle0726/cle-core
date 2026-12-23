@@ -204,12 +204,12 @@ export function createLearningInline(deps: LearningInlineDeps): LearningInlineAp
   };
   const button = (
     label: string,
-    fn: () => void | Promise<void>,
+    fn: (event: MouseEvent) => void | Promise<void>,
     className = "",
   ): HTMLButtonElement => {
     const el = node("button", `pinkie-il-button ${className}`, label);
     el.type = "button";
-    el.addEventListener("click", () => void fn());
+    el.addEventListener("click", (event) => void fn(event));
     return el;
   };
   const call = (method: string, params: unknown): Promise<unknown> => {
@@ -1421,7 +1421,7 @@ export function createLearningInline(deps: LearningInlineDeps): LearningInlineAp
       const pool = node("div", "pinkie-il-pair-pool");
       pool.setAttribute("aria-label", "待分桶的键值对");
       const buckets = node("div", "pinkie-il-buckets");
-      const place = (id: string, bucket: number): void => {
+      const place = (id: string, bucket: number, restoreFocus = false): void => {
         if (!pairs.some((pair) => pair.id === id)) {
           return;
         }
@@ -1430,6 +1430,11 @@ export function createLearningInline(deps: LearningInlineDeps): LearningInlineAp
         this.selectedPair = "";
         this.enqueue("visual", { state: { assignments: { [id]: bucket }, phase: "shuffle" } });
         preserve(this.element, () => this.renderContent());
+        if (restoreFocus) {
+          this.body
+            .querySelector<HTMLElement>(`[data-pinkie-bucket-button="${bucket}"]`)
+            ?.focus({ preventScroll: true });
+        }
       };
       const pairButton = (pair: { id: string; key: string }): HTMLElement => {
         const chip = node("div", "pinkie-il-button pinkie-il-pair", `(${pair.key}, 1)`);
@@ -1480,9 +1485,13 @@ export function createLearningInline(deps: LearningInlineDeps): LearningInlineAp
         const bucket = node("div", "pinkie-il-bucket");
         bucket.dataset.pinkieBucket = String(index);
         bucket.append(node("strong", "", `桶 ${index + 1}`));
-        const put = button(`放入桶 ${index + 1}`, () =>
+        const put = button(`放入桶 ${index + 1}`, (event) =>
           this.selectedPair
-            ? place(this.selectedPair, index)
+            ? place(
+                this.selectedPair,
+                index,
+                event.detail === 0 && doc.activeElement === event.currentTarget,
+              )
             : this.say("先点选一个键值对，或直接拖到这里"),
         );
         put.dataset.pinkieBucketButton = String(index);
