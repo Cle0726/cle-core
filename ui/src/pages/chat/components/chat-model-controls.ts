@@ -1,6 +1,8 @@
 // Chat-owned model, reasoning, and speed picker.
 import { html, nothing } from "lit";
+import { keyed } from "lit/directives/keyed.js";
 import { repeat } from "lit/directives/repeat.js";
+import { styleMap } from "lit/directives/style-map.js";
 import type {
   GatewaySessionRow,
   ModelCatalogEntry,
@@ -10,7 +12,10 @@ import { inferControlUiPublicAssetPath } from "../../../app/public-assets.ts";
 import { icons } from "../../../components/icons.ts";
 import "../../../components/tooltip.ts";
 import { t } from "../../../i18n/index.ts";
-import { normalizeChatModelProviderId } from "../../../lib/chat/model-ref.ts";
+import {
+  normalizeChatModelProviderId,
+  resolvePreferredServerChatModelValue,
+} from "../../../lib/chat/model-ref.ts";
 import {
   resolveChatFastModeSelectState,
   resolveChatModelSelectState,
@@ -22,9 +27,10 @@ import {
   formatThinkingOverrideLabel,
   resolveChatThinkingSelectState,
 } from "../../../lib/chat/thinking.ts";
+import { brandIconStyle, surfaceBrand } from "../../../lib/model-picker/catalog-surface.ts";
 import { saveTierChoice, setEnhancement } from "../../../lib/model-picker/reasoning-tiers.ts";
 import { getSafeLocalStorage } from "../../../local-storage.ts";
-import { toModelLikes } from "../model-catalog-presentation.ts";
+import { qualified, toModelLikes } from "../model-catalog-presentation.ts";
 import { modelSelectionPatch } from "../model-family-folding.ts";
 import {
   familyForModelRef,
@@ -36,6 +42,13 @@ import {
   type FoldedModelOption,
 } from "../model-picker-family.ts";
 import { resolveNineTier, selectNineTier } from "../reasoning-tiers.ts";
+import {
+  nativePickerLayout,
+  pinkieSurfaceActive,
+  resetModelSurfaceSearch,
+  resolveModelSurface,
+  surfaceRowStyle,
+} from "./chat-model-controls-surface.ts";
 
 // Ported from the injection's model-option click handler (laolao-model-picker.js):
 // selecting a model re-runs `modelSelectionPatch`. A plain model keeps the workbuddy
@@ -103,6 +116,7 @@ type ChatModelPickerDraft = {
   familyStopsKey?: string;
   /** Nine-tier slider: the tier picked in this draft ("" = back to default). */
   tier?: string;
+  view?: "model" | "effort";
 };
 
 /** The nine-tier slider belongs to the Pinkie skin; plain C.le. keeps the native ladder. */
@@ -556,6 +570,24 @@ export function renderChatModelControls(props: ChatModelControlsProps) {
       currentOverride || pickerDefaultLabel,
       props.modelCatalog,
     );
+  const sessionModel = activeSession?.model?.trim();
+  const sessionRoute = resolvePreferredServerChatModelValue(
+    sessionModel,
+    currentProviderHint,
+    props.modelCatalog,
+  );
+  // As in the legacy session fallback, show the model name alone. Keep the
+  // qualified route for selection and never use an old session name for an override.
+  const nativeModelLabel =
+    sessionModel &&
+    sessionRoute.toLowerCase() === currentOverride.toLowerCase() &&
+    !props.modelCatalog.some(
+      (entry) =>
+        entry.available !== false &&
+        qualified(entry).toLowerCase() === currentOverride.toLowerCase(),
+    )
+      ? sessionModel
+      : committedModelLabel;
   const committedThinkingLabel =
     committedThinking.currentOverride === ""
       ? committedThinking.defaultLabel
@@ -627,6 +659,7 @@ export function renderChatModelControls(props: ChatModelControlsProps) {
     thinkingDisabled,
     thinkingOptions: [{ value: "", label: thinking.defaultLabel }, ...thinking.options],
     triggerModelLabel: committedModelLabel,
+    nativeModelLabel,
     triggerThinkingLabel: committedThinkingLabel,
     onFastModeSelect: async (next, targetSessionKey) =>
       props.onFastModeSelect?.(next, targetSessionKey),
@@ -663,6 +696,31 @@ function formatCombinedPickerThinkingLabel(label: string): string {
   return label.replace(/^Inherited:\s*/u, "");
 }
 
+/** Move focus only when the closing picker owned it before the close. */
+export function closeChatModelPicker(details: HTMLDetailsElement | null): void {
+  if (!details?.open) {
+    return;
+  }
+  const owned = details.contains(details.ownerDocument.activeElement);
+  details.open = false;
+  if (owned && details.isConnected) {
+    const effort = details.nextElementSibling;
+    const opener =
+      details.dataset.clePickerView === "effort" &&
+      effort instanceof HTMLButtonElement &&
+      effort.matches("[data-cle-effort-trigger]") &&
+      !effort.disabled
+        ? effort
+        : details.querySelector("summary");
+    opener?.focus({ preventScroll: true });
+  }
+}
+
+function effortFrame(tier: string): string {
+  const known = ["off", "minimal", "low", "medium", "high", "xhigh", "adaptive", "max", "ultra"];
+  return `/laolao-reasoning-frame-${known.includes(tier) ? tier : "off"}.png`;
+}
+
 function renderChatModelReasoningSelect(params: {
   catalog: readonly ModelCatalogEntry[];
   draftStore: ChatModelPickerDraftStore;
@@ -680,6 +738,7 @@ function renderChatModelReasoningSelect(params: {
   thinkingDisabled: boolean;
   thinkingOptions: ChatModelSelectOption[];
   triggerModelLabel: string;
+  nativeModelLabel: string;
   triggerThinkingLabel: string;
   onFastModeSelect: (value: ChatFastModeSelectValue, sessionKey: string) => Promise<unknown>;
   onModelSelect: (value: string, sessionKey: string) => Promise<unknown>;
@@ -702,6 +761,7 @@ function renderChatModelReasoningSelect(params: {
     thinkingDefaultValue,
     thinkingOptions,
     triggerModelLabel,
+    nativeModelLabel,
     triggerThinkingLabel,
     onFastModeSelect,
     onModelSelect,
@@ -917,9 +977,87 @@ function renderChatModelReasoningSelect(params: {
     selectedModelValue === ""
       ? (orderedProviderGroups[0]?.[0] ?? selectedModelProvider)
       : selectedModelProvider;
+  const pickerDraft = draftStore.get();
+  const nativeOwner = pinkieSurfaceActive();
+  const nativeTriggerModel =
+    committedFamily?.label ?? formatCombinedPickerModelLabel(nativeModelLabel);
+  const nativeTriggerBrand = nativeOwner
+    ? surfaceBrand(initialModelValue || defaultModelOption?.provider || nativeTriggerModel)
+    : undefined;
+  const view = pickerDraft?.view === "effort" ? "effort" : "model";
+  const displayTier = nine?.tier || sliderStops[sliderIndex]?.value || "off";
+  const nativeDraftChanged = Boolean(
+    pickerDraft &&
+    (pickerDraft.modelValue !== pickerDraft.initialModelValue ||
+      pickerDraft.thinkingValue !== pickerDraft.initialThinkingValue ||
+      pickerDraft.fastModeValue !== pickerDraft.initialFastModeValue ||
+      pickerDraft.tier !== undefined),
+  );
+  const openEffort = (event: MouseEvent) => {
+    const button = event.currentTarget as HTMLButtonElement;
+    const details = button.previousElementSibling;
+    if (!(details instanceof HTMLDetailsElement) || !nativeOwner || disabled) {
+      return;
+    }
+    if (details.open && view === "effort") {
+      closeChatModelPicker(details);
+      return;
+    }
+    ensureChatModelPickerDraft(draftStore, {
+      fastModeValue: initialFastModeValue,
+      modelValue: initialModelValue,
+      sessionKey,
+      thinkingValue: initialThinkingValue,
+    }).view = "effort";
+    details.open = true;
+    onRequestUpdate?.();
+    if (event.detail === 0) {
+      requestAnimationFrame(() => {
+        if (details.open && button.ownerDocument.activeElement === button) {
+          details
+            .querySelector<HTMLInputElement>("[data-chat-thinking-slider]:not(:disabled)")
+            ?.focus({ preventScroll: true });
+        }
+      });
+    }
+  };
+  // The stock picker adds session/default fallbacks to its options. The Pinkie
+  // catalog lists only providers that actually advertise an available route.
+  // An unlisted current route is still shown in the trigger, not as a new choice.
+  const availableRoutes = new Map(
+    catalog
+      .filter((entry) => entry.available !== false)
+      .map((entry) => [qualified(entry).toLowerCase(), entry]),
+  );
+  const surfaceOptions = nativeOwner
+    ? displayOptions.filter((option) => availableRoutes.has(option.value.toLowerCase()))
+    : [];
+  const surface = resolveModelSurface({
+    sessionKey,
+    rows: surfaceOptions.map((option) => {
+      const selected = option.sources.includes(selectedModelValue);
+      const source = selected ? selectedModelValue : option.value;
+      return {
+        value: option.value,
+        label: formatCombinedPickerModelOptionLabel(option, selected),
+        providerLabel: formatChatModelProviderLabel(option.provider),
+        sources: option.sources,
+        route: source,
+        contextWindow: availableRoutes.get(source.toLowerCase())?.contextWindow,
+        disabled,
+      };
+    }),
+    selected:
+      surfaceOptions.find((option) => option.sources.includes(selectedModelValue))?.value ?? "",
+    confirmed:
+      !pickerDraft ||
+      (!pickerDraft.saving && pickerDraft.modelValue === pickerDraft.initialModelValue),
+    onRequestUpdate,
+  });
   const renderModelOption = (entry: FoldedModelOption<ChatModelProviderOption>) => {
     const selected = entry.sources.includes(selectedModelValue);
-    const modelLabel = formatCombinedPickerModelOptionLabel(entry, selected);
+    const surfaceRow = surface?.row(entry.value);
+    const modelLabel = surfaceRow?.label ?? formatCombinedPickerModelOptionLabel(entry, selected);
     return html`
       <div class="chat-controls__combined-model">
         <openclaw-tooltip .content=${modelLabel}>
@@ -928,6 +1066,14 @@ function renderChatModelReasoningSelect(params: {
               ? "chat-controls__inline-select-option--selected"
               : ""}"
             data-chat-model-option=${entry.value}
+            data-pinkie-brand=${surfaceRow?.brand ?? nothing}
+            data-pinkie-context=${surfaceRow?.context ?? nothing}
+            title=${surfaceRow?.title ?? nothing}
+            aria-label=${surfaceRow?.ariaLabel ?? nothing}
+            style=${surfaceRow ? surfaceRowStyle(surfaceRow) : nothing}
+            ?hidden=${surfaceRow?.hidden ?? false}
+            ?data-pinkie-filter-hidden=${surfaceRow?.hidden ?? false}
+            ?data-chat-model-highlighted=${surfaceRow?.highlighted ?? false}
             role="option"
             aria-selected=${selected ? "true" : "false"}
             type="button"
@@ -976,12 +1122,34 @@ function renderChatModelReasoningSelect(params: {
       </div>
     `;
   };
+  const renderedGroups = surface && !catalog.length ? [] : orderedProviderGroups;
   return html`
     <details
       class="chat-controls__session chat-controls__inline-select chat-controls__model"
+      ?data-cle-native-model-picker=${nativeOwner}
+      data-cle-picker-view=${nativeOwner ? view : nothing}
+      @keydown=${(event: KeyboardEvent) => {
+        const details = event.currentTarget as HTMLDetailsElement;
+        if (
+          event.key !== "Escape" ||
+          !details.open ||
+          event.defaultPrevented ||
+          event.isComposing ||
+          !nativeOwner
+        ) {
+          return;
+        }
+        event.preventDefault();
+        event.stopPropagation();
+        closeChatModelPicker(details);
+      }}
       @toggle=${(event: Event) => {
         const details = event.currentTarget as HTMLDetailsElement;
         if (details.open) {
+          if (nativeOwner && !draftStore.get()) {
+            resetModelSurfaceSearch(sessionKey);
+            onRequestUpdate?.();
+          }
           ensureChatModelPickerDraft(draftStore, {
             fastModeValue: initialFastModeValue,
             modelValue: initialModelValue,
@@ -1006,30 +1174,62 @@ function renderChatModelReasoningSelect(params: {
         data-chat-select-value=${selectedModelValue}
         data-chat-thinking-value=${selectedThinkingValue}
         data-chat-thinking-disabled=${thinkingDisabled ? "true" : "false"}
-        aria-label=${`${t("chat.selectors.model")}, ${t("chat.selectors.thinkingLevel")}: ${triggerTitle}`}
+        data-pinkie-brand=${nativeTriggerBrand ?? nothing}
+        style=${styleMap(nativeTriggerBrand ? brandIconStyle(nativeTriggerBrand) : {})}
+        aria-label=${`${t("chat.selectors.model")}, ${t("chat.selectors.thinkingLevel")}: ${nativeOwner ? `${nativeTriggerModel} · ${triggerThinking}` : triggerTitle}`}
         aria-disabled=${disabled ? "true" : "false"}
         @click=${(event: MouseEvent) => {
           if (disabled) {
             event.preventDefault();
+            return;
+          }
+          const summary = event.currentTarget as HTMLElement;
+          const details = summary.closest("details");
+          if (nativeOwner && details?.open && view === "effort") {
+            event.preventDefault();
+            const draft = draftStore.get();
+            if (draft) {
+              draft.view = "model";
+            }
+            onRequestUpdate?.();
+          }
+          if (nativeOwner && event.detail === 0 && (!details?.open || view === "effort")) {
+            // The summary's default activation opens details after this listener.
+            requestAnimationFrame(() => {
+              if (details?.open && summary.ownerDocument.activeElement === summary) {
+                details.querySelector<HTMLInputElement>(".chat-controls__model-search")?.focus({
+                  preventScroll: true,
+                });
+              }
+            });
           }
         }}
       >
-        <span class="chat-controls__inline-select-label">${triggerLabel}</span>
+        <span class="chat-controls__inline-select-label"
+          >${nativeOwner ? nativeTriggerModel : triggerLabel}</span
+        >
         <span class="chat-controls__inline-select-icon" aria-hidden="true">
           ${icons.chevronDown}
         </span>
       </summary>
       <div
-        class="chat-controls__inline-select-menu chat-controls__inline-select-menu--combined"
+        class="chat-controls__inline-select-menu ${nativeOwner
+          ? "chat-controls__inline-select-menu--native"
+          : "chat-controls__inline-select-menu--combined"}"
         aria-label=${t("chat.selectors.model")}
+        data-pinkie-picker-surface=${surface ? "1" : nothing}
+        ?data-pinkie-keyboard=${surface?.keyboard ?? false}
+        @pointerdown=${() => surface?.onPointerDown()}
+        ${nativePickerLayout(nativeOwner, view)}
       >
-        <div class="chat-controls__model-browser">
+        ${surface?.head ?? nothing}
+        <div class="chat-controls__model-browser" ?hidden=${surface?.view.visible === 0}>
           <div class="chat-controls__provider-list" aria-label=${t("sessionsView.provider")}>
             <div class="chat-controls__inline-select-section-label">
               ${t("sessionsView.provider")}
             </div>
             ${repeat(
-              orderedProviderGroups,
+              renderedGroups,
               ([provider]) => provider,
               ([provider]) => {
                 const active = provider === selectedProvider;
@@ -1049,29 +1249,54 @@ function renderChatModelReasoningSelect(params: {
             )}
           </div>
           <div class="chat-controls__provider-models">
-            ${repeat(
-              orderedProviderGroups,
-              ([provider]) => provider,
-              ([provider, options]) => html`
-                <div
-                  class="chat-controls__provider-model-group"
-                  data-chat-model-provider-group=${provider}
-                  aria-label=${`${formatChatModelProviderLabel(provider)} models`}
-                  ?hidden=${provider !== selectedProvider}
-                >
-                  ${repeat(
-                    options,
-                    (entry) => entry.value,
-                    (entry) => renderModelOption(entry),
-                  )}
-                </div>
-              `,
-            )}
+            ${surface
+              ? repeat(
+                  displayOptions
+                    .filter((entry) => surface.row(entry.value) !== undefined)
+                    .toSorted(
+                      (a, b) =>
+                        (surface.row(a.value)?.order ?? 0) - (surface.row(b.value)?.order ?? 0),
+                    ),
+                  (entry) => entry.value,
+                  renderModelOption,
+                )
+              : html` ${repeat(
+                  renderedGroups,
+                  ([provider]) => provider,
+                  ([provider, options]) => html`
+                    <div
+                      class="chat-controls__provider-model-group"
+                      data-chat-model-provider-group=${provider}
+                      aria-label=${`${formatChatModelProviderLabel(provider)} models`}
+                      ?hidden=${surface
+                        ? !options.some((entry) => surface.row(entry.value)?.hidden === false)
+                        : provider !== selectedProvider}
+                    >
+                      ${repeat(
+                        options,
+                        (entry) => entry.value,
+                        (entry) => renderModelOption(entry),
+                      )}
+                    </div>
+                  `,
+                )}`}
           </div>
         </div>
+        ${surface?.empty ?? nothing}
         ${showReasoningPanel
           ? html`
               <div class="chat-controls__reasoning-panel">
+                ${nativeOwner && nine
+                  ? keyed(
+                      displayTier,
+                      html`<div
+                        class="cle-native-model-picker__frame"
+                        aria-hidden="true"
+                        data-tier=${displayTier}
+                        style=${`--cle-picker-frame: url("${effortFrame(displayTier)}")`}
+                      ></div>`,
+                    )
+                  : nothing}
                 ${showReasoning
                   ? html`
                       <div class="chat-controls__reasoning-head">
@@ -1108,7 +1333,28 @@ function renderChatModelReasoningSelect(params: {
                       ${sliderStops.length > 1
                         ? html`
                             <div class="chat-controls__reasoning-slider">
-                              <div class="chat-controls__reasoning-dots" aria-hidden="true">
+                              ${nativeOwner && nine
+                                ? html` <span
+                                    class="cle-native-model-picker__stops"
+                                    aria-hidden="true"
+                                  >
+                                    ${repeat(
+                                      sliderStops,
+                                      (stop) => stop.value,
+                                      (stop, index) => html` <span
+                                        data-route=${nine.routes[stop.value] ?? "native"}
+                                        ?data-covered=${index <= sliderIndex}
+                                        style=${`--cle-picker-stop: ${(index / (sliderStops.length - 1)) * 100}%`}
+                                      >
+                                      </span>`,
+                                    )}
+                                  </span>`
+                                : nothing}
+                              <div
+                                class="chat-controls__reasoning-dots"
+                                ?data-cle-custom-stops=${nativeOwner && Boolean(nine)}
+                                aria-hidden="true"
+                              >
                                 ${sliderStops.map(
                                   (stop, index) =>
                                     html`<span
@@ -1254,7 +1500,10 @@ function renderChatModelReasoningSelect(params: {
               </div>
             `
           : ""}
-        <div class="chat-controls__picker-actions">
+        <div
+          class="chat-controls__picker-actions"
+          ?data-cle-pristine=${nativeOwner && !nativeDraftChanged}
+        >
           ${defaultModelOption
             ? html`
                 <button
@@ -1289,7 +1538,12 @@ function renderChatModelReasoningSelect(params: {
               event.preventDefault();
               event.stopPropagation();
               draftStore.delete();
-              (event.currentTarget as HTMLElement).closest("details")?.removeAttribute("open");
+              const details = (event.currentTarget as HTMLElement).closest("details");
+              if (nativeOwner) {
+                closeChatModelPicker(details);
+              } else {
+                details?.removeAttribute("open");
+              }
               onRequestUpdate?.();
             }}
           >
@@ -1316,7 +1570,11 @@ function renderChatModelReasoningSelect(params: {
                 return;
               }
               draft.saving = true;
-              details?.removeAttribute("open");
+              if (nativeOwner) {
+                closeChatModelPicker(details);
+              } else {
+                details?.removeAttribute("open");
+              }
               onRequestUpdate?.();
               try {
                 if (draft.modelValue !== draft.initialModelValue) {
@@ -1365,5 +1623,33 @@ function renderChatModelReasoningSelect(params: {
         </div>
       </div>
     </details>
+    ${nativeOwner && showReasoningPanel
+      ? html`<button
+          type="button"
+          class="cle-native-model-picker__switch"
+          data-cle-effort-trigger
+          aria-label=${`思考强度：${reasoningValueLabel}`}
+          aria-expanded=${view === "effort" ? "true" : "false"}
+          ?disabled=${disabled}
+          @click=${openEffort}
+          @keydown=${(event: KeyboardEvent) => {
+            const button = event.currentTarget as HTMLButtonElement;
+            const details = button.previousElementSibling;
+            if (
+              event.key === "Escape" &&
+              !event.isComposing &&
+              view === "effort" &&
+              details instanceof HTMLDetailsElement &&
+              details.open
+            ) {
+              event.preventDefault();
+              event.stopPropagation();
+              closeChatModelPicker(details);
+            }
+          }}
+        >
+          ${nine?.stops[sliderIndex]?.label ?? reasoningValueLabel}
+        </button>`
+      : nothing}
   `;
 }
