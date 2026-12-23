@@ -281,21 +281,14 @@ describe("external engine timeline formats", () => {
     });
   });
 
-  it("parses streamed checklist lines when structured steps are absent", () => {
+  it("keeps unmatched Codex plan deltas as raw previews", () => {
     expect(
       parsePlanPayload({
-        title: "流式计划",
-        plan: { tasks: [] },
+        provider: "codex",
+        turnId: "turn-fixture",
         delta: "- [x] 已核对\r\n- [ ] 待检查",
       }),
-    ).toEqual({
-      title: "流式计划",
-      steps: [
-        { text: "已核对", status: "completed" },
-        { text: "待检查", status: "pending" },
-      ],
-      completedCount: 1,
-    });
+    ).toBeNull();
   });
 
   it.each([
