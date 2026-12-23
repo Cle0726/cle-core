@@ -4,6 +4,7 @@
 // Metre toggle, late registration, interval(), loadSignature(), the gateway
 // report (pinkie.quiet.set + renewal), legacy inertness and rest-boot.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { poll, stats, type DomWatchEnv } from "./dom-watch/dom-watch.ts";
 import {
   GATEWAY_READY_EVENT,
   QUIET_RENEW_MS,
@@ -282,5 +283,175 @@ describe("rest-boot", () => {
     await setMode("metre");
     expect(bridge.quiet).toBe(true);
     expect(rest!.inspect().running).toBe(false);
+  });
+});
+
+describe("native-only short-poll pacing", () => {
+  function browserTarget() {
+    const t = makeTarget();
+    Object.assign(t, {
+      setInterval: window.setInterval.bind(window),
+      clearInterval: window.clearInterval.bind(window),
+      setTimeout: window.setTimeout.bind(window),
+      clearTimeout: window.clearTimeout.bind(window),
+    });
+    return t;
+  }
+
+  it("restores an outstanding deep-idle short poll immediately when leaving Metre", async () => {
+    vi.useFakeTimers();
+    root().setAttribute("data-laolao-mode", "metre");
+    const t = browserTarget();
+    const bridge = installQuiet(t)!;
+    const fn = vi.fn();
+    const id = t.setInterval(fn, 1000, "synthetic");
+    vi.advanceTimersByTime(62_000);
+    const before = fn.mock.calls.length;
+    expect(before).toBeLessThan(62);
+    expect(bridge.quiet).toBe(true);
+    await setMode("chat");
+    vi.advanceTimersByTime(0);
+    expect(fn).toHaveBeenCalledTimes(before + 1);
+    expect(fn).toHaveBeenLastCalledWith("synthetic");
+    vi.advanceTimersByTime(1000);
+    expect(fn).toHaveBeenCalledTimes(before + 2);
+    t.clearTimeout(id);
+    vi.advanceTimersByTime(30_000);
+    expect(fn).toHaveBeenCalledTimes(before + 2);
+  });
+
+  it("keeps DOM Watch handles paired with their original timer owner across quiet boot", () => {
+    vi.useFakeTimers();
+    root().setAttribute("data-laolao-mode", "metre");
+    const t = browserTarget();
+    const scope = (): DomWatchEnv => ({
+      doc: document,
+      setInterval: t.setInterval as DomWatchEnv["setInterval"],
+      clearInterval: t.clearInterval as DomWatchEnv["clearInterval"],
+    });
+    const count = stats().timerCount;
+    const early = vi.fn();
+    const late = vi.fn();
+    const earlyHandle = poll(early, 1000, {}, scope());
+    installQuiet(t);
+    const lateHandle = poll(late, 1000, {}, scope());
+    try {
+      vi.advanceTimersByTime(62_000);
+      expect(early).toHaveBeenCalledTimes(62);
+      expect(late.mock.calls.length).toBeLessThan(62);
+      expect(stats().timerCount).toBe(count + 2);
+      const stopped = late.mock.calls.length;
+      earlyHandle.stop();
+      lateHandle.stop();
+      vi.advanceTimersByTime(30_000);
+      expect(early).toHaveBeenCalledTimes(62);
+      expect(late).toHaveBeenCalledTimes(stopped);
+      expect(stats().timerCount).toBe(count);
+    } finally {
+      earlyHandle.stop();
+      lateHandle.stop();
+    }
+  });
+
+  it("wakes on input and chat/agent activity, but never on RPC responses", async () => {
+    vi.useFakeTimers();
+    root().setAttribute("data-laolao-mode", "metre");
+    const t = browserTarget();
+    installQuiet(t);
+    const fn = vi.fn();
+    t.setInterval(fn, 1000);
+    vi.advanceTimersByTime(62_000);
+    const before = fn.mock.calls.length;
+    t.dispatchEvent(new CustomEvent("pinkie:gateway-event", { detail: { event: "response" } }));
+    vi.advanceTimersByTime(0);
+    expect(fn).toHaveBeenCalledTimes(before);
+    t.dispatchEvent(new CustomEvent("pinkie:gateway-event", { detail: { event: "chat" } }));
+    vi.advanceTimersByTime(0);
+    expect(fn).toHaveBeenCalledTimes(before + 1);
+    vi.advanceTimersByTime(62_000);
+    const second = fn.mock.calls.length;
+    t.dispatchEvent(new Event("pointerdown"));
+    vi.advanceTimersByTime(0);
+    expect(fn).toHaveBeenCalledTimes(second + 1);
+  });
+
+  it("wakes a delayed poll on the synthetic socket's chat/agent discriminator only", () => {
+    vi.useFakeTimers();
+    root().setAttribute("data-laolao-mode", "metre");
+    const t = browserTarget();
+    class FakeSocket extends EventTarget {}
+    t.WebSocket = FakeSocket;
+    const beforeSocket = t.WebSocket;
+    installQuiet(t);
+    const socket = new t.WebSocket();
+    expect(socket).toBeInstanceOf(FakeSocket);
+    const fn = vi.fn();
+    t.setInterval(fn, 1000);
+    vi.advanceTimersByTime(62_000);
+    const before = fn.mock.calls.length;
+    for (const data of [
+      '{"type":"res","ok":true,"payload":{"event":"chat"}}',
+      '{"event":"agent"}',
+      '{"type":"event","event":"tick"}',
+      '{"type":"event","event":"agent"',
+    ]) {
+      socket.dispatchEvent(new MessageEvent("message", { data }));
+      vi.advanceTimersByTime(0);
+      expect(fn).toHaveBeenCalledTimes(before);
+    }
+    socket.dispatchEvent(new MessageEvent("message", { data: '{"type":"event","event":"agent"}' }));
+    vi.advanceTimersByTime(0);
+    expect(fn).toHaveBeenCalledTimes(before + 1);
+    vi.advanceTimersByTime(62_000);
+    const second = fn.mock.calls.length;
+    socket.dispatchEvent(
+      new MessageEvent("message", {
+        data: `${" ".repeat(250)}{ "event" : "chat", "type" : "event" }`,
+      }),
+    );
+    vi.advanceTimersByTime(0);
+    expect(fn).toHaveBeenCalledTimes(second + 1);
+    vi.advanceTimersByTime(62_000);
+    const third = fn.mock.calls.length;
+    const payload = "x".repeat(1_048_576);
+    socket.dispatchEvent(
+      new MessageEvent("message", {
+        data: JSON.stringify({ type: "res", payload: { type: "event", event: "agent", payload } }),
+      }),
+    );
+    vi.advanceTimersByTime(0);
+    expect(fn).toHaveBeenCalledTimes(third);
+    socket.dispatchEvent(
+      new MessageEvent("message", {
+        data: JSON.stringify({ type: "event", event: "chat", payload }),
+      }),
+    );
+    vi.advanceTimersByTime(0);
+    expect(fn).toHaveBeenCalledTimes(third + 1);
+    resetQuietForTests();
+    expect(t.WebSocket).toBe(beforeSocket);
+  });
+
+  it("leaves existing legacy timer and socket ownership intact", () => {
+    const t = browserTarget();
+    const native = t.setInterval;
+    t[QUIET] = {};
+    expect(installQuiet(t)).toBeNull();
+    expect(t.setInterval).toBe(native);
+  });
+
+  it("cleans up replaced and unregistered native intervals", () => {
+    vi.useFakeTimers();
+    const bridge = installQuiet(makeTarget())!;
+    const first = vi.fn();
+    const second = vi.fn();
+    bridge.interval("same", first, 100);
+    bridge.interval("same", second, 100);
+    vi.advanceTimersByTime(100);
+    expect(first).not.toHaveBeenCalled();
+    expect(second).toHaveBeenCalledTimes(1);
+    bridge.unregister("same");
+    vi.advanceTimersByTime(500);
+    expect(second).toHaveBeenCalledTimes(1);
   });
 });

@@ -18,8 +18,69 @@ describe("installDomWatch", () => {
     expect((target.Pinkie as { domWatch: unknown }).domWatch).toBe(DOM_WATCH_API);
     expect(Object.isFrozen(DOM_WATCH_API)).toBe(true);
     expect(Object.keys(DOM_WATCH_API).toSorted()).toEqual(
-      ["createObserver", "every", "observe", "poll", "stats", "watch", "watchTree"].toSorted(),
+      [
+        "createObserver",
+        "every",
+        "observe",
+        "placeInRail",
+        "poll",
+        "stats",
+        "watch",
+        "watchTree",
+      ].toSorted(),
     );
+  });
+
+  it("places the six shared rail entries in fixed order for every mount sequence", () => {
+    const order = [
+      "pinkie-night-rail-entry",
+      "pinkie-laser-rail-entry",
+      "laolao-browser-workspace-entry",
+      "pinkie-party-entry",
+      "pinkie-roundtable-entry",
+      "pinkie-power-entry",
+    ];
+    function* permutations(items: string[]): Generator<string[]> {
+      if (!items.length) {
+        yield [];
+      }
+      for (const [index, item] of items.entries()) {
+        for (const rest of permutations(items.filter((_, i) => i !== index))) {
+          yield [item, ...rest];
+        }
+      }
+    }
+    let checked = 0;
+    for (const sequence of permutations(order)) {
+      const rail = document.createElement("div");
+      for (const id of sequence) {
+        const entry = document.createElement("button");
+        entry.id = id;
+        expect(DOM_WATCH_API.placeInRail(rail, entry)).toBe(entry);
+      }
+      expect(Array.from(rail.children, (child) => child.id)).toEqual(order);
+      checked++;
+    }
+    expect(checked).toBe(720);
+  });
+
+  it("keeps legacy ordering of unknown entries and reuses existing nodes", () => {
+    const rail = document.createElement("div");
+    const ids = ["unregistered", "pinkie-power-entry", "pinkie-night-rail-entry", "another"];
+    for (const id of ids) {
+      const entry = document.createElement("button");
+      entry.id = id;
+      DOM_WATCH_API.placeInRail(rail, entry);
+    }
+    const night = rail.querySelector("#pinkie-night-rail-entry")!;
+    DOM_WATCH_API.placeInRail(rail, night);
+    expect(Array.from(rail.children, (child) => child.id)).toEqual([
+      "unregistered",
+      "another",
+      "pinkie-night-rail-entry",
+      "pinkie-power-entry",
+    ]);
+    expect(rail.querySelector("#pinkie-night-rail-entry")).toBe(night);
   });
 
   it("adds to an existing Pinkie namespace without replacing it", () => {
