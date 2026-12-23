@@ -171,6 +171,23 @@ html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3):not(#
   color: var(--glass-ink) !important;
   text-shadow: none !important;
 }
+/* 自己气泡里悬停才出现的按钮挪到气泡左侧，不在气泡里撑出空白。 */
+html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2)
+  .chat-group.user
+  .chat-bubble:has(> .pinkie-msg-row--user) {
+  position: relative;
+}
+html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2)
+  .chat-group.user
+  .chat-bubble
+  > .pinkie-msg-row--user {
+  position: absolute;
+  top: 50%;
+  right: 100%;
+  margin: 0;
+  padding-right: 6px;
+  transform: translateY(-50%);
+}
 html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3):not(#_g4) .chat-thread {
   background: none !important;
 }
@@ -182,7 +199,10 @@ html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3):not(#
 }
 html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3):not(#_g4)
   .chat-thread-inner
-  > .chat-group.user:is(::before, ::after) {
+  > .chat-group.user::before,
+html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3):not(#_g4)
+  .chat-thread-inner
+  > .chat-group.user::after {
   display: none !important;
 }
 

@@ -141,18 +141,19 @@ const pages = [
     route: "chat",
     scenario: chat,
     open: (page) =>
-      page
-        .locator(".agent-chat__input")
-        .getByRole("button", { name: /GPT-5\.5/ })
-        .first()
-        .click({ timeout: 5000 }),
+      page.locator(".chat-controls__model > summary").first().click({ timeout: 5000 }),
   },
   { name: "glass-settings", route: "settings/general", scenario: home },
   { name: "glass-appearance", route: "settings/appearance", scenario: home },
   { name: "glass-usage", route: "usage", scenario: home },
   { name: "glass-cron", route: "cron", scenario: home },
   { name: "glass-skills", route: "skills", scenario: home },
-  { name: "glass-metre", route: "chat", scenario: metre },
+  {
+    name: "glass-metre",
+    route: "chat",
+    scenario: metre,
+    open: (page) => page.locator(".pk-metre-prompt__text").first().waitFor({ timeout: 15000 }),
+  },
 ];
 
 const failed = [];
