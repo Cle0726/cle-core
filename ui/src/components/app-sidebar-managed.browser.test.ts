@@ -1,0 +1,162 @@
+/// <reference types="vite/client" />
+import { afterEach, expect, it, vi } from "vitest";
+import { page, userEvent } from "vitest/browser";
+import type { GatewaySessionRow } from "../api/types.ts";
+import { DOM_WATCH_API } from "../lib/dom-watch/dom-watch-boot.ts";
+import "../styles.css";
+import "../styles/skin-theme.css";
+import "../styles/skin-ui-subtraction.css";
+import "./app-sidebar.ts";
+import.meta.glob("../styles/boot/*.css", { eager: true });
+
+type FixtureSidebar = HTMLElement & {
+  context: unknown;
+  gatewayClient: unknown;
+  stopSessionsSubscription: () => void;
+  connected: boolean;
+  sessionKey: string;
+  activeRouteId: string;
+  updateComplete: Promise<unknown>;
+};
+
+const stateKey = "laolao.sidebar.v2.chat";
+const project = "一个很长的测试项目名称用于窄屏溢出复现";
+const folder = "C:/offline-fixture/a-very-long-synthetic-project-folder-example";
+const host = window as unknown as Record<string, unknown>;
+let shell: HTMLElement | null = null;
+let previousState: string | null = null;
+let previousPinkie: unknown;
+const previousAttributes = new Map<string, string | null>();
+
+function expectHit(element: HTMLElement) {
+  const box = element.getBoundingClientRect();
+  expect(box.width, element.textContent ?? "").toBeGreaterThan(0);
+  expect(box.height).toBeGreaterThan(0);
+  expect(box.left).toBeGreaterThanOrEqual(0);
+  expect(box.right).toBeLessThanOrEqual(innerWidth + 0.5);
+  expect(box.top).toBeGreaterThanOrEqual(0);
+  expect(box.bottom).toBeLessThanOrEqual(innerHeight + 0.5);
+  expect(
+    element.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)),
+    element.textContent ?? "",
+  ).toBe(true);
+}
+
+afterEach(() => {
+  shell?.remove();
+  shell = null;
+  if (previousState === null) {
+    localStorage.removeItem(stateKey);
+  } else {
+    localStorage.setItem(stateKey, previousState);
+  }
+  host.Pinkie = previousPinkie;
+  for (const [attribute, previous] of previousAttributes) {
+    if (previous === null) {
+      document.documentElement.removeAttribute(attribute);
+    } else {
+      document.documentElement.setAttribute(attribute, previous);
+    }
+  }
+  previousAttributes.clear();
+});
+
+it.each([320, 390, 820].flatMap((width) => [false, true].map((dark) => ({ width, dark }))))(
+  "keeps managed sidebar controls and cleanup dialog reachable at $width px, dark=$dark",
+  async ({ width, dark }) => {
+    await page.viewport(width, 580);
+    for (const attribute of ["data-laolao-mode", "data-theme-mode", "data-pinkie-night"]) {
+      previousAttributes.set(attribute, document.documentElement.getAttribute(attribute));
+    }
+    document.documentElement.setAttribute("data-laolao-mode", "chat");
+    document.documentElement.setAttribute("data-theme-mode", dark ? "dark" : "light");
+    document.documentElement.toggleAttribute("data-pinkie-night", dark);
+    previousPinkie = host.Pinkie;
+    host.Pinkie = { domWatch: DOM_WATCH_API };
+    previousState = localStorage.getItem(stateKey);
+    localStorage.setItem(
+      stateKey,
+      JSON.stringify({
+        pins: [],
+        projects: { [project]: ["agent:main:project-session"] },
+        projectFolders: { [project]: folder },
+        collapsed: {},
+      }),
+    );
+
+    shell = document.createElement("div");
+    shell.className = "shell shell--chat shell--nav-drawer-open";
+    shell.innerHTML =
+      '<header class="topbar">Fixture</header><div class="shell-nav"></div><main class="content">Synthetic sidebar fixture</main>';
+    const sidebar = document.createElement("openclaw-app-sidebar") as unknown as FixtureSidebar;
+    const row = (name: string, extra: Partial<GatewaySessionRow> = {}): GatewaySessionRow => ({
+      key: "agent:main:" + name,
+      label: name,
+      kind: "direct",
+      updatedAt: Date.now(),
+      ...extra,
+    });
+    const active = [
+      row("current"),
+      row("pinned", { pinned: true }),
+      row("plain"),
+      row("project-session"),
+    ];
+    const request = vi.fn(async (method: string) =>
+      method === "sessions.list" ? { sessions: active } : {},
+    );
+    const remove = vi.fn(async () => true);
+    sidebar.context = {
+      basePath: "",
+      agents: { state: { agentsList: null } },
+      agentSelection: { state: { selectedId: "main" } },
+      gateway: {
+        snapshot: { sessionKey: "agent:main:current", hello: null },
+        setSessionKey: vi.fn(),
+      },
+      sessions: { patch: vi.fn(), delete: remove },
+    };
+    sidebar.stopSessionsSubscription = () => {};
+    sidebar.gatewayClient = { request };
+    sidebar.connected = true;
+    sidebar.sessionKey = "agent:main:current";
+    sidebar.activeRouteId = "chat";
+    shell.querySelector(".shell-nav")!.append(sidebar);
+    document.body.append(shell);
+    await expect
+      .poll(() => sidebar.querySelectorAll(".laolao-project .laolao-group__head button").length)
+      .toBe(6);
+    const controls = [
+      ...sidebar.querySelectorAll<HTMLButtonElement>(".laolao-session-controls button"),
+    ];
+    expect(controls).toHaveLength(4);
+    controls.forEach(expectHit);
+    const heading = sidebar.querySelector<HTMLElement>(".laolao-project .laolao-group__head")!;
+    expect(heading.getBoundingClientRect().height).toBeLessThanOrEqual(32.5);
+    heading.querySelectorAll<HTMLButtonElement>("button").forEach(expectHit);
+    expect(sidebar.querySelector<HTMLElement>(".laolao-project__path")?.title).toBe(folder);
+
+    const trigger = page.getByRole("button", { name: "一键清理会话记录", exact: true });
+    await trigger.click();
+    const dialog = sidebar.querySelector<HTMLDialogElement>("[data-k6-cleanup-dialog]")!;
+    await expect.poll(() => dialog.matches(":modal")).toBe(true);
+    const mask = dialog.getBoundingClientRect();
+    expect(Math.round(mask.left)).toBe(0);
+    expect(Math.round(mask.top)).toBe(0);
+    expect(Math.round(mask.width)).toBe(width);
+    expect(Math.round(mask.height)).toBe(580);
+    const cancel = page.getByRole("button", { name: "取消", exact: true });
+    const confirm = page.getByRole("button", { name: "确认清理", exact: true });
+    expectHit(cancel.element() as HTMLElement);
+    expectHit(confirm.element() as HTMLElement);
+    await expect.element(cancel).toHaveFocus();
+    await userEvent.tab();
+    await expect.element(confirm).toHaveFocus();
+    await userEvent.tab();
+    await expect.element(cancel).toHaveFocus();
+    await userEvent.keyboard("{Escape}");
+    await expect.poll(() => Boolean(sidebar.querySelector("[data-k6-cleanup-dialog]"))).toBe(false);
+    await expect.element(trigger).toHaveFocus();
+    expect(remove).not.toHaveBeenCalled();
+  },
+);
