@@ -16,7 +16,6 @@ import java.security.cert.X509Certificate
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicReference
 import javax.net.ssl.HostnameVerifier
-import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.SNIHostName
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLException
@@ -67,6 +66,9 @@ fun buildGatewayTlsConfig(
     params.expectedFingerprint
       ?.let(::normalizeGatewayTlsFingerprint)
       ?.takeIf { it.isNotBlank() }
+  // Nothing to pin: leave certificate validation to the platform. A wrapping trust manager only gets
+  // the host-less callback, which Android rejects when the app has per-domain network rules.
+  if (expected == null && !params.allowTOFU) return null
   val defaultTrust = defaultTrustManager()
 
   @SuppressLint("CustomX509TrustManager")
@@ -106,13 +108,8 @@ fun buildGatewayTlsConfig(
 
   val context = SSLContext.getInstance("TLS")
   context.init(null, arrayOf(trustManager), SecureRandom())
-  val verifier =
-    if (expected != null || params.allowTOFU) {
-      // When pinning, we intentionally ignore hostname mismatch (service discovery often yields IPs).
-      HostnameVerifier { _, _ -> true }
-    } else {
-      HttpsURLConnection.getDefaultHostnameVerifier()
-    }
+  // When pinning, we intentionally ignore hostname mismatch (service discovery often yields IPs).
+  val verifier = HostnameVerifier { _, _ -> true }
   return GatewayTlsConfig(
     sslSocketFactory = context.socketFactory,
     trustManager = trustManager,

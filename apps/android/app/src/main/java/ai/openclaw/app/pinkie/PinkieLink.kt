@@ -98,8 +98,8 @@ class PinkieLink(
   ) {
     val current = _session.value ?: throw PinkieException("请先登录。", signedOut = true)
     if (computer.online == false) throw PinkieException("电脑不在线。请确认电脑开着，碧琪正在运行。")
-    val endpoint = GatewayEndpoint.linked(computerId = computer.id, name = computer.name, host = api.host)
-    if (auth != null && prefs.gatewayRegistry.entries.value.any { it.stableId == endpoint.stableId }) {
+    val endpoint = GatewayEndpoint.linked(computerId = computer.id, name = computer.name, host = api.host, port = api.port)
+    if (auth != null && linkedEntries().any { it.stableId == endpoint.stableId }) {
       runtime().forgetGateway(endpoint.stableId)
     }
     prefs.saveGatewayCustomHeaders(endpoint.stableId, headers(current, computer.id))
@@ -129,7 +129,10 @@ class PinkieLink(
     }
   }
 
-  private fun linkedEntries() = prefs.gatewayRegistry.entries.value.filter { it.kind == GatewayRegistryEntryKind.LINKED }
+  private fun linkedEntries(): List<GatewayRegistryEntry> {
+    val entries = prefs.gatewayRegistry.entries.value
+    return entries.filter { it.kind == GatewayRegistryEntryKind.LINKED }
+  }
 
   private fun headers(
     session: PinkieSession,

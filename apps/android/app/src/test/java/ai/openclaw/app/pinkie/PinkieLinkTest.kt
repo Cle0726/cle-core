@@ -5,6 +5,7 @@ import ai.openclaw.app.gateway.GatewayEndpoint
 import ai.openclaw.app.gateway.GatewayRegistryEntry
 import ai.openclaw.app.gateway.GatewayRegistryEntryKind
 import ai.openclaw.app.gateway.GatewayTlsParams
+import ai.openclaw.app.gateway.buildGatewayTlsConfig
 import ai.openclaw.app.gateway.buildGatewayWebSocketUpgradeRequest
 import ai.openclaw.app.node.ConnectionManager
 import android.content.Context
@@ -44,6 +45,8 @@ class PinkieLinkTest {
     val tls = ConnectionManager.resolveTlsParamsForEndpoint(one, storedFingerprint = null, manualTlsEnabled = false)
     // No pin: the public certificate rotates, so the system trust store and host name check decide.
     assertEquals(GatewayTlsParams(required = true, expectedFingerprint = null, allowTOFU = false, stableId = one.stableId), tls)
+    // A wrapping trust manager would lose the host name Android needs; the platform must validate on its own.
+    assertNull(buildGatewayTlsConfig(tls))
     val headers = mapOf(one.stableId to mapOf("X-Pinkie-Link" to "token", "X-Pinkie-Host" to "00112233445566aa"))
     val request = buildGatewayWebSocketUpgradeRequest(one, tls) { headers[it].orEmpty() }
     assertEquals("00112233445566aa", request.header("X-Pinkie-Host"))
