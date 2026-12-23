@@ -1,0 +1,437 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import * as perm from "./index.ts";
+
+const key = "agent:metre:synthetic";
+const peer = "agent:metre:other";
+const root = document.documentElement;
+const fakeFile = {
+  version: 1,
+  defaults: { security: "deny", ask: "off" },
+  agents: {
+    metre: { security: "deny", ask: "off", allowlist: [{ pattern: "fixture" }] },
+    other: { security: "deny" },
+  },
+};
+let controller: ReturnType<typeof perm.installMetrePerm> | null;
+let handlers: Record<string, (params: Record<string, unknown>) => unknown>;
+let request: ReturnType<typeof vi.fn>;
+let notify: ReturnType<typeof vi.fn>;
+let watch: ReturnType<typeof vi.fn>;
+let poll: ReturnType<typeof vi.fn>;
+let target: Parameters<typeof perm.installMetrePerm>[0];
+const flush = async () => {
+  for (let i = 0; i < 12; i++) {
+    await Promise.resolve();
+  }
+};
+function clickText(label: string) {
+  const button = [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) =>
+    b.textContent?.includes(label),
+  );
+  expect(button, label).toBeDefined();
+  button!.click();
+}
+function event(name: string, payload: Record<string, unknown>) {
+  window.dispatchEvent(
+    new CustomEvent("pinkie:gateway-event", { detail: { event: name, payload } }),
+  );
+}
+function getChip() {
+  return document.querySelector<HTMLButtonElement>(".pk-perm-chip--stat")!;
+}
+function detail() {
+  getChip().click();
+  clickText("会话详情");
+}
+beforeEach(() => {
+  vi.useFakeTimers();
+  root.setAttribute("data-laolao-mode", "metre");
+  document.title = "Fixture";
+  document.body.innerHTML =
+    '<openclaw-chat-pane></openclaw-chat-pane><div class="chat-main"><div class="agent-chat__composer-controls"></div></div>';
+  Object.assign(document.querySelector("openclaw-chat-pane")!, { state: { sessionKey: key } });
+  handlers = {
+    "exec.approvals.get": () => ({ file: structuredClone(fakeFile), hash: "fixture-hash" }),
+    "exec.approvals.set": () => ({}),
+    "pinkie.metre.planMode.get": () => ({ on: true }),
+    "pinkie.metre.planMode.set": (p) => ({ on: p.on }),
+    "pinkie.plan.get": () => ({
+      plan: { items: [{ status: "completed" }, { status: "in_progress", text: "下一步" }] },
+    }),
+    "usage.status": () => ({
+      providers: [
+        {
+          displayName: "Fixture",
+          windows: [
+            { label: "5h", usedPercent: 92 },
+            { label: "week", usedPercent: 20 },
+          ],
+        },
+      ],
+    }),
+    "sessions.usage": () => ({
+      sessions: [
+        {
+          key,
+          model: "fixture-model",
+          modelProvider: "test",
+          usage: {
+            firstActivity: Date.now(),
+            totalTokens: 1200,
+            input: 900,
+            output: 300,
+            totalCost: 0.02,
+          },
+        },
+      ],
+    }),
+    "pinkie.project.bind": () => ({ binding: { root: "/synthetic/folder" } }),
+    "chat.send": () => ({}),
+  };
+  request = vi.fn(async (name: string, params: Record<string, unknown>) =>
+    handlers[name]?.(params),
+  );
+  notify = vi.fn();
+  watch = vi.fn(() => ({ disconnect: vi.fn() }));
+  poll = vi.fn(() => ({ stop: vi.fn() }));
+  target = Object.assign(Object.create(null), {
+    document,
+    window,
+    location: window.location,
+    localStorage,
+    crypto: window.crypto,
+    Pinkie: { domWatch: { watch, poll } },
+    __laolaoSidebar: { gwRequest: request, toast: vi.fn() },
+    __pinkieRunNotify: { decide: () => ({ title: true, attention: true, system: true }) },
+    pywebview: { api: { notify, request_attention: vi.fn() } },
+  });
+  controller = null;
+  localStorage.clear();
+});
+afterEach(() => {
+  controller?.dispose();
+  if ((globalThis as { PinkieMetrePerm?: unknown }).PinkieMetrePerm === controller) {
+    delete (globalThis as { PinkieMetrePerm?: unknown }).PinkieMetrePerm;
+  }
+  vi.clearAllTimers();
+  vi.useRealTimers();
+  document.body.replaceChildren();
+  root.removeAttribute("data-laolao-mode");
+});
+async function start() {
+  controller = perm.installMetrePerm(target);
+  expect(controller).not.toBeNull();
+  await controller!.refresh();
+}
+describe("W3-5 native Metre permissions", () => {
+  it("yields to the legacy owner before any listener, mount or RPC", async () => {
+    target!.PinkieMetrePerm = { legacy: true };
+    expect(perm.installMetrePerm(target)).toBeNull();
+    expect(watch).not.toHaveBeenCalled();
+    expect(poll).not.toHaveBeenCalled();
+    expect(request).not.toHaveBeenCalled();
+    expect(document.querySelector(".pk-perm-chips")).toBeNull();
+  });
+  it("owns once, renders status and details, excludes non-Metre, and closes via Escape", async () => {
+    await start();
+    expect(perm.installMetrePerm(target)).toBeNull();
+    expect(document.querySelectorAll(".pk-perm-chips")).toHaveLength(1);
+    expect(getChip().dataset.tone).toBe("danger");
+    detail();
+    const popup = document.querySelector(".pk-perm-pop")!;
+    for (const s of [
+      "fixture-model",
+      "/synthetic/folder",
+      "1.2k",
+      "$0.020",
+      "还剩 8%",
+      "计划 1 / 2",
+    ]) {
+      expect(popup.textContent).toContain(s);
+    }
+    expect(popup.querySelector('[role="progressbar"]')?.getAttribute("aria-valuenow")).toBe("1");
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(document.querySelector(".pk-perm-pop")).toBeNull();
+    root.setAttribute("data-laolao-mode", "classic");
+    await controller!.refresh();
+    expect(document.querySelector(".pk-perm-chips")).toBeNull();
+  });
+  it("P2 writes only the explicit selected Metre level with CAS retry, keeping other fields", async () => {
+    let attempts = 0;
+    handlers["exec.approvals.set"] = () => {
+      if (++attempts === 1) {
+        throw new Error("changed since last load");
+      }
+      return {};
+    };
+    await start();
+    detail();
+    clickText("放手程度");
+    clickText("问我");
+    await flush();
+    const writes = request.mock.calls.filter((c) => c[0] === "exec.approvals.set");
+    expect(writes).toHaveLength(2);
+    expect(writes[1][1]).toEqual({
+      baseHash: "fixture-hash",
+      file: {
+        ...fakeFile,
+        agents: {
+          ...fakeFile.agents,
+          metre: { ...fakeFile.agents.metre, security: "allowlist", ask: "on-miss" },
+        },
+      },
+    });
+  });
+  it("I4 toggles plan, then explicitly confirms by turning off before sending", async () => {
+    await start();
+    detail();
+    clickText("先出方案：开");
+    await flush();
+    expect(request).toHaveBeenCalledWith(
+      "pinkie.metre.planMode.set",
+      { sessionKey: key, on: false },
+      8000,
+    );
+    clickText("先出方案：关");
+    await flush();
+    clickText("照这个方案做");
+    await flush();
+    expect(request.mock.calls.findLast((c) => c[0] === "pinkie.metre.planMode.set")?.[1]).toEqual({
+      sessionKey: key,
+      on: false,
+    });
+    expect(request).toHaveBeenCalledWith(
+      "chat.send",
+      expect.objectContaining({
+        sessionKey: key,
+        message: "照这个方案做。",
+        idempotencyKey: expect.any(String),
+      }),
+      30000,
+    );
+  });
+  it("N1 notifies Metre only, de-duplicates and clears title", async () => {
+    await start();
+    event("exec.approval.requested", { id: "p", request: { sessionKey: key, command: "fixture" } });
+    event("exec.approval.requested", { id: "p", request: { sessionKey: key } });
+    event("plugin.approval.requested", { id: "q", request: { sessionKey: "agent:main:other" } });
+    expect(notify).toHaveBeenCalledTimes(1);
+    expect(document.title).toBe("? Fixture");
+    Object.defineProperty(document, "hidden", { configurable: true, value: false });
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(document.title).toBe("Fixture");
+    Reflect.deleteProperty(document, "hidden");
+  });
+  it("A2 validates quota failure, waits until recovery + 20s, and cancels on user run", async () => {
+    await start();
+    handlers["pinkie.model.failure"] = () => ({
+      failure: { kind: "account", resetAt: new Date(Date.now() + 1000).toISOString() },
+    });
+    event("chat", { sessionKey: key, state: "error" });
+    await flush();
+    await vi.advanceTimersByTimeAsync(20999);
+    expect(request.mock.calls.filter((c) => c[0] === "chat.send")).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(request.mock.calls.filter((c) => c[0] === "chat.send")).toHaveLength(1);
+    event("chat", { sessionKey: key, state: "error" });
+    await flush();
+    event("agent", { sessionKey: key, stream: "lifecycle", data: { phase: "start" } });
+    await vi.advanceTimersByTimeAsync(30000);
+    expect(request.mock.calls.filter((c) => c[0] === "chat.send")).toHaveLength(1);
+  });
+  it("A2 opt-out stops the pending timer and re-enable is explicit", async () => {
+    await start();
+    controller!.scheduleResume(key, Date.now() + 5000);
+    detail();
+    clickText("不自动接着做");
+    expect(localStorage.getItem("pinkie.metre.autoResume.off")).toBe("1");
+    await vi.advanceTimersByTimeAsync(30000);
+    expect(request.mock.calls.filter((c) => c[0] === "chat.send")).toHaveLength(0);
+    clickText("到点自动接着做");
+    await vi.advanceTimersByTimeAsync(20000);
+    expect(request.mock.calls.filter((c) => c[0] === "chat.send")).toHaveLength(1);
+  });
+  it("ignores stale session reads and offers retry on gateway failure", async () => {
+    let resolveOld!: (value: unknown) => void;
+    handlers["sessions.usage"] = (p) =>
+      p.key === key
+        ? new Promise((r) => {
+            resolveOld = r;
+          })
+        : { sessions: [{ key: peer, model: "newModel" }] };
+    controller = perm.installMetrePerm(target);
+    const old = controller!.refresh();
+    Object.assign(document.querySelector("openclaw-chat-pane")!, { state: { sessionKey: peer } });
+    handlers["pinkie.project.bind"] = () => {
+      throw new Error("offline");
+    };
+    await controller!.refresh();
+    resolveOld({ sessions: [{ key, model: "oldModel" }] });
+    await old;
+    detail();
+    const p = document.querySelector(".pk-perm-pop")!;
+    expect(p.textContent).toContain("newModel");
+    expect(p.textContent).not.toContain("oldModel");
+    expect(p.textContent).toContain("工作目录没读到");
+    expect(p.textContent).toContain("重试");
+  });
+  it("P2 never submits without a hash and retries at most three conflicts", async () => {
+    await start();
+    handlers["exec.approvals.get"] = () => ({ file: structuredClone(fakeFile) });
+    await expect(controller!.setLevel("auto")).rejects.toThrow("审批配置没读到");
+    expect(request.mock.calls.filter((c) => c[0] === "exec.approvals.set")).toHaveLength(0);
+    let reads = 0;
+    handlers["exec.approvals.get"] = () => ({
+      file: structuredClone(fakeFile),
+      hash: "hash-" + ++reads,
+    });
+    handlers["exec.approvals.set"] = () => {
+      throw new Error("base hash conflict");
+    };
+    await expect(controller!.setLevel("ask")).rejects.toThrow("base hash");
+    expect(
+      request.mock.calls.filter((c) => c[0] === "exec.approvals.set").map((c) => c[1].baseHash),
+    ).toEqual(["hash-1", "hash-2", "hash-3"]);
+  });
+  it("P1/P4 native owner renders only one list and delegates explicit decisions to the native card", async () => {
+    await start();
+    const host = document.createElement("openclaw-exec-approval");
+    const actualGlobal = globalThis as { PinkieMetrePerm?: unknown };
+    actualGlobal.PinkieMetrePerm = controller;
+    host.innerHTML =
+      '<div class="exec-approval-card"><div class="exec-approval-title">Original</div><div class="exec-approval-actions"></div></div>';
+    const onDecideFor = vi.fn(async () => {});
+    Object.assign(host, {
+      props: {
+        queue: [
+          { id: "a", kind: "exec", request: { command: "a" } },
+          { id: "b", kind: "exec", request: { command: "b", allowedDecisions: ["deny"] } },
+        ],
+        onDecideFor,
+        busy: false,
+        error: null,
+        onDecision: vi.fn(),
+      },
+    });
+    document.body.append(host);
+    await (host as HTMLElement & { updateComplete?: Promise<unknown> }).updateComplete;
+    controller!.paintApproval();
+    controller!.paintApproval();
+    expect(host.querySelectorAll(".pk-perm-q")).toHaveLength(1);
+    expect(host.querySelector<HTMLElement>(".exec-approval-title")?.dataset.pkTitle).toBe(
+      "要跑一条命令，等你批",
+    );
+    expect(host.querySelector(".pk-perm-q")?.textContent).not.toContain("允许一次");
+    clickText("拒绝");
+    await flush();
+    expect(onDecideFor).toHaveBeenCalledWith("b", "deny");
+    expect(request.mock.calls.some((c) => c[0].endsWith(".approval.resolve"))).toBe(false);
+    root.setAttribute("data-laolao-mode", "classic");
+    controller!.paintApproval();
+    expect(host.querySelector(".pk-perm-q")).toBeNull();
+  });
+  it("I4 does not send when plan-mode disable fails", async () => {
+    await start();
+    detail();
+    handlers["pinkie.metre.planMode.set"] = () => {
+      throw new Error("offline");
+    };
+    clickText("照这个方案做");
+    await flush();
+    expect(request.mock.calls.filter((c) => c[0] === "chat.send")).toHaveLength(0);
+    expect(controller!.snapshot().planOn).toBe(true);
+  });
+  it("N1 respects the existing decision policy, including no notification", async () => {
+    await start();
+    target!["__pinkieRunNotify"] = {
+      decide: () => ({ title: false, attention: false, system: false }),
+    };
+    event("exec.approval.requested", { id: "p", request: { sessionKey: key } });
+    expect(notify).not.toHaveBeenCalled();
+    expect(document.title).toBe("Fixture");
+  });
+  it("A2 refuses non-quota or expired recovery times and late failure records after a new run", async () => {
+    await start();
+    handlers["pinkie.model.failure"] = () => ({
+      failure: { kind: "network", resetAt: new Date(Date.now() + 1000).toISOString() },
+    });
+    event("chat", { sessionKey: key, state: "error" });
+    await flush();
+    expect(controller!.snapshot().resume).toBeNull();
+    handlers["pinkie.model.failure"] = () => ({
+      failure: { kind: "account", resetAt: new Date(Date.now() - 1000).toISOString() },
+    });
+    event("chat", { sessionKey: key, state: "error" });
+    await flush();
+    expect(controller!.snapshot().resume).toBeNull();
+    let release!: (value: unknown) => void;
+    handlers["pinkie.model.failure"] = () =>
+      new Promise((r) => {
+        release = r;
+      });
+    event("chat", { sessionKey: key, state: "error" });
+    event("agent", { sessionKey: key, stream: "lifecycle", data: { phase: "start" } });
+    release({ failure: { kind: "account", resetAt: new Date(Date.now() + 1000).toISOString() } });
+    await flush();
+    expect(controller!.snapshot().resume).toBeNull();
+  });
+  it("disposes watchers, timers and owned nodes; remount does not duplicate on composer replacement", async () => {
+    await start();
+    detail();
+    const controls = document.querySelector(".agent-chat__composer-controls")!;
+    controls.replaceChildren();
+    controller!.paint();
+    controller!.paint();
+    expect(document.querySelectorAll(".pk-perm-chips")).toHaveLength(1);
+    expect(document.querySelector(".pk-perm-pop")).toBeNull();
+    controller!.scheduleResume(key, Date.now() + 1000);
+    controller!.dispose();
+    await vi.advanceTimersByTimeAsync(30000);
+    expect(request.mock.calls.filter((c) => c[0] === "chat.send")).toHaveLength(0);
+    expect(watch.mock.results[0].value.disconnect).toHaveBeenCalledOnce();
+    expect(poll.mock.results[0].value.stop).toHaveBeenCalledOnce();
+    expect(target!.PinkieMetrePerm).toBeUndefined();
+    expect(document.querySelector(".pk-perm-chips")).toBeNull();
+  });
+  it("barrel boot waits for the actual app and shared observer, leaving helper imports inert", async () => {
+    perm.bootMetrePerm(target);
+    await flush();
+    expect(target!.PinkieMetrePerm).toBeUndefined();
+    document.body.append(document.createElement("openclaw-app"));
+    perm.bootMetrePerm(target);
+    await flush();
+    controller = target!.PinkieMetrePerm as typeof controller;
+    expect(controller).not.toBeNull();
+    expect(watch).toHaveBeenCalledOnce();
+    perm.bootMetrePerm(target);
+    await flush();
+    expect(watch).toHaveBeenCalledOnce();
+  });
+  it("refreshes only the relevant data on plan, final and periodic quota events", async () => {
+    await start();
+    await vi.advanceTimersByTimeAsync(600);
+    request.mockClear();
+    event("agent", { sessionKey: key, stream: "tool", data: { name: "plan_update" } });
+    await vi.advanceTimersByTimeAsync(300);
+    expect(request.mock.calls.map((c) => c[0])).toEqual(["pinkie.plan.get"]);
+    request.mockClear();
+    event("chat", { sessionKey: key, state: "final" });
+    await vi.advanceTimersByTimeAsync(600);
+    expect(request.mock.calls.map((c) => c[0])).toEqual(["sessions.usage", "pinkie.project.bind"]);
+    request.mockClear();
+    poll.mock.calls[0][0]();
+    await flush();
+    expect(request.mock.calls.map((c) => c[0])).toEqual(["usage.status"]);
+  });
+  it("A2 stays bound to the original Metre session while another mode or session is selected", async () => {
+    await start();
+    controller!.scheduleResume(key, Date.now() + 1000);
+    root.setAttribute("data-laolao-mode", "classic");
+    event("agent", { sessionKey: peer, stream: "lifecycle", data: { phase: "start" } });
+    await vi.advanceTimersByTimeAsync(21000);
+    expect(request.mock.calls.filter((c) => c[0] === "chat.send")).toEqual([
+      ["chat.send", expect.objectContaining({ sessionKey: key }), 30000],
+    ]);
+  });
+});

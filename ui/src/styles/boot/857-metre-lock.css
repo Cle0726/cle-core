@@ -55,6 +55,19 @@ html[data-pinkie-night] .laolao-metre-lock-dialog {
   line-height: 1.4;
 }
 
+.laolao-metre-lock-dialog__desc {
+  margin: 6px 0 16px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: #5b6270;
+}
+
+html[data-theme="dark"] .laolao-metre-lock-dialog__desc,
+html[data-theme-mode="dark"] .laolao-metre-lock-dialog__desc,
+html[data-pinkie-night] .laolao-metre-lock-dialog__desc {
+  color: #9ca3af;
+}
+
 .laolao-metre-lock-dialog__form {
   display: flex;
   flex-direction: column;
