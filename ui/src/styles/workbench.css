@@ -1,10 +1,12 @@
-/* K6-25 Workbench native stylesheet (not yet imported into styles.css to preserve C7 baseline). */
+/* K6-25 Workbench native stylesheet. */
 
 /* ===== Source: laolao-workbench.css ===== */
 /* laolao-workbench:v1 —— 碧琪工作台（项目模式 / 无限模式）
  * 全部颜色取页面现有变量（--bg-elevated / --text / --accent / --cle-accent …），
  * 所以五个模式、白天夜间自动跟随。C.le. 签名：粉 → 蓝 的细线，只出现在当前标签和活动栏指示条上。 */
-@import url("./laolao-vendor-codicons/codicon.css");
+/* Resolve the shipped Product vendor sheet at runtime, not in the Core build.
+ * The query keeps Vite/PostCSS from inlining the same-origin runtime asset. */
+@import url("/laolao-vendor-codicons/codicon.css?native=1");
 
 html[data-pinkie-wb="on"] main.content.content--chat {
   padding-left: var(--pk-wb-w, 0px);
@@ -1611,8 +1613,8 @@ button.pk-wb-status__item:hover {
   display: inline-block;
   flex: none;
   background: linear-gradient(110deg, var(--accent, #ff7aa2), var(--cle-accent, #62b4ff));
-  -webkit-mask: url("./laolao-cle-mark.svg") center / contain no-repeat;
-  mask: url("./laolao-cle-mark.svg") center / contain no-repeat;
+  -webkit-mask: url("/laolao-cle-mark.svg") center / contain no-repeat;
+  mask: url("/laolao-cle-mark.svg") center / contain no-repeat;
 }
 
 /* ── 浮层：快速打开、菜单、提示 ── */

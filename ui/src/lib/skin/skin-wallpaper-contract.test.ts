@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// K6-27: the unconnected skin's wallpaper tokens, not the product cascade or image pixels.
+// K6-27: the bundled skin's wallpaper tokens, not the product cascade or image pixels.
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -8,6 +8,9 @@ import { SKIN_MODES, SKIN_WALLPAPERS } from "./skin-catalog.ts";
 
 const property = "--laolao-wallpaper-image";
 const themes = ["light", "dark", "pinkie-night"] as const;
+// The bundled CSS lives in /assets; resolve catalog names to Product's same-origin root.
+const runtimeWallpaper = (skin: (typeof SKIN_MODES)[number]) =>
+  "/" + SKIN_WALLPAPERS[skin].replace(/^\.\//, "");
 
 // Parse without attaching the stylesheet. Only replay its top-level custom
 // property on a blank document; no background, image or animation is applied.
@@ -47,7 +50,7 @@ function mismatches(css: string): string[] {
       root.toggleAttribute("data-pinkie-night", theme === "pinkie-night");
       for (const skin of SKIN_MODES) {
         root.setAttribute("data-laolao-mode", skin);
-        const path = SKIN_WALLPAPERS[skin];
+        const path = runtimeWallpaper(skin);
         const expected = new Set([`url(${path})`, `url("${path}")`, `url('${path}')`]);
         for (const element of [root, doc.body]) {
           const actual = view.getComputedStyle(element).getPropertyValue(property).trim();
@@ -70,10 +73,10 @@ describe("K6-27 wallpaper catalog and skin-theme.css", () => {
     expect(mismatches(css)).toEqual([]);
   });
 
-  const base = `html[data-theme] { ${property}: url(./laolao-wallpaper.png); }`;
+  const base = `html[data-theme] { ${property}: url(/laolao-wallpaper.png); }`;
   const byMode = SKIN_MODES.filter((mode) => mode !== "metre")
     .map(
-      (mode) => `html[data-laolao-mode="${mode}"] { ${property}: url(${SKIN_WALLPAPERS[mode]}); }`,
+      (mode) => `html[data-laolao-mode="${mode}"] { ${property}: url(${runtimeWallpaper(mode)}); }`,
     )
     .join("\n");
 
@@ -87,7 +90,7 @@ describe("K6-27 wallpaper catalog and skin-theme.css", () => {
     const failures = mismatches(`
       ${base}
       ${byMode}
-      html[data-laolao-mode="project"] { ${property}: url(./laolao-wallpaper-learning.png); }
+      html[data-laolao-mode="project"] { ${property}: url(/laolao-wallpaper-learning.png); }
       html[data-theme-mode="dark"][data-laolao-mode="metre"] body { ${property}: none; }
       html[data-pinkie-night][data-laolao-mode="metre"] { ${property}: none; }
     `);
