@@ -622,6 +622,35 @@ describe("flyAway", () => {
     immersion = createImmersion(deps);
   });
 
+  it.each([
+    { guard: "isComposing", isComposing: true, keyCode: 13 },
+    { guard: "keyCode 229", isComposing: false, keyCode: 229 },
+  ])(
+    "ignores IME Enter ($guard), then animates the next ordinary Enter",
+    ({ isComposing, keyCode }) => {
+      const { textarea } = dom;
+      textarea.value = "输入法合成的文字";
+      immersion.start();
+      try {
+        const confirmed = new KeyboardEvent("keydown", {
+          key: "Enter",
+          bubbles: true,
+          isComposing,
+        });
+        Object.defineProperty(confirmed, "keyCode", { value: keyCode });
+        textarea.dispatchEvent(confirmed);
+        expect(document.body.querySelector(".r3-ghost")).toBeNull();
+        expect(immersion.energy).toBe(0);
+
+        textarea.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+        expect(document.body.querySelector(".r3-ghost")?.textContent).toBe(textarea.value);
+        expect(immersion.energy).toBe(0.6);
+      } finally {
+        immersion.dispose();
+      }
+    },
+  );
+
   it("does not send when immersion is off", () => {
     deps.reducedMotion.value = true;
     dom.textarea.value = "文字";

@@ -31,7 +31,10 @@
 
 import {
   QueueSteerController,
+  matchesQueueItemSession,
+  nativeQueueItemInFlight,
   type ChatPane as QueueSteerPane,
+  type ChatQueueItem,
   type FollowUpMode,
   type QueueRecoveryBridge,
 } from "../../lib/composer-extensions/queue-steer.ts";
@@ -92,15 +95,14 @@ export const INTERRUPT_TIMEOUT_NOTICE = "当前这一轮没能马上停下，这
 export const INTERRUPT_FAILED_NOTICE = "立即追加没能完成，这条消息还在队列里。";
 
 /** The queue-item fields interrupt-then-send reads. */
-interface InterruptQueueItem {
-  id: string;
+interface InterruptQueueItem extends ChatQueueItem {
   localCommandName?: string;
-  pendingRunId?: string;
-  sendState?: string;
 }
 
 /** The slice of chat pane state interrupt-then-send reads and drives. */
 interface InterruptPaneState {
+  sessionKey?: string;
+  currentSessionId?: string;
   chatRunId?: string | null;
   chatSending?: boolean;
   chatStream?: unknown;
@@ -118,7 +120,14 @@ export interface QueueSteerView {
   hiddenQueueIds: readonly string[];
 }
 
+export interface QueueSteerDiagnostics {
+  ownership: "native" | "legacy" | "unsupported" | "disposed";
+  pendingInterrupts: number;
+}
+
 export interface NativeQueueSteer {
+  /** Read-only diagnostic seam for bundle parity; does not retry or send. */
+  diagnostics(): QueueSteerDiagnostics;
   /** Null when the native layer stands down (legacy present / session not offered). */
   view(): QueueSteerView | null;
   /**
@@ -136,10 +145,13 @@ export interface NativeQueueSteer {
   readonly controller: QueueSteerController;
 }
 
-function isInFlight(item: InterruptQueueItem): boolean {
-  return (
-    Boolean(item.pendingRunId) || item.sendState === "sending" || item.sendState === "waiting-model"
-  );
+interface InterruptScope {
+  state: InterruptPaneState | null;
+  sessionKey: string | undefined;
+  sessionId: string | undefined;
+  hidden: Map<string, InterruptQueueItem>;
+  claimed: Set<string>;
+  chain: Promise<void>;
 }
 
 export function createNativeQueueSteer(
@@ -161,36 +173,58 @@ export function createNativeQueueSteer(
     !disposed && !isLegacyQueueSteerInstalled(scope) && controller.isIncludedModePane(target);
 
   const paneState = () => (target as unknown as { state?: InterruptPaneState }).state ?? null;
-  const queue = () => paneState()?.chatQueue ?? [];
-  const findItem = (id: string) => queue().find((entry) => entry.id === id);
-  const busy = () => {
+  let observed: InterruptScope | undefined;
+  const readScope = (): InterruptScope => {
     const state = paneState();
-    return Boolean(state?.chatRunId || state?.chatSending || state?.chatStream);
+    const sessionKey = state?.sessionKey;
+    const sessionId = state?.currentSessionId;
+    if (
+      !observed ||
+      observed.state !== state ||
+      observed.sessionKey !== sessionKey ||
+      observed.sessionId !== sessionId
+    ) {
+      observed = {
+        state,
+        sessionKey,
+        sessionId,
+        hidden: new Map(),
+        claimed: new Set(),
+        chain: Promise.resolve(),
+      };
+    }
+    return observed;
   };
-  const repaint = () => {
-    paneState()?.requestUpdate?.();
+  const isCurrent = (intent: InterruptScope) => readScope() === intent && active();
+  const queue = (intent: InterruptScope) =>
+    (intent.state?.chatQueue ?? []).filter((entry) =>
+      matchesQueueItemSession(entry, intent.sessionKey),
+    );
+  const findItem = (intent: InterruptScope, id: string) =>
+    queue(intent).find((entry) => entry.id === id);
+  const hasConflictingId = (intent: InterruptScope, item: InterruptQueueItem) =>
+    intent.state?.chatQueue?.some((entry) => entry !== item && entry.id === item.id);
+  const busy = (state: InterruptPaneState | null) =>
+    Boolean(state?.chatRunId || state?.chatSending || state?.chatStream);
+  const repaint = (intent: InterruptScope) => {
+    intent.state?.requestUpdate?.();
     target.requestUpdate?.();
   };
 
-  /** Items currently being interrupted-then-sent (hidden from the queue rows). */
-  const hidden = new Set<string>();
-  /** Items already taken by an interrupt: a second click never aborts again. */
-  const claimed = new Set<string>();
-  let chain: Promise<void> = Promise.resolve();
-  const serialize = (task: () => Promise<void>): Promise<void> => {
-    const run = chain.then(task, task);
-    chain = run.catch(() => undefined);
+  const serialize = (intent: InterruptScope, task: () => Promise<void>): Promise<void> => {
+    const run = intent.chain.then(task, task);
+    intent.chain = run.catch(() => undefined);
     return run;
   };
 
   /** The aborted run is over, or the terminal flush already took the item. */
-  const settled = (id: string) => {
-    const item = findItem(id);
-    return !busy() || !item || isInFlight(item);
+  const settled = (intent: InterruptScope, original: InterruptQueueItem) => {
+    const item = findItem(intent, original.id);
+    return !busy(intent.state) || item !== original || nativeQueueItemInFlight(item);
   };
   /** Pending settle waits, so dispose() can stop their polling. */
   const waits = new Set<() => void>();
-  const waitSettled = (id: string) =>
+  const waitSettled = (intent: InterruptScope, original: InterruptQueueItem) =>
     new Promise<boolean>((resolve) => {
       let waited = 0;
       let timer: ReturnType<typeof setTimeout> | undefined;
@@ -201,9 +235,9 @@ export function createNativeQueueSteer(
       };
       const stop = () => finish(false);
       const check = () => {
-        if (disposed) {
+        if (!isCurrent(intent)) {
           finish(false);
-        } else if (settled(id)) {
+        } else if (settled(intent, original)) {
           finish(true);
         } else if (waited >= settleTimeoutMs) {
           finish(false);
@@ -216,99 +250,161 @@ export function createNativeQueueSteer(
       check();
     });
 
-  const moveToFront = (id: string) => {
-    const state = paneState();
-    const list = state?.chatQueue;
-    const index = list ? list.findIndex((entry) => entry.id === id) : -1;
-    if (state && list && index > 0) {
-      state.chatQueue = [list[index], ...list.filter((_, i) => i !== index)];
+  const moveToFront = (state: InterruptPaneState, item: InterruptQueueItem) => {
+    const list = state.chatQueue;
+    const index = list?.indexOf(item) ?? -1;
+    if (list && index > 0) {
+      state.chatQueue = [item, ...list.filter((_, i) => i !== index)];
     }
   };
 
   /**
-   * Never rejects. Every exit (sent, timed out, failed, nothing to do,
-   * disposed) releases the claim and shows the row again, so the row's
-   * "立即追加" keeps working; a failed stop / send-next leaves the message
-   * queued and says so.
+   * Only the state object, selected session key and record that created the
+   * intent may advance it. A switch while queueing or waiting for abort must
+   * not hide, move, retry or announce the next session's card.
    */
-  const interruptThenSend = async (id: string): Promise<void> => {
-    claimed.add(id);
+  const interruptThenSend = async (
+    intent: InterruptScope,
+    original: InterruptQueueItem,
+  ): Promise<void> => {
+    const { id } = original;
     try {
-      const state = paneState();
-      const item = findItem(id);
-      if (disposed || !state || !item || isInFlight(item) || !busy()) {
+      if (!isCurrent(intent)) {
         return;
       }
-      moveToFront(id);
-      hidden.add(id);
-      repaint();
+      const { state } = intent;
+      const item = findItem(intent, id);
+      if (
+        !state ||
+        item !== original ||
+        hasConflictingId(intent, item) ||
+        nativeQueueItemInFlight(item) ||
+        !busy(state)
+      ) {
+        return;
+      }
+      moveToFront(state, item);
+      intent.hidden.set(id, item);
+      repaint(intent);
+      if (!isCurrent(intent)) {
+        return;
+      }
       await state.handleAbortChat?.({ preserveDraft: true });
-      if (!(await waitSettled(id))) {
-        if (!disposed) {
+      if (!(await waitSettled(intent, original))) {
+        if (isCurrent(intent)) {
           notifyQueueSteer(INTERRUPT_TIMEOUT_NOTICE, scope);
         }
         return;
       }
-      const next = findItem(id);
-      if (!disposed && next && !isInFlight(next) && !busy()) {
+      if (!isCurrent(intent)) {
+        return;
+      }
+      const next = findItem(intent, id);
+      if (
+        next === original &&
+        !hasConflictingId(intent, next) &&
+        !nativeQueueItemInFlight(next) &&
+        !busy(state)
+      ) {
         await state.retryQueuedChatMessage?.(id);
       }
     } catch {
-      if (!disposed) {
+      if (isCurrent(intent)) {
         notifyQueueSteer(INTERRUPT_FAILED_NOTICE, scope);
       }
     } finally {
-      claimed.delete(id);
-      if (hidden.delete(id) && !disposed) {
-        repaint();
+      intent.claimed.delete(id);
+      if (intent.hidden.delete(id) && isCurrent(intent)) {
+        repaint(intent);
       }
     }
   };
 
+  const claim = (
+    intent: InterruptScope,
+    original: InterruptQueueItem,
+  ): Promise<void> | undefined => {
+    const { id } = original;
+    if (intent.claimed.has(id)) {
+      return undefined;
+    }
+    intent.claimed.add(id);
+    return serialize(intent, () => interruptThenSend(intent, original));
+  };
+
   return {
     controller,
+    diagnostics() {
+      const intent = readScope();
+      const ownership = disposed
+        ? "disposed"
+        : isLegacyQueueSteerInstalled(scope)
+          ? "legacy"
+          : controller.isIncludedModePane(target)
+            ? "native"
+            : "unsupported";
+      return { ownership, pendingInterrupts: ownership === "native" ? intent.claimed.size : 0 };
+    },
     view() {
       if (!active()) {
         return null;
       }
+      const intent = readScope();
       return {
         mode: controller.resolveFollowUpMode(target),
         onToggle: () => {
+          if (!isCurrent(intent)) {
+            return;
+          }
           controller.toggleFollowUpMode(target);
           target.requestUpdate?.();
         },
-        hiddenQueueIds: [...hidden],
+        hiddenQueueIds: [...intent.hidden]
+          .filter(([id, item]) => findItem(intent, id) === item)
+          .map(([id]) => id),
       };
     },
     async interceptSend(send) {
-      if (!active() || !busy() || controller.resolveFollowUpMode(target) === "queue") {
+      const intent = readScope();
+      if (!active() || !busy(intent.state) || controller.resolveFollowUpMode(target) === "queue") {
         await send();
         return;
       }
-      const before = new Set(queue().map((entry) => entry.id));
+      const before = new Set(queue(intent).map((entry) => entry.id));
       await send();
-      const added = queue().find((entry) => !before.has(entry.id) && !entry.localCommandName);
+      if (!isCurrent(intent)) {
+        return;
+      }
+      const added = queue(intent).find(
+        (entry) =>
+          !before.has(entry.id) && !entry.localCommandName && !nativeQueueItemInFlight(entry),
+      );
       if (added) {
-        await serialize(() => interruptThenSend(added.id));
+        await claim(intent, added);
       }
     },
     steer(id) {
       if (!active()) {
         return false;
       }
-      if (claimed.has(id)) {
+      const intent = readScope();
+      const item = findItem(intent, id);
+      if (!item) {
+        // Do not fall through to an ID-only legacy caller with another session's row.
+        return Boolean(intent.state?.chatQueue?.some((entry) => entry.id === id));
+      }
+      if (nativeQueueItemInFlight(item)) {
         return true;
       }
-      const item = findItem(id);
-      if (!item || item.localCommandName || !busy()) {
+      if (item.localCommandName || !busy(intent.state)) {
         return false;
       }
-      claimed.add(id);
-      void serialize(() => interruptThenSend(id));
+      void claim(intent, item);
       return true;
     },
     tick() {
       if (!disposed && !isLegacyQueueSteerInstalled(scope)) {
+        readScope();
         void controller.pruneDelivered(target);
       }
     },
@@ -318,8 +414,8 @@ export function createNativeQueueSteer(
       for (const stop of waits) {
         stop();
       }
-      hidden.clear();
-      claimed.clear();
+      observed?.hidden.clear();
+      observed?.claimed.clear();
     },
   };
 }

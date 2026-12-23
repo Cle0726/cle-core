@@ -395,6 +395,88 @@ describe("openclaw-memory-drawer", () => {
     expect(q(el, ".laolao-memory-status").textContent).toBe("0 条记忆");
   });
 
+  it.each(["resolve", "reject"])(
+    "ignores a stale search %s during the next query's debounce",
+    async (outcome) => {
+      vi.useFakeTimers();
+      let complete!: (value: unknown) => void;
+      let fail!: (reason: Error) => void;
+      const stale = new Promise((resolve, reject) => {
+        complete = resolve;
+        fail = reject;
+      });
+      const request = vi.fn<MemoryRequest>().mockResolvedValueOnce({ records: [RECORD] });
+      request.mockReturnValueOnce(stale);
+      request.mockResolvedValueOnce({ records: [{ ...RECORD, text: "新查询结果" }] });
+      const { el } = await mount(request);
+      type(el, ".laolao-memory-search", "旧");
+      vi.advanceTimersByTime(MEMORY_SEARCH_DEBOUNCE_MS);
+      type(el, ".laolao-memory-search", "新");
+      if (outcome === "resolve") {
+        complete({ records: [{ ...RECORD, text: "过时查询结果" }] });
+      } else {
+        fail(new Error("过时查询错误"));
+      }
+      await settle(el);
+      expect(request).toHaveBeenCalledTimes(2);
+      expect(el.textContent).not.toContain("过时查询");
+      vi.advanceTimersByTime(MEMORY_SEARCH_DEBOUNCE_MS);
+      await settle(el);
+      expect(request).toHaveBeenLastCalledWith("pinkie.memory.list", {
+        sessionKey: SESSION,
+        query: "新",
+        limit: 300,
+      });
+      expect(q(el, ".laolao-memory-card__text").textContent).toBe("新查询结果");
+    },
+  );
+
+  it("keeps clear confirmation in the footer and restores keyboard focus on cancel", async () => {
+    const { request, calls } = fakeGateway([RECORD]);
+    const { el } = await mount(request);
+    const footer = q(el, ".laolao-memory-foot");
+    const trigger = buttonByText(footer, "清空当前范围");
+    trigger.focus();
+    trigger.click();
+    await settle(el);
+    const cancel = buttonByText(footer, "取消");
+    expect(trigger.hidden).toBe(true);
+    expect(document.activeElement).toBe(cancel);
+    cancel.click();
+    await settle(el);
+    expect(trigger.hidden).toBe(false);
+    expect(document.activeElement).toBe(trigger);
+    expect(calls.map((call) => call.method)).toEqual(["pinkie.memory.list"]);
+  });
+
+  it("blocks duplicate clears and keeps the scoped retry in the footer after failure", async () => {
+    let fail!: (reason: Error) => void;
+    const pending = new Promise<never>((_, reject) => {
+      fail = reject;
+    });
+    const gw = fakeGateway([]);
+    const request = vi.fn<MemoryRequest>((method, params) =>
+      method === "pinkie.memory.clear" ? pending : gw.request(method, params),
+    );
+    const { el } = await mount(request);
+    const footer = q(el, ".laolao-memory-foot");
+    buttonByText(footer, "清空当前范围").click();
+    await settle(el);
+    const confirm = buttonByText(footer, "确认清空");
+    confirm.click();
+    confirm.click();
+    await settle(el);
+    expect(request.mock.calls.filter(([method]) => method === "pinkie.memory.clear")).toHaveLength(
+      1,
+    );
+    expect(confirm.getAttribute("aria-disabled")).toBe("true");
+    fail(new Error("合成清空失败"));
+    await settle(el);
+    expect(q(footer, '[role="status"]').textContent).toBe("合成清空失败");
+    expect(confirm.getAttribute("aria-disabled")).toBe("false");
+    expect(q(footer, ".laolao-memory-confirm").hidden).toBe(false);
+  });
+
   it("closes on Escape, mode change, popstate, the × button and a backdrop press", async () => {
     for (const trigger of [
       () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })),
