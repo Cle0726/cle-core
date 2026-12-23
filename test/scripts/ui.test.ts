@@ -206,6 +206,52 @@ describe("scripts/ui windows spawn behavior", () => {
     expect(result.status).toBe(0);
     expect(output).not.toContain("Missing UI runner");
     expect(output).toContain("vite");
+    expect(output).not.toContain("[markdown-preview]");
+  });
+
+  it("builds the standalone preview only after a successful Control UI build", () => {
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-ui-build-chain-"));
+    try {
+      const scripts = path.join(tempDir, "scripts");
+      const vite = path.join(tempDir, "node_modules/vite/bin");
+      const ui = path.join(tempDir, "ui");
+      fs.mkdirSync(scripts, { recursive: true });
+      fs.mkdirSync(vite, { recursive: true });
+      fs.mkdirSync(ui, { recursive: true });
+      fs.writeFileSync(path.join(tempDir, "package.json"), JSON.stringify({ type: "module" }));
+      for (const file of ["ui.js", "pnpm-runner.mjs", "windows-cmd-helpers.mjs"]) {
+        fs.copyFileSync(path.resolve("scripts", file), path.join(scripts, file));
+      }
+      const marker = path.join(tempDir, "preview-built");
+      fs.writeFileSync(
+        path.join(vite, "vite.js"),
+        "process.exit(Number(process.env.VITE_RESULT));",
+      );
+      fs.writeFileSync(
+        path.join(scripts, "build-markdown-preview-iife.mjs"),
+        "import fs from 'node:fs'; fs.writeFileSync(process.env.PREVIEW_MARKER, 'built');",
+      );
+      const execute = (result: number, args: string[] = []) =>
+        spawnSync(process.execPath, ["scripts/ui.js", "build", ...args], {
+          cwd: tempDir,
+          encoding: "utf8",
+          env: {
+            ...process.env,
+            OPENCLAW_BUILD_ALL_NO_PNPM: "1",
+            VITE_RESULT: String(result),
+            PREVIEW_MARKER: marker,
+          },
+        });
+
+      expect(execute(7).status).toBe(7);
+      expect(fs.existsSync(marker)).toBe(false);
+      expect(execute(0, ["--help"]).status).toBe(0);
+      expect(fs.existsSync(marker)).toBe(false);
+      expect(execute(0).status).toBe(0);
+      expect(fs.readFileSync(marker, "utf8")).toBe("built");
+    } finally {
+      fs.rmSync(tempDir, { force: true, recursive: true });
+    }
   });
 
   it.runIf(process.platform !== "win32").each(["SIGTERM", "SIGHUP"] as const)(
