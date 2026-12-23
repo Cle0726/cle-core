@@ -20,11 +20,15 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -94,6 +98,8 @@ internal fun HomeScreen(
   val behind = rememberHazeState()
   Box(modifier = Modifier.fillMaxSize()) {
     ChatPane(viewModel = viewModel, cards = cards, behind = behind, onOpenCard = { openCard = it })
+    val statusBar = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    Box(Modifier.fillMaxWidth().height(statusBar + 76.dp).glassFade(behind))
     HomeBar(viewModel = viewModel, connected = connection.isConnected, behind = behind, onSessions = { sheet = HomeSheet.SESSIONS }, onScreen = { fullScreen = true }, onMenu = { sheet = HomeSheet.MENU })
     if (connection.isConnected && live.available && shownSince > 0 && shownSince != hiddenSince) {
       LiveMiniWindow(
@@ -294,11 +300,30 @@ private fun MenuSheet(
   val action = rememberAction()
   val points by produceState<Long?>(null) { quietly { value = app.pinkie.points() } }
   GlassSheet(behind = behind, onClose = onClose, title = session?.username.orEmpty()) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-      points?.let { Text("剩余 $it 积分", color = LocalGlass.current.inkSoft, modifier = Modifier.padding(bottom = 6.dp)) }
-      SheetRow("我的电脑", selected = false, onClick = onComputers)
-      SheetRow("退出登录", selected = false) { action.run { app.pinkie.signOut() } }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+      points?.let { Text("剩余 $it 积分", color = LocalGlass.current.inkSoft, modifier = Modifier.padding(start = 4.dp)) }
+      GlassGroup {
+        MenuRow("我的电脑", onClick = onComputers)
+        GroupLine()
+        MenuRow("退出登录") { action.run { app.pinkie.signOut() } }
+      }
       Problem(action.problem)
     }
   }
+}
+
+@Composable
+private fun MenuRow(
+  title: String,
+  onClick: () -> Unit,
+) {
+  Text(
+    title,
+    style = MaterialTheme.typography.bodyLarge,
+    modifier =
+      Modifier
+        .fillMaxWidth()
+        .clickable(onClick = onClick)
+        .padding(horizontal = 16.dp, vertical = 16.dp),
+  )
 }

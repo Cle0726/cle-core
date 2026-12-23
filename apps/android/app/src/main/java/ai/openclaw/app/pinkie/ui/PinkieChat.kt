@@ -178,7 +178,8 @@ private fun Messages(
         Text("有什么要做的？", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.align(Alignment.Center))
       }
     }
-    if (reader.showJumpToLatest) {
+    // A short conversation has nowhere to jump to.
+    if (reader.showJumpToLatest && reader.listState.canScrollBackward) {
       Surface(onClick = reader.jumpToLatest, shape = CircleShape, color = LocalGlass.current.sky[1], shadowElevation = 4.dp, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = bottom + 10.dp)) {
         Text("回到最新", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp))
       }
@@ -190,8 +191,8 @@ private val automatic = Regex("^(?:\\[[^\\]]{6,40}]\\s*)?【(盯着|确认卡|�
 
 /** Messages the computer itself wrote into the chat, e.g. "a watched window changed". */
 internal fun automaticNote(text: String): String? {
-  val found = automatic.find(text) ?: return null
-  return if (found.groupValues[1] == "接着做") "重启后接着做" else found.groupValues[2].substringBefore("。").trim().take(40)
+  val (kind, rest) = automatic.find(text)?.destructured ?: return null
+  return if (kind == "接着做") "重启后接着做" else rest.substringBefore("。").trim().take(40)
 }
 
 @Composable
