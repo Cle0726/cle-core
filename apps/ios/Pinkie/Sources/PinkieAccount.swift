@@ -178,11 +178,7 @@ struct PinkieAccountAPI: Sendable {
     private func read<T: Decodable>(_: T.Type, _ path: String, query: [URLQueryItem] = [], headers: [String: String], body: [String: String]? = nil) async throws -> T {
         let (status, data) = try await self.call(path, query: query, headers: headers, body: body)
         guard (200..<300).contains(status) else {
-            struct Failure: Decodable {
-                struct Detail: Decodable { var message: String? }
-                var error: Detail?
-            }
-            let text = (try? JSONDecoder().decode(Failure.self, from: data))?.error?.message
+            let text = (try? JSONDecoder().decode(ServiceFailure.self, from: data))?.error?.message
             throw PinkieProblem(text: text ?? PinkieProblem.unavailable.text, signedOut: status == 401)
         }
         guard let value = try? JSONDecoder().decode(T.self, from: data) else { throw PinkieProblem.incomplete }
@@ -209,6 +205,11 @@ struct PinkieAccountAPI: Sendable {
             throw PinkieProblem(text: "连不上官方服务，请检查网络后再试。")
         }
     }
+}
+
+private struct ServiceFailure: Decodable {
+    struct Detail: Decodable { var message: String? }
+    var error: Detail?
 }
 
 /// Credentials ride in headers, so a redirect must never carry them to another place.
