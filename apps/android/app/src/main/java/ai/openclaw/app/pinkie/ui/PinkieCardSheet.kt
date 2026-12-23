@@ -10,10 +10,15 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -21,7 +26,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -36,14 +43,22 @@ internal fun CardPreview(
   onOpen: () -> Unit,
 ) {
   val colors = LocalGlass.current
+  val kind =
+    when {
+      card.isNotice -> "碧琪告诉你"
+      card.isQuestion -> "碧琪想问你"
+      else -> "等你确认"
+    }
   Column(modifier = Modifier.fillMaxWidth().glass(behind, Radii.card).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
     Column(modifier = Modifier.padding(horizontal = 4.dp)) {
-      Text(if (card.isNotice) "碧琪告诉你" else "等你确认", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
-      Text(card.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+      Text(kind, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+      Text(card.title.ifBlank { card.body }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
     Column(modifier = Modifier.fillMaxWidth().background(colors.cell, Radii.cell).padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
       card.details.take(2).forEach { row -> Text("${row.label}  ${row.value}", style = MaterialTheme.typography.bodySmall, color = colors.inkSoft, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-      Text(card.body, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+      // A question without a heading already shows its words above.
+      if (card.title.isNotBlank()) Text(card.body, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+      if (card.isQuestion) Text(card.options.joinToString("、") { it.label }, style = MaterialTheme.typography.bodySmall, color = colors.inkSoft, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
     MainPill(text = "查看", modifier = Modifier.fillMaxWidth(), onClick = onOpen)
   }
@@ -56,6 +71,10 @@ internal fun CardSheet(
   behind: HazeState,
   onClose: () -> Unit,
 ) {
+  if (card.isQuestion) {
+    QuestionSheet(cards = cards, card = card, behind = behind, onClose = onClose)
+    return
+  }
   val colors = LocalGlass.current
   var body by rememberSaveable(card.id) { mutableStateOf(card.body) }
   var refusing by rememberSaveable(card.id) { mutableStateOf(false) }
@@ -103,6 +122,76 @@ internal fun CardSheet(
         }
       }
     }
+  }
+}
+
+/** Pinkie asks: pick one (or several), or answer in your own words. */
+@Composable
+private fun QuestionSheet(
+  cards: PinkieCards,
+  card: PinkieCard,
+  behind: HazeState,
+  onClose: () -> Unit,
+) {
+  var picks by rememberSaveable(card.id) { mutableStateOf(listOf<String>()) }
+  var note by rememberSaveable(card.id) { mutableStateOf("") }
+  val action = rememberAction()
+
+  fun toggle(label: String) {
+    picks =
+      when {
+        label in picks -> picks - label
+        card.multiSelect -> picks + label
+        else -> listOf(label)
+      }
+  }
+  GlassSheet(behind = behind, onClose = onClose, title = card.title.ifBlank { "碧琪想问你" }) {
+    Column(modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+      SelectionContainer { Text(card.body, modifier = Modifier.padding(horizontal = 4.dp)) }
+      GlassGroup {
+        card.options.forEachIndexed { index, option ->
+          if (index > 0) GroupLine()
+          OptionRow(option = option, picked = option.label in picks, many = card.multiSelect) { toggle(option.label) }
+        }
+      }
+      GlassField(value = note, onValueChange = { note = it }, label = "自己回答", shape = Radii.cell, singleLine = false)
+    }
+    Problem(action.problem, modifier = Modifier.padding(top = 10.dp))
+    MainPill(
+      text = "发送",
+      enabled = !action.busy && (picks.isNotEmpty() || note.isNotBlank()),
+      modifier = Modifier.fillMaxWidth().padding(top = 14.dp),
+    ) {
+      action.run {
+        cards.answer(card, picks, note)
+        onClose()
+      }
+    }
+  }
+}
+
+@Composable
+private fun OptionRow(
+  option: PinkieCard.Option,
+  picked: Boolean,
+  many: Boolean,
+  onClick: () -> Unit,
+) {
+  Row(
+    modifier =
+      Modifier
+        .fillMaxWidth()
+        .selectable(selected = picked, role = if (many) Role.Checkbox else Role.RadioButton, onClick = onClick)
+        .padding(horizontal = 16.dp, vertical = 13.dp),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(12.dp),
+  ) {
+    Column(modifier = Modifier.weight(1f)) {
+      Text(option.label, fontWeight = FontWeight.Medium)
+      if (option.description.isNotBlank()) Text(option.description, style = MaterialTheme.typography.bodySmall, color = LocalGlass.current.inkSoft)
+    }
+    // The space stays when not picked, so rows do not reflow.
+    Icon(Icons.Default.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary.copy(alpha = if (picked) 1f else 0f), modifier = Modifier.size(20.dp))
   }
 }
 
