@@ -182,6 +182,7 @@ struct ChatTests {
         #expect(automaticNote("【接着做】刚才电脑重启了\n原来的要求") == "重启后接着做")
         #expect(automaticNote("[Tue 2026-12-23 14:00 GMT+8] 【盯着】工作群有新内容。下面是原文") == "工作群有新内容")
         #expect(automaticNote("帮我盯着群") == nil)
+        #expect(automaticNote("【确认卡】「发邮件」用户同意了，只限这一次。先看一眼") == "「发邮件」你同意了，只限这一次")
         #expect(toolLabel("computer") == "正在操作电脑")
     }
 }
