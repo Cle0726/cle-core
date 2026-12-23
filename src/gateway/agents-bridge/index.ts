@@ -282,6 +282,23 @@ function sanitizeFields(event: AdapterEvent): Record<string, unknown> {
   return clean;
 }
 
+// ACP emits content blocks; the stream also carries plain text deltas from CLI providers.
+function extractMessageText(content: unknown): string {
+  const blocks: unknown[] = Array.isArray(content) ? content : [content];
+  return blocks
+    .map((block) => {
+      if (typeof block === "string") {
+        return block;
+      }
+      if (!block || typeof block !== "object") {
+        return "";
+      }
+      const { text, thinking } = block as { text?: unknown; thinking?: unknown };
+      return typeof text === "string" ? text : typeof thinking === "string" ? thinking : "";
+    })
+    .join("");
+}
+
 function resolveStream(runtime: SessionRuntime): AdapterEventStream {
   return typeof runtime.events === "function" ? runtime.events() : runtime.events;
 }
@@ -410,7 +427,31 @@ export function createAgentsBridge(options: AgentsBridgeOptions): AgentsBridge {
     const fields = sanitizeFields(event);
 
     if (event.kind === "message.updated") {
-      threadEventStore.append(threadId, "assistant_message", { provider, ...fields }, { at: ts });
+      if (typeof fields.thinking === "string" || fields.role === "reasoning") {
+        const text =
+          typeof fields.thinking === "string"
+            ? fields.thinking
+            : extractMessageText(fields.text) ||
+              extractMessageText(fields.content) ||
+              extractMessageText(fields.delta);
+        threadEventStore.append(
+          threadId,
+          "agent_thinking",
+          { provider, ...fields, text },
+          { at: ts },
+        );
+        return;
+      }
+      const contentText =
+        typeof fields.text !== "string" && typeof fields.delta !== "string"
+          ? extractMessageText(fields.content)
+          : "";
+      threadEventStore.append(
+        threadId,
+        "assistant_message",
+        { provider, ...fields, ...(contentText ? { text: contentText } : {}) },
+        { at: ts },
+      );
       return;
     }
     if (event.kind === "turn_item.updated") {
@@ -533,11 +574,18 @@ export function createAgentsBridge(options: AgentsBridgeOptions): AgentsBridge {
         session.activeTurnId = null;
       }
       const status = String(event.status ?? "");
+      const usage = fields.usage !== undefined ? { usage: fields.usage } : {};
       if (status === "completed") {
         threadEventStore.append(
           threadId,
           "turn_completed",
-          { provider, turnId: event.turnId, status, threadDisposition: event.threadDisposition },
+          {
+            provider,
+            turnId: event.turnId,
+            status,
+            threadDisposition: event.threadDisposition,
+            ...usage,
+          },
           { at: ts },
         );
         advanceLifecycle(threadId, "completed", { provider, turnId: event.turnId });
@@ -551,6 +599,7 @@ export function createAgentsBridge(options: AgentsBridgeOptions): AgentsBridge {
             turnId: event.turnId,
             status,
             threadDisposition: event.threadDisposition,
+            ...usage,
             failure,
             ...(fields.retry !== undefined ? { retry: fields.retry } : {}),
           },
@@ -569,6 +618,7 @@ export function createAgentsBridge(options: AgentsBridgeOptions): AgentsBridge {
             turnId: event.turnId,
             status: status || "interrupted",
             threadDisposition: event.threadDisposition,
+            ...usage,
           },
           { at: ts },
         );

@@ -32,7 +32,9 @@ async function waitFor(predicate: () => boolean, timeoutMs = 2000): Promise<void
     if (Date.now() >= deadline) {
       throw new Error("timed out waiting for expected bridge state");
     }
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    await new Promise((resolve) => {
+      setTimeout(resolve, 10);
+    });
   }
 }
 
@@ -507,6 +509,108 @@ describe("agents-bridge barrel and factory", () => {
 });
 
 describe("agents-bridge cross-adapter integration", () => {
+  it("separates Claude, Codex, and ACP thinking from replies in the replay stream", async () => {
+    const h = createHarness();
+    try {
+      for (const provider of EXTERNAL_PROVIDERS) {
+        await h.bridge.startSession({ threadId: provider, provider, policy: { cwd: "/tmp/demo" } });
+        await h.bridge.sendTurn({ threadId: provider, turnId: "turn", input: "fixture" });
+      }
+      h.claudeFake.send({
+        type: "stream_event",
+        event: {
+          delta: { type: "thinking_delta", thinking: "Claude thought", estimated_tokens: 12 },
+        },
+      });
+      h.claudeFake.send({
+        type: "stream_event",
+        event: { delta: { type: "text_delta", text: "Claude reply" } },
+      });
+      const codexTurn = { threadId: "codex-native-1", turnId: "codex-turn-1" };
+      h.codexFake.send({
+        method: "item/reasoning/summaryTextDelta",
+        params: { ...codexTurn, itemId: "r", delta: "Codex thought" },
+      });
+      h.codexFake.send({
+        method: "item/agentMessage/delta",
+        params: { ...codexTurn, itemId: "m", delta: "Codex reply" },
+      });
+      h.agyFake.sendUpdate({
+        sessionUpdate: "agent_thought_chunk",
+        content: { type: "text", text: "ACP object" },
+      });
+      h.agyFake.sendUpdate({
+        sessionUpdate: "agent_thought_chunk",
+        content: [{ type: "text", text: "ACP " }, { thinking: "array" }],
+      });
+      const reply = [
+        { type: "text", text: "ACP " },
+        { type: "text", text: "reply" },
+      ];
+      h.agyFake.sendUpdate({ sessionUpdate: "agent_message_chunk", content: reply });
+      h.claudeFake.send({
+        type: "result",
+        subtype: "success",
+        usage: { input_tokens: 10, output_tokens: 20, cache_read_input_tokens: 5 },
+      });
+      h.codexFake.send({
+        method: "turn/completed",
+        params: {
+          ...codexTurn,
+          turn: {
+            id: "codex-turn-1",
+            status: "completed",
+            usage: { inputTokens: 11, outputTokens: 21 },
+          },
+        },
+      });
+      h.agyFake.finishPrompt();
+      await waitFor(() =>
+        EXTERNAL_PROVIDERS.every((provider) =>
+          h.threadEventStore
+            .replayAfter(provider)
+            .events.some((event) => event.kind === "turn_completed"),
+        ),
+      );
+
+      const messages = (provider: string) =>
+        h.threadEventStore
+          .replayAfter(provider)
+          .events.filter((event) => ["agent_thinking", "assistant_message"].includes(event.kind))
+          .map(({ kind, payload }) => ({ kind, payload }));
+      expect(messages("claude")).toMatchObject([
+        {
+          kind: "agent_thinking",
+          payload: { provider: "claude", text: "Claude thought", estimatedTokens: 12 },
+        },
+        { kind: "assistant_message", payload: { delta: "Claude reply" } },
+      ]);
+      expect(messages("codex")).toMatchObject([
+        { kind: "agent_thinking", payload: { provider: "codex", text: "Codex thought" } },
+        { kind: "assistant_message", payload: { delta: "Codex reply" } },
+      ]);
+      expect(messages("antigravity")).toMatchObject([
+        { kind: "agent_thinking", payload: { provider: "antigravity", text: "ACP object" } },
+        { kind: "agent_thinking", payload: { provider: "antigravity", text: "ACP array" } },
+        { kind: "assistant_message", payload: { content: reply, text: "ACP reply" } },
+      ]);
+
+      const completed = (provider: string) =>
+        h.threadEventStore
+          .replayAfter(provider)
+          .events.find((event) => event.kind === "turn_completed");
+      expect(completed("claude")?.payload).toMatchObject({
+        usage: { inputTokens: 10, outputTokens: 20, cacheReadTokens: 5 },
+      });
+      expect(completed("codex")?.payload).toMatchObject({
+        usage: { inputTokens: 11, outputTokens: 21 },
+      });
+      expect(completed("antigravity")?.payload).not.toHaveProperty("usage");
+    } finally {
+      await h.bridge.closeAll();
+    }
+  });
+
   it("runs a full Claude Code turn with streaming, tool call, parent-escalated approval, and completion", async () => {
     const h = createHarness();
     try {
@@ -731,7 +835,7 @@ describe("agents-bridge cross-adapter integration", () => {
       const parentWake = h.threadEventStore
         .replayAfter("parent-main")
         .events.find((event) => event.kind === "continuation_wake");
-      expect((parentWake?.payload as { jobId?: string }).jobId).toBe("agy-job-1");
+      expect((parentWake?.payload as { jobId?: string } | undefined)?.jobId).toBe("agy-job-1");
       expect(h.continuationTracker.getPendingWork("parent-main")).toEqual([]);
     } finally {
       await h.bridge.closeAll();
@@ -774,7 +878,9 @@ describe("agents-bridge cross-adapter integration", () => {
         .replayAfter("child-stop")
         .events.find((event) => event.kind === "session_closed");
       expect(closedEvent).toBeDefined();
-      expect((closedEvent?.payload as { reason?: string }).reason).toBe("user_cancelled");
+      expect((closedEvent?.payload as { reason?: string } | undefined)?.reason).toBe(
+        "user_cancelled",
+      );
     } finally {
       await h.bridge.closeAll();
     }
@@ -806,7 +912,7 @@ describe("agents-bridge cross-adapter integration", () => {
 
       const events = h.threadEventStore.replayAfter("codex-quota").events;
       const failed = events.find((event) => event.kind === "turn_failed");
-      expect((failed?.payload as { failure?: unknown }).failure).toEqual({
+      expect((failed?.payload as { failure?: unknown } | undefined)?.failure).toEqual({
         class: "usage_limit",
         resetAt: "2030-01-01T00:00:00Z",
       });
