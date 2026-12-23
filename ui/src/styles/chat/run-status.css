@@ -1,3 +1,6 @@
+@import "./process-card.css";
+@import "./tool-stream.css";
+
 /* Run-status presentation, scoped to the composer so unrelated injection styles stay untouched. */
 .pinkie-run-native-container {
   container-type: inline-size;
@@ -157,6 +160,8 @@ html:not([data-pinkie-night]):where(:not([data-laolao-mode="metre"]))
     width: min(360px, 100%);
     height: auto;
     min-height: 34px;
+    max-height: 36vh;
+    overflow-y: auto;
     flex-wrap: wrap;
     row-gap: 4px;
     padding: 8px;
@@ -265,4 +270,44 @@ html[data-theme-mode="dark"] .pk-notify-ask .pk-run__btn:not([data-act="answer"]
   color: var(--n-ink, #efe5ea);
   background: rgba(255, 255, 255, 0.07);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+}
+
+/* Legacy placements publish data-layout; the native status above uses its
+   own container query. Reserve the Metre notification slot only while shown. */
+html[data-laolao-mode="metre"].pk-run-on .chat-new-messages {
+  transform: translateY(-40px);
+}
+.pk-run:not(.pinkie-run-native)[data-layout="dot"] {
+  width: auto;
+}
+.pk-run:not(.pinkie-run-native)[data-layout="dot"] .pk-run__dot {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  cursor: pointer;
+}
+.pk-run:not(.pinkie-run-native)[data-layout="dot"].is-shown .pk-run__dot {
+  pointer-events: auto;
+}
+.pk-run:not(.pinkie-run-native)[data-layout="dot"] .pk-run__body {
+  position: absolute;
+  inset-inline-start: 0;
+  bottom: calc(100% + 6px);
+  width: min(360px, var(--pinkie-composer-dock-width, calc(100vw - 32px)));
+  max-height: 36vh;
+  overflow: auto;
+  visibility: hidden;
+  pointer-events: none;
+  background: #fffdfe;
+}
+.pk-run:not(.pinkie-run-native)[data-layout="dot"].is-open .pk-run__body {
+  visibility: visible;
+  pointer-events: auto;
+}
+html:is([data-theme-mode="dark"], [data-pinkie-night])
+  .pk-run:not(.pinkie-run-native)[data-layout="dot"]
+  .pk-run__body {
+  background: #241b29;
 }
