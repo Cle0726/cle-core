@@ -18,7 +18,11 @@
  *   rejects with "gateway timeout", because the native gateway client has no
  *   per-request timeout of its own.
  */
-import { SIDEBAR_MODES, sidebarModeForSessionKey } from "../sidebar-state/state.ts";
+import {
+  SIDEBAR_MODES,
+  sidebarModeForSessionKey,
+  type SidebarProjectState,
+} from "../sidebar-state/state.ts";
 import type { SkinMode } from "../skin/skin-catalog.ts";
 
 export const SIDEBAR_PUBLISH_KEY = "__laolaoSidebar";
@@ -43,12 +47,19 @@ export interface SidebarPublishSource {
   isConnected: () => boolean;
   /** Mode the page is showing now, read at call time (see resolveCurrentSidebarMode). */
   currentMode: () => SkinMode;
+  getState?: () => SidebarProjectState;
+  createSession?: (options: { quiet?: boolean; stay?: boolean }) => Promise<string | null>;
+  toast?: (message: string) => void;
 }
 
 export interface SidebarHandle {
   gwRequest: SidebarGwRequest;
   navigateSession: (key: string) => void;
   readonly connected: boolean;
+  readonly mode: SkinMode;
+  readonly state?: SidebarProjectState;
+  createSession?: (options?: { quiet?: boolean; stay?: boolean }) => Promise<string | null>;
+  toast?: (message: string) => void;
 }
 
 interface MetreLockLike {
@@ -132,6 +143,29 @@ export function publishSidebarHandle(
       }
       source.navigateSession(key);
     },
+    get mode() {
+      return source.currentMode();
+    },
+    get state() {
+      return source.getState?.();
+    },
+    ...(source.createSession
+      ? {
+          createSession: (options = {}) =>
+            target[SIDEBAR_PUBLISH_KEY] === handle
+              ? source.createSession!(options)
+              : Promise.resolve(null),
+        }
+      : {}),
+    ...(source.toast
+      ? {
+          toast: (message: string) => {
+            if (target[SIDEBAR_PUBLISH_KEY] === handle) {
+              source.toast?.(message);
+            }
+          },
+        }
+      : {}),
     get connected() {
       return source.isConnected();
     },
