@@ -1462,10 +1462,10 @@ html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__input button.cha
   right: 10px !important;
   bottom: 46px !important;
   z-index: 3 !important;
-  width: 32px !important;
+  width: var(--metre-composer-send-size, 32px) !important;
   height: 32px !important;
-  min-width: 0 !important;
-  margin: 0 !important;
+  min-width: var(--metre-composer-send-min-width, 0px) !important;
+  margin: var(--metre-composer-send-margin, 0) !important;
   padding: 0 !important;
   border: 0 !important;
   border-radius: 50% !important;
@@ -2124,8 +2124,24 @@ html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__input .pinkie-tr
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__input button.chat-send-btn {
   right: 10px !important;
   bottom: 49px !important;
-  width: 32px !important;
+  width: var(--metre-composer-send-size, 32px) !important;
   height: 32px !important;
+}
+/* The shared theme's non-plain send/stop dimensions previously won over
+ * Metre's declarations. Carry its dimensions through the existing priority
+ * without changing the plain composer or adding override flags. */
+html[data-laolao-mode="metre"]:not([data-laolao-plain-composer])
+  .agent-chat__input
+  button.chat-send-btn {
+  --metre-composer-send-size: 34px;
+  --metre-composer-send-min-width: 34px;
+  --metre-composer-send-margin: 0 9px 0 0;
+}
+html[data-laolao-mode="metre"]:not([data-laolao-plain-composer])
+  openclaw-chat-pane[data-pinkie-followup-mode]
+  .agent-chat__input:has(.chat-send-btn--stop)
+  button.chat-send-btn:not(.chat-send-btn--stop) {
+  --metre-composer-send-margin: 0 49px 0 0;
 }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__input .laolao-context-viewer {
   margin-right: 0 !important;
