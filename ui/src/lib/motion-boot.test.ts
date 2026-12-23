@@ -125,6 +125,9 @@ describe("progress", () => {
     const reduced = createPinkieMotion(makeRoot({ reduced: true }).root as never);
     expect(reduced.animateProgress(fill, label, track, 0, 100, 100)).toBeNull();
     const plain = bar();
+    // Shared jsdom suites may install a Web Animations prototype polyfill.
+    // This specific fixture represents a browser without that API.
+    Object.defineProperty(plain.fill, "animate", { value: undefined });
     expect(motion.animateProgress(plain.fill, null, null, 0, 100, 100)).toBeNull();
   });
 
@@ -139,6 +142,7 @@ describe("progress", () => {
     const { root, callbacks } = makeRoot();
     const motion = createPinkieMotion(root as never);
     const { fill, label, track } = bar();
+    Object.defineProperty(fill, "animate", { value: undefined });
     motion.progress(fill, label, track, 50);
     let done = false;
     const promise = motion.finishProgress(fill, label, track, 100).then(() => {
@@ -151,6 +155,7 @@ describe("progress", () => {
     callbacks.shift()?.(100);
     await promise;
     expect(label.textContent).toBe("100%");
+    expect(fill.style.transform).toBe("scaleX(1)");
   });
 });
 
@@ -232,6 +237,18 @@ describe("stable / frames / enter / chatReady", () => {
     await done;
   });
 
+  it("a previous mode's entrance timer cannot remove the current entrance", () => {
+    vi.useFakeTimers();
+    const motion = createPinkieMotion(makeRoot().root as never);
+    motion.enter();
+    vi.advanceTimersByTime(1000);
+    motion.enter();
+    vi.advanceTimersByTime(250);
+    expect(document.documentElement.getAttribute("data-laolao-mode-enter")).toBe("1");
+    vi.advanceTimersByTime(1000);
+    expect(document.documentElement.hasAttribute("data-laolao-mode-enter")).toBe(false);
+  });
+
   it("enter sets data-laolao-mode-enter and clears it after 1250ms", () => {
     vi.useFakeTimers();
     const { root } = makeRoot();
@@ -269,6 +286,16 @@ describe("installPinkieMotion", () => {
     expect(root.PinkieMotion).toBe(api);
     expect((root.Pinkie as { motion: unknown }).motion).toBe(api);
     expect(Object.isFrozen(api)).toBe(true);
+  });
+
+  it("keeps native-first motion aliases stable under a late legacy assignment", () => {
+    const { root } = makeRoot();
+    const api = installPinkieMotion(root);
+    expect(() => {
+      root.PinkieMotion = { legacy: true };
+    }).not.toThrow();
+    expect(root.PinkieMotion).toBe(api);
+    expect((root.Pinkie as { motion: unknown }).motion).toBe(api);
   });
 
   it("is inert with a legacy PinkieMotion or without a document", () => {

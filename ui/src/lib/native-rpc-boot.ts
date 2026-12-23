@@ -95,13 +95,36 @@ export function installNativeRpc(
     pinkieNative: Object.getOwnPropertyDescriptor(target, "pinkieNative")?.get,
     [REPLY_KEY]: Object.getOwnPropertyDescriptor(target, REPLY_KEY)?.get,
   };
-  unpublish = () => {
+  const release = () => {
     for (const [key, getter] of Object.entries(owned)) {
-      if (getter && Object.getOwnPropertyDescriptor(target, key)?.get === getter) {
+      if (!getter || Object.getOwnPropertyDescriptor(target, key)?.get !== getter) {
+        continue;
+      }
+      const legacy = key === "pinkieNative" ? lateRequest : lateReply;
+      if (legacy) {
+        // A late legacy owner may still have requests pending. Keep its own
+        // callback and descriptor alive rather than deleting its globals.
+        Object.defineProperty(target, key, {
+          value: legacy,
+          writable: true,
+          configurable: true,
+          enumerable: true,
+        });
+      } else {
         delete target[key];
       }
     }
   };
+  const dispose = controller.dispose;
+  controller.dispose = () => {
+    dispose();
+    release();
+    if (active === controller) {
+      active = null;
+      unpublish = null;
+    }
+  };
+  unpublish = release;
   active = controller;
   return controller;
 }

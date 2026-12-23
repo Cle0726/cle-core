@@ -312,7 +312,7 @@ describe("createNativeRpc().currentMode", () => {
 });
 
 describe("createNativeRpc().dispose", () => {
-  it("clears pending timers so a late reply never resolves", async () => {
+  it("rejects outstanding requests on disposal and ignores late replies", async () => {
     vi.useFakeTimers();
     try {
       const postMessage = vi.fn();
@@ -324,18 +324,107 @@ describe("createNativeRpc().dispose", () => {
       const promise = rpc.pinkieNative({ type: "ping" }, 10_000);
       const sent = postMessage.mock.calls[0]?.[0] as { reqId: string };
       const reqId = sent.reqId;
-      const settled = vi.fn();
-      promise.then(settled, settled);
+      const resolved = vi.fn();
+      const failed = vi.fn();
+      void promise.then(resolved, failed);
+      const rejection = expect(promise).rejects.toThrow("原生连接已关闭");
 
       rpc.dispose();
+      rpc.dispose();
+      await rejection;
       await vi.advanceTimersByTimeAsync(20_000);
-      expect(settled).not.toHaveBeenCalled();
+      expect(resolved).not.toHaveBeenCalled();
+      expect(failed).toHaveBeenCalledOnce();
 
-      // A reply after dispose must not throw and must not resolve the disposed promise.
+      // A reply after dispose cannot revive the request or post a new one.
       expect(() => rpc.handleReply(reqId, { ok: true })).not.toThrow();
-      expect(settled).not.toHaveBeenCalled();
+      await expect(rpc.pinkieNative({ type: "ping" })).rejects.toThrow("原生连接已关闭");
+      expect(postMessage).toHaveBeenCalledOnce();
+      expect(resolved).not.toHaveBeenCalled();
     } finally {
       vi.useRealTimers();
     }
   });
+});
+
+it("never reuses a callback id across controllers created at the same clock tick", async () => {
+  const postMessage = vi.fn();
+  const win = createTestWindow({ webkit: { messageHandlers: { pinkieNative: { postMessage } } } });
+  const first = createNativeRpc(createTestDeps({ win, now: () => 1234 }));
+  const old = first.pinkieNative({ type: "ping" });
+  const oldRejected = expect(old).rejects.toThrow("原生连接已关闭");
+  const oldId = (postMessage.mock.calls[0][0] as { reqId: string }).reqId;
+  first.dispose();
+  await oldRejected;
+  const replacement = createNativeRpc(createTestDeps({ win, now: () => 1234 }));
+  const next = replacement.pinkieNative({ type: "ping" });
+  const nextId = (postMessage.mock.calls[1][0] as { reqId: string }).reqId;
+  expect(nextId).not.toBe(oldId);
+  const resolved = vi.fn();
+  void next.then(resolved);
+  replacement.handleReply(oldId, { stale: true });
+  await Promise.resolve();
+  expect(resolved).not.toHaveBeenCalled();
+  replacement.handleReply(nextId, { current: true });
+  await expect(next).resolves.toEqual({ current: true });
+  replacement.dispose();
+});
+
+it("rejects an in-flight Windows callback on disposal and ignores its late value", async () => {
+  let finish!: (value: unknown) => void;
+  const pywebviewFn = vi.fn(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+  );
+  const rpc = createNativeRpc(
+    createTestDeps({
+      win: createTestWindow({ pywebview: { api: { pinkieNative: pywebviewFn } } }),
+    }),
+  );
+  const pending = rpc.pinkieNative({ type: "ping" });
+  const rejection = expect(pending).rejects.toThrow("原生连接已关闭");
+  rpc.dispose();
+  await rejection;
+  finish({ late: true });
+  await Promise.resolve();
+  expect(pywebviewFn).toHaveBeenCalledOnce();
+});
+
+it("turns a synchronous Windows bridge throw into a rejected Promise", async () => {
+  const pywebviewFn = vi.fn(() => {
+    throw new Error("synthetic failure");
+  });
+  const rpc = createNativeRpc(
+    createTestDeps({
+      win: createTestWindow({ pywebview: { api: { pinkieNative: pywebviewFn } } }),
+    }),
+  );
+  await expect(rpc.pinkieNative({ type: "ping" })).rejects.toThrow("synthetic failure");
+  rpc.dispose();
+});
+
+it("does not navigate after a pending synthetic gate returns to a replaced owner", async () => {
+  let current = true;
+  let finish!: (ok: boolean) => void;
+  const ensureMetreUnlocked = () =>
+    new Promise<boolean>((resolve) => {
+      finish = resolve;
+    });
+  const assign = vi.fn();
+  const rpc = createNativeRpc(
+    createTestDeps({
+      win: createTestWindow({
+        location: { href: "https://pinkie.app/?session=agent:main:main", assign },
+      }),
+      ensureMetreUnlocked,
+    }),
+  );
+  rpc.openSession("agent:metre:main", () => current);
+  current = false;
+  finish(true);
+  await Promise.resolve();
+  expect(assign).not.toHaveBeenCalled();
+  rpc.dispose();
 });

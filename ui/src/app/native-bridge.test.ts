@@ -90,6 +90,39 @@ describe("native chat drafts", () => {
     expect(listener).not.toHaveBeenCalled();
   });
 
+  it("ignores a callback queued before disposal and keeps disposal idempotent", () => {
+    const bridge = makeBridge();
+    const drafts = createNativeChatDrafts();
+    const callback = bridge.listeners[0];
+    const listener = vi.fn();
+    drafts.subscribe(listener);
+    drafts.dispose();
+    drafts.dispose();
+    drafts.subscribe(listener);
+    callback({ data: { type: "draft-text", payload: { text: "stale" } } } as MessageEvent);
+    expect(listener).not.toHaveBeenCalled();
+    expect(bridge.removeEventListener).toHaveBeenCalledOnce();
+  });
+
+  it("ignores old-context native drafts after the bridge is replaced", () => {
+    const old = makeBridge();
+    const before = createNativeChatDrafts();
+    const listener = vi.fn();
+    before.subscribe(listener);
+    const fresh = makeBridge();
+    const after = createNativeChatDrafts();
+    const current = vi.fn();
+    after.subscribe(current);
+    dispatch(old, { type: "draft-text", payload: { text: "old" } });
+    dispatch(fresh, { type: "draft-text", payload: { text: "current" } });
+    expect(listener).not.toHaveBeenCalled();
+    expect(current).toHaveBeenCalledExactlyOnceWith("current");
+    expect(old.posted).toEqual([{ type: "ready" }]);
+    expect(fresh.posted).toEqual([{ type: "ready" }]);
+    before.dispose();
+    after.dispose();
+  });
+
   it("applies native drafts through the real Chat draft owner", () => {
     const bridge = makeBridge();
     const state: ChatInputHistoryState = {

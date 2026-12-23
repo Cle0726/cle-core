@@ -46,6 +46,8 @@ export interface EngineMenu {
   /** Shows a ready-made `.pk-eng-menu` at `anchor` (the stage's ··· menu), same placement and Esc / outside-click close. */
   place(anchor: HTMLElement, node: HTMLDivElement): void;
   close(): void;
+  /** Dismisses a menu whose owning session/mode/anchor has gone away. */
+  closeIfStale(): void;
   isOpen(): boolean;
   /** A fresh chip (the composer one; the stage reuses it later). */
   chip(): HTMLButtonElement;
@@ -69,6 +71,8 @@ export function createEngineMenu(deps: EngineMenuDeps): EngineMenu {
   };
   let menu: HTMLDivElement | null = null;
   let menuAnchor: HTMLElement | null = null;
+  let outsideTimer: ReturnType<typeof setTimeout> | undefined;
+  let focusGuard: AbortController | null = null;
 
   const pref = () => store.pref();
   const outside = (event: Event) => {
@@ -78,10 +82,35 @@ export function createEngineMenu(deps: EngineMenuDeps): EngineMenu {
     }
   };
   function close() {
+    focusGuard?.abort();
+    focusGuard = null;
+    clearTimeout(outsideTimer);
+    outsideTimer = undefined;
     menu?.remove();
     menu = null;
     menuAnchor = null;
     doc.removeEventListener("pointerdown", outside, true);
+  }
+
+  function anchorIsCurrent(anchor: HTMLElement, key = store.sessionKey()): boolean {
+    return Boolean(
+      key && anchor.isConnected && deps.isMetre() && (!store.key || store.key === key),
+    );
+  }
+
+  function menuIsCurrent(): boolean {
+    return Boolean(
+      menu &&
+      menuAnchor &&
+      anchorIsCurrent(menuAnchor) &&
+      menu.dataset.sessionKey === store.sessionKey(),
+    );
+  }
+
+  function closeIfStale(): void {
+    if (menu && !menuIsCurrent()) {
+      close();
+    }
   }
   // Above the chip (below only when there is no room); re-placed once the
   // content has loaded. Inside the composer: the bottom edge sits on the
@@ -104,27 +133,115 @@ export function createEngineMenu(deps: EngineMenuDeps): EngineMenu {
     Object.assign(node.style, { left: left + "px", top: top + "px" });
   }
   function place(anchor: HTMLElement, node: HTMLDivElement) {
+    const key = store.sessionKey();
+    if (!anchorIsCurrent(anchor, key)) {
+      return;
+    }
     doc.body.append(node);
     position(anchor, node);
     menu = node;
     menuAnchor = anchor;
-    setTimeout(() => doc.addEventListener("pointerdown", outside, true), 0);
+    node.dataset.sessionKey = key;
+    // A menu may still be visible for a moment after the owning session
+    // changes. Its actions must never affect the newly selected session.
+    node.addEventListener(
+      "click",
+      (event) => {
+        if (menu !== node || !menuIsCurrent()) {
+          event.preventDefault();
+          event.stopImmediatePropagation();
+          if (menu === node) {
+            close();
+          }
+        }
+      },
+      true,
+    );
+    outsideTimer = setTimeout(() => {
+      if (menu === node) {
+        doc.addEventListener("pointerdown", outside, true);
+      }
+    }, 0);
   }
   const onKeydown = (event: KeyboardEvent) => {
     if (!menu || event.key !== "Escape" || event.isComposing || event.defaultPrevented) {
       return;
     }
-    event.preventDefault();
-    event.stopImmediatePropagation();
     const anchor = menuAnchor;
+    const restore =
+      menuIsCurrent() && (doc.activeElement === anchor || menu.contains(doc.activeElement));
     close();
-    anchor?.focus?.();
+    if (restore) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      anchor?.focus();
+    }
   };
-  const backButton = (anchor: HTMLElement) => {
+  const onResize = () => {
+    if (menu && menuAnchor && menuIsCurrent()) {
+      position(menuAnchor, menu);
+    } else {
+      closeIfStale();
+    }
+  };
+  const backButton = (anchor: HTMLElement, engineId = "") => {
     const back = h("button", "pk-eng-menu__back", "‹ 换引擎");
-    back.addEventListener("click", () => void open(anchor));
+    back.addEventListener("click", () => void open(anchor, "engines", engineId));
     return back;
   };
+
+  function activateChooser(node: HTMLDivElement, follow: boolean, engineId = "") {
+    const choices = () =>
+      Array.from(
+        node.querySelectorAll<HTMLElement>(".pk-eng-menu__item, .pk-eng-menu__back"),
+      ).filter(
+        (item) =>
+          item.tabIndex >= 0 &&
+          !item.matches(":disabled") &&
+          item.getAttribute("aria-disabled") !== "true" &&
+          item.getClientRects().length > 0,
+      );
+    node.addEventListener("keydown", (event) => {
+      if (menu !== node || !menuIsCurrent()) {
+        closeIfStale();
+        return;
+      }
+      if (
+        event.altKey ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.shiftKey ||
+        event.isComposing ||
+        event.defaultPrevented ||
+        !["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)
+      ) {
+        return;
+      }
+      const items = choices();
+      const index = items.findIndex((item) => item === doc.activeElement);
+      if (index < 0) {
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      const next =
+        event.key === "Home"
+          ? 0
+          : event.key === "End"
+            ? items.length - 1
+            : (index + items.length + (event.key === "ArrowDown" ? 1 : -1)) % items.length;
+      items[next]?.focus();
+    });
+    if (follow && menu === node && menuIsCurrent()) {
+      const items = choices();
+      (
+        items.find((item) => engineId && item.dataset.engineChoice === engineId) ??
+        items.find((item) => item.getAttribute("aria-checked") === "true") ??
+        items.find((item) => item.matches('[role="menuitemradio"]')) ??
+        items[0]
+      )?.focus();
+    }
+  }
   const setSub = (node: HTMLElement, text: string) => {
     const sub = node.querySelector(".pk-eng-menu__sub");
     if (sub) {
@@ -290,7 +407,13 @@ export function createEngineMenu(deps: EngineMenuDeps): EngineMenu {
       };
       item.addEventListener("click", use);
       item.addEventListener("keydown", (event) => {
-        if (event.key === "Enter" || event.key === " ") {
+        if (
+          event.target === item &&
+          !event.defaultPrevented &&
+          !event.isComposing &&
+          menuIsCurrent() &&
+          (event.key === "Enter" || event.key === " ")
+        ) {
           event.preventDefault();
           use();
         }
@@ -361,7 +484,7 @@ export function createEngineMenu(deps: EngineMenuDeps): EngineMenu {
   function paintModels(node: HTMLDivElement, body: Element, anchor: HTMLElement, engineId: string) {
     const row = store.engineRow(engineId);
     setSub(node, `${store.nameOf(engineId)} 用哪个模型`);
-    body.append(backButton(anchor));
+    body.before(backButton(anchor, engineId));
     for (const model of row?.models || []) {
       // Only some models out of quota (Antigravity has per-model quota): still
       // selectable, marked and dimmed.
@@ -526,6 +649,7 @@ export function createEngineMenu(deps: EngineMenuDeps): EngineMenu {
         );
         item.setAttribute("role", "menuitemradio");
         item.setAttribute("aria-checked", String(current));
+        item.dataset.engineChoice = option.id;
         item.addEventListener("click", () => {
           if (option.id === "metre") {
             close();
@@ -576,20 +700,43 @@ export function createEngineMenu(deps: EngineMenuDeps): EngineMenu {
   }
 
   async function open(anchor: HTMLElement, step: MenuStep = "engines", engineId = "") {
+    const follow = doc.activeElement === anchor || Boolean(menu?.contains(doc.activeElement));
     close();
-    const key = store.key || store.sessionKey();
-    if (!key) {
+    const key = store.sessionKey();
+    if (!anchorIsCurrent(anchor, key)) {
       return;
     }
     const node = h("div", "pk-eng-menu");
     node.setAttribute("role", "menu");
     node.innerHTML = `<div class="pk-eng-menu__head"><span class="pk-eng-menu__title">Engine</span>${step === "engines" ? "" : '<span class="pk-eng-menu__sub"></span>'}</div><div class="pk-eng-menu__body"><div class="pk-eng-menu__wait">正在读引擎状态…</div></div>`;
     place(anchor, node);
+    // Respect a user who transfers focus or clicks elsewhere during a slow
+    // catalog read. Abort listeners on close as well as after completion.
+    const guard = new AbortController();
+    focusGuard = guard;
+    if (follow) {
+      for (const type of ["focusin", "pointerdown"]) {
+        doc.addEventListener(type, () => guard.abort(), {
+          capture: true,
+          once: true,
+          signal: guard.signal,
+        });
+      }
+    }
     const [, castView] = await Promise.all([
       store.loadCatalog(false),
       store.rpc("pinkie.engines.players", {}, 10000).catch(() => null),
     ]);
+    const focusOptions = follow && !guard.signal.aborted;
+    guard.abort();
+    if (focusGuard === guard) {
+      focusGuard = null;
+    }
     if (menu !== node) {
+      return;
+    }
+    if (!menuIsCurrent()) {
+      close();
       return;
     }
     if (castView) {
@@ -606,12 +753,14 @@ export function createEngineMenu(deps: EngineMenuDeps): EngineMenu {
       paintMore(node, body, anchor);
     } else if (step === "models") {
       paintModels(node, body, anchor, engineId);
+      activateChooser(node, focusOptions);
     } else if (step === "setup") {
       paintSetup(node, body, anchor, engineId);
     } else if (step === "account") {
       paintAccount(node, body, anchor);
     } else {
       paintEngines(node, body, anchor);
+      activateChooser(node, focusOptions, engineId);
     }
   }
 
@@ -658,6 +807,7 @@ export function createEngineMenu(deps: EngineMenuDeps): EngineMenu {
   }
 
   function paintComposerChip() {
+    closeIfStale();
     const controls = doc.querySelector(".chat-main .agent-chat__composer-controls");
     const old = controls?.querySelector(":scope > .pk-eng-chip");
     if (!controls || !deps.isMetre() || !store.sessionKey()) {
@@ -677,6 +827,7 @@ export function createEngineMenu(deps: EngineMenuDeps): EngineMenu {
     } else {
       controls.append(next);
     }
+    closeIfStale();
   }
 
   return {
@@ -684,14 +835,17 @@ export function createEngineMenu(deps: EngineMenuDeps): EngineMenu {
     openLevels,
     place,
     close,
+    closeIfStale,
     isOpen: () => menu !== null,
     chip,
     paintComposerChip,
     attach() {
       win.addEventListener("keydown", onKeydown, true);
+      win.addEventListener("resize", onResize);
     },
     detach() {
       win.removeEventListener("keydown", onKeydown, true);
+      win.removeEventListener("resize", onResize);
       close();
     },
   };

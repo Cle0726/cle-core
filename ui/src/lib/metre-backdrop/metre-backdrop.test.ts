@@ -51,13 +51,6 @@ function makeCtx(canvas: HTMLCanvasElement): CanvasRenderingContext2D {
   } as unknown as CanvasRenderingContext2D;
 }
 
-HTMLCanvasElement.prototype.getContext = function getContext(
-  this: HTMLCanvasElement,
-  kind: string,
-): unknown {
-  return kind === "2d" ? makeCtx(this) : null;
-} as typeof HTMLCanvasElement.prototype.getContext;
-
 function rect(left: number, top: number, width: number, height: number): DOMRect {
   return {
     left,
@@ -440,6 +433,12 @@ function makeDeps(timers: Timers): MetreBackdropDeps {
 describe("createMetreBackdrop", () => {
   let timers: Timers;
   beforeEach(() => {
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(function (
+      this: HTMLCanvasElement,
+      kind: string,
+    ) {
+      return kind === "2d" ? makeCtx(this) : null;
+    } as typeof HTMLCanvasElement.prototype.getContext);
     timers = makeTimers();
     setupDom();
   });

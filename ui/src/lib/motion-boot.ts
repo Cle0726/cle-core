@@ -270,12 +270,16 @@ export function createPinkieMotion(
       avatarReady
     );
   };
+  let enterTimer: ReturnType<typeof setTimeout> | null = null;
   const enter: PinkieMotionApi["enter"] = () => {
     root.document.documentElement.setAttribute("data-laolao-mode-enter", "1");
-    root.setTimeout(
-      () => root.document.documentElement.removeAttribute("data-laolao-mode-enter"),
-      1250,
-    );
+    if (enterTimer !== null) {
+      root.clearTimeout(enterTimer);
+    }
+    enterTimer = root.setTimeout(() => {
+      enterTimer = null;
+      root.document.documentElement.removeAttribute("data-laolao-mode-enter");
+    }, 1250);
   };
 
   return Object.freeze({
@@ -307,8 +311,10 @@ export function installPinkieMotion(
   }
   const api = createPinkieMotion(target as MotionRoot);
   Object.defineProperty(target, "PinkieMotion", {
-    value: api,
-    writable: false,
+    get: () => api,
+    // A late legacy defer assignment must not throw in strict mode or replace
+    // the stateful caches that the other native motion readers already use.
+    set: () => {},
     enumerable: true,
     configurable: true,
   });

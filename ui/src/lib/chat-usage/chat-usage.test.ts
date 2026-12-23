@@ -245,6 +245,67 @@ describe("paint chat usage controls", () => {
     expect([input.selectionStart, input.selectionEnd]).toEqual([1, 3]);
   });
 
+  it("keeps session totals in the active pane and removes stale controls when switching to Metre", () => {
+    const makePane = (active: boolean, input: number) => {
+      const pane = document.createElement("openclaw-chat-pane");
+      const meta = document.createElement("div");
+      meta.className = "agent-chat__composer-meta";
+      pane.append(meta);
+      document.body.append(pane);
+      return Object.assign(pane, {
+        active,
+        state: { chatMessages: [{ role: "assistant", usage: { input } }] },
+      });
+    };
+    const first = makePane(true, 123);
+    const second = makePane(false, 456);
+    const nav = document.createElement("aside");
+    nav.className = "sidebar";
+    nav.innerHTML = '<div class="laolao-session-controls"></div>';
+    document.body.append(nav);
+    paint();
+    expect(first.querySelector(".pk-chat-usage-total")?.textContent).toBe(
+      "本会话 输入 123 · 输出 0",
+    );
+    expect(second.querySelector(".pk-chat-usage-total")).toBeNull();
+
+    first.active = false;
+    second.active = true;
+    paint();
+    expect(first.querySelector(".pk-chat-usage-total")).toBeNull();
+    expect(second.querySelector(".pk-chat-usage-total")?.textContent).toBe(
+      "本会话 输入 456 · 输出 0",
+    );
+    document.documentElement.dataset.laolaoMode = "metre";
+    paint();
+    expect(document.querySelector(".pk-chat-usage-total, .pk-chat-usage-nav")).toBeNull();
+  });
+
+  it("matches the native exact message id and refuses ambiguous timestamp history", () => {
+    const pane = document.createElement("openclaw-chat-pane");
+    pane.innerHTML = `<div class="chat-thread-inner"><div class="chat-group assistant">
+      <div class="chat-bubble" data-message-id="msg:assistant-id"></div>
+      <div class="chat-group-footer__meta"></div></div></div>`;
+    document.body.append(pane);
+    Object.assign(pane, {
+      active: true,
+      state: { chatMessages: [{ role: "assistant", id: "assistant-id", usage: { input: 42 } }] },
+    });
+    paint();
+    expect(pane.querySelector(".pk-chat-usage-line")?.textContent).toBe("输入 42");
+    pane.querySelector(".chat-bubble")!.setAttribute("data-message-id", "msg:assistant:100:0");
+    Object.assign(pane, {
+      state: {
+        chatMessages: [
+          { role: "assistant", timestamp: 100, usage: { input: 42 } },
+          { role: "assistant", timestamp: 100, usage: { input: 99 } },
+        ],
+      },
+    });
+    paint();
+    expect(pane.querySelector(".pk-chat-usage-line")).toBeNull();
+  });
+
   it("does not add the button in Metre", () => {
     document.documentElement.dataset.laolaoMode = "metre";
     const render = mount();

@@ -15,11 +15,6 @@ function getWebview(): WebView2Bridge | undefined {
   return webview;
 }
 
-// Keep WebView2 messaging distinct from the DOM Window.postMessage contract.
-function sendToNative(message: unknown): void {
-  getWebview()?.postMessage(message);
-}
-
 function readNativeDraft(raw: unknown): string | null {
   if (!raw || typeof raw !== "object") {
     return null;
@@ -56,8 +51,13 @@ export function createNativeChatDrafts(): NativeChatDrafts {
   }
 
   let pendingDraft: string | null = null;
+  let disposed = false;
   const listeners = new Set<(draft: string) => void>();
   const handler = (event: MessageEvent) => {
+    // A message already queued on a replaced native bridge is no longer ours.
+    if (disposed || getWebview() !== bridge) {
+      return;
+    }
     const draft = readNativeDraft(event.data);
     if (draft === null) {
       return;
@@ -66,16 +66,24 @@ export function createNativeChatDrafts(): NativeChatDrafts {
       pendingDraft = draft;
       return;
     }
-    for (const listener of listeners) {
-      listener(draft);
+    for (const listener of Array.from(listeners)) {
+      if (!disposed && listeners.has(listener)) {
+        listener(draft);
+      }
     }
   };
 
   bridge.addEventListener("message", handler);
-  sendToNative({ type: "ready" });
+  // Send the handshake only to the bridge on which the listener was installed.
+  // This is WebView2 messaging, not DOM Window.postMessage.
+  // oxlint-disable-next-line unicorn/require-post-message-target-origin
+  bridge.postMessage({ type: "ready" });
 
   return {
     subscribe(listener) {
+      if (disposed) {
+        return () => {};
+      }
       listeners.add(listener);
       if (pendingDraft !== null) {
         const draft = pendingDraft;
@@ -85,6 +93,10 @@ export function createNativeChatDrafts(): NativeChatDrafts {
       return () => listeners.delete(listener);
     },
     dispose() {
+      if (disposed) {
+        return;
+      }
+      disposed = true;
       listeners.clear();
       pendingDraft = null;
       bridge.removeEventListener("message", handler);

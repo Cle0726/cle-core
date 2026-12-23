@@ -73,6 +73,9 @@ export function installNativeBridgePage(deps: PageBridgeDeps): () => void {
   const parseQuestion = (text: string) => win["__laolaoAskUser"]?.parseRecord?.(text)?.question;
 
   function openSettings() {
+    if (!owner()) {
+      return;
+    }
     const link = win.document.querySelector<HTMLAnchorElement>(
       'a[href="/settings/general"], a[href$="/settings/general"]',
     );
@@ -207,6 +210,9 @@ export function installNativeBridgePage(deps: PageBridgeDeps): () => void {
   }
 
   async function onChat(value: unknown): Promise<void> {
+    if (!owner()) {
+      return;
+    }
     const payload = record(value);
     const id = str(payload.runId);
     const key = str(payload.sessionKey);
@@ -226,8 +232,14 @@ export function installNativeBridgePage(deps: PageBridgeDeps): () => void {
       await send("error", id, key, str(payload.errorMessage || payload.error));
       return;
     }
-    const question =
-      run.question || (await pendingQuestion(key)) || (await pendingProposal(key, id));
+    let question = run.question || (await pendingQuestion(key));
+    if (!owner()) {
+      return;
+    }
+    question ||= await pendingProposal(key, id);
+    if (!owner()) {
+      return;
+    }
     if (question) {
       await send("waiting", id, key, question);
     } else if (now() - run.startedAt >= LONG_RUN_MS || win["__pinkieNotifyTest"]?.minMs === 0) {
@@ -237,8 +249,14 @@ export function installNativeBridgePage(deps: PageBridgeDeps): () => void {
 
   async function quickAsk(mode: string, text: string): Promise<void> {
     try {
+      if (!owner()) {
+        return;
+      }
       const lock = win["__pinkieMetreLock"];
       if (mode === "metre" && lock?.ensureUnlocked && !(await lock.ensureUnlocked())) {
+        return;
+      }
+      if (!owner()) {
         return;
       }
       const agentId = deps.modeAgents[mode] || deps.modeAgents[controller.currentMode()] || "main";
@@ -250,6 +268,9 @@ export function installNativeBridgePage(deps: PageBridgeDeps): () => void {
           20_000,
         ),
       );
+      if (!owner()) {
+        return;
+      }
       const sessionKey = str(created.key) || key;
       await controller.request(
         "chat.send",
@@ -262,7 +283,7 @@ export function installNativeBridgePage(deps: PageBridgeDeps): () => void {
         30_000,
       );
       if (owner()) {
-        controller.openSession(sessionKey);
+        controller.openSession(sessionKey, owner);
       }
     } catch (error) {
       if (owner()) {
@@ -276,14 +297,27 @@ export function installNativeBridgePage(deps: PageBridgeDeps): () => void {
   let lastContext = "";
   let contextTimer: ReturnType<typeof setTimeout> | undefined;
   let pollTimer: ReturnType<typeof setInterval> | undefined;
+  let contextGeneration = 0;
+  let pushingContext = false;
+  let trailingContext = false;
   async function pushContext(): Promise<void> {
     if (!owner() || !deps.hasNative() || (win.document.hidden && !lastContext)) {
       return;
     }
-    let running;
+    if (pushingContext) {
+      trailingContext = true;
+      return;
+    }
+    pushingContext = true;
+    const generation = contextGeneration;
     try {
       const listed = record(await controller.request("sessions.list", { limit: 1000 }, 10_000));
-      running = records(listed.sessions)
+      // A newer mode/session event owns the next context. Never publish an old
+      // snapshot after it, or renew an awake lease on behalf of a replaced page.
+      if (!owner() || generation !== contextGeneration) {
+        return;
+      }
+      const running = records(listed.sessions)
         .filter(
           (item) =>
             item.key &&
@@ -295,19 +329,38 @@ export function installNativeBridgePage(deps: PageBridgeDeps): () => void {
           key: item.key,
           title: item.label || item.displayName || item.derivedTitle || "未命名会话",
         }));
+      const mode = controller.currentMode();
+      const context = {
+        type: "context",
+        mode,
+        modeLabel: deps.modeLabels[mode] || "碧琪",
+        running,
+      };
+      const signature = JSON.stringify(context);
+      if (signature === lastContext && !running.length) {
+        return;
+      }
+      // The same active list is a heartbeat. Only dedup an empty context
+      // once the shell acknowledges it; a failed clear must be retried.
+      const response = record(await controller.pinkieNative(context, 10_000));
+      if (owner() && generation === contextGeneration && response.ok !== false) {
+        lastContext = signature;
+      }
     } catch {
-      return;
+      // Native/gateway reconnect: a future poll retries without a busy loop.
+    } finally {
+      pushingContext = false;
+      if (trailingContext && owner()) {
+        trailingContext = false;
+        void pushContext();
+      }
     }
-    const mode = controller.currentMode();
-    const context = { type: "context", mode, modeLabel: deps.modeLabels[mode] || "碧琪", running };
-    const signature = JSON.stringify(context);
-    if (!owner() || (signature === lastContext && !running.length)) {
-      return;
-    }
-    lastContext = signature;
-    void controller.pinkieNative(context, 10_000).catch(() => {});
   }
   const scheduleContext = () => {
+    if (!owner()) {
+      return;
+    }
+    contextGeneration += 1;
     clearTimeout(contextTimer);
     contextTimer = setTimeout(() => void pushContext(), 400);
   };
@@ -348,7 +401,7 @@ export function installNativeBridgePage(deps: PageBridgeDeps): () => void {
     if (detail.type === "openSettings") {
       openSettings();
     } else if (detail.type === "openSession") {
-      controller.openSession(str(detail.sessionKey));
+      controller.openSession(str(detail.sessionKey), owner);
     } else if (detail.type === "newSession") {
       win["__laolaoSidebar"]?.createSession?.();
     } else if (detail.type === "quickAsk" && detail.text) {
@@ -360,7 +413,7 @@ export function installNativeBridgePage(deps: PageBridgeDeps): () => void {
     hasNative: deps.hasNative,
     loadPrefs: controller.loadPrefs,
     savePrefs: controller.savePrefs,
-    openSession: controller.openSession,
+    openSession: (key: string) => controller.openSession(key, owner),
     openSettings,
     shouldNotify,
     onChat,
@@ -396,6 +449,8 @@ export function installNativeBridgePage(deps: PageBridgeDeps): () => void {
     win.removeEventListener("laolao:modechange", scheduleContext);
     clearTimeout(contextTimer);
     clearInterval(pollTimer);
+    trailingContext = false;
+    contextGeneration += 1;
     if (owner()) {
       delete win["__pinkieNativeBridge"];
     }

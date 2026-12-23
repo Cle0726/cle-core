@@ -383,14 +383,6 @@ export function startMetreCat(
       halt();
       kick();
     }),
-    on("visibilitychange", () => {
-      if (doc.hidden) {
-        halt();
-      } else {
-        lastDrawn = "";
-        kick();
-      }
-    }),
     on("laolao:modechange", () => {
       if (isMetre()) {
         lastDrawn = "";
@@ -400,6 +392,17 @@ export function startMetreCat(
       }
     }),
   );
+  // visibilitychange is dispatched by the document (legacy cat contract).
+  const onVisibility = () => {
+    if (doc.hidden) {
+      halt();
+    } else {
+      lastDrawn = "";
+      kick();
+    }
+  };
+  doc.addEventListener("visibilitychange", onVisibility);
+  offs.push(() => doc.removeEventListener("visibilitychange", onVisibility));
   for (const type of ["pinkie:motion-change", "pinkie:night"]) {
     offs.push(
       on(type, () => {

@@ -184,9 +184,11 @@ export function installMetreEngine(
       return;
     }
     if (!active()) {
+      menu.close();
       schedule(3000);
       return;
     }
+    menu.closeIfStale();
     scanSettings();
     const key = sessionKey();
     if (!isMetre() || !key) {
@@ -237,6 +239,7 @@ export function installMetreEngine(
   const onSettings = (event: Event) => mountSettings((event as CustomEvent).detail?.host);
   const onChips = () => repaint();
   const onMode = () => {
+    menu.closeIfStale();
     if (isMetre()) {
       schedule(20);
       repaint();
@@ -249,6 +252,7 @@ export function installMetreEngine(
     }
   };
   const onPop = () => {
+    menu.closeIfStale();
     schedule(50);
     side.soon(300);
   };

@@ -6,6 +6,8 @@
  * caller -- importing this module never touches the DOM or any global by itself. Reuses the host
  * app's existing polling helper for re-paint instead of adding a new observer. */
 
+import { matchHistoryItem } from "../../pages/chat/message-actions-helpers.ts";
+
 export interface ChatUsage {
   input?: number;
   output?: number;
@@ -301,21 +303,23 @@ function findMessageForBubble(
   history: readonly ChatUsageMessage[],
 ): ChatUsageMessage | undefined {
   const id = String(bubble.dataset.messageId || "");
-  return history.find((m) => {
-    const directId = m.id || m.messageId;
-    if (directId && id.startsWith(`msg:${directId}:`)) {
-      return true;
-    }
-    if (typeof m.timestamp === "number") {
-      return id.startsWith(`msg:${m.role || "unknown"}:${m.timestamp}:`);
-    }
-    return false;
+  const matched = matchHistoryItem(id, history);
+  if (matched) {
+    return matched as ChatUsageMessage;
+  }
+  // The legacy renderer also emitted a suffixed direct id; accept only an
+  // unambiguous match so two historical messages cannot share a usage line.
+  const matches = history.filter((message) => {
+    const directId = message?.id || message?.messageId;
+    return directId && id.startsWith(`msg:${directId}:`);
   });
+  return matches.length === 1 ? matches[0] : undefined;
 }
 
 // 每条助手回复底下一行：和 chat-group-footer__meta 里的时间戳同一排。
 function paintReplies(pane: ChatPaneElement, history: unknown): void {
   if (!Array.isArray(history)) {
+    pane.querySelectorAll(".pk-chat-usage-line").forEach((node) => node.remove());
     return;
   }
   const messages = history as ChatUsageMessage[];
@@ -337,7 +341,7 @@ function paintReplies(pane: ChatPaneElement, history: unknown): void {
     let usage: ChatUsage | undefined;
     for (const bubble of bubbles) {
       const item = findMessageForBubble(bubble, messages);
-      if (item && item.usage) {
+      if (item?.role === "assistant" && item.usage) {
         usage = item.usage;
       }
     }
@@ -359,9 +363,16 @@ function paintReplies(pane: ChatPaneElement, history: unknown): void {
   }
 }
 
-function paintTotal(history: unknown): void {
-  const meta = document.querySelector(".agent-chat__composer-meta");
-  let chip = document.querySelector<HTMLButtonElement>(".pk-chat-usage-total");
+function paintTotal(pane: ChatPaneElement, history: unknown): void {
+  const meta = pane.querySelector(".agent-chat__composer-meta");
+  // The document can hold two chat panes. Keep the active pane's existing
+  // chip in place (focus/selection), and never paint its totals into a sibling.
+  for (const chip of document.querySelectorAll(".pk-chat-usage-total")) {
+    if (!meta?.contains(chip)) {
+      chip.remove();
+    }
+  }
+  let chip = meta?.querySelector<HTMLButtonElement>(".pk-chat-usage-total") ?? null;
   const line = sessionTotalLine(Array.isArray(history) ? (history as ChatUsageMessage[]) : null);
   if (!meta || !line) {
     if (chip) {
@@ -388,17 +399,21 @@ function paintTotal(history: unknown): void {
 }
 
 export function paint(): void {
+  if (isMetre()) {
+    document
+      .querySelectorAll(".pk-chat-usage-nav, .pk-chat-usage-total, .pk-chat-usage-line")
+      .forEach((node) => node.remove());
+    return;
+  }
   ensureSidebarEntry();
   const pane = activePane();
   if (!pane) {
-    return;
-  }
-  if (isMetre()) {
+    document.querySelectorAll(".pk-chat-usage-total").forEach((node) => node.remove());
     return;
   }
   const history = pane.state?.chatMessages;
   paintReplies(pane, history);
-  paintTotal(history);
+  paintTotal(pane, history);
 }
 
 interface GatewayEventDetail {
@@ -427,6 +442,7 @@ export function initChatUsage(): ChatUsageApi | null {
   }
 
   window.addEventListener("pinkie:session-selected", paint);
+  window.addEventListener("laolao:modechange", paint);
   window.addEventListener("pinkie:gateway-event", (event) => {
     const detail = (event as CustomEvent<GatewayEventDetail>).detail || {};
     if (detail.event === "chat" && detail.payload?.state === "final") {
