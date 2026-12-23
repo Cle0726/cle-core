@@ -94,9 +94,14 @@ function* sessionKeyCandidates(target: AnyRecord, doc: Document): Generator<unkn
     .sessionKey;
 }
 
+export type LearningReminderInstallOptions = {
+  requireDeskPreview?: boolean;
+};
+
 /** Installs the learning-reminder bridge. Returns it, or null (no document / legacy owns it). */
 export function installLearningReminder(
   target: LearningReminderTarget = globalThis as unknown as LearningReminderTarget,
+  options: LearningReminderInstallOptions = {},
 ): LearningReminderBridge | null {
   const doc = target.document;
   const win = (typeof target.addEventListener === "function" ? target : doc?.defaultView) as
@@ -121,7 +126,11 @@ export function installLearningReminder(
     return null;
   }
 
+  const requireDeskPreview = Boolean(options.requireDeskPreview);
   const legacy = (): boolean => Boolean(target[LEGACY_KEY]);
+  const isSuppressed = (): boolean =>
+    legacy() ||
+    (requireDeskPreview && !doc.documentElement.hasAttribute("data-pinkie-desk-preview"));
   const getSessionKey = (): string => {
     for (const candidate of sessionKeyCandidates(target, doc)) {
       const key = learningKey(candidate);
@@ -155,7 +164,7 @@ export function installLearningReminder(
     getSessionKey,
     document: doc,
     window: win,
-    isSuppressed: legacy,
+    isSuppressed,
   });
 
   const relevant = (records: MutationRecord[]): boolean =>
@@ -192,9 +201,13 @@ export function installLearningReminder(
         },
       );
     }
+    const rootAttributes = ["data-laolao-mode", "data-pinkie-study-desk"];
+    if (requireDeskPreview) {
+      rootAttributes.push("data-pinkie-desk-preview");
+    }
     observer.observe(doc.documentElement, {
       attributes: true,
-      attributeFilter: ["data-laolao-mode", "data-pinkie-study-desk"],
+      attributeFilter: rootAttributes,
     });
     if (doc.body) {
       observer.watch?.(doc.body, {

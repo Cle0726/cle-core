@@ -1770,8 +1770,8 @@ export function createExamMode(deps: ExamModeDeps = {}) {
         return;
       }
       examViews().report(main, res, {
-        onReview: (opts) => {
-          void openPaperReview(attemptId, opts);
+        onReview: (reviewOpts) => {
+          void openPaperReview(attemptId, reviewOpts);
         },
         onMap: () => deps.desk?.go("gamemap"),
         onHunt: () => deps.desk?.go("gamehunt"),
@@ -1786,13 +1786,29 @@ export function createExamMode(deps: ExamModeDeps = {}) {
       }
     }
 
-    let overlay: HTMLElement | null = null;
-    function dismiss() {
-      overlay?.remove();
+    // 大厅弹层挂在学习台根上。退出时只收这一层，不把 Escape 交给学习台的返回栈。
+    let overlay: { node: HTMLElement; opener: HTMLButtonElement | null } | null = null;
+    function dismiss(restore = false, expected: HTMLElement | undefined = overlay?.node) {
+      // 放弃草稿的请求若迟到，不关闭之后打开的另一张弹层。
+      if (!overlay || overlay.node !== expected) {
+        return;
+      }
+      const { node, opener } = overlay;
+      const hadFocus = node.contains(doc().activeElement);
       overlay = null;
+      node.remove();
+      if (restore && hadFocus && opener?.isConnected && !opener.disabled) {
+        opener.focus({ preventScroll: true });
+      }
     }
 
-    function modal(title: string, detail: string, buttons: HTMLButtonElement[]) {
+    function modal(
+      opener: HTMLButtonElement | null,
+      title: string,
+      detail: string,
+      buttons: HTMLButtonElement[],
+      initial: HTMLButtonElement | undefined = buttons.at(-1),
+    ): HTMLElement {
       dismiss();
       const panel = el("div", "pke-modal pke-lobby-modal");
       const card = el("div", "pke-modal__card");
@@ -1800,14 +1816,15 @@ export function createExamMode(deps: ExamModeDeps = {}) {
       actions.append(...buttons);
       card.append(el("h3", "", title), el("p", "", detail), actions);
       panel.append(card);
+      overlay = { node: panel, opener };
       panel.addEventListener("click", (event) => {
         if (event.target === panel) {
-          dismiss();
+          dismiss(true);
         }
       });
       (getRoot() ?? host).append(panel);
-      overlay = panel;
-      buttons[0]?.focus();
+      initial?.focus();
+      return panel;
     }
 
     function progress(p: ExamPaperSummary) {
@@ -1825,24 +1842,30 @@ export function createExamMode(deps: ExamModeDeps = {}) {
       if (!g || !attemptId) {
         return;
       }
+      const cancel = btn("再看看", "pks-pull pke-nav", () => dismiss(true));
       const confirm = btn("确认放弃", "pkg-btn", async () => {
         trigger.disabled = confirm.disabled = true;
+        confirm.textContent = "放弃中…";
         try {
           await g.call("exam.abandon", { attemptId });
           store.del(`pinkie.exam.draft.${attemptId}`);
           if (alive) {
-            dismiss();
+            dismiss(false, panel);
             await lobby();
           }
         } catch (error) {
           g.toast(errorMessage(error, "放弃失败"));
-          trigger.disabled = confirm.disabled = false;
+          confirm.disabled = false;
+          confirm.textContent = "确认放弃";
+          trigger.disabled = false;
         }
       });
-      modal(
+      const panel = modal(
+        trigger,
         "放弃这次未交卷的记录？",
         `${p.title}（${progress(p)}）。放弃后草稿会被清空，不会记入成绩，也不会生成错题怪。`,
-        [btn("再看看", "pks-pull pke-nav", dismiss), confirm],
+        [cancel, confirm],
+        cancel,
       );
     }
 
@@ -1852,7 +1875,7 @@ export function createExamMode(deps: ExamModeDeps = {}) {
         void begin(p, trigger);
         return;
       }
-      const actions = [btn("取消", "pkb-link", dismiss)];
+      const actions = [btn("取消", "pkb-link", () => dismiss(true))];
       if (p.openAttemptId) {
         actions.push(btn("放弃草稿", "pkb-link pke-danger", () => abandon(p, trigger)));
       }
@@ -1867,6 +1890,7 @@ export function createExamMode(deps: ExamModeDeps = {}) {
         }),
       );
       modal(
+        trigger,
         p.title,
         p.open
           ? progress(p)
@@ -2302,7 +2326,7 @@ export function createExamMode(deps: ExamModeDeps = {}) {
       keydown(e: KeyboardEvent) {
         if (e.key === "Escape" && overlay) {
           e.preventDefault();
-          dismiss();
+          dismiss(true);
           return;
         }
         if (e.key === "Escape" && hall) {

@@ -291,6 +291,55 @@ describe("inline learning cards", () => {
     api.stop();
   });
 
+  it("keeps keyboard focus on the matching MapReduce bucket button after placing a pair", async () => {
+    const { api } = setup({
+      m: {
+        activity: null,
+        visual: {
+          definition: { workers: 2 },
+          state: { phase: "map", input: "cat dog", assignments: {} },
+          revision: 1,
+        },
+      },
+    });
+    slot([ref("m", "mapreduce_lab")]);
+    api.start();
+    await settle();
+
+    const bucketBtn = (index: number) =>
+      document.querySelector<HTMLButtonElement>(`[data-pinkie-bucket-button="${index}"]`)!;
+    const cat = document.querySelector<HTMLElement>('[data-pinkie-pair="pair-0"]')!;
+    cat.focus();
+    cat.dispatchEvent(new MouseEvent("click", { detail: 0, bubbles: true }));
+    expect(document.activeElement).toBe(bucketBtn(0));
+
+    const focusSpy = vi.spyOn(HTMLElement.prototype, "focus");
+    try {
+      const second = bucketBtn(1);
+      second.focus();
+      focusSpy.mockClear();
+      second.dispatchEvent(new MouseEvent("click", { detail: 0, bubbles: true }));
+      expect(second.isConnected).toBe(false);
+      expect(
+        document.querySelector('[data-pinkie-bucket="1"] [data-pinkie-pair="pair-0"]'),
+      ).not.toBeNull();
+      expect(document.activeElement).toBe(bucketBtn(1));
+      expect(focusSpy.mock.calls).toEqual([[{ preventScroll: true }]]);
+
+      // Pointer click (detail: 1) or unfocused click does not force focus onto the re-rendered bucket button.
+      const dog = document.querySelector<HTMLElement>('[data-pinkie-pair="pair-1"]')!;
+      dog.dispatchEvent(new MouseEvent("click", { detail: 1, bubbles: true }));
+      const first = bucketBtn(0);
+      first.focus();
+      focusSpy.mockClear();
+      first.dispatchEvent(new MouseEvent("click", { detail: 1, bubbles: true }));
+      expect(focusSpy).not.toHaveBeenCalled();
+    } finally {
+      focusSpy.mockRestore();
+      api.stop();
+    }
+  });
+
   it("rejects a malformed mount reference", () => {
     const { api } = setup({});
     expect(() => api.mount({ kind: "quiz" }, document.createElement("div"))).toThrow(

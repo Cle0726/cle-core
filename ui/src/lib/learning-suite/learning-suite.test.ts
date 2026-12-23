@@ -108,10 +108,15 @@ describe("K6-23c learning-suite", () => {
     expect(formatReminderDayLabel({ name: "高数", daysLeft: 12 })).toBe("12 天");
     expect(
       sortReminderExams([
+        { name: "上次月考", daysLeft: -17 },
+        { name: "场次待定", daysLeft: null },
+        { name: "昨天模考", daysLeft: -1 },
+        { name: "下周数学", daysLeft: 7 },
+        { name: "今日英语", daysLeft: 0 },
         { name: "专升本", daysLeft: 90 },
-        { name: "英语B级", daysLeft: 20 },
+        { name: "未定日期", daysLeft: undefined },
       ]).map((e) => e.name),
-    ).toEqual(["英语B级", "专升本"]);
+    ).toEqual(["今日英语", "下周数学", "专升本", "昨天模考", "上次月考", "场次待定", "未定日期"]);
 
     document.documentElement.dataset.laolaoMode = "learning";
     const bar = document.createElement("div");
@@ -123,15 +128,26 @@ describe("K6-23c learning-suite", () => {
       findHeaderHost: () => bar,
       request: vi.fn(async () => ({
         exams: [
-          { name: "英语 B 级", daysLeft: 30, date: "2027-01-04" },
-          { name: "专升本", daysLeft: 120, date: "2027-04-04" },
+          { name: "上次月考", daysLeft: -17, date: "2026-12-01" },
+          { name: "场次待定", daysLeft: null },
+          { name: "下周数学", daysLeft: 7, date: "2026-12-25" },
+          { name: "今日英语", daysLeft: 0, date: "2026-12-18" },
         ],
       })),
     });
 
     reminder.reconcile();
-    await vi.waitFor(() => expect(bar.textContent).toContain("英语 B 级"));
-    expect(reminder.getExams().length).toBe(2);
+    await vi.waitFor(() => expect(bar.textContent).toContain("今日英语"));
+    expect(reminder.getExams().map((e) => e.name)).toEqual([
+      "今日英语",
+      "下周数学",
+      "上次月考",
+      "场次待定",
+    ]);
+    expect(bar.querySelector('[data-nearest="true"]')?.textContent).toBe("今日英语今天");
+    expect(document.getElementById("pinkie-learning-reminder")?.getAttribute("aria-label")).toBe(
+      "考试倒计时：今日英语 今天，下周数学 7 天，上次月考 已过 17 天，场次待定 待定",
+    );
     reminder.destroy();
     expect(document.getElementById("pinkie-learning-reminder")).toBeNull();
   });

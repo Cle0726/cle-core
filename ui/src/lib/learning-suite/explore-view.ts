@@ -1624,10 +1624,12 @@ export function createExploreView(deps: ExploreViewDeps): ExploreViewApi {
             };
             hit.addEventListener("click", toggle);
             hit.addEventListener("keydown", (e) => {
-              const key = (e as KeyboardEvent).key;
-              if (key === "Enter" || key === " ") {
-                e.preventDefault();
-                toggle();
+              const event = e as KeyboardEvent;
+              if (event.key === "Enter" || event.key === " ") {
+                event.preventDefault();
+                if (!event.repeat) {
+                  toggle();
+                }
               }
             });
             svg.append(hit);
@@ -1668,7 +1670,18 @@ export function createExploreView(deps: ExploreViewDeps): ExploreViewApi {
         svg.append(S("path", { d: p2, class: "pil-wave-q" }));
         label(svg, left - 8, y + rowH / 2 + 2, "Q", "pil-tick pil-strong", "end");
       }
+      const rootNode = figure.getRootNode();
+      const active =
+        "activeElement" in rootNode
+          ? (rootNode as { activeElement: Element | null }).activeElement
+          : doc.activeElement;
+      const focusedCell = [...figure.querySelectorAll<SVGElement>(".pil-hit")].indexOf(
+        active as SVGElement,
+      );
       figure.replaceChildren(svg);
+      if (focusedCell >= 0) {
+        svg.querySelectorAll<SVGElement>(".pil-hit")[focusedCell]?.focus({ preventScroll: true });
+      }
       const i = state.cursor;
       if (d.device === "counter") {
         readouts(stats, [
