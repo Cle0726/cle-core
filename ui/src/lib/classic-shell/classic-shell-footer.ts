@@ -478,7 +478,12 @@ export function createClassicShellFooter(options: {
     }
     // The menu is appended to body, not next to the trigger in tab order.
     const trigger = footerMenuButton;
-    if (event.detail === 0 && event.currentTarget === trigger && doc.activeElement === trigger) {
+    if (
+      currentMode !== "metre" &&
+      event.detail === 0 &&
+      event.currentTarget === trigger &&
+      doc.activeElement === trigger
+    ) {
       menuItems(footerMenu)[0]?.focus();
     }
   };
@@ -508,7 +513,7 @@ export function createClassicShellFooter(options: {
       footerMenuButton.setAttribute("aria-label", MENU_LABEL);
       footerMenuButton.setAttribute("title", MENU_LABEL);
       footerMenuButton.setAttribute("aria-haspopup", "menu");
-      footerMenuButton.setAttribute("aria-expanded", "false");
+      footerMenuButton.setAttribute("aria-expanded", String(!footerMenu.hidden));
       const markup = callMethod(win["PinkieIcons"], "markup", "more");
       footerMenuButton.innerHTML = typeof markup === "string" && markup ? markup : MORE_ICON;
       footerMenuButton.addEventListener("click", toggleFooterMenu);
