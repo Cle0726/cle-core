@@ -1,5 +1,8 @@
 // K6-8c native side-by-side runtime controller & coexistence bridge tests.
+import { render } from "lit";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { renderNativeAssistantActions } from "./components/message-actions-view.ts";
+import type { MessageActionsRuntime } from "./message-actions-runtime.ts";
 import {
   createSideBySideController,
   resolveNativeSideBySideSnapshot,
@@ -672,6 +675,203 @@ describe("side-by-side controller: coexistence & ref-counted Pinkie bridge", () 
     unsubscribe();
     h.controller.dispose();
     expect(pinkieGlobal()).toBeUndefined();
+  });
+
+  it("forwards the legacy .start entryId call to exactly the named pane and returns its view", async () => {
+    const otherKey = "agent:main:other";
+    const active = makeHarness();
+    const other = makeHarness({ isActive: () => false, getSessionKey: () => otherKey });
+    const pane = Object.assign(document.createElement("openclaw-chat-pane"), {
+      state: { sessionKey: otherKey },
+    });
+    const anchor = document.createElement("div");
+    pane.append(anchor);
+    const bridge = pinkieGlobal()?.["sideBySide"] as SideBySideBridge;
+    const pending = createDeferred<SideBySideView>();
+    other.request.mockReturnValueOnce(pending.promise);
+    const comparison = bridge.start({
+      pane,
+      key: otherKey,
+      entryId: "retry-1",
+      anchor,
+      models: ["model/a", "model/b"],
+    });
+    expect(other.request).toHaveBeenCalledExactlyOnceWith("pinkie.chat.sideBySide", {
+      key: otherKey,
+      entryId: "retry-1",
+      models: ["model/a", "model/b"],
+    });
+    expect(active.request).not.toHaveBeenCalled();
+    // A second start while the request is pending is blocked by the same native state.
+    expect(
+      await bridge.start({ pane, entryId: "retry-1", models: ["model/a", "model/b"] }),
+    ).toBeNull();
+    expect(other.request).toHaveBeenCalledTimes(1);
+    active.setSessionKey("agent:main:new");
+    const liveView = runningView();
+    pending.resolve(liveView);
+    expect(await comparison).toEqual(liveView);
+    expect(other.controller.view(otherKey)).toEqual(liveView);
+    expect(active.controller.view(otherKey)).toBeNull();
+    expect(active.request).not.toHaveBeenCalled();
+  });
+
+  it("does not submit twice when two live panes share a session and focus moves while starting", async () => {
+    const first = makeHarness();
+    const second = makeHarness();
+    second.setActive(false);
+    const bridge = pinkieGlobal()?.["sideBySide"] as SideBySideBridge;
+    const pending = createDeferred<SideBySideView>();
+    first.request.mockReturnValueOnce(pending.promise);
+    const opts = { key: SESSION_KEY, entryId: "retry", models: ["model/a", "model/b"] as const };
+    const started = bridge.start(opts);
+    first.setActive(false);
+    second.setActive(true);
+    second.request.mockResolvedValueOnce(runningView());
+    try {
+      expect(await bridge.start(opts)).toBeNull();
+      expect(second.request).not.toHaveBeenCalled();
+    } finally {
+      pending.resolve(runningView());
+    }
+    expect(await started).toEqual(runningView());
+    expect(first.request).toHaveBeenCalledTimes(1);
+  });
+
+  it("routes the actual message action button through the compat entry when a pair is already chosen", async () => {
+    const h = makeHarness();
+    h.controller.setPick(SESSION_KEY, 0, "model/a");
+    h.controller.setPick(SESSION_KEY, 1, "model/b");
+    const pane = Object.assign(document.createElement("openclaw-chat-pane"), {
+      state: { sessionKey: SESSION_KEY },
+    });
+    const group = document.createElement("div");
+    group.className = "chat-group";
+    pane.append(group);
+    document.body.append(pane);
+    const runtime = { rating: () => null, act: vi.fn() } as unknown as MessageActionsRuntime;
+    const bridge = pinkieGlobal()?.["sideBySide"] as SideBySideBridge;
+    const start = vi.spyOn(bridge, "start");
+    try {
+      render(
+        renderNativeAssistantActions({
+          runtime,
+          userId: "retry-user-entry",
+          ownId: "assistant-entry",
+          markdown: "old answer",
+          busy: false,
+          editable: true,
+          models: [],
+          sessionKey: SESSION_KEY,
+        }),
+        group,
+      );
+      const result = runningView();
+      h.request.mockResolvedValueOnce(result);
+      group.querySelector<HTMLButtonElement>('[aria-label="并排再答"]')!.click();
+      expect(start).toHaveBeenCalledExactlyOnceWith({
+        pane,
+        key: SESSION_KEY,
+        entryId: "retry-user-entry",
+        anchor: group,
+      });
+      expect(await start.mock.results[0]?.value).toEqual(result);
+      expect(h.request).toHaveBeenCalledExactlyOnceWith("pinkie.chat.sideBySide", {
+        key: SESSION_KEY,
+        models: ["model/a", "model/b"],
+        entryId: "retry-user-entry",
+      });
+      expect(runtime.act).not.toHaveBeenCalled();
+    } finally {
+      start.mockRestore();
+      pane.remove();
+    }
+  });
+
+  it("uses a supplied pane's current session key when key is omitted and keeps text mode intact", async () => {
+    const primary = makeHarness();
+    const secondKey = "agent:main:second";
+    const second = makeHarness({ isActive: () => false, getSessionKey: () => secondKey });
+    const pane = Object.assign(document.createElement("openclaw-chat-pane"), {
+      state: { sessionKey: secondKey },
+    });
+    const bridge = pinkieGlobal()?.["sideBySideNative"] as SideBySideBridge;
+    const liveView = runningView();
+    second.request.mockResolvedValueOnce(liveView);
+    expect(
+      await bridge.start({
+        pane,
+        text: "  explicit question  ",
+        models: ["model/a", "model/b"],
+        mode: "metre",
+      }),
+    ).toEqual(liveView);
+    expect(second.request).toHaveBeenCalledExactlyOnceWith("pinkie.chat.sideBySide", {
+      key: secondKey,
+      text: "explicit question",
+      models: ["model/a", "model/b"],
+    });
+    expect(second.storage.data.get(sideBySidePairStorageKey("metre"))).toBe(
+      JSON.stringify(["model/a", "model/b"]),
+    );
+    expect(primary.request).not.toHaveBeenCalled();
+  });
+
+  it("does not dispatch stale or missing-key legacy comparisons and reports the native blocked result", async () => {
+    const h = makeHarness();
+    const pane = Object.assign(document.createElement("openclaw-chat-pane"), {
+      state: { sessionKey: SESSION_KEY },
+    });
+    const bridge = pinkieGlobal()?.["sideBySide"] as SideBySideBridge;
+    const messages: string[] = [];
+    const onToast = (event: Event) =>
+      messages.push((event as CustomEvent<{ message: string }>).detail.message);
+    window.addEventListener("laolao:toast", onToast);
+    try {
+      expect(
+        await bridge.start({
+          pane,
+          key: "agent:main:stale",
+          entryId: "old",
+          models: ["model/a", "model/b"],
+        }),
+      ).toBeNull();
+      expect(
+        await bridge.start({
+          key: "agent:main:missing",
+          entryId: "old",
+          models: ["model/a", "model/b"],
+        }),
+      ).toBeNull();
+      expect(await bridge.start({ pane, entryId: "cold" })).toBeNull();
+      expect(h.request).not.toHaveBeenCalled();
+      expect(messages).toEqual([
+        SIDE_BY_SIDE_COPY.noSession,
+        SIDE_BY_SIDE_COPY.noSession,
+        SIDE_BY_SIDE_MESSAGES.PICK_TWO,
+      ]);
+
+      h.request.mockRejectedValueOnce(new Error("synthetic refusal"));
+      expect(
+        await bridge.start({ pane, entryId: "explicit", models: ["model/a", "model/b"] }),
+      ).toBeNull();
+      expect(h.request).toHaveBeenCalledTimes(1);
+      expect(messages.at(-1)).toContain("synthetic refusal");
+    } finally {
+      window.removeEventListener("laolao:toast", onToast);
+    }
+  });
+
+  it("retains a foreign legacy .start owner when the native bridge is acquired or disposed", () => {
+    const legacy = Object.freeze({ start: vi.fn(), supported: () => true });
+    (globalThis as { Pinkie?: Record<string, unknown> }).Pinkie = { sideBySide: legacy };
+    const h = makeHarness();
+    const native = pinkieGlobal()?.["sideBySideNative"] as SideBySideBridge;
+    expect(typeof native.start).toBe("function");
+    expect(pinkieGlobal()?.["sideBySide"]).toBe(legacy);
+    expect(legacy.start).not.toHaveBeenCalled();
+    h.controller.dispose();
+    expect(pinkieGlobal()?.["sideBySide"]).toBe(legacy);
   });
 
   it("locally dismisses only the lost comparison for the requested session via the bridge", async () => {

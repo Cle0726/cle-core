@@ -90,6 +90,7 @@ export function renderCheckpointDialog(
   }
   const { plan, busy } = dialog;
   const title = `回到第 ${plan.turn} 轮之前`;
+  const explanation = `第 ${plan.turn} 轮和之后的对话会撤掉；这几轮里改过的文件会还原。`;
   const cancel = () => {
     if (!busy) {
       dialog.cancel();
@@ -120,6 +121,8 @@ export function renderCheckpointDialog(
   return html`<openclaw-modal-dialog
     class="pinkie-ckpt-mask"
     label=${title}
+    description=${explanation}
+    focus-autofocus
     @modal-cancel=${cancel}
     @pointerdown=${(event: PointerEvent) => {
       if (event.target === event.currentTarget) {
@@ -129,6 +132,7 @@ export function renderCheckpointDialog(
   >
     <div class="laolao-modal pinkie-ckpt-modal">
       <h3 class="laolao-modal__title">${title}</h3>
+      <p class="laolao-modal__body">${explanation}</p>
       ${groups.length ? html`<div class="pinkie-ckpt-groups">${groups}</div>` : nothing}
       ${plan.auditIncomplete.length
         ? html`<p class="pinkie-ckpt-note">
@@ -137,7 +141,13 @@ export function renderCheckpointDialog(
         : nothing}
       <p class="laolao-modal__error" role="status" ?hidden=${!dialog.error}>${dialog.error}</p>
       <div class="laolao-modal__buttons">
-        <button type="button" class="laolao-modal__btn" ?disabled=${busy} @click=${cancel}>
+        <button
+          type="button"
+          class="laolao-modal__btn"
+          autofocus
+          ?disabled=${busy}
+          @click=${cancel}
+        >
           算了
         </button>
         <button
