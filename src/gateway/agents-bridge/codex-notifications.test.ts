@@ -78,6 +78,108 @@ async function fixture(): Promise<Fixture> {
 }
 
 describe("codex real notifications", () => {
+  it("only tool items project node and turn-item lifecycle events", async () => {
+    const f = await fixture();
+    try {
+      const tools = ["commandExecution", "fileChange", "mcpToolCall", "collabAgentToolCall"];
+      for (const phase of ["started", "completed"]) {
+        for (const type of ["userMessage", "agentMessage", "reasoning", ...tools]) {
+          await f.emit(`item/${phase}`, { item: { id: type, type } });
+        }
+      }
+      const events = await f.events();
+      for (const kind of ["node.updated", "turn_item.updated"]) {
+        expect(events.filter((e) => e.kind === kind).map((e) => [e.item, e.status])).toEqual(
+          ["running", "completed"].flatMap((status) =>
+            tools.map((type) => [{ id: type, type }, status]),
+          ),
+        );
+      }
+    } finally {
+      await f.dispose();
+    }
+  });
+
+  it("projects only defined, public Codex quota fields and drops empty notices", async () => {
+    const f = await fixture();
+    try {
+      const notify = (rateLimits: Record<string, unknown>) =>
+        f.emit("account/rateLimits/updated", { rateLimits });
+      const privateFields = {
+        balance: 123,
+        email: "private@example.invalid",
+        account: "private",
+        planType: "private",
+        apiKey: "private",
+      };
+      await notify({
+        ...privateFields,
+        primary: {
+          usedPercent: 0,
+          windowDurationMins: 300,
+          resetsAt: 1900000000,
+          ...privateFields,
+        },
+        secondary: { usedPercent: 90, ...privateFields },
+        credits: { hasCredits: true, unlimited: false, ...privateFields },
+        rateLimitReachedType: "primary.v1_2-3",
+      });
+      await notify({ limit: 0, used: null });
+      await notify({
+        primary: { usedPercent: null },
+        secondary: {},
+        credits: { ...privateFields, hasCredits: "false" },
+        rateLimitReachedType: "x".repeat(65),
+      });
+      await notify({ rateLimitReachedType: "private@example.invalid", ...privateFields });
+      await notify({ rateLimitReachedType: "primary\n" });
+      expect(
+        (await f.events()).filter((e) => e.rateLimits !== undefined).map((e) => e.rateLimits),
+      ).toStrictEqual([
+        {
+          primary: { usedPercent: 0, windowMinutes: 300, resetsAt: 1900000000 },
+          secondary: { usedPercent: 90 },
+          credits: { hasCredits: true, unlimited: false },
+          reachedType: "primary.v1_2-3",
+        },
+        { limit: 0 },
+      ]);
+    } finally {
+      await f.dispose();
+    }
+  });
+
+  it.each([
+    ["error", "usageLimitExceeded", "usage_limit"],
+    ["turn/completed", "usageLimitExceeded", "usage_limit"],
+    ["error", "unauthorized", "auth"],
+    ["error", "httpConnectionFailed", "network"],
+    ["turn/completed", "responseStreamDisconnected", "network"],
+    ["turn/completed", { httpConnectionFailed: { httpStatusCode: 401 } }, "auth"],
+    ["error", { httpConnectionFailed: { httpStatusCode: 429 } }, "usage_limit"],
+    ["turn/completed", { httpConnectionFailed: { httpStatusCode: 503 } }, "network"],
+  ] as const)(
+    "classifies %s with %j without retaining provider details",
+    async (method, codexErrorInfo, expected) => {
+      const f = await fixture();
+      try {
+        const error = { message: "synthetic private detail", codexErrorInfo, apiKey: "private" };
+        await f.emit(
+          method,
+          method === "error"
+            ? { error, willRetry: false }
+            : { turn: { id: "native-turn", status: "failed", error } },
+        );
+        const terminal = (await f.events()).find((e) => e.kind === "turn.terminal");
+        expect(terminal?.retry).toBe(false);
+        expect(terminal?.failure).toStrictEqual({ class: expected });
+        expect(JSON.stringify(terminal)).not.toContain("private");
+      } finally {
+        await f.dispose();
+      }
+    },
+  );
+
   it("reasoning deltas are surfaced separately from the reply body", async () => {
     const f = await fixture();
     try {

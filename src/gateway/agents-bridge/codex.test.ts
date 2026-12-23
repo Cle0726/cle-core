@@ -27,6 +27,7 @@ readline.createInterface({input: process.stdin}).on('line', line => {
   if (x.method === 'die') process.exit(1);
   if (x.method === 'trigger/approval') { send({method:'item/commandExecution/requestApproval',id:99,params:{threadId:'parent'}}); send({id:x.id,result:{}}); }
   if (x.id === 99 && x.result) send({method:'fake/approvalResult',params:{decision:x.result.decision}});
+  if (x.method === 'fail/structured') send({id:x.id,error:{code:-32000,message:'synthetic private detail',...x.params}});
   if (x.method === 'fail/auth') send({id:x.id,error:{code:401,message:'login expired'}});
   if (x.method === 'fail/network') send({id:x.id,error:{code:-1,message:'ECONNRESET'}});
   if (x.method === 'fail/interrupted') send({id:x.id,error:{code:-1,message:'interrupted'}});
@@ -52,6 +53,25 @@ describe("codex transport", () => {
         failure: { class: "usage_limit", resetAt: "2030-01-01T00:00:00Z" },
         message: "Codex request failed",
       });
+    } finally {
+      transport.close();
+    }
+  });
+
+  it("classifies structured RPC failures without exposing their payload", async () => {
+    const transport = new CodexTransport({ spawnImpl: spawnFake });
+    try {
+      await transport.open();
+      for (const [params, expected] of [
+        [{ codexErrorInfo: "usageLimitExceeded" }, "usage_limit"],
+        [{ data: { codexErrorInfo: { httpConnectionFailed: { httpStatusCode: 401 } } } }, "auth"],
+        [{ data: { codexErrorInfo: "responseStreamDisconnected" } }, "network"],
+      ] as const) {
+        await expect(transport.request("fail/structured", params)).rejects.toMatchObject({
+          message: "Codex request failed",
+          failure: { class: expected },
+        });
+      }
     } finally {
       transport.close();
     }
