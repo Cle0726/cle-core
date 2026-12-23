@@ -267,6 +267,7 @@ export function createComposerChips(
     runningNow() ? `${text}（这一轮已经在回了，从下一条消息开始）` : text;
 
   // 从按钮上方弹出的单选菜单；按钮被收进「工具」菜单而不可见时，贴着那个工具按钮弹。
+  let closeChoiceMenu: (() => void) | undefined;
   const choiceMenu = (
     anchor: HTMLElement,
     {
@@ -275,14 +276,17 @@ export function createComposerChips(
       current,
       note,
       onPick,
+      modeKey,
     }: {
       label: string;
       items: ChoiceItem[];
       current: string;
       note?: string;
       onPick: (value: string) => Promise<void>;
+      modeKey?: string;
     },
   ): void => {
+    closeChoiceMenu?.();
     doc.querySelector(".pinkie-style-menu")?.remove();
     const menu = kit.el("div", "pinkie-style-menu");
     menu.setAttribute("role", "menu");
@@ -292,7 +296,7 @@ export function createComposerChips(
         `${label}：${entry.label}`,
         "pinkie-style-menu__item",
         async () => {
-          menu.remove();
+          dismiss();
           await onPick(entry.value);
         },
         "",
@@ -328,19 +332,66 @@ export function createComposerChips(
       };
     menu.style.left = `${Math.round(Math.max(8, Math.min(rect.left, win.innerWidth - menu.offsetWidth - 8)))}px`;
     menu.style.bottom = `${Math.round(win.innerHeight - rect.top + 6)}px`;
+    const dismiss = () => {
+      menu.remove();
+      doc.removeEventListener("pointerdown", close, true);
+      doc.removeEventListener("keydown", onKey, true);
+      win.clearTimeout(pointerTimer);
+      if (closeChoiceMenu === dismiss) {
+        closeChoiceMenu = undefined;
+      }
+    };
+    closeChoiceMenu = dismiss;
     const close = (event: Event) => {
       if (!menu.contains(event.target as Node | null)) {
-        menu.remove();
-        doc.removeEventListener("pointerdown", close, true);
+        dismiss();
       }
     };
-    win.setTimeout(() => doc.addEventListener("pointerdown", close, true), 0);
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape" || !menu.isConnected) {
-        menu.remove();
-        doc.removeEventListener("keydown", onKey, true);
+      const inside = Boolean(
+        modeKey && menu.contains(event.target as Node | null) && menu.contains(doc.activeElement),
+      );
+      if (
+        inside &&
+        (event.defaultPrevented ||
+          event.isComposing ||
+          event.keyCode === 229 ||
+          event.altKey ||
+          event.ctrlKey ||
+          event.metaKey)
+      ) {
+        return;
+      }
+      const { key } = event;
+      if (!menu.isConnected || key === "Escape") {
+        dismiss();
+        if (!inside || prefsKey() !== modeKey) {
+          return;
+        }
+        event.preventDefault();
+        event.stopPropagation();
+        prefsPane()
+          ?.querySelector<HTMLElement>(".agent-chat__composer-controls > button.pinkie-chip--mode")
+          ?.focus({ preventScroll: true });
+      } else if (inside && ["ArrowDown", "ArrowUp", "Home", "End"].includes(key)) {
+        event.preventDefault();
+        event.stopPropagation();
+        const rows = [...menu.querySelectorAll<HTMLButtonElement>("button:enabled")].filter(
+          (row) =>
+            !row.closest("[inert]") &&
+            visible(row) &&
+            win.getComputedStyle(row).visibility === "visible",
+        );
+        const index = rows.indexOf(doc.activeElement as HTMLButtonElement);
+        const step = key === "ArrowDown" ? (index + 1) % rows.length : Math.max(index, 0) - 1;
+        rows.at(key === "Home" ? 0 : key === "End" ? -1 : step)?.focus();
       }
     };
+    const pointerTimer = win.setTimeout(() => {
+      if (menu.isConnected) {
+        doc.addEventListener("pointerdown", close, true);
+      }
+    }, 0);
     doc.addEventListener("keydown", onKey, true);
     menu.querySelector<HTMLElement>('[aria-checked="true"]')?.focus?.({ preventScroll: true });
   };
@@ -447,6 +498,7 @@ export function createComposerChips(
           current: value,
           items: option.items,
           note: option.note,
+          modeKey: key,
           onPick: async (next) => {
             try {
               const fresh = await setSessionPref(key, { [option.field]: next });
@@ -592,6 +644,7 @@ export function createComposerChips(
       win.removeEventListener("focus", onFocus);
       win.removeEventListener("pinkie:sidebar-gateway-ready", onGatewayReady);
       win.clearTimeout(prefsRetry);
+      closeChoiceMenu?.();
     };
   };
 

@@ -102,9 +102,25 @@ it.each([320, 390, 820].flatMap((width) => [false, true].map((dark) => ({ width,
       row("plain"),
       row("project-session"),
     ];
-    const request = vi.fn(async (method: string) =>
-      method === "sessions.list" ? { sessions: active } : {},
-    );
+    const request = vi.fn(async (method: string) => {
+      if (method === "sessions.list") {
+        return { sessions: active };
+      }
+      if (method === "pinkie.session.search") {
+        return {
+          results: [
+            {
+              key: "agent:main:plain",
+              title: "匹配会话",
+              snippet: "会话 命中",
+              hitRanges: [[3, 5]],
+            },
+            { key: "agent:other:foreign", title: "其他模式" },
+          ],
+        };
+      }
+      return {};
+    });
     const remove = vi.fn(async () => true);
     sidebar.context = {
       basePath: "",
@@ -135,6 +151,33 @@ it.each([320, 390, 820].flatMap((width) => [false, true].map((dark) => ({ width,
     expect(heading.getBoundingClientRect().height).toBeLessThanOrEqual(32.5);
     heading.querySelectorAll<HTMLButtonElement>("button").forEach(expectHit);
     expect(sidebar.querySelector<HTMLElement>(".laolao-project__path")?.title).toBe(folder);
+
+    const searchTrigger = page.getByRole("button", { name: "搜索", exact: true });
+    await searchTrigger.click();
+    const input = page.getByRole("searchbox", { name: "搜索当前模式的会话和聊天内容" });
+    const archived = page.getByRole("checkbox", { name: "包含已归档会话" });
+    await expect.element(input).toHaveFocus();
+    await input.fill("命中");
+    const result = page.getByRole("option", { name: "打开会话：匹配会话" });
+    await expect.element(result).toBeVisible();
+    expect(request).toHaveBeenCalledWith("pinkie.session.search", {
+      agentId: "main",
+      mode: "chat",
+      query: "命中",
+      includeArchived: false,
+      limit: 30,
+    });
+    expectHit(input.element() as HTMLElement);
+    expectHit(result.element() as HTMLElement);
+    await userEvent.tab();
+    await expect.element(archived).toHaveFocus();
+    await userEvent.tab();
+    await expect.element(result).toHaveFocus();
+    await userEvent.tab();
+    await expect.element(input).toHaveFocus();
+    await userEvent.keyboard("{Escape}");
+    await expect.poll(() => document.querySelector(".pinkie-session-search-dialog")).toBeNull();
+    await expect.element(searchTrigger).toHaveFocus();
 
     const trigger = page.getByRole("button", { name: "一键清理会话记录", exact: true });
     await trigger.click();

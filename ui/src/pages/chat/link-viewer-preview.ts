@@ -88,6 +88,7 @@ export function createLinkPreview(options: LinkPreviewOptions = {}): LinkPreview
     removeFocusListeners = null;
     if (viewer) {
       viewer.classList.remove("is-open");
+      viewer.inert = true;
       // Let the fade-out finish before removing.
       setTimer(() => viewer.remove(), CLOSE_DELAY_MS);
     }
@@ -129,7 +130,7 @@ export function createLinkPreview(options: LinkPreviewOptions = {}): LinkPreview
     const active = doc.activeElement;
     const previousOpener = ownedViewer?.contains(active)
       ? opener
-      : active?.closest<HTMLElement>("a[href], button") ?? null;
+      : (active?.closest<HTMLElement>("a[href], button") ?? null);
     dismiss(false);
     opener = trigger ?? previousOpener;
     focusWasTaken = false;
@@ -250,13 +251,21 @@ export function createLinkPreview(options: LinkPreviewOptions = {}): LinkPreview
     };
     const onKeyDown = (event: KeyboardEvent): void => {
       if (
-        event.key === "Escape" && !event.isComposing && !event.defaultPrevented &&
-        ownedViewer === viewer && viewer.contains(doc.activeElement)
+        event.key !== "Escape" ||
+        event.isComposing ||
+        event.defaultPrevented ||
+        ownedViewer !== viewer
       ) {
+        return;
+      }
+      const target = event.target;
+      if (target instanceof Node && viewer.contains(target)) {
         event.preventDefault();
         event.stopImmediatePropagation();
-        close();
       }
+      // Legacy closes on outside Escape too, while letting the underlying
+      // control handle the key and retaining its focus.
+      close();
     };
     // Window capture runs before chat-pane's document capture. Events from a
     // focused cross-origin frame never reach this listener; leave that boundary alone.

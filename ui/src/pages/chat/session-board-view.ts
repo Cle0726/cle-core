@@ -238,7 +238,7 @@ export function renderSessionBoardRow(
 export interface SessionBoardListOptions extends Omit<SessionBoardRowContext, "offline" | "child"> {
   /** Metre only: show every row instead of the first {@link SESSION_BOARD_MAX_ROWS}. */
   unfolded?: boolean;
-  /** Pinkie panel only: the "还有 N 个在跑" button already expanded the list. */
+  /** Pinkie panel: show every row until the fold control is toggled again. */
   expandedPanel?: boolean;
 }
 
@@ -251,7 +251,7 @@ export function renderSessionBoardList(
   const v =
     view ?? ({ rows: [], more: 0, recent: [], offline: false, running: 0 } as SessionBoardView);
   const allRows = v.rows ?? [];
-  const showAll = (unfolded && skin === "metre") || Boolean(options.expandedPanel);
+  const showAll = skin === "metre" ? unfolded : Boolean(options.expandedPanel);
   const rows = showAll ? allRows : allRows.slice(0, SESSION_BOARD_MAX_ROWS);
   const more = (v.more || 0) + Math.max(0, allRows.length - SESSION_BOARD_MAX_ROWS);
   const recent = (v.recent ?? []).slice(0, MAX_RECENT);
@@ -273,14 +273,14 @@ export function renderSessionBoardList(
     detailOpen: options.detailOpen,
     costs: options.costs,
   };
-  const foldLabel = skin === "metre" && unfolded ? "收起" : `还有 ${more} 个在跑`;
+  const foldLabel = showAll ? "收起" : `还有 ${more} 个在跑`;
   const fold =
-    (more && !(showAll && skin !== "metre")) || (unfolded && rows.length > SESSION_BOARD_MAX_ROWS)
+    more || (showAll && rows.length > SESSION_BOARD_MAX_ROWS)
       ? html`<li class="pk-sb-fold">
           <button
             type="button"
             data-sb-fold
-            aria-expanded=${skin === "metre" ? String(unfolded) : nothing}
+            aria-expanded=${String(showAll)}
             aria-label=${skin === "metre"
               ? `${foldLabel}，${unfolded ? `显示前 ${SESSION_BOARD_MAX_ROWS} 个会话` : "展开全部会话"}`
               : nothing}

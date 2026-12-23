@@ -148,6 +148,32 @@ describe("startSideLayoutWatcher", () => {
     expect(disconnect).toHaveBeenCalledTimes(1);
   });
 
+  it("cleans a delayed stray in a newly mounted night sidebar within 1500ms", async () => {
+    vi.useFakeTimers();
+    document.documentElement.dataset.pinkieNight = "";
+    const watcher = startSideLayoutWatcher(window);
+    try {
+      await vi.advanceTimersByTimeAsync(100);
+      renderNav(moreSection() + '<button class="laolao-classic-more stray"></button>');
+      await vi.advanceTimersByTimeAsync(1500);
+      expect(document.querySelector(".stray")).toBeNull();
+      expect(
+        document.querySelector(".nav-section__label")?.classList.contains("laolao-classic-more"),
+      ).toBe(true);
+      renderNav(moreSection() + '<button class="laolao-classic-more stray"></button>');
+      await vi.advanceTimersByTimeAsync(1500);
+      expect(document.querySelector(".stray")).toBeNull();
+      watcher.dispose();
+      renderNav(moreSection() + '<button class="laolao-classic-more stray"></button>');
+      await vi.advanceTimersByTimeAsync(1500);
+      expect(document.querySelector(".stray")).not.toBeNull();
+    } finally {
+      watcher.dispose();
+      delete document.documentElement.dataset.pinkieNight;
+      vi.useRealTimers();
+    }
+  });
+
   it("syncs immediately and disposes cleanly without a Pinkie host", () => {
     renderNav(moreSection());
     const handle = startSideLayoutWatcher(window);

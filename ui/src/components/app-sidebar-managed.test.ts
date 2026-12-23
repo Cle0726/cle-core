@@ -47,6 +47,20 @@ async function mount() {
     if (method === "sessions.list") {
       return { sessions: params.archived ? archived : active };
     }
+    if (method === "pinkie.session.search") {
+      return {
+        results: [
+          {
+            key: key("plain"),
+            title: "Matching title",
+            snippet: "前文 命中 后文",
+            hitRanges: [[3, 5]],
+            updatedAt: Date.now(),
+          },
+          { key: "agent:other:foreign", title: "Wrong scope" },
+        ],
+      };
+    }
     return {};
   });
   const remove = vi.fn(async () => true);
@@ -140,21 +154,103 @@ describe("K6 managed sidebar production component", () => {
     ).not.toBeNull();
   });
 
-  it("filters the current mode list by an inline search and clears it on Escape", async () => {
-    const { sidebar } = await mount();
-    button(sidebar, "搜索").click();
+  it("searches conversation content in the current mode, guards IME and restores Escape focus", async () => {
+    const { sidebar, request } = await mount();
+    const opener = button(sidebar, "搜索");
+    opener.focus();
+    opener.click();
     await settle(sidebar);
-    const input = sidebar.querySelector<HTMLInputElement>("[data-k6-session-search]")!;
-    expect(input).not.toBeNull();
-    input.value = "plain";
-    input.dispatchEvent(new Event("input", { bubbles: true }));
-    await settle(sidebar);
-    expect(sidebar.querySelector('[data-session-key="agent:main:plain"]')).not.toBeNull();
-    expect(sidebar.querySelector('[data-session-key="agent:main:current"]')).toBeNull();
+    const dialog = document.querySelector<HTMLElement>(".pinkie-session-search-dialog")!;
+    expect(dialog).not.toBeNull();
+    const input = dialog.querySelector<HTMLInputElement>(".pinkie-session-search-input")!;
+    const archived = dialog.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+    expect(document.activeElement).toBe(input);
+    input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+    input.value = "命中";
+    input.dispatchEvent(new InputEvent("input", { bubbles: true, isComposing: true }));
+    input.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true, isComposing: true }),
+    );
+    input.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", bubbles: true, keyCode: 229 }),
+    );
+    expect(dialog.isConnected).toBe(true);
+    await new Promise((resolve) => {
+      setTimeout(resolve, 220);
+    });
+    expect(
+      request.mock.calls.filter(([method]) => method === "pinkie.session.search"),
+    ).toHaveLength(0);
+    input.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+    await vi.waitFor(() => expect(dialog.querySelectorAll('[role="option"]')).toHaveLength(1));
+    expect(request).toHaveBeenCalledWith("pinkie.session.search", {
+      agentId: "main",
+      mode: "chat",
+      query: "命中",
+      includeArchived: false,
+      limit: 30,
+    });
+    expect(dialog.querySelector("mark")?.textContent).toBe("命中");
+    expect(dialog.textContent).not.toContain("Wrong scope");
+    expect(sidebar.querySelector('[data-session-key="agent:main:current"]')).not.toBeNull();
+    archived.click();
+    await vi.waitFor(() =>
+      expect(request).toHaveBeenLastCalledWith("pinkie.session.search", {
+        agentId: "main",
+        mode: "chat",
+        query: "命中",
+        includeArchived: true,
+        limit: 30,
+      }),
+    );
+    input.focus();
     input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     await settle(sidebar);
-    expect(sidebar.querySelector("[data-k6-session-search]")).toBeNull();
-    expect(sidebar.querySelector('[data-session-key="agent:main:current"]')).not.toBeNull();
+    expect(dialog.isConnected).toBe(false);
+    expect(document.activeElement).toBe(button(sidebar, "搜索"));
+  });
+
+  it("opens a disconnected search with an explicit error and restores focus without making an RPC", async () => {
+    const { sidebar, request } = await mount();
+    sidebar.gatewayClient = null;
+    sidebar.connected = false;
+    sidebar.requestUpdate();
+    await settle(sidebar);
+    request.mockClear();
+    const opener = button(sidebar, "搜索");
+    opener.focus();
+    opener.click();
+    await settle(sidebar);
+    const dialog = document.querySelector<HTMLElement>(".pinkie-session-search-dialog")!;
+    expect(dialog).not.toBeNull();
+    const input = dialog.querySelector<HTMLInputElement>(".pinkie-session-search-input")!;
+    expect(document.activeElement).toBe(input);
+    input.value = "离线搜索";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    await vi.waitFor(() =>
+      expect(dialog.querySelector('[role="status"]')?.textContent).toBe("网关未连接"),
+    );
+    expect(request).not.toHaveBeenCalled();
+    expect(dialog.querySelector('[role="option"]')).toBeNull();
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await settle(sidebar);
+    expect(dialog.isConnected).toBe(false);
+    expect(document.activeElement).toBe(button(sidebar, "搜索"));
+  });
+
+  it("does not duplicate an already open legacy search popover", async () => {
+    const { sidebar, request } = await mount();
+    const existing = document.createElement("div");
+    existing.className = "pinkie-session-search-mask";
+    existing.innerHTML = '<input class="pinkie-session-search-input" value="existing query">';
+    document.body.append(existing);
+    button(sidebar, "搜索").click();
+    await settle(sidebar);
+    expect(document.querySelectorAll(".pinkie-session-search-mask")).toHaveLength(1);
+    expect(document.activeElement).toBe(existing.querySelector("input"));
+    expect(
+      request.mock.calls.filter(([method]) => method === "pinkie.session.search"),
+    ).toHaveLength(0);
   });
 
   it("requires explicit confirmation and preserves pinned, current, running and default sessions", async () => {

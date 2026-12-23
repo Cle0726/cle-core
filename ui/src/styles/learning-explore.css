@@ -74,7 +74,9 @@ html:is([data-pinkie-night], [data-theme-mode="dark"]) .pinkie-learning-inline {
   border-color: color-mix(in srgb, var(--il-accent) 55%, transparent);
   background: color-mix(in srgb, var(--il-accent) 9%, var(--il-surface));
 }
-.pil-hint {
+.pil-hint,
+.pinkie-il-body .pil-hint,
+html[data-laolao-mode="learning"] .chat-group .chat-text .pinkie-il-body .pil-hint {
   margin: 0;
   padding: 2px 2px;
   color: var(--il-muted);
@@ -633,7 +635,9 @@ html:is([data-pinkie-night], [data-theme-mode="dark"]) .pinkie-learning-inline {
   border-radius: 11px;
   background: var(--il-soft);
 }
-.pil-detail p {
+.pil-detail p,
+.pinkie-il-body .pil-detail p,
+html[data-laolao-mode="learning"] .chat-group .chat-text .pinkie-il-body .pil-detail p {
   margin: 0;
 }
 .pil-keypoint {

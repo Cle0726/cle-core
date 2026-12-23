@@ -152,6 +152,7 @@ export class SessionBoardController {
     // engine's own listeners on the private event target.
     this.board.stop();
     this.panelOpen = false;
+    this.expandedPanel = false;
     this.panelNode?.remove();
     this.panelNode = null;
     this.metreNode = null;
@@ -358,14 +359,17 @@ export class SessionBoardController {
         @click=${(event: MouseEvent) => this.onListClick(event, true)}
         @keydown=${(event: KeyboardEvent) => this.onListKeydown(event, true)}
       >
-        ${renderSessionBoardList(this.view, {
-          skin: "pinkie",
-          now: this.now(),
-          cross: this.doc.documentElement.getAttribute("data-laolao-mode") || "",
-          detailOpen: this.detailOpen,
-          costs: this.costs,
-          expandedPanel: this.expandedPanel,
-        })}
+        ${renderSessionBoardList(
+          this.expandedPanel ? this.board.view({ allRows: true }) : this.view,
+          {
+            skin: "pinkie",
+            now: this.now(),
+            cross: this.doc.documentElement.getAttribute("data-laolao-mode") || "",
+            detailOpen: this.detailOpen,
+            costs: this.costs,
+            expandedPanel: this.expandedPanel,
+          },
+        )}
       </div>
     </section>`;
   }
@@ -548,7 +552,11 @@ export class SessionBoardController {
         this.unfolded = !this.unfolded;
         this.paintMetre(true);
       } else {
-        this.expandedPanel = true;
+        this.expandedPanel = !this.expandedPanel;
+        this.paintPanel();
+        this.panelNode
+          ?.querySelector<HTMLElement>("[data-sb-fold]")
+          ?.focus({ preventScroll: true });
         this.options.requestUpdate();
       }
       return;

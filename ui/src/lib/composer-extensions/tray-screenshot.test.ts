@@ -243,6 +243,128 @@ describe("tray 「截图」 tile", () => {
       expect(notice).not.toHaveBeenCalled();
     });
 
+    function sessionComposer() {
+      const photo = mountComposer();
+      const pane = Object.assign(document.createElement("openclaw-chat-pane"), {
+        state: { sessionKey: "agent:main:a" },
+      });
+      pane.append(document.querySelector(".agent-chat__composer-shell")!);
+      document.body.append(pane);
+      const changed = vi.fn();
+      photo.addEventListener("change", changed);
+      captureFiles(photo);
+      const select = (sessionKey: string) => {
+        pane.state.sessionKey = sessionKey;
+      };
+      const capture = () => {
+        trayButton().click();
+        shotRow()!.querySelector<HTMLButtonElement>(".pinkie-tray__item")!.click();
+      };
+      return { pane, changed, select, capture };
+    }
+
+    it("drops a capture from A when the same composer now represents B", async () => {
+      const { stream, track } = fakeStream();
+      let resolve!: (stream: unknown) => void;
+      stubDisplayMedia(
+        () =>
+          new Promise((done) => {
+            resolve = done;
+          }),
+      );
+      stubFrame(640);
+      const { select, changed, capture } = sessionComposer();
+      startTray();
+      capture();
+      select("agent:main:b");
+      resolve(stream);
+      await vi.waitFor(() => expect(track.stop).toHaveBeenCalledTimes(1));
+      await flush();
+      expect(changed).not.toHaveBeenCalled();
+      expect(notice).not.toHaveBeenCalled();
+    });
+
+    it("checks ownership again after the PNG callback, not just the screen picker", async () => {
+      const { stream, track } = fakeStream();
+      stubDisplayMedia(() => Promise.resolve(stream));
+      stubFrame(640);
+      let png!: BlobCallback;
+      vi.spyOn(HTMLCanvasElement.prototype, "toBlob").mockImplementation((callback) => {
+        png = callback;
+      });
+      const { select, changed, capture } = sessionComposer();
+      startTray();
+      capture();
+      await vi.waitFor(() => expect(png).toBeTypeOf("function"));
+      select("agent:main:b");
+      png(new Blob(["png"], { type: "image/png" }));
+      await vi.waitFor(() => expect(track.stop).toHaveBeenCalledTimes(1));
+      await flush();
+      expect(changed).not.toHaveBeenCalled();
+      expect(notice).not.toHaveBeenCalled();
+    });
+
+    it("allows a capture returning to its original A and concurrent B captures stay isolated", async () => {
+      const first = fakeStream();
+      const second = fakeStream();
+      const pending: Array<(stream: unknown) => void> = [];
+      stubDisplayMedia(
+        () =>
+          new Promise((done) => {
+            pending.push(done);
+          }),
+      );
+      stubFrame(640);
+      const { select, changed, capture } = sessionComposer();
+      startTray();
+      capture();
+      select("agent:main:b");
+      capture();
+      select("agent:main:a");
+      pending[1](second.stream);
+      await vi.waitFor(() => expect(second.track.stop).toHaveBeenCalledTimes(1));
+      await flush();
+      expect(changed).not.toHaveBeenCalled();
+      pending[0](first.stream);
+      await vi.waitFor(() => expect(changed).toHaveBeenCalledTimes(1));
+      expect(first.track.stop).toHaveBeenCalledTimes(1);
+      expect(notice).not.toHaveBeenCalled();
+    });
+
+    it("ignores a late capture from a disposed tray even when the composer stays connected", async () => {
+      const { stream, track } = fakeStream();
+      let resolve!: (stream: unknown) => void;
+      stubDisplayMedia(
+        () =>
+          new Promise((done) => {
+            resolve = done;
+          }),
+      );
+      stubFrame(640);
+      const { changed, capture } = sessionComposer();
+      const tray = startTray();
+      capture();
+      tray.dispose();
+      resolve(stream);
+      await vi.waitFor(() => expect(track.stop).toHaveBeenCalledTimes(1));
+      await flush();
+      expect(changed).not.toHaveBeenCalled();
+      expect(notice).not.toHaveBeenCalled();
+    });
+
+    it("records the initiating session at selection, not on opening the toolbar", async () => {
+      const { stream, track } = fakeStream();
+      stubDisplayMedia(() => Promise.resolve(stream));
+      stubFrame(640);
+      const { select, changed } = sessionComposer();
+      startTray();
+      trayButton().click();
+      select("agent:main:b");
+      shotRow()!.querySelector<HTMLButtonElement>(".pinkie-tray__item")!.click();
+      await vi.waitFor(() => expect(changed).toHaveBeenCalledTimes(1));
+      expect(track.stop).toHaveBeenCalledTimes(1);
+    });
+
     it("treats a stream with no picture as not captured and still stops the share", async () => {
       const { stream, track } = fakeStream();
       stubDisplayMedia(() => Promise.resolve(stream));

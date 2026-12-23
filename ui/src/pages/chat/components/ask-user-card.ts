@@ -18,6 +18,10 @@ export type AskUserCardHandlers = {
   onLater: () => void;
 };
 
+// A propagated Escape outside every pane should dismiss only one live card,
+// even if listener registration order differs from document order.
+const handledOutsideEscapeEvents = new WeakSet<KeyboardEvent>();
+
 export class AskUserCard extends LitElement {
   @property({ attribute: false }) view: AskUserCardView | null = null;
   @property({ attribute: false }) handlers: AskUserCardHandlers | null = null;
@@ -25,6 +29,7 @@ export class AskUserCard extends LitElement {
   @state() private other = "";
 
   private positionTimer: ReturnType<typeof setInterval> | null = null;
+  private dismissedView: AskUserCardView | null = null;
   private readonly reposition = (): void => {
     const card = this.querySelector<HTMLElement>(".laolao-ask");
     if (!card) {
@@ -32,6 +37,77 @@ export class AskUserCard extends LitElement {
     }
     const anchor = findAskCardAnchor(this);
     placeAskCard(card, anchor?.getBoundingClientRect() ?? null, readAskCardViewport());
+  };
+
+  private dismiss(restoreFocus: boolean): void {
+    const card = this.querySelector<HTMLElement>(".laolao-ask");
+    if (!card || !this.view || !this.handlers || card.inert) {
+      return;
+    }
+    const pane = this.closest("openclaw-chat-pane") as
+      | (HTMLElement & { state?: { sessionKey?: string } })
+      | null;
+    const ownsFocus =
+      restoreFocus &&
+      pane?.state?.sessionKey === this.view.sessionKey &&
+      card.contains(this.ownerDocument.activeElement);
+    const composer = ownsFocus
+      ? (pane.querySelector<HTMLTextAreaElement>(".agent-chat__composer-combobox textarea") ??
+        pane.querySelector<HTMLTextAreaElement>(".agent-chat__input textarea"))
+      : null;
+    this.dismissedView = this.view;
+    card.inert = true;
+    this.handlers.onLater();
+    if (composer?.getClientRects().length && !composer.disabled) {
+      composer.focus({ preventScroll: true });
+    }
+  }
+
+  private readonly handleKeyDown = (event: KeyboardEvent): void => {
+    const card = this.querySelector<HTMLElement>(".laolao-ask");
+    if (
+      !card ||
+      !this.view ||
+      card.inert ||
+      event.key !== "Escape" ||
+      event.defaultPrevented ||
+      event.isComposing ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.altKey
+    ) {
+      return;
+    }
+    const target = event.target instanceof Element ? event.target : null;
+    const owned = target !== null && card.contains(target);
+    if (!owned) {
+      if (target?.closest(".laolao-ask, textarea, input, [contenteditable='true']")) {
+        return;
+      }
+      // Every split pane can own a card. Route an outside Escape to the
+      // target's pane first, not whichever window listener registered first.
+      const targetPane = target?.closest("openclaw-chat-pane");
+      if (targetPane) {
+        if (this.closest("openclaw-chat-pane") !== targetPane) {
+          return;
+        }
+      } else {
+        // Outside all panes, dismiss at most the last live native card.
+        const liveCards = this.ownerDocument.querySelectorAll(
+          "laolao-ask-card .laolao-ask:not([inert])",
+        );
+        if (handledOutsideEscapeEvents.has(event) || liveCards[liveCards.length - 1] !== card) {
+          return;
+        }
+        handledOutsideEscapeEvents.add(event);
+      }
+    }
+    if (owned) {
+      event.preventDefault();
+      // Window capture precedes the chat pane's document-level Escape handler.
+      event.stopPropagation();
+    }
+    this.dismiss(owned);
   };
 
   override createRenderRoot() {
@@ -43,6 +119,7 @@ export class AskUserCard extends LitElement {
     // Same triggers as the legacy injection: viewport changes, any scroll, and a
     // slow poll for composer layout changes no event reports.
     window.addEventListener("resize", this.reposition, { passive: true });
+    window.addEventListener("keydown", this.handleKeyDown, true);
     window.visualViewport?.addEventListener("resize", this.reposition, { passive: true });
     window.visualViewport?.addEventListener("scroll", this.reposition, { passive: true });
     document.addEventListener("scroll", this.reposition, { capture: true, passive: true });
@@ -50,6 +127,7 @@ export class AskUserCard extends LitElement {
 
   override disconnectedCallback(): void {
     window.removeEventListener("resize", this.reposition);
+    window.removeEventListener("keydown", this.handleKeyDown, true);
     window.visualViewport?.removeEventListener("resize", this.reposition);
     window.visualViewport?.removeEventListener("scroll", this.reposition);
     document.removeEventListener("scroll", this.reposition, { capture: true });
@@ -61,6 +139,16 @@ export class AskUserCard extends LitElement {
     if (!this.view) {
       this.stopPositionTimer();
       return;
+    }
+    // Lit can reuse the same section if dismiss and a fresh show happen
+    // before the next render. Only a genuinely new view may clear its inert
+    // flag; never revive the dismissed view on an unrelated update.
+    if (this.dismissedView && this.dismissedView !== this.view) {
+      const card = this.querySelector<HTMLElement>(".laolao-ask");
+      if (card) {
+        card.inert = false;
+      }
+      this.dismissedView = null;
     }
     this.reposition();
     this.positionTimer ??= setInterval(this.reposition, 400);
@@ -112,7 +200,7 @@ export class AskUserCard extends LitElement {
                 <span class="laolao-ask__who">${who}</span>
               `}
           ${record.header ? html`<span class="laolao-ask__chip">${record.header}</span>` : nothing}
-          <button class="laolao-ask__later" type="button" @click=${() => handlers?.onLater()}>
+          <button class="laolao-ask__later" type="button" @click=${() => this.dismiss(true)}>
             稍后再说
           </button>
         </header>

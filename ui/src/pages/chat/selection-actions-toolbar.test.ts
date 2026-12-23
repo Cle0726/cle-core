@@ -227,6 +227,30 @@ describe("toolbar", () => {
     expect(host.hidden).toBe(false);
   });
 
+  it("reopens after Escape, collapse, and a fresh identical range without a pointer event", () => {
+    const { toolbar: ready } = install();
+    ready.bridge.register("ask", action(2, "问碧琪"));
+    select("#reply");
+    const host = ready.host()!;
+    expect(host.hidden).toBe(false);
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    expect(host.hidden).toBe(true);
+
+    // Keeping the old range (including a layout change) must not reopen it.
+    ready.schedule();
+    flush();
+    expect(host.hidden).toBe(true);
+    expect(document.getSelection()?.toString()).toBe("hello");
+
+    select("#reply", 0);
+    expect(document.getSelection()?.isCollapsed).toBe(true);
+    expect(host.hidden).toBe(true);
+
+    select("#reply");
+    expect(document.getSelection()?.toString()).toBe("hello");
+    expect(host.hidden).toBe(false);
+  });
+
   it("dispose removes the toolbar and stops listening", () => {
     const { toolbar: ready } = install();
     ready.bridge.register("ask", action(2, "问碧琪"));

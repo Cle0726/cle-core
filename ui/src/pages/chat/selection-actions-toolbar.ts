@@ -292,6 +292,11 @@ export function installSelectionToolbar(
 
   on(doc, "selectionchange", () => {
     const selected = candidate();
+    // A collapsed native selection ends the previous dismissal, even when
+    // the next keyboard selection has exactly the same endpoints.
+    if (dismissed && doc.getSelection()?.isCollapsed) {
+      dismissed = false;
+    }
     if (dismissed && selected && last && !sameRange(selected, last)) {
       dismissed = false;
     }

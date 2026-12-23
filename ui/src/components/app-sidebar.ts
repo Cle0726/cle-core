@@ -92,6 +92,11 @@ import {
 } from "../lib/sidebar-state/managed-sessions.ts";
 import { createSidebarProjectController } from "../lib/sidebar-state/projects.ts";
 import {
+  openSessionSearch,
+  scrollToSessionSearchHit,
+  type SessionSearch,
+} from "../lib/sidebar-state/session-search.ts";
+import {
   emptySidebarState,
   migrateLegacySidebarState,
   projectOfSession,
@@ -294,7 +299,8 @@ class AppSidebar extends LitElement {
   @litState() private cleanupConfirm = false;
   @litState() private managedLimit = 30;
   @litState() private managedSearch = false;
-  @litState() private managedQuery = "";
+  private sessionSearch: SessionSearch | null = null;
+  private stopSearchHit: (() => void) | null = null;
   private managedCreations = new Map<string, Promise<string | null>>();
   private managedEpoch = 0;
   private managedScopeEpoch = 0;
@@ -459,6 +465,9 @@ class AppSidebar extends LitElement {
 
   override disconnectedCallback() {
     this.closeMemoryDrawer();
+    this.closeManagedSearch();
+    this.stopSearchHit?.();
+    this.stopSearchHit = null;
     this.managedEpoch++;
     this.managedScopeEpoch++;
     this.managedCreations.clear();
@@ -583,8 +592,9 @@ class AppSidebar extends LitElement {
         }
         this.managedArchived = false;
         this.managedLimit = 30;
-        this.managedQuery = "";
-        this.managedSearch = false;
+        this.closeManagedSearch();
+        this.stopSearchHit?.();
+        this.stopSearchHit = null;
         this.cleanupConfirm = false;
       }
       void this.reloadManagedSessions();
@@ -773,6 +783,8 @@ class AppSidebar extends LitElement {
   }
 
   private readonly selectSession = (sessionKey: string) => {
+    this.stopSearchHit?.();
+    this.stopSearchHit = null;
     if (this.memoryDrawer && this.memoryDrawer.sessionKey !== sessionKey) {
       this.closeMemoryDrawer();
     }
@@ -1824,6 +1836,9 @@ class AppSidebar extends LitElement {
   }
 
   private readonly onManagedModeChange = () => {
+    this.closeManagedSearch();
+    this.stopSearchHit?.();
+    this.stopSearchHit = null;
     this.managedEpoch++;
     this.managedScopeEpoch++;
     this.projectController?.dispose();
@@ -1847,7 +1862,6 @@ class AppSidebar extends LitElement {
         : name
           ? "proj:" + name
           : "__recent";
-    this.managedQuery = "";
     this.managedLimit = Math.max(this.managedLimit, this.managedRows?.length ?? 30);
     this.saveManagedState({
       ...state,
@@ -2381,6 +2395,58 @@ class AppSidebar extends LitElement {
     });
   }
 
+  private closeManagedSearch() {
+    this.sessionSearch?.close();
+    this.sessionSearch = null;
+    this.managedSearch = false;
+  }
+
+  private openManagedSearch() {
+    const mode = this.nativeManagedMode();
+    const client = this.gatewayClient;
+    if (!mode) {
+      return;
+    }
+    this.closeManagedSearch();
+    // A Product popover can outlive its sidebar owner during a handoff. The
+    // existing popup keeps its own RPC/listeners; never mount a second one.
+    const existing = document.querySelector<HTMLElement>(".pinkie-session-search-mask");
+    if (existing) {
+      existing.querySelector<HTMLElement>(".pinkie-session-search-input")?.focus();
+      return;
+    }
+    this.stopSearchHit?.();
+    this.stopSearchHit = null;
+    const current = () =>
+      this.isConnected && this.nativeManagedMode() === mode && this.gatewayClient === client;
+    this.managedSearch = true;
+    this.sessionSearch = openSessionSearch({
+      mode,
+      agentId: this.managedAgent(mode),
+      request: (params) =>
+        client
+          ? client.request("pinkie.session.search", params)
+          : Promise.reject(new Error("网关未连接")),
+      current,
+      opener: () => this.querySelector<HTMLElement>(".pinkie-sidebar-entry--search"),
+      onClose: () => {
+        this.sessionSearch = null;
+        this.managedSearch = false;
+      },
+      open: (hit) => {
+        this.selectSession(hit.key);
+        this.stopSearchHit = scrollToSessionSearchHit(
+          hit,
+          () =>
+            current() &&
+            (this.getRouteSessionKey() === hit.key ||
+              new URL(location.href).searchParams.get("session") === hit.key),
+          (message) => this.notifySidebar(message),
+        );
+      },
+    });
+  }
+
   private renderManagedSessions(fallback: SidebarRecentSession[]) {
     const mode = this.nativeManagedMode();
     if (!mode) {
@@ -2388,15 +2454,7 @@ class AppSidebar extends LitElement {
     }
     const state = this.readManagedState();
     const rows = this.managedRows ?? (this.managedArchived ? [] : fallback);
-    const query = this.managedQuery.trim().toLocaleLowerCase();
-    const matching = query
-      ? rows.filter(
-          (row) =>
-            row.label.toLocaleLowerCase().includes(query) ||
-            (projectOfSession(state, row.key) ?? "").toLocaleLowerCase().includes(query),
-        )
-      : rows;
-    const groups = managedSidebarGroups(matching, state, {
+    const groups = managedSidebarGroups(rows, state, {
       mode,
       archived: this.managedArchived,
       currentKey: this.getRouteSessionKey(),
@@ -2411,16 +2469,8 @@ class AppSidebar extends LitElement {
           type="button"
           class="laolao-managed-button pinkie-sidebar-entry pinkie-sidebar-entry--search"
           aria-expanded=${String(this.managedSearch)}
-          @click=${() => {
-            this.managedSearch = !this.managedSearch;
-            if (!this.managedSearch) {
-              this.managedQuery = "";
-            } else {
-              void this.updateComplete.then(() =>
-                this.querySelector<HTMLInputElement>("[data-k6-session-search]")?.focus(),
-              );
-            }
-          }}
+          @click=${() =>
+            this.managedSearch ? this.closeManagedSearch() : this.openManagedSearch()}
         >
           ${icons.search} 搜索
         </button>
@@ -2458,28 +2508,6 @@ class AppSidebar extends LitElement {
             </button>`
           : nothing}
       </div>
-      ${this.managedSearch
-        ? html`<input
-            type="search"
-            class="laolao-menu__input"
-            data-k6-session-search
-            aria-label="搜索当前模式的会话"
-            .value=${this.managedQuery}
-            @input=${(event: Event) => {
-              this.managedQuery = (event.target as HTMLInputElement).value;
-              this.managedLimit = 30;
-            }}
-            @keydown=${(event: KeyboardEvent) => {
-              if (event.key === "Escape") {
-                this.managedSearch = false;
-                this.managedQuery = "";
-                void this.updateComplete.then(() =>
-                  this.querySelector<HTMLElement>(".pinkie-sidebar-entry--search")?.focus(),
-                );
-              }
-            }}
-          />`
-        : nothing}
       ${this.managedError
         ? html`<p role="alert">
             ${this.managedError}

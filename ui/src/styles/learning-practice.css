@@ -14,8 +14,8 @@
   max-width: calc(100vw - 24px);
   /* Centred in the area below the top bar (--pinkie-practice-top is set on open). */
   inset-block-start: calc(var(--pinkie-practice-top, 0px) + 12px);
-  max-height: calc(100vh - var(--pinkie-practice-top, 0px) - 36px);
-  max-height: calc(100dvh - var(--pinkie-practice-top, 0px) - 36px);
+  max-height: calc(100vh - var(--pinkie-practice-top, 0px) - 48px);
+  max-height: calc(100dvh - var(--pinkie-practice-top, 0px) - 48px);
   margin: auto;
   padding: 12px;
   border: 1px solid var(--il-line);
