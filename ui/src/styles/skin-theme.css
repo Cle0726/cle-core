@@ -1,9 +1,11 @@
 /* K6-27: Native Pinkie Skin Theme (migrated from super-pinkie/ui/injections/laolao-theme.css).
- * Pure additive stylesheet (NOT imported into ui/src/styles.css yet; C7 visual baseline untouched).
+ * Installed through the ordered native boot stylesheet slot.
  * Clean specificity without override flags; preserves 6 modes and explicit [data-theme-mode] / [data-pinkie-night]. */
 
 /* 来啦～老弟：本地视觉覆盖层。OpenClaw 升级后若重置资源，重新放回本文件即可。 */
-html[data-theme] {
+/* Match the native :root[data-theme-mode="light"] token specificity in day mode. */
+html[data-theme],
+html[data-theme][data-theme-mode="light"] {
   color-scheme: light;
   --bg: rgba(255, 250, 248, 0.18);
   --bg-accent: rgba(255, 239, 244, 0.22);
@@ -50,11 +52,12 @@ html[data-theme] {
   --laolao-radius-md: 16px;
   --laolao-surface: rgba(255, 253, 253, 0.42);
   --laolao-surface-strong: rgba(255, 253, 253, 0.62);
-  --laolao-wallpaper-image: url("./laolao-wallpaper.png");
+  --laolao-wallpaper-image: url("/laolao-wallpaper.png");
 }
 
-html[data-laolao-mode="chat"] {
-  --laolao-wallpaper-image: url("./laolao-wallpaper.png");
+html[data-laolao-mode="chat"],
+html[data-laolao-mode="chat"][data-theme-mode="light"] {
+  --laolao-wallpaper-image: url("/laolao-wallpaper.png");
   --text: #713550;
   --text-strong: #441d31;
   --chat-text: #5a2940;
@@ -63,8 +66,9 @@ html[data-laolao-mode="chat"] {
   --accent: #e94f91;
 }
 
-html[data-laolao-mode="project"] {
-  --laolao-wallpaper-image: url("./laolao-wallpaper-project.png");
+html[data-laolao-mode="project"],
+html[data-laolao-mode="project"][data-theme-mode="light"] {
+  --laolao-wallpaper-image: url("/laolao-wallpaper-project.png");
   --text: #2d666b;
   --text-strong: #173f45;
   --chat-text: #23555a;
@@ -73,8 +77,9 @@ html[data-laolao-mode="project"] {
   --accent: #3f8f92;
 }
 
-html[data-laolao-mode="thinking"] {
-  --laolao-wallpaper-image: url("./laolao-wallpaper-thinking.png");
+html[data-laolao-mode="thinking"],
+html[data-laolao-mode="thinking"][data-theme-mode="light"] {
+  --laolao-wallpaper-image: url("/laolao-wallpaper-thinking.png");
   --text: #65427f;
   --text-strong: #3e2853;
   --chat-text: #53366b;
@@ -83,8 +88,9 @@ html[data-laolao-mode="thinking"] {
   --accent: #9164ad;
 }
 
-html[data-laolao-mode="learning"] {
-  --laolao-wallpaper-image: url("./laolao-wallpaper-learning.png");
+html[data-laolao-mode="learning"],
+html[data-laolao-mode="learning"][data-theme-mode="light"] {
+  --laolao-wallpaper-image: url("/laolao-wallpaper-learning.png");
   --text: #4f5688;
   --text-strong: #30365f;
   --chat-text: #424a78;
@@ -93,8 +99,9 @@ html[data-laolao-mode="learning"] {
   --accent: #7d76b5;
 }
 
-html[data-laolao-mode="unrestricted"] {
-  --laolao-wallpaper-image: url("./laolao-wallpaper-unrestricted.png");
+html[data-laolao-mode="unrestricted"],
+html[data-laolao-mode="unrestricted"][data-theme-mode="light"] {
+  --laolao-wallpaper-image: url("/laolao-wallpaper-unrestricted.png");
   --text: #7b304e;
   --text-strong: #4a1a2d;
   --chat-text: #65263f;
@@ -652,6 +659,7 @@ img.chat-avatar.assistant {
 }
 
 .sidebar-brand__identity,
+html[data-laolao-classic-shell="1"][data-laolao-classic-shell="1"] .sidebar-brand__identity,
 .topbar-brand {
   gap: 0;
 }
@@ -1202,8 +1210,8 @@ html[data-laolao-workspace-dock="1"] .shell.shell--chat {
     inset 0 1px 0 rgba(255, 255, 255, 0.84),
     inset 0 -1px 0 rgba(199, 139, 174, 0.1),
     0 3px 10px rgba(134, 75, 112, 0.06);
-  backdrop-filter: blur(8px) saturate(1.08);
-  -webkit-backdrop-filter: blur(8px) saturate(1.08);
+  backdrop-filter: var(--pinkie-control-backdrop-filter, blur(8px) saturate(1.08));
+  -webkit-backdrop-filter: var(--pinkie-control-backdrop-filter, blur(8px) saturate(1.08));
 }
 @media (hover: hover) and (pointer: fine) {
   :is(
@@ -5288,7 +5296,7 @@ html:is([data-laolao-watchdog-state], :has(.connection-banner))
   .chat-controls__reasoning-slider::before {
   border-color: rgba(231, 224, 236, 0.32);
   background-image:
-    url("./laolao-reasoning-off.svg?v=@hash"),
+    url("/laolao-reasoning-off.svg?v=@hash"),
     radial-gradient(ellipse at 20% 50%, rgba(238, 229, 246, 0.37), transparent 35%),
     linear-gradient(90deg, #57505e, #8f8495 54%, #5f566a);
   background-size:
@@ -5305,7 +5313,7 @@ html:is([data-laolao-watchdog-state], :has(.connection-banner))
   .chat-controls__reasoning-slider::before {
   border-color: rgba(255, 240, 250, 0.64);
   background-image:
-    url("./laolao-reasoning-minimal.svg?v=@hash"),
+    url("/laolao-reasoning-minimal.svg?v=@hash"),
     linear-gradient(104deg, transparent 24%, rgba(255, 255, 255, 0.63) 48%, transparent 68%),
     linear-gradient(92deg, #77607e, #b895b5 39%, #e1b9c8 69%, #987397);
   background-size:
@@ -5322,7 +5330,7 @@ html:is([data-laolao-watchdog-state], :has(.connection-banner))
   .chat-controls__reasoning-slider::before {
   border-color: rgba(251, 222, 244, 0.68);
   background-image:
-    url("./laolao-reasoning-low.svg?v=@hash"),
+    url("/laolao-reasoning-low.svg?v=@hash"),
     radial-gradient(ellipse at 42% 22%, rgba(255, 240, 250, 0.7), transparent 34%),
     linear-gradient(94deg, #805979, #d289b7 36%, #b691c8 62%, #805a9b);
   background-size:
@@ -5339,7 +5347,7 @@ html:is([data-laolao-watchdog-state], :has(.connection-banner))
   .chat-controls__reasoning-slider::before {
   border-color: rgba(255, 235, 209, 0.76);
   background-image:
-    url("./laolao-reasoning-medium.svg?v=@hash"),
+    url("/laolao-reasoning-medium.svg?v=@hash"),
     linear-gradient(
       108deg,
       transparent 8%,
@@ -5364,7 +5372,7 @@ html:is([data-laolao-watchdog-state], :has(.connection-banner))
   .chat-controls__reasoning-slider::before {
   border-color: rgba(204, 255, 236, 0.78);
   background-image:
-    url("./laolao-reasoning-high.svg?v=@hash"),
+    url("/laolao-reasoning-high.svg?v=@hash"),
     radial-gradient(ellipse at 33% 18%, rgba(255, 255, 255, 0.78), transparent 31%),
     linear-gradient(96deg, #235b69, #3f9a87 31%, #a3c6a4 57%, #6482ae 80%, #326b81);
   background-size:
@@ -5381,7 +5389,7 @@ html:is([data-laolao-watchdog-state], :has(.connection-banner))
   .chat-controls__reasoning-slider::before {
   border-color: rgba(236, 218, 255, 0.81);
   background-image:
-    url("./laolao-reasoning-xhigh.svg?v=@hash"),
+    url("/laolao-reasoning-xhigh.svg?v=@hash"),
     linear-gradient(108deg, transparent 22%, rgba(255, 255, 255, 0.72) 48%, transparent 64%),
     linear-gradient(94deg, #332c5b, #785aaf 28%, #a970a9 51%, #5f9d9c 77%, #483668);
   background-size:
@@ -5398,7 +5406,7 @@ html:is([data-laolao-watchdog-state], :has(.connection-banner))
   .chat-controls__reasoning-slider::before {
   border-color: rgba(237, 225, 255, 0.76);
   background-image:
-    url("./laolao-reasoning-adaptive.svg?v=@hash"),
+    url("/laolao-reasoning-adaptive.svg?v=@hash"),
     radial-gradient(ellipse at 25% 45%, rgba(255, 206, 224, 0.68), transparent 31%),
     radial-gradient(ellipse at 73% 60%, rgba(160, 247, 216, 0.6), transparent 30%),
     linear-gradient(94deg, #546080, #bd75a1 31%, #c2ac82 50%, #4ca990 74%, #635482);
@@ -5417,7 +5425,7 @@ html:is([data-laolao-watchdog-state], :has(.connection-banner))
   .chat-controls__reasoning-slider::before {
   border-color: rgba(255, 238, 197, 0.88);
   background-image:
-    url("./laolao-reasoning-max.svg?v=@hash"),
+    url("/laolao-reasoning-max.svg?v=@hash"),
     linear-gradient(
       108deg,
       transparent 12%,
@@ -5444,7 +5452,7 @@ html:is([data-laolao-watchdog-state], :has(.connection-banner))
   .chat-controls__reasoning-slider::before {
   border-color: rgba(255, 249, 231, 0.94);
   background-image:
-    url("./laolao-reasoning-ultra.svg?v=@hash"),
+    url("/laolao-reasoning-ultra.svg?v=@hash"),
     linear-gradient(
       108deg,
       transparent 10%,
@@ -5801,47 +5809,47 @@ html:is([data-laolao-watchdog-state], :has(.connection-banner))
    These transparent, asymmetric corner illustrations are background artwork,
    never the slider itself. The centre remains clear for the animated rail. */
 .chat-controls__model[data-pinkie-material="off"] {
-  --pinkie-reasoning-frame: url("./laolao-reasoning-frame-off.png?v=@hash");
+  --pinkie-reasoning-frame: url("/laolao-reasoning-frame-off.png?v=@hash");
   --pinkie-frame-edge: rgba(160, 130, 158, 0.32);
   --pinkie-frame-glow: rgba(177, 142, 181, 0.16);
 }
 .chat-controls__model[data-pinkie-material="minimal"] {
-  --pinkie-reasoning-frame: url("./laolao-reasoning-frame-minimal.png?v=@hash");
+  --pinkie-reasoning-frame: url("/laolao-reasoning-frame-minimal.png?v=@hash");
   --pinkie-frame-edge: rgba(127, 185, 218, 0.4);
   --pinkie-frame-glow: rgba(137, 204, 233, 0.22);
 }
 .chat-controls__model[data-pinkie-material="low"] {
-  --pinkie-reasoning-frame: url("./laolao-reasoning-frame-low.png?v=@hash");
+  --pinkie-reasoning-frame: url("/laolao-reasoning-frame-low.png?v=@hash");
   --pinkie-frame-edge: rgba(232, 157, 188, 0.38);
   --pinkie-frame-glow: rgba(242, 173, 194, 0.2);
 }
 .chat-controls__model[data-pinkie-material="medium"] {
-  --pinkie-reasoning-frame: url("./laolao-reasoning-frame-medium.png?v=@hash");
+  --pinkie-reasoning-frame: url("/laolao-reasoning-frame-medium.png?v=@hash");
   --pinkie-frame-edge: rgba(218, 143, 179, 0.4);
   --pinkie-frame-glow: rgba(237, 167, 197, 0.22);
 }
 .chat-controls__model[data-pinkie-material="high"] {
-  --pinkie-reasoning-frame: url("./laolao-reasoning-frame-high.png?v=@hash");
+  --pinkie-reasoning-frame: url("/laolao-reasoning-frame-high.png?v=@hash");
   --pinkie-frame-edge: rgba(147, 190, 221, 0.44);
   --pinkie-frame-glow: rgba(162, 202, 229, 0.24);
 }
 .chat-controls__model[data-pinkie-material="xhigh"] {
-  --pinkie-reasoning-frame: url("./laolao-reasoning-frame-xhigh.png?v=@hash");
+  --pinkie-reasoning-frame: url("/laolao-reasoning-frame-xhigh.png?v=@hash");
   --pinkie-frame-edge: rgba(180, 148, 205, 0.44);
   --pinkie-frame-glow: rgba(198, 159, 218, 0.26);
 }
 .chat-controls__model[data-pinkie-material="adaptive"] {
-  --pinkie-reasoning-frame: url("./laolao-reasoning-frame-adaptive.png?v=@hash");
+  --pinkie-reasoning-frame: url("/laolao-reasoning-frame-adaptive.png?v=@hash");
   --pinkie-frame-edge: rgba(130, 191, 213, 0.44);
   --pinkie-frame-glow: rgba(155, 213, 227, 0.25);
 }
 .chat-controls__model[data-pinkie-material="max"] {
-  --pinkie-reasoning-frame: url("./laolao-reasoning-frame-max.png?v=@hash");
+  --pinkie-reasoning-frame: url("/laolao-reasoning-frame-max.png?v=@hash");
   --pinkie-frame-edge: rgba(234, 152, 173, 0.5);
   --pinkie-frame-glow: rgba(245, 175, 179, 0.29);
 }
 .chat-controls__model[data-pinkie-material="ultra"] {
-  --pinkie-reasoning-frame: url("./laolao-reasoning-frame-ultra.png?v=@hash");
+  --pinkie-reasoning-frame: url("/laolao-reasoning-frame-ultra.png?v=@hash");
   --pinkie-frame-edge: rgba(219, 166, 208, 0.52);
   --pinkie-frame-glow: rgba(236, 175, 223, 0.32);
 }
@@ -5907,7 +5915,7 @@ html:is([data-laolao-watchdog-state], :has(.connection-banner))
 .chat-controls__model[data-pinkie-material="off"][data-pinkie-level]
   .chat-controls__reasoning-slider::after {
   background-image:
-    url("./laolao-reasoning-party-off.svg?v=@hash"), linear-gradient(180deg, #fff9fb, #efdce8);
+    url("/laolao-reasoning-party-off.svg?v=@hash"), linear-gradient(180deg, #fff9fb, #efdce8);
   background-size:
     128px 20px,
     100% 100%;
@@ -5918,7 +5926,7 @@ html:is([data-laolao-watchdog-state], :has(.connection-banner))
   .chat-controls__reasoning-slider::before {
   border-color: rgba(216, 151, 187, 0.38);
   background-image:
-    url("./laolao-reasoning-party-off.svg?v=@hash"),
+    url("/laolao-reasoning-party-off.svg?v=@hash"),
     radial-gradient(ellipse at 24% 50%, rgba(255, 255, 255, 0.54), transparent 36%),
     linear-gradient(95deg, #d5a5bf, #f2d5e2 50%, #cda0bd);
   background-size:
@@ -5934,7 +5942,7 @@ html:is([data-laolao-watchdog-state], :has(.connection-banner))
   .chat-controls__reasoning-slider::before {
   border-color: rgba(225, 245, 255, 0.83);
   background-image:
-    url("./laolao-reasoning-party-minimal.svg?v=@hash"),
+    url("/laolao-reasoning-party-minimal.svg?v=@hash"),
     radial-gradient(ellipse at 24% 22%, rgba(255, 255, 255, 0.78), transparent 36%),
     linear-gradient(96deg, #d78fb5, #f2b6d3 38%, #a9d9ec 76%, #e4a4c8);
   background-size:
@@ -5950,7 +5958,7 @@ html:is([data-laolao-watchdog-state], :has(.connection-banner))
   .chat-controls__reasoning-slider::before {
   border-color: rgba(255, 240, 223, 0.86);
   background-image:
-    url("./laolao-reasoning-party-low.svg?v=@hash"),
+    url("/laolao-reasoning-party-low.svg?v=@hash"),
     linear-gradient(108deg, transparent 23%, rgba(255, 255, 255, 0.71) 39%, transparent 56%),
     linear-gradient(94deg, #cc7fa6, #f4b1cf 34%, #f4c894 63%, #d386ad);
   background-size:
@@ -5966,7 +5974,7 @@ html:is([data-laolao-watchdog-state], :has(.connection-banner))
   .chat-controls__reasoning-slider::before {
   border-color: rgba(255, 235, 224, 0.88);
   background-image:
-    url("./laolao-reasoning-party-medium.svg?v=@hash"),
+    url("/laolao-reasoning-party-medium.svg?v=@hash"),
     linear-gradient(110deg, transparent 26%, rgba(255, 247, 220, 0.65) 46%, transparent 64%),
     linear-gradient(95deg, #c873a4, #f0a8cb 34%, #fadca6 61%, #d883b2);
   background-size:
@@ -5982,7 +5990,7 @@ html:is([data-laolao-watchdog-state], :has(.connection-banner))
   .chat-controls__reasoning-slider::before {
   border-color: rgba(255, 248, 224, 0.91);
   background-image:
-    url("./laolao-reasoning-party-high.svg?v=@hash"),
+    url("/laolao-reasoning-party-high.svg?v=@hash"),
     radial-gradient(ellipse at 38% 18%, rgba(255, 255, 255, 0.77), transparent 35%),
     linear-gradient(96deg, #d77aaa, #f7a8ca 30%, #a8dbee 58%, #f6d898 78%, #e486ba);
   background-size:
@@ -5999,7 +6007,7 @@ html:is([data-laolao-watchdog-state], :has(.connection-banner))
   .chat-controls__reasoning-slider::before {
   border-color: rgba(248, 230, 255, 0.91);
   background-image:
-    url("./laolao-reasoning-party-xhigh.svg?v=@hash"),
+    url("/laolao-reasoning-party-xhigh.svg?v=@hash"),
     linear-gradient(90deg, transparent 33%, rgba(255, 255, 255, 0.67) 50%, transparent 67%),
     linear-gradient(94deg, #b965a3, #e995c5 32%, #f6bdce 53%, #a6d6ef 81%, #c576ab);
   background-size:
@@ -6015,7 +6023,7 @@ html:is([data-laolao-watchdog-state], :has(.connection-banner))
   .chat-controls__reasoning-slider::before {
   border-color: rgba(217, 246, 255, 0.91);
   background-image:
-    url("./laolao-reasoning-party-adaptive.svg?v=@hash"),
+    url("/laolao-reasoning-party-adaptive.svg?v=@hash"),
     radial-gradient(ellipse at 28% 55%, rgba(166, 223, 240, 0.66), transparent 31%),
     linear-gradient(95deg, #c879ae, #efacd0 31%, #afe0e7 59%, #f2d3a5 77%, #d48dbd);
   background-size:
@@ -6031,7 +6039,7 @@ html:is([data-laolao-watchdog-state], :has(.connection-banner))
   .chat-controls__reasoning-slider::before {
   border-color: rgba(255, 244, 207, 0.96);
   background-image:
-    url("./laolao-reasoning-party-max.svg?v=@hash"),
+    url("/laolao-reasoning-party-max.svg?v=@hash"),
     linear-gradient(106deg, transparent 21%, rgba(255, 255, 255, 0.93) 48%, transparent 67%),
     linear-gradient(95deg, #be5c9e, #f288ba 29%, #f7bd83 52%, #9fd9e8 75%, #e677ae);
   background-size:
@@ -6048,7 +6056,7 @@ html:is([data-laolao-watchdog-state], :has(.connection-banner))
   .chat-controls__reasoning-slider::before {
   border-color: rgba(255, 251, 228, 0.98);
   background-image:
-    url("./laolao-reasoning-party-ultra.svg?v=@hash"),
+    url("/laolao-reasoning-party-ultra.svg?v=@hash"),
     linear-gradient(
       109deg,
       transparent 13%,
@@ -6347,31 +6355,31 @@ html:is([data-laolao-watchdog-state], :has(.connection-banner))
   animation: pinkie-v10-frame-drift 12s ease-in-out infinite alternate;
 }
 .chat-controls__model .pinkie-model-frame[data-pinkie-frame="off"] .pinkie-model-frame__art {
-  background-image: url("./laolao-reasoning-frame-off.png?v=@hash");
+  background-image: url("/laolao-reasoning-frame-off.png?v=@hash");
 }
 .chat-controls__model .pinkie-model-frame[data-pinkie-frame="minimal"] .pinkie-model-frame__art {
-  background-image: url("./laolao-reasoning-frame-minimal.png?v=@hash");
+  background-image: url("/laolao-reasoning-frame-minimal.png?v=@hash");
 }
 .chat-controls__model .pinkie-model-frame[data-pinkie-frame="low"] .pinkie-model-frame__art {
-  background-image: url("./laolao-reasoning-frame-low.png?v=@hash");
+  background-image: url("/laolao-reasoning-frame-low.png?v=@hash");
 }
 .chat-controls__model .pinkie-model-frame[data-pinkie-frame="medium"] .pinkie-model-frame__art {
-  background-image: url("./laolao-reasoning-frame-medium.png?v=@hash");
+  background-image: url("/laolao-reasoning-frame-medium.png?v=@hash");
 }
 .chat-controls__model .pinkie-model-frame[data-pinkie-frame="high"] .pinkie-model-frame__art {
-  background-image: url("./laolao-reasoning-frame-high.png?v=@hash");
+  background-image: url("/laolao-reasoning-frame-high.png?v=@hash");
 }
 .chat-controls__model .pinkie-model-frame[data-pinkie-frame="xhigh"] .pinkie-model-frame__art {
-  background-image: url("./laolao-reasoning-frame-xhigh.png?v=@hash");
+  background-image: url("/laolao-reasoning-frame-xhigh.png?v=@hash");
 }
 .chat-controls__model .pinkie-model-frame[data-pinkie-frame="adaptive"] .pinkie-model-frame__art {
-  background-image: url("./laolao-reasoning-frame-adaptive.png?v=@hash");
+  background-image: url("/laolao-reasoning-frame-adaptive.png?v=@hash");
 }
 .chat-controls__model .pinkie-model-frame[data-pinkie-frame="max"] .pinkie-model-frame__art {
-  background-image: url("./laolao-reasoning-frame-max.png?v=@hash");
+  background-image: url("/laolao-reasoning-frame-max.png?v=@hash");
 }
 .chat-controls__model .pinkie-model-frame[data-pinkie-frame="ultra"] .pinkie-model-frame__art {
-  background-image: url("./laolao-reasoning-frame-ultra.png?v=@hash");
+  background-image: url("/laolao-reasoning-frame-ultra.png?v=@hash");
 }
 @keyframes pinkie-v10-frame-drift {
   from {
@@ -7643,9 +7651,10 @@ html:not([data-laolao-plain-composer])
   background: var(--accent);
   color: #fff;
   border: 0;
-  box-shadow:
+  --pinkie-composer-send-shadow:
     0 4px 12px color-mix(in srgb, var(--accent) 34%, transparent),
     inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  box-shadow: var(--pinkie-composer-send-shadow);
 }
 
 /* 第 2 行：输入盒外的轻量控件。左边的按钮按 order 自动排进前 8 列（以后多出的按钮也会排进来），
@@ -7667,6 +7676,28 @@ html:not([data-laolao-plain-composer])
   ):not(.agent-chat__composer-controls):not(.agent-chat__composer-meta) {
   grid-row: 2;
   position: relative;
+}
+/* The compact actions rule in skin-ui-subtraction owns these margins.
+   Keep the original generic gap only where that rule does not apply. */
+html:not([data-laolao-plain-composer])
+  .agent-chat__input
+  > *:not(.agent-chat__composer-input-row):not(.agent-chat__composer-footer):where(
+    :not(.agent-chat__composer-actions :is(button, .chat-settings-chip, .agent-chat__input-btn))
+  ),
+html:not([data-laolao-plain-composer])
+  .agent-chat__input
+  :is(
+    .agent-chat__composer-input-row,
+    .agent-chat__composer-actions,
+    .agent-chat__composer-footer,
+    .agent-chat__composer-controls,
+    .agent-chat__composer-meta
+  )
+  > *:not(.agent-chat__composer-combobox):not(.chat-send-btn):not(
+    .agent-chat__composer-actions
+  ):not(.agent-chat__composer-controls):not(.agent-chat__composer-meta):where(
+    :not(.agent-chat__composer-actions :is(button, .chat-settings-chip, .agent-chat__input-btn))
+  ) {
   margin: 0 1px;
 }
 /* 所有模式共用顺序，不受各功能脚本的插入时间影响：
