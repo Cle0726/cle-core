@@ -85,3 +85,76 @@ it("resumes after final feedback, retaining a failed settlement without answerin
     localStorage.removeItem(key);
   }
 });
+
+it("keeps native Enter and Space activation on focused drill choice buttons without grading", async () => {
+  const motion = { reduced: true, gsap: null };
+  const reward = createRewardController({ getMotion: () => motion });
+  const root = document.body.appendChild(document.createElement("div"));
+  const answers: unknown[] = [];
+  const request = vi.fn(async (method: string, params?: Record<string, unknown>) => {
+    if (method === "pinkie.learning.drill.answer") {
+      answers.push(params);
+      return { stars: 0, requeue: false };
+    }
+    return {};
+  });
+  const route = {
+    source: "notes",
+    scope: { ids: ["choice-one"] },
+    session: {
+      sessionId: "choice-key",
+      items: [
+        {
+          itemId: "choice-one",
+          cardRef: { book: "notes", noteId: "note-1" },
+          mode: "choice" as const,
+          strength: 1,
+          prompt: "三加四等于多少？",
+          options: ["六", "七", "八"],
+          answer: 1,
+          reveal: { question: "三加四等于多少？", answer: "七" },
+        },
+      ],
+    },
+  };
+  const view = mountDrillView(root, {
+    initialRoute: route,
+    request: request as unknown as Parameters<typeof mountDrillView>[1]["request"],
+    reward,
+    motion,
+  });
+  try {
+    await vi.waitFor(() => expect(root.querySelectorAll(".pk-choice")).toHaveLength(3));
+    const [first, second] = root.querySelectorAll<HTMLButtonElement>(".pk-choice");
+    first.click();
+    expect(first.getAttribute("aria-pressed")).toBe("true");
+
+    const dispatchKey = (target: HTMLElement, init: KeyboardEventInit) => {
+      const event = new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init });
+      Object.defineProperty(event, "target", { configurable: true, value: target });
+      view.keydown(event);
+      return event;
+    };
+
+    const enterOnChoice = dispatchKey(second, { key: "Enter", code: "Enter" });
+    expect(enterOnChoice.defaultPrevented).toBe(false);
+    expect(answers).toEqual([]);
+
+    const spaceOnChoice = dispatchKey(second, { key: " ", code: "Space" });
+    expect(spaceOnChoice.defaultPrevented).toBe(false);
+    expect(answers).toEqual([]);
+
+    // Pressing Enter outside choice buttons (e.g. on check button) still submits the answer.
+    second.click();
+    expect(second.getAttribute("aria-pressed")).toBe("true");
+    const checkBtn = root.querySelector<HTMLButtonElement>(".pk-drill-check")!;
+    const enterOnCheck = dispatchKey(checkBtn, { key: "Enter", code: "Enter" });
+    expect(enterOnCheck.defaultPrevented).toBe(true);
+    await vi.waitFor(() => expect(answers).toHaveLength(1));
+    expect(answers[0]).toMatchObject({ itemId: "choice-one", correct: true });
+  } finally {
+    view.unmount();
+    reward.dispose();
+    root.remove();
+  }
+});

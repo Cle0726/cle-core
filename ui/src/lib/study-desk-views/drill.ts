@@ -2006,7 +2006,10 @@ export function mountDrillView(root: HTMLElement, ctx: DrillContext): DrillHandl
       askLeave();
       return;
     }
-    if ((event.key === "Enter" || event.code === "Space") && target?.closest?.(".pk-done")) {
+    if (
+      (event.key === "Enter" || event.code === "Space") &&
+      target?.closest?.(".pk-done, .pk-drill .pk-choice")
+    ) {
       return;
     }
     if (event.key === "Enter") {

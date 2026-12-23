@@ -51,7 +51,7 @@ export interface StudyDeskPaneState {
 export interface StudyDeskViewContext {
   request: StudyDeskRequestFn;
   sessionKey: string | (() => string);
-  go: (view: string, params?: Record<string, unknown>) => void;
+  go: (view: string, params?: Record<string, unknown>) => boolean | void;
   pane?: { state: StudyDeskPaneState; builtin?: { mountToday: (host: HTMLElement) => void } };
   motion?: StudyDeskMotionApi;
   icon?: StudyDeskIconFn;
@@ -102,10 +102,10 @@ export interface StudyDeskHostBridge {
   sessionKey?: () => string;
   icon?: StudyDeskIconFn;
   sticker?: StudyDeskStickerFn;
-  go: (view: string, params?: Record<string, unknown>) => void;
+  go: (view: string, params?: Record<string, unknown>) => boolean | void;
   local?: () => StudyDeskLocalSnapshot;
   hasChat?: () => boolean;
-  toggleChat?: (force?: boolean) => void;
+  toggleChat?: (force?: boolean) => boolean | void;
   registerView?: (id: string, spec: StudyDeskViewSpec) => void;
   startSet?: (options: { chapter: string; item: number; size?: number }) => Promise<unknown>;
   openRef?: (ref: string, fallback?: Record<string, unknown>) => void;

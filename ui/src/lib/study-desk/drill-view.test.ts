@@ -28,10 +28,13 @@ afterEach(() => {
   }
   document.body.innerHTML = "";
   delete document.documentElement.dataset.pinkieStudyDesk;
+  document.documentElement.removeAttribute("data-pinkie-desk-preview");
+  document.documentElement.removeAttribute("data-pinkie-desk-entry");
   vi.restoreAllMocks();
 });
 
 function makeDesk(gwRequest = vi.fn(async () => ({}))) {
+  document.documentElement.setAttribute("data-pinkie-desk-preview", "1");
   const desk = createStudyDeskController({
     gwRequest: gwRequest as never,
     getSessionKey: () => "agent:learning:main",

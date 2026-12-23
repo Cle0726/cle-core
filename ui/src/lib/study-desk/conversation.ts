@@ -50,7 +50,7 @@ export interface DeskConversationState {
   running: boolean;
   runId: string | null;
   started: number;
-  version: number;
+  draftRevision: number;
   error?: string;
 }
 
@@ -229,7 +229,7 @@ export function createDeskConversationController(
         running: false,
         runId: null,
         started: 0,
-        version: 0,
+        draftRevision: 0,
       };
       states.set(k, existing);
     }
@@ -500,8 +500,10 @@ export function createDeskConversationController(
       if (!input || !sendButton) {
         return;
       }
-      getState().draft = input.value;
-      sendButton.disabled = getState().running || !input.value.trim();
+      const s = getState();
+      s.draftRevision++;
+      s.draft = input.value;
+      sendButton.disabled = s.running || !input.value.trim();
     });
     input.addEventListener("keydown", (event) => {
       if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
@@ -590,6 +592,7 @@ export function createDeskConversationController(
     }
     const message = String(text).trim();
     const id = randomId();
+    const draftRevision = s.draftRevision;
     s.started = now();
     s.error = "";
     s.running = true;
@@ -621,9 +624,11 @@ export function createDeskConversationController(
       if (k === sessionKey()) {
         s.running = false;
         s.error = `发送失败：${error instanceof Error ? error.message : String(error)}`;
-        s.draft = message;
-        if (input) {
-          input.value = message;
+        if (s.draftRevision === draftRevision) {
+          s.draft = message;
+          if (input) {
+            input.value = message;
+          }
         }
         render();
       }

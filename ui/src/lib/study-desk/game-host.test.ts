@@ -5,6 +5,7 @@ import { bindGameHost, nativeGameHost } from "./game-host.ts";
 import { createStudyDeskController } from "./study-desk.ts";
 
 it("registers native game views without a legacy global and releases late mounts", async () => {
+  document.documentElement.setAttribute("data-pinkie-desk-preview", "1");
   const target = { document };
   const desk = createStudyDeskController({
     gwRequest: vi.fn().mockResolvedValue({}),
@@ -34,6 +35,7 @@ it("registers native game views without a legacy global and releases late mounts
     release();
     game?.dispose();
     desk.destroy();
+    document.documentElement.removeAttribute("data-pinkie-desk-preview");
   }
   expect(nativeGameHost(target)).toBeUndefined();
 });
