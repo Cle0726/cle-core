@@ -206,3 +206,14 @@
 :root[data-theme-mode="dark"] .pk-skill-install__status[data-state="error"] {
   color: #ffb184;
 }
+
+/* Keep the Product skill-page presentation when the legacy stylesheet retires.
+   The GitHub installer, installed-skills filter and other pages remain visible. */
+openclaw-skills-page .card > .row .card-sub,
+openclaw-skills-page .card > div:has(input[name="clawhub-search"]) {
+  display: none;
+}
+
+html[data-laolao-mode="metre"] openclaw-skills-page .content-header .page-sub {
+  display: none;
+}

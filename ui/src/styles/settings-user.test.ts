@@ -189,6 +189,16 @@ describe("settings-user.css (K6-17b, migrated from laolao-settings-user.css)", (
     expect(css.includes(hostContext)).toBe(false);
   });
 
+  it("keeps the narrow settings positioning anchor and switch visible only while active", () => {
+    const anchor = selectors.find(
+      (rule) =>
+        rule.selector ===
+        'body[data-pinkie-user-settings="1"] .content-header:has(.config-view-toggle)',
+    );
+    expect(anchor?.media).toBeNull();
+    expect(anchor?.body).toMatch(/display\s*:\s*flex/);
+  });
+
   it("computes specificity the way the cascade does", () => {
     expect(specificity("#laolao-user-settings .a[hidden][hidden]")).toEqual([1, 3, 0]);
     expect(specificity("html:not([data-a], [data-b]) main.content:has(.x) .y")).toEqual([0, 4, 2]);

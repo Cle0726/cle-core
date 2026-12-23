@@ -22,14 +22,14 @@ function settings(overrides: Partial<ProgressSettings> = {}): ProgressSettings {
 
 describe("PUBLIC_PROGRESS_STORAGE_KEY", () => {
   it("matches the injection's one-time migration key", () => {
-    expect(PUBLIC_PROGRESS_STORAGE_KEY).toBe("laolao:public-progress:v3");
+    expect(PUBLIC_PROGRESS_STORAGE_KEY).toBe("laolao:public-progress:v4");
   });
 });
 
 describe("migratePublicProgressSettings", () => {
-  it("flips thinking off, tool calls on and commentary persistence on for a fresh store", () => {
+  it("defaults thinking on, tool calls on and commentary persistence on for a fresh store", () => {
     expect(migratePublicProgressSettings(settings(), null)).toEqual({
-      settings: settings({ chatShowThinking: false, chatPersistCommentary: true }),
+      settings: settings({ chatShowThinking: true, chatPersistCommentary: true }),
       migrated: true,
       shouldPersist: true,
     });
@@ -49,37 +49,38 @@ describe("migratePublicProgressSettings", () => {
     const result = migratePublicProgressSettings(input, null);
     expect(result.settings).toEqual({
       ...input,
-      chatShowThinking: false,
+      chatShowThinking: true,
       chatShowToolCalls: true,
       chatPersistCommentary: true,
     });
   });
 
-  it("does not request a storage write when migration produced no change", () => {
-    const already = settings({ chatShowThinking: false, chatPersistCommentary: true });
+  it("records a fresh v4 migration even when all settings already match", () => {
+    const already = settings({ chatShowThinking: true, chatPersistCommentary: true });
     expect(migratePublicProgressSettings(already, null)).toEqual({
       settings: already,
-      migrated: false,
-      shouldPersist: false,
+      migrated: true,
+      shouldPersist: true,
     });
   });
 });
 
 describe("isPublicProgressSession", () => {
-  it("matches only the five Pinkie agent families with a trailing session id", () => {
+  it("matches only the five Pinkie agent families with the legacy colon-delimited prefix", () => {
     for (const key of [
       "agent:main:main",
       "agent:project:abc",
       "agent:thinking:abc",
       "agent:learning:abc",
       "agent:unrestricted:abc",
+      "agent:main:",
     ]) {
       expect(isPublicProgressSession(key)).toBe(true);
     }
   });
 
   it("rejects other agents and malformed keys", () => {
-    for (const key of ["agent:other:main", "agent:main", "main", "", "agent:main:"]) {
+    for (const key of ["agent:other:main", "agent:main", "main", ""]) {
       expect(isPublicProgressSession(key)).toBe(false);
     }
   });
@@ -103,5 +104,6 @@ describe("isDefaultAssistantName", () => {
     expect(isDefaultAssistantName("碧琪")).toBe(false);
     expect(isDefaultAssistantName("Custom")).toBe(false);
     expect(isDefaultAssistantName("")).toBe(false);
+    expect(isDefaultAssistantName(" Assistant ")).toBe(false);
   });
 });

@@ -1,5 +1,7 @@
 /* Independent relay-model roundtable, next to Party Space in the workspace rail. */
 
+import { insertRankedWorkspaceRailEntry } from "./party-entry.ts";
+
 export const ROUNDTABLE_ENTRY_ID = "pinkie-roundtable-entry";
 export const ROUNDTABLE_ENTRY_TITLE = "灵感圆桌（开发中）";
 export const ROUNDTABLE_ENTRY_LABEL_TEXT = "灵感圆桌";
@@ -58,6 +60,6 @@ export function mountRoundtableEntry(rail: Element, assetURL: string): HTMLButto
   }
   existing?.remove();
   const button = createRoundtableEntryButton(assetURL);
-  rail.append(button);
+  insertRankedWorkspaceRailEntry(rail, button);
   return button;
 }
