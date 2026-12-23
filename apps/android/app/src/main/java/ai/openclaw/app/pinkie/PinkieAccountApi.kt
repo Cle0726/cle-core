@@ -3,7 +3,9 @@ package ai.openclaw.app.pinkie
 import ai.openclaw.app.BuildConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -18,8 +20,12 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
 import java.io.IOException
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resume
 
 /** A failure whose message is already written for the user. */
 class PinkieException(
@@ -75,6 +81,8 @@ class PinkieAccountApi(
 ) {
   companion object {
     private const val QUOTA_PER_POINT = 5_000L
+    private const val JOIN = """{"type":"pinkie.join"}"""
+    private const val JOIN_WAIT_MS = 15_000L
   }
 
   private val base = baseUrl.toHttpUrl()
@@ -172,6 +180,68 @@ class PinkieAccountApi(
 
   /** Removes this phone from the account. The local copy goes either way; a missed call can be cleaned up from the computer. */
   suspend fun signOut(session: PinkieSession) = quietly { call("/pinkie/v1/self", method = "DELETE", headers = session.link()) }
+
+  /**
+   * Asks the user's own computer for one-time access. The link service only lets devices of the same
+   * account through, so being signed in is the whole proof; there is no code to scan or type.
+   */
+  suspend fun join(
+    session: PinkieSession,
+    computerId: String,
+  ): String {
+    val request =
+      Request
+        .Builder()
+        .url(base)
+        .apply { session.link().forEach { (name, value) -> header(name, value) } }
+        .header(PinkieLink.COMPUTER_HEADER, computerId)
+        .build()
+    val token =
+      withTimeoutOrNull(JOIN_WAIT_MS) {
+        suspendCancellableCoroutine { waiting ->
+          val socket =
+            client.newWebSocket(
+              request,
+              object : WebSocketListener() {
+                override fun onOpen(
+                  webSocket: WebSocket,
+                  response: Response,
+                ) {
+                  webSocket.send(JOIN)
+                }
+
+                override fun onMessage(
+                  webSocket: WebSocket,
+                  text: String,
+                ) {
+                  // The gateway behind the computer greets first; only the answer to JOIN counts.
+                  val reply = runCatching { json.parseToJsonElement(text) as? JsonObject }.getOrNull()
+                  if (reply.text("type") == "pinkie.join" && waiting.isActive) waiting.resume(reply.text("bootstrapToken"))
+                }
+
+                override fun onClosing(
+                  webSocket: WebSocket,
+                  code: Int,
+                  reason: String,
+                ) {
+                  webSocket.close(1000, null)
+                  if (waiting.isActive) waiting.resume(null)
+                }
+
+                override fun onFailure(
+                  webSocket: WebSocket,
+                  t: Throwable,
+                  response: Response?,
+                ) {
+                  if (waiting.isActive) waiting.resume(null)
+                }
+              },
+            )
+          waiting.invokeOnCancellation { socket.cancel() }
+        }
+      }
+    return token ?: throw PinkieException("没有连上电脑，请确认电脑开着，碧琪正在运行。")
+  }
 
   private fun PinkieSession.link() = mapOf(PinkieLink.TOKEN_HEADER to linkToken)
 

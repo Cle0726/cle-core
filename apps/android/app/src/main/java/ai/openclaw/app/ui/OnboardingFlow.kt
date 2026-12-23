@@ -1387,7 +1387,7 @@ private fun ScannerCloseButton(
 }
 
 @Composable
-internal fun QrCameraPreview(
+private fun QrCameraPreview(
   scanner: BarcodeScanner,
   onCodeScanned: (String) -> Unit,
   onCameraError: () -> Unit,

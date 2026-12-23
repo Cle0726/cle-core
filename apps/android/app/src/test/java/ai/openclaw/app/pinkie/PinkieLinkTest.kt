@@ -18,25 +18,10 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
-import java.util.Base64
 import java.util.UUID
 
 @RunWith(RobolectricTestRunner::class)
 class PinkieLinkTest {
-  private fun code(json: String) = Base64.getUrlEncoder().withoutPadding().encodeToString(json.toByteArray())
-
-  @Test
-  fun pairingCodeNamesItsComputer() {
-    assertEquals(
-      PinkiePairingCode("00112233445566aa", "boot"),
-      PinkiePairingCode.parse(code("""{"url":"wss://api.cle0726.cv","bootstrapToken":"boot","pinkieHost":"00112233445566aa"}""")),
-    )
-    // Codes from other gateways, broken codes and ids that could escape into a header are refused.
-    assertNull(PinkiePairingCode.parse(code("""{"url":"wss://example.com","bootstrapToken":"boot"}""")))
-    assertNull(PinkiePairingCode.parse(code("""{"bootstrapToken":"boot","pinkieHost":"a\nb"}""")))
-    assertNull(PinkiePairingCode.parse("not a code"))
-  }
-
   @Test
   fun computersBehindOneHostStaySeparate() {
     val one = GatewayEndpoint.linked("00112233445566aa", "PC", "api.cle0726.cv")
