@@ -373,3 +373,516 @@ html:not([data-sb-glide])
     transform: none;
   }
 }
+
+/* K6 native sidebar parity. The marker is present only on native-owned UI;
+   the legacy injection remains responsible for its own nodes while installed. */
+[data-k6-sidebar-native] .laolao-menu,
+[data-k6-sidebar-native].laolao-menu {
+  position: fixed;
+  z-index: 99999;
+  min-width: 168px;
+  max-width: 240px;
+  padding: 7px;
+  overflow: hidden;
+  border-radius: 16px;
+  border: 1px solid rgba(255, 255, 255, 0.72);
+  background: linear-gradient(145deg, rgba(255, 252, 253, 0.84), rgba(250, 226, 239, 0.7));
+  -webkit-backdrop-filter: blur(24px) saturate(116%);
+  backdrop-filter: blur(24px) saturate(116%);
+  box-shadow:
+    0 16px 38px rgba(102, 46, 77, 0.15),
+    inset 0 1px rgba(255, 255, 255, 0.78);
+  color: #63364b;
+  font-size: 13px;
+  animation: k6-sidebar-float-in 180ms cubic-bezier(0.2, 0.78, 0.28, 1) both;
+}
+
+html:is([data-theme-mode="dark"], [data-theme="dark"]) [data-k6-sidebar-native] .laolao-menu,
+html:is([data-theme-mode="dark"], [data-theme="dark"]) [data-k6-sidebar-native].laolao-menu {
+  background: linear-gradient(145deg, rgba(255, 249, 252, 0.86), rgba(245, 218, 234, 0.76));
+  color: #57364a;
+  border-color: rgba(255, 255, 255, 0.58);
+  box-shadow:
+    0 16px 38px rgba(84, 42, 65, 0.18),
+    inset 0 1px rgba(255, 255, 255, 0.68);
+}
+
+[data-k6-sidebar-native] .laolao-menu__item,
+[data-k6-sidebar-native].laolao-menu__item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 10px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+[data-k6-sidebar-native] .laolao-menu__item:hover,
+[data-k6-sidebar-native].laolao-menu__item:hover {
+  border-color: rgba(218, 101, 153, 0.2);
+  background: rgba(255, 250, 253, 0.48);
+  box-shadow: inset 0 1px rgba(255, 255, 255, 0.52);
+}
+
+[data-k6-sidebar-native] .laolao-menu__item svg,
+[data-k6-sidebar-native].laolao-menu__item svg {
+  width: 13px;
+  height: 13px;
+  flex: none;
+  opacity: 0.7;
+}
+
+[data-k6-sidebar-native] .laolao-menu__item--danger,
+[data-k6-sidebar-native].laolao-menu__item--danger {
+  color: #b72f67;
+}
+
+[data-k6-sidebar-native] .laolao-menu__item--danger:hover,
+[data-k6-sidebar-native].laolao-menu__item--danger:hover {
+  background: rgba(214, 67, 126, 0.1);
+}
+
+[data-k6-sidebar-native] .laolao-menu__divider,
+[data-k6-sidebar-native].laolao-menu__divider {
+  height: 1px;
+  margin: 5px 8px;
+  background: rgba(127, 127, 127, 0.22);
+}
+
+[data-k6-sidebar-native] .laolao-menu__project-path,
+[data-k6-sidebar-native].laolao-menu__project-path {
+  max-width: 244px;
+  margin: 2px 5px 6px;
+  padding: 7px 8px;
+  overflow: hidden;
+  border: 1px solid rgba(218, 87, 145, 0.15);
+  border-radius: 8px;
+  background: rgba(255, 239, 246, 0.42);
+  color: #9a5775;
+  font-size: 10px;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+[data-k6-sidebar-native] .laolao-menu__input,
+[data-k6-sidebar-native].laolao-menu__input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 7px 10px;
+  border: 1px solid rgba(209, 103, 149, 0.24);
+  border-radius: 10px;
+  background: rgba(255, 252, 253, 0.28);
+  color: inherit;
+  font: inherit;
+  outline: none;
+}
+
+[data-k6-sidebar-native] .laolao-menu__input:focus,
+[data-k6-sidebar-native].laolao-menu__input:focus {
+  border-color: #dc6198;
+  box-shadow: 0 0 0 3px rgba(220, 97, 152, 0.1);
+}
+
+[data-k6-sidebar-native] .laolao-modal-mask,
+[data-k6-sidebar-native].laolao-modal-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 99998;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(91, 50, 73, 0.16);
+  -webkit-backdrop-filter: blur(8px) saturate(108%);
+  backdrop-filter: blur(8px) saturate(108%);
+  animation: k6-sidebar-mask-in 180ms ease-out both;
+}
+
+[data-k6-sidebar-native] .laolao-modal,
+[data-k6-sidebar-native].laolao-modal {
+  width: min(360px, calc(100vw - 48px));
+  position: relative;
+  overflow: hidden;
+  padding: 21px;
+  border-radius: 22px;
+  border: 1px solid rgba(255, 255, 255, 0.76);
+  background: linear-gradient(145deg, rgba(255, 252, 253, 0.86), rgba(250, 226, 239, 0.74));
+  -webkit-backdrop-filter: blur(28px) saturate(116%);
+  backdrop-filter: blur(28px) saturate(116%);
+  box-shadow:
+    0 24px 62px rgba(96, 41, 71, 0.2),
+    inset 0 1px rgba(255, 255, 255, 0.78);
+  color: #603249;
+  animation: k6-sidebar-modal-in 220ms cubic-bezier(0.2, 0.78, 0.28, 1) both;
+}
+
+[data-k6-sidebar-native] .laolao-modal::before,
+[data-k6-sidebar-native].laolao-modal::before {
+  position: absolute;
+  inset: 0 18px auto;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.94), transparent);
+  content: "";
+  pointer-events: none;
+}
+
+html:is([data-theme-mode="dark"], [data-theme="dark"]) [data-k6-sidebar-native] .laolao-modal,
+html:is([data-theme-mode="dark"], [data-theme="dark"]) [data-k6-sidebar-native].laolao-modal {
+  background: linear-gradient(145deg, rgba(255, 249, 252, 0.88), rgba(245, 218, 234, 0.78));
+  color: #57364a;
+  border-color: rgba(255, 255, 255, 0.58);
+  box-shadow:
+    0 24px 62px rgba(84, 42, 65, 0.22),
+    inset 0 1px rgba(255, 255, 255, 0.68);
+}
+
+[data-k6-sidebar-native] .laolao-modal__title,
+[data-k6-sidebar-native].laolao-modal__title {
+  margin: 0 0 8px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+[data-k6-sidebar-native] .laolao-modal__body,
+[data-k6-sidebar-native].laolao-modal__body {
+  margin: 0 0 18px;
+  font-size: 13px;
+  line-height: 1.7;
+  opacity: 0.75;
+}
+
+[data-k6-sidebar-native] .laolao-modal__error,
+[data-k6-sidebar-native].laolao-modal__error {
+  margin: -8px 0 14px;
+  color: #b72f67;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+[data-k6-sidebar-native] .laolao-modal__buttons,
+[data-k6-sidebar-native].laolao-modal__buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+[data-k6-sidebar-native] .laolao-modal__btn,
+[data-k6-sidebar-native].laolao-modal__btn {
+  padding: 7px 16px;
+  border-radius: 999px;
+  border: 1px solid rgba(206, 104, 150, 0.24);
+  background: rgba(255, 252, 253, 0.22);
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  transition:
+    background 0.16s ease,
+    border-color 0.16s ease,
+    transform 0.12s ease,
+    box-shadow 0.16s ease;
+}
+
+[data-k6-sidebar-native] .laolao-modal__btn:hover,
+[data-k6-sidebar-native].laolao-modal__btn:hover {
+  border-color: rgba(206, 82, 139, 0.34);
+  background: rgba(255, 250, 253, 0.58);
+  box-shadow:
+    inset 0 1px rgba(255, 255, 255, 0.62),
+    0 5px 14px rgba(133, 55, 91, 0.08);
+  transform: translateY(-1px);
+}
+
+[data-k6-sidebar-native] .laolao-modal__btn:active,
+[data-k6-sidebar-native].laolao-modal__btn:active {
+  transform: translateY(1px) scale(0.98);
+}
+
+[data-k6-sidebar-native] .laolao-modal__btn--danger,
+[data-k6-sidebar-native].laolao-modal__btn--danger {
+  border-color: rgba(207, 61, 122, 0.42);
+  background: linear-gradient(135deg, #dc4e8b, #c9477e);
+  color: #fff;
+}
+
+[data-k6-sidebar-native] .laolao-modal__btn--danger:hover,
+[data-k6-sidebar-native].laolao-modal__btn--danger:hover {
+  border-color: rgba(255, 255, 255, 0.54);
+  background: linear-gradient(135deg, #e65a96, #c9477e);
+  box-shadow: 0 7px 18px rgba(190, 55, 111, 0.2);
+}
+
+.laolao-toast[data-k6-sidebar-native] {
+  position: fixed;
+  left: 50%;
+  bottom: 32px;
+  transform: translateX(-50%) translateY(12px);
+  z-index: 99999;
+  padding: 9px 18px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.72);
+  background: linear-gradient(135deg, rgba(255, 252, 253, 0.88), rgba(250, 224, 238, 0.78));
+  -webkit-backdrop-filter: blur(22px) saturate(114%);
+  backdrop-filter: blur(22px) saturate(114%);
+  box-shadow:
+    0 10px 28px rgba(106, 48, 79, 0.16),
+    inset 0 1px rgba(255, 255, 255, 0.8);
+  color: #6d3650;
+  font-size: 13px;
+  opacity: 0;
+  transition:
+    opacity 0.2s ease,
+    transform 0.2s ease;
+  pointer-events: none;
+}
+
+html:is([data-theme-mode="dark"], [data-theme="dark"]) .laolao-toast[data-k6-sidebar-native] {
+  background: linear-gradient(135deg, rgba(255, 249, 252, 0.9), rgba(245, 218, 234, 0.82));
+  color: #603249;
+}
+
+.laolao-toast--show[data-k6-sidebar-native] {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+
+[data-k6-sidebar-native] .pinkie-archive-undo,
+[data-k6-sidebar-native].pinkie-archive-undo {
+  position: fixed;
+  z-index: 100001;
+  left: 50%;
+  bottom: 32px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 10px;
+  border-radius: 9px;
+  background: #fffafb;
+  color: #44343c;
+  box-shadow: 0 4px 20px rgba(45, 25, 38, 0.2);
+  font-size: 13px;
+}
+
+html:is([data-theme-mode="dark"], [data-theme="dark"])
+  [data-k6-sidebar-native]
+  .pinkie-archive-undo,
+html:is([data-theme-mode="dark"], [data-theme="dark"])
+  [data-k6-sidebar-native].pinkie-archive-undo {
+  background: #2b2029;
+  color: #f7eaf0;
+}
+
+html:is([data-theme-mode="dark"], [data-theme="dark"])
+  [data-k6-sidebar-native]
+  .pinkie-archive-undo
+  button,
+html:is([data-theme-mode="dark"], [data-theme="dark"])
+  [data-k6-sidebar-native].pinkie-archive-undo
+  button {
+  color: var(--accent, #ff7fb3);
+}
+
+[data-k6-sidebar-native] .pinkie-archive-undo button,
+[data-k6-sidebar-native].pinkie-archive-undo button {
+  min-height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: color-mix(in srgb, var(--accent, #d9508d) 70%, #44343c);
+  font: inherit;
+  cursor: pointer;
+}
+
+[data-k6-sidebar-native] .pinkie-archive-undo button:focus-visible,
+[data-k6-sidebar-native].pinkie-archive-undo button:focus-visible {
+  outline: 2px solid var(--accent, #d9508d);
+}
+
+[data-k6-sidebar-native] .pinkie-child-dialog label,
+[data-k6-sidebar-native].pinkie-child-dialog label,
+[data-k6-sidebar-native] .pinkie-child-dialog fieldset,
+[data-k6-sidebar-native].pinkie-child-dialog fieldset {
+  display: block;
+  margin-top: 12px;
+  font-size: 13px;
+}
+
+[data-k6-sidebar-native] .pinkie-child-dialog textarea,
+[data-k6-sidebar-native].pinkie-child-dialog textarea,
+[data-k6-sidebar-native] .pinkie-child-dialog input:not([type="radio"]),
+[data-k6-sidebar-native].pinkie-child-dialog input:not([type="radio"]) {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  margin-top: 5px;
+  padding: 8px;
+  border: 1px solid color-mix(in srgb, currentColor 22%, transparent);
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+
+[data-k6-sidebar-native] .pinkie-child-dialog fieldset,
+[data-k6-sidebar-native].pinkie-child-dialog fieldset {
+  padding: 0;
+  border: 0;
+}
+
+[data-k6-sidebar-native] .pinkie-child-dialog fieldset label,
+[data-k6-sidebar-native].pinkie-child-dialog fieldset label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 28px;
+  margin: 0;
+}
+
+[data-k6-sidebar-native] .pinkie-child-dialog :is(textarea, input, button):focus-visible,
+[data-k6-sidebar-native].pinkie-child-dialog :is(textarea, input, button):focus-visible {
+  outline: 2px solid var(--accent, #d9508d);
+  outline-offset: 2px;
+}
+
+[data-k6-sidebar-native] .pinkie-child-dialog__start,
+[data-k6-sidebar-native].pinkie-child-dialog__start {
+  background: var(--accent, #d9508d);
+  color: #fff;
+}
+
+[data-k6-sidebar-native] .pinkie-archive-children__actions,
+[data-k6-sidebar-native].pinkie-archive-children__actions {
+  display: grid;
+  gap: 6px;
+  margin-top: 16px;
+}
+
+[data-k6-sidebar-native] .pinkie-archive-children__actions button,
+[data-k6-sidebar-native].pinkie-archive-children__actions button {
+  min-height: 32px;
+  text-align: left;
+}
+
+[data-k6-sidebar-native] .pinkie-archive-children__actions button:focus-visible,
+[data-k6-sidebar-native].pinkie-archive-children__actions button:focus-visible {
+  outline: 2px solid var(--accent, #d9508d);
+  outline-offset: 2px;
+}
+
+[data-k6-sidebar-native] .pinkie-sidebar-tooltip,
+[data-k6-sidebar-native].pinkie-sidebar-tooltip {
+  position: fixed;
+  z-index: 100002;
+  max-width: calc(100vw - 16px);
+  max-height: calc(100vh - 16px);
+  overflow: hidden;
+  box-sizing: border-box;
+  padding: 6px 9px;
+  border-radius: 7px;
+  background: #493841;
+  color: #fff;
+  font-size: 12px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+  box-shadow: 0 3px 14px rgba(25, 15, 20, 0.18);
+}
+
+html:is([data-theme-mode="dark"], [data-theme="dark"])
+  [data-k6-sidebar-native]
+  .pinkie-sidebar-tooltip,
+html:is([data-theme-mode="dark"], [data-theme="dark"])
+  [data-k6-sidebar-native].pinkie-sidebar-tooltip {
+  background: #f5e9ef;
+  color: #382a32;
+}
+
+@keyframes k6-sidebar-float-in {
+  from {
+    opacity: 0;
+    transform: translateY(-5px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+@keyframes k6-sidebar-mask-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes k6-sidebar-modal-in {
+  from {
+    opacity: 0;
+    transform: translateY(9px) scale(0.975);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+@keyframes k6-sidebar-session-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-k6-sidebar-native]
+    :is(.laolao-menu, .laolao-modal-mask, .laolao-modal, .pinkie-session-status--running svg),
+  [data-k6-sidebar-native]:is(.laolao-menu, .laolao-modal-mask, .laolao-modal) {
+    animation: none;
+  }
+}
+html[data-pinkie-reduce-motion] [data-k6-sidebar-native] .pinkie-session-status--running svg {
+  animation: none;
+}
+
+/* The sidebar lives in a narrow drawer on touch-sized windows. A native
+   confirmation must fit its containing block even when the viewport is wide,
+   and its actions remain reachable in a short window. */
+[data-k6-sidebar-native].laolao-modal-mask > .laolao-modal {
+  box-sizing: border-box;
+  max-width: calc(100% - 24px);
+  max-height: calc(100% - 24px);
+  overflow-y: auto;
+}
+
+[data-k6-sidebar-native] .laolao-modal__buttons {
+  flex-wrap: wrap;
+}
+
+/* Native cleanup is a top-layer dialog: the sidebar surface and mobile drawer
+   establish their own containing blocks, so a regular fixed child cannot cover
+   the viewport. Let the existing mask paint once, with no extra UA backdrop. */
+dialog[data-k6-sidebar-native][data-k6-cleanup-dialog] {
+  inset: 0;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  color: inherit;
+}
+
+dialog[data-k6-sidebar-native][data-k6-cleanup-dialog]:not([open]) {
+  display: none;
+}
+
+dialog[data-k6-sidebar-native][data-k6-cleanup-dialog]::backdrop {
+  background: transparent;
+}

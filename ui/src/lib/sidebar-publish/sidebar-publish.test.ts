@@ -34,6 +34,34 @@ describe("publishSidebarHandle", () => {
     expect(handle.navigateSession).toBeTypeOf("function");
   });
 
+  it("publishes live mode/state, startup create and toast and yields when legacy takes over", async () => {
+    const target: Record<string, unknown> = {};
+    const createSession = vi.fn(async () => "agent:main:fixture");
+    const toast = vi.fn();
+    const data = { pins: ["agent:main:a"], projects: {}, projectFolders: {}, collapsed: {} };
+    let mode: SkinMode = "chat";
+    publishSidebarHandle(
+      makeSource({ currentMode: () => mode, getState: () => data, createSession, toast }),
+      target,
+    );
+    const handle = target[SIDEBAR_PUBLISH_KEY] as SidebarHandle;
+    expect(handle.mode).toBe("chat");
+    mode = "learning";
+    expect(handle.mode).toBe("learning");
+    expect(handle.state).toBe(data);
+    await expect(handle.createSession?.({ stay: true, quiet: true })).resolves.toBe(
+      "agent:main:fixture",
+    );
+    expect(createSession).toHaveBeenCalledExactlyOnceWith({ stay: true, quiet: true });
+    handle.toast?.("fixture");
+    expect(toast).toHaveBeenCalledExactlyOnceWith("fixture");
+    target[SIDEBAR_PUBLISH_KEY] = {};
+    await expect(handle.createSession?.()).resolves.toBeNull();
+    handle.toast?.("stale");
+    expect(createSession).toHaveBeenCalledTimes(1);
+    expect(toast).toHaveBeenCalledTimes(1);
+  });
+
   it("does not replace a handle owned by the legacy injection", () => {
     const legacy = { gwRequest: vi.fn() };
     const target: Record<string, unknown> = { [SIDEBAR_PUBLISH_KEY]: legacy };

@@ -1,6 +1,6 @@
 import { consume } from "@lit/context";
 import { LitElement, html, nothing } from "lit";
-import { property, state } from "lit/decorators.js";
+import { property, state as litState } from "lit/decorators.js";
 import { keyed } from "lit/directives/keyed.js";
 import type { GatewayBrowserClient, GatewayControlUiPluginTab } from "../api/gateway.ts";
 import type { SessionsListResult } from "../api/types.ts";
@@ -28,6 +28,7 @@ import "./tooltip.ts";
 import type { ThemeMode } from "../app/theme.ts";
 import { t } from "../i18n/index.ts";
 import { BRAND_NAME } from "../lib/brand.ts";
+import type { DomWatchApi } from "../lib/dom-watch/dom-watch-boot.ts";
 import { buildExternalLinkRel, EXTERNAL_LINK_TARGET } from "../lib/external-link.ts";
 import { formatRelativeTimestamp } from "../lib/format.ts";
 import { startHoverMarquee, stopHoverMarquee } from "../lib/hover-marquee.ts";
@@ -46,7 +47,11 @@ import {
   renameSessionGroup,
   saveStoredSessionCustomGroups,
 } from "../lib/sessions/custom-groups.ts";
-import { writeSessionDragData } from "../lib/sessions/drag.ts";
+import {
+  readSessionDragData,
+  sessionDragActive,
+  writeSessionDragData,
+} from "../lib/sessions/drag.ts";
 import {
   groupSidebarSessionRows,
   normalizeSidebarSessionsGrouping,
@@ -69,10 +74,34 @@ import {
   resolveSessionAgentFilterOptions,
 } from "../lib/sessions/session-options.ts";
 import {
+  attachManagedList,
+  isForeignManagedList,
+  offerManagedListBridge,
+} from "../lib/sidebar-publish/managed-list-bridge.ts";
+import {
   publishSidebarHandle,
+  SIDEBAR_PUBLISH_KEY,
+  type SidebarHandle,
   resolveCurrentSidebarMode,
 } from "../lib/sidebar-publish/sidebar-publish.ts";
-import { SIDEBAR_ACTIVE_MODE_KEY } from "../lib/sidebar-state/state.ts";
+import { installSidebarToast } from "../lib/sidebar-publish/toast.ts";
+import {
+  cleanupSidebarSessions,
+  managedSidebarGroups,
+  type ManagedSessionGroup,
+} from "../lib/sidebar-state/managed-sessions.ts";
+import { createSidebarProjectController } from "../lib/sidebar-state/projects.ts";
+import {
+  emptySidebarState,
+  migrateLegacySidebarState,
+  projectOfSession,
+  readSidebarModeState,
+  SIDEBAR_ACTIVE_MODE_KEY,
+  SIDEBAR_MODES,
+  writeSidebarModeState,
+  type SidebarProjectState,
+} from "../lib/sidebar-state/state.ts";
+import type { SkinMode } from "../lib/skin/skin-catalog.ts";
 import { normalizeOptionalString } from "../lib/string-coerce.ts";
 import { getSafeLocalStorage } from "../local-storage.ts";
 import type { RunNotifyMark } from "../pages/chat/run-notify-controller.ts";
@@ -81,6 +110,12 @@ import { SessionBoardController } from "../pages/chat/session-board-controller.t
 import { pluginTabKey, pluginTabSearch } from "../pages/plugin/route.ts";
 import { icons, type IconName } from "./icons.ts";
 import { MEMORY_NOT_READY, type MemoryDrawer } from "./memory-drawer.ts";
+
+// app-host imports this component before main installs numbered boot modules.
+// Claim only an empty compatibility slot; an earlier or later legacy script wins.
+if (typeof window !== "undefined") {
+  offerManagedListBridge(window as unknown as Record<string, unknown>);
+}
 
 type SidebarRecentSession = {
   key: string;
@@ -94,6 +129,10 @@ type SidebarRecentSession = {
   pinned: boolean;
   category?: string;
   unread: boolean;
+  archived?: boolean;
+  updatedAt?: number | null;
+  spawnedBy?: string;
+  hasActiveSubagentRun?: boolean;
 };
 
 type SidebarSessionMenuState = {
@@ -181,8 +220,8 @@ class AppSidebar extends LitElement {
     DEFAULT_SIDEBAR_PINNED_ROUTES;
   @property({ attribute: false }) sidebarMoreExpanded = false;
   @property({ attribute: false }) themeMode: ThemeMode = "system";
-  @state() private runNotifyMarks: Record<string, RunNotifyMark> = {};
-  @state() private runNotifyBeats: ReadonlySet<string> = new Set();
+  @litState() private runNotifyMarks: Record<string, RunNotifyMark> = {};
+  @litState() private runNotifyBeats: ReadonlySet<string> = new Set();
   // Beats also notify the store's subscribers: copy marks only when they changed.
   private lastRunNotifyMarks: Readonly<Record<string, RunNotifyMark>> | null = null;
   @property({ attribute: false }) onOpenPalette?: () => void;
@@ -196,17 +235,18 @@ class AppSidebar extends LitElement {
 
   @consume({ context: applicationContext, subscribe: false })
   private context?: ApplicationContext<RouteId>;
-  @state() private customizeMenuPosition: { x: number; y: number } | null = null;
-  @state() private sessionMenu: SidebarSessionMenuState | null = null;
-  @state() private sessionGroupSubmenuOpen = false;
-  @state() private sessionGroupMenu: SidebarSessionGroupMenuState | null = null;
-  @state() private draggingSessionKey: string | null = null;
-  @state() private sessionSortMode: SidebarSessionSortMode = "created";
-  @state() private sessionsGrouping: SidebarSessionsGrouping = loadStoredSidebarSessionsGrouping();
-  @state() private sessionSortMenuPosition: { x: number; y: number } | null = null;
-  @state() private sessionsResult: SessionsListResult | null = null;
-  @state() private sessionsAgentId: string | null = null;
-  @state() private sessionsLoading = false;
+  @litState() private customizeMenuPosition: { x: number; y: number } | null = null;
+  @litState() private sessionMenu: SidebarSessionMenuState | null = null;
+  @litState() private sessionGroupSubmenuOpen = false;
+  @litState() private sessionGroupMenu: SidebarSessionGroupMenuState | null = null;
+  @litState() private draggingSessionKey: string | null = null;
+  @litState() private sessionSortMode: SidebarSessionSortMode = "created";
+  @litState() private sessionsGrouping: SidebarSessionsGrouping =
+    loadStoredSidebarSessionsGrouping();
+  @litState() private sessionSortMenuPosition: { x: number; y: number } | null = null;
+  @litState() private sessionsResult: SessionsListResult | null = null;
+  @litState() private sessionsAgentId: string | null = null;
+  @litState() private sessionsLoading = false;
 
   private stopSessionsSubscription: (() => void) | undefined;
   private stopSessionCreatedSubscription: (() => void) | undefined;
@@ -242,6 +282,27 @@ class AppSidebar extends LitElement {
   private sessionCreatedOrder = new Map<string, number>();
   private gatewayClient: GatewayBrowserClient | null = null;
   private sidebarWorktree: SidebarWorktree | null = null;
+  private disposeSidebarToast: (() => void) | null = null;
+  private disposeManagedList: (() => void) | null = null;
+  private projectController: ReturnType<typeof createSidebarProjectController> | null = null;
+  private managedStates = new Map<SkinMode, SidebarProjectState>();
+  @litState() private managedArchived = false;
+  @litState() private managedRows: SidebarRecentSession[] | null = null;
+  @litState() private managedLoading = false;
+  @litState() private managedError = "";
+  @litState() private cleanupBusy = false;
+  @litState() private cleanupConfirm = false;
+  @litState() private managedLimit = 30;
+  @litState() private managedSearch = false;
+  @litState() private managedQuery = "";
+  private managedCreations = new Map<string, Promise<string | null>>();
+  private managedEpoch = 0;
+  private managedScopeEpoch = 0;
+  private managedOwnershipObserver: ReturnType<DomWatchApi["createObserver"]> | undefined;
+  private managedScope: SkinMode | null = null;
+  private managedClient: GatewayBrowserClient | null = null;
+  private managedResult: SessionsListResult | null = null;
+  private cleanupTrigger: HTMLElement | null = null;
   private disposeSidebarHandle: (() => void) | null = null;
   private readonly routePreloadTimers = new Map<
     EventTarget,
@@ -252,12 +313,48 @@ class AppSidebar extends LitElement {
     super.connectedCallback();
     this.style.display = "contents";
     this.startSubscriptions();
+    this.disposeSidebarToast = installSidebarToast();
+    this.disposeManagedList = attachManagedList({
+      invalidate: this.onManagedSessionsChange,
+      chooseFolder: (path) =>
+        this.nativeManagedMode() ? this.projects().pickFolder(path) : Promise.resolve(null),
+      viewChildren: (key) => this.viewManagedChildren(key),
+      beginRename: (key) => {
+        if (!this.nativeManagedMode()) {
+          return;
+        }
+        const row = (this.managedRows ?? this.getSessionNavigationState().recentSessions).find(
+          (each) => each.key === key,
+        );
+        if (row && !row.archived) {
+          this.renameSession(row);
+        }
+      },
+    });
+    window.addEventListener("laolao:modechange", this.onManagedModeChange);
+    window.addEventListener("laolao:sessions-changed", this.onManagedSessionsChange);
+    window.addEventListener("pinkie:sidebar-gateway-ready", this.onManagedSessionsChange);
+    const domWatch = (window as unknown as { Pinkie?: { domWatch?: DomWatchApi } }).Pinkie
+      ?.domWatch;
+    this.managedOwnershipObserver = domWatch?.createObserver(() => {
+      if (this.nativeManagedMode() !== this.managedScope) {
+        this.requestUpdate();
+      }
+    });
+    this.managedOwnershipObserver?.watch(document.documentElement, {
+      childList: true,
+      attributes: true,
+      attributeFilter: ["data-laolao-mode"],
+    });
     this.disposeSidebarHandle = publishSidebarHandle({
       getRequest: () => {
         const client = this.gatewayClient;
         return client ? (method, params) => client.request(method, params) : null;
       },
       navigateSession: (key) => this.selectSession(key),
+      getState: () => this.readManagedState(),
+      createSession: (options) => this.createManagedPlainSession(options),
+      toast: (message) => this.notifySidebar(message),
       isConnected: () => this.connected,
       currentMode: () =>
         resolveCurrentSidebarMode({
@@ -303,11 +400,18 @@ class AppSidebar extends LitElement {
       // A direct history.pushState does not emit popstate. Validate at action
       // and reply time as well as closing on the normal sidebar/session signals.
       const current = readRoute();
-      return this.isConnected && this.memoryDrawer === drawer &&
-        drawer.sessionKey === sessionKey && drawer.mode === mode &&
-        this.sessionKey === sidebarKey && readGatewayKey() === gatewayKey &&
-        this.gatewayClient === client && current.pathname === route.pathname &&
-        current.searchParams.get("session") === routeKey && readMode() === mode;
+      return (
+        this.isConnected &&
+        this.memoryDrawer === drawer &&
+        drawer.sessionKey === sessionKey &&
+        drawer.mode === mode &&
+        this.sessionKey === sidebarKey &&
+        readGatewayKey() === gatewayKey &&
+        this.gatewayClient === client &&
+        current.pathname === route.pathname &&
+        current.searchParams.get("session") === routeKey &&
+        readMode() === mode
+      );
     };
     drawer.request = (method, params) =>
       client ? client.request(method, params) : Promise.reject(new Error(MEMORY_NOT_READY));
@@ -355,6 +459,20 @@ class AppSidebar extends LitElement {
 
   override disconnectedCallback() {
     this.closeMemoryDrawer();
+    this.managedEpoch++;
+    this.managedScopeEpoch++;
+    this.managedCreations.clear();
+    this.managedOwnershipObserver?.disconnect();
+    this.managedOwnershipObserver = undefined;
+    this.projectController?.dispose();
+    this.projectController = null;
+    this.disposeManagedList?.();
+    this.disposeManagedList = null;
+    this.disposeSidebarToast?.();
+    this.disposeSidebarToast = null;
+    window.removeEventListener("laolao:modechange", this.onManagedModeChange);
+    window.removeEventListener("laolao:sessions-changed", this.onManagedSessionsChange);
+    window.removeEventListener("pinkie:sidebar-gateway-ready", this.onManagedSessionsChange);
     this.closeCustomizeMenu();
     this.closeSessionMenu();
     this.closeSessionGroupMenu();
@@ -445,6 +563,35 @@ class AppSidebar extends LitElement {
     this.sessionBoard.layout(this);
     this.sidebarWorktree ??= mountSidebarWorktree(() => this.gatewayClient);
     this.sidebarWorktree?.mark(this);
+    const mode = this.nativeManagedMode();
+    if (
+      mode !== this.managedScope ||
+      this.managedClient !== this.gatewayClient ||
+      this.managedResult !== this.sessionsResult
+    ) {
+      const changed = mode !== this.managedScope || this.managedClient !== this.gatewayClient;
+      this.managedScope = mode;
+      this.managedClient = this.gatewayClient;
+      this.managedResult = this.sessionsResult;
+      if (changed) {
+        this.managedScopeEpoch++;
+        this.managedCreations.clear();
+        this.projectController?.dispose();
+        this.projectController = null;
+        if (!mode) {
+          this.managedStates.clear();
+        }
+        this.managedArchived = false;
+        this.managedLimit = 30;
+        this.managedQuery = "";
+        this.managedSearch = false;
+        this.cleanupConfirm = false;
+      }
+      void this.reloadManagedSessions();
+      if (mode && this.context && this.gatewayClient) {
+        void this.projects().adoptPlacements(this.managedAgent(mode));
+      }
+    }
   }
 
   private readonly updateSessions = (snapshot: {
@@ -574,6 +721,10 @@ class AppSidebar extends LitElement {
       pinned: row.pinned === true,
       category: normalizeOptionalString(row.category),
       unread: row.unread === true,
+      archived: row.archived === true,
+      updatedAt: row.updatedAt,
+      spawnedBy: row.spawnedBy,
+      hasActiveSubagentRun: row.hasActiveSubagentRun,
     });
     const recentSessions = navigation.recentSessions.map(toSidebarSession);
     const newSessionDisabled =
@@ -702,8 +853,26 @@ class AppSidebar extends LitElement {
     }
     const { selectedAgentId } = this.getSessionNavigationState();
     const agentId = parseAgentSessionKey(session.key)?.agentId ?? selectedAgentId;
+    const mode = this.nativeManagedMode();
+    const scopeEpoch = this.managedScopeEpoch;
     try {
       const patched = await context.sessions.patch(session.key, patch, { agentId });
+      if (
+        patched &&
+        mode &&
+        this.nativeManagedMode() === mode &&
+        this.managedScopeEpoch === scopeEpoch
+      ) {
+        if (typeof patch.pinned === "boolean") {
+          const state = this.readManagedState();
+          const pins = state.pins.filter((key) => key !== session.key);
+          if (patch.pinned) {
+            pins.push(session.key);
+          }
+          this.saveManagedState({ ...state, pins });
+        }
+        void this.reloadManagedSessions();
+      }
       if (!patched || patch.archived !== true || !session.active) {
         return;
       }
@@ -1252,6 +1421,38 @@ class AppSidebar extends LitElement {
               `
             : nothing}
         </div>
+        ${this.nativeManagedMode() && !session.archived
+          ? html`
+              <div class="sidebar-session-menu__separator" role="separator"></div>
+              ${Object.keys(this.readManagedState().projects).map(
+                (name) => html` <button
+                  class="sidebar-session-menu__item"
+                  type="button"
+                  role="menuitem"
+                  ?disabled=${!this.connected}
+                  @click=${() => {
+                    this.closeSessionMenu();
+                    void this.projects().assignSession(session.key, name);
+                  }}
+                >
+                  <span class="sidebar-session-menu__text">移入项目「${name}」</span>
+                </button>`,
+              )}
+              ${projectOfSession(this.readManagedState(), session.key)
+                ? html` <button
+                    class="sidebar-session-menu__item"
+                    role="menuitem"
+                    type="button"
+                    @click=${() => {
+                      this.closeSessionMenu();
+                      void this.projects().assignSession(session.key, null);
+                    }}
+                  >
+                    移出项目
+                  </button>`
+                : nothing}
+            `
+          : nothing}
         <div class="sidebar-session-menu__separator" role="separator"></div>
         <button
           type="button"
@@ -1260,11 +1461,15 @@ class AppSidebar extends LitElement {
           ?disabled=${!this.connected || !archiveAllowed}
           @click=${() => {
             this.closeSessionMenu();
-            void this.patchSession(session, { archived: true });
+            void this.patchSession(session, { archived: !session.archived });
           }}
         >
-          <span class="sidebar-session-menu__icon" aria-hidden="true">${icons.archive}</span>
-          <span class="sidebar-session-menu__text">${t("sessionsView.archiveSession")}</span>
+          <span class="sidebar-session-menu__icon" aria-hidden="true"
+            >${session.archived ? icons.archiveRestore : icons.archive}</span
+          >
+          <span class="sidebar-session-menu__text"
+            >${session.archived ? "恢复会话" : t("sessionsView.archiveSession")}</span
+          >
         </button>
         <button
           type="button"
@@ -1594,6 +1799,752 @@ class AppSidebar extends LitElement {
     return keyed(session.key, row);
   }
 
+  private nativeManagedMode(): SkinMode | null {
+    const presented = document.documentElement.getAttribute("data-laolao-mode") as SkinMode | null;
+    if (!presented || !SIDEBAR_MODES.includes(presented)) {
+      return null;
+    }
+    const host = window as unknown as Record<string, unknown>;
+    // A script tag covers the period before execution; the published objects
+    // cover running inline, concatenated, and late-loaded legacy injections.
+    if (
+      isForeignManagedList(host) ||
+      (this.projectController
+        ? this.projectController.legacyOwnsProjects()
+        : Boolean(host["__laolaoProjectFolderResult"])) ||
+      typeof (host["__laolaoSidebar"] as { sessionMenu?: unknown } | undefined)?.sessionMenu ===
+        "function" ||
+      document.querySelector(
+        'script[src*="laolao-sidebar.js"], script[src*="laolao-session-list.js"]',
+      )
+    ) {
+      return null;
+    }
+    return presented;
+  }
+
+  private readonly onManagedModeChange = () => {
+    this.managedEpoch++;
+    this.managedScopeEpoch++;
+    this.projectController?.dispose();
+    this.projectController = null;
+    this.managedCreations.clear();
+    this.managedScope = null;
+    this.managedRows = null;
+    this.cleanupConfirm = false;
+    this.requestUpdate();
+  };
+
+  private viewManagedChildren(key: string) {
+    if (!this.nativeManagedMode()) {
+      return;
+    }
+    const state = this.readManagedState();
+    const name = projectOfSession(state, key);
+    const groupId =
+      state.pins.includes(key) || this.managedRows?.some((row) => row.key === key && row.pinned)
+        ? "__pins"
+        : name
+          ? "proj:" + name
+          : "__recent";
+    this.managedQuery = "";
+    this.managedLimit = Math.max(this.managedLimit, this.managedRows?.length ?? 30);
+    this.saveManagedState({
+      ...state,
+      collapsed: { ...state.collapsed, __projects: false, [groupId]: false },
+    });
+    void this.updateComplete.then(() => {
+      Array.from(this.querySelectorAll<HTMLElement>("[data-session-key]"))
+        .find((node) => node.dataset.sessionKey === key)
+        ?.scrollIntoView?.({ block: "nearest" });
+    });
+  }
+
+  private readonly onManagedSessionsChange = () => {
+    const mode = this.nativeManagedMode();
+    if (!mode || !this.context || !this.gatewayClient) {
+      return;
+    }
+    void this.reloadManagedSessions();
+    void this.projects().adoptPlacements(this.managedAgent(mode));
+  };
+
+  private readManagedState(): SidebarProjectState {
+    const mode = this.nativeManagedMode() ?? "chat";
+    const existing = this.managedStates.get(mode);
+    if (existing) {
+      return existing;
+    }
+    const storage = getSafeLocalStorage();
+    if (storage) {
+      migrateLegacySidebarState(storage, () => mode);
+    }
+    const value = storage ? readSidebarModeState(mode, storage) : emptySidebarState();
+    this.managedStates.set(mode, value);
+    return value;
+  }
+
+  private saveManagedState(value: SidebarProjectState) {
+    const mode = this.nativeManagedMode();
+    if (!mode) {
+      return;
+    }
+    this.managedStates.set(mode, value);
+    const storage = getSafeLocalStorage();
+    if (storage) {
+      writeSidebarModeState(mode, value, storage);
+    }
+    this.requestUpdate();
+  }
+
+  private notifySidebar(message: string) {
+    window.dispatchEvent(new CustomEvent("laolao:toast", { detail: { message } }));
+  }
+
+  private projects() {
+    if (this.projectController) {
+      return this.projectController;
+    }
+    const boundClient = this.gatewayClient;
+    const scopeEpoch = this.managedScopeEpoch;
+    const ownsScope = () =>
+      this.nativeManagedMode() !== null &&
+      this.gatewayClient === boundClient &&
+      this.managedScopeEpoch === scopeEpoch;
+    return (this.projectController = createSidebarProjectController({
+      getMode: () => this.nativeManagedMode() ?? "chat",
+      isNativeOwner: ownsScope,
+      getState: () => this.readManagedState(),
+      saveState: (state) => {
+        if (ownsScope()) {
+          this.saveManagedState(state);
+        }
+      },
+      request: (method, params, timeoutMs) => {
+        const sidebar = (window as unknown as Record<string, SidebarHandle | undefined>)[
+          SIDEBAR_PUBLISH_KEY
+        ];
+        return ownsScope() && boundClient && sidebar
+          ? sidebar.gwRequest(method, params, timeoutMs)
+          : Promise.reject(new Error("还没连上网关"));
+      },
+      toast: (message) => this.notifySidebar(message),
+    }));
+  }
+
+  private createManagedPlainSession(options: {
+    quiet?: boolean;
+    stay?: boolean;
+  }): Promise<string | null> {
+    const mode = this.nativeManagedMode();
+    const context = this.context;
+    const client = this.gatewayClient;
+    if (!mode || !context || !client || !this.connected) {
+      return Promise.resolve(null);
+    }
+    const scopeEpoch = this.managedScopeEpoch;
+    const operation = scopeEpoch + "|" + mode + (options.stay ? "|stay" : "");
+    const existing = this.managedCreations.get(operation);
+    if (existing) {
+      return existing;
+    }
+    const pending = (async () => {
+      try {
+        const key = await context.sessions.create({ agentId: this.managedAgent(mode) });
+        if (!key) {
+          if (options.quiet) {
+            throw new Error("新建会话失败");
+          }
+          this.notifySidebar("新建会话失败");
+          return null;
+        }
+        if (
+          this.nativeManagedMode() === mode &&
+          this.gatewayClient === client &&
+          scopeEpoch === this.managedScopeEpoch
+        ) {
+          if (!options.stay) {
+            this.selectSession(key);
+          }
+          if (!options.quiet) {
+            this.notifySidebar("已新建会话");
+          }
+          void this.reloadManagedSessions();
+          return key;
+        }
+        return null;
+      } finally {
+        this.managedCreations.delete(operation);
+      }
+    })();
+    this.managedCreations.set(operation, pending);
+    return pending;
+  }
+
+  private managedAgent(mode: SkinMode) {
+    return mode === "chat" ? "main" : mode;
+  }
+
+  private async reloadManagedSessions() {
+    const generation = ++this.managedEpoch;
+    const mode = this.nativeManagedMode();
+    const client = this.gatewayClient;
+    const archived = this.managedArchived;
+    this.managedRows = null;
+    this.managedError = "";
+    this.managedLoading = Boolean(mode && client);
+    if (!mode || !client || !this.context) {
+      this.managedLoading = false;
+      return;
+    }
+    const isCurrent = () =>
+      this.isConnected &&
+      generation === this.managedEpoch &&
+      this.nativeManagedMode() === mode &&
+      client === this.gatewayClient &&
+      this.managedArchived === archived;
+    try {
+      const response = await client.request<SessionsListResult>("sessions.list", {
+        agentId: this.managedAgent(mode),
+        archived,
+        limit: 1000,
+      });
+      if (!isCurrent()) {
+        return;
+      }
+      if (!Array.isArray(response.sessions)) {
+        throw new Error("会话列表返回无效");
+      }
+      const key = this.getRouteSessionKey();
+      const pins = this.readManagedState().pins;
+      this.managedRows = response.sessions.map((row) => ({
+        key: row.key,
+        label: resolveSessionDisplayName(row.key, row),
+        meta: formatSidebarTimestamp(row.updatedAt),
+        href: pathForRoute("chat", this.basePath) + searchForSession(row.key),
+        active: row.key === key,
+        visuallyActive: this.activeRouteId === "chat" && row.key === key,
+        hasActiveRun: Boolean(row.hasActiveRun),
+        hasActiveSubagentRun: row.hasActiveSubagentRun,
+        kind: row.kind,
+        pinned: row.pinned === true || pins.includes(row.key),
+        unread: row.unread === true,
+        archived: row.archived ?? archived,
+        category: row.category,
+        updatedAt: row.updatedAt,
+        spawnedBy: row.spawnedBy,
+      }));
+    } catch {
+      if (isCurrent()) {
+        this.managedError = "读取会话失败，请重试";
+      }
+    } finally {
+      if (isCurrent()) {
+        this.managedLoading = false;
+      }
+    }
+  }
+
+  private showArchived(archived: boolean) {
+    this.managedArchived = archived;
+    this.managedLimit = 30;
+    void this.reloadManagedSessions();
+  }
+
+  private openCleanup(event: MouseEvent) {
+    if (!this.nativeManagedMode() || !this.connected || this.cleanupBusy) {
+      return;
+    }
+    this.cleanupTrigger = event.currentTarget as HTMLElement;
+    this.cleanupConfirm = true;
+    void this.updateComplete.then(() => {
+      const dialog = this.querySelector<HTMLDialogElement>("[data-k6-cleanup-dialog]");
+      if (!dialog || !this.cleanupConfirm) {
+        return;
+      }
+      if (!dialog.open) {
+        if (typeof dialog.showModal === "function") {
+          dialog.showModal();
+        } else {
+          dialog.setAttribute("open", "");
+        }
+      }
+      this.querySelector<HTMLElement>("[data-k6-cleanup-cancel]")?.focus();
+    });
+  }
+
+  private closeCleanup() {
+    if (this.cleanupBusy) {
+      return;
+    }
+    const dialog = this.querySelector<HTMLDialogElement>("[data-k6-cleanup-dialog]");
+    if (dialog?.open) {
+      if (typeof dialog.close === "function") {
+        dialog.close();
+      } else {
+        dialog.removeAttribute("open");
+      }
+    }
+    this.cleanupConfirm = false;
+    this.cleanupTrigger?.focus();
+    this.cleanupTrigger = null;
+  }
+
+  private async confirmCleanup() {
+    const mode = this.nativeManagedMode();
+    const client = this.gatewayClient;
+    const context = this.context;
+    if (
+      !this.cleanupConfirm ||
+      this.cleanupBusy ||
+      !mode ||
+      !client ||
+      !context ||
+      !this.connected
+    ) {
+      return;
+    }
+    const agentId = this.managedAgent(mode);
+    const scopeEpoch = this.managedScopeEpoch;
+    const isCurrent = () =>
+      scopeEpoch === this.managedScopeEpoch &&
+      this.isConnected &&
+      this.connected &&
+      client === this.gatewayClient &&
+      mode === this.nativeManagedMode();
+    const state = this.readManagedState();
+    this.cleanupBusy = true;
+    try {
+      const result = await cleanupSidebarSessions({
+        mode,
+        state,
+        currentKey: this.getRouteSessionKey(),
+        getState: () => this.readManagedState(),
+        getCurrentKey: () => this.getRouteSessionKey(),
+        getDefaultKey: () =>
+          buildAgentMainSessionKey({
+            agentId,
+            mainKey: resolveUiConfiguredMainKey({
+              agentsList: context.agents.state.agentsList,
+              hello: context.gateway.snapshot.hello,
+            }),
+          }),
+        isCurrent,
+        list: (params) => client.request("sessions.list", params),
+        remove: (params) =>
+          context.sessions.delete(params.key, { agentId: params.agentId, deleteTranscript: true }),
+      });
+      if (result.stale) {
+        this.notifySidebar(`已停止清理：删除 ${result.deleted} 个会话（模式或连接已切换）`);
+      } else if (!result.deleted && !result.failed && !result.skipped) {
+        this.notifySidebar("没有需要清理的会话");
+      } else {
+        this.notifySidebar(
+          `清理完成：删除 ${result.deleted} 个会话${result.failed ? `，${result.failed} 个失败` : ""}（当前、置顶、项目内会话已保留）`,
+        );
+      }
+    } catch {
+      this.notifySidebar("清理失败，请重试");
+    } finally {
+      this.cleanupBusy = false;
+      this.closeCleanup();
+      if (isCurrent()) {
+        void this.reloadManagedSessions();
+      }
+    }
+  }
+
+  private renderCleanupDialog() {
+    if (!this.cleanupConfirm) {
+      return nothing;
+    }
+    return html`<dialog
+      class="laolao-modal-mask"
+      data-k6-sidebar-native
+      data-k6-cleanup-dialog
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="k6-cleanup-title"
+      @cancel=${(event: Event) => {
+        event.preventDefault();
+        this.closeCleanup();
+      }}
+      @keydown=${(event: KeyboardEvent) => {
+        if (event.key === "Escape") {
+          event.preventDefault();
+          this.closeCleanup();
+        }
+        if (event.key === "Tab") {
+          const controls = Array.from(
+            (event.currentTarget as HTMLElement).querySelectorAll<HTMLButtonElement>(
+              "button:not(:disabled)",
+            ),
+          );
+          const index = controls.indexOf(document.activeElement as HTMLButtonElement);
+          if (
+            controls.length &&
+            ((event.shiftKey && index <= 0) || (!event.shiftKey && index === controls.length - 1))
+          ) {
+            event.preventDefault();
+            controls[event.shiftKey ? controls.length - 1 : 0]?.focus();
+          }
+        }
+      }}
+    >
+      <div class="laolao-modal">
+        <h3 class="laolao-modal__title" id="k6-cleanup-title">一键清理会话记录</h3>
+        <p class="laolao-modal__body">
+          只清理当前模式中未整理的会话及聊天记录。当前打开、置顶、运行中和项目内会话都会保留。此操作不可撤销，确定继续吗？
+        </p>
+        <div class="laolao-modal__buttons">
+          <button
+            type="button"
+            class="laolao-modal__btn"
+            data-k6-cleanup-cancel
+            ?disabled=${this.cleanupBusy}
+            @click=${() => this.closeCleanup()}
+          >
+            取消
+          </button>
+          <button
+            type="button"
+            class="laolao-modal__btn laolao-modal__btn--danger"
+            ?disabled=${this.cleanupBusy}
+            @click=${() => void this.confirmCleanup()}
+          >
+            ${this.cleanupBusy ? "清理中…" : "确认清理"}
+          </button>
+        </div>
+      </div>
+    </dialog>`;
+  }
+
+  private renderManagedGroup(group: ManagedSessionGroup<SidebarRecentSession>, mode: SkinMode) {
+    const name = group.id.startsWith("proj:") ? group.label : null;
+    const visible = group.collapsed
+      ? group.rows.filter((row) => row.hasActiveRun || row.hasActiveSubagentRun)
+      : group.id === "__recent"
+        ? group.rows.slice(0, this.managedLimit)
+        : group.rows;
+    const visibleKeys = new Set(visible.map((row) => row.key));
+    return html`<div
+      class="laolao-group ${name ? "laolao-project" : ""} ${group.collapsed
+        ? "laolao-group--collapsed"
+        : ""}"
+      data-laolao-group=${group.id}
+      @dragover=${(event: DragEvent) => {
+        if (name && sessionDragActive(event.dataTransfer)) {
+          event.preventDefault();
+        }
+      }}
+      @drop=${(event: DragEvent) => {
+        const key = readSessionDragData(event.dataTransfer);
+        if (name && key && this.nativeManagedMode() === mode) {
+          event.preventDefault();
+          void this.projects().assignSession(key, name);
+        }
+      }}
+    >
+      <div class="laolao-group__head">
+        <button
+          type="button"
+          class="laolao-group__toggle"
+          aria-label=${"折叠或展开" + group.label}
+          aria-expanded=${String(!group.collapsed)}
+          @click=${() => this.projects().toggleCollapsed(group.id)}
+        >
+          ${icons.chevronDown}
+        </button>
+        <span
+          class="laolao-group__label ${group.folder ? "laolao-group__label--folder" : ""}"
+          title=${group.folder || group.label}
+          >${group.label}</span
+        >
+        ${name
+          ? html`
+              <button
+                type="button"
+                class="laolao-group__action"
+                title="在此项目中新建会话"
+                aria-label=${"在" + name + "中新建会话"}
+                ?disabled=${!this.connected}
+                @click=${async () => {
+                  const key = await this.projects().createSession(name, this.managedAgent(mode));
+                  if (key && this.nativeManagedMode() === mode) {
+                    this.selectSession(key);
+                    void this.reloadManagedSessions();
+                  }
+                }}
+              >
+                ${icons.plus}
+              </button>
+              <button
+                type="button"
+                class="laolao-group__action"
+                title="管理项目文件夹"
+                aria-label=${"管理" + name + "文件夹"}
+                ?disabled=${!this.connected}
+                @click=${() => void this.projects().chooseFolderProject(name)}
+              >
+                ${icons.folder}
+              </button>
+              ${group.folder
+                ? html`<button
+                    type="button"
+                    class="laolao-group__action laolao-group__open"
+                    title="打开项目文件夹"
+                    aria-label=${"打开" + name + "文件夹"}
+                    @click=${() => this.projects().revealFolder(name)}
+                  >
+                    ${icons.externalLink}
+                  </button>`
+                : nothing}
+              <button
+                type="button"
+                class="laolao-group__action"
+                title="重命名项目"
+                aria-label=${"重命名" + name}
+                @click=${() => {
+                  const value = window.prompt("项目名称", name);
+                  if (value) {
+                    this.projects().renameGroup(name, value);
+                  }
+                }}
+              >
+                ${icons.penLine}
+              </button>
+              <button
+                type="button"
+                class="laolao-group__action"
+                title="移除分组（保留会话）"
+                aria-label=${"移除" + name + "分组"}
+                @click=${() => {
+                  if (window.confirm("移除该分组？会话记录将保留。")) {
+                    this.projects().removeGroup(name);
+                  }
+                }}
+              >
+                ${icons.trash}
+              </button>
+            `
+          : nothing}
+      </div>
+      ${!group.collapsed && group.folder
+        ? html`<div class="laolao-project__path" title=${group.folder}>
+            ${group.folder.replace(/^\/Users\/[^/]+/, "~")}
+          </div>`
+        : nothing}
+      ${!group.collapsed || visible.length
+        ? html`<div class="laolao-group__list sidebar-recent-sessions__list">
+            ${group.dateBuckets && !group.collapsed
+              ? group.dateBuckets.map((bucket) => {
+                  const rows = bucket.rows.filter((row) => visibleKeys.has(row.key));
+                  return rows.length
+                    ? html`<div class="pinkie-session-date">${bucket.label}</div>
+                        ${rows.map((row) => this.renderManagedBranchRow(row, group.rows))}`
+                    : nothing;
+                })
+              : visible.map((row) => this.renderManagedBranchRow(row, group.rows))}
+            ${!visible.length
+              ? html`<div class="laolao-group__empty">
+                  ${this.managedLoading ? "正在读取…" : name ? "点 ＋ 开始一个会话" : "暂无会话"}
+                </div>`
+              : nothing}
+          </div>`
+        : nothing}
+      ${group.id === "__recent" && !group.collapsed && group.rows.length > this.managedLimit
+        ? html`<button
+            class="laolao-managed-button"
+            type="button"
+            @click=${() => (this.managedLimit += 30)}
+          >
+            显示更多会话
+          </button>`
+        : nothing}
+    </div>`;
+  }
+
+  private renderManagedBranchRow(row: SidebarRecentSession, rows: SidebarRecentSession[]) {
+    const keys = new Set(rows.map((each) => each.key));
+    return row.spawnedBy && keys.has(row.spawnedBy)
+      ? html`<div class="pinkie-session-branch">${this.renderManagedRow(row)}</div>`
+      : this.renderManagedRow(row);
+  }
+
+  private renderManagedRow(row: SidebarRecentSession) {
+    const current = this.getRouteSessionKey();
+    return this.renderRecentSession({
+      ...row,
+      active: row.key === current,
+      visuallyActive: this.activeRouteId === "chat" && row.key === current,
+      pinned: row.pinned || this.readManagedState().pins.includes(row.key),
+    });
+  }
+
+  private renderManagedSessions(fallback: SidebarRecentSession[]) {
+    const mode = this.nativeManagedMode();
+    if (!mode) {
+      return nothing;
+    }
+    const state = this.readManagedState();
+    const rows = this.managedRows ?? (this.managedArchived ? [] : fallback);
+    const query = this.managedQuery.trim().toLocaleLowerCase();
+    const matching = query
+      ? rows.filter(
+          (row) =>
+            row.label.toLocaleLowerCase().includes(query) ||
+            (projectOfSession(state, row.key) ?? "").toLocaleLowerCase().includes(query),
+        )
+      : rows;
+    const groups = managedSidebarGroups(matching, state, {
+      mode,
+      archived: this.managedArchived,
+      currentKey: this.getRouteSessionKey(),
+    });
+    return html`<div
+      class="sidebar-recent-sessions laolao-session-manager"
+      data-k6-sidebar-native
+      aria-label="会话管理"
+    >
+      <div class="laolao-session-controls">
+        <button
+          type="button"
+          class="laolao-managed-button pinkie-sidebar-entry pinkie-sidebar-entry--search"
+          aria-expanded=${String(this.managedSearch)}
+          @click=${() => {
+            this.managedSearch = !this.managedSearch;
+            if (!this.managedSearch) {
+              this.managedQuery = "";
+            } else {
+              void this.updateComplete.then(() =>
+                this.querySelector<HTMLInputElement>("[data-k6-session-search]")?.focus(),
+              );
+            }
+          }}
+        >
+          ${icons.search} 搜索
+        </button>
+        <button
+          type="button"
+          class="laolao-managed-button pinkie-sidebar-entry pinkie-sidebar-entry--artifacts"
+          @click=${() => {
+            const artifacts = (window as unknown as { PinkieArtifacts?: { open?: () => void } })
+              .PinkieArtifacts;
+            if (artifacts?.open) {
+              artifacts.open();
+            } else {
+              this.notifySidebar("作品库正在准备中");
+            }
+          }}
+        >
+          作品
+        </button>
+        <button
+          type="button"
+          class="laolao-managed-button"
+          ?disabled=${!this.connected}
+          @click=${() => this.showArchived(!this.managedArchived)}
+        >
+          ${this.managedArchived ? "返回进行中的会话" : "已归档"}
+        </button>
+        ${!this.managedArchived
+          ? html`<button
+              type="button"
+              class="laolao-managed-button laolao-cleanup-btn"
+              ?disabled=${!this.connected || this.cleanupBusy}
+              @click=${(e: MouseEvent) => this.openCleanup(e)}
+            >
+              一键清理会话记录
+            </button>`
+          : nothing}
+      </div>
+      ${this.managedSearch
+        ? html`<input
+            type="search"
+            class="laolao-menu__input"
+            data-k6-session-search
+            aria-label="搜索当前模式的会话"
+            .value=${this.managedQuery}
+            @input=${(event: Event) => {
+              this.managedQuery = (event.target as HTMLInputElement).value;
+              this.managedLimit = 30;
+            }}
+            @keydown=${(event: KeyboardEvent) => {
+              if (event.key === "Escape") {
+                this.managedSearch = false;
+                this.managedQuery = "";
+                void this.updateComplete.then(() =>
+                  this.querySelector<HTMLElement>(".pinkie-sidebar-entry--search")?.focus(),
+                );
+              }
+            }}
+          />`
+        : nothing}
+      ${this.managedError
+        ? html`<p role="alert">
+            ${this.managedError}
+            <button type="button" @click=${() => void this.reloadManagedSessions()}>重试</button>
+          </p>`
+        : nothing}
+      <div class="laolao-managed-groups">
+        ${groups
+          .filter((group) => group.id === "__pins")
+          .map((group) => this.renderManagedGroup(group, mode))}
+        ${!this.managedArchived
+          ? html`<div id="laolao-projects" class="laolao-group">
+              <div class="laolao-group__head pinkie-project-heading">
+                <button
+                  type="button"
+                  class="laolao-group__toggle"
+                  aria-label="折叠或展开项目"
+                  aria-expanded=${String(!state.collapsed["__projects"])}
+                  @click=${() => this.projects().toggleCollapsed("__projects")}
+                >
+                  ${icons.chevronDown}
+                </button>
+                <span class="laolao-group__label">项目</span>
+                <button
+                  type="button"
+                  class="laolao-group__action laolao-group__add-project"
+                  title="选择文件夹并建立项目"
+                  aria-label="选择文件夹并建立项目"
+                  ?disabled=${!this.connected}
+                  @click=${() => void this.projects().chooseFolderProject()}
+                >
+                  ${icons.folder}
+                </button>
+                <button
+                  type="button"
+                  class="laolao-group__action"
+                  title="仅创建会话分组"
+                  aria-label="仅创建会话分组"
+                  @click=${() => {
+                    const name = window.prompt("新建会话分组");
+                    if (name) {
+                      this.projects().createGroup(name);
+                    }
+                  }}
+                >
+                  ${icons.plus}
+                </button>
+              </div>
+              ${!state.collapsed["__projects"]
+                ? html`<div id="laolao-projects-list" class="laolao-group__list">
+                    ${groups
+                      .filter((group) => group.id.startsWith("proj:"))
+                      .map((group) => this.renderManagedGroup(group, mode))}
+                  </div>`
+                : nothing}
+            </div>`
+          : nothing}
+        ${groups
+          .filter((group) => group.id === "__recent" || group.id === "__archive")
+          .map((group) => this.renderManagedGroup(group, mode))}
+      </div>
+      ${this.renderCleanupDialog()}
+    </div>`;
+  }
+
   private renderSessions() {
     const context = this.context;
     const {
@@ -1659,115 +2610,117 @@ class AppSidebar extends LitElement {
           : newSessionControl}
         ${this.collapsed
           ? nothing
-          : html`
-              <div class="sidebar-recent-sessions" aria-label=${titleForRoute("sessions")}>
-                ${sections.map((section) => {
-                  if (section.id === "pinned" || section.category !== undefined) {
-                    const group = section.category;
+          : this.nativeManagedMode()
+            ? this.renderManagedSessions(recentSessions)
+            : html`
+                <div class="sidebar-recent-sessions" aria-label=${titleForRoute("sessions")}>
+                  ${sections.map((section) => {
+                    if (section.id === "pinned" || section.category !== undefined) {
+                      const group = section.category;
+                      return html`
+                        <div class="sidebar-recent-sessions__group">
+                          <div
+                            class="sidebar-recent-sessions__head"
+                            @contextmenu=${group
+                              ? (event: MouseEvent) => {
+                                  event.preventDefault();
+                                  this.openSessionGroupMenu(
+                                    group,
+                                    event.clientX,
+                                    event.clientY,
+                                    null,
+                                  );
+                                }
+                              : nothing}
+                          >
+                            <span class="sidebar-recent-sessions__label-text"
+                              >${section.id === "pinned"
+                                ? t("sessionsView.pinned")
+                                : section.category}</span
+                            >
+                            ${group
+                              ? html`
+                                  <button
+                                    type="button"
+                                    class="sidebar-session-group-actions"
+                                    title=${t("sessionsView.groupMenu", { group })}
+                                    aria-label=${t("sessionsView.groupMenu", { group })}
+                                    aria-haspopup="menu"
+                                    aria-expanded=${String(this.sessionGroupMenu?.group === group)}
+                                    @click=${(event: MouseEvent) => {
+                                      event.stopPropagation();
+                                      const trigger = event.currentTarget as HTMLElement;
+                                      const rect = trigger.getBoundingClientRect();
+                                      this.openSessionGroupMenu(
+                                        group,
+                                        rect.right,
+                                        rect.bottom + 4,
+                                        trigger,
+                                      );
+                                    }}
+                                  >
+                                    ${icons.moreHorizontal}
+                                  </button>
+                                `
+                              : nothing}
+                          </div>
+                          <div class="sidebar-recent-sessions__list">
+                            ${section.rows.map((session) => this.renderRecentSession(session))}
+                          </div>
+                        </div>
+                      `;
+                    }
                     return html`
                       <div class="sidebar-recent-sessions__group">
-                        <div
-                          class="sidebar-recent-sessions__head"
-                          @contextmenu=${group
-                            ? (event: MouseEvent) => {
-                                event.preventDefault();
-                                this.openSessionGroupMenu(
-                                  group,
-                                  event.clientX,
-                                  event.clientY,
-                                  null,
-                                );
-                              }
-                            : nothing}
-                        >
+                        <div class="sidebar-recent-sessions__head">
                           <span class="sidebar-recent-sessions__label-text"
-                            >${section.id === "pinned"
-                              ? t("sessionsView.pinned")
-                              : section.category}</span
+                            >${hasCategorySections && section.rows.length > 0
+                              ? t("sessionsView.ungrouped")
+                              : t("sessionsView.title")}</span
                           >
-                          ${group
-                            ? html`
-                                <button
-                                  type="button"
-                                  class="sidebar-session-group-actions"
-                                  title=${t("sessionsView.groupMenu", { group })}
-                                  aria-label=${t("sessionsView.groupMenu", { group })}
-                                  aria-haspopup="menu"
-                                  aria-expanded=${String(this.sessionGroupMenu?.group === group)}
-                                  @click=${(event: MouseEvent) => {
-                                    event.stopPropagation();
-                                    const trigger = event.currentTarget as HTMLElement;
-                                    const rect = trigger.getBoundingClientRect();
-                                    this.openSessionGroupMenu(
-                                      group,
-                                      rect.right,
-                                      rect.bottom + 4,
-                                      trigger,
-                                    );
-                                  }}
-                                >
-                                  ${icons.moreHorizontal}
-                                </button>
-                              `
-                            : nothing}
+                          ${this.renderAgentScope(routeSessionKey, selectedAgentId)}
+                          <button
+                            type="button"
+                            class="sidebar-session-sort"
+                            title=${t("chat.sidebar.sortSessions")}
+                            aria-label=${t("chat.sidebar.sortSessions")}
+                            aria-haspopup="menu"
+                            aria-expanded=${String(this.sessionSortMenuPosition !== null)}
+                            @click=${(event: MouseEvent) => {
+                              const trigger = event.currentTarget as HTMLElement;
+                              const rect = trigger.getBoundingClientRect();
+                              this.openSessionSortMenu(rect.right, rect.bottom + 4, trigger);
+                            }}
+                          >
+                            ${icons.listFilter}
+                          </button>
                         </div>
                         <div class="sidebar-recent-sessions__list">
-                          ${section.rows.map((session) => this.renderRecentSession(session))}
+                          ${recentSessions.length === 0
+                            ? this.renderChatFallback()
+                            : section.rows.map((session) => this.renderRecentSession(session))}
                         </div>
-                      </div>
-                    `;
-                  }
-                  return html`
-                    <div class="sidebar-recent-sessions__group">
-                      <div class="sidebar-recent-sessions__head">
-                        <span class="sidebar-recent-sessions__label-text"
-                          >${hasCategorySections && section.rows.length > 0
-                            ? t("sessionsView.ungrouped")
-                            : t("sessionsView.title")}</span
-                        >
-                        ${this.renderAgentScope(routeSessionKey, selectedAgentId)}
-                        <button
-                          type="button"
-                          class="sidebar-session-sort"
-                          title=${t("chat.sidebar.sortSessions")}
-                          aria-label=${t("chat.sidebar.sortSessions")}
-                          aria-haspopup="menu"
-                          aria-expanded=${String(this.sessionSortMenuPosition !== null)}
+                        <a
+                          href=${pathForRoute("sessions", this.basePath)}
+                          class="sidebar-recent-sessions__all"
                           @click=${(event: MouseEvent) => {
-                            const trigger = event.currentTarget as HTMLElement;
-                            const rect = trigger.getBoundingClientRect();
-                            this.openSessionSortMenu(rect.right, rect.bottom + 4, trigger);
+                            if (!shouldHandleNavigationClick(event)) {
+                              return;
+                            }
+                            event.preventDefault();
+                            this.onNavigate?.("sessions");
                           }}
                         >
-                          ${icons.listFilter}
-                        </button>
+                          <span>${t("chat.sidebar.allSessions")}</span>
+                          <span class="sidebar-recent-sessions__all-icon" aria-hidden="true"
+                            >${icons.chevronRight}</span
+                          >
+                        </a>
                       </div>
-                      <div class="sidebar-recent-sessions__list">
-                        ${recentSessions.length === 0
-                          ? this.renderChatFallback()
-                          : section.rows.map((session) => this.renderRecentSession(session))}
-                      </div>
-                      <a
-                        href=${pathForRoute("sessions", this.basePath)}
-                        class="sidebar-recent-sessions__all"
-                        @click=${(event: MouseEvent) => {
-                          if (!shouldHandleNavigationClick(event)) {
-                            return;
-                          }
-                          event.preventDefault();
-                          this.onNavigate?.("sessions");
-                        }}
-                      >
-                        <span>${t("chat.sidebar.allSessions")}</span>
-                        <span class="sidebar-recent-sessions__all-icon" aria-hidden="true"
-                          >${icons.chevronRight}</span
-                        >
-                      </a>
-                    </div>
-                  `;
-                })}
-              </div>
-            `}
+                    `;
+                  })}
+                </div>
+              `}
       </section>
     `;
   }
