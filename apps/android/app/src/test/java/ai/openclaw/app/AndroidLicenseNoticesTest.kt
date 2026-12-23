@@ -40,6 +40,7 @@ class AndroidLicenseNoticesTest {
         "Bouncy Castle Provider",
         "CommonMark Java",
         "dnsjava",
+        "Haze",
         "KaTeX",
         "Kotlin Libraries",
         "Manrope",

@@ -22,22 +22,15 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -59,6 +52,8 @@ import androidx.core.content.ContextCompat
 import com.google.mlkit.vision.barcode.BarcodeScannerOptions
 import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.barcode.common.Barcode
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -97,6 +92,8 @@ internal fun ComputersScreen(
     }
     return
   }
+  val behind = rememberHazeState()
+  Backdrop(modifier = Modifier.hazeSource(behind))
   Column(
     modifier =
       Modifier
@@ -104,43 +101,42 @@ internal fun ComputersScreen(
         .safeDrawingPadding()
         .imePadding()
         .verticalScroll(rememberScrollState())
-        .padding(horizontal = 20.dp),
+        .padding(horizontal = 16.dp),
     verticalArrangement = Arrangement.spacedBy(12.dp),
   ) {
-    Row(modifier = Modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically) {
-      if (onBack != null) IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回") }
-      Text("我的电脑", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-      IconButton(onClick = { action.run { computers = app.pinkie.computers() } }) { Icon(Icons.Default.Refresh, contentDescription = "刷新") }
+    Row(modifier = Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+      if (onBack != null) RoundButton(Icons.AutoMirrored.Filled.ArrowBack, "返回", behind, onClick = onBack)
+      Text("我的电脑", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+      RoundButton(Icons.Default.Refresh, "刷新", behind) { action.run { computers = app.pinkie.computers() } }
     }
-    computers?.forEach { computer ->
-      val paired = app.pinkie.isPaired(computer.id)
-      val current = paired && active?.endsWith(computer.id) == true && connection.isConnected
-      ComputerRow(
-        computer = computer,
-        label =
-          when {
-            current -> "已连接"
-            paired -> "连接"
-            else -> null
-          },
-        enabled = !action.busy,
-      ) { if (current) onConnected() else connect { app.pinkie.connect(computer) } }
+    Column(modifier = Modifier.fillMaxWidth().glass(behind, Radii.card).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+      computers?.forEach { computer ->
+        val paired = app.pinkie.isPaired(computer.id)
+        val current = paired && active?.endsWith(computer.id) == true && connection.isConnected
+        ComputerRow(
+          computer = computer,
+          label =
+            when {
+              current -> "已连接"
+              paired -> "连接"
+              else -> null
+            },
+          enabled = !action.busy,
+        ) { if (current) onConnected() else connect { app.pinkie.connect(computer) } }
+      }
+      if (computers?.isEmpty() == true) {
+        Text("还没有电脑。在电脑的碧琪里登录同一个账号，并打开「手机连接」。", color = LocalGlass.current.inkSoft, modifier = Modifier.padding(6.dp))
+      }
+      if (typing) {
+        GlassField(value = code, onValueChange = { code = it }, label = "配对码")
+        MainPill(text = "配对", enabled = !action.busy && code.isNotBlank(), modifier = Modifier.fillMaxWidth()) { connect { app.pinkie.pair(code) } }
+      } else {
+        MainPill(text = "扫码配对", enabled = !action.busy, modifier = Modifier.fillMaxWidth()) { scanning = true }
+        QuietPill(text = "输入配对码", modifier = Modifier.fillMaxWidth()) { typing = true }
+      }
     }
-    if (computers?.isEmpty() == true) {
-      Text("还没有电脑。在电脑的碧琪里登录同一个账号，并打开「手机连接」。", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 12.dp))
-    }
-    Problem(action.problem)
-    if (action.busy) Text("请稍候…", color = MaterialTheme.colorScheme.onSurfaceVariant)
-    Button(onClick = { scanning = true }, enabled = !action.busy, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().height(50.dp)) {
-      Icon(Icons.Default.QrCodeScanner, contentDescription = null, modifier = Modifier.size(20.dp))
-      Text("扫码配对", modifier = Modifier.padding(start = 8.dp))
-    }
-    if (typing) {
-      OutlinedTextField(value = code, onValueChange = { code = it }, label = { Text("配对码") }, singleLine = true, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth())
-      Button(onClick = { connect { app.pinkie.pair(code) } }, enabled = !action.busy && code.isNotBlank(), shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) { Text("配对") }
-    } else {
-      TextButton(onClick = { typing = true }, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("输入配对码") }
-    }
+    Problem(action.problem, modifier = Modifier.fillMaxWidth())
+    if (action.busy) Text("请稍候…", color = LocalGlass.current.inkSoft, modifier = Modifier.align(Alignment.CenterHorizontally))
     if (onBack == null) {
       TextButton(onClick = { action.run { app.pinkie.signOut() } }, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("退出登录") }
     }
@@ -156,21 +152,18 @@ private fun ComputerRow(
   onClick: () -> Unit,
 ) {
   val online = computer.online == true
-  Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
-    Row(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-      StatusDot(online)
-      Column(modifier = Modifier.weight(1f)) {
-        Text(computer.name, style = MaterialTheme.typography.titleMedium)
-        Text(if (online) "在线" else "离线", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-      }
-      if (label != null) TextButton(onClick = onClick, enabled = enabled && online) { Text(label) }
+  Row(
+    modifier = Modifier.fillMaxWidth().background(LocalGlass.current.cell, Radii.cell).padding(horizontal = 16.dp, vertical = 14.dp),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(12.dp),
+  ) {
+    StatusDot(online)
+    Column(modifier = Modifier.weight(1f)) {
+      Text(computer.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+      Text(if (online) "在线" else "离线", style = MaterialTheme.typography.bodySmall, color = LocalGlass.current.inkSoft)
     }
+    if (label != null) TextButton(onClick = onClick, enabled = enabled && online) { Text(label, fontWeight = FontWeight.SemiBold) }
   }
-}
-
-@Composable
-internal fun StatusDot(on: Boolean) {
-  Box(Modifier.size(9.dp).background(if (on) Color(0xFF35A96B) else MaterialTheme.colorScheme.outline, CircleShape))
 }
 
 @Composable

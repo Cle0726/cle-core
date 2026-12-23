@@ -20,35 +20,41 @@ import ai.openclaw.app.ui.chat.toOutgoingAttachment
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.InputChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -65,39 +71,65 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.IOException
 
+/** The conversation fills the page; bar and composer float over it. */
 @Composable
 internal fun ChatPane(
   viewModel: MainViewModel,
   cards: List<PinkieCard>,
+  behind: HazeState,
   onOpenCard: (PinkieCard) -> Unit,
-  modifier: Modifier = Modifier,
 ) {
   val sessionKey by viewModel.chatSessionKey.collectAsState()
   val mainKey by viewModel.mainSessionKey.collectAsState()
   val approvals by viewModel.execApprovals.collectAsState()
   val error by viewModel.chatError.collectAsState()
+  var floating by remember { mutableStateOf(0) }
   LaunchedEffect(Unit) {
     resolveInitialChatLoadSessionKey(sessionKey, mainKey)?.let(viewModel::loadChat)
     viewModel.refreshChatSessions(limit = 100)
   }
-  Column(modifier = modifier.fillMaxWidth()) {
-    Messages(viewModel = viewModel, sessionKey = sessionKey, mainKey = mainKey, modifier = Modifier.weight(1f))
-    Column(modifier = Modifier.padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-      approvals.take(2).forEach { request -> CommandStrip(request) { viewModel.resolveExecApproval(request.id, it) } }
-      cards.take(3).forEach { card -> CardStrip(card) { onOpenCard(card) } }
-      if (cards.size > 3) Text("还有 ${cards.size - 3} 件等你", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-      if (!error.isNullOrBlank()) Problem("这条没有完成，请重试。")
+  Box(modifier = Modifier.fillMaxSize()) {
+    Backdrop(modifier = Modifier.hazeSource(behind)) {
+      Messages(viewModel = viewModel, sessionKey = sessionKey, mainKey = mainKey, bottom = with(LocalDensity.current) { floating.toDp() })
     }
-    Composer(viewModel)
+    Column(
+      modifier =
+        Modifier
+          .align(Alignment.BottomCenter)
+          .fillMaxWidth()
+          .onSizeChanged { floating = it.height }
+          .navigationBarsPadding()
+          .imePadding()
+          .padding(start = 14.dp, end = 14.dp, bottom = 10.dp),
+      verticalArrangement = Arrangement.spacedBy(10.dp),
+      horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+      val waiting = approvals.size + cards.size
+      val command = approvals.firstOrNull()
+      if (command != null) {
+        CommandCard(command, behind) { viewModel.resolveExecApproval(command.id, it) }
+      } else {
+        cards.firstOrNull()?.let { card -> CardPreview(card, behind) { onOpenCard(card) } }
+      }
+      if (waiting > 1) Text("还有 ${waiting - 1} 件等你", style = MaterialTheme.typography.labelMedium, color = LocalGlass.current.inkSoft)
+      if (!error.isNullOrBlank()) Problem("这条没有完成，请重试。")
+      Composer(viewModel, behind)
+    }
   }
 }
 
@@ -106,7 +138,7 @@ private fun Messages(
   viewModel: MainViewModel,
   sessionKey: String,
   mainKey: String,
-  modifier: Modifier = Modifier,
+  bottom: Dp,
 ) {
   val messages by viewModel.chatMessages.collectAsState()
   val loading by viewModel.chatHistoryLoading.collectAsState()
@@ -119,13 +151,14 @@ private fun Messages(
       buildChatTimeline(messages, running, tools, streaming, outboxItemsForSession(outbox, sessionKey, mainKey))
     }
   val reader = rememberChatReaderScrollController(sessionKey = sessionKey, timeline = timeline, historyLoading = loading)
-  Box(modifier = modifier.fillMaxWidth()) {
+  val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 78.dp
+  Box(modifier = Modifier.fillMaxSize()) {
     LazyColumn(
       state = reader.listState,
       reverseLayout = true,
       modifier = Modifier.fillMaxSize(),
-      verticalArrangement = Arrangement.spacedBy(12.dp),
-      contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+      verticalArrangement = Arrangement.spacedBy(10.dp),
+      contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = top, bottom = bottom + 12.dp),
     ) {
       items(timeline.items, key = ::chatTimelineItemKey) { item ->
         when (item) {
@@ -142,11 +175,11 @@ private fun Messages(
       if (loading) {
         CircularProgressIndicator(modifier = Modifier.align(Alignment.Center).size(28.dp), strokeWidth = 2.5.dp)
       } else {
-        Text("有什么要做的？", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.align(Alignment.Center))
+        Text("有什么要做的？", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.align(Alignment.Center))
       }
     }
     if (reader.showJumpToLatest) {
-      Surface(onClick = reader.jumpToLatest, shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh, shadowElevation = 4.dp, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp)) {
+      Surface(onClick = reader.jumpToLatest, shape = CircleShape, color = LocalGlass.current.sky[1], shadowElevation = 4.dp, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = bottom + 10.dp)) {
         Text("回到最新", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp))
       }
     }
@@ -163,28 +196,37 @@ internal fun automaticNote(text: String): String? {
 
 @Composable
 private fun MessageRow(message: ChatMessage) {
-  val text = message.content.filter { it.type == "text" }.mapNotNull { it.text }.joinToString("\n").trim()
+  val texts = message.content.filter { it.type == "text" }.mapNotNull { it.text }
+  val text = texts.joinToString("\n").trim()
+  val pictures = message.content.filter { it.type == "image" }.mapNotNull { it.base64 }
   val mine = message.role.equals("user", ignoreCase = true)
   val note = if (mine) automaticNote(text) else null
   when {
-    note != null -> Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+    note != null -> Text(note, style = MaterialTheme.typography.labelMedium, color = LocalGlass.current.inkSoft, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
     mine ->
-      Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-          message.content.mapNotNull { it.base64 }.forEach { Picture(it) }
-          if (text.isNotEmpty()) {
-            Surface(shape = RoundedCornerShape(20.dp, 20.dp, 6.dp, 20.dp), color = MaterialTheme.colorScheme.primaryContainer, contentColor = MaterialTheme.colorScheme.onPrimaryContainer) {
-              SelectionContainer { Text(text, modifier = Modifier.widthIn(max = 300.dp).padding(horizontal = 14.dp, vertical = 10.dp)) }
-            }
-          }
-        }
+      Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        pictures.forEach { Picture(it) }
+        if (text.isNotEmpty()) SelectionContainer { MyWords(text) }
       }
     else ->
       Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        message.content.filter { it.type == "image" }.mapNotNull { it.base64 }.forEach { Picture(it) }
+        pictures.forEach { Picture(it) }
         if (text.isNotEmpty()) PinkieText(text, streaming = false)
       }
   }
+}
+
+@Composable
+private fun MyWords(text: String) {
+  Text(
+    text,
+    style = MaterialTheme.typography.bodyLarge,
+    modifier =
+      Modifier
+        .widthIn(max = 300.dp)
+        .background(LocalGlass.current.mine, RoundedCornerShape(22.dp))
+        .padding(horizontal = 16.dp, vertical = 11.dp),
+  )
 }
 
 @Composable
@@ -192,17 +234,25 @@ private fun PinkieText(
   text: String,
   streaming: Boolean,
 ) {
-  if (streaming) {
-    ChatMarkdown(text = text, textColor = MaterialTheme.colorScheme.onBackground, isStreaming = true)
-  } else {
-    SelectionContainer { Column { ChatMarkdown(text = text, textColor = MaterialTheme.colorScheme.onBackground) } }
+  Box(
+    modifier =
+      Modifier
+        .widthIn(max = 344.dp)
+        .background(LocalGlass.current.cell, RoundedCornerShape(22.dp))
+        .padding(horizontal = 16.dp, vertical = 12.dp),
+  ) {
+    if (streaming) {
+      ChatMarkdown(text = text, textColor = LocalGlass.current.ink, isStreaming = true)
+    } else {
+      SelectionContainer { ChatMarkdown(text = text, textColor = LocalGlass.current.ink) }
+    }
   }
 }
 
 @Composable
 private fun Picture(base64: String) {
   rememberBase64ImageState(base64).image?.let { image ->
-    Image(bitmap = image, contentDescription = "图片", modifier = Modifier.heightIn(max = 260.dp).clip(RoundedCornerShape(14.dp)))
+    Image(bitmap = image, contentDescription = "图片", modifier = Modifier.heightIn(max = 260.dp).clip(Radii.cell))
   }
 }
 
@@ -210,7 +260,7 @@ private fun Picture(base64: String) {
 private fun Working(label: String) {
   Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
     CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
-    Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text(label, style = MaterialTheme.typography.bodyMedium, color = LocalGlass.current.inkSoft)
   }
 }
 
@@ -234,9 +284,7 @@ private fun OutboxRow(
   onDelete: () -> Unit,
 ) {
   Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
-    Surface(shape = RoundedCornerShape(20.dp, 20.dp, 6.dp, 20.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
-      Text(item.text, modifier = Modifier.widthIn(max = 300.dp).padding(horizontal = 14.dp, vertical = 10.dp))
-    }
+    MyWords(item.text)
     if (item.status == ChatOutboxStatus.Failed) {
       Row(verticalAlignment = Alignment.CenterVertically) {
         Text("没有发出去", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
@@ -250,7 +298,10 @@ private fun OutboxRow(
 }
 
 @Composable
-private fun Composer(viewModel: MainViewModel) {
+private fun Composer(
+  viewModel: MainViewModel,
+  behind: HazeState,
+) {
   val running by viewModel.pendingRunCount.collectAsState()
   val thinking by viewModel.chatThinkingLevel.collectAsState()
   var input by rememberSaveable { mutableStateOf("") }
@@ -291,43 +342,45 @@ private fun Composer(viewModel: MainViewModel) {
       }
     }
   }
-  Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+  Column(modifier = Modifier.fillMaxWidth().glass(behind, RoundedCornerShape(28.dp)).padding(5.dp)) {
     if (attachments.isNotEmpty()) {
-      Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+      Row(modifier = Modifier.padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         attachments.toList().take(3).forEach { file ->
           InputChip(
             selected = false,
             onClick = { attachments.remove(file) },
-            label = { Text(file.fileName.takeLast(14), maxLines = 1) },
+            shape = CircleShape,
+            label = { Text(file.fileName.takeLast(10), maxLines = 1) },
             trailingIcon = { Icon(Icons.Default.Close, contentDescription = "移除", modifier = Modifier.size(16.dp)) },
           )
         }
         if (attachments.size > 3) Text("+${attachments.size - 3}", modifier = Modifier.align(Alignment.CenterVertically))
       }
     }
-    Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-      OutlinedTextField(
+    Row(verticalAlignment = Alignment.Bottom) {
+      IconButton(onClick = { pick.launch("image/*") }, modifier = Modifier.size(46.dp)) { Icon(Icons.Default.Add, contentDescription = "加图片") }
+      BasicTextField(
         value = input,
         onValueChange = { input = it },
-        placeholder = { Text("让碧琪做点什么") },
         maxLines = 6,
-        shape = RoundedCornerShape(24.dp),
-        colors =
-          OutlinedTextFieldDefaults.colors(
-            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-            unfocusedBorderColor = Color.Transparent,
-            focusedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f),
-          ),
-        leadingIcon = { IconButton(onClick = { pick.launch("image/*") }) { Icon(Icons.Default.Add, contentDescription = "加图片") } },
-        modifier = Modifier.weight(1f),
+        textStyle = MaterialTheme.typography.bodyLarge.copy(color = LocalGlass.current.ink),
+        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+        modifier = Modifier.weight(1f).align(Alignment.CenterVertically).padding(vertical = 10.dp),
+        decorationBox = { field ->
+          Box {
+            if (input.isEmpty()) Text("让碧琪做点什么", style = MaterialTheme.typography.bodyLarge, color = LocalGlass.current.inkSoft)
+            field()
+          }
+        },
       )
-      if (running > 0 && input.isBlank() && attachments.isEmpty()) {
-        FilledIconButton(onClick = viewModel::abortChat, modifier = Modifier.padding(bottom = 4.dp).size(48.dp)) { Icon(Icons.Default.Stop, contentDescription = "停止") }
-      } else {
-        FilledIconButton(onClick = { send() }, enabled = input.isNotBlank() || attachments.isNotEmpty(), modifier = Modifier.padding(bottom = 4.dp).size(48.dp)) {
-          Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "发送", modifier = Modifier.size(20.dp))
-        }
+      val stopping = running > 0 && input.isBlank() && attachments.isEmpty()
+      FilledIconButton(
+        onClick = { if (stopping) viewModel.abortChat() else send() },
+        enabled = stopping || input.isNotBlank() || attachments.isNotEmpty(),
+        colors = IconButtonDefaults.filledIconButtonColors(containerColor = LocalGlass.current.ink, contentColor = LocalGlass.current.sky[1]),
+        modifier = Modifier.size(46.dp),
+      ) {
+        if (stopping) Icon(Icons.Default.Stop, contentDescription = "停止") else Icon(Icons.Default.ArrowUpward, contentDescription = "发送", modifier = Modifier.size(22.dp))
       }
     }
   }
