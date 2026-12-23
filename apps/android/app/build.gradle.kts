@@ -85,7 +85,7 @@ android {
   }
 
   defaultConfig {
-    applicationId = "ai.openclaw.app"
+    applicationId = "cv.cle0726.pinkie"
     minSdk = 31
     targetSdk = 36
     versionCode = openClawAndroidVersionCode

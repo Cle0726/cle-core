@@ -22,6 +22,7 @@ import kotlinx.coroutines.launch
 class PinkieReminders(
   private val context: Context,
   private val link: PinkieLink,
+  private val cards: PinkieCards,
   private val runtime: NodeRuntime,
 ) {
   private companion object {
@@ -29,6 +30,7 @@ class PinkieReminders(
     const val POLL_MS = 60_000L
     const val APPROVAL_TAG = "approval"
     const val EVENT_TAG = "event"
+    const val CARD_TAG = "card"
   }
 
   private val manager = context.getSystemService(NotificationManager::class.java)
@@ -37,6 +39,7 @@ class PinkieReminders(
     coroutineScope {
       manager.createNotificationChannel(NotificationChannel(CHANNEL_ID, "碧琪提醒", NotificationManager.IMPORTANCE_HIGH))
       launch { watchApprovals() }
+      launch { watchCards() }
       while (true) {
         if (link.session.value != null) {
           val events =
@@ -46,11 +49,38 @@ class PinkieReminders(
               emptyList()
             }
           // On screen the conversation already shows the result.
-          if (!runtime.isForeground.value) events.forEach { show(EVENT_TAG, it.seq.hashCode(), it.title, it.body) }
+          if (!runtime.isForeground.value) {
+            val (waiting, finished) = events.partition { it.kind == "approval" }
+            finished.forEach { show(EVENT_TAG, it.seq.hashCode(), it.title, it.body) }
+            // The server only knows that something is waiting; the words come from the computer itself.
+            if (waiting.isNotEmpty() && !loadCards()) waiting.last().let { show(EVENT_TAG, it.seq.hashCode(), it.title, it.body) }
+          }
         }
         delay(POLL_MS)
       }
     }
+
+  private suspend fun loadCards(): Boolean =
+    try {
+      cards.refresh()
+      true
+    } catch (_: PinkieException) {
+      false
+    } catch (_: IllegalStateException) {
+      // Not connected to the computer right now.
+      false
+    }
+
+  private suspend fun watchCards() {
+    var shown = emptySet<String>()
+    combine(cards.waiting, runtime.isForeground) { waiting, foreground -> if (foreground) emptyList() else waiting }
+      .collect { waiting ->
+        val now = waiting.map { it.id }.toSet()
+        waiting.filter { it.id !in shown }.forEach { show(CARD_TAG, it.id.hashCode(), if (it.isNotice) "碧琪告诉你" else "碧琪在等你确认", it.title) }
+        (shown - now).forEach { manager.cancel(CARD_TAG, it.hashCode()) }
+        shown = now
+      }
+  }
 
   private suspend fun watchApprovals() {
     var shown = emptySet<String>()
