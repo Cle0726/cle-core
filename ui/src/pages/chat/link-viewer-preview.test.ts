@@ -213,7 +213,7 @@ describe("createLinkPreview", () => {
     }
   });
 
-  it("leaves outside Escape alone and does not reclaim focus once another control took it", () => {
+  it("closes on outside Escape without consuming the event or reclaiming focus", () => {
     const h = previewHarness();
     const trigger = document.createElement("button");
     const outside = document.createElement("button");
@@ -228,7 +228,12 @@ describe("createLinkPreview", () => {
       });
       outside.dispatchEvent(escape);
       expect(escape.defaultPrevented).toBe(false);
-      expect(document.getElementById(LINK_VIEWER_ID)?.classList.contains("is-open")).toBe(true);
+      expect(document.activeElement).toBe(outside);
+      h.run(180);
+      expect(document.getElementById(LINK_VIEWER_ID)).toBeNull();
+
+      h.preview.open("https://example.com/", trigger);
+      outside.focus();
       // If focus later returns to the preview, still do not resurrect the old trigger.
       const close = h.q<HTMLButtonElement>(".laolao-link-viewer__close")!;
       close.focus();

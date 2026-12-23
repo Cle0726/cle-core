@@ -481,11 +481,21 @@ export const createComposerTrayController = (adapters: TrayAdapters = {}): TrayC
       win.dispatchEvent(new CustomEvent("laolao:toast", { detail: { message } }));
     });
   const isMac = adapters.isMac ?? (() => /^Mac/i.test(win.navigator?.platform || ""));
-  const screenshotHost = (input: Element): ScreenshotHost => ({
-    getAttachTarget: () => findPhotoInput(input),
-    notice,
-    isMac,
-  });
+  let disposed = false;
+  const screenshotHost = (input: Element): ScreenshotHost => {
+    const pane = input.closest<Element & { state?: { sessionKey?: string } }>("openclaw-chat-pane");
+    const key = pane?.state?.sessionKey;
+    return {
+      getAttachTarget: () => findPhotoInput(input),
+      ownsDraft: () =>
+        !disposed &&
+        input.isConnected &&
+        input.closest("openclaw-chat-pane") === pane &&
+        (!pane || pane.state?.sessionKey === key),
+      notice,
+      isMac,
+    };
+  };
 
   let menu: HTMLDivElement | null = null;
   let anchor: HTMLButtonElement | null = null;
@@ -580,8 +590,9 @@ export const createComposerTrayController = (adapters: TrayAdapters = {}): TrayC
       // 先关菜单，再弹浏览器自己的「选择要共享的屏幕或窗口」。
       attachRows.push(
         buildScreenshotRow(doc, () => {
+          const captureHost = screenshotHost(input);
           close();
-          void runScreenshot(shotHost);
+          void runScreenshot(captureHost);
         }),
       );
     }
@@ -758,6 +769,7 @@ export const createComposerTrayController = (adapters: TrayAdapters = {}): TrayC
   }
 
   function dispose(): void {
+    disposed = true;
     close();
     doc.removeEventListener("pointerdown", onPointerDown, true);
     doc.removeEventListener("keydown", onKeyDown, true);

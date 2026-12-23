@@ -128,6 +128,38 @@ describe("SessionBoardController", () => {
     h.controller.detach();
   });
 
+  it("folds the Pinkie panel 12 → 16 → 12, keeping the toggle focused and rows selectable", async () => {
+    const h = setup(Array.from({ length: 16 }, (_, i) => running(`agent:main:s${i}`)));
+    try {
+      h.controller.open();
+      await flush();
+      const panel = document.querySelector<HTMLElement>(".pk-sb-panel")!;
+      const rows = () => [...panel.querySelectorAll<HTMLElement>(".pk-sb-row")];
+      const fold = () => panel.querySelector<HTMLButtonElement>("[data-sb-fold]")!;
+      expect(rows()).toHaveLength(12);
+      fold().focus();
+      fold().click();
+      expect(rows()).toHaveLength(16);
+      expect(fold().textContent?.trim()).toBe("收起");
+      expect(fold().getAttribute("aria-expanded")).toBe("true");
+      expect(document.activeElement).toBe(fold());
+      fold().click();
+      expect(rows()).toHaveLength(12);
+      expect(fold().textContent?.trim()).toBe("还有 4 个在跑");
+      expect(fold().getAttribute("aria-expanded")).toBe("false");
+      expect(document.activeElement).toBe(fold());
+      rows()[0].focus();
+      rows()[0].dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+      expect(document.activeElement).toBe(rows()[1]);
+      const selected = rows()[1].dataset.sbKey;
+      rows()[1].dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      expect(h.openSession).toHaveBeenCalledWith(selected);
+      expect(document.querySelector(".pk-sb-panel")).toBeNull();
+    } finally {
+      h.controller.detach();
+    }
+  });
+
   it("opens a session from a row click and closes the panel", async () => {
     const h = setup([running("agent:main:a")]);
     h.controller.open();

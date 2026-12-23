@@ -143,12 +143,20 @@ export function installImageViewer(
       controller.handleBackdropClick(event.target === viewer);
     });
     const onKeyDown = (event: KeyboardEvent): void => {
-      // A stacked modal owns its Tab/Escape; a stray background button does not.
+      // A stacked modal owns its Tab/Escape. Ordinary external focus also
+      // keeps its own Tab navigation rather than being pulled into the viewer.
       if ((event.key !== "Tab" && event.key !== "Escape") || anotherModalHasFocus(viewer)) {
         return;
       }
       // The close button is the only tab stop in this dialog.
-      if (event.key === "Tab" && !event.altKey && !event.ctrlKey && !event.metaKey) {
+      if (
+        event.key === "Tab" &&
+        event.target instanceof Node &&
+        viewer.contains(event.target) &&
+        !event.altKey &&
+        !event.ctrlKey &&
+        !event.metaKey
+      ) {
         event.preventDefault();
         closeButton.focus({ preventScroll: true });
         return;

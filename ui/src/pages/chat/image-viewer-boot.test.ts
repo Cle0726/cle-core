@@ -207,16 +207,28 @@ describe("installImageViewer", () => {
     expect(document.activeElement).toBe(action);
   });
 
-  it("recaptures Tab when focus drifts to an ordinary background control", () => {
+  it("does not intercept forward or reverse Tab from ordinary external controls", () => {
     boot = installImageViewer(target());
+    const opener = document.createElement("button");
+    const background = document.createElement("textarea");
+    document.body.append(opener, background);
+    opener.focus();
     boot?.bridge.open("https://x/view.png");
-    const background = document.createElement("button");
-    document.body.append(background);
     background.focus();
-    const tab = new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true });
-    background.dispatchEvent(tab);
-    expect(tab.defaultPrevented).toBe(true);
-    expect(document.activeElement).toBe(document.querySelector("#laolao-image-viewer button"));
+    for (const shiftKey of [false, true]) {
+      const tab = new KeyboardEvent("keydown", {
+        key: "Tab",
+        shiftKey,
+        bubbles: true,
+        cancelable: true,
+      });
+      background.dispatchEvent(tab);
+      expect(tab.defaultPrevented).toBe(false);
+      expect(document.activeElement).toBe(background);
+      expect(document.getElementById("laolao-image-viewer")).not.toBeNull();
+    }
+    boot?.bridge.close();
+    expect(document.activeElement).toBe(background);
   });
 
   it("returns to a bare chat image without permanently changing its tab order", () => {

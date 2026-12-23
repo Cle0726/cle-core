@@ -2083,6 +2083,9 @@ html[data-pinkie-study-desk] :is(.laolao-learning-notes, .pinkie-library) {
   transform: none;
 }
 @media (prefers-reduced-motion: reduce) {
+  #pinkie-study-desk {
+    --pinkie-reduced-motion-duration: 0s;
+  }
   #pinkie-study-desk,
   #pinkie-study-desk *,
   #pinkie-study-desk *::before,

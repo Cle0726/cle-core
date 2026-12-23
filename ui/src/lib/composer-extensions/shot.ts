@@ -16,6 +16,8 @@ export interface ScreenshotHost {
   /** The native file input the attach pipeline already listens on, or null when
    * attaching isn't currently possible (e.g. send is disabled). */
   getAttachTarget(): HTMLInputElement | null;
+  /** Whether the initiating composer still owns this capture. */
+  ownsDraft(): boolean;
   /** Surfaces a short, user-facing notice (failure/guidance text). Never called on cancel. */
   notice(message: string): void;
   /** True on macOS, where System Settings exposes a "Screen Recording" toggle to point users at. */
@@ -85,14 +87,20 @@ async function waitForFirstFrame(video: HTMLVideoElement): Promise<void> {
   }
 }
 
-async function captureFramePng(): Promise<Blob> {
+async function captureFramePng(ownsDraft: () => boolean): Promise<Blob | null> {
   const stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
   try {
+    if (!ownsDraft()) {
+      return null;
+    }
     const video = document.createElement("video");
     video.muted = true;
     video.playsInline = true;
     video.srcObject = stream;
     await waitForFirstFrame(video);
+    if (!ownsDraft()) {
+      return null;
+    }
     if (!video.videoWidth || !video.videoHeight) {
       throw new Error("no picture");
     }
@@ -136,7 +144,13 @@ const GENERIC_FAILURE_NOTICE = "没截到图：没抓到画面，可以再试一
  */
 export async function runScreenshot(host: ScreenshotHost, now: Date = new Date()): Promise<void> {
   try {
-    const blob = await captureFramePng();
+    if (!host.ownsDraft()) {
+      return;
+    }
+    const blob = await captureFramePng(() => host.ownsDraft());
+    if (!blob || !host.ownsDraft()) {
+      return;
+    }
     const target = host.getAttachTarget();
     if (!target || target.disabled) {
       throw new Error("attach target unavailable");
@@ -144,7 +158,7 @@ export async function runScreenshot(host: ScreenshotHost, now: Date = new Date()
     deliverToAttachTarget(target, blob, now);
   } catch (error) {
     const name = error instanceof DOMException ? error.name : undefined;
-    if (name === "AbortError") {
+    if (name === "AbortError" || !host.ownsDraft()) {
       return;
     }
     host.notice(name === "NotAllowedError" ? deniedNotice(host.isMac()) : GENERIC_FAILURE_NOTICE);

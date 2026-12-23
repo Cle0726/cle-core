@@ -56,7 +56,8 @@ html:is([data-pinkie-night], [data-theme-mode="dark"]) .pinkie-learning-inline {
 .pinkie-il-body[hidden] {
   display: none;
 }
-.pinkie-il-body p {
+.pinkie-il-body p,
+html[data-laolao-mode="learning"] .chat-group .chat-text .pinkie-il-body p {
   margin: 8px 0;
   white-space: pre-wrap;
 }

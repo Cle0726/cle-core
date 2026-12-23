@@ -50,19 +50,41 @@ function getCardHost(): Host {
   return window as unknown as Host;
 }
 
-// Only an injection that knows about this handshake may start the native owner.
-// Older packaged scripts still run their own renderer, regardless of load order.
-export function offerSessionCards() {
+// Current Product injections opt into this handshake. Older packages still
+// own their renderer whenever their script is present; a standalone Core page
+// must start without requiring an injection that is intentionally retired.
+export function offerSessionCards(): (() => void) | undefined {
   if (typeof window === "undefined" || typeof document === "undefined" || getCardHost()[START]) {
-    return;
+    return undefined;
   }
-  let started = false;
-  getCardHost()[START] = () => {
-    if (!started) {
-      startSessionCards();
-      started = true;
-    }
+  const host = getCardHost();
+  let stop: (() => void) | undefined;
+  const start = () => {
+    stop ??= startSessionCards();
     return true;
+  };
+  host[START] = start;
+  const standalone = () => {
+    const executableLegacy = [
+      ...document.querySelectorAll<HTMLScriptElement>('script[src*="laolao-session-cards.js"]'),
+    ].some((script) =>
+      /^(?:|module|(?:application|text)\/(?:java|ecma)script)$/i.test(script.type.trim()),
+    );
+    if (!executableLegacy) {
+      start();
+    }
+  };
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", standalone, { once: true });
+  } else {
+    standalone();
+  }
+  return () => {
+    document.removeEventListener("DOMContentLoaded", standalone);
+    if (host[START] === start) {
+      delete host[START];
+    }
+    stop?.();
   };
 }
 
