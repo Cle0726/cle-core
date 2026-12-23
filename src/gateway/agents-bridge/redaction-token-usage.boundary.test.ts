@@ -140,6 +140,61 @@ describe("agents-bridge redaction (K8-0 SENSITIVE_KEY)", () => {
     }
   });
 
+  it.each([
+    ["claude", "completed", "turn_completed"],
+    ["codex", "failed", "turn_failed"],
+    ["antigravity", "interrupted", "turn_failed"],
+  ] as const)("preserves and sanitizes %s %s terminal usage", async (provider, status, kind) => {
+    const h = await bridgeWithFake(provider);
+    try {
+      await h.bridge.startSession({ threadId: "summary", provider });
+      const usage = {
+        inputTokens: 11,
+        outputTokens: 0,
+        cache_read_input_tokens: 4,
+        apiKey: "synthetic-key",
+        details: [
+          {
+            total_tokens: 15,
+            reasoning_output_tokens: "synthetic-token",
+            accessToken: "synthetic-token",
+            credentials: "synthetic-secret",
+          },
+        ],
+      };
+      h.push(
+        createAdapterEvent("turn.terminal", {
+          threadId: "summary",
+          turnId: "turn",
+          status,
+          threadDisposition: "reusable",
+          usage,
+          ...(status === "failed" ? { failure: { class: "network" }, retry: false } : {}),
+        }),
+      );
+      const terminal = (await collectAfter(h.store, "summary")).find(
+        (event) => event.kind === kind,
+      );
+      expect(terminal?.payload).toStrictEqual({
+        provider,
+        status,
+        turnId: "turn",
+        threadDisposition: "reusable",
+        ...(status === "failed" ? { failure: { class: "network" }, retry: false } : {}),
+        usage: {
+          inputTokens: 11,
+          outputTokens: 0,
+          cache_read_input_tokens: 4,
+          details: [{ total_tokens: 15 }],
+        },
+      });
+      expect(usage.apiKey).toBe("synthetic-key");
+    } finally {
+      h.close();
+      await h.bridge.closeAll();
+    }
+  });
+
   it("redacts provider token field names that are actually credentials", async () => {
     const h = await bridgeWithFake("codex");
     try {

@@ -111,6 +111,19 @@ export interface ReadableTurnMessage {
 
 const CONVERSATIONAL_KINDS = new Set(["assistant_message", "user_message", "agent_item"]);
 
+function readMessageContent(value: unknown): string | null {
+  if (typeof value === "string") {
+    return value;
+  }
+  const blocks = Array.isArray(value) ? value : [value];
+  const text = blocks
+    .map((block: unknown) =>
+      isRecord(block) && block.type === "text" ? (readOptionalString(block, "text") ?? "") : "",
+    )
+    .join("");
+  return text || null;
+}
+
 /**
  * Extracts clean prose message text and speaker label for conversational turn
  * events (`assistant_message`, `user_message`, `agent_item`) so real structured
@@ -139,12 +152,12 @@ export function extractReadableMessage(
   const nested = isRecord(payload.data) ? payload.data : null;
   const text =
     readOptionalString(payload, "text") ??
-    readOptionalString(payload, "content") ??
+    readMessageContent(payload.content) ??
     readOptionalString(payload, "message") ??
     readOptionalString(payload, "delta") ??
     (nested
       ? (readOptionalString(nested, "text") ??
-        readOptionalString(nested, "content") ??
+        readMessageContent(nested.content) ??
         readOptionalString(nested, "message") ??
         readOptionalString(nested, "delta"))
       : null);
@@ -176,17 +189,26 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  * A plain string payload (the scenario/fixture summary shape) is wrapped as
  * `{ text }` so the block's own defensive payload reader has a field to
  * find; a structured object payload (the real gateway shape) passes
- * through unchanged since the block already reads its own fields
- * defensively. Never throws.
+ * through unchanged when already readable, with a fallback for legacy
+ * `thinking` text. Never throws.
  */
 export function normalizeThinkingPayload(payload: unknown): unknown {
   if (typeof payload === "string") {
     return payload.length > 0 ? { text: payload } : payload;
   }
-  if (isRecord(payload) && isRecord(payload.data) && payload.text === undefined) {
-    return { ...payload, ...payload.data };
+  if (!isRecord(payload)) {
+    return payload;
   }
-  return payload;
+  const normalized =
+    isRecord(payload.data) && payload.text === undefined ? { ...payload, ...payload.data } : payload;
+  if (
+    typeof normalized.text !== "string" &&
+    typeof normalized.summary !== "string" &&
+    typeof normalized.thinking === "string"
+  ) {
+    return { ...normalized, text: normalized.thinking };
+  }
+  return normalized;
 }
 
 /**
