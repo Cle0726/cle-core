@@ -296,6 +296,61 @@ describe("createMetreTransition", () => {
     l?.release();
   });
 
+  it("keeps the legacy 390px count-in wordmark font, geometry, and covered timing", async () => {
+    // The platform font rasterizer controls the number of antialiased glyph
+    // pixels. Assert the exact legacy draw contract, not a platform font count.
+    const deps = makeDeps();
+    const callbacks: FrameRequestCallback[] = [];
+    let now = 0;
+    Object.assign(deps.win, {
+      innerWidth: 390,
+      innerHeight: 540,
+      performance: { now: () => now },
+      requestAnimationFrame: (callback: FrameRequestCallback) => callbacks.push(callback),
+    });
+    const entry = createMetreTransition(deps).play()!;
+    const canvas = entry.overlay.children[0] as HTMLCanvasElement;
+    const ctx = canvas.getContext("2d")!;
+    const words: unknown[][] = [];
+    vi.mocked(ctx.fillText).mockImplementation((word, x, y) => {
+      words.push([word, x, y, ctx.font, ctx.textAlign, ctx.textBaseline, ctx.fillStyle]);
+    });
+    let coveredAt: number | undefined;
+    const covered = entry.covered.then(() => {
+      coveredAt = now;
+    });
+    try {
+      for (let frame = 0; frame < 50; frame += 1) {
+        if (coveredAt !== undefined) {
+          break;
+        }
+        now += 10;
+        for (const callback of callbacks.splice(0)) {
+          callback(now);
+        }
+        for (let tick = 0; tick < 8; tick += 1) {
+          await Promise.resolve();
+        }
+      }
+      expect(coveredAt).toBe(400);
+      await covered;
+      expect(words.length).toBeGreaterThan(0);
+      for (const word of words) {
+        expect(word).toEqual([
+          "METRE",
+          104.5,
+          312,
+          '600 10px ui-monospace, "Cascadia Mono", Consolas, monospace',
+          "center",
+          "top",
+          "#DDDAD3",
+        ]);
+      }
+    } finally {
+      entry.abort();
+    }
+  });
+
   it("leave('unrestricted') 的 handoff.intro 为 0", () => {
     const deps = makeDeps();
     const t = createMetreTransition(deps);
