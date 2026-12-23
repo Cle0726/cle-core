@@ -1,3 +1,4 @@
+import { getSafeLocalStorage } from "../../local-storage.ts";
 import {
   findDuplicateFolderOwner,
   findProjectByFolder,
@@ -10,7 +11,13 @@ import {
 } from "../sidebar-project-naming/naming.ts";
 // Native counterpart of laolao-sidebar's per-mode project groups and folder bridge.
 import type { SkinMode } from "../skin/skin-catalog.ts";
-import { projectOfSession, sidebarModeForSessionKey, type SidebarProjectState } from "./state.ts";
+import {
+  projectOfSession,
+  readSidebarModeState,
+  sidebarModeForSessionKey,
+  type SidebarProjectState,
+  type SidebarStateStorage,
+} from "./state.ts";
 
 type PickedFolder = { path?: string; name?: string; cancelled?: boolean };
 type FolderMessage = { action: "choose" | "reveal"; requestId?: string; path: string };
@@ -618,4 +625,121 @@ export function createSidebarProjectController(ctx: SidebarProjectContext) {
     dispose,
     legacyOwnsProjects,
   };
+}
+
+/** While the legacy sidebar is loaded its WS wrapper owns send preparation. */
+export function legacyOwnsProjectSend(
+  host: Record<string, unknown> = globalThis as Record<string, unknown>,
+  doc = typeof document === "undefined" ? undefined : document,
+) {
+  return (
+    typeof (host["__laolaoSidebar"] as { sessionMenu?: unknown } | undefined)?.sessionMenu ===
+      "function" || Boolean(doc?.querySelector('script[src*="laolao-sidebar.js"]'))
+  );
+}
+
+/** Exact-session metadata, never the currently selected sidebar mode. */
+export function readProjectSendScope(
+  method: string,
+  params: unknown,
+  storage?: SidebarStateStorage | null,
+  host: Record<string, unknown> = globalThis as Record<string, unknown>,
+  doc = typeof document === "undefined" ? undefined : document,
+  previouslyBound = false,
+) {
+  if (!["chat.send", "sessions.send"].includes(method) || legacyOwnsProjectSend(host, doc)) {
+    return null;
+  }
+  const local = storage === undefined ? getSafeLocalStorage() : storage;
+  if (!local) {
+    return null;
+  }
+  const input = record(params);
+  const key = text(input.sessionKey || input.key);
+  const mode = sidebarModeForSessionKey(key);
+  if (!mode) {
+    return null;
+  }
+  const state = readSidebarModeState(mode, local);
+  const name = projectOfSession(state, key);
+  if (!name && !previouslyBound) {
+    return null;
+  }
+  return { key, mode, name: name || "", path: name ? state.projectFolders[name] || "" : "" };
+}
+
+export type ProjectSendScope = NonNullable<ReturnType<typeof readProjectSendScope>>;
+
+function showProjectScope(key: string, binding: unknown, message = "", doc?: Document) {
+  if (!doc) {
+    return;
+  }
+  // A late response must not modify another pane's current composer.
+  const pane = [
+    ...doc.querySelectorAll<HTMLElement & { sessionKey?: string; active?: boolean }>(
+      "openclaw-chat-pane",
+    ),
+  ].find(
+    (node) => node.sessionKey === key && (node.active === true || node.hasAttribute("active")),
+  );
+  const composer = pane?.querySelector(".agent-chat__input");
+  if (!composer) {
+    return;
+  }
+  let label = composer.querySelector<HTMLElement>("#laolao-project-scope");
+  if (label && !label.hasAttribute("data-k6-sidebar-native")) {
+    return;
+  }
+  if (!label) {
+    label = doc.createElement("div");
+    label.id = "laolao-project-scope";
+    label.setAttribute("role", "status");
+    label.setAttribute("data-k6-sidebar-native", "");
+    composer.prepend(label);
+  }
+  const root = text(record(binding).root);
+  label.textContent = message
+    ? "项目未就绪 · " + message
+    : root
+      ? "当前项目 · " + root
+      : "未绑定项目文件夹";
+  label.title = label.textContent;
+  label.dataset.error = String(Boolean(message));
+  label.dataset.bound = String(Boolean(root && !message));
+}
+
+/** Finish the authenticated binding before forwarding the model message. */
+export async function prepareProjectSend(
+  scope: ProjectSendScope,
+  request: (method: string, params: unknown) => Promise<unknown>,
+  checkCurrent: () => void = () => {},
+  doc = typeof document === "undefined" ? undefined : document,
+) {
+  if (scope.name && !scope.path) {
+    throw new Error("「" + scope.name + "」还只是会话分组，请先选择项目文件夹。");
+  }
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const result = await Promise.race([
+      request("pinkie.project.bind", {
+        key: scope.key,
+        path: scope.path || null,
+        name: scope.name,
+      }),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error("gateway timeout")), 15000);
+      }),
+    ]);
+    checkCurrent();
+    showProjectScope(scope.key, record(result).binding, "", doc);
+  } catch (cause) {
+    const message = errorText(cause);
+    if (scope.mode === "project" || !/项目文件夹不在了|目录无法解析/.test(message)) {
+      throw cause;
+    }
+    checkCurrent();
+    showProjectScope(scope.key, null, message, doc);
+  } finally {
+    clearTimeout(timer);
+  }
 }

@@ -569,6 +569,107 @@ describe("GatewayBrowserClient", () => {
     });
   });
 
+  it.each(["chat.send", "sessions.send"])(
+    "binds exact session before %s and lets only non-project directory failures fall back",
+    async (method) => {
+      const client = new GatewayBrowserClient({ url: "ws://127.0.0.1:19453" });
+      const { ws, connectFrame } = await startConnect(client);
+      ws.emitMessage({
+        type: "res",
+        id: connectFrame.id,
+        ok: true,
+        payload: { type: "hello-ok", protocol: 4, auth: { role: "operator", scopes: [] } },
+      });
+      const key = "agent:learning:dashboard:fixture";
+      localStorage.setItem(
+        "laolao.sidebar.v2.learning",
+        JSON.stringify({
+          projects: { notes: [key] },
+          projectFolders: { notes: "/synthetic/notes" },
+        }),
+      );
+      const payload = { key, message: "fixture" };
+      const pending = client.request(method, payload);
+      await Promise.resolve();
+      const bindFrame = JSON.parse(ws.sent.at(-1)!);
+      expect(bindFrame).toMatchObject({
+        method: "pinkie.project.bind",
+        params: { key, path: "/synthetic/notes", name: "notes" },
+      });
+      expect(ws.sent.some((raw) => JSON.parse(raw).method === method)).toBe(false);
+      ws.emitMessage({
+        type: "res",
+        id: bindFrame.id,
+        ok: false,
+        error: { code: "INVALID_REQUEST", message: "项目文件夹不在了" },
+      });
+      await vi.waitFor(() => expect(JSON.parse(ws.sent.at(-1)!).method).toBe(method));
+      const sent = JSON.parse(ws.sent.at(-1)!);
+      expect(sent.params).toEqual(payload);
+      ws.emitMessage({ type: "res", id: sent.id, ok: true, payload: { status: "ok" } });
+      await expect(pending).resolves.toEqual({ status: "ok" });
+      client.stop();
+    },
+  );
+
+  it("does not forward project send after rejected binding or abort during binding", async () => {
+    const client = new GatewayBrowserClient({ url: "ws://127.0.0.1:19453" });
+    const { ws, connectFrame } = await startConnect(client);
+    ws.emitMessage({
+      type: "res",
+      id: connectFrame.id,
+      ok: true,
+      payload: { type: "hello-ok", protocol: 4, auth: { role: "operator", scopes: [] } },
+    });
+    const key = "agent:project:dashboard:fixture";
+    localStorage.setItem(
+      "laolao.sidebar.v2.project",
+      JSON.stringify({ projects: { notes: [key] }, projectFolders: { notes: "/synthetic/notes" } }),
+    );
+    const payload = { sessionKey: key, message: "fixture" };
+    const rejected = client.request("chat.send", payload);
+    await Promise.resolve();
+    let bindFrame = JSON.parse(ws.sent.at(-1)!);
+    expect(bindFrame.method).toBe("pinkie.project.bind");
+    ws.emitMessage({
+      type: "res",
+      id: bindFrame.id,
+      ok: false,
+      error: { code: "INVALID_REQUEST", message: "项目文件夹不在了" },
+    });
+    await expect(rejected).rejects.toThrow("项目文件夹不在了");
+    const stopped = client.request("chat.send", payload);
+    await Promise.resolve();
+    bindFrame = JSON.parse(ws.sent.at(-1)!);
+    const abort = client.request("chat.abort", { sessionKey: key });
+    const abortFrame = JSON.parse(ws.sent.at(-1)!);
+    ws.emitMessage({ type: "res", id: abortFrame.id, ok: true, payload: {} });
+    await abort;
+    ws.emitMessage({ type: "res", id: bindFrame.id, ok: true, payload: {} });
+    await expect(stopped).rejects.toThrow("发送已取消");
+    expect(ws.sent.some((raw) => JSON.parse(raw).method === "chat.send")).toBe(false);
+    // Group removal does not unbind the server's root. Read it rather than
+    // sending a stale cached folder or failing to prepare the next message.
+    localStorage.removeItem("laolao.sidebar.v2.project");
+    const next = client.request("chat.send", payload);
+    await vi.waitFor(() =>
+      expect(JSON.parse(ws.sent.at(-1)!).params).toEqual({ key, path: null, name: "" }),
+    );
+    const read = JSON.parse(ws.sent.at(-1)!);
+    expect(read.method).toBe("pinkie.project.bind");
+    ws.emitMessage({
+      type: "res",
+      id: read.id,
+      ok: true,
+      payload: { binding: { root: "/synthetic/notes" } },
+    });
+    await vi.waitFor(() => expect(JSON.parse(ws.sent.at(-1)!).method).toBe("chat.send"));
+    const sent = JSON.parse(ws.sent.at(-1)!);
+    ws.emitMessage({ type: "res", id: sent.id, ok: true, payload: { status: "ok" } });
+    await expect(next).resolves.toEqual({ status: "ok" });
+    client.stop();
+  });
+
   it("reports failed request timing without including request params", async () => {
     const onRequestTiming = vi.fn();
     const client = new GatewayBrowserClient({

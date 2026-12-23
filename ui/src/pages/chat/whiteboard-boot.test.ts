@@ -134,6 +134,7 @@ afterEach(() => {
   }
   history.replaceState(null, "", originalUrl);
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe("installWhiteboard", () => {
@@ -288,6 +289,134 @@ describe("installWhiteboard", () => {
     expect(api().isOpen()).toBe(false);
     expect(isShown(document.querySelector<HTMLElement>(".pk-whiteboard"))).toBe(false);
   });
+
+  it.each([
+    { platform: "MacIntel", userAgent: "Windows desktop", modifier: "⌘" },
+    { platform: "Win32", userAgent: "Macintosh", modifier: "Ctrl" },
+    { platform: "", userAgent: "iPhone", modifier: "⌘" },
+    { platform: "", userAgent: "", modifier: "Ctrl" },
+  ])(
+    "uses the Product platform precedence for $platform / $userAgent",
+    async ({ platform, userAgent, modifier }) => {
+      history.replaceState(null, "", `?session=${THINKING_KEY}`);
+      vi.spyOn(window.navigator, "platform", "get").mockReturnValue(platform);
+      vi.spyOn(window.navigator, "userAgent", "get").mockReturnValue(userAgent);
+      install({ request: async () => ({ ok: true, items: [] }) });
+      await api().open();
+      await vi.waitFor(() => {
+        expect(document.querySelector(".pk-whiteboard__status")?.textContent).toContain(
+          `${modifier} + 滚轮缩放`,
+        );
+      });
+    },
+  );
+
+  it.each(["data-url", "raw-pixels"] as const)(
+    "downloads a PNG via the %s fallback when canvas.toBlob returns null",
+    async (fallback) => {
+      history.replaceState(null, "", `?session=${THINKING_KEY}`);
+      const drawImage = vi.fn();
+      const scale = vi.fn();
+      const getImageData = vi.fn((_x: number, _y: number, width: number, height: number) => ({
+        data: new Uint8ClampedArray(width * height * 4).fill(255),
+      }));
+      vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
+        drawImage,
+        scale,
+        getImageData,
+        measureText: (text: string) => ({ width: text.length * 8 }),
+      } as unknown as CanvasRenderingContext2D);
+      const toBlob = vi
+        .spyOn(HTMLCanvasElement.prototype, "toBlob")
+        .mockImplementation((callback) => callback(null));
+      // Valid 1×1 PNG; browsers can produce a data URL even when toBlob fails.
+      const encoded =
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jN1sAAAAASUVORK5CYII=";
+      const toDataUrl = vi
+        .spyOn(HTMLCanvasElement.prototype, "toDataURL")
+        .mockReturnValue(fallback === "data-url" ? `data:image/png;base64,${encoded}` : "data:,");
+      vi.spyOn(HTMLImageElement.prototype, "src", "set").mockImplementation(
+        function (this: HTMLImageElement) {
+          queueMicrotask(() => this.dispatchEvent(new Event("load")));
+        },
+      );
+      const createObjectURL = vi.fn((_blob: Blob) => "blob:whiteboard-test");
+      const revokeObjectURL = vi.fn();
+      vi.stubGlobal(
+        "URL",
+        class extends URL {
+          static override createObjectURL = createObjectURL;
+          static override revokeObjectURL = revokeObjectURL;
+        },
+      );
+      const clicked: Array<{ href: string; filename: string }> = [];
+      vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(
+        function (this: HTMLAnchorElement) {
+          clicked.push({ href: this.href, filename: this.download });
+        },
+      );
+
+      install({
+        request: async () => ({
+          ok: true,
+          rev: 1,
+          items: [
+            {
+              id: "export-note",
+              kind: "note",
+              rev: 1,
+              by: "user",
+              updatedAt: 1,
+              x: 10,
+              y: 10,
+              w: 120,
+              h: 80,
+              text: "合成 PNG 便签",
+              color: "sun",
+            },
+          ],
+        }),
+      });
+      await api().open();
+      await vi.waitFor(() => {
+        expect(document.querySelector(".pk-whiteboard")?.textContent).toContain("合成 PNG 便签");
+      });
+      expect(await api().exportPng()).toBe(true);
+      expect(drawImage).toHaveBeenCalledTimes(1);
+      expect(toBlob).toHaveBeenCalledWith(expect.any(Function), "image/png");
+      expect(toDataUrl).toHaveBeenCalledWith("image/png");
+      expect(createObjectURL).toHaveBeenCalledTimes(1);
+      const blob = createObjectURL.mock.calls[0]![0];
+      expect(blob.type).toBe("image/png");
+      const bytes = await new Promise<Uint8Array>((resolveBytes, reject) => {
+        const reader = new FileReader();
+        reader.addEventListener("load", () =>
+          resolveBytes(new Uint8Array(reader.result as ArrayBuffer)),
+        );
+        reader.addEventListener("error", () => reject(reader.error));
+        reader.readAsArrayBuffer(blob);
+      });
+      expect(bytes.slice(0, 8)).toEqual(Uint8Array.of(137, 80, 78, 71, 13, 10, 26, 10));
+      if (fallback === "data-url") {
+        expect(bytes).toEqual(
+          Uint8Array.from(atob(encoded), (character) => character.charCodeAt(0)),
+        );
+        expect(getImageData).not.toHaveBeenCalled();
+      } else {
+        expect(getImageData).toHaveBeenCalledWith(0, 0, 368, 288);
+        const ihdr = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+        expect([ihdr.getUint32(16), ihdr.getUint32(20)]).toEqual([368, 288]);
+      }
+      expect(clicked).toEqual([
+        {
+          href: "blob:whiteboard-test",
+          filename: expect.stringMatching(/^白板-\d{8}-\d{4}\.png$/),
+        },
+      ]);
+      expect(document.querySelector(".pk-whiteboard__status")?.textContent).toBe("已导出 PNG");
+      await vi.waitFor(() => expect(revokeObjectURL).toHaveBeenCalledWith("blob:whiteboard-test"));
+    },
+  );
 
   it("dispose() tears down dialog, entry and polling, and frees the namespace for reinstall", async () => {
     history.replaceState(null, "", `?session=${THINKING_KEY}`);

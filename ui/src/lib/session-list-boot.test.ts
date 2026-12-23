@@ -1,6 +1,6 @@
 /* @vitest-environment jsdom */
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   cardMeasure,
   chooseAnchor,
@@ -24,6 +24,7 @@ import {
   sessionStatus,
 } from "./session-list-tree.ts";
 import { isBadTitle } from "./session-titles.ts";
+import { attachManagedList } from "./sidebar-publish/managed-list-bridge.ts";
 
 describe("installSessionListBridge", () => {
   it("installs a frozen object on window.PinkieSessionList", () => {
@@ -60,18 +61,30 @@ describe("installSessionListBridge", () => {
     expect(target.PinkieSessionList).toBe(existing);
   });
 
-  it("leaves the DOM/gateway-coupled members as documented no-ops", () => {
+  it("bridges live native sidebar even when boot runs first, then detaches", async () => {
     const target: Record<string, unknown> = {};
     installSessionListBridge(target);
     const bridge = target.PinkieSessionList as PinkieSessionListBridge;
+    const source = {
+      invalidate: vi.fn(),
+      chooseFolder: vi.fn(async () => ({ path: "/fixture" })),
+      viewChildren: vi.fn(),
+      beginRename: vi.fn(),
+    };
+    const detach = attachManagedList(source, target);
+    bridge.render();
+    bridge.invalidate();
+    bridge.viewChildren("session");
+    bridge.beginRename("session");
     expect(bridge.handleLinkClick()).toBe(false);
-    expect(bridge.render()).toBeUndefined();
-    expect(bridge.invalidate()).toBeUndefined();
-    expect(bridge.viewChildren()).toBeUndefined();
-    expect(bridge.beginRename()).toBeUndefined();
-    return bridge.chooseFolder().then((result) => {
-      expect(result).toBeNull();
-    });
+    expect(await bridge.chooseFolder("/fixture")).toEqual({ path: "/fixture" });
+    expect(source.invalidate).toHaveBeenCalledTimes(2);
+    expect(source.viewChildren).toHaveBeenCalledWith("session");
+    expect(source.beginRename).toHaveBeenCalledWith("session");
+    detach();
+    expect(await bridge.chooseFolder()).toBeNull();
+    bridge.invalidate();
+    expect(source.invalidate).toHaveBeenCalledTimes(2);
   });
 });
 
