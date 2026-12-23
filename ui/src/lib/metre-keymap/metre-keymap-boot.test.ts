@@ -141,6 +141,31 @@ describe("installMetreKeymap", () => {
     expect(openShortcuts).not.toHaveBeenCalled();
   });
 
+  it("does not steal ? from a shadow input or Ctrl+B from a shadow workbench editor", () => {
+    const openShortcuts = vi.fn();
+    const shell = Object.assign(document.createElement("openclaw-app-shell"), {
+      toggleNavigationSurface: vi.fn(),
+    });
+    const host = document.createElement("div");
+    const shadow = host.attachShadow({ mode: "open" });
+    const input = document.createElement("textarea");
+    const editor = document.createElement("div");
+    editor.className = "cm-editor";
+    const inner = document.createElement("span");
+    editor.append(inner);
+    shadow.append(input, editor);
+    document.body.append(shell, host);
+    install(makeTarget({ PinkieArtifacts: { openShortcuts } }).target);
+    expect(press({ key: "?", composed: true }, input).defaultPrevented).toBe(false);
+    expect(press({ key: "b", ctrlKey: true, composed: true }, inner).defaultPrevented).toBe(false);
+    expect(openShortcuts).not.toHaveBeenCalled();
+    expect(shell.toggleNavigationSurface).not.toHaveBeenCalled();
+    expect(press({ key: "?" }).defaultPrevented).toBe(true);
+    expect(press({ key: "b", ctrlKey: true }).defaultPrevented).toBe(true);
+    expect(openShortcuts).toHaveBeenCalledTimes(1);
+    expect(shell.toggleNavigationSurface).toHaveBeenCalledTimes(1);
+  });
+
   it("Ctrl+B toggles the native sidebar on Windows / Linux in Metre", () => {
     const shell = Object.assign(document.createElement("openclaw-app-shell"), {
       toggleNavigationSurface: vi.fn(),

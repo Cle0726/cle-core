@@ -374,7 +374,11 @@ export function createDesensitizeController(
     doc.head.appendChild(styleEl);
   };
 
-  const runRewrite = async (refs: RunRewriteRefs): Promise<void> => {
+  const runRewrite = async (pop: HTMLElement, refs: RunRewriteRefs): Promise<void> => {
+    const ownsPopover = () => popEl === pop && deps.isUnrestricted();
+    if (!ownsPopover() || refs.runBtn?.disabled) {
+      return;
+    }
     const prompt = refs.srcEl?.value.trim() ?? "";
     if (!prompt) {
       if (refs.statusEl) {
@@ -398,12 +402,16 @@ export function createDesensitizeController(
     if (refs.statusEl) {
       refs.statusEl.textContent = "请求中 0s";
     }
-    timerHandle = deps.setInterval(() => {
+    const ownTimer = deps.setInterval(() => {
+      if (!ownsPopover()) {
+        return;
+      }
       elapsedMs += 100;
       if (refs.statusEl) {
         refs.statusEl.textContent = `生成中 ${(elapsedMs / 1000).toFixed(1)}s`;
       }
     }, 100);
+    timerHandle = ownTimer;
 
     try {
       const rpc = deps.gwRequest;
@@ -416,6 +424,11 @@ export function createDesensitizeController(
         buildRewritePayload(prompt, model),
         50000,
       );
+      // Closing the dialog or changing mode invalidates the in-flight
+      // request. A delayed response must never overwrite another draft.
+      if (!ownsPopover()) {
+        return;
+      }
       const rewritten = extractRewrittenText(response);
 
       if (refs.tgtEl) {
@@ -429,22 +442,25 @@ export function createDesensitizeController(
         refs.statusEl.textContent = `完成 ${(elapsedMs / 1000).toFixed(1)}s ✓`;
       }
     } catch (error) {
-      if (refs.statusEl) {
+      if (ownsPopover() && refs.statusEl) {
         refs.statusEl.textContent = `失败：${friendlyError(error)}`;
       }
     } finally {
-      if (timerHandle !== null) {
-        deps.clearInterval(timerHandle);
+      // A previous response must not clear the next dialog's progress clock.
+      if (popEl === pop && timerHandle === ownTimer) {
+        deps.clearInterval(ownTimer);
         timerHandle = null;
       }
-      if (refs.runBtn) {
-        refs.runBtn.disabled = false;
-      }
-      if (refs.spinEl) {
-        refs.spinEl.style.display = "none";
-      }
-      if (refs.runLabel) {
-        refs.runLabel.textContent = "⚡ 改写";
+      if (ownsPopover()) {
+        if (refs.runBtn) {
+          refs.runBtn.disabled = false;
+        }
+        if (refs.spinEl) {
+          refs.spinEl.style.display = "none";
+        }
+        if (refs.runLabel) {
+          refs.runLabel.textContent = "⚡ 改写";
+        }
       }
     }
   };
@@ -466,6 +482,14 @@ export function createDesensitizeController(
     pop.innerHTML = buildPopoverMarkup(targetValue);
     doc.body.appendChild(pop);
     popEl = pop;
+    const view = doc.defaultView;
+    if (view) {
+      // Match the legacy trigger-relative positioning, including the 8px
+      // margin on narrow windows and its bottom gap above the composer.
+      const rect = anchor.getBoundingClientRect();
+      pop.style.left = `${Math.max(8, Math.min(rect.right - 310, view.innerWidth - 318))}px`;
+      pop.style.bottom = `${Math.max(8, view.innerHeight - rect.top + 6)}px`;
+    }
 
     const refs: RunRewriteRefs = {
       srcEl: pop.querySelector<HTMLTextAreaElement>("#ds-src"),
@@ -491,11 +515,14 @@ export function createDesensitizeController(
     tgtEl?.addEventListener("input", () => writeDraft(deps.storage, DRAFT_TGT_KEY, tgtEl.value));
 
     refs.runBtn?.addEventListener("click", () => {
-      void runRewrite(refs);
+      void runRewrite(pop, refs);
     });
 
     const applyBtn = pop.querySelector<HTMLButtonElement>("#ds-apply");
     applyBtn?.addEventListener("click", () => {
+      if (popEl !== pop || !deps.isUnrestricted()) {
+        return;
+      }
       const value = tgtEl?.value.trim() ?? "";
       if (!value) {
         return;

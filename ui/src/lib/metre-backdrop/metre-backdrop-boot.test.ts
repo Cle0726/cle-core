@@ -28,12 +28,6 @@ function makeCtx(canvas: HTMLCanvasElement): CanvasRenderingContext2D {
     drawImage: () => undefined,
   } as unknown as CanvasRenderingContext2D;
 }
-HTMLCanvasElement.prototype.getContext = function getContext(
-  this: HTMLCanvasElement,
-  kind: string,
-): unknown {
-  return kind === "2d" ? makeCtx(this) : null;
-} as typeof HTMLCanvasElement.prototype.getContext;
 
 const rect = (left: number, top: number, width: number, height: number): DOMRect =>
   ({
@@ -71,6 +65,12 @@ const setMetre = (on: boolean) => {
 const canvas = () => document.querySelector(".pk-metre-backdrop");
 
 beforeEach(() => {
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(function (
+    this: HTMLCanvasElement,
+    kind: string,
+  ) {
+    return kind === "2d" ? makeCtx(this) : null;
+  } as typeof HTMLCanvasElement.prototype.getContext);
   document.body.innerHTML = "";
   setMetre(false);
 });
@@ -79,6 +79,7 @@ afterEach(() => {
   boot?.dispose();
   boot = null;
   vi.useRealTimers();
+  vi.restoreAllMocks();
   delete target.Pinkie;
   delete target[LEGACY_OWNER];
   delete target[BOARD_DATA];
@@ -88,8 +89,8 @@ afterEach(() => {
 });
 
 describe("metre-backdrop boot", () => {
-  it("mounts the band in Metre and publishes Pinkie.metreBackdrop without window.__ globals", () => {
-    const before = Object.keys(window).filter((name) => name.startsWith("__"));
+  it("mounts and publishes both exact established ownership aliases without new uncontracted globals", () => {
+    const before = new Set(Object.keys(window).filter((name) => name.startsWith("__")));
     chatPage();
     setMetre(true);
     boot = startMetreBackdrop(target);
@@ -102,16 +103,21 @@ describe("metre-backdrop boot", () => {
     expect(typeof Object.getOwnPropertyDescriptor(pinkie, "metreBackdrop")?.get).toBe("function");
     const bridge = pinkie.metreBackdrop as Record<string, unknown>;
     expect(Object.keys(bridge).toSorted()).toEqual([
+      "breathing",
       "lamps",
       "mounted",
       "preview",
+      "running",
       "step",
       "sync",
       "tap",
     ]);
     expect(bridge.mounted).toBe(true);
     expect(Object.isFrozen(bridge)).toBe(true);
-    expect(Object.keys(window).filter((name) => name.startsWith("__"))).toEqual(before);
+    expect(target[LEGACY_OWNER]).toBe(bridge);
+    expect(
+      Object.keys(window).filter((name) => name.startsWith("__") && !before.has(name)),
+    ).toEqual([LEGACY_OWNER]);
   });
 
   it("stays off outside Metre", () => {
@@ -203,21 +209,24 @@ describe("metre-backdrop boot", () => {
     expect(pinkie.metreBackdrop).toBe(boot!.bridge);
   });
 
-  it("decides at DOMContentLoaded, after deferred legacy scripts have run", () => {
-    Object.defineProperty(document, "readyState", { value: "loading", configurable: true });
-    try {
-      chatPage();
-      setMetre(true);
-      installMetreBackdrop(target);
-      expect(canvas()).toBeNull();
-      target[LEGACY_OWNER] = Object.freeze({ mounted: true });
-      document.dispatchEvent(new Event("DOMContentLoaded"));
-      expect(canvas()).toBeNull();
-      expect(target.Pinkie).toBeUndefined();
-    } finally {
-      delete (document as unknown as Record<string, unknown>).readyState;
-    }
-  });
+  it.each(["loading", "interactive"] as const)(
+    "decides at DOMContentLoaded from %s, after deferred legacy scripts have run",
+    (readyState) => {
+      Object.defineProperty(document, "readyState", { value: readyState, configurable: true });
+      try {
+        chatPage();
+        setMetre(true);
+        installMetreBackdrop(target);
+        expect(canvas()).toBeNull();
+        target[LEGACY_OWNER] = Object.freeze({ mounted: true });
+        document.dispatchEvent(new Event("DOMContentLoaded"));
+        expect(canvas()).toBeNull();
+        expect(target.Pinkie).toBeUndefined();
+      } finally {
+        delete (document as unknown as Record<string, unknown>).readyState;
+      }
+    },
+  );
 
   it("removes the band and the bridge on dispose", () => {
     chatPage();
@@ -227,5 +236,60 @@ describe("metre-backdrop boot", () => {
     boot = null;
     expect(canvas()).toBeNull();
     expect(Object.hasOwn(target.Pinkie as object, "metreBackdrop")).toBe(false);
+    expect(Object.hasOwn(target, LEGACY_OWNER)).toBe(false);
+  });
+
+  it("aliases live timer-state getters and respects reduced motion without changing modes", () => {
+    vi.spyOn(document, "hidden", "get").mockReturnValue(false);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    chatPage();
+    setMetre(true);
+    boot = startMetreBackdrop(target);
+    expect(boot?.bridge.running).toBe(false);
+    expect(boot?.bridge.breathing).toBe(true);
+    boot?.bridge.preview(["run"]);
+    boot?.bridge.sync();
+    expect(boot?.bridge.running).toBe(true);
+    expect(boot?.bridge.breathing).toBe(false);
+    document.documentElement.setAttribute("data-pinkie-reduce-motion", "");
+    try {
+      boot?.bridge.sync();
+      expect(boot?.bridge.running).toBe(false);
+      expect(boot?.bridge.breathing).toBe(false);
+    } finally {
+      document.documentElement.removeAttribute("data-pinkie-reduce-motion");
+    }
+  });
+
+  it("watches class-only native route transitions and restores the same chat main", async () => {
+    vi.useFakeTimers();
+    const main = chatPage();
+    setMetre(true);
+    boot = startMetreBackdrop(target);
+    expect(canvas()).not.toBeNull();
+    main.className = "content content--settings";
+    await vi.advanceTimersByTimeAsync(200);
+    expect(canvas()).toBeNull();
+    main.className = "content content--chat";
+    await vi.advanceTimersByTimeAsync(200);
+    expect(canvas()).not.toBeNull();
+  });
+
+  it("complete-document boot publishes existing guard before a late legacy script could claim it", () => {
+    // Complete is safe for immediate native install. A dynamically loaded
+    // legacy script sees the same established truthy guard and returns.
+    Object.defineProperty(document, "readyState", { value: "complete", configurable: true });
+    try {
+      boot = installMetreBackdrop(target);
+      expect(boot).not.toBeNull();
+      expect(target[LEGACY_OWNER]).toBe(boot?.bridge);
+      let lateCreates = 0;
+      if (!target[LEGACY_OWNER]) {
+        lateCreates++;
+      }
+      expect(lateCreates).toBe(0);
+    } finally {
+      delete (document as unknown as Record<string, unknown>).readyState;
+    }
   });
 });
