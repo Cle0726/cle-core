@@ -1,0 +1,262 @@
+import Foundation
+import Observation
+import OpenClawChatUI
+import OpenClawKit
+import OpenClawProtocol
+import UIKit
+
+/// Signed in, connected to one computer, talking to Pinkie on it.
+@MainActor
+@Observable
+final class PinkieModel {
+    enum Connection { case off, connecting, on }
+
+    private(set) var session: PinkieSession?
+    private(set) var computers: [PinkieDevice]?
+    /// The computer in use; kept so the next launch goes straight back to it.
+    private(set) var computerId: String?
+    private(set) var connection = Connection.off
+    private(set) var chat: OpenClawChatViewModel?
+    private(set) var mainKey = "agent:main:main"
+    let cards: PinkieCards
+    let live: PinkieLive
+
+    @ObservationIgnored private let api: PinkieAccountAPI
+    @ObservationIgnored private let vault: PinkieVault
+    @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored private let gateway: GatewayNodeSession
+    @ObservationIgnored private var link: Task<Void, Never>?
+
+    private static let computerKey = "pinkie.computer"
+    private static let cursorKey = "pinkie.events.after"
+
+    init(api: PinkieAccountAPI = .init(), vault: PinkieVault = .init(), defaults: UserDefaults = .standard) {
+        self.api = api
+        self.vault = vault
+        self.defaults = defaults
+        let gateway = GatewayNodeSession()
+        self.gateway = gateway
+        let request: PinkieRequest = { method, params, timeout in
+            do {
+                return try await gateway.request(method: method, paramsJSON: params, timeoutSeconds: timeout)
+            } catch let error as GatewayResponseError {
+                throw PinkieProblem(text: error.message)
+            } catch {
+                try Task.checkCancellation()
+                throw PinkieProblem(text: "电脑没有连上，请稍后再试。")
+            }
+        }
+        self.cards = PinkieCards(request: request)
+        self.live = PinkieLive(request: request)
+        self.session = vault.load()
+        self.computerId = self.session == nil ? nil : defaults.string(forKey: Self.computerKey)
+        if let session, let computerId { self.keepConnected(session, computerId) }
+    }
+
+    // MARK: Account
+
+    func signIn(username: String, password: String) async throws {
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
+        let next = try await self.api.signIn(username: username, password: password, deviceName: UIDevice.current.name, version: version)
+        self.vault.save(next)
+        self.session = next
+    }
+
+    func signOut() async {
+        let old = self.session
+        await self.forget()
+        if let old { await self.api.signOut(old) }
+    }
+
+    func points() async -> Int? { try? await self.signedIn { try await self.api.points($0) } }
+
+    func refreshComputers() async throws { self.computers = try await self.signedIn { try await self.api.computers($0) } }
+
+    /// Reminders not seen on this phone yet. The first call after signing in only sets the starting point.
+    func newEvents() async throws -> [PinkieEvent] {
+        let stored = self.defaults.object(forKey: Self.cursorKey) as? Int
+        let events = try await self.signedIn { try await self.api.events($0, after: Int64(stored ?? 0)) }
+        self.defaults.set(events.last.map { Int($0.seq) } ?? stored ?? 0, forKey: Self.cursorKey)
+        return stored == nil ? [] : events
+    }
+
+    private func signedIn<T: Sendable>(_ work: (PinkieSession) async throws -> T) async throws -> T {
+        guard let session else { throw PinkieProblem.signInFirst }
+        do {
+            return try await work(session)
+        } catch let problem as PinkieProblem where problem.signedOut && self.session == session {
+            // The phone was removed elsewhere: its credentials are dead, so go back to signing in.
+            await self.forget()
+            throw problem
+        }
+    }
+
+    private func forget() async {
+        self.link?.cancel()
+        self.link = nil
+        self.vault.save(nil)
+        self.defaults.removeObject(forKey: Self.computerKey)
+        self.defaults.removeObject(forKey: Self.cursorKey)
+        DeviceAuthStore.clearAll()
+        self.session = nil
+        self.computers = nil
+        self.computerId = nil
+        self.lost(.off)
+        self.chat = nil
+        await self.gateway.disconnect()
+    }
+
+    // MARK: Computer
+
+    /// Connects to one of the user's computers. The first time, or when the kept access no longer works
+    /// (the computer was reinstalled), fresh access is fetched from the computer itself.
+    func connect(_ computer: PinkieDevice) async throws {
+        guard let session else { throw PinkieProblem.signInFirst }
+        guard computer.online != false else { throw PinkieProblem.offline }
+        self.link?.cancel()
+        self.link = nil
+        self.lost(.connecting)
+        do {
+            if !self.hasAccess(computer.id) { try await self.fetchAccess(session, computer.id) }
+            do {
+                try await self.open(session, computer.id)
+            } catch {
+                try Task.checkCancellation()
+                try await self.fetchAccess(session, computer.id)
+                try await self.open(session, computer.id)
+            }
+        } catch {
+            self.lost(.off)
+            await self.gateway.disconnect()
+            throw (error as? PinkieProblem) ?? PinkieProblem.offline
+        }
+        self.computerId = computer.id
+        self.defaults.set(computer.id, forKey: Self.computerKey)
+        self.keepConnected(session, computer.id)
+    }
+
+    /// iOS drops sockets while the app sleeps; coming back should not wait for a timeout to notice.
+    func wake() {
+        guard let session, let computerId, self.connection != .connecting else { return }
+        self.keepConnected(session, computerId)
+        self.chat?.resumeFromForeground()
+    }
+
+    private func keepConnected(_ session: PinkieSession, _ computer: String) {
+        self.link?.cancel()
+        self.link = Task { [weak self] in
+            var wait = 1.0
+            while !Task.isCancelled {
+                guard let self else { return }
+                do {
+                    // Returns at once while the socket is healthy.
+                    try await self.open(session, computer)
+                    wait = 1
+                    try await Task.sleep(for: .seconds(2))
+                } catch {
+                    if Task.isCancelled { return }
+                    self.lost(.connecting)
+                    try? await Task.sleep(for: .seconds(wait))
+                    wait = min(8, wait * 1.7)
+                }
+            }
+        }
+    }
+
+    private func gatewayID(_ computer: String) -> String { "linked|\(computer)" }
+
+    private func hasAccess(_ computer: String) -> Bool {
+        let device = DeviceIdentityStore.loadOrCreate(profile: .primary)
+        return DeviceAuthStore.loadToken(deviceId: device.deviceId, role: "operator", gatewayID: self.gatewayID(computer)) != nil
+    }
+
+    private func options(_ computer: String, role: String, scopes: [String], stored: Bool) -> GatewayConnectOptions {
+        GatewayConnectOptions(
+            role: role, scopes: scopes, caps: [], commands: [], permissions: [:],
+            clientId: "openclaw-ios", clientMode: role == "node" ? "node" : "ui", clientDisplayName: UIDevice.current.name,
+            allowStoredDeviceAuth: stored, deviceAuthGatewayID: self.gatewayID(computer))
+    }
+
+    /// Trades the one-time access for this phone's own lasting access to that computer.
+    private func fetchAccess(_ session: PinkieSession, _ computer: String) async throws {
+        let token = try await self.signedIn { try await self.api.join($0, computer: computer) }
+        let headers = PinkieAccountAPI.headers(session, computer: computer)
+        let once = GatewayNodeSession()
+        do {
+            try await once.connect(
+                url: self.api.socketURL, token: nil, bootstrapToken: token, password: nil,
+                connectOptions: self.options(computer, role: "node", scopes: [], stored: false), sessionBox: nil,
+                extraHeadersProvider: { headers }, onConnected: {}, onDisconnected: { _ in },
+                onInvoke: { BridgeInvokeResponse(id: $0.id, ok: false, error: OpenClawNodeError(code: .invalidRequest, message: "not supported")) })
+        } catch {
+            await once.disconnect()
+            throw error
+        }
+        let roles = await once.currentIssuedDeviceAuthRoles()
+        await once.disconnect()
+        guard roles.contains("operator") else { throw PinkieProblem.offline }
+    }
+
+    private func open(_ session: PinkieSession, _ computer: String) async throws {
+        let headers = PinkieAccountAPI.headers(session, computer: computer)
+        try await self.gateway.connect(
+            url: self.api.socketURL, token: nil, bootstrapToken: nil, password: nil,
+            connectOptions: self.options(computer, role: "operator", scopes: ["operator.read", "operator.write", "operator.approvals", "operator.talk.secrets"], stored: true),
+            sessionBox: nil, extraHeadersProvider: { headers }, onConnected: {},
+            onDisconnected: { [weak self] _ in await self?.dropped(computer) },
+            onInvoke: { BridgeInvokeResponse(id: $0.id, ok: false, error: OpenClawNodeError(code: .invalidRequest, message: "not supported")) })
+        try Task.checkCancellation()
+        if self.connection != .on { await self.arrived() }
+    }
+
+    private func arrived() async {
+        if let data = try? await self.gateway.request(method: "agents.list", paramsJSON: "{}", timeoutSeconds: 15), let agents = try? JSONDecoder().decode(AgentsListResult.self, from: data) {
+            self.mainKey = "agent:\(agents.defaultid):\(agents.mainkey)"
+        }
+        guard !Task.isCancelled else { return }
+        self.connection = .on
+        if let chat {
+            chat.refresh()
+        } else {
+            let chat = OpenClawChatViewModel(sessionKey: self.mainKey, transport: IOSGatewayChatTransport(gateway: self.gateway))
+            self.chat = chat
+            chat.load()
+        }
+    }
+
+    private func dropped(_ computer: String) {
+        guard self.connection == .on, computer == self.computerId else { return }
+        self.lost(.connecting)
+    }
+
+    private func lost(_ next: Connection) {
+        self.connection = next
+        self.cards.clear()
+        self.live.clear()
+    }
+
+    // MARK: Chats
+
+    func startNewChat() {
+        let agent = self.mainKey.split(separator: ":").dropFirst().first.map(String.init) ?? "main"
+        self.chat?.switchSession(to: "agent:\(agent):ios-\(UUID().uuidString.lowercased())")
+    }
+}
+
+/// Chats the user started or can continue; machine-made ones stay out of the way.
+func visibleSessions(_ sessions: [OpenClawChatSessionEntry], mainKey: String) -> [OpenClawChatSessionEntry] {
+    let hidden = [":subagent:", ":cron:", ":heartbeat", ":acp:", ":internal-session-effects"]
+    return sessions
+        .filter { entry in !entry.isArchived && !hidden.contains { "\(entry.key):".contains($0) } && entry.key.hasPrefix("agent:") }
+        .sorted { a, b in
+            if (a.key == mainKey) != (b.key == mainKey) { return a.key == mainKey }
+            if a.isPinned != b.isPinned { return a.isPinned }
+            return (a.updatedAt ?? 0) > (b.updatedAt ?? 0)
+        }
+}
+
+func sessionTitle(_ key: String, mainKey: String, sessions: [OpenClawChatSessionEntry]) -> String {
+    let entry = sessions.first { $0.key == key }
+    if let name = [entry?.displayName, entry?.label].compactMap({ $0 }).first(where: { !$0.trimmingCharacters(in: .whitespaces).isEmpty && !$0.hasPrefix("agent:") }) { return name }
+    return key == mainKey ? "碧琪" : "新对话"
+}
