@@ -1,6 +1,6 @@
 /* @vitest-environment jsdom */
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createDeskSplitController, type DeskSplitController } from "./split.ts";
 
 let split: DeskSplitController;
@@ -8,6 +8,7 @@ let split: DeskSplitController;
 afterEach(() => {
   split?.destroy();
   document.body.replaceChildren();
+  vi.restoreAllMocks();
 });
 
 function mountDesk(onClose?: (panel: HTMLElement) => void) {
@@ -71,6 +72,14 @@ describe("study desk chat card focus", () => {
     expect(document.activeElement).toBe(button);
     expect(pressCmdJ(button)).toBe(true);
     expect(document.activeElement).toBe(input);
+  });
+
+  it("returns focus without scrolling the desk when Cmd+J removes the card", () => {
+    const { input, button } = mountDesk();
+    const focus = vi.spyOn(button, "focus");
+    expect(pressCmdJ(input)).toBe(true);
+    expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+    expect(document.activeElement).toBe(button);
   });
 
   it("returns focus from the fold button when the side card is hidden in place", () => {

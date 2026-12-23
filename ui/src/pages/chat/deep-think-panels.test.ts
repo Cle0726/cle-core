@@ -168,6 +168,64 @@ describe("native W-K6-DT session-owned status and work", () => {
     expect(h.target[LATEST]).toBeNull();
     expect(q("#pinkie-work-panel")).toBeNull();
   });
+  it("releases stalled read watchdogs and retries without accepting their late replies", async () => {
+    vi.useFakeTimers();
+    try {
+      const oldStatus = deferred();
+      const oldWork = deferred();
+      let statusRequests = 0;
+      let workRequests = 0;
+      const h = harness(async (method) => {
+        if (method === "pinkie.deepThink.status") {
+          return ++statusRequests === 1 ? oldStatus.promise : {};
+        }
+        if (method === "pinkie.work.status") {
+          return ++workRequests === 1 ? oldWork.promise : work(A, "新状态");
+        }
+        throw new Error("unexpected non-read RPC");
+      });
+      h.poll();
+      expect([statusRequests, workRequests]).toEqual([1, 1]);
+      await vi.advanceTimersByTimeAsync(8000);
+      await vi.advanceTimersByTimeAsync(900);
+      h.poll();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(statusRequests).toBe(2);
+      await vi.advanceTimersByTimeAsync(4100);
+      h.poll();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(workRequests).toBe(2);
+      expect(h.target[LATEST]).toEqual(work(A, "新状态"));
+      oldStatus.resolve(status);
+      oldWork.resolve(work(A, "过期状态"));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(h.target[LATEST]).toEqual(work(A, "新状态"));
+      expect(boot?.api.getTier()).toBe("");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("clears outstanding read timeouts on dispose and ignores delayed replies", async () => {
+    vi.useFakeTimers();
+    try {
+      const pending = deferred();
+      const h = harness(() => pending.promise);
+      const before = vi.getTimerCount();
+      h.poll();
+      expect(vi.getTimerCount()).toBe(before + 2);
+      boot?.dispose();
+      expect(vi.getTimerCount()).toBe(before);
+      pending.resolve(work(A));
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(q("#pinkie-work-panel")).toBeNull();
+      expect(q("#laolao-deep-think-status")).toBeNull();
+      expect(h.target[LATEST]).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("fences late statuses across A→B→A and removes stale panels on mode changes", async () => {
     const old = deferred(),
       oldTier = deferred();

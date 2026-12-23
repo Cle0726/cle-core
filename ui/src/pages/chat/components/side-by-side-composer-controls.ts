@@ -187,7 +187,22 @@ export function renderSideBySideComposerControls(
       ?disabled=${toggleState.disabled}
       aria-pressed=${String(toggleState.on)}
       aria-label=${SIDE_BY_SIDE_COPY.title}
-      @click=${() => props.onToggle()}
+      @click=${(event: MouseEvent) => {
+        const button = event.currentTarget as HTMLButtonElement;
+        // The native tray forwards via entry.node.click(), i.e. an
+        // untrusted click. Keep its menu row focused; direct pointer or
+        // keyboard activation restores the original composer focus on arm.
+        const composer =
+          event.isTrusted && !toggleState.on && !toggleState.disabled
+            ? button
+                .closest(".agent-chat__input")
+                ?.querySelector<HTMLTextAreaElement>(".agent-chat__composer-combobox textarea")
+            : null;
+        props.onToggle();
+        if (composer?.isConnected && !composer.disabled && composer.getClientRects().length) {
+          composer.focus({ preventScroll: true });
+        }
+      }}
     >
       ${unsafeHTML(SIDE_BY_SIDE_ICON_SVG)}<span>${SIDE_BY_SIDE_COPY.title}</span>
     </button>

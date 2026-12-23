@@ -48,7 +48,10 @@ describe("run status bar", () => {
 
   it("hides native and legacy status stickers in Metre without hiding the status text", () => {
     const style = document.createElement("style");
-    style.textContent = readFileSync("ui/src/styles/chat/metre-cat.css", "utf8");
+    style.textContent = readFileSync(
+      resolve(import.meta.dirname, "../../styles/chat/metre-cat.css"),
+      "utf8",
+    );
     document.head.append(style);
     const root = document.createElement("div");
     document.body.append(root);

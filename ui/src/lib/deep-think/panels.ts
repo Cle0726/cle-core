@@ -47,8 +47,45 @@ export function createProgressPanels(options: Options) {
   const owns = () => Boolean(session && options.enabled() && options.session() === session);
   const canRender = (g: number) => g === generation && owns();
   const root = doc.documentElement;
+  const pendingReads = new Set<() => void>();
+
+  // Legacy sidebar RPC bounded these read-only status/detail requests. Native
+  // RPC owners may not implement that timeout; don't indefinitely stall polling.
+  function readPanel(
+    method: "pinkie.deepThink.status" | "pinkie.work.status" | "pinkie.work.detail",
+    params: Record<string, unknown>,
+    timeoutMs: number,
+  ): Promise<unknown> {
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      const finish = (callback: () => void) => {
+        if (settled) {
+          return;
+        }
+        settled = true;
+        clearTimeout(timer);
+        pendingReads.delete(cancel);
+        callback();
+      };
+      const cancel = () => finish(() => reject(new Error("任务状态读取已失效")));
+      const timer = setTimeout(cancel, timeoutMs);
+      pendingReads.add(cancel);
+      try {
+        void options.request(method, params).then(
+          (value) => finish(() => resolve(value)),
+          (error) => finish(() => reject(error)),
+        );
+      } catch (error) {
+        finish(() => reject(error));
+      }
+    });
+  }
+
   function reset(key = "") {
     generation++;
+    for (const cancel of pendingReads) {
+      cancel();
+    }
     session = key;
     statusSeq++;
     workSeq++;
@@ -244,11 +281,11 @@ export function createProgressPanels(options: Options) {
     }
     try {
       const reply = fields(
-        await options.request("pinkie.work.detail", {
-          sessionKey: session,
-          kind: row.kind,
-          id: row.id,
-        }),
+        await readPanel(
+          "pinkie.work.detail",
+          { sessionKey: session, kind: row.kind, id: row.id },
+          10_000,
+        ),
       );
       if (!canRender(g) || seq !== detailSeq || detailKey !== row.key) {
         return;
@@ -275,7 +312,7 @@ export function createProgressPanels(options: Options) {
     statusPending = true;
     try {
       const value = fields(
-        await options.request("pinkie.deepThink.status", { sessionKey: session }),
+        await readPanel("pinkie.deepThink.status", { sessionKey: session }, 8000),
       );
       if (!canRender(g) || seq !== statusSeq) {
         return;
@@ -310,7 +347,7 @@ export function createProgressPanels(options: Options) {
     const seq = ++workSeq;
     workPending = true;
     try {
-      const value = fields(await options.request("pinkie.work.status", { sessionKey: session }));
+      const value = fields(await readPanel("pinkie.work.status", { sessionKey: session }, 8000));
       if (!canRender(g) || seq !== workSeq) {
         return;
       }

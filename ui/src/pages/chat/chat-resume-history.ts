@@ -95,15 +95,58 @@ function visible(row: unknown): boolean {
   if (!msg.role || isInternalUserRow(row)) {
     return false;
   }
-  const body = userText(row).trim();
-  if (msg.role === "assistant" && /^(?:NO_REPLY[。.!！\s]*|HEARTBEAT_OK\W{0,4})$/iu.test(body)) {
-    return false;
+  const body = userText(row)
+    .replace(/[\u200B-\u200D\u2060\u2063\uFEFF]/gu, "")
+    .trim();
+  if (String(msg.role).toLowerCase() === "assistant") {
+    const nonText =
+      Array.isArray(msg.content) &&
+      msg.content.some(
+        (part) =>
+          !part ||
+          typeof part !== "object" ||
+          !["text", "input_text", "output_text", "thinking", "reasoning"].includes(
+            String(record(part).type),
+          ),
+      );
+    if (!nonText && (!body || /^(?:NO_REPLY[。.!！\s]*|HEARTBEAT_OK\W{0,4})$/iu.test(body))) {
+      return false;
+    }
   }
   return !(
     String(msg.role).toLowerCase() === "toolresult" &&
     body ===
       "[openclaw] missing tool result in session history; inserted synthetic error result for transcript repair."
   );
+}
+
+// Only collapse duplicate persisted identities within a page; matching text by
+// itself is not evidence that two user instructions are the same message.
+function visibleUniqueRows(messages: unknown[]): unknown[] {
+  const seen = new Set<string>();
+  return messages.filter((row) => {
+    if (!visible(row)) {
+      return false;
+    }
+    const msg = record(row);
+    const meta = record(msg["__openclaw"]);
+    const key =
+      typeof meta.id === "string" && meta.id
+        ? `id:${meta.id}`
+        : Number.isSafeInteger(meta.seq)
+          ? `seq:${meta.seq}:${String(msg.role).toLowerCase()}`
+          : typeof msg.messageId === "string" && msg.messageId
+            ? `message:${msg.messageId}`
+            : "";
+    if (!key) {
+      return true;
+    }
+    if (seen.has(key)) {
+      return false;
+    }
+    seen.add(key);
+    return true;
+  });
 }
 
 export async function readResumePage(target: ResumeTarget, offset: number) {
@@ -140,7 +183,7 @@ export async function readResumePage(target: ResumeTarget, offset: number) {
     ...(typeof page.totalMessages === "number" ? { totalMessages: page.totalMessages } : {}),
     ...(typeof sessionId === "string" ? { sessionId } : {}),
   };
-  return { messages: page.messages.filter(visible), pagination };
+  return { messages: visibleUniqueRows(page.messages), pagination };
 }
 
 export function requestPaint({ pane, state }: ResumeTarget): void {

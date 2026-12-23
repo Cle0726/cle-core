@@ -120,6 +120,58 @@ describe("createSidebarAutohideController teardown and timing", () => {
     return { sidebar, clicks, toggle, other, win, controller, edge, flush, activate };
   }
 
+  it.each(["resize", "split"] as const)(
+    "does not collapse the native drawer after leaving desktop via %s",
+    (reason) => {
+      const { sidebar, clicks, win, controller, edge, flush, activate } = mountedEdge();
+      onTestFinished(() => root.removeAttribute("data-laolao-workspace-split"));
+      activate();
+      flush();
+      expect(clicks()).toBe(1);
+      expect(sidebar.inert).toBe(false);
+      if (reason === "resize") {
+        win.innerWidth = 820;
+        window.dispatchEvent(new Event("resize"));
+      } else {
+        root.setAttribute("data-laolao-workspace-split", "1");
+        controller.reconcile();
+      }
+      vi.advanceTimersByTime(1000);
+      expect(clicks()).toBe(1);
+      expect(root.hasAttribute("data-pinkie-sidebar-auto")).toBe(false);
+      expect(root.hasAttribute("data-pinkie-sidebar-card")).toBe(false);
+      expect(root.hasAttribute("data-pinkie-sidebar-peek")).toBe(false);
+      expect(edge.getAttribute("aria-expanded")).toBe("false");
+      expect(sidebar.inert).toBe(false);
+    },
+  );
+
+  it("cancels the delayed desktop collapse even if the nav arrives after the previous one unmounts", () => {
+    const { sidebar, clicks, controller, edge, flush, activate } = mountedEdge();
+    activate();
+    flush();
+    sidebar.dispatchEvent(new PointerEvent("pointerleave"));
+    vi.advanceTimersByTime(220);
+    // Remove the old nav before its delayed native collapse fires.
+    sidebar.remove();
+    controller.reconcile();
+    expect(root.hasAttribute("data-pinkie-sidebar-card")).toBe(false);
+    expect(root.hasAttribute("data-pinkie-sidebar-peek")).toBe(false);
+    expect(sidebar.inert).toBe(false);
+    const late = document.createElement("aside");
+    late.className = "sidebar";
+    late.innerHTML = '<button aria-label="折叠侧边栏"></button>';
+    const lateClick = vi.fn();
+    late.querySelector("button")!.addEventListener("click", lateClick);
+    document.querySelector(".shell--chat")!.append(late);
+    controller.reconcile();
+    vi.advanceTimersByTime(500);
+    expect(clicks()).toBe(1);
+    expect(lateClick).not.toHaveBeenCalled();
+    expect(edge.getAttribute("aria-expanded")).toBe("false");
+    expect(document.querySelectorAll(".pinkie-sidebar-edge")).toHaveLength(1);
+  });
+
   it("reports the visible edge panel and returns focus on a normal Escape", () => {
     const { clicks, toggle, edge, flush, activate } = mountedEdge();
     expect(edge.getAttribute("aria-expanded")).toBe("false");

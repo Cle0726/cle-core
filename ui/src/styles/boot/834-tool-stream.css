@@ -111,8 +111,13 @@
 
 /* The skin has a timeline marker of its own. Only one dot should paint:
    the native marker wins when present, otherwise leave the skin marker alone. */
-.pinkie-process .chat-tool-msg-summary:has(> .chat-tool-dot)::before {
+.pinkie-process .chat-tool-msg-summary:has(> :is(.chat-tool-dot, .laolao-tool-dot))::before {
   display: none;
+}
+
+/* Preserve the stage error marker when the real dot replaces its pseudo-element. */
+.pinkie-process .chat-tool-msg-summary--error > :is(.chat-tool-dot, .laolao-tool-dot) {
+  background: #e5484d;
 }
 
 /* A legacy script that arrives after the initial paint owns the activity row. */

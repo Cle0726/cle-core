@@ -44,7 +44,7 @@ const ACTIONS = ".agent-chat__composer-actions";
 const INPUT = ".agent-chat__composer-combobox textarea";
 // Everything the legacy injection paints; its <style> lands synchronously when the script runs.
 const LEGACY =
-  '#laolao-deep-think-menu, .laolao-deep-think-btn, #laolao-deep-think-style, #pinkie-work-style, script[src*="/laolao-deep-think.js"], #pinkie-work-panel:not([data-native-deep-think]), #laolao-deep-think-status:not([data-native-deep-think])';
+  "#laolao-deep-think-menu, .laolao-deep-think-btn, #laolao-deep-think-style, #pinkie-work-style, #pinkie-work-panel:not([data-native-deep-think]), #laolao-deep-think-status:not([data-native-deep-think])";
 
 const NOT_SEND = [
   "chat-send-btn--stop",
@@ -62,6 +62,13 @@ const LEGACY_HOME = "__laolaoStartupHome";
 // Old collaboration capture hook shares these markers with the native boot-900 bridge.
 const WEB_GPT_GLOBALS = ["__laolaoWebGptPrepareNextTurn", "__laolaoWebGptAllowNextSend"];
 const WEB_GPT_SCRIPT = 'script[src*="/laolao-web-gpt-collab.js"]';
+const DEEP_THINK_SCRIPT = 'script[src*="/laolao-deep-think.js"]';
+
+function executableLegacyScript(doc: Document, selector: string): boolean {
+  return Array.from(doc.querySelectorAll<HTMLScriptElement>(selector)).some((script) =>
+    /^(?:|module|(?:application|text)\/(?:javascript|ecmascript))$/i.test(script.type.trim()),
+  );
+}
 const PANE = "openclaw-chat-pane";
 const MODES = new Set(["chat", "project", "thinking", "learning", "unrestricted", "metre"]);
 const MODE_SESSION = /^agent:(main|project|thinking|learning|unrestricted|metre):/;
@@ -135,7 +142,7 @@ function nativeCollab(target: DeepThinkTarget) {
   return typeof native?.isEnabled === "function" ? native : null;
 }
 export function webGptCollabOnline(target: DeepThinkTarget): boolean {
-  if (target.document.querySelector(WEB_GPT_SCRIPT)) {
+  if (executableLegacyScript(target.document, WEB_GPT_SCRIPT)) {
     return true;
   }
   return (
@@ -381,7 +388,8 @@ export function startDeepThink(target: DeepThinkTarget): DeepThinkBoot | null {
     return node;
   };
 
-  const legacyActive = () => doc.querySelector(LEGACY) !== null;
+  const legacyActive = () =>
+    doc.querySelector(LEGACY) !== null || executableLegacyScript(doc, DEEP_THINK_SCRIPT);
   const unmount = () => {
     closeMenu();
     btn?.remove();

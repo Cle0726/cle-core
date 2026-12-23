@@ -34,6 +34,7 @@ import {
   formatProcessDuration,
   hasProcessThinking,
   joinProcessEpisodes,
+  normalizeProcessSessionKey,
   parseProcessStore,
   PROCESS_DEFAULTS,
   PROCESS_STORE_KEY,
@@ -624,10 +625,13 @@ export function createProcessCardController(
   let disposed = false;
   let saveTimer: ReturnType<typeof setTimeout> | null = null;
 
-  const currentSession = (): string => getSessionKey().trim();
+  const currentSession = (): string => normalizeProcessSessionKey(getSessionKey().trim());
 
   const buildCardKey = (id: string, session?: string): string =>
-    processCardKey(session === undefined ? currentSession() : session.trim(), id);
+    processCardKey(
+      session === undefined ? currentSession() : normalizeProcessSessionKey(session.trim()),
+      id,
+    );
 
   const flushSave = (): void => {
     if (saveTimer !== null) {
@@ -1033,7 +1037,8 @@ export function createProcessCardController(
     }
     const typedPayload = payload as GatewayEventPayload;
     const session = currentSession();
-    const own = !typedPayload.sessionKey || typedPayload.sessionKey === session;
+    const own =
+      !typedPayload.sessionKey || normalizeProcessSessionKey(typedPayload.sessionKey) === session;
     const nowMs = now();
 
     // The gateway already knows the durable turn id before chat.history has
@@ -1163,7 +1168,10 @@ export function createProcessCardController(
       return;
     }
     typing.clear();
-    run.session = typeof nextSessionKey === "string" ? nextSessionKey.trim() : currentSession();
+    run.session =
+      typeof nextSessionKey === "string"
+        ? normalizeProcessSessionKey(nextSessionKey.trim())
+        : currentSession();
     run.key = "";
     run.startedAt = 0;
     run.boundaryAt = 0;

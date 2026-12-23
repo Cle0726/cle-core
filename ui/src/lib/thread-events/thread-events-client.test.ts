@@ -382,6 +382,93 @@ describe("ThreadEventsClient retention and listener lifecycle", () => {
     expect(listenerB).toHaveBeenCalledTimes(2);
   });
 
+  it("preserves the 15s per-RPC / 30s combined legacy fallback replay budget", async () => {
+    vi.useFakeTimers();
+    try {
+      const bus = createBus();
+      const rpc = vi.fn(
+        (method: string, _params: unknown, timeout: number) =>
+          new Promise((resolve, reject) => {
+            setTimeout(() => {
+              if (method === "thread.events.replay") {
+                reject(new Error("unknown method"));
+              } else {
+                resolve({
+                  synchronized: true,
+                  mode: "delta",
+                  lastSequence: 1,
+                  events: [envelope(1, "t1", "message")],
+                });
+              }
+            }, timeout);
+          }),
+      );
+      const client = new ThreadEventsClient(createPorts({ bus, rpc: createRpc(rpc) }));
+      const pending = client.sync("t1");
+      await vi.advanceTimersByTimeAsync(14_999);
+      expect(rpc).toHaveBeenCalledTimes(1);
+      expect(rpc.mock.calls[0][2]).toBe(15_000);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(rpc).toHaveBeenCalledTimes(2);
+      expect(rpc.mock.calls[1][2]).toBe(15_000);
+      await vi.advanceTimersByTimeAsync(14_999);
+      expect(bus.events).toHaveLength(0);
+      await vi.advanceTimersByTimeAsync(1);
+      expect((await pending)?.cursor).toBe(1);
+      expect(bus.events).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("ignores a replay that resolves after dispose, without emitting stale updates", async () => {
+    let resolve!: (response: unknown) => void;
+    const bus = createBus();
+    const notify = vi.fn();
+    const client = new ThreadEventsClient(
+      createPorts({
+        bus,
+        notificationSink: { notify },
+        rpc: createRpc(
+          () =>
+            new Promise((done) => {
+              resolve = done;
+            }),
+        ),
+      }),
+    );
+    const pending = client.sync("t1");
+    client.dispose();
+    resolve({
+      synchronized: true,
+      mode: "delta",
+      lastSequence: 1,
+      events: [envelope(1, "t1", "session_replaced", { payload: { reason: "compaction" } })],
+    });
+    expect(await pending).toBeNull();
+    expect(bus.events).toEqual([]);
+    expect(notify).not.toHaveBeenCalled();
+  });
+
+  it("does not issue a legacy fallback for an old disposed replay", async () => {
+    let reject!: (error: Error) => void;
+    const rpc = vi
+      .fn()
+      .mockImplementationOnce(
+        () =>
+          new Promise((_, fail) => {
+            reject = fail;
+          }),
+      )
+      .mockResolvedValue({ synchronized: true, mode: "delta", events: [] });
+    const client = new ThreadEventsClient(createPorts({ rpc: createRpc(rpc) }));
+    const pending = client.sync("t1");
+    client.dispose();
+    reject(new Error("unknown method"));
+    expect(await pending).toBeNull();
+    expect(rpc).toHaveBeenCalledTimes(1);
+  });
+
   it("clears all state and listeners on dispose, and further calls become safe no-ops", () => {
     const client = new ThreadEventsClient(createPorts());
     const listener = vi.fn<(event: ThreadEventsUpdatedEvent) => void>();

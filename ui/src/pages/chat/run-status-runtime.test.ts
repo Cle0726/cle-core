@@ -74,6 +74,44 @@ describe("run status runtime", () => {
     expect(runtime.view().kind).toBe("plain");
   });
 
+  it("accepts the legacy main alias without leaking events to a different selected session", async () => {
+    const request = vi.fn(async () => null);
+    const runtime = createRunStatusRuntime({ request, onChange: () => {} });
+    await runtime.selectSession("main");
+    expect(request).toHaveBeenCalledWith("pinkie.run.status", { sessionKey: "agent:main:main" });
+    runtime.event(
+      {
+        event: "agent",
+        payload: { sessionKey: "main", stream: "lifecycle", data: { phase: "start" } },
+      },
+      1000,
+    );
+    runtime.event(
+      {
+        event: "agent",
+        payload: { sessionKey: "main", stream: "assistant", data: { text: "fixture" } },
+      },
+      1200,
+    );
+    // Ordinary writing belongs to the process card, not a duplicate status bar.
+    expect(runtime.view(1500).visible).toBe(false);
+    expect(runtime.view(1500).text).toBe("碧琪在比划着回你…");
+    expect(runtime.backstage(1500)).toMatchObject({
+      key: "agent:main:main",
+      status: { active: true },
+    });
+    await runtime.selectSession("agent:project:other");
+    expect(runtime.view(1500).visible).toBe(false);
+    runtime.event(
+      {
+        event: "agent",
+        payload: { sessionKey: "main", stream: "lifecycle", data: { phase: "end" } },
+      },
+      1600,
+    );
+    expect(runtime.view(2000).visible).toBe(false);
+  });
+
   it("isolates sessions and ignores subagent and unrelated events", async () => {
     const runtime = createRunStatusRuntime({ request: async () => null, onChange: () => {} });
     await runtime.selectSession("agent:main:one");

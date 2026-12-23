@@ -533,6 +533,32 @@ describe("gateway event state machine", () => {
 });
 
 describe("buffering, bindCardKey, live swap and post-run migration", () => {
+  it("replays legacy main alias through the same durable card and rejects other sessions", () => {
+    const h = makeHarness();
+    h.setSession("agent:main:main");
+    const optimistic = h.controller.buildCardKey("optimistic");
+    const durable = h.controller.buildCardKey("engine-run");
+    const emit = (stream: string, data: Record<string, unknown>, sessionKey = "main") =>
+      h.controller.handleGatewayEvent("agent", { sessionKey, stream, data, runId: "engine-run" });
+    expect(emit("lifecycle", { phase: "start" })).toBe(true);
+    h.controller.bindCardKey(optimistic);
+    h.advance(600);
+    emit("thinking", { delta: "Synthetic thought" });
+    emit("thinking", { delta: "foreign" }, "agent:project:other");
+    h.controller.bindCardKey(durable);
+    expect(h.controller.store[durable]?.text).toBe("Synthetic thought");
+    expect(h.controller.store[durable]?.turn).toEqual({
+      session: "agent:main:main",
+      id: "engine-run",
+    });
+    emit("lifecycle", { phase: "end" });
+    expect(h.controller.run.doneKey).toBe(durable);
+    expect(h.controller.run.state).toBe("done");
+    h.setSession("agent:project:other");
+    h.controller.handleSessionSelected("agent:project:other");
+    expect(emit("thinking", { delta: "foreign alias" })).toBe(false);
+  });
+
   it("buffers thinking before card key resolution and flushes on bindCardKey", () => {
     const h = makeHarness();
     const key = h.controller.buildCardKey("late-bind");
