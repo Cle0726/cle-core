@@ -258,7 +258,7 @@ html:not(#p1):not(#p2):not(#p3) .pk-rich--chart {
   margin: 10px 0 12px;
   padding: 14px 16px 16px;
   border-radius: 14px;
-  background: var(--pk-panel, var(--card));
+  background: var(--pk-chart-paper);
   box-shadow:
     inset 0 0 0 1px var(--pk-faint, var(--border)),
     var(--pk-shadow, none);
@@ -281,7 +281,11 @@ html:not(#p1):not(#p2):not(#p3) .pk-rich--chart .pk-rich__src {
   cursor: pointer;
   padding: 2px 8px;
   border-radius: 6px;
-  font: 11.5px/18px ui-monospace, "SF Mono", Menlo, monospace;
+  font:
+    11.5px/18px ui-monospace,
+    "SF Mono",
+    Menlo,
+    monospace;
   color: var(--pk-mute, var(--muted));
   opacity: 0;
   transition:

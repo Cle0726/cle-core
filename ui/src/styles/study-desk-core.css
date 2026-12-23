@@ -7760,7 +7760,15 @@ html[data-laolao-mode="learning"][data-pinkie-study-desk="desk"] .shell * {
 #pinkie-study-desk.pk-ink .view[data-view="library"] > .pinkie-library[hidden] {
   display: none;
 }
+#pinkie-study-desk.pk-ink[data-reduced="true"] :is(.view.in, .flashcard.flipped) {
+  animation: none;
+  transition: none;
+}
 @media (prefers-reduced-motion: reduce) {
+  #pinkie-study-desk.pk-ink :is(.view.in, .flashcard.flipped) {
+    animation: none;
+    transition: none;
+  }
   #pinkie-study-desk.pk-ink *,
   #pinkie-study-desk.pk-ink *::before,
   #pinkie-study-desk.pk-ink *::after {
