@@ -252,6 +252,47 @@ describe("installSplash", () => {
     controller?.dispose();
   });
 
+  it("clears the parser splash for the docked route before motion or storage are available", () => {
+    const { root, history, raf } = createFakeRoot({
+      url: "http://localhost/chat?session=agent%3Ametre%3Afixture&laolao-dock=1#view",
+      motion: null,
+    });
+    const cleared = collectClearedEvents();
+    const shell = mountSplashDom();
+    const blockedStorage = vi.fn(() => {
+      throw new DOMException("Storage is unavailable", "SecurityError");
+    });
+    Object.defineProperty(root, "sessionStorage", { get: blockedStorage });
+    Object.defineProperty(root, "localStorage", { get: blockedStorage });
+
+    expect(installSplash(root)).not.toBeNull();
+    expect(shell.isConnected).toBe(false);
+    expect(history.replaceState).toHaveBeenCalledExactlyOnceWith(
+      null,
+      "",
+      "http://localhost/chat?session=agent%3Ametre%3Afixture#view",
+    );
+    expect([...cleared].map((event) => event.detail)).toEqual([{ docked: true }]);
+    expect(blockedStorage).not.toHaveBeenCalled();
+    expect(raf.requestAnimationFrame).not.toHaveBeenCalled();
+    expect(installSplash(root)).toBeNull();
+    expect(cleared.size).toBe(1);
+  });
+
+  it("does not take the docked parser shell away from an existing legacy owner", () => {
+    const { root, history } = createFakeRoot({
+      url: "http://localhost/chat?laolao-dock=1",
+      motion: null,
+    });
+    const shell = mountSplashDom();
+    shell.dataset.laolaoSplashController = "1";
+    const cleared = collectClearedEvents();
+    expect(installSplash(root)).toBeNull();
+    expect(shell.isConnected).toBe(true);
+    expect(history.replaceState).not.toHaveBeenCalled();
+    expect(cleared.size).toBe(0);
+  });
+
   it("defers mounting until DOMContentLoaded while the document is loading", () => {
     const fake = createFakeMotion();
     const { root } = createFakeRoot({ motion: fake.motion });

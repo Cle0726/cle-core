@@ -247,6 +247,44 @@ describe("createMetreSkin（控制器，装饰性样式表开关）", () => {
     link.remove();
   });
 
+  it("dispose restores only decorative links disabled by this controller", () => {
+    const link = (name: string) => {
+      const node = document.createElement("link");
+      node.rel = "stylesheet";
+      node.href = `/laolao-${name}.css`;
+      document.head.append(node);
+      return node;
+    };
+    const owned = link("redesign");
+    const legacy = link("companion");
+    legacy.disabled = true;
+    legacy.dataset.metreOff = "1";
+    const independentlyDisabled = link("night");
+    independentlyDisabled.disabled = true;
+    const temporary = link("mode-transition-fx");
+    const legacyKeep = link("mode-transition-fx");
+    legacyKeep.dataset.metreKeep = "1";
+    setMetre(true);
+    const skin = createMetreSkin(createDeps());
+    skin.start();
+    expect(owned.disabled).toBe(true);
+    expect(temporary.disabled).toBe(true);
+    window.dispatchEvent(
+      new CustomEvent("laolao:mode-transition-start", { detail: { mode: "chat" } }),
+    );
+    expect(temporary.disabled).toBe(false);
+    expect(temporary.dataset.metreKeep).toBe("1");
+    skin.dispose();
+    expect(owned.disabled).toBe(false);
+    expect(owned.dataset.metreOff).toBeUndefined();
+    expect(temporary.dataset.metreKeep).toBeUndefined();
+    expect(legacy.disabled).toBe(true);
+    expect(legacy.dataset.metreOff).toBe("1");
+    expect(legacyKeep.dataset.metreKeep).toBe("1");
+    expect(independentlyDisabled.disabled).toBe(true);
+    expect(independentlyDisabled.dataset.metreOff).toBeUndefined();
+  });
+
   it("不匹配装饰样式表模式的 <link> 不受影响", () => {
     const link = document.createElement("link");
     link.rel = "stylesheet";

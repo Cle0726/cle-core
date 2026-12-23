@@ -227,6 +227,11 @@ describe("installHandoffBootstrap", () => {
     ).toBe("正在打开…");
     expect(findCustomProperty(splash, "--laolao-mode-progress-image")).toBe("");
 
+    const fill = must(splash.querySelector<HTMLElement>("#laolao-splash-fill"), "fill");
+    // Splash CSS already uses a full-width element scaled around its left edge.
+    // The fallback must use the same convention as the later PinkieMotion painter.
+    expect(fill.style.width).toBe("");
+    expect(fill.style.transform).toBe("scaleX(0.68)");
     const values = collectProgressValues(splash);
     expect(values.length).toBeGreaterThan(0);
     for (const value of values) {

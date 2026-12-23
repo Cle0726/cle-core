@@ -194,11 +194,20 @@ export function createClassicShellFooter(options: {
     }
   };
 
-  const closeFooterMenu = (): void => {
-    if (!footerMenu || !footerMenuButton) {
+  const closeFooterMenu = (restoreFocus = false): void => {
+    if (!footerMenu || !footerMenuButton || footerMenu.hidden) {
       return;
     }
+    if (
+      restoreFocus &&
+      footerMenuButton.isConnected &&
+      !footerMenuButton.hidden &&
+      footerMenuButton.getAttribute("aria-expanded") === "true"
+    ) {
+      footerMenuButton.focus({ preventScroll: true });
+    }
     footerMenu.hidden = true;
+    footerMenu.removeAttribute("tabindex");
     footerMenuButton.setAttribute("aria-expanded", "false");
   };
 
@@ -346,42 +355,112 @@ export function createClassicShellFooter(options: {
   };
 
   const menuItems = (menu: HTMLElement) =>
-    menu.querySelectorAll<HTMLButtonElement>(
-      ':scope > button[role="menuitem"]:enabled:not([hidden], [inert], [aria-disabled="true"])',
+    Array.from(
+      menu.querySelectorAll<HTMLButtonElement>(
+        ':scope > button[role="menuitem"]:enabled:not([hidden], [inert], [aria-disabled="true"])',
+      ),
+    ).filter(
+      (item) =>
+        !item.closest('[inert], [aria-hidden="true"]') &&
+        win.getComputedStyle(item).visibility === "visible" &&
+        win.getComputedStyle(item).display !== "none",
     );
+
+  const showFooterMenu = (): boolean => {
+    if (!footerMenu || !footerMenuButton || !renderFooterMenu()) {
+      return false;
+    }
+    footerMenu.hidden = false;
+    footerMenuButton.setAttribute("aria-expanded", "true");
+    for (const tooltip of Array.from(doc.querySelectorAll(".pinkie-sidebar-tooltip"))) {
+      tooltip.remove();
+    }
+    positionFooterMenu();
+    footerMenu.scrollTop = 0;
+    return true;
+  };
+
+  const blocked = (event: KeyboardEvent): boolean =>
+    currentMode === "metre" ||
+    event.defaultPrevented ||
+    event.isComposing ||
+    event.keyCode === 229 ||
+    event.altKey ||
+    event.ctrlKey ||
+    event.metaKey;
 
   const onMenuKey = (event: KeyboardEvent): void => {
     const menu = footerMenu;
-    const modified = event.altKey || event.ctrlKey || event.metaKey || event.shiftKey;
     if (
       !menu?.isConnected ||
       menu.hidden ||
       footerMenuButton?.getAttribute("aria-expanded") !== "true" ||
       event.currentTarget !== menu ||
       event.target !== doc.activeElement ||
-      event.defaultPrevented ||
-      event.isComposing ||
-      event.keyCode === 229 ||
-      modified ||
-      !["ArrowDown", "ArrowUp", "Home", "End", "Escape"].includes(event.key)
+      blocked(event)
     ) {
       return;
     }
-    const items = Array.from(menuItems(menu));
-    const index = items.findIndex((item) => item === event.target);
-    if (index < 0) {
+    if (event.key === "Tab") {
+      closeFooterMenu(true);
       return;
     }
-    if (event.key === "Escape") {
-      // The shell closes the menu on document keydown. Return focus before it hides this row.
-      if (!footerMenuButton.hidden) {
-        footerMenuButton.focus({ preventScroll: true });
-      }
+    if (!["ArrowDown", "ArrowUp", "Home", "End", "Escape"].includes(event.key)) {
+      return;
+    }
+    const items = menuItems(menu);
+    const index = items.findIndex((item) => item === event.target);
+    if (index < 0 && event.target !== menu) {
       return;
     }
     event.preventDefault();
-    const next = (index + (event.key === "ArrowUp" ? -1 : 1) + items.length) % items.length;
-    items[event.key === "Home" ? 0 : event.key === "End" ? items.length - 1 : next]?.focus();
+    event.stopPropagation();
+    if (event.key === "Escape") {
+      closeFooterMenu(true);
+      return;
+    }
+    const offset = event.key === "ArrowDown" ? index + 1 : Math.max(0, index) - 1;
+    items
+      .at(
+        event.key === "Home"
+          ? 0
+          : event.key === "End"
+            ? -1
+            : (offset + items.length) % items.length,
+      )
+      ?.focus();
+  };
+
+  const onTriggerKey = (event: KeyboardEvent): void => {
+    if (
+      event.currentTarget !== footerMenuButton ||
+      event.target !== doc.activeElement ||
+      !footerMenuButton?.isConnected ||
+      footerMenuButton.hidden ||
+      !footerMenu ||
+      blocked(event)
+    ) {
+      return;
+    }
+    if (event.key === "Tab") {
+      closeFooterMenu();
+      return;
+    }
+    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    if (footerMenu.hidden && !showFooterMenu()) {
+      return;
+    }
+    const item = menuItems(footerMenu).at(event.key === "ArrowUp" ? -1 : 0);
+    if (item) {
+      item.focus();
+    } else {
+      footerMenu.tabIndex = -1;
+      footerMenu.focus();
+    }
   };
 
   const toggleFooterMenu = (event: MouseEvent): void => {
@@ -394,20 +473,12 @@ export function createClassicShellFooter(options: {
       closeFooterMenu();
       return;
     }
-    if (!renderFooterMenu()) {
+    if (!showFooterMenu()) {
       return;
     }
-    footerMenu.hidden = false;
-    footerMenuButton.setAttribute("aria-expanded", "true");
-    for (const tooltip of Array.from(doc.querySelectorAll(".pinkie-sidebar-tooltip"))) {
-      tooltip.remove();
-    }
-    positionFooterMenu();
-    footerMenu.scrollTop = 0;
     // The menu is appended to body, not next to the trigger in tab order.
     const trigger = footerMenuButton;
     if (event.detail === 0 && event.currentTarget === trigger && doc.activeElement === trigger) {
-      // Let a short menu scroll past any disabled leading items.
       menuItems(footerMenu)[0]?.focus();
     }
   };
@@ -441,6 +512,7 @@ export function createClassicShellFooter(options: {
       const markup = callMethod(win["PinkieIcons"], "markup", "more");
       footerMenuButton.innerHTML = typeof markup === "string" && markup ? markup : MORE_ICON;
       footerMenuButton.addEventListener("click", toggleFooterMenu);
+      footerMenuButton.addEventListener("keydown", onTriggerKey);
       host.append(footerMenuButton);
     }
     const hidden = renderFooterMenu(false) === 0;
@@ -480,6 +552,7 @@ export function createClassicShellFooter(options: {
   const dispose = (): void => {
     closeFooterMenu();
     footerMenuButton?.removeEventListener("click", toggleFooterMenu);
+    footerMenuButton?.removeEventListener("keydown", onTriggerKey);
     footerMenu?.remove();
     footerMenuButton?.remove();
     footerMenu = null;

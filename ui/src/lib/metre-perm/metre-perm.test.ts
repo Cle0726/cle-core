@@ -104,8 +104,13 @@ describe("K8F-2 metre-perm: metaFieldAlias (approval-card Chinese aliases)", () 
   it("aliases known detail-row keys and values", () => {
     expect(metaFieldAlias("key", "CWD")).toBe("工作目录");
     expect(metaFieldAlias("key", "cwd")).toBe("工作目录");
+    expect(metaFieldAlias("key", "已解析")).toBe("实际程序");
     expect(metaFieldAlias("安全", "full")).toBe("不限");
+    expect(metaFieldAlias("安全", "allowlist")).toBe("只跑允许清单里的");
+    expect(metaFieldAlias("安全", "deny")).toBe("不跑命令");
+    expect(metaFieldAlias("询问策略", "off")).toBe("不问");
     expect(metaFieldAlias("询问策略", "on-miss")).toBe("不在清单里就问");
+    expect(metaFieldAlias("询问策略", "always")).toBe("每次都问");
     expect(metaFieldAlias("代理", "metre")).toBe("Metre");
   });
 
@@ -120,6 +125,9 @@ describe("K8F-2 metre-perm: parseExpirySubtitle", () => {
     expect(parseExpirySubtitle("30s")).toBe("30 秒后过期");
     expect(parseExpirySubtitle("expires in 5m")).toBe("5 分钟后过期");
     expect(parseExpirySubtitle("2h")).toBe("2 小时后过期");
+    expect(parseExpirySubtitle("30s 后过期")).toBe("30 秒后过期");
+    expect(parseExpirySubtitle("5m 后过期")).toBe("5 分钟后过期");
+    expect(parseExpirySubtitle("2h 后过期")).toBe("2 小时后过期");
   });
 
   it("recognizes already-expired text in either language", () => {

@@ -408,6 +408,40 @@ describe("installClassicShell", () => {
       }
     });
 
+    it("does not dismiss the shell menu on handled or composing Escape and closes on Tab", () => {
+      document.body.innerHTML =
+        '<div class="shell"><aside class="sidebar"><nav class="sidebar-nav"><span class="nav-item--home">概览</span></nav>' +
+        FOOTER_MARKUP +
+        '</aside><button id="outside">其他</button></div>';
+      const handle = install();
+      handle.publicApi.render();
+      const trigger = document.querySelector<HTMLButtonElement>(".laolao-footer-more")!;
+      const menu = document.querySelector<HTMLElement>(".laolao-footer-overflow")!;
+      const outside = document.querySelector<HTMLButtonElement>("#outside")!;
+      trigger.click();
+      expect(menu.hidden).toBe(false);
+      outside.focus();
+      const composing = new KeyboardEvent("keydown", {
+        key: "Escape",
+        bubbles: true,
+        cancelable: true,
+        isComposing: true,
+      });
+      outside.dispatchEvent(composing);
+      expect(menu.hidden).toBe(false);
+      const handled = new KeyboardEvent("keydown", {
+        key: "Escape",
+        bubbles: true,
+        cancelable: true,
+      });
+      handled.preventDefault();
+      outside.dispatchEvent(handled);
+      expect(menu.hidden).toBe(false);
+      outside.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true }));
+      expect(menu.hidden).toBe(true);
+      expect(document.activeElement).toBe(outside);
+    });
+
     it("closes the footer menu and leaves nothing expanded", () => {
       const handle = install();
       expect(() => handle.publicApi.closeFooterMenu()).not.toThrow();
