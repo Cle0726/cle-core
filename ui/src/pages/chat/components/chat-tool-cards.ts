@@ -21,8 +21,13 @@ import {
   type EmbedSandboxMode,
 } from "../../../lib/chat/tool-display.ts";
 import { localizedChromeLabel, localizedToolDetail } from "../phrases.ts";
+import { installToolKind } from "../tool-kind-bridge.ts";
 import { resolveToolRowKind } from "../tool-stream-display.ts";
 import type { SidebarContent } from "./chat-sidebar.ts";
+
+if (typeof window !== "undefined") {
+  installToolKind(window);
+}
 
 type FullMessageRequest = NonNullable<SidebarContent["fullMessageRequest"]>;
 

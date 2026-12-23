@@ -1,0 +1,73 @@
+/* Low-specificity card defaults: the active C.le. stage may replace the
+   summary/rows, and the native status-pill component owns its own chrome. */
+:where(.pinkie-process)::details-content {
+  transition: none;
+}
+:where(.pinkie-process__live-text):empty {
+  display: none;
+}
+:where(.pinkie-process__live-text) > .chat-group {
+  margin: 0 0 8px;
+  padding: 0;
+}
+:where(.pinkie-process__summary) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  list-style: none;
+  cursor: pointer;
+}
+:where(.pinkie-process__summary)::-webkit-details-marker {
+  display: none;
+}
+:where(.pinkie-process__title) {
+  font-weight: 600;
+  color: var(--cle-ink, #623247);
+}
+:where(.pinkie-process__meta) {
+  color: var(--cle-mute, #805269);
+  font-variant-numeric: tabular-nums;
+}
+:where(.pinkie-process__rows) {
+  padding: 0 14px 8px;
+}
+:where(.pinkie-process__thinking):not(:empty) {
+  padding: 0 14px 4px;
+}
+:where(.pinkie-process__rows) > .pinkie-process__thinking:not(:empty) {
+  padding-inline: 0;
+}
+.pinkie-thinking-fallback {
+  order: 3;
+  margin: 2px 0 8px;
+}
+/* Only style an old status slot. A defined native Lit status owns its own pill. */
+:where(.pinkie-process__status:not(laolao-process-status:defined)) .pinkie-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 2px 0 8px;
+  padding: 2px 14px 2px 4px;
+  border-radius: 999px;
+  color: var(--cle-mute, #805269);
+  background: var(--card, #fffdfe);
+}
+:where(.pinkie-process__status:not(laolao-process-status:defined)) .pinkie-status.is-gone {
+  opacity: 0;
+  transform: translateY(-4px);
+}
+.pinkie-confetti {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  pointer-events: none;
+  z-index: 2147483000;
+}
+@media (prefers-reduced-motion: reduce) {
+  .pinkie-process__status .pinkie-status,
+  .pinkie-process__status .pinkie-status * {
+    animation: none;
+    transition: none;
+  }
+}
