@@ -31,6 +31,7 @@ import {
   getPresetById,
   type ConfigPresetId,
 } from "./presets.ts";
+import type { SettingsRequest } from "./settings-user-cards.ts";
 import { PRESET_CARDS, type PresetId } from "./user-settings-rules.ts";
 
 // ── Types ──
@@ -86,6 +87,7 @@ export type QuickSettingsProps = {
   onPermissionPresetChange?: (id: PresetId) => void;
   /** Pinkie mode: the legacy settings-user card owns the presets, so this row yields. */
   permissionPresetsHidden?: boolean;
+  settingsUserRequest?: SettingsRequest;
   /** Last preset save failure (the highlight has already rolled back). */
   permissionPresetError?: string | null;
 
@@ -1111,6 +1113,12 @@ export function renderQuickSettings(props: QuickSettingsProps) {
         ${renderAutomationsCard(props)} ${renderPresetsCard(props)}
       </div>
 
+      ${props.settingsUserRequest && !props.permissionPresetsHidden
+        ? html`<pinkie-native-user-settings
+            id="pinkie-native-user-settings"
+            .request=${props.settingsUserRequest}
+          ></pinkie-native-user-settings>`
+        : nothing}
       ${renderConnectionFooter(props)}
     </div>
   `;

@@ -946,6 +946,13 @@ export class ConfigPage extends LitElement {
       onToolProfileChange: (profile) => runtimeConfig.patchForm(["tools", "profile"], profile),
       permissionPreset: this.permissionPresetSaver.active(matchingPreset(configObject)),
       permissionPresetsHidden: legacyUserSettingsLoaded(),
+      settingsUserRequest: async (method, params) => {
+        const { client, connected } = runtimeConfig.state;
+        if (!client || !connected) {
+          throw new Error("网关未连接");
+        }
+        return client.request(method, params);
+      },
       permissionPresetError: this.permissionPresetSaver.error,
       onPermissionPresetChange: (id) => void this.savePermissionPreset(id),
       assistantAvatar: appConfig.assistantIdentity.avatar,
