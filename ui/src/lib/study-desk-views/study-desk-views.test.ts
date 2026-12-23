@@ -9,48 +9,58 @@ const tick = (ms: number) =>
 import {
   DRILL_CHOICE_MODES,
   DRILL_FIXTURES,
-  NOTE_TYPES,
-  beijingDay,
-  buildAnkiCsv,
-  buildLessonTranscript,
-  buildNoteListParams,
-  collectMonthDayTags,
-  collectSectionNoteIds,
-  comboLine,
-  computeExamStarSlots,
-  computeVocabMemoryLevel,
-  createHandbookController,
-  createLessonController,
-  createRewardController,
-  createVocabSelectionSpec,
   editDistance,
-  eventLineForSummary,
-  formatClock,
-  formatNextReviewLabel,
-  formatRefToken,
   gradeClozeAnswer,
   gradeOrderAnswer,
   gradeSpellAnswer,
-  installLessonView,
   isChoiceCorrect,
-  isLessonReadyForPractice,
   localDrillRpc,
-  localLineForSummary,
-  looksLikeVocab,
-  monthLeadingPadCount,
   mountDrillView,
+  resolveDrillDestination,
+} from "./drill.ts";
+import {
+  beijingDay,
+  collectMonthDayTags,
+  createHandbookController,
+  formatRefToken,
+  monthLeadingPadCount,
+  pointRef,
+  stripFocusTitlePrefix,
+} from "./handbook.ts";
+import { installLessonView } from "./lesson-wire.ts";
+import {
+  buildLessonTranscript,
+  createLessonController,
+  isLessonReadyForPractice,
+} from "./lesson.ts";
+import {
+  NOTE_TYPES,
+  buildAnkiCsv,
+  buildNoteListParams,
+  collectSectionNoteIds,
   mountNotesView,
+  resolveNoteSubjectIcon,
+} from "./notes.ts";
+import {
+  comboLine,
+  createRewardController,
+  eventLineForSummary,
+  formatClock,
+  localLineForSummary,
+  readSoundPrefs,
+  titleForSummary,
+} from "./reward.ts";
+import {
+  computeExamStarSlots,
+  computeVocabMemoryLevel,
+  createVocabSelectionSpec,
+  formatNextReviewLabel,
+  looksLikeVocab,
   mountVocabView,
   normalizeDeskVocabSelection,
-  pointRef,
-  readSoundPrefs,
   readVocabLayout,
-  resolveDrillDestination,
-  resolveNoteSubjectIcon,
   saveVocabLayout,
-  stripFocusTitlePrefix,
-  titleForSummary,
-} from "./index.js";
+} from "./vocab.ts";
 
 describe("K6-23b study-desk-views", () => {
   afterEach(() => {
