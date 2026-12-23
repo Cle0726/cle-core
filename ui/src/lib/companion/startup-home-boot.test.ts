@@ -19,6 +19,7 @@ const ROOT_ATTRS = [
   "data-laolao-startup-ready",
   "data-laolao-startup-reveal",
   "data-laolao-startup-busy",
+  "data-laolao-mode",
 ];
 
 describe("K6-20 startup-home boot (laolao-startup-home.js)", () => {
@@ -85,6 +86,31 @@ describe("K6-20 startup-home boot (laolao-startup-home.js)", () => {
     const status = installed.api.status();
     expect(status).toMatchObject({ active: true, busy: false, mode: "chat", draft: null });
     expect(status.sessionKey).toBe("agent:main:main");
+  });
+
+  it("updates the same home section's accessible name when switching Chat and Metre", async () => {
+    const root = document.documentElement;
+    root.setAttribute("data-laolao-mode", "chat");
+    const main = document.createElement("div");
+    main.className = "chat-main";
+    document.body.append(main);
+    install();
+    const selector = ".laolao-startup-home";
+    const home = main.querySelector(selector);
+    expect(home?.getAttribute("aria-label")).toBe("碧琪的首页");
+
+    for (const [mode, label] of [
+      ["metre", "首页"],
+      ["chat", "碧琪的首页"],
+    ] as const) {
+      root.setAttribute("data-laolao-mode", mode);
+      window.dispatchEvent(new Event("laolao:modechange"));
+      await vi.waitFor(() => {
+        expect(home?.getAttribute("aria-label")).toBe(label);
+        expect(main.querySelectorAll(selector)).toHaveLength(1);
+        expect(main.querySelector(selector)).toBe(home);
+      });
+    }
   });
 
   it("stays inactive away from /chat", () => {

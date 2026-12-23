@@ -45,7 +45,7 @@ export const FAILURE_SAY = Object.freeze({
   timeout: (m: string) => `「${m}」太久没回话，这一轮先停下了。`,
   network: () => "网络断了一下，碧琪没够着模型。看看网络或代理，再发一次。",
   down: (m: string) => `「${m}」那边出了故障，这次没回出来。`,
-  other: (m: string) => `这次没连上「${m}」，没能回出来。`,
+  other: (m: string) => `「${m}」这次没能完成回复。`,
 });
 
 export type MessageActionsBridge = Readonly<{

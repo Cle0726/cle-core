@@ -1,6 +1,6 @@
 /* @vitest-environment jsdom */
 
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createClassicShellFooter } from "./classic-shell-footer.ts";
 
 let footer: ReturnType<typeof createClassicShellFooter> | undefined;
@@ -50,8 +50,24 @@ function key(name: string, options: KeyboardEventInit = {}) {
   return event.defaultPrevented;
 }
 
+beforeEach(() => {
+  // jsdom has no layout engine. Model rendered button boxes here; the
+  // independent Chromium suite verifies the real getClientRects behavior.
+  vi.spyOn(HTMLElement.prototype, "getClientRects").mockImplementation(
+    function (this: HTMLElement) {
+      const style = getComputedStyle(this);
+      const boxes =
+        this.hidden || style.display === "none" || style.display === "contents"
+          ? []
+          : [new DOMRect(0, 0, 100, 20)];
+      return boxes as unknown as DOMRectList;
+    },
+  );
+});
+
 afterEach(() => {
   footer?.dispose();
+  vi.restoreAllMocks();
   footer = undefined;
   document.body.replaceChildren();
   const count = activated.mock.calls.length;
@@ -149,13 +165,26 @@ it("does not override focus already moved by a target handler", () => {
   expect(document.activeElement).toBe(outside);
 });
 
-it("keeps focus on the trigger when all rows are disabled", () => {
-  const { trigger, open } = setup();
+it("focuses the menu itself when keyboard-opened with all rows disabled", () => {
+  const { trigger, menu, open } = setup();
   document.querySelector(".sidebar-nav")!.remove();
   const rows = open();
   expect(rows).toHaveLength(1);
   expect(rows[0]?.disabled).toBe(true);
+  expect(document.activeElement).toBe(menu);
+  expect(key("Escape")).toBe(true);
+  expect(menu.hidden).toBe(true);
   expect(document.activeElement).toBe(trigger);
+});
+
+it("closes an orphaned menu when the live footer host disappears", () => {
+  const { controller, menu, open, outside } = setup();
+  open();
+  outside.focus();
+  document.querySelector(".sidebar-shell__footer")!.remove();
+  controller.ensureFooterMenu("chat");
+  expect(menu.hidden).toBe(true);
+  expect(document.activeElement).toBe(outside);
 });
 
 it("keeps the open menu and restores Escape focus when the shell redraws its trigger", () => {

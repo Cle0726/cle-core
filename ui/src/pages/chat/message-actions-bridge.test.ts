@@ -316,7 +316,8 @@ describe("message-actions bridge members", () => {
 
   it("failureSay keeps the injection's wording", () => {
     const { target } = makeTarget();
-    expect(startMessageActionsBridge(target)?.failureSay).toBe(FAILURE_SAY);
+    const bridge = startMessageActionsBridge(target);
+    expect(bridge?.failureSay).toBe(FAILURE_SAY);
     expect(Object.isFrozen(FAILURE_SAY)).toBe(true);
     expect(FAILURE_SAY.account("Codex", "今天 17:43")).toBe(
       "「Codex」的额度用完了，今天 17:43 恢复。急的话先换一个模型。",
@@ -336,6 +337,8 @@ describe("message-actions bridge members", () => {
     expect(FAILURE_SAY.timeout("M")).toBe("「M」太久没回话，这一轮先停下了。");
     expect(FAILURE_SAY.network()).toBe("网络断了一下，碧琪没够着模型。看看网络或代理，再发一次。");
     expect(FAILURE_SAY.down("M")).toBe("「M」那边出了故障，这次没回出来。");
-    expect(FAILURE_SAY.other("M")).toBe("这次没连上「M」，没能回出来。");
+    expect(FAILURE_SAY.other("M")).toBe("「M」这次没能完成回复。");
+    expect(bridge?.failureSay.other("Grok 4.5")).toBe("「Grok 4.5」这次没能完成回复。");
+    expect(bridge?.failureSay.other("Grok 4.5")).not.toMatch(/没连上|网络|代理/);
   });
 });
