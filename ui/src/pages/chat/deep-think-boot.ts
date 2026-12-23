@@ -12,15 +12,11 @@
  * while its button, menu or stylesheet is in the page, and a native button
  * that is already up steps down as soon as the legacy one appears. The
  * button follows composer re-renders through `Pinkie.domWatch.poll`; no
- * observers. Session-scoped progress uses the existing __pinkieWorkLatest contract.
+ * private observers. Session-scoped progress uses the existing __pinkieWorkLatest contract.
  *
- * Also yields the whole feature to `laolao-web-gpt-collab.js` until #631
- * migrates it (win-coord #805): both hook the same send in the capture phase
- * and would replay each other's gesture. While that injection is in the page
- * (its script tag, its composer button or either of its send globals) no
- * button is mounted, `Pinkie.deepThink` is not published and no send is
- * hooked; if it comes up after this boot started, the boot disposes itself on
- * the next poll, mount or send and lets that event through untouched.
+ * Web-GPT collaboration is a separate owner. Native collaboration keeps its
+ * own before-send hook. Legacy collaboration and a selected native tier use
+ * the established arm → prepare → allow/replay handshake, not two send hooks.
  *
  * Source: ui/injections/laolao-deep-think.js
  */
@@ -44,7 +40,7 @@ const ACTIONS = ".agent-chat__composer-actions";
 const INPUT = ".agent-chat__composer-combobox textarea";
 // Everything the legacy injection paints; its <style> lands synchronously when the script runs.
 const LEGACY =
-  "#laolao-deep-think-menu, .laolao-deep-think-btn, #laolao-deep-think-style, #pinkie-work-style, #pinkie-work-panel:not([data-native-deep-think]), #laolao-deep-think-status:not([data-native-deep-think])";
+  "#laolao-deep-think-menu, .laolao-deep-think-btn:not([data-native-deep-think]), #laolao-deep-think-style, #pinkie-work-style, #pinkie-work-panel:not([data-native-deep-think]), #laolao-deep-think-status:not([data-native-deep-think])";
 
 const NOT_SEND = [
   "chat-send-btn--stop",
@@ -59,8 +55,11 @@ const LEGACY_TOAST = "__laolaoToast";
 const WORK_LATEST = "__pinkieWorkLatest";
 const COMPOSER_DOCK = "__pinkieComposerDock";
 const LEGACY_HOME = "__laolaoStartupHome";
+const LEGACY_REFRESH_CHAT = "__laolaoRefreshCurrentChat";
 // Old collaboration capture hook shares these markers with the native boot-900 bridge.
-const WEB_GPT_GLOBALS = ["__laolaoWebGptPrepareNextTurn", "__laolaoWebGptAllowNextSend"];
+const WEB_GPT_PREPARE = "__laolaoWebGptPrepareNextTurn";
+const WEB_GPT_ALLOW = "__laolaoWebGptAllowNextSend";
+const WEB_GPT_GLOBALS = [WEB_GPT_PREPARE, WEB_GPT_ALLOW];
 const WEB_GPT_SCRIPT = 'script[src*="/laolao-web-gpt-collab.js"]';
 const DEEP_THINK_SCRIPT = 'script[src*="/laolao-deep-think.js"]';
 
@@ -82,13 +81,18 @@ const SPARK =
 type Rpc = (method: string, params: unknown, timeoutMs: number) => Promise<unknown>;
 type Poll = (fn: () => void, ms: number) => { stop?: () => void } | undefined;
 type SendResult =
-  | { status: "native" | "cancelled" }
+  | { status: "native" | "cancelled" | "web-direct" }
   | { status: "blocked"; reason: string; notified: true };
 type PaneState = { chatRunId?: unknown; chatSending?: unknown; chatStream?: unknown };
 // The startup home's lease: true when it took the send and will call `prepare(replay, isCurrent)`.
+type SendDraft = { text?: string; input?: HTMLTextAreaElement };
 type Delegate = (
   button: HTMLButtonElement,
-  prepare: (replay: () => unknown, isCurrent?: () => boolean) => Promise<SendResult>,
+  prepare: (
+    replay: () => unknown,
+    isCurrent?: () => boolean,
+    draft?: SendDraft,
+  ) => Promise<SendResult>,
 ) => unknown;
 
 export interface DeepThinkApi {
@@ -153,12 +157,9 @@ export function webGptCollabOnline(target: DeepThinkTarget): boolean {
 }
 /**
  * Installs immediately. Returns null when something else already owns
- * `Pinkie.deepThink` or laolao-web-gpt-collab.js is in the page.
+ * `Pinkie.deepThink`.
  */
 export function startDeepThink(target: DeepThinkTarget): DeepThinkBoot | null {
-  if (webGptCollabOnline(target)) {
-    return null;
-  }
   const pinkie = resolvePinkie(target);
   if (!pinkie) {
     return null;
@@ -216,7 +217,10 @@ export function startDeepThink(target: DeepThinkTarget): DeepThinkBoot | null {
   const controller = createDeepThinkArmController({
     request,
     // Same fallback as the injection: when chat.abort fails, press the native stop button.
-    onAbortFallback: () => {
+    onAbortFallback: (ownerKey) => {
+      if (sessionKey() !== ownerKey) {
+        return false;
+      }
       const stop = doc.querySelector<HTMLButtonElement>(".chat-send-btn--stop");
       if (!stop || stop.disabled) {
         return false;
@@ -273,8 +277,9 @@ export function startDeepThink(target: DeepThinkTarget): DeepThinkBoot | null {
   let menu: HTMLElement | null = null;
   let bypass = false;
   let disposed = false;
-  // Replaced below once dispose() exists; true when this boot has stood down.
-  let stepDown = (): boolean => disposed;
+  let preparing = false;
+  let collabMarker: HTMLElement | null = null;
+  let collabMarkerWatch: { disconnect?: () => void } | undefined;
   const el = (tag: string, className: string, text?: string): HTMLElement => {
     const node = doc.createElement(tag);
     node.className = className;
@@ -285,7 +290,7 @@ export function startDeepThink(target: DeepThinkTarget): DeepThinkBoot | null {
   };
 
   const sync = () => {
-    if (stepDown()) {
+    if (disposed) {
       return;
     }
     const tier = findDeepThinkTier(getTier());
@@ -300,6 +305,7 @@ export function startDeepThink(target: DeepThinkTarget): DeepThinkBoot | null {
         badge.textContent = tier?.numeral ?? "";
       }
     }
+    syncCollabMarker();
     for (const item of menu?.querySelectorAll<HTMLElement>(`.${B}__item`) ?? []) {
       const on = item.dataset.tier === tier?.id;
       item.classList.toggle("is-selected", on);
@@ -390,13 +396,62 @@ export function startDeepThink(target: DeepThinkTarget): DeepThinkBoot | null {
 
   const legacyActive = () =>
     doc.querySelector(LEGACY) !== null || executableLegacyScript(doc, DEEP_THINK_SCRIPT);
+  // The old collaboration capture hook yields to this selected marker. Keep
+  // it outside the composer to avoid legacy style/layout matching on the
+  // native picker or suppressing the real legacy picker's own mount.
+  const dropCollabMarker = () => {
+    collabMarkerWatch?.disconnect?.();
+    collabMarkerWatch = undefined;
+    collabMarker?.remove();
+    collabMarker = null;
+  };
+  const syncCollabMarker = () => {
+    if (
+      disposed ||
+      legacyActive() ||
+      !btn?.isConnected ||
+      !getTier() ||
+      !webGptCollabOnline(target)
+    ) {
+      dropCollabMarker();
+      return;
+    }
+    if (!collabMarker?.isConnected) {
+      dropCollabMarker();
+      collabMarker = el("span", "laolao-deep-think-btn is-selected");
+      collabMarker.dataset.nativeDeepThink = "";
+      collabMarker.hidden = true;
+      collabMarker.style.display = "none";
+      collabMarker.setAttribute("aria-hidden", "true");
+      doc.body.append(collabMarker);
+      const domWatch = pinkie.domWatch as
+        | {
+            observe?: (
+              target: Node,
+              callback: MutationCallback,
+              options: MutationObserverInit,
+            ) => { disconnect?: () => void } | undefined;
+          }
+        | undefined;
+      collabMarkerWatch = domWatch?.observe?.(
+        doc.documentElement,
+        () => {
+          if (legacyActive()) {
+            dropCollabMarker();
+          }
+        },
+        { childList: true, subtree: true, attributes: true, attributeFilter: ["src", "type"] },
+      );
+    }
+  };
   const unmount = () => {
     closeMenu();
     btn?.remove();
     btn = null;
+    dropCollabMarker();
   };
   const mount = (): boolean => {
-    if (stepDown()) {
+    if (disposed) {
       return false;
     }
     if (legacyActive()) {
@@ -417,46 +472,122 @@ export function startDeepThink(target: DeepThinkTarget): DeepThinkBoot | null {
   };
 
   // Send hook: only while the native button is up, so the legacy one never double-arms.
-  const hooked = () =>
-    !stepDown() &&
-    !legacyActive() &&
-    !nativeCollab(target)?.isEnabled?.() &&
-    !bypass &&
-    btn?.isConnected === true &&
-    getTier() !== "";
-  // Same result shape as the injection's afterArm: the startup home awaits it
-  // and keeps the draft when the status is "blocked" or "cancelled".
+  const hooked = () => {
+    syncCollabMarker();
+    return (
+      !disposed &&
+      !legacyActive() &&
+      !nativeCollab(target)?.isEnabled?.() &&
+      !bypass &&
+      btn?.isConnected === true &&
+      getTier() !== ""
+    );
+  };
+  // The startup home passes a draft and lease; direct clicks/Enter capture
+  // the same preview before awaiting the selected tier and legacy prepare.
   const afterArm = async (
     resend: () => unknown,
     isCurrent: () => boolean = () => true,
+    draft?: SendDraft,
   ): Promise<SendResult> => {
+    if (preparing || disposed || legacyActive()) {
+      return { status: "cancelled" };
+    }
     const sk = sessionKey();
+    const input = draft?.input ?? doc.querySelector<HTMLTextAreaElement>(INPUT);
+    const preview = draft?.text ?? input?.value ?? "";
+    const current = () => !disposed && !legacyActive() && sessionKey() === sk && isCurrent();
     if (panels.active()) {
       const reason = "上一轮还在执行，完成后会自动显示终稿";
       toast(reason);
       return { status: "blocked", reason, notified: true };
     }
-    const result = await controller.arm(sk, getTier());
-    if (result.status === "failed") {
-      toast(`极致思考没有挂上：${result.reason}`);
-      return { status: "blocked", reason: result.reason, notified: true };
-    }
-    if (!isCurrent()) {
-      await controller.disarm(sk);
-      return { status: "cancelled" };
-    }
-    bypass = true;
-    let resumed: unknown;
+    preparing = true;
+    let armed = false;
+    const disarm = async () => {
+      if (armed) {
+        armed = false;
+        await controller.disarm(sk);
+      }
+    };
     try {
-      resumed = resend();
+      const result = await controller.arm(sk, getTier());
+      if (result.status === "failed") {
+        toast(`极致思考没有挂上：${result.reason}`);
+        return { status: "blocked", reason: result.reason, notified: true };
+      }
+      armed = true;
+      if (!current()) {
+        await disarm();
+        return { status: "cancelled" };
+      }
+      let allowReplay: (() => void) | undefined;
+      const prepare = target[WEB_GPT_PREPARE];
+      if (webGptCollabOnline(target) && typeof prepare === "function") {
+        const webResult = await (
+          prepare as (text: string, current: () => boolean) => Promise<unknown>
+        ).call(target, preview, current);
+        if (webResult === "cancelled" || !current()) {
+          await disarm();
+          return { status: "cancelled" };
+        }
+        if (webResult === "blocked") {
+          const reason = "网页聊天未就绪；消息仍在输入框，未调用本地模型";
+          await disarm();
+          toast(reason);
+          return { status: "blocked", reason, notified: true };
+        }
+        if (webResult === "web-direct") {
+          await disarm();
+          if (!current()) {
+            return { status: "cancelled" };
+          }
+          // Preserve any newer draft just as the old collaboration hook does.
+          if (input?.isConnected && input.value === preview) {
+            input.value = "";
+            input.dispatchEvent(new Event("input", { bubbles: true }));
+          }
+          const refresh = target[LEGACY_REFRESH_CHAT];
+          if (typeof refresh === "function") {
+            await (refresh as () => unknown).call(target);
+          }
+          return { status: "web-direct" };
+        }
+        const allow = target[WEB_GPT_ALLOW];
+        if (typeof allow === "function") {
+          allowReplay = () => (allow as () => void).call(target);
+        }
+      }
+      // On direct sends the textarea itself is the lease. Startup-home
+      // delegation may replace that node during handoff; its caller checks
+      // the current pane/input before replaying the captured draft.
+      const draftChanged =
+        input && ((input.isConnected && input.value !== preview) || (!draft && !input.isConnected));
+      if (!current() || draftChanged) {
+        await disarm();
+        return { status: "cancelled" };
+      }
+      allowReplay?.();
+      bypass = true;
+      let resumed: unknown;
+      try {
+        resumed = resend();
+      } finally {
+        bypass = false;
+      }
+      if (resumed === false) {
+        await disarm();
+        return { status: "cancelled" };
+      }
+      return { status: "native" };
+    } catch (error) {
+      await disarm();
+      const reason = error instanceof Error && error.message ? error.message : "思考服务暂时不可用";
+      toast(`${reason}，本条没有发送`);
+      return { status: "blocked", reason, notified: true };
     } finally {
-      bypass = false;
+      preparing = false;
     }
-    if (resumed === false) {
-      await controller.disarm(sk);
-      return { status: "cancelled" };
-    }
-    return { status: "native" };
   };
   // Mirrors the injection's currentMode(): the mode switcher's <html> attribute, then the session key.
   const modeOf = (key: string): string | undefined => {
@@ -483,11 +614,7 @@ export function startDeepThink(target: DeepThinkTarget): DeepThinkBoot | null {
     },
     metre: () => currentMode() === "metre",
     enabled: () =>
-      !disposed &&
-      !legacyActive() &&
-      !webGptCollabOnline(target) &&
-      rpcOwner() !== null &&
-      doc.querySelector(ACTIONS) !== null,
+      !disposed && !legacyActive() && rpcOwner() !== null && doc.querySelector(ACTIONS) !== null,
     request,
     adoptTier: (id) => {
       if (!getTier()) {
@@ -506,7 +633,10 @@ export function startDeepThink(target: DeepThinkTarget): DeepThinkBoot | null {
         | { track(slot: string, node: HTMLElement | null, force?: boolean): void }
         | undefined,
   });
-  const onSessionChanged = () => panels.refresh(true);
+  const onSessionChanged = () => {
+    sync();
+    panels.refresh(true);
+  };
   target.addEventListener("pinkie:session-selected", onSessionChanged);
   target.addEventListener("popstate", onSessionChanged);
   target.addEventListener("resize", panels.position);
@@ -555,6 +685,7 @@ export function startDeepThink(target: DeepThinkTarget): DeepThinkBoot | null {
   const onKeydown = (event: Event) => {
     const key = event as KeyboardEvent;
     if (key.key === "Escape") {
+      syncCollabMarker();
       closeMenu();
       return;
     }
@@ -626,14 +757,6 @@ export function startDeepThink(target: DeepThinkTarget): DeepThinkBoot | null {
       Reflect.deleteProperty(pinkie, "deepThink");
     }
   };
-  // laolao-web-gpt-collab.js came up after install: hand it the whole feature and stay out.
-  stepDown = () => {
-    if (!disposed && webGptCollabOnline(target)) {
-      dispose();
-    }
-    return disposed;
-  };
-
   // Late legacy writes are ignored; configurable so dispose() can retract it
   // (the UI tests share one window: vitest `isolate: false`).
   Object.defineProperty(pinkie, "deepThink", {
@@ -666,7 +789,7 @@ export function installDeepThink(
   win: DeepThinkTarget = globalThis as unknown as DeepThinkTarget,
 ): DeepThinkBoot | null {
   const doc = win.document;
-  if (!doc || webGptCollabOnline(win)) {
+  if (!doc) {
     return null;
   }
   if (doc.readyState === "loading") {

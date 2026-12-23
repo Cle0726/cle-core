@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { startDeepThink, type DeepThinkTarget } from "../../pages/chat/deep-think-boot.ts";
 import * as perm from "./index.ts";
 
 const key = "agent:metre:synthetic";
@@ -156,6 +157,79 @@ describe("W3-5 native Metre permissions", () => {
     root.setAttribute("data-laolao-mode", "classic");
     await controller!.refresh();
     expect(document.querySelector(".pk-perm-chips")).toBeNull();
+  });
+  it("opens the actual native deep-think menu through More when the legacy picker is absent", async () => {
+    const actions = document.createElement("div");
+    actions.className = "agent-chat__composer-actions";
+    document.querySelector(".agent-chat__composer-controls")!.append(actions);
+    const events = new EventTarget();
+    const deepThink = startDeepThink({
+      ...target,
+      document,
+      addEventListener: events.addEventListener.bind(events),
+      removeEventListener: events.removeEventListener.bind(events),
+    } as DeepThinkTarget);
+    try {
+      expect(deepThink).not.toBeNull();
+      // The collaboration marker isn't the old picker: it must never receive the click.
+      const marker = document.createElement("span");
+      marker.className = "laolao-deep-think-btn is-selected";
+      marker.dataset.nativeDeepThink = "";
+      marker.hidden = true;
+      const markerClick = vi.fn();
+      marker.addEventListener("click", markerClick);
+      actions.prepend(marker);
+      await start();
+      const chip = getChip();
+      vi.spyOn(chip, "getBoundingClientRect").mockReturnValue(new DOMRect(250, 400, 28, 28));
+      request.mockClear();
+      chip.click();
+      document
+        .querySelector<HTMLButtonElement>('.pk-perm-pop [role="menuitem"]:last-child')!
+        .click();
+      const menu = document.querySelector<HTMLElement>("#pinkie-deep-think-menu");
+      expect(menu).not.toBeNull();
+      expect(menu?.querySelectorAll('[role="menuitemradio"]')).toHaveLength(4);
+      expect(menu?.style.top).toBe("392px");
+      expect(document.querySelector(".pinkie-deep-think__btn")?.getAttribute("aria-expanded")).toBe(
+        "true",
+      );
+      expect(document.querySelector(".pk-perm-pop")).toBeNull();
+      expect(markerClick).not.toHaveBeenCalled();
+      expect(request).not.toHaveBeenCalled();
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      expect(document.querySelector("#pinkie-deep-think-menu")).toBeNull();
+    } finally {
+      deepThink?.dispose();
+    }
+  });
+  it("preserves the original legacy picker click and positioning, even when its real button is hidden by Metre", async () => {
+    const actions = document.createElement("div");
+    actions.className = "agent-chat__composer-actions";
+    const legacy = document.createElement("button");
+    legacy.className = "laolao-deep-think-btn";
+    legacy.style.visibility = "hidden";
+    const native = document.createElement("button");
+    native.className = "pinkie-deep-think__btn";
+    const nativeClick = vi.fn();
+    native.addEventListener("click", nativeClick);
+    const menu = document.createElement("div");
+    menu.className = "laolao-deep-think-menu";
+    const legacyClick = vi.fn(() => document.body.append(menu));
+    legacy.addEventListener("click", legacyClick);
+    actions.append(native, legacy);
+    document.querySelector(".agent-chat__composer-controls")!.append(actions);
+    await start();
+    const chip = getChip();
+    vi.spyOn(chip, "getBoundingClientRect").mockReturnValue(new DOMRect(250, 400, 28, 28));
+    request.mockClear();
+    chip.click();
+    document.querySelector<HTMLButtonElement>('.pk-perm-pop [role="menuitem"]:last-child')!.click();
+    expect(legacyClick).toHaveBeenCalledTimes(1);
+    expect(nativeClick).not.toHaveBeenCalled();
+    expect(menu.style.top).toBe("392px");
+    expect(document.querySelector(".pk-perm-pop")).toBeNull();
+    expect(request).not.toHaveBeenCalled();
   });
   it("P2 writes only the explicit selected Metre level with CAS retry, keeping other fields", async () => {
     let attempts = 0;

@@ -5,9 +5,11 @@
  * Styles and the `pk-mq-born` animation hook already live in
  * `styles/chat/metre-display.css` and the Metre skin. Reads `pane.state.chatQueue`,
  * delegates removal to `removeQueuedMessage`, editing to `handleChatDraftChange`,
- * and steering to `window.__laolaoQueueSteer.steerQueued`. Only active when
+ * and steering to the legacy or registered native queue controller. Only active when
  * `html[data-laolao-mode="metre"]` is set; adds no polling timer or MutationObserver.
  */
+
+import { steerQueuedFromMetre } from "../../pages/chat/queue-steer-native.ts";
 
 export interface MetreQueueItem {
   id: string;
@@ -29,6 +31,7 @@ export interface MetreQueuePaneState {
 }
 
 export interface MetreQueuePaneLike extends HTMLElement {
+  active?: boolean;
   state?: MetreQueuePaneState;
   controller?: Partial<MetreQueuePaneState>;
   removeQueuedMessage?: (id: string) => void;
@@ -61,8 +64,6 @@ export interface CreateMetreQueueOptions {
   win?: Window;
   raf?: (callback: FrameRequestCallback) => number;
 }
-
-const QUEUE_STEER_KEY = "__laolaoQueueSteer";
 
 const STATE_LABEL: Record<string, string> = {
   steered: "确认追加中",
@@ -134,7 +135,14 @@ export function createMetreQueue(options: CreateMetreQueueOptions = {}): MetreQu
 
   const root = doc.documentElement;
   const isMetre = () => root.getAttribute("data-laolao-mode") === "metre";
-  const findPane = () => doc.querySelector<MetreQueuePaneLike>("openclaw-chat-pane");
+  const findPane = (): MetreQueuePaneLike | null => {
+    const panes = Array.from(doc.querySelectorAll<MetreQueuePaneLike>("openclaw-chat-pane"));
+    return (
+      panes.find((pane) => pane.active === true) ??
+      panes.find((pane) => pane.active === undefined && pane.hasAttribute("active")) ??
+      (panes.length === 1 && panes[0].active === undefined ? panes[0] : null)
+    );
+  };
   const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string) => {
     const node = doc.createElement(tag);
     if (cls) {
@@ -153,6 +161,11 @@ export function createMetreQueue(options: CreateMetreQueueOptions = {}): MetreQu
   let open = false;
   let signature = "";
   let attached = false;
+  let disposed = false;
+  let renderedState: MetreQueuePaneState | undefined;
+  let renderedSessionKey: string | undefined;
+  let renderedHost: HTMLElement | null = null;
+  let renderedBox: HTMLElement | null = null;
   const pendingTimers = new Set<ReturnType<typeof setTimeout>>();
 
   function removeItem(pane: MetreQueuePaneLike, id: string): void {
@@ -203,17 +216,45 @@ export function createMetreQueue(options: CreateMetreQueueOptions = {}): MetreQu
     root.style.setProperty("--pk-mq-h", `${Math.round(host.getBoundingClientRect().height)}px`);
   }
 
+  const clearRendered = () => {
+    renderedBox?.remove();
+    if (renderedHost) {
+      for (const name of ["--pk-mq-w", "--pk-mq-pad", "--pk-mq-mb"]) {
+        renderedHost.style.removeProperty(name);
+      }
+      root.style.removeProperty("--pk-mq-h");
+    }
+    renderedHost = null;
+    renderedBox = null;
+    renderedState = undefined;
+    renderedSessionKey = undefined;
+    signature = "";
+  };
+
   function render(force = false): void {
+    if (disposed) {
+      return;
+    }
     const pane = findPane();
     const host = pane?.querySelector<HTMLElement>(".chat-queue");
     if (!isMetre() || !pane || !host) {
+      clearRendered();
       return;
+    }
+    if (
+      renderedHost !== null &&
+      (renderedHost !== host ||
+        renderedState !== pane.state ||
+        renderedSessionKey !== pane.state?.sessionKey)
+    ) {
+      clearRendered();
+      open = false;
     }
     const list = itemsForSession(pane);
     let box = host.querySelector<HTMLElement>(":scope > .pk-mq");
     if (!list.length) {
+      clearRendered();
       box?.remove();
-      signature = "";
       return;
     }
     const nextSig = JSON.stringify([
@@ -230,6 +271,10 @@ export function createMetreQueue(options: CreateMetreQueueOptions = {}): MetreQu
       box.setAttribute("aria-label", "待发送");
       host.prepend(box);
     }
+    renderedHost = host;
+    renderedBox = box;
+    renderedState = pane.state;
+    renderedSessionKey = pane.state?.sessionKey;
     const expanded = open && list.length > 0;
     box.dataset.open = String(expanded);
     const bar = el("div", "pk-mq__bar");
@@ -279,7 +324,7 @@ export function createMetreQueue(options: CreateMetreQueueOptions = {}): MetreQu
 
   function act(kind: string, id = ""): void {
     const pane = findPane();
-    if (!pane?.state) {
+    if (disposed || !isMetre() || !pane?.state) {
       return;
     }
     const list = itemsForSession(pane);
@@ -317,8 +362,21 @@ export function createMetreQueue(options: CreateMetreQueueOptions = {}): MetreQu
         pane.querySelector<HTMLTextAreaElement>(".agent-chat__composer-combobox textarea")?.focus();
       });
     } else if (kind === "steer") {
-      const steerApi = Reflect.get(win, QUEUE_STEER_KEY) as QueueSteerApi | undefined;
-      void steerApi?.steerQueued?.(pane, id, { automatic: false });
+      const state = pane.state;
+      const sessionKey = state.sessionKey;
+      void steerQueuedFromMetre(pane, id, win).then(() => {
+        if (
+          attached &&
+          isMetre() &&
+          findPane() === pane &&
+          pane.state === state &&
+          state.sessionKey === sessionKey
+        ) {
+          repaint(pane);
+          signature = "";
+          render();
+        }
+      });
     } else if (kind === "remove") {
       removeItem(pane, id);
     }
@@ -343,7 +401,16 @@ export function createMetreQueue(options: CreateMetreQueueOptions = {}): MetreQu
     if (btn && !btn.disabled) {
       event.preventDefault();
       event.stopPropagation();
-      act(btn.dataset.act ?? "", btn.dataset.id ?? "");
+      const pane = findPane();
+      if (
+        pane &&
+        btn.closest<Element>("openclaw-chat-pane") === pane &&
+        btn.closest(".pk-mq") === renderedBox &&
+        pane.state === renderedState &&
+        pane.state?.sessionKey === renderedSessionKey
+      ) {
+        act(btn.dataset.act ?? "", btn.dataset.id ?? "");
+      }
       return;
     }
     if (
@@ -393,6 +460,7 @@ export function createMetreQueue(options: CreateMetreQueueOptions = {}): MetreQu
       return;
     }
     attached = true;
+    disposed = false;
     doc.addEventListener("click", onDocClickCapture, true);
     doc.addEventListener("animationstart", onAnimationStart, true);
     doc.addEventListener("keydown", onKeydown, true);
@@ -403,6 +471,8 @@ export function createMetreQueue(options: CreateMetreQueueOptions = {}): MetreQu
   }
 
   function dispose(): void {
+    disposed = true;
+    clearRendered();
     if (!attached) {
       return;
     }
