@@ -11,8 +11,7 @@
  * - a switchable engine: 「改用本机网关」, going straight to that row;
  * - the gateway row itself: 「改回我自己的账号」;
  * - a non-switchable engine with a reason: the same row, dimmed
- *   (aria-disabled, still a button), label only -- Metre shows no
- *   explanatory notes under menu items;
+ *   (aria-disabled, still a button), with the supplied explanatory reason;
  * - no switch target and no reason: nothing (never guess).
  *
  * It also keeps the legacy `window.Pinkie.metreEngineUpstream.modelLabel`
@@ -74,7 +73,9 @@ export function buildUpstreamItem(
   node.className =
     "pk-eng-menu__item pk-eng-menu__item--upstream" + (off ? " pk-eng-menu__item--dim" : "");
   node.setAttribute("role", "menuitem");
-  const noteHtml = note ? `<span class="pk-eng-menu__note">${esc(note)}</span>` : "";
+  const noteHtml = note
+    ? `<span class="pk-eng-menu__note">${esc(note).replace(/(?:API )?密钥/g, '<span style="white-space:nowrap">$&</span>')}</span>`
+    : "";
   node.innerHTML = `<span class="pk-eng-menu__name">${esc(name)}</span>${noteHtml}`;
   if (off) {
     // Still a button: WebKit's Option+Tab stops on the dimmed row (#127).
@@ -113,7 +114,7 @@ export function handleUpstreamEvent(event: Event): void {
     return;
   }
   if (action.kind === "disabled") {
-    menu.append(buildUpstreamItem(doc, `改用${LABEL}`, "", true));
+    menu.append(buildUpstreamItem(doc, `改用${LABEL}`, `用不了：${action.why}`, true));
   }
 }
 

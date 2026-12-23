@@ -10,10 +10,17 @@ import {
   formatArtifactSize,
   formatArtifactWhen,
 } from "./artifact-display.ts";
+import {
+  artifactCanOpen,
+  artifactOutputPreview,
+  createArtifactPreviewReader,
+  type ArtifactPreview,
+} from "./artifact-output-preview.ts";
 
 export interface OpenViewerOptions {
   onChange?: () => void;
-  v?: number;
+  v?: number | string;
+  libraryPage?: HTMLElement;
 }
 
 export interface ArtifactPreviewHelpers {
@@ -32,17 +39,6 @@ interface ViewerHost {
   revealFile?(path: string): unknown;
   currentKey?(): string | null | undefined;
   scheduleCards?(force?: boolean): void;
-}
-
-interface ArtifactPreview {
-  ok: boolean;
-  error?: string;
-  data?: string;
-  mime?: string;
-  encoding?: string;
-  size?: number;
-  tooLarge?: boolean;
-  unsupported?: boolean;
 }
 
 interface ArtifactVersion {
@@ -67,7 +63,6 @@ interface ActiveViewer {
 }
 
 const TITLE_TTL_MS = 30_000;
-const PREVIEW_CACHE_MAX = 300;
 
 const win = (): Record<string, unknown> => window as unknown as Record<string, unknown>;
 
@@ -84,23 +79,6 @@ function optNumber(value: unknown): number | undefined {
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
-}
-
-function toPreview(value: unknown): ArtifactPreview {
-  const record = asRecord(value);
-  if (!record) {
-    return { ok: false, error: "这个版本打不开" };
-  }
-  return {
-    ok: Boolean(record["ok"]),
-    error: str(record["error"]) || undefined,
-    data: typeof record["data"] === "string" ? record["data"] : undefined,
-    mime: str(record["mime"]) || undefined,
-    encoding: str(record["encoding"]) || undefined,
-    size: optNumber(record["size"]),
-    tooLarge: Boolean(record["tooLarge"]),
-    unsupported: Boolean(record["unsupported"]),
-  };
 }
 
 function toVersion(value: unknown): ArtifactVersion | null {
@@ -252,16 +230,17 @@ function jumpToSession(key: string): void {
 }
 
 function isTextField(target: EventTarget | null): boolean {
-  return target instanceof Element && target.closest("input,textarea") !== null;
+  return target instanceof Element && target.closest("input,textarea,select,video,audio") !== null;
 }
 
 export function createArtifactPreviewHelpers(ctx: ArtifactHostContext): ArtifactPreviewHelpers {
   const api: ViewerHost = ctx;
   const titleCache = new Map<string, { at: number; map: Map<string, string> }>();
-  const previewCache = new Map<string, Promise<ArtifactPreview>>();
+  const readPreview = createArtifactPreviewReader(ctx);
   const watchers = new Set<IntersectionObserver>();
   let active: ActiveViewer | null = null;
   let disposed = false;
+  let viewerGeneration = 0;
 
   const toast = (message: string): void => {
     api.toast?.(message);
@@ -304,25 +283,6 @@ export function createArtifactPreviewHelpers(ctx: ArtifactHostContext): Artifact
   }
 
   // ---------- small previews ----------
-  function readPreview(id: string, v?: number): Promise<ArtifactPreview> {
-    const cacheKey = `${id}@${v || "latest"}`;
-    let pending = previewCache.get(cacheKey);
-    if (!pending) {
-      pending = api
-        .rpcOk("pinkie.artifacts.read", { id, ...(v ? { v } : {}) }, 30_000)
-        .then(toPreview)
-        .catch((error: unknown): ArtifactPreview => ({ ok: false, error: errorMessage(error) }));
-      previewCache.set(cacheKey, pending);
-      if (previewCache.size > PREVIEW_CACHE_MAX) {
-        const oldest = previewCache.keys().next().value;
-        if (oldest !== undefined) {
-          previewCache.delete(oldest);
-        }
-      }
-    }
-    return pending;
-  }
-
   function fillThumb(host: HTMLElement, raw: Record<string, unknown>): void {
     const id = str(raw["id"]);
     const kind = str(raw["kind"]);
@@ -332,7 +292,16 @@ export function createArtifactPreviewHelpers(ctx: ArtifactHostContext): Artifact
       return;
     }
     const load = async (): Promise<void> => {
-      const preview = await readPreview(id);
+      if (Number(raw["size"]) > 4 * 1024 * 1024) {
+        return;
+      }
+      const recordedVersion = raw["version"];
+      const preview = await readPreview(
+        id,
+        typeof recordedVersion === "number" || typeof recordedVersion === "string"
+          ? recordedVersion
+          : undefined,
+      );
       if (disposed || !host.isConnected || !preview.ok || !preview.data) {
         return;
       }
@@ -375,30 +344,37 @@ export function createArtifactPreviewHelpers(ctx: ArtifactHostContext): Artifact
     item: ArtifactItem,
     v: number | undefined,
     isCurrent: () => boolean,
+    signal: AbortSignal,
   ): Promise<void> {
     host.replaceChildren(el("p", "pinkie-art-loading", "正在打开…"));
-    const preview = await readPreview(item.id, v);
-    if (!host.isConnected || !isCurrent()) {
+    const preview = await readPreview(item.id, v, signal);
+    if (signal.aborted || !host.isConnected || !isCurrent()) {
       return;
     }
     host.replaceChildren();
     const fallback = (text: string): void => {
       const box = el("div", "pinkie-art-fallback");
       box.append(kindIcon(item.kind), el("p", "", text));
-      box.append(
-        button("用默认应用打开这个版本", "pinkie-art-btn", () => {
-          void (async () => {
-            try {
-              const path = str(
-                asRecord(await api.rpcOk("pinkie.artifacts.version", { id: item.id, v }))?.["path"],
-              );
-              await api.openFile?.(path);
-            } catch (error) {
-              toast(errorMessage(error));
-            }
-          })();
-        }),
-      );
+      if (artifactCanOpen(ctx.win, item.path)) {
+        box.append(
+          button("用默认应用打开这个版本", "pinkie-art-btn", () => {
+            void (async () => {
+              try {
+                const path = str(
+                  asRecord(await api.rpcOk("pinkie.artifacts.version", { id: item.id, v }))?.[
+                    "path"
+                  ],
+                );
+                if (artifactCanOpen(ctx.win, path)) {
+                  await api.openFile?.(path);
+                }
+              } catch (error) {
+                toast(errorMessage(error));
+              }
+            })();
+          }),
+        );
+      }
       host.append(box);
     };
     if (!preview.ok) {
@@ -426,15 +402,20 @@ export function createArtifactPreviewHelpers(ctx: ArtifactHostContext): Artifact
       host.append(img);
     } else if (item.kind === "html") {
       host.append(htmlFrame(data, { scripts: true, title: item.title }));
-    } else if (ext === "md") {
-      const doc = el("div", "pinkie-art-view__md");
-      const render = asRecord(win()["PinkieSessionTools"])?.["markdownToHtml"];
-      if (typeof render === "function") {
-        doc.innerHTML = String((render as (source: string) => unknown)(data));
-      } else {
-        doc.textContent = data;
+    } else if (
+      artifactOutputPreview(ctx.win)?.render &&
+      (preview.encoding === "base64" || ["csv", "tsv", "markdown", "md"].includes(ext))
+    ) {
+      try {
+        await artifactOutputPreview(ctx.win)?.render?.(host, ext, preview, item.title, signal);
+      } catch {
+        if (!signal.aborted && isCurrent()) {
+          host.replaceChildren();
+          fallback("预览没有打开，可以用默认应用查看。");
+        }
       }
-      host.append(doc);
+    } else if (preview.encoding === "base64") {
+      fallback("这类文件在这里还看不了预览。");
     } else {
       host.append(el("pre", "pinkie-art-view__text", data));
     }
@@ -452,7 +433,10 @@ export function createArtifactPreviewHelpers(ctx: ArtifactHostContext): Artifact
     if (disposed) {
       return;
     }
-    const { onChange, v: startAt } = options;
+    const { onChange, v: startAt, libraryPage } = options;
+    const generation = ++viewerGeneration;
+    const ownsViewer = () =>
+      !disposed && generation === viewerGeneration && libraryPage?.isConnected !== false;
     closeActive();
     let item: ArtifactItem;
     try {
@@ -462,14 +446,15 @@ export function createArtifactPreviewHelpers(ctx: ArtifactHostContext): Artifact
       }
       item = loaded;
     } catch (error) {
-      toast(errorMessage(error));
+      if (ownsViewer()) {
+        toast(errorMessage(error));
+      }
       return;
     }
-    if (disposed) {
+    // A later request or closed library owns the UI; never resurrect stale previews.
+    if (!ownsViewer()) {
       return;
     }
-    // Another viewer may have opened while this one was loading.
-    closeActive();
 
     const mask = el("div", "pinkie-art-viewer");
     const box = el("section", "pinkie-art-view");
@@ -484,7 +469,12 @@ export function createArtifactPreviewHelpers(ctx: ArtifactHostContext): Artifact
     const next = button("下一个版本", "pinkie-art-ver", () => step(1), "›");
     const restore = button("恢复这个版本", "pinkie-art-restore", () => void doRestore());
     versions.append(label, prev, next, el("span", "pinkie-art-versions__dot", "·"), restore);
-    const open = button("打开", "pinkie-art-btn", () => void api.openFile?.(item.path));
+    const canOpen = artifactCanOpen(ctx.win, item.path);
+    const open = button("打开", "pinkie-art-btn", () => {
+      if (canOpen) {
+        void api.openFile?.(item.path);
+      }
+    });
     const reveal = button(
       artifactRevealLabel(navigator.platform),
       "pinkie-art-btn",
@@ -506,8 +496,11 @@ export function createArtifactPreviewHelpers(ctx: ArtifactHostContext): Artifact
     );
     const close = button("关闭预览", "pinkie-art-close", () => finish(), "×");
     const actions = el("div", "pinkie-art-view__actions");
-    actions.append(open, reveal, download, rename, jump, remove, close);
+    actions.append(...(canOpen ? [open] : []), reveal, download, rename, jump, remove, close);
     window.dispatchEvent(new CustomEvent("pinkie:art-viewer", { detail: { item, actions } }));
+    if (!ownsViewer()) {
+      return;
+    }
     head.append(name, versions, actions);
     const body = el("div", "pinkie-art-view__body");
     const status = el("p", "pinkie-art-status");
@@ -526,10 +519,11 @@ export function createArtifactPreviewHelpers(ctx: ArtifactHostContext): Artifact
     let closed = false;
     let renaming = false;
     let renderSeq = 0;
+    let previewLife: AbortController | undefined;
 
     const onKey = (event: KeyboardEvent): void => {
       if (event.key === "Escape") {
-        if (renaming) {
+        if (renaming || event.isComposing || event.keyCode === 229) {
           return;
         }
         event.preventDefault();
@@ -558,6 +552,7 @@ export function createArtifactPreviewHelpers(ctx: ArtifactHostContext): Artifact
       }
       closed = true;
       renderSeq += 1;
+      previewLife?.abort();
       document.removeEventListener("keydown", onKey, true);
       mask.removeEventListener("pointerdown", onPointerDown);
       mask.remove();
@@ -586,7 +581,15 @@ export function createArtifactPreviewHelpers(ctx: ArtifactHostContext): Artifact
       jump.disabled = !item.sessionKey;
       renderSeq += 1;
       const seq = renderSeq;
-      void renderBody(body, item, version?.v, () => !closed && seq === renderSeq);
+      previewLife?.abort();
+      previewLife = new AbortController();
+      void renderBody(
+        body,
+        item,
+        version?.v,
+        () => !closed && seq === renderSeq,
+        previewLife.signal,
+      );
     }
 
     function step(delta: number): void {
@@ -630,7 +633,6 @@ export function createArtifactPreviewHelpers(ctx: ArtifactHostContext): Artifact
         }
         index = Math.max(0, item.versions.length - 1);
         status.textContent = `已恢复到版本 ${version.v}，存成了新的版本 ${String(result?.["v"] ?? "")}`;
-        previewCache.clear();
         if (!closed) {
           paint();
         }
@@ -717,6 +719,7 @@ export function createArtifactPreviewHelpers(ctx: ArtifactHostContext): Artifact
 
     async function doRemove(): Promise<void> {
       const ok = await confirmArtifactAction(
+        ctx,
         `从作品库移除「${item.title}」？`,
         "只是从作品库里拿掉，电脑上的文件不会删除。",
         "移除",
@@ -746,7 +749,6 @@ export function createArtifactPreviewHelpers(ctx: ArtifactHostContext): Artifact
       watcher.disconnect();
     }
     watchers.clear();
-    previewCache.clear();
     titleCache.clear();
   }
 

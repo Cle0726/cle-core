@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { installDesktopApps } from "./desktop-apps-boot.ts";
+import { encodeDesktopAppIcon, installDesktopApps } from "./desktop-apps-boot.ts";
 
 type Bag = Record<string, unknown>;
 
@@ -155,6 +155,63 @@ afterEach(() => {
   Reflect.deleteProperty(window, "pinkieNative");
   delete globals()["__laolaoSidebar"];
   vi.restoreAllMocks();
+});
+
+describe("desktop icon native PNG encoding", () => {
+  it("returns a valid data URL without invoking the encoder fallback", async () => {
+    const canvas = document.createElement("canvas");
+    vi.spyOn(canvas, "toDataURL").mockReturnValue("data:image/png;base64,AQID");
+    const toBlob = vi.spyOn(canvas, "toBlob");
+    expect(await encodeDesktopAppIcon(canvas)).toBe("data:image/png;base64,AQID");
+    expect(toBlob).not.toHaveBeenCalled();
+  });
+
+  it("uses the bundled PNG encoder for the WebKit data:, fallback", async () => {
+    const canvas = document.createElement("canvas");
+    const asset = vi.fn(() => {
+      throw new Error("legacy asset requested");
+    });
+    vi.stubGlobal("__pinkieAsset", asset);
+    try {
+      vi.spyOn(canvas, "toDataURL").mockReturnValue("data:,");
+      const toBlob = vi
+        .spyOn(canvas, "toBlob")
+        .mockImplementation(function (this: HTMLCanvasElement, callback) {
+          expect(this).toBe(canvas);
+          callback(new Blob([new Uint8Array([1, 2, 3])], { type: "image/png" }));
+        });
+      expect(await encodeDesktopAppIcon(canvas)).toBe("data:image/png;base64,AQID");
+      expect(toBlob).toHaveBeenCalledTimes(1);
+      expect(asset).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("packs canvas pixels into a PNG when both WebKit encoders fail", async () => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 2;
+    canvas.height = 1;
+    vi.spyOn(canvas, "toDataURL").mockReturnValue("data:,");
+    vi.spyOn(canvas, "toBlob").mockImplementation((callback) => callback(null));
+    const getImageData = vi.fn(() => ({
+      width: 2,
+      height: 1,
+      data: new Uint8ClampedArray([255, 0, 0, 255, 0, 255, 0, 255]),
+      colorSpace: "srgb",
+    }));
+    vi.spyOn(canvas, "getContext").mockReturnValue({
+      getImageData,
+    } as unknown as CanvasRenderingContext2D);
+    const url = await encodeDesktopAppIcon(canvas);
+    expect(url).toMatch(/^data:image\/png;base64,/);
+    const bytes = Uint8Array.from(atob(url.split(",")[1]), (char) => char.charCodeAt(0));
+    expect(Array.from(bytes.subarray(0, 8))).toEqual([137, 80, 78, 71, 13, 10, 26, 10]);
+    const view = new DataView(bytes.buffer);
+    expect(view.getUint32(16)).toBe(2);
+    expect(view.getUint32(20)).toBe(1);
+    expect(getImageData).toHaveBeenCalledWith(0, 0, 2, 1);
+  });
 });
 
 describe("installDesktopApps", () => {

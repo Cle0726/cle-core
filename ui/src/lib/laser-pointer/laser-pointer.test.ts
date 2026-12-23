@@ -330,7 +330,9 @@ describe("keyboard and wheel", () => {
 
 describe("left toolbar", () => {
   it("slides in near the left edge and hides 500ms after the pointer moves away", () => {
-    vi.useFakeTimers();
+    // The animation frame is already spied on by beforeEach. Do not let
+    // fake timers replace that spy and leak it into later jsdom suites.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     try {
       const p = make();
       p.on();

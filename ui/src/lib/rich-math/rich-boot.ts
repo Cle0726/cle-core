@@ -1,9 +1,9 @@
 /* rich-boot —— 碧琪回复里的富内容：扫描、昼夜重画与启动（移植自 laolao-rich.js）
  *
- * 扫描碧琪消息里带语言标记的代码块（ui / openui / chart / mermaid / followups / app）、公式和表格，
+ * 扫描碧琪消息里带语言标记的代码块（ui / openui / mermaid / followups / app）、公式和表格，
+ * chart 专由 814-rich-chart.ts 负责，不能在 590 抢先标记、隐藏或重新渲染。
  * 交给 rich-renderers 原地渲染。流式输出中的气泡先不动，写完再变。
  * 旧版 laolao-rich.js 已经接管时（window.__laolaoRich 已设置）这里什么都不做。 */
-import { activeChartDocuments, OWNED_CHART_ATTR } from "../rich-chart/native-chart-owner.ts";
 import { loadOpenUIParser, renderOpenUI } from "./rich-openui.ts";
 import { createRichRenderers } from "./rich-renderers.ts";
 
@@ -46,7 +46,7 @@ interface ChatPaneState {
   handleSendChat?: (text: string, options: { restoreDraft: boolean }) => unknown;
 }
 
-const LANGS = ["ui", "openui", "chart", "mermaid", "followups", "app"] as const;
+const LANGS = ["ui", "openui", "mermaid", "followups", "app"] as const;
 type RichLang = (typeof LANGS)[number];
 const isLang = (value: string): value is RichLang => (LANGS as readonly string[]).includes(value);
 
@@ -96,14 +96,6 @@ function stopPoll(win: Window, handle: unknown): void {
       (fn as () => void).call(handle);
       return;
     }
-  }
-}
-
-function destroyChart(node: Element): void {
-  const chart = asRecord((node as unknown as Record<string, unknown>)["__pkChart"]);
-  const destroy = chart?.["destroy"];
-  if (typeof destroy === "function") {
-    (destroy as () => void).call(chart);
   }
 }
 
@@ -250,7 +242,6 @@ export function installRich(options: InstallRichOptions = {}): RichBootHandle | 
       return;
     }
     if (prev) {
-      destroyChart(prev.box);
       prev.box.remove();
     }
     const group = code.closest(".chat-group");
@@ -289,8 +280,6 @@ export function installRich(options: InstallRichOptions = {}): RichBootHandle | 
             ? originalPane
             : null,
         );
-      } else if (lang === "chart") {
-        await renderers.renderChart(box, src);
       } else if (lang === "mermaid") {
         await renderers.renderMermaid(box, src);
       } else if (lang === "app") {
@@ -414,9 +403,6 @@ export function installRich(options: InstallRichOptions = {}): RichBootHandle | 
         continue;
       }
       const lang = blockOf(code);
-      if (lang === "chart" && activeChartDocuments.has(doc)) {
-        continue;
-      }
       code.setAttribute("data-pk-seen", "");
       if (lang) {
         void build(code, lang, (code.textContent ?? "").trim());
@@ -443,23 +429,6 @@ export function installRich(options: InstallRichOptions = {}): RichBootHandle | 
 
   const domWatch = domWatchOf(win);
   const observers = new Map<Element, DomWatchObserver | null | undefined>();
-  const changed = (records: MutationRecord[]): void => {
-    for (const record of records) {
-      for (const node of Array.from(record.removedNodes)) {
-        if (node.nodeType !== 1) {
-          continue;
-        }
-        const removed = node as Element;
-        if (removed.matches(`.pk-rich--chart:not([${OWNED_CHART_ATTR}])`)) {
-          destroyChart(removed);
-        }
-        removed
-          .querySelectorAll(`.pk-rich--chart:not([${OWNED_CHART_ATTR}])`)
-          .forEach((box) => destroyChart(box));
-      }
-    }
-    schedule();
-  };
   const attach = (): void => {
     if (disposed) {
       return;
@@ -476,7 +445,7 @@ export function installRich(options: InstallRichOptions = {}): RichBootHandle | 
       if (observers.has(h)) {
         continue;
       }
-      const observer = domWatch?.createObserver(changed);
+      const observer = domWatch?.createObserver(schedule);
       observer?.watch(h, { childList: true, attributes: true, attributeFilter: ["class"] });
       observers.set(h, observer);
       any = true;
@@ -488,21 +457,18 @@ export function installRich(options: InstallRichOptions = {}): RichBootHandle | 
   const pollHandle: unknown = domWatch?.poll(attach, 400);
   attach();
 
-  // 昼夜或模式切换：图表和流程图按新配色重画（图表配色跟着模式走，见 laolao-rich-chart.css）
+  // 昼夜或模式切换：只重画本模块拥有的流程图，图表由独立的 814 负责。
   const rootObserver = domWatch?.createObserver(() => {
     if (disposed) {
       return;
     }
-    doc
-      .querySelectorAll(`.pk-rich--chart:not([${OWNED_CHART_ATTR}]), .pk-rich--mermaid`)
-      .forEach((b) => {
-        destroyChart(b);
-        const sibling = b.classList.contains("is-error")
-          ? b.nextElementSibling
-          : b.previousElementSibling;
-        sibling?.querySelector("code[data-pk-seen]")?.removeAttribute("data-pk-seen");
-        b.remove();
-      });
+    doc.querySelectorAll(".pk-rich--mermaid").forEach((b) => {
+      const sibling = b.classList.contains("is-error")
+        ? b.nextElementSibling
+        : b.previousElementSibling;
+      sibling?.querySelector("code[data-pk-seen]")?.removeAttribute("data-pk-seen");
+      b.remove();
+    });
     renderers.resetMermaidTheme();
     renderers.retheme();
     schedule();

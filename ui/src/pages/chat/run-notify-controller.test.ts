@@ -160,6 +160,58 @@ describe("createRunNotifyController", () => {
     expect(h.controller.getSnapshot().notification?.body).toBe("做好了，页面在桌面上。");
   });
 
+  it("ignores a prior run's duplicate final, end, error and recovery without canceling the active run's end grace", () => {
+    const h = makeHarness({ current: KEY });
+    h.start(OTHER, "old");
+    h.final(OTHER, "old");
+    expect(h.controller.getSnapshot().marks[OTHER]).toBe("unread");
+    h.start(OTHER, "new");
+    h.lifecycle(OTHER, "new", { phase: "end" });
+    const currentGrace = h.timers.at(-1)!;
+    const before = h.controller.getSnapshot();
+    h.final(OTHER, "old");
+    h.lifecycle(OTHER, "old", { phase: "end" });
+    h.lifecycle(OTHER, "old", { phase: "error" });
+    h.controller.handleRunRecovered({ sessionKey: OTHER, runId: "old", outcome: "error" });
+    expect(h.controller.getSnapshot()).toEqual(before);
+    expect(before.marks[OTHER]).toBe("running");
+    expect(currentGrace.canceled).toBe(false);
+    expect(h.timers).toHaveLength(1);
+    h.fireEndGrace();
+    expect(h.controller.getSnapshot().marks[OTHER]).toBe("unread");
+    expect(h.notifications).toHaveLength(0);
+  });
+
+  it("an old delayed end cannot delete a newer end timer or settle a newer run", () => {
+    const h = makeHarness({ hidden: true });
+    h.start(KEY, "old");
+    h.lifecycle(KEY, "old", { phase: "end" });
+    const oldGrace = h.timers.at(-1)!;
+    h.start(KEY, "new");
+    h.lifecycle(KEY, "new", { phase: "end" });
+    const newGrace = h.timers.at(-1)!;
+    expect(oldGrace.canceled).toBe(true);
+    // Simulate an already-queued callback running even after cancellation.
+    oldGrace.fn();
+    expect(h.controller.getSnapshot().marks[KEY]).toBe("running");
+    expect(newGrace.canceled).toBe(false);
+    expect(h.attentions).toHaveLength(0);
+    h.tick(61_000);
+    h.final(KEY, "new", "本轮已完成。");
+    expect(newGrace.canceled).toBe(true);
+    expect(h.notifications).toHaveLength(1);
+  });
+
+  it("a terminal without a run ID still settles the known current run", () => {
+    const h = makeHarness({ hidden: true });
+    h.start(KEY, "known");
+    h.lifecycle(KEY, "known", { phase: "end" });
+    h.final(KEY, "");
+    expect(h.controller.getSnapshot().marks[KEY]).toBe("unread");
+    expect(h.timers[0].canceled).toBe(true);
+    expect(h.attentions).toHaveLength(1);
+  });
+
   it("an aborted lifecycle end falls back to the error reminder", () => {
     const h = makeHarness({ hidden: true });
     h.start();
