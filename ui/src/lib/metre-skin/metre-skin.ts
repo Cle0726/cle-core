@@ -319,6 +319,8 @@ export function createMetreSkin(deps: MetreSkinDeps): MetreSkinController {
 
   // ---------- decorative stylesheets ----------
   let decorApplied: boolean | null = null;
+  const disabledByOwner = new Set<HTMLLinkElement>();
+  const keptByOwner = new Set<HTMLLinkElement>();
   function applyDecor(): void {
     const on = metre();
     for (const link of doc.querySelectorAll<HTMLLinkElement>('link[rel~="stylesheet"]')) {
@@ -329,11 +331,15 @@ export function createMetreSkin(deps: MetreSkinDeps): MetreSkinController {
         continue;
       }
       if (on && !link.disabled) {
+        if (link.dataset.metreOff !== "1") {
+          disabledByOwner.add(link);
+        }
         link.dataset.metreOff = "1";
         link.disabled = true;
       } else if (!on && link.dataset.metreOff === "1") {
         link.disabled = false;
         delete link.dataset.metreOff;
+        disabledByOwner.delete(link);
       }
     }
     decorApplied = on;
@@ -342,6 +348,7 @@ export function createMetreSkin(deps: MetreSkinDeps): MetreSkinController {
   function releaseTransitionKeep(): void {
     for (const link of doc.querySelectorAll<HTMLLinkElement>("link[data-metre-keep]")) {
       delete link.dataset.metreKeep;
+      keptByOwner.delete(link);
     }
     applyDecor();
   }
@@ -756,10 +763,14 @@ export function createMetreSkin(deps: MetreSkinDeps): MetreSkinController {
         if (!TRANSITION_FX_STYLESHEET_PATTERN.test(link.getAttribute("href") || "")) {
           continue;
         }
+        if (link.dataset.metreKeep !== "1") {
+          keptByOwner.add(link);
+        }
         link.dataset.metreKeep = "1";
         if (link.dataset.metreOff === "1") {
           link.disabled = false;
           delete link.dataset.metreOff;
+          disabledByOwner.delete(link);
         }
       }
     }) as EventListener);
@@ -855,6 +866,21 @@ export function createMetreSkin(deps: MetreSkinDeps): MetreSkinController {
       cleanup();
     }
     detachWordRewriter();
+    // A native owner may be torn down while Metre remains selected. Restore
+    // only links this instance disabled or kept; respect any legacy markings.
+    for (const link of disabledByOwner) {
+      if (link.dataset.metreOff === "1") {
+        link.disabled = false;
+        delete link.dataset.metreOff;
+      }
+    }
+    disabledByOwner.clear();
+    for (const link of keptByOwner) {
+      if (link.dataset.metreKeep === "1") {
+        delete link.dataset.metreKeep;
+      }
+    }
+    keptByOwner.clear();
     for (const el of doc.querySelectorAll<HTMLElement>("[data-metre-pop]")) {
       el.removeAttribute("data-metre-pop");
       el.removeAttribute("data-metre-pop-dir");

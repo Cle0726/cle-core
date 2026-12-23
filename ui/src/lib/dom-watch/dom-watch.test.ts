@@ -125,6 +125,23 @@ describe("watchTree", () => {
     expect(instances[0]?.disconnect).toHaveBeenCalledTimes(1);
   });
 
+  it.each([false, 0, "", null, undefined])(
+    "reuses the original reconnect options for legacy falsey %s",
+    (nextOptions) => {
+      const { FakeMutationObserver, instances } = createFakeMutationObserverCtor();
+      const env: DomWatchEnv = {
+        MutationObserverCtor: FakeMutationObserver as unknown as typeof MutationObserver,
+      };
+      const target = document.createElement("span");
+      const handle = watchTree(null, vi.fn(), { childList: true }, env);
+      handle.reconnect(target, nextOptions as unknown as MutationObserverInit);
+      expect(instances[0]?.observe).toHaveBeenLastCalledWith(target, {
+        childList: true,
+        subtree: true,
+      });
+    },
+  );
+
   it("does not call observe() when no target is given, but reconnect() still works", () => {
     const { FakeMutationObserver, instances } = createFakeMutationObserverCtor();
     const env: DomWatchEnv = {

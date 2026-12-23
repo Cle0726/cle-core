@@ -231,6 +231,17 @@ describe("metre-lock unlock dialog", () => {
     await settle();
     expect(dialog()?.getAttribute("role")).toBe("dialog");
     expect(dialog()?.textContent).toContain("输入开发者密码解锁 Metre");
+    expect(dialog()?.getAttribute("aria-modal")).toBe("true");
+    expect(dialog()?.getAttribute("aria-labelledby")).toBe("laolao-metre-lock-title");
+    expect(field()?.type).toBe("password");
+    expect(field()?.autocomplete).toBe("current-password");
+    expect(field()?.placeholder).toBe("输入开发者密码");
+    expect(field()?.getAttribute("aria-label")).toBe("开发者密码");
+    expect(
+      dialog()?.querySelector(".laolao-metre-lock-dialog__error")?.getAttribute("aria-live"),
+    ).toBe("polite");
+    expect(dialog()?.querySelector('button[type="button"]')?.textContent).toBe("取消");
+    expect(submitButton()?.textContent).toBe("解锁");
     // Metre rule: no explanatory paragraph, only the title, the field and the buttons.
     expect(dialog()?.querySelectorAll("p:not(.laolao-metre-lock-dialog__error)")).toHaveLength(0);
     expect(document.activeElement).toBe(field());

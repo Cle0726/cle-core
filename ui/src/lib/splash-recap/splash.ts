@@ -345,6 +345,38 @@ export interface SplashController {
 }
 
 /**
+ * A docked companion is already inside a live App. Its parser-provided
+ * overlay must be removed even if motion or storage has not initialized yet.
+ * Keep the same markup and existing-owner guards as the full controller.
+ */
+export function takeDockedSplash(
+  document: Document,
+  win: SplashControllerWindow,
+): SplashController | null {
+  const splash = document.getElementById("laolao-splash");
+  if (
+    !splash ||
+    splash.dataset.laolaoSplashController === "1" ||
+    !document.getElementById("laolao-splash-fill") ||
+    !document.getElementById("laolao-splash-message") ||
+    !document.getElementById("laolao-splash-percentage") ||
+    !win.location?.href
+  ) {
+    return null;
+  }
+  const url = new URL(win.location.href);
+  if (url.searchParams.get("laolao-dock") !== "1") {
+    return null;
+  }
+  splash.dataset.laolaoSplashController = "1";
+  url.searchParams.delete("laolao-dock");
+  win.history.replaceState(win.history.state, "", url.href);
+  splash.remove();
+  win.dispatchEvent(new CustomEvent("laolao:splash-cleared", { detail: { docked: true } }));
+  return { dispose: () => undefined };
+}
+
+/**
  * Mounts the entry splash: resolves the active mode (session route, carried
  * handoff, or last stored mode), renders the metre variant when selected,
  * preloads its art, then polls (`requestAnimationFrame`) until the app is
@@ -381,21 +413,13 @@ export function createSplashController(
   if (splash.dataset.laolaoSplashController === "1") {
     return null;
   }
+  const docked = takeDockedSplash(document, win);
+  if (docked) {
+    return docked;
+  }
   splash.dataset.laolaoSplashController = "1";
 
   const url = new URL(win.location.href);
-  const docked = url.searchParams.get("laolao-dock") === "1";
-  if (docked) {
-    // The companion is opening inside an already-live native App. Do not
-    // replay either entry animation over the work panel; keep only its own
-    // independent mode/session route.
-    url.searchParams.delete("laolao-dock");
-    win.history.replaceState(win.history.state, "", url.href);
-    splash.remove();
-    win.dispatchEvent(new CustomEvent("laolao:splash-cleared", { detail: { docked: true } }));
-    return { dispose: () => undefined };
-  }
-
   const switching =
     url.searchParams.get("laolao-switch") === "1" ||
     sessionStorage.getItem("laolao:skip-entry-splash") === "1";

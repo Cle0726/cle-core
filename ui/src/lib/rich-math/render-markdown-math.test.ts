@@ -63,6 +63,19 @@ describe("renderMarkdownMath on-demand KaTeX loader", () => {
     expect(katexImportSpy).toHaveBeenCalledTimes(1);
   });
 
+  it("reuses the original TeX marker instead of partially rendered legacy text", async () => {
+    const { renderMarkdownMath } = await import("./render-markdown-math.ts");
+    const root = document.createElement("div");
+    document.body.append(root);
+    const node = mathNode("stale partial rendering");
+    node.setAttribute("data-pk-tex", "x^2");
+    root.append(node);
+    renderMarkdownMath(root);
+    await vi.waitFor(() => expect(node.hasAttribute("data-pk-done")).toBe(true));
+    expect(node.getAttribute("data-pk-tex")).toBe("x^2");
+    expect(node.querySelector("annotation")?.textContent).toBe("x^2");
+  });
+
   it("isolates a parse failure: marks is-error, restores the original text, never throws", async () => {
     const { renderMarkdownMath } = await import("./render-markdown-math.ts");
     const root = document.createElement("div");
@@ -82,6 +95,48 @@ describe("renderMarkdownMath on-demand KaTeX loader", () => {
     // A failure on one node must not block typesetting of the next one.
     expect(good.classList.contains("is-error")).toBe(false);
     expect(good.innerHTML).toContain("katex");
+  });
+
+  it("renders ordinary formulas even when the optional chemistry extension fails to load", async () => {
+    vi.doMock("katex/contrib/mhchem", () => {
+      throw new Error("fixture chemistry module unavailable");
+    });
+    try {
+      const { loadKatex } = await import("./render-markdown-math.ts");
+      const katex = await loadKatex();
+      const node = mathNode("x^2");
+      katex.render("x^2", node);
+      expect(node.querySelector(".katex")).not.toBeNull();
+    } finally {
+      vi.doUnmock("katex/contrib/mhchem");
+    }
+  });
+
+  it("does not poison the singleton or discard readable formulas on required asset failure", async () => {
+    vi.doMock("katex/dist/katex.min.css", () => {
+      throw new Error("fixture required asset unavailable");
+    });
+    try {
+      const { loadKatex, renderMarkdownMath, hasPendingMath } =
+        await import("./render-markdown-math.ts");
+      const root = document.createElement("div");
+      document.body.append(root);
+      const node = mathNode("x^2");
+      root.append(node);
+      const first = loadKatex();
+      // Markdown callers use this fire-and-forget form; its rejection must be
+      // consumed internally so the host does not get an unhandledrejection.
+      renderMarkdownMath(root);
+      await expect(first).rejects.toThrow();
+      expect(hasPendingMath(root)).toBe(true);
+      expect(node.textContent).toBe("x^2");
+      expect(node.hasAttribute("data-pk-done")).toBe(false);
+      const next = loadKatex();
+      await expect(next).rejects.toThrow();
+      expect(next).not.toBe(first);
+    } finally {
+      vi.doMock("katex/dist/katex.min.css", () => ({}));
+    }
   });
 
   it("blocks a \\href XSS payload because KaTeX is configured with trust:false", async () => {
