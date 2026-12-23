@@ -2767,7 +2767,9 @@ openclaw-chat-page {
 
 /* The combined picker contains provider, model, and reasoning controls in one
    bounded surface instead of opening a second flyout. */
-.chat-controls__inline-select-menu--combined {
+/* Native and stock share geometry, not the old Product night-skin selector. */
+.chat-controls__inline-select-menu--combined,
+.chat-controls__inline-select-menu--native {
   left: auto;
   right: 0;
   display: flex;
@@ -3578,3 +3580,608 @@ openclaw-chat-page {
 
 /* Mobile dropdown toggle — hidden on desktop */
 /* Mobile gear toggle + dropdown are hidden by default in layout.css */
+
+/* K6: native catalog palette and geometry, scoped to the picker owner. */
+:root
+  [data-cle-native-model-picker][open]
+  > .chat-controls__inline-select-menu[data-pinkie-picker-surface] {
+  --model-surface: #11141f;
+  --model-ink: #efe8da;
+  --model-muted: #aaa596;
+  --model-faint: #77766e;
+  --model-line: rgba(255, 255, 255, 0.16);
+  --model-focus: #5aa8ff;
+  --model-gold: #c9a24a;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  width: min(360px, calc(100vw - 24px));
+  max-width: calc(100vw - 24px);
+  max-height: min(360px, calc(100vh - 100px));
+  max-height: min(360px, calc(100dvh - 100px));
+  min-height: 0;
+  padding: 10px 11px 11px;
+  overflow: hidden;
+  border: 1px solid var(--model-line);
+  border-radius: 16px;
+  color: var(--model-ink);
+  background: var(--model-surface);
+  background-image: none;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.28);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  font-family: var(--cle-sans, -apple-system, "PingFang SC", system-ui, sans-serif);
+  isolation: isolate;
+}
+/* Daytime catalog is an independent light surface. Effort artwork and its
+   animation variables deliberately stay outside this palette. */
+:root[data-theme-mode="light"]
+  [data-cle-native-model-picker][open]
+  > .chat-controls__inline-select-menu[data-pinkie-picker-surface] {
+  --model-surface: #fff9fd;
+  --model-ink: #44364f;
+  --model-muted: #65566f;
+  --model-faint: #786982;
+  --model-line: rgba(116, 82, 140, 0.22);
+  --model-focus: #9664aa;
+  --model-gold: #96602c;
+  color-scheme: light;
+  box-shadow:
+    0 16px 42px rgba(91, 55, 105, 0.16),
+    inset 0 1px rgba(255, 255, 255, 0.95);
+}
+:root:not([data-theme-mode="light"])
+  [data-cle-native-model-picker][open]
+  > .chat-controls__inline-select-menu[data-pinkie-picker-surface] {
+  color-scheme: dark;
+}
+:root[data-theme-mode="light"]
+  [data-cle-native-model-picker][open]
+  > .chat-controls__inline-select-menu[data-pinkie-picker-surface]
+  [data-chat-model-option][aria-selected="true"] {
+  background: #f0e4f3;
+}
+:root[data-theme-mode="light"]
+  [data-cle-native-model-picker][open]
+  > .chat-controls__inline-select-menu[data-pinkie-picker-surface]
+  .pinkie-model-filter {
+  opacity: 0.85;
+}
+
+:root
+  [data-cle-native-model-picker][open]
+  > .chat-controls__inline-select-menu[data-pinkie-picker-surface]::before,
+:root
+  [data-cle-native-model-picker][open]
+  > .chat-controls__inline-select-menu[data-pinkie-picker-surface]::after,
+:root
+  [data-cle-native-model-picker][open]
+  > .chat-controls__inline-select-menu[data-pinkie-picker-surface]
+  > :is(.pinkie-model-current, .pinkie-model-frame),
+:root
+  [data-cle-native-model-picker][open]
+  > .chat-controls__inline-select-menu[data-pinkie-picker-surface]
+  .pinkie-model-brand-tabs {
+  display: none;
+  content: none;
+}
+
+:root
+  [data-cle-native-model-picker][open]
+  > .chat-controls__inline-select-menu[data-pinkie-picker-surface]
+  .chat-controls__model-search-wrap {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 8px;
+  margin: 0 2px 7px;
+  padding: 2px 7px 7px;
+  border: 0;
+  border-bottom: 1.5px solid var(--model-focus);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+:root
+  [data-cle-native-model-picker][open]
+  > .chat-controls__inline-select-menu[data-pinkie-picker-surface]
+  .chat-controls__model-search-wrap
+  > svg {
+  flex: 0 0 18px;
+  width: 18px;
+  height: 18px;
+  color: var(--model-faint);
+}
+:root
+  [data-cle-native-model-picker][open]
+  > .chat-controls__inline-select-menu[data-pinkie-picker-surface]
+  .chat-controls__model-search {
+  flex: 1;
+  min-width: 0;
+  height: 29px;
+  padding: 0;
+  color: var(--model-ink);
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  outline: 0;
+  box-shadow: none;
+  font: 400 14px/1.4 var(--cle-sans, -apple-system, "PingFang SC", system-ui, sans-serif);
+}
+:root
+  [data-cle-native-model-picker][open]
+  > .chat-controls__inline-select-menu[data-pinkie-picker-surface]
+  .chat-controls__model-search::placeholder {
+  color: var(--model-faint);
+}
+:root
+  [data-cle-native-model-picker][open]
+  > .chat-controls__inline-select-menu[data-pinkie-picker-surface]
+  .chat-controls__model-search-wrap:focus-within {
+  border-bottom-width: 2px;
+}
+
+:root
+  [data-cle-native-model-picker][open]
+  > .chat-controls__inline-select-menu[data-pinkie-picker-surface]
+  .pinkie-model-filters {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+  min-width: 0;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  margin: 0 0 7px;
+  padding: 0 3px;
+  border-bottom: 1px solid var(--model-line);
+  scrollbar-width: thin;
+}
+:root
+  [data-cle-native-model-picker][open]
+  > .chat-controls__inline-select-menu[data-pinkie-picker-surface]
+  .pinkie-model-filter {
+  position: relative;
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  min-width: 29px;
+  min-height: 33px;
+  padding: 5px;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--model-muted);
+  opacity: 0.62;
+  cursor: pointer;
+  font: 600 12px/1.25 var(--cle-sans, system-ui, sans-serif);
+}
+:root
+  [data-cle-native-model-picker][open]
+  > .chat-controls__inline-select-menu[data-pinkie-picker-surface]
+  .pinkie-model-filter[data-pinkie-brand] {
+  font-size: 0;
+}
+:root
+  [data-cle-native-model-picker][open]
+  > .chat-controls__inline-select-menu[data-pinkie-picker-surface]
+  .pinkie-model-filter::after {
+  content: "";
+  position: absolute;
+  inset: auto 2px -1px;
+  height: 2px;
+  background: transparent;
+}
+:root
+  [data-cle-native-model-picker][open]
+  > .chat-controls__inline-select-menu[data-pinkie-picker-surface]
+  .pinkie-model-filter[aria-pressed="true"] {
+  color: var(--model-ink);
+  opacity: 1;
+}
+:root
+  [data-cle-native-model-picker][open]
+  > .chat-controls__inline-select-menu[data-pinkie-picker-surface]
+  .pinkie-model-filter[aria-pressed="true"]::after {
+  background: linear-gradient(90deg, var(--model-gold) 65%, transparent);
+}
+:root
+  [data-cle-native-model-picker][open]
+  > .chat-controls__inline-select-menu[data-pinkie-picker-surface]
+  .pinkie-model-filter:hover {
+  opacity: 1;
+}
+:root
+  [data-cle-native-model-picker][open]
+  > .chat-controls__inline-select-menu[data-pinkie-picker-surface]
+  .pinkie-model-filter:focus-visible {
+  outline: 2px solid var(--model-focus);
+  outline-offset: -3px;
+  border-radius: 5px;
+}
+/* Reuse the original brand artwork already supplied by each host. */
+:root
+  [data-cle-native-model-picker][open]
+  > .chat-controls__inline-select-menu[data-pinkie-picker-surface]
+  .pinkie-model-filter[data-pinkie-brand]::before {
+  content: "";
+  position: static;
+  display: block;
+  width: 18px;
+  height: 18px;
+  flex: 0 0 18px;
+  background: var(--model-brand-ink, currentColor) var(--model-brand-image, none) center / contain
+    no-repeat;
+  -webkit-mask: var(--model-brand-mask, none) center / contain no-repeat;
+  mask: var(--model-brand-mask, none) center / contain no-repeat;
+}
+
+:root
+  [data-cle-native-model-picker][open]
+  > .chat-controls__inline-select-menu[data-pinkie-picker-surface]
+  :is(.chat-controls__model-options, .chat-controls__model-browser) {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: none;
+  gap: 1px;
+  margin: 0;
+  padding: 0 2px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: transparent;
+  border: 0;
+  scrollbar-gutter: auto;
+}
+:root
+  [data-cle-native-model-picker][open]
+  > .chat-controls__inline-select-menu[data-pinkie-picker-surface]
+  :is(
+    .pinkie-fallback-catalog,
+    .chat-controls__provider-model-list,
+    .chat-controls__provider-model-group[data-chat-model-provider-group],
+    openclaw-tooltip:has(> [data-chat-model-option])
+  ) {
+  display: contents;
+}
+:root
+  [data-cle-native-model-picker][open]
+  > .chat-controls__inline-select-menu[data-pinkie-picker-surface]
+  [data-chat-model-provider-group]
+  > .chat-controls__provider-heading {
+  display: none;
+}
+:root
+  [data-cle-native-model-picker][open]
+  > .chat-controls__inline-select-menu[data-pinkie-picker-surface]
+  [data-chat-model-option] {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  order: var(--pinkie-model-order, 0);
+  gap: 10px;
+  min-width: 0;
+  min-height: 34px;
+  width: 100%;
+  margin: 0;
+  padding: 5px 57px 5px 6px;
+  border: 0;
+  border-radius: 7px;
+  color: var(--model-muted);
+  background: transparent;
+  box-shadow: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font: 450 14px/1.4 var(--cle-sans, -apple-system, "PingFang SC", system-ui, sans-serif);
+  text-align: left;
+  cursor: pointer;
+}
+:root
+  [data-cle-native-model-picker][open]
+  > .chat-controls__inline-select-menu[data-pinkie-picker-surface]
+  [data-chat-model-option]::before {
+  content: "";
+  display: block;
+  background: var(--model-brand-ink, currentColor) var(--model-brand-image, none) center / contain
+    no-repeat;
+  -webkit-mask: var(--model-brand-mask, none) center / contain no-repeat;
+  mask: var(--model-brand-mask, none) center / contain no-repeat;
+  position: static;
+  inset: auto;
+  margin: 0;
+  transform: none;
+  flex: 0 0 19px;
+  width: 19px;
+  height: 19px;
+}
+:root
+  [data-cle-native-model-picker][open]
+  > .chat-controls__inline-select-menu[data-pinkie-picker-surface]
+  [data-chat-model-option]::after {
+  content: attr(data-pinkie-context);
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--model-faint);
+  font: 400 12px/1.4 var(--cle-mono, ui-monospace, monospace);
+  min-width: 28px;
+  text-align: right;
+  padding-left: 15px;
+}
+:root
+  [data-cle-native-model-picker][open]
+  > .chat-controls__inline-select-menu[data-pinkie-picker-surface]
+  [data-chat-model-option][aria-selected="true"] {
+  color: var(--model-ink);
+  font-weight: 600;
+}
+:root
+  [data-cle-native-model-picker][open]
+  > .chat-controls__inline-select-menu[data-pinkie-picker-surface]
+  [data-chat-model-option][aria-selected="true"]::after {
+  background: radial-gradient(circle at 4px 50%, var(--model-gold) 0 3px, transparent 3.5px);
+}
+:root
+  [data-cle-native-model-picker][open]
+  > .chat-controls__inline-select-menu[data-pinkie-picker-surface]
+  [data-chat-model-option]:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--model-ink) 5%, transparent);
+}
+:root
+  [data-cle-native-model-picker][open]
+  > .chat-controls__inline-select-menu[data-pinkie-picker-surface][data-pinkie-keyboard]
+  [data-chat-model-highlighted] {
+  background: color-mix(in srgb, var(--model-ink) 7%, transparent);
+  outline: 1px solid var(--model-focus);
+  outline-offset: -1px;
+}
+:root
+  [data-cle-native-model-picker][open]
+  > .chat-controls__inline-select-menu[data-pinkie-picker-surface]
+  [data-chat-model-option]:focus-visible {
+  outline: 2px solid var(--model-focus);
+  outline-offset: -2px;
+}
+:root
+  [data-cle-native-model-picker][open]
+  > .chat-controls__inline-select-menu[data-pinkie-picker-surface]
+  [data-chat-model-option]:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+:root
+  [data-cle-native-model-picker][open]
+  > .chat-controls__inline-select-menu[data-pinkie-picker-surface]
+  :is(.chat-controls__model-option-copy, .chat-controls__model-option-title) {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  color: inherit;
+  font: inherit;
+}
+:root
+  [data-cle-native-model-picker][open]
+  > .chat-controls__inline-select-menu[data-pinkie-picker-surface]
+  .chat-controls__model-option-name {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+:root
+  [data-cle-native-model-picker][open]
+  > .chat-controls__inline-select-menu[data-pinkie-picker-surface]
+  :is(
+    .chat-controls__model-option-meta,
+    .chat-controls__model-option-action,
+    .chat-controls__model-state-label--default
+  ) {
+  display: none;
+}
+:root
+  [data-cle-native-model-picker][open]
+  > .chat-controls__inline-select-menu[data-pinkie-picker-surface]
+  .chat-controls__model-option-auth-warning {
+  display: inline-flex;
+  color: var(--model-gold);
+  font-size: 11px;
+}
+:root
+  [data-cle-native-model-picker][open]
+  > .chat-controls__inline-select-menu[data-pinkie-picker-surface]
+  [data-pinkie-filter-hidden],
+:root
+  [data-cle-native-model-picker][open]
+  > .chat-controls__inline-select-menu[data-pinkie-picker-surface]
+  [data-chat-model-option][hidden] {
+  display: none;
+}
+:root
+  [data-cle-native-model-picker][open]
+  > .chat-controls__inline-select-menu[data-pinkie-picker-surface]
+  .pinkie-model-empty {
+  padding: 22px 10px;
+  color: var(--model-muted);
+  font:
+    400 14px/1.5 system-ui,
+    sans-serif;
+}
+:root
+  [data-cle-native-model-picker][open]
+  > .chat-controls__inline-select-menu[data-pinkie-picker-surface]
+  .pinkie-model-empty[hidden] {
+  display: none;
+}
+:root
+  [data-cle-native-model-picker][open]
+  > .chat-controls__inline-select-menu[data-pinkie-picker-surface]
+  .pinkie-model-manage {
+  display: block;
+  flex: 0 0 auto;
+  padding: 4px 8px 0;
+  border: 0;
+  background: transparent;
+  color: var(--model-faint);
+  font:
+    400 11px/1.4 system-ui,
+    sans-serif;
+  text-align: right;
+  cursor: pointer;
+}
+:root
+  [data-cle-native-model-picker][open]
+  > .chat-controls__inline-select-menu[data-pinkie-picker-surface]
+  .pinkie-model-manage:focus-visible {
+  outline: 2px solid var(--model-focus);
+}
+[data-cle-native-model-picker] > summary[data-pinkie-brand]::before {
+  content: "";
+  flex: 0 0 15px;
+  width: 15px;
+  height: 15px;
+  background: var(--model-brand-ink) var(--model-brand-image) center / contain no-repeat;
+  mask: var(--model-brand-mask) center / contain no-repeat;
+  pointer-events: none;
+}
+
+:root
+  [data-cle-native-model-picker][open]
+  > [data-pinkie-picker-surface]
+  .chat-controls__model-browser[hidden] {
+  display: none;
+}
+
+[data-cle-native-model-picker][open] > [data-pinkie-picker-surface] .chat-controls__provider-list,
+[data-cle-native-model-picker][open]
+  > [data-pinkie-picker-surface]
+  .chat-controls__model-option-provider,
+[data-cle-native-model-picker][open]
+  > [data-pinkie-picker-surface]
+  .chat-controls__inline-select-check,
+[data-cle-native-model-picker][open] > [data-pinkie-picker-surface] [data-cle-custom-stops],
+[data-cle-native-model-picker][data-cle-picker-view="model"] .chat-controls__reasoning-panel,
+[data-cle-native-model-picker][data-cle-picker-view="effort"] .chat-controls__model-search-wrap,
+[data-cle-native-model-picker][data-cle-picker-view="effort"] .pinkie-model-filters,
+[data-cle-native-model-picker][data-cle-picker-view="effort"] .chat-controls__model-browser,
+[data-cle-native-model-picker][data-cle-picker-view="effort"] .pinkie-model-empty {
+  display: none;
+}
+[data-cle-native-model-picker][open]
+  > [data-pinkie-picker-surface]
+  .chat-controls__provider-models {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+[data-cle-native-model-picker][open] > [data-pinkie-picker-surface] .chat-controls__picker-actions {
+  flex: 0 0 auto;
+}
+[data-cle-native-model-picker] + .cle-native-model-picker__switch {
+  box-sizing: border-box;
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  max-width: 112px;
+  min-height: 28px;
+  margin-inline-start: 3px;
+  padding: 4px 7px;
+  background: transparent;
+  border: 1px solid color-mix(in srgb, currentColor 72%, transparent);
+  border-radius: 8px;
+  box-shadow: none;
+  color: inherit;
+  font: 550 12px/1.25 var(--cle-sans, -apple-system, "PingFang SC", system-ui, sans-serif);
+  white-space: nowrap;
+  cursor: pointer;
+}
+[data-cle-native-model-picker] + .cle-native-model-picker__switch:focus-visible {
+  outline: 2px solid #5aa8ff;
+  outline-offset: 2px;
+}
+:root
+  [data-cle-native-model-picker][open]
+  > .chat-controls__inline-select-menu[data-pinkie-picker-surface][data-cle-popup-bounded] {
+  width: var(--cle-picker-width);
+  max-height: var(--cle-picker-max-height);
+  top: var(--cle-picker-top);
+  left: var(--cle-picker-left);
+  bottom: auto;
+  right: auto;
+}
+:root
+  [data-cle-native-model-picker][open][data-cle-picker-view="effort"]
+  > [data-pinkie-picker-surface] {
+  max-width: min(296px, calc(100vw - 24px));
+  padding: 6px 8px;
+  gap: 6px;
+}
+:root [data-cle-native-model-picker][open] > [data-pinkie-picker-surface] [data-cle-pristine] {
+  display: none;
+}
+[data-cle-native-model-picker][data-cle-picker-view="effort"] .chat-controls__reasoning-panel {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+}
+[data-cle-native-model-picker] .cle-native-model-picker__frame {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  border-radius: inherit;
+  opacity: 0.55;
+  pointer-events: none;
+  background: var(--cle-picker-frame) center / cover no-repeat;
+}
+[data-cle-native-model-picker][open][data-cle-picker-view="effort"]
+  .cle-native-model-picker__frame {
+  animation: cle-picker-material-in 240ms ease-out both;
+}
+@keyframes cle-picker-material-in {
+  from {
+    opacity: 0.15;
+  }
+  to {
+    opacity: 0.55;
+  }
+}
+[data-cle-native-model-picker] .cle-native-model-picker__stops {
+  position: absolute;
+  inset: 0 13px;
+  pointer-events: none;
+}
+[data-cle-native-model-picker] .cle-native-model-picker__stops > span {
+  position: absolute;
+  left: var(--cle-picker-stop);
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: 6px;
+  height: 6px;
+  border: 1px solid var(--model-muted);
+  border-radius: 50%;
+  background: var(--model-surface);
+}
+[data-cle-native-model-picker] .cle-native-model-picker__stops > span[data-covered] {
+  background: var(--model-focus);
+}
+[data-cle-native-model-picker] .cle-native-model-picker__stops > span[data-route="fill"] {
+  box-shadow: 0 0 0 2px var(--model-line);
+}
+[data-cle-native-model-picker] .cle-native-model-picker__stops > span[data-route="down"] {
+  border-style: dashed;
+  background: transparent;
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-cle-native-model-picker][open][data-cle-picker-view="effort"]
+    .cle-native-model-picker__frame {
+    animation: none;
+  }
+}
