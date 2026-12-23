@@ -173,9 +173,22 @@ html[data-laolao-startup-home="1"] .pinkie-session-decisions {
   opacity: 0.78;
 }
 
-html body openclaw-chat-pane[data-pinkie-session-readonly]
+html
+  body
+  openclaw-chat-pane[data-pinkie-session-readonly]
   :is(.agent-chat__input, .agent-chat__composer-shell, .chat-composer) {
   display: none;
+  /* During coexistence the old theme still forces display:grid on the input.
+   * The wrapper must nevertheless have no visible box or pointer target. */
+  visibility: hidden;
+  pointer-events: none;
+  block-size: 0;
+  min-block-size: 0;
+  max-block-size: 0;
+  margin-block: 0;
+  padding-block: 0;
+  border-block-width: 0;
+  overflow: clip;
 }
 
 .pinkie-chat-session-menu {

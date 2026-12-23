@@ -1,6 +1,18 @@
 /* @vitest-environment jsdom */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { installMetreCat, startMetreCat, type MetreCatTarget } from "./metre-cat-boot.ts";
+import {
+  installMetreCat,
+  startMetreCat,
+  isNativeMetreCatOwner,
+  type MetreCatTarget,
+  type MetreCatCompat,
+} from "./metre-cat-boot.ts";
+import {
+  startMetreCatMemory,
+  type MetreCatMemoryTarget,
+} from "./metre-cat/metre-cat-memory-boot.ts";
+
+const CAT_KEY = "__pinkieMetreCat";
 
 function target(): MetreCatTarget {
   return window as unknown as MetreCatTarget;
@@ -26,6 +38,7 @@ describe("metre-cat-boot", () => {
     vi.useRealTimers();
     document.body.innerHTML = "";
     document.documentElement.removeAttribute("data-laolao-mode");
+    Reflect.deleteProperty(window, "__pinkieMetreCat");
   });
 
   it("mounts a perch on the composer and follows run-view state", () => {
@@ -43,14 +56,77 @@ describe("metre-cat-boot", () => {
     expect(document.querySelector(".pk-metre-perch")).toBeNull();
   });
 
-  it("publishes no window global and stays out of non-metre modes", () => {
+  it("publishes only the established alias and stays out of non-metre modes", () => {
     document.documentElement.setAttribute("data-laolao-mode", "pinkie");
-    const before = Object.keys(window).filter((k) => k.startsWith("__"));
+    const before = new Set(Object.keys(window).filter((k) => k.startsWith("__")));
     const boot = startMetreCat(target());
     vi.advanceTimersByTime(10);
     expect(document.querySelector(".pk-metre-perch")).toBeNull();
-    expect(Object.keys(window).filter((k) => k.startsWith("__"))).toEqual(before);
+    expect(Object.keys(window).filter((k) => k.startsWith("__") && !before.has(k))).toEqual([
+      "__pinkieMetreCat",
+    ]);
+    const api = target()[CAT_KEY] as MetreCatCompat;
+    expect(api.stateFor({ kind: "offline" })).toBe("stopped");
+    expect(api.frameIndex("read", { fps: 8, frames: [0, 1] }, 1, false, null)).toBe(1);
+    expect(api.SLEEP_AFTER_MS).toBeGreaterThan(0);
+    expect(api.state).toBe("idle");
+    expect(isNativeMetreCatOwner(target())).toBe(true);
+    target()[CAT_KEY] = { state: "foreign" };
+    expect(target()[CAT_KEY]).toBe(api);
+    api.paint();
+    expect(document.querySelector(".pk-metre-perch")).toBeNull();
     boot?.dispose();
+    expect(Object.hasOwn(window, "__pinkieMetreCat")).toBe(false);
+  });
+
+  it("shares the real native memory snapshot without suppressing the separate memory boot", async () => {
+    const win = target() as unknown as MetreCatMemoryTarget;
+    const previous = win.Pinkie;
+    const body = document.createElement("div");
+    body.className = "pk-run__body";
+    document.body.append(body);
+    const cat = startMetreCat(target());
+    const request = vi.fn(async () => ({
+      ok: true,
+      count: 7,
+      key: "synthetic",
+      folder: "fixture/project",
+      name: "Demo",
+      byCategory: { overview: 2 },
+      known: 1,
+    }));
+    const memory = startMetreCatMemory(win, { rpc: request });
+    try {
+      expect(memory).not.toBeNull();
+      const api = target()[CAT_KEY] as MetreCatCompat;
+      expect(api.memory.count).toBeNull();
+      expect(request).not.toHaveBeenCalled();
+      await memory?.refresh("agent:metre:fixture");
+      expect(api.memory).toMatchObject({
+        ok: true,
+        count: 7,
+        byCategory: { overview: 2 },
+        known: 1,
+      });
+      (api.memory.byCategory as Record<string, number>).overview = 99;
+      expect(api.memory.byCategory.overview).toBe(2);
+      expect(request).toHaveBeenCalledTimes(1);
+      expect(document.querySelectorAll(".pk-metre-mem")).toHaveLength(1);
+      vi.advanceTimersByTime(10);
+      runView({ kind: "ask", key: "agent:metre:fixture" });
+      vi.advanceTimersByTime(10);
+      expect(api.state).toBe("ask");
+      expect(document.querySelectorAll(".pk-metre-perch")).toHaveLength(1);
+      api.paint();
+    } finally {
+      memory?.dispose();
+      cat?.dispose();
+      if (previous) {
+        win.Pinkie = previous;
+      } else {
+        delete win.Pinkie;
+      }
+    }
   });
 
   it("is inert when the legacy injection owns the perch or global", () => {

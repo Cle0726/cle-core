@@ -149,6 +149,32 @@ describe("resolveToolRowKind", () => {
     }
   });
 
+  it("refines build only from structured execution arguments and preserves explicit kinds", () => {
+    expect(
+      resolveToolRowKind(null, "exec run", { name: "exec", args: { command: "npm run build" } }),
+    ).toEqual({ kind: "build", label: "构建" });
+    expect(
+      resolveToolRowKind(null, "run_command", { name: "run_command", args: { cmd: "pnpm build" } }),
+    ).toEqual({ kind: "build", label: "构建" });
+    expect(
+      resolveToolRowKind("git", "exec", { name: "exec", args: { command: "npm run build" } }),
+    ).toEqual({ kind: "git", label: "git" });
+    expect(resolveToolRowKind(null, "exec npm run build")).toEqual({ kind: "exec", label: "命令" });
+    expect(resolveToolRowKind(null, "exec", { name: "exec", args: "npm run build" })).toEqual({
+      kind: "exec",
+      label: "命令",
+    });
+    expect(
+      resolveToolRowKind(null, "exec", {
+        name: "unknown_tool",
+        args: { command: "npm run build" },
+      }),
+    ).toEqual({ kind: "exec", label: "命令" });
+    expect(
+      resolveToolRowKind(null, "exec", { name: "exec", args: { command: "npm test" } }),
+    ).toEqual({ kind: "exec", label: "命令" });
+  });
+
   it("falls back to label classification for unknown or missing explicit kinds", () => {
     expect(resolveToolRowKind("unknown-kind", "看网页")).toEqual({ kind: "fetch", label: "网页" });
     expect(resolveToolRowKind("", "读取文件")).toEqual({ kind: "read", label: "读取" });

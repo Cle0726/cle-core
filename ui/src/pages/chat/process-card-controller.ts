@@ -37,6 +37,7 @@ import {
   normalizeProcessSessionKey,
   parseProcessStore,
   PROCESS_DEFAULTS,
+  PROCESS_STICKER_STATES,
   PROCESS_STORE_KEY,
   processCardKey,
   processEpisodeKey,
@@ -44,6 +45,7 @@ import {
   processStatusPhrase,
   processStatusState,
   processStatusTime,
+  processStickerPath,
   processStoppedTypingKey,
   processThoughtLabel,
   processTurnOf,
@@ -259,6 +261,39 @@ const liveBridgeEntries = new Set<ProcessCardBridgeEntry>();
 const ownedBridgeValues = new WeakSet<object>();
 let bridgeRefCount = 0;
 let installedBridge: InstalledProcessCardBridge | null = null;
+
+// The Product injection warms the six sticker images before the first status
+// pulse. A window can host several chat panes (or replace them on navigation),
+// so retain one batch per window rather than reloading on every controller.
+const processStickerPreloads = new WeakMap<Window, HTMLImageElement[]>();
+
+function preloadProcessStickers(win: Window | undefined, legacyActive: boolean): void {
+  if (!win || processStickerPreloads.has(win)) {
+    return;
+  }
+  if (legacyActive) {
+    // The legacy owner publishes its bridge only after warming the same six
+    // URLs. Remember that ownership across pane disposal as well.
+    processStickerPreloads.set(win, []);
+    return;
+  }
+  const ImageConstructor = (win as Window & { Image?: typeof Image }).Image;
+  if (typeof ImageConstructor !== "function") {
+    return;
+  }
+  const images: HTMLImageElement[] = [];
+  processStickerPreloads.set(win, images);
+  for (const state of PROCESS_STICKER_STATES) {
+    try {
+      const image = new ImageConstructor();
+      image.src = processStickerPath(state);
+      images.push(image);
+    } catch {
+      // Preloading is best-effort; an unsupported image adapter must never
+      // stop the controller or prevent the remaining stickers from warming.
+    }
+  }
+}
 
 function createEmptyRunState(): ProcessCardRunState {
   return {
@@ -1340,6 +1375,7 @@ export function createProcessCardController(
         win?.addEventListener("pinkie:session-selected", handleWindowSessionSelected);
       }
       acquireProcessCardBridge(bridgeEntry);
+      preloadProcessStickers(win, isLegacyActive());
     },
     dispose: () => {
       if (disposed) {

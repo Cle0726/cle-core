@@ -291,12 +291,14 @@ function renderCollapsedToolSummary(params: {
   icon: ReturnType<typeof html> | undefined;
   name?: string;
   toolName?: string;
+  toolArgs?: unknown;
   expanded: boolean;
   isError?: boolean;
   live?: boolean;
   onToggleExpanded: () => void;
 }) {
-  const { label, icon, name, toolName, expanded, isError, live, onToggleExpanded } = params;
+  const { label, icon, name, toolName, toolArgs, expanded, isError, live, onToggleExpanded } =
+    params;
   const displayLabel = formatCollapsedToolSummaryText(label) ?? label;
   const displayName = formatDistinctCollapsedToolSummaryText(name, displayLabel);
   // K6-4c: the raw tool name is what `tool-stream-display` classifies against
@@ -305,6 +307,7 @@ function renderCollapsedToolSummary(params: {
   const toolKind = resolveToolRowKind(
     null,
     [toolName, displayLabel, displayName].filter(Boolean).join(" "),
+    toolName ? { name: toolName, args: toolArgs } : undefined,
   );
   return html`
     <button
@@ -402,6 +405,7 @@ export function renderToolCard(
         icon: renderToolIcon(display.icon),
         name: summary.name,
         toolName: card.name,
+        toolArgs: card.args,
         expanded: opts.expanded,
         isError,
         live: opts.toolRowLive,

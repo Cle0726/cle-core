@@ -52,6 +52,15 @@ export interface MetreSkinController {
   isMetreMode: () => boolean;
   /** Re-run the decorative-stylesheet pass and the popover placement pass; exposed for tests and for callers that just changed the DOM out from under an observer. */
   refresh: () => void;
+  /** Existing legacy compatibility aliases. */
+  readonly on: boolean | null;
+  apply: () => void;
+  placePops: () => void;
+  syncTempo: (el: HTMLElement) => void;
+  attachWords: () => void;
+  detachWords: () => void;
+  /** Permanently yield only the word observer to a late legacy owner. */
+  yieldWords: () => void;
 }
 
 // ---------------------------------------------------------------------------
@@ -542,6 +551,7 @@ export function createMetreSkin(deps: MetreSkinDeps): MetreSkinController {
     Element,
     Record<string, { original: string | null; rewritten: string | null }>
   >();
+  let ownsWords = true;
   const wordWatched = new Map<Node, { disconnect(): void } | null | undefined>();
 
   function insideCron(el: Element | null | undefined): boolean {
@@ -606,7 +616,7 @@ export function createMetreSkin(deps: MetreSkinDeps): MetreSkinController {
   }
 
   function attachWordRewriter(): void {
-    if (!metre()) {
+    if (!ownsWords || !started || !metre()) {
       return;
     }
     // Scopes that mount after the script (settings page, workbench) are picked up when they appear.
@@ -684,6 +694,9 @@ export function createMetreSkin(deps: MetreSkinDeps): MetreSkinController {
   }
 
   function syncWordRewriter(): void {
+    if (!ownsWords) {
+      return;
+    }
     if (metre()) {
       attachWordRewriter();
     } else {
@@ -865,7 +878,9 @@ export function createMetreSkin(deps: MetreSkinDeps): MetreSkinController {
     for (const cleanup of cleanups.splice(0)) {
       cleanup();
     }
-    detachWordRewriter();
+    if (ownsWords) {
+      detachWordRewriter();
+    }
     // A native owner may be torn down while Metre remains selected. Restore
     // only links this instance disabled or kept; respect any legacy markings.
     for (const link of disabledByOwner) {
@@ -892,5 +907,40 @@ export function createMetreSkin(deps: MetreSkinDeps): MetreSkinController {
     placePops();
   }
 
-  return { start, dispose, isMetreMode: metre, refresh };
+  return {
+    start,
+    dispose,
+    isMetreMode: metre,
+    refresh,
+    get on() {
+      return decorApplied;
+    },
+    apply: () => {
+      if (started) {
+        applyDecor();
+      }
+    },
+    placePops: () => {
+      if (started) {
+        placePops();
+      }
+    },
+    syncTempo: (el) => {
+      if (started) {
+        syncTempo(el);
+      }
+    },
+    attachWords: attachWordRewriter,
+    detachWords: () => {
+      if (ownsWords) {
+        detachWordRewriter();
+      }
+    },
+    yieldWords: () => {
+      if (ownsWords) {
+        ownsWords = false;
+        detachWordRewriter();
+      }
+    },
+  };
 }

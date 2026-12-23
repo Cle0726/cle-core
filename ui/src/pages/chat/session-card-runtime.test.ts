@@ -430,3 +430,110 @@ it("discards an obsolete brief error when the decision finishes first", async ()
   expect(get('[data-session-card="p"]')?.dataset.state).toBe("started");
   expect(document.body.textContent).not.toContain("过时的简报错误");
 });
+
+it("keeps the current card actionable when a decision receipt is malformed or explicitly rejected", async () => {
+  const invalidate = vi.fn();
+  vi.stubGlobal("PinkieSessionList", { invalidate });
+  await advance();
+  const receipts = [
+    { ok: true },
+    { ...proposal, id: "another", state: "started" },
+    { ...proposal, kind: "manage", state: "done" },
+    { ...proposal, state: "unrecognized" },
+    { ...proposal, state: "pending" },
+    { ...proposal, state: "started", ok: false, error: "服务端拒绝" },
+  ];
+  for (const receipt of receipts) {
+    rpc.mockResolvedValueOnce(receipt);
+    click("开始");
+    await advance();
+    expect(get('[data-session-card="p"]')?.dataset.state).toBe("pending");
+    expect(
+      get('[data-session-card="p"] .pinkie-session-card__primary')?.hasAttribute("disabled"),
+    ).toBe(false);
+    expect(get('[data-session-card="p"] .pinkie-session-card__error')?.textContent).toBe(
+      receipt.ok === false ? "服务端拒绝" : "没有收到有效的卡片确认，请刷新后再试。",
+    );
+    expect(invalidate).not.toHaveBeenCalled();
+  }
+  rpc.mockRejectedValueOnce(new Error(""));
+  click("开始");
+  await advance();
+  expect(get(".pinkie-session-card__error")?.textContent).toBe("这次没有完成，请再试一次");
+  click("开始");
+  await advance();
+  expect(get('[data-session-card="p"]')?.dataset.state).toBe("started");
+  expect(invalidate).toHaveBeenCalledTimes(1);
+});
+
+it("keeps malformed manage results pending but displays the server's real failed and rejected terminal states", async () => {
+  const invalidate = vi.fn();
+  vi.stubGlobal("PinkieSessionList", { invalidate });
+  const role = {
+    ...proposal,
+    id: "role",
+    kind: "metre-role-draft" as const,
+    metreRoleId: "fixture",
+  };
+  await snapshot([manage, role]);
+  rpc.mockResolvedValueOnce({ ok: true });
+  click("确认归档");
+  await advance();
+  expect(get('[data-session-card="m"]')?.dataset.state).toBe("pending");
+  expect(get('[data-session-card="m"] .pinkie-session-card__error')?.textContent).toBe(
+    "没有收到有效的卡片确认，请刷新后再试。",
+  );
+  expect(invalidate).not.toHaveBeenCalled();
+  rpc.mockResolvedValueOnce({ card: { ...manage, state: "failed", error: "操作未完成" } });
+  click("确认归档");
+  await advance();
+  expect(get('[data-session-card="m"]')?.dataset.state).toBe("failed");
+  expect(get('[data-session-card="m"]')?.textContent).toContain("操作未完成");
+  expect(get('[data-session-card="m"] .pinkie-session-card__primary')).toBeNull();
+  rpc.mockResolvedValueOnce({ ...role, state: "rejected" });
+  click("不要");
+  await advance();
+  expect(get('[data-session-card="role"]')?.dataset.state).toBe("rejected");
+  expect(get('[data-session-card="role"]')?.textContent).toContain("已丢弃");
+  expect(invalidate).toHaveBeenCalledTimes(2);
+});
+
+it("owns inert only for read-only composer containers and restores only its own markers", async () => {
+  const pane = get("openclaw-chat-pane")!;
+  const shell = get(".agent-chat__composer-shell")!;
+  const existing = document.createElement("div");
+  existing.className = "agent-chat__input";
+  existing.setAttribute("inert", "");
+  shell.append(existing);
+  await select("agent:main:subagent:fixture");
+  expect(shell.hasAttribute("inert")).toBe(true);
+  expect(existing.hasAttribute("inert")).toBe(true);
+  const replacement = document.createElement("div");
+  replacement.className = "chat-composer";
+  pane.append(replacement);
+  window.dispatchEvent(new Event("resize"));
+  await advance();
+  expect(replacement.hasAttribute("inert")).toBe(true);
+  await select(key);
+  expect(shell.hasAttribute("inert")).toBe(false);
+  expect(replacement.hasAttribute("inert")).toBe(false);
+  expect(existing.hasAttribute("inert")).toBe(true);
+  await select("agent:main:subagent:fixture");
+  const otherPane = document.createElement("openclaw-chat-pane") as HTMLElement & {
+    active?: boolean;
+  };
+  otherPane.active = true;
+  otherPane.innerHTML = '<div class="agent-chat__input"></div>';
+  document.body.append(otherPane);
+  await select("agent:main:subagent:other");
+  expect(shell.hasAttribute("inert")).toBe(false);
+  expect(otherPane.querySelector(".agent-chat__input")?.hasAttribute("inert")).toBe(true);
+  otherPane.remove();
+  await select("agent:main:subagent:fixture");
+  expect(otherPane.querySelector(".agent-chat__input")?.hasAttribute("inert")).toBe(false);
+  expect(shell.hasAttribute("inert")).toBe(true);
+  stop();
+  expect(shell.hasAttribute("inert")).toBe(false);
+  expect(replacement.hasAttribute("inert")).toBe(false);
+  expect(existing.hasAttribute("inert")).toBe(true);
+});

@@ -1662,6 +1662,76 @@ describe("grouped chat rendering", () => {
     ]);
   });
 
+  it("classifies a standalone historical build call without guessing from its output", () => {
+    const container = document.createElement("div");
+    const message = {
+      id: "synthetic-build",
+      role: "assistant",
+      content: [
+        {
+          type: "toolCall",
+          id: "build-call",
+          name: "exec",
+          arguments: { command: "npm run build" },
+        },
+      ],
+      timestamp: 1000,
+    };
+    renderAssistantMessage(container, message, { isToolMessageExpanded: () => false });
+    expect(container.querySelector(".chat-tool-msg-summary")?.getAttribute("data-tool-kind")).toBe(
+      "build",
+    );
+    expect(container.querySelector(".chat-tool-dot")?.getAttribute("data-kind")).toBe("build");
+    renderAssistantMessage(
+      container,
+      { role: "toolResult", toolName: "exec", content: "npm run build", timestamp: 1001 },
+      { isToolMessageExpanded: () => false },
+    );
+    expect(container.querySelector(".chat-tool-msg-summary")?.getAttribute("data-tool-kind")).toBe(
+      "exec",
+    );
+  });
+
+  it("includes structured build classification in the expanded activity summary", () => {
+    const container = document.createElement("div");
+    const group: MessageGroup = {
+      kind: "group",
+      key: "build-group",
+      role: "tool",
+      timestamp: 1000,
+      isStreaming: false,
+      messages: [
+        {
+          key: "build-a",
+          message: {
+            role: "assistant",
+            content: [
+              {
+                type: "toolCall",
+                id: "build-a",
+                name: "exec",
+                arguments: { command: "npm run build" },
+              },
+            ],
+            timestamp: 1000,
+          },
+        },
+        {
+          key: "plain-b",
+          message: {
+            role: "toolResult",
+            toolName: "exec",
+            content: "npm run build",
+            timestamp: 1001,
+          },
+        },
+      ],
+    };
+    renderMessageGroups(container, [group], { isToolMessageExpanded: () => true });
+    expect(container.querySelector(".chat-activity-group__kinds")?.textContent).toContain("构建 1");
+    expect(container.querySelector(".chat-activity-group__kinds")?.textContent).toContain("命令 1");
+  });
+
   it("renders expanded standalone tool-call rows", () => {
     const container = document.createElement("div");
     const message = {
