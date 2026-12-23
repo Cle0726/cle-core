@@ -7,6 +7,26 @@ export const PARTY_ENTRY_DEV_TOAST = "这个模式还在开发中，碧琪先陪
 
 const LEGACY_TOAST_KEY = "__laolaoToast";
 
+// Match super-pinkie's domWatch.placeInRail ordering for the native entry
+// mounts. Unknown rail children have rank -1 and are never moved.
+const WORKSPACE_RAIL_ORDER = [
+  "pinkie-night-rail-entry",
+  "pinkie-laser-rail-entry",
+  "laolao-browser-workspace-entry",
+  PARTY_ENTRY_ID,
+  "pinkie-roundtable-entry",
+  "pinkie-power-entry",
+];
+
+/** Insert a new entry before the first known, higher-ranked rail child. */
+export function insertRankedWorkspaceRailEntry(rail: Element, entry: HTMLElement): void {
+  const rank = WORKSPACE_RAIL_ORDER.indexOf(entry.id);
+  const next = Array.from(rail.children).find(
+    (child) => WORKSPACE_RAIL_ORDER.indexOf(child.id) > rank,
+  );
+  rail.insertBefore(entry, next ?? null);
+}
+
 export function createPartyEntryStyleText(): string {
   return `
     #${PARTY_ENTRY_ID}{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;margin:auto 2px 0;padding:9px 0;min-height:96px;flex-shrink:0;border:0;border-radius:18px;color:#b04e81;background:linear-gradient(180deg,#fff5fb00,#fff5fb99 40%,#fbdcf155);text-decoration:none;user-select:none;-webkit-user-select:none;transition:background .2s,transform .2s}
@@ -58,6 +78,6 @@ export function mountPartyEntry(rail: Element, assetURL: string): HTMLButtonElem
   }
   existing?.remove();
   const button = createPartyEntryButton(assetURL);
-  rail.append(button);
+  insertRankedWorkspaceRailEntry(rail, button);
   return button;
 }

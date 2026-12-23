@@ -182,6 +182,46 @@ describe("startMetreWorkspace", () => {
     expect(dunderKeys(store)).toEqual([]);
   });
 
+  it("uses the live public session tools for export before the legacy fallback", () => {
+    const root = document.documentElement;
+    const previousMode = root.getAttribute("data-laolao-mode");
+    root.setAttribute("data-laolao-mode", "metre");
+    const legacy = { openExport: vi.fn() };
+    const current = { openExport: vi.fn() };
+    const next = { openExport: vi.fn() };
+    const store: Store = { Pinkie: {} };
+    try {
+      const { workspace } = track(startMetreWorkspace(makeTarget(store)));
+      expect(workspace.runAction("export")).toBe(false);
+
+      store[LEGACY_SESSION_TOOLS] = legacy;
+      expect(workspace.runAction("export")).toBe(true);
+      expect(legacy.openExport).toHaveBeenCalledTimes(1);
+
+      store.PinkieSessionTools = current;
+      expect(workspace.runAction("export")).toBe(true);
+      expect(current.openExport).toHaveBeenCalledTimes(1);
+      expect(legacy.openExport).toHaveBeenCalledTimes(1);
+
+      store.PinkieSessionTools = next;
+      expect(workspace.runAction("export")).toBe(true);
+      expect(next.openExport).toHaveBeenCalledTimes(1);
+
+      store.PinkieSessionTools = null;
+      expect(workspace.runAction("export")).toBe(true);
+      expect(legacy.openExport).toHaveBeenCalledTimes(2);
+
+      delete store[LEGACY_SESSION_TOOLS];
+      expect(workspace.runAction("export")).toBe(false);
+    } finally {
+      if (previousMode === null) {
+        root.removeAttribute("data-laolao-mode");
+      } else {
+        root.setAttribute("data-laolao-mode", previousMode);
+      }
+    }
+  });
+
   it("dispose() destroys and clears Pinkie.metreWorkspace while still owned", () => {
     const pollCancel = vi.fn();
     const pinkie: Record<string, unknown> = { domWatch: { poll: vi.fn(() => pollCancel) } };

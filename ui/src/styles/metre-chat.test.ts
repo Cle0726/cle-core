@@ -378,6 +378,13 @@ describe("metre-chat.css 静态契约", () => {
     expectRuleContains(`${SCOPE} .pk-metre-pins__status:empty`, "display: none");
   });
 
+  it("Windows 经典外壳的 Metre 分屏标题仅保留 12px 右侧窗口键空间", () => {
+    const selector = `${SCOPE}[data-pinkie-platform="windows"][data-laolao-classic-shell="1"] .chat-split-view__pane > .chat-pane__header`;
+    expect(declarationsOf(selector)).toBe("--pinkie-caption-reserve: 12px;");
+    const reserveRules = allRules.filter((rule) => rule.body.includes("--pinkie-caption-reserve:"));
+    expect(reserveRules.map((rule) => splitSelectors(rule.header))).toEqual([[selector]]);
+  });
+
   it("跳转闪烁动画使用钴蓝内阴影且不改写关键帧外的规则", () => {
     expectRuleContains(
       `${SCOPE} .chat-group.pk-metre-pin-flash`,

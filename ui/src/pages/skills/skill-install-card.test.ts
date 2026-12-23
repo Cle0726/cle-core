@@ -120,3 +120,69 @@ it("renders duplicate directory labels and explicitly selected MCP without expos
   picks[0].click();
   expect(controller.getSnapshot().checked['["demo","."]']).toBe(false);
 });
+
+describe("native and legacy skill installer ownership", () => {
+  function skillsWorkspace() {
+    const page = document.createElement("openclaw-skills-page");
+    const body = document.createElement("div");
+    body.className = "settings-workspace__body";
+    page.append(body);
+    document.body.append(page);
+    return { page, body };
+  }
+
+  function appendCard(host: HTMLElement) {
+    const card = new SkillInstallCard();
+    const request = vi.fn<SkillInstallRequest>();
+    card.controller = createSkillInstallController({ request });
+    card.snapshot = card.controller.getSnapshot();
+    host.append(card);
+    return { card, request };
+  }
+
+  it("lets an already mounted legacy card keep the page without a duplicate native installer", async () => {
+    const { page, body } = skillsWorkspace();
+    // Product mount() may run before Lit's deferred first render.
+    const legacy = document.createElement("section");
+    legacy.className = "pk-skill-install";
+    const input = document.createElement("input");
+    input.value = "https://github.com/example/existing-draft";
+    legacy.append(input);
+    const click = vi.fn();
+    input.addEventListener("click", click);
+    body.append(legacy);
+    const { card, request } = appendCard(body);
+    await card.updateComplete;
+
+    expect(page.querySelectorAll(".pk-skill-install")).toHaveLength(1);
+    expect(page.querySelector(".pk-skill-install")).toBe(legacy);
+    expect(input.value).toBe("https://github.com/example/existing-draft");
+    input.click();
+    expect(click).toHaveBeenCalledOnce();
+    expect(request).not.toHaveBeenCalled();
+
+    // A fresh native render after the legacy owner disappears can take over.
+    legacy.remove();
+    card.requestUpdate();
+    await card.updateComplete;
+    expect(card.querySelector(".pk-skill-install")).not.toBeNull();
+    expect(page.querySelectorAll(".pk-skill-install")).toHaveLength(1);
+  });
+
+  it("does not mistake native cards or isolated injected fixtures for legacy page ownership", async () => {
+    const { page, body } = skillsWorkspace();
+    const other = document.createElement("div");
+    other.innerHTML = '<section class="pk-skill-install"></section>';
+    page.append(other);
+    const a = appendCard(body);
+    await a.card.updateComplete;
+    const b = appendCard(body);
+    await b.card.updateComplete;
+    a.card.requestUpdate();
+    await a.card.updateComplete;
+    expect(a.card.querySelector(".pk-skill-install")).not.toBeNull();
+    expect(b.card.querySelector(".pk-skill-install")).not.toBeNull();
+    expect(a.request).not.toHaveBeenCalled();
+    expect(b.request).not.toHaveBeenCalled();
+  });
+});
