@@ -362,9 +362,22 @@ export function createClassicShellFooter(options: {
     ).filter(
       (item) =>
         !item.closest('[inert], [aria-hidden="true"]') &&
+        item.getClientRects().length > 0 &&
         win.getComputedStyle(item).visibility === "visible" &&
         win.getComputedStyle(item).display !== "none",
     );
+
+  const focusMenuEdge = (menu: HTMLElement, edge: 0 | -1): void => {
+    const item = menuItems(menu).at(edge);
+    if (item) {
+      item.focus();
+    } else {
+      // As in the Product menu, no available row must still leave a keyboard
+      // close path. The tabindex is temporary and cleared on close.
+      menu.tabIndex = -1;
+      menu.focus();
+    }
+  };
 
   const showFooterMenu = (): boolean => {
     if (!footerMenu || !footerMenuButton || !renderFooterMenu()) {
@@ -410,7 +423,15 @@ export function createClassicShellFooter(options: {
     }
     const items = menuItems(menu);
     const index = items.findIndex((item) => item === event.target);
-    if (index < 0 && event.target !== menu) {
+    if (
+      index < 0 &&
+      event.target !== menu &&
+      !(
+        event.target instanceof HTMLElement &&
+        event.target.parentElement === menu &&
+        event.target.getAttribute("role") === "menuitem"
+      )
+    ) {
       return;
     }
     event.preventDefault();
@@ -454,13 +475,7 @@ export function createClassicShellFooter(options: {
     if (footerMenu.hidden && !showFooterMenu()) {
       return;
     }
-    const item = menuItems(footerMenu).at(event.key === "ArrowUp" ? -1 : 0);
-    if (item) {
-      item.focus();
-    } else {
-      footerMenu.tabIndex = -1;
-      footerMenu.focus();
-    }
+    focusMenuEdge(footerMenu, event.key === "ArrowUp" ? -1 : 0);
   };
 
   const toggleFooterMenu = (event: MouseEvent): void => {
@@ -484,7 +499,7 @@ export function createClassicShellFooter(options: {
       event.currentTarget === trigger &&
       doc.activeElement === trigger
     ) {
-      menuItems(footerMenu)[0]?.focus();
+      focusMenuEdge(footerMenu, 0);
     }
   };
 
@@ -495,6 +510,7 @@ export function createClassicShellFooter(options: {
       footer?.querySelector(".sidebar-footer-actions") ??
       footer?.querySelector(".sidebar-footer-bar");
     if (!footer || !host) {
+      closeFooterMenu();
       return;
     }
     if (!footerMenu || !footerMenu.isConnected) {

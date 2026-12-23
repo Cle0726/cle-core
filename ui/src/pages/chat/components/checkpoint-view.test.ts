@@ -1,8 +1,13 @@
 /* @vitest-environment jsdom */
 // K6: native 「回到这一轮之前」 button + confirm box (was laolao-checkpoint.js).
-import { render } from "lit";
+import { nothing, render } from "lit";
 import { describe, expect, it, vi } from "vitest";
 import type { MessageGroup } from "../../../lib/chat/chat-types.ts";
+import {
+  getRenderedModalDialog,
+  installDialogPolyfill,
+  nextFrame,
+} from "../../../test-helpers/modal-dialog.ts";
 import { normalizeCheckpointPlan } from "../checkpoint-helpers.ts";
 import type { CheckpointButtonView, CheckpointDialogView } from "../checkpoint-native.ts";
 import { renderMessageGroup } from "./chat-message.ts";
@@ -135,10 +140,11 @@ describe("renderCheckpointDialog", () => {
     render(renderCheckpointDialog(dialogView()), host);
     const box = host.querySelector(".laolao-modal.pinkie-ckpt-modal");
     expect(box?.querySelector(".laolao-modal__title")?.textContent).toBe("回到第 2 轮之前");
-    // No explanation paragraph under the title (kx5 review of #502).
-    expect(box?.querySelector(".laolao-modal__body")).toBeNull();
-    expect(host.textContent).not.toContain("会撤掉");
-    expect(host.querySelector("openclaw-modal-dialog")?.hasAttribute("description")).toBe(false);
+    const explanation = "第 2 轮和之后的对话会撤掉；这几轮里改过的文件会还原。";
+    expect(box?.querySelector(".laolao-modal__body")?.textContent).toBe(explanation);
+    expect(host.querySelector("openclaw-modal-dialog")?.getAttribute("description")).toBe(
+      explanation,
+    );
     expect(
       [...host.querySelectorAll(".pinkie-ckpt-group__title")].map((node) => node.textContent),
     ).toEqual(["会还原", "之后被别处改过（勾上才覆盖）", "还原不了"]);
@@ -152,6 +158,59 @@ describe("renderCheckpointDialog", () => {
       "覆盖 src/b.ts",
     );
     expect(host.querySelector<HTMLElement>(".laolao-modal__error")?.hidden).toBe(true);
+  });
+
+  it("opens with safe cancel focus before any conflict checkbox or destructive action", async () => {
+    const host = document.createElement("div");
+    const restore = installDialogPolyfill();
+    document.body.append(host);
+    try {
+      const view = dialogView();
+      render(renderCheckpointDialog(view), host);
+      await getRenderedModalDialog(host);
+      const cancel = host.querySelector<HTMLButtonElement>(".laolao-modal__btn");
+      expect(document.activeElement).toBe(cancel);
+      expect(cancel?.textContent?.trim()).toBe("算了");
+      expect(host.querySelector<HTMLInputElement>('input[type="checkbox"]')?.checked).toBe(false);
+      expect(view.confirm).not.toHaveBeenCalled();
+    } finally {
+      render(nothing, host);
+      host.remove();
+      restore();
+    }
+  });
+
+  it("Escape from the initial cancel closes the preview and restores its opener without rollback", async () => {
+    const host = document.createElement("div");
+    const restore = installDialogPolyfill();
+    const opener = document.createElement("button");
+    document.body.append(opener, host);
+    try {
+      opener.focus();
+      const view = dialogView({ cancel: vi.fn(() => render(nothing, host)) });
+      render(renderCheckpointDialog(view), host);
+      await getRenderedModalDialog(host);
+      const cancel = host.querySelector<HTMLButtonElement>(".laolao-modal__btn")!;
+      expect(document.activeElement).toBe(cancel);
+      cancel.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "Escape",
+          bubbles: true,
+          composed: true,
+          cancelable: true,
+        }),
+      );
+      await nextFrame();
+      expect(view.cancel).toHaveBeenCalledExactlyOnceWith();
+      expect(view.confirm).not.toHaveBeenCalled();
+      expect(host.querySelector(".pinkie-ckpt-mask")).toBeNull();
+      expect(document.activeElement).toBe(opener);
+    } finally {
+      render(nothing, host);
+      host.remove();
+      opener.remove();
+      restore();
+    }
   });
 
   it("confirms with the checked conflicts and cancels on 算了 / Escape", () => {

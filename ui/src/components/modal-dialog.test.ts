@@ -82,6 +82,25 @@ describe("openclaw-modal-dialog", () => {
     expect(document.activeElement).not.toBe(container.querySelector("#first-action"));
   });
 
+  it("only honors a focusable slotted autofocus action for an opted-in dialog", async () => {
+    const show = async (optIn: boolean) => {
+      render(nothing, container);
+      render(
+        html`<openclaw-modal-dialog label="Confirm action" ?focus-autofocus=${optIn}>
+          <button disabled autofocus>Disabled</button>
+          <button autofocus id="safe">Cancel</button>
+          <button id="confirm">Confirm</button>
+        </openclaw-modal-dialog>`,
+        container,
+      );
+      return getRenderedModalDialog(container);
+    };
+    const fallback = await show(false);
+    expect(fallback.modal.shadowRoot?.activeElement).toBe(fallback.dialog);
+    await show(true);
+    expect(document.activeElement).toBe(container.querySelector("#safe"));
+  });
+
   it("cycles Tab and Shift+Tab inside focusable dialog content", async () => {
     const { dialog } = await renderModal();
     const first = container.querySelector<HTMLButtonElement>("#first-action");

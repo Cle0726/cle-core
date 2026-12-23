@@ -92,6 +92,12 @@ export interface SideBySideStartOptions {
   mode?: string;
 }
 
+/** The existing Product action bar passes DOM context as well as RPC inputs. */
+export interface SideBySideCompatStartOptions extends SideBySideStartOptions {
+  pane?: (Element & { state?: { sessionKey?: string } }) | null;
+  anchor?: Element | null;
+}
+
 export interface SideBySideStartResult {
   ok: boolean;
   view: SideBySideView | null;
@@ -169,6 +175,7 @@ export interface SideBySideBridge {
   arm: (key?: string, enabled?: boolean, opts?: SideBySideArmOptions) => boolean;
   setPick: (key: string, sideIndex: 0 | 1, model: string) => [string, string];
   startComparison: (opts: SideBySideStartOptions) => Promise<SideBySideStartResult>;
+  start: (opts?: SideBySideCompatStartOptions) => Promise<SideBySideView | null>;
   refresh: (key?: string) => Promise<SideBySideView | null>;
   abort: (key?: string, side?: SideBySideSide) => Promise<boolean>;
   adopt: {
@@ -191,7 +198,7 @@ export interface SideBySideBridge {
   subscribe: (listener: SideBySideListener) => () => void;
 }
 
-export interface SideBySideController extends SideBySideBridge {
+export interface SideBySideController extends Omit<SideBySideBridge, "start"> {
   start: () => void;
   dispose: () => void;
   /** True when a foreign legacy bridge (e.g. `laolao-side-by-side.js`) currently owns rendering. */
@@ -345,7 +352,7 @@ function notifyBridgeListeners(): void {
   }
 }
 
-function resolveBridgeEntry(key?: string): SideBySideBridgeEntry | null {
+function resolveBridgeEntry(key?: string, currentOnly = false): SideBySideBridgeEntry | null {
   const trimmed = typeof key === "string" ? key.trim() : "";
   const entries = [...liveBridgeEntries];
   if (entries.length === 0) {
@@ -361,6 +368,9 @@ function resolveBridgeEntry(key?: string): SideBySideBridgeEntry | null {
     const keyMatch = entries.find((entry) => entry.getSessionKey().trim() === trimmed);
     if (keyMatch) {
       return keyMatch;
+    }
+    if (currentOnly) {
+      return null;
     }
     const stateMatch = entries.find((entry) => entry.hasSession(trimmed));
     if (stateMatch) {
@@ -393,7 +403,46 @@ function createEmptySnapshot(sessionKey: string): SideBySideSnapshot {
   };
 }
 
+/** Legacy .start callers consume view/null and expect the existing toast route on failure. */
+function notifyCompatStartFailure(message: string): void {
+  const scope = bridgeGlobalScope();
+  const toast = scope["__laolaoToast"];
+  if (typeof toast === "function") {
+    toast.call(scope, message);
+  } else if (typeof window !== "undefined" && typeof CustomEvent === "function") {
+    window.dispatchEvent(new CustomEvent("laolao:toast", { detail: { message } }));
+  }
+}
+
 function createSideBySideBridge(): SideBySideBridge {
+  const startComparisonBridge = (
+    opts: SideBySideStartOptions,
+    currentOnly = false,
+  ): Promise<SideBySideStartResult> => {
+    const entry = resolveBridgeEntry(opts.key, currentOnly);
+    if (!entry) {
+      return Promise.resolve({ ok: false, view: null, message: SIDE_BY_SIDE_COPY.noSession });
+    }
+    if (currentOnly) {
+      // Two live panes can display one session. Changing the focused pane
+      // must not submit a second comparison while the first is pending.
+      const key = (opts.key ?? entry.getSessionKey()).trim();
+      const other = key
+        ? [...liveBridgeEntries].find(
+            (candidate) => candidate !== entry && candidate.controller.active(key),
+          )
+        : undefined;
+      if (other) {
+        return Promise.resolve({
+          ok: false,
+          view: other.controller.view(key),
+          message: SIDE_BY_SIDE_MESSAGES.WAIT,
+        });
+      }
+    }
+    return entry.controller.startComparison(opts);
+  };
+
   const adoptBridge = ((
     keyOrSide: string | undefined,
     maybeSide?: SideBySideSide,
@@ -421,11 +470,24 @@ function createSideBySideBridge(): SideBySideBridge {
       const entry = resolveBridgeEntry(key);
       return entry ? entry.controller.setPick(key, sideIndex, model) : ["", ""];
     },
-    startComparison(opts: SideBySideStartOptions): Promise<SideBySideStartResult> {
-      const entry = resolveBridgeEntry(opts.key);
-      return entry
-        ? entry.controller.startComparison(opts)
-        : Promise.resolve({ ok: false, view: null, message: SIDE_BY_SIDE_COPY.noSession });
+    startComparison: (opts) => startComparisonBridge(opts),
+    async start({ pane, anchor: _anchor, ...opts }: SideBySideCompatStartOptions = {}) {
+      const paneKey = pane?.state?.sessionKey;
+      const key = opts.key ?? paneKey;
+      // A retained message action may outlive the pane's selected session.
+      // Never fall back to another controller with a stale explicit key.
+      if (pane && (!key || (paneKey !== undefined && paneKey.trim() !== key.trim()))) {
+        notifyCompatStartFailure(SIDE_BY_SIDE_COPY.noSession);
+        return null;
+      }
+      const result = await startComparisonBridge({ ...opts, key }, true);
+      if (!result.ok) {
+        if (result.message) {
+          notifyCompatStartFailure(result.message);
+        }
+        return null;
+      }
+      return result.view;
     },
     refresh(key?: string): Promise<SideBySideView | null> {
       const entry = resolveBridgeEntry(key);
