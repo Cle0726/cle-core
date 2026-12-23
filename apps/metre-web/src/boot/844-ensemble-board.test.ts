@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
-import type { BoardControllerState } from "../controllers/board-controller.js";
+import type { BoardControllerState, MetreBoardSnapshotView } from "../controllers/board-controller.js";
 import type { ThreadRpc } from "../transport/thread-stream-client.js";
 import { install, provideShellBoard, scoreDetailsStyles } from "./844-ensemble-board.ts";
 
@@ -139,4 +139,91 @@ it("prevents retained controls from dispatching after a session or gateway swap 
   handle.dispose();
   await last.stopVoice({ threadId: "voice", external: false });
   expect(other.request).toHaveBeenCalledTimes(1);
+});
+
+function familySnapshot(parents: Record<string, string | null>): MetreBoardSnapshotView {
+  const usage = { inputTokens: 0, outputTokens: 0, totalTokens: 0, points: 0 };
+  return {
+    usage,
+    generatedAt: 1,
+    rawCount: 0,
+    lastSequence: 0,
+    plan: [],
+    pending: [],
+    changes: [],
+    errors: [],
+    measures: [],
+    voices: Object.entries(parents).map(([threadId, parentThreadId]) => ({
+      threadId,
+      parentThreadId,
+      title: threadId,
+      usage,
+      model: null,
+      external: false,
+      provider: null,
+      mark: "done",
+      status: null,
+      doing: false,
+      startedAt: null,
+      endedAt: null,
+      requestAt: null,
+    })),
+  };
+}
+
+it("prefers the scoped parent over snapshot lineage and keeps pause across sibling selections", async () => {
+  const rpc = {
+    request: vi.fn(async () => ({ control: { paused: true, pausedAt: 1, lastStop: null } })),
+  };
+  const state = makeBoardState({ snapshot: familySnapshot({ child: "stale" }) });
+  let scope = "root";
+  const release = provideShellBoard(
+    rpc,
+    () => state,
+    () => scope,
+  );
+  const handle = install(vi.fn());
+  const context = { rpc, sessionKey: "child", connected: true, locked: false };
+  try {
+    handle.sync(context);
+    const controls = handle.getActions()!;
+    await controls.pause();
+    expect(rpc.request).toHaveBeenCalledWith("metre.board.pause", { parentThreadId: scope });
+    handle.sync({ ...context, sessionKey: "sibling" });
+    expect(handle.getActions()).toBe(controls);
+    expect(controls.getSnapshot().paused).toBe(true);
+    scope = "next-root";
+    handle.sync({ ...context, sessionKey: "sibling" });
+    expect(handle.getActions()).not.toBe(controls);
+    expect(controls.getSnapshot().connected).toBe(false);
+    expect(handle.getActions()!.getSnapshot()).toMatchObject({
+      parentThreadId: scope,
+      paused: false,
+    });
+  } finally {
+    handle.dispose();
+    release();
+  }
+});
+
+it("resolves legacy two-argument provider lineage and falls back to the selection on a cycle or unknown voice", () => {
+  const rpc = makeRpc();
+  const state = makeBoardState({
+    snapshot: familySnapshot({ leaf: "middle", middle: "root", a: "b", b: "a" }),
+  });
+  const release = provideShellBoard(rpc, () => state);
+  const handle = install(vi.fn());
+  try {
+    for (const [sessionKey, parentThreadId] of [
+      ["leaf", "root"],
+      ["a", "a"],
+      ["other", "other"],
+    ] as const) {
+      handle.sync({ rpc, sessionKey, connected: true, locked: false });
+      expect(handle.getActions()!.getSnapshot().parentThreadId).toBe(parentThreadId);
+    }
+  } finally {
+    handle.dispose();
+    release();
+  }
 });

@@ -354,7 +354,11 @@ export class LiveShellFacade {
       boardPorts.now = options.now;
     }
     this.boardController = new BoardController(internalHost, boardPorts);
-    this.removeBoardPort = provideShellBoard(options.rpc, () => this.getBoardState());
+    this.removeBoardPort = provideShellBoard(
+      options.rpc,
+      () => this.getBoardState(),
+      () => this.getBoardParentThreadId(),
+    );
   }
 
   // --- Provider availability delegation (#333) ---------------------------------
@@ -385,6 +389,12 @@ export class LiveShellFacade {
       this.setBoardScope(this.resolveBoardScope(this.boardController.getState()));
     }
     return this.boardController.getState();
+  }
+
+  getBoardParentThreadId(): string | null {
+    // Resolve the current selection even before the next snapshot has arrived.
+    this.getBoardState();
+    return this.boardController.getScope()?.parentThreadId?.trim() || null;
   }
 
   setBoardScope(scope?: MetreBoardScope): void {

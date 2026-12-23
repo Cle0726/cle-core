@@ -12,12 +12,43 @@ import type { ThreadRpc } from "../transport/thread-stream-client.js";
 export const scoreDetailsStyles = unsafeCSS(scoreDetailsCss);
 
 type CurrentBoard = () => BoardControllerState;
-const shellBoards = new WeakMap<ThreadRpc, CurrentBoard>();
+type ShellBoard = { current: CurrentBoard; parentThreadId: (() => string | null) | undefined };
+const shellBoards = new WeakMap<ThreadRpc, ShellBoard>();
 
-export function provideShellBoard(rpc: ThreadRpc, current: CurrentBoard): () => void {
-  shellBoards.set(rpc, current);
+function actionParent(board: ShellBoard | undefined, selected: string | null): string | null {
+  if (!selected || !board) {
+    return selected;
+  }
+  const scoped = board.parentThreadId?.()?.trim();
+  if (scoped) {
+    return scoped;
+  }
+  // Older shell providers publish only the snapshot. A projected root may
+  // be named by its children without having a voice row of its own.
+  const voices = board.current().snapshot?.voices ?? [];
+  const parents = new Map(voices.map((voice) => [voice.threadId, voice.parentThreadId]));
+  const seen = new Set<string>();
+  let id = selected;
+  while (!seen.has(id)) {
+    seen.add(id);
+    const parent = parents.get(id);
+    if (!parent) {
+      return id;
+    }
+    id = parent;
+  }
+  return selected;
+}
+
+export function provideShellBoard(
+  rpc: ThreadRpc,
+  current: CurrentBoard,
+  parentThreadId?: () => string | null,
+): () => void {
+  const board: ShellBoard = { current, parentThreadId };
+  shellBoards.set(rpc, board);
   return () => {
-    if (shellBoards.get(rpc) === current) {
+    if (shellBoards.get(rpc) === board) {
       shellBoards.delete(rpc);
     }
   };
@@ -32,7 +63,7 @@ interface BoardContext {
 
 export function install(onChange: () => void) {
   let rpc: ThreadRpc | null = null;
-  let sessionKey: string | null = null;
+  let parentThreadId: string | null = null;
   let actions: BoardActionsController | null = null;
   let unsubscribe: (() => void) | null = null;
   let locked = false;
@@ -43,24 +74,28 @@ export function install(onChange: () => void) {
     actions?.setConnected(false);
     actions = null;
     rpc = null;
-    sessionKey = null;
+    parentThreadId = null;
     locked = false;
   }
 
   return {
     sync(context: BoardContext): void {
-      if (rpc !== context.rpc || sessionKey !== context.sessionKey) {
+      const parent = actionParent(
+        context.rpc ? shellBoards.get(context.rpc) : undefined,
+        context.sessionKey,
+      );
+      if (rpc !== context.rpc || parentThreadId !== parent) {
         dispose();
         rpc = context.rpc;
-        sessionKey = context.sessionKey;
-        if (rpc && sessionKey) {
+        parentThreadId = parent;
+        if (rpc && parentThreadId) {
           const gateway = rpc;
           const actionRpc: BoardActionsRpc = {
             request<T>(method: string, params?: unknown): Promise<T> {
               return gateway.request(method, (params ?? {}) as Readonly<Record<string, unknown>>) as Promise<T>;
             },
           };
-          actions = new BoardActionsController(actionRpc, sessionKey);
+          actions = new BoardActionsController(actionRpc, parentThreadId);
           unsubscribe = actions.subscribe(onChange);
         }
       }
@@ -69,7 +104,7 @@ export function install(onChange: () => void) {
       actions?.setLocked(locked);
     },
     getState(): BoardControllerState | null {
-      return !locked && rpc ? (shellBoards.get(rpc)?.() ?? null) : null;
+      return !locked && rpc ? (shellBoards.get(rpc)?.current() ?? null) : null;
     },
     getActions(): BoardActionsController | null {
       return actions;
