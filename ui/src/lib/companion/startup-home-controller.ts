@@ -849,10 +849,6 @@ export function createStartupHomeController(
     if (!home) {
       home = doc.createElement("section");
       home.className = "laolao-startup-home";
-      home.setAttribute(
-        "aria-label",
-        root.getAttribute("data-laolao-mode") === "metre" ? "首页" : "碧琪的首页",
-      );
       const welcome = doc.createElement("div");
       welcome.className = "agent-chat__welcome";
       welcome.setAttribute("data-laolao-minimal-welcome", "1");
@@ -861,6 +857,10 @@ export function createStartupHomeController(
       welcome.append(text);
       home.append(welcome);
       main.insertBefore(home, main.firstChild);
+    }
+    const homeLabel = root.getAttribute("data-laolao-mode") === "metre" ? "首页" : "碧琪的首页";
+    if (home.getAttribute("aria-label") !== homeLabel) {
+      home.setAttribute("aria-label", homeLabel);
     }
     const selected = currentMode();
     const headingNode = home.querySelector("h2");

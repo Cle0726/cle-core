@@ -16,6 +16,7 @@ const FOCUSABLE_SELECTOR = [
 export class OpenClawModalDialog extends LitElement {
   @property() label = "";
   @property() description = "";
+  @property({ type: Boolean, attribute: "focus-autofocus" }) focusAutofocus = false;
 
   @query("dialog") private dialogElement?: HTMLDialogElement;
   @query("slot") private slotElement?: HTMLSlotElement;
@@ -147,7 +148,16 @@ export class OpenClawModalDialog extends LitElement {
       if (!this.isConnected || !this.dialogElement?.open) {
         return;
       }
-      this.focusDialog();
+      // Most dialogs intentionally focus their container first. Destructive
+      // prompts can opt in to a safe action explicitly marked for autofocus.
+      const initialAction = this.focusAutofocus
+        ? this.getFocusableElements().find((element) => element.hasAttribute("autofocus"))
+        : undefined;
+      if (initialAction) {
+        initialAction.focus({ preventScroll: true });
+      } else {
+        this.focusDialog();
+      }
     });
   }
 
