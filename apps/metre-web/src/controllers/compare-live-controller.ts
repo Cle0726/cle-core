@@ -200,6 +200,7 @@ export class CompareLiveController {
 
   dispose(): void {
     this.disposed = true;
+    this.session = null;
     this.listeners.clear();
   }
 
@@ -217,6 +218,9 @@ export class CompareLiveController {
    * both sides `"streaming"`, and dispatches two concurrent `chat.send` calls. Throws (never
    * starts anything) on any W10 guard violation; callers surface the Chinese message as-is. */
   startCompare(options: StartCompareOptions): void {
+    if (this.disposed) {
+      throw new Error("并排比较控制器已销毁");
+    }
     const { sessionKey, prompt, sideA, sideB, attachments } = options;
     if (attachments !== undefined && attachments.length > 0) {
       throw new Error("并排答模式下不支持携带附件");

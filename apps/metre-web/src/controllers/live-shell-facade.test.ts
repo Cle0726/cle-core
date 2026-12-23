@@ -521,3 +521,21 @@ it.each(["reconnecting", "disconnected"] as const)(
     facade.dispose();
   },
 );
+
+it("exposes the resolved board parent before a snapshot and clears it for an empty scope", () => {
+  let parentThreadId: string | undefined = "parent";
+  const facade = new LiveShellFacade({
+    rpc: new FakeRpc(),
+    connection: new FakeConnection(),
+    resolveBoardScope: () => (parentThreadId ? { parentThreadId } : { threadIds: [] }),
+  });
+  try {
+    expect(facade.getBoardParentThreadId()).toBe("parent");
+    parentThreadId = "other-parent";
+    expect(facade.getBoardParentThreadId()).toBe("other-parent");
+    parentThreadId = undefined;
+    expect(facade.getBoardParentThreadId()).toBeNull();
+  } finally {
+    facade.dispose();
+  }
+});

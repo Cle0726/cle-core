@@ -385,3 +385,28 @@ it("ignores stale tab and close clicks after removal before the next render", as
   tab.click();
   expect(action).not.toHaveBeenCalled();
 });
+
+it("returns focus to the selected tab, then to chat navigation when the last tab closes", async () => {
+  const other = makeTab({ id: "other", label: "other.ts", path: "other.ts" });
+  const { el } = await mountPane([makeTab(), other], "t1");
+  const root = el.shadowRoot!;
+  root.querySelector<HTMLButtonElement>(".tab-close")!.focus();
+  el.tabs = [other];
+  el.activeTabId = other.id;
+  await el.updateComplete;
+  expect(root.activeElement).toBe(root.querySelector(".tab"));
+  el.tabs = [];
+  el.activeTabId = null;
+  await el.updateComplete;
+  expect(root.activeElement).toBe(root.querySelector(".back-to-chat"));
+});
+
+it("does not take focus from outside the pane when a tab disappears", async () => {
+  const { el } = await mountPane([makeTab()], "t1");
+  const outside = document.createElement("button");
+  document.body.append(outside);
+  outside.focus();
+  el.tabs = [];
+  await el.updateComplete;
+  expect(document.activeElement).toBe(outside);
+});

@@ -61,7 +61,7 @@ export function redactSensitiveText(text: string): string {
   // Match escaped pairs as part of the value. Mask in place by capture boundary:
   // looking up the value in the match can replace the field name instead.
   next = next.replace(
-    /("(?:apiKey|token|secret|password|passwd|accessToken|refreshToken)"\s*:\s*")(?:[^"\\]|\\[\s\S])+"/g,
+    /("(?:apiKey|token|secret|password|passwd|access_?token|refresh_?token|id_?token|client_?secret)"\s*:\s*")(?:[^"\\]|\\[\s\S])+"/g,
     '$1***"',
   );
   for (const pattern of SECRET_PATTERNS) {

@@ -437,6 +437,15 @@ function usageKind(kind: string): boolean {
   );
 }
 
+// External turns report final usage on their terminal record, not on a
+// separate usage event. Other provider updates are not billable usage.
+function carriesEventUsage(kind: string, payload: UnknownRecord): boolean {
+  return (
+    usageKind(kind) ||
+    ((kind === "turncompleted" || kind === "turnfailed") && isRecord(payload.usage))
+  );
+}
+
 function planStateOf(value: unknown): BoardPlanStepView["state"] {
   const raw = readString(value) ?? "";
   const normalized = raw.toLowerCase().replace(/[^a-z0-9]/g, "");
@@ -481,9 +490,14 @@ function planStepsFrom(payload: UnknownRecord): BoardPlanStepView[] {
   const steps: BoardPlanStepView[] = [];
   for (const candidate of candidates) {
     if (!isRecord(candidate)) {
+      const text = readString(candidate);
+      if (text) {
+        steps.push({ id: text, text, state: "pending" });
+      }
       continue;
     }
-    const text = stringOf(candidate, ["text", "title", "label", "content", "description"]) ?? "";
+    const text =
+      stringOf(candidate, ["text", "title", "label", "content", "description", "step"]) ?? "";
     const id = stringOf(candidate, ["id", "stepId", "step_id", "key"]) ?? text;
     if (!id && !text) {
       continue;
@@ -1220,9 +1234,10 @@ export function projectMetreBoardFromEvents(
       }
     }
 
-    if (usageKind(kind) && !infra) {
-      const part = usageFromPayload(payload);
-      addUsage(usage, part);
+    const eventUsage =
+      !infra && carriesEventUsage(kind, payload) ? usageFromPayload(payload) : null;
+    if (eventUsage) {
+      addUsage(usage, eventUsage);
     }
     if (kind === "planupdated") {
       planUpdates.push(event);
@@ -1294,7 +1309,7 @@ export function projectMetreBoardFromEvents(
       isPendingClearedKind(kind) ||
       isMessageReceivedKind(kind) ||
       isBusinessErrorEvent(event, kind) ||
-      usageKind(kind) ||
+      eventUsage !== null ||
       kind === "planupdated" ||
       kind.includes("patch") ||
       kind.includes("tool") ||
@@ -1400,8 +1415,8 @@ export function projectMetreBoardFromEvents(
       voice.endedAt = lifecycleEndedAtOf(event, payload);
       touchLastActive(voice, voice.endedAt);
     }
-    if (usageKind(kind)) {
-      addUsage(voice.usage, usageFromPayload(payload));
+    if (eventUsage) {
+      addUsage(voice.usage, eventUsage);
     }
   }
 

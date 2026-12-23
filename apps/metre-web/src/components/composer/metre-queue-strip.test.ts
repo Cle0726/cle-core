@@ -339,3 +339,31 @@ it("does not steer the next queue head on a held Enter", async () => {
     expect(ids).toEqual(repeat ? ["one"] : ["one", "two"]);
   }
 });
+
+it.each([
+  [".remove", QUEUE_REMOVE_EVENT, 1],
+  [".clear", QUEUE_CLEAR_EVENT, 2],
+  [".resume", QUEUE_RESUME_EVENT, 1],
+] as const)("does not repeat %s into a newly rendered session", async (selector, type, count) => {
+  const items = (sessionKey: string) =>
+    Array.from({ length: count }, (_, index) => ({ id: sessionKey + index, sessionKey }));
+  const { el } = await mountStrip(items("first"));
+  el.paused = true;
+  await el.updateComplete;
+  const button = el.shadowRoot!.querySelector<HTMLButtonElement>(selector)!;
+  const action = vi.fn();
+  el.addEventListener(type, action);
+  button.focus();
+  el.sessionRevision++;
+  el.items = items("second");
+  await el.updateComplete;
+  expect(el.shadowRoot!.activeElement).toBe(button);
+
+  for (const repeat of [true, false]) {
+    const key = new KeyboardEvent("keydown", { key: "Enter", repeat, bubbles: true, cancelable: true });
+    if (button.dispatchEvent(key)) {
+      button.click();
+    }
+    expect(action).toHaveBeenCalledTimes(repeat ? 0 : 1);
+  }
+});

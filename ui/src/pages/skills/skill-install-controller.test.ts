@@ -54,12 +54,12 @@ describe("createSkillInstallController", () => {
     expect(snapshot.busy).toBe(false);
   });
 
-  it("reports no skills as an error and hides the install button", async () => {
+  it("reports no skills or MCP services as an error and hides the install button", async () => {
     const h = harness();
     h.request.mockResolvedValueOnce({ token: "t2", files: [], skills: [] });
     await h.controller.preview();
     expect(h.controller.getSnapshot().status).toEqual({
-      text: "这个仓库里没有找到技能。",
+      text: "这个仓库里没有找到技能或 MCP 服务。",
       state: "error",
     });
     expect(h.controller.getSnapshot().canConfirm).toBe(false);
@@ -133,7 +133,7 @@ describe("createSkillInstallController", () => {
       page.setUrl("A");
       await page.preview();
       page.setUrl("B");
-      expect(retired).toEqual([]);
+      expect(retired).toEqual(["A"]);
       await page.preview();
       expect(retired).toEqual(["A"]);
       expect(page.getSnapshot()).toMatchObject({ token: "B", busy: false, canCancel: true });
@@ -211,5 +211,84 @@ describe("createSkillInstallController", () => {
     const afterDispose = h.snapshots.length;
     h.controller.setUrl("x");
     expect(h.snapshots).toHaveLength(afterDispose);
+  });
+});
+
+describe("K7-bound preview lifecycle and selections", () => {
+  it("retires a painted preview on URL edit, but not whitespace-only edits", async () => {
+    const h = harness();
+    h.controller.setUrl("old");
+    await h.controller.preview();
+    h.controller.setUrl(" old ");
+    expect(h.controller.getSnapshot().token).toBe("t1");
+    expect(h.request).toHaveBeenCalledTimes(1);
+    h.controller.setUrl("new");
+    expect(h.controller.getSnapshot()).toMatchObject({ token: "", files: [], skills: [] });
+    await h.controller.confirm();
+    expect(h.request).toHaveBeenLastCalledWith("pinkie.skills.installCancel", { token: "t1" });
+  });
+
+  it("cancels delayed tokens from an edited URL or disposed card", async () => {
+    for (const dispose of [false, true]) {
+      const h = harness();
+      const late = Promise.withResolvers<typeof previewResult>();
+      h.request.mockImplementationOnce(() => late.promise);
+      h.controller.setUrl("old");
+      const p = h.controller.preview();
+      if (dispose) {
+        h.controller.dispose();
+      } else {
+        h.controller.setUrl("new");
+      }
+      late.resolve(previewResult);
+      await p;
+      expect(h.controller.getSnapshot().token).toBe("");
+      expect(h.request).toHaveBeenLastCalledWith("pinkie.skills.installCancel", { token: "t1" });
+    }
+  });
+
+  it("submits only the selected directory for duplicate names", async () => {
+    const h = harness();
+    const skills = [
+      { name: "demo", dir: "." },
+      { name: "demo", dir: "second" },
+    ];
+    h.request.mockResolvedValueOnce({ ...previewResult, skills });
+    await h.controller.preview();
+    h.controller.setChecked('["demo","second"]', false);
+    await h.controller.confirm();
+    expect(h.request).toHaveBeenLastCalledWith("pinkie.skills.installConfirm", {
+      token: "t1",
+      skills: [{ name: "demo", dir: "." }],
+    });
+  });
+
+  it("does not select MCP implicitly and supports pure MCP with a real receipt", async () => {
+    const h = harness();
+    h.request.mockResolvedValueOnce({
+      ...previewResult,
+      skills: [],
+      mcp: [{ name: "one" }, { name: "two" }],
+      mcpWarnings: ["无效配置已跳过"],
+    });
+    await h.controller.preview();
+    expect(h.controller.getSnapshot()).toMatchObject({
+      canConfirm: true,
+      mcpWarnings: ["无效配置已跳过"],
+    });
+    await h.controller.confirm();
+    expect(h.request).toHaveBeenCalledTimes(1);
+    h.controller.setChecked("mcp:two", true);
+    h.request.mockResolvedValueOnce({ ok: true, installed: [], mcpInstalled: ["two"] });
+    await h.controller.confirm();
+    expect(h.request).toHaveBeenLastCalledWith("pinkie.skills.installConfirm", {
+      token: "t1",
+      skills: [],
+      mcp: ["two"],
+    });
+    expect(h.controller.getSnapshot().status).toMatchObject({
+      state: "ok",
+      text: "已安装 MCP：two",
+    });
   });
 });

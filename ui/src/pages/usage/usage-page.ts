@@ -337,8 +337,17 @@ class UsagePage extends LitElement {
     this.usageLoading = true;
     this.usageError = null;
     try {
+      // Provider status may query external services; core usage must not wait for it.
+      void client
+        .request<ProviderUsageSummary>("usage.status")
+        .catch(() => null)
+        .then((providerUsageSummary) => {
+          if (this.isCurrentRequest(requestId, client)) {
+            this.providerUsageSummary = providerUsageSummary;
+          }
+        });
       const agentScopeParams = agentId ? { agentId } : { agentScope: "all" as const };
-      const [sessionsResult, costSummary, providerUsageSummary] = await Promise.all([
+      const [sessionsResult, costSummary] = await Promise.all([
         requestSessionUsage(client, { startDate, endDate, agentId, scope, timeZone }),
         client.request<CostUsageSummary>("usage.cost", {
           startDate,
@@ -346,14 +355,12 @@ class UsagePage extends LitElement {
           ...agentScopeParams,
           ...buildSessionUsageDateParams(timeZone),
         }),
-        client.request<ProviderUsageSummary>("usage.status").catch(() => null),
       ]);
       if (!this.isCurrentRequest(requestId, client)) {
         return;
       }
       this.usageResult = guardUsageResult(sessionsResult);
       this.usageCostSummary = costSummary;
-      this.providerUsageSummary = providerUsageSummary;
     } catch (error) {
       if (!this.isCurrentRequest(requestId, client)) {
         return;

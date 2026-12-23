@@ -906,6 +906,16 @@ export class ComposerLiveWiring {
     if (!target || queueItemInFlight(target)) {
       return null;
     }
+    // Validate the whole merge before consuming the queued draft or its attachment data.
+    if (target.attachmentEntries?.length) {
+      const merged = addAttachments(this.attachments, target.attachmentEntries.map((entry) => entry.file));
+      const conflict = merged.rejected[0];
+      if (conflict) {
+        this.pushToast(`无法编辑，消息仍在队列中：${conflict.reason}`);
+        this.ports.onChange();
+        return null;
+      }
+    }
     this.echoedKeys.delete(target.idempotencyKey);
     const result = editQueueItem(this.queue, id);
     if (!result) {

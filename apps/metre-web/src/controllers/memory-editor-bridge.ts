@@ -94,6 +94,7 @@ export class MemoryEditorBridge {
   private supported = true;
   private locked = false;
   private error: string | null = null;
+  private readonly writes = new Map<string, Promise<void>>();
   private busyIds: ReadonlySet<string> = new Set();
   private snapshot: MemoryEditorBridgeSnapshot;
 
@@ -130,6 +131,7 @@ export class MemoryEditorBridge {
     this.session = key === null ? null : { key };
     this.pendingList = null;
     this.items = [];
+    this.writes.clear();
     this.busyIds = new Set();
     this.loading = false;
     this.error = null;
@@ -216,135 +218,90 @@ export class MemoryEditorBridge {
   }
 
   async editItem(id: string, nextText: string): Promise<void> {
-    const session = this.session;
-    if (!session) {
-      return;
-    }
-    if (this.locked) {
-      this.error = LOCKED_ERROR;
-      this.emit();
-      return;
-    }
-    if (!this.supported) {
-      this.error = UNSUPPORTED_ERROR;
-      this.emit();
-      return;
-    }
-    const trimmed = nextText.trim();
-    if (trimmed.length === 0) {
-      this.error = EMPTY_TEXT_ERROR;
-      this.emit();
-      return;
-    }
-    if (trimmed.length > MAX_MEMORY_TEXT_LENGTH) {
-      this.error = TEXT_TOO_LONG_ERROR;
-      this.emit();
-      return;
-    }
-    if (!this.beginWrite(id)) {
-      return;
-    }
-    try {
-      const response = await this.rpc.request<ItemMemoryResponse>(MEMORY_RPC_METHOD, {
-        sessionKey: session.key,
-        action: "edit",
-        id,
-        text: trimmed,
-      });
-      if (session !== this.session) {
-        return;
-      }
-      this.replaceItem(response.item);
-      this.setBusy(id, false);
-      this.emit();
-    } catch {
-      if (session !== this.session) {
-        return;
-      }
-      this.setBusy(id, false);
-      this.error = EDIT_FAILED_ERROR;
-      this.emit();
-    }
+    await this.write(id, { action: "edit", text: nextText.trim() }, EDIT_FAILED_ERROR);
   }
 
   async togglePin(id: string, pinned: boolean): Promise<void> {
-    const session = this.session;
-    if (!session) {
-      return;
-    }
-    if (this.locked) {
-      this.error = LOCKED_ERROR;
-      this.emit();
-      return;
-    }
-    if (!this.supported) {
-      this.error = UNSUPPORTED_ERROR;
-      this.emit();
-      return;
-    }
-    if (!this.beginWrite(id)) {
-      return;
-    }
-    try {
-      const response = await this.rpc.request<ItemMemoryResponse>(MEMORY_RPC_METHOD, {
-        sessionKey: session.key,
-        action: "pin",
-        id,
-        pinned,
-      });
-      if (session !== this.session) {
-        return;
-      }
-      this.replaceItem(response.item);
-      this.setBusy(id, false);
-      this.emit();
-    } catch {
-      if (session !== this.session) {
-        return;
-      }
-      this.setBusy(id, false);
-      this.error = PIN_FAILED_ERROR;
-      this.emit();
-    }
+    await this.write(id, { action: "pin", pinned }, PIN_FAILED_ERROR);
   }
 
   async deleteItem(id: string): Promise<void> {
+    await this.write(id, { action: "delete" }, DELETE_FAILED_ERROR);
+  }
+
+  private async write(
+    id: string,
+    change: { action: "edit"; text: string } | { action: "pin"; pinned: boolean } | { action: "delete" },
+    failure: string,
+  ): Promise<void> {
     const session = this.session;
     if (!session) {
       return;
     }
-    if (this.locked) {
-      this.error = LOCKED_ERROR;
+    if (this.locked || !this.supported) {
+      this.error = this.locked ? LOCKED_ERROR : UNSUPPORTED_ERROR;
       this.emit();
       return;
     }
-    if (!this.supported) {
-      this.error = UNSUPPORTED_ERROR;
+
+    if (change.action === "edit" && (!change.text || change.text.length > MAX_MEMORY_TEXT_LENGTH)) {
+      this.error = change.text ? TEXT_TOO_LONG_ERROR : EMPTY_TEXT_ERROR;
       this.emit();
       return;
     }
-    if (!this.beginWrite(id)) {
-      return;
-    }
+
+    // Reserve the row before notifying listeners. Other rows can proceed independently.
+    const previous = this.writes.get(id);
+    let release!: () => void;
+    const done = new Promise<void>((resolve) => { release = resolve; });
+    this.writes.set(id, done);
     try {
-      await this.rpc.request<ItemMemoryResponse>(MEMORY_RPC_METHOD, {
+      if (previous) {
+        await previous;
+      }
+      if (session !== this.session) {
+        return;
+      }
+      if (this.locked || !this.supported) {
+        this.error = this.locked ? LOCKED_ERROR : UNSUPPORTED_ERROR;
+        return;
+      }
+      this.setBusy(id, true);
+      this.error = null;
+      this.emit();
+      // A subscriber can switch sessions or lock this one before dispatch.
+      if (session !== this.session) {
+        return;
+      }
+      if (this.locked) {
+        this.error = LOCKED_ERROR;
+        return;
+      }
+      const response = await this.rpc.request<ItemMemoryResponse>(MEMORY_RPC_METHOD, {
         sessionKey: session.key,
-        action: "delete",
         id,
+        ...change,
       });
-      if (session !== this.session) {
-        return;
+      if (session === this.session) {
+        if (change.action === "delete") {
+          this.removeItem(id);
+        } else {
+          this.replaceItem(response.item);
+        }
       }
-      this.removeItem(id);
-      this.setBusy(id, false);
-      this.emit();
     } catch {
-      if (session !== this.session) {
-        return;
+      if (session === this.session) {
+        this.error = failure;
       }
-      this.setBusy(id, false);
-      this.error = DELETE_FAILED_ERROR;
-      this.emit();
+    } finally {
+      release();
+      if (session === this.session) {
+        if (this.writes.get(id) === done) {
+          this.writes.delete(id);
+          this.setBusy(id, false);
+        }
+        this.emit();
+      }
     }
   }
 
@@ -356,24 +313,6 @@ export class MemoryEditorBridge {
   private removeItem(id: string): void {
     this.pendingList?.set(id, null);
     this.items = this.items.filter((existing) => existing.id !== id);
-  }
-
-  private beginWrite(id: string): boolean {
-    const session = this.session;
-    this.setBusy(id, true);
-    this.error = null;
-    this.emit();
-    // A subscriber can switch sessions or lock this one before dispatch.
-    if (session !== this.session) {
-      return false;
-    }
-    if (this.locked) {
-      this.setBusy(id, false);
-      this.error = LOCKED_ERROR;
-      this.emit();
-      return false;
-    }
-    return true;
   }
 
   private setBusy(id: string, busy: boolean): void {

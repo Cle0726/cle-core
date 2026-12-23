@@ -223,6 +223,27 @@ describe("K8-3 PR-0a: session changeover -> session_replaced (TDD red)", () => {
     ]);
   });
 
+  it("maps completed manual compaction but not unsuccessful operations", () => {
+    const subsystem = createThreadEventsSubsystem();
+    const bridge = createGatewayThreadEventsBridge(subsystem);
+    for (const completed of [false, true]) {
+      bridge.handleBroadcast("session.operation", {
+        sessionKey: "agent:main:main",
+        operation: "compact",
+        phase: "end",
+        completed,
+        previousSessionKey: "before",
+        newSessionKey: "after",
+      });
+    }
+    expect(replay(subsystem, "agent:main:main")).toMatchObject([
+      {
+        kind: "session_replaced",
+        payload: { previousSessionKey: "before", newSessionKey: "after" },
+      },
+    ]);
+  });
+
   it("keeps the existing session_replaced helper as the single append path", () => {
     const store = createThreadEventStore();
     const subsystem = createThreadEventsSubsystem();

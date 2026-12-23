@@ -10,6 +10,13 @@ function provider(id: string | null | undefined): ExternalProviderName | null {
   return id === "claude" || id === "codex" || id === "antigravity" ? id : null;
 }
 
+class ExternalAttachmentError extends Error {
+  constructor() {
+    super("外部引擎暂不支持发送附件，请移除附件或切换到内置引擎后重试");
+    this.name = "ExternalAttachmentError";
+  }
+}
+
 class ExternalTurnCancelledError extends Error {
   constructor() {
     super("已停止，消息未发送");
@@ -19,7 +26,7 @@ class ExternalTurnCancelledError extends Error {
 
 /** Never expose raw provider output: it may contain sensitive details. */
 export function describeDispatchError(error: unknown): { message: string; code?: number } {
-  if (error instanceof ExternalTurnCancelledError) {
+  if (error instanceof ExternalTurnCancelledError || error instanceof ExternalAttachmentError) {
     return { message: error.message };
   }
   const detail = error instanceof Error ? error.message.toLowerCase() : "";
@@ -143,6 +150,11 @@ export function createExternalEngineDispatch(options: {
         }
         // Serialize sends for the same thread so two rapid first turns cannot race start.
         if (method === "chat.send" && typeof params.sessionKey === "string" && provider(menu?.selectedEngineId)) {
+          // sendTurn currently maps only the message. Reject before starting or switching
+          // sessions so the composer can retain the complete queued item for retry.
+          if (Array.isArray(params.attachments) && params.attachments.length > 0) {
+            throw new ExternalAttachmentError();
+          }
           const key = params.sessionKey;
           const version = cancelVersions.get(key) ?? 0;
           const previous = queues.get(key) ?? Promise.resolve();

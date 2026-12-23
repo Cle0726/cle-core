@@ -1616,7 +1616,13 @@ export function renderConfig(props: ConfigProps) {
                                 <button
                                   class="config-search__clear"
                                   aria-label="Clear search"
-                                  @click=${() => props.onSearchChange("")}
+                                  @click=${(event: MouseEvent) => {
+                                    const button = event.currentTarget as HTMLButtonElement;
+                                    button.parentElement
+                                      ?.querySelector<HTMLInputElement>(".config-search__input")
+                                      ?.focus({ preventScroll: true });
+                                    props.onSearchChange("");
+                                  }}
                                 >
                                   ×
                                 </button>

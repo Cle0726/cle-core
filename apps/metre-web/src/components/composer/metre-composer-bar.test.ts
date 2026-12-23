@@ -908,6 +908,40 @@ describe("metre-composer-bar slots", () => {
 });
 
 describe("metre-composer-bar disabled state", () => {
+  it.each([
+    ["metre-attachment-tray", "metre-composer-attachment-remove"],
+    ["metre-quote-reply-pill", "metre-composer-quote-clear"],
+  ])("protects %s while disabled, including before repaint", async (selector, eventName) => {
+    const { el } = await mountComposerBar({
+      attachments: {
+        entries: [{
+          file: { id: "a1", name: "note.txt", size: 10 },
+          kind: "document",
+          displayName: "note.txt",
+        }],
+      },
+      quotedReply: { messageId: "m1", excerpt: "之前说的" },
+    });
+    const action = vi.fn();
+    el.addEventListener(eventName, action);
+    const child = el.shadowRoot!.querySelector(selector)!;
+    const button = child.shadowRoot!.querySelector("button")!;
+    el.disabled = true;
+    button.click();
+    expect(action).not.toHaveBeenCalled();
+    await el.updateComplete;
+    expect(button.disabled).toBe(true);
+    button.click();
+    button.dispatchEvent(keydownEvent({ key: "Escape" }));
+    expect(action).not.toHaveBeenCalled();
+
+    el.disabled = false;
+    await el.updateComplete;
+    expect(button.disabled).toBe(false);
+    button.click();
+    expect(action).toHaveBeenCalledTimes(1);
+  });
+
   it("disables the textarea and the attach button when disabled", async () => {
     const { el } = await mountComposerBar({ disabled: true, value: "" });
 

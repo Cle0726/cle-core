@@ -419,7 +419,7 @@ function closeDetailsOnOutsideClick(e: Event) {
   window.addEventListener("click", onClick, true);
 }
 
-function dismissFilterOnEscape(event: KeyboardEvent) {
+function dismissPopoverOnEscape(event: KeyboardEvent) {
   const details = event.currentTarget as HTMLDetailsElement;
   if (event.key !== "Escape" || event.defaultPrevented || event.isComposing || !details.open) {
     return;
@@ -668,7 +668,7 @@ export function renderUsage(props: UsageProps) {
       <details
         class="usage-filter-select"
         @toggle=${closeDetailsOnOutsideClick}
-        @keydown=${dismissFilterOnEscape}
+        @keydown=${dismissPopoverOnEscape}
       >
         <summary>
           <span>${label}</span>
@@ -736,7 +736,7 @@ export function renderUsage(props: UsageProps) {
       <details
         class="usage-filter-select"
         @toggle=${closeDetailsOnOutsideClick}
-        @keydown=${dismissFilterOnEscape}
+        @keydown=${dismissPopoverOnEscape}
       >
         <summary>
           <span>${t("usage.filters.agent")}</span>
@@ -805,7 +805,11 @@ export function renderUsage(props: UsageProps) {
             >
               ${display.headerPinned ? t("usage.filters.pinned") : t("usage.filters.pin")}
             </button>
-            <details class="usage-export-menu" @toggle=${closeDetailsOnOutsideClick}>
+            <details
+              class="usage-export-menu"
+              @toggle=${closeDetailsOnOutsideClick}
+              @keydown=${dismissPopoverOnEscape}
+            >
               <summary class="btn btn--sm">${t("usage.export.label")} ▾</summary>
               <div class="usage-export-popover">
                 <div class="usage-export-list">

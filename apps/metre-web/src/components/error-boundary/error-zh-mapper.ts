@@ -36,9 +36,9 @@ export interface UserFacingError {
   readonly wasRedacted: boolean;
 }
 
-const AUTH_CODES: ReadonlySet<string> = new Set(["401", "403"]);
+const AUTH_CODES: ReadonlySet<string> = new Set(["401", "403", "auth"]);
 const TIMEOUT_CODES: ReadonlySet<string> = new Set(["408", "504", "etimedout"]);
-const RATE_LIMIT_CODES: ReadonlySet<string> = new Set(["429"]);
+const RATE_LIMIT_CODES: ReadonlySet<string> = new Set(["429", "usage_limit"]);
 
 function normalizedCode(input: RawErrorInput): string | null {
   if (input.code === undefined || input.code === null) {
@@ -85,6 +85,7 @@ export function classifyError(input: RawErrorInput): ErrorCategory {
   // Keep specific text classifications above; only exact structured disconnect
   // codes get the same fallback as their existing free-text equivalents.
   if (
+    code === "network" ||
     code === "econnreset" ||
     code === "econnrefused" ||
     /econnrefused|econnreset|disconnected|connection closed|socket hang up|network error|offline|网络错误|断线|连接已断开|已断开连接/.test(
@@ -125,6 +126,8 @@ const STACK_FRAME_LINE = /^[ \t]*at[ \t]+.+$/gm;
 // password assignment (key, then ":" or "=", then a value run with no whitespace).
 // Matches the keyword plus everything up to the next whitespace/comma/semicolon/closing
 // bracket so the value itself is never retained in the sanitized output.
+// Consume the scheme and value together before the single-value field pass.
+const AUTHORIZATION_HEADER = /\bauthorization[ \t]*[:=][ \t]*(?:bearer|basic)[ \t]+[^\s,;)\]]+/gi;
 const LABELLED_CREDENTIAL_FIELD =
   /\b(?:bearer|authorization|token|api[_-]?key|apikey|secret|password|pwd)\b\s*[:=]\s*[^\s,;)\]]+/gi;
 
@@ -174,6 +177,7 @@ function sanitize(input: RawErrorInput): { readonly text: string; readonly redac
   // first avoids that, and can never let a real credential leak either way since a
   // path match is replaced wholesale regardless of which regex claims it.
   let text = raw.replace(STACK_FRAME_LINE, () => markRedacted(" "));
+  text = text.replace(AUTHORIZATION_HEADER, () => markRedacted(REPLACEMENT_LABEL));
   text = text.replace(LABELLED_CREDENTIAL_FIELD, () => markRedacted(REPLACEMENT_LABEL));
   text = text
     .replace(WINDOWS_PATH, () => markRedacted(PATH_REPLACEMENT_LABEL))

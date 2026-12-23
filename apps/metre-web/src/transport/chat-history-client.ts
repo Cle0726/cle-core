@@ -104,9 +104,7 @@ function normalizeRole(value: unknown): ChatHistoryRole | null {
  * and fallback top-level `text`/`message` strings. Never throws.
  */
 export function extractChatHistoryMessageText(entry: Record<string, unknown>): string {
-  if (typeof entry.content === "string") {
-    return entry.content;
-  }
+  let content = typeof entry.content === "string" ? entry.content : "";
   if (Array.isArray(entry.content)) {
     const parts: string[] = [];
     for (const block of entry.content) {
@@ -120,17 +118,12 @@ export function extractChatHistoryMessageText(entry: Record<string, unknown>): s
         }
       }
     }
-    if (parts.length > 0) {
-      return parts.join("\n");
-    }
+    content = parts.join("\n");
   }
-  if (typeof entry.text === "string") {
-    return entry.text;
-  }
-  if (typeof entry.message === "string") {
-    return entry.message;
-  }
-  return "";
+  // Keep original spacing, including whitespace-only chunks used by compare.
+  const text = typeof entry.text === "string" ? entry.text : "";
+  const message = typeof entry.message === "string" ? entry.message : "";
+  return [content, text, message].find((value) => value.trim().length > 0) ?? (content || text || message);
 }
 
 function parseChatHistoryMessage(raw: unknown): ChatHistoryMessage | null {

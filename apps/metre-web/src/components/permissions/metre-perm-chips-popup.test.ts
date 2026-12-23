@@ -266,3 +266,55 @@ it("names the allowlist field and identifies each removal target", async () => {
   expect(names).toEqual(["移除 tool-a", "移除 tool-b"]);
   expect(set).not.toHaveBeenCalled();
 });
+
+it.each(["success", "failure"])("ignores late level write %s while another gateway loads", async (result) => {
+  const { el, get, set } = await mount(800, 800, new DOMRect());
+  const snapshot = await get();
+  let finish!: () => void;
+  set.mockImplementationOnce(() => new Promise((resolve, reject) => {
+    finish = () => result === "success" ? resolve(snapshot) : reject(new Error("old gateway"));
+  }));
+  chip(el, "level").click();
+  await el.updateComplete;
+  panel(el)!.querySelector<HTMLButtonElement>('[aria-checked="false"]')!.click();
+  await vi.waitFor(() => expect(set).toHaveBeenCalledOnce());
+  let loaded!: (snapshot: ExecApprovalsSnapshot) => void;
+  const pending = new Promise<ExecApprovalsSnapshot>((resolve) => { loaded = resolve; });
+  const next = vi.fn<ExecApprovalsGateway["get"]>().mockReturnValue(pending);
+  el.gateway = { get: next, set };
+  await el.updateComplete;
+  finish();
+  await new Promise((resolve) => { setTimeout(resolve, 0); });
+  expect(next).toHaveBeenCalledOnce();
+  expect(chip(el, "level").disabled).toBe(true);
+  expect(el.shadowRoot!.querySelector('[role="alert"]')).toBeNull();
+  loaded(snapshot);
+  await vi.waitFor(() => expect(chip(el, "level").disabled).toBe(false));
+});
+
+it("preserves the new gateway's draft when an old allowlist write succeeds", async () => {
+  const { el, get, set } = await mount(800, 800, new DOMRect());
+  const snapshot = await get();
+  let finish!: () => void;
+  set.mockImplementationOnce(() => new Promise((resolve) => {
+    finish = () => resolve(snapshot);
+  }));
+  async function typePattern(value: string) {
+    chip(el, "allowlist").click();
+    await el.updateComplete;
+    const input = panel(el)!.querySelector("input")!;
+    input.value = value;
+    input.dispatchEvent(new Event("input"));
+    await el.updateComplete;
+  }
+  await typePattern("old-tool");
+  panel(el)!.querySelector<HTMLButtonElement>(".pk-perm-allow__add")!.click();
+  await vi.waitFor(() => expect(set).toHaveBeenCalledOnce());
+  el.gateway = { get: async () => snapshot, set };
+  await el.updateComplete;
+  await vi.waitFor(() => expect(chip(el, "allowlist").disabled).toBe(false));
+  await typePattern("new-tool");
+  finish();
+  await new Promise((resolve) => { setTimeout(resolve, 0); });
+  expect(panel(el)!.querySelector("input")!.value).toBe("new-tool");
+});

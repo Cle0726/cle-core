@@ -13,6 +13,7 @@
 // any other K8-3 surface -- that integration lands with later K8-3 work.
 
 import { LitElement, css, html, nothing, type TemplateResult } from "lit";
+import { isImeEvent } from "../../a11y/shortcut-router.js";
 import { customElement, property, state } from "lit/decorators.js";
 import {
   DEFAULT_CAPABILITY_NOTES,
@@ -152,6 +153,9 @@ export class MetreOnboardingCard extends LitElement {
 
   private handleChipKeydown(event: KeyboardEvent, index: number): void {
     // Enter and Space already activate the focused native button.
+    if (event.defaultPrevented || event.altKey || event.metaKey || event.ctrlKey || isImeEvent(event)) {
+      return;
+    }
     if (!isChipNavKey(event.key)) {
       return;
     }

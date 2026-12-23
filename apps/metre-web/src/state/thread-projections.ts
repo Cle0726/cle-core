@@ -556,7 +556,7 @@ export function projectBackgroundWork(
       byJobId.set(jobId, {
         jobId,
         status,
-        detail: outer?.detail ?? inner?.detail ?? outer?.command ?? outer?.summary ?? existing?.detail,
+        detail: outer?.detail ?? inner?.detail ?? outer?.command ?? inner?.command ?? outer?.summary ?? inner?.summary ?? existing?.detail,
         provider: readFieldString(envelope.payload, "provider") ?? existing?.provider ?? null,
         startedAt,
         endedAt,
@@ -576,10 +576,10 @@ export function projectBackgroundWork(
       byJobId.set(jobId, {
         jobId,
         status,
-        detail: outer?.detail ?? existing?.detail,
+        detail: outer?.detail ?? inner?.detail ?? existing?.detail,
         provider: readFieldString(envelope.payload, "provider") ?? existing?.provider ?? null,
-        startedAt: readFiniteNumber(outer?.startedAt) ?? existing?.startedAt ?? null,
-        endedAt: readFiniteNumber(outer?.endedAt) ?? readFiniteNumber(envelope.at) ?? null,
+        startedAt: readFiniteNumber(outer?.startedAt) ?? readFiniteNumber(inner?.startedAt) ?? existing?.startedAt ?? null,
+        endedAt: readFiniteNumber(outer?.endedAt) ?? readFiniteNumber(inner?.endedAt) ?? readFiniteNumber(envelope.at) ?? null,
         lastSequence: envelope.sequence,
       });
     }

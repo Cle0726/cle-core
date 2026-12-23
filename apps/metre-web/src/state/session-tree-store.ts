@@ -21,7 +21,7 @@ export interface SessionTreeNode {
  */
 export function resolveSessionLabel(sessions: readonly SessionRow[], key: string): string {
   const row = sessions.find((session) => session.key === key);
-  return row?.label || key;
+  return typeof row?.label === "string" && row.label ? row.label : key;
 }
 
 export function inferParentKey(row: SessionRow): string | null {
@@ -42,7 +42,10 @@ export function inferParentKey(row: SessionRow): string | null {
 export function buildSessionTree(rows: readonly unknown[]): readonly SessionTreeNode[] {
   type Node = { session: SessionRow; children: Node[]; depth: number };
   const nodes = new Map<string, Node>();
-  for (const session of rows.filter(isSessionRow)) {
+  for (const row of rows.filter(isSessionRow)) {
+    // The wire guard guarantees only the key. Keep the row even if its label is invalid.
+    const { label, ...rest } = row;
+    const session = label === undefined || typeof label === "string" ? row : rest;
     const prior = nodes.get(session.key);
     if (prior && (prior.session.updatedAt ?? 0) > (session.updatedAt ?? 0)) {
       continue;

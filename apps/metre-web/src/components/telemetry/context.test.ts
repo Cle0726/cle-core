@@ -88,3 +88,11 @@ describe("contextCompactionHint", () => {
     expect(hint).toContain("80%");
   });
 });
+
+it("does not trigger the halfway hint when only the display rounds up to 50%", () => {
+  const capacity = { used: 499, limit: 1000, approximate: false, compactionBudget: null };
+  expect(contextUsedPercent(capacity)).toBe(50);
+  expect(contextWatermark(capacity)).toBe("low");
+  expect(contextCompactionHint(capacity)).toBe("");
+  expect(contextWatermark({ ...capacity, used: 500 })).toBe("mid");
+});

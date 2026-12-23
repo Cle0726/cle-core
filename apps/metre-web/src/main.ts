@@ -1,3 +1,4 @@
+import type { MetreBoardOpenPatchDetail } from "./components/ensemble/metre-measures-patches-card.js";
 import { createExternalEngineDispatch, describeDispatchError } from "./controllers/external-engine-dispatch.js";
 import { bindCompareLive } from "./controllers/compare-live-wire.js";
 import { bindDiffWorkbenchLive } from "./controllers/diff-workbench-wire.js";
@@ -72,6 +73,7 @@ import { loadScenarioFixture, parseScenarioQuery, type ScenarioQuerySuccess } fr
 import { buildScenarioAppSnapshot, type AppConnectionState, type AppSessionSummary } from "./testing/scenario-app-model.js";
 import { buildClassicUrl, isClassicTargetMode } from "./state/classic-switch.js";
 import type { GatewayConnectionState } from "./transport/gateway-client.js";
+import { notifyBackground } from "./components/notifications/desktop-notify-bridge.js";
 import {
   enqueueNotification,
   markNotificationRead,
@@ -1152,13 +1154,44 @@ export async function bootstrap(): Promise<void> {
       createdAt: Date.now(),
     });
     paint();
+    notifyBackground(kind, document.hidden, () => window.Notification);
   };
   let approvalRefreshSeq = 0;
   let disposed = false;
 
   // K8-3/K8-4 live-shell data facade (#349): composes provider-availability
   // and metre-board state under the gateway's own connection lifecycle.
-  const liveFacade = new LiveShellFacade({ rpc: gateway, connection: gateway });
+  // Keep lineage learned from the session catalog or a scoped score, even
+  // while the next score snapshot is loading and the old one has been dropped.
+  const scoreParents = new Map<string, string>();
+  const resolveScoreScope = (state?: ReturnType<LiveShellFacade["getBoardState"]>) => {
+    for (const voice of state?.snapshot?.voices ?? []) {
+      if (voice.parentThreadId) {
+        scoreParents.set(voice.threadId, voice.parentThreadId);
+      }
+    }
+    if (!selectedKey) {
+      return { threadIds: [] };
+    }
+    let root = selectedKey;
+    const visited = new Set([root]);
+    for (;;) {
+      const row = sessions.find(({ key }) => key === root);
+      const parent = row?.parentSessionKey ?? row?.spawnedBy ?? scoreParents.get(root);
+      if (!parent || visited.has(parent)) {
+        break;
+      }
+      visited.add(parent);
+      root = parent;
+    }
+    return { parentThreadId: root };
+  };
+  const liveFacade = new LiveShellFacade({
+    rpc: gateway,
+    connection: gateway,
+    boardScope: resolveScoreScope(),
+    resolveBoardScope: resolveScoreScope,
+  });
   const lockController = new MetreLockController(gateway);
   const compareWire = bindCompareLive({
     target: app,
@@ -1178,6 +1211,8 @@ export async function bootstrap(): Promise<void> {
     rpc: gateway,
     getConnectionState: () => gateway.getState(),
     onChange: () => requestRepaint?.(),
+    sessionFileRead: true,
+    capabilities: { fileRead: true, terminal: true },
   });
 
   // W7-WIRE (#426): sidebar pin/archive/rename/delete + status filter,
@@ -1341,7 +1376,7 @@ export async function bootstrap(): Promise<void> {
       sidebarActions,
       backgroundJobs: locked ? [] : reconnectCatchup.getBackgroundJobs(selectedKey),
       ...compareWire.getModelFields(),
-      ...diffWorkbenchWire.getModelFields(),
+      ...(locked ? {} : diffWorkbenchWire.getModelFields()),
     };
   };
   requestRepaint = paint;
@@ -1510,7 +1545,9 @@ export async function bootstrap(): Promise<void> {
     if (!detail || typeof detail.key !== "string") {
       return;
     }
+    const previousScore = liveFacade.getBoardState();
     selectedKey = detail.key;
+    liveFacade.setBoardScope(resolveScoreScope(previousScore));
     syncApprovalController(selectedKey);
     diffWorkbenchWire.setActiveThread(selectedKey);
     const url = new URL(location.href);
@@ -1523,6 +1560,20 @@ export async function bootstrap(): Promise<void> {
         paint();
       }
     });
+  });
+
+  app.addEventListener("metre-board-open-patch", (event) => {
+    const detail = (event as CustomEvent<MetreBoardOpenPatchDetail>).detail;
+    if (
+      !detail ||
+      detail.threadId !== selectedKey ||
+      typeof detail.path !== "string" ||
+      lockStatus?.locked ||
+      disposed
+    ) {
+      return;
+    }
+    void diffWorkbenchWire.getBridge().openFileTab(detail.path);
   });
 
   // <metre-session-meta>'s inline title edit commits here: `sessions.patch`

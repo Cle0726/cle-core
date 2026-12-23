@@ -143,6 +143,7 @@ import "./workbench/metre-workbench-pane.js";
 import type { WorkbenchTab } from "./workbench/workbench-tabs-store.js";
 import "./diff/metre-diff-panel.js";
 import "./panes/metre-all-sessions-board.js";
+import { AllSessionsUsage } from "../controllers/all-sessions-usage.js";
 import type { AllSessionsUsageStat } from "./panes/metre-all-sessions-board.js";
 import { buildAllSessionsView } from "./panes/all-sessions-store.js";
 import "./shell/metre-live-layout.js";
@@ -346,6 +347,7 @@ export interface MetreAppModel {
   readonly workbenchActiveTabId?: string | null;
   /** Active tab text content rendered inside `<metre-workbench-pane>`'s default slot. */
   readonly workbenchActiveContent?: string | null;
+  readonly workbenchActiveError?: string | null;
   /** Optional engine/model picker state for `<metre-engine-menu>` inside the
    * composer leading slot (K8-3 Phase 2). Absent/null keeps it unmounted. */
   readonly engineMenuState?: EngineMenuState | null;
@@ -667,6 +669,7 @@ export class MetreApp extends LitElement {
    * `TopbarPaneMode` deliberately excludes them -- see that file's header). */
   @state() private activePaneMode: PaneMode | null = null;
   private paneCloseOpener: HTMLButtonElement | null = null;
+  private readonly inlineUsage = new AllSessionsUsage();
   /** Local filter pill selection for the all-sessions board (W9-W10-WIRE
    * item ②). Kept here rather than in `MetreAppModel` since it is pure
    * client-side UI state with no gateway round-trip, same as `composerDraft`. */
@@ -1158,6 +1161,7 @@ export class MetreApp extends LitElement {
   }
 
   override disconnectedCallback(): void {
+    this.inlineUsage.sync(null);
     this.threadViewGeneration += 1;
     this.queueEditFocus?.abort();
     this.queueEditFocus = null;
@@ -1232,6 +1236,7 @@ export class MetreApp extends LitElement {
     );
     if (this.isConnected) {
       if (changed.has("model")) {
+        this.inlineUsage.sync(this.model);
         this.syncMemoryEditor();
         this.syncEnsembleBoard();
       }
@@ -1927,9 +1932,9 @@ export class MetreApp extends LitElement {
           .view=${buildAllSessionsView(this.model.sessions, this.allSessionsFilter)}
           .filter=${this.allSessionsFilter}
           .selectedKey=${this.model.selectedKey}
-          .usageByKey=${this.model.allSessionsUsageByKey ?? new Map()}
-          .usageLoadingKeys=${this.model.allSessionsUsageLoadingKeys ?? new Set()}
-          .usageErrorsByKey=${this.model.allSessionsUsageErrorsByKey ?? new Map()}
+          .usageByKey=${this.model.allSessionsUsageByKey ?? this.inlineUsage.rows}
+          .usageLoadingKeys=${this.model.allSessionsUsageLoadingKeys ?? this.inlineUsage.loading}
+          .usageErrorsByKey=${this.model.allSessionsUsageErrorsByKey ?? this.inlineUsage.errors}
           @metre-all-sessions-filter=${(event: CustomEvent<{ filter: SessionFilter }>) => {
             this.allSessionsFilter = event.detail.filter;
           }}
@@ -1937,7 +1942,12 @@ export class MetreApp extends LitElement {
             this.emitSessionJump(event.detail.sessionKey)}
           @metre-all-sessions-expand-usage=${(event: CustomEvent<{ sessionKey: string; expanded: boolean }>) => {
             if (event.detail.expanded) {
-              this.model.onExpandAllSessionsUsage?.(event.detail.sessionKey);
+              const { sessionKey } = event.detail;
+              if (this.model.onExpandAllSessionsUsage) {
+                this.model.onExpandAllSessionsUsage(sessionKey);
+              } else if (this.isConnected) {
+                void this.inlineUsage.expand(this.model, sessionKey, () => this.requestUpdate());
+              }
             }
           }}
         ></metre-all-sessions-board>`;
@@ -1947,9 +1957,11 @@ export class MetreApp extends LitElement {
         return html`<metre-workbench-pane
           .tabs=${this.model.workbenchTabs ?? []}
           .activeTabId=${this.model.workbenchActiveTabId ?? null}
-        >${this.model.workbenchActiveContent != null
-          ? html`<pre class="workbench-content">${this.model.workbenchActiveContent}</pre>`
-          : nothing}</metre-workbench-pane>`;
+        >${this.model.workbenchActiveError
+          ? html`<p role="alert">${this.model.workbenchActiveError}</p>`
+          : this.model.workbenchActiveContent != null
+            ? html`<pre class="workbench-content">${this.model.workbenchActiveContent}</pre>`
+            : nothing}</metre-workbench-pane>`;
       case "score":
         return this.renderScoreSlot();
       default:
@@ -2013,8 +2025,13 @@ export class MetreApp extends LitElement {
                   .changes=${change.changes}
                   .voiceTitles=${buildVoiceTitleMap(snapshot)}
                   ?loading=${loading}
-                  @metre-board-open-patch=${(event: CustomEvent<MetreBoardOpenPatchDetail>) =>
-                    this.emitSessionJump(event.detail.threadId)}
+                  @metre-board-open-patch=${(event: CustomEvent<MetreBoardOpenPatchDetail>) => {
+                    if (!locked) {
+                      this.emitSessionJump(event.detail.threadId);
+                      this.paneCloseOpener = null;
+                      this.activePaneMode = "workbench";
+                    }
+                  }}
                 ></metre-measures-patches-card>
                 <metre-tuning-rehearsal-card
                   .tuning=${projectTuningSummary(snapshot, this.model.selectedKey, actions?.getSnapshot().paused)}
@@ -2153,19 +2170,81 @@ export class MetreApp extends LitElement {
     // on its own `TopbarPaneMode` contract) for `topbar-state.ts`'s own callers.
     const { mode } = event.detail;
     const next = this.activePaneMode === mode ? null : mode;
-    this.paneCloseOpener = next === "workbench" || next === "diff" ? event.opener : null;
+    let opener = event.opener;
+    if (next === "score" && !opener) {
+      const topbar = this.renderRoot.querySelector("metre-topbar");
+      const focused = deepActiveElement(this.ownerDocument);
+      opener =
+        focused instanceof HTMLButtonElement &&
+        topbar?.shadowRoot?.contains(focused) &&
+        (focused.matches(".running-pill") || focused.textContent?.trim() === "总谱")
+          ? focused
+          : ([
+              ...(topbar?.shadowRoot?.querySelectorAll<HTMLButtonElement>(".pane-button") ?? []),
+            ].find((button) => button.textContent?.trim() === "总谱") ?? null);
+    }
+    this.paneCloseOpener =
+      next === "workbench" || next === "diff" || next === "score" ? opener : null;
     this.activePaneMode = next;
+    if (next === "score") {
+      const doc = this.ownerDocument;
+      const session = this.model.selectedKey;
+      const isUnfocused = (element: Element | null) =>
+        element === null || element === doc.body || element === doc.documentElement;
+      const startedUnfocused = isUnfocused(deepActiveElement(doc));
+      // The scope of this key listener is the panel itself: nested widgets
+      // can consume Escape before it reaches the score.
+      void this.updateComplete.then(async () => {
+        const pane = this.renderRoot.querySelector("metre-ensemble-board");
+        if (!pane || this.activePaneMode !== "score" || this.paneCloseOpener !== opener) {
+          return;
+        }
+        pane.addEventListener("keydown", (key) => {
+          if (
+            key.key === "Escape" &&
+            !key.defaultPrevented &&
+            !key.isComposing &&
+            this.activePaneMode === "score" &&
+            this.activeOverlay === null &&
+            this.focusManager.depth === 0
+          ) {
+            key.preventDefault();
+            key.stopPropagation();
+            pane.dispatchEvent(
+              new CustomEvent("workbench-close", { bubbles: true, composed: true }),
+            );
+          }
+        });
+        await pane.updateComplete;
+        const focused = deepActiveElement(doc);
+        if (
+          pane.isConnected &&
+          this.activePaneMode === "score" &&
+          this.activeOverlay === null &&
+          this.paneCloseOpener === opener &&
+          this.model.selectedKey === session &&
+          (focused === opener || (startedUnfocused && isUnfocused(focused)))
+        ) {
+          pane.shadowRoot
+            ?.querySelector<HTMLButtonElement>(".close-btn")
+            ?.focus({ preventScroll: true });
+        }
+      });
+    }
   }
 
   private closeLivePane(event: Event): void {
     const mode = this.activePaneMode;
-    const pane = mode === "workbench"
-      ? this.renderRoot.querySelector("metre-workbench-pane")
-      : mode === "diff"
-        ? this.renderRoot.querySelector("metre-diff-panel")
-        : mode === "sessions"
-          ? this.renderRoot.querySelector("metre-all-sessions-board")
-          : null;
+    const pane =
+      mode === "workbench"
+        ? this.renderRoot.querySelector("metre-workbench-pane")
+        : mode === "diff"
+          ? this.renderRoot.querySelector("metre-diff-panel")
+          : mode === "sessions"
+            ? this.renderRoot.querySelector("metre-all-sessions-board")
+            : mode === "score"
+              ? this.renderRoot.querySelector("metre-ensemble-board")
+              : null;
     const opener = this.paneCloseOpener;
     this.paneCloseOpener = null;
     this.activePaneMode = null;
@@ -2177,7 +2256,16 @@ export class MetreApp extends LitElement {
     const origin = deepActiveElement(doc);
     const isUnfocused = (element: Element | null): boolean =>
       element === null || element === doc.body || element === doc.documentElement;
-    if ((mode === "sessions" || !isUnfocused(origin)) && !pane.shadowRoot?.contains(origin)) {
+    let focusInPane = Boolean(pane.shadowRoot?.contains(origin));
+    if (mode === "score") {
+      // Live score controls can be slotted and have their own shadow roots.
+      for (let element = origin; element && !focusInPane; ) {
+        focusInPane = pane.contains(element) || Boolean(pane.shadowRoot?.contains(element));
+        const root = element.getRootNode();
+        element = root instanceof ShadowRoot ? root.host : null;
+      }
+    }
+    if ((mode === "sessions" || !isUnfocused(origin)) && !focusInPane) {
       return;
     }
 

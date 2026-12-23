@@ -1,6 +1,7 @@
 // Transport for the local Codex app-server. It does not inspect login state or credentials.
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
+import { redactSensitiveText } from "../../logging/redact.js";
 import {
   classifyAdapterFailure,
   createAdapterEvent,
@@ -69,6 +70,101 @@ const asNumber = (value: unknown): number | undefined => {
   const n = Number(value);
   return Number.isFinite(n) && n >= 0 ? n : undefined;
 };
+
+// Codex v2 exposes a tagged error independently of its localized message. Only
+// feed known classifications and numeric status codes to the shared classifier.
+function classifyCodexFailure(error: unknown): ClassifiedAdapterFailure {
+  const record = asRecord(error);
+  const data = asRecord(record.data);
+  const resetAt = record.resetAt ?? data.resetAt;
+  const info = record.codexErrorInfo ?? data.codexErrorInfo;
+  const tag = typeof info === "string" ? info : Object.keys(asRecord(info))[0];
+  switch (tag) {
+    case "usageLimitExceeded":
+      return classifyAdapterFailure({ class: "usage_limit", resetAt });
+    case "unauthorized":
+      return classifyAdapterFailure({ class: "auth" });
+    case "httpConnectionFailed":
+    case "responseStreamDisconnected": {
+      const status = asRecord(asRecord(info)[tag]).httpStatusCode;
+      return classifyAdapterFailure({
+        class: "network",
+        status: typeof status === "number" ? status : undefined,
+        resetAt,
+      });
+    }
+    default:
+      return classifyAdapterFailure({ ...record, message: record.message, resetAt });
+  }
+}
+
+class CodexRequestError extends Error {
+  constructor(readonly failure: ClassifiedAdapterFailure) {
+    super("Codex request failed");
+  }
+}
+
+// Copy numeric counters by allowlist, omitting missing or malformed fields.
+// Legacy flat counters also accept numeric strings used by older integrations.
+function rateCounters(
+  raw: Record<string, unknown>,
+  fields: Record<string, string>,
+  legacy = false,
+): Record<string, number> {
+  const counters: Record<string, number> = {};
+  for (const [source, target] of Object.entries(fields)) {
+    const value = raw[source];
+    if (
+      typeof value !== "number" &&
+      !(legacy && typeof value === "string" && value.trim() !== "")
+    ) {
+      continue;
+    }
+    const count = asNumber(value);
+    if (count !== undefined) {
+      counters[target] = count;
+    }
+  }
+  return counters;
+}
+
+function normalizeRateLimits(raw: unknown): Record<string, unknown> {
+  const limits = asRecord(raw);
+  const normalized: Record<string, unknown> = rateCounters(
+    limits,
+    {
+      limit: "limit",
+      used: "used",
+      windowMinutes: "windowMinutes",
+    },
+    true,
+  );
+  for (const window of ["primary", "secondary"]) {
+    const counters = rateCounters(asRecord(limits[window]), {
+      usedPercent: "usedPercent",
+      windowDurationMins: "windowMinutes",
+      resetsAt: "resetsAt",
+    });
+    if (Object.keys(counters).length) {
+      normalized[window] = counters;
+    }
+  }
+  const credits = asRecord(limits.credits);
+  const flags: Record<string, boolean> = {};
+  for (const key of ["hasCredits", "unlimited"]) {
+    if (typeof credits[key] === "boolean") {
+      flags[key] = credits[key];
+    }
+  }
+  if (Object.keys(flags).length) {
+    normalized.credits = flags;
+  }
+  const reached = limits.rateLimitReachedType;
+  if (typeof reached === "string" && /^[A-Za-z0-9_.-]{1,64}$/.test(reached)) {
+    normalized.reachedType = reached;
+  }
+  return normalized;
+}
 
 // K8 §3.2: normalize Codex v2 TokenUsageBreakdown into the adapter's camelCase usage
 // counters. Cached input is reported separately; total stays as the provider gave it.
@@ -225,10 +321,14 @@ export class CodexTransport {
   }
 
   open(): Promise<void> {
-    if (this.ready) return this.ready;
+    if (this.ready) {
+      return this.ready;
+    }
     const ready = this.initialize().catch((error: unknown) => {
       // An older failed initialization must not close a replacement process.
-      if (this.ready === ready) this.close();
+      if (this.ready === ready) {
+        this.close();
+      }
       throw error;
     });
     this.ready = ready;
@@ -246,7 +346,9 @@ export class CodexTransport {
     this.process = child;
     this.stderr = captureStderr(child.stderr);
     const disconnected = () => {
-      if (this.process !== child) return;
+      if (this.process !== child) {
+        return;
+      }
       const diagnostic = this.stderr?.text() ?? "";
       this.close();
       this.onDisconnect(diagnostic || undefined);
@@ -298,12 +400,17 @@ export class CodexTransport {
     } catch {
       return;
     }
-    if (!parsed || typeof parsed !== "object") return;
+    if (!parsed || typeof parsed !== "object") {
+      return;
+    }
     const message = parsed as CodexMessage;
     if (typeof message.method === "string") {
       try {
-        if (Object.hasOwn(message, "id")) this.onRequest(message);
-        else this.onNotification(message);
+        if (Object.hasOwn(message, "id")) {
+          this.onRequest(message);
+        } else {
+          this.onNotification(message);
+        }
       } catch {
         /* consumer errors must not break the protocol reader */
       }
@@ -311,20 +418,17 @@ export class CodexTransport {
     }
     const id = message.id as number;
     const entry = this.pending.get(id);
-    if (!entry) return;
+    if (!entry) {
+      return;
+    }
     this.pending.delete(id);
     clearTimeout(entry.timer);
     if (message.error) {
       // Only retain the contract's sanitized classification, never the provider message.
-      const error = new Error("Codex request failed") as Error & {
-        failure?: ClassifiedAdapterFailure;
-      };
-      error.failure = classifyAdapterFailure({
-        ...message.error,
-        resetAt: asRecord(message.error.data).resetAt,
-      });
-      entry.reject(error);
-    } else entry.resolve(message.result);
+      entry.reject(new CodexRequestError(classifyCodexFailure(message.error)));
+    } else {
+      entry.resolve(message.result);
+    }
   }
 
   respond(id: number | string, result: unknown): void {
@@ -406,8 +510,11 @@ export class CodexAdapter {
   emit(kind: string, fields: Record<string, unknown>): void {
     const event = createAdapterEvent(kind, fields);
     const waiter = this.waiters.shift();
-    if (waiter) waiter({ value: event, done: false });
-    else this.queue.push(event);
+    if (waiter) {
+      waiter({ value: event, done: false });
+    } else {
+      this.queue.push(event);
+    }
   }
 
   async *events(): AsyncGenerator<AdapterEvent> {
@@ -416,11 +523,15 @@ export class CodexAdapter {
         yield this.queue.shift()!;
         continue;
       }
-      if (this.closed) return;
-      const next = await new Promise<IteratorResult<AdapterEvent>>((resolve) =>
-        this.waiters.push(resolve),
-      );
-      if (next.done) return;
+      if (this.closed) {
+        return;
+      }
+      const next = await new Promise<IteratorResult<AdapterEvent>>((resolve) => {
+        this.waiters.push(resolve);
+      });
+      if (next.done) {
+        return;
+      }
       yield next.value;
     }
   }
@@ -547,11 +658,17 @@ export class CodexAdapter {
   }): Promise<unknown> {
     const state = this.state(threadId),
       turn = this.turn(state, turnId);
-    if (turn.status !== "idle") return { status: turn.status };
+    if (turn.status !== "idle") {
+      return { status: turn.status };
+    }
     turn.status = "starting";
     try {
-      if (!state.providerThreadId) await this.ensureThread({ threadId, policy });
-      if (turn.status !== "starting") return { status: turn.status };
+      if (!state.providerThreadId) {
+        await this.ensureThread({ threadId, policy });
+      }
+      if (turn.status !== "starting") {
+        return { status: turn.status };
+      }
       const runtime = normalizeRuntimePolicy(policy);
       const result = (await this.call("turn/start", {
         ...params,
@@ -587,7 +704,9 @@ export class CodexAdapter {
       }
       return result;
     } catch (error) {
-      if (turn.status !== "interrupted") this.finish(state, turn, "failed", error);
+      if (turn.status !== "interrupted") {
+        this.finish(state, turn, "failed", error);
+      }
       throw error;
     }
   }
@@ -615,7 +734,9 @@ export class CodexAdapter {
   async interruptTurn({ threadId, turnId }: { threadId: string; turnId: string }): Promise<void> {
     const state = this.state(threadId),
       turn = this.turn(state, turnId);
-    if ((TERMINAL_STATUSES as readonly string[]).includes(turn.status)) return;
+    if ((TERMINAL_STATUSES as readonly string[]).includes(turn.status)) {
+      return;
+    }
     const providerTurnId = turn.providerTurnId;
     this.finish(state, turn, "interrupted");
     if (providerTurnId) {
@@ -628,7 +749,9 @@ export class CodexAdapter {
 
   clearApprovals(threadId: string, turnId: string): void {
     for (const [id, approval] of this.approvals) {
-      if (approval.threadId !== threadId || approval.turnId !== turnId) continue;
+      if (approval.threadId !== threadId || approval.turnId !== turnId) {
+        continue;
+      }
       this.approvals.delete(id);
       this.emit("runtime_request.updated", {
         threadId,
@@ -647,7 +770,9 @@ export class CodexAdapter {
     threadDisposition = "reusable",
     diagnostic?: string,
   ): void {
-    if ((TERMINAL_STATUSES as readonly string[]).includes(turn.status)) return;
+    if ((TERMINAL_STATUSES as readonly string[]).includes(turn.status)) {
+      return;
+    }
     turn.status = status;
     this.clearApprovals(state.threadId, turn.id);
     const fields: Record<string, unknown> = {
@@ -663,14 +788,8 @@ export class CodexAdapter {
       fields.diagnostic = diagnostic;
     }
     if (status === "failed") {
-      const record = asRecord(error);
       fields.failure =
-        record.failure ||
-        classifyAdapterFailure({
-          ...record,
-          message: record.message,
-          resetAt: record.resetAt ?? asRecord(record.data).resetAt,
-        });
+        error instanceof CodexRequestError ? error.failure : classifyCodexFailure(error);
       fields.retry = false;
     }
     this.emit("provider_turn.updated", { threadId: state.threadId, turnId: turn.id, status });
@@ -687,7 +806,9 @@ export class CodexAdapter {
     result?: unknown;
   }): Promise<void> {
     const approval = this.approvals.get(requestId);
-    if (!approval) throw new Error("Codex approval no longer pending");
+    if (!approval) {
+      throw new Error("Codex approval no longer pending");
+    }
     this.transport.respond(
       requestId,
       approvalResponse(approval.method, approval.params, decision, result),
@@ -719,7 +840,7 @@ export class CodexAdapter {
       children: [...state.children.values()],
       pendingApprovals: [...this.approvals.entries()]
         .filter(([, approval]) => approval.threadId === threadId)
-        .map(([id, approval]) => ({ id, ...approval })),
+        .map(([id, approval]) => Object.assign({ id }, approval)),
     };
   }
 
@@ -811,19 +932,19 @@ export class CodexAdapter {
     // Account-scoped notifications carry no thread id: surface the counter to every
     // known thread, but never forward the raw params (which may carry credentials).
     if (method === "account/rateLimits/updated") {
-      const limits = asRecord(params.rateLimits);
-      const rateLimits = {
-        limit: asNumber(limits.limit),
-        used: asNumber(limits.used),
-        windowMinutes: asNumber(limits.windowMinutes),
-      };
+      const rateLimits = normalizeRateLimits(params.rateLimits);
+      if (!Object.keys(rateLimits).length) {
+        return;
+      }
       for (const target of this.threads.values()) {
         this.emit("provider_thread.updated", { threadId: target.threadId, rateLimits });
       }
       return;
     }
     const state = this.providerState(params.threadId || asRecord(params.thread).id);
-    if (!state) return;
+    if (!state) {
+      return;
+    }
     const threadId = state.threadId,
       turn = this.currentTurn(state, params.turnId || asRecord(params.turn).id);
     const turnId = turn?.id;
@@ -847,6 +968,15 @@ export class CodexAdapter {
     } else if (method === "item/started" || method === "item/completed") {
       const item = asRecord(params.item),
         status = method === "item/started" ? "running" : "completed";
+      // Conversation items have their own message/reasoning stream; projecting
+      // their lifecycle as a node would create a spurious tool card.
+      if (
+        item.type === "userMessage" ||
+        item.type === "agentMessage" ||
+        item.type === "reasoning"
+      ) {
+        return;
+      }
       this.emit("turn_item.updated", { threadId, turnId, item, status });
       this.emit("node.updated", { threadId, turnId, item, status });
       if (item.type === "collabAgentToolCall") {
@@ -912,7 +1042,9 @@ export class CodexAdapter {
       this.emit("turn_item.updated", { threadId, turnId, item, status });
     } else if (method === "hook/started" || method === "hook/completed") {
       const run = asRecord(params.run);
-      if (!Object.keys(run).length) return;
+      if (!Object.keys(run).length) {
+        return;
+      }
       const item = {
         id: run.id,
         type: "hook",
@@ -944,7 +1076,10 @@ export class CodexAdapter {
         threadId,
         turnId,
         itemId: params.itemId,
-        delta: params.delta,
+        delta:
+          typeof params.delta === "string"
+            ? redactSensitiveText(params.delta, { mode: "tools" })
+            : undefined,
       });
     } else if (method === "thread/status/changed") {
       this.emit("provider_thread.updated", { threadId, status: params.status });
@@ -956,7 +1091,9 @@ export class CodexAdapter {
   close(): void {
     this.closed = true;
     this.transport.close();
-    for (const resolve of this.waiters.splice(0)) resolve({ done: true, value: undefined });
+    for (const resolve of this.waiters.splice(0)) {
+      resolve({ done: true, value: undefined });
+    }
   }
 }
 

@@ -234,6 +234,41 @@ describe("ApprovalController.resolveAlways", () => {
     expect(getFile().agents?.metre?.allowlist).toEqual([{ pattern: "git", argPattern: "^status$" }]);
   });
 
+  function concurrentInsert(pattern: string) {
+    const { gateway, getFile } = makeAllowlistGateway({ version: 1 });
+    const rule = { pattern, argPattern: "^status$" };
+    const set = vi.fn<ExecApprovalsGateway["set"]>((args) => gateway.set(args)).mockImplementationOnce(async (args) => {
+      await gateway.set({
+        file: { version: 1, agents: { metre: { allowlist: [rule] } } },
+        baseHash: args.baseHash,
+      });
+      return gateway.set(args); // Original write now has a stale hash.
+    });
+    return { gateway: { ...gateway, set }, getFile, rule };
+  }
+
+  it("keeps approval pending when a conflicting writer adds only an argument-limited rule", async () => {
+    const requestSpy = vi.fn(async () => ({}));
+    const { gateway } = concurrentInsert(" git ");
+    const controller = new ApprovalController(createPort(requestSpy), "agent:main:main", gateway);
+
+    const result = await controller.resolveAlways("req-1", "git", { decision: "approve" });
+
+    expect(result).toMatchObject({ ok: false, error: expect.stringContaining("限制了参数") });
+    expect(gateway.set).toHaveBeenCalledTimes(1);
+    expect(requestSpy).not.toHaveBeenCalled();
+  });
+
+  it("retries unrelated concurrent edits without dropping the other rule", async () => {
+    const requestSpy = vi.fn(async () => ({}));
+    const { gateway, getFile, rule } = concurrentInsert("other");
+    const controller = new ApprovalController(createPort(requestSpy), "agent:main:main", gateway);
+
+    expect(await controller.resolveAlways("req-1", "git", { decision: "approve" })).toEqual({ ok: true });
+    expect(getFile().agents?.metre?.allowlist).toEqual([rule, { pattern: "git" }]);
+    expect(requestSpy).toHaveBeenCalledTimes(1);
+  });
+
   it("recognizes an unrestricted rule even when a restricted rule appears first", async () => {
     const requestSpy = vi.fn(async () => ({}));
     const { gateway } = makeAllowlistGateway({

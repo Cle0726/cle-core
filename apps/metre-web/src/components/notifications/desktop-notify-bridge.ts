@@ -1,3 +1,5 @@
+import type { NotificationKind } from "./notification-store.js";
+
 // Pure DI bridge to the browser desktop Notification API (same DI rule as
 // transport/gateway-client.ts: this module never touches `window.` or the
 // global `Notification` directly). Falls back to an in-page toast callback
@@ -53,5 +55,31 @@ export async function requestDesktopNotifyPermission(
     return await notificationCtor.requestPermission();
   } catch {
     return "denied";
+  }
+}
+
+const BACKGROUND_TITLES: Record<NotificationKind, string> = {
+  task_complete: "任务已完成",
+  approval_prompt: "有新的待审批请求",
+  disconnect_anomaly: "连接已断开",
+};
+
+// OS history can outlive the unlocked page. Never accept a thread ID, title
+// or summary here. The in-page center already holds the event on every path.
+export function notifyBackground(
+  kind: NotificationKind,
+  hidden: boolean,
+  getCtor: () => NotificationCtorLike | null | undefined,
+): void {
+  if (!hidden) {
+    return;
+  }
+  try {
+    notifyDesktopOrToast(
+      { notificationCtor: getCtor() ?? null, onToast: () => {} },
+      { title: BACKGROUND_TITLES[kind], body: "打开 Metre 查看" },
+    );
+  } catch {
+    // Browser policy can block access to the API or its permission getter.
   }
 }

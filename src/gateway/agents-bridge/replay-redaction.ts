@@ -18,9 +18,9 @@
  */
 
 export const CREDENTIAL_TOKEN_KEY =
-  /(?:^|_|-)(?:access|refresh|id|api|auth|bearer|session|private|secret)?_?tokens?(?:_?value)?$|(?:^|_)token(?:_value)?$/i;
+  /(?:^|_|-)(?:access|refresh|id|api|auth|bearer|session|private|secret)?[_-]?tokens?(?:[_-]?value)?$|(?:^|_)token(?:_value)?$/i;
 export const SENSITIVE_KEY =
-  /secret|password|passwd|credential|api[_-]?key|authorization|cookie|bearer/i;
+  /secret|password|passwd|credential|(?:api|private)[_-]?key|authorization|cookie|bearer/i;
 
 /** Token-usage counters are not credentials, even though their names contain "token". */
 export const NON_CREDENTIAL_TOKEN_KEYS = new Set([
@@ -51,13 +51,19 @@ export function isSensitiveField(key: string): boolean {
   if (NON_CREDENTIAL_TOKEN_KEYS.has(key)) {
     return false;
   }
-  return SENSITIVE_KEY.test(key) || CREDENTIAL_TOKEN_KEY.test(key);
+  return (
+    SENSITIVE_KEY.test(key) ||
+    CREDENTIAL_TOKEN_KEY.test(key) ||
+    /(?:^|[_-])oauth2?[_-]?tokens?(?:[_-]?value)?$/i.test(key)
+  );
 }
 
 const CREDENTIAL_VALUE_PATTERNS = [
   /sk-[a-z0-9_-]{16,}/i,
   /gh[pousr]_[a-z0-9]{20,}/i,
   /xox[baprs]-[a-z0-9-]{10,}/i,
+  /\bAIza[0-9A-Za-z_-]{20,}/,
+  /\bauthorization\s*[:=]\s*bearer[ \t]+[^\s"'<>;,]+/i,
   /-----BEGIN [A-Z ]*PRIVATE KEY-----/,
   /eyJ[a-z0-9_-]{10,}\.[a-z0-9_-]{10,}\.[a-z0-9_-]{10,}/i,
 ];
@@ -70,21 +76,25 @@ const CREDENTIAL_VALUE_PATTERNS = [
  * ordinary identifiers, never match.
  */
 const PERSONAL_PATH_PATTERNS = [
-  // macOS /Users/<name>... and Linux /home/<name>..., optionally file:// or file:///
-  /(?:^|[\s"'`(=:,;[\]{}])(?:file:\/\/\/?)?\/+(?:Users|home)\/+[A-Za-z0-9._-]+(?:\/|$|[\s"'`),;\]}])/i,
+  // macOS /Users/<name>... and Linux /home/<name>..., optionally file://, file:///, or file://localhost/
+  /(?:^|[\s"'`(=:,;[\]{}])(?:file:\/\/(?:localhost)?\/?)?\/+(?:Users|home)\/+[\p{L}\p{M}\p{N}._-]+(?:\/|$|[\s"'`),;\]}])/iu,
+  // MSYS/WSL profile paths and file URIs with encoded user names.
+  /(?:^|[\s"'`(=:,;[\]{}])\/(?:mnt\/)?[a-z]\/Users\/[^/\s"'`),;\]}]+/iu,
+  /(?:^|[\s"'`(=:,;[\]{}])file:\/\/(?:localhost)?\/+(?:Users|home)\/(?:[\p{L}\p{M}\p{N}._-]|%[0-9a-f]{2})+(?:\/|$|[\s"'`),;\]}])/iu,
   // Windows drive paths with optional intermediate subpaths and single or JSON-escaped separators
   // e.g. C:\Users\alice, C:/Users/alice, F:\profiles\Users\alice\work, C:\\Users\\alice\\file
-  /(?:^|[\s"'`(=:,;[\]{}])(?:file:\/\/\/?)?[A-Za-z]:[\\/]+(?:[^\\/\r\n"'<>|]+[\\/]+)*?Users[\\/]+[^\\/\s"'`),;\]}]+/i,
+  /(?:^|[\s"'`(=:,;[\]{}])(?:file:\/\/(?:localhost)?\/?)?[A-Za-z]:[\\/]+(?:[^\\/\r\n"'<>|]+[\\/]+)*?Users[\\/]+[^\\/\s"'`),;\]}]+/i,
   // bare \Users\name or \\Users\\name without a drive letter
   /(?:^|[\s"'`(=:,;[\]{}])\\+Users\\+[^\\/\s"'`),;\]}]+/i,
   // tilde home paths like ~/.ssh/id_rsa (not CSS "a ~ b" or "~10ms")
-  /(?:^|[\s"'`(=:,;[\]{}])~\/[A-Za-z0-9._-]+/,
+  /(?:^|[\s"'`(=:,;[\]{}])~[\\/][\p{L}\p{M}\p{N}._-]+/u,
   // /root/... home directory
   /(?:^|[\s"'`(=:,;[\]{}])\/root(?:\/|$|[\s"'`),;\]}])/i,
 ];
 
 function isPersonalPathLike(value: string): boolean {
-  return PERSONAL_PATH_PATTERNS.some((pattern) => pattern.test(value));
+  const withDecodedSlashes = value.replace(/\\\//g, "/");
+  return PERSONAL_PATH_PATTERNS.some((pattern) => pattern.test(withDecodedSlashes));
 }
 
 /** Recursively walk JSON-shaped values and report credential-like fields/values. */
@@ -95,6 +105,23 @@ export function inspectRecord(
   line = 0,
 ): RedactionFinding[] {
   if (typeof value === "string") {
+    // Tool output may itself be serialized JSON, including a quoted path.
+    // Inspect decoded fields and separators, but replay the original record unchanged.
+    if (/^\s*["{[]/.test(value)) {
+      let decoded: unknown;
+      try {
+        decoded = JSON.parse(value);
+      } catch {
+        // Ordinary log text can also start with a brace; scan it below.
+      }
+      if (decoded !== undefined) {
+        const priorFindings = findings.length;
+        inspectRecord(decoded, path, findings, line);
+        if (findings.length !== priorFindings) {
+          return findings;
+        }
+      }
+    }
     if (CREDENTIAL_VALUE_PATTERNS.some((pattern) => pattern.test(value))) {
       findings.push({ line, path, reason: "credential-like-value" });
     }

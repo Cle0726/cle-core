@@ -138,3 +138,13 @@ describe("structured credentials in session JSON", () => {
     });
   });
 });
+
+it("keeps credential context across multi-value headers without changing ordinary arrays", () => {
+  const values = ["Basic example", "Bearer demo", "", null];
+  const headers = { Authorization: values, Accept: ["text/plain"], tokenUsage: { input: 2 } };
+  expect(deepRedactValue({ headers })).toEqual({
+    headers: { ...headers, Authorization: ["***", "***", "", null] },
+  });
+  expect(values[0]).toBe("Basic example");
+  expect(deepRedactValue(headers, new Set(["Authorization"]))).toEqual(headers);
+});
