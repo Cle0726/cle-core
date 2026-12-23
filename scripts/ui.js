@@ -91,7 +91,7 @@ export function resolvePnpmSpawnCall(pnpmArgs, envOverride, params = {}) {
   };
 }
 
-function runSpawnCall(spawnCall, label) {
+function runSpawnCall(spawnCall, label, onSuccess) {
   const { command, args: spawnArgs, options } = spawnCall;
   let child;
   try {
@@ -174,6 +174,8 @@ function runSpawnCall(spawnCall, label) {
     }
     if (code !== 0) {
       process.exit(code ?? 1);
+    } else {
+      onSuccess?.();
     }
   });
 }
@@ -238,12 +240,16 @@ function signalProcessTree(child, signal, pids) {
   }
 }
 
-function run(cmd, args) {
-  runSpawnCall(resolveSpawnCall(cmd, args), cmd);
+function run(cmd, args, onSuccess) {
+  runSpawnCall(resolveSpawnCall(cmd, args), cmd, onSuccess);
 }
 
-function runPnpm(args, envOverride) {
-  runSpawnCall(resolvePnpmSpawnCall(args, envOverride), "pnpm");
+function runPnpm(args, envOverride, onSuccess) {
+  runSpawnCall(resolvePnpmSpawnCall(args, envOverride), "pnpm", onSuccess);
+}
+
+function buildMarkdownPreview() {
+  run(process.execPath, [path.join(here, "build-markdown-preview-iife.mjs")]);
 }
 
 function runSpawnCallSync(spawnCall, label) {
@@ -314,8 +320,18 @@ export function main(argv = process.argv.slice(2)) {
     process.exit(2);
   }
 
+  // Vite exits successfully for help/version without building any files.
+  const afterBuild =
+    action === "build" && !rest.some((arg) => ["--help", "-h", "--version", "-v"].includes(arg))
+      ? buildMarkdownPreview
+      : undefined;
+
   if (process.env.OPENCLAW_BUILD_ALL_NO_PNPM === "1" && action === "build") {
-    run(process.execPath, [path.join(repoRoot, "node_modules/vite/bin/vite.js"), "build", ...rest]);
+    run(
+      process.execPath,
+      [path.join(repoRoot, "node_modules/vite/bin/vite.js"), "build", ...rest],
+      afterBuild,
+    );
     return;
   }
 
@@ -330,7 +346,7 @@ export function main(argv = process.argv.slice(2)) {
     runPnpmSync(installArgs, installEnv);
   }
 
-  runPnpm(["run", script, ...rest]);
+  runPnpm(["run", script, ...rest], undefined, afterBuild);
 }
 
 function resolveDirectExecutionPath(entry, realpath = fs.realpathSync.native) {
