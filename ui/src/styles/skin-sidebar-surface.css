@@ -156,7 +156,7 @@ html:not([data-laolao-plain-composer]):not([data-r2-off])
   .sidebar
   :is(.sidebar-recent-session, .nav-item, .laolao-classic-more) {
   border: 0 !important;
-  border-radius: 10px !important;
+  border-radius: var(--pinkie-managed-session-row-radius, 10px) !important;
   background: transparent !important;
   box-shadow: none !important;
   backdrop-filter: none !important;
@@ -330,7 +330,7 @@ html:not([data-laolao-plain-composer]):not([data-r2-off]) .sidebar .laolao-group
 
 /* 会话行 */
 html:not([data-laolao-plain-composer]):not([data-r2-off]) .sidebar .sidebar-recent-session {
-  margin: 1px 0 !important;
+  margin: var(--pinkie-managed-session-row-margin, 1px 0) !important;
   z-index: 1;
 }
 html:not([data-laolao-plain-composer]):not([data-r2-off]) .sidebar .sidebar-recent-session__name {
