@@ -58,4 +58,23 @@ class PinkieCardsTest {
       cards.refuse(cards.waiting.value.first(), "太生硬")
       assertEquals("""{"id":"a","decision":"reject","note":"太生硬"}""", asked.last())
     }
+
+  @Test
+  fun aQuestionIsAnsweredWithPicksOrOwnWords() =
+    runTest {
+      val asked = mutableListOf<String>()
+      val question = """{"cards":[{"id":"q","kind":"ask","title":"方案","body":"先做哪个？","options":[{"label":"海报","description":"快"},{"label":"视频"}],"multiSelect":true,"state":"waiting"}]}"""
+      val cards =
+        PinkieCards { method, params, _ ->
+          asked += params
+          if (method == "pinkie.cards.list") question else "{}"
+        }
+      cards.refresh()
+      val card = cards.waiting.value.single()
+      assertTrue(card.isQuestion && card.multiSelect)
+      assertEquals(listOf("海报", "视频"), card.options.map { it.label })
+      cards.answer(card, listOf("视频"), "一分钟以内")
+      assertEquals("""{"id":"q","decision":"answer","note":"一分钟以内","picks":["视频"]}""", asked.last())
+      assertTrue(cards.waiting.value.isEmpty())
+    }
 }

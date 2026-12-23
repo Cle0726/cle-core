@@ -76,11 +76,18 @@ class PinkieReminders(
     combine(cards.waiting, runtime.isForeground) { waiting, foreground -> if (foreground) emptyList() else waiting }
       .collect { waiting ->
         val now = waiting.map { it.id }.toSet()
-        waiting.filter { it.id !in shown }.forEach { show(CARD_TAG, it.id.hashCode(), if (it.isNotice) "碧琪告诉你" else "碧琪在等你确认", it.title) }
+        waiting.filter { it.id !in shown }.forEach { show(CARD_TAG, it.id.hashCode(), it.reminderTitle(), it.title.ifBlank { it.body }) }
         (shown - now).forEach { manager.cancel(CARD_TAG, it.hashCode()) }
         shown = now
       }
   }
+
+  private fun PinkieCard.reminderTitle() =
+    when {
+      isNotice -> "碧琪告诉你"
+      isQuestion -> "碧琪想问你"
+      else -> "碧琪在等你确认"
+    }
 
   private suspend fun watchApprovals() {
     var shown = emptySet<String>()
