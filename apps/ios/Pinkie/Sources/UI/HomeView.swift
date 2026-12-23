@@ -154,10 +154,19 @@ private struct MenuSheet: View {
         PaneSheet(title: self.model.session?.username ?? "") {
             if let points { Text("剩余 \(points) 积分").foregroundStyle(Glass.inkSoft).padding(.horizontal, 4) }
             VStack(spacing: 6) {
+                if let full = self.model.cards.fullTrust {
+                    Toggle("完全授权", isOn: Binding(get: { full }, set: { on in self.doing.run { try await self.model.cards.setFullTrust(on) } }))
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 11)
+                        .cell()
+                        .disabled(self.doing.busy)
+                }
                 Row(title: "我的电脑", action: self.onComputers)
                 Row(title: "退出登录") { self.doing.run { await self.model.signOut() } }
             }
+            Problem(text: self.doing.problem)
         }
+        .task { try? await self.model.cards.refreshTrust() }
         .task { self.points = await self.model.points() }
     }
 }

@@ -127,6 +127,17 @@ struct CardTests {
         #expect(cards.commands.isEmpty)
     }
 
+    @Test func fullTrustIsReadAndChangedOnTheComputer() async throws {
+        let pc = FakeComputer()
+        let cards = PinkieCards(request: pc.request)
+        pc.answers = ["pinkie.trust.status": #"{"full":false}"#, "pinkie.trust.set": #"{"full":true}"#]
+        try await cards.refreshTrust()
+        #expect(cards.fullTrust == false)
+        try await cards.setFullTrust(true)
+        #expect(cards.fullTrust == true)
+        #expect(pc.asked.last == #"pinkie.trust.set {"full":true}"#)
+    }
+
     @Test func aFailedAnswerKeepsTheCardAndUnchangedTextIsNotSentBack() async throws {
         let (cards, pc) = try await self.ready()
         let mail = cards.waiting[0]
