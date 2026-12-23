@@ -28,7 +28,13 @@ function collectRules(source: string, media: string | null = null, out: CssRule[
       index += 1;
       continue;
     }
-    const prelude = source.slice(segmentStart, index).trim();
+    const prelude = source
+      .slice(segmentStart, index)
+      .trim()
+      .replace(/\s+/g, " ")
+      .replace(/,\s*/g, ",")
+      .replace(/\(\s+/g, "(")
+      .replace(/\s+\)/g, ")");
     let depth = 1;
     let end = index + 1;
     while (end < source.length && depth > 0) {
@@ -191,6 +197,7 @@ describe("settings-user.css (K6-17b, migrated from laolao-settings-user.css)", (
 
   const hiddenTargets = [
     "#laolao-user-settings",
+    "#pinkie-native-user-settings",
     ".pinkie-user-settings__wechat-account",
     ".pinkie-user-settings__model-menu",
     ".pinkie-user-settings__model-choice",
@@ -237,13 +244,13 @@ describe("settings-user.css (K6-17b, migrated from laolao-settings-user.css)", (
     const reduced = selectors.filter(
       (rule) =>
         rule.media?.includes("prefers-reduced-motion: reduce") &&
-        /transition-duration\s*:\s*\.01ms/.test(rule.body) &&
+        /transition-duration\s*:\s*0?\.01ms/.test(rule.body) &&
         /scroll-behavior\s*:\s*auto/.test(rule.body),
     );
     expect(reduced.map((rule) => rule.selector)).toEqual([
-      "#laolao-user-settings#laolao-user-settings *",
-      "#laolao-user-settings#laolao-user-settings *::before",
-      "#laolao-user-settings#laolao-user-settings *::after",
+      ":is(#laolao-user-settings,#pinkie-native-user-settings):is(#laolao-user-settings,#pinkie-native-user-settings) *",
+      ":is(#laolao-user-settings,#pinkie-native-user-settings):is(#laolao-user-settings,#pinkie-native-user-settings) *::before",
+      ":is(#laolao-user-settings,#pinkie-native-user-settings):is(#laolao-user-settings,#pinkie-native-user-settings) *::after",
     ]);
     const weakest = reduced
       .map((rule) => specificity(rule.selector))
