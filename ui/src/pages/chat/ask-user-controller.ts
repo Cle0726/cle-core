@@ -27,6 +27,7 @@ import {
 
 export type AskUserCardView = {
   record: AskUserRecord;
+  sessionKey: string;
   fromHistory: boolean;
   metre: boolean;
 };
@@ -117,7 +118,12 @@ export function createAskUserController(
       return;
     }
     snapshot = {
-      card: { record: { ...record }, fromHistory: settings.fromHistory === true, metre: isMetre() },
+      card: {
+        record: { ...record },
+        sessionKey: getSessionKey(),
+        fromHistory: settings.fromHistory === true,
+        metre: isMetre(),
+      },
       exit: null,
     };
     emit();

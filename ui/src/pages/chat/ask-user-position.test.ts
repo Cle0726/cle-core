@@ -77,6 +77,7 @@ describe("laolao-ask-card placement", () => {
       question: "用哪个配色？",
       options: [{ label: "暖粉" }, { label: "冷蓝" }],
     },
+    sessionKey: "agent:main:main",
     fromHistory: true,
     metre: false,
   };

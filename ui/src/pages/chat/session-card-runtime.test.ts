@@ -206,6 +206,57 @@ it("keeps multiple unanchored panels stationary across repeated paints", async (
   expect(insert).not.toHaveBeenCalled();
   expect(append).not.toHaveBeenCalled();
 });
+it("starts native cards without a Product script or handshake and does not start twice", async () => {
+  stop();
+  rpc.mockClear();
+  const dispose = offerSessionCards();
+  await advance(250);
+  expect(get('[data-session-card="p"]')).toBeTruthy();
+  const hit = get('[data-session-card="p"]');
+  offerSessionCards();
+  expect(Reflect.get(window, "__pinkieStartSessionCards")()).toBe(true);
+  await advance(250);
+  expect(get('[data-session-card="p"]')).toBe(hit);
+  expect(document.querySelectorAll('[data-session-card="p"]')).toHaveLength(1);
+  dispose?.();
+});
+
+it("defers to older packaged scripts and lets a handshake-aware script start exactly once", async () => {
+  stop();
+  rpc.mockClear();
+  const script = document.createElement("script");
+  script.src = "/laolao-session-cards.js";
+  document.body.append(script);
+  const dispose = offerSessionCards();
+  await advance(250);
+  expect(rpc).not.toHaveBeenCalled();
+  expect(get('[data-session-card="p"]')).toBeNull();
+  const start = Reflect.get(window, "__pinkieStartSessionCards");
+  expect(start()).toBe(true);
+  expect(start()).toBe(true);
+  await advance(250);
+  expect(document.querySelectorAll('[data-session-card="p"]')).toHaveLength(1);
+  expect(rpc.mock.calls.filter(([method]) => method === "pinkie.session.cards")).toHaveLength(1);
+  dispose?.();
+});
+
+it("does not suppress native startup for an inert parked legacy marker", async () => {
+  stop();
+  rpc.mockClear();
+  const parked = document.createElement("script");
+  parked.type = "application/x-pinkie-legacy";
+  parked.src = "/laolao-session-cards.js";
+  document.body.append(parked);
+  const dispose = offerSessionCards();
+  await advance(250);
+  expect(get('[data-session-card="p"]')).toBeTruthy();
+  expect(Reflect.get(window, "__pinkieStartSessionCards")()).toBe(true);
+  await advance(250);
+  expect(document.querySelectorAll('[data-session-card="p"]')).toHaveLength(1);
+  expect(rpc.mock.calls.filter(([method]) => method === "pinkie.session.cards")).toHaveLength(1);
+  dispose?.();
+});
+
 it("leaves an existing owner alone", () => {
   const owner = vi.fn();
   vi.stubGlobal("__pinkieStartSessionCards", owner);

@@ -365,9 +365,7 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
       return;
     }
     try {
-      const r = asRecord(
-        await request("pinkie.whiteboard.get", { key: k, since: full ? 0 : rev }),
-      );
+      const r = asRecord(await request("pinkie.whiteboard.get", { key: k, since: full ? 0 : rev }));
       if (k !== key) {
         return;
       }
@@ -755,6 +753,11 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
     "keydown",
     (ev) => {
       ev.stopPropagation();
+      // IME candidates own Enter/Escape until composition has ended.
+      // oxlint-disable-next-line unicorn/prefer-keyboard-event-key
+      if (ev.isComposing || ev.keyCode === 229) {
+        return;
+      }
       const isBox = items.get(refs.editor.dataset.id ?? "")?.kind === "box";
       if (ev.key === "Escape" || (ev.key === "Enter" && (ev.metaKey || ev.ctrlKey || isBox))) {
         ev.preventDefault();

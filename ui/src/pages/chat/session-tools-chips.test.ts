@@ -137,6 +137,69 @@ describe("C3 composer chips", () => {
     expect(lens?.querySelector("span")?.textContent).toBe("想法取向");
   });
 
+  it.each(["project", "thinking"])(
+    "navigates the %s choice menu and restores focus only in its own session",
+    async (mode) => {
+      const { controls } = composer(`agent:${mode}:x`);
+      const chips = createComposerChips(createSessionToolsKit(host));
+      dispose = chips.bind();
+      await chips.paintChips();
+      const trigger = controls.querySelector<HTMLButtonElement>(".pinkie-chip--mode")!;
+      trigger.click();
+      const menu = document.querySelector<HTMLElement>(".pinkie-style-menu")!;
+      const rows = [...menu.querySelectorAll<HTMLButtonElement>("button")];
+      for (const row of rows) {
+        vi.spyOn(row, "getBoundingClientRect").mockReturnValue({
+          width: 100,
+          height: 20,
+        } as DOMRect);
+      }
+      const press = (key: string, extra: KeyboardEventInit = {}) => {
+        const event = new KeyboardEvent("keydown", {
+          key,
+          bubbles: true,
+          cancelable: true,
+          ...extra,
+        });
+        document.activeElement!.dispatchEvent(event);
+        return event;
+      };
+      expect(document.activeElement).toBe(menu.querySelector('[aria-checked="true"]'));
+      expect(press("Home").defaultPrevented).toBe(true);
+      expect(document.activeElement).toBe(rows[0]);
+      rows[1].disabled = true;
+      expect(press("ArrowDown").defaultPrevented).toBe(true);
+      expect(document.activeElement).toBe(rows[2]);
+      expect(press("End").defaultPrevented).toBe(true);
+      expect(document.activeElement).toBe(rows.at(-1));
+      press("ArrowDown");
+      expect(document.activeElement).toBe(rows[0]);
+      press("ArrowUp");
+      expect(document.activeElement).toBe(rows.at(-1));
+      for (const extra of [
+        { isComposing: true },
+        { ctrlKey: true },
+        { metaKey: true },
+        { altKey: true },
+        { keyCode: 229 },
+      ]) {
+        expect(press("ArrowDown", extra).defaultPrevented).toBe(false);
+        expect(document.activeElement).toBe(rows.at(-1));
+        expect(press("Escape", extra).defaultPrevented).toBe(false);
+        expect(menu.isConnected).toBe(true);
+      }
+      expect(press("Escape").defaultPrevented).toBe(true);
+      expect(menu.isConnected).toBe(false);
+      expect(document.activeElement).toBe(trigger);
+      trigger.click();
+      window.history.replaceState(null, "", `/chat?session=agent:${mode}:different`);
+      const staleMenu = document.querySelector(".pinkie-style-menu")!;
+      expect(press("Escape").defaultPrevented).toBe(false);
+      expect(staleMenu.isConnected).toBe(false);
+      expect(document.activeElement).not.toBe(trigger);
+    },
+  );
+
   it("shows Baton｜Virtuoso in Metre and holds a send while it saves", async () => {
     document.documentElement.setAttribute("data-laolao-mode", "metre");
     prefs = { ok: true, style: "default", dispatch: "dispatch" };

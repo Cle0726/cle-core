@@ -1,4 +1,5 @@
 /* CLE Kk：只保留上游真正负责状态的“更多”按钮。 */
+import { poll as nativePoll } from "../dom-watch/dom-watch.ts";
 
 export interface SideLayoutObserver {
   watch(target: Node, options: { childList: boolean }): void;
@@ -10,6 +11,7 @@ export interface SideLayoutWindow {
   Pinkie?: {
     domWatch?: {
       createObserver(callback: () => void): SideLayoutObserver;
+      poll?(callback: () => void, ms: number): { stop(): void };
     };
   };
   requestAnimationFrame(callback: () => void): number;
@@ -50,7 +52,7 @@ export function startSideLayoutWatcher(host: SideLayoutWindow): SideLayoutHandle
   let disposed = false;
 
   const scheduleSync = (): void => {
-    if (frame) {
+    if (disposed || frame) {
       return;
     }
     frame = host.requestAnimationFrame(() => {
@@ -60,6 +62,26 @@ export function startSideLayoutWatcher(host: SideLayoutWindow): SideLayoutHandle
   };
 
   const observer = host.Pinkie?.domWatch?.createObserver(scheduleSync);
+  let observedNav: Element | null = null;
+  // The sidebar is mounted asynchronously and can be replaced during a mode change.
+  // The existing domWatch scheduler repairs both a missing initial nav and stale observation.
+  const refresh = () => {
+    if (disposed) {
+      return;
+    }
+    syncMoreButton(doc);
+    const nav = doc.querySelector("aside.sidebar .sidebar-nav");
+    if (observer && nav !== observedNav) {
+      if (observedNav) {
+        observer.disconnect();
+      }
+      observedNav = nav;
+      if (nav) {
+        observer.watch(nav, { childList: true });
+      }
+    }
+  };
+  const poller = host.Pinkie?.domWatch?.poll?.(refresh, 1000) ?? nativePoll(refresh, 1000);
 
   const dispose = (): void => {
     if (disposed) {
@@ -67,6 +89,7 @@ export function startSideLayoutWatcher(host: SideLayoutWindow): SideLayoutHandle
     }
     disposed = true;
     host.removeEventListener?.("pagehide", onPageHide);
+    poller.stop();
     if (observer) {
       observer.disconnect();
     }
@@ -84,11 +107,7 @@ export function startSideLayoutWatcher(host: SideLayoutWindow): SideLayoutHandle
     dispose();
   };
 
-  syncMoreButton(doc);
-  const nav = doc.querySelector("aside.sidebar .sidebar-nav");
-  if (nav && observer) {
-    observer.watch(nav, { childList: true });
-  }
+  refresh();
 
   host.addEventListener("pagehide", onPageHide);
 

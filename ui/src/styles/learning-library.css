@@ -578,6 +578,9 @@ html[data-laolao-mode="learning"]:not(#p1):not(#p2) .pinkie-library-layout .chat
   border-radius: 3px;
   padding: 1px 0;
 }
+.pinkie-reader__content:has(> .pinkie-reader__pdf) {
+  max-width: none;
+}
 .pinkie-reader__pdf {
   position: relative;
   margin: auto;
