@@ -5,7 +5,7 @@
  * behind an optional, per-call `env` so callers can test timer- and
  * mutation-driven code without depending on ambient browser globals. Mirrors
  * the legacy global namespace: `createObserver`, `observe`,
- * `watchTree`, `watch`, `every`, `poll`, `stats`.
+ * `watchTree`, `watch`, `every`, `poll`, `placeInRail`, `stats`.
  */
 
 export interface DomWatchEnv {
@@ -232,6 +232,26 @@ export function poll(
   env?: DomWatchEnv,
 ): TimerHandle {
   return every(ms, handler, options, env);
+}
+
+// Keep the right-rail entries in the same fixed order as the legacy head
+// script, independent of which feature mounts first. Match its treatment of
+// unknown IDs (index -1) and return the element from native insertBefore().
+const RAIL_ENTRY_ORDER = [
+  "pinkie-night-rail-entry",
+  "pinkie-laser-rail-entry",
+  "laolao-browser-workspace-entry",
+  "pinkie-party-entry",
+  "pinkie-roundtable-entry",
+  "pinkie-power-entry",
+];
+
+export function placeInRail<T extends Element>(rail: Element, element: T): T {
+  const index = RAIL_ENTRY_ORDER.indexOf(element.id);
+  const next = Array.from(rail.children).find(
+    (child) => RAIL_ENTRY_ORDER.indexOf(child.id) > index,
+  );
+  return rail.insertBefore(element, next ?? null);
 }
 
 export function stats(): DomWatchStats {

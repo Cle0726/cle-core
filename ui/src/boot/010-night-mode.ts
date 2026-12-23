@@ -1,4 +1,5 @@
-// Boot step 010: K6-17: keep html[data-pinkie-night] in step with the native theme before first paint.
+// Boot step 010: K6-17: synchronize html[data-pinkie-night] at module boot.
+// Parser-time first paint is owned by index.html's inline head initializer.
 // Inert when a legacy injection already installed window.__pinkieNight.
 import { installNightMode } from "../lib/night-mode-boot.ts";
 

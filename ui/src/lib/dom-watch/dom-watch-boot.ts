@@ -4,7 +4,7 @@
  *
  * Publishes the typed module as `window.Pinkie.domWatch`
  * (`createObserver` / `observe` / `watchTree` / `watch` / `every` / `poll` /
- * `stats`), the single sanctioned subtree-observer entry point that the not-yet
+ * `placeInRail` / `stats`), the single sanctioned subtree-observer entry point that the not-yet
  * migrated injections (artifacts, ask-user, composer-*, classic-shell, …) and
  * the native modules migrated later read. No eager root observer is created.
  * The wrappers drop the module's trailing test-only `env` argument so callers
@@ -16,6 +16,7 @@ import {
   every,
   observe,
   poll,
+  placeInRail,
   stats,
   watch,
   watchTree,
@@ -47,6 +48,7 @@ export type DomWatchApi = {
   ) => WatchHandle;
   every: (ms: number, handler: () => void, options?: EveryOptions) => TimerHandle;
   poll: (handler: () => void, ms: number, options?: EveryOptions) => TimerHandle;
+  placeInRail: <T extends Element>(rail: Element, element: T) => T;
   stats: () => DomWatchStats;
 };
 
@@ -58,6 +60,7 @@ export const DOM_WATCH_API: DomWatchApi = Object.freeze({
   watch: (selector, handler, options) => watch(selector, handler, options),
   every: (ms, handler, options) => every(ms, handler, options),
   poll: (handler, ms, options) => poll(handler, ms, options),
+  placeInRail,
   stats: () => stats(),
 });
 
