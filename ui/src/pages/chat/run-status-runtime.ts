@@ -13,6 +13,7 @@ import {
   type RunStatusView,
 } from "./run-status-describe.ts";
 import { createRunStatusEventHandler, normalizeRunStatusSessionKey } from "./run-status-events.ts";
+import { registerLegacyRunStatus } from "./run-status-legacy.ts";
 import { createRunStatusSource } from "./run-status-source.ts";
 
 type Request = (
@@ -38,6 +39,7 @@ type Options = {
   sessionStorage?: Storage | null;
   emit?: (name: string, detail: unknown) => void;
   metre?: () => boolean;
+  isActive?: () => boolean;
 };
 
 const SESSION = /^agent:(?:main|project|thinking|learning|unrestricted|metre):/;
@@ -90,7 +92,7 @@ export function createRunStatusRuntime(options: Options) {
     }
     return value;
   };
-  const currentStatus = (value: Entry, now: number) => {
+  const freshGatewayStatus = (value: Entry, now: number) => {
     if (now - value.statusAt >= 15_000) {
       return null;
     }
@@ -101,6 +103,10 @@ export function createRunStatusRuntime(options: Options) {
       }
       value.overruled = null;
     }
+    return status;
+  };
+  const currentStatus = (value: Entry, now: number) => {
+    const status = freshGatewayStatus(value, now);
     return value.skipped && status
       ? { ...status, review: { phase: "idle" }, missing: [], continuations: { tier: 0 } }
       : status;
@@ -311,6 +317,38 @@ export function createRunStatusRuntime(options: Options) {
     }
     options.onChange();
   }
+  const unregisterLegacy = options.isActive
+    ? registerLegacyRunStatus({
+        isActive: options.isActive,
+        snapshot: () => {
+          const value = entry();
+          return {
+            key,
+            live: {
+              active: false,
+              state: "",
+              startedAt: 0,
+              runId: "",
+              ask: null,
+              bg: null,
+              lastEventAt: 0,
+              ...value.live,
+              toolError: value.toolError,
+            },
+            // Keep the fresh gateway result separate from live event activity:
+            // the retained Metre backstage reader combines the two itself.
+            status: freshGatewayStatus(value, Date.now()),
+            conn: { online, attempt },
+            phase: { key, kind: value.phase, since: value.phaseSince },
+            durations,
+            ended: value.ended,
+          };
+        },
+        // Several legacy surfaces may ask for the same read at once.
+        // Join a pending read rather than adding a second gateway refresh.
+        refresh: () => inflight ?? refresh(),
+      })
+    : () => {};
   return {
     async selectSession(sessionKey: string) {
       const next = normalizeRunStatusSessionKey(sessionKey);
@@ -461,6 +499,7 @@ export function createRunStatusRuntime(options: Options) {
       }
     },
     dispose() {
+      unregisterLegacy();
       generation += 1;
       source.invalidate();
     },

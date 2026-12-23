@@ -377,3 +377,174 @@ describe("run status runtime", () => {
     expect(runtime.backstage().conn).toEqual({ online: false, attempt: 1 });
   });
 });
+
+type LegacyRunStatusTestState = {
+  key: string;
+  live: { active: boolean };
+  status: { active?: boolean; runId?: string; review?: { phase: string } } | null;
+  conn: { online: boolean; attempt: number };
+};
+type LegacyRunStatusTestApi = {
+  readonly state: LegacyRunStatusTestState | null;
+  refresh: () => Promise<void>;
+};
+const RUN_STATUS_KEY = "__pinkieRunStatus";
+const runStatusWindow = window as Window & { [RUN_STATUS_KEY]?: LegacyRunStatusTestApi };
+
+describe("legacy run-status read-only bridge", () => {
+  it("publishes the current connection, raw status and live snapshot without leaking mutable state", async () => {
+    const request = vi.fn(async (method: string) =>
+      method === "pinkie.run.status"
+        ? { active: false, runId: "run-a", review: { phase: "idle" } }
+        : { plan: null },
+    );
+    const runtime = createRunStatusRuntime({ request, onChange: () => {}, isActive: () => true });
+    try {
+      await runtime.selectSession("agent:metre:one");
+      const bridge = runStatusWindow[RUN_STATUS_KEY]!;
+      expect(bridge).toBeDefined();
+      expect(bridge.state).toMatchObject({
+        key: "agent:metre:one",
+        conn: { online: true, attempt: 0 },
+        status: { active: false, runId: "run-a" },
+        live: { active: false },
+      });
+      const detached = bridge.state!;
+      expect(Reflect.set(detached.status!.review!, "phase", "changed")).toBe(false);
+      expect(Reflect.set(detached.live, "active", true)).toBe(false);
+      expect(bridge.state!.status!.review!.phase).toBe("idle");
+      runtime.event({
+        event: "agent",
+        payload: { sessionKey: "agent:metre:one", stream: "lifecycle", data: { phase: "start" } },
+      });
+      // The legacy consumer independently combines known backend status with live activity.
+      expect(bridge.state).toMatchObject({ status: { active: false }, live: { active: true } });
+      expect(detached.live.active).toBe(false);
+      await runtime.connection(false);
+      await runtime.connection(false);
+      expect(bridge.state?.conn).toEqual({ online: false, attempt: 2 });
+      request.mockClear();
+      await bridge.refresh();
+      expect(request).not.toHaveBeenCalled();
+    } finally {
+      runtime.dispose();
+    }
+    expect(runStatusWindow[RUN_STATUS_KEY]).toBeUndefined();
+  });
+
+  it("selects the active runtime even when two panes have the same session key", async () => {
+    let active = "a";
+    const requestA = vi.fn(async (method: string) =>
+      method === "pinkie.run.status" ? { active: false, runId: "a" } : null,
+    );
+    const requestB = vi.fn(async (method: string) =>
+      method === "pinkie.run.status" ? { active: true, runId: "b" } : null,
+    );
+    const a = createRunStatusRuntime({
+      request: requestA,
+      onChange: () => {},
+      isActive: () => active === "a",
+    });
+    const b = createRunStatusRuntime({
+      request: requestB,
+      onChange: () => {},
+      isActive: () => active === "b",
+    });
+    try {
+      await a.selectSession("agent:metre:one");
+      const bridge = runStatusWindow[RUN_STATUS_KEY]!;
+      expect(bridge).toBeDefined();
+      await b.selectSession("agent:metre:one");
+      expect(runStatusWindow[RUN_STATUS_KEY]).toBe(bridge);
+      expect(bridge.state?.status?.runId).toBe("a");
+      active = "b";
+      expect(bridge.state?.status?.runId).toBe("b");
+      requestA.mockClear();
+      requestB.mockClear();
+      await bridge.refresh();
+      expect(requestA).not.toHaveBeenCalled();
+      expect(requestB).toHaveBeenCalledWith("pinkie.run.status", { sessionKey: "agent:metre:one" });
+      a.dispose();
+      expect(runStatusWindow[RUN_STATUS_KEY]).toBe(bridge);
+      expect(bridge.state?.status?.runId).toBe("b");
+      b.dispose();
+      expect(runStatusWindow[RUN_STATUS_KEY]).toBeUndefined();
+      // A retained reference is inert once the active owner is disposed.
+      requestB.mockClear();
+      await bridge.refresh();
+      expect(requestB).not.toHaveBeenCalled();
+      expect(bridge.state).toBeNull();
+    } finally {
+      a.dispose();
+      b.dispose();
+    }
+  });
+
+  it("does not replace or delete a legacy-owned global", async () => {
+    const legacy: LegacyRunStatusTestApi = { state: null, refresh: vi.fn(async () => {}) };
+    runStatusWindow[RUN_STATUS_KEY] = legacy;
+    const runtime = createRunStatusRuntime({
+      request: async () => null,
+      onChange: () => {},
+      isActive: () => true,
+    });
+    try {
+      await runtime.selectSession("agent:metre:one");
+      expect(runStatusWindow[RUN_STATUS_KEY]).toBe(legacy);
+      runtime.dispose();
+      expect(runStatusWindow[RUN_STATUS_KEY]).toBe(legacy);
+    } finally {
+      runtime.dispose();
+      delete runStatusWindow[RUN_STATUS_KEY];
+    }
+  });
+
+  it("does not act through a replaced native bridge or dispose another owner's value", async () => {
+    const request = vi.fn(async () => null);
+    const runtime = createRunStatusRuntime({ request, onChange: () => {}, isActive: () => true });
+    const legacy: LegacyRunStatusTestApi = { state: null, refresh: vi.fn(async () => {}) };
+    try {
+      await runtime.selectSession("agent:metre:one");
+      const bridge = runStatusWindow[RUN_STATUS_KEY]!;
+      runStatusWindow[RUN_STATUS_KEY] = legacy;
+      request.mockClear();
+      expect(bridge.state).toBeNull();
+      await bridge.refresh();
+      expect(request).not.toHaveBeenCalled();
+      runtime.dispose();
+      expect(runStatusWindow[RUN_STATUS_KEY]).toBe(legacy);
+    } finally {
+      runtime.dispose();
+      delete runStatusWindow[RUN_STATUS_KEY];
+    }
+  });
+
+  it("shares a pending status refresh with all legacy readers instead of requesting again", async () => {
+    let finish!: (value: unknown) => void;
+    let statusCalls = 0;
+    const request = vi.fn(async (method: string) => {
+      if (method === "pinkie.run.status") {
+        statusCalls += 1;
+        return new Promise<unknown>((resolve) => {
+          finish = resolve;
+        });
+      }
+      return { plan: null };
+    });
+    const runtime = createRunStatusRuntime({ request, onChange: () => {}, isActive: () => true });
+    try {
+      const first = runtime.selectSession("agent:metre:one");
+      const bridge = runStatusWindow[RUN_STATUS_KEY]!;
+      expect(bridge).toBeDefined();
+      expect(bridge.state?.status).toBeNull();
+      const second = bridge.refresh();
+      const third = bridge.refresh();
+      finish({ active: true });
+      await Promise.all([first, second, third]);
+      expect(statusCalls).toBe(1);
+      expect(bridge.state?.status?.active).toBe(true);
+    } finally {
+      runtime.dispose();
+    }
+  });
+});

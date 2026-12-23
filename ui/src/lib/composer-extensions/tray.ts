@@ -705,20 +705,29 @@ export const createComposerTrayController = (adapters: TrayAdapters = {}): TrayC
     }
   }
 
-  const onPointerDown = (event: Event): void => {
+  const onOutsideInteraction = (event: Event): void => {
     if (!menu || menu.contains(event.target as Node) || anchor?.contains(event.target as Node)) {
       return;
     }
     close();
   };
   const onKeyDown = (event: KeyboardEvent): void => {
-    if (!menu) {
+    if (!menu || event.defaultPrevented || event.isComposing || event.keyCode === 229) {
       return;
     }
     if (event.key === "Escape") {
       event.preventDefault();
       event.stopPropagation();
       close(true);
+      return;
+    }
+    if (event.key === "Tab") {
+      // The menu lives at the end of body. Restore the trigger at either
+      // boundary so the browser continues its original sequential tab order.
+      const buttons = [...menu.querySelectorAll<HTMLButtonElement>("button:enabled")];
+      if (event.target === buttons.at(event.shiftKey ? 0 : -1)) {
+        close(true);
+      }
       return;
     }
     if (event.key !== "ArrowDown" && event.key !== "ArrowUp") {
@@ -729,10 +738,18 @@ export const createComposerTrayController = (adapters: TrayAdapters = {}): TrayC
       return;
     }
     event.preventDefault();
-    const index = items.indexOf(doc.activeElement as HTMLElement);
-    items[(index + (event.key === "ArrowDown" ? 1 : -1) + items.length) % items.length]?.focus?.({
-      preventScroll: true,
-    });
+    const activeItem = doc.activeElement
+      ?.closest(".pinkie-tray__row")
+      ?.querySelector<HTMLElement>(".pinkie-tray__item");
+    const index = activeItem ? items.indexOf(activeItem) : -1;
+    const down = event.key === "ArrowDown";
+    const next =
+      index < 0
+        ? down
+          ? 0
+          : items.length - 1
+        : (index + (down ? 1 : -1) + items.length) % items.length;
+    items[next]?.focus?.({ preventScroll: true });
   };
   const onViewportChange = (): void => place();
   const onDocScroll = (event: Event): void => {
@@ -748,7 +765,8 @@ export const createComposerTrayController = (adapters: TrayAdapters = {}): TrayC
   const onSessionSelected = (): void => close();
   const onComposerChips = (): void => mount();
 
-  doc.addEventListener("pointerdown", onPointerDown, true);
+  doc.addEventListener("pointerdown", onOutsideInteraction, true);
+  doc.addEventListener("focusin", onOutsideInteraction, true);
   doc.addEventListener("keydown", onKeyDown, true);
   win.addEventListener("resize", onViewportChange);
   win.visualViewport?.addEventListener("resize", onViewportChange, { passive: true });
@@ -771,7 +789,8 @@ export const createComposerTrayController = (adapters: TrayAdapters = {}): TrayC
   function dispose(): void {
     disposed = true;
     close();
-    doc.removeEventListener("pointerdown", onPointerDown, true);
+    doc.removeEventListener("pointerdown", onOutsideInteraction, true);
+    doc.removeEventListener("focusin", onOutsideInteraction, true);
     doc.removeEventListener("keydown", onKeyDown, true);
     win.removeEventListener("resize", onViewportChange);
     win.visualViewport?.removeEventListener("resize", onViewportChange);
