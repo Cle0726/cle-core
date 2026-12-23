@@ -1,5 +1,11 @@
 import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import {
+  createAdapterEvent,
+  createAgentsBridge,
+  type AdapterEvent,
+  type SessionRuntime,
+} from "./agents-bridge/index.js";
 import {
   countPendingQuestionsFromEvents,
   estimateLineDelta,
@@ -783,6 +789,142 @@ describe("用量严格来自事件流", () => {
       totalTokens: 0,
       points: 0,
     });
+  });
+
+  it("counts explicit usage on successful and failed terminals, but not telemetry or infra", () => {
+    const threadId = "turn-usage";
+    const events = [
+      ev({ sequence: 1, threadId, kind: "usage", payload: { inputTokens: 2, outputTokens: 1 } }),
+      ev({
+        sequence: 2,
+        threadId,
+        kind: "turn_completed",
+        payload: { usage: { inputTokens: 8, outputTokens: 4 } },
+      }),
+      ev({
+        sequence: 3,
+        threadId,
+        kind: "turn_failed",
+        payload: { usage: { inputTokens: 3, outputTokens: 2, totalTokens: 7 } },
+      }),
+      ev({
+        sequence: 4,
+        threadId,
+        kind: "provider_turn.updated",
+        payload: { usage: { totalTokens: 100 } },
+      }),
+      ev({
+        sequence: 5,
+        threadId,
+        kind: "turn_failed",
+        payload: { infra: true, usage: { totalTokens: 100 } },
+      }),
+    ];
+    const snapshot = projectMetreBoardFromEvents({ events });
+    expect(snapshot.usage).toEqual({
+      inputTokens: 13,
+      outputTokens: 7,
+      totalTokens: 22,
+      points: 0,
+    });
+    expect(snapshot.voices[0]?.usage).toEqual(snapshot.usage);
+    expect(snapshot.errors).toHaveLength(1);
+    expect(snapshot.infraErrors).toHaveLength(1);
+  });
+
+  it("does not infer usage from a terminal without a usage record", () => {
+    const threadId = "no-usage";
+    const snapshot = projectMetreBoardFromEvents({
+      events: [
+        ev({ sequence: 1, threadId, kind: "turn_completed", payload: { totalTokens: 150 } }),
+        ev({ sequence: 2, threadId, kind: "turn_failed", payload: { usage: 500 } }),
+      ],
+      threads: [{ threadId, usage: { totalTokens: 999 } } as unknown as BoardThreadMeta],
+    });
+    expect(snapshot.usage).toEqual({ inputTokens: 0, outputTokens: 0, totalTokens: 0, points: 0 });
+    expect(snapshot.voices[0]?.usage).toEqual(snapshot.usage);
+  });
+
+  it("projects terminal usage through the bridge for each external provider", async () => {
+    const cases = [
+      { provider: "claude", status: "completed", inputTokens: 8, outputTokens: 4 },
+      { provider: "codex", status: "failed", inputTokens: 3, outputTokens: 2 },
+      { provider: "antigravity", status: "interrupted", inputTokens: 5, outputTokens: 1 },
+    ] as const;
+    const noop = () => undefined;
+    const store = createThreadEventStore();
+    const adapters = Object.fromEntries(
+      cases.map(({ provider, status, inputTokens, outputTokens }) => {
+        const terminal = Promise.withResolvers<AdapterEvent | null>();
+        const runtime = {
+          ensureThread: () => ({ providerThreadId: provider + "-fixture" }),
+          resumeThread: noop,
+          startTurn: () =>
+            terminal.resolve(
+              createAdapterEvent("turn.terminal", {
+                threadId: provider + "-voice",
+                turnId: provider + "-turn",
+                status,
+                threadDisposition: "reusable",
+                ...(status === "failed"
+                  ? { failure: { class: "usage_limit" }, retry: { attempts: 0 } }
+                  : {}),
+                usage: { inputTokens, outputTokens, totalTokens: inputTokens + outputTokens },
+              }),
+            ),
+          steerTurn: noop,
+          interruptTurn: noop,
+          respondToRuntimeRequest: noop,
+          readThreadSnapshot: () => ({}),
+          rollbackThread: noop,
+          forkThread: noop,
+          close: () => terminal.resolve(null),
+          async *events() {
+            const event = await terminal.promise;
+            if (event) {
+              yield event;
+            }
+          },
+        } satisfies SessionRuntime & { close(): void };
+        return [provider, runtime];
+      }),
+    );
+    const bridge = createAgentsBridge({ adapters, threadEventStore: store });
+    try {
+      for (const { provider } of cases) {
+        const threadId = provider + "-voice";
+        await bridge.startSession({ threadId, provider });
+        await bridge.sendTurn({ threadId, turnId: provider + "-turn", input: "合成输入" });
+      }
+      const replayedEvents = () =>
+        cases.flatMap(({ provider }) => store.replayAfter(provider + "-voice").events);
+      await vi.waitFor(() => {
+        const terminals = replayedEvents().filter(
+          ({ kind }) => kind === "turn_completed" || kind === "turn_failed",
+        );
+        expect(terminals).toHaveLength(3);
+      });
+
+      const snapshot = projectMetreBoardFromEvents({ events: replayedEvents() });
+      expect(snapshot.voices).toHaveLength(3);
+      for (const { provider, inputTokens, outputTokens } of cases) {
+        expect(
+          snapshot.voices.find(({ threadId }) => threadId === provider + "-voice"),
+        ).toMatchObject({
+          provider,
+          external: true,
+          usage: { inputTokens, outputTokens, totalTokens: inputTokens + outputTokens, points: 0 },
+        });
+      }
+      expect(snapshot.usage).toEqual({
+        inputTokens: 16,
+        outputTokens: 7,
+        totalTokens: 23,
+        points: 0,
+      });
+    } finally {
+      await bridge.closeAll();
+    }
   });
 
   it("多个 usage 事件累加", () => {

@@ -210,6 +210,28 @@ describe("metre-turn-item: event (generic fallback)", () => {
     expect(el.shadowRoot!.querySelector("pre")).toBeNull();
   });
 
+  it.each([
+    { content: { type: "text", text: "合成回复" } },
+    {
+      content: [
+        { type: "text", text: "合成" },
+        { type: "image", text: "不可见" },
+        { type: "text", text: "回复" },
+      ],
+    },
+  ])("renders ACP text content as a reply without raw JSON", async ({ content }) => {
+    const { el } = await mountItem({
+      type: "event",
+      id: "acp-reply",
+      sequence: 12,
+      threadId: "t1",
+      kind: "assistant_message",
+      envelope: { sequence: 12, threadId: "t1", kind: "assistant_message", payload: { content } },
+    });
+    expect(el.shadowRoot!.querySelector(".message-body")?.textContent).toBe("合成回复");
+    expect(el.shadowRoot!.querySelectorAll("pre")).toHaveLength(0);
+  });
+
   it("extracts readable prose from structured user and assistant payloads without leaking raw JSON or internal model names", async () => {
     expect(extractReadableMessage("agent_patch", { text: "ignored" })).toBeNull();
 
@@ -294,6 +316,28 @@ describe("metre-turn-item: agent_thinking renders <metre-thinking-block>", () =>
     expect(el.shadowRoot!.querySelector("pre")).toBeNull();
     await (block as HTMLElement & { updateComplete: Promise<unknown> }).updateComplete;
     expect(block!.shadowRoot!.textContent).toContain("正在比对两份清单的差异");
+  });
+
+  it.each([
+    { thinking: "正在分析合成输入" },
+    { data: { thinking: "正在分析合成输入" } },
+  ])("renders legacy thinking text in the thinking block without raw JSON", async (payload) => {
+    const { el } = await mountItem({
+      type: "event",
+      id: "legacy-thinking",
+      sequence: 13,
+      threadId: "t1",
+      kind: "agent_thinking",
+      envelope: { sequence: 13, threadId: "t1", kind: "agent_thinking", payload },
+    });
+    const block = el.shadowRoot!.querySelector("metre-thinking-block") as HTMLElement & {
+      updateComplete: Promise<unknown>;
+    };
+    expect(block).not.toBeNull();
+    await block.updateComplete;
+    expect(block.shadowRoot!.textContent).toContain("正在分析合成输入");
+    expect(el.shadowRoot!.querySelectorAll("pre")).toHaveLength(0);
+    expect(block.shadowRoot!.querySelectorAll("pre")).toHaveLength(0);
   });
 
   it("wires a structured object payload through with status and duration", async () => {
