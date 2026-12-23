@@ -68,6 +68,13 @@ const DESK_MUTATING_METHOD =
 
 const UNKNOWN_METHOD_PATTERN = /unknown method|method (?:not found|not registered)|未知方法/i;
 
+const DESK_BLOCKED_TOAST = "这个模式还在开发中，碧琪先陪你在这里聊吧。";
+
+export interface StudyDeskDomObserver {
+  watch: (root: Element, options: MutationObserverInit) => void;
+  disconnect: () => void;
+}
+
 export interface StudyDeskStageQuestion {
   id: string;
   k: string;
@@ -192,6 +199,8 @@ export interface StudyDeskControllerOptions {
   onRetryAttempt?: NotesViewContext["retryAttempt"];
   onAttachCorrection?: NotesViewContext["attachCorrection"];
   onOpenLibrary?: NotesViewContext["openLibrary"];
+  onToast?: (message: string) => void;
+  createDomObserver?: (callback: () => void) => StudyDeskDomObserver | null | undefined;
   storage?: Storage;
   document?: Document;
   window?: Window;
@@ -205,7 +214,7 @@ export interface StudyDeskController extends StudyDeskHostBridge {
   registerStageMode: (id: string, spec: StudyDeskViewSpec) => void;
   backName: (view?: string) => string;
   backView: () => string;
-  back: () => void;
+  back: () => boolean | void;
   notice: (text: string, ms?: number) => void;
   handIcon: (name: string) => HTMLElement;
   motion: StudyDeskMotionApi;
@@ -214,11 +223,11 @@ export interface StudyDeskController extends StudyDeskHostBridge {
   startSet: (params?: Record<string, unknown>, source?: HTMLButtonElement) => Promise<void>;
   switchStageMode: (mode: string) => Promise<void>;
   openBuiltinModel: () => void;
-  openOtherPage: (id: string, opts?: Record<string, unknown>) => void;
-  setLayout: (value: string) => void;
+  openOtherPage: (id: string, opts?: Record<string, unknown>, fromRail?: boolean) => boolean | void;
+  setLayout: (value: string) => boolean | void;
   tile: () => void;
   hasChat: () => boolean;
-  toggleChat: (force?: boolean) => void;
+  toggleChat: (force?: boolean) => boolean | void;
   cards: () => Array<{ id: string; view: string; rect: WorkspacePaneRect; z: number }>;
   pages: () => Array<{ id: string; view: string; focused: boolean; state: StudyDeskLocalSnapshot }>;
   focusPane: (id: string) => void;
@@ -267,6 +276,7 @@ export function createStudyDeskController(
     controller: AbortController | null;
     generation: number;
     native: Map<HTMLElement, boolean>;
+    entryObserver: StudyDeskDomObserver | null;
   } = {
     root: null,
     active: "",
@@ -274,6 +284,7 @@ export function createStudyDeskController(
     controller: null,
     generation: 0,
     native: new Map(),
+    entryObserver: null,
   };
 
   let noticeTimer: ReturnType<typeof setTimeout> | undefined;
@@ -1627,6 +1638,110 @@ export function createStudyDeskController(
     if (state.root) {
       state.root.dataset.view = show ? "chat" : current().view;
     }
+    syncEntry(show);
+  }
+
+  const deskPreview = (): boolean => docEl.hasAttribute("data-pinkie-desk-preview");
+
+  function notifyToast(message: string): void {
+    if (options.onToast) {
+      options.onToast(message);
+      return;
+    }
+    const legacyToast = Reflect.get(win, "__laolaoToast");
+    if (typeof legacyToast === "function") {
+      (legacyToast as (text: string) => void)(message);
+      return;
+    }
+    if (typeof CustomEvent !== "undefined") {
+      win.dispatchEvent?.(new CustomEvent("laolao:toast", { detail: { message } }));
+    }
+  }
+
+  function blockDeskEntry(): boolean {
+    if (deskPreview()) {
+      return false;
+    }
+    notifyToast(DESK_BLOCKED_TOAST);
+    return true;
+  }
+
+  const createDomObserver = (callback: () => void): StudyDeskDomObserver | null | undefined => {
+    if (options.createDomObserver) {
+      return options.createDomObserver(callback);
+    }
+    const registry = (
+      win as unknown as {
+        Pinkie?: { domWatch?: { createObserver?: (fn: () => void) => StudyDeskDomObserver } };
+      }
+    ).Pinkie;
+    return registry?.domWatch?.createObserver?.(callback);
+  };
+
+  // 展开时只放一个学习台入口，收起时挪到面包屑；没有宿主时保留细导航。
+  const entryHost = (): Element | null =>
+    doc.querySelector("aside.sidebar:not(.sidebar--collapsed) .sidebar-nav .nav-section__items") ||
+    doc.querySelector(".dashboard-header__breadcrumb");
+
+  function syncEntry(show: boolean): void {
+    let entry = doc.querySelector<HTMLButtonElement>(".pinkie-desk-entry");
+    if (!show) {
+      entry?.remove();
+      state.entryObserver?.disconnect();
+      state.entryObserver = null;
+      docEl.removeAttribute("data-pinkie-desk-entry");
+      return;
+    }
+    const host = entryHost();
+    if (entry && entry.parentElement !== host) {
+      entry.remove();
+      entry = null;
+    }
+    if (host && !entry) {
+      const inSidebar = host.classList.contains("nav-section__items");
+      entry = el(
+        "button",
+        inSidebar ? "nav-item pinkie-desk-entry" : "pinkie-desk-entry pinkie-desk-entry--crumb",
+      );
+      entry.type = "button";
+      entry.title = deskPreview() ? "回到学习台" : "学习台（开发中）";
+      const mark = icon("star", { size: "sm" });
+      mark.className = inSidebar ? "nav-item__icon" : "pinkie-desk-entry__icon";
+      mark.setAttribute("aria-hidden", "true");
+      entry.append(mark, el("span", inSidebar ? "nav-item__text" : "", "学习台"));
+      entry.addEventListener("click", (event) => {
+        event.preventDefault();
+        go(current().deskView || "today");
+      });
+      if (inSidebar) {
+        host.prepend(entry);
+      } else {
+        host.append(entry);
+      }
+    } else if (entry) {
+      entry.title = deskPreview() ? "回到学习台" : "学习台（开发中）";
+    }
+    docEl.toggleAttribute("data-pinkie-desk-entry", Boolean(host));
+    if (!state.entryObserver && doc.body) {
+      // 原生页面由 Lit 重绘，侧栏也会收起或展开；入口被冲掉或位置不对时补回。
+      const observer = createDomObserver(() => {
+        if (docEl.dataset.pinkieStudyDesk !== "chat") {
+          return;
+        }
+        const found = doc.querySelector(".pinkie-desk-entry");
+        if (!found || found.parentElement !== entryHost()) {
+          syncEntry(true);
+        }
+      });
+      if (observer) {
+        state.entryObserver = observer;
+        observer.watch(doc.body, {
+          childList: true,
+          attributes: true,
+          attributeFilter: ["class"],
+        });
+      }
+    }
   }
 
   function focusPage(
@@ -1836,9 +1951,12 @@ export function createStudyDeskController(
     saveWorkspace();
   }
 
-  function toggleChat(force?: boolean): void {
+  function toggleChat(force?: boolean): boolean | void {
     if (!state.root) {
       return;
+    }
+    if (blockDeskEntry()) {
+      return false;
     }
     const w = workspace();
     const card = chatCard();
@@ -1863,10 +1981,17 @@ export function createStudyDeskController(
     goPane(pane, "deskchat");
   }
 
-  function goPane(pane: StudyDeskPaneRecord, rawId: string, opts?: Record<string, unknown>): void {
+  function goPane(
+    pane: StudyDeskPaneRecord,
+    rawId: string,
+    opts?: Record<string, unknown>,
+  ): boolean | void {
     const id = rawId === "home" ? "today" : rawId;
     if (!state.root) {
       return;
+    }
+    if (id !== "chat" && blockDeskEntry()) {
+      return false;
     }
     const w = workspace();
     if (id === "chat") {
@@ -1950,7 +2075,8 @@ export function createStudyDeskController(
     );
   }
 
-  const go = (id: string, opts?: Record<string, unknown>): void => goPane(focusedPane(), id, opts);
+  const go = (id: string, opts?: Record<string, unknown>): boolean | void =>
+    goPane(focusedPane(), id, opts);
 
   function registerView(id: string, spec: StudyDeskViewSpec): () => void {
     if (!id || typeof spec?.mount !== "function") {
@@ -2131,7 +2257,9 @@ export function createStudyDeskController(
       ["chat", "对话"],
     ] as const) {
       const target = id === "chat" ? "deskchat" : id;
-      const b = button("", () => (id === "chat" ? toggleChat(!chatCard()) : openCard(target)));
+      const b = button("", () => {
+        openOtherPage(target, undefined, true);
+      });
       b.dataset.go = target;
       b.setAttribute("aria-label", label);
       b.append(handIcon(id), el("span", "nav-tip", label));
@@ -2181,21 +2309,25 @@ export function createStudyDeskController(
     );
   }
 
-  function openCard(view: string): void {
+  // 导轨和「在另一页打开」共用主页面；重复点击当前导轨项只拉回焦点。
+  function openOtherPage(
+    id: string,
+    opts?: Record<string, unknown>,
+    fromRail = false,
+  ): boolean | void {
+    if (id === "deskchat") {
+      return toggleChat(fromRail ? undefined : true);
+    }
     const w = workspace();
     const page = mainPage(w);
-    if (view === "deskchat") {
-      toggleChat(true);
-      return;
-    }
     if (!page) {
       return;
     }
-    if (page.view === view && !w.chat) {
+    if (fromRail && page.view === id && !w.chat) {
       focusPage(page);
       return;
     }
-    goPane(page, view);
+    return goPane(page, id, opts);
   }
 
   function unmount(): void {
@@ -2215,6 +2347,7 @@ export function createStudyDeskController(
       clearTimeout(noticeTimer);
       noticeTimer = undefined;
     }
+    syncEntry(false);
     for (const [node, inert] of state.native) {
       node.inert = inert;
     }
@@ -2465,7 +2598,10 @@ export function createStudyDeskController(
   win.addEventListener("pinkie:night", onReconcile);
   win.addEventListener("pagehide", onPageHide);
 
-  function setLayout(value: string): void {
+  function setLayout(value: string): boolean | void {
+    if (blockDeskEntry()) {
+      return false;
+    }
     const withChat = String(value).endsWith("-chat");
     const w = workspace();
     const card = chatCard();
@@ -2541,16 +2677,7 @@ export function createStudyDeskController(
     startSet: (params, source) => startSetForPane(focusedPane(), params, source),
     switchStageMode: (mode) => switchStageModeForPane(focusedPane(), mode),
     openBuiltinModel,
-    openOtherPage: (id, opts) => {
-      if (id === "deskchat") {
-        toggleChat(true);
-        return;
-      }
-      const page = mainPage(workspace());
-      if (page) {
-        goPane(page, id, opts);
-      }
-    },
+    openOtherPage,
     setLayout,
     tile: () => {
       tileWorkspacePanes(workspace());
@@ -2595,8 +2722,8 @@ export function createStudyDeskController(
       if (!allowHeavy(pane, "pdf")) {
         return false;
       }
-      if (pane.view !== "library" || workspace().chat) {
-        goPane(pane, "library");
+      if ((pane.view !== "library" || workspace().chat) && goPane(pane, "library") === false) {
+        return false;
       }
       const token = { kind: "pdf" };
       pane.heavy = token;

@@ -13,6 +13,8 @@ afterEach(() => {
   // would otherwise leak into later test files that reuse the same session key.
   localStorage.clear();
   document.documentElement.removeAttribute("data-pinkie-night");
+  document.documentElement.removeAttribute("data-pinkie-desk-preview");
+  document.documentElement.removeAttribute("data-pinkie-desk-entry");
   delete document.documentElement.dataset.laolaoMode;
   delete document.documentElement.dataset.themeMode;
 });
@@ -23,6 +25,7 @@ function setup(
   card: Record<string, unknown> | null = null,
 ) {
   document.documentElement.dataset.laolaoMode = "learning";
+  document.documentElement.setAttribute("data-pinkie-desk-preview", "1");
   const gwRequest = vi.fn<StudyDeskRequestFn>((async (method: string) => {
     if (method === "pinkie.learning.ref.resolve") {
       return { cards: [{ ok: true, title: "T", ...card }] };
@@ -155,6 +158,7 @@ describe("study-desk handbook wiring", () => {
 
   it("today view mounts .desk-date-row in .h-left and hands it to handbook.mountToday", async () => {
     document.documentElement.dataset.laolaoMode = "learning";
+    document.documentElement.setAttribute("data-pinkie-desk-preview", "1");
     const gwRequest = vi.fn<StudyDeskRequestFn>((async (method: string) => {
       if (method === "pinkie.learning.desk.today") {
         return {

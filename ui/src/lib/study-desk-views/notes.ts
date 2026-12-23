@@ -1120,14 +1120,23 @@ export function mountNotesView(root: HTMLElement, ctx: NotesViewContext): NotesV
     const text = field("笔记正文", "textarea", note?.content);
     const cue = field("回忆提示问题", "input", note?.cue);
     const tags = field("笔记标签", "input", note?.tags?.join(", "));
+    const cancel = () => {
+      if (d) {
+        d.close();
+        return;
+      }
+      render();
+      if (note) {
+        [...content.querySelectorAll<HTMLElement>("[data-note-id]")]
+          .find((item) => item.dataset.noteId === note.id)
+          ?.focus({ preventScroll: true });
+      }
+    };
     text.rows = 5;
     const actions = createEl("div", "n-actions");
     const save = createEl("button", "n-btn n-ink", "保存");
     save.type = "submit";
-    actions.append(
-      save,
-      btn("取消", () => (d ? d.close() : render())),
-    );
+    actions.append(save, btn("取消", cancel));
     form.append(actions);
     form.addEventListener("submit", async (event) => {
       event.preventDefault();

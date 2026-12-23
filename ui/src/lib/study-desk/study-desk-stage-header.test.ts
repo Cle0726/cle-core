@@ -10,6 +10,7 @@ const QUESTIONS = [
 
 function mountDesk(mountInline?: (card: unknown, host: HTMLElement) => void) {
   document.documentElement.dataset.laolaoMode = "learning";
+  document.documentElement.setAttribute("data-pinkie-desk-preview", "1");
   const gwRequest = vi.fn(async (method: string, params?: Record<string, unknown>) => {
     if (method === "pinkie.learning.desk.set") {
       return { setId: "set-1", title: "加法热身", questions: QUESTIONS };
@@ -50,6 +51,8 @@ afterEach(() => {
   delete document.documentElement.dataset.laolaoMode;
   delete document.documentElement.dataset.themeMode;
   document.documentElement.removeAttribute("data-pinkie-night");
+  document.documentElement.removeAttribute("data-pinkie-desk-preview");
+  document.documentElement.removeAttribute("data-pinkie-desk-entry");
 });
 
 describe("N10 study-desk stage header (legacy stageHeader)", () => {

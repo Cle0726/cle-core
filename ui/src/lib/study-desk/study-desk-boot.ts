@@ -43,6 +43,7 @@ import type { StudyDeskRequestFn } from "./types.ts";
 
 const LEGACY_DESK_SCRIPT = 'script[src*="/laolao-study-desk.js"]';
 const LEGACY_SIDEBAR = "__laolaoSidebar";
+const LEGACY_TOAST = "__laolaoToast";
 
 // One live boot per target (module-level, no `window.__*`): a second install returns the
 // first instead of stacking a second split button, ⌘J listener and chat controller.
@@ -109,6 +110,26 @@ export function installStudyDesk(
       | undefined);
 
   const win = target as unknown as Window;
+  type ThemeWatch = {
+    watch: (root: Element, options: MutationObserverInit) => void;
+    disconnect: () => void;
+  };
+  const createDomObserver = (fn: () => void): ThemeWatch | undefined =>
+    (
+      target.Pinkie as
+        | { domWatch?: { createObserver?: (cb: () => void) => ThemeWatch } }
+        | undefined
+    )?.domWatch?.createObserver?.(fn);
+  const onToast = (message: string): void => {
+    const toast = Reflect.get(target, LEGACY_TOAST);
+    if (typeof toast === "function") {
+      (toast as (text: string) => void)(message);
+      return;
+    }
+    if (typeof CustomEvent !== "undefined") {
+      win.dispatchEvent?.(new CustomEvent("laolao:toast", { detail: { message } }));
+    }
+  };
   const kit = createDeskKit({ document: doc });
   // Built after the controller (split reads desk() while constructing); the controller's
   // callbacks only run later, from user actions, and tolerate the not-yet-built case.
@@ -172,6 +193,8 @@ export function installStudyDesk(
     onRevealOrigin: (origin) => {
       chat?.reveal(origin);
     },
+    onToast,
+    createDomObserver,
     document: doc,
     window: win,
     hasGameLayer: () => Boolean(Reflect.get(target, "__pinkieGame")),
@@ -266,10 +289,6 @@ export function installStudyDesk(
     namespace.desk = desk;
   }
 
-  type ThemeWatch = {
-    watch: (root: Element, options: MutationObserverInit) => void;
-    disconnect: () => void;
-  };
   let themeWatch: ThemeWatch | undefined;
   let disposed = false;
   const teardown = (): void => {
@@ -301,10 +320,7 @@ export function installStudyDesk(
       teardown();
       return;
     }
-    const registry = target.Pinkie as
-      | { domWatch?: { createObserver?: (fn: () => void) => ThemeWatch } }
-      | undefined;
-    themeWatch = registry?.domWatch?.createObserver?.(() => controller.syncTheme());
+    themeWatch = createDomObserver(() => controller.syncTheme());
     themeWatch?.watch(doc.documentElement, {
       attributes: true,
       attributeFilter: ["data-pinkie-night", "data-theme-mode"],

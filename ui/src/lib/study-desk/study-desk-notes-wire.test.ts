@@ -77,6 +77,7 @@ function createDesk(
   options: NonNullable<Parameters<typeof createStudyDeskController>[0]> = {},
 ) {
   document.documentElement.dataset.laolaoMode = "learning";
+  document.documentElement.setAttribute("data-pinkie-desk-preview", "1");
   return createStudyDeskController({
     ...options,
     gwRequest: gwRequest as unknown as DeskRequest,
@@ -112,6 +113,8 @@ afterEach(() => {
   document.body.innerHTML = "";
   delete document.documentElement.dataset.pinkieStudyDesk;
   delete document.documentElement.dataset.laolaoMode;
+  document.documentElement.removeAttribute("data-pinkie-desk-preview");
+  document.documentElement.removeAttribute("data-pinkie-desk-entry");
   localStorage.clear();
   notesSpy.mounted = 0;
   notesSpy.unmounted = 0;
