@@ -27,6 +27,27 @@ function alignedSelectors(css: string): string[] {
   return [...css.matchAll(/\/\* 对齐 [^*]*\*\/\s*([^{]+)\{/g)].map((m) => m[1].trim());
 }
 
+// Split only top-level selector alternatives; nested :is/:where selectors
+// may themselves contain commas and nested parentheses.
+function selectorAlternatives(selector: string): string[] {
+  const alternatives: string[] = [];
+  let depth = 0;
+  let start = 0;
+  for (let index = 0; index < selector.length; index += 1) {
+    const char = selector[index];
+    if (char === "(") {
+      depth += 1;
+    } else if (char === ")") {
+      depth -= 1;
+    } else if (char === "," && depth === 0) {
+      alternatives.push(selector.slice(start, index));
+      start = index + 1;
+    }
+  }
+  alternatives.push(selector.slice(start));
+  return alternatives;
+}
+
 describe("K6 motion-system / divider native ports", () => {
   const imports = importSpecifiers(read("../styles.css"));
 
@@ -51,7 +72,7 @@ describe("K6 motion-system / divider native ports", () => {
     const selectors = alignedSelectors(read(BOOT_PORTS[name]));
     expect(selectors.length).toBeGreaterThan(0);
     for (const selector of selectors) {
-      for (const alternative of selector.split(/,(?![^()]*\))/)) {
+      for (const alternative of selectorAlternatives(selector)) {
         expect(alternative, selector).toMatch(/:where\(/);
       }
     }
@@ -139,7 +160,7 @@ describe("K6 motion-system / divider native ports", () => {
   });
 
   it("divider puts the assistant footer model chip before the hover-only timestamp (#702)", () => {
-    const css = dividerWithoutGuards();
+    const css = dividerWithoutGuards().replace(/\s+/g, " ");
     expect(css).toMatch(
       /html \.chat-group\.assistant \.chat-group-footer \.msg-meta__summary > \.chat-group-timestamp \{\s*order: 1;/,
     );
@@ -148,11 +169,54 @@ describe("K6 motion-system / divider native ports", () => {
     );
   });
 
+  it("uses the native theme mode for night tokens before the legacy night marker exists", () => {
+    const root = document.documentElement;
+    const keys = ["data-laolao-mode", "data-theme-mode", "data-theme", "data-pinkie-night"];
+    const original = keys.map((key) => root.getAttribute(key));
+    const style = document.createElement("style");
+    style.textContent = divider();
+    document.head.append(style);
+    const colors = () => {
+      const computed = getComputedStyle(root);
+      return ["--pv-accent", "--pv-user", "--pv-star"].map((key) =>
+        computed.getPropertyValue(key).trim(),
+      );
+    };
+    try {
+      root.removeAttribute("data-pinkie-night");
+      for (const mode of ["chat", "project", "thinking", "learning", "unrestricted"]) {
+        root.setAttribute("data-laolao-mode", mode);
+        root.setAttribute("data-theme-mode", "light");
+        root.setAttribute("data-theme", "dark");
+        expect(colors(), mode).toEqual(["#e94f91", "#8a2f5a", "#f07aae"]);
+        root.setAttribute("data-theme-mode", "dark");
+        expect(colors(), mode).toEqual(["#ff7fb3", "#ffc6dd", "#ff9cc6"]);
+        root.removeAttribute("data-theme-mode");
+        expect(colors(), mode).toEqual(["#ff7fb3", "#ffc6dd", "#ff9cc6"]);
+      }
+      root.setAttribute("data-laolao-mode", "metre");
+      expect(colors()).toEqual(["", "", ""]);
+    } finally {
+      style.remove();
+      keys.forEach((key, index) => {
+        const value = original[index];
+        if (value === null) {
+          root.removeAttribute(key);
+        } else {
+          root.setAttribute(key, value);
+        }
+      });
+    }
+  });
+
   it("gates every divider selector with zero added specificity", () => {
-    const rules = divider()
-      .split("\n")
-      .map((line) => line.trim())
-      .filter((line) => /^(?:html\b|:root\b|\.chat-group\b|:where\()/.test(line));
+    // A selector can span many lines after formatting. Check every complete
+    // selector alternative, including nested media/container style rules.
+    const rules = [...divider().matchAll(/([^{}]+)\{/g)]
+      .map((match) => match[1].trim())
+      .filter((header) => !header.startsWith("@"))
+      .flatMap(selectorAlternatives)
+      .map((selector) => selector.trim().replace(/\s+/g, " "));
     expect(rules.length).toBeGreaterThan(30);
     for (const rule of rules) {
       expect(

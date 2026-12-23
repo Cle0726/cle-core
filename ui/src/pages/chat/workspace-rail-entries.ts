@@ -7,9 +7,9 @@
  * `.chat-workspace-rail`, drop it when there is no rail. Here the rail template
  * calls {@link scheduleWorkspaceRailEntriesSync} from a ref on its `<aside>`, so
  * the same mounts run after each rail render instead of on a timer. Links and
- * CSS come unchanged from `lib/entry-routes` (#150). Order follows the legacy
- * head fragment (party-entry is loaded before roundtable-entry), so the rail
- * ends with 派对空间 then 灵感圆桌.
+ * CSS come unchanged from `lib/entry-routes` (#150). The entry mounts follow
+ * the legacy rail ranks: browser, party, roundtable, power, regardless of
+ * which entry mounts first.
  */
 import { normalizeBasePath } from "../../app-route-paths.ts";
 import { resolveControlUiBasePath } from "../../app/browser.ts";

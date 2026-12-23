@@ -36,6 +36,9 @@ describe.each(["ltr", "rtl"])("skill install card wrapping (%s)", (dir) => {
       url: "",
       token: "",
       busy: false,
+      installing: false,
+      mcp: [],
+      mcpWarnings: [],
       canConfirm: preview,
       canCancel: preview,
       checked: {},
@@ -67,4 +70,50 @@ describe.each(["ltr", "rtl"])("skill install card wrapping (%s)", (dir) => {
       expect(getComputedStyle(status).whiteSpace).not.toBe("nowrap");
     },
   );
+});
+
+describe("legacy skills workspace visibility", () => {
+  let style: HTMLStyleElement;
+  let page: HTMLElement;
+  let outside: HTMLElement;
+
+  beforeEach(() => {
+    style = document.createElement("style");
+    style.textContent = css;
+    document.head.append(style);
+    const contents = `
+      <div class="content-header"><p class="page-sub">Header subtitle</p></div>
+      <section class="card">
+        <div class="row"><p class="card-sub">Registry subtitle</p></div>
+        <div class="registry"><input name="clawhub-search"></div>
+        <div class="other-row"><input name="repository"></div>
+      </section>
+      <section class="pk-skill-install">GitHub installer</section>`;
+    page = document.createElement("openclaw-skills-page");
+    page.innerHTML = contents;
+    outside = document.createElement("div");
+    outside.innerHTML = contents;
+    document.body.append(page, outside);
+  });
+
+  afterEach(() => {
+    page.remove();
+    outside.remove();
+    style.remove();
+    document.documentElement.removeAttribute("data-laolao-mode");
+  });
+
+  it.each(["chat", "metre"])("hides only the legacy skills chrome in %s mode", (mode) => {
+    document.documentElement.setAttribute("data-laolao-mode", mode);
+    const display = (host: HTMLElement, selector: string) =>
+      getComputedStyle(host.querySelector(selector)!).display;
+    expect(display(page, ".card-sub")).toBe("none");
+    expect(display(page, ".registry")).toBe("none");
+    expect(display(page, ".page-sub") === "none").toBe(mode === "metre");
+    expect(display(page, ".other-row")).not.toBe("none");
+    expect(display(page, ".pk-skill-install")).not.toBe("none");
+    for (const selector of [".card-sub", ".registry", ".page-sub", ".pk-skill-install"]) {
+      expect(display(outside, selector)).not.toBe("none");
+    }
+  });
 });

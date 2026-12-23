@@ -8,6 +8,11 @@ body[data-pinkie-user-settings="1"] .config-view-toggle-row {
   display: none;
 }
 
+/* 窄屏也保留常用设置的定位锚点和切换键，避免定位读取零宽。 */
+body[data-pinkie-user-settings="1"] .content-header:has(.config-view-toggle) {
+  display: flex;
+}
+
 body[data-pinkie-user-settings="1"] .content-header .page-sub {
   display: none;
 }

@@ -1016,13 +1016,15 @@ class ChatPane extends LitElement {
         this.processCardController = null;
       }
     });
-    // K6-15 progress (laolao-progress.js): one-time v3 settings migration,
+    // K6-15 progress (laolao-progress.js): one-time v4 settings migration,
     // default assistant-name alias and the pane marker class that scopes the
     // public-progress styles in skin-theme.css. prepare() runs on mount, on
     // every gateway snapshot, after each identity load and on mode
     // change -- the points that write the assistant name. No DOM observer.
     this.classList.add("pinkie-public-progress");
     const publicProgressController = createPublicProgressController({
+      isReady: () =>
+        Boolean(this.state?.settings && typeof this.state.applySettings === "function"),
       getSessionKey: () => this.state?.sessionKey ?? "",
       getAssistantName: () => this.state?.assistantName ?? "",
       getSettings: () =>
