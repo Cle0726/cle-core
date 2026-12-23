@@ -64,7 +64,7 @@ private func pictures(_ message: OpenClawChatMessage) -> [Data] {
 func automaticNote(_ text: String) -> String? {
     guard let found = text.firstMatch(of: /^(?:\[[^\]]{6,40}\]\s*)?【(盯着|确认卡|卡片回复|接着做)】([^\n]*)/) else { return nil }
     if found.1 == "接着做" { return "重启后接着做" }
-    return String(found.2.prefix { $0 != "。" }.trimmingCharacters(in: .whitespaces).prefix(40))
+    return String(found.2.prefix { $0 != "。" }.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "用户", with: "你").prefix(40))
 }
 
 func toolLabel(_ name: String?) -> String {
