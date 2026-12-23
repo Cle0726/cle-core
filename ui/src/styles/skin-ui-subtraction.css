@@ -1,5 +1,5 @@
 /* K6-27: Native Pinkie UI Subtraction Skin (migrated from super-pinkie/ui/injections/laolao-ui-subtraction.css).
- * Pure additive stylesheet (NOT imported into ui/src/styles.css yet; C7 visual baseline untouched).
+ * Installed through the ordered native boot stylesheet slot.
  * Clean specificity without override flags; preserves container queries and dual-pane layout rules. */
 
 /* 超級碧琪 UI 减法层：不删能力，只压缩留白、重复元信息与分散工具栏。 */
@@ -46,6 +46,10 @@ html[data-laolao-classic-shell="1"] .sidebar-session-toolbar .sidebar-new-sessio
   padding: 2px 22px 4px;
 }
 #laolao-session-manager .sidebar-recent-session {
+  /* Preserve the original ID-scoped compact rows when the later skin uses
+     override flags inherited from Product. The variables affect these rows only. */
+  --pinkie-managed-session-row-radius: 8px;
+  --pinkie-managed-session-row-margin: 0 5px;
   min-height: 32px;
   margin: 0 5px;
   padding-block: 2px;
@@ -136,6 +140,9 @@ html[data-laolao-classic-shell="1"]:not([data-laolao-workspace-split="1"]):not(
   grid-template-columns: var(--shell-nav-rail-width, 78px) minmax(0, 1fr);
 }
 html[data-laolao-classic-shell="1"] .shell.shell--chat > main.content {
+  /* The legacy classic shell still reads this variable in its margin rule.
+     Remove only the content reservation, not the rail width on the root. */
+  --laolao-classic-rail-width: 0px;
   margin-right: 0;
 }
 .chat-workspace-rail[data-laolao-fallback-rail="1"].chat-workspace-rail--collapsed {

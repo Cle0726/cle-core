@@ -1,10 +1,10 @@
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
-// W4-Prep deliberately pins the four *unloaded* native copies to the exact
+// W4-Prep deliberately pins the four native copies to the exact
 // Product main 32a8fef0e4ace911fc64f15ded288984db482570 blobs. The expected
 // digests were computed by formatting independent source copies with the
 // repository's oxfmt config, not from the native candidates. Ordered PostCSS
@@ -24,7 +24,10 @@ const reference = [
   {
     name: "night",
     productBlob: "ff4618b333d8509c710c963cccb1cbbd48444104",
-    formattedSha256: "a3d754cb2877951d2aa6e647e368620c5d5a73eef9c26e7967f004e9d89e397d",
+    // W4-Wire scopes every selector away from Metre (legacy link.disabled).
+    // Reversing only the guard and reformatting reproduced the original
+    // a3d754cb2877951d2aa6e647e368620c5d5a73eef9c26e7967f004e9d89e397d.
+    formattedSha256: "0fe4bf88e21e53e0903810aebac6759c6d410d5e7109b92e03ae4c21499756b7",
     urlCount: 1,
     localUrls: [],
   },
@@ -60,7 +63,20 @@ describe("K6 W4-Prep: pinned native base skin parity", () => {
   it.each(reference)(
     "$name preserves the entire formatted Product source ($productBlob)",
     (item) => {
-      expect(createHash("sha256").update(read(item.name)).digest("hex")).toBe(item.formattedSha256);
+      let css = read(item.name);
+      if (item.name === "sidebar-surface") {
+        // W4's managed-row variable bridge retains the original defaults and
+        // normalizes only the two reviewed declaration values for source parity.
+        const bridge = [
+          ["var(--pinkie-managed-session-row-radius, 10px)", "10px"],
+          ["var(--pinkie-managed-session-row-margin, 1px 0)", "1px 0"],
+        ];
+        for (const [nativeValue, productValue] of bridge) {
+          expect(css.split(nativeValue)).toHaveLength(2);
+          css = css.replace(nativeValue, productValue);
+        }
+      }
+      expect(createHash("sha256").update(css).digest("hex")).toBe(item.formattedSha256);
     },
   );
 
@@ -76,12 +92,91 @@ describe("K6 W4-Prep: pinned native base skin parity", () => {
     expect(assets.some((url) => /^(?:https?:|\/\/)/i.test(url))).toBe(false);
   });
 
-  it("keeps the preparation off the shared styles and app entry until the coordinated cutover", () => {
+  it("resolves migrated Product assets from the original same-origin root", () => {
+    const theme = read("theme");
+    const redesign = read("redesign");
+    const workbench = readFileSync(join(here, "workbench.css"), "utf8");
+    for (const css of [theme, redesign, workbench]) {
+      const localUrls = urls(css).filter((url) => !url.startsWith("data:"));
+      expect(localUrls.length).toBeGreaterThan(0);
+      expect(localUrls.every((url) => url.startsWith("/") && !url.startsWith("//"))).toBe(true);
+    }
+    expect(workbench).toContain('@import url("/laolao-vendor-codicons/codicon.css?native=1");');
+  });
+
+  it("preserves compact managed rows without changing the default sidebar skin values", () => {
+    const css = read("ui-subtraction");
+    const managedRows = css.match(
+      /#laolao-session-manager \.sidebar-recent-session \{([^}]+)\}/,
+    )?.[1];
+    expect(managedRows).toContain("--pinkie-managed-session-row-radius: 8px;");
+    expect(managedRows).toContain("--pinkie-managed-session-row-margin: 0 5px;");
+    expect(read("sidebar-surface")).toContain(
+      "border-radius: var(--pinkie-managed-session-row-radius, 10px) !important;",
+    );
+    expect(read("sidebar-surface")).toContain(
+      "margin: var(--pinkie-managed-session-row-margin, 1px 0) !important;",
+    );
+  });
+
+  it("keeps the bundled night and redesign selectors inert in Metre", () => {
+    expect(read("night")).toContain(
+      'html:where(:not([data-laolao-mode="metre"]))[data-pinkie-night]:not(#_n) {',
+    );
+    expect(read("redesign")).toContain(':root:where(:not([data-laolao-mode="metre"])) {');
+    expect(read("redesign")).toContain(
+      ':where(html:not([data-laolao-mode="metre"])) .pinkie-ambient',
+    );
+    expect(read("redesign")).toContain("@keyframes ");
+  });
+
+  it("matches native light token specificity and removes only the classic content reservation", () => {
+    const theme = read("theme");
+    const subtraction = read("ui-subtraction");
+    expect(theme).toContain('html[data-theme][data-theme-mode="light"] {');
+    for (const mode of ["chat", "project", "thinking", "learning", "unrestricted"]) {
+      expect(theme).toContain(`html[data-laolao-mode="${mode}"][data-theme-mode="light"] {`);
+    }
+    expect(subtraction).toMatch(
+      /html\[data-laolao-classic-shell="1"\] \.shell\.shell--chat > main\.content \{[^}]*--laolao-classic-rail-width: 0px;[^}]*margin-right: 0;/,
+    );
+  });
+
+  it("loads the eight prepared sheets once in the coordinated boot order", () => {
+    const slots = [
+      "001-skin-theme",
+      "002-skin-ui-subtraction",
+      "910-skin-sidebar-surface",
+      "920-skin-redesign",
+      "930-workbench",
+      "940-skin-night",
+      "950-skin-metre",
+      "960-skin-platform-surface",
+    ];
+    const bootDir = join(here, "boot");
+    const bootSheets = readdirSync(bootDir)
+      .filter((name) => name.endsWith(".css"))
+      .toSorted();
     const imports = readFileSync(join(here, "../styles.css"), "utf8");
     const entry = readFileSync(join(here, "../main.ts"), "utf8");
-    for (const { name } of reference) {
-      expect(imports).not.toContain(`skin-${name}.css`);
-      expect(entry).not.toContain(`skin-${name}.css`);
+    const registry = readFileSync(join(here, "../boot/registry.ts"), "utf8");
+    expect(registry).toContain('import.meta.glob("../styles/boot/*.css", { eager: true })');
+    expect(bootSheets.filter((name) => slots.includes(name.slice(0, -4)))).toEqual(
+      slots.map((slot) => `${slot}.css`),
+    );
+    for (const slot of slots) {
+      const sheet = `${slot.slice(4)}.css`;
+      expect(readFileSync(join(bootDir, `${slot}.css`), "utf8").trim()).toBe(
+        `@import "../${sheet}";`,
+      );
+      expect(
+        bootSheets.filter((name) =>
+          readFileSync(join(bootDir, name), "utf8").includes(`../${sheet}`),
+        ),
+      ).toEqual([`${slot}.css`]);
+      expect(imports).not.toContain(sheet);
+      expect(entry).not.toContain(sheet);
+      expect(readFileSync(join(here, sheet), "utf8")).not.toMatch(/\blight-dark\s*\(/i);
     }
   });
 });
