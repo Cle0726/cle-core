@@ -10,9 +10,28 @@ type Target = {
   monaco?: MonacoApi;
 };
 
+const activeFeatures = new WeakMap<Target, { host: WorkbenchHost; feature: CodeEditorFeature }>();
+const retiredHosts = new WeakSet<WorkbenchHost>();
+
+/** Dispose only the feature owned by this host, including imports still in flight. */
+export function disposeWorkbenchCode(
+  host: WorkbenchHost,
+  target: Target = globalThis as Target,
+): void {
+  retiredHosts.add(host);
+  const active = activeFeatures.get(target);
+  if (active?.host === host) {
+    activeFeatures.delete(target);
+    active.feature.dispose();
+    if (target[READY] === true) {
+      delete target[READY];
+    }
+  }
+}
+
 const loadFeature = () => import("./code-editor.ts");
 
-// Called by the code injection after Monaco's AMD loader finishes. Do not pull
+// Called by either workbench owner after Monaco's local AMD loader finishes. Do not pull
 // the IDE into the chat entry chunk or start a second set of language providers.
 export function installCodeEditorLoader(target: Target = globalThis as Target, load = loadFeature) {
   if (target[READY] || target[START]) {
@@ -26,11 +45,16 @@ export function installCodeEditorLoader(target: Target = globalThis as Target, l
       if (target[READY]) {
         return true;
       }
-      if (target[WORKBENCH] !== workbench || target.monaco !== monaco) {
+      if (
+        retiredHosts.has(workbench) ||
+        target[WORKBENCH] !== workbench ||
+        target.monaco !== monaco
+      ) {
         return false;
       }
       feature = createCodeEditorFeature({ workbench, monaco });
       feature.mount();
+      activeFeatures.set(target, { host: workbench, feature });
       target[READY] = true;
       return true;
     } catch {
@@ -45,7 +69,14 @@ export function installCodeEditorLoader(target: Target = globalThis as Target, l
     }
     const wb = target[WORKBENCH],
       monaco = target.monaco;
-    if (!wb || !monaco || !wb.extraStatus || !wb.tabActions || !wb.state?.tabs) {
+    if (
+      !wb ||
+      retiredHosts.has(wb) ||
+      !monaco ||
+      !wb.extraStatus ||
+      !wb.tabActions ||
+      !wb.state?.tabs
+    ) {
       return Promise.resolve(false);
     }
     pending ??= mount(wb, monaco).finally(() => {
