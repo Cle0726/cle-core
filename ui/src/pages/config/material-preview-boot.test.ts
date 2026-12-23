@@ -293,6 +293,72 @@ describe("installMaterialPreview", () => {
     );
   });
 
+  it.each([
+    ["file:///C:/Users/test/word%20doc.docx", "C:/Users/test/word doc.docx", "word"],
+    ["file:///tmp/%E8%A1%A8%E6%A0%BC.xlsx", "/tmp/表格.xlsx", "sheet"],
+    ["/mock/slides%20one.pptx", "/mock/slides one.pptx", "slides"],
+    ["file:///tmp/document.pdf", "/tmp/document.pdf", "pdf"],
+  ])(
+    "routes escaped Office/PDF links through the document renderer (%s)",
+    async (href, path, kind) => {
+      const markdown = document.createElement("div");
+      markdown.className = "markdown";
+      const link = document.createElement("a");
+      link.setAttribute("href", href);
+      markdown.append(link);
+      document.body.append(markdown);
+      const src = "data:application/octet-stream;base64,Zml4dHVyZQ==";
+      const previewMaterial = vi.fn(() => ({ ok: true, src }));
+      const fromNative = vi.fn((body: HTMLElement) => {
+        body.textContent = "Rendered";
+      });
+      vi.stubGlobal("pywebview", { api: { preview_material: previewMaterial } });
+      hostRecord()["Pinkie"] = {
+        outputPreview: { isDocument: (candidate: string) => candidate === path, fromNative },
+      };
+      const result = install();
+      link.click();
+      await vi.waitFor(() => expect(fromNative).toHaveBeenCalledTimes(1));
+      expect(previewMaterial).toHaveBeenCalledExactlyOnceWith({ action: "open", path, kind });
+      const body = document.querySelector(".laolao-material-preview__body");
+      expect(fromNative).toHaveBeenCalledWith(
+        body,
+        expect.objectContaining({ path, kind }),
+        src,
+        expect.any(AbortSignal),
+      );
+      expect(body?.textContent).toBe("Rendered");
+      expect(body?.querySelector("iframe, img")).toBeNull();
+      result.publicApi.closePreview();
+      expect((fromNative.mock.calls[0] as unknown[])[3]).toMatchObject({ aborted: true });
+    },
+  );
+
+  it("never opens an external app automatically when Office rendering is unavailable", async () => {
+    const previewMaterial = vi.fn(() => ({
+      ok: true,
+      url: "data:application/octet-stream;base64,YQ==",
+    }));
+    vi.stubGlobal("pywebview", { api: { preview_material: previewMaterial } });
+    const result = install();
+    result.publicApi.openPreview(null, {
+      path: "/mock/paper.docx",
+      name: "paper.docx",
+      kind: "word",
+    });
+    await vi.waitFor(() =>
+      expect(document.querySelector(".laolao-material-preview__error")?.textContent).toBe(
+        "此文档暂时无法预览。",
+      ),
+    );
+    expect(previewMaterial).toHaveBeenCalledExactlyOnceWith({
+      action: "open",
+      path: "/mock/paper.docx",
+      kind: "word",
+    });
+    expect(document.querySelector(".laolao-material-preview__body img")).toBeNull();
+  });
+
   it("assigns a frozen public API and removes it on dispose", () => {
     const result = install();
     const api = readPinkie()?.["materialPreview"];
