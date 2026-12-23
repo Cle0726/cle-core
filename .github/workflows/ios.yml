@@ -32,7 +32,7 @@ jobs:
           set -o pipefail
           phone=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print([p['udid'] for k in sorted(d, key=lambda k: [int(n) for n in k.split('iOS-')[-1].split('-')] if 'iOS' in k else [0]) for p in d[k] if 'iOS' in k and p['name'].startswith('iPhone')][-1])")
           xcodebuild test -project Pinkie.xcodeproj -scheme Pinkie -destination "id=$phone" -only-testing:PinkieTests \
-            -derivedDataPath build -skipPackagePluginValidation CODE_SIGNING_ALLOWED=NO > build.log 2>&1 \
+            -derivedDataPath build -skipPackagePluginValidation > build.log 2>&1 \
             || { grep -E "error:|✘|failed" build.log | sort -u | head -80; exit 1; }
           grep -E "Test run|✔ Suite" build.log | tail -8
       - if: always()
