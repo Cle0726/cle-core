@@ -132,7 +132,9 @@ async function loadLocal(target: LoaderTarget): Promise<MonacoApi> {
   if (!target.monaco) {
     throw new Error("编辑器加载失败");
   }
-  target.MonacoEnvironment ??= {
+  // editor.main may install its own worker factory pointing at the unbundled vs/assets path.
+  // Override it after our local AMD load; existing editor owners still return above.
+  target.MonacoEnvironment = {
     getWorker: (_moduleId, label) => {
       const url = new URL("worker-boot.js", base);
       url.searchParams.set("w", workerFile(label));

@@ -85,6 +85,33 @@ describe("local Monaco AMD loader", () => {
     expect(urls).toHaveLength(2);
   });
 
+  it.each(["before load", "during editor.main"])(
+    "replaces a broken worker factory installed %s when loading its own editor",
+    async (timing) => {
+      const { target, Worker, amd } = fixture();
+      const broken = { getWorker: vi.fn() };
+      if (timing === "before load") {
+        target.MonacoEnvironment = broken;
+      } else {
+        amd.mockImplementationOnce((_modules, done) => {
+          target.MonacoEnvironment = broken;
+          target.monaco = monaco;
+          done();
+        });
+      }
+      expect(await loadWorkbenchMonaco(target)).toBe(monaco);
+      expect(target.MonacoEnvironment).not.toBe(broken);
+      target.MonacoEnvironment?.getWorker("", "json");
+      target.MonacoEnvironment?.getWorker("", "editor");
+      const base = new URL("./laolao-vendor-monaco/", document.baseURI);
+      expect(vi.mocked(Worker).mock.calls.map(([url]) => String(url))).toEqual([
+        new URL("worker-boot.js?w=json.worker-Csf_TLih.js", base).href,
+        new URL("worker-boot.js?w=editor.worker-_vAIFJDs.js", base).href,
+      ]);
+      expect(broken.getWorker).not.toHaveBeenCalled();
+    },
+  );
+
   it("reuses a legacy owner without reconfiguring AMD or workers", async () => {
     const { target, urls, config } = fixture();
     const env = { getWorker: vi.fn() };
