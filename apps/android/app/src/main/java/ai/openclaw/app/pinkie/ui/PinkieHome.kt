@@ -75,11 +75,20 @@ internal fun HomeScreen(
   val connection by viewModel.gatewayConnectionDisplay.collectAsState()
   val live by app.liveScreen.state.collectAsState()
   val cards by app.pinkieCards.waiting.collectAsState()
+  val shared by app.pinkieShare.pending.collectAsState()
   var sheet by rememberSaveable { mutableStateOf<HomeSheet?>(null) }
   var openCard by remember { mutableStateOf<PinkieCard?>(null) }
   var fullScreen by rememberSaveable { mutableStateOf(false) }
   // The user closed the small window for this piece of work; the next one shows it again.
   var hiddenSince by rememberSaveable { mutableStateOf(0L) }
+
+  LaunchedEffect(shared) {
+    if (shared != null) {
+      fullScreen = false
+      sheet = null
+      openCard = null
+    }
+  }
 
   AskForReminders()
   LaunchedEffect(connection.isConnected) {
