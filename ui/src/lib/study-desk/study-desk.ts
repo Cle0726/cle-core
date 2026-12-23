@@ -1,3 +1,4 @@
+import type { DrillBattleAdapter } from "../study-desk-views/drill.ts";
 import {
   createHandbookController,
   type HandbookContext,
@@ -846,16 +847,20 @@ export function createStudyDeskController(
           ),
         );
         dateRow.firstElementChild?.append(" · " + (almanac?.period?.label || period));
-        if (almanac?.notes?.length)
+        if (almanac?.notes?.length) {
           dateRow.firstElementChild?.append(el("span", "pk-alm", almanac.notes.join(" · ")));
+        }
         host.append(el("span", "pk-stamp pk-mstamp", `第 ${data.studyDay || 1} 天`));
         const lesson = options.lessonFor?.(buildViewContext(pane));
-        if (lesson)
+        if (lesson) {
           void lesson
             .mountStatus(dateRow, data.materials as MaterialsStatus | undefined)
             .catch((error) => {
-              if (host.isConnected) notice(String(error));
+              if (host.isConnected) {
+                notice(String(error));
+              }
             });
+        }
         const kind = focus.kind ?? "set";
         const startBtn = button(
           "",
@@ -871,11 +876,13 @@ export function createStudyDeskController(
               void lesson
                 .openFocus({ kind, payload: focus.payload })
                 .catch((error) => notice(error.message));
-            } else void startSetForPane(pane, focus.payload, startBtn);
+            } else {
+              void startSetForPane(pane, focus.payload, startBtn);
+            }
           },
           "task",
         );
-        if (focus.title)
+        if (focus.title) {
           startBtn.append(
             el(
               "h3",
@@ -885,6 +892,7 @@ export function createStudyDeskController(
                 : (kind === "learn" ? "学 · " : kind === "lesson" ? "继续 · " : "") + title,
             ),
           );
+        }
         startBtn.dataset.kind = kind;
         startBtn.setAttribute("aria-label", "开始：" + title);
         startBtn.append(
@@ -918,11 +926,15 @@ export function createStudyDeskController(
           send.disabled = input.readOnly || !input.value.trim();
         });
         ask.addEventListener("click", (event) => {
-          if (!send.contains(event.target as Node)) input.focus();
+          if (!send.contains(event.target as Node)) {
+            input.focus();
+          }
         });
         ask.addEventListener("submit", async (event) => {
           event.preventDefault();
-          if (input.readOnly || !input.value.trim()) return;
+          if (input.readOnly || !input.value.trim()) {
+            return;
+          }
           input.readOnly = send.disabled = errorText.hidden = true;
           ask.classList.add("sending");
           send.replaceChildren(icon("loader-circle", { size: "sm", label: "发送中" }));
@@ -1102,9 +1114,13 @@ export function createStudyDeskController(
     async function rateCard(rating: string) {
       const local = pane.state,
         flash = local.flash;
-      if (!flash || !flash.flipped || flash.pending) return;
+      if (!flash || !flash.flipped || flash.pending) {
+        return;
+      }
       const note = flash.notes[flash.index];
-      if (!note) return;
+      if (!note) {
+        return;
+      }
       flash.pending = true;
       try {
         await request(
@@ -1119,8 +1135,9 @@ export function createStudyDeskController(
         flash.index++;
         flash.flipped = false;
         flash.pending = false;
-        if (pane.state === local && pane.view === "stage" && local.stageMode === "flashcard")
+        if (pane.state === local && pane.view === "stage" && local.stageMode === "flashcard") {
           renderPane(pane, "stage");
+        }
       } catch (error) {
         flash.pending = false;
         notice(error instanceof Error ? error.message : String(error));
@@ -1128,7 +1145,9 @@ export function createStudyDeskController(
     }
     function flipCard() {
       const flash = pane.state.flash;
-      if (!flash || flash.pending) return;
+      if (!flash || flash.pending) {
+        return;
+      }
       flash.flipped = !flash.flipped;
       renderPane(pane, "stage");
     }
@@ -1138,7 +1157,9 @@ export function createStudyDeskController(
         mode = local.stageMode!,
         key = state.key;
       const slot = host.querySelector<HTMLElement>(".desk-inline-slot");
-      if (!slot) return;
+      if (!slot) {
+        return;
+      }
       const revision = ++inlineRevision;
       slot.textContent = "正在准备…";
       try {
@@ -1148,12 +1169,15 @@ export function createStudyDeskController(
           !slot.isConnected ||
           state.key !== key ||
           pane.state.stageMode !== mode
-        )
+        ) {
           return;
+        }
         local.inline ||= {};
         local.inline[mode] = data.inline;
         slot.replaceChildren();
-        if (!options.mountInline) throw Error("互动卡片组件正在连接，请稍后重试");
+        if (!options.mountInline) {
+          throw new Error("互动卡片组件正在连接，请稍后重试");
+        }
         options.mountInline(data.inline, slot);
       } catch (error) {
         if (slot.isConnected && revision === inlineRevision) {
@@ -1170,7 +1194,9 @@ export function createStudyDeskController(
     host.append(body);
     if (mode === "flashcard") {
       const render = () => {
-        if (!host.isConnected) return;
+        if (!host.isConnected) {
+          return;
+        }
         const flash = local.flash,
           note = flash?.notes[flash.index] as Record<string, string> | undefined;
         body.replaceChildren();
@@ -1231,7 +1257,9 @@ export function createStudyDeskController(
         limit: 10,
       })
         .then((data) => {
-          if (!body.isConnected) return;
+          if (!body.isConnected) {
+            return;
+          }
           local.flash = { notes: data.notes || [], index: 0, flipped: false };
           render();
         })
@@ -1252,8 +1280,9 @@ export function createStudyDeskController(
         ["电路", "circuit_lab", {}],
         ["网络", "network_lab", {}],
         ["数学", "math_check", {}],
-      ] as const)
+      ] as const) {
         tabs.append(button(label, () => void loadInline(kind, visual), "link"));
+      }
     } else {
       for (const [paper, label] of [
         ["pro", "专业综合"],
@@ -1262,17 +1291,20 @@ export function createStudyDeskController(
         ["net", "网络"],
         ["math", "高数"],
         ["en", "英语"],
-      ])
+      ]) {
         tabs.append(button(label, () => void loadInline("mock_exam", { bank: { paper } }), "link"));
+      }
     }
     const slot = el("div", "desk-inline-slot");
     body.append(tabs, slot);
-    if (local.inline?.[mode] && options.mountInline) options.mountInline(local.inline[mode], slot);
-    else
+    if (local.inline?.[mode] && options.mountInline) {
+      options.mountInline(local.inline[mode], slot);
+    } else {
       void loadInline(
         mode === "mock" ? "mock_exam" : "concept_lab",
         mode === "mock" ? { bank: { paper: "pro" } } : { concept: "rc_transient" },
       );
+    }
   }
   function mountStageView(pane: StudyDeskPaneRecord, host: HTMLElement): void {
     host.classList.add("stage");
@@ -1282,8 +1314,9 @@ export function createStudyDeskController(
       customMode.mount(host, buildViewContext(pane));
       return;
     }
-    if (["flashcard", "experiment", "mock"].includes(pane.state.stageMode ?? ""))
+    if (["flashcard", "experiment", "mock"].includes(pane.state.stageMode ?? "")) {
       return mountOtherStage(pane, host);
+    }
     const stage = pane.state.stage;
     if (!stage) {
       mountStageHeader(pane, host);
@@ -1351,7 +1384,9 @@ export function createStudyDeskController(
     host.append(questionColumn, side);
     const text = el("div", "q-text");
     stem.split("\n").forEach((line, index) => {
-      if (index) text.append(el("br"));
+      if (index) {
+        text.append(el("br"));
+      }
       text.append(line);
     });
     questionColumn.append(
@@ -1367,8 +1402,9 @@ export function createStudyDeskController(
     }
     const blank = el("input", "blank-answer");
     if (q.kind === "blank") {
-      if (part)
+      if (part) {
         questionColumn.append(el("div", "q-part", /^[①-⑳]$/.test(part) ? `填第 ${part} 空` : part));
+      }
       blank.setAttribute("aria-label", "你的答案");
       blank.value = stage.blank ?? "";
       blank.addEventListener("input", () => {
@@ -1377,7 +1413,9 @@ export function createStudyDeskController(
       blank.addEventListener("keydown", (event) => {
         if (event.key === "Enter" && !event.repeat && !event.isComposing) {
           event.preventDefault();
-          if (!stage.results[stage.index]) submitBtn.click();
+          if (!stage.results[stage.index]) {
+            submitBtn.click();
+          }
         }
       });
     }
@@ -1415,7 +1453,9 @@ export function createStudyDeskController(
       [95, "很确定"],
     ] as const) {
       const control = button(label, () => {
-        if (stage.pending || stage.results[stage.index]) return;
+        if (stage.pending || stage.results[stage.index]) {
+          return;
+        }
         stage.confidence = value;
         for (const item of confidence.querySelectorAll("button")) {
           item.setAttribute("aria-pressed", String(item === control));
@@ -1429,10 +1469,13 @@ export function createStudyDeskController(
     const submitBtn = button(
       "提交",
       () => {
-        if (stage.pending) return;
+        if (stage.pending) {
+          return;
+        }
         if (stage.results[stage.index]) {
-          if (stage.index + 1 >= stage.set.questions.length) stage.summary = true;
-          else {
+          if (stage.index + 1 >= stage.set.questions.length) {
+            stage.summary = true;
+          } else {
             stage.index++;
             stage.selected = [];
             stage.blank = "";
@@ -1460,7 +1503,7 @@ export function createStudyDeskController(
             q.kind === "blank"
               ? blank.value.trim()
               : q.kind === "multi"
-                ? [...stage.selected].sort()
+                ? [...stage.selected].toSorted()
                 : stage.selected[0],
           ms: Math.max(0, now() - stage.questionAt),
           confidence: stage.confidence,
@@ -1487,8 +1530,11 @@ export function createStudyDeskController(
               streakEl.textContent = stage.streak >= 2 ? `连对 ${stage.streak}` : "";
             }
             if (pane.state.stage === stage && pane.view === "stage") {
-              if (host.isConnected) paint(result);
-              else renderPane(pane, "stage");
+              if (host.isConnected) {
+                paint(result);
+              } else {
+                renderPane(pane, "stage");
+              }
             }
           })
           .catch((error: unknown) => {
@@ -1533,7 +1579,9 @@ export function createStudyDeskController(
       });
     }
     submitBtn.addEventListener("keydown", (event) => {
-      if (event.repeat && (event.key === "Enter" || event.key === " ")) event.preventDefault();
+      if (event.repeat && (event.key === "Enter" || event.key === " ")) {
+        event.preventDefault();
+      }
     });
     questionColumn.append(
       q.kind === "blank" ? blank : opts,
@@ -1543,8 +1591,11 @@ export function createStudyDeskController(
       feedbackEl,
     );
     const prior = stage.results[stage.index];
-    if (prior) paint(prior);
-    else if (stage.pending) submitBtn.disabled = blank.disabled = true;
+    if (prior) {
+      paint(prior);
+    } else if (stage.pending) {
+      submitBtn.disabled = blank.disabled = true;
+    }
   }
 
   /** Built-in mock / experiment only take the heavy slot once a stage mode actually mounts them. */
@@ -1586,11 +1637,19 @@ export function createStudyDeskController(
 
   function loadPaper(root: HTMLElement, file: string, property: string, theme?: string) {
     const image = doc.createElement("img");
-    image.onload = () => {
-      if (root !== state.root || (theme && root.dataset.theme !== theme)) return;
-      root.style.setProperty(property, `url("${image.src}")`);
-      if (theme) root.dataset.backplate = "true";
-    };
+    image.addEventListener(
+      "load",
+      () => {
+        if (root !== state.root || (theme && root.dataset.theme !== theme)) {
+          return;
+        }
+        root.style.setProperty(property, `url("${image.src}")`);
+        if (theme) {
+          root.dataset.backplate = "true";
+        }
+      },
+      { once: true },
+    );
     image.src = baseUrl + "study-desk/" + file;
   }
   function syncTheme(): void {
@@ -1600,7 +1659,7 @@ export function createStudyDeskController(
     const night = docEl.hasAttribute("data-pinkie-night") || docEl.dataset.themeMode === "dark";
     const root = state.root;
     const theme = night ? "night" : "day";
-    if (root.dataset.theme !== theme) {
+    if (root.dataset.theme !== theme || root.dataset.backplate === undefined) {
       root.dataset.theme = theme;
       root.dataset.backplate = "false";
       root.style.removeProperty("--desk-backplate");
@@ -2193,7 +2252,9 @@ export function createStudyDeskController(
           : null;
       if (action) {
         event.preventDefault();
-        if (!event.repeat && !event.isComposing) action.click();
+        if (!event.repeat && !event.isComposing) {
+          action.click();
+        }
         return;
       }
     }
@@ -2235,7 +2296,9 @@ export function createStudyDeskController(
       root.dataset.reduced = String(Boolean(motion.reduced));
       if (motion.reduced) {
         for (const animation of root.getAnimations?.({ subtree: true }) ?? []) {
-          if ("transitionProperty" in animation || "animationName" in animation) animation.cancel();
+          if ("transitionProperty" in animation || "animationName" in animation) {
+            animation.cancel();
+          }
         }
       }
     };
@@ -2272,8 +2335,20 @@ export function createStudyDeskController(
     const modelBtn = button("", openBuiltinModel);
     modelBtn.dataset.builtinModel = "";
     modelBtn.setAttribute("aria-label", "切换内置模型");
+    modelBtn.title = "内置模型";
     modelBtn.append(builtinModelMark(), el("span", "nav-tip", "内置模型"));
-    foot.append(themeBtn, modelBtn);
+    const avatar = el("img");
+    avatar.alt = "碧琪";
+    const fitAvatar = () => {
+      const limit = (avatar.clientWidth || 40) * Math.min(win.devicePixelRatio || 1, 2);
+      const size = [480, 384, 320, 240, 192, 128, 96, 64, 36].find((n) => n <= limit + 1) || 36;
+      const next = `${baseUrl}study-desk/stickers/responsive/split-peek@${size}.webp`;
+      if (avatar.getAttribute("src") !== next) {
+        avatar.src = next;
+      }
+    };
+    fitAvatar();
+    foot.append(themeBtn, modelBtn, avatar);
     const logo = button(
       "",
       () => {
@@ -2302,6 +2377,8 @@ export function createStudyDeskController(
 
     doc.addEventListener("keydown", onKey, { capture: true, signal: state.controller.signal });
     win.addEventListener("resize", renderWorkspace, { signal: state.controller.signal });
+    win.addEventListener("resize", fitAvatar, { signal: state.controller.signal });
+    fitAvatar();
     syncTheme();
     renderWorkspace();
     win.dispatchEvent(
@@ -2532,6 +2609,9 @@ export function createStudyDeskController(
     isFocused: (viewCtx) => !viewCtx.pane || focusedPane().state === viewCtx.pane.state,
     backName: (view) => getBackViewName(view, Boolean(options.hasGameLayer?.())),
     openBuiltinModel: () => openBuiltinModel(),
+    // Battle boot may register after the desk controller; resolve the existing
+    // bridge on each drill visit, not during controller creation.
+    battle: () => Reflect.get(win, "__pinkieGameBattle") as DrillBattleAdapter | undefined,
     storage,
     getStickerSrc: sticker,
   });
@@ -2556,7 +2636,9 @@ export function createStudyDeskController(
       void Promise.resolve()
         .then(() => (disposed ? undefined : options.onMountLibraryShelf?.()))
         .then(() => {
-          if (disposed || !host.isConnected) return;
+          if (disposed || !host.isConnected) {
+            return;
+          }
           drawer = doc.querySelector<HTMLElement>(".pinkie-library");
           if (drawer) {
             original = drawer.parentElement;
@@ -2565,7 +2647,9 @@ export function createStudyDeskController(
           }
         })
         .catch((error: unknown) => {
-          if (!disposed) notice(error instanceof Error ? error.message : String(error));
+          if (!disposed) {
+            notice(error instanceof Error ? error.message : String(error));
+          }
         });
       return {
         unmount() {

@@ -33,7 +33,16 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function makeDesk(gwRequest = vi.fn(async () => ({}))) {
+const mockRequest = () =>
+  vi.fn<
+    (
+      method: string,
+      params?: Record<string, unknown>,
+      timeout?: number,
+    ) => Promise<Record<string, unknown>>
+  >(async () => ({}));
+
+function makeDesk(gwRequest = mockRequest()) {
   document.documentElement.setAttribute("data-pinkie-desk-preview", "1");
   const desk = createStudyDeskController({
     gwRequest: gwRequest as never,
@@ -82,8 +91,39 @@ describe("N15 study-desk drill wiring", () => {
     expect(document.querySelector(".pk-drill")).toBeNull();
   });
 
+  it("attaches the late-mounted compatible game arena on each drill visit", async () => {
+    const { desk } = makeDesk();
+    const key = "__pinkieGameBattle";
+    const previous = Object.getOwnPropertyDescriptor(window, key);
+    const detach = vi.fn();
+    const attach = vi.fn((root: HTMLElement, opts: { top: HTMLElement }) => {
+      root.dataset.battle = "1";
+      const arena = document.createElement("div");
+      arena.className = "pkb-arena";
+      opts.top.append(arena);
+      return { detach };
+    });
+    // Game battle boot follows desk boot; lookup must be deferred to the actual visit.
+    Object.defineProperty(window, key, { value: { attach }, configurable: true });
+    cleanups.push(() => {
+      if (previous) {
+        Object.defineProperty(window, key, previous);
+      } else {
+        Reflect.deleteProperty(window, key);
+      }
+    });
+    desk.go("drill", { demo: true, auto: false, items: [structuredClone(DRILL_FIXTURES.choice)] });
+    await vi.waitFor(() => expect(document.querySelector(".pk-drill .pkb-arena")).not.toBeNull());
+    expect(attach).toHaveBeenCalledTimes(1);
+    desk.go("today");
+    expect(detach).toHaveBeenCalledTimes(1);
+    desk.go("drill", { demo: true, auto: false, items: [structuredClone(DRILL_FIXTURES.choice)] });
+    await vi.waitFor(() => expect(attach).toHaveBeenCalledTimes(2));
+    expect(document.querySelectorAll(".pkb-arena")).toHaveLength(1);
+  });
+
   it("opens a vocab session through the desk request function", async () => {
-    const gw = vi.fn(async () => ({}));
+    const gw = mockRequest();
     makeDesk(gw).desk.go("drill", { source: "vocab", scope: { kind: "due" } });
     await vi.waitFor(() =>
       expect(gw.mock.calls.some(([method]) => method === "pinkie.learning.drill.session")).toBe(
