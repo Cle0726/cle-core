@@ -39,6 +39,35 @@ export const SETTINGS_CLASS_PREFIX = "pk-settings__";
 
 const PANEL_ID = "pinkie-connectors";
 const SLOW_REQUEST_MS = 70_000;
+const SVG_NS = "http://www.w3.org/2000/svg";
+const PAGE_ICON_PATHS: Record<string, string> = {
+  plug: "M8 3v5m8-5v5M5 8h14v2a7 7 0 0 1-14 0Zm7 9v5",
+};
+
+function putPageIcon(doc: Document, host: Element, name: string): void {
+  const putIcon = (
+    doc.defaultView as {
+      Pinkie?: { pageTools?: { putIcon?: (target: Element, icon: string) => void } };
+    } | null
+  )?.Pinkie?.pageTools?.putIcon;
+  if (typeof putIcon === "function") {
+    putIcon(host, name);
+    return;
+  }
+  const pathData = PAGE_ICON_PATHS[name];
+  if (!pathData) {
+    host.textContent = name;
+    return;
+  }
+  const svg = doc.createElementNS(SVG_NS, "svg");
+  const path = doc.createElementNS(SVG_NS, "path");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("class", "pinkie-page-mark");
+  svg.setAttribute("aria-hidden", "true");
+  path.setAttribute("d", pathData);
+  svg.append(path);
+  host.append(svg);
+}
 
 type RecipeKind = "token" | "oauth" | "folder" | "custom";
 
@@ -342,7 +371,8 @@ function createKit(doc: Document, prefix: string, signal: AbortSignal) {
   function card(parent: Element, icon: string, title: string, hint: string): HTMLElement {
     const s = node("section", `${prefix}card pk-cap`);
     const h = node("header", `${prefix}card-header`);
-    const ic = node("span", `${prefix}icon`, icon);
+    const ic = node("span", `${prefix}icon`);
+    putPageIcon(doc, ic, icon);
     ic.setAttribute("aria-hidden", "true");
     h.append(ic, node("h3", `${prefix}card-title`, title));
     s.append(h, node("p", `${prefix}card-hint`, hint));
@@ -431,7 +461,7 @@ export function createConnectorPanel(deps: ConnectorPanelDeps): ConnectorPanelHa
 
     const box = card(
       parent,
-      "🔌",
+      "plug",
       "连接器",
       "把你自己的账号和资料接给碧琪，她就能直接去查、去读。密钥只存在这台电脑上。",
     );

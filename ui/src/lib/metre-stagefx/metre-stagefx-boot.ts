@@ -2,10 +2,10 @@
  * K6 metre-stagefx boot: native replacement for super-pinkie
  * `ui/injections/laolao-metre-stagefx.js` (Metre's whole-page moments).
  *
- * Publishes `window.PinkieMetreStage = {turn, lights, melody, lowStaff}`, the
+ * Publishes `window.PinkieMetreStage = {turn, lights, melody, lowStaff, finishLine}`, the
  * contract the Metre scripts call at the moment itself:
  * `laolao-metre-home.js` (`turn` on session switch, `lights` on entering
- * home, `melody` on the onboarding line) and `laolao-metre-backdrop.js`
+ * home, `melody` / `finishLine` on the onboarding line) and `laolao-metre-backdrop.js`
  * (`lowStaff` when the home strip is shorter than 180px). Wires the typed
  * `createMetreStageFx` module (#219) to the real window / document; nothing is
  * drawn, observed or timed until one of them is called. Inert when a legacy

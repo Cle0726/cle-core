@@ -173,4 +173,38 @@ describe("custom connector panel", () => {
       config: { url: "https://tools.second.test/mcp" },
     });
   });
+
+  it("renders the plug SVG header icon and delegates to Pinkie.pageTools.putIcon when present", () => {
+    fixture();
+    const icon = document.querySelector("#pinkie-connectors .pk-settings__icon");
+    expect(icon?.textContent).toBe("");
+    const svg = icon?.querySelector("svg.pinkie-page-mark");
+    expect(svg?.getAttribute("viewBox")).toBe("0 0 24 24");
+    expect(svg?.querySelector("path")?.getAttribute("d")).toBe(
+      "M8 3v5m8-5v5M5 8h14v2a7 7 0 0 1-14 0Zm7 9v5",
+    );
+
+    panel?.dispose();
+    panel = undefined;
+    document.body.replaceChildren();
+
+    const win = window as unknown as Record<string, unknown>;
+    const prevPinkie = win.Pinkie;
+    const putIcon = vi.fn((host: Element, name: string) => {
+      host.setAttribute("data-icon-name", name);
+    });
+    win.Pinkie = { pageTools: { putIcon } };
+    try {
+      fixture();
+      const delegated = document.querySelector("#pinkie-connectors .pk-settings__icon");
+      expect(putIcon).toHaveBeenCalledWith(delegated, "plug");
+      expect(delegated?.getAttribute("data-icon-name")).toBe("plug");
+    } finally {
+      if (prevPinkie === undefined) {
+        delete win.Pinkie;
+      } else {
+        win.Pinkie = prevPinkie;
+      }
+    }
+  });
 });

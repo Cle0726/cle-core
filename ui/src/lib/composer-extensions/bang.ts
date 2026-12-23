@@ -15,6 +15,18 @@
  * import time.
  */
 
+/** Per-intercept ownership handle for the originating composer draft. */
+export interface BangDraftOwner {
+  /** True only while the originating composer input is still connected and bound to the same session. */
+  stillOwns(): boolean;
+  /** Shows or clears the inline hint on the originating composer. */
+  setHint(message: string): void;
+  /** Puts `text` back into the originating composer if its draft is still empty / unchanged. */
+  restoreComposerText(text: string): void;
+  /** Repaints the command tag on the originating composer after a command completes. */
+  paintTag?(): void;
+}
+
 /** Host-supplied integration points for the `!`-command flow. */
 export interface BangHost {
   /** Calls a gateway RPC method; rejects if the gateway isn't connected. */
@@ -29,6 +41,11 @@ export interface BangHost {
   restoreComposerText(text: string): void;
   /** Prompts the user to confirm running `command` in `cwd`; resolves true to run it. */
   confirmRun(command: string, cwd: string): Promise<boolean>;
+  /**
+   * Captures the originating composer draft for `sessionKey` at intercept time so a late
+   * refusal/completion never touches another session or overwrites a newer draft.
+   */
+  captureDraftOwner?(sessionKey: string): BangDraftOwner | null;
 }
 
 /** The chat-send queue's request shape, as far as this module needs it. */
@@ -125,20 +142,6 @@ export function createComposerBangController(host: BangHost): ComposerBangContro
     return enabled;
   };
 
-  const refuse = (
-    reply: (ok: boolean, result: unknown) => void,
-    raw: string,
-    message: string,
-    quiet = false,
-  ): true => {
-    reply(false, message);
-    if (!quiet) {
-      host.setHint(message);
-    }
-    setTimeout(() => host.restoreComposerText(raw), 0);
-    return true;
-  };
-
   const intercept = async (
     sessionKey: string,
     req: BangSendRequest,
@@ -148,6 +151,28 @@ export function createComposerBangController(host: BangHost): ComposerBangContro
     if (typeof raw !== "string" || !sessionKey || raw[0] !== "!") {
       return false;
     }
+    const owner: BangDraftOwner | null = host.captureDraftOwner
+      ? host.captureDraftOwner(sessionKey)
+      : {
+          stillOwns: () => true,
+          setHint: host.setHint,
+          restoreComposerText: host.restoreComposerText,
+        };
+    const stillOwns = (): boolean => owner?.stillOwns() === true;
+    const refuse = (message: string, quiet = false): true => {
+      reply(false, message);
+      if (stillOwns()) {
+        if (!quiet) {
+          owner!.setHint(message);
+        }
+        setTimeout(() => {
+          if (stillOwns()) {
+            owner!.restoreComposerText(raw);
+          }
+        }, 0);
+      }
+      return true;
+    };
     if (!known) {
       await readConfig();
     }
@@ -164,7 +189,9 @@ export function createComposerBangController(host: BangHost): ComposerBangContro
       return "rewrite";
     }
 
-    host.setHint("");
+    if (stillOwns()) {
+      owner!.setHint("");
+    }
     const run = (confirmed?: true): Promise<ShellRunResult> =>
       host.request(
         "pinkie.shell.run",
@@ -178,7 +205,7 @@ export function createComposerBangController(host: BangHost): ComposerBangContro
       if (out?.status === "confirm") {
         const approved = await host.confirmRun(out.command ?? "", out.cwd ?? "");
         if (!approved) {
-          return refuse(reply, raw, "没有跑", true);
+          return refuse("没有跑", true);
         }
         out = await run(true);
       }
@@ -188,13 +215,16 @@ export function createComposerBangController(host: BangHost): ComposerBangContro
         enabled = false;
         return false;
       }
-      return refuse(reply, raw, message);
+      return refuse(message);
     }
 
     reply(true, {
       status: "ok",
       runId: typeof req.params.idempotencyKey === "string" ? req.params.idempotencyKey : null,
     });
+    if (stillOwns()) {
+      owner!.paintTag?.();
+    }
     return true;
   };
 
