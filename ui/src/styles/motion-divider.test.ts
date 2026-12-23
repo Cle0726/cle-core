@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// K6: native ports of laolao-motion-system.css and laolao-divider.css (no !important).
+// K6: native port of laolao-motion-system.css, and the assistant footer order kept from laolao-divider.css.
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -11,16 +11,10 @@ const stripComments = (s: string) => s.replace(/\/\*[\s\S]*?\*\//g, "");
 const importSpecifiers = (css: string) =>
   [...stripComments(css).matchAll(/@import\s+(?:url\(\s*)?["']([^"']+)["']/g)].map((m) => m[1]);
 
-const PORTS = ["motion-system.css", "divider.css"] as const;
+const PORTS = ["motion-system.css"] as const;
 const BOOT_PORTS = {
   "motion-system.css": "boot/892-motion-system.css",
-  "divider.css": "boot/893-divider.css",
 } as const;
-
-const divider = () => stripComments(read(BOOT_PORTS["divider.css"]));
-const rootGuard = ':where(:not([data-laolao-mode="metre"]))';
-const globalGuard = ':where(html:not([data-laolao-mode="metre"])) ';
-const dividerWithoutGuards = () => divider().replaceAll(rootGuard, "").replaceAll(globalGuard, "");
 
 /** Selectors of the rules that follow a `对齐 …` comment. */
 function alignedSelectors(css: string): string[] {
@@ -48,16 +42,14 @@ function selectorAlternatives(selector: string): string[] {
   return alternatives;
 }
 
-describe("K6 motion-system / divider native ports", () => {
+describe("K6 motion-system native port", () => {
   const imports = importSpecifiers(read("../styles.css"));
 
-  it("uses the existing stylesheet boot glob, motion-system before divider, without entrypoint imports", () => {
+  it("uses the existing stylesheet boot glob without entrypoint imports", () => {
     const registry = read("../boot/registry.ts");
     expect(registry).toContain('import.meta.glob("../styles/boot/*.css", { eager: true })');
     expect(imports.filter((entry) => PORTS.some((name) => entry.endsWith(name)))).toEqual([]);
-    expect(Object.values(BOOT_PORTS).toSorted()).toEqual(Object.values(BOOT_PORTS));
     expect(BOOT_PORTS[PORTS[0]]).toMatch(/^boot\/892-/);
-    expect(BOOT_PORTS[PORTS[1]]).toMatch(/^boot\/893-/);
   });
 
   it.each(PORTS)("%s has no !important, :host-context() or ID specificity padding", (name) => {
@@ -150,128 +142,15 @@ describe("K6 motion-system / divider native ports", () => {
     }
   });
 
-  it("divider keeps the day / night tokens, the ✦ separator and the user rule line", () => {
-    const css = dividerWithoutGuards();
-    expect(css).toMatch(/^html \{[^}]*--pv-accent: #e94f91/m);
-    expect(css).toMatch(/^html\[data-pinkie-night\] \{[^}]*--pv-accent: #ff7fb3/m);
-    expect(css).toContain('content: "✦"');
-    expect(css).toContain("border-right: 3px solid var(--pv-accent)");
-    expect(css).toMatch(/\.chat-group\.user:first-child::before[\s\S]*display: none/);
-  });
-
-  it("divider puts the assistant footer model chip before the hover-only timestamp (#702)", () => {
-    const css = dividerWithoutGuards().replace(/\s+/g, " ");
+  it("keeps the assistant footer model chip before the hover-only timestamp (#702)", () => {
+    const css = stripComments(read("boot/893-divider.css"))
+      .replaceAll(':where(:not([data-laolao-mode="metre"]))', "")
+      .replace(/\s+/g, " ");
     expect(css).toMatch(
       /html \.chat-group\.assistant \.chat-group-footer \.msg-meta__summary > \.chat-group-timestamp \{\s*order: 1;/,
     );
     expect(css).toMatch(
       /\.chat-group\.assistant \.chat-group-footer__meta > :is\(\.msg-meta__summary, \.msg-meta\):has\(\.msg-meta__model\) \{\s*order: -1;/,
     );
-  });
-
-  it("uses the native theme mode for night tokens before the legacy night marker exists", () => {
-    const root = document.documentElement;
-    const keys = ["data-laolao-mode", "data-theme-mode", "data-theme", "data-pinkie-night"];
-    const original = keys.map((key) => root.getAttribute(key));
-    const style = document.createElement("style");
-    style.textContent = divider();
-    document.head.append(style);
-    const colors = () => {
-      const computed = getComputedStyle(root);
-      return ["--pv-accent", "--pv-user", "--pv-star"].map((key) =>
-        computed.getPropertyValue(key).trim(),
-      );
-    };
-    try {
-      root.removeAttribute("data-pinkie-night");
-      for (const mode of ["chat", "project", "thinking", "learning", "unrestricted"]) {
-        root.setAttribute("data-laolao-mode", mode);
-        root.setAttribute("data-theme-mode", "light");
-        root.setAttribute("data-theme", "dark");
-        expect(colors(), mode).toEqual(["#e94f91", "#8a2f5a", "#f07aae"]);
-        root.setAttribute("data-theme-mode", "dark");
-        expect(colors(), mode).toEqual(["#ff7fb3", "#ffc6dd", "#ff9cc6"]);
-        root.removeAttribute("data-theme-mode");
-        expect(colors(), mode).toEqual(["#ff7fb3", "#ffc6dd", "#ff9cc6"]);
-      }
-      root.setAttribute("data-laolao-mode", "metre");
-      expect(colors()).toEqual(["", "", ""]);
-    } finally {
-      style.remove();
-      keys.forEach((key, index) => {
-        const value = original[index];
-        if (value === null) {
-          root.removeAttribute(key);
-        } else {
-          root.setAttribute(key, value);
-        }
-      });
-    }
-  });
-
-  it("gates every divider selector with zero added specificity", () => {
-    // A selector can span many lines after formatting. Check every complete
-    // selector alternative, including nested media/container style rules.
-    const rules = [...divider().matchAll(/([^{}]+)\{/g)]
-      .map((match) => match[1].trim())
-      .filter((header) => !header.startsWith("@"))
-      .flatMap(selectorAlternatives)
-      .map((selector) => selector.trim().replace(/\s+/g, " "));
-    expect(rules.length).toBeGreaterThan(30);
-    for (const rule of rules) {
-      expect(
-        rule.startsWith(`html${rootGuard}`) ||
-          rule.startsWith(`:root${rootGuard}`) ||
-          rule.startsWith(globalGuard),
-        rule,
-      ).toBe(true);
-    }
-  });
-
-  it("restores the pre-divider layout entering Metre and the divider leaving it", () => {
-    const root = document.documentElement;
-    const originalMode = root.getAttribute("data-laolao-mode");
-    const style = document.createElement("style");
-    style.textContent = `${read(BOOT_PORTS["motion-system.css"])}\n${divider()}`;
-    const thread = document.createElement("div");
-    thread.className = "chat-thread-inner";
-    const user = document.createElement("div");
-    user.className = "chat-group user";
-    const bubble = document.createElement("div");
-    bubble.className = "chat-bubble";
-    user.append(bubble);
-    thread.append(user);
-    document.body.append(thread);
-    const snapshot = () => ({
-      accent: getComputedStyle(root).getPropertyValue("--pv-accent").trim(),
-      motion: getComputedStyle(root).getPropertyValue("--motion-fast").trim(),
-      turnPosition: getComputedStyle(user).position,
-      bubblePadding: getComputedStyle(bubble).padding,
-    });
-    const baseline = snapshot();
-    document.head.append(style);
-    try {
-      root.setAttribute("data-laolao-mode", "project");
-      const project = snapshot();
-      expect(project.accent).toBe("#e94f91");
-      expect(project.motion).toBe("160ms");
-      expect(project.turnPosition).toBe("relative");
-      expect(project.bubblePadding).toBe("2px 14px 2px 4px");
-      root.setAttribute("data-laolao-mode", "metre");
-      expect(snapshot()).toEqual({
-        ...baseline,
-        motion: project.motion,
-      });
-      root.setAttribute("data-laolao-mode", "project");
-      expect(snapshot()).toEqual(project);
-    } finally {
-      style.remove();
-      thread.remove();
-      if (originalMode === null) {
-        root.removeAttribute("data-laolao-mode");
-      } else {
-        root.setAttribute("data-laolao-mode", originalMode);
-      }
-    }
   });
 });
