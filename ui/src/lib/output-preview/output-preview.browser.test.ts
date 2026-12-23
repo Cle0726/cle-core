@@ -139,11 +139,16 @@ describe("native output-preview boot and stylesheet in Chromium", () => {
     fixture.append(card);
     const item = { path: "synthetic/report.xlsx", title: "报告.xlsx", id: "fake-xlsx" };
     const opened = vi.fn();
-    const read = vi.fn(async (_id: string, v: string | number) => ({
-      v,
-      data,
-      encoding: "base64",
-    }));
+    const staleRead: { finish?: () => void; signal?: AbortSignal } = {};
+    const read = vi.fn(async (_id: string, v: string | number, signal?: AbortSignal) => {
+      if (v === 4 && !staleRead.finish) {
+        staleRead.signal = signal;
+        await new Promise<void>((resolve) => {
+          staleRead.finish = resolve;
+        });
+      }
+      return { v, data, encoding: "base64" };
+    });
     const mount = (v: number, size = atob(data).length) => {
       const entries = new Map([[item.id, { item, version: { v, size } }]]);
       api.mountExisting(fixture, entries, opened, read);
@@ -167,6 +172,30 @@ describe("native output-preview boot and stylesheet in Chromium", () => {
     await page.getByRole("button", { name: "预览文件：报告.xlsx" }).click();
     expect(opened).toHaveBeenCalledExactlyOnceWith(item.id, { v: 3 });
     expect(read).toHaveBeenCalledTimes(2);
+    expect(page.getByRole("button", { name: "打开文件" }).element()).toBeTruthy();
+
+    // A corrected size can arrive for the same version. Only remove metadata
+    // injected by the cover owner, never the card's original text/actions.
+    const baseMeta = card.querySelector(".laolao-delivery-card__meta")!;
+    baseMeta.prepend(document.createTextNode("表格 · 请在碧琪中打开"));
+    mount(3, 0);
+    expect(card.querySelector(".pinkie-cover")).toBeNull();
+    expect(baseMeta.textContent).toBe("表格 · 请在碧琪中打开");
+    mount(4);
+    await vi.waitFor(() => expect(staleRead.finish).toBeDefined());
+    mount(4, 0);
+    expect(staleRead.signal?.aborted).toBe(true);
+    staleRead.finish?.();
+    await Promise.resolve();
+    expect(card.querySelector(".pinkie-cover")).toBeNull();
+    expect(baseMeta.textContent).toBe("表格 · 请在碧琪中打开");
+    mount(4);
+    await vi.waitFor(() =>
+      expect(card.querySelector(".pinkie-cover")?.textContent).toContain("门店"),
+    );
+    expect(baseMeta.textContent).toBe("表格 · 请在碧琪中打开 · 2 张工作表");
+    expect(card.querySelectorAll(".pinkie-cover")).toHaveLength(1);
+    expect(read.mock.calls.map(([, version]) => version)).toEqual([1, 3, 4, 4]);
     expect(page.getByRole("button", { name: "打开文件" }).element()).toBeTruthy();
   });
 
