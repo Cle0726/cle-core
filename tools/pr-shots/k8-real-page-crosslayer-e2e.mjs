@@ -712,6 +712,18 @@ async function verifyBoard(browser) {
   }
 }
 
+async function cleanupFixtureHome(home) {
+  try {
+    await rm(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  } catch (error) {
+    // Windows may keep the fixture's SQLite file locked until Node exits.
+    if (process.platform !== "win32" || !["EBUSY", "EPERM"].includes(error?.code)) {
+      throw error;
+    }
+    console.warn(`K8 crosslayer: temporary fixture cleanup deferred (${error.code})`);
+  }
+}
+
 const home = await mkdtemp(path.join(tmpdir(), "cle-k8-crosslayer-"));
 try {
   process.env.HOME = home;
@@ -728,5 +740,5 @@ try {
     await browser.close();
   }
 } finally {
-  await rm(home, { recursive: true, force: true });
+  await cleanupFixtureHome(home);
 }
