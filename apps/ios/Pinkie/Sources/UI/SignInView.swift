@@ -93,7 +93,9 @@ struct ComputersView: View {
     private func row(_ computer: PinkieDevice) -> some View {
         let online = computer.online == true
         let current = self.model.computerId == computer.id && self.model.connection == .on
-        return Button { current ? self.onClose?() : self.connect(computer) } label: {
+        return Button {
+            if current { self.onClose?() } else { self.connect(computer) }
+        } label: {
             HStack(spacing: 12) {
                 Circle().fill(online ? Glass.good : Glass.inkSoft.opacity(0.4)).frame(width: 9, height: 9)
                 VStack(alignment: .leading, spacing: 2) {

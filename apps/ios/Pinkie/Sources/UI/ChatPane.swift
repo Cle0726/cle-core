@@ -178,7 +178,7 @@ private struct Composer: View {
     }
 
     private static func shrink(_ data: Data) async -> Data? {
-        await Task.detached {
+        await Task.detached { () -> Data? in
             guard let image = UIImage(data: data) else { return nil }
             let scale = min(1, 1600 / max(image.size.width, image.size.height))
             let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)

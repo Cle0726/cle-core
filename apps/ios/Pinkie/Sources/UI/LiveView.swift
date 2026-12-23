@@ -70,7 +70,7 @@ struct LiveView: View {
                 Spacer()
                 Text(self.live.state.label).font(.subheadline.weight(.semibold)).padding(.horizontal, 18).padding(.vertical, 12).glass(.capsule)
                 Spacer()
-                Button(mine ? "交还" : "接管") { self.doing.run { mine ? try await self.live.handBack() : try await self.live.takeOver() } }
+                Button(mine ? "交还" : "接管") { self.doing.run { if mine { try await self.live.handBack() } else { try await self.live.takeOver() } } }
                     .buttonStyle(MainPill())
                     .disabled(self.doing.busy || !(mine || self.live.state.available))
             }
