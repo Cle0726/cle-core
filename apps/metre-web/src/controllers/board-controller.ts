@@ -244,6 +244,10 @@ export class BoardController implements ReactiveController {
     host.addController(this);
   }
 
+  getScope(): MetreBoardScope | undefined {
+    return this.scope;
+  }
+
   getState(): BoardControllerState {
     return this.state;
   }
