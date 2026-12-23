@@ -126,6 +126,20 @@ describe("createMarkdownPreview: images", () => {
     expect(img?.getAttribute("alt")).toBe("x");
   });
 
+  it.each([false, true])("preserves approved native images in enhanced=%s", (enhanced) => {
+    const preview = createMarkdownPreview({ enhanced });
+    const out = html(preview.render("![图](clekk-material://preview/asset/photo.png)"));
+    expect(out.querySelector("img")?.getAttribute("src")).toBe(
+      "clekk-material://preview/asset/photo.png",
+    );
+    expect(
+      html(preview.render("![图](https://example.com/image.png)")).querySelector("img"),
+    ).toBeNull();
+    expect(
+      html(preview.render("![图](data:image/svg+xml;base64,AAAA)")).querySelector("img"),
+    ).toBeNull();
+  });
+
   it("lets enhanced-mode relative images through the sanitizer", () => {
     const preview = createMarkdownPreview({ enhanced: true, assetToken: TOKEN });
     const img = html(preview.render("![图](pics/a.png)")).querySelector("img");
@@ -196,6 +210,16 @@ describe("renderMarkdownPreviewDocument", () => {
     expect(target.querySelector(".markdown-table > table")).not.toBeNull();
     expect(target.querySelector("a")?.rel).toBe("noopener noreferrer");
     expect(target.dataset.rendered).toBe("markdown");
+  });
+
+  it("restores only the three trusted GFM text-align values after sanitizing the table", () => {
+    const { source, target } = documentFor("| 左 | 中 | 右 |\n|:---|:---:|---:|\n| 1 | 2 | 3 |");
+    const preview = createMarkdownPreview();
+    expect(html(preview.render(source.textContent!)).querySelector("[style]")).toBeNull();
+    renderMarkdownPreviewDocument(source, target, preview);
+    expect(
+      [...target.querySelectorAll<HTMLElement>("th,td")].map((cell) => cell.style.textAlign),
+    ).toEqual(["left", "center", "right", "left", "center", "right"]);
   });
 
   it("hands each math placeholder to the math renderer with the preview's KaTeX options", () => {
