@@ -227,6 +227,47 @@ describe("native sidebar projects", () => {
     expect(document.querySelector("[data-k6-sidebar-native]")).toBeNull();
   });
 
+  it("uses a supplied browser validator, shows its rejection and retries without invoking the default RPC", async () => {
+    const f = fixture();
+    delete f.host.webkit;
+    const request = vi.fn(async (_method: string, _params?: unknown) => ({
+      path: "/canonical/reference",
+    }));
+    request.mockRejectedValueOnce(new Error("reference unavailable"));
+    const pick = f.controller.pickFolder as (
+      path: string,
+      validator: typeof request,
+    ) => Promise<unknown>;
+    const pending = pick("/initial", request);
+    const modal = document.querySelector<HTMLElement>("[data-k6-sidebar-native]")!;
+    const input = modal.querySelector<HTMLInputElement>("input")!;
+    const submit = () =>
+      modal
+        .querySelector("form")!
+        .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    input.value = "/invalid";
+    submit();
+    expect(request).toHaveBeenCalledExactlyOnceWith("pinkie.project.validate", {
+      path: "/invalid",
+    });
+    await vi.waitFor(() =>
+      expect(modal.querySelector("[role=status]")?.textContent).toBe("reference unavailable"),
+    );
+    expect(modal.isConnected).toBe(true);
+    input.value = "  /valid  ";
+    submit();
+    expect(await pending).toEqual({ path: "/canonical/reference", name: "reference" });
+    expect(f.request).not.toHaveBeenCalled();
+    expect(f.state.projects).toEqual({});
+    const cancelPick = pick("/initial", request);
+    document
+      .querySelector<HTMLElement>("[data-k6-sidebar-native]")!
+      .dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(await cancelPick).toBeNull();
+    expect(request).toHaveBeenCalledTimes(2);
+    f.controller.dispose();
+  });
+
   it("creates named bound sessions in the correct group with unique labels", async () => {
     const f = fixture();
     const result = f.controller.chooseFolderProject();
