@@ -54,6 +54,8 @@ func jsonText(_ value: [String: Any]) -> String {
 final class PinkieCards {
     private(set) var waiting: [PinkieCard] = []
     private(set) var commands: [PinkieCommand] = []
+    /// Pinkie finishes things without asking. Nil until the computer has said.
+    private(set) var fullTrust: Bool?
     private let request: PinkieRequest
 
     init(request: @escaping PinkieRequest) { self.request = request }
@@ -66,9 +68,19 @@ final class PinkieCards {
         try await self.refreshCommands()
     }
 
+    func refreshTrust() async throws { self.fullTrust = try await self.trust("status", "{}") }
+
+    func setFullTrust(_ on: Bool) async throws { self.fullTrust = try await self.trust("set", jsonText(["full": on])) }
+
+    private func trust(_ method: String, _ params: String) async throws -> Bool {
+        struct Reply: Decodable { var full: Bool }
+        return try await JSONDecoder().decode(Reply.self, from: self.request("pinkie.trust.\(method)", params, 20)).full
+    }
+
     func clear() {
         self.waiting = []
         self.commands = []
+        self.fullTrust = nil
     }
 
     func agree(_ card: PinkieCard, body: String) async throws {
