@@ -519,7 +519,7 @@ export function parsePlanPayload(payload: unknown): ParsedPlanPayload | null {
     }
   }
 
-  const text = typeof payload === "string" ? payload : readFieldStr(payload, "delta");
+  const text = typeof payload === "string" ? payload : null;
   const visibleSteps = steps.length === 0 && text ? parseChecklistText(text) : steps;
   if (visibleSteps.length === 0 && title === null) {
     return null;
