@@ -242,3 +242,68 @@ describe("scheduleDefaultSteer", () => {
     expect(steer).not.toHaveBeenCalled();
   });
 });
+
+describe("session-scoped receipts and queue rows", () => {
+  it("does not share receipt throttles or notify for the prior session record", async () => {
+    let finishFirst: (ids: string[]) => void = () => {};
+    const prune = vi
+      .fn()
+      .mockImplementationOnce(
+        () =>
+          new Promise<string[]>((resolve) => {
+            finishFirst = resolve;
+          }),
+      )
+      .mockResolvedValueOnce(["q1", "q1", "foreign-id"]);
+    const notify = vi.fn();
+    const pane = makePane({
+      currentSessionId: "record-a",
+      chatQueue: [queued("q1", "a", { kind: "steered" })],
+    });
+    const controller = new QueueSteerController({
+      notify,
+      onQueueRecovery: { pruneDelivered: prune },
+    });
+    const first = controller.pruneDelivered(pane);
+    await Promise.resolve();
+    pane.state!.currentSessionId = "record-b";
+    const second = controller.pruneDelivered(pane);
+    await expect(second).resolves.toEqual(["q1"]);
+    finishFirst(["q1"]);
+    await expect(first).resolves.toEqual([]);
+    expect(prune).toHaveBeenCalledTimes(2);
+    expect(notify).toHaveBeenCalledExactlyOnceWith("已追加到当前任务。");
+  });
+
+  it("ignores a foreign queue row with a duplicate ID when updating the current card", async () => {
+    const foreign = queued("q1", "foreign", { sessionKey: "agent:main:other" });
+    const pane = makePane({
+      chatRunId: "run-1",
+      chatQueue: [queued("q1", "local")],
+      steerQueuedChatMessage: vi.fn(async () => {
+        pane.state!.chatQueue!.unshift(foreign);
+        return { status: "accepted" };
+      }),
+    });
+    const controller = new QueueSteerController();
+    await expect(controller.steerQueued(pane, "q1")).resolves.toEqual({ state: "steered" });
+    expect(pane.state!.chatQueue![0]).toBe(foreign);
+    expect(pane.state!.chatQueue![1]).toMatchObject({ kind: "steered", text: "local" });
+  });
+
+  it("does not observe a same-text row created after a same-key record replacement", async () => {
+    vi.useFakeTimers();
+    const steer = vi.fn(async () => ({ status: "accepted" }));
+    const pane = makePane({
+      currentSessionId: "record-a",
+      chatRunId: "run-1",
+      steerQueuedChatMessage: steer,
+    });
+    const controller = new QueueSteerController();
+    controller.scheduleDefaultSteer(pane, "same text");
+    pane.state!.currentSessionId = "record-b";
+    pane.state!.chatQueue = [queued("q1", "same text")];
+    await vi.runAllTimersAsync();
+    expect(steer).not.toHaveBeenCalled();
+  });
+});

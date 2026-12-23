@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { installMaterialPreview } from "./material-preview-boot.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -77,6 +77,14 @@ function buildRail(paths: string[]): HTMLElement {
   return rail;
 }
 
+function buildDelivery(path: string): HTMLElement {
+  const card = document.createElement("div");
+  card.className = "laolao-delivery-card";
+  card.dataset.laolaoMaterialPath = path;
+  document.body.append(card);
+  return card;
+}
+
 beforeEach(() => {
   document.body.innerHTML = "";
   Reflect.deleteProperty(hostRecord(), "Pinkie");
@@ -89,8 +97,10 @@ afterEach(() => {
     entry?.dispose();
   }
   document.body.innerHTML = "";
+  vi.unstubAllGlobals();
   Reflect.deleteProperty(hostRecord(), "Pinkie");
   Reflect.deleteProperty(hostRecord(), "__laolaoMaterialPreviewResult");
+  Reflect.deleteProperty(hostRecord(), "__laolaoMaterialPreviewToast");
 });
 
 describe("installMaterialPreview", () => {
@@ -102,6 +112,185 @@ describe("installMaterialPreview", () => {
 
     expect(result).toBeNull();
     expect(readPinkie()?.["materialPreview"]).toBe(existing);
+  });
+
+  it("yields to a deferred legacy script before it publishes the API", () => {
+    const script = document.createElement("script");
+    script.defer = true;
+    script.src = "/laolao-material-preview.js?v=fixture";
+    document.body.append(script);
+
+    const stillPending = installMaterialPreview();
+    if (stillPending) {
+      installed.push(stillPending);
+    }
+    expect(stillPending).toBeNull();
+    expect(readPinkie()?.["materialPreview"]).toBeUndefined();
+    expect(hostRecord()["__laolaoMaterialPreviewResult"]).toBeUndefined();
+
+    script.type = "application/x-pinkie-legacy";
+    expect(install().publicApi).toBe(readPinkie()?.["materialPreview"]);
+  });
+
+  it.each(["pinkie-native-bridge-ready", "pywebviewready"])(
+    "refreshes existing cards once when %s announces a late bridge",
+    async (eventName) => {
+      const card = buildDelivery("/mock/composed.txt");
+      const previewMaterial = vi.fn(() => ({ ok: true, size: 42 }));
+      const result = install();
+      result.publicApi.decorateDeliveries();
+      expect(card.textContent).toContain("请在碧琪中打开");
+      expect(card.querySelector(".laolao-delivery-card__name")?.getAttribute("role")).toBeNull();
+      expect(previewMaterial).not.toHaveBeenCalled();
+
+      vi.stubGlobal("pywebview", { api: { preview_material: previewMaterial } });
+      window.dispatchEvent(new Event(eventName));
+      window.dispatchEvent(new Event(eventName));
+
+      await vi.waitFor(() => expect(card.textContent).toContain("42 字节"));
+      expect(previewMaterial.mock.calls).toHaveLength(2);
+      expect(previewMaterial).toHaveBeenNthCalledWith(1, {
+        action: "check",
+        path: "/mock/composed.txt",
+        kind: "text",
+      });
+      expect(card.querySelector(".laolao-delivery-card__name")?.getAttribute("role")).toBe(
+        "button",
+      );
+    },
+  );
+
+  it("uses the output bridge for a keyboard-opened delivery title without a second preview", async () => {
+    const path = "/mock/composed.txt";
+    const card = buildDelivery(path);
+    const url = "data:text/plain;base64,Zml4dHVyZQ==";
+    const previewMaterial = vi.fn(({ action }: { action: string }) =>
+      action === "open" ? { ok: true, url } : { ok: true, size: 7 },
+    );
+    const fromNative = vi.fn(
+      (body: HTMLElement, _target: unknown, _source: string, _signal: AbortSignal) => {
+        body.textContent = "Rendered through output preview";
+      },
+    );
+    const isDocument = vi.fn((candidate: string) => candidate === path);
+    vi.stubGlobal("pywebview", { api: { preview_material: previewMaterial } });
+    hostRecord()["Pinkie"] = { outputPreview: { isDocument, fromNative } };
+    const result = install();
+    result.publicApi.decorateDeliveries();
+    const title = card.querySelector<HTMLElement>(".laolao-delivery-card__name");
+    expect(title?.getAttribute("role")).toBe("button");
+    expect(title?.tabIndex).toBe(0);
+    title?.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
+    );
+
+    await vi.waitFor(() => expect(fromNative).toHaveBeenCalledTimes(1));
+    const body = document.querySelector(".laolao-material-preview__body");
+    expect(fromNative).toHaveBeenCalledWith(
+      body,
+      expect.objectContaining({ path, kind: "text" }),
+      url,
+      expect.any(AbortSignal),
+    );
+    expect(body?.textContent).toBe("Rendered through output preview");
+    expect(body?.querySelector("iframe")).toBeNull();
+    const signal = fromNative.mock.calls[0]?.[3];
+    result.publicApi.closePreview();
+    expect(signal?.aborted).toBe(true);
+  });
+
+  it("forwards unrelated native replies and preserves a later callback owner on disposal", async () => {
+    const previous = vi.fn();
+    const laterToast = vi.fn();
+    const postMessage = vi.fn<(payload: { requestId: string }) => void>();
+    hostRecord()["__laolaoMaterialPreviewResult"] = previous;
+    vi.stubGlobal("webkit", { messageHandlers: { laolaoMaterialPreview: { postMessage } } });
+    const result = install();
+    result.publicApi.openPreview(null, {
+      path: "/mock/draft.txt",
+      name: "draft.txt",
+      kind: "text",
+    });
+    expect(postMessage).toHaveBeenCalledTimes(1);
+    const requestId = postMessage.mock.calls[0]?.[0].requestId;
+    expect(requestId).toEqual(expect.any(String));
+
+    const onResult = hostRecord()["__laolaoMaterialPreviewResult"];
+    expect(typeof onResult).toBe("function");
+    if (typeof onResult === "function") {
+      const unrelated = { requestId: "different-fixture", ok: true };
+      onResult(unrelated);
+      expect(previous).toHaveBeenCalledWith(unrelated);
+      expect(document.querySelector("iframe")).toBeNull();
+      onResult({ requestId, ok: true, url: "data:text/plain,fixture" });
+    }
+    await vi.waitFor(() => expect(document.querySelector("iframe")).not.toBeNull());
+
+    hostRecord()["__laolaoMaterialPreviewToast"] = laterToast;
+    result.dispose();
+    expect(hostRecord()["__laolaoMaterialPreviewResult"]).toBe(previous);
+    expect(hostRecord()["__laolaoMaterialPreviewToast"]).toBe(laterToast);
+  });
+
+  it("does not reopen the material menu when a previous anchor resolves after Escape", async () => {
+    const rail = buildRail(["first.txt", "second.txt"]);
+    const pending = new Map<string, (result: { ok: boolean }) => void>();
+    vi.stubGlobal("pywebview", {
+      api: {
+        preview_material: ({ path }: { path: string }) =>
+          new Promise<{ ok: boolean }>((complete) => {
+            pending.set(path, complete);
+          }),
+      },
+    });
+    const result = install();
+    result.publicApi.decorateRail(rail);
+    const actions = rail.querySelectorAll<HTMLButtonElement>("[data-laolao-file-actions='1']");
+    expect(actions).toHaveLength(2);
+    actions[0]?.click();
+    actions[1]?.click();
+    await flush();
+    expect(pending.size).toBe(2);
+
+    pending.get("/mock/workspace/second.txt")?.({ ok: true });
+    await flush();
+    expect(document.querySelector(".laolao-material-menu")).not.toBeNull();
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    expect(document.querySelector(".laolao-material-menu")).toBeNull();
+
+    pending.get("/mock/workspace/first.txt")?.({ ok: true });
+    await flush();
+    expect(document.querySelector(".laolao-material-menu")).toBeNull();
+  });
+
+  it("routes recognized document links directly and leaves default-app fallback explicit", async () => {
+    const path = "/mock/draft.txt";
+    const markdown = document.createElement("div");
+    markdown.className = "markdown";
+    const link = document.createElement("a");
+    link.setAttribute("href", path);
+    link.textContent = "draft.txt";
+    markdown.append(link);
+    document.body.append(markdown);
+    const previewMaterial = vi.fn(() => ({ ok: true, url: "data:text/plain,fixture" }));
+    const offerDefault = vi.fn();
+    vi.stubGlobal("pywebview", { api: { preview_material: previewMaterial } });
+    hostRecord()["Pinkie"] = {
+      outputPreview: {
+        isDocument: (candidate: string) => candidate === path,
+        fromNative: () => Promise.reject(new Error("synthetic rendering failed")),
+        offerDefault,
+      },
+    };
+    install();
+    link.click();
+
+    await vi.waitFor(() => expect(offerDefault).toHaveBeenCalledTimes(1));
+    expect(previewMaterial).toHaveBeenCalledExactlyOnceWith({ action: "open", path, kind: "text" });
+    expect(document.querySelector(".laolao-material-menu")).toBeNull();
+    expect(document.querySelector(".laolao-material-preview__error")?.textContent).toBe(
+      "synthetic rendering failed",
+    );
   });
 
   it("assigns a frozen public API and removes it on dispose", () => {

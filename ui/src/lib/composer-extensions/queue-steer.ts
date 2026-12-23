@@ -141,7 +141,27 @@ export function followUpToggleCopy(mode: FollowUpMode): FollowUpToggleCopy {
       };
 }
 
+interface QueueSessionScope {
+  state: ChatPaneState | undefined;
+  sessionKey: string | undefined;
+  sessionId: string | undefined;
+}
+
+function captureScope(pane: ChatPane): QueueSessionScope {
+  const state = pane.state;
+  return { state, sessionKey: state?.sessionKey, sessionId: state?.currentSessionId };
+}
+
+function scopeMatches(pane: ChatPane, scope: QueueSessionScope): boolean {
+  return (
+    pane.state === scope.state &&
+    pane.state?.sessionKey === scope.sessionKey &&
+    pane.state?.currentSessionId === scope.sessionId
+  );
+}
+
 interface PendingSteerTicket {
+  scope: QueueSessionScope;
   text: string;
   ids: Set<string>;
   startedAt: number;
@@ -149,6 +169,7 @@ interface PendingSteerTicket {
 }
 
 interface ReceiptCheck {
+  scope: QueueSessionScope;
   at: number;
   promise: Promise<string[]> | null;
 }
@@ -185,17 +206,55 @@ const DEFAULT_UNCONFIRMED_ERROR = "送达未确认，请核对聊天记录后再
 const SUPPORTED_QUEUE_SESSION_RE = /^agent:(?:main|project|thinking|learning|unrestricted):/;
 const METRE_SESSION_RE = /^agent:metre:/;
 
+// The native busy queue allocates its future send ID and timestamp before
+// sending anything. This treats that exact untouched state as queued; an ID
+// by itself is not a receipt or an in-flight submission. The native cards
+// for the metre session behave the same way (they are just never offered
+// the queue/append toggle).
+export function nativeQueueItemInFlight(item: ChatQueueItem | null | undefined): boolean {
+  const reservedOnly =
+    (SUPPORTED_QUEUE_SESSION_RE.test(String(item?.sessionKey ?? "")) ||
+      METRE_SESSION_RE.test(String(item?.sessionKey ?? ""))) &&
+    item?.sendAttempts === 0 &&
+    !item?.sendState &&
+    !item?.pendingRunId &&
+    !item?.sendRequestStartedAtMs &&
+    item?.queueMode !== "steer" &&
+    item?.kind !== "steered";
+  if (reservedOnly) {
+    return false;
+  }
+  return Boolean(
+    item?.kind === "steered" ||
+    item?.sendRunId ||
+    item?.pendingRunId ||
+    item?.sendRequestStartedAtMs ||
+    item?.queueMode === "steer" ||
+    IN_FLIGHT_SEND_STATES.has(String(item?.sendState)),
+  );
+}
+
+export function matchesQueueItemSession(
+  item: ChatQueueItem,
+  sessionKey: string | undefined,
+): boolean {
+  return !item.sessionKey || item.sessionKey === sessionKey;
+}
+
 export class QueueSteerController {
   private readonly notify: (message: string) => void;
   private readonly recoveryBridge: QueueRecoveryBridge | undefined;
   private readonly refreshCurrentChat: ((pane: ChatPane) => void) | undefined;
   private readonly renderDomControls: boolean;
 
-  private readonly steeringByPane = new WeakMap<ChatPane, Map<string, Promise<SteerOutcome>>>();
+  private readonly steeringByPane = new WeakMap<
+    ChatPane,
+    { scope: QueueSessionScope; pending: Map<string, Promise<SteerOutcome>> }
+  >();
   private readonly pendingByPane = new WeakMap<ChatPane, PendingSteerTicket[]>();
   private readonly followUpModeByPane = new WeakMap<
     ChatPane,
-    { mode: FollowUpMode; sessionKey: string }
+    QueueSessionScope & { mode: FollowUpMode }
   >();
   private readonly receiptChecks = new WeakMap<ChatPane, ReceiptCheck>();
 
@@ -293,9 +352,7 @@ export class QueueSteerController {
     pane: ChatPane | null | undefined,
     item: ChatQueueItem | null | undefined,
   ): boolean {
-    return (
-      !item?.sessionKey || !pane?.state?.sessionKey || item.sessionKey === pane.state.sessionKey
-    );
+    return item != null && matchesQueueItemSession(item, pane?.state?.sessionKey);
   }
 
   private itemFor(
@@ -304,33 +361,6 @@ export class QueueSteerController {
   ): ChatQueueItem | null {
     return (
       this.queueFor(pane).find((item) => item?.id === id && this.sameSession(pane, item)) ?? null
-    );
-  }
-
-  // The native busy queue allocates its future send ID and timestamp before
-  // sending anything. This treats that exact untouched state as queued; an ID
-  // by itself is not a receipt or an in-flight submission. The native cards
-  // for the metre session behave the same way (they are just never offered
-  // the queue/append toggle).
-  private nativeInFlight(item: ChatQueueItem | null | undefined): boolean {
-    const reservedOnly =
-      (QueueSteerController.supportedQueueSession(item?.sessionKey) ||
-        METRE_SESSION_RE.test(String(item?.sessionKey ?? ""))) &&
-      item?.sendAttempts === 0 &&
-      !item?.sendState &&
-      !item?.pendingRunId &&
-      !item?.sendRequestStartedAtMs &&
-      item?.queueMode !== "steer" &&
-      item?.kind !== "steered";
-    if (reservedOnly) {
-      return false;
-    }
-    return Boolean(
-      item?.sendRunId ||
-      item?.pendingRunId ||
-      item?.sendRequestStartedAtMs ||
-      item?.queueMode === "steer" ||
-      IN_FLIGHT_SEND_STATES.has(String(item?.sendState)),
     );
   }
 
@@ -350,11 +380,11 @@ export class QueueSteerController {
     }
     // An accepted steer cannot be taken back locally. Re-queueing it would
     // send the same instruction again after the current run ends.
-    if (item.kind === "steered" || this.nativeInFlight(item)) {
+    if (nativeQueueItemInFlight(item)) {
       return null;
     }
     state.chatQueue = this.queueFor(pane).map((entry) =>
-      entry?.id === id
+      entry === item
         ? Object.assign({}, entry, {
             kind: "queued",
             pendingRunId: undefined,
@@ -385,15 +415,12 @@ export class QueueSteerController {
   // timeout is never permission to send a second copy automatically.
   restoreMissingQueuedItem(pane: ChatPane, original: ChatQueueItem | null): ChatQueueItem | null {
     const state = pane.state;
-    if (!state || !original) {
+    if (!state || !original || !this.sameSession(pane, original)) {
       return null;
     }
     const existing = this.itemFor(pane, original.id);
     if (existing) {
       return existing;
-    }
-    if (original.sessionKey && state.sessionKey && original.sessionKey !== state.sessionKey) {
-      return null;
     }
     state.chatQueue = [
       ...this.queueFor(pane),
@@ -426,40 +453,37 @@ export class QueueSteerController {
     if (typeof prune !== "function") {
       return [];
     }
-    const queue = this.queueFor(pane);
-    if (
-      !queue.some(
-        (item) =>
-          item?.kind === "steered" || item?.queueMode === "steer" || this.nativeInFlight(item),
-      )
-    ) {
+    const idsToCheck = new Set(
+      this.queueFor(pane)
+        .filter((item) => this.sameSession(pane, item) && nativeQueueItemInFlight(item))
+        .map((item) => item.id),
+    );
+    if (idsToCheck.size === 0) {
       return [];
     }
-    const previous = this.receiptChecks.get(pane);
+    const existing = this.receiptChecks.get(pane);
+    const previous = existing && scopeMatches(pane, existing.scope) ? existing : undefined;
     if (previous?.promise) {
       return previous.promise;
     }
     if (!force && previous && Date.now() - previous.at < 1000) {
       return [];
     }
-    const check: ReceiptCheck = { at: Date.now(), promise: null };
-    const state = pane.state;
-    const sessionKey = state?.sessionKey;
-    const sessionId = state?.currentSessionId;
+    const check: ReceiptCheck = { scope: captureScope(pane), at: Date.now(), promise: null };
     this.receiptChecks.set(pane, check);
-    check.promise = Promise.resolve(prune(pane))
+    check.promise = Promise.resolve()
+      .then(() => (scopeMatches(pane, check.scope) ? prune(pane) : []))
       .then((ids) => {
-        if (
-          pane.state !== state ||
-          state?.sessionKey !== sessionKey ||
-          state?.currentSessionId !== sessionId
-        ) {
+        if (!scopeMatches(pane, check.scope)) {
           return [];
         }
-        if (ids?.length) {
+        const confirmed = Array.isArray(ids)
+          ? [...new Set(ids.filter((id) => idsToCheck.has(id)))]
+          : [];
+        if (confirmed.length) {
           this.notify("已追加到当前任务。");
         }
-        return Array.isArray(ids) ? ids : [];
+        return confirmed;
       })
       .catch(() => [] as string[])
       .finally(() => {
@@ -469,6 +493,7 @@ export class QueueSteerController {
   }
 
   private async settleFallback(pane: ChatPane, id: string, reason: string): Promise<void> {
+    const scope = captureScope(pane);
     // Unknown delivery is not proof that sending failed. Only confirmed
     // unsent cards may enter the ordinary retry path.
     if (this.itemFor(pane, id)?.sendState !== "unconfirmed") {
@@ -476,7 +501,13 @@ export class QueueSteerController {
     }
     // Native retry can be asynchronous. This keeps the original card as the
     // one recoverable source, including after a failure or disconnect.
+    if (!scopeMatches(pane, scope)) {
+      return;
+    }
     setTimeout(() => {
+      if (!scopeMatches(pane, scope)) {
+        return;
+      }
       const item = this.itemFor(pane, id);
       if (!item) {
         return;
@@ -496,15 +527,11 @@ export class QueueSteerController {
     if (!original) {
       return { state: "gone" };
     }
-    const state = pane.state;
-    const sessionKey = state?.sessionKey;
-    const sessionId = state?.currentSessionId;
-    const currentScope = (): boolean =>
-      pane.state === state &&
-      state?.sessionKey === sessionKey &&
-      state?.currentSessionId === sessionId;
+    const scope = captureScope(pane);
+    const state = scope.state;
+    const currentScope = (): boolean => scopeMatches(pane, scope);
 
-    if (original.kind === "steered" || this.nativeInFlight(original)) {
+    if (nativeQueueItemInFlight(original)) {
       await this.pruneDelivered(pane, true);
       if (!currentScope()) {
         return { state: "superseded" };
@@ -512,6 +539,11 @@ export class QueueSteerController {
       return { state: this.itemFor(pane, id) ? "unconfirmed" : "delivered" };
     }
 
+    // The delegated action only accepts an ID. Do not send it a key shared
+    // by a different record, even if the visible card itself is scoped.
+    if (this.queueFor(pane).some((entry) => entry !== original && entry.id === id)) {
+      return { state: "retained" };
+    }
     const runId = state?.chatRunId;
     const steer = this.nativeQueueMethod(pane, "steerQueuedChatMessage");
     if (!runId || !steer) {
@@ -519,7 +551,7 @@ export class QueueSteerController {
         this.notify("这轮结束后发送。");
       }
       await this.settleFallback(pane, id, "no-tracked-run");
-      return { state: "queued" };
+      return { state: currentScope() ? "queued" : "superseded" };
     }
 
     let receipt: SteerReceipt | undefined;
@@ -548,14 +580,14 @@ export class QueueSteerController {
         this.notify("追加的送达状态还未确认，原文已保留，请勿重复发送。");
       }
       await this.settleFallback(pane, id, "steer-race-missing-card");
-      return { state: "unconfirmed" };
+      return { state: currentScope() ? "unconfirmed" : "superseded" };
     }
 
     const accepted = ACCEPTED_STATUSES.has(String(receipt?.status));
     if (accepted || current.kind === "steered") {
       if (current.kind !== "steered" && state) {
         state.chatQueue = this.queueFor(pane).map((item) =>
-          item.id === id
+          item === current
             ? Object.assign({}, item, {
                 kind: "steered",
                 pendingRunId: receipt?.runId || runId,
@@ -574,7 +606,7 @@ export class QueueSteerController {
 
     // 2026.10 keeps the submission in its outbox and returns void. Its
     // sending/submitting fields and idempotency key must stay intact.
-    if (this.nativeInFlight(current)) {
+    if (nativeQueueItemInFlight(current)) {
       await this.pruneDelivered(pane, true);
       if (!currentScope()) {
         return { state: "superseded" };
@@ -587,7 +619,7 @@ export class QueueSteerController {
     // for proof.
     if (state) {
       state.chatQueue = this.queueFor(pane).map((item) =>
-        item.id === id
+        item === current
           ? Object.assign({}, item, {
               sendState: item.sendState === "failed" ? "failed" : "unconfirmed",
               sendError: item.sendError || DEFAULT_UNCONFIRMED_ERROR,
@@ -604,16 +636,16 @@ export class QueueSteerController {
   }
 
   steerQueued(pane: ChatPane, id: string, options: SteerOptions = {}): Promise<SteerOutcome> {
-    let perPane = this.steeringByPane.get(pane);
-    if (!perPane) {
-      perPane = new Map<string, Promise<SteerOutcome>>();
-      this.steeringByPane.set(pane, perPane);
+    let entry = this.steeringByPane.get(pane);
+    if (!entry || !scopeMatches(pane, entry.scope)) {
+      entry = { scope: captureScope(pane), pending: new Map() };
+      this.steeringByPane.set(pane, entry);
     }
-    const existing = perPane.get(id);
+    const pending = entry.pending;
+    const existing = pending.get(id);
     if (existing) {
       return existing;
     }
-    const pending = perPane;
     const promise = this.performSteer(pane, id, options).finally(() => pending.delete(id));
     pending.set(id, promise);
     return promise;
@@ -623,11 +655,11 @@ export class QueueSteerController {
     if (!pane || !this.paneBusy(pane) || !QueueSteerController.normalizedText(text)) {
       return;
     }
-    const state = pane.state;
-    const sessionKey = state?.sessionKey;
+    const scope = captureScope(pane);
     const pending = this.pendingByPane.get(pane) ?? [];
     const startedAt = Date.now();
     const ticket: PendingSteerTicket = {
+      scope,
       text: QueueSteerController.normalizedText(text),
       ids: new Set(this.queueFor(pane).map((item) => item?.id)),
       startedAt,
@@ -636,7 +668,14 @@ export class QueueSteerController {
     // A click/keypress can be observed twice while a component remounts. This
     // keeps the one short-lived intent, but allows intentionally repeated
     // messages.
-    if (pending.some((entry) => entry.text === ticket.text && startedAt - entry.startedAt < 300)) {
+    if (
+      pending.some(
+        (entry) =>
+          scopeMatches(pane, entry.scope) &&
+          entry.text === ticket.text &&
+          startedAt - entry.startedAt < 300,
+      )
+    ) {
       return;
     }
     pending.push(ticket);
@@ -644,7 +683,7 @@ export class QueueSteerController {
 
     const observe = (): void => {
       ticket.attempts += 1;
-      if (pane.state !== state || state?.sessionKey !== sessionKey) {
+      if (!scopeMatches(pane, scope)) {
         this.pendingByPane.set(
           pane,
           (this.pendingByPane.get(pane) ?? []).filter((entry) => entry !== ticket),
@@ -666,7 +705,7 @@ export class QueueSteerController {
         void this.steerQueued(pane, item.id, { automatic: true });
         return;
       }
-      if (ticket.attempts < 30 && pane.isConnected && pane.state === state && this.paneBusy(pane)) {
+      if (ticket.attempts < 30 && pane.isConnected && this.paneBusy(pane)) {
         setTimeout(observe, 25);
         return;
       }
@@ -714,8 +753,8 @@ export class QueueSteerController {
     }
     const el = row as HTMLElement;
     const direct = el.getAttribute("data-chat-queue-item") || el.dataset.pinkieQueueId;
-    if (direct && this.itemFor(pane, direct)) {
-      return direct;
+    if (direct) {
+      return this.itemFor(pane, direct) ? direct : null;
     }
     const visible = this.visibleQueueFor(pane);
     const rows = Array.from(pane.querySelectorAll(".chat-queue__item"));
@@ -735,9 +774,7 @@ export class QueueSteerController {
 
   getFollowUpMode(pane: ChatPane | null): FollowUpMode {
     const entry = pane ? this.followUpModeByPane.get(pane) : undefined;
-    return entry?.mode === "queue" && entry.sessionKey === String(pane?.state?.sessionKey ?? "")
-      ? "queue"
-      : "steer";
+    return pane && entry?.mode === "queue" && scopeMatches(pane, entry) ? "queue" : "steer";
   }
 
   /**
@@ -751,7 +788,7 @@ export class QueueSteerController {
     }
     const busy = this.paneBusy(pane);
     const entry = this.followUpModeByPane.get(pane);
-    if (entry && entry.sessionKey !== String(pane.state?.sessionKey ?? "")) {
+    if (entry && !scopeMatches(pane, entry)) {
       this.followUpModeByPane.delete(pane);
     }
     if (!busy && this.followUpModeByPane.has(pane)) {
@@ -818,7 +855,7 @@ export class QueueSteerController {
     if (next === "queue") {
       this.followUpModeByPane.set(pane, {
         mode: "queue",
-        sessionKey: String(pane.state?.sessionKey ?? ""),
+        ...captureScope(pane),
       });
     } else {
       this.followUpModeByPane.delete(pane);

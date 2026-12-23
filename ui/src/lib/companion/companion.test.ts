@@ -1027,6 +1027,17 @@ describe("K6-20 companion-controller", () => {
     document.dispatchEvent(new Event("visibilitychange"));
     expect(controller.ambient.isRunning()).toBe(true);
 
+    // Interval ticks, visibility and rest events cannot wake ambient behind a transition.
+    window.dispatchEvent(new Event("laolao:mode-transition-start"));
+    controller.beat();
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(controller.ambient.isRunning()).toBe(false);
+    window.dispatchEvent(new Event("laolao:mode-transition-finished"));
+    vi.advanceTimersByTime(299);
+    expect(controller.ambient.isRunning()).toBe(false);
+    vi.advanceTimersByTime(1);
+    expect(controller.ambient.isRunning()).toBe(true);
+
     // Ambient, narrate, and quotes preference toggles persist
     controller.setPref("ambient", false);
     expect(controller.ambient.isRunning()).toBe(false);
