@@ -12,8 +12,7 @@
  * while its button, menu or stylesheet is in the page, and a native button
  * that is already up steps down as soon as the legacy one appears. The
  * button follows composer re-renders through `Pinkie.domWatch.poll`; no
- * observers, no new `window.__*`. The status capsule and work panel of the
- * injection are not part of this boot (kx12.todo W-K6-DT).
+ * observers. Session-scoped progress uses the existing __pinkieWorkLatest contract.
  *
  * Also yields the whole feature to `laolao-web-gpt-collab.js` until #631
  * migrates it (win-coord #805): both hook the same send in the capture phase
@@ -25,6 +24,7 @@
  *
  * Source: ui/injections/laolao-deep-think.js
  */
+import { createProgressPanels } from "../../lib/deep-think/panels.ts";
 import {
   createDeepThinkArmController,
   type DeepThinkArmResult,
@@ -43,8 +43,9 @@ const B = "pinkie-deep-think";
 const ACTIONS = ".agent-chat__composer-actions";
 const INPUT = ".agent-chat__composer-combobox textarea";
 // Everything the legacy injection paints; its <style> lands synchronously when the script runs.
-const LEGACY = "#laolao-deep-think-menu, .laolao-deep-think-btn, #laolao-deep-think-style";
-const SESSION = /^agent:(main|project|thinking|learning|unrestricted):/;
+const LEGACY =
+  '#laolao-deep-think-menu, .laolao-deep-think-btn, #laolao-deep-think-style, #pinkie-work-style, script[src*="/laolao-deep-think.js"], #pinkie-work-panel:not([data-native-deep-think]), #laolao-deep-think-status:not([data-native-deep-think])';
+
 const NOT_SEND = [
   "chat-send-btn--stop",
   "chat-send-btn--voice",
@@ -54,11 +55,13 @@ const NOT_SEND = [
 // Legacy globals this boot only reads (never adds): the sidebar injection's RPC + toast.
 const LEGACY_SIDEBAR = "__laolaoSidebar";
 const LEGACY_TOAST = "__laolaoToast";
-// ...and the startup home's send lease, which owns the replay of a first message.
+// Work compatibility value is only cleared when it is still ours.
+const WORK_LATEST = "__pinkieWorkLatest";
+const COMPOSER_DOCK = "__pinkieComposerDock";
 const LEGACY_HOME = "__laolaoStartupHome";
-// laolao-web-gpt-collab.js (ported by #631): its send globals, script tag and composer button.
+// Old collaboration capture hook shares these markers with the native boot-900 bridge.
 const WEB_GPT_GLOBALS = ["__laolaoWebGptPrepareNextTurn", "__laolaoWebGptAllowNextSend"];
-const WEB_GPT_MARKUP = 'script[src*="/laolao-web-gpt-collab.js"], .laolao-web-gpt-collab';
+const WEB_GPT_SCRIPT = 'script[src*="/laolao-web-gpt-collab.js"]';
 const PANE = "openclaw-chat-pane";
 const MODES = new Set(["chat", "project", "thinking", "learning", "unrestricted", "metre"]);
 const MODE_SESSION = /^agent:(main|project|thinking|learning|unrestricted|metre):/;
@@ -97,6 +100,7 @@ export interface DeepThinkTarget {
   location?: { search: string };
   localStorage?: Storage;
   addEventListener(type: string, listener: EventListener, options?: AddEventListenerOptions): void;
+  dispatchEvent?(event: Event): boolean;
   removeEventListener(type: string, listener: EventListener): void;
   [key: string]: unknown;
 }
@@ -123,14 +127,23 @@ function resolvePinkie(target: DeepThinkTarget): Record<string, unknown> | null 
   return pinkie;
 }
 
-/** True while laolao-web-gpt-collab.js is in the page; this boot then stays out until #631. */
+// Boot 900 publishes the legacy prepare/allow names and the same button for its
+// native before-send hook. Those alone no longer identify the old capture listener.
+function nativeCollab(target: DeepThinkTarget) {
+  const pinkie = target.Pinkie as { webGptCollab?: { isEnabled?: () => boolean } } | undefined;
+  const native = pinkie?.webGptCollab;
+  return typeof native?.isEnabled === "function" ? native : null;
+}
 export function webGptCollabOnline(target: DeepThinkTarget): boolean {
+  if (target.document.querySelector(WEB_GPT_SCRIPT)) {
+    return true;
+  }
   return (
-    WEB_GPT_GLOBALS.some((name) => typeof target[name] === "function") ||
-    target.document.querySelector(WEB_GPT_MARKUP) !== null
+    !nativeCollab(target) &&
+    (WEB_GPT_GLOBALS.some((name) => typeof target[name] === "function") ||
+      target.document.querySelector(".laolao-web-gpt-collab") !== null)
   );
 }
-
 /**
  * Installs immediately. Returns null when something else already owns
  * `Pinkie.deepThink` or laolao-web-gpt-collab.js is in the page.
@@ -146,11 +159,44 @@ export function startDeepThink(target: DeepThinkTarget): DeepThinkBoot | null {
   const doc = target.document;
   const sidebar = () =>
     target[LEGACY_SIDEBAR] as { gwRequest?: Rpc; toast?: (text: string) => void } | undefined;
+  const rpcOwner = () => {
+    const native = pinkie.nativeRpc as { request?: Rpc } | undefined;
+    if (typeof native?.request === "function") {
+      return { call: native.request, receiver: native };
+    }
+    // The production Lit shell exposes its runtime. Once sidebar injection is
+    // retired its connected gateway client can still reach the product RPCs.
+    const shell = doc.querySelector<
+      HTMLElement & {
+        runtime?: {
+          context: {
+            gateway: {
+              snapshot: {
+                connected: boolean;
+                client?: { request(method: string, params: unknown): Promise<unknown> } | null;
+              };
+            };
+          };
+        };
+      }
+    >("openclaw-app-shell");
+    const snapshot = shell?.runtime?.context.gateway.snapshot;
+    const client = snapshot?.connected ? snapshot.client : null;
+    if (client) {
+      return { call: client.request, receiver: client };
+    }
+    const legacy = sidebar();
+    return typeof legacy?.gwRequest === "function"
+      ? { call: legacy.gwRequest, receiver: legacy }
+      : null;
+  };
   const request = (method: string, params: Record<string, unknown>) => {
-    const rpc = sidebar()?.gwRequest;
-    return typeof rpc === "function"
-      ? rpc(method, params, 20_000)
-      : Promise.reject(new Error("网关未连接"));
+    const rpc = rpcOwner();
+    if (!rpc) {
+      return Promise.reject(new Error("网关未连接"));
+    }
+    const call: Rpc = rpc.call;
+    return call.call(rpc.receiver, method, params, 20_000);
   };
   const toast = (text: string) => {
     const legacyToast = target[LEGACY_TOAST];
@@ -175,13 +221,13 @@ export function startDeepThink(target: DeepThinkTarget): DeepThinkBoot | null {
 
   const sessionKey = (): string => {
     const routed = new URLSearchParams(target.location?.search ?? "").get("session") ?? "";
-    if (SESSION.test(routed)) {
+    if (MODE_SESSION.test(routed)) {
       return routed;
     }
     const active =
       doc.querySelector<HTMLElement>("[data-session-key].sidebar-recent-session--active")?.dataset
         .sessionKey ?? "";
-    return SESSION.test(active) ? active : "";
+    return MODE_SESSION.test(active) ? active : "";
   };
   // Kept in memory too, so a blocked localStorage still holds the tier for this page.
   const memory = new Map<string, string>();
@@ -275,6 +321,7 @@ export function startDeepThink(target: DeepThinkTarget): DeepThinkBoot | null {
       item.disabled = false;
       return;
     }
+    panels.disarmed(sk);
     setTier("");
     toast("当前档位已停止，恢复普通发送");
     closeMenu();
@@ -362,7 +409,13 @@ export function startDeepThink(target: DeepThinkTarget): DeepThinkBoot | null {
   };
 
   // Send hook: only while the native button is up, so the legacy one never double-arms.
-  const hooked = () => !stepDown() && !bypass && btn?.isConnected === true && getTier() !== "";
+  const hooked = () =>
+    !stepDown() &&
+    !legacyActive() &&
+    !nativeCollab(target)?.isEnabled?.() &&
+    !bypass &&
+    btn?.isConnected === true &&
+    getTier() !== "";
   // Same result shape as the injection's afterArm: the startup home awaits it
   // and keeps the draft when the status is "blocked" or "cancelled".
   const afterArm = async (
@@ -370,6 +423,11 @@ export function startDeepThink(target: DeepThinkTarget): DeepThinkBoot | null {
     isCurrent: () => boolean = () => true,
   ): Promise<SendResult> => {
     const sk = sessionKey();
+    if (panels.active()) {
+      const reason = "上一轮还在执行，完成后会自动显示终稿";
+      toast(reason);
+      return { status: "blocked", reason, notified: true };
+    }
     const result = await controller.arm(sk, getTier());
     if (result.status === "failed") {
       toast(`极致思考没有挂上：${result.reason}`);
@@ -408,6 +466,42 @@ export function startDeepThink(target: DeepThinkTarget): DeepThinkBoot | null {
         .sessionKey ?? "";
     return modeOf(routed) ?? modeOf(active) ?? "chat";
   };
+  let lastPublished: unknown;
+  const panels = createProgressPanels({
+    document: doc,
+    session: () => {
+      const key = sessionKey();
+      return modeOf(key) === currentMode() ? key : "";
+    },
+    metre: () => currentMode() === "metre",
+    enabled: () =>
+      !disposed &&
+      !legacyActive() &&
+      !webGptCollabOnline(target) &&
+      rpcOwner() !== null &&
+      doc.querySelector(ACTIONS) !== null,
+    request,
+    adoptTier: (id) => {
+      if (!getTier()) {
+        setTier(id);
+      }
+    },
+    publish: (value) => {
+      if (value !== null || target[WORK_LATEST] === lastPublished) {
+        target[WORK_LATEST] = value;
+      }
+      lastPublished = value;
+    },
+    emit: (type, detail) => target.dispatchEvent?.(new CustomEvent(type, { detail })),
+    dock: () =>
+      target[COMPOSER_DOCK] as
+        | { track(slot: string, node: HTMLElement | null, force?: boolean): void }
+        | undefined,
+  });
+  const onSessionChanged = () => panels.refresh(true);
+  target.addEventListener("pinkie:session-selected", onSessionChanged);
+  target.addEventListener("popstate", onSessionChanged);
+  target.addEventListener("resize", panels.position);
   // A supplement belongs to the running task: let native queue steering take it
   // instead of arming a new task and replaying the gesture.
   const isBusyFollowUp = (event: Event): boolean => {
@@ -498,13 +592,23 @@ export function startDeepThink(target: DeepThinkTarget): DeepThinkBoot | null {
     getTier,
     setTier,
     arm: (sk = sessionKey()) => controller.arm(sk, getTier()),
-    disarm: (sk = sessionKey()) => controller.disarm(sk),
+    disarm: async (sk = sessionKey()) => {
+      const result = await controller.disarm(sk);
+      if (result.status === "disarmed") {
+        panels.disarmed(sk);
+      }
+      return result;
+    },
   });
   const dispose = () => {
     if (disposed) {
       return;
     }
     disposed = true;
+    panels.reset();
+    target.removeEventListener("pinkie:session-selected", onSessionChanged);
+    target.removeEventListener("popstate", onSessionChanged);
+    target.removeEventListener("resize", panels.position);
     doc.removeEventListener("click", onClick, true);
     doc.removeEventListener("keydown", onKeydown, true);
     doc.removeEventListener("pointerdown", onPointerdown, true);
@@ -534,7 +638,10 @@ export function startDeepThink(target: DeepThinkTarget): DeepThinkBoot | null {
   const poll = (pinkie.domWatch as { poll?: Poll } | undefined)?.poll;
   const watch = poll?.(() => {
     if (!mount() && legacyActive()) {
+      panels.reset();
       watch?.stop?.();
+    } else {
+      panels.refresh();
     }
   }, POLL_MS);
 

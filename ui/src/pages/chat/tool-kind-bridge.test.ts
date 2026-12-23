@@ -1,0 +1,85 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it } from "vitest";
+import { installToolKind, rowCallId } from "./tool-kind-bridge.ts";
+
+function pane(messages: unknown[]) {
+  const node = document.createElement("openclaw-chat-pane");
+  Object.assign(node, { state: { chatMessages: messages } });
+  document.body.append(node);
+  return node;
+}
+function row(parent: Element, id: string) {
+  const wrapper = document.createElement("div");
+  wrapper.dataset.messageId = id;
+  const button = document.createElement("button");
+  wrapper.append(button);
+  parent.append(wrapper);
+  return button;
+}
+
+afterEach(() => document.body.replaceChildren());
+describe("tool-kind consumer compatibility", () => {
+  it("keeps the first owner; the native bridge has all legacy members", () => {
+    const legacy = { rowCallId: () => "legacy" };
+    const target = { __pinkieToolKind: legacy };
+    installToolKind(target);
+    expect(Reflect.get(target, "__pinkieToolKind")).toBe(legacy);
+    const native = {};
+    installToolKind(native);
+    const first = Reflect.get(native, "__pinkieToolKind");
+    expect(first).toMatchObject({
+      KINDS: expect.any(Array),
+      ING: expect.any(Object),
+      DONE: expect.any(Object),
+      GIT_ING: expect.any(Object),
+      IMAGE_EXT: expect.any(RegExp),
+      ofCommand: expect.any(Function),
+      gitSub: expect.any(Function),
+      refine: expect.any(Function),
+      ing: expect.any(Function),
+      done: expect.any(Function),
+      runKind: expect.any(Function),
+      baseName: expect.any(Function),
+      isImagePath: expect.any(Function),
+      rowCallId,
+    });
+    installToolKind(native);
+    expect(Reflect.get(native, "__pinkieToolKind")).toBe(first);
+  });
+
+  it("resolves the original mixed content index in the row's own pane, including nested splits", () => {
+    const message = (id: string) => ({
+      id: "a",
+      role: "assistant",
+      content: [
+        { type: "text", text: "note" },
+        { type: "tool_use", id },
+        { type: "tool_result", toolCallId: id },
+      ],
+    });
+    pane([message("wrong")]);
+    const right = pane([message("right")]);
+    expect(rowCallId(row(right, "msg:a:timeline:tool:1:timeline:result:9"))).toBe("right");
+    expect(rowCallId(row(right, "msg:a:timeline:result:2"))).toBe("right");
+    expect(rowCallId(row(right, "msg:a:timeline:tool:0"))).toBe("");
+    expect(rowCallId(row(right, "msg:a:timeline:tool:fallback:0"))).toBe("");
+    expect(rowCallId(row(document.body, "msg:a:timeline:tool:1"))).toBe("");
+    expect(rowCallId(row(right, "tool:session:standalone"))).toBe("standalone");
+  });
+
+  it("supports single-call fallback and timestamp keys, but never guesses ambiguous records", () => {
+    const msg = {
+      role: "assistant",
+      timestamp: 41,
+      toolCallId: "fallback",
+      id: "dup",
+      content: [],
+    };
+    const root = pane([{}, msg]);
+    expect(rowCallId(row(root, "msg:assistant:41:1:timeline:tool:fallback:0"))).toBe("fallback");
+    expect(rowCallId(row(root, "msg:assistant:41:1:timeline:tool:fallback:1"))).toBe("");
+    Object.assign(root, { state: { chatMessages: [msg, msg] } });
+    expect(rowCallId(row(root, "msg:dup:timeline:tool:fallback:0"))).toBe("");
+    expect(rowCallId(row(root, "msg:assistant:41:9:timeline:tool:fallback:0"))).toBe("");
+  });
+});

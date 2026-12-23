@@ -30,6 +30,10 @@
  *     `window.Pinkie.runState`, and tears them down again once the last pane
  *     using this controller disposes.
  *
+ * Earlier-page/history status, terminal repair, stale-busy and selected-
+ * session compatibility are installed on the same ref-counted lifetime by
+ * chat-resume-compat. These read-only repairs use the pane's own client.
+ *
  * The one subtlety: `laolao-resume.js` itself lazily creates
  * `__pinkieActiveChatRuns` the same way this module does (`instanceof Map`
  * check then assign), so the Map's mere presence does not prove legacy
@@ -43,6 +47,8 @@
  * notification) drives the same foreground-recovery path as a visibility or
  * persisted-pageshow return.
  */
+
+import { installResumeCompatibility } from "./chat-resume-compat.ts";
 
 export const MIN_RESUME_GAP_MS = 1500;
 export const DEFAULT_SILENT_RUN_THRESHOLD_MS = 30_000;
@@ -146,6 +152,7 @@ type PinkieBridgeGlobalScope = {
 };
 
 type InstalledBridgeGlobals = {
+  compatibility: ReturnType<typeof installResumeCompatibility>;
   pinkie: Record<string, unknown>;
   ownsPinkieNamespace: boolean;
   runState: PinkieRunState;
@@ -372,6 +379,11 @@ function acquirePinkieRunStateBridge(entry: BridgeControllerEntry): void {
   }
 
   installedBridge = {
+    compatibility: installResumeCompatibility(
+      g,
+      () => hasLegacyResumeHooks(g),
+      publishActiveChatRun,
+    ),
     pinkie,
     ownsPinkieNamespace,
     runState,
@@ -398,6 +410,7 @@ function releasePinkieRunStateBridge(entry: BridgeControllerEntry): void {
 
   const g = bridgeGlobalScope();
   const current = installedBridge;
+  current.compatibility.dispose();
   installedBridge = null;
 
   if (current.ownsRunState && current.pinkie.runState === current.runState) {
@@ -688,6 +701,9 @@ export function createChatResumeController(options: ChatResumeOptions): ChatResu
     }
     if (options.onSessionSelected) {
       void options.onSessionSelected(targetSessionKey);
+      return;
+    }
+    if (installedBridge?.compatibility.selected(targetSessionKey)) {
       return;
     }
     hiddenSince ??= now();
