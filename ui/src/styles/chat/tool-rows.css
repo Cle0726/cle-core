@@ -154,10 +154,19 @@ html:not(#p1):not(#p2):not(#p3) .pinkie-process .cle-run[data-kind="edit"] i {
   background: var(--tr-edit);
 }
 html:not(#p1):not(#p2):not(#p3) .pinkie-process .cle-run b {
-  flex: none;
+  flex: var(--tr-run-label-flex, none);
   font-weight: 500;
   color: var(--tr-fg);
   opacity: 0.86;
+}
+/* Folded image rows reserve width for their thumbnails and chevron. Only
+ * the direct label may shrink; normal task labels keep flex:none. */
+.pinkie-process .cle-run:has(> .pinkie-tool-thumbs) > b {
+  --tr-run-label-flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 html:not(#p1):not(#p2):not(#p3) .pinkie-process .cle-run span {
   min-width: 0;

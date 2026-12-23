@@ -625,10 +625,25 @@ export function createOutputPreview(
     host.replaceChildren(root);
     if (media.has(ext)) {
       const player = node(["mp3", "m4a", "wav"].includes(ext) ? "audio" : "video");
+      // Native byte readers can return the generic binary MIME type. Resolve
+      // only known media extensions, without accepting executable or HTML MIME types.
+      const genericMediaMime: Record<string, string> = {
+        mp3: "audio/mpeg",
+        m4a: "audio/mp4",
+        wav: "audio/wav",
+        mp4: "video/mp4",
+        mov: "video/quicktime",
+        m4v: "video/mp4",
+        webm: "video/webm",
+      };
+      const mime =
+        preview.mime?.toLowerCase() === "application/octet-stream"
+          ? genericMediaMime[ext]
+          : preview.mime;
       if (
         preview.encoding !== "base64" ||
         typeof preview.data !== "string" ||
-        !/^(?:audio|video)\/[a-z0-9.+-]+$/i.test(preview.mime || "")
+        !/^(?:audio|video)\/[a-z0-9.+-]+$/i.test(mime || "")
       ) {
         throw invalid();
       }
@@ -647,7 +662,7 @@ export function createOutputPreview(
         },
         { once: true },
       );
-      player.src = "data:" + preview.mime + ";base64," + preview.data;
+      player.src = "data:" + mime + ";base64," + preview.data;
       signal?.addEventListener(
         "abort",
         () => {

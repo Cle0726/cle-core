@@ -430,7 +430,13 @@ export function installArtifacts(
       const signature = JSON.stringify(
         [...entries.values()].map(({ item, version }) => [
           item.id,
+          item.path,
+          item.title,
+          item.kind,
           version.v,
+          version.size,
+          version.snapshot,
+          (item.versions ?? []).findIndex((entry) => entry.v === version.v),
           item.exists,
           item.total,
         ]),
