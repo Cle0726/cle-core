@@ -32,6 +32,8 @@
 
 .pinkie-feedback-modal--wide {
   width: min(100%, 620px);
+  grid-template-rows: auto auto auto minmax(64px, 1fr) auto;
+  overflow: auto;
 }
 
 .pinkie-feedback-modal__head {
@@ -102,7 +104,10 @@
   font-size: 13px;
   font-weight: 660;
   cursor: pointer;
-  transition: border-color 0.16s ease, background 0.16s ease, box-shadow 0.16s ease;
+  transition:
+    border-color 0.16s ease,
+    background 0.16s ease,
+    box-shadow 0.16s ease;
 }
 
 .pinkie-feedback-modal__equal-btn:hover {
@@ -125,7 +130,12 @@
   border-radius: 12px;
   background: rgba(255, 255, 255, 0.92);
   color: #553447;
-  font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font:
+    12px/1.5 ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    Consolas,
+    monospace;
   white-space: pre-wrap;
   word-break: break-word;
 }
@@ -190,17 +200,35 @@ html[data-color-scheme="dark"] .pinkie-feedback-modal__note {
   color: #d6bac8;
 }
 
-html[data-pinkie-night] .pinkie-feedback-modal__equal-btn, html[data-pinkie-night] .pinkie-feedback-modal__btn, html[data-pinkie-night] .pinkie-feedback-modal__close, html[data-theme-mode="dark"] .pinkie-feedback-modal__equal-btn, html[data-theme-mode="dark"] .pinkie-feedback-modal__btn, html[data-theme-mode="dark"] .pinkie-feedback-modal__close,
-html[data-theme="dark"] .pinkie-feedback-modal__equal-btn, html[data-theme="dark"] .pinkie-feedback-modal__btn, html[data-theme="dark"] .pinkie-feedback-modal__close,
-html[data-color-scheme="dark"] .pinkie-feedback-modal__equal-btn, html[data-color-scheme="dark"] .pinkie-feedback-modal__btn, html[data-color-scheme="dark"] .pinkie-feedback-modal__close {
+html[data-pinkie-night] .pinkie-feedback-modal__equal-btn,
+html[data-pinkie-night] .pinkie-feedback-modal__btn,
+html[data-pinkie-night] .pinkie-feedback-modal__close,
+html[data-theme-mode="dark"] .pinkie-feedback-modal__equal-btn,
+html[data-theme-mode="dark"] .pinkie-feedback-modal__btn,
+html[data-theme-mode="dark"] .pinkie-feedback-modal__close,
+html[data-theme="dark"] .pinkie-feedback-modal__equal-btn,
+html[data-theme="dark"] .pinkie-feedback-modal__btn,
+html[data-theme="dark"] .pinkie-feedback-modal__close,
+html[data-color-scheme="dark"] .pinkie-feedback-modal__equal-btn,
+html[data-color-scheme="dark"] .pinkie-feedback-modal__btn,
+html[data-color-scheme="dark"] .pinkie-feedback-modal__close {
   border-color: rgba(243, 153, 195, 0.28);
   background: rgba(58, 38, 53, 0.96);
   color: #f7dfeb;
 }
 
-html[data-pinkie-night] .pinkie-feedback-modal__equal-btn:hover, html[data-pinkie-night] .pinkie-feedback-modal__btn:hover, html[data-pinkie-night] .pinkie-feedback-modal__close:hover, html[data-theme-mode="dark"] .pinkie-feedback-modal__equal-btn:hover, html[data-theme-mode="dark"] .pinkie-feedback-modal__btn:hover, html[data-theme-mode="dark"] .pinkie-feedback-modal__close:hover,
-html[data-theme="dark"] .pinkie-feedback-modal__equal-btn:hover, html[data-theme="dark"] .pinkie-feedback-modal__btn:hover, html[data-theme="dark"] .pinkie-feedback-modal__close:hover,
-html[data-color-scheme="dark"] .pinkie-feedback-modal__equal-btn:hover, html[data-color-scheme="dark"] .pinkie-feedback-modal__btn:hover, html[data-color-scheme="dark"] .pinkie-feedback-modal__close:hover {
+html[data-pinkie-night] .pinkie-feedback-modal__equal-btn:hover,
+html[data-pinkie-night] .pinkie-feedback-modal__btn:hover,
+html[data-pinkie-night] .pinkie-feedback-modal__close:hover,
+html[data-theme-mode="dark"] .pinkie-feedback-modal__equal-btn:hover,
+html[data-theme-mode="dark"] .pinkie-feedback-modal__btn:hover,
+html[data-theme-mode="dark"] .pinkie-feedback-modal__close:hover,
+html[data-theme="dark"] .pinkie-feedback-modal__equal-btn:hover,
+html[data-theme="dark"] .pinkie-feedback-modal__btn:hover,
+html[data-theme="dark"] .pinkie-feedback-modal__close:hover,
+html[data-color-scheme="dark"] .pinkie-feedback-modal__equal-btn:hover,
+html[data-color-scheme="dark"] .pinkie-feedback-modal__btn:hover,
+html[data-color-scheme="dark"] .pinkie-feedback-modal__close:hover {
   border-color: #ff9ac4;
 }
 

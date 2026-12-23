@@ -564,3 +564,11 @@ html[data-laolao-mode="metre"] .chat-group.pk-metre-pin-flash {
     animation-duration: 1ms;
   }
 }
+
+/* Windows 顶栏已预留窗口键位置。分屏标题在它下方，沿用经典外壳的 12px 右内边距，
+ * 避免在 320px 的主栏里再次预留窗口键宽度、挤掉会话选择框。 */
+html[data-laolao-mode="metre"][data-pinkie-platform="windows"][data-laolao-classic-shell="1"]
+  .chat-split-view__pane
+  > .chat-pane__header {
+  --pinkie-caption-reserve: 12px;
+}

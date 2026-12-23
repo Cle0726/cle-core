@@ -21,9 +21,26 @@ export class SkillInstallCard extends LitElement {
     return this;
   }
 
+  private hasLegacyOwner(): boolean {
+    const page = this.closest("openclaw-skills-page");
+    if (!page) {
+      return false;
+    }
+    // The Product injection mounts directly in the settings workspace body
+    // (or the page itself on old shells). It may win the race against Lit's
+    // first render. Do not steal a live preview or mistake native/isolated
+    // cards for that page-level owner.
+    return Array.from(page.querySelectorAll(".pk-skill-install")).some(
+      (element) =>
+        !element.closest("pk-skill-install-card") &&
+        (element.parentElement === page ||
+          element.parentElement?.classList.contains("settings-workspace__body")),
+    );
+  }
+
   private renderBody(): TemplateResult | typeof nothing {
     const snapshot = this.snapshot;
-    if (!snapshot) {
+    if (!snapshot || this.hasLegacyOwner()) {
       return nothing;
     }
     const controller = this.controller;

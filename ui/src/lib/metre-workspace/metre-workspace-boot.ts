@@ -99,7 +99,10 @@ export function startMetreWorkspace(target: MetreWorkspaceTarget): MetreWorkspac
     storage: resolveStorage(target),
     getKeymap: () => pinkie.keymap,
     getSessionTools: () =>
-      (target[LEGACY_SESSION_TOOLS] as SessionToolsLike | null | undefined) ?? null,
+      ((target.PinkieSessionTools ?? target[LEGACY_SESSION_TOOLS]) as
+        | SessionToolsLike
+        | null
+        | undefined) ?? null,
   });
 
   pinkie.metreWorkspace = workspace;

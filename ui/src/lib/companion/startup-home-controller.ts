@@ -269,6 +269,10 @@ export function createStartupHomeController(
   const previous = new Map<StartupHomeMode, string>();
   const recent = new Map<StartupHomeMode, StartupHomeRecentEntry[]>();
   const loadingRecent = new Set<StartupHomeMode>();
+  const recentFocus = new WeakMap<
+    Element,
+    { list: HTMLElement; mode: StartupHomeMode; route: string; key: string }
+  >();
   const disposers: Array<() => void> = [];
   const activeTimers = new Set<ReturnType<typeof win.setTimeout>>();
 
@@ -464,6 +468,11 @@ export function createStartupHomeController(
       })
       .catch(() => {
         recent.set(selected, []);
+        const focused = doc.activeElement;
+        const held = focused ? recentFocus.get(focused) : undefined;
+        if (focused && held?.list === focused && held.mode === selected) {
+          recentFocus.delete(focused);
+        }
       })
       .finally(() => {
         loadingRecent.delete(selected);
@@ -873,13 +882,51 @@ export function createStartupHomeController(
       list.className = "laolao-startup-home__recent";
       list.setAttribute("aria-label", "继续之前的工作");
       main.append(list);
+      const section = list;
+      section.addEventListener("blur", () => {
+        recentFocus.delete(section);
+        section.removeAttribute("tabindex");
+      });
+      section.addEventListener("keydown", (event) => {
+        if (event.target === section && ["Escape", "Tab"].includes(event.key)) {
+          recentFocus.delete(section);
+        }
+      });
     }
     requestRecent(selected);
     ensureDraft();
     const rows = recent.get(selected) ?? [];
+    const route = getHref();
     const signature = JSON.stringify([selected, busy, rows]);
+    if (recent.has(selected) && rows.length === 0) {
+      recentFocus.delete(list);
+    }
     if (list.dataset.signature !== signature) {
       list.dataset.signature = signature;
+      const focused = doc.activeElement;
+      const held = focused ? recentFocus.get(focused) : undefined;
+      // Keep the keyboard position during a pending read, but never leave the
+      // removed row active or carry its claim across a route or mode change.
+      const owned =
+        held?.list === list &&
+        held.mode === selected &&
+        held.route === route &&
+        !busy &&
+        selected !== "metre";
+      if (owned) {
+        list.tabIndex = -1;
+        list.focus({ preventScroll: true });
+        if (doc.activeElement !== list) {
+          list.removeAttribute("tabindex");
+        }
+      }
+      const claim = owned && doc.activeElement === list ? held : undefined;
+      if (claim && !recent.has(selected)) {
+        recentFocus.set(list, claim);
+      } else {
+        recentFocus.delete(list);
+      }
+      let restore: HTMLButtonElement | undefined;
       list.replaceChildren();
       if (rows.length > 0) {
         const heading = doc.createElement("h3");
@@ -919,7 +966,24 @@ export function createStartupHomeController(
             openSession(item.key);
           });
           list.append(entry);
+          if (selected !== "metre") {
+            const section = list;
+            entry.addEventListener("focus", () => {
+              recentFocus.set(entry, {
+                list: section,
+                mode: selected,
+                route: getHref(),
+                key: item.key,
+              });
+            });
+          }
+          if (claim?.key === item.key) {
+            restore = entry;
+          }
         }
+      }
+      if (doc.activeElement === list) {
+        restore?.focus({ preventScroll: true });
       }
     }
     if (ready) {

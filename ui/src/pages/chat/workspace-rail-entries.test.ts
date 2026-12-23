@@ -12,6 +12,8 @@ import {
   ROUNDTABLE_ENTRY_ID,
   ROUNDTABLE_ENTRY_LABEL_TEXT,
   ROUNDTABLE_ENTRY_TITLE,
+  mountPartyEntry,
+  mountRoundtableEntry,
 } from "../../lib/entry-routes/index.ts";
 import {
   renderSessionWorkspaceRail,
@@ -138,6 +140,80 @@ describe("party entry wiring", () => {
     addRail();
     syncWorkspaceRailEntries();
     expect(document.getElementById(PARTY_ENTRY_ID)).toBeNull();
+  });
+});
+
+describe("legacy workspace rail rank", () => {
+  const addButton = (rail: HTMLElement, id: string): HTMLButtonElement => {
+    const button = document.createElement("button");
+    button.id = id;
+    rail.append(button);
+    return button;
+  };
+  const ids = (rail: HTMLElement): string[] => [...rail.children].map((node) => node.id);
+  const earlier = [
+    "pinkie-night-rail-entry",
+    "pinkie-laser-rail-entry",
+    "laolao-browser-workspace-entry",
+  ];
+  const power = "pinkie-power-entry";
+  const tail = "custom-rail-button";
+
+  it.each(["party first", "roundtable first"])(
+    "preserves the legacy ranked order with existing rail entries (%s)",
+    (mountOrder) => {
+      const rail = addRail();
+      for (const id of [...earlier, power, tail]) {
+        addButton(rail, id);
+      }
+      const mounts =
+        mountOrder === "party first"
+          ? [mountPartyEntry, mountRoundtableEntry]
+          : [mountRoundtableEntry, mountPartyEntry];
+      mounts.forEach((mount) => mount(rail, "avatar.png"));
+
+      expect(ids(rail)).toEqual([...earlier, PARTY_ENTRY_ID, ROUNDTABLE_ENTRY_ID, power, tail]);
+      const party = document.getElementById(PARTY_ENTRY_ID);
+      const roundtable = document.getElementById(ROUNDTABLE_ENTRY_ID);
+      // Repeated sync does not replace or move an already mounted button.
+      syncWorkspaceRailEntries();
+      expect(ids(rail)).toEqual([...earlier, PARTY_ENTRY_ID, ROUNDTABLE_ENTRY_ID, power, tail]);
+      expect(document.getElementById(PARTY_ENTRY_ID)).toBe(party);
+      expect(document.getElementById(ROUNDTABLE_ENTRY_ID)).toBe(roundtable);
+    },
+  );
+
+  it("appends after unknown rail controls if no known later-ranked entry exists", () => {
+    const rail = addRail();
+    addButton(rail, "leading-control");
+    addButton(rail, earlier[2]);
+    addButton(rail, tail);
+    mountRoundtableEntry(rail, "table.png");
+    mountPartyEntry(rail, "party.png");
+    expect(ids(rail)).toEqual([
+      "leading-control",
+      earlier[2],
+      tail,
+      PARTY_ENTRY_ID,
+      ROUNDTABLE_ENTRY_ID,
+    ]);
+  });
+
+  it("uses rank again on the return from Metre, without replacing other rail controls", () => {
+    const rail = addRail();
+    const browser = addButton(rail, earlier[2]);
+    const powerButton = addButton(rail, power);
+    syncWorkspaceRailEntries();
+    expect(ids(rail)).toEqual([earlier[2], PARTY_ENTRY_ID, ROUNDTABLE_ENTRY_ID, power]);
+
+    document.documentElement.setAttribute("data-laolao-mode", "metre");
+    syncWorkspaceRailEntries();
+    expect(ids(rail)).toEqual([earlier[2], power]);
+    document.documentElement.removeAttribute("data-laolao-mode");
+    syncWorkspaceRailEntries();
+    expect(ids(rail)).toEqual([earlier[2], PARTY_ENTRY_ID, ROUNDTABLE_ENTRY_ID, power]);
+    expect(document.getElementById(earlier[2])).toBe(browser);
+    expect(document.getElementById(power)).toBe(powerButton);
   });
 });
 
