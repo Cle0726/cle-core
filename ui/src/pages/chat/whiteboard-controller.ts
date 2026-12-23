@@ -156,8 +156,23 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
   let disposed = false;
   const inerted = new Set<Element>();
 
+  // Keep the desktop shell controls and the full topbar clear of the dialog.
+  // Match the original injection's visible, near-top bounds and spacing.
+  function place(): void {
+    const bottoms = [
+      doc.getElementById("pinkie-native-window-controls"),
+      doc.getElementById("pinkie-native-drag-strip"),
+      doc.querySelector(".topbar"),
+    ]
+      .map((node) => node?.getBoundingClientRect())
+      .filter((rect): rect is DOMRect => Boolean(rect && rect.height > 0 && rect.top < 80))
+      .map((rect) => rect.bottom);
+    refs.dialog.style.top = bottoms.length ? `${Math.ceil(Math.max(...bottoms) + 8)}px` : "";
+  }
+
   function showBackdrop(): void {
     refs.scrim.hidden = false;
+    place();
     for (const el of doc.body.children) {
       if (
         el === refs.dialog ||
@@ -769,7 +784,16 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
     },
     on,
   );
-  win.addEventListener("resize", () => commitEdit(), on);
+  win.addEventListener(
+    "resize",
+    () => {
+      commitEdit();
+      if (isOpen()) {
+        place();
+      }
+    },
+    on,
+  );
 
   // ---------- lifecycle ----------
   async function exportPng(): Promise<boolean> {
