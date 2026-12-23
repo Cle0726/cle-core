@@ -14,9 +14,14 @@
     <link rel="manifest" href="/manifest.webmanifest" />
     <script>
       (function () {
-        var THEMES = { claw: 1, knot: 1, dash: 1 };
+        var THEMES = { claw: 1, knot: 1, dash: 1, custom: 1 };
         var MODES = { system: 1, light: 1, dark: 1 };
         var LEGACY = {
+          defaultTheme: "claw:dark",
+          docsTheme: "claw:light",
+          lightTheme: "knot:dark",
+          landingTheme: "knot:dark",
+          newTheme: "knot:dark",
           dark: "claw:dark",
           light: "claw:light",
           openknot: "knot:dark",
@@ -24,45 +29,135 @@
           clawdash: "dash:light",
           system: "claw:system",
         };
+        // Match the Product night bootstrap's gateway ownership. Never read
+        // an unrelated gateway just because it was stored first.
+        var prefix = "openclaw.control.settings.v1";
+        var s = {};
+        var fallback = null;
+        var legacyOwner = Boolean(window.__pinkieNight);
         try {
-          var keys = Object.keys(localStorage);
-          var raw;
+          var protocol = location.protocol === "https:" ? "wss:" : "ws:";
+          var pageGateway = protocol + "//" + location.host;
+          var scope = function (value) {
+            var trimmed = value.trim();
+            if (!trimmed) return "default";
+            try {
+              var parsed = new URL(trimmed, location.href);
+              return parsed.protocol + "//" + parsed.host + parsed.pathname.replace(/\/+$/, "");
+            } catch (e) {
+              return trimmed;
+            }
+          };
+          var basePath =
+            typeof window.__OPENCLAW_CONTROL_UI_BASE_PATH__ === "string"
+              ? window.__OPENCLAW_CONTROL_UI_BASE_PATH__
+              : document.documentElement.getAttribute("data-openclaw-control-ui-base-path");
+          if (!legacyOwner && typeof basePath === "string" && basePath.trim()) {
+            var normalizedBase = basePath.trim().replace(/^\/+|\/+$/g, "");
+            if (normalizedBase) pageGateway += "/" + normalizedBase;
+          }
+          var current = localStorage.getItem("openclaw.control.currentGateway.v1:" + pageGateway);
+          if (!legacyOwner && current) current = current.trim();
+          var local = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
+          var dev = Boolean(document.querySelector('script[src*="/@vite/client"]'));
+          var gateway = (legacyOwner ? local : dev)
+            ? protocol + "//" + location.hostname + ":18789"
+            : pageGateway;
+          var keys = [
+            current && prefix + ":" + (legacyOwner ? current.replace(/\/$/, "") : scope(current)),
+            prefix + ":" + gateway,
+            legacyOwner && prefix + ":" + pageGateway,
+            prefix + ":default",
+            prefix,
+          ];
           for (var i = 0; i < keys.length; i++) {
-            if (keys[i].indexOf("openclaw.control.settings.v1") === 0) {
-              raw = localStorage.getItem(keys[i]);
-              if (raw) break;
+            if (!keys[i]) continue;
+            var raw = localStorage.getItem(keys[i]);
+            if (!raw) continue;
+            var candidate;
+            try {
+              candidate = JSON.parse(raw);
+            } catch (e) {
+              if (legacyOwner) break;
+              continue;
+            }
+            if (!candidate || typeof candidate !== "object") continue;
+            if (!legacyOwner) {
+              var stored = typeof candidate.gatewayUrl === "string" && candidate.gatewayUrl.trim();
+              var isLegacy = keys[i] === prefix || keys[i] === prefix + ":default";
+              if (isLegacy) {
+                if (!stored) continue;
+                var storedScope = scope(stored);
+                if (storedScope !== scope(gateway) && storedScope !== scope(pageGateway)) {
+                  try {
+                    var storedUrl = new URL(storedScope);
+                    var pageUrl = new URL(pageGateway);
+                    if (storedUrl.host === pageUrl.host && pageUrl.pathname !== "/") continue;
+                  } catch (e) {
+                    continue;
+                  }
+                }
+              } else if (stored && scope(stored) !== keys[i].slice(prefix.length + 1)) {
+                continue;
+              }
+              s = candidate;
+              break;
+            }
+            if (!fallback) fallback = candidate;
+            if (Object.prototype.hasOwnProperty.call(MODES, candidate.themeMode)) {
+              s = candidate;
+              fallback = null;
+              break;
             }
           }
-          if (!raw) return;
-          var s = JSON.parse(raw);
-          var t = s && s.theme;
-          var m = s && s.themeMode;
-          if (typeof t !== "string") t = "";
-          if (typeof m !== "string") m = "";
-          var legacy = LEGACY[t];
-          var theme = THEMES[t] ? t : legacy ? legacy.split(":")[0] : "claw";
-          var mode = MODES[m] ? m : legacy ? legacy.split(":")[1] : "system";
-          if (mode === "system") {
-            mode = window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
-          }
-          var resolved =
-            theme === "knot"
+        } catch (e) {}
+        if (fallback) s = fallback;
+        var t = typeof s.theme === "string" ? s.theme : "";
+        var m = typeof s.themeMode === "string" ? s.themeMode : "";
+        var legacy = Object.prototype.hasOwnProperty.call(LEGACY, t) ? LEGACY[t] : "";
+        var theme = Object.prototype.hasOwnProperty.call(THEMES, t)
+          ? t
+          : legacy
+            ? legacy.split(":")[0]
+            : "claw";
+        var mode = Object.prototype.hasOwnProperty.call(MODES, m)
+          ? m
+          : legacy
+            ? legacy.split(":")[1]
+            : legacyOwner
+              ? "dark"
+              : "system";
+        if (mode === "system") {
+          mode =
+            typeof window.matchMedia === "function" &&
+            window.matchMedia("(prefers-color-scheme: light)").matches
+              ? "light"
+              : "dark";
+        }
+        if (theme === "custom" && (!s.customTheme || !s.customTheme.light || !s.customTheme.dark))
+          theme = "claw";
+        var resolved =
+          theme === "knot"
+            ? mode === "light"
+              ? "openknot-light"
+              : "openknot"
+            : theme === "dash"
               ? mode === "light"
-                ? "openknot-light"
-                : "openknot"
-              : theme === "dash"
+                ? "dash-light"
+                : "dash"
+              : theme === "custom"
                 ? mode === "light"
-                  ? "dash-light"
-                  : "dash"
+                  ? "custom-light"
+                  : "custom"
                 : mode === "light"
                   ? "light"
                   : "dark";
-          document.documentElement.setAttribute("data-theme", resolved);
-          document.documentElement.setAttribute(
-            "data-theme-mode",
-            resolved.includes("light") ? "light" : "dark",
-          );
-        } catch (e) {}
+        var root = document.documentElement;
+        root.setAttribute("data-theme", resolved);
+        root.setAttribute("data-theme-mode", mode);
+        // This parser-time initializer only sets attributes; the native or
+        // legacy night bridge owns appearance messaging and events.
+        root.toggleAttribute("data-pinkie-night", mode === "dark");
       })();
     </script>
     <style>
@@ -81,7 +176,8 @@
           sans-serif;
       }
 
-      body.openclaw-mount-fallback-active openclaw-app {
+      body.openclaw-mount-fallback-active openclaw-app,
+      body.openclaw-mount-fallback-active #laolao-splash {
         display: none;
       }
 
@@ -200,6 +296,34 @@
     </style>
   </head>
   <body>
+    <section
+      id="laolao-splash"
+      class="laolao-splash"
+      aria-live="polite"
+      aria-label="来啦～老弟正在启动"
+    >
+      <div class="laolao-splash__content">
+        <p class="laolao-splash__eyebrow">
+          <img class="laolao-splash__avatar" src="/laolao-avatar.png" alt="" />
+          碧琪的派对小屋
+        </p>
+        <h1 class="laolao-splash__title">来啦～老弟</h1>
+        <div
+          class="laolao-splash__progress-shell"
+          role="progressbar"
+          aria-valuemin="0"
+          aria-valuemax="100"
+          aria-valuenow="8"
+          aria-describedby="laolao-splash-message"
+        >
+          <div id="laolao-splash-fill" class="laolao-splash__progress-fill"></div>
+          <span id="laolao-splash-message" class="laolao-splash__message"
+            >稍等，碧琪在给气球打气…</span
+          >
+          <span id="laolao-splash-percentage" class="laolao-splash__percentage">8%</span>
+        </div>
+      </div>
+    </section>
     <openclaw-app></openclaw-app>
     <section
       id="openclaw-mount-fallback"

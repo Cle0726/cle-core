@@ -19,13 +19,16 @@
  * (the gateway forgets after 30), and once more on
  * `pinkie:sidebar-gateway-ready`. `src/gateway/pinkie-metre-lock.ts` relies on it.
  *
- * Not migrated here (stays with the injection / quiet-pacing.ts): the global
- * setInterval pacing wrapper, the WebSocket proxy and the bulk legacy script
- * loader (`loadLegacy` / `stopLegacyMotion`).
+ * Installs short-poll pacing on the browser timers, restoring delayed polls on
+ * input, chat/agent activity and mode exit. Bulk legacy script activation stays
+ * with the old injection to avoid reactivating retired modules.
  *
  * Inert when a legacy injection already owns `__pinkieQuiet`, so the two never
  * run side by side. Must be installed before `installRest`.
  */
+
+import { observe } from "./dom-watch/dom-watch.ts";
+import { installQuietPacing } from "./quiet-pacing.ts";
 
 export const QUIET_CHANGE_EVENT = "pinkie:quiet-change";
 export const QUIET_ATTR = "data-pinkie-quiet";
@@ -66,6 +69,7 @@ type Rec = {
   suspend?: () => void;
   resume?: () => void;
   suspended: boolean;
+  dispose?: () => void;
 };
 
 type GwRequest = (method: string, params: unknown, timeout?: number) => unknown;
@@ -83,6 +87,17 @@ export function installQuiet(
   const root = doc.documentElement;
   const modules = new Map<string, Rec>();
   let quiet = false;
+  const windowTarget = target as unknown as Window;
+  const pacing =
+    typeof windowTarget.setInterval === "function" &&
+    typeof windowTarget.clearInterval === "function" &&
+    typeof windowTarget.setTimeout === "function" &&
+    typeof windowTarget.clearTimeout === "function" &&
+    typeof windowTarget.addEventListener === "function" &&
+    typeof windowTarget.removeEventListener === "function"
+      ? installQuietPacing(windowTarget, () => quiet)
+      : undefined;
+  root.toggleAttribute(QUIET_ATTR, false);
   let renew: ReturnType<typeof setInterval> | 0 = 0;
   let signatureLoaded: Promise<void> | undefined;
   let signatureMotion: unknown;
@@ -131,6 +146,8 @@ export function installQuiet(
       return;
     }
     quiet = next;
+    // State already flipped, so exiting Metre explicitly wakes deferred polls.
+    pacing?.wake(!quiet);
     root.toggleAttribute(QUIET_ATTR, quiet);
     for (const [name, rec] of modules) {
       if (quiet && !rec.suspended) {
@@ -180,6 +197,7 @@ export function installQuiet(
     register(name, hooks = {}) {
       const key = String(name);
       const rec: Rec = { suspend: hooks.suspend, resume: hooks.resume, suspended: false };
+      modules.get(key)?.dispose?.();
       modules.set(key, rec);
       if (quiet) {
         rec.suspended = true;
@@ -188,7 +206,9 @@ export function installQuiet(
       return rec;
     },
     unregister(name) {
-      return modules.delete(String(name));
+      const key = String(name);
+      modules.get(key)?.dispose?.();
+      return modules.delete(key);
     },
     interval(name, fn, ms) {
       let id: ReturnType<typeof setInterval> | 0 = 0;
@@ -206,6 +226,8 @@ export function installQuiet(
         },
         suspended: false,
       };
+      rec.dispose = rec.suspend;
+      modules.get(String(name))?.dispose?.();
       modules.set(String(name), rec);
       if (quiet) {
         rec.suspended = true;
@@ -236,12 +258,15 @@ export function installQuiet(
   target.addEventListener?.(GATEWAY_READY_EVENT, tell);
   let observer: MutationObserver | null = null;
   if (typeof MutationObserver === "function") {
-    observer = new MutationObserver(apply);
-    observer.observe(root, { attributes: true, attributeFilter: [MODE_ATTR] });
+    observer = observe(root, apply, { attributes: true, attributeFilter: [MODE_ATTR] });
   }
   teardown = () => {
     observer?.disconnect();
     stopRenew();
+    for (const rec of modules.values()) {
+      rec.dispose?.();
+    }
+    pacing?.dispose();
     target.removeEventListener?.(GATEWAY_READY_EVENT, tell);
   };
   apply();

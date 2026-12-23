@@ -158,6 +158,33 @@ describe("installMotionPreference", () => {
     expect(onchange).not.toHaveBeenCalled();
   });
 
+  it("does not repeat page or shell notifications when the app preference has not changed", () => {
+    const h = makeHarness();
+    const postMessage = vi.fn();
+    h.target.webkit = { messageHandlers: { pinkieMotion: { postMessage } } };
+    const bridge = install(h)!;
+    const pageEvents = vi.fn();
+    h.events.addEventListener(MOTION_CHANGE_EVENT, pageEvents);
+    const list = matchMediaOf(h)("(prefers-reduced-motion: reduce)");
+    const listEvents = vi.fn();
+    list.addListener(listEvents);
+
+    bridge.set(false);
+    expect(h.storage.get(MOTION_REDUCE_STORAGE_KEY)).toBe("0");
+    h.events.dispatchEvent(new StorageEvent("storage", { key: MOTION_REDUCE_STORAGE_KEY }));
+    expect(postMessage).toHaveBeenCalledTimes(1);
+    expect(pageEvents).not.toHaveBeenCalled();
+    expect(listEvents).not.toHaveBeenCalled();
+
+    bridge.set(true);
+    bridge.set(true);
+    h.events.dispatchEvent(new StorageEvent("storage", { key: MOTION_REDUCE_STORAGE_KEY }));
+    expect(postMessage).toHaveBeenCalledTimes(2);
+    expect(pageEvents).toHaveBeenCalledTimes(1);
+    expect(listEvents).toHaveBeenCalledTimes(1);
+    expect(list.matches).toBe(true);
+  });
+
   it("rewrites existing CSS @media rules and keeps them in step with the setting", () => {
     const style = addStyle("@media (prefers-reduced-motion: reduce) { .a { color: red; } }");
     const h = makeHarness();
