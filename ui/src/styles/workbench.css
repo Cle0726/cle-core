@@ -627,6 +627,7 @@ html[data-pinkie-wb="on"] .chat-workbench {
 .pk-wb-search__fields {
   flex: 1;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 5px;
   min-width: 0;
 }

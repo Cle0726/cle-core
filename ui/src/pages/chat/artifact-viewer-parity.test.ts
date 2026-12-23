@@ -1,8 +1,9 @@
 // Synthetic transport only: exercise the existing preview contracts, never the
 // real file system, default app, gateway or renderer's external dependencies.
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { createOutputPreview } from "../../lib/output-preview/output-preview.ts";
 import { createArtifactHostContext } from "./artifact-dialogs.ts";
-import type { ArtifactPreview } from "./artifact-output-preview.ts";
+import { createArtifactPreviewReader, type ArtifactPreview } from "./artifact-output-preview.ts";
 import { createArtifactPreviewHelpers } from "./artifact-viewer.ts";
 import { installArtifacts } from "./artifacts-boot.ts";
 
@@ -139,6 +140,67 @@ describe("native artifact consumer of output-preview", () => {
       );
     },
   );
+
+  it("shares held reads across rapid version reselection and renders only the current choice", async () => {
+    const pending = new Map<number, ReturnType<typeof defer<unknown>>>();
+    const request = vi.fn(async (method: string, params?: Record<string, unknown>) => {
+      if (method === "pinkie.artifacts.get") {
+        return { item: item("txt") };
+      }
+      expect(method).toBe("pinkie.artifacts.read");
+      const v = Number(params?.v);
+      const read = defer<unknown>();
+      pending.set(v, read);
+      return read.promise;
+    });
+    const { view } = setup(request, createOutputPreview() as unknown as Record<string, unknown>);
+    await view.openViewer("a", { v: 1 });
+    await vi.waitFor(() => expect(pending.has(1)).toBe(true));
+    const next = document.querySelector<HTMLButtonElement>('[aria-label="下一个版本"]')!;
+    const previous = document.querySelector<HTMLButtonElement>('[aria-label="上一个版本"]')!;
+    const body = document.querySelector(".pinkie-art-view__body")!;
+    next.click();
+    await vi.waitFor(() => expect(pending.has(2)).toBe(true));
+    previous.click();
+    await Promise.resolve();
+    expect(
+      request.mock.calls.filter(([method]) => method === "pinkie.artifacts.read"),
+    ).toHaveLength(2);
+    pending.get(1)?.done({ ok: true, encoding: "utf8", data: "正文 v1", v: 1 });
+    await vi.waitFor(() => expect(body.textContent).toBe("正文 v1"));
+    pending.get(2)?.done({ ok: true, encoding: "utf8", data: "正文 v2", v: 2 });
+    await Promise.resolve();
+    expect(body.textContent).toBe("正文 v1");
+    next.click();
+    await vi.waitFor(() => expect(body.textContent).toBe("正文 v2"));
+    expect(
+      request.mock.calls.filter(([method]) => method === "pinkie.artifacts.read"),
+    ).toHaveLength(2);
+  });
+
+  it("keeps cached versions scoped to artifact and host, refreshes latest and invalidates on reconnect", async () => {
+    const request = vi.fn(async (_method: string, params?: Record<string, unknown>) => ({
+      ok: true,
+      data: String(params?.id),
+      v: params?.v ?? 9,
+    }));
+    const bridge = createOutputPreview();
+    const { ctx } = setup(request, bridge as unknown as Record<string, unknown>);
+    const read = createArtifactPreviewReader(ctx);
+    expect((await read("a", 1)).data).toBe("a");
+    expect((await read("b", 1)).data).toBe("b");
+    expect((await read("a", 1)).data).toBe("a");
+    expect(request).toHaveBeenCalledTimes(2);
+    const other = createArtifactPreviewReader(ctx);
+    expect((await other("a", 1)).data).toBe("a");
+    expect(request).toHaveBeenCalledTimes(3);
+    await read("a");
+    await read("a");
+    expect(request).toHaveBeenCalledTimes(5);
+    window.dispatchEvent(new Event("pinkie:gateway-reconnected"));
+    expect((await read("a", 1)).data).toBe("a");
+    expect(request).toHaveBeenCalledTimes(6);
+  });
 
   it("aborts a previous render when the user changes versions and closes", async () => {
     const signals: AbortSignal[] = [];
