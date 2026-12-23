@@ -13,7 +13,7 @@ import {
 type QueueItem = { id: string; text: string; sendAttempts: number; sendState?: string };
 
 function makePane(state: Record<string, unknown>) {
-  const pane = document.createElement("div") as HTMLElement & {
+  const pane = document.createElement("div") as unknown as HTMLElement & {
     state: Record<string, unknown>;
     requestUpdate: () => void;
   };

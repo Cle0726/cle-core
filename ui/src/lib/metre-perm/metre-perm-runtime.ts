@@ -719,17 +719,28 @@ export function installMetrePerm(target: Target = globalThis as unknown as Targe
     const detail = button("pk-perm-pop__item", "会话详情 / 权限与额度", () => openDetail(btn));
     detail.setAttribute("role", "menuitem");
     const star = button("pk-perm-pop__item", "✦ 极致思考", () => {
-      const t = doc.querySelector<HTMLButtonElement>(
-        ".agent-chat__composer-actions .laolao-deep-think-btn",
+      // Metre intentionally hides the legacy button in favour of this menu.
+      // Do not confuse the native collaboration compatibility marker with it.
+      const legacy = doc.querySelector<HTMLButtonElement>(
+        ".agent-chat__composer-actions button.laolao-deep-think-btn:not([data-native-deep-think]):not(:disabled)",
       );
+      const t =
+        legacy ??
+        doc.querySelector<HTMLButtonElement>(
+          ".agent-chat__composer-actions button.pinkie-deep-think__btn:not(:disabled)",
+        );
       closeMenu();
       t?.click();
-      const pop = doc.querySelector<HTMLElement>(".laolao-deep-think-menu");
+      const pop = t
+        ? doc.querySelector<HTMLElement>(
+            legacy ? ".laolao-deep-think-menu" : "#pinkie-deep-think-menu",
+          )
+        : null;
       if (pop) {
         const a = btn.getBoundingClientRect(),
-          r = pop.getBoundingClientRect();
-        pop.style.left =
-          Math.max(10, Math.min(a.right - r.width, win.innerWidth - r.width - 10)) + "px";
+          r = pop.getBoundingClientRect(),
+          width = legacy ? win.innerWidth : doc.documentElement.clientWidth;
+        pop.style.left = Math.max(10, Math.min(a.right - r.width, width - r.width - 10)) + "px";
         pop.style.top = Math.max(10, a.top - r.height - 8) + "px";
       }
     });
