@@ -10,7 +10,10 @@ import type { AgentMessage } from "../runtime/index.js";
 import { formatContextLimitTruncationNotice } from "./context-truncation-notice.js";
 import { log } from "./logger.js";
 import { MidTurnPrecheckSignal, type MidTurnPrecheckRequest } from "./run/midturn-precheck.js";
-import { shouldPreemptivelyCompactBeforePrompt } from "./run/preemptive-compaction.js";
+import {
+  estimateLlmBoundaryTokenPressure,
+  shouldPreemptivelyCompactBeforePrompt,
+} from "./run/preemptive-compaction.js";
 import {
   CHARS_PER_TOKEN_ESTIMATE,
   TOOL_RESULT_CHARS_PER_TOKEN_ESTIMATE,
@@ -249,7 +252,17 @@ function exceedsPreemptiveOverflowThreshold(params: {
   maxContextChars: number;
 }): boolean {
   const estimateCache = createMessageCharEstimateCache();
-  return estimateContextChars(params.messages, estimateCache) > params.maxContextChars;
+  if (estimateContextChars(params.messages, estimateCache) <= params.maxContextChars) {
+    return false;
+  }
+  // That count weighs tool output twice over. The boundary estimate uses the provider's
+  // measured prompt size when there is one; without it a long tool task stopped at about
+  // half the window.
+  return (
+    estimateLlmBoundaryTokenPressure({ messages: params.messages, prompt: "" }) *
+      CHARS_PER_TOKEN_ESTIMATE >
+    params.maxContextChars
+  );
 }
 
 function applyMessageMutationInPlace(

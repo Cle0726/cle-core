@@ -34,15 +34,17 @@ export async function persistRunSessionUsage(params: PersistRunSessionUsageParam
 export async function incrementRunCompactionCount(
   params: IncrementRunCompactionCountParams,
 ): Promise<number | undefined> {
-  // Prefer explicit compaction totals; derive from last usage only when absent.
-  const tokensAfterCompaction =
-    resolveNonNegativeTokenCount(params.compactionTokensAfter) ??
-    (params.lastCallUsage
+  // Prefer explicit compaction totals; derive from last usage only when absent. The two are
+  // passed on separately: a compaction total counts the conversation only, measured usage the
+  // whole prompt.
+  const conversationTokens = resolveNonNegativeTokenCount(params.compactionTokensAfter);
+  const measuredPromptTokens =
+    conversationTokens === undefined && params.lastCallUsage
       ? deriveSessionTotalTokens({
           usage: params.lastCallUsage,
           contextTokens: params.contextTokensUsed,
         })
-      : undefined);
+      : undefined;
   return incrementCompactionCount({
     sessionEntry: params.sessionEntry,
     sessionStore: params.sessionStore,
@@ -50,7 +52,8 @@ export async function incrementRunCompactionCount(
     storePath: params.storePath,
     cfg: params.cfg,
     amount: params.amount,
-    tokensAfter: tokensAfterCompaction,
+    tokensAfter: conversationTokens,
+    promptTokensAfter: measuredPromptTokens,
     newSessionId: params.newSessionId,
     newSessionFile: params.newSessionFile,
   });

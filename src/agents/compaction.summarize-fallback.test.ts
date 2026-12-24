@@ -48,7 +48,7 @@ describe("summarizeWithFallback", () => {
     agentSessionMocks.estimateTokens.mockImplementation(() => 100);
   });
 
-  it("does not duplicate summarization when no messages were oversized", async () => {
+  it("reports a summarizer failure instead of a placeholder when nothing was oversized", async () => {
     const messages: AgentMessage[] = [
       {
         role: "user",
@@ -57,18 +57,18 @@ describe("summarizeWithFallback", () => {
       } satisfies UserMessage,
     ];
 
-    const result = await summarizeWithFallback({
-      messages,
-      model: testModel,
-      apiKey: "test-key", // pragma: allowlist secret
-      signal: new AbortController().signal,
-      reserveTokens: 1000,
-      maxChunkTokens: 50_000,
-      contextWindow: 200_000,
-    });
-
-    expect(result).toContain("Context contained 1 messages");
-    expect(result).toContain("0 oversized");
+    // A placeholder summary here would replace the history and report success.
+    await expect(
+      summarizeWithFallback({
+        messages,
+        model: testModel,
+        apiKey: "test-key", // pragma: allowlist secret
+        signal: new AbortController().signal,
+        reserveTokens: 1000,
+        maxChunkTokens: 50_000,
+        contextWindow: 200_000,
+      }),
+    ).rejects.toThrow("fetch failed");
     // "fetch failed" is timeout-classed now, so summarizeChunks does not retry it.
     expect(agentSessionMocks.generateSummary).toHaveBeenCalledTimes(1);
   });

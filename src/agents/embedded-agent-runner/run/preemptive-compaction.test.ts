@@ -585,3 +585,55 @@ describe("preemptive-compaction", () => {
     expect(Number.isFinite(result.estimatedPromptTokens)).toBe(true);
   });
 });
+
+describe("estimateLlmBoundaryTokenPressure with measured usage", () => {
+  const measured = (input: number, at: number): AgentMessage =>
+    ({
+      role: "assistant",
+      content: [{ type: "text", text: "ok" }],
+      usage: { input, output: 100, cacheRead: 0, cacheWrite: 0 },
+      stopReason: "toolUse",
+      timestamp: at,
+    }) as unknown as AgentMessage;
+  // Three 30K-character tool results: about 22K tokens, costed at about 54K locally.
+  const toolResults = () => [1, 2, 3].map(() => makeToolResultMessage("lorem ".repeat(5_000)));
+  const estimate = (messages: AgentMessage[]) =>
+    estimateLlmBoundaryTokenPressure({ messages, prompt: "" });
+
+  it("uses the prompt size the provider reported when the local estimate overshoots it", () => {
+    const history = toolResults();
+    const local = estimate(history);
+
+    expect(estimate([...history, measured(24_000, 10_000)])).toBeLessThan(local * 0.6);
+  });
+
+  it("still counts what was added after the measured call", () => {
+    const history = [...toolResults(), measured(24_000, 10_000)];
+
+    expect(estimate([...history, ...toolResults()])).toBeGreaterThan(estimate(history) + 40_000);
+  });
+
+  it("looks past a placeholder reply that reports no usage", () => {
+    const history = [...toolResults(), measured(24_000, 10_000)];
+
+    expect(estimate([...history, measured(0, 11_000)])).toBeLessThan(estimate(toolResults()) * 0.6);
+  });
+
+  it("ignores usage recorded before the latest compaction", () => {
+    const summary = {
+      role: "compactionSummary",
+      summary: "earlier work",
+      timestamp: 20_000,
+    } as unknown as AgentMessage;
+    const messages = [summary, ...toolResults(), measured(24_000, 10_000)];
+    const without = [summary, ...toolResults(), makeAssistantHistory("ok")];
+
+    expect(estimate(messages)).toBeGreaterThan(estimate(without) * 0.95);
+  });
+
+  it("does not believe a reported size far below the local estimate", () => {
+    const history = toolResults();
+
+    expect(estimate([...history, measured(10, 10_000)])).toBeGreaterThan(estimate(history));
+  });
+});

@@ -76,6 +76,16 @@ export function classifyCompactionReason(reason?: string): string {
   return "unknown";
 }
 
+/** True when the reason means compaction had nothing to do, which is not a failure. */
+export function isBenignCompactionReason(reason?: string): boolean {
+  const classification = classifyCompactionReason(reason);
+  return (
+    classification === "below_threshold" ||
+    classification === "no_compactable_entries" ||
+    classification === "already_compacted_recently"
+  );
+}
+
 /** Sanitize an unknown reason into a short log/metric-safe detail suffix. */
 export function formatUnknownCompactionReasonDetail(reason?: string): string | undefined {
   const sanitized = sanitizeForLog((reason ?? "").replace(/\s+/g, " "))

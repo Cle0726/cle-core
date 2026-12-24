@@ -62,7 +62,9 @@ export function createAgentLifecycleTerminalBackstop(params: {
       startedAt = evt.data.startedAt;
     }
     if (phase === "finishing") {
-      deferredError = readStringValue(evt.data.error) ?? deferredError;
+      // One run makes several attempts (an overflow is compacted and retried); only the last
+      // one says how it ended. Keeping an earlier error failed turns that had succeeded.
+      deferredError = readStringValue(evt.data.error);
       Object.assign(deferredTerminalMetadata, resolveAgentLifecycleTerminalMetadata(evt.data));
     }
     if (phase === "end" || phase === "error") {

@@ -4,6 +4,7 @@ import {
   classifyCompactionReason,
   formatUnknownCompactionReasonDetail,
   resolveCompactionFailureReason,
+  isBenignCompactionReason,
 } from "./compact-reasons.js";
 
 describe("resolveCompactionFailureReason", () => {
@@ -81,5 +82,20 @@ describe("formatUnknownCompactionReasonDetail", () => {
 
   it("limits unknown reason detail length", () => {
     expect(formatUnknownCompactionReasonDetail("x".repeat(120))).toHaveLength(100);
+  });
+});
+
+describe("isBenignCompactionReason", () => {
+  it.each(["Already compacted", "no real conversation messages", "Nothing to compact"])(
+    "treats %s as nothing to do",
+    (reason) => {
+      expect(isBenignCompactionReason(reason)).toBe(true);
+    },
+  );
+
+  it("does not treat a failed summary as nothing to do", () => {
+    expect(isBenignCompactionReason("Compaction safeguard could not summarize the session")).toBe(
+      false,
+    );
   });
 });

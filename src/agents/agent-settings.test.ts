@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   applyAgentAutoCompactionGuard,
   applyAgentCompactionSettingsFromConfig,
+  applyOverflowRecentTailCap,
   isSilentOverflowProneModel,
   resolveEffectiveCompactionMode,
 } from "./agent-settings.js";
@@ -302,9 +303,9 @@ describe("applyAgentCompactionSettingsFromConfig", () => {
     });
 
     // 16 000 window: reserve 2 400; the configured 15 000 recent tail is capped to 9 504.
-    expect(result.compaction).toEqual({ reserveTokens: 2_400, keepRecentTokens: 9_504 });
+    expect(result.compaction).toEqual({ reserveTokens: 2_400, keepRecentTokens: 4_800 });
     expect(settingsManager.applyOverrides).toHaveBeenCalledWith({
-      compaction: { reserveTokens: 2_400, keepRecentTokens: 9_504 },
+      compaction: { reserveTokens: 2_400, keepRecentTokens: 4_800 },
     });
   });
 
@@ -316,16 +317,16 @@ describe("applyAgentCompactionSettingsFromConfig", () => {
     };
 
     // 32 768 context window → maxReserve = 32_768 - 8_000 = 24_768, so the relative reserve
-    // (32_768 - 27_852 = 4_916) stays intact; the recent tail is capped to 19_660.
+    // (32_768 - 27_852 = 4_916) stays intact; the recent tail is capped to 9_830.
     const result = applyAgentCompactionSettingsFromConfig({
       settingsManager,
       contextTokenBudget: 32_768,
     });
 
     expect(result.compaction.reserveTokens).toBe(4_916);
-    expect(result.compaction.keepRecentTokens).toBe(19_660);
+    expect(result.compaction.keepRecentTokens).toBe(9_830);
     expect(settingsManager.applyOverrides).toHaveBeenCalledWith({
-      compaction: { reserveTokens: 4_916, keepRecentTokens: 19_660 },
+      compaction: { reserveTokens: 4_916, keepRecentTokens: 9_830 },
     });
   });
 
@@ -360,6 +361,35 @@ describe("applyAgentCompactionSettingsFromConfig", () => {
     const result = applyAgentCompactionSettingsFromConfig({ settingsManager });
 
     expect(result.compaction.reserveTokens).toBe(UNKNOWN_WINDOW_RESERVE);
+  });
+});
+
+describe("applyOverflowRecentTailCap", () => {
+  it("cuts the raw tail to a fifth of the window when compaction runs because of overflow", () => {
+    const applyOverrides = vi.fn();
+    const manager = {
+      getCompactionReserveTokens: () => 19_200,
+      getCompactionKeepRecentTokens: () => 38_400,
+      applyOverrides,
+    };
+
+    applyOverflowRecentTailCap(manager, 128_000);
+
+    expect(applyOverrides).toHaveBeenCalledWith({ compaction: { keepRecentTokens: 25_600 } });
+  });
+
+  it("leaves a shorter configured tail alone", () => {
+    const applyOverrides = vi.fn();
+    applyOverflowRecentTailCap(
+      {
+        getCompactionReserveTokens: () => 19_200,
+        getCompactionKeepRecentTokens: () => 8_000,
+        applyOverrides,
+      },
+      128_000,
+    );
+
+    expect(applyOverrides).not.toHaveBeenCalled();
   });
 });
 

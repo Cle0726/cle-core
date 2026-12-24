@@ -1,4 +1,24 @@
+import {
+  compactionBudget,
+  sessionContextWindow,
+  type PinkieCompactionBudget,
+} from "../agents/pinkie-context-budget.js";
+import { getRuntimeConfig } from "../config/io.js";
 import type { GatewaySessionRow } from "./session-utils.js";
+
+/**
+ * Pushed rows carry the same window and compaction budget as `sessions.list` rows. Without
+ * them a client merging a push loses its threshold, or measures against a stale window.
+ */
+function contextWindowFields(sessionRow: GatewaySessionRow): {
+  contextTokens?: number;
+  pinkieCompactionBudget?: PinkieCompactionBudget;
+} {
+  const window = sessionContextWindow(sessionRow, getRuntimeConfig());
+  return window
+    ? { contextTokens: window, pinkieCompactionBudget: compactionBudget(window) }
+    : { contextTokens: sessionRow.contextTokens };
+}
 
 /**
  * Project a catalog-less session row for websocket merge events.
@@ -6,7 +26,7 @@ import type { GatewaySessionRow } from "./session-utils.js";
  * locally reconstructed subset here would replace richer client state.
  */
 export function buildGatewaySessionEventRow(sessionRow: GatewaySessionRow): GatewaySessionRow {
-  const session = { ...sessionRow };
+  const session = { ...sessionRow, ...contextWindowFields(sessionRow) };
   delete session.thinkingLevels;
   delete session.thinkingOptions;
   delete session.thinkingDefault;
@@ -73,7 +93,7 @@ export function buildGatewaySessionEventFields(params: {
     totalTokens: sessionRow.totalTokens,
     totalTokensFresh: sessionRow.totalTokensFresh,
     ...(omitUnscopedGlobalGoal ? {} : { goal: sessionRow.goal ?? null }),
-    contextTokens: sessionRow.contextTokens,
+    ...contextWindowFields(sessionRow),
     estimatedCostUsd: sessionRow.estimatedCostUsd,
     responseUsage: sessionRow.responseUsage,
     effectiveResponseUsage: sessionRow.effectiveResponseUsage,
