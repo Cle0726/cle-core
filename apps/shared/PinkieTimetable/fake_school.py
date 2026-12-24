@@ -1,51 +1,111 @@
 #!/usr/bin/env python3
-"""A stand-in school site for the timetable tests of both phones: sign in, then the page of classes."""
+"""A stand-in Zhengfang school for the timetable tests of both phones: sign in, choose a term, read the classes.
+
+/forget makes the school forget everybody, as real ones do after a while; /move moves a class and says so.
+"""
 import http.server
+import json
 import threading
+import urllib.parse
 
 PORT = 8765
+HOME = '/jwglxt/xtgl/index_initMenu.html'
+NAME, SECRET = '20230001', 'pinkie-test'
 logins = []
+wrong = []
+sessions = set()
+moved = []
 
-LOGIN = '''<!DOCTYPE html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>教务系统</title>
-<h2>教务系统登录</h2><form method="post" action="/login"><input name="user" aria-label="学号"><br><br><button>登录教务</button></form>'''
+HEAD = '<!DOCTYPE html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>教务系统</title>'
+# The real pages load a library that replaces these; scripts have to live with it.
+HEAD += '''<script>Array.prototype.filter = function (f) { var b = []; for (var d = 0; d < this.length; ++d) if (f.call(window, d, this[d], this)) b.push(this[d]); return b; };
+Array.prototype.every = Array.prototype.some = function (f) { return !!f.call(window, 0, this[0], this); };</script>'''
 
 
-def cell(name, when, room, teacher):
-    info = f'<p><font>x</font><font color="blue">节/周</font><font color="blue">{when}</font></p>'
-    return (f'<div class="timetable_con text-left"><span class="title"><font>{name}★</font></span>{info}'
-            f'<p><font color="blue">主校区 {room}</font></p><p><font color="blue">{teacher}(讲师)</font></p></div>')
+def login(said=''):
+    # Like the real page: hidden decoys, and a password field that says it is text until it is touched.
+    return f'''{HEAD}<h2>教务系统登录</h2><p>{said}</p><form method="post" action="/login">
+<input type="password" style="display:none"><label for="yhm">学号</label> <input type="text" name="yhm" id="yhm" aria-label="学号" placeholder="学号"><br><br>
+<label for="mm">密码</label> <input type="text" name="mm" id="mm" aria-label="密码" placeholder="密码" onfocus="this.type='password'"><br><br>
+<button type="button" onclick="this.form.submit()">登 录</button></form>'''
 
 
-# The structure the general Zhengfang script reads.
-TABLE = f'''<!DOCTYPE html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>学生课表查询</title>
-<h3>学生课表查询</h3><a id="shcPDF" data-type="table">输出</a><table id="kbgrid_table_0" border="1"><tr>
-<td id="1-1" class="td_wrap">{cell('高等数学', '(1-2节)1-16周', '教三-201', '张伟')}</td>
-<td id="2-3" class="td_wrap">{cell('大学英语', '(3-4节)1-16周', '外语楼302', '李敏')}</td></tr><tr>
-<td id="3-5" class="td_wrap">{cell('程序设计基础', '(5-7节)1-15周(单)', '计算中心5号机房', '王强')}</td>
-<td id="4-1" class="td_wrap">{cell('线性代数', '(1-2节)1-8周', '教二-105', '赵静')}</td>
-<td id="5-3" class="td_wrap">{cell('大学物理', '(3-4节)1-16周', '教一-阶梯1', '陈涛')}</td></tr></table>'''
+MENU = f'''{HEAD}<h3>学生课表查询</h3><a onclick="clickMenu('N253508','/kbcx/xskbcx_cxXskbcxIndex.html','学生课表查询','null')">课表</a>'''
+
+# The term the school has open has no classes yet, so the script asks.
+TERMS = f'''{HEAD}<select id="xnm"><option value="2026" selected="selected">2026-2027</option><option value="2025">2025-2026</option></select>
+<select id="xqm"><option value="3">第一学期</option><option value="12" selected="selected">第二学期</option></select>'''
+
+CLASSES = [
+    {'kcmc': name, 'xqj': day, 'jcs': hours, 'zcd': weeks, 'cdmc': room, 'xm': teacher, 'xqh_id': '1'}
+    for name, day, hours, weeks, room, teacher in [
+        ('高等数学★', '1', '1-2', '1-16周', '教三-201', '张伟'),
+        ('大学英语', '2', '3-4', '1-16周', '外语楼302', '李敏'),
+        ('程序设计基础', '3', '5-7', '1-15周(单)', '计算中心5号机房', '王强'),
+        ('线性代数', '4', '1-2', '1-8周', '教二-105', '赵静'),
+        ('大学物理', '5', '3-4', '1-16周', '教一-阶梯1', '陈涛'),
+    ]
+]
+
+
+NOTICE = '调课提醒:李敏老师于第2周星期二第3-4节在外语楼302上的大学英语课程调课到由李敏老师在第2周星期四第5-6节在实验楼105上课，请各位同学相互转告，并做好上课准备。'
+EXAM = '考试安排:高等数学期中考试定于第9周星期六上午9点在教一-301，请带学生证。'
+
+
+def classes():
+    if not moved:
+        return CLASSES
+    english = next(item for item in CLASSES if item['kcmc'] == '大学英语')
+    once = {**english, 'zcd': '2周', 'xqj': '4', 'jcs': '5-6', 'cdmc': '实验楼105'}
+    return [{**item, 'zcd': '1周,3-16周'} if item is english else item for item in CLASSES] + [once]
 
 
 class School(http.server.BaseHTTPRequestHandler):
-    def page(self, body, status=200, **headers):
+    def page(self, body, status=200, kind='text/html', **headers):
         data = body.encode()
         self.send_response(status)
-        for name, value in {'Content-Type': 'text/html; charset=utf-8', 'Content-Length': str(len(data)), **headers}.items():
+        for name, value in {'Content-Type': f'{kind}; charset=utf-8', 'Content-Length': str(len(data)), **headers}.items():
             self.send_header(name, value)
         self.end_headers()
         self.wfile.write(data)
 
+    def known(self):
+        return any(f'sid={one}' in self.headers.get('Cookie', '') for one in sessions)
+
     def do_GET(self):
-        self.page(TABLE if 'sid=ok' in self.headers.get('Cookie', '') else LOGIN)
+        if self.path == '/forget':
+            sessions.clear()
+            return self.page(f'{HEAD}<h3>登录已过期</h3>')
+        if self.path == '/move':
+            moved.append(1)
+            return self.page(f'{HEAD}<h3>已调课</h3>')
+        if not self.known():
+            return self.page(login())
+        self.page(TERMS if 'cxXskbcxIndex' in self.path and 'N253508' in self.path else MENU)
 
     def do_POST(self):
-        self.rfile.read(int(self.headers.get('Content-Length', 0)))
-        logins.append(1)
-        # No expiry: a browser forgets such a cookie when it closes. Pinkie must not.
-        self.page('', 302, Location='/kb', **{'Set-Cookie': 'sid=ok; Path=/'})
+        sent = dict(urllib.parse.parse_qsl(self.rfile.read(int(self.headers.get('Content-Length', 0))).decode()))
+        if self.path == '/login':
+            if (sent.get('yhm'), sent.get('mm')) != (NAME, SECRET):
+                wrong.append(1)
+                return self.page(login('用户名或密码不正确'))
+            logins.append(1)
+            sessions.add(f's{len(logins)}')
+            # No expiry: a browser forgets such a cookie when it closes. Pinkie must not.
+            return self.page('', 302, Location=HOME, **{'Set-Cookie': f'sid=s{len(logins)}; Path=/'})
+        if not self.known():
+            return self.page(login())
+        if 'cxXsgrkb' in self.path:
+            found = classes() if (sent.get('xnm'), sent.get('xqm')) == ('2026', '3') else []
+            return self.page(json.dumps({'kbList': found}), kind='application/json')
+        if 'cxDbsy' in self.path:
+            texts = [EXAM, NOTICE] if moved else []
+            return self.page(json.dumps({'items': [{'xxnr': text, 'cjsj': '2027-03-01 07:00:00'} for text in texts]}), kind='application/json')
+        self.page('[]', kind='application/json')
 
-    def log_message(self, *args):
-        pass
+    def log_message(self, form, *args):
+        # What was asked for, never what was typed.
+        print(self.log_date_time_string(), self.command, self.path.split('?')[0], flush=True)
 
 
 def start():
