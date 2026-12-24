@@ -2,7 +2,6 @@ package ai.openclaw.app.pinkie.ui
 
 import ai.openclaw.app.pinkie.PinkieFrame
 import ai.openclaw.app.pinkie.PinkieLiveScreen
-import ai.openclaw.app.pinkie.PinkieViewSize
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -30,7 +29,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
@@ -107,9 +105,6 @@ private fun ComputerCard(
   val open = connected && state.available
   val picture = rememberScreen(frame)
   val shape = RoundedCornerShape(30.dp)
-  LaunchedEffect(open, watching) {
-    if (open && watching) live.followScreen(PinkieViewSize.SMALL)
-  }
   Column(
     modifier =
       Modifier
