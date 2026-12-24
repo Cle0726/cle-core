@@ -38,7 +38,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -114,7 +113,6 @@ private fun ComputerCard(
     modifier =
       Modifier
         .fillMaxWidth()
-        .shadow(18.dp, shape, spotColor = Color(0xFF781E50))
         .clip(shape)
         .background(if (isSystemInDarkTheme()) Color(0xFF2E1C2C) else Color(0xFF241523))
         .border(1.dp, Color.White.copy(alpha = 0.12f), shape),
