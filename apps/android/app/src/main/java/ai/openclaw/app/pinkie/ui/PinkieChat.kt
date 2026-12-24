@@ -201,8 +201,38 @@ private fun Messages(
   }
 }
 
-/** Tool calls and their results have nothing to show here; left in the list, each would still take up space. */
-internal fun showsSomething(message: ChatMessage): Boolean = message.content.any { (it.type == "text" && !it.text.isNullOrBlank()) || (it.type == "image" && it.base64 != null) }
+// What the computer tells itself in the user's name, as listed in super-pinkie's session-titles.mjs.
+private val internalStarts =
+  listOf(
+    "[pinkie-",
+    "[System]",
+    "【自动续接保护】",
+    "【压缩续工恢复】",
+    "【全局交付真实性门禁】",
+    "【档位控制器】",
+    "Your previous turn was interrupted by a gateway restart",
+    "A background task completed.",
+    "Continue the OpenClaw runtime event",
+    "Before accepting the previous final answer, apply this revision request",
+    "[Internal task completion event]",
+    "Pre-compaction memory flush",
+    "Read HEARTBEAT.md if it exists",
+    "<<<BEGIN_OPENCLAW_INTERNAL_CONTEXT>>>",
+    "\u2063",
+  )
+
+private val sentAt = Regex("^\\[\\w{3} \\d{4}-[^\\]]{6,34}]\\s*")
+
+internal fun isInternal(text: String): Boolean {
+  val said = text.trimStart().replace(sentAt, "")
+  return internalStarts.any { said.startsWith(it) }
+}
+
+/** Tool calls, their results and the computer's notes to itself have nothing to show here; left in the list, each would still take up space. */
+internal fun showsSomething(message: ChatMessage): Boolean {
+  if (message.role.equals("user", ignoreCase = true) && message.content.any { it.type == "text" && isInternal(it.text.orEmpty()) }) return false
+  return message.content.any { (it.type == "text" && !it.text.isNullOrBlank()) || (it.type == "image" && it.base64 != null) }
+}
 
 private val automatic = Regex("^(?:\\[[^\\]]{6,40}]\\s*)?【(盯着|确认卡|卡片回复|接着做|每日早报|每日晚报)】([^\\n]*)")
 
