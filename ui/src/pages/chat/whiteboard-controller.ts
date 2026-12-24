@@ -26,6 +26,7 @@ import {
   createWhiteboardDom,
   exportWhiteboardPng,
   getWhiteboardPalette,
+  isWhiteboardNight,
   renderWhiteboardScene,
   type WhiteboardDomRefs,
   type WhiteboardDraft,
@@ -43,11 +44,11 @@ export interface WhiteboardControllerDeps {
 }
 
 export interface WhiteboardPublicApi {
-  open: () => void;
+  open: () => Promise<boolean>;
   close: () => void;
-  toggle: () => void;
+  toggle: () => Promise<boolean> | void;
   isOpen: () => boolean;
-  exportPng: () => Promise<boolean>;
+  exportPng: () => Promise<Blob | null>;
   allowed: (key: string) => boolean;
 }
 
@@ -154,6 +155,7 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
   let statusTimer = 0;
   let entry: HTMLButtonElement | null = null;
   let disposed = false;
+  let lastPaintedNight: boolean | undefined;
   const inerted = new Set<Element>();
 
   // Keep the desktop shell controls and the full topbar clear of the dialog.
@@ -265,6 +267,7 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
   }
   function render(): void {
     renderWhiteboardScene(doc, refs, { items, selected, view, draft });
+    lastPaintedNight = isWhiteboardNight(doc);
     refs.delBtn.disabled = !selected;
     refs.zoomLabel.textContent = `${Math.round(view.z * 100)}%`;
   }
@@ -796,27 +799,27 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
   );
 
   // ---------- lifecycle ----------
-  async function exportPng(): Promise<boolean> {
+  async function exportPng(): Promise<Blob | null> {
     if (!items.size) {
       say("白板还是空的");
-      return false;
+      return null;
     }
     try {
-      const ok = Boolean(await exportWhiteboardPng(doc, win, items, now));
-      say(ok ? "已导出 PNG" : "导出没成功");
-      return ok;
+      const blob = await exportWhiteboardPng(doc, win, items, now);
+      say(blob ? "已导出 PNG" : "导出没成功");
+      return blob;
     } catch (error) {
       say(`导出没成功：${errorText(error)}`);
-      return false;
+      return null;
     }
   }
-  function open(): void {
+  async function open(): Promise<boolean> {
     if (disposed) {
-      return;
+      return false;
     }
     const k = currentKey();
     if (!allowed(k)) {
-      return;
+      return false;
     }
     if (!refs.dialog.isConnected) {
       doc.body.append(refs.scrim, refs.dialog);
@@ -837,11 +840,21 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
     refs.dialog.hidden = false;
     showBackdrop();
     stopPoll?.();
-    stopPoll = schedule(() => !gesture && !doc.hidden && void pull(), deps.pollIntervalMs ?? 2000);
+    stopPoll = schedule(() => {
+      if (gesture || doc.hidden) {
+        return;
+      }
+      // Theme changes must repaint even when the gateway is offline or slow.
+      if (lastPaintedNight !== isWhiteboardNight(doc)) {
+        render();
+      }
+      void pull();
+    }, deps.pollIntervalMs ?? 2000);
     render();
     refs.dialog.focus({ preventScroll: true });
     syncEntry();
-    void pull(true);
+    await pull(true);
+    return !disposed && key === k && isOpen();
   }
   function close(): void {
     if (!isOpen() && !stopPoll && refs.scrim.hidden) {
@@ -859,7 +872,7 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
       entry.focus({ preventScroll: true });
     }
   }
-  const toggle = (): void => (isOpen() ? close() : open());
+  const toggle = (): Promise<boolean> | void => (isOpen() ? close() : open());
 
   function syncEntry(): void {
     if (disposed || !doc.body) {
@@ -889,7 +902,7 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
       close();
     } else if (isOpen() && k !== key) {
       if (show) {
-        open();
+        void open();
       } else {
         close();
       }

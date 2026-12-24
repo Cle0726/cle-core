@@ -262,6 +262,33 @@ describe("K6-23a study-desk core", () => {
     }
   });
 
+  it("defers a saved view's late registration until the desk is visible", () => {
+    const session = "agent:learning:dashboard:late-view";
+    const storageKey = `pinkie-desk-pages:${session}`;
+    document.documentElement.dataset.laolaoMode = "learning";
+    document.documentElement.setAttribute("data-pinkie-desk-preview", "1");
+    localStorage.setItem(storageKey, JSON.stringify({ panes: [{ view: "board" }] }));
+    const desk = createStudyDeskController({ getSessionKey: () => session });
+    const mount = vi.fn((host: HTMLElement) => {
+      host.textContent = "late board";
+    });
+    try {
+      desk.reconcile();
+      desk.registerView("board", { title: "看板", mount });
+      expect(document.documentElement.dataset.pinkieStudyDesk).toBe("chat");
+      expect(desk.cards()[0].view).toBe("board");
+      expect(mount).not.toHaveBeenCalled();
+      expect(document.querySelector(".desk-page-body .view")).toBeNull();
+      desk.go("board");
+      expect(document.documentElement.dataset.pinkieStudyDesk).toBe("desk");
+      expect(mount).toHaveBeenCalledOnce();
+      expect(document.querySelector('.view[data-view="board"]')?.textContent).toBe("late board");
+    } finally {
+      desk.destroy();
+      localStorage.removeItem(storageKey);
+    }
+  });
+
   it("handles board helpers, sparklines, safe headline rendering, and board view mount", async () => {
     expect(boardDayDiff("2026-12-01", "2026-12-11")).toBe(10);
     expect(formatBoardShortDate("2026-12-04")).toBe("12 月 04 日");

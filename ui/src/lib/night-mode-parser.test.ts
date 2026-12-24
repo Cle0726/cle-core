@@ -16,14 +16,17 @@ function parseHead(
     denyStorage?: boolean;
     viteDev?: boolean;
     basePath?: string;
+    productSurface?: boolean;
   } = {},
 ) {
   const messages: unknown[] = [];
-  let markup = html;
+  let markup = options.productSurface
+    ? html.replace('<html lang="en"', '<html lang="zh-CN" data-pinkie-native-glass="1"')
+    : html;
   if (options.basePath) {
     markup = markup.replace(
-      '<html lang="en"',
-      '<html lang="en" data-openclaw-control-ui-base-path="' + options.basePath + '"',
+      "<html ",
+      '<html data-openclaw-control-ui-base-path="' + options.basePath + '" ',
     );
   }
   if (options.viteDev) {
@@ -178,6 +181,48 @@ describe("parser-time night attributes", () => {
       });
     },
   );
+
+  it.each([
+    ["fresh profile", {}],
+    ["bad JSON in the page scope", { [prefix + ":ws://localhost:4177"]: "{bad-json" }],
+    ["invalid saved mode", { [prefix + ":ws://localhost:4177"]: '{"themeMode":"purple"}' }],
+    ["unrelated scope", { [prefix + ":ws://another-gateway"]: '{"themeMode":"light"}' }],
+  ])("uses Product factory dark before modules and at hydration for %s", (_label, storage) => {
+    expect(parseHead({ productSurface: true, systemDark: false, storage })).toMatchObject({
+      readyState: "loading",
+      theme: "dark",
+      mode: "dark",
+      night: true,
+      messages: [],
+    });
+  });
+
+  it.each(["light", "system"])("keeps the explicitly saved Product mode %s", (themeMode) => {
+    expect(
+      parseHead({
+        productSurface: true,
+        systemDark: false,
+        storage: {
+          [prefix + ":ws://localhost:4177"]: JSON.stringify({ theme: "dash", themeMode }),
+        },
+      }),
+    ).toMatchObject({ theme: "dash-light", mode: "light", night: false, messages: [] });
+  });
+
+  it("continues from malformed selected-state JSON to the valid mounted Product scope", () => {
+    expect(
+      parseHead({
+        productSurface: true,
+        basePath: "/fixture",
+        storage: {
+          "openclaw.control.currentGateway.v1:ws://localhost:4177/fixture": "ws://remote",
+          [prefix + ":ws://remote"]: "{bad-json",
+          [prefix + ":ws://localhost:4177/fixture"]: '{"theme":"knot","themeMode":"light"}',
+          [prefix + ":ws://localhost:4177/other"]: '{"theme":"dash","themeMode":"dark"}',
+        },
+      }),
+    ).toMatchObject({ theme: "openknot-light", mode: "light", night: false, messages: [] });
+  });
 
   it("preserves native legacy theme aliases when no explicit mode exists", () => {
     expect(

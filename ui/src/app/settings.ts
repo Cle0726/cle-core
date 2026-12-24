@@ -514,6 +514,45 @@ function persistSessionToken(gatewayUrl: string, token: string) {
   }
 }
 
+function defaultAppearanceMode(): ThemeMode {
+  // Product packaging stamps this existing marker even after retiring the injection.
+  return typeof document !== "undefined" &&
+    document.documentElement.getAttribute("data-pinkie-native-glass") === "1"
+    ? "dark"
+    : "system";
+}
+
+function readActiveSettingsSource(
+  storage: Storage | null,
+  pageDerivedUrl: string,
+  defaultUrl: string,
+): PersistedSettingsSource | null {
+  const selectedGatewayUrl = normalizeOptionalString(
+    storage?.getItem(currentGatewaySelectionKeyForPage(pageDerivedUrl)),
+  );
+  const selected = selectedGatewayUrl ? readSettingsForGateway(storage, selectedGatewayUrl) : null;
+  // Legacy state has no page owner. Only the current page target or a deliberate
+  // cross-origin remote can claim it; ambiguous same-origin sibling paths cannot.
+  const defaultSource = readSettingsForGateway(storage, defaultUrl, {
+    includeLegacy: true,
+    legacyAliases: [pageDerivedUrl],
+    remoteLegacyPageUrl: pageDerivedUrl,
+  });
+  return selected ?? defaultSource;
+}
+
+/** Reads the shell appearance preference without performing settings migration. */
+export function readSavedAppearanceMode(): ThemeMode {
+  const fallbackMode = defaultAppearanceMode();
+  try {
+    const { pageUrl, effectiveUrl } = deriveDefaultGatewayUrl();
+    const source = readActiveSettingsSource(getSafeLocalStorage(), pageUrl, effectiveUrl);
+    return parseThemeSelection(source?.parsed.theme, source?.parsed.themeMode, fallbackMode).mode;
+  } catch {
+    return fallbackMode;
+  }
+}
+
 export function loadSettings(): UiSettings {
   const { pageUrl: pageDerivedUrl, effectiveUrl: defaultUrl } = deriveDefaultGatewayUrl();
   const storage = getSafeLocalStorage();
@@ -524,7 +563,7 @@ export function loadSettings(): UiSettings {
     sessionKey: "main",
     lastActiveSessionKey: "main",
     theme: "claw",
-    themeMode: "system",
+    themeMode: defaultAppearanceMode(),
     chatShowThinking: true,
     chatShowToolCalls: true,
     chatPersistCommentary: false,
@@ -540,20 +579,7 @@ export function loadSettings(): UiSettings {
   };
 
   try {
-    const selectedGatewayUrl = normalizeOptionalString(
-      storage?.getItem(currentGatewaySelectionKeyForPage(pageDerivedUrl)),
-    );
-    const selected = selectedGatewayUrl
-      ? readSettingsForGateway(storage, selectedGatewayUrl)
-      : null;
-    // Legacy state has no page owner. Only the current page target or a deliberate
-    // cross-origin remote can claim it; ambiguous same-origin sibling paths cannot.
-    const defaultSource = readSettingsForGateway(storage, defaultUrl, {
-      includeLegacy: true,
-      legacyAliases: [pageDerivedUrl],
-      remoteLegacyPageUrl: pageDerivedUrl,
-    });
-    const source = selected ?? defaultSource;
+    const source = readActiveSettingsSource(storage, pageDerivedUrl, defaultUrl);
     if (!source) {
       return defaults;
     }
@@ -565,6 +591,7 @@ export function loadSettings(): UiSettings {
     const { theme, mode } = parseThemeSelection(
       (parsed as { theme?: unknown }).theme,
       (parsed as { themeMode?: unknown }).themeMode,
+      defaults.themeMode,
     );
     const settings: UiSettings = {
       gatewayUrl,

@@ -27,6 +27,8 @@ import {
   formatThinkingOverrideLabel,
   resolveChatThinkingSelectState,
 } from "../../../lib/chat/thinking.ts";
+import { tempoOf, tempoPeriod } from "../../../lib/metre-skin/metre-skin.ts";
+import "./chat-model-controls-artwork.css";
 import { brandIconStyle, surfaceBrand } from "../../../lib/model-picker/catalog-surface.ts";
 import { saveTierChoice, setEnhancement } from "../../../lib/model-picker/reasoning-tiers.ts";
 import { getSafeLocalStorage } from "../../../local-storage.ts";
@@ -986,6 +988,19 @@ function renderChatModelReasoningSelect(params: {
     : undefined;
   const view = pickerDraft?.view === "effort" ? "effort" : "model";
   const displayTier = nine?.tier || sliderStops[sliderIndex]?.value || "off";
+  const artworkStop =
+    nativeOwner && nine ? nine.stops.find((stop) => stop.value === displayTier) : undefined;
+  const materialTier = artworkStop?.value;
+  const tempo =
+    materialTier &&
+    typeof document !== "undefined" &&
+    document.documentElement.dataset.laolaoMode === "metre"
+      ? tempoOf(materialTier)
+      : null;
+  const tempoStyle = styleMap(tempo ? { "--metre-tempo-period": tempoPeriod(tempo) } : {});
+  const tempoMeta = tempo
+    ? `${tempo.bpm ? `♩ = ${tempo.bpm}` : "♩ ≈"} · ${artworkStop?.label ?? materialTier}`
+    : nothing;
   const nativeDraftChanged = Boolean(
     pickerDraft &&
     (pickerDraft.modelValue !== pickerDraft.initialModelValue ||
@@ -1128,6 +1143,8 @@ function renderChatModelReasoningSelect(params: {
       class="chat-controls__session chat-controls__inline-select chat-controls__model"
       ?data-cle-native-model-picker=${nativeOwner}
       data-cle-picker-view=${nativeOwner ? view : nothing}
+      data-pinkie-material=${materialTier ?? nothing}
+      data-pinkie-outside-material=${materialTier ?? nothing}
       @keydown=${(event: KeyboardEvent) => {
         const details = event.currentTarget as HTMLDetailsElement;
         if (
@@ -1285,7 +1302,11 @@ function renderChatModelReasoningSelect(params: {
         ${surface?.empty ?? nothing}
         ${showReasoningPanel
           ? html`
-              <div class="chat-controls__reasoning-panel">
+              <div
+                class="chat-controls__reasoning-panel"
+                data-metre-tempo-level=${tempo?.level ?? nothing}
+                style=${tempoStyle}
+              >
                 ${nativeOwner && nine
                   ? keyed(
                       displayTier,
@@ -1328,7 +1349,14 @@ function renderChatModelReasoningSelect(params: {
                             (Default is ${defaultLevelLabel})
                           </button>
                         </div>
-                        <span class="chat-controls__reasoning-value">${reasoningValueLabel}</span>
+                        <span
+                          class=${materialTier
+                            ? "chat-controls__reasoning-value pinkie-reasoning-current"
+                            : "chat-controls__reasoning-value"}
+                          data-metre-tempo=${tempo?.name ?? nothing}
+                          data-metre-meta=${tempoMeta}
+                          >${artworkStop?.label ?? reasoningValueLabel}</span
+                        >
                       </div>
                       ${sliderStops.length > 1
                         ? html`
@@ -1626,7 +1654,12 @@ function renderChatModelReasoningSelect(params: {
     ${nativeOwner && showReasoningPanel
       ? html`<button
           type="button"
-          class="cle-native-model-picker__switch"
+          class=${materialTier
+            ? "cle-native-model-picker__switch pinkie-effort-trigger"
+            : "cle-native-model-picker__switch"}
+          data-pinkie-material=${materialTier ?? nothing}
+          data-metre-tempo-level=${tempo?.level ?? nothing}
+          style=${styleMap(tempo ? { "--metre-tempo-period": tempoPeriod(tempo) } : {})}
           data-cle-effort-trigger
           aria-label=${`思考强度：${reasoningValueLabel}`}
           aria-expanded=${view === "effort" ? "true" : "false"}
@@ -1648,7 +1681,15 @@ function renderChatModelReasoningSelect(params: {
             }
           }}
         >
-          ${nine?.stops[sliderIndex]?.label ?? reasoningValueLabel}
+          ${artworkStop
+            ? html`<span
+                class="pinkie-external-tier"
+                data-pinkie-tier-label
+                data-metre-tempo=${tempo?.name ?? nothing}
+                data-metre-meta=${tempoMeta}
+                >${artworkStop.label}</span
+              >`
+            : (nine?.stops[sliderIndex]?.label ?? reasoningValueLabel)}
         </button>`
       : nothing}
   `;

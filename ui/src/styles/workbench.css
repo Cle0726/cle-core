@@ -373,12 +373,13 @@ html[data-pinkie-wb="on"] .chat-workbench {
   background: color-mix(in srgb, var(--wb-cle) 7%, transparent);
 }
 .pk-wb-row {
+  --pk-wb-row-indent: min(calc(8px + var(--depth, 0) * 12px), 25%);
   position: relative;
   display: flex;
   align-items: center;
   gap: 5px;
   height: 22px;
-  padding-left: calc(8px + var(--depth, 0) * 12px);
+  padding-left: var(--pk-wb-row-indent);
   padding-right: 10px;
   color: var(--wb-text);
   white-space: nowrap;
@@ -390,7 +391,7 @@ html[data-pinkie-wb="on"] .chat-workbench {
   content: "";
   position: absolute;
   inset: 0 auto 0 0;
-  width: calc(8px + var(--depth, 0) * 12px);
+  width: var(--pk-wb-row-indent);
   background: repeating-linear-gradient(
     90deg,
     transparent 0 15px,

@@ -239,7 +239,16 @@ html[data-laolao-classic-shell="1"]:is(
     [data-laolao-workspace-dock="1"],
     [data-laolao-browser-workspace="1"]
   )
-  .shell.shell--chat {
+  .shell.shell--chat,
+/* The native classic desktop grid has a stronger expanded-sidebar selector.
+   In an actual split pane the sidebar is an overlay regardless of its state. */
+html[data-laolao-classic-shell="1"][data-laolao-classic-shell="1"]:is(
+    [data-laolao-workspace-split="1"],
+    [data-laolao-workspace-dock="1"],
+    [data-laolao-browser-workspace="1"]
+  )
+  body
+  .shell.shell--chat:has(> .shell-nav .sidebar) {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   /* Columns and named areas must change together. Keeping the native
@@ -249,6 +258,31 @@ html[data-laolao-classic-shell="1"]:is(
   grid-template-areas: "topbar" "content";
   grid-template-rows: var(--shell-topbar-height, 44px) minmax(0, 1fr);
   min-width: 0;
+}
+
+/* The retained Product classic shell sets its desktop columns and grid-area
+   map with legacy priority declarations. Span both tracks in that coexistence
+   state so neither topbar nor content occupies a sidebar-sized cell. The
+   native-only shell above uses a genuine single track. */
+html[data-laolao-classic-shell="1"]:is(
+    [data-laolao-workspace-split="1"],
+    [data-laolao-workspace-dock="1"],
+    [data-laolao-browser-workspace="1"]
+  ):where(:has(> head > link[rel~="stylesheet"][href*="laolao-classic-shell.css"]))
+  .shell.shell--chat
+  > .topbar {
+  grid-column: 1 / -1;
+  grid-row: 1;
+}
+html[data-laolao-classic-shell="1"]:is(
+    [data-laolao-workspace-split="1"],
+    [data-laolao-workspace-dock="1"],
+    [data-laolao-browser-workspace="1"]
+  ):where(:has(> head > link[rel~="stylesheet"][href*="laolao-classic-shell.css"]))
+  .shell.shell--chat
+  > main.content {
+  grid-column: 1 / -1;
+  grid-row: 2;
 }
 
 html[data-laolao-classic-shell="1"]:is(
@@ -427,6 +461,17 @@ html:is(
   )
   .agent-chat__composer-shell {
   width: min(100% - 18px, 680px);
+}
+/* The later redesign stylesheet removes the general composer cap; retain
+   the split-specific 680px cap without overriding its narrow container rule. */
+html[data-laolao-classic-shell="1"]:is(
+    [data-laolao-workspace-split="1"],
+    [data-laolao-workspace-dock="1"],
+    [data-laolao-browser-workspace="1"]
+  )
+  .chat-main
+  .agent-chat__composer-shell {
+  max-width: 680px;
 }
 
 /* 两个透明 WebView 并排时，桌面壁纸会穿过两层半透明底而变成灰黑叠影。

@@ -1079,6 +1079,35 @@ export function mountNativeWorkbench(life, loadWorkbenchMonaco) {
     return m;
   }
 
+  // A failed native code chunk is not a permanent owner. Share the current
+  // load across callers, but release the cached attempt so an explicit command
+  // can retry without reintroducing a dependency on the retired Product script.
+  function startCodeModule() {
+    if (!codeReady) {
+      const pending = Promise.resolve()
+        .then(() => {
+          if (life.disposed) {
+            return false;
+          }
+          if (window["__pinkieWorkbenchCode"] === true) {
+            return true;
+          }
+          return window["__pinkieStartWorkbenchCode"]?.();
+        })
+        .then(
+          (started) => started === true,
+          () => false,
+        );
+      codeReady = pending;
+      void pending.then((ready) => {
+        if (!ready && codeReady === pending) {
+          codeReady = undefined;
+        }
+      });
+    }
+    return codeReady;
+  }
+
   async function ensureEditor() {
     const m = await loadMonaco();
     if (editor) {
@@ -1165,15 +1194,21 @@ export function mountNativeWorkbench(life, loadWorkbenchMonaco) {
       }, 250),
     );
     life.own(() => markers.dispose());
-    codeReady = window["__pinkieStartWorkbenchCode"]?.();
+    void startCodeModule();
     return editor;
   }
   // 代码模块（语言服务 / AI / 运行 / 模型路由）在编辑器加载后才注入；命令需要它时先把它加载好
   async function codeModule() {
     await ensureEditor();
-    await codeReady;
+    let ready = await startCodeModule();
+    if (!ready && !life.disposed) {
+      ready = await startCodeModule();
+    }
     if (life.disposed) {
       throw new Error("工作台已关闭");
+    }
+    if (!ready) {
+      toast("代码功能加载失败，请重试");
     }
     return api;
   }

@@ -22,12 +22,19 @@ def text(path):
     return body.rstrip() + '\n'
 
 
+def with_ours(schools):
+    """pinkie.json holds the schools Pinkie reads with its own scripts; they take the place of the same id."""
+    ours = {school['id']: school for school in json.loads((HERE.parents[1] / 'pinkie.json').read_text(encoding='utf-8'))}
+    return [ours.pop(school['id'], school) for school in schools] + list(ours.values())
+
+
 def main(source):
     commit = subprocess.run(['git', '-C', str(source), 'rev-parse', 'HEAD'], capture_output=True, text=True, check=True).stdout.strip()
     scripts = HERE / 'scripts'
     scripts.mkdir(parents=True, exist_ok=True)
     for old in scripts.glob('*.js'):
-        old.unlink()
+        if not old.name.startswith('PINKIE-'):  # ours, see pinkie.json
+            old.unlink()
     schools = []
     for school in yaml.safe_load(text(source / 'index/root_index.yaml'))['schools']:
         folder = source / 'resources' / school['resource_folder']
@@ -51,6 +58,11 @@ def main(source):
             })
         if adapters:
             schools.append({'id': school['id'], 'name': school['name'].strip(), 'initial': school['initial'].strip().upper(), 'adapters': adapters})
+    schools = with_ours(schools)
+    used = {adapter['script'] for school in schools for adapter in school['adapters']}
+    for script in scripts.glob('*.js'):
+        if script.name not in used:
+            script.unlink()
     index = {'source': 'https://github.com/ShiGuangSchedule/shiguang_warehouse', 'commit': commit, 'schools': schools}
     (HERE / 'schools.json').write_text(json.dumps(index, ensure_ascii=False, indent=1) + '\n', encoding='utf-8', newline='\n')
     print(len(schools), 'schools,', sum(len(s['adapters']) for s in schools), 'adapters')

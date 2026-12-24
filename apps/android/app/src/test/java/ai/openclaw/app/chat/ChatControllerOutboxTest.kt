@@ -141,7 +141,7 @@ class ChatControllerOutboxTest {
     val sentIdempotencyKeys = mutableListOf<String>()
     val sentMessages = mutableListOf<String>()
     val sentSessionKeys = mutableListOf<String>()
-    val sentThinkingLevels = mutableListOf<String>()
+    val sentThinkingLevels = mutableListOf<String?>()
     var historyMessagesJson = "[]"
     var metadataModelsJson = "[]"
 
@@ -158,7 +158,7 @@ class ChatControllerOutboxTest {
           sentIdempotencyKeys += key
           sentMessages += (params["message"] as JsonPrimitive).content
           sentSessionKeys += (params["sessionKey"] as JsonPrimitive).content
-          sentThinkingLevels += (params["thinking"] as JsonPrimitive).content
+          sentThinkingLevels += (params["thinking"] as? JsonPrimitive)?.content
           sendResponse(key)
         }
         "chat.history" -> """{"sessionId":"session-1","messages":$historyMessagesJson}"""
@@ -251,6 +251,28 @@ class ChatControllerOutboxTest {
       assertEquals(listOf("main", "main", "main"), gateway.sentSessionKeys)
       assertEquals(listOf("high", "off", "off"), gateway.sentThinkingLevels)
       assertTrue(chat.outboxItems.value.isEmpty())
+    }
+
+  @Test
+  fun blankThinkingLevelIsLeftOutOnlineAndAfterReconnect() =
+    runTest {
+      val gateway = FakeGateway()
+      gateway.metadataModelsJson =
+        """[{"id":"plain","name":"Plain","provider":"openai","available":true,"input":["text"],"reasoning":false}]"""
+      val chat = controller(this, gateway, FakeCommandOutbox())
+      chat.load("main")
+      advanceUntilIdle()
+      chat.sendMessageAwaitAcceptance(message = "queued", thinkingLevel = "", attachments = emptyList())
+
+      gateway.online = true
+      chat.load("main")
+      advanceUntilIdle()
+      assertTrue(chat.setSessionModelAwait("main", "openai/plain"))
+      chat.sendMessageAwaitAcceptance(message = "live", thinkingLevel = "", attachments = emptyList())
+      advanceUntilIdle()
+
+      assertEquals(listOf("queued", "live"), gateway.sentMessages)
+      assertEquals(listOf<String?>(null, null), gateway.sentThinkingLevels)
     }
 
   @Test

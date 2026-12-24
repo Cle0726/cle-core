@@ -324,7 +324,9 @@ export function createLearningLibrary(deps: LearningLibraryDeps): LearningLibrar
       const actions = el("div", "pinkie-library__actions");
       const toggle = button("剪藏网页", () => {
         clip.hidden = !clip.hidden;
-        if (!clip.hidden) clip.querySelector("input")?.focus();
+        if (!clip.hidden) {
+          clip.querySelector("input")?.focus();
+        }
       });
       actions.append(button("＋ 打开电子书", chooseFile, "pinkie-library__primary"), toggle);
       const search = el("input", "pinkie-library__search");
@@ -366,7 +368,9 @@ export function createLearningLibrary(deps: LearningLibraryDeps): LearningLibrar
           toggle.focus();
           return;
         }
-        if (event.target === search && search.value) return;
+        if (event.target === search && search.value) {
+          return;
+        }
         event.preventDefault();
         dismissShelf();
       });
@@ -555,8 +559,9 @@ export function createLearningLibrary(deps: LearningLibraryDeps): LearningLibrar
               event.defaultPrevented ||
               event.isComposing ||
               event.repeat
-            )
+            ) {
               return;
+            }
             event.preventDefault();
             event.stopPropagation();
             cancel();
@@ -668,9 +673,8 @@ export function createLearningLibrary(deps: LearningLibraryDeps): LearningLibrar
     if (!split) {
       throw new Error("聊天区还没有准备好");
     }
-    if (state.reader?.isConnected && state.reader.parentElement === split) {
-      return;
-    }
+    // A reader belongs to one book, even if the next book uses the same host.
+    // Rebuilding the find form invalidates its hits and pending search replies.
     state.reader?.remove();
     state.split?.classList.remove("pinkie-library-layout");
     state.split = split;
@@ -733,7 +737,9 @@ export function createLearningLibrary(deps: LearningLibraryDeps): LearningLibrar
     const next = button(
       "下一处",
       task(async () => {
-        if (!hits.length) return;
+        if (!hits.length) {
+          return;
+        }
         index = (index + 1) % hits.length;
         await go(hits[index].location, query.value);
       }),
@@ -753,7 +759,9 @@ export function createLearningLibrary(deps: LearningLibraryDeps): LearningLibrar
         event.preventDefault();
         clearMatches();
         const text = query.value.trim();
-        if (!text || !state.book) return;
+        if (!text || !state.book) {
+          return;
+        }
         const ticket = revision;
         const id = state.book.id;
         const result = await rpc<{ results?: LearningLibrarySearchHit[] }>("search", {
@@ -761,7 +769,9 @@ export function createLearningLibrary(deps: LearningLibraryDeps): LearningLibrar
           id,
           limit: 30,
         });
-        if (revision !== ticket || state.book?.id !== id || !find.isConnected) return;
+        if (revision !== ticket || state.book?.id !== id || !find.isConnected) {
+          return;
+        }
         hits = result.results || [];
         if (!hits.length) {
           notice("这份资料里没有找到");
@@ -769,7 +779,9 @@ export function createLearningLibrary(deps: LearningLibraryDeps): LearningLibrar
         }
         next.disabled = false;
         await go(hits[0].location, text);
-        if (revision === ticket && find.isConnected) notice(`找到 ${hits.length} 处原文`);
+        if (revision === ticket && find.isConnected) {
+          notice(`找到 ${hits.length} 处原文`);
+        }
       }),
     );
     const body = el("div", "pinkie-reader__body");
@@ -1048,12 +1060,13 @@ export function createLearningLibrary(deps: LearningLibraryDeps): LearningLibrar
       return;
     }
     const reflow = scroll === null;
-    if (scroll === null) {
-      scroll = body.scrollTop / Math.max(1, body.scrollHeight - body.clientHeight);
+    const scrollFraction =
+      scroll ?? body.scrollTop / Math.max(1, body.scrollHeight - body.clientHeight);
+    if (reflow) {
       current.replaceWith(content);
     }
     if (!quote || !highlight(quote) || reflow) {
-      body.scrollTop = scroll * Math.max(0, body.scrollHeight - body.clientHeight);
+      body.scrollTop = scrollFraction * Math.max(0, body.scrollHeight - body.clientHeight);
     }
     await flushProgress();
     win.dispatchEvent(
@@ -1332,7 +1345,7 @@ export function createLearningLibrary(deps: LearningLibraryDeps): LearningLibrar
     deps.clearTimeout(resizeTimer);
     resizeTimer = deps.setTimeout(() => {
       if (state.pdf && state.reader) {
-        void go(state.location, state.quote);
+        void go(state.location, state.quote, null);
       }
     }, 250);
   };

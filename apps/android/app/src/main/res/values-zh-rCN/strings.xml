@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">碧琪</string>
+    <string name="app_name">Pinkie</string>
     <string name="trust_this_gateway">信任此网关？</string>
     <string name="trust_and_continue">信任并继续</string>
     <string name="cancel">取消</string>

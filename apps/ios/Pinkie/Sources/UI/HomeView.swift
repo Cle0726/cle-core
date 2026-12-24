@@ -134,7 +134,7 @@ private struct Row: View {
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(16)
-                .background(self.selected ? Glass.mine : self.grouped ? Color.clear : Glass.cell, in: .rect(cornerRadius: Glass.Radius.cell, style: .continuous))
+                .background(self.selected ? Glass.picked : self.grouped ? Color.clear : Glass.cell, in: .rect(cornerRadius: Glass.Radius.cell, style: .continuous))
                 .contentShape(.rect)
         }
         .buttonStyle(RowPress())
@@ -179,6 +179,7 @@ private struct ChatsSheet: View {
 private struct MenuSheet: View {
     let model: PinkieModel
     let onComputers: () -> Void
+    @Environment(TimetableStore.self) private var timetable
     @State private var points: Int?
     @State private var doing = Doing()
     @State private var saving = ""
@@ -191,6 +192,8 @@ private struct MenuSheet: View {
                 self.switchRow("完全授权", on: self.model.cards.fullTrust) { try await self.model.cards.setFullTrust($0) }
                 RowDivider()
                 self.switchRow("每日早晚报", on: self.model.cards.briefing) { try await self.model.cards.setBriefing($0) }
+                RowDivider()
+                Row(title: "课表", grouped: true) { self.timetable.shown = true }
                 RowDivider()
                 Row(title: "我的电脑", grouped: true, action: self.onComputers)
                 RowDivider()

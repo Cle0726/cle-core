@@ -65,6 +65,11 @@ class PinkieCards(
     val full: Boolean = false,
   )
 
+  @Serializable
+  private data class Briefing(
+    val enabled: Boolean = false,
+  )
+
   private val json = Json { ignoreUnknownKeys = true }
   private val _waiting = MutableStateFlow<List<PinkieCard>>(emptyList())
   val waiting: StateFlow<List<PinkieCard>> = _waiting.asStateFlow()
@@ -72,6 +77,10 @@ class PinkieCards(
 
   /** Pinkie finishes things without asking. Null until the computer has said. */
   val fullTrust: StateFlow<Boolean?> = _fullTrust.asStateFlow()
+  private val _briefing = MutableStateFlow<Boolean?>(null)
+
+  /** The daily morning and evening report. Null until the computer has said. */
+  val briefing: StateFlow<Boolean?> = _briefing.asStateFlow()
 
   suspend fun refresh() {
     _waiting.value = json.decodeFromString<Listed>(call("pinkie.cards.list", "{}")).cards.filter { it.isWaiting }
@@ -83,6 +92,14 @@ class PinkieCards(
 
   suspend fun setFullTrust(on: Boolean) {
     _fullTrust.value = json.decodeFromString<Trust>(call("pinkie.trust.set", buildJsonObject { put("full", on) }.toString())).full
+  }
+
+  suspend fun refreshBriefing() {
+    _briefing.value = json.decodeFromString<Briefing>(call("pinkie.briefing.status", "{}")).enabled
+  }
+
+  suspend fun setBriefing(on: Boolean) {
+    _briefing.value = json.decodeFromString<Briefing>(call("pinkie.briefing.set", buildJsonObject { put("enabled", on) }.toString())).enabled
   }
 
   suspend fun agree(

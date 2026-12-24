@@ -52,6 +52,8 @@ export interface NativeRpcController {
   handleReply: (reqId: string, payload: unknown) => void;
   request: (method: string, params?: Record<string, unknown>, timeout?: number) => Promise<unknown>;
   loadPrefs: (force?: boolean) => Promise<NativeRpcPrefs>;
+  /** Replays successful server preferences to page listeners, never fallback defaults. */
+  hydratePrefs: (isCurrent: () => boolean) => Promise<void>;
   savePrefs: (patch: Record<string, unknown>) => Promise<NativeRpcPrefs>;
   openSession: (key: string, isCurrent?: () => boolean) => void;
   currentMode: () => string;
@@ -129,6 +131,8 @@ export function createNativeRpc(deps: NativeRpcDeps): NativeRpcController {
     deps.clearTimeout ?? (clearTimeout as (timer: TimerHandle) => void);
   let prefs: NativeRpcPrefs | null = null;
   let prefsAt = 0;
+  let prefsWriteRevision = 0;
+  let announcedPrefs: string | undefined;
   const page =
     typeof window !== "undefined" && deps.win === window
       ? (window as NativeBridgePageTarget)
@@ -216,26 +220,71 @@ export function createNativeRpc(deps: NativeRpcDeps): NativeRpcController {
     return disposed ? Promise.reject(disposedError()) : deps.request(method, params, timeout);
   }
 
-  async function loadPrefs(force = false): Promise<NativeRpcPrefs> {
-    if (!force && prefs && now() - prefsAt < 60_000) {
-      return prefs;
-    }
+  async function readPrefs(
+    isCurrent: () => boolean = () => true,
+    accept: (value: NativeRpcPrefs) => boolean = () => true,
+  ): Promise<NativeRpcPrefs | null> {
+    const revision = prefsWriteRevision;
     try {
       const value = (await request("pinkie.prefs.get", {})) as
         | (NativeRpcPrefs & { ok?: boolean })
         | null
         | undefined;
-      if (!disposed && value && value.ok !== false) {
-        prefs = value;
-        prefsAt = now();
+      if (
+        disposed ||
+        !isCurrent() ||
+        revision !== prefsWriteRevision ||
+        !value ||
+        typeof value !== "object" ||
+        Array.isArray(value) ||
+        value.ok === false ||
+        !accept(value)
+      ) {
+        return null;
       }
+      prefs = value;
+      prefsAt = now();
+      return prefs;
     } catch {
-      // Keep whatever we already have (or the default below) on failure.
+      // Disconnected reads must not paint fallback defaults as server preferences.
+      return null;
     }
-    return prefs ?? DEFAULT_PREFS;
+  }
+
+  async function loadPrefs(force = false): Promise<NativeRpcPrefs> {
+    if (!force && prefs && now() - prefsAt < 60_000) {
+      return prefs;
+    }
+    return (await readPrefs()) ?? prefs ?? DEFAULT_PREFS;
+  }
+
+  async function hydratePrefs(isCurrent: () => boolean): Promise<void> {
+    if (!deps.onPrefsChange || !isCurrent()) {
+      return;
+    }
+    const revision = prefsWriteRevision;
+    // The settings UI uses fallback values for missing fields. Only publish and cache
+    // a hydration snapshot when the gateway actually returned the style and both switches.
+    const value = await readPrefs(
+      isCurrent,
+      (snapshot) =>
+        typeof snapshot.defaultStyle === "string" &&
+        snapshot.defaultStyle.trim().length > 0 &&
+        typeof snapshot.notify?.done === "boolean" &&
+        typeof snapshot.notify.waiting === "boolean",
+    );
+    if (!value || disposed || !isCurrent() || revision !== prefsWriteRevision) {
+      return;
+    }
+    const signature = JSON.stringify(value);
+    if (signature !== announcedPrefs) {
+      announcedPrefs = signature;
+      deps.onPrefsChange(value);
+    }
   }
 
   async function savePrefs(patch: Record<string, unknown>): Promise<NativeRpcPrefs> {
+    prefsWriteRevision += 1;
     const value = (await request("pinkie.prefs.set", patch)) as
       | (NativeRpcPrefs & { ok?: boolean; error?: string })
       | null
@@ -246,7 +295,9 @@ export function createNativeRpc(deps: NativeRpcDeps): NativeRpcController {
     if (value?.ok === false) {
       throw new Error(value.error || "没保存上");
     }
+    prefsWriteRevision += 1;
     prefs = (value ?? {}) as NativeRpcPrefs;
+    announcedPrefs = JSON.stringify(prefs);
     prefsAt = now();
     deps.onPrefsChange?.(prefs);
     return prefs;
@@ -328,6 +379,7 @@ export function createNativeRpc(deps: NativeRpcDeps): NativeRpcController {
     handleReply,
     request,
     loadPrefs,
+    hydratePrefs,
     savePrefs,
     openSession,
     currentMode,

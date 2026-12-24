@@ -35,26 +35,51 @@ html[data-pinkie-night] .pk-metre-backdrop {
   --bd-accent: #8496e6;
 }
 
-/* 底色让开：body 和对话区这一路透明（html 自己仍是 --metre-bg，画布在它上面）。
- * 不使用强制覆盖（协调者 12-07 20:57 口径）。压不过 laolao-metre-skin.css 的三条留在注入侧
- * laolao-metre-backdrop.css，等皮肤迁走时一起挪：body 的 background（skin:13）、
- * .laolao-startup-home 的 background / background-image（skin:22）、.shell-nav 的 background
- * （skin:25/210）。 */
-html[data-laolao-mode="metre"][data-pk-metre-backdrop]:not(#_m1):not(#_m2) body,
-html[data-laolao-mode="metre"][data-pk-metre-backdrop]:not(#_m1):not(#_m2) .shell,
-html[data-laolao-mode="metre"][data-pk-metre-backdrop]:not(#_m1):not(#_m2) main.content,
+/* 底色让开：保留 html 的谱纸色，只让背景画布经过的表面透明。
+ * 皮肤的强制背景声明取 --metre-bg；不与声明争权重，而是给对应表面
+ * 提供透明 token。每层的直接子元素先恢复根谱纸色，再由下方更具体
+ * 的表面选择器覆盖；卡片、控件、侧栏等子树仍使用实底。 */
+html[data-laolao-mode="metre"][data-pk-metre-backdrop] {
+  --pk-metre-backdrop-solid-bg: var(--metre-bg);
+}
 html[data-laolao-mode="metre"][data-pk-metre-backdrop]:not(#_m1):not(#_m2)
-  main.content
+  :where(
+    body,
+    .shell,
+    main.content,
+    main.content
+      :is(
+        .card.chat,
+        .chat-main,
+        .chat-thread,
+        .chat-workbench,
+        .chat-workbench__main,
+        .chat-split-container,
+        .laolao-startup-home,
+        .agent-chat__welcome
+      )
+  )
+  > * {
+  --metre-bg: var(--pk-metre-backdrop-solid-bg);
+}
+html[data-laolao-mode="metre"][data-pk-metre-backdrop]:not(#_m1):not(#_m2)
   :is(
-    .card.chat,
-    .chat-main,
-    .chat-thread,
-    .chat-workbench,
-    .chat-workbench__main,
-    .chat-split-container,
-    .laolao-startup-home,
-    .agent-chat__welcome
+    body,
+    .shell,
+    main.content,
+    main.content
+      :is(
+        .card.chat,
+        .chat-main,
+        .chat-thread,
+        .chat-workbench,
+        .chat-workbench__main,
+        .chat-split-container,
+        .laolao-startup-home,
+        .agent-chat__welcome
+      )
   ) {
+  --metre-bg: transparent;
   background: transparent;
   background-color: transparent;
   background-image: none;
