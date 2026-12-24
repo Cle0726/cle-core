@@ -1,6 +1,7 @@
 package ai.openclaw.app.pinkie.ui
 
 import ai.openclaw.app.MainViewModel
+import ai.openclaw.app.NodeApp
 import ai.openclaw.app.chat.ChatMessage
 import ai.openclaw.app.chat.ChatOutboxItem
 import ai.openclaw.app.chat.ChatOutboxStatus
@@ -75,7 +76,6 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -93,6 +93,8 @@ internal fun ChatPane(
   cards: List<PinkieCard>,
   behind: HazeState,
   onOpenCard: (PinkieCard) -> Unit,
+  /** What an empty conversation shows instead of messages. */
+  desk: @Composable (PaddingValues) -> Unit,
 ) {
   val sessionKey by viewModel.chatSessionKey.collectAsState()
   val mainKey by viewModel.mainSessionKey.collectAsState()
@@ -105,7 +107,7 @@ internal fun ChatPane(
   }
   Box(modifier = Modifier.fillMaxSize()) {
     Backdrop(modifier = Modifier.hazeSource(behind)) {
-      Messages(viewModel = viewModel, sessionKey = sessionKey, mainKey = mainKey, bottom = with(LocalDensity.current) { floating.toDp() })
+      Messages(viewModel = viewModel, sessionKey = sessionKey, mainKey = mainKey, bottom = with(LocalDensity.current) { floating.toDp() }, desk = desk)
     }
     Column(
       modifier =
@@ -140,6 +142,7 @@ private fun Messages(
   sessionKey: String,
   mainKey: String,
   bottom: Dp,
+  desk: @Composable (PaddingValues) -> Unit,
 ) {
   val messages by viewModel.chatMessages.collectAsState()
   val loading by viewModel.chatHistoryLoading.collectAsState()
@@ -184,7 +187,7 @@ private fun Messages(
       if (loading) {
         CircularProgressIndicator(modifier = Modifier.align(Alignment.Center).size(28.dp), strokeWidth = 2.5.dp)
       } else {
-        Text("有什么要做的？", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.align(Alignment.Center))
+        desk(PaddingValues(top = top, bottom = bottom))
       }
     }
     // A short conversation has nowhere to jump to.
@@ -199,12 +202,21 @@ private fun Messages(
 /** Tool calls and their results have nothing to show here; left in the list, each would still take up space. */
 internal fun showsSomething(message: ChatMessage): Boolean = message.content.any { (it.type == "text" && !it.text.isNullOrBlank()) || (it.type == "image" && it.base64 != null) }
 
-private val automatic = Regex("^(?:\\[[^\\]]{6,40}]\\s*)?【(盯着|确认卡|卡片回复|接着做)】([^\\n]*)")
+private val automatic = Regex("^(?:\\[[^\\]]{6,40}]\\s*)?【(盯着|确认卡|卡片回复|接着做|每日早报|每日晚报)】([^\\n]*)")
 
 /** Messages the computer itself wrote into the chat, e.g. "a watched window changed". */
 internal fun automaticNote(text: String): String? {
   val (kind, rest) = automatic.find(text)?.destructured ?: return null
-  return if (kind == "接着做") "重启后接着做" else rest.substringBefore("。").trim().take(40)
+  return when (kind) {
+    "接着做" -> "重启后接着做"
+    "每日早报", "每日晚报" -> kind
+    else ->
+      rest
+        .substringBefore("。")
+        .trim()
+        .replace("用户", "你")
+        .take(40)
+  }
 }
 
 @Composable
@@ -287,6 +299,7 @@ internal fun toolLabel(calls: List<ChatPendingToolCall>): String =
     "write", "edit", "apply_patch", "code_edit" -> "正在改文件"
     "image_generate", "imagegen" -> "正在画图"
     "phone_card" -> "正在写确认卡"
+    "daily_briefing" -> "正在写早晚报"
     else -> "正在干活"
   }
 
@@ -320,7 +333,32 @@ private fun Composer(
   var input by rememberSaveable { mutableStateOf("") }
   val attachments = remember { mutableStateListOf<PendingAttachment>() }
   val scope = rememberCoroutineScope()
-  val resolver = LocalContext.current.contentResolver
+  val app = LocalContext.current.applicationContext as NodeApp
+  val resolver = app.contentResolver
+  val shared by app.pinkieShare.pending.collectAsState()
+  LaunchedEffect(shared) {
+    val draft = shared ?: return@LaunchedEffect
+    val loaded =
+      withContext(Dispatchers.IO) {
+        draft.images.mapNotNull { uri ->
+          try {
+            loadSizedImageAttachment(resolver, uri)
+          } catch (_: IOException) {
+            null
+          } catch (_: IllegalStateException) {
+            null
+          } catch (_: SecurityException) {
+            null
+          }
+        }
+      }
+    // Taking the draft changes this effect's key and cancels it, so nothing may suspend after this line.
+    app.pinkieShare.consume(draft)
+    if (draft.text.isNotEmpty()) {
+      input = if (input.isBlank()) draft.text else "$input\n${draft.text}"
+    }
+    attachments.addAll(loaded)
+  }
   val pick =
     rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
       scope.launch {

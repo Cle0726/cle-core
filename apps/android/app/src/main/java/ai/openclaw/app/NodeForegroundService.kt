@@ -31,7 +31,7 @@ class NodeForegroundService : Service() {
   override fun onCreate() {
     super.onCreate()
     ensureChannel()
-    val initial = buildNotification(title = "碧琪", text = "正在连接电脑")
+    val initial = buildNotification(title = "Pinkie", text = "正在连接电脑")
     startForegroundWithTypes(notification = initial)
 
     val runtime = (application as NodeApp).peekRuntime()
@@ -77,8 +77,8 @@ class NodeForegroundService : Service() {
           voiceCaptureMode = state.mode
           val title =
             when {
-              state.connected && state.mode == VoiceCaptureMode.TalkMode -> "碧琪 · 正在通话"
-              else -> "碧琪"
+              state.connected && state.mode == VoiceCaptureMode.TalkMode -> "Pinkie · 正在通话"
+              else -> "Pinkie"
             }
           val text =
             (if (state.connected) "已连上电脑" else "正在连接电脑") +
@@ -113,7 +113,7 @@ class NodeForegroundService : Service() {
         startForegroundWithTypes(
           notification =
             buildNotification(
-              title = "碧琪",
+              title = "Pinkie",
               text = if (voiceCaptureMode == VoiceCaptureMode.TalkMode) "正在通话" else "已连上电脑",
             ),
         )

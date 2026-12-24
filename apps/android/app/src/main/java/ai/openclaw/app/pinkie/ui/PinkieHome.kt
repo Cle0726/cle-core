@@ -7,8 +7,10 @@ import ai.openclaw.app.chat.ChatSessionEntry
 import ai.openclaw.app.pinkie.PinkieCard
 import ai.openclaw.app.pinkie.PinkieException
 import ai.openclaw.app.pinkie.PinkieLiveState
+import ai.openclaw.app.pinkie.PinkieSharedDraft
 import ai.openclaw.app.ui.chat.friendlySessionName
 import ai.openclaw.app.ui.chat.isSelectableChatSession
+import ai.openclaw.app.ui.chat.outboxItemsForSession
 import android.Manifest
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -44,6 +46,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -75,11 +78,22 @@ internal fun HomeScreen(
   val connection by viewModel.gatewayConnectionDisplay.collectAsState()
   val live by app.liveScreen.state.collectAsState()
   val cards by app.pinkieCards.waiting.collectAsState()
+  val shared by app.pinkieShare.pending.collectAsState()
   var sheet by rememberSaveable { mutableStateOf<HomeSheet?>(null) }
   var openCard by remember { mutableStateOf<PinkieCard?>(null) }
   var fullScreen by rememberSaveable { mutableStateOf(false) }
   // The user closed the small window for this piece of work; the next one shows it again.
   var hiddenSince by rememberSaveable { mutableStateOf(0L) }
+  val fresh = rememberFresh(viewModel)
+  val takeOver = rememberAction()
+
+  LaunchedEffect(shared) {
+    if (shared != null) {
+      fullScreen = false
+      sheet = null
+      openCard = null
+    }
+  }
 
   AskForReminders()
   LaunchedEffect(connection.isConnected) {
@@ -100,11 +114,26 @@ internal fun HomeScreen(
   val shownSince = live.windowSince()
   val behind = rememberHazeState()
   Box(modifier = Modifier.fillMaxSize()) {
-    ChatPane(viewModel = viewModel, cards = cards, behind = behind, onOpenCard = { openCard = it })
+    ChatPane(viewModel = viewModel, cards = cards, behind = behind, onOpenCard = { openCard = it }) { padding ->
+      Desk(
+        live = app.liveScreen,
+        connected = connection.isConnected,
+        watching = sheet == null && openCard == null,
+        padding = padding,
+        onOpen = { fullScreen = true },
+        onTakeOver = {
+          fullScreen = true
+          takeOver.run { app.liveScreen.takeOver() }
+        },
+        // The composer takes it as a draft: filled in, not sent.
+        onPick = { app.pinkieShare.offer(PinkieSharedDraft(text = it)) },
+      )
+    }
     val statusBar = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     Box(Modifier.fillMaxWidth().height(statusBar + 76.dp).glassFade(behind))
-    HomeBar(viewModel = viewModel, connected = connection.isConnected, behind = behind, onSessions = { sheet = HomeSheet.SESSIONS }, onScreen = { fullScreen = true }, onMenu = { sheet = HomeSheet.MENU })
-    if (connection.isConnected && live.available && shownSince > 0 && shownSince != hiddenSince) {
+    HomeBar(viewModel = viewModel, fresh = fresh, connected = connection.isConnected, behind = behind, onSessions = { sheet = HomeSheet.SESSIONS }, onScreen = { fullScreen = true }, onMenu = { sheet = HomeSheet.MENU })
+    // The empty home already shows the computer; a second picture of it would be noise.
+    if (!fresh && connection.isConnected && live.available && shownSince > 0 && shownSince != hiddenSince) {
       LiveMiniWindow(
         live = app.liveScreen,
         onOpen = { fullScreen = true },
@@ -150,10 +179,36 @@ private fun AskForReminders() {
   LaunchedEffect(Unit) { ask.launch(Manifest.permission.POST_NOTIFICATIONS) }
 }
 
+/** Nothing said and nothing under way: the page shows the computer instead. */
+@Composable
+private fun rememberFresh(viewModel: MainViewModel): Boolean {
+  val messages = viewModel.chatMessages.collectAsState()
+  val loading = viewModel.chatHistoryLoading.collectAsState()
+  val running = viewModel.pendingRunCount.collectAsState()
+  val tools = viewModel.chatPendingToolCalls.collectAsState()
+  val streaming = viewModel.chatStreamingAssistantText.collectAsState()
+  val outbox = viewModel.chatOutboxItems.collectAsState()
+  val sessionKey = viewModel.chatSessionKey.collectAsState()
+  val mainKey = viewModel.mainSessionKey.collectAsState()
+  // Read inside derivedStateOf, so streaming text does not redraw the whole page.
+  val fresh by remember(viewModel) {
+    derivedStateOf {
+      !loading.value &&
+        running.value == 0 &&
+        tools.value.isEmpty() &&
+        streaming.value.isNullOrBlank() &&
+        messages.value.none(::showsSomething) &&
+        outboxItemsForSession(outbox.value, sessionKey.value, mainKey.value).isEmpty()
+    }
+  }
+  return fresh
+}
+
 /** Three floating pieces: menu, who you are talking to, the computer. */
 @Composable
 private fun HomeBar(
   viewModel: MainViewModel,
+  fresh: Boolean,
   connected: Boolean,
   behind: HazeState,
   onSessions: () -> Unit,
@@ -174,30 +229,37 @@ private fun HomeBar(
     horizontalArrangement = Arrangement.SpaceBetween,
   ) {
     RoundButton(Icons.Default.Menu, "菜单", behind, onClick = onMenu)
-    Row(
-      modifier =
-        Modifier
-          .widthIn(max = 230.dp)
-          .glass(behind, CircleShape)
-          .clickable(onClickLabel = "对话列表", onClick = onSessions)
-          .padding(start = 6.dp, end = 16.dp, top = 5.dp, bottom = 5.dp),
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(9.dp),
-    ) {
-      Image(painterResource(R.drawable.pinkie_avatar), contentDescription = null, modifier = Modifier.size(36.dp).clip(CircleShape))
-      Column {
-        Text(sessionTitle(sessionKey, mainKey, sessions), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-          StatusDot(connected)
-          Text(
-            when {
-              !connected -> "正在连接电脑"
-              running > 0 -> "正在干活"
-              else -> "电脑在线"
-            },
-            style = MaterialTheme.typography.labelSmall,
-            color = LocalGlass.current.inkSoft,
-          )
+    if (fresh) {
+      // The wordmark alone; it opens the conversations just like the pill does.
+      Box(Modifier.clip(CircleShape).clickable(onClickLabel = "对话列表", onClick = onSessions).padding(horizontal = 18.dp, vertical = 10.dp)) {
+        WordmarkTitle(Modifier.size(width = 96.dp, height = 32.dp))
+      }
+    } else {
+      Row(
+        modifier =
+          Modifier
+            .widthIn(max = 230.dp)
+            .glass(behind, CircleShape)
+            .clickable(onClickLabel = "对话列表", onClick = onSessions)
+            .padding(start = 6.dp, end = 16.dp, top = 5.dp, bottom = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(9.dp),
+      ) {
+        Image(painterResource(R.drawable.pinkie_avatar), contentDescription = null, modifier = Modifier.size(36.dp).clip(CircleShape))
+        Column {
+          Text(sessionTitle(sessionKey, mainKey, sessions), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+          Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            StatusDot(connected)
+            Text(
+              when {
+                !connected -> "正在连接电脑"
+                running > 0 -> "正在干活"
+                else -> "电脑在线"
+              },
+              style = MaterialTheme.typography.labelSmall,
+              color = LocalGlass.current.inkSoft,
+            )
+          }
         }
       }
     }
