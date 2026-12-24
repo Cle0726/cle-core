@@ -116,13 +116,21 @@ html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2) .shell-nav > op
   -webkit-backdrop-filter: var(--glass-blur);
 }
 
-/* 顶栏不再是一条实心带子，只留上面的控件。 */
-html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2) .shell > header.topbar {
-  border: 0;
-  background: transparent;
-  box-shadow: none;
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
+/* 顶栏不再是一条实心带子，没有横线，只留上面的控件。
+   旧皮肤里 .topbar 的渐变底和强调色底线带 !important，这里也要带。 */
+html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3):not(#_g4) header.topbar {
+  border-bottom: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+/* 有侧栏的宽窗口里，标题离侧栏留够 20 以上。 */
+@media (min-width: 1101px) {
+  html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3):not(#_g4)
+    header.topbar {
+    padding-left: 24px !important;
+  }
 }
 
 /* ── 输入框：浮在对话上的胶囊 ─────────────────────────────────── */
@@ -321,15 +329,6 @@ html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3)
   .laolao-mode-dock-trigger:is(:hover, [aria-expanded="true"]) {
   background: var(--glass-line) !important;
   color: var(--glass-ink) !important;
-}
-
-/* 顶栏透明、没有横线，标题离侧栏留够 20 以上。 */
-html:where(:not([data-laolao-mode="metre"]))[data-laolao-classic-shell="1"]:not(#_g1):not(#_g2) .chat-pane__header {
-  padding-left: 24px;
-  border-bottom: 0 !important;
-  background: transparent !important;
-  backdrop-filter: none !important;
-  -webkit-backdrop-filter: none !important;
 }
 
 /* 对方头像的底边对齐气泡底边：原来对的是整组底部（气泡下面还有型号和按钮那一行）。 */
