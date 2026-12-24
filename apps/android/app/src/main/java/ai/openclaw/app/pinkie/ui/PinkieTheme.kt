@@ -17,7 +17,7 @@ import androidx.compose.ui.platform.LocalContext
 private val day
   get() =
     lightColorScheme(
-      primary = brand(0xFFC22566, 0xFF0C756F),
+      primary = brand(0xFFB01F5B, 0xFF0A635E),
       onPrimary = Color.White,
       background = dayGlass.base,
       onBackground = dayGlass.ink,
@@ -26,7 +26,7 @@ private val day
       onSurfaceVariant = dayGlass.inkSoft,
       outline = dayGlass.inkSoft,
       outlineVariant = dayGlass.hairline,
-      error = Color(0xFFB3261E),
+      error = Color(0xFFA3211A),
     )
 
 private val night
