@@ -21,6 +21,10 @@ targets:
       - path: Assets.xcassets
       # The conversation protocol is the core's own; only the pages are ours.
       - path: ../Sources/Chat/IOSGatewayChatTransport.swift
+      # School timetable scripts, shared with the Android app.
+      - path: ../../shared/PinkieTimetable/assets/kebiao
+        type: folder
+        buildPhase: resources
     dependencies:
       - package: OpenClawKit
       - package: OpenClawKit
@@ -46,8 +50,8 @@ targets:
         UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         UIBackgroundModes: [fetch]
         BGTaskSchedulerPermittedIdentifiers: [cv.cle0726.pinkie.reminders]
-        # Loopback only: the end-to-end test runs its own service on this machine.
-        NSAppTransportSecurity: {NSAllowsLocalNetworking: true}
+        # Loopback for the end-to-end test; many school sites still have no TLS, so web pages may load without it.
+        NSAppTransportSecurity: {NSAllowsLocalNetworking: true, NSAllowsArbitraryLoadsInWebContent: true}
         ITSAppUsesNonExemptEncryption: false
   PinkieTests:
     type: bundle.unit-test

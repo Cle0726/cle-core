@@ -147,6 +147,7 @@ private struct ChatsSheet: View {
 private struct MenuSheet: View {
     let model: PinkieModel
     let onComputers: () -> Void
+    @Environment(TimetableStore.self) private var timetable
     @State private var points: Int?
     @State private var doing = Doing()
 
@@ -161,6 +162,7 @@ private struct MenuSheet: View {
                         .cell()
                         .disabled(self.doing.busy)
                 }
+                Row(title: "课表") { self.timetable.shown = true }
                 Row(title: "我的电脑", action: self.onComputers)
                 Row(title: "退出登录") { self.doing.run { await self.model.signOut() } }
             }
