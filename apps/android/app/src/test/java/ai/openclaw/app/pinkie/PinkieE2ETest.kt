@@ -61,7 +61,8 @@ class PinkieE2ETest {
       }
     assertTrue(mismatch.identityMismatch)
 
-    val badSig = sig.dropLast(1) + if (sig.last() == 'A') 'B' else 'A'
+    // The last base64 character has unused bits, so change the first one.
+    val badSig = "A" + sig.drop(1)
     val forged =
       assertThrows(PinkieE2EException::class.java) {
         handshake.finish(ack(overrideSig = badSig), pinnedIdPk = idPk)
