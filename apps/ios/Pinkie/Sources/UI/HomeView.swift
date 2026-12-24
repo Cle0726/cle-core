@@ -76,13 +76,16 @@ struct HomeView: View {
         HStack {
             RoundButton(icon: "line.3.horizontal", label: "菜单") { self.sheet = .menu }
             Spacer(minLength: 8)
+            // The right button never changes, so a tap aimed at it cannot land on something else.
             if self.blank {
-                WordmarkTitle().frame(width: 120, height: 40)
-                Spacer(minLength: 8)
-                RoundButton(icon: "ellipsis", label: "对话列表") { self.sheet = .chats }
+                Button { self.sheet = .chats } label: { WordmarkTitle().frame(width: 120, height: 46).contentShape(.rect) }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("对话列表")
             } else {
                 self.conversationBar
             }
+            Spacer(minLength: 8)
+            RoundButton(icon: "desktopcomputer", label: "看电脑") { self.full = true }.disabled(!self.connected).opacity(self.connected ? 1 : 0.5)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 6)
@@ -111,8 +114,6 @@ struct HomeView: View {
         .frame(maxWidth: 230)
         .accessibilityElement(children: .combine)
         .accessibilityHint("对话列表")
-        Spacer(minLength: 8)
-        RoundButton(icon: "desktopcomputer", label: "看电脑") { self.full = true }.disabled(!self.connected).opacity(self.connected ? 1 : 0.5)
     }
 
     private var status: String {
@@ -145,10 +146,12 @@ private struct Row: View {
 private struct ChatsSheet: View {
     let model: PinkieModel
     let onClose: () -> Void
+    /// What was known when the sheet opened; a refresh shows next time, so rows never move under a finger.
+    @State private var known: [OpenClawChatSessionEntry] = []
 
     var body: some View {
         PaneSheet(title: "对话") {
-            let sessions = self.model.chat?.sessions ?? []
+            let sessions = self.known.isEmpty ? self.model.chat?.sessions ?? [] : self.known
             let rows = visibleSessions(sessions, mainKey: self.model.mainKey)
             ScrollView {
                 VStack(spacing: 6) {
@@ -161,7 +164,10 @@ private struct ChatsSheet: View {
                 self.onClose()
             } label: { Text("新对话").frame(maxWidth: .infinity) }.buttonStyle(MainPill())
         }
-        .onAppear { self.model.chat?.refresh() }
+        .onAppear {
+            self.known = self.model.chat?.sessions ?? []
+            self.model.chat?.refresh()
+        }
     }
 
     private func row(_ key: String, _ sessions: [OpenClawChatSessionEntry]) -> some View {
@@ -180,16 +186,23 @@ private struct MenuSheet: View {
 
     var body: some View {
         PaneSheet(title: self.model.session?.username ?? "") {
-            if let points { Text("剩余 \(points) 积分").foregroundStyle(Glass.inkSoft).padding(.horizontal, 4) }
+            // Both lines keep their place before the computer answers, so nothing moves under a finger.
+            Text(self.points.map { "剩余 \($0) 积分" } ?? " ").foregroundStyle(Glass.inkSoft).padding(.horizontal, 4)
             VStack(spacing: 0) {
-                if let full = self.model.cards.fullTrust {
-                    Toggle("完全授权", isOn: Binding(get: { full }, set: { on in self.doing.run { try await self.model.cards.setFullTrust(on) } }))
-                        .tint(Glass.accent)
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 11)
-                        .disabled(self.doing.busy)
-                    RowDivider()
+                HStack {
+                    Text("完全授权").accessibilityHidden(self.model.cards.fullTrust != nil)
+                    Spacer()
+                    // Unknown until the computer says; no switch rather than a wrong one.
+                    if let full = self.model.cards.fullTrust {
+                        Toggle("完全授权", isOn: Binding(get: { full }, set: { on in self.doing.run { try await self.model.cards.setFullTrust(on) } }))
+                            .labelsHidden()
+                            .tint(Glass.accent)
+                            .disabled(self.doing.busy)
+                    }
                 }
+                .padding(.horizontal, 16)
+                .frame(height: 54)
+                RowDivider()
                 Row(title: "我的电脑", grouped: true, action: self.onComputers)
                 RowDivider()
                 Row(title: "退出登录", grouped: true) { self.doing.run { await self.model.signOut() } }
