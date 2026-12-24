@@ -22,7 +22,7 @@ afterEach(() => {
 
 // Super Pinkie patch apply-context-budget: the reserve is the window minus the 85% trigger
 // (unknown window -> 1 000 000, so 150 000); configured reserveTokens / reserveTokensFloor no
-// longer apply, and keepRecentTokens is capped by the 60% target.
+// longer apply, and keepRecentTokens is capped by the 60% target (30% on windows up to 256K).
 const UNKNOWN_WINDOW_RESERVE = 150_000;
 
 describe("applyAgentCompactionSettingsFromConfig", () => {
@@ -187,15 +187,15 @@ describe("applyAgentCompactionSettingsFromConfig", () => {
       contextTokenBudget: 16_384,
     });
 
-    expect(result.compaction).toEqual({ reserveTokens: 2_458, keepRecentTokens: 9_830 });
+    expect(result.compaction).toEqual({ reserveTokens: 2_458, keepRecentTokens: 4_915 });
     expect(result.didOverride).toBe(true);
     expect(applyOverrides).toHaveBeenCalledWith({
-      compaction: { reserveTokens: 2_458, keepRecentTokens: 9_830 },
+      compaction: { reserveTokens: 2_458, keepRecentTokens: 4_915 },
     });
     expect(settingsManager.getCompactionSettings()).toEqual({
       enabled: true,
       reserveTokens: 2_458,
-      keepRecentTokens: 9_830,
+      keepRecentTokens: 4_915,
     });
     expect(shouldCompact(1, 16_384, { enabled: true, ...result.compaction })).toBe(false);
     expect(shouldCompact(13_926, 16_384, { enabled: true, ...result.compaction })).toBe(false);
@@ -226,7 +226,7 @@ describe("applyAgentCompactionSettingsFromConfig", () => {
     expect(result.didOverride).toBe(true);
     expect(result.compaction.reserveTokens).toBe(2_458);
     expect(settingsManager.applyOverrides).toHaveBeenCalledWith({
-      compaction: { reserveTokens: 2_458, keepRecentTokens: 9_830 },
+      compaction: { reserveTokens: 2_458, keepRecentTokens: 4_915 },
     });
   });
 
@@ -247,7 +247,7 @@ describe("applyAgentCompactionSettingsFromConfig", () => {
     expect(result.didOverride).toBe(true);
     expect(result.compaction.reserveTokens).toBe(2_458);
     expect(settingsManager.applyOverrides).toHaveBeenCalledWith({
-      compaction: { reserveTokens: 2_458, keepRecentTokens: 9_830 },
+      compaction: { reserveTokens: 2_458, keepRecentTokens: 4_915 },
     });
   });
 
@@ -272,9 +272,9 @@ describe("applyAgentCompactionSettingsFromConfig", () => {
     });
 
     expect(result.compaction.reserveTokens).toBe(2_458);
-    expect(result.compaction.keepRecentTokens).toBe(9_830);
+    expect(result.compaction.keepRecentTokens).toBe(4_915);
     expect(settingsManager.applyOverrides).toHaveBeenCalledWith({
-      compaction: { reserveTokens: 2_458, keepRecentTokens: 9_830 },
+      compaction: { reserveTokens: 2_458, keepRecentTokens: 4_915 },
     });
   });
 
