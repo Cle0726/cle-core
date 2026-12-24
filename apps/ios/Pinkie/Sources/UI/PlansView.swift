@@ -2,7 +2,6 @@ import SwiftUI
 
 /// The website's print look, in the app's own colours.
 private enum Paper {
-    static let page = Glass.base
     static let ink = Glass.ink
     static let soft = Glass.inkSoft
     static let rule = Glass.edge
@@ -139,7 +138,7 @@ struct PlansView: View {
             .padding(.top, 6)
             .padding(.bottom, 10)
         }
-        .background(Paper.page.ignoresSafeArea())
+        .background(Backdrop())
         .foregroundStyle(Paper.ink)
         .task { await self.model.refreshMembership() }
     }

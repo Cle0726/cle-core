@@ -17,7 +17,7 @@ import androidx.compose.ui.platform.LocalContext
 private val day
   get() =
     lightColorScheme(
-      primary = brand(0xFFB01F5B, 0xFF0A635E),
+      primary = brand(0xFFCC2265, 0xFF0A635E),
       onPrimary = Color.White,
       background = dayGlass.base,
       onBackground = dayGlass.ink,

@@ -52,6 +52,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.RectangleShape
@@ -82,7 +83,7 @@ import kotlin.math.max
 /** The website's print look: cream paper, deep rose, fine double rules. */
 @Immutable
 private data class PaperColors(
-  val paper: Color,
+  val paper: Brush,
   val ink: Color,
   val soft: Color,
   val rule: Color,
@@ -99,7 +100,7 @@ private fun paperColors(): PaperColors {
   val colors = LocalGlass.current
   val accent = MaterialTheme.colorScheme.primary
   return PaperColors(
-    paper = colors.base,
+    paper = colors.ground(),
     ink = colors.ink,
     soft = colors.inkSoft,
     rule = colors.hairline,

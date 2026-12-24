@@ -88,7 +88,7 @@ internal fun SkinRow() {
           Color(
             when {
               teal -> if (dark) 0xFF5FD4C8 else 0xFF0A635E
-              else -> if (dark) 0xFFFF8FBA else 0xFFB01F5B
+              else -> if (dark) 0xFFFF8FBA else 0xFFCC2265
             },
           )
         Box(Modifier.size(32.dp).border(2.dp, if (on) colour else Color.Transparent, CircleShape))
