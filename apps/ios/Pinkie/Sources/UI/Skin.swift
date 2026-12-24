@@ -7,7 +7,7 @@ final class Skin: @unchecked Sendable {
     static let shared = Skin()
     private static let key = "pinkie.teal"
 
-    var teal = UserDefaults.standard.bool(forKey: Skin.key) {
+    var teal = UserDefaults.standard.object(forKey: Skin.key) as? Bool ?? true {
         didSet { UserDefaults.standard.set(self.teal, forKey: Skin.key) }
     }
 
