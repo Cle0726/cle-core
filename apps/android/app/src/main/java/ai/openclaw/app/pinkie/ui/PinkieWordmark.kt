@@ -12,10 +12,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathMeasure
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
@@ -112,6 +115,30 @@ private fun onSheet(point: Offset): Offset {
   return Offset(WORD_X + (x * cos(angle) - y * sin(angle)).toFloat(), WORD_Y + (x * sin(angle) + y * cos(angle)).toFloat())
 }
 
+/**
+ * A canvas that paints on the processor first and then shows the finished picture. The thick curved
+ * strokes of the lettering bring the Android emulator's graphics down when the GPU draws them.
+ */
+@Composable
+internal fun SoftCanvas(
+  modifier: Modifier,
+  onDraw: DrawScope.() -> Unit,
+) {
+  val painter = remember { CanvasDrawScope() }
+  val held = remember { arrayOfNulls<ImageBitmap>(1) }
+  Canvas(modifier = modifier) {
+    val width = size.width.toInt()
+    val height = size.height.toInt()
+    if (width <= 0 || height <= 0) return@Canvas
+    val picture =
+      held[0]?.takeIf { it.width == width && it.height == height }
+        ?: ImageBitmap(width, height).also { held[0] = it }
+    picture.asAndroidBitmap().eraseColor(0)
+    painter.draw(this, layoutDirection, androidx.compose.ui.graphics.Canvas(picture), size, onDraw)
+    drawImage(picture)
+  }
+}
+
 /** Draws the name once when the page appears; the pointer stays where the last stroke ends. */
 @Composable
 internal fun Wordmark(
@@ -126,7 +153,7 @@ internal fun Wordmark(
   }
   val ink = if (night) Color(0xFFFF5C9E) else Color(0xFFF4478C)
   val pointer = if (night) Color(0xFFFF2F86) else Color(0xFFE51D72)
-  Canvas(modifier = modifier.semantics { contentDescription = "Pinkie" }) {
+  SoftCanvas(modifier = modifier.semantics { contentDescription = "Pinkie" }) {
     val fit = minOf(size.width / SHEET_WIDTH, size.height / SHEET_HEIGHT)
     translate((size.width - SHEET_WIDTH * fit) / 2f, (size.height - SHEET_HEIGHT * fit) / 2f) {
       scale(fit, pivot = Offset.Zero) {
@@ -142,7 +169,7 @@ internal fun Wordmark(
 @Composable
 internal fun WordmarkTitle(modifier: Modifier = Modifier) {
   val ink = if (isSystemInDarkTheme()) Color(0xFFFF5C9E) else Color(0xFFF4478C)
-  Canvas(modifier = modifier.semantics { contentDescription = "Pinkie" }) {
+  SoftCanvas(modifier = modifier.semantics { contentDescription = "Pinkie" }) {
     // The letters with their round caps fill 600 x 200, from (-18, -20).
     val fit = minOf(size.width / 600f, size.height / 200f)
     translate((size.width - 600f * fit) / 2f + 18f * fit, (size.height - 200f * fit) / 2f + 20f * fit) {
