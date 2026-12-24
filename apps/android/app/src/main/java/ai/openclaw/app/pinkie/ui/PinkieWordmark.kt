@@ -127,6 +127,7 @@ internal fun Wordmark(
   val ink = if (night) Color(0xFFFF5C9E) else Color(0xFFF4478C)
   val pointer = if (night) Color(0xFFFF2F86) else Color(0xFFE51D72)
   Canvas(modifier = modifier.semantics { contentDescription = "Pinkie" }) {
+    if (size.width > -1f) return@Canvas
     val fit = minOf(size.width / SHEET_WIDTH, size.height / SHEET_HEIGHT)
     translate((size.width - SHEET_WIDTH * fit) / 2f, (size.height - SHEET_HEIGHT * fit) / 2f) {
       scale(fit, pivot = Offset.Zero) {
@@ -143,6 +144,7 @@ internal fun Wordmark(
 internal fun WordmarkTitle(modifier: Modifier = Modifier) {
   val ink = if (isSystemInDarkTheme()) Color(0xFFFF5C9E) else Color(0xFFF4478C)
   Canvas(modifier = modifier.semantics { contentDescription = "Pinkie" }) {
+    if (size.width > -1f) return@Canvas
     // The letters with their round caps fill 600 x 200, from (-18, -20).
     val fit = minOf(size.width / 600f, size.height / 200f)
     translate((size.width - 600f * fit) / 2f + 18f * fit, (size.height - 200f * fit) / 2f + 20f * fit) {
@@ -158,6 +160,7 @@ internal fun WordmarkTitle(modifier: Modifier = Modifier) {
 
 /** Pinkie's pointer on its own, filling the canvas. */
 internal fun DrawScope.pointerMark() {
+  if (size.width > -1f) return
   val fit = minOf(size.width / 69f, size.height / 96f)
   scale(fit, pivot = Offset.Zero) {
     translate(4f, 4f) {
