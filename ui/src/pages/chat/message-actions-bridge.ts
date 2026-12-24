@@ -1,3 +1,5 @@
+import { createObserver, poll } from "../../lib/dom-watch/dom-watch.ts";
+import { createMessageFailureController } from "./message-actions-failure.ts";
 /**
  * K6-6 message-actions compat bridge: the native `window.__pinkieMessageActions`.
  *
@@ -10,7 +12,7 @@
  *
  * Coexistence: the legacy file starts with `if (window.__pinkieMessageActions)
  * return;`, so a native object published first would switch off the whole
- * injection (including its failure card, which has no native renderer yet).
+ * injection (including its failure card).
  * The entry module and the legacy `<script defer>` injections share one
  * deferred queue and run in document order, the module first, when
  * readyState is already "interactive". So the decision waits for
@@ -24,7 +26,13 @@
  * own loadChatHistory; the pane refreshes variants and ratings when its
  * history changes (chat-pane.ts updated()). `paint` re-renders the panes.
  */
-import { entryIdOf, markdownToPlainText, matchHistoryItem } from "./message-actions-helpers.ts";
+import {
+  agentIdFromSessionKey,
+  entryIdOf,
+  isChatPaneBusy,
+  markdownToPlainText,
+  matchHistoryItem,
+} from "./message-actions-helpers.ts";
 
 export const MESSAGE_ACTIONS_KEY = "__pinkieMessageActions";
 const PANE_SELECTOR = "openclaw-chat-pane";
@@ -178,6 +186,80 @@ export function startMessageActionsBridge(
     enumerable: true,
     configurable: false,
   });
+  // Unit-test target objects have no live window; the controller is tested independently.
+  if (target === globalThis && target.document?.body) {
+    const doc = target.document;
+    const win = doc.defaultView;
+    const request = (method: string, params: Record<string, unknown>, timeout: number) => {
+      const sidebar = target["__laolaoSidebar"] as
+        | {
+            gwRequest?: (
+              method: string,
+              params: Record<string, unknown>,
+              timeout: number,
+            ) => Promise<unknown>;
+          }
+        | undefined;
+      return sidebar?.gwRequest
+        ? sidebar.gwRequest(method, params, timeout)
+        : Promise.reject(new Error("网关未连接"));
+    };
+    let scheduled = false;
+    const schedule = () => {
+      if (!scheduled) {
+        scheduled = true;
+        win?.requestAnimationFrame(() => {
+          scheduled = false;
+          controller.paint();
+        });
+      }
+    };
+    const controller = createMessageFailureController({
+      document: doc,
+      request,
+      async modelNames(key) {
+        const catalog = target["__laolaoModelPickerCatalog"] as
+          | {
+              load(agentId: string): Promise<unknown>;
+              present(models: unknown): Array<{ provider: string; id: string; name?: string }>;
+            }
+          | undefined;
+        const models = catalog
+          ? catalog.present(await catalog.load(agentIdFromSessionKey(key)))
+          : [];
+        return new Map(
+          models.map((model) => [model.provider + "/" + model.id, model.name || model.id]),
+        );
+      },
+      busy: (pane, key) =>
+        isChatPaneBusy(pane.state) ||
+        Boolean(
+          (
+            target.Pinkie as
+              | {
+                  sideBySide?: { active?: (key: string) => boolean };
+                }
+              | undefined
+          )?.sideBySide?.active?.(key),
+        ),
+      say: (failure, model) =>
+        (FAILURE_SAY[failure.kind as keyof typeof FAILURE_SAY] || FAILURE_SAY.other)(
+          model,
+          failure.resetText,
+        ),
+      reload: bridge.reloadHistory,
+      schedule,
+    });
+    createObserver(schedule, { doc }).watch(doc.body, { childList: true, characterData: true });
+    poll(schedule, 1500, {}, { doc });
+    for (const event of ["pinkie:session-selected", "laolao:modechange", "popstate"]) {
+      win?.addEventListener(event, () => {
+        controller.invalidate();
+        schedule();
+      });
+    }
+    schedule();
+  }
   return bridge;
 }
 

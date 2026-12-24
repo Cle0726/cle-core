@@ -9,7 +9,7 @@
  *   resizes, width kept in localStorage `pk.metre.board.width`), falling back to
  *   an overlay when the content area cannot fit chat 520 + panel 400;
  * - entries: the sidebar「总谱」row and the startup-home「谱架」quick cards;
- * - Esc / outside-click close rules, the 300ms leave slide (skipped under
+ * - Esc / outside-click close rules, the animation-owned leave slide (skipped under
  *   reduced motion), and `pinkie:metre-board-open` / `-closed` events.
  *
  * The host API keeps the injection's shape (`slots`, `isOpen`, `open`, `close`,
@@ -18,6 +18,11 @@
  * `window.__pinkieMetreBoard`. No timers or requests beyond the injection's own
  * 120ms sync debounce; refresh cadence belongs to the data layer.
  */
+
+import {
+  createMetreInteraction,
+  type MetreSplitter,
+} from "../metre-interaction/metre-interaction.ts";
 
 export type MetreBoardSlot = {
   readonly id: string;
@@ -69,7 +74,8 @@ export const METRE_BOARD_WIDTH_KEY = "pk.metre.board.width";
 export const METRE_BOARD_PANEL_MIN = 400;
 export const METRE_BOARD_CHAT_MIN = 520;
 const METRE_BOARD_MAX = 900;
-const LEAVE_MS = 300;
+const LEAVE_MS = 210;
+const TARGET_MS = 1200;
 const SYNC_MS = 120;
 
 export type MetreBoardPlacement =
@@ -260,6 +266,26 @@ export function createMetreBoard(deps: MetreBoardDeps): MetreBoard {
   const actionHandlers = new Map<string, MetreBoardActionHandler>();
   let lastFocus: Element | null = null;
   let leaveTimer = 0;
+  let targetTimer = 0;
+  let splitter: MetreSplitter | undefined;
+  const interaction = createMetreInteraction(doc.defaultView ?? win, doc);
+  const expanded = (value: boolean) =>
+    doc.querySelector(".pk-metre-nav--board")?.setAttribute("aria-expanded", String(value));
+  const clearTarget = () => {
+    win.clearTimeout(targetTimer);
+    page?.querySelector(".pk-metre-board__card.is-target")?.classList.remove("is-target");
+  };
+  const finishClose = () => {
+    if (!page?.classList.contains("is-leaving")) {
+      return;
+    }
+    win.clearTimeout(leaveTimer);
+    page.classList.remove("is-leaving");
+    page.hidden = true;
+    root.removeAttribute("data-metre-board");
+    root.style.removeProperty("--metre-board-w");
+    win.dispatchEvent(new Event("pinkie:metre-board-closed"));
+  };
   const reduced = () =>
     root.hasAttribute("data-pinkie-reduce-motion") ||
     Boolean(win.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
@@ -293,14 +319,11 @@ export function createMetreBoard(deps: MetreBoardDeps): MetreBoard {
     // transition still reports the last visible sidebar rect.
     const floating = root.getAttribute("data-pinkie-sidebar-auto") === "1";
     const nav = floating ? null : doc.querySelector(".shell-nav");
-    const placement = metreBoardPlacement({
-      innerWidth: win.innerWidth,
-      navRect:
-        nav && win.getComputedStyle(nav).position !== "fixed"
-          ? nav.getBoundingClientRect()
-          : undefined,
-      savedWidth,
-    });
+    const navRect =
+      nav && win.getComputedStyle(nav).position !== "fixed"
+        ? nav.getBoundingClientRect()
+        : undefined;
+    const placement = metreBoardPlacement({ innerWidth: win.innerWidth, navRect, savedWidth });
     if (placement.mode === "overlay") {
       page.classList.remove("is-docked");
       page.classList.add("is-overlay");
@@ -311,6 +334,14 @@ export function createMetreBoard(deps: MetreBoardDeps): MetreBoard {
       setMode("overlay");
       root.style.removeProperty("--metre-board-w");
       return;
+    }
+    const maxPlacement = metreBoardPlacement({
+      innerWidth: win.innerWidth,
+      navRect,
+      savedWidth: METRE_BOARD_MAX,
+    });
+    if (maxPlacement.mode === "dock") {
+      splitter?.update(placement.width, maxPlacement.width);
     }
     page.classList.remove("is-overlay");
     page.classList.add("is-docked");
@@ -327,6 +358,7 @@ export function createMetreBoard(deps: MetreBoardDeps): MetreBoard {
     section.setAttribute("role", "region");
     section.setAttribute("aria-label", "总谱");
     section.hidden = true;
+    section.inert = true;
     section.tabIndex = -1;
     page = section;
 
@@ -400,40 +432,27 @@ export function createMetreBoard(deps: MetreBoardDeps): MetreBoard {
     grip.setAttribute("role", "separator");
     grip.setAttribute("aria-orientation", "vertical");
     grip.setAttribute("aria-label", "拖动调整总谱宽度");
-    grip.title = "拖动调整宽度，双击恢复默认";
-    grip.addEventListener("pointerdown", (event) => {
-      if (event.button !== 0 || !section.classList.contains("is-docked")) {
-        return;
-      }
-      event.preventDefault();
-      grip.setPointerCapture?.(event.pointerId);
-      section.classList.add("is-resizing");
-      const move = (ev: PointerEvent) => {
-        savedWidth = Math.round(win.innerWidth - ev.clientX);
+    splitter = interaction.api.splitter(grip, section, {
+      key: METRE_BOARD_WIDTH_KEY,
+      min: METRE_BOARD_PANEL_MIN,
+      get: () => savedWidth,
+      set: (width) => {
+        savedWidth = width;
         place();
-      };
-      const up = () => {
-        grip.removeEventListener("pointermove", move);
-        section.classList.remove("is-resizing");
-        try {
-          win.localStorage.setItem(METRE_BOARD_WIDTH_KEY, String(savedWidth));
-        } catch {
-          // Cannot persist: keep it for this session only.
+      },
+    });
+    section.addEventListener(
+      "animationend",
+      (event) => {
+        if (
+          event.target === section &&
+          ["pk-metre-board-out", "pk-metre-board-lift"].includes(event.animationName)
+        ) {
+          finishClose();
         }
-      };
-      grip.addEventListener("pointermove", move);
-      grip.addEventListener("pointerup", up, { once: true });
-      grip.addEventListener("pointercancel", up, { once: true });
-    });
-    grip.addEventListener("dblclick", () => {
-      savedWidth = 0;
-      try {
-        win.localStorage.removeItem(METRE_BOARD_WIDTH_KEY);
-      } catch {
-        // Ignore.
-      }
-      place();
-    });
+      },
+      { signal: listeners.signal },
+    );
     section.append(grip, head, scroll);
     (doc.querySelector("openclaw-app") || doc.body).append(section);
     return section;
@@ -454,9 +473,12 @@ export function createMetreBoard(deps: MetreBoardDeps): MetreBoard {
       }
       const node = ensure();
       // Reopening during the leave slide starts a new focus session before the node is hidden.
-      if (!api.isOpen) {
+      if (!api.isOpen && !node.contains(doc.activeElement)) {
         lastFocus = doc.activeElement;
       }
+      node.inert = false;
+      clearTarget();
+      expanded(true);
       win.clearTimeout(leaveTimer);
       node.classList.remove("is-leaving");
       node.hidden = false;
@@ -467,7 +489,7 @@ export function createMetreBoard(deps: MetreBoardDeps): MetreBoard {
       if (scroll && target) {
         scroll.scrollTop = Math.max(0, target.offsetTop - scroll.offsetTop - 12);
         target.classList.add("is-target");
-        win.setTimeout(() => target.classList.remove("is-target"), 1600);
+        targetTimer = win.setTimeout(clearTarget, TARGET_MS);
       } else if (scroll) {
         scroll.scrollTop = 0;
       }
@@ -477,26 +499,22 @@ export function createMetreBoard(deps: MetreBoardDeps): MetreBoard {
       }
       return true;
     },
-    // Slide out first (skin's .is-leaving, 300ms), then hide and give the width back.
+    // Release interaction immediately; animationend owns visual completion.
     close() {
       const node = page;
-      if (!node || node.hidden || node.classList.contains("is-leaving")) {
+      if (!node || !api.isOpen) {
         return;
       }
+      splitter?.cancel();
+      clearTarget();
       const hadFocus = node.contains(doc.activeElement);
-      const done = () => {
-        win.clearTimeout(leaveTimer);
-        node.classList.remove("is-leaving");
-        node.hidden = true;
-        root.removeAttribute("data-metre-board");
-        root.style.removeProperty("--metre-board-w");
-        win.dispatchEvent(new Event("pinkie:metre-board-closed"));
-      };
-      if (reduced()) {
-        done();
+      node.classList.add("is-leaving");
+      node.inert = true;
+      expanded(false);
+      if (reduced() || doc.hidden || !isMetre()) {
+        finishClose();
       } else {
-        node.classList.add("is-leaving");
-        leaveTimer = win.setTimeout(done, LEAVE_MS);
+        leaveTimer = win.setTimeout(finishClose, LEAVE_MS);
       }
       // A synchronous closed listener may have reopened the board or focused another control.
       const active = doc.activeElement;
@@ -609,6 +627,7 @@ export function createMetreBoard(deps: MetreBoardDeps): MetreBoard {
       "<span>总谱</span>",
     );
     btn.type = "button";
+    btn.setAttribute("aria-expanded", String(api.isOpen));
     btn.addEventListener("click", () => api.toggle());
     controls.append(btn);
     // The shell can replace the entire sidebar while the board is open.
@@ -738,6 +757,11 @@ export function createMetreBoard(deps: MetreBoardDeps): MetreBoard {
     doc.addEventListener(
       "keydown",
       (event) => {
+        if (event.key === "Escape" && splitter?.cancel()) {
+          event.preventDefault();
+          event.stopPropagation();
+          return;
+        }
         const active = doc.activeElement;
         if (
           event.key !== "Escape" ||
@@ -780,6 +804,8 @@ export function createMetreBoard(deps: MetreBoardDeps): MetreBoard {
     queued = false;
     win.clearTimeout(syncTimer);
     win.clearTimeout(leaveTimer);
+    clearTarget();
+    interaction.dispose();
     shellObserver?.disconnect?.();
     shellObserver = null;
     rootObserver?.disconnect();

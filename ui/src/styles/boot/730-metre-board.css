@@ -1452,9 +1452,13 @@ html[data-pinkie-reduce-motion] :is(.pk-mb-score__acts, .pk-mb-score__line) {
   box-shadow: -8px 0 24px rgba(0, 0, 0, 0.04);
   z-index: 260;
 }
-/* 层叠末尾高权重让出 main.content 的右边距，无需强制覆盖。 */
-html[data-metre-board="dock"]:not(#_b1):not(#_b2):not(#_b3) body main.content {
+/* Dock and chat must resize together; keep only the vertical transition.
+ * A stale dock marker must not reserve space after leaving Metre. */
+html[data-laolao-mode="metre"][data-metre-board="dock"]:not(#_b1):not(#_b2):not(#_b3)
+  body
+  main.content {
   margin-right: var(--metre-board-w, 0px);
+  transition-property: margin-bottom;
 }
 .pk-metre-board.is-resizing {
   user-select: none;

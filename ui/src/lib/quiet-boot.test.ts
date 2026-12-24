@@ -41,6 +41,7 @@ const setMode = async (mode: string) => {
 beforeEach(() => {
   root().removeAttribute("data-laolao-mode");
   root().removeAttribute("data-pinkie-quiet");
+  root().removeAttribute("data-laolao-splash-metre");
   for (const node of document.querySelectorAll("script")) {
     node.remove();
   }
@@ -205,6 +206,88 @@ describe("loadSignature", () => {
     expect(bridge.signatureMotion).toBeUndefined();
     // Non-signature legacy scripts stay inert (loadLegacy is not migrated).
     expect(other.isConnected).toBe(true);
+  });
+});
+
+describe("inert vendor compatibility", () => {
+  function addVendor(src: string, marker?: "signature" | "inert") {
+    const entry = document.createElement("script");
+    entry.type = "application/x-pinkie-legacy";
+    entry.src = src;
+    if (marker === "signature") {
+      entry.dataset.pinkieSignature = "";
+    } else if (marker === "inert") {
+      entry.type = "application/x-pinkie-inert";
+      entry.dataset.pinkieInert = "";
+    }
+    document.head.append(entry);
+    return entry;
+  }
+  it("holds inert resources through the Metre splash and activates the classic batch in order once", async () => {
+    root().setAttribute("data-laolao-splash-metre", "");
+    const signature = addVendor("/signature.js", "signature");
+    const before = addVendor("/vendor/study-desk-before.js", "inert");
+    const vendor = addVendor("/vendor/gsap.js");
+    vendor.setAttribute("integrity", "sha384-fixture");
+    const after = addVendor("/vendor/study-desk-after.js", "inert");
+    const t = makeTarget();
+    installQuiet(t);
+    document.dispatchEvent(new Event("DOMContentLoaded"));
+    await flush();
+    expect([signature, before, vendor, after].every((node) => node.isConnected)).toBe(true);
+    await setMode("metre");
+    expect(before.isConnected).toBe(true);
+    await setMode("chat");
+    expect([signature, before, vendor, after].every((node) => !node.isConnected)).toBe(true);
+    const scripts = [...document.querySelectorAll<HTMLScriptElement>("script[src]")];
+    expect(scripts.map((node) => new URL(node.src).pathname)).toEqual([
+      "/signature.js",
+      "/vendor/study-desk-before.js",
+      "/vendor/gsap.js",
+      "/vendor/study-desk-after.js",
+    ]);
+    expect(scripts.every((node) => !node.type && node.async === false)).toBe(true);
+    expect(scripts[2]?.getAttribute("integrity")).toBe("sha384-fixture");
+    for (const script of scripts) {
+      script.dispatchEvent(new Event("load"));
+    }
+    await setMode("metre");
+    await setMode("chat");
+    expect([...document.querySelectorAll("script[src]")]).toEqual(scripts);
+  });
+  it("sleeps both motion tickers on entering Metre and after the pending batch settles", async () => {
+    root().setAttribute("data-laolao-mode", "chat");
+    addVendor("/vendor/one.js", "inert");
+    addVendor("/vendor/two.js");
+    const t = makeTarget();
+    const pageSleep = vi.fn();
+    const deskSleep = vi.fn();
+    t.gsap = { ticker: { sleep: pageSleep } };
+    t["__pinkieDeskVendors"] = { gsap: { ticker: { sleep: deskSleep } } };
+    installQuiet(t);
+    document.dispatchEvent(new Event("DOMContentLoaded"));
+    await flush();
+    expect(pageSleep).not.toHaveBeenCalled();
+    await setMode("metre");
+    expect(pageSleep).toHaveBeenCalledTimes(1);
+    expect(deskSleep).toHaveBeenCalledTimes(1);
+    const scripts = [...document.querySelectorAll<HTMLScriptElement>("script[src]")];
+    expect(scripts.every((script) => !script.type)).toBe(true);
+    scripts[0]?.dispatchEvent(new Event("load"));
+    scripts[1]?.dispatchEvent(new Event("error"));
+    await flush();
+    expect(pageSleep).toHaveBeenCalledTimes(2);
+    expect(deskSleep).toHaveBeenCalledTimes(2);
+  });
+  it("does not throw when the page has neither inert scripts nor ticker hooks", async () => {
+    const t = makeTarget();
+    t.gsap = { ticker: {} };
+    const bridge = installQuiet(t)!;
+    await setMode("metre");
+    expect(bridge.quiet).toBe(true);
+    await setMode("chat");
+    expect(bridge.quiet).toBe(false);
+    expect(document.querySelector("script[src]")).toBeNull();
   });
 });
 

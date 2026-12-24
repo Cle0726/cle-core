@@ -60,6 +60,7 @@ export function createRunStatusRuntime(options: Options) {
   let inflight: Promise<void> | null = null;
   let lastRefresh = 0;
   let lastCheck = 0;
+  let lastViewVisible = false;
   let durations: RunStatusDurations = {};
   let carried: ReturnType<typeof unpackOffline> = null;
   try {
@@ -156,6 +157,8 @@ export function createRunStatusRuntime(options: Options) {
   });
   function view(now = Date.now()): RunStatusView {
     if (!SESSION.test(key) || key.includes(":subagent:")) {
+      lastViewVisible = false;
+      legacyRegistration?.setVisible(false);
       return describeRunStatus({ now });
     }
     const value = entry();
@@ -214,6 +217,8 @@ export function createRunStatusRuntime(options: Options) {
     if (result.kind === "interrupted") {
       result = { ...result, meta: "" };
     }
+    lastViewVisible = result.visible;
+    legacyRegistration?.setVisible(result.visible);
     return result;
   }
   async function verifyAlive(selected: string, version: number) {
@@ -317,7 +322,7 @@ export function createRunStatusRuntime(options: Options) {
     }
     options.onChange();
   }
-  const unregisterLegacy = options.isActive
+  const legacyRegistration = options.isActive
     ? registerLegacyRunStatus({
         isActive: options.isActive,
         snapshot: () => {
@@ -348,7 +353,7 @@ export function createRunStatusRuntime(options: Options) {
         // Join a pending read rather than adding a second gateway refresh.
         refresh: () => inflight ?? refresh(),
       })
-    : () => {};
+    : undefined;
   return {
     async selectSession(sessionKey: string) {
       const next = normalizeRunStatusSessionKey(sessionKey);
@@ -450,6 +455,7 @@ export function createRunStatusRuntime(options: Options) {
         lastCheck = now;
         void verifyAlive(key, generation);
       }
+      const wasVisible = lastViewVisible;
       const result = view(now);
       if (SESSION.test(key) && !key.includes(":subagent:")) {
         options.emit?.("pinkie:run-view", {
@@ -467,7 +473,7 @@ export function createRunStatusRuntime(options: Options) {
           ended: value.ended,
         });
       }
-      if (active || result.visible) {
+      if (active || result.visible || wasVisible) {
         options.onChange();
       }
     },
@@ -499,7 +505,7 @@ export function createRunStatusRuntime(options: Options) {
       }
     },
     dispose() {
-      unregisterLegacy();
+      legacyRegistration?.dispose();
       generation += 1;
       source.invalidate();
     },

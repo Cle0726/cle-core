@@ -74,3 +74,38 @@ describe("raw TeX after a failed formula render", () => {
     }
   });
 });
+
+describe("hidden capability fields", () => {
+  it.each([false, true])("keeps hidden controls out of layout in night mode %s", (night) => {
+    const frame = document.createElement("iframe");
+    document.body.append(frame);
+    try {
+      const doc = frame.contentDocument!;
+      doc.documentElement.toggleAttribute("data-pinkie-night", night);
+      const sheet = doc.createElement("style");
+      sheet.textContent = [
+        rich,
+        "#laolao-user-settings .pk-cap { display: block; }",
+        "#laolao-user-settings .pk-cap .pk-cap__when { display: grid; }",
+      ].join("\n");
+      doc.head.append(sheet);
+      doc.body.innerHTML = `
+        <div id="laolao-user-settings">
+          <section id="cap-root" class="pk-cap" hidden>
+            <div class="pk-cap__when">hidden section</div>
+          </section>
+          <section class="pk-cap">
+            <div id="cap-hidden" class="pk-cap__when" hidden>hidden field</div>
+            <div id="cap-visible" class="pk-cap__when">visible field</div>
+          </section>
+        </div>`;
+      const display = (id: string) =>
+        frame.contentWindow!.getComputedStyle(doc.getElementById(id)!).display;
+      expect(display("cap-root")).toBe("none");
+      expect(display("cap-hidden")).toBe("none");
+      expect(display("cap-visible")).toBe("grid");
+    } finally {
+      frame.remove();
+    }
+  });
+});

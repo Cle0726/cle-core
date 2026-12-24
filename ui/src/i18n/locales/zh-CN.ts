@@ -440,7 +440,7 @@ export const zh_CN: TranslationMap = {
   execApproval: {
     expiresIn: "{time} 后过期",
     expired: "已过期",
-    execApprovalNeeded: "需要 Exec 审批",
+    execApprovalNeeded: "需要你批准命令",
     pluginApprovalNeeded: "需要插件审批",
     pending: "{count} 个待处理",
     allowOnce: "允许一次",
@@ -451,7 +451,7 @@ export const zh_CN: TranslationMap = {
       host: "主机",
       agent: "代理",
       session: "会话",
-      cwd: "CWD",
+      cwd: "文件夹",
       resolved: "已解析",
       security: "安全",
       ask: "询问策略",

@@ -1,8 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ResumePane, ResumePagination } from "./chat-resume-history.ts";
-import { startChatResume, type ChatResumeHandle } from "./chat-resume.ts";
+import {
+  defaultLegacyResumeActive,
+  startChatResume,
+  type ChatResumeHandle,
+} from "./chat-resume.ts";
 
 type Legacy = {
+  __laolaoRecoverCurrentChat(
+    reason?: string,
+    options?: { force?: boolean; manual?: boolean },
+  ): Promise<boolean>;
   __laolaoLoadEarlierHistory(pane?: ResumePane): Promise<boolean>;
   __laolaoHistoryStatus(): {
     sessionKey: string;
@@ -339,6 +347,262 @@ describe("native resume compatibility, mounted panes and a synthetic gateway", (
     expect(await first).toBe(false);
     expect(state.chatMessages).toEqual([msg("new")]);
   });
+  it("publishes native RecoverCurrentChat without treating its own hook as legacy", async () => {
+    const request = vi.fn(async (_method: string) => history([msg("final")]));
+    const { state, handle } = mount(request);
+    expect(typeof api["__laolaoRecoverCurrentChat"]).toBe("function");
+    expect(defaultLegacyResumeActive()).toBe(false);
+
+    expect(await api["__laolaoRecoverCurrentChat"]("manual", { manual: true })).toBe(true);
+    expect(state.chatMessages).toEqual([msg("final")]);
+    expect(request.mock.calls[0]?.[0]).toBe("chat.history");
+
+    handle.dispose();
+    expect(api["__laolaoRecoverCurrentChat"]).toBeUndefined();
+  });
+
+  it("manually reconciles only idle pane histories, with an isolated busy split sibling", async () => {
+    const leftRequest = vi.fn(async () => history([msg("left")]));
+    const rightRequest = vi.fn(async () => history([msg("right")]));
+    const left = mount(leftRequest);
+    const right = mount(rightRequest, "agent:main:B", false);
+    right.state.chatRunId = "real-running-turn";
+
+    expect(await api["__laolaoRecoverCurrentChat"]("split", { manual: true })).toBe(true);
+    expect(left.state.chatMessages).toEqual([msg("left")]);
+    expect(rightRequest).not.toHaveBeenCalled();
+    expect(right.state.chatRunId).toBe("real-running-turn");
+
+    right.state.chatRunId = null;
+    expect(await api["__laolaoRecoverCurrentChat"]("split-idle", { manual: true })).toBe(true);
+    expect(leftRequest).toHaveBeenCalledTimes(2);
+    expect(right.state.chatMessages).toEqual([msg("right")]);
+    expect(rightRequest).toHaveBeenCalledTimes(1);
+  });
+
+  it("coalesces a pending recovery, force does not bypass throttle, but manual does", async () => {
+    const hold = Promise.withResolvers<unknown>();
+    const request = vi
+      .fn()
+      .mockReturnValueOnce(hold.promise)
+      .mockResolvedValue(history([msg("final")]));
+    mount(request);
+    const first = api["__laolaoRecoverCurrentChat"]("first", { force: true });
+    const duplicate = api["__laolaoRecoverCurrentChat"]("duplicate", { manual: true });
+    hold.resolve(history([msg("final")]));
+    expect(await first).toBe(true);
+    expect(await duplicate).toBe(true);
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(await api["__laolaoRecoverCurrentChat"]("force", { force: true })).toBe(false);
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(await api["__laolaoRecoverCurrentChat"]("manual", { manual: true })).toBe(true);
+    expect(request).toHaveBeenCalledTimes(2);
+  });
+
+  it("rejects late manual history after pane/session or client generation changes", async () => {
+    const hold = Promise.withResolvers<unknown>();
+    const request = vi.fn(() => hold.promise);
+    const { pane, state } = mount(request);
+    const pending = api["__laolaoRecoverCurrentChat"]("manual", { manual: true });
+    pane.attachmentSessionGeneration = 2;
+    state.chatMessages = [msg("new-session")];
+    hold.resolve(history([msg("old-session")]));
+    expect(await pending).toBe(false);
+    expect(state.chatMessages).toEqual([msg("new-session")]);
+  });
+
+  it("never replaces a new optimistic send or a live run after the history request begins", async () => {
+    const hold = Promise.withResolvers<unknown>();
+    const { state } = mount(vi.fn(() => hold.promise));
+    const pending = api["__laolaoRecoverCurrentChat"]("manual", { manual: true });
+    state.chatMessages = [msg("optimistic", "user")];
+    state.chatRunId = "started-during-fetch";
+    hold.resolve(history([msg("older-final")]));
+    expect(await pending).toBe(false);
+    expect(state.chatMessages).toEqual([msg("optimistic", "user")]);
+    expect(state.chatRunId).toBe("started-during-fetch");
+  });
+
+  it("does not recover off-route or a stale selected pane with another route", async () => {
+    const request = vi.fn(async () => history([msg("wrong")]));
+    mount(request);
+    window.history.replaceState({}, "", "/overview");
+    expect(await api["__laolaoRecoverCurrentChat"]("not-chat", { manual: true })).toBe(false);
+    window.history.replaceState({}, "", "/chat?session=agent:main:B");
+    expect(await api["__laolaoRecoverCurrentChat"]("stale-pane", { manual: true })).toBe(false);
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it("starts follow on the exact replay-click pane, clearing only its legacy history view", () => {
+    const left = mount(vi.fn());
+    const right = mount(vi.fn(), "agent:main:B", false);
+    const follow = vi.fn();
+    const oldLeft = {
+      browsing: true,
+      endKey: "left",
+      userAnchor: { key: "left" },
+      source: left.state.chatMessages,
+    };
+    const oldRight = {
+      browsing: true,
+      endKey: "right",
+      userAnchor: { key: "right" },
+      source: right.state.chatMessages,
+    };
+    vi.stubGlobal(
+      "__pinkieLegacyHistoryViews",
+      new Map([
+        [key + ":main", oldLeft],
+        ["agent:main:B:main", oldRight],
+      ]),
+    );
+    vi.stubGlobal("__pinkieChatViewport", { follow });
+    Object.assign(left.pane, { __pinkieHistoryBrowsing: true });
+    Object.assign(right.pane, { __pinkieHistoryBrowsing: true });
+    Object.assign(left.state, { chatUserNearBottom: false, chatFollowLocked: true });
+    Object.assign(right.state, { chatUserNearBottom: false, chatFollowLocked: true });
+    const send = document.createElement("button");
+    send.className = "chat-send-btn";
+    send.setAttribute("aria-label", "Send");
+    right.pane.append(send);
+    try {
+      send.click();
+      expect(follow).toHaveBeenCalledExactlyOnceWith(right.pane);
+      expect(oldRight).toMatchObject({ browsing: false, endKey: null, userAnchor: null });
+      expect(Reflect.get(right.pane, "__pinkieHistoryBrowsing")).toBe(false);
+      expect(right.state).toMatchObject({ chatUserNearBottom: true, chatFollowLocked: false });
+      expect(oldLeft).toMatchObject({ browsing: true, endKey: "left" });
+      expect(left.state).toMatchObject({ chatUserNearBottom: false, chatFollowLocked: true });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("recognizes a mounted base-path chat and hidden split, but not an ordinary hidden tab", async () => {
+    const request = vi.fn(async () => history([msg("new-final")]));
+    mount(request);
+    window.history.replaceState({}, "", "/control/chat");
+    const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+    try {
+      expect(await api["__laolaoRecoverCurrentChat"]("hidden", { manual: true })).toBe(false);
+      document.documentElement.setAttribute("data-laolao-workspace-split", "1");
+      expect(await api["__laolaoRecoverCurrentChat"]("split", { manual: true })).toBe(true);
+      expect(request).toHaveBeenCalledTimes(1);
+    } finally {
+      document.documentElement.removeAttribute("data-laolao-workspace-split");
+      hidden.mockRestore();
+    }
+  });
+
+  it("uses server offsets and retries once rather than mixing history from two incarnations", async () => {
+    const request = vi
+      .fn()
+      .mockResolvedValueOnce(history([msg("old-first")], true, 128))
+      .mockResolvedValueOnce({ ...history([msg("invalid-old", "user")]), sessionId: "id-B" })
+      .mockResolvedValueOnce({ ...history([msg("fresh-final")], true, 200), sessionId: "id-B" })
+      .mockResolvedValueOnce({ ...history([msg("fresh-user", "user")]), sessionId: "id-B" });
+    const { state } = mount(request);
+    expect(await api["__laolaoRecoverCurrentChat"]("reset", { manual: true })).toBe(true);
+    expect(request.mock.calls.map((call) => call[1].offset)).toEqual([0, 128, 0, 200]);
+    expect(state.chatMessages).toEqual([msg("fresh-user", "user"), msg("fresh-final")]);
+    expect(state.currentSessionId).toBe("id-B");
+  });
+
+  it("does not exit history browsing for a modifier mismatch, blank, queue, stop, IME, or prevented event", () => {
+    const { pane, state } = mount(vi.fn());
+    const wrap = document.createElement("div");
+    wrap.className = "agent-chat__composer-combobox";
+    const input = document.createElement("textarea");
+    input.setAttribute("aria-keyshortcuts", "Control+Enter Meta+Enter");
+    input.value = "draft";
+    wrap.append(input);
+    const send = document.createElement("button");
+    send.className = "chat-send-btn chat-send-btn--stop";
+    send.setAttribute("aria-label", "Send");
+    pane.append(wrap, send);
+    const follow = vi.fn();
+    vi.stubGlobal("__pinkieChatViewport", { follow });
+    const keydown = (options: KeyboardEventInit = {}) =>
+      input.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "Enter",
+          bubbles: true,
+          cancelable: true,
+          ...options,
+        }),
+      );
+    try {
+      send.click();
+      send.className = "chat-send-btn chat-send-btn--queue";
+      send.click();
+      keydown();
+      keydown({ ctrlKey: true, isComposing: true });
+      keydown({ ctrlKey: true, altKey: true });
+      input.value = "  ";
+      keydown({ ctrlKey: true });
+      input.value = "draft";
+      const blocked = new KeyboardEvent("keydown", {
+        key: "Enter",
+        ctrlKey: true,
+        bubbles: true,
+        cancelable: true,
+      });
+      blocked.preventDefault();
+      input.dispatchEvent(blocked);
+      state.chatRunId = "busy";
+      keydown({ ctrlKey: true });
+      state.chatRunId = null;
+      expect(follow).not.toHaveBeenCalled();
+      keydown({ ctrlKey: true });
+      expect(follow).toHaveBeenCalledExactlyOnceWith(pane);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("manual history updates preserve the owning pane viewport and do not exit older-history browsing", async () => {
+    const request = vi.fn(async () => history([msg("old", "user"), msg("new-answer")]));
+    const { pane, state } = mount(request);
+    state.chatMessages = [msg("old", "user")];
+    Object.assign(pane, { __pinkieHistoryBrowsing: true });
+    const scroll = vi.fn();
+    Object.assign(state, {
+      chatUserNearBottom: false,
+      chatFollowLocked: true,
+      scrollToBottom: scroll,
+    });
+    const preserve = vi.fn((_pane: unknown, update: () => unknown) => update());
+    const follow = vi.fn();
+    const view = {
+      browsing: true,
+      endKey: "old",
+      userAnchor: { key: "old" },
+      source: state.chatMessages,
+    };
+    vi.stubGlobal("__pinkieLegacyHistoryViews", new Map([[key + ":main", view]]));
+    vi.stubGlobal("__pinkieChatViewport", { follow, preserve });
+    const events = vi.fn();
+    window.addEventListener("pinkie:session-resynced", events);
+    try {
+      expect(await api["__laolaoRecoverCurrentChat"]("manual", { manual: true })).toBe(true);
+      expect(state.chatMessages).toEqual([msg("old", "user"), msg("new-answer")]);
+      expect(preserve).toHaveBeenCalledOnce();
+      expect(preserve.mock.calls[0]?.[0]).toBe(pane);
+      expect(view).toMatchObject({ browsing: true, endKey: "old", userAnchor: { key: "old" } });
+      expect(state).toMatchObject({ chatUserNearBottom: false, chatFollowLocked: true });
+      expect(scroll).not.toHaveBeenCalled();
+      expect(follow).not.toHaveBeenCalled();
+      expect(events).toHaveBeenCalledOnce();
+      expect((events.mock.calls[0][0] as CustomEvent).detail).toEqual({
+        sessionKey: key,
+        reason: "manual",
+      });
+    } finally {
+      window.removeEventListener("pinkie:session-resynced", events);
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("does not overwrite a preinstalled owner or remove a later owner at last dispose", () => {
     const g = globalThis as unknown as Record<string, unknown>;
     const early = vi.fn(),

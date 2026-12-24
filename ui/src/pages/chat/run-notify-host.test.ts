@@ -1,8 +1,11 @@
 // K6-15 host adapter tests: store convergence, one-shot delivery, title.
 import { describe, expect, it, vi } from "vitest";
+import type { ApplicationGateway } from "../../app/gateway.ts";
+import { decideRunNotifyOwner, type RunNotifyGlobalTarget } from "./run-notify-global.ts";
 import {
   applyRunNotifyTitle,
   createRunNotifyStore,
+  createRunNotifyPageLifetime,
   startRunNotifyHost,
 } from "./run-notify-host.ts";
 
@@ -240,5 +243,162 @@ describe("run-notify host: K6-15b injection parity", () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+});
+
+describe("page-lifetime run delivery", () => {
+  it("announces distinct runs with the same reply once each", () => {
+    let clock = 1000000;
+    const deliver = vi.fn();
+    const nudge = vi.fn();
+    const host = startRunNotifyHost(createRunNotifyStore(), {
+      now: () => clock,
+      isVisible: () => false,
+      deliver,
+      nudge,
+    });
+    try {
+      for (const runId of ["first", "second"]) {
+        host.handleGatewayEvent("agent", {
+          sessionKey: KEY,
+          runId,
+          stream: "lifecycle",
+          data: { phase: "start" },
+        });
+        clock += 61000;
+        const final = { sessionKey: KEY, runId, state: "final", message: { content: "same" } };
+        host.handleGatewayEvent("chat", final);
+        host.handleGatewayEvent("chat", final);
+      }
+      expect(deliver).toHaveBeenCalledTimes(2);
+      expect(nudge).toHaveBeenCalledTimes(2);
+    } finally {
+      host.dispose();
+    }
+  });
+
+  it("does not revive an already viewed terminal after navigation", () => {
+    let current = KEY;
+    const store = createRunNotifyStore();
+    const nudge = vi.fn();
+    const host = startRunNotifyHost(store, {
+      isVisible: () => true,
+      getCurrentSession: () => current,
+      nudge,
+    });
+    try {
+      host.handleGatewayEvent("agent", {
+        sessionKey: KEY,
+        runId: "viewed",
+        stream: "lifecycle",
+        data: { phase: "start" },
+      });
+      const final = { sessionKey: KEY, runId: "viewed", state: "final" };
+      host.handleGatewayEvent("chat", final);
+      expect(store.snapshot().marks[KEY]).toBeUndefined();
+      current = "";
+      host.handleGatewayEvent("chat", final);
+      expect(store.snapshot().marks[KEY]).toBeUndefined();
+      expect(nudge).not.toHaveBeenCalled();
+    } finally {
+      host.dispose();
+    }
+  });
+});
+
+describe("page owner", () => {
+  it("does not subscribe behind a retained legacy owner", () => {
+    const target = new EventTarget() as EventTarget & RunNotifyGlobalTarget;
+    target["__pinkieRunNotify"] = {};
+    decideRunNotifyOwner(target);
+    const lifetime = createRunNotifyPageLifetime(createRunNotifyStore(), target, document);
+    const gateway = {
+      connection: { gatewayUrl: "mock", token: "", password: "" },
+      subscribe: vi.fn(() => () => {}),
+      subscribeEvents: vi.fn(() => () => {}),
+    };
+    try {
+      expect(
+        lifetime.attach(
+          { gateway },
+          { currentSession: () => KEY, active: () => true, checkAsk: vi.fn() },
+        ),
+      ).toBeNull();
+      expect(gateway.subscribeEvents).not.toHaveBeenCalled();
+    } finally {
+      lifetime.dispose();
+    }
+  });
+
+  it("keeps one subscription during route changes, distinct unread runs, and cleans replacement", () => {
+    const target = new EventTarget() as EventTarget & RunNotifyGlobalTarget;
+    target.document = document;
+    decideRunNotifyOwner(target);
+    const doc = new EventTarget() as EventTarget & Pick<Document, "hidden">;
+    Object.defineProperty(doc, "hidden", { value: false });
+    const store = createRunNotifyStore();
+    const lifetime = createRunNotifyPageLifetime(store, target, doc);
+    const subscriptions = new Set<Parameters<ApplicationGateway["subscribeEvents"]>[0]>();
+    const gateway = {
+      connection: { gatewayUrl: "mock", token: "", password: "" },
+      subscribe: vi.fn(() => () => {}),
+      subscribeEvents: vi.fn((handler: Parameters<ApplicationGateway["subscribeEvents"]>[0]) => {
+        subscriptions.add(handler);
+        return () => {
+          subscriptions.delete(handler);
+        };
+      }),
+    };
+    let clock = 1000000;
+    const deliver = vi.fn();
+    const nudge = vi.fn();
+    const pane = { currentSession: () => KEY, active: () => true, checkAsk: vi.fn() };
+    const options = { gateway, now: () => clock, deliver, nudge };
+    const feed = (event: string, payload: unknown) =>
+      subscriptions.forEach((fn) => fn({ event, payload } as Parameters<typeof fn>[0]));
+    try {
+      const first = lifetime.attach(options, pane)!;
+      const second = lifetime.attach(options, pane)!;
+      expect(subscriptions.size).toBe(1);
+      feed("agent", {
+        sessionKey: KEY,
+        runId: "one",
+        stream: "lifecycle",
+        data: { phase: "start" },
+      });
+      expect(store.snapshot().marks[KEY]).toBe("running");
+      first.detach();
+      second.detach();
+      clock += 61000;
+      feed("chat", { sessionKey: KEY, runId: "one", state: "final" });
+      expect(store.snapshot().marks[KEY]).toBe("unread");
+      const third = lifetime.attach(options, pane)!;
+      expect(store.snapshot().marks[KEY]).toBeUndefined();
+      expect(gateway.subscribeEvents).toHaveBeenCalledTimes(1);
+      third.detach();
+      feed("chat", { sessionKey: KEY, runId: "one", state: "final" });
+      expect(store.snapshot().marks[KEY]).toBeUndefined();
+      feed("agent", {
+        sessionKey: KEY,
+        runId: "two",
+        stream: "lifecycle",
+        data: { phase: "start" },
+      });
+      expect(store.snapshot().marks[KEY]).toBe("running");
+      const replacementUnsubscribe = vi.fn();
+      const replacement = {
+        ...gateway,
+        subscribeEvents: vi.fn(() => replacementUnsubscribe),
+      };
+      lifetime.attach({ ...options, gateway: replacement }, pane);
+      expect(subscriptions.size).toBe(0);
+      expect(store.snapshot().marks).toEqual({});
+      expect(replacement.subscribeEvents).toHaveBeenCalledOnce();
+      lifetime.dispose();
+      expect(replacementUnsubscribe).toHaveBeenCalledOnce();
+    } finally {
+      lifetime.dispose();
+    }
+    expect(subscriptions.size).toBe(0);
   });
 });

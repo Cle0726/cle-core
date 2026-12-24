@@ -548,3 +548,92 @@ describe("legacy run-status read-only bridge", () => {
     }
   });
 });
+
+it("publishes only active Metre composer clearance and cleans owned layout", async () => {
+  const root = document.documentElement;
+  root.dataset.laolaoMode = "metre";
+  const pane = document.createElement("openclaw-chat-pane") as HTMLElement & { active: boolean };
+  pane.active = true;
+  const input = document.createElement("div");
+  input.className = "agent-chat__input";
+  const rect = { top: window.innerHeight - 258, width: 650 } as DOMRect;
+  vi.spyOn(input, "getBoundingClientRect").mockReturnValue(rect);
+  pane.append(input);
+  document.body.append(pane);
+  const runtime = createRunStatusRuntime({
+    request: async (method) => (method === "pinkie.run.status" ? { active: true } : null),
+    onChange: () => {},
+    metre: () => true,
+    isActive: () => pane.active,
+  });
+  try {
+    await runtime.selectSession("agent:metre:one");
+    runtime.view();
+    await new Promise<void>((resolve) => {
+      requestAnimationFrame(() => resolve());
+    });
+    expect(root.style.getPropertyValue("--metre-run-space")).toBe("336px");
+    expect(root.classList.contains("pk-run-on")).toBe(true);
+    rect.width = 390;
+    window.dispatchEvent(new Event("resize"));
+    await new Promise<void>((resolve) => {
+      requestAnimationFrame(() => resolve());
+    });
+    expect(root.classList.contains("pk-run-on")).toBe(false);
+    root.dataset.laolaoMode = "chat";
+    window.dispatchEvent(new Event("laolao:modechange"));
+    expect(root.style.getPropertyValue("--metre-run-space")).toBe("");
+    expect(root.classList.contains("pk-run-on")).toBe(false);
+  } finally {
+    runtime.dispose();
+    pane.remove();
+    delete root.dataset.laolaoMode;
+    root.style.removeProperty("--metre-run-space");
+    root.classList.remove("pk-run-on");
+  }
+});
+
+it("remeasures the real engine anchor and yields to a replacement legacy owner", async () => {
+  const root = document.documentElement;
+  root.dataset.laolaoMode = "metre";
+  root.dataset.pkEngine = "on";
+  const pane = document.createElement("openclaw-chat-pane") as HTMLElement & { active: boolean };
+  pane.active = true;
+  const engine = document.createElement("div");
+  engine.className = "pk-eng-input";
+  vi.spyOn(engine, "getBoundingClientRect").mockReturnValue({
+    top: window.innerHeight - 160,
+    width: 600,
+  } as DOMRect);
+  pane.append(engine);
+  document.body.append(pane);
+  const runtime = createRunStatusRuntime({
+    request: async (method) => (method === "pinkie.run.status" ? { active: true } : null),
+    onChange: () => {},
+    metre: () => true,
+    isActive: () => pane.active,
+  });
+  const host = window as Window & { __pinkieRunStatus?: unknown };
+  try {
+    await runtime.selectSession("agent:metre:one");
+    runtime.view();
+    await new Promise<void>((resolve) => {
+      requestAnimationFrame(() => resolve());
+    });
+    expect(root.style.getPropertyValue("--metre-run-space")).toBe("238px");
+    const legacy = { state: null, refresh: async () => {} };
+    host["__pinkieRunStatus"] = legacy;
+    root.style.setProperty("--metre-run-space", "444px");
+    runtime.dispose();
+    expect(root.style.getPropertyValue("--metre-run-space")).toBe("444px");
+    expect(host["__pinkieRunStatus"]).toBe(legacy);
+  } finally {
+    runtime.dispose();
+    pane.remove();
+    delete root.dataset.laolaoMode;
+    delete root.dataset.pkEngine;
+    delete host["__pinkieRunStatus"];
+    root.style.removeProperty("--metre-run-space");
+    root.classList.remove("pk-run-on");
+  }
+});

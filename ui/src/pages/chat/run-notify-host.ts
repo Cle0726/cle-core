@@ -15,13 +15,27 @@
  *   when the user has already granted permission (never auto-prompts).
  */
 
+import type { ApplicationGateway } from "../../app/gateway.ts";
+import { RUN_NOTIFY_PREFS_KEY } from "./run-notify-ask.ts";
 import {
   createRunNotifyController,
   type RunNotifyControllerApi,
   type RunNotifyMark,
   type RunNotifySnapshot,
 } from "./run-notify-controller.ts";
-import type { RunNotifyOutcome, RunNotifyPrefs } from "./run-notify-helpers.ts";
+import {
+  registerRunNotifyPane,
+  runNotifyOwner,
+  RUN_NOTIFY_GLOBAL,
+  type RunNotifyGlobalTarget,
+} from "./run-notify-global.ts";
+import {
+  readRunNotifyPrefs,
+  takeNotifyPrefs,
+  type NotifyPrefs,
+  type RunNotifyOutcome,
+  type RunNotifyPrefs,
+} from "./run-notify-helpers.ts";
 
 export type RunNotifyMarks = Readonly<Record<string, RunNotifyMark>>;
 
@@ -36,8 +50,8 @@ export type RunNotifyStore = {
   snapshot: () => RunNotifyHostState;
   subscribe: (listener: RunNotifyHostSubscription) => () => void;
   publish: (next: RunNotifySnapshot) => void;
-  /** Returns true the first time a one-shot effect token is claimed. */
-  claimEffect: (token: string) => boolean;
+  /** Reset per-gateway marks and pulse state. */
+  reset: () => void;
   /** Sessions whose sidebar mark is pulsing right now (`data-pinkie-beat`). */
   beats: () => ReadonlySet<string>;
   /**
@@ -213,7 +227,7 @@ export function createRunNotifyStore(
   let beating: ReadonlySet<string> = EMPTY_BEATS;
   const lastBeat = new Map<string, number>();
   const listeners = new Set<RunNotifyHostSubscription>();
-  const deliveredTokens = new Set<string>();
+  let generation = 0;
   const notify = () => {
     for (const listener of listeners) {
       listener();
@@ -238,8 +252,9 @@ export function createRunNotifyStore(
       }
       beating = new Set([...beating, sessionKey]);
       notify();
+      const beatGeneration = generation;
       setTimeoutFn(() => {
-        if (!beating.has(sessionKey)) {
+        if (generation !== beatGeneration || !beating.has(sessionKey)) {
           return;
         }
         const next = new Set(beating);
@@ -249,18 +264,12 @@ export function createRunNotifyStore(
       }, RUN_NOTIFY_BEAT_FOR_MS);
       return true;
     },
-    claimEffect: (token: string) => {
-      if (deliveredTokens.has(token)) {
-        return false;
-      }
-      deliveredTokens.add(token);
-      if (deliveredTokens.size > 200) {
-        const oldest: string | undefined = deliveredTokens.values().next().value;
-        if (oldest !== undefined) {
-          deliveredTokens.delete(oldest);
-        }
-      }
-      return true;
+    reset: () => {
+      generation++;
+      state = EMPTY_STATE;
+      beating = EMPTY_BEATS;
+      lastBeat.clear();
+      notify();
     },
     snapshot: () => state,
     subscribe: (listener) => {
@@ -303,20 +312,10 @@ export function startRunNotifyHost(
     prefs: options.prefs,
     notifyPrefs: options.notifyPrefs,
     onChange: (snapshot) => store.publish(snapshot),
-    onNotify: (notification) => {
-      // With split panes both controllers see the same event. De-duplicate at
-      // the store level so exactly one system notification is delivered.
-      const token = `notify:${notification.sessionKey}|${notification.title}|${notification.body}`;
-      if (store.claimEffect(token)) {
-        deliver(notification);
-      }
-    },
-    onAttention: (attention) => {
-      const token = `attention:${attention.sessionKey}|${attention.outcome}`;
-      if (store.claimEffect(token)) {
-        nudge(attention.outcome);
-      }
-    },
+    // Run-id de-duplication is handled by the single page controller.
+    // Identical message text is not an effect identity.
+    onNotify: deliver,
+    onAttention: (attention) => nudge(attention.outcome),
   });
   return {
     controller,
@@ -335,6 +334,202 @@ export function startRunNotifyHost(
     },
     dispose: () => controller.dispose(),
   };
+}
+
+type PageGateway = Pick<ApplicationGateway, "connection" | "subscribe" | "subscribeEvents">;
+type PageTarget = RunNotifyGlobalTarget &
+  Pick<EventTarget, "addEventListener" | "removeEventListener">;
+type PageDocument = Pick<Document, "hidden" | "addEventListener" | "removeEventListener">;
+type PagePane = {
+  currentSession: () => string;
+  active: () => boolean;
+  checkAsk: () => void;
+};
+type PageHostOptions = Pick<
+  RunNotifyHostOptions,
+  "getSessionName" | "openSession" | "now" | "deliver" | "nudge"
+> & {
+  gateway: PageGateway;
+};
+type PageBinding = {
+  getRunStartedAt: (key: string) => number;
+  notifyPrefs: () => NotifyPrefs;
+  viewed: () => void;
+  detach: () => void;
+};
+
+/** Preserve notification intake across pane unmounts; a visible Settings page is not a chat view. */
+export function createRunNotifyPageLifetime(
+  store: RunNotifyStore,
+  target: PageTarget,
+  doc: PageDocument,
+) {
+  type Owner = {
+    gateway: PageGateway;
+    attach: (pane: PagePane) => PageBinding;
+    dispose: () => void;
+  };
+  let owner: Owner | null = null;
+  const attach = (options: PageHostOptions, pane: PagePane): PageBinding | null => {
+    if (runNotifyOwner(target) !== "native") {
+      return null;
+    }
+    if (owner?.gateway !== options.gateway) {
+      owner?.dispose();
+      const gateway = options.gateway;
+      const panes = new Set<PagePane>();
+      let connection = gateway.connection;
+      let disposed = false;
+      let generation = 0;
+      let notifyPrefs = takeNotifyPrefs(target[RUN_NOTIFY_GLOBAL]);
+      const currentSession = () => [...panes].find((item) => item.active())?.currentSession() ?? "";
+      const check = () => panes.forEach((item) => item.checkAsk());
+      const readPrefs = () => {
+        try {
+          return readRunNotifyPrefs(target.localStorage?.getItem(RUN_NOTIFY_PREFS_KEY) ?? null);
+        } catch {
+          return readRunNotifyPrefs(null);
+        }
+      };
+      let prefs = readPrefs();
+      const createHost = () => {
+        const hostGeneration = ++generation;
+        return startRunNotifyHost(store, {
+          ...options,
+          openSession: (key) => {
+            if (!disposed && generation === hostGeneration) {
+              options.openSession?.(key);
+            }
+          },
+          isVisible: () => !doc.hidden,
+          getCurrentSession: currentSession,
+          prefs,
+          notifyPrefs,
+        });
+      };
+      let host = createHost();
+      const stopSnapshot = gateway.subscribe(() => {
+        if (disposed) {
+          return;
+        }
+        const next = gateway.connection;
+        if (
+          next.gatewayUrl !== connection.gatewayUrl ||
+          next.token !== connection.token ||
+          next.password !== connection.password
+        ) {
+          connection = next;
+          host.dispose();
+          store.reset();
+          host = createHost();
+          check();
+        }
+      });
+      const stopEvents = gateway.subscribeEvents((event) => {
+        if (!disposed) {
+          host.handleGatewayEvent(
+            event.event,
+            event.payload as Parameters<RunNotifyHost["handleGatewayEvent"]>[1],
+          );
+          check();
+        }
+      });
+      const recover = (event: Event) => {
+        host.controller.handleRunRecovered((event as CustomEvent).detail ?? null);
+        check();
+      };
+      const handleVisibility = () => {
+        if (!doc.hidden && currentSession()) {
+          host.controller.viewed(currentSession());
+        }
+        check();
+      };
+      const handlePrefs = (event: Event) => {
+        notifyPrefs = takeNotifyPrefs((event as CustomEvent).detail, notifyPrefs);
+        host.controller.setNotifyPrefs((event as CustomEvent).detail);
+        check();
+      };
+      const setPrefs = (next: Partial<RunNotifyPrefs>) => {
+        prefs = { ...prefs, ...next };
+        host.controller.setPrefs(next);
+      };
+      const handleStorage = (event: Event) => {
+        if ((event as StorageEvent).key === RUN_NOTIFY_PREFS_KEY) {
+          setPrefs(readPrefs());
+        }
+      };
+      const unregister = registerRunNotifyPane(
+        { viewed: (key) => host.controller.viewed(key), setPrefs, currentSession },
+        target,
+      );
+      target.addEventListener("pinkie:run-recovered", recover);
+      target.addEventListener("pinkie:prefs-change", handlePrefs);
+      target.addEventListener("storage", handleStorage);
+      doc.addEventListener("visibilitychange", handleVisibility);
+      owner = {
+        gateway,
+        attach: (item) => {
+          panes.add(item);
+          const viewed = () => {
+            if (
+              !disposed &&
+              panes.has(item) &&
+              !doc.hidden &&
+              item.active() &&
+              item.currentSession()
+            ) {
+              host.controller.viewed(item.currentSession());
+            }
+          };
+          viewed();
+          return {
+            getRunStartedAt: (key) => (disposed ? 0 : host.controller.getRunStartedAt(key)),
+            notifyPrefs: () => ({ ...notifyPrefs }),
+            viewed,
+            detach: () => {
+              panes.delete(item);
+            },
+          };
+        },
+        dispose: () => {
+          disposed = true;
+          stopEvents();
+          stopSnapshot();
+          unregister();
+          target.removeEventListener("pinkie:run-recovered", recover);
+          target.removeEventListener("pinkie:prefs-change", handlePrefs);
+          target.removeEventListener("storage", handleStorage);
+          doc.removeEventListener("visibilitychange", handleVisibility);
+          panes.clear();
+          host.dispose();
+          store.reset();
+        },
+      };
+    }
+    return owner.attach(pane);
+  };
+  return {
+    attach,
+    dispose: () => {
+      owner?.dispose();
+      owner = null;
+    },
+  };
+}
+
+let pageLifetime: ReturnType<typeof createRunNotifyPageLifetime> | null = null;
+let pageStore: RunNotifyStore | null = null;
+export function attachRunNotifyPage(
+  store: RunNotifyStore,
+  options: PageHostOptions,
+  pane: PagePane,
+) {
+  if (!pageLifetime || pageStore !== store) {
+    pageLifetime?.dispose();
+    pageStore = store;
+    pageLifetime = createRunNotifyPageLifetime(store, window as unknown as PageTarget, document);
+  }
+  return pageLifetime.attach(options, pane);
 }
 
 export function applyRunNotifyTitle(title: string, prefix: string): string {

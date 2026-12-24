@@ -312,14 +312,21 @@ export function installDesktopApps(
     input?: HTMLInputElement,
   ): Promise<T | null> {
     return new Promise((resolve) => {
-      if (disposed) {
+      if (disposed || activeModals.size > 0) {
         resolve(null);
         return;
       }
-      const mask = el("div", "laolao-modal-mask pinkie-tools-mask pinkie-art-confirm");
+      const previous = doc.activeElement instanceof HTMLElement ? doc.activeElement : null;
+      const mask = el(
+        "div",
+        "laolao-modal-mask pinkie-tools-mask pinkie-art-confirm pk-apps-dialog-mask",
+      );
+      // Activate the existing native modal skin when the sidebar injection has retired.
+      mask.setAttribute("data-k6-sidebar-native", "");
       const box = el("div", "laolao-modal pinkie-tools-modal pk-apps-dialog");
       box.setAttribute("role", input ? "dialog" : "alertdialog");
       box.setAttribute("aria-label", title);
+      box.setAttribute("aria-modal", "true");
       box.append(el("h3", "laolao-modal__title", title), el("p", "pinkie-art-confirm__text", text));
       if (input) {
         box.append(input);
@@ -332,19 +339,42 @@ export function installDesktopApps(
           return;
         }
         closed = true;
+        const ownedFocus = box.contains(doc.activeElement);
         mask.remove();
         doc.removeEventListener("keydown", onKey, true);
         activeModals.delete(cancel);
+        if (!disposed && ownedFocus && previous?.isConnected) {
+          previous.focus({ preventScroll: true });
+        }
         resolve(result);
       }
       function cancel(): void {
         done(null);
       }
       function onKey(event: KeyboardEvent): void {
+        if (event.isComposing || event.defaultPrevented) {
+          return;
+        }
         if (event.key === "Escape") {
           event.preventDefault();
           event.stopPropagation();
           done(null);
+        } else if (event.key === "Tab") {
+          const focusable = Array.from(
+            box.querySelectorAll<HTMLElement>("button:not([disabled]), input:not([disabled])"),
+          );
+          const first = focusable[0];
+          const last = focusable.at(-1);
+          const active = doc.activeElement;
+          if (
+            first &&
+            last &&
+            (!box.contains(active) || (event.shiftKey ? active === first : active === last))
+          ) {
+            event.preventDefault();
+            event.stopPropagation();
+            (event.shiftKey ? last : first).focus({ preventScroll: true });
+          }
         } else if (input && event.key === "Enter" && event.target === input) {
           event.preventDefault();
           done(value());
@@ -355,7 +385,8 @@ export function installDesktopApps(
       const ok = button(okLabel, "laolao-modal__button laolao-modal__button--primary", () =>
         done(value()),
       );
-      buttons.append(button("取消", "laolao-modal__button", cancel), ok);
+      const cancelButton = button("取消", "laolao-modal__button", cancel);
+      buttons.append(cancelButton, ok);
       box.append(buttons);
       mask.append(box);
       doc.body.append(mask);
@@ -363,7 +394,7 @@ export function installDesktopApps(
         input.focus();
         input.select();
       } else {
-        ok.focus();
+        cancelButton.focus({ preventScroll: true });
       }
     });
   }

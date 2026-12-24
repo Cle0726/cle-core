@@ -2,7 +2,8 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { SideBySidePanel } from "../../pages/chat/components/side-by-side-panel.ts";
+import "../../pages/chat/components/side-by-side-panel.ts";
+import type { SideBySidePanel } from "../../pages/chat/components/side-by-side-panel.ts";
 import {
   SIDE_BY_SIDE_COPY,
   SIDE_BY_SIDE_WORDS,
@@ -19,7 +20,9 @@ describe("side-by-side explanatory text", () => {
     style = document.createElement("style");
     style.textContent = css;
     document.head.append(style);
-    panel = new SideBySidePanel();
+    // Use the browser-registered constructor, also when the Vitest worker reuses
+    // its custom-element registry across files. The real panel is still mounted.
+    panel = document.createElement("laolao-side-by-side-panel") as SideBySidePanel;
     document.body.append(panel);
   });
 

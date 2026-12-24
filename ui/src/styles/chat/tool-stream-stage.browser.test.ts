@@ -46,3 +46,40 @@ it.each(["light", "dark"])(
     }
   },
 );
+
+it.each(["light", "dark"])("uses one expanded count and native overflow styles in %s", (theme) => {
+  const frame = document.createElement("iframe");
+  document.body.append(frame);
+  try {
+    const doc = frame.contentDocument!;
+    const win = frame.contentWindow!;
+    doc.documentElement.dataset.themeMode = theme;
+    const style = doc.createElement("style");
+    style.textContent = [toolCards, toolRows, toolStream].join("\n");
+    doc.head.append(style);
+    doc.body.innerHTML = `<div class="chat-activity-group">
+      <button class="chat-activity-group__summary"><span class="chat-activity-group__kinds">工具实时输出</span></button>
+      <div class="chat-activity-group__body"><div class="chat-tool-stream-footer chat-tool-stream-footer--live">工具实时输出</div></div>
+      </div><details class="chat-timeline-overflow"><summary>前面还有 2 步</summary><div class="chat-timeline-overflow__body">内容</div></details>`;
+    const el = (selector: string) => doc.querySelector(selector)!;
+    const body = el(".chat-activity-group__body");
+    const native = el(".chat-tool-stream-footer");
+    expect(win.getComputedStyle(native).display).not.toBe("none");
+    expect(win.getComputedStyle(el(".chat-activity-group__kinds")).display).toBe("none");
+    expect(win.getComputedStyle(native).backgroundColor).toBe(
+      theme === "dark" ? "rgba(230, 120, 170, 0.18)" : "rgba(217, 80, 141, 0.12)",
+    );
+    expect(win.getComputedStyle(el(".chat-timeline-overflow > summary")).fontSize).toBe("11px");
+    expect(win.getComputedStyle(el(".chat-timeline-overflow__body")).borderLeftColor).toBe(
+      theme === "dark" ? "rgba(230, 120, 170, 0.3)" : "rgba(217, 80, 141, 0.2)",
+    );
+    const legacy = doc.createElement("div");
+    legacy.className = "laolao-tool-stream-footer";
+    legacy.textContent = "工具实时输出";
+    body.append(legacy);
+    expect(win.getComputedStyle(native).display).toBe("none");
+    expect(win.getComputedStyle(legacy).display).not.toBe("none");
+  } finally {
+    frame.remove();
+  }
+});

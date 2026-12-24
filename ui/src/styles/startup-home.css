@@ -29,7 +29,12 @@ html[data-laolao-startup-reveal="1"] .laolao-startup-home {
   visibility: visible;
 }
 
-html[data-laolao-startup-home="1"] .chat-main > .agent-chat__composer-shell {
+/* The startup-owned column must win over the generic full-chat width in
+   skin-redesign, which loads after boot/070. Workbench and Metre keep their
+   own more specific layout rules. */
+html[data-laolao-startup-home="1"]
+  .chat-main:has(> .laolao-startup-home)
+  > .agent-chat__composer-shell {
   order: 1;
   width: var(--laolao-home-col);
   max-width: none;

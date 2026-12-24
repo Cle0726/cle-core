@@ -16,8 +16,10 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -40,6 +42,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DesktopWindows
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -56,6 +59,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -231,16 +236,25 @@ private fun HomeBar(
     RoundButton(Icons.Default.Menu, "菜单", behind, onClick = onMenu)
     if (fresh) {
       // The wordmark alone; it opens the conversations just like the pill does.
-      Box(Modifier.clip(CircleShape).clickable(onClickLabel = "对话列表", onClick = onSessions).padding(horizontal = 18.dp, vertical = 10.dp)) {
+      val mark = remember { MutableInteractionSource() }
+      Box(
+        Modifier
+          .jelly(mark)
+          .clip(CircleShape)
+          .clickable(interactionSource = mark, indication = LocalIndication.current, onClickLabel = "对话列表", onClick = onSessions)
+          .padding(horizontal = 18.dp, vertical = 10.dp),
+      ) {
         WordmarkTitle(Modifier.size(width = 96.dp, height = 32.dp))
       }
     } else {
+      val pill = remember { MutableInteractionSource() }
       Row(
         modifier =
           Modifier
             .widthIn(max = 230.dp)
+            .jelly(pill, down = 0.96f)
             .glass(behind, CircleShape)
-            .clickable(onClickLabel = "对话列表", onClick = onSessions)
+            .clickable(interactionSource = pill, indication = LocalIndication.current, onClickLabel = "对话列表", onClick = onSessions)
             .padding(start = 6.dp, end = 16.dp, top = 5.dp, bottom = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(9.dp),
@@ -375,9 +389,16 @@ private fun MenuSheet(
       // Both lines keep their place before the computer answers, so nothing moves under a finger.
       Text(points?.let { "剩余 $it 积分" } ?: " ", color = LocalGlass.current.inkSoft, modifier = Modifier.padding(start = 4.dp))
       GlassGroup {
-        SwitchRow("完全授权", on = trust, enabled = !action.busy) { wanted -> action.run { app.pinkieCards.setFullTrust(wanted) } }
+        var saving by remember { mutableStateOf("") }
+        SwitchRow("完全授权", on = trust, enabled = !action.busy, saving = action.busy && saving == "trust") { wanted ->
+          saving = "trust"
+          action.run { app.pinkieCards.setFullTrust(wanted) }
+        }
         GroupLine()
-        SwitchRow("每日早晚报", on = briefing, enabled = !action.busy) { wanted -> action.run { app.pinkieCards.setBriefing(wanted) } }
+        SwitchRow("每日早晚报", on = briefing, enabled = !action.busy, saving = action.busy && saving == "briefing") { wanted ->
+          saving = "briefing"
+          action.run { app.pinkieCards.setBriefing(wanted) }
+        }
         GroupLine()
         MenuRow("课表") {
           onClose()
@@ -385,6 +406,8 @@ private fun MenuSheet(
         }
         GroupLine()
         MenuRow("我的电脑", onClick = onComputers)
+        GroupLine()
+        SkinRow()
         GroupLine()
         MenuRow("退出登录") { action.run { app.pinkie.signOut() } }
       }
@@ -399,19 +422,40 @@ private fun SwitchRow(
   title: String,
   on: Boolean?,
   enabled: Boolean,
+  saving: Boolean,
   onChange: (Boolean) -> Unit,
 ) {
+  val haptics = LocalHapticFeedback.current
   Row(
     modifier =
       Modifier
         .fillMaxWidth()
         .height(64.dp)
-        .then(if (on == null) Modifier else Modifier.toggleable(value = on, enabled = enabled, role = Role.Switch, onValueChange = onChange))
-        .padding(horizontal = 16.dp),
+        .then(
+          if (on == null) {
+            Modifier
+          } else {
+            Modifier.toggleable(value = on, enabled = enabled, role = Role.Switch) { next ->
+              haptics.performHapticFeedback(if (next) HapticFeedbackType.ToggleOn else HapticFeedbackType.ToggleOff)
+              onChange(next)
+            }
+          },
+        ).padding(horizontal = 16.dp),
     verticalAlignment = Alignment.CenterVertically,
   ) {
     Text(title, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-    if (on != null) Switch(checked = on, onCheckedChange = null)
+    if (on != null) {
+      Switch(
+        checked = on,
+        onCheckedChange = null,
+        thumbContent =
+          if (saving) {
+            { CircularProgressIndicator(modifier = Modifier.size(12.dp), strokeWidth = 1.5.dp) }
+          } else {
+            null
+          },
+      )
+    }
   }
 }
 

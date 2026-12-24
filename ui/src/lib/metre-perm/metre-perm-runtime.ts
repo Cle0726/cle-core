@@ -767,10 +767,11 @@ export function installMetrePerm(target: Target = globalThis as unknown as Targe
       return;
     }
     const model = controls.querySelector<HTMLElement>(":scope > .chat-composer-model-control");
-    const name = model
-      ?.querySelector(".pinkie-trigger-label, .chat-controls__inline-select-label")
-      ?.textContent?.trim();
-    if (model && name && model.title !== name) {
+    const name =
+      model
+        ?.querySelector(".pinkie-trigger-label, .chat-controls__inline-select-label")
+        ?.textContent?.trim() ?? "";
+    if (model && model.title !== name) {
       model.title = name;
     }
     let b = old?.querySelector<HTMLButtonElement>(".pk-perm-chip--stat");
@@ -802,7 +803,8 @@ export function installMetrePerm(target: Target = globalThis as unknown as Targe
     if (b.dataset.pinkieTooltip !== label) {
       b.dataset.pinkieTooltip = label;
     }
-    const tone = r?.key === state.key || fails.size ? "warn" : quotaStatusTone(q?.remaining);
+    const tone =
+      quotaStatusTone(q?.remaining) || (r?.key === state.key || fails.size ? "warn" : "");
     if (tone && b.dataset.tone !== tone) {
       b.dataset.tone = tone;
     } else if (!tone && b.hasAttribute("data-tone")) {
@@ -934,6 +936,12 @@ export function installMetrePerm(target: Target = globalThis as unknown as Targe
           };
         })
       | null;
+    // The native dialog already localizes its expiry text. A legacy alias left
+    // on a reused subtitle would mask that live text with a stale pseudo-element.
+    const subtitle = card.querySelector<HTMLElement>(".exec-approval-sub");
+    if (subtitle?.hasAttribute("data-pk-zh")) {
+      delete subtitle.dataset.pkZh;
+    }
     const title = card.querySelector<HTMLElement>(".exec-approval-title"),
       own = card.querySelector<HTMLElement>(":scope > .pk-perm-q[data-native-metre-perm]");
     if (!isMetre()) {
