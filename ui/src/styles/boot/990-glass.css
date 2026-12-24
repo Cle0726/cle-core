@@ -299,3 +299,11 @@ html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2) .content .pk-ca
 html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2) .agent-chat__input .pinkie-effort-trigger {
   border-radius: 999px;
 }
+
+/* 设置开关：关着时原来几乎是白底白钮，看不出是开关。 */
+html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2)
+  :is(#laolao-user-settings, #pinkie-native-user-settings)
+  .pinkie-user-settings__switch[aria-checked="false"] {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--glass-ink) 22%, transparent);
+}
