@@ -38,6 +38,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -45,6 +46,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imeNestedScroll
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -52,13 +54,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Stop
@@ -153,6 +156,18 @@ internal fun ChatPane(
   }
 }
 
+/** A new line comes up from below. */
+@Composable
+private fun Modifier.riseIn(fresh: Boolean): Modifier {
+  val left = remember { Animatable(if (fresh) 1f else 0f) }
+  LaunchedEffect(Unit) { left.animateTo(0f, spring(dampingRatio = 0.78f, stiffness = 320f)) }
+  return graphicsLayer {
+    translationY = left.value * 36.dp.toPx()
+    alpha = (1f - left.value).coerceIn(0f, 1f)
+  }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Messages(
   viewModel: MainViewModel,
@@ -172,10 +187,13 @@ private fun Messages(
       buildChatTimeline(messages.filter(::showsSomething), running, tools, streaming, outboxItemsForSession(outbox, sessionKey, mainKey))
     }
   val reader = rememberChatReaderScrollController(sessionKey = sessionKey, timeline = timeline, historyLoading = loading)
+  // Lines already there when the chat opened stay put; only new ones rise in.
+  val seen = remember(sessionKey) { HashSet<Any>() }
   // Opening a chat shows its newest line, not the last question with the answer under the composer.
   var landed by remember(sessionKey) { mutableStateOf(false) }
   LaunchedEffect(sessionKey, loading, timeline.items.isEmpty()) {
     if (!landed && !loading && timeline.items.isNotEmpty()) {
+      seen.addAll(timeline.items.map(::chatTimelineItemKey))
       landed = true
       reader.jumpToLatest()
     }
@@ -185,18 +203,24 @@ private fun Messages(
     LazyColumn(
       state = reader.listState,
       reverseLayout = true,
-      modifier = Modifier.fillMaxSize(),
+      // Swiping down on the conversation takes the keyboard with it.
+      modifier = Modifier.fillMaxSize().imeNestedScroll(),
       verticalArrangement = Arrangement.spacedBy(10.dp),
       contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = top, bottom = bottom + 12.dp),
     ) {
-      items(timeline.items, key = ::chatTimelineItemKey) { item ->
-        when (item) {
-          is ChatTimelineItem.Message -> MessageRow(item.message)
-          is ChatTimelineItem.StreamingAssistant -> PinkieText(item.text, streaming = true)
-          is ChatTimelineItem.PendingTools -> Working(toolLabel(item.toolCalls))
-          is ChatTimelineItem.OutboxCommand -> OutboxRow(item.item, onRetry = { viewModel.retryChatOutboxCommand(item.item.id) }, onDelete = { viewModel.deleteChatOutboxCommand(item.item.id) })
-          // The tool row already says what is going on.
-          ChatTimelineItem.Thinking -> if (tools.isEmpty() && streaming.isNullOrBlank()) Working("正在想")
+      itemsIndexed(timeline.items, key = { _, item -> chatTimelineItemKey(item) }) { index, item ->
+        // Pinkie's finished reply replaces the text that was streaming, so it does not rise twice.
+        val rises = !(item is ChatTimelineItem.Message && item.message.role != "user")
+        val fresh = remember { landed && index < 2 && seen.add(chatTimelineItemKey(item)) && rises }
+        Box(Modifier.animateItem().riseIn(fresh)) {
+          when (item) {
+            is ChatTimelineItem.Message -> MessageRow(item.message)
+            is ChatTimelineItem.StreamingAssistant -> PinkieText(item.text, streaming = true)
+            is ChatTimelineItem.PendingTools -> Working(toolLabel(item.toolCalls))
+            is ChatTimelineItem.OutboxCommand -> OutboxRow(item.item, onRetry = { viewModel.retryChatOutboxCommand(item.item.id) }, onDelete = { viewModel.deleteChatOutboxCommand(item.item.id) })
+            // The tool row already says what is going on.
+            ChatTimelineItem.Thinking -> if (tools.isEmpty() && streaming.isNullOrBlank()) Working("正在想")
+          }
         }
       }
     }
@@ -209,8 +233,8 @@ private fun Messages(
     }
     // A short conversation has nowhere to jump to.
     if (reader.showJumpToLatest && reader.listState.canScrollBackward) {
-      Surface(onClick = reader.jumpToLatest, shape = CircleShape, color = LocalGlass.current.sky[1], shadowElevation = 4.dp, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = bottom + 10.dp)) {
-        Text("回到最新", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp))
+      Surface(onClick = reader.jumpToLatest, shape = CircleShape, color = LocalGlass.current.sky[1], shadowElevation = 4.dp, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = bottom + 10.dp).size(40.dp)) {
+        Box(contentAlignment = Alignment.Center) { Icon(Icons.Filled.ArrowDownward, contentDescription = "回到最新", modifier = Modifier.size(20.dp)) }
       }
     }
   }

@@ -9,7 +9,6 @@ import ai.openclaw.app.pinkie.PinkieViewSize
 import ai.openclaw.app.pinkie.ScreenMapper
 import ai.openclaw.app.ui.OpenClawSystemBarAppearance
 import android.graphics.BitmapFactory
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.VectorConverter
@@ -240,11 +239,11 @@ internal fun LiveFullScreen(
         }
     }
   }
-  BackHandler(onBack = onClose)
+  val back = Modifier.swipeBack(onBack = onClose)
   OpenClawSystemBarAppearance(lightAppearance = false)
   val behind = rememberHazeState()
   CompositionLocalProvider(LocalGlass provides nightGlass, LocalContentColor provides nightGlass.ink) {
-    Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
+    Box(modifier = back.fillMaxSize().background(Color.Black)) {
       ScreenPicture(live = live, mine = mine, working = state.working != null, onInput = { inputs.trySend(it) }, modifier = Modifier.fillMaxSize().hazeSource(behind))
       Row(
         modifier =

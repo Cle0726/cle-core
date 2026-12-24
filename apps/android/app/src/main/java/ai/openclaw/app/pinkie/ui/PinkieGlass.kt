@@ -1,6 +1,6 @@
 package ai.openclaw.app.pinkie.ui
 
-import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.MutableTransitionState
@@ -14,6 +14,9 @@ import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -57,7 +60,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
@@ -67,6 +73,7 @@ import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeStyle
 import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.hazeEffect
+import kotlinx.coroutines.CancellationException
 
 /** The look shared with the desktop app: soft colour behind, frosted panels, big round corners. */
 @Immutable
@@ -328,7 +335,10 @@ internal fun GlassField(
   )
 }
 
-/** Panel that rises from the bottom; what is behind stays visible through it. */
+/**
+ * Panel that rises from the bottom; what is behind stays visible through it. It follows the finger
+ * down, springs back when let go early, and closes when pulled or flicked far enough.
+ */
 @Composable
 internal fun GlassSheet(
   behind: HazeState,
@@ -336,16 +346,26 @@ internal fun GlassSheet(
   title: String,
   content: @Composable ColumnScope.() -> Unit,
 ) {
-  BackHandler(onBack = onClose)
   val shown = remember { MutableTransitionState(false) }
   LaunchedEffect(Unit) { shown.targetState = true }
+  val pull = rememberSheetPull(onClose)
+  PredictiveBackHandler { progress ->
+    try {
+      progress.collect { pull.peek(it.progress) }
+      pull.dismiss()
+    } catch (err: CancellationException) {
+      pull.settle(0f)
+      throw err
+    }
+  }
   Box(modifier = Modifier.fillMaxSize()) {
     AnimatedVisibility(visibleState = shown, enter = fadeIn(), exit = fadeOut()) {
       Box(
         Modifier
           .fillMaxSize()
+          .graphicsLayer { alpha = 1f - pull.fraction }
           .background(Color.Black.copy(alpha = 0.18f))
-          .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClickLabel = "关闭", onClick = onClose),
+          .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClickLabel = "关闭", onClick = pull::dismiss),
       )
     }
     AnimatedVisibility(visibleState = shown, enter = slideInVertically { it }, exit = slideOutVertically { it }, modifier = Modifier.align(Alignment.BottomCenter)) {
@@ -353,13 +373,19 @@ internal fun GlassSheet(
         modifier =
           Modifier
             .fillMaxWidth()
+            .graphicsLayer { translationY = pull.offset }
             .navigationBarsPadding()
             .imePadding()
             .padding(10.dp)
+            .onSizeChanged { pull.height = it.height.toFloat() }
+            .nestedScroll(pull)
+            .draggable(rememberDraggableState { pull.drag(it) }, Orientation.Vertical, onDragStopped = { pull.settle(it) })
             .glass(behind, Radii.sheet)
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
             .padding(18.dp),
       ) {
+        Box(Modifier.align(Alignment.CenterHorizontally).size(width = 36.dp, height = 4.dp).background(LocalGlass.current.inkSoft.copy(alpha = 0.35f), CircleShape))
+        Spacer(Modifier.size(10.dp))
         Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, color = LocalGlass.current.ink)
         Spacer(Modifier.size(12.dp))
         content()

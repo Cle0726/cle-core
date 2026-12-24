@@ -4,7 +4,6 @@ import ai.openclaw.app.MainViewModel
 import ai.openclaw.app.NodeApp
 import ai.openclaw.app.gateway.GatewayRegistryEntryKind
 import ai.openclaw.app.pinkie.PinkieException
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -56,8 +55,9 @@ fun PinkieApp(viewModel: MainViewModel) {
           return@Backdrop
         }
         if (showComputers || !hasComputer) {
-          BackHandler(enabled = hasComputer) { showComputers = false }
-          ComputersScreen(app = app, viewModel = viewModel, onBack = { showComputers = false }.takeIf { hasComputer }, onConnected = { showComputers = false })
+          Box(Modifier.fillMaxSize().swipeBack(enabled = hasComputer) { showComputers = false }) {
+            ComputersScreen(app = app, viewModel = viewModel, onBack = { showComputers = false }.takeIf { hasComputer }, onConnected = { showComputers = false })
+          }
         } else {
           HomeScreen(app = app, viewModel = viewModel, onComputers = { showComputers = true })
         }
