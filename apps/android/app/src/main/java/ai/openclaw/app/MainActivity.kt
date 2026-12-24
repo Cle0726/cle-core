@@ -56,6 +56,7 @@ class MainActivity : ComponentActivity() {
     pendingIntent = intent
     if (savedInstanceState == null) {
       (application as NodeApp).pinkieShare.accept(intent)
+      (application as NodeApp).timetable.accept(intent)
     }
     WindowCompat.setDecorFitsSystemWindows(window, false)
     permissionRequester = PermissionRequester(this)
@@ -119,6 +120,7 @@ class MainActivity : ComponentActivity() {
     setIntent(intent)
     pendingIntent = intent
     (application as NodeApp).pinkieShare.accept(intent)
+    (application as NodeApp).timetable.accept(intent)
     initializedViewModel?.let { handleAssistantIntent(viewModel = it, intent = intent) }
   }
 

@@ -7,10 +7,13 @@ import ai.openclaw.app.pinkie.PinkieCards
 import ai.openclaw.app.pinkie.PinkieLink
 import ai.openclaw.app.pinkie.PinkieLiveScreen
 import ai.openclaw.app.pinkie.PinkieShareInbox
+import ai.openclaw.app.pinkie.timetable.ClassReminders
+import ai.openclaw.app.pinkie.timetable.TimetableStore
 import android.app.Application
 import android.os.StrictMode
 import androidx.room.withTransaction
 import kotlinx.coroutines.runBlocking
+import java.io.File
 
 /**
  * Android Application singleton that owns process-wide secure prefs and lazy NodeRuntime startup.
@@ -29,6 +32,11 @@ class NodeApp : Application() {
 
   /** Text or pictures shared into Pinkie from other apps. */
   val pinkieShare: PinkieShareInbox = PinkieShareInbox()
+
+  /** The user's classes, kept on this phone. */
+  val timetable: TimetableStore by lazy { TimetableStore(File(filesDir, "timetable.json"), onChange = { classReminders.schedule() }) }
+
+  val classReminders: ClassReminders by lazy { ClassReminders(this) { timetable.state.value } }
 
   private val runtimeLock = Any()
   private var runtimeInstance: NodeRuntime? = null
