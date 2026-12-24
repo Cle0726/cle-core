@@ -238,6 +238,16 @@ export function installMaterialPreview(
   );
 
   doc.addEventListener(
+    "pointerdown",
+    (event) => {
+      if (event.target instanceof Node) {
+        panel.dismissActionMenuOutside(event.target);
+      }
+    },
+    { capture: true, signal },
+  );
+
+  doc.addEventListener(
     "click",
     (event) => {
       if (

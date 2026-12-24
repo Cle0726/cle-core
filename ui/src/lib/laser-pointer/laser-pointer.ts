@@ -1,3 +1,4 @@
+import { anchorPageDialog } from "../icons-page-tools.ts";
 /**
  * K6 laser-pointer: native port of super-pinkie
  * `ui/injections/laolao-laser-pointer.js` per the 12-07 19:29 ruling.
@@ -10,8 +11,8 @@
  * Ported section by section, not redesigned: same element ids and class names
  * (the night skin, classic-shell and the 进阶调节 checks target them), same
  * numbers, same strokes, same texts. Every window / document listener of the
- * overlay is bound in `on()` and released in `off()`; the settings panel's
- * outside-click listener lives only while the panel is open. The launchers are
+ * overlay is bound in `on()` and released in `off()`; the anchored settings
+ * panel owns its positioning and dismissal listeners only while open. The launchers are
  * re-mounted by the caller's poll (the injection's 1.5s domWatch poll), no
  * observers. Styles live in `styles/laser-pointer.css`.
  */
@@ -68,7 +69,7 @@ export const LASER_RAIL_ENTRY_ID = "pinkie-laser-rail-entry";
 /** Both launchers: a pointerdown inside either never dismisses the settings panel. */
 const LAUNCHERS = `#${LASER_ENTRY_ID}, #${LASER_RAIL_ENTRY_ID}`;
 /** Settings panel geometry: CSS width / max-height, viewport margin, anchor gap. */
-export const SETTINGS_WIDTH = 276;
+export const SETTINGS_WIDTH = 304;
 export const SETTINGS_MAX_HEIGHT = 600;
 export const SETTINGS_EDGE = 8;
 export const SETTINGS_GAP = 10;
@@ -629,37 +630,22 @@ export function createLaserPointer(host: LaserPointerHost): LaserPointer {
 
   // ---- settings popover (right-click a launcher) ------------------------------
   let settingsPanel: HTMLElement | null = null;
-  let dismissTimer: ReturnType<typeof setTimeout> | undefined;
-  // Outside pointerdown closes the panel; the footer launcher itself does not
-  // (its right-click toggles the panel).
-  const onDismiss = (event: Event) => {
-    // A real right-click lands on the launcher's <svg> / <path> first, and
-    // the rail entry toggles the panel too: neither may close it here, or the
-    // contextmenu that follows reopens it at once.
-    const target = event.target as Element | null;
-    if (
-      settingsPanel &&
-      target &&
-      (settingsPanel.contains(target) ||
-        (typeof target.closest === "function" && Boolean(target.closest(LAUNCHERS))))
-    ) {
-      return;
-    }
-    closeSettings();
-  };
+  let settingsListeners: AbortController | null = null;
   function closeSettings() {
-    clearTimeout(dismissTimer);
-    win.removeEventListener("pointerdown", onDismiss);
+    settingsListeners?.abort();
+    settingsListeners = null;
     settingsPanel?.remove();
     settingsPanel = null;
   }
-  const sliderRow = (spec: LaserSlider) => {
+  const sliderRow = (spec: LaserSlider, index: number) => {
     const row = doc.createElement("div");
     row.className = "laser-row";
     const name = doc.createElement("label");
     name.textContent = spec.label;
     const input = doc.createElement("input");
     input.type = "range";
+    input.id = `pinkie-laser-range-${index}`;
+    name.htmlFor = input.id;
     input.min = String(spec.min);
     input.max = String(spec.max);
     input.step = String(spec.step);
@@ -708,28 +694,6 @@ export function createLaserPointer(host: LaserPointerHost): LaserPointer {
     row.append(label, swatches);
     return row;
   };
-  // Opens above the anchor when it fits (the footer launcher), below it
-  // otherwise (the rail entry near the top), and always stays on screen: top
-  // is clamped to [8, innerHeight - height - 8]. A zero-size anchor (hidden,
-  // display:none) falls back to the bottom-left corner.
-  function placeSettings(panel: HTMLElement, rect?: DOMRect) {
-    const edge = SETTINGS_EDGE;
-    const height = Math.min(panel.offsetHeight || SETTINGS_MAX_HEIGHT, win.innerHeight - 2 * edge);
-    const width = panel.offsetWidth || SETTINGS_WIDTH;
-    const shown = Boolean(rect && (rect.width || rect.height || rect.top || rect.left));
-    let left = edge;
-    let top = win.innerHeight - height - edge;
-    if (rect && shown) {
-      left = rect.left - 12;
-      const above = rect.top - SETTINGS_GAP - height;
-      top = above >= edge ? above : (rect.bottom || rect.top) + SETTINGS_GAP;
-    }
-    const maxTop = Math.max(edge, win.innerHeight - height - edge);
-    const maxLeft = Math.max(edge, win.innerWidth - width - edge);
-    panel.style.left = `${Math.round(Math.min(maxLeft, Math.max(edge, left)))}px`;
-    panel.style.top = `${Math.round(Math.min(maxTop, Math.max(edge, top)))}px`;
-    panel.style.removeProperty("bottom");
-  }
   function openSettings(anchor?: Element | null) {
     if (isMetre()) {
       closeSettings();
@@ -739,6 +703,8 @@ export function createLaserPointer(host: LaserPointerHost): LaserPointer {
       closeSettings();
       return;
     }
+    const at =
+      anchor ?? doc.getElementById(LASER_ENTRY_ID) ?? doc.getElementById(LASER_RAIL_ENTRY_ID);
     const panel = doc.createElement("div");
     panel.id = LASER_SETTINGS_ID;
     panel.setAttribute("role", "dialog");
@@ -750,33 +716,40 @@ export function createLaserPointer(host: LaserPointerHost): LaserPointer {
     closer.type = "button";
     closer.textContent = "✕";
     closer.setAttribute("aria-label", "关闭设置");
-    closer.addEventListener("click", () => closeSettings());
+    closer.addEventListener("click", () => {
+      closeSettings();
+      if (at?.isConnected) {
+        (at as HTMLElement).focus?.({ preventScroll: true });
+      }
+    });
     head.append(closer);
-    panel.append(head);
+    const fields = doc.createElement("div");
+    fields.className = "laser-fields";
+    panel.append(head, fields);
 
     for (const section of LASER_SETTING_SECTIONS) {
       const title = doc.createElement("h5");
       title.textContent = section.title;
-      panel.append(title);
+      fields.append(title);
       for (const spec of section.sliders) {
-        panel.append(sliderRow(spec));
+        fields.append(sliderRow(spec, fields.childElementCount));
       }
     }
-    panel.append(colorRow());
+    fields.append(colorRow());
 
     const foot = doc.createElement("div");
     foot.className = "laser-foot";
     foot.textContent = LASER_SETTINGS_FOOT;
-    panel.append(foot);
+    fields.append(foot);
 
     doc.body.append(panel);
-    const at =
-      anchor ?? doc.getElementById(LASER_ENTRY_ID) ?? doc.getElementById(LASER_RAIL_ENTRY_ID);
-    placeSettings(panel, at?.getBoundingClientRect());
     settingsPanel = panel;
-
-    // Next task, so the right-click that opened the panel does not close it.
-    dismissTimer = setTimeout(() => win.addEventListener("pointerdown", onDismiss), 0);
+    // Both launchers can toggle the same panel. Exclude their subtrees so a
+    // real right-click on an SVG path does not dismiss it before contextmenu.
+    settingsListeners = anchorPageDialog(panel, at, closer, closeSettings, {
+      additionalAnchors: Array.from(doc.querySelectorAll(LAUNCHERS)),
+    });
+    closer.focus({ preventScroll: true });
   }
 
   // ---- stroke management ----------------------------------------------------
@@ -872,6 +845,11 @@ export function createLaserPointer(host: LaserPointerHost): LaserPointer {
   };
   const onKey = (event: KeyboardEvent) => {
     if (event.key === "Escape") {
+      // The settings dialog owns Escape in capture phase. IME Escape must not
+      // fall through to the active overlay when the dialog leaves it untouched.
+      if (settingsPanel && event.isComposing) {
+        return;
+      }
       // Settings panel gets the first Escape; the toolbox itself gets the next.
       if (settingsPanel) {
         closeSettings();
