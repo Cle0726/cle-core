@@ -70,6 +70,9 @@ final class PinkieModel {
         if let old { await self.api.signOut(old) }
     }
 
+    /// One question to the model that comes with the account, without the computer.
+    func ask(_ system: String, _ user: String) async throws -> String { try await self.signedIn { try await self.api.ask($0, system: system, user: user) } }
+
     func points() async -> Int? { try? await self.signedIn { try await self.api.points($0) } }
 
     func refreshComputers() async throws { self.computers = try await self.signedIn { try await self.api.computers($0) } }

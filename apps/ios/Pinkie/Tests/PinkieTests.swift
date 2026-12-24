@@ -72,6 +72,14 @@ struct AccountTests {
         #expect(gone?.signedOut == true)
     }
 
+    @Test func asksTheModelWithThisPhonesKey() async throws {
+        let pieces = ["你", "好"].map { "data: {\"choices\":[{\"delta\":{\"content\":\"\($0)\"}}]}\n\n" }.joined()
+        let api = FakeWeb.api(["POST /v1/chat/completions": (200, pieces + "data: [DONE]\n\n")])
+        #expect(try await api.ask(self.session, system: "s", user: "u") == "你好")
+        #expect(FakeWeb.calls[0].headers["Authorization"] == "Bearer key")
+        await #expect(throws: PinkieProblem.self) { try await FakeWeb.api([:]).ask(self.session, system: "s", user: "u") }
+    }
+
     @Test func pointsAndAddresses() async throws {
         let api = FakeWeb.api(["GET /api/usage/token/": (200, #"{"data":{"user_quota":{"total_available":5000000}}}"#)])
         #expect(try await api.points(self.session) == 1000)

@@ -1,3 +1,4 @@
+import Network
 import XCTest
 
 /// The timetable on its own: sign in to a stand-in school site (apps/shared/PinkieTimetable/fake_school.py on
@@ -44,12 +45,15 @@ final class TimetableFlowTests: XCTestCase {
         address.typeText("http://127.0.0.1:8765/jwglxt/xtgl/index_initMenu.html\n")
     }
 
-    /// The school the user was at is first on the list and knows its address.
-    private func openSchoolAgain() {
-        self.app.buttons["更多"].tap()
-        XCTAssertTrue(self.app.buttons["从学校导入"].waitForExistence(timeout: 20))
-        self.app.buttons["从学校导入"].tap()
-        self.see("正方教务").tap()
+    /// Tells the stand-in school to do something, past the app.
+    private func school(_ path: String) {
+        let sent = self.expectation(description: path)
+        let line = NWConnection(host: "127.0.0.1", port: 8765, using: .tcp)
+        line.start(queue: .global())
+        line.send(content: Data("GET \(path) HTTP/1.0\r\n\r\n".utf8), completion: .contentProcessed { _ in })
+        line.receive(minimumIncompleteLength: 12, maximumLength: 4096) { _, _, _, _ in sent.fulfill() }
+        self.wait(for: [sent], timeout: 20)
+        line.cancel()
     }
 
     private func fill(_ label: String, _ text: String) {
@@ -73,8 +77,7 @@ final class TimetableFlowTests: XCTestCase {
         self.fill("学号", "20230001")
         self.fill("密码", "pinkie-test")
         self.see("登 录").tap()
-        _ = self.see("学生课表查询")
-        self.app.buttons["导入课表"].tap()
+        // Nothing to press: signed in is enough.
         self.see("2026-2027").tap()
         let term = self.see("第一学期")
         self.shot("t3-question")
@@ -88,21 +91,18 @@ final class TimetableFlowTests: XCTestCase {
         self.allowReminders()
         self.shot("t5-week")
 
-        // The school's sign-in has no expiry, yet outlives the app.
-        self.open()
-        self.openSchoolAgain()
-        _ = self.see("学生课表查询")
-
-        // The school forgets the user: nobody types, and they are in again.
-        self.app.buttons["清空网址"].tap()
-        let address = self.app.textFields["教务网址"]
-        address.tap()
-        address.typeText("http://127.0.0.1:8765/forget\n")
-        _ = self.see("登录已过期")
-        self.open()
-        self.openSchoolAgain()
-        _ = self.see("学生课表查询")
-        self.shot("t8-signed-in-again")
+        // The school moves a class and forgets the user: nobody types, and the change is announced.
+        self.school("/move")
+        self.school("/forget")
+        self.open("--look-now")
+        let moved = self.system.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", "实验楼105", "实验楼105")).firstMatch
+        let told = moved.waitForExistence(timeout: 90)
+        self.shot(told ? "t8-moved" : "failed")
+        XCTAssertTrue(told, "调课没有提醒")
+        _ = self.see("更新")
+        self.app.buttons["下一周"].tap()
+        _ = self.see("实验楼105")
+        self.shot("t9-week-moved")
 
         self.open("--class-soon")
         self.see("数据结构").tap()

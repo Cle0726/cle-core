@@ -8,6 +8,8 @@ struct SchoolAdapter: Codable, Hashable, Sendable {
     var url: String
     var note: String
     var by: String
+    /// Pinkie's own scripts ask the system itself; the others read the page that is open.
+    var readsAnywhere: Bool { self.script.hasPrefix("PINKIE-") }
 }
 
 struct School: Codable, Hashable, Identifiable, Sendable {
@@ -70,11 +72,19 @@ struct ImportQuestion: Identifiable, Equatable {
 @MainActor
 @Observable
 final class TimetableImport {
+    /// How much of what the script asks reaches the user.
+    enum Asking { case everything, onlyNew, nothing }
+
     private(set) var running = false
     private(set) var question: ImportQuestion?
     private(set) var message: String?
     /// Set once classes were saved and the script is finished: whether the start of the semester or the hours are still missing.
     private(set) var needsSetup: Bool?
+    /// What the user chose, by question.
+    @ObservationIgnored private(set) var answers: [String: String]
+    /// What the school told its students, newest first.
+    @ObservationIgnored private(set) var notices: [String] = []
+    @ObservationIgnored private var asking = Asking.everything
     @ObservationIgnored var answer: (String) -> Void = { _ in }
     @ObservationIgnored private let school: String
     @ObservationIgnored private let store: TimetableStore
@@ -84,12 +94,15 @@ final class TimetableImport {
 
     private struct Unreadable: Error {}
 
-    init(school: String, store: TimetableStore) {
+    init(school: String, store: TimetableStore, answers: [String: String] = [:]) {
         self.school = school
         self.store = store
+        self.answers = answers
     }
 
-    func begin() {
+    func begin(_ asking: Asking = .everything) {
+        self.asking = asking
+        self.notices = []
         self.running = true
         self.question = nil
         self.message = nil
@@ -108,13 +121,25 @@ final class TimetableImport {
         case ("toast", _): self.message = said
         case ("done", _): self.finish()
         case let ("alert", id?):
+            guard self.asking == .everything else {
+                // Nearly always "sign in first, then go on"; when it is a complaint, the user can read it.
+                self.message = said
+                return self.resolve(id, true, "true")
+            }
             let confirm = Self.text(data["confirm"])
             self.question = ImportQuestion(id: id, title: title, text: said, kind: .say(confirm: confirm.isEmpty ? "确定" : confirm))
         case let ("prompt", id?):
-            self.question = ImportQuestion(id: id, title: title, text: said, kind: .type(value: Self.text(data["value"]), problem: Self.text(data["problem"])))
+            let problem = Self.text(data["problem"])
+            if self.asking != .everything, problem.isEmpty, let known = self.answers[title] { return self.resolve(id, true, Self.quoted(known)) }
+            if self.asking == .nothing { return self.resolve(id, true, "null") }
+            self.question = ImportQuestion(id: id, title: title, text: said, kind: .type(value: Self.text(data["value"]), problem: problem))
         case let ("select", id?):
             guard let items = Self.parse(Self.text(data["items"])) as? [Any] else { return self.resolve(id, false, "\"items\"") }
-            self.question = ImportQuestion(id: id, title: title, text: "", kind: .pick(items: items.map(Self.text), selected: Self.int(data["selected"]) ?? -1))
+            let names = items.map(Self.text)
+            if self.asking != .everything, let known = self.answers[title], let index = names.firstIndex(of: known) { return self.resolve(id, true, "\(index)") }
+            if self.asking == .nothing { return self.resolve(id, true, "null") }
+            self.question = ImportQuestion(id: id, title: title, text: "", kind: .pick(items: names, selected: Self.int(data["selected"]) ?? -1))
+        case ("notices", _): self.notices = (Self.parse(Self.text(data["json"])) as? [[String: Any]] ?? []).map { Self.text($0["text"]) }.filter { !$0.isEmpty }
         case let ("courses", id?): self.save(id) { try self.keepCourses(Self.text(data["json"])) }
         case let ("slots", id?): self.save(id) { try self.keepSlots(Self.text(data["json"])) }
         case let ("config", id?): self.save(id) { try self.keepConfig(Self.text(data["json"])) }
@@ -124,8 +149,15 @@ final class TimetableImport {
     }
 
     func confirm(_ question: ImportQuestion) { self.reply(question, "true") }
-    func type(_ text: String, for question: ImportQuestion) { self.reply(question, Self.quoted(text)) }
-    func pick(_ index: Int, for question: ImportQuestion) { self.reply(question, "\(index)") }
+    func type(_ text: String, for question: ImportQuestion) {
+        self.answers[question.title] = text
+        self.reply(question, Self.quoted(text))
+    }
+
+    func pick(_ index: Int, for question: ImportQuestion) {
+        if case let .pick(items, _) = question.kind, items.indices.contains(index) { self.answers[question.title] = items[index] }
+        self.reply(question, "\(index)")
+    }
 
     /// What each question means when it is waved away.
     func dismiss(_ question: ImportQuestion) {
