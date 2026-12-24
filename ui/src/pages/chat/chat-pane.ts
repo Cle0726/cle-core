@@ -18,6 +18,8 @@ import { icons } from "../../components/icons.ts";
 import "../../components/tooltip.ts";
 import { t } from "../../i18n/index.ts";
 import { resolveChatModelSelectState } from "../../lib/chat/model-select-state.ts";
+import type { StartupHomeGlobal } from "../../lib/companion/startup-home-boot.ts";
+import { isStartupSendButton } from "../../lib/companion/startup-home-data.ts";
 import { attachContextCompactPane } from "../../lib/composer-extensions/context-compact-bridge.ts";
 import type { LiveVoiceController } from "../../lib/composer-extensions/live-voice.ts";
 import { isGatewayMethodAdvertised } from "../../lib/gateway-methods.ts";
@@ -161,6 +163,7 @@ import { scheduleChatScroll } from "./scroll.ts";
 import "./components/side-by-side-panel.ts";
 import { clearChatMessagesFromCache } from "./session-message-cache.ts";
 import {
+  interceptSideBySideComposerSend,
   resolveNativeSideBySideSnapshot,
   startSideBySideController,
   type SideBySideController,
@@ -1974,20 +1977,46 @@ class ChatPane extends LitElement {
       },
       onSend: () => {
         const controller = this.sideBySideController;
-        const text = state.chatMessage;
-        const attachmentCount = state.chatAttachments?.length ?? 0;
-        const decision = controller?.decideSend({ key: state.sessionKey, text, attachmentCount });
-        if (decision?.action === "toast") {
-          window.dispatchEvent(
-            new CustomEvent("laolao:toast", { detail: { message: decision.message } }),
-          );
-          return;
-        }
-        if (decision?.action === "start") {
-          const trimmedText = text.trim();
-          state.handleChatDraftChange("");
-          state.chatAttachments = [];
-          void controller?.startComparison({ key: state.sessionKey, text: trimmedText });
+        const key = state.sessionKey;
+        const generation = this.attachmentSessionGeneration;
+        const input = this.querySelector<HTMLTextAreaElement>(
+          ".agent-chat__composer-combobox textarea",
+        );
+        const home = (window as unknown as { __laolaoStartupHome?: StartupHomeGlobal })[
+          "__laolaoStartupHome"
+        ];
+        if (
+          controller &&
+          interceptSideBySideComposerSend({
+            controller,
+            key,
+            text: state.chatMessage,
+            getDraft: () => state.chatMessage,
+            getAttachmentCount: () => state.chatAttachments?.length ?? 0,
+            input,
+            button:
+              Array.from(this.querySelectorAll<HTMLButtonElement>(".chat-send-btn")).find(
+                isStartupSendButton,
+              ) ?? null,
+            isCurrent: () =>
+              this.state === state &&
+              this.sideBySideController === controller &&
+              this.active &&
+              state.sessionKey === key &&
+              this.attachmentSessionGeneration === generation &&
+              (!input || this.contains(input)),
+            clearDraft: () => {
+              state.handleChatDraftChange("");
+              if (input) {
+                input.value = "";
+              }
+              state.requestUpdate?.();
+            },
+            notify: (message) =>
+              window.dispatchEvent(new CustomEvent("laolao:toast", { detail: { message } })),
+            delegateNativeSend: home?.delegateNativeSend?.bind(home),
+          })
+        ) {
           return;
         }
         // K6 queue-steer: busy + "立即追加" interrupts the run and sends next.

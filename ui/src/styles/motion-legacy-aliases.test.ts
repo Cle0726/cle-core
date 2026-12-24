@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const read = (name: string) => readFileSync(resolve(here, name), "utf8");
-const aliasPath = "boot/892-motion-system-legacy-aliases.css";
+const aliasPath = "boot/891-motion-system-legacy-aliases.css";
 const motionPath = "boot/892-motion-system.css";
 const aliasCss = read(aliasPath);
 
