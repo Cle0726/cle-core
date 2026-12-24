@@ -16,16 +16,30 @@ struct HomeView: View {
     @State private var hiddenSince: Int64 = 0
 
     private var connected: Bool { self.model.connection == .on }
+    /// The home with the computer on it, rather than a conversation.
+    private var blank: Bool { self.model.chat.map(isBlank) ?? false }
 
     var body: some View {
         ZStack(alignment: .topTrailing) {
             if let chat = self.model.chat {
-                ChatPane(chat: chat, cards: self.model.cards) { self.card = $0 }
+                ChatPane(chat: chat, cards: self.model.cards, onOpen: { self.card = $0 }) {
+                    DeskView(
+                        live: self.model.live,
+                        connected: self.connected,
+                        watching: !self.full && self.sheet == nil && self.card == nil,
+                        onOpen: { self.full = true },
+                        onTakeOver: {
+                            self.full = true
+                            Task { try? await self.model.live.takeOver() }
+                        },
+                        onPick: { chat.input = $0 }
+                    )
+                }
             } else {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             let since = self.model.live.state.since
-            if self.connected, self.model.live.state.available, since > 0, since != self.hiddenSince, !self.full {
+            if self.connected, self.model.live.state.available, since > 0, since != self.hiddenSince, !self.full, !self.blank {
                 MiniWindow(live: self.model.live, onOpen: { self.full = true }, onClose: { self.hiddenSince = since })
                     .padding(.top, 8)
                     .padding(.trailing, 14)
@@ -62,33 +76,43 @@ struct HomeView: View {
         HStack {
             RoundButton(icon: "line.3.horizontal", label: "菜单") { self.sheet = .menu }
             Spacer(minLength: 8)
-            Button { self.sheet = .chats } label: {
-                HStack(spacing: 9) {
-                    Avatar(size: 36)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(sessionTitle(self.model.chat?.sessionKey ?? self.model.mainKey, mainKey: self.model.mainKey, sessions: self.model.chat?.sessions ?? [])).font(.subheadline.weight(.semibold)).lineLimit(1)
-                        HStack(spacing: 5) {
-                            Circle().fill(self.connected ? Glass.good : Glass.inkSoft.opacity(0.5)).frame(width: 7, height: 7)
-                            Text(self.status).font(.caption2).foregroundStyle(Glass.inkSoft)
-                        }
-                    }
-                }
-                .padding(.leading, 6)
-                .padding(.trailing, 16)
-                .padding(.vertical, 5)
-                .contentShape(.capsule)
+            if self.blank {
+                WordmarkTitle().frame(width: 120, height: 40)
+                Spacer(minLength: 8)
+                RoundButton(icon: "ellipsis", label: "对话列表") { self.sheet = .chats }
+            } else {
+                self.conversationBar
             }
-            .buttonStyle(.plain)
-            .glass(.capsule)
-            .frame(maxWidth: 230)
-            .accessibilityElement(children: .combine)
-            .accessibilityHint("对话列表")
-            Spacer(minLength: 8)
-            RoundButton(icon: "desktopcomputer", label: "看电脑") { self.full = true }.disabled(!self.connected).opacity(self.connected ? 1 : 0.5)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 6)
         .topFade()
+    }
+
+    @ViewBuilder private var conversationBar: some View {
+        Button { self.sheet = .chats } label: {
+            HStack(spacing: 9) {
+                Avatar(size: 36)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(sessionTitle(self.model.chat?.sessionKey ?? self.model.mainKey, mainKey: self.model.mainKey, sessions: self.model.chat?.sessions ?? [])).font(.subheadline.weight(.semibold)).lineLimit(1)
+                    HStack(spacing: 5) {
+                        Circle().fill(self.connected ? Glass.good : Glass.inkSoft.opacity(0.5)).frame(width: 7, height: 7)
+                        Text(self.status).font(.caption2).foregroundStyle(Glass.inkSoft)
+                    }
+                }
+            }
+            .padding(.leading, 6)
+            .padding(.trailing, 16)
+            .padding(.vertical, 5)
+            .contentShape(.capsule)
+        }
+        .buttonStyle(.plain)
+        .glass(.capsule)
+        .frame(maxWidth: 230)
+        .accessibilityElement(children: .combine)
+        .accessibilityHint("对话列表")
+        Spacer(minLength: 8)
+        RoundButton(icon: "desktopcomputer", label: "看电脑") { self.full = true }.disabled(!self.connected).opacity(self.connected ? 1 : 0.5)
     }
 
     private var status: String {
