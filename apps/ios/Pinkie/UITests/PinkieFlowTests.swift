@@ -38,6 +38,11 @@ final class PinkieFlowTests: XCTestCase {
     private func say(_ text: String) {
         let box = self.app.textViews.firstMatch.exists ? self.app.textViews.firstMatch : self.app.textFields["让 Pinkie 做点什么"]
         box.tap()
+        // The offer to save the password can also come before the typing, and keeps the keyboard away.
+        if !self.app.keyboards.firstMatch.waitForExistence(timeout: 5) {
+            self.dismissSavePassword(3)
+            box.tap()
+        }
         box.typeText(text)
         // iOS can offer to save the password this late, on top of the send button.
         self.dismissSavePassword(2)
@@ -170,6 +175,7 @@ final class PinkieFlowTests: XCTestCase {
         // Not the chat still loading.
         _ = self.app.activityIndicators.firstMatch.waitForNonExistence(timeout: 90)
         self.app.tap()
+        self.dismissSavePassword(3)
         self.shot("1-home")
 
         self.say("submit my work")
