@@ -412,11 +412,11 @@ private fun MenuSheet(
 
 /** [on] is null until the computer says; then no switch rather than a wrong one, in a row of the same height. */
 @Composable
-private fun SwitchRow(
+internal fun SwitchRow(
   title: String,
   on: Boolean?,
   enabled: Boolean,
-  saving: Boolean,
+  saving: Boolean = false,
   onChange: (Boolean) -> Unit,
 ) {
   val haptics = LocalHapticFeedback.current

@@ -3,8 +3,6 @@ package ai.openclaw.app.pinkie.ui
 import ai.openclaw.app.BuildConfig
 import ai.openclaw.app.NodeApp
 import android.os.Build
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -41,6 +39,8 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 
 /** The name, written by Pinkie's own pointer, over a small card with the two fields. */
 @Composable
@@ -49,44 +49,46 @@ internal fun SignInScreen(app: NodeApp) {
   var password by remember { mutableStateOf("") }
   val action = rememberAction()
   val submit = { action.run { app.pinkie.signIn(name, password, Build.MODEL, BuildConfig.VERSION_NAME) } }
-  val colors = LocalGlass.current
+  val behind = rememberHazeState()
   val card = RoundedCornerShape(34.dp)
-  Column(
-    modifier =
-      Modifier
-        .fillMaxSize()
-        .safeDrawingPadding()
-        .imePadding()
-        .padding(start = 20.dp, end = 20.dp, bottom = 16.dp),
-  ) {
-    // Takes what the card and the keyboard leave, and shrinks with it.
-    Wordmark(night = isSystemInDarkTheme(), modifier = Modifier.weight(1f).fillMaxWidth())
+  Box(modifier = Modifier.fillMaxSize()) {
+    Backdrop(modifier = Modifier.hazeSource(behind))
     Column(
       modifier =
         Modifier
-          .fillMaxWidth()
-          .background(colors.cell, card)
-          .border(1.dp, colors.hairline, card)
-          .padding(start = 22.dp, end = 22.dp, top = 8.dp, bottom = 20.dp),
+          .fillMaxSize()
+          .safeDrawingPadding()
+          .imePadding()
+          .padding(start = 20.dp, end = 20.dp, bottom = 16.dp),
     ) {
-      FieldRow(
-        label = "账号",
-        value = name,
-        onValueChange = { name = it },
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-      )
-      GroupLine()
-      FieldRow(
-        label = "密码",
-        value = password,
-        onValueChange = { password = it },
-        visualTransformation = PasswordVisualTransformation(),
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
-        keyboardActions = KeyboardActions(onDone = { submit() }),
-      )
-      // The line for a problem is always there, so the fields do not jump when one appears.
-      Box(modifier = Modifier.fillMaxWidth().height(40.dp), contentAlignment = Alignment.Center) { Problem(action.problem) }
-      MainPill(text = if (action.busy) "登录中…" else "登录", enabled = !action.busy, modifier = Modifier.fillMaxWidth().height(58.dp), onClick = submit)
+      // Takes what the card and the keyboard leave, and shrinks with it.
+      Wordmark(night = isSystemInDarkTheme(), modifier = Modifier.weight(1f).fillMaxWidth())
+      Column(
+        modifier =
+          Modifier
+            .fillMaxWidth()
+            .glass(behind, card, elevation = 16.dp)
+            .padding(start = 22.dp, end = 22.dp, top = 8.dp, bottom = 20.dp),
+      ) {
+        FieldRow(
+          label = "账号",
+          value = name,
+          onValueChange = { name = it },
+          keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+        )
+        GroupLine()
+        FieldRow(
+          label = "密码",
+          value = password,
+          onValueChange = { password = it },
+          visualTransformation = PasswordVisualTransformation(),
+          keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+          keyboardActions = KeyboardActions(onDone = { submit() }),
+        )
+        // The line for a problem is always there, so the fields do not jump when one appears.
+        Box(modifier = Modifier.fillMaxWidth().height(40.dp), contentAlignment = Alignment.Center) { Problem(action.problem) }
+        MainPill(text = if (action.busy) "登录中…" else "登录", enabled = !action.busy, modifier = Modifier.fillMaxWidth().height(58.dp), onClick = submit)
+      }
     }
   }
 }
