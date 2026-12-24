@@ -21,8 +21,20 @@ import ai.openclaw.app.ui.chat.resolveInitialChatLoadSessionKey
 import ai.openclaw.app.ui.chat.toOutgoingAttachment
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -73,7 +85,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -82,10 +96,11 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
+import java.io.IOException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.IOException
 
 /** The conversation fills the page; bar and composer float over it. */
 @Composable
@@ -338,6 +353,15 @@ private fun Composer(
   val app = LocalContext.current.applicationContext as NodeApp
   val resolver = app.contentResolver
   val shared by app.pinkieShare.pending.collectAsState()
+  // A draft that arrived from outside (a suggestion, another app) lights the field for a moment.
+  var lit by remember { mutableStateOf(false) }
+  LaunchedEffect(lit) {
+    if (lit) {
+      delay(700)
+      lit = false
+    }
+  }
+  val glow by animateColorAsState(if (lit) MaterialTheme.colorScheme.primary else Color.Transparent, tween(250), label = "glow")
   LaunchedEffect(shared) {
     val draft = shared ?: return@LaunchedEffect
     val loaded =
@@ -356,6 +380,7 @@ private fun Composer(
       }
     // Taking the draft changes this effect's key and cancels it, so nothing may suspend after this line.
     app.pinkieShare.consume(draft)
+    lit = true
     if (draft.text.isNotEmpty()) {
       input = if (input.isBlank()) draft.text else "$input\n${draft.text}"
     }
@@ -395,7 +420,7 @@ private fun Composer(
       }
     }
   }
-  Column(modifier = Modifier.fillMaxWidth().glass(behind, RoundedCornerShape(28.dp)).padding(5.dp)) {
+  Column(modifier = Modifier.fillMaxWidth().glass(behind, RoundedCornerShape(28.dp)).border(2.dp, glow, RoundedCornerShape(28.dp)).padding(5.dp)) {
     if (attachments.isNotEmpty()) {
       Row(modifier = Modifier.padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         attachments.toList().take(3).forEach { file ->
@@ -411,7 +436,8 @@ private fun Composer(
       }
     }
     Row(verticalAlignment = Alignment.Bottom) {
-      IconButton(onClick = { pick.launch("image/*") }, modifier = Modifier.size(46.dp)) { Icon(Icons.Default.Add, contentDescription = "加图片") }
+      val plus = remember { MutableInteractionSource() }
+      IconButton(onClick = { pick.launch("image/*") }, interactionSource = plus, modifier = Modifier.size(46.dp).jelly(plus, down = 0.82f)) { Icon(Icons.Default.Add, contentDescription = "加图片") }
       BasicTextField(
         value = input,
         onValueChange = { input = it },
@@ -427,14 +453,51 @@ private fun Composer(
         },
       )
       val stopping = running > 0 && input.isBlank() && attachments.isEmpty()
-      FilledIconButton(
-        onClick = { if (stopping) viewModel.abortChat() else send() },
-        enabled = stopping || input.isNotBlank() || attachments.isNotEmpty(),
-        colors = IconButtonDefaults.filledIconButtonColors(containerColor = LocalGlass.current.ink, contentColor = LocalGlass.current.sky[1]),
-        modifier = Modifier.size(46.dp),
-      ) {
-        if (stopping) Icon(Icons.Default.Stop, contentDescription = "停止") else Icon(Icons.Default.ArrowUpward, contentDescription = "发送", modifier = Modifier.size(22.dp))
+      SendButton(stopping = stopping, ready = input.isNotBlank() || attachments.isNotEmpty(), onSend = send, onStop = viewModel::abortChat)
+    }
+  }
+}
+
+/** Pops when there is something to send, pokes on send, turns into a ringed stop while working. */
+@Composable
+private fun SendButton(
+  stopping: Boolean,
+  ready: Boolean,
+  onSend: () -> Unit,
+  onStop: () -> Unit,
+) {
+  val source = remember { MutableInteractionSource() }
+  val poke = rememberPoke(onSend)
+  val pop = remember { Animatable(1f) }
+  LaunchedEffect(ready) {
+    if (ready) {
+      pop.snapTo(0.7f)
+      pop.animateTo(1f, spring(dampingRatio = 0.4f, stiffness = 500f))
+    }
+  }
+  Box(contentAlignment = Alignment.Center) {
+    FilledIconButton(
+      onClick = { if (stopping) onStop() else poke.click() },
+      enabled = stopping || ready,
+      interactionSource = source,
+      colors = IconButtonDefaults.filledIconButtonColors(containerColor = LocalGlass.current.ink, contentColor = LocalGlass.current.sky[1]),
+      modifier =
+        poke.modifier
+          .size(46.dp)
+          .graphicsLayer {
+            scaleX = pop.value
+            scaleY = pop.value
+          }.jelly(source, down = 0.86f),
+    ) {
+      AnimatedContent(
+        targetState = stopping,
+        transitionSpec = { (scaleIn(initialScale = 0.3f) + fadeIn()) togetherWith (slideOutVertically { -it } + fadeOut()) },
+        label = "send",
+      ) { stop ->
+        if (stop) Icon(Icons.Default.Stop, contentDescription = "停止") else Icon(Icons.Default.ArrowUpward, contentDescription = "发送", modifier = Modifier.size(22.dp))
       }
     }
+    // Only drawn, so touches go to the button underneath.
+    if (stopping) CircularProgressIndicator(modifier = Modifier.size(46.dp), strokeWidth = 2.5.dp, color = MaterialTheme.colorScheme.primary)
   }
 }

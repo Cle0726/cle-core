@@ -1,13 +1,16 @@
 package ai.openclaw.app.pinkie.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -29,8 +32,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -193,34 +199,49 @@ internal fun RoundButton(
   enabled: Boolean = true,
   onClick: () -> Unit,
 ) {
+  val source = remember { MutableInteractionSource() }
   Box(
     modifier =
       Modifier
         .size(46.dp)
+        .jelly(source, down = 0.86f)
         .glass(behind, CircleShape)
-        .clickable(enabled = enabled, onClick = onClick),
+        .clickable(interactionSource = source, indication = LocalIndication.current, enabled = enabled, onClick = onClick),
     contentAlignment = Alignment.Center,
   ) {
     Icon(icon, contentDescription = label, modifier = Modifier.size(21.dp), tint = LocalGlass.current.ink.copy(alpha = if (enabled) 1f else 0.35f))
   }
 }
 
-/** The one main action of a page. */
+/** The one main action of a page. [busy] turns the words into a spinner, [done] into a tick. */
 @Composable
 internal fun MainPill(
   text: String,
   modifier: Modifier = Modifier,
   enabled: Boolean = true,
+  busy: Boolean = false,
+  done: Boolean = false,
   onClick: () -> Unit,
 ) {
+  val colors = LocalGlass.current
+  val source = remember { MutableInteractionSource() }
+  // While it works the button keeps its full colour, so the spinner reads as progress, not as off.
+  val working = busy || done
   Button(
     onClick = onClick,
-    enabled = enabled,
+    enabled = enabled && !working,
     shape = CircleShape,
-    colors = ButtonDefaults.buttonColors(containerColor = LocalGlass.current.ink, contentColor = LocalGlass.current.sky[1]),
+    colors =
+      ButtonDefaults.buttonColors(
+        containerColor = colors.ink,
+        contentColor = colors.sky[1],
+        disabledContainerColor = if (working) colors.ink else colors.ink.copy(alpha = 0.12f),
+        disabledContentColor = if (working) colors.sky[1] else colors.ink.copy(alpha = 0.38f),
+      ),
     contentPadding = PaddingValues(horizontal = 20.dp),
-    modifier = modifier.heightIn(min = 50.dp),
-  ) { Text(text, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold) }
+    interactionSource = source,
+    modifier = modifier.jelly(source).heightIn(min = 50.dp),
+  ) { PillFace(text, busy, done) }
 }
 
 @Composable
@@ -228,18 +249,48 @@ internal fun QuietPill(
   text: String,
   modifier: Modifier = Modifier,
   enabled: Boolean = true,
+  busy: Boolean = false,
   onClick: () -> Unit,
 ) {
   val colors = LocalGlass.current
+  val source = remember { MutableInteractionSource() }
   OutlinedButton(
     onClick = onClick,
-    enabled = enabled,
+    enabled = enabled && !busy,
     shape = CircleShape,
     colors = ButtonDefaults.outlinedButtonColors(containerColor = colors.cell, contentColor = colors.ink),
     border = BorderStroke(1.dp, colors.hairline),
     contentPadding = PaddingValues(horizontal = 20.dp),
-    modifier = modifier.heightIn(min = 50.dp),
-  ) { Text(text, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold) }
+    interactionSource = source,
+    modifier = modifier.jelly(source).heightIn(min = 50.dp),
+  ) { PillFace(text, busy, done = false) }
+}
+
+/** The words, the spinner or the tick slide into each other in the same place. */
+@Composable
+private fun PillFace(
+  text: String,
+  busy: Boolean,
+  done: Boolean,
+) {
+  val face =
+    when {
+      done -> 2
+      busy -> 1
+      else -> 0
+    }
+  AnimatedContent(
+    targetState = face,
+    transitionSpec = { (slideInVertically { it } + fadeIn()) togetherWith (slideOutVertically { -it } + fadeOut()) },
+    contentAlignment = Alignment.Center,
+    label = "pill",
+  ) { shown ->
+    when (shown) {
+      1 -> CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.5.dp, color = MaterialTheme.colorScheme.primary)
+      2 -> Icon(Icons.Default.Check, contentDescription = "好了", modifier = Modifier.size(22.dp))
+      else -> Text(text, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+    }
+  }
 }
 
 @Composable

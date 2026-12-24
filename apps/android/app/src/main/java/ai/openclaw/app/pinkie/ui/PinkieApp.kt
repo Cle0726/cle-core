@@ -5,7 +5,10 @@ import ai.openclaw.app.NodeApp
 import ai.openclaw.app.gateway.GatewayRegistryEntryKind
 import ai.openclaw.app.pinkie.PinkieException
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -14,6 +17,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -31,18 +35,24 @@ fun PinkieApp(viewModel: MainViewModel) {
     if (shared != null && hasComputer) showComputers = false
   }
 
-  Backdrop {
-    if (session == null) {
-      SignInScreen(app)
-      return@Backdrop
-    }
-    // The connection runtime starts with the first signed-in screen and on every later launch.
-    LaunchedEffect(Unit) { viewModel.setOnboardingCompleted(true) }
-    if (showComputers || !hasComputer) {
-      BackHandler(enabled = hasComputer) { showComputers = false }
-      ComputersScreen(app = app, viewModel = viewModel, onBack = { showComputers = false }.takeIf { hasComputer }, onConnected = { showComputers = false })
-    } else {
-      HomeScreen(app = app, viewModel = viewModel, onComputers = { showComputers = true })
+  val taps = remember { Taps() }
+  CompositionLocalProvider(LocalTaps provides taps) {
+    Box(Modifier.fillMaxSize()) {
+      Backdrop {
+        if (session == null) {
+          SignInScreen(app)
+          return@Backdrop
+        }
+        // The connection runtime starts with the first signed-in screen and on every later launch.
+        LaunchedEffect(Unit) { viewModel.setOnboardingCompleted(true) }
+        if (showComputers || !hasComputer) {
+          BackHandler(enabled = hasComputer) { showComputers = false }
+          ComputersScreen(app = app, viewModel = viewModel, onBack = { showComputers = false }.takeIf { hasComputer }, onConnected = { showComputers = false })
+        } else {
+          HomeScreen(app = app, viewModel = viewModel, onComputers = { showComputers = true })
+        }
+      }
+      TapLayer(taps)
     }
   }
 }
