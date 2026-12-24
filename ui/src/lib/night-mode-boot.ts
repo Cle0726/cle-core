@@ -67,6 +67,7 @@ export function nightSettingsKeys(
  */
 export function installNightMode(
   target: NightTarget = globalThis as unknown as NightTarget,
+  readActiveMode?: () => ThemeMode,
 ): NightBridge | null {
   const doc = target.document;
   if (!doc?.documentElement || Object.hasOwn(target, "__pinkieNight")) {
@@ -78,28 +79,30 @@ export function installNightMode(
       ? target.matchMedia("(prefers-color-scheme: dark)")
       : null;
 
-  const savedMode = (): ThemeMode => {
-    try {
-      const location = target.location;
-      const storage = target.localStorage;
-      if (!location || !storage) {
+  const savedMode =
+    readActiveMode ??
+    ((): ThemeMode => {
+      try {
+        const location = target.location;
+        const storage = target.localStorage;
+        if (!location || !storage) {
+          return "dark";
+        }
+        const protocol = location.protocol === "https:" ? "wss:" : "ws:";
+        const currentGateway = storage.getItem(
+          `openclaw.control.currentGateway.v1:${protocol}//${location.host}`,
+        );
+        return readSavedThemeMode(nightSettingsKeys(location, currentGateway), (key) =>
+          storage.getItem(key),
+        );
+      } catch {
         return "dark";
       }
-      const protocol = location.protocol === "https:" ? "wss:" : "ws:";
-      const currentGateway = storage.getItem(
-        `openclaw.control.currentGateway.v1:${protocol}//${location.host}`,
-      );
-      return readSavedThemeMode(nightSettingsKeys(location, currentGateway), (key) =>
-        storage.getItem(key),
-      );
-    } catch {
-      return "dark";
-    }
-  };
-  const resolve = (): boolean =>
+    });
+  const resolve = (mode = savedMode()): boolean =>
     resolveNight({
       nativeMode: root.getAttribute("data-theme-mode"),
-      savedMode: savedMode(),
+      savedMode: mode,
       systemDark: Boolean(media?.matches),
     });
 
@@ -111,8 +114,8 @@ export function installNightMode(
     if (published && target["__pinkieNight"] !== bridge) {
       return;
     }
-    const night = resolve();
     const mode = savedMode();
+    const night = resolve(mode);
     if (night === last && mode === lastMode) {
       return;
     }

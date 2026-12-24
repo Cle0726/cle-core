@@ -66,6 +66,7 @@ export type PinkieMotionApi = {
 };
 
 const ASSET_HOOK = "__pinkieAsset";
+const PARSER_PROGRESS = Symbol.for("pinkie.motion.parser-progress.v1");
 const clamp100 = (value: unknown): number => Math.max(0, Math.min(100, Number(value) || 0));
 
 export function createPinkieMotion(
@@ -306,10 +307,30 @@ export function createPinkieMotion(
 export function installPinkieMotion(
   target: Record<string, unknown> = globalThis as Record<string, unknown>,
 ): PinkieMotionApi | null {
-  if (!target.document || Object.hasOwn(target, "PinkieMotion")) {
+  const doc = target.document as Document | undefined;
+  if (!doc) {
     return null;
   }
-  const api = createPinkieMotion(target as MotionRoot);
+  const early = target.PinkieMotion as
+    | (Partial<PinkieMotionApi> & { [PARSER_PROGRESS]?: true })
+    | undefined;
+  const parserOwned = early?.[PARSER_PROGRESS] === true;
+  if (Object.hasOwn(target, "PinkieMotion") && !parserOwned) {
+    return null;
+  }
+  const full = createPinkieMotion(target as MotionRoot);
+  if (parserOwned) {
+    const splash = doc.getElementById("laolao-splash");
+    const fill = doc.getElementById("laolao-splash-fill");
+    const label = doc.getElementById("laolao-splash-percentage");
+    const bar = splash?.querySelector('[role="progressbar"]') ?? null;
+    const carried = bar?.getAttribute("aria-valuenow") ?? label?.textContent?.replace(/%$/, "");
+    if (fill && splash?.dataset.handoffBootstrapped === "1" && carried != null) {
+      full.progress(fill, label, bar, carried);
+    }
+    delete early[PARSER_PROGRESS];
+  }
+  const api = parserOwned ? Object.assign(early, full) : full;
   Object.defineProperty(target, "PinkieMotion", {
     get: () => api,
     // A late legacy defer assignment must not throw in strict mode or replace
