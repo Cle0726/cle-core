@@ -16,7 +16,7 @@ struct LessonChange: Hashable, Sendable {
         guard let after else { return self.before?.whenText ?? "" }
         guard let before else { return after.whereText }
         if self.sameTime { return "\(after.whenText) · \(before.room.isEmpty ? "未定" : before.room) → \(after.room.isEmpty ? "未定" : after.room)" }
-        return "\(before.whenText) → \(after.whereText)"
+        return "改到 \(after.whereText)（原 \(before.whenText)）"
     }
 }
 

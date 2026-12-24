@@ -21,7 +21,7 @@ struct TimetableDiffTests {
         let old = self.table(self.course("大学英语", 2, 3, "外语楼302"))
         let moved = self.table(self.course("大学英语", 2, 3, "外语楼302", Array(2...16)), self.course("大学英语", 4, 5, "实验楼105", [1]))
         #expect(self.said(old, old).isEmpty)
-        #expect(self.said(old, moved) == ["调课 · 大学英语 | 3月2日 周二 10:00 → 3月4日 周四 14:00 · 实验楼105"])
+        #expect(self.said(old, moved) == ["调课 · 大学英语 | 改到 3月4日 周四 14:00 · 实验楼105（原 3月2日 周二 10:00）"])
         #expect(self.said(old, self.table(self.course("大学英语", 2, 3, "外语楼302", [1] + Array(3...16)), self.course("大学英语", 2, 3, "教二-105", [2]))) == ["换教室 · 大学英语 | 3月9日 周二 10:00 · 外语楼302 → 教二-105"])
         #expect(self.said(old, self.table(self.course("大学英语", 2, 3, "外语楼302", Array(2...16)))) == ["停课 · 大学英语 | 3月2日 周二 10:00"])
         #expect(self.said(old, self.table(self.course("大学英语", 2, 3, "外语楼302"), self.course("讲座", 5, 5, "礼堂", [1]))) == ["加课 · 讲座 | 3月5日 周五 14:00 · 礼堂"])

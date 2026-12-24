@@ -26,7 +26,7 @@ data class LessonChange(
         after == null -> before?.whenText().orEmpty()
         before == null -> after.whereText()
         before.date == after.date && before.start == after.start -> "${after.whenText()} · ${before.room.ifBlank { "未定" }} → ${after.room.ifBlank { "未定" }}"
-        else -> "${before.whenText()} → ${after.whereText()}"
+        else -> "改到 ${after.whereText()}（原 ${before.whenText()}）"
       }
 }
 

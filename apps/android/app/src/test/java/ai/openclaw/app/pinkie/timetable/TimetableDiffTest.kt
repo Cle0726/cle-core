@@ -34,7 +34,7 @@ class TimetableDiffTest {
   @Test
   fun oneClassMovedForOneWeek() =
     assertEquals(
-      listOf("调课 · 大学英语 | 3月2日 周二 10:00 → 3月4日 周四 14:00 · 实验楼105"),
+      listOf("调课 · 大学英语 | 改到 3月4日 周四 14:00 · 实验楼105（原 3月2日 周二 10:00）"),
       said(table(english), table(english.copy(id = "a", weeks = (2..16).toList()), course("大学英语", 4, 5, "实验楼105", 1..1))),
     )
 
