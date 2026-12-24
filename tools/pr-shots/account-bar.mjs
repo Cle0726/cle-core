@@ -1,5 +1,5 @@
 // Run with: node --import tsx tools/pr-shots/account-bar.mjs --out shots
-// 侧栏左下角账号条：正常、八成、用完、没登录、断开、收窄、菜单打开、Metre，日夜各一张。只用模拟网关。
+// 侧栏左下角账号条和账号菜单：正常、八成、用完、没登录、断开、收窄、菜单打开、「⋯」、Metre，日夜各一张。只用模拟网关。
 import { captureShots } from "./lib.mjs";
 
 const now = Date.now();
@@ -76,7 +76,8 @@ const painted = async (page, text) => {
 };
 const openMenu = async (page) => {
   await page.locator(bar).first().click();
-  await page.locator(".laolao-footer-overflow:not([hidden]) .pinkie-account__card").waitFor();
+  await page.locator(".pinkie-account-menu").waitFor();
+  await page.waitForTimeout(300);
 };
 
 const shots = [
@@ -96,20 +97,46 @@ const shots = [
   },
   {
     name: "menu",
-    official: status(86),
-    after: async (page) => {
-      await painted(page, "本周已用 86%");
-      await openMenu(page);
-    },
-  },
-  {
-    name: "menu-details",
     official: status(42),
     after: async (page) => {
       await painted(page, "本周已用 42%");
       await openMenu(page);
+    },
+  },
+  {
+    name: "menu-warn",
+    official: status(80),
+    after: async (page) => {
+      await painted(page, "本周已用 80%");
+      await openMenu(page);
+    },
+  },
+  {
+    name: "menu-signed-out",
+    official: { loggedIn: false },
+    after: async (page) => {
+      await painted(page, "登录");
+      await openMenu(page);
+    },
+  },
+  {
+    name: "menu-metre",
+    official: status(42),
+    extra: { assistantName: "Metre", sessionKey: "agent:metre:main" },
+    after: async (page) => {
+      await painted(page, "本周已用 42%");
+      await openMenu(page);
+    },
+  },
+  {
+    // 「⋯」里：连接详情展开，其他功能都还在。
+    name: "more",
+    official: status(42),
+    after: async (page) => {
+      await painted(page, "本周已用 42%");
+      await page.locator(".laolao-footer-more").first().click();
       await page.locator('.laolao-footer-overflow [data-action="connection"]').click();
-      await page.waitForTimeout(300);
+      await page.waitForTimeout(400);
     },
   },
   {
@@ -118,7 +145,7 @@ const shots = [
     after: async (page) => {
       await painted(page, "本周已用 86%");
       await openMenu(page);
-      await page.locator('.laolao-footer-overflow [data-action="plans"]').click();
+      await page.locator('.pinkie-account-menu [data-action="plans"]').click();
       await page.locator("#pinkie-plans .pinkie-plans__sheet").waitFor();
     },
   },
