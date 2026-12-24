@@ -207,7 +207,12 @@ internal fun automaticNote(text: String): String? {
   return when (kind) {
     "接着做" -> "重启后接着做"
     "每日早报", "每日晚报" -> kind
-    else -> rest.substringBefore("。").trim().replace("用户", "你").take(40)
+    else ->
+      rest
+        .substringBefore("。")
+        .trim()
+        .replace("用户", "你")
+        .take(40)
   }
 }
 
