@@ -37,7 +37,10 @@ struct ChatPane<Desk: View>: View {
                 // Lines that come and go sit above the card, so its buttons stay where they are.
                 let more = self.cards.commands.count + self.cards.waiting.count - 1
                 if more > 0 { Text("还有 \(more) 件等你").font(.caption).foregroundStyle(Glass.inkSoft) }
-                if self.chat.errorText != nil { Problem(text: "这条没有完成，请重试。") }
+                // On its own backing: the page scrolls underneath.
+                if self.chat.errorText != nil {
+                    Problem(text: "这条没有完成，请重试。").padding(.horizontal, 16).padding(.vertical, 9).glass(.capsule)
+                }
                 if let member = self.member { UsageNotice(member: member, action: self.onPlans) }
                 if let command = self.cards.commands.first {
                     CommandCard(cards: self.cards, command: command)
