@@ -245,9 +245,23 @@ private struct SchoolSiteView: View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
                 RoundButton(icon: "chevron.left", label: "返回", action: self.onBack)
-                Field(label: "教务网址", text: self.$site.address)
-                    .keyboardType(.URL).submitLabel(.go).autocorrectionDisabled().textInputAutocapitalization(.never)
-                    .onSubmit { self.site.go(self.site.address) }
+                HStack(spacing: 4) {
+                    TextField("教务网址", text: self.$site.address)
+                        .keyboardType(.URL).submitLabel(.go).autocorrectionDisabled().textInputAutocapitalization(.never)
+                        .onSubmit { self.site.go(self.site.address) }
+                        .accessibilityLabel("教务网址")
+                    if !self.site.address.isEmpty {
+                        Button { self.site.address = "" } label: {
+                            Image(systemName: "xmark.circle.fill").foregroundStyle(Glass.inkSoft).frame(width: 24, height: 22).contentShape(.rect)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("清空网址")
+                    }
+                }
+                .padding(.leading, 18)
+                .padding(.trailing, self.site.address.isEmpty ? 18 : 12)
+                .padding(.vertical, 15)
+                .background(Glass.cell, in: .rect(cornerRadius: 27, style: .continuous))
                 RoundButton(icon: self.site.desktop ? "iphone" : "desktopcomputer", label: self.site.desktop ? "手机版网页" : "电脑版网页") { self.site.switchPages() }
             }
             .padding(.horizontal, 16)
