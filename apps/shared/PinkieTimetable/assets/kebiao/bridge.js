@@ -94,6 +94,9 @@
     showToast: function (message) {
       send('toast', { text: text(message) });
     },
+    tellNotices: function (value) {
+      send('notices', { json: json(value) });
+    },
     notifyTaskCompletion: function () {
       send('done');
     },

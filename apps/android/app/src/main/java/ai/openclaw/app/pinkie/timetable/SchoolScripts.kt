@@ -12,7 +12,10 @@ data class SchoolAdapter(
   val url: String = "",
   val note: String = "",
   val by: String = "",
-)
+) {
+  /** Pinkie's own scripts ask the system itself; the others read the page that is open. */
+  val readsAnywhere: Boolean get() = script.startsWith("PINKIE-")
+}
 
 @Serializable
 data class School(

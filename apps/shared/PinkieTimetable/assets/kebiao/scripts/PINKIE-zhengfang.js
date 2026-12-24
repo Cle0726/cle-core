@@ -4,14 +4,14 @@ async function importTimetable() {
   const ask = window.shiguangBridgePromise;
   // The system may sit at the root, under /jwglxt, or behind a school's web VPN.
   const inside = /^(.*?)\/(xtgl|kbcx|xsxk|cjcx|xsxxxggl|xkgl|design)\//.exec(location.pathname) || /^(.*\/jwglxt|)\/?$/.exec(location.pathname);
-  if (!inside) return bridge.showToast('请先登录，进到教务系统');
+  if (!inside) return bridge.showToast('请打开教务系统');
   const base = inside[1];
 
   const link = /clickMenu\('(N\w+)'\s*,\s*'[^']*xskbcx_cxXskbcxIndex/.exec(document.documentElement.innerHTML);
   const menu = link ? link[1] : 'N2151';
 
   async function get(path, form) {
-    const answer = await fetch(`${base}/kbcx/${path}`, {
+    const answer = await fetch(`${base}/${path.startsWith('xtgl/') ? '' : 'kbcx/'}${path}`, {
       method: form ? 'POST' : 'GET',
       credentials: 'include',
       headers: form ? { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8', 'X-Requested-With': 'XMLHttpRequest' } : {},
@@ -113,7 +113,15 @@ async function importTimetable() {
   const first = (Array.isArray(calendar) ? calendar : []).find((week) => String(week.zs || week.zsmc) === '1');
   const start = first && /\d{4}-\d{2}-\d{2}/.exec(first.rq || first.zcrq || first.ksrq || '');
   if (start) await ask.saveCourseConfig({ semesterStartDate: start[0], semesterTotalWeeks: Math.max(20, ...courses.flatMap((course) => course.weeks)) });
-  bridge.notifyTaskCompletion();
+
+  // The school's own messages: classes moved, called off, exams.
+  const inbox = await data('xtgl/index_cxDbsy.html?doType=query', {
+    sfyy: '0', flag: '1', 'queryModel.showCount': '20', 'queryModel.currentPage': '1', 'queryModel.sortName': 'cjsj', 'queryModel.sortOrder': 'desc',
+  });
+  const notices = ((inbox && inbox.items) || []).filter((item) => item.xxnr).map((item) => ({ text: String(item.xxnr).trim(), time: String(item.cjsj || '') }));
+  if (notices.length && bridge.tellNotices) bridge.tellNotices(notices);
 }
 
-importTimetable().catch((err) => window.shiguangBridge.showToast(`没有读到课表：${err.message}`));
+importTimetable()
+  .catch((err) => window.shiguangBridge.showToast(`没有读到课表：${err.message}`))
+  .then(() => window.shiguangBridge.notifyTaskCompletion());

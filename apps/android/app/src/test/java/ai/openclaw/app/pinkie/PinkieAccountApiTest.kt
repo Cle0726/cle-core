@@ -220,4 +220,15 @@ class PinkieAccountApiTest {
       reply("GET /", "{}", code = 404)
       assertTrue(problem { api().join(session, "00112233445566bb") }.message.orEmpty().contains("没有连上电脑"))
     }
+
+  @Test
+  fun asksTheModelWithThisPhonesKey() =
+    runTest {
+      val pieces = listOf("你", "好").joinToString("") { "data: {\"choices\":[{\"delta\":{\"content\":\"$it\"}}]}\n\n" }
+      reply("POST /v1/chat/completions", pieces + "data: [DONE]\n\n")
+      assertEquals("你好", api().ask(session, "s", "u"))
+      assertEquals("Bearer sk-phone", seen.last().getHeader("Authorization"))
+      reply("POST /v1/chat/completions", "{}", code = 402)
+      problem { api().ask(session, "s", "u") }
+    }
 }

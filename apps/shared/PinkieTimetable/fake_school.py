@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """A stand-in Zhengfang school for the timetable tests of both phones: sign in, choose a term, read the classes.
 
-/forget makes the school forget everybody, as real ones do after a while.
+/forget makes the school forget everybody, as real ones do after a while; /move moves a class and says so.
 """
 import http.server
 import json
@@ -14,6 +14,7 @@ NAME, SECRET = '20230001', 'pinkie-test'
 logins = []
 wrong = []
 sessions = set()
+moved = []
 
 HEAD = '<!DOCTYPE html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>教务系统</title>'
 # The real pages load a library that replaces these; scripts have to live with it.
@@ -47,6 +48,18 @@ CLASSES = [
 ]
 
 
+NOTICE = '调课提醒:李敏老师于第1周星期二第3-4节在外语楼302上的大学英语课程调课到由李敏老师在第1周星期四第5-6节在实验楼105上课，请各位同学相互转告，并做好上课准备。'
+EXAM = '考试安排:高等数学期中考试定于第9周星期六上午9点在教一-301，请带学生证。'
+
+
+def classes():
+    if not moved:
+        return CLASSES
+    english = next(item for item in CLASSES if item['kcmc'] == '大学英语')
+    once = {**english, 'zcd': '1周', 'xqj': '4', 'jcs': '5-6', 'cdmc': '实验楼105'}
+    return [{**item, 'zcd': '2-16周'} if item is english else item for item in CLASSES] + [once]
+
+
 class School(http.server.BaseHTTPRequestHandler):
     def page(self, body, status=200, kind='text/html', **headers):
         data = body.encode()
@@ -63,6 +76,9 @@ class School(http.server.BaseHTTPRequestHandler):
         if self.path == '/forget':
             sessions.clear()
             return self.page(f'{HEAD}<h3>登录已过期</h3>')
+        if self.path == '/move':
+            moved.append(1)
+            return self.page(f'{HEAD}<h3>已调课</h3>')
         if not self.known():
             return self.page(login())
         self.page(TERMS if 'cxXskbcxIndex' in self.path and 'N253508' in self.path else MENU)
@@ -80,8 +96,11 @@ class School(http.server.BaseHTTPRequestHandler):
         if not self.known():
             return self.page(login())
         if 'cxXsgrkb' in self.path:
-            found = CLASSES if (sent.get('xnm'), sent.get('xqm')) == ('2026', '3') else []
+            found = classes() if (sent.get('xnm'), sent.get('xqm')) == ('2026', '3') else []
             return self.page(json.dumps({'kbList': found}), kind='application/json')
+        if 'cxDbsy' in self.path:
+            texts = [EXAM, NOTICE] if moved else []
+            return self.page(json.dumps({'items': [{'xxnr': text, 'cjsj': '2027-03-01 07:00:00'} for text in texts]}), kind='application/json')
         self.page('[]', kind='application/json')
 
     def log_message(self, *args):
