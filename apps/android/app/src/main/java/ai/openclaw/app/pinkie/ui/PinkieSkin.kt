@@ -87,8 +87,8 @@ internal fun SkinRow() {
         val colour =
           Color(
             when {
-              teal -> if (dark) 0xFF5FD4C8 else 0xFF0C756F
-              else -> if (dark) 0xFFFF8FBA else 0xFFC22566
+              teal -> if (dark) 0xFF5FD4C8 else 0xFF0A635E
+              else -> if (dark) 0xFFFF8FBA else 0xFFB01F5B
             },
           )
         Box(Modifier.size(32.dp).border(2.dp, if (on) colour else Color.Transparent, CircleShape))
