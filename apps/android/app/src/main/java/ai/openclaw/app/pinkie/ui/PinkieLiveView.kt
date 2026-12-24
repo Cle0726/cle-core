@@ -314,7 +314,7 @@ private fun ScreenPicture(
             val picture = Size(shown.width * fit, shown.height * fit)
             val corner = Offset((size.width - picture.width) / 2, (size.height - picture.height) / 2)
             val line = 3.dp.toPx()
-            val color = if (mine) Color.White.copy(alpha = edge) else brand(0xFFF4478C, 0xFF3F9FA2).copy(alpha = pulse)
+            val color = if (mine) Color.White.copy(alpha = edge) else Color(0xFFF4478C).copy(alpha = pulse)
             drawRect(color, topLeft = corner, size = picture, style = Stroke(line))
           }
         }.onSizeChanged { box = it }

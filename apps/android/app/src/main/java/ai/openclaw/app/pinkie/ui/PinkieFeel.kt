@@ -123,7 +123,7 @@ private fun DrawScope.pokeMark(
   t: Float,
 ) {
   val out = 1f - (1f - t) * (1f - t)
-  drawCircle(brand(0xFFF4478C, 0xFF3F9FA2).copy(alpha = 1f - t), radius = 22.dp.toPx() * (0.25f + 1.25f * out), center = at, style = Stroke(3.dp.toPx()))
+  drawCircle(Color(0xFFF4478C).copy(alpha = 1f - t), radius = 22.dp.toPx() * (0.25f + 1.25f * out), center = at, style = Stroke(3.dp.toPx()))
   // The pointer comes in from below right, touches, and fades.
   val arrived = (t / 0.25f).coerceAtMost(1f)
   val alpha = if (t < 0.7f) arrived else (1f - t) / 0.3f
