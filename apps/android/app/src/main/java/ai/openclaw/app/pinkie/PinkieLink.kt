@@ -45,7 +45,10 @@ class PinkieLink(
 
   suspend fun signOut() {
     val current = _session.value ?: return
-    linkedEntries().forEach { runtime().forgetGateway(it.stableId) }
+    linkedEntries().forEach { entry ->
+      PinkieE2EPins.clear(prefs, entry.stableId.substringAfter('|'))
+      runtime().forgetGateway(entry.stableId)
+    }
     prefs.remove(SESSION_KEY)
     prefs.remove(EVENT_CURSOR_KEY)
     _session.value = null
@@ -65,6 +68,8 @@ class PinkieLink(
   /**
    * Connects to one of the user's computers. The first time, or when [again] says the kept access no
    * longer works (the computer was reinstalled), fresh access is fetched from the computer itself.
+   * The remembered identity key is never dropped here: a failed connection must not make the phone
+   * trust a new key. A reinstalled computer gets a new id; signing out forgets every key.
    */
   suspend fun connect(
     computer: PinkieDevice,
@@ -72,7 +77,15 @@ class PinkieLink(
   ) {
     if (isPaired(computer.id) && !again) return connect(computer, auth = null)
     if (computer.online == false) throw PinkieException(OFFLINE)
-    val token = signedIn { api.join(it, computer.id) }
+    val token =
+      signedIn {
+        api.join(
+          session = it,
+          computerId = computer.id,
+          pinnedIdPk = PinkieE2EPins.load(prefs, computer.id),
+          onPin = { idPk -> PinkieE2EPins.save(prefs, computer.id, idPk) },
+        )
+      }
     connect(computer, NodeRuntime.GatewayConnectAuth(token = null, bootstrapToken = token, password = null))
   }
 
