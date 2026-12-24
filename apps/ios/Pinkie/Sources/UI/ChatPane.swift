@@ -20,7 +20,14 @@ struct ChatPane<Desk: View>: View {
     let onOpen: (PinkieCard) -> Void
     @ViewBuilder let desk: () -> Desk
 
+    @Environment(\.accessibilityReduceMotion) private var still
+    @State private var position = ScrollPosition(edge: .bottom)
+    /// Scrolled up far enough that the newest line is out of sight.
+    @State private var away = false
+
     private var rows: [OpenClawChatMessage] { shown(self.chat) }
+    /// A new line comes up from below.
+    private var rise: AnyTransition { .move(edge: .bottom).combined(with: .opacity) }
 
     var body: some View {
         Group {
@@ -51,18 +58,40 @@ struct ChatPane<Desk: View>: View {
     private var thread: some View {
         ScrollView {
             LazyVStack(spacing: 10) {
-                ForEach(self.rows) { MessageRow(message: $0) }
-                if let text = self.chat.streamingAssistantText, !text.isEmpty { Said(text: text, done: false) }
+                // Pinkie's finished reply replaces the text that was streaming, so it does not rise twice.
+                ForEach(self.rows) { message in
+                    MessageRow(message: message).transition(message.role.lowercased() == "user" ? self.rise : .identity)
+                }
+                if let text = self.chat.streamingAssistantText, !text.isEmpty { Said(text: text, done: false).transition(self.rise) }
                 if self.chat.pendingRunCount > 0, self.chat.streamingAssistantText?.isEmpty != false {
                     HStack(spacing: 8) {
                         ProgressView().controlSize(.small)
                         Text(toolLabel(self.chat.pendingToolCalls.last?.name)).foregroundStyle(Glass.inkSoft)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .transition(self.rise)
                 }
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 12)
+            .animation(self.still ? nil : .spring(response: 0.38, dampingFraction: 0.8), value: self.rows.count)
+        }
+        .scrollPosition(self.$position)
+        .onScrollGeometryChange(for: Bool.self) { $0.contentSize.height - $0.visibleRect.maxY > 240 } action: { _, now in
+            withAnimation(self.still ? nil : .spring(response: 0.3, dampingFraction: 0.75)) { self.away = now }
+        }
+        .overlay(alignment: .bottom) {
+            if self.away {
+                Button {
+                    withAnimation(self.still ? nil : .spring(response: 0.45, dampingFraction: 0.85)) { self.position.scrollTo(edge: .bottom) }
+                } label: {
+                    Image(systemName: "arrow.down").font(.system(size: 17, weight: .semibold)).foregroundStyle(Glass.ink).frame(width: 40, height: 40).glass(.circle)
+                }
+                .buttonStyle(Jelly())
+                .accessibilityLabel("回到最新")
+                .padding(.bottom, 10)
+                .transition(.scale.combined(with: .opacity))
+            }
         }
         .defaultScrollAnchor(.bottom)
         .scrollDismissesKeyboard(.interactively)
