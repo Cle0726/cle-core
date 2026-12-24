@@ -2,7 +2,7 @@ name: iOS
 
 on:
   pull_request:
-    paths: ["apps/ios/Pinkie/**", "apps/ios/Sources/Chat/IOSGatewayChatTransport.swift", "apps/shared/OpenClawKit/**", ".github/workflows/ios.yml"]
+    paths: ["apps/ios/Pinkie/**", "apps/ios/Sources/Chat/IOSGatewayChatTransport.swift", "apps/shared/OpenClawKit/**", "apps/shared/PinkieTimetable/**", ".github/workflows/ios.yml"]
   workflow_dispatch:
 
 permissions:
@@ -14,8 +14,9 @@ concurrency:
 
 jobs:
   app:
-    runs-on: macos-15-intel
-    timeout-minutes: 45
+    # The user's own Mac when it is set up (label pinkie-mac); GitHub's otherwise.
+    runs-on: ${{ vars.PINKIE_MAC_RUNS_ON || 'macos-15-intel' }}
+    timeout-minutes: 60
     defaults:
       run:
         working-directory: apps/ios/Pinkie
@@ -23,21 +24,45 @@ jobs:
       - uses: actions/checkout@v7
       - name: Newest Xcode and the project file
         run: |
-          sudo xcode-select -s "$(ls -d /Applications/Xcode*.app | sort -V | tail -1)"
+          # Chosen for this job only, so nothing on the machine changes.
+          export DEVELOPER_DIR="$(ls -d /Applications/Xcode*.app | sort -V | tail -1)/Contents/Developer"
+          echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
           xcodebuild -version
           command -v xcodegen || brew install --quiet xcodegen
           xcodegen generate
       - name: Build and unit tests on a simulator
         run: |
           set -o pipefail
-          phone=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print([p['udid'] for k in sorted(d, key=lambda k: [int(n) for n in k.split('iOS-')[-1].split('-')] if 'iOS' in k else [0]) for p in d[k] if 'iOS' in k and p['name'].startswith('iPhone')][-1])")
+          # A phone of its own, thrown away afterwards: nothing left over from another run, nothing left on the machine.
+          kind=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print([p['deviceTypeIdentifier']+' '+k for k in sorted(d, key=lambda k: [int(n) for n in k.split('iOS-')[-1].split('-')] if 'iOS' in k else [0]) for p in d[k] if 'iOS' in k and p['name'].startswith('iPhone')][-1])")
+          phone=$(xcrun simctl create "pinkie-ci-$GITHUB_RUN_ID" $kind)
+          echo "PHONE=$phone" >> "$GITHUB_ENV"
           xcodebuild test -project Pinkie.xcodeproj -scheme Pinkie -destination "id=$phone" -only-testing:PinkieTests \
             -derivedDataPath build -skipPackagePluginValidation > build.log 2>&1 \
             || { grep -E "error:|✘|failed" build.log | sort -u | head -80; exit 1; }
           grep -E "Test run|✔ Suite" build.log | tail -8
+      - name: Timetable from a stand-in school, to the reminder
+        run: |
+          python3 ../../shared/PinkieTimetable/fake_school.py > school.log 2>&1 & school=$!
+          trap 'kill $school' EXIT
+          for try in 1 2; do
+            rm -rf timetable.xcresult
+            xcodebuild test -project Pinkie.xcodeproj -scheme Pinkie -destination "id=$PHONE" -only-testing:PinkieUITests/TimetableFlowTests \
+              -derivedDataPath build -resultBundlePath timetable.xcresult -skipPackagePluginValidation > timetable.log 2>&1 && passed=1 && break
+            grep -E "error:|failed" timetable.log | sort -u | head -20
+            # Only a simulator that never came up earns a second try.
+            grep -qE "Failed to launch|Timed out while|not ready|Lost connection" timetable.log || break
+          done
+          mkdir -p shots && xcrun xcresulttool export attachments --path timetable.xcresult --output-path shots || true
+          test -n "$passed"
+      - if: always()
+        run: if [ -n "$PHONE" ]; then xcrun simctl delete "$PHONE"; fi
       - if: always()
         uses: actions/upload-artifact@v7
         with:
           name: ios-build-log
-          path: apps/ios/Pinkie/build.log
+          path: |
+            apps/ios/Pinkie/build.log
+            apps/ios/Pinkie/timetable.log
+            apps/ios/Pinkie/shots
           if-no-files-found: ignore
