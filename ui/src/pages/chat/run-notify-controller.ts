@@ -222,6 +222,10 @@ export function createRunNotifyController(
     });
     if (viewing(key)) {
       if (outcome !== "ask") {
+        if (id) {
+          told.add(token);
+          pruneTold();
+        }
         setMark(key, null);
       }
       emit();
