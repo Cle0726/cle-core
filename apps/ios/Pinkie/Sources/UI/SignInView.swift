@@ -1,38 +1,73 @@
 import SwiftUI
 
+/// The name, written by Pinkie's own pointer, over a small card with the two fields.
 struct SignInView: View {
+    private enum Target { case name, password }
+
     let model: PinkieModel
     @State private var name = ""
     @State private var password = ""
     @State private var doing = Doing()
-    @FocusState private var onPassword: Bool
+    @FocusState private var typing: Target?
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 14) {
-                Avatar(size: 96).padding(.top, 88)
-                Text("碧琪").font(.largeTitle.weight(.semibold)).padding(.bottom, 20)
-                Field(label: "账号", text: self.$name)
+        VStack(spacing: 0) {
+            // Takes what the card and the keyboard leave, and shrinks with it.
+            Wordmark()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .contentShape(.rect)
+                .onTapGesture { self.typing = nil }
+            self.card
+        }
+        .padding(.horizontal, 20)
+        .padding(.bottom, 16)
+        .frame(maxWidth: 460)
+        .frame(maxWidth: .infinity)
+    }
+
+    private var card: some View {
+        VStack(spacing: 0) {
+            self.row("账号", .name) {
+                TextField("", text: self.$name)
                     .textContentType(.username)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .submitLabel(.next)
-                    .onSubmit { self.onPassword = true }
-                Field(label: "密码", text: self.$password, secure: true)
+                    .onSubmit { self.typing = .password }
+            }
+            RowDivider()
+            self.row("密码", .password) {
+                SecureField("", text: self.$password)
                     .textContentType(.password)
-                    .focused(self.$onPassword)
                     .submitLabel(.go)
                     .onSubmit(self.submit)
-                Problem(text: self.doing.problem)
-                Button(action: self.submit) { Text(self.doing.busy ? "登录中…" : "登录").frame(maxWidth: .infinity) }
-                    .buttonStyle(MainPill())
-                    .disabled(self.doing.busy)
             }
-            .padding(.horizontal, 28)
-            .frame(maxWidth: 460)
-            .frame(maxWidth: .infinity)
+            Problem(text: self.doing.problem).padding(.top, 8)
+            Button(action: self.submit) { Text(self.doing.busy ? "登录中…" : "登录").frame(maxWidth: .infinity, minHeight: 58) }
+                .buttonStyle(MainPill())
+                .disabled(self.doing.busy)
+                .padding(.top, 12)
         }
-        .scrollDismissesKeyboard(.interactively)
+        .padding(.horizontal, 22)
+        .padding(.top, 8)
+        .padding(.bottom, 20)
+        .background(Glass.cell, in: .rect(cornerRadius: 34, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 34, style: .continuous).strokeBorder(Glass.edge, lineWidth: 1))
+    }
+
+    /// A line of the card: the label on the left, what is typed on the right.
+    private func row(_ label: String, _ target: Target, @ViewBuilder input: () -> some View) -> some View {
+        HStack(spacing: 16) {
+            Text(label).font(.subheadline.weight(.medium)).foregroundStyle(Glass.inkSoft).accessibilityHidden(true)
+            input()
+                .font(.title3)
+                .multilineTextAlignment(.trailing)
+                .focused(self.$typing, equals: target)
+                .accessibilityLabel(label)
+        }
+        .frame(minHeight: 60)
+        .contentShape(.rect)
+        .onTapGesture { self.typing = target }
     }
 
     private func submit() {
