@@ -4,7 +4,9 @@ import ai.openclaw.app.GatewayExecApprovalSummary
 import ai.openclaw.app.pinkie.PinkieCard
 import ai.openclaw.app.pinkie.PinkieCards
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -18,12 +20,14 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -35,9 +39,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.HazeState
 
-/** The card that waits above the composer; the whole content opens in [CardSheet]. */
+/** The card that waits above the composer. A single choice is answered right here. */
 @Composable
 internal fun CardPreview(
+  cards: PinkieCards,
   card: PinkieCard,
   behind: HazeState,
   onOpen: () -> Unit,
@@ -49,18 +54,69 @@ internal fun CardPreview(
       card.isQuestion -> "Pinkie 想问你"
       else -> "等你确认"
     }
+  // Several choices need ticking and a send button, so they open the full page.
+  val quick = card.isQuestion && !card.multiSelect
+  val action = rememberAction()
+  var sending by remember(card.id) { mutableStateOf<String?>(null) }
   Column(modifier = Modifier.fillMaxWidth().glass(behind, Radii.card).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
     Column(modifier = Modifier.padding(horizontal = 4.dp)) {
       Text(kind, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
-      Text(card.title.ifBlank { card.body }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+      Text(card.title.ifBlank { card.body }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = if (quick) 4 else 2, overflow = TextOverflow.Ellipsis)
     }
-    Column(modifier = Modifier.fillMaxWidth().background(colors.cell, Radii.cell).padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-      card.details.take(2).forEach { row -> Text("${row.label}  ${row.value}", style = MaterialTheme.typography.bodySmall, color = colors.inkSoft, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-      // A question without a heading already shows its words above.
-      if (card.title.isNotBlank()) Text(card.body, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-      if (card.isQuestion) Text(card.options.joinToString("、") { it.label }, style = MaterialTheme.typography.bodySmall, color = colors.inkSoft, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    if (quick) {
+      if (card.title.isNotBlank() && card.body.isNotBlank()) Text(card.body, style = MaterialTheme.typography.bodyMedium, maxLines = 4, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 4.dp))
+      // Above the choices: the card grows upwards, so no row moves under a finger.
+      Problem(action.problem, modifier = Modifier.padding(horizontal = 4.dp))
+      if (card.options.isNotEmpty()) {
+        GlassGroup {
+          Column(modifier = Modifier.heightIn(max = 240.dp).verticalScroll(rememberScrollState())) {
+            card.options.forEachIndexed { index, option ->
+              if (index > 0) GroupLine()
+              ChoiceRow(option = option, sending = action.busy && sending == option.label, enabled = !action.busy) {
+                sending = option.label
+                action.run { cards.answer(card, listOf(option.label)) }
+              }
+            }
+          }
+        }
+      }
+      QuietPill(text = "自己回答", enabled = !action.busy, modifier = Modifier.fillMaxWidth(), onClick = onOpen)
+    } else {
+      Column(modifier = Modifier.fillMaxWidth().background(colors.cell, Radii.cell).padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        card.details.take(2).forEach { row -> Text("${row.label}  ${row.value}", style = MaterialTheme.typography.bodySmall, color = colors.inkSoft, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        // A question without a heading already shows its words above.
+        if (card.title.isNotBlank()) Text(card.body, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        if (card.isQuestion) Text(card.options.joinToString("、") { it.label }, style = MaterialTheme.typography.bodySmall, color = colors.inkSoft, maxLines = 1, overflow = TextOverflow.Ellipsis)
+      }
+      MainPill(text = if (card.isQuestion) "选择" else "查看", modifier = Modifier.fillMaxWidth(), onClick = onOpen)
     }
-    MainPill(text = "查看", modifier = Modifier.fillMaxWidth(), onClick = onOpen)
+  }
+}
+
+/** One tap sends this choice; a spinner in a fixed place says it is on its way. */
+@Composable
+private fun ChoiceRow(
+  option: PinkieCard.Option,
+  sending: Boolean,
+  enabled: Boolean,
+  onClick: () -> Unit,
+) {
+  Row(
+    modifier =
+      Modifier
+        .fillMaxWidth()
+        .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+        .padding(horizontal = 16.dp, vertical = 13.dp),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(12.dp),
+  ) {
+    Column(modifier = Modifier.weight(1f)) {
+      Text(option.label, fontWeight = FontWeight.Medium)
+      if (option.description.isNotBlank()) Text(option.description, style = MaterialTheme.typography.bodySmall, color = LocalGlass.current.inkSoft)
+    }
+    Box(Modifier.size(18.dp)) {
+      if (sending) CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+    }
   }
 }
 
