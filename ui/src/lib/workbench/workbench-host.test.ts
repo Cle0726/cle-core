@@ -14,6 +14,8 @@ type Api = {
   refreshPage(id: string): void;
   rel(path: string): string;
   editor: unknown;
+  codeModule(): Promise<Api>;
+  runActive?: () => void;
   tabActions: Map<string, unknown>;
 };
 const host = window as unknown as Record<string, unknown>;
@@ -118,6 +120,56 @@ describe("boot 562 native workbench mount", () => {
     owner().refreshPage("sample");
     expect(paint).toHaveBeenCalledTimes(2);
   });
+  it("retries false and rejected native code starts without replacing Monaco or losing later commands", async () => {
+    const editor = {
+      addCommand: vi.fn(),
+      addAction: vi.fn(),
+      onDidChangeCursorSelection: vi.fn(),
+      onDidChangeModel: vi.fn(),
+      setModel: vi.fn(),
+      dispose: vi.fn(),
+    };
+    const create = vi.fn(() => editor);
+    vi.stubGlobal("monaco", {
+      editor: {
+        create,
+        defineTheme: vi.fn(),
+        setTheme: vi.fn(),
+        onDidChangeMarkers: () => ({ dispose: vi.fn() }),
+      },
+      KeyMod: { CtrlCmd: 1 },
+      KeyCode: { KeyS: 2, KeyL: 3 },
+    });
+    const runActive = vi.fn();
+    const loadCode = vi
+      .fn()
+      .mockResolvedValueOnce(false)
+      .mockRejectedValueOnce(new Error("synthetic import failure"))
+      .mockImplementationOnce(async () => {
+        owner().runActive = runActive;
+        return true;
+      });
+    vi.stubGlobal("__pinkieStartWorkbenchCode", loadCode);
+    dispose = install();
+    const api = owner();
+    expect(loadCode).not.toHaveBeenCalled();
+    await expect(api.codeModule()).resolves.toBe(api);
+    expect(loadCode).toHaveBeenCalledTimes(2);
+    expect(document.querySelector(".pk-wb-toasts")?.textContent).toContain(
+      "代码功能加载失败，请重试",
+    );
+    expect(api.runActive).toBeUndefined();
+    const [a, b] = await Promise.all([api.codeModule(), api.codeModule()]);
+    expect(a).toBe(api);
+    expect(b).toBe(api);
+    expect(loadCode).toHaveBeenCalledTimes(3);
+    expect(create).toHaveBeenCalledTimes(1);
+    a.runActive?.();
+    expect(runActive).toHaveBeenCalledOnce();
+    await expect(api.codeModule()).resolves.toBe(api);
+    expect(loadCode).toHaveBeenCalledTimes(3);
+  });
+
   it("settles an in-flight show and discards its late session result after disposal", async () => {
     let resolveStatus!: (value: object) => void;
     host["__laolaoSidebar"] = {

@@ -185,6 +185,7 @@ describe("createUsageCapsule", () => {
     const first = chips[0] as HTMLElement;
     expect(first.querySelector(".laolao-usage__label")).not.toBeNull();
     expect(first.querySelector(".laolao-usage__value")).not.toBeNull();
+    expect(first.childNodes[1]?.nodeValue).toBe("\u00a0");
     expect(chips[3].className).toContain("laolao-usage__chip--runtime");
     expect(chips[4].className).toContain("laolao-usage__chip--cost");
   });
@@ -207,6 +208,48 @@ describe("createUsageCapsule", () => {
 
     expect(header.querySelectorAll(".laolao-usage").length).toBe(1);
     expect(other.querySelectorAll(".laolao-usage").length).toBe(0);
+  });
+
+  it("reattaches one live capsule to the new connected preferred header", async () => {
+    const { deps, doc, header, disconnectSpy, observeResizeSpy } = makeDeps({
+      "/laolao-stats.json": { scope: "lifetime", input: 1200, output: 3400 },
+    });
+    handle = createUsageCapsule(deps);
+    handle.mount(header);
+    await handle.refresh();
+    const wrap = header.querySelector(".laolao-usage")!;
+    const preferred = doc.createElement("div");
+    preferred.className = "dashboard-header";
+    doc.body.appendChild(preferred);
+
+    handle.mount(preferred);
+    expect(header.isConnected).toBe(true);
+    expect(header.querySelector(".laolao-usage")).toBeNull();
+    expect(preferred.querySelector(".laolao-usage")).toBe(wrap);
+    expect(wrap.querySelector(".laolao-usage__value")?.textContent).toBe("1.2K");
+    expect(doc.querySelectorAll(".laolao-usage")).toHaveLength(1);
+    expect(observeResizeSpy.mock.calls.map(([element]) => element)).toEqual([header, preferred]);
+    expect(disconnectSpy).toHaveBeenCalledTimes(1);
+
+    handle.mount(preferred);
+    expect(observeResizeSpy).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([0, 7])("uses the legacy request count tooltip for %i requests", async (requests) => {
+    const { deps, header } = makeDeps({
+      "/laolao-stats.json": { scope: "lifetime", input: 10, requests, successRate: 80 },
+    });
+    handle = createUsageCapsule(deps);
+    handle.mount(header);
+    await handle.refresh();
+    const title = header.querySelector<HTMLElement>(".laolao-usage")?.title;
+    expect(handle.view?.requests).toBe(requests || null);
+    if (requests) {
+      expect(title).toContain("请求 7 次 · 成功率 80%");
+    } else {
+      expect(title).not.toContain("请求");
+      expect(title).not.toContain("成功率");
+    }
   });
 
   it("dispose detaches the capsule and disconnects the resize observer", () => {
