@@ -43,6 +43,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -56,12 +57,11 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -78,119 +78,92 @@ import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.hazeEffect
 import kotlinx.coroutines.CancellationException
 
-/** The look shared with the desktop app: luminous backdrop, translucent frosted panels, directional rim highlights. */
+/** The look shared with the desktop app. Deep berry is the user, bright pink is Pinkie; everything else is porcelain and ink. */
 @Immutable
 internal data class GlassColors(
-  val sky: List<Color>,
-  val blush: Color,
-  val lilac: Color,
+  /** The one quiet ground behind every page. */
+  val base: Color,
   /** Frosted panels that float over content. */
   val glass: Color,
+  /** Fallback fill on Android < 12 where RenderEffect blur is unavailable. */
+  val glassFallback: Color,
   val hairline: Color,
-  /** Quiet cells inside panels, and Pinkie's own words. */
+  /** Cards, grouped cells and Pinkie's own words. */
   val cell: Color,
+  /** Secondary buttons and anything resting inside a cell. */
+  val fill: Color,
+  /** The user's own words. */
   val mine: Color,
+  val onMine: Color,
+  /** The one main action of a page. */
+  val primary: Color,
+  val onPrimary: Color,
+  /** A chosen row, still read with [ink]. */
+  val picked: Color,
   val ink: Color,
   val inkSoft: Color,
   /** Divider inside a cell. */
   val line: Color,
-  val peach: Color = blush,
-  val orchid: Color = lilac,
-  /** Fallback fill on Android < 12 where RenderEffect blur is unavailable. */
-  val glassFallback: Color = glass,
-  val rimLight: Color = hairline,
-  val rimMid: Color = hairline.copy(alpha = hairline.alpha * 0.4f),
-  val rimDark: Color = hairline.copy(alpha = hairline.alpha * 0.5f),
-  val sheenTop: Color = Color.White.copy(alpha = 0.2f),
-  val sheenBottom: Color = Color.White.copy(alpha = 0.04f),
-  val shadow: Color = Color.Black.copy(alpha = 0.18f),
-  val scrim: Color = Color.Black.copy(alpha = 0.24f),
+  val ok: Color,
+  val shadow: Color,
+  val scrim: Color,
   val bubble: Color = cell,
 )
 
 private val pinkDay =
   GlassColors(
-    sky = listOf(Color(0xFFF9D7E7), Color(0xFFF6EAF3), Color(0xFFECE6FB)),
-    blush = Color(0xFFF38DB8).copy(alpha = 0.72f),
-    lilac = Color(0xFFB59CF6).copy(alpha = 0.66f),
-    glass = Color.White.copy(alpha = 0.28f),
-    hairline = Color.White.copy(alpha = 0.78f),
-    cell = Color.White.copy(alpha = 0.34f),
-    mine = Color(0xFFF49EC2).copy(alpha = 0.44f),
-    ink = Color(0xFF1D181B),
-    inkSoft = Color(0xFF564851),
-    line = Color(0xFF1D181B).copy(alpha = 0.08f),
-    peach = Color(0xFFFCBA9E).copy(alpha = 0.56f),
-    orchid = Color(0xFFEBA0D5).copy(alpha = 0.52f),
-    glassFallback = Color(0xFFFCF7FA).copy(alpha = 0.88f),
-    rimLight = Color.White.copy(alpha = 0.94f),
-    rimMid = Color.White.copy(alpha = 0.32f),
-    rimDark = Color(0xFFC98BA8).copy(alpha = 0.38f),
-    sheenTop = Color.White.copy(alpha = 0.36f),
-    sheenBottom = Color.White.copy(alpha = 0.08f),
-    shadow = Color(0xFF6B2848).copy(alpha = 0.22f),
-    scrim = Color(0xFF1E121A).copy(alpha = 0.24f),
-    bubble = Color.White.copy(alpha = 0.44f),
+    base = Color(0xFFEAE4E3),
+    glass = Color(0xFFF5F1EF).copy(alpha = 0.78f),
+    glassFallback = Color(0xFFF5F1EF).copy(alpha = 0.96f),
+    hairline = Color(0xFF3A1428).copy(alpha = 0.09f),
+    cell = Color(0xFFF5F1EF),
+    fill = Color(0xFFE3DBDA),
+    mine = Color(0xFF4A1D33),
+    onMine = Color(0xFFFBF3F6),
+    primary = Color(0xFF4A1D33),
+    onPrimary = Color(0xFFFFF7FA),
+    picked = Color(0xFF4A1D33).copy(alpha = 0.10f),
+    ink = Color(0xFF2B2025),
+    inkSoft = Color(0xFF62555B),
+    line = Color(0xFF3A1428).copy(alpha = 0.09f),
+    ok = Color(0xFF235F42),
+    shadow = Color(0xFF3A1428).copy(alpha = 0.14f),
+    scrim = Color(0xFF180A12).copy(alpha = 0.28f),
   )
 
 private val pinkNight =
   GlassColors(
-    sky = listOf(Color(0xFF231222), Color(0xFF15101C), Color(0xFF101322)),
-    blush = Color(0xFFA63670).copy(alpha = 0.58f),
-    lilac = Color(0xFF4E3FA3).copy(alpha = 0.56f),
-    glass = Color(0xFF2A1F2D).copy(alpha = 0.34f),
-    hairline = Color.White.copy(alpha = 0.18f),
-    cell = Color.White.copy(alpha = 0.08f),
-    mine = Color(0xFF8D3462).copy(alpha = 0.50f),
-    ink = Color(0xFFF8EFF4),
-    inkSoft = Color(0xFFCBB9C4),
-    line = Color.White.copy(alpha = 0.11f),
-    peach = Color(0xFF83305D).copy(alpha = 0.46f),
-    orchid = Color(0xFF2E4D88).copy(alpha = 0.46f),
-    glassFallback = Color(0xFF241B26).copy(alpha = 0.90f),
-    rimLight = Color.White.copy(alpha = 0.34f),
-    rimMid = Color.White.copy(alpha = 0.09f),
-    rimDark = Color(0xFFE7A2C7).copy(alpha = 0.18f),
-    sheenTop = Color.White.copy(alpha = 0.14f),
-    sheenBottom = Color.White.copy(alpha = 0.03f),
+    base = Color(0xFF110D0F),
+    glass = Color(0xFF282024).copy(alpha = 0.74f),
+    glassFallback = Color(0xFF282024).copy(alpha = 0.96f),
+    hairline = Color(0xFFFFE8F0).copy(alpha = 0.09f),
+    cell = Color(0xFF1C1719),
+    fill = Color(0xFF272023),
+    mine = Color(0xFF5A2540),
+    onMine = Color(0xFFFBEFF4),
+    primary = Color(0xFFF4ECEF),
+    onPrimary = Color(0xFF2A0F1C),
+    picked = Color(0xFFFFE8F0).copy(alpha = 0.12f),
+    ink = Color(0xFFF4ECEF),
+    inkSoft = Color(0xFFA99CA2),
+    line = Color(0xFFFFE8F0).copy(alpha = 0.08f),
+    ok = Color(0xFF6FCB98),
     shadow = Color.Black.copy(alpha = 0.55f),
-    scrim = Color(0xFF0A060D).copy(alpha = 0.42f),
-    bubble = Color(0xFF291E2D).copy(alpha = 0.48f),
+    scrim = Color.Black.copy(alpha = 0.45f),
   )
 
-// The desktop's project mode: teal by day #3F8F92, by night #5CC6C4.
+// The desktop's project mode: only the user's own colour turns teal; grounds and ink stay.
 private val tealDay =
   pinkDay.copy(
-    sky = listOf(Color(0xFFD6EEED), Color(0xFFEAF5F6), Color(0xFFE7EFFA)),
-    blush = Color(0xFF7FD0CE).copy(alpha = 0.68f),
-    lilac = Color(0xFF9EC5F2).copy(alpha = 0.62f),
-    peach = Color(0xFF9BE0C8).copy(alpha = 0.54f),
-    orchid = Color(0xFF9BD4EA).copy(alpha = 0.52f),
-    mine = Color(0xFF8CD5D2).copy(alpha = 0.44f),
-    ink = Color(0xFF142224),
-    inkSoft = Color(0xFF4C6062),
-    line = Color(0xFF142224).copy(alpha = 0.08f),
-    glassFallback = Color(0xFFF5FAFA).copy(alpha = 0.88f),
-    rimDark = Color(0xFF7FB3B6).copy(alpha = 0.38f),
-    shadow = Color(0xFF1F585C).copy(alpha = 0.22f),
-    scrim = Color(0xFF0E1D20).copy(alpha = 0.24f),
+    mine = Color(0xFF123C3C),
+    primary = Color(0xFF123C3C),
+    picked = Color(0xFF123C3C).copy(alpha = 0.10f),
   )
 
 private val tealNight =
   pinkNight.copy(
-    sky = listOf(Color(0xFF102428), Color(0xFF0F191E), Color(0xFF101724)),
-    blush = Color(0xFF28767A).copy(alpha = 0.56f),
-    lilac = Color(0xFF2D5388).copy(alpha = 0.54f),
-    peach = Color(0xFF23665E).copy(alpha = 0.46f),
-    orchid = Color(0xFF284878).copy(alpha = 0.46f),
-    glass = Color(0xFF1B282C).copy(alpha = 0.34f),
-    glassFallback = Color(0xFF1A2528).copy(alpha = 0.90f),
-    mine = Color(0xFF26686C).copy(alpha = 0.50f),
-    ink = Color(0xFFEDF6F6),
-    inkSoft = Color(0xFFB3C7C8),
-    rimDark = Color(0xFF8BD8D6).copy(alpha = 0.18f),
-    scrim = Color(0xFF060E10).copy(alpha = 0.42f),
-    bubble = Color(0xFF1B272B).copy(alpha = 0.48f),
+    mine = Color(0xFF154544),
+    onPrimary = Color(0xFF0A2221),
   )
 
 internal val dayGlass: GlassColors get() = if (PinkieSkin.teal) tealDay else pinkDay
@@ -205,35 +178,18 @@ internal object Radii {
   val cell = RoundedCornerShape(18.dp)
 }
 
-internal fun glassRim(colors: GlassColors): Brush =
-  Brush.linearGradient(
-    0.0f to colors.rimLight,
-    0.45f to colors.rimMid,
-    1.0f to colors.rimDark,
-  )
+internal fun glassRim(colors: GlassColors): Brush = SolidColor(colors.hairline)
 
-/** Luminous colour field behind every page so frosted panels visibly refract and tint it. */
+/** One near-neutral ground; depth comes from edges, shadows and the content behind the glass. */
 @Composable
 internal fun Backdrop(
   modifier: Modifier = Modifier,
   content: @Composable BoxScope.() -> Unit = {},
 ) {
-  val colors = LocalGlass.current
-  Box(
-    modifier =
-      modifier.fillMaxSize().drawBehind {
-        drawRect(Brush.verticalGradient(colors.sky))
-        val wide = maxOf(size.width, size.height)
-        drawRect(Brush.radialGradient(listOf(colors.blush, colors.blush.copy(alpha = 0f)), center = Offset(size.width * 0.12f, size.height * 0.08f), radius = wide * 0.55f))
-        drawRect(Brush.radialGradient(listOf(colors.lilac, colors.lilac.copy(alpha = 0f)), center = Offset(size.width * 0.92f, size.height * 0.42f), radius = wide * 0.58f))
-        drawRect(Brush.radialGradient(listOf(colors.peach, colors.peach.copy(alpha = 0f)), center = Offset(size.width * 0.14f, size.height * 0.80f), radius = wide * 0.54f))
-        drawRect(Brush.radialGradient(listOf(colors.orchid, colors.orchid.copy(alpha = 0f)), center = Offset(size.width * 0.86f, size.height * 0.90f), radius = wide * 0.50f))
-      },
-    content = content,
-  )
+  Box(modifier = modifier.fillMaxSize().background(LocalGlass.current.base), content = content)
 }
 
-/** Frosted panel over whatever [behind] draws, with specular sheen, directional rim and soft shadow. */
+/** Frosted panel over whatever [behind] draws, with a hairline edge and a soft shadow. */
 @Composable
 internal fun Modifier.glass(
   behind: HazeState,
@@ -244,7 +200,7 @@ internal fun Modifier.glass(
   val canBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
   val style =
     HazeStyle(
-      backgroundColor = colors.sky[1],
+      backgroundColor = colors.base,
       tint = HazeTint(if (canBlur) colors.glass else colors.glassFallback),
       blurRadius = if (canBlur) 30.dp else 0.dp,
       noiseFactor = if (canBlur) 0.045f else 0f,
@@ -252,7 +208,6 @@ internal fun Modifier.glass(
   return shadow(elevation = elevation, shape = shape, ambientColor = colors.shadow, spotColor = colors.shadow, clip = false)
     .clip(shape)
     .hazeEffect(state = behind, style = style)
-    .background(Brush.verticalGradient(listOf(colors.sheenTop, Color.Transparent, colors.sheenBottom)), shape)
     .border(1.dp, glassRim(colors), shape)
 }
 
@@ -263,8 +218,8 @@ internal fun Modifier.glassFade(behind: HazeState): Modifier {
   val canBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
   val style =
     HazeStyle(
-      backgroundColor = colors.sky[0],
-      tint = HazeTint(colors.sky[0].copy(alpha = if (canBlur) 0.44f else 0.82f)),
+      backgroundColor = colors.base,
+      tint = HazeTint(colors.base.copy(alpha = if (canBlur) 0.44f else 0.82f)),
       blurRadius = if (canBlur) 28.dp else 0.dp,
       noiseFactor = 0f,
     )
@@ -286,7 +241,6 @@ internal fun GlassGroup(
         .fillMaxWidth()
         .clip(Radii.cell)
         .background(colors.cell)
-        .background(Brush.verticalGradient(listOf(colors.sheenTop.copy(alpha = colors.sheenTop.alpha * 0.55f), Color.Transparent)))
         .border(1.dp, glassRim(colors), Radii.cell),
     content = content,
   )
@@ -340,10 +294,10 @@ internal fun MainPill(
     shape = CircleShape,
     colors =
       ButtonDefaults.buttonColors(
-        containerColor = colors.ink,
-        contentColor = colors.sky[1],
-        disabledContainerColor = if (working) colors.ink else colors.ink.copy(alpha = 0.12f),
-        disabledContentColor = if (working) colors.sky[1] else colors.ink.copy(alpha = 0.38f),
+        containerColor = colors.primary,
+        contentColor = colors.onPrimary,
+        disabledContainerColor = if (working) colors.primary else colors.fill,
+        disabledContentColor = if (working) colors.onPrimary else colors.inkSoft,
       ),
     contentPadding = PaddingValues(horizontal = 20.dp),
     interactionSource = source,
@@ -365,7 +319,7 @@ internal fun QuietPill(
     onClick = onClick,
     enabled = enabled && !busy,
     shape = CircleShape,
-    colors = ButtonDefaults.outlinedButtonColors(containerColor = colors.cell, contentColor = colors.ink),
+    colors = ButtonDefaults.outlinedButtonColors(containerColor = colors.fill, contentColor = colors.ink),
     border = BorderStroke(1.dp, glassRim(colors)),
     contentPadding = PaddingValues(horizontal = 20.dp),
     interactionSource = source,
@@ -393,7 +347,7 @@ private fun PillFace(
     label = "pill",
   ) { shown ->
     when (shown) {
-      1 -> CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.5.dp, color = MaterialTheme.colorScheme.primary)
+      1 -> CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.5.dp, color = LocalContentColor.current)
       2 -> Icon(Icons.Default.Check, contentDescription = "好了", modifier = Modifier.size(22.dp))
       else -> Text(text, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
     }
@@ -450,7 +404,7 @@ internal fun GlassSheet(
   val canBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
   val scrimStyle =
     HazeStyle(
-      backgroundColor = colors.sky[1],
+      backgroundColor = colors.base,
       tint = HazeTint(colors.scrim),
       blurRadius = if (canBlur) 10.dp else 0.dp,
       noiseFactor = 0f,
@@ -513,5 +467,5 @@ internal fun Problem(
 
 @Composable
 internal fun StatusDot(on: Boolean) {
-  Box(Modifier.size(8.dp).background(if (on) Color(0xFF2FA866) else LocalGlass.current.inkSoft, CircleShape))
+  Box(Modifier.size(8.dp).background(if (on) LocalGlass.current.ok else LocalGlass.current.inkSoft, CircleShape))
 }

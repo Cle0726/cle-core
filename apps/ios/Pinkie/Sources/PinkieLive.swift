@@ -38,8 +38,8 @@ struct PinkieLiveState: Codable, Equatable, Sendable {
     var label: String {
         if self.mine { return "你在操作" }
         if let control { return "\(control.name ?? "另一台手机") 在操作" }
-        if self.working?.tool == "app_browser" { return "碧琪在看网页" }
-        return self.working == nil ? "空闲" : "碧琪在操作"
+        if self.working?.tool == "app_browser" { return "Pinkie 在看网页" }
+        return self.working == nil ? "空闲" : "Pinkie 在操作"
     }
 }
 
@@ -151,7 +151,9 @@ final class PinkieLive {
     }
 
     /// Streams pictures while the caller keeps it running, i.e. only while a window is on screen.
-    func followScreen(_ size: Size) async {
+    /// [gap] slows a glance that stays open, such as the home card: a busy screen would otherwise
+    /// send several pictures a second for as long as the app is open.
+    func followScreen(_ size: Size, gap: Duration = .zero) async {
         struct Reply: Decodable {
             var id: String?
             var data: String?
@@ -165,6 +167,7 @@ final class PinkieLive {
             let reply = try await self.call(Reply.self, "frame", params, wait: 8)
             if let text = reply.data, let jpeg = Data(base64Encoded: text) {
                 self.frame = PinkieFrame(id: reply.id ?? "", jpeg: jpeg, width: reply.width ?? 0, height: reply.height ?? 0)
+                try await Task.sleep(for: gap)
             }
         }
     }

@@ -218,12 +218,12 @@ private fun Choices(
         style = MaterialTheme.typography.labelLarge,
         textAlign = TextAlign.Center,
         maxLines = 1,
-        color = if (index == selected) colors.sky[1] else colors.ink,
+        color = if (index == selected) colors.onPrimary else colors.ink,
         modifier =
           Modifier
             .weight(1f)
             .clip(CircleShape)
-            .background(if (index == selected) colors.ink else colors.cell)
+            .background(if (index == selected) colors.primary else colors.cell)
             .clickable { onSelect(index) }
             .padding(vertical = 12.dp),
       )

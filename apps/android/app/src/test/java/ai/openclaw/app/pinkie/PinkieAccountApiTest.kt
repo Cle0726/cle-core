@@ -107,6 +107,24 @@ class PinkieAccountApiTest {
     }
 
   @Test
+  fun signingUpAsksForACodeThenMakesTheAccount() =
+    runTest {
+      reply("GET /pinkie/v1/signup", """{"open":true}""")
+      reply("POST /pinkie/v1/signup/code", """{"ok":true,"wait":60}""")
+      reply("POST /pinkie/v1/signup", """{"error":{"code":"EMAIL_TAKEN","message":"这个邮箱已经注册过了。"}}""", code = 409)
+      assertTrue(api().signupOpen())
+      assertEquals(60, api().signupCode(" a@b.cn ", "AB-12"))
+      assertEquals("""{"email":"a@b.cn","invite":"AB-12"}""", seen.last().body.readUtf8())
+      assertEquals("EMAIL_TAKEN", problem { api().signup("a@b.cn", "a1B2c3", "password1", "", "AB-12") }.code)
+    }
+
+  @Test
+  fun signingUpStaysHiddenUnlessTheServiceSaysItIsOpen() =
+    runTest {
+      assertFalse(api().signupOpen())
+    }
+
+  @Test
   fun onlyComputersAreListed() =
     runTest {
       reply(
@@ -126,10 +144,19 @@ class PinkieAccountApiTest {
     }
 
   @Test
-  fun creditsUseTheSameUnitAsTheComputer() =
+  fun membershipIsReadAndACodeOpensATier() =
     runTest {
-      reply("GET /api/usage/token/", """{"data":{"user_quota":{"total_available":4999999}}}""")
-      assertEquals(999L, api().points(session))
+      val free = """{"plan":"free","name":"免费","used_percent":37,"resets_at":1804000000000,"expires_at":null,"for_sale":false,"plans":[{"id":"free","name":"免费","times":1,"models":["Hy4 Flash"]}]}"""
+      reply("GET /pinkie/v1/membership", free)
+      val member = api().membership(session)
+      assertEquals(listOf("免费", "37", "null"), listOf(member.name, "${member.usedPercent}", "${member.expiresAt}"))
+      assertEquals(listOf("Hy4 Flash"), member.plans.single().models)
+      reply("POST /pinkie/v1/membership/redeem", """{"plan":"pro","name":"Pro","used_percent":0,"resets_at":null,"expires_at":1806000000000,"plans":[]}""")
+      assertEquals("Pro", api().redeem(session, "PINKIE-ABCD").name)
+      assertEquals("link", seen.last().getHeader("X-Pinkie-Link"))
+      assertEquals("""{"code":"PINKIE-ABCD"}""", seen.last().body.readUtf8())
+      reply("POST /pinkie/v1/membership/redeem", """{"error":{"code":"BAD_CODE","message":"兑换码不对，请检查后再试。"}}""", code = 404)
+      assertEquals("兑换码不对，请检查后再试。", problem { api().redeem(session, "no") }.message)
     }
 
   @Test
