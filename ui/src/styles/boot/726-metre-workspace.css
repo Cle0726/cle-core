@@ -13,7 +13,31 @@ html[data-laolao-mode="metre"][data-pk-mw-filter="error"]
   .session-row-host:not(.pinkie-session-part):not(:has(.pinkie-session-status--error)),
 html[data-laolao-mode="metre"][data-pk-mw-filter="unread"]
   #laolao-session-manager
-  .session-row-host:not(.pinkie-session-part):not(:has(.pinkie-session-unread)) {
+  .session-row-host:not(.pinkie-session-part):not(:has(.pinkie-session-unread)),
+html[data-laolao-mode="metre"][data-pk-mw-filter="running"]
+  .laolao-session-manager[data-k6-sidebar-native]
+  .session-row-host:not(.pinkie-session-part):not(
+    :is(
+      [data-pinkie-session-status="running"],
+      .session-row-host--running:not([data-pinkie-session-status]),
+      [data-pinkie-run="running"]:not([data-pinkie-session-status])
+    )
+  ):not(:has(.pinkie-session-status--running)),
+html[data-laolao-mode="metre"][data-pk-mw-filter="waiting"]
+  .laolao-session-manager[data-k6-sidebar-native]
+  .session-row-host:not(.pinkie-session-part):not(:is([data-pinkie-session-status="waiting"])):not(
+    :has(.pinkie-session-status--waiting)
+  ),
+html[data-laolao-mode="metre"][data-pk-mw-filter="error"]
+  .laolao-session-manager[data-k6-sidebar-native]
+  .session-row-host:not(.pinkie-session-part):not(:is([data-pinkie-session-status="error"])):not(
+    :has(.pinkie-session-status--error)
+  ),
+html[data-laolao-mode="metre"][data-pk-mw-filter="unread"]
+  .laolao-session-manager[data-k6-sidebar-native]
+  .session-row-host:not(.pinkie-session-part):not(:is([data-pinkie-run="unread"])):not(
+    :has(.session-unread-dot, .pinkie-session-unread)
+  ) {
   display: none;
 }
 html[data-laolao-mode="metre"][data-pk-mw-filter="running"]
@@ -27,7 +51,43 @@ html[data-laolao-mode="metre"][data-pk-mw-filter="error"]
   .laolao-group:not(:has(.pinkie-session-status--error)),
 html[data-laolao-mode="metre"][data-pk-mw-filter="unread"]
   #laolao-session-manager
-  .laolao-group:not(:has(.pinkie-session-unread)) {
+  .laolao-group:not(:has(.pinkie-session-unread)),
+html[data-laolao-mode="metre"][data-pk-mw-filter="running"]
+  .laolao-session-manager[data-k6-sidebar-native]
+  .laolao-group:not(
+    :has(
+      .session-row-host:not(.pinkie-session-part):is(
+        [data-pinkie-session-status="running"],
+        .session-row-host--running:not([data-pinkie-session-status]),
+        [data-pinkie-run="running"]:not([data-pinkie-session-status])
+      ),
+      .session-row-host:not(.pinkie-session-part) :is(.pinkie-session-status--running)
+    )
+  ),
+html[data-laolao-mode="metre"][data-pk-mw-filter="waiting"]
+  .laolao-session-manager[data-k6-sidebar-native]
+  .laolao-group:not(
+    :has(
+      .session-row-host:not(.pinkie-session-part):is([data-pinkie-session-status="waiting"]),
+      .session-row-host:not(.pinkie-session-part) :is(.pinkie-session-status--waiting)
+    )
+  ),
+html[data-laolao-mode="metre"][data-pk-mw-filter="error"]
+  .laolao-session-manager[data-k6-sidebar-native]
+  .laolao-group:not(
+    :has(
+      .session-row-host:not(.pinkie-session-part):is([data-pinkie-session-status="error"]),
+      .session-row-host:not(.pinkie-session-part) :is(.pinkie-session-status--error)
+    )
+  ),
+html[data-laolao-mode="metre"][data-pk-mw-filter="unread"]
+  .laolao-session-manager[data-k6-sidebar-native]
+  .laolao-group:not(
+    :has(
+      .session-row-host:not(.pinkie-session-part):is([data-pinkie-run="unread"]),
+      .session-row-host:not(.pinkie-session-part) :is(.session-unread-dot, .pinkie-session-unread)
+    )
+  ) {
   display: none;
 }
 
@@ -43,7 +103,8 @@ html[data-laolao-mode="metre"] aside.sidebar .laolao-session-controls .pk-metre-
  * 它和「总谱」打开态并在 laolao-metre-skin.css 同一条规则里（界面审查 11-24 23:55 第 2 条，不新增重要标记）。 */
 
 /* —— 筛到 0 条：一行提示 +「显示全部」，三宽 × 日夜都不截断；有匹配的行或没在筛选时不出现 —— */
-html[data-laolao-mode="metre"] #laolao-session-manager .pk-mw-filter-empty {
+html[data-laolao-mode="metre"] #laolao-session-manager .pk-mw-filter-empty,
+html[data-laolao-mode="metre"] .laolao-session-manager[data-k6-sidebar-native] .pk-mw-filter-empty {
   display: none;
 }
 html[data-laolao-mode="metre"][data-pk-mw-filter="running"]
@@ -64,6 +125,42 @@ html[data-laolao-mode="metre"][data-pk-mw-filter="error"]
 html[data-laolao-mode="metre"][data-pk-mw-filter="unread"]
   #laolao-session-manager:not(
     :has(.session-row-host:not(.pinkie-session-part) .pinkie-session-unread)
+  )
+  .pk-mw-filter-empty,
+html[data-laolao-mode="metre"][data-pk-mw-filter="running"]
+  .laolao-session-manager[data-k6-sidebar-native]:not(
+    :has(
+      .session-row-host:not(.pinkie-session-part):is(
+        [data-pinkie-session-status="running"],
+        .session-row-host--running:not([data-pinkie-session-status]),
+        [data-pinkie-run="running"]:not([data-pinkie-session-status])
+      ),
+      .session-row-host:not(.pinkie-session-part) :is(.pinkie-session-status--running)
+    )
+  )
+  .pk-mw-filter-empty,
+html[data-laolao-mode="metre"][data-pk-mw-filter="waiting"]
+  .laolao-session-manager[data-k6-sidebar-native]:not(
+    :has(
+      .session-row-host:not(.pinkie-session-part):is([data-pinkie-session-status="waiting"]),
+      .session-row-host:not(.pinkie-session-part) :is(.pinkie-session-status--waiting)
+    )
+  )
+  .pk-mw-filter-empty,
+html[data-laolao-mode="metre"][data-pk-mw-filter="error"]
+  .laolao-session-manager[data-k6-sidebar-native]:not(
+    :has(
+      .session-row-host:not(.pinkie-session-part):is([data-pinkie-session-status="error"]),
+      .session-row-host:not(.pinkie-session-part) :is(.pinkie-session-status--error)
+    )
+  )
+  .pk-mw-filter-empty,
+html[data-laolao-mode="metre"][data-pk-mw-filter="unread"]
+  .laolao-session-manager[data-k6-sidebar-native]:not(
+    :has(
+      .session-row-host:not(.pinkie-session-part):is([data-pinkie-run="unread"]),
+      .session-row-host:not(.pinkie-session-part) :is(.session-unread-dot, .pinkie-session-unread)
+    )
   )
   .pk-mw-filter-empty {
   display: flex;

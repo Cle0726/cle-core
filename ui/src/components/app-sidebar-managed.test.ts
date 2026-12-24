@@ -110,6 +110,87 @@ afterEach(() => {
 });
 
 describe("K6 managed sidebar production component", () => {
+  it("native published actions keep the managed list and open the child dialog without dispatch", async () => {
+    const { sidebar, request } = await mount();
+    const bridge = host["__laolaoSidebar"] as {
+      sessionMenu(anchor: EventTarget, key: string, title: string, archived: boolean): void;
+      openChildSessionDialog(
+        key: string,
+        title: string,
+        options: { fromMessage: boolean; forkAt: string },
+      ): void;
+    };
+    expect(bridge.sessionMenu).toBeTypeOf("function");
+    expect(bridge.openChildSessionDialog).toBeTypeOf("function");
+    expect(sidebar.querySelector(".laolao-session-manager[data-k6-sidebar-native]")).not.toBeNull();
+    const anchor = document.createElement("button");
+    document.body.append(anchor);
+    bridge.sessionMenu(anchor, key("plain"), "plain", false);
+    await settle(sidebar);
+    expect(sidebar.querySelector(".sidebar-session-menu")).not.toBeNull();
+    bridge.openChildSessionDialog(key("plain"), "plain", { fromMessage: true, forkAt: "m1" });
+    const form = document.querySelector<HTMLFormElement>(".pinkie-child-dialog")!;
+    expect(form).not.toBeNull();
+    expect(form.querySelector("textarea")?.maxLength).toBe(4000);
+    expect(request.mock.calls.some(([method]) => method === "pinkie.session.start.user")).toBe(
+      false,
+    );
+    form.querySelector<HTMLButtonElement>('button[type="button"]')!.click();
+    expect(document.querySelector(".pinkie-child-dialog")).toBeNull();
+    expect(request.mock.calls.some(([method]) => method === "pinkie.session.start.user")).toBe(
+      false,
+    );
+  });
+
+  it("preserves explicit menu child and detach options without performing actions on open", async () => {
+    const { sidebar, request } = await mount();
+    const bridge = host["__laolaoSidebar"] as {
+      sessionMenu(
+        anchor: EventTarget,
+        key: string,
+        title: string,
+        archived: boolean,
+        options: { detachable: boolean; children: number; isChild: boolean },
+      ): void;
+    };
+    const anchor = document.createElement("button");
+    document.body.append(anchor);
+    bridge.sessionMenu(anchor, key("plain"), "plain", false, {
+      detachable: true,
+      children: 1,
+      isChild: true,
+    });
+    await settle(sidebar);
+    const menu = sidebar.querySelector(".sidebar-session-menu")!;
+    expect(button(menu, "查看子会话")).not.toBeNull();
+    expect(
+      [...menu.querySelectorAll("button")].some((b) => b.textContent?.trim() === "开子会话…"),
+    ).toBe(false);
+    expect(request.mock.calls.some(([method]) => method === "pinkie.session.detach")).toBe(false);
+    button(menu, "移到顶层").click();
+    await settle(sidebar);
+    expect(request.mock.calls.filter(([method]) => method === "pinkie.session.detach")).toEqual([
+      ["pinkie.session.detach", { key: key("plain") }],
+    ]);
+  });
+
+  it("marks an explicit failed native session for the workspace filter and renders connection status", async () => {
+    const { sidebar, request } = await mount();
+    expect(sidebar.querySelector(".pinkie-connection-status")?.getAttribute("aria-label")).toBe(
+      "碧琪在线，查看连接详情",
+    );
+    request.mockImplementation(async (method) =>
+      method === "sessions.list" ? { sessions: [row("current", { status: "failed" })] } : {},
+    );
+    window.dispatchEvent(new Event("laolao:sessions-changed"));
+    await settle(sidebar);
+    expect(
+      sidebar
+        .querySelector('[data-session-key="agent:main:current"]')
+        ?.getAttribute("data-pinkie-session-status"),
+    ).toBe("error");
+  });
+
   it("honors the retained Workbench's browser folder validator through the public list bridge", async () => {
     const { request } = await mount();
     const referenceRequest = vi.fn(async (_method: string, _params?: unknown) => ({

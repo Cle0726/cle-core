@@ -244,6 +244,33 @@ describe("counts 与 setFilter", () => {
     expect(ws.counts()).toEqual({ "": 3, running: 1, waiting: 1, error: 1, unread: 1 });
   });
 
+  it("counts and navigates native managed sessions without the legacy host or speculative attention mapping", () => {
+    const { ws, clicked } = setup();
+    const host = document.querySelector<HTMLElement>("#laolao-session-manager")!;
+    host.removeAttribute("id");
+    host.className = "laolao-session-manager";
+    host.setAttribute("data-k6-sidebar-native", "");
+    host.innerHTML = `
+      <div id="native-running" class="session-row-host session-row-host--running"><a class="sidebar-recent-session__link"></a></div>
+      <div id="native-waiting" class="session-row-host" data-pinkie-session-status="waiting"><a class="sidebar-recent-session__link"></a></div>
+      <div id="native-error" class="session-row-host" data-pinkie-session-status="error"><a class="sidebar-recent-session__link"></a></div>
+      <div id="native-unread" class="session-row-host"><a class="sidebar-recent-session__link"></a><span class="session-unread-dot"></span></div>
+      <div id="native-attention" class="session-row-host" data-pinkie-run="attention"><a class="sidebar-recent-session__link"></a></div>
+      <div class="session-row-host pinkie-session-part session-row-host--running"><a class="sidebar-recent-session__link"></a></div>
+    `;
+    for (const row of Array.from(host.querySelectorAll(".session-row-host"))) {
+      show(row);
+    }
+    expect(ws.counts()).toEqual({ "": 5, running: 1, waiting: 1, error: 1, unread: 1 });
+    ws.setFilter("waiting");
+    expect(ws.handleKey(keyEvent({ key: "1", code: "Digit1", ctrlKey: true }))).toBe("jump");
+    expect(clicked[0].closest(".session-row-host")?.id).toBe("native-waiting");
+    expect(host.querySelector(".pk-mw-filter-empty__text")?.textContent).toBe("暂无等你回复");
+    ws.setFilter("unread");
+    expect(ws.handleKey(keyEvent({ key: "1", code: "Digit1", ctrlKey: true }))).toBe("jump");
+    expect(clicked[1].closest(".session-row-host")?.id).toBe("native-unread");
+  });
+
   it("setFilter 在 Metre 下写入根元素属性并返回筛选 id", () => {
     const { ws } = setup();
     expect(ws.setFilter("running")).toBe("running");
@@ -843,6 +870,49 @@ describe("attach / detach / destroy", () => {
     const before = poll.mock.calls.length;
     ws.attach();
     expect(poll.mock.calls.length).toBe(before);
+  });
+
+  it("native teardown clears only the filter attribute and affordances it created", () => {
+    const { ws } = setup();
+    const host = document.querySelector<HTMLElement>("#laolao-session-manager")!;
+    host.removeAttribute("id");
+    host.className = "laolao-session-manager";
+    host.setAttribute("data-k6-sidebar-native", "");
+    ws.ensure();
+    ws.setFilter("running");
+    expect(document.documentElement.getAttribute("data-pk-mw-filter")).toBe("running");
+    expect(host.querySelector(".pk-mw-filter-empty")).not.toBeNull();
+    expect(document.querySelector(".pk-metre-nav--filter")).not.toBeNull();
+    ws.destroy();
+    expect(document.documentElement.hasAttribute("data-pk-mw-filter")).toBe(false);
+    expect(host.querySelector(".pk-mw-filter-empty")).toBeNull();
+    expect(document.querySelector(".pk-metre-nav--filter")).toBeNull();
+    ws.setFilter("error");
+    ws.ensure();
+    expect(document.documentElement.hasAttribute("data-pk-mw-filter")).toBe(false);
+    expect(document.querySelector(".pk-metre-nav--filter")).toBeNull();
+  });
+
+  it("native teardown does not remove a replacement owner's filter or affordances", () => {
+    const { ws } = setup();
+    ws.ensure();
+    ws.setFilter("running");
+    const foreignButton = document.createElement("button");
+    foreignButton.className = "pk-metre-nav--filter";
+    document.querySelector(".pk-metre-nav--filter")!.replaceWith(foreignButton);
+    const foreignEmpty = document.createElement("div");
+    foreignEmpty.className = "pk-mw-filter-empty";
+    document.querySelector(".pk-mw-filter-empty")!.replaceWith(foreignEmpty);
+    const newer = createMetreWorkspace({ doc: document, win: window });
+    newer.setFilter("running");
+    ws.destroy();
+    expect(document.documentElement.getAttribute("data-pk-mw-filter")).toBe("running");
+    expect(foreignButton.isConnected).toBe(true);
+    expect(foreignEmpty.isConnected).toBe(true);
+    newer.destroy();
+    expect(document.documentElement.hasAttribute("data-pk-mw-filter")).toBe(false);
+    expect(foreignButton.isConnected).toBe(true);
+    expect(foreignEmpty.isConnected).toBe(true);
   });
 
   it("refresh 在销毁后不再刷新", () => {
