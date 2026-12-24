@@ -86,7 +86,7 @@ internal fun ComputersScreen(
       verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
       Row(modifier = Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (onBack != null) RoundButton(Icons.AutoMirrored.Filled.ArrowBack, "返回", behind, onClick = onBack)
+        if (onBack != null) BarButton(Icons.AutoMirrored.Filled.ArrowBack, "返回", onClick = onBack)
         Text("我的电脑", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
       }
       Column(modifier = Modifier.fillMaxWidth().glass(behind, Radii.card).padding(vertical = 4.dp)) {
