@@ -284,8 +284,8 @@ private fun PlansHeader(
   Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
       Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Diamond(paper.roseInk, 6.dp)
-        Text("会员", color = paper.roseInk, fontSize = 12.sp, letterSpacing = 4.sp)
+        Diamond(paper.soft, 6.dp)
+        Text("会员", color = paper.soft, fontSize = 12.sp, letterSpacing = 4.sp)
         Box(Modifier.width(30.dp).height(1.dp).background(paper.rule2))
       }
       Text("四种档位", color = paper.ink, fontSize = 27.sp, fontFamily = FontFamily.Serif, fontWeight = FontWeight.SemiBold, letterSpacing = 2.sp)
@@ -324,9 +324,9 @@ private fun PlanRow(
   ) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
       if (plan.id == "free") {
-        Text(plan.name, color = paper.roseInk, fontSize = 26.sp, fontFamily = FontFamily.Serif, fontWeight = FontWeight.SemiBold, letterSpacing = 3.sp)
+        Text(plan.name, color = paper.ink, fontSize = 26.sp, fontFamily = FontFamily.Serif, fontWeight = FontWeight.SemiBold, letterSpacing = 3.sp)
       } else {
-        Text(plan.name, color = paper.roseInk, fontSize = 40.sp, fontFamily = cormorant, fontStyle = FontStyle.Italic, fontWeight = FontWeight.Medium)
+        Text(plan.name, color = paper.ink, fontSize = 40.sp, fontFamily = cormorant, fontStyle = FontStyle.Italic, fontWeight = FontWeight.Medium)
       }
       if (current) Seal(paper)
       Spacer(Modifier.weight(1f))
@@ -335,7 +335,7 @@ private fun PlanRow(
         Text(if (plan.id == "free") "基础用量" else "免费档的 ${plan.times} 倍用量", color = paper.soft, fontSize = 12.sp)
       }
     }
-    Scale(share = (ln(plan.times.coerceAtLeast(1).toFloat()) / ln(most.toFloat())).coerceIn(0.07f, 1f), color = paper.roseInk, base = paper.rule2)
+    Scale(share = (ln(plan.times.coerceAtLeast(1).toFloat()) / ln(most.toFloat())).coerceIn(0.07f, 1f), color = if (current) paper.roseInk else paper.soft, base = paper.rule2)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
       plan.models.forEach { model ->
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
