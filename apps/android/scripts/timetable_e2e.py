@@ -124,6 +124,7 @@ def import_from(site):
 
 def go_to(site):
     type_in('^教务网址$|^http', site)
+    time.sleep(1)
     sh('input', 'keyevent', 'KEYCODE_ENTER')
 
 
