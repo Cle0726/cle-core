@@ -258,11 +258,13 @@ html[data-pinkie-reduce-motion] :is(.pinkie-msg-row, .pinkie-msg-toast) {
 .chat-group.assistant .chat-group-footer:has(.pinkie-msg-row) {
   justify-content: flex-start;
 }
+/* 操作键行平时透明但占位；排在元信息前面会把模型标签往右推约 90px。放到后面，模型标签和回复正文左对齐。
+ * 选择器比旧注入 laolao-message-actions.css 那条 order:-1 多一层，旧注入还在时也压得住。 */
 .chat-group.assistant
   .chat-group-footer:has(.pinkie-msg-row)
   > .chat-group-footer-actions:has(.pinkie-msg-row) {
-  order: -1;
-  margin-left: -5px;
+  order: 1;
+  margin-left: 0;
 }
 time.chat-group-timestamp:not([datetime^="2"]) {
   display: none;
