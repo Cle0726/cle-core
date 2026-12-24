@@ -19,11 +19,13 @@ import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -415,6 +417,8 @@ internal fun GlassSheet(
   behind: HazeState,
   onClose: () -> Unit,
   title: String,
+  /** A small accent line above the title, for a sheet that waits on the user. */
+  eyebrow: String? = null,
   content: @Composable ColumnScope.() -> Unit,
 ) {
   val colors = LocalGlass.current
@@ -460,13 +464,24 @@ internal fun GlassSheet(
             .onSizeChanged { pull.height = it.height.toFloat() }
             .nestedScroll(pull)
             .draggable(rememberDraggableState { pull.drag(it) }, Orientation.Vertical, onDragStopped = { pull.settle(it) })
-            .glass(behind, Radii.sheet, elevation = 20.dp)
+            .shadow(20.dp, Radii.sheet, ambientColor = colors.shadow, spotColor = colors.shadow)
+            .clip(Radii.sheet)
+            // The page's own ground, so the grouped lists inside stand out from it.
+            .background(colors.base)
+            .border(1.dp, colors.hairline, Radii.sheet)
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
             .padding(18.dp),
       ) {
         Box(Modifier.align(Alignment.CenterHorizontally).size(width = 36.dp, height = 4.dp).background(LocalGlass.current.inkSoft.copy(alpha = 0.35f), CircleShape))
         Spacer(Modifier.size(10.dp))
-        Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, color = LocalGlass.current.ink)
+        if (eyebrow != null) {
+          Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            Box(Modifier.size(7.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
+            Text(eyebrow, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+          }
+          Spacer(Modifier.size(6.dp))
+        }
+        Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = LocalGlass.current.ink)
         Spacer(Modifier.size(12.dp))
         content()
       }

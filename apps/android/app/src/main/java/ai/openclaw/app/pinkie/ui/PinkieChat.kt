@@ -41,6 +41,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -100,11 +101,11 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
+import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.IOException
 
 /** The conversation fills the page; bar and composer float over it. */
 @Composable
@@ -351,17 +352,8 @@ private fun PinkieText(
   streaming: Boolean,
 ) {
   val colors = LocalGlass.current
-  val shape = RoundedCornerShape(22.dp)
   Box {
-    Box(
-      modifier =
-        Modifier
-          .widthIn(max = 344.dp)
-          .clip(shape)
-          .background(colors.bubble, shape)
-          .border(1.dp, glassRim(colors), shape)
-          .padding(horizontal = 16.dp, vertical = 12.dp),
-    ) {
+    Box(modifier = Modifier.widthIn(max = 344.dp).padding(horizontal = 2.dp, vertical = 8.dp)) {
       if (streaming) {
         ChatMarkdown(text = text, textColor = colors.ink, isStreaming = true)
       } else {
@@ -505,9 +497,9 @@ private fun Composer(
     modifier =
       Modifier
         .fillMaxWidth()
-        .glass(behind, RoundedCornerShape(28.dp))
-        .border(2.dp, glow, RoundedCornerShape(28.dp))
-        .padding(5.dp),
+        .glass(behind, RoundedCornerShape(24.dp))
+        .border(2.dp, glow, RoundedCornerShape(24.dp))
+        .padding(6.dp),
   ) {
     if (attachments.isNotEmpty()) {
       Row(modifier = Modifier.padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -523,23 +515,24 @@ private fun Composer(
         if (attachments.size > 3) Text("+${attachments.size - 3}", modifier = Modifier.align(Alignment.CenterVertically))
       }
     }
-    Row(verticalAlignment = Alignment.Bottom) {
+    BasicTextField(
+      value = input,
+      onValueChange = { input = it },
+      maxLines = 6,
+      textStyle = MaterialTheme.typography.bodyLarge.copy(color = LocalGlass.current.ink),
+      cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+      modifier = Modifier.fillMaxWidth().padding(start = 13.dp, end = 13.dp, top = 9.dp, bottom = 4.dp),
+      decorationBox = { field ->
+        Box {
+          if (input.isEmpty()) Text("让 Pinkie 做点什么", style = MaterialTheme.typography.bodyLarge, color = LocalGlass.current.inkSoft)
+          field()
+        }
+      },
+    )
+    Row(verticalAlignment = Alignment.CenterVertically) {
       val plus = remember { MutableInteractionSource() }
       IconButton(onClick = { pick.launch("image/*") }, interactionSource = plus, modifier = Modifier.size(46.dp).jelly(plus, down = 0.82f)) { Icon(Icons.Default.Add, contentDescription = "加图片") }
-      BasicTextField(
-        value = input,
-        onValueChange = { input = it },
-        maxLines = 6,
-        textStyle = MaterialTheme.typography.bodyLarge.copy(color = LocalGlass.current.ink),
-        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-        modifier = Modifier.weight(1f).align(Alignment.CenterVertically).padding(vertical = 10.dp),
-        decorationBox = { field ->
-          Box {
-            if (input.isEmpty()) Text("让 Pinkie 做点什么", style = MaterialTheme.typography.bodyLarge, color = LocalGlass.current.inkSoft)
-            field()
-          }
-        },
-      )
+      Spacer(Modifier.weight(1f))
       val stopping = running > 0 && input.isBlank() && attachments.isEmpty()
       SendButton(stopping = stopping, ready = input.isNotBlank() || attachments.isNotEmpty(), onSend = send, onStop = viewModel::abortChat)
     }
