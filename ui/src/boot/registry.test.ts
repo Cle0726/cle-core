@@ -202,6 +202,7 @@ describe("boot registry", () => {
       "970-learning-explore.ts",
       "980-learning-library.ts",
       "985-press-feel.ts",
+      "986-mascot.ts",
     ]);
   });
 
