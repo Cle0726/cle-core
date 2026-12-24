@@ -3,6 +3,9 @@ package ai.openclaw.app
 import ai.openclaw.app.chat.ChatCacheDatabase
 import ai.openclaw.app.gateway.DeviceAuthStore
 import ai.openclaw.app.gateway.DeviceIdentityStore
+import ai.openclaw.app.pinkie.PinkieCards
+import ai.openclaw.app.pinkie.PinkieLink
+import ai.openclaw.app.pinkie.PinkieLiveScreen
 import android.app.Application
 import android.os.StrictMode
 import androidx.room.withTransaction
@@ -13,6 +16,15 @@ import kotlinx.coroutines.runBlocking
  */
 class NodeApp : Application() {
   val prefs: SecurePrefs by lazy { SecurePrefs(this) }
+
+  /** The user's account and computers. */
+  val pinkie: PinkieLink by lazy { PinkieLink(prefs, runtime = ::ensureRuntime) }
+
+  /** The connected computer's screen. */
+  val liveScreen: PinkieLiveScreen by lazy { PinkieLiveScreen { method, params, timeoutMs -> ensureRuntime().operatorRequest(method, params, timeoutMs) } }
+
+  /** What the connected computer wants a yes for. */
+  val pinkieCards: PinkieCards by lazy { PinkieCards { method, params, timeoutMs -> ensureRuntime().operatorRequest(method, params, timeoutMs) } }
 
   private val runtimeLock = Any()
   private var runtimeInstance: NodeRuntime? = null

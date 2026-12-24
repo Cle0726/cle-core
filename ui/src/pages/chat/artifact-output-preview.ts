@@ -100,12 +100,34 @@ function normalizePreview(value: Record<string, unknown>): ArtifactPreview {
 
 /** Use the output-preview bridge's bounded, version-aware chunk reader. */
 export function createArtifactPreviewReader(ctx: ArtifactHostContext): ReadPreview {
+  // The native bridge keys its version cache by reader identity. Keep a stable
+  // callback for each recently used artifact, but never share a closure across
+  // IDs or host contexts. The bridge still invalidates on gateway changes.
+  const readers = new Map<string, (params: ReadParams) => Promise<ArtifactPreview>>();
+  function readFor(id: string) {
+    let read = readers.get(id);
+    if (read) {
+      readers.delete(id);
+    } else {
+      read = async (params) =>
+        normalizePreview(await ctx.rpcOk("pinkie.artifacts.read", { id, ...params }, 30_000));
+    }
+    readers.set(id, read);
+    // Bound the number of live per-reader caches; versions are bounded by the
+    // bridge itself. In-flight reads keep their own closure until settlement.
+    if (readers.size > 8) {
+      const oldest = readers.keys().next().value;
+      if (oldest !== undefined) {
+        readers.delete(oldest);
+      }
+    }
+    return read;
+  }
   return async (id, v, signal) => {
-    const read = async (params: ReadParams): Promise<ArtifactPreview> =>
-      normalizePreview(await ctx.rpcOk("pinkie.artifacts.read", { id, ...params }, 30_000));
     try {
       signal?.throwIfAborted();
       const bridge = artifactOutputPreview(ctx.win);
+      const read = readFor(id);
       return await (bridge?.readPreview?.(read, id, v, signal) ?? read(v ? { v } : {}));
     } catch (error) {
       return { ok: false, error: error instanceof Error ? error.message : String(error) };

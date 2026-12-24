@@ -638,7 +638,7 @@ export function createMaterialPreviewPanel(
   win[TOAST_GLOBAL] = onNativeToast;
 
   const loadingText = (kind: string): string => {
-    if (kind === "pdf") {
+    if (["pdf", "word", "sheet", "slides"].includes(kind)) {
       return "正在翻开文档…";
     }
     if (kind === "html") {
@@ -781,6 +781,11 @@ export function createMaterialPreviewPanel(
           /^data:/i.test(source)
         ) {
           return fromNative.call(documents, body, target, source, signal);
+        }
+        // Office bytes require the existing document renderer. Do not treat a
+        // missing renderer or malformed source as an image or launch an app.
+        if (["word", "sheet", "slides"].includes(target.kind)) {
+          throw new Error("此文档暂时无法预览。");
         }
         if (target.kind === "pdf" || target.kind === "html" || target.kind === "text") {
           const frame = doc.createElement("iframe");

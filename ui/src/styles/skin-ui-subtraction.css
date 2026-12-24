@@ -198,6 +198,19 @@ html[data-laolao-classic-shell="1"] .shell.shell--chat > main.content {
     grid-template-columns: minmax(0, 1fr);
     grid-template-areas: "topbar" "content";
   }
+  /* While the legacy classic-shell stylesheet owns the mobile column tracks
+     (0 + minmax(0, 1fr)), give its zero-width drawer track a named area.
+     Otherwise the one-column map puts the entire chat into that zero track.
+     The native-only shell retains the one-column area map above. */
+  html[data-laolao-classic-shell="1"]:not([data-laolao-plain-composer]):not([data-r2-off]):not(
+      [data-laolao-workspace-split="1"]
+    ):not([data-laolao-workspace-dock="1"]):not([data-laolao-browser-workspace="1"]):has(
+      > head > link[rel~="stylesheet"][href*="laolao-classic-shell.css"]
+    )
+    body
+    div.shell.shell--chat {
+    grid-template-areas: "nav topbar" "nav content";
+  }
   html[data-laolao-classic-shell="1"] .shell.shell--chat > main.content {
     grid-area: content;
     width: 100%;
@@ -512,6 +525,23 @@ html:not([data-laolao-plain-composer]) .chat-main {
   }
   html:not([data-laolao-plain-composer]) body .chat-main .agent-chat__composer-shell {
     width: calc(100% - 24px);
+  }
+}
+
+@container pinkiechat (min-width: 681px) and (max-width: 720px) {
+  html[data-laolao-mode="project"]:not(
+      [data-laolao-plain-composer],
+      [data-pinkie-wb="on"],
+      [data-laolao-workspace-split="1"],
+      [data-laolao-workspace-dock="1"],
+      [data-laolao-browser-workspace="1"]
+    )
+    #laolao-project-scope:is([data-bound="true"], [data-error="true"]) {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 }
 

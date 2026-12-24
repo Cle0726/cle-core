@@ -24,6 +24,13 @@ describe("extension and kind", () => {
 
   it("maps extensions to preview kinds", () => {
     expect(previewKind("a.pdf")).toBe("pdf");
+    expect(previewKind("a.DOCX")).toBe("word");
+    expect(previewKind("a.XLSX")).toBe("sheet");
+    expect(previewKind("a.PPTX")).toBe("slides");
+    expect(previewKind("a.xlsm")).toBe("external");
+    expect(typeLabel("word")).toBe("Word 正文");
+    expect(typeLabel("sheet")).toBe("表格");
+    expect(typeLabel("slides")).toBe("演示文稿");
     expect(previewKind("a.JPG")).toBe("image");
     expect(previewKind("a.mp4")).toBe("video");
     expect(previewKind("a.txt")).toBe("text");

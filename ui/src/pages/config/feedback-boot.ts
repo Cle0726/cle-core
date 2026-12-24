@@ -64,6 +64,10 @@ export interface FeedbackBoot {
 const messageOf = (error: unknown): string =>
   String((error as { message?: unknown } | null)?.message || "");
 
+// WebKit can report IME composition solely through keyCode 229.
+// oxlint-disable-next-line unicorn/prefer-keyboard-event-key
+const composing = (event: KeyboardEvent): boolean => event.isComposing || event.keyCode === 229;
+
 const slot = (target: FeedbackTarget) =>
   target as unknown as Record<symbol, FeedbackBoot | undefined>;
 
@@ -118,6 +122,8 @@ export function startFeedback(target: FeedbackTarget): FeedbackBoot | null {
   let toggleBtn: HTMLButtonElement | null = null;
   let countText: HTMLElement | null = null;
   let uploadText: HTMLElement | null = null;
+  let previewBtn: HTMLButtonElement | null = null;
+  let previewId = 0;
   let clearBtn: HTMLButtonElement | null = null;
   let statusLine: HTMLElement | null = null;
   let lastStatus: FeedbackStatusReply | null = null;
@@ -136,6 +142,7 @@ export function startFeedback(target: FeedbackTarget): FeedbackBoot | null {
   };
 
   function closeModal(): void {
+    previewId += 1;
     const modal = activeModal;
     activeModal = null;
     modal?.remove();
@@ -207,11 +214,25 @@ export function startFeedback(target: FeedbackTarget): FeedbackBoot | null {
 
   async function openPreview(): Promise<void> {
     closeModal();
+    const opener = previewBtn;
+    const start = doc.activeElement;
+    const id = ++previewId;
+    const stale = () =>
+      disposed ||
+      id !== previewId ||
+      activeModal !== null ||
+      opener?.isConnected === false ||
+      Boolean(opener?.closest("[hidden]"));
     let payload: Parameters<typeof previewPayload>[0];
     try {
       payload = (await request("pinkie.feedback.preview", {}, 8000)) as typeof payload;
     } catch (error) {
-      setStatus(messageOf(error) || "暂时读不到待传记录。", "error");
+      if (!stale()) {
+        setStatus(messageOf(error) || "暂时读不到待传记录。", "error");
+      }
+      return;
+    }
+    if (stale() || doc.activeElement !== start) {
       return;
     }
     const { summary, shown } = previewPayload(payload);
@@ -223,6 +244,7 @@ export function startFeedback(target: FeedbackTarget): FeedbackBoot | null {
       null,
       backdrop,
     );
+    dialog.tabIndex = -1;
     dialog.setAttribute("role", "dialog");
     dialog.setAttribute("aria-modal", "true");
     dialog.setAttribute("aria-labelledby", "pinkie-feedback-preview-title");
@@ -233,7 +255,6 @@ export function startFeedback(target: FeedbackTarget): FeedbackBoot | null {
     const closeBtn = node("button", "pinkie-feedback-modal__close", "×", head) as HTMLButtonElement;
     closeBtn.type = "button";
     closeBtn.setAttribute("aria-label", "关闭预览");
-    closeBtn.addEventListener("click", closeModal);
 
     node("p", "pinkie-feedback-modal__copy", summary, dialog);
     node(
@@ -242,7 +263,8 @@ export function startFeedback(target: FeedbackTarget): FeedbackBoot | null {
       "正式版上传前会在本机用作者公钥加密，仓库里看到的只是密文；里面不包含聊天原文、文件内容、路径用户名或密钥。",
       dialog,
     );
-    node("pre", "pinkie-feedback-modal__pre", JSON.stringify(shown, null, 2), dialog);
+    const pre = node("pre", "pinkie-feedback-modal__pre", JSON.stringify(shown, null, 2), dialog);
+    pre.tabIndex = 0;
 
     const footer = node("div", "pinkie-feedback-modal__footer", null, dialog);
     const okBtn = node(
@@ -252,17 +274,38 @@ export function startFeedback(target: FeedbackTarget): FeedbackBoot | null {
       footer,
     ) as HTMLButtonElement;
     okBtn.type = "button";
-    okBtn.addEventListener("click", closeModal);
-
+    const dismiss = () => {
+      if (activeModal !== backdrop) {
+        return;
+      }
+      const restore = doc.activeElement === doc.body || backdrop.contains(doc.activeElement);
+      closeModal();
+      if (restore && opener?.isConnected && opener === previewBtn) {
+        opener.focus();
+      }
+    };
     backdrop.addEventListener("click", (event) => {
-      if (event.target === backdrop) {
-        closeModal();
+      if (event.target === backdrop || event.target === closeBtn || event.target === okBtn) {
+        dismiss();
       }
     });
     backdrop.addEventListener("keydown", (event) => {
-      if (event.key === "Escape") {
-        closeModal();
+      if (event.defaultPrevented || composing(event)) {
+        return;
       }
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        dismiss();
+        return;
+      }
+      if (event.key !== "Tab" || event.altKey || event.ctrlKey || event.metaKey) {
+        return;
+      }
+      event.preventDefault();
+      const order = event.shiftKey ? [okBtn, pre, closeBtn] : [closeBtn, pre, okBtn];
+      const index = order.findIndex((element) => element === event.target);
+      order[(index + 1) % order.length].focus();
     });
 
     doc.body.append(backdrop);
@@ -331,12 +374,7 @@ export function startFeedback(target: FeedbackTarget): FeedbackBoot | null {
     uploadText = node("span", "", "", meta);
 
     const dataActions = node("div", `${S}row-control ${S}actions`, null, dataRow);
-    const previewBtn = node(
-      "button",
-      `${S}button`,
-      "看看会上传什么",
-      dataActions,
-    ) as HTMLButtonElement;
+    previewBtn = node("button", `${S}button`, "看看会上传什么", dataActions) as HTMLButtonElement;
     previewBtn.type = "button";
     previewBtn.addEventListener("click", () => void openPreview());
 
@@ -441,6 +479,21 @@ export function startFeedback(target: FeedbackTarget): FeedbackBoot | null {
     backdrop.addEventListener("keydown", (event) => {
       if (event.key === "Escape") {
         void choose(false);
+      }
+      if (
+        event.key !== "Tab" ||
+        event.defaultPrevented ||
+        composing(event) ||
+        event.altKey ||
+        event.ctrlKey ||
+        event.metaKey
+      ) {
+        return;
+      }
+      const [edge, destination] = event.shiftKey ? [closeBtn, acceptBtn] : [acceptBtn, closeBtn];
+      if (event.target === edge) {
+        event.preventDefault();
+        destination.focus();
       }
     });
 

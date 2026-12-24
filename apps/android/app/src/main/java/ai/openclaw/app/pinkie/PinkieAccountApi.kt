@@ -1,0 +1,307 @@
+package ai.openclaw.app.pinkie
+
+import ai.openclaw.app.BuildConfig
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.put
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resume
+
+/** A failure whose message is already written for the user. */
+class PinkieException(
+  message: String,
+  val signedOut: Boolean = false,
+) : Exception(message)
+
+/** What this phone keeps after signing in. Never holds the account password or the account's own token. */
+@Serializable
+data class PinkieSession(
+  val username: String,
+  val deviceId: String,
+  /** Reaches the link service as this phone only; revoked when the phone is removed. */
+  val linkToken: String,
+  /** Model key issued to this phone only. */
+  val modelKey: String,
+)
+
+@Serializable
+data class PinkieDevice(
+  val id: String,
+  val name: String,
+  val platform: String,
+  val version: String = "",
+  val online: Boolean? = null,
+  @SerialName("created_at") val createdAt: Long = 0L,
+) {
+  /** Only computers report whether they are online. */
+  val isComputer: Boolean
+    get() = online != null
+}
+
+@Serializable
+data class PinkieEvent(
+  val seq: Long,
+  @SerialName("host_id") val hostId: String,
+  val kind: String,
+  val title: String,
+  val body: String = "",
+  val session: String = "",
+  @SerialName("created_at") val createdAt: Long = 0L,
+)
+
+/** Account service (sign-in, credits) and link service (devices, reminders), which share one host. */
+class PinkieAccountApi(
+  baseUrl: String = BuildConfig.PINKIE_BASE_URL,
+  private val client: OkHttpClient =
+    OkHttpClient
+      .Builder()
+      .callTimeout(20, TimeUnit.SECONDS)
+      .followRedirects(false)
+      .build(),
+) {
+  companion object {
+    private const val QUOTA_PER_POINT = 5_000L
+    private const val JOIN = """{"type":"pinkie.join"}"""
+    private const val JOIN_WAIT_MS = 15_000L
+  }
+
+  private val base = baseUrl.toHttpUrl()
+  private val json = Json { ignoreUnknownKeys = true }
+
+  val host: String = base.host
+  val port: Int = base.port
+
+  private data class Reply(
+    val status: Int,
+    val body: JsonObject?,
+  )
+
+  @Serializable
+  private data class Registered(
+    val device: PinkieDevice,
+    val key: String,
+    @SerialName("link_token") val linkToken: String,
+  )
+
+  /** Exchanges the password for credentials that belong to this phone alone, then drops the account session. */
+  suspend fun signIn(
+    username: String,
+    password: String,
+    deviceName: String,
+    appVersion: String,
+  ): PinkieSession {
+    if (username.isBlank() || password.isEmpty()) throw PinkieException("请填写账号和密码。")
+    val login =
+      call(
+        "/api/user/login",
+        body =
+          buildJsonObject {
+            put("username", username.trim())
+            put("password", password)
+          },
+      )
+    if (login.status == 429) throw PinkieException("尝试太频繁，请稍后再试。")
+    if (login.status >= 500) throw PinkieException("官方服务暂时不可用，请稍后再试。")
+    if (login.body.flag("success") != true) throw PinkieException("账号或密码不对，或者账号已停用。")
+    val data = login.body?.get("data") as? JsonObject
+    if (data.flag("require_2fa") == true) throw PinkieException("这个账号开了两步验证，暂时不能在手机上登录。")
+    val user = data?.get("user") as? JsonObject
+    val token = data.text("access_token")
+    val userId = user.text("id")
+    if (token == null || userId == null) throw PinkieException("官方服务返回的内容不完整，请稍后再试。")
+    val account = mapOf("Authorization" to "Bearer $token", "New-Api-User" to userId)
+    try {
+      val reply =
+        call(
+          "/pinkie/v1/devices",
+          headers = account,
+          body =
+            buildJsonObject {
+              put("name", deviceName)
+              put("platform", "android")
+              put("version", appVersion)
+            },
+        )
+      val made = reply.requireOk<Registered>()
+      return PinkieSession(username = user.text("username") ?: username.trim(), deviceId = made.device.id, linkToken = made.linkToken, modelKey = made.key)
+    } finally {
+      quietly { call("/api/user/auth/logout", headers = account, body = JsonObject(emptyMap())) }
+    }
+  }
+
+  suspend fun computers(session: PinkieSession): List<PinkieDevice> {
+    @Serializable
+    data class Devices(
+      val devices: List<PinkieDevice>,
+    )
+    return call("/pinkie/v1/devices", headers = session.link()).requireOk<Devices>().devices.filter { it.isComputer }
+  }
+
+  suspend fun events(
+    session: PinkieSession,
+    after: Long,
+  ): List<PinkieEvent> {
+    @Serializable
+    data class Events(
+      val events: List<PinkieEvent>,
+    )
+    return call("/pinkie/v1/events", query = "after" to after.toString(), headers = session.link()).requireOk<Events>().events
+  }
+
+  /** Remaining credits, or null when the service does not say. */
+  suspend fun points(session: PinkieSession): Long? {
+    val usage = call("/api/usage/token/", headers = mapOf("Authorization" to "Bearer ${session.modelKey}"))
+    val quota = (usage.body?.get("data") as? JsonObject)?.get("user_quota") as? JsonObject
+    return quota
+      .text("total_available")
+      ?.toDoubleOrNull()
+      ?.let { (it.toLong() / QUOTA_PER_POINT).coerceAtLeast(0) }
+  }
+
+  /** Removes this phone from the account. The local copy goes either way; a missed call can be cleaned up from the computer. */
+  suspend fun signOut(session: PinkieSession) = quietly { call("/pinkie/v1/self", method = "DELETE", headers = session.link()) }
+
+  /**
+   * Asks the user's own computer for one-time access. The link service only lets devices of the same
+   * account through, so being signed in is the whole proof; there is no code to scan or type.
+   */
+  suspend fun join(
+    session: PinkieSession,
+    computerId: String,
+  ): String {
+    val request =
+      Request
+        .Builder()
+        .url(base)
+        .apply { session.link().forEach { (name, value) -> header(name, value) } }
+        .header(PinkieLink.COMPUTER_HEADER, computerId)
+        .build()
+    val token =
+      // The wait is for a real network, so it runs on real time like every other call here.
+      withContext(Dispatchers.IO) {
+        withTimeoutOrNull(JOIN_WAIT_MS) {
+          suspendCancellableCoroutine { waiting ->
+            val socket =
+              client.newWebSocket(
+                request,
+                object : WebSocketListener() {
+                  override fun onOpen(
+                    webSocket: WebSocket,
+                    response: Response,
+                  ) {
+                    webSocket.send(JOIN)
+                  }
+
+                  override fun onMessage(
+                    webSocket: WebSocket,
+                    text: String,
+                  ) {
+                    // The gateway behind the computer greets first; only the answer to JOIN counts.
+                    val reply = runCatching { json.parseToJsonElement(text) as? JsonObject }.getOrNull()
+                    if (reply.text("type") == "pinkie.join" && waiting.isActive) waiting.resume(reply.text("bootstrapToken"))
+                  }
+
+                  override fun onClosing(
+                    webSocket: WebSocket,
+                    code: Int,
+                    reason: String,
+                  ) {
+                    webSocket.close(1000, null)
+                    if (waiting.isActive) waiting.resume(null)
+                  }
+
+                  override fun onFailure(
+                    webSocket: WebSocket,
+                    t: Throwable,
+                    response: Response?,
+                  ) {
+                    if (waiting.isActive) waiting.resume(null)
+                  }
+                },
+              )
+            waiting.invokeOnCancellation { socket.cancel() }
+          }
+        }
+      }
+    return token ?: throw PinkieException("没有连上电脑，请确认电脑开着，碧琪正在运行。")
+  }
+
+  private fun PinkieSession.link() = mapOf(PinkieLink.TOKEN_HEADER to linkToken)
+
+  private suspend fun quietly(block: suspend () -> Unit) {
+    try {
+      block()
+    } catch (err: CancellationException) {
+      throw err
+    } catch (_: PinkieException) {
+      // Best effort by contract.
+    }
+  }
+
+  private inline fun <reified T> Reply.requireOk(): T {
+    if (status in 200..299 && body != null) {
+      return try {
+        json.decodeFromJsonElement(kotlinx.serialization.serializer<T>(), body)
+      } catch (_: IllegalArgumentException) {
+        throw PinkieException("官方服务返回的内容不完整，请稍后再试。")
+      }
+    }
+    val message = (body?.get("error") as? JsonObject).text("message")
+    throw PinkieException(message ?: "官方服务暂时不可用，请稍后再试。", signedOut = status == 401)
+  }
+
+  private suspend fun call(
+    path: String,
+    method: String? = null,
+    query: Pair<String, String>? = null,
+    headers: Map<String, String> = emptyMap(),
+    body: JsonObject? = null,
+  ): Reply =
+    withContext(Dispatchers.IO) {
+      val url =
+        base
+          .newBuilder()
+          .encodedPath(path)
+          .apply { query?.let { addQueryParameter(it.first, it.second) } }
+          .build()
+      val request =
+        Request
+          .Builder()
+          .url(url)
+          .header("Accept", "application/json")
+          .apply { headers.forEach { (name, value) -> header(name, value) } }
+          .method(method ?: if (body == null) "GET" else "POST", body?.toString()?.toRequestBody("application/json".toMediaType()))
+          .build()
+      try {
+        client.newCall(request).execute().use { response ->
+          Reply(response.code, runCatching { json.parseToJsonElement(response.body.string()) as? JsonObject }.getOrNull())
+        }
+      } catch (_: IOException) {
+        throw PinkieException("连不上官方服务，请检查网络后再试。")
+      }
+    }
+}
+
+internal fun JsonObject?.text(key: String): String? = (this?.get(key) as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotEmpty() }
+
+internal fun JsonObject?.flag(key: String): Boolean? = (this?.get(key) as? JsonPrimitive)?.booleanOrNull

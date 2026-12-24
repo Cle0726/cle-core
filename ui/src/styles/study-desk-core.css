@@ -4523,6 +4523,9 @@ html[data-pinkie-desk-split] .pk-tonight-main > i {
 #pinkie-study-desk.pk-ink .glass {
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
+  /* Keep paper and ink synchronized when the legacy v1 sheet is still linked
+     after native CSS. The original panes sheet used a compositor-only guard. */
+  transition-property: transform, opacity;
 }
 #pinkie-study-desk.pk-ink .glass::after {
   content: none;
