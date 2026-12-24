@@ -81,7 +81,7 @@ internal fun SchoolsScreen(
   onBack: () -> Unit,
   onPick: (School, SchoolAdapter) -> Unit,
 ) {
-  val schools by produceState<List<School>>(emptyList()) { 
+  val schools by produceState<List<School>>(emptyList()) {
     // The user's own school first.
     value = withContext(Dispatchers.IO) { SchoolScripts(app.assets).schools().sortedByDescending { it.id == app.schools.last?.id } }
   }
