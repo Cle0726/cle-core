@@ -3,7 +3,9 @@
 // K6: native update dialog boot (replaces laolao-update-dialog.js + .css).
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { installUpdateBackground } from "./update-background-boot.ts";
+import { UPDATE_READY_NOTICE_KEY, UPDATE_READY_TOAST_ID } from "./update-background.ts";
 import {
   UPDATE_DIALOG_ID,
   UPDATE_ROUTE_KEY,
@@ -584,5 +586,131 @@ describe("update-dialog.css", () => {
 
   it("lets [hidden] beat every single-id display rule", () => {
     expect(css).toMatch(/#pinkie-update-v2#pinkie-update-v2 \[hidden\] \{\s*display: none;/);
+  });
+});
+
+describe("manual preparation publishes the existing background-ready badge", () => {
+  const offer = { available: true, version: "3.1.0", currentVersion: "3.0.0", notes: "合成说明" };
+
+  it("marks the native window update button only after a newer verified package, with no extra prepare/apply", async () => {
+    const { api, calls } = windowsApi();
+    const storage = memoryStorage();
+    const target: UpdateDialogTarget = { document, localStorage: storage, pywebview: { api } };
+    document.body.innerHTML =
+      '<div id="pinkie-native-window-controls"><button data-act="update" title="检查更新" aria-label="检查更新"></button></div>';
+    const button = document.querySelector<HTMLButtonElement>('[data-act="update"]')!;
+    boot = installUpdateDialog(target);
+    const background = installUpdateBackground(target, boot);
+    try {
+      boot?.bridge.open(offer);
+      $(".pinkie-upd__primary").click();
+      boot?.bridge.open(offer); // reopening during prepare does not start another request
+      expect(calls.map((call) => call.method)).toEqual(["prepare"]);
+      expect(button.classList.contains("has-update")).toBe(false);
+      expect(storage.data.has(UPDATE_READY_NOTICE_KEY)).toBe(false);
+      const progress = target[PROGRESS_KEY] as (event: unknown) => void;
+      progress({ stage: "verify" });
+      expect(button.classList.contains("has-update")).toBe(false);
+      // Prepare may return just the verification flag, without repeating offer metadata.
+      calls[0].settle.resolve({ ready: true });
+      await flush();
+      expect(dialog()?.dataset.stage).toBe("ready");
+      expect(boot?.state().info).toMatchObject({ ...offer, ready: true });
+      expect(button.classList.contains("has-update")).toBe(true);
+      expect(button.title).toBe("新版 3.1.0 已就绪，点击查看安装选项");
+      expect(button.getAttribute("aria-label")).toBe(button.title);
+      expect(storage.data.get(UPDATE_READY_NOTICE_KEY)).toBe("3.1.0");
+      expect(document.getElementById(UPDATE_READY_TOAST_ID)).toBeNull(); // already in foreground dialog
+      $(".pinkie-upd__later").click();
+      boot?.bridge.open();
+      expect(dialog()?.dataset.stage).toBe("ready");
+      expect(calls.map((call) => call.method)).toEqual(["prepare"]);
+    } finally {
+      background?.dispose();
+    }
+  });
+
+  it("uses the current compatible receiver after a retry, and does not publish on errors or stale packages", async () => {
+    const { api, calls } = windowsApi();
+    const old = vi.fn();
+    const target: UpdateDialogTarget = {
+      document,
+      pywebview: { api },
+      Pinkie: { updates: { ready: old } },
+    };
+    boot = installUpdateDialog(target);
+    boot?.bridge.open(offer);
+    $(".pinkie-upd__primary").click();
+    calls[0].settle.resolve({ ready: false, message: "校验失败" });
+    await flush();
+    expect(dialog()?.dataset.stage).toBe("error");
+    expect(old).not.toHaveBeenCalled();
+    $(".pinkie-upd__primary").click();
+    calls[1].settle.reject(new Error("offline"));
+    await flush();
+    expect(old).not.toHaveBeenCalled();
+    $(".pinkie-upd__primary").click();
+    calls[2].settle.resolve({ ready: true, version: "3.0.0", currentVersion: "3.0.0" });
+    await flush();
+    expect(dialog()?.dataset.stage).toBe("current");
+    expect(old).not.toHaveBeenCalled();
+    boot?.bridge.open(offer);
+    $(".pinkie-upd__primary").click();
+    const receiver = {
+      ready: vi.fn(function (this: unknown) {
+        expect(this).toBe(receiver);
+        throw new Error("notice unavailable");
+      }),
+    };
+    target.Pinkie = { updates: receiver }; // owner may be loaded/replaced during prepare
+    calls[3].settle.resolve({ ready: true, version: "3.1.0" });
+    await flush();
+    expect(old).not.toHaveBeenCalled();
+    expect(receiver.ready).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ ...offer, ready: true }),
+    );
+    expect(dialog()?.dataset.stage).toBe("ready"); // notification failure is not verification failure
+    expect(calls.map((call) => call.method)).toEqual(Array(4).fill("prepare"));
+  });
+
+  it("does not announce a late successful prepare after disposal", async () => {
+    const { api, calls } = windowsApi();
+    const ready = vi.fn();
+    boot = installUpdateDialog({ document, pywebview: { api }, Pinkie: { updates: { ready } } });
+    boot?.bridge.open(offer);
+    $(".pinkie-upd__primary").click();
+    boot?.dispose();
+    calls[0].settle.resolve({ ready: true });
+    await flush();
+    expect(ready).not.toHaveBeenCalled();
+    expect(dialog()).toBeNull();
+  });
+
+  it("uses the same successful prepare notification via the existing Mac result bridge", async () => {
+    const messages: { action: string; request: number }[] = [];
+    const ready = vi.fn();
+    const target: UpdateDialogTarget = {
+      document,
+      __pinkieMacUpdaterV2: true,
+      Pinkie: { updates: { ready } },
+      webkit: {
+        messageHandlers: {
+          laolaoUpdate: { postMessage: (message) => void messages.push(message as never) },
+        },
+      },
+    };
+    boot = installUpdateDialog(target);
+    boot?.bridge.open(offer);
+    $(".pinkie-upd__primary").click();
+    const respond = target[RESULT_KEY] as (id: number, value: unknown) => void;
+    respond(messages[0].request, { ready: true });
+    await flush();
+    expect(messages.map((message) => message.action)).toEqual(["prepare"]);
+    expect(ready).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ ...offer, ready: true }),
+    );
+    respond(messages[0].request, { ready: true });
+    await flush();
+    expect(ready).toHaveBeenCalledTimes(1);
   });
 });

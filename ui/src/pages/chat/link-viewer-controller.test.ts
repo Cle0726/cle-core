@@ -80,11 +80,44 @@ describe("createLinkViewerController", () => {
   });
 
   it("sends http(s) links to the external opener when there is no bridge on Windows", () => {
-    const { controller, external, bridge } = makeHarness({ browserBridge: () => null });
-    const event = makeEvent({ href: "https://example.com/page" });
-    expect(controller.handleClick(event)).toBe(true);
-    expect(external).toHaveBeenCalledWith("https://example.com/page");
-    expect(bridge).not.toHaveBeenCalled();
+    vi.stubGlobal("pywebview", { api: { open_external: vi.fn() } });
+    try {
+      const { controller, external, bridge } = makeHarness({ browserBridge: () => null });
+      const event = makeEvent({ href: "https://example.com/page" });
+      expect(controller.handleClick(event)).toBe(true);
+      expect(external).toHaveBeenCalledWith("https://example.com/page");
+      expect(bridge).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("falls back to the preview on Windows when the external wrapper has no host API", () => {
+    vi.stubGlobal("pywebview", { api: {} });
+    try {
+      const { controller, external, preview } = makeHarness({ browserBridge: () => null });
+      const event = makeEvent({ href: "https://example.com/page" });
+      expect(controller.handleClick(event)).toBe(true);
+      expect(external).not.toHaveBeenCalled();
+      expect(preview).toHaveBeenCalledWith("https://example.com/page", event.target);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("rechecks the host capability at click time when it appears late", () => {
+    const host: { api: { open_external?: () => void } } = { api: {} };
+    vi.stubGlobal("pywebview", host);
+    try {
+      const { controller, external, preview } = makeHarness({ browserBridge: () => null });
+      expect(controller.handleClick(makeEvent({ href: "https://example.com/first" }))).toBe(true);
+      expect(preview).toHaveBeenCalledOnce();
+      host.api.open_external = vi.fn();
+      expect(controller.handleClick(makeEvent({ href: "https://example.com/second" }))).toBe(true);
+      expect(external).toHaveBeenCalledExactlyOnceWith("https://example.com/second");
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("routes file links to the preview handler", () => {
@@ -112,7 +145,10 @@ describe("createLinkViewerController", () => {
   });
 
   it("resolves relative attachment-card links", () => {
-    const { controller, external } = makeHarness({ browserBridge: () => null });
+    const { controller, external } = makeHarness({
+      browserBridge: () => null,
+      hasExternalOpener: () => true,
+    });
     const container = document.createElement("div");
     container.className = "chat-bubble";
     const card = document.createElement("div");
