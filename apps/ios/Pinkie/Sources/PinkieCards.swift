@@ -61,13 +61,15 @@ final class PinkieCards {
     private let request: PinkieRequest
     @ObservationIgnored private var pushedTimetable: Timetable?
     @ObservationIgnored private var hadClasses = false
+    // Answered from this phone. A list that was already on its way must not bring one back.
+    @ObservationIgnored private var answered: Set<String> = []
 
     init(request: @escaping PinkieRequest) { self.request = request }
 
     func refresh() async throws {
         struct Listed: Decodable { var cards: [PinkieCard] }
         let data = try await self.request("pinkie.cards.list", "{}", 20)
-        let cards = try JSONDecoder().decode(Listed.self, from: data).cards.filter { ($0.state ?? "waiting") == "waiting" }
+        let cards = try JSONDecoder().decode(Listed.self, from: data).cards.filter { ($0.state ?? "waiting") == "waiting" && !self.answered.contains($0.id) }
         if cards != self.waiting { self.waiting = cards }
         try await self.refreshCommands()
     }
@@ -132,6 +134,7 @@ final class PinkieCards {
 
     func resolve(_ command: PinkieCommand, allow: Bool) async throws {
         _ = try await self.request("exec.approval.resolve", jsonText(["id": command.id, "decision": allow ? "allow-once" : "deny"]), 20)
+        self.answered.insert(command.id)
         self.commands.removeAll { $0.id == command.id }
     }
 
@@ -142,6 +145,7 @@ final class PinkieCards {
 
     private func decide(_ card: PinkieCard, _ decision: String, _ extra: [String: Any]) async throws {
         _ = try await self.request("pinkie.cards.decide", jsonText(["id": card.id, "decision": decision].merging(extra) { $1 }), 20)
+        self.answered.insert(card.id)
         self.waiting.removeAll { $0.id == card.id }
     }
 
@@ -149,7 +153,7 @@ final class PinkieCards {
         let data = try await self.request("exec.approval.list", "{}", 20)
         let rows = (try? JSONSerialization.jsonObject(with: data)) as? [[String: Any]] ?? []
         let commands = rows.compactMap { row -> PinkieCommand? in
-            guard let id = row["id"] as? String else { return nil }
+            guard let id = row["id"] as? String, !self.answered.contains(id) else { return nil }
             let request = row["request"] as? [String: Any]
             return PinkieCommand(id: id, text: (row["commandText"] ?? request?["command"]) as? String ?? "")
         }

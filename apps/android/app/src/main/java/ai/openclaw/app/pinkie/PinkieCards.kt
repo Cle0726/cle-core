@@ -2,6 +2,7 @@ package ai.openclaw.app.pinkie
 
 import ai.openclaw.app.gateway.GatewayRequestRejected
 import ai.openclaw.app.pinkie.timetable.Timetable
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -86,8 +87,11 @@ class PinkieCards(
   private var pushedTimetable: Timetable? = null
   private var hadClasses = false
 
+  // Answered from this phone. A list that was already on its way must not bring one back.
+  private val answered = ConcurrentHashMap.newKeySet<String>()
+
   suspend fun refresh() {
-    _waiting.value = json.decodeFromString<Listed>(call("pinkie.cards.list", "{}")).cards.filter { it.isWaiting }
+    _waiting.value = json.decodeFromString<Listed>(call("pinkie.cards.list", "{}")).cards.filter { it.isWaiting && it.id !in answered }
   }
 
   suspend fun refreshTrust() {
@@ -161,6 +165,7 @@ class PinkieCards(
         picks?.let { labels -> put("picks", JsonArray(labels.map(::JsonPrimitive))) }
       }.toString(),
     )
+    answered += card.id
     _waiting.value = _waiting.value.filter { it.id != card.id }
   }
 
