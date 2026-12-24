@@ -610,6 +610,7 @@ export function installArtifacts(
     }
     timers.clear();
     shortcuts.dispose();
+    readPreview.dispose();
     view.dispose();
     closeProjectSettingsDialog(doc);
     if (win["PinkieArtifacts"] === publicApi) {

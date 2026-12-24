@@ -61,6 +61,7 @@ import { STREAM_CURSOR_CLASS } from "../stream-fx.ts";
 import {
   resolveToolRowKind,
   shouldShowToolLiveBadge,
+  shouldRenderToolStreamFooter,
   summarizeToolKinds,
 } from "../tool-stream-display.ts";
 import type { SidebarContent } from "./chat-sidebar.ts";
@@ -821,6 +822,11 @@ export function renderMessageGroup(group: MessageGroup, opts: RenderMessageGroup
       ),
     );
     const kindSummary = summarizeToolKinds(toolKinds, { active: group.isStreaming === true });
+    const showToolFooter = shouldRenderToolStreamFooter(
+      activityExpanded,
+      kindSummary.count,
+      typeof window !== "undefined" && Boolean(Reflect.get(window, "__laolaoToolStream")),
+    );
     // v2 safety: a collapsed group is never auto-expanded, so it gets no live marker.
     const toolRowLive =
       activityExpanded &&
@@ -890,6 +896,15 @@ export function renderMessageGroup(group: MessageGroup, opts: RenderMessageGroup
                         opts.onOpenSidebar,
                       ),
                     )}
+                    ${showToolFooter
+                      ? html`<div
+                          class="chat-tool-stream-footer ${group.isStreaming === true
+                            ? "chat-tool-stream-footer--live"
+                            : ""}"
+                        >
+                          ${kindSummary.text}
+                        </div>`
+                      : nothing}
                   </div>
                 `
               : nothing}

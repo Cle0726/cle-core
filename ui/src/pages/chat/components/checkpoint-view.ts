@@ -123,6 +123,7 @@ export function renderCheckpointDialog(
     label=${title}
     description=${explanation}
     focus-autofocus
+    alert-dialog
     @modal-cancel=${cancel}
     @pointerdown=${(event: PointerEvent) => {
       if (event.target === event.currentTarget) {

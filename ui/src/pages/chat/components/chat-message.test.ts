@@ -1311,6 +1311,10 @@ describe("grouped chat rendering", () => {
     expect(kindSummary.textContent).toContain("共 2 项工具调用");
     expect(kindSummary.textContent).toContain("搜索 1");
     expect(kindSummary.textContent).toContain("读取 1");
+    const footer = expectElement(container, ".chat-tool-stream-footer", HTMLElement);
+    expect(footer.textContent?.trim()).toBe("共 2 项工具调用 · 搜索 1 · 读取 1");
+    expect(footer.classList.contains("chat-tool-stream-footer--live")).toBe(false);
+    expect(footer.parentElement?.lastElementChild).toBe(footer);
   });
 
   it.each([false, true])("renders live tool rows with legacy stream present: %s", (legacy) => {
@@ -1375,6 +1379,13 @@ describe("grouped chat rendering", () => {
     // Summary wording switches to the running form.
     const kindSummary = expectElement(container, ".chat-activity-group__kinds", HTMLElement);
     expect(kindSummary.textContent).toContain("工具实时输出");
+    const footer = container.querySelector(".chat-tool-stream-footer");
+    if (legacy) {
+      expect(footer).toBeNull();
+    } else {
+      expect(footer?.textContent?.trim()).toBe("工具实时输出 · 已完成 2 项 · 读取 1 · 命令 1");
+      expect(footer?.classList.contains("chat-tool-stream-footer--live")).toBe(true);
+    }
   });
 
   it("never auto-expands a collapsed tool group and adds no live marker", () => {
