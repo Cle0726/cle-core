@@ -58,6 +58,9 @@ final class PinkieFlowTests: XCTestCase {
         var there = wanted.exists
         while !there, Date() < deadline {
             self.dismissSavePassword(0)
+            // The offer swallowed the tap on send and the words are still waiting.
+            let send = self.app.buttons["发送"]
+            if send.exists, send.isHittable, send.isEnabled { send.tap() }
             there = wanted.waitForExistence(timeout: 3)
         }
         if !there { self.shot("failed") }
@@ -71,8 +74,13 @@ final class PinkieFlowTests: XCTestCase {
     }
 
     private func dismissSavePassword(_ seconds: TimeInterval = 5) {
-        let button = self.app.buttons.matching(NSPredicate(format: "label == 'Not Now' OR label == '以后'")).firstMatch
-        if button.waitForExistence(timeout: seconds), button.isHittable { button.tap() }
+        // The offer can belong to the system rather than to the app.
+        let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let later = NSPredicate(format: "label == 'Not Now' OR label == '以后'")
+        let button = self.app.buttons.matching(later).firstMatch
+        if button.waitForExistence(timeout: seconds), button.isHittable { return button.tap() }
+        let outside = system.buttons.matching(later).firstMatch
+        if outside.exists { outside.tap() }
     }
 
     func testSignInCardsAndTakingOver() throws {
