@@ -360,7 +360,7 @@ struct SkinTests {
         func contrast(_ a: UInt32, _ b: UInt32) -> Double { (max(light(a), light(b)) + 0.05) / (min(light(a), light(b)) + 0.05) }
         for skin in Skin.allCases {
             let set = skin.palette
-            for (text, ground) in [(set.onMine, set.mine), (set.accent, set.cell), ((0xFFFFFF, 0x1B1830), set.primary), ((0x565466, 0xABAABB), set.fill), ((0x565466, 0xABAABB), set.sky[0])] {
+            for (text, ground) in [(set.onMine, set.mine), (set.accent, set.cell), ((0xFFFFFF, 0x1B1830), set.primary), ((0x62555D, 0xABAABB), set.fill), ((0x62555D, 0xABAABB), set.sky[0])] {
                 #expect(contrast(text.0, ground.0) >= 4.5, "\(skin) day")
                 #expect(contrast(text.1, ground.1) >= 4.5, "\(skin) night")
             }

@@ -36,8 +36,8 @@ internal enum class Skin(
   val accent: Long,
   val accentNight: Long,
 ) {
-  BALLOON("气球", dot = 0xFF8FC1E6, accent = 0xFFCC2265, accentNight = 0xFFFF8FBA),
-  CREAM("奶油", dot = 0xFFF0C878, accent = 0xFFCC2265, accentNight = 0xFFFF8FBA),
+  BALLOON("气球", dot = 0xFF8FC1E6, accent = 0xFFC72A68, accentNight = 0xFFFF8FBA),
+  CREAM("奶油", dot = 0xFFF0C878, accent = 0xFFC72A68, accentNight = 0xFFFF8FBA),
   PINK("粉色", dot = 0xFFF08FB5, accent = 0xFFC21F60, accentNight = 0xFFFF8FBA),
   TEAL("青绿", dot = 0xFF4FA9A4, accent = 0xFF0A635E, accentNight = 0xFF5FD4C8),
 }

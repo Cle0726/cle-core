@@ -2,8 +2,8 @@ import SwiftUI
 
 /// Shared look of Pinkie on phone and computer. The colour sets themselves are in Skin.swift.
 enum Glass {
-    static let ink = both(0x1F1B2B, 0xF3F2F7)
-    static let inkSoft = both(0x565466, 0xABAABB)
+    static let ink = both(0x2A1C24, 0xF3F2F7)
+    static let inkSoft = both(0x62555D, 0xABAABB)
     /// The ground, top to bottom.
     static var sky: [Color] { Wardrobe.shared.palette.sky.map { both($0) } }
     static var accent: Color { both(Wardrobe.shared.palette.accent) }
@@ -15,11 +15,11 @@ enum Glass {
     static let onPrimary = both(0xFFFFFF, 0x1B1830)
     static var picked: Color { accent.opacity(0.16) }
     static var pane: Color { both(Wardrobe.shared.palette.pane, 0.72) }
-    static let edge = both(0x25213A, 0xE6ECFF, 0.08, 0.10)
+    static let edge = both(0x4A1F36, 0xE6ECFF, 0.08, 0.10)
     static let good = both(0x1F6B47, 0x6FCB98)
     static let danger = both(0xA3211A, 0xFF8A80)
-    static let shadow = both(0x2B3A5C, 0x000000, 0.12, 0.50)
-    static let line = both(0x25213A, 0xE6ECFF, 0.08, 0.08)
+    static let shadow = both(0x5A2A42, 0x000000, 0.12, 0.50)
+    static let line = both(0x4A1F36, 0xE6ECFF, 0.08, 0.08)
 
     enum Radius {
         static let sheet: CGFloat = 32

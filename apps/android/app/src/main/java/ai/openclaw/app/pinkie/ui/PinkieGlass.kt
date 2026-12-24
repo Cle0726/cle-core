@@ -116,24 +116,24 @@ internal data class GlassColors(
 
 private val balloonDay =
   GlassColors(
-    sky = listOf(Color(0xFFC9E0F2), Color(0xFFEAF0F6), Color(0xFFFBEEE2)),
-    base = Color(0xFFEAF0F6),
-    glass = Color(0xFFFAFBFD).copy(alpha = 0.72f),
-    glassFallback = Color(0xFFFAFBFD).copy(alpha = 0.96f),
-    hairline = Color(0xFF25213A).copy(alpha = 0.08f),
-    cell = Color(0xFFFAFBFD),
-    fill = Color(0xFFE4ECF3),
-    mine = Color(0xFFF8C6D9),
-    onMine = Color(0xFF3A1428),
-    primary = Color(0xFF25213A),
+    sky = listOf(Color(0xFFDDE8F1), Color(0xFFF4F0F1), Color(0xFFFBEFE6)),
+    base = Color(0xFFF4F0F1),
+    glass = Color(0xFFFEFCFB).copy(alpha = 0.72f),
+    glassFallback = Color(0xFFFEFCFB).copy(alpha = 0.96f),
+    hairline = Color(0xFF4A1F36).copy(alpha = 0.08f),
+    cell = Color(0xFFFEFCFB),
+    fill = Color(0xFFF1EAEC),
+    mine = Color(0xFFF6D3DF),
+    onMine = Color(0xFF4A1F36),
+    primary = Color(0xFF4A1F36),
     onPrimary = Color(0xFFFFFFFF),
-    picked = Color(0xFFF8C6D9).copy(alpha = 0.55f),
-    ink = Color(0xFF1F1B2B),
-    inkSoft = Color(0xFF565466),
-    line = Color(0xFF25213A).copy(alpha = 0.08f),
+    picked = Color(0xFFF6D3DF).copy(alpha = 0.55f),
+    ink = Color(0xFF2A1C24),
+    inkSoft = Color(0xFF62555D),
+    line = Color(0xFF4A1F36).copy(alpha = 0.08f),
     ok = Color(0xFF1F6B47),
-    shadow = Color(0xFF2B3A5C).copy(alpha = 0.14f),
-    scrim = Color(0xFF101426).copy(alpha = 0.28f),
+    shadow = Color(0xFF5A2A42).copy(alpha = 0.14f),
+    scrim = Color(0xFF1C0E16).copy(alpha = 0.28f),
   )
 
 private val balloonNight =
@@ -166,10 +166,10 @@ private val creamDay =
     glassFallback = Color(0xFFFEFBF6).copy(alpha = 0.96f),
     cell = Color(0xFFFEFBF6),
     fill = Color(0xFFF2E9DB),
-    mine = Color(0xFFF8C6D9),
-    onMine = Color(0xFF3A1428),
-    primary = Color(0xFF2B1F2C),
-    picked = Color(0xFFF8C6D9).copy(alpha = 0.55f),
+    mine = Color(0xFFF6D3DF),
+    onMine = Color(0xFF4A1F36),
+    primary = Color(0xFF4A1F36),
+    picked = Color(0xFFF6D3DF).copy(alpha = 0.55f),
   )
 
 private val creamNight =
@@ -194,8 +194,8 @@ private val pinkDay =
     cell = Color(0xFFFDFAFC),
     fill = Color(0xFFF1E3EB),
     mine = Color(0xFFF6BCD2),
-    onMine = Color(0xFF3A1428),
-    primary = Color(0xFF2A1A26),
+    onMine = Color(0xFF4A1F36),
+    primary = Color(0xFF4A1F36),
     picked = Color(0xFFF6BCD2).copy(alpha = 0.55f),
   )
 
