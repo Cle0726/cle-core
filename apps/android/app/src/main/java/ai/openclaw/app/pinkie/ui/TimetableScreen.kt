@@ -160,7 +160,12 @@ private fun WeekScreen(
       }
     }
     Row(
-      modifier = Modifier.fillMaxWidth().safeDrawingPadding().padding(horizontal = 16.dp).height(64.dp),
+      modifier =
+        Modifier
+          .fillMaxWidth()
+          .safeDrawingPadding()
+          .padding(horizontal = 16.dp)
+          .height(64.dp),
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
