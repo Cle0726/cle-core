@@ -6,6 +6,7 @@ import ai.openclaw.app.gateway.DeviceIdentityStore
 import ai.openclaw.app.pinkie.PinkieCards
 import ai.openclaw.app.pinkie.PinkieLink
 import ai.openclaw.app.pinkie.PinkieLiveScreen
+import ai.openclaw.app.pinkie.PinkieShareInbox
 import android.app.Application
 import android.os.StrictMode
 import androidx.room.withTransaction
@@ -25,6 +26,9 @@ class NodeApp : Application() {
 
   /** What the connected computer wants a yes for. */
   val pinkieCards: PinkieCards by lazy { PinkieCards { method, params, timeoutMs -> ensureRuntime().operatorRequest(method, params, timeoutMs) } }
+
+  /** Text or pictures shared into Pinkie from other apps. */
+  val pinkieShare: PinkieShareInbox = PinkieShareInbox()
 
   private val runtimeLock = Any()
   private var runtimeInstance: NodeRuntime? = null

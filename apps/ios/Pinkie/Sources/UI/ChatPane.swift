@@ -91,8 +91,9 @@ func automaticNote(_ text: String) -> String? {
             .replacingOccurrences(of: "\n", with: "，")
             .prefix(80))
     }
-    guard let found = text.firstMatch(of: /^(?:\[[^\]]{6,40}\]\s*)?【(盯着|确认卡|卡片回复|接着做)】([^\n]*)/) else { return nil }
+    guard let found = text.firstMatch(of: /^(?:\[[^\]]{6,40}\]\s*)?【(盯着|确认卡|卡片回复|接着做|每日早报|每日晚报)】([^\n]*)/) else { return nil }
     if found.1 == "接着做" { return "重启后接着做" }
+    if found.1 == "每日早报" || found.1 == "每日晚报" { return String(found.1) }
     return String(found.2.prefix { $0 != "。" }.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "用户", with: "你").prefix(40))
 }
 
@@ -107,6 +108,7 @@ func toolLabel(_ name: String?) -> String {
     case "write", "edit", "apply_patch", "code_edit": "正在改文件"
     case "image_generate", "imagegen": "正在画图"
     case "phone_card": "正在写确认卡"
+    case "daily_briefing": "正在写早晚报"
     default: "正在干活"
     }
 }

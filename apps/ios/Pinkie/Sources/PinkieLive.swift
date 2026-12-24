@@ -10,7 +10,10 @@ struct PinkieFrame: Equatable, Sendable {
 }
 
 struct PinkieLiveState: Codable, Equatable, Sendable {
-    struct Working: Codable, Equatable, Sendable { var since: Int64? }
+    struct Working: Codable, Equatable, Sendable {
+        var tool: String?
+        var since: Int64?
+    }
     struct Control: Codable, Equatable, Sendable {
         var mine: Bool?
         var name: String?
@@ -35,6 +38,7 @@ struct PinkieLiveState: Codable, Equatable, Sendable {
     var label: String {
         if self.mine { return "你在操作" }
         if let control { return "\(control.name ?? "另一台手机") 在操作" }
+        if self.working?.tool == "app_browser" { return "Pinkie 在看网页" }
         return self.working == nil ? "空闲" : "Pinkie 在操作"
     }
 }
