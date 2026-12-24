@@ -14,7 +14,7 @@ struct CardPreview: View {
         VStack(alignment: .leading, spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
-                    Mascot(mood: .ask, size: 24)
+                    if self.card.what != .notice { Mascot(mood: .ask, size: 24) }
                     Text(self.heading).font(.caption.weight(.semibold)).foregroundStyle(Glass.accent)
                 }
                 Text(self.card.what == .ask ? self.card.body : self.card.title).font(.headline).lineLimit(self.card.what == .ask ? 4 : 2)
