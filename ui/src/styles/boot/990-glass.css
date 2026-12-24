@@ -641,3 +641,18 @@ html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3):not(#
   color: var(--glass-ink) !important;
   border-color: var(--glass-edge) !important;
 }
+html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3):not(#_g4)
+  .content
+  :is(.settings-theme-card, .settings-roundness__btn, .settings-text-scale__btn),
+html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3):not(#_g4)
+  .content
+  :is(.settings-theme-card, .settings-roundness__btn, .settings-text-scale__btn)
+  * {
+  color: var(--glass-ink) !important;
+}
+html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3):not(#_g4):not(#_g5)
+  .shell-nav
+  .sidebar
+  :is(.sidebar-nav__item, .sidebar-new-session, .sidebar-recent-session, .sidebar-recent-session__name) {
+  color: var(--glass-ink) !important;
+}
