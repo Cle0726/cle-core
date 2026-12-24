@@ -1,39 +1,23 @@
 import SwiftUI
 
-/// Shared look of Pinkie on phone and computer; values come from the glass spec used by both.
+/// Shared look of Pinkie on phone and computer. Deep berry is the user, bright pink is Pinkie; everything else is porcelain and ink.
 enum Glass {
-    static let ink = both(0x1D181B, 0xF8EFF4)
-    static let inkSoft = both(0x564851, 0xCBB9C4)
-    static let paper = both(0xFFFFFF, 0x15101C)
-    static let accent = both(0xCF3A7B, 0xFF93C0)
-    static let cell = both(0xFFFFFF, 0xFFFFFF, 0.36, 0.09)
-    static let mine = both(0xF49EC2, 0x8D3462, 0.46, 0.50)
-    static let pane = both(0xFFFFFF, 0x2A1F2D, 0.28, 0.34)
-    static let edge = both(0xFFFFFF, 0xFFFFFF, 0.78, 0.18)
-    static let good = both(0x2BA55D, 0x4CD080)
-
-    static let rimLight = both(0xFFFFFF, 0xFFFFFF, 0.94, 0.34)
-    static let rimMid = both(0xFFFFFF, 0xFFFFFF, 0.32, 0.09)
-    static let rimDark = both(0xC98BA8, 0xE7A2C7, 0.38, 0.18)
-    static let sheenTop = both(0xFFFFFF, 0xFFFFFF, 0.36, 0.14)
-    static let sheenBottom = both(0xFFFFFF, 0xFFFFFF, 0.08, 0.03)
-    static let shadow = both(0x6B2848, 0x000000, 0.20, 0.48)
-
-    static var rim: LinearGradient {
-        LinearGradient(
-            stops: [
-                .init(color: self.rimLight, location: 0),
-                .init(color: self.rimMid, location: 0.45),
-                .init(color: self.rimDark, location: 1),
-            ],
-            startPoint: .topLeading,
-            endPoint: .bottomTrailing
-        )
-    }
-
-    static var sheen: LinearGradient {
-        LinearGradient(colors: [self.sheenTop, .clear, self.sheenBottom], startPoint: .top, endPoint: .bottom)
-    }
+    static let ink = both(0x20161B, 0xF4ECEF)
+    static let inkSoft = both(0x6E6167, 0xA99CA2)
+    static let base = both(0xF7F4F4, 0x110D0F)
+    static let accent = both(0xC22566, 0xFF8FBA)
+    static let cell = both(0xFFFFFF, 0x1C1719)
+    static let fill = both(0xF5F1F2, 0x272023)
+    static let mine = both(0x4A1D33, 0x5A2540)
+    static let onMine = both(0xFBF3F6, 0xFBEFF4)
+    static let primary = both(0x4A1D33, 0xF4ECEF)
+    static let onPrimary = both(0xFFF7FA, 0x2A0F1C)
+    static let picked = both(0x4A1D33, 0xFFE8F0, 0.10, 0.12)
+    static let pane = both(0xFFFFFF, 0x282024, 0.72, 0.74)
+    static let edge = both(0x3A1428, 0xFFE8F0, 0.09, 0.09)
+    static let good = both(0x2A7350, 0x6FCB98)
+    static let danger = both(0xB3261E, 0xFF8A80)
+    static let shadow = both(0x3A1428, 0x000000, 0.09, 0.50)
 
     enum Radius {
         static let sheet: CGFloat = 32
@@ -50,26 +34,10 @@ enum Glass {
     }
 }
 
+/// One quiet, near-neutral ground; depth comes from edges, shadows and the content behind the glass.
 struct Backdrop: View {
     var body: some View {
-        GeometryReader { space in
-            let size = space.size
-            let wide = max(size.width, size.height)
-            LinearGradient(colors: [Glass.both(0xF9D7E7, 0x231222), Glass.both(0xF6EAF3, 0x15101C), Glass.both(0xECE6FB, 0x101322)], startPoint: .top, endPoint: .bottom)
-                .overlay {
-                    Self.glow(Glass.both(0xF38DB8, 0xA63670, 0.72, 0.58), radius: wide * 0.55).position(x: size.width * 0.12, y: size.height * 0.08)
-                    Self.glow(Glass.both(0xB59CF6, 0x4E3FA3, 0.66, 0.56), radius: wide * 0.58).position(x: size.width * 0.92, y: size.height * 0.42)
-                    Self.glow(Glass.both(0xFCBA9E, 0x83305D, 0.56, 0.46), radius: wide * 0.54).position(x: size.width * 0.14, y: size.height * 0.80)
-                    Self.glow(Glass.both(0xEBA0D5, 0x2E4D88, 0.52, 0.46), radius: wide * 0.50).position(x: size.width * 0.86, y: size.height * 0.90)
-                }
-        }
-        .ignoresSafeArea()
-        .accessibilityHidden(true)
-    }
-
-    private static func glow(_ color: Color, radius: CGFloat) -> some View {
-        RadialGradient(colors: [color, color.opacity(0)], center: .center, startRadius: 0, endRadius: radius)
-            .frame(width: radius * 2, height: radius * 2)
+        Glass.base.ignoresSafeArea().accessibilityHidden(true)
     }
 }
 
@@ -80,16 +48,16 @@ extension View {
         if #available(iOS 26, *) {
             self.glassEffect(.regular.tint(Glass.pane), in: shape)
         } else {
-            self.background(shape.fill(.ultraThinMaterial).overlay(shape.fill(Glass.pane)).overlay(shape.fill(Glass.sheen)))
-                .overlay(shape.strokeBorder(Glass.rim, lineWidth: 1))
+            self.background(shape.fill(.ultraThinMaterial).overlay(shape.fill(Glass.pane)))
+                .overlay(shape.strokeBorder(Glass.edge, lineWidth: 1))
                 .shadow(color: Glass.shadow, radius: 18, y: 8)
         }
     }
 
     func cell() -> some View {
         let shape = RoundedRectangle(cornerRadius: Glass.Radius.cell, style: .continuous)
-        return self.background(shape.fill(Glass.cell).overlay(shape.fill(Glass.sheen).opacity(0.55)))
-            .overlay(shape.strokeBorder(Glass.rim, lineWidth: 1))
+        return self.background(shape.fill(Glass.cell))
+            .overlay(shape.strokeBorder(Glass.edge, lineWidth: 1))
     }
 }
 
@@ -99,10 +67,10 @@ struct MainPill: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.headline)
-            .foregroundStyle(Glass.paper)
+            .foregroundStyle(Glass.onPrimary)
             .padding(.horizontal, 20)
             .frame(minHeight: 50)
-            .background(Glass.ink, in: .capsule)
+            .background(Glass.primary, in: .capsule)
             .opacity(self.enabled ? (configuration.isPressed ? 0.75 : 1) : 0.35)
     }
 }
@@ -116,8 +84,8 @@ struct QuietPill: ButtonStyle {
             .foregroundStyle(Glass.ink)
             .padding(.horizontal, 20)
             .frame(minHeight: 50)
-            .background(Glass.cell, in: .capsule)
-            .overlay(Capsule().strokeBorder(Glass.rim, lineWidth: 1))
+            .background(Glass.fill, in: .capsule)
+            .overlay(Capsule().strokeBorder(Glass.edge, lineWidth: 1))
             .opacity(self.enabled ? (configuration.isPressed ? 0.6 : 1) : 0.4)
     }
 }
@@ -157,7 +125,7 @@ struct Field: View {
         .padding(.horizontal, 18)
         .padding(.vertical, 15)
         .background(shape.fill(Glass.cell))
-        .overlay(shape.strokeBorder(Glass.rim, lineWidth: 1))
+        .overlay(shape.strokeBorder(Glass.edge, lineWidth: 1))
         .accessibilityLabel(self.label)
     }
 }
@@ -166,7 +134,7 @@ struct Problem: View {
     let text: String?
 
     var body: some View {
-        if let text { Text(text).font(.subheadline).foregroundStyle(Glass.accent).multilineTextAlignment(.center) }
+        if let text { Text(text).font(.subheadline).foregroundStyle(Glass.danger).multilineTextAlignment(.center) }
     }
 }
 
@@ -207,7 +175,7 @@ struct PaneSheet<Content: View>: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .presentationDragIndicator(.visible)
         .presentationCornerRadius(Glass.Radius.sheet)
-        .presentationBackground { Rectangle().fill(.ultraThinMaterial).overlay(Glass.pane).overlay(Glass.sheen) }
+        .presentationBackground { Rectangle().fill(.ultraThinMaterial).overlay(Glass.pane) }
         .foregroundStyle(Glass.ink)
     }
 }
