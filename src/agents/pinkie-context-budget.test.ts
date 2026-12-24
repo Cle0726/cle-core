@@ -41,7 +41,7 @@ describe("C.le. relative context budget (apply-context-budget)", () => {
       window: 100_000,
       threshold: 85_000,
       reserve: 15_000,
-      keepRecent: 60_000,
+      keepRecent: 30_000,
       targetRatio: 0.6,
       triggerRatio: 0.85,
     });
@@ -54,13 +54,24 @@ describe("C.le. relative context budget (apply-context-budget)", () => {
     expect(compactionBudget(0).window).toBe(1_000_000);
   });
 
+  it("keeps a shorter tail on windows up to 256K so compaction does not fire again at once", () => {
+    // The kernel port had dropped this rule; 128K and 200K models compacted over and over.
+    for (const window of [128_000, 176_000, 200_000, 256_000]) {
+      const budget = compactionBudget(window);
+      expect(budget.keepRecent).toBe(Math.floor(window * 0.3));
+      expect(budget.threshold - budget.keepRecent).toBeGreaterThan(window / 2);
+    }
+    expect(compactionBudget(256_001).keepRecent).toBe(Math.floor(256_001 * 0.6));
+    expect(compactionBudget(1_000_000).keepRecent).toBe(600_000);
+  });
+
   it("reads context-policy.json from PINKIE_STATE_ROOT and ignores out-of-range values", () => {
     writePolicy({ triggerRatio: 0.7, targetRatio: 0.5, unknownContextWindow: 400_000 });
     expect(compactionBudget(100_000)).toEqual({
       window: 100_000,
       threshold: 70_000,
       reserve: 30_000,
-      keepRecent: 50_000,
+      keepRecent: 30_000,
       targetRatio: 0.5,
       triggerRatio: 0.7,
     });
@@ -92,10 +103,10 @@ describe("C.le. relative context budget (apply-context-budget)", () => {
       contextTokenBudget: 200_000,
     });
 
-    // 200 000 window: trigger 170 000, reserve 30 000, recent tail capped to 60% (120 000).
-    expect(result.compaction).toEqual({ reserveTokens: 30_000, keepRecentTokens: 120_000 });
+    // 200 000 window: trigger 170 000, reserve 30 000, recent tail capped to 30% on a small window (60 000).
+    expect(result.compaction).toEqual({ reserveTokens: 30_000, keepRecentTokens: 60_000 });
     expect(manager.applyOverrides).toHaveBeenCalledWith({
-      compaction: { reserveTokens: 30_000, keepRecentTokens: 120_000 },
+      compaction: { reserveTokens: 30_000, keepRecentTokens: 60_000 },
     });
     expect(shouldCompact(170_000, 200_000, { enabled: true, ...result.compaction })).toBe(false);
     expect(shouldCompact(170_001, 200_000, { enabled: true, ...result.compaction })).toBe(true);
