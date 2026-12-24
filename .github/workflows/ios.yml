@@ -15,7 +15,7 @@ concurrency:
 jobs:
   app:
     runs-on: macos-15-intel
-    timeout-minutes: 45
+    timeout-minutes: 60
     defaults:
       run:
         working-directory: apps/ios/Pinkie
@@ -35,9 +35,26 @@ jobs:
             -derivedDataPath build -skipPackagePluginValidation > build.log 2>&1 \
             || { grep -E "error:|✘|failed" build.log | sort -u | head -80; exit 1; }
           grep -E "Test run|✔ Suite" build.log | tail -8
+          echo "PHONE=$phone" >> "$GITHUB_ENV"
+      - name: Timetable from a stand-in school, to the reminder
+        run: |
+          python3 ../../shared/PinkieTimetable/fake_school.py > /tmp/school.log 2>&1 &
+          for try in 1 2; do
+            rm -rf timetable.xcresult
+            xcodebuild test -project Pinkie.xcodeproj -scheme Pinkie -destination "id=$PHONE" -only-testing:PinkieUITests/TimetableFlowTests \
+              -derivedDataPath build -resultBundlePath timetable.xcresult -skipPackagePluginValidation > timetable.log 2>&1 && passed=1 && break
+            grep -E "error:|failed" timetable.log | sort -u | head -20
+            # Only a simulator that never came up earns a second try.
+            grep -qE "Failed to launch|Timed out while|not ready|Lost connection" timetable.log || break
+          done
+          mkdir -p shots && xcrun xcresulttool export attachments --path timetable.xcresult --output-path shots || true
+          test -n "$passed"
       - if: always()
         uses: actions/upload-artifact@v7
         with:
           name: ios-build-log
-          path: apps/ios/Pinkie/build.log
+          path: |
+            apps/ios/Pinkie/build.log
+            apps/ios/Pinkie/timetable.log
+            apps/ios/Pinkie/shots
           if-no-files-found: ignore
