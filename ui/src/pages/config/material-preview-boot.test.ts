@@ -263,6 +263,53 @@ describe("installMaterialPreview", () => {
     expect(document.querySelector(".laolao-material-menu")).toBeNull();
   });
 
+  it("dismisses a visible action menu on outside pointerdown in capture, but leaves menu items clickable", async () => {
+    const result = install();
+    const anchor = document.createElement("button");
+    document.body.append(anchor);
+    const target = { path: "/mock/spec.md", name: "spec.md", kind: "text" };
+    result.publicApi.showActionMenu(target, anchor);
+    const menu = document.querySelector(".laolao-material-menu");
+    expect(menu).not.toBeNull();
+    menu
+      ?.querySelector("[role=menuitem]")
+      ?.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
+    expect(menu?.isConnected).toBe(true);
+
+    const outside = document.createElement("button");
+    document.body.append(outside);
+    // The listener must run before another widget stops propagation.
+    outside.addEventListener("pointerdown", (event) => event.stopPropagation());
+    outside.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
+    expect(menu?.isConnected).toBe(false);
+  });
+
+  it.each([true, false])(
+    "does not show a late check menu or error after outside pointerdown (ok=%s)",
+    async (ok) => {
+      const rail = buildRail(["first.txt"]);
+      let complete: ((result: { ok: boolean }) => void) | undefined;
+      const previewMaterial = vi.fn(
+        () =>
+          new Promise<{ ok: boolean }>((settle) => {
+            complete = settle;
+          }),
+      );
+      vi.stubGlobal("pywebview", { api: { preview_material: previewMaterial } });
+      const result = install();
+      result.publicApi.decorateRail(rail);
+      rail.querySelector<HTMLButtonElement>("[data-laolao-file-actions='1']")?.click();
+      await flush();
+      expect(previewMaterial).toHaveBeenCalledTimes(1);
+      expect(complete).toBeTypeOf("function");
+      document.body.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
+      complete?.({ ok });
+      await flush();
+      expect(document.querySelector(".laolao-material-menu")).toBeNull();
+      expect(document.querySelector(".laolao-material-menu--error")).toBeNull();
+    },
+  );
+
   it("routes recognized document links directly and leaves default-app fallback explicit", async () => {
     const path = "/mock/draft.txt";
     const markdown = document.createElement("div");

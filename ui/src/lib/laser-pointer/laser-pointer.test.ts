@@ -565,6 +565,25 @@ describe("spotlight and magnifier", () => {
 });
 
 describe("settings panel", () => {
+  // jsdom has no layout; model the actual responsive stylesheet's panel size
+  // so anchored dialog geometry is tested with measured dimensions.
+  beforeEach(() => {
+    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(
+      function (this: HTMLElement) {
+        return this.id === LASER_SETTINGS_ID
+          ? Math.min(SETTINGS_WIDTH, window.innerWidth - 2 * SETTINGS_EDGE)
+          : 0;
+      },
+    );
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(
+      function (this: HTMLElement) {
+        return this.id === LASER_SETTINGS_ID
+          ? Math.min(SETTINGS_MAX_HEIGHT, window.innerHeight - 56)
+          : 0;
+      },
+    );
+  });
+
   it("opens from the launcher's right-click with the injection's sliders, colours and foot", () => {
     footer();
     const p = make();
@@ -593,7 +612,13 @@ describe("settings panel", () => {
       "放大倍率",
       "颜色",
     ]);
-    expect(panel.querySelectorAll('input[type="range"]').length).toBe(9);
+    expect(panel.querySelectorAll('.laser-fields input[type="range"]').length).toBe(9);
+    expect(panel.firstElementChild?.tagName).toBe("H4");
+    for (const input of panel.querySelectorAll<HTMLInputElement>('input[type="range"]')) {
+      expect(input.id).toMatch(/^pinkie-laser-range-/);
+      expect(input.labels?.[0]?.textContent).toBe(input.getAttribute("aria-label"));
+    }
+    expect(document.activeElement).toBe(panel.querySelector("h4 button"));
     expect(
       [...panel.querySelectorAll(".laser-swatch")].map((s) => s.getAttribute("aria-pressed")),
     ).toEqual(["true", "false", "false", "false"]);
@@ -611,10 +636,10 @@ describe("settings panel", () => {
     const inView = (panel: HTMLElement, height: number) => {
       const top = Number.parseFloat(panel.style.top);
       const left = Number.parseFloat(panel.style.left);
-      expect(top).toBeGreaterThanOrEqual(SETTINGS_EDGE);
+      expect(top).toBeGreaterThanOrEqual(48);
       expect(top + height).toBeLessThanOrEqual(window.innerHeight - SETTINGS_EDGE);
       expect(left).toBeGreaterThanOrEqual(SETTINGS_EDGE);
-      expect(left + SETTINGS_WIDTH).toBeLessThanOrEqual(window.innerWidth - SETTINGS_EDGE);
+      expect(left + panel.offsetWidth).toBeLessThanOrEqual(window.innerWidth - SETTINGS_EDGE);
     };
     // The right rail entry sits near the top right: no room above, so below.
     const rail = document.createElement("button");
@@ -625,17 +650,19 @@ describe("settings panel", () => {
     p.openSettings(rail);
     let panel = document.getElementById(LASER_SETTINGS_ID)!;
     expect(panel.style.top).toBe(`${96 + SETTINGS_GAP}px`);
-    inView(panel, Math.min(SETTINGS_MAX_HEIGHT, window.innerHeight - 2 * SETTINGS_EDGE));
-    p.openSettings();
+    inView(panel, panel.offsetHeight);
 
-    // A short window: the 600px panel is clamped to the top edge, not pushed off.
+    // Resize while open, using the legacy 48 px protected titlebar and
+    // 8 px bottom margin; the measured panel scrolls its fields internally.
     const tall = vi.spyOn(window, "innerHeight", "get").mockReturnValue(500);
-    p.openSettings(rail);
-    panel = document.getElementById(LASER_SETTINGS_ID)!;
-    expect(panel.style.top).toBe(`${SETTINGS_EDGE}px`);
-    inView(panel, 500 - 2 * SETTINGS_EDGE);
+    const narrow = vi.spyOn(window, "innerWidth", "get").mockReturnValue(260);
+    window.dispatchEvent(new Event("resize"));
+    expect(panel.style.top).toBe("48px");
+    expect(panel.offsetWidth).toBe(244);
+    inView(panel, panel.offsetHeight);
     p.openSettings();
     tall.mockRestore();
+    narrow.mockRestore();
 
     // A hidden anchor (zero rect) falls back to the bottom-left corner.
     rail.getBoundingClientRect = () =>
@@ -643,7 +670,7 @@ describe("settings panel", () => {
     p.openSettings(rail);
     panel = document.getElementById(LASER_SETTINGS_ID)!;
     expect(panel.style.left).toBe(`${SETTINGS_EDGE}px`);
-    inView(panel, Math.min(SETTINGS_MAX_HEIGHT, window.innerHeight - 2 * SETTINGS_EDGE));
+    inView(panel, panel.offsetHeight);
     p.openSettings();
     expect(document.getElementById(LASER_SETTINGS_ID)).toBeNull();
   });
@@ -708,35 +735,61 @@ describe("settings panel", () => {
   });
 
   it("closes on an outside pointerdown or the first Escape; the next Escape leaves the toolbox", () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-    try {
-      const add = vi.spyOn(window, "addEventListener");
-      const remove = vi.spyOn(window, "removeEventListener");
-      const p = make();
-      p.on();
-      p.openSettings();
-      const panel = document.getElementById(LASER_SETTINGS_ID)!;
-      // The opening click must not close it: the listener arrives a task later.
-      document.body.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
-      expect(document.getElementById(LASER_SETTINGS_ID)).toBe(panel);
-      vi.advanceTimersByTime(0);
-      const dismiss = add.mock.calls.findLast((c) => c[0] === "pointerdown")?.[1];
-      panel.querySelector("input")!.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
-      expect(document.getElementById(LASER_SETTINGS_ID)).toBe(panel);
-      document.body.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
-      expect(document.getElementById(LASER_SETTINGS_ID)).toBeNull();
-      expect(remove).toHaveBeenCalledWith("pointerdown", dismiss);
-      expect(p.active()).toBe(true);
+    footer();
+    const p = make();
+    p.mountLauncher();
+    const anchor = document.getElementById(LASER_ENTRY_ID)!;
+    p.on();
+    p.openSettings(anchor);
+    const panel = document.getElementById(LASER_SETTINGS_ID)!;
+    // A pointer event on the opener or within the dialog must not dismiss it.
+    anchor.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
+    panel.querySelector("input")!.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
+    expect(document.getElementById(LASER_SETTINGS_ID)).toBe(panel);
+    document.body.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
+    expect(document.getElementById(LASER_SETTINGS_ID)).toBeNull();
+    expect(p.active()).toBe(true);
 
-      p.openSettings();
-      pressKey({ key: "Escape" });
-      expect(document.getElementById(LASER_SETTINGS_ID)).toBeNull();
-      expect(p.active()).toBe(true);
-      pressKey({ key: "Escape" });
-      expect(p.active()).toBe(false);
-    } finally {
-      vi.useRealTimers();
-    }
+    p.openSettings(anchor);
+    const closer = document.querySelector<HTMLButtonElement>(`#${LASER_SETTINGS_ID} h4 button`)!;
+    expect(document.activeElement).toBe(closer);
+    expect(pressKey({ key: "Escape", isComposing: true }, closer).defaultPrevented).toBe(false);
+    expect(closer.isConnected).toBe(true);
+    expect(p.active()).toBe(true);
+    const received = vi.fn();
+    anchor.addEventListener("keydown", received);
+    const escape = pressKey({ key: "Escape" }, anchor);
+    expect(escape.defaultPrevented).toBe(true);
+    expect(received).not.toHaveBeenCalled();
+    expect(document.getElementById(LASER_SETTINGS_ID)).toBeNull();
+    expect(document.activeElement).toBe(anchor);
+    expect(p.active()).toBe(true);
+    // The old dialog's capture listener is gone, so the second Escape exits.
+    pressKey({ key: "Escape" });
+    expect(p.active()).toBe(false);
+  });
+
+  it("dismisses and returns focus on Escape or close even before enabling the overlay", () => {
+    footer();
+    const p = make();
+    p.mountLauncher();
+    const anchor = document.getElementById(LASER_ENTRY_ID)!;
+    p.openSettings(anchor);
+    const closer = document.querySelector<HTMLButtonElement>(`#${LASER_SETTINGS_ID} h4 button`)!;
+    expect(document.activeElement).toBe(closer);
+    expect(p.active()).toBe(false);
+    const composing = pressKey({ key: "Escape", isComposing: true }, closer);
+    expect(composing.defaultPrevented).toBe(false);
+    expect(closer.isConnected).toBe(true);
+    const escape = pressKey({ key: "Escape" }, closer);
+    expect(escape.defaultPrevented).toBe(true);
+    expect(closer.isConnected).toBe(false);
+    expect(document.activeElement).toBe(anchor);
+    p.openSettings(anchor);
+    document.querySelector<HTMLButtonElement>(`#${LASER_SETTINGS_ID} h4 button`)!.click();
+    expect(document.activeElement).toBe(anchor);
+    // No stale capture listener after dismissal.
+    expect(pressKey({ key: "Escape" }, anchor).defaultPrevented).toBe(false);
   });
 
   it("closes with the overlay", () => {
