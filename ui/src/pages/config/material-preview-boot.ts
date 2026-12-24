@@ -339,7 +339,11 @@ export function installMaterialPreview(
   };
 
   const openImageLarge = (source: string, name: string): void => {
-    method(win["__pinkieImageViewer"], "open")?.(source, name);
+    const open =
+      method(win["__laolaoImageViewer"], "open") ??
+      method(field(win["Pinkie"], "imageViewer"), "open") ??
+      method(win["__pinkieImageViewer"], "open");
+    open?.(source, name);
   };
 
   // The panel's toast is preferred when it exposes one; otherwise the card's
