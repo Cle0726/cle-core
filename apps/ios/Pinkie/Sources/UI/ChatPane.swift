@@ -2,17 +2,56 @@ import OpenClawChatUI
 import PhotosUI
 import SwiftUI
 
-/// The conversation fills the page; bar and composer float over it.
-struct ChatPane: View {
+/// Nothing said yet and nothing going on.
+@MainActor
+func isBlank(_ chat: OpenClawChatViewModel) -> Bool {
+    !chat.isLoading && chat.pendingRunCount == 0 && chat.streamingAssistantText?.isEmpty != false && shown(chat).isEmpty
+}
+
+@MainActor
+private func shown(_ chat: OpenClawChatViewModel) -> [OpenClawChatMessage] {
+    chat.messages.filter { ["user", "assistant"].contains($0.role.lowercased()) && !isInternal($0) && (!words($0).isEmpty || !pictures($0).isEmpty) }
+}
+
+/// The conversation fills the page; bar and composer float over it. A blank one shows [desk] instead.
+struct ChatPane<Desk: View>: View {
     @Bindable var chat: OpenClawChatViewModel
     let cards: PinkieCards
     var member: PinkieMembership?
     var onPlans: () -> Void = {}
     let onOpen: (PinkieCard) -> Void
+    @ViewBuilder let desk: () -> Desk
 
-    private var rows: [OpenClawChatMessage] { self.chat.messages.filter { ["user", "assistant"].contains($0.role.lowercased()) && !isInternal($0) && (!words($0).isEmpty || !pictures($0).isEmpty) } }
+    private var rows: [OpenClawChatMessage] { shown(self.chat) }
 
     var body: some View {
+        Group {
+            if isBlank(self.chat) {
+                self.desk()
+            } else {
+                self.thread
+            }
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            VStack(spacing: 10) {
+                // Lines that come and go sit above the card, so its buttons stay where they are.
+                let more = self.cards.commands.count + self.cards.waiting.count - 1
+                if more > 0 { Text("还有 \(more) 件等你").font(.caption).foregroundStyle(Glass.inkSoft) }
+                if self.chat.errorText != nil { Problem(text: "这条没有完成，请重试。") }
+                if let member = self.member { UsageNotice(member: member, action: self.onPlans) }
+                if let command = self.cards.commands.first {
+                    CommandCard(cards: self.cards, command: command)
+                } else if let card = self.cards.waiting.first {
+                    CardPreview(cards: self.cards, card: card) { self.onOpen(card) }
+                }
+                Composer(chat: self.chat)
+            }
+            .padding(.horizontal, 14)
+            .padding(.bottom, 8)
+        }
+    }
+
+    private var thread: some View {
         ScrollView {
             LazyVStack(spacing: 10) {
                 ForEach(self.rows) { MessageRow(message: $0) }
@@ -31,25 +70,7 @@ struct ChatPane: View {
         .defaultScrollAnchor(.bottom)
         .scrollDismissesKeyboard(.interactively)
         .overlay {
-            if self.rows.isEmpty, self.chat.pendingRunCount == 0 {
-                if self.chat.isLoading { ProgressView() } else { Text("有什么要做的？").font(.title2.weight(.semibold)) }
-            }
-        }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            VStack(spacing: 10) {
-                if let command = self.cards.commands.first {
-                    CommandCard(cards: self.cards, command: command)
-                } else if let card = self.cards.waiting.first {
-                    CardPreview(cards: self.cards, card: card) { self.onOpen(card) }
-                }
-                let more = self.cards.commands.count + self.cards.waiting.count - 1
-                if more > 0 { Text("还有 \(more) 件等你").font(.caption).foregroundStyle(Glass.inkSoft) }
-                if self.chat.errorText != nil { Problem(text: "这条没有完成，请重试。") }
-                if let member = self.member { UsageNotice(member: member, action: self.onPlans) }
-                Composer(chat: self.chat)
-            }
-            .padding(.horizontal, 14)
-            .padding(.bottom, 8)
+            if self.rows.isEmpty, self.chat.pendingRunCount == 0, self.chat.isLoading { ProgressView() }
         }
     }
 }
@@ -93,6 +114,14 @@ private func pictures(_ message: OpenClawChatMessage) -> [Data] {
 
 /// Messages the computer itself wrote into the chat, e.g. "a watched window changed".
 func automaticNote(_ text: String) -> String? {
+    // The answer to a question, sent in the computer's own wording: show only what was chosen.
+    if let answer = text.firstMatch(of: /^(?:\[[^\]]{6,40}\]\s*)?【回答(?:碧琪的)?提问】[^\n]*\n([\s\S]+)/) {
+        return String(answer.1.trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "我的选择：", with: "你选了：")
+            .replacingOccurrences(of: "我的想法：", with: "你回答：")
+            .replacingOccurrences(of: "\n", with: "，")
+            .prefix(80))
+    }
     guard let found = text.firstMatch(of: /^(?:\[[^\]]{6,40}\]\s*)?【(盯着|确认卡|卡片回复|接着做|每日早报|每日晚报)】([^\n]*)/) else { return nil }
     if found.1 == "接着做" { return "重启后接着做" }
     if found.1 == "每日早报" || found.1 == "每日晚报" { return String(found.1) }

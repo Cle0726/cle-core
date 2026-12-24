@@ -43,7 +43,7 @@ targets:
     info:
       path: Info.plist
       properties:
-        CFBundleDisplayName: 碧琪
+        CFBundleDisplayName: Pinkie
         CFBundleDevelopmentRegion: zh_CN
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)

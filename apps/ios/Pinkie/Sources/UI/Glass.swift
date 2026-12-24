@@ -18,6 +18,7 @@ enum Glass {
     static let good = both(0x2A7350, 0x6FCB98)
     static let danger = both(0xB3261E, 0xFF8A80)
     static let shadow = both(0x3A1428, 0x000000, 0.09, 0.50)
+    static let line = both(0x3A1428, 0xFFE8F0, 0.09, 0.08)
 
     enum Radius {
         static let sheet: CGFloat = 32
@@ -58,6 +59,18 @@ extension View {
         let shape = RoundedRectangle(cornerRadius: Glass.Radius.cell, style: .continuous)
         return self.background(shape.fill(Glass.cell))
             .overlay(shape.strokeBorder(Glass.edge, lineWidth: 1))
+    }
+
+    /// Blur under the floating bar that fades out downwards, so text never runs into the pills.
+    func topFade() -> some View {
+        self.background(alignment: .top) {
+            Rectangle()
+                .fill(.ultraThinMaterial)
+                .mask(LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.55), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom))
+                .padding(.bottom, -22)
+                .ignoresSafeArea(edges: .top)
+                .allowsHitTesting(false)
+        }
     }
 }
 
@@ -103,6 +116,11 @@ struct RoundButton: View {
         .glass(.circle)
         .accessibilityLabel(self.label)
     }
+}
+
+/// Settings-style list: one cell, hairlines between the rows.
+struct RowDivider: View {
+    var body: some View { Rectangle().fill(Glass.line).frame(height: 1).padding(.horizontal, 16) }
 }
 
 struct Field: View {
