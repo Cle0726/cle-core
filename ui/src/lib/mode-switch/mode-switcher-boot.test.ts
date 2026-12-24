@@ -302,6 +302,117 @@ describe("installModeSwitcher — render()", () => {
   });
 });
 
+describe("installModeSwitcher — covered destination reveal", () => {
+  it.each([
+    ["chat", "metre", "main", "metre"],
+    ["metre", "learning", "metre", "learning"],
+  ] as const)(
+    "paints %s → %s while the cover is still connected, without carrying the old portrait",
+    async (source, target, sourceAgent, targetAgent) => {
+      setUrl(`?session=agent:${sourceAgent}:main`);
+      const { crumb } = mountChrome();
+      const overlay = document.createElement("section");
+      overlay.className = "laolao-mode-transition";
+      const coverage = Promise.withResolvers<void>();
+      const reveal = Promise.withResolvers<void>();
+      const finish = vi.fn(async () => {
+        await reveal.promise;
+        overlay.remove();
+      });
+      const play = vi.fn(() => {
+        document.body.append(overlay);
+        return {
+          overlay,
+          ready: Promise.resolve(),
+          covered: coverage.promise,
+          finish,
+          waiting: vi.fn(),
+          abort: () => overlay.remove(),
+        };
+      });
+      vi.stubGlobal("PinkieMetreTransition", { play, leave: () => null });
+      vi.stubGlobal("PinkieModeTransitionFx", { play });
+      const handle = install();
+      handle.publicApi.render();
+      const modeChanges: string[] = [];
+      const onModeChange = (event: Event) =>
+        modeChanges.push((event as CustomEvent<{ mode: string }>).detail.mode);
+      window.addEventListener("laolao:modechange", onModeChange);
+      const switching = handle.publicApi.switchMode(target);
+      try {
+        await vi.waitFor(() => expect(play).toHaveBeenCalledOnce());
+        expect(overlay.isConnected).toBe(true);
+        expect(document.documentElement.dataset.laolaoMode).toBe(source);
+        expect(switcherEl().dataset.mode).toBe(source);
+        expect(modeChanges).toEqual([]);
+
+        coverage.resolve();
+        await vi.waitFor(() => expect(finish).toHaveBeenCalledOnce(), { timeout: 2000 });
+
+        // finish() is still waiting: the destination must be painted behind the
+        // fully opaque cover, not only after the transition promise settles.
+        expect(overlay.isConnected).toBe(true);
+        expect(new URL(location.href).searchParams.get("session")).toBe(
+          `agent:${targetAgent}:main`,
+        );
+        expect(document.documentElement.dataset.laolaoMode).toBe(target);
+        expect(document.documentElement.hasAttribute("data-laolao-mode-pending")).toBe(false);
+        expect(switcherEl().dataset.mode).toBe(target);
+        expect(crumb.textContent).toContain(target === "metre" ? "Metre" : "学习模式");
+        expect(switcherEl().querySelector(".laolao-mode-button__portrait-leaving")).toBeNull();
+        expect(modeChanges).toEqual([target]);
+
+        reveal.resolve();
+        await switching;
+        expect(overlay.isConnected).toBe(false);
+        expect(modeChanges).toEqual([target]);
+      } finally {
+        window.removeEventListener("laolao:modechange", onModeChange);
+        coverage.resolve();
+        reveal.resolve();
+        release(handle);
+        await switching;
+        vi.unstubAllGlobals();
+      }
+    },
+  );
+
+  it("keeps ordinary Pinkie portrait swaps deferred until the cover finishes", async () => {
+    setUrl("?session=agent:main:main");
+    mountChrome();
+    const overlay = document.createElement("section");
+    const reveal = Promise.withResolvers<void>();
+    const finish = vi.fn(async () => {
+      await reveal.promise;
+      overlay.remove();
+    });
+    vi.stubGlobal("PinkieModeTransitionFx", {
+      play: () => {
+        document.body.append(overlay);
+        return { overlay, ready: Promise.resolve(), covered: Promise.resolve(), finish };
+      },
+    });
+    const handle = install();
+    handle.publicApi.render();
+    const switching = handle.publicApi.switchMode("project");
+    try {
+      await vi.waitFor(() => expect(finish).toHaveBeenCalledOnce(), { timeout: 2000 });
+      expect(overlay.isConnected).toBe(true);
+      expect(document.documentElement.dataset.laolaoMode).toBe("project");
+      expect(switcherEl().dataset.mode).toBe("chat");
+      reveal.resolve();
+      await switching;
+      expect(switcherEl().dataset.mode).toBe("project");
+      expect(switcherEl().querySelector(".laolao-mode-button__portrait-leaving")).not.toBeNull();
+    } finally {
+      reveal.resolve();
+      release(handle);
+      await switching;
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
 describe("installModeSwitcher — menu", () => {
   function focusMenuItem(trigger = switcherEl()): HTMLButtonElement {
     trigger.focus();

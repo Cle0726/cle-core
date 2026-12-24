@@ -51,6 +51,7 @@ export interface MaterialPreviewPanelHandle {
   showActionMenu: (target: MaterialTarget, anchor: Element, rail?: Element | null) => void;
   checkAndShowActionMenu: (target: MaterialTarget, anchor: Element, rail?: Element | null) => void;
   closeActionMenu: () => void;
+  dismissActionMenuOutside: (target: Node) => void;
   dispose: () => void;
 }
 
@@ -506,6 +507,14 @@ export function createMaterialPreviewPanel(
     actionCheck = null;
   }
 
+  function dismissActionMenuOutside(target: Node): void {
+    // No mounted menu can also mean a check is still pending. Invalidate its
+    // token on outside interaction so a late success/error cannot show a menu.
+    if (!actionMenu?.contains(target)) {
+      closeActionMenu();
+    }
+  }
+
   function showFileActionError(message: string): void {
     if (disposed) {
       return;
@@ -895,6 +904,7 @@ export function createMaterialPreviewPanel(
     showActionMenu,
     checkAndShowActionMenu,
     closeActionMenu,
+    dismissActionMenuOutside,
     dispose,
   };
 }
