@@ -128,9 +128,12 @@ private struct Writing: View, Animatable {
     var written: Double
     var tapped: Double
 
-    var animatableData: AnimatablePair<Double, Double> {
+    nonisolated var animatableData: AnimatablePair<Double, Double> {
         get { AnimatablePair(self.written, self.tapped) }
-        set { (self.written, self.tapped) = (newValue.first, newValue.second) }
+        set {
+            self.written = newValue.first
+            self.tapped = newValue.second
+        }
     }
 
     var body: some View {
