@@ -97,6 +97,57 @@ describe("K6 cle-stage boot coexistence", () => {
     }
   });
 
+  it("classifies image reads using the live tool-image bridge and falls back to the older trace map", () => {
+    const target: CleStageTarget = {
+      document,
+      location: window.location,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    };
+    const pane = document.createElement("div");
+    pane.innerHTML = '<div class="pinkie-process"></div>';
+    const root = document.documentElement;
+    const oldLite = root.dataset.pinkieLite;
+    root.dataset.pinkieLite = "1";
+    document.body.append(pane);
+    const controller = startCleStage(target);
+    const trace = { images: [{ src: "data:image/png;base64,fixture" }] };
+    const addRead = (id: string) => {
+      const host = document.createElement("div");
+      host.dataset.messageId = `tool:read:${id}`;
+      host.innerHTML =
+        '<div class="chat-tool-msg-summary"><span class="chat-tool-msg-summary__label">read</span></div>';
+      pane.firstElementChild!.append(host);
+      controller!.scan();
+      return host.firstElementChild!.getAttribute("data-tool-kind");
+    };
+    try {
+      expect(controller).not.toBeNull();
+      expect(addRead("none")).toBe("read");
+      // The native owner can arrive after the stage has started.
+      Reflect.set(target, "__pinkieToolImages", { traces: { native: trace } });
+      expect(addRead("native")).toBe("view");
+      Reflect.set(target, "__pinkieToolImages", { traces: { conflict: { images: [] } } });
+      Reflect.set(target, "__laolaoToolImageTraces", { conflict: trace, stale: trace });
+      expect(addRead("conflict")).toBe("read");
+      expect(addRead("stale")).toBe("read");
+      Reflect.set(target, "__pinkieToolImages", { traces: {} });
+      Reflect.set(target, "__laolaoToolImageTraces", { emptyPrimary: trace });
+      expect(addRead("emptyPrimary")).toBe("read");
+      Reflect.deleteProperty(target, "__pinkieToolImages");
+      Reflect.set(target, "__laolaoToolImageTraces", { legacy: trace });
+      expect(addRead("legacy")).toBe("view");
+    } finally {
+      controller?.dispose();
+      pane.remove();
+      if (oldLite === undefined) {
+        delete root.dataset.pinkieLite;
+      } else {
+        root.dataset.pinkieLite = oldLite;
+      }
+    }
+  });
+
   it("defers during interactive readyState and installs __cleStage + Pinkie.cleStage on DOMContentLoaded", () => {
     vi.spyOn(document, "readyState", "get").mockReturnValue("interactive");
     const domWatchCalls: string[] = [];
