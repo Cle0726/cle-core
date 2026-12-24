@@ -402,6 +402,7 @@ private fun MenuSheet(
   val session by app.pinkie.session.collectAsState()
   val action = rememberAction()
   val member by app.pinkie.membership.collectAsState()
+  val uninvited by app.pinkie.uninvited.collectAsState()
   val trust by app.pinkieCards.fullTrust.collectAsState()
   val briefing by app.pinkieCards.briefing.collectAsState()
   LaunchedEffect(Unit) { quietly { app.pinkieCards.refreshTrust() } }
@@ -411,6 +412,9 @@ private fun MenuSheet(
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
       // The panel grows upwards from the bottom, so the rows below never move under a finger.
       member?.let { MembershipCell(it, onPlans) }
+      uninvited?.let {
+        GlassGroup { Text(it, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) }
+      }
       GlassGroup {
         var saving by remember { mutableStateOf("") }
         SwitchRow("完全授权", on = trust, enabled = !action.busy, saving = action.busy && saving == "trust") { wanted ->

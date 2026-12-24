@@ -34,6 +34,14 @@ class PinkieLink(
   /** Null until the service says; the menu, the plans page and the notice read the same answer. */
   val membership: StateFlow<PinkieMembership?> = _membership.asStateFlow()
 
+  private val _uninvited = MutableStateFlow<String?>(null)
+
+  /** Why there are no tiers to show: the account was not made with an invitation. */
+  val uninvited: StateFlow<String?> = _uninvited.asStateFlow()
+
+  /** Making an account and asking for a new password need no sign-in. */
+  val accounts: PinkieAccountApi get() = api
+
   suspend fun signIn(
     username: String,
     password: String,
@@ -46,6 +54,7 @@ class PinkieLink(
     // Connections made under the previous sign-in carry a credential that no longer exists.
     linkedEntries().forEach { prefs.saveGatewayCustomHeaders(it.stableId, headers(next, it.stableId.substringAfter('|'))) }
     _membership.value = null
+    _uninvited.value = null
     _session.value = next
   }
 
@@ -59,6 +68,7 @@ class PinkieLink(
     prefs.remove(EVENT_CURSOR_KEY)
     _session.value = null
     _membership.value = null
+    _uninvited.value = null
     api.signOut(current)
   }
 
@@ -70,9 +80,21 @@ class PinkieLink(
 
   private suspend fun keepMembership(ask: suspend (PinkieSession) -> PinkieMembership) =
     signedIn { current ->
-      val next = ask(current)
+      val next =
+        try {
+          ask(current)
+        } catch (err: PinkieException) {
+          if (err.code == "NEED_INVITE" && _session.value == current) {
+            _membership.value = null
+            _uninvited.value = err.message
+          }
+          throw err
+        }
       // An answer for an account that has since signed out belongs to nobody.
-      if (_session.value == current) _membership.value = next
+      if (_session.value == current) {
+        _membership.value = next
+        _uninvited.value = null
+      }
     }
 
   /** One question to the model that comes with the account, without the computer. */
