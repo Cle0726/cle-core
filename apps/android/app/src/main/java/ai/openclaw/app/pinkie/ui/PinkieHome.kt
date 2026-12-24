@@ -115,19 +115,6 @@ internal fun HomeScreen(
   val behind = rememberHazeState()
   Box(modifier = Modifier.fillMaxSize()) {
     ChatPane(viewModel = viewModel, cards = cards, answers = app.pinkieCards, behind = behind, onOpenCard = { openCard = it }) { padding ->
-      Desk(
-        live = app.liveScreen,
-        connected = connection.isConnected,
-        watching = sheet == null && openCard == null,
-        padding = padding,
-        onOpen = { fullScreen = true },
-        onTakeOver = {
-          fullScreen = true
-          takeOver.run { app.liveScreen.takeOver() }
-        },
-        // The composer takes it as a draft: filled in, not sent.
-        onPick = { app.pinkieShare.offer(PinkieSharedDraft(text = it)) },
-      )
     }
     val statusBar = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     Box(Modifier.fillMaxWidth().height(statusBar + 76.dp).glassFade(behind))
