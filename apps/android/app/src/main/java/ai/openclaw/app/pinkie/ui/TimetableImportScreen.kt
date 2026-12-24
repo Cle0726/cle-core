@@ -256,7 +256,8 @@ internal fun TimetableImportScreen(
       importing.receive(message)
       visit.receive(origin, message)?.let { page.view.evaluateJavascript(it, null) }
     }
-    val start = app.schools.last?.takeIf { it.id == school.id && it.script == adapter.script }?.address ?: adapter.url
+    val last = app.schools.last
+    val start = if (last?.id == school.id && last.script == adapter.script) last.address else adapter.url
     page.address = start
     page.go(start)
   }
