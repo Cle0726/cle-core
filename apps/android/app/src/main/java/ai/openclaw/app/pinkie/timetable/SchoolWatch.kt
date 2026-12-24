@@ -187,9 +187,8 @@ class SchoolWatch(
     // The timetable already said it.
     val rest = notices.filter { notice -> changes.none { it.course.isNotBlank() && it.course in notice } }
     if (rest.isEmpty()) return
-    reader
-      .read(rest, store.state.value.courses.map { it.name }.distinct())
-      .forEach { show(it.hashCode(), it.title, it.text) }
+    val courses = store.state.value.courses.map { it.name }.distinct()
+    reader.read(rest, courses).forEach { show(it.hashCode(), it.title, it.text) }
   }
 
   private fun show(
