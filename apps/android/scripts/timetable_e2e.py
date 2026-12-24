@@ -16,7 +16,8 @@ import fake_school
 apk, shots = sys.argv[1], pathlib.Path(sys.argv[2])
 shots.mkdir(parents=True, exist_ok=True)
 APP = 'cv.cle0726.pinkie'
-SITE = 'http://10.0.2.2:8765/kb'
+SITE = f'http://10.0.2.2:{fake_school.PORT}/kb'
+
 
 def adb(*args, check=True, binary=False):
     done = subprocess.run(['adb', *args], capture_output=True, timeout=90)
