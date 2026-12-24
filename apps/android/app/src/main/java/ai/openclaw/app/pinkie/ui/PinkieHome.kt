@@ -172,7 +172,7 @@ internal suspend fun quietly(block: suspend () -> Unit) {
 }
 
 @Composable
-private fun AskForReminders() {
+internal fun AskForReminders() {
   if (Build.VERSION.SDK_INT < 33) return
   val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
   // Android itself stops asking after the user said no twice.
@@ -378,6 +378,11 @@ private fun MenuSheet(
         SwitchRow("完全授权", on = trust, enabled = !action.busy) { wanted -> action.run { app.pinkieCards.setFullTrust(wanted) } }
         GroupLine()
         SwitchRow("每日早晚报", on = briefing, enabled = !action.busy) { wanted -> action.run { app.pinkieCards.setBriefing(wanted) } }
+        GroupLine()
+        MenuRow("课表") {
+          onClose()
+          app.timetable.shown.value = true
+        }
         GroupLine()
         MenuRow("我的电脑", onClick = onComputers)
         GroupLine()

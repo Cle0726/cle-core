@@ -81,6 +81,8 @@ android {
     getByName("main") {
       assets.directories.add("../../shared/OpenClawKit/Sources/OpenClawKit/Resources")
       assets.directories.add(thirdPartyLicensesDir.path)
+      // School timetable scripts, shared with the iPhone app.
+      assets.directories.add("../../shared/PinkieTimetable/assets")
     }
   }
 

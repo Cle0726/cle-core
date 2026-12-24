@@ -1,0 +1,63 @@
+package ai.openclaw.app.pinkie.timetable
+
+import android.content.res.AssetManager
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+
+/** One way to read one school's timetable page. */
+@Serializable
+data class SchoolAdapter(
+  val name: String,
+  val script: String,
+  val url: String = "",
+  val note: String = "",
+  val by: String = "",
+)
+
+@Serializable
+data class School(
+  val id: String,
+  val name: String,
+  val initial: String,
+  val adapters: List<SchoolAdapter>,
+)
+
+@Serializable
+private data class SchoolIndex(
+  val schools: List<School>,
+)
+
+/** The scripts from ShiGuangSchedule/shiguang_warehouse that ship with the app. */
+class SchoolScripts(
+  private val assets: AssetManager,
+) {
+  private val json = Json { ignoreUnknownKeys = true }
+
+  fun schools(): List<School> = json.decodeFromString(SchoolIndex.serializer(), read("schools.json")).schools
+
+  fun runnable(adapter: SchoolAdapter): String = runnable(bridge = read("bridge.js"), script = read("scripts/${adapter.script}"))
+
+  private fun read(path: String): String = assets.open("kebiao/$path").bufferedReader().use { it.readText() }
+}
+
+/** Schools whose name or id contains what was typed; the general systems come first. */
+fun List<School>.matching(typed: String): List<School> {
+  val wanted = typed.trim()
+  if (wanted.isEmpty()) return this
+  return filter { it.name.contains(wanted, ignoreCase = true) || it.id.contains(wanted, ignoreCase = true) }
+}
+
+/** The script in a scope of its own; the bridge can look up its check functions by name. */
+internal fun runnable(
+  bridge: String,
+  script: String,
+): String =
+  listOf(
+    bridge,
+    "(function () {",
+    "try {",
+    "window.pinkieTimetableScope = function (name) { return eval(name); };",
+    script,
+    "} catch (err) { window.shiguangBridge.showToast('导入出错：' + err.message); }",
+    "})();",
+  ).joinToString("\n")
