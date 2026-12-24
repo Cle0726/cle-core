@@ -24,8 +24,8 @@ Array.prototype.every = Array.prototype.some = function (f) { return !!f.call(wi
 def login(said=''):
     # Like the real page: hidden decoys, and a password field that says it is text until it is touched.
     return f'''{HEAD}<h2>教务系统登录</h2><p>{said}</p><form method="post" action="/login">
-<input type="password" style="display:none"><input type="text" name="yhm" aria-label="学号" placeholder="学号"><br><br>
-<input type="text" name="mm" id="mm" aria-label="密码" placeholder="密码" onfocus="this.type='password'"><br><br>
+<input type="password" style="display:none"><label for="yhm">学号</label> <input type="text" name="yhm" id="yhm" aria-label="学号" placeholder="学号"><br><br>
+<label for="mm">密码</label> <input type="text" name="mm" id="mm" aria-label="密码" placeholder="密码" onfocus="this.type='password'"><br><br>
 <button type="button" onclick="this.form.submit()">登 录</button></form>'''
 
 
