@@ -1,5 +1,96 @@
 /* Low-specificity card defaults: the active C.le. stage may replace the
    summary/rows, and the native status-pill component owns its own chrome. */
+:where(.chat-group).chat-group--process {
+  display: block;
+  margin: 0 16px 6px 4px;
+  padding-left: 46px;
+  animation: pinkie-process-in 0.42s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+@keyframes pinkie-process-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+:where(.chat-group--process) > .chat-group-messages {
+  display: block;
+  margin: 0;
+  padding: 0;
+}
+:where(.pinkie-process) {
+  box-sizing: border-box;
+  width: 100%;
+  margin: 0 0 4px;
+}
+:where(.pinkie-process__live-text > .chat-group) > .chat-group-messages {
+  max-width: none;
+}
+:where(.pinkie-process) .chat-group--timeline-step {
+  margin: 0;
+  padding: 0;
+  animation: none;
+}
+:where(.pinkie-process .chat-group--timeline-step) > .chat-group-messages {
+  max-width: none;
+  width: auto;
+}
+:where(
+    .pinkie-process
+      .chat-group.assistant.chat-group--timeline-step:not(.chat-group--forwarded)
+      .chat-group-messages
+  )
+  > .chat-bubble:not(
+    :where(.chat-bubble--tool-shell, .chat-reading-indicator, .chat-bubble--workspace-conflict)
+  ) {
+  position: relative;
+  max-width: 100%;
+  margin: 0;
+  padding: 3px 0 3px 18px;
+  background: none;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+:where(
+    .pinkie-process
+      .chat-group.assistant.chat-group--timeline-step:not(.chat-group--forwarded)
+      .chat-group-messages
+  )
+  > .chat-bubble:not(
+    :where(.chat-bubble--tool-shell, .chat-reading-indicator, .chat-bubble--workspace-conflict)
+  )::before {
+  content: "";
+  position: absolute;
+  left: 4px;
+  top: 13px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #f3c3d8;
+}
+:where(.pinkie-process) .chat-timeline-overflow {
+  margin: 2px 0 4px;
+  font-size: 12.5px;
+  color: var(--cle-mute, #805269);
+  overflow-wrap: anywhere;
+}
+:where(.pinkie-process__summary) {
+  padding: 8px 14px;
+}
+:where(.pinkie-process[open] > .pinkie-process__summary) {
+  padding-bottom: 4px;
+}
+@media (prefers-reduced-motion: reduce) {
+  :where(.chat-group).chat-group--process {
+    animation: none;
+  }
+}
+:where(html[data-pinkie-reduce-motion]) :where(.chat-group).chat-group--process {
+  animation: none;
+}
+
 :where(.pinkie-process)::details-content {
   transition: none;
 }
