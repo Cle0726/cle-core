@@ -21,7 +21,7 @@ class PinkieLink(
     const val TOKEN_HEADER = "X-Pinkie-Link"
     const val COMPUTER_HEADER = "X-Pinkie-Host"
     private const val SESSION_KEY = "pinkie.session"
-    private const val OFFLINE = "电脑不在线。请确认电脑开着，碧琪正在运行。"
+    private const val OFFLINE = "电脑不在线。请确认电脑开着，Pinkie 正在运行。"
     private const val EVENT_CURSOR_KEY = "pinkie.events.after"
   }
 
