@@ -62,11 +62,12 @@ struct ChatPane<Desk: View>: View {
                 ForEach(self.rows) { message in
                     MessageRow(message: message).transition(message.role.lowercased() == "user" ? self.rise : .identity)
                 }
-                if let text = self.chat.streamingAssistantText, !text.isEmpty { Said(text: text, done: false).transition(self.rise) }
+                if let text = self.chat.streamingAssistantText, !text.isEmpty { Said(text: text, done: false).overlay(alignment: .bottomTrailing) { Mascot(mood: .pointer, size: 22).offset(x: 8, y: 10) }.transition(self.rise) }
                 if self.chat.pendingRunCount > 0, self.chat.streamingAssistantText?.isEmpty != false {
                     HStack(spacing: 8) {
-                        ProgressView().controlSize(.small)
-                        Text(toolLabel(self.chat.pendingToolCalls.last?.name)).foregroundStyle(Glass.inkSoft)
+                        let label = toolLabel(self.chat.pendingToolCalls.last?.name)
+                        Mascot(mood: label == "正在操作电脑" ? .pointer : .think, size: 28)
+                        Text(label).foregroundStyle(Glass.inkSoft)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .transition(self.rise)
@@ -80,6 +81,7 @@ struct ChatPane<Desk: View>: View {
         .onScrollGeometryChange(for: Bool.self) { $0.contentSize.height - $0.visibleRect.maxY > 240 } action: { _, now in
             withAnimation(self.still ? nil : .spring(response: 0.3, dampingFraction: 0.75)) { self.away = now }
         }
+        .overlay(alignment: .bottomLeading) { DoneMascot(working: self.chat.pendingRunCount > 0).padding(.leading, 18).padding(.bottom, 8) }
         .overlay(alignment: .bottom) {
             if self.away {
                 Button {
