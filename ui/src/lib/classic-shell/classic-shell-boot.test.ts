@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { DOM_WATCH_API } from "../dom-watch/dom-watch-boot.ts";
 import { hasLegacyClassicShellScript, installClassicShell } from "./classic-shell-boot.ts";
 
 type InstallResult = NonNullable<ReturnType<typeof installClassicShell>>;
@@ -176,7 +177,9 @@ describe("installClassicShell", () => {
 
   describe("install and dispose lifecycle", () => {
     it("marks the document, exposes a frozen public API and cleans up on dispose", () => {
+      document.body.innerHTML = '<div class="shell shell--chat"></div>';
       const handle = install();
+      handle.publicApi.render();
 
       expect(document.documentElement.dataset.laolaoClassicShell).toBe("1");
       expect(pinkieOf(window)?.classicShell).toBe(handle.publicApi);
@@ -202,22 +205,26 @@ describe("installClassicShell", () => {
     });
 
     it("defaults to the global window and document when no options are given", () => {
+      document.body.innerHTML = '<div class="shell"></div>';
       const handle = installClassicShell({});
       expect(handle).not.toBeNull();
       if (handle === null) {
         return;
       }
       handles.push(handle);
+      handle.publicApi.render();
 
       expect(pinkieOf(window)?.classicShell).toBe(handle.publicApi);
       expect(document.documentElement.dataset.laolaoClassicShell).toBe("1");
     });
 
     it("can be installed again after dispose", () => {
+      document.body.innerHTML = '<div class="shell shell--chat"></div>';
       const first = install();
       disposeTracked(first);
 
       const second = install();
+      second.publicApi.render();
 
       expect(second.publicApi).not.toBe(first.publicApi);
       expect(pinkieOf(window)?.classicShell).toBe(second.publicApi);
@@ -263,10 +270,94 @@ describe("installClassicShell", () => {
     });
   });
 
+  describe("render() shell ownership", () => {
+    const fixture =
+      '<aside class="sidebar"><nav class="sidebar-nav"><a class="nav-item--home"><span class="nav-item__text">Home</span></a></nav></aside>' +
+      FOOTER_MARKUP +
+      '<div class="topbar-breadcrumbs">Original breadcrumb</div>' +
+      '<div class="agent-chat__input"><textarea placeholder="Original composer"></textarea></div>' +
+      '<div class="chat-workbench"></div>';
+
+    it.each(["", "shell shell--booting", "shell shell--onboarding"])(
+      "leaves absent, booting, and onboarding shells untouched (%s)",
+      (shellClass) => {
+        document.body.innerHTML = shellClass
+          ? `<main class="${shellClass}">${fixture}</main>`
+          : fixture;
+        const original = document.body.innerHTML;
+        const handle = install();
+        expect(document.documentElement.dataset.laolaoClassicShell).toBeUndefined();
+
+        handle.publicApi.render();
+
+        expect(document.documentElement.dataset.laolaoClassicShell).toBeUndefined();
+        expect(document.body.innerHTML).toBe(original);
+      },
+    );
+
+    it("activates after a formal shell is inserted, without touching the boot screen first", async () => {
+      vi.useFakeTimers();
+      try {
+        setPinkie(window, { domWatch: DOM_WATCH_API });
+        document.body.innerHTML = '<main class="shell shell--booting">Booting...</main>';
+        install();
+        await Promise.resolve();
+        vi.advanceTimersToNextFrame();
+        expect(document.documentElement.dataset.laolaoClassicShell).toBeUndefined();
+
+        const page = document.createElement("main");
+        page.className = "shell";
+        document.body.replaceChildren(page);
+        await Promise.resolve();
+        vi.advanceTimersToNextFrame();
+        expect(document.documentElement.dataset.laolaoClassicShell).toBe("1");
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("does not clear a preexisting shell marker if no formal shell ever mounted", () => {
+      document.documentElement.dataset.laolaoClassicShell = "1";
+      const handle = install();
+      handle.publicApi.render();
+
+      disposeTracked(handle);
+
+      expect(document.documentElement.dataset.laolaoClassicShell).toBe("1");
+    });
+
+    it("updates shared navigation and footer only on a formal non-chat page", () => {
+      document.body.innerHTML = `<main class="shell">${fixture}</main>`;
+      const handle = install();
+
+      handle.publicApi.render();
+
+      expect(document.documentElement.dataset.laolaoClassicShell).toBe("1");
+      expect(document.querySelector(".nav-item__text")?.textContent).toBe("概览");
+      expect(document.querySelector(".laolao-footer-more")).not.toBeNull();
+      expect(document.querySelector(".topbar-breadcrumbs")?.textContent).toBe(
+        "Original breadcrumb",
+      );
+      expect(document.querySelector("textarea")?.getAttribute("placeholder")).toBe(
+        "Original composer",
+      );
+      expect(document.querySelector(FALLBACK_RAIL_SELECTOR)).toBeNull();
+
+      // A later chat mount can take ownership of these chat-only controls.
+      document.querySelector(".shell")?.classList.add("shell--chat");
+      handle.publicApi.render();
+      expect(document.querySelector(".topbar-breadcrumbs")?.textContent).toContain("唠嗑模式");
+      expect(document.querySelector("textarea")?.getAttribute("placeholder")).not.toBe(
+        "Original composer",
+      );
+      expect(document.querySelectorAll(FALLBACK_RAIL_SELECTOR)).toHaveLength(1);
+    });
+  });
+
   describe("render() breadcrumbs", () => {
     it("writes the chat mode label into the topbar breadcrumbs", () => {
       document.body.innerHTML =
-        '<div class="shell"><div class="topbar"><div class="topbar-breadcrumbs"></div></div></div>';
+        '<div class="shell shell--chat"><div class="topbar"><div class="topbar-breadcrumbs"></div></div></div>';
       const handle = install();
 
       handle.publicApi.render();
@@ -280,7 +371,7 @@ describe("installClassicShell", () => {
     it("writes the project mode label into the topbar breadcrumbs", () => {
       document.documentElement.dataset.laolaoMode = "project";
       document.body.innerHTML =
-        '<div class="shell"><div class="topbar"><div class="topbar-breadcrumbs"></div></div></div>';
+        '<div class="shell shell--chat"><div class="topbar"><div class="topbar-breadcrumbs"></div></div></div>';
       const handle = install();
 
       handle.publicApi.render();
@@ -292,7 +383,7 @@ describe("installClassicShell", () => {
 
     it("falls back to the chat pane header when no topbar breadcrumbs exist", () => {
       document.body.innerHTML =
-        '<div class="chat-pane"><div class="chat-pane__header"></div></div>';
+        '<main class="shell shell--chat"><div class="chat-pane"><div class="chat-pane__header"></div></div></main>';
       const handle = install();
 
       handle.publicApi.render();
@@ -303,7 +394,7 @@ describe("installClassicShell", () => {
 
     it("does not duplicate the label on repeated renders", () => {
       document.body.innerHTML =
-        '<div class="shell"><div class="topbar"><div class="topbar-breadcrumbs"></div></div></div>';
+        '<div class="shell shell--chat"><div class="topbar"><div class="topbar-breadcrumbs"></div></div></div>';
       const handle = install();
 
       handle.publicApi.render();
@@ -324,7 +415,8 @@ describe("installClassicShell", () => {
 
   describe("render() fallback workspace rail", () => {
     it("mounts exactly one fallback rail inside the chat workbench", () => {
-      document.body.innerHTML = '<div class="chat-workbench"></div>';
+      document.body.innerHTML =
+        '<main class="shell shell--chat"><div class="chat-workbench"></div></main>';
       const handle = install();
 
       handle.publicApi.render();
@@ -335,7 +427,8 @@ describe("installClassicShell", () => {
     });
 
     it("mounts the fallback rail idempotently across renders", () => {
-      document.body.innerHTML = '<div class="chat-workbench"></div>';
+      document.body.innerHTML =
+        '<main class="shell shell--chat"><div class="chat-workbench"></div></main>';
       const handle = install();
 
       handle.publicApi.render();
@@ -349,7 +442,7 @@ describe("installClassicShell", () => {
 
     it("does not mount a fallback rail when a primary rail is present", () => {
       document.body.innerHTML =
-        '<div class="chat-workbench"><aside class="chat-workspace-rail"></aside></div>';
+        '<main class="shell shell--chat"><div class="chat-workbench"><aside class="chat-workspace-rail"></aside></div></main>';
       const handle = install();
 
       handle.publicApi.render();
@@ -483,7 +576,7 @@ describe("installClassicShell", () => {
 
     it("stops mode change events from re-rendering after dispose", () => {
       document.body.innerHTML =
-        '<div class="shell"><div class="topbar"><div class="topbar-breadcrumbs"></div></div></div>';
+        '<div class="shell shell--chat"><div class="topbar"><div class="topbar-breadcrumbs"></div></div></div>';
       const handle = install();
       handle.publicApi.render();
       disposeTracked(handle);

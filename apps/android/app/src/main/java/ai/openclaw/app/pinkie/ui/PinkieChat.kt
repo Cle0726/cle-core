@@ -7,6 +7,7 @@ import ai.openclaw.app.chat.ChatOutboxItem
 import ai.openclaw.app.chat.ChatOutboxStatus
 import ai.openclaw.app.chat.ChatPendingToolCall
 import ai.openclaw.app.pinkie.PinkieCard
+import ai.openclaw.app.pinkie.PinkieCards
 import ai.openclaw.app.ui.chat.ChatMarkdown
 import ai.openclaw.app.ui.chat.ChatTimelineItem
 import ai.openclaw.app.ui.chat.PendingAttachment
@@ -76,7 +77,6 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -92,8 +92,11 @@ import java.io.IOException
 internal fun ChatPane(
   viewModel: MainViewModel,
   cards: List<PinkieCard>,
+  answers: PinkieCards,
   behind: HazeState,
   onOpenCard: (PinkieCard) -> Unit,
+  /** What an empty conversation shows instead of messages. */
+  desk: @Composable (PaddingValues) -> Unit,
 ) {
   val sessionKey by viewModel.chatSessionKey.collectAsState()
   val mainKey by viewModel.mainSessionKey.collectAsState()
@@ -106,7 +109,7 @@ internal fun ChatPane(
   }
   Box(modifier = Modifier.fillMaxSize()) {
     Backdrop(modifier = Modifier.hazeSource(behind)) {
-      Messages(viewModel = viewModel, sessionKey = sessionKey, mainKey = mainKey, bottom = with(LocalDensity.current) { floating.toDp() })
+      Messages(viewModel = viewModel, sessionKey = sessionKey, mainKey = mainKey, bottom = with(LocalDensity.current) { floating.toDp() }, desk = desk)
     }
     Column(
       modifier =
@@ -120,15 +123,16 @@ internal fun ChatPane(
       verticalArrangement = Arrangement.spacedBy(10.dp),
       horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+      // Lines that come and go sit above the card, so its buttons stay where they are.
       val waiting = approvals.size + cards.size
+      if (waiting > 1) Text("还有 ${waiting - 1} 件等你", style = MaterialTheme.typography.labelMedium, color = LocalGlass.current.inkSoft)
+      if (!error.isNullOrBlank()) Problem("这条没有完成，请重试。")
       val command = approvals.firstOrNull()
       if (command != null) {
         CommandCard(command, behind) { viewModel.resolveExecApproval(command.id, it) }
       } else {
-        cards.firstOrNull()?.let { card -> CardPreview(card, behind) { onOpenCard(card) } }
+        cards.firstOrNull()?.let { card -> CardPreview(answers, card, behind) { onOpenCard(card) } }
       }
-      if (waiting > 1) Text("还有 ${waiting - 1} 件等你", style = MaterialTheme.typography.labelMedium, color = LocalGlass.current.inkSoft)
-      if (!error.isNullOrBlank()) Problem("这条没有完成，请重试。")
       Composer(viewModel, behind)
     }
   }
@@ -140,6 +144,7 @@ private fun Messages(
   sessionKey: String,
   mainKey: String,
   bottom: Dp,
+  desk: @Composable (PaddingValues) -> Unit,
 ) {
   val messages by viewModel.chatMessages.collectAsState()
   val loading by viewModel.chatHistoryLoading.collectAsState()
@@ -184,7 +189,7 @@ private fun Messages(
       if (loading) {
         CircularProgressIndicator(modifier = Modifier.align(Alignment.Center).size(28.dp), strokeWidth = 2.5.dp)
       } else {
-        Text("有什么要做的？", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.align(Alignment.Center))
+        desk(PaddingValues(top = top, bottom = bottom))
       }
     }
     // A short conversation has nowhere to jump to.
@@ -201,8 +206,19 @@ internal fun showsSomething(message: ChatMessage): Boolean = message.content.any
 
 private val automatic = Regex("^(?:\\[[^\\]]{6,40}]\\s*)?【(盯着|确认卡|卡片回复|接着做|每日早报|每日晚报)】([^\\n]*)")
 
+// The answer to a question goes out in the computer's own wording; only the choice is worth reading.
+private val answered = Regex("^(?:\\[[^\\]]{6,40}]\\s*)?【回答(?:碧琪的)?提问】[^\\n]*\\n([\\s\\S]+)")
+
 /** Messages the computer itself wrote into the chat, e.g. "a watched window changed". */
 internal fun automaticNote(text: String): String? {
+  answered.find(text)?.let { found ->
+    return found.groupValues[1]
+      .trim()
+      .replace("我的选择：", "你选了：")
+      .replace("我的想法：", "你回答：")
+      .replace("\n", "，")
+      .take(80)
+  }
   val (kind, rest) = automatic.find(text)?.destructured ?: return null
   return when (kind) {
     "接着做" -> "重启后接着做"
@@ -416,7 +432,7 @@ private fun Composer(
         modifier = Modifier.weight(1f).align(Alignment.CenterVertically).padding(vertical = 10.dp),
         decorationBox = { field ->
           Box {
-            if (input.isEmpty()) Text("让碧琪做点什么", style = MaterialTheme.typography.bodyLarge, color = LocalGlass.current.inkSoft)
+            if (input.isEmpty()) Text("让 Pinkie 做点什么", style = MaterialTheme.typography.bodyLarge, color = LocalGlass.current.inkSoft)
             field()
           }
         },
