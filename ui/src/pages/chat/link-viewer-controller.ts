@@ -41,6 +41,8 @@ export interface LinkViewerControllerOptions {
   platform?: () => string;
   /** Page base URL used to resolve relative attachment-card links. */
   baseHref?: () => string;
+  /** Whether a system-browser host is currently available (default: pywebview opener). */
+  hasExternalOpener?: () => boolean;
   /** Opens an http(s) URL in the system browser; return value is ignored. */
   openExternal?: (url: string) => void;
   /** Shows the in-app iframe preview; return false to leave the event alone. */
@@ -56,6 +58,12 @@ export interface LinkViewerController {
   openUrl: (url: string, trigger?: HTMLElement) => boolean;
   /** True when a foreign legacy controller currently owns link behavior. */
   isLegacyActive: () => boolean;
+}
+
+function defaultHasExternalOpener(): boolean {
+  const scope = globalThis as Record<string, unknown>;
+  const host = scope["pywebview"] as { api?: { open_external?: unknown } } | undefined;
+  return typeof host?.api?.open_external === "function";
 }
 
 function defaultLegacyActive(): boolean {
@@ -82,6 +90,7 @@ export function createLinkViewerController(
   const platform = options.platform ?? (() => "");
   const baseHref = options.baseHref ?? (() => "");
   const openExternal = options.openExternal ?? (() => {});
+  const hasExternalOpener = options.hasExternalOpener ?? defaultHasExternalOpener;
   const showPreview = options.showPreview ?? (() => false);
   const legacyActive = options.legacyActive ?? defaultLegacyActive;
 
@@ -100,7 +109,10 @@ export function createLinkViewerController(
     const mode = resolveLinkOpenMode({
       hasBridge: bridge !== null,
       platform: platform(),
-      hasExternalOpener: true,
+      // The pane can always provide a wrapper, even when its host API has
+      // not arrived (or this is a desktop-shaped browser fixture). Never
+      // swallow a link by calling a wrapper with no actual system opener.
+      hasExternalOpener: Boolean(options.openExternal) && hasExternalOpener(),
       url,
     });
     if (mode === "bridge" && bridge) {
