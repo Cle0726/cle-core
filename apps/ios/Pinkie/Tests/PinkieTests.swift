@@ -251,7 +251,8 @@ struct E2ECryptoTests {
         #expect(throws: PinkieE2EError.identityMismatch) {
             _ = try handshake.finish(self.ack(), pinnedIdPk: String(repeating: "A", count: 43))
         }
-        let badSig = String(self.sig.dropLast()) + (self.sig.last == "A" ? "B" : "A")
+        // The last base64 character has unused bits, so change the first one.
+        let badSig = "A" + self.sig.dropFirst()
         #expect(throws: PinkieE2EError.badSignature) {
             _ = try handshake.finish(self.ack(sig: badSig), pinnedIdPk: self.idPk)
         }
