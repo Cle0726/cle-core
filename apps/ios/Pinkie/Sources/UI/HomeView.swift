@@ -198,6 +198,8 @@ private struct MenuSheet: View {
                 RowDivider()
                 Row(title: "我的电脑", grouped: true, action: self.onComputers)
                 RowDivider()
+                SkinRow()
+                RowDivider()
                 Row(title: "退出登录", grouped: true) { self.doing.run { await self.model.signOut() } }
             }
             .cell()

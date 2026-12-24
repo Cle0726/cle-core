@@ -78,7 +78,7 @@ private struct PokeFrame: View, Animatable {
         let arrived = min(self.time / 0.25, 1)
         ZStack {
             Circle()
-                .stroke(Glass.both(0xF4478C, 0xFF5C9E).opacity(1 - self.time), lineWidth: 3)
+                .stroke(Skin.pick((0xF4478C, 0xFF5C9E), (0x3F9FA2, 0x5CC6C4)).opacity(1 - self.time), lineWidth: 3)
                 .frame(width: 44, height: 44)
                 .scaleEffect(0.25 + 1.25 * out)
             // The tip sits at the top left of the mark: shift it onto the middle.

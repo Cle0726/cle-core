@@ -70,10 +70,10 @@ private struct ComputerCard: View {
             .padding(.vertical, 11)
         }
         .foregroundStyle(.white)
-        .background(Glass.both(0x241523, 0x2E1C2C))
+        .background(Skin.pick((0x241523, 0x2E1C2C), (0x102526, 0x17302F)))
         .clipShape(.rect(cornerRadius: 30, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 30, style: .continuous).strokeBorder(Color.white.opacity(0.12), lineWidth: 1))
-        .shadow(color: Color(red: 0.47, green: 0.12, blue: 0.31).opacity(0.24), radius: 24, y: 14)
+        .shadow(color: Skin.pick((0x781F4F, 0x781F4F), (0x155052, 0x155052)).opacity(0.24), radius: 24, y: 14)
         .task(id: self.open && self.watching) {
             guard self.open, self.watching else { return }
             await self.live.followScreen(.small, gap: .milliseconds(2500))

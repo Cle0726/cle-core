@@ -17,7 +17,7 @@ struct Mascot: View {
 
     var body: some View {
         ZStack {
-            Image("mascot-\(self.mood.rawValue)").resizable().scaledToFit()
+            Image("mascot-\(self.mood.rawValue)\(Skin.shared.teal ? "-teal" : "")").resizable().scaledToFit()
                 .id(self.mood)
                 .transition(.scale(scale: 0.7).combined(with: .opacity))
         }
