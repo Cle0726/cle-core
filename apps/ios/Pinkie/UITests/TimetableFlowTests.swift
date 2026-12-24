@@ -1,3 +1,4 @@
+import Network
 import XCTest
 
 /// The timetable on its own: sign in to a stand-in school site (apps/shared/PinkieTimetable/fake_school.py on
@@ -16,7 +17,8 @@ final class TimetableFlowTests: XCTestCase {
         self.add(picture)
     }
 
-    private func see(_ text: String, _ seconds: TimeInterval = 30, line: UInt = #line) -> XCUIElement {
+    /// The hosted Intel simulator can take half a minute to answer a single look at the screen.
+    private func see(_ text: String, _ seconds: TimeInterval = 120, line: UInt = #line) -> XCUIElement {
         let found = self.app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", text, text)).firstMatch
         let there = found.waitForExistence(timeout: seconds)
         if !there { self.shot("failed") }
@@ -33,14 +35,33 @@ final class TimetableFlowTests: XCTestCase {
     private func openSchool() {
         self.app.buttons["从学校导入"].tap()
         let search = self.app.textFields["搜学校"]
-        XCTAssertTrue(search.waitForExistence(timeout: 20))
+        XCTAssertTrue(search.waitForExistence(timeout: 120))
         search.tap()
-        search.typeText("zhengfang")
+        // Not on the list: the general systems are.
+        search.typeText("nosuchschool")
         self.see("正方教务").tap()
         let address = self.app.textFields["教务网址"]
-        XCTAssertTrue(address.waitForExistence(timeout: 20))
+        XCTAssertTrue(address.waitForExistence(timeout: 120))
         address.tap()
-        address.typeText("http://127.0.0.1:8765/kb\n")
+        address.typeText("http://127.0.0.1:8765/jwglxt/xtgl/index_initMenu.html\n")
+    }
+
+    /// Tells the stand-in school to do something, past the app.
+    private func school(_ path: String) {
+        let sent = self.expectation(description: path)
+        let line = NWConnection(host: "127.0.0.1", port: 8765, using: .tcp)
+        line.start(queue: .global())
+        line.send(content: Data("GET \(path) HTTP/1.0\r\n\r\n".utf8), completion: .contentProcessed { _ in })
+        line.receive(minimumIncompleteLength: 12, maximumLength: 4096) { _, _, _, _ in sent.fulfill() }
+        self.wait(for: [sent], timeout: 20)
+        line.cancel()
+    }
+
+    private func fill(_ label: String, _ text: String) {
+        let field = self.app.webViews.textFields[label].exists ? self.app.webViews.textFields[label] : self.app.webViews.secureTextFields[label]
+        field.tap()
+        // The password field turns into a hidden one when touched.
+        self.app.typeText(text)
     }
 
     private func allowReminders() {
@@ -54,13 +75,14 @@ final class TimetableFlowTests: XCTestCase {
         self.openSchool()
         _ = self.see("教务系统登录")
         self.shot("t2-school-sign-in")
-        self.see("登录教务").tap()
-        _ = self.see("学生课表查询")
-        self.app.buttons["导入课表"].tap()
-        let start = self.app.buttons["好的，开始导入"]
-        XCTAssertTrue(start.waitForExistence(timeout: 20))
+        self.fill("学号", "20230001")
+        self.fill("密码", "pinkie-test")
+        self.see("登 录").tap()
+        // Nothing to press: signed in is enough.
+        self.see("2026-2027").tap()
+        let term = self.see("第一学期")
         self.shot("t3-question")
-        start.tap()
+        term.tap()
         _ = self.see("时间和提醒")
         self.allowReminders()
         self.shot("t4-setup")
@@ -70,12 +92,18 @@ final class TimetableFlowTests: XCTestCase {
         self.allowReminders()
         self.shot("t5-week")
 
-        // The school's sign-in has no expiry, yet outlives the app.
-        self.open()
-        self.app.buttons["更多"].tap()
-        XCTAssertTrue(self.app.buttons["从学校导入"].waitForExistence(timeout: 20))
-        self.openSchool()
-        _ = self.see("学生课表查询")
+        // The school moves a class and forgets the user: nobody types, and the change is announced.
+        self.school("/move")
+        self.school("/forget")
+        self.open("--look-now")
+        let moved = self.system.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", "实验楼105", "实验楼105")).firstMatch
+        let told = moved.waitForExistence(timeout: 90)
+        self.shot(told ? "t8-moved" : "failed")
+        XCTAssertTrue(told, "调课没有提醒")
+        _ = self.see("更新")
+        self.app.buttons["下一周"].tap()
+        _ = self.see("实验楼105")
+        self.shot("t9-week-moved")
 
         self.open("--class-soon")
         self.see("数据结构").tap()

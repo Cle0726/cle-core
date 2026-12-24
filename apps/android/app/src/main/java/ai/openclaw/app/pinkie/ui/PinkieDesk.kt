@@ -4,10 +4,15 @@ import ai.openclaw.app.pinkie.PinkieFrame
 import ai.openclaw.app.pinkie.PinkieLiveScreen
 import ai.openclaw.app.pinkie.PinkieViewSize
 import android.graphics.BitmapFactory
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,6 +22,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -33,6 +39,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -80,16 +87,20 @@ internal fun Desk(
     GlassGroup {
       suggestions.forEachIndexed { index, text ->
         if (index > 0) GroupLine()
+        val source = remember { MutableInteractionSource() }
+        val pressed by source.collectIsPressedAsState()
+        // The arrow leans the way the words are about to go.
+        val lean by animateDpAsState(if (pressed) 5.dp else 0.dp, spring(dampingRatio = 0.4f, stiffness = 500f), label = "lean")
         Row(
           modifier =
             Modifier
               .fillMaxWidth()
-              .clickable { onPick(text) }
+              .clickable(interactionSource = source, indication = LocalIndication.current) { onPick(text) }
               .padding(horizontal = 20.dp, vertical = 17.dp),
           verticalAlignment = Alignment.CenterVertically,
         ) {
           Text(text, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
-          Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+          Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.offset(x = lean).size(18.dp))
         }
       }
     }
@@ -136,6 +147,8 @@ private fun ComputerCard(
         // Nothing to show yet: Pinkie's pointer waits.
         else -> SoftCanvas(Modifier.size(width = 40.dp, height = 58.dp)) { pointerMark() }
       }
+      // While she works on the computer the pointer is in its picture.
+      if (open && state.working != null) Mascot(Mood.Pointer, 40.dp, Modifier.align(Alignment.BottomEnd).padding(12.dp))
     }
     Row(
       modifier = Modifier.fillMaxWidth().padding(start = 18.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
@@ -153,6 +166,8 @@ private fun ComputerCard(
         color = Color.White,
         modifier = Modifier.weight(1f),
       )
+      val source = remember { MutableInteractionSource() }
+      val take = rememberPoke(onTakeOver)
       Text(
         "接管",
         style = MaterialTheme.typography.titleSmall,
@@ -161,9 +176,11 @@ private fun ComputerCard(
         modifier =
           Modifier
             .alpha(if (open) 1f else 0.35f)
+            .then(take.modifier)
+            .jelly(source, down = 0.9f)
             .clip(CircleShape)
             .background(Color.White)
-            .clickable(enabled = open, onClick = onTakeOver)
+            .clickable(interactionSource = source, indication = LocalIndication.current, enabled = open, onClick = take.click)
             .padding(horizontal = 20.dp, vertical = 9.dp),
       )
     }

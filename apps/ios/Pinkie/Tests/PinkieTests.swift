@@ -72,6 +72,14 @@ struct AccountTests {
         #expect(gone?.signedOut == true)
     }
 
+    @Test func asksTheModelWithThisPhonesKey() async throws {
+        let pieces = ["你", "好"].map { "data: {\"choices\":[{\"delta\":{\"content\":\"\($0)\"}}]}\n\n" }.joined()
+        let api = FakeWeb.api(["POST /v1/chat/completions": (200, pieces + "data: [DONE]\n\n")])
+        #expect(try await api.ask(self.session, system: "s", user: "u") == "你好")
+        #expect(FakeWeb.calls[0].headers["Authorization"] == "Bearer key")
+        await #expect(throws: PinkieProblem.self) { try await FakeWeb.api([:]).ask(self.session, system: "s", user: "u") }
+    }
+
     @Test func pointsAndAddresses() async throws {
         let api = FakeWeb.api(["GET /api/usage/token/": (200, #"{"data":{"user_quota":{"total_available":5000000}}}"#)])
         #expect(try await api.points(self.session) == 1000)
@@ -200,6 +208,16 @@ struct ChatTests {
         #expect(toolLabel("computer") == "正在操作电脑")
         #expect(toolLabel("daily_briefing") == "正在写早晚报")
         #expect(PinkieLiveState(working: .init(tool: "app_browser")).label == "碧琪在看网页")
+    }
+}
+
+struct InternalMessageTests {
+    @Test func whatTheComputerTellsItselfIsLeftOut() {
+        #expect(isInternal("[pinkie-watchdog] 【自动续接保护】上轮因临时上游连接中断，没有完整结束。"))
+        #expect(isInternal("[Wed 2026-12-23 13:41 PST] [pinkie-session-wake] 有一份汇报"))
+        #expect(isInternal("[System] restarted"))
+        #expect(!isInternal("帮我看看 [pinkie-watchdog] 是什么"))
+        #expect(!isInternal("【盯着】「QQ」有变化。"))
     }
 }
 

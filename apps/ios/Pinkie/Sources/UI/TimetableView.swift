@@ -25,9 +25,16 @@ struct TimetableView: View {
 
     let store: TimetableStore
     let onClose: () -> Void
+    @Environment(SchoolWatch.self) private var watch
     @State private var panel: Panel?
     @State private var importing = false
     @State private var week: Int?
+
+    private var updated: String? {
+        if self.watch.checking { return "正在更新…" }
+        guard let at = self.watch.checkedAt.map({ Moment($0) }) else { return nil }
+        return (at.day == Day(Date()) ? "" : shortDate(at.day) + " ") + clock(at.minute) + " 更新"
+    }
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 20)) { time in
@@ -36,7 +43,14 @@ struct TimetableView: View {
         .safeAreaInset(edge: .top, spacing: 0) {
             HStack(spacing: 12) {
                 RoundButton(icon: "chevron.left", label: "返回", action: self.onClose)
-                Text("课表").font(.title2.weight(.semibold))
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("课表").font(.title2.weight(.semibold))
+                    if self.watch.lostSignIn {
+                        Button("教务系统要重新登录") { self.importing = true }.font(.caption).buttonStyle(.plain).foregroundStyle(Glass.inkSoft)
+                    } else if let line = self.updated {
+                        Text(line).font(.caption).foregroundStyle(Glass.inkSoft)
+                    }
+                }
                 Spacer()
                 RoundButton(icon: "ellipsis", label: "更多") { self.panel = .more }
             }
@@ -50,7 +64,7 @@ struct TimetableView: View {
             })
         }
         .fullScreenCover(isPresented: self.$importing) {
-            SchoolsView(store: self.store, onClose: { self.importing = false }, onDone: { needsSetup in
+            SchoolsView(store: self.store, watch: self.watch, onClose: { self.importing = false }, onDone: { needsSetup in
                 self.importing = false
                 if needsSetup {
                     Task {

@@ -29,11 +29,11 @@
    "initial": "Z",
    "adapters": [
     {
-     "name": "正方教务html通用获取",
-     "script": "zhengfang_jiaowu-zhengfang_01.js",
+     "name": "正方教务",
+     "script": "PINKIE-zhengfang.js",
      "url": "",
-     "note": "输入教务网址，登录，切换到个人课表页面点击执行导入",
-     "by": "星河欲转"
+     "note": "",
+     "by": "Pinkie"
     }
    ]
   },
@@ -4304,6 +4304,20 @@
      "url": "https://info.ucass.edu.cn/",
      "note": "登录校园门户，进入本科教务首页后点击导入，选择学期即可。内置作息表。校外使用请先连接校园 VPN（aTrust）。",
      "by": "白舟"
+    }
+   ]
+  },
+  {
+   "id": "LZZY",
+   "name": "柳州职业技术大学",
+   "initial": "L",
+   "adapters": [
+    {
+     "name": "正方教务",
+     "script": "PINKIE-zhengfang.js",
+     "url": "http://zfjw.lzzy.net/xtgl/index_initMenu.html",
+     "note": "",
+     "by": "Pinkie"
     }
    ]
   }
