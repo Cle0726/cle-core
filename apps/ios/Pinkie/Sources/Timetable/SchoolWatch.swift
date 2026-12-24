@@ -100,9 +100,7 @@ final class SchoolWatch {
         let (ends, end) = AsyncStream.makeStream(of: Visit.self)
         // The script for any page of the system need not be at the page the user was on.
         var there = last.page.isEmpty || adapter.readsAnywhere
-        site.quiet = true
-        // Pages lay themselves out only for a window with a size.
-        site.view.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
+        site.hide()
         importing.answer = { [weak site] in site?.run($0) }
         site.onMessage = { [weak site] origin, message in
             importing.receive(message)

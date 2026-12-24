@@ -96,13 +96,16 @@
   document.addEventListener('keydown', signing, true);
 
   var said = '';
-  var quiet = 0;
+  // By the clock, not by counting: a page nobody looks at gets its timers less often.
+  var since = 0;
   setInterval(function () {
     if (document.readyState !== 'complete') return;
     if (form()) {
-      quiet = 0;
+      since = 0;
       if (said !== 'form') send((said = 'form'));
-    } else if (++quiet === 5 && said !== 'clear') {
+    } else if (!since) {
+      since = Date.now();
+    } else if (Date.now() - since >= 1200 && said !== 'clear') {
       send((said = 'clear'));
     }
   }, 300);
