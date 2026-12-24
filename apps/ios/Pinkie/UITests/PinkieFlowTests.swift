@@ -200,7 +200,11 @@ final class PinkieFlowTests: XCTestCase {
 
         self.app.buttons["看电脑"].tap()
         _ = self.see("接管")
-        self.shot("5-screen")
+        // A black page with a spinner is not the computer's screen.
+        let picture = self.app.descendants(matching: .any).matching(NSPredicate(format: "label == '电脑画面' AND value == '有画面'")).firstMatch
+        let arrived = picture.waitForExistence(timeout: 90)
+        self.shot(arrived ? "5-screen" : "failed")
+        XCTAssertTrue(arrived, "没等到电脑画面")
         self.app.buttons["返回"].tap()
         self.app.buttons["菜单"].tap()
         _ = self.see("退出登录")
