@@ -55,6 +55,10 @@ fun PinkieApp(viewModel: MainViewModel) {
   val gateways by viewModel.pairedGateways.collectAsState()
   val hasComputer = gateways.any { it.kind == GatewayRegistryEntryKind.LINKED && it.lastConnectedAtMs > 0 }
   var showComputers by rememberSaveable { mutableStateOf(false) }
+  val shared by app.pinkieShare.pending.collectAsState()
+  LaunchedEffect(shared) {
+    if (shared != null && hasComputer) showComputers = false
+  }
 
   Backdrop {
     if (session == null) {
