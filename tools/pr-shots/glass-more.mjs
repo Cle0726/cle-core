@@ -1,5 +1,5 @@
 // Run with: node --import tsx tools/pr-shots/glass-more.mjs --out shots
-// 毛玻璃补充验收图：记忆匣、白板、工作台、学习台、有内容的定时任务、官方服务开关。
+// 毛玻璃补充验收图：记忆匣、白板、工作台、学习台、有内容的定时任务、官方服务开关、确认弹窗。
 // 只在碧琪模式下有意义（这些页面要注入和皮肤）。
 import { captureShots } from "./lib.mjs";
 
@@ -167,7 +167,22 @@ const pages = [
       await page.waitForTimeout(2500);
     },
   },
-  { name: "glass-study-desk", route: "chat", scenario: desk, ready: "#pinkie-study-desk" },
+  {
+    name: "glass-study-desk",
+    route: "chat",
+    scenario: desk,
+    ready: "#pinkie-study-desk",
+    open: (page) => page.getByText("学习台", { exact: true }).first().click({ timeout: 8000 }),
+  },
+  {
+    name: "glass-confirm",
+    route: "chat",
+    scenario: memory,
+    open: async (page) => {
+      await openMemory(page);
+      await page.getByText("清空当前范围", { exact: true }).first().click({ timeout: 8000 });
+    },
+  },
   { name: "glass-cron-list", route: "cron", scenario: cron },
   {
     name: "glass-official",

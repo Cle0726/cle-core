@@ -295,8 +295,9 @@ html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2) .content .pk-ca
   border-radius: var(--glass-radius-card);
 }
 
-/* 输入框下面的强度按钮也跟着全圆。 */
+/* 输入框下面的强度按钮：浅灰细胶囊，不比主按钮抢眼。描边要看得清（对比度 ≥3:1），所以没有整条去掉。 */
 html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2) .agent-chat__input .pinkie-effort-trigger {
+  border-color: #8f808a !important;
   border-radius: 999px;
 }
 
@@ -306,4 +307,43 @@ html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2)
   .pinkie-user-settings__switch[aria-checked="false"] {
   border-color: transparent;
   background: color-mix(in srgb, var(--glass-ink) 22%, transparent);
+}
+
+/* 分屏按钮：原来是白色渐变底，夜间成了一块发灰的方块；改成和旁边一样的无框图标。 */
+html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3) .laolao-mode-dock-trigger {
+  border-color: transparent !important;
+  border-radius: 999px !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  color: var(--glass-ink-soft) !important;
+}
+html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3)
+  .laolao-mode-dock-trigger:is(:hover, [aria-expanded="true"]) {
+  background: var(--glass-line) !important;
+  color: var(--glass-ink) !important;
+}
+
+/* 顶栏透明、没有横线，标题离侧栏留够 20 以上。 */
+html:where(:not([data-laolao-mode="metre"]))[data-laolao-classic-shell="1"]:not(#_g1):not(#_g2) .chat-pane__header {
+  padding-left: 24px;
+  border-bottom: 0 !important;
+  background: transparent !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+/* 对方头像的底边对齐气泡底边：原来对的是整组底部（气泡下面还有型号和按钮那一行）。 */
+html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3)
+  .chat-group.assistant
+  > .chat-group-messages
+  > .chat-group-footer {
+  height: 22px;
+  margin-top: 4px;
+  flex-wrap: nowrap;
+}
+html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3)
+  .chat-group.assistant:has(> .chat-group-messages > .chat-group-footer)
+  > .chat-avatar {
+  /* 组内间距 2 + 上边距 4 + 行高 22 */
+  margin-bottom: 28px;
 }
