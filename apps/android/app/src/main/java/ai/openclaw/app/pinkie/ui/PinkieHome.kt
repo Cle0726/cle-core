@@ -407,6 +407,8 @@ private fun MenuSheet(
         GroupLine()
         MenuRow("我的电脑", onClick = onComputers)
         GroupLine()
+        SkinRow()
+        GroupLine()
         MenuRow("退出登录") { action.run { app.pinkie.signOut() } }
       }
       Problem(action.problem)

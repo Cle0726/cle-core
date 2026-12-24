@@ -35,12 +35,16 @@ import kotlinx.coroutines.delay
 // operated, a look at you when it needs a yes, one smile when it is done. Idle, it is not there.
 
 internal enum class Mood(
-  val picture: Int,
+  private val pink: Int,
+  private val teal: Int,
 ) {
-  Think(R.drawable.pinkie_think),
-  Pointer(R.drawable.pinkie_pointer),
-  Ask(R.drawable.pinkie_ask),
-  Done(R.drawable.pinkie_done),
+  Think(R.drawable.pinkie_think, R.drawable.pinkie_think_teal),
+  Pointer(R.drawable.pinkie_pointer, R.drawable.pinkie_pointer_teal),
+  Ask(R.drawable.pinkie_ask, R.drawable.pinkie_ask_teal),
+  Done(R.drawable.pinkie_done, R.drawable.pinkie_done_teal),
+  ;
+
+  val picture: Int get() = if (PinkieSkin.teal) teal else pink
 }
 
 /** Squashes and stretches into each new shape, then breathes (the pointer taps) while it stays. */
