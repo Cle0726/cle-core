@@ -421,6 +421,25 @@ describe("modechange lifecycle on a fixed rail", () => {
     ]);
   });
 
+  it("does not coalesce away a Metre detach when another mode is presented in the same turn", async () => {
+    const rail = addRail();
+    syncWorkspaceRailEntries();
+    const oldParty = document.getElementById(PARTY_ENTRY_ID)!;
+    const oldRoundtable = document.getElementById(ROUNDTABLE_ENTRY_ID)!;
+    bindModeSync();
+
+    switchMode("metre");
+    expect(oldParty.isConnected).toBe(false);
+    expect(oldRoundtable.isConnected).toBe(false);
+    switchMode("chat");
+    await flush();
+
+    expect(rail.querySelectorAll(`#${PARTY_ENTRY_ID}`)).toHaveLength(1);
+    expect(rail.querySelectorAll(`#${ROUNDTABLE_ENTRY_ID}`)).toHaveLength(1);
+    expect(document.getElementById(PARTY_ENTRY_ID)).not.toBe(oldParty);
+    expect(document.getElementById(ROUNDTABLE_ENTRY_ID)).not.toBe(oldRoundtable);
+  });
+
   it("stops following mode switches after the pane unbinds", async () => {
     const host = document.createElement("div");
     document.body.append(host);
