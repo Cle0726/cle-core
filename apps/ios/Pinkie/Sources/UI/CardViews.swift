@@ -43,8 +43,8 @@ struct CardPreview: View {
 
     private var heading: String {
         switch self.card.what {
-        case .notice: "碧琪告诉你"
-        case .ask: self.card.title.isEmpty ? "碧琪想问你" : self.card.title
+        case .notice: "Pinkie 告诉你"
+        case .ask: self.card.title.isEmpty ? "Pinkie 想问你" : self.card.title
         case .confirm: "等你确认"
         }
     }

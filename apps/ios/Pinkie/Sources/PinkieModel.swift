@@ -258,5 +258,5 @@ func visibleSessions(_ sessions: [OpenClawChatSessionEntry], mainKey: String) ->
 func sessionTitle(_ key: String, mainKey: String, sessions: [OpenClawChatSessionEntry]) -> String {
     let entry = sessions.first { $0.key == key }
     if let name = [entry?.displayName, entry?.label].compactMap({ $0 }).first(where: { !$0.trimmingCharacters(in: .whitespaces).isEmpty && !$0.hasPrefix("agent:") }) { return name }
-    return key == mainKey ? "碧琪" : "新对话"
+    return key == mainKey ? "Pinkie" : "新对话"
 }
