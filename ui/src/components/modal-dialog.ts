@@ -17,6 +17,7 @@ export class OpenClawModalDialog extends LitElement {
   @property() label = "";
   @property() description = "";
   @property({ type: Boolean, attribute: "focus-autofocus" }) focusAutofocus = false;
+  @property({ type: Boolean, attribute: "alert-dialog" }) alertDialog = false;
 
   @query("dialog") private dialogElement?: HTMLDialogElement;
   @query("slot") private slotElement?: HTMLSlotElement;
@@ -103,7 +104,7 @@ export class OpenClawModalDialog extends LitElement {
     const descriptionId = this.description ? "openclaw-modal-dialog-description" : "";
     return html`
       <dialog
-        role="dialog"
+        role=${this.alertDialog ? "alertdialog" : "dialog"}
         aria-modal="true"
         aria-labelledby=${ifDefined(labelId || undefined)}
         aria-describedby=${ifDefined(descriptionId || undefined)}

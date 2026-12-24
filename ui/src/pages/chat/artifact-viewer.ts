@@ -14,6 +14,7 @@ import {
   artifactCanOpen,
   artifactOutputPreview,
   createArtifactPreviewReader,
+  invalidateArtifactPreview,
   type ArtifactPreview,
 } from "./artifact-output-preview.ts";
 
@@ -729,6 +730,7 @@ export function createArtifactPreviewHelpers(ctx: ArtifactHostContext): Artifact
       }
       try {
         await api.rpcOk("pinkie.artifacts.remove", { id: item.id });
+        invalidateArtifactPreview(ctx, item.id);
         finish();
         toast("已从作品库移除，文件还在原处");
         onChange?.();
@@ -744,6 +746,7 @@ export function createArtifactPreviewHelpers(ctx: ArtifactHostContext): Artifact
 
   function dispose(): void {
     disposed = true;
+    readPreview.dispose();
     closeActive();
     for (const watcher of watchers) {
       watcher.disconnect();

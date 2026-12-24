@@ -39,12 +39,30 @@ final class PinkieFlowTests: XCTestCase {
         let box = self.app.textViews.firstMatch.exists ? self.app.textViews.firstMatch : self.app.textFields["让 Pinkie 做点什么"]
         box.tap()
         box.typeText(text)
-        self.app.buttons["发送"].tap()
+        // iOS can offer to save the password this late, on top of the send button.
+        self.dismissSavePassword(2)
+        let send = self.app.buttons["发送"]
+        send.tap()
+        // The words are still in the box: the tap landed on that offer.
+        let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false OR NOT (value CONTAINS %@)", text), object: box)
+        if XCTWaiter.wait(for: [gone], timeout: 5) != .completed {
+            self.dismissSavePassword(5)
+            if send.exists, send.isHittable { send.tap() }
+        }
     }
 
     /// Buttons, not words: a second run still has the first run's messages on screen.
     private func appears(_ button: String, _ seconds: TimeInterval = 150, file: StaticString = #filePath, line: UInt = #line) {
-        let there = self.app.buttons[button].firstMatch.waitForExistence(timeout: seconds)
+        let wanted = self.app.buttons[button].firstMatch
+        let deadline = Date().addingTimeInterval(seconds)
+        var there = wanted.exists
+        while !there, Date() < deadline {
+            self.dismissSavePassword(0)
+            // The offer swallowed the tap on send and the words are still waiting.
+            let send = self.app.buttons["发送"]
+            if send.exists, send.isHittable, send.isEnabled { send.tap() }
+            there = wanted.waitForExistence(timeout: 3)
+        }
         if !there { self.shot("failed") }
         XCTAssertTrue(there, "没等到按钮：\(button)", file: file, line: line)
     }
@@ -56,8 +74,13 @@ final class PinkieFlowTests: XCTestCase {
     }
 
     private func dismissSavePassword(_ seconds: TimeInterval = 5) {
-        let button = self.app.buttons.matching(NSPredicate(format: "label == 'Not Now' OR label == '以后'")).firstMatch
-        if button.waitForExistence(timeout: seconds), button.isHittable { button.tap() }
+        // The offer can belong to the system rather than to the app.
+        let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let later = NSPredicate(format: "label == 'Not Now' OR label == '以后'")
+        let button = self.app.buttons.matching(later).firstMatch
+        if button.waitForExistence(timeout: seconds), button.isHittable { return button.tap() }
+        let outside = system.buttons.matching(later).firstMatch
+        if outside.exists { outside.tap() }
     }
 
     func testSignInCardsAndTakingOver() throws {

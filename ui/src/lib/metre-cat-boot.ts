@@ -93,6 +93,17 @@ export interface MetreCatTarget {
   [key: string]: unknown;
 }
 
+/** App motion is authoritative once its bridge is available; the OS is only a fallback. */
+export function metreCatReducedMotion(target: MetreCatTarget): boolean {
+  if (target.document.documentElement.hasAttribute("data-pinkie-reduce-motion")) {
+    return true;
+  }
+  const motion = Reflect.get(target, "__pinkieMotion") as { readonly reduce?: boolean } | undefined;
+  return typeof motion?.reduce === "boolean"
+    ? motion.reduce
+    : Boolean(target.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
+}
+
 export interface MetreCatBoot {
   /** Current animation state name (for tests and shots). */
   readonly state: string;
@@ -111,9 +122,7 @@ export function startMetreCat(
   }
   const root = doc.documentElement;
   const isMetre = () => root.getAttribute("data-laolao-mode") === "metre";
-  const reduced = () =>
-    root.hasAttribute("data-pinkie-reduce-motion") ||
-    Boolean(target.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
+  const reduced = () => metreCatReducedMotion(target);
   const dark = () => root.hasAttribute("data-pinkie-night") || root.dataset.theme === "dark";
 
   let canvas: HTMLCanvasElement | null = null;

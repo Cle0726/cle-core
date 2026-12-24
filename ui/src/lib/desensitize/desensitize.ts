@@ -59,6 +59,21 @@ function extractErrorMessage(error: unknown): string {
   return "";
 }
 
+/** Log only a closed category, never the exception or its provider/user contents. */
+function diagnosticCategory(error: unknown): "timeout" | "network" | "upstream" | "unknown" {
+  const message = extractErrorMessage(error);
+  if (/^上游模型响应异常\s*\(\d+\)/.test(message)) {
+    return "upstream";
+  }
+  if (ERROR_ZH_PATTERNS[0]?.[0].test(message)) {
+    return "timeout";
+  }
+  if (ERROR_ZH_PATTERNS[1]?.[0].test(message)) {
+    return "network";
+  }
+  return "unknown";
+}
+
 export function friendlyError(error: unknown): string {
   const original = extractErrorMessage(error);
   const upstreamMatch = original.match(/^上游模型响应异常\s*\((\d+)\)/);
@@ -442,6 +457,7 @@ export function createDesensitizeController(
         refs.statusEl.textContent = `完成 ${(elapsedMs / 1000).toFixed(1)}s ✓`;
       }
     } catch (error) {
+      console.warn("[pinkie-desensitize] 改写失败", diagnosticCategory(error));
       if (ownsPopover() && refs.statusEl) {
         refs.statusEl.textContent = `失败：${friendlyError(error)}`;
       }

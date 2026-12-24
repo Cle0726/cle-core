@@ -28,6 +28,7 @@ describe("POWER_GROUPS", () => {
       "warmup",
       "ink",
     ]);
+    expect(POWER_GROUPS.every((group) => !Object.hasOwn(group, "icon"))).toBe(true);
     const keyed = POWER_GROUPS.flatMap((group) => group.rows)
       .filter((row) => "key" in row)
       .map((row) => (row as { key: string }).key);

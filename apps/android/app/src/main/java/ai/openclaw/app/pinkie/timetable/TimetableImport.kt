@@ -55,10 +55,14 @@ data class ImportState(
   val needsSetup: Boolean = false,
 )
 
-/** Answers the school's script and keeps what it finds. [answer] runs JavaScript in the page. */
+/**
+ * Answers the school's script and keeps what it finds. [answer] runs JavaScript in the page; [answers] holds what the
+ * user chose before.
+ */
 class TimetableImport(
   private val school: String,
   private val store: TimetableStore,
+  private val answers: MutableMap<String, String> = mutableMapOf(),
   private val answer: (String) -> Unit,
 ) {
   private val json =
@@ -72,8 +76,18 @@ class TimetableImport(
   private var courses = 0
   private var knowsStart = false
   private var knowsSlots = false
+  private var who = Asking.Everything
 
-  fun begin() {
+  /** What the school told its students, newest first. */
+  var notices: List<String> = emptyList()
+    private set
+
+  /** How much of what the script asks reaches the user. */
+  enum class Asking { Everything, OnlyNew, Nothing }
+
+  fun begin(asking: Asking = Asking.Everything) {
+    who = asking
+    notices = emptyList()
     courses = 0
     knowsStart = false
     knowsSlots = false
@@ -93,8 +107,16 @@ class TimetableImport(
     val data = message["data"] as? JsonObject ?: return
     when ((message["action"] as? JsonPrimitive)?.contentOrNull) {
       "toast" -> _state.value = _state.value.copy(message = data.text("text"))
-      "alert" -> ask(ImportQuestion.Say(id ?: return, data.text("title"), data.text("text"), data.text("confirm").ifBlank { "确定" }))
-      "prompt" -> ask(ImportQuestion.Type(id ?: return, data.text("title"), data.text("text"), data.text("value"), data.text("problem")))
+      "alert" ->
+        if (who == Asking.Everything) {
+          ask(ImportQuestion.Say(id ?: return, data.text("title"), data.text("text"), data.text("confirm").ifBlank { "确定" }))
+        } else {
+          // Nearly always "sign in first, then go on"; when it is a complaint, the user can read it.
+          _state.value = _state.value.copy(message = data.text("text"))
+          resolve(id ?: return, true, JsonPrimitive(true))
+        }
+      "prompt" -> prompt(id ?: return, data)
+      "notices" -> notices = readNotices(data.text("json"))
       "select" -> pick(id ?: return, data)
       "courses" -> save(id ?: return) { keepCourses(data.text("json")) }
       "slots" -> save(id ?: return) { keepSlots(data.text("json")) }
@@ -110,6 +132,11 @@ class TimetableImport(
   ) {
     if (_state.value.question != question) return
     _state.value = _state.value.copy(question = null)
+    when (question) {
+      is ImportQuestion.Say -> Unit
+      is ImportQuestion.Type -> (value as? JsonPrimitive)?.contentOrNull?.let { answers[question.title] = it }
+      is ImportQuestion.Pick -> (value as? JsonPrimitive)?.intOrNull?.let(question.items::getOrNull)?.let { answers[question.title] = it }
+    }
     resolve(question.id, true, value)
   }
 
@@ -120,13 +147,39 @@ class TimetableImport(
     _state.value = _state.value.copy(question = question)
   }
 
+  private fun prompt(
+    id: String,
+    data: JsonObject,
+  ) {
+    val question = ImportQuestion.Type(id, data.text("title"), data.text("text"), data.text("value"), data.text("problem"))
+    val known = answers[question.title]?.takeIf { who != Asking.Everything && question.problem.isBlank() }
+    when {
+      known != null -> resolve(id, true, JsonPrimitive(known))
+      who == Asking.Nothing -> resolve(id, true, JsonNull)
+      else -> ask(question)
+    }
+  }
+
+  private fun readNotices(text: String): List<String> =
+    try {
+      json.decodeFromString(ListSerializer(FoundNotice.serializer()), text).map { it.text }.filter { it.isNotBlank() }
+    } catch (_: SerializationException) {
+      emptyList()
+    }
+
   private fun pick(
     id: String,
     data: JsonObject,
   ) {
     try {
       val items = json.decodeFromString(ListSerializer(String.serializer()), data.text("items"))
-      ask(ImportQuestion.Pick(id, data.text("title"), items, data["selected"]?.jsonPrimitive?.intOrNull ?: -1))
+      val question = ImportQuestion.Pick(id, data.text("title"), items, data["selected"]?.jsonPrimitive?.intOrNull ?: -1)
+      val known = items.indexOf(answers[question.title]).takeIf { who != Asking.Everything && it >= 0 }
+      when {
+        known != null -> resolve(id, true, JsonPrimitive(known))
+        who == Asking.Nothing -> resolve(id, true, JsonNull)
+        else -> ask(question)
+      }
     } catch (err: SerializationException) {
       resolve(id, false, JsonPrimitive(err.message))
     }
@@ -293,6 +346,11 @@ private data class FoundSeason(
   val startDate: String = "",
   val endDate: String = "",
   val timeSlots: List<FoundSlot> = emptyList(),
+)
+
+@Serializable
+private data class FoundNotice(
+  val text: String = "",
 )
 
 @Serializable

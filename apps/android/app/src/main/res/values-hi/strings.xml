@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">碧琪</string>
+    <string name="app_name">Pinkie</string>
     <string name="trust_this_gateway">इस गेटवे पर भरोसा करें?</string>
     <string name="trust_and_continue">भरोसा करें और जारी रखें</string>
     <string name="cancel">रद्द करें</string>

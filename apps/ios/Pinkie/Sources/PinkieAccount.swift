@@ -136,6 +136,46 @@ struct PinkieAccountAPI: Sendable {
         return quota.map { max(0, Int($0 / Self.quotaPerPoint)) }
     }
 
+    /// The model answers as a stream only; the pieces are put together here.
+    func ask(_ session: PinkieSession, system: String, user: String) async throws -> String {
+        struct Question: Encodable {
+            struct Message: Encodable {
+                var role: String
+                var content: String
+            }
+
+            var model = "hy4-flash"
+            var stream = true
+            var temperature = 0
+            var messages: [Message]
+        }
+        struct Piece: Decodable {
+            struct Choice: Decodable {
+                struct Delta: Decodable { var content: String? }
+                var delta: Delta?
+            }
+
+            var choices: [Choice]?
+        }
+        var request = URLRequest(url: self.base.appending(path: "v1/chat/completions"), timeoutInterval: 60)
+        request.httpMethod = "POST"
+        request.setValue("Bearer \(session.modelKey)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONEncoder().encode(Question(messages: [.init(role: "system", content: system), .init(role: "user", content: user)]))
+        let answer: (Data, URLResponse)
+        do {
+            answer = try await self.session.data(for: request)
+        } catch {
+            try Task.checkCancellation()
+            throw PinkieProblem(text: "连不上官方服务，请检查网络后再试。")
+        }
+        let text = String(decoding: answer.0, as: UTF8.self).split(whereSeparator: \.isNewline).filter { $0.hasPrefix("data:") }.compactMap { line in
+            (try? JSONDecoder().decode(Piece.self, from: Data(line.dropFirst(5).utf8)))?.choices?.first?.delta?.content
+        }.joined()
+        guard (answer.1 as? HTTPURLResponse)?.statusCode == 200, !text.isEmpty else { throw PinkieProblem(text: "模型暂时没有回答。") }
+        return text
+    }
+
     /// Removes this phone from the account. A missed call can be cleaned up from the computer.
     func signOut(_ session: PinkieSession) async {
         _ = try? await self.call("/pinkie/v1/self", method: "DELETE", headers: Self.headers(session))

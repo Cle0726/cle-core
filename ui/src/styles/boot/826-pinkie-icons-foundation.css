@@ -1,0 +1,120 @@
+/* K6 D3: legacy icon fallbacks. Keep 824's feature-specific motion and placement intact. */
+html[data-pinkie-night] .pinkie-ic {
+  --pk-mark: #f28ab8;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :root {
+    --pk-icon-spring: cubic-bezier(0.3, 1.6, 0.5, 1);
+  }
+
+  /* Keep the generic fallback below dedicated caret, gear, and feature styles. */
+  :where(html:not([data-pinkie-reduce-motion]))
+    :where(
+      button,
+      a,
+      summary,
+      label,
+      [role="button"],
+      [role="menuitem"],
+      [role="menuitemradio"],
+      [role="menuitemcheckbox"],
+      [role="option"],
+      [role="tab"],
+      [role="switch"]
+    )
+    svg:where(:not([class*="caret"], [class*="chevron"], svg svg)) {
+    transform-origin: center;
+    transition: transform 0.3s var(--pk-icon-spring);
+  }
+
+  :where(html:not([data-pinkie-reduce-motion]))
+    :where(
+      button,
+      a,
+      summary,
+      label,
+      [role="button"],
+      [role="menuitem"],
+      [role="menuitemradio"],
+      [role="menuitemcheckbox"],
+      [role="option"],
+      [role="tab"],
+      [role="switch"]
+    ):where(:not(:disabled, [aria-disabled="true"])):where(:hover, :focus-visible)
+    svg:where(:not([class*="caret"], [class*="chevron"], svg svg)) {
+    transform: translateY(-1px) rotate(-6deg) scale(1.12);
+  }
+
+  :where(html:not([data-pinkie-reduce-motion]))
+    :where(
+      button,
+      a,
+      summary,
+      label,
+      [role="button"],
+      [role="menuitem"],
+      [role="menuitemradio"],
+      [role="menuitemcheckbox"],
+      [role="option"],
+      [role="tab"],
+      [role="switch"]
+    ):where(:not(:disabled, [aria-disabled="true"])):where(:active)
+    svg:where(:not([class*="caret"], [class*="chevron"], svg svg)) {
+    transform: scale(0.86);
+    transition-duration: 0.08s;
+  }
+
+  :where(html:not([data-pinkie-reduce-motion]))
+    :where(:is([role="menu"], [role="listbox"]) > :is([role^="menuitem"], [role="option"]))
+    svg {
+    animation: pinkie-ic-in 0.42s var(--pk-icon-spring) backwards;
+  }
+
+  :where(html:not([data-pinkie-reduce-motion]))
+    :where(
+      :is([role="menu"], [role="listbox"]) > :is([role^="menuitem"], [role="option"]):nth-child(2)
+    )
+    svg {
+    animation-delay: 0.04s;
+  }
+
+  :where(html:not([data-pinkie-reduce-motion]))
+    :where(
+      :is([role="menu"], [role="listbox"]) > :is([role^="menuitem"], [role="option"]):nth-child(3)
+    )
+    svg {
+    animation-delay: 0.08s;
+  }
+
+  :where(html:not([data-pinkie-reduce-motion]))
+    :where(
+      :is([role="menu"], [role="listbox"]) > :is([role^="menuitem"], [role="option"]):nth-child(4)
+    )
+    svg {
+    animation-delay: 0.12s;
+  }
+
+  :where(html:not([data-pinkie-reduce-motion]))
+    :where(
+      :is([role="menu"], [role="listbox"])
+        > :is([role^="menuitem"], [role="option"]):nth-child(n + 5)
+    )
+    svg {
+    animation-delay: 0.16s;
+  }
+}
+
+/* The application setting also restores the untransformed icon pose. */
+html[data-pinkie-reduce-motion] :is(button, a, summary, label, [role]) svg {
+  animation: none;
+  transition: none;
+  transform: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :is(button, a, summary, label, [role]) svg {
+    animation: none;
+    transition: none;
+  }
+}

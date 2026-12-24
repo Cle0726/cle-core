@@ -73,13 +73,22 @@ describe("chat/checkpoint.css", () => {
     ).toContain("#ff9bb8");
   });
 
-  it("keeps the right-hand file notes on the box's own text colour (no fixed light/dark grey)", () => {
-    // Under Pinkie night the shared skin can still paint a light card; a fixed
-    // night grey (#c4afbb) there was 1.2:1. The note follows currentColor instead.
-    expect(declarationsFor(".pinkie-ckpt-modal .pinkie-ckpt-file__note")).toContain(
-      "color: color-mix(in srgb, currentColor 92%, transparent)",
+  it("keeps the original opaque right-hand note palette in day and Pinkie night", () => {
+    const base = declarationsFor(".pinkie-ckpt-modal .pinkie-ckpt-file__note");
+    const night = declarationsFor(
+      "html[data-pinkie-night] .pinkie-ckpt-modal .pinkie-ckpt-file__note",
     );
-    expect(rules).not.toMatch(/data-pinkie-night\][^{]*\.pinkie-ckpt-file__note/);
+    expect(base).toContain("color: #765064");
+    expect(night).toContain("color: #c4afbb");
+    expect(base + night).not.toMatch(/opacity|color-mix|transparent/);
+    // The opaque night card has a stronger selector than the shared skin, which
+    // is what makes a fixed night shade safe even with the older skin present.
+    expect(declarationsFor("html[data-pinkie-night] .laolao-modal.pinkie-ckpt-modal")).toContain(
+      "background: #2a2027",
+    );
+    expect(
+      declarationsFor('html[data-laolao-mode="metre"] .pinkie-ckpt-modal .pinkie-ckpt-file__note'),
+    ).toContain("var(--metre-muted, #77736b)");
   });
 
   it("keeps the day palette inside the light card in dark theme mode (no light-on-light)", () => {

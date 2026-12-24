@@ -41,22 +41,25 @@ private struct ComputerCard: View {
                 // A fixed shape: the first picture must not move the button under it.
                 .aspectRatio(1.6, contentMode: .fit)
                 .overlay { self.picture }
+                .background(Color(red: 0.09, green: 0.08, blue: 0.10))
+                .clipShape(.rect(cornerRadius: 24, style: .continuous))
+                .padding([.horizontal, .top], 6)
                 .contentShape(.rect)
                 .onTapGesture { if self.open { self.onOpen() } }
                 .accessibilityElement()
                 .accessibilityLabel("电脑画面")
                 .accessibilityAddTraits(.isButton)
             HStack(spacing: 7) {
-                Circle().fill(self.connected ? Glass.good : Color.white.opacity(0.4)).frame(width: 8, height: 8)
+                Circle().fill(self.connected ? Glass.good : Glass.inkSoft.opacity(0.5)).frame(width: 8, height: 8)
                 Text(self.status).font(.footnote.weight(.medium))
                 Spacer()
                 Button(action: self.onTakeOver) {
                     Text("接管")
                         .font(.subheadline.weight(.bold))
-                        .foregroundStyle(Color(red: 0.11, green: 0.09, blue: 0.11))
+                        .foregroundStyle(Glass.onPrimary)
                         .padding(.horizontal, 20)
                         .frame(minHeight: 38)
-                        .background(.white, in: .capsule)
+                        .background(Glass.primary, in: .capsule)
                 }
                 .buttonStyle(Jelly(down: 0.9))
                 .poke()
@@ -67,11 +70,11 @@ private struct ComputerCard: View {
             .padding(.trailing, 12)
             .padding(.vertical, 11)
         }
-        .foregroundStyle(.white)
-        .background(Glass.both(0x241523, 0x2E1C2C))
+        .foregroundStyle(Glass.ink)
+        .background(Glass.cell)
         .clipShape(.rect(cornerRadius: 30, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 30, style: .continuous).strokeBorder(Color.white.opacity(0.12), lineWidth: 1))
-        .shadow(color: Color(red: 0.47, green: 0.12, blue: 0.31).opacity(0.24), radius: 24, y: 14)
+        .overlay(RoundedRectangle(cornerRadius: 30, style: .continuous).strokeBorder(Glass.edge, lineWidth: 1))
+        .shadow(color: Glass.shadow, radius: 18, y: 10)
         .task(id: self.open && self.watching) {
             guard self.open, self.watching else { return }
             await self.live.followScreen(.small, gap: .milliseconds(2500))
@@ -123,7 +126,7 @@ private struct Suggestion: ButtonStyle {
             configuration.label
             Image(systemName: "arrow.right")
                 .font(.subheadline.weight(.bold))
-                .foregroundStyle(Glass.accent)
+                .foregroundStyle(Glass.inkSoft)
                 .offset(x: configuration.isPressed ? 5 : 0)
                 .animation(.spring(response: 0.3, dampingFraction: 0.45), value: configuration.isPressed)
                 .accessibilityHidden(true)

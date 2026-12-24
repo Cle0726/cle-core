@@ -156,6 +156,13 @@ export function installStartupHome(
     },
     isDispatchSavePending: (sessionKey: string) =>
       Boolean(fnAt<(key: string) => unknown>(sessionTools(), "dispatchSavePending")?.(sessionKey)),
+    isSideBySideArmed: (sessionKey: string) => {
+      const owner = objectAt<Record<string, unknown>>(target, "Pinkie");
+      const sideBySide = owner ? objectAt<Record<string, unknown>>(owner, "sideBySide") : null;
+      return Boolean(
+        fnAt<(key: string) => unknown>(sideBySide, "armed")?.call(sideBySide, sessionKey),
+      );
+    },
     notify: (message: string) => {
       const toast = fnAt<(m: string) => void>(target, TOAST_KEY);
       if (toast) {

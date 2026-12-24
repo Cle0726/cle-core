@@ -31,6 +31,7 @@ import {
   deepThinkStorageKey,
   findDeepThinkTier,
   normalizeDeepThinkTier,
+  resolveTierAsset,
   type DeepThinkTier,
   type DeepThinkTierId,
 } from "./deep-think-helpers.ts";
@@ -289,6 +290,119 @@ export function startDeepThink(target: DeepThinkTarget): DeepThinkBoot | null {
     return node;
   };
 
+  const reducedMotion = () =>
+    (target["__pinkieMotion"] as { reduce?: boolean } | undefined)?.reduce === true ||
+    doc.defaultView?.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches === true;
+  const asset = (path: string) => {
+    const resolver = target["__pinkieAsset"];
+    try {
+      return resolveTierAsset(
+        path,
+        typeof resolver === "function"
+          ? (value) => String(resolver.call(target, value) || path)
+          : null,
+      );
+    } catch {
+      return path;
+    }
+  };
+
+  // Keep the numeral and spark as real fallbacks. A standalone kernel does
+  // not necessarily have the Product-owned PNG/WebM assets on this origin.
+  const createTierMedia = (host: HTMLElement) => {
+    let current: DeepThinkTier | undefined;
+    let poster: HTMLImageElement | undefined;
+    let art: HTMLVideoElement | undefined;
+    let hasVideo = false;
+    let lastReduced: boolean | undefined;
+    const release = () => {
+      if (art && !art.paused) {
+        art.pause();
+      }
+      poster?.removeAttribute("src");
+      art?.removeAttribute("src");
+      art?.removeAttribute("poster");
+      poster?.remove();
+      art?.remove();
+      poster = undefined;
+      art = undefined;
+    };
+    const syncMotion = () => {
+      if (!art) {
+        return;
+      }
+      const reduced = reducedMotion();
+      art.autoplay = !reduced;
+      art.hidden = !hasVideo || reduced;
+      if (reduced && !art.paused) {
+        art.pause();
+      } else if (!reduced && lastReduced === true && hasVideo && art.paused) {
+        void art.play().catch(() => {});
+      }
+      lastReduced = reduced;
+    };
+    return (tier?: DeepThinkTier) => {
+      if (tier !== current) {
+        release();
+        current = tier;
+        hasVideo = false;
+        lastReduced = undefined;
+        if (tier) {
+          const image = doc.createElement("img");
+          image.className = `${B}__poster`;
+          image.alt = "";
+          image.setAttribute("aria-hidden", "true");
+          image.hidden = true;
+          const video = doc.createElement("video");
+          video.className = `${B}__art`;
+          video.muted = true;
+          video.loop = true;
+          video.playsInline = true;
+          video.preload = "metadata";
+          video.hidden = true;
+          video.setAttribute("aria-hidden", "true");
+          // A replaced tier gets fresh media elements; delayed events from
+          // its detached predecessor may never reveal incorrect art.
+          poster = image;
+          art = video;
+          image.addEventListener("load", () => {
+            if (poster === image) {
+              image.hidden = false;
+            }
+          });
+          image.addEventListener("error", () => {
+            if (poster === image) {
+              image.hidden = true;
+            }
+          });
+          video.addEventListener("loadeddata", () => {
+            if (art !== video) {
+              return;
+            }
+            hasVideo = true;
+            syncMotion();
+          });
+          video.addEventListener("error", () => {
+            if (art !== video) {
+              return;
+            }
+            hasVideo = false;
+            video.hidden = true;
+          });
+          const src = asset(tier.artPath);
+          image.setAttribute("src", src);
+          video.setAttribute("poster", src);
+          video.autoplay = !reducedMotion();
+          video.setAttribute("src", asset(tier.motionPath));
+          host.prepend(image, video);
+        }
+      }
+      syncMotion();
+    };
+  };
+
+  let updateButtonMedia: ((tier?: DeepThinkTier) => void) | undefined;
+  const menuMedia: Array<{ tier: DeepThinkTier; update: (tier?: DeepThinkTier) => void }> = [];
   const sync = () => {
     if (disposed) {
       return;
@@ -300,12 +414,16 @@ export function startDeepThink(target: DeepThinkTarget): DeepThinkBoot | null {
       btn.setAttribute("aria-pressed", String(Boolean(tier)));
       btn.setAttribute("aria-label", tier ? `思考强度已固定为${tier.label}` : "选择思考强度");
       btn.title = tier ? `思考强度：${tier.label}（点击调整或取消）` : "选择思考强度";
+      updateButtonMedia?.(currentMode() === "metre" ? undefined : tier);
       const badge = btn.querySelector(`.${B}__badge`);
       if (badge) {
         badge.textContent = tier?.numeral ?? "";
       }
     }
     syncCollabMarker();
+    for (const { tier: menuTier, update } of menuMedia) {
+      update(menuTier);
+    }
     for (const item of menu?.querySelectorAll<HTMLElement>(`.${B}__item`) ?? []) {
       const on = item.dataset.tier === tier?.id;
       item.classList.toggle("is-selected", on);
@@ -314,6 +432,9 @@ export function startDeepThink(target: DeepThinkTarget): DeepThinkBoot | null {
   };
 
   const closeMenu = () => {
+    for (const { update } of menuMedia.splice(0)) {
+      update(undefined);
+    }
     menu?.remove();
     menu = null;
     btn?.setAttribute("aria-expanded", "false");
@@ -360,7 +481,12 @@ export function startDeepThink(target: DeepThinkTarget): DeepThinkBoot | null {
       item.setAttribute("aria-label", `${tier.label}：${tier.desc}`);
       const copy = el("span", `${B}__copy`);
       copy.append(el("span", `${B}__label`, tier.label), el("span", `${B}__short`, tier.short));
-      item.append(el("span", `${B}__numeral`, tier.numeral), copy);
+      const icon = el("span", `${B}__icon`);
+      icon.append(el("span", `${B}__numeral`, tier.numeral));
+      const update = createTierMedia(icon);
+      menuMedia.push({ tier, update });
+      update(tier);
+      item.append(icon, copy);
       item.addEventListener("click", () => void choose(tier, item));
       choices.append(item);
     }
@@ -387,6 +513,7 @@ export function startDeepThink(target: DeepThinkTarget): DeepThinkBoot | null {
     node.setAttribute("aria-expanded", "false");
     // Static markup only; tier text goes in through textContent in sync().
     node.innerHTML = `${SPARK}<span class="${B}__badge"></span><span class="${B}__text">极致思考</span>`;
+    updateButtonMedia = createTierMedia(node);
     node.addEventListener("click", (event) => {
       event.stopPropagation();
       openMenu(node);
@@ -446,8 +573,10 @@ export function startDeepThink(target: DeepThinkTarget): DeepThinkBoot | null {
   };
   const unmount = () => {
     closeMenu();
+    updateButtonMedia?.(undefined);
     btn?.remove();
     btn = null;
+    updateButtonMedia = undefined;
     dropCollabMarker();
   };
   const mount = (): boolean => {
@@ -463,6 +592,7 @@ export function startDeepThink(target: DeepThinkTarget): DeepThinkBoot | null {
       return false;
     }
     if (btn?.parentElement !== actions) {
+      updateButtonMedia?.(undefined);
       btn?.remove();
       btn = createButton();
       actions.append(btn);

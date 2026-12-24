@@ -112,24 +112,26 @@ export function createEngineMenu(deps: EngineMenuDeps): EngineMenu {
       close();
     }
   }
-  // Above the chip (below only when there is no room); re-placed once the
-  // content has loaded. Inside the composer: the bottom edge sits on the
-  // composer's top edge; too little room → capped height, the menu scrolls.
+  // Protect the complete draft frame (including the stage's four-line
+  // external-engine input). Use whichever side has room and scroll only the
+  // menu body when it is capped; never cover the draft to fit the full list.
   function position(anchor: HTMLElement, node: HTMLElement) {
     const r = anchor.getBoundingClientRect();
-    const box = (anchor.closest?.(".agent-chat__input") || anchor).getBoundingClientRect();
+    const frame =
+      anchor.closest(".pk-eng-dock")?.querySelector(":scope > .pk-eng-input") ??
+      anchor.closest(".agent-chat__input") ??
+      anchor;
+    const box = frame.getBoundingClientRect();
+    const upper = Math.min(box.top, r.top);
+    const lower = Math.max(box.bottom, r.bottom);
     node.style.maxHeight = "";
-    const room = box.top - 20;
-    const w = node.offsetWidth;
-    if (room >= Math.min(node.offsetHeight, 240)) {
-      node.style.maxHeight = Math.min(node.offsetHeight, room) + "px";
-    }
-    const hgt = node.offsetHeight;
-    const left = Math.max(12, Math.min(win.innerWidth - w - 12, r.left));
-    const top =
-      box.top - hgt - 8 >= 12
-        ? box.top - hgt - 8
-        : Math.max(12, Math.min(win.innerHeight - hgt - 12, r.bottom + 8));
+    const wanted = node.offsetHeight;
+    const above = Math.max(0, upper - 20);
+    const below = Math.max(0, win.innerHeight - lower - 20);
+    const up = above >= wanted || above >= below;
+    node.style.maxHeight = Math.min(wanted, up ? above : below) + "px";
+    const left = Math.max(12, Math.min(win.innerWidth - node.offsetWidth - 12, r.left));
+    const top = up ? Math.max(12, upper - node.offsetHeight - 8) : lower + 8;
     Object.assign(node.style, { left: left + "px", top: top + "px" });
   }
   function place(anchor: HTMLElement, node: HTMLDivElement) {

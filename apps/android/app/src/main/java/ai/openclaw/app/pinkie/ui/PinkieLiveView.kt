@@ -9,9 +9,19 @@ import ai.openclaw.app.pinkie.PinkieViewSize
 import ai.openclaw.app.pinkie.ScreenMapper
 import ai.openclaw.app.ui.OpenClawSystemBarAppearance
 import android.graphics.BitmapFactory
-import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.VectorConverter
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -21,6 +31,7 @@ import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -56,21 +67,32 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -80,6 +102,7 @@ import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
@@ -100,8 +123,8 @@ internal fun liveLabel(state: PinkieLiveState): String =
   when {
     state.control?.mine == true -> "你在操作"
     state.control != null -> "${state.control.name} 在操作"
-    state.working?.tool == "app_browser" -> "碧琪在看网页"
-    state.working != null -> "碧琪在操作"
+    state.working?.tool == "app_browser" -> "Pinkie 在看网页"
+    state.working != null -> "Pinkie 在操作"
     else -> "空闲"
   }
 
@@ -116,20 +139,50 @@ internal fun LiveMiniWindow(
   val state by live.state.collectAsState()
   val frame by live.frame.collectAsState()
   val picture = rememberPicture(frame)
-  var moved by remember { mutableStateOf(Offset.Zero) }
+  val at = remember { Animatable(Offset.Zero, Offset.VectorConverter) }
+  val drag = rememberCoroutineScope()
+  var held by remember { mutableStateOf(false) }
+  val lift by animateFloatAsState(if (held) 1.05f else 1f, spring(dampingRatio = 0.5f, stiffness = 500f), label = "lift")
+  val arrive = remember { Animatable(0.4f) }
+  LaunchedEffect(Unit) { arrive.animateTo(1f, spring(dampingRatio = 0.6f, stiffness = 350f)) }
+  val screen = LocalWindowInfo.current.containerSize.width
+  val margin = with(LocalDensity.current) { 14.dp.toPx() }
+  var width by remember { mutableStateOf(0) }
+  val haptics = LocalHapticFeedback.current
   LaunchedEffect(live) { live.followScreen(PinkieViewSize.SMALL) }
   Box(
     modifier =
       modifier
-        .offset { IntOffset(moved.x.roundToInt(), moved.y.roundToInt()) }
+        .offset { IntOffset(at.value.x.roundToInt(), at.value.y.roundToInt()) }
         .width(184.dp)
-        .shadow(14.dp, Radii.cell)
+        .onSizeChanged { width = it.width }
+        .graphicsLayer {
+          scaleX = lift * arrive.value
+          scaleY = lift * arrive.value
+          // It grows out of the screen button in the top corner.
+          transformOrigin = TransformOrigin(if (arrive.value < 0.999f) 1f else 0.5f, if (arrive.value < 0.999f) 0f else 0.5f)
+        }.shadow(if (held) 22.dp else 14.dp, Radii.cell)
         .clip(Radii.cell)
         .background(Color.Black)
-        .pointerInput(Unit) {
-          detectDragGestures { change, by ->
+        .border(if (state.working != null) 2.dp else 0.dp, if (state.working != null) MaterialTheme.colorScheme.primary else Color.Transparent, Radii.cell)
+        .pointerInput(screen) {
+          detectDragGestures(
+            onDragStart = {
+              held = true
+              haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            },
+            onDragEnd = {
+              held = false
+              // It rests against whichever side it is nearer to.
+              val left = -(screen - width - margin * 2)
+              val side = if (at.value.x < left / 2) left else 0f
+              drag.launch { at.animateTo(Offset(side, at.value.y), spring(dampingRatio = 0.55f, stiffness = 380f)) }
+              haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+            },
+            onDragCancel = { held = false },
+          ) { change, by ->
             change.consume()
-            moved += by
+            drag.launch { at.snapTo(at.value + by) }
           }
         }.clickable(onClickLabel = "放大画面", onClick = onOpen),
   ) {
@@ -139,6 +192,8 @@ internal fun LiveMiniWindow(
     } else {
       Box(Modifier.fillMaxWidth().aspectRatio(shape))
     }
+    // The close button owns the top right corner.
+    if (state.working != null) Mascot(Mood.Pointer, 30.dp, Modifier.align(Alignment.TopStart).padding(6.dp))
     Text(
       liveLabel(state),
       color = Color.White,
@@ -168,6 +223,7 @@ internal fun LiveFullScreen(
   val problem by live.problem.collectAsState()
   val mine = state.control?.mine == true
   val action = rememberAction()
+  val take = rememberPoke { action.run { if (mine) live.handBack() else live.takeOver() } }
   // Taps and scrolls go out one after another, in the order they were made.
   val inputs = remember { Channel<PinkieInput>(Channel.UNLIMITED) }
   var failure by remember { mutableStateOf<String?>(null) }
@@ -185,12 +241,12 @@ internal fun LiveFullScreen(
         }
     }
   }
-  BackHandler(onBack = onClose)
+  val back = Modifier.swipeBack(onBack = onClose)
   OpenClawSystemBarAppearance(lightAppearance = false)
   val behind = rememberHazeState()
   CompositionLocalProvider(LocalGlass provides nightGlass, LocalContentColor provides nightGlass.ink) {
-    Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
-      ScreenPicture(live = live, mine = mine, onInput = { inputs.trySend(it) }, modifier = Modifier.fillMaxSize().hazeSource(behind))
+    Box(modifier = back.fillMaxSize().background(Color.Black)) {
+      ScreenPicture(live = live, mine = mine, working = state.working != null, onInput = { inputs.trySend(it) }, modifier = Modifier.fillMaxSize().hazeSource(behind))
       Row(
         modifier =
           Modifier
@@ -202,7 +258,7 @@ internal fun LiveFullScreen(
       ) {
         RoundButton(Icons.AutoMirrored.Filled.ArrowBack, "返回", behind, onClick = onClose)
         Text(liveLabel(state), style = MaterialTheme.typography.titleSmall, modifier = Modifier.glass(behind, CircleShape).padding(horizontal = 18.dp, vertical = 12.dp))
-        MainPill(text = if (mine) "交还" else "接管", enabled = !action.busy && (mine || state.available)) { action.run { if (mine) live.handBack() else live.takeOver() } }
+        MainPill(text = if (mine) "交还" else "接管", enabled = !action.busy && (mine || state.available), busy = action.busy, modifier = take.modifier, onClick = take.click)
       }
       Column(
         modifier =
@@ -227,10 +283,16 @@ internal fun LiveFullScreen(
 private fun ScreenPicture(
   live: PinkieLiveScreen,
   mine: Boolean,
+  working: Boolean,
   onInput: (PinkieInput) -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val frame by live.frame.collectAsState()
+  val taps = LocalTaps.current
+  var origin by remember { mutableStateOf(Offset.Zero) }
+  val pulse by rememberInfiniteTransition(label = "pulse").animateFloat(1f, 0.35f, infiniteRepeatable(tween(800), RepeatMode.Reverse), label = "glow")
+  // White when your finger drives the computer, pink while Pinkie does.
+  val edge by animateFloatAsState(if (mine) 1f else 0f, spring(dampingRatio = 0.6f, stiffness = 300f), label = "edge")
   val picture = rememberPicture(frame)
   var box by remember { mutableStateOf(IntSize.Zero) }
   var zoom by remember { mutableStateOf(1f) }
@@ -244,7 +306,19 @@ private fun ScreenPicture(
   Box(
     modifier =
       modifier
-        .onSizeChanged { box = it }
+        .onGloballyPositioned { origin = it.positionInWindow() }
+        .drawWithContent {
+          drawContent()
+          val shown = frame?.takeIf { it.width > 0 && it.height > 0 }
+          if (shown != null && zoom <= 1.02f && (mine || working)) {
+            val fit = minOf(size.width / shown.width, size.height / shown.height)
+            val picture = Size(shown.width * fit, shown.height * fit)
+            val corner = Offset((size.width - picture.width) / 2, (size.height - picture.height) / 2)
+            val line = 3.dp.toPx()
+            val color = if (mine) Color.White.copy(alpha = edge) else Color(0xFFF4478C).copy(alpha = pulse)
+            drawRect(color, topLeft = corner, size = picture, style = Stroke(line))
+          }
+        }.onSizeChanged { box = it }
         .clip(RoundedCornerShape(0.dp))
         .pointerInput(live) {
           awaitEachGesture {
@@ -278,6 +352,7 @@ private fun ScreenPicture(
         }.pointerInput(live, mine) {
           if (mine) {
             detectTapGestures(
+              onPress = { at -> taps.finger(origin + at) },
               onTap = { at -> point(at)?.let { send(PinkieInput.click(it)) } },
               onDoubleTap = { at -> point(at)?.let { send(PinkieInput.click(it, double = true)) } },
               onLongPress = { at -> point(at)?.let { send(PinkieInput.click(it, PinkieInput.Button.RIGHT)) } },
@@ -321,16 +396,21 @@ private fun KeyPanel(
   var text by remember { mutableStateOf("") }
   Column(modifier = Modifier.fillMaxWidth().glass(behind, Radii.card).padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
     Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+      val haptics = LocalHapticFeedback.current
       keys.forEach { (label, combo) ->
+        val source = remember { MutableInteractionSource() }
         Text(
           label,
           style = MaterialTheme.typography.labelLarge,
           modifier =
             Modifier
+              .jelly(source, down = 0.86f)
               .clip(CircleShape)
               .background(LocalGlass.current.cell)
-              .clickable { onInput(PinkieInput.keys(combo)) }
-              .padding(horizontal = 16.dp, vertical = 11.dp),
+              .clickable(interactionSource = source, indication = LocalIndication.current) {
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onInput(PinkieInput.keys(combo))
+              }.padding(horizontal = 16.dp, vertical = 11.dp),
         )
       }
     }

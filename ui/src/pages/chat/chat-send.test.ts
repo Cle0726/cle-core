@@ -33,7 +33,14 @@ type TestChatHost = Omit<ChatHost, "settings"> & {
   settings?: Partial<UiSettings>;
 };
 
-const executeSlashCommandMock = vi.hoisted(() => vi.fn());
+const executeSlashCommandMock = vi.hoisted(() => {
+  // The unit worker runs with isolate: false; earlier chat-pane tests can
+  // evaluate chat-send before this file's slash-command mock is installed.
+  // Reset before any static imports so both helpers and the mocked graph
+  // below share one fresh module instance.
+  vi.resetModules();
+  return vi.fn();
+});
 
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 
