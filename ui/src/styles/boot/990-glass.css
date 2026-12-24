@@ -703,3 +703,41 @@ html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3)
   .laolao-footer-overflow__item:is(:hover, :focus-visible) {
   background: var(--glass-fill) !important;
 }
+
+/* 官方服务卡：登录 / 发验证码 / 注册是这张卡唯一的主操作，用实色；忘记密码、已有账号、改邮箱只是文字。 */
+html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3)
+  :is(#laolao-user-settings, #pinkie-native-user-settings)
+  #pinkie-official-service
+  .pinkie-user-settings__button--primary {
+  border-color: transparent !important;
+  background: var(--glass-primary) !important;
+  box-shadow: none !important;
+  color: var(--glass-on-ink) !important;
+}
+html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3)
+  :is(#laolao-user-settings, #pinkie-native-user-settings)
+  #pinkie-official-service
+  .pinkie-user-settings__button--primary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--glass-primary) 88%, var(--glass-ink-soft)) !important;
+}
+html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3)
+  :is(#laolao-user-settings, #pinkie-native-user-settings)
+  #pinkie-official-service
+  .pinkie-official__links
+  .pinkie-user-settings__text-button {
+  min-height: 24px;
+  padding: 2px 0 !important;
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  color: var(--glass-ink-soft) !important;
+}
+html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3)
+  :is(#laolao-user-settings, #pinkie-native-user-settings)
+  #pinkie-official-service
+  .pinkie-official__links
+  .pinkie-user-settings__text-button:is(:hover, :focus-visible) {
+  color: var(--glass-ink) !important;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
