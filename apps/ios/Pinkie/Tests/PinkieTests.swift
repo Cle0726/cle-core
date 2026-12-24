@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import OpenClawChatUI
 import Testing
@@ -194,6 +195,78 @@ struct ChatTests {
         #expect(automaticNote("[Tue 2026-12-23 14:00 GMT+8] 【盯着】工作群有新内容。下面是原文") == "工作群有新内容")
         #expect(automaticNote("帮我盯着群") == nil)
         #expect(automaticNote("【确认卡】「发邮件」用户同意了，只限这一次。先看一眼") == "「发邮件」你同意了，只限这一次")
+        #expect(automaticNote("【每日早报】请汇总今天要关注的事项。") == "每日早报")
+        #expect(automaticNote("【每日晚报】请总结今天完成了什么。") == "每日晚报")
         #expect(toolLabel("computer") == "正在操作电脑")
+        #expect(toolLabel("daily_briefing") == "正在写早晚报")
+        #expect(PinkieLiveState(working: .init(tool: "app_browser")).label == "碧琪在看网页")
+    }
+}
+
+struct E2ECryptoTests {
+    // Deterministic vectors generated directly by super-pinkie services/mode-architecture/phone-e2e-crypto.mjs.
+    private static func hex(_ value: String) -> Data {
+        var bytes = Data(capacity: value.count / 2)
+        var i = value.startIndex
+        while i < value.endIndex {
+            let next = value.index(i, offsetBy: 2)
+            bytes.append(UInt8(value[i..<next], radix: 16)!)
+            i = next
+        }
+        return bytes
+    }
+
+    private let peerSk = E2ECryptoTests.hex("0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20")
+    private let peerNonce = E2ECryptoTests.hex("a0a1a2a3a4a5a6a7a8a9aaabacadaeaf")
+    private let expectedPeerPk = "B6N8vBQgk8i3VdwbEOhstCY3StFqqFPtC9_AsrhtHHw"
+    private let hostPk = "WGmv9FBUlzLLqu1eXfmzCm2jHLDldCutWtShp2jxpns"
+    private let hostNonce = "sLGys7S1tre4ubq7vL2-vw"
+    private let idPk = "rcFAEfgtHFbZVqpPnXPYhYNhpgYEhSXg0Ixjjcdd2Mc"
+    private let sig = "qE1ptMB7i-Op_8q1ZeAg-Xz3lzMgAzv1rC0cXrq-R5Avwh4L3BZeVsmzqgI093DuIM6k2HX4sghBqk3-Jk1mCA"
+    private let expectedP2cFrame0 = E2ECryptoTests.hex("e20100000000000000000022eb0b943f826fcca09a6d86802d002d6c47ce0ba5aa50f9f8bfa273")
+    private let nodeC2pFrame0 = E2ECryptoTests.hex("e201010000000000000000dee01e02dafa5ba7b5a5e3ca729aac1abc66085f")
+
+    private func ack(idPk: String? = nil, sig: String? = nil) -> String {
+        #"{"type":"pinkie.e2e.ack","v":1,"pk":"\#(self.hostPk)","nonce":"\#(self.hostNonce)","idPk":"\#(idPk ?? self.idPk)","sig":"\#(sig ?? self.sig)"}"#
+    }
+
+    @Test func matchesNodeCryptoVectorsBitForBit() throws {
+        let priv = try Curve25519.KeyAgreement.PrivateKey(rawRepresentation: self.peerSk)
+        let handshake = PinkieE2EHandshake(peerPrivate: priv, peerNonce: self.peerNonce)
+        #expect(handshake.helloJSON().contains(self.expectedPeerPk))
+
+        let established = try handshake.finish(self.ack(), pinnedIdPk: self.idPk)
+        #expect(established.idPk == self.idPk)
+        #expect(try established.session.sealText("你好碧琪") == self.expectedP2cFrame0)
+
+        let opened = try established.session.open(self.nodeC2pFrame0)
+        #expect(opened.isBinary)
+        #expect(opened.data == Self.hex("deadbeef"))
+    }
+
+    @Test func rejectsReplayTamperingAndIdentityMismatch() throws {
+        let priv = try Curve25519.KeyAgreement.PrivateKey(rawRepresentation: self.peerSk)
+        let handshake = PinkieE2EHandshake(peerPrivate: priv, peerNonce: self.peerNonce)
+
+        #expect(throws: PinkieE2EError.identityMismatch) {
+            _ = try handshake.finish(self.ack(), pinnedIdPk: String(repeating: "A", count: 43))
+        }
+        // The last base64 character has unused bits, so change the first one.
+        let badSig = "A" + self.sig.dropFirst()
+        #expect(throws: PinkieE2EError.badSignature) {
+            _ = try handshake.finish(self.ack(sig: badSig), pinnedIdPk: self.idPk)
+        }
+
+        let session = try handshake.finish(self.ack(), pinnedIdPk: self.idPk).session
+        _ = try session.open(self.nodeC2pFrame0)
+        #expect(throws: PinkieE2EError.sequenceMismatch) { _ = try session.open(self.nodeC2pFrame0) }
+
+        let session2 = try handshake.finish(self.ack()).session
+        var badTag = self.nodeC2pFrame0
+        badTag[badTag.count - 1] ^= 0xFF
+        #expect(throws: PinkieE2EError.badFrame) { _ = try session2.open(badTag) }
+        var badFlag = self.nodeC2pFrame0
+        badFlag[2] = 0
+        #expect(throws: PinkieE2EError.badFrame) { _ = try session2.open(badFlag) }
     }
 }

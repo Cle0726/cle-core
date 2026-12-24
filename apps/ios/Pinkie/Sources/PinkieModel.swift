@@ -25,6 +25,7 @@ final class PinkieModel {
     @ObservationIgnored private let vault: PinkieVault
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let gateway: GatewayNodeSession
+    @ObservationIgnored private let e2eSession: WebSocketSessionBox
     @ObservationIgnored private var link: Task<Void, Never>?
 
     private static let computerKey = "pinkie.computer"
@@ -34,6 +35,7 @@ final class PinkieModel {
         self.api = api
         self.vault = vault
         self.defaults = defaults
+        self.e2eSession = WebSocketSessionBox(session: PinkieE2EWebSocketSession(vault: vault))
         let gateway = GatewayNodeSession()
         self.gateway = gateway
         let request: PinkieRequest = { method, params, timeout in
@@ -94,6 +96,7 @@ final class PinkieModel {
     private func forget() async {
         self.link?.cancel()
         self.link = nil
+        if let computerId { self.vault.saveHostPin(computerId, idPk: nil) }
         self.vault.save(nil)
         self.defaults.removeObject(forKey: Self.computerKey)
         self.defaults.removeObject(forKey: Self.cursorKey)
@@ -122,6 +125,8 @@ final class PinkieModel {
                 try await self.open(session, computer.id)
             } catch {
                 try Task.checkCancellation()
+                // Never drop the remembered identity key here: a failed connection must not make the phone
+                // trust a new key. A reinstalled computer gets a new id.
                 try await self.fetchAccess(session, computer.id)
                 try await self.open(session, computer.id)
             }
@@ -179,13 +184,18 @@ final class PinkieModel {
 
     /// Trades the one-time access for this phone's own lasting access to that computer.
     private func fetchAccess(_ session: PinkieSession, _ computer: String) async throws {
-        let token = try await self.signedIn { try await self.api.join($0, computer: computer) }
+        let vault = self.vault
+        let token = try await self.signedIn {
+            try await self.api.join($0, computer: computer, pinnedIdPk: vault.loadHostPin(computer)) { idPk in
+                vault.saveHostPin(computer, idPk: idPk)
+            }
+        }
         let headers = PinkieAccountAPI.headers(session, computer: computer)
         let once = GatewayNodeSession()
         do {
             try await once.connect(
                 url: self.api.socketURL, token: nil, bootstrapToken: token, password: nil,
-                connectOptions: self.options(computer, role: "node", scopes: [], stored: false), sessionBox: nil,
+                connectOptions: self.options(computer, role: "node", scopes: [], stored: false), sessionBox: self.e2eSession,
                 extraHeadersProvider: { headers }, onConnected: {}, onDisconnected: { _ in },
                 onInvoke: { BridgeInvokeResponse(id: $0.id, ok: false, error: OpenClawNodeError(code: .invalidRequest, message: "not supported")) })
         } catch {
@@ -202,7 +212,7 @@ final class PinkieModel {
         try await self.gateway.connect(
             url: self.api.socketURL, token: nil, bootstrapToken: nil, password: nil,
             connectOptions: self.options(computer, role: "operator", scopes: ["operator.read", "operator.write", "operator.approvals", "operator.talk.secrets"], stored: true),
-            sessionBox: nil, extraHeadersProvider: { headers }, onConnected: {},
+            sessionBox: self.e2eSession, extraHeadersProvider: { headers }, onConnected: {},
             onDisconnected: { [weak self] _ in await self?.dropped(computer) },
             onInvoke: { BridgeInvokeResponse(id: $0.id, ok: false, error: OpenClawNodeError(code: .invalidRequest, message: "not supported")) })
         try Task.checkCancellation()
