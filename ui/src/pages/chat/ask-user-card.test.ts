@@ -3,10 +3,18 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AskUserCardView } from "./ask-user-controller.ts";
 import { AskUserCard } from "./components/ask-user-card.ts";
 
+const fixturePanes = new Set<Element>();
+
 function fixture(multiSelect = false) {
-  const pane = Object.assign(document.createElement("openclaw-chat-pane"), {
-    state: { sessionKey: "session" },
-  });
+  // The card only requires a pane-shaped DOM owner and its session key.
+  // A foreign namespace preserves actual selector/event ownership in jsdom
+  // without invoking the registered app pane's gateway-dependent lifecycle
+  // when another file in the non-isolated worker has imported ChatPane.
+  const pane = Object.assign(
+    document.createElementNS("urn:ask-user-fixture", "openclaw-chat-pane"),
+    { state: { sessionKey: "session" } },
+  );
+  fixturePanes.add(pane);
   const composer = document.createElement("textarea");
   const out = document.createElement("button");
   const host = document.createElement("laolao-ask-card") as AskUserCard;
@@ -25,10 +33,13 @@ function fixture(multiSelect = false) {
   } as AskUserCardView;
   pane.append(composer, out, host);
   document.body.append(pane);
+  expect(host.closest("openclaw-chat-pane")).toBe(pane);
+  expect(out.closest("openclaw-chat-pane")).toBe(pane);
   return { host, composer, out, pick };
 }
 afterEach(() => {
-  document.querySelectorAll("openclaw-chat-pane").forEach((pane) => pane.remove());
+  fixturePanes.forEach((pane) => pane.remove());
+  fixturePanes.clear();
 });
 function key(el: Element, value: string, options: KeyboardEventInit = {}) {
   return el.dispatchEvent(
