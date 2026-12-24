@@ -167,6 +167,20 @@ internal fun DrawScope.pointerMark() {
   }
 }
 
+/** Pinkie's pointer with its tip at [tip], about [height] tall. */
+internal fun DrawScope.pointerAt(
+  tip: Offset,
+  height: Float,
+  alpha: Float,
+) {
+  translate(tip.x, tip.y) {
+    scale(height / 96f, pivot = Offset.Zero) {
+      drawPath(arrow, Color.White, alpha = alpha, style = Stroke(width = 8f, join = StrokeJoin.Round))
+      drawPath(arrow, Color(0xFFE51D72), alpha = alpha)
+    }
+  }
+}
+
 private fun DrawScope.drawWord(
   walked: Float,
   ink: Color,
