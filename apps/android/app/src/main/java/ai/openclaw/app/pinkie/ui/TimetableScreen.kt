@@ -147,7 +147,10 @@ private fun WeekScreen(
   val behind = rememberHazeState()
 
   val school by app.schoolWatch.status.collectAsState()
-  LaunchedEffect(Unit) { app.schoolWatch.check() }
+  LaunchedEffect(Unit) {
+    app.resumeTimetable()
+    app.schoolWatch.check()
+  }
 
   BackHandler(onBack = onClose)
   if (saved.courses.isNotEmpty()) AskForReminders()
