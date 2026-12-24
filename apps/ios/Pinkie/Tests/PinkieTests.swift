@@ -72,9 +72,21 @@ struct AccountTests {
         #expect(gone?.signedOut == true)
     }
 
-    @Test func pointsAndAddresses() async throws {
-        let api = FakeWeb.api(["GET /api/usage/token/": (200, #"{"data":{"user_quota":{"total_available":5000000}}}"#)])
-        #expect(try await api.points(self.session) == 1000)
+    @Test func membershipIsReadAndACodeOpensATier() async throws {
+        let free = #"{"plan":"free","name":"免费","used_percent":37,"resets_at":1804000000000,"expires_at":null,"for_sale":false,"plans":[{"id":"free","name":"免费","times":1,"models":["Hy4 Flash"]}]}"#
+        let api = FakeWeb.api([
+            "GET /pinkie/v1/membership": (200, free),
+            "POST /pinkie/v1/membership/redeem": (404, #"{"error":{"code":"BAD_CODE","message":"兑换码不对，请检查后再试。"}}"#),
+        ])
+        let member = try await api.membership(self.session)
+        #expect(member.name == "免费" && member.usedPercent == 37 && member.expiresAt == nil)
+        #expect(member.plans.first?.models == ["Hy4 Flash"])
+        #expect(FakeWeb.calls[0].headers["X-Pinkie-Link"] == "link")
+        await #expect(throws: PinkieProblem(text: "兑换码不对，请检查后再试。")) { try await api.redeem(self.session, code: "no") }
+    }
+
+    @Test func socketAddresses() {
+        let api = FakeWeb.api([:])
         #expect(api.socketURL.absoluteString == "wss://pinkie.test/")
         #expect(PinkieAccountAPI(base: URL(string: "http://127.0.0.1:81")!).socketURL.absoluteString == "ws://127.0.0.1:81/")
     }

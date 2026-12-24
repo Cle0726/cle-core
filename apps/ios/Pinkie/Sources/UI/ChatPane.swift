@@ -6,6 +6,8 @@ import SwiftUI
 struct ChatPane: View {
     @Bindable var chat: OpenClawChatViewModel
     let cards: PinkieCards
+    var member: PinkieMembership?
+    var onPlans: () -> Void = {}
     let onOpen: (PinkieCard) -> Void
 
     private var rows: [OpenClawChatMessage] { self.chat.messages.filter { ["user", "assistant"].contains($0.role.lowercased()) && (!words($0).isEmpty || !pictures($0).isEmpty) } }
@@ -43,6 +45,7 @@ struct ChatPane: View {
                 let more = self.cards.commands.count + self.cards.waiting.count - 1
                 if more > 0 { Text("还有 \(more) 件等你").font(.caption).foregroundStyle(Glass.inkSoft) }
                 if self.chat.errorText != nil { Problem(text: "这条没有完成，请重试。") }
+                if let member = self.member { UsageNotice(member: member, action: self.onPlans) }
                 Composer(chat: self.chat)
             }
             .padding(.horizontal, 14)

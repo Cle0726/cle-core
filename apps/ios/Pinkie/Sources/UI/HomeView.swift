@@ -12,6 +12,9 @@ struct HomeView: View {
     @State private var sheet: Sheet?
     @State private var card: PinkieCard?
     @State private var full = false
+    @State private var plans = false
+    /// The menu closes first; two sheets cannot swap in one step.
+    @State private var plansAfterMenu = false
     /// The user closed the small window for this piece of work; the next one shows it again.
     @State private var hiddenSince: Int64 = 0
 
@@ -20,7 +23,7 @@ struct HomeView: View {
     var body: some View {
         ZStack(alignment: .topTrailing) {
             if let chat = self.model.chat {
-                ChatPane(chat: chat, cards: self.model.cards) { self.card = $0 }
+                ChatPane(chat: chat, cards: self.model.cards, member: self.model.membership, onPlans: { self.plans = true }) { self.card = $0 }
             } else {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -32,15 +35,25 @@ struct HomeView: View {
             }
         }
         .safeAreaInset(edge: .top, spacing: 0) { self.bar }
-        .sheet(item: self.$sheet) { sheet in
+        .sheet(item: self.$sheet, onDismiss: {
+            guard self.plansAfterMenu else { return }
+            self.plansAfterMenu = false
+            self.plans = true
+        }) { sheet in
             switch sheet {
             case .chats: ChatsSheet(model: self.model) { self.sheet = nil }.presentationDetents([.medium, .large])
-            case .menu: MenuSheet(model: self.model) {
+            case .menu:
+                MenuSheet(model: self.model, onPlans: {
+                    self.plansAfterMenu = true
+                    self.sheet = nil
+                }, onComputers: {
                     self.sheet = nil
                     self.onComputers()
-                }.presentationDetents([.medium])
+                })
+                .presentationDetents([.fraction(0.68), .large])
             }
         }
+        .background { Color.clear.fullScreenCover(isPresented: self.$plans) { PlansView(model: self.model) { self.plans = false } } }
         .sheet(item: self.$card) { card in CardSheet(cards: self.model.cards, card: card) { self.card = nil }.presentationDetents([.medium, .large]) }
         .fullScreenCover(isPresented: self.$full) { LiveView(live: self.model.live) { self.full = false } }
         .task(id: self.connected) {
@@ -55,6 +68,13 @@ struct HomeView: View {
         }
         .task {
             await PinkieReminders.ask()
+        }
+        // Usage moves when work runs: ask again as soon as the computer goes idle, and now and then.
+        .task(id: (self.model.chat?.pendingRunCount ?? 0) == 0) {
+            while !Task.isCancelled {
+                await self.model.refreshMembership()
+                try? await Task.sleep(for: .seconds(120))
+            }
         }
     }
 
@@ -146,14 +166,22 @@ private struct ChatsSheet: View {
 
 private struct MenuSheet: View {
     let model: PinkieModel
+    let onPlans: () -> Void
     let onComputers: () -> Void
     @Environment(TimetableStore.self) private var timetable
-    @State private var points: Int?
     @State private var doing = Doing()
 
     var body: some View {
         PaneSheet(title: self.model.session?.username ?? "") {
-            if let points { Text("剩余 \(points) 积分").foregroundStyle(Glass.inkSoft).padding(.horizontal, 4) }
+            ScrollView { self.rows }.scrollBounceBehavior(.basedOnSize)
+        }
+        .task { try? await self.model.cards.refreshTrust() }
+        .task { await self.model.refreshMembership() }
+    }
+
+    private var rows: some View {
+        VStack(spacing: 14) {
+            if let member = self.model.membership { MembershipCell(member: member, onUpgrade: self.onPlans) }
             VStack(spacing: 6) {
                 if let full = self.model.cards.fullTrust {
                     Toggle("完全授权", isOn: Binding(get: { full }, set: { on in self.doing.run { try await self.model.cards.setFullTrust(on) } }))
@@ -168,7 +196,5 @@ private struct MenuSheet: View {
             }
             Problem(text: self.doing.problem)
         }
-        .task { try? await self.model.cards.refreshTrust() }
-        .task { self.points = await self.model.points() }
     }
 }

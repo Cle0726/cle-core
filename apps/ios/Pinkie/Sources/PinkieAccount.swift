@@ -38,11 +38,33 @@ struct PinkieEvent: Codable, Equatable, Sendable {
     var session: String?
 }
 
-/// Account service (sign-in, credits) and link service (devices, reminders), which share one host.
+/// One membership tier as the service describes it.
+struct PinkiePlan: Codable, Equatable, Identifiable, Sendable {
+    var id: String
+    var name: String
+    var times: Int
+    var models: [String]
+}
+
+/// The account's tier and this week's use of it. Tiers are opened with codes, never bought here.
+struct PinkieMembership: Codable, Equatable, Sendable {
+    var plan: String
+    var name: String
+    var usedPercent: Int
+    var resetsAt: Int64?
+    var expiresAt: Int64?
+    var plans: [PinkiePlan]
+
+    enum CodingKeys: String, CodingKey {
+        case plan, name, plans
+        case usedPercent = "used_percent", resetsAt = "resets_at", expiresAt = "expires_at"
+    }
+}
+
+/// Account service (sign-in) and link service (devices, reminders, membership), which share one host.
 struct PinkieAccountAPI: Sendable {
     static let tokenHeader = "X-Pinkie-Link"
     static let computerHeader = "X-Pinkie-Host"
-    private static let quotaPerPoint = 5000.0
 
     let base: URL
     private let session: URLSession
@@ -124,16 +146,14 @@ struct PinkieAccountAPI: Sendable {
         return try await self.read(Events.self, "/pinkie/v1/events", query: [URLQueryItem(name: "after", value: String(after))], headers: Self.headers(session)).events
     }
 
-    /// Remaining credits, or nil when the service does not say.
-    func points(_ session: PinkieSession) async throws -> Int? {
-        struct Usage: Decodable {
-            struct Quota: Decodable { var total_available: Double? }
-            struct Account: Decodable { var user_quota: Quota? }
-            var data: Account?
-        }
-        let (_, body) = try await self.call("/api/usage/token/", headers: ["Authorization": "Bearer \(session.modelKey)"])
-        let quota = (try? JSONDecoder().decode(Usage.self, from: body))?.data?.user_quota?.total_available
-        return quota.map { max(0, Int($0 / Self.quotaPerPoint)) }
+    func membership(_ session: PinkieSession) async throws -> PinkieMembership {
+        try await self.read(PinkieMembership.self, "/pinkie/v1/membership", headers: Self.headers(session))
+    }
+
+    /// Opens a tier with a code; a refusal comes back as a message already written for the user.
+    func redeem(_ session: PinkieSession, code: String) async throws -> PinkieMembership {
+        // Opening a tier asks the account service several times; a short limit would report a failure that did not happen.
+        try await self.read(PinkieMembership.self, "/pinkie/v1/membership/redeem", headers: Self.headers(session), body: ["code": code], timeout: 45)
     }
 
     /// Removes this phone from the account. A missed call can be cleaned up from the computer.
@@ -175,8 +195,8 @@ struct PinkieAccountAPI: Sendable {
         }
     }
 
-    private func read<T: Decodable>(_: T.Type, _ path: String, query: [URLQueryItem] = [], headers: [String: String], body: [String: String]? = nil) async throws -> T {
-        let (status, data) = try await self.call(path, query: query, headers: headers, body: body)
+    private func read<T: Decodable>(_: T.Type, _ path: String, query: [URLQueryItem] = [], headers: [String: String], body: [String: String]? = nil, timeout: TimeInterval = 20) async throws -> T {
+        let (status, data) = try await self.call(path, query: query, headers: headers, body: body, timeout: timeout)
         guard (200..<300).contains(status) else {
             let text = (try? JSONDecoder().decode(ServiceFailure.self, from: data))?.error?.message
             throw PinkieProblem(text: text ?? PinkieProblem.unavailable.text, signedOut: status == 401)
@@ -185,11 +205,11 @@ struct PinkieAccountAPI: Sendable {
         return value
     }
 
-    private func call(_ path: String, method: String? = nil, query: [URLQueryItem] = [], headers: [String: String] = [:], body: [String: String]? = nil) async throws -> (Int, Data) {
+    private func call(_ path: String, method: String? = nil, query: [URLQueryItem] = [], headers: [String: String] = [:], body: [String: String]? = nil, timeout: TimeInterval = 20) async throws -> (Int, Data) {
         var parts = URLComponents(url: self.base, resolvingAgainstBaseURL: false)!
         parts.path = path
         if !query.isEmpty { parts.queryItems = query }
-        var request = URLRequest(url: parts.url!, timeoutInterval: 20)
+        var request = URLRequest(url: parts.url!, timeoutInterval: timeout)
         request.httpMethod = method ?? (body == nil ? "GET" : "POST")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }

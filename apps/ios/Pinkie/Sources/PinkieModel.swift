@@ -13,6 +13,8 @@ final class PinkieModel {
 
     private(set) var session: PinkieSession?
     private(set) var computers: [PinkieDevice]?
+    /// Nil until the service says; the menu, the plans page and the notice read the same answer.
+    private(set) var membership: PinkieMembership?
     /// The computer in use; kept so the next launch goes straight back to it.
     private(set) var computerId: String?
     private(set) var connection = Connection.off
@@ -61,6 +63,7 @@ final class PinkieModel {
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
         let next = try await self.api.signIn(username: username, password: password, deviceName: UIDevice.current.name, version: version)
         self.vault.save(next)
+        self.membership = nil
         self.session = next
     }
 
@@ -70,7 +73,16 @@ final class PinkieModel {
         if let old { await self.api.signOut(old) }
     }
 
-    func points() async -> Int? { try? await self.signedIn { try await self.api.points($0) } }
+    func refreshMembership() async { try? await self.keepMembership { try await self.api.membership($0) } }
+
+    func redeem(_ code: String) async throws { try await self.keepMembership { try await self.api.redeem($0, code: code) } }
+
+    private func keepMembership(_ ask: (PinkieSession) async throws -> PinkieMembership) async throws {
+        let before = self.session
+        let next = try await self.signedIn(ask)
+        // An answer for an account that has since signed out belongs to nobody.
+        if self.session == before { self.membership = next }
+    }
 
     func refreshComputers() async throws { self.computers = try await self.signedIn { try await self.api.computers($0) } }
 
@@ -102,6 +114,7 @@ final class PinkieModel {
         self.defaults.removeObject(forKey: Self.cursorKey)
         DeviceAuthStore.clearAll()
         self.session = nil
+        self.membership = nil
         self.computers = nil
         self.computerId = nil
         self.lost(.off)

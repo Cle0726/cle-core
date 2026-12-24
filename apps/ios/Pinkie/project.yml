@@ -19,6 +19,9 @@ targets:
     sources:
       - path: Sources
       - path: Assets.xcassets
+      # The website's italic serif, used on the membership page.
+      - path: Fonts
+        buildPhase: resources
       # The conversation protocol is the core's own; only the pages are ours.
       - path: ../Sources/Chat/IOSGatewayChatTransport.swift
       # School timetable scripts, shared with the Android app.
@@ -45,6 +48,7 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         PinkieBaseURL: $(PINKIE_BASE_URL)
+        UIAppFonts: [pinkie_cormorant_italic.ttf]
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
