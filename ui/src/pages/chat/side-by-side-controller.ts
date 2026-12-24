@@ -21,6 +21,7 @@
  * - On last pane `dispose()`, deletes ONLY the keys this module installed.
  */
 
+import type { NativeSendPrepareFn } from "../../lib/companion/startup-home-controller.ts";
 import {
   SIDE_BY_SIDE_COPY,
   SIDE_BY_SIDE_MESSAGES,
@@ -203,6 +204,8 @@ export interface SideBySideController extends Omit<SideBySideBridge, "start"> {
   dispose: () => void;
   /** True when a foreign legacy bridge (e.g. `laolao-side-by-side.js`) currently owns rendering. */
   isLegacyActive: () => boolean;
+  compatPair: (key: string) => [string, string];
+  openHistoryPicker: (opts: SideBySideCompatStartOptions) => boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -471,7 +474,7 @@ function createSideBySideBridge(): SideBySideBridge {
       return entry ? entry.controller.setPick(key, sideIndex, model) : ["", ""];
     },
     startComparison: (opts) => startComparisonBridge(opts),
-    async start({ pane, anchor: _anchor, ...opts }: SideBySideCompatStartOptions = {}) {
+    async start({ pane, anchor, ...opts }: SideBySideCompatStartOptions = {}) {
       const paneKey = pane?.state?.sessionKey;
       const key = opts.key ?? paneKey;
       // A retained message action may outlive the pane's selected session.
@@ -480,8 +483,18 @@ function createSideBySideBridge(): SideBySideBridge {
         notifyCompatStartFailure(SIDE_BY_SIDE_COPY.noSession);
         return null;
       }
-      const result = await startComparisonBridge({ ...opts, key }, true);
+      const entry = resolveBridgeEntry(key, true);
+      const sessionKey = key ?? entry?.getSessionKey() ?? "";
+      const models = opts.models ?? entry?.controller.compatPair(sessionKey);
+      const result = await startComparisonBridge({ ...opts, key, models }, true);
       if (!result.ok) {
+        if (
+          !opts.models &&
+          result.message === SIDE_BY_SIDE_MESSAGES.PICK_TWO &&
+          entry?.controller.openHistoryPicker({ ...opts, key: sessionKey, pane, anchor })
+        ) {
+          return null;
+        }
         if (result.message) {
           notifyCompatStartFailure(result.message);
         }
@@ -715,6 +728,7 @@ export function createSideBySideController(
   let supported = true;
   let started = false;
   let disposed = false;
+  let closeHistoryPicker: (() => void) | null = null;
 
   const resolveKey = (key?: string): string => {
     if (key === undefined) {
@@ -849,6 +863,148 @@ export function createSideBySideController(
     return [s.pick[0], s.pick[1]];
   };
 
+  const compatPair = (key: string): [string, string] => {
+    const existing = sessions.get(key)?.pick;
+    if (existing && isValidModelPair(existing)) {
+      return [existing[0], existing[1]];
+    }
+    return resolveArmInitialPick(
+      options.getCurrentModel?.() ?? "",
+      readRememberedPair(storage, options.getMode?.()),
+      options.getAvailableModels?.(),
+    );
+  };
+
+  const openHistoryPicker = (opts: SideBySideCompatStartOptions): boolean => {
+    const sessionKey = resolveKey(opts.key);
+    const pane = opts.pane;
+    const thread = pane?.querySelector(".chat-thread-inner");
+    const selectedAnchor = opts.anchor;
+    if (
+      disposed ||
+      isLegacyActive() ||
+      !pane?.isConnected ||
+      !thread ||
+      !sessionKey ||
+      options.getSessionKey().trim() !== sessionKey ||
+      (pane.state?.sessionKey !== undefined && pane.state.sessionKey.trim() !== sessionKey) ||
+      (!opts.entryId?.trim() && !opts.text?.trim()) ||
+      (selectedAnchor && !thread.contains(selectedAnchor))
+    ) {
+      return false;
+    }
+    let anchor = selectedAnchor ?? null;
+    while (anchor && anchor.parentElement !== thread) {
+      anchor = anchor.parentElement;
+    }
+    closeHistoryPicker?.();
+    const ownerDoc = pane.ownerDocument;
+    const create = <K extends keyof HTMLElementTagNameMap>(
+      tag: K,
+      cls: string,
+      text?: string,
+    ): HTMLElementTagNameMap[K] => {
+      const node = ownerDoc.createElement(tag);
+      node.className = cls;
+      if (text !== undefined) {
+        node.textContent = text;
+      }
+      return node;
+    };
+    const picker = create(
+      "section",
+      "pinkie-sbs" + (options.getMode?.() === "metre" ? " pinkie-sbs--metre" : ""),
+    );
+    picker.dataset.key = sessionKey;
+    picker.dataset.phase = "pick";
+    picker.setAttribute("role", "region");
+    picker.setAttribute("aria-label", SIDE_BY_SIDE_COPY.title);
+    const row = create("span", "pinkie-sbs-pick pinkie-sbs__pick");
+    const pair = compatPair(sessionKey);
+    const available = options.getAvailableModels?.() ?? [];
+    const go = create("button", "pinkie-sbs__btn pinkie-sbs__go", SIDE_BY_SIDE_COPY.start);
+    go.type = "button";
+    go.disabled = !isValidModelPair(pair);
+    const selectFor = (index: 0 | 1) => {
+      const select = create("select", "pinkie-sbs-pick__select");
+      select.setAttribute(
+        "aria-label",
+        index === 0 ? SIDE_BY_SIDE_COPY.leftModel : SIDE_BY_SIDE_COPY.rightModel,
+      );
+      const option = (value: string, label: string) => {
+        const node = ownerDoc.createElement("option");
+        node.value = value;
+        node.textContent = label;
+        return node;
+      };
+      select.append(
+        option(
+          "",
+          index === 0 ? SIDE_BY_SIDE_COPY.leftPlaceholder : SIDE_BY_SIDE_COPY.rightPlaceholder,
+        ),
+      );
+      for (const value of new Set([...(pair[index] ? [pair[index]] : []), ...available])) {
+        select.append(option(value, value));
+      }
+      select.value = pair[index];
+      select.addEventListener("change", () => {
+        pair[index] = select.value;
+        go.disabled = !isValidModelPair(pair);
+      });
+      return select;
+    };
+    row.append(selectFor(0), create("span", "pinkie-sbs-pick__vs", "vs"), selectFor(1));
+    const cancel = create("button", "pinkie-sbs__btn", SIDE_BY_SIDE_COPY.cancel);
+    cancel.type = "button";
+    const activePicker = () =>
+      !disposed &&
+      !isLegacyActive() &&
+      closeHistoryPicker === cleanup &&
+      picker.isConnected &&
+      pane.isConnected &&
+      options.getSessionKey().trim() === sessionKey &&
+      (pane.state?.sessionKey === undefined || pane.state.sessionKey.trim() === sessionKey) &&
+      (!selectedAnchor || (selectedAnchor.isConnected && thread.contains(selectedAnchor)));
+    const cleanup = () => {
+      picker.remove();
+      win?.removeEventListener("pinkie:session-selected", checkCurrent);
+      if (closeHistoryPicker === cleanup) {
+        closeHistoryPicker = null;
+      }
+    };
+    const checkCurrent = () => {
+      if (!activePicker()) {
+        cleanup();
+      }
+    };
+    closeHistoryPicker = cleanup;
+    cancel.addEventListener("click", cleanup);
+    picker.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && !event.isComposing) {
+        event.preventDefault();
+        event.stopPropagation();
+        cleanup();
+      }
+    });
+    go.addEventListener("click", () => {
+      if (!activePicker() || !isValidModelPair(pair)) {
+        cleanup();
+        return;
+      }
+      // The compatibility bridge rechecks cross-pane concurrent starts.
+      cleanup();
+      void createSideBySideBridge().start({ ...opts, key: sessionKey, models: [pair[0], pair[1]] });
+    });
+    picker.append(create("p", "pinkie-sbs__lead", "选两个模型，对这一题各答一份"), row, go, cancel);
+    if (anchor) {
+      anchor.after(picker);
+    } else {
+      thread.append(picker);
+    }
+    win?.addEventListener("pinkie:session-selected", checkCurrent);
+    return true;
+  };
+
   const startComparison = async (opts: SideBySideStartOptions): Promise<SideBySideStartResult> => {
     if (disposed) {
       return { ok: false, view: null };
@@ -879,6 +1035,7 @@ export function createSideBySideController(
     }
 
     const mode = opts.mode ?? options.getMode?.();
+    closeHistoryPicker?.();
     const epoch = ++s.epoch;
     s.armed = false;
     s.armedAt = 0;
@@ -898,6 +1055,24 @@ export function createSideBySideController(
       const response = await options.request("pinkie.chat.sideBySide", params);
       if (disposed || s.epoch !== epoch) {
         return { ok: false, view: s.view };
+      }
+      const ack =
+        response && typeof response === "object" ? (response as Record<string, unknown>) : null;
+      if (ack?.supported === false) {
+        throw new Error("unknown method: pinkie.chat.sideBySide");
+      }
+      // Match the Product gateway's actual acceptance envelope. A bare view,
+      // missing id, or ok:false response is not permission to discard a draft.
+      if (
+        ack?.ok !== true ||
+        ack.active !== true ||
+        typeof ack.id !== "string" ||
+        !ack.id.trim() ||
+        (ack.phase !== "running" && ack.phase !== "choosing")
+      ) {
+        throw new Error(
+          typeof ack?.error === "string" && ack.error ? ack.error : "没有收到并排答受理确认",
+        );
       }
       s.busy = false;
       s.checked = true;
@@ -1353,6 +1528,7 @@ export function createSideBySideController(
         return;
       }
       disposed = true;
+      closeHistoryPicker?.();
       doc?.removeEventListener("visibilitychange", handleVisibilityChange);
       stopReady?.();
       stopReady = undefined;
@@ -1377,6 +1553,8 @@ export function createSideBySideController(
     decideSend,
     subscribe,
     isLegacyActive,
+    compatPair,
+    openHistoryPicker,
   };
 
   const bridgeEntry: SideBySideBridgeEntry = {
@@ -1412,4 +1590,93 @@ export function resolveNativeSideBySideSnapshot(
     return null;
   }
   return controller.getSnapshot(key);
+}
+
+/** Native composer sends are owned either by a comparison or by normal chat,
+ * never both. The startup-home handoff must be registered synchronously with
+ * its synthetic click, but the comparison starts only while that lease is valid.
+ */
+export function interceptSideBySideComposerSend(options: {
+  controller: Pick<SideBySideController, "isLegacyActive" | "decideSend" | "startComparison">;
+  key: string;
+  text: string;
+  getDraft: () => string;
+  getAttachmentCount: () => number;
+  input: HTMLTextAreaElement | null;
+  button: HTMLButtonElement | null;
+  isCurrent: () => boolean;
+  clearDraft: () => void;
+  notify: (message: string) => void;
+  delegateNativeSend?: (button: HTMLButtonElement, prepare: NativeSendPrepareFn) => boolean;
+}): boolean {
+  const { controller, key, text, input } = options;
+  if (controller.isLegacyActive()) {
+    return false;
+  }
+  const decide = () =>
+    controller.decideSend({ key, text, attachmentCount: options.getAttachmentCount() });
+  const decision = decide();
+  if (decision.action === "ignore") {
+    return false;
+  }
+  const currentDraft = () =>
+    options.isCurrent() &&
+    options.getDraft() === text &&
+    (!input || (input.isConnected && input.value === text));
+  const start = () => {
+    const watch = new AbortController();
+    const invalidate = () => watch.abort();
+    input?.addEventListener("input", invalidate, { signal: watch.signal });
+    input?.ownerDocument.defaultView?.addEventListener("pinkie:session-selected", invalidate, {
+      signal: watch.signal,
+    });
+    return controller
+      .startComparison({ key, text: text.trim() })
+      .then((result) => {
+        if (result.ok) {
+          if (!watch.signal.aborted && currentDraft() && options.getAttachmentCount() === 0) {
+            options.clearDraft();
+          }
+        } else if (options.isCurrent() && result.message) {
+          options.notify(result.message);
+        }
+        return result.ok;
+      })
+      .catch((error: unknown) => {
+        if (options.isCurrent()) {
+          options.notify(sideBySideStartFailureMessage(error));
+        }
+        return false;
+      })
+      .finally(() => watch.abort());
+  };
+  const prepare: NativeSendPrepareFn = (_replay, isCurrent, context) => {
+    if (
+      !isCurrent() ||
+      !currentDraft() ||
+      context.text !== text ||
+      (input && context.input !== input)
+    ) {
+      return { status: "cancelled", reason: "会话已切换，原文已保留。" };
+    }
+    const latest = decide();
+    if (latest.action !== "start") {
+      return {
+        status: "blocked",
+        reason: latest.action === "toast" ? latest.message : "并排答暂时不可用，原文已保留。",
+      };
+    }
+    return { status: "side-by-side", submission: start() };
+  };
+  if (options.button && options.delegateNativeSend?.(options.button, prepare)) {
+    return true;
+  }
+  if (decision.action === "toast") {
+    options.notify(decision.message);
+    return true;
+  }
+  if (currentDraft()) {
+    void start();
+  }
+  return true;
 }

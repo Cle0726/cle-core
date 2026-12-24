@@ -2,20 +2,22 @@ package ai.openclaw.app.pinkie.ui
 
 import ai.openclaw.app.MainViewModel
 import ai.openclaw.app.NodeApp
-import ai.openclaw.app.R
 import ai.openclaw.app.chat.ChatSessionEntry
 import ai.openclaw.app.pinkie.PinkieCard
 import ai.openclaw.app.pinkie.PinkieException
 import ai.openclaw.app.pinkie.PinkieLiveState
+import ai.openclaw.app.pinkie.PinkieSharedDraft
 import ai.openclaw.app.ui.chat.friendlySessionName
 import ai.openclaw.app.ui.chat.isSelectableChatSession
+import ai.openclaw.app.ui.chat.outboxItemsForSession
 import android.Manifest
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Image
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -38,12 +40,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DesktopWindows
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -53,7 +57,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -81,6 +86,8 @@ internal fun HomeScreen(
   var fullScreen by rememberSaveable { mutableStateOf(false) }
   // The user closed the small window for this piece of work; the next one shows it again.
   var hiddenSince by rememberSaveable { mutableStateOf(0L) }
+  val fresh = rememberFresh(viewModel)
+  val takeOver = rememberAction()
 
   LaunchedEffect(shared) {
     if (shared != null) {
@@ -109,11 +116,26 @@ internal fun HomeScreen(
   val shownSince = live.windowSince()
   val behind = rememberHazeState()
   Box(modifier = Modifier.fillMaxSize()) {
-    ChatPane(viewModel = viewModel, cards = cards, behind = behind, onOpenCard = { openCard = it })
+    ChatPane(viewModel = viewModel, cards = cards, answers = app.pinkieCards, behind = behind, onOpenCard = { openCard = it }) { padding ->
+      Desk(
+        live = app.liveScreen,
+        connected = connection.isConnected,
+        watching = sheet == null && openCard == null,
+        padding = padding,
+        onOpen = { fullScreen = true },
+        onTakeOver = {
+          fullScreen = true
+          takeOver.run { app.liveScreen.takeOver() }
+        },
+        // The composer takes it as a draft: filled in, not sent.
+        onPick = { app.pinkieShare.offer(PinkieSharedDraft(text = it)) },
+      )
+    }
     val statusBar = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     Box(Modifier.fillMaxWidth().height(statusBar + 76.dp).glassFade(behind))
-    HomeBar(viewModel = viewModel, connected = connection.isConnected, behind = behind, onSessions = { sheet = HomeSheet.SESSIONS }, onScreen = { fullScreen = true }, onMenu = { sheet = HomeSheet.MENU })
-    if (connection.isConnected && live.available && shownSince > 0 && shownSince != hiddenSince) {
+    HomeBar(viewModel = viewModel, fresh = fresh, connected = connection.isConnected, behind = behind, onSessions = { sheet = HomeSheet.SESSIONS }, onScreen = { fullScreen = true }, onMenu = { sheet = HomeSheet.MENU })
+    // The empty home already shows the computer; a second picture of it would be noise.
+    if (!fresh && connection.isConnected && live.available && shownSince > 0 && shownSince != hiddenSince) {
       LiveMiniWindow(
         live = app.liveScreen,
         onOpen = { fullScreen = true },
@@ -159,10 +181,36 @@ internal fun AskForReminders() {
   LaunchedEffect(Unit) { ask.launch(Manifest.permission.POST_NOTIFICATIONS) }
 }
 
+/** Nothing said and nothing under way: the page shows the computer instead. */
+@Composable
+private fun rememberFresh(viewModel: MainViewModel): Boolean {
+  val messages = viewModel.chatMessages.collectAsState()
+  val loading = viewModel.chatHistoryLoading.collectAsState()
+  val running = viewModel.pendingRunCount.collectAsState()
+  val tools = viewModel.chatPendingToolCalls.collectAsState()
+  val streaming = viewModel.chatStreamingAssistantText.collectAsState()
+  val outbox = viewModel.chatOutboxItems.collectAsState()
+  val sessionKey = viewModel.chatSessionKey.collectAsState()
+  val mainKey = viewModel.mainSessionKey.collectAsState()
+  // Read inside derivedStateOf, so streaming text does not redraw the whole page.
+  val fresh by remember(viewModel) {
+    derivedStateOf {
+      !loading.value &&
+        running.value == 0 &&
+        tools.value.isEmpty() &&
+        streaming.value.isNullOrBlank() &&
+        messages.value.none(::showsSomething) &&
+        outboxItemsForSession(outbox.value, sessionKey.value, mainKey.value).isEmpty()
+    }
+  }
+  return fresh
+}
+
 /** Three floating pieces: menu, who you are talking to, the computer. */
 @Composable
 private fun HomeBar(
   viewModel: MainViewModel,
+  fresh: Boolean,
   connected: Boolean,
   behind: HazeState,
   onSessions: () -> Unit,
@@ -183,30 +231,43 @@ private fun HomeBar(
     horizontalArrangement = Arrangement.SpaceBetween,
   ) {
     RoundButton(Icons.Default.Menu, "菜单", behind, onClick = onMenu)
-    Row(
-      modifier =
+    if (fresh) {
+      // The wordmark alone; it opens the conversations just like the pill does.
+      val mark = remember { MutableInteractionSource() }
+      Box(
         Modifier
-          .widthIn(max = 230.dp)
-          .glass(behind, CircleShape)
-          .clickable(onClickLabel = "对话列表", onClick = onSessions)
-          .padding(start = 6.dp, end = 16.dp, top = 5.dp, bottom = 5.dp),
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(9.dp),
-    ) {
-      Image(painterResource(R.drawable.pinkie_avatar), contentDescription = null, modifier = Modifier.size(36.dp).clip(CircleShape))
-      Column {
-        Text(sessionTitle(sessionKey, mainKey, sessions), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-          StatusDot(connected)
-          Text(
-            when {
-              !connected -> "正在连接电脑"
-              running > 0 -> "正在干活"
-              else -> "电脑在线"
-            },
-            style = MaterialTheme.typography.labelSmall,
-            color = LocalGlass.current.inkSoft,
-          )
+          .jelly(mark)
+          .clip(CircleShape)
+          .clickable(interactionSource = mark, indication = LocalIndication.current, onClickLabel = "对话列表", onClick = onSessions)
+          .padding(horizontal = 18.dp, vertical = 10.dp),
+      ) {
+        WordmarkTitle(Modifier.size(width = 96.dp, height = 32.dp))
+      }
+    } else {
+      val pill = remember { MutableInteractionSource() }
+      Row(
+        modifier =
+          Modifier
+            .widthIn(max = 230.dp)
+            .jelly(pill, down = 0.96f)
+            .glass(behind, CircleShape)
+            .clickable(interactionSource = pill, indication = LocalIndication.current, onClickLabel = "对话列表", onClick = onSessions)
+            .padding(horizontal = 20.dp, vertical = 7.dp),
+      ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+          Text(sessionTitle(sessionKey, mainKey, sessions), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+          Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            StatusDot(connected)
+            Text(
+              when {
+                !connected -> "正在连接电脑"
+                running > 0 -> "正在干活"
+                else -> "电脑在线"
+              },
+              style = MaterialTheme.typography.labelSmall,
+              color = LocalGlass.current.inkSoft,
+            )
+          }
         }
       }
     }
@@ -223,7 +284,7 @@ internal fun sessionTitle(
   val named = listOf(entry?.displayName, entry?.label).firstOrNull { !it.isNullOrBlank() }
   return when {
     named != null -> named
-    key == mainKey || key == "main" || key.endsWith(":main") -> "碧琪"
+    key == mainKey || key == "main" || key.endsWith(":main") -> "Pinkie"
     else -> "新对话"
   }
 }
@@ -249,11 +310,13 @@ private fun SessionsSheet(
   val mainKey by viewModel.mainSessionKey.collectAsState()
   val current by viewModel.chatSessionKey.collectAsState()
   val running by viewModel.pendingRunCount.collectAsState()
+  // What was known when the sheet opened; a refresh shows next time, so rows never move under a finger.
+  val known = remember { sessions }
   LaunchedEffect(Unit) { viewModel.refreshChatSessions(limit = 100) }
   GlassSheet(behind = behind, onClose = onClose, title = "对话") {
-    val rows = visibleSessions(sessions, mainKey)
+    val rows = visibleSessions(known.ifEmpty { sessions }, mainKey)
     LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-      if (rows.none { it.key == mainKey }) item { SheetRow("碧琪", current == mainKey) { open(viewModel, mainKey, onClose) } }
+      if (rows.none { it.key == mainKey }) item { SheetRow("Pinkie", current == mainKey) { open(viewModel, mainKey, onClose) } }
       items(rows, key = { it.key }) { row -> SheetRow(rowTitle(row, mainKey, sessions), row.key == current) { open(viewModel, row.key, onClose) } }
     }
     MainPill(text = "新对话", enabled = running == 0, modifier = Modifier.fillMaxWidth().padding(top = 14.dp)) {
@@ -312,22 +375,33 @@ private fun MenuSheet(
   val action = rememberAction()
   val points by produceState<Long?>(null) { quietly { value = app.pinkie.points() } }
   val trust by app.pinkieCards.fullTrust.collectAsState()
+  val briefing by app.pinkieCards.briefing.collectAsState()
   LaunchedEffect(Unit) { quietly { app.pinkieCards.refreshTrust() } }
+  LaunchedEffect(Unit) { quietly { app.pinkieCards.refreshBriefing() } }
   GlassSheet(behind = behind, onClose = onClose, title = session?.username.orEmpty()) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-      points?.let { Text("剩余 $it 积分", color = LocalGlass.current.inkSoft, modifier = Modifier.padding(start = 4.dp)) }
+      // Both lines keep their place before the computer answers, so nothing moves under a finger.
+      Text(points?.let { "剩余 $it 积分" } ?: " ", color = LocalGlass.current.inkSoft, modifier = Modifier.padding(start = 4.dp))
       GlassGroup {
-        // Unknown until the computer says; no switch rather than a wrong one.
-        trust?.let { on ->
-          SwitchRow("完全授权", on = on, enabled = !action.busy) { wanted -> action.run { app.pinkieCards.setFullTrust(wanted) } }
-          GroupLine()
+        var saving by remember { mutableStateOf("") }
+        SwitchRow("完全授权", on = trust, enabled = !action.busy, saving = action.busy && saving == "trust") { wanted ->
+          saving = "trust"
+          action.run { app.pinkieCards.setFullTrust(wanted) }
         }
+        GroupLine()
+        SwitchRow("每日早晚报", on = briefing, enabled = !action.busy, saving = action.busy && saving == "briefing") { wanted ->
+          saving = "briefing"
+          action.run { app.pinkieCards.setBriefing(wanted) }
+        }
+        GroupLine()
         MenuRow("课表") {
           onClose()
           app.timetable.shown.value = true
         }
         GroupLine()
         MenuRow("我的电脑", onClick = onComputers)
+        GroupLine()
+        SkinRow()
         GroupLine()
         MenuRow("退出登录") { action.run { app.pinkie.signOut() } }
       }
@@ -336,23 +410,46 @@ private fun MenuSheet(
   }
 }
 
+/** [on] is null until the computer says; then no switch rather than a wrong one, in a row of the same height. */
 @Composable
-private fun SwitchRow(
+internal fun SwitchRow(
   title: String,
-  on: Boolean,
+  on: Boolean?,
   enabled: Boolean,
+  saving: Boolean,
   onChange: (Boolean) -> Unit,
 ) {
+  val haptics = LocalHapticFeedback.current
   Row(
     modifier =
       Modifier
         .fillMaxWidth()
-        .toggleable(value = on, enabled = enabled, role = Role.Switch, onValueChange = onChange)
-        .padding(horizontal = 16.dp, vertical = 4.dp),
+        .height(64.dp)
+        .then(
+          if (on == null) {
+            Modifier
+          } else {
+            Modifier.toggleable(value = on, enabled = enabled, role = Role.Switch) { next ->
+              haptics.performHapticFeedback(if (next) HapticFeedbackType.ToggleOn else HapticFeedbackType.ToggleOff)
+              onChange(next)
+            }
+          },
+        ).padding(horizontal = 16.dp),
     verticalAlignment = Alignment.CenterVertically,
   ) {
     Text(title, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-    Switch(checked = on, onCheckedChange = null, modifier = Modifier.padding(vertical = 12.dp))
+    if (on != null) {
+      Switch(
+        checked = on,
+        onCheckedChange = null,
+        thumbContent =
+          if (saving) {
+            { CircularProgressIndicator(modifier = Modifier.size(12.dp), strokeWidth = 1.5.dp) }
+          } else {
+            null
+          },
+      )
+    }
   }
 }
 

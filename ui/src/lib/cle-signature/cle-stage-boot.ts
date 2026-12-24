@@ -111,10 +111,16 @@ export function startCleStage(
     getToolLabels: () =>
       (Reflect.get(target, "__pinkieToolLabels") as Readonly<Record<string, string>> | undefined) ??
       TOOL_LABELS,
-    toolImageTraces: () =>
-      (Reflect.get(target, "__laolaoToolImageTraces") as
-        | Readonly<Record<string, CleToolTrace>>
-        | undefined) ?? null,
+    toolImageTraces: () => {
+      // The published bridge is session-scoped: an empty map is authoritative.
+      // Only fall back when its traces are absent, never merge stale legacy IDs.
+      const traces = asObject(Reflect.get(target, "__pinkieToolImages"))?.traces;
+      return (
+        ((asObject(traces) ?? asObject(Reflect.get(target, "__laolaoToolImageTraces"))) as
+          | Readonly<Record<string, CleToolTrace>>
+          | undefined) ?? null
+      );
+    },
     pixelRatio: (maxRatio) => {
       const fn = Reflect.get(target, "__pinkiePixelRatio") as ((max: number) => number) | undefined;
       if (typeof fn === "function") {

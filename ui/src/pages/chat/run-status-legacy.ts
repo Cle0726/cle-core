@@ -4,6 +4,7 @@ import type {
   RunStatusGatewayStatus,
   RunStatusLive,
 } from "./run-status-describe.ts";
+import { createRunStatusPlacement } from "./run-status-layout.ts";
 
 type Snapshot = {
   key: string;
@@ -26,7 +27,8 @@ type Bridge = {
 const RUN_STATUS_KEY = "__pinkieRunStatus";
 type Host = Window & { [RUN_STATUS_KEY]?: unknown };
 type Registry = {
-  providers: Set<Provider>;
+  providers: Map<Provider, boolean>;
+  placement: ReturnType<typeof createRunStatusPlacement>;
   bridge: Bridge;
 };
 
@@ -50,24 +52,28 @@ function frozenCopy<T>(value: T): T {
  * the active pane, not the first-mounted pane or a matching session key, owns
  * the snapshot and read-only refresh. An earlier Product owner is untouched.
  */
-export function registerLegacyRunStatus(provider: Provider): () => void {
+export function registerLegacyRunStatus(provider: Provider): {
+  setVisible: (visible: boolean) => void;
+  dispose: () => void;
+} {
+  const inactive = { setVisible: () => {}, dispose: () => {} };
   if (typeof window === "undefined") {
-    return () => {};
+    return inactive;
   }
   const host: Host = window;
   let registry = registries.get(host);
   if (registry && host[RUN_STATUS_KEY] !== registry.bridge) {
     // A different owner has replaced the bridge. Never overwrite it.
-    return () => {};
+    return inactive;
   }
   if (!registry) {
     if (host[RUN_STATUS_KEY] !== undefined) {
-      return () => {};
+      return inactive;
     }
-    const providers = new Set<Provider>();
+    const providers = new Map<Provider, boolean>();
     const active = () =>
       host[RUN_STATUS_KEY] === bridge
-        ? [...providers].find((candidate) => candidate.isActive())
+        ? [...providers.keys()].find((candidate) => candidate.isActive())
         : undefined;
     const bridge: Bridge = Object.freeze({
       get state() {
@@ -82,20 +88,41 @@ export function registerLegacyRunStatus(provider: Provider): () => void {
       host[RUN_STATUS_KEY] = bridge;
     } catch {
       // Some hosts may have an immutable compatibility slot.
-      return () => {};
+      return inactive;
     }
-    registry = { providers, bridge };
+    const placement = createRunStatusPlacement(
+      host,
+      () => {
+        const current = active();
+        return current && providers.get(current) ? current : undefined;
+      },
+      () => host[RUN_STATUS_KEY] === bridge,
+    );
+    registry = { providers, bridge, placement };
     registries.set(host, registry);
   }
   const owner = registry;
-  owner.providers.add(provider);
-  return () => {
-    owner.providers.delete(provider);
-    if (owner.providers.size === 0 && registries.get(host) === owner) {
-      registries.delete(host);
-      if (host[RUN_STATUS_KEY] === owner.bridge) {
-        delete host[RUN_STATUS_KEY];
+  owner.providers.set(provider, false);
+  return {
+    setVisible(visible) {
+      if (owner.providers.has(provider)) {
+        owner.providers.set(provider, visible);
+        owner.placement.sync();
       }
-    }
+    },
+    dispose() {
+      if (!owner.providers.delete(provider)) {
+        return;
+      }
+      if (owner.providers.size === 0 && registries.get(host) === owner) {
+        owner.placement.dispose();
+        registries.delete(host);
+        if (host[RUN_STATUS_KEY] === owner.bridge) {
+          delete host[RUN_STATUS_KEY];
+        }
+      } else {
+        owner.placement.sync();
+      }
+    },
   };
 }

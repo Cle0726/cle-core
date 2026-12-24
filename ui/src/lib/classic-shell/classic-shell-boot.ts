@@ -55,7 +55,7 @@ const LAUNCHER_SELECTOR =
 const MOUNT_SELECTOR =
   LEGACY_SCRIPT_SELECTOR +
   ", " +
-  ".shell--chat, .chat-workbench, .sidebar-shell__footer, .sidebar-nav, .dashboard-header__breadcrumb, .agent-chat__input, .sidebar-footer-actions, .topbar-breadcrumbs, .chat-pane__header";
+  ".shell, .chat-workbench, .sidebar-shell__footer, .sidebar-nav, .dashboard-header__breadcrumb, .agent-chat__input, .sidebar-footer-actions, .topbar-breadcrumbs, .chat-pane__header";
 const RAIL_TOGGLE_LABEL = "折叠或展开左侧栏";
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -94,8 +94,6 @@ export function installClassicShell(
     return null;
   }
   win["Pinkie"] = pinkie;
-  doc.documentElement.dataset.laolaoClassicShell = "1";
-
   let storage: Storage | null = null;
   try {
     storage = win.localStorage ?? null;
@@ -112,6 +110,7 @@ export function installClassicShell(
   let railObserver: DomWatchObserver | null = null;
   let observedWorkbench: Element | null = null;
   let active = false;
+  let hasRenderedShell = false;
   let cancelHandoff: (() => void) | null = null;
 
   const activeMode = (): ClassicShellModeId =>
@@ -252,17 +251,24 @@ export function installClassicShell(
     }
     const page = doc.querySelector("openclaw-app-shell .shell, .shell");
     const chat = doc.querySelector(".shell.shell--chat");
-    if (!chat && page && /\bshell--(?:onboarding|booting)\b/.test(page.className)) {
+    if (!chat && (!page || /\bshell--(?:onboarding|booting)\b/.test(page.className))) {
       return;
     }
     doc.documentElement.dataset.laolaoClassicShell = "1";
+    hasRenderedShell = true;
     const modeId = activeMode();
-    ensureBreadcrumbs(modeId);
+    // Only chat pages own the breadcrumb, composer copy and workspace rail.
+    // Formal non-chat pages still share the sidebar and footer controls.
+    if (chat) {
+      ensureBreadcrumbs(modeId);
+    }
     ensureNavigation();
     footer.ensureFooterBrand(modeId);
     footer.ensureFooterMenu(modeId);
-    footer.ensureComposerBrand();
-    ensureRail();
+    if (chat) {
+      footer.ensureComposerBrand();
+      ensureRail();
+    }
   };
 
   const schedule = (): void => {
@@ -432,7 +438,9 @@ export function installClassicShell(
       return;
     }
     teardown();
-    delete doc.documentElement.dataset.laolaoClassicShell;
+    if (hasRenderedShell) {
+      delete doc.documentElement.dataset.laolaoClassicShell;
+    }
   };
 
   activate();

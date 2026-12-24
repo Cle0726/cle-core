@@ -226,6 +226,18 @@ describe("scheduleDefaultSteer", () => {
     expect(steer).toHaveBeenCalledWith("new");
   });
 
+  it("does not auto-steer a queued item into a replacement run during the observation window", async () => {
+    const steer = vi.fn(async () => ({ status: "accepted", runId: "run-2" }));
+    const pane = makePane({ chatRunId: "run-1", steerQueuedChatMessage: steer });
+    const controller = new QueueSteerController({ renderDomControls: false });
+    controller.scheduleDefaultSteer(pane, "same text");
+    pane.state!.chatRunId = "run-2";
+    pane.state!.chatQueue = [queued("new", "same text")];
+    await vi.runAllTimersAsync();
+    expect(steer).not.toHaveBeenCalled();
+    expect(pane.state!.chatQueue).toEqual([queued("new", "same text")]);
+  });
+
   it("does nothing while idle and gives up after the observation window", async () => {
     const steer = vi.fn();
     const idle = makePane({ chatQueue: [], steerQueuedChatMessage: steer });

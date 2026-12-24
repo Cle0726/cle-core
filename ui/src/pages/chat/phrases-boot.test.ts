@@ -1,6 +1,8 @@
+import { html, render } from "lit";
 import { afterEach, describe, expect, it, vi, type Mock } from "vitest";
 import { createObserver as createNativeObserver } from "../../lib/dom-watch/dom-watch.ts";
 import { installPhrases } from "./phrases-boot.ts";
+import { TOOL_LABELS } from "./phrases.ts";
 
 type InstallHandle = NonNullable<ReturnType<typeof installPhrases>>;
 
@@ -12,6 +14,7 @@ type PhrasesApi = {
 
 type PinkieHost = {
   Pinkie?: Record<string, unknown>;
+  __pinkieToolLabels?: Readonly<Record<string, string>>;
 };
 
 type ObserverHandle = Mock & {
@@ -133,6 +136,7 @@ afterEach(() => {
   document.body.innerHTML = "";
   document.documentElement.removeAttribute(MODE_ATTR);
   delete host().Pinkie;
+  delete host()["__pinkieToolLabels"];
 });
 
 describe("installPhrases", () => {
@@ -208,6 +212,95 @@ describe("installPhrases", () => {
 
     expect(host().Pinkie?.["phrases"]).toBeUndefined();
     expect(installPhrases({ win: window, doc: document })).not.toBeNull();
+  });
+
+  it("publishes the exact tool-label contract and releases only its own alias", () => {
+    const installed = boot();
+    expect(host()["__pinkieToolLabels"]).toEqual(TOOL_LABELS);
+    installed.dispose();
+    handle = null;
+    expect(host()["__pinkieToolLabels"]).toBeUndefined();
+
+    const foreign = { read: "foreign" };
+    host()["__pinkieToolLabels"] = foreign;
+    const second = boot();
+    expect(host()["__pinkieToolLabels"]).toBe(foreign);
+    second.dispose();
+    handle = null;
+    expect(host()["__pinkieToolLabels"]).toBe(foreign);
+  });
+
+  it("does not reclaim a late legacy tool-label assignment when disposing", () => {
+    const installed = boot();
+    const foreign = { exec: "legacy" };
+    host()["__pinkieToolLabels"] = foreign;
+    installed.dispose();
+    handle = null;
+    expect(host()["__pinkieToolLabels"]).toBe(foreign);
+  });
+
+  it("localizes queue, tool/count and sender text parts without destroying live Lit markers", () => {
+    const container = document.createElement("div");
+    document.body.append(container);
+    const draw = (count: number, tool: string, badge: string) =>
+      render(
+        html`
+          <div class="chat-queue">
+            <div class="chat-queue__title">Queued (${count})</div>
+            <div class="chat-queue__badge">${badge}</div>
+            <button class="chat-queue__steer"><span>Steer</span></button>
+            <button class="chat-queue__retry"><span>Retry</span></button>
+          </div>
+          <div class="chat-activity-group">
+            <div class="chat-activity-group__label">
+              Activity: ${count} tool${count === 1 ? "" : "s"}
+            </div>
+          </div>
+          <div class="chat-tool-msg-summary__label">${tool}</div>
+          <div class="chat-group user"><div class="chat-sender-name">You</div></div>
+          <div class="chat-group--activity"><div class="chat-sender-name">Activity</div></div>
+          <div class="chat-group tool"><div class="chat-sender-name">Tool</div></div>
+          <div class="chat-text">Steer</div>
+        `,
+        container,
+      );
+    const text = (selector: string) => container.querySelector(selector)?.textContent?.trim();
+    draw(1, "web-search", "Steered");
+    boot();
+    expect(text(".chat-queue__title")).toBe("待发送（1）");
+    expect(text(".chat-queue__badge")).toBe("正在确认追加");
+    expect(text(".chat-queue__steer")).toBe("立即追加");
+    expect(text(".chat-queue__retry")).toBe("重试");
+    expect(text(".chat-activity-group__label")).toBe("工具进度 · 1 项");
+    expect(text(".chat-tool-msg-summary__label")).toBe("搜索网页");
+    expect(text(".user .chat-sender-name")).toBe("你");
+    expect(text(".chat-group--activity .chat-sender-name")).toBe("碧琪的行动小记录");
+    expect(text(".tool .chat-sender-name")).toBe("工具");
+    expect(text(".chat-text")).toBe("Steer");
+
+    // Lit now updates three dynamic bindings that the translator must preserve.
+    draw(2, "ask_user", "Failed");
+    const label = container.querySelector(".chat-tool-msg-summary__label")!;
+    const badge = container.querySelector(".chat-queue__badge")!;
+    const activity = container.querySelector(".chat-activity-group__label")!;
+    for (const node of [...label.childNodes, ...badge.childNodes, ...activity.childNodes]) {
+      if (node.nodeType === Node.TEXT_NODE) {
+        getPhrases().localizeAddedSubtree(node);
+      }
+    }
+    expect(text(".chat-queue__title")).toBe("待发送（2）");
+    expect(text(".chat-queue__badge")).toBe("发送失败");
+    expect(text(".chat-tool-msg-summary__label")).toBe("向你提问");
+    expect(text(".chat-activity-group__label")).toBe("工具进度 · 2 项");
+    draw(3, "read", "Waiting for reconnect");
+    getPhrases().localizeWholePage();
+    expect(text(".chat-queue__title")).toBe("待发送（3）");
+    expect(text(".chat-queue__badge")).toBe("等待重新连接");
+    expect(text(".chat-tool-msg-summary__label")).toBe("读取文件");
+
+    fireModeChange("metre");
+    expect(text(".chat-group--activity .chat-sender-name")).toBe("Activity");
+    expect(text(".chat-text")).toBe("Steer");
   });
 
   it("localizes UI text on boot and in added subtrees while leaving protected content alone", () => {
@@ -333,6 +426,7 @@ describe("legacy script coexistence after DOMContentLoaded", () => {
     document.dispatchEvent(new Event("DOMContentLoaded"));
 
     expect(host().Pinkie?.["phrases"]).toBeUndefined();
+    expect(host()["__pinkieToolLabels"]).toBeUndefined();
     expect(createObserver).toHaveBeenCalledTimes(0);
     expect(modeListenerAdds(winAdd, docAdd)).toBe(0);
     expect(button.textContent).toBe("New session");

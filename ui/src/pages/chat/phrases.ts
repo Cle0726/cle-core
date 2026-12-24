@@ -284,7 +284,7 @@ function exactPhraseAllowed(phrase: string, element: ScopeElement | null | undef
     return isQueueContext(element);
   }
   if (/^(?:颜色|顏色)模式：/.test(phrase)) {
-    return matches(element, ".theme-mode-toggle");
+    return Boolean(closest(element, ".theme-mode-toggle"));
   }
   return true;
 }
@@ -363,7 +363,7 @@ export function translateTextNode(value: string, element?: ScopeElement | null):
     return `${leading}${localized}${trailing}`;
   }
 
-  if (matches(element, ".data-table-pagination__info")) {
+  if (closest(element, ".data-table-pagination__info")) {
     if (core === "-") {
       return `${leading}–${trailing}`;
     }
@@ -486,6 +486,67 @@ export const TOOL_LABELS: Readonly<Record<string, string>> = {
 export function resolveToolLabel(toolId: string): string | null {
   const key = toolId.toLowerCase();
   return TOOL_LABELS[key] ?? TOOL_LABELS[key.replace(/[\s.-]+/g, "_")] ?? null;
+}
+
+/** Localize a single Lit text binding, without deleting sibling marker nodes. */
+export function localizeLitLabel(core: string, parent: ScopeElement): string | null {
+  if (matches(parent, ".chat-activity-group__label")) {
+    if (core === "Activity:") {
+      return "工具进度 · ";
+    }
+    if (/^tools?$/.test(core)) {
+      return " 项";
+    }
+    return core === "s" ? "" : null;
+  }
+  if (matches(parent, ".chat-tool-msg-summary__label")) {
+    if (/^ask[_ ]user$/i.test(core)) {
+      return "向你提问";
+    }
+    return resolveToolLabel(core);
+  }
+  if (matches(parent, ".chat-queue__title")) {
+    if (core === "Queued (") {
+      return "待发送（";
+    }
+    if (core === ")") {
+      return "）";
+    }
+    return null;
+  }
+  if (matches(parent, ".chat-queue__badge")) {
+    switch (core) {
+      case "Steered":
+        // Acceptance does not guarantee the model has consumed the message.
+        return "正在确认追加";
+      case "Waiting for model":
+        return "等待模型准备好";
+      case "Waiting for reconnect":
+        return "等待重新连接";
+      case "Failed":
+        return "发送失败";
+      default:
+        return null;
+    }
+  }
+  if (closest(parent, ".chat-queue__steer") && core === "Steer") {
+    return "立即追加";
+  }
+  if (closest(parent, ".chat-queue__retry") && core === "Retry") {
+    return "重试";
+  }
+  if (matches(parent, ".chat-sender-name")) {
+    if (core === "You" && closest(parent, ".chat-group.user")) {
+      return "你";
+    }
+    if (core === "Activity" && closest(parent, ".chat-group--activity")) {
+      return "碧琪的行动小记录";
+    }
+    if (core === "Tool" && closest(parent, ".chat-group.tool")) {
+      return "工具";
+    }
+  }
+  return null;
 }
 
 /** True for internal system turns that the injection hides from chat. */

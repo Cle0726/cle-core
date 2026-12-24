@@ -100,6 +100,30 @@ describe("K6 730-metre-board boot stylesheet", () => {
     }
   });
 
+  it("changes the dock margin immediately while preserving the vertical transition", () => {
+    const main = document.createElement("main");
+    main.className = "content";
+    host.append(main);
+    const layout = document.createElement("style");
+    layout.textContent = readFileSync(join(import.meta.dirname, "../layout.css"), "utf8");
+    document.head.prepend(layout);
+    try {
+      document.documentElement.setAttribute("data-metre-board", "dock");
+      expect(getComputedStyle(main).transitionProperty).toBe("margin-bottom");
+    } finally {
+      layout.remove();
+    }
+  });
+
+  it("does not reserve the dock margin in another mode with a stale marker", () => {
+    const main = document.createElement("main");
+    main.className = "content";
+    host.append(main);
+    document.documentElement.setAttribute("data-laolao-mode", "chat");
+    document.documentElement.setAttribute("data-metre-board", "dock");
+    expect(getComputedStyle(main).marginRight).not.toBe("var(--metre-board-w, 0px)");
+  });
+
   it("obeys UI red lines: no !important, no :host-context, no light-dark(), no third-party brands", () => {
     const stripped = css.replace(/\/\*[\s\S]*?\*\//g, "");
     expect(stripped).not.toContain("!important");

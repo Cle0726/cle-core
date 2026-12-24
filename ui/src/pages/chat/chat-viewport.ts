@@ -2,9 +2,11 @@
  * K6 chat viewport: native replacement for super-pinkie
  * `ui/injections/laolao-perf.js` (v4).
  *
- * cle-core renders every chat row (there is no `.chat-thread-inner--virtual`
- * virtualizer), so the injection's non-virtual path is the one in use and is
- * migrated 1:1 here:
+ * Ordinary cle-core chat rows use the injection's non-virtual path. Keep the
+ * legacy virtual marker contract too: mounted `.chat-virtual-row` elements
+ * are already owned by their renderer, so this controller must only report
+ * their count, not create a second scroll/resize/parking owner. For ordinary
+ * chat rows:
  *   - scroll anchors: up to three visible `.chat-group` rows, keyed by
  *     {@link normalizeMessageKey} (perf-keys.ts), restored after a Lit commit
  *     so prepends, collapses and "show more" do not move the reader;
@@ -53,6 +55,7 @@ type Controller = {
   inner: HTMLElement;
   thread: HTMLElement;
   pane: ViewportPane;
+  native: boolean;
   intent: number;
   restoreEpoch: number;
   restoreFrame: number;
@@ -85,7 +88,7 @@ type Snapshot = {
 };
 
 /** Opaque position snapshot returned by `capture` and accepted by `restore`. */
-export type ChatViewportSnapshot = Snapshot;
+export type ChatViewportSnapshot = Snapshot | { native: true };
 
 /** The `window.__pinkieChatViewport` contract the injections already call. */
 export type ChatViewportApi = {
@@ -124,6 +127,10 @@ function defaultIntersectionObserver(): ObserverConstructor<IntersectionObserver
     typeof CSS.supports === "function" &&
     CSS.supports("content-visibility", "hidden");
   return supports && typeof IntersectionObserver === "function" ? IntersectionObserver : null;
+}
+
+function isNativeInner(inner: Element): boolean {
+  return inner.classList.contains("chat-thread-inner--virtual");
 }
 
 function groups(inner: Element): HTMLElement[] {
@@ -177,29 +184,33 @@ export function createChatViewport(options: ChatViewportOptions = {}): ChatViewp
     return state ? `${state.sessionKey || ""}\u0000${state.currentSessionId || ""}` : "";
   };
   const valid = (c: Controller): boolean =>
-    installed && c.inner.isConnected && c.thread.isConnected && controllers.get(c.inner) === c;
+    installed &&
+    c.inner.isConnected &&
+    c.thread.isConnected &&
+    isNativeInner(c.inner) === c.native &&
+    controllers.get(c.inner) === c;
 
   function resolve(pane: unknown): Controller | null {
     if (!pane || typeof (pane as Element).querySelector !== "function") {
       return null;
     }
     const el = pane as HTMLElement;
-    const known = controllers.get(el);
-    if (known) {
-      return known;
-    }
     const inner = el.matches(".chat-thread-inner")
       ? el
       : el.querySelector<HTMLElement>(".chat-thread-inner");
     if (!inner) {
       return null;
     }
+    const known = controllers.get(inner);
+    if (known && known.native !== isNativeInner(inner)) {
+      teardown(known);
+    }
     attach(inner);
     return controllers.get(inner) ?? null;
   }
 
   function captureController(c: Controller | null): Snapshot | null {
-    if (!c || !valid(c)) {
+    if (!c || !valid(c) || c.native) {
       return null;
     }
     const box = c.thread.getBoundingClientRect();
@@ -289,6 +300,7 @@ export function createChatViewport(options: ChatViewportOptions = {}): ChatViewp
     const c = snapshot.controller;
     if (
       !valid(c) ||
+      c.native ||
       stateFor(c) !== snapshot.state ||
       c.intent !== snapshot.intent ||
       sessionFor(c) !== snapshot.session
@@ -349,7 +361,7 @@ export function createChatViewport(options: ChatViewportOptions = {}): ChatViewp
   }
 
   function queueRestore(snapshot: Snapshot | null, result?: unknown): void {
-    if (!snapshot) {
+    if (!snapshot || !valid(snapshot.controller) || snapshot.controller.native) {
       return;
     }
     const c = snapshot.controller;
@@ -393,7 +405,7 @@ export function createChatViewport(options: ChatViewportOptions = {}): ChatViewp
 
   function follow(pane: unknown): void {
     const c = resolve(pane);
-    if (!c) {
+    if (!c || c.native) {
       return;
     }
     c.intent += 1;
@@ -481,7 +493,7 @@ export function createChatViewport(options: ChatViewportOptions = {}): ChatViewp
 
   function syncRows(c: Controller): void {
     c.syncFrame = 0;
-    if (!valid(c)) {
+    if (!valid(c) || c.native) {
       return;
     }
     const kids = groups(c.inner);
@@ -509,13 +521,13 @@ export function createChatViewport(options: ChatViewportOptions = {}): ChatViewp
   }
 
   function schedule(c: Controller): void {
-    if (!c.syncFrame && valid(c)) {
+    if (!c.native && !c.syncFrame && valid(c)) {
       c.syncFrame = frame(() => syncRows(c));
     }
   }
 
   function resize(c: Controller): void {
-    if (!valid(c)) {
+    if (!valid(c) || c.native) {
       return;
     }
     const width = Math.round(c.thread.getBoundingClientRect().width);
@@ -549,6 +561,7 @@ export function createChatViewport(options: ChatViewportOptions = {}): ChatViewp
       inner,
       thread,
       pane: paneFor(inner),
+      native: isNativeInner(inner),
       intent: 0,
       restoreEpoch: 0,
       restoreFrame: 0,
@@ -569,6 +582,11 @@ export function createChatViewport(options: ChatViewportOptions = {}): ChatViewp
       ro: null,
     };
     controllers.set(inner, c);
+    if (c.native) {
+      // The virtualizer owns the mounted rows as well as their scroll
+      // correction. No event listeners, observers, or layout writes here.
+      return;
+    }
     const listen = (type: string, fn: (event: Event) => void, capture = false): void => {
       thread.addEventListener(type, fn, { passive: true, capture });
       c.listeners.push([type, fn, capture]);
@@ -726,6 +744,9 @@ export function createChatViewport(options: ChatViewportOptions = {}): ChatViewp
     for (const c of controllers.values()) {
       if (!c.inner.isConnected || !c.thread.isConnected) {
         teardown(c);
+      } else if (c.native !== isNativeInner(c.inner)) {
+        teardown(c);
+        attach(c.inner);
       }
     }
   }
@@ -739,10 +760,10 @@ export function createChatViewport(options: ChatViewportOptions = {}): ChatViewp
   function install(): void {
     if (installed) {
       prune();
-      return;
+    } else {
+      installed = true;
+      view.addEventListener("resize", onWindowResize, { passive: true });
     }
-    installed = true;
-    view.addEventListener("resize", onWindowResize, { passive: true });
     for (const inner of doc?.querySelectorAll<HTMLElement>(".chat-thread-inner") ?? []) {
       attach(inner);
     }
@@ -760,15 +781,26 @@ export function createChatViewport(options: ChatViewportOptions = {}): ChatViewp
     install,
     dispose,
     follow,
-    capture: (pane) => captureController(resolve(pane)),
-    restore: (snapshot) => queueRestore(snapshot ?? null),
+    capture: (pane) => {
+      const c = resolve(pane);
+      return c?.native && valid(c) ? { native: true } : captureController(c);
+    },
+    restore: (snapshot) => {
+      if (snapshot && !("native" in snapshot)) {
+        queueRestore(snapshot);
+      }
+    },
     preserve,
-    inspect: () =>
-      Array.from(controllers.values(), (c) => ({
-        native: false,
+    inspect: () => {
+      prune();
+      return Array.from(controllers.values(), (c) => ({
+        native: c.native,
         observed: c.observed.size,
-        mountedRows: groups(c.inner).length,
-      })),
+        mountedRows: c.native
+          ? c.inner.querySelectorAll(".chat-virtual-row").length
+          : groups(c.inner).length,
+      }));
+    },
     sync: (pane) => {
       if (!installed) {
         return;

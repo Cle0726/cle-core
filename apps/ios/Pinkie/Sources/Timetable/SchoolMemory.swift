@@ -1,0 +1,135 @@
+import Foundation
+
+/// What signin.js tells about the page: "form", "clear" or "signin".
+func pageSays(_ message: String) -> String? { ((try? JSONSerialization.jsonObject(with: Data(message.utf8))) as? [String: Any])?["action"] as? String }
+
+/// What the user signed in to a school's site with. `works` is false from an attempt until the school lets them in.
+struct SchoolSignIn: Codable, Equatable, Sendable {
+    var name: String
+    var secret: String
+    var works: Bool
+}
+
+/// The school the user last imported from.
+struct LastSchool: Codable, Equatable, Sendable {
+    var id: String
+    var script: String
+    var address: String
+    /// Where the classes were read, for schools whose script needs that very page.
+    var page = ""
+    var desktop = false
+    /// What the user answered the script, by question, so it need not ask again.
+    var answers: [String: String] = [:]
+}
+
+/// Schools forget their visitors after minutes; this does not. It lives in the keychain of this device:
+/// nothing here is sent anywhere but back to the page of the same school.
+@MainActor
+final class SchoolMemory {
+    private struct Remembered: Codable {
+        var keep = true
+        var signIns: [String: SchoolSignIn] = [:]
+        var last: LastSchool?
+        /// Messages of the school the user already knows.
+        var told: [String] = []
+        var checkedAt: Date?
+        var lostSignIn = false
+    }
+
+    private let write: (Data) -> Void
+    private var kept: Remembered { didSet { if let data = try? JSONEncoder().encode(self.kept) { self.write(data) } } }
+
+    init(read: () -> Data?, write: @escaping (Data) -> Void) {
+        self.write = write
+        self.kept = read().flatMap { try? JSONDecoder().decode(Remembered.self, from: $0) } ?? Remembered()
+    }
+
+    convenience init(vault: PinkieVault = PinkieVault(account: "schools")) {
+        self.init(read: { vault.read() }, write: { vault.write($0) })
+    }
+
+    var keep: Bool {
+        get { self.kept.keep }
+        set {
+            var next = self.kept
+            next.keep = newValue
+            if !newValue { next.signIns = [:] }
+            self.kept = next
+        }
+    }
+
+    var last: LastSchool? {
+        get { self.kept.last }
+        set { self.kept.last = newValue }
+    }
+
+    var checkedAt: Date? {
+        get { self.kept.checkedAt }
+        set { self.kept.checkedAt = newValue }
+    }
+
+    /// The school wants the user to sign in by hand.
+    var lostSignIn: Bool {
+        get { self.kept.lostSignIn }
+        set { if self.kept.lostSignIn != newValue { self.kept.lostSignIn = newValue } }
+    }
+
+    /// The messages among `texts` not seen before; from now on they count as seen.
+    func untold(_ texts: [String]) -> [String] {
+        var seen = Set(self.kept.told)
+        let new = texts.filter { seen.insert($0).inserted }
+        if !new.isEmpty { self.kept.told = (self.kept.told + new).suffix(100) }
+        return new
+    }
+
+    subscript(origin: String) -> SchoolSignIn? {
+        get { self.kept.signIns[origin] }
+        set { if self.keep, self.kept.signIns[origin] != newValue { self.kept.signIns[origin] = newValue } }
+    }
+}
+
+/// One visit to a school's site: hears from signin.js and answers with the script to run in the page, if any.
+@MainActor
+final class SchoolVisit {
+    private let memory: SchoolMemory
+    private var typed: (origin: String, signIn: SchoolSignIn)?
+    private var tried: String?
+    /// A form this visit cannot get past by itself.
+    private(set) var stuck = false
+
+    init(_ memory: SchoolMemory) { self.memory = memory }
+
+    func receive(_ origin: String, _ text: String) -> String? {
+        guard let message = (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any] else { return nil }
+        switch message["action"] as? String {
+        case "signin":
+            let data = message["data"] as? [String: Any]
+            if let name = data?["name"] as? String, let secret = data?["secret"] as? String, !name.isEmpty, !secret.isEmpty {
+                self.typed = (origin, SchoolSignIn(name: name, secret: secret, works: true))
+            }
+        case "clear":
+            if let typed = self.typed { self.memory[typed.origin] = typed.signIn } else if let tried = self.tried { self.memory[tried]?.works = true }
+            self.typed = nil
+            self.stuck = false
+        case "form":
+            // The form again right after the user filled it in: the school said no.
+            if self.typed != nil {
+                self.typed = nil
+                return nil
+            }
+            let known = self.memory[origin]
+            self.stuck = known == nil || known?.works == false || self.tried != nil
+            guard let saved = known else { return nil }
+            // Schools lock an account after a few wrong passwords: one try a visit, none after a failed one.
+            let go = saved.works && self.tried == nil
+            if go {
+                self.tried = origin
+                self.memory[origin]?.works = false
+            }
+            guard let words = try? JSONEncoder().encode([origin, saved.name, saved.secret]) else { return nil }
+            return "window.pinkieFillSignIn(...\(String(decoding: words, as: UTF8.self)), \(go))"
+        default: break
+        }
+        return nil
+    }
+}

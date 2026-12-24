@@ -181,6 +181,7 @@ private struct ChatsSheet: View {
 private struct MenuSheet: View {
     let model: PinkieModel
     let onComputers: () -> Void
+    @Environment(TimetableStore.self) private var timetable
     @State private var points: Int?
     @State private var doing = Doing()
 
@@ -192,6 +193,8 @@ private struct MenuSheet: View {
                 self.switchRow("完全授权", on: self.model.cards.fullTrust) { try await self.model.cards.setFullTrust($0) }
                 RowDivider()
                 self.switchRow("每日早晚报", on: self.model.cards.briefing) { try await self.model.cards.setBriefing($0) }
+                RowDivider()
+                Row(title: "课表", grouped: true) { self.timetable.shown = true }
                 RowDivider()
                 Row(title: "我的电脑", grouped: true, action: self.onComputers)
                 RowDivider()

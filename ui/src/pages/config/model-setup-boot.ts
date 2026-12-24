@@ -4,6 +4,7 @@
 // A key only appears once, in the wizard input, and goes straight to the local gateway;
 // afterwards the card only ever shows its last four characters.
 
+import { putPageIcon } from "../../lib/icons-page-tools.ts";
 import {
   capabilityBusyText,
   capabilityText,
@@ -618,7 +619,7 @@ export function installModelSetup(
     card.id = "pinkie-model-setup";
     parent.insertBefore(card, before || null);
     const header = el("header", "pinkie-user-settings__card-header", card);
-    el("span", "pinkie-user-settings__icon", header, "🔑").setAttribute("aria-hidden", "true");
+    putPageIcon(el("span", "pinkie-user-settings__icon", header), "key");
     el("h3", "pinkie-user-settings__card-title", header, "模型服务");
     el(
       "p",
@@ -652,7 +653,10 @@ export function installModelSetup(
       if (root.sessionStorage?.getItem(FOCUS_FLAG)) {
         root.sessionStorage.removeItem(FOCUS_FLAG);
         later(() => {
-          card.scrollIntoView({ block: "start", behavior: "smooth" });
+          (doc!.getElementById("pinkie-official-service") ?? card).scrollIntoView({
+            block: "start",
+            behavior: "smooth",
+          });
         }, 300);
       }
     } catch {
@@ -684,9 +688,9 @@ export function installModelSetup(
       root.location.assign(`/settings/general${root.location.hash}`);
     }
     later(() => {
-      doc!
-        .getElementById("pinkie-model-setup")
-        ?.scrollIntoView({ block: "start", behavior: "smooth" });
+      (
+        doc!.getElementById("pinkie-official-service") ?? doc!.getElementById("pinkie-model-setup")
+      )?.scrollIntoView({ block: "start", behavior: "smooth" });
     }, 600);
   }
 
@@ -713,7 +717,7 @@ export function installModelSetup(
       "p",
       "pinkie-model-guide__text",
       node,
-      "现在还没有能用的模型。选一家服务商、粘贴密钥，一分钟就好，然后就能开始聊天。",
+      "现在还没有能用的模型。登录官方服务，或者接上自己的服务商，就能开始聊天。",
     );
     const row = el("div", "pinkie-model-guide__actions", node);
     btn("去配置", "pinkie-model-guide__primary", row, openSettings);

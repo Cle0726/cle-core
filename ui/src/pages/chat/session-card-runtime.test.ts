@@ -117,12 +117,30 @@ it("anchors by real history id, preserves report markup as text, and resolves cr
   get("a")!.click();
   expect(open.mock.calls[0][0].detail.sessionKey).toBe(report.childKey);
   click("从这里分出去");
-  expect(fork).toHaveBeenCalledWith(key, "当前会话", { fromMessage: true, forkAt: "real" });
+  expect(fork).toHaveBeenCalledWith(key, "当前会话", {
+    fromMessage: true,
+    forkAt: "real",
+    returnFocus: get(".pinkie-fork-action"),
+  });
   document.documentElement.setAttribute("data-laolao-mode", "metre");
   window.dispatchEvent(new Event("resize"));
   await advance();
   expect(get(".chat-bubble .pinkie-fork-action")).toBeTruthy();
   expect(get(".chat-group-footer .pinkie-fork-action")).toBeNull();
+});
+it("revokes stale action entry points and resolves the current sidebar owner at click time", async () => {
+  await advance();
+  const button = get(".pinkie-fork-action")!;
+  expect(button).not.toBeNull();
+  const replacement = vi.fn();
+  vi.stubGlobal("__laolaoSidebar", { gwRequest: rpc, openChildSessionDialog: replacement });
+  button.click();
+  expect(fork).not.toHaveBeenCalled();
+  expect(replacement).toHaveBeenCalledOnce();
+  vi.stubGlobal("__laolaoSidebar", { gwRequest: rpc });
+  window.dispatchEvent(new Event("resize"));
+  await advance();
+  expect(get(".pinkie-fork-action")).toBeNull();
 });
 it("coalesces updates, keeps unchanged buttons live and ignores duplicate clicks", async () => {
   await advance();

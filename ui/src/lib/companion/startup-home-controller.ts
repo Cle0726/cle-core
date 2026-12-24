@@ -9,6 +9,7 @@
  *   listeners, timers, or rAF callbacks.
  */
 
+import type { SideBySideView } from "../../pages/chat/side-by-side-helpers.ts";
 import { pendingWebGptBeforeSend } from "../composer-extensions/web-gpt-collab-send-hook.ts";
 import {
   STARTUP_HOME_FESTIVAL_KEY,
@@ -89,7 +90,9 @@ export type StartupHomeStatus = {
 };
 
 export type NativeSendPreparationResult = {
-  readonly status?: "ok" | "blocked" | "cancelled" | "web-direct";
+  readonly status?: "ok" | "blocked" | "cancelled" | "web-direct" | "side-by-side";
+  /** A side-by-side owner supplies its own submission and clears only its own draft. */
+  readonly submission?: Promise<boolean | SideBySideView | null>;
   readonly reason?: string;
   readonly notified?: boolean;
 };
@@ -123,6 +126,7 @@ export interface StartupHomeControllerOptions {
   readonly navigateSession?: ((key: string) => void) | null;
   readonly getSidebarMode?: () => string | undefined;
   readonly isDispatchSavePending?: (sessionKey: string) => boolean;
+  readonly isSideBySideArmed?: (sessionKey: string) => boolean;
   readonly notify?: (message: string) => void;
 }
 
@@ -290,7 +294,14 @@ export function createStartupHomeController(
   let creatingNative = false;
   let handedOff = false;
   let expectedModeSession = "";
-  let pendingDraft: { text: string; input: HTMLTextAreaElement } | null = null;
+  let pendingDraft: {
+    text: string;
+    input: HTMLTextAreaElement;
+    sourceKey: string;
+    sourcePane: StartupHomeChatPaneElement | null;
+    next?: { key: string; pane: StartupHomeChatPaneElement; input: HTMLTextAreaElement };
+    selectedWhileCreating: Set<string>;
+  } | null = null;
   let nativeRequest: NativeRequestRecord | null = null;
   let draft: DraftEntry | null = null;
   let switchingSince = 0;
@@ -545,13 +556,30 @@ export function createStartupHomeController(
     if (!pendingDraft) {
       return;
     }
-    const input = currentInput();
-    if (input) {
-      input.readOnly = false;
-      setDraftText(input, pendingDraft.text);
-    }
-    pendingDraft.input.readOnly = false;
+    const pending = pendingDraft;
     pendingDraft = null;
+    pending.input.readOnly = false;
+    if (pending.next) {
+      pending.next.input.readOnly = false;
+    }
+    // Session changes may reuse the exact same DOM textarea. Restore only to
+    // the still selected, owned pane and never overwrite a new draft.
+    const key = currentSessionKey();
+    const selectedPane =
+      key === pending.next?.key
+        ? pending.next.pane
+        : key === pending.sourceKey
+          ? pending.sourcePane
+          : null;
+    const input = currentInput(selectedPane);
+    if (
+      selectedPane?.state?.sessionKey === key &&
+      activePane(key) === selectedPane &&
+      input &&
+      !input.value
+    ) {
+      setDraftText(input, pending.text);
+    }
   };
 
   const transitioning = (): boolean =>
@@ -709,8 +737,9 @@ export function createStartupHomeController(
     from: string,
     to: string,
     selected: StartupHomeMode,
+    isCurrent: () => boolean,
   ): Promise<void> => {
-    if (!from || !to || from === to) {
+    if (!from || !to || from === to || !isCurrent()) {
       return;
     }
     try {
@@ -748,19 +777,22 @@ export function createStartupHomeController(
         if (row?.thinkingLevel) {
           patch.thinkingLevel = row.thinkingLevel;
         }
-        if (Object.keys(patch).length > 0) {
+        if (isCurrent() && Object.keys(patch).length > 0) {
           await options.gwRequest("sessions.patch", { key: to, agentId: agent, ...patch }, 15_000);
         }
       } catch {
         // 带不过去时新会话用默认模型，消息照发。
       }
     }
-    if (selected === "metre" && options.gwRequest) {
+    if (selected === "metre" && options.gwRequest && isCurrent()) {
       const prefsRaw = await options.gwRequest("pinkie.session.prefs.get", { key: from }, 8000);
       const prefs = isRecord(prefsRaw) ? prefsRaw : {};
       const dispatchPref = typeof prefs.dispatch === "string" ? prefs.dispatch : "";
       if (!prefs.ok || (dispatchPref !== "dispatch" && dispatchPref !== "solo")) {
         throw new Error("没能读取 Baton / Virtuoso，原文已保留。");
+      }
+      if (!isCurrent()) {
+        return;
       }
       const savedRaw = await options.gwRequest(
         "pinkie.session.prefs.set",
@@ -1079,11 +1111,17 @@ export function createStartupHomeController(
     if (options.isDispatchSavePending?.(pane?.state?.sessionKey || currentSessionKey())) {
       return false;
     }
+    const sessionAtStart = currentSessionKey();
+    const armedKey = options.isSideBySideArmed?.(sessionAtStart) ? sessionAtStart : "";
     if (draft?.state === "pending") {
+      const at = operation;
       busy = true;
       root.setAttribute("data-laolao-startup-busy", "1");
       const entry = draft;
       await Promise.race([entry.promise ?? Promise.resolve(false), pause(12_000)]);
+      if (at !== operation) {
+        return false;
+      }
       busy = false;
       root.removeAttribute("data-laolao-startup-busy");
       if (!active || draft !== entry) {
@@ -1126,15 +1164,34 @@ export function createStartupHomeController(
     busy = true;
     operation += 1;
     const token = operation;
-    pendingDraft = { text, input };
+    const pending: NonNullable<typeof pendingDraft> = {
+      text,
+      input,
+      sourceKey: originalKey,
+      sourcePane: pane,
+      selectedWhileCreating: new Set<string>(),
+    };
+    pendingDraft = pending;
     input.readOnly = true;
     root.setAttribute("data-laolao-startup-busy", "1");
     mount();
 
     try {
+      let createFinished = !createPlain;
+      let createdKey: string | null | undefined;
+      let createFailed = false;
       if (!useDraft) {
         if (createPlain) {
-          void createPlain();
+          void createPlain().then(
+            (key) => {
+              createdKey = key;
+              createFinished = true;
+            },
+            () => {
+              createFailed = true;
+              createFinished = true;
+            },
+          );
         } else if (createBtn) {
           creatingNative = true;
           try {
@@ -1153,7 +1210,27 @@ export function createStartupHomeController(
                 if (currentMode() !== selected) {
                   return null;
                 }
+                if (createPlain && !createFinished) {
+                  return null;
+                }
+                if (createPlain && (createFailed || !createdKey)) {
+                  throw new Error("新会话暂时没有准备好，原文已保留。");
+                }
                 const key = currentSessionKey();
+                if (
+                  createPlain &&
+                  [...pending.selectedWhileCreating].some(
+                    (selectedKey) => selectedKey !== createdKey,
+                  )
+                ) {
+                  throw new Error("会话已切换，原文已保留。");
+                }
+                if (createPlain && createdKey !== key) {
+                  if (key !== originalKey) {
+                    throw new Error("会话已切换，原文已保留。");
+                  }
+                  return null;
+                }
                 const livePane = activePane(key);
                 const liveInput = currentInput(livePane);
                 if (
@@ -1172,9 +1249,23 @@ export function createStartupHomeController(
               25_000,
             );
 
+      if ([...pending.selectedWhileCreating].some((key) => key !== next.key)) {
+        throw new Error("会话已切换，原文已保留。");
+      }
+      pending.next = next;
+      const ownsNext = (): boolean =>
+        active &&
+        token === operation &&
+        currentMode() === selected &&
+        currentSessionKey() === next.key &&
+        paneReady(next.pane, next.key) &&
+        currentInput(next.pane) === next.input;
       next.input.readOnly = true;
       if (!useDraft) {
-        await carrySettings(originalKey, next.key, selected);
+        await carrySettings(originalKey, next.key, selected, ownsNext);
+        if (!ownsNext()) {
+          throw new Error("会话已切换，原文已保留。");
+        }
         if (attachments?.length && next.pane.state) {
           next.pane.state.chatAttachments = attachments;
           next.pane.requestUpdate?.();
@@ -1182,18 +1273,15 @@ export function createStartupHomeController(
         setDraftText(next.input, text);
       }
       await Promise.resolve(next.pane.updateComplete);
-      if (
-        !active ||
-        token !== operation ||
-        currentMode() !== selected ||
-        currentSessionKey() !== next.key ||
-        !paneReady(next.pane, next.key)
-      ) {
+      if (!ownsNext()) {
         throw new Error("会话已切换，原文已保留。");
       }
 
       const send = await waitFor(
         () => {
+          if (!ownsNext()) {
+            throw new Error("会话已切换，原文已保留。");
+          }
           const button = findSendButton(next.pane);
           return button && !button.disabled ? button : null;
         },
@@ -1201,6 +1289,16 @@ export function createStartupHomeController(
         3000,
         "发送暂时没有准备好，原文已保留。",
       );
+
+      if (!ownsNext()) {
+        throw new Error("会话已切换，原文已保留。");
+      }
+      if (next.input.value !== text) {
+        throw new Error("输入框已变化，原文已保留。");
+      }
+      if (armedKey && (next.key !== armedKey || !options.isSideBySideArmed?.(armedKey))) {
+        throw new Error("并排答暂时不可用，原文已保留。");
+      }
 
       const request: NativeRequestRecord = {
         token,
@@ -1236,6 +1334,15 @@ export function createStartupHomeController(
           const err: TaggedError = new Error(result.reason || "发送已停止，原文已保留。");
           err.notified = result.notified;
           throw err;
+        }
+        if (result?.status === "side-by-side") {
+          // The comparison owns acceptance and draft clearing. Release the
+          // startup lock before its asynchronous gateway submission settles.
+          next.input.readOnly = false;
+          input.readOnly = false;
+          pendingDraft = null;
+          leave();
+          return Boolean(await result.submission);
         }
         if (result?.status === "web-direct") {
           delivery = "web-direct";
@@ -1411,10 +1518,30 @@ export function createStartupHomeController(
     );
 
     addListener(win, "pinkie:session-selected", (rawEvent) => {
-      if (!active || busy) {
+      if (!active) {
         return;
       }
       const detail = (rawEvent as CustomEvent<{ sessionKey?: string }>).detail;
+      if (busy) {
+        const selectedKey = detail?.sessionKey ?? currentSessionKey();
+        if (pendingDraft?.next) {
+          if (selectedKey !== pendingDraft.next.key) {
+            leave();
+          }
+        } else if (pendingDraft) {
+          // Sidebar may replay the existing selection while creation is still
+          // pending. It is harmless until a different key has been selected.
+          if (
+            selectedKey !== pendingDraft.sourceKey ||
+            pendingDraft.selectedWhileCreating.size > 0
+          ) {
+            pendingDraft.selectedWhileCreating.add(selectedKey);
+          }
+        } else if (selectedKey !== draft?.key) {
+          leave();
+        }
+        return;
+      }
       if (detail?.sessionKey === expectedModeSession) {
         expectedModeSession = "";
         return;

@@ -1,10 +1,14 @@
 package ai.openclaw.app.pinkie.ui
 
+import ai.openclaw.app.chat.ChatMessage
+import ai.openclaw.app.chat.ChatMessageContent
 import ai.openclaw.app.chat.ChatPendingToolCall
 import ai.openclaw.app.chat.ChatSessionEntry
 import ai.openclaw.app.pinkie.PinkieLiveState
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PinkieHomeTest {
@@ -28,7 +32,7 @@ class PinkieHomeTest {
   fun titles() {
     val sessions = listOf(session("agent:main:a", name = "找比赛"))
     assertEquals("找比赛", sessionTitle("agent:main:a", "agent:main:main", sessions))
-    assertEquals("碧琪", sessionTitle("agent:main:main", "agent:main:main", sessions))
+    assertEquals("Pinkie", sessionTitle("agent:main:main", "agent:main:main", sessions))
     assertEquals("新对话", sessionTitle("agent:main:dashboard:q", "agent:main:main", sessions))
   }
 
@@ -37,9 +41,24 @@ class PinkieHomeTest {
     assertEquals("「QQ」有变化", automaticNote("【盯着】「QQ」有变化。下面是软件里的内容"))
     assertEquals("「发邮件」你同意了，只限这一次", automaticNote("[Wed 2026-12-23 13:41 PST] 【确认卡】「发邮件」用户同意了，只限这一次。先看一眼现场"))
     assertEquals("重启后接着做", automaticNote("【接着做】刚才电脑或碧琪重启了，这件事没有做完。"))
+    assertEquals("你选了：视频，补充：快点", automaticNote("【回答碧琪的提问】先做哪个？\n我的选择：视频\n补充：快点"))
     assertEquals("每日早报", automaticNote("【每日早报】请汇总今天要关注的事项。"))
     assertEquals("每日晚报", automaticNote("【每日晚报】请总结今天完成了什么。"))
     assertNull(automaticNote("帮我看看【盯着】是什么意思"))
+  }
+
+  @Test
+  fun whatTheComputerTellsItselfIsLeftOut() {
+    fun shown(
+      text: String,
+      role: String = "user",
+    ) = showsSomething(ChatMessage(id = "1", role = role, content = listOf(ChatMessageContent(text = text)), timestampMs = null))
+    assertFalse(shown("[pinkie-watchdog] 【自动续接保护】上轮因临时上游连接中断，没有完整结束。"))
+    assertFalse(shown("[Wed 2026-12-23 13:41 PST] [pinkie-session-wake] 有一份汇报"))
+    assertFalse(shown("[System] restarted"))
+    assertTrue(shown("帮我看看 [pinkie-watchdog] 是什么"))
+    assertTrue(shown("【盯着】「QQ」有变化。"))
+    assertTrue(shown("[pinkie-watchdog] 是内部标记", role = "assistant"))
   }
 
   @Test
@@ -48,7 +67,7 @@ class PinkieHomeTest {
     assertEquals("正在写早晚报", toolLabel(listOf(ChatPendingToolCall(toolCallId = "1", name = "daily_briefing", startedAtMs = 0))))
     assertEquals("正在干活", toolLabel(listOf(ChatPendingToolCall(toolCallId = "1", name = "whatever", startedAtMs = 0))))
     assertEquals("你在操作", liveLabel(PinkieLiveState(control = PinkieLiveState.Control(mine = true), working = PinkieLiveState.Working())))
-    assertEquals("碧琪在看网页", liveLabel(PinkieLiveState(working = PinkieLiveState.Working(tool = "app_browser"))))
+    assertEquals("Pinkie 在看网页", liveLabel(PinkieLiveState(working = PinkieLiveState.Working(tool = "app_browser"))))
     assertEquals("空闲", liveLabel(PinkieLiveState()))
   }
 }

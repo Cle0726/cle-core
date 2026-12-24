@@ -412,6 +412,36 @@ describe("createDesensitizeController", () => {
     controller.closePopover();
   });
 
+  it.each([
+    ["request timed out: synthetic-secret", "timeout", "没有及时回应"],
+    ["fetch failed: synthetic-secret", "network", "还没连上网关"],
+    ["上游模型响应异常 (503) synthetic-secret", "upstream", "上游模型出错了"],
+    ["synthetic-secret", "unknown", "改写没有完成"],
+  ])("reports only a categorical diagnostic for %s", async (message, category, status) => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const deps = buildDeps({
+      gwRequest: vi.fn().mockRejectedValue(new Error(message)),
+    });
+    const controller = createDesensitizeController(deps);
+    const btn = document.createElement("button");
+    document.body.appendChild(btn);
+    try {
+      const pop = controller.openPopover(btn);
+      pop.querySelector<HTMLTextAreaElement>("#ds-src")!.value = "synthetic-private-draft";
+      pop.querySelector<HTMLButtonElement>("#ds-run")!.click();
+      await vi.waitFor(() =>
+        expect(pop.querySelector("#ds-status")?.textContent).toContain(status),
+      );
+      expect(warn).toHaveBeenCalledExactlyOnceWith("[pinkie-desensitize] 改写失败", category);
+      expect(JSON.stringify(warn.mock.calls)).not.toContain("synthetic-secret");
+      expect(JSON.stringify(warn.mock.calls)).not.toContain("synthetic-private-draft");
+    } finally {
+      controller.closePopover();
+      btn.remove();
+      warn.mockRestore();
+    }
+  });
+
   it("reports a not-ready status when no gateway request function is supplied", async () => {
     const deps = buildDeps({ gwRequest: undefined });
     const controller = createDesensitizeController(deps);

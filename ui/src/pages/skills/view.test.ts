@@ -156,6 +156,45 @@ describe("renderSkills", () => {
     expect(onAgentChange).toHaveBeenCalledWith("main");
   });
 
+  it("disambiguates duplicate agent labels without changing ids and localizes Pinkie labels", () => {
+    document.documentElement.setAttribute("data-laolao-mode", "chat");
+    dialogRestores.push(() => document.documentElement.removeAttribute("data-laolao-mode"));
+    const container = document.createElement("div");
+    document.body.append(container);
+    dialogRestores.push(() => container.remove());
+    const onAgentChange = vi.fn();
+    const agentsList: AgentsListResult = {
+      defaultId: "main",
+      mainKey: "main",
+      scope: "project",
+      agents: [
+        { id: "main", name: "unrestricted" },
+        { id: "chat", identity: { name: "同名" } },
+        { id: "project", name: "同名" },
+      ],
+    };
+    render(renderSkills(createProps({ agentsList, onAgentChange })), container);
+    const selector = container.querySelector<HTMLSelectElement>('select[name="skills-agent"]')!;
+    expect(
+      Array.from(selector.options).map((option) => [option.value, option.textContent?.trim()]),
+    ).toEqual([
+      ["main", "不限（默认）"],
+      ["chat", "同名 · chat"],
+      ["project", "同名 · project"],
+    ]);
+    selector.value = "project";
+    selector.dispatchEvent(new Event("change", { bubbles: true }));
+    expect(onAgentChange).toHaveBeenCalledWith("project");
+    expect(
+      container.querySelector('input[name="skills-filter"]')?.getAttribute("placeholder"),
+    ).toBe("筛选已装技能");
+    expect(container.querySelector(".filters .muted")?.textContent).toBe("显示 1 个");
+    const labels = [...container.querySelectorAll(".agent-tab")].map((tab) => normalizeText(tab));
+    expect(labels).toEqual(["全部1", "可用1", "待配置0", "已停用0"]);
+    expect(normalizeText(container)).toContain("已装的技能和状态。");
+    expect(normalizeText(container)).toContain("Repo Skill");
+  });
+
   it("opens installed skill details from a focusable name separate from the toggle", () => {
     const container = document.createElement("div");
     document.body.append(container);

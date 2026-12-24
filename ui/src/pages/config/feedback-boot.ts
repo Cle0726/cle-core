@@ -14,6 +14,7 @@
  *
  * Source: ui/injections/laolao-feedback.js
  */
+import { putPageIcon } from "../../lib/icons-page-tools.ts";
 import {
   clearSuccessText,
   feedbackCardText,
@@ -347,7 +348,8 @@ export function startFeedback(target: FeedbackTarget): FeedbackBoot | null {
     section.id = "pinkie-feedback-card";
 
     const header = node("header", `${S}card-header`, null, section);
-    const icon = node("span", `${S}icon`, "💌", header);
+    const icon = node("span", `${S}icon`, "", header);
+    putPageIcon(icon, "feedback");
     icon.setAttribute("aria-hidden", "true");
     node("h3", `${S}card-title`, "帮碧琪变好", header);
 

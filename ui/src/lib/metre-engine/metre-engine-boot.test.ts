@@ -1,6 +1,12 @@
 // @vitest-environment jsdom
 import { expect, it, vi } from "vitest";
+import { createCleSpaceFactory } from "../cle-signature/space.ts";
 import { installMetreEngine } from "./metre-engine-boot.ts";
+
+vi.mock("../cle-signature/space.ts", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../cle-signature/space.ts")>();
+  return { ...actual, createCleSpaceFactory: vi.fn(actual.createCleSpaceFactory) };
+});
 
 it.each(["session", "catalog"])(
   "does not resume refresh after disposal during a %s read",
@@ -92,5 +98,46 @@ it("dismisses the engine menu immediately on popstate rather than waiting for a 
     } else {
       document.documentElement.setAttribute("data-laolao-mode", mode);
     }
+  }
+});
+
+it("uses a native CLE factory with the existing packaged Three loader, not the retired asset", async () => {
+  const loadSignature = vi.fn(async () => undefined);
+  const three = { WebGLRenderer: vi.fn() };
+  const loadThree = vi.fn(async () => three);
+  const resolveAsset = vi.fn();
+  vi.stubGlobal("Pinkie", {});
+  vi.stubGlobal("__pinkieQuiet", { loadSignature });
+  vi.stubGlobal("__pinkieLoadThree", loadThree);
+  vi.stubGlobal("__pinkieAsset", resolveAsset);
+  vi.mocked(createCleSpaceFactory).mockClear();
+  const boot = installMetreEngine()!;
+  try {
+    expect(createCleSpaceFactory).toHaveBeenCalledTimes(1);
+    expect(loadSignature).not.toHaveBeenCalled(); // lazy until native animation is needed
+    const loader = vi.mocked(createCleSpaceFactory).mock.calls[0]?.[0];
+    expect(await loader?.()).toBe(three);
+    expect(loadSignature).toHaveBeenCalledTimes(1);
+    expect(loadThree).toHaveBeenCalledTimes(1);
+    expect(resolveAsset).not.toHaveBeenCalled();
+  } finally {
+    boot.dispose();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("resolves only the packaged Three vendor and rejects a cross-origin asset result", async () => {
+  const resolveAsset = vi.fn(() => "https://example.invalid/three.js");
+  vi.stubGlobal("Pinkie", {});
+  vi.stubGlobal("__pinkieAsset", resolveAsset);
+  vi.mocked(createCleSpaceFactory).mockClear();
+  const boot = installMetreEngine()!;
+  try {
+    const loader = vi.mocked(createCleSpaceFactory).mock.calls[0]?.[0];
+    expect(await loader?.()).toBeNull();
+    expect(resolveAsset).toHaveBeenCalledExactlyOnceWith("./laolao-vendor-three.module.min.js");
+  } finally {
+    boot.dispose();
+    vi.unstubAllGlobals();
   }
 });

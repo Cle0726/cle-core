@@ -162,6 +162,7 @@ function scopeMatches(pane: ChatPane, scope: QueueSessionScope): boolean {
 
 interface PendingSteerTicket {
   scope: QueueSessionScope;
+  runId: string | undefined;
   text: string;
   ids: Set<string>;
   startedAt: number;
@@ -660,6 +661,7 @@ export class QueueSteerController {
     const startedAt = Date.now();
     const ticket: PendingSteerTicket = {
       scope,
+      runId: scope.state?.chatRunId,
       text: QueueSteerController.normalizedText(text),
       ids: new Set(this.queueFor(pane).map((item) => item?.id)),
       startedAt,
@@ -672,6 +674,7 @@ export class QueueSteerController {
       pending.some(
         (entry) =>
           scopeMatches(pane, entry.scope) &&
+          entry.runId === ticket.runId &&
           entry.text === ticket.text &&
           startedAt - entry.startedAt < 300,
       )
@@ -683,7 +686,9 @@ export class QueueSteerController {
 
     const observe = (): void => {
       ticket.attempts += 1;
-      if (!scopeMatches(pane, scope)) {
+      // The queue item belongs to the run active when Enter/click was seen.
+      // A later run in the same session must never receive this ticket.
+      if (!scopeMatches(pane, scope) || pane.state?.chatRunId !== ticket.runId) {
         this.pendingByPane.set(
           pane,
           (this.pendingByPane.get(pane) ?? []).filter((entry) => entry !== ticket),

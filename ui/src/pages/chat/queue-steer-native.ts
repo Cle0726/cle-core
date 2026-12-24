@@ -7,19 +7,19 @@
  *
  * - `interceptSend(send)` wraps the composer's `onSend` (Enter and the send
  *   button both end there). While a run is busy and the follow-up mode is
- *   "立即追加", the send interrupts the current run right away (the native stop
- *   path, `chat.abort`; output and tool results already on the timeline stay)
- *   and the message goes out as the next run — no waiting for the current
- *   step to finish (user ruling 12-07 20:44). "结束后发" keeps queue semantics;
- * - `steer(id)` from the queue row's "立即追加这条消息" button: the same
- *   interrupt-then-send for that queued item;
+ *   "立即追加", the normal send enqueues the message, then that exact new item
+ *   is delegated to the existing native steer action on the same tracked run.
+ *   It never aborts the run or retries as a new send. "结束后发" keeps queue
+ *   semantics;
+ * - `steer(id)` from the explicit classic queue row's "立即追加这条消息" button
+ *   preserves its existing interrupt-then-send behavior for that queued item;
  * - `view()` per render — the composer draws the "立即追加 / 结束后发" toggle,
  *   the send button's queue state and the row labels from it;
  * - `tick()` on a timer — prunes delivered steers only, never sends.
  *
- * Interrupt-then-send reuses the native queue: the normal send enqueues the
- * message, it is moved to the queue front, the run is aborted, and once the
- * run is terminal that one item is sent by id (`retryQueuedChatMessage`). If
+ * Explicit interrupt-then-send reuses the native queue: the chosen message
+ * is moved to the queue front, the run is aborted, and once the run is
+ * terminal that one item is sent by id (`retryQueuedChatMessage`). If
  * the terminal-event queue flush reaches it first, it is not sent again. If
  * the run does not settle in time, the item simply stays queued (sent after
  * the run) and a toast says so. Interrupts run one at a time; nothing here
@@ -235,8 +235,9 @@ export interface NativeQueueSteer {
   view(): QueueSteerView | null;
   /**
    * Wraps the composer send. Busy + "立即追加": runs `send` (which queues the
-   * message natively), then interrupts the run and sends that message next.
-   * Otherwise it just runs `send`.
+   * message natively), then steers that item into the same tracked run.
+   * Otherwise it just runs `send`, preserving the queued item if there is no
+   * same-run steering action or the run changed while sending.
    */
   interceptSend(send: () => unknown): Promise<void>;
   /** Queue-row button. Returns false when the caller should use the native action. */
@@ -254,6 +255,13 @@ interface InterruptScope {
   sessionId: string | undefined;
   hidden: Map<string, InterruptQueueItem>;
   claimed: Set<string>;
+  /** Automatic steers never hide, reorder or interrupt a queued row. */
+  automaticClaims: Set<string>;
+  /** Keep completed claims until all overlapping composer submissions settle. */
+  automaticSeen: Set<string>;
+  automaticSubmissions: number;
+  automaticRunId?: string | null;
+  automaticRunConflict: boolean;
   chain: Promise<void>;
 }
 
@@ -293,6 +301,10 @@ export function createNativeQueueSteer(
         sessionId,
         hidden: new Map(),
         claimed: new Set(),
+        automaticClaims: new Set(),
+        automaticSeen: new Set(),
+        automaticSubmissions: 0,
+        automaticRunConflict: false,
         chain: Promise.resolve(),
       };
     }
@@ -488,17 +500,65 @@ export function createNativeQueueSteer(
         await send();
         return;
       }
+      const runId = intent.state?.chatRunId;
       const before = new Set(queue(intent).map((entry) => entry.id));
-      await send();
-      if (!isCurrent(intent)) {
-        return;
+      if (intent.automaticSubmissions === 0) {
+        intent.automaticRunId = runId;
+        intent.automaticRunConflict = false;
+      } else if (runId !== intent.automaticRunId) {
+        // Queue diffs from overlapping submissions under different run IDs
+        // cannot prove a row belongs to either run. Leave them queued.
+        intent.automaticRunConflict = true;
       }
-      const added = queue(intent).find(
-        (entry) =>
-          !before.has(entry.id) && !entry.localCommandName && !nativeQueueItemInFlight(entry),
-      );
-      if (added) {
-        await claim(intent, added);
+      intent.automaticSubmissions += 1;
+      try {
+        await send();
+        if (!isCurrent(intent)) {
+          return;
+        }
+        const added = queue(intent).find(
+          (entry) =>
+            !before.has(entry.id) &&
+            !entry.localCommandName &&
+            !intent.claimed.has(entry.id) &&
+            !intent.automaticSeen.has(entry.id) &&
+            !nativeQueueItemInFlight(entry),
+        );
+        if (!added || hasConflictingId(intent, added)) {
+          return;
+        }
+        // Remember completed claims for the whole overlap window. A second
+        // callback whose initial queue snapshot predated this row must not
+        // reclaim it, even if the first steer has already failed/settled.
+        intent.automaticSeen.add(added.id);
+        // A queue insertion can await a model switch. Never interrupt or steer
+        // into a replacement run that started during that wait, and never fall
+        // back to an ID-only send when there is no same-run steer action.
+        if (
+          !runId ||
+          intent.automaticRunConflict ||
+          intent.state?.chatRunId !== runId ||
+          target.state?.connected === false ||
+          !controller.nativeQueueMethod(target, "steerQueuedChatMessage")
+        ) {
+          notifyQueueSteer("这轮结束后发送。", scope);
+          return;
+        }
+        // Reserve before dispatch so an explicit classic-row click cannot
+        // abort/retry this item while its native receipt is still unresolved.
+        intent.automaticClaims.add(added.id);
+        try {
+          await controller.steerQueued(target, added.id, { automatic: true });
+        } finally {
+          intent.automaticClaims.delete(added.id);
+        }
+      } finally {
+        intent.automaticSubmissions -= 1;
+        if (intent.automaticSubmissions === 0) {
+          intent.automaticSeen.clear();
+          intent.automaticRunId = undefined;
+          intent.automaticRunConflict = false;
+        }
       }
     },
     steer(id) {
@@ -511,7 +571,7 @@ export function createNativeQueueSteer(
         // Do not fall through to an ID-only legacy caller with another session's row.
         return Boolean(intent.state?.chatQueue?.some((entry) => entry.id === id));
       }
-      if (nativeQueueItemInFlight(item)) {
+      if (intent.automaticClaims.has(id) || nativeQueueItemInFlight(item)) {
         return true;
       }
       if (item.localCommandName || !busy(intent.state)) {
@@ -537,6 +597,8 @@ export function createNativeQueueSteer(
       }
       observed?.hidden.clear();
       observed?.claimed.clear();
+      observed?.automaticClaims.clear();
+      observed?.automaticSeen.clear();
     },
   };
 }

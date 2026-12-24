@@ -52,6 +52,7 @@ describe("exam lobby modal focus and abandon identity", () => {
         year: 2025,
         month: 6,
         attempts: 1,
+        best: 88.5,
         lastAttemptId: "prev-1",
       },
       {
@@ -60,6 +61,7 @@ describe("exam lobby modal focus and abandon identity", () => {
         year: 2025,
         month: 7,
         attempts: 1,
+        best: 95,
         lastAttemptId: "prev-2",
         open: true,
         openAttemptId: "draft-2",
@@ -71,7 +73,15 @@ describe("exam lobby modal focus and abandon identity", () => {
       const closedChip = chip("06");
       closedChip.click();
       expect(modal()).not.toBeNull();
-      expect(document.activeElement).toBe(modalBtn("再考一次"));
+      expect(document.activeElement).toBe(modalBtn("预览整卷与解析"));
+      expect([...modal()!.querySelectorAll("button")].map((btn) => btn.textContent)).toEqual([
+        "取消",
+        "再考一次",
+        "预览整卷与解析",
+      ]);
+      expect(modalBtn("预览整卷与解析").classList.contains("pkg-btn")).toBe(true);
+      expect(modalBtn("再考一次").classList.contains("pks-pull")).toBe(true);
+      expect(modal()?.querySelector("p")?.textContent).toContain("最高 88.5 分");
 
       const esc = new KeyboardEvent("keydown", { key: "Escape", cancelable: true });
       page.keydown?.(esc);
@@ -80,7 +90,7 @@ describe("exam lobby modal focus and abandon identity", () => {
       expect(document.activeElement).toBe(closedChip);
 
       closedChip.click();
-      expect(document.activeElement).toBe(modalBtn("再考一次"));
+      expect(document.activeElement).toBe(modalBtn("预览整卷与解析"));
       modalBtn("取消").click();
       expect(modal()).toBeNull();
       expect(document.activeElement).toBe(closedChip);
@@ -103,6 +113,18 @@ describe("exam lobby modal focus and abandon identity", () => {
       const openChip = chip("07");
       openChip.click();
       expect(document.activeElement).toBe(modalBtn("接着考"));
+      expect([...modal()!.querySelectorAll("button")].map((btn) => btn.textContent)).toEqual([
+        "取消",
+        "放弃草稿",
+        "看上次解析",
+        "接着考",
+      ]);
+      expect(modalBtn("接着考").classList.contains("pkg-btn")).toBe(true);
+      expect(modal()?.querySelector("p")?.textContent).toContain("最高 95 分");
+      expect(modal()?.querySelector("p")?.textContent).toContain("已答 5 题 · 剩余 10:00");
+      expect(modal()?.querySelector("p")?.textContent).toContain(
+        "要接着考，还是回看上次整卷解析？",
+      );
       modalBtn("放弃草稿").click();
       expect(document.activeElement).toBe(modalBtn("再看看"));
 

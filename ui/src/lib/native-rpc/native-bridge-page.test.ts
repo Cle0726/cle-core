@@ -13,7 +13,7 @@ type Installed = {
 const remove = new Set<() => void>();
 const key = "agent:main:example";
 
-function fixture(state: DocumentReadyState = "complete") {
+function fixture(state: DocumentReadyState = "complete", prefsGet?: () => Promise<unknown>) {
   let ms = 1000;
   const assign = vi.fn();
   const click = vi.fn();
@@ -22,7 +22,7 @@ function fixture(state: DocumentReadyState = "complete") {
       return { sessions: [{ key, label: "示例" }] };
     }
     if (method === "pinkie.prefs.get") {
-      return { notify: { done: true, waiting: true } };
+      return prefsGet?.() ?? { notify: { done: true, waiting: true } };
     }
     return {};
   });
@@ -45,7 +45,13 @@ function fixture(state: DocumentReadyState = "complete") {
     __pinkieNotifyTest: { forceBackground: false },
     __laolaoAskUser: { parseRecord: (s: string) => ({ question: s }) },
   });
-  const controller = createNativeRpc({ win, request });
+  const controller = createNativeRpc({
+    win,
+    request,
+    onPrefsChange: prefsGet
+      ? (prefs) => win.dispatchEvent(new CustomEvent("pinkie:prefs-change", { detail: prefs }))
+      : undefined,
+  });
   remove.add(controller.dispose);
   remove.add(
     installNativeBridgePage({
@@ -85,6 +91,107 @@ afterEach(() => {
 });
 
 describe("native shell bridge", () => {
+  const persisted = { defaultStyle: "concise", notify: { done: false, waiting: false } };
+  it.each(["complete", "interactive", "loading"] as const)(
+    "hydrates listeners once for a %s boot",
+    async (readyState) => {
+      const prefsGet = vi.fn().mockResolvedValue(persisted);
+      const { win } = fixture(readyState, prefsGet);
+      const paint = vi.fn();
+      win.addEventListener("pinkie:prefs-change", paint);
+      win.dispatchEvent(new Event("DOMContentLoaded"));
+      win.dispatchEvent(new Event("load"));
+      win.dispatchEvent(new Event("pinkie:sidebar-gateway-ready"));
+      win.dispatchEvent(new Event("pinkie:sidebar-gateway-ready"));
+      await vi.waitFor(() => expect(paint).toHaveBeenCalledOnce());
+      expect((paint.mock.calls[0]?.[0] as CustomEvent | undefined)?.detail).toEqual(persisted);
+      expect(prefsGet).toHaveBeenCalledOnce();
+    },
+  );
+
+  it("does not publish disconnected defaults and hydrates when the gateway arrives late", async () => {
+    const prefsGet = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValue(persisted);
+    const { win } = fixture("complete", prefsGet);
+    const paint = vi.fn();
+    win.addEventListener("pinkie:prefs-change", paint);
+    await vi.waitFor(() => expect(prefsGet).toHaveBeenCalledOnce());
+    expect(paint).not.toHaveBeenCalled();
+    win.dispatchEvent(new Event("pinkie:sidebar-gateway-ready"));
+    await vi.waitFor(() => expect(paint).toHaveBeenCalledOnce());
+    expect((paint.mock.calls[0]?.[0] as CustomEvent | undefined)?.detail).toEqual(persisted);
+  });
+
+  it.each([
+    {},
+    { defaultStyle: "concise", notify: { done: false } },
+    { defaultStyle: "", notify: { done: false, waiting: false } },
+  ])("does not publish or cache an incomplete hydration response: %j", async (incomplete) => {
+    const prefsGet = vi.fn().mockResolvedValueOnce(incomplete).mockResolvedValue(persisted);
+    const { win, controller } = fixture("complete", prefsGet);
+    const paint = vi.fn();
+    win.addEventListener("pinkie:prefs-change", paint);
+    await vi.waitFor(() => expect(prefsGet).toHaveBeenCalledOnce());
+    expect(paint).not.toHaveBeenCalled();
+    expect(await controller.loadPrefs()).toEqual(persisted);
+    expect(prefsGet).toHaveBeenCalledTimes(2);
+    expect(paint).not.toHaveBeenCalled();
+    win.dispatchEvent(new Event("pinkie:sidebar-gateway-ready"));
+    await vi.waitFor(() => expect(paint).toHaveBeenCalledOnce());
+    expect((paint.mock.calls[0]?.[0] as CustomEvent | undefined)?.detail).toEqual(persisted);
+    expect(await controller.loadPrefs()).toEqual(persisted);
+    expect(prefsGet).toHaveBeenCalledTimes(3);
+  });
+
+  it("ignores a late hydration reply after the page bridge changed ownership", async () => {
+    const response = Promise.withResolvers<unknown>();
+    const prefsGet = vi.fn(() => response.promise);
+    const { win } = fixture("complete", prefsGet);
+    const paint = vi.fn();
+    win.addEventListener("pinkie:prefs-change", paint);
+    await vi.waitFor(() => expect(prefsGet).toHaveBeenCalledOnce());
+    win["__pinkieNativeBridge"] = {
+      openSettings: vi.fn(),
+      shouldNotify: vi.fn(),
+      onChat: vi.fn(),
+    };
+    response.resolve(persisted);
+    await response.promise;
+    await Promise.resolve();
+    expect(paint).not.toHaveBeenCalled();
+  });
+
+  it("drops an old hydration snapshot when a preference save wins", async () => {
+    const response = Promise.withResolvers<unknown>();
+    const prefsGet = vi.fn(() => response.promise);
+    const { win, controller, request } = fixture("complete", prefsGet);
+    const paint = vi.fn<(event: Event) => void>();
+    win.addEventListener("pinkie:prefs-change", paint);
+    await vi.waitFor(() => expect(prefsGet).toHaveBeenCalledOnce());
+    const saved = { ...persisted, defaultStyle: "detailed" };
+    request.mockResolvedValueOnce(saved);
+    await controller.savePrefs({ defaultStyle: "detailed" });
+    response.resolve(persisted);
+    await response.promise;
+    await Promise.resolve();
+    expect(paint.mock.calls.map(([event]) => (event as CustomEvent).detail)).toEqual([saved]);
+    await expect(controller.loadPrefs()).resolves.toEqual(saved);
+  });
+
+  it("does not hydrate over a legacy bridge that wins the defer handoff", async () => {
+    const prefsGet = vi.fn().mockResolvedValue(persisted);
+    const { win } = fixture("interactive", prefsGet);
+    const legacy = { openSettings: vi.fn(), shouldNotify: vi.fn(), onChat: vi.fn() };
+    win["__pinkieNativeBridge"] = legacy;
+    win.dispatchEvent(new Event("load"));
+    win.dispatchEvent(new Event("pinkie:sidebar-gateway-ready"));
+    await Promise.resolve();
+    expect(win["__pinkieNativeBridge"]).toBe(legacy);
+    expect(prefsGet).not.toHaveBeenCalled();
+  });
+
   it("routes shell settings through the link or the exact hash-preserving fallback", () => {
     const { win, assign, query, click } = fixture();
     query.mockReturnValueOnce({ click });

@@ -289,7 +289,7 @@ function createChip(doc: Document, def: ChipDef): Chip {
   labelEl.textContent = def.label;
   const valueEl = doc.createElement("span");
   valueEl.className = "laolao-usage__value";
-  el.append(labelEl, doc.createTextNode(" "), valueEl);
+  el.append(labelEl, doc.createTextNode("\u00a0"), valueEl);
   return { el, labelEl, valueEl, key: def.key, def };
 }
 
@@ -413,9 +413,15 @@ export function createUsageCapsule(deps: UsageCapsuleDeps): UsageCapsuleHandle {
   }
 
   function mount(parent: HTMLElement): void {
-    // Still attached (wherever it was mounted): no-op. Only a capsule that a
-    // Lit header re-render detached gets rebuilt inside the new `parent`.
+    // The preferred header can change while the old one is still connected.
+    // Keep a single capsule and retarget its fit observer to the new header.
     if (wrap?.isConnected) {
+      if (!parent.isConnected || parent.contains(wrap)) {
+        return;
+      }
+      parent.appendChild(wrap);
+      observeHeader(parent);
+      queueFit();
       return;
     }
     wrap?.remove();
@@ -555,7 +561,7 @@ export function createUsageCapsule(deps: UsageCapsuleDeps): UsageCapsuleHandle {
           sourceUpdatedAt: (stats.sourceUpdatedAt as number) ?? null,
           quota: (stats.quota as string) || null,
           quotaNote: (stats.quotaNote as string) || "",
-          requests: (stats.requests as number) ?? null,
+          requests: (stats.requests as number) || null,
           successRate: (stats.successRate as number) ?? null,
           source: runtime
             ? "本机全模型累计 · 展示估算"
