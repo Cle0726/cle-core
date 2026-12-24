@@ -17,31 +17,31 @@ import androidx.compose.ui.platform.LocalContext
 private val day
   get() =
     lightColorScheme(
-      primary = brand(0xFFCF3A7B, 0xFF3F8F92),
+      primary = brand(0xFFC22566, 0xFF0C756F),
       onPrimary = Color.White,
-      background = dayGlass.sky[1],
+      background = dayGlass.base,
       onBackground = dayGlass.ink,
-      surface = dayGlass.sky[1],
+      surface = dayGlass.base,
       onSurface = dayGlass.ink,
       onSurfaceVariant = dayGlass.inkSoft,
-      outline = brand(0xFF9B838D, 0xFF7E9698),
-      outlineVariant = brand(0xFFECDCE3, 0xFFD6E6E6),
+      outline = dayGlass.inkSoft,
+      outlineVariant = dayGlass.hairline,
       error = Color(0xFFB3261E),
     )
 
 private val night
   get() =
     darkColorScheme(
-      primary = brand(0xFFFF93C0, 0xFF5CC6C4),
-      onPrimary = brand(0xFF4A0D2A, 0xFF06302F),
-      background = nightGlass.sky[1],
+      primary = brand(0xFFFF8FBA, 0xFF5FD4C8),
+      onPrimary = nightGlass.base,
+      background = nightGlass.base,
       onBackground = nightGlass.ink,
-      surface = nightGlass.sky[1],
+      surface = nightGlass.base,
       onSurface = nightGlass.ink,
       onSurfaceVariant = nightGlass.inkSoft,
-      outline = brand(0xFF9A8690, 0xFF849A9B),
-      outlineVariant = brand(0xFF43363D, 0xFF33484A),
-      error = Color(0xFFFFB4AB),
+      outline = nightGlass.inkSoft,
+      outlineVariant = nightGlass.hairline,
+      error = Color(0xFFFF8A80),
     )
 
 @Composable
@@ -54,7 +54,7 @@ fun PinkieTheme(content: @Composable () -> Unit) {
   val base = if (dark) darkMobileColors() else lightMobileColors()
   val tokens =
     base.copy(
-      surface = glass.sky[1],
+      surface = glass.base,
       surfaceStrong = glass.cell,
       cardSurface = glass.cell,
       border = scheme.outlineVariant,
