@@ -143,6 +143,14 @@ const pages = [
     open: (page) =>
       page.locator(".chat-controls__model > summary").first().click({ timeout: 5000 }),
   },
+  // 其他模式各有自己的强调色，对话页各看一张。
+  ...["project", "thinking", "learning", "unrestricted"].map((mode) => ({
+    name: `glass-mode-${mode}`,
+    route: "chat",
+    scenario: { ...chat, activeMode: mode },
+    // 学习模式不显示默认的会话列表
+    ready: mode === "learning" ? ".agent-chat__input" : undefined,
+  })),
   { name: "glass-settings", route: "settings/general", scenario: home },
   { name: "glass-appearance", route: "settings/appearance", scenario: home },
   { name: "glass-usage", route: "usage", scenario: home },
@@ -164,6 +172,7 @@ for (const item of pages) {
       route: item.route,
       scenario: item.scenario,
       widths: [1440],
+      ready: item.ready,
       setup: async ({ page }) => {
         await settle(page);
         if (item.open) await attempt(page, () => item.open(page));

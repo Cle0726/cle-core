@@ -656,3 +656,32 @@ html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3):not(#
   :is(.sidebar-nav__item, .sidebar-new-session, .sidebar-recent-session, .sidebar-recent-session__name) {
   color: var(--glass-ink) !important;
 }
+
+/* 设置页的「选中」用墨色边和浅底，不占强调色（每屏最多三处）。 */
+html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3):not(#_g4):not(#_g5)
+  .content
+  :is(
+    .settings-section-nav__item--active,
+    .config-top-tabs__tab.active,
+    .settings-theme-card--active,
+    .settings-roundness__btn.active,
+    .settings-text-scale__btn.active
+  ) {
+  border-color: var(--glass-ink) !important;
+  background: var(--glass-fill) !important;
+  color: var(--glass-ink) !important;
+  box-shadow: none !important;
+}
+html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3):not(#_g4):not(#_g5)
+  .content
+  :is(
+    .settings-section-nav__item--active,
+    .config-top-tabs__tab.active,
+    .settings-theme-card--active,
+    .settings-roundness__btn.active,
+    .settings-text-scale__btn.active
+  )
+  * {
+  color: var(--glass-ink) !important;
+  border-color: var(--glass-ink) !important;
+}
