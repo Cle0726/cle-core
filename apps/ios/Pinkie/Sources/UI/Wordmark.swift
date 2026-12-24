@@ -120,7 +120,7 @@ private func onSheet(_ point: CGPoint) -> CGPoint {
 struct WordmarkTitle: View {
     var body: some View {
         Canvas { context, size in
-            let ink = Skin.pick((0xF4478C, 0xFF5C9E), (0x3F9FA2, 0x5CC6C4))
+            let ink = Glass.both(0xF4478C, 0xFF5C9E)
             // The letters with their round caps fill 600 x 200, from (-18, -20).
             let fit = min(size.width / 600, size.height / 200)
             context.translateBy(x: (size.width - 600 * fit) / 2 + 18 * fit, y: (size.height - 200 * fit) / 2 + 20 * fit)
@@ -143,7 +143,7 @@ struct PointerMark: View {
             context.scaleBy(x: fit, y: fit)
             context.translateBy(x: 4, y: 4)
             context.stroke(arrow, with: .color(.white), style: StrokeStyle(lineWidth: 8, lineJoin: .round))
-            context.fill(arrow, with: .color(Skin.pick((0xE51D72, 0xFF2F86), (0x247F82, 0x2FB8B5))))
+            context.fill(arrow, with: .color(Glass.both(0xE51D72, 0xFF2F86)))
         }
         .accessibilityHidden(true)
     }
@@ -171,8 +171,8 @@ private struct Writing: View, Animatable {
 
     var body: some View {
         Canvas { context, size in
-            let ink = Skin.pick((0xF4478C, 0xFF5C9E), (0x3F9FA2, 0x5CC6C4))
-            let pointer = Skin.pick((0xE51D72, 0xFF2F86), (0x247F82, 0x2FB8B5))
+            let ink = Glass.both(0xF4478C, 0xFF5C9E)
+            let pointer = Glass.both(0xE51D72, 0xFF2F86)
             let fit = min(size.width / 390, size.height / 310)
             context.translateBy(x: (size.width - 390 * fit) / 2, y: (size.height - 310 * fit) / 2)
             context.scaleBy(x: fit, y: fit)
