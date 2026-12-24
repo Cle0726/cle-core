@@ -56,24 +56,27 @@ final class PinkieFlowTests: XCTestCase {
         self.dismissSavePassword(5)
         _ = self.see("电脑在线", 90)
         self.dismissSavePassword(2)
+        // The empty home with the computer on it, not the chat still loading.
+        _ = self.see("整理一下下载文件夹", 90)
         self.app.tap()
         self.shot("1-home")
 
         self.say("submit my work")
-        _ = self.see("等你确认", 60)
+        // The Intel simulator is slow: a card can take over a minute to arrive.
+        _ = self.see("等你确认", 150)
         self.shot("2-card")
         self.app.buttons["查看"].tap()
         _ = self.see("contest@example.com")
         self.shot("3-card-open")
         self.app.buttons.matching(identifier: "发送").allElementsBoundByIndex.last { $0.isHittable }?.tap()
-        _ = self.see("作品已经发出去了", 60)
+        _ = self.see("作品已经发出去了", 150)
         self.shot("4-approved")
 
         self.say("pick for me")
-        _ = self.see("先做哪个？", 60)
+        _ = self.see("先做哪个？", 150)
         self.shot("4a-question")
         self.app.buttons["视频"].tap()
-        _ = self.see("那就先做视频。", 60)
+        _ = self.see("那就先做视频。", 150)
         self.shot("4b-answered")
 
         self.app.buttons["看电脑"].tap()
