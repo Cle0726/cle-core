@@ -249,8 +249,8 @@ html[data-cle-live]:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):
   filter: saturate(0.25) blur(1px);
 }
 
-/* 夜间顶栏的模式名：原来和日间一样的深粉，在深底上只有 2.8:1。 */
-html:where(:not([data-laolao-mode="metre"]))[data-pinkie-night]:not(#_g1):not(#_g2):not(#_g3)
+/* 顶栏的模式名跟着各模式的强调色（原来写死深粉，夜间深底上只有 2.8:1）。 */
+html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3)
   :is(.dashboard-header__breadcrumb-link, .topbar-brand__title)::after {
   color: var(--accent) !important;
 }
