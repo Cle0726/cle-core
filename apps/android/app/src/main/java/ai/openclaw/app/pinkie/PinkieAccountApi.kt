@@ -249,7 +249,7 @@ class PinkieAccountApi(
           }
         }
       }
-    return token ?: throw PinkieException("没有连上电脑，请确认电脑开着，碧琪正在运行。")
+    return token ?: throw PinkieException("没有连上电脑，请确认电脑开着，Pinkie 正在运行。")
   }
 
   private fun PinkieSession.link() = mapOf(PinkieLink.TOKEN_HEADER to linkToken)
