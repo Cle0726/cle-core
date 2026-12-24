@@ -12,6 +12,14 @@ import {
   type ChatModelControlsProps,
 } from "./chat-model-controls.ts";
 
+// The gateway can include per-model reasoning tiers beyond the base catalog type.
+const REASONING_LEVELS = {
+  thinkingLevels: [
+    { id: "low", label: "Low" },
+    { id: "high", label: "High" },
+  ],
+};
+
 const CATALOG: ModelCatalogEntry[] = [
   { id: "gpt-5", name: "GPT-5", provider: "openai", contextWindow: 400_000 },
   { id: "gpt-5-mini", name: "GPT-5 Mini", provider: "openai" },
@@ -332,10 +340,7 @@ describe("Pinkie shell", () => {
       {
         ...CATALOG[0]!,
         reasoning: true,
-        thinkingLevels: [
-          { id: "low", label: "Low" },
-          { id: "high", label: "High" },
-        ],
+        ...REASONING_LEVELS,
       },
     ] as ModelCatalogEntry[];
     const extra = {
@@ -373,6 +378,83 @@ describe("Pinkie shell", () => {
     );
     expect(document.activeElement).toBe(switcher);
     expect(details.open).toBe(false);
+  });
+
+  it("publishes native artwork/tempo hooks for the nine semantic stops without committing slider drafts", () => {
+    document.documentElement.setAttribute("data-laolao-mode", "metre");
+    const onModelSelect = vi.fn();
+    const onThinkingSelect = vi.fn();
+    const reasoningCatalog = [
+      {
+        ...CATALOG[0]!,
+        reasoning: true,
+        ...REASONING_LEVELS,
+      },
+    ] as ModelCatalogEntry[];
+    const extra = {
+      modelCatalog: reasoningCatalog,
+      onRequestUpdate: () => paint(extra),
+      onModelSelect,
+      onThinkingSelect,
+    };
+    paint(extra);
+    const details = container.querySelector("details")!;
+    const switcher = container.querySelector<HTMLButtonElement>("[data-cle-effort-trigger]")!;
+    switcher.click();
+    const range = details.querySelector<HTMLInputElement>("[data-chat-thinking-slider]")!;
+    const names = [
+      ["off", "Prestissimo", "0s"],
+      ["minimal", "Presto", "0.75s"],
+      ["low", "Allegro", "0.91s"],
+      ["medium", "Moderato", "1.11s"],
+      ["high", "Andante", "1.36s"],
+      ["xhigh", "Adagio", "1.82s"],
+      ["adaptive", "Rubato", "1.90s"],
+      ["max", "Lento", "2.31s"],
+      ["ultra", "Grave", "2.60s"],
+    ];
+    for (const [i, [tier, tempo, period]] of names.entries()) {
+      range.value = String(i);
+      range.dispatchEvent(new Event("input", { bubbles: true }));
+      expect(details.dataset.pinkieMaterial).toBe(tier);
+      expect(details.dataset.pinkieOutsideMaterial).toBe(tier);
+      expect(
+        details.querySelector<HTMLElement>(".cle-native-model-picker__frame")!.dataset.tier,
+      ).toBe(tier);
+      expect(switcher.dataset.pinkieMaterial).toBe(tier);
+      expect(switcher.dataset.metreTempoLevel).toBe(tier);
+      expect(switcher.style.getPropertyValue("--metre-tempo-period")).toBe(period);
+      const label = switcher.querySelector<HTMLElement>(".pinkie-external-tier")!;
+      expect(label.dataset.metreTempo).toBe(tempo);
+      expect(
+        details.querySelector<HTMLElement>(".pinkie-reasoning-current")?.dataset.metreTempo,
+      ).toBe(tempo);
+    }
+    expect(onModelSelect).not.toHaveBeenCalled();
+    expect(onThinkingSelect).not.toHaveBeenCalled();
+    closeChatModelPicker(details);
+  });
+
+  it("leaves the native artwork hooks absent when the legacy picker owns the shell", () => {
+    const script = document.createElement("script");
+    script.src = "/laolao-model-picker.js";
+    document.head.append(script);
+    try {
+      paint({
+        modelCatalog: [
+          {
+            ...CATALOG[0]!,
+            reasoning: true,
+            ...REASONING_LEVELS,
+          },
+        ],
+      });
+      expect(container.querySelector("[data-cle-native-model-picker]")).toBeNull();
+      expect(container.querySelector("[data-pinkie-outside-material]")).toBeNull();
+      expect(container.querySelector(".pinkie-external-tier")).toBeNull();
+    } finally {
+      script.remove();
+    }
   });
 
   it("Esc uses its own opener, but a close never pulls focus back from outside", () => {
