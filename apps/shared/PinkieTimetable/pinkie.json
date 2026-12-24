@@ -1,0 +1,30 @@
+[
+ {
+  "id": "zhengfang_jiaowu",
+  "name": "正方教务-通用教务",
+  "initial": "Z",
+  "adapters": [
+   {
+    "name": "正方教务",
+    "script": "PINKIE-zhengfang.js",
+    "url": "",
+    "note": "",
+    "by": "Pinkie"
+   }
+  ]
+ },
+ {
+  "id": "LZZY",
+  "name": "柳州职业技术大学",
+  "initial": "L",
+  "adapters": [
+   {
+    "name": "正方教务",
+    "script": "PINKIE-zhengfang.js",
+    "url": "http://zfjw.lzzy.net/xtgl/index_initMenu.html",
+    "note": "",
+    "by": "Pinkie"
+   }
+  ]
+ }
+]

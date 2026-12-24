@@ -1,5 +1,18 @@
 // What the school scripts call. The names and results follow shiguangBridge, which those scripts are written for.
 (function () {
+  // Zhengfang's pages replace filter, trim and others with versions that behave differently. Take the real ones back.
+  var clean = document.createElement('iframe');
+  document.documentElement.appendChild(clean);
+  ['Array', 'String', 'Number'].forEach(function (type) {
+    var real = clean.contentWindow[type].prototype;
+    var ours = window[type].prototype;
+    Object.getOwnPropertyNames(real).forEach(function (name) {
+      if (name === 'constructor' || typeof real[name] !== 'function' || /\[native code\]/.test(String(ours[name]))) return;
+      ours[name] = real[name];
+    });
+  });
+  clean.remove();
+
   if (window.shiguangBridgePromise && window.shiguangBridgePromise.pinkie) return;
   var waiting = {};
   var count = 0;
@@ -80,6 +93,9 @@
   var now = {
     showToast: function (message) {
       send('toast', { text: text(message) });
+    },
+    tellNotices: function (value) {
+      send('notices', { json: json(value) });
     },
     notifyTaskCompletion: function () {
       send('done');

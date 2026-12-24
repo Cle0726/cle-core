@@ -84,6 +84,9 @@ final class PinkieModel {
         if self.session == before { self.membership = next }
     }
 
+    /// One question to the model that comes with the account, without the computer.
+    func ask(_ system: String, _ user: String) async throws -> String { try await self.signedIn { try await self.api.ask($0, system: system, user: user) } }
+
     func refreshComputers() async throws { self.computers = try await self.signedIn { try await self.api.computers($0) } }
 
     /// Reminders not seen on this phone yet. The first call after signing in only sets the starting point.

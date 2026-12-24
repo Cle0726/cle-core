@@ -75,6 +75,12 @@ class PinkieLink(
       if (_session.value == current) _membership.value = next
     }
 
+  /** One question to the model that comes with the account, without the computer. */
+  suspend fun ask(
+    system: String,
+    user: String,
+  ): String = signedIn { api.ask(it, system, user) }
+
   /** True once this phone holds its own access to the computer; before that it asks the computer for it. */
   fun isPaired(computerId: String): Boolean {
     val stableId = GatewayEndpoint.linkedStableId(computerId)
