@@ -1,21 +1,23 @@
 package ai.openclaw.app
 
+import ai.openclaw.app.pinkie.ui.PinkieApp
+import ai.openclaw.app.pinkie.ui.PinkieTheme
 import ai.openclaw.app.ui.AndroidScreenshotModeScreen
-import ai.openclaw.app.ui.OpenClawTheme
-import ai.openclaw.app.ui.RootScreen
 import android.content.Intent
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -23,9 +25,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.sp
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -74,16 +76,9 @@ class MainActivity : ComponentActivity() {
         activeViewModel = readyViewModel
       }
 
-      val currentViewModel = activeViewModel
-      if (currentViewModel == null) {
-        OpenClawTheme {
-          StartupSurface()
-        }
-      } else {
-        val appearanceThemeMode by currentViewModel.appearanceThemeMode.collectAsState()
-        OpenClawTheme(themeMode = appearanceThemeMode) {
-          RootScreen(viewModel = currentViewModel)
-        }
+      PinkieTheme {
+        val currentViewModel = activeViewModel
+        if (currentViewModel == null) StartupSurface() else PinkieApp(viewModel = currentViewModel)
       }
     }
   }
@@ -192,18 +187,13 @@ class MainActivity : ComponentActivity() {
 private fun StartupSurface() {
   Surface(
     modifier = Modifier.fillMaxSize(),
-    color = Color.Black,
-    contentColor = Color.White,
+    color = MaterialTheme.colorScheme.background,
   ) {
     Box(
       modifier = Modifier.fillMaxSize(),
       contentAlignment = Alignment.Center,
     ) {
-      Text(
-        text = "OPENCLAW",
-        fontSize = 22.sp,
-        fontWeight = FontWeight.Medium,
-      )
+      Image(painterResource(R.drawable.pinkie_avatar), contentDescription = null, modifier = Modifier.size(104.dp).clip(RoundedCornerShape(28.dp)))
     }
   }
 }

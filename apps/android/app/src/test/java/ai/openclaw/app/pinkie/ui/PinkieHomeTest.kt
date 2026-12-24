@@ -1,0 +1,50 @@
+package ai.openclaw.app.pinkie.ui
+
+import ai.openclaw.app.chat.ChatPendingToolCall
+import ai.openclaw.app.chat.ChatSessionEntry
+import ai.openclaw.app.pinkie.PinkieLiveState
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class PinkieHomeTest {
+  private fun session(
+    key: String,
+    at: Long = 0,
+    name: String? = null,
+  ) = ChatSessionEntry(key = key, updatedAtMs = at, displayName = name)
+
+  @Test
+  fun chatListLeavesOutWhatTheComputerRunsForItself() {
+    val rows =
+      visibleSessions(
+        listOf(session("agent:main:main", 1), session("agent:main:dashboard:x", 5), session("agent:main:subagent:y", 9), session("agent:main:cron:z", 9), session("agent:main:heartbeat", 9)),
+        "agent:main:main",
+      )
+    assertEquals(listOf("agent:main:dashboard:x", "agent:main:main"), rows.map { it.key })
+  }
+
+  @Test
+  fun titles() {
+    val sessions = listOf(session("agent:main:a", name = "找比赛"))
+    assertEquals("找比赛", sessionTitle("agent:main:a", "agent:main:main", sessions))
+    assertEquals("碧琪", sessionTitle("agent:main:main", "agent:main:main", sessions))
+    assertEquals("新对话", sessionTitle("agent:main:dashboard:q", "agent:main:main", sessions))
+  }
+
+  @Test
+  fun messagesWrittenByTheComputerAreNotShownAsTheUsersWords() {
+    assertEquals("「QQ」有变化", automaticNote("【盯着】「QQ」有变化。下面是软件里的内容"))
+    assertEquals("「发邮件」用户同意了，只限这一次", automaticNote("[Wed 2026-12-23 13:41 PST] 【确认卡】「发邮件」用户同意了，只限这一次。先看一眼现场"))
+    assertEquals("重启后接着做", automaticNote("【接着做】刚才电脑或碧琪重启了，这件事没有做完。"))
+    assertNull(automaticNote("帮我看看【盯着】是什么意思"))
+  }
+
+  @Test
+  fun labels() {
+    assertEquals("正在操作电脑", toolLabel(listOf(ChatPendingToolCall(toolCallId = "1", name = "computer", startedAtMs = 0))))
+    assertEquals("正在干活", toolLabel(listOf(ChatPendingToolCall(toolCallId = "1", name = "whatever", startedAtMs = 0))))
+    assertEquals("你在操作", liveLabel(PinkieLiveState(control = PinkieLiveState.Control(mine = true), working = PinkieLiveState.Working())))
+    assertEquals("空闲", liveLabel(PinkieLiveState()))
+  }
+}
