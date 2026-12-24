@@ -35,16 +35,20 @@ class PinkieHomeTest {
   @Test
   fun messagesWrittenByTheComputerAreNotShownAsTheUsersWords() {
     assertEquals("「QQ」有变化", automaticNote("【盯着】「QQ」有变化。下面是软件里的内容"))
-    assertEquals("「发邮件」用户同意了，只限这一次", automaticNote("[Wed 2026-12-23 13:41 PST] 【确认卡】「发邮件」用户同意了，只限这一次。先看一眼现场"))
+    assertEquals("「发邮件」你同意了，只限这一次", automaticNote("[Wed 2026-12-23 13:41 PST] 【确认卡】「发邮件」用户同意了，只限这一次。先看一眼现场"))
     assertEquals("重启后接着做", automaticNote("【接着做】刚才电脑或碧琪重启了，这件事没有做完。"))
+    assertEquals("每日早报", automaticNote("【每日早报】请汇总今天要关注的事项。"))
+    assertEquals("每日晚报", automaticNote("【每日晚报】请总结今天完成了什么。"))
     assertNull(automaticNote("帮我看看【盯着】是什么意思"))
   }
 
   @Test
   fun labels() {
     assertEquals("正在操作电脑", toolLabel(listOf(ChatPendingToolCall(toolCallId = "1", name = "computer", startedAtMs = 0))))
+    assertEquals("正在写早晚报", toolLabel(listOf(ChatPendingToolCall(toolCallId = "1", name = "daily_briefing", startedAtMs = 0))))
     assertEquals("正在干活", toolLabel(listOf(ChatPendingToolCall(toolCallId = "1", name = "whatever", startedAtMs = 0))))
     assertEquals("你在操作", liveLabel(PinkieLiveState(control = PinkieLiveState.Control(mine = true), working = PinkieLiveState.Working())))
+    assertEquals("Pinkie 在看网页", liveLabel(PinkieLiveState(working = PinkieLiveState.Working(tool = "app_browser"))))
     assertEquals("空闲", liveLabel(PinkieLiveState()))
   }
 }

@@ -100,6 +100,7 @@ internal fun liveLabel(state: PinkieLiveState): String =
   when {
     state.control?.mine == true -> "你在操作"
     state.control != null -> "${state.control.name} 在操作"
+    state.working?.tool == "app_browser" -> "Pinkie 在看网页"
     state.working != null -> "Pinkie 在操作"
     else -> "空闲"
   }
