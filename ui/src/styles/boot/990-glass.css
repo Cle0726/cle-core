@@ -780,6 +780,53 @@ html:where(:not([data-laolao-mode="metre"]))[data-pinkie-night]:not(#_g1):not(#_
   color: #ff8a80 !important;
 }
 
+/* 日间剩下几处偏亮的：「从 GitHub 安装」卡、代码块和侧栏右边的高光原来都是近白。 */
+html[data-theme-mode="light"]:not([data-pinkie-night]):not(#_g1):not(#_g2):not(#_g3) .pk-skill-install {
+  border-color: var(--glass-edge) !important;
+  background: var(--metre-surface, var(--glass-cell)) !important;
+  color: var(--metre-text, var(--glass-ink)) !important;
+}
+html[data-theme-mode="light"]:not([data-pinkie-night]):not(#_g1):not(#_g2):not(#_g3) .pk-skill-install__url {
+  border-color: var(--glass-edge) !important;
+  background: var(--metre-bg, var(--glass-bg)) !important;
+  color: var(--metre-text, var(--glass-ink)) !important;
+}
+html[data-theme-mode="light"]:not([data-pinkie-night]):not(#_g1):not(#_g2):not(#_g3)
+  :is(.pk-skill-install__preview, .pk-skill-install__confirm, .pk-skill-install__cancel) {
+  border-color: var(--glass-edge) !important;
+  background: var(--metre-hover, var(--glass-fill)) !important;
+  color: var(--metre-text, var(--glass-ink)) !important;
+}
+html:where(:not([data-laolao-mode="metre"]))[data-theme-mode="light"]:not([data-pinkie-night]):not(#_g1):not(#_g2):not(#_g3):not(#_g4)
+  .chat-group
+  :is(pre, .cm-code-block, :not(pre) > code) {
+  border-color: var(--glass-line) !important;
+  background-color: var(--glass-bg) !important;
+}
+html:where(:not([data-laolao-mode="metre"]))[data-theme-mode="light"]:not([data-pinkie-night]):not(#_g1):not(#_g2):not(#_g3)
+  .sidebar::after {
+  background: linear-gradient(
+    180deg,
+    transparent,
+    rgba(255, 255, 255, 0.35) 18%,
+    rgba(255, 255, 255, 0.28) 82%,
+    transparent
+  ) !important;
+}
+/* Metre 启动闪屏日间原来是近纯白整屏。 */
+html[data-laolao-splash-metre]:not([data-theme="dark"]):not([data-theme-mode="dark"]):not([data-pinkie-night]):not(#_g1):not(#_g2)
+  #laolao-splash {
+  --sp-bg: #e9e8e4 !important;
+  --sp-plate: #e9e8e4 !important;
+}
+
+/* 额度进度条的底轨默认是墨色 8%，夜里看不见：夜间照当前文字色铺一层（账号菜单和官方服务卡）。 */
+html:is([data-pinkie-night], [data-theme-mode="dark"]):not(#_g1):not(#_g2):not(#_g3)
+  :is(.pinkie-account__card, #pinkie-official-service)
+  .pinkie-membership__bar {
+  background: color-mix(in srgb, currentColor 18%, transparent) !important;
+}
+
 /* Metre 日间：保留它自己的暖灰，整体降到同样的亮度上限（原来底是 #F7F6F3、面是纯白）。 */
 html[data-laolao-mode="metre"][data-theme-mode="light"]:not([data-pinkie-night]):not(#_g1):not(#_g2):not(#_g3):not(#_g4):not(#_g5) {
   --metre-bg: #e9e8e4 !important;
