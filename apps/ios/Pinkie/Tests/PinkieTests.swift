@@ -346,3 +346,22 @@ struct E2ECryptoTests {
         #expect(throws: PinkieE2EError.badFrame) { _ = try session2.open(badFlag) }
     }
 }
+
+struct LiveReplyTests {
+    private func message(_ role: String, _ text: String) -> OpenClawChatMessage {
+        OpenClawChatMessage(role: role, content: [OpenClawChatMessageContent(type: "text", text: text, thinking: nil, thinkingSignature: nil, mimeType: nil, fileName: nil, content: nil, id: nil, name: nil, arguments: nil)], timestamp: 1)
+    }
+
+    @Test func aReplyAlreadyInTheConversationIsNotShownTwice() {
+        let said = [self.message("user", "submit my work"), self.message("assistant", "已经发到你手机上了，等你点头。")]
+        #expect(liveReply("已经发到你手机上了，等你点头。", after: said) == nil)
+        #expect(liveReply("已经发到", after: said) == nil)
+        #expect(liveReply("作品已经发出去了。", after: said) == "作品已经发出去了。")
+    }
+
+    @Test func theSameWordsAsAnEarlierTurnStillShow() {
+        let said = [self.message("assistant", "知道了。"), self.message("user", "again")]
+        #expect(liveReply("知道了。", after: said) == "知道了。")
+        #expect(liveReply("", after: said) == nil)
+    }
+}

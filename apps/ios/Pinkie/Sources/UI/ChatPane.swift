@@ -58,7 +58,7 @@ struct ChatPane<Desk: View>: View {
         ScrollView {
             LazyVStack(spacing: 10) {
                 ForEach(self.rows) { MessageRow(message: $0) }
-                if let text = self.chat.streamingAssistantText, !text.isEmpty { Said(text: text, done: false) }
+                if let text = liveReply(self.chat.streamingAssistantText, after: self.rows) { Said(text: text, done: false) }
                 if self.chat.pendingRunCount > 0, self.chat.streamingAssistantText?.isEmpty != false {
                     HStack(spacing: 8) {
                         ProgressView().controlSize(.small)
@@ -113,6 +113,14 @@ private func words(_ message: OpenClawChatMessage) -> String {
 
 private func pictures(_ message: OpenClawChatMessage) -> [Data] {
     message.content.filter { $0.type == "image" }.compactMap { ($0.content?.value as? String).flatMap { Data(base64Encoded: $0) } }
+}
+
+/// The reply still being written, or nil. The computer can save it to the conversation before the run ends,
+/// and it must not show twice.
+func liveReply(_ streaming: String?, after messages: [OpenClawChatMessage]) -> String? {
+    guard let streaming, !streaming.isEmpty else { return nil }
+    if let last = messages.last, last.role.lowercased() == "assistant", words(last).hasPrefix(PinkieChatText.clean(streaming)) { return nil }
+    return streaming
 }
 
 /// Messages the computer itself wrote into the chat, e.g. "a watched window changed".

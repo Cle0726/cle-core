@@ -127,6 +127,7 @@ private struct ScreenPane: View {
         .overlay { if self.live.frame == nil, self.live.state.available { ProgressView().controlSize(.large).tint(.white) } }
         .accessibilityElement()
         .accessibilityLabel("电脑画面")
+        .accessibilityValue(self.live.frame == nil ? "还没有画面" : "有画面")
     }
 
     private func taps(_ mapper: ScreenMapper) -> some Gesture {
