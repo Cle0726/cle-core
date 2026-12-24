@@ -687,8 +687,9 @@ html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3):not(#
   border-color: var(--glass-ink) !important;
 }
 
-/* 账号菜单（也是「更多工具」）：和别处一样墨色字、玻璃底。 */
-html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3) .laolao-footer-overflow {
+/* 账号菜单和「⋯」菜单：和别处一样墨色字、玻璃底。Metre 用自己的。 */
+html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3)
+  :is(.pinkie-account-menu, .laolao-footer-overflow) {
   border-color: var(--glass-edge) !important;
   background: var(--glass-strong) !important;
   box-shadow: var(--glass-shadow) !important;
@@ -700,8 +701,7 @@ html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3)
   color: var(--glass-ink) !important;
 }
 html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3)
-  .laolao-footer-overflow
-  .laolao-footer-overflow__item:is(:hover, :focus-visible) {
+  :is(.pinkie-account-menu__item, .laolao-footer-overflow__item):is(:hover, :focus-visible) {
   background: var(--glass-fill) !important;
 }
 
