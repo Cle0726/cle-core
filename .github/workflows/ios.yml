@@ -2,7 +2,7 @@ name: iOS
 
 on:
   pull_request:
-    paths: ["apps/ios/Pinkie/**", "apps/ios/Sources/Chat/IOSGatewayChatTransport.swift", "apps/shared/OpenClawKit/**", ".github/workflows/ios.yml"]
+    paths: ["apps/ios/Pinkie/**", "apps/ios/Sources/Chat/IOSGatewayChatTransport.swift", "apps/shared/OpenClawKit/**", "apps/shared/PinkieTimetable/**", ".github/workflows/ios.yml"]
   workflow_dispatch:
 
 permissions:
