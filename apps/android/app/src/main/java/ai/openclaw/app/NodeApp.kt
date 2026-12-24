@@ -47,7 +47,8 @@ class NodeApp : Application() {
   /** Stopping the app by hand takes its alarms and jobs away; opening it brings them back. */
   fun resumeTimetable() {
     if (schools.last != null) SchoolWatchJob.keep(this)
-    if (timetable.state.value.courses.isNotEmpty()) classReminders.schedule()
+    val classes = timetable.state.value.courses
+    if (classes.isNotEmpty()) classReminders.schedule()
   }
 
   val classReminders: ClassReminders by lazy { ClassReminders(this) { timetable.state.value } }
