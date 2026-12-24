@@ -581,6 +581,7 @@ html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3)
   --pinkie-settings-muted: var(--glass-ink-soft);
   --pinkie-settings-card: var(--glass-cell);
   --pinkie-settings-control: var(--glass-fill);
+  --pinkie-settings-soft: var(--glass-fill);
   --pinkie-settings-border: var(--glass-edge);
   --pinkie-settings-hover: var(--glass-fill);
   --pinkie-settings-hover-border: color-mix(in srgb, var(--glass-ink) 32%, transparent);
@@ -740,4 +741,30 @@ html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3)
   color: var(--glass-ink) !important;
   text-decoration: underline;
   text-underline-offset: 3px;
+}
+
+/* 官方服务卡里的结果字：成功绿、失败红（旧夜间皮肤把它们也染成了粉）。 */
+html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3):not(#_g4)
+  :is(#laolao-user-settings, #pinkie-native-user-settings)
+  #pinkie-official-service
+  .pinkie-model-setup__status[data-tone="success"] {
+  color: #2a7350 !important;
+}
+html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3):not(#_g4)
+  :is(#laolao-user-settings, #pinkie-native-user-settings)
+  #pinkie-official-service
+  .pinkie-model-setup__status[data-tone="error"] {
+  color: #b3261e !important;
+}
+html:where(:not([data-laolao-mode="metre"]))[data-pinkie-night]:not(#_g1):not(#_g2):not(#_g3):not(#_g4)
+  :is(#laolao-user-settings, #pinkie-native-user-settings)
+  #pinkie-official-service
+  .pinkie-model-setup__status[data-tone="success"] {
+  color: #6fcb98 !important;
+}
+html:where(:not([data-laolao-mode="metre"]))[data-pinkie-night]:not(#_g1):not(#_g2):not(#_g3):not(#_g4)
+  :is(#laolao-user-settings, #pinkie-native-user-settings)
+  #pinkie-official-service
+  .pinkie-model-setup__status[data-tone="error"] {
+  color: #ff8a80 !important;
 }
