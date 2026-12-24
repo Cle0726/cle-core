@@ -305,13 +305,17 @@ private fun MenuSheet(
   val action = rememberAction()
   val points by produceState<Long?>(null) { quietly { value = app.pinkie.points() } }
   val trust by app.pinkieCards.fullTrust.collectAsState()
+  val briefing by app.pinkieCards.briefing.collectAsState()
   LaunchedEffect(Unit) { quietly { app.pinkieCards.refreshTrust() } }
+  LaunchedEffect(Unit) { quietly { app.pinkieCards.refreshBriefing() } }
   GlassSheet(behind = behind, onClose = onClose, title = session?.username.orEmpty()) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
       // Both lines keep their place before the computer answers, so nothing moves under a finger.
       Text(points?.let { "剩余 $it 积分" } ?: " ", color = LocalGlass.current.inkSoft, modifier = Modifier.padding(start = 4.dp))
       GlassGroup {
         SwitchRow("完全授权", on = trust, enabled = !action.busy) { wanted -> action.run { app.pinkieCards.setFullTrust(wanted) } }
+        GroupLine()
+        SwitchRow("每日早晚报", on = briefing, enabled = !action.busy) { wanted -> action.run { app.pinkieCards.setBriefing(wanted) } }
         GroupLine()
         MenuRow("我的电脑", onClick = onComputers)
         GroupLine()
