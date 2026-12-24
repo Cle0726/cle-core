@@ -289,7 +289,7 @@ private struct QuestionSheet: View {
                         ForEach(items.indices, id: \.self) { index in
                             Button { self.importing.pick(index, for: self.question) } label: {
                                 Text(items[index]).fontWeight(index == selected ? .semibold : .regular).frame(maxWidth: .infinity, alignment: .leading).padding(16)
-                                    .background(index == selected ? Glass.mine : Glass.cell, in: .rect(cornerRadius: Glass.Radius.cell, style: .continuous))
+                                    .background(index == selected ? Glass.picked : Glass.cell, in: .rect(cornerRadius: Glass.Radius.cell, style: .continuous))
                             }
                             .buttonStyle(.plain)
                         }
