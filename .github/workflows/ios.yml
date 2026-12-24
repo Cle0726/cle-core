@@ -33,12 +33,14 @@ jobs:
       - name: Build and unit tests on a simulator
         run: |
           set -o pipefail
-          phone=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print([p['udid'] for k in sorted(d, key=lambda k: [int(n) for n in k.split('iOS-')[-1].split('-')] if 'iOS' in k else [0]) for p in d[k] if 'iOS' in k and p['name'].startswith('iPhone')][-1])")
+          # A phone of its own, thrown away afterwards: nothing left over from another run, nothing left on the machine.
+          kind=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print([p['deviceTypeIdentifier']+' '+k for k in sorted(d, key=lambda k: [int(n) for n in k.split('iOS-')[-1].split('-')] if 'iOS' in k else [0]) for p in d[k] if 'iOS' in k and p['name'].startswith('iPhone')][-1])")
+          phone=$(xcrun simctl create "pinkie-ci-$GITHUB_RUN_ID" $kind)
+          echo "PHONE=$phone" >> "$GITHUB_ENV"
           xcodebuild test -project Pinkie.xcodeproj -scheme Pinkie -destination "id=$phone" -only-testing:PinkieTests \
             -derivedDataPath build -skipPackagePluginValidation > build.log 2>&1 \
             || { grep -E "error:|✘|failed" build.log | sort -u | head -80; exit 1; }
           grep -E "Test run|✔ Suite" build.log | tail -8
-          echo "PHONE=$phone" >> "$GITHUB_ENV"
       - name: Timetable from a stand-in school, to the reminder
         run: |
           python3 ../../shared/PinkieTimetable/fake_school.py > school.log 2>&1 & school=$!
@@ -53,6 +55,8 @@ jobs:
           done
           mkdir -p shots && xcrun xcresulttool export attachments --path timetable.xcresult --output-path shots || true
           test -n "$passed"
+      - if: always()
+        run: if [ -n "$PHONE" ]; then xcrun simctl delete "$PHONE"; fi
       - if: always()
         uses: actions/upload-artifact@v7
         with:
