@@ -314,19 +314,19 @@ private fun PinkieText(
   streaming: Boolean,
 ) {
   Box {
-      Box(
-        modifier =
-          Modifier
-            .widthIn(max = 344.dp)
-            .background(LocalGlass.current.cell, RoundedCornerShape(22.dp))
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-      ) {
-        if (streaming) {
-          ChatMarkdown(text = text, textColor = LocalGlass.current.ink, isStreaming = true)
-        } else {
-          SelectionContainer { ChatMarkdown(text = text, textColor = LocalGlass.current.ink) }
-        }
+    Box(
+      modifier =
+        Modifier
+          .widthIn(max = 344.dp)
+          .background(LocalGlass.current.cell, RoundedCornerShape(22.dp))
+          .padding(horizontal = 16.dp, vertical = 12.dp),
+    ) {
+      if (streaming) {
+        ChatMarkdown(text = text, textColor = LocalGlass.current.ink, isStreaming = true)
+      } else {
+        SelectionContainer { ChatMarkdown(text = text, textColor = LocalGlass.current.ink) }
       }
+    }
     if (streaming) Mascot(Mood.Pointer, 22.dp, Modifier.align(Alignment.BottomEnd).offset(x = 12.dp, y = 10.dp))
   }
 }
