@@ -4,7 +4,12 @@ import Foundation
 struct PinkieProblem: LocalizedError, Equatable {
     var text: String
     var signedOut = false
+    /// The service's own name for a refusal, such as EMAIL_TAKEN.
+    var code: String?
     var errorDescription: String? { self.text }
+
+    /// The words are what the user meets; the service's name for them does not make two problems differ.
+    static func == (a: PinkieProblem, b: PinkieProblem) -> Bool { a.text == b.text && a.signedOut == b.signedOut }
 
     static let incomplete = PinkieProblem(text: "官方服务返回的内容不完整，请稍后再试。")
     static let unavailable = PinkieProblem(text: "官方服务暂时不可用，请稍后再试。")
@@ -235,11 +240,36 @@ struct PinkieAccountAPI: Sendable {
         }
     }
 
+    private struct Waiting: Decodable { var wait: Int? }
+
+    /// Whether accounts can be made right now; no answer counts as closed.
+    func signupOpen() async -> Bool {
+        struct Door: Decodable { var open: Bool? }
+        return (try? await self.read(Door.self, "/pinkie/v1/signup", headers: [:]))?.open == true
+    }
+
+    /// Mails a sign-up code; returns the seconds to wait before another can be asked for.
+    func signupCode(email: String, invite: String) async throws -> Int {
+        let body = ["email": email.trimmingCharacters(in: .whitespaces), "invite": invite.trimmingCharacters(in: .whitespaces)]
+        return try await self.read(Waiting.self, "/pinkie/v1/signup/code", headers: [:], body: body).wait ?? 60
+    }
+
+    func signup(email: String, code: String, password: String, name: String, invite: String) async throws {
+        struct Made: Decodable { var ok: Bool? }
+        let body = ["email": email, "code": code, "password": password, "name": name.trimmingCharacters(in: .whitespaces), "invite": invite.trimmingCharacters(in: .whitespaces)]
+        _ = try await self.read(Made.self, "/pinkie/v1/signup", headers: [:], body: body)
+    }
+
+    /// Mails a link that changes the password in the browser; answers the same whether the address is known or not.
+    func passwordCode(email: String) async throws {
+        _ = try await self.read(Waiting.self, "/pinkie/v1/password/code", headers: [:], body: ["email": email.trimmingCharacters(in: .whitespaces)])
+    }
+
     private func read<T: Decodable>(_: T.Type, _ path: String, query: [URLQueryItem] = [], headers: [String: String], body: [String: String]? = nil, timeout: TimeInterval = 20) async throws -> T {
         let (status, data) = try await self.call(path, query: query, headers: headers, body: body, timeout: timeout)
         guard (200..<300).contains(status) else {
-            let text = (try? JSONDecoder().decode(ServiceFailure.self, from: data))?.error?.message
-            throw PinkieProblem(text: text ?? PinkieProblem.unavailable.text, signedOut: status == 401)
+            let error = (try? JSONDecoder().decode(ServiceFailure.self, from: data))?.error
+            throw PinkieProblem(text: error?.message ?? PinkieProblem.unavailable.text, signedOut: status == 401, code: error?.code)
         }
         guard let value = try? JSONDecoder().decode(T.self, from: data) else { throw PinkieProblem.incomplete }
         return value
@@ -268,7 +298,10 @@ struct PinkieAccountAPI: Sendable {
 }
 
 private struct ServiceFailure: Decodable {
-    struct Detail: Decodable { var message: String? }
+    struct Detail: Decodable {
+        var message: String?
+        var code: String?
+    }
     var error: Detail?
 }
 

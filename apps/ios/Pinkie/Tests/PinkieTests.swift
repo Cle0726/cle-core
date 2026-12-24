@@ -93,6 +93,23 @@ struct AccountTests {
         await #expect(throws: PinkieProblem(text: "兑换码不对，请检查后再试。")) { try await api.redeem(self.session, code: "no") }
     }
 
+    @Test func signingUpAsksForACodeThenMakesTheAccount() async throws {
+        let api = FakeWeb.api([
+            "GET /pinkie/v1/signup": (200, #"{"open":true}"#),
+            "POST /pinkie/v1/signup/code": (200, #"{"ok":true,"wait":60}"#),
+            "POST /pinkie/v1/signup": (409, #"{"error":{"code":"EMAIL_TAKEN","message":"这个邮箱已经注册过了。"}}"#),
+        ])
+        #expect(await api.signupOpen())
+        #expect(try await api.signupCode(email: " a@b.cn ", invite: "AB-12") == 60)
+        do {
+            try await api.signup(email: "a@b.cn", code: "a1B2c3", password: "password1", name: "", invite: "AB-12")
+            Issue.record("expected EMAIL_TAKEN")
+        } catch let problem as PinkieProblem {
+            #expect(problem.code == "EMAIL_TAKEN")
+        }
+        #expect(await FakeWeb.api([:]).signupOpen() == false)
+    }
+
     @Test func socketAddresses() {
         let api = FakeWeb.api([:])
         #expect(api.socketURL.absoluteString == "wss://pinkie.test/")
