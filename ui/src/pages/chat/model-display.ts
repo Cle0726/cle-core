@@ -182,6 +182,12 @@ export function cleanPresentationName(name: string | null | undefined): string {
     );
 }
 
+const SPARK_MODEL = /^spark(?:[-_.:]|$)|^generalv\d|^4\.0ultra$/;
+/** An unfamiliar id is still a real model when it carries a version or size (`typhoon-v2.5`, `phi-4`). */
+const VERSIONED_MODEL =
+  /^[a-z][a-z0-9.]*(?:[-_][a-z0-9.]+)*?[-_][a-z]{0,2}\d+(?:\.\d+)*[a-z]?(?=[-_.:]|$)/;
+const BACKUP_ROUTE = /[-_](?:secondary|internal|fallback)$/;
+
 /** AI-family group used to order the picker list. */
 export function modelGroup(model: ModelDisplayEntry | null | undefined): string {
   const fullId = String(model?.id || "").toLowerCase();
@@ -228,6 +234,9 @@ export function modelGroup(model: ModelDisplayEntry | null | undefined): string 
   if (/^(?:hunyuan|hy\d+[a-z]*)(?:[-_.:]|$)/.test(id)) {
     return "混元";
   }
+  if (SPARK_MODEL.test(id)) {
+    return "讯飞星火";
+  }
   if (/^doubao(?:[-_.:]|$)/.test(id)) {
     return "豆包";
   }
@@ -250,8 +259,9 @@ export function modelGroup(model: ModelDisplayEntry | null | undefined): string 
 }
 
 /**
- * Recognize the brand from the id alone. Unknown auto-discovered models
- * (`auto`, `copilot-search-a`, `memory4-dream`, ...) return `""`.
+ * Recognize the brand from the id alone. Unfamiliar ids with a version return
+ * `"crossmodel"`; ids that name no model (`auto`, `copilot-search-a`,
+ * `memory4-dream`, ...) return `""`.
  */
 export function idBrand(id: string | null | undefined): string {
   const model = String(id || "")
@@ -318,6 +328,10 @@ export function idBrand(id: string | null | undefined): string {
   if (/^tab(?:[-_.:]|$)/.test(model)) {
     return "antigravity";
   }
+  // Real models without an icon of their own.
+  if (SPARK_MODEL.test(model) || (VERSIONED_MODEL.test(model) && !BACKUP_ROUTE.test(model))) {
+    return "crossmodel";
+  }
   return "";
 }
 
@@ -327,8 +341,9 @@ export function modelBrand(
   id: string | null | undefined,
 ): string {
   const source = String(provider || "").toLowerCase();
+  const own = idBrand(id);
   return (
-    idBrand(id) ||
+    (own !== "crossmodel" && own) ||
     (String(id || "")
       .toLowerCase()
       .startsWith("workbuddy/")
