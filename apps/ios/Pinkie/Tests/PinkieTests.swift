@@ -80,9 +80,38 @@ struct AccountTests {
         await #expect(throws: PinkieProblem.self) { try await FakeWeb.api([:]).ask(self.session, system: "s", user: "u") }
     }
 
-    @Test func pointsAndAddresses() async throws {
-        let api = FakeWeb.api(["GET /api/usage/token/": (200, #"{"data":{"user_quota":{"total_available":5000000}}}"#)])
-        #expect(try await api.points(self.session) == 1000)
+    @Test func membershipIsReadAndACodeOpensATier() async throws {
+        let free = #"{"plan":"free","name":"免费","used_percent":37,"resets_at":1804000000000,"expires_at":null,"for_sale":false,"plans":[{"id":"free","name":"免费","times":1,"models":["Hy4 Flash"]}]}"#
+        let api = FakeWeb.api([
+            "GET /pinkie/v1/membership": (200, free),
+            "POST /pinkie/v1/membership/redeem": (404, #"{"error":{"code":"BAD_CODE","message":"兑换码不对，请检查后再试。"}}"#),
+        ])
+        let member = try await api.membership(self.session)
+        #expect(member.name == "免费" && member.usedPercent == 37 && member.expiresAt == nil)
+        #expect(member.plans.first?.models == ["Hy4 Flash"])
+        #expect(FakeWeb.calls[0].headers["X-Pinkie-Link"] == "link")
+        await #expect(throws: PinkieProblem(text: "兑换码不对，请检查后再试。")) { try await api.redeem(self.session, code: "no") }
+    }
+
+    @Test func signingUpAsksForACodeThenMakesTheAccount() async throws {
+        let api = FakeWeb.api([
+            "GET /pinkie/v1/signup": (200, #"{"open":true}"#),
+            "POST /pinkie/v1/signup/code": (200, #"{"ok":true,"wait":60}"#),
+            "POST /pinkie/v1/signup": (409, #"{"error":{"code":"EMAIL_TAKEN","message":"这个邮箱已经注册过了。"}}"#),
+        ])
+        #expect(await api.signupOpen())
+        #expect(try await api.signupCode(email: " a@b.cn ", invite: "AB-12") == 60)
+        do {
+            try await api.signup(email: "a@b.cn", code: "a1B2c3", password: "password1", name: "", invite: "AB-12")
+            Issue.record("expected EMAIL_TAKEN")
+        } catch let problem as PinkieProblem {
+            #expect(problem.code == "EMAIL_TAKEN")
+        }
+        #expect(await FakeWeb.api([:]).signupOpen() == false)
+    }
+
+    @Test func socketAddresses() {
+        let api = FakeWeb.api([:])
         #expect(api.socketURL.absoluteString == "wss://pinkie.test/")
         #expect(PinkieAccountAPI(base: URL(string: "http://127.0.0.1:81")!).socketURL.absoluteString == "ws://127.0.0.1:81/")
     }
@@ -230,12 +259,13 @@ struct ChatTests {
         #expect(automaticNote("【接着做】刚才电脑重启了\n原来的要求") == "重启后接着做")
         #expect(automaticNote("[Tue 2026-12-23 14:00 GMT+8] 【盯着】工作群有新内容。下面是原文") == "工作群有新内容")
         #expect(automaticNote("帮我盯着群") == nil)
+        #expect(automaticNote("【回答碧琪的提问】先做哪个？\n我的选择：视频\n补充：快点") == "你选了：视频，补充：快点")
         #expect(automaticNote("【确认卡】「发邮件」用户同意了，只限这一次。先看一眼") == "「发邮件」你同意了，只限这一次")
         #expect(automaticNote("【每日早报】请汇总今天要关注的事项。") == "每日早报")
         #expect(automaticNote("【每日晚报】请总结今天完成了什么。") == "每日晚报")
         #expect(toolLabel("computer") == "正在操作电脑")
         #expect(toolLabel("daily_briefing") == "正在写早晚报")
-        #expect(PinkieLiveState(working: .init(tool: "app_browser")).label == "碧琪在看网页")
+        #expect(PinkieLiveState(working: .init(tool: "app_browser")).label == "Pinkie 在看网页")
     }
 }
 
@@ -314,5 +344,24 @@ struct E2ECryptoTests {
         var badFlag = self.nodeC2pFrame0
         badFlag[2] = 0
         #expect(throws: PinkieE2EError.badFrame) { _ = try session2.open(badFlag) }
+    }
+}
+
+struct LiveReplyTests {
+    private func message(_ role: String, _ text: String) -> OpenClawChatMessage {
+        OpenClawChatMessage(role: role, content: [OpenClawChatMessageContent(type: "text", text: text, thinking: nil, thinkingSignature: nil, mimeType: nil, fileName: nil, content: nil, id: nil, name: nil, arguments: nil)], timestamp: 1)
+    }
+
+    @Test func aReplyAlreadyInTheConversationIsNotShownTwice() {
+        let said = [self.message("user", "submit my work"), self.message("assistant", "已经发到你手机上了，等你点头。")]
+        #expect(liveReply("已经发到你手机上了，等你点头。", after: said) == nil)
+        #expect(liveReply("已经发到", after: said) == nil)
+        #expect(liveReply("作品已经发出去了。", after: said) == "作品已经发出去了。")
+    }
+
+    @Test func theSameWordsAsAnEarlierTurnStillShow() {
+        let said = [self.message("assistant", "知道了。"), self.message("user", "again")]
+        #expect(liveReply("知道了。", after: said) == "知道了。")
+        #expect(liveReply("", after: said) == nil)
     }
 }
