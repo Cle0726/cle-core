@@ -29,7 +29,10 @@ final class SchoolSite: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
     @ObservationIgnored private var trusted: Set<String> = []
 
     override init() {
-        self.view = WKWebView(frame: .zero, configuration: WKWebViewConfiguration())
+        let setup = WKWebViewConfiguration()
+        // By default iOS halts the scripts of a page that is in no window, and a look by itself would never end.
+        setup.preferences.inactiveSchedulingPolicy = .none
+        self.view = WKWebView(frame: .zero, configuration: setup)
         super.init()
         self.view.navigationDelegate = self
         self.view.uiDelegate = self
@@ -43,7 +46,19 @@ final class SchoolSite: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         if let script = try? SchoolScripts.signIn() { pages.addUserScript(WKUserScript(source: script, injectionTime: .atDocumentStart, forMainFrameOnly: true)) }
     }
 
+    /// For a look by itself: behind everything in the app's window, where the page runs at full speed.
+    func hide() {
+        self.quiet = true
+        // Pages lay themselves out only for a window with a size.
+        self.view.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
+        self.view.isUserInteractionEnabled = false
+        self.view.accessibilityElementsHidden = true
+        let window = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.windows.first }.first
+        window?.insertSubview(self.view, at: 0)
+    }
+
     func close() {
+        if self.quiet { self.view.removeFromSuperview() }
         self.notice?.answer(false)
         self.notice = nil
         self.view.stopLoading()

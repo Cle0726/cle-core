@@ -103,8 +103,9 @@ class School(http.server.BaseHTTPRequestHandler):
             return self.page(json.dumps({'items': [{'xxnr': text, 'cjsj': '2027-03-01 07:00:00'} for text in texts]}), kind='application/json')
         self.page('[]', kind='application/json')
 
-    def log_message(self, *args):
-        pass
+    def log_message(self, form, *args):
+        # What was asked for, never what was typed.
+        print(self.log_date_time_string(), self.command, self.path.split('?')[0], flush=True)
 
 
 def start():
