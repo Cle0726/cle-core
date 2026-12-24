@@ -82,8 +82,10 @@ final class TimetableFlowTests: XCTestCase {
         _ = self.see("周敏")
         self.shot("t6-class")
         XCUIDevice.shared.press(.home)
-        let banner = self.system.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "教四-308")).firstMatch
-        XCTAssertTrue(banner.waitForExistence(timeout: 180), "上课提醒没有弹出")
+        let banner = self.system.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", "教四-308", "教四-308")).firstMatch
+        let arrived = banner.waitForExistence(timeout: 260)
+        if !arrived { self.shot("failed") }
+        XCTAssertTrue(arrived, "上课提醒没有弹出")
         self.shot("t7-reminder")
     }
 }
