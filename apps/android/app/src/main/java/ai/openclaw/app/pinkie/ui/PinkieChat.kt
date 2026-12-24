@@ -49,6 +49,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imeNestedScroll
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -232,6 +233,7 @@ private fun Messages(
         desk(PaddingValues(top = top, bottom = bottom))
       }
     }
+    DoneMascot(working = running > 0, modifier = Modifier.align(Alignment.BottomStart).padding(start = 18.dp, bottom = bottom + 8.dp))
     // A short conversation has nowhere to jump to.
     if (reader.showJumpToLatest && reader.listState.canScrollBackward) {
       Surface(onClick = reader.jumpToLatest, shape = CircleShape, color = LocalGlass.current.sky[1], shadowElevation = 4.dp, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = bottom + 10.dp).size(40.dp)) {
@@ -349,21 +351,24 @@ private fun PinkieText(
 ) {
   val colors = LocalGlass.current
   val shape = RoundedCornerShape(22.dp)
-  Box(
-    modifier =
-      Modifier
-        .widthIn(max = 344.dp)
-        .clip(shape)
-        .background(colors.bubble, shape)
-        .background(Brush.verticalGradient(listOf(colors.sheenTop.copy(alpha = colors.sheenTop.alpha * 0.65f), Color.Transparent)), shape)
-        .border(1.dp, glassRim(colors), shape)
-        .padding(horizontal = 16.dp, vertical = 12.dp),
-  ) {
-    if (streaming) {
-      ChatMarkdown(text = text, textColor = colors.ink, isStreaming = true)
-    } else {
-      SelectionContainer { ChatMarkdown(text = text, textColor = colors.ink) }
+  Box {
+    Box(
+      modifier =
+        Modifier
+          .widthIn(max = 344.dp)
+          .clip(shape)
+          .background(colors.bubble, shape)
+          .background(Brush.verticalGradient(listOf(colors.sheenTop.copy(alpha = colors.sheenTop.alpha * 0.65f), Color.Transparent)), shape)
+          .border(1.dp, glassRim(colors), shape)
+          .padding(horizontal = 16.dp, vertical = 12.dp),
+    ) {
+      if (streaming) {
+        ChatMarkdown(text = text, textColor = colors.ink, isStreaming = true)
+      } else {
+        SelectionContainer { ChatMarkdown(text = text, textColor = colors.ink) }
+      }
     }
+    if (streaming) Mascot(Mood.Pointer, 22.dp, Modifier.align(Alignment.BottomEnd).offset(x = 12.dp, y = 10.dp))
   }
 }
 
@@ -377,7 +382,7 @@ private fun Picture(base64: String) {
 @Composable
 private fun Working(label: String) {
   Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-    CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+    Mascot(if (label == "正在操作电脑") Mood.Pointer else Mood.Think, 28.dp)
     Text(label, style = MaterialTheme.typography.bodyMedium, color = LocalGlass.current.inkSoft)
   }
 }

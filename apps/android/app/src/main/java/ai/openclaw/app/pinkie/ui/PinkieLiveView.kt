@@ -192,6 +192,8 @@ internal fun LiveMiniWindow(
     } else {
       Box(Modifier.fillMaxWidth().aspectRatio(shape))
     }
+    // The close button owns the top right corner.
+    if (state.working != null) Mascot(Mood.Pointer, 30.dp, Modifier.align(Alignment.TopStart).padding(6.dp))
     Text(
       liveLabel(state),
       color = Color.White,
