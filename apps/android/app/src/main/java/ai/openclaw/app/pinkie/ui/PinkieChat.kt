@@ -342,7 +342,6 @@ private fun Composer(
   behind: HazeState,
 ) {
   val running by viewModel.pendingRunCount.collectAsState()
-  val thinking by viewModel.chatThinkingLevel.collectAsState()
   var input by rememberSaveable { mutableStateOf("") }
   val attachments = remember { mutableStateListOf<PendingAttachment>() }
   val scope = rememberCoroutineScope()
@@ -397,7 +396,8 @@ private fun Composer(
       input = ""
       attachments.clear()
       scope.launch {
-        val accepted = viewModel.sendChatAwaitAcceptance(message = text, thinking = thinking, attachments = files.map { it.toOutgoingAttachment() })
+        // No level to pick on the phone: the computer decides.
+        val accepted = viewModel.sendChatAwaitAcceptance(message = text, thinking = "", attachments = files.map { it.toOutgoingAttachment() })
         // Refused: give the text back unless something new was typed meanwhile.
         if (!accepted) {
           if (input.isEmpty()) input = text
