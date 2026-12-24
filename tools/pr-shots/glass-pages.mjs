@@ -147,7 +147,7 @@ const pages = [
   ...["project", "thinking", "learning", "unrestricted"].map((mode) => ({
     name: `glass-mode-${mode}`,
     route: "chat",
-    scenario: { ...chat, activeMode: mode },
+    scenario: { ...chat, activeMode: mode, sessionKey: `agent:${mode}:main` },
     // 学习模式不显示默认的会话列表
     ready: mode === "learning" ? ".agent-chat__input" : undefined,
   })),
