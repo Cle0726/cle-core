@@ -1892,17 +1892,28 @@ html:is([data-theme-mode="dark"], [data-theme="dark"])
   margin-inline: 0;
 }
 
-[data-k6-sidebar-native].laolao-session-manager .laolao-session-controls {
-  flex-wrap: wrap;
-}
-
-/* The native manager has no legacy ID. Keep day text legible without changing glass geometry. */
+/* The native manager has no legacy ID. Keep day group labels legible without changing glass geometry. */
 html:not([data-laolao-plain-composer]):not([data-r2-off]):not([data-pinkie-night]):not(
     [data-theme-mode="dark"]
   ):not([data-theme="dark"]):not([data-laolao-mode="metre"])
   .sidebar
   [data-k6-sidebar-native].laolao-session-manager
-  :is(.laolao-group__label, .laolao-group__count, .pinkie-session-date, .pinkie-session-time) {
+  :is(.laolao-group__label, .laolao-group__count) {
+  color: var(--sb-muted);
+  opacity: 1;
+}
+
+[data-k6-sidebar-native].laolao-session-manager .laolao-session-controls {
+  flex-wrap: wrap;
+}
+
+/* Session date and time have the same day contrast, independently of group labels. */
+html:not([data-laolao-plain-composer]):not([data-r2-off]):not([data-pinkie-night]):not(
+    [data-theme-mode="dark"]
+  ):not([data-theme="dark"]):not([data-laolao-mode="metre"])
+  .sidebar
+  [data-k6-sidebar-native].laolao-session-manager
+  :is(.pinkie-session-date, .pinkie-session-time) {
   color: var(--sb-muted);
   opacity: 1;
 }
