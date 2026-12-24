@@ -35,7 +35,7 @@ struct PinkieLiveState: Codable, Equatable, Sendable {
     var label: String {
         if self.mine { return "你在操作" }
         if let control { return "\(control.name ?? "另一台手机") 在操作" }
-        return self.working == nil ? "空闲" : "碧琪在操作"
+        return self.working == nil ? "空闲" : "Pinkie 在操作"
     }
 }
 

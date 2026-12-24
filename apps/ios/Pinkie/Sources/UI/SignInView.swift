@@ -95,7 +95,7 @@ struct ComputersView: View {
                         if index > 0 { RowDivider() }
                         self.row(computer)
                     }
-                    if self.model.computers?.isEmpty == true { Text("在电脑的碧琪里登录同一个账号").foregroundStyle(Glass.inkSoft).padding(8) }
+                    if self.model.computers?.isEmpty == true { Text("在电脑的 Pinkie 里登录同一个账号").foregroundStyle(Glass.inkSoft).padding(8) }
                     if self.model.computers == nil || self.doing.busy {
                         HStack(spacing: 10) {
                             ProgressView()

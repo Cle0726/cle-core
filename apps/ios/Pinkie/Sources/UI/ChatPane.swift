@@ -170,7 +170,7 @@ private struct Composer: View {
                 PhotosPicker(selection: self.$picked, maxSelectionCount: 8, matching: .images) { Image(systemName: "plus").font(.system(size: 19, weight: .medium)).frame(width: 46, height: 46) }
                     .foregroundStyle(Glass.ink)
                     .accessibilityLabel("加图片")
-                TextField("让碧琪做点什么", text: self.$chat.input, axis: .vertical).lineLimit(1...6).padding(.vertical, 12)
+                TextField("让 Pinkie 做点什么", text: self.$chat.input, axis: .vertical).lineLimit(1...6).padding(.vertical, 12)
                 Button { stopping ? self.chat.abort() : self.chat.send() } label: {
                     Image(systemName: stopping ? "stop.fill" : "arrow.up")
                         .font(.system(size: 18, weight: .bold))

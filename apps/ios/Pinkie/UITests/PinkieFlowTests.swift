@@ -33,7 +33,7 @@ final class PinkieFlowTests: XCTestCase {
     }
 
     private func say(_ text: String) {
-        let box = self.app.textViews.firstMatch.exists ? self.app.textViews.firstMatch : self.app.textFields["让碧琪做点什么"]
+        let box = self.app.textViews.firstMatch.exists ? self.app.textViews.firstMatch : self.app.textFields["让 Pinkie 做点什么"]
         box.tap()
         box.typeText(text)
         self.app.buttons["发送"].tap()
