@@ -73,6 +73,7 @@ function mediaTextOf(style: HTMLStyleElement): string {
 afterEach(() => {
   document.head.replaceChildren();
   document.documentElement.removeAttribute(MOTION_REDUCE_ATTRIBUTE);
+  document.documentElement.removeAttribute("data-pinkie-native-glass");
 });
 
 describe("installMotionPreference", () => {
@@ -93,6 +94,43 @@ describe("installMotionPreference", () => {
     expect(document.documentElement.hasAttribute(MOTION_REDUCE_ATTRIBUTE)).toBe(false);
     expect(matchMediaOf(h)("(prefers-reduced-motion: reduce)").matches).toBe(false);
     expect(matchMediaOf(h)("(prefers-reduced-motion: no-preference)").matches).toBe(true);
+  });
+
+  it("packaged Product defaults to full effects for an invalid saved value", () => {
+    document.documentElement.setAttribute("data-pinkie-native-glass", "1");
+    const h = makeHarness("invalid");
+    const bridge = install(h)!;
+    expect(bridge.reduce).toBe(false);
+    expect(document.documentElement.hasAttribute(MOTION_REDUCE_ATTRIBUTE)).toBe(false);
+    expect(matchMediaOf(h)("(prefers-reduced-motion: reduce)").matches).toBe(false);
+  });
+
+  it("packaged Product defaults to full effects if storage is inaccessible and still applies explicit changes", () => {
+    document.documentElement.setAttribute("data-pinkie-native-glass", "1");
+    const h = makeHarness();
+    h.target.localStorage = {
+      getItem: () => {
+        throw new Error("storage unavailable");
+      },
+      setItem: () => {
+        throw new Error("storage unavailable");
+      },
+    };
+    const bridge = install(h)!;
+    expect(bridge.reduce).toBe(false);
+    bridge.set(true);
+    expect(bridge.reduce).toBe(true);
+    expect(matchMediaOf(h)("(prefers-reduced-motion: reduce)").matches).toBe(true);
+    bridge.set(false);
+    expect(bridge.reduce).toBe(false);
+    expect(matchMediaOf(h)("(prefers-reduced-motion: reduce)").matches).toBe(false);
+  });
+
+  it("keeps the bare Control UI OS fallback for an invalid value", () => {
+    const h = makeHarness("invalid");
+    const bridge = install(h)!;
+    expect(bridge.reduce).toBe(true);
+    expect(matchMediaOf(h)("(prefers-reduced-motion: reduce)").matches).toBe(true);
   });
 
   it("follows the saved app setting", () => {
