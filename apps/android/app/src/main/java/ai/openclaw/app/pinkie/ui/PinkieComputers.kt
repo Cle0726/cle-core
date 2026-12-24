@@ -80,33 +80,31 @@ internal fun ComputersScreen(
   }
 
   Backdrop(modifier = Modifier.hazeSource(behind))
-  Column(
-    modifier =
-      Modifier
-        .fillMaxSize()
-        .safeDrawingPadding()
-        .verticalScroll(rememberScrollState())
-        .padding(horizontal = 16.dp),
-    verticalArrangement = Arrangement.spacedBy(12.dp),
-  ) {
-    Row(modifier = Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-      if (onBack != null) RoundButton(Icons.AutoMirrored.Filled.ArrowBack, "返回", behind, onClick = onBack)
-      Text("我的电脑", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+  Column(modifier = Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 16.dp)) {
+    Column(
+      modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
+      verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+      Row(modifier = Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (onBack != null) RoundButton(Icons.AutoMirrored.Filled.ArrowBack, "返回", behind, onClick = onBack)
+        Text("我的电脑", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+      }
+      Column(modifier = Modifier.fillMaxWidth().glass(behind, Radii.card).padding(vertical = 4.dp)) {
+        computers?.forEachIndexed { index, computer ->
+          if (index > 0) GroupLine()
+          val current = active?.endsWith(computer.id) == true && connection.isConnected
+          ComputerRow(computer = computer, label = if (current) "已连接" else "连接", enabled = !action.busy) { if (current) onConnected() else connect(computer) }
+        }
+        if (computers?.isEmpty() == true) {
+          Text("在电脑的碧琪里登录同一个账号", color = LocalGlass.current.inkSoft, modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
+        }
+        if (computers == null || action.busy) {
+          Text("正在连接电脑…", color = LocalGlass.current.inkSoft, modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
+        }
+      }
+      Problem(action.problem, modifier = Modifier.fillMaxWidth())
     }
-    Column(modifier = Modifier.fillMaxWidth().glass(behind, Radii.card).padding(vertical = 4.dp)) {
-      computers?.forEachIndexed { index, computer ->
-        if (index > 0) GroupLine()
-        val current = active?.endsWith(computer.id) == true && connection.isConnected
-        ComputerRow(computer = computer, label = if (current) "已连接" else "连接", enabled = !action.busy) { if (current) onConnected() else connect(computer) }
-      }
-      if (computers?.isEmpty() == true) {
-        Text("在电脑的碧琪里登录同一个账号", color = LocalGlass.current.inkSoft, modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
-      }
-      if (computers == null || action.busy) {
-        Text("正在连接电脑…", color = LocalGlass.current.inkSoft, modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
-      }
-    }
-    Problem(action.problem, modifier = Modifier.fillMaxWidth())
+    // At the bottom of the screen, where computers arriving in the list cannot push it.
     if (onBack == null) {
       TextButton(onClick = { action.run { app.pinkie.signOut() } }, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("退出登录") }
     }

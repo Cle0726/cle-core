@@ -84,8 +84,8 @@ internal fun SignInScreen(app: NodeApp) {
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
         keyboardActions = KeyboardActions(onDone = { submit() }),
       )
-      Problem(action.problem, modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 6.dp))
-      Spacer(Modifier.height(12.dp))
+      // The line for a problem is always there, so the fields do not jump when one appears.
+      Box(modifier = Modifier.fillMaxWidth().height(40.dp), contentAlignment = Alignment.Center) { Problem(action.problem) }
       MainPill(text = if (action.busy) "登录中…" else "登录", enabled = !action.busy, modifier = Modifier.fillMaxWidth().height(58.dp), onClick = submit)
     }
   }
