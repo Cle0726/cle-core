@@ -11,6 +11,7 @@ import ai.openclaw.app.pinkie.timetable.ClassReminders
 import ai.openclaw.app.pinkie.timetable.NoticeReader
 import ai.openclaw.app.pinkie.timetable.SchoolMemory
 import ai.openclaw.app.pinkie.timetable.SchoolWatch
+import ai.openclaw.app.pinkie.timetable.SchoolWatchJob
 import ai.openclaw.app.pinkie.timetable.TimetableStore
 import android.app.Application
 import android.os.StrictMode
@@ -42,6 +43,12 @@ class NodeApp : Application() {
 
   /** Keeps the classes as the school has them. */
   val schoolWatch: SchoolWatch by lazy { SchoolWatch(this, schools, timetable, NoticeReader(pinkie::ask)) }
+
+  /** Stopping the app by hand takes its alarms and jobs away; opening it brings them back. */
+  fun resumeTimetable() {
+    if (schools.last != null) SchoolWatchJob.keep(this)
+    if (timetable.state.value.courses.isNotEmpty()) classReminders.schedule()
+  }
 
   val classReminders: ClassReminders by lazy { ClassReminders(this) { timetable.state.value } }
 
