@@ -8,6 +8,7 @@ import ai.openclaw.app.pinkie.PinkieLink
 import ai.openclaw.app.pinkie.PinkieLiveScreen
 import ai.openclaw.app.pinkie.PinkieShareInbox
 import ai.openclaw.app.pinkie.timetable.ClassReminders
+import ai.openclaw.app.pinkie.timetable.SchoolMemory
 import ai.openclaw.app.pinkie.timetable.TimetableStore
 import android.app.Application
 import android.os.StrictMode
@@ -34,6 +35,7 @@ class NodeApp : Application() {
   val pinkieShare: PinkieShareInbox = PinkieShareInbox()
 
   /** The user's classes, kept on this phone. */
+  val schools: SchoolMemory by lazy { SchoolMemory(read = { prefs.getString("pinkie.schools") }, write = { prefs.putString("pinkie.schools", it) }) }
   val timetable: TimetableStore by lazy { TimetableStore(File(filesDir, "timetable.json"), onChange = { classReminders.schedule() }) }
 
   val classReminders: ClassReminders by lazy { ClassReminders(this) { timetable.state.value } }

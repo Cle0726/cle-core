@@ -35,12 +35,28 @@ final class TimetableFlowTests: XCTestCase {
         let search = self.app.textFields["搜学校"]
         XCTAssertTrue(search.waitForExistence(timeout: 20))
         search.tap()
-        search.typeText("zhengfang")
+        // Not on the list: the general systems are.
+        search.typeText("nosuchschool")
         self.see("正方教务").tap()
         let address = self.app.textFields["教务网址"]
         XCTAssertTrue(address.waitForExistence(timeout: 20))
         address.tap()
-        address.typeText("http://127.0.0.1:8765/kb\n")
+        address.typeText("http://127.0.0.1:8765/jwglxt/xtgl/index_initMenu.html\n")
+    }
+
+    /// The school the user was at is first on the list and knows its address.
+    private func openSchoolAgain() {
+        self.app.buttons["更多"].tap()
+        XCTAssertTrue(self.app.buttons["从学校导入"].waitForExistence(timeout: 20))
+        self.app.buttons["从学校导入"].tap()
+        self.see("正方教务").tap()
+    }
+
+    private func fill(_ label: String, _ text: String) {
+        let field = self.app.webViews.textFields[label].exists ? self.app.webViews.textFields[label] : self.app.webViews.secureTextFields[label]
+        field.tap()
+        // The password field turns into a hidden one when touched.
+        self.app.typeText(text)
     }
 
     private func allowReminders() {
@@ -54,13 +70,15 @@ final class TimetableFlowTests: XCTestCase {
         self.openSchool()
         _ = self.see("教务系统登录")
         self.shot("t2-school-sign-in")
-        self.see("登录教务").tap()
+        self.fill("学号", "20230001")
+        self.fill("密码", "pinkie-test")
+        self.see("登 录").tap()
         _ = self.see("学生课表查询")
         self.app.buttons["导入课表"].tap()
-        let start = self.app.buttons["好的，开始导入"]
-        XCTAssertTrue(start.waitForExistence(timeout: 20))
+        self.see("2026-2027").tap()
+        let term = self.see("第一学期")
         self.shot("t3-question")
-        start.tap()
+        term.tap()
         _ = self.see("时间和提醒")
         self.allowReminders()
         self.shot("t4-setup")
@@ -72,10 +90,18 @@ final class TimetableFlowTests: XCTestCase {
 
         // The school's sign-in has no expiry, yet outlives the app.
         self.open()
-        self.app.buttons["更多"].tap()
-        XCTAssertTrue(self.app.buttons["从学校导入"].waitForExistence(timeout: 20))
-        self.openSchool()
+        self.openSchoolAgain()
         _ = self.see("学生课表查询")
+
+        // The school forgets the user: nobody types, and they are in again.
+        let address = self.app.textFields["教务网址"]
+        address.tap()
+        address.typeText(XCUIKeyboardKey.delete.rawValue + String(repeating: XCUIKeyboardKey.delete.rawValue, count: 80) + "http://127.0.0.1:8765/forget\n")
+        _ = self.see("登录已过期")
+        self.open()
+        self.openSchoolAgain()
+        _ = self.see("学生课表查询")
+        self.shot("t8-signed-in-again")
 
         self.open("--class-soon")
         self.see("数据结构").tap()

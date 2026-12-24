@@ -337,7 +337,7 @@ private fun MenuSheet(
 }
 
 @Composable
-private fun SwitchRow(
+internal fun SwitchRow(
   title: String,
   on: Boolean,
   enabled: Boolean,
