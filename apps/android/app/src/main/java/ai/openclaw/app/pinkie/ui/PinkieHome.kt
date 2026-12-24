@@ -2,7 +2,6 @@ package ai.openclaw.app.pinkie.ui
 
 import ai.openclaw.app.MainViewModel
 import ai.openclaw.app.NodeApp
-import ai.openclaw.app.R
 import ai.openclaw.app.chat.ChatSessionEntry
 import ai.openclaw.app.pinkie.PinkieCard
 import ai.openclaw.app.pinkie.PinkieException
@@ -15,9 +14,10 @@ import android.Manifest
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Image
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -40,6 +40,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DesktopWindows
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -55,7 +56,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -258,22 +260,28 @@ private fun HomeBar(
     RoundButton(Icons.Default.Menu, "菜单", behind, onClick = onMenu)
     if (fresh) {
       // The wordmark alone; it opens the conversations just like the pill does.
-      Box(Modifier.clip(CircleShape).clickable(onClickLabel = "对话列表", onClick = onSessions).padding(horizontal = 18.dp, vertical = 10.dp)) {
+      val mark = remember { MutableInteractionSource() }
+      Box(
+        Modifier
+          .jelly(mark)
+          .clip(CircleShape)
+          .clickable(interactionSource = mark, indication = LocalIndication.current, onClickLabel = "对话列表", onClick = onSessions)
+          .padding(horizontal = 18.dp, vertical = 10.dp),
+      ) {
         WordmarkTitle(Modifier.size(width = 96.dp, height = 32.dp))
       }
     } else {
+      val pill = remember { MutableInteractionSource() }
       Row(
         modifier =
           Modifier
             .widthIn(max = 230.dp)
+            .jelly(pill, down = 0.96f)
             .glass(behind, CircleShape)
-            .clickable(onClickLabel = "对话列表", onClick = onSessions)
-            .padding(start = 6.dp, end = 16.dp, top = 5.dp, bottom = 5.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(9.dp),
+            .clickable(interactionSource = pill, indication = LocalIndication.current, onClickLabel = "对话列表", onClick = onSessions)
+            .padding(horizontal = 20.dp, vertical = 7.dp),
       ) {
-        Image(painterResource(R.drawable.pinkie_avatar), contentDescription = null, modifier = Modifier.size(36.dp).clip(CircleShape))
-        Column {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
           Text(sessionTitle(sessionKey, mainKey, sessions), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
           Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
             StatusDot(connected)
@@ -377,7 +385,7 @@ private fun SheetRow(
       Modifier
         .fillMaxWidth()
         .clip(Radii.cell)
-        .background(if (selected) colors.mine else colors.cell)
+        .background(if (selected) colors.picked else colors.cell)
         .clickable(onClick = onClick)
         .padding(horizontal = 16.dp, vertical = 14.dp),
   )
@@ -404,9 +412,16 @@ private fun MenuSheet(
       // The panel grows upwards from the bottom, so the rows below never move under a finger.
       member?.let { MembershipCell(it, onPlans) }
       GlassGroup {
-        SwitchRow("完全授权", on = trust, enabled = !action.busy) { wanted -> action.run { app.pinkieCards.setFullTrust(wanted) } }
+        var saving by remember { mutableStateOf("") }
+        SwitchRow("完全授权", on = trust, enabled = !action.busy, saving = action.busy && saving == "trust") { wanted ->
+          saving = "trust"
+          action.run { app.pinkieCards.setFullTrust(wanted) }
+        }
         GroupLine()
-        SwitchRow("每日早晚报", on = briefing, enabled = !action.busy) { wanted -> action.run { app.pinkieCards.setBriefing(wanted) } }
+        SwitchRow("每日早晚报", on = briefing, enabled = !action.busy, saving = action.busy && saving == "briefing") { wanted ->
+          saving = "briefing"
+          action.run { app.pinkieCards.setBriefing(wanted) }
+        }
         GroupLine()
         MenuRow("课表") {
           onClose()
@@ -414,6 +429,8 @@ private fun MenuSheet(
         }
         GroupLine()
         MenuRow("我的电脑", onClick = onComputers)
+        GroupLine()
+        SkinRow()
         GroupLine()
         MenuRow("退出登录") { action.run { app.pinkie.signOut() } }
       }
@@ -428,19 +445,40 @@ private fun SwitchRow(
   title: String,
   on: Boolean?,
   enabled: Boolean,
+  saving: Boolean,
   onChange: (Boolean) -> Unit,
 ) {
+  val haptics = LocalHapticFeedback.current
   Row(
     modifier =
       Modifier
         .fillMaxWidth()
         .height(64.dp)
-        .then(if (on == null) Modifier else Modifier.toggleable(value = on, enabled = enabled, role = Role.Switch, onValueChange = onChange))
-        .padding(horizontal = 16.dp),
+        .then(
+          if (on == null) {
+            Modifier
+          } else {
+            Modifier.toggleable(value = on, enabled = enabled, role = Role.Switch) { next ->
+              haptics.performHapticFeedback(if (next) HapticFeedbackType.ToggleOn else HapticFeedbackType.ToggleOff)
+              onChange(next)
+            }
+          },
+        ).padding(horizontal = 16.dp),
     verticalAlignment = Alignment.CenterVertically,
   ) {
     Text(title, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-    if (on != null) Switch(checked = on, onCheckedChange = null)
+    if (on != null) {
+      Switch(
+        checked = on,
+        onCheckedChange = null,
+        thumbContent =
+          if (saving) {
+            { CircularProgressIndicator(modifier = Modifier.size(12.dp), strokeWidth = 1.5.dp) }
+          } else {
+            null
+          },
+      )
+    }
   }
 }
 

@@ -4,11 +4,15 @@ import ai.openclaw.app.pinkie.PinkieFrame
 import ai.openclaw.app.pinkie.PinkieLiveScreen
 import ai.openclaw.app.pinkie.PinkieViewSize
 import android.graphics.BitmapFactory
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,6 +21,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -33,6 +38,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -80,21 +86,28 @@ internal fun Desk(
     GlassGroup {
       suggestions.forEachIndexed { index, text ->
         if (index > 0) GroupLine()
+        val source = remember { MutableInteractionSource() }
+        val pressed by source.collectIsPressedAsState()
+        // The arrow leans the way the words are about to go.
+        val lean by animateDpAsState(if (pressed) 5.dp else 0.dp, spring(dampingRatio = 0.4f, stiffness = 500f), label = "lean")
         Row(
           modifier =
             Modifier
               .fillMaxWidth()
-              .clickable { onPick(text) }
+              .clickable(interactionSource = source, indication = LocalIndication.current) { onPick(text) }
               .padding(horizontal = 20.dp, vertical = 17.dp),
           verticalAlignment = Alignment.CenterVertically,
         ) {
           Text(text, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
-          Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+          Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, tint = LocalGlass.current.inkSoft, modifier = Modifier.offset(x = lean).size(18.dp))
         }
       }
     }
   }
 }
+
+/** A computer's picture always sits on black, day or night. */
+private val SCREEN = Color(0xFF17141A)
 
 @Composable
 private fun ComputerCard(
@@ -109,6 +122,7 @@ private fun ComputerCard(
   val open = connected && state.available
   val picture = rememberScreen(frame)
   val shape = RoundedCornerShape(30.dp)
+  val colors = LocalGlass.current
   LaunchedEffect(open, watching) {
     if (open && watching) live.followScreen(PinkieViewSize.SMALL, gapMs = HOME_GAP_MS)
   }
@@ -116,15 +130,18 @@ private fun ComputerCard(
     modifier =
       Modifier
         .fillMaxWidth()
-        .shadow(18.dp, shape, spotColor = Color(0xFF781E50))
+        .shadow(12.dp, shape, ambientColor = colors.shadow, spotColor = colors.shadow)
         .clip(shape)
-        .background(if (isSystemInDarkTheme()) Color(0xFF2E1C2C) else Color(0xFF241523))
-        .border(1.dp, Color.White.copy(alpha = 0.12f), shape),
+        .background(colors.cell)
+        .border(1.dp, colors.hairline, shape),
   ) {
     Box(
       modifier =
         Modifier
           .fillMaxWidth()
+          .padding(start = 6.dp, end = 6.dp, top = 6.dp)
+          .clip(RoundedCornerShape(24.dp))
+          .background(SCREEN)
           // A fixed shape: the first picture must not move the button under it.
           .aspectRatio(1.6f)
           .clickable(enabled = open, onClickLabel = "放大画面", onClick = onOpen),
@@ -136,6 +153,8 @@ private fun ComputerCard(
         // Nothing to show yet: Pinkie's pointer waits.
         else -> SoftCanvas(Modifier.size(width = 40.dp, height = 58.dp)) { pointerMark() }
       }
+      // While she works on the computer the pointer is in its picture.
+      if (open && state.working != null) Mascot(Mood.Pointer, 40.dp, Modifier.align(Alignment.BottomEnd).padding(12.dp))
     }
     Row(
       modifier = Modifier.fillMaxWidth().padding(start = 18.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
@@ -150,20 +169,24 @@ private fun ComputerCard(
           else -> "电脑在线"
         },
         style = MaterialTheme.typography.labelLarge,
-        color = Color.White,
+        color = colors.ink,
         modifier = Modifier.weight(1f),
       )
+      val source = remember { MutableInteractionSource() }
+      val take = rememberPoke(onTakeOver)
       Text(
         "接管",
         style = MaterialTheme.typography.titleSmall,
         fontWeight = FontWeight.Bold,
-        color = Color(0xFF1D181B),
+        color = colors.onPrimary,
         modifier =
           Modifier
             .alpha(if (open) 1f else 0.35f)
+            .then(take.modifier)
+            .jelly(source, down = 0.9f)
             .clip(CircleShape)
-            .background(Color.White)
-            .clickable(enabled = open, onClick = onTakeOver)
+            .background(colors.primary)
+            .clickable(interactionSource = source, indication = LocalIndication.current, enabled = open, onClick = take.click)
             .padding(horizontal = 20.dp, vertical = 9.dp),
       )
     }

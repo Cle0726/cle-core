@@ -99,7 +99,10 @@ function harness(state: ChatViewportScrollState = { chatUserNearBottom: false })
   pane.append(thread);
   document.body.append(pane);
 
-  const rows = () => Array.from(inner.querySelectorAll<HTMLElement>(":scope > .chat-group"));
+  const rows = () =>
+    Array.from(
+      inner.querySelectorAll<HTMLElement>(":scope > .chat-group, :scope > .chat-virtual-row"),
+    );
   const heightOf = (el: HTMLElement) => Number(el.dataset.h);
   const total = () => rows().reduce((sum, el) => sum + heightOf(el), 0);
   Object.defineProperty(thread, "clientHeight", { get: () => CLIENT_HEIGHT });
@@ -116,7 +119,9 @@ function harness(state: ChatViewportScrollState = { chatUserNearBottom: false })
 
   const row = (key: string, height = 100, extra?: (el: HTMLElement) => void): HTMLElement => {
     const el = document.createElement("div");
-    el.className = "chat-group";
+    el.className = inner.classList.contains("chat-thread-inner--virtual")
+      ? "chat-virtual-row"
+      : "chat-group";
     el.dataset.messageId = key;
     el.dataset.h = String(height);
     el.getBoundingClientRect = () => {
@@ -196,6 +201,81 @@ function start(h: ReturnType<typeof harness>): ChatViewport {
   return viewport;
 }
 
+describe("native virtual rows", () => {
+  it("reports eighteen mounted rows without touching the virtualizer's scroll or observers", async () => {
+    const h = harness({
+      sessionKey: "synthetic-virtual",
+      chatUserNearBottom: false,
+      chatFollowLocked: true,
+    });
+    h.inner.classList.add("chat-thread-inner--virtual");
+    h.addRows(Array.from({ length: 18 }, (_, index) => `message-${index}`));
+    h.thread.scrollTop = 450;
+    const children = [...h.inner.children];
+    const vp = start(h);
+    await h.flush();
+    expect(FakeIO.last).toBeNull();
+    expect(FakeRO.last).toBeNull();
+    expect(vp.inspect()).toEqual([{ native: true, observed: 0, mountedRows: 18 }]);
+    expect(vp.capture(h.pane)).toEqual({ native: true });
+    expect(
+      vp.preserve(h.pane, () => {
+        h.thread.scrollTop = 725;
+        return "unchanged";
+      }),
+    ).toBe("unchanged");
+    vp.restore(vp.capture(h.pane));
+    vp.follow(h.pane);
+    h.setWidth(400);
+    (h.options.view as unknown as EventTarget).dispatchEvent(new Event("resize"));
+    vp.sync(h.pane);
+    await h.flush();
+    expect(h.thread.scrollTop).toBe(725);
+    expect([...h.inner.children]).toEqual(children);
+    expect(h.inner.querySelectorAll(`[${OFFSCREEN_ATTR}]`)).toHaveLength(0);
+    expect(h.state.chatIsProgrammaticScroll).toBeUndefined();
+    expect(h.thread.style.getPropertyValue("overflow-anchor")).toBe("");
+  });
+  it("reconciles a reused inner when its virtual ownership changes without explicit resolve", async () => {
+    const h = harness();
+    h.addRows(Array.from({ length: 18 }, (_, index) => `message-${index}`));
+    h.thread.scrollTop = 450;
+    const vp = start(h);
+    await h.flush();
+    const oldObserver = FakeIO.last!;
+    const oldResize = FakeRO.last!;
+    const capture = vp.capture(h.pane);
+    const first = h.inner.firstElementChild as HTMLElement;
+    oldObserver.fire(first, false);
+    expect(first.hasAttribute(OFFSCREEN_ATTR)).toBe(true);
+    h.inner.classList.add("chat-thread-inner--virtual");
+    for (const row of h.inner.children) {
+      row.className = "chat-virtual-row";
+    }
+    expect(vp.inspect()).toEqual([{ native: true, observed: 0, mountedRows: 18 }]);
+    expect(oldObserver.disconnected).toBe(true);
+    expect(oldResize.disconnected).toBe(true);
+    expect(first.hasAttribute(OFFSCREEN_ATTR)).toBe(false);
+    h.thread.scrollTop = 725;
+    oldObserver.fire(first, false);
+    vp.restore(capture);
+    await h.flush();
+    expect(h.thread.style.getPropertyValue("overflow-anchor")).toBe("");
+    expect(h.thread.scrollTop).toBe(725);
+    expect(first.hasAttribute(OFFSCREEN_ATTR)).toBe(false);
+    const virtualSnapshot = vp.capture(h.pane);
+    h.inner.classList.remove("chat-thread-inner--virtual");
+    for (const row of h.inner.children) {
+      row.className = "chat-group";
+    }
+    expect(vp.inspect()[0]?.native).toBe(false);
+    vp.restore(virtualSnapshot);
+    await h.flush();
+    expect(vp.inspect()).toEqual([{ native: false, observed: 18, mountedRows: 18 }]);
+    expect(h.thread.scrollTop).toBe(725);
+  });
+});
+
 describe("createChatViewport scroll anchors", () => {
   it("keeps the reader on the same row when history is prepended", async () => {
     const h = harness();
@@ -273,7 +353,7 @@ describe("createChatViewport scroll anchors", () => {
     const vp = start(h);
     vp.follow(h.pane);
     const snapshot = vp.capture(h.pane);
-    expect(snapshot?.atBottom).toBe(true);
+    expect(snapshot && !("native" in snapshot) && snapshot.atBottom).toBe(true);
     h.inner.append(h.row("f"));
     vp.restore(snapshot);
     await h.flush();

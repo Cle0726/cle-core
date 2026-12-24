@@ -137,7 +137,7 @@ html:not([data-laolao-mode="metre"]) .pinkie-ckpt-modal .laolao-modal__btn--dang
    fell to 4.4-5.2:1. (0,4,1) outranks the skin's dark-theme card (0,2,1);
    Pinkie night keeps #2a2027 below, and Metre is excluded so it keeps its own
    skin (Metre has no data-pinkie-night, so without the :not() it was painted
-   pink). #603249 text >= 9.2:1 and 92% notes >= 7.4:1 across the gradient. */
+   pink). #603249 text >= 9.2:1; opaque #765064 notes >= 6.1:1 across the gradient. */
 html:not([data-pinkie-night]):not([data-laolao-mode="metre"]) .laolao-modal.pinkie-ckpt-modal {
   background: linear-gradient(145deg, #fffcfd, #fdf0f6);
   color: #603249;
@@ -191,14 +191,18 @@ html:not([data-pinkie-night]):not([data-laolao-mode="metre"]) .laolao-modal.pink
 .pinkie-ckpt-modal .pinkie-ckpt-file__note {
   flex: 0 0 auto;
   margin-left: auto;
-  /* Follows the box's own text colour, not the page's day/night, so it reads on
-     whichever card is painted (opaque day card, #2a2027 at night).
-     92% stays >= 7:1 on the day card and on the dark box. */
-  color: color-mix(in srgb, currentColor 92%, transparent);
+  /* Match the original opaque note ink. The opaque day card above and
+     higher-specificity night card below ensure readable contrast, including
+     when the older shared modal skin is still present. */
+  color: #765064;
 }
 
 html[data-pinkie-night] .pinkie-ckpt-modal .pinkie-ckpt-file__path {
   background: rgba(255, 235, 245, 0.08);
+}
+
+html[data-pinkie-night] .pinkie-ckpt-modal .pinkie-ckpt-file__note {
+  color: #c4afbb;
 }
 
 html[data-laolao-mode="metre"] .pinkie-ckpt-modal .pinkie-ckpt-file__note {

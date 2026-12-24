@@ -10,7 +10,7 @@
 // Inert when `window.__pinkieMetreCat` or a foreign `.pk-metre-mem` already owns
 // the chip. Zero new `window.__*` globals, zero `innerHTML`, zero `MutationObserver`.
 
-import { isNativeMetreCatOwner } from "../metre-cat-boot.ts";
+import { isNativeMetreCatOwner, metreCatReducedMotion } from "../metre-cat-boot.ts";
 
 export const METRE_MEMORY_CATEGORIES: Readonly<Record<string, string>> = Object.freeze({
   overview: "项目概况",
@@ -145,9 +145,7 @@ export function startMetreCatMemory(
   const now = options.now ?? Date.now;
   const root = doc.documentElement;
   const isMetre = () => root.getAttribute("data-laolao-mode") === "metre";
-  const reduced = () =>
-    root.hasAttribute("data-pinkie-reduce-motion") ||
-    Boolean(target.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
+  const reduced = () => metreCatReducedMotion(target);
 
   let chip: HTMLButtonElement | null = null;
   let pop: HTMLDivElement | null = null;

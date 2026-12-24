@@ -12,6 +12,8 @@
  * 注入。import 本模块零副作用；真正挂监听器要调用 `attach()`。
  */
 
+import { putPageIcon } from "../icons-page-tools.ts";
+
 /** 设置弹层卡片用的类名前缀，与 `pinkie-user-settings.css` 共用。 */
 export const S = "pinkie-user-settings__";
 /** 设置页点了自动滚动、对话面板还没挂载时的「待生效」值。 */
@@ -338,7 +340,8 @@ export function createMetrePrefs(deps: MetrePrefsDeps): MetrePrefs {
     }
     card = node(doc, "section", S + "card pk-metre-prefs");
     const head = node(doc, "header", S + "card-header");
-    const icon = node(doc, "span", S + "icon", "♩");
+    const icon = node(doc, "span", S + "icon");
+    putPageIcon(icon, "history");
     icon.setAttribute("aria-hidden", "true");
     head.append(icon, node(doc, "h3", S + "card-title", "对话"));
     card.append(head);
@@ -407,7 +410,8 @@ export function createMetrePrefs(deps: MetrePrefsDeps): MetrePrefs {
 
     skillsCard = node(doc, "section", S + "card pk-metre-skills");
     const skHead = node(doc, "header", S + "card-header");
-    const skIcon = node(doc, "span", S + "icon", "✦");
+    const skIcon = node(doc, "span", S + "icon");
+    putPageIcon(skIcon, "effects");
     skIcon.setAttribute("aria-hidden", "true");
     skHead.append(skIcon, node(doc, "h3", S + "card-title", "技能"));
     const skRow = node(doc, "div", S + "row");

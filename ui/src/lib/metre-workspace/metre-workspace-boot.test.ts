@@ -8,6 +8,9 @@ import {
 } from "./metre-workspace-boot.ts";
 import * as metre from "./metre-workspace.ts";
 
+// Registry tests can import the boot before this suite in a shared worker.
+vi.hoisted(() => vi.resetModules());
+
 vi.mock("./metre-workspace.ts", async (importOriginal) => {
   const actual = await importOriginal<typeof metre>();
   return { ...actual, createMetreWorkspace: vi.fn(actual.createMetreWorkspace) };

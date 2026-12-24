@@ -5,16 +5,11 @@
  * applies while it is installed (it then paints the list itself instead).
  * Day / night follow the --metre-* variables (fallbacks: native tokens), no
  * forced overrides: html[data-laolao-mode] + element + class outranks the
- * native single-class rules. Secondary ink = 78% text over the surface
- * (#4d4a44 by day, ~#c0bdb6 at night), >= 7:1 on the card either way. */
+ * native single-class rules. The queue reuses the permission palette tokens
+ * for the day/night secondary ink and rule, like the legacy card. */
 html[data-laolao-mode="metre"] openclaw-exec-approval .pk-perm-q {
-  --pk-perm-q-ink2: color-mix(
-    in srgb,
-    var(--metre-text, var(--text)) 78%,
-    var(--metre-surface, var(--card))
-  );
   margin-top: 14px;
-  border-top: 1px solid var(--metre-line-strong, var(--border));
+  border-top: 1px solid var(--pk-perm-rule);
   padding-top: 10px;
   max-height: min(40vh, 280px);
   overflow-y: auto;
@@ -22,7 +17,7 @@ html[data-laolao-mode="metre"] openclaw-exec-approval .pk-perm-q {
 }
 html[data-laolao-mode="metre"] openclaw-exec-approval .pk-perm-q__head {
   margin-bottom: 6px;
-  color: var(--pk-perm-q-ink2);
+  color: var(--pk-perm-ink2);
   font: 400 12.5px/1.6 var(--metre-sans, inherit);
 }
 html[data-laolao-mode="metre"] openclaw-exec-approval .pk-perm-q__row {
@@ -33,7 +28,7 @@ html[data-laolao-mode="metre"] openclaw-exec-approval .pk-perm-q__row {
   padding: 6px 0;
 }
 html[data-laolao-mode="metre"] openclaw-exec-approval .pk-perm-q__row + .pk-perm-q__row {
-  border-top: 1px dashed var(--metre-line-strong, var(--border));
+  border-top: 1px dashed var(--pk-perm-rule);
 }
 html[data-laolao-mode="metre"] openclaw-exec-approval .pk-perm-q__info {
   display: flex;
@@ -50,7 +45,7 @@ html[data-laolao-mode="metre"] openclaw-exec-approval .pk-perm-q__cmd {
   max-width: 100%;
   overflow: hidden;
   padding: 1px 6px;
-  border: 1px solid var(--metre-line-strong, var(--border));
+  border: 1px solid var(--pk-perm-rule);
   border-radius: 4px;
   background: var(--metre-bg, var(--bg));
   color: var(--metre-text, var(--text));
@@ -59,7 +54,7 @@ html[data-laolao-mode="metre"] openclaw-exec-approval .pk-perm-q__cmd {
   white-space: nowrap;
 }
 html[data-laolao-mode="metre"] openclaw-exec-approval .pk-perm-q__who {
-  color: var(--pk-perm-q-ink2);
+  color: var(--pk-perm-ink2);
   font: 400 12px/1.4 var(--metre-sans, inherit);
 }
 html[data-laolao-mode="metre"] openclaw-exec-approval .pk-perm-q__err {

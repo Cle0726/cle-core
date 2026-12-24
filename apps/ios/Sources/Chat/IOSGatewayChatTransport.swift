@@ -11,6 +11,8 @@ struct IOSGatewayChatTransport: OpenClawChatTransport {
     private let gateway: GatewayNodeSession
     private let globalAgentId: String?
     private let outboxGatewayID: String?
+    /// False for an app without a level picker: the gateway then uses its own level for the session.
+    private let sendsThinkingLevel: Bool
 
     var outboxRequiresSessionRoutingContract: Bool {
         true
@@ -95,7 +97,7 @@ struct IOSGatewayChatTransport: OpenClawChatTransport {
         var agentId: String?
         var expectedSessionRoutingContract: String?
         var message: String
-        var thinking: String
+        var thinking: String?
         var attachments: [OpenClawChatAttachmentPayload]?
         var timeoutMs: Int
         var idempotencyKey: String
@@ -136,9 +138,11 @@ struct IOSGatewayChatTransport: OpenClawChatTransport {
     init(
         gateway: GatewayNodeSession,
         globalAgentId: String? = nil,
-        outboxGatewayID: String? = nil)
+        outboxGatewayID: String? = nil,
+        sendsThinkingLevel: Bool = true)
     {
         self.gateway = gateway
+        self.sendsThinkingLevel = sendsThinkingLevel
         let normalized = globalAgentId?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         self.globalAgentId = normalized?.isEmpty == false ? normalized : nil
         let normalizedGatewayID = outboxGatewayID?.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -251,7 +255,7 @@ struct IOSGatewayChatTransport: OpenClawChatTransport {
         agentId: String? = nil,
         expectedSessionRoutingContract: String? = nil,
         message: String,
-        thinking: String,
+        thinking: String?,
         idempotencyKey: String,
         attachments: [OpenClawChatAttachmentPayload]) throws -> String
     {
@@ -655,7 +659,7 @@ struct IOSGatewayChatTransport: OpenClawChatTransport {
             agentId: target.agentID,
             expectedSessionRoutingContract: expectedSessionRoutingContract,
             message: message,
-            thinking: thinking,
+            thinking: self.sendsThinkingLevel ? thinking : nil,
             idempotencyKey: idempotencyKey,
             attachments: attachments)
         do {

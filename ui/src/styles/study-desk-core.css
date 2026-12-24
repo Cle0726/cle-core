@@ -1827,7 +1827,10 @@ html[data-theme-mode="dark"] .pk-ink .pk-taped::after,
   outline: 2px solid var(--pink);
   outline-offset: 4px;
 }
-#pinkie-study-desk [hidden] {
+/* Game stage styles load later and set display on these two optional HUD
+   nodes. Retain hidden semantics without relying on the retired sheet's priority. */
+#pinkie-study-desk [hidden],
+#pinkie-study-desk :is(.pkq-banner, .pkq-hearts)[hidden] {
   display: none;
 }
 #pinkie-study-desk .desk-content {
@@ -1940,6 +1943,11 @@ html[data-pinkie-study-desk]:not([data-pinkie-study-desk="chat"])
   ) {
   display: none;
 }
+/* The native desk controller owns these controls in both its chat and desk
+   views. The legacy learning activity can still mount its fallback next to
+   the composer; keep it and the redundant shortcuts out of layout until
+   the controller unmounts and removes data-pinkie-study-desk. The desk's
+   own stage is .view[data-view="stage"], not .laolao-learning-stage. */
 html[data-pinkie-study-desk]
   :is(.laolao-learning-stage, .laolao-learning-notebook-button, .laolao-companion) {
   display: none;
