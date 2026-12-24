@@ -2,7 +2,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
 
-const file = __dirname + "/boot/825-pinkie-icons-foundation.css";
+const file = __dirname + "/boot/826-pinkie-icons-foundation.css";
 const css = existsSync(file) ? readFileSync(file, "utf8") : "";
 
 function fixture(body: string) {

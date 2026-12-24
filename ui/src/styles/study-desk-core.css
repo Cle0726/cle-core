@@ -1943,6 +1943,11 @@ html[data-pinkie-study-desk]:not([data-pinkie-study-desk="chat"])
   ) {
   display: none;
 }
+/* The native desk controller owns these controls in both its chat and desk
+   views. The legacy learning activity can still mount its fallback next to
+   the composer; keep it and the redundant shortcuts out of layout until
+   the controller unmounts and removes data-pinkie-study-desk. The desk's
+   own stage is .view[data-view="stage"], not .laolao-learning-stage. */
 html[data-pinkie-study-desk]
   :is(.laolao-learning-stage, .laolao-learning-notebook-button, .laolao-companion) {
   display: none;

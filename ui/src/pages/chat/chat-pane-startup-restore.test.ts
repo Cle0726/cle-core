@@ -297,12 +297,17 @@ describe("chat-pane startup ask-user restore", () => {
 });
 
 const MODEL_PAIR = ["provider/a", "provider/b"] as const;
-const runningView: SideBySideView = { phase: "running" };
+const runningView: SideBySideView & { ok: true; active: true; id: string } = {
+  ok: true,
+  active: true,
+  id: "synthetic-id",
+  phase: "running",
+};
 
 const hosts: HTMLElement[] = [];
 
 function sideBySideHarness() {
-  const request = vi.fn(async () => runningView);
+  const request = vi.fn(async (): Promise<unknown> => runningView);
   const controller = createSideBySideController({
     isActive: () => true,
     getSessionKey: () => SESSION,
@@ -327,8 +332,16 @@ function sideBySideHarness() {
     handleSendChat: vi.fn(async () => {}),
   };
   const interceptSend = vi.fn(async (send: () => Promise<void>) => send());
+  const host = document.createElement("div");
+  document.body.append(host);
+  hosts.push(host);
   const pane = {
     state,
+    active: true,
+    attachmentSessionGeneration: 0,
+    querySelector: host.querySelector.bind(host),
+    querySelectorAll: host.querySelectorAll.bind(host),
+    contains: host.contains.bind(host),
     paneId: "single",
     context: { agents: { state: { agentsList: null } }, gateway: { snapshot: {} } },
     renderPaneHeader: () => nothing,
@@ -337,10 +350,6 @@ function sideBySideHarness() {
       | { interceptSend: typeof interceptSend; view: () => null }
       | undefined,
   };
-  const host = document.createElement("div");
-  document.body.append(host);
-  hosts.push(host);
-
   function renderPane() {
     const proto = capturedPaneCtor.prototype as { render(this: typeof pane): TemplateResult };
     render(proto.render.call(pane), host);
@@ -752,11 +761,60 @@ describe("chat-pane side-by-side send wiring", () => {
       models: MODEL_PAIR,
       text: "compare this",
     });
-    expect(h.state.handleChatDraftChange).toHaveBeenLastCalledWith("");
+    expect(h.state.chatMessage).toBe("   compare this   ");
     expect(h.state.handleSendChat).not.toHaveBeenCalled();
     expect(h.interceptSend).not.toHaveBeenCalled();
     await vi.waitFor(() => expect(h.controller.view(SESSION)?.phase).toBe("running"));
+    await vi.waitFor(() => expect(h.state.handleChatDraftChange).toHaveBeenLastCalledWith(""));
   });
+  it("the mounted composer click registers the startup-home submission and never calls normal chat", async () => {
+    const h = sideBySideHarness();
+    h.arm();
+    let resolve!: (value: unknown) => void;
+    h.request.mockReturnValueOnce(
+      new Promise((done) => {
+        resolve = done;
+      }),
+    );
+    let preparation:
+      | import("../../lib/companion/startup-home-controller.ts").NativeSendPrepareFn
+      | undefined;
+    const delegateNativeSend = vi.fn(
+      (_button: HTMLButtonElement, prepare: NonNullable<typeof preparation>) => {
+        preparation = prepare;
+        return true;
+      },
+    );
+    vi.stubGlobal("__laolaoStartupHome", { delegateNativeSend });
+    try {
+      h.clickSend();
+      const button = h.host.querySelector<HTMLButtonElement>(".chat-send-btn")!;
+      const input = h.host.querySelector<HTMLTextAreaElement>("textarea")!;
+      expect(delegateNativeSend).toHaveBeenCalledExactlyOnceWith(button, expect.any(Function));
+      expect(h.request).not.toHaveBeenCalled();
+      const result = await preparation!(
+        () => false,
+        () => true,
+        { input, text: "   compare this   " },
+      );
+      expect(result?.status).toBe("side-by-side");
+      expect(h.request).toHaveBeenCalledExactlyOnceWith("pinkie.chat.sideBySide", {
+        key: SESSION,
+        models: MODEL_PAIR,
+        text: "compare this",
+      });
+      expect(h.state.chatMessage).toBe("   compare this   ");
+      resolve(runningView);
+      expect(await result?.submission).toBe(true);
+      expect(h.state.chatMessage).toBe("");
+      expect(h.state.handleSendChat).not.toHaveBeenCalled();
+      expect(h.interceptSend).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+      h.controller.dispose();
+    }
+  });
+
   it("keeps the live session model when the catalog id already carries its provider prefix", async () => {
     const h = await mountSideBySidePane({
       catalog: [

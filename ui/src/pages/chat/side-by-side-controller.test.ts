@@ -45,8 +45,11 @@ function runningView(
   leftStatus = "running",
   rightStatus = "running",
   phase = "running",
-): SideBySideView {
+): SideBySideView & { ok: true; active: true; id: string } {
   return {
+    ok: true,
+    active: true,
+    id: UUID,
     phase,
     models: ["model/a", "model/b"],
     sides: {
@@ -299,6 +302,26 @@ describe("side-by-side controller: capability detection", () => {
       message: SIDE_BY_SIDE_UNSUPPORTED_MESSAGE,
     });
     expect(h.request).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    {},
+    { ok: false, error: "not accepted" },
+    { ok: true, active: false },
+    { ok: true, active: true, phase: "running" },
+  ])("does not accept an unconfirmed comparison response %j", async (response) => {
+    const h = makeHarness();
+    h.controller.arm(SESSION_KEY, true, { currentModel: "model/a" });
+    h.request.mockResolvedValueOnce(response);
+    const result = await h.controller.startComparison({
+      key: SESSION_KEY,
+      text: "keep draft",
+      models: ["model/a", "model/b"],
+    });
+    expect(result.ok).toBe(false);
+    expect(h.controller.getSnapshot(SESSION_KEY).busy).toBe(false);
+    expect(h.controller.view(SESSION_KEY)).toBeNull();
+    expect(h.storage.data.has(sideBySidePairStorageKey("metre"))).toBe(false);
   });
 
   it("keeps supported() true on non-unknown-method errors", async () => {

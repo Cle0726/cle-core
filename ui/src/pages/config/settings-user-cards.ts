@@ -717,26 +717,29 @@ export function mountSettingsUserCards(root: HTMLElement, request: SettingsReque
     }
     const pollWechat = mountMessaging("wechat", "微信", "unrestricted");
     const pollFeishu = mountMessaging("feishu", "飞书", "learning");
-    const field = row(project, "QQ 绑定的项目").control;
-    const input = make("input", "messaging-input", field);
+    const qqSection = make("div", "messaging-connection", project);
+    qqSection.dataset.messagingChannel = "qq";
+    const qqRow = row(qqSection, "QQ", "QQ 聊天固定使用项目模式，会话单独保存。");
+    const field = make("div", "messaging-project", qqSection);
+    const projectField = make("label", "messaging-field", field);
+    make("span", "row-title", projectField, "QQ 绑定的项目");
+    const input = make("input", "messaging-input", projectField);
     input.type = "text";
     input.maxLength = 4096;
+    input.autocomplete = "off";
+    input.spellcheck = false;
     input.placeholder = "粘贴项目文件夹的完整路径";
     input.setAttribute("aria-label", "QQ 绑定的项目");
     let revision = 0;
     let picking = false;
-    input.addEventListener(
-      "input",
-      () => {
-        revision++;
-      },
-      { signal },
-    );
+    input.addEventListener("input", () => revision++, { signal });
     const choose = button(field, "选择文件夹", () => {
+      if (busy || picking || !available || !panel.hidden) {
+        return;
+      }
       const at = revision;
       picking = true;
-      choose.disabled = true;
-      connect.disabled = true;
+      syncProjectControls();
       void pickSettingsProjectFolder(input.value, win, signal)
         .then((path) => {
           if (active() && at === revision && path !== null) {
@@ -747,81 +750,305 @@ export function mountSettingsUserCards(root: HTMLElement, request: SettingsReque
         .finally(() => {
           picking = false;
           if (active()) {
-            choose.disabled = false;
-            connect.disabled = busy || !available || !panel.hidden;
+            syncProjectControls();
           }
         });
     });
-    choose.hidden = !win.webkit?.messageHandlers?.laolaoProjectFolder;
-    const projectStatus = status(project);
-    const panel = make("div", "messaging-panel", project);
+    choose.hidden =
+      typeof win.webkit?.messageHandlers?.laolaoProjectFolder?.postMessage !== "function";
+    make("p", "soft-note", qqSection, "先选定 QQ 要处理的项目，再扫码连接。");
+    const bound = make("p", "soft-note", qqSection);
+    bound.classList.add(prefix + "messaging-bound");
+    bound.hidden = true;
+    const panel = make("div", "messaging-panel", qqSection);
     panel.hidden = true;
     const qr = make("img", "messaging-qr", panel);
     qr.alt = "用手机 QQ 扫描，连接碧琪项目模式";
     qr.hidden = true;
-    const pairing = make("input", "messaging-input", panel);
-    pairing.placeholder = "QQ 机器人私信里的配对码";
+    qr.width = qr.height = 280;
+    const guide = make("p", "soft-note", panel);
+    const qrLink = make("a", "messaging-link", panel, "打开QQ连接链接");
+    qrLink.target = "_blank";
+    qrLink.rel = "noopener noreferrer";
+    qrLink.hidden = true;
+    const verifyForm = make("form", "messaging-verify", panel);
+    verifyForm.hidden = true;
+    const pairing = make("input", "messaging-input", verifyForm);
+    pairing.placeholder = "粘贴配对码";
+    pairing.autocomplete = "one-time-code";
+    pairing.spellcheck = false;
+    pairing.maxLength = 128;
     pairing.setAttribute("aria-label", "QQ 配对码");
     let busy = false;
     let polling = false;
+    let unsupported = false;
     let epoch = 0;
     let available = false;
     let job: Record<string, unknown> = {};
-    const verify = button(panel, "确认配对", () => {
-      const code = pairing.value.trim();
-      if (code && job.state === "pairing") {
-        pairing.value = "";
-        void action("login.verify", { id: job.id, code, projectRoot: input.value.trim() });
+    const verify = button(verifyForm, "确认配对", () => submitPairing());
+    function submitPairing() {
+      if (busy || picking || !available || job.state !== "pairing") {
+        return;
       }
-    });
-    button(panel, "取消连接", () => void action("login.cancel", { id: job.id }));
+      const code = pairing.value.trim();
+      pairing.value = "";
+      if (!code) {
+        projectStatus.textContent = "请填入 QQ 机器人私信里的配对码。";
+        return;
+      }
+      void action("login.verify", { id: job.id, code, projectRoot: input.value.trim() });
+    }
+    verifyForm.addEventListener(
+      "submit",
+      (event) => {
+        event.preventDefault();
+        if (active()) {
+          submitPairing();
+        }
+      },
+      { signal },
+    );
+    const cancel = button(
+      panel,
+      "取消连接",
+      () => void action("login.cancel", { id: job.id }),
+      "text-button",
+    );
     const connect = button(
-      field,
+      qqRow.control,
       "连接QQ",
       () => void action("login.start", { projectRoot: input.value.trim() }),
     );
+    connect.classList.add(prefix + "button--primary");
     connect.disabled = true;
+    const manual = make("details", "messaging-manual", qqSection);
+    manual.hidden = true;
+    make("summary", "channels-summary", manual, "使用已有机器人");
+    make("p", "soft-note", manual, "填入已有机器人的 App ID 和 App Secret。");
+    const manualForm = make("form", "messaging-form", manual);
+    const credentialField = (label: string, type: string, maxLength: number) => {
+      const host = make("label", "messaging-field", manualForm);
+      make("span", "row-title", host, label);
+      const control = make("input", "messaging-input", host);
+      control.setAttribute("aria-label", label);
+      control.type = type;
+      control.maxLength = maxLength;
+      control.autocomplete = type === "password" ? "new-password" : "off";
+      control.spellcheck = false;
+      control.required = true;
+      return control;
+    };
+    const appId = credentialField("App ID", "text", 128);
+    const appSecret = credentialField("App Secret", "password", 1024);
+    const manualSubmit = make("button", "button", manualForm, "保存并连接");
+    manualSubmit.type = "submit";
+    manualForm.addEventListener(
+      "submit",
+      (event) => {
+        event.preventDefault();
+        const credentials = { appId: appId.value.trim(), appSecret: appSecret.value.trim() };
+        appId.value = "";
+        appSecret.value = "";
+        if (!active() || manualSubmit.disabled) {
+          return;
+        }
+        if (!credentials.appId || !credentials.appSecret) {
+          projectStatus.textContent = "请填入 App ID 和 App Secret。";
+          return;
+        }
+        void action("login.manual", { ...credentials, projectRoot: input.value.trim() });
+      },
+      { signal },
+    );
+    const accounts = make("div", "messaging-accounts", qqSection);
+    const accountNodes = new Map<
+      string,
+      { node: HTMLElement; label: HTMLElement; disconnect: HTMLButtonElement }
+    >();
+    const projectStatus = status(qqSection);
+    // The Product manager emits fixed user-facing messages. Do not display
+    // arbitrary provider/transport text: it can include the submitted secret
+    // or pairing code even when returned as a successful status snapshot.
+    const publicJobMessages = new Set([
+      "正在准备QQ连接…",
+      "二维码过期了，正在刷新…",
+      "用手机QQ扫一扫，按手机提示确认。",
+      "扫码已确认，正在接入项目模式…",
+      "正在验证应用信息…",
+      "机器人已保存。请在QQ发一句话，再填入收到的配对码，确认你的帐号。",
+      "请在QQ发一句话，再填入收到的配对码，确认你的帐号。",
+      "QQ帐号已确认，正在接通项目模式…",
+      "二维码已过期，请重新扫码。",
+      "二维码已过期或授权未完成，请重新扫码。",
+      "手机上取消了授权，请重新扫码。",
+      "QQ扫码未完成，请重试或手动填写应用信息。",
+      "应用信息没有通过验证，请检查 App ID 和 App Secret。",
+      "恢复连接未完成，请刷新后重试。",
+      "已改用手动连接。",
+      "已取消连接。",
+      "已断开连接。",
+      "连接服务已更新，请重新连接。",
+    ]);
+
+    function syncProjectControls() {
+      const inFlight = !panel.hidden;
+      const blocked = busy || picking || !available || inFlight;
+      connect.disabled = choose.disabled = input.disabled = blocked;
+      choose.hidden =
+        typeof win.webkit?.messageHandlers?.laolaoProjectFolder?.postMessage !== "function";
+      manualSubmit.disabled = appId.disabled = appSecret.disabled = blocked;
+      cancel.disabled = busy || !available || job.state === "finishing";
+      pairing.disabled = verify.disabled = busy || !available || job.state !== "pairing";
+      for (const account of accountNodes.values()) {
+        account.disconnect.disabled = blocked;
+      }
+    }
+    syncProjectControls();
     function renderProject(value: unknown) {
       if (!active()) {
         return;
       }
-      const data = record(value);
-      job = record(data.job);
-      available = data.available === true && data.agentId === "project";
+      const projectData = record(value);
+      job = record(projectData.job);
+      available = projectData.available === true && projectData.agentId === "project";
       const inFlight =
         available &&
         ["starting", "waiting", "confirming", "finishing", "pairing"].includes(String(job.state));
       panel.hidden = !inFlight;
-      connect.disabled = busy || picking || !available || inFlight;
-      choose.disabled = busy || picking || inFlight;
-      input.disabled = inFlight || busy;
+      manual.hidden = !available;
+      if (!revision) {
+        input.value = typeof projectData.projectRoot === "string" ? projectData.projectRoot : "";
+      }
+      const projectReady = isAbsoluteProjectPath(projectData.projectRoot);
+      bound.hidden = !projectReady;
+      bound.textContent = projectReady ? `当前连接的项目：${projectData.projectRoot}` : "";
+      const needsPairing = inFlight && job.state === "pairing";
+      verifyForm.hidden = pairing.hidden = verify.hidden = !needsPairing;
+      guide.textContent = needsPairing
+        ? "先给 QQ 机器人发一条私信，再把它回复的配对码填在这里。"
+        : "用手机 QQ 扫一扫，按手机上的提示连接机器人。QQ 聊天会单独保存。";
+      if (!needsPairing) {
+        pairing.value = "";
+      }
+      const showQr = inFlight && !needsPairing && job.state !== "finishing";
       const img =
         typeof job.qrDataUrl === "string" &&
         /^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(job.qrDataUrl)
           ? job.qrDataUrl
           : "";
-      qr.hidden = !inFlight || !img || job.state === "pairing";
-      if (!qr.hidden) {
-        qr.src = img;
-      } else {
+      qr.hidden = !showQr || !img;
+      if (qr.hidden) {
         qr.removeAttribute("src");
+      } else if (qr.getAttribute("src") !== img) {
+        qr.src = img;
       }
-      pairing.hidden = verify.hidden = job.state !== "pairing";
-      if (!revision && typeof data.projectRoot === "string") {
-        input.value = data.projectRoot;
+      let href = "";
+      try {
+        const url = new URL(String(job.qrUrl ?? ""));
+        if (
+          url.protocol === "https:" &&
+          url.hostname === "q.qq.com" &&
+          !url.username &&
+          !url.password &&
+          !url.port
+        ) {
+          href = url.href;
+        }
+      } catch {
+        /* Only the official QQ host is rendered as a clickable link. */
       }
-      projectStatus.textContent =
-        typeof job.message === "string"
-          ? job.message
-          : isAbsoluteProjectPath(data.projectRoot)
-            ? `当前连接的项目：${data.projectRoot}`
-            : available
-              ? "还没有连接 QQ。"
-              : "QQ 连接暂时还没准备好。";
+      qrLink.hidden = !showQr || !href;
+      if (qrLink.hidden) {
+        qrLink.removeAttribute("href");
+      } else {
+        qrLink.href = href;
+      }
+      const visible = new Set<string>();
+      let connectedCount = 0;
+      let unpaired = false;
+      for (const account of available && Array.isArray(projectData.accounts)
+        ? projectData.accounts.map(record)
+        : []) {
+        if (
+          account.enabled !== true ||
+          typeof account.accountId !== "string" ||
+          !(account.configured || account.connected || account.needsPairing)
+        ) {
+          continue;
+        }
+        const id = account.accountId;
+        visible.add(id);
+        const connected =
+          account.routeReady === true &&
+          account.connected === true &&
+          account.paired === true &&
+          projectReady;
+        if (connected) {
+          connectedCount++;
+        }
+        if (account.paired !== true) {
+          unpaired = true;
+        }
+        let nodes = accountNodes.get(id);
+        if (!nodes) {
+          const node = make("div", "messaging-account", accounts);
+          const label = make("span", "channel-name", node);
+          const disconnect = button(
+            node,
+            "断开QQ",
+            () => void action("disconnect", { accountId: id }),
+            "text-button",
+          );
+          nodes = { node, label, disconnect };
+          accountNodes.set(id, nodes);
+        }
+        nodes.label.textContent = connected
+          ? "QQ已连接 · 项目模式"
+          : account.paired !== true
+            ? "QQ等待配对 · 项目模式"
+            : "QQ已保存，尚未接通项目模式";
+      }
+      for (const [id, nodes] of accountNodes) {
+        if (!visible.has(id)) {
+          nodes.node.remove();
+          accountNodes.delete(id);
+        }
+      }
+      connect.textContent = inFlight ? "正在连接…" : connectedCount ? "重新扫码" : "连接QQ";
+      syncProjectControls();
+      projectStatus.textContent = !available
+        ? "QQ 连接暂时还没准备好。"
+        : inFlight || ["error", "expired", "cancelled"].includes(String(job.state))
+          ? typeof job.message === "string" && publicJobMessages.has(job.message)
+            ? job.message
+            : needsPairing
+              ? "请填入 QQ 私信里的配对码。"
+              : job.state === "error"
+                ? "连接未完成，请刷新状态后重试。"
+                : job.state === "expired"
+                  ? "二维码已过期，请重新扫码。"
+                  : job.state === "cancelled"
+                    ? "已取消连接。"
+                    : "正在连接，请稍等…"
+          : connectedCount
+            ? "QQ已连接到项目模式，聊天会单独保存。"
+            : visible.size
+              ? unpaired
+                ? "QQ 机器人还需要配对，请点击连接 QQ 继续。"
+                : "QQ机器人已保存，尚未接通项目模式。"
+              : "还没有连接 QQ。";
+      projectStatus.dataset.state =
+        !available || job.state === "error" || job.state === "expired"
+          ? "error"
+          : inFlight
+            ? "busy"
+            : connectedCount
+              ? "success"
+              : "";
     }
 
     function poll() {
-      if (!active() || busy || picking || polling) {
+      if (!active() || busy || picking || polling || unsupported) {
         return;
       }
       const at = epoch;
@@ -833,8 +1060,14 @@ export function mountSettingsUserCards(root: HTMLElement, request: SettingsReque
               renderProject(data);
             }
           },
-          () => {
+          (error: unknown) => {
             if (active() && epoch === at && !busy) {
+              const message = error instanceof Error ? error.message : String(error ?? "");
+              if (/unknown method|method (?:not found|not registered)|未知方法/i.test(message)) {
+                unsupported = true;
+                qqSection.hidden = true;
+                return;
+              }
               projectStatus.textContent = "暂时无法读取 QQ 状态。";
             }
           },
@@ -844,18 +1077,53 @@ export function mountSettingsUserCards(root: HTMLElement, request: SettingsReque
         });
     }
     async function action(operation: string, params: Record<string, unknown>) {
-      if (busy || picking || !available) {
+      if (!active() || busy || picking || !available || unsupported) {
         return;
       }
-      if (operation !== "login.cancel" && !isAbsoluteProjectPath(params.projectRoot)) {
+      if (
+        ["login.start", "login.manual", "login.verify"].includes(operation) &&
+        !isAbsoluteProjectPath(params.projectRoot)
+      ) {
         projectStatus.textContent = "请先选择 QQ 绑定的项目，或填入完整路径。";
+        return;
+      }
+      if (
+        operation === "login.verify" &&
+        (job.state !== "pairing" || !params.id || params.id !== job.id)
+      ) {
+        projectStatus.textContent = "这次配对已经结束，请重新连接 QQ。";
+        return;
+      }
+      if (
+        (operation === "login.start" ||
+          operation === "login.manual" ||
+          operation === "disconnect") &&
+        !panel.hidden
+      ) {
+        return;
+      }
+      if (
+        operation === "disconnect" &&
+        (typeof params.accountId !== "string" || !accountNodes.has(params.accountId))
+      ) {
+        return;
+      }
+      if (
+        operation === "login.cancel" &&
+        (panel.hidden || job.state === "finishing" || !params.id || params.id !== job.id)
+      ) {
         return;
       }
       busy = true;
       epoch++;
-      connect.disabled = true;
-      choose.disabled = true;
-      input.disabled = true;
+      syncProjectControls();
+      projectStatus.textContent =
+        operation === "disconnect"
+          ? "正在断开…"
+          : operation === "login.cancel"
+            ? "正在取消…"
+            : "正在连接，请稍等…";
+      projectStatus.dataset.state = "busy";
       try {
         const result = await request("pinkie.qq." + operation, params);
         busy = false;
@@ -863,10 +1131,9 @@ export function mountSettingsUserCards(root: HTMLElement, request: SettingsReque
       } catch {
         busy = false;
         if (active()) {
+          syncProjectControls();
           projectStatus.textContent = "连接未完成，请刷新状态后重试。";
-          connect.disabled = !available;
-          choose.disabled = false;
-          input.disabled = false;
+          projectStatus.dataset.state = "error";
         }
       }
     }
