@@ -82,7 +82,7 @@ struct TimetableTests {
             Course(id: "b", name: "b", day: 1, from: 2, to: 3),
             Course(id: "c", name: "c", day: 1, start: "18:30", end: "20:55"),
         ])
-        let placed = table.lessons(on: self.day("2027-03-01")).map { (lesson: $0, rows: rows(of: $0, in: table)) }
+        let placed = table.lessons(on: self.day("2027-03-01")).map { PlacedLesson(lesson: $0, rows: rows(of: $0, in: table)) }
         #expect(placed.map(\.rows) == [1...2, 2...3, 9...11])
         #expect(sideBySide(placed).map(\.count) == [2, 1])
     }

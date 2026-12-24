@@ -144,9 +144,15 @@ func rows(of lesson: Lesson, in table: Timetable) -> ClosedRange<Int> {
     return row...row
 }
 
+struct PlacedLesson: Identifiable {
+    var lesson: Lesson
+    var rows: ClosedRange<Int>
+    var id: String { self.lesson.id }
+}
+
 /// Classes that overlap, together, so that none hides another.
-func sideBySide(_ lessons: [(lesson: Lesson, rows: ClosedRange<Int>)]) -> [[(lesson: Lesson, rows: ClosedRange<Int>)]] {
-    var groups: [[(lesson: Lesson, rows: ClosedRange<Int>)]] = []
+func sideBySide(_ lessons: [PlacedLesson]) -> [[PlacedLesson]] {
+    var groups: [[PlacedLesson]] = []
     for item in lessons.sorted(by: { $0.rows.lowerBound < $1.rows.lowerBound }) {
         if let open = groups.last, open.contains(where: { $0.rows.upperBound >= item.rows.lowerBound }) { groups[groups.count - 1].append(item) } else { groups.append([item]) }
     }
@@ -201,12 +207,12 @@ private struct WeekGrid: View {
 
     private func column(_ day: Day, _ count: Int) -> some View {
         let off = self.table.cancelled(on: day)
-        let groups = sideBySide((self.table.lessons(on: day) + off).map { (lesson: $0, rows: rows(of: $0, in: self.table)) })
+        let groups = sideBySide((self.table.lessons(on: day) + off).map { PlacedLesson(lesson: $0, rows: rows(of: $0, in: self.table)) })
         return ZStack(alignment: .top) {
             Color.clear
             ForEach(groups.indices, id: \.self) { at in
                 HStack(alignment: .top, spacing: 2) {
-                    ForEach(groups[at], id: \.lesson.id) { item in
+                    ForEach(groups[at]) { item in
                         self.cell(item.lesson, item.rows, off: off.contains(item.lesson)).padding(.top, CGFloat(item.rows.lowerBound - 1) * self.height)
                     }
                 }
@@ -218,8 +224,9 @@ private struct WeekGrid: View {
     }
 
     private func cell(_ lesson: Lesson, _ rows: ClosedRange<Int>, off: Bool) -> some View {
-        // Swift's own hash changes with every launch; the colour of a class must not.
-        let tint = Self.tints[lesson.course.name.unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) & 0xFFFF } % Self.tints.count]
+        var names: [String] = []
+        for course in self.table.courses where !names.contains(course.name) { names.append(course.name) }
+        let tint = Self.tints[(names.firstIndex(of: lesson.course.name) ?? 0) % Self.tints.count]
         return Button { self.onOpen(lesson) } label: {
             VStack(alignment: .leading, spacing: 2) {
                 Text(lesson.course.name).font(.system(size: 11, weight: .semibold)).lineLimit(rows.count == 1 ? 2 : 4)

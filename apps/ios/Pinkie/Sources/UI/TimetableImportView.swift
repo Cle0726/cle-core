@@ -92,10 +92,11 @@ private final class SchoolSite: NSObject, WKNavigationDelegate, WKUIDelegate, WK
         self.view.navigationDelegate = self
         self.view.uiDelegate = self
         self.view.allowsBackForwardNavigationGestures = true
-        self.view.configuration.userContentController.add(self, name: "pinkieTimetable")
     }
 
-    /// The page keeps its message handler, and with it this object, alive until told otherwise.
+    /// The page keeps its message handler, and with it this object, alive until `close`.
+    func listen() { self.view.configuration.userContentController.add(self, name: "pinkieTimetable") }
+
     func close() {
         self.notice?.answer(false)
         self.notice = nil
@@ -244,8 +245,9 @@ private struct SchoolSiteView: View {
             .padding(.vertical, 10)
         }
         .onAppear {
-            self.site.onMessage = { [importing] in importing.receive($0) }
-            self.importing.answer = { [site] in site.run($0) }
+            self.site.onMessage = { [importing = self.importing] in importing.receive($0) }
+            self.importing.answer = { [site = self.site] in site.run($0) }
+            self.site.listen()
             self.site.address = self.adapter.url
             self.site.go(self.adapter.url)
         }

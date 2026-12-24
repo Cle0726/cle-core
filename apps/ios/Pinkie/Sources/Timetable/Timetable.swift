@@ -136,6 +136,12 @@ struct Lesson: Hashable, Identifiable, Sendable {
     var reminderText: String { [self.course.name, self.course.teacher].filter { !$0.isEmpty }.joined(separator: " · ") }
 }
 
+/// A class and the minute its reminder is due.
+struct Reminder: Hashable, Sendable {
+    var at: Moment
+    var lesson: Lesson
+}
+
 struct Timetable: Codable, Hashable, Sendable {
     var school = ""
     /// Any day of the first week.
@@ -216,16 +222,16 @@ struct Timetable: Codable, Hashable, Sendable {
     }
 
     /// The next reminders in order, each with the minute it is due.
-    func reminders(after now: Moment, limit: Int) -> [(at: Moment, lesson: Lesson)] {
+    func reminders(after now: Moment, limit: Int) -> [Reminder] {
         guard self.remindBefore > 0, !self.courses.isEmpty, let first = self.days(of: 1).first, let last = self.days(of: self.totalWeeks).last else { return [] }
-        var found: [(at: Moment, lesson: Lesson)] = []
+        var found: [Reminder] = []
         // The semester may begin months from now, after the holidays; a moved class may follow its end.
         var day = max(now.day, first)
         while day <= last + 14, found.count < limit {
             for lesson in self.lessons(on: day) {
                 guard let starts = lesson.startsAt else { continue }
                 let at = starts - self.remindBefore
-                if at > now { found.append((at, lesson)) }
+                if at > now { found.append(Reminder(at: at, lesson: lesson)) }
             }
             day = day + 1
         }
@@ -250,7 +256,7 @@ struct Timetable: Codable, Hashable, Sendable {
 func parseWeeks(_ text: String) -> [Int]? {
     var weeks = Set<Int>()
     for part in text.split(whereSeparator: { ",，、 ".contains($0) }) {
-        guard let match = part.wholeMatch(of: #/(\d{1,2})(?:[-–~～](\d{1,2}))?周?\(?([单双]?)\)?周?/#), let from = Int(match.1) else { return nil }
+        guard let match = part.wholeMatch(of: #/(\d{1,2})(?:[\-–~～](\d{1,2}))?周?\(?([单双]?)\)?周?/#), let from = Int(match.1) else { return nil }
         let to = match.2.flatMap { Int($0) } ?? from
         guard from >= 1, to >= from, to <= 60 else { return nil }
         weeks.formUnion((from...to).filter { match.3.isEmpty || $0 % 2 == (match.3 == "单" ? 1 : 0) })

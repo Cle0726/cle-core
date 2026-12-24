@@ -95,10 +95,10 @@ final class TimetableImport {
 
     /// Pages may only speak while the user is importing.
     func receive(_ text: String) {
-        guard self.running, let message = Self.parse(text) as? [String: Any], let data = message["data"] as? [String: Any] else { return }
+        guard self.running, let message = Self.parse(text) as? [String: Any], let action = message["action"] as? String, let data = message["data"] as? [String: Any] else { return }
         let id = message["id"] as? String
         let title = Self.text(data["title"]), said = Self.text(data["text"])
-        switch (message["action"] as? String, id) {
+        switch (action, id) {
         case ("toast", _): self.message = said
         case ("done", _): self.finish()
         case let ("alert", id?):
