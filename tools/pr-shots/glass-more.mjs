@@ -1,5 +1,5 @@
 // Run with: node --import tsx tools/pr-shots/glass-more.mjs --out shots
-// 毛玻璃补充验收图：记忆匣、白板、工作台、学习台、有内容的定时任务、官方服务开关、确认弹窗。
+// 毛玻璃补充验收图：记忆匣、白板、工作台、有内容的定时任务、官方服务开关、确认弹窗。
 // 只在碧琪模式下有意义（这些页面要注入和皮肤）。
 import { captureShots } from "./lib.mjs";
 
@@ -66,24 +66,6 @@ const workbench = {
     "pinkie.fs.stat": { stats: [{ path: "README.md", exists: true, kind: "file", size: 20, mtimeMs: 1 }] },
     "pinkie.fs.git": { repo: true, branch: "main", changes: [{ path: "src/game.js", status: "M" }] },
     "pinkie.fs.gitShow": { content: "", exists: false },
-  }),
-};
-
-const desk = {
-  ...base,
-  activeMode: "learning",
-  sessionKey: "agent:learning:main",
-  methodResponses: methods({
-    "pinkie.learning.focus.status": { active: false },
-    "pinkie.learning.game.state": {
-      form: { equipped: "daily", levels: {} },
-      wallet: { stars: 12, seals: 1, shards: {} },
-      today: { streak: 3, jar: { sets: 1, goal: 2 } },
-    },
-    "pinkie.learning.game.forms.list": { forms: [{ id: "daily", name: "日常碧琪" }] },
-    "pinkie.learning.game.awards.pending": { awards: [] },
-    "pinkie.learning.notes.toc": { inbox: 1, today: { count: 2 }, resting: 0, mistakes: 1, moved: 0, exams: [] },
-    "pinkie.learning.notes.list": { notes: [], triage: { state: "idle" } },
   }),
 };
 
@@ -168,7 +150,8 @@ async function openMemory(page) {
     await page.locator(".laolao-footer-more:visible").first().click();
     await page.locator('.laolao-footer-overflow__item[data-action="memory"]:visible').first().click();
   }
-  await page.locator("openclaw-memory-drawer .laolao-memory-card").first().waitFor({ timeout: 15000 });
+  // 记忆页是第一张，冷启动慢，多等一会儿。
+  await page.locator(".laolao-memory-card").first().waitFor({ timeout: 60000 });
 }
 
 const pages = [
@@ -196,27 +179,6 @@ const pages = [
     },
   },
   {
-    name: "glass-study-desk",
-    route: "chat",
-    scenario: desk,
-    ready: "#pinkie-study-desk",
-    // 学习台还没对外开放，要带预览开关才进得去。
-    prepare: async ({ page }) => {
-      await page.addInitScript(() => {
-        const mark = () => document.documentElement?.setAttribute("data-pinkie-desk-preview", "");
-        mark();
-        document.addEventListener("readystatechange", mark);
-      });
-    },
-    open: async (page) => {
-      const desk = page.locator("#pinkie-study-desk");
-      if (!(await desk.isVisible())) {
-        await page.getByText("学习台", { exact: true }).first().click({ timeout: 8000 });
-      }
-      await desk.waitFor({ state: "visible", timeout: 20000 });
-    },
-  },
-  {
     name: "glass-confirm",
     route: "chat",
     scenario: { ...base, methodResponses: methods() },
@@ -228,6 +190,8 @@ const pages = [
         request: { command: "git push origin main", cwd: "/proj", agentId: "main", sessionKey: "agent:main:main" },
       });
       await page.locator(".exec-approval-card").first().waitFor({ state: "visible", timeout: 15000 });
+      // 等弹窗的放大淡入动画走完再截。
+      await page.waitForTimeout(600);
     },
   },
   { name: "glass-cron-list", route: "cron", scenario: cron },

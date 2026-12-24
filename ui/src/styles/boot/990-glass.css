@@ -431,3 +431,27 @@ html:where(:not([data-laolao-mode="metre"]))[data-theme-mode="light"]:not([data-
   background: var(--glass-cell) !important;
   color: var(--glass-ink-soft) !important;
 }
+
+/* ── 确认弹窗（命令授权等）：和记忆匣一样的浅色模糊遮罩 + 实底毛玻璃。
+   原来遮罩是 80% 黑、弹窗又半透明，日间整块发灰。Metre 保留自己的。 */
+html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2) openclaw-modal-dialog {
+  background: rgba(92, 46, 72, 0.14);
+  backdrop-filter: blur(10px) saturate(112%);
+  -webkit-backdrop-filter: blur(10px) saturate(112%);
+}
+html:where(:not([data-laolao-mode="metre"]))[data-theme-mode="dark"]:not(#_g1):not(#_g2)
+  openclaw-modal-dialog,
+html:where(:not([data-laolao-mode="metre"]))[data-pinkie-night]:not(#_g1):not(#_g2)
+  openclaw-modal-dialog {
+  background: rgba(0, 0, 0, 0.5);
+}
+html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2)
+  openclaw-modal-dialog
+  .exec-approval-card {
+  border: 1px solid var(--glass-edge);
+  border-radius: var(--glass-radius-card);
+  background: var(--glass-strong);
+  box-shadow: var(--glass-shadow);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+}
