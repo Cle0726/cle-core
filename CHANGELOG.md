@@ -2,6 +2,14 @@
 
 Docs: https://docs.openclaw.ai
 
+## 2027.1.5
+
+### Changes
+
+- **K6 native UI parity:** close migration drift and restore feedback/settings icons, exam and image-viewer keyboard behavior, library reader state, and study-desk view ownership (#1629); complete native chat, shared foundations, and configuration/learning UI parity (#1630, #1631, #1638, #1642).
+- **Metre and sidebar parity:** complete board, backstage, backdrop, cat and permission UI (#1633); align engine, model picker, preferences and settings surfaces (#1634); restore native session actions, connection status, and single-owner memory drawer integration (#1639).
+- **Real-page A/B parity:** restore measured native CSS and interaction behavior, including startup and library surfaces (#1644, #1645); complete the remaining cold-start, chat viewport, side-by-side, and settings integration and deduplicate CSS boot registry prefixes without changing cascade order (#1649).
+
 ## 2027.1.4
 
 ### Changes
