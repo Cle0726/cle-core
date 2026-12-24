@@ -127,6 +127,8 @@ internal fun Wordmark(
   val ink = if (night) Color(0xFFFF5C9E) else Color(0xFFF4478C)
   val pointer = if (night) Color(0xFFFF2F86) else Color(0xFFE51D72)
   Canvas(modifier = modifier.semantics { contentDescription = "Pinkie" }) {
+    // With the keyboard up there is only a sliver left; a name squeezed into it is unreadable anyway.
+    if (size.height < 120f * density) return@Canvas
     val fit = minOf(size.width / SHEET_WIDTH, size.height / SHEET_HEIGHT)
     translate((size.width - SHEET_WIDTH * fit) / 2f, (size.height - SHEET_HEIGHT * fit) / 2f) {
       scale(fit, pivot = Offset.Zero) {
