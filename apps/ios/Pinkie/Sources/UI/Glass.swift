@@ -156,12 +156,6 @@ struct Problem: View {
     }
 }
 
-struct Avatar: View {
-    var size: CGFloat
-
-    var body: some View { Image("Avatar").resizable().scaledToFill().frame(width: self.size, height: self.size).clipShape(.circle).accessibilityHidden(true) }
-}
-
 /// One action at a time, with its failure in words the user can act on.
 @MainActor
 @Observable
