@@ -51,3 +51,18 @@ describe("sidebar-surface.css current row", () => {
     });
   }
 });
+
+it("restores native manager day contrast without targeting the legacy ID", () => {
+  const nativeSheet = new CSSStyleSheet();
+  nativeSheet.replaceSync(readFileSync(join(import.meta.dirname, "chat/sidebar.css"), "utf8"));
+  const contrast = [...nativeSheet.cssRules].find(
+    (rule) =>
+      rule instanceof CSSStyleRule &&
+      rule.selectorText.includes("[data-k6-sidebar-native].laolao-session-manager") &&
+      rule.selectorText.includes(".laolao-group__label") &&
+      rule.selectorText.includes(".pinkie-session-date"),
+  );
+  expect(contrast).toBeInstanceOf(CSSStyleRule);
+  expect((contrast as CSSStyleRule).style.opacity).toBe("1");
+  expect((contrast as CSSStyleRule).style.getPropertyPriority("opacity")).toBe("");
+});
