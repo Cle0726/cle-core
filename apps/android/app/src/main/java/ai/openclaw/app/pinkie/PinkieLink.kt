@@ -68,6 +68,8 @@ class PinkieLink(
   /**
    * Connects to one of the user's computers. The first time, or when [again] says the kept access no
    * longer works (the computer was reinstalled), fresh access is fetched from the computer itself.
+   * The remembered identity key is never dropped here: a failed connection must not make the phone
+   * trust a new key. A reinstalled computer gets a new id; signing out forgets every key.
    */
   suspend fun connect(
     computer: PinkieDevice,
@@ -75,7 +77,6 @@ class PinkieLink(
   ) {
     if (isPaired(computer.id) && !again) return connect(computer, auth = null)
     if (computer.online == false) throw PinkieException(OFFLINE)
-    if (again) PinkieE2EPins.clear(prefs, computer.id)
     val token =
       signedIn {
         api.join(

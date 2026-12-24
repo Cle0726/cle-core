@@ -136,8 +136,9 @@ class PinkieAccountApiTest {
   fun joiningOnlyNeedsTheSignedInPhone() =
     runTest {
       val random = SecureRandom()
+      val b64 = Base64.getUrlEncoder().withoutPadding()
       val idPriv = Ed25519PrivateKeyParameters(random)
-      val idPkB64 = Base64.getUrlEncoder().withoutPadding().encodeToString(idPriv.generatePublicKey().encoded)
+      val idPkB64 = b64.encodeToString(idPriv.generatePublicKey().encoded)
       val heard = mutableListOf<String>()
       var pinned: String? = null
       replies["GET /"] =
@@ -173,10 +174,15 @@ class PinkieAccountApiTest {
                     update(transcript, 0, transcript.size)
                   }.generateSignature()
               val salt = peerNonce + hostNonce
-              val p2c = ByteArray(32).also { HKDFBytesGenerator(SHA256Digest()).apply { init(HKDFParameters(shared, salt, "pinkie-e2e-v1/p2c".toByteArray())) }.generateBytes(it, 0, 32) }
-              val c2p = ByteArray(32).also { HKDFBytesGenerator(SHA256Digest()).apply { init(HKDFParameters(shared, salt, "pinkie-e2e-v1/c2p".toByteArray())) }.generateBytes(it, 0, 32) }
+              val p2c = ByteArray(32)
+              HKDFBytesGenerator(SHA256Digest())
+                .apply { init(HKDFParameters(shared, salt, "pinkie-e2e-v1/p2c".toByteArray())) }
+                .generateBytes(p2c, 0, 32)
+              val c2p = ByteArray(32)
+              HKDFBytesGenerator(SHA256Digest())
+                .apply { init(HKDFParameters(shared, salt, "pinkie-e2e-v1/c2p".toByteArray())) }
+                .generateBytes(c2p, 0, 32)
               hostSession = PinkieE2ESession(sendKey = c2p, recvKey = p2c, sendDir = 2, recvDir = 1)
-              val b64 = Base64.getUrlEncoder().withoutPadding()
               webSocket.send(
                 buildJsonObject {
                   put("type", "pinkie.e2e.ack")
@@ -194,7 +200,8 @@ class PinkieAccountApiTest {
               bytes: ByteString,
             ) {
               val active = requireNotNull(hostSession)
-              heard += active.open(bytes.toByteArray()).data.toString(Charsets.UTF_8)
+              val opened = active.open(bytes.toByteArray())
+              heard += opened.data.toString(Charsets.UTF_8)
               webSocket.send(active.sealText("""{"type":"pinkie.join","bootstrapToken":"once"}""").toByteString())
               webSocket.close(1000, null)
             }

@@ -211,39 +211,39 @@ class PinkieAccountApi(
                 onPin = onPin,
                 listener =
                   object : WebSocketListener() {
-                  override fun onOpen(
-                    webSocket: WebSocket,
-                    response: Response,
-                  ) {
-                    webSocket.send(JOIN)
-                  }
+                    override fun onOpen(
+                      webSocket: WebSocket,
+                      response: Response,
+                    ) {
+                      webSocket.send(JOIN)
+                    }
 
-                  override fun onMessage(
-                    webSocket: WebSocket,
-                    text: String,
-                  ) {
-                    // The gateway behind the computer greets first; only the answer to JOIN counts.
-                    val reply = runCatching { json.parseToJsonElement(text) as? JsonObject }.getOrNull()
-                    if (reply.text("type") == "pinkie.join" && waiting.isActive) waiting.resume(reply.text("bootstrapToken"))
-                  }
+                    override fun onMessage(
+                      webSocket: WebSocket,
+                      text: String,
+                    ) {
+                      // The gateway behind the computer greets first; only the answer to JOIN counts.
+                      val reply = runCatching { json.parseToJsonElement(text) as? JsonObject }.getOrNull()
+                      if (reply.text("type") == "pinkie.join" && waiting.isActive) waiting.resume(reply.text("bootstrapToken"))
+                    }
 
-                  override fun onClosing(
-                    webSocket: WebSocket,
-                    code: Int,
-                    reason: String,
-                  ) {
-                    webSocket.close(1000, null)
-                    if (waiting.isActive) waiting.resume(null)
-                  }
+                    override fun onClosing(
+                      webSocket: WebSocket,
+                      code: Int,
+                      reason: String,
+                    ) {
+                      webSocket.close(1000, null)
+                      if (waiting.isActive) waiting.resume(null)
+                    }
 
-                  override fun onFailure(
-                    webSocket: WebSocket,
-                    t: Throwable,
-                    response: Response?,
-                  ) {
-                    if (waiting.isActive) waiting.resume(null)
-                  }
-                },
+                    override fun onFailure(
+                      webSocket: WebSocket,
+                      t: Throwable,
+                      response: Response?,
+                    ) {
+                      if (waiting.isActive) waiting.resume(null)
+                    }
+                  },
               )
             waiting.invokeOnCancellation { socket.cancel() }
           }
