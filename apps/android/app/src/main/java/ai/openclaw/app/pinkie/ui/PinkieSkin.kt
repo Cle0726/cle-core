@@ -3,6 +3,7 @@ package ai.openclaw.app.pinkie.ui
 import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -81,7 +82,15 @@ internal fun SkinRow() {
             .selectable(selected = on, role = Role.RadioButton) { PinkieSkin.wear(context, teal) },
         contentAlignment = Alignment.Center,
       ) {
-        val colour = Color(if (teal) 0xFF3F8F92 else 0xFFE75D9C)
+        // Each dot is that skin's accent, as it looks right now.
+        val dark = isSystemInDarkTheme()
+        val colour =
+          Color(
+            when {
+              teal -> if (dark) 0xFF5FD4C8 else 0xFF0C756F
+              else -> if (dark) 0xFFFF8FBA else 0xFFC22566
+            },
+          )
         Box(Modifier.size(32.dp).border(2.dp, if (on) colour else Color.Transparent, CircleShape))
         Box(Modifier.size(22.dp).background(colour, CircleShape))
       }
