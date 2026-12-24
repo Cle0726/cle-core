@@ -106,6 +106,46 @@ describe("four tiers", () => {
     expect(toasts).toEqual(["加强档已固定，之后发送都会使用"]);
   });
 
+  it("uses all four exact tier assets and updates the armed button without losing its fallback", () => {
+    const asset = (path: string) => `/assets${path}`;
+    boot = startDeepThink(makeTarget({ __pinkieAsset: asset }));
+    nativeBtn()!.click();
+    for (const tier of boot!.api.tiers) {
+      const item = menuItem(tier.id);
+      const poster = item.querySelector("img")!;
+      const art = item.querySelector("video")!;
+      expect(poster.getAttribute("src")).toBe(asset(tier.artPath));
+      expect(art.getAttribute("src")).toBe(asset(tier.motionPath));
+      expect(art.getAttribute("poster")).toBe(asset(tier.artPath));
+      expect(art.muted).toBe(true);
+      expect(art.loop).toBe(true);
+      expect(art.playsInline).toBe(true);
+    }
+    menuItem("boost").click();
+    const poster = nativeBtn()!.querySelector("img")!;
+    const art = nativeBtn()!.querySelector("video")!;
+    expect(poster.getAttribute("src")).toBe(asset("/laolao-deep-think-boost.png"));
+    poster.dispatchEvent(new Event("error"));
+    art.dispatchEvent(new Event("error"));
+    expect(poster.hidden).toBe(true);
+    expect(art.hidden).toBe(true);
+    expect(nativeBtn()!.querySelector(".pinkie-deep-think__badge")?.textContent).toBe("Ⅱ");
+    boot!.api.setTier("full");
+    const fullPoster = nativeBtn()!.querySelector("img")!;
+    const fullArt = nativeBtn()!.querySelector("video")!;
+    expect(fullPoster.getAttribute("src")).toBe(asset("/laolao-deep-think-full.png"));
+    expect(fullArt.getAttribute("src")).toBe(asset("/laolao-deep-think-full.webm"));
+    poster.dispatchEvent(new Event("load"));
+    art.dispatchEvent(new Event("loadeddata"));
+    expect(fullPoster.hidden).toBe(true);
+    expect(fullArt.hidden).toBe(true);
+    boot!.api.setTier("");
+    expect(poster.hasAttribute("src")).toBe(false);
+    expect(art.hasAttribute("src")).toBe(false);
+    expect(fullPoster.hasAttribute("src")).toBe(false);
+    expect(fullArt.hasAttribute("src")).toBe(false);
+  });
+
   it("clicking the selected tier disarms and clears it", async () => {
     boot = startDeepThink(makeTarget());
     boot!.api.setTier("marathon");

@@ -77,3 +77,34 @@ it.each(["run", "slow", "warn", "done", "ask"])(
     }
   },
 );
+
+it.each(["light", "dark"])(
+  "preserves opaque narrow ask panel and new message border in %s",
+  (theme) => {
+    const frame = document.createElement("iframe");
+    frame.style.cssText = "width:390px;height:500px;border:0";
+    document.body.append(frame);
+    try {
+      const doc = frame.contentDocument!;
+      doc.documentElement.dataset.themeMode = theme;
+      const style = doc.createElement("style");
+      style.textContent = runCss.replace(/^@import[^;]+;/gm, "");
+      doc.head.append(style);
+      doc.body.innerHTML =
+        '<div class="agent-chat__composer-shell"><div class="pinkie-run-native-container"><section class="pinkie-run-native is-open" data-tone="ask"><div class="pk-run__dot"></div><div class="pk-run__body"><span class="pk-run__text">状态</span><span class="pk-run__meta">等你</span><div class="pk-run__actions"></div></div></section></div><button class="chat-new-messages">新消息</button></div>';
+      const css = (selector: string) =>
+        frame.contentWindow!.getComputedStyle(doc.querySelector(selector)!);
+      expect(css(".chat-new-messages").borderTopColor).toBe(
+        theme === "dark" ? "rgb(154, 127, 141)" : "rgb(192, 80, 127)",
+      );
+      if (theme === "dark") {
+        expect(css(".pk-run__body").backgroundColor).toBe("rgb(58, 32, 48)");
+      } else {
+        expect(css(".pk-run__body").backgroundImage).toContain("rgb(255, 230, 240)");
+        expect(css(".pk-run__body").backgroundImage).toContain("rgb(255, 240, 246)");
+      }
+    } finally {
+      frame.remove();
+    }
+  },
+);

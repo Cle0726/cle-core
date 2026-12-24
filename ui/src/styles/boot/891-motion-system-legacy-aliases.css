@@ -1,0 +1,15 @@
+/* The retained mode-menu / mode-transition effects still read these legacy
+ * custom properties. Alias only their roots (including the detached burst),
+ * so unrelated native controls keep the shared base.css easing definitions. */
+:where(
+  .laolao-mode-switcher,
+  .laolao-mode-menu,
+  .laolao-mode-button__portrait,
+  .laolao-mode-fx-burst,
+  .laolao-mode-transition--fx
+) {
+  --ease-out: var(--pinkie-motion-ease-out);
+  --ease-in: cubic-bezier(0.4, 0, 1, 1);
+  --ease-standard: var(--pinkie-motion-ease-standard);
+  --ease-spring: var(--pinkie-motion-ease-spring);
+}

@@ -11,6 +11,9 @@ export type ResumePagination = {
 
 export type ResumePane = HTMLElement & {
   active?: boolean;
+  sessionKey?: string;
+  paneId?: string;
+  __pinkieHistoryBrowsing?: boolean;
   attachmentSessionGeneration?: number;
   connectionGeneration?: number;
   loadingOlder?: boolean;
@@ -35,6 +38,9 @@ export type ResumePane = HTMLElement & {
     sessionsResult?: { sessions: { key: string; hasActiveRun?: boolean; status?: string }[] };
     resetToolStream?: () => void;
     requestUpdate?: () => void;
+    chatUserNearBottom?: boolean;
+    chatFollowLocked?: boolean;
+    scrollToBottom?: (options: { smooth: boolean }) => void;
   };
 };
 
@@ -149,8 +155,8 @@ function visibleUniqueRows(messages: unknown[]): unknown[] {
   });
 }
 
-export async function readResumePage(target: ResumeTarget, offset: number) {
-  const { state, key, client } = target;
+async function readPage(target: ResumeTarget, offset: number) {
+  const { key, client } = target;
   const agentId = /^agent:([^:]+):/u.exec(key)?.[1];
   const page = record(
     await client.request("chat.history", {
@@ -161,13 +167,10 @@ export async function readResumePage(target: ResumeTarget, offset: number) {
       maxChars: 240000,
     }),
   );
-  if (!target.current() || !Array.isArray(page.messages) || page.windowReset === true) {
+  if (!target.current() || !Array.isArray(page.messages)) {
     return null;
   }
   const sessionId = record(page.sessionInfo).sessionId ?? page.sessionId;
-  if (state.currentSessionId && sessionId && state.currentSessionId !== sessionId) {
-    return null;
-  }
   const hasMore = page.hasMore === true;
   if (
     hasMore &&
@@ -183,12 +186,89 @@ export async function readResumePage(target: ResumeTarget, offset: number) {
     ...(typeof page.totalMessages === "number" ? { totalMessages: page.totalMessages } : {}),
     ...(typeof sessionId === "string" ? { sessionId } : {}),
   };
-  return { messages: visibleUniqueRows(page.messages), pagination };
+  return {
+    messages: visibleUniqueRows(page.messages),
+    pagination,
+    windowReset: page.windowReset === true,
+  };
+}
+
+export async function readResumePage(target: ResumeTarget, offset: number) {
+  const page = await readPage(target, offset);
+  const sessionId = page?.pagination.sessionId;
+  if (
+    !page ||
+    page.windowReset ||
+    (target.state.currentSessionId && sessionId && target.state.currentSessionId !== sessionId)
+  ) {
+    return null;
+  }
+  return page;
+}
+
+/** Recover a bounded persisted tail, following the server's cursor rather than
+ * visible row counts. A reset between pages requires retrying the entire snapshot
+ * once: never compose rows from two incarnations. */
+export async function readResumeRecoveryHistory(target: ResumeTarget) {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    let messages: unknown[] = [];
+    let offset = 0;
+    let sessionId: string | undefined;
+    let totalMessages: number | undefined;
+    let windowReset = false;
+    let invalidated = false;
+    for (let pageIndex = 0; pageIndex < 12; pageIndex++) {
+      const page = await readPage(target, offset);
+      if (!page) {
+        return null;
+      }
+      const { pagination } = page;
+      if (
+        (sessionId && pagination.sessionId && sessionId !== pagination.sessionId) ||
+        (pageIndex > 0 && page.windowReset)
+      ) {
+        invalidated = true;
+        break;
+      }
+      sessionId ??= pagination.sessionId;
+      totalMessages ??= pagination.totalMessages;
+      windowReset ||= page.windowReset;
+      messages = visibleUniqueRows([...page.messages, ...messages]);
+      const hasUser = messages.some((row) => String(record(row).role).toLowerCase() === "user");
+      if (!pagination.hasMore || (messages.length >= 512 && hasUser) || pageIndex === 11) {
+        return {
+          messages,
+          pagination: {
+            ...pagination,
+            ...(sessionId ? { sessionId } : {}),
+            ...(totalMessages !== undefined ? { totalMessages } : {}),
+          },
+          windowReset,
+        };
+      }
+      offset = pagination.nextOffset!;
+    }
+    if (!invalidated) {
+      return null;
+    }
+  }
+  return null;
 }
 
 export function requestPaint({ pane, state }: ResumeTarget): void {
   state.requestUpdate?.();
   pane.requestUpdate?.();
+}
+
+function canApplyRecentPage(previous: unknown[], incoming: unknown[], replaceDisjoint: boolean) {
+  if (replaceDisjoint || !previous.length) {
+    return true;
+  }
+  if (!incoming.length) {
+    return false;
+  }
+  const tailKey = pinkieHistoryMessageKey(previous.at(-1));
+  return incoming.some((row) => pinkieHistoryMessageKey(row) === tailKey);
 }
 
 // Replace the overlapping persisted tail, never an unrelated optimistic send
@@ -201,13 +281,9 @@ export function applyRecentPage(
   const state = target.state;
   const previous = state.chatMessages;
   const incoming = page.messages;
-  const tailKey = pinkieHistoryMessageKey(previous.at(-1));
   const keys = new Set(incoming.map(pinkieHistoryMessageKey));
   const first = previous.findIndex((row) => keys.has(pinkieHistoryMessageKey(row)));
-  if (!replaceDisjoint && previous.length && incoming.length && (first < 0 || !keys.has(tailKey))) {
-    return false;
-  }
-  if (!replaceDisjoint && !incoming.length && previous.length) {
+  if (!canApplyRecentPage(previous, incoming, replaceDisjoint)) {
     return false;
   }
   const merged = [...previous.slice(0, Math.max(0, first)), ...incoming];
@@ -243,6 +319,42 @@ export function applyRecentPage(
     requestPaint(target);
   }
   return changed;
+}
+
+/** Manual recovery reuses the native tail merger, but can acknowledge an
+ * unchanged snapshot, and can replace expired pages on a verified incarnation
+ * reset. All writes are wrapped in the owning pane's viewport contract. */
+export function applyRecoveryPage(
+  target: ResumeTarget,
+  page: NonNullable<Awaited<ReturnType<typeof readResumeRecoveryHistory>>>,
+  preserve?: (pane: ResumePane, write: () => boolean) => boolean,
+): boolean {
+  const { state } = target;
+  const sessionId = page.pagination.sessionId;
+  const reset =
+    page.windowReset ||
+    Boolean(sessionId && state.currentSessionId && sessionId !== state.currentSessionId);
+  if (!canApplyRecentPage(state.chatMessages, page.messages, reset)) {
+    return false;
+  }
+  const write = () => {
+    if (!target.current()) {
+      return false;
+    }
+    if (sessionId) {
+      state.currentSessionId = sessionId;
+    }
+    if (reset) {
+      // Even an overlapping durable ID must not join distinct incarnations.
+      state.chatMessages = page.messages;
+      writeCursor(target, page.pagination);
+      requestPaint(target);
+    } else {
+      applyRecentPage(target, page);
+    }
+    return true;
+  };
+  return preserve ? preserve(target.pane, write) : write();
 }
 
 export async function prependEarlier(target: ResumeTarget): Promise<boolean> {

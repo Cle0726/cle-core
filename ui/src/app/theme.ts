@@ -40,6 +40,7 @@ function prefersLightScheme(): boolean {
 export function parseThemeSelection(
   themeRaw: unknown,
   modeRaw: unknown,
+  fallbackMode: ThemeMode = "system",
 ): { theme: ThemeName; mode: ThemeMode } {
   const theme = typeof themeRaw === "string" ? themeRaw : "";
   const mode = typeof modeRaw === "string" ? modeRaw : "";
@@ -49,7 +50,7 @@ export function parseThemeSelection(
     : (LEGACY_MAP[theme]?.theme ?? "claw");
   const normalizedMode = VALID_THEME_MODES.has(mode as ThemeMode)
     ? (mode as ThemeMode)
-    : (LEGACY_MAP[theme]?.mode ?? "system");
+    : (LEGACY_MAP[theme]?.mode ?? fallbackMode);
 
   return { theme: normalizedTheme, mode: normalizedMode };
 }

@@ -215,6 +215,16 @@ struct ChatTests {
     }
 }
 
+struct InternalMessageTests {
+    @Test func whatTheComputerTellsItselfIsLeftOut() {
+        #expect(isInternal("[pinkie-watchdog] 【自动续接保护】上轮因临时上游连接中断，没有完整结束。"))
+        #expect(isInternal("[Wed 2026-12-23 13:41 PST] [pinkie-session-wake] 有一份汇报"))
+        #expect(isInternal("[System] restarted"))
+        #expect(!isInternal("帮我看看 [pinkie-watchdog] 是什么"))
+        #expect(!isInternal("【盯着】「QQ」有变化。"))
+    }
+}
+
 struct E2ECryptoTests {
     // Deterministic vectors generated directly by super-pinkie services/mode-architecture/phone-e2e-crypto.mjs.
     private static func hex(_ value: String) -> Data {

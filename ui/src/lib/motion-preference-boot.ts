@@ -3,9 +3,10 @@
  * `ui/injections/laolao-motion-preference.js`.
  *
  * One motion setting for every machine: the OS "reduce motion" flag no longer
- * decides the effects (Windows turns it on implicitly with "Adjust for best
- * performance"). Everyone gets the full effects by default; 设置 → 减少动效
- * (`pinkie.motion.reduce.v1` = "1") turns them down. The existing
+ * overrides the app choice (Windows turns it on implicitly with "Adjust for
+ * best performance"). The app default is full effects; 设置 → 减少动效
+ * (`pinkie.motion.reduce.v1` = "1") turns them down. If storage is unavailable
+ * or the stored value is invalid, fall back to the OS preference. The existing
  * `prefers-reduced-motion` rules stay untouched in source and are answered
  * from the app setting instead, through the pure
  * {@link rewriteReducedMotionQuery}:
@@ -72,18 +73,22 @@ export function installMotionPreference(
     return null;
   }
   const root = doc.documentElement;
+  const nativeMatchMedia = target.matchMedia.bind(target);
   const read = (): boolean => {
     try {
-      return target.localStorage?.getItem(MOTION_REDUCE_STORAGE_KEY) === "1";
+      const stored = target.localStorage?.getItem(MOTION_REDUCE_STORAGE_KEY);
+      if (stored === "1" || stored === "0" || stored === null) {
+        return stored === "1";
+      }
     } catch {
-      return false;
+      // The app preference cannot be read in this context.
     }
+    return nativeMatchMedia("(prefers-reduced-motion: reduce)").matches;
   };
   let reduce = read();
   const resolve = (text: string): string => rewriteReducedMotionQuery(text, reduce);
 
   // --- matchMedia ---------------------------------------------------------
-  const nativeMatchMedia = target.matchMedia.bind(target);
   const lists = new Set<MotionQueryList>();
   class MotionQueryList extends EventTarget {
     readonly media: string;

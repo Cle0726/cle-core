@@ -1,10 +1,14 @@
 package ai.openclaw.app.pinkie.ui
 
+import ai.openclaw.app.chat.ChatMessage
+import ai.openclaw.app.chat.ChatMessageContent
 import ai.openclaw.app.chat.ChatPendingToolCall
 import ai.openclaw.app.chat.ChatSessionEntry
 import ai.openclaw.app.pinkie.PinkieLiveState
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PinkieHomeTest {
@@ -41,6 +45,20 @@ class PinkieHomeTest {
     assertEquals("每日早报", automaticNote("【每日早报】请汇总今天要关注的事项。"))
     assertEquals("每日晚报", automaticNote("【每日晚报】请总结今天完成了什么。"))
     assertNull(automaticNote("帮我看看【盯着】是什么意思"))
+  }
+
+  @Test
+  fun whatTheComputerTellsItselfIsLeftOut() {
+    fun shown(
+      text: String,
+      role: String = "user",
+    ) = showsSomething(ChatMessage(id = "1", role = role, content = listOf(ChatMessageContent(text = text)), timestampMs = null))
+    assertFalse(shown("[pinkie-watchdog] 【自动续接保护】上轮因临时上游连接中断，没有完整结束。"))
+    assertFalse(shown("[Wed 2026-12-23 13:41 PST] [pinkie-session-wake] 有一份汇报"))
+    assertFalse(shown("[System] restarted"))
+    assertTrue(shown("帮我看看 [pinkie-watchdog] 是什么"))
+    assertTrue(shown("【盯着】「QQ」有变化。"))
+    assertTrue(shown("[pinkie-watchdog] 是内部标记", role = "assistant"))
   }
 
   @Test

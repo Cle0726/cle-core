@@ -302,3 +302,46 @@ it("keyboard events on a nested player removal control never select or authorize
     f.cleanup();
   }
 });
+
+it("caps both menu layers outside a four-line draft in a short 820px viewport", async () => {
+  const f = chooserFixture();
+  const dock = document.createElement("div");
+  dock.className = "pk-eng-dock";
+  const frame = document.createElement("div");
+  frame.className = "pk-eng-input";
+  dock.append(frame);
+  frame.append(f.anchor);
+  document.body.append(dock);
+  const geometry = (top: number, bottom: number, left: number, width: number) =>
+    ({ top, bottom, left, width, right: left + width, height: bottom - top }) as DOMRect;
+  vi.spyOn(frame, "getBoundingClientRect").mockReturnValue(geometry(188, 400, 200, 580));
+  vi.spyOn(f.anchor, "getBoundingClientRect").mockReturnValue(geometry(360, 384, 210, 72));
+  vi.spyOn(window, "innerWidth", "get").mockReturnValue(820);
+  vi.spyOn(window, "innerHeight", "get").mockReturnValue(440);
+  vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(
+    function (this: HTMLElement) {
+      return this.style.maxHeight ? Number.parseInt(this.style.maxHeight, 10) : 320;
+    },
+  );
+  vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(320);
+  try {
+    f.catalog.enabled = true;
+    f.catalog.engines![0].state = "ready";
+    f.catalog.engines![0].models = [{ slug: "a", name: "模型 A" }];
+    for (const step of ["engines", "models"] as const) {
+      await f.menu.open(f.anchor, step, "codex");
+      const node = document.querySelector<HTMLElement>(".pk-eng-menu")!;
+      expect(node.style.maxHeight).toBe("168px");
+      const top = Number.parseInt(node.style.top, 10);
+      expect(top).toBeGreaterThanOrEqual(12);
+      expect(top + node.offsetHeight).toBeLessThanOrEqual(180);
+      if (step === "models") {
+        expect(node.querySelector(".pk-eng-menu__back")?.parentElement).toBe(node);
+      }
+    }
+  } finally {
+    f.cleanup();
+    dock.remove();
+    vi.restoreAllMocks();
+  }
+});

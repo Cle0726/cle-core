@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SkinMode } from "../skin/skin-catalog.ts";
 import {
   GATEWAY_TIMEOUT_MESSAGE,
+  isForeignSidebarMenu,
   METRE_LOCK_KEY,
   NO_GATEWAY_MESSAGE,
   publishSidebarHandle,
@@ -60,6 +61,39 @@ describe("publishSidebarHandle", () => {
     handle.toast?.("stale");
     expect(createSession).toHaveBeenCalledTimes(1);
     expect(toast).toHaveBeenCalledTimes(1);
+  });
+
+  it("publishes native action bridges without mistaking itself for legacy and revokes stale actions", () => {
+    const target: Record<string, unknown> = {};
+    const sessionMenu = vi.fn();
+    const openChildSessionDialog = vi.fn();
+    const dispose = publishSidebarHandle(
+      makeSource({ sessionMenu, openChildSessionDialog }),
+      target,
+    );
+    const handle = target[SIDEBAR_PUBLISH_KEY] as SidebarHandle;
+    expect(handle.sessionMenu).toBeTypeOf("function");
+    expect(handle.openChildSessionDialog).toBeTypeOf("function");
+    expect(isForeignSidebarMenu(target)).toBe(false);
+    const anchor = new EventTarget();
+    handle.sessionMenu?.(anchor, "agent:chat:x", "X", false, { isChild: true });
+    handle.openChildSessionDialog?.("agent:chat:x", "X", { fromMessage: true, forkAt: "m1" });
+    expect(sessionMenu).toHaveBeenCalledExactlyOnceWith(anchor, "agent:chat:x", "X", false, {
+      isChild: true,
+    });
+    expect(openChildSessionDialog).toHaveBeenCalledExactlyOnceWith("agent:chat:x", "X", {
+      fromMessage: true,
+      forkAt: "m1",
+    });
+    const foreign = { sessionMenu: vi.fn() };
+    target[SIDEBAR_PUBLISH_KEY] = foreign;
+    expect(isForeignSidebarMenu(target)).toBe(true);
+    handle.sessionMenu?.(anchor, "agent:chat:x", "X");
+    handle.openChildSessionDialog?.("agent:chat:x", "X");
+    expect(sessionMenu).toHaveBeenCalledTimes(1);
+    expect(openChildSessionDialog).toHaveBeenCalledTimes(1);
+    dispose?.();
+    expect(target[SIDEBAR_PUBLISH_KEY]).toBe(foreign);
   });
 
   it("does not replace a handle owned by the legacy injection", () => {

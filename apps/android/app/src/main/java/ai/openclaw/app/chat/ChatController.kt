@@ -742,7 +742,10 @@ class ChatController internal constructor(
     }
   }
 
-  /** Sends a chat message and returns once the gateway accepts or rejects the request. */
+  /**
+   * Sends a chat message and returns once the gateway accepts or rejects the request.
+   * A blank [thinkingLevel] is left out, so the computer uses its own level for the session.
+   */
   suspend fun sendMessageAwaitAcceptance(
     message: String,
     thinkingLevel: String,
@@ -762,7 +765,9 @@ class ChatController internal constructor(
     // Applied at enqueue time too so durable rows never persist a level the selected model
     // rejects; reconnect flushes with a cleared catalog fail open, matching pre-gating behavior.
     val thinking =
-      if (thinkingSupportedForSelection(_selectedModelRef.value, _modelCatalog.value)) {
+      if (thinkingLevel.isBlank()) {
+        ""
+      } else if (thinkingSupportedForSelection(_selectedModelRef.value, _modelCatalog.value)) {
         normalizeThinking(thinkingLevel)
       } else {
         "off"
@@ -824,7 +829,7 @@ class ChatController internal constructor(
         buildJsonObject {
           put("sessionKey", JsonPrimitive(sessionKey))
           put("message", JsonPrimitive(text))
-          put("thinking", JsonPrimitive(thinking))
+          if (thinking.isNotBlank()) put("thinking", JsonPrimitive(thinking))
           put("timeoutMs", JsonPrimitive(30_000))
           put("idempotencyKey", JsonPrimitive(runId))
           if (attachments.isNotEmpty()) {
@@ -1593,6 +1598,7 @@ class ChatController internal constructor(
       // open, preserving the thinking level captured when they were enqueued.
       val thinking =
         if (
+          item.thinkingLevel.isNotBlank() &&
           queuedSessionKey == _sessionKey.value &&
           !thinkingSupportedForSelection(_selectedModelRef.value, _modelCatalog.value)
         ) {
@@ -1606,7 +1612,7 @@ class ChatController internal constructor(
           // session the gateway announced, matching how the UI attributes those rows.
           put("sessionKey", JsonPrimitive(queuedSessionKey))
           put("message", JsonPrimitive(item.text))
-          put("thinking", JsonPrimitive(thinking))
+          if (thinking.isNotBlank()) put("thinking", JsonPrimitive(thinking))
           put("timeoutMs", JsonPrimitive(30_000))
           // The row id is the idempotency key, so gateway-side dedupe makes redelivery of an
           // acked-but-crashed item harmless.

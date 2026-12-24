@@ -460,13 +460,22 @@ export function startMetreBackstage(
   });
   // The score refreshed (external voices may have changed): ask the engine switch again too,
   // at most every 3s.
-  on(target as unknown as EventTarget, "pinkie:metre-board-state", (event) => {
-    voices = parseVoices((event as CustomEvent).detail);
+  const repaintBoard = () => {
+    // Both event names can fire for the same refresh. paint() records an engine
+    // request immediately, so the following notification cannot ask it again
+    // until the shared 3s cooldown has elapsed.
     if (now() - enginesAt > ENGINE_NUDGE_MS) {
       enginesAt = 0;
     }
     paint();
+  };
+  on(target as unknown as EventTarget, "pinkie:metre-board-state", (event) => {
+    voices = parseVoices((event as CustomEvent).detail);
+    repaintBoard();
   });
+  // Legacy board owners publish the current sessions through the compatibility
+  // bridge rather than carrying a snapshot on their data notification.
+  on(target as unknown as EventTarget, "pinkie:metre-board-data", repaintBoard);
   on(target as unknown as EventTarget, "pinkie:session-selected", () => {
     voices = [];
     lastPair = "";

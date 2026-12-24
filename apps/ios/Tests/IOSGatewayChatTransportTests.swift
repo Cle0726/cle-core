@@ -223,6 +223,18 @@ struct IOSGatewayChatTransportTests {
         #expect(params["attachments"] == nil)
     }
 
+    @Test func `chat send params leave out an unset thinking level`() throws {
+        let params = try object(
+            from: IOSGatewayChatTransport.makeChatSendParamsJSON(
+                sessionKey: "agent:main",
+                message: "hello",
+                thinking: nil,
+                idempotencyKey: "send-1",
+                attachments: []))
+        #expect(params["thinking"] == nil)
+        #expect(params["message"] as? String == "hello")
+    }
+
     @Test func `chat send params include selected global agent`() throws {
         let params = try object(
             from: IOSGatewayChatTransport.makeChatSendParamsJSON(

@@ -765,6 +765,14 @@ function sortChatItemsByVisibleTime(
     .map(({ item }) => item);
 }
 
+/** Empty errored assistant messages have a readable timeline failure summary. */
+function isFailedAssistantHistoryMessage(message: unknown): boolean {
+  return (
+    safeNormalizeMessage(message)?.role.toLowerCase() === "assistant" &&
+    asRecord(message)?.stopReason === "error"
+  );
+}
+
 export function buildChatItems(input: BuildChatItemsProps): Array<ChatItem | MessageGroup> {
   // The thread pages history itself: every message in the selected window
   // renders, with no render cap, char budget or hidden-count notice.
@@ -774,7 +782,10 @@ export function buildChatItems(input: BuildChatItemsProps): Array<ChatItem | Mes
     workFirstDeliveryMessages(
       pinkieReconcileOptimisticUser(Array.isArray(props.messages) ? props.messages : [], props),
       props,
-    ).filter((message) => !isAssistantHeartbeatAckForDisplay(message)),
+    ).filter(
+      (message) =>
+        isFailedAssistantHistoryMessage(message) || !isAssistantHeartbeatAckForDisplay(message),
+    ),
     isInternalUserRow,
     props,
   );
@@ -873,7 +884,12 @@ export function buildChatItems(input: BuildChatItemsProps): Array<ChatItem | Mes
     };
   }
   items = items.filter(
-    (item) => item.kind !== "message" || hasRenderableNormalizedMessage(item.message),
+    (item) =>
+      item.kind !== "message" ||
+      hasRenderableNormalizedMessage(item.message) ||
+      // Preserve failed assistant turns without content for the timeline's
+      // failure-summary projection. Ordinary empty messages remain hidden.
+      isFailedAssistantHistoryMessage(item.message),
   );
   const segments = props.streamSegments ?? [];
   const keyedSegments = segments.filter(streamSegmentHasItemId);

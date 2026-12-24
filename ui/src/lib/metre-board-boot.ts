@@ -1,3 +1,4 @@
+import { createBoardPanel } from "./metre-board-data/board-panel.ts";
 /**
  * N13 metre-board-data boot: thin controller that mounts the already-merged pure
  * `metre-board-data` modules (`createMetreBoardRpcClient`) onto the Control UI,
@@ -25,12 +26,17 @@ import {
   type MetreBoardSnapshotView,
   type MetreBoardVoiceView,
 } from "./metre-board-data/index.ts";
+import type { MetreBoardApi } from "./metre-board/metre-board.ts";
 
 export const METRE_BOARD_STATE_EVENT = "pinkie:metre-board-state";
 const LEGACY = ["_", "_pinkieMetreBoardData"].join("");
 const SESSION_SELECTED = "pinkie:session-selected";
 /** Both trigger a fetch, but only while the score panel is open (see `isBoardOpen`). */
-const REFRESH_EVENTS = ["pinkie:run-view", "pinkie:metre-board-open"] as const;
+const REFRESH_EVENTS = [
+  "pinkie:run-view",
+  "pinkie:metre-board-open",
+  "pinkie:sidebar-gateway-ready",
+] as const;
 const BOARD_OPEN_ATTR = "data-metre-board";
 const REFRESH_DEBOUNCE_MS = 400;
 
@@ -115,6 +121,23 @@ export function startMetreBoardBoot(
   let timer: ReturnType<typeof setTimeout> | 0 = 0;
   let disposed = false;
   let generation = 0;
+  let panelData: (Record<string, unknown> & MetreBoardLegacyData) | null = null;
+  let panelStale = false;
+  let panelFlight: Promise<void> | null = null;
+  let panelWatch: ReturnType<typeof setTimeout> | 0 = 0;
+  const sessionKey = () => {
+    try {
+      const key = new URL(doc.location.href).searchParams.get("session") || "";
+      return key.startsWith("agent:metre:") ? key : "";
+    } catch {
+      return "";
+    }
+  };
+  const host = () => target["__pinkieMetreBoard"] as MetreBoardApi | undefined;
+  const shell = () =>
+    target["__laolaoSidebar"] as
+      | { navigateSession?(key: string): void; toast?(text: string): void }
+      | undefined;
 
   const rpc: MetreBoardRpcTransport = {
     request(method, params, timeoutMs) {
@@ -141,6 +164,128 @@ export function startMetreBoardBoot(
   };
   const client = createMetreBoardRpcClient({ rpc, now });
 
+  const panel = createBoardPanel({
+    document: doc,
+    host,
+    request: (method, params, timeout = 8000) => rpc.request(method, params, timeout),
+    current: (key) =>
+      !disposed &&
+      !yieldedToLegacy() &&
+      isMetre() &&
+      isBoardOpen() &&
+      host()?.isOpen === true &&
+      key === sessionKey(),
+    refresh: () => schedule(0),
+    navigate: (key) => shell()?.navigateSession?.(key),
+    openFile: (path) => {
+      void (
+        target["__pinkieWorkbench"] as
+          | { open?(path: string, options: { pinned: boolean }): unknown }
+          | undefined
+      )?.open?.(path, { pinned: true });
+    },
+    toast: (message) => shell()?.toast?.(message),
+    timelineEntries: (key) =>
+      (
+        target.Pinkie as { threadEvents?: { timelineEntries?(key: string): unknown[] } } | undefined
+      )?.threadEvents?.timelineEntries?.(key) || [],
+  });
+  async function refreshPanel(): Promise<void> {
+    const key = sessionKey(),
+      requested = generation;
+    if (!key) {
+      panel.reset("先在首页发一句话");
+      return;
+    }
+    if (panelFlight) {
+      return panelFlight;
+    }
+    const owned = () =>
+      !disposed &&
+      requested === generation &&
+      !yieldedToLegacy() &&
+      isMetre() &&
+      isBoardOpen() &&
+      host()?.isOpen === true &&
+      key === sessionKey();
+    const work = (async () => {
+      try {
+        const raw = await rpc.request("pinkie.metre.board", { sessionKey: key }, 45000);
+        if (!owned()) {
+          return;
+        }
+        if (
+          !raw ||
+          typeof raw !== "object" ||
+          (raw as Record<string, unknown>).ok === false ||
+          !Array.isArray((raw as Record<string, unknown>).sessions)
+        ) {
+          throw new Error("invalid board");
+        }
+        panelData = raw as Record<string, unknown> & MetreBoardLegacyData;
+        panelStale = false;
+        panel.paint(key, panelData);
+        target.dispatchEvent(new CustomEvent("pinkie:metre-board-data"));
+        if (owned()) {
+          const events = (
+            target.Pinkie as
+              | {
+                  threadEvents?: {
+                    getState?(key: string): { synchronized?: boolean };
+                    sync?(key: string): Promise<unknown>;
+                  };
+                }
+              | undefined
+          )?.threadEvents;
+          if (!events?.getState?.(key)?.synchronized) {
+            void events?.sync?.(key)?.catch(() => {});
+          }
+          await panel.fillMemory(key);
+        }
+      } catch {
+        if (!owned()) {
+          return;
+        }
+        panelStale = true;
+        if (panelData) {
+          panel.paint(key, panelData, true);
+        }
+      } finally {
+        if (owned()) {
+          if (panelWatch) {
+            target.clearTimeout(panelWatch);
+          }
+          if (
+            panelStale ||
+            panelData?.sessions.some((s) => s.status === "running" || s.status === "queued")
+          ) {
+            panelWatch = target.setTimeout(() => {
+              panelWatch = 0;
+              schedule(0);
+            }, 20000);
+          }
+        }
+      }
+    })();
+    panelFlight = work;
+    await work;
+    if (panelFlight === work) {
+      panelFlight = null;
+    }
+  }
+  const clearPanel = () => {
+    panel.invalidate();
+    panelFlight = null;
+    panelData = null;
+    panelStale = false;
+    if (panelWatch) {
+      target.clearTimeout(panelWatch);
+    }
+    panelWatch = 0;
+    if (isBoardOpen() && host()) {
+      panel.reset();
+    }
+  };
   let announced = false;
   const announce = (): void => {
     announced = true;
@@ -167,7 +312,13 @@ export function startMetreBoardBoot(
   const isBoardOpen = () => doc.documentElement.hasAttribute(BOARD_OPEN_ATTR);
 
   async function refresh(): Promise<void> {
-    if (disposed || !isMetre() || !isBoardOpen() || yieldedToLegacy()) {
+    if (
+      disposed ||
+      !isMetre() ||
+      !isBoardOpen() ||
+      (host() && !host()?.isOpen) ||
+      yieldedToLegacy()
+    ) {
       return;
     }
     if (!gateway) {
@@ -176,6 +327,8 @@ export function startMetreBoardBoot(
       return;
     }
     const requestedGeneration = generation;
+    const richPanel = host();
+    const rich = richPanel?.isOpen ? refreshPanel() : null;
     const result = await client.fetchSnapshot();
     // The legacy injection may have taken over (DOMContentLoaded) while the fetch was in flight.
     if (!disposed && requestedGeneration === generation && !yieldedToLegacy()) {
@@ -185,6 +338,7 @@ export function startMetreBoardBoot(
       // the accepted snapshot is published and still belongs to our bridge. Native
       // state listeners may synchronously change selection or dispose this boot.
       if (
+        !richPanel &&
         result.ok &&
         !disposed &&
         requestedGeneration === generation &&
@@ -196,6 +350,7 @@ export function startMetreBoardBoot(
         target.dispatchEvent(new CustomEvent("pinkie:metre-board-data"));
       }
     }
+    await rich;
   }
 
   const schedule = (delay = REFRESH_DEBOUNCE_MS): void => {
@@ -207,13 +362,88 @@ export function startMetreBoardBoot(
       void refresh();
     }, delay);
   };
+  let badgeAt = -Infinity;
+  const onGatewayEvent: EventListener = (event) => {
+    if (!host() || !isMetre() || yieldedToLegacy()) {
+      return;
+    }
+    if (isBoardOpen()) {
+      schedule();
+      return;
+    }
+    const detail = (
+      event as CustomEvent<{
+        event?: string;
+        payload?: { stream?: string; data?: { phase?: string; name?: string; toolName?: string } };
+      }>
+    ).detail;
+    const data = detail?.payload?.data;
+    const eligible =
+      detail?.event === "sessions.changed" ||
+      (detail?.payload?.stream === "lifecycle" && /^(end|error)$/.test(data?.phase || "")) ||
+      (detail?.payload?.stream === "tool" &&
+        data?.phase === "result" &&
+        (data.name || data.toolName) === "ask_user");
+    const key = sessionKey(),
+      requested = generation;
+    if (!eligible || !key || !gateway || now() - badgeAt < 5000) {
+      return;
+    }
+    badgeAt = now();
+    void rpc
+      .request("pinkie.metre.board", { sessionKey: key }, 8000)
+      .then((raw) => {
+        const result = raw as { ok?: boolean; pending?: unknown[] };
+        if (
+          result?.ok !== false &&
+          Array.isArray(result?.pending) &&
+          !disposed &&
+          !yieldedToLegacy() &&
+          requested === generation &&
+          key === sessionKey() &&
+          !isBoardOpen()
+        ) {
+          panel.badge(result.pending.length);
+        }
+      })
+      .catch(() => {});
+  };
   const onEvent: EventListener = () => schedule();
+  const onThreadEvents: EventListener = () => {
+    if (
+      !disposed &&
+      !yieldedToLegacy() &&
+      host()?.isOpen &&
+      isMetre() &&
+      isBoardOpen() &&
+      panelData &&
+      !panelStale
+    ) {
+      panel.paint(sessionKey(), panelData);
+    }
+  };
+  const onClosed: EventListener = () => {
+    if (!host() || disposed || yieldedToLegacy()) {
+      return;
+    }
+    generation++;
+    panel.invalidate();
+    panelFlight = null;
+    if (panelWatch) {
+      target.clearTimeout(panelWatch);
+    }
+    panelWatch = 0;
+  };
+
   const onSessionSelected: EventListener = () => {
     if (disposed || yieldedToLegacy()) {
       return;
     }
     generation += 1;
     client.clearSnapshot();
+    clearPanel();
+    panel.badge(0);
+    badgeAt = -Infinity;
     if (isMetre() && isBoardOpen()) {
       announce();
     }
@@ -235,6 +465,9 @@ export function startMetreBoardBoot(
         if (disposed || yielded) {
           return null;
         }
+        if (panelData) {
+          return panelData;
+        }
         const snapshot = client.getViewState().snapshot;
         if (snapshot !== lastSnapshot) {
           lastSnapshot = snapshot;
@@ -244,7 +477,7 @@ export function startMetreBoardBoot(
       },
       get stale() {
         const { status } = client.getViewState();
-        return !disposed && !yielded && (status === "stale" || status === "error");
+        return !disposed && !yielded && (panelStale || status === "stale" || status === "error");
       },
     });
     Object.defineProperty(target, LEGACY, {
@@ -255,6 +488,10 @@ export function startMetreBoardBoot(
     });
   }
   function teardown(): void {
+    if (panelWatch) {
+      target.clearTimeout(panelWatch);
+    }
+    panelWatch = 0;
     if (timer) {
       target.clearTimeout(timer);
       timer = 0;
@@ -265,6 +502,9 @@ export function startMetreBoardBoot(
     target.removeEventListener("DOMContentLoaded", onReady);
     target.removeEventListener("load", onReady);
     target.removeEventListener(SESSION_SELECTED, onSessionSelected);
+    target.removeEventListener("pinkie:gateway-event", onGatewayEvent);
+    target.removeEventListener("pinkie:metre-board-closed", onClosed);
+    target.removeEventListener("pinkie:thread-events-updated", onThreadEvents);
     if (bridge && target[LEGACY] === bridge) {
       delete target[LEGACY];
     }
@@ -276,13 +516,22 @@ export function startMetreBoardBoot(
     target.removeEventListener("DOMContentLoaded", onReady);
     target.removeEventListener("load", onReady);
     claimBridge();
+    if (host()?.isOpen && isMetre() && isBoardOpen()) {
+      schedule(0);
+    }
   };
   for (const type of REFRESH_EVENTS) {
     target.addEventListener(type, onEvent);
   }
   target.addEventListener(SESSION_SELECTED, onSessionSelected);
+  target.addEventListener("pinkie:gateway-event", onGatewayEvent);
+  target.addEventListener("pinkie:metre-board-closed", onClosed);
+  target.addEventListener("pinkie:thread-events-updated", onThreadEvents);
   if (doc.readyState === "complete") {
     claimBridge();
+    if (host()?.isOpen && isMetre() && isBoardOpen()) {
+      schedule(0);
+    }
   } else {
     target.addEventListener("DOMContentLoaded", onReady);
     target.addEventListener("load", onReady);
@@ -304,6 +553,12 @@ export function startMetreBoardBoot(
         // Keep stale data across an ordinary disconnect from the same client,
         // but invalidate pending reads even if another mode is visible.
         client.markDisconnected();
+        panelFlight = null;
+        panel.invalidate();
+        if (panelData && host()?.isOpen) {
+          panelStale = true;
+          panel.paint(sessionKey(), panelData, true);
+        }
         if (isMetre()) {
           announce();
         }
@@ -312,6 +567,7 @@ export function startMetreBoardBoot(
           // A distinct gateway can represent a different data source. Never
           // publish the previous client's snapshot while its replacement loads.
           client.clearSnapshot();
+          clearPanel();
           if (isMetre()) {
             announce();
           }

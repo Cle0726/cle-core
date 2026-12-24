@@ -5,14 +5,14 @@
  * declaratively from a `ProcessCardSnapshot` supplied by `ProcessCardController`.
  * Ported from the DOM-mutating `renderStatus()` in the legacy
  * `laolao-process-card.js` injection: no DOM observers, no window globals, no
- * imperative node surgery. The crossfade between stickers and the confetti
- * burst on "done" are intentionally not reproduced here (animation-only
- * flourishes out of scope for this pass); the sticker, phrase and timer
- * content matches the legacy injection exactly.
+ * imperative node surgery. Completion confetti is owned by the rendered
+ * active native card; the controller claims each successful run only once.
  */
 
 import { html, LitElement, nothing, type TemplateResult } from "lit";
 import { property } from "lit/decorators.js";
+import { scheduleProcessCardConfetti } from "../process-card-confetti.ts";
+import { claimProcessCardCompletion } from "../process-card-controller.ts";
 import { processStickerPath, type ProcessState } from "../process-card-helpers.ts";
 
 export type ProcessStatusPillView = {
@@ -23,6 +23,39 @@ export type ProcessStatusPillView = {
 
 export class ProcessStatusPill extends LitElement {
   @property({ attribute: false }) view: ProcessStatusPillView | null = null;
+  private stopConfetti: (() => void) | null = null;
+  private confettiKey = "";
+
+  override updated(): void {
+    const cardKey = this.dataset.pinkieStatus ?? "";
+    if (this.view?.state !== "done" || !cardKey || this.confettiKey !== cardKey) {
+      this.stopConfetti?.();
+      this.stopConfetti = null;
+      this.confettiKey = "";
+    }
+    if (this.view?.state !== "done" || !cardKey) {
+      return;
+    }
+    const anchor = this.querySelector(".pinkie-status__face");
+    const ownsCompletion = anchor && claimProcessCardCompletion(cardKey);
+    if (!anchor || !ownsCompletion) {
+      return;
+    }
+    this.stopConfetti?.();
+    this.confettiKey = cardKey;
+    this.stopConfetti = scheduleProcessCardConfetti(
+      anchor,
+      () =>
+        this.view?.state === "done" && this.dataset.pinkieStatus === cardKey && ownsCompletion(),
+    );
+  }
+
+  override disconnectedCallback(): void {
+    this.stopConfetti?.();
+    this.stopConfetti = null;
+    this.confettiKey = "";
+    super.disconnectedCallback();
+  }
 
   override createRenderRoot() {
     return this;

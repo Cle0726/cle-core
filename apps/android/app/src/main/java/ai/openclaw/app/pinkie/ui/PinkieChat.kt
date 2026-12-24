@@ -21,11 +21,24 @@ import ai.openclaw.app.ui.chat.resolveInitialChatLoadSessionKey
 import ai.openclaw.app.ui.chat.toOutgoingAttachment
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -33,20 +46,23 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imeNestedScroll
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Stop
@@ -73,7 +89,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -83,6 +101,7 @@ import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.IOException
@@ -141,6 +160,18 @@ internal fun ChatPane(
   }
 }
 
+/** A new line comes up from below. */
+@Composable
+private fun Modifier.riseIn(fresh: Boolean): Modifier {
+  val left = remember { Animatable(if (fresh) 1f else 0f) }
+  LaunchedEffect(Unit) { left.animateTo(0f, spring(dampingRatio = 0.78f, stiffness = 320f)) }
+  return graphicsLayer {
+    translationY = left.value * 36.dp.toPx()
+    alpha = (1f - left.value).coerceIn(0f, 1f)
+  }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Messages(
   viewModel: MainViewModel,
@@ -160,10 +191,13 @@ private fun Messages(
       buildChatTimeline(messages.filter(::showsSomething), running, tools, streaming, outboxItemsForSession(outbox, sessionKey, mainKey))
     }
   val reader = rememberChatReaderScrollController(sessionKey = sessionKey, timeline = timeline, historyLoading = loading)
+  // Lines already there when the chat opened stay put; only new ones rise in.
+  val seen = remember(sessionKey) { HashSet<Any>() }
   // Opening a chat shows its newest line, not the last question with the answer under the composer.
   var landed by remember(sessionKey) { mutableStateOf(false) }
   LaunchedEffect(sessionKey, loading, timeline.items.isEmpty()) {
     if (!landed && !loading && timeline.items.isNotEmpty()) {
+      seen.addAll(timeline.items.map(::chatTimelineItemKey))
       landed = true
       reader.jumpToLatest()
     }
@@ -173,18 +207,24 @@ private fun Messages(
     LazyColumn(
       state = reader.listState,
       reverseLayout = true,
-      modifier = Modifier.fillMaxSize(),
+      // Swiping down on the conversation takes the keyboard with it.
+      modifier = Modifier.fillMaxSize().imeNestedScroll(),
       verticalArrangement = Arrangement.spacedBy(10.dp),
       contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = top, bottom = bottom + 12.dp),
     ) {
-      items(timeline.items, key = ::chatTimelineItemKey) { item ->
-        when (item) {
-          is ChatTimelineItem.Message -> MessageRow(item.message)
-          is ChatTimelineItem.StreamingAssistant -> PinkieText(item.text, streaming = true)
-          is ChatTimelineItem.PendingTools -> Working(toolLabel(item.toolCalls))
-          is ChatTimelineItem.OutboxCommand -> OutboxRow(item.item, onRetry = { viewModel.retryChatOutboxCommand(item.item.id) }, onDelete = { viewModel.deleteChatOutboxCommand(item.item.id) })
-          // The tool row already says what is going on.
-          ChatTimelineItem.Thinking -> if (tools.isEmpty() && streaming.isNullOrBlank()) Working("正在想")
+      itemsIndexed(timeline.items, key = { _, item -> chatTimelineItemKey(item) }) { index, item ->
+        // Pinkie's finished reply replaces the text that was streaming, so it does not rise twice.
+        val rises = !(item is ChatTimelineItem.Message && item.message.role != "user")
+        val fresh = remember { landed && index < 2 && seen.add(chatTimelineItemKey(item)) && rises }
+        Box(Modifier.animateItem().riseIn(fresh)) {
+          when (item) {
+            is ChatTimelineItem.Message -> MessageRow(item.message)
+            is ChatTimelineItem.StreamingAssistant -> PinkieText(item.text, streaming = true)
+            is ChatTimelineItem.PendingTools -> Working(toolLabel(item.toolCalls))
+            is ChatTimelineItem.OutboxCommand -> OutboxRow(item.item, onRetry = { viewModel.retryChatOutboxCommand(item.item.id) }, onDelete = { viewModel.deleteChatOutboxCommand(item.item.id) })
+            // The tool row already says what is going on.
+            ChatTimelineItem.Thinking -> if (tools.isEmpty() && streaming.isNullOrBlank()) Working("正在想")
+          }
         }
       }
     }
@@ -195,17 +235,48 @@ private fun Messages(
         desk(PaddingValues(top = top, bottom = bottom))
       }
     }
+    DoneMascot(working = running > 0, modifier = Modifier.align(Alignment.BottomStart).padding(start = 18.dp, bottom = bottom + 8.dp))
     // A short conversation has nowhere to jump to.
     if (reader.showJumpToLatest && reader.listState.canScrollBackward) {
-      Surface(onClick = reader.jumpToLatest, shape = CircleShape, color = LocalGlass.current.sky[1], shadowElevation = 4.dp, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = bottom + 10.dp)) {
-        Text("回到最新", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp))
+      Surface(onClick = reader.jumpToLatest, shape = CircleShape, color = LocalGlass.current.base, shadowElevation = 4.dp, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = bottom + 10.dp).size(40.dp)) {
+        Box(contentAlignment = Alignment.Center) { Icon(Icons.Filled.ArrowDownward, contentDescription = "回到最新", modifier = Modifier.size(20.dp)) }
       }
     }
   }
 }
 
-/** Tool calls and their results have nothing to show here; left in the list, each would still take up space. */
-internal fun showsSomething(message: ChatMessage): Boolean = message.content.any { (it.type == "text" && !it.text.isNullOrBlank()) || (it.type == "image" && it.base64 != null) }
+// What the computer tells itself in the user's name, as listed in super-pinkie's session-titles.mjs.
+private val internalStarts =
+  listOf(
+    "[pinkie-",
+    "[System]",
+    "【自动续接保护】",
+    "【压缩续工恢复】",
+    "【全局交付真实性门禁】",
+    "【档位控制器】",
+    "Your previous turn was interrupted by a gateway restart",
+    "A background task completed.",
+    "Continue the OpenClaw runtime event",
+    "Before accepting the previous final answer, apply this revision request",
+    "[Internal task completion event]",
+    "Pre-compaction memory flush",
+    "Read HEARTBEAT.md if it exists",
+    "<<<BEGIN_OPENCLAW_INTERNAL_CONTEXT>>>",
+    "\u2063",
+  )
+
+private val sentAt = Regex("^\\[\\w{3} \\d{4}-[^\\]]{6,34}]\\s*")
+
+internal fun isInternal(text: String): Boolean {
+  val said = text.trimStart().replace(sentAt, "")
+  return internalStarts.any { said.startsWith(it) }
+}
+
+/** Tool calls, their results and the computer's notes to itself have nothing to show here; left in the list, each would still take up space. */
+internal fun showsSomething(message: ChatMessage): Boolean {
+  if (message.role.equals("user", ignoreCase = true) && message.content.any { it.type == "text" && isInternal(it.text.orEmpty()) }) return false
+  return message.content.any { (it.type == "text" && !it.text.isNullOrBlank()) || (it.type == "image" && it.base64 != null) }
+}
 
 private val automatic = Regex("^(?:\\[[^\\]]{6,40}]\\s*)?【(盯着|确认卡|卡片回复|接着做|每日早报|每日晚报)】([^\\n]*)")
 
@@ -259,13 +330,17 @@ private fun MessageRow(message: ChatMessage) {
 
 @Composable
 private fun MyWords(text: String) {
+  val colors = LocalGlass.current
+  val shape = RoundedCornerShape(22.dp)
   Text(
     text,
+    color = colors.onMine,
     style = MaterialTheme.typography.bodyLarge,
     modifier =
       Modifier
         .widthIn(max = 300.dp)
-        .background(LocalGlass.current.mine, RoundedCornerShape(22.dp))
+        .clip(shape)
+        .background(colors.mine, shape)
         .padding(horizontal = 16.dp, vertical = 11.dp),
   )
 }
@@ -275,18 +350,25 @@ private fun PinkieText(
   text: String,
   streaming: Boolean,
 ) {
-  Box(
-    modifier =
-      Modifier
-        .widthIn(max = 344.dp)
-        .background(LocalGlass.current.cell, RoundedCornerShape(22.dp))
-        .padding(horizontal = 16.dp, vertical = 12.dp),
-  ) {
-    if (streaming) {
-      ChatMarkdown(text = text, textColor = LocalGlass.current.ink, isStreaming = true)
-    } else {
-      SelectionContainer { ChatMarkdown(text = text, textColor = LocalGlass.current.ink) }
+  val colors = LocalGlass.current
+  val shape = RoundedCornerShape(22.dp)
+  Box {
+    Box(
+      modifier =
+        Modifier
+          .widthIn(max = 344.dp)
+          .clip(shape)
+          .background(colors.bubble, shape)
+          .border(1.dp, glassRim(colors), shape)
+          .padding(horizontal = 16.dp, vertical = 12.dp),
+    ) {
+      if (streaming) {
+        ChatMarkdown(text = text, textColor = colors.ink, isStreaming = true)
+      } else {
+        SelectionContainer { ChatMarkdown(text = text, textColor = colors.ink) }
+      }
     }
+    if (streaming) Mascot(Mood.Pointer, 22.dp, Modifier.align(Alignment.BottomEnd).offset(x = 12.dp, y = 10.dp))
   }
 }
 
@@ -300,7 +382,7 @@ private fun Picture(base64: String) {
 @Composable
 private fun Working(label: String) {
   Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-    CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+    Mascot(if (label == "正在操作电脑") Mood.Pointer else Mood.Think, 28.dp)
     Text(label, style = MaterialTheme.typography.bodyMedium, color = LocalGlass.current.inkSoft)
   }
 }
@@ -345,13 +427,21 @@ private fun Composer(
   behind: HazeState,
 ) {
   val running by viewModel.pendingRunCount.collectAsState()
-  val thinking by viewModel.chatThinkingLevel.collectAsState()
   var input by rememberSaveable { mutableStateOf("") }
   val attachments = remember { mutableStateListOf<PendingAttachment>() }
   val scope = rememberCoroutineScope()
   val app = LocalContext.current.applicationContext as NodeApp
   val resolver = app.contentResolver
   val shared by app.pinkieShare.pending.collectAsState()
+  // A draft that arrived from outside (a suggestion, another app) lights the field for a moment.
+  var lit by remember { mutableStateOf(false) }
+  LaunchedEffect(lit) {
+    if (lit) {
+      delay(700)
+      lit = false
+    }
+  }
+  val glow by animateColorAsState(if (lit) MaterialTheme.colorScheme.primary else Color.Transparent, tween(250), label = "glow")
   LaunchedEffect(shared) {
     val draft = shared ?: return@LaunchedEffect
     val loaded =
@@ -370,6 +460,7 @@ private fun Composer(
       }
     // Taking the draft changes this effect's key and cancels it, so nothing may suspend after this line.
     app.pinkieShare.consume(draft)
+    lit = true
     if (draft.text.isNotEmpty()) {
       input = if (input.isBlank()) draft.text else "$input\n${draft.text}"
     }
@@ -400,7 +491,8 @@ private fun Composer(
       input = ""
       attachments.clear()
       scope.launch {
-        val accepted = viewModel.sendChatAwaitAcceptance(message = text, thinking = thinking, attachments = files.map { it.toOutgoingAttachment() })
+        // No level to pick on the phone: the computer decides.
+        val accepted = viewModel.sendChatAwaitAcceptance(message = text, thinking = "", attachments = files.map { it.toOutgoingAttachment() })
         // Refused: give the text back unless something new was typed meanwhile.
         if (!accepted) {
           if (input.isEmpty()) input = text
@@ -409,7 +501,14 @@ private fun Composer(
       }
     }
   }
-  Column(modifier = Modifier.fillMaxWidth().glass(behind, RoundedCornerShape(28.dp)).padding(5.dp)) {
+  Column(
+    modifier =
+      Modifier
+        .fillMaxWidth()
+        .glass(behind, RoundedCornerShape(28.dp))
+        .border(2.dp, glow, RoundedCornerShape(28.dp))
+        .padding(5.dp),
+  ) {
     if (attachments.isNotEmpty()) {
       Row(modifier = Modifier.padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         attachments.toList().take(3).forEach { file ->
@@ -425,7 +524,8 @@ private fun Composer(
       }
     }
     Row(verticalAlignment = Alignment.Bottom) {
-      IconButton(onClick = { pick.launch("image/*") }, modifier = Modifier.size(46.dp)) { Icon(Icons.Default.Add, contentDescription = "加图片") }
+      val plus = remember { MutableInteractionSource() }
+      IconButton(onClick = { pick.launch("image/*") }, interactionSource = plus, modifier = Modifier.size(46.dp).jelly(plus, down = 0.82f)) { Icon(Icons.Default.Add, contentDescription = "加图片") }
       BasicTextField(
         value = input,
         onValueChange = { input = it },
@@ -441,14 +541,56 @@ private fun Composer(
         },
       )
       val stopping = running > 0 && input.isBlank() && attachments.isEmpty()
-      FilledIconButton(
-        onClick = { if (stopping) viewModel.abortChat() else send() },
-        enabled = stopping || input.isNotBlank() || attachments.isNotEmpty(),
-        colors = IconButtonDefaults.filledIconButtonColors(containerColor = LocalGlass.current.ink, contentColor = LocalGlass.current.sky[1]),
-        modifier = Modifier.size(46.dp),
-      ) {
-        if (stopping) Icon(Icons.Default.Stop, contentDescription = "停止") else Icon(Icons.Default.ArrowUpward, contentDescription = "发送", modifier = Modifier.size(22.dp))
+      SendButton(stopping = stopping, ready = input.isNotBlank() || attachments.isNotEmpty(), onSend = send, onStop = viewModel::abortChat)
+    }
+  }
+}
+
+/** Pops when there is something to send, pokes on send, turns into a ringed stop while working. */
+@Composable
+private fun SendButton(
+  stopping: Boolean,
+  ready: Boolean,
+  onSend: () -> Unit,
+  onStop: () -> Unit,
+) {
+  val source = remember { MutableInteractionSource() }
+  val poke = rememberPoke(onSend)
+  val pop = remember { Animatable(1f) }
+  LaunchedEffect(ready) {
+    if (ready) {
+      pop.snapTo(0.7f)
+      pop.animateTo(1f, spring(dampingRatio = 0.4f, stiffness = 500f))
+    }
+  }
+  Box(contentAlignment = Alignment.Center) {
+    FilledIconButton(
+      onClick = { if (stopping) onStop() else poke.click() },
+      enabled = stopping || ready,
+      interactionSource = source,
+      colors = IconButtonDefaults.filledIconButtonColors(
+          containerColor = LocalGlass.current.primary,
+          contentColor = LocalGlass.current.onPrimary,
+          disabledContainerColor = LocalGlass.current.fill,
+          disabledContentColor = LocalGlass.current.inkSoft,
+        ),
+      modifier =
+        poke.modifier
+          .size(46.dp)
+          .graphicsLayer {
+            scaleX = pop.value
+            scaleY = pop.value
+          }.jelly(source, down = 0.86f),
+    ) {
+      AnimatedContent(
+        targetState = stopping,
+        transitionSpec = { (scaleIn(initialScale = 0.3f) + fadeIn()) togetherWith (slideOutVertically { -it } + fadeOut()) },
+        label = "send",
+      ) { stop ->
+        if (stop) Icon(Icons.Default.Stop, contentDescription = "停止") else Icon(Icons.Default.ArrowUpward, contentDescription = "发送", modifier = Modifier.size(22.dp))
       }
     }
+    // Only drawn, so touches go to the button underneath.
+    if (stopping) CircularProgressIndicator(modifier = Modifier.size(46.dp), strokeWidth = 2.5.dp, color = MaterialTheme.colorScheme.primary)
   }
 }

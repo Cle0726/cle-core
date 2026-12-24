@@ -52,6 +52,34 @@ describe("Metre sidebar filter menu", () => {
     expect(getComputedStyle(panel).maxHeight).toBe("max-content");
   });
 
+  it("filters native managed rows and groups without a legacy host ID", () => {
+    const host = document.createElement("div");
+    host.className = "laolao-session-manager";
+    host.setAttribute("data-k6-sidebar-native", "");
+    host.innerHTML = `
+      <div class="laolao-group" id="native-active">
+        <div class="session-row-host session-row-host--running" id="native-running"></div>
+        <div class="session-row-host" id="native-idle"></div>
+      </div>
+      <div class="laolao-group" id="native-empty"><div class="session-row-host"></div></div>
+      <div class="pk-mw-filter-empty">暂无在跑</div>
+    `;
+    document.body.append(host);
+    document.documentElement.setAttribute("data-pk-mw-filter", "running");
+    try {
+      expect(getComputedStyle(host.querySelector("#native-running")!).display).not.toBe("none");
+      expect(getComputedStyle(host.querySelector("#native-idle")!).display).toBe("none");
+      expect(getComputedStyle(host.querySelector("#native-active")!).display).not.toBe("none");
+      expect(getComputedStyle(host.querySelector("#native-empty")!).display).toBe("none");
+      expect(getComputedStyle(host.querySelector(".pk-mw-filter-empty")!).display).toBe("none");
+      host.querySelector("#native-running")!.classList.remove("session-row-host--running");
+      expect(getComputedStyle(host.querySelector(".pk-mw-filter-empty")!).display).toBe("flex");
+    } finally {
+      host.remove();
+      document.documentElement.removeAttribute("data-pk-mw-filter");
+    }
+  });
+
   it("leaves non-Metre visibility alone", () => {
     document.documentElement.removeAttribute("data-laolao-mode");
     expect(getComputedStyle(panel).display).toBe("none");

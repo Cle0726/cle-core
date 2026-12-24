@@ -241,7 +241,7 @@ final class PinkieModel {
         if let chat {
             chat.refresh()
         } else {
-            let chat = OpenClawChatViewModel(sessionKey: self.mainKey, transport: IOSGatewayChatTransport(gateway: self.gateway))
+            let chat = OpenClawChatViewModel(sessionKey: self.mainKey, transport: IOSGatewayChatTransport(gateway: self.gateway, sendsThinkingLevel: false))
             self.chat = chat
             chat.load()
         }

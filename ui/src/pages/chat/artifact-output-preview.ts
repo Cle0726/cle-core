@@ -98,39 +98,162 @@ function normalizePreview(value: Record<string, unknown>): ArtifactPreview {
   };
 }
 
+type ReaderEntry = {
+  invalidated: boolean;
+  read: (params: ReadParams) => Promise<ArtifactPreview>;
+};
+
+type ReaderHandle = ReadPreview & { dispose(): void };
+const gatewayEvents = [
+  "pinkie:sidebar-gateway-lost",
+  "pinkie:sidebar-gateway-ready",
+  "pinkie:gateway-reconnected",
+] as const;
+
+// The library and main chat cards have separate reader factories. Deletion
+// invalidates the removed ID in both, without touching readers in other hosts.
+const contextReaders = new WeakMap<ArtifactHostContext, Set<(id: string) => void>>();
+
+export function invalidateArtifactPreview(ctx: ArtifactHostContext, id: string): void {
+  contextReaders.get(ctx)?.forEach((invalidate) => invalidate(id));
+}
+
 /** Use the output-preview bridge's bounded, version-aware chunk reader. */
-export function createArtifactPreviewReader(ctx: ArtifactHostContext): ReadPreview {
-  // The native bridge keys its version cache by reader identity. Keep a stable
-  // callback for each recently used artifact, but never share a closure across
-  // IDs or host contexts. The bridge still invalidates on gateway changes.
-  const readers = new Map<string, (params: ReadParams) => Promise<ArtifactPreview>>();
+export function createArtifactPreviewReader(ctx: ArtifactHostContext): ReaderHandle {
+  let readers = new Map<string, ReaderEntry>();
+  const pending = new Map<string, Map<ReaderEntry, number>>();
+  let disposed = false;
+
+  function identity() {
+    const sidebar = ctx.win["__laolaoSidebar"] as { gwRequest?: unknown } | undefined;
+    return { sidebar, rpc: sidebar?.gwRequest, request: ctx.request, rpcOk: ctx.rpcOk };
+  }
+  let owner = identity();
+  function matchesOwner() {
+    const current = identity();
+    return (
+      current.sidebar === owner.sidebar &&
+      current.rpc === owner.rpc &&
+      current.request === owner.request &&
+      current.rpcOk === owner.rpcOk
+    );
+  }
+  const reset = () => {
+    readers = new Map();
+    owner = identity();
+  };
+  const invalidate = (id: string) => {
+    const entry = readers.get(id);
+    if (entry) {
+      entry.invalidated = true;
+      readers.delete(id);
+    }
+    for (const activeEntry of pending.get(id)?.keys() ?? []) {
+      activeEntry.invalidated = true;
+    }
+  };
+  let invalidators = contextReaders.get(ctx);
+  if (!invalidators) {
+    invalidators = new Set();
+    contextReaders.set(ctx, invalidators);
+  }
+  invalidators.add(invalidate);
+  for (const event of gatewayEvents) {
+    ctx.win.addEventListener(event, reset);
+  }
+
   function readFor(id: string) {
-    let read = readers.get(id);
-    if (read) {
+    let entry = readers.get(id);
+    if (entry) {
       readers.delete(id);
     } else {
-      read = async (params) =>
-        normalizePreview(await ctx.rpcOk("pinkie.artifacts.read", { id, ...params }, 30_000));
+      const generation = readers;
+      const rpcOk = owner.rpcOk;
+      const captured: ReaderEntry = {
+        invalidated: false,
+        read: async (params) => {
+          assertCurrent(generation, captured);
+          const result = normalizePreview(
+            await rpcOk.call(ctx, "pinkie.artifacts.read", { id, ...params }, 30_000),
+          );
+          assertCurrent(generation, captured);
+          return result;
+        },
+      };
+      entry = captured;
     }
-    readers.set(id, read);
-    // Bound the number of live per-reader caches; versions are bounded by the
-    // bridge itself. In-flight reads keep their own closure until settlement.
+    readers.set(id, entry);
     if (readers.size > 8) {
       const oldest = readers.keys().next().value;
       if (oldest !== undefined) {
         readers.delete(oldest);
       }
     }
-    return read;
+    return entry;
   }
-  return async (id, v, signal) => {
+
+  function assertCurrent(generation: Map<string, ReaderEntry>, entry: ReaderEntry): void {
+    if (disposed || generation !== readers || !matchesOwner()) {
+      throw new Error("连接已变化，请重新打开");
+    }
+    if (entry.invalidated) {
+      throw new Error("作品已移除，请重新打开");
+    }
+  }
+
+  const read: ReadPreview = async (id, v, signal) => {
+    if (disposed) {
+      return { ok: false, error: "连接已变化，请重新打开" };
+    }
+    if (!matchesOwner()) {
+      reset();
+    }
+    const generation = readers;
+    const entry = readFor(id);
+    const active = pending.get(id) ?? new Map();
+    pending.set(id, active);
+    active.set(entry, (active.get(entry) ?? 0) + 1);
     try {
       signal?.throwIfAborted();
       const bridge = artifactOutputPreview(ctx.win);
-      const read = readFor(id);
-      return await (bridge?.readPreview?.(read, id, v, signal) ?? read(v ? { v } : {}));
+      const result = await (bridge?.readPreview?.(entry.read, id, v, signal) ??
+        entry.read(v ? { v } : {}));
+      // The bridge may return a cached result without invoking our callback.
+      signal?.throwIfAborted();
+      assertCurrent(generation, entry);
+      return result;
     } catch (error) {
-      return { ok: false, error: error instanceof Error ? error.message : String(error) };
+      // A changed connection wins over the previous transport's rejection.
+      let failure = error;
+      try {
+        assertCurrent(generation, entry);
+      } catch (stale) {
+        failure = stale;
+      }
+      return { ok: false, error: failure instanceof Error ? failure.message : String(failure) };
+    } finally {
+      const remaining = (active.get(entry) ?? 1) - 1;
+      if (remaining) {
+        active.set(entry, remaining);
+      } else {
+        active.delete(entry);
+      }
+      if (!active.size) {
+        pending.delete(id);
+      }
     }
   };
+  return Object.assign(read, {
+    dispose() {
+      if (disposed) {
+        return;
+      }
+      disposed = true;
+      reset();
+      invalidators.delete(invalidate);
+      for (const event of gatewayEvents) {
+        ctx.win.removeEventListener(event, reset);
+      }
+    },
+  });
 }

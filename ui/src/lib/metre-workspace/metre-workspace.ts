@@ -27,6 +27,14 @@ export const MARK: Readonly<Record<"running" | "waiting" | "error" | "unread", s
   });
 
 export const ROW = "#laolao-session-manager .session-row-host";
+const NATIVE_ROOT = ".laolao-session-manager[data-k6-sidebar-native]";
+const NATIVE_MARK: Readonly<Record<keyof typeof MARK, string>> = Object.freeze({
+  running:
+    '[data-pinkie-session-status="running"], .session-row-host--running:not([data-pinkie-session-status]), [data-pinkie-run="running"]:not([data-pinkie-session-status])',
+  waiting: '[data-pinkie-session-status="waiting"]',
+  error: '[data-pinkie-session-status="error"]',
+  unread: '[data-pinkie-run="unread"]',
+});
 export const LINK = "a.sidebar-recent-session__link";
 export const LAYERS =
   '.slash-menu, [aria-modal="true"], [role="dialog"], .chat-reply-pill, .chat-side-result, .agent-chat__search-bar, .pk-wb-quick, .pk-mw-filter-menu, details[open] > .chat-controls__inline-select-menu';
@@ -203,6 +211,10 @@ export interface MetreWorkspace {
   destroy(): void;
 }
 
+// Track the current native filter writer so disposal cannot clear a successor's
+// identical filter value. The public bridge also protects a legacy takeover.
+const filterOwners = new WeakMap<Element, symbol>();
+
 export function createMetreWorkspace(deps: MetreWorkspaceDeps): MetreWorkspace {
   const doc = deps.doc;
   const win = deps.win;
@@ -222,6 +234,9 @@ export function createMetreWorkspace(deps: MetreWorkspaceDeps): MetreWorkspace {
   const root = doc.documentElement;
   const isMetre = (): boolean => root.getAttribute("data-laolao-mode") === "metre";
 
+  const ownerToken = Symbol("metreWorkspaceFilter");
+  let ownedButton: HTMLElement | null = null;
+  let ownedEmpty: HTMLElement | null = null;
   let filter = "";
   let lastEsc = 0;
   let menu: HTMLElement | null = null;
@@ -262,16 +277,36 @@ export function createMetreWorkspace(deps: MetreWorkspaceDeps): MetreWorkspace {
 
   const labelOf = (id: string): string => (FILTERS.find((f) => f.id === id) || FILTERS[0]).label;
 
+  // The Lit-managed list does not publish the old injection's host ID.
+  // If a legacy host is still present, let it remain the single list owner.
+  const managedHost = (): Element | null =>
+    doc.querySelector("aside.sidebar #laolao-session-manager") ??
+    doc.querySelector(`aside.sidebar ${NATIVE_ROOT}`);
+
   const allRows = (): HTMLElement[] =>
-    Array.from(doc.querySelectorAll<HTMLElement>(ROW)).filter(
+    Array.from(managedHost()?.querySelectorAll<HTMLElement>(".session-row-host") ?? []).filter(
       (node) => !node.classList.contains("pinkie-session-part") && node.querySelector(LINK),
     );
+
+  const matchesFilter = (node: HTMLElement, id: keyof typeof MARK): boolean => {
+    if (node.querySelector(MARK[id])) {
+      return true;
+    }
+    if (!node.closest(NATIVE_ROOT)) {
+      return false;
+    }
+    // A generic attention mark is not evidence of either waiting or failure.
+    return (
+      node.matches(NATIVE_MARK[id]) ||
+      (id === "unread" && Boolean(node.querySelector(".session-unread-dot")))
+    );
+  };
 
   const counts = (): Record<string, number> => {
     const rows = allRows();
     const out: Record<string, number> = { "": rows.length };
-    for (const [id, sel] of Object.entries(MARK)) {
-      out[id] = rows.filter((node) => node.querySelector(sel)).length;
+    for (const id of Object.keys(MARK) as (keyof typeof MARK)[]) {
+      out[id] = rows.filter((node) => matchesFilter(node, id)).length;
     }
     return out;
   };
@@ -294,13 +329,15 @@ export function createMetreWorkspace(deps: MetreWorkspaceDeps): MetreWorkspace {
   };
 
   const ensureEmpty = (): HTMLElement | null => {
-    const host = doc.querySelector("aside.sidebar #laolao-session-manager");
+    const host = managedHost();
     if (!host) {
       return null;
     }
     let box = host.querySelector<HTMLElement>(".pk-mw-filter-empty");
     if (!box) {
       box = el("div", "pk-mw-filter-empty");
+      ownedEmpty?.remove();
+      ownedEmpty = box;
       box.setAttribute("role", "status");
       const show = el("button", "pk-mw-filter-empty__all", "显示全部") as HTMLButtonElement;
       show.type = "button";
@@ -323,12 +360,19 @@ export function createMetreWorkspace(deps: MetreWorkspaceDeps): MetreWorkspace {
   };
 
   const setFilter = (id: string): string => {
+    if (destroyed) {
+      return "";
+    }
     const next = Object.hasOwn(MARK, id) ? id : "";
     filter = isMetre() ? next : "";
     if (filter) {
       root.setAttribute("data-pk-mw-filter", filter);
+      filterOwners.set(root, ownerToken);
     } else {
       root.removeAttribute("data-pk-mw-filter");
+      if (filterOwners.get(root) === ownerToken) {
+        filterOwners.delete(root);
+      }
     }
     paintButton();
     ensureEmpty();
@@ -345,7 +389,7 @@ export function createMetreWorkspace(deps: MetreWorkspaceDeps): MetreWorkspace {
       doc.removeEventListener("pointerdown", outsideHandler, true);
       outsideHandler = null;
     }
-    const btn = filterButton();
+    const btn = destroyed ? ownedButton : filterButton();
     if (btn) {
       btn.setAttribute("aria-expanded", "false");
       if (focusButton) {
@@ -418,6 +462,9 @@ export function createMetreWorkspace(deps: MetreWorkspaceDeps): MetreWorkspace {
   };
 
   const ensure = (): void => {
+    if (destroyed) {
+      return;
+    }
     if (!isMetre()) {
       if (filter || root.hasAttribute("data-pk-mw-filter")) {
         setFilter("");
@@ -439,13 +486,15 @@ export function createMetreWorkspace(deps: MetreWorkspaceDeps): MetreWorkspace {
     btn.setAttribute("aria-expanded", "false");
     btn.append(el("span", "", "筛选"));
     btn.addEventListener("click", () => openMenu(btn));
+    ownedButton?.remove();
+    ownedButton = btn;
     controls.append(btn);
     paintButton();
   };
 
   const navRows = (): HTMLElement[] => {
     const rows = allRows().filter(
-      (node) => !filter || node.querySelector(MARK[filter as keyof typeof MARK]),
+      (node) => !filter || matchesFilter(node, filter as keyof typeof MARK),
     );
     const visible = rows.filter(shown);
     return visible.length ? visible : rows;
@@ -751,13 +800,29 @@ export function createMetreWorkspace(deps: MetreWorkspaceDeps): MetreWorkspace {
 
   const destroy = (): void => {
     detach();
-    closeMenu(false);
     destroyed = true;
+    closeMenu(false);
+    ownedButton?.remove();
+    ownedButton = null;
+    ownedEmpty?.remove();
+    ownedEmpty = null;
+    if (filterOwners.get(root) === ownerToken) {
+      const publicOwner = (win as unknown as { Pinkie?: { metreWorkspace?: unknown } }).Pinkie
+        ?.metreWorkspace;
+      if (
+        (!publicOwner || publicOwner === instance) &&
+        filter &&
+        root.getAttribute("data-pk-mw-filter") === filter
+      ) {
+        root.removeAttribute("data-pk-mw-filter");
+      }
+      filterOwners.delete(root);
+    }
     filter = "";
     lastEsc = 0;
   };
 
-  return Object.freeze({
+  const instance: MetreWorkspace = Object.freeze({
     FILTERS,
     ACTIONS,
     get filter(): string {
@@ -776,4 +841,5 @@ export function createMetreWorkspace(deps: MetreWorkspaceDeps): MetreWorkspace {
     detach,
     destroy,
   });
+  return instance;
 }
