@@ -68,18 +68,19 @@ enum ClassReminders {
 
     static func finished() async { await self.working?.value }
 
-    private static func replace(with next: [(at: Moment, lesson: Lesson)]) async {
+    private static func replace(with next: [Reminder]) async {
         let center = UNUserNotificationCenter.current()
-        let old = await center.pendingNotificationRequests().map(\.identifier).filter { $0.hasPrefix(self.prefix) }
-        center.removePendingNotificationRequests(withIdentifiers: old)
-        for (at, lesson) in next {
+        let old = await withCheckedContinuation { reply in center.getPendingNotificationRequests { reply.resume(returning: $0.map(\.identifier)) } }
+        center.removePendingNotificationRequests(withIdentifiers: old.filter { $0.hasPrefix(self.prefix) })
+        for reminder in next {
+            let lesson = reminder.lesson
             let content = UNMutableNotificationContent()
             content.title = lesson.reminderTitle
             content.body = lesson.reminderText
             content.sound = .default
             content.threadIdentifier = "classes"
             content.interruptionLevel = .timeSensitive
-            try? await center.add(UNNotificationRequest(identifier: self.prefix + lesson.id, content: content, trigger: UNCalendarNotificationTrigger(dateMatching: self.date(at), repeats: false)))
+            try? await center.add(UNNotificationRequest(identifier: self.prefix + lesson.id, content: content, trigger: UNCalendarNotificationTrigger(dateMatching: self.date(reminder.at), repeats: false)))
         }
     }
 
@@ -103,12 +104,13 @@ final class NotificationTaps: NSObject, UNUserNotificationCenterDelegate {
         UNUserNotificationCenter.current().delegate = self
     }
 
-    nonisolated func userNotificationCenter(_: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
-        guard response.notification.request.identifier.hasPrefix("class-") else { return }
-        await MainActor.run { self.store.shown = true }
+    // The forms with a completion handler: UIKit wants the answer on the thread it asked on.
+    nonisolated func userNotificationCenter(_: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler done: @escaping () -> Void) {
+        if response.notification.request.identifier.hasPrefix("class-") { Task { @MainActor in self.store.shown = true } }
+        done()
     }
 
-    nonisolated func userNotificationCenter(_: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
-        notification.request.identifier.hasPrefix("class-") ? [.banner, .list, .sound] : []
+    nonisolated func userNotificationCenter(_: UNUserNotificationCenter, willPresent notification: UNNotification, withCompletionHandler done: @escaping (UNNotificationPresentationOptions) -> Void) {
+        done(notification.request.identifier.hasPrefix("class-") ? [.banner, .list, .sound] : [])
     }
 }

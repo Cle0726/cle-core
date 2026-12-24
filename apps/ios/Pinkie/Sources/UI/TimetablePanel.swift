@@ -47,10 +47,11 @@ struct TimetablePanel: View {
 
     private func details(_ lesson: Lesson) -> some View {
         let hours = lesson.start.map { start in lesson.end.map { "\(clock(start))–\(clock($0))" } ?? clock(start) }
-        let sections = lesson.from.map { from in (lesson.to ?? from) == from ? "第 \(from) 节" : "第 \(from)-\(lesson.to!) 节" }
+        let sections = lesson.from.map { from in (lesson.to ?? from) == from ? "\(from)" : "\(from)-\(lesson.to!)" }
         return PaneSheet(title: lesson.course.name) {
             VStack(spacing: 0) {
-                self.fact("时间", ["\(shortDate(lesson.day)) \(dayName(lesson.day))", hours, sections].compactMap(\.self).joined(separator: " · "))
+                self.fact("时间", ["\(shortDate(lesson.day)) \(dayName(lesson.day))", hours].compactMap(\.self).joined(separator: " · "))
+                if let sections { self.fact("节次", sections) }
                 if !lesson.room.isEmpty { self.fact("教室", lesson.room) }
                 if !lesson.course.teacher.isEmpty { self.fact("老师", lesson.course.teacher) }
                 if !lesson.course.weeks.isEmpty { self.fact("周次", "\(weeksText(lesson.course.weeks)) 周") }
@@ -188,7 +189,8 @@ private struct CoursePanel: View {
                     Field(label: "9:40", text: Binding(get: { self.course.end ?? "" }, set: { self.course.end = $0 }))
                 }
             }
-            Field(label: "周次，如 1-16", text: self.$weeks)
+            Text("周次").font(.subheadline.weight(.medium)).foregroundStyle(Glass.inkSoft).padding([.leading, .top], 4)
+            Field(label: "1-16", text: self.$weeks)
         }
     }
 
