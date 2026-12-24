@@ -62,7 +62,7 @@ private struct OptionLabel: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 11)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(self.picked ? Glass.mine : Glass.cell, in: .rect(cornerRadius: Glass.Radius.cell, style: .continuous))
+        .background(self.picked ? Glass.picked : Glass.cell, in: .rect(cornerRadius: Glass.Radius.cell, style: .continuous))
         .contentShape(.rect)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(self.picked ? .isSelected : [])
