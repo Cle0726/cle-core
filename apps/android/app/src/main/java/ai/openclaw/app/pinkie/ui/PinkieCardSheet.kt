@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -69,7 +70,10 @@ internal fun CardPreview(
     verticalArrangement = Arrangement.spacedBy(10.dp),
   ) {
     Column(modifier = Modifier.padding(horizontal = 4.dp)) {
-      Text(kind, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+      Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (!card.isNotice) Mascot(Mood.Ask, 24.dp)
+        Text(kind, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+      }
       Text(card.title.ifBlank { card.body }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = if (quick) 4 else 2, overflow = TextOverflow.Ellipsis)
     }
     if (quick) {
@@ -97,7 +101,11 @@ internal fun CardPreview(
         if (card.title.isNotBlank()) Text(card.body, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
         if (card.isQuestion) Text(card.options.joinToString("、") { it.label }, style = MaterialTheme.typography.bodySmall, color = colors.inkSoft, maxLines = 1, overflow = TextOverflow.Ellipsis)
       }
-      MainPill(text = if (card.isQuestion) "选择" else "查看", modifier = Modifier.fillMaxWidth(), onClick = onOpen)
+      Box {
+        MainPill(text = if (card.isQuestion) "选择" else "查看", modifier = Modifier.fillMaxWidth(), onClick = onOpen)
+        // Drawn over the button's end; it takes no touches, so the button works through it.
+        Mascot(Mood.Pointer, 34.dp, Modifier.align(Alignment.BottomEnd).offset(x = (-28).dp, y = 8.dp))
+      }
     }
   }
 }

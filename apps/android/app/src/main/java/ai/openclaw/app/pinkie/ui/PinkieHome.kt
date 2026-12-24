@@ -2,7 +2,6 @@ package ai.openclaw.app.pinkie.ui
 
 import ai.openclaw.app.MainViewModel
 import ai.openclaw.app.NodeApp
-import ai.openclaw.app.R
 import ai.openclaw.app.chat.ChatSessionEntry
 import ai.openclaw.app.pinkie.PinkieCard
 import ai.openclaw.app.pinkie.PinkieException
@@ -15,7 +14,6 @@ import android.Manifest
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -61,7 +59,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -255,12 +252,9 @@ private fun HomeBar(
             .jelly(pill, down = 0.96f)
             .glass(behind, CircleShape)
             .clickable(interactionSource = pill, indication = LocalIndication.current, onClickLabel = "对话列表", onClick = onSessions)
-            .padding(start = 6.dp, end = 16.dp, top = 5.dp, bottom = 5.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(9.dp),
+            .padding(horizontal = 20.dp, vertical = 7.dp),
       ) {
-        Image(painterResource(R.drawable.pinkie_avatar), contentDescription = null, modifier = Modifier.size(36.dp).clip(CircleShape))
-        Column {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
           Text(sessionTitle(sessionKey, mainKey, sessions), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
           Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
             StatusDot(connected)

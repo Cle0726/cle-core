@@ -147,6 +147,8 @@ private fun ComputerCard(
         // Nothing to show yet: Pinkie's pointer waits.
         else -> SoftCanvas(Modifier.size(width = 40.dp, height = 58.dp)) { pointerMark() }
       }
+      // While she works on the computer the pointer is in its picture.
+      if (open && state.working != null) Mascot(Mood.Pointer, 40.dp, Modifier.align(Alignment.BottomEnd).padding(12.dp))
     }
     Row(
       modifier = Modifier.fillMaxWidth().padding(start = 18.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
