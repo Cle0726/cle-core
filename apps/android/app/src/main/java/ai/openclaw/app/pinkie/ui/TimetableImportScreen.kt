@@ -247,7 +247,7 @@ private fun QuestionSheet(
                 Modifier
                   .fillMaxWidth()
                   .clip(Radii.cell)
-                  .background(if (index == question.selected) LocalGlass.current.mine else LocalGlass.current.cell)
+                  .background(if (index == question.selected) LocalGlass.current.picked else LocalGlass.current.cell)
                   .clickable { onAnswer(JsonPrimitive(index)) }
                   .padding(16.dp),
             )

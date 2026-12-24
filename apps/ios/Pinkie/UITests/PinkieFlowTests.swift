@@ -18,6 +18,9 @@ final class PinkieFlowTests: XCTestCase {
     }
 
     private func shot(_ name: String) {
+        // The simulator's keyboard tip would cover half the page.
+        let tip = self.app.buttons["Continue"]
+        if tip.exists, tip.isHittable { tip.tap() }
         let picture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         picture.name = name
         picture.lifetime = .keepAlways
@@ -33,22 +36,135 @@ final class PinkieFlowTests: XCTestCase {
     }
 
     private func say(_ text: String) {
-        let box = self.app.textViews.firstMatch.exists ? self.app.textViews.firstMatch : self.app.textFields["让碧琪做点什么"]
+        let box = self.app.textViews.firstMatch.exists ? self.app.textViews.firstMatch : self.app.textFields["让 Pinkie 做点什么"]
         box.tap()
+        // The offer to save the password can also come before the typing, and keeps the keyboard away.
+        if !self.app.keyboards.firstMatch.waitForExistence(timeout: 5) {
+            self.dismissSavePassword(3)
+            box.tap()
+        }
         box.typeText(text)
-        self.app.buttons["发送"].tap()
+        // iOS can offer to save the password this late, on top of the send button.
+        self.dismissSavePassword(2)
+        let send = self.app.buttons["发送"]
+        send.tap()
+        // The words are still in the box: the tap landed on that offer.
+        let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false OR NOT (value CONTAINS %@)", text), object: box)
+        if XCTWaiter.wait(for: [gone], timeout: 5) != .completed {
+            self.dismissSavePassword(5)
+            if send.exists, send.isHittable { send.tap() }
+        }
+    }
+
+    /// Buttons, not words: a second run still has the first run's messages on screen.
+    private func appears(_ button: String, _ seconds: TimeInterval = 150, file: StaticString = #filePath, line: UInt = #line) {
+        let wanted = self.app.buttons[button].firstMatch
+        let deadline = Date().addingTimeInterval(seconds)
+        var there = wanted.exists
+        while !there, Date() < deadline {
+            self.dismissSavePassword(0)
+            // The offer swallowed the tap on send and the words are still waiting.
+            let send = self.app.buttons["发送"]
+            if send.exists, send.isHittable, send.isEnabled { send.tap() }
+            there = wanted.waitForExistence(timeout: 3)
+        }
+        if !there { self.shot("failed") }
+        XCTAssertTrue(there, "没等到按钮：\(button)", file: file, line: line)
+    }
+
+    private func leaves(_ button: String, file: StaticString = #filePath, line: UInt = #line) {
+        let gone = self.app.buttons[button].firstMatch.waitForNonExistence(timeout: 150)
+        if !gone { self.shot("failed") }
+        XCTAssertTrue(gone, "按钮还在：\(button)", file: file, line: line)
     }
 
     private func dismissSavePassword(_ seconds: TimeInterval = 5) {
-        let button = self.app.buttons.matching(NSPredicate(format: "label == 'Not Now' OR label == '以后'")).firstMatch
-        if button.waitForExistence(timeout: seconds), button.isHittable { button.tap() }
+        // The offer can belong to the system rather than to the app.
+        let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let later = NSPredicate(format: "label == 'Not Now' OR label == '以后'")
+        let button = self.app.buttons.matching(later).firstMatch
+        if button.waitForExistence(timeout: seconds), button.isHittable { return button.tap() }
+        let outside = system.buttons.matching(later).firstMatch
+        if outside.exists { outside.tap() }
+    }
+
+    /// Four tiers and the code field; a wrong code says why. Ends back on the open menu.
+    private func plans(_ upgrade: XCUIElement) {
+        upgrade.tap()
+        _ = self.see("四种档位")
+        self.shot("7-plans")
+        let code = self.app.textFields["输入兑换码"]
+        code.tap()
+        code.typeText("not-a-code\n")
+        _ = self.see("兑换码不对")
+        self.shot("8-wrong-code")
+        self.app.buttons["关闭"].tap()
+        self.app.buttons["菜单"].tap()
+    }
+
+    private func type(_ field: String, _ text: String) {
+        let box = self.app.textFields[field]
+        XCTAssertTrue(box.waitForExistence(timeout: 30), "没有输入框：\(field)")
+        box.tap()
+        box.typeText(text)
+    }
+
+    /// Taps at the end of what is there, so deleting takes all of it.
+    private func empty(_ field: String) {
+        let box = self.app.textFields[field]
+        box.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.5)).tap()
+        box.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 30))
+    }
+
+    /// Every step of signing up and of asking for a new password, against the stand-in service; no mail is sent.
+    private func signUpTour() {
+        let door = self.app.buttons["注册"]
+        guard door.waitForExistence(timeout: 10) else { return }
+        door.tap()
+        self.type("邮箱", "taken@example.com")
+        self.type("邀请码", "PINKIE-TEST")
+        self.shot("9-signup-email")
+        self.app.buttons["发验证码"].tap()
+        _ = self.see("没收到？")
+        self.type("验证码", "zzzzzz")
+        let secret = self.app.secureTextFields["密码"]
+        secret.tap()
+        // iOS may offer to make the password up.
+        let own = self.app.buttons.matching(NSPredicate(format: "label == 'Choose My Own Password' OR label == '选取我自己的密码'")).firstMatch
+        if own.waitForExistence(timeout: 3) {
+            own.tap()
+            secret.tap()
+        }
+        secret.typeText("e2e-password")
+        // With the keyboard up the button must still be there.
+        self.shot("10-signup-keyboard")
+        XCTAssertTrue(self.app.buttons["注册并登录"].isHittable, "键盘挡住了注册按钮")
+        self.app.buttons["注册并登录"].tap()
+        _ = self.see("验证码不对")
+        self.shot("11-signup-wrong-code")
+        self.empty("验证码")
+        self.app.textFields["验证码"].typeText("a1B2c3")
+        self.app.buttons["注册并登录"].tap()
+        _ = self.see("注册过了")
+        self.shot("12-signup-taken")
+        self.app.buttons["忘记密码"].tap()
+        self.shot("13-forgot")
+        self.app.buttons["发邮件"].tap()
+        _ = self.see("去邮箱里点链接")
+        self.shot("14-forgot-sent")
+        self.app.buttons["返回登录"].tap()
+        self.empty("账号或邮箱")
     }
 
     func testSignInCardsAndTakingOver() throws {
+        self.app.launchArguments += ["-pinkie.noStrongPassword", "YES"]
         self.app.launch()
-        let name = self.app.textFields["账号"], password = self.app.secureTextFields["密码"]
+        let name = self.app.textFields["账号或邮箱"], password = self.app.secureTextFields["密码"]
         XCTAssertTrue(name.waitForExistence(timeout: 60))
+        // The name is written by hand when the page opens; wait for it to finish.
+        Thread.sleep(forTimeInterval: 3)
         self.shot("0-signin")
+        self.signUpTour()
         name.tap()
         name.typeText("studio")
         password.tap()
@@ -56,26 +172,47 @@ final class PinkieFlowTests: XCTestCase {
         self.dismissSavePassword(5)
         _ = self.see("电脑在线", 90)
         self.dismissSavePassword(2)
+        // Not the chat still loading.
+        _ = self.app.activityIndicators.firstMatch.waitForNonExistence(timeout: 90)
         self.app.tap()
+        self.dismissSavePassword(3)
         self.shot("1-home")
 
         self.say("submit my work")
-        _ = self.see("等你确认", 120)
+        // The Intel simulator is slow: a card can take over a minute to arrive.
+        self.appears("查看")
         self.shot("2-card")
         self.app.buttons["查看"].tap()
         _ = self.see("contest@example.com")
         self.shot("3-card-open")
         self.app.buttons.matching(identifier: "发送").allElementsBoundByIndex.last { $0.isHittable }?.tap()
-        _ = self.see("作品已经发出去了", 120)
+        self.leaves("不要")
+        _ = self.see("作品已经发出去了", 150)
         self.shot("4-approved")
+
+        self.say("pick for me")
+        self.appears("视频")
+        self.shot("4a-question")
+        self.app.buttons["视频"].tap()
+        self.leaves("视频")
+        _ = self.see("那就先做视频。", 150)
+        self.shot("4b-answered")
 
         self.app.buttons["看电脑"].tap()
         _ = self.see("接管")
-        self.shot("5-screen")
+        // A black page with a spinner is not the computer's screen.
+        let picture = self.app.descendants(matching: .any).matching(NSPredicate(format: "label == '电脑画面' AND value == '有画面'")).firstMatch
+        let arrived = picture.waitForExistence(timeout: 90)
+        self.shot(arrived ? "5-screen" : "failed")
+        XCTAssertTrue(arrived, "没等到电脑画面")
         self.app.buttons["返回"].tap()
         self.app.buttons["菜单"].tap()
-        _ = self.see("积分")
+        _ = self.see("退出登录")
+        // Only a test stack that serves membership shows the usage cell.
+        let upgrade = self.app.buttons["升级"]
+        let member = upgrade.waitForExistence(timeout: 15)
         self.shot("6-menu")
+        if member { self.plans(upgrade) }
         self.app.buttons["退出登录"].tap()
         XCTAssertTrue(name.waitForExistence(timeout: 30))
     }

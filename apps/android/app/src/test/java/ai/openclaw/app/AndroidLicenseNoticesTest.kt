@@ -39,6 +39,7 @@ class AndroidLicenseNoticesTest {
         "AndroidX Room",
         "Bouncy Castle Provider",
         "CommonMark Java",
+        "Cormorant",
         "dnsjava",
         "Haze",
         "KaTeX",

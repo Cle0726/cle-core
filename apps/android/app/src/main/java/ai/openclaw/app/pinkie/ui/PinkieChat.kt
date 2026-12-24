@@ -89,7 +89,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
@@ -115,6 +114,8 @@ internal fun ChatPane(
   answers: PinkieCards,
   behind: HazeState,
   onOpenCard: (PinkieCard) -> Unit,
+  /** A line right above the composer, for things the user should know before writing. */
+  notice: @Composable () -> Unit = {},
   /** What an empty conversation shows instead of messages. */
   desk: @Composable (PaddingValues) -> Unit,
 ) {
@@ -153,6 +154,7 @@ internal fun ChatPane(
       } else {
         cards.firstOrNull()?.let { card -> CardPreview(answers, card, behind) { onOpenCard(card) } }
       }
+      notice()
       Composer(viewModel, behind)
     }
   }
@@ -236,7 +238,7 @@ private fun Messages(
     DoneMascot(working = running > 0, modifier = Modifier.align(Alignment.BottomStart).padding(start = 18.dp, bottom = bottom + 8.dp))
     // A short conversation has nowhere to jump to.
     if (reader.showJumpToLatest && reader.listState.canScrollBackward) {
-      Surface(onClick = reader.jumpToLatest, shape = CircleShape, color = LocalGlass.current.sky[1], shadowElevation = 4.dp, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = bottom + 10.dp).size(40.dp)) {
+      Surface(onClick = reader.jumpToLatest, shape = CircleShape, color = LocalGlass.current.base, shadowElevation = 4.dp, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = bottom + 10.dp).size(40.dp)) {
         Box(contentAlignment = Alignment.Center) { Icon(Icons.Filled.ArrowDownward, contentDescription = "回到最新", modifier = Modifier.size(20.dp)) }
       }
     }
@@ -332,14 +334,13 @@ private fun MyWords(text: String) {
   val shape = RoundedCornerShape(22.dp)
   Text(
     text,
+    color = colors.onMine,
     style = MaterialTheme.typography.bodyLarge,
     modifier =
       Modifier
         .widthIn(max = 300.dp)
         .clip(shape)
         .background(colors.mine, shape)
-        .background(Brush.verticalGradient(listOf(colors.sheenTop.copy(alpha = colors.sheenTop.alpha * 0.65f), Color.Transparent)), shape)
-        .border(1.dp, glassRim(colors), shape)
         .padding(horizontal = 16.dp, vertical = 11.dp),
   )
 }
@@ -358,7 +359,6 @@ private fun PinkieText(
           .widthIn(max = 344.dp)
           .clip(shape)
           .background(colors.bubble, shape)
-          .background(Brush.verticalGradient(listOf(colors.sheenTop.copy(alpha = colors.sheenTop.alpha * 0.65f), Color.Transparent)), shape)
           .border(1.dp, glassRim(colors), shape)
           .padding(horizontal = 16.dp, vertical = 12.dp),
     ) {
@@ -568,7 +568,13 @@ private fun SendButton(
       onClick = { if (stopping) onStop() else poke.click() },
       enabled = stopping || ready,
       interactionSource = source,
-      colors = IconButtonDefaults.filledIconButtonColors(containerColor = LocalGlass.current.ink, contentColor = LocalGlass.current.sky[1]),
+      colors =
+        IconButtonDefaults.filledIconButtonColors(
+          containerColor = LocalGlass.current.primary,
+          contentColor = LocalGlass.current.onPrimary,
+          disabledContainerColor = LocalGlass.current.fill,
+          disabledContentColor = LocalGlass.current.inkSoft,
+        ),
       modifier =
         poke.modifier
           .size(46.dp)
