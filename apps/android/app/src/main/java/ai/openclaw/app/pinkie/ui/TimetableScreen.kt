@@ -19,9 +19,11 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -144,7 +146,7 @@ private fun WeekScreen(
   if (saved.courses.isNotEmpty()) AskForReminders()
   Box(modifier = Modifier.fillMaxSize()) {
     Backdrop(modifier = Modifier.hazeSource(behind)) {
-      Column(modifier = Modifier.fillMaxSize().safeDrawingPadding().padding(top = 68.dp)) {
+      Column(modifier = Modifier.fillMaxSize().statusBarsPadding().padding(top = 68.dp)) {
         if (saved.courses.isEmpty()) {
           Column(modifier = Modifier.fillMaxSize().padding(horizontal = 28.dp), verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically)) {
             MainPill(text = "从学校导入", modifier = Modifier.fillMaxWidth(), onClick = onImport)
@@ -280,8 +282,9 @@ private fun WeekGrid(
   // The weekend takes room only when something happens on it.
   val shown = dates.filter { date -> date.dayOfWeek.value <= 5 || timetable.courses.any { it.day >= 6 } || lessons[date].orEmpty().isNotEmpty() }
   val slots = timetable.slotsOn(dates.firstOrNull() ?: today)
+  val names = timetable.courses.map { it.name }.distinct()
   val rows = maxOf(slots.maxOfOrNull { it.number } ?: 0, (lessons.values + off.values).flatten().maxOfOrNull { it.second.last } ?: 0, 1)
-  Column(modifier = Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
+  Column(modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 24.dp)) {
     Row(modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
       Box(Modifier.width(38.dp))
       shown.forEach { date -> DayHead(date, date == today) }
@@ -294,7 +297,7 @@ private fun WeekGrid(
         Box(modifier = Modifier.weight(1f).fillMaxHeight().padding(horizontal = 1.5.dp)) {
           sideBySide(lessons[date].orEmpty() + off[date].orEmpty()).forEach { group ->
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-              group.forEach { (lesson, covers) -> LessonCell(lesson, covers, off = off[date].orEmpty().any { it.first == lesson }) { onOpen(lesson) } }
+              group.forEach { (lesson, covers) -> LessonCell(lesson, covers, tint = names.indexOf(lesson.course.name), off = off[date].orEmpty().any { it.first == lesson }) { onOpen(lesson) } }
             }
           }
         }
@@ -333,6 +336,7 @@ private val nightTints = listOf(0xFF6B2F4C, 0xFF453A70, 0xFF6B4530, 0xFF2C5747, 
 private fun RowScope.LessonCell(
   lesson: Lesson,
   covers: IntRange,
+  tint: Int,
   off: Boolean,
   onClick: () -> Unit,
 ) {
@@ -347,7 +351,7 @@ private fun RowScope.LessonCell(
         .padding(vertical = 1.5.dp)
         .alpha(if (off) 0.45f else 1f)
         .clip(RoundedCornerShape(12.dp))
-        .background(tints[Math.floorMod(lesson.course.name.hashCode(), tints.size)])
+        .background(tints[tint % tints.size])
         .clickable(onClick = onClick)
         .padding(horizontal = 5.dp, vertical = 6.dp),
     verticalArrangement = Arrangement.spacedBy(2.dp),

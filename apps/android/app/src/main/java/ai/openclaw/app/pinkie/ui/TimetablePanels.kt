@@ -122,12 +122,16 @@ private fun DetailsPanel(
   onRestore: () -> Unit,
 ) {
   val changed = timetable.changes.any { it.course == lesson.course.id && it.date == lesson.planned.toString() }
-  val sections = lesson.from?.let { from -> if (lesson.to == null || lesson.to == from) "第 $from 节" else "第 $from-${lesson.to} 节" }
+  val sections = lesson.from?.let { from -> if (lesson.to == null || lesson.to == from) "$from" else "$from-${lesson.to}" }
   val hours = lesson.start?.let { start -> listOfNotNull(start, lesson.end).joinToString("–") }
   GlassSheet(behind = behind, onClose = onClose, title = lesson.course.name) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
       GlassGroup {
-        Fact("时间", listOfNotNull("${dateText(lesson.date)} ${dayName(lesson.date)}", hours, sections).joinToString(" · "))
+        Fact("时间", listOfNotNull("${dateText(lesson.date)} ${dayName(lesson.date)}", hours).joinToString(" · "))
+        if (sections != null) {
+          GroupLine()
+          Fact("节次", sections)
+        }
         if (lesson.room.isNotBlank()) {
           GroupLine()
           Fact("教室", lesson.room)
@@ -177,6 +181,11 @@ internal fun PanelRow(
 @Composable
 private fun PanelForm(content: @Composable ColumnScope.() -> Unit) {
   Column(modifier = Modifier.fillMaxWidth().heightIn(max = 430.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
+}
+
+@Composable
+private fun FormLabel(text: String) {
+  Text(text, style = MaterialTheme.typography.labelLarge, color = LocalGlass.current.inkSoft, modifier = Modifier.padding(start = 4.dp, top = 4.dp))
 }
 
 @Composable
@@ -303,7 +312,8 @@ private fun CoursePanel(
           GlassField(value = end, onValueChange = { end = it }, label = "9:40", modifier = Modifier.weight(1f))
         }
       }
-      GlassField(value = weeks, onValueChange = { weeks = it }, label = "周次，如 1-16")
+      FormLabel("周次")
+      GlassField(value = weeks, onValueChange = { weeks = it }, label = "1-16")
     }
     Problem(problem, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
     Row(modifier = Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -378,9 +388,9 @@ private fun SetupPanel(
         GroupLine()
         Stepper("学期共", "$total 周", less = total > maxOf(week, 1), more = total < 60) { total += it }
       }
-      Text("上课前几分钟提醒", style = MaterialTheme.typography.labelLarge, color = LocalGlass.current.inkSoft, modifier = Modifier.padding(start = 4.dp, top = 4.dp))
+      FormLabel("上课前几分钟提醒")
       Choices(leads.map { if (it == 0) "不提醒" else "$it" }, selected = leads.indexOf(lead)) { lead = leads[it] }
-      Text("每节课的时间", style = MaterialTheme.typography.labelLarge, color = LocalGlass.current.inkSoft, modifier = Modifier.padding(start = 4.dp, top = 4.dp))
+      FormLabel("每节课的时间")
       slots.forEachIndexed { index, slot ->
         SlotRow(slot) { changed -> slots = slots.mapIndexed { at, old -> if (at == index) changed else old } }
       }

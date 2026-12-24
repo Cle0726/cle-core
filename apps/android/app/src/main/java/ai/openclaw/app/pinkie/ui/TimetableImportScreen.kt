@@ -56,6 +56,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
@@ -265,7 +266,8 @@ internal fun TimetableImportScreen(
       Box(modifier = Modifier.fillMaxWidth().height(3.dp)) {
         if (page.progress < 100) LinearProgressIndicator(progress = { page.progress / 100f }, modifier = Modifier.fillMaxWidth())
       }
-      AndroidView(factory = { page.view }, onRelease = { it.destroy() }, modifier = Modifier.fillMaxWidth().weight(1f))
+      // Without the clip a page's first frame paints over the bar above it.
+      AndroidView(factory = { page.view }, onRelease = { it.destroy() }, modifier = Modifier.fillMaxWidth().weight(1f).clipToBounds())
       Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         val line = if (page.listens) state.message ?: "登录后打开课表那一页" else "请先更新手机的系统网页组件（WebView）"
         Text(line, style = MaterialTheme.typography.bodyMedium, color = LocalGlass.current.inkSoft, maxLines = 2)
