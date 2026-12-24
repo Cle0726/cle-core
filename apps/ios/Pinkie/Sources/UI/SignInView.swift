@@ -124,7 +124,8 @@ struct SignInView: View {
         RowDivider()
         self.row("密码", .newPassword) {
             SecureField("8–64 位", text: self.$newPassword)
-                .textContentType(.newPassword)
+                // UI tests pass "-pinkie.noStrongPassword": the offered password covers the field and swallows typing.
+                .textContentType(UserDefaults.standard.bool(forKey: "pinkie.noStrongPassword") ? .oneTimeCode : .newPassword)
                 .submitLabel(.go)
                 .onSubmit(self.register)
         }
