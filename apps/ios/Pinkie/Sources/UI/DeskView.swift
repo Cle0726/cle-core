@@ -74,7 +74,7 @@ private struct ComputerCard: View {
         .shadow(color: Color(red: 0.47, green: 0.12, blue: 0.31).opacity(0.24), radius: 24, y: 14)
         .task(id: self.open && self.watching) {
             guard self.open, self.watching else { return }
-            await self.live.followScreen(.small)
+            await self.live.followScreen(.small, gap: .milliseconds(2500))
         }
     }
 

@@ -54,6 +54,10 @@ class MainActivity : ComponentActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     pendingIntent = intent
+    if (savedInstanceState == null) {
+      (application as NodeApp).pinkieShare.accept(intent)
+      (application as NodeApp).timetable.accept(intent)
+    }
     WindowCompat.setDecorFitsSystemWindows(window, false)
     permissionRequester = PermissionRequester(this)
     if (BuildConfig.DEBUG) {
@@ -115,6 +119,8 @@ class MainActivity : ComponentActivity() {
     super.onNewIntent(intent)
     setIntent(intent)
     pendingIntent = intent
+    (application as NodeApp).pinkieShare.accept(intent)
+    (application as NodeApp).timetable.accept(intent)
     initializedViewModel?.let { handleAssistantIntent(viewModel = it, intent = intent) }
   }
 

@@ -2,6 +2,20 @@
 
 Docs: https://docs.openclaw.ai
 
+## 2027.1.4
+
+### Changes
+
+- **C.le. Core v2027.1.4:** correct release package identity across package metadata, shrinkwraps, build identity, and release packaging; supersedes the incorrectly versioned v2027.1.3 archive without changing its K6 parity fixes.
+- **K6 parity repairs (#1612):** Office documents preview in-app; feedback dialogs trap Tab focus and return focus on dismissal; workbench search, project-mode composer, and study-game real-page styles match the legacy behavior.
+
+## 2027.1.3
+
+### Changes
+
+- **C.le. Core v2027.1.3:** bump the release version across package metadata, shrinkwraps, build identity, and release packaging.
+- **K6 parity fixes (#1612):** in-app preview for Office documents, versioned artifact reader cache, feedback dialog keyboard focus, study game paper and ink theme sync, project composer and workbench layout.
+
 ## 2027.1.2
 
 ### Changes

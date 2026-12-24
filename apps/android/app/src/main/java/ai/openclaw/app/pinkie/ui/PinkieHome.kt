@@ -75,11 +75,20 @@ internal fun HomeScreen(
   val connection by viewModel.gatewayConnectionDisplay.collectAsState()
   val live by app.liveScreen.state.collectAsState()
   val cards by app.pinkieCards.waiting.collectAsState()
+  val shared by app.pinkieShare.pending.collectAsState()
   var sheet by rememberSaveable { mutableStateOf<HomeSheet?>(null) }
   var openCard by remember { mutableStateOf<PinkieCard?>(null) }
   var fullScreen by rememberSaveable { mutableStateOf(false) }
   // The user closed the small window for this piece of work; the next one shows it again.
   var hiddenSince by rememberSaveable { mutableStateOf(0L) }
+
+  LaunchedEffect(shared) {
+    if (shared != null) {
+      fullScreen = false
+      sheet = null
+      openCard = null
+    }
+  }
 
   AskForReminders()
   LaunchedEffect(connection.isConnected) {
@@ -143,7 +152,7 @@ internal suspend fun quietly(block: suspend () -> Unit) {
 }
 
 @Composable
-private fun AskForReminders() {
+internal fun AskForReminders() {
   if (Build.VERSION.SDK_INT < 33) return
   val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
   // Android itself stops asking after the user said no twice.
@@ -313,6 +322,11 @@ private fun MenuSheet(
           SwitchRow("完全授权", on = on, enabled = !action.busy) { wanted -> action.run { app.pinkieCards.setFullTrust(wanted) } }
           GroupLine()
         }
+        MenuRow("课表") {
+          onClose()
+          app.timetable.shown.value = true
+        }
+        GroupLine()
         MenuRow("我的电脑", onClick = onComputers)
         GroupLine()
         MenuRow("退出登录") { action.run { app.pinkie.signOut() } }

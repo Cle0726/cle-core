@@ -45,7 +45,9 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Sign in, pick a computer, then talk to Pinkie on it. */
 @Composable
@@ -55,6 +57,13 @@ fun PinkieApp(viewModel: MainViewModel) {
   val gateways by viewModel.pairedGateways.collectAsState()
   val hasComputer = gateways.any { it.kind == GatewayRegistryEntryKind.LINKED && it.lastConnectedAtMs > 0 }
   var showComputers by rememberSaveable { mutableStateOf(false) }
+  val shared by app.pinkieShare.pending.collectAsState()
+  LaunchedEffect(shared) {
+    if (shared != null && hasComputer) showComputers = false
+  }
+
+  // Alarms are gone after the app was force-stopped; opening it brings them back.
+  LaunchedEffect(Unit) { withContext(Dispatchers.IO) { app.classReminders.run() } }
 
   Backdrop {
     if (session == null) {
@@ -63,6 +72,11 @@ fun PinkieApp(viewModel: MainViewModel) {
     }
     // The connection runtime starts with the first signed-in screen and on every later launch.
     LaunchedEffect(Unit) { viewModel.setOnboardingCompleted(true) }
+    val timetable by app.timetable.shown.collectAsState()
+    if (timetable) {
+      TimetableScreen(app = app, onClose = { app.timetable.shown.value = false })
+      return@Backdrop
+    }
     if (showComputers || !hasComputer) {
       BackHandler(enabled = hasComputer) { showComputers = false }
       ComputersScreen(app = app, viewModel = viewModel, onBack = { showComputers = false }.takeIf { hasComputer }, onConnected = { showComputers = false })
