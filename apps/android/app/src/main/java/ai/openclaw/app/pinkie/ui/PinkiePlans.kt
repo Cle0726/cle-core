@@ -10,7 +10,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -94,31 +93,23 @@ private data class PaperColors(
   val onRose: Color,
 )
 
-private val dayPaper =
-  PaperColors(
-    paper = Color(0xFFFBF8F1),
-    ink = Color(0xFF2C2321),
-    soft = Color(0xFF655C55),
-    rule = Color(0xFFD9CFC1),
-    rule2 = Color(0xFFB4A08A),
-    rose = Color(0xFF822744),
-    roseInk = Color(0xFF822744),
-    wash = Color(0x0E822744),
-    onRose = Color(0xFFFBF8F1),
+/** The website's print look, in the app's own colours. */
+@Composable
+private fun paperColors(): PaperColors {
+  val colors = LocalGlass.current
+  val accent = MaterialTheme.colorScheme.primary
+  return PaperColors(
+    paper = colors.base,
+    ink = colors.ink,
+    soft = colors.inkSoft,
+    rule = colors.hairline,
+    rule2 = colors.inkSoft.copy(alpha = 0.45f),
+    rose = colors.primary,
+    roseInk = accent,
+    wash = accent.copy(alpha = 0.06f),
+    onRose = colors.onPrimary,
   )
-
-private val nightPaper =
-  PaperColors(
-    paper = Color(0xFF221B1D),
-    ink = Color(0xFFF2E8E1),
-    soft = Color(0xFFBFAEA6),
-    rule = Color(0xFF47393B),
-    rule2 = Color(0xFF6D5A57),
-    rose = Color(0xFFA8385C),
-    roseInk = Color(0xFFEB9AB2),
-    wash = Color(0x14EB9AB2),
-    onRose = Color(0xFFFFF6F2),
-  )
+}
 
 /** The same italic serif the website uses; Latin only, so Chinese falls back to the system serif. */
 private val cormorant = FontFamily(Font(R.font.pinkie_cormorant_italic, FontWeight.Medium, FontStyle.Italic))
@@ -177,11 +168,11 @@ internal fun MembershipCell(
         Box(
           Modifier
             .clip(CircleShape)
-            .background(colors.ink)
+            .background(colors.primary)
             .clickable(role = Role.Button, onClick = onUpgrade)
             .padding(horizontal = 18.dp, vertical = 9.dp),
         ) {
-          Text("升级", color = colors.sky[1], style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+          Text("升级", color = colors.onPrimary, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
         }
       }
       Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -221,7 +212,7 @@ internal fun PlansScreen(
   onClose: () -> Unit,
 ) {
   BackHandler(onBack = onClose)
-  val paper = if (isSystemInDarkTheme()) nightPaper else dayPaper
+  val paper = paperColors()
   val action = rememberAction()
   var code by rememberSaveable { mutableStateOf("") }
   var note by remember { mutableStateOf<String?>(null) }

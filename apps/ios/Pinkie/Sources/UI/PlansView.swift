@@ -1,16 +1,16 @@
 import SwiftUI
 
-/// The website's print look: cream paper, deep rose, fine double rules.
+/// The website's print look, in the app's own colours.
 private enum Paper {
-    static let page = Glass.both(0xFBF8F1, 0x221B1D)
-    static let ink = Glass.both(0x2C2321, 0xF2E8E1)
-    static let soft = Glass.both(0x655C55, 0xBFAEA6)
-    static let rule = Glass.both(0xD9CFC1, 0x47393B)
-    static let rule2 = Glass.both(0xB4A08A, 0x6D5A57)
-    static let rose = Glass.both(0x822744, 0xA8385C)
-    static let roseInk = Glass.both(0x822744, 0xEB9AB2)
-    static let wash = Glass.both(0x822744, 0xEB9AB2, 0.055, 0.08)
-    static let onRose = Glass.both(0xFBF8F1, 0xFFF6F2)
+    static let page = Glass.base
+    static let ink = Glass.ink
+    static let soft = Glass.inkSoft
+    static let rule = Glass.edge
+    static let rule2 = Glass.inkSoft.opacity(0.45)
+    static let rose = Glass.primary
+    static let roseInk = Glass.accent
+    static let wash = Glass.accent.opacity(0.06)
+    static let onRose = Glass.onPrimary
 
     /// The same italic serif the website uses; Latin only.
     static func latin(_ size: CGFloat) -> Font { .custom("CormorantGaramondLight-MediumItalic", size: size) }
@@ -60,7 +60,7 @@ struct MembershipCell: View {
                 Text(self.member.name).font(.title2.weight(.semibold))
                 Spacer()
                 Button(action: self.onUpgrade) {
-                    Text("升级").font(.subheadline.weight(.semibold)).foregroundStyle(Glass.paper).padding(.horizontal, 18).padding(.vertical, 8).background(Glass.ink, in: .capsule)
+                    Text("升级").font(.subheadline.weight(.semibold)).foregroundStyle(Glass.onPrimary).padding(.horizontal, 18).padding(.vertical, 8).background(Glass.primary, in: .capsule)
                 }
                 .buttonStyle(.plain)
             }
@@ -69,7 +69,7 @@ struct MembershipCell: View {
                 Spacer()
                 Text(dates(self.member)).font(.caption).foregroundStyle(Glass.inkSoft)
             }
-            UsageBar(usedPercent: self.member.usedPercent, track: Glass.both(0x1D181B, 0xFFFFFF, 0.08, 0.1), fill: Glass.accent)
+            UsageBar(usedPercent: self.member.usedPercent, track: Glass.edge, fill: Glass.accent)
         }
         .padding(16)
         .cell()
@@ -86,7 +86,7 @@ struct UsageNotice: View {
             Button(action: self.action) {
                 Text("\(usageText(self.member.usedPercent)) · 查看档位")
                     .font(.footnote.weight(.semibold))
-                    .foregroundStyle(self.member.usedPercent >= 100 ? Glass.both(0xB3261E, 0xFFB4AB) : Glass.ink)
+                    .foregroundStyle(self.member.usedPercent >= 100 ? Glass.danger : Glass.ink)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 9)
                     .contentShape(.capsule)
