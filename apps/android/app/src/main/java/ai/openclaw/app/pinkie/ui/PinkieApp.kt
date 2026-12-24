@@ -76,6 +76,11 @@ internal class Action(
   var problem by mutableStateOf<String?>(null)
     private set
 
+  /** A problem belongs to the step it happened on. */
+  fun clear() {
+    problem = null
+  }
+
   fun run(block: suspend () -> Unit) {
     if (busy) return
     busy = true

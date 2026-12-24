@@ -32,6 +32,8 @@ import kotlin.coroutines.resume
 class PinkieException(
   message: String,
   val signedOut: Boolean = false,
+  /** The service's own name for a refusal, such as EMAIL_TAKEN. */
+  val code: String? = null,
 ) : Exception(message)
 
 /** What this phone keeps after signing in. Never holds the account password or the account's own token. */
@@ -171,6 +173,58 @@ class PinkieAccountApi(
     } finally {
       quietly { call("/api/user/auth/logout", headers = account, body = JsonObject(emptyMap())) }
     }
+  }
+
+  @Serializable
+  private data class Waiting(
+    val wait: Int = 60,
+  )
+
+  /** Whether accounts can be made right now; no answer counts as closed. */
+  suspend fun signupOpen(): Boolean =
+    try {
+      call("/pinkie/v1/signup").body.flag("open") == true
+    } catch (_: PinkieException) {
+      false
+    }
+
+  /** Mails a sign-up code; returns the seconds to wait before another can be asked for. */
+  suspend fun signupCode(
+    email: String,
+    invite: String,
+  ): Int =
+    call(
+      "/pinkie/v1/signup/code",
+      body =
+        buildJsonObject {
+          put("email", email.trim())
+          put("invite", invite.trim())
+        },
+    ).requireOk<Waiting>().wait
+
+  suspend fun signup(
+    email: String,
+    code: String,
+    password: String,
+    name: String,
+    invite: String,
+  ) {
+    call(
+      "/pinkie/v1/signup",
+      body =
+        buildJsonObject {
+          put("email", email.trim())
+          put("code", code.trim())
+          put("password", password)
+          put("name", name.trim())
+          put("invite", invite.trim())
+        },
+    ).requireOk<JsonObject>()
+  }
+
+  /** Mails a link that changes the password in the browser; answers the same whether the address is known or not. */
+  suspend fun passwordCode(email: String) {
+    call("/pinkie/v1/password/code", body = buildJsonObject { put("email", email.trim()) }).requireOk<Waiting>()
   }
 
   suspend fun computers(session: PinkieSession): List<PinkieDevice> {
@@ -348,8 +402,8 @@ class PinkieAccountApi(
         throw PinkieException("官方服务返回的内容不完整，请稍后再试。")
       }
     }
-    val message = (body?.get("error") as? JsonObject).text("message")
-    throw PinkieException(message ?: "官方服务暂时不可用，请稍后再试。", signedOut = status == 401)
+    val error = body?.get("error") as? JsonObject
+    throw PinkieException(error.text("message") ?: "官方服务暂时不可用，请稍后再试。", signedOut = status == 401, code = error.text("code"))
   }
 
   private suspend fun call(
