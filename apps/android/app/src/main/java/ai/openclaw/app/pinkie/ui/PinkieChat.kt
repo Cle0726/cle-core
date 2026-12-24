@@ -96,11 +96,11 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
-import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.IOException
 
 /** The conversation fills the page; bar and composer float over it. */
 @Composable
@@ -420,7 +420,14 @@ private fun Composer(
       }
     }
   }
-  Column(modifier = Modifier.fillMaxWidth().glass(behind, RoundedCornerShape(28.dp)).border(2.dp, glow, RoundedCornerShape(28.dp)).padding(5.dp)) {
+  Column(
+    modifier =
+      Modifier
+        .fillMaxWidth()
+        .glass(behind, RoundedCornerShape(28.dp))
+        .border(2.dp, glow, RoundedCornerShape(28.dp))
+        .padding(5.dp),
+  ) {
     if (attachments.isNotEmpty()) {
       Row(modifier = Modifier.padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         attachments.toList().take(3).forEach { file ->

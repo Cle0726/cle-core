@@ -237,7 +237,13 @@ private fun HomeBar(
     if (fresh) {
       // The wordmark alone; it opens the conversations just like the pill does.
       val mark = remember { MutableInteractionSource() }
-      Box(Modifier.jelly(mark).clip(CircleShape).clickable(interactionSource = mark, indication = LocalIndication.current, onClickLabel = "对话列表", onClick = onSessions).padding(horizontal = 18.dp, vertical = 10.dp)) {
+      Box(
+        Modifier
+          .jelly(mark)
+          .clip(CircleShape)
+          .clickable(interactionSource = mark, indication = LocalIndication.current, onClickLabel = "对话列表", onClick = onSessions)
+          .padding(horizontal = 18.dp, vertical = 10.dp),
+      ) {
         WordmarkTitle(Modifier.size(width = 96.dp, height = 32.dp))
       }
     } else {
@@ -418,11 +424,16 @@ private fun SwitchRow(
       Modifier
         .fillMaxWidth()
         .height(64.dp)
-        .then(if (on == null) Modifier else Modifier.toggleable(value = on, enabled = enabled, role = Role.Switch) { next ->
-          haptics.performHapticFeedback(if (next) HapticFeedbackType.ToggleOn else HapticFeedbackType.ToggleOff)
-          onChange(next)
-        })
-        .padding(horizontal = 16.dp),
+        .then(
+          if (on == null) {
+            Modifier
+          } else {
+            Modifier.toggleable(value = on, enabled = enabled, role = Role.Switch) { next ->
+              haptics.performHapticFeedback(if (next) HapticFeedbackType.ToggleOn else HapticFeedbackType.ToggleOff)
+              onChange(next)
+            }
+          },
+        ).padding(horizontal = 16.dp),
     verticalAlignment = Alignment.CenterVertically,
   ) {
     Text(title, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))

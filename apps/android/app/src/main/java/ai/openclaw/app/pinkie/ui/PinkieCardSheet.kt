@@ -59,7 +59,15 @@ internal fun CardPreview(
   val quick = card.isQuestion && !card.multiSelect
   val action = rememberAction()
   var sending by remember(card.id) { mutableStateOf<String?>(null) }
-  Column(modifier = Modifier.fillMaxWidth().shake(action.problem).glass(behind, Radii.card).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+  Column(
+    modifier =
+      Modifier
+        .fillMaxWidth()
+        .shake(action.problem)
+        .glass(behind, Radii.card)
+        .padding(14.dp),
+    verticalArrangement = Arrangement.spacedBy(10.dp),
+  ) {
     Column(modifier = Modifier.padding(horizontal = 4.dp)) {
       Text(kind, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
       Text(card.title.ifBlank { card.body }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = if (quick) 4 else 2, overflow = TextOverflow.Ellipsis)
@@ -238,7 +246,12 @@ private fun QuestionSheet(
       text = "发送",
       enabled = !action.busy && (picks.isNotEmpty() || note.isNotBlank()),
       busy = action.busy,
-      modifier = Modifier.fillMaxWidth().padding(top = 14.dp).shake(action.problem).then(send.modifier),
+      modifier =
+        Modifier
+          .fillMaxWidth()
+          .padding(top = 14.dp)
+          .shake(action.problem)
+          .then(send.modifier),
       onClick = send.click,
     )
   }
