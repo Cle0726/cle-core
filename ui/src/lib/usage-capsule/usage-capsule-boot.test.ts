@@ -188,6 +188,37 @@ describe("installUsageStats", () => {
     expect(document.querySelectorAll(".laolao-usage")).toHaveLength(1);
   });
 
+  it("moves to a newly preferred dashboard header while the chat header remains live", async () => {
+    const { root, observers } = makeRoot();
+    const header = addHeader();
+    boot = installUsageStats(root as unknown as UsageStatsRoot);
+    await flush(500);
+    const wrap = header.querySelector(".laolao-usage");
+    expect(wrap).not.toBeNull();
+    const preferred = document.createElement("div");
+    preferred.className = "dashboard-header";
+    document.body.append(preferred);
+    for (const { cb } of observers) {
+      cb(
+        [
+          {
+            type: "childList",
+            target: document.body,
+            addedNodes: [preferred],
+            removedNodes: [],
+          } as unknown as MutationRecord,
+        ],
+        {} as MutationObserver,
+      );
+    }
+    await flush(50);
+    expect(header.isConnected).toBe(true);
+    expect(header.querySelector(".laolao-usage")).toBeNull();
+    expect(preferred.querySelector(".laolao-usage")).toBe(wrap);
+    expect(wrap?.querySelector(".laolao-usage__value")?.textContent).toBe("1.5K");
+    expect(document.querySelectorAll(".laolao-usage")).toHaveLength(1);
+  });
+
   it("only schedules a render frame for class flips on .chat-send-btn or #jobs .job", async () => {
     const { root, observers } = makeRoot();
     const frames: FrameRequestCallback[] = [];

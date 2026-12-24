@@ -50,7 +50,6 @@ export type PowerRow =
 
 export type PowerGroup = {
   id: string;
-  icon: string;
   title: string;
   hint: string;
   rows: readonly PowerRow[];
@@ -68,7 +67,6 @@ export function charsLabel(n: number): string {
 export const POWER_GROUPS: readonly PowerGroup[] = Object.freeze([
   {
     id: "effects",
-    icon: "✨",
     title: "特效",
     hint: "氛围画布、彩带和小动画。",
     rows: [
@@ -110,7 +108,6 @@ export const POWER_GROUPS: readonly PowerGroup[] = Object.freeze([
   },
   {
     id: "render",
-    icon: "🖼️",
     title: "渲染",
     hint: "画布画得多清楚。",
     rows: [
@@ -129,7 +126,6 @@ export const POWER_GROUPS: readonly PowerGroup[] = Object.freeze([
   },
   {
     id: "history",
-    icon: "💬",
     title: "聊天记录与长回复",
     hint: "打开聊天时先载入多少、长回复显示多长。往上翻还能继续读更早的。",
     rows: [
@@ -185,7 +181,6 @@ export const POWER_GROUPS: readonly PowerGroup[] = Object.freeze([
   },
   {
     id: "warmup",
-    icon: "🚀",
     title: "预加载",
     hint: "空闲时先把常去的页面备好，点过去更快。",
     rows: [
@@ -209,7 +204,6 @@ export const POWER_GROUPS: readonly PowerGroup[] = Object.freeze([
   },
   {
     id: "ink",
-    icon: "🖊️",
     title: "画笔",
     hint: "激光笔和画笔。",
     rows: [

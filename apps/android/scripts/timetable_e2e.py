@@ -50,7 +50,14 @@ def shot(name):
 def wait(match, seconds=40):
     end = time.time() + seconds
     while time.time() < end:
-        found = [n for n in nodes() if re.search(match, label(n))]
+        seen = nodes()
+        # The emulator's own launcher hangs now and then and puts its dialog over the app.
+        if any("isn't responding" in label(n) for n in seen):
+            stuck = [n for n in seen if label(n) == 'Wait']
+            if stuck:
+                tap(stuck[-1])
+            continue
+        found = [n for n in seen if re.search(match, label(n))]
         if found:
             return found[-1]
         time.sleep(1)

@@ -78,6 +78,16 @@ describe("phrases engine: exact chrome phrases and scoped labels", () => {
     expect(localizedChromeValue("Tool output", tool)).toBe("工具结果");
   });
 
+  it("localizes nested pagination and theme labels using their closest chrome scope", () => {
+    const pagination = el("div", "data-table-pagination__info");
+    expect(translateTextNode("of", el("span", "", pagination))).toBe("条，共");
+    expect(translateTextNode("rows", el("span", "", pagination))).toBe("条");
+    expect(translateTextNode("of", el("span"))).toBe("of");
+    const toggle = el("button", "theme-mode-toggle");
+    expect(localizedChromeValue("颜色模式：系统", el("span", "", toggle))).toBe("配色：跟随系统");
+    expect(localizedChromeValue("颜色模式：系统", el("span"))).toBe("颜色模式：系统");
+  });
+
   it("scrubs the brand in brand chrome but never in ordinary strings", () => {
     expect(scrubBrand("OpenClaw")).toBe("C.le.");
     expect(scrubBrand("OPENCLAW_STATE_DIR")).toBe("CLE_STATE_DIR");

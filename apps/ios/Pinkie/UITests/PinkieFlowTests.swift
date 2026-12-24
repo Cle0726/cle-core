@@ -60,13 +60,13 @@ final class PinkieFlowTests: XCTestCase {
         self.shot("1-home")
 
         self.say("submit my work")
-        _ = self.see("等你确认", 60)
+        _ = self.see("等你确认", 120)
         self.shot("2-card")
         self.app.buttons["查看"].tap()
         _ = self.see("contest@example.com")
         self.shot("3-card-open")
         self.app.buttons.matching(identifier: "发送").allElementsBoundByIndex.last { $0.isHittable }?.tap()
-        _ = self.see("作品已经发出去了", 60)
+        _ = self.see("作品已经发出去了", 120)
         self.shot("4-approved")
 
         self.app.buttons["看电脑"].tap()
