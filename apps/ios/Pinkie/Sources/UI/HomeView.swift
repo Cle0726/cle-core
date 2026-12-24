@@ -189,19 +189,9 @@ private struct MenuSheet: View {
             // Both lines keep their place before the computer answers, so nothing moves under a finger.
             Text(self.points.map { "剩余 \($0) 积分" } ?? " ").foregroundStyle(Glass.inkSoft).padding(.horizontal, 4)
             VStack(spacing: 0) {
-                HStack {
-                    Text("完全授权").accessibilityHidden(self.model.cards.fullTrust != nil)
-                    Spacer()
-                    // Unknown until the computer says; no switch rather than a wrong one.
-                    if let full = self.model.cards.fullTrust {
-                        Toggle("完全授权", isOn: Binding(get: { full }, set: { on in self.doing.run { try await self.model.cards.setFullTrust(on) } }))
-                            .labelsHidden()
-                            .tint(Glass.accent)
-                            .disabled(self.doing.busy)
-                    }
-                }
-                .padding(.horizontal, 16)
-                .frame(height: 54)
+                self.switchRow("完全授权", on: self.model.cards.fullTrust) { try await self.model.cards.setFullTrust($0) }
+                RowDivider()
+                self.switchRow("每日早晚报", on: self.model.cards.briefing) { try await self.model.cards.setBriefing($0) }
                 RowDivider()
                 Row(title: "我的电脑", grouped: true, action: self.onComputers)
                 RowDivider()
@@ -211,6 +201,23 @@ private struct MenuSheet: View {
             Problem(text: self.doing.problem)
         }
         .task { try? await self.model.cards.refreshTrust() }
+        .task { try? await self.model.cards.refreshBriefing() }
         .task { self.points = await self.model.points() }
+    }
+
+    /// Unknown until the computer says: no switch rather than a wrong one, in a row of the same height.
+    private func switchRow(_ title: String, on: Bool?, set: @escaping @MainActor (Bool) async throws -> Void) -> some View {
+        HStack {
+            Text(title).accessibilityHidden(on != nil)
+            Spacer()
+            if let on {
+                Toggle(title, isOn: Binding(get: { on }, set: { next in self.doing.run { try await set(next) } }))
+                    .labelsHidden()
+                    .tint(Glass.accent)
+                    .disabled(self.doing.busy)
+            }
+        }
+        .padding(.horizontal, 16)
+        .frame(height: 54)
     }
 }
