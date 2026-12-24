@@ -2,15 +2,15 @@ import SwiftUI
 
 /// Shared look of Pinkie on phone and computer; values come from the glass spec used by both.
 enum Glass {
-    static let ink = both(0x1D181B, 0xF6EDF1)
-    static let inkSoft = both(0x6A5C64, 0xBBA9B2)
+    static var ink: Color { Skin.shared.teal ? both(0x142224, 0xEDF6F6) : both(0x1D181B, 0xF6EDF1) }
+    static var inkSoft: Color { Skin.shared.teal ? both(0x4C7478, 0xA9BCBD) : both(0x6A5C64, 0xBBA9B2) }
     static let paper = both(0xFFFFFF, 0x1D181B)
-    static let accent = both(0xCF3A7B, 0xFF93C0)
+    static var accent: Color { Skin.shared.teal ? both(0x3F8F92, 0x5CC6C4) : both(0xCF3A7B, 0xFF93C0) }
     static let cell = both(0xFFFFFF, 0xFFFFFF, 0.72, 0.08)
-    static let mine = both(0xF9C6D9, 0x6B2F4C, 0.8, 0.8)
-    static let pane = both(0xFFFFFF, 0x2B2329, 0.58, 0.62)
+    static var mine: Color { Skin.shared.teal ? both(0xC4E7E5, 0x24575A, 0.8, 0.8) : both(0xF9C6D9, 0x6B2F4C, 0.8, 0.8) }
+    static var pane: Color { Skin.shared.teal ? both(0xFFFFFF, 0x222B2C, 0.58, 0.62) : both(0xFFFFFF, 0x2B2329, 0.58, 0.62) }
     static let edge = both(0xFFFFFF, 0xFFFFFF, 0.7, 0.12)
-    static let line = both(0x1D181B, 0xFFFFFF, 0.08, 0.1)
+    static var line: Color { Skin.shared.teal ? both(0x142224, 0xFFFFFF, 0.08, 0.1) : both(0x1D181B, 0xFFFFFF, 0.08, 0.1) }
     static let good = both(0x2BA55D, 0x4CD080)
 
     enum Radius {
@@ -32,10 +32,10 @@ struct Backdrop: View {
     var body: some View {
         GeometryReader { space in
             let size = space.size
-            LinearGradient(colors: [Glass.both(0xFBDDE8, 0x2A1822), Glass.both(0xFCEFF2, 0x1B141A), Glass.both(0xF4EEF8, 0x17151F)], startPoint: .top, endPoint: .bottom)
+            LinearGradient(colors: [Skin.pick((0xFBDDE8, 0x2A1822), (0xDCF0EF, 0x14282A)), Skin.pick((0xFCEFF2, 0x1B141A), (0xEFF7F6, 0x121C1E)), Skin.pick((0xF4EEF8, 0x17151F), (0xEEF3F8, 0x141A1F))], startPoint: .top, endPoint: .bottom)
                 .overlay {
-                    Self.glow(Glass.both(0xF6B9D0, 0x5A2840), radius: size.width * 0.85).position(x: 0, y: size.height * 0.06)
-                    Self.glow(Glass.both(0xD8CDF4, 0x352E55), radius: size.width * 0.9).position(x: size.width, y: size.height * 0.5)
+                    Self.glow(Skin.pick((0xF6B9D0, 0x5A2840), (0xB9E2E0, 0x1F4A4C)), radius: size.width * 0.85).position(x: 0, y: size.height * 0.06)
+                    Self.glow(Skin.pick((0xD8CDF4, 0x352E55), (0xCDE0F4, 0x23384C)), radius: size.width * 0.9).position(x: size.width, y: size.height * 0.5)
                 }
         }
         .ignoresSafeArea()
