@@ -128,7 +128,7 @@ struct CardSheet: View {
             .cell()
         }
         if self.card.editable == true, !self.refusing {
-            Field(label: "内容", text: self.$content, lines: 3...14)
+            Field(label: "内容", text: self.$content, lines: 1...14)
         } else {
             Text(self.card.body).textSelection(.enabled).padding(14).frame(maxWidth: .infinity, alignment: .leading).cell()
         }

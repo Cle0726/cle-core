@@ -40,6 +40,9 @@ struct ChatPane: View {
                 } else if let card = self.cards.waiting.first {
                     CardPreview(cards: self.cards, card: card) { self.onOpen(card) }
                 }
+                if self.rows.isEmpty, !self.chat.isLoading, self.chat.pendingRunCount == 0, self.chat.input.isEmpty, self.cards.commands.isEmpty, self.cards.waiting.isEmpty {
+                    Suggestions { self.chat.input = $0 }
+                }
                 let more = self.cards.commands.count + self.cards.waiting.count - 1
                 if more > 0 { Text("还有 \(more) 件等你").font(.caption).foregroundStyle(Glass.inkSoft) }
                 if self.chat.errorText != nil { Problem(text: "这条没有完成，请重试。") }
@@ -48,6 +51,24 @@ struct ChatPane: View {
             .padding(.horizontal, 14)
             .padding(.bottom, 8)
         }
+    }
+}
+
+/// Things to ask with one tap; they only fill the composer.
+private struct Suggestions: View {
+    let onPick: (String) -> Void
+    private static let all = ["看看电脑上开着什么", "帮我盯着新消息", "整理一下下载文件夹"]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(Self.all, id: \.self) { text in
+                Button { self.onPick(text) } label: {
+                    Text(text).font(.subheadline.weight(.medium)).padding(.horizontal, 16).frame(minHeight: 40).background(Glass.cell, in: .capsule).contentShape(.capsule)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
