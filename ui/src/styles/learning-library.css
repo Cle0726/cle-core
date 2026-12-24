@@ -36,6 +36,11 @@ html:not(#p1):not(#p2) .pinkie-reader [hidden] {
 :is(.pinkie-library, .pinkie-reader) * {
   box-sizing: border-box;
 }
+/* A full-page bookshelf owns its own controls. Its floating page-close
+   tools must not intercept the shelf's buttons; multi-page tools stay live. */
+#pinkie-study-desk[data-pages="1"] .desk-page[data-view="library"] > .desk-page-tools {
+  pointer-events: none;
+}
 :is(.pinkie-library, .pinkie-reader) :is(button, input, select) {
   font: inherit;
 }
