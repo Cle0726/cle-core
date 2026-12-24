@@ -42,11 +42,11 @@ struct SignInView: View {
                     .submitLabel(.go)
                     .onSubmit(self.submit)
             }
-            Problem(text: self.doing.problem).padding(.top, 8)
+            // The line for a problem is always there, so the fields do not jump when one appears.
+            Color.clear.frame(height: 34).overlay { Problem(text: self.doing.problem).lineLimit(2).minimumScaleFactor(0.8) }
             Button(action: self.submit) { Text(self.doing.busy ? "登录中…" : "登录").frame(maxWidth: .infinity, minHeight: 58) }
                 .buttonStyle(MainPill())
                 .disabled(self.doing.busy)
-                .padding(.top, 12)
         }
         .padding(.horizontal, 22)
         .padding(.top, 8)
@@ -108,11 +108,14 @@ struct ComputersView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .glass(.rect(cornerRadius: Glass.Radius.card, style: .continuous))
                 Problem(text: self.doing.problem).frame(maxWidth: .infinity)
-                if self.onClose == nil {
-                    Button("退出登录") { self.doing.run { await self.model.signOut() } }.foregroundStyle(Glass.inkSoft).frame(maxWidth: .infinity, minHeight: 44)
-                }
             }
             .padding(.horizontal, 16)
+        }
+        // At the bottom of the screen, where computers arriving in the list cannot push it.
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if self.onClose == nil {
+                Button("退出登录") { self.doing.run { await self.model.signOut() } }.foregroundStyle(Glass.inkSoft).frame(maxWidth: .infinity, minHeight: 44)
+            }
         }
         .task {
             while !Task.isCancelled {

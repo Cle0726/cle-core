@@ -11,21 +11,18 @@ struct DeskView: View {
     let onPick: (String) -> Void
 
     var body: some View {
-        GeometryReader { space in
-            ScrollView {
-                VStack(spacing: 16) {
-                    ComputerCard(live: self.live, connected: self.connected, watching: self.watching, onOpen: self.onOpen, onTakeOver: self.onTakeOver)
-                    Spacer(minLength: 0)
-                    Suggestions(onPick: self.onPick)
-                }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 12)
-                .frame(minHeight: space.size.height)
+        // Laid out from the top: a card arriving above the composer covers the bottom, and moves nothing.
+        // The wide gap also keeps the middle of the screen free of anything tappable.
+        ScrollView {
+            VStack(spacing: 40) {
+                ComputerCard(live: self.live, connected: self.connected, watching: self.watching, onOpen: self.onOpen, onTakeOver: self.onTakeOver)
+                Suggestions(onPick: self.onPick)
             }
-            .defaultScrollAnchor(.bottom)
-            .scrollBounceBehavior(.basedOnSize)
-            .scrollDismissesKeyboard(.interactively)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
         }
+        .scrollBounceBehavior(.basedOnSize)
+        .scrollDismissesKeyboard(.interactively)
     }
 }
 
@@ -37,15 +34,12 @@ private struct ComputerCard: View {
     let onTakeOver: () -> Void
 
     private var open: Bool { self.connected && self.live.state.available }
-    private var shape: CGFloat {
-        guard let frame = self.live.frame, frame.width > 0, frame.height > 0 else { return 1.6 }
-        return CGFloat(frame.width) / CGFloat(frame.height)
-    }
 
     var body: some View {
         VStack(spacing: 0) {
             Color.clear
-                .aspectRatio(max(self.shape, 1.3), contentMode: .fit)
+                // A fixed shape: the first picture must not move the button under it.
+                .aspectRatio(1.6, contentMode: .fit)
                 .overlay { self.picture }
                 .contentShape(.rect)
                 .onTapGesture { if self.open { self.onOpen() } }
