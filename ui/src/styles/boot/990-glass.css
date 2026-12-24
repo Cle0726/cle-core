@@ -107,7 +107,9 @@ html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2)
    壁纸上的两层“雾”原来画在聊天卡上，侧栏那一列没有；侧栏浮起来以后，两边在侧栏右缘接出一道硬边。
    挪到整个窗口上画一次，侧栏卡片浮在上面。数值照抄旧皮肤。 */
 html:where(:not([data-laolao-mode="metre"])):not([data-laolao-plain-composer]):not(#_g1):not(#_g2):not(#_g3)
-  .card.chat:is(::before, ::after) {
+  .card.chat::before,
+html:where(:not([data-laolao-mode="metre"])):not([data-laolao-plain-composer]):not(#_g1):not(#_g2):not(#_g3)
+  .card.chat::after {
   content: none !important;
 }
 html:where(:not([data-laolao-mode="metre"])):not([data-laolao-plain-composer]):not(#_g1) .shell::before,
