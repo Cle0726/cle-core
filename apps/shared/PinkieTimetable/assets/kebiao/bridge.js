@@ -1,0 +1,90 @@
+// What the school scripts call. The names and results follow shiguangBridge, which those scripts are written for.
+(function () {
+  if (window.shiguangBridgePromise && window.shiguangBridgePromise.pinkie) return;
+  var waiting = {};
+  var count = 0;
+
+  function send(action, data, id) {
+    var message = JSON.stringify({ action: action, id: id || null, data: data || {} });
+    if (window.pinkieTimetable) return window.pinkieTimetable.postMessage(message);
+    window.webkit.messageHandlers.pinkieTimetable.postMessage(message);
+  }
+
+  function ask(action, data) {
+    return new Promise(function (resolve, reject) {
+      var id = 'p' + ++count + '_' + Date.now();
+      waiting[id] = { resolve: resolve, reject: reject };
+      send(action, data, id);
+    });
+  }
+
+  window.pinkieTimetableAnswer = function (id, ok, value) {
+    var call = waiting[id];
+    if (!call) return;
+    delete waiting[id];
+    if (ok) call.resolve(value);
+    else call.reject(new Error(value));
+  };
+
+  function text(value) {
+    return value === undefined || value === null ? '' : String(value);
+  }
+
+  function json(value) {
+    return typeof value === 'string' ? value : JSON.stringify(value === undefined ? null : value);
+  }
+
+  // A script names its check function; it says what is wrong, or nothing.
+  function complaint(check, value) {
+    if (!check) return '';
+    try {
+      var run = typeof check === 'function' ? check : window.pinkieTimetableScope(check);
+      var said = typeof run === 'function' ? run(value) : '';
+      return said && said !== 'false' ? text(said) : '';
+    } catch (err) {
+      return '';
+    }
+  }
+
+  var later = {
+    pinkie: true,
+    showAlert: function (title, body, confirm) {
+      return ask('alert', { title: text(title), text: text(body), confirm: text(confirm) });
+    },
+    showPrompt: async function (title, tip, value, check) {
+      var problem = '';
+      for (;;) {
+        var answer = await ask('prompt', { title: text(title), text: text(tip), value: text(value), problem: problem });
+        if (answer === null) return null;
+        problem = complaint(check, answer);
+        if (!problem) return answer;
+        value = answer;
+      }
+    },
+    showSingleSelection: function (title, items, selected) {
+      return ask('select', { title: text(title), items: json(items), selected: typeof selected === 'number' ? selected : -1 });
+    },
+    saveImportedCourses: function (value) {
+      return ask('courses', { json: json(value) });
+    },
+    savePresetTimeSlots: function (value) {
+      return ask('slots', { json: json(value) });
+    },
+    saveCourseConfig: function (value) {
+      return ask('config', { json: json(value) });
+    },
+    saveComboSchedule: function (value) {
+      return ask('seasons', { json: json(value) });
+    },
+  };
+  var now = {
+    showToast: function (message) {
+      send('toast', { text: text(message) });
+    },
+    notifyTaskCompletion: function () {
+      send('done');
+    },
+  };
+  window.shiguangBridgePromise = window.AndroidBridgePromise = later;
+  window.shiguangBridge = window.AndroidBridge = now;
+})();

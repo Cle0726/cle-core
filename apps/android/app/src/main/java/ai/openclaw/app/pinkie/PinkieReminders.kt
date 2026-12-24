@@ -113,7 +113,7 @@ class PinkieReminders(
       id,
       NotificationCompat
         .Builder(context, CHANNEL_ID)
-        .setSmallIcon(R.mipmap.ic_launcher)
+        .setSmallIcon(R.drawable.ic_pinkie_notice)
         .setContentTitle(title)
         .setContentText(text.take(120))
         .setContentIntent(mainActivityPendingIntent(context, requestCode = 3))

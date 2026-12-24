@@ -47,6 +47,7 @@ class AndroidLicenseNoticesTest {
         "nibor autolink",
         "OkHttp and Okio",
         "Penlink",
+        "ShiGuangSchedule scripts",
         "SLF4J API",
       ),
       licenses.map { license -> license.title },
