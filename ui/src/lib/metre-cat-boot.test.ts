@@ -35,10 +35,64 @@ describe("metre-cat-boot", () => {
   });
   afterEach(() => {
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    document.documentElement.removeAttribute("data-pinkie-reduce-motion");
     vi.useRealTimers();
     document.body.innerHTML = "";
     document.documentElement.removeAttribute("data-laolao-mode");
     Reflect.deleteProperty(window, "__pinkieMetreCat");
+  });
+
+  it.each([
+    { app: undefined, system: true, marker: false, reduced: true },
+    { app: undefined, system: false, marker: false, reduced: false },
+    { app: false, system: true, marker: false, reduced: false },
+    { app: true, system: false, marker: false, reduced: true },
+    { app: false, system: false, marker: true, reduced: true },
+  ])(
+    "uses app motion $app before system $system (marker $marker)",
+    ({ app, system, marker, reduced }) => {
+      const query = vi.fn(() => ({ matches: system }));
+      vi.stubGlobal("matchMedia", query);
+      vi.stubGlobal("__pinkieMotion", app === undefined ? undefined : { reduce: app });
+      document.documentElement.toggleAttribute("data-pinkie-reduce-motion", marker);
+      const boot = startMetreCat(target());
+      try {
+        vi.advanceTimersByTime(10);
+        runView({ kind: "idle", live: { active: true, state: "working", toolName: "grep" } });
+        vi.advanceTimersByTime(10);
+        expect(boot?.state).toBe("read");
+        expect(document.querySelectorAll(".pk-metre-perch")).toHaveLength(1);
+        expect(vi.getTimerCount() > 0).toBe(!reduced);
+        if (app !== undefined) {
+          expect(query).not.toHaveBeenCalled();
+        }
+      } finally {
+        boot?.dispose();
+      }
+    },
+  );
+
+  it("restarts animation when the app changes to full motion despite OS reduction", () => {
+    vi.stubGlobal("matchMedia", () => ({ matches: true }));
+    const preference = { reduce: true };
+    vi.stubGlobal("__pinkieMotion", preference);
+    const boot = startMetreCat(target());
+    try {
+      vi.advanceTimersByTime(10);
+      expect(vi.getTimerCount()).toBe(0);
+      preference.reduce = false;
+      window.dispatchEvent(new CustomEvent("pinkie:motion-change", { detail: { reduce: false } }));
+      vi.advanceTimersByTime(10);
+      expect(vi.getTimerCount()).toBeGreaterThan(0);
+      expect(document.querySelectorAll(".pk-metre-perch")).toHaveLength(1);
+      preference.reduce = true;
+      window.dispatchEvent(new CustomEvent("pinkie:motion-change", { detail: { reduce: true } }));
+      vi.advanceTimersByTime(10);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      boot?.dispose();
+    }
   });
 
   it("mounts a perch on the composer and follows run-view state", () => {

@@ -51,6 +51,7 @@ afterEach(() => {
     }
   }
   vi.useRealTimers();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
   delete (window as unknown as Record<string, unknown>)[METRE_BOARD_HOST_KEY];
   resetDom();
@@ -233,12 +234,13 @@ describe("createMetreBoard api", () => {
 
   it("uses the Metre brand mark when one is provided", () => {
     root.setAttribute("data-laolao-mode", "metre");
-    const api = createMetreBoard({
+    const created = createMetreBoard({
       doc: document,
       win: window,
       brandMark: () => '<svg class="brand-test"></svg>',
-    }).api;
-    api.open();
+    });
+    disposers.push(created.dispose);
+    created.api.open();
     expect(document.querySelector(".pk-metre-board__title .brand-test")).not.toBeNull();
   });
 
@@ -309,6 +311,109 @@ describe("createMetreBoard api", () => {
     expect(root.hasAttribute("data-metre-board")).toBe(false);
     expect(root.style.getPropertyValue("--metre-board-w")).toBe("");
     expect(closed).toHaveBeenCalledTimes(1);
+  });
+
+  it("releases interaction immediately and only its own leave animation can close", () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("innerWidth", 1440);
+    vi.spyOn(document, "hidden", "get").mockReturnValue(false);
+    root.setAttribute("data-laolao-mode", "metre");
+    document.body.innerHTML =
+      '<aside class="sidebar"><div class="laolao-session-controls"></div></aside>';
+    const created = createMetreBoard({ doc: document, win: window });
+    disposers.push(created.dispose);
+    created.start();
+    const opener = document.querySelector<HTMLButtonElement>(".pk-metre-nav--board")!;
+    opener.click();
+    const panel = document.getElementById("pk-metre-board")!;
+    expect(panel.inert).toBe(false);
+    expect(opener.getAttribute("aria-expanded")).toBe("true");
+    const closed = vi.fn();
+    window.addEventListener("pinkie:metre-board-closed", closed, { once: true });
+    created.api.close();
+    expect(panel.inert).toBe(true);
+    expect(opener.getAttribute("aria-expanded")).toBe("false");
+    const end = (el: Element, name: string) => {
+      const event = new Event("animationend", { bubbles: true });
+      Object.defineProperty(event, "animationName", { value: name });
+      el.dispatchEvent(event);
+    };
+    end(panel.firstElementChild!, "pk-metre-board-out");
+    end(panel, "pk-metre-board-in");
+    expect(panel.hidden).toBe(false);
+    end(panel, "pk-metre-board-out");
+    expect(panel.hidden).toBe(true);
+    expect(closed).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(210);
+    expect(closed).toHaveBeenCalledTimes(1);
+    opener.click();
+    expect(panel.inert).toBe(false);
+    expect(opener.getAttribute("aria-expanded")).toBe("true");
+    vi.restoreAllMocks();
+  });
+
+  it("falls back after 210ms, cancels a stale close and closes immediately offscreen", () => {
+    vi.useFakeTimers();
+    vi.spyOn(document, "hidden", "get").mockReturnValue(false);
+    root.setAttribute("data-laolao-mode", "metre");
+    const api = board();
+    api.open();
+    const panel = document.getElementById("pk-metre-board")!;
+    api.close();
+    vi.advanceTimersByTime(209);
+    expect(panel.hidden).toBe(false);
+    vi.advanceTimersByTime(1);
+    expect(panel.hidden).toBe(true);
+    api.open();
+    api.close();
+    api.open();
+    vi.advanceTimersByTime(210);
+    expect(panel.hidden).toBe(false);
+    vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+    api.close();
+    expect(panel.hidden).toBe(true);
+    vi.restoreAllMocks();
+  });
+
+  it("Escape cancels a splitter drag without closing or persisting the board", () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("innerWidth", 1440);
+    root.setAttribute("data-laolao-mode", "metre");
+    localStorage.setItem(METRE_BOARD_WIDTH_KEY, "450");
+    const created = createMetreBoard({ doc: document, win: window });
+    disposers.push(created.dispose);
+    created.start();
+    created.api.open();
+    const panel = document.getElementById("pk-metre-board")!;
+    const grip = panel.querySelector<HTMLElement>(".pk-metre-board__grip")!;
+    let captured = false;
+    grip.setPointerCapture = () => {
+      captured = true;
+    };
+    grip.hasPointerCapture = () => captured;
+    grip.releasePointerCapture = () => {
+      captured = false;
+    };
+    const pointer = (type: string, clientX: number) => {
+      const event = new MouseEvent(type, { bubbles: true, button: 0, clientX });
+      Object.defineProperty(event, "pointerId", { value: 1 });
+      grip.dispatchEvent(event);
+    };
+    grip.focus();
+    pointer("pointerdown", 990);
+    pointer("pointermove", 890);
+    vi.advanceTimersByTime(20);
+    expect(panel.style.width).toBe("550px");
+    const esc = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+    grip.dispatchEvent(esc);
+    expect(esc.defaultPrevented).toBe(true);
+    expect(panel.style.width).toBe("450px");
+    expect(panel.classList.contains("is-resizing")).toBe(false);
+    expect(captured).toBe(false);
+    expect(created.api.isOpen).toBe(true);
+    expect(localStorage.getItem(METRE_BOARD_WIDTH_KEY)).toBe("450");
+    pointer("pointerup", 890);
+    expect(panel.style.width).toBe("450px");
   });
 
   it("closes at once under reduced motion; toggle flips", () => {

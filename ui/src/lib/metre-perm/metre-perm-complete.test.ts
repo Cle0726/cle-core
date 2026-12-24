@@ -158,6 +158,48 @@ describe("W3-5 native Metre permissions", () => {
     await controller!.refresh();
     expect(document.querySelector(".pk-perm-chips")).toBeNull();
   });
+  it("clears stale model titles when the model label empties", async () => {
+    const model = document.createElement("span");
+    model.className = "chat-composer-model-control";
+    model.innerHTML = '<span class="pinkie-trigger-label">Fixture model</span>';
+    document.querySelector(".agent-chat__composer-controls")!.append(model);
+    await start();
+    expect(model.title).toBe("Fixture model");
+    model.querySelector(".pinkie-trigger-label")!.textContent = "";
+    controller!.paint();
+    expect(model.title).toBe("");
+  });
+  it("keeps critical quota tone while surfacing read errors", async () => {
+    await start();
+    handlers["pinkie.project.bind"] = () => {
+      throw new Error("offline");
+    };
+    await controller!.refresh();
+    expect(getChip().dataset.tone).toBe("danger");
+    expect(getChip().getAttribute("aria-label")).toContain("没读到");
+    expect(getChip().dataset.pinkieTooltip).toContain("没读到");
+    detail();
+    expect(document.querySelector(".pk-perm-pop")!.textContent).toContain("工作目录没读到");
+  });
+  it("cleans a stale expiry alias when the native subtitle changes or leaves Metre", async () => {
+    await start();
+    const host = document.createElement("openclaw-exec-approval");
+    host.innerHTML =
+      '<div class="exec-approval-card"><div class="exec-approval-sub" data-pk-zh="5 分钟后过期">已过期</div></div>';
+    document.body.append(host);
+    const subtitle = host.querySelector<HTMLElement>(".exec-approval-sub")!;
+    controller!.paintApproval();
+    expect(subtitle.hasAttribute("data-pk-zh")).toBe(false);
+    expect(subtitle.textContent).toBe("已过期");
+    subtitle.dataset.pkZh = "5 分钟后过期";
+    subtitle.textContent = "30 秒后过期";
+    controller!.paintApproval();
+    expect(subtitle.hasAttribute("data-pk-zh")).toBe(false);
+    subtitle.dataset.pkZh = "旧";
+    root.setAttribute("data-laolao-mode", "classic");
+    controller!.paintApproval();
+    expect(subtitle.hasAttribute("data-pk-zh")).toBe(false);
+  });
   it("opens the actual native deep-think menu through More when the legacy picker is absent", async () => {
     const actions = document.createElement("div");
     actions.className = "agent-chat__composer-actions";
