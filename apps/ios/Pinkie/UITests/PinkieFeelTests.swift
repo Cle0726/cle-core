@@ -48,9 +48,14 @@ final class PinkieFeelTests: XCTestCase {
     }
 
     private func say(_ text: String, mark: String? = nil) {
-        let box = self.app.textViews.firstMatch.exists ? self.app.textViews.firstMatch : self.app.textFields["让 Pinkie 做点什么"]
+        let box = self.app.textViews.firstMatch.exists ? self.app.textViews.firstMatch : self.app.textFields.firstMatch
         box.tap()
         if !self.app.keyboards.firstMatch.waitForExistence(timeout: 5) { box.tap() }
+        // A message that did not go through comes back into the box, and the box loses its placeholder name.
+        if let left = box.value as? String, !left.isEmpty, left != "让 Pinkie 做点什么" {
+            box.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.5)).tap()
+            box.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: left.count))
+        }
         box.typeText(text)
         let send = self.app.buttons["发送"]
         guard self.there(send, "发送键", 60) else { return }
