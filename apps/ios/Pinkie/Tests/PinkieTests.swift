@@ -157,6 +157,34 @@ struct CardTests {
         try await cards.agree(mail, body: mail.body)
         #expect(pc.asked.last?.contains("body") == false)
     }
+
+    @Test func timetableSyncSkipsInitialEmptySendsFullPayloadAndClearsWithNull() async throws {
+        let pc = FakeComputer()
+        let cards = PinkieCards(request: pc.request)
+        try await cards.syncTimetable(Timetable())
+        #expect(pc.asked.isEmpty)
+
+        let table = Timetable(
+            school: "测试大学",
+            semesterStart: "2027-02-22",
+            courses: [Course(id: "c1", name: "高等数学", room: "教三-201", day: 1, from: 1, to: 2, weeks: [1])]
+        )
+        try await cards.syncTimetable(table)
+        #expect(pc.asked.count == 1)
+        #expect(pc.asked[0].hasPrefix("pinkie.timetable.set "))
+        #expect(pc.asked[0].contains(#""courses":["#))
+        #expect(pc.asked[0].contains(#""totalWeeks":20"#))
+
+        try await cards.syncTimetable(table)
+        #expect(pc.asked.count == 1)
+
+        try await cards.syncTimetable(Timetable())
+        #expect(pc.asked.last == #"pinkie.timetable.set {"timetable":null}"#)
+
+        cards.clear()
+        try await cards.syncTimetable(table)
+        #expect(pc.asked.count == 3)
+    }
 }
 
 struct ScreenTests {

@@ -59,6 +59,8 @@ final class PinkieCards {
     /// The daily morning and evening report. Nil until the computer has said.
     private(set) var briefing: Bool?
     private let request: PinkieRequest
+    @ObservationIgnored private var pushedTimetable: Timetable?
+    @ObservationIgnored private var hadClasses = false
 
     init(request: @escaping PinkieRequest) { self.request = request }
 
@@ -93,6 +95,25 @@ final class PinkieCards {
         self.commands = []
         self.fullTrust = nil
         self.briefing = nil
+        self.pushedTimetable = nil
+    }
+
+    /// Sends the phone's timetable to the computer, or null once the user clears it.
+    func syncTimetable(_ timetable: Timetable) async throws {
+        if timetable == self.pushedTimetable { return }
+        if timetable.courses.isEmpty, !self.hadClasses { return }
+        let params: String
+        if timetable.courses.isEmpty {
+            params = #"{"timetable":null}"#
+        } else {
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.sortedKeys]
+            let body = try encoder.encode(timetable)
+            params = #"{"timetable":\#(String(decoding: body, as: UTF8.self))}"#
+        }
+        _ = try await self.request("pinkie.timetable.set", params, 20)
+        self.pushedTimetable = timetable
+        if !timetable.courses.isEmpty { self.hadClasses = true }
     }
 
     func agree(_ card: PinkieCard, body: String) async throws {
