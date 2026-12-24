@@ -116,9 +116,9 @@ private fun ComputerCard(
     modifier =
       Modifier
         .fillMaxWidth()
-        .shadow(18.dp, shape, spotColor = Color(0xFF781E50))
+        .shadow(18.dp, shape, spotColor = brand(0xFF781E50, 0xFF155052))
         .clip(shape)
-        .background(if (isSystemInDarkTheme()) Color(0xFF2E1C2C) else Color(0xFF241523))
+        .background(if (isSystemInDarkTheme()) brand(0xFF2E1C2C, 0xFF17302F) else brand(0xFF241523, 0xFF102526))
         .border(1.dp, Color.White.copy(alpha = 0.12f), shape),
   ) {
     Box(

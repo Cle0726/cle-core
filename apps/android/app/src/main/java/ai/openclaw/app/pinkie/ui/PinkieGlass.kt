@@ -80,7 +80,7 @@ internal data class GlassColors(
   val line: Color,
 )
 
-internal val dayGlass =
+private val pinkDay =
   GlassColors(
     sky = listOf(Color(0xFFFBDDE8), Color(0xFFFCEFF2), Color(0xFFF4EEF8)),
     blush = Color(0xFFF6B9D0),
@@ -94,7 +94,7 @@ internal val dayGlass =
     line = Color(0xFF1D181B).copy(alpha = 0.08f),
   )
 
-internal val nightGlass =
+private val pinkNight =
   GlassColors(
     sky = listOf(Color(0xFF2A1822), Color(0xFF1B141A), Color(0xFF17151F)),
     blush = Color(0xFF5A2840),
@@ -107,6 +107,33 @@ internal val nightGlass =
     inkSoft = Color(0xFFBBA9B2),
     line = Color.White.copy(alpha = 0.1f),
   )
+
+// The desktop's project mode: teal by day #3F8F92, by night #5CC6C4.
+private val tealDay =
+  pinkDay.copy(
+    sky = listOf(Color(0xFFDCF0EF), Color(0xFFEFF7F6), Color(0xFFEEF3F8)),
+    blush = Color(0xFFB9E2E0),
+    lilac = Color(0xFFCDE0F4),
+    mine = Color(0xFFC4E7E5).copy(alpha = 0.8f),
+    ink = Color(0xFF142224),
+    inkSoft = Color(0xFF586869),
+    line = Color(0xFF142224).copy(alpha = 0.08f),
+  )
+
+private val tealNight =
+  pinkNight.copy(
+    sky = listOf(Color(0xFF14282A), Color(0xFF121C1E), Color(0xFF141A1F)),
+    blush = Color(0xFF1F4A4C),
+    lilac = Color(0xFF23384C),
+    glass = Color(0xFF222B2C).copy(alpha = 0.62f),
+    mine = Color(0xFF24575A).copy(alpha = 0.8f),
+    ink = Color(0xFFEDF6F6),
+    inkSoft = Color(0xFFA9BCBD),
+  )
+
+internal val dayGlass: GlassColors get() = if (PinkieSkin.teal) tealDay else pinkDay
+
+internal val nightGlass: GlassColors get() = if (PinkieSkin.teal) tealNight else pinkNight
 
 internal val LocalGlass = staticCompositionLocalOf { dayGlass }
 

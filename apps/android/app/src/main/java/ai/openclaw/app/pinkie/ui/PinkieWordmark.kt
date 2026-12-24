@@ -152,8 +152,8 @@ internal fun Wordmark(
     written.animateTo(1f, tween(durationMillis = 1900, delayMillis = 200, easing = FastOutSlowInEasing))
     tapped.animateTo(1f, tween(durationMillis = 700, easing = LinearEasing))
   }
-  val ink = if (night) Color(0xFFFF5C9E) else Color(0xFFF4478C)
-  val pointer = if (night) Color(0xFFFF2F86) else Color(0xFFE51D72)
+  val ink = if (night) brand(0xFFFF5C9E, 0xFF5CC6C4) else brand(0xFFF4478C, 0xFF3F9FA2)
+  val pointer = if (night) brand(0xFFFF2F86, 0xFF2FB8B5) else brand(0xFFE51D72, 0xFF247F82)
   SoftCanvas(modifier = modifier.semantics { contentDescription = "Pinkie" }) {
     val fit = minOf(size.width / SHEET_WIDTH, size.height / SHEET_HEIGHT)
     translate((size.width - SHEET_WIDTH * fit) / 2f, (size.height - SHEET_HEIGHT * fit) / 2f) {
@@ -169,7 +169,7 @@ internal fun Wordmark(
 /** The name alone, small, for the top bar. */
 @Composable
 internal fun WordmarkTitle(modifier: Modifier = Modifier) {
-  val ink = if (isSystemInDarkTheme()) Color(0xFFFF5C9E) else Color(0xFFF4478C)
+  val ink = if (isSystemInDarkTheme()) brand(0xFFFF5C9E, 0xFF5CC6C4) else brand(0xFFF4478C, 0xFF3F9FA2)
   SoftCanvas(modifier = modifier.semantics { contentDescription = "Pinkie" }) {
     // The letters with their round caps fill 600 x 200, from (-18, -20).
     val fit = minOf(size.width / 600f, size.height / 200f)
@@ -190,7 +190,7 @@ internal fun DrawScope.pointerMark() {
   scale(fit, pivot = Offset.Zero) {
     translate(4f, 4f) {
       drawPath(arrow, Color.White, style = Stroke(width = 8f, join = StrokeJoin.Round))
-      drawPath(arrow, Color(0xFFE51D72))
+      drawPath(arrow, brand(0xFFE51D72, 0xFF247F82))
     }
   }
 }
