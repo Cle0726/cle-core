@@ -131,7 +131,7 @@ internal fun HomeScreen(
     }
     val statusBar = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     Box(Modifier.fillMaxWidth().height(statusBar + 76.dp).glassFade(behind))
-    HomeBar(viewModel = viewModel, fresh = fresh, connected = connection.isConnected, behind = behind, onSessions = { sheet = HomeSheet.SESSIONS }, onScreen = { fullScreen = true }, onMenu = { sheet = HomeSheet.MENU })
+    HomeBar(viewModel = viewModel, fresh = false, connected = connection.isConnected, behind = behind, onSessions = { sheet = HomeSheet.SESSIONS }, onScreen = { fullScreen = true }, onMenu = { sheet = HomeSheet.MENU })
     // The empty home already shows the computer; a second picture of it would be noise.
     if (!fresh && connection.isConnected && live.available && shownSince > 0 && shownSince != hiddenSince) {
       LiveMiniWindow(
