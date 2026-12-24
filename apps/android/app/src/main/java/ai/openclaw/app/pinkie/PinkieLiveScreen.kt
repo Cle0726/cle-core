@@ -89,8 +89,15 @@ class PinkieLiveScreen(
       _state.value = json.decodeFromJsonElement(PinkieLiveState.serializer(), reply)
     }
 
-  /** Streams pictures while the caller keeps collecting, i.e. only while a window is on screen. */
-  suspend fun followScreen(size: PinkieViewSize) =
+  /**
+   * Streams pictures while the caller keeps collecting, i.e. only while a window is on screen.
+   * [gapMs] slows a glance that stays open, such as the home card: a busy screen would otherwise
+   * send several pictures a second for as long as the app is open.
+   */
+  suspend fun followScreen(
+    size: PinkieViewSize,
+    gapMs: Long = 0,
+  ) =
     repeating {
       val reply =
         call("frame", FRAME_WAIT_MS) {
@@ -108,6 +115,7 @@ class PinkieLiveScreen(
             width = reply.text("width")?.toIntOrNull() ?: 0,
             height = reply.text("height")?.toIntOrNull() ?: 0,
           )
+        delay(gapMs)
       }
     }
 
