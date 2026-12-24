@@ -89,6 +89,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
@@ -327,13 +328,18 @@ private fun MessageRow(message: ChatMessage) {
 
 @Composable
 private fun MyWords(text: String) {
+  val colors = LocalGlass.current
+  val shape = RoundedCornerShape(22.dp)
   Text(
     text,
     style = MaterialTheme.typography.bodyLarge,
     modifier =
       Modifier
         .widthIn(max = 300.dp)
-        .background(LocalGlass.current.mine, RoundedCornerShape(22.dp))
+        .clip(shape)
+        .background(colors.mine, shape)
+        .background(Brush.verticalGradient(listOf(colors.sheenTop.copy(alpha = colors.sheenTop.alpha * 0.65f), Color.Transparent)), shape)
+        .border(1.dp, glassRim(colors), shape)
         .padding(horizontal = 16.dp, vertical = 11.dp),
   )
 }
@@ -343,18 +349,23 @@ private fun PinkieText(
   text: String,
   streaming: Boolean,
 ) {
+  val colors = LocalGlass.current
+  val shape = RoundedCornerShape(22.dp)
   Box {
     Box(
       modifier =
         Modifier
           .widthIn(max = 344.dp)
-          .background(LocalGlass.current.cell, RoundedCornerShape(22.dp))
+          .clip(shape)
+          .background(colors.bubble, shape)
+          .background(Brush.verticalGradient(listOf(colors.sheenTop.copy(alpha = colors.sheenTop.alpha * 0.65f), Color.Transparent)), shape)
+          .border(1.dp, glassRim(colors), shape)
           .padding(horizontal = 16.dp, vertical = 12.dp),
     ) {
       if (streaming) {
-        ChatMarkdown(text = text, textColor = LocalGlass.current.ink, isStreaming = true)
+        ChatMarkdown(text = text, textColor = colors.ink, isStreaming = true)
       } else {
-        SelectionContainer { ChatMarkdown(text = text, textColor = LocalGlass.current.ink) }
+        SelectionContainer { ChatMarkdown(text = text, textColor = colors.ink) }
       }
     }
     if (streaming) Mascot(Mood.Pointer, 22.dp, Modifier.align(Alignment.BottomEnd).offset(x = 12.dp, y = 10.dp))
