@@ -8,8 +8,8 @@ final class PinkieFlowTests: XCTestCase {
 
     override func setUp() async throws {
         self.continueAfterFailure = false
-        self.addUIInterruptionMonitor(withDescription: "notifications") { alert in
-            for label in ["允许", "Allow"] where alert.buttons[label].exists {
+        self.addUIInterruptionMonitor(withDescription: "system prompts") { alert in
+            for label in ["Not Now", "以后", "允许", "Allow"] where alert.buttons[label].exists {
                 alert.buttons[label].tap()
                 return true
             }
@@ -39,6 +39,11 @@ final class PinkieFlowTests: XCTestCase {
         self.app.buttons["发送"].tap()
     }
 
+    private func dismissSavePassword(_ seconds: TimeInterval = 5) {
+        let button = self.app.buttons.matching(NSPredicate(format: "label == 'Not Now' OR label == '以后'")).firstMatch
+        if button.waitForExistence(timeout: seconds), button.isHittable { button.tap() }
+    }
+
     func testSignInCardsAndTakingOver() throws {
         self.app.launch()
         let name = self.app.textFields["账号"], password = self.app.secureTextFields["密码"]
@@ -48,7 +53,9 @@ final class PinkieFlowTests: XCTestCase {
         name.typeText("studio")
         password.tap()
         password.typeText("e2e-password\n")
+        self.dismissSavePassword(5)
         _ = self.see("电脑在线", 90)
+        self.dismissSavePassword(2)
         self.app.tap()
         self.shot("1-home")
 
