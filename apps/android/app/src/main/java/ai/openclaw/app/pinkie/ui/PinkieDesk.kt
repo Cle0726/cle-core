@@ -13,7 +13,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -100,12 +99,15 @@ internal fun Desk(
           verticalAlignment = Alignment.CenterVertically,
         ) {
           Text(text, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
-          Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.offset(x = lean).size(18.dp))
+          Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, tint = LocalGlass.current.inkSoft, modifier = Modifier.offset(x = lean).size(18.dp))
         }
       }
     }
   }
 }
+
+/** A computer's picture always sits on black, day or night. */
+private val SCREEN = Color(0xFF17141A)
 
 @Composable
 private fun ComputerCard(
@@ -120,6 +122,7 @@ private fun ComputerCard(
   val open = connected && state.available
   val picture = rememberScreen(frame)
   val shape = RoundedCornerShape(30.dp)
+  val colors = LocalGlass.current
   LaunchedEffect(open, watching) {
     if (open && watching) live.followScreen(PinkieViewSize.SMALL, gapMs = HOME_GAP_MS)
   }
@@ -127,15 +130,18 @@ private fun ComputerCard(
     modifier =
       Modifier
         .fillMaxWidth()
-        .shadow(18.dp, shape, spotColor = brand(0xFF781E50, 0xFF155052))
+        .shadow(12.dp, shape, ambientColor = colors.shadow, spotColor = colors.shadow)
         .clip(shape)
-        .background(if (isSystemInDarkTheme()) brand(0xFF2E1C2C, 0xFF17302F) else brand(0xFF241523, 0xFF102526))
-        .border(1.dp, Color.White.copy(alpha = 0.12f), shape),
+        .background(colors.cell)
+        .border(1.dp, colors.hairline, shape),
   ) {
     Box(
       modifier =
         Modifier
           .fillMaxWidth()
+          .padding(start = 6.dp, end = 6.dp, top = 6.dp)
+          .clip(RoundedCornerShape(24.dp))
+          .background(SCREEN)
           // A fixed shape: the first picture must not move the button under it.
           .aspectRatio(1.6f)
           .clickable(enabled = open, onClickLabel = "放大画面", onClick = onOpen),
@@ -163,7 +169,7 @@ private fun ComputerCard(
           else -> "电脑在线"
         },
         style = MaterialTheme.typography.labelLarge,
-        color = Color.White,
+        color = colors.ink,
         modifier = Modifier.weight(1f),
       )
       val source = remember { MutableInteractionSource() }
@@ -172,14 +178,14 @@ private fun ComputerCard(
         "接管",
         style = MaterialTheme.typography.titleSmall,
         fontWeight = FontWeight.Bold,
-        color = Color(0xFF1D181B),
+        color = colors.onPrimary,
         modifier =
           Modifier
             .alpha(if (open) 1f else 0.35f)
             .then(take.modifier)
             .jelly(source, down = 0.9f)
             .clip(CircleShape)
-            .background(Color.White)
+            .background(colors.primary)
             .clickable(interactionSource = source, indication = LocalIndication.current, enabled = open, onClick = take.click)
             .padding(horizontal = 20.dp, vertical = 9.dp),
       )
