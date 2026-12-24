@@ -4,6 +4,7 @@ import ai.openclaw.app.NodeApp
 import ai.openclaw.app.pinkie.timetable.Lesson
 import ai.openclaw.app.pinkie.timetable.School
 import ai.openclaw.app.pinkie.timetable.SchoolAdapter
+import ai.openclaw.app.pinkie.timetable.SchoolStatus
 import ai.openclaw.app.pinkie.timetable.Timetable
 import ai.openclaw.app.pinkie.timetable.parseTime
 import androidx.activity.compose.BackHandler
@@ -39,6 +40,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -59,8 +61,10 @@ import androidx.compose.ui.unit.sp
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.delay
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.ZoneId
 
 private const val CLOCK_MS = 20_000L
 private val sectionHeight = 60.dp
@@ -142,6 +146,9 @@ private fun WeekScreen(
   var week by remember(thisWeek) { mutableStateOf(thisWeek) }
   val behind = rememberHazeState()
 
+  val school by app.schoolWatch.status.collectAsState()
+  LaunchedEffect(Unit) { app.schoolWatch.check() }
+
   BackHandler(onBack = onClose)
   if (saved.courses.isNotEmpty()) AskForReminders()
   Box(modifier = Modifier.fillMaxSize()) {
@@ -172,12 +179,29 @@ private fun WeekScreen(
       horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
       RoundButton(Icons.AutoMirrored.Filled.ArrowBack, "返回", behind, onClick = onClose)
-      Text("课表", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+      Column(modifier = Modifier.weight(1f)) {
+        Text("课表", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+        school.line()?.let { line ->
+          Text(line, style = MaterialTheme.typography.labelMedium, color = LocalGlass.current.inkSoft, modifier = Modifier.clickable(enabled = school.lostSignIn, onClick = onImport))
+        }
+      }
       RoundButton(Icons.Default.MoreHoriz, "更多", behind) { onPanel(TimetablePanel.More) }
     }
     TimetablePanels(store = app.timetable, panel = panel, today = today, behind = behind, onPanel = onPanel, onImport = onImport)
   }
 }
+
+private fun SchoolStatus.line(): String? =
+  when {
+    lostSignIn -> "教务系统要重新登录"
+    checking -> "正在更新…"
+    checkedAt == 0L -> null
+    else -> {
+      val at = Instant.ofEpochMilli(checkedAt).atZone(ZoneId.systemDefault())
+      val hour = "%02d:%02d".format(at.hour, at.minute)
+      if (at.toLocalDate() == LocalDate.now()) "$hour 更新" else "${dateText(at.toLocalDate())} $hour 更新"
+    }
+  }
 
 /** Where to be next, in the largest type on the page. */
 @Composable

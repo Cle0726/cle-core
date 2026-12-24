@@ -21,6 +21,11 @@ data class LastSchool(
   val id: String,
   val script: String,
   val address: String,
+  /** Where the classes were read, for schools whose script needs that very page. */
+  val page: String = "",
+  val desktop: Boolean = false,
+  /** What the user answered the script, by question, so it need not ask again. */
+  val answers: Map<String, String> = emptyMap(),
 )
 
 @Serializable
@@ -28,6 +33,10 @@ private data class Remembered(
   val keep: Boolean = true,
   val signIns: Map<String, SchoolSignIn> = emptyMap(),
   val last: LastSchool? = null,
+  /** Messages of the school the user already knows. */
+  val told: List<String> = emptyList(),
+  val checkedAt: Long = 0L,
+  val lostSignIn: Boolean = false,
 )
 
 /**
@@ -48,6 +57,22 @@ class SchoolMemory(
   var last: LastSchool?
     get() = kept.last
     set(value) = save(kept.copy(last = value))
+
+  val checkedAt: Long get() = kept.checkedAt
+
+  /** The school wants the user to sign in by hand. */
+  val lostSignIn: Boolean get() = kept.lostSignIn
+
+  fun checked(at: Long) = save(kept.copy(checkedAt = at, lostSignIn = false))
+
+  fun signInLost() = save(kept.copy(lostSignIn = true))
+
+  /** The messages among [texts] not seen before; from now on they count as seen. */
+  fun untold(texts: List<String>): List<String> {
+    val new = texts.distinct().filter { it !in kept.told }
+    if (new.isNotEmpty()) save(kept.copy(told = (kept.told + new).takeLast(100)))
+    return new
+  }
 
   operator fun get(origin: String): SchoolSignIn? = kept.signIns[origin]
 
@@ -71,6 +96,10 @@ class SchoolVisit(
   private var typed: Pair<String, SchoolSignIn>? = null
   private var tried: String? = null
 
+  /** A form this visit cannot get past by itself. */
+  var stuck = false
+    private set
+
   fun receive(
     origin: String,
     text: String,
@@ -87,6 +116,7 @@ class SchoolVisit(
         typed?.let { (where, signIn) -> memory[where] = signIn }
         if (typed == null) tried?.let { where -> memory[where]?.let { memory[where] = it.copy(works = true) } }
         typed = null
+        stuck = false
       }
       "form" -> {
         // The form again right after the user filled it in: the school said no.
@@ -94,7 +124,9 @@ class SchoolVisit(
           typed = null
           return null
         }
-        val saved = memory[origin] ?: return null
+        val saved = memory[origin]
+        stuck = saved == null || !saved.works || tried != null
+        if (saved == null) return null
         // Schools lock an account after a few wrong passwords: one try a visit, none after a failed one.
         val go = saved.works && tried == null
         if (go) {

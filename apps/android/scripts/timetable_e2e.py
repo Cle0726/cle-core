@@ -94,7 +94,7 @@ def set_clock(stamp):
 
 def reminders():
     text = sh('dumpsys', 'notification', '--noredact')
-    return re.findall(r'android\.title=String \((\d\d:\d\d · [^)]*)\)', text)
+    return re.findall(r'android\.title=String \(([^)]*)\)', text)
 
 
 def expect_reminder(title, seconds=100):
@@ -106,6 +106,11 @@ def expect_reminder(title, seconds=100):
     print(sh('dumpsys', 'alarm', check=False)[-3000:])
     shot('failed')
     raise SystemExit(f'no reminder: {title}; there: {reminders()}')
+
+
+def look():
+    # The half-hourly look at the school, now.
+    sh('cmd', 'jobscheduler', 'run', '-f', APP, '41001')
 
 
 def as_root():
@@ -148,8 +153,7 @@ shot('2-school-sign-in')
 type_in('^学号$', fake_school.NAME)
 type_in('^密码$', fake_school.SECRET)
 press('^登 ?录$')
-wait('学生课表查询')
-press('^导入课表$')
+# Nothing to press: signed in is enough.
 press('^2026-2027$')
 wait('^第一学期$')
 shot('3-question')
@@ -163,30 +167,42 @@ time.sleep(1)
 shot('5-week')
 print('ok: signed in once, imported, five classes on the page')
 
-press('^大学英语$')
-wait('^外语楼302$')
+press('^线性代数$')
+wait('^教二-105$')
 shot('6-class')
 press('^这天停课$')
 time.sleep(1)
 shot('7-class-off')
 
 open_timetable()
-press('^更多$')
-press('^从学校导入$')
-press('^正方教务')  # first on the list now, and it knows the address
-wait('学生课表查询')
+wait('更新$')
 assert len(fake_school.logins) == 1, fake_school.logins
 print('ok: the school still knows the user after the app was closed')
 
-fake_school.sessions.clear()
+# The school moves a class while the app is closed.
+fake_school.moved.append(1)
+sh('input', 'keyevent', 'KEYCODE_HOME')
+set_clock('030106502027.00')  # it does not ask again within five minutes
+look()
+expect_reminder('调课 · 大学英语')
+sh('cmd', 'statusbar', 'expand-notifications')
+time.sleep(2)
+shot('13-moved')
+sh('cmd', 'statusbar', 'collapse')
 open_timetable()
-press('^更多$')
-press('^从学校导入$')
-press('^正方教务')
-wait('学生课表查询')
-time.sleep(1)
-shot('12-signed-in-again')
+wait('^实验楼105$')
+shot('14-week-moved')
+print('ok: a class moved by the school was noticed in the background')
+
+fake_school.sessions.clear()
+sh('input', 'keyevent', 'KEYCODE_HOME')
+set_clock('030107102027.00')
+look()
+end = time.time() + 60
+while time.time() < end and len(fake_school.logins) < 2:
+    time.sleep(1)
 assert (len(fake_school.logins), len(fake_school.wrong)) == (2, 0), (fake_school.logins, fake_school.wrong)
+assert '教务系统要重新登录' not in reminders(), reminders()
 print('ok: the school forgot the user, and nobody had to type')
 
 server.shutdown()
