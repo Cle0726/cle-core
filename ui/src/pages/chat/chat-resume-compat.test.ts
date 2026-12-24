@@ -7,6 +7,11 @@ import {
 } from "./chat-resume.ts";
 
 type Legacy = {
+  __laolaoQueueRecovery: {
+    recover(pane: ResumePane, reason?: string): Promise<boolean>;
+    pruneDelivered(pane: ResumePane): Promise<string[]>;
+    isDelivered(item: unknown, messages: unknown[]): boolean;
+  };
   __laolaoRecoverCurrentChat(
     reason?: string,
     options?: { force?: boolean; manual?: boolean },
@@ -79,6 +84,92 @@ afterEach(() => {
   vi.useRealTimers();
 });
 describe("native resume compatibility, mounted panes and a synthetic gateway", () => {
+  it("coalesces queue recovery and removes only the exact durable receipt while a run remains active", async () => {
+    const req = vi.fn(async () =>
+      history([
+        { ...msg("u1", "user", "same text"), idempotencyKey: "send-one:user" },
+        msg("u2", "user", "same text"),
+      ]),
+    );
+    const { pane, state } = mount(req);
+    state.chatRunId = "running";
+    const first = { id: "q1", sendRunId: "send-one", sessionKey: key };
+    const second = { id: "q2", sendRunId: "send-two", sessionKey: key };
+    state.chatQueue = [first, second];
+    state.removeQueuedMessage = vi.fn((id) => {
+      state.chatQueue = state.chatQueue?.filter((item) => item.id !== id);
+    });
+    state.retryQueuedChatMessage = vi.fn();
+    const recovery = api["__laolaoQueueRecovery"];
+    expect(recovery.isDelivered(first, [{ role: "user", idempotencyKey: "send-one:user" }])).toBe(
+      true,
+    );
+    expect(recovery.isDelivered(second, [{ role: "user", idempotencyKey: "send-one:user" }])).toBe(
+      false,
+    );
+    const [result, pruned] = await Promise.all([
+      recovery.recover(pane, "steer-receipt"),
+      recovery.pruneDelivered(pane),
+    ]);
+    expect(result).toBe(true);
+    expect(pruned).toEqual(["q1"]);
+    expect(req).toHaveBeenCalledTimes(1);
+    expect(state.removeQueuedMessage).toHaveBeenCalledExactlyOnceWith("q1");
+    expect(state.chatQueue).toEqual([second]);
+    expect(state.retryQueuedChatMessage).not.toHaveBeenCalled();
+    expect(state.chatRunId).toBe("running");
+  });
+  it("never prunes a replaced session record or ambiguous ID after the receipt request", async () => {
+    let release = (_result: unknown) => {};
+    const req = vi.fn(
+      () =>
+        new Promise((resolve) => {
+          release = resolve;
+        }),
+    );
+    const { pane, state } = mount(req);
+    state.chatQueue = [{ id: "q1", sendRunId: "send-one", sessionKey: key }];
+    state.removeQueuedMessage = vi.fn();
+    const pending = api["__laolaoQueueRecovery"].recover(pane, "receipt");
+    state.currentSessionId = "id-B";
+    release(history([{ role: "user", idempotencyKey: "send-one:user" }]));
+    expect(await pending).toBe(false);
+    expect(state.removeQueuedMessage).not.toHaveBeenCalled();
+  });
+  it.each([false, true])(
+    "only advances the original never-sent card when backend stays idle (new active run: %s)",
+    async (newRun) => {
+      let probes = 0;
+      const req = vi.fn(async (method) =>
+        method === "sessions.list" ? rows(++probes > 1 && newRun) : history([]),
+      );
+      const { pane, state } = mount(req);
+      const reserved = { id: "q1", sendRunId: "reserved", sessionKey: key, sendAttempts: 0 };
+      const unconfirmed = {
+        id: "q2",
+        sendRunId: "old",
+        sessionKey: key,
+        sendAttempts: 1,
+        sendState: "unconfirmed",
+      };
+      state.chatQueue = [reserved, unconfirmed];
+      state.removeQueuedMessage = vi.fn();
+      state.retryQueuedChatMessage = vi.fn();
+      const recovery = api["__laolaoQueueRecovery"];
+      const results = await Promise.all([
+        recovery.recover(pane, "queued-run-ended"),
+        recovery.recover(pane, "queued-run-ended"),
+      ]);
+      expect(results).toEqual([!newRun, !newRun]);
+      expect(probes).toBe(2);
+      expect(state.removeQueuedMessage).not.toHaveBeenCalled();
+      if (newRun) {
+        expect(state.retryQueuedChatMessage).not.toHaveBeenCalled();
+      } else {
+        expect(state.retryQueuedChatMessage).toHaveBeenCalledExactlyOnceWith("q1");
+      }
+    },
+  );
   it("publishes the real server cursor, scans through filtered pages and deduplicates overlap", async () => {
     const req = vi.fn(async (method, params) => {
       if (method === "sessions.list") {

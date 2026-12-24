@@ -19,3 +19,12 @@ html:where(:not([data-laolao-mode="metre"]))
   > :is(.msg-meta__summary, .msg-meta):has(.msg-meta__model) {
   order: -1;
 }
+
+/* The Product conversation keeps its original reading column spacing and
+ * positioned user turns even though the glass theme suppresses divider art. */
+html[data-pinkie-native-glass="1"] .chat-thread-inner {
+  padding-block: 8px 24px;
+}
+html[data-pinkie-native-glass="1"] .chat-thread-inner > .chat-group.user {
+  position: relative;
+}

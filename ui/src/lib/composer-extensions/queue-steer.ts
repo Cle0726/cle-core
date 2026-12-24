@@ -24,6 +24,7 @@ export interface ChatQueueItem {
   sessionKey?: string;
   kind?: ChatQueueItemKind;
   text?: string;
+  createdAt?: number;
   sendAttempts?: number;
   sendState?: string;
   sendError?: string;
@@ -568,6 +569,16 @@ export class QueueSteerController {
     }
 
     const current = this.itemFor(pane, id);
+    // Native transitions may clone the queued record; a different payload
+    // reusing its ID is not the row that this prior request submitted.
+    if (
+      current &&
+      (current.text !== original.text ||
+        current.createdAt !== original.createdAt ||
+        (original.sendRunId && current.sendRunId !== original.sendRunId))
+    ) {
+      return { state: "superseded" };
+    }
     if (!current) {
       if (this.locallyDelivered(pane, original) || ACCEPTED_STATUSES.has(String(receipt?.status))) {
         return { state: "delivered" };
