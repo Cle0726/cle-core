@@ -115,23 +115,10 @@ internal fun HomeScreen(
   val behind = rememberHazeState()
   Box(modifier = Modifier.fillMaxSize()) {
     ChatPane(viewModel = viewModel, cards = cards, answers = app.pinkieCards, behind = behind, onOpenCard = { openCard = it }) { padding ->
-      Desk(
-        live = app.liveScreen,
-        connected = connection.isConnected,
-        watching = sheet == null && openCard == null,
-        padding = padding,
-        onOpen = { fullScreen = true },
-        onTakeOver = {
-          fullScreen = true
-          takeOver.run { app.liveScreen.takeOver() }
-        },
-        // The composer takes it as a draft: filled in, not sent.
-        onPick = { app.pinkieShare.offer(PinkieSharedDraft(text = it)) },
-      )
     }
     val statusBar = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     Box(Modifier.fillMaxWidth().height(statusBar + 76.dp).glassFade(behind))
-    HomeBar(viewModel = viewModel, fresh = fresh, connected = connection.isConnected, behind = behind, onSessions = { sheet = HomeSheet.SESSIONS }, onScreen = { fullScreen = true }, onMenu = { sheet = HomeSheet.MENU })
+    HomeBar(viewModel = viewModel, fresh = false, connected = connection.isConnected, behind = behind, onSessions = { sheet = HomeSheet.SESSIONS }, onScreen = { fullScreen = true }, onMenu = { sheet = HomeSheet.MENU })
     // The empty home already shows the computer; a second picture of it would be noise.
     if (!fresh && connection.isConnected && live.available && shownSince > 0 && shownSince != hiddenSince) {
       LiveMiniWindow(
