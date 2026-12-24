@@ -334,6 +334,38 @@ describe("metre-backstage-boot", () => {
     }
   });
 
+  it("refreshes the legacy board data immediately and coalesces engine nudges with native state", () => {
+    const src = fakeSource();
+    win()["__pinkieMetreBoardData"] = { data: { sessions: [] } };
+    const boot = start([src], now);
+    try {
+      expect(src.engines).toHaveBeenCalledTimes(1);
+      band()?.click();
+      t += 3001;
+      win()["__pinkieMetreBoardData"] = {
+        data: { sessions: [{ key: "x", engineName: "Codex", external: true, state: "wait" }] },
+      };
+      window.dispatchEvent(new Event("pinkie:metre-board-data"));
+      expect(rows()).toContain("Codex 等你");
+      expect(src.engines).toHaveBeenCalledTimes(2);
+      window.dispatchEvent(new CustomEvent("pinkie:metre-board-state", { detail: null }));
+      expect(rows()).toContain("Codex 等你");
+      expect(src.engines).toHaveBeenCalledTimes(2);
+      t += 2999;
+      window.dispatchEvent(new Event("pinkie:metre-board-data"));
+      expect(src.engines).toHaveBeenCalledTimes(2);
+      t += 2;
+      win()["__pinkieMetreBoardData"] = { data: null };
+      window.dispatchEvent(new Event("pinkie:metre-board-data"));
+      expect(rows()).not.toContain("Codex 等你");
+      expect(src.engines).toHaveBeenCalledTimes(3);
+    } finally {
+      boot?.dispose();
+    }
+    window.dispatchEvent(new Event("pinkie:metre-board-data"));
+    expect(src.engines).toHaveBeenCalledTimes(3);
+  });
+
   it("repaints after a later legacy selection listener clears the old voice", async () => {
     win()["__pinkieMetreBoardData"] = {
       data: { sessions: [{ key: "old", title: "Old", external: true, state: "wait" }] },
