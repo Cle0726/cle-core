@@ -109,4 +109,23 @@ class PinkieShareTest {
     inbox.consume(second)
     assertNull(inbox.pending.value)
   }
+
+  @Test
+  fun ignoresPrivateFilesAndSharesReplayedFromRecents() {
+    val file =
+      Intent(Intent.ACTION_SEND).apply {
+        type = "image/png"
+        putExtra(Intent.EXTRA_STREAM, Uri.parse("file:///data/data/ai.openclaw.app/files/secret.png"))
+      }
+    assertNull(parseShareIntent(file))
+    val replayed =
+      Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(Intent.EXTRA_TEXT, "old")
+        addFlags(Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY)
+      }
+    val inbox = PinkieShareInbox()
+    assertFalse(inbox.accept(replayed))
+    assertNull(inbox.pending.value)
+  }
 }
