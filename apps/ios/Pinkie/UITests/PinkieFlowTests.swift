@@ -44,6 +44,20 @@ final class PinkieFlowTests: XCTestCase {
         if button.waitForExistence(timeout: seconds), button.isHittable { button.tap() }
     }
 
+    /// Four tiers and the code field; a wrong code says why. Ends back on the open menu.
+    private func plans(_ upgrade: XCUIElement) {
+        upgrade.tap()
+        _ = self.see("四种档位")
+        self.shot("7-plans")
+        let code = self.app.textFields["输入兑换码"]
+        code.tap()
+        code.typeText("not-a-code\n")
+        _ = self.see("兑换码不对")
+        self.shot("8-wrong-code")
+        self.app.buttons["关闭"].tap()
+        self.app.buttons["菜单"].tap()
+    }
+
     func testSignInCardsAndTakingOver() throws {
         self.app.launch()
         let name = self.app.textFields["账号"], password = self.app.secureTextFields["密码"]
@@ -74,8 +88,12 @@ final class PinkieFlowTests: XCTestCase {
         self.shot("5-screen")
         self.app.buttons["返回"].tap()
         self.app.buttons["菜单"].tap()
-        _ = self.see("积分")
+        _ = self.see("退出登录")
+        // Only a test stack that serves membership shows the usage cell.
+        let upgrade = self.app.buttons["升级"]
+        let member = upgrade.waitForExistence(timeout: 15)
         self.shot("6-menu")
+        if member { self.plans(upgrade) }
         self.app.buttons["退出登录"].tap()
         XCTAssertTrue(name.waitForExistence(timeout: 30))
     }
