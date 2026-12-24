@@ -39,7 +39,7 @@ internal object PinkieSkin {
   fun load(context: Context) {
     if (loaded) return
     loaded = true
-    teal = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(TEAL, false)
+    teal = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(TEAL, true)
   }
 
   fun wear(
