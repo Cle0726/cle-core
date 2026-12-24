@@ -573,3 +573,71 @@ html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3):not(#
   .sidebar-recent-session::before {
   background: transparent !important;
 }
+
+/* ── 旧样式里写死的粉：设置页、侧栏字、夜间输入框、缓存卡 ──────────── */
+html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3)
+  :is(#laolao-user-settings, #pinkie-native-user-settings) {
+  --pinkie-settings-ink: var(--glass-ink);
+  --pinkie-settings-muted: var(--glass-ink-soft);
+  --pinkie-settings-card: var(--glass-cell);
+  --pinkie-settings-control: var(--glass-fill);
+  --pinkie-settings-border: var(--glass-edge);
+  --pinkie-settings-hover: var(--glass-fill);
+  --pinkie-settings-hover-border: color-mix(in srgb, var(--glass-ink) 32%, transparent);
+  --pinkie-settings-button-edge: color-mix(in srgb, var(--glass-ink-soft) 80%, transparent);
+}
+html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3)
+  :is(#laolao-user-settings, #pinkie-native-user-settings)
+  .pinkie-user-settings__title {
+  color: var(--glass-ink) !important;
+}
+html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3)
+  :is(#laolao-user-settings, #pinkie-native-user-settings)
+  .pinkie-user-settings__card {
+  border-color: var(--glass-edge) !important;
+  background: var(--glass-cell) !important;
+  box-shadow: none !important;
+}
+html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3)
+  :is(#laolao-user-settings, #pinkie-native-user-settings)
+  .pinkie-user-settings__row {
+  border-top-color: var(--glass-line);
+}
+html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3)
+  :is(#laolao-user-settings, #pinkie-native-user-settings)
+  :is(.pinkie-user-settings__choice, .pinkie-user-settings__brand, .pinkie-user-settings__model-choice).is-selected {
+  border-color: var(--glass-ink) !important;
+  background: var(--glass-fill) !important;
+  color: var(--glass-ink) !important;
+  box-shadow: none !important;
+}
+html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3):not(#_g4):not(#_g5)
+  .shell-nav
+  .sidebar
+  :is(button, a, span):not(.badge):not([class*="status"]):not([class*="dot"]) {
+  color: inherit;
+}
+html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3):not(#_g4):not(#_g5)
+  .shell-nav
+  .sidebar {
+  color: var(--glass-ink) !important;
+}
+html:where(:not([data-laolao-mode="metre"]))[data-pinkie-night]:not(#_g1):not(#_g2):not(#_g3)
+  .agent-chat__input::before {
+  background: var(--glass-strong) !important;
+  border-color: var(--glass-edge) !important;
+  box-shadow: var(--glass-shadow) !important;
+}
+html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3):not(#_g4)
+  .content
+  .pk-cache {
+  border-color: var(--glass-edge) !important;
+  background: var(--glass-cell) !important;
+}
+html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3):not(#_g4)
+  .content
+  :is(.config-actions, .config-top-tabs, .config-search)
+  :is(.btn:not(.primary), button:not(.primary):not([aria-pressed="true"]):not(.active)) {
+  color: var(--glass-ink) !important;
+  border-color: var(--glass-edge) !important;
+}
