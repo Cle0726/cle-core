@@ -21,10 +21,13 @@ html:where(:not([data-laolao-mode="metre"]))
 }
 
 /* The Product conversation keeps its original reading column spacing and
- * positioned user turns even though the glass theme suppresses divider art. */
-html[data-pinkie-native-glass="1"] .chat-thread-inner {
+ * positioned user turns even though the glass theme suppresses divider art.
+ * Metre owns its own score-paper layout, even with the glass boot marker. */
+html[data-pinkie-native-glass="1"]:where(:not([data-laolao-mode="metre"])) .chat-thread-inner {
   padding-block: 8px 24px;
 }
-html[data-pinkie-native-glass="1"] .chat-thread-inner > .chat-group.user {
+html[data-pinkie-native-glass="1"]:where(:not([data-laolao-mode="metre"]))
+  .chat-thread-inner
+  > .chat-group.user {
   position: relative;
 }
