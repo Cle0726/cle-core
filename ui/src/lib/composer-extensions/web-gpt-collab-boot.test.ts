@@ -316,7 +316,12 @@ describe("installWebGptCollab", () => {
   });
 
   it("opens the panel with connection and activity, closes on Escape, and disposes cleanly", async () => {
+    const content = document.createElement("main");
+    document.body.prepend(content);
     const handle = await activate();
+    expect(document.querySelectorAll("main")).toHaveLength(1);
+    expect(document.querySelector("main")).toBe(content);
+    expect(document.querySelector(".laolao-web-gpt-panel__list")?.tagName).toBe("DIV");
 
     await Promise.resolve(callFn(publicApi(), "openPanel"));
     const panel = await vi.waitFor(() => {
@@ -325,6 +330,7 @@ describe("installWebGptCollab", () => {
       expect(found?.hidden).toBe(false);
       return found as HTMLElement;
     });
+    expect(document.querySelectorAll("main")).toHaveLength(1);
     await vi.waitFor(() => {
       const methods = gatewayRequest.mock.calls.map((call) => call[0]);
       expect(methods).toContain(CONNECTION_METHOD);

@@ -753,7 +753,7 @@ export const createWebGptPanel = (env: CollabEnv): WebGptPanelElements => {
   connectionBody.append(auto, fields, scopeNotice, actions, error);
   connection.append(connectionSummary, connectionBody);
 
-  const list = env.dom.createElement("main");
+  const list = env.dom.createElement("div");
   list.className = "laolao-web-gpt-panel__list";
 
   const pager = env.dom.createElement("nav");
