@@ -10,6 +10,7 @@ enum Glass {
     static let mine = both(0xF9C6D9, 0x6B2F4C, 0.8, 0.8)
     static let pane = both(0xFFFFFF, 0x2B2329, 0.58, 0.62)
     static let edge = both(0xFFFFFF, 0xFFFFFF, 0.7, 0.12)
+    static let line = both(0x1D181B, 0xFFFFFF, 0.08, 0.1)
     static let good = both(0x2BA55D, 0x4CD080)
 
     enum Radius {
@@ -61,6 +62,18 @@ extension View {
     }
 
     func cell() -> some View { self.background(Glass.cell, in: .rect(cornerRadius: Glass.Radius.cell, style: .continuous)) }
+
+    /// Blur under the floating bar that fades out downwards, so text never runs into the pills.
+    func topFade() -> some View {
+        self.background(alignment: .top) {
+            Rectangle()
+                .fill(.ultraThinMaterial)
+                .mask(LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.55), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom))
+                .padding(.bottom, -22)
+                .ignoresSafeArea(edges: .top)
+                .allowsHitTesting(false)
+        }
+    }
 }
 
 struct MainPill: ButtonStyle {
@@ -104,6 +117,11 @@ struct RoundButton: View {
         .glass(.circle)
         .accessibilityLabel(self.label)
     }
+}
+
+/// Settings-style list: one cell, hairlines between the rows.
+struct RowDivider: View {
+    var body: some View { Rectangle().fill(Glass.line).frame(height: 1).padding(.horizontal, 16) }
 }
 
 struct Field: View {

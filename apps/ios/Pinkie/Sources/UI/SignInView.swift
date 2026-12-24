@@ -55,8 +55,11 @@ struct ComputersView: View {
                     Text("我的电脑").font(.title2.weight(.semibold))
                 }
                 .frame(height: 56)
-                VStack(alignment: .leading, spacing: 10) {
-                    ForEach(self.model.computers ?? []) { self.row($0) }
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(Array((self.model.computers ?? []).enumerated()), id: \.element.id) { index, computer in
+                        if index > 0 { RowDivider() }
+                        self.row(computer)
+                    }
                     if self.model.computers?.isEmpty == true { Text("在电脑的碧琪里登录同一个账号").foregroundStyle(Glass.inkSoft).padding(8) }
                     if self.model.computers == nil || self.doing.busy {
                         HStack(spacing: 10) {
@@ -66,7 +69,7 @@ struct ComputersView: View {
                         .padding(8)
                     }
                 }
-                .padding(14)
+                .padding(.vertical, 4)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .glass(.rect(cornerRadius: Glass.Radius.card, style: .continuous))
                 Problem(text: self.doing.problem).frame(maxWidth: .infinity)
@@ -106,7 +109,7 @@ struct ComputersView: View {
                 if online { Text(current ? "已连接" : "连接").font(.subheadline.weight(.semibold)).foregroundStyle(Glass.accent) }
             }
             .padding(16)
-            .cell()
+            .contentShape(.rect)
         }
         .buttonStyle(.plain)
         .disabled(!online || self.doing.busy)

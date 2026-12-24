@@ -88,6 +88,7 @@ struct HomeView: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 6)
+        .topFade()
     }
 
     private var status: String {
@@ -99,6 +100,8 @@ struct HomeView: View {
 private struct Row: View {
     let title: String
     var selected = false
+    /// Inside a grouped list the group draws the background.
+    var grouped = false
     let action: () -> Void
 
     var body: some View {
@@ -108,7 +111,8 @@ private struct Row: View {
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(16)
-                .background(self.selected ? Glass.mine : Glass.cell, in: .rect(cornerRadius: Glass.Radius.cell, style: .continuous))
+                .background(self.selected ? Glass.mine : self.grouped ? Color.clear : Glass.cell, in: .rect(cornerRadius: Glass.Radius.cell, style: .continuous))
+                .contentShape(.rect)
         }
         .buttonStyle(.plain)
     }
@@ -153,17 +157,20 @@ private struct MenuSheet: View {
     var body: some View {
         PaneSheet(title: self.model.session?.username ?? "") {
             if let points { Text("剩余 \(points) 积分").foregroundStyle(Glass.inkSoft).padding(.horizontal, 4) }
-            VStack(spacing: 6) {
+            VStack(spacing: 0) {
                 if let full = self.model.cards.fullTrust {
                     Toggle("完全授权", isOn: Binding(get: { full }, set: { on in self.doing.run { try await self.model.cards.setFullTrust(on) } }))
+                        .tint(Glass.accent)
                         .padding(.horizontal, 16)
                         .padding(.vertical, 11)
-                        .cell()
                         .disabled(self.doing.busy)
+                    RowDivider()
                 }
-                Row(title: "我的电脑", action: self.onComputers)
-                Row(title: "退出登录") { self.doing.run { await self.model.signOut() } }
+                Row(title: "我的电脑", grouped: true, action: self.onComputers)
+                RowDivider()
+                Row(title: "退出登录", grouped: true) { self.doing.run { await self.model.signOut() } }
             }
+            .cell()
             Problem(text: self.doing.problem)
         }
         .task { try? await self.model.cards.refreshTrust() }
