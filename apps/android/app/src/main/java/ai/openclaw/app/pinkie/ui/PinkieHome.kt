@@ -449,7 +449,7 @@ internal fun SwitchRow(
   title: String,
   on: Boolean?,
   enabled: Boolean,
-  saving: Boolean,
+  saving: Boolean = false,
   onChange: (Boolean) -> Unit,
 ) {
   val haptics = LocalHapticFeedback.current
