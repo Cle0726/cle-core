@@ -38,10 +38,10 @@ internal enum class Mood(
   private val pink: Int,
   private val teal: Int,
 ) {
-  Think(R.drawable.pinkie_think, R.drawable.pinkie_think_teal),
+  Think(R.drawable.pinkie_think, R.drawable.pinkie_think),
   Pointer(R.drawable.pinkie_pointer, R.drawable.pinkie_pointer_teal),
-  Ask(R.drawable.pinkie_ask, R.drawable.pinkie_ask_teal),
-  Done(R.drawable.pinkie_done, R.drawable.pinkie_done_teal),
+  Ask(R.drawable.pinkie_ask, R.drawable.pinkie_ask),
+  Done(R.drawable.pinkie_done, R.drawable.pinkie_done),
   ;
 
   val picture: Int get() = if (PinkieSkin.teal) teal else pink
