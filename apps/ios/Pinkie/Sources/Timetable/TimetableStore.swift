@@ -39,10 +39,11 @@ final class TimetableStore {
         self.shown = true
         if arguments.contains("--no-classes") { try? self.update { $0 = Timetable() } }
         if arguments.contains("--class-soon") {
-            let start = Moment(Date()) - -22
+            let start = Moment(Date()) - -24
             let soon = Course(id: "soon", name: "数据结构", teacher: "周敏", room: "教四-308", day: start.day.weekday, start: clock(start.minute), end: "23:59", mine: true)
             try? self.update { table in
                 table.semesterStart = Day(Date()).text
+                table.courses.removeAll { $0.id == "soon" }
                 table.courses.append(soon)
             }
         }
