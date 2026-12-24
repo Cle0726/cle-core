@@ -1,6 +1,10 @@
 package ai.openclaw.app.pinkie
 
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
@@ -8,6 +12,16 @@ import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
+import okio.ByteString
+import okio.ByteString.Companion.toByteString
+import org.bouncycastle.crypto.agreement.X25519Agreement
+import org.bouncycastle.crypto.digests.SHA256Digest
+import org.bouncycastle.crypto.generators.HKDFBytesGenerator
+import org.bouncycastle.crypto.params.Ed25519PrivateKeyParameters
+import org.bouncycastle.crypto.params.HKDFParameters
+import org.bouncycastle.crypto.params.X25519PrivateKeyParameters
+import org.bouncycastle.crypto.params.X25519PublicKeyParameters
+import org.bouncycastle.crypto.signers.Ed25519Signer
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -15,6 +29,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
+import java.security.SecureRandom
+import java.util.Base64
 
 class PinkieAccountApiTest {
   private val server = MockWebServer()
@@ -119,10 +135,16 @@ class PinkieAccountApiTest {
   @Test
   fun joiningOnlyNeedsTheSignedInPhone() =
     runTest {
+      val random = SecureRandom()
+      val idPriv = Ed25519PrivateKeyParameters(random)
+      val idPkB64 = Base64.getUrlEncoder().withoutPadding().encodeToString(idPriv.generatePublicKey().encoded)
       val heard = mutableListOf<String>()
+      var pinned: String? = null
       replies["GET /"] =
         MockResponse().withWebSocketUpgrade(
           object : WebSocketListener() {
+            private var hostSession: PinkieE2ESession? = null
+
             override fun onOpen(
               webSocket: WebSocket,
               response: Response,
@@ -134,13 +156,52 @@ class PinkieAccountApiTest {
               webSocket: WebSocket,
               text: String,
             ) {
-              heard += text
-              webSocket.send("""{"type":"pinkie.join","bootstrapToken":"once"}""")
+              val hello = Json.parseToJsonElement(text) as JsonObject
+              assertEquals("pinkie.e2e.hello", hello.text("type"))
+              val peerPk = Base64.getUrlDecoder().decode(requireNotNull(hello.text("pk")))
+              val peerNonce = Base64.getUrlDecoder().decode(requireNotNull(hello.text("nonce")))
+              val hostPriv = X25519PrivateKeyParameters(random)
+              val hostPk = hostPriv.generatePublicKey().encoded
+              val hostNonce = ByteArray(16).also(random::nextBytes)
+              val agreement = X25519Agreement().apply { init(hostPriv) }
+              val shared = ByteArray(agreement.agreementSize).also { agreement.calculateAgreement(X25519PublicKeyParameters(peerPk, 0), it, 0) }
+              val transcript = "pinkie-e2e-v1\u0000".toByteArray() + peerPk + peerNonce + hostPk + hostNonce
+              val sig =
+                Ed25519Signer()
+                  .apply {
+                    init(true, idPriv)
+                    update(transcript, 0, transcript.size)
+                  }.generateSignature()
+              val salt = peerNonce + hostNonce
+              val p2c = ByteArray(32).also { HKDFBytesGenerator(SHA256Digest()).apply { init(HKDFParameters(shared, salt, "pinkie-e2e-v1/p2c".toByteArray())) }.generateBytes(it, 0, 32) }
+              val c2p = ByteArray(32).also { HKDFBytesGenerator(SHA256Digest()).apply { init(HKDFParameters(shared, salt, "pinkie-e2e-v1/c2p".toByteArray())) }.generateBytes(it, 0, 32) }
+              hostSession = PinkieE2ESession(sendKey = c2p, recvKey = p2c, sendDir = 2, recvDir = 1)
+              val b64 = Base64.getUrlEncoder().withoutPadding()
+              webSocket.send(
+                buildJsonObject {
+                  put("type", "pinkie.e2e.ack")
+                  put("v", 1)
+                  put("pk", b64.encodeToString(hostPk))
+                  put("nonce", b64.encodeToString(hostNonce))
+                  put("idPk", idPkB64)
+                  put("sig", b64.encodeToString(sig))
+                }.toString(),
+              )
+            }
+
+            override fun onMessage(
+              webSocket: WebSocket,
+              bytes: ByteString,
+            ) {
+              val active = requireNotNull(hostSession)
+              heard += active.open(bytes.toByteArray()).data.toString(Charsets.UTF_8)
+              webSocket.send(active.sealText("""{"type":"pinkie.join","bootstrapToken":"once"}""").toByteString())
               webSocket.close(1000, null)
             }
           },
         )
-      assertEquals("once", api().join(session, "00112233445566bb"))
+      assertEquals("once", api().join(session, "00112233445566bb", onPin = { pinned = it }))
+      assertEquals(idPkB64, pinned)
       assertEquals(listOf("""{"type":"pinkie.join"}"""), heard)
       assertEquals("link", seen.last().getHeader("X-Pinkie-Link"))
       assertEquals("00112233445566bb", seen.last().getHeader("X-Pinkie-Host"))

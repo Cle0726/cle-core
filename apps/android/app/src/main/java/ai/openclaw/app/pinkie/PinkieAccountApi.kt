@@ -188,6 +188,8 @@ class PinkieAccountApi(
   suspend fun join(
     session: PinkieSession,
     computerId: String,
+    pinnedIdPk: String? = null,
+    onPin: (String) -> Unit = {},
   ): String {
     val request =
       Request
@@ -202,9 +204,13 @@ class PinkieAccountApi(
         withTimeoutOrNull(JOIN_WAIT_MS) {
           suspendCancellableCoroutine { waiting ->
             val socket =
-              client.newWebSocket(
-                request,
-                object : WebSocketListener() {
+              PinkieE2ESocket.open(
+                client = client,
+                request = request,
+                pinnedIdPk = pinnedIdPk,
+                onPin = onPin,
+                listener =
+                  object : WebSocketListener() {
                   override fun onOpen(
                     webSocket: WebSocket,
                     response: Response,

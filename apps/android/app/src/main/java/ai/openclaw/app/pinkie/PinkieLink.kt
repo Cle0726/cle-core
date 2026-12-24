@@ -45,7 +45,10 @@ class PinkieLink(
 
   suspend fun signOut() {
     val current = _session.value ?: return
-    linkedEntries().forEach { runtime().forgetGateway(it.stableId) }
+    linkedEntries().forEach { entry ->
+      PinkieE2EPins.clear(prefs, entry.stableId.substringAfter('|'))
+      runtime().forgetGateway(entry.stableId)
+    }
     prefs.remove(SESSION_KEY)
     prefs.remove(EVENT_CURSOR_KEY)
     _session.value = null
@@ -72,7 +75,16 @@ class PinkieLink(
   ) {
     if (isPaired(computer.id) && !again) return connect(computer, auth = null)
     if (computer.online == false) throw PinkieException(OFFLINE)
-    val token = signedIn { api.join(it, computer.id) }
+    if (again) PinkieE2EPins.clear(prefs, computer.id)
+    val token =
+      signedIn {
+        api.join(
+          session = it,
+          computerId = computer.id,
+          pinnedIdPk = PinkieE2EPins.load(prefs, computer.id),
+          onPin = { idPk -> PinkieE2EPins.save(prefs, computer.id, idPk) },
+        )
+      }
     connect(computer, NodeRuntime.GatewayConnectAuth(token = null, bootstrapToken = token, password = null))
   }
 

@@ -167,6 +167,7 @@ class GatewaySession(
   private val onInvoke: (suspend (InvokeRequest) -> InvokeResult)? = null,
   private val onTlsFingerprint: ((stableId: String, fingerprint: String) -> Unit)? = null,
   private val customHeadersProvider: ((stableId: String) -> Map<String, String>)? = null,
+  private val webSocketOpener: (OkHttpClient, Request, WebSocketListener) -> WebSocket = { http, req, l -> http.newWebSocket(req, l) },
 ) {
   private companion object {
     // Keep connect timeout above observed gateway unauthorized close on lower-end devices.
@@ -589,7 +590,7 @@ class GatewaySession(
           tls = tls,
           customHeadersProvider = customHeadersProvider,
         )
-      socket = client.newWebSocket(request, listener)
+      socket = webSocketOpener(client, request, listener)
       return connectDeferred.await()
     }
 
