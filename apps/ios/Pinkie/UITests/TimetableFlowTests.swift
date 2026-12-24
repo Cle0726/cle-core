@@ -94,9 +94,10 @@ final class TimetableFlowTests: XCTestCase {
         _ = self.see("学生课表查询")
 
         // The school forgets the user: nobody types, and they are in again.
+        self.app.buttons["清空网址"].tap()
         let address = self.app.textFields["教务网址"]
         address.tap()
-        address.typeText(XCUIKeyboardKey.delete.rawValue + String(repeating: XCUIKeyboardKey.delete.rawValue, count: 80) + "http://127.0.0.1:8765/forget\n")
+        address.typeText("http://127.0.0.1:8765/forget\n")
         _ = self.see("登录已过期")
         self.open()
         self.openSchoolAgain()
