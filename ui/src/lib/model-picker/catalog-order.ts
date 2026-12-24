@@ -31,6 +31,7 @@ export const MODEL_GROUP_ORDER: readonly string[] = Object.freeze([
   "GLM",
   "MiniMax",
   "混元",
+  "讯飞星火",
   "Mistral",
   "Llama",
   "豆包",

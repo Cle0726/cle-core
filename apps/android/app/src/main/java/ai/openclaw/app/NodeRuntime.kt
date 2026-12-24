@@ -63,6 +63,7 @@ import ai.openclaw.app.node.asObjectOrNull
 import ai.openclaw.app.node.asStringOrNull
 import ai.openclaw.app.node.invokeErrorFromThrowable
 import ai.openclaw.app.node.parseHexColorArgb
+import ai.openclaw.app.pinkie.PinkieE2ESocket
 import ai.openclaw.app.protocol.OpenClawCanvasA2UIAction
 import ai.openclaw.app.voice.GatewayTranscriptionSession
 import ai.openclaw.app.voice.MicCaptureManager
@@ -811,6 +812,7 @@ class NodeRuntime private constructor(
         handleGatewayEvent(event, payloadJson)
       },
       customHeadersProvider = prefs::loadGatewayCustomHeaders,
+      webSocketOpener = PinkieE2ESocket.opener(prefs),
     )
 
   private fun clearOperatorGatewayState() {
@@ -925,6 +927,7 @@ class NodeRuntime private constructor(
         prefs.saveGatewayTlsFingerprint(stableId, fingerprint)
       },
       customHeadersProvider = prefs::loadGatewayCustomHeaders,
+      webSocketOpener = PinkieE2ESocket.opener(prefs),
     )
 
   /**
