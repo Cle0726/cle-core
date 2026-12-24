@@ -20,24 +20,30 @@ html:not(#_g1):not(#_g2) {
 /* 颜色照「莓与瓷」（手机、电脑、中控台一套）：深莓是你（你说的话、主按钮），亮粉只给碧琪，
    其余是瓷白和墨色。底是一个纯色，层次靠明度、细边、软阴影和透过玻璃的内容。 */
 html[data-theme-mode="light"]:not(#_g1):not(#_g2) {
-  --glass-bg: #f7f4f4;
-  --glass-solid: #ffffff;
-  --glass-fill: #f5f1f2;
-  --glass: rgba(255, 255, 255, 0.72);
-  --glass-strong: rgba(255, 255, 255, 0.9);
+  /* 日间不刺眼（12-24）：大面积最亮就是 surface #F5F1EF，层次靠细边和软阴影。 */
+  --glass-bg: #eae4e3;
+  --glass-solid: #f5f1ef;
+  --glass-fill: #e3dbda;
+  --glass: rgba(245, 241, 239, 0.78);
+  --glass-strong: rgba(245, 241, 239, 0.9);
   --glass-edge: rgba(58, 20, 40, 0.09);
-  --glass-cell: #ffffff;
+  --glass-cell: #f5f1ef;
   --glass-elevated: var(--glass-cell);
   --glass-line: rgba(58, 20, 40, 0.09);
-  --glass-ink: #20161b;
-  --glass-ink-soft: #6e6167;
+  --glass-ink: #2b2025;
+  --glass-ink-soft: #62555b;
   --glass-own: #4a1d33;
   --glass-on-own: #fbf3f6;
   --glass-primary: #4a1d33;
   --glass-on-ink: #fff7fa;
   --glass-scrim: rgba(24, 10, 18, 0.28);
   --glass-shadow: 0 1px 2px rgba(58, 20, 40, 0.05), 0 12px 32px rgba(58, 20, 40, 0.09);
-  --glass-wallpaper: 0.16;
+  --glass-wallpaper: 0.1;
+  --ok: #235f42 !important;
+  --warn: #734a00 !important;
+  --danger: #a3211a !important;
+  --pinkie-account-warn: #734a00;
+  --pinkie-account-danger: #a3211a;
 }
 
 html[data-theme-mode="dark"]:not(#_g1):not(#_g2),
@@ -125,12 +131,12 @@ html:where(:not([data-laolao-mode="metre"])):not([data-laolao-plain-composer]):n
 
 /* 强调色：五个模式各留各的；日间压到白底上能读（≥4.5:1）。 */
 html[data-laolao-mode="chat"][data-theme-mode="light"]:not(#_g1):not(#_g2) {
-  --accent: #c22566 !important;
-  --accent-hover: color-mix(in srgb, #c22566 86%, #000) !important;
-  --primary: #c22566 !important;
-  --ring: #c22566 !important;
-  --focus: #c22566 !important;
-  --focus-ring: color-mix(in srgb, #c22566 30%, transparent) !important;
+  --accent: #b01f5b !important;
+  --accent-hover: color-mix(in srgb, #b01f5b 86%, #000) !important;
+  --primary: #b01f5b !important;
+  --ring: #b01f5b !important;
+  --focus: #b01f5b !important;
+  --focus-ring: color-mix(in srgb, #b01f5b 30%, transparent) !important;
 }
 html[data-laolao-mode="chat"][data-pinkie-night]:not(#_g1):not(#_g2) {
   --accent: #ff8fba !important;
@@ -142,12 +148,12 @@ html[data-laolao-mode="chat"][data-pinkie-night]:not(#_g1):not(#_g2) {
   --primary-foreground: #23101a !important;
 }
 html[data-laolao-mode="project"][data-theme-mode="light"]:not(#_g1):not(#_g2) {
-  --accent: #0c756f !important;
-  --accent-hover: color-mix(in srgb, #0c756f 86%, #000) !important;
-  --primary: #0c756f !important;
-  --ring: #0c756f !important;
-  --focus: #0c756f !important;
-  --focus-ring: color-mix(in srgb, #0c756f 30%, transparent) !important;
+  --accent: #0a635e !important;
+  --accent-hover: color-mix(in srgb, #0a635e 86%, #000) !important;
+  --primary: #0a635e !important;
+  --ring: #0a635e !important;
+  --focus: #0a635e !important;
+  --focus-ring: color-mix(in srgb, #0a635e 30%, transparent) !important;
 }
 html[data-laolao-mode="project"][data-pinkie-night]:not(#_g1):not(#_g2) {
   --accent: #5fd4c8 !important;
@@ -159,12 +165,12 @@ html[data-laolao-mode="project"][data-pinkie-night]:not(#_g1):not(#_g2) {
   --primary-foreground: #23101a !important;
 }
 html[data-laolao-mode="thinking"][data-theme-mode="light"]:not(#_g1):not(#_g2) {
-  --accent: #7a4e96 !important;
-  --accent-hover: color-mix(in srgb, #7a4e96 86%, #000) !important;
-  --primary: #7a4e96 !important;
-  --ring: #7a4e96 !important;
-  --focus: #7a4e96 !important;
-  --focus-ring: color-mix(in srgb, #7a4e96 30%, transparent) !important;
+  --accent: #6b4386 !important;
+  --accent-hover: color-mix(in srgb, #6b4386 86%, #000) !important;
+  --primary: #6b4386 !important;
+  --ring: #6b4386 !important;
+  --focus: #6b4386 !important;
+  --focus-ring: color-mix(in srgb, #6b4386 30%, transparent) !important;
 }
 html[data-laolao-mode="thinking"][data-pinkie-night]:not(#_g1):not(#_g2) {
   --accent: #c09be6 !important;
@@ -176,12 +182,12 @@ html[data-laolao-mode="thinking"][data-pinkie-night]:not(#_g1):not(#_g2) {
   --primary-foreground: #23101a !important;
 }
 html[data-laolao-mode="learning"][data-theme-mode="light"]:not(#_g1):not(#_g2) {
-  --accent: #5f589c !important;
-  --accent-hover: color-mix(in srgb, #5f589c 86%, #000) !important;
-  --primary: #5f589c !important;
-  --ring: #5f589c !important;
-  --focus: #5f589c !important;
-  --focus-ring: color-mix(in srgb, #5f589c 30%, transparent) !important;
+  --accent: #524b8b !important;
+  --accent-hover: color-mix(in srgb, #524b8b 86%, #000) !important;
+  --primary: #524b8b !important;
+  --ring: #524b8b !important;
+  --focus: #524b8b !important;
+  --focus-ring: color-mix(in srgb, #524b8b 30%, transparent) !important;
 }
 html[data-laolao-mode="learning"][data-pinkie-night]:not(#_g1):not(#_g2) {
   --accent: #b4adf0 !important;
@@ -193,12 +199,12 @@ html[data-laolao-mode="learning"][data-pinkie-night]:not(#_g1):not(#_g2) {
   --primary-foreground: #23101a !important;
 }
 html[data-laolao-mode="unrestricted"][data-theme-mode="light"]:not(#_g1):not(#_g2) {
-  --accent: #b83a62 !important;
-  --accent-hover: color-mix(in srgb, #b83a62 86%, #000) !important;
-  --primary: #b83a62 !important;
-  --ring: #b83a62 !important;
-  --focus: #b83a62 !important;
-  --focus-ring: color-mix(in srgb, #b83a62 30%, transparent) !important;
+  --accent: #a02f53 !important;
+  --accent-hover: color-mix(in srgb, #a02f53 86%, #000) !important;
+  --primary: #a02f53 !important;
+  --ring: #a02f53 !important;
+  --focus: #a02f53 !important;
+  --focus-ring: color-mix(in srgb, #a02f53 30%, transparent) !important;
 }
 html[data-laolao-mode="unrestricted"][data-pinkie-night]:not(#_g1):not(#_g2) {
   --accent: #ff7aa2 !important;
@@ -231,8 +237,13 @@ html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2)
 html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2) {
   background: var(--glass-bg) !important;
 }
+/* body 铺底色，壁纸用正片叠底压在上面：日间怎么叠都不会比底色亮。 */
 html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2) body {
-  background: transparent !important;
+  background: var(--glass-bg) !important;
+}
+html:where(:not([data-laolao-mode="metre"]))[data-theme-mode="light"]:not([data-pinkie-night]):not(#_g1):not(#_g2)
+  body::before {
+  mix-blend-mode: multiply;
 }
 html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2) body::before {
   background: var(--laolao-wallpaper-image) center / cover !important;
@@ -748,13 +759,13 @@ html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3):not(#
   :is(#laolao-user-settings, #pinkie-native-user-settings)
   #pinkie-official-service
   .pinkie-model-setup__status[data-tone="success"] {
-  color: #2a7350 !important;
+  color: #235f42 !important;
 }
 html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3):not(#_g4)
   :is(#laolao-user-settings, #pinkie-native-user-settings)
   #pinkie-official-service
   .pinkie-model-setup__status[data-tone="error"] {
-  color: #b3261e !important;
+  color: #a3211a !important;
 }
 html:where(:not([data-laolao-mode="metre"]))[data-pinkie-night]:not(#_g1):not(#_g2):not(#_g3):not(#_g4)
   :is(#laolao-user-settings, #pinkie-native-user-settings)
@@ -767,4 +778,19 @@ html:where(:not([data-laolao-mode="metre"]))[data-pinkie-night]:not(#_g1):not(#_
   #pinkie-official-service
   .pinkie-model-setup__status[data-tone="error"] {
   color: #ff8a80 !important;
+}
+
+/* Metre 日间：保留它自己的暖灰，整体降到同样的亮度上限（原来底是 #F7F6F3、面是纯白）。 */
+html[data-laolao-mode="metre"][data-theme-mode="light"]:not([data-pinkie-night]):not(#_g1):not(#_g2):not(#_g3):not(#_g4):not(#_g5) {
+  --metre-bg: #e9e8e4 !important;
+  --metre-surface: #f2f1ed !important;
+  --metre-side: #e5e4df !important;
+  --metre-line: #d8d6cf !important;
+  --metre-hover: #e1dfd9 !important;
+  --metre-side-hover: #dedcd5 !important;
+  --metre-side-active: #d8d6ce !important;
+  --metre-muted: #5b574f !important;
+  --metre-side-muted: #514d45 !important;
+  --metre-ph: #e0ded7 !important;
+  --metre-ph-strong: #c9c6bd !important;
 }

@@ -127,6 +127,35 @@ async function attempt(page, action) {
 }
 
 const settle = (page) => page.waitForTimeout(1200);
+
+// 日间不刺眼：列出占屏 2% 以上、比 surface（#F5F1EF）还亮的底色或带纯白的渐变，写进日志。
+const brightBlocks = (page) =>
+  page.evaluate(() => {
+    const cap = 241.7;
+    const area = innerWidth * innerHeight;
+    const rgb = (value) => {
+      const n = (value.match(/[\d.]+/g) || []).map(Number);
+      return value.startsWith("color(") ? [n[0] * 255, n[1] * 255, n[2] * 255, n[3] ?? 1] : [n[0], n[1], n[2], n[3] ?? 1];
+    };
+    const found = [];
+    for (const el of document.querySelectorAll("*")) {
+      const box = el.getBoundingClientRect();
+      const w = Math.min(box.right, innerWidth) - Math.max(box.left, 0);
+      const h = Math.min(box.bottom, innerHeight) - Math.max(box.top, 0);
+      if (w <= 0 || h <= 0 || w * h < area * 0.02) continue;
+      for (const pseudo of [null, "::before", "::after"]) {
+        const style = getComputedStyle(el, pseudo);
+        if (style.visibility === "hidden" || style.display === "none" || (pseudo && style.content === "none")) continue;
+        const [r, g, b, a] = rgb(style.backgroundColor);
+        const bright = a >= 0.4 && 0.2126 * r + 0.7152 * g + 0.0722 * b > cap;
+        const white = /rgba?\(255, 255, 255(, (0\.[4-9]|1))?\)/.test(style.backgroundImage);
+        if (!bright && !white) continue;
+        const name = `${el.tagName.toLowerCase()}${el.id ? "#" + el.id : ""}.${[...el.classList].slice(0, 3).join(".")}${pseudo || ""}`;
+        found.push(`${name} ${Math.round((w * h * 100) / area)}% ${bright ? style.backgroundColor : style.backgroundImage.slice(0, 80)}`);
+      }
+    }
+    return found;
+  });
 const pages = [
   { name: "glass-home", route: "chat", scenario: home },
   { name: "glass-chat", route: "chat", scenario: chat },
@@ -173,9 +202,11 @@ for (const item of pages) {
       scenario: item.scenario,
       widths: [1440],
       ready: item.ready,
-      setup: async ({ page }) => {
+      setup: async ({ page, theme }) => {
         await settle(page);
         if (item.open) await attempt(page, () => item.open(page));
+        if (theme === "light")
+          console.log(`BRIGHT ${item.name}: ${JSON.stringify(await brightBlocks(page))}`);
       },
     });
   } catch (error) {
