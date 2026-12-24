@@ -51,7 +51,7 @@ jobs:
               -derivedDataPath build -resultBundlePath timetable.xcresult -skipPackagePluginValidation > timetable.log 2>&1 && passed=1 && break
             grep -E "error:|failed" timetable.log | sort -u | head -20
             # Only a simulator that never came up earns a second try.
-            grep -qE "Failed to launch|Timed out while|not ready|Lost connection" timetable.log || break
+            grep -qE "Failed to launch|Timed out while|Timed out waiting|failed to initialize|not ready|Lost connection" timetable.log || break
           done
           mkdir -p shots && xcrun xcresulttool export attachments --path timetable.xcresult --output-path shots || true
           test -n "$passed"
