@@ -38,6 +38,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.HazeState
+import kotlinx.coroutines.delay
 
 /** The card that waits above the composer. A single choice is answered right here. */
 @Composable
@@ -58,7 +59,15 @@ internal fun CardPreview(
   val quick = card.isQuestion && !card.multiSelect
   val action = rememberAction()
   var sending by remember(card.id) { mutableStateOf<String?>(null) }
-  Column(modifier = Modifier.fillMaxWidth().glass(behind, Radii.card).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+  Column(
+    modifier =
+      Modifier
+        .fillMaxWidth()
+        .shake(action.problem)
+        .glass(behind, Radii.card)
+        .padding(14.dp),
+    verticalArrangement = Arrangement.spacedBy(10.dp),
+  ) {
     Column(modifier = Modifier.padding(horizontal = 4.dp)) {
       Text(kind, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
       Text(card.title.ifBlank { card.body }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = if (quick) 4 else 2, overflow = TextOverflow.Ellipsis)
@@ -101,11 +110,13 @@ private fun ChoiceRow(
   enabled: Boolean,
   onClick: () -> Unit,
 ) {
+  val poke = rememberPoke(onClick)
   Row(
     modifier =
       Modifier
         .fillMaxWidth()
-        .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+        .then(poke.modifier)
+        .clickable(enabled = enabled, role = Role.Button, onClick = poke.click)
         .padding(horizontal = 16.dp, vertical = 13.dp),
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -136,11 +147,22 @@ internal fun CardSheet(
   var refusing by rememberSaveable(card.id) { mutableStateOf(false) }
   var note by rememberSaveable(card.id) { mutableStateOf("") }
   val action = rememberAction()
+  var agreed by remember(card.id) { mutableStateOf(false) }
 
   fun answer(block: suspend () -> Unit) =
     action.run {
       block()
       onClose()
+    }
+  // The tick shows for a moment before the sheet leaves, so the yes is seen to have gone through.
+  val agree =
+    rememberPoke {
+      action.run {
+        cards.agree(card, body)
+        agreed = true
+        delay(600)
+        onClose()
+      }
     }
   GlassSheet(behind = behind, onClose = onClose, title = card.title) {
     Column(modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -164,7 +186,7 @@ internal fun CardSheet(
       if (refusing) GlassField(value = note, onValueChange = { note = it }, label = "要怎么改（可不填）", shape = Radii.cell, singleLine = false)
     }
     Problem(action.problem, modifier = Modifier.padding(top = 10.dp))
-    Row(modifier = Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    Row(modifier = Modifier.padding(top = 14.dp).shake(action.problem), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
       val wide = Modifier.weight(1f)
       when {
         card.isNotice -> MainPill(text = "知道了", enabled = !action.busy, modifier = wide) { answer { cards.seen(card) } }
@@ -174,7 +196,7 @@ internal fun CardSheet(
         }
         else -> {
           QuietPill(text = "不要", enabled = !action.busy, modifier = wide) { refusing = true }
-          MainPill(text = card.action.ifBlank { "确认" }, enabled = !action.busy && body.isNotBlank(), modifier = wide) { answer { cards.agree(card, body) } }
+          MainPill(text = card.action.ifBlank { "确认" }, enabled = !action.busy && body.isNotBlank(), busy = action.busy && !agreed, done = agreed, modifier = wide.then(agree.modifier), onClick = agree.click)
         }
       }
     }
@@ -213,16 +235,25 @@ private fun QuestionSheet(
       GlassField(value = note, onValueChange = { note = it }, label = "自己回答", shape = Radii.cell, singleLine = false)
     }
     Problem(action.problem, modifier = Modifier.padding(top = 10.dp))
+    val send =
+      rememberPoke {
+        action.run {
+          cards.answer(card, picks, note)
+          onClose()
+        }
+      }
     MainPill(
       text = "发送",
       enabled = !action.busy && (picks.isNotEmpty() || note.isNotBlank()),
-      modifier = Modifier.fillMaxWidth().padding(top = 14.dp),
-    ) {
-      action.run {
-        cards.answer(card, picks, note)
-        onClose()
-      }
-    }
+      busy = action.busy,
+      modifier =
+        Modifier
+          .fillMaxWidth()
+          .padding(top = 14.dp)
+          .shake(action.problem)
+          .then(send.modifier),
+      onClick = send.click,
+    )
   }
 }
 
@@ -259,6 +290,7 @@ internal fun CommandCard(
   onAnswer: (String) -> Unit,
 ) {
   val idle = request.resolvingDecision == null
+  val allow = rememberPoke { onAnswer("allow-once") }
   val command =
     Modifier
       .fillMaxWidth()
@@ -270,8 +302,14 @@ internal fun CommandCard(
     Text("想运行这条命令", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 4.dp))
     SelectionContainer { Text(request.commandText, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, modifier = command) }
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-      QuietPill(text = "不允许", enabled = idle, modifier = Modifier.weight(1f)) { onAnswer("deny") }
-      MainPill(text = "允许一次", enabled = idle && "allow-once" in request.allowedDecisions, modifier = Modifier.weight(1f)) { onAnswer("allow-once") }
+      QuietPill(text = "不允许", enabled = idle, busy = request.resolvingDecision == "deny", modifier = Modifier.weight(1f)) { onAnswer("deny") }
+      MainPill(
+        text = "允许一次",
+        enabled = idle && "allow-once" in request.allowedDecisions,
+        busy = request.resolvingDecision == "allow-once",
+        modifier = Modifier.weight(1f).then(allow.modifier),
+        onClick = allow.click,
+      )
     }
   }
 }
