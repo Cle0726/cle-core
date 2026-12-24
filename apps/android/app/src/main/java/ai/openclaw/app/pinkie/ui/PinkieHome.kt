@@ -358,7 +358,7 @@ private fun SheetRow(
       Modifier
         .fillMaxWidth()
         .clip(Radii.cell)
-        .background(if (selected) colors.mine else colors.cell)
+        .background(if (selected) colors.picked else colors.cell)
         .clickable(onClick = onClick)
         .padding(horizontal = 16.dp, vertical = 14.dp),
   )
