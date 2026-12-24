@@ -95,6 +95,8 @@ internal fun ChatPane(
   answers: PinkieCards,
   behind: HazeState,
   onOpenCard: (PinkieCard) -> Unit,
+  /** A line right above the composer, for things the user should know before writing. */
+  notice: @Composable () -> Unit = {},
   /** What an empty conversation shows instead of messages. */
   desk: @Composable (PaddingValues) -> Unit,
 ) {
@@ -133,6 +135,7 @@ internal fun ChatPane(
       } else {
         cards.firstOrNull()?.let { card -> CardPreview(answers, card, behind) { onOpenCard(card) } }
       }
+      notice()
       Composer(viewModel, behind)
     }
   }

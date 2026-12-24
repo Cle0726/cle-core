@@ -69,7 +69,27 @@ data class PinkieEvent(
   @SerialName("created_at") val createdAt: Long = 0L,
 )
 
-/** Account service (sign-in, credits) and link service (devices, reminders), which share one host. */
+/** One membership tier as the service describes it. */
+@Serializable
+data class PinkiePlan(
+  val id: String,
+  val name: String,
+  val times: Int = 1,
+  val models: List<String> = emptyList(),
+)
+
+/** The account's tier and how much of this week it has used. Tiers are opened with codes, never bought here. */
+@Serializable
+data class PinkieMembership(
+  val plan: String,
+  val name: String,
+  @SerialName("used_percent") val usedPercent: Int = 0,
+  @SerialName("resets_at") val resetsAt: Long? = null,
+  @SerialName("expires_at") val expiresAt: Long? = null,
+  val plans: List<PinkiePlan> = emptyList(),
+)
+
+/** Account service (sign-in) and link service (devices, reminders, membership), which share one host. */
 class PinkieAccountApi(
   baseUrl: String = BuildConfig.PINKIE_BASE_URL,
   private val client: OkHttpClient =
@@ -80,9 +100,11 @@ class PinkieAccountApi(
       .build(),
 ) {
   companion object {
-    private const val QUOTA_PER_POINT = 5_000L
     private const val JOIN = """{"type":"pinkie.join"}"""
     private const val JOIN_WAIT_MS = 15_000L
+
+    // Opening a tier asks the account service several times; a short limit would report a failure that did not happen.
+    private const val REDEEM_WAIT_S = 45L
   }
 
   private val base = baseUrl.toHttpUrl()
@@ -168,15 +190,19 @@ class PinkieAccountApi(
     return call("/pinkie/v1/events", query = "after" to after.toString(), headers = session.link()).requireOk<Events>().events
   }
 
-  /** Remaining credits, or null when the service does not say. */
-  suspend fun points(session: PinkieSession): Long? {
-    val usage = call("/api/usage/token/", headers = mapOf("Authorization" to "Bearer ${session.modelKey}"))
-    val quota = (usage.body?.get("data") as? JsonObject)?.get("user_quota") as? JsonObject
-    return quota
-      .text("total_available")
-      ?.toDoubleOrNull()
-      ?.let { (it.toLong() / QUOTA_PER_POINT).coerceAtLeast(0) }
-  }
+  suspend fun membership(session: PinkieSession): PinkieMembership = call("/pinkie/v1/membership", headers = session.link()).requireOk()
+
+  /** Opens a tier with a code; a refusal comes back as a message already written for the user. */
+  suspend fun redeem(
+    session: PinkieSession,
+    code: String,
+  ): PinkieMembership =
+    call(
+      "/pinkie/v1/membership/redeem",
+      headers = session.link(),
+      body = buildJsonObject { put("code", code) },
+      http = client.newBuilder().callTimeout(REDEEM_WAIT_S, TimeUnit.SECONDS).build(),
+    ).requireOk()
 
   /** Removes this phone from the account. The local copy goes either way; a missed call can be cleaned up from the computer. */
   suspend fun signOut(session: PinkieSession) = quietly { call("/pinkie/v1/self", method = "DELETE", headers = session.link()) }
@@ -282,6 +308,7 @@ class PinkieAccountApi(
     query: Pair<String, String>? = null,
     headers: Map<String, String> = emptyMap(),
     body: JsonObject? = null,
+    http: OkHttpClient = client,
   ): Reply =
     withContext(Dispatchers.IO) {
       val url =
@@ -299,7 +326,7 @@ class PinkieAccountApi(
           .method(method ?: if (body == null) "GET" else "POST", body?.toString()?.toRequestBody("application/json".toMediaType()))
           .build()
       try {
-        client.newCall(request).execute().use { response ->
+        http.newCall(request).execute().use { response ->
           Reply(response.code, runCatching { json.parseToJsonElement(response.body.string()) as? JsonObject }.getOrNull())
         }
       } catch (_: IOException) {

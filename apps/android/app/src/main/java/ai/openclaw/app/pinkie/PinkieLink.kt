@@ -29,6 +29,11 @@ class PinkieLink(
   private val _session = MutableStateFlow(prefs.getString(SESSION_KEY)?.let { runCatching { json.decodeFromString<PinkieSession>(it) }.getOrNull() })
   val session: StateFlow<PinkieSession?> = _session.asStateFlow()
 
+  private val _membership = MutableStateFlow<PinkieMembership?>(null)
+
+  /** Null until the service says; the menu, the plans page and the notice read the same answer. */
+  val membership: StateFlow<PinkieMembership?> = _membership.asStateFlow()
+
   suspend fun signIn(
     username: String,
     password: String,
@@ -40,6 +45,7 @@ class PinkieLink(
     prefs.putString(SESSION_KEY, json.encodeToString(next))
     // Connections made under the previous sign-in carry a credential that no longer exists.
     linkedEntries().forEach { prefs.saveGatewayCustomHeaders(it.stableId, headers(next, it.stableId.substringAfter('|'))) }
+    _membership.value = null
     _session.value = next
   }
 
@@ -52,12 +58,22 @@ class PinkieLink(
     prefs.remove(SESSION_KEY)
     prefs.remove(EVENT_CURSOR_KEY)
     _session.value = null
+    _membership.value = null
     api.signOut(current)
   }
 
   suspend fun computers(): List<PinkieDevice> = signedIn { api.computers(it) }
 
-  suspend fun points(): Long? = signedIn { api.points(it) }
+  suspend fun refreshMembership() = keepMembership { api.membership(it) }
+
+  suspend fun redeem(code: String) = keepMembership { api.redeem(it, code) }
+
+  private suspend fun keepMembership(ask: suspend (PinkieSession) -> PinkieMembership) =
+    signedIn { current ->
+      val next = ask(current)
+      // An answer for an account that has since signed out belongs to nobody.
+      if (_session.value == current) _membership.value = next
+    }
 
   /** True once this phone holds its own access to the computer; before that it asks the computer for it. */
   fun isPaired(computerId: String): Boolean {
@@ -121,7 +137,10 @@ class PinkieLink(
       return block(current)
     } catch (err: PinkieException) {
       // The phone was removed elsewhere: its credentials are dead, so go back to the sign-in state.
-      if (err.signedOut && _session.compareAndSet(current, null)) prefs.remove(SESSION_KEY)
+      if (err.signedOut && _session.compareAndSet(current, null)) {
+        prefs.remove(SESSION_KEY)
+        _membership.value = null
+      }
       throw err
     }
   }
