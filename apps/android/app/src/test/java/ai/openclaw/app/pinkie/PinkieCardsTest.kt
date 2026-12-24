@@ -56,9 +56,11 @@ class PinkieCardsTest {
       broken = false
       cards.agree(mail)
       assertFalse(asked.last().contains("body"))
+      // The fake computer still lists it, as a list asked for before the answer would.
       cards.refresh()
+      assertEquals(listOf("b"), cards.waiting.value.map { it.id })
       cards.refuse(cards.waiting.value.first(), "太生硬")
-      assertEquals("""{"id":"a","decision":"reject","note":"太生硬"}""", asked.last())
+      assertEquals("""{"id":"b","decision":"reject","note":"太生硬"}""", asked.last())
     }
 
   @Test
