@@ -421,6 +421,25 @@ describe("overflow compaction in run loop", () => {
     expect(result.meta.error).toBeUndefined();
   });
 
+  it("keeps compacting a long task as long as each compaction lets the model continue", async () => {
+    // Five overflows, each after the model had worked again: the limit of three is per stall.
+    for (let index = 0; index < 5; index += 1) {
+      mockedRunEmbeddedAttempt.mockResolvedValueOnce(
+        makeAttemptResult({
+          promptError: makeOverflowError(),
+          attemptUsage: { input: 100_000, output: 100, total: 100_100 },
+        }),
+      );
+      mockedCompactDirect.mockResolvedValueOnce(makeCompactionSuccess({ summary: "s" }));
+    }
+    mockedRunEmbeddedAttempt.mockResolvedValueOnce(makeAttemptResult({ promptError: null }));
+
+    const result = await runEmbeddedAgent(baseParams);
+
+    expect(mockedCompactDirect).toHaveBeenCalledTimes(5);
+    expect(result.meta.error).toBeUndefined();
+  });
+
   it("continues from the transcript after mid-turn precheck truncation handled the overflow", async () => {
     mockedRunEmbeddedAttempt
       .mockResolvedValueOnce(
@@ -971,8 +990,7 @@ describe("C.le. overflow compaction frame limit (Super Pinkie patch apply-overfl
   const FRAME_LIMIT_TEXT =
     "这条对话一帧装不下（模型服务单条消息上限约 63KB），已停下，请开新对话或分段发送。";
   const NATIVE_RECOVERY_TEXT =
-    "Context overflow: prompt too large for the model. " +
-    "Try /reset (or /new) to start a fresh session, or use a larger-context model.";
+    "这次内容超出了当前模型的上下文容量，自动整理后仍放不下。对话已保留，可以换上下文更大的模型，或新开对话继续。";
   // Same wording the aws-quick gateway sends (super-pinkie tests/frame-limit-overflow.test.mjs).
   const frameError =
     "Error: 400 context_length_exceeded: the request does not fit Amazon Quick's 64 KB message limit (63763 bytes after shortening, over 63000)";

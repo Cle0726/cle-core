@@ -269,6 +269,25 @@ describe("installToolResultContextGuard", () => {
     });
   });
 
+  it("believes the provider's measured prompt size over the local character count", async () => {
+    const measured = makeAssistant("ok", {
+      usage: { input: 500, output: 10, cacheRead: 0, cacheWrite: 0 },
+      stopReason: "stop",
+    });
+    // 2 400 characters of tool output count as 4 800, over the 3 600 limit of a 1 000 window.
+    const history = () => [makeUser("go"), makeToolResult("call_a", "x".repeat(480))];
+    const context = [
+      ...history(),
+      ...history(),
+      ...history(),
+      ...history(),
+      ...history(),
+      measured,
+    ];
+
+    await expect(applyGuardToContext(makeGuardableAgent(), context)).resolves.toBeDefined();
+  });
+
   it("throws a preemptive overflow when total context still exceeds the high-water mark", async () => {
     const agent = makeGuardableAgent();
     const contextForNextCall = [

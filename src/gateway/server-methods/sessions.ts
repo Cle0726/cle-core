@@ -33,6 +33,7 @@ import {
   validateSessionsSendParams,
 } from "../../../packages/gateway-protocol/src/index.js";
 import { resolveAgentWorkspaceDir, resolveDefaultAgentId } from "../../agents/agent-scope.js";
+import { isBenignCompactionReason } from "../../agents/embedded-agent-runner/compact-reasons.js";
 import {
   abortEmbeddedAgentRun,
   isEmbeddedAgentRunActive,
@@ -42,6 +43,7 @@ import { compactEmbeddedAgentSession } from "../../agents/embedded-agent.js";
 import {
   compactionBudget as pinkieContextBudget,
   contextBreakdown as pinkieContextBreakdown,
+  contextOverheadTokens as pinkieContextOverheadTokens,
   sessionContextWindow as pinkieSessionContextWindow,
 } from "../../agents/pinkie-context-budget.js";
 import { resolveIngressWorkspaceOverrideForSpawnedRun } from "../../agents/spawned-context.js";
@@ -775,6 +777,24 @@ async function handleSessionSend(params: {
     });
   }
 }
+function withContextOverhead<T extends { tokensBefore?: number; tokensAfter?: number }>(
+  result: T | undefined,
+  overheadTokens: number,
+): T | undefined {
+  if (!result || !overheadTokens) {
+    return result;
+  }
+  return {
+    ...result,
+    ...(typeof result.tokensBefore === "number"
+      ? { tokensBefore: result.tokensBefore + overheadTokens }
+      : {}),
+    ...(typeof result.tokensAfter === "number"
+      ? { tokensAfter: result.tokensAfter + overheadTokens }
+      : {}),
+  };
+}
+
 export const sessionsHandlers: GatewayRequestHandlers = {
   "sessions.list": async ({ params, respond, context }) => {
     if (!assertValidParams(params, validateSessionsListParams, "sessions.list", respond)) {
@@ -2928,6 +2948,13 @@ export const sessionsHandlers: GatewayRequestHandlers = {
             emitCompactionEnd(false, formatErrorMessage(err));
             throw err;
           }
+          // What the request carries besides the conversation, added so the reported sizes
+          // match the context meter.
+          let overheadTokens = 0;
+          // "Nothing to compact" and "just compacted" are not failures.
+          if (!result.ok && isBenignCompactionReason(result.reason)) {
+            result = { ...result, ok: true };
+          }
           if (result.ok && result.compacted) {
             let persisted: boolean;
             try {
@@ -2965,7 +2992,8 @@ export const sessionsHandlers: GatewayRequestHandlers = {
                     typeof result.result?.tokensAfter === "number" &&
                     Number.isFinite(result.result.tokensAfter)
                   ) {
-                    entryToUpdate.totalTokens = result.result.tokensAfter;
+                    overheadTokens = pinkieContextOverheadTokens(entryToUpdate.systemPromptReport);
+                    entryToUpdate.totalTokens = result.result.tokensAfter + overheadTokens;
                     entryToUpdate.totalTokensFresh = true;
                   } else {
                     delete entryToUpdate.totalTokens;
@@ -3010,7 +3038,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
               key: target.canonicalKey,
               compacted: result.compacted,
               reason: result.reason,
-              result: result.result,
+              result: withContextOverhead(result.result, overheadTokens),
             },
             undefined,
           );

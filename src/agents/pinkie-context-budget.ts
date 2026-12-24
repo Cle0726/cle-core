@@ -191,3 +191,22 @@ export function contextBreakdown(report: unknown): PinkieContextBreakdown | unde
     at: count(value.generatedAt),
   };
 }
+
+/**
+ * Size of what every request carries besides the conversation (system prompt and tool
+ * definitions), from the last run's report. Compaction only measures the conversation, so
+ * without this the context meter fell to a few percent and jumped back on the next message.
+ */
+export function contextOverheadTokens(report: unknown): number {
+  const value = report as PinkieSystemPromptReport | null | undefined;
+  if (value?.source !== "run") {
+    return 0;
+  }
+  const count = (raw: unknown) => (finiteNumber(raw) && raw > 0 ? raw : 0);
+  return Math.ceil(
+    (count(value.systemPrompt?.projectContextChars) +
+      count(value.systemPrompt?.nonProjectContextChars) +
+      count(value.tools?.schemaChars)) /
+      4,
+  );
+}

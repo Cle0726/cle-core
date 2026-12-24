@@ -8,7 +8,7 @@ import {
 } from "@openclaw/normalization-core/string-coerce";
 import { resolveBootstrapWarningSignaturesSeen } from "../../agents/bootstrap-budget.js";
 import { estimateMessagesTokens } from "../../agents/compaction.js";
-import { classifyCompactionReason } from "../../agents/embedded-agent-runner/compact-reasons.js";
+import { isBenignCompactionReason } from "../../agents/embedded-agent-runner/compact-reasons.js";
 import { ensureSelectedAgentHarnessPlugin } from "../../agents/harness/runtime-plugin.js";
 import { runWithModelFallback } from "../../agents/model-fallback.js";
 import { isCliRuntimeAliasForProvider } from "../../agents/model-runtime-aliases.js";
@@ -204,18 +204,6 @@ function resolveEffectivePromptTokens(
   // Flush gating projects the next input context by adding the previous
   // completion and the current user prompt estimate.
   return base + output + estimate;
-}
-
-function isPreflightCompactionSkipReason(reason?: string): boolean {
-  const classification = classifyCompactionReason(reason);
-  // Preflight compaction is a guardrail, not a hard dependency. These classes
-  // mean the context engine found nothing useful to compact, so the reply should
-  // continue instead of surfacing a generic user-facing failure.
-  return (
-    classification === "below_threshold" ||
-    classification === "no_compactable_entries" ||
-    classification === "already_compacted_recently"
-  );
 }
 
 function resolveMemoryFlushModelFallbackOptions(
@@ -457,6 +445,7 @@ function deriveTranscriptUsageSnapshot(
 type SessionLogSnapshot = {
   byteSize?: number;
   usage?: SessionTranscriptUsageSnapshot;
+  compactedSinceUsage?: boolean;
 };
 
 async function appendPostCompactionRefreshPrompt(params: {
@@ -506,6 +495,7 @@ async function readSessionLogSnapshot(params: {
     try {
       usageScan = await readLastNonzeroUsageFromSessionLog(logPath);
       snapshot.usage = deriveTranscriptUsageSnapshot(usageScan);
+      snapshot.compactedSinceUsage = usageScan.compactedSinceUsage;
     } catch {
       snapshot.usage = undefined;
     }
@@ -527,6 +517,8 @@ type SessionLogUsageScan = {
   usage?: ReturnType<typeof normalizeUsage>;
   trailingBytes?: number;
   byteSize: number;
+  /** The log was compacted after the last measured call: that usage is for the longer history. */
+  compactedSinceUsage?: boolean;
 };
 
 async function readSessionLogByteSize(logPath: string): Promise<number | undefined> {
@@ -571,6 +563,9 @@ async function readLastNonzeroUsageFromSessionLog(logPath: string): Promise<Sess
       const suffixBytesBeforeChunk = stat.size - position;
       const suffixBytesOutsideCombined = Math.max(0, suffixBytesBeforeChunk - appendedPartialBytes);
       for (let i = lines.length - 1; i >= 0; i -= 1) {
+        if (isCompactionLine(lines[i] ?? "")) {
+          return { byteSize: stat.size, compactedSinceUsage: true };
+        }
         const usage = parseUsageFromTranscriptLine(lines[i] ?? "");
         if (usage) {
           const trailingLines = lines.slice(i + 1);
@@ -594,6 +589,17 @@ async function readLastNonzeroUsageFromSessionLog(logPath: string): Promise<Sess
       : { byteSize: stat.size };
   } finally {
     await handle.close();
+  }
+}
+
+function isCompactionLine(line: string): boolean {
+  if (!line.includes('"compaction"')) {
+    return false;
+  }
+  try {
+    return (JSON.parse(line) as { type?: unknown }).type === "compaction";
+  } catch {
+    return false;
   }
 }
 
@@ -636,6 +642,12 @@ async function estimatePromptTokensFromSessionTranscript(params: {
       includeByteSize: true,
       includeUsage: true,
     });
+    // Nothing has been measured since the last compaction, and the transcript still holds the
+    // messages it summarized. Guessing from them compacted a second time straight away; the
+    // overflow check inside the run measures what is really sent.
+    if (snapshot.compactedSinceUsage) {
+      return undefined;
+    }
     const transcriptBytesTokens =
       typeof snapshot.byteSize === "number" &&
       Number.isFinite(snapshot.byteSize) &&
@@ -672,7 +684,13 @@ async function estimatePromptTokensFromSessionTranscript(params: {
       },
     )) as AgentMessage[];
     const estimatedMessageTokens = (() => {
-      if (messages.length === 0) {
+      // After a compaction this list still carries the summarized messages, so it would
+      // overstate the prompt; the usage measured since then is the better number.
+      const compacted = messages.some((message) => {
+        const meta = (message as unknown as Record<string, unknown>)["__openclaw"];
+        return (meta as { kind?: unknown } | undefined)?.kind === "compaction";
+      });
+      if (messages.length === 0 || (compacted && promptTokens)) {
         return undefined;
       }
       const tokens = estimateMessagesTokens(messages);
@@ -991,7 +1009,7 @@ export async function runPreflightCompactionIfNeeded(params: {
 
     if (!result?.ok) {
       const reason = result?.reason ?? "not_compacted";
-      if (isPreflightCompactionSkipReason(reason)) {
+      if (isBenignCompactionReason(reason)) {
         await notifyTerminalCompaction("skipped");
         logVerbose(`preflightCompaction skipped: sessionKey=${params.sessionKey} reason=${reason}`);
         return entry ?? params.sessionEntry;
@@ -1003,7 +1021,7 @@ export async function runPreflightCompactionIfNeeded(params: {
 
     if (!result.compacted) {
       const reason = normalizeOptionalString(result.reason) ?? "not_compacted";
-      if (isPreflightCompactionSkipReason(reason)) {
+      if (isBenignCompactionReason(reason)) {
         await notifyTerminalCompaction("skipped");
         logVerbose(`preflightCompaction skipped: sessionKey=${params.sessionKey} reason=${reason}`);
         return entry ?? params.sessionEntry;
@@ -1322,6 +1340,7 @@ export async function runMemoryFlushIfNeeded(params: {
     .join("\n\n");
   let postCompactionSessionId: string | undefined;
   let postCompactionSessionFile: string | undefined;
+  let postCompactionPromptTokens: number | undefined;
   try {
     await memoryDeps.runWithModelFallback({
       ...resolveMemoryFlushModelFallbackOptions(
@@ -1410,6 +1429,18 @@ export async function runMemoryFlushIfNeeded(params: {
         if (result.meta?.agentMeta?.sessionFile) {
           postCompactionSessionFile = result.meta.agentMeta.sessionFile;
         }
+        // An overflow inside the flush is compacted by the run itself, which reports it in the
+        // result and not through the callback above. Unrecorded, the pre-send check saw the old
+        // size and compacted a second time straight away.
+        if ((result.meta?.agentMeta?.compactionCount ?? 0) > 0) {
+          memoryCompactionCompleted = true;
+        }
+        // The flush's last call ran on the compacted history, so its measured prompt is the
+        // current size. Without it the session keeps the pre-compaction total.
+        const lastCall = result.meta?.agentMeta?.lastCallUsage;
+        const lastPrompt =
+          (lastCall?.input ?? 0) + (lastCall?.cacheRead ?? 0) + (lastCall?.cacheWrite ?? 0);
+        postCompactionPromptTokens = lastPrompt > 0 ? lastPrompt : undefined;
         bootstrapPromptWarningSignaturesSeen = resolveBootstrapWarningSignaturesSeen(
           result.meta?.systemPromptReport,
         );
@@ -1428,6 +1459,7 @@ export async function runMemoryFlushIfNeeded(params: {
         sessionStore: activeSessionStore,
         sessionKey: params.sessionKey,
         storePath: params.storePath,
+        promptTokensAfter: postCompactionPromptTokens,
         newSessionId: postCompactionSessionId,
         newSessionFile: postCompactionSessionFile,
       });

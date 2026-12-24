@@ -109,6 +109,31 @@ describe("session-updates lifecycle hooks", () => {
     expect(startContext?.agentId).toBe("main");
   });
 
+  it("counts the system prompt and tools on top of the compacted conversation", async () => {
+    const { sessionKey, sessionStore, entry } = await createFixture();
+    entry.systemPromptReport = {
+      source: "run",
+      systemPrompt: { projectContextChars: 4_000, nonProjectContextChars: 8_000 },
+      tools: { schemaChars: 28_000 },
+    } as SessionEntry["systemPromptReport"];
+
+    await incrementCompactionCount({
+      sessionEntry: entry,
+      sessionStore,
+      sessionKey,
+      tokensAfter: 1_000,
+    });
+    expect(sessionStore[sessionKey]?.totalTokens).toBe(11_000);
+
+    await incrementCompactionCount({
+      sessionStore,
+      sessionKey,
+      tokensAfter: 1_000,
+      promptTokensAfter: 39_776,
+    });
+    expect(sessionStore[sessionKey]?.totalTokens).toBe(39_776);
+  });
+
   it("recreates a complete persisted row when compaction updates a missing store row", async () => {
     const { storePath, sessionKey, sessionStore, entry } = await createFixture();
     await fs.writeFile(storePath, JSON.stringify({}, null, 2), "utf-8");

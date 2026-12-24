@@ -167,7 +167,7 @@ describe("summarizeChunks partial summary preservation (#82952)", () => {
     );
   });
 
-  it("re-throws timeout errors instead of returning partial summary", async () => {
+  it("re-throws timeout errors instead of returning a partial or placeholder summary", async () => {
     const timeoutErr = new Error("request timed out");
     timeoutErr.name = "TimeoutError";
 
@@ -175,10 +175,8 @@ describe("summarizeChunks partial summary preservation (#82952)", () => {
       .mockResolvedValueOnce("Summary of chunk 1")
       .mockRejectedValue(timeoutErr);
 
-    const result = await callSummarize();
-
-    expect(result).not.toBe("Summary of chunk 1");
-    expect(result).toContain("Context contained");
+    // Nothing was oversized, so a placeholder would only hide that summarizing failed.
+    await expect(callSummarize()).rejects.toThrow("request timed out");
     expect(compactionMocks.logWarn).not.toHaveBeenCalledWith(
       "chunk summarization failed after retries; partial summary available",
       expect.anything(),
@@ -196,15 +194,12 @@ describe("summarizeChunks partial summary preservation (#82952)", () => {
     expect(compactionMocks.generateSummary).toHaveBeenCalledTimes(2);
   });
 
-  it("falls back to default when the first chunk fails (no partial to recover)", async () => {
+  it("reports the failure when the first chunk fails (no partial to recover)", async () => {
     compactionMocks.generateSummary.mockRejectedValue(new Error("network error"));
 
-    const result = await callSummarize();
-
-    // With no successful chunk, summarizeChunks rethrows into
-    // summarizeWithFallback's outer catch -> final fallback path.
-    expect(result).toContain("Context contained");
-    expect(result).not.toBe("Summary of chunk 1");
+    // With no successful chunk and nothing oversized there is nothing to stand in for the
+    // history: the caller keeps it and reports the failure.
+    await expect(callSummarize()).rejects.toThrow("network error");
   });
 
   it("tries oversized-message retry before falling back to partial summary", async () => {

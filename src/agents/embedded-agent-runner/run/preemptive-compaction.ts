@@ -30,6 +30,9 @@ const MESSAGE_BOUNDARY_OVERHEAD_TOKENS = 12;
 const CONTENT_BLOCK_OVERHEAD_TOKENS = 6;
 const IMAGE_BLOCK_TOKENS = 2_000;
 const TRUNCATION_ROUTE_BUFFER_TOKENS = 512;
+// A reported prompt size below this share of the local estimate is not believed: real
+// tokenizers come in around 0.4 of it at worst, so anything lower is a relay reporting junk.
+const MIN_TRUSTED_USAGE_RATIO = 0.3;
 
 /** Pre-prompt routing decision plus the budget facts used to explain it in logs and session state. */
 export type PreemptiveCompactionDecision = {
@@ -250,6 +253,53 @@ function estimateMessageTokenPressure(message: AgentMessage): number {
   return tokens;
 }
 
+function positiveTokens(value: unknown): number {
+  return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : 0;
+}
+
+/**
+ * Prompt size the provider measured on the latest model call, plus an estimate of what was
+ * added since. Usage recorded before the latest compaction describes the old, longer prompt
+ * and is ignored.
+ */
+function estimateFromProviderUsage(messages: AgentMessage[]): number | undefined {
+  const records = messages as unknown as Array<Record<string, unknown>>;
+  const compactedAt = records.reduce(
+    (latest, record) =>
+      record.role === "compactionSummary"
+        ? Math.max(latest, Number(new Date(record.timestamp as number | string)) || Infinity)
+        : latest,
+    0,
+  );
+  for (let index = records.length - 1; index >= 0; index -= 1) {
+    const record = records[index];
+    if (
+      record?.role !== "assistant" ||
+      record.stopReason === "error" ||
+      record.stopReason === "aborted"
+    ) {
+      continue;
+    }
+    const usage = record.usage as Record<string, unknown> | undefined;
+    const prompt =
+      positiveTokens(usage?.input) +
+      positiveTokens(usage?.cacheRead) +
+      positiveTokens(usage?.cacheWrite);
+    // Placeholder replies the runtime inserts report no usage; look past them.
+    if (!prompt) {
+      continue;
+    }
+    if (!(Number(record.timestamp) > compactedAt)) {
+      return undefined;
+    }
+    const added = messages
+      .slice(index + 1)
+      .reduce((sum, message) => sum + estimateMessageTokenPressure(message), 0);
+    return prompt + positiveTokens(usage?.output) + Math.ceil(added * SAFETY_MARGIN);
+  }
+  return undefined;
+}
+
 /**
  * Estimates the prompt pressure at the LLM boundary from transcript messages,
  * optional system prompt, and current prompt text. The result intentionally
@@ -270,7 +320,20 @@ export function estimateLlmBoundaryTokenPressure(params: {
       : 0;
   const promptTokens =
     MESSAGE_BOUNDARY_OVERHEAD_TOKENS + estimateStringTokenPressure(params.prompt);
-  return Math.max(0, Math.ceil((historyTokens + systemTokens + promptTokens) * SAFETY_MARGIN));
+  const estimate = Math.max(
+    0,
+    Math.ceil((historyTokens + systemTokens + promptTokens) * SAFETY_MARGIN),
+  );
+  // Tool output is costed at two characters per token here, so a long tool task looked full at
+  // half its real size and compaction could never catch up. The measured size wins when lower.
+  const measured = estimateFromProviderUsage(params.messages);
+  if (measured === undefined) {
+    return estimate;
+  }
+  const nextPrompt = Math.ceil(promptTokens * SAFETY_MARGIN);
+  return measured + nextPrompt >= estimate * MIN_TRUSTED_USAGE_RATIO
+    ? Math.min(estimate, measured + nextPrompt)
+    : estimate;
 }
 
 /** Estimates only the rendered prompt/system portion when history has already been accounted for. */
