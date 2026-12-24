@@ -79,7 +79,7 @@ class ClassReminders(
       lesson.key.hashCode(),
       NotificationCompat
         .Builder(context, CHANNEL_ID)
-        .setSmallIcon(R.mipmap.ic_launcher)
+        .setSmallIcon(R.drawable.ic_pinkie_notice)
         .setContentTitle(lesson.reminderTitle())
         .setContentText(lesson.reminderText())
         .setCategory(NotificationCompat.CATEGORY_REMINDER)
