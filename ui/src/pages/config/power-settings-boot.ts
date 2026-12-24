@@ -9,6 +9,7 @@
 // - `__pinkiePowerNative` is defined synchronously so a guarded legacy script steps aside.
 // - If an unguarded legacy script already published `__pinkiePower`, this install stays inert.
 
+import { putPageIcon } from "../../lib/icons-page-tools.ts";
 import {
   customLine,
   POWER_GROUPS,
@@ -301,7 +302,9 @@ function activate(root: PowerSettingsBootRoot, doc: Document): PowerSettingsBoot
     for (const group of POWER_GROUPS) {
       const card = el("section", `pinkie-power__card pinkie-power__card--${group.id}`, body);
       const head = el("header", "pinkie-power__card-head", card);
-      el("span", "pinkie-power__card-icon", head, group.icon).setAttribute("aria-hidden", "true");
+      const icon = el("span", "pinkie-power__card-icon", head);
+      putPageIcon(icon, group.id);
+      icon.setAttribute("aria-hidden", "true");
       const hc = el("div", "", head);
       el("h3", "pinkie-power__card-title", hc, group.title);
       el("p", "pinkie-power__card-hint", hc, group.hint);

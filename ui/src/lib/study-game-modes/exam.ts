@@ -1875,28 +1875,34 @@ export function createExamMode(deps: ExamModeDeps = {}) {
         void begin(p, trigger);
         return;
       }
+      const hasDraft = Boolean(p.open && last);
+      const best = p.best == null ? "" : `（最高 ${formatExamScore(p.best)} 分）`;
+      const time = p.openOvertime ? "不限时" : "剩余 " + formatExamMmss(p.openRemainingMs ?? 0);
+      const copy = hasDraft
+        ? `这套卷有未交卷的进度（已答 ${p.openDone || 0} 题 · ${time}），之前也交过卷${best}。要接着考，还是回看上次整卷解析？`
+        : `这套卷考过 ${p.attempts} 次${best}。要回看上次的整卷答案与解析，还是重新开考？`;
       const actions = [btn("取消", "pkb-link", () => dismiss(true))];
-      if (p.openAttemptId) {
+      if (hasDraft && p.openAttemptId) {
         actions.push(btn("放弃草稿", "pkb-link pke-danger", () => abandon(p, trigger)));
       }
-      actions.push(
-        btn("看上次解析", "pks-pull pke-nav", () => {
-          dismiss();
-          void openPaperReview(last);
-        }),
-        btn(p.open ? "接着考" : "再考一次", "pkg-btn", () => {
+      const start = btn(
+        hasDraft ? "接着考" : "再考一次",
+        hasDraft ? "pkg-btn" : "pks-pull pke-nav",
+        () => {
           dismiss();
           void begin(p, trigger);
-        }),
+        },
       );
-      modal(
-        trigger,
-        p.title,
-        p.open
-          ? progress(p)
-          : `这套卷考过 ${p.attempts} 次。要回看上次的整卷答案与解析，还是重新开考？`,
-        actions,
+      const review = btn(
+        hasDraft ? "看上次解析" : "预览整卷与解析",
+        hasDraft ? "pks-pull pke-nav" : "pkg-btn",
+        () => {
+          dismiss();
+          void openPaperReview(last, { filter: "all" });
+        },
       );
+      actions.push(...(hasDraft ? [review, start] : [start, review]));
+      modal(trigger, p.title || "真题卷", copy, actions);
     }
 
     function resumeList(papers: ExamPaperSummary[]) {
