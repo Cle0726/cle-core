@@ -262,3 +262,40 @@ html:not(#_g1):not(#_g2)
   backdrop-filter: var(--glass-blur);
   -webkit-backdrop-filter: var(--glass-blur);
 }
+
+/* ── 模型菜单：旧样式是深蓝方角实底，换成和别的菜单一样的玻璃 ─────── */
+html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3):not(#_g4)
+  :is(.chat-controls__model, .chat-controls__model-picker)
+  [data-pinkie-picker-surface] {
+  --model-surface: var(--glass-strong);
+  --model-ink: var(--glass-ink);
+  --model-muted: var(--glass-ink-soft);
+  --model-faint: var(--glass-ink-soft);
+  --model-line: var(--glass-line);
+  --model-focus: var(--accent);
+  --model-gold: var(--accent);
+  border-color: var(--glass-edge) !important;
+  border-radius: 22px !important;
+  box-shadow: var(--glass-shadow) !important;
+  backdrop-filter: var(--glass-blur) !important;
+  -webkit-backdrop-filter: var(--glass-blur) !important;
+}
+
+/* ── 设置、定时任务、用量、技能页：输入框和下拉做成胶囊，卡片边线统一 ── */
+html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2)
+  .content
+  :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), select) {
+  border-radius: 999px;
+}
+html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2) .content textarea {
+  border-radius: var(--glass-radius-cell);
+}
+html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2) .content .pk-cache {
+  border-color: var(--glass-edge);
+  border-radius: var(--glass-radius-card);
+}
+
+/* 输入框下面的强度按钮也跟着全圆。 */
+html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2) .agent-chat__input .pinkie-effort-trigger {
+  border-radius: 999px;
+}
