@@ -136,7 +136,7 @@ private struct Row: View {
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(16)
-                .background(self.selected ? Glass.mine : self.grouped ? Color.clear : Glass.cell, in: .rect(cornerRadius: Glass.Radius.cell, style: .continuous))
+                .background(self.selected ? Glass.picked : self.grouped ? Color.clear : Glass.cell, in: .rect(cornerRadius: Glass.Radius.cell, style: .continuous))
                 .contentShape(.rect)
         }
         .buttonStyle(.plain)

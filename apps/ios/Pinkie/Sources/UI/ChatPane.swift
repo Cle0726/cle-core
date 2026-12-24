@@ -160,6 +160,7 @@ private struct MessageRow: View {
                             .textSelection(.enabled)
                             .padding(.horizontal, 16)
                             .padding(.vertical, 11)
+                            .foregroundStyle(Glass.onMine)
                             .background(Glass.mine, in: .rect(cornerRadius: 22, style: .continuous))
                     } else {
                         Said(text: text, done: true)
@@ -212,9 +213,9 @@ private struct Composer: View {
                 Button { stopping ? self.chat.abort() : self.chat.send() } label: {
                     Image(systemName: stopping ? "stop.fill" : "arrow.up")
                         .font(.system(size: 18, weight: .bold))
-                        .foregroundStyle(Glass.paper)
+                        .foregroundStyle(empty && !stopping ? Glass.inkSoft : Glass.onPrimary)
                         .frame(width: 46, height: 46)
-                        .background(Glass.ink.opacity(empty && !stopping ? 0.25 : 1), in: .circle)
+                        .background(empty && !stopping ? Glass.fill : Glass.primary, in: .circle)
                 }
                 .buttonStyle(.plain)
                 .disabled(empty && !stopping)
