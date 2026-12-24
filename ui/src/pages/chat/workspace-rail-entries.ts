@@ -134,6 +134,13 @@ export const WORKSPACE_RAIL_MODE_EVENT = "laolao:modechange";
  */
 export function bindWorkspaceRailEntriesModeSync(win: Window = window): () => void {
   const onModeChange = () => {
+    // Entering Metre owns the rail immediately. A second mode presentation in
+    // the same turn must not coalesce away the detach of the previous nodes.
+    // Mounts still wait for the rail ref's microtask on the way back.
+    if (isMetreMode(win.document)) {
+      syncWorkspaceRailEntries(win.document);
+      return;
+    }
     scheduleWorkspaceRailEntriesSync();
   };
   win.addEventListener(WORKSPACE_RAIL_MODE_EVENT, onModeChange);
