@@ -17,7 +17,8 @@ final class TimetableFlowTests: XCTestCase {
         self.add(picture)
     }
 
-    private func see(_ text: String, _ seconds: TimeInterval = 30, line: UInt = #line) -> XCUIElement {
+    /// The hosted Intel simulator can take half a minute to answer a single look at the screen.
+    private func see(_ text: String, _ seconds: TimeInterval = 120, line: UInt = #line) -> XCUIElement {
         let found = self.app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", text, text)).firstMatch
         let there = found.waitForExistence(timeout: seconds)
         if !there { self.shot("failed") }
@@ -34,13 +35,13 @@ final class TimetableFlowTests: XCTestCase {
     private func openSchool() {
         self.app.buttons["从学校导入"].tap()
         let search = self.app.textFields["搜学校"]
-        XCTAssertTrue(search.waitForExistence(timeout: 20))
+        XCTAssertTrue(search.waitForExistence(timeout: 120))
         search.tap()
         // Not on the list: the general systems are.
         search.typeText("nosuchschool")
         self.see("正方教务").tap()
         let address = self.app.textFields["教务网址"]
-        XCTAssertTrue(address.waitForExistence(timeout: 20))
+        XCTAssertTrue(address.waitForExistence(timeout: 120))
         address.tap()
         address.typeText("http://127.0.0.1:8765/jwglxt/xtgl/index_initMenu.html\n")
     }
