@@ -114,7 +114,7 @@ internal fun HomeScreen(
   val shownSince = live.windowSince()
   val behind = rememberHazeState()
   Box(modifier = Modifier.fillMaxSize()) {
-    ChatPane(viewModel = viewModel, cards = cards, behind = behind, onOpenCard = { openCard = it }) { padding ->
+    ChatPane(viewModel = viewModel, cards = cards, answers = app.pinkieCards, behind = behind, onOpenCard = { openCard = it }) { padding ->
       Desk(
         live = app.liveScreen,
         connected = connection.isConnected,

@@ -7,6 +7,7 @@ import ai.openclaw.app.chat.ChatOutboxItem
 import ai.openclaw.app.chat.ChatOutboxStatus
 import ai.openclaw.app.chat.ChatPendingToolCall
 import ai.openclaw.app.pinkie.PinkieCard
+import ai.openclaw.app.pinkie.PinkieCards
 import ai.openclaw.app.ui.chat.ChatMarkdown
 import ai.openclaw.app.ui.chat.ChatTimelineItem
 import ai.openclaw.app.ui.chat.PendingAttachment
@@ -91,6 +92,7 @@ import java.io.IOException
 internal fun ChatPane(
   viewModel: MainViewModel,
   cards: List<PinkieCard>,
+  answers: PinkieCards,
   behind: HazeState,
   onOpenCard: (PinkieCard) -> Unit,
   /** What an empty conversation shows instead of messages. */
@@ -129,7 +131,7 @@ internal fun ChatPane(
       if (command != null) {
         CommandCard(command, behind) { viewModel.resolveExecApproval(command.id, it) }
       } else {
-        cards.firstOrNull()?.let { card -> CardPreview(card, behind) { onOpenCard(card) } }
+        cards.firstOrNull()?.let { card -> CardPreview(answers, card, behind) { onOpenCard(card) } }
       }
       Composer(viewModel, behind)
     }
