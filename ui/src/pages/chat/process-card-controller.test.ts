@@ -312,6 +312,53 @@ describe("storage loading, persistence, pruning and trimming", () => {
     expect(h.controller.keep.has("pinkie:process:agent:main:test:new")).toBe(true);
   });
 
+  it("reads process tuning live for thought clipping, buffered text and debounced card pruning", () => {
+    let cards = 3;
+    let chars = 8;
+    const num = vi.fn((key: string, fallback: number) =>
+      key === "process.maxCards" ? cards : key === "process.maxText" ? chars : fallback,
+    );
+    vi.stubGlobal("PinkieTuning", { num });
+    vi.useFakeTimers();
+    try {
+      const h = makeHarness({ saveDebounceMs: 50 });
+      const c = h.controller;
+      const old = c.buildCardKey("old");
+      const mid = c.buildCardKey("mid");
+      const live = c.buildCardKey("live");
+      c.hydrateRecord({ key: old, historyThinking: "ABCDEFGHIJK" });
+      expect(c.store[old]?.text).toBe("DEFGHIJK");
+      h.advance(100);
+      c.hydrateRecord({ key: mid, historyThinking: "01234567" });
+      c.handleGatewayEvent("agent", { stream: "lifecycle", data: { phase: "start" } });
+      chars = 4;
+      c.handleGatewayEvent("agent", { stream: "thinking", data: { delta: "ABCDEFGH" } });
+      expect(c.run.buffer).toBe("EFGH");
+      h.advance(100);
+      c.bindCardKey(live);
+      c.handleGatewayEvent("agent", { stream: "thinking", data: { delta: "IJ" } });
+      expect(c.store[live]?.text).toBe("GHIJ");
+      expect(c.store[live]?.eps?.at(-1)?.text).toBe("GHIJ");
+      // The preference is changed after the save was enqueued.
+      cards = 2;
+      chars = 3;
+      vi.advanceTimersByTime(50);
+      expect(Object.keys(c.store).toSorted()).toEqual([live, mid]);
+      expect(c.keep.has(old)).toBe(false);
+      expect(c.store[live]?.text).toBe("HIJ");
+      expect(c.store[mid]?.text).toBe("567");
+      expect(c.store[live]?.eps?.at(-1)?.text).toBe("HIJ");
+      expect(JSON.parse(h.storage.data.get(PROCESS_STORE_KEY) ?? "{}")[live].text).toBe("HIJ");
+      chars = 6;
+      c.handleGatewayEvent("agent", { stream: "thinking", data: { delta: "KLM" } });
+      expect(c.store[live]?.text).toBe("HIJKLM");
+      expect(num).toHaveBeenCalledWith("process.maxCards", PROCESS_DEFAULTS.MAX_CARDS);
+      expect(num).toHaveBeenCalledWith("process.maxText", PROCESS_DEFAULTS.MAX_TEXT);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("trims oversized thinking text to maxText and shifts typing window bounds", () => {
     const h = makeHarness({ maxText: 10, saveDebounceMs: 0 });
     const key = h.controller.buildCardKey("c1");

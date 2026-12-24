@@ -1,17 +1,24 @@
 import SwiftUI
 
-/// Shared look of Pinkie on phone and computer; values come from the glass spec used by both.
+/// Shared look of Pinkie on phone and computer. Deep berry is the user, bright pink is Pinkie; everything else is porcelain and ink.
 enum Glass {
-    static var ink: Color { Skin.shared.teal ? both(0x142224, 0xEDF6F6) : both(0x1D181B, 0xF6EDF1) }
-    static var inkSoft: Color { Skin.shared.teal ? both(0x586869, 0xA9BCBD) : both(0x6A5C64, 0xBBA9B2) }
-    static let paper = both(0xFFFFFF, 0x1D181B)
-    static var accent: Color { Skin.shared.teal ? both(0x3F8F92, 0x5CC6C4) : both(0xCF3A7B, 0xFF93C0) }
-    static let cell = both(0xFFFFFF, 0xFFFFFF, 0.72, 0.08)
-    static var mine: Color { Skin.shared.teal ? both(0xC4E7E5, 0x24575A, 0.8, 0.8) : both(0xF9C6D9, 0x6B2F4C, 0.8, 0.8) }
-    static var pane: Color { Skin.shared.teal ? both(0xFFFFFF, 0x222B2C, 0.58, 0.62) : both(0xFFFFFF, 0x2B2329, 0.58, 0.62) }
-    static let edge = both(0xFFFFFF, 0xFFFFFF, 0.7, 0.12)
-    static var line: Color { Skin.shared.teal ? both(0x142224, 0xFFFFFF, 0.08, 0.1) : both(0x1D181B, 0xFFFFFF, 0.08, 0.1) }
-    static let good = both(0x2BA55D, 0x4CD080)
+    static let ink = both(0x2B2025, 0xF4ECEF)
+    static let inkSoft = both(0x62555B, 0xA99CA2)
+    static let base = both(0xEAE4E3, 0x110D0F)
+    static var accent: Color { Skin.shared.teal ? both(0x0A635E, 0x5FD4C8) : both(0xB01F5B, 0xFF8FBA) }
+    static let cell = both(0xF5F1EF, 0x1C1719)
+    static let fill = both(0xE3DBDA, 0x272023)
+    static var mine: Color { Skin.shared.teal ? both(0x123C3C, 0x154544) : both(0x4A1D33, 0x5A2540) }
+    static let onMine = both(0xFBF3F6, 0xFBEFF4)
+    static var primary: Color { Skin.shared.teal ? both(0x123C3C, 0xF4ECEF) : both(0x4A1D33, 0xF4ECEF) }
+    static var onPrimary: Color { Skin.shared.teal ? both(0xFFF7FA, 0x0A2221) : both(0xFFF7FA, 0x2A0F1C) }
+    static var picked: Color { Skin.shared.teal ? both(0x123C3C, 0xFFE8F0, 0.10, 0.12) : both(0x4A1D33, 0xFFE8F0, 0.10, 0.12) }
+    static let pane = both(0xF5F1EF, 0x282024, 0.78, 0.74)
+    static let edge = both(0x3A1428, 0xFFE8F0, 0.09, 0.09)
+    static let good = both(0x235F42, 0x6FCB98)
+    static let danger = both(0xA3211A, 0xFF8A80)
+    static let shadow = both(0x3A1428, 0x000000, 0.09, 0.50)
+    static let line = both(0x3A1428, 0xFFE8F0, 0.09, 0.08)
 
     enum Radius {
         static let sheet: CGFloat = 32
@@ -28,23 +35,10 @@ enum Glass {
     }
 }
 
+/// One quiet, near-neutral ground; depth comes from edges, shadows and the content behind the glass.
 struct Backdrop: View {
     var body: some View {
-        GeometryReader { space in
-            let size = space.size
-            LinearGradient(colors: [Skin.pick((0xFBDDE8, 0x2A1822), (0xDCF0EF, 0x14282A)), Skin.pick((0xFCEFF2, 0x1B141A), (0xEFF7F6, 0x121C1E)), Skin.pick((0xF4EEF8, 0x17151F), (0xEEF3F8, 0x141A1F))], startPoint: .top, endPoint: .bottom)
-                .overlay {
-                    Self.glow(Skin.pick((0xF6B9D0, 0x5A2840), (0xB9E2E0, 0x1F4A4C)), radius: size.width * 0.85).position(x: 0, y: size.height * 0.06)
-                    Self.glow(Skin.pick((0xD8CDF4, 0x352E55), (0xCDE0F4, 0x23384C)), radius: size.width * 0.9).position(x: size.width, y: size.height * 0.5)
-                }
-        }
-        .ignoresSafeArea()
-        .accessibilityHidden(true)
-    }
-
-    private static func glow(_ color: Color, radius: CGFloat) -> some View {
-        RadialGradient(colors: [color, color.opacity(0)], center: .center, startRadius: 0, endRadius: radius)
-            .frame(width: radius * 2, height: radius * 2)
+        Glass.base.ignoresSafeArea().accessibilityHidden(true)
     }
 }
 
@@ -53,15 +47,19 @@ extension View {
     @ViewBuilder
     func glass(_ shape: some InsettableShape) -> some View {
         if #available(iOS 26, *) {
-            self.glassEffect(.regular.tint(Glass.pane.opacity(0.5)), in: shape)
+            self.glassEffect(.regular.tint(Glass.pane), in: shape)
         } else {
             self.background(shape.fill(.ultraThinMaterial).overlay(shape.fill(Glass.pane)))
                 .overlay(shape.strokeBorder(Glass.edge, lineWidth: 1))
-                .shadow(color: .black.opacity(0.08), radius: 16, y: 6)
+                .shadow(color: Glass.shadow, radius: 18, y: 8)
         }
     }
 
-    func cell() -> some View { self.background(Glass.cell, in: .rect(cornerRadius: Glass.Radius.cell, style: .continuous)) }
+    func cell() -> some View {
+        let shape = RoundedRectangle(cornerRadius: Glass.Radius.cell, style: .continuous)
+        return self.background(shape.fill(Glass.cell))
+            .overlay(shape.strokeBorder(Glass.edge, lineWidth: 1))
+    }
 
     /// Blur under the floating bar that fades out downwards, so text never runs into the pills.
     func topFade() -> some View {
@@ -82,10 +80,10 @@ struct MainPill: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.headline)
-            .foregroundStyle(Glass.paper)
+            .foregroundStyle(Glass.onPrimary)
             .padding(.horizontal, 20)
             .frame(minHeight: 50)
-            .background(Glass.ink, in: .capsule)
+            .background(Glass.primary, in: .capsule)
             .opacity(self.enabled ? (configuration.isPressed ? 0.75 : 1) : 0.35)
     }
 }
@@ -99,7 +97,8 @@ struct QuietPill: ButtonStyle {
             .foregroundStyle(Glass.ink)
             .padding(.horizontal, 20)
             .frame(minHeight: 50)
-            .background(Glass.cell, in: .capsule)
+            .background(Glass.fill, in: .capsule)
+            .overlay(Capsule().strokeBorder(Glass.edge, lineWidth: 1))
             .opacity(self.enabled ? (configuration.isPressed ? 0.6 : 1) : 0.4)
     }
 }
@@ -131,6 +130,7 @@ struct Field: View {
     var lines: ClosedRange<Int>?
 
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius: self.lines == nil ? 27 : Glass.Radius.cell, style: .continuous)
         Group {
             if self.secure {
                 SecureField(self.label, text: self.$text)
@@ -142,7 +142,8 @@ struct Field: View {
         }
         .padding(.horizontal, 18)
         .padding(.vertical, 15)
-        .background(Glass.cell, in: .rect(cornerRadius: self.lines == nil ? 27 : Glass.Radius.cell, style: .continuous))
+        .background(shape.fill(Glass.cell))
+        .overlay(shape.strokeBorder(Glass.edge, lineWidth: 1))
         .accessibilityLabel(self.label)
     }
 }
@@ -151,7 +152,7 @@ struct Problem: View {
     let text: String?
 
     var body: some View {
-        if let text { Text(text).font(.subheadline).foregroundStyle(Glass.accent).multilineTextAlignment(.center) }
+        if let text { Text(text).font(.subheadline).foregroundStyle(Glass.danger).multilineTextAlignment(.center) }
     }
 }
 

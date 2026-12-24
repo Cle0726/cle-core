@@ -43,7 +43,7 @@ export interface EngineStageDeps {
   /** Asks the boot for the next refresh in `ms` (after send / respond / stop). */
   schedule: (ms: number) => void;
   cle?: CleLine;
-  loadSpace?: Parameters<typeof createCleLine>[0]["loadSpace"];
+  createSpace?: Parameters<typeof createCleLine>[0]["createSpace"];
   /** Defaults to the native changes drawer. */
   drawer?: EngineDrawer;
   setTimer?: (fn: () => void, ms: number) => unknown;
@@ -74,7 +74,7 @@ export function createEngineStage(deps: EngineStageDeps): EngineStage {
   const setTimer = deps.setTimer ?? ((fn: () => void, ms: number) => setTimeout(fn, ms));
   const cle =
     deps.cle ??
-    createCleLine({ doc, win, loadSpace: deps.loadSpace ?? (() => Promise.resolve(null)) });
+    createCleLine({ doc, win, createSpace: deps.createSpace ?? (() => Promise.resolve(null)) });
   const state = {
     sending: false,
     sendError: "" as string,

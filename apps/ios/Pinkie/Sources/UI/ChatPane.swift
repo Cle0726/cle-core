@@ -10,7 +10,7 @@ func isBlank(_ chat: OpenClawChatViewModel) -> Bool {
 
 @MainActor
 private func shown(_ chat: OpenClawChatViewModel) -> [OpenClawChatMessage] {
-    chat.messages.filter { ["user", "assistant"].contains($0.role.lowercased()) && (!words($0).isEmpty || !pictures($0).isEmpty) }
+    chat.messages.filter { ["user", "assistant"].contains($0.role.lowercased()) && !isInternal($0) && (!words($0).isEmpty || !pictures($0).isEmpty) }
 }
 
 /// The conversation fills the page; bar and composer float over it. A blank one shows [desk] instead.
@@ -70,6 +70,34 @@ struct ChatPane<Desk: View>: View {
             if self.rows.isEmpty, self.chat.pendingRunCount == 0, self.chat.isLoading { ProgressView() }
         }
     }
+}
+
+/// What the computer tells itself in the user's name, as listed in super-pinkie's session-titles.mjs.
+private let internalStarts = [
+    "[pinkie-",
+    "[System]",
+    "【自动续接保护】",
+    "【压缩续工恢复】",
+    "【全局交付真实性门禁】",
+    "【档位控制器】",
+    "Your previous turn was interrupted by a gateway restart",
+    "A background task completed.",
+    "Continue the OpenClaw runtime event",
+    "Before accepting the previous final answer, apply this revision request",
+    "[Internal task completion event]",
+    "Pre-compaction memory flush",
+    "Read HEARTBEAT.md if it exists",
+    "<<<BEGIN_OPENCLAW_INTERNAL_CONTEXT>>>",
+    "\u{2063}",
+]
+
+func isInternal(_ text: String) -> Bool {
+    let said = text.drop { $0.isWhitespace }.replacing(/^\[\w{3} \d{4}-[^\]]{6,34}\]\s*/, with: "")
+    return internalStarts.contains { said.hasPrefix($0) }
+}
+
+private func isInternal(_ message: OpenClawChatMessage) -> Bool {
+    message.role.lowercased() == "user" && message.content.contains { ($0.type ?? "text") == "text" && isInternal($0.text ?? "") }
 }
 
 private func words(_ message: OpenClawChatMessage) -> String {
@@ -132,6 +160,7 @@ private struct MessageRow: View {
                             .textSelection(.enabled)
                             .padding(.horizontal, 16)
                             .padding(.vertical, 11)
+                            .foregroundStyle(Glass.onMine)
                             .background(Glass.mine, in: .rect(cornerRadius: 22, style: .continuous))
                     } else {
                         Said(text: text, done: true)
@@ -184,9 +213,9 @@ private struct Composer: View {
                 Button { stopping ? self.chat.abort() : self.chat.send() } label: {
                     Image(systemName: stopping ? "stop.fill" : "arrow.up")
                         .font(.system(size: 18, weight: .bold))
-                        .foregroundStyle(Glass.paper)
+                        .foregroundStyle(empty && !stopping ? Glass.inkSoft : Glass.onPrimary)
                         .frame(width: 46, height: 46)
-                        .background(Glass.ink.opacity(empty && !stopping ? 0.25 : 1), in: .circle)
+                        .background(empty && !stopping ? Glass.fill : Glass.primary, in: .circle)
                 }
                 .buttonStyle(.plain)
                 .disabled(empty && !stopping)

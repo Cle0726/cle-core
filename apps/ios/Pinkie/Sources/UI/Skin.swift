@@ -10,12 +10,6 @@ final class Skin: @unchecked Sendable {
     var teal = UserDefaults.standard.bool(forKey: Skin.key) {
         didSet { UserDefaults.standard.set(self.teal, forKey: Skin.key) }
     }
-
-    /// A colour drawn by hand, day and night, in whichever skin is on.
-    static func pick(_ pink: (UInt32, UInt32), _ teal: (UInt32, UInt32)) -> Color {
-        let pair = Skin.shared.teal ? teal : pink
-        return Glass.both(pair.0, pair.1)
-    }
 }
 
 /// One row of the menu: two dots, the chosen one ringed.
@@ -26,7 +20,7 @@ struct SkinRow: View {
             Spacer()
             ForEach([false, true], id: \.self) { teal in
                 let on = Skin.shared.teal == teal
-                let colour = teal ? Glass.both(0x3F8F92, 0x3F8F92) : Glass.both(0xE75D9C, 0xE75D9C)
+                let colour = teal ? Glass.both(0x0A635E, 0x5FD4C8) : Glass.both(0xB01F5B, 0xFF8FBA)
                 Button { Skin.shared.teal = teal } label: {
                     Circle().fill(colour).frame(width: 22, height: 22)
                         .padding(5)

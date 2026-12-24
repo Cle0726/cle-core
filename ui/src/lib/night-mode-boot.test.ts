@@ -4,12 +4,15 @@
 // resolution, the single-writer sync hook, the legacy __pinkieNight bridge and
 // the inert path when a legacy injection already owns it.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { install as installProductionNightMode } from "../boot/010-night-mode.ts";
 import {
   installNightMode,
   nightSettingsKeys,
   resetNightModeForTests,
   syncNightMode,
 } from "./night-mode-boot.ts";
+
+vi.mock("../lib/skin/skin-metre-style-boot.ts", () => ({ installMetreSkinStyles: vi.fn() }));
 
 type Handler = (event: unknown) => void;
 
@@ -75,6 +78,45 @@ describe("nightSettingsKeys", () => {
 describe("installNightMode", () => {
   beforeEach(() => resetNightModeForTests());
   afterEach(() => vi.restoreAllMocks());
+
+  it("uses the selected mounted gateway mode for the real boot's native appearance message", () => {
+    const root = document.createElement("html");
+    root.setAttribute("data-theme-mode", "light");
+    root.setAttribute("data-openclaw-control-ui-base-path", "/fixture");
+    root.setAttribute("data-pinkie-native-glass", "1");
+    const postMessage = vi.fn();
+    const settingsPrefix = "openclaw.control.settings.v1:";
+    const local = new Map([
+      ["openclaw.control.currentGateway.v1:ws://localhost:4177/fixture", "ws://selected"],
+      [settingsPrefix + "ws://selected", '{"themeMode":"system"}'],
+      [settingsPrefix + "ws://localhost:18789", '{"themeMode":"dark"}'],
+    ]);
+    vi.stubGlobal("document", {
+      documentElement: root,
+      querySelector: () => null,
+    });
+    vi.stubGlobal("location", new URL("http://localhost:4177/fixture/chat"));
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => local.get(key) ?? null,
+      setItem: vi.fn(),
+      removeItem: vi.fn(),
+    });
+    vi.stubGlobal("addEventListener", vi.fn());
+    vi.stubGlobal("dispatchEvent", vi.fn());
+    vi.stubGlobal("webkit", { messageHandlers: { laolaoWindowControl: { postMessage } } });
+    try {
+      installProductionNightMode();
+      expect(postMessage).toHaveBeenCalledExactlyOnceWith({
+        action: "appearance",
+        dark: false,
+        mode: "system",
+      });
+    } finally {
+      Reflect.deleteProperty(globalThis, "__pinkieNight");
+      Reflect.deleteProperty(globalThis, "Pinkie");
+      vi.unstubAllGlobals();
+    }
+  });
 
   it("defaults to night when nothing is saved and notifies native + listeners", () => {
     const { target, root, events, messages } = makeTarget();

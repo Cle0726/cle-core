@@ -297,7 +297,11 @@ describe("link-viewer controller: launcher and video action", () => {
     h.controller.handleClick(clickOn(button));
     expect(h.preview).toHaveBeenCalledWith(BROWSER_LAUNCHER_FALLBACK_URL, button);
 
-    const win = controllerHarness({ browserBridge: () => null, platform: () => "windows" });
+    const win = controllerHarness({
+      browserBridge: () => null,
+      platform: () => "windows",
+      hasExternalOpener: () => true,
+    });
     win.controller.handleClick(clickOn(button));
     expect(win.external).toHaveBeenCalledWith("https://www.google.com/");
     expect(win.preview).not.toHaveBeenCalled();

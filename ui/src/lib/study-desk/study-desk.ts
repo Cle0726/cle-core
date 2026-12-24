@@ -2142,7 +2142,7 @@ export function createStudyDeskController(
       throw new TypeError("学习台视图需要 mount()");
     }
     views.set(id, spec);
-    if (state.root) {
+    if (state.root && !workspace().chat) {
       for (const pane of workspace().panes) {
         if (pane.view === id) {
           renderPane(pane, id);

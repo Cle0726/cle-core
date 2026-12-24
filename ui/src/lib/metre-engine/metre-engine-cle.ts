@@ -11,12 +11,12 @@
  * context back. Stopped / failed: no sign-off, the stopped form for 2s, idle
  * for 1s, then the static signature — as laolao-cle-stage does.
  *
- * The space module is loaded through `loadSpace` (the boot resolves the same
- * content-hashed `laolao-cle-space.js` as cle-stage, so it is one module);
+ * The boot supplies the shared native space factory and loads Three on demand;
  * the static signature is the native `outline`, same geometry and viewBox.
  */
 
 import { outline } from "../cle-signature/signature-geometry.ts";
+import type { CleSpaceFactoryOptions } from "../cle-signature/space.ts";
 import {
   CLE_VERB,
   secondsBetween,
@@ -30,16 +30,16 @@ const SVG_NS = "http://www.w3.org/2000/svg";
 export const CLE_HOLD = 6900;
 
 export type CleSpaceLike = { set(kind: string): void; dispose(): void };
-export type CleSpaceCtor = new (
+export type CleSpaceFactory = (
   host: HTMLElement,
-  options: Record<string, unknown>,
-) => CleSpaceLike;
+  options: CleSpaceFactoryOptions,
+) => Promise<CleSpaceLike | null>;
 
 export interface CleLineDeps {
   doc: Document;
   win: Window;
-  /** Resolves the `CleSpace` class, or null when it cannot load. */
-  loadSpace: () => Promise<CleSpaceCtor | null>;
+  /** Native factory; null when Three or WebGL cannot load. */
+  createSpace: CleSpaceFactory;
   now?: () => number;
   setTimer?: (fn: () => void, ms: number) => unknown;
   clearTimer?: (handle: unknown) => void;
@@ -60,8 +60,7 @@ export function createCleLine(deps: CleLineDeps): CleLine {
   const clearTimer =
     deps.clearTimer ?? ((handle: unknown) => clearTimeout(handle as ReturnType<typeof setTimeout>));
   const cle: {
-    Space: CleSpaceCtor | null;
-    loading: Promise<CleSpaceCtor | null> | null;
+    loading: symbol | null;
     space: CleSpaceLike | null;
     glyph: HTMLSpanElement | null;
     kind: string;
@@ -69,7 +68,6 @@ export function createCleLine(deps: CleLineDeps): CleLine {
     paths: string[] | null;
     gl: boolean | null;
   } = {
-    Space: null,
     loading: null,
     space: null,
     glyph: null,
@@ -92,26 +90,6 @@ export function createCleLine(deps: CleLineDeps): CleLine {
   };
   const canAnimate = () =>
     !reduceMotion?.matches && !root.hasAttribute("data-pinkie-lite") && webglOK();
-
-  function loadCle() {
-    if (cle.Space) {
-      return Promise.resolve(cle.Space);
-    }
-    cle.loading ||= deps
-      .loadSpace()
-      .then((Space) => {
-        cle.Space = Space;
-        if (!Space) {
-          cle.loading = null;
-        }
-        return Space;
-      })
-      .catch(() => {
-        cle.loading = null;
-        return null;
-      });
-    return cle.loading;
-  }
 
   function staticGlyph(): HTMLSpanElement {
     if (!cle.paths) {
@@ -143,29 +121,48 @@ export function createCleLine(deps: CleLineDeps): CleLine {
     if (!canAnimate()) {
       return null;
     }
-    if (!cle.Space) {
-      void loadCle();
-      return null;
+    if (!cle.loading) {
+      const pending = Symbol();
+      cle.loading = pending;
+      const glyph = doc.createElement("span");
+      glyph.className = "cle-glyph cle-glyph--live";
+      void Promise.resolve()
+        .then(() =>
+          deps.createSpace(glyph, {
+            palette: "cle",
+            count: 1100,
+            size: 0.17,
+            fitW: 10.2,
+            fitH: 5.4,
+            interactive: false,
+            doc,
+            win,
+          }),
+        )
+        .then((space) => {
+          if (cle.loading !== pending || !canAnimate()) {
+            space?.dispose();
+            return;
+          }
+          if (space) {
+            cle.space = space;
+            cle.glyph = glyph;
+          }
+        })
+        .catch(() => {
+          // The static signature stays visible if Three or WebGL fails.
+        })
+        .finally(() => {
+          if (cle.loading === pending) {
+            cle.loading = null;
+          }
+        });
     }
-    const glyph = doc.createElement("span");
-    glyph.className = "cle-glyph cle-glyph--live";
-    try {
-      cle.space = new cle.Space(glyph, {
-        palette: "cle",
-        count: 1100,
-        size: 0.17,
-        fitW: 10.2,
-        fitH: 5.4,
-        interactive: false,
-      });
-    } catch {
-      return null;
-    }
-    cle.glyph = glyph;
-    return glyph;
+    return null;
   }
 
   function drop() {
+    cle.loading = null;
     clearTimer(cle.finishing);
     cle.finishing = 0;
     try {
@@ -217,6 +214,8 @@ export function createCleLine(deps: CleLineDeps): CleLine {
         current?.replaceWith(staticGlyph());
       }
     } else {
+      // A completed/stopped session cannot acquire a late WebGL space.
+      cle.loading = null;
       kind = status === "failed" ? "fail" : status === "stopped" ? "stopped" : "done";
       if (cle.space && !cle.finishing) {
         const finish = () => {

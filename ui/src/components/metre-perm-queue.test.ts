@@ -113,11 +113,17 @@ describe("metre-perm-queue helpers", () => {
       "box-sizing: border-box",
       "padding: 1px 6px",
       "border-radius: 4px",
-      "border: 1px solid var(--metre-line-strong, var(--border))",
+      "border: 1px solid var(--pk-perm-rule)",
       "background: var(--metre-bg, var(--bg))",
     ]) {
       expect(block).toContain(decl);
     }
+    // The explicit permission rule preserves the original strong line by day,
+    // and follows the legacy translucent rule at night.
+    expect(css).toContain("--pk-perm-rule: var(--metre-line-strong);");
+    expect(css).toContain(
+      "--pk-perm-rule: color-mix(in srgb, var(--metre-muted) 60%, transparent);",
+    );
   });
 
   it("keeps the legacy wording, defaults and clipping", () => {

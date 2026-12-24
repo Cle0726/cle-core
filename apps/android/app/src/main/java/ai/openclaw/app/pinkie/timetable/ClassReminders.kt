@@ -1,6 +1,5 @@
 package ai.openclaw.app.pinkie.timetable
 
-import ai.openclaw.app.MainActivity
 import ai.openclaw.app.NodeApp
 import ai.openclaw.app.R
 import android.Manifest
@@ -69,11 +68,6 @@ class ClassReminders(
   ) {
     if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
     notifications.createNotificationChannel(NotificationChannel(CHANNEL_ID, "上课提醒", NotificationManager.IMPORTANCE_HIGH))
-    val open =
-      Intent(context, MainActivity::class.java).apply {
-        action = ACTION_OPEN_TIMETABLE
-        flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-      }
     notifications.notify(
       TAG,
       lesson.key.hashCode(),
@@ -83,7 +77,7 @@ class ClassReminders(
         .setContentTitle(lesson.reminderTitle())
         .setContentText(lesson.reminderText())
         .setCategory(NotificationCompat.CATEGORY_REMINDER)
-        .setContentIntent(PendingIntent.getActivity(context, 4, open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
+        .setContentIntent(PendingIntent.getActivity(context, 4, openTimetable(context), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
         .setAutoCancel(true)
         // A class and its room are worth reading on the way, without unlocking.
         .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
@@ -108,6 +102,11 @@ class ClassReminderReceiver : BroadcastReceiver() {
     thread {
       try {
         app.classReminders.run()
+        if (app.schools.last != null) {
+          SchoolWatchJob.keep(app)
+          // The alarm for a class: the room may have changed since the last look.
+          if (intent.action == null) SchoolWatchJob.now(app)
+        }
       } finally {
         pending.finish()
       }
