@@ -48,7 +48,7 @@ CLASSES = [
 ]
 
 
-NOTICE = '调课提醒:李敏老师于第1周星期二第3-4节在外语楼302上的大学英语课程调课到由李敏老师在第1周星期四第5-6节在实验楼105上课，请各位同学相互转告，并做好上课准备。'
+NOTICE = '调课提醒:李敏老师于第2周星期二第3-4节在外语楼302上的大学英语课程调课到由李敏老师在第2周星期四第5-6节在实验楼105上课，请各位同学相互转告，并做好上课准备。'
 EXAM = '考试安排:高等数学期中考试定于第9周星期六上午9点在教一-301，请带学生证。'
 
 
@@ -56,8 +56,8 @@ def classes():
     if not moved:
         return CLASSES
     english = next(item for item in CLASSES if item['kcmc'] == '大学英语')
-    once = {**english, 'zcd': '1周', 'xqj': '4', 'jcs': '5-6', 'cdmc': '实验楼105'}
-    return [{**item, 'zcd': '2-16周'} if item is english else item for item in CLASSES] + [once]
+    once = {**english, 'zcd': '2周', 'xqj': '4', 'jcs': '5-6', 'cdmc': '实验楼105'}
+    return [{**item, 'zcd': '1周,3-16周'} if item is english else item for item in CLASSES] + [once]
 
 
 class School(http.server.BaseHTTPRequestHandler):

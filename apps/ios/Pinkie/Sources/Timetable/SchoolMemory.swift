@@ -1,5 +1,8 @@
 import Foundation
 
+/// What signin.js tells about the page: "form", "clear" or "signin".
+func pageSays(_ message: String) -> String? { ((try? JSONSerialization.jsonObject(with: Data(message.utf8))) as? [String: Any])?["action"] as? String }
+
 /// What the user signed in to a school's site with. `works` is false from an attempt until the school lets them in.
 struct SchoolSignIn: Codable, Equatable, Sendable {
     var name: String
@@ -12,6 +15,11 @@ struct LastSchool: Codable, Equatable, Sendable {
     var id: String
     var script: String
     var address: String
+    /// Where the classes were read, for schools whose script needs that very page.
+    var page = ""
+    var desktop = false
+    /// What the user answered the script, by question, so it need not ask again.
+    var answers: [String: String] = [:]
 }
 
 /// Schools forget their visitors after minutes; this does not. It lives in the keychain of this device:
@@ -22,6 +30,10 @@ final class SchoolMemory {
         var keep = true
         var signIns: [String: SchoolSignIn] = [:]
         var last: LastSchool?
+        /// Messages of the school the user already knows.
+        var told: [String] = []
+        var checkedAt: Date?
+        var lostSignIn = false
     }
 
     private let write: (Data) -> Void
@@ -51,6 +63,25 @@ final class SchoolMemory {
         set { self.kept.last = newValue }
     }
 
+    var checkedAt: Date? {
+        get { self.kept.checkedAt }
+        set { self.kept.checkedAt = newValue }
+    }
+
+    /// The school wants the user to sign in by hand.
+    var lostSignIn: Bool {
+        get { self.kept.lostSignIn }
+        set { if self.kept.lostSignIn != newValue { self.kept.lostSignIn = newValue } }
+    }
+
+    /// The messages among `texts` not seen before; from now on they count as seen.
+    func untold(_ texts: [String]) -> [String] {
+        var seen = Set(self.kept.told)
+        let new = texts.filter { seen.insert($0).inserted }
+        if !new.isEmpty { self.kept.told = (self.kept.told + new).suffix(100) }
+        return new
+    }
+
     subscript(origin: String) -> SchoolSignIn? {
         get { self.kept.signIns[origin] }
         set { if self.keep, self.kept.signIns[origin] != newValue { self.kept.signIns[origin] = newValue } }
@@ -63,6 +94,8 @@ final class SchoolVisit {
     private let memory: SchoolMemory
     private var typed: (origin: String, signIn: SchoolSignIn)?
     private var tried: String?
+    /// A form this visit cannot get past by itself.
+    private(set) var stuck = false
 
     init(_ memory: SchoolMemory) { self.memory = memory }
 
@@ -77,13 +110,16 @@ final class SchoolVisit {
         case "clear":
             if let typed = self.typed { self.memory[typed.origin] = typed.signIn } else if let tried = self.tried { self.memory[tried]?.works = true }
             self.typed = nil
+            self.stuck = false
         case "form":
             // The form again right after the user filled it in: the school said no.
             if self.typed != nil {
                 self.typed = nil
                 return nil
             }
-            guard let saved = self.memory[origin] else { return nil }
+            let known = self.memory[origin]
+            self.stuck = known == nil || known?.works == false || self.tried != nil
+            guard let saved = known else { return nil }
             // Schools lock an account after a few wrong passwords: one try a visit, none after a failed one.
             let go = saved.works && self.tried == nil
             if go {
