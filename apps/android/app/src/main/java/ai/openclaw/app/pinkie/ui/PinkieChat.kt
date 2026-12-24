@@ -206,8 +206,19 @@ internal fun showsSomething(message: ChatMessage): Boolean = message.content.any
 
 private val automatic = Regex("^(?:\\[[^\\]]{6,40}]\\s*)?【(盯着|确认卡|卡片回复|接着做|每日早报|每日晚报)】([^\\n]*)")
 
+// The answer to a question goes out in the computer's own wording; only the choice is worth reading.
+private val answered = Regex("^(?:\\[[^\\]]{6,40}]\\s*)?【回答(?:碧琪的)?提问】[^\\n]*\\n([\\s\\S]+)")
+
 /** Messages the computer itself wrote into the chat, e.g. "a watched window changed". */
 internal fun automaticNote(text: String): String? {
+  answered.find(text)?.let { found ->
+    return found.groupValues[1]
+      .trim()
+      .replace("我的选择：", "你选了：")
+      .replace("我的想法：", "你回答：")
+      .replace("\n", "，")
+      .take(80)
+  }
   val (kind, rest) = automatic.find(text)?.destructured ?: return null
   return when (kind) {
     "接着做" -> "重启后接着做"
