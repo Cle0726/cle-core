@@ -56,7 +56,7 @@ class TimetableTest {
   fun oneDayCanBeOffOrMoved() {
     val off = timetable.changing(DayChange("maths", "2027-03-08"))
     assertTrue(off.lessonsOn(LocalDate.of(2027, 3, 8)).isEmpty())
-    assertEquals("maths", off.cancelledOn(LocalDate.of(2027, 3, 8)).single().course.id)
+    assertEquals(listOf(maths), off.cancelledOn(LocalDate.of(2027, 3, 8)).map { it.course })
     assertEquals(1, off.lessonsOn(LocalDate.of(2027, 3, 15)).size)
 
     val moved = timetable.changing(DayChange("maths", "2027-03-08", newDate = "2027-03-11", from = 3, to = 4, room = "教一 105"))
@@ -76,7 +76,7 @@ class TimetableTest {
     assertNull(timetable.copy(remindBefore = 0).nextReminder(at("2027-03-01T00:00")))
     assertNull(timetable.nextReminder(at("2027-08-01T00:00")))
 
-    assertEquals("maths", timetable.due(null, at("2027-03-01T07:40")).single().course.id)
+    assertEquals(listOf(maths), timetable.due(null, at("2027-03-01T07:40")).map { it.course })
     assertTrue(timetable.due(at("2027-03-01T07:40"), at("2027-03-01T07:41")).isEmpty())
     // The phone was off at 7:40 and starts at 7:55: late, but still in time.
     assertEquals(1, timetable.due(at("2027-02-28T20:00"), at("2027-03-01T07:55")).size)

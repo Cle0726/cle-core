@@ -35,6 +35,8 @@ class TimetableImportTest {
     importing = TimetableImport("测试大学", store) { said += it }
   }
 
+  private val saved get() = store.state.value
+
   private fun open() = TimetableStore(File(folder.root, "timetable.json")) { saves++ }
 
   private fun send(
@@ -66,7 +68,7 @@ class TimetableImportTest {
     assertFalse(importing.state.value.needsSetup)
     // Another start of the app, with no network involved.
     val again = open().state.value
-    assertEquals(store.state.value, again)
+    assertEquals(saved, again)
     assertEquals(18, again.totalWeeks)
     assertEquals("教三 201", again.lessonsOn(LocalDate.of(2027, 3, 1)).single().room)
     assertEquals(3, saves)
@@ -84,25 +86,22 @@ class TimetableImportTest {
   fun importingAgainKeepsOwnClassesAndChanges() {
     importing.begin()
     send("courses", classes)
-    val maths =
-      store.state.value.courses
-        .first()
-        .id
+    val maths = saved.courses.first().id
     store.update { it.copy(courses = it.courses + Course(id = "own", name = "自习", day = 5, from = 1, to = 2, mine = true)).changing(DayChange(maths, "2027-03-08")) }
     send("courses", classes)
-    assertEquals(listOf("高数", "实验", "自习"), store.state.value.courses.map { it.name })
-    assertEquals(1, store.state.value.changes.size)
+    assertEquals(listOf("高数", "实验", "自习"), saved.courses.map { it.name })
+    assertEquals(1, saved.changes.size)
   }
 
   @Test
   fun ignoresPagesUnlessImporting() {
     send("courses", classes)
-    assertTrue(store.state.value.courses.isEmpty())
+    assertTrue(saved.courses.isEmpty())
     importing.begin()
     importing.receive("not json")
     send("courses", "broken")
     assertTrue(said.single().contains("false"))
-    assertTrue(store.state.value.courses.isEmpty())
+    assertTrue(saved.courses.isEmpty())
   }
 
   @Test
