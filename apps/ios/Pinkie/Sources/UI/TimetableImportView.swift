@@ -15,19 +15,24 @@ struct SchoolsView: View {
     /// A school with several systems asks which one.
     @State private var open: String?
     @State private var source: Source?
+    @State private var memory = SchoolMemory()
 
     var body: some View {
         ZStack {
             Backdrop()
             if let source {
-                SchoolSiteView(store: self.store, school: source.school, adapter: source.adapter, onBack: { self.source = nil }, onDone: self.onDone)
+                SchoolSiteView(store: self.store, memory: self.memory, school: source.school, adapter: source.adapter, onBack: { self.source = nil }, onDone: self.onDone)
             } else {
                 self.list
             }
         }
         .foregroundStyle(Glass.ink)
         .tint(Glass.accent)
-        .task { self.schools = (try? SchoolScripts.schools()) ?? [] }
+        .task {
+            let all = (try? SchoolScripts.schools()) ?? [], last = self.memory.last?.id
+            // The user's own school first.
+            self.schools = all.filter { $0.id == last } + all.filter { $0.id != last }
+        }
     }
 
     private var list: some View {
@@ -65,7 +70,7 @@ struct SchoolsView: View {
     }
 }
 
-/// The school's own site. The user signs in there; Pinkie never sees or keeps the password.
+/// The school's own site. The user signs in there; what they typed stays in this phone's keychain (SchoolMemory).
 @MainActor
 @Observable
 private final class SchoolSite: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
@@ -83,7 +88,9 @@ private final class SchoolSite: NSObject, WKNavigationDelegate, WKUIDelegate, WK
     private(set) var desktop = false
     var notice: Notice?
     @ObservationIgnored let view: WKWebView
-    @ObservationIgnored var onMessage: (String) -> Void = { _ in }
+    /// Where the user went in, before the school sent them on.
+    @ObservationIgnored private(set) var entrance = ""
+    @ObservationIgnored var onMessage: (_ origin: String, _ message: String) -> Void = { _, _ in }
     @ObservationIgnored private var trusted: Set<String> = []
 
     override init() {
@@ -95,7 +102,11 @@ private final class SchoolSite: NSObject, WKNavigationDelegate, WKUIDelegate, WK
     }
 
     /// The page keeps its message handler, and with it this object, alive until `close`.
-    func listen() { self.view.configuration.userContentController.add(self, name: "pinkieTimetable") }
+    func listen() {
+        let pages = self.view.configuration.userContentController
+        pages.add(self, name: "pinkieTimetable")
+        if let script = try? SchoolScripts.signIn() { pages.addUserScript(WKUserScript(source: script, injectionTime: .atDocumentStart, forMainFrameOnly: true)) }
+    }
 
     func close() {
         self.notice?.answer(false)
@@ -107,6 +118,7 @@ private final class SchoolSite: NSObject, WKNavigationDelegate, WKUIDelegate, WK
     func go(_ typed: String) {
         let wanted = typed.trimmingCharacters(in: .whitespaces)
         guard !wanted.isEmpty, let url = URL(string: wanted.hasPrefix("http://") || wanted.hasPrefix("https://") ? wanted : "https://\(wanted)") else { return }
+        self.entrance = url.absoluteString
         self.view.load(URLRequest(url: url))
     }
 
@@ -118,7 +130,9 @@ private final class SchoolSite: NSObject, WKNavigationDelegate, WKUIDelegate, WK
     func run(_ script: String) { self.view.evaluateJavaScript(script, completionHandler: nil) }
 
     func userContentController(_: WKUserContentController, didReceive message: WKScriptMessage) {
-        if message.frameInfo.isMainFrame, let text = message.body as? String { self.onMessage(text) }
+        guard message.frameInfo.isMainFrame, let text = message.body as? String else { return }
+        let from = message.frameInfo.securityOrigin
+        self.onMessage("\(from.protocol)://\(from.host)" + (from.port == 0 ? "" : ":\(from.port)"), text)
     }
 
     func webView(_: WKWebView, decidePolicyFor action: WKNavigationAction, preferences: WKWebpagePreferences) async -> (WKNavigationActionPolicy, WKWebpagePreferences) {
@@ -155,7 +169,7 @@ private final class SchoolSite: NSObject, WKNavigationDelegate, WKUIDelegate, WK
                 var properties = cookie.properties ?? [:]
                 properties[.discard] = nil
                 properties[.maximumAge] = nil
-                properties[.expires] = Date(timeIntervalSinceNow: 30 * 86400)
+                properties[.expires] = Date(timeIntervalSinceNow: 365 * 86400)
                 if let kept = HTTPCookie(properties: properties) { await store.setCookie(kept) }
             }
         }
@@ -207,17 +221,23 @@ private struct SiteView: UIViewRepresentable {
 
 private struct SchoolSiteView: View {
     let store: TimetableStore
+    let memory: SchoolMemory
+    let school: School
     let adapter: SchoolAdapter
     let onBack: () -> Void
     let onDone: (Bool) -> Void
     @State private var site = SchoolSite()
     @State private var importing: TimetableImport
+    @State private var keep: Bool
 
-    init(store: TimetableStore, school: School, adapter: SchoolAdapter, onBack: @escaping () -> Void, onDone: @escaping (Bool) -> Void) {
+    init(store: TimetableStore, memory: SchoolMemory, school: School, adapter: SchoolAdapter, onBack: @escaping () -> Void, onDone: @escaping (Bool) -> Void) {
         self.store = store
+        self.memory = memory
+        self.school = school
         self.adapter = adapter
         self.onBack = onBack
         self.onDone = onDone
+        self._keep = State(initialValue: memory.keep)
         self._importing = State(initialValue: TimetableImport(school: school.name, store: store))
     }
 
@@ -235,6 +255,11 @@ private struct SchoolSiteView: View {
             SiteView(site: self.site).overlay(alignment: .top) { if self.site.loading { ProgressView().padding(10).glass(.circle).padding(8) } }
             VStack(alignment: .leading, spacing: 8) {
                 Text(self.importing.message ?? "登录后打开课表那一页").font(.subheadline).foregroundStyle(Glass.inkSoft).lineLimit(2)
+                Toggle("保持登录", isOn: self.$keep)
+                    .onChange(of: self.keep) { _, keep in self.memory.keep = keep }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 9)
+                    .cell()
                 Button {
                     self.importing.begin()
                     if let script = try? SchoolScripts.runnable(self.adapter) { self.site.run(script) }
@@ -245,14 +270,23 @@ private struct SchoolSiteView: View {
             .padding(.vertical, 10)
         }
         .onAppear {
-            self.site.onMessage = { [importing = self.importing] in importing.receive($0) }
+            self.site.onMessage = { [importing = self.importing, visit = SchoolVisit(self.memory), weak site = self.site] origin, message in
+                importing.receive(message)
+                if let script = visit.receive(origin, message) { site?.run(script) }
+            }
             self.importing.answer = { [site = self.site] in site.run($0) }
             self.site.listen()
-            self.site.address = self.adapter.url
-            self.site.go(self.adapter.url)
+            let last = self.memory.last
+            let start = last?.id == self.school.id && last?.script == self.adapter.script ? last?.address ?? "" : self.adapter.url
+            self.site.address = start
+            self.site.go(start)
         }
         .onDisappear { self.site.close() }
-        .onChange(of: self.importing.needsSetup) { _, needsSetup in if let needsSetup { self.onDone(needsSetup) } }
+        .onChange(of: self.importing.needsSetup) { _, needsSetup in
+            guard let needsSetup else { return }
+            self.memory.last = LastSchool(id: self.school.id, script: self.adapter.script, address: self.site.entrance)
+            self.onDone(needsSetup)
+        }
         .sheet(item: Binding(get: { self.importing.question }, set: { next in if next == nil, let question = self.importing.question { self.importing.dismiss(question) } })) { question in
             QuestionSheet(importing: self.importing, question: question)
         }

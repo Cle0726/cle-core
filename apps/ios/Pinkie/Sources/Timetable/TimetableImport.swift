@@ -17,7 +17,7 @@ struct School: Codable, Hashable, Identifiable, Sendable {
     var adapters: [SchoolAdapter]
 }
 
-/// The scripts from ShiGuangSchedule/shiguang_warehouse that ship with the app.
+/// The scripts that ship with the app: from ShiGuangSchedule/shiguang_warehouse, and Pinkie's own.
 enum SchoolScripts {
     private struct Index: Codable { var schools: [School] }
 
@@ -36,9 +36,15 @@ enum SchoolScripts {
         ].joined(separator: "\n")
     }
 
+    /// Runs in every page of a school's site.
+    static func signIn() throws -> String { try self.read("signin.js") }
+
+    /// Schools whose name or id contains what was typed; for a school that is not there, the general systems.
     static func matching(_ schools: [School], _ typed: String) -> [School] {
         let wanted = typed.trimmingCharacters(in: .whitespaces)
-        return wanted.isEmpty ? schools : schools.filter { $0.name.localizedCaseInsensitiveContains(wanted) || $0.id.localizedCaseInsensitiveContains(wanted) }
+        if wanted.isEmpty { return schools }
+        let found = schools.filter { $0.name.localizedCaseInsensitiveContains(wanted) || $0.id.localizedCaseInsensitiveContains(wanted) }
+        return found.isEmpty ? schools.filter { $0.id.hasSuffix("_jiaowu") } : found
     }
 
     private static func read(_ path: String) throws -> String {

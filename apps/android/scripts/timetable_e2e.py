@@ -16,7 +16,7 @@ import fake_school
 apk, shots = sys.argv[1], pathlib.Path(sys.argv[2])
 shots.mkdir(parents=True, exist_ok=True)
 APP = 'cv.cle0726.pinkie'
-SITE = f'http://10.0.2.2:{fake_school.PORT}/kb'
+SITE = f'http://10.0.2.2:{fake_school.PORT}'
 
 
 def adb(*args, check=True, binary=False):
@@ -116,9 +116,14 @@ def as_root():
 
 def import_from(site):
     press('^从学校导入$')
-    type_in('^搜学校$', 'zhengfang')
+    # Not on the list: the general systems are.
+    type_in('^搜学校$', 'nosuchschool')
     press('^正方教务')
-    type_in('^教务网址$', site)
+    go_to(site)
+
+
+def go_to(site):
+    type_in('^教务网址$|^http', site)
     sh('input', 'keyevent', 'KEYCODE_ENTER')
 
 
@@ -136,15 +141,18 @@ set_clock('030106302027.00')  # a Monday
 open_timetable()
 wait('^从学校导入$', 60)
 shot('1-empty')
-import_from(SITE)
+import_from(SITE + fake_school.HOME)
 wait('教务系统登录')
 shot('2-school-sign-in')
-press('^登录教务$')
+type_in('^学号$', fake_school.NAME)
+type_in('^密码$', fake_school.SECRET)
+press('^登 ?录$')
 wait('学生课表查询')
 press('^导入课表$')
-wait('^好的，开始导入$')
+press('^2026-2027$')
+wait('^第一学期$')
 shot('3-question')
-press('^好的，开始导入$')
+press('^第一学期$')
 wait('^时间和提醒$')
 shot('4-setup')
 press('^保存$')
@@ -163,10 +171,22 @@ shot('7-class-off')
 
 open_timetable()
 press('^更多$')
-import_from(SITE)
+press('^从学校导入$')
+press('^正方教务')  # first on the list now, and it knows the address
 wait('学生课表查询')
 assert len(fake_school.logins) == 1, fake_school.logins
 print('ok: the school still knows the user after the app was closed')
+
+fake_school.sessions.clear()
+open_timetable()
+press('^更多$')
+press('^从学校导入$')
+press('^正方教务')
+wait('学生课表查询')
+time.sleep(1)
+shot('12-signed-in-again')
+assert (len(fake_school.logins), len(fake_school.wrong)) == (2, 0), (fake_school.logins, fake_school.wrong)
+print('ok: the school forgot the user, and nobody had to type')
 
 server.shutdown()
 server.server_close()
