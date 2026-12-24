@@ -39,6 +39,17 @@ export type SidebarGwRequest = (
   timeoutMs?: number,
 ) => Promise<unknown>;
 
+export type SidebarSessionMenuOptions = {
+  detachable?: boolean;
+  children?: number;
+  isChild?: boolean;
+};
+export type SidebarChildSessionOptions = {
+  forkAt?: string;
+  fromMessage?: boolean;
+  returnFocus?: HTMLElement;
+};
+
 export interface SidebarPublishSource {
   /** Current gateway request fn, or null while disconnected. Read at call time. */
   getRequest: () => ((method: string, params?: unknown) => Promise<unknown>) | null;
@@ -50,6 +61,18 @@ export interface SidebarPublishSource {
   getState?: () => SidebarProjectState;
   createSession?: (options: { quiet?: boolean; stay?: boolean }) => Promise<string | null>;
   toast?: (message: string) => void;
+  sessionMenu?: (
+    anchor: EventTarget | null,
+    key: string,
+    title: string,
+    archived: boolean,
+    options: SidebarSessionMenuOptions,
+  ) => void;
+  openChildSessionDialog?: (
+    key: string,
+    title: string,
+    options: SidebarChildSessionOptions,
+  ) => void;
 }
 
 export interface SidebarHandle {
@@ -60,6 +83,18 @@ export interface SidebarHandle {
   readonly state?: SidebarProjectState;
   createSession?: (options?: { quiet?: boolean; stay?: boolean }) => Promise<string | null>;
   toast?: (message: string) => void;
+  sessionMenu?: (
+    anchor: EventTarget | null,
+    key: string,
+    title: string,
+    archived?: boolean,
+    options?: SidebarSessionMenuOptions,
+  ) => void;
+  openChildSessionDialog?: (
+    key: string,
+    title: string,
+    options?: SidebarChildSessionOptions,
+  ) => void;
 }
 
 interface MetreLockLike {
@@ -96,6 +131,16 @@ export function resolveCurrentSidebarMode(inputs: CurrentModeInputs): SkinMode {
 type PublishTarget = Record<string, unknown>;
 
 const owned = new WeakSet<object>();
+
+export function isForeignSidebarMenu(target: PublishTarget): boolean {
+  const value = target[SIDEBAR_PUBLISH_KEY];
+  return Boolean(
+    value &&
+    typeof value === "object" &&
+    !owned.has(value) &&
+    typeof (value as Partial<SidebarHandle>).sessionMenu === "function",
+  );
+}
 
 /**
  * Publishes the handle. Returns a dispose fn, or null when another owner
@@ -162,6 +207,34 @@ export function publishSidebarHandle(
           toast: (message: string) => {
             if (target[SIDEBAR_PUBLISH_KEY] === handle) {
               source.toast?.(message);
+            }
+          },
+        }
+      : {}),
+    ...(source.sessionMenu
+      ? {
+          sessionMenu: (
+            anchor: EventTarget | null,
+            key: string,
+            title: string,
+            archived = false,
+            options: SidebarSessionMenuOptions = {},
+          ) => {
+            if (target[SIDEBAR_PUBLISH_KEY] === handle) {
+              source.sessionMenu?.(anchor, key, title, archived, options);
+            }
+          },
+        }
+      : {}),
+    ...(source.openChildSessionDialog
+      ? {
+          openChildSessionDialog: (
+            key: string,
+            title: string,
+            options: SidebarChildSessionOptions = {},
+          ) => {
+            if (target[SIDEBAR_PUBLISH_KEY] === handle) {
+              source.openChildSessionDialog?.(key, title, options);
             }
           },
         }

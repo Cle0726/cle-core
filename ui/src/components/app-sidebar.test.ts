@@ -270,9 +270,53 @@ describe("AppSidebar native memory drawer", () => {
   beforeEach(() => {
     document.body.replaceChildren();
     document.documentElement.removeAttribute("data-laolao-mode");
+    // Shared UI test workers retain history between suites. These fixtures
+    // deliberately exercise the sidebar key fallback, not another suite's URL.
+    history.replaceState(null, "", "/chat");
   });
 
   describe("sidebar memory entry", () => {
+    it("publishes a single native memory owner whose stale methods cannot reopen after takeover", async () => {
+      vi.stubGlobal("__clekkMemoryUI", undefined);
+      const sidebar = document.createElement("openclaw-app-sidebar") as HTMLElement & {
+        updateComplete: Promise<unknown>;
+      };
+      document.body.append(sidebar);
+      try {
+        await sidebar.updateComplete;
+        const api = (
+          window as Window & { __clekkMemoryUI?: { open: () => void; close: () => void } }
+        )["__clekkMemoryUI"];
+        expect(api?.open).toBeTypeOf("function");
+        expect(api?.close).toBeTypeOf("function");
+        api!.open();
+        api!.open();
+        expect(document.querySelectorAll("body > openclaw-memory-drawer")).toHaveLength(1);
+        const entry = q<HTMLButtonElement>(sidebar, "[data-native-memory-entry]");
+        entry.click();
+        expect(document.querySelectorAll("body > openclaw-memory-drawer")).toHaveLength(1);
+        api!.close();
+        expect(document.querySelector("openclaw-memory-drawer")).toBeNull();
+        api!.open();
+        const external = {
+          open: vi.fn(() => expect(document.querySelector("openclaw-memory-drawer")).toBeNull()),
+        };
+        vi.stubGlobal("__clekkMemoryUI", external);
+        entry.click();
+        expect(external.open).toHaveBeenCalledOnce();
+        api!.open();
+        expect(document.querySelector("openclaw-memory-drawer")).toBeNull();
+        expect(external.open).toHaveBeenCalledOnce();
+        sidebar.remove();
+        expect((window as Window & { __clekkMemoryUI?: unknown })["__clekkMemoryUI"]).toBe(
+          external,
+        );
+      } finally {
+        sidebar.remove();
+        vi.unstubAllGlobals();
+      }
+    });
+
     it("yields to a running legacy owner, including when it arrives after the native entry", async () => {
       const sidebar = document.createElement("openclaw-app-sidebar") as HTMLElement & {
         requestUpdate(): void;

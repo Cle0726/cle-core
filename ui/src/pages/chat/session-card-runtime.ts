@@ -78,7 +78,7 @@ type Host = {
     openChildSessionDialog?: (
       key: string,
       title: string,
-      options: { fromMessage: boolean; forkAt: string },
+      options: { fromMessage: boolean; forkAt: string; returnFocus?: HTMLElement },
     ) => void;
   };
   PinkieCrew?: CrewApi;
@@ -416,6 +416,9 @@ export function startSessionCards() {
   function ensureEntryPoints(pane: Pane, key: string) {
     const sidebar = bridge[SIDEBAR];
     const topbar = document.querySelector(".shell--chat .topnav-shell__actions");
+    if (topbar && !sidebar?.sessionMenu) {
+      topbar.querySelector(".pinkie-chat-session-menu")?.remove();
+    }
     if (topbar && sidebar?.sessionMenu) {
       let more = topbar.querySelector<HTMLButtonElement>(".pinkie-chat-session-menu");
       if (!more) {
@@ -423,21 +426,37 @@ export function startSessionCards() {
         more.setAttribute("aria-label", "聊天会话菜单");
         topbar.append(more);
       }
-      bindClick(more, (event) =>
-        sidebar.sessionMenu?.(event.currentTarget, key, currentTitle(key), false, {
-          isChild: Boolean(data?.parentKey),
-        }),
-      );
+      bindClick(more, (event) => {
+        if (currentKey() === key && activePane() === pane && pane.isConnected) {
+          bridge[SIDEBAR]?.sessionMenu?.(event.currentTarget, key, currentTitle(key), false, {
+            isChild: Boolean(data?.parentKey),
+          });
+        }
+      });
     }
     // 非 Metre：每组只在回答下方操作栏挂一个键（对应组内最后一条可分叉气泡），悬停不压正文；Metre 的页脚排法（laolao-metre-skin.css）靠键留在气泡里。
-    const canFork = !data?.parentKey && !/:subagent:/i.test(key),
+    const canFork =
+        Boolean(sidebar?.openChildSessionDialog) &&
+        !data?.parentKey &&
+        !/:subagent:|:pinkie-child:/i.test(key),
       metre = document.documentElement.getAttribute("data-laolao-mode") === "metre",
       last = new Map<Element, HTMLElement>();
-    const forkFrom = (bubble: HTMLElement) => () =>
-      sidebar?.openChildSessionDialog?.(key, currentTitle(key), {
+    const forkFrom = (bubble: HTMLElement) => (event: Event) => {
+      if (
+        currentKey() !== key ||
+        activePane() !== pane ||
+        !bubble.isConnected ||
+        data?.parentKey ||
+        /:subagent:|:pinkie-child:/i.test(key)
+      ) {
+        return;
+      }
+      bridge[SIDEBAR]?.openChildSessionDialog?.(key, currentTitle(key), {
         fromMessage: true,
         forkAt: forkEntryId(bubble.dataset.messageId ?? "", pane.state?.chatMessages),
+        returnFocus: event.currentTarget instanceof HTMLElement ? event.currentTarget : undefined,
       });
+    };
     for (const bubble of pane.querySelectorAll<HTMLElement>(
       ".chat-group.assistant .chat-bubble[data-message-id]",
     )) {
