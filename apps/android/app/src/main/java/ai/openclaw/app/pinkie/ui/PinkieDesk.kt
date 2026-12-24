@@ -48,6 +48,9 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+/** How often the home card refreshes its picture. */
+private const val HOME_GAP_MS = 2_500L
+
 private val suggestions = listOf("看看电脑上开着什么", "帮我盯着新消息", "整理一下下载文件夹")
 
 /**
@@ -108,7 +111,7 @@ private fun ComputerCard(
   val picture = rememberScreen(frame)
   val shape = RoundedCornerShape(30.dp)
   LaunchedEffect(open, watching) {
-    if (open && watching) live.followScreen(PinkieViewSize.SMALL)
+    if (open && watching) live.followScreen(PinkieViewSize.SMALL, gapMs = HOME_GAP_MS)
   }
   Column(
     modifier =
