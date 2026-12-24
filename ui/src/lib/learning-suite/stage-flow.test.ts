@@ -18,7 +18,10 @@ const remote = (...items: ReturnType<typeof item>[]) => ({
   revision: 1,
   current: { id: "activity-1", kind: "batch", items },
 });
-const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+const settle = () =>
+  new Promise<void>((resolve) => {
+    setTimeout(resolve, 0);
+  });
 function harness(initial: StageRemote = remote(item("one"))) {
   const document = window.document.implementation.createHTMLDocument();
   Object.defineProperty(document, "hidden", { value: false, configurable: true });
@@ -31,8 +34,12 @@ function harness(initial: StageRemote = remote(item("one"))) {
   const current = vi.fn(async () => initial);
   const submit = vi.fn(async () => initial);
   const request = vi.fn(async (method: string, _params?: unknown) => {
-    if (method === "pinkie.learning.current") return current();
-    if (method === "pinkie.learning.submit") return submit();
+    if (method === "pinkie.learning.current") {
+      return current();
+    }
+    if (method === "pinkie.learning.submit") {
+      return submit();
+    }
     return { ok: true, dueCount: 204 };
   });
   const open = vi.fn(),
@@ -95,7 +102,9 @@ test("due notes stay in the notebook and completed or empty stages disappear", a
   h.stage.start();
   await settle();
   expect(h.params("pinkie.learning.notes.list")).toHaveLength(1);
-  for (let i = 0; i < 20; i++) h.stage.render(empty);
+  for (let i = 0; i < 20; i++) {
+    h.stage.render(empty);
+  }
   expect(h.find(".laolao-learning-stage")).toBeNull();
   expect(h.request).toHaveBeenCalledTimes(2);
   for (const end of [empty, remote()]) {
@@ -204,7 +213,9 @@ test.each([
   [null, session],
 ])("allows compatible session %s %s", async (mode, key) => {
   const h = harness();
-  if (mode) h.document.documentElement.setAttribute("data-laolao-mode", mode);
+  if (mode) {
+    h.document.documentElement.setAttribute("data-laolao-mode", mode);
+  }
   h.win.location.search = "?session=" + key;
   h.stage.start();
   await settle();
@@ -215,8 +226,11 @@ test.each(["mode", "session"])(
   async (kind) => {
     const h = harness();
     h.stage.start();
-    if (kind === "mode") h.document.documentElement.setAttribute("data-laolao-mode", "chat");
-    else h.win.location.href += "-other";
+    if (kind === "mode") {
+      h.document.documentElement.setAttribute("data-laolao-mode", "chat");
+    } else {
+      h.win.location.href += "-other";
+    }
     await settle();
     expect(h.request).toHaveBeenCalledTimes(1);
     expect(h.stage.current()).toBeNull();
@@ -234,7 +248,9 @@ test("at most one poll per 1200ms under event storms and none while hidden", asy
   for (let i = 0; i < 300; i++) {
     h.tick(10);
     h.win.dispatchEvent(new Event("pinkie:session-selected"));
-    if (i % 10 === 0) await settle();
+    if (i % 10 === 0) {
+      await settle();
+    }
   }
   expect(h.current).toHaveBeenCalledTimes(3);
   Object.defineProperty(h.document, "hidden", { value: true });
@@ -390,4 +406,26 @@ test("manual corrections require a reason and keep the actual attempt and sessio
   expect(h.params("pinkie.learning.attempts.correct")).toEqual([
     expect.objectContaining({ id: "attempt-1", sessionKey: session, correct: true, reason }),
   ]);
+});
+
+test("stops status and due-count reads at beforeunload and resumes on cached pageshow", async () => {
+  const h = harness({ enabled: true, revision: 2, current: null });
+  h.stage.start();
+  await settle();
+  expect(h.current).toHaveBeenCalledTimes(1);
+  expect(h.params("pinkie.learning.notes.list")).toHaveLength(1);
+  h.win.dispatchEvent(new Event("beforeunload"));
+  h.tick(1500);
+  await h.poll();
+  h.win.dispatchEvent(new Event("pinkie:library-note-saved"));
+  await settle();
+  expect(h.current).toHaveBeenCalledTimes(1);
+  expect(h.params("pinkie.learning.notes.list")).toHaveLength(1);
+  h.win.dispatchEvent(new Event("pagehide"));
+  const show = new Event("pageshow");
+  Object.defineProperty(show, "persisted", { value: true });
+  h.win.dispatchEvent(show);
+  await h.poll();
+  expect(h.current).toHaveBeenCalledTimes(2);
+  h.stage.stop();
 });

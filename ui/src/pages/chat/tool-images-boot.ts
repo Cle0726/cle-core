@@ -22,6 +22,7 @@
  *
  * Source: ui/injections/laolao-tool-images.js + laolao-tool-images.css
  */
+import { bindDocumentReadLifecycle } from "../../lib/document-read-lifecycle.ts";
 import {
   callIdFromMessageId,
   isOpenableThumbnail,
@@ -160,14 +161,34 @@ export function startToolImages(target: ToolImagesTarget): ToolImagesBoot | null
   let again = false;
   let timer: Timer | null = null;
   let disposed = false;
+  let requestedSession = "";
+  const hasTraceConsumer = () =>
+    Boolean(doc.querySelector(`openclaw-chat-pane, ${ROW}, ${FOLDED}`));
+  const readLifecycle = bindDocumentReadLifecycle(target, doc, {
+    suspend() {
+      revision += 1;
+      again = false;
+      requestedSession = "";
+      if (timer !== null) {
+        cancel(timer);
+        timer = null;
+      }
+    },
+    resume: () => schedule(200),
+  });
 
   const schedule = (ms: number): void => {
+    if (!readLifecycle.canRead() || !hasTraceConsumer()) {
+      return;
+    }
     if (timer !== null) {
       cancel(timer);
     }
     timer = later(() => {
       timer = null;
-      void refresh();
+      if (hasTraceConsumer() && readLifecycle.canRead()) {
+        void refresh();
+      }
     }, ms);
   };
 
@@ -175,19 +196,25 @@ export function startToolImages(target: ToolImagesTarget): ToolImagesBoot | null
     syncSession();
     const key = sessionKey();
     const requestRevision = revision;
-    if (!key || disposed) {
+    if (!key || disposed || !readLifecycle.canRead()) {
       return;
     }
     if (inflight) {
       again = true;
       return inflight;
     }
+    requestedSession = key;
     inflight = (async () => {
       try {
         const result = (await request("pinkie.toolTrace.list", { sessionKey: key })) as {
           calls?: unknown;
         } | null;
-        if (key !== sessionKey() || requestRevision !== revision || disposed) {
+        if (
+          key !== sessionKey() ||
+          requestRevision !== revision ||
+          disposed ||
+          !readLifecycle.active()
+        ) {
           return;
         }
         if (tracesFor !== key) {
@@ -321,6 +348,16 @@ export function startToolImages(target: ToolImagesTarget): ToolImagesBoot | null
     if (syncSession() && !disposed) {
       schedule(200);
     }
+    if (
+      !disposed &&
+      readLifecycle.canRead() &&
+      hasTraceConsumer() &&
+      requestedSession !== sessionKey() &&
+      !inflight &&
+      timer === null
+    ) {
+      schedule(200);
+    }
     if (disposed || tracesFor !== sessionKey()) {
       return;
     }
@@ -350,6 +387,7 @@ export function startToolImages(target: ToolImagesTarget): ToolImagesBoot | null
     sent.clear();
     traces = {};
     tracesFor = "";
+    requestedSession = "";
     for (const strip of doc.querySelectorAll(`.${STRIP}`)) {
       strip.remove();
     }
@@ -476,6 +514,7 @@ export function startToolImages(target: ToolImagesTarget): ToolImagesBoot | null
     bridge,
     dispose() {
       disposed = true;
+      readLifecycle.dispose();
       if (timer !== null) {
         cancel(timer);
         timer = null;

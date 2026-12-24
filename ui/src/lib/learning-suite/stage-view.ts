@@ -13,6 +13,7 @@
  * conversation, desk chat, inline cards, selection registry, DOM observer, timers) is
  * injected, so the module has no globals. Prompts and markers come from `stage.ts`.
  */
+import { bindDocumentReadLifecycle } from "../document-read-lifecycle.ts";
 import {
   LEARNING_CONTROL_MARKERS as MARK,
   buildLearningExplainPrompt,
@@ -184,6 +185,7 @@ export function createLearningStage(deps: LearningStageDeps): LearningStageContr
   };
   const rewarded = new WeakSet<object>();
   let toastTimer: unknown = 0;
+  let readLifecycle: ReturnType<typeof bindDocumentReadLifecycle> | null = null;
 
   const el = <K extends keyof HTMLElementTagNameMap>(
     tag: K,
@@ -1191,6 +1193,9 @@ export function createLearningStage(deps: LearningStageDeps): LearningStageContr
   };
 
   const refreshDueCount = async (): Promise<void> => {
+    if (!readLifecycle?.canRead()) {
+      return;
+    }
     try {
       const result = (await request(
         "pinkie.learning.notes.list",
@@ -1199,7 +1204,9 @@ export function createLearningStage(deps: LearningStageDeps): LearningStageContr
       )) as {
         dueCount?: number;
       };
-      state.dueCount = Number(result?.dueCount) || 0;
+      if (readLifecycle?.active()) {
+        state.dueCount = Number(result?.dueCount) || 0;
+      }
     } catch {
       // Silent: a failed review count never disturbs the chat.
     }
@@ -1240,6 +1247,7 @@ export function createLearningStage(deps: LearningStageDeps): LearningStageContr
     const sessionKey = pageSessionKey();
     if (
       state.polling ||
+      !readLifecycle?.canRead() ||
       !sessionKey ||
       doc.hidden ||
       state.disposed ||
@@ -1260,7 +1268,12 @@ export function createLearningStage(deps: LearningStageDeps): LearningStageContr
         { sessionKey },
         8000,
       )) as StageRemote;
-      if (state.disposed || pageSessionKey() !== sessionKey || !canPollSession(sessionKey)) {
+      if (
+        state.disposed ||
+        !readLifecycle?.active() ||
+        pageSessionKey() !== sessionKey ||
+        !canPollSession(sessionKey)
+      ) {
         return;
       }
       if (state.sessionKey !== sessionKey || state.revision !== Number(result?.revision)) {
@@ -1315,12 +1328,15 @@ export function createLearningStage(deps: LearningStageDeps): LearningStageContr
   let reconcileTimer: unknown = 0;
   let chatObserver: WatchHandle | null = null;
   const queueReconcile = (): void => {
-    if (doc.hidden || reconcileTimer || state.disposed) {
+    if (!readLifecycle?.canRead() || reconcileTimer || state.disposed) {
       return;
     }
     reconcileTimer = deps.setTimeout(
       () => {
         reconcileTimer = 0;
+        if (!readLifecycle?.canRead()) {
+          return;
+        }
         const href = win.location?.href || "";
         if (href !== lastHref) {
           lastHref = href;
@@ -1344,7 +1360,15 @@ export function createLearningStage(deps: LearningStageDeps): LearningStageContr
         records.some((record) => {
           const node =
             record.target.nodeType === 1 ? (record.target as Element) : record.target.parentElement;
-          return node?.closest?.(".chat-thread,.agent-chat__messages,.chat-messages");
+          const thread = node?.closest?.(".chat-thread,.agent-chat__messages,.chat-messages");
+          // An empty preview/shell placeholder is not a transcript update.
+          // Explicit mode/session/state events still fetch the initial status.
+          return Boolean(
+            thread &&
+            (thread.closest("openclaw-chat-pane") ||
+              thread.querySelector(".chat-group, [data-message-id], .chat-message") ||
+              state.remote?.current),
+          );
         })
       ) {
         queueReconcile();
@@ -1353,7 +1377,8 @@ export function createLearningStage(deps: LearningStageDeps): LearningStageContr
     chatObserver?.watch(doc.body, { childList: true, characterData: true });
   };
 
-  const onVisibility = (): void => (doc.hidden ? cancelReconcile() : queueReconcile());
+  const onVisibility = (): void =>
+    !readLifecycle?.canRead() ? cancelReconcile() : queueReconcile();
   const onState = (event: Event): void => {
     if ((event as CustomEvent).detail !== state.remote) {
       queueReconcile();
@@ -1388,8 +1413,6 @@ export function createLearningStage(deps: LearningStageDeps): LearningStageContr
   const listeners: Array<[string, EventListener]> = [
     ["popstate", queueReconcile],
     ["pinkie:learning-state", onState],
-    ["pagehide", onPageHide],
-    ["pageshow", onPageShow],
     ["pinkie:learning-continue", onContinue],
     ["pinkie:learning-inline-mounted", onInlineMounted],
     ["pinkie:session-selected", reconcile],
@@ -1403,6 +1426,10 @@ export function createLearningStage(deps: LearningStageDeps): LearningStageContr
         return;
       }
       state.disposed = false;
+      readLifecycle = bindDocumentReadLifecycle(win, doc, {
+        suspend: onPageHide,
+        resume: onPageShow,
+      });
       lastHref = win.location?.href || "";
       doc.addEventListener("visibilitychange", onVisibility);
       for (const [type, fn] of listeners) {
@@ -1418,6 +1445,8 @@ export function createLearningStage(deps: LearningStageDeps): LearningStageContr
       }
       leaveLearningMode();
       state.disposed = true;
+      readLifecycle?.dispose();
+      readLifecycle = null;
       onPageHide();
       deps.clearTimeout(toastTimer);
       doc.removeEventListener("visibilitychange", onVisibility);

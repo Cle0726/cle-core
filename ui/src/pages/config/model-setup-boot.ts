@@ -4,6 +4,10 @@
 // A key only appears once, in the wizard input, and goes straight to the local gateway;
 // afterwards the card only ever shows its last four characters.
 
+import {
+  bindDocumentReadLifecycle,
+  isUnsupportedBackgroundRead,
+} from "../../lib/document-read-lifecycle.ts";
 import { putPageIcon } from "../../lib/icons-page-tools.ts";
 import {
   capabilityBusyText,
@@ -108,6 +112,7 @@ export function installModelSetup(
   let api: PinkieModelSetupApi | null = null;
   let disposed = false;
   let guide: HTMLElement | null = null;
+  let guideLifecycle: ReturnType<typeof bindDocumentReadLifecycle> | undefined;
   const timeouts = new Set<TimeoutId>();
   const intervals = new Set<IntervalId>();
 
@@ -732,7 +737,7 @@ export function installModelSetup(
   }
 
   async function checkGuide(attempt = 0): Promise<void> {
-    if (disposed) {
+    if (disposed || !guideLifecycle?.canRead()) {
       return;
     }
     if (typeof rpc() !== "function") {
@@ -749,7 +754,7 @@ export function installModelSetup(
         {},
         10000,
       )) as ModelSetupListPayload | null;
-      if (disposed) {
+      if (disposed || !guideLifecycle?.active()) {
         return;
       }
       if (data?.needsSetup) {
@@ -757,8 +762,12 @@ export function installModelSetup(
       } else {
         hideGuide();
       }
-    } catch {
-      if (attempt < 5) {
+    } catch (error) {
+      if (
+        attempt < 5 &&
+        guideLifecycle?.active() &&
+        !isUnsupportedBackgroundRead(error, "pinkie.modelSetup.list")
+      ) {
         later(() => {
           void checkGuide(attempt + 1);
         }, 3000);
@@ -771,6 +780,9 @@ export function installModelSetup(
     if (disposed || root[SETUP_KEY] !== undefined) {
       return null;
     }
+    guideLifecycle = bindDocumentReadLifecycle(doc!.defaultView, doc!, {
+      resume: () => void checkGuide(),
+    });
     api = Object.freeze({ mount, refresh, openSettings, checkGuide });
     root[SETUP_KEY] = api;
     void checkGuide();
@@ -797,6 +809,7 @@ export function installModelSetup(
         return;
       }
       disposed = true;
+      guideLifecycle?.dispose();
       if (waitingForReady) {
         doc.removeEventListener("DOMContentLoaded", onReady);
       }

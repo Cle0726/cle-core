@@ -265,3 +265,40 @@ describe("artifacts stylesheet", () => {
     expect(artifactsCss.match(/:host-context/g) ?? []).toHaveLength(0);
   });
 });
+
+it("does not load turn cards when there is no owning chat pane or during teardown", async () => {
+  const prior = location.href;
+  history.replaceState(history.state, "", "/chat?session=agent:main:main");
+  try {
+    const { handle, request } = install();
+    handle.publicApi.refreshCards();
+    await new Promise<void>((done) => {
+      requestAnimationFrame(() => done());
+    });
+    expect(calledMethods(request)).not.toContain("pinkie.artifacts.list");
+    const pane = document.createElement("openclaw-chat-pane");
+    Object.assign(pane, { state: { sessionKey: "agent:main:main", chatMessages: [] } });
+    pane.innerHTML =
+      '<div class="chat-thread-inner"><div class="chat-group assistant"></div></div>';
+    document.body.append(pane);
+    window.dispatchEvent(new Event("beforeunload"));
+    handle.publicApi.refreshCards();
+    await new Promise<void>((done) => {
+      requestAnimationFrame(() => done());
+    });
+    expect(calledMethods(request)).not.toContain("pinkie.artifacts.list");
+    const show = new Event("pageshow");
+    Object.defineProperty(show, "persisted", { value: true });
+    window.dispatchEvent(show);
+    handle.publicApi.refreshCards();
+    await vi.waitFor(() =>
+      expect(request).toHaveBeenCalledWith(
+        "pinkie.artifacts.list",
+        { sessionKey: "agent:main:main", mode: "all", limit: 200 },
+        15_000,
+      ),
+    );
+  } finally {
+    history.replaceState(history.state, "", prior);
+  }
+});

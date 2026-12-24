@@ -503,3 +503,39 @@ describe("model-setup.css guardrails", () => {
     expect(css).toContain(".pinkie-model-guide");
   });
 });
+
+it("does not retry the model guide between beforeunload and pagehide", async () => {
+  const gw = makeGw(readyPayload);
+  const { root } = makeRoot(gw);
+  const api = requireApi(install(root));
+  await flush();
+  gw.mockClear();
+  window.dispatchEvent(new Event("beforeunload"));
+  await api.checkGuide(1);
+  expect(gw).not.toHaveBeenCalled();
+  window.dispatchEvent(new Event("pagehide"));
+  const show = new Event("pageshow");
+  Object.defineProperty(show, "persisted", { value: true });
+  window.dispatchEvent(show);
+  await api.checkGuide();
+  expect(gw).toHaveBeenCalledWith("pinkie.modelSetup.list", {}, 10_000);
+});
+
+it("does not retry a definitive unsupported guide read, but still retries a transient failure", async () => {
+  vi.useFakeTimers();
+  try {
+    const gw = vi.fn(async () => {
+      throw new Error("unknown method: pinkie.modelSetup.list");
+    });
+    const { root } = makeRoot(gw as unknown as GwMock);
+    const api = requireApi(install(root));
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(gw).toHaveBeenCalledTimes(1);
+    gw.mockRejectedValueOnce(new Error("gateway unavailable"));
+    await api.checkGuide();
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(gw).toHaveBeenCalledTimes(3);
+  } finally {
+    vi.useRealTimers();
+  }
+});

@@ -392,3 +392,30 @@ describe("tool-images boot", () => {
     expect(document.querySelector(".pinkie-tool-thumbs")).toBeNull();
   });
 });
+
+it("does not prefetch traces when neither a chat pane nor a tool row consumes them", async () => {
+  document.body.replaceChildren();
+  boot = startToolImages(makeTarget());
+  timers[0]?.fn();
+  await flush();
+  expect(calls).toEqual([]);
+  document.body.innerHTML = row("r1", "c1");
+  boot!.bridge.paint();
+  timers.at(-1)?.fn();
+  await flush();
+  expect(calls).toEqual([{ method: "pinkie.toolTrace.list", params: { sessionKey: "s1" } }]);
+});
+
+it("does not start a queued tool-trace read during beforeunload", async () => {
+  boot = startToolImages(makeTarget());
+  events.dispatchEvent(new Event("beforeunload"));
+  timers[0]?.fn();
+  await boot!.bridge.refresh();
+  expect(calls).toEqual([]);
+  events.dispatchEvent(new Event("pagehide"));
+  const show = new Event("pageshow");
+  Object.defineProperty(show, "persisted", { value: true });
+  events.dispatchEvent(show);
+  await boot!.bridge.refresh();
+  expect(calls).toEqual([{ method: "pinkie.toolTrace.list", params: { sessionKey: "s1" } }]);
+});

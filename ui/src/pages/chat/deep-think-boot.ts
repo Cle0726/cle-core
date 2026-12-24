@@ -1,3 +1,4 @@
+import { createProgressPanels } from "../../lib/deep-think/panels.ts";
 /**
  * K6 deep-think boot: native composer 「极致思考」 for super-pinkie's
  * `ui/injections/laolao-deep-think.js` (four-tier picker, arm before send).
@@ -20,7 +21,7 @@
  *
  * Source: ui/injections/laolao-deep-think.js
  */
-import { createProgressPanels } from "../../lib/deep-think/panels.ts";
+import { bindDocumentReadLifecycle } from "../../lib/document-read-lifecycle.ts";
 import {
   createDeepThinkArmController,
   type DeepThinkArmResult,
@@ -736,6 +737,13 @@ export function startDeepThink(target: DeepThinkTarget): DeepThinkBoot | null {
     return modeOf(routed) ?? modeOf(active) ?? "chat";
   };
   let lastPublished: unknown;
+  // The progress panels render alongside real send/stop controls. A lightweight
+  // shell can expose an actions placeholder without a mounted chat composer.
+  const progressSurface = () => Boolean(doc.querySelector(`${PANE}, ${ACTIONS} .chat-send-btn`));
+  const readLifecycle = bindDocumentReadLifecycle(target, doc, {
+    suspend: () => panels.reset(),
+    resume: () => panels.refresh(true),
+  });
   const panels = createProgressPanels({
     document: doc,
     session: () => {
@@ -744,7 +752,12 @@ export function startDeepThink(target: DeepThinkTarget): DeepThinkBoot | null {
     },
     metre: () => currentMode() === "metre",
     enabled: () =>
-      !disposed && !legacyActive() && rpcOwner() !== null && doc.querySelector(ACTIONS) !== null,
+      !disposed &&
+      !legacyActive() &&
+      readLifecycle.active() &&
+      rpcOwner() !== null &&
+      progressSurface() &&
+      doc.querySelector(ACTIONS) !== null,
     request,
     adoptTier: (id) => {
       if (!getTier()) {
@@ -874,6 +887,7 @@ export function startDeepThink(target: DeepThinkTarget): DeepThinkBoot | null {
       return;
     }
     disposed = true;
+    readLifecycle.dispose();
     panels.reset();
     target.removeEventListener("pinkie:session-selected", onSessionChanged);
     target.removeEventListener("popstate", onSessionChanged);

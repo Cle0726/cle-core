@@ -416,3 +416,36 @@ describe("native W-K6-DT session-owned status and work", () => {
     expect(q("#laolao-deep-think-status")).toBeNull();
   });
 });
+
+it("does not poll progress for an empty composer placeholder, but starts when the controls mount", async () => {
+  document.body.innerHTML = '<div class="agent-chat__composer-actions"></div>';
+  const h = harness(async () => ({}));
+  h.poll();
+  await flush();
+  expect(h.request).not.toHaveBeenCalled();
+  q(".agent-chat__composer-actions")!.insertAdjacentHTML(
+    "beforeend",
+    '<button class="chat-send-btn"></button>',
+  );
+  h.poll();
+  await flush();
+  expect(h.request).toHaveBeenCalledWith("pinkie.deepThink.status", { sessionKey: A }, 20_000);
+  expect(h.request).toHaveBeenCalledWith("pinkie.work.status", { sessionKey: A }, 20_000);
+});
+
+it("does not start either progress RPC in the beforeunload to pagehide window", async () => {
+  const h = harness(async () => ({}));
+  h.events.dispatchEvent(new Event("beforeunload"));
+  h.poll();
+  h.events.dispatchEvent(new Event("pinkie:session-selected"));
+  await flush();
+  expect(h.request).not.toHaveBeenCalled();
+  h.events.dispatchEvent(new Event("pagehide"));
+  const show = new Event("pageshow");
+  Object.defineProperty(show, "persisted", { value: true });
+  h.events.dispatchEvent(show);
+  h.poll();
+  await flush();
+  expect(h.request).toHaveBeenCalledWith("pinkie.deepThink.status", { sessionKey: A }, 20_000);
+  expect(h.request).toHaveBeenCalledWith("pinkie.work.status", { sessionKey: A }, 20_000);
+});

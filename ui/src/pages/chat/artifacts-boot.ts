@@ -3,6 +3,7 @@
 // `ui/injections/laolao-artifacts.js`. Stays inert when the legacy injection
 // has already claimed `window.PinkieArtifacts`.
 
+import { bindDocumentReadLifecycle } from "../../lib/document-read-lifecycle.ts";
 import {
   buildShortcutGroups,
   closeProjectSettingsDialog,
@@ -184,6 +185,24 @@ export function installArtifacts(
     const key = pane?.state?.sessionKey;
     return key && key !== currentKey() ? null : pane;
   };
+
+  const hasCardSurface = () => {
+    const pane = readPane();
+    return (
+      Array.isArray(pane?.state?.chatMessages) &&
+      Boolean(pane?.querySelector(".chat-thread-inner, .chat-thread"))
+    );
+  };
+  const readLifecycle = bindDocumentReadLifecycle(win, doc, {
+    suspend() {
+      if (cardsFrame) {
+        win.cancelAnimationFrame(cardsFrame);
+        cardsFrame = 0;
+      }
+      cardData = { ...cardData, at: 0, loading: null };
+    },
+    resume: () => scheduleCards(true),
+  });
 
   function el<K extends keyof HTMLElementTagNameMap>(
     tag: K,
@@ -474,7 +493,7 @@ export function installArtifacts(
   }
 
   function scheduleCards(force = false): void {
-    if (disposed) {
+    if (disposed || !readLifecycle.canRead()) {
       return;
     }
     if (force) {
@@ -485,12 +504,12 @@ export function installArtifacts(
     }
     cardsFrame = win.requestAnimationFrame(() => {
       cardsFrame = 0;
-      if (disposed) {
+      if (disposed || !readLifecycle.canRead() || !hasCardSurface()) {
         return;
       }
       void loadCards()
         .then(() => {
-          if (!disposed) {
+          if (!disposed && readLifecycle.active()) {
             paintCards();
           }
         })
@@ -588,6 +607,7 @@ export function installArtifacts(
       return;
     }
     disposed = true;
+    readLifecycle.dispose();
     win.removeEventListener("pinkie:gateway-event", onGatewayEvent);
     if (startPending) {
       startPending = false;

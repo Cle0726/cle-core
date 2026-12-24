@@ -4,6 +4,10 @@
  * session as soon as the page shows another one, and sweeping temps left by a
  * previous app run.
  */
+import {
+  bindDocumentReadLifecycle,
+  isUnsupportedBackgroundRead,
+} from "../../lib/document-read-lifecycle.ts";
 import { poll } from "../../lib/dom-watch/dom-watch.ts";
 import { domWatchEnv, isTemp, type SessionToolsKit } from "./session-tools-kit.ts";
 
@@ -153,8 +157,10 @@ export function createTempSessions(
           void leaveTemp(key);
         }
       }
-    } catch {
-      if (isCurrent() && attempt < 60) {
+    } catch (error) {
+      if (isCurrent() && isUnsupportedBackgroundRead(error, "pinkie.session.temp.list")) {
+        sweepComplete = true;
+      } else if (isCurrent() && attempt < 60) {
         later(() => void cleanLeftovers(attempt + 1), 2000);
       }
     }
@@ -253,8 +259,8 @@ export function createTempSessions(
       pageGeneration += 1;
       clearTimers();
     };
-    const onPageShow = (event: PageTransitionEvent) => {
-      if (!event.persisted || pageActive) {
+    const onPageShow = () => {
+      if (pageActive) {
         return;
       }
       pageActive = true;
@@ -266,8 +272,10 @@ export function createTempSessions(
       }
     };
     doc.addEventListener("visibilitychange", onVisibilityChange);
-    win.addEventListener("pagehide", onPageHide);
-    win.addEventListener("pageshow", onPageShow);
+    const readLifecycle = bindDocumentReadLifecycle(win, doc, {
+      suspend: onPageHide,
+      resume: onPageShow,
+    });
     later(() => void cleanLeftovers(), 1500);
     return () => {
       history.pushState = originals.pushState;
@@ -275,8 +283,7 @@ export function createTempSessions(
       ticker.stop();
       win.removeEventListener("popstate", watchSession);
       doc.removeEventListener("visibilitychange", onVisibilityChange);
-      win.removeEventListener("pagehide", onPageHide);
-      win.removeEventListener("pageshow", onPageShow);
+      readLifecycle.dispose();
       onPageHide();
     };
   };

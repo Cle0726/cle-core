@@ -255,4 +255,39 @@ describe("H1 temp sessions", () => {
       30_000,
     );
   });
+  it("stops the leftover timer already at beforeunload, before pagehide", async () => {
+    vi.useFakeTimers();
+    try {
+      const temp = createTempSessions(createSessionToolsKit(host), () => {});
+      dispose = temp.bind();
+      window.dispatchEvent(new Event("beforeunload"));
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(gwRequest).not.toHaveBeenCalled();
+      window.dispatchEvent(new Event("pagehide"));
+      const show = new Event("pageshow");
+      Object.defineProperty(show, "persisted", { value: true });
+      window.dispatchEvent(show);
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(gwRequest).toHaveBeenCalledWith("pinkie.session.temp.list", {}, 20_000);
+    } finally {
+      dispose?.();
+      dispose = null;
+      vi.useRealTimers();
+    }
+  });
+  it("does not repeatedly sweep an explicitly unavailable temporary-session method", async () => {
+    vi.useFakeTimers();
+    try {
+      gwRequest.mockRejectedValue(new Error("unknown method: pinkie.session.temp.list"));
+      const temp = createTempSessions(createSessionToolsKit(host), () => {});
+      dispose = temp.bind();
+      await vi.advanceTimersByTimeAsync(12_000);
+      expect(gwRequest).toHaveBeenCalledTimes(1);
+      expect(gwRequest).toHaveBeenCalledWith("pinkie.session.temp.list", {}, 20_000);
+    } finally {
+      dispose?.();
+      dispose = null;
+      vi.useRealTimers();
+    }
+  });
 });
