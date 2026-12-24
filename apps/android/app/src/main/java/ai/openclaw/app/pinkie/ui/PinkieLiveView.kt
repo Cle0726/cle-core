@@ -192,6 +192,7 @@ internal fun LiveMiniWindow(
     } else {
       Box(Modifier.fillMaxWidth().aspectRatio(shape))
     }
+    if (state.working != null) Mascot(Mood.Pointer, 30.dp, Modifier.align(Alignment.TopEnd).padding(6.dp))
     Text(
       liveLabel(state),
       color = Color.White,
