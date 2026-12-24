@@ -1,0 +1,218 @@
+import Foundation
+
+/// A failure whose message is already written for the user.
+struct PinkieProblem: LocalizedError, Equatable {
+    var text: String
+    var signedOut = false
+    var errorDescription: String? { self.text }
+
+    static let incomplete = PinkieProblem(text: "官方服务返回的内容不完整，请稍后再试。")
+    static let unavailable = PinkieProblem(text: "官方服务暂时不可用，请稍后再试。")
+    static let signInFirst = PinkieProblem(text: "请先登录。", signedOut: true)
+    static let offline = PinkieProblem(text: "没有连上电脑，请确认电脑开着，碧琪正在运行。")
+}
+
+/// What this phone keeps after signing in. Never holds the account password or the account's own token.
+struct PinkieSession: Codable, Equatable, Sendable {
+    var username: String
+    var deviceId: String
+    /// Reaches the link service as this phone only; revoked when the phone is removed.
+    var linkToken: String
+    /// Model key issued to this phone only.
+    var modelKey: String
+}
+
+struct PinkieDevice: Codable, Equatable, Identifiable, Sendable {
+    var id: String
+    var name: String
+    var platform: String
+    /// Only computers report whether they are online.
+    var online: Bool?
+}
+
+struct PinkieEvent: Codable, Equatable, Sendable {
+    var seq: Int64
+    var kind: String
+    var title: String
+    var body: String?
+    var session: String?
+}
+
+/// Account service (sign-in, credits) and link service (devices, reminders), which share one host.
+struct PinkieAccountAPI: Sendable {
+    static let tokenHeader = "X-Pinkie-Link"
+    static let computerHeader = "X-Pinkie-Host"
+    private static let quotaPerPoint = 5000.0
+
+    let base: URL
+    private let session: URLSession
+
+    init(base: URL = PinkieAccountAPI.configuredBase, session: URLSession = .init(configuration: .ephemeral, delegate: NoRedirects(), delegateQueue: nil)) {
+        self.base = base
+        self.session = session
+    }
+
+    static var configuredBase: URL {
+        let text = Bundle.main.object(forInfoDictionaryKey: "PinkieBaseURL") as? String
+        return text.flatMap(URL.init(string:)) ?? URL(string: "https://api.cle0726.cv")!
+    }
+
+    /// Where the phone reaches a computer: the same host, upgraded to a socket.
+    var socketURL: URL {
+        var parts = URLComponents(url: self.base, resolvingAgainstBaseURL: false)!
+        parts.scheme = parts.scheme == "http" ? "ws" : "wss"
+        parts.path = "/"
+        return parts.url!
+    }
+
+    static func headers(_ session: PinkieSession, computer: String? = nil) -> [String: String] {
+        var headers = [self.tokenHeader: session.linkToken]
+        headers[self.computerHeader] = computer
+        return headers
+    }
+
+    /// Exchanges the password for credentials that belong to this phone alone, then drops the account session.
+    func signIn(username: String, password: String, deviceName: String, version: String) async throws -> PinkieSession {
+        let name = username.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, !password.isEmpty else { throw PinkieProblem(text: "请填写账号和密码。") }
+        struct Login: Decodable {
+            struct Account: Decodable {
+                var access_token: String?
+                var require_2fa: Bool?
+                var user: User?
+            }
+
+            struct User: Decodable {
+                var id: Int
+                var username: String?
+            }
+
+            var success: Bool?
+            var data: Account?
+        }
+        let (status, body) = try await self.call("/api/user/login", body: ["username": name, "password": password])
+        if status == 429 { throw PinkieProblem(text: "尝试太频繁，请稍后再试。") }
+        if status >= 500 { throw PinkieProblem.unavailable }
+        let login = try? JSONDecoder().decode(Login.self, from: body)
+        guard login?.success == true else { throw PinkieProblem(text: "账号或密码不对，或者账号已停用。") }
+        if login?.data?.require_2fa == true { throw PinkieProblem(text: "这个账号开了两步验证，暂时不能在手机上登录。") }
+        guard let token = login?.data?.access_token, let user = login?.data?.user else { throw PinkieProblem.incomplete }
+        let account = ["Authorization": "Bearer \(token)", "New-Api-User": String(user.id)]
+        struct Registered: Decodable {
+            var device: PinkieDevice
+            var key: String
+            var link_token: String
+        }
+        let made: Result<Registered, any Error>
+        do {
+            made = try await .success(self.read(Registered.self, "/pinkie/v1/devices", headers: account, body: ["name": deviceName, "platform": "ios", "version": version]))
+        } catch {
+            made = .failure(error)
+        }
+        _ = try? await self.call("/api/user/auth/logout", headers: account, body: [:])
+        let phone = try made.get()
+        return PinkieSession(username: user.username ?? name, deviceId: phone.device.id, linkToken: phone.link_token, modelKey: phone.key)
+    }
+
+    func computers(_ session: PinkieSession) async throws -> [PinkieDevice] {
+        struct Devices: Decodable { var devices: [PinkieDevice] }
+        return try await self.read(Devices.self, "/pinkie/v1/devices", headers: Self.headers(session)).devices.filter { $0.online != nil }
+    }
+
+    func events(_ session: PinkieSession, after: Int64) async throws -> [PinkieEvent] {
+        struct Events: Decodable { var events: [PinkieEvent] }
+        return try await self.read(Events.self, "/pinkie/v1/events", query: [URLQueryItem(name: "after", value: String(after))], headers: Self.headers(session)).events
+    }
+
+    /// Remaining credits, or nil when the service does not say.
+    func points(_ session: PinkieSession) async throws -> Int? {
+        struct Usage: Decodable {
+            struct Quota: Decodable { var total_available: Double? }
+            struct Account: Decodable { var user_quota: Quota? }
+            var data: Account?
+        }
+        let (_, body) = try await self.call("/api/usage/token/", headers: ["Authorization": "Bearer \(session.modelKey)"])
+        let quota = (try? JSONDecoder().decode(Usage.self, from: body))?.data?.user_quota?.total_available
+        return quota.map { max(0, Int($0 / Self.quotaPerPoint)) }
+    }
+
+    /// Removes this phone from the account. A missed call can be cleaned up from the computer.
+    func signOut(_ session: PinkieSession) async {
+        _ = try? await self.call("/pinkie/v1/self", method: "DELETE", headers: Self.headers(session))
+    }
+
+    /// Asks the user's own computer for one-time access. The link service only lets devices of the same
+    /// account through, so being signed in is the whole proof; there is no code to scan or type.
+    func join(_ session: PinkieSession, computer: String) async throws -> String {
+        var request = URLRequest(url: self.socketURL, timeoutInterval: 15)
+        for (name, value) in Self.headers(session, computer: computer) { request.setValue(value, forHTTPHeaderField: name) }
+        let socket = self.session.webSocketTask(with: request)
+        socket.resume()
+        let deadline = Task {
+            try await Task.sleep(for: .seconds(15))
+            socket.cancel()
+        }
+        defer {
+            deadline.cancel()
+            socket.cancel(with: .normalClosure, reason: nil)
+        }
+        struct Answer: Decodable {
+            var type: String
+            var bootstrapToken: String?
+        }
+        do {
+            try await socket.send(.string(#"{"type":"pinkie.join"}"#))
+            while true {
+                // The gateway behind the computer greets first; only the answer to the join counts.
+                guard case let .string(text) = try await socket.receive() else { continue }
+                guard let answer = try? JSONDecoder().decode(Answer.self, from: Data(text.utf8)), answer.type == "pinkie.join" else { continue }
+                if let token = answer.bootstrapToken, !token.isEmpty { return token }
+                throw PinkieProblem.offline
+            }
+        } catch {
+            try Task.checkCancellation()
+            throw PinkieProblem.offline
+        }
+    }
+
+    private func read<T: Decodable>(_: T.Type, _ path: String, query: [URLQueryItem] = [], headers: [String: String], body: [String: String]? = nil) async throws -> T {
+        let (status, data) = try await self.call(path, query: query, headers: headers, body: body)
+        guard (200..<300).contains(status) else {
+            let text = (try? JSONDecoder().decode(ServiceFailure.self, from: data))?.error?.message
+            throw PinkieProblem(text: text ?? PinkieProblem.unavailable.text, signedOut: status == 401)
+        }
+        guard let value = try? JSONDecoder().decode(T.self, from: data) else { throw PinkieProblem.incomplete }
+        return value
+    }
+
+    private func call(_ path: String, method: String? = nil, query: [URLQueryItem] = [], headers: [String: String] = [:], body: [String: String]? = nil) async throws -> (Int, Data) {
+        var parts = URLComponents(url: self.base, resolvingAgainstBaseURL: false)!
+        parts.path = path
+        if !query.isEmpty { parts.queryItems = query }
+        var request = URLRequest(url: parts.url!, timeoutInterval: 20)
+        request.httpMethod = method ?? (body == nil ? "GET" : "POST")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
+        if let body {
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = try JSONEncoder().encode(body)
+        }
+        do {
+            let (data, response) = try await self.session.data(for: request)
+            return ((response as? HTTPURLResponse)?.statusCode ?? 0, data)
+        } catch {
+            try Task.checkCancellation()
+            throw PinkieProblem(text: "连不上官方服务，请检查网络后再试。")
+        }
+    }
+}
+
+private struct ServiceFailure: Decodable {
+    struct Detail: Decodable { var message: String? }
+    var error: Detail?
+}
+
+/// Credentials ride in headers, so a redirect must never carry them to another place.
+private final class NoRedirects: NSObject, URLSessionTaskDelegate {
+    func urlSession(_: URLSession, task _: URLSessionTask, willPerformHTTPRedirection _: HTTPURLResponse, newRequest _: URLRequest) async -> URLRequest? { nil }
+}

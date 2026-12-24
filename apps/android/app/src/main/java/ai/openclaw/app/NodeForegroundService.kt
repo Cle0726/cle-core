@@ -1,5 +1,6 @@
 package ai.openclaw.app
 
+import ai.openclaw.app.pinkie.PinkieReminders
 import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
@@ -30,7 +31,7 @@ class NodeForegroundService : Service() {
   override fun onCreate() {
     super.onCreate()
     ensureChannel()
-    val initial = buildNotification(title = "OpenClaw Node", text = "Starting…")
+    val initial = buildNotification(title = "碧琪", text = "正在连接电脑")
     startForegroundWithTypes(notification = initial)
 
     val runtime = (application as NodeApp).peekRuntime()
@@ -38,6 +39,7 @@ class NodeForegroundService : Service() {
       stopSelf()
       return
     }
+    scope.launch { PinkieReminders(this@NodeForegroundService, (application as NodeApp).pinkie, (application as NodeApp).pinkieCards, runtime).run() }
     // Keep the connection tuple atomic, then split connection and capture work so notification text
     // can update without restarting runtime-owned connection work.
     notificationJob =
@@ -75,12 +77,11 @@ class NodeForegroundService : Service() {
           voiceCaptureMode = state.mode
           val title =
             when {
-              state.connected && state.mode == VoiceCaptureMode.TalkMode -> "OpenClaw Node · Talk"
-              state.connected -> "OpenClaw Node · Connected"
-              else -> "OpenClaw Node"
+              state.connected && state.mode == VoiceCaptureMode.TalkMode -> "碧琪 · 正在通话"
+              else -> "碧琪"
             }
           val text =
-            (state.server?.let { "${state.status} · $it" } ?: state.status) +
+            (if (state.connected) "已连上电脑" else "正在连接电脑") +
               voiceNotificationSuffix(
                 mode = state.mode,
                 manualMicEnabled = state.capture.micEnabled,
@@ -112,8 +113,8 @@ class NodeForegroundService : Service() {
         startForegroundWithTypes(
           notification =
             buildNotification(
-              title = "OpenClaw Node",
-              text = if (voiceCaptureMode == VoiceCaptureMode.TalkMode) "Talk mode active" else "Connected",
+              title = "碧琪",
+              text = if (voiceCaptureMode == VoiceCaptureMode.TalkMode) "正在通话" else "已连上电脑",
             ),
         )
       }
@@ -135,10 +136,9 @@ class NodeForegroundService : Service() {
     val channel =
       NotificationChannel(
         CHANNEL_ID,
-        "Connection",
+        "连接状态",
         NotificationManager.IMPORTANCE_LOW,
       ).apply {
-        description = "OpenClaw node connection status"
         setShowBadge(false)
       }
     mgr.createNotificationChannel(channel)
@@ -169,7 +169,7 @@ class NodeForegroundService : Service() {
       .setOngoing(true)
       .setOnlyAlertOnce(true)
       .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
-      .addAction(0, "Disconnect", stopPending)
+      .addAction(0, "断开", stopPending)
       .build()
   }
 

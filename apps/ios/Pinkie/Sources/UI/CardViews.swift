@@ -1,0 +1,190 @@
+import SwiftUI
+
+/// The card that waits above the composer. A plain question is answered right here.
+struct CardPreview: View {
+    let cards: PinkieCards
+    let card: PinkieCard
+    let onOpen: () -> Void
+    @State private var doing = Doing()
+
+    private var quick: Bool { self.card.what == .ask && self.card.multiSelect != true }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(self.heading).font(.caption.weight(.semibold)).foregroundStyle(Glass.accent)
+                Text(self.card.what == .ask ? self.card.body : self.card.title).font(.headline).lineLimit(self.card.what == .ask ? 4 : 2)
+            }
+            .padding(.horizontal, 4)
+            if self.quick {
+                ForEach(self.card.options ?? [], id: \.label) { option in
+                    Button { self.doing.run { try await self.cards.answer(self.card, picks: [option.label], note: "") } } label: { OptionLabel(option: option, picked: false) }.buttonStyle(.plain)
+                }
+                Problem(text: self.doing.problem)
+                Button("自己写", action: self.onOpen).font(.subheadline.weight(.semibold)).foregroundStyle(Glass.inkSoft).frame(maxWidth: .infinity, minHeight: 36)
+            } else {
+                if self.card.what != .ask {
+                    VStack(alignment: .leading, spacing: 3) {
+                        ForEach(self.card.details?.prefix(2) ?? [], id: \.label) { Text("\($0.label)  \($0.value)").font(.footnote).foregroundStyle(Glass.inkSoft).lineLimit(1) }
+                        Text(self.card.body).font(.subheadline).lineLimit(2)
+                    }
+                    .padding(12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .cell()
+                }
+                Button(action: self.onOpen) { Text(self.card.what == .ask ? "选择" : "查看").frame(maxWidth: .infinity) }.buttonStyle(MainPill())
+            }
+        }
+        .disabled(self.doing.busy)
+        .padding(14)
+        .glass(.rect(cornerRadius: Glass.Radius.card, style: .continuous))
+        .id(self.card.id)
+    }
+
+    private var heading: String {
+        switch self.card.what {
+        case .notice: "碧琪告诉你"
+        case .ask: self.card.title.isEmpty ? "碧琪想问你" : self.card.title
+        case .confirm: "等你确认"
+        }
+    }
+}
+
+private struct OptionLabel: View {
+    let option: PinkieCard.Option
+    let picked: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(self.option.label).font(.body.weight(.medium))
+            if let more = self.option.description, !more.isEmpty { Text(more).font(.footnote).foregroundStyle(Glass.inkSoft) }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 11)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(self.picked ? Glass.mine : Glass.cell, in: .rect(cornerRadius: Glass.Radius.cell, style: .continuous))
+        .contentShape(.rect)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(self.picked ? .isSelected : [])
+    }
+}
+
+struct CardSheet: View {
+    let cards: PinkieCards
+    let card: PinkieCard
+    let onClose: () -> Void
+    @State private var content: String
+    @State private var note = ""
+    @State private var refusing = false
+    @State private var picks: Set<String> = []
+    @State private var doing = Doing()
+
+    init(cards: PinkieCards, card: PinkieCard, onClose: @escaping () -> Void) {
+        self.cards = cards
+        self.card = card
+        self.onClose = onClose
+        self._content = State(initialValue: card.body)
+    }
+
+    var body: some View {
+        PaneSheet(title: self.card.what == .ask ? self.card.body : self.card.title) {
+            ScrollView {
+                VStack(spacing: 10) {
+                    if self.card.what == .ask { self.question } else { self.text }
+                }
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            Problem(text: self.doing.problem).frame(maxWidth: .infinity)
+            HStack(spacing: 10) { self.buttons }.disabled(self.doing.busy)
+        }
+    }
+
+    @ViewBuilder private var question: some View {
+        ForEach(self.card.options ?? [], id: \.label) { option in
+            Button {
+                if self.picks.contains(option.label) {
+                    self.picks.remove(option.label)
+                } else {
+                    if self.card.multiSelect != true { self.picks = [] }
+                    self.picks.insert(option.label)
+                }
+            } label: { OptionLabel(option: option, picked: self.picks.contains(option.label)) }.buttonStyle(.plain)
+        }
+        Field(label: "自己写", text: self.$note, lines: 1...6)
+    }
+
+    @ViewBuilder private var text: some View {
+        if let details = self.card.details, !details.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(details, id: \.label) { row in
+                    HStack(alignment: .firstTextBaseline, spacing: 12) {
+                        Text(row.label).foregroundStyle(Glass.inkSoft).frame(width: 64, alignment: .leading)
+                        Text(row.value).fontWeight(.medium).textSelection(.enabled)
+                    }
+                }
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .cell()
+        }
+        if self.card.editable == true, !self.refusing {
+            Field(label: "内容", text: self.$content, lines: 3...14)
+        } else {
+            Text(self.card.body).textSelection(.enabled).padding(14).frame(maxWidth: .infinity, alignment: .leading).cell()
+        }
+        if self.refusing { Field(label: "要怎么改（可不填）", text: self.$note, lines: 1...6) }
+    }
+
+    @ViewBuilder private var buttons: some View {
+        switch self.card.what {
+        case .notice: self.main("知道了") { try await self.cards.seen(self.card) }
+        case .ask:
+            let order = (self.card.options ?? []).map(\.label).filter(self.picks.contains)
+            self.main("发送") { try await self.cards.answer(self.card, picks: order, note: self.note) }
+                .disabled(order.isEmpty && self.note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        case .confirm where self.refusing:
+            Button { self.refusing = false } label: { Text("返回").frame(maxWidth: .infinity) }.buttonStyle(QuietPill())
+            self.main("不同意") { try await self.cards.refuse(self.card, note: self.note) }
+        case .confirm:
+            Button { self.refusing = true } label: { Text("不要").frame(maxWidth: .infinity) }.buttonStyle(QuietPill())
+            self.main(self.card.action.flatMap { $0.isEmpty ? nil : $0 } ?? "确认") { try await self.cards.agree(self.card, body: self.content) }
+                .disabled(self.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        }
+    }
+
+    private func main(_ label: String, _ work: @escaping @MainActor () async throws -> Void) -> some View {
+        Button {
+            self.doing.run {
+                try await work()
+                self.onClose()
+            }
+        } label: { Text(label).frame(maxWidth: .infinity) }.buttonStyle(MainPill())
+    }
+}
+
+struct CommandCard: View {
+    let cards: PinkieCards
+    let command: PinkieCommand
+    @State private var doing = Doing()
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("想运行这条命令").font(.headline).padding(.horizontal, 4)
+            ScrollView { Text(self.command.text).font(.footnote.monospaced()).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).padding(12) }
+                .frame(maxHeight: 140)
+                .fixedSize(horizontal: false, vertical: true)
+                .cell()
+            Problem(text: self.doing.problem)
+            HStack(spacing: 10) {
+                Button { self.answer(false) } label: { Text("不允许").frame(maxWidth: .infinity) }.buttonStyle(QuietPill())
+                Button { self.answer(true) } label: { Text("允许一次").frame(maxWidth: .infinity) }.buttonStyle(MainPill())
+            }
+            .disabled(self.doing.busy)
+        }
+        .padding(14)
+        .glass(.rect(cornerRadius: Glass.Radius.card, style: .continuous))
+        .id(self.command.id)
+    }
+
+    private func answer(_ allow: Bool) { self.doing.run { try await self.cards.resolve(self.command, allow: allow) } }
+}

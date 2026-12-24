@@ -1,0 +1,153 @@
+package ai.openclaw.app.pinkie
+
+import ai.openclaw.app.gateway.GatewayRequestRejected
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import java.util.Base64
+
+/** One picture of the computer's screen. */
+class PinkieFrame(
+  val id: String,
+  val jpeg: ByteArray,
+  val width: Int,
+  val height: Int,
+)
+
+@Serializable
+data class PinkieLiveState(
+  val rev: Long = 0,
+  /** The computer allows this phone to look and take over. */
+  val available: Boolean = false,
+  /** Set while Pinkie is operating the computer; the floating window follows this. */
+  val working: Working? = null,
+  val control: Control? = null,
+) {
+  @Serializable
+  data class Working(
+    val tool: String = "",
+    val session: String = "",
+    val since: Long = 0,
+  )
+
+  @Serializable
+  data class Control(
+    val mine: Boolean = false,
+    val name: String = "",
+    val since: Long = 0,
+  )
+}
+
+enum class PinkieViewSize(
+  internal val maxEdge: Int,
+  internal val quality: Int,
+) {
+  /** Floating window. */
+  SMALL(640, 50),
+
+  /** Full screen, sharp enough to read and tap. */
+  FULL(1280, 60),
+}
+
+/**
+ * Watches one connected computer and hands input over while the user is in control.
+ * [request] sends an operator RPC and returns its JSON payload.
+ */
+class PinkieLiveScreen(
+  private val request: suspend (method: String, paramsJson: String, timeoutMs: Long) -> String,
+) {
+  private companion object {
+    const val FRAME_WAIT_MS = 8_000L
+    const val STATUS_WAIT_MS = 20_000L
+    const val NETWORK_SLACK_MS = 12_000L
+    const val RETRY_MS = 2_000L
+  }
+
+  private val json = Json { ignoreUnknownKeys = true }
+  private val _state = MutableStateFlow(PinkieLiveState())
+  val state: StateFlow<PinkieLiveState> = _state.asStateFlow()
+  private val _frame = MutableStateFlow<PinkieFrame?>(null)
+  val frame: StateFlow<PinkieFrame?> = _frame.asStateFlow()
+  private val _problem = MutableStateFlow<String?>(null)
+  val problem: StateFlow<String?> = _problem.asStateFlow()
+
+  /** Follows whether Pinkie is using the computer. Runs until cancelled; cheap enough to keep on. */
+  suspend fun followState() =
+    repeating {
+      val reply =
+        call("status", STATUS_WAIT_MS) {
+          put("rev", _state.value.rev)
+          put("waitMs", STATUS_WAIT_MS)
+        }
+      _state.value = json.decodeFromJsonElement(PinkieLiveState.serializer(), reply)
+    }
+
+  /** Streams pictures while the caller keeps collecting, i.e. only while a window is on screen. */
+  suspend fun followScreen(size: PinkieViewSize) =
+    repeating {
+      val reply =
+        call("frame", FRAME_WAIT_MS) {
+          _frame.value?.let { put("after", it.id) }
+          put("maxEdge", size.maxEdge)
+          put("quality", size.quality)
+          put("waitMs", FRAME_WAIT_MS)
+        }
+      val data = reply.text("data")
+      if (data != null) {
+        _frame.value =
+          PinkieFrame(
+            id = reply.text("id").orEmpty(),
+            jpeg = Base64.getDecoder().decode(data),
+            width = reply.text("width")?.toIntOrNull() ?: 0,
+            height = reply.text("height")?.toIntOrNull() ?: 0,
+          )
+      }
+    }
+
+  suspend fun takeOver() = control("take")
+
+  suspend fun handBack() = control("release")
+
+  private suspend fun control(action: String) {
+    _state.value = json.decodeFromJsonElement(PinkieLiveState.serializer(), call("control") { put("action", action) })
+  }
+
+  suspend fun send(input: PinkieInput) {
+    call("input") { input.fields.forEach { (name, value) -> put(name, value) } }
+  }
+
+  private suspend fun repeating(step: suspend () -> Unit) {
+    while (true) {
+      try {
+        step()
+        _problem.value = null
+      } catch (err: CancellationException) {
+        throw err
+      } catch (err: Exception) {
+        _problem.value = (err as? PinkieException)?.message ?: "画面断开了，正在重连。"
+        delay(RETRY_MS)
+      }
+    }
+  }
+
+  private suspend fun call(
+    method: String,
+    waitMs: Long = 0,
+    params: kotlinx.serialization.json.JsonObjectBuilder.() -> Unit,
+  ): JsonObject {
+    val payload =
+      try {
+        request("pinkie.live.$method", buildJsonObject(params).toString(), waitMs + NETWORK_SLACK_MS)
+      } catch (err: GatewayRequestRejected) {
+        throw PinkieException(err.gatewayError.message)
+      }
+    return json.parseToJsonElement(payload) as? JsonObject ?: throw PinkieException("电脑返回的内容不完整。")
+  }
+}
