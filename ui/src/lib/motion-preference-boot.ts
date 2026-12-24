@@ -6,7 +6,8 @@
  * overrides the app choice (Windows turns it on implicitly with "Adjust for
  * best performance"). The app default is full effects; 设置 → 减少动效
  * (`pinkie.motion.reduce.v1` = "1") turns them down. If storage is unavailable
- * or the stored value is invalid, fall back to the OS preference. The existing
+ * or the stored value is invalid, Product keeps its full-effects default; bare
+ * Control UI falls back to the OS preference. The existing
  * `prefers-reduced-motion` rules stay untouched in source and are answered
  * from the app setting instead, through the pure
  * {@link rewriteReducedMotionQuery}:
@@ -82,6 +83,12 @@ export function installMotionPreference(
       }
     } catch {
       // The app preference cannot be read in this context.
+    }
+    // The Product bundle and native host mark their installed surface before
+    // boot. Keep its historical app-only default while retaining the bare
+    // Control UI accessibility fallback when the preference cannot be read.
+    if (root.getAttribute("data-pinkie-native-glass") === "1") {
+      return false;
     }
     return nativeMatchMedia("(prefers-reduced-motion: reduce)").matches;
   };
