@@ -643,11 +643,11 @@ export async function exportWhiteboardPng(
   win: Window,
   items: Map<string, WhiteboardItem>,
   now: () => Date = () => new Date(),
-): Promise<boolean> {
+): Promise<Blob | null> {
   const live = [...items.values()].filter((it) => !it.deleted);
   const b = whiteboardBounds(live);
   if (!b) {
-    return false;
+    return null;
   }
   const view = win as Window & typeof globalThis;
   const pad = 32;
@@ -659,7 +659,7 @@ export async function exportWhiteboardPng(
   canvas.height = h * scale;
   const ctx = canvas.getContext("2d");
   if (!ctx) {
-    return false;
+    return null;
   }
   const p = getWhiteboardPalette(doc);
   const svg = svgEl(doc, "svg", {
@@ -684,7 +684,7 @@ export async function exportWhiteboardPng(
     img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(xml)}`;
   });
   if (!loaded) {
-    return false;
+    return null;
   }
   ctx.scale(scale, scale);
   ctx.drawImage(img, 0, 0, w, h);
@@ -699,5 +699,5 @@ export async function exportWhiteboardPng(
   a.click();
   a.remove();
   view.setTimeout(() => view.URL.revokeObjectURL(href), 0);
-  return true;
+  return blob;
 }

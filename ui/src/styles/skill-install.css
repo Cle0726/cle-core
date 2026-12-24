@@ -1,5 +1,5 @@
 /* K6-15 "从 GitHub 安装" skill card. Mirrors laolao-skill-install.css using
-   cle-core theme variables; no !important / light-dark(). */
+   legacy Product day/night palette and native accessibility/layout fixes. */
 
 .pk-skill-install {
   box-sizing: border-box;
@@ -7,10 +7,10 @@
   gap: 2px;
   margin: 0 0 16px;
   padding: 14px 16px 12px;
-  border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
+  border: 1px solid rgba(196, 119, 157, 0.23);
   border-radius: 16px;
-  background: var(--panel, var(--bg));
-  color: var(--text);
+  background: rgba(255, 251, 253, 0.97);
+  color: #63364c;
   font-size: 13px;
 }
 
@@ -48,10 +48,10 @@
   min-width: 0;
   min-height: 36px;
   padding: 8px 12px;
-  border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
+  border: 1px solid rgba(196, 119, 157, 0.23);
   border-radius: 11px;
-  background: var(--bg);
-  color: var(--text);
+  background: rgba(255, 255, 255, 0.96);
+  color: #63364c;
   font: inherit;
   font-size: 13px;
   line-height: 1.5;
@@ -59,8 +59,8 @@
 
 .pk-skill-install__url:focus {
   outline: none;
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent);
+  border-color: rgba(217, 81, 141, 0.56);
+  box-shadow: 0 0 0 3px rgba(222, 91, 148, 0.16);
 }
 
 .pk-skill-install__actions {
@@ -77,10 +77,10 @@
   box-sizing: border-box;
   min-height: 34px;
   padding: 7px 14px;
-  border: 1px solid var(--accent);
+  border: 1px solid #b5698f;
   border-radius: 10px;
-  background: var(--bg);
-  color: var(--accent);
+  background: #fff;
+  color: #a83c70;
   font: inherit;
   font-size: 13px;
   font-weight: 600;
@@ -88,12 +88,12 @@
 }
 
 .pk-skill-install__preview {
-  background: color-mix(in srgb, var(--accent) 10%, var(--bg));
+  background: linear-gradient(135deg, #ffecf4, #fff8fb);
 }
 
 .pk-skill-install__cancel {
-  border-color: color-mix(in srgb, var(--accent) 35%, transparent);
-  color: var(--muted);
+  border-color: rgba(196, 119, 157, 0.3);
+  color: #886b7c;
 }
 
 .pk-skill-install__preview:disabled,
@@ -106,7 +106,7 @@
 .pk-skill-install__preview:focus-visible,
 .pk-skill-install__confirm:focus-visible,
 .pk-skill-install__cancel:focus-visible {
-  outline: 3px solid color-mix(in srgb, var(--accent) 34%, transparent);
+  outline: 3px solid rgba(222, 91, 148, 0.34);
   outline-offset: 2px;
 }
 
@@ -137,7 +137,7 @@
 }
 
 .pk-skill-install__status[data-state="busy"] {
-  color: var(--muted);
+  color: #886b7c;
 }
 
 .pk-skill-install__files {
@@ -191,19 +191,62 @@
 }
 
 .pk-skill-install__pick {
-  accent-color: var(--accent);
+  accent-color: #d9518d;
 }
 
-:root[data-theme-mode="dark"] .pk-skill-install__file--script {
+/* The legacy Product night marker is supported alongside native theme attributes. */
+:root:is([data-pinkie-night], [data-theme-mode="dark"], [data-theme="dark"]) .pk-skill-install {
+  border-color: rgba(255, 235, 245, 0.16);
+  background: #2a2027;
+  color: #f6e5ee;
+}
+:root:is([data-pinkie-night], [data-theme-mode="dark"], [data-theme="dark"])
+  .pk-skill-install__url {
+  border-color: rgba(255, 235, 245, 0.16);
+  background: #33262e;
+  color: #f6e5ee;
+}
+:root:is([data-pinkie-night], [data-theme-mode="dark"], [data-theme="dark"])
+  .pk-skill-install__preview {
+  border-color: #b5698f;
+  background: linear-gradient(135deg, #3a2730, #2f232a);
+  color: #f0b6d0;
+}
+:root:is([data-pinkie-night], [data-theme-mode="dark"], [data-theme="dark"])
+  .pk-skill-install__confirm {
+  border-color: #b5698f;
+  background: #33262e;
+  color: #f0b6d0;
+}
+:root:is([data-pinkie-night], [data-theme-mode="dark"], [data-theme="dark"])
+  .pk-skill-install__cancel {
+  border-color: rgba(255, 235, 245, 0.16);
+  background: #33262e;
+  color: #d1b3c2;
+}
+:root:is([data-pinkie-night], [data-theme-mode="dark"], [data-theme="dark"])
+  .pk-skill-install__status[data-state="busy"] {
+  color: #d1b3c2;
+}
+
+:root:is([data-pinkie-night], [data-theme-mode="dark"], [data-theme="dark"])
+  .pk-skill-install__file--script {
   background: rgba(120, 62, 20, 0.5);
   color: #ffd2ab;
 }
 
-:root[data-theme-mode="dark"] .pk-skill-install__status[data-state="ok"] {
+:root:is([data-pinkie-night], [data-theme-mode="dark"], [data-theme="dark"])
+  .pk-skill-install__badge {
+  background: rgba(255, 190, 130, 0.18);
+}
+
+:root:is([data-pinkie-night], [data-theme-mode="dark"], [data-theme="dark"])
+  .pk-skill-install__status[data-state="ok"] {
   color: #8fd0ae;
 }
 
-:root[data-theme-mode="dark"] .pk-skill-install__status[data-state="error"] {
+:root:is([data-pinkie-night], [data-theme-mode="dark"], [data-theme="dark"])
+  .pk-skill-install__status[data-state="error"] {
   color: #ffb184;
 }
 
