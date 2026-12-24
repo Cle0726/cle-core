@@ -422,9 +422,13 @@ html[data-pinkie-wb="on"] .chat-workbench {
 }
 .pk-wb-row__twist {
   width: 16px;
-  font-size: 14px;
   color: var(--wb-mute);
   flex: none;
+}
+/* Scope the migrated size declarations, not their surrounding paint or
+ * typography rules: generic button/codicon styles still own those values. */
+.pk-wb .pk-wb-row__twist {
+  font-size: 14px;
 }
 .pk-wb-row__name {
   min-width: 0;
@@ -505,8 +509,10 @@ html[data-pinkie-wb="on"] .chat-workbench {
   margin: 0;
 }
 .pk-wb-empty__icon {
-  font-size: 30px;
   color: color-mix(in srgb, var(--wb-accent) 75%, var(--wb-mute));
+}
+.pk-wb .pk-wb-empty__icon {
+  font-size: 30px;
 }
 .pk-wb-btn {
   display: inline-flex;
@@ -685,9 +691,11 @@ html[data-pinkie-wb="on"] .chat-workbench {
   background: var(--wb-hover);
 }
 .pk-wb-hits__twist {
-  font-size: 14px;
   color: var(--wb-mute);
   transition: transform 0.15s;
+}
+.pk-wb .pk-wb-hits__twist {
+  font-size: 14px;
 }
 .pk-wb-hits.is-collapsed .pk-wb-hits__twist {
   transform: rotate(-90deg);
@@ -1062,8 +1070,10 @@ html[data-pinkie-wb="on"] .chat-workbench {
   color: var(--wb-text);
 }
 .pk-wb-crumb__sep {
-  font-size: 12px;
   opacity: 0.7;
+}
+.pk-wb .pk-wb-crumb__sep {
+  font-size: 12px;
 }
 .pk-wb-notice {
   display: flex;
@@ -1154,7 +1164,7 @@ html[data-pinkie-wb="on"] .chat-workbench {
 .pk-wb-preview__card p {
   margin: 0;
 }
-.pk-wb-preview__icon {
+.pk-wb .pk-wb-preview__icon {
   font-size: 30px;
 }
 .pk-wb-spinner {
@@ -1332,11 +1342,13 @@ html[data-pinkie-wb="on"] .chat-workbench {
   padding: 0 10px;
   border: 0;
   background: none;
-  font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.06em;
   color: var(--wb-mute);
   cursor: pointer;
+}
+.pk-wb .pk-wb-panel__tab {
+  font-size: 11px;
 }
 .pk-wb-panel__tab:hover {
   color: var(--wb-text);
@@ -1557,6 +1569,8 @@ html[data-pinkie-wb="on"] .chat-workbench {
   color: inherit;
   cursor: pointer;
   white-space: nowrap;
+}
+.pk-wb .pk-wb-status__item {
   font-size: 11.5px;
 }
 button.pk-wb-status__item:hover {
@@ -1958,9 +1972,11 @@ html[data-pinkie-wb="on"] .chat-thread .pk-wb-filelink:hover {
   border-radius: 11px;
   background: none;
   color: var(--wb-mute);
-  font-size: 11.5px;
   cursor: pointer;
   transition: all 0.12s;
+}
+.pk-wb .pk-wb-ext__filter {
+  font-size: 11.5px;
 }
 .pk-wb-ext__filter:hover {
   color: var(--wb-text);
@@ -2043,9 +2059,11 @@ html[data-pinkie-wb="on"] .chat-thread .pk-wb-filelink:hover {
   color: var(--text-strong, var(--wb-text));
 }
 .pk-wb-ext__ok {
-  font-size: 13px;
   color: var(--wb-git-u);
   flex: none;
+}
+.pk-wb .pk-wb-ext__ok {
+  font-size: 13px;
 }
 .pk-wb-ext__desc {
   font-size: 12px;
@@ -2079,13 +2097,15 @@ html[data-pinkie-wb="on"] .chat-thread .pk-wb-filelink:hover {
   border-radius: 6px;
   background: var(--wb-accent);
   color: var(--accent-foreground, #2a0f1d);
-  font-size: 12px;
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
   transition:
     filter 0.12s,
     background 0.12s;
+}
+.pk-wb .pk-wb-ext__btn {
+  font-size: 12px;
 }
 .pk-wb-ext__btn:hover {
   filter: brightness(1.08);
@@ -2391,9 +2411,11 @@ html[data-pinkie-wb="on"] .chat-thread .pk-wb-filelink:hover {
   border-radius: 11px;
   background: none;
   color: var(--wb-mute);
-  font-size: 11.5px;
   cursor: pointer;
   white-space: nowrap;
+}
+.pk-wb .pk-wb-chipbtn {
+  font-size: 11.5px;
 }
 .pk-wb-chipbtn:hover {
   color: var(--wb-text);

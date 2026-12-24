@@ -1,6 +1,3 @@
-// K6 boot replacement for legacy `laolao-splash-fx.js`: publishes
-// `window.PinkieSplashFx` backed by the native `./splash-fx.ts` module, and
-// stays completely inert when something already owns that global.
 import {
   ANCHOR,
   FACE,
@@ -15,6 +12,10 @@ import {
   type SplashFxHandle,
   type SplashFxMountOptions,
 } from "./splash-fx.ts";
+// K6 boot replacement for legacy `laolao-splash-fx.js`: publishes
+// `window.PinkieSplashFx` backed by the native `./splash-fx.ts` module, and
+// keeps a legacy global intact. Both owners share the scoped progress handoff.
+import { installSplashProgressOwnership } from "./splash-progress-ownership.ts";
 
 const ASSET_HOOK = "__pinkieAsset";
 const TEST_KEY = "_test";
@@ -129,6 +130,7 @@ export function createPinkieSplashFx(
 export function installSplashFx(
   root: SplashFxBootRoot = globalThis as unknown as SplashFxBootRoot,
 ): PinkieSplashFxApi | null {
+  installSplashProgressOwnership(root.document);
   // Legacy `laolao-splash-fx.js` or a previous install already owns the global.
   if (root.PinkieSplashFx !== undefined) {
     return null;

@@ -73,6 +73,7 @@ export function createPinkieMotion(
   root: MotionRoot = globalThis as unknown as MotionRoot,
 ): PinkieMotionApi {
   const progressValues = new WeakMap<object, number>();
+  const fxOwned = new WeakSet<HTMLElement>();
   const images = new Map<string, Promise<boolean>>();
 
   const text: PinkieMotionApi["text"] = (node, value) => {
@@ -103,7 +104,9 @@ export function createPinkieMotion(
   ) => {
     const previous = progressValues.get(fill) ?? -1;
     const next = updateProgress(fill, label, bar, value);
-    if (visual && next !== previous) {
+    if (fill.matches(".laolao-splash--fx .laolao-splash__progress-fill")) {
+      fxOwned.add(fill);
+    } else if (visual && (fxOwned.delete(fill) || next !== previous)) {
       fill.style.transform = `scaleX(${next / 100})`;
     }
     return next;

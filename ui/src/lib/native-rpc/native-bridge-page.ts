@@ -424,8 +424,14 @@ export function installNativeBridgePage(deps: PageBridgeDeps): () => void {
   let hydrateQueued = false;
   let hydrateInFlight = false;
   let hydrateAfterFlight = false;
+  // Embedded feature surfaces can use the gateway bridge on demand without
+  // mounting the chat notification/settings consumers of desktop preferences.
+  // Full Control UI (including browser-only sessions) and desktop hosts still
+  // hydrate eagerly, so a saved disabled notification is honored before a run.
+  const needsPrefsHydration = () =>
+    deps.hasNative() || Boolean(win.document.querySelector("openclaw-app"));
   function queuePrefsHydration(): void {
-    if (!owner()) {
+    if (!owner() || !needsPrefsHydration()) {
       return;
     }
     if (hydrateInFlight) {
@@ -440,7 +446,7 @@ export function installNativeBridgePage(deps: PageBridgeDeps): () => void {
     // their existing prefs-change listener before a synchronous fixture resolves.
     queueMicrotask(() => {
       hydrateQueued = false;
-      if (!owner()) {
+      if (!owner() || !needsPrefsHydration()) {
         return;
       }
       hydrateInFlight = true;
