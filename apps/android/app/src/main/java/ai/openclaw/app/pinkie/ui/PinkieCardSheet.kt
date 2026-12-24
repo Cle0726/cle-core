@@ -45,8 +45,8 @@ internal fun CardPreview(
   val colors = LocalGlass.current
   val kind =
     when {
-      card.isNotice -> "碧琪告诉你"
-      card.isQuestion -> "碧琪想问你"
+      card.isNotice -> "Pinkie 告诉你"
+      card.isQuestion -> "Pinkie 想问你"
       else -> "等你确认"
     }
   Column(modifier = Modifier.fillMaxWidth().glass(behind, Radii.card).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -145,7 +145,7 @@ private fun QuestionSheet(
         else -> listOf(label)
       }
   }
-  GlassSheet(behind = behind, onClose = onClose, title = card.title.ifBlank { "碧琪想问你" }) {
+  GlassSheet(behind = behind, onClose = onClose, title = card.title.ifBlank { "Pinkie 想问你" }) {
     Column(modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
       SelectionContainer { Text(card.body, modifier = Modifier.padding(horizontal = 4.dp)) }
       GlassGroup {

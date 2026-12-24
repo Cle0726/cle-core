@@ -214,7 +214,7 @@ internal fun sessionTitle(
   val named = listOf(entry?.displayName, entry?.label).firstOrNull { !it.isNullOrBlank() }
   return when {
     named != null -> named
-    key == mainKey || key == "main" || key.endsWith(":main") -> "碧琪"
+    key == mainKey || key == "main" || key.endsWith(":main") -> "Pinkie"
     else -> "新对话"
   }
 }
@@ -246,7 +246,7 @@ private fun SessionsSheet(
   GlassSheet(behind = behind, onClose = onClose, title = "对话") {
     val rows = visibleSessions(known.ifEmpty { sessions }, mainKey)
     LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-      if (rows.none { it.key == mainKey }) item { SheetRow("碧琪", current == mainKey) { open(viewModel, mainKey, onClose) } }
+      if (rows.none { it.key == mainKey }) item { SheetRow("Pinkie", current == mainKey) { open(viewModel, mainKey, onClose) } }
       items(rows, key = { it.key }) { row -> SheetRow(rowTitle(row, mainKey, sessions), row.key == current) { open(viewModel, row.key, onClose) } }
     }
     MainPill(text = "新对话", enabled = running == 0, modifier = Modifier.fillMaxWidth().padding(top = 14.dp)) {

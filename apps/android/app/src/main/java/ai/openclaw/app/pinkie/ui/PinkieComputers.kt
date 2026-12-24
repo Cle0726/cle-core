@@ -61,7 +61,7 @@ internal fun ComputersScreen(
       app.pinkie.connect(computer)
       if (!app.connects()) {
         app.pinkie.connect(computer, again = true)
-        if (!app.connects()) throw PinkieException("没有连上，请确认电脑开着，碧琪正在运行。")
+        if (!app.connects()) throw PinkieException("没有连上，请确认电脑开着，Pinkie 正在运行。")
       }
       onConnected()
     }
@@ -96,7 +96,7 @@ internal fun ComputersScreen(
           ComputerRow(computer = computer, label = if (current) "已连接" else "连接", enabled = !action.busy) { if (current) onConnected() else connect(computer) }
         }
         if (computers?.isEmpty() == true) {
-          Text("在电脑的碧琪里登录同一个账号", color = LocalGlass.current.inkSoft, modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
+          Text("在电脑的 Pinkie 里登录同一个账号", color = LocalGlass.current.inkSoft, modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
         }
         if (computers == null || action.busy) {
           Text("正在连接电脑…", color = LocalGlass.current.inkSoft, modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp))

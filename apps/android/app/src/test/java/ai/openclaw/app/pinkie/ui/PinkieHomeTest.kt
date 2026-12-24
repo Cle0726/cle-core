@@ -28,7 +28,7 @@ class PinkieHomeTest {
   fun titles() {
     val sessions = listOf(session("agent:main:a", name = "找比赛"))
     assertEquals("找比赛", sessionTitle("agent:main:a", "agent:main:main", sessions))
-    assertEquals("碧琪", sessionTitle("agent:main:main", "agent:main:main", sessions))
+    assertEquals("Pinkie", sessionTitle("agent:main:main", "agent:main:main", sessions))
     assertEquals("新对话", sessionTitle("agent:main:dashboard:q", "agent:main:main", sessions))
   }
 

@@ -381,7 +381,7 @@ private fun Composer(
         modifier = Modifier.weight(1f).align(Alignment.CenterVertically).padding(vertical = 10.dp),
         decorationBox = { field ->
           Box {
-            if (input.isEmpty()) Text("让碧琪做点什么", style = MaterialTheme.typography.bodyLarge, color = LocalGlass.current.inkSoft)
+            if (input.isEmpty()) Text("让 Pinkie 做点什么", style = MaterialTheme.typography.bodyLarge, color = LocalGlass.current.inkSoft)
             field()
           }
         },
