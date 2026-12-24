@@ -125,7 +125,8 @@ final class PinkieModel {
                 try await self.open(session, computer.id)
             } catch {
                 try Task.checkCancellation()
-                self.vault.saveHostPin(computer.id, idPk: nil)
+                // Never drop the remembered identity key here: a failed connection must not make the phone
+                // trust a new key. A reinstalled computer gets a new id.
                 try await self.fetchAccess(session, computer.id)
                 try await self.open(session, computer.id)
             }
