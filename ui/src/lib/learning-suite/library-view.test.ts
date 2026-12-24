@@ -210,6 +210,67 @@ describe("learning library", () => {
     api.stop();
   });
 
+  it("rebuilds the reader and drops previous-book matches and in-flight search replies", async () => {
+    const docs = ["a", "b"].map((id) => ({ id, title: id, type: "article", locations: 3 }));
+    let resolveLate!: (value: unknown) => void;
+    const late = new Promise((resolve) => {
+      resolveLate = resolve;
+    });
+    const request = vi.fn(async (method: string, raw?: unknown) => {
+      const params = (raw ?? {}) as Record<string, unknown>;
+      const book = docs.find(({ id }) => id === params.id);
+      if (method.endsWith(".book")) {
+        return {
+          book,
+          locations: [1, 2, 3].map((location) => ({ location, label: String(location) })),
+        };
+      }
+      if (method.endsWith(".range")) {
+        return { pages: [{ html: `<p>${params.id} page ${params.start}</p>` }] };
+      }
+      if (method.endsWith(".progress")) {
+        return { book };
+      }
+      if (method.endsWith(".search")) {
+        return params.query === "late" ? late : { results: [{ id: params.id, location: 2 }] };
+      }
+      return { books: docs };
+    });
+    const { api } = setup({ request: () => request });
+    api.start();
+    try {
+      await api.open("a");
+      const old = document.querySelector<HTMLFormElement>(".pinkie-reader__find")!;
+      const input = old.querySelector("input")!;
+      input.value = "first";
+      input.dispatchEvent(new Event("input"));
+      old.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+      await settle();
+      expect(buttons("下一处")[0].disabled).toBe(false);
+      await api.open("b");
+      expect(old.isConnected).toBe(false);
+      expect(buttons("下一处")[0].disabled).toBe(true);
+      expect(document.querySelector<HTMLInputElement>(".pinkie-reader__find input")?.value).toBe(
+        "",
+      );
+      expect(api.state.location).toBe(1);
+      await api.open("a");
+      const pendingForm = document.querySelector<HTMLFormElement>(".pinkie-reader__find")!;
+      pendingForm.querySelector("input")!.value = "late";
+      pendingForm.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+      await settle();
+      await api.open("b");
+      await api.open("a");
+      resolveLate({ results: [{ id: "a", location: 3 }] });
+      await settle();
+      expect(pendingForm.isConnected).toBe(false);
+      expect(api.state.location).toBe(1);
+      expect(buttons("下一处")[0].disabled).toBe(true);
+    } finally {
+      api.stop();
+    }
+  });
+
   it("renders a PDF page with the vendored pdf.js: canvas plus text layer", async () => {
     const loaded: string[] = [];
     const docs: any[] = [];
@@ -239,7 +300,7 @@ describe("learning library", () => {
         }
       },
     };
-    const { api } = setup({
+    const { api, calls } = setup({
       asset: (path) => `/base${path}`,
       importModule: async (url) => {
         loaded.push(url);
@@ -259,6 +320,20 @@ describe("learning library", () => {
     expect(document.querySelector(".pinkie-reader__pdf canvas")).not.toBeNull();
     expect(document.querySelector(".pinkie-reader__pdf .textLayer span")).not.toBeNull();
     expect(document.querySelector(".pinkie-reader__position")?.textContent).toBe("第 1 / 4 页");
+    const body = document.querySelector<HTMLElement>(".pinkie-reader__body")!;
+    const previous = body.querySelector(".pinkie-reader__content")!;
+    Object.defineProperties(body, {
+      clientHeight: { value: 200 },
+      scrollHeight: { get: () => (previous.isConnected ? 1200 : 2200) },
+    });
+    body.scrollTop = 420;
+    window.dispatchEvent(new Event("resize"));
+    expect(previous.isConnected).toBe(true);
+    body.scrollTop = 630;
+    await settle();
+    expect(previous.isConnected).toBe(false);
+    expect(body.scrollTop).toBe(1260);
+    expect(calls.at(-1)?.params).toMatchObject({ id: "pdf1", location: 1, scroll: 0.63 });
     api.stop();
   });
 

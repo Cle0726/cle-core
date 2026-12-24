@@ -135,6 +135,53 @@ describe("installImageViewer", () => {
     expect(tab.defaultPrevented).toBe(false);
   });
 
+  it("consumes Escape inside the viewer without leaking it to background shortcuts", () => {
+    boot = installImageViewer(target());
+    const opener = document.createElement("button");
+    document.body.append(opener);
+    opener.focus();
+    boot?.bridge.open("https://x/view.png");
+    let bubbles = 0;
+    const listener = () => {
+      bubbles += 1;
+    };
+    document.body.addEventListener("keydown", listener);
+    try {
+      const escape = new KeyboardEvent("keydown", {
+        key: "Escape",
+        bubbles: true,
+        cancelable: true,
+      });
+      document.querySelector("#laolao-image-viewer button")?.dispatchEvent(escape);
+      expect(escape.defaultPrevented).toBe(true);
+      expect(bubbles).toBe(0);
+      expect(document.getElementById("laolao-image-viewer")).toBeNull();
+      expect(document.activeElement).toBe(opener);
+    } finally {
+      document.body.removeEventListener("keydown", listener);
+    }
+  });
+
+  it.each([{ isComposing: true }, { keyCode: 229 }])(
+    "leaves the viewer open when Escape belongs to the IME (%o)",
+    (composition) => {
+      boot = installImageViewer(target());
+      boot?.bridge.open("https://x/view.png");
+      const close = document.querySelector("#laolao-image-viewer button");
+      expect(document.activeElement).toBe(close);
+      const escape = new KeyboardEvent("keydown", {
+        key: "Escape",
+        bubbles: true,
+        cancelable: true,
+        ...composition,
+      });
+      close?.dispatchEvent(escape);
+      expect(escape.defaultPrevented).toBe(false);
+      expect(document.getElementById("laolao-image-viewer")).not.toBeNull();
+      expect(document.activeElement).toBe(close);
+    },
+  );
+
   it("closes on Escape without stealing an ordinary external text focus", () => {
     boot = installImageViewer(target());
     const trigger = document.createElement("button");

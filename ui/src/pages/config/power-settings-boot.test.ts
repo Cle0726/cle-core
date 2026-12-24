@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { PAGE_ICON_PATHS } from "../../lib/icons-page-tools.ts";
 import {
   installPowerSettings,
   type PinkiePowerApi,
@@ -270,6 +271,15 @@ describe("installPowerSettings: native mount and API surface", () => {
     expect(document.getElementById("pinkie-power-title")).not.toBeNull();
     expect(node?.querySelectorAll("[data-level]")).toHaveLength(POWER_LEVELS.length);
     expect(node?.querySelectorAll(".pinkie-power__card")).toHaveLength(POWER_GROUPS.length);
+    for (const group of POWER_GROUPS) {
+      const icon = node?.querySelector(`.pinkie-power__card--${group.id} .pinkie-power__card-icon`);
+      expect(icon?.textContent).toBe("");
+      expect(icon?.getAttribute("aria-hidden")).toBe("true");
+      expect(icon?.querySelector("svg.pinkie-page-mark")?.getAttribute("aria-hidden")).toBe("true");
+      expect(icon?.querySelector("svg.pinkie-page-mark path")?.getAttribute("d")).toBe(
+        PAGE_ICON_PATHS[group.id as keyof typeof PAGE_ICON_PATHS],
+      );
+    }
 
     api?.open();
     expect(document.querySelectorAll("#pinkie-power")).toHaveLength(1);

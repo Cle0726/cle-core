@@ -1,7 +1,8 @@
 /* @vitest-environment jsdom */
 
-// K6-18 feedback boot: native replacement for laolao-feedback.js (帮碧琪变好).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+// K6-18 feedback boot: native replacement for laolao-feedback.js (帮碧琪变好).
+import { PAGE_ICON_PATHS } from "../../lib/icons-page-tools.ts";
 import {
   installFeedback,
   startFeedback,
@@ -119,6 +120,13 @@ describe("feedback boot — settings card", () => {
     await flush();
     expect(card().nextElementSibling).toBe(scroll.querySelector(`.${S}footer`));
     expect(card().querySelector(`.${S}card-title`)!.textContent).toBe("帮碧琪变好");
+    const icon = card().querySelector(`.${S}icon`)!;
+    expect(icon.textContent).toBe("");
+    expect(icon.getAttribute("aria-hidden")).toBe("true");
+    expect(icon.querySelector("svg.pinkie-page-mark")?.getAttribute("aria-hidden")).toBe("true");
+    expect(icon.querySelector("svg.pinkie-page-mark path")?.getAttribute("d")).toBe(
+      PAGE_ICON_PATHS.feedback,
+    );
     expect(card().querySelector(`.${S}row-title`)!.textContent).toBe("帮碧琪变好（上传脱敏摘要）");
     expect(sw().getAttribute("aria-checked")).toBe("true");
     expect(card().querySelector(".pinkie-feedback-card__meta")!.textContent).toBe(

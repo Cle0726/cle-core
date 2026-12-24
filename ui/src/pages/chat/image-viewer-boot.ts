@@ -161,7 +161,18 @@ export function installImageViewer(
         closeButton.focus({ preventScroll: true });
         return;
       }
-      controller.handleEscape(event.key);
+      if (event.key === "Escape") {
+        // Some IMEs report 229 without setting isComposing.
+        // oxlint-disable-next-line unicorn/prefer-keyboard-event-key
+        if (event.isComposing || event.keyCode === 229) {
+          return;
+        }
+        if (event.target instanceof Node && viewer.contains(event.target)) {
+          event.preventDefault();
+          event.stopPropagation();
+        }
+        controller.handleEscape(event.key);
+      }
     };
     doc.addEventListener("keydown", onKeyDown, true);
     removeKeyListener = () => doc.removeEventListener("keydown", onKeyDown, true);
