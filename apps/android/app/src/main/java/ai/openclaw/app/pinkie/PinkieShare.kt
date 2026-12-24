@@ -1,5 +1,6 @@
 package ai.openclaw.app.pinkie
 
+import android.content.ContentResolver
 import android.content.Intent
 import android.net.Uri
 import androidx.core.content.IntentCompat
@@ -53,7 +54,12 @@ fun parseShareIntent(intent: Intent?): PinkieSharedDraft? {
         } else {
           IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
         }
-      (stream.ifEmpty { clipDataUris(intent) }).distinct().take(MAX_SHARED_IMAGES)
+      // A file:// address would be opened with Pinkie's own rights, so only accept addresses the sender may share.
+      stream
+        .ifEmpty { clipDataUris(intent) }
+        .filter { it.scheme == ContentResolver.SCHEME_CONTENT }
+        .distinct()
+        .take(MAX_SHARED_IMAGES)
     }
   if (text.isEmpty() && images.isEmpty()) return null
   return PinkieSharedDraft(text = text, images = images)
@@ -79,6 +85,8 @@ class PinkieShareInbox {
   }
 
   fun accept(intent: Intent?): Boolean {
+    // Reopening from Recents delivers the old share again.
+    if (intent != null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return false
     val draft = parseShareIntent(intent) ?: return false
     offer(draft)
     return true
