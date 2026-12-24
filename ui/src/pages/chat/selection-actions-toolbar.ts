@@ -40,6 +40,8 @@ const LEGACY_LIBRARY = "__pinkieLibrary";
 const THREAD = "[data-pinkie-reading], .chat-thread";
 const DESK_BOX = "#pinkie-study-desk :is(.pkp-fb, .pk-sheet, .pk-drill-q)";
 
+type LibraryReader = { selectionSource?: (source: unknown) => unknown };
+
 type LegacyAction = Omit<ActionRegistration, "id"> & { id?: string };
 
 export interface SelectionToolbarTarget {
@@ -138,9 +140,14 @@ export function installSelectionToolbar(
     if (!visible.length) {
       return null;
     }
-    const library = target[LEGACY_LIBRARY] as
-      | { selectionSource?: (source: unknown) => unknown }
-      | undefined;
+    const nativeLibrary = (target.Pinkie as { learning?: { library?: LibraryReader } } | undefined)
+      ?.learning?.library;
+    // A native null means this selection has no reading source. Do not re-query
+    // the legacy owner and accidentally attach a different book's context.
+    const library =
+      typeof nativeLibrary?.selectionSource === "function"
+        ? nativeLibrary
+        : (target[LEGACY_LIBRARY] as LibraryReader | undefined);
     return {
       text,
       range: range.cloneRange(),

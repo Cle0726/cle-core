@@ -194,3 +194,15 @@ export function shouldShowToolLiveBadge(
   }
   return index === total - 1;
 }
+
+/** Only an expanded group with tool rows may show the native footer.
+ * Legacy owns the measured footer until its script is retired; a closed
+ * disclosure never mounts tool bodies merely to display their count.
+ */
+export function shouldRenderToolStreamFooter(
+  expanded: boolean,
+  count: number,
+  legacyOwner: boolean,
+): boolean {
+  return expanded && count > 0 && !legacyOwner;
+}

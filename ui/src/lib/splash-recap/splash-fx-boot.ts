@@ -64,7 +64,9 @@ export function createPinkieSplashFx(
     if (!root.document) {
       return null;
     }
-    return createBrowserSplashFxEnv(root as unknown as Window, root.document);
+    const env = createBrowserSplashFxEnv(root as unknown as Window, root.document);
+    const resolveAsset = readAssetResolver();
+    return resolveAsset ? { ...env, resolveAsset } : env;
   };
 
   const readAssetResolver = (): ((path: string) => string) | undefined => {
