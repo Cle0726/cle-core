@@ -27,10 +27,11 @@ type StopHandle = () => void;
 
 type QuietScheduler = {
   interval: (key: string, fn: () => void, ms: number) => unknown;
+  unregister: (key: string) => unknown;
 };
 
 type DomWatch = {
-  poll: (fn: () => void, ms: number) => unknown;
+  poll: (fn: () => void, ms: number, options?: { pauseWhenHidden: boolean }) => unknown;
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -38,7 +39,11 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function asQuietScheduler(value: unknown): QuietScheduler | null {
-  return isRecord(value) && typeof value.interval === "function" ? (value as QuietScheduler) : null;
+  return isRecord(value) &&
+    typeof value.interval === "function" &&
+    typeof value.unregister === "function"
+    ? (value as QuietScheduler)
+    : null;
 }
 
 function asDomWatch(value: unknown): DomWatch | null {
@@ -136,15 +141,18 @@ export function installWhiteboard(
   let stopPoll: StopHandle | null = null;
   const quiet = asQuietScheduler(win["__pinkieQuiet"]);
   const domWatch = quiet ? null : asDomWatch(ns.domWatch);
+  const scheduledTick = () => {
+    if (!doc.hidden) {
+      tick();
+    }
+  };
   if (quiet) {
-    stopPoll = toStopHandle(quiet.interval(QUIET_INTERVAL_KEY, tick, entryPollMs));
-  } else if (domWatch) {
-    stopPoll = toStopHandle(domWatch.poll(tick, entryPollMs));
-  } else {
-    const timer = win.setInterval(tick, entryPollMs);
+    quiet.interval(QUIET_INTERVAL_KEY, scheduledTick, entryPollMs);
     stopPoll = () => {
-      win.clearInterval(timer);
+      quiet.unregister(QUIET_INTERVAL_KEY);
     };
+  } else if (domWatch) {
+    stopPoll = toStopHandle(domWatch.poll(scheduledTick, entryPollMs, { pauseWhenHidden: true }));
   }
 
   let onReady: (() => void) | null = null;
