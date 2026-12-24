@@ -1,0 +1,190 @@
+import OpenClawChatUI
+import PhotosUI
+import SwiftUI
+
+/// The conversation fills the page; bar and composer float over it.
+struct ChatPane: View {
+    @Bindable var chat: OpenClawChatViewModel
+    let cards: PinkieCards
+    let onOpen: (PinkieCard) -> Void
+
+    private var rows: [OpenClawChatMessage] { self.chat.messages.filter { ["user", "assistant"].contains($0.role.lowercased()) && (!words($0).isEmpty || !pictures($0).isEmpty) } }
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(spacing: 10) {
+                ForEach(self.rows) { MessageRow(message: $0) }
+                if let text = self.chat.streamingAssistantText, !text.isEmpty { Said(text: text, done: false) }
+                if self.chat.pendingRunCount > 0, self.chat.streamingAssistantText?.isEmpty != false {
+                    HStack(spacing: 8) {
+                        ProgressView().controlSize(.small)
+                        Text(toolLabel(self.chat.pendingToolCalls.last?.name)).foregroundStyle(Glass.inkSoft)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+        }
+        .defaultScrollAnchor(.bottom)
+        .scrollDismissesKeyboard(.interactively)
+        .overlay {
+            if self.rows.isEmpty, self.chat.pendingRunCount == 0 {
+                if self.chat.isLoading { ProgressView() } else { Text("有什么要做的？").font(.title2.weight(.semibold)) }
+            }
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            VStack(spacing: 10) {
+                if let command = self.cards.commands.first {
+                    CommandCard(cards: self.cards, command: command)
+                } else if let card = self.cards.waiting.first {
+                    CardPreview(cards: self.cards, card: card) { self.onOpen(card) }
+                }
+                let more = self.cards.commands.count + self.cards.waiting.count - 1
+                if more > 0 { Text("还有 \(more) 件等你").font(.caption).foregroundStyle(Glass.inkSoft) }
+                if self.chat.errorText != nil { Problem(text: "这条没有完成，请重试。") }
+                Composer(chat: self.chat)
+            }
+            .padding(.horizontal, 14)
+            .padding(.bottom, 8)
+        }
+    }
+}
+
+private func words(_ message: OpenClawChatMessage) -> String {
+    let text = message.content.filter { ($0.type ?? "text") == "text" }.compactMap(\.text).joined(separator: "\n")
+    return PinkieChatText.clean(text)
+}
+
+private func pictures(_ message: OpenClawChatMessage) -> [Data] {
+    message.content.filter { $0.type == "image" }.compactMap { ($0.content?.value as? String).flatMap { Data(base64Encoded: $0) } }
+}
+
+/// Messages the computer itself wrote into the chat, e.g. "a watched window changed".
+func automaticNote(_ text: String) -> String? {
+    guard let found = text.firstMatch(of: /^(?:\[[^\]]{6,40}\]\s*)?【(盯着|确认卡|卡片回复|接着做)】([^\n]*)/) else { return nil }
+    if found.1 == "接着做" { return "重启后接着做" }
+    return String(found.2.prefix { $0 != "。" }.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "用户", with: "你").prefix(40))
+}
+
+func toolLabel(_ name: String?) -> String {
+    switch name {
+    case nil: "正在想"
+    case "computer", "computer_flow": "正在操作电脑"
+    case "app_browser", "browser", "web_fetch": "正在看网页"
+    case "pinkie_search", "web_search": "正在搜索"
+    case "exec", "process", "bash": "正在运行命令"
+    case "read", "memory_search", "code_search": "正在查看文件"
+    case "write", "edit", "apply_patch", "code_edit": "正在改文件"
+    case "image_generate", "imagegen": "正在画图"
+    case "phone_card": "正在写确认卡"
+    default: "正在干活"
+    }
+}
+
+private struct MessageRow: View {
+    let message: OpenClawChatMessage
+
+    var body: some View {
+        let text = words(self.message)
+        let mine = self.message.role.lowercased() == "user"
+        if mine, let note = automaticNote(text) {
+            Text(note).font(.caption).foregroundStyle(Glass.inkSoft).frame(maxWidth: .infinity)
+        } else {
+            VStack(alignment: mine ? .trailing : .leading, spacing: 6) {
+                ForEach(Array(pictures(self.message).enumerated()), id: \.offset) { _, data in
+                    if let image = UIImage(data: data) { Image(uiImage: image).resizable().scaledToFit().frame(maxHeight: 260).clipShape(.rect(cornerRadius: Glass.Radius.cell)) }
+                }
+                if !text.isEmpty {
+                    if mine {
+                        Text(text)
+                            .textSelection(.enabled)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 11)
+                            .background(Glass.mine, in: .rect(cornerRadius: 22, style: .continuous))
+                    } else {
+                        Said(text: text, done: true)
+                    }
+                }
+            }
+            .padding(mine ? .leading : .trailing, 44)
+            .frame(maxWidth: .infinity, alignment: mine ? .trailing : .leading)
+        }
+    }
+}
+
+private struct Said: View {
+    let text: String
+    let done: Bool
+
+    var body: some View {
+        PinkieMarkdown(text: self.text, color: Glass.ink, isComplete: self.done)
+            .textSelection(.enabled)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            .background(Glass.cell, in: .rect(cornerRadius: 22, style: .continuous))
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+private struct Composer: View {
+    @Bindable var chat: OpenClawChatViewModel
+    @State private var picked: [PhotosPickerItem] = []
+
+    var body: some View {
+        let empty = self.chat.input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && self.chat.attachments.isEmpty
+        let stopping = self.chat.pendingRunCount > 0 && empty
+        VStack(spacing: 6) {
+            if !self.chat.attachments.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack {
+                        ForEach(self.chat.attachments) { file in
+                            Button { self.chat.removeAttachment(file.id) } label: { Label(String(file.fileName.suffix(10)), systemImage: "xmark").font(.footnote).padding(.horizontal, 12).padding(.vertical, 8).background(Glass.cell, in: .capsule) }.buttonStyle(.plain)
+                        }
+                    }
+                }
+                .padding(.horizontal, 8)
+            }
+            HStack(alignment: .bottom, spacing: 4) {
+                PhotosPicker(selection: self.$picked, maxSelectionCount: 8, matching: .images) { Image(systemName: "plus").font(.system(size: 19, weight: .medium)).frame(width: 46, height: 46) }
+                    .foregroundStyle(Glass.ink)
+                    .accessibilityLabel("加图片")
+                TextField("让碧琪做点什么", text: self.$chat.input, axis: .vertical).lineLimit(1...6).padding(.vertical, 12)
+                Button { stopping ? self.chat.abort() : self.chat.send() } label: {
+                    Image(systemName: stopping ? "stop.fill" : "arrow.up")
+                        .font(.system(size: 18, weight: .bold))
+                        .foregroundStyle(Glass.paper)
+                        .frame(width: 46, height: 46)
+                        .background(Glass.ink.opacity(empty && !stopping ? 0.25 : 1), in: .circle)
+                }
+                .buttonStyle(.plain)
+                .disabled(empty && !stopping)
+                .accessibilityLabel(stopping ? "停止" : "发送")
+            }
+        }
+        .padding(5)
+        .glass(.rect(cornerRadius: 28, style: .continuous))
+        .onChange(of: self.picked) { _, items in
+            guard !items.isEmpty else { return }
+            self.picked = []
+            Task {
+                for (index, item) in items.enumerated() {
+                    // The computer reads JPEG everywhere; phone photos are often HEIC and far larger than needed.
+                    guard let data = try? await item.loadTransferable(type: Data.self), let jpeg = await Self.shrink(data) else { continue }
+                    self.chat.addImageAttachment(data: jpeg, fileName: "photo-\(index + 1).jpg", mimeType: "image/jpeg")
+                }
+            }
+        }
+    }
+
+    private static func shrink(_ data: Data) async -> Data? {
+        await Task.detached { () -> Data? in
+            guard let image = UIImage(data: data) else { return nil }
+            let scale = min(1, 1600 / max(image.size.width, image.size.height))
+            let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 1
+            return UIGraphicsImageRenderer(size: size, format: format).jpegData(withCompressionQuality: 0.8) { _ in image.draw(in: CGRect(origin: .zero, size: size)) }
+        }.value
+    }
+}

@@ -1,0 +1,43 @@
+name: iOS
+
+on:
+  pull_request:
+    paths: ["apps/ios/Pinkie/**", "apps/ios/Sources/Chat/IOSGatewayChatTransport.swift", "apps/shared/OpenClawKit/**", ".github/workflows/ios.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  app:
+    runs-on: macos-15-intel
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: apps/ios/Pinkie
+    steps:
+      - uses: actions/checkout@v7
+      - name: Newest Xcode and the project file
+        run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode*.app | sort -V | tail -1)"
+          xcodebuild -version
+          command -v xcodegen || brew install --quiet xcodegen
+          xcodegen generate
+      - name: Build and unit tests on a simulator
+        run: |
+          set -o pipefail
+          phone=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print([p['udid'] for k in sorted(d, key=lambda k: [int(n) for n in k.split('iOS-')[-1].split('-')] if 'iOS' in k else [0]) for p in d[k] if 'iOS' in k and p['name'].startswith('iPhone')][-1])")
+          xcodebuild test -project Pinkie.xcodeproj -scheme Pinkie -destination "id=$phone" -only-testing:PinkieTests \
+            -derivedDataPath build -skipPackagePluginValidation > build.log 2>&1 \
+            || { grep -E "error:|✘|failed" build.log | sort -u | head -80; exit 1; }
+          grep -E "Test run|✔ Suite" build.log | tail -8
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ios-build-log
+          path: apps/ios/Pinkie/build.log
+          if-no-files-found: ignore
