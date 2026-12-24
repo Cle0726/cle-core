@@ -109,10 +109,12 @@ internal data class GlassColors(
   val ok: Color,
   val shadow: Color,
   val scrim: Color,
-  val bubble: Color = cell,
-)
+) {
+  /** Pinkie's own words sit on the same surface as cards. */
+  val bubble: Color get() = cell
+}
 
-private val pinkDay =
+private val balloonDay =
   GlassColors(
     sky = listOf(Color(0xFFC9E0F2), Color(0xFFEAF0F6), Color(0xFFFBEEE2)),
     base = Color(0xFFEAF0F6),
@@ -134,7 +136,7 @@ private val pinkDay =
     scrim = Color(0xFF101426).copy(alpha = 0.28f),
   )
 
-private val pinkNight =
+private val balloonNight =
   GlassColors(
     sky = listOf(Color(0xFF16203A), Color(0xFF10111C), Color(0xFF1C1418)),
     base = Color(0xFF10111C),
@@ -156,24 +158,104 @@ private val pinkNight =
     scrim = Color.Black.copy(alpha = 0.45f),
   )
 
-// The desktop's project mode: only the user's own colour turns teal; grounds and ink stay.
+private val creamDay =
+  balloonDay.copy(
+    sky = listOf(Color(0xFFFBE9C6), Color(0xFFFAF3E7), Color(0xFFE4EEF5)),
+    base = Color(0xFFFAF3E7),
+    glass = Color(0xFFFEFBF6).copy(alpha = 0.72f),
+    glassFallback = Color(0xFFFEFBF6).copy(alpha = 0.96f),
+    cell = Color(0xFFFEFBF6),
+    fill = Color(0xFFF2E9DB),
+    mine = Color(0xFFF8C6D9),
+    onMine = Color(0xFF3A1428),
+    primary = Color(0xFF2B1F2C),
+    picked = Color(0xFFF8C6D9).copy(alpha = 0.55f),
+  )
+
+private val creamNight =
+  balloonNight.copy(
+    sky = listOf(Color(0xFF2A2114), Color(0xFF15110F), Color(0xFF111722)),
+    base = Color(0xFF15110F),
+    glass = Color(0xFF2C2622).copy(alpha = 0.72f),
+    glassFallback = Color(0xFF2C2622).copy(alpha = 0.96f),
+    cell = Color(0xFF221D1A),
+    fill = Color(0xFF302924),
+    mine = Color(0xFF7A3354),
+    onMine = Color(0xFFFFF1F6),
+    picked = Color(0xFFFF8FBA).copy(alpha = 0.18f),
+  )
+
+private val pinkDay =
+  balloonDay.copy(
+    sky = listOf(Color(0xFFF8D3E0), Color(0xFFF8EBF2), Color(0xFFDDD5F3)),
+    base = Color(0xFFF8EBF2),
+    glass = Color(0xFFFDFAFC).copy(alpha = 0.72f),
+    glassFallback = Color(0xFFFDFAFC).copy(alpha = 0.96f),
+    cell = Color(0xFFFDFAFC),
+    fill = Color(0xFFF1E3EB),
+    mine = Color(0xFFF6BCD2),
+    onMine = Color(0xFF3A1428),
+    primary = Color(0xFF2A1A26),
+    picked = Color(0xFFF6BCD2).copy(alpha = 0.55f),
+  )
+
+private val pinkNight =
+  balloonNight.copy(
+    sky = listOf(Color(0xFF321A2A), Color(0xFF17111A), Color(0xFF1D1A33)),
+    base = Color(0xFF17111A),
+    glass = Color(0xFF2E2330).copy(alpha = 0.72f),
+    glassFallback = Color(0xFF2E2330).copy(alpha = 0.96f),
+    cell = Color(0xFF241B26),
+    fill = Color(0xFF332634),
+    mine = Color(0xFF7A3354),
+    onMine = Color(0xFFFFF1F6),
+    picked = Color(0xFFFF8FBA).copy(alpha = 0.18f),
+  )
+
 private val tealDay =
-  pinkDay.copy(
-    mine = Color(0xFF123C3C),
-    onMine = Color(0xFFFBF3F6),
+  balloonDay.copy(
+    sky = listOf(Color(0xFFC4E4E0), Color(0xFFE9F3F1), Color(0xFFF8F0DF)),
+    base = Color(0xFFE9F3F1),
+    glass = Color(0xFFFAFDFC).copy(alpha = 0.72f),
+    glassFallback = Color(0xFFFAFDFC).copy(alpha = 0.96f),
+    cell = Color(0xFFFAFDFC),
+    fill = Color(0xFFDDEBE8),
+    mine = Color(0xFF1C5C5A),
+    onMine = Color(0xFFF1FFFD),
     primary = Color(0xFF123C3C),
-    picked = Color(0xFF123C3C).copy(alpha = 0.10f),
+    picked = Color(0xFF1C5C5A).copy(alpha = 0.16f),
   )
 
 private val tealNight =
-  pinkNight.copy(
-    mine = Color(0xFF154544),
-    onPrimary = Color(0xFF0A2221),
+  balloonNight.copy(
+    sky = listOf(Color(0xFF0F2A2C), Color(0xFF0E1416), Color(0xFF1A1712)),
+    base = Color(0xFF0E1416),
+    glass = Color(0xFF202C2E).copy(alpha = 0.72f),
+    glassFallback = Color(0xFF202C2E).copy(alpha = 0.96f),
+    cell = Color(0xFF182123),
+    fill = Color(0xFF243032),
+    mine = Color(0xFF1B5453),
+    onMine = Color(0xFFF1FFFD),
+    picked = Color(0xFF5FD4C8).copy(alpha = 0.18f),
   )
 
-internal val dayGlass: GlassColors get() = if (PinkieSkin.teal) tealDay else pinkDay
+internal val dayGlass: GlassColors
+  get() =
+    when (PinkieSkin.now) {
+      Skin.BALLOON -> balloonDay
+      Skin.CREAM -> creamDay
+      Skin.PINK -> pinkDay
+      Skin.TEAL -> tealDay
+    }
 
-internal val nightGlass: GlassColors get() = if (PinkieSkin.teal) tealNight else pinkNight
+internal val nightGlass: GlassColors
+  get() =
+    when (PinkieSkin.now) {
+      Skin.BALLOON -> balloonNight
+      Skin.CREAM -> creamNight
+      Skin.PINK -> pinkNight
+      Skin.TEAL -> tealNight
+    }
 
 internal val LocalGlass = staticCompositionLocalOf { dayGlass }
 

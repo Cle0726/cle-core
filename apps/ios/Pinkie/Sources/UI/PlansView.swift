@@ -6,9 +6,9 @@ private enum Paper {
     static let soft = Glass.inkSoft
     static let rule = Glass.edge
     static let rule2 = Glass.inkSoft.opacity(0.45)
-    static let rose = Glass.primary
-    static let roseInk = Glass.accent
-    static let wash = Glass.accent.opacity(0.06)
+    static var rose: Color { Glass.primary }
+    static var roseInk: Color { Glass.accent }
+    static var wash: Color { Glass.accent.opacity(0.06) }
     static let onRose = Glass.onPrimary
 
     /// The same italic serif the website uses; Latin only.

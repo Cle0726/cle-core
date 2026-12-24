@@ -1,20 +1,20 @@
 import SwiftUI
 
-/// Shared look of Pinkie on phone and computer. Pinkie's balloons: a blue sky fading to cream, with pink kept for her name, progress and the user's own words.
+/// Shared look of Pinkie on phone and computer. The colour sets themselves are in Skin.swift.
 enum Glass {
     static let ink = both(0x1F1B2B, 0xF3F2F7)
     static let inkSoft = both(0x565466, 0xABAABB)
-    /// The ground, top to bottom: balloon blue fading to cream.
-    static let sky = [both(0xC9E0F2, 0x16203A), both(0xEAF0F6, 0x10111C), both(0xFBEEE2, 0x1C1418)]
-    static let accent = both(0xCC2265, 0xFF8FBA)
-    static let cell = both(0xFAFBFD, 0x1C1E2C)
-    static let fill = both(0xE4ECF3, 0x292C3D)
-    static let mine = both(0xF8C6D9, 0x7A3354)
-    static let onMine = both(0x3A1428, 0xFFF1F6)
-    static let primary = both(0x25213A, 0xF3F2F7)
+    /// The ground, top to bottom.
+    static var sky: [Color] { Wardrobe.shared.palette.sky.map { both($0) } }
+    static var accent: Color { both(Wardrobe.shared.palette.accent) }
+    static var cell: Color { both(Wardrobe.shared.palette.cell) }
+    static var fill: Color { both(Wardrobe.shared.palette.fill) }
+    static var mine: Color { both(Wardrobe.shared.palette.mine) }
+    static var onMine: Color { both(Wardrobe.shared.palette.onMine) }
+    static var primary: Color { both(Wardrobe.shared.palette.primary) }
     static let onPrimary = both(0xFFFFFF, 0x1B1830)
-    static let picked = both(0xF8C6D9, 0xFF8FBA, 0.55, 0.18)
-    static let pane = both(0xFAFBFD, 0x242638, 0.72, 0.72)
+    static var picked: Color { accent.opacity(0.16) }
+    static var pane: Color { both(Wardrobe.shared.palette.pane, 0.72) }
     static let edge = both(0x25213A, 0xE6ECFF, 0.08, 0.10)
     static let good = both(0x1F6B47, 0x6FCB98)
     static let danger = both(0xA3211A, 0xFF8A80)
@@ -26,6 +26,8 @@ enum Glass {
         static let card: CGFloat = 26
         static let cell: CGFloat = 18
     }
+
+    static func both(_ pair: Palette.Pair, _ alpha: CGFloat = 1) -> Color { both(pair.0, pair.1, alpha, alpha) }
 
     static func both(_ day: UInt32, _ night: UInt32, _ dayAlpha: CGFloat = 1, _ nightAlpha: CGFloat = 1) -> Color {
         Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? Self.make(night, nightAlpha) : Self.make(day, dayAlpha) })
@@ -156,12 +158,6 @@ struct Problem: View {
     var body: some View {
         if let text { Text(text).font(.subheadline).foregroundStyle(Glass.danger).multilineTextAlignment(.center) }
     }
-}
-
-struct Avatar: View {
-    var size: CGFloat
-
-    var body: some View { Image("Avatar").resizable().scaledToFill().frame(width: self.size, height: self.size).clipShape(.circle).accessibilityHidden(true) }
 }
 
 /// One action at a time, with its failure in words the user can act on.

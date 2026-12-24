@@ -347,6 +347,27 @@ struct E2ECryptoTests {
     }
 }
 
+struct SkinTests {
+    /// Text on every surface of every set stays readable, by day and by night.
+    @Test func everySetIsReadable() {
+        func light(_ hex: UInt32) -> Double {
+            let parts = [16, 8, 0].map { shift -> Double in
+                let value = Double(hex >> UInt32(shift) & 0xFF) / 255
+                return value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4)
+            }
+            return 0.2126 * parts[0] + 0.7152 * parts[1] + 0.0722 * parts[2]
+        }
+        func contrast(_ a: UInt32, _ b: UInt32) -> Double { (max(light(a), light(b)) + 0.05) / (min(light(a), light(b)) + 0.05) }
+        for skin in Skin.allCases {
+            let set = skin.palette
+            for (text, ground) in [(set.onMine, set.mine), (set.accent, set.cell), ((0xFFFFFF, 0x1B1830), set.primary), ((0x565466, 0xABAABB), set.fill), ((0x565466, 0xABAABB), set.sky[0])] {
+                #expect(contrast(text.0, ground.0) >= 4.5, "\(skin) day")
+                #expect(contrast(text.1, ground.1) >= 4.5, "\(skin) night")
+            }
+        }
+    }
+}
+
 struct LiveReplyTests {
     private func message(_ role: String, _ text: String) -> OpenClawChatMessage {
         OpenClawChatMessage(role: role, content: [OpenClawChatMessageContent(type: "text", text: text, thinking: nil, thinkingSignature: nil, mimeType: nil, fileName: nil, content: nil, id: nil, name: nil, arguments: nil)], timestamp: 1)

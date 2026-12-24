@@ -212,6 +212,13 @@ final class PinkieFlowTests: XCTestCase {
         let upgrade = self.app.buttons["升级"]
         let member = upgrade.waitForExistence(timeout: 15)
         self.shot("6-menu")
+        // Every colour set can be worn from the menu, and the choice shows at once.
+        for (file, name) in [("cream", "奶油"), ("pink", "粉色"), ("teal", "青绿"), ("balloon", "气球")] {
+            let dot = self.app.buttons[name]
+            dot.tap()
+            XCTAssertTrue(dot.isSelected, name)
+            self.shot("6-skin-\(file)")
+        }
         if member { self.plans(upgrade) }
         self.app.buttons["退出登录"].tap()
         XCTAssertTrue(name.waitForExistence(timeout: 30))
