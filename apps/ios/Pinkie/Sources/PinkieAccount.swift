@@ -141,16 +141,16 @@ struct PinkieAccountAPI: Sendable {
         _ = try? await self.call("/pinkie/v1/self", method: "DELETE", headers: Self.headers(session))
     }
 
-    /// Asks the user's own computer for one-time access. The link service only lets devices of the same
-    /// account through, so being signed in is the whole proof; there is no code to scan or type.
-    func join(_ session: PinkieSession, computer: String) async throws -> String {
+    /// Asks the user's own computer for one-time access over an end-to-end encrypted tunnel.
+    func join(_ session: PinkieSession, computer: String, pinnedIdPk: String? = nil, onPin: @escaping @Sendable (String) -> Void = { _ in }) async throws -> String {
         var request = URLRequest(url: self.socketURL, timeoutInterval: 15)
         for (name, value) in Self.headers(session, computer: computer) { request.setValue(value, forHTTPHeaderField: name) }
-        let socket = self.session.webSocketTask(with: request)
+        let raw = self.session.webSocketTask(with: request)
+        let socket = PinkieE2EWebSocketTask(raw: raw, pinnedIdPk: pinnedIdPk, onPin: onPin)
         socket.resume()
         let deadline = Task {
             try await Task.sleep(for: .seconds(15))
-            socket.cancel()
+            socket.cancel(with: .goingAway, reason: nil)
         }
         defer {
             deadline.cancel()
