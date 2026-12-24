@@ -49,6 +49,15 @@ fun PinkieApp(viewModel: MainViewModel) {
         }
         // The connection runtime starts with the first signed-in screen and on every later launch.
         LaunchedEffect(Unit) { viewModel.setOnboardingCompleted(true) }
+        val connection by viewModel.gatewayConnectionDisplay.collectAsState()
+        val table by app.timetable.state.collectAsState()
+        LaunchedEffect(connection.isConnected) {
+          if (!connection.isConnected) app.pinkieCards.resetTimetableSync()
+        }
+        LaunchedEffect(connection.isConnected, table) {
+          if (!connection.isConnected) return@LaunchedEffect
+          runCatching { app.pinkieCards.syncTimetable(table) }
+        }
         val timetable by app.timetable.shown.collectAsState()
         if (timetable) {
           TimetableScreen(app = app, onClose = { app.timetable.shown.value = false })
