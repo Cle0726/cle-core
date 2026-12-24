@@ -126,7 +126,11 @@ final class SchoolWatch {
             try await Task.sleep(for: .seconds(seconds))
             end.yield(.nothing)
         }
-        let visit = await ends.first { _ in true } ?? .nothing
+        var visit = Visit.nothing
+        for await first in ends {
+            visit = first
+            break
+        }
         clock.cancel()
         site.close()
         return (visit, importing.notices)
