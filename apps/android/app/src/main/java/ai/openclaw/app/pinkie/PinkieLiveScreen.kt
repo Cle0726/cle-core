@@ -97,27 +97,26 @@ class PinkieLiveScreen(
   suspend fun followScreen(
     size: PinkieViewSize,
     gapMs: Long = 0,
-  ) =
-    repeating {
-      val reply =
-        call("frame", FRAME_WAIT_MS) {
-          _frame.value?.let { put("after", it.id) }
-          put("maxEdge", size.maxEdge)
-          put("quality", size.quality)
-          put("waitMs", FRAME_WAIT_MS)
-        }
-      val data = reply.text("data")
-      if (data != null) {
-        _frame.value =
-          PinkieFrame(
-            id = reply.text("id").orEmpty(),
-            jpeg = Base64.getDecoder().decode(data),
-            width = reply.text("width")?.toIntOrNull() ?: 0,
-            height = reply.text("height")?.toIntOrNull() ?: 0,
-          )
-        delay(gapMs)
+  ) = repeating {
+    val reply =
+      call("frame", FRAME_WAIT_MS) {
+        _frame.value?.let { put("after", it.id) }
+        put("maxEdge", size.maxEdge)
+        put("quality", size.quality)
+        put("waitMs", FRAME_WAIT_MS)
       }
+    val data = reply.text("data")
+    if (data != null) {
+      _frame.value =
+        PinkieFrame(
+          id = reply.text("id").orEmpty(),
+          jpeg = Base64.getDecoder().decode(data),
+          width = reply.text("width")?.toIntOrNull() ?: 0,
+          height = reply.text("height")?.toIntOrNull() ?: 0,
+        )
+      delay(gapMs)
     }
+  }
 
   suspend fun takeOver() = control("take")
 
