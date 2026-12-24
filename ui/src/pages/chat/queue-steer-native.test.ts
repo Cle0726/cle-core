@@ -98,35 +98,28 @@ describe("queue-steer native wiring", () => {
     expect(running.abort).not.toHaveBeenCalled();
   });
 
-  it("default immediate append steers the exact new queued item into the same running task", async () => {
+  it("立即追加 while running: interrupts the run, then sends that message next, once", async () => {
     vi.useFakeTimers();
     const run = makeRunningPane({ queue: [{ id: "old", text: "older", sendAttempts: 0 }] });
-    const steer = vi.fn(async (id: string) => {
-      run.calls.push(`steer:${id}:${run.state.chatRunId}`);
-      return { status: "accepted", runId: "run-1" };
-    });
+    const steer = vi.fn();
     run.state.steerQueuedChatMessage = steer;
     const native = createNativeQueueSteer(run.pane, { scope: {} });
 
     const done = native.interceptSend(run.composerSend("a", "follow up"));
+    await vi.advanceTimersByTimeAsync(0);
+    // Interrupting: the message is first in line and not drawn as a "结束后发送" row.
+    expect(run.abort).toHaveBeenCalledWith({ preserveDraft: true });
+    expect(run.state.chatQueue.map((item) => item.id)).toEqual(["a", "old"]);
+    expect(native.view()?.hiddenQueueIds).toEqual(["a"]);
+    expect(run.retry).not.toHaveBeenCalled();
+
     await vi.advanceTimersByTimeAsync(200);
     await done;
-
-    expect(run.calls).toEqual(["queue:a", "steer:a:run-1"]);
-    expect(steer).toHaveBeenCalledExactlyOnceWith("a");
-    expect(run.abort).not.toHaveBeenCalled();
-    expect(run.retry).not.toHaveBeenCalled();
-    expect(run.state.chatRunId).toBe("run-1");
-    expect(run.state.chatQueue).toEqual([
-      { id: "old", text: "older", sendAttempts: 0 },
-      expect.objectContaining({
-        id: "a",
-        text: "follow up",
-        kind: "steered",
-        pendingRunId: "run-1",
-        sendState: "unconfirmed",
-      }),
-    ]);
+    expect(run.calls).toEqual(["queue:a", "abort", "terminal", "send:a"]);
+    expect(run.retry).toHaveBeenCalledExactlyOnceWith("a");
+    // Never appended into the running turn, where it would wait for the next step.
+    expect(steer).not.toHaveBeenCalled();
+    expect(run.state.chatQueue.map((item) => item.id)).toEqual(["old"]);
     expect(native.view()?.hiddenQueueIds).toEqual([]);
   });
 
@@ -151,160 +144,122 @@ describe("queue-steer native wiring", () => {
     expect(run.state.chatQueue.map((item) => item.id)).toEqual(["a"]);
   });
 
-  it("立即追加 while running: preserves the reserved send ID and attachments of its queue row", async () => {
+  it("立即追加 while running: sends the original row with its reserved send ID and attachments", async () => {
+    vi.useFakeTimers();
     const run = makeRunningPane({ queue: [{ id: "old", text: "older", sendAttempts: 0 }] });
-    const attachments = [{ id: "attachment-a", name: "example.txt" }];
     const item = {
       id: "a",
       text: "follow up",
       sessionKey: "agent:main:main",
       sendAttempts: 0,
       sendRunId: "reserved-a",
-      attachments,
+      attachments: [{ id: "attachment-a", name: "example.txt" }],
     };
-    const steer = vi.fn(async () => ({ status: "ok", runId: "run-1" }));
-    run.state.steerQueuedChatMessage = steer;
+    let sent: unknown;
+    run.retry.mockImplementation(async (id: string) => {
+      sent = run.state.chatQueue.find((entry) => entry.id === id);
+    });
     const native = createNativeQueueSteer(run.pane, { scope: {} });
 
-    await native.interceptSend(async () => {
+    const done = native.interceptSend(async () => {
       run.state.chatQueue = [...run.state.chatQueue, item];
     });
-    expect(steer).toHaveBeenCalledExactlyOnceWith("a");
-    expect(run.abort).not.toHaveBeenCalled();
-    expect(run.retry).not.toHaveBeenCalled();
-    expect(run.state.chatQueue.map((entry) => entry.id)).toEqual(["old", "a"]);
-    expect(run.state.chatQueue[1]).toMatchObject({
-      ...item,
-      kind: "steered",
-      pendingRunId: "run-1",
-      sendState: "unconfirmed",
-    });
-    expect(native.view()?.hiddenQueueIds).toEqual([]);
+    await vi.advanceTimersByTimeAsync(200);
+    await done;
+    expect(run.retry).toHaveBeenCalledExactlyOnceWith("a");
+    expect(sent).toBe(item);
   });
 
-  it("does not resend when native terminal handling already removed the row before a void receipt", async () => {
+  it("does not send twice when the terminal-event queue flush already took the message", async () => {
     vi.useFakeTimers();
-    const run = makeRunningPane();
-    const steer = vi.fn(async () => {
-      // An ambiguous native receipt may race terminal handling. Keep exactly
-      // one recoverable card; the old run cannot be aborted/resubmitted.
-      run.state.chatQueue = [];
-      run.state.chatRunId = null;
+    const run = makeRunningPane({ settleAfterMs: null });
+    run.abort.mockImplementation(async () => {
+      setTimeout(() => {
+        // flushChatQueue on the aborted terminal event sends the queue front.
+        run.state.chatQueue = run.state.chatQueue.map((item) =>
+          item.id === "a" ? { ...item, sendState: "sending" } : item,
+        );
+        run.state.chatRunId = null;
+        run.state.chatSending = true;
+      }, 50);
     });
-    run.state.steerQueuedChatMessage = steer;
     const native = createNativeQueueSteer(run.pane, { scope: {} });
     const done = native.interceptSend(run.composerSend("a"));
     await vi.advanceTimersByTimeAsync(200);
     await done;
-    expect(steer).toHaveBeenCalledExactlyOnceWith("a");
-    expect(run.abort).not.toHaveBeenCalled();
+    expect(run.abort).toHaveBeenCalledTimes(1);
     expect(run.retry).not.toHaveBeenCalled();
-    expect(run.state.chatQueue).toEqual([
-      expect.objectContaining({ id: "a", text: "a", kind: "queued", sendState: "unconfirmed" }),
-    ]);
   });
 
-  it("rapid double send steers exactly once, even while its receipt is pending", async () => {
+  it("rapid double send plus a queue-row click interrupts and sends only once", async () => {
+    vi.useFakeTimers();
     const run = makeRunningPane();
-    let release: () => void = () => {};
-    const steer = vi.fn(
-      () =>
-        new Promise<{ status: string; runId: string }>((resolve) => {
-          release = () => resolve({ status: "accepted", runId: "run-1" });
-        }),
-    );
-    run.state.steerQueuedChatMessage = steer;
     const native = createNativeQueueSteer(run.pane, { scope: {} });
-    // Native submission guards clear the draft; a second press submits
-    // nothing new. Also emulate a queue-row click before its receipt.
+    // The first send clears the draft, so the second press submits nothing new.
     const first = native.interceptSend(run.composerSend("a"));
     const second = native.interceptSend(run.composerSend(null));
-    await Promise.resolve();
+    await vi.advanceTimersByTimeAsync(0);
     expect(native.steer("a")).toBe(true);
-    await second;
-    expect(steer).toHaveBeenCalledExactlyOnceWith("a");
-    expect(run.abort).not.toHaveBeenCalled();
-    release();
-    await first;
-    expect(run.retry).not.toHaveBeenCalled();
-    expect(run.state.chatRunId).toBe("run-1");
+    await vi.advanceTimersByTimeAsync(200);
+    await Promise.all([first, second]);
+    expect(run.abort).toHaveBeenCalledTimes(1);
+    expect(run.retry).toHaveBeenCalledExactlyOnceWith("a");
   });
 
-  it("claims distinct new rows once each when two asynchronous composer callbacks overlap", async () => {
+  it("sends distinct new rows once each when two asynchronous composer callbacks overlap", async () => {
+    vi.useFakeTimers();
     const run = makeRunningPane();
-    let finishFirst: () => void = () => {};
-    let finishSecond: () => void = () => {};
-    const steer = vi.fn(async (_id: string) => ({
-      status: "accepted",
-      runId: "run-1",
-    }));
-    run.state.steerQueuedChatMessage = steer;
+    const submit = () => {
+      let finish: () => void = () => {};
+      const done = native.interceptSend(
+        () =>
+          new Promise<void>((resolve) => {
+            finish = resolve;
+          }),
+      );
+      return { done, finish: () => finish() };
+    };
     const native = createNativeQueueSteer(run.pane, { scope: {} });
-    const first = native.interceptSend(
-      () =>
-        new Promise<void>((resolve) => {
-          finishFirst = resolve;
-        }),
-    );
-    const second = native.interceptSend(
-      () =>
-        new Promise<void>((resolve) => {
-          finishSecond = resolve;
-        }),
-    );
+    const first = submit();
+    const second = submit();
     run.state.chatQueue = [
       { id: "a", text: "first", sendAttempts: 0 },
       { id: "b", text: "second", sendAttempts: 0 },
     ];
-    finishFirst();
-    finishSecond();
-    await Promise.all([first, second]);
-    expect(steer.mock.calls).toEqual([["a"], ["b"]]);
-    expect(run.abort).not.toHaveBeenCalled();
-    expect(run.retry).not.toHaveBeenCalled();
-    expect(run.state.chatRunId).toBe("run-1");
-    expect(run.state.chatQueue).toEqual([
-      expect.objectContaining({ id: "a", pendingRunId: "run-1", kind: "steered" }),
-      expect.objectContaining({ id: "b", pendingRunId: "run-1", kind: "steered" }),
-    ]);
+    first.finish();
+    second.finish();
+    await vi.advanceTimersByTimeAsync(500);
+    await Promise.all([first.done, second.done]);
+    expect(run.retry.mock.calls).toEqual([["a"], ["b"]]);
+    expect(run.state.chatQueue).toEqual([]);
   });
 
-  it("does not reclaim a failed auto-steer row from an overlapping empty submission", async () => {
+  it("does not reclaim a failed row from an overlapping empty submission", async () => {
+    vi.useFakeTimers();
     const run = makeRunningPane();
-    let finishFirst: () => void = () => {};
-    let finishSecond: () => void = () => {};
-    const steer = vi.fn(async (id: string) => {
+    run.retry.mockImplementation(async (id: string) => {
       run.state.chatQueue = run.state.chatQueue.map((item) =>
         item.id === id ? { ...item, sendState: "failed" } : item,
       );
+      run.state.chatRunId = "run-1";
     });
-    run.state.steerQueuedChatMessage = steer;
     const native = createNativeQueueSteer(run.pane, { scope: {} });
-    const first = native.interceptSend(
-      () =>
-        new Promise<void>((resolve) => {
-          finishFirst = resolve;
-        }),
-    );
+    let finishEmpty: () => void = () => {};
+    const first = native.interceptSend(run.composerSend("a"));
+    // Its queue snapshot predates row "a"; it must not take "a" for its own.
     const empty = native.interceptSend(
       () =>
         new Promise<void>((resolve) => {
-          finishSecond = resolve;
+          finishEmpty = resolve;
         }),
     );
-    run.state.chatQueue = [{ id: "a", text: "first", sendAttempts: 0 }];
-    finishFirst();
+    await vi.advanceTimersByTimeAsync(200);
     await first;
-    // This older-model failed row has no native send ID to signal in-flight.
-    // A concurrent empty submit must not interpret it as its own new item.
-    finishSecond();
+    finishEmpty();
+    await vi.advanceTimersByTimeAsync(200);
     await empty;
-    expect(steer).toHaveBeenCalledExactlyOnceWith("a");
-    expect(run.abort).not.toHaveBeenCalled();
-    expect(run.retry).not.toHaveBeenCalled();
-    expect(run.state.chatQueue).toEqual([
-      expect.objectContaining({ id: "a", text: "first", sendState: "failed" }),
-    ]);
+    expect(run.abort).toHaveBeenCalledTimes(1);
+    expect(run.retry).toHaveBeenCalledExactlyOnceWith("a");
   });
 
   it("leaves both rows queued when overlapping submissions began on different runs", async () => {
@@ -370,19 +325,24 @@ describe("queue-steer native wiring", () => {
     expect(abort).not.toHaveBeenCalled();
   });
 
-  it("leaves the original queue row intact with a toast when no same-run steer action is available", async () => {
+  it("falls back to the queue with a toast when the run does not stop in time", async () => {
+    vi.useFakeTimers();
     const toast = vi.fn();
-    const run = makeRunningPane();
-    const native = createNativeQueueSteer(run.pane, { scope: { __laolaoToast: toast } });
-    await native.interceptSend(run.composerSend("a"));
-    expect(run.abort).not.toHaveBeenCalled();
+    const run = makeRunningPane({ settleAfterMs: null });
+    const native = createNativeQueueSteer(run.pane, {
+      scope: { __laolaoToast: toast },
+      settleTimeoutMs: 300,
+    });
+    const done = native.interceptSend(run.composerSend("a"));
+    await vi.advanceTimersByTimeAsync(500);
+    await done;
     expect(run.retry).not.toHaveBeenCalled();
-    expect(toast).toHaveBeenCalledWith("这轮结束后发送。");
-    expect(run.state.chatQueue).toEqual([{ id: "a", text: "a", sendAttempts: 0 }]);
+    expect(toast).toHaveBeenCalledWith(INTERRUPT_TIMEOUT_NOTICE);
+    expect(run.state.chatQueue.map((item) => item.id)).toEqual(["a"]);
     expect(native.view()?.hiddenQueueIds).toEqual([]);
   });
 
-  it("does not use automatic steering or retry when disconnected", async () => {
+  it("does not interrupt or retry when disconnected", async () => {
     const run = makeRunningPane();
     run.state.connected = false;
     const steer = vi.fn();
@@ -393,29 +353,6 @@ describe("queue-steer native wiring", () => {
     expect(run.abort).not.toHaveBeenCalled();
     expect(run.retry).not.toHaveBeenCalled();
     expect(run.state.chatQueue).toEqual([{ id: "a", text: "a", sendAttempts: 0 }]);
-  });
-
-  it("retains one unconfirmed original after a thrown/void steer receipt, without abort or duplicate retry", async () => {
-    for (const receipt of ["throw", "void"]) {
-      const run = makeRunningPane();
-      const steer = vi.fn(async () => {
-        if (receipt === "throw") {
-          throw new Error("transport timeout");
-        }
-      });
-      run.state.steerQueuedChatMessage = steer;
-      const native = createNativeQueueSteer(run.pane, { scope: {} });
-      await native.interceptSend(run.composerSend("a"));
-      expect(run.state.chatQueue).toEqual([
-        expect.objectContaining({ id: "a", text: "a", sendState: "unconfirmed" }),
-      ]);
-      // The manual classic button must not retry an ambiguously delivered item.
-      expect(native.steer("a")).toBe(true);
-      expect(steer).toHaveBeenCalledExactlyOnceWith("a");
-      expect(run.abort).not.toHaveBeenCalled();
-      expect(run.retry).not.toHaveBeenCalled();
-      expect(run.state.chatRunId).toBe("run-1");
-    }
   });
 
   it("the queue row button interrupts and sends that item, once", async () => {
