@@ -174,6 +174,9 @@ final class Doing {
     private(set) var busy = false
     private(set) var problem: String?
 
+    /// A problem belongs to the step it happened on.
+    func clear() { self.problem = nil }
+
     func run(_ work: @escaping @MainActor () async throws -> Void) {
         guard !self.busy else { return }
         self.busy = true

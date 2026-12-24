@@ -12,6 +12,9 @@ struct HomeView: View {
     @State private var sheet: Sheet?
     @State private var card: PinkieCard?
     @State private var full = false
+    @State private var plans = false
+    /// The menu closes first; two sheets cannot swap in one step.
+    @State private var plansAfterMenu = false
     /// The user closed the small window for this piece of work; the next one shows it again.
     @State private var hiddenSince: Int64 = 0
     @State private var span: CGFloat = 390
@@ -23,7 +26,7 @@ struct HomeView: View {
     var body: some View {
         ZStack(alignment: .topTrailing) {
             if let chat = self.model.chat {
-                ChatPane(chat: chat, cards: self.model.cards, onOpen: { self.card = $0 }) {
+                ChatPane(chat: chat, cards: self.model.cards, member: self.model.membership, onPlans: { self.plans = true }, onOpen: { self.card = $0 }) {
                     DeskView(
                         live: self.model.live,
                         connected: self.connected,
@@ -48,15 +51,25 @@ struct HomeView: View {
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { self.span = $0 }
         .safeAreaInset(edge: .top, spacing: 0) { self.bar }
-        .sheet(item: self.$sheet) { sheet in
+        .sheet(item: self.$sheet, onDismiss: {
+            guard self.plansAfterMenu else { return }
+            self.plansAfterMenu = false
+            self.plans = true
+        }) { sheet in
             switch sheet {
             case .chats: ChatsSheet(model: self.model) { self.sheet = nil }.presentationDetents([.medium, .large])
-            case .menu: MenuSheet(model: self.model) {
+            case .menu:
+                MenuSheet(model: self.model, onPlans: {
+                    self.plansAfterMenu = true
+                    self.sheet = nil
+                }, onComputers: {
                     self.sheet = nil
                     self.onComputers()
-                }.presentationDetents([.medium])
+                })
+                .presentationDetents([.fraction(0.68), .large])
             }
         }
+        .background { Color.clear.fullScreenCover(isPresented: self.$plans) { PlansView(model: self.model) { self.plans = false } } }
         .sheet(item: self.$card) { card in CardSheet(cards: self.model.cards, card: card) { self.card = nil }.presentationDetents([.medium, .large]) }
         .fullScreenCover(isPresented: self.$full) { LiveView(live: self.model.live) { self.full = false } }
         .task(id: self.connected) {
@@ -71,6 +84,13 @@ struct HomeView: View {
         }
         .task {
             await PinkieReminders.ask()
+        }
+        // Usage moves when work runs: ask again as soon as the computer goes idle, and now and then.
+        .task(id: (self.model.chat?.pendingRunCount ?? 0) == 0) {
+            while !Task.isCancelled {
+                await self.model.refreshMembership()
+                try? await Task.sleep(for: .seconds(120))
+            }
         }
     }
 
@@ -182,16 +202,27 @@ private struct ChatsSheet: View {
 
 private struct MenuSheet: View {
     let model: PinkieModel
+    let onPlans: () -> Void
     let onComputers: () -> Void
     @Environment(TimetableStore.self) private var timetable
-    @State private var points: Int?
     @State private var doing = Doing()
     @State private var saving = ""
 
     var body: some View {
         PaneSheet(title: self.model.session?.username ?? "") {
-            // Both lines keep their place before the computer answers, so nothing moves under a finger.
-            Text(self.points.map { "剩余 \($0) 积分" } ?? " ").foregroundStyle(Glass.inkSoft).padding(.horizontal, 4)
+            ScrollView { self.rows }.scrollBounceBehavior(.basedOnSize)
+        }
+        .task { try? await self.model.cards.refreshTrust() }
+        .task { try? await self.model.cards.refreshBriefing() }
+        .task { await self.model.refreshMembership() }
+    }
+
+    private var rows: some View {
+        VStack(spacing: 14) {
+            if let member = self.model.membership { MembershipCell(member: member, onUpgrade: self.onPlans) }
+            if let refused = self.model.uninvited {
+                Text(refused).font(.subheadline).padding(16).frame(maxWidth: .infinity, alignment: .leading).cell()
+            }
             VStack(spacing: 0) {
                 self.switchRow("完全授权", on: self.model.cards.fullTrust) { try await self.model.cards.setFullTrust($0) }
                 RowDivider()
@@ -206,9 +237,6 @@ private struct MenuSheet: View {
             .cell()
             Problem(text: self.doing.problem)
         }
-        .task { try? await self.model.cards.refreshTrust() }
-        .task { try? await self.model.cards.refreshBriefing() }
-        .task { self.points = await self.model.points() }
     }
 
     /// Unknown until the computer says: no switch rather than a wrong one, in a row of the same height.

@@ -50,7 +50,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -68,6 +67,7 @@ import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.delay
 
 private const val CARD_POLL_MS = 5_000L
+private const val USAGE_POLL_MS = 120_000L
 
 private enum class HomeSheet { SESSIONS, MENU }
 
@@ -84,6 +84,9 @@ internal fun HomeScreen(
   var sheet by rememberSaveable { mutableStateOf<HomeSheet?>(null) }
   var openCard by remember { mutableStateOf<PinkieCard?>(null) }
   var fullScreen by rememberSaveable { mutableStateOf(false) }
+  var plans by rememberSaveable { mutableStateOf(false) }
+  val member by app.pinkie.membership.collectAsState()
+  val running by viewModel.pendingRunCount.collectAsState()
   // The user closed the small window for this piece of work; the next one shows it again.
   var hiddenSince by rememberSaveable { mutableStateOf(0L) }
   val fresh = rememberFresh(viewModel)
@@ -91,6 +94,7 @@ internal fun HomeScreen(
 
   LaunchedEffect(shared) {
     if (shared != null) {
+      plans = false
       fullScreen = false
       sheet = null
       openCard = null
@@ -108,6 +112,13 @@ internal fun HomeScreen(
       delay(CARD_POLL_MS)
     }
   }
+  // Usage moves when work runs: ask again as soon as the computer goes idle, and now and then.
+  LaunchedEffect(running == 0) {
+    while (true) {
+      quietly { app.pinkie.refreshMembership() }
+      delay(USAGE_POLL_MS)
+    }
+  }
 
   if (fullScreen) {
     LiveFullScreen(live = app.liveScreen, onClose = { fullScreen = false })
@@ -116,11 +127,18 @@ internal fun HomeScreen(
   val shownSince = live.windowSince()
   val behind = rememberHazeState()
   Box(modifier = Modifier.fillMaxSize()) {
-    ChatPane(viewModel = viewModel, cards = cards, answers = app.pinkieCards, behind = behind, onOpenCard = { openCard = it }) { padding ->
+    ChatPane(
+      viewModel = viewModel,
+      cards = cards,
+      answers = app.pinkieCards,
+      behind = behind,
+      onOpenCard = { openCard = it },
+      notice = { member?.let { UsageNotice(it, behind) { plans = true } } },
+    ) { padding ->
       Desk(
         live = app.liveScreen,
         connected = connection.isConnected,
-        watching = sheet == null && openCard == null,
+        watching = sheet == null && openCard == null && !plans,
         padding = padding,
         onOpen = { fullScreen = true },
         onTakeOver = {
@@ -151,12 +169,21 @@ internal fun HomeScreen(
     when (sheet) {
       HomeSheet.SESSIONS -> SessionsSheet(viewModel = viewModel, behind = behind, onClose = { sheet = null })
       HomeSheet.MENU ->
-        MenuSheet(app = app, behind = behind, onClose = { sheet = null }) {
+        MenuSheet(
+          app = app,
+          behind = behind,
+          onClose = { sheet = null },
+          onPlans = {
+            sheet = null
+            plans = true
+          },
+        ) {
           sheet = null
           onComputers()
         }
       null -> Unit
     }
+    if (plans) member?.let { PlansScreen(member = it, link = app.pinkie, onClose = { plans = false }) }
   }
 }
 
@@ -358,7 +385,7 @@ private fun SheetRow(
       Modifier
         .fillMaxWidth()
         .clip(Radii.cell)
-        .background(if (selected) colors.mine else colors.cell)
+        .background(if (selected) colors.picked else colors.cell)
         .clickable(onClick = onClick)
         .padding(horizontal = 16.dp, vertical = 14.dp),
   )
@@ -369,19 +396,25 @@ private fun MenuSheet(
   app: NodeApp,
   behind: HazeState,
   onClose: () -> Unit,
+  onPlans: () -> Unit,
   onComputers: () -> Unit,
 ) {
   val session by app.pinkie.session.collectAsState()
   val action = rememberAction()
-  val points by produceState<Long?>(null) { quietly { value = app.pinkie.points() } }
+  val member by app.pinkie.membership.collectAsState()
+  val uninvited by app.pinkie.uninvited.collectAsState()
   val trust by app.pinkieCards.fullTrust.collectAsState()
   val briefing by app.pinkieCards.briefing.collectAsState()
   LaunchedEffect(Unit) { quietly { app.pinkieCards.refreshTrust() } }
   LaunchedEffect(Unit) { quietly { app.pinkieCards.refreshBriefing() } }
+  LaunchedEffect(Unit) { quietly { app.pinkie.refreshMembership() } }
   GlassSheet(behind = behind, onClose = onClose, title = session?.username.orEmpty()) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-      // Both lines keep their place before the computer answers, so nothing moves under a finger.
-      Text(points?.let { "剩余 $it 积分" } ?: " ", color = LocalGlass.current.inkSoft, modifier = Modifier.padding(start = 4.dp))
+      // The panel grows upwards from the bottom, so the rows below never move under a finger.
+      member?.let { MembershipCell(it, onPlans) }
+      uninvited?.let {
+        GlassGroup { Text(it, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) }
+      }
       GlassGroup {
         var saving by remember { mutableStateOf("") }
         SwitchRow("完全授权", on = trust, enabled = !action.busy, saving = action.busy && saving == "trust") { wanted ->
@@ -416,7 +449,7 @@ internal fun SwitchRow(
   title: String,
   on: Boolean?,
   enabled: Boolean,
-  saving: Boolean,
+  saving: Boolean = false,
   onChange: (Boolean) -> Unit,
 ) {
   val haptics = LocalHapticFeedback.current

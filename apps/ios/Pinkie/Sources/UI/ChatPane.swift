@@ -17,6 +17,8 @@ private func shown(_ chat: OpenClawChatViewModel) -> [OpenClawChatMessage] {
 struct ChatPane<Desk: View>: View {
     @Bindable var chat: OpenClawChatViewModel
     let cards: PinkieCards
+    var member: PinkieMembership?
+    var onPlans: () -> Void = {}
     let onOpen: (PinkieCard) -> Void
     @ViewBuilder let desk: () -> Desk
 
@@ -42,7 +44,11 @@ struct ChatPane<Desk: View>: View {
                 // Lines that come and go sit above the card, so its buttons stay where they are.
                 let more = self.cards.commands.count + self.cards.waiting.count - 1
                 if more > 0 { Text("还有 \(more) 件等你").font(.caption).foregroundStyle(Glass.inkSoft) }
-                if self.chat.errorText != nil { Problem(text: "这条没有完成，请重试。") }
+                // On its own backing: the page scrolls underneath.
+                if self.chat.errorText != nil {
+                    Problem(text: "这条没有完成，请重试。").padding(.horizontal, 16).padding(.vertical, 9).glass(.capsule)
+                }
+                if let member = self.member { UsageNotice(member: member, action: self.onPlans) }
                 if let command = self.cards.commands.first {
                     CommandCard(cards: self.cards, command: command)
                 } else if let card = self.cards.waiting.first {
@@ -62,7 +68,7 @@ struct ChatPane<Desk: View>: View {
                 ForEach(self.rows) { message in
                     MessageRow(message: message).transition(message.role.lowercased() == "user" ? self.rise : .identity)
                 }
-                if let text = self.chat.streamingAssistantText, !text.isEmpty { Said(text: text, done: false).transition(self.rise) }
+                if let text = liveReply(self.chat.streamingAssistantText, after: self.rows) { Said(text: text, done: false).transition(self.rise) }
                 if self.chat.pendingRunCount > 0, self.chat.streamingAssistantText?.isEmpty != false {
                     HStack(spacing: 8) {
                         ProgressView().controlSize(.small)
@@ -136,6 +142,14 @@ private func words(_ message: OpenClawChatMessage) -> String {
 
 private func pictures(_ message: OpenClawChatMessage) -> [Data] {
     message.content.filter { $0.type == "image" }.compactMap { ($0.content?.value as? String).flatMap { Data(base64Encoded: $0) } }
+}
+
+/// The reply still being written, or nil. The computer can save it to the conversation before the run ends,
+/// and it must not show twice.
+func liveReply(_ streaming: String?, after messages: [OpenClawChatMessage]) -> String? {
+    guard let streaming, !streaming.isEmpty else { return nil }
+    if let last = messages.last, last.role.lowercased() == "assistant", words(last).hasPrefix(PinkieChatText.clean(streaming)) { return nil }
+    return streaming
 }
 
 /// Messages the computer itself wrote into the chat, e.g. "a watched window changed".

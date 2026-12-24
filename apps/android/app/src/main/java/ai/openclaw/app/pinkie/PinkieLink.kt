@@ -29,6 +29,19 @@ class PinkieLink(
   private val _session = MutableStateFlow(prefs.getString(SESSION_KEY)?.let { runCatching { json.decodeFromString<PinkieSession>(it) }.getOrNull() })
   val session: StateFlow<PinkieSession?> = _session.asStateFlow()
 
+  private val _membership = MutableStateFlow<PinkieMembership?>(null)
+
+  /** Null until the service says; the menu, the plans page and the notice read the same answer. */
+  val membership: StateFlow<PinkieMembership?> = _membership.asStateFlow()
+
+  private val _uninvited = MutableStateFlow<String?>(null)
+
+  /** Why there are no tiers to show: the account was not made with an invitation. */
+  val uninvited: StateFlow<String?> = _uninvited.asStateFlow()
+
+  /** Making an account and asking for a new password need no sign-in. */
+  val accounts: PinkieAccountApi get() = api
+
   suspend fun signIn(
     username: String,
     password: String,
@@ -40,6 +53,8 @@ class PinkieLink(
     prefs.putString(SESSION_KEY, json.encodeToString(next))
     // Connections made under the previous sign-in carry a credential that no longer exists.
     linkedEntries().forEach { prefs.saveGatewayCustomHeaders(it.stableId, headers(next, it.stableId.substringAfter('|'))) }
+    _membership.value = null
+    _uninvited.value = null
     _session.value = next
   }
 
@@ -52,12 +67,35 @@ class PinkieLink(
     prefs.remove(SESSION_KEY)
     prefs.remove(EVENT_CURSOR_KEY)
     _session.value = null
+    _membership.value = null
+    _uninvited.value = null
     api.signOut(current)
   }
 
   suspend fun computers(): List<PinkieDevice> = signedIn { api.computers(it) }
 
-  suspend fun points(): Long? = signedIn { api.points(it) }
+  suspend fun refreshMembership() = keepMembership { api.membership(it) }
+
+  suspend fun redeem(code: String) = keepMembership { api.redeem(it, code) }
+
+  private suspend fun keepMembership(ask: suspend (PinkieSession) -> PinkieMembership) =
+    signedIn { current ->
+      val next =
+        try {
+          ask(current)
+        } catch (err: PinkieException) {
+          if (err.code == "NEED_INVITE" && _session.value == current) {
+            _membership.value = null
+            _uninvited.value = err.message
+          }
+          throw err
+        }
+      // An answer for an account that has since signed out belongs to nobody.
+      if (_session.value == current) {
+        _membership.value = next
+        _uninvited.value = null
+      }
+    }
 
   /** One question to the model that comes with the account, without the computer. */
   suspend fun ask(
@@ -127,7 +165,10 @@ class PinkieLink(
       return block(current)
     } catch (err: PinkieException) {
       // The phone was removed elsewhere: its credentials are dead, so go back to the sign-in state.
-      if (err.signedOut && _session.compareAndSet(current, null)) prefs.remove(SESSION_KEY)
+      if (err.signedOut && _session.compareAndSet(current, null)) {
+        prefs.remove(SESSION_KEY)
+        _membership.value = null
+      }
       throw err
     }
   }

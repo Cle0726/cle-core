@@ -80,9 +80,38 @@ struct AccountTests {
         await #expect(throws: PinkieProblem.self) { try await FakeWeb.api([:]).ask(self.session, system: "s", user: "u") }
     }
 
-    @Test func pointsAndAddresses() async throws {
-        let api = FakeWeb.api(["GET /api/usage/token/": (200, #"{"data":{"user_quota":{"total_available":5000000}}}"#)])
-        #expect(try await api.points(self.session) == 1000)
+    @Test func membershipIsReadAndACodeOpensATier() async throws {
+        let free = #"{"plan":"free","name":"免费","used_percent":37,"resets_at":1804000000000,"expires_at":null,"for_sale":false,"plans":[{"id":"free","name":"免费","times":1,"models":["Hy4 Flash"]}]}"#
+        let api = FakeWeb.api([
+            "GET /pinkie/v1/membership": (200, free),
+            "POST /pinkie/v1/membership/redeem": (404, #"{"error":{"code":"BAD_CODE","message":"兑换码不对，请检查后再试。"}}"#),
+        ])
+        let member = try await api.membership(self.session)
+        #expect(member.name == "免费" && member.usedPercent == 37 && member.expiresAt == nil)
+        #expect(member.plans.first?.models == ["Hy4 Flash"])
+        #expect(FakeWeb.calls[0].headers["X-Pinkie-Link"] == "link")
+        await #expect(throws: PinkieProblem(text: "兑换码不对，请检查后再试。")) { try await api.redeem(self.session, code: "no") }
+    }
+
+    @Test func signingUpAsksForACodeThenMakesTheAccount() async throws {
+        let api = FakeWeb.api([
+            "GET /pinkie/v1/signup": (200, #"{"open":true}"#),
+            "POST /pinkie/v1/signup/code": (200, #"{"ok":true,"wait":60}"#),
+            "POST /pinkie/v1/signup": (409, #"{"error":{"code":"EMAIL_TAKEN","message":"这个邮箱已经注册过了。"}}"#),
+        ])
+        #expect(await api.signupOpen())
+        #expect(try await api.signupCode(email: " a@b.cn ", invite: "AB-12") == 60)
+        do {
+            try await api.signup(email: "a@b.cn", code: "a1B2c3", password: "password1", name: "", invite: "AB-12")
+            Issue.record("expected EMAIL_TAKEN")
+        } catch let problem as PinkieProblem {
+            #expect(problem.code == "EMAIL_TAKEN")
+        }
+        #expect(await FakeWeb.api([:]).signupOpen() == false)
+    }
+
+    @Test func socketAddresses() {
+        let api = FakeWeb.api([:])
         #expect(api.socketURL.absoluteString == "wss://pinkie.test/")
         #expect(PinkieAccountAPI(base: URL(string: "http://127.0.0.1:81")!).socketURL.absoluteString == "ws://127.0.0.1:81/")
     }
@@ -156,6 +185,34 @@ struct CardTests {
         pc.broken = false
         try await cards.agree(mail, body: mail.body)
         #expect(pc.asked.last?.contains("body") == false)
+    }
+
+    @Test func timetableSyncSkipsInitialEmptySendsFullPayloadAndClearsWithNull() async throws {
+        let pc = FakeComputer()
+        let cards = PinkieCards(request: pc.request)
+        try await cards.syncTimetable(Timetable())
+        #expect(pc.asked.isEmpty)
+
+        let table = Timetable(
+            school: "测试大学",
+            semesterStart: "2027-02-22",
+            courses: [Course(id: "c1", name: "高等数学", room: "教三-201", day: 1, from: 1, to: 2, weeks: [1])]
+        )
+        try await cards.syncTimetable(table)
+        #expect(pc.asked.count == 1)
+        #expect(pc.asked[0].hasPrefix("pinkie.timetable.set "))
+        #expect(pc.asked[0].contains(#""courses":["#))
+        #expect(pc.asked[0].contains(#""totalWeeks":20"#))
+
+        try await cards.syncTimetable(table)
+        #expect(pc.asked.count == 1)
+
+        try await cards.syncTimetable(Timetable())
+        #expect(pc.asked.last == #"pinkie.timetable.set {"timetable":null}"#)
+
+        cards.clear()
+        try await cards.syncTimetable(table)
+        #expect(pc.asked.count == 3)
     }
 }
 
@@ -287,5 +344,24 @@ struct E2ECryptoTests {
         var badFlag = self.nodeC2pFrame0
         badFlag[2] = 0
         #expect(throws: PinkieE2EError.badFrame) { _ = try session2.open(badFlag) }
+    }
+}
+
+struct LiveReplyTests {
+    private func message(_ role: String, _ text: String) -> OpenClawChatMessage {
+        OpenClawChatMessage(role: role, content: [OpenClawChatMessageContent(type: "text", text: text, thinking: nil, thinkingSignature: nil, mimeType: nil, fileName: nil, content: nil, id: nil, name: nil, arguments: nil)], timestamp: 1)
+    }
+
+    @Test func aReplyAlreadyInTheConversationIsNotShownTwice() {
+        let said = [self.message("user", "submit my work"), self.message("assistant", "已经发到你手机上了，等你点头。")]
+        #expect(liveReply("已经发到你手机上了，等你点头。", after: said) == nil)
+        #expect(liveReply("已经发到", after: said) == nil)
+        #expect(liveReply("作品已经发出去了。", after: said) == "作品已经发出去了。")
+    }
+
+    @Test func theSameWordsAsAnEarlierTurnStillShow() {
+        let said = [self.message("assistant", "知道了。"), self.message("user", "again")]
+        #expect(liveReply("知道了。", after: said) == "知道了。")
+        #expect(liveReply("", after: said) == nil)
     }
 }

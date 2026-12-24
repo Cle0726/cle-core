@@ -1,6 +1,7 @@
 package ai.openclaw.app.pinkie
 
 import ai.openclaw.app.gateway.GatewayRequestRejected
+import ai.openclaw.app.pinkie.timetable.Timetable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -71,6 +72,7 @@ class PinkieCards(
   )
 
   private val json = Json { ignoreUnknownKeys = true }
+  private val timetableJson = Json { encodeDefaults = true }
   private val _waiting = MutableStateFlow<List<PinkieCard>>(emptyList())
   val waiting: StateFlow<List<PinkieCard>> = _waiting.asStateFlow()
   private val _fullTrust = MutableStateFlow<Boolean?>(null)
@@ -81,6 +83,8 @@ class PinkieCards(
 
   /** The daily morning and evening report. Null until the computer has said. */
   val briefing: StateFlow<Boolean?> = _briefing.asStateFlow()
+  private var pushedTimetable: Timetable? = null
+  private var hadClasses = false
 
   suspend fun refresh() {
     _waiting.value = json.decodeFromString<Listed>(call("pinkie.cards.list", "{}")).cards.filter { it.isWaiting }
@@ -100,6 +104,25 @@ class PinkieCards(
 
   suspend fun setBriefing(on: Boolean) {
     _briefing.value = json.decodeFromString<Briefing>(call("pinkie.briefing.set", buildJsonObject { put("enabled", on) }.toString())).enabled
+  }
+
+  /** Sends the phone's timetable to the computer, or null once the user clears it. */
+  suspend fun syncTimetable(timetable: Timetable) {
+    if (timetable == pushedTimetable) return
+    if (timetable.courses.isEmpty() && !hadClasses) return
+    val params =
+      if (timetable.courses.isEmpty()) {
+        """{"timetable":null}"""
+      } else {
+        """{"timetable":${timetableJson.encodeToString(Timetable.serializer(), timetable)}}"""
+      }
+    call("pinkie.timetable.set", params)
+    pushedTimetable = timetable
+    if (timetable.courses.isNotEmpty()) hadClasses = true
+  }
+
+  fun resetTimetableSync() {
+    pushedTimetable = null
   }
 
   suspend fun agree(
