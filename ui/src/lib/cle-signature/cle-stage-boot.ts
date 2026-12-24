@@ -57,7 +57,13 @@ function asObject(value: unknown): Record<string, unknown> | null | undefined {
   return typeof value === "object" ? (value as Record<string, unknown>) : null;
 }
 
-function defaultThreeLoader(target: CleStageTarget): ThreeLoader {
+const THREE_VENDOR = "./laolao-vendor-three.module.min.js";
+
+export function createCleStageThreeLoader(
+  target: CleStageTarget,
+  importThree: (url: string) => Promise<ThreeNamespace> = async (url) =>
+    (await import(/* @vite-ignore */ url)) as ThreeNamespace,
+): ThreeLoader {
   return async () => {
     const existing = Reflect.get(target, "THREE") as ThreeNamespace | undefined;
     if (existing) {
@@ -67,7 +73,29 @@ function defaultThreeLoader(target: CleStageTarget): ThreeLoader {
     if (typeof loader === "function") {
       return await loader();
     }
-    return null;
+    // The native stage owns its signature geometry. Only load the shipped
+    // Three vendor, preserving the host cache-busting URL when available.
+    try {
+      if (!target.document?.baseURI) {
+        return null;
+      }
+      const base = new URL("/", target.document.baseURI);
+      const asset = Reflect.get(target, "__pinkieAsset");
+      const url = new URL(
+        typeof asset === "function" ? String(asset(THREE_VENDOR)) : THREE_VENDOR,
+        base,
+      );
+      if (
+        url.origin !== base.origin ||
+        !["http:", "https:"].includes(url.protocol) ||
+        url.pathname !== new URL(THREE_VENDOR, base).pathname
+      ) {
+        return null;
+      }
+      return await importThree(url.href);
+    } catch {
+      return null;
+    }
   };
 }
 
@@ -90,7 +118,7 @@ export function startCleStage(
 
   const win = target as unknown as Window;
   const quiet = Reflect.get(target, "__pinkieQuiet") as CleQuietController | undefined;
-  const spaceLoader = createCleSpaceFactory(options.loadThree ?? defaultThreeLoader(target));
+  const spaceLoader = createCleSpaceFactory(options.loadThree ?? createCleStageThreeLoader(target));
 
   const controller = createCleStageController({
     doc,
