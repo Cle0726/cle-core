@@ -631,6 +631,29 @@ describe("mount()：结构、重复挂载、文案与 data-* 键", () => {
     const title = skillsCard.querySelector("." + S + "card-title");
     expect(title?.textContent).toBe("技能");
   });
+  it("renders the two exact Product page marks without a text glyph or duplicate SVG", () => {
+    const prefs = createMetrePrefs(makeDeps());
+    const scroll = makeSettingsHost();
+    setMetre(true);
+    prefs.mount(scroll);
+    prefs.mount(scroll);
+    const expected = [
+      [".pk-metre-prefs", "M7 4h10q4 0 4 4v6q0 4-4 4h-6l-6 3v-4q-2-1-2-4V8q0-4 4-4Zm1 5h8m-8 4h5"],
+      [".pk-metre-skills", "M10 4q1 8 8 9-7 1-8 9-1-8-8-9 7-1 8-9ZM18 2v6m-3-3h6"],
+    ] as const;
+    for (const [selector, path] of expected) {
+      const icon = scroll.querySelector(selector + " ." + S + "icon");
+      expect(icon?.getAttribute("aria-hidden")).toBe("true");
+      expect(icon?.textContent).toBe("");
+      expect(icon?.querySelectorAll("svg")).toHaveLength(1);
+      const svg = icon?.querySelector("svg");
+      expect(svg?.namespaceURI).toBe("http://www.w3.org/2000/svg");
+      expect(svg?.getAttribute("class")).toBe("pinkie-page-mark");
+      expect(svg?.getAttribute("viewBox")).toBe("0 0 24 24");
+      expect(svg?.getAttribute("aria-hidden")).toBe("true");
+      expect(svg?.querySelector("path")?.getAttribute("d")).toBe(path);
+    }
+  });
   it.each([
     { platform: "Win32", modifier: "Ctrl" },
     { platform: "MacIntel", modifier: "⌘" },

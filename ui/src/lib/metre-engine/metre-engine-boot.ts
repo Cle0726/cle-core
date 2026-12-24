@@ -18,9 +18,8 @@
  *   `popstate`, `visibilitychange` → re-read the session's engine choice;
  * - `pinkie:settings-engines` (+ slots already built) → the settings switch;
  * - stage: refresh every 1s running / 2s waiting / 4s idle (5s on Metre);
- *   `__laolaoSidebar.navigateSession` for 「回到 Metre」; the C.le. space module
- *   through `__pinkieAsset("./laolao-cle-space.js")` after
- *   `__pinkieQuiet.loadSignature()`, the same module cle-stage loads;
+ *   `__laolaoSidebar.navigateSession` for 「回到 Metre」; the native C.le. factory
+ *   with the shipped Three.js vendor after `__pinkieQuiet.loadSignature()`;
  * - changes drawer: `pinkie.engines.diff {threadId}` when 改动 opens it, then
  *   after each refresh while open, at most once per 4s;
  * - sidebar labels: `pinkie.engines.sessions` → `<style id="pk-eng-side">`.
@@ -29,7 +28,7 @@
  * slot is already taken.
  */
 
-import type { CleSpaceCtor } from "./metre-engine-cle.ts";
+import { createCleSpaceFactory, type ThreeNamespace } from "../cle-signature/space.ts";
 import { createEngineMenu, type EngineMenu } from "./metre-engine-menu.ts";
 import { mountEngineSettings, type SettingsHost } from "./metre-engine-settings.ts";
 import { createSideLabels } from "./metre-engine-side.ts";
@@ -43,7 +42,7 @@ const SIDEBAR_KEY = "__laolaoSidebar";
 const TOAST_KEY = "__laolaoToast";
 const ASSET_KEY = "__pinkieAsset";
 const QUIET_KEY = "__pinkieQuiet";
-const CLE_SPACE = "./laolao-cle-space.js";
+const THREE_VENDOR = "./laolao-vendor-three.module.min.js";
 
 type Target = Record<string, unknown> & {
   document?: Document;
@@ -129,20 +128,32 @@ export function installMetreEngine(
     }
   };
   const menu = createEngineMenu({ doc, win, store, isMetre, repaint });
-  // Same content-hashed module as laolao-cle-stage (one copy of the space).
-  const loadSpace = async (): Promise<CleSpaceCtor | null> => {
+  // The native factory owns the signature implementation. Resolve only the
+  // packaged Three runtime; no dynamic import of a retired injection.
+  const createSpace = createCleSpaceFactory(async () => {
     const quiet = asObject(target[QUIET_KEY]);
     if (typeof quiet?.loadSignature === "function") {
       await (quiet.loadSignature as () => unknown).call(quiet);
     }
+    if (target.THREE) {
+      return target.THREE as ThreeNamespace;
+    }
+    const loader = Reflect.get(target, "__pinkieLoadThree");
+    if (typeof loader === "function") {
+      return await (loader as () => Promise<ThreeNamespace | null>)();
+    }
     const asset = target[ASSET_KEY];
-    const url =
+    const url = new URL(
       typeof asset === "function"
-        ? String((asset as (p: string) => unknown)(CLE_SPACE))
-        : CLE_SPACE;
-    const mod = (await import(/* @vite-ignore */ url)) as { CleSpace?: CleSpaceCtor };
-    return mod?.CleSpace ?? null;
-  };
+        ? String((asset as (p: string) => unknown)(THREE_VENDOR))
+        : THREE_VENDOR,
+      new URL("/", doc.baseURI),
+    );
+    if (url.origin !== new URL(doc.baseURI).origin) {
+      return null;
+    }
+    return (await import(/* @vite-ignore */ url.href)) as ThreeNamespace;
+  });
   const stage = createEngineStage({
     doc,
     win,
@@ -151,7 +162,7 @@ export function installMetreEngine(
     isMetre,
     repaint,
     schedule: (ms) => schedule(ms),
-    loadSpace,
+    createSpace,
     navigateSession: (key) => {
       const sidebar = asObject(target[SIDEBAR_KEY]);
       if (typeof sidebar?.navigateSession === "function") {
