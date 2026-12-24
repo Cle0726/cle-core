@@ -50,7 +50,7 @@
  * persisted-pageshow return.
  */
 
-import { installResumeCompatibility } from "./chat-resume-compat.ts";
+import { installResumeCompatibility, queueReceiptMatches } from "./chat-resume-compat.ts";
 
 export const MIN_RESUME_GAP_MS = 1500;
 export const DEFAULT_SILENT_RUN_THRESHOLD_MS = 30_000;
@@ -353,10 +353,16 @@ function acquirePinkieRunStateBridge(entry: BridgeControllerEntry): void {
   const ownsQueueRecovery = g["__laolaoQueueRecovery"] === undefined;
   if (ownsQueueRecovery) {
     queueRecoveryValue = {
-      isDelivered: (item: unknown): boolean => {
+      isDelivered: (item: unknown, messages?: unknown[]): boolean => {
         const id = (item as { id?: unknown } | null)?.id;
-        return typeof id === "string" && runState.isDelivered(id);
+        return (
+          typeof id === "string" &&
+          (runState.isDelivered(id) ||
+            Boolean(messages?.some((message) => queueReceiptMatches(item, message))))
+        );
       },
+      recover: async (pane: unknown, reason?: string): Promise<boolean> =>
+        installedBridge?.compatibility.recoverQueue(pane, reason) ?? false,
       pruneDelivered: async (pane: unknown): Promise<string[]> => {
         const queue = (pane as { state?: { chatQueue?: unknown } } | null)?.state?.chatQueue;
         const ids = Array.isArray(queue)
@@ -364,7 +370,9 @@ function acquirePinkieRunStateBridge(entry: BridgeControllerEntry): void {
               .map((item) => (item as { id?: unknown } | null)?.id)
               .filter((id): id is string => typeof id === "string")
           : [];
-        return runState.pruneDelivered(ids);
+        const known = runState.pruneDelivered(ids);
+        const confirmed = (await installedBridge?.compatibility.pruneQueue(pane)) ?? [];
+        return [...new Set([...known, ...confirmed])];
       },
     };
     ownedBridgeValues.add(queueRecoveryValue as object);

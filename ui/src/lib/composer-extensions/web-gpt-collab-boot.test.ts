@@ -336,7 +336,13 @@ describe("installWebGptCollab", () => {
       );
     });
     await vi.waitFor(() => {
-      expect(panel.textContent).toContain("已连接");
+      expect(panel.querySelector(".laolao-web-gpt-panel__status")?.textContent).toBe("已关闭");
+      expect(panel.querySelector(".laolao-web-gpt-connection__state")?.textContent).toBe(
+        "聊天模式可只读发送项目文本",
+      );
+      expect(
+        panel.querySelector(".laolao-web-gpt-connection__state")?.getAttribute("data-tone"),
+      ).toBe("received");
       expect(panel.textContent).toContain(ACTIVITY_TEXT);
       expect(panel.querySelector('[data-field="workspace"]')?.textContent).toBe("合成项目");
       expect(panel.querySelector('[data-field="connector"]')?.textContent).toBe("合成连接器");
@@ -359,6 +365,49 @@ describe("installWebGptCollab", () => {
     expect(globals()["__laolaoWebGptPrepareNextTurn"]).toBeUndefined();
     expect(globals()["__laolaoWebGptAllowNextSend"]).toBeUndefined();
     expect(await beforeSend()).toBe("native");
+  });
+
+  it("matches the legacy disabled empty panel without claiming a connection failure", async () => {
+    gatewayRequest.mockImplementation(async (method) =>
+      method === ACTIVITY_METHOD ? {} : respond(method),
+    );
+    await activate();
+    await Promise.resolve(callFn(publicApi(), "openPanel"));
+    await vi.waitFor(() => {
+      const panel = document.querySelector<HTMLElement>(PANEL_SELECTOR)!;
+      expect(panel.tagName).toBe("ASIDE");
+      expect(panel.querySelector(".laolao-web-gpt-panel__title strong")?.textContent).toBe(
+        "网页 GPT",
+      );
+      expect(panel.querySelector(".laolao-web-gpt-panel__status")?.textContent).toBe("已关闭");
+      expect(panel.querySelector(".laolao-web-gpt-connection summary span")?.textContent).toBe(
+        "连接与账号",
+      );
+      expect(panel.querySelector(".laolao-web-gpt-panel__empty span")?.textContent).toBe(
+        "发送后会在这里显示结果。",
+      );
+      expect(panel.querySelector(".laolao-web-gpt-panel__pager")).toBeNull();
+    });
+  });
+
+  it("does not display another session's activity even when disabled", async () => {
+    gatewayRequest.mockImplementation(async (method) =>
+      method === ACTIVITY_METHOD
+        ? {
+            sessionKey: "agent:project:other",
+            events: [{ stage: "sent", text: "另一会话私有内容" }],
+          }
+        : respond(method),
+    );
+    await activate();
+    await Promise.resolve(callFn(publicApi(), "openPanel"));
+    await vi.waitFor(() => {
+      const panel = document.querySelector<HTMLElement>(PANEL_SELECTOR)!;
+      expect(panel.textContent).not.toContain("另一会话私有内容");
+      expect(panel.querySelector(".laolao-web-gpt-panel__empty span")?.textContent).toBe(
+        "协作记录暂时不可用",
+      );
+    });
   });
 
   it("writes actual label/text activity fields without real service calls", async () => {

@@ -72,3 +72,109 @@ describe("native tool row geometry without Product CSS", () => {
     }
   });
 });
+
+it("preserves the Product timeline column and divider geometry after atomic retirement", () => {
+  const frame = document.createElement("iframe");
+  frame.style.cssText = "width:820px;height:600px;border:0";
+  document.body.append(frame);
+  try {
+    const doc = frame.contentDocument!;
+    const win = frame.contentWindow!;
+    doc.documentElement.dataset.pinkieNativeGlass = "1";
+    const style = doc.createElement("style");
+    style.textContent = controlStyles;
+    doc.head.append(style);
+    doc.body.innerHTML = fixture
+      .replace('class="chat-bubble"', 'class="chat-bubble fade-in"')
+      .replace(
+        '<div class="chat-thread-inner">',
+        '<div class="chat-thread-inner"><div class="chat-group user">User</div>',
+      );
+    const group = doc.querySelector<HTMLElement>(".chat-group--timeline-step.assistant")!;
+    const messages = group.querySelector<HTMLElement>(".chat-group-messages")!;
+    const bubble = messages.querySelector<HTMLElement>(".chat-bubble")!;
+    // Retained Product redesign constrains assistant columns even on timeline steps.
+    messages.style.setProperty("max-width", "calc(100% - 46px)", "important");
+    expect(win.getComputedStyle(group).display).toBe("block");
+    expect(win.getComputedStyle(messages).display).toBe("block");
+    expect(messages.getBoundingClientRect().width).toBe(group.getBoundingClientRect().width);
+    expect(win.getComputedStyle(bubble).animationName).toBe("none");
+    expect(
+      win.getComputedStyle(doc.querySelector(".chat-thread-inner > .chat-group.user")!).position,
+    ).toBe("relative");
+    const thread = win.getComputedStyle(doc.querySelector(".chat-thread-inner")!);
+    expect(thread.paddingTop).toBe("8px");
+    expect(thread.paddingBottom).toBe("24px");
+    // Classic-shell still has its own retained side-layout sheet. Its min-width
+    // rule applies to both message columns and bubbles at important priority.
+    // Only narration bypasses this layout box when tool-stream CSS is absent.
+    doc.documentElement.dataset.laolaoClassicShell = "1";
+    const sideLayoutLink = doc.createElement("link");
+    sideLayoutLink.href = "/laolao-side-layout.css";
+    doc.head.append(sideLayoutLink);
+    messages.style.setProperty("min-width", "0", "important");
+    expect(win.getComputedStyle(messages).display).toBe("contents");
+    expect(bubble.getBoundingClientRect().width).toBe(group.getBoundingClientRect().width);
+    const foldedToolBody = doc.querySelector(
+      ".chat-group.tool[data-cle-folded] > .chat-group-messages",
+    )!;
+    expect(win.getComputedStyle(foldedToolBody).display).toBe("none");
+    // With the old tool-stream stylesheet present its display rule wins.
+    messages.style.setProperty("display", "block", "important");
+    expect(win.getComputedStyle(messages).display).toBe("block");
+  } finally {
+    frame.remove();
+  }
+});
+
+it("keeps the Product night disclosure glyph pixel-identical and above non-text contrast", () => {
+  const frame = document.createElement("iframe");
+  document.body.append(frame);
+  try {
+    const doc = frame.contentDocument!;
+    const win = frame.contentWindow!;
+    doc.documentElement.dataset.pinkieNativeGlass = "1";
+    doc.documentElement.dataset.pinkieNight = "";
+    doc.documentElement.dataset.themeMode = "dark";
+    doc.documentElement.dataset.laolaoMode = "project";
+    const style = doc.createElement("style");
+    style.textContent = controlStyles;
+    doc.head.append(style);
+    doc.body.innerHTML = fixture;
+    const row = doc.querySelector(".cle-run")!;
+    const rgba = win.getComputedStyle(row, "::after").color;
+    expect(rgba).toBe("rgba(236, 223, 230, 0.52)");
+    expect(
+      win
+        .getComputedStyle(doc.querySelector(".pinkie-process")!)
+        .getPropertyValue("--tr-mute")
+        .trim(),
+    ).toBe("rgba(236, 223, 230, 0.56)");
+
+    const luminance = (rgb: number[]) =>
+      rgb
+        .map((n) => n / 255)
+        .reduce((sum, n, i) => {
+          const linear = n <= 0.04045 ? n / 12.92 : ((n + 0.055) / 1.055) ** 2.4;
+          return sum + linear * [0.2126, 0.7152, 0.0722][i];
+        }, 0);
+    const contrast = (fg: number[], bg: number[], alpha: number) => {
+      const rendered = fg.map((value, i) => value * alpha + bg[i] * (1 - alpha));
+      return (luminance(rendered) + 0.05) / (luminance(bg) + 0.05);
+    };
+    const [r, g, b, alpha] = rgba.match(/[\d.]+/g)!.map(Number);
+    // Actual adjacent pixels from the two Product night long-conversation
+    // tool disclosures. Also test the existing 4% white hover overlay.
+    for (const panel of [
+      [30, 26, 33],
+      [34, 33, 40],
+    ]) {
+      for (const background of [panel, panel.map((channel) => channel * 0.96 + 255 * 0.04)]) {
+        expect(contrast([r, g, b], background, alpha)).toBeGreaterThanOrEqual(3);
+        expect(contrast([r, g, b], background, 0.2)).toBeLessThan(3);
+      }
+    }
+  } finally {
+    frame.remove();
+  }
+});

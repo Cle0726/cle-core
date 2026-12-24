@@ -42,13 +42,37 @@ type Viewport = {
 };
 const RECOVERY_THROTTLE_MS = 1200;
 
+/** Only a durable receipt identifies the user's exact submission. Repeated
+ * text and attachment shapes are not sufficient to remove a queued card. */
+export function queueReceiptMatches(item: unknown, message: unknown): boolean {
+  const runId = record(item).sendRunId;
+  const row = record(message);
+  const receipt =
+    row.idempotencyKey ??
+    record(row["__openclaw"]).idempotencyKey ??
+    record(row.metadata).idempotencyKey ??
+    record(row.meta).idempotencyKey;
+  return (
+    typeof runId === "string" &&
+    Boolean(runId) &&
+    String(row.role).toLowerCase() === "user" &&
+    receipt === `${runId}:user`
+  );
+}
+
 export function installResumeCompatibility(
   g: Record<string, unknown>,
   legacy: () => boolean,
   publishRun: (key: string, active: boolean) => void,
 ) {
   if (typeof window === "undefined" || typeof document === "undefined") {
-    return { dispose: () => {}, selected: (_key: string) => false, recover: async () => false };
+    return {
+      dispose: () => {},
+      selected: (_key: string) => false,
+      recover: async () => false,
+      pruneQueue: async (_pane: unknown) => [] as string[],
+      recoverQueue: async (_pane: unknown, _reason?: string) => false,
+    };
   }
   let disposed = false;
   let generation = 0;
@@ -608,6 +632,164 @@ export function installResumeCompatibility(
     }
   };
 
+  const queueChecks = new WeakMap<
+    ResumePane,
+    {
+      target: ResumeTarget;
+      promise: Promise<string[]>;
+    }
+  >();
+  const pruneQueue = async (pane: unknown): Promise<string[]> => {
+    if (!(pane instanceof HTMLElement)) {
+      return [];
+    }
+    const t = targetFor(pane as ResumePane);
+    if (!t || !t.state.removeQueuedMessage) {
+      return [];
+    }
+    const existing = queueChecks.get(t.pane);
+    if (existing?.target.current()) {
+      return existing.promise;
+    }
+    const candidates = [...(t.state.chatQueue ?? [])].filter(
+      (item) =>
+        item.id &&
+        item.sendRunId &&
+        !item.localCommandName &&
+        (!item.sessionKey || item.sessionKey === t.key),
+    );
+    if (!candidates.length) {
+      return [];
+    }
+    const promise = (async () => {
+      const removed: string[] = [];
+      try {
+        const page = await readResumeRecoveryHistory(t);
+        if (
+          !page ||
+          !t.current() ||
+          !t.state.currentSessionId ||
+          page.pagination.sessionId !== t.state.currentSessionId
+        ) {
+          return removed;
+        }
+        for (const item of candidates) {
+          if (!t.current()) {
+            break;
+          }
+          const queue = t.state.chatQueue ?? [];
+          if (
+            !item.id ||
+            !queue.includes(item) ||
+            queue.filter((row) => row.id === item.id || row.sendRunId === item.sendRunId).length !==
+              1 ||
+            !page.messages.some((message) => queueReceiptMatches(item, message))
+          ) {
+            continue;
+          }
+          await t.state.removeQueuedMessage?.(item.id);
+          if (!t.current()) {
+            break;
+          }
+          if (!(t.state.chatQueue ?? []).some((row) => row.id === item.id)) {
+            removed.push(item.id);
+          }
+        }
+      } catch {
+        // Missing or ambiguous evidence leaves cards recoverable.
+      }
+      return removed;
+    })();
+    const lease = { target: t, promise };
+    queueChecks.set(t.pane, lease);
+    try {
+      return await promise;
+    } finally {
+      if (queueChecks.get(t.pane) === lease) {
+        queueChecks.delete(t.pane);
+      }
+    }
+  };
+  const queueRecoveryTasks = new WeakMap<ResumePane, Promise<boolean>>();
+  const recoverQueue = async (pane: unknown, _reason?: string): Promise<boolean> => {
+    const target = typeof pane === "string" || pane == null ? activePane() : pane;
+    if (!(target instanceof HTMLElement)) {
+      return false;
+    }
+    const t = targetFor(target as ResumePane);
+    if (!t) {
+      return false;
+    }
+    const previous = queueRecoveryTasks.get(t.pane);
+    if (previous) {
+      return previous;
+    }
+    const task = (async () => {
+      const removed = await pruneQueue(t.pane);
+      const idle = () => t.current() && !busy(t.pane) && !t.state.chatLoading;
+      if (!idle() || !t.state.retryQueuedChatMessage) {
+        return removed.length > 0;
+      }
+      // Only native cards demonstrably never sent may be advanced from the
+      // recovery hook. Unknown delivery, active run IDs and failed receipts
+      // remain untouched. Native retry retains the original idempotency key.
+      const candidate = (t.state.chatQueue ?? []).find(
+        (item) =>
+          item.id &&
+          item.sendRunId &&
+          item.sessionKey === t.key &&
+          item.sendAttempts === 0 &&
+          !item.sendState &&
+          !item.pendingRunId &&
+          !item.localCommandName &&
+          item.kind !== "steered" &&
+          item.queueMode !== "steer" &&
+          !item.sendRequestStartedAtMs,
+      );
+      if (!candidate?.id) {
+        return removed.length > 0;
+      }
+      try {
+        if ((await backend(t)) !== false || !idle()) {
+          return removed.length > 0;
+        }
+        const recent = await readResumeRecoveryHistory(t);
+        if (
+          !recent ||
+          !idle() ||
+          !t.state.currentSessionId ||
+          recent.pagination.sessionId !== t.state.currentSessionId ||
+          recent.messages.some((message) => queueReceiptMatches(candidate, message))
+        ) {
+          return removed.length > 0;
+        }
+        if ((await backend(t)) !== false || !idle()) {
+          return removed.length > 0;
+        }
+        const queue = t.state.chatQueue ?? [];
+        if (
+          !queue.includes(candidate) ||
+          queue.filter((item) => item.id === candidate.id || item.sendRunId === candidate.sendRunId)
+            .length !== 1
+        ) {
+          return removed.length > 0;
+        }
+        await t.state.retryQueuedChatMessage(candidate.id);
+        return true;
+      } catch {
+        return removed.length > 0;
+      }
+    })();
+    queueRecoveryTasks.set(t.pane, task);
+    try {
+      return await task;
+    } finally {
+      if (queueRecoveryTasks.get(t.pane) === task) {
+        queueRecoveryTasks.delete(t.pane);
+      }
+    }
+  };
+
   const syncSelected = async (key: string) => {
     if (typeof key !== "string" || !key.trim() || disposed || legacy()) {
       return false;
@@ -756,6 +938,8 @@ export function installResumeCompatibility(
   return {
     dispose,
     recover,
+    pruneQueue,
+    recoverQueue,
     selected: (key: string) => {
       if (g["__laolaoSyncSelectedSession"] !== syncSelected || !activePane() || legacy()) {
         return false;
