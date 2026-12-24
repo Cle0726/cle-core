@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createClassicShellFooter } from "./classic-shell-footer.ts";
 import {
   CLASSIC_SHELL_MODES,
   computeBreadcrumbState,
@@ -244,5 +245,107 @@ describe("classic-shell.css", () => {
 
   it("contains no light-dark( color function usage", () => {
     expect(css).not.toContain("light-dark(");
+  });
+});
+
+describe("footer membership host hook", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    document.body.replaceChildren();
+  });
+
+  it("keeps existing footer rows and prepends the optional host membership row", () => {
+    document.body.innerHTML = `
+      <aside class="sidebar"><nav class="sidebar-nav"><span class="nav-item--home">概览</span></nav>
+        <div class="sidebar-shell__footer"><div class="sidebar-footer-actions">
+          <button class="laolao-memory-entry">Memory</button>
+        </div></div>
+      </aside><button id="outside">Outside</button>`;
+    const memberRow = document.createElement("button");
+    memberRow.setAttribute("role", "menuitem");
+    memberRow.dataset.action = "membership";
+    const current = vi.fn(() => ({ name: "会员" }));
+    const menuRow = vi.fn((close: (event?: Event) => void) => {
+      memberRow.addEventListener("click", close);
+      return memberRow;
+    });
+    const membership = { current, menuRow };
+    const pinkie: { membership?: typeof membership } = {};
+    vi.stubGlobal("Pinkie", pinkie);
+    const footer = createClassicShellFooter({
+      win: window as unknown as Window & Record<string, unknown>,
+      doc: document,
+    });
+    try {
+      footer.ensureFooterMenu("chat");
+      const trigger = document.querySelector<HTMLButtonElement>(".laolao-footer-more")!;
+      const menu = document.querySelector<HTMLElement>(".laolao-footer-overflow")!;
+      expect(trigger.hidden).toBe(false);
+      trigger.click();
+      expect(menu.hidden).toBe(false);
+      expect(Array.from(menu.children, (row) => row.textContent)).toEqual(["长期记忆", "", "概览"]);
+      const originalRows = Array.from(menu.children, (row) => row.outerHTML);
+      trigger.click();
+
+      pinkie.membership = membership;
+      footer.ensureFooterMenu("chat");
+      expect(current).toHaveBeenCalledTimes(1);
+      expect(menuRow).not.toHaveBeenCalled();
+      trigger.click();
+      expect(menuRow).toHaveBeenCalledTimes(1);
+      expect(menu.childElementCount).toBe(originalRows.length + 1);
+      expect(menu.firstElementChild).toBe(memberRow);
+      expect(
+        Array.from(menu.children)
+          .slice(1)
+          .map((row) => row.outerHTML),
+      ).toEqual(originalRows);
+      const outside = document.querySelector<HTMLButtonElement>("#outside")!;
+      outside.focus();
+      // A host may register the close callback directly as its click listener.
+      // The MouseEvent must not be interpreted as restoreFocus=true.
+      memberRow.click();
+      expect(menu.hidden).toBe(true);
+      expect(trigger.getAttribute("aria-expanded")).toBe("false");
+      expect(document.activeElement).toBe(outside);
+    } finally {
+      footer.dispose();
+    }
+  });
+
+  it("counts membership as the only footer entry only when the host reports a member", () => {
+    document.body.innerHTML =
+      '<div class="sidebar-shell__footer"><div class="sidebar-footer-actions"></div></div>';
+    const row = document.createElement("button");
+    row.setAttribute("role", "menuitem");
+    const current = vi.fn<() => unknown>(() => null);
+    const menuRow = vi.fn(() => row);
+    const membership = { current, menuRow };
+    const pinkie: { membership?: typeof membership } = {};
+    vi.stubGlobal("Pinkie", pinkie);
+    const footer = createClassicShellFooter({
+      win: window as unknown as Window & Record<string, unknown>,
+      doc: document,
+    });
+    try {
+      footer.ensureFooterMenu("chat");
+      const trigger = document.querySelector<HTMLButtonElement>(".laolao-footer-more")!;
+      const menu = document.querySelector<HTMLElement>(".laolao-footer-overflow")!;
+      expect(trigger.hidden).toBe(true);
+      expect(menu.childElementCount).toBe(0);
+      pinkie.membership = membership;
+      footer.ensureFooterMenu("chat");
+      expect(trigger.hidden).toBe(true);
+      expect(menuRow).not.toHaveBeenCalled();
+      current.mockReturnValue({ name: "会员" });
+      footer.ensureFooterMenu("chat");
+      expect(trigger.hidden).toBe(false);
+      expect(menuRow).not.toHaveBeenCalled();
+      trigger.click();
+      expect(menu.hidden).toBe(false);
+      expect(Array.from(menu.children)).toEqual([row]);
+    } finally {
+      footer.dispose();
+    }
   });
 });
