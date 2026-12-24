@@ -862,6 +862,82 @@ describe("side-by-side controller: coexistence & ref-counted Pinkie bridge", () 
     }
   });
 
+  it("opens a chooser beside the history anchor and waits for an explicit model pair", async () => {
+    const h = makeHarness({
+      getCurrentModel: () => "model/a",
+      getAvailableModels: () => ["model/a", "model/b"],
+    });
+    const pane = Object.assign(document.createElement("div"), {
+      state: { sessionKey: SESSION_KEY },
+    });
+    const thread = document.createElement("div");
+    thread.className = "chat-thread-inner";
+    const group = document.createElement("div");
+    thread.append(group);
+    pane.append(thread);
+    document.body.append(pane);
+    const bridge = pinkieGlobal()?.["sideBySide"] as SideBySideBridge;
+    try {
+      expect(await bridge.start({ pane, anchor: group, entryId: "retry" })).toBeNull();
+      expect(h.request).not.toHaveBeenCalled();
+      let chooser = group.nextElementSibling!;
+      expect(chooser.matches(".pinkie-sbs[data-phase=pick]")).toBe(true);
+      const selects = chooser.querySelectorAll<HTMLSelectElement>("select");
+      expect(selects[0].value).toBe("model/a");
+      expect(selects[1].value).toBe("");
+      expect(await bridge.start({ pane, anchor: group, entryId: "retry" })).toBeNull();
+      expect(thread.querySelectorAll(".pinkie-sbs")).toHaveLength(1);
+      chooser = group.nextElementSibling!;
+      const right = chooser.querySelectorAll<HTMLSelectElement>("select")[1];
+      right.value = "model/b";
+      right.dispatchEvent(new Event("change"));
+      const start = chooser.querySelector<HTMLButtonElement>(".pinkie-sbs__go")!;
+      expect(start.disabled).toBe(false);
+      h.request.mockResolvedValueOnce(runningView());
+      start.click();
+      start.click();
+      await flushMicrotasks();
+      expect(h.request).toHaveBeenCalledExactlyOnceWith("pinkie.chat.sideBySide", {
+        key: SESSION_KEY,
+        entryId: "retry",
+        models: ["model/a", "model/b"],
+      });
+      expect(group.nextElementSibling).toBeNull();
+    } finally {
+      pane.remove();
+    }
+  });
+
+  it("does not submit a stale anchored chooser after switching sessions", async () => {
+    const h = makeHarness({
+      getCurrentModel: () => "model/a",
+      getAvailableModels: () => ["model/a", "model/b"],
+    });
+    const pane = Object.assign(document.createElement("div"), {
+      state: { sessionKey: SESSION_KEY },
+    });
+    const thread = document.createElement("div");
+    thread.className = "chat-thread-inner";
+    const group = document.createElement("div");
+    thread.append(group);
+    pane.append(thread);
+    document.body.append(pane);
+    const bridge = pinkieGlobal()?.["sideBySide"] as SideBySideBridge;
+    try {
+      await bridge.start({ pane, anchor: group, entryId: "retry" });
+      const chooser = group.nextElementSibling!;
+      const right = chooser.querySelectorAll<HTMLSelectElement>("select")[1];
+      right.value = "model/b";
+      right.dispatchEvent(new Event("change"));
+      h.setSessionKey("agent:main:other");
+      chooser.querySelector<HTMLButtonElement>(".pinkie-sbs__go")!.click();
+      expect(h.request).not.toHaveBeenCalled();
+      expect(group.nextElementSibling).toBeNull();
+    } finally {
+      pane.remove();
+    }
+  });
+
   it("retains a foreign legacy .start owner when the native bridge is acquired or disposed", () => {
     const legacy = Object.freeze({ start: vi.fn(), supported: () => true });
     (globalThis as { Pinkie?: Record<string, unknown> }).Pinkie = { sideBySide: legacy };

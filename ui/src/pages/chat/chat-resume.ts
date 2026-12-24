@@ -32,14 +32,16 @@
  *
  * Earlier-page/history status, terminal repair, stale-busy and selected-
  * session compatibility are installed on the same ref-counted lifetime by
- * chat-resume-compat. These read-only repairs use the pane's own client.
+ * chat-resume-compat, including the explicit `__laolaoRecoverCurrentChat`
+ * publication. These read-only repairs use the pane's own client.
  *
  * The one subtlety: `laolao-resume.js` itself lazily creates
  * `__pinkieActiveChatRuns` the same way this module does (`instanceof Map`
  * check then assign), so the Map's mere presence does not prove legacy
  * ownership — this module could otherwise mistake a Map it just created
  * itself for evidence that legacy is active, and incorrectly yield forever.
- * `ownedActiveRunMaps` (and `ownedBridgeValues` for the other two globals)
+ * `ownedActiveRunMaps` (and `ownedBridgeValues` for the other two globals
+ * as well as the explicit recovery hook)
  * tags exactly the values this module installs so the legacy-presence check
  * never matches its own bridge.
  *
@@ -193,9 +195,8 @@ function hasLegacyResumeHooks(g: PinkieBridgeGlobalScope): boolean {
   if (typeof recovery === "object" && recovery !== null && !ownedBridgeValues.has(recovery)) {
     return true;
   }
-  // `__laolaoRecoverCurrentChat` is only ever set by legacy laolao-resume.js;
-  // this module never installs it, so no ownership exclusion is needed.
-  return typeof g["__laolaoRecoverCurrentChat"] === "function";
+  const recover = g["__laolaoRecoverCurrentChat"];
+  return typeof recover === "function" && !ownedBridgeValues.has(recover);
 }
 
 /**
@@ -378,12 +379,17 @@ function acquirePinkieRunStateBridge(entry: BridgeControllerEntry): void {
     g["__laolaoRefreshCurrentChat"] = refreshCurrentChatValue;
   }
 
+  const compatibility = installResumeCompatibility(
+    g,
+    () => hasLegacyResumeHooks(g),
+    publishActiveChatRun,
+  );
+  if (g["__laolaoRecoverCurrentChat"] === compatibility.recover) {
+    ownedBridgeValues.add(compatibility.recover);
+  }
+
   installedBridge = {
-    compatibility: installResumeCompatibility(
-      g,
-      () => hasLegacyResumeHooks(g),
-      publishActiveChatRun,
-    ),
+    compatibility,
     pinkie,
     ownsPinkieNamespace,
     runState,

@@ -8,7 +8,7 @@
  * decides how (and whether) to send the answer through the composer.
  */
 
-import { html, LitElement, nothing, type TemplateResult } from "lit";
+import { html, LitElement, nothing, type PropertyValues, type TemplateResult } from "lit";
 import { property, state } from "lit/decorators.js";
 import type { AskUserCardView } from "../ask-user-controller.ts";
 import { findAskCardAnchor, placeAskCard, readAskCardViewport } from "../ask-user-position.ts";
@@ -69,7 +69,6 @@ export class AskUserCard extends LitElement {
       !card ||
       !this.view ||
       card.inert ||
-      event.key !== "Escape" ||
       event.defaultPrevented ||
       event.isComposing ||
       event.metaKey ||
@@ -78,8 +77,28 @@ export class AskUserCard extends LitElement {
     ) {
       return;
     }
+    const escape = event.key === "Escape";
+    const digit = /^[1-9]$/.test(event.key) && !event.repeat;
+    if (!escape && !digit) {
+      return;
+    }
     const target = event.target instanceof Element ? event.target : null;
+    // Typing a number in any editable field must never answer a question.
+    if (digit && target?.closest("textarea, input, [contenteditable='true']")) {
+      return;
+    }
     const owned = target !== null && card.contains(target);
+    const ownerPane = this.closest("openclaw-chat-pane") as
+      | (HTMLElement & { state?: { sessionKey?: string } })
+      | null;
+    if (
+      digit &&
+      (!ownerPane ||
+        ownerPane.state?.sessionKey !== this.view.sessionKey ||
+        (!owned && target?.closest("openclaw-chat-pane") !== ownerPane))
+    ) {
+      return;
+    }
     if (!owned) {
       if (target?.closest(".laolao-ask, textarea, input, [contenteditable='true']")) {
         return;
@@ -101,6 +120,17 @@ export class AskUserCard extends LitElement {
         }
         handledOutsideEscapeEvents.add(event);
       }
+    }
+    if (digit) {
+      const option =
+        card.querySelectorAll<HTMLButtonElement>(".laolao-ask__option")[Number(event.key) - 1];
+      if (!option || option.disabled) {
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      option.click();
+      return;
     }
     if (owned) {
       event.preventDefault();
@@ -135,6 +165,20 @@ export class AskUserCard extends LitElement {
     super.disconnectedCallback();
   }
 
+  override willUpdate(changed: PropertyValues<this>): void {
+    const previous = changed.get("view");
+    if (
+      changed.has("view") &&
+      (previous?.record.id !== this.view?.record.id ||
+        previous?.sessionKey !== this.view?.sessionKey)
+    ) {
+      // A replaced question owns its own picks and free text, including when
+      // Lit reuses the same section between two views.
+      this.picked = new Set<string>();
+      this.other = "";
+    }
+  }
+
   override updated(): void {
     if (!this.view) {
       this.stopPositionTimer();
@@ -143,7 +187,11 @@ export class AskUserCard extends LitElement {
     // Lit can reuse the same section if dismiss and a fresh show happen
     // before the next render. Only a genuinely new view may clear its inert
     // flag; never revive the dismissed view on an unrelated update.
-    if (this.dismissedView && this.dismissedView !== this.view) {
+    if (
+      this.dismissedView &&
+      (this.dismissedView.record.id !== this.view.record.id ||
+        this.dismissedView.sessionKey !== this.view.sessionKey)
+    ) {
       const card = this.querySelector<HTMLElement>(".laolao-ask");
       if (card) {
         card.inert = false;
@@ -235,6 +283,18 @@ export class AskUserCard extends LitElement {
             @input=${(event: Event) => {
               this.other = (event.target as HTMLInputElement).value;
             }}
+            @keydown=${(event: KeyboardEvent) => {
+              if (
+                event.key === "Enter" &&
+                !event.isComposing &&
+                !event.repeat &&
+                this.other.trim()
+              ) {
+                event.preventDefault();
+                event.stopPropagation();
+                onPick(multi ? [...this.picked] : [], this.other);
+              }
+            }}
           />
           ${multi
             ? nothing
@@ -263,7 +323,7 @@ export class AskUserCard extends LitElement {
                   ?disabled=${this.picked.size === 0 && !this.other.trim()}
                   @click=${() => onPick([...this.picked], this.other)}
                 >
-                  发送选择
+                  ${this.picked.size ? `发送选择（${this.picked.size}）` : "发送选择"}
                 </button>
               `
             : nothing}

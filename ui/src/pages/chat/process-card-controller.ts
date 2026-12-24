@@ -71,6 +71,7 @@ import {
   type ProcessTypingView,
   type TypingWindow,
 } from "./process-card-helpers.ts";
+import { processTuningNumber } from "./process-card-tuning.ts";
 
 export {
   PROCESS_DEFAULTS,
@@ -238,6 +239,7 @@ type LegacyProcessCardBridge = {
 type ProcessCardBridgeEntry = {
   isActive: () => boolean;
   controller: ProcessCardController;
+  claimCompletion: (key: string) => (() => boolean) | null;
 };
 
 type ProcessCardBridgeGlobalScope = {
@@ -433,6 +435,21 @@ function selectPrimaryEntry(): ProcessCardBridgeEntry | null {
     return entry;
   }
   return null;
+}
+
+/** Claim the active, successfully completed native run once, not a history card. */
+export function claimProcessCardCompletion(cardKey: string): (() => boolean) | null {
+  const entry = selectPrimaryEntry();
+  if (!entry?.isActive() || hasForeignProcessCardBridge(bridgeGlobalScope())) {
+    return null;
+  }
+  const owns = entry.claimCompletion(cardKey);
+  return owns
+    ? () =>
+        selectPrimaryEntry() === entry &&
+        !hasForeignProcessCardBridge(bridgeGlobalScope()) &&
+        owns()
+    : null;
 }
 
 const FALLBACK_STORE: ProcessStore = {};
@@ -642,12 +659,27 @@ export function createProcessCardController(
   const perfNow = options.perfNow ?? defaultPerfNow;
   const isReducedMotion = options.reducedMotion ?? defaultReducedMotion;
   const isLegacyActive = options.isLegacyProcessCardActive ?? defaultLegacyProcessCardActive;
-  const maxCards = Math.max(1, options.maxCards ?? PROCESS_DEFAULTS.MAX_CARDS);
-  const maxText = Math.max(1, options.maxText ?? PROCESS_DEFAULTS.MAX_TEXT);
   const saveDebounceMs = options.saveDebounceMs ?? DEFAULT_PROCESS_SAVE_DEBOUNCE_MS;
   const listenWindowGatewayEvents = options.listenWindowGatewayEvents !== false;
   const listenWindowSessionEvents = options.listenWindowSessionEvents !== false;
   const win = options.window ?? (globalThis.window !== undefined ? globalThis.window : undefined);
+
+  const maxCards = () =>
+    Math.max(
+      1,
+      Math.floor(
+        options.maxCards ??
+          processTuningNumber(win, "process.maxCards", PROCESS_DEFAULTS.MAX_CARDS),
+      ),
+    );
+  const maxText = () =>
+    Math.max(
+      1,
+      Math.floor(
+        options.maxText ?? processTuningNumber(win, "process.maxText", PROCESS_DEFAULTS.MAX_TEXT),
+      ),
+    );
+  let completion: { claimed: boolean } | null = null;
 
   const parsedStore = parseProcessStore(safeGetItem(storage, PROCESS_STORE_KEY));
   const store: ProcessStore = Array.isArray(parsedStore) ? {} : parsedStore;
@@ -676,12 +708,19 @@ export function createProcessCardController(
     if (isLegacyActive()) {
       return;
     }
-    pruneProcessStore(store, keep, maxCards);
+    pruneProcessStore(store, keep, maxCards());
     for (const key of Object.keys(store)) {
       const record = store[key];
       if (record) {
-        const trimmed = trimProcessRecord(record, maxText);
+        const trimmed = trimProcessRecord(record, maxText());
         record.text = trimmed.text;
+        if (trimmed.dropped > 0 && record.eps?.length) {
+          const episode = processEpisodeKey(key, record.eps.length - 1);
+          const window = typing.get(episode);
+          if (window) {
+            typing.set(episode, shiftTypingWindow(window, trimmed.dropped));
+          }
+        }
       }
     }
     syncOwnedProcessKeep();
@@ -863,7 +902,7 @@ export function createProcessCardController(
     }
     const key = run.key;
     if (!key) {
-      run.buffer = clipProcessText(run.buffer + text, maxText);
+      run.buffer = clipProcessText(run.buffer + text, maxText());
       return;
     }
     const nowMs = now();
@@ -891,7 +930,7 @@ export function createProcessCardController(
     const { index, dropped } = appendThoughtBurst({
       record,
       text,
-      maxText,
+      maxText: maxText(),
     });
     const episode = episodes[index];
     const episodeKey = processEpisodeKey(key, index);
@@ -1052,6 +1091,10 @@ export function createProcessCardController(
     run.doneKey = run.key;
     run.doneAt = doneAt;
     run.startedAt = 0;
+    completion =
+      state === "done" && isActive() && !isLegacyActive() && !isReducedMotion()
+        ? { claimed: false }
+        : null;
     notify();
     return true;
   };
@@ -1097,6 +1140,7 @@ export function createProcessCardController(
       run.thinkingSince = 0;
       run.buffer = "";
       run.migrate = null;
+      completion = null;
       adopted = true;
     }
 
@@ -1109,6 +1153,7 @@ export function createProcessCardController(
 
     switch (transition.kind) {
       case "run-start": {
+        completion = null;
         stopThinking();
         run.session = session;
         run.key = startingKey();
@@ -1202,6 +1247,7 @@ export function createProcessCardController(
     if (disposed) {
       return;
     }
+    completion = null;
     typing.clear();
     run.session =
       typeof nextSessionKey === "string"
@@ -1279,7 +1325,7 @@ export function createProcessCardController(
         ? joinProcessEpisodes(episodes)
         : String(input.historyThinking ?? "");
       const created: ProcessRecord = {
-        text: clipProcessText(rawText, maxText),
+        text: clipProcessText(rawText, maxText()),
         ms: 0,
         count: history.length || 1,
         ...(episodes ? { eps: episodes } : {}),
@@ -1288,7 +1334,7 @@ export function createProcessCardController(
         turn: processTurnOf(session, key),
       };
       if (episodes) {
-        const trimmed = trimProcessRecord(created, maxText);
+        const trimmed = trimProcessRecord(created, maxText());
         created.text = trimmed.text;
       }
       record = created;
@@ -1411,6 +1457,25 @@ export function createProcessCardController(
   const bridgeEntry: ProcessCardBridgeEntry = {
     isActive,
     controller,
+    claimCompletion: (key) => {
+      const token = completion;
+      const owns = () =>
+        !disposed &&
+        started &&
+        isActive() &&
+        !isLegacyActive() &&
+        !isReducedMotion() &&
+        completion === token &&
+        run.session === currentSession() &&
+        run.doneKey === key &&
+        run.state === "done" &&
+        buildSnapshot(key, perfNow(), false).statusState === "done";
+      if (!token || token.claimed || !owns()) {
+        return null;
+      }
+      token.claimed = true;
+      return owns;
+    },
   };
 
   return controller;

@@ -1,10 +1,14 @@
 // The monitor is shared by all native panes. Each request leases the selected
 // pane, gateway connection and session generation, never a global transport.
+import { routeIdFromPath } from "../../app-route-paths.ts";
+import { resolveControlUiBasePath } from "../../app/browser.ts";
 import {
   applyRecentPage,
+  applyRecoveryPage,
   forgetStaleResumeCursor,
   prependEarlier,
   readResumePage,
+  readResumeRecoveryHistory,
   record,
   requestPaint,
   type ResumePane,
@@ -24,13 +28,27 @@ type Probe = {
 };
 const newProbe = (): Probe => ({ busySince: 0, verifyAt: 0, softResetAt: 0, inFlight: false });
 
+type RecoverOptions = { manual?: boolean; force?: boolean };
+type HistoryView = {
+  browsing?: boolean;
+  endKey?: string | null;
+  userAnchor?: unknown;
+  source?: unknown;
+  sessionId?: string;
+};
+type Viewport = {
+  follow?: (pane: ResumePane) => void;
+  preserve?: (pane: ResumePane, write: () => boolean) => boolean;
+};
+const RECOVERY_THROTTLE_MS = 1200;
+
 export function installResumeCompatibility(
   g: Record<string, unknown>,
   legacy: () => boolean,
   publishRun: (key: string, active: boolean) => void,
 ) {
   if (typeof window === "undefined" || typeof document === "undefined") {
-    return { dispose: () => {}, selected: (_key: string) => false };
+    return { dispose: () => {}, selected: (_key: string) => false, recover: async () => false };
   }
   let disposed = false;
   let generation = 0;
@@ -42,6 +60,8 @@ export function installResumeCompatibility(
       generation: number;
       client: ResumeTarget["client"];
       sessionId?: string;
+      attachment?: number;
+      connection?: number;
       value: Probe;
     }
   >();
@@ -71,6 +91,7 @@ export function installResumeCompatibility(
       pane.isConnected &&
       pane.state === state &&
       state.sessionKey === key &&
+      (!pane.sessionKey || pane.sessionKey === key) &&
       state.client === client &&
       state.connected &&
       pane.attachmentSessionGeneration === attachment &&
@@ -91,12 +112,16 @@ export function installResumeCompatibility(
       entry.key !== t.key ||
       entry.sessionId !== t.state.currentSessionId ||
       entry.generation !== generation ||
+      entry.attachment !== t.pane.attachmentSessionGeneration ||
+      entry.connection !== t.pane.connectionGeneration ||
       entry.client !== t.client
     ) {
       entry = {
         key: t.key,
         sessionId: t.state.currentSessionId,
         generation,
+        attachment: t.pane.attachmentSessionGeneration,
+        connection: t.pane.connectionGeneration,
         client: t.client,
         value: newProbe(),
       };
@@ -133,6 +158,122 @@ export function installResumeCompatibility(
         )),
     );
   };
+  const visibleChatSurface = () =>
+    routeIdFromPath(location.pathname, resolveControlUiBasePath(location.pathname)) === "chat" &&
+    (!document.hidden ||
+      [
+        "data-laolao-workspace-split",
+        "data-laolao-workspace-dock",
+        "data-laolao-browser-workspace",
+      ].some((attr) => document.documentElement.hasAttribute(attr)) ||
+      new URLSearchParams(location.search).get("laolao-dock") === "1");
+  const viewport = () => g["__pinkieChatViewport"] as Viewport | undefined;
+  const paneForEvent = (event: Event) => {
+    const panes = paneList();
+    return (
+      panes.find((pane) => event.composedPath().includes(pane)) ??
+      (event.target instanceof Element
+        ? panes.find((pane) => pane.contains(event.target as Element))
+        : undefined)
+    );
+  };
+  const followOwnSend = (pane: ResumePane) => {
+    const state = pane.state;
+    const sessionKey = state?.sessionKey.trim();
+    if (!state || !sessionKey || (pane.sessionKey && pane.sessionKey !== sessionKey)) {
+      return;
+    }
+    viewport()?.follow?.(pane);
+    const views = g["__pinkieLegacyHistoryViews"];
+    if (views instanceof Map && pane["__pinkieHistoryBrowsing"]) {
+      const paneId = pane.paneId || pane.id || "main";
+      let view = views.get(`${sessionKey}:${paneId}`) as HistoryView | undefined;
+      if (!view) {
+        const matches = [...views.entries()].filter(
+          ([key, value]) =>
+            typeof key === "string" &&
+            key.startsWith(sessionKey + ":") &&
+            record(value).source === state.chatMessages,
+        );
+        if (matches.length === 1) {
+          view = matches[0][1] as HistoryView;
+        }
+      }
+      if (
+        view &&
+        typeof view === "object" &&
+        (!view.sessionId || view.sessionId === state.currentSessionId)
+      ) {
+        view.browsing = false;
+        view.endKey = null;
+        view.userAnchor = null;
+        pane["__pinkieHistoryBrowsing"] = false;
+        state.requestUpdate?.();
+        pane.requestUpdate?.();
+      }
+    }
+    state.chatUserNearBottom = true;
+    state.chatFollowLocked = false;
+  };
+  const onSendIntent = (event: Event) => {
+    if (
+      disposed ||
+      legacy() ||
+      event.defaultPrevented ||
+      !visibleChatSurface() ||
+      !(event.target instanceof Element)
+    ) {
+      return;
+    }
+    const pane = paneForEvent(event);
+    if (!pane || busy(pane)) {
+      return;
+    }
+    if (event.type === "keydown") {
+      const key = event as KeyboardEvent;
+      if (
+        key.key !== "Enter" ||
+        key.shiftKey ||
+        key.altKey ||
+        key.isComposing ||
+        key.keyCode === 229
+      ) {
+        return;
+      }
+      const input = event.target.closest<HTMLTextAreaElement>(
+        ".agent-chat__composer-combobox textarea",
+      );
+      if (
+        !input?.value.trim() ||
+        input.disabled ||
+        input.getAttribute("aria-activedescendant") ||
+        (input.getAttribute("aria-keyshortcuts") === "Control+Enter Meta+Enter" &&
+          !key.ctrlKey &&
+          !key.metaKey)
+      ) {
+        return;
+      }
+    } else {
+      const mouse = event as MouseEvent;
+      if (mouse.button !== 0 || mouse.altKey || mouse.ctrlKey || mouse.metaKey || mouse.shiftKey) {
+        return;
+      }
+      const button = event.target.closest<HTMLButtonElement>(".chat-send-btn");
+      if (
+        !button ||
+        button.disabled ||
+        button.hasAttribute("disabled") ||
+        ["stop", "voice", "laolao-dictation", "queue"].some((kind) =>
+          button.classList.contains(`chat-send-btn--${kind}`),
+        ) ||
+        !/send|发送/i.test(button.getAttribute("aria-label") ?? "")
+      ) {
+        return;
+      }
+    }
+    followOwnSend(pane);
+  };
+
   const clearBusy = (t: ResumeTarget) => {
     if (!t.current() || !busy(t.pane)) {
       return false;
@@ -226,6 +367,102 @@ export function installResumeCompatibility(
   // An exact idle row alone doesn't prove that an old assistant tail is the
   // user's latest answer. Also compare the local transcript and recheck idle
   // after reading chat.history. Recovery never sends, cancels or retries a run.
+  const recoveries = new WeakMap<
+    ResumePane,
+    { target: ResumeTarget; at: number; pending: boolean; promise: Promise<boolean> }
+  >();
+  const recoverPane = (pane: ResumePane, reason: string, options: RecoverOptions) => {
+    const t = targetFor(pane);
+    if (
+      !t ||
+      !visibleChatSurface() ||
+      t.state.chatLoading ||
+      pane.loadingOlder ||
+      paging.has(pane) ||
+      busy(pane)
+    ) {
+      return Promise.resolve(false);
+    }
+    const prior = recoveries.get(pane);
+    const sameLease = prior?.target.key === t.key && prior.target.current();
+    if (sameLease && prior.pending) {
+      return prior.promise;
+    }
+    const now = Date.now();
+    // A force wake coalesces just like an automatic wake. Only explicit manual
+    // requests skip the cooldown, and even those must not overwrite a live run.
+    if (sameLease && !options.manual && now - prior.at < RECOVERY_THROTTLE_MS) {
+      return Promise.resolve(false);
+    }
+    const probe = probeFor(t);
+    if (probe.inFlight) {
+      return Promise.resolve(false);
+    }
+    probe.inFlight = true;
+    const live = unchangedRun(t);
+    const recovery = { target: t, at: now, pending: true, promise: Promise.resolve(false) };
+    recoveries.set(pane, recovery);
+    const valid = () =>
+      visibleChatSurface() &&
+      live() &&
+      recoveries.get(pane) === recovery &&
+      !pane.loadingOlder &&
+      !t.state.chatLoading &&
+      !paging.has(pane) &&
+      !busy(pane);
+    recovery.promise = (async () => {
+      try {
+        const recent = await readResumeRecoveryHistory({ ...t, current: valid });
+        if (!recent || !valid()) {
+          return false;
+        }
+        const view = viewport();
+        const previous = t.state.chatMessages;
+        const restored = applyRecoveryPage(
+          { ...t, current: valid },
+          recent,
+          view?.preserve?.bind(view),
+        );
+        if (!restored) {
+          return false;
+        }
+        // An older-history browser must not be snapped to the latest answer.
+        if (
+          previous !== t.state.chatMessages &&
+          !pane["__pinkieHistoryBrowsing"] &&
+          t.state.chatUserNearBottom === true &&
+          !t.state.chatFollowLocked
+        ) {
+          t.state.scrollToBottom?.({ smooth: false });
+        }
+        window.dispatchEvent(
+          new CustomEvent("pinkie:session-resynced", {
+            detail: { sessionKey: t.key, reason },
+          }),
+        );
+        return true;
+      } catch {
+        return false;
+      } finally {
+        probe.inFlight = false;
+        recovery.pending = false;
+      }
+    })();
+    return recovery.promise;
+  };
+  const recover = async (reason = "unknown", options: RecoverOptions = {}) => {
+    if (
+      disposed ||
+      legacy() ||
+      !visibleChatSurface() ||
+      g["__laolaoRecoverCurrentChat"] !== recover
+    ) {
+      return false;
+    }
+    const results = await Promise.all(paneList().map((pane) => recoverPane(pane, reason, options)));
+    return results.some(Boolean);
+  };
+
   const reconcile = async (t: ResumeTarget | null, selected = false) => {
     if (!t || t.state.chatLoading || t.pane.loadingOlder || paging.has(t.pane)) {
       return false;
@@ -393,6 +630,7 @@ export function installResumeCompatibility(
     return false;
   };
   const bindings: Record<string, unknown> = {
+    __laolaoRecoverCurrentChat: recover,
     __laolaoLoadEarlierHistory: readEarlier,
     __laolaoHistoryStatus: historyStatus,
     __laolaoSyncSelectedSession: syncSelected,
@@ -463,6 +701,9 @@ export function installResumeCompatibility(
   const invalidate = () => {
     generation++;
   };
+  document.addEventListener("pointerdown", onSendIntent, true);
+  document.addEventListener("click", onSendIntent, true);
+  document.addEventListener("keydown", onSendIntent, true);
   window.addEventListener("pinkie:load-earlier-history", onEarlier);
   window.addEventListener("pinkie:session-selected", invalidate, true);
   window.addEventListener("laolao:mode-session-handoff", invalidate, true);
@@ -500,6 +741,9 @@ export function installResumeCompatibility(
     disposed = true;
     generation++;
     window.clearInterval(timer);
+    document.removeEventListener("pointerdown", onSendIntent, true);
+    document.removeEventListener("click", onSendIntent, true);
+    document.removeEventListener("keydown", onSendIntent, true);
     window.removeEventListener("pinkie:load-earlier-history", onEarlier);
     window.removeEventListener("pinkie:session-selected", invalidate, true);
     window.removeEventListener("laolao:mode-session-handoff", invalidate, true);
@@ -511,6 +755,7 @@ export function installResumeCompatibility(
   };
   return {
     dispose,
+    recover,
     selected: (key: string) => {
       if (g["__laolaoSyncSelectedSession"] !== syncSelected || !activePane() || legacy()) {
         return false;
