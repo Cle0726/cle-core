@@ -29,7 +29,7 @@ struct ChatPane<Desk: View>: View {
 
     private var rows: [OpenClawChatMessage] { shown(self.chat) }
     /// A new line comes up from below.
-    private var rise: AnyTransition { .move(edge: .bottom).combined(with: .opacity) }
+    private var rise: AnyTransition { self.still ? .opacity : .move(edge: .bottom).combined(with: .opacity) }
 
     var body: some View {
         Group {
@@ -80,11 +80,11 @@ struct ChatPane<Desk: View>: View {
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 12)
-            .animation(self.still ? nil : .spring(response: 0.38, dampingFraction: 0.8), value: self.rows.count)
+            .animation(self.still ? .easeOut(duration: 0.2) : .spring(response: 0.38, dampingFraction: 0.8), value: self.rows.count)
         }
         .scrollPosition(self.$position)
-        .onScrollGeometryChange(for: Bool.self) { $0.contentSize.height - $0.visibleRect.maxY > 240 } action: { _, now in
-            withAnimation(self.still ? nil : .spring(response: 0.3, dampingFraction: 0.75)) { self.away = now }
+        .onScrollGeometryChange(for: Bool.self) { awayFromLatest(contentHeight: $0.contentSize.height, visibleBottom: $0.visibleRect.maxY) } action: { _, now in
+            withAnimation(self.still ? .easeOut(duration: 0.2) : .spring(response: 0.3, dampingFraction: 0.75)) { self.away = now }
         }
         .overlay(alignment: .bottom) {
             if self.away {
@@ -96,7 +96,7 @@ struct ChatPane<Desk: View>: View {
                 .buttonStyle(Jelly())
                 .accessibilityLabel("回到最新")
                 .padding(.bottom, 10)
-                .transition(.scale.combined(with: .opacity))
+                .transition(self.still ? .opacity : .scale.combined(with: .opacity))
             }
         }
         .defaultScrollAnchor(.bottom)
@@ -238,7 +238,7 @@ private struct Composer: View {
 
     var body: some View {
         let empty = self.chat.input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && self.chat.attachments.isEmpty
-        let stopping = self.chat.pendingRunCount > 0 && empty
+        let stopping = showsStop(pendingRuns: self.chat.pendingRunCount, nothingToSend: empty)
         VStack(spacing: 6) {
             if !self.chat.attachments.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -300,18 +300,19 @@ private struct SendButton: View {
     let stopping: Bool
     let ready: Bool
     let action: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some View {
         let live = self.ready || self.stopping
         Button(action: self.action) {
             Image(systemName: self.stopping ? "stop.fill" : "arrow.up")
-                .contentTransition(.symbolEffect(.replace))
+                .contentTransition(self.still ? .opacity : .symbolEffect(.replace))
                 .font(.system(size: 18, weight: .bold))
                 .foregroundStyle(live ? Glass.onPrimary : Glass.inkSoft)
                 .frame(width: 46, height: 46)
                 .background(live ? Glass.primary : Glass.fill, in: .circle)
-                .scaleEffect(live ? 1 : 0.92)
-                .animation(.spring(response: 0.3, dampingFraction: 0.4), value: live)
+                .scaleEffect(motionScale(live ? 1 : 0.92, still: self.still))
+                .animation(self.still ? .easeOut(duration: 0.2) : .spring(response: 0.3, dampingFraction: 0.4), value: live)
                 .overlay { if self.stopping { Ring() } }
         }
         .buttonStyle(Jelly(down: 0.86))
@@ -323,6 +324,7 @@ private struct SendButton: View {
 
 private struct Ring: View {
     @State private var turning = false
+    @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some View {
         Circle()
@@ -330,7 +332,7 @@ private struct Ring: View {
             .stroke(Glass.accent, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
             .rotationEffect(.degrees(self.turning ? 360 : 0))
             .animation(.linear(duration: 0.9).repeatForever(autoreverses: false), value: self.turning)
-            .onAppear { self.turning = true }
+            .onAppear { self.turning = !self.still }
             .accessibilityHidden(true)
     }
 }

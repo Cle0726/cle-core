@@ -127,7 +127,7 @@ private struct Suggestion: ButtonStyle {
             Image(systemName: "arrow.right")
                 .font(.subheadline.weight(.bold))
                 .foregroundStyle(Glass.inkSoft)
-                .offset(x: configuration.isPressed ? 5 : 0)
+                .offset(x: motionShift(configuration.isPressed ? 5 : 0, still: UIAccessibility.isReduceMotionEnabled))
                 .animation(.spring(response: 0.3, dampingFraction: 0.45), value: configuration.isPressed)
                 .accessibilityHidden(true)
         }

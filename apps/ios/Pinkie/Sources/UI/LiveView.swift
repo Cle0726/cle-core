@@ -11,6 +11,7 @@ struct MiniWindow: View {
     @State private var moving = CGSize.zero
     @State private var held = false
     @State private var arrived = false
+    @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some View {
         ZStack(alignment: .topTrailing) {
@@ -31,7 +32,8 @@ struct MiniWindow: View {
         .overlay(RoundedRectangle(cornerRadius: Glass.Radius.cell, style: .continuous).strokeBorder(Glass.accent.opacity(self.live.state.working == nil ? 0 : 1), lineWidth: 2).allowsHitTesting(false))
         .shadow(color: .black.opacity(0.25), radius: self.held ? 22 : 14, y: self.held ? 12 : 6)
         // It grows out of the screen button in the top corner, and lifts while held.
-        .scaleEffect(self.held ? 1.05 : self.arrived ? 1 : 0.4, anchor: self.arrived ? .center : .topTrailing)
+        .scaleEffect(motionScale(self.held ? 1.05 : self.arrived ? 1 : 0.4, still: self.still), anchor: self.arrived ? .center : .topTrailing)
+        .opacity(self.arrived ? 1 : 0)
         .animation(.spring(response: 0.3, dampingFraction: 0.55), value: self.held)
         .offset(x: self.moved.width + self.moving.width, y: self.moved.height + self.moving.height)
         .simultaneousGesture(DragGesture(minimumDistance: 8, coordinateSpace: .global)
@@ -42,7 +44,7 @@ struct MiniWindow: View {
             .onEnded { value in
                 let left = -(self.span - 184 - 28)
                 let x = self.moved.width + value.translation.width
-                withAnimation(.spring(response: 0.42, dampingFraction: 0.62)) {
+                withAnimation(self.still ? nil : .spring(response: 0.42, dampingFraction: 0.62)) {
                     // It rests against whichever side it is nearer to.
                     self.moved = CGSize(width: x < left / 2 ? left : 0, height: self.moved.height + value.translation.height)
                     self.moving = .zero
@@ -50,7 +52,7 @@ struct MiniWindow: View {
                 self.held = false
             })
         .sensoryFeedback(.impact(weight: .light), trigger: self.held)
-        .onAppear { withAnimation(.spring(response: 0.45, dampingFraction: 0.65)) { self.arrived = true } }
+        .onAppear { withAnimation(self.still ? .easeOut(duration: 0.2) : .spring(response: 0.45, dampingFraction: 0.65)) { self.arrived = true } }
         .task { await self.live.followScreen(.small) }
     }
 
@@ -63,12 +65,13 @@ struct MiniWindow: View {
 /// Where your finger landed on the computer's screen.
 private struct FingerMark: View {
     @State private var gone = false
+    @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some View {
         Circle()
             .fill(Color.white.opacity(self.gone ? 0 : 0.55))
             .frame(width: 40, height: 40)
-            .scaleEffect(self.gone ? 1.3 : 0.3)
+            .scaleEffect(motionScale(self.gone ? 1.3 : 0.3, still: self.still))
             .onAppear { withAnimation(.easeOut(duration: 0.45)) { self.gone = true } }
             .accessibilityHidden(true)
     }
@@ -195,7 +198,7 @@ private struct ScreenPane: View {
                 self.touch(tap.location)
                 if let at = mapper.point(tap.location) { self.onInput(.click(at, double: true)) }
             } else {
-                withAnimation(.snappy) {
+                withAnimation(UIAccessibility.isReduceMotionEnabled ? nil : .snappy) {
                     self.zoom = self.zoom > 1.02 ? 1 : 2
                     self.pan = .zero
                 }

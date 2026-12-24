@@ -1,0 +1,117 @@
+import XCTest
+
+/// Walks through everything that moves under a finger while the screen is being recorded.
+/// Each step prints "PINKIE-MARK name seconds" so the frames can be cut out of the recording.
+/// Run by super-pinkie's phone-e2e-ios workflow with `record`, against its stand-in computer.
+@MainActor
+final class PinkieFeelTests: XCTestCase {
+    private var app: XCUIApplication!
+
+    override func setUp() async throws {
+        self.continueAfterFailure = true
+        self.app = XCUIApplication()
+        self.app.launchArguments += ["-pinkie.noStrongPassword", "YES"]
+        self.addUIInterruptionMonitor(withDescription: "system permissions") { alert in
+            for label in ["Allow", "OK", "允许", "好"] where alert.buttons[label].exists {
+                alert.buttons[label].tap()
+                return true
+            }
+            return false
+        }
+    }
+
+    private func mark(_ name: String) { NSLog("PINKIE-MARK %@ %.3f", name, Date().timeIntervalSince1970) }
+
+    private func there(_ element: XCUIElement, _ what: String, _ seconds: TimeInterval = 90) -> Bool {
+        let found = element.waitForExistence(timeout: seconds)
+        XCTAssertTrue(found, "没等到：\(what)")
+        return found
+    }
+
+    private func dismissSavePassword(_ seconds: TimeInterval) {
+        let later = NSPredicate(format: "label == 'Not Now' OR label == '以后'")
+        let button = self.app.buttons.matching(later).firstMatch
+        if button.waitForExistence(timeout: seconds), button.isHittable { return button.tap() }
+        let outside = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons.matching(later).firstMatch
+        if outside.exists { outside.tap() }
+    }
+
+    private func signIn(_ password: String) {
+        let name = self.app.textFields["账号或邮箱"]
+        guard self.there(name, "登录页") else { return }
+        Thread.sleep(forTimeInterval: 3)
+        name.tap()
+        name.typeText("studio")
+        let field = self.app.secureTextFields["密码"]
+        field.tap()
+        field.typeText(password)
+    }
+
+    private func say(_ text: String, mark: String? = nil) {
+        let box = self.app.textViews.firstMatch.exists ? self.app.textViews.firstMatch : self.app.textFields["让 Pinkie 做点什么"]
+        box.tap()
+        if !self.app.keyboards.firstMatch.waitForExistence(timeout: 5) { box.tap() }
+        box.typeText(text)
+        let send = self.app.buttons["发送"]
+        guard self.there(send, "发送键", 60) else { return }
+        if let mark { self.mark(mark) }
+        send.tap()
+    }
+
+    func testEverythingThatMoves() throws {
+        self.app.launch()
+        self.signIn("wrong-password")
+        // Held down to show the squash; letting go gets the wrong-password shake.
+        self.mark("press-and-shake")
+        self.app.buttons["登录"].press(forDuration: 1.2)
+        Thread.sleep(forTimeInterval: 3)
+
+        self.app.terminate()
+        self.app.launch()
+        self.signIn("e2e-password")
+        self.app.buttons["登录"].tap()
+        self.dismissSavePassword(8)
+        _ = self.there(self.app.staticTexts.matching(NSPredicate(format: "label CONTAINS '电脑在线'")).firstMatch, "电脑在线", 120)
+        self.dismissSavePassword(3)
+        self.app.tap()
+
+        self.say("submit my work", mark: "send-and-rise")
+        let open = self.app.buttons["查看"]
+        if self.there(open, "确认卡", 150) {
+            open.tap()
+            let agree = self.app.buttons.matching(identifier: "发送")
+            _ = self.there(self.app.buttons["不要"], "确认卡内容")
+            self.mark("agree-pointer-spinner-tick")
+            agree.allElementsBoundByIndex.last { $0.isHittable }?.tap()
+            Thread.sleep(forTimeInterval: 4)
+        }
+
+        // Enough lines that the first ones are well off the screen.
+        for n in 1...6 {
+            self.say("note \(n)")
+            Thread.sleep(forTimeInterval: 8)
+        }
+        let latest = self.app.buttons["回到最新"]
+        XCTAssertFalse(latest.exists, "在最底下时不该有「回到最新」")
+        // Dragging the thread down also puts the keyboard away.
+        self.app.swipeDown(velocity: .fast)
+        self.mark("latest-appears")
+        self.app.swipeDown(velocity: .fast)
+        if self.there(latest, "回到最新", 30) {
+            Thread.sleep(forTimeInterval: 2)
+            self.mark("latest-tapped")
+            latest.tap()
+            XCTAssertTrue(latest.waitForNonExistence(timeout: 30), "点完「回到最新」还在")
+        }
+
+        // The stand-in computer keeps working on this one, so the stop ring stays.
+        self.say("use the computer", mark: "stop-ring")
+        let stop = self.app.buttons["停止"]
+        if self.there(stop, "停止键", 90) {
+            Thread.sleep(forTimeInterval: 4)
+            self.mark("stopped")
+            stop.tap()
+            Thread.sleep(forTimeInterval: 4)
+        }
+    }
+}
