@@ -37,6 +37,7 @@ class PinkieHomeTest {
     assertEquals("「QQ」有变化", automaticNote("【盯着】「QQ」有变化。下面是软件里的内容"))
     assertEquals("「发邮件」你同意了，只限这一次", automaticNote("[Wed 2026-12-23 13:41 PST] 【确认卡】「发邮件」用户同意了，只限这一次。先看一眼现场"))
     assertEquals("重启后接着做", automaticNote("【接着做】刚才电脑或碧琪重启了，这件事没有做完。"))
+    assertEquals("你选了：视频，补充：快点", automaticNote("【回答碧琪的提问】先做哪个？\n我的选择：视频\n补充：快点"))
     assertEquals("每日早报", automaticNote("【每日早报】请汇总今天要关注的事项。"))
     assertEquals("每日晚报", automaticNote("【每日晚报】请总结今天完成了什么。"))
     assertNull(automaticNote("帮我看看【盯着】是什么意思"))

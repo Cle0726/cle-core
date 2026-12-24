@@ -6,7 +6,6 @@ import ai.openclaw.app.pinkie.PinkieViewSize
 import android.graphics.BitmapFactory
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
@@ -54,6 +53,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+
+/** How often the home card refreshes its picture. */
+private const val HOME_GAP_MS = 2_500L
 
 private val suggestions = listOf("看看电脑上开着什么", "帮我盯着新消息", "整理一下下载文件夹")
 
@@ -119,7 +121,7 @@ private fun ComputerCard(
   val picture = rememberScreen(frame)
   val shape = RoundedCornerShape(30.dp)
   LaunchedEffect(open, watching) {
-    if (open && watching) live.followScreen(PinkieViewSize.SMALL)
+    if (open && watching) live.followScreen(PinkieViewSize.SMALL, gapMs = HOME_GAP_MS)
   }
   Column(
     modifier =
@@ -143,7 +145,7 @@ private fun ComputerCard(
         open && picture != null -> Image(bitmap = picture, contentDescription = "电脑画面", contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
         connected && state.rev > 0 && !state.available -> Text("这台电脑没有开放画面。", style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.7f))
         // Nothing to show yet: Pinkie's pointer waits.
-        else -> Canvas(Modifier.size(width = 40.dp, height = 58.dp)) { pointerMark() }
+        else -> SoftCanvas(Modifier.size(width = 40.dp, height = 58.dp)) { pointerMark() }
       }
     }
     Row(
