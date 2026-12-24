@@ -9,7 +9,7 @@ struct PinkieProblem: LocalizedError, Equatable {
     static let incomplete = PinkieProblem(text: "官方服务返回的内容不完整，请稍后再试。")
     static let unavailable = PinkieProblem(text: "官方服务暂时不可用，请稍后再试。")
     static let signInFirst = PinkieProblem(text: "请先登录。", signedOut: true)
-    static let offline = PinkieProblem(text: "没有连上电脑，请确认电脑开着，碧琪正在运行。")
+    static let offline = PinkieProblem(text: "没有连上电脑，请确认电脑开着，Pinkie 正在运行。")
 }
 
 /// What this phone keeps after signing in. Never holds the account password or the account's own token.

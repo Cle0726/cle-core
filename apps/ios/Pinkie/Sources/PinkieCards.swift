@@ -56,6 +56,8 @@ final class PinkieCards {
     private(set) var commands: [PinkieCommand] = []
     /// Pinkie finishes things without asking. Nil until the computer has said.
     private(set) var fullTrust: Bool?
+    /// The daily morning and evening report. Nil until the computer has said.
+    private(set) var briefing: Bool?
     private let request: PinkieRequest
 
     init(request: @escaping PinkieRequest) { self.request = request }
@@ -72,6 +74,15 @@ final class PinkieCards {
 
     func setFullTrust(_ on: Bool) async throws { self.fullTrust = try await self.trust("set", jsonText(["full": on])) }
 
+    func refreshBriefing() async throws { self.briefing = try await self.briefing("status", "{}") }
+
+    func setBriefing(_ on: Bool) async throws { self.briefing = try await self.briefing("set", jsonText(["enabled": on])) }
+
+    private func briefing(_ method: String, _ params: String) async throws -> Bool {
+        struct Reply: Decodable { var enabled: Bool }
+        return try await JSONDecoder().decode(Reply.self, from: self.request("pinkie.briefing.\(method)", params, 20)).enabled
+    }
+
     private func trust(_ method: String, _ params: String) async throws -> Bool {
         struct Reply: Decodable { var full: Bool }
         return try await JSONDecoder().decode(Reply.self, from: self.request("pinkie.trust.\(method)", params, 20)).full
@@ -81,6 +92,7 @@ final class PinkieCards {
         self.waiting = []
         self.commands = []
         self.fullTrust = nil
+        self.briefing = nil
     }
 
     func agree(_ card: PinkieCard, body: String) async throws {

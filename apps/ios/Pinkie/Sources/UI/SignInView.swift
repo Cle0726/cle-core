@@ -1,38 +1,73 @@
 import SwiftUI
 
+/// The name, written by Pinkie's own pointer, over a small card with the two fields.
 struct SignInView: View {
+    private enum Target { case name, password }
+
     let model: PinkieModel
     @State private var name = ""
     @State private var password = ""
     @State private var doing = Doing()
-    @FocusState private var onPassword: Bool
+    @FocusState private var typing: Target?
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 14) {
-                Avatar(size: 96).padding(.top, 88)
-                Text("碧琪").font(.largeTitle.weight(.semibold)).padding(.bottom, 20)
-                Field(label: "账号", text: self.$name)
+        VStack(spacing: 0) {
+            // Takes what the card and the keyboard leave, and shrinks with it.
+            Wordmark()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .contentShape(.rect)
+                .onTapGesture { self.typing = nil }
+            self.card
+        }
+        .padding(.horizontal, 20)
+        .padding(.bottom, 16)
+        .frame(maxWidth: 460)
+        .frame(maxWidth: .infinity)
+    }
+
+    private var card: some View {
+        VStack(spacing: 0) {
+            self.row("账号", .name) {
+                TextField("", text: self.$name)
                     .textContentType(.username)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .submitLabel(.next)
-                    .onSubmit { self.onPassword = true }
-                Field(label: "密码", text: self.$password, secure: true)
+                    .onSubmit { self.typing = .password }
+            }
+            RowDivider()
+            self.row("密码", .password) {
+                SecureField("", text: self.$password)
                     .textContentType(.password)
-                    .focused(self.$onPassword)
                     .submitLabel(.go)
                     .onSubmit(self.submit)
-                Problem(text: self.doing.problem)
-                Button(action: self.submit) { Text(self.doing.busy ? "登录中…" : "登录").frame(maxWidth: .infinity) }
-                    .buttonStyle(MainPill())
-                    .disabled(self.doing.busy)
             }
-            .padding(.horizontal, 28)
-            .frame(maxWidth: 460)
-            .frame(maxWidth: .infinity)
+            // The line for a problem is always there, so the fields do not jump when one appears.
+            Color.clear.frame(height: 34).overlay { Problem(text: self.doing.problem).lineLimit(2).minimumScaleFactor(0.8) }
+            Button(action: self.submit) { Text(self.doing.busy ? "登录中…" : "登录").frame(maxWidth: .infinity, minHeight: 58) }
+                .buttonStyle(MainPill())
+                .disabled(self.doing.busy)
         }
-        .scrollDismissesKeyboard(.interactively)
+        .padding(.horizontal, 22)
+        .padding(.top, 8)
+        .padding(.bottom, 20)
+        .background(Glass.cell, in: .rect(cornerRadius: 34, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 34, style: .continuous).strokeBorder(Glass.edge, lineWidth: 1))
+    }
+
+    /// A line of the card: the label on the left, what is typed on the right.
+    private func row(_ label: String, _ target: Target, @ViewBuilder input: () -> some View) -> some View {
+        HStack(spacing: 16) {
+            Text(label).font(.subheadline.weight(.medium)).foregroundStyle(Glass.inkSoft).accessibilityHidden(true)
+            input()
+                .font(.title3)
+                .multilineTextAlignment(.trailing)
+                .focused(self.$typing, equals: target)
+                .accessibilityLabel(label)
+        }
+        .frame(minHeight: 60)
+        .contentShape(.rect)
+        .onTapGesture { self.typing = target }
     }
 
     private func submit() {
@@ -55,9 +90,12 @@ struct ComputersView: View {
                     Text("我的电脑").font(.title2.weight(.semibold))
                 }
                 .frame(height: 56)
-                VStack(alignment: .leading, spacing: 10) {
-                    ForEach(self.model.computers ?? []) { self.row($0) }
-                    if self.model.computers?.isEmpty == true { Text("在电脑的碧琪里登录同一个账号").foregroundStyle(Glass.inkSoft).padding(8) }
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(Array((self.model.computers ?? []).enumerated()), id: \.element.id) { index, computer in
+                        if index > 0 { RowDivider() }
+                        self.row(computer)
+                    }
+                    if self.model.computers?.isEmpty == true { Text("在电脑的 Pinkie 里登录同一个账号").foregroundStyle(Glass.inkSoft).padding(8) }
                     if self.model.computers == nil || self.doing.busy {
                         HStack(spacing: 10) {
                             ProgressView()
@@ -66,15 +104,18 @@ struct ComputersView: View {
                         .padding(8)
                     }
                 }
-                .padding(14)
+                .padding(.vertical, 4)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .glass(.rect(cornerRadius: Glass.Radius.card, style: .continuous))
                 Problem(text: self.doing.problem).frame(maxWidth: .infinity)
-                if self.onClose == nil {
-                    Button("退出登录") { self.doing.run { await self.model.signOut() } }.foregroundStyle(Glass.inkSoft).frame(maxWidth: .infinity, minHeight: 44)
-                }
             }
             .padding(.horizontal, 16)
+        }
+        // At the bottom of the screen, where computers arriving in the list cannot push it.
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if self.onClose == nil {
+                Button("退出登录") { self.doing.run { await self.model.signOut() } }.foregroundStyle(Glass.inkSoft).frame(maxWidth: .infinity, minHeight: 44)
+            }
         }
         .task {
             while !Task.isCancelled {
@@ -106,7 +147,7 @@ struct ComputersView: View {
                 if online { Text(current ? "已连接" : "连接").font(.subheadline.weight(.semibold)).foregroundStyle(Glass.accent) }
             }
             .padding(16)
-            .cell()
+            .contentShape(.rect)
         }
         .buttonStyle(.plain)
         .disabled(!online || self.doing.busy)

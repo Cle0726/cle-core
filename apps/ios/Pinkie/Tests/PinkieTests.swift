@@ -214,12 +214,13 @@ struct ChatTests {
         #expect(automaticNote("【接着做】刚才电脑重启了\n原来的要求") == "重启后接着做")
         #expect(automaticNote("[Tue 2026-12-23 14:00 GMT+8] 【盯着】工作群有新内容。下面是原文") == "工作群有新内容")
         #expect(automaticNote("帮我盯着群") == nil)
+        #expect(automaticNote("【回答碧琪的提问】先做哪个？\n我的选择：视频\n补充：快点") == "你选了：视频，补充：快点")
         #expect(automaticNote("【确认卡】「发邮件」用户同意了，只限这一次。先看一眼") == "「发邮件」你同意了，只限这一次")
         #expect(automaticNote("【每日早报】请汇总今天要关注的事项。") == "每日早报")
         #expect(automaticNote("【每日晚报】请总结今天完成了什么。") == "每日晚报")
         #expect(toolLabel("computer") == "正在操作电脑")
         #expect(toolLabel("daily_briefing") == "正在写早晚报")
-        #expect(PinkieLiveState(working: .init(tool: "app_browser")).label == "碧琪在看网页")
+        #expect(PinkieLiveState(working: .init(tool: "app_browser")).label == "Pinkie 在看网页")
     }
 }
 

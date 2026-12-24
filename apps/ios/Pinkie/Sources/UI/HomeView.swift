@@ -19,16 +19,30 @@ struct HomeView: View {
     @State private var hiddenSince: Int64 = 0
 
     private var connected: Bool { self.model.connection == .on }
+    /// The home with the computer on it, rather than a conversation.
+    private var blank: Bool { self.model.chat.map(isBlank) ?? false }
 
     var body: some View {
         ZStack(alignment: .topTrailing) {
             if let chat = self.model.chat {
-                ChatPane(chat: chat, cards: self.model.cards, member: self.model.membership, onPlans: { self.plans = true }) { self.card = $0 }
+                ChatPane(chat: chat, cards: self.model.cards, member: self.model.membership, onPlans: { self.plans = true }, onOpen: { self.card = $0 }) {
+                    DeskView(
+                        live: self.model.live,
+                        connected: self.connected,
+                        watching: !self.full && self.sheet == nil && self.card == nil,
+                        onOpen: { self.full = true },
+                        onTakeOver: {
+                            self.full = true
+                            Task { try? await self.model.live.takeOver() }
+                        },
+                        onPick: { chat.input = $0 }
+                    )
+                }
             } else {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             let since = self.model.live.state.since
-            if self.connected, self.model.live.state.available, since > 0, since != self.hiddenSince, !self.full {
+            if self.connected, self.model.live.state.available, since > 0, since != self.hiddenSince, !self.full, !self.blank {
                 MiniWindow(live: self.model.live, onOpen: { self.full = true }, onClose: { self.hiddenSince = since })
                     .padding(.top, 8)
                     .padding(.trailing, 14)
@@ -82,32 +96,44 @@ struct HomeView: View {
         HStack {
             RoundButton(icon: "line.3.horizontal", label: "菜单") { self.sheet = .menu }
             Spacer(minLength: 8)
-            Button { self.sheet = .chats } label: {
-                HStack(spacing: 9) {
-                    Avatar(size: 36)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(sessionTitle(self.model.chat?.sessionKey ?? self.model.mainKey, mainKey: self.model.mainKey, sessions: self.model.chat?.sessions ?? [])).font(.subheadline.weight(.semibold)).lineLimit(1)
-                        HStack(spacing: 5) {
-                            Circle().fill(self.connected ? Glass.good : Glass.inkSoft.opacity(0.5)).frame(width: 7, height: 7)
-                            Text(self.status).font(.caption2).foregroundStyle(Glass.inkSoft)
-                        }
-                    }
-                }
-                .padding(.leading, 6)
-                .padding(.trailing, 16)
-                .padding(.vertical, 5)
-                .contentShape(.capsule)
+            // The right button never changes, so a tap aimed at it cannot land on something else.
+            if self.blank {
+                Button { self.sheet = .chats } label: { WordmarkTitle().frame(width: 120, height: 46).contentShape(.rect) }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("对话列表")
+            } else {
+                self.conversationBar
             }
-            .buttonStyle(.plain)
-            .glass(.capsule)
-            .frame(maxWidth: 230)
-            .accessibilityElement(children: .combine)
-            .accessibilityHint("对话列表")
             Spacer(minLength: 8)
             RoundButton(icon: "desktopcomputer", label: "看电脑") { self.full = true }.disabled(!self.connected).opacity(self.connected ? 1 : 0.5)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 6)
+        .topFade()
+    }
+
+    @ViewBuilder private var conversationBar: some View {
+        Button { self.sheet = .chats } label: {
+            HStack(spacing: 9) {
+                Avatar(size: 36)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(sessionTitle(self.model.chat?.sessionKey ?? self.model.mainKey, mainKey: self.model.mainKey, sessions: self.model.chat?.sessions ?? [])).font(.subheadline.weight(.semibold)).lineLimit(1)
+                    HStack(spacing: 5) {
+                        Circle().fill(self.connected ? Glass.good : Glass.inkSoft.opacity(0.5)).frame(width: 7, height: 7)
+                        Text(self.status).font(.caption2).foregroundStyle(Glass.inkSoft)
+                    }
+                }
+            }
+            .padding(.leading, 6)
+            .padding(.trailing, 16)
+            .padding(.vertical, 5)
+            .contentShape(.capsule)
+        }
+        .buttonStyle(.plain)
+        .glass(.capsule)
+        .frame(maxWidth: 230)
+        .accessibilityElement(children: .combine)
+        .accessibilityHint("对话列表")
     }
 
     private var status: String {
@@ -119,6 +145,8 @@ struct HomeView: View {
 private struct Row: View {
     let title: String
     var selected = false
+    /// Inside a grouped list the group draws the background.
+    var grouped = false
     let action: () -> Void
 
     var body: some View {
@@ -128,7 +156,8 @@ private struct Row: View {
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(16)
-                .background(self.selected ? Glass.picked : Glass.cell, in: .rect(cornerRadius: Glass.Radius.cell, style: .continuous))
+                .background(self.selected ? Glass.picked : self.grouped ? Color.clear : Glass.cell, in: .rect(cornerRadius: Glass.Radius.cell, style: .continuous))
+                .contentShape(.rect)
         }
         .buttonStyle(.plain)
     }
@@ -137,10 +166,12 @@ private struct Row: View {
 private struct ChatsSheet: View {
     let model: PinkieModel
     let onClose: () -> Void
+    /// What was known when the sheet opened; a refresh shows next time, so rows never move under a finger.
+    @State private var known: [OpenClawChatSessionEntry] = []
 
     var body: some View {
         PaneSheet(title: "对话") {
-            let sessions = self.model.chat?.sessions ?? []
+            let sessions = self.known.isEmpty ? self.model.chat?.sessions ?? [] : self.known
             let rows = visibleSessions(sessions, mainKey: self.model.mainKey)
             ScrollView {
                 VStack(spacing: 6) {
@@ -153,7 +184,10 @@ private struct ChatsSheet: View {
                 self.onClose()
             } label: { Text("新对话").frame(maxWidth: .infinity) }.buttonStyle(MainPill())
         }
-        .onAppear { self.model.chat?.refresh() }
+        .onAppear {
+            self.known = self.model.chat?.sessions ?? []
+            self.model.chat?.refresh()
+        }
     }
 
     private func row(_ key: String, _ sessions: [OpenClawChatSessionEntry]) -> some View {
@@ -176,25 +210,42 @@ private struct MenuSheet: View {
             ScrollView { self.rows }.scrollBounceBehavior(.basedOnSize)
         }
         .task { try? await self.model.cards.refreshTrust() }
+        .task { try? await self.model.cards.refreshBriefing() }
         .task { await self.model.refreshMembership() }
     }
 
     private var rows: some View {
         VStack(spacing: 14) {
             if let member = self.model.membership { MembershipCell(member: member, onUpgrade: self.onPlans) }
-            VStack(spacing: 6) {
-                if let full = self.model.cards.fullTrust {
-                    Toggle("完全授权", isOn: Binding(get: { full }, set: { on in self.doing.run { try await self.model.cards.setFullTrust(on) } }))
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 11)
-                        .cell()
-                        .disabled(self.doing.busy)
-                }
-                Row(title: "课表") { self.timetable.shown = true }
-                Row(title: "我的电脑", action: self.onComputers)
-                Row(title: "退出登录") { self.doing.run { await self.model.signOut() } }
+            VStack(spacing: 0) {
+                self.switchRow("完全授权", on: self.model.cards.fullTrust) { try await self.model.cards.setFullTrust($0) }
+                RowDivider()
+                self.switchRow("每日早晚报", on: self.model.cards.briefing) { try await self.model.cards.setBriefing($0) }
+                RowDivider()
+                Row(title: "课表", grouped: true) { self.timetable.shown = true }
+                RowDivider()
+                Row(title: "我的电脑", grouped: true, action: self.onComputers)
+                RowDivider()
+                Row(title: "退出登录", grouped: true) { self.doing.run { await self.model.signOut() } }
             }
+            .cell()
             Problem(text: self.doing.problem)
         }
+    }
+
+    /// Unknown until the computer says: no switch rather than a wrong one, in a row of the same height.
+    private func switchRow(_ title: String, on: Bool?, set: @escaping @MainActor (Bool) async throws -> Void) -> some View {
+        HStack {
+            Text(title).accessibilityHidden(on != nil)
+            Spacer()
+            if let on {
+                Toggle(title, isOn: Binding(get: { on }, set: { next in self.doing.run { try await set(next) } }))
+                    .labelsHidden()
+                    .tint(Glass.accent)
+                    .disabled(self.doing.busy)
+            }
+        }
+        .padding(.horizontal, 16)
+        .frame(height: 54)
     }
 }
