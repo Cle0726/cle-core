@@ -2,6 +2,13 @@
 
 Docs: https://docs.openclaw.ai
 
+## 2027.1.3
+
+### Changes
+
+- **C.le. Core v2027.1.3:** bump the release version across package metadata, shrinkwraps, build identity, and release packaging.
+- **K6 parity fixes (#1612):** in-app preview for Office documents, versioned artifact reader cache, feedback dialog keyboard focus, study game paper and ink theme sync, project composer and workbench layout.
+
 ## 2027.1.2
 
 ### Changes
