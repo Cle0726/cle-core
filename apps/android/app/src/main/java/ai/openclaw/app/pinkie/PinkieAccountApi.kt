@@ -9,6 +9,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -105,6 +106,7 @@ class PinkieAccountApi(
 
     // Opening a tier asks the account service several times; a short limit would report a failure that did not happen.
     private const val REDEEM_WAIT_S = 45L
+    private const val PHONE_MODEL = "hy4-flash"
   }
 
   private val base = baseUrl.toHttpUrl()
@@ -203,6 +205,54 @@ class PinkieAccountApi(
       body = buildJsonObject { put("code", code) },
       http = client.newBuilder().callTimeout(REDEEM_WAIT_S, TimeUnit.SECONDS).build(),
     ).requireOk()
+
+  /** The model answers as a stream only; the pieces are put together here. */
+  suspend fun ask(
+    session: PinkieSession,
+    system: String,
+    user: String,
+  ): String {
+    fun message(
+      role: String,
+      text: String,
+    ) = buildJsonObject {
+      put("role", role)
+      put("content", text)
+    }
+    val request =
+      Request
+        .Builder()
+        .url(base.newBuilder().encodedPath("/v1/chat/completions").build())
+        .header("Authorization", "Bearer ${session.modelKey}")
+        .post(
+          buildJsonObject {
+            put("model", PHONE_MODEL)
+            put("stream", true)
+            put("temperature", 0)
+            put("messages", JsonArray(listOf(message("system", system), message("user", user))))
+          }.toString().toRequestBody("application/json".toMediaType()),
+        ).build()
+    return withContext(Dispatchers.IO) {
+      try {
+        client.newBuilder().callTimeout(60, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS).build().newCall(request).execute().use { response ->
+          if (!response.isSuccessful) throw PinkieException("模型暂时没有回答。")
+          val answer = StringBuilder()
+          val source = response.body.source()
+          while (true) {
+            val line = source.readUtf8Line() ?: break
+            if (!line.startsWith("data:")) continue
+            val piece = runCatching { json.parseToJsonElement(line.removePrefix("data:").trim()) as? JsonObject }.getOrNull() ?: continue
+            val choice = (piece["choices"] as? JsonArray)?.firstOrNull() as? JsonObject
+            answer.append((choice?.get("delta") as? JsonObject).text("content").orEmpty())
+          }
+          if (answer.isEmpty()) throw PinkieException("模型暂时没有回答。")
+          answer.toString()
+        }
+      } catch (_: IOException) {
+        throw PinkieException("连不上官方服务，请检查网络后再试。")
+      }
+    }
+  }
 
   /** Removes this phone from the account. The local copy goes either way; a missed call can be cleaned up from the computer. */
   suspend fun signOut(session: PinkieSession) = quietly { call("/pinkie/v1/self", method = "DELETE", headers = session.link()) }

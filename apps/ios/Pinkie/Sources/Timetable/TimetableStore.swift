@@ -105,13 +105,15 @@ final class NotificationTaps: NSObject, UNUserNotificationCenterDelegate {
         UNUserNotificationCenter.current().delegate = self
     }
 
+    private nonisolated static func isOurs(_ id: String) -> Bool { id.hasPrefix("class-") || id.hasPrefix("school-") }
+
     // The forms with a completion handler: UIKit wants the answer on the thread it asked on.
     nonisolated func userNotificationCenter(_: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler done: @escaping () -> Void) {
-        if response.notification.request.identifier.hasPrefix("class-") { Task { @MainActor in self.store.shown = true } }
+        if Self.isOurs(response.notification.request.identifier) { Task { @MainActor in self.store.shown = true } }
         done()
     }
 
     nonisolated func userNotificationCenter(_: UNUserNotificationCenter, willPresent notification: UNNotification, withCompletionHandler done: @escaping (UNNotificationPresentationOptions) -> Void) {
-        done(notification.request.identifier.hasPrefix("class-") ? [.banner, .list, .sound] : [])
+        done(Self.isOurs(notification.request.identifier) ? [.banner, .list, .sound] : [])
     }
 }

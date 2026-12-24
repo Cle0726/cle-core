@@ -12,7 +12,10 @@ data class SchoolAdapter(
   val url: String = "",
   val note: String = "",
   val by: String = "",
-)
+) {
+  /** Pinkie's own scripts ask the system itself; the others read the page that is open. */
+  val readsAnywhere: Boolean get() = script.startsWith("PINKIE-")
+}
 
 @Serializable
 data class School(
@@ -27,7 +30,7 @@ private data class SchoolIndex(
   val schools: List<School>,
 )
 
-/** The scripts from ShiGuangSchedule/shiguang_warehouse that ship with the app. */
+/** The scripts that ship with the app: from ShiGuangSchedule/shiguang_warehouse, and Pinkie's own. */
 class SchoolScripts(
   private val assets: AssetManager,
 ) {
@@ -37,14 +40,17 @@ class SchoolScripts(
 
   fun runnable(adapter: SchoolAdapter): String = runnable(bridge = read("bridge.js"), script = read("scripts/${adapter.script}"))
 
+  /** Runs in every page of a school's site. */
+  fun signIn(): String = read("signin.js")
+
   private fun read(path: String): String = assets.open("kebiao/$path").bufferedReader().use { it.readText() }
 }
 
-/** Schools whose name or id contains what was typed; the general systems come first. */
+/** Schools whose name or id contains what was typed; for a school that is not there, the general systems. */
 fun List<School>.matching(typed: String): List<School> {
   val wanted = typed.trim()
   if (wanted.isEmpty()) return this
-  return filter { it.name.contains(wanted, ignoreCase = true) || it.id.contains(wanted, ignoreCase = true) }
+  return filter { it.name.contains(wanted, ignoreCase = true) || it.id.contains(wanted, ignoreCase = true) }.ifEmpty { filter { it.id.endsWith("_jiaowu") } }
 }
 
 /** The script in a scope of its own; the bridge can look up its check functions by name. */

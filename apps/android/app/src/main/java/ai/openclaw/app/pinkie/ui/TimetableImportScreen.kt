@@ -2,21 +2,15 @@ package ai.openclaw.app.pinkie.ui
 
 import ai.openclaw.app.NodeApp
 import ai.openclaw.app.pinkie.timetable.ImportQuestion
+import ai.openclaw.app.pinkie.timetable.LastSchool
 import ai.openclaw.app.pinkie.timetable.School
 import ai.openclaw.app.pinkie.timetable.SchoolAdapter
+import ai.openclaw.app.pinkie.timetable.SchoolPage
 import ai.openclaw.app.pinkie.timetable.SchoolScripts
+import ai.openclaw.app.pinkie.timetable.SchoolVisit
 import ai.openclaw.app.pinkie.timetable.TimetableImport
 import ai.openclaw.app.pinkie.timetable.matching
-import android.annotation.SuppressLint
-import android.content.Context
-import android.net.http.SslError
-import android.webkit.CookieManager
-import android.webkit.SslErrorHandler
-import android.webkit.WebChromeClient
-import android.webkit.WebResourceRequest
-import android.webkit.WebSettings
-import android.webkit.WebView
-import android.webkit.WebViewClient
+import ai.openclaw.app.pinkie.timetable.pageSays
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -64,8 +58,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.webkit.WebViewCompat
-import androidx.webkit.WebViewFeature
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
@@ -79,7 +71,10 @@ internal fun SchoolsScreen(
   onBack: () -> Unit,
   onPick: (School, SchoolAdapter) -> Unit,
 ) {
-  val schools by produceState<List<School>>(emptyList()) { value = withContext(Dispatchers.IO) { SchoolScripts(app.assets).schools() } }
+  val schools by produceState<List<School>>(emptyList()) {
+    // The user's own school first.
+    value = withContext(Dispatchers.IO) { SchoolScripts(app.assets).schools().sortedByDescending { it.id == app.schools.last?.id } }
+  }
   var typed by rememberSaveable { mutableStateOf("") }
   // A school with several systems asks which one.
   var open by remember { mutableStateOf<String?>(null) }
@@ -111,114 +106,6 @@ internal fun SchoolsScreen(
   }
 }
 
-/** The school's own site. The user signs in there; Pinkie never sees or keeps the password. */
-private class SchoolPage(
-  context: Context,
-) {
-  /** Desktop pages carry the table some phone pages leave out. */
-  private val desktopAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36"
-  var address by mutableStateOf("")
-  var progress by mutableStateOf(100)
-    private set
-  var canGoBack by mutableStateOf(false)
-    private set
-  var untrusted by mutableStateOf<SslErrorHandler?>(null)
-    private set
-  var desktop by mutableStateOf(false)
-    private set
-  val view = WebView(context)
-  private val phoneAgent = view.settings.userAgentString
-
-  /** False on a phone whose system web component is years old. */
-  val listens = WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)
-
-  init {
-    setUp()
-  }
-
-  @SuppressLint("SetJavaScriptEnabled")
-  private fun setUp() {
-    view.settings.apply {
-      javaScriptEnabled = true
-      domStorageEnabled = true
-      useWideViewPort = true
-      loadWithOverviewMode = true
-      builtInZoomControls = true
-      displayZoomControls = false
-      allowFileAccess = false
-      allowContentAccess = false
-      mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
-    }
-    CookieManager.getInstance().setAcceptThirdPartyCookies(view, true)
-    view.webChromeClient =
-      object : WebChromeClient() {
-        override fun onProgressChanged(
-          view: WebView,
-          newProgress: Int,
-        ) {
-          progress = newProgress
-        }
-      }
-    view.webViewClient =
-      object : WebViewClient() {
-        // Links into other apps stay out; school sites live in the web page.
-        override fun shouldOverrideUrlLoading(
-          view: WebView,
-          request: WebResourceRequest,
-        ): Boolean = request.url.scheme !in setOf("http", "https", "about", "data", "blob")
-
-        override fun doUpdateVisitedHistory(
-          view: WebView,
-          url: String,
-          isReload: Boolean,
-        ) {
-          address = url
-          canGoBack = view.canGoBack()
-        }
-
-        override fun onPageFinished(
-          view: WebView,
-          url: String,
-        ) {
-          // The sign-in is worth keeping even if the app is closed a moment later.
-          CookieManager.getInstance().flush()
-        }
-
-        override fun onReceivedSslError(
-          view: WebView,
-          handler: SslErrorHandler,
-          error: SslError,
-        ) {
-          untrusted?.cancel()
-          untrusted = handler
-        }
-      }
-  }
-
-  @SuppressLint("RequiresFeature")
-  fun listen(onMessage: (String) -> Unit) {
-    if (listens) WebViewCompat.addWebMessageListener(view, "pinkieTimetable", setOf("*")) { _, message, _, isMainFrame, _ -> if (isMainFrame) onMessage(message.data.orEmpty()) }
-  }
-
-  fun go(typed: String) {
-    val wanted = typed.trim()
-    if (wanted.isEmpty()) return
-    view.loadUrl(if (wanted.startsWith("http://") || wanted.startsWith("https://")) wanted else "https://$wanted")
-  }
-
-  fun switchAgent() {
-    desktop = !desktop
-    view.settings.userAgentString = if (desktop) desktopAgent else phoneAgent
-    view.reload()
-  }
-
-  fun trust(yes: Boolean) {
-    val handler = untrusted ?: return
-    untrusted = null
-    if (yes) handler.proceed() else handler.cancel()
-  }
-}
-
 @Composable
 internal fun TimetableImportScreen(
   app: NodeApp,
@@ -229,17 +116,44 @@ internal fun TimetableImportScreen(
 ) {
   val context = LocalContext.current
   val page = remember { SchoolPage(context) }
-  val importing = remember { TimetableImport(school.name, app.timetable) { script -> page.view.evaluateJavascript(script, null) } }
+  val answers = remember { mutableMapOf<String, String>() }
+  val importing = remember { TimetableImport(school.name, app.timetable, answers) { script -> page.view.evaluateJavascript(script, null) } }
   val state by importing.state.collectAsState()
   val focus = LocalFocusManager.current
   val behind = rememberHazeState()
 
-  LaunchedEffect(Unit) {
-    page.listen(importing::receive)
-    page.address = adapter.url
-    page.go(adapter.url)
+  val visit = remember { SchoolVisit(app.schools) }
+  var keep by remember { mutableStateOf(app.schools.keep) }
+  var signedIn by remember { mutableStateOf(false) }
+
+  fun read(asking: TimetableImport.Asking) {
+    importing.begin(asking)
+    page.view.evaluateJavascript(SchoolScripts(app.assets).runnable(adapter), null)
   }
-  LaunchedEffect(state.finished) { if (state.finished) onDone(state.needsSetup) }
+
+  LaunchedEffect(Unit) {
+    page.listen(SchoolScripts(app.assets).signIn()) { origin, message ->
+      importing.receive(message)
+      visit.receive(origin, message)?.let { page.view.evaluateJavascript(it, null) }
+      when (pageSays(message)) {
+        "form" -> signedIn = false
+        "clear" -> {
+          signedIn = true
+          if (!importing.state.value.finished) read(TimetableImport.Asking.OnlyNew)
+        }
+      }
+    }
+    val last = app.schools.last
+    val start = if (last?.id == school.id && last.script == adapter.script) last.address else adapter.url
+    page.address = start
+    page.go(start)
+  }
+  LaunchedEffect(state.finished) {
+    if (state.finished) {
+      app.schoolWatch.begin(LastSchool(school.id, adapter.script, page.entrance, page = page.address, desktop = page.desktop, answers = answers), importing.notices)
+      onDone(state.needsSetup)
+    }
+  }
   BackHandler { if (page.canGoBack) page.view.goBack() else onBack() }
 
   Box(modifier = Modifier.fillMaxSize()) {
@@ -269,11 +183,22 @@ internal fun TimetableImportScreen(
       // Without the clip a page's first frame paints over the bar above it.
       AndroidView(factory = { page.view }, onRelease = { it.destroy() }, modifier = Modifier.fillMaxWidth().weight(1f).clipToBounds())
       Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        val line = if (page.listens) state.message ?: "登录后打开课表那一页" else "请先更新手机的系统网页组件（WebView）"
+        val line =
+          when {
+            !page.listens -> "请先更新手机的系统网页组件（WebView）"
+            signedIn -> state.message ?: "正在读取课表…"
+            else -> "登录后自动导入"
+          }
         Text(line, style = MaterialTheme.typography.bodyMedium, color = LocalGlass.current.inkSoft, maxLines = 2)
-        MainPill(text = "导入课表", enabled = page.listens && page.progress == 100, modifier = Modifier.fillMaxWidth()) {
-          importing.begin()
-          page.view.evaluateJavascript(SchoolScripts(app.assets).runnable(adapter), null)
+        Column(modifier = Modifier.fillMaxWidth().clip(Radii.cell).background(LocalGlass.current.cell)) {
+          SwitchRow("保持登录", on = keep, enabled = true) {
+            keep = it
+            app.schools.keep = it
+          }
+        }
+        // Pages that did not give the classes by themselves: the user opens the right one and asks again.
+        if (signedIn && !(state.running && adapter.readsAnywhere)) {
+          MainPill(text = "导入课表", enabled = page.progress == 100, modifier = Modifier.fillMaxWidth()) { read(TimetableImport.Asking.Everything) }
         }
       }
     }

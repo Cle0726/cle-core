@@ -147,4 +147,26 @@ class TimetableImportTest {
     assertEquals(listOf(1..2, 2..3, 9..11), placed.map { it.second })
     assertEquals(listOf(2, 1), sideBySide(placed).map { it.size })
   }
+
+  private fun choose(items: String) = importing.receive("""{"action":"select","id":"p9","data":{"title":"学期","items":"$items","selected":0}}""")
+
+  @Test
+  fun asksOnceThenRemembers() {
+    val answers = mutableMapOf<String, String>()
+    importing = TimetableImport("测试大学", store, answers) { said += it }
+    importing.begin(TimetableImport.Asking.OnlyNew)
+    choose("[\\\"春\\\",\\\"秋\\\"]")
+    importing.reply(importing.state.value.question!!, JsonPrimitive(1))
+    assertEquals(mapOf("学期" to "秋"), answers)
+
+    // In the background: known answers are given, the rest is declined, and nothing waits for the user.
+    said.clear()
+    importing.begin(TimetableImport.Asking.Nothing)
+    choose("[\\\"秋\\\",\\\"春\\\"]")
+    choose("[\\\"夏\\\"]")
+    importing.receive("""{"action":"alert","id":"p1","data":{"title":"课表","text":"请先登录","confirm":"好"}}""")
+    assertNull(importing.state.value.question)
+    assertEquals(listOf("0", "null", "true"), said.map { it.substringAfter("true, ").removeSuffix(")") })
+    assertEquals("请先登录", importing.state.value.message)
+  }
 }

@@ -441,7 +441,7 @@ private fun MenuSheet(
 
 /** [on] is null until the computer says; then no switch rather than a wrong one, in a row of the same height. */
 @Composable
-private fun SwitchRow(
+internal fun SwitchRow(
   title: String,
   on: Boolean?,
   enabled: Boolean,
