@@ -8,6 +8,10 @@ import ai.openclaw.app.pinkie.PinkieLink
 import ai.openclaw.app.pinkie.PinkieLiveScreen
 import ai.openclaw.app.pinkie.PinkieShareInbox
 import ai.openclaw.app.pinkie.timetable.ClassReminders
+import ai.openclaw.app.pinkie.timetable.NoticeReader
+import ai.openclaw.app.pinkie.timetable.SchoolMemory
+import ai.openclaw.app.pinkie.timetable.SchoolWatch
+import ai.openclaw.app.pinkie.timetable.SchoolWatchJob
 import ai.openclaw.app.pinkie.timetable.TimetableStore
 import android.app.Application
 import android.os.StrictMode
@@ -34,7 +38,18 @@ class NodeApp : Application() {
   val pinkieShare: PinkieShareInbox = PinkieShareInbox()
 
   /** The user's classes, kept on this phone. */
+  val schools: SchoolMemory by lazy { SchoolMemory(read = { prefs.getString("pinkie.schools") }, write = { prefs.putString("pinkie.schools", it) }) }
   val timetable: TimetableStore by lazy { TimetableStore(File(filesDir, "timetable.json"), onChange = { classReminders.schedule() }) }
+
+  /** Keeps the classes as the school has them. */
+  val schoolWatch: SchoolWatch by lazy { SchoolWatch(this, schools, timetable, NoticeReader(pinkie::ask)) }
+
+  /** Stopping the app by hand takes its alarms and jobs away; opening it brings them back. */
+  fun resumeTimetable() {
+    if (schools.last != null) SchoolWatchJob.keep(this)
+    val classes = timetable.state.value.courses
+    if (classes.isNotEmpty()) classReminders.schedule()
+  }
 
   val classReminders: ClassReminders by lazy { ClassReminders(this) { timetable.state.value } }
 

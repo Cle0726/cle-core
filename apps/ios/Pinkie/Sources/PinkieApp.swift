@@ -2,13 +2,20 @@ import SwiftUI
 
 @main
 struct PinkieApp: App {
-    @State private var model = PinkieModel()
+    @State private var model: PinkieModel
+    @State private var watch: SchoolWatch
     @State private var timetable: TimetableStore
     private let taps: NotificationTaps
     @Environment(\.scenePhase) private var phase
 
     init() {
-        let timetable = TimetableStore()
+        let timetable = TimetableStore(), model = PinkieModel(), memory = SchoolMemory()
+        #if DEBUG
+        // UI tests need not wait until the last look is old.
+        if ProcessInfo.processInfo.arguments.contains("--look-now") { memory.checkedAt = nil }
+        #endif
+        self._model = State(initialValue: model)
+        self._watch = State(initialValue: SchoolWatch(store: timetable, memory: memory, reader: NoticeReader { try await model.ask($0, $1) }))
         self._timetable = State(initialValue: timetable)
         self.taps = NotificationTaps(store: timetable)
         #if DEBUG
@@ -20,21 +27,26 @@ struct PinkieApp: App {
         WindowGroup {
             RootView(model: self.model)
                 .environment(self.timetable)
+                .environment(self.watch)
                 .onChange(of: self.phase) { _, phase in
                     switch phase {
                     case .active:
                         self.model.wake()
                         ClassReminders.schedule(self.timetable.timetable)
+                        Task { await self.watch.check() }
                     case .background: PinkieReminders.schedule()
                     default: break
                     }
                 }
         }
-        .backgroundTask(.appRefresh(PinkieReminders.taskID)) { [model = self.model, timetable = self.timetable] in
+        .backgroundTask(.appRefresh(PinkieReminders.taskID)) { [model = self.model, timetable = self.timetable, watch = self.watch] in
             await PinkieReminders.schedule()
             await ClassReminders.schedule(timetable.timetable)
             await ClassReminders.finished()
             await PinkieReminders.look(model)
+            // The system gives about half a minute.
+            await watch.check(within: 20)
+            await ClassReminders.finished()
         }
     }
 }
