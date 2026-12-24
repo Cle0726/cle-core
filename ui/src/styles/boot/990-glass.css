@@ -220,6 +220,14 @@ html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3):not(#
   display: none !important;
 }
 
+/* 代码块里的字不再单独垫一层底色：旧皮肤给 pre 和里面的 code 各垫一层，夜间看着像被选中了。 */
+html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3):not(#_g4)
+  .chat-group
+  pre
+  > code {
+  background: transparent !important;
+}
+
 /* 记忆匣、白板：和别处一样的圆角与墨色主按钮（旧 laolao-memory.css 带 !important）。 */
 html:not(#_g1):not(#_g2):not(#_g3) .laolao-memory-panel,
 html:not(#_g1):not(#_g2):not(#_g3) .pk-whiteboard {
