@@ -97,13 +97,68 @@ final class PinkieFlowTests: XCTestCase {
         self.app.buttons["菜单"].tap()
     }
 
+    private func type(_ field: String, _ text: String) {
+        let box = self.app.textFields[field]
+        XCTAssertTrue(box.waitForExistence(timeout: 30), "没有输入框：\(field)")
+        box.tap()
+        box.typeText(text)
+    }
+
+    /// Taps at the end of what is there, so deleting takes all of it.
+    private func empty(_ field: String) {
+        let box = self.app.textFields[field]
+        box.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.5)).tap()
+        box.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 30))
+    }
+
+    /// Every step of signing up and of asking for a new password, against the stand-in service; no mail is sent.
+    private func signUpTour() {
+        let door = self.app.buttons["注册"]
+        guard door.waitForExistence(timeout: 10) else { return }
+        door.tap()
+        self.type("邮箱", "taken@example.com")
+        self.type("邀请码", "PINKIE-TEST")
+        self.shot("9-signup-email")
+        self.app.buttons["发验证码"].tap()
+        _ = self.see("没收到？")
+        self.type("验证码", "zzzzzz")
+        let secret = self.app.secureTextFields["密码"]
+        secret.tap()
+        // iOS may offer to make the password up.
+        let own = self.app.buttons.matching(NSPredicate(format: "label == 'Choose My Own Password' OR label == '选取我自己的密码'")).firstMatch
+        if own.waitForExistence(timeout: 3) {
+            own.tap()
+            secret.tap()
+        }
+        secret.typeText("e2e-password")
+        // With the keyboard up the button must still be there.
+        self.shot("10-signup-keyboard")
+        XCTAssertTrue(self.app.buttons["注册并登录"].isHittable, "键盘挡住了注册按钮")
+        self.app.buttons["注册并登录"].tap()
+        _ = self.see("验证码不对")
+        self.shot("11-signup-wrong-code")
+        self.empty("验证码")
+        self.app.textFields["验证码"].typeText("a1B2c3")
+        self.app.buttons["注册并登录"].tap()
+        _ = self.see("注册过了")
+        self.shot("12-signup-taken")
+        self.app.buttons["忘记密码"].tap()
+        self.shot("13-forgot")
+        self.app.buttons["发邮件"].tap()
+        _ = self.see("去邮箱里点链接")
+        self.shot("14-forgot-sent")
+        self.app.buttons["返回登录"].tap()
+        self.empty("账号或邮箱")
+    }
+
     func testSignInCardsAndTakingOver() throws {
         self.app.launch()
-        let name = self.app.textFields["账号"], password = self.app.secureTextFields["密码"]
+        let name = self.app.textFields["账号或邮箱"], password = self.app.secureTextFields["密码"]
         XCTAssertTrue(name.waitForExistence(timeout: 60))
         // The name is written by hand when the page opens; wait for it to finish.
         Thread.sleep(forTimeInterval: 3)
         self.shot("0-signin")
+        self.signUpTour()
         name.tap()
         name.typeText("studio")
         password.tap()

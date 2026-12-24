@@ -217,6 +217,9 @@ private struct MenuSheet: View {
     private var rows: some View {
         VStack(spacing: 14) {
             if let member = self.model.membership { MembershipCell(member: member, onUpgrade: self.onPlans) }
+            if let refused = self.model.uninvited {
+                Text(refused).font(.subheadline).padding(16).frame(maxWidth: .infinity, alignment: .leading).cell()
+            }
             VStack(spacing: 0) {
                 self.switchRow("完全授权", on: self.model.cards.fullTrust) { try await self.model.cards.setFullTrust($0) }
                 RowDivider()
