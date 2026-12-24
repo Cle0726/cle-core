@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">碧琪</string>
+    <string name="app_name">Pinkie</string>
     <string name="trust_this_gateway">Deze gateway vertrouwen?</string>
     <string name="trust_and_continue">Vertrouwen en doorgaan</string>
     <string name="cancel">Annuleren</string>

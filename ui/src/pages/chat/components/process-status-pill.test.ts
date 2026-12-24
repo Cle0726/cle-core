@@ -1,14 +1,19 @@
 import { html, render } from "lit";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   createProcessCardController,
   type ProcessCardController,
 } from "../process-card-controller.ts";
-import "./process-status-pill.ts";
-import type { ProcessStatusPill, ProcessStatusPillView } from "./process-status-pill.ts";
+import { ProcessStatusPill, type ProcessStatusPillView } from "./process-status-pill.ts";
 
 const mounted: HTMLElement[] = [];
 const controllers: ProcessCardController[] = [];
+let originalReducedMotion: string | null = null;
+
+beforeEach(() => {
+  originalReducedMotion = document.documentElement.getAttribute("data-pinkie-reduce-motion");
+  document.documentElement.removeAttribute("data-pinkie-reduce-motion");
+});
 
 afterEach(() => {
   for (const host of mounted.splice(0)) {
@@ -17,7 +22,11 @@ afterEach(() => {
   for (const controller of controllers.splice(0)) {
     controller.dispose();
   }
-  document.documentElement.removeAttribute("data-pinkie-reduce-motion");
+  if (originalReducedMotion === null) {
+    document.documentElement.removeAttribute("data-pinkie-reduce-motion");
+  } else {
+    document.documentElement.setAttribute("data-pinkie-reduce-motion", originalReducedMotion);
+  }
   vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -28,12 +37,12 @@ afterEach(() => {
 // detached host (never appended) would leave `updateComplete` unresolved
 // forever, so every mount here is appended to `document.body` and cleaned
 // up in `afterEach`.
-async function mount(template: unknown): Promise<HTMLElement> {
+async function mount(template: unknown, tag = "laolao-process-status"): Promise<HTMLElement> {
   const host = document.createElement("div");
   document.body.append(host);
   mounted.push(host);
   render(template, host);
-  const el = host.querySelector<ProcessStatusPill>("laolao-process-status");
+  const el = host.querySelector<ProcessStatusPill>(tag);
   await el?.updateComplete;
   return host;
 }
@@ -147,7 +156,28 @@ function mockConfettiCanvas() {
   return { context, frames };
 }
 
+// The non-isolated Vitest worker can retain the production custom element
+// after a preceding test has reset the module cache. Use an unmodified
+// subclass of the class imported alongside our controller so the rendered
+// pill and synthetic run share the same module-local ownership registry.
+const CONFETTI_FIXTURE_TAG = "test-process-status-pill";
+if (!customElements.get(CONFETTI_FIXTURE_TAG)) {
+  customElements.define(CONFETTI_FIXTURE_TAG, class extends ProcessStatusPill {});
+}
+
 describe("native completion sticker confetti", () => {
+  beforeEach(() => {
+    // The scenario starts with its own native owner and motion enabled. Leave
+    // the explicit legacy, controller-reduced and app-preference tests to
+    // exercise those cases rather than inheriting another file's setting.
+    vi.stubGlobal("__pinkieMotion", { reduce: false });
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn(() => ({ matches: false })),
+    );
+    vi.stubGlobal("__laolaoProcessCard", undefined);
+    vi.stubGlobal("__pinkieProcessKeep", undefined);
+  });
   it("emits a single burst after 140ms using live tuning, then cancels the owned effect on detach", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const { context, frames } = mockConfettiCanvas();
@@ -156,7 +186,11 @@ describe("native completion sticker confetti", () => {
     vi.stubGlobal("PinkieTuning", { num, pixelRatio });
     const { controller, key, view } = completeRun();
     const host = await mount(
-      html`<laolao-process-status data-pinkie-status=${key} .view=${view}></laolao-process-status>`,
+      html`<test-process-status-pill
+        data-pinkie-status=${key}
+        .view=${view}
+      ></test-process-status-pill>`,
+      CONFETTI_FIXTURE_TAG,
     );
     expect(document.querySelector(".pinkie-confetti")).toBeNull();
     num.mockReturnValue(0.5);
@@ -172,7 +206,7 @@ describe("native completion sticker confetti", () => {
     expect(context.fillRect).toHaveBeenCalledTimes(11);
     // Late final refreshes doneAt, but the same run cannot celebrate twice.
     controller.handleGatewayEvent("chat", { sessionKey: "agent:main:confetti", state: "final" });
-    const pill = host.querySelector<ProcessStatusPill>("laolao-process-status")!;
+    const pill = host.querySelector<ProcessStatusPill>(CONFETTI_FIXTURE_TAG)!;
     pill.view = { ...view };
     await pill.updateComplete;
     vi.advanceTimersByTime(140);
@@ -201,10 +235,11 @@ describe("native completion sticker confetti", () => {
       legacy: reason === "legacy",
     });
     const host = await mount(
-      html`<laolao-process-status
+      html`<test-process-status-pill
         data-pinkie-status=${reason === "historical-card" ? "old" : key}
         .view=${view}
-      ></laolao-process-status>`,
+      ></test-process-status-pill>`,
+      CONFETTI_FIXTURE_TAG,
     );
     if (reason === "owner-switch") {
       controller.handleSessionSelected("agent:main:other");

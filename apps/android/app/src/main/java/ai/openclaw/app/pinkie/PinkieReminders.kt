@@ -37,7 +37,7 @@ class PinkieReminders(
 
   suspend fun run() =
     coroutineScope {
-      manager.createNotificationChannel(NotificationChannel(CHANNEL_ID, "碧琪提醒", NotificationManager.IMPORTANCE_HIGH))
+      manager.createNotificationChannel(NotificationChannel(CHANNEL_ID, "Pinkie 提醒", NotificationManager.IMPORTANCE_HIGH))
       launch { watchApprovals() }
       launch { watchCards() }
       while (true) {
@@ -84,9 +84,9 @@ class PinkieReminders(
 
   private fun PinkieCard.reminderTitle() =
     when {
-      isNotice -> "碧琪告诉你"
-      isQuestion -> "碧琪想问你"
-      else -> "碧琪在等你确认"
+      isNotice -> "Pinkie 告诉你"
+      isQuestion -> "Pinkie 想问你"
+      else -> "Pinkie 在等你确认"
     }
 
   private suspend fun watchApprovals() {
@@ -94,7 +94,7 @@ class PinkieReminders(
     combine(runtime.execApprovals, runtime.isForeground) { approvals, foreground -> if (foreground) emptyList() else approvals }
       .collect { waiting ->
         val now = waiting.map { it.id }.toSet()
-        waiting.filter { it.id !in shown }.forEach { show(APPROVAL_TAG, it.id.hashCode(), "碧琪在等你确认", it.commandPreview ?: it.commandText) }
+        waiting.filter { it.id !in shown }.forEach { show(APPROVAL_TAG, it.id.hashCode(), "Pinkie 在等你确认", it.commandPreview ?: it.commandText) }
         // Answered elsewhere, expired, or the app is open: the notification has done its job.
         (shown - now).forEach { manager.cancel(APPROVAL_TAG, it.hashCode()) }
         shown = now
