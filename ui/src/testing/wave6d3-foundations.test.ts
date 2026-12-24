@@ -189,7 +189,7 @@ describe("Wave 6D3 independent foundation regressions", () => {
   );
 
   it("has dedicated generic icon animation, stagger, reduced-motion and night CSS", () => {
-    const path = "src/styles/boot/825-pinkie-icons-foundation.css";
+    const path = "src/styles/boot/826-pinkie-icons-foundation.css";
     expect(existsSync(path)).toBe(true);
     const css = readFileSync(path, "utf8");
     expect(css).toMatch(/(?:hover|focus-visible)[\s\S]*?translateY\(-1px\)/);

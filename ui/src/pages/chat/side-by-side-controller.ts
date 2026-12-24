@@ -21,6 +21,7 @@
  * - On last pane `dispose()`, deletes ONLY the keys this module installed.
  */
 
+import type { NativeSendPrepareFn } from "../../lib/companion/startup-home-controller.ts";
 import {
   SIDE_BY_SIDE_COPY,
   SIDE_BY_SIDE_MESSAGES,
@@ -1055,6 +1056,24 @@ export function createSideBySideController(
       if (disposed || s.epoch !== epoch) {
         return { ok: false, view: s.view };
       }
+      const ack =
+        response && typeof response === "object" ? (response as Record<string, unknown>) : null;
+      if (ack?.supported === false) {
+        throw new Error("unknown method: pinkie.chat.sideBySide");
+      }
+      // Match the Product gateway's actual acceptance envelope. A bare view,
+      // missing id, or ok:false response is not permission to discard a draft.
+      if (
+        ack?.ok !== true ||
+        ack.active !== true ||
+        typeof ack.id !== "string" ||
+        !ack.id.trim() ||
+        (ack.phase !== "running" && ack.phase !== "choosing")
+      ) {
+        throw new Error(
+          typeof ack?.error === "string" && ack.error ? ack.error : "没有收到并排答受理确认",
+        );
+      }
       s.busy = false;
       s.checked = true;
       s.polledAt = now();
@@ -1571,4 +1590,93 @@ export function resolveNativeSideBySideSnapshot(
     return null;
   }
   return controller.getSnapshot(key);
+}
+
+/** Native composer sends are owned either by a comparison or by normal chat,
+ * never both. The startup-home handoff must be registered synchronously with
+ * its synthetic click, but the comparison starts only while that lease is valid.
+ */
+export function interceptSideBySideComposerSend(options: {
+  controller: Pick<SideBySideController, "isLegacyActive" | "decideSend" | "startComparison">;
+  key: string;
+  text: string;
+  getDraft: () => string;
+  getAttachmentCount: () => number;
+  input: HTMLTextAreaElement | null;
+  button: HTMLButtonElement | null;
+  isCurrent: () => boolean;
+  clearDraft: () => void;
+  notify: (message: string) => void;
+  delegateNativeSend?: (button: HTMLButtonElement, prepare: NativeSendPrepareFn) => boolean;
+}): boolean {
+  const { controller, key, text, input } = options;
+  if (controller.isLegacyActive()) {
+    return false;
+  }
+  const decide = () =>
+    controller.decideSend({ key, text, attachmentCount: options.getAttachmentCount() });
+  const decision = decide();
+  if (decision.action === "ignore") {
+    return false;
+  }
+  const currentDraft = () =>
+    options.isCurrent() &&
+    options.getDraft() === text &&
+    (!input || (input.isConnected && input.value === text));
+  const start = () => {
+    const watch = new AbortController();
+    const invalidate = () => watch.abort();
+    input?.addEventListener("input", invalidate, { signal: watch.signal });
+    input?.ownerDocument.defaultView?.addEventListener("pinkie:session-selected", invalidate, {
+      signal: watch.signal,
+    });
+    return controller
+      .startComparison({ key, text: text.trim() })
+      .then((result) => {
+        if (result.ok) {
+          if (!watch.signal.aborted && currentDraft() && options.getAttachmentCount() === 0) {
+            options.clearDraft();
+          }
+        } else if (options.isCurrent() && result.message) {
+          options.notify(result.message);
+        }
+        return result.ok;
+      })
+      .catch((error: unknown) => {
+        if (options.isCurrent()) {
+          options.notify(sideBySideStartFailureMessage(error));
+        }
+        return false;
+      })
+      .finally(() => watch.abort());
+  };
+  const prepare: NativeSendPrepareFn = (_replay, isCurrent, context) => {
+    if (
+      !isCurrent() ||
+      !currentDraft() ||
+      context.text !== text ||
+      (input && context.input !== input)
+    ) {
+      return { status: "cancelled", reason: "会话已切换，原文已保留。" };
+    }
+    const latest = decide();
+    if (latest.action !== "start") {
+      return {
+        status: "blocked",
+        reason: latest.action === "toast" ? latest.message : "并排答暂时不可用，原文已保留。",
+      };
+    }
+    return { status: "side-by-side", submission: start() };
+  };
+  if (options.button && options.delegateNativeSend?.(options.button, prepare)) {
+    return true;
+  }
+  if (decision.action === "toast") {
+    options.notify(decision.message);
+    return true;
+  }
+  if (currentDraft()) {
+    void start();
+  }
+  return true;
 }
