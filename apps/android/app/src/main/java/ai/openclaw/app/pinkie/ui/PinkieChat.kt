@@ -568,7 +568,8 @@ private fun SendButton(
       onClick = { if (stopping) onStop() else poke.click() },
       enabled = stopping || ready,
       interactionSource = source,
-      colors = IconButtonDefaults.filledIconButtonColors(
+      colors =
+        IconButtonDefaults.filledIconButtonColors(
           containerColor = LocalGlass.current.primary,
           contentColor = LocalGlass.current.onPrimary,
           disabledContainerColor = LocalGlass.current.fill,
