@@ -30,6 +30,7 @@ import androidx.compose.ui.semantics.semantics
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.sin
+import androidx.compose.ui.graphics.Canvas as PictureCanvas
 
 // "Pinkie" as our own round lettering, one pen stroke after another. The same numbers are in the
 // iOS app. Letter space: baseline at 150, capitals 150 tall; the whole word is placed on a
@@ -134,7 +135,7 @@ internal fun SoftCanvas(
       held[0]?.takeIf { it.width == width && it.height == height }
         ?: ImageBitmap(width, height).also { held[0] = it }
     picture.asAndroidBitmap().eraseColor(0)
-    painter.draw(this, layoutDirection, androidx.compose.ui.graphics.Canvas(picture), size, onDraw)
+    painter.draw(this, layoutDirection, PictureCanvas(picture), size, onDraw)
     drawImage(picture)
   }
 }
