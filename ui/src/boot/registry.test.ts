@@ -201,6 +201,7 @@ describe("boot registry", () => {
       "960-learning-inline.ts",
       "970-learning-explore.ts",
       "980-learning-library.ts",
+      "985-press-feel.ts",
     ]);
   });
 
