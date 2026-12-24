@@ -3,7 +3,7 @@ import SwiftUI
 /// Shared look of Pinkie on phone and computer; values come from the glass spec used by both.
 enum Glass {
     static var ink: Color { Skin.shared.teal ? both(0x142224, 0xEDF6F6) : both(0x1D181B, 0xF6EDF1) }
-    static var inkSoft: Color { Skin.shared.teal ? both(0x4C7478, 0xA9BCBD) : both(0x6A5C64, 0xBBA9B2) }
+    static var inkSoft: Color { Skin.shared.teal ? both(0x586869, 0xA9BCBD) : both(0x6A5C64, 0xBBA9B2) }
     static let paper = both(0xFFFFFF, 0x1D181B)
     static var accent: Color { Skin.shared.teal ? both(0x3F8F92, 0x5CC6C4) : both(0xCF3A7B, 0xFF93C0) }
     static let cell = both(0xFFFFFF, 0xFFFFFF, 0.72, 0.08)
