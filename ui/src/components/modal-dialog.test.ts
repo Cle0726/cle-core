@@ -75,6 +75,31 @@ describe("openclaw-modal-dialog", () => {
     );
   });
 
+  it("supports an opt-in alertdialog while leaving ordinary dialogs unchanged", async () => {
+    const ordinary = await renderModal();
+    expect(ordinary.dialog.getAttribute("role")).toBe("dialog");
+    render(nothing, container);
+    render(
+      html`<openclaw-modal-dialog
+        alert-dialog
+        label="Review rollback"
+        description="Changes are undone"
+      >
+        <button>Cancel</button>
+      </openclaw-modal-dialog>`,
+      container,
+    );
+    const { modal, dialog } = await getRenderedModalDialog(container);
+    expect(dialog.getAttribute("role")).toBe("alertdialog");
+    expect(dialog.getAttribute("aria-modal")).toBe("true");
+    expect(expectShadowElement(modal, "openclaw-modal-dialog-label").textContent).toBe(
+      "Review rollback",
+    );
+    expect(expectShadowElement(modal, "openclaw-modal-dialog-description").textContent).toBe(
+      "Changes are undone",
+    );
+  });
+
   it("focuses the dialog container first", async () => {
     const { modal, dialog } = await renderModal();
 

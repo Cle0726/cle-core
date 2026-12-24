@@ -189,6 +189,7 @@ export function installUpdateDialog(
   };
   let opener: Element | null = null;
   let preparing = false;
+  let disposed = false;
 
   // macOS: request/response over the WebKit message handler, answered by
   // window.__pinkieUpdateResult(id, value).
@@ -373,10 +374,24 @@ export function installUpdateDialog(
         | (UpdateInfo & { message?: unknown })
         | null
         | undefined;
+      if (disposed || target[BRIDGE_KEYS[0]] !== bridge) {
+        return;
+      }
       if (result?.ready) {
         const release = mergeReleaseMetadata(state.info, result);
         if (isNewerUpdate(release.version, result.currentVersion ?? state.info?.currentVersion)) {
-          Object.assign(state, { info: release, stage: "ready" });
+          const info = { ...release, ready: true };
+          Object.assign(state, { info, stage: "ready" });
+          // The background owner supplies the window badge and deduplicates
+          // notices. Resolve it at completion (it may have loaded meanwhile).
+          try {
+            const updates = (
+              target.Pinkie as { updates?: { ready?: (offer: UpdateInfo) => void } } | undefined
+            )?.updates;
+            updates?.ready?.(info);
+          } catch {
+            // A notice failure cannot undo successful verification.
+          }
         } else {
           Object.assign(state, { info: null, stage: "current" });
         }
@@ -392,7 +407,9 @@ export function installUpdateDialog(
     } finally {
       preparing = false;
       state.busy = false;
-      paint();
+      if (!disposed && target[BRIDGE_KEYS[0]] === bridge) {
+        paint();
+      }
     }
   };
 
@@ -608,6 +625,7 @@ export function installUpdateDialog(
     bridge,
     state: () => state,
     dispose: () => {
+      disposed = true;
       for (const request of pending.values()) {
         clearTimer(request.timer);
       }

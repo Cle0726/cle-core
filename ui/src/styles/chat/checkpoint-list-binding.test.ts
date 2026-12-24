@@ -23,8 +23,9 @@ const bindings = {
   [note]: {
     flex: "0 0 auto",
     "margin-left": "auto",
-    color: "color-mix(in srgb, currentcolor 92%, transparent)",
+    color: "rgb(118, 80, 100)",
   },
+  [`html[data-pinkie-night] ${note}`]: { color: "rgb(196, 175, 187)" },
   [`html[data-laolao-mode="metre"] ${note}`]: { color: "var(--metre-muted, #77736b)" },
 };
 

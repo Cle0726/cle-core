@@ -30,7 +30,31 @@ describe("metre-cat-memory-boot", () => {
     Reflect.deleteProperty(window, "__pinkieMetreCat");
     vi.useRealTimers();
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
   });
+
+  it.each([
+    { app: undefined, system: true, flash: false },
+    { app: undefined, system: false, flash: true },
+    { app: false, system: true, flash: true },
+    { app: true, system: false, flash: false },
+  ])(
+    "uses app motion $app before system $system for memory-chip flash",
+    async ({ app, system, flash }) => {
+      vi.stubGlobal("matchMedia", () => ({ matches: system }));
+      vi.stubGlobal("__pinkieMotion", app === undefined ? undefined : { reduce: app });
+      const rpc = vi.fn(async () => ({ ok: true, count: 1 }));
+      const api = startMetreCatMemory(window as unknown as MetreCatMemoryTarget, { rpc });
+      try {
+        await api!.refresh("agent:metre:motion", true);
+        const chip = runBody.querySelector(".pk-metre-mem");
+        expect(chip).not.toBeNull();
+        expect(chip!.classList.contains("is-flash")).toBe(flash);
+      } finally {
+        api!.dispose();
+      }
+    },
+  );
 
   it("mounts the memory chip, queries pinkie.metre.memory via nativeRpc, and opens the 9-category popover", async () => {
     const request = vi.fn(async () => ({

@@ -17,7 +17,11 @@ it.each(["done", "stopped", "failed"])(
       set = set;
       dispose = vi.fn();
     }
-    const line = createCleLine({ doc: document, win: window, loadSpace: async () => Space });
+    const line = createCleLine({
+      doc: document,
+      win: window,
+      createSpace: async () => new Space(),
+    });
     const el = document.createElement("div");
     el.innerHTML = '<span class="cle-glyph"></span>';
     const run = {
@@ -40,3 +44,39 @@ it.each(["done", "stopped", "failed"])(
     line.drop();
   },
 );
+
+it.each(["drop", "done"])("disposes a late native space after %s", async (boundary) => {
+  vi.useFakeTimers();
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({} as never);
+  const dispose = vi.fn();
+  const set = vi.fn();
+  let resolve!: (space: { dispose: typeof dispose; set: typeof set }) => void;
+  const createSpace = vi.fn(
+    () =>
+      new Promise<{ dispose: typeof dispose; set: typeof set }>((done) => {
+        resolve = done;
+      }),
+  );
+  const line = createCleLine({ doc: document, win: window, createSpace });
+  const el = document.createElement("div");
+  el.innerHTML = '<span class="cle-glyph"></span>';
+  const run = {
+    status: "running",
+    items: [{ id: "1", kind: "command", command: "npm test" }],
+    changes: [],
+  };
+  line.paint(el, run);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(createSpace).toHaveBeenCalledTimes(1);
+  if (boundary === "drop") {
+    line.drop();
+  } else {
+    line.paint(el, { ...run, status: "done" });
+  }
+  resolve({ dispose, set });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(dispose).toHaveBeenCalledTimes(1);
+  expect(set).not.toHaveBeenCalled();
+  expect(el.querySelector(".cle-glyph--live")).toBeNull();
+  line.drop();
+});

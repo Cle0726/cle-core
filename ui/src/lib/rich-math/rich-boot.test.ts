@@ -178,6 +178,102 @@ describe("installRich", () => {
   });
 });
 
+describe("send: legacy result contract", () => {
+  function mountPane(state: Record<string, unknown>): HTMLElement {
+    const pane = document.createElement("openclaw-chat-pane");
+    Object.assign(pane, { state });
+    document.body.append(pane);
+    return pane;
+  }
+
+  it.each([
+    { chatRunId: "", chatSending: false, queued: false },
+    { chatRunId: "running", chatSending: false, queued: true },
+    { chatRunId: "", chatSending: true, queued: true },
+  ])("returns session identity and pre-submit queue status ($queued)", async (run) => {
+    const { publicApi } = install();
+    const state = {
+      sessionKey: "agent:main:thread",
+      connected: true,
+      ...run,
+      handleSendChat: vi.fn(async () => {
+        state.chatRunId = "new-run";
+        state.chatSending = true;
+      }),
+    };
+    const pane = mountPane(state);
+    await expect(publicApi.send("test message", pane)).resolves.toEqual({
+      queued: run.queued,
+      sessionKey: "agent:main:thread",
+    });
+    expect(state.handleSendChat).toHaveBeenCalledExactlyOnceWith("test message", {
+      restoreDraft: true,
+    });
+  });
+
+  it("preserves fallback RPC receiver and returns nonqueued session identity", async () => {
+    const { publicApi } = install();
+    const pane = mountPane({ sessionKey: "agent:main:thread" });
+    const previous = bag()["__laolaoSidebar"];
+    const sidebar = {
+      gwRequest: vi.fn(function (this: unknown) {
+        expect(this).toBe(sidebar);
+        return Promise.resolve({});
+      }),
+    };
+    bag()["__laolaoSidebar"] = sidebar;
+    try {
+      await expect(publicApi.send("test message", pane)).resolves.toEqual({
+        queued: false,
+        sessionKey: "agent:main:thread",
+      });
+      expect(sidebar.gwRequest).toHaveBeenCalledExactlyOnceWith(
+        "chat.send",
+        {
+          sessionKey: "agent:main:thread",
+          message: "test message",
+          deliver: false,
+          idempotencyKey: expect.any(String),
+        },
+        15000,
+      );
+    } finally {
+      if (previous === undefined) {
+        delete bag()["__laolaoSidebar"];
+      } else {
+        bag()["__laolaoSidebar"] = previous;
+      }
+    }
+  });
+
+  it("does not report success when the selected session changes during submission", async () => {
+    const { publicApi } = install();
+    const state = {
+      sessionKey: "agent:main:thread",
+      connected: true,
+      handleSendChat: vi.fn(async () => {
+        state.sessionKey = "agent:main:other";
+      }),
+    };
+    const pane = mountPane(state);
+    await expect(publicApi.send("test message", pane)).rejects.toThrow("聊天已经切换");
+  });
+
+  it("does not report success when native submission fails", async () => {
+    const { publicApi } = install();
+    const state = {
+      sessionKey: "agent:main:thread",
+      connected: true,
+      chatError: "",
+      handleSendChat: vi.fn(async () => {
+        state.chatError = "network unavailable";
+      }),
+    };
+    const pane = mountPane(state);
+    await expect(publicApi.send("test message", pane)).rejects.toThrow("network unavailable");
+  });
+});
+
 describe("scan: ui blocks", () => {
   const metric = JSON.stringify({
     title: "Weekly revenue",

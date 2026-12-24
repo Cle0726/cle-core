@@ -115,6 +115,28 @@ describe("W3-5 production controller + stylesheet in Chromium", () => {
       request.mock.calls.every((c) => !["chat.send", "exec.approvals.set"].includes(c[0])),
     ).toBe(true);
   });
+  it.each(["light", "dark"])("approval queue rest-state colors and scrolling in %s", (theme) => {
+    document.documentElement.setAttribute("data-theme", theme);
+    fixture.insertAdjacentHTML(
+      "beforeend",
+      '<openclaw-exec-approval><div class="exec-approval-card"><section class="pk-perm-q"><div class="pk-perm-q__head">Head</div><div class="pk-perm-q__row"><code class="pk-perm-q__cmd">test</code><span class="pk-perm-q__who">Who</span></div><div class="pk-perm-q__row">Next</div></section></div></openclaw-exec-approval>',
+    );
+    const ref = document.createElement("span");
+    ref.style.borderTop = "1px solid var(--pk-perm-rule)";
+    fixture.append(ref);
+    const styleOf = (selector: string) => getComputedStyle(fixture.querySelector(selector)!);
+    const queue = styleOf(".pk-perm-q");
+    const color = theme === "dark" ? "rgb(176, 172, 163)" : "rgb(77, 74, 68)";
+    expect(styleOf(".pk-perm-q__head").color).toBe(color);
+    expect(styleOf(".pk-perm-q__who").color).toBe(color);
+    expect(queue.borderTopColor).toBe(getComputedStyle(ref).borderTopColor);
+    expect(styleOf(".pk-perm-q__cmd").borderTopColor).toBe(queue.borderTopColor);
+    expect(styleOf(".pk-perm-q__row + .pk-perm-q__row").borderTopColor).toBe(queue.borderTopColor);
+    expect(queue.overflowY).toBe("auto");
+    expect(queue.overscrollBehavior).toBe("contain");
+    expect(Number.parseFloat(queue.maxHeight)).toBeGreaterThan(0);
+    expect(Number.parseFloat(queue.maxHeight)).toBeLessThanOrEqual(280);
+  });
   it("native approval component remains single-owner, with one explicit per-row decision", async () => {
     ctrl = installMetrePerm(target);
     await ctrl!.refresh();

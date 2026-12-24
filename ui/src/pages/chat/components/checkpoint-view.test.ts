@@ -167,7 +167,8 @@ describe("renderCheckpointDialog", () => {
     try {
       const view = dialogView();
       render(renderCheckpointDialog(view), host);
-      await getRenderedModalDialog(host);
+      const { dialog } = await getRenderedModalDialog(host);
+      expect(dialog.getAttribute("role")).toBe("alertdialog");
       const cancel = host.querySelector<HTMLButtonElement>(".laolao-modal__btn");
       expect(document.activeElement).toBe(cancel);
       expect(cancel?.textContent?.trim()).toBe("算了");

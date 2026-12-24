@@ -421,6 +421,38 @@ export function installNativeBridgePage(deps: PageBridgeDeps): () => void {
     clip,
     LONG_RUN_MS,
   };
+  let hydrateQueued = false;
+  let hydrateInFlight = false;
+  let hydrateAfterFlight = false;
+  function queuePrefsHydration(): void {
+    if (!owner()) {
+      return;
+    }
+    if (hydrateInFlight) {
+      hydrateAfterFlight = true;
+      return;
+    }
+    if (hydrateQueued) {
+      return;
+    }
+    hydrateQueued = true;
+    // Coalesce boot and synchronous readiness events; settings need to register
+    // their existing prefs-change listener before a synchronous fixture resolves.
+    queueMicrotask(() => {
+      hydrateQueued = false;
+      if (!owner()) {
+        return;
+      }
+      hydrateInFlight = true;
+      void controller.hydratePrefs(owner).finally(() => {
+        hydrateInFlight = false;
+        if (hydrateAfterFlight) {
+          hydrateAfterFlight = false;
+          queuePrefsHydration();
+        }
+      });
+    });
+  }
   function install() {
     if (win["__pinkieNativeBridge"]) {
       return;
@@ -429,6 +461,8 @@ export function installNativeBridgePage(deps: PageBridgeDeps): () => void {
     win.addEventListener("pinkie:gateway-event", gateway);
     win.addEventListener("pinkie-native", native);
     win.addEventListener("laolao:modechange", scheduleContext);
+    win.addEventListener("pinkie:sidebar-gateway-ready", queuePrefsHydration);
+    queuePrefsHydration();
     contextTimer = setTimeout(() => void pushContext(), 3_000);
     pollTimer = setInterval(() => void pushContext(), 15_000);
   }
@@ -447,6 +481,7 @@ export function installNativeBridgePage(deps: PageBridgeDeps): () => void {
     win.removeEventListener("pinkie:gateway-event", gateway);
     win.removeEventListener("pinkie-native", native);
     win.removeEventListener("laolao:modechange", scheduleContext);
+    win.removeEventListener("pinkie:sidebar-gateway-ready", queuePrefsHydration);
     clearTimeout(contextTimer);
     clearInterval(pollTimer);
     trailingContext = false;
