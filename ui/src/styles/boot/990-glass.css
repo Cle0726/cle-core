@@ -22,6 +22,8 @@ html[data-theme-mode="light"]:not(#_g1):not(#_g2) {
   --glass-strong: rgba(255, 255, 255, 0.86);
   --glass-edge: rgba(255, 255, 255, 0.7);
   --glass-cell: rgba(255, 255, 255, 0.72);
+  --glass-solid: #ffffff;
+  --glass-elevated: var(--glass-cell);
   --glass-line: rgba(29, 24, 27, 0.08);
   --glass-mine: rgba(249, 198, 217, 0.8);
   --glass-ink: #1d181b;
@@ -36,6 +38,9 @@ html[data-pinkie-night]:not(#_g1):not(#_g2) {
   --glass-strong: rgba(43, 35, 41, 0.9);
   --glass-edge: rgba(255, 255, 255, 0.12);
   --glass-cell: rgba(255, 255, 255, 0.08);
+  --glass-solid: #2b2329;
+  /* 有代码按 --bg-elevated 的亮度判日夜（工作台、编辑器配色），夜间必须是不透明深色。 */
+  --glass-elevated: #30272e;
   --glass-line: rgba(255, 255, 255, 0.1);
   --glass-mine: rgba(107, 47, 76, 0.8);
   --glass-ink: #f6edf1;
@@ -57,8 +62,9 @@ html:where(:not([data-laolao-mode="metre"]))[data-pinkie-night]:not(#_g1):not(#_
   --muted-strong: var(--glass-ink-soft) !important;
   --muted-foreground: var(--glass-ink-soft) !important;
   --card: var(--glass) !important;
-  --popover: var(--glass-strong) !important;
-  --bg-elevated: var(--glass-cell) !important;
+  /* 断线胶囊这类地方要求不透明；半透明只给下面点名的弹层。 */
+  --popover: var(--glass-solid) !important;
+  --bg-elevated: var(--glass-elevated) !important;
   --secondary: var(--glass-line) !important;
   --bg-hover: var(--glass-line) !important;
   --panel-hover: var(--glass-line) !important;
