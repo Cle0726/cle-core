@@ -335,27 +335,26 @@ private fun Composer(
   val shared by app.pinkieShare.pending.collectAsState()
   LaunchedEffect(shared) {
     val draft = shared ?: return@LaunchedEffect
+    val loaded =
+      withContext(Dispatchers.IO) {
+        draft.images.mapNotNull { uri ->
+          try {
+            loadSizedImageAttachment(resolver, uri)
+          } catch (_: IOException) {
+            null
+          } catch (_: IllegalStateException) {
+            null
+          } catch (_: SecurityException) {
+            null
+          }
+        }
+      }
+    // Taking the draft changes this effect's key and cancels it, so nothing may suspend after this line.
     app.pinkieShare.consume(draft)
     if (draft.text.isNotEmpty()) {
       input = if (input.isBlank()) draft.text else "$input\n${draft.text}"
     }
-    if (draft.images.isNotEmpty()) {
-      val loaded =
-        withContext(Dispatchers.IO) {
-          draft.images.take(8).mapNotNull { uri ->
-            try {
-              loadSizedImageAttachment(resolver, uri)
-            } catch (_: IOException) {
-              null
-            } catch (_: IllegalStateException) {
-              null
-            } catch (_: SecurityException) {
-              null
-            }
-          }
-        }
-      attachments.addAll(loaded)
-    }
+    attachments.addAll(loaded)
   }
   val pick =
     rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
