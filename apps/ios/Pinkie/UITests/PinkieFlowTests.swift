@@ -69,6 +69,13 @@ final class PinkieFlowTests: XCTestCase {
         _ = self.see("作品已经发出去了", 60)
         self.shot("4-approved")
 
+        self.say("pick for me")
+        _ = self.see("先做哪个？", 60)
+        self.shot("4a-question")
+        self.app.buttons["视频"].tap()
+        _ = self.see("那就先做视频。", 60)
+        self.shot("4b-answered")
+
         self.app.buttons["看电脑"].tap()
         _ = self.see("接管")
         self.shot("5-screen")
