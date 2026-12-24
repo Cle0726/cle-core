@@ -5,6 +5,7 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -133,6 +134,35 @@ internal fun Wordmark(
         drawWord(walked, ink)
         if (walked > 0f) drawPointer(onSheet(penAt(walked)), pointer, tapped.value)
       }
+    }
+  }
+}
+
+/** The name alone, small, for the top bar. */
+@Composable
+internal fun WordmarkTitle(modifier: Modifier = Modifier) {
+  val ink = if (isSystemInDarkTheme()) Color(0xFFFF5C9E) else Color(0xFFF4478C)
+  Canvas(modifier = modifier.semantics { contentDescription = "Pinkie" }) {
+    // The letters with their round caps fill 600 x 200, from (-18, -20).
+    val fit = minOf(size.width / 600f, size.height / 200f)
+    translate((size.width - 600f * fit) / 2f + 18f * fit, (size.height - 200f * fit) / 2f + 20f * fit) {
+      scale(fit, pivot = Offset.Zero) {
+        word.filter { it.pen == PEN }.forEach { letter ->
+          drawPath(letter.path, ink, style = Stroke(width = letter.pen, cap = StrokeCap.Round, join = StrokeJoin.Round))
+          letter.dot?.let { drawCircle(ink, DOT, it) }
+        }
+      }
+    }
+  }
+}
+
+/** Pinkie's pointer on its own, filling the canvas. */
+internal fun DrawScope.pointerMark() {
+  val fit = minOf(size.width / 69f, size.height / 96f)
+  scale(fit, pivot = Offset.Zero) {
+    translate(4f, 4f) {
+      drawPath(arrow, Color.White, style = Stroke(width = 8f, join = StrokeJoin.Round))
+      drawPath(arrow, Color(0xFFE51D72))
     }
   }
 }

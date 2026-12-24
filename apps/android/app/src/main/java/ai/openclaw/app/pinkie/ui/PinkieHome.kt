@@ -240,9 +240,11 @@ private fun SessionsSheet(
   val mainKey by viewModel.mainSessionKey.collectAsState()
   val current by viewModel.chatSessionKey.collectAsState()
   val running by viewModel.pendingRunCount.collectAsState()
+  // What was known when the sheet opened; a refresh shows next time, so rows never move under a finger.
+  val known = remember { sessions }
   LaunchedEffect(Unit) { viewModel.refreshChatSessions(limit = 100) }
   GlassSheet(behind = behind, onClose = onClose, title = "对话") {
-    val rows = visibleSessions(sessions, mainKey)
+    val rows = visibleSessions(known.ifEmpty { sessions }, mainKey)
     LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
       if (rows.none { it.key == mainKey }) item { SheetRow("碧琪", current == mainKey) { open(viewModel, mainKey, onClose) } }
       items(rows, key = { it.key }) { row -> SheetRow(rowTitle(row, mainKey, sessions), row.key == current) { open(viewModel, row.key, onClose) } }
@@ -306,13 +308,11 @@ private fun MenuSheet(
   LaunchedEffect(Unit) { quietly { app.pinkieCards.refreshTrust() } }
   GlassSheet(behind = behind, onClose = onClose, title = session?.username.orEmpty()) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-      points?.let { Text("剩余 $it 积分", color = LocalGlass.current.inkSoft, modifier = Modifier.padding(start = 4.dp)) }
+      // Both lines keep their place before the computer answers, so nothing moves under a finger.
+      Text(points?.let { "剩余 $it 积分" } ?: " ", color = LocalGlass.current.inkSoft, modifier = Modifier.padding(start = 4.dp))
       GlassGroup {
-        // Unknown until the computer says; no switch rather than a wrong one.
-        trust?.let { on ->
-          SwitchRow("完全授权", on = on, enabled = !action.busy) { wanted -> action.run { app.pinkieCards.setFullTrust(wanted) } }
-          GroupLine()
-        }
+        SwitchRow("完全授权", on = trust, enabled = !action.busy) { wanted -> action.run { app.pinkieCards.setFullTrust(wanted) } }
+        GroupLine()
         MenuRow("我的电脑", onClick = onComputers)
         GroupLine()
         MenuRow("退出登录") { action.run { app.pinkie.signOut() } }
@@ -322,10 +322,11 @@ private fun MenuSheet(
   }
 }
 
+/** [on] is null until the computer says; then no switch rather than a wrong one, in a row of the same height. */
 @Composable
 private fun SwitchRow(
   title: String,
-  on: Boolean,
+  on: Boolean?,
   enabled: Boolean,
   onChange: (Boolean) -> Unit,
 ) {
@@ -333,12 +334,13 @@ private fun SwitchRow(
     modifier =
       Modifier
         .fillMaxWidth()
-        .toggleable(value = on, enabled = enabled, role = Role.Switch, onValueChange = onChange)
-        .padding(horizontal = 16.dp, vertical = 4.dp),
+        .height(64.dp)
+        .then(if (on == null) Modifier else Modifier.toggleable(value = on, enabled = enabled, role = Role.Switch, onValueChange = onChange))
+        .padding(horizontal = 16.dp),
     verticalAlignment = Alignment.CenterVertically,
   ) {
     Text(title, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-    Switch(checked = on, onCheckedChange = null, modifier = Modifier.padding(vertical = 12.dp))
+    if (on != null) Switch(checked = on, onCheckedChange = null)
   }
 }
 

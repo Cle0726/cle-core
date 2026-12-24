@@ -119,15 +119,16 @@ internal fun ChatPane(
       verticalArrangement = Arrangement.spacedBy(10.dp),
       horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+      // Lines that come and go sit above the card, so its buttons stay where they are.
       val waiting = approvals.size + cards.size
+      if (waiting > 1) Text("还有 ${waiting - 1} 件等你", style = MaterialTheme.typography.labelMedium, color = LocalGlass.current.inkSoft)
+      if (!error.isNullOrBlank()) Problem("这条没有完成，请重试。")
       val command = approvals.firstOrNull()
       if (command != null) {
         CommandCard(command, behind) { viewModel.resolveExecApproval(command.id, it) }
       } else {
         cards.firstOrNull()?.let { card -> CardPreview(card, behind) { onOpenCard(card) } }
       }
-      if (waiting > 1) Text("还有 ${waiting - 1} 件等你", style = MaterialTheme.typography.labelMedium, color = LocalGlass.current.inkSoft)
-      if (!error.isNullOrBlank()) Problem("这条没有完成，请重试。")
       Composer(viewModel, behind)
     }
   }
