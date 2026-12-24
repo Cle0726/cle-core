@@ -41,6 +41,8 @@ private struct ComputerCard: View {
                 // A fixed shape: the first picture must not move the button under it.
                 .aspectRatio(1.6, contentMode: .fit)
                 .overlay { self.picture }
+                // While she works on the computer the pointer is in its picture.
+                .overlay(alignment: .bottomTrailing) { if self.open, self.live.state.working != nil { Mascot(mood: .pointer, size: 40).padding(12) } }
                 .background(Color(red: 0.09, green: 0.08, blue: 0.10))
                 .clipShape(.rect(cornerRadius: 24, style: .continuous))
                 .padding([.horizontal, .top], 6)

@@ -13,7 +13,10 @@ struct CardPreview: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(self.heading).font(.caption.weight(.semibold)).foregroundStyle(Glass.accent)
+                HStack(spacing: 6) {
+                    if self.card.what != .notice { Mascot(mood: .ask, size: 24) }
+                    Text(self.heading).font(.caption.weight(.semibold)).foregroundStyle(Glass.accent)
+                }
                 Text(self.card.what == .ask ? self.card.body : self.card.title).font(.headline).lineLimit(self.card.what == .ask ? 4 : 2)
             }
             .padding(.horizontal, 4)
@@ -33,6 +36,8 @@ struct CardPreview: View {
                     .cell()
                 }
                 Button(action: self.onOpen) { Text(self.card.what == .ask ? "选择" : "查看").frame(maxWidth: .infinity) }.buttonStyle(MainPill())
+                    // Drawn over the button's end; it takes no touches, so the button works through it.
+                    .overlay(alignment: .bottomTrailing) { Mascot(mood: .pointer, size: 34).offset(x: -28, y: 8) }
             }
         }
         .disabled(self.doing.busy)
