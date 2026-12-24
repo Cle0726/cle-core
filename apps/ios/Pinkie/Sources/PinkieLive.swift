@@ -1,0 +1,192 @@
+import Foundation
+import Observation
+
+/// One picture of the computer's screen.
+struct PinkieFrame: Equatable, Sendable {
+    var id: String
+    var jpeg: Data
+    var width: Int
+    var height: Int
+}
+
+struct PinkieLiveState: Codable, Equatable, Sendable {
+    struct Working: Codable, Equatable, Sendable { var since: Int64? }
+    struct Control: Codable, Equatable, Sendable {
+        var mine: Bool?
+        var name: String?
+        var since: Int64?
+    }
+
+    var rev: Int64 = 0
+    /// The computer allows this phone to look and take over.
+    var available = false
+    /// Set while Pinkie is operating the computer; the floating window follows this.
+    var working: Working?
+    var control: Control?
+
+    var mine: Bool { self.control?.mine == true }
+    /// When the current reason to show the small window began; 0 when there is none.
+    var since: Int64 {
+        if let working { return max(1, working.since ?? 1) }
+        if let control { return max(1, control.since ?? 1) }
+        return 0
+    }
+
+    var label: String {
+        if self.mine { return "你在操作" }
+        if let control { return "\(control.name ?? "另一台手机") 在操作" }
+        return self.working == nil ? "空闲" : "碧琪在操作"
+    }
+}
+
+/// Position on the computer's screen as fractions, so picture size never matters.
+struct ScreenPoint: Equatable, Sendable {
+    var x: Double
+    var y: Double
+}
+
+/// One action for the computer.
+struct PinkieInput: Equatable, Sendable {
+    enum Value: Equatable, Sendable {
+        case text(String)
+        case number(Double)
+        case count(Int)
+    }
+
+    var fields: [String: Value]
+
+    static func click(_ at: ScreenPoint, button: String = "left", double: Bool = false) -> Self {
+        Self(fields: ["kind": .text("click"), "x": .number(at.x), "y": .number(at.y), "button": .text(button), "count": .count(double ? 2 : 1)])
+    }
+
+    /// Natural scrolling: dragging up reveals what is below. Nil when too short to count.
+    static func scroll(_ at: ScreenPoint, dx: Double, dy: Double, step: Double = 24) -> Self? {
+        let vertical = abs(dy) >= abs(dx)
+        let notches = Int((abs(vertical ? dy : dx) / step).rounded())
+        guard notches > 0 else { return nil }
+        let direction = vertical ? (dy < 0 ? "down" : "up") : (dx < 0 ? "right" : "left")
+        return Self(fields: ["kind": .text("scroll"), "x": .number(at.x), "y": .number(at.y), "direction": .text(direction), "amount": .count(min(20, notches))])
+    }
+
+    static func text(_ value: String) -> Self { Self(fields: ["kind": .text("text"), "text": .text(value)]) }
+
+    /// Key combination such as "enter" or "ctrl+c".
+    static func keys(_ combo: String) -> Self { Self(fields: ["kind": .text("key"), "keys": .text(combo)]) }
+
+    var json: String {
+        jsonText(self.fields.mapValues { value -> Any in
+            switch value {
+            case let .text(text): text
+            case let .number(number): number
+            case let .count(count): count
+            }
+        })
+    }
+}
+
+/// Maps view points to the computer's screen. The picture is drawn aspect-fit, then the whole view is
+/// zoomed about its centre and moved by the pan.
+///
+/// Adapted from Penlink's VideoMapper (MIT, https://github.com/Michael-Ivlev/penlink).
+struct ScreenMapper: Equatable {
+    var view: CGSize
+    var picture: CGSize
+    var zoom: CGFloat = 1
+    var pan: CGSize = .zero
+
+    /// Nil when the touch is outside the picture, so a tap on the black border never clicks an edge.
+    func point(_ at: CGPoint) -> ScreenPoint? {
+        guard self.picture.width > 0, self.picture.height > 0, self.view.width > 0, self.view.height > 0 else { return nil }
+        let scale = min(self.view.width / self.picture.width, self.view.height / self.picture.height)
+        let fit = CGSize(width: self.picture.width * scale, height: self.picture.height * scale)
+        let x = ((at.x - self.pan.width - self.view.width / 2) / self.zoom + fit.width / 2) / fit.width
+        let y = ((at.y - self.pan.height - self.view.height / 2) / self.zoom + fit.height / 2) / fit.height
+        guard (0...1).contains(x), (0...1).contains(y) else { return nil }
+        return ScreenPoint(x: x, y: y)
+    }
+
+    /// Pan that still keeps the zoomed view covering the window.
+    var clampedPan: CGSize {
+        func limit(_ value: CGFloat, _ size: CGFloat) -> CGFloat {
+            let most = max(0, (self.zoom - 1) * size / 2)
+            return min(most, max(-most, value))
+        }
+        return CGSize(width: limit(self.pan.width, self.view.width), height: limit(self.pan.height, self.view.height))
+    }
+}
+
+/// Watches one connected computer and hands input over while the user is in control.
+@MainActor
+@Observable
+final class PinkieLive {
+    enum Size {
+        /// Floating window.
+        case small
+        /// Full screen, sharp enough to read and tap.
+        case full
+    }
+
+    private(set) var state = PinkieLiveState()
+    private(set) var frame: PinkieFrame?
+    private(set) var problem: String?
+    private let request: PinkieRequest
+
+    init(request: @escaping PinkieRequest) { self.request = request }
+
+    func clear() {
+        self.state = PinkieLiveState()
+        self.frame = nil
+        self.problem = nil
+    }
+
+    /// Follows whether Pinkie is using the computer. Runs until cancelled; cheap enough to keep on.
+    func followState() async {
+        await self.repeating {
+            self.state = try await self.call(PinkieLiveState.self, "status", ["rev": self.state.rev, "waitMs": 20000], wait: 20)
+        }
+    }
+
+    /// Streams pictures while the caller keeps it running, i.e. only while a window is on screen.
+    func followScreen(_ size: Size) async {
+        struct Reply: Decodable {
+            var id: String?
+            var data: String?
+            var width: Int?
+            var height: Int?
+        }
+        await self.repeating {
+            var params: [String: Any] = size == .small ? ["maxEdge": 640, "quality": 50] : ["maxEdge": 1280, "quality": 60]
+            params["waitMs"] = 8000
+            if let last = self.frame?.id { params["after"] = last }
+            let reply = try await self.call(Reply.self, "frame", params, wait: 8)
+            if let text = reply.data, let jpeg = Data(base64Encoded: text) {
+                self.frame = PinkieFrame(id: reply.id ?? "", jpeg: jpeg, width: reply.width ?? 0, height: reply.height ?? 0)
+            }
+        }
+    }
+
+    func takeOver() async throws { self.state = try await self.call(PinkieLiveState.self, "control", ["action": "take"]) }
+
+    func handBack() async throws { self.state = try await self.call(PinkieLiveState.self, "control", ["action": "release"]) }
+
+    func send(_ input: PinkieInput) async throws { _ = try await self.request("pinkie.live.input", input.json, 12) }
+
+    private func repeating(_ step: () async throws -> Void) async {
+        while !Task.isCancelled {
+            do {
+                try await step()
+                self.problem = nil
+            } catch {
+                if Task.isCancelled { return }
+                self.problem = (error as? PinkieProblem)?.text ?? "画面断开了，正在重连。"
+                try? await Task.sleep(for: .seconds(2))
+            }
+        }
+    }
+
+    private func call<T: Decodable>(_: T.Type, _ method: String, _ params: [String: Any], wait: Int = 0) async throws -> T {
+        let data = try await self.request("pinkie.live.\(method)", jsonText(params), wait + 12)
+        guard let value = try? JSONDecoder().decode(T.self, from: data) else { throw PinkieProblem(text: "电脑返回的内容不完整。") }
+        return value
+    }
+}

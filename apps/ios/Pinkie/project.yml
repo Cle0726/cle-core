@@ -1,0 +1,67 @@
+name: Pinkie
+options:
+  bundleIdPrefix: cv.cle0726
+  deploymentTarget: {iOS: "18.0"}
+  xcodeVersion: "26.0"
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    TARGETED_DEVICE_FAMILY: "1,2"
+    ENABLE_APP_INTENTS_METADATA_GENERATION: NO
+packages:
+  OpenClawKit: {path: ../../shared/OpenClawKit}
+targets:
+  Pinkie:
+    type: application
+    platform: iOS
+    sources:
+      - path: Sources
+      - path: Assets.xcassets
+      # The conversation protocol is the core's own; only the pages are ours.
+      - path: ../Sources/Chat/IOSGatewayChatTransport.swift
+    dependencies:
+      - package: OpenClawKit
+      - package: OpenClawKit
+        product: OpenClawChatUI
+      - package: OpenClawKit
+        product: OpenClawProtocol
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: cv.cle0726.pinkie
+        PRODUCT_NAME: Pinkie
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        PINKIE_BASE_URL: https://api.cle0726.cv
+    info:
+      path: Info.plist
+      properties:
+        CFBundleDisplayName: 碧琪
+        CFBundleDevelopmentRegion: zh_CN
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        PinkieBaseURL: $(PINKIE_BASE_URL)
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        UIBackgroundModes: [fetch]
+        BGTaskSchedulerPermittedIdentifiers: [cv.cle0726.pinkie.reminders]
+        # Loopback only: the end-to-end test runs its own service on this machine.
+        NSAppTransportSecurity: {NSAllowsLocalNetworking: true}
+        ITSAppUsesNonExemptEncryption: false
+  PinkieTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [Tests]
+    dependencies: [{target: Pinkie}]
+    settings: {base: {GENERATE_INFOPLIST_FILE: YES}}
+  PinkieUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    dependencies: [{target: Pinkie}]
+    settings: {base: {GENERATE_INFOPLIST_FILE: YES}}
+schemes:
+  Pinkie:
+    build: {targets: {Pinkie: all, PinkieTests: [test], PinkieUITests: [test]}}
+    test: {targets: [PinkieTests, PinkieUITests]}
