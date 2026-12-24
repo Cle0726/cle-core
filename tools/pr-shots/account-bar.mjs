@@ -9,7 +9,12 @@ const member = (usedPercent) => ({
   usedPercent,
   resetsAt: now + 4 * 86_400_000,
   expiresAt: null,
-  plans: [],
+  plans: [
+    { id: "free", name: "免费", times: 1, models: ["Hy4 Flash", "DeepSeek V4.1 Flash"] },
+    { id: "plus", name: "Plus", times: 8, models: ["免费档全部", "GLM 5.3", "Kimi K3"] },
+    { id: "pro", name: "Pro", times: 30, models: ["Plus 全部", "GPT-6.2 Sol"] },
+    { id: "max", name: "Max", times: 100, models: ["Pro 全部", "GPT-6.3 Astra"] },
+  ],
 });
 const status = (usedPercent) => ({
   loggedIn: true,
@@ -133,6 +138,7 @@ const shots = [
       // 碧琪收起侧栏后整条藏起来，鼠标移到左边缘呼出。
       await page.locator("#laolao-splash").waitFor({ state: "hidden", timeout: 30_000 });
       await page.waitForTimeout(2500);
+      await fastLink(page);
       await page.mouse.move(400, 450);
       await page.mouse.move(2, 450, { steps: 8 });
       await page.waitForTimeout(1200);
