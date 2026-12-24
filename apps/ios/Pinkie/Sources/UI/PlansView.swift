@@ -148,8 +148,8 @@ struct PlansView: View {
         HStack(alignment: .top, spacing: 12) {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 8) {
-                    Diamond(size: 6).foregroundStyle(Paper.roseInk)
-                    Text("会员").font(.caption).kerning(4).foregroundStyle(Paper.roseInk)
+                    Diamond(size: 6).foregroundStyle(Paper.soft)
+                    Text("会员").font(.caption).kerning(4).foregroundStyle(Paper.soft)
                     Paper.rule2.frame(width: 30, height: 1)
                 }
                 Text("四种档位").font(Paper.song(27)).kerning(2)
@@ -213,9 +213,9 @@ private struct PlanRow: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 10) {
                 if self.plan.id == "free" {
-                    Text(self.plan.name).font(Paper.song(26)).kerning(3).foregroundStyle(Paper.roseInk)
+                    Text(self.plan.name).font(Paper.song(26)).kerning(3).foregroundStyle(Paper.ink)
                 } else {
-                    Text(self.plan.name).font(Paper.latin(40)).foregroundStyle(Paper.roseInk)
+                    Text(self.plan.name).font(Paper.latin(40)).foregroundStyle(Paper.ink)
                 }
                 if self.current { Seal() }
                 Spacer()
@@ -224,7 +224,7 @@ private struct PlanRow: View {
                     Text(self.plan.id == "free" ? "基础用量" : "免费档的 \(self.plan.times) 倍用量").font(.caption).foregroundStyle(Paper.soft)
                 }
             }
-            Scale(share: max(0.07, min(1, log(Double(max(self.plan.times, 1))) / log(Double(self.most)))))
+            Scale(share: max(0.07, min(1, log(Double(max(self.plan.times, 1))) / log(Double(self.most)))), color: self.current ? Paper.roseInk : Paper.soft)
             Flow(spacing: 14, lineSpacing: 6) {
                 ForEach(self.plan.models, id: \.self) { model in
                     HStack(spacing: 6) {
@@ -265,12 +265,13 @@ private struct Seal: View {
 /// Engraved ticks: the longer the row, the more the tier allows.
 private struct Scale: View {
     let share: Double
+    let color: Color
 
     var body: some View {
         Canvas { context, size in
             var x: CGFloat = 0
             while x < size.width * self.share {
-                context.fill(Path(CGRect(x: x, y: 0, width: 1.5, height: size.height - 2)), with: .color(Paper.roseInk))
+                context.fill(Path(CGRect(x: x, y: 0, width: 1.5, height: size.height - 2)), with: .color(self.color))
                 x += 4.5
             }
             context.fill(Path(CGRect(x: 0, y: size.height - 1, width: size.width, height: 1)), with: .color(Paper.rule2))
