@@ -416,3 +416,18 @@ html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3)
   /* 组内间距 2 + 上边距 4 + 行高 22 */
   margin-bottom: 28px;
 }
+
+/* ── 设置页顶部那两条（保存、搜索）：浅色下和卡片一样是浅玻璃，不是灰底 ── */
+html:where(:not([data-laolao-mode="metre"]))[data-theme-mode="light"]:not([data-pinkie-night]):not(#_g1):not(#_g2)
+  :is(.config-actions, .config-top-tabs) {
+  background: var(--glass) !important;
+  border-bottom-color: var(--glass-line) !important;
+}
+
+html:where(:not([data-laolao-mode="metre"]))[data-theme-mode="light"]:not([data-pinkie-night]):not(#_g1):not(#_g2):not(#_g3)
+  .config-actions
+  .btn.primary:disabled {
+  border-color: var(--glass-line) !important;
+  background: var(--glass-cell) !important;
+  color: var(--glass-ink-soft) !important;
+}
