@@ -172,7 +172,7 @@ internal fun CardSheet(
         onClose()
       }
     }
-  GlassSheet(behind = behind, onClose = onClose, title = card.title) {
+  GlassSheet(behind = behind, onClose = onClose, title = card.title, eyebrow = if (card.isNotice) null else "等你确认") {
     Column(modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
       val editing = card.editable && !refusing
       if (card.details.isNotEmpty() || !editing) {

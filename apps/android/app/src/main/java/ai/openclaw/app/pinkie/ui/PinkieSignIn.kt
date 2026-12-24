@@ -154,29 +154,30 @@ internal fun SignInScreen(app: NodeApp) {
   val previous = if (step == Step.Code) Step.Email else Step.SignIn
   BackHandler(enabled = step != Step.SignIn) { go(previous) }
 
-  val behind = rememberHazeState()
-  val card = RoundedCornerShape(34.dp)
+  val heading =
+    when (step) {
+      Step.SignIn -> "登录"
+      Step.Email, Step.Code -> "注册"
+      Step.Forgot, Step.Sent -> "找回密码"
+    }
   Box(modifier = Modifier.fillMaxSize()) {
-    Backdrop(modifier = Modifier.hazeSource(behind))
+    Backdrop()
     Column(
       modifier =
         Modifier
           .fillMaxSize()
           .safeDrawingPadding()
           .imePadding()
-          .padding(start = 20.dp, end = 20.dp, bottom = 8.dp),
+          .verticalScroll(rememberScrollState())
+          .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
     ) {
-      // Takes what the card and the keyboard leave, and shrinks with it.
-      Wordmark(night = isSystemInDarkTheme(), modifier = Modifier.weight(1f).fillMaxWidth())
-      // Scrolls only on a screen too short for the card and the keyboard together.
-      Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-        Column(
-          modifier =
-            Modifier
-              .fillMaxWidth()
-              .glass(behind, card, elevation = 16.dp)
-              .padding(start = 22.dp, end = 22.dp, top = 8.dp, bottom = 20.dp),
-        ) {
+      Row(modifier = Modifier.fillMaxWidth().height(52.dp).padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (step != Step.SignIn) BarButton(Icons.AutoMirrored.Filled.ArrowBack, "上一步") { go(previous) }
+      }
+      Wordmark(night = isSystemInDarkTheme(), modifier = Modifier.padding(top = 20.dp).size(width = 128.dp, height = 104.dp))
+      Text(heading, fontSize = 32.sp, fontWeight = FontWeight.Bold, color = LocalGlass.current.ink, modifier = Modifier.padding(top = 20.dp, bottom = 18.dp))
+      GlassGroup {
+        Column(modifier = Modifier.padding(horizontal = 16.dp)) {
           AnimatedContent(targetState = step, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "card") { shown ->
             Column {
               when (shown) {
@@ -186,13 +187,11 @@ internal fun SignInScreen(app: NodeApp) {
                   FieldRow("密码", password, { password = it }, ContentType.Password, passwordKeys, onDone = { signIn() }, secret = true)
                 }
                 Step.Email -> {
-                  CardTitle("注册") { go(Step.SignIn) }
                   FieldRow("邮箱", email, { email = it }, ContentType.EmailAddress, emailKeys.copy(imeAction = ImeAction.Next))
                   GroupLine()
                   FieldRow("邀请码", invite, { invite = it }, null, codeKeys.copy(imeAction = ImeAction.Done), onDone = { sendCode() })
                 }
                 Step.Code -> {
-                  CardTitle("注册") { go(Step.Email) }
                   FieldRow(
                     "验证码",
                     code,
@@ -218,7 +217,6 @@ internal fun SignInScreen(app: NodeApp) {
                   )
                 }
                 Step.Forgot -> {
-                  CardTitle("找回密码") { go(Step.SignIn) }
                   FieldRow("邮箱", email, { email = it }, ContentType.EmailAddress, emailKeys.copy(imeAction = ImeAction.Done), onDone = { sendLink() })
                 }
                 Step.Sent -> {
@@ -229,40 +227,40 @@ internal fun SignInScreen(app: NodeApp) {
               }
             }
           }
-          // The line for a problem is always there, so the fields do not jump when one appears.
-          Box(modifier = Modifier.fillMaxWidth().height(40.dp), contentAlignment = Alignment.Center) { Problem(action.problem) }
-          val (words, ready, press) =
-            when (step) {
-              Step.SignIn -> Triple(if (action.busy) "登录中…" else "登录", true, { signIn() })
-              Step.Email -> Triple(if (action.busy) "发送中…" else "发验证码", email.isNotBlank() && invite.isNotBlank(), { sendCode() })
-              Step.Code -> Triple(if (action.busy) "注册中…" else "注册并登录", canRegister, { register() })
-              Step.Forgot -> Triple(if (action.busy) "发送中…" else "发邮件", email.isNotBlank(), { sendLink() })
-              Step.Sent -> Triple("返回登录", true, { go(Step.SignIn) })
-            }
-          MainPill(text = words, enabled = ready && !action.busy, modifier = Modifier.fillMaxWidth().height(58.dp), onClick = press)
         }
-        Row(
-          modifier = Modifier.fillMaxWidth().height(52.dp),
-          horizontalArrangement = Arrangement.Center,
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          when (step) {
-            Step.SignIn -> {
-              if (open) TextLink("注册") { go(Step.Email) }
-              TextLink("忘记密码") {
-                if (email.isBlank() && '@' in account) email = account.trim()
-                go(Step.Forgot)
-              }
+      }
+      // The line for a problem is always there, so the button does not jump when one appears.
+      Box(modifier = Modifier.fillMaxWidth().height(40.dp), contentAlignment = Alignment.Center) { Problem(action.problem) }
+      val (words, ready, press) =
+        when (step) {
+          Step.SignIn -> Triple(if (action.busy) "登录中…" else "登录", true, { signIn() })
+          Step.Email -> Triple(if (action.busy) "发送中…" else "发验证码", email.isNotBlank() && invite.isNotBlank(), { sendCode() })
+          Step.Code -> Triple(if (action.busy) "注册中…" else "注册并登录", canRegister, { register() })
+          Step.Forgot -> Triple(if (action.busy) "发送中…" else "发邮件", email.isNotBlank(), { sendLink() })
+          Step.Sent -> Triple("返回登录", true, { go(Step.SignIn) })
+        }
+      MainPill(text = words, enabled = ready && !action.busy, modifier = Modifier.fillMaxWidth().height(50.dp), onClick = press)
+      Row(
+        modifier = Modifier.fillMaxWidth().height(52.dp),
+        horizontalArrangement = if (step == Step.SignIn) Arrangement.SpaceBetween else Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        when (step) {
+          Step.SignIn -> {
+            TextLink("忘记密码") {
+              if (email.isBlank() && '@' in account) email = account.trim()
+              go(Step.Forgot)
             }
-            Step.Code -> {
-              Text("没收到？这个邮箱可能注册过", style = MaterialTheme.typography.bodySmall, color = LocalGlass.current.inkSoft)
-              TextLink("去登录") {
-                account = email.trim()
-                go(Step.SignIn)
-              }
-            }
-            else -> Unit
+            if (open) TextLink("注册") { go(Step.Email) }
           }
+          Step.Code -> {
+            Text("没收到？这个邮箱可能注册过", style = MaterialTheme.typography.bodySmall, color = LocalGlass.current.inkSoft)
+            TextLink("去登录") {
+              account = email.trim()
+              go(Step.SignIn)
+            }
+          }
+          else -> Unit
         }
       }
     }
@@ -281,23 +279,6 @@ private fun secondsUntil(deadline: Long): Int {
     }
   }
   return ((deadline - now + 999) / 1000).coerceAtLeast(0).toInt()
-}
-
-/** The head of the steps that are not signing in: back, and what this is. */
-@Composable
-private fun CardTitle(
-  title: String,
-  onBack: () -> Unit,
-) {
-  Row(modifier = Modifier.fillMaxWidth().height(52.dp), verticalAlignment = Alignment.CenterVertically) {
-    Box(
-      modifier = Modifier.size(44.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = "上一步", onClick = onBack),
-      contentAlignment = Alignment.CenterStart,
-    ) {
-      Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "上一步", modifier = Modifier.size(20.dp), tint = LocalGlass.current.ink)
-    }
-    Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-  }
 }
 
 /** Words that can be tapped, quieter than a button. */

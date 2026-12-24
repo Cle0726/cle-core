@@ -1,36 +1,35 @@
 package ai.openclaw.app.pinkie.ui
 
+import ai.openclaw.app.MainViewModel
 import ai.openclaw.app.pinkie.PinkieFrame
 import ai.openclaw.app.pinkie.PinkieLiveScreen
 import ai.openclaw.app.pinkie.PinkieViewSize
 import android.graphics.BitmapFactory
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.spring
+import android.text.format.DateUtils
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -49,6 +48,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -64,6 +64,8 @@ private val suggestions = listOf("看看电脑上开着什么", "帮我盯着新
  */
 @Composable
 internal fun Desk(
+  viewModel: MainViewModel,
+  onSessions: () -> Unit,
   live: PinkieLiveScreen,
   connected: Boolean,
   /** False while something covers this page, so no pictures are fetched for nothing. */
@@ -73,34 +75,91 @@ internal fun Desk(
   onTakeOver: () -> Unit,
   onPick: (String) -> Unit,
 ) {
-  Column(
-    modifier =
-      Modifier
-        .fillMaxSize()
-        .padding(padding)
-        .verticalScroll(rememberScrollState())
-        .padding(horizontal = 16.dp, vertical = 8.dp),
-    verticalArrangement = Arrangement.spacedBy(32.dp),
-  ) {
-    ComputerCard(live = live, connected = connected, watching = watching, onOpen = onOpen, onTakeOver = onTakeOver)
-    GlassGroup {
-      suggestions.forEachIndexed { index, text ->
-        if (index > 0) GroupLine()
-        val source = remember { MutableInteractionSource() }
-        val pressed by source.collectIsPressedAsState()
-        // The arrow leans the way the words are about to go.
-        val lean by animateDpAsState(if (pressed) 5.dp else 0.dp, spring(dampingRatio = 0.4f, stiffness = 500f), label = "lean")
-        Row(
-          modifier =
-            Modifier
-              .fillMaxWidth()
-              .clickable(interactionSource = source, indication = LocalIndication.current) { onPick(text) }
-              .padding(horizontal = 20.dp, vertical = 17.dp),
-          verticalAlignment = Alignment.CenterVertically,
+  val colors = LocalGlass.current
+  BoxWithConstraints(modifier = Modifier.fillMaxSize().padding(padding)) {
+    val room = maxHeight
+    Column(
+      modifier =
+        Modifier
+          .fillMaxSize()
+          .verticalScroll(rememberScrollState())
+          .heightIn(min = room),
+      // The suggestions rest just above the composer; everything else starts at the top.
+      verticalArrangement = Arrangement.SpaceBetween,
+    ) {
+      Column(modifier = Modifier.padding(horizontal = 16.dp)) {
+        val mark = remember { MutableInteractionSource() }
+        Box(
+          Modifier
+            .jelly(mark)
+            .clip(CircleShape)
+            .clickable(interactionSource = mark, indication = LocalIndication.current, onClickLabel = "对话列表", onClick = onSessions)
+            .padding(vertical = 6.dp),
         ) {
-          Text(text, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
-          Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, tint = LocalGlass.current.inkSoft, modifier = Modifier.offset(x = lean).size(18.dp))
+          WordmarkTitle(Modifier.size(width = 108.dp, height = 36.dp))
         }
+        Spacer(Modifier.height(12.dp))
+        ComputerCard(live = live, connected = connected, watching = watching, onOpen = onOpen, onTakeOver = onTakeOver)
+        Recent(viewModel)
+      }
+      Row(
+        modifier =
+          Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        suggestions.forEach { text ->
+          val source = remember { MutableInteractionSource() }
+          Text(
+            text,
+            style = MaterialTheme.typography.labelLarge,
+            modifier =
+              Modifier
+                .jelly(source)
+                .clip(CircleShape)
+                .background(colors.cell)
+                .clickable(interactionSource = source, indication = LocalIndication.current) { onPick(text) }
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+          )
+        }
+      }
+    }
+  }
+}
+
+private const val RECENT_ROWS = 3
+
+/** The latest conversations; nothing at all when there are none. */
+@Composable
+private fun Recent(viewModel: MainViewModel) {
+  val sessions by viewModel.chatSessions.collectAsState()
+  val mainKey by viewModel.mainSessionKey.collectAsState()
+  val current by viewModel.chatSessionKey.collectAsState()
+  // The one on screen is empty, or this page would not be showing.
+  val rows = visibleSessions(sessions, mainKey).filter { it.key != current && it.updatedAtMs != null }.sortedByDescending { it.updatedAtMs }.take(RECENT_ROWS)
+  if (rows.isEmpty()) return
+  val colors = LocalGlass.current
+  Text("最近", style = MaterialTheme.typography.labelLarge, color = colors.inkSoft, modifier = Modifier.padding(start = 4.dp, top = 22.dp, bottom = 8.dp))
+  GlassGroup {
+    rows.forEachIndexed { index, row ->
+      if (index > 0) GroupLine()
+      Row(
+        modifier =
+          Modifier
+            .fillMaxWidth()
+            .clickable { viewModel.switchChatSession(row.key) }
+            .padding(horizontal = 16.dp, vertical = 15.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+      ) {
+        Text(rowTitle(row, mainKey, sessions), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        Text(
+          DateUtils.getRelativeTimeSpanString(row.updatedAtMs ?: 0L, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS).toString(),
+          style = MaterialTheme.typography.labelMedium,
+          color = colors.inkSoft,
+        )
       }
     }
   }
@@ -121,29 +180,26 @@ private fun ComputerCard(
   val frame by live.frame.collectAsState()
   val open = connected && state.available
   val picture = rememberScreen(frame)
-  val shape = RoundedCornerShape(30.dp)
+  val shape = Radii.card
   val colors = LocalGlass.current
   LaunchedEffect(open, watching) {
     if (open && watching) live.followScreen(PinkieViewSize.SMALL, gapMs = HOME_GAP_MS)
   }
-  Column(
+  Box(
     modifier =
       Modifier
         .fillMaxWidth()
-        .shadow(12.dp, shape, ambientColor = colors.shadow, spotColor = colors.shadow)
+        .shadow(14.dp, shape, ambientColor = colors.shadow, spotColor = colors.shadow)
         .clip(shape)
-        .background(colors.cell)
+        .background(SCREEN)
         .border(1.dp, colors.hairline, shape),
   ) {
     Box(
       modifier =
         Modifier
           .fillMaxWidth()
-          .padding(start = 6.dp, end = 6.dp, top = 6.dp)
-          .clip(RoundedCornerShape(24.dp))
-          .background(SCREEN)
-          // A fixed shape: the first picture must not move the button under it.
-          .aspectRatio(1.6f)
+          // A fixed shape: the first picture must not move the button on it.
+          .aspectRatio(1.5f)
           .clickable(enabled = open, onClickLabel = "放大画面", onClick = onOpen),
       contentAlignment = Alignment.Center,
     ) {
@@ -154,24 +210,29 @@ private fun ComputerCard(
         else -> SoftCanvas(Modifier.size(width = 40.dp, height = 58.dp)) { pointerMark() }
       }
       // While she works on the computer the pointer is in its picture.
-      if (open && state.working != null) Mascot(Mood.Pointer, 40.dp, Modifier.align(Alignment.BottomEnd).padding(12.dp))
+      if (open && state.working != null) Mascot(Mood.Pointer, 40.dp, Modifier.align(Alignment.TopEnd).padding(12.dp))
     }
     Row(
-      modifier = Modifier.fillMaxWidth().padding(start = 18.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
+      modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(10.dp),
       verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(7.dp),
+      horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-      StatusDot(connected)
-      Text(
-        when {
-          !connected -> "正在连接电脑"
-          state.working != null || state.control != null -> liveLabel(state)
-          else -> "电脑在线"
-        },
-        style = MaterialTheme.typography.labelLarge,
-        color = colors.ink,
-        modifier = Modifier.weight(1f),
-      )
+      Row(
+        modifier = Modifier.clip(CircleShape).background(colors.cell.copy(alpha = 0.94f)).padding(horizontal = 13.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(7.dp),
+      ) {
+        StatusDot(connected)
+        Text(
+          when {
+            !connected -> "正在连接电脑"
+            state.working != null || state.control != null -> liveLabel(state)
+            else -> "电脑在线"
+          },
+          style = MaterialTheme.typography.labelLarge,
+          color = colors.ink,
+        )
+      }
       val source = remember { MutableInteractionSource() }
       val take = rememberPoke(onTakeOver)
       Text(
@@ -181,11 +242,12 @@ private fun ComputerCard(
         color = colors.onPrimary,
         modifier =
           Modifier
-            .alpha(if (open) 1f else 0.35f)
             .then(take.modifier)
             .jelly(source, down = 0.9f)
             .clip(CircleShape)
-            .background(colors.primary)
+            // The light edge keeps the dark button readable on a black desktop.
+            .background(if (open) colors.primary else colors.primary.copy(alpha = 0.55f))
+            .border(1.5.dp, colors.cell.copy(alpha = 0.9f), CircleShape)
             .clickable(interactionSource = source, indication = LocalIndication.current, enabled = open, onClick = take.click)
             .padding(horizontal = 20.dp, vertical = 9.dp),
       )

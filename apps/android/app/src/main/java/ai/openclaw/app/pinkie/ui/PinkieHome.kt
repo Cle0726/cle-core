@@ -136,6 +136,8 @@ internal fun HomeScreen(
       notice = { member?.let { UsageNotice(it, behind) { plans = true } } },
     ) { padding ->
       Desk(
+        viewModel = viewModel,
+        onSessions = { sheet = HomeSheet.SESSIONS },
         live = app.liveScreen,
         connected = connection.isConnected,
         watching = sheet == null && openCard == null && !plans,
@@ -233,7 +235,7 @@ private fun rememberFresh(viewModel: MainViewModel): Boolean {
   return fresh
 }
 
-/** Three floating pieces: menu, who you are talking to, the computer. */
+/** Menu, who you are talking to, the computer. */
 @Composable
 private fun HomeBar(
   viewModel: MainViewModel,
@@ -253,52 +255,40 @@ private fun HomeBar(
       Modifier
         .fillMaxWidth()
         .statusBarsPadding()
-        .padding(horizontal = 14.dp, vertical = 8.dp),
+        .padding(horizontal = 8.dp, vertical = 8.dp),
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.SpaceBetween,
   ) {
-    RoundButton(Icons.Default.Menu, "菜单", behind, onClick = onMenu)
-    if (fresh) {
-      // The wordmark alone; it opens the conversations just like the pill does.
-      val mark = remember { MutableInteractionSource() }
-      Box(
-        Modifier
-          .jelly(mark)
-          .clip(CircleShape)
-          .clickable(interactionSource = mark, indication = LocalIndication.current, onClickLabel = "对话列表", onClick = onSessions)
-          .padding(horizontal = 18.dp, vertical = 10.dp),
-      ) {
-        WordmarkTitle(Modifier.size(width = 96.dp, height = 32.dp))
-      }
-    } else {
-      val pill = remember { MutableInteractionSource() }
-      Row(
+    BarButton(Icons.Default.Menu, "菜单", onClick = onMenu)
+    // The empty home carries the wordmark in the page itself.
+    if (!fresh) {
+      val title = remember { MutableInteractionSource() }
+      Column(
         modifier =
           Modifier
             .widthIn(max = 230.dp)
-            .jelly(pill, down = 0.96f)
-            .glass(behind, CircleShape)
-            .clickable(interactionSource = pill, indication = LocalIndication.current, onClickLabel = "对话列表", onClick = onSessions)
-            .padding(horizontal = 20.dp, vertical = 7.dp),
+            .jelly(title, down = 0.96f)
+            .clip(CircleShape)
+            .clickable(interactionSource = title, indication = LocalIndication.current, onClickLabel = "对话列表", onClick = onSessions)
+            .padding(horizontal = 20.dp, vertical = 5.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
       ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-          Text(sessionTitle(sessionKey, mainKey, sessions), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-          Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-            StatusDot(connected)
-            Text(
-              when {
-                !connected -> "正在连接电脑"
-                running > 0 -> "正在干活"
-                else -> "电脑在线"
-              },
-              style = MaterialTheme.typography.labelSmall,
-              color = LocalGlass.current.inkSoft,
-            )
-          }
+        Text(sessionTitle(sessionKey, mainKey, sessions), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+          StatusDot(connected)
+          Text(
+            when {
+              !connected -> "正在连接电脑"
+              running > 0 -> "正在干活"
+              else -> "电脑在线"
+            },
+            style = MaterialTheme.typography.labelSmall,
+            color = LocalGlass.current.inkSoft,
+          )
         }
       }
     }
-    RoundButton(Icons.Default.DesktopWindows, "看电脑", behind, enabled = connected, onClick = onScreen)
+    BarButton(Icons.Default.DesktopWindows, "看电脑", enabled = connected, onClick = onScreen)
   }
 }
 
@@ -353,7 +343,7 @@ private fun SessionsSheet(
   }
 }
 
-private fun rowTitle(
+internal fun rowTitle(
   row: ChatSessionEntry,
   mainKey: String,
   sessions: List<ChatSessionEntry>,

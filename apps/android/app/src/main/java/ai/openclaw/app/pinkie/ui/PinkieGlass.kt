@@ -19,11 +19,13 @@ import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -95,7 +97,29 @@ internal data class GlassColors(
   /** The user's own words. */
   val mine: Color,
   val onMine: Color,
-  /** The one main action of a page. */
+  /** A top-bar key: the icon alone, 44 dp to touch. */
+@Composable
+internal fun BarButton(
+  icon: ImageVector,
+  label: String,
+  enabled: Boolean = true,
+  onClick: () -> Unit,
+) {
+  val source = remember { MutableInteractionSource() }
+  Box(
+    modifier =
+      Modifier
+        .size(46.dp)
+        .jelly(source, down = 0.86f)
+        .clip(CircleShape)
+        .clickable(interactionSource = source, indication = LocalIndication.current, enabled = enabled, onClick = onClick),
+    contentAlignment = Alignment.Center,
+  ) {
+    Icon(icon, contentDescription = label, modifier = Modifier.size(23.dp), tint = LocalGlass.current.ink.copy(alpha = if (enabled) 1f else 0.35f))
+  }
+}
+
+/** The one main action of a page. */
   val primary: Color,
   val onPrimary: Color,
   /** A chosen row, still read with [ink]. */
@@ -112,23 +136,23 @@ internal data class GlassColors(
 
 private val pinkDay =
   GlassColors(
-    base = Color(0xFFEAE4E3),
-    glass = Color(0xFFF5F1EF).copy(alpha = 0.78f),
-    glassFallback = Color(0xFFF5F1EF).copy(alpha = 0.96f),
-    hairline = Color(0xFF3A1428).copy(alpha = 0.09f),
-    cell = Color(0xFFF5F1EF),
-    fill = Color(0xFFE3DBDA),
+    base = Color(0xFFE8E8EB),
+    glass = Color(0xFFF7F7F9).copy(alpha = 0.82f),
+    glassFallback = Color(0xFFF7F7F9).copy(alpha = 0.96f),
+    hairline = Color(0xFF14121A).copy(alpha = 0.09f),
+    cell = Color(0xFFF7F7F9),
+    fill = Color(0xFFDDDDE1),
     mine = Color(0xFF4A1D33),
     onMine = Color(0xFFFBF3F6),
-    primary = Color(0xFF4A1D33),
-    onPrimary = Color(0xFFFFF7FA),
-    picked = Color(0xFF4A1D33).copy(alpha = 0.10f),
-    ink = Color(0xFF2B2025),
-    inkSoft = Color(0xFF62555B),
-    line = Color(0xFF3A1428).copy(alpha = 0.09f),
-    ok = Color(0xFF235F42),
-    shadow = Color(0xFF3A1428).copy(alpha = 0.14f),
-    scrim = Color(0xFF180A12).copy(alpha = 0.28f),
+    primary = Color(0xFF1C1B1F),
+    onPrimary = Color(0xFFF7F7F9),
+    picked = Color(0xFF1C1B1F).copy(alpha = 0.08f),
+    ink = Color(0xFF1C1B1F),
+    inkSoft = Color(0xFF55545B),
+    line = Color(0xFF14121A).copy(alpha = 0.09f),
+    ok = Color(0xFF1F6B45),
+    shadow = Color(0xFF14121A).copy(alpha = 0.14f),
+    scrim = Color(0xFF14121A).copy(alpha = 0.28f),
   )
 
 private val pinkNight =
@@ -153,12 +177,7 @@ private val pinkNight =
   )
 
 // The desktop's project mode: only the user's own colour turns teal; grounds and ink stay.
-private val tealDay =
-  pinkDay.copy(
-    mine = Color(0xFF123C3C),
-    primary = Color(0xFF123C3C),
-    picked = Color(0xFF123C3C).copy(alpha = 0.10f),
-  )
+private val tealDay = pinkDay.copy(mine = Color(0xFF123C3C))
 
 private val tealNight =
   pinkNight.copy(
@@ -174,8 +193,8 @@ internal val LocalGlass = staticCompositionLocalOf { dayGlass }
 
 internal object Radii {
   val sheet = RoundedCornerShape(32.dp)
-  val card = RoundedCornerShape(26.dp)
-  val cell = RoundedCornerShape(18.dp)
+  val card = RoundedCornerShape(18.dp)
+  val cell = RoundedCornerShape(14.dp)
 }
 
 internal fun glassRim(colors: GlassColors): Brush = SolidColor(colors.hairline)
@@ -398,6 +417,8 @@ internal fun GlassSheet(
   behind: HazeState,
   onClose: () -> Unit,
   title: String,
+  /** A small accent line above the title, for a sheet that waits on the user. */
+  eyebrow: String? = null,
   content: @Composable ColumnScope.() -> Unit,
 ) {
   val colors = LocalGlass.current
@@ -443,13 +464,24 @@ internal fun GlassSheet(
             .onSizeChanged { pull.height = it.height.toFloat() }
             .nestedScroll(pull)
             .draggable(rememberDraggableState { pull.drag(it) }, Orientation.Vertical, onDragStopped = { pull.settle(it) })
-            .glass(behind, Radii.sheet, elevation = 20.dp)
+            .shadow(20.dp, Radii.sheet, ambientColor = colors.shadow, spotColor = colors.shadow)
+            .clip(Radii.sheet)
+            // The page's own ground, so the grouped lists inside stand out from it.
+            .background(colors.base)
+            .border(1.dp, colors.hairline, Radii.sheet)
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
             .padding(18.dp),
       ) {
         Box(Modifier.align(Alignment.CenterHorizontally).size(width = 36.dp, height = 4.dp).background(LocalGlass.current.inkSoft.copy(alpha = 0.35f), CircleShape))
         Spacer(Modifier.size(10.dp))
-        Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, color = LocalGlass.current.ink)
+        if (eyebrow != null) {
+          Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            Box(Modifier.size(7.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
+            Text(eyebrow, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+          }
+          Spacer(Modifier.size(6.dp))
+        }
+        Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = LocalGlass.current.ink)
         Spacer(Modifier.size(12.dp))
         content()
       }
