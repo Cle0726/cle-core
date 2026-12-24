@@ -14,6 +14,7 @@ struct HomeView: View {
     @State private var full = false
     /// The user closed the small window for this piece of work; the next one shows it again.
     @State private var hiddenSince: Int64 = 0
+    @State private var span: CGFloat = 390
 
     private var connected: Bool { self.model.connection == .on }
     /// The home with the computer on it, rather than a conversation.
@@ -40,11 +41,12 @@ struct HomeView: View {
             }
             let since = self.model.live.state.since
             if self.connected, self.model.live.state.available, since > 0, since != self.hiddenSince, !self.full, !self.blank {
-                MiniWindow(live: self.model.live, onOpen: { self.full = true }, onClose: { self.hiddenSince = since })
+                MiniWindow(live: self.model.live, onOpen: { self.full = true }, onClose: { self.hiddenSince = since }, span: self.span)
                     .padding(.top, 8)
                     .padding(.trailing, 14)
             }
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { self.span = $0 }
         .safeAreaInset(edge: .top, spacing: 0) { self.bar }
         .sheet(item: self.$sheet) { sheet in
             switch sheet {
@@ -79,7 +81,7 @@ struct HomeView: View {
             // The right button never changes, so a tap aimed at it cannot land on something else.
             if self.blank {
                 Button { self.sheet = .chats } label: { WordmarkTitle().frame(width: 120, height: 46).contentShape(.rect) }
-                    .buttonStyle(.plain)
+                    .buttonStyle(Jelly())
                     .accessibilityHint("对话列表")
             } else {
                 self.conversationBar
@@ -108,9 +110,9 @@ struct HomeView: View {
             .padding(.trailing, 16)
             .padding(.vertical, 5)
             .contentShape(.capsule)
+            .glass(.capsule)
         }
-        .buttonStyle(.plain)
-        .glass(.capsule)
+        .buttonStyle(Jelly(down: 0.96))
         .frame(maxWidth: 230)
         .accessibilityElement(children: .combine)
         .accessibilityHint("对话列表")
@@ -139,7 +141,7 @@ private struct Row: View {
                 .background(self.selected ? Glass.mine : self.grouped ? Color.clear : Glass.cell, in: .rect(cornerRadius: Glass.Radius.cell, style: .continuous))
                 .contentShape(.rect)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(RowPress())
     }
 }
 
@@ -183,6 +185,7 @@ private struct MenuSheet: View {
     let onComputers: () -> Void
     @State private var points: Int?
     @State private var doing = Doing()
+    @State private var saving = ""
 
     var body: some View {
         PaneSheet(title: self.model.session?.username ?? "") {
@@ -210,11 +213,17 @@ private struct MenuSheet: View {
         HStack {
             Text(title).accessibilityHidden(on != nil)
             Spacer()
+            // Spins until the computer answers.
+            if self.doing.busy, self.saving == title { ProgressView().controlSize(.small).padding(.trailing, 6) }
             if let on {
-                Toggle(title, isOn: Binding(get: { on }, set: { next in self.doing.run { try await set(next) } }))
+                Toggle(title, isOn: Binding(get: { on }, set: { next in
+                    self.saving = title
+                    self.doing.run { try await set(next) }
+                }))
                     .labelsHidden()
                     .tint(Glass.accent)
                     .disabled(self.doing.busy)
+                    .sensoryFeedback(.selection, trigger: on)
             }
         }
         .padding(.horizontal, 16)

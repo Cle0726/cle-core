@@ -50,15 +50,18 @@ private struct ComputerCard: View {
                 Circle().fill(self.connected ? Glass.good : Color.white.opacity(0.4)).frame(width: 8, height: 8)
                 Text(self.status).font(.footnote.weight(.medium))
                 Spacer()
-                Button("接管", action: self.onTakeOver)
-                    .font(.subheadline.weight(.bold))
-                    .foregroundStyle(Color(red: 0.11, green: 0.09, blue: 0.11))
-                    .padding(.horizontal, 20)
-                    .frame(minHeight: 38)
-                    .background(.white, in: .capsule)
-                    .buttonStyle(.plain)
-                    .opacity(self.open ? 1 : 0.35)
-                    .disabled(!self.open)
+                Button(action: self.onTakeOver) {
+                    Text("接管")
+                        .font(.subheadline.weight(.bold))
+                        .foregroundStyle(Color(red: 0.11, green: 0.09, blue: 0.11))
+                        .padding(.horizontal, 20)
+                        .frame(minHeight: 38)
+                        .background(.white, in: .capsule)
+                }
+                .buttonStyle(Jelly(down: 0.9))
+                .poke()
+                .opacity(self.open ? 1 : 0.35)
+                .disabled(!self.open)
             }
             .padding(.leading, 18)
             .padding(.trailing, 12)
@@ -102,19 +105,32 @@ private struct Suggestions: View {
             ForEach(Self.all, id: \.self) { text in
                 if text != Self.all.first { RowDivider() }
                 Button { self.onPick(text) } label: {
-                    HStack {
-                        Text(text).font(.body.weight(.medium))
-                        Spacer()
-                        Image(systemName: "arrow.right").font(.subheadline.weight(.bold)).foregroundStyle(Glass.accent).accessibilityHidden(true)
-                    }
-                    .padding(.horizontal, 20)
-                    .frame(minHeight: 56)
-                    .contentShape(.rect)
+                    Text(text).font(.body.weight(.medium)).frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(Suggestion())
             }
         }
-        .background(Glass.cell, in: .rect(cornerRadius: Glass.Radius.card, style: .continuous))
+        .background(Glass.cell)
+        .clipShape(.rect(cornerRadius: Glass.Radius.card, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: Glass.Radius.card, style: .continuous).strokeBorder(Glass.edge, lineWidth: 1))
+    }
+}
+
+/// The row lights up and the arrow leans the way the words are about to go.
+private struct Suggestion: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack {
+            configuration.label
+            Image(systemName: "arrow.right")
+                .font(.subheadline.weight(.bold))
+                .foregroundStyle(Glass.accent)
+                .offset(x: configuration.isPressed ? 5 : 0)
+                .animation(.spring(response: 0.3, dampingFraction: 0.45), value: configuration.isPressed)
+                .accessibilityHidden(true)
+        }
+        .padding(.horizontal, 20)
+        .frame(minHeight: 56)
+        .background(configuration.isPressed ? Glass.line : .clear)
+        .contentShape(.rect)
     }
 }

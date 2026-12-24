@@ -151,6 +151,8 @@ private struct Said: View {
 private struct Composer: View {
     @Bindable var chat: OpenClawChatViewModel
     @State private var picked: [PhotosPickerItem] = []
+    /// Words that arrive all at once (a suggestion) light the field for a moment.
+    @State private var lit = false
 
     var body: some View {
         let empty = self.chat.input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && self.chat.attachments.isEmpty
@@ -160,7 +162,7 @@ private struct Composer: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack {
                         ForEach(self.chat.attachments) { file in
-                            Button { self.chat.removeAttachment(file.id) } label: { Label(String(file.fileName.suffix(10)), systemImage: "xmark").font(.footnote).padding(.horizontal, 12).padding(.vertical, 8).background(Glass.cell, in: .capsule) }.buttonStyle(.plain)
+                            Button { self.chat.removeAttachment(file.id) } label: { Label(String(file.fileName.suffix(10)), systemImage: "xmark").font(.footnote).padding(.horizontal, 12).padding(.vertical, 8).background(Glass.cell, in: .capsule) }.buttonStyle(Jelly())
                         }
                     }
                 }
@@ -171,20 +173,21 @@ private struct Composer: View {
                     .foregroundStyle(Glass.ink)
                     .accessibilityLabel("加图片")
                 TextField("让 Pinkie 做点什么", text: self.$chat.input, axis: .vertical).lineLimit(1...6).padding(.vertical, 12)
-                Button { stopping ? self.chat.abort() : self.chat.send() } label: {
-                    Image(systemName: stopping ? "stop.fill" : "arrow.up")
-                        .font(.system(size: 18, weight: .bold))
-                        .foregroundStyle(Glass.paper)
-                        .frame(width: 46, height: 46)
-                        .background(Glass.ink.opacity(empty && !stopping ? 0.25 : 1), in: .circle)
-                }
-                .buttonStyle(.plain)
-                .disabled(empty && !stopping)
-                .accessibilityLabel(stopping ? "停止" : "发送")
+                SendButton(stopping: stopping, ready: !empty) { stopping ? self.chat.abort() : self.chat.send() }
             }
         }
         .padding(5)
         .glass(.rect(cornerRadius: 28, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous).strokeBorder(Glass.accent.opacity(self.lit ? 1 : 0), lineWidth: 2).allowsHitTesting(false))
+        .animation(.easeOut(duration: 0.25), value: self.lit)
+        .onChange(of: self.chat.input) { old, new in
+            guard old.isEmpty, new.count > 1 else { return }
+            self.lit = true
+            Task {
+                try? await Task.sleep(for: .milliseconds(700))
+                self.lit = false
+            }
+        }
         .onChange(of: self.picked) { _, items in
             guard !items.isEmpty else { return }
             self.picked = []
@@ -207,5 +210,45 @@ private struct Composer: View {
             format.scale = 1
             return UIGraphicsImageRenderer(size: size, format: format).jpegData(withCompressionQuality: 0.8) { _ in image.draw(in: CGRect(origin: .zero, size: size)) }
         }.value
+    }
+}
+
+/// Pops when there is something to send, pokes on send, turns into a ringed stop while working.
+private struct SendButton: View {
+    let stopping: Bool
+    let ready: Bool
+    let action: () -> Void
+
+    var body: some View {
+        let live = self.ready || self.stopping
+        Button(action: self.action) {
+            Image(systemName: self.stopping ? "stop.fill" : "arrow.up")
+                .contentTransition(.symbolEffect(.replace))
+                .font(.system(size: 18, weight: .bold))
+                .foregroundStyle(Glass.paper)
+                .frame(width: 46, height: 46)
+                .background(Glass.ink.opacity(live ? 1 : 0.25), in: .circle)
+                .scaleEffect(live ? 1 : 0.92)
+                .animation(.spring(response: 0.3, dampingFraction: 0.4), value: live)
+                .overlay { if self.stopping { Ring() } }
+        }
+        .buttonStyle(Jelly(down: 0.86))
+        .poke(!self.stopping)
+        .disabled(!live)
+        .accessibilityLabel(self.stopping ? "停止" : "发送")
+    }
+}
+
+private struct Ring: View {
+    @State private var turning = false
+
+    var body: some View {
+        Circle()
+            .trim(from: 0, to: 0.3)
+            .stroke(Glass.accent, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+            .rotationEffect(.degrees(self.turning ? 360 : 0))
+            .animation(.linear(duration: 0.9).repeatForever(autoreverses: false), value: self.turning)
+            .onAppear { self.turning = true }
+            .accessibilityHidden(true)
     }
 }
