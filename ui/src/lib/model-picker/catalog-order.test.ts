@@ -47,7 +47,7 @@ describe("groupedPresentationModels", () => {
   it("keeps the legacy group order", () => {
     expect(MODEL_GROUP_ORDER[0]).toBe("GPT");
     expect(MODEL_GROUP_ORDER.at(-1)).toBe("其他模型");
-    expect(MODEL_GROUP_ORDER).toHaveLength(21);
+    expect(MODEL_GROUP_ORDER).toHaveLength(22);
     expect(MODEL_GROUP_ORDER.indexOf("Claude")).toBeLessThan(MODEL_GROUP_ORDER.indexOf("Grok"));
   });
 
