@@ -116,7 +116,7 @@ private val tealDay =
     lilac = Color(0xFFCDE0F4),
     mine = Color(0xFFC4E7E5).copy(alpha = 0.8f),
     ink = Color(0xFF142224),
-    inkSoft = Color(0xFF4C7478),
+    inkSoft = Color(0xFF586869),
     line = Color(0xFF142224).copy(alpha = 0.08f),
   )
 
