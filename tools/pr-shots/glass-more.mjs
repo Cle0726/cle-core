@@ -87,6 +87,32 @@ const desk = {
   }),
 };
 
+const BOARD_KEY = "agent:thinking:glass";
+const whiteboard = {
+  ...base,
+  activeMode: "thinking",
+  sessionKey: BOARD_KEY,
+  methodResponses: methods({
+    "sessions.list": {
+      count: 1,
+      defaults: { model: "gpt-5.5", modelProvider: "openai", contextTokens: null },
+      path: "",
+      ts: now,
+      sessions: [{ ...session(BOARD_KEY, "产品架构头脑风暴"), agentId: "thinking" }],
+    },
+    "pinkie.whiteboard.get": {
+      ok: true,
+      rev: 1,
+      items: [
+        { id: "n1", kind: "note", x: 120, y: 120, w: 200, h: 120, color: "sun", text: "核心目标", by: "user", rev: 1, updatedAt: now },
+        { id: "b1", kind: "box", x: 400, y: 120, w: 220, h: 120, label: "原生控制面", by: "pinkie", rev: 1, updatedAt: now },
+        { id: "l1", kind: "link", from: "n1", to: "b1", label: "驱动", by: "pinkie", rev: 1, updatedAt: now },
+      ],
+    },
+    "pinkie.whiteboard.apply": { ok: true, items: [] },
+  }),
+};
+
 const cron = {
   ...base,
   methodResponses: methods({
@@ -150,10 +176,12 @@ const pages = [
   {
     name: "glass-whiteboard",
     route: "chat",
-    scenario: { ...base, methodResponses: methods() },
+    scenario: whiteboard,
     open: async (page) => {
-      await page.locator(".pk-whiteboard-entry").first().dispatchEvent("click");
-      await page.locator('.pk-whiteboard[role="dialog"]').first().waitFor({ timeout: 15000 });
+      const entry = page.locator(".pk-whiteboard-entry").first();
+      await entry.waitFor({ timeout: 20000 });
+      await entry.dispatchEvent("click");
+      await page.locator('.pk-whiteboard[role="dialog"] svg [data-id="n1"]').first().waitFor({ state: "attached", timeout: 15000 });
     },
   },
   {
@@ -172,15 +200,34 @@ const pages = [
     route: "chat",
     scenario: desk,
     ready: "#pinkie-study-desk",
-    open: (page) => page.getByText("学习台", { exact: true }).first().click({ timeout: 8000 }),
+    // 学习台还没对外开放，要带预览开关才进得去。
+    prepare: async ({ page }) => {
+      await page.addInitScript(() => {
+        const mark = () => document.documentElement?.setAttribute("data-pinkie-desk-preview", "");
+        mark();
+        document.addEventListener("readystatechange", mark);
+      });
+    },
+    open: async (page) => {
+      const desk = page.locator("#pinkie-study-desk");
+      if (!(await desk.isVisible())) {
+        await page.getByText("学习台", { exact: true }).first().click({ timeout: 8000 });
+      }
+      await desk.waitFor({ state: "visible", timeout: 20000 });
+    },
   },
   {
     name: "glass-confirm",
     route: "chat",
-    scenario: memory,
-    open: async (page) => {
-      await openMemory(page);
-      await page.getByText("清空当前范围", { exact: true }).first().click({ timeout: 8000 });
+    scenario: { ...base, methodResponses: methods() },
+    open: async (page, gateway) => {
+      await gateway.emitGatewayEvent("exec.approval.requested", {
+        id: "approval-glass",
+        createdAtMs: Date.now(),
+        expiresAtMs: Date.now() + 600_000,
+        request: { command: "git push origin main", cwd: "/proj", agentId: "main", sessionKey: "agent:main:main" },
+      });
+      await page.locator(".exec-approval-card").first().waitFor({ state: "visible", timeout: 15000 });
     },
   },
   { name: "glass-cron-list", route: "cron", scenario: cron },
@@ -206,15 +253,12 @@ for (const item of pages) {
       scenario: item.scenario,
       widths: [1440],
       ready: item.ready,
-      setup: async ({ page }) => {
+      prepare: item.prepare,
+      setup: async ({ page, gateway }) => {
         await page.waitForTimeout(1500);
         if (item.open) {
-          // 打开失败不让整组作废：截到什么看什么。
-          try {
-            await item.open(page);
-          } catch (error) {
-            console.warn(`${item.name}: ${String(error).split("\n")[0]}`);
-          }
+          // 打不开就让这一张报错，不拿别的页面充数。
+          await item.open(page, gateway);
           await page.waitForTimeout(600);
         }
       },
