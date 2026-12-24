@@ -20,8 +20,8 @@
  * `pinkie:sidebar-gateway-ready`. `src/gateway/pinkie-metre-lock.ts` relies on it.
  *
  * Installs short-poll pacing on the browser timers, restoring delayed polls on
- * input, chat/agent activity and mode exit. Bulk legacy script activation stays
- * with the old injection to avoid reactivating retired modules.
+ * input, chat/agent activity and mode exit. Only inert vendor tags still
+ * present in the document are activated, in order, on the classic path.
  *
  * Inert when a legacy injection already owns `__pinkieQuiet`, so the two never
  * run side by side. Must be installed before `installRest`.
@@ -40,7 +40,20 @@ const QUIET_REQUEST_TIMEOUT_MS = 8000;
 const QUIET_KEY = "__pinkieQuiet";
 const SIDEBAR_KEY = "__laolaoSidebar";
 const MODE_ATTR = "data-laolao-mode";
-const SIGNATURE_SELECTOR = 'script[type="application/x-pinkie-legacy"][data-pinkie-signature][src]';
+// Only script types known to be inert: a marker on an already executable
+// script must never cause it to run a second time.
+const INERT_SELECTORS = [
+  'script[type="application/x-pinkie-legacy"][src]',
+  'script[type="application/x-pinkie-inert"][data-pinkie-inert][src]',
+  'script[type="text/plain"][data-pinkie-inert][src]',
+];
+const SIGNATURE_SELECTOR = INERT_SELECTORS.map(
+  (selector) => selector + "[data-pinkie-signature]",
+).join(",");
+const VENDOR_SELECTOR = INERT_SELECTORS.map(
+  (selector) => selector + ":not([data-pinkie-signature])",
+).join(",");
+type MotionTickerOwner = { ticker?: { sleep?: () => void } };
 
 export type QuietHooks = { suspend?: () => void; resume?: () => void };
 
@@ -101,6 +114,9 @@ export function installQuiet(
   let renew: ReturnType<typeof setInterval> | 0 = 0;
   let signatureLoaded: Promise<void> | undefined;
   let signatureMotion: unknown;
+  let legacyLoaded: Promise<void> | undefined;
+  let disposed = false;
+  const wantQuiet = () => root.getAttribute(MODE_ATTR) === "metre";
 
   const call = (name: string, fn?: () => void): void => {
     try {
@@ -141,8 +157,12 @@ export function installQuiet(
   };
 
   const apply = (): void => {
-    const next = root.getAttribute(MODE_ATTR) === "metre";
+    const next = wantQuiet();
     if (next === quiet) {
+      // The splash can resolve directly to a classic mode (false → false).
+      if (!next && doc.readyState !== "loading") {
+        queueMicrotask(loadLegacy);
+      }
       return;
     }
     quiet = next;
@@ -163,6 +183,11 @@ export function installQuiet(
     } catch {
       // Listener failures must not break the scheduler.
     }
+    if (quiet) {
+      stopLegacyMotion();
+    } else {
+      loadLegacy();
+    }
     tell();
     stopRenew();
     if (quiet) {
@@ -173,7 +198,17 @@ export function installQuiet(
   const activateScript = (entry: HTMLScriptElement): Promise<void> =>
     new Promise((resolve) => {
       const script = doc.createElement("script");
+      // Dynamic classic scripts with async=false execute in insertion order.
       script.async = false;
+      for (const name of ["integrity", "crossorigin", "referrerpolicy", "fetchpriority"]) {
+        const value = entry.getAttribute(name);
+        if (value !== null) {
+          script.setAttribute(name, value);
+        }
+      }
+      if (entry.nonce) {
+        script.nonce = entry.nonce;
+      }
       script.src = entry.src;
       script.addEventListener("load", () => resolve(), { once: true });
       script.addEventListener("error", () => resolve(), { once: true });
@@ -189,6 +224,35 @@ export function installQuiet(
     }
     return signatureLoaded;
   };
+
+  function stopLegacyMotion(): void {
+    const vendors = target["__pinkieDeskVendors"] as { gsap?: MotionTickerOwner } | undefined;
+    for (const gsap of [target.gsap as MotionTickerOwner | undefined, vendors?.gsap]) {
+      call("gsap.sleep", () => gsap?.ticker?.sleep?.());
+    }
+  }
+
+  function loadLegacy(): void {
+    if (
+      disposed ||
+      legacyLoaded ||
+      wantQuiet() ||
+      (!root.hasAttribute(MODE_ATTR) && root.hasAttribute("data-laolao-splash-metre"))
+    ) {
+      return;
+    }
+    const scripts = [...root.ownerDocument.querySelectorAll<HTMLScriptElement>(VENDOR_SELECTOR)];
+    const signature = loadSignature();
+    if (!signature && !scripts.length) {
+      return;
+    }
+    legacyLoaded = Promise.all([signature, ...scripts.map(activateScript)]).then(() => {
+      // Vendor code may have installed its ticker after the mode changed.
+      if (!disposed && wantQuiet()) {
+        stopLegacyMotion();
+      }
+    });
+  }
 
   const bridge: QuietBridge = {
     get quiet() {
@@ -260,7 +324,13 @@ export function installQuiet(
   if (typeof MutationObserver === "function") {
     observer = observe(root, apply, { attributes: true, attributeFilter: [MODE_ATTR] });
   }
+  doc.addEventListener("DOMContentLoaded", loadLegacy, { once: true });
+  if (doc.readyState !== "loading") {
+    queueMicrotask(loadLegacy);
+  }
   teardown = () => {
+    disposed = true;
+    doc.removeEventListener("DOMContentLoaded", loadLegacy);
     observer?.disconnect();
     stopRenew();
     for (const rec of modules.values()) {

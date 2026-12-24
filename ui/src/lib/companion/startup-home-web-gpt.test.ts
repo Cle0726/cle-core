@@ -127,3 +127,234 @@ describe("startup home + web-gpt before-send hook", () => {
     expect(notify).not.toHaveBeenCalled();
   });
 });
+
+describe("startup home side-by-side handoff and asynchronous session fences", () => {
+  const previous = "agent:main:previous";
+  const nextOther = "agent:main:other";
+  const route = (key: string) => `http://localhost/chat?session=${key}`;
+
+  it("does not send an armed comparison into a newly created different session", async () => {
+    const { doc, pane, textarea, button } = buildChatDom();
+    let href = route(previous);
+    const send = vi.fn(() => {
+      pane.state!.chatSending = true;
+    });
+    button.addEventListener("click", send);
+    const notify = vi.fn();
+    controller = createStartupHomeController({
+      document: doc,
+      sessionStorage: null,
+      localStorage: null,
+      getHref: () => href,
+      isSideBySideArmed: (key: string) => key === previous,
+      createSession: async () => {
+        href = route(KEY);
+        return KEY;
+      },
+      notify,
+    });
+    controller.enter();
+    expect(await controller.sendFromHome(textarea, pane)).toBe(false);
+    expect(send).not.toHaveBeenCalled();
+    expect(textarea.value).toBe("hello");
+    expect(textarea.readOnly).toBe(false);
+    expect(notify).toHaveBeenCalledWith(expect.stringContaining("并排答"));
+  });
+
+  it("hands an intercepted side-by-side submission off without waiting for ordinary chatSending", async () => {
+    const { doc, pane, textarea, button } = buildChatDom();
+    let href = route(previous);
+    const pending = deferred<boolean>();
+    const intercepted = vi.fn();
+    const notify = vi.fn();
+    controller = createStartupHomeController({
+      document: doc,
+      sessionStorage: null,
+      localStorage: null,
+      getHref: () => href,
+      createSession: async () => {
+        href = route(KEY);
+        return KEY;
+      },
+      notify,
+    });
+    controller.enter();
+    button.addEventListener("click", () => {
+      intercepted(
+        controller?.delegateNativeSend(button, () => ({
+          status: "side-by-side",
+          submission: pending.promise,
+        })),
+      );
+    });
+    const sent = controller.sendFromHome(textarea, pane);
+    await vi.waitFor(() => expect(intercepted).toHaveBeenCalledWith(true));
+    await vi.waitFor(() => expect(controller?.busy).toBe(false));
+    expect(textarea.readOnly).toBe(false);
+    textarea.value = "fresh draft";
+    pending.resolve(false);
+    expect(await sent).toBe(false);
+    expect(textarea.value).toBe("fresh draft");
+    expect(notify).not.toHaveBeenCalled();
+  });
+
+  it("never copies pending startup text or attachments into a newly selected unrelated session", async () => {
+    const { doc, pane, textarea, button } = buildChatDom();
+    let href = route(previous);
+    const carry = deferred<unknown>();
+    const started = deferred<void>();
+    const send = vi.fn(() => {
+      pane.state!.chatSending = true;
+    });
+    button.addEventListener("click", send);
+    pane.state!.chatAttachments = [{ name: "source-only" }];
+    controller = createStartupHomeController({
+      document: doc,
+      sessionStorage: null,
+      localStorage: null,
+      getHref: () => href,
+      createSession: async () => {
+        href = route(KEY);
+        return KEY;
+      },
+      gwRequest: async (method, params) => {
+        if (method === "sessions.list" && params?.limit === 1000) {
+          started.resolve();
+          return carry.promise;
+        }
+        return {};
+      },
+      notify: vi.fn(),
+    });
+    controller.enter();
+    const sent = controller.sendFromHome(textarea, pane);
+    await started.promise;
+    href = route(nextOther);
+    pane.state!.sessionKey = nextOther;
+    pane.state!.chatAttachments = [{ name: "other-file" }];
+    Object.assign(doc.querySelector("openclaw-chat-page")!, { data: { sessionKey: nextOther } });
+    textarea.value = "other draft";
+    carry.resolve({ sessions: [] });
+    expect(await sent).toBe(false);
+    expect(send).not.toHaveBeenCalled();
+    expect(textarea.value).toBe("other draft");
+    expect(pane.state!.chatAttachments).toEqual([{ name: "other-file" }]);
+    expect(textarea.readOnly).toBe(false);
+  });
+  it("fences A→B→A selection events while awaiting the pane render", async () => {
+    const { doc, pane, textarea, button } = buildChatDom();
+    let href = route(previous);
+    const rendered = deferred<unknown>();
+    const waiting = deferred<void>();
+    Object.defineProperty(pane, "updateComplete", {
+      get() {
+        waiting.resolve();
+        return rendered.promise;
+      },
+    });
+    const send = vi.fn(() => {
+      pane.state!.chatSending = true;
+    });
+    button.addEventListener("click", send);
+    controller = createStartupHomeController({
+      document: doc,
+      sessionStorage: null,
+      localStorage: null,
+      getHref: () => href,
+      getNavigationType: () => "navigate",
+      createSession: async () => {
+        href = route(KEY);
+        return KEY;
+      },
+      notify: vi.fn(),
+    });
+    controller.start();
+    const sent = controller.sendFromHome(textarea, pane);
+    await waiting.promise;
+    const select = (key: string, value: string) => {
+      href = route(key);
+      pane.state!.sessionKey = key;
+      Object.assign(doc.querySelector("openclaw-chat-page")!, { data: { sessionKey: key } });
+      textarea.value = value;
+      window.dispatchEvent(
+        new CustomEvent("pinkie:session-selected", { detail: { sessionKey: key } }),
+      );
+    };
+    select(nextOther, "other draft");
+    select(KEY, "new A draft");
+    rendered.resolve(undefined);
+    expect(await sent).toBe(false);
+    expect(send).not.toHaveBeenCalled();
+    expect(textarea.value).toBe("new A draft");
+    expect(textarea.readOnly).toBe(false);
+    expect(controller.busy).toBe(false);
+  });
+
+  it("does not click after the armed capability is revoked during rendering", async () => {
+    const { doc, pane, textarea, button } = buildChatDom();
+    let armed = true;
+    const done = deferred<unknown>();
+    const waiting = deferred<void>();
+    Object.defineProperty(pane, "updateComplete", {
+      get() {
+        waiting.resolve();
+        return done.promise;
+      },
+    });
+    const send = vi.fn();
+    button.addEventListener("click", send);
+    controller = createStartupHomeController({
+      document: doc,
+      sessionStorage: null,
+      localStorage: null,
+      getHref: () => route(KEY),
+      isSideBySideArmed: (key) => key === KEY && armed,
+      gwRequest: async () => ({}),
+      createSession: async () => KEY,
+      navigateSession: vi.fn(),
+      notify: vi.fn(),
+    });
+    controller.enter();
+    await vi.waitFor(() => expect(controller?.getStatus().draft?.state).toBe("ready"));
+    const sent = controller.sendFromHome(textarea, pane);
+    await waiting.promise;
+    armed = false;
+    done.resolve(undefined);
+    expect(await sent).toBe(false);
+    expect(send).not.toHaveBeenCalled();
+    expect(textarea.value).toBe("hello");
+    expect(textarea.readOnly).toBe(false);
+  });
+  it("allows a harmless replay of the source selection before the exact created session is selected", async () => {
+    const { doc, pane, textarea, button } = buildChatDom();
+    let href = route(previous);
+    const created = deferred<string>();
+    const send = vi.fn(() => {
+      pane.state!.chatSending = true;
+    });
+    button.addEventListener("click", send);
+    controller = createStartupHomeController({
+      document: doc,
+      sessionStorage: null,
+      localStorage: null,
+      getHref: () => href,
+      getNavigationType: () => "navigate",
+      createSession: () => created.promise,
+      notify: vi.fn(),
+    });
+    controller.start();
+    const sent = controller.sendFromHome(textarea, pane);
+    const emit = (key: string) =>
+      window.dispatchEvent(
+        new CustomEvent("pinkie:session-selected", { detail: { sessionKey: key } }),
+      );
+    emit(previous);
+    emit(previous);
+    href = route(KEY);
+    emit(KEY);
+    created.resolve(KEY);
+    expect(await sent).toBe(true);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(textarea.readOnly).toBe(false);
+  });
+});

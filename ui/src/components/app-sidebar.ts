@@ -29,6 +29,7 @@ import type { ThemeMode } from "../app/theme.ts";
 import { t } from "../i18n/index.ts";
 import { BRAND_NAME } from "../lib/brand.ts";
 import type { DomWatchApi } from "../lib/dom-watch/dom-watch-boot.ts";
+import { poll } from "../lib/dom-watch/dom-watch.ts";
 import { buildExternalLinkRel, EXTERNAL_LINK_TARGET } from "../lib/external-link.ts";
 import { formatRelativeTimestamp } from "../lib/format.ts";
 import { startHoverMarquee, stopHoverMarquee } from "../lib/hover-marquee.ts";
@@ -74,12 +75,20 @@ import {
   resolveSessionAgentFilterOptions,
 } from "../lib/sessions/session-options.ts";
 import {
+  createSidebarConnection,
+  type SidebarConnectionHandle,
+} from "../lib/sidebar-connection/controller.ts";
+import { openChildSessionDialog } from "../lib/sidebar-publish/child-session-dialog.ts";
+import {
   attachManagedList,
   isForeignManagedList,
   offerManagedListBridge,
 } from "../lib/sidebar-publish/managed-list-bridge.ts";
 import {
   publishSidebarHandle,
+  isForeignSidebarMenu,
+  type SidebarChildSessionOptions,
+  type SidebarSessionMenuOptions,
   SIDEBAR_PUBLISH_KEY,
   type SidebarHandle,
   resolveCurrentSidebarMode,
@@ -103,6 +112,7 @@ import {
   readSidebarModeState,
   SIDEBAR_ACTIVE_MODE_KEY,
   SIDEBAR_MODES,
+  sidebarModeForSessionKey,
   writeSidebarModeState,
   type SidebarProjectState,
 } from "../lib/sidebar-state/state.ts";
@@ -130,6 +140,7 @@ type SidebarRecentSession = {
   active: boolean;
   visuallyActive: boolean;
   hasActiveRun: boolean;
+  sessionStatus?: "running" | "error";
   kind?: string;
   pinned: boolean;
   category?: string;
@@ -140,7 +151,12 @@ type SidebarRecentSession = {
   hasActiveSubagentRun?: boolean;
 };
 
+type MemoryUi = { open: () => void; close?: () => void };
+const nativeMemoryOwners = new WeakSet<MemoryUi>();
+const memoryWindow = () => window as Window & { __clekkMemoryUI?: MemoryUi };
+
 type SidebarSessionMenuState = {
+  options?: SidebarSessionMenuOptions;
   session: SidebarRecentSession;
   x: number;
   y: number;
@@ -174,6 +190,22 @@ const SIDEBAR_SESSION_SORT_OPTIONS = [
   mode: SidebarSessionSortMode;
   labelKey: "chat.sidebar.sortCreated" | "chat.sidebar.sortUpdated";
 }>;
+
+function managedRowStatus(
+  row: SessionsListResult["sessions"][number],
+): SidebarRecentSession["sessionStatus"] {
+  if (
+    row.hasActiveRun ||
+    row.hasActiveSubagentRun ||
+    (row.hasActiveRun === undefined && row.status === "running")
+  ) {
+    return "running";
+  }
+  if (row.status === "failed" || row.status === "timeout") {
+    return "error";
+  }
+  return undefined;
+}
 
 function formatSidebarTimestamp(timestampMs: number | null | undefined): string {
   const value = formatRelativeTimestamp(timestampMs, { fallback: "" });
@@ -216,6 +248,8 @@ class AppSidebar extends LitElement {
   set sessionKey(value: string) {
     const previous = this.memorySessionKey;
     if (value !== previous) {
+      this.closeChildDialog?.();
+      this.closeChildDialog = null;
       this.closeMemoryDrawer();
     }
     this.memorySessionKey = value;
@@ -280,6 +314,8 @@ class AppSidebar extends LitElement {
   });
   private metreBoardBoot: MetreBoardBoot | null = null;
   private customizeMenuTrigger: HTMLElement | null = null;
+  private sidebarConnection: SidebarConnectionHandle | null = null;
+  private closeChildDialog: (() => void) | null = null;
   private sessionMenuTrigger: HTMLElement | null = null;
   private sessionGroupMenuTrigger: HTMLElement | null = null;
   private sessionSortMenuTrigger: HTMLElement | null = null;
@@ -317,6 +353,8 @@ class AppSidebar extends LitElement {
 
   override connectedCallback() {
     super.connectedCallback();
+    nativeMemoryOwners.add(this.nativeMemoryApi);
+    this.syncMemoryOwner();
     this.style.display = "contents";
     this.startSubscriptions();
     this.disposeSidebarToast = installSidebarToast();
@@ -345,6 +383,8 @@ class AppSidebar extends LitElement {
     const domWatch = (window as unknown as { Pinkie?: { domWatch?: DomWatchApi } }).Pinkie
       ?.domWatch;
     this.managedOwnershipObserver = domWatch?.createObserver(() => {
+      this.syncMemoryOwner();
+      this.sidebarConnection?.sync();
       if (this.nativeManagedMode() !== this.managedScope) {
         this.requestUpdate();
       }
@@ -363,6 +403,21 @@ class AppSidebar extends LitElement {
       getState: () => this.readManagedState(),
       createSession: (options) => this.createManagedPlainSession(options),
       toast: (message) => this.notifySidebar(message),
+      sessionMenu: (anchor, key, _title, archived, options) => {
+        const row = this.findBridgeSession(key);
+        if (
+          !row ||
+          Boolean(row.archived) !== archived ||
+          !(anchor instanceof HTMLElement) ||
+          !anchor.isConnected
+        ) {
+          return;
+        }
+        const rect = anchor.getBoundingClientRect();
+        this.openSessionMenu(row, rect.right, rect.bottom + 4, anchor, options);
+      },
+      openChildSessionDialog: (key, title, options) =>
+        this.openNativeChildDialog(key, title, options),
       isConnected: () => this.connected,
       currentMode: () =>
         resolveCurrentSidebarMode({
@@ -376,21 +431,41 @@ class AppSidebar extends LitElement {
   }
 
   private memoryDrawer: MemoryDrawer | null = null;
+  private readonly nativeMemoryApi: MemoryUi = Object.freeze({
+    open: () => {
+      if (this.isConnected && memoryWindow()["__clekkMemoryUI"] === this.nativeMemoryApi) {
+        this.openNativeMemoryDrawer();
+      }
+    },
+    close: () => this.closeMemoryDrawer(),
+  });
 
-  /** K6 laolao-memory: the drawer is appended to <body> (like the injection)
-   *  so its fixed layer is never clipped by the sidebar's own stacking box. */
+  private syncMemoryOwner() {
+    if (!this.isConnected) {
+      return;
+    }
+    const owner = memoryWindow()["__clekkMemoryUI"];
+    if (typeof owner?.open !== "function") {
+      memoryWindow()["__clekkMemoryUI"] = this.nativeMemoryApi;
+    } else if (owner !== this.nativeMemoryApi) {
+      this.closeMemoryDrawer();
+    }
+  }
+
   private openMemoryDrawer() {
+    if (!this.isConnected) {
+      return;
+    }
+    this.syncMemoryOwner();
+    memoryWindow()["__clekkMemoryUI"]?.open();
+  }
+
+  /** The body layer is never clipped by the sidebar's stacking box. */
+  private openNativeMemoryDrawer() {
     if (this.memoryDrawer?.ensureCurrentScope()) {
       return;
     }
     this.closeMemoryDrawer();
-    // The installed skin may have started after Lit rendered the footer button.
-    // Its public handle is published by the running script (not just a script tag).
-    const legacy = this.legacyMemoryOwner();
-    if (legacy) {
-      legacy.open();
-      return;
-    }
     const drawer = document.createElement("openclaw-memory-drawer");
     const readRoute = () => new URL(document.location.href);
     const readMode = () => document.documentElement.getAttribute("data-laolao-mode") || "chat";
@@ -410,6 +485,7 @@ class AppSidebar extends LitElement {
       const current = readRoute();
       return (
         this.isConnected &&
+        memoryWindow()["__clekkMemoryUI"] === this.nativeMemoryApi &&
         this.memoryDrawer === drawer &&
         drawer.sessionKey === sessionKey &&
         drawer.mode === mode &&
@@ -437,10 +513,10 @@ class AppSidebar extends LitElement {
   }
 
   private legacyMemoryOwner() {
-    const owner = (window as Window & { __clekkMemoryUI?: { open?: () => void } })[
-      "__clekkMemoryUI"
-    ];
-    return typeof owner?.open === "function" ? { open: () => owner.open?.() } : null;
+    const owner = memoryWindow()["__clekkMemoryUI"];
+    return owner && typeof owner.open === "function" && !nativeMemoryOwners.has(owner)
+      ? owner
+      : null;
   }
 
   private renderMemoryEntry() {
@@ -466,7 +542,14 @@ class AppSidebar extends LitElement {
   }
 
   override disconnectedCallback() {
+    this.closeChildDialog?.();
+    this.closeChildDialog = null;
+    this.sidebarConnection?.dispose();
+    this.sidebarConnection = null;
     this.closeMemoryDrawer();
+    if (memoryWindow()["__clekkMemoryUI"] === this.nativeMemoryApi) {
+      delete memoryWindow()["__clekkMemoryUI"];
+    }
     this.closeManagedSearch();
     this.stopSearchHit?.();
     this.stopSearchHit = null;
@@ -570,7 +653,22 @@ class AppSidebar extends LitElement {
   }
 
   override updated() {
+    if (!this.isConnected) {
+      return;
+    }
     this.startSubscriptions();
+    this.syncMemoryOwner();
+    this.sidebarConnection ??= createSidebarConnection({
+      doc: document,
+      getFooter: () => this.querySelector<HTMLElement>(".sidebar-footer-bar"),
+      connected: () => this.connected,
+      serverVersion: () =>
+        this.context?.config?.current?.serverVersion ||
+        this.context?.gateway.snapshot.hello?.server?.version,
+      toast: (message) => this.notifySidebar(message),
+      watch: (sync) => poll(sync, 1000, { pauseWhenHidden: true }),
+    });
+    this.sidebarConnection.sync();
     this.sessionBoard.layout(this);
     this.sidebarWorktree ??= mountSidebarWorktree(() => this.gatewayClient);
     this.sidebarWorktree?.mark(this);
@@ -636,6 +734,8 @@ class AppSidebar extends LitElement {
     if (client === this.gatewayClient) {
       return;
     }
+    this.closeChildDialog?.();
+    this.closeChildDialog = null;
     this.closeMemoryDrawer();
     this.sessionRowsByAgent = {};
     this.sessionCreatedOrder.clear();
@@ -729,6 +829,7 @@ class AppSidebar extends LitElement {
       active: row.key === navigation.activeRowKey,
       visuallyActive: highlightCurrentSession && row.key === navigation.currentSessionKey,
       hasActiveRun: Boolean(row.hasActiveRun),
+      sessionStatus: managedRowStatus(row),
       kind: row.kind,
       pinned: row.pinned === true,
       category: normalizeOptionalString(row.category),
@@ -961,11 +1062,90 @@ class AppSidebar extends LitElement {
     }
   }
 
+  private findBridgeSession(key: string) {
+    const mode = document.documentElement.getAttribute("data-laolao-mode");
+    if (sidebarModeForSessionKey(key) !== mode && key !== this.getRouteSessionKey()) {
+      return undefined;
+    }
+    return (this.managedRows ?? this.getSessionNavigationState().recentSessions).find(
+      (row) => row.key === key,
+    );
+  }
+
+  private async detachBridgeSession(session: SidebarRecentSession) {
+    const current = this.findBridgeSession(session.key);
+    const client = this.gatewayClient;
+    const mode = this.nativeManagedMode();
+    const epoch = this.managedScopeEpoch;
+    if (!current || current.archived || !this.connected || !client || !mode) {
+      return;
+    }
+    const owns = () =>
+      this.isConnected &&
+      this.gatewayClient === client &&
+      this.nativeManagedMode() === mode &&
+      this.managedScopeEpoch === epoch;
+    try {
+      await client.request("pinkie.session.detach", { key: session.key });
+      if (owns()) {
+        this.onManagedSessionsChange();
+      }
+    } catch (error) {
+      if (owns()) {
+        this.notifySidebar(error instanceof Error ? error.message : "移到顶层失败");
+      }
+    }
+  }
+
+  private openNativeChildDialog(key: string, title: string, options: SidebarChildSessionOptions) {
+    const row = this.findBridgeSession(key);
+    if (
+      !row ||
+      row.archived ||
+      row.spawnedBy ||
+      /:subagent:|:pinkie-child:/i.test(key) ||
+      !this.connected ||
+      !this.gatewayClient
+    ) {
+      return;
+    }
+    this.closeSessionMenu();
+    this.closeChildDialog?.();
+    const client = this.gatewayClient;
+    const handle = (window as unknown as Record<string, unknown>)[SIDEBAR_PUBLISH_KEY] as
+      | SidebarHandle
+      | undefined;
+    const mode = document.documentElement.getAttribute("data-laolao-mode");
+    const routeKey = this.getRouteSessionKey();
+    const isCurrent = () => {
+      const live = this.findBridgeSession(key);
+      return (
+        Boolean(live && !live.archived && !live.spawnedBy) &&
+        this.isConnected &&
+        this.gatewayClient === client &&
+        this.connected &&
+        mode === document.documentElement.getAttribute("data-laolao-mode") &&
+        routeKey === this.getRouteSessionKey() &&
+        (window as unknown as Record<string, unknown>)[SIDEBAR_PUBLISH_KEY] === handle
+      );
+    };
+    if (!handle || isForeignSidebarMenu(window as unknown as Record<string, unknown>)) {
+      return;
+    }
+    this.closeChildDialog = openChildSessionDialog(key, row.label || title, options, {
+      request: (method, params, timeout) => handle.gwRequest(method, params, timeout),
+      navigate: (nextKey) => handle.navigateSession(nextKey),
+      invalidate: () => this.onManagedSessionsChange(),
+      isCurrent,
+    });
+  }
+
   private openSessionMenu(
     session: SidebarRecentSession,
     x: number,
     y: number,
     trigger: HTMLElement | null = null,
+    options: SidebarSessionMenuOptions = {},
   ) {
     const menuWidth = 240;
     const menuMaxHeight = 460;
@@ -977,6 +1157,7 @@ class AppSidebar extends LitElement {
     const clampedX = Math.max(8, Math.min(x, window.innerWidth - menuWidth - 8));
     this.sessionMenu = {
       session,
+      options,
       x: clampedX,
       y: Math.max(8, Math.min(y, window.innerHeight - menuMaxHeight - 8)),
       submenuLeft: clampedX + menuWidth * 2 + 4 > window.innerWidth - 8,
@@ -1345,6 +1526,53 @@ class AppSidebar extends LitElement {
           <span class="sidebar-session-menu__icon" aria-hidden="true">${icons.copy}</span>
           <span class="sidebar-session-menu__text">${t("sessionsView.forkSession")}</span>
         </button>
+        ${!session.archived &&
+        !session.spawnedBy &&
+        !menu.options?.isChild &&
+        !/:subagent:|:pinkie-child:/i.test(session.key)
+          ? html`<button
+              type="button"
+              class="sidebar-session-menu__item"
+              role="menuitem"
+              ?disabled=${!this.connected}
+              @click=${() =>
+                this.openNativeChildDialog(session.key, session.label, {
+                  returnFocus: this.sessionMenuTrigger ?? undefined,
+                })}
+            >
+              <span class="sidebar-session-menu__icon" aria-hidden="true">${icons.copy}</span
+              ><span class="sidebar-session-menu__text">开子会话…</span>
+            </button>`
+          : nothing}
+        ${!session.archived && menu.options?.detachable
+          ? html` <button
+              type="button"
+              class="sidebar-session-menu__item"
+              role="menuitem"
+              ?disabled=${!this.connected}
+              @click=${() => {
+                this.closeSessionMenu();
+                void this.detachBridgeSession(session);
+              }}
+            >
+              <span class="sidebar-session-menu__icon" aria-hidden="true">${icons.folder}</span>
+              <span class="sidebar-session-menu__text">移到顶层</span>
+            </button>`
+          : nothing}
+        ${!session.archived && (menu.options?.children ?? 0) > 0
+          ? html` <button
+              type="button"
+              class="sidebar-session-menu__item"
+              role="menuitem"
+              @click=${() => {
+                this.closeSessionMenu();
+                this.viewManagedChildren(session.key);
+              }}
+            >
+              <span class="sidebar-session-menu__icon" aria-hidden="true">${icons.folder}</span>
+              <span class="sidebar-session-menu__text">查看子会话</span>
+            </button>`
+          : nothing}
         <div
           class="sidebar-session-menu__submenu-host"
           @pointerenter=${() => {
@@ -1720,6 +1948,7 @@ class AppSidebar extends LitElement {
       <div
         class=${rowClass}
         data-pinkie-run=${runNotifyMark || nothing}
+        data-pinkie-session-status=${session.sessionStatus || nothing}
         data-pinkie-beat=${this.runNotifyBeats.has(session.key) ? "1" : nothing}
         data-session-key=${session.key}
         draggable="true"
@@ -1826,10 +2055,17 @@ class AppSidebar extends LitElement {
       (this.projectController
         ? this.projectController.legacyOwnsProjects()
         : Boolean(host["__laolaoProjectFolderResult"])) ||
-      typeof (host["__laolaoSidebar"] as { sessionMenu?: unknown } | undefined)?.sessionMenu ===
-        "function" ||
-      document.querySelector(
-        'script[src*="laolao-sidebar.js"], script[src*="laolao-session-list.js"]',
+      isForeignSidebarMenu(host) ||
+      [
+        ...document.querySelectorAll<HTMLScriptElement>(
+          'script[src*="laolao-sidebar.js"], script[src*="laolao-session-list.js"]',
+        ),
+      ].some(
+        (script) =>
+          !script.noModule &&
+          ["", "module", "text/javascript", "application/javascript"].includes(
+            script.type.trim().toLowerCase(),
+          ),
       )
     ) {
       return null;
@@ -1838,6 +2074,8 @@ class AppSidebar extends LitElement {
   }
 
   private readonly onManagedModeChange = () => {
+    this.closeChildDialog?.();
+    this.closeChildDialog = null;
     this.closeManagedSearch();
     this.stopSearchHit?.();
     this.stopSearchHit = null;
@@ -2041,6 +2279,7 @@ class AppSidebar extends LitElement {
         active: row.key === key,
         visuallyActive: this.activeRouteId === "chat" && row.key === key,
         hasActiveRun: Boolean(row.hasActiveRun),
+        sessionStatus: managedRowStatus(row),
         hasActiveSubagentRun: row.hasActiveSubagentRun,
         kind: row.kind,
         pinned: row.pinned === true || pins.includes(row.key),

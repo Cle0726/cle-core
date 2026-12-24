@@ -145,6 +145,7 @@ class MainActivity : ComponentActivity() {
     if (didStartViewModelCollectors) return
     didStartViewModelCollectors = true
 
+    lifecycleScope.launch(Dispatchers.IO) { (application as NodeApp).resumeTimetable() }
     lifecycleScope.launch {
       repeatOnLifecycle(Lifecycle.State.STARTED) {
         readyViewModel.preventSleep.collect { enabled ->

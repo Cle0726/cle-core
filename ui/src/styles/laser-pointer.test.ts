@@ -37,6 +37,25 @@ describe("laser-pointer.css", () => {
     }
   });
 
+  it("keeps the anchored settings header visible and the fields scrollable on narrow windows", () => {
+    expect(rules).toMatch(
+      /#pinkie-laser-settings\s*\{[^}]*width:\s*min\(304px,\s*calc\(100vw - 16px\)\)/,
+    );
+    expect(rules).toMatch(/max-height:\s*min\(600px,\s*calc\(100vh - 56px\)\)/);
+    expect(rules).toMatch(/max-height:\s*min\(600px,\s*calc\(100dvh - 56px\)\)/);
+    expect(rules).toMatch(/#pinkie-laser-settings h4\s*\{[^}]*flex:\s*none/);
+    expect(rules).toMatch(
+      /#pinkie-laser-settings \.laser-fields\s*\{[^}]*min-height:\s*0;[^}]*overflow:\s*auto;[^}]*overscroll-behavior:\s*contain/,
+    );
+    expect(rules).toMatch(/#pinkie-laser-settings \.laser-swatches\s*\{[^}]*flex-wrap:\s*wrap/);
+    expect(rules).toMatch(
+      /@media \(max-width:\s*280px\)\s*\{\s*#pinkie-laser-settings \.laser-row\s*\{[^}]*grid-template-columns:\s*1fr auto/,
+    );
+    expect(rules).toMatch(
+      /#pinkie-laser-settings \.laser-swatches\s*\{\s*grid-area:\s*2 \/ 1 \/ 3 \/ -1/,
+    );
+  });
+
   it("keeps the overlay canvas click-through", () => {
     const block = rules.match(/#pinkie-laser-canvas[^{]*\{([^}]*)\}/);
     expect(block?.[1]).toMatch(/pointer-events:\s*none/);

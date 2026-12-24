@@ -12,37 +12,41 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 
-private val day =
-  lightColorScheme(
-    primary = Color(0xFFCF3A7B),
-    onPrimary = Color.White,
-    background = dayGlass.sky[1],
-    onBackground = dayGlass.ink,
-    surface = dayGlass.sky[1],
-    onSurface = dayGlass.ink,
-    onSurfaceVariant = dayGlass.inkSoft,
-    outline = Color(0xFF9B838D),
-    outlineVariant = Color(0xFFECDCE3),
-    error = Color(0xFFB3261E),
-  )
+private val day
+  get() =
+    lightColorScheme(
+      primary = brand(0xFFCF3A7B, 0xFF3F8F92),
+      onPrimary = Color.White,
+      background = dayGlass.sky[1],
+      onBackground = dayGlass.ink,
+      surface = dayGlass.sky[1],
+      onSurface = dayGlass.ink,
+      onSurfaceVariant = dayGlass.inkSoft,
+      outline = brand(0xFF9B838D, 0xFF7E9698),
+      outlineVariant = brand(0xFFECDCE3, 0xFFD6E6E6),
+      error = Color(0xFFB3261E),
+    )
 
-private val night =
-  darkColorScheme(
-    primary = Color(0xFFFF93C0),
-    onPrimary = Color(0xFF4A0D2A),
-    background = nightGlass.sky[1],
-    onBackground = nightGlass.ink,
-    surface = nightGlass.sky[1],
-    onSurface = nightGlass.ink,
-    onSurfaceVariant = nightGlass.inkSoft,
-    outline = Color(0xFF9A8690),
-    outlineVariant = Color(0xFF43363D),
-    error = Color(0xFFFFB4AB),
-  )
+private val night
+  get() =
+    darkColorScheme(
+      primary = brand(0xFFFF93C0, 0xFF5CC6C4),
+      onPrimary = brand(0xFF4A0D2A, 0xFF06302F),
+      background = nightGlass.sky[1],
+      onBackground = nightGlass.ink,
+      surface = nightGlass.sky[1],
+      onSurface = nightGlass.ink,
+      onSurfaceVariant = nightGlass.inkSoft,
+      outline = brand(0xFF9A8690, 0xFF849A9B),
+      outlineVariant = brand(0xFF43363D, 0xFF33484A),
+      error = Color(0xFFFFB4AB),
+    )
 
 @Composable
 fun PinkieTheme(content: @Composable () -> Unit) {
+  PinkieSkin.load(LocalContext.current)
   val dark = isSystemInDarkTheme()
   val glass = if (dark) nightGlass else dayGlass
   val scheme = if (dark) night else day

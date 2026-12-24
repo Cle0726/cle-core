@@ -120,11 +120,14 @@
           : legacy
             ? legacy.split(":")[0]
             : "claw";
+        // Packaged Pinkie retains its factory dark; bare Control UI follows the OS.
+        var productSurface =
+          document.documentElement.getAttribute("data-pinkie-native-glass") === "1";
         var mode = Object.prototype.hasOwnProperty.call(MODES, m)
           ? m
           : legacy
             ? legacy.split(":")[1]
-            : legacyOwner
+            : legacyOwner || productSurface
               ? "dark"
               : "system";
         if (mode === "system") {
@@ -158,6 +161,58 @@
         // This parser-time initializer only sets attributes; the native or
         // legacy night bridge owns appearance messaging and events.
         root.toggleAttribute("data-pinkie-night", mode === "dark");
+      })();
+    </script>
+    <script>
+      (() => {
+        // The packaged Product can restore Metre before the deferred skin and
+        // splash modules run. Hide the party splash on that initial frame;
+        // the normal splash controller still owns mode routing and cleanup.
+        const root = document.documentElement;
+        if (root.getAttribute("data-pinkie-native-glass") !== "1") {
+          return;
+        }
+        try {
+          if (window.localStorage.getItem("laolao:active-mode") !== "metre") {
+            return;
+          }
+          const url = new URL(window.location.href);
+          if (
+            url.searchParams.get("laolao-dock") === "1" ||
+            url.searchParams.get("laolao-switch") === "1" ||
+            window.sessionStorage.getItem("laolao:skip-entry-splash") === "1"
+          ) {
+            return;
+          }
+          // An explicitly routed ordinary mode takes precedence over the
+          // saved mode. A routed Metre without a saved choice is not a cold
+          // restoration and is left to its existing native controller.
+          if (
+            /^agent:(?:main|chat|project|thinking|learning|unrestricted):/.test(
+              url.searchParams.get("session") ?? "",
+            )
+          ) {
+            return;
+          }
+          root.setAttribute("data-laolao-splash-metre", "");
+        } catch {}
+      })();
+    </script>
+    <script>
+      (() => {
+        // Set the app-owned motion bit before stylesheet or deferred boot work.
+        // Missing storage key is the established app default (full effects).
+        // The OS is consulted only when the app choice cannot be read.
+        let stored;
+        try {
+          stored = window.localStorage.getItem("pinkie.motion.reduce.v1");
+        } catch {}
+        const reduce =
+          stored === "1" ||
+          (stored !== "0" &&
+            stored !== null &&
+            Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches));
+        document.documentElement.toggleAttribute("data-pinkie-reduce-motion", reduce);
       })();
     </script>
     <style>
@@ -323,6 +378,97 @@
           <span id="laolao-splash-percentage" class="laolao-splash__percentage">8%</span>
         </div>
       </div>
+      <script>
+        (() => {
+          // The Product package inserts the splash immediately after <body>.
+          // Do this beside its markup, before the retained legacy handoff script
+          // or the async native module can render a lower initial percentage.
+          const splash = document.getElementById("laolao-splash");
+          if (!splash || splash.dataset.handoffBootstrapped === "1") {
+            return;
+          }
+          const title = splash.querySelector(".laolao-splash__title");
+          const modes = new Map([
+            ["chat", ["唠嗑模式", "新聊天正在铺开彩带…"]],
+            ["project", ["项目模式", "项目档案正在摊开…"]],
+            ["thinking", ["想法模式", "灵感房间正在亮灯…"]],
+            ["learning", ["学习模式", "学习小屋正在亮灯…"]],
+            ["unrestricted", ["无限制模式", "彩虹力量正在接管房间…"]],
+            ["metre", ["Metre", "正在打开…"]],
+          ]);
+          let handoff;
+          try {
+            handoff = JSON.parse(window.sessionStorage.getItem("laolao:mode-handoff") ?? "null");
+          } catch {}
+          const details = modes.get(handoff?.mode);
+          const fill = document.getElementById("laolao-splash-fill");
+          const message = document.getElementById("laolao-splash-message");
+          const percentage = document.getElementById("laolao-splash-percentage");
+          if (!details || !fill || !message || !percentage) {
+            const reduce = document.documentElement.hasAttribute("data-pinkie-reduce-motion");
+            const text = title?.textContent.trim();
+            if (title && !title.children.length && text && !reduce) {
+              title.setAttribute("aria-label", text);
+              title.textContent = "";
+              [...text].forEach((char, index) => {
+                const letter = document.createElement("span");
+                letter.setAttribute("aria-hidden", "true");
+                letter.style.setProperty("--i", String(index));
+                letter.textContent = char;
+                title.append(letter);
+              });
+            }
+            return;
+          }
+
+          const mode = handoff.mode;
+          const carried = Math.max(68, Math.min(96, Number(handoff.progress) || 68));
+          const progressbar = splash.querySelector('[role="progressbar"]');
+          const eyebrow = splash.querySelector(".laolao-splash__eyebrow");
+          const plain = mode === "metre";
+          splash.dataset.handoffBootstrapped = "1";
+          splash.classList.add("is-mode-progress", `is-mode-progress--${mode}`);
+          if (!plain) {
+            const asset = `/laolao-mode-transition-${mode}.png`;
+            const resolve = window.__pinkieAsset;
+            const url = typeof resolve === "function" ? resolve(asset) : asset;
+            splash.style.setProperty("--laolao-mode-progress-image", `url("${url}")`);
+          }
+          if (eyebrow) {
+            eyebrow.textContent = plain ? "切换模式" : "碧琪的模式切换";
+          }
+          if (title) {
+            title.removeAttribute("aria-label");
+            title.textContent = details[0];
+          }
+          fill.style.transition = "none";
+          // A retained legacy handoff calls this existing API synchronously.
+          // Supply only its parser-time primitive; native boot will promote the
+          // same object so later consumers get the complete API and progress floor.
+          let motion = window.PinkieMotion;
+          if (motion === undefined) {
+            let floor = 0;
+            motion = {
+              [Symbol.for("pinkie.motion.parser-progress.v1")]: true,
+              progress(node, label, bar, value) {
+                const progress = Math.max(0, Math.min(100, Math.round(Number(value) || 0)));
+                const next = node === fill ? (floor = Math.max(floor, progress)) : progress;
+                node.style.transform = `scaleX(${next / 100})`;
+                if (label) {
+                  label.textContent = `${next}%`;
+                }
+                bar?.setAttribute("aria-valuenow", String(next));
+                return next;
+              },
+            };
+            window.PinkieMotion = motion;
+          }
+          if (typeof motion?.progress === "function") {
+            motion.progress(fill, percentage, progressbar, carried);
+          }
+          message.textContent = details[1];
+        })();
+      </script>
     </section>
     <openclaw-app></openclaw-app>
     <section

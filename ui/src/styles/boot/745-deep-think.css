@@ -202,3 +202,54 @@ html:is([data-theme-mode="dark"], [data-pinkie-night]) .pinkie-deep-think__numer
     animation: none;
   }
 }
+
+/* Tier media are optional: keep the original spark and numeral when Product
+   assets cannot load. Overlay a decoded poster/video without changing layout. */
+.pinkie-deep-think__icon {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+}
+.pinkie-deep-think__poster,
+.pinkie-deep-think__art {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  object-fit: cover;
+  pointer-events: none;
+}
+.pinkie-deep-think__btn > :is(.pinkie-deep-think__poster, .pinkie-deep-think__art) {
+  inset: 3px;
+  width: 23px;
+  height: 23px;
+}
+.pinkie-deep-think__art {
+  z-index: 1;
+}
+.pinkie-deep-think__badge {
+  z-index: 2;
+}
+.pinkie-deep-think__icon:has(
+    > :is(.pinkie-deep-think__poster, .pinkie-deep-think__art):not([hidden])
+  )
+  .pinkie-deep-think__numeral,
+.pinkie-deep-think__btn:has(
+    > :is(.pinkie-deep-think__poster, .pinkie-deep-think__art):not([hidden])
+  )
+  .pinkie-deep-think__spark {
+  visibility: hidden;
+}
+.pinkie-deep-think__poster[hidden],
+.pinkie-deep-think__art[hidden] {
+  display: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .pinkie-deep-think__art {
+    display: none;
+  }
+}

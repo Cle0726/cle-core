@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { installSplashFx, type SplashFxBootRoot } from "./splash-fx-boot.ts";
 import {
@@ -239,6 +240,56 @@ describe("play", () => {
 
     expect(api.play({ host: makeHost() })).toBeNull();
     expect(mountSplashFx).toHaveBeenCalledTimes(1);
+  });
+
+  it("loads the actual splash texture URLs through the current asset resolver", async () => {
+    const root = makeRoot();
+    const api = mustInstall(root);
+    // Install the asset hook late, as the native bridge may become available
+    // between publishing the API and mounting the splash.
+    const resolver = vi.fn((path: string) => `${path}?v=fixture-hash`);
+    root[ASSET_HOOK] = resolver;
+    const host = document.createElement("div");
+    host.innerHTML = `
+      <div class="laolao-splash__progress-shell">
+        <div class="laolao-splash__progress-fill"></div>
+      </div>
+      <div class="laolao-splash__message"></div>`;
+    const urls: string[] = [];
+    const env = createBrowserSplashFxEnv(root as unknown as Window, root.document!);
+    // Exercise the production mount/loadImage path: record src assignments
+    // without using the network or requiring WebGL. Reject once assigned so the
+    // production fallback settles and timer/listeners are cleaned up.
+    vi.mocked(createBrowserSplashFxEnv).mockReturnValueOnce({
+      ...env,
+      window: { ...env.window, removeEventListener: () => {} },
+      document: {
+        ...env.document,
+        createElement: (tag) => document.createElement(tag),
+        createImageElement: () => {
+          const image = new EventTarget() as HTMLImageElement;
+          Object.defineProperty(image, "src", {
+            set: (url: string) => {
+              urls.push(url);
+              queueMicrotask(() => image.dispatchEvent(new Event("error")));
+            },
+          });
+          return image;
+        },
+      },
+      canvas: { ...env.canvas, isWebglAvailable: () => true },
+    });
+    const handle = api.play({ host });
+    expect(handle).not.toBeNull();
+    await expect(handle!.ready).rejects.toThrow("load");
+    expect(urls).toEqual([
+      "/laolao-splash.png",
+      "/laolao-splash-mask.png?v=fixture-hash",
+      "/laolao-splash-plate.webp?v=fixture-hash",
+      "/laolao-splash-plate-soft.png?v=fixture-hash",
+      "/laolao-splash-char-soft.png?v=fixture-hash",
+    ]);
+    expect(resolver).toHaveBeenCalledTimes(4);
   });
 
   it("wraps the mounted handle and delegates ready/active/finish/abort", async () => {

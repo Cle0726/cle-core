@@ -177,6 +177,53 @@ describe("toolbar", () => {
     );
   });
 
+  it("uses the native library selection source with its owner and not the old reader", () => {
+    document.querySelector(".chat-thread")!.setAttribute("data-pinkie-reading", "");
+    const source = { title: "Native book" };
+    const native = {
+      selectionSource: vi.fn(function (this: unknown) {
+        expect(this).toBe(native);
+        return source;
+      }),
+    };
+    const legacy = { selectionSource: vi.fn(() => ({ title: "Legacy book" })) };
+    const { toolbar: ready } = install(
+      makeTarget({
+        Pinkie: { learning: { library: native } },
+        __pinkieLibrary: legacy,
+      }),
+    );
+    const when = vi.fn(() => true);
+    ready.bridge.register("note", action(1, "记笔记", when));
+    select("#reply");
+    expect(native.selectionSource).toHaveBeenCalledWith(expect.objectContaining({ text: "hello" }));
+    expect(legacy.selectionSource).not.toHaveBeenCalled();
+    expect(when).toHaveBeenCalledWith(expect.objectContaining({ library: source }));
+  });
+
+  it("uses the old reader if the native method is absent but respects a native null source", () => {
+    document.querySelector(".chat-thread")!.setAttribute("data-pinkie-reading", "");
+    const source = { title: "Legacy book" };
+    const legacy = { selectionSource: vi.fn(() => source) };
+    const native: { selectionSource?: () => unknown } = {};
+    const { toolbar: ready } = install(
+      makeTarget({
+        Pinkie: { learning: { library: native } },
+        __pinkieLibrary: legacy,
+      }),
+    );
+    const when = vi.fn(() => true);
+    ready.bridge.register("note", action(1, "记笔记", when));
+    select("#reply");
+    expect(when).toHaveBeenCalledWith(expect.objectContaining({ library: source }));
+    legacy.selectionSource.mockClear();
+    when.mockClear();
+    native.selectionSource = () => null;
+    select("#reply", 11);
+    expect(legacy.selectionSource).not.toHaveBeenCalled();
+    expect(when).toHaveBeenCalledWith(expect.objectContaining({ library: null }));
+  });
+
   it("stays hidden outside chat text and when no action applies", () => {
     const { toolbar: ready } = install();
     ready.bridge.register("ask", action(2, "问碧琪"));

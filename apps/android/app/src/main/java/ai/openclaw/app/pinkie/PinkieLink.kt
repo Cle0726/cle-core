@@ -21,7 +21,7 @@ class PinkieLink(
     const val TOKEN_HEADER = "X-Pinkie-Link"
     const val COMPUTER_HEADER = "X-Pinkie-Host"
     private const val SESSION_KEY = "pinkie.session"
-    private const val OFFLINE = "电脑不在线。请确认电脑开着，碧琪正在运行。"
+    private const val OFFLINE = "电脑不在线。请确认电脑开着，Pinkie 正在运行。"
     private const val EVENT_CURSOR_KEY = "pinkie.events.after"
   }
 
@@ -58,6 +58,12 @@ class PinkieLink(
   suspend fun computers(): List<PinkieDevice> = signedIn { api.computers(it) }
 
   suspend fun points(): Long? = signedIn { api.points(it) }
+
+  /** One question to the model that comes with the account, without the computer. */
+  suspend fun ask(
+    system: String,
+    user: String,
+  ): String = signedIn { api.ask(it, system, user) }
 
   /** True once this phone holds its own access to the computer; before that it asks the computer for it. */
   fun isPaired(computerId: String): Boolean {

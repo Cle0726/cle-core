@@ -16,7 +16,7 @@ import fake_school
 apk, shots = sys.argv[1], pathlib.Path(sys.argv[2])
 shots.mkdir(parents=True, exist_ok=True)
 APP = 'cv.cle0726.pinkie'
-SITE = f'http://10.0.2.2:{fake_school.PORT}/kb'
+SITE = f'http://10.0.2.2:{fake_school.PORT}'
 
 
 def adb(*args, check=True, binary=False):
@@ -50,7 +50,14 @@ def shot(name):
 def wait(match, seconds=40):
     end = time.time() + seconds
     while time.time() < end:
-        found = [n for n in nodes() if re.search(match, label(n))]
+        seen = nodes()
+        # The emulator's own launcher hangs now and then and puts its dialog over the app.
+        if any("isn't responding" in label(n) for n in seen):
+            stuck = [n for n in seen if label(n) == 'Wait']
+            if stuck:
+                tap(stuck[-1])
+            continue
+        found = [n for n in seen if re.search(match, label(n))]
         if found:
             return found[-1]
         time.sleep(1)
@@ -87,7 +94,7 @@ def set_clock(stamp):
 
 def reminders():
     text = sh('dumpsys', 'notification', '--noredact')
-    return re.findall(r'android\.title=String \((\d\d:\d\d · [^)]*)\)', text)
+    return re.findall(r'android\.title=String \(([^)]*)\)', text)
 
 
 def expect_reminder(title, seconds=100):
@@ -101,6 +108,11 @@ def expect_reminder(title, seconds=100):
     raise SystemExit(f'no reminder: {title}; there: {reminders()}')
 
 
+def look():
+    # The half-hourly look at the school, now.
+    sh('cmd', 'jobscheduler', 'run', '-f', APP, '41001')
+
+
 def as_root():
     adb('root', check=False)
     time.sleep(3)
@@ -109,9 +121,15 @@ def as_root():
 
 def import_from(site):
     press('^从学校导入$')
-    type_in('^搜学校$', 'zhengfang')
+    # Not on the list: the general systems are.
+    type_in('^搜学校$', 'nosuchschool')
     press('^正方教务')
-    type_in('^教务网址$', site)
+    go_to(site)
+
+
+def go_to(site):
+    type_in('^教务网址$|^http', site)
+    time.sleep(1)
     sh('input', 'keyevent', 'KEYCODE_ENTER')
 
 
@@ -129,15 +147,17 @@ set_clock('030106302027.00')  # a Monday
 open_timetable()
 wait('^从学校导入$', 60)
 shot('1-empty')
-import_from(SITE)
+import_from(SITE + fake_school.HOME)
 wait('教务系统登录')
 shot('2-school-sign-in')
-press('^登录教务$')
-wait('学生课表查询')
-press('^导入课表$')
-wait('^好的，开始导入$')
+type_in('^学号$', fake_school.NAME)
+type_in('^密码$', fake_school.SECRET)
+press('^登 ?录$')
+# Nothing to press: signed in is enough.
+press('^2026-2027$')
+wait('^第一学期$')
 shot('3-question')
-press('^好的，开始导入$')
+press('^第一学期$')
 wait('^时间和提醒$')
 shot('4-setup')
 press('^保存$')
@@ -147,19 +167,44 @@ time.sleep(1)
 shot('5-week')
 print('ok: signed in once, imported, five classes on the page')
 
-press('^大学英语$')
-wait('^外语楼302$')
+press('^线性代数$')
+wait('^教二-105$')
 shot('6-class')
 press('^这天停课$')
 time.sleep(1)
 shot('7-class-off')
 
 open_timetable()
-press('^更多$')
-import_from(SITE)
-wait('学生课表查询')
+wait('更新$')
 assert len(fake_school.logins) == 1, fake_school.logins
 print('ok: the school still knows the user after the app was closed')
+
+# The school moves a class while the app is closed.
+fake_school.moved.append(1)
+sh('input', 'keyevent', 'KEYCODE_HOME')
+set_clock('030106502027.00')  # it does not ask again within five minutes
+look()
+expect_reminder('调课 · 大学英语')
+sh('cmd', 'statusbar', 'expand-notifications')
+time.sleep(2)
+shot('13-moved')
+sh('cmd', 'statusbar', 'collapse')
+open_timetable()
+press('^下一周$')
+wait('^实验楼105$')
+shot('14-week-moved')
+print('ok: a class moved by the school was noticed in the background')
+
+fake_school.sessions.clear()
+sh('input', 'keyevent', 'KEYCODE_HOME')
+set_clock('030107102027.00')
+look()
+end = time.time() + 60
+while time.time() < end and len(fake_school.logins) < 2:
+    time.sleep(1)
+assert (len(fake_school.logins), len(fake_school.wrong)) == (2, 0), (fake_school.logins, fake_school.wrong)
+assert '教务系统要重新登录' not in reminders(), reminders()
+print('ok: the school forgot the user, and nobody had to type')
 
 server.shutdown()
 server.server_close()
@@ -187,7 +232,7 @@ as_root()
 time.sleep(10)
 set_clock('030307002027.00')
 time.sleep(5)
-assert not reminders(), reminders()
+assert not [title for title in reminders() if re.match(r'\d\d:\d\d · ', title)], reminders()
 # Nobody has opened the app since the restart.
 set_clock('031209392027.40')
 expect_reminder('10:00 · 教一-阶梯1')

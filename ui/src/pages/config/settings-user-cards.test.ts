@@ -152,3 +152,205 @@ describe("settings project picker", () => {
     expect(win["__laolaoProjectFolderResult"]).toBe(later);
   });
 });
+
+describe("native settings integration parity", () => {
+  it("mounts official, model and capabilities in order and publishes the attached host", async () => {
+    const root = createRoot();
+    const order: string[] = [];
+    const mount = (key: string) =>
+      vi.fn((host: HTMLElement) => {
+        expect(host).toBe(root);
+        order.push(key);
+      });
+    vi.stubGlobal("Pinkie", { official: { mount: mount("official") } });
+    vi.stubGlobal("__pinkieModelSetup", { mount: mount("model") });
+    vi.stubGlobal("__pinkieCapabilities", { mount: mount("capabilities") });
+    const ready = vi.fn((event: Event) => {
+      expect((event as CustomEvent).detail).toBe(root);
+      order.push("ready");
+    });
+    window.addEventListener("pinkie:settings-ready", ready, { once: true });
+    dispose = mountSettingsUserCards(
+      root,
+      vi.fn(async () => ({})),
+    );
+    window.dispatchEvent(new Event("load"));
+    await vi.waitFor(() => expect(order).toEqual(["official", "model", "capabilities", "ready"]));
+  });
+  it("delegates phone pairing only to the enabled native security button", async () => {
+    const root = createRoot();
+    const native = document.createElement("div");
+    native.className = "qs-card--security";
+    const pair = document.createElement("button");
+    pair.className = "qs-row__value--action";
+    const click = vi.fn();
+    pair.addEventListener("click", click);
+    native.append(pair);
+    document.body.append(native);
+    dispose = mountSettingsUserCards(
+      root,
+      vi.fn(async () => ({})),
+    );
+    window.dispatchEvent(new Event("load"));
+    await vi.waitFor(() => expect(label(root, "配对移动设备")).toBeTruthy());
+    pair.disabled = true;
+    label(root, "配对移动设备").click();
+    expect(click).not.toHaveBeenCalled();
+    pair.disabled = false;
+    label(root, "配对移动设备").click();
+    expect(click).toHaveBeenCalledTimes(1);
+  });
+  it("renders current usage and refreshes without inventing a zero request count", async () => {
+    const root = createRoot();
+    const usage = {
+      view: { input: 24800, output: 9600, cacheRead: 6400, requests: null, cost: 0.08 },
+      refresh: vi.fn(async () => {}),
+    };
+    vi.stubGlobal("__laolaoUsage", usage);
+    dispose = mountSettingsUserCards(
+      root,
+      vi.fn(async () => ({})),
+    );
+    window.dispatchEvent(new Event("load"));
+    await vi.waitFor(() => expect(root.textContent).toContain("24.8K"));
+    expect(root.textContent).toContain("$0.08");
+    expect(root.querySelector('[data-usage-key="requests"]')?.textContent).toBe("—");
+    expect(usage.refresh).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("settings channel and proxy boundaries", () => {
+  it("rejects non-official Feishu QR hosts and keeps a stale read from replacing current preferences", async () => {
+    const root = createRoot();
+    let finishPrefs!: (value: unknown) => void;
+    const prefs = new Promise((resolve) => {
+      finishPrefs = resolve;
+    });
+    const request = vi.fn(async (method: string) => {
+      if (method === "pinkie.prefs.get") {
+        return prefs;
+      }
+      if (method === "pinkie.feishu.status") {
+        return { available: true, agentId: "learning" };
+      }
+      if (method === "pinkie.feishu.login.start") {
+        return {
+          available: true,
+          agentId: "learning",
+          job: { id: "test", state: "waiting", qrUrl: "http://accounts.feishu.cn.bad.invalid/" },
+        };
+      }
+      return {};
+    });
+    dispose = mountSettingsUserCards(root, request);
+    window.dispatchEvent(new Event("load"));
+    await vi.waitFor(() => expect(label(root, "连接飞书").disabled).toBe(false));
+    window.dispatchEvent(
+      new CustomEvent("pinkie:prefs-change", { detail: { notify: { done: false } } }),
+    );
+    finishPrefs({ notify: { done: true } });
+    label(root, "连接飞书").click();
+    await vi.waitFor(() =>
+      expect(
+        root
+          .querySelector('[data-messaging-channel="feishu"] .pinkie-user-settings__messaging-panel')
+          ?.hasAttribute("hidden"),
+      ).toBe(false),
+    );
+    expect(root.querySelector('[data-messaging-channel="feishu"] a')?.hasAttribute("href")).toBe(
+      false,
+    );
+    expect(root.querySelector('[aria-label="做完时通知"]')?.getAttribute("aria-checked")).toBe(
+      "false",
+    );
+  });
+  it("mounts late host proxy and ignores IME Enter", async () => {
+    const root = createRoot();
+    dispose = mountSettingsUserCards(
+      root,
+      vi.fn(async () => ({})),
+    );
+    window.dispatchEvent(new Event("load"));
+    await vi.waitFor(() => expect(label(root, "配对移动设备")).toBeTruthy());
+    expect(root.textContent).not.toContain("浏览器网络");
+    const get = vi.fn(async () => ({ mode: "system" }));
+    const set = vi.fn(async () => ({ ok: true, mode: "custom" }));
+    vi.stubGlobal("pywebview", { api: { browser_proxy_get: get, browser_proxy_set: set } });
+    window.dispatchEvent(new Event("pywebviewready"));
+    await vi.waitFor(() => expect(label(root, "自定义代理")).toBeTruthy());
+    label(root, "自定义代理").click();
+    const input = root.querySelector<HTMLInputElement>('[aria-label="代理地址"]')!;
+    input.value = "127.0.0.1:7890";
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", isComposing: true }));
+    expect(set).not.toHaveBeenCalled();
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
+    await vi.waitFor(() =>
+      expect(set).toHaveBeenCalledWith({ mode: "custom", server: "127.0.0.1:7890" }),
+    );
+  });
+});
+
+it("submits synthetic Feishu credentials once, clears password immediately and keeps rejection private", async () => {
+  const root = createRoot();
+  let rejectManual!: (error: Error) => void;
+  const request = vi.fn(async (method: string) => {
+    if (method === "pinkie.feishu.status") {
+      return { available: true, agentId: "learning", accounts: [] };
+    }
+    if (method === "pinkie.feishu.login.manual") {
+      return new Promise((_resolve, reject) => {
+        rejectManual = reject;
+      });
+    }
+    return {};
+  });
+  dispose = mountSettingsUserCards(root, request);
+  window.dispatchEvent(new Event("load"));
+  await vi.waitFor(() => expect(label(root, "连接飞书").disabled).toBe(false));
+  const section = root.querySelector<HTMLElement>('[data-messaging-channel="feishu"]')!;
+  const form = section.querySelector<HTMLFormElement>("form")!;
+  const id = section.querySelector<HTMLInputElement>('[aria-label="App ID"]')!;
+  const secret = section.querySelector<HTMLInputElement>('[aria-label="App Secret"]')!;
+  expect(secret.type).toBe("password");
+  id.value = "fixture-app";
+  secret.value = "fixture-secret";
+  form.dispatchEvent(new Event("submit", { cancelable: true }));
+  expect(secret.value).toBe("");
+  expect(request).toHaveBeenCalledWith("pinkie.feishu.login.manual", {
+    appId: "fixture-app",
+    appSecret: "fixture-secret",
+  });
+  form.dispatchEvent(new Event("submit", { cancelable: true }));
+  expect(
+    request.mock.calls.filter(([method]) => method === "pinkie.feishu.login.manual"),
+  ).toHaveLength(1);
+  rejectManual(new Error("private fixture-secret"));
+  await vi.waitFor(() => expect(section.textContent).toContain("连接未完成"));
+  expect(section.textContent).not.toContain("fixture-secret");
+  expect(secret.value).toBe("");
+});
+
+it("stops querying a missing optional messaging RPC", async () => {
+  const root = createRoot();
+  const request = vi.fn(async (method: string) => {
+    if (method === "pinkie.feishu.status") {
+      throw new Error("unknown method: pinkie.feishu.status");
+    }
+    return {};
+  });
+  vi.useFakeTimers();
+  try {
+    dispose = mountSettingsUserCards(root, request);
+    window.dispatchEvent(new Event("load"));
+    await vi.advanceTimersByTimeAsync(100);
+    await vi.advanceTimersByTimeAsync(7500);
+    expect(request.mock.calls.filter(([method]) => method === "pinkie.feishu.status")).toHaveLength(
+      1,
+    );
+    expect(root.querySelector('[data-messaging-channel="feishu"]')?.hasAttribute("hidden")).toBe(
+      true,
+    );
+  } finally {
+    vi.useRealTimers();
+  }
+});

@@ -12,8 +12,13 @@ export interface InstallRichOptions {
   doc?: Document;
 }
 
+export interface RichSendResult {
+  queued: boolean;
+  sessionKey: string;
+}
+
 export interface LaolaoRichApi {
-  send: (text: string, origin?: Element | null) => Promise<void>;
+  send: (text: string, origin?: Element | null) => Promise<RichSendResult>;
   scan: () => void;
   request: (method: string, params?: Record<string, unknown>, timeout?: number) => Promise<unknown>;
   sessionFor: (origin?: Element | null) => string;
@@ -179,7 +184,7 @@ export function installRich(options: InstallRichOptions = {}): RichBootHandle | 
       ),
     );
   };
-  const send = async (text: string, origin?: Element | null): Promise<void> => {
+  const send = async (text: string, origin?: Element | null): Promise<RichSendResult> => {
     const key = sessionFor(origin);
     if (!key) {
       throw new Error("没有找到当前聊天，请打开一段对话后重试。");
@@ -189,6 +194,7 @@ export function installRich(options: InstallRichOptions = {}): RichBootHandle | 
       if (!state.connected) {
         throw new Error("连接暂时断开，内容还没发送，请稍后再试。");
       }
+      const queued = Boolean(state.chatRunId || state.chatSending);
       await state.handleSendChat(String(text), { restoreDraft: true });
       if (state.sessionKey !== key) {
         throw new Error("聊天已经切换，请回到原对话重新提交。");
@@ -196,7 +202,7 @@ export function installRich(options: InstallRichOptions = {}): RichBootHandle | 
       if (state.chatError || state.lastError) {
         throw new Error(String(state.chatError || state.lastError));
       }
-      return;
+      return { queued, sessionKey: key };
     }
     await request("chat.send", {
       sessionKey: key,
@@ -204,6 +210,7 @@ export function installRich(options: InstallRichOptions = {}): RichBootHandle | 
       deliver: false,
       idempotencyKey: win.crypto.randomUUID(),
     });
+    return { queued: false, sessionKey: key };
   };
   const inlineError = (root: Element, message: unknown): void => {
     let node = root.querySelector(":scope > .pk-ui__error");
@@ -215,7 +222,14 @@ export function installRich(options: InstallRichOptions = {}): RichBootHandle | 
     node.textContent = String(message || "发送没有完成，请重试。");
   };
 
-  const renderers = createRichRenderers({ win, doc, send, request });
+  const renderers = createRichRenderers({
+    win,
+    doc,
+    send: async (text, origin) => {
+      await send(text, origin);
+    },
+    request,
+  });
 
   /* ── 代码块 → 富内容 ── */
   const done = new WeakMap<Element, { src: string; box: Element }>();

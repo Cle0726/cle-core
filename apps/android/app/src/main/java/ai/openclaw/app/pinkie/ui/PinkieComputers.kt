@@ -4,7 +4,6 @@ import ai.openclaw.app.MainViewModel
 import ai.openclaw.app.NodeApp
 import ai.openclaw.app.pinkie.PinkieDevice
 import ai.openclaw.app.pinkie.PinkieException
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -62,7 +61,7 @@ internal fun ComputersScreen(
       app.pinkie.connect(computer)
       if (!app.connects()) {
         app.pinkie.connect(computer, again = true)
-        if (!app.connects()) throw PinkieException("没有连上，请确认电脑开着，碧琪正在运行。")
+        if (!app.connects()) throw PinkieException("没有连上，请确认电脑开着，Pinkie 正在运行。")
       }
       onConnected()
     }
@@ -81,32 +80,31 @@ internal fun ComputersScreen(
   }
 
   Backdrop(modifier = Modifier.hazeSource(behind))
-  Column(
-    modifier =
-      Modifier
-        .fillMaxSize()
-        .safeDrawingPadding()
-        .verticalScroll(rememberScrollState())
-        .padding(horizontal = 16.dp),
-    verticalArrangement = Arrangement.spacedBy(12.dp),
-  ) {
-    Row(modifier = Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-      if (onBack != null) RoundButton(Icons.AutoMirrored.Filled.ArrowBack, "返回", behind, onClick = onBack)
-      Text("我的电脑", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+  Column(modifier = Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 16.dp)) {
+    Column(
+      modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
+      verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+      Row(modifier = Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (onBack != null) RoundButton(Icons.AutoMirrored.Filled.ArrowBack, "返回", behind, onClick = onBack)
+        Text("我的电脑", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+      }
+      Column(modifier = Modifier.fillMaxWidth().glass(behind, Radii.card).padding(vertical = 4.dp)) {
+        computers?.forEachIndexed { index, computer ->
+          if (index > 0) GroupLine()
+          val current = active?.endsWith(computer.id) == true && connection.isConnected
+          ComputerRow(computer = computer, label = if (current) "已连接" else "连接", enabled = !action.busy) { if (current) onConnected() else connect(computer) }
+        }
+        if (computers?.isEmpty() == true) {
+          Text("在电脑的 Pinkie 里登录同一个账号", color = LocalGlass.current.inkSoft, modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
+        }
+        if (computers == null || action.busy) {
+          Text("正在连接电脑…", color = LocalGlass.current.inkSoft, modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
+        }
+      }
+      Problem(action.problem, modifier = Modifier.fillMaxWidth())
     }
-    Column(modifier = Modifier.fillMaxWidth().glass(behind, Radii.card).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-      computers?.forEach { computer ->
-        val current = active?.endsWith(computer.id) == true && connection.isConnected
-        ComputerRow(computer = computer, label = if (current) "已连接" else "连接", enabled = !action.busy) { if (current) onConnected() else connect(computer) }
-      }
-      if (computers?.isEmpty() == true) {
-        Text("在电脑的碧琪里登录同一个账号", color = LocalGlass.current.inkSoft, modifier = Modifier.padding(6.dp))
-      }
-      if (computers == null || action.busy) {
-        Text("正在连接电脑…", color = LocalGlass.current.inkSoft, modifier = Modifier.padding(6.dp))
-      }
-    }
-    Problem(action.problem, modifier = Modifier.fillMaxWidth())
+    // At the bottom of the screen, where computers arriving in the list cannot push it.
     if (onBack == null) {
       TextButton(onClick = { action.run { app.pinkie.signOut() } }, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("退出登录") }
     }
@@ -127,7 +125,7 @@ private fun ComputerRow(
 ) {
   val online = computer.online == true
   Row(
-    modifier = Modifier.fillMaxWidth().background(LocalGlass.current.cell, Radii.cell).padding(horizontal = 16.dp, vertical = 14.dp),
+    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(12.dp),
   ) {
