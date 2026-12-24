@@ -14,7 +14,8 @@ concurrency:
 
 jobs:
   app:
-    runs-on: macos-15-intel
+    # The user's own Mac when it is set up (label pinkie-mac); GitHub's otherwise.
+    runs-on: ${{ vars.PINKIE_MAC_RUNS_ON || 'macos-15-intel' }}
     timeout-minutes: 60
     defaults:
       run:
@@ -23,7 +24,9 @@ jobs:
       - uses: actions/checkout@v7
       - name: Newest Xcode and the project file
         run: |
-          sudo xcode-select -s "$(ls -d /Applications/Xcode*.app | sort -V | tail -1)"
+          # Chosen for this job only, so nothing on the machine changes.
+          export DEVELOPER_DIR="$(ls -d /Applications/Xcode*.app | sort -V | tail -1)/Contents/Developer"
+          echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
           xcodebuild -version
           command -v xcodegen || brew install --quiet xcodegen
           xcodegen generate
@@ -38,7 +41,8 @@ jobs:
           echo "PHONE=$phone" >> "$GITHUB_ENV"
       - name: Timetable from a stand-in school, to the reminder
         run: |
-          python3 ../../shared/PinkieTimetable/fake_school.py > /tmp/school.log 2>&1 &
+          python3 ../../shared/PinkieTimetable/fake_school.py > school.log 2>&1 & school=$!
+          trap 'kill $school' EXIT
           for try in 1 2; do
             rm -rf timetable.xcresult
             xcodebuild test -project Pinkie.xcodeproj -scheme Pinkie -destination "id=$PHONE" -only-testing:PinkieUITests/TimetableFlowTests \
