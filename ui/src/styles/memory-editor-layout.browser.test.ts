@@ -140,3 +140,28 @@ it.each([
     frame.remove();
   }
 });
+
+it("keeps the retained Product editor scrollable without a native wrapper", () => {
+  const frame = document.createElement("iframe");
+  frame.style.cssText = "display:block;width:390px;height:500px;border:0";
+  document.body.append(frame);
+  try {
+    const doc = frame.contentDocument!;
+    doc.documentElement.dataset.laolaoMode = "chat";
+    const style = doc.createElement("style");
+    style.textContent = [baseCss, memoryCss].join("\n");
+    doc.head.append(style);
+    const editor = doc.createElement("section");
+    editor.className = "laolao-memory-editor";
+    const content = doc.createElement("div");
+    content.style.height = "600px";
+    editor.append(content);
+    doc.body.append(editor);
+    expect(editor.closest("openclaw-memory-drawer")).toBeNull();
+    expect(doc.defaultView!.getComputedStyle(editor).overflowY).toBe("auto");
+    expect(editor.clientHeight).toBeLessThanOrEqual(210);
+    expect(editor.scrollHeight).toBeGreaterThan(editor.clientHeight);
+  } finally {
+    frame.remove();
+  }
+});

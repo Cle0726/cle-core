@@ -8,7 +8,6 @@ import {
   FAILURE_SENTINEL,
   isInternalRecoveryTurn,
   localizedChromeLabel,
-  resolveToolLabel,
   scrubBrand,
 } from "./phrases.ts";
 
@@ -41,8 +40,6 @@ const ASSISTANT_GROUP = ".chat-group.assistant";
 const USER_GROUP = ".chat-group.user";
 const RUNTIME_ERROR_BUBBLE = ".chat-bubble[data-pinkie-runtime-error]";
 const GROUP_BUBBLES = ".chat-group-messages > .chat-bubble";
-const ACTIVITY_LABEL = ".chat-activity-group__label";
-const TOOL_SUMMARY_LABEL = ".chat-tool-msg-summary__label";
 
 const INTERNAL_RECOVERY_MARKER = "data-pinkie-internal-recovery";
 const INTERNAL_ONLY_MARKER = "data-pinkie-internal-only";
@@ -51,7 +48,6 @@ const RECOVERY_NOTIFIED_MARKER = "data-pinkie-recovery-notified";
 
 const BRANDED_ATTRIBUTES = ["title", "aria-label", "alt"] as const;
 const ELEMENT_NODE = 1;
-const TEXT_NODE = 3;
 
 /** Internal sentinels and notices the projection recognizes, kept verbatim. */
 export const PROJECTION_TEXT = {
@@ -145,28 +141,8 @@ const hasTerminalReplyAfter = (
   );
 };
 
-// Activity labels are Lit template parts: "Activity: " ${count} " tool" ${plural}.
-// Each part is its own text node, so the live count survives every rewrite.
-const activityLabelText = (core: string): string | null => {
-  if (/^Activity:$/.test(core)) {
-    return "工具进度 · ";
-  }
-  if (/^tools?$/.test(core)) {
-    return " 项";
-  }
-  return core === "s" ? "" : null;
-};
-
-const toolSummaryText = (core: string): string | null => {
-  if (/^ask[_ ]user$/i.test(core)) {
-    return "向你提问";
-  }
-  // Already-Chinese labels (a re-render pass) resolve to null and stay put.
-  return resolveToolLabel(core);
-};
-
 export function createPhrasesProjection(deps: PhrasesProjectionDeps): PhrasesProjectionHandle {
-  const { win, doc, isMetreMode, blockedInMetre, setLocalizedText, setLocalizedAttribute } = deps;
+  const { win, doc, isMetreMode, blockedInMetre, setLocalizedAttribute } = deps;
 
   // Metre never shows Pinkie wording; the injected setters also enforce this,
   // but the projection must not depend on that to stay correct.
@@ -175,13 +151,6 @@ export function createPhrasesProjection(deps: PhrasesProjectionDeps): PhrasesPro
       return;
     }
     setLocalizedAttribute(element, name, value);
-  };
-
-  const setChromeText = (node: Text, value: string): void => {
-    if (blockedInMetre(value)) {
-      return;
-    }
-    setLocalizedText(node, value);
   };
 
   const chatScopeFromNode = (node: Node | null | undefined): Element | null => {
@@ -409,48 +378,13 @@ export function createPhrasesProjection(deps: PhrasesProjectionDeps): PhrasesPro
     }
   };
 
-  const localizeToolLabels = (scope: ParentNode): void => {
-    for (const label of ownOrDescendants<Element>(
-      scope,
-      `${ACTIVITY_LABEL}, ${TOOL_SUMMARY_LABEL}`,
-    )) {
-      const isActivity = label.matches(ACTIVITY_LABEL);
-      for (const child of Array.from(label.childNodes)) {
-        if (child.nodeType !== TEXT_NODE) {
-          continue;
-        }
-        const node = child as Text;
-        const value = node.nodeValue ?? "";
-        const core = value.trim();
-        if (!core) {
-          continue;
-        }
-        if (isActivity) {
-          const next = activityLabelText(core);
-          if (next !== null) {
-            setChromeText(node, next);
-          }
-          continue;
-        }
-        const next = toolSummaryText(core);
-        if (next === null) {
-          continue;
-        }
-        const start = value.indexOf(core);
-        setChromeText(node, `${value.slice(0, start)}${next}${value.slice(start + core.length)}`);
-      }
-    }
-  };
-
-  // Tool labels and counts are localized per text node, which keeps the counts
-  // live. The summary's accessible name is an attribute, so Lit simply
-  // rewrites it on its next change instead of failing.
+  // Tool labels/counts are localized per text node by the boot walker. Here
+  // only the accessible summary name needs an attribute projection.
   const localizeToolActivity = (root: Node): void => {
     if (isMetreMode()) {
       return;
     }
     const scope = isParentNode(root) ? root : doc;
-    localizeToolLabels(scope);
     for (const summary of ownOrDescendants<Element>(scope, ".chat-activity-group__summary")) {
       if (summary.getAttribute("aria-label") !== TOOL_ACTIVITY_LABEL) {
         setChromeAttribute(summary, "aria-label", TOOL_ACTIVITY_LABEL);

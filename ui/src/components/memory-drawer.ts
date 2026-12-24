@@ -410,7 +410,7 @@ export class MemoryDrawer extends LitElement {
 
   override render() {
     const metre = this.mode === "metre";
-    const { title } = panelTitle(this.mode);
+    const { title, subtitle } = panelTitle(this.mode);
     return html`
       <div
         class="laolao-memory-layer"
@@ -428,7 +428,7 @@ export class MemoryDrawer extends LitElement {
           aria-label="当前模式的独立长期记忆"
         >
           <header class="laolao-memory-head">
-            <div class="laolao-memory-title"><strong>${title}</strong></div>
+            <div class="laolao-memory-title"><strong>${title}</strong><span>${subtitle}</span></div>
             <button
               class="laolao-memory-close"
               type="button"

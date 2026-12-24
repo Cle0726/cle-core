@@ -179,11 +179,97 @@ function verdictChipClass(verdict: ClawHubSkillSecurityVerdict | null | undefine
   return status === "pending" || status === "not-run" ? "chip" : "chip-warn";
 }
 
+// Pinkie previously localized this page by rewriting DOM text after render.
+// Render the known labels directly in Pinkie modes, without rewriting user
+// skill names, descriptions, or ids (and keep the usual Core locale elsewhere).
+const PINKIE_SKILL_LABELS: Readonly<Record<string, string>> = Object.freeze({
+  All: "全部",
+  Ready: "可用",
+  "Needs Setup": "待配置",
+  Disabled: "已停用",
+  Enabled: "已启用",
+  Blocked: "已拦下",
+  Unavailable: "本地技能",
+  Pending: "等待中",
+  Review: "查看",
+  Clean: "无风险",
+  Install: "安装",
+  "Installing…": "正在安装…",
+  "Acknowledge risk and install": "知道风险，仍然安装",
+  "Installed skills and their status.": "已装的技能和状态。",
+  "Filter installed skills": "筛选已装技能",
+  "Search ClawHub skills…": "搜索 ClawHub 技能…",
+  "Search and install skills from the registry": "从技能库搜索并安装",
+  "Not connected to gateway.": "未连接网关",
+  "No skills found.": "没有找到技能。",
+  "No skills found on ClawHub.": "ClawHub 上没有找到。",
+  "Skill not found.": "没有这个技能。",
+  "ClawHub link invalid": "ClawHub 链接无效",
+  "Missing requirements": "缺少依赖",
+  "Refreshing…": "正在刷新…",
+  "Searching…": "正在搜索…",
+  "Full security report": "完整安全报告",
+  "Source:": "来源：",
+  "Loading Skill Card...": "正在载入技能卡…",
+  "Skill Card not loaded.": "技能卡没载入。",
+  "Built-in Skills": "内置技能",
+  "Workspace Skills": "工作区技能",
+  "Extra Skills": "额外技能",
+  "Other Skills": "其他技能",
+  "Installed Skills": "已装技能",
+  "unrestricted (default)": "不限（默认）",
+});
+
+function isPinkieSkillsPage(): boolean {
+  return (
+    typeof document !== "undefined" && document.documentElement.hasAttribute("data-laolao-mode")
+  );
+}
+
+function skillLabel(label: string): string {
+  if (!isPinkieSkillsPage()) {
+    return label;
+  }
+  const next = Object.hasOwn(PINKIE_SKILL_LABELS, label) ? PINKIE_SKILL_LABELS[label] : label;
+  return next
+    .replace(/\(default\)/gi, "（默认）")
+    .replace(/ClawHub/gi, "技能库")
+    .replace(/OpenClaw/gi, "网关");
+}
+
+function shownLabel(count: number): string {
+  return isPinkieSkillsPage() ? `显示 ${count} 个` : `${count} shown`;
+}
+
 type SkillsAgentOption = AgentsListResult["agents"][number];
 
 function agentOptionLabel(agent: SkillsAgentOption, defaultId: string | undefined): string {
   const baseName = agent.identity?.name?.trim() || agent.name?.trim() || agent.id;
-  return agent.id === defaultId ? `${baseName} (default)` : baseName;
+  if (agent.id === defaultId) {
+    if (isPinkieSkillsPage()) {
+      return baseName === "unrestricted" ? "不限（默认）" : `${baseName} （默认）`;
+    }
+    return `${baseName} (default)`;
+  }
+  return baseName;
+}
+
+function agentOptions(agents: readonly SkillsAgentOption[], defaultId: string | undefined) {
+  const labels = agents.map((agent) => agentOptionLabel(agent, defaultId));
+  const counts = new Map<string, number>();
+  for (const label of labels) {
+    counts.set(label, (counts.get(label) ?? 0) + 1);
+  }
+  return agents.map((agent, index) => {
+    const name = labels[index];
+    return {
+      id: agent.id,
+      label:
+        (counts.get(name) ?? 0) > 1 && agent.id && agent.id !== name
+          ? `${name} · ${agent.id}`
+          : name,
+    };
+  });
 }
 
 export function renderSkills(props: SkillsProps) {
@@ -232,7 +318,7 @@ export function renderSkills(props: SkillsProps) {
       <div class="row" style="justify-content: space-between;">
         <div>
           <div class="card-title">Skills</div>
-          <div class="card-sub">Installed skills and their status.</div>
+          <div class="card-sub">${skillLabel("Installed skills and their status.")}</div>
         </div>
         <button
           class="btn"
@@ -250,7 +336,7 @@ export function renderSkills(props: SkillsProps) {
               class="agent-tab ${props.statusFilter === tab.id ? "active" : ""}"
               @click=${() => props.onStatusFilterChange(tab.id)}
             >
-              ${tab.label}<span class="agent-tab-count">${statusCounts[tab.id]}</span>
+              ${skillLabel(tab.label)}<span class="agent-tab-count">${statusCounts[tab.id]}</span>
             </button>
           `,
         )}
@@ -271,10 +357,10 @@ export function renderSkills(props: SkillsProps) {
                   @change=${(e: Event) =>
                     props.onAgentChange((e.target as HTMLSelectElement).value)}
                 >
-                  ${agents.map(
+                  ${agentOptions(agents, props.agentsList?.defaultId).map(
                     (agent) => html`
                       <option value=${agent.id} ?selected=${agent.id === selectedAgentId}>
-                        ${agentOptionLabel(agent, props.agentsList?.defaultId)}
+                        ${agent.label}
                       </option>
                     `,
                   )}
@@ -287,19 +373,19 @@ export function renderSkills(props: SkillsProps) {
           <input
             .value=${props.filter}
             @input=${(e: Event) => props.onFilterChange((e.target as HTMLInputElement).value)}
-            placeholder="Filter installed skills"
+            placeholder=${skillLabel("Filter installed skills")}
             autocomplete="off"
             name="skills-filter"
           />
         </label>
-        <div class="muted">${filtered.length} shown</div>
+        <div class="muted">${shownLabel(filtered.length)}</div>
       </div>
 
       <div style="margin-top: 16px; border-top: 1px solid var(--border); padding-top: 16px;">
         <div style="display: flex; align-items: center; gap: 12px; margin-bottom: 12px;">
-          <div style="font-weight: 600;">ClawHub</div>
+          <div style="font-weight: 600;">${skillLabel("ClawHub")}</div>
           <div class="muted" style="font-size: 13px;">
-            Search and install skills from the registry
+            ${skillLabel("Search and install skills from the registry")}
           </div>
         </div>
         <div style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap;">
@@ -308,12 +394,14 @@ export function renderSkills(props: SkillsProps) {
               .value=${props.clawhubQuery}
               @input=${(e: Event) =>
                 props.onClawHubQueryChange((e.target as HTMLInputElement).value)}
-              placeholder="Search ClawHub skills…"
+              placeholder=${skillLabel("Search ClawHub skills…")}
               autocomplete="off"
               name="clawhub-search"
             />
           </label>
-          ${props.clawhubSearchLoading ? html`<span class="muted">Searching…</span>` : nothing}
+          ${props.clawhubSearchLoading
+            ? html`<span class="muted">${skillLabel("Searching…")}</span>`
+            : nothing}
         </div>
         ${props.clawhubSearchError
           ? html`<div class="callout danger" style="margin-top: 8px;">
@@ -344,8 +432,10 @@ export function renderSkills(props: SkillsProps) {
                         props.clawhubInstallMessage?.acknowledgeVersion,
                       )}
                   >
-                    ${props.clawhubInstallMessage.acknowledgeLabel ??
-                    "Acknowledge risk and install"}
+                    ${skillLabel(
+                      props.clawhubInstallMessage.acknowledgeLabel ??
+                        "Acknowledge risk and install",
+                    )}
                   </button>`
                 : nothing}
             </div>`
@@ -359,9 +449,11 @@ export function renderSkills(props: SkillsProps) {
       ${filtered.length === 0
         ? html`
             <div class="muted" style="margin-top: 16px">
-              ${!props.connected && !props.report
-                ? "Not connected to gateway."
-                : "No skills found."}
+              ${skillLabel(
+                !props.connected && !props.report
+                  ? "Not connected to gateway."
+                  : "No skills found.",
+              )}
             </div>
           `
         : html`
@@ -370,7 +462,7 @@ export function renderSkills(props: SkillsProps) {
                 return html`
                   <details class="agent-skills-group" open>
                     <summary class="agent-skills-header">
-                      <span>${group.label}</span>
+                      <span>${skillLabel(group.label)}</span>
                       <span class="muted">${group.skills.length}</span>
                     </summary>
                     <div class="list skills-grid">
@@ -398,7 +490,9 @@ function renderClawHubResults(props: SkillsProps) {
     return nothing;
   }
   if (results.length === 0) {
-    return html`<div class="muted" style="margin-top: 8px;">No skills found on ClawHub.</div>`;
+    return html`<div class="muted" style="margin-top: 8px;">
+      ${skillLabel("No skills found on ClawHub.")}
+    </div>`;
   }
   return html`
     <div class="list" style="margin-top: 8px;">
@@ -424,7 +518,7 @@ function renderClawHubResults(props: SkillsProps) {
                   props.onClawHubInstall(r.slug);
                 }}
               >
-                ${props.clawhubInstallSlug === r.slug ? "Installing\u2026" : "Install"}
+                ${skillLabel(props.clawhubInstallSlug === r.slug ? "Installing…" : "Install")}
               </button>
             </div>
           </div>
@@ -508,11 +602,11 @@ function renderClawHubDetailDialog(props: SkillsProps) {
                       }}
                     >
                       ${props.clawhubInstallSlug === props.clawhubDetailSlug
-                        ? "Installing\u2026"
+                        ? skillLabel("Installing…")
                         : `Install ${detail.skill.displayName}`}
                     </button>
                   `
-                : html`<div class="muted">Skill not found.</div>`}
+                : html`<div class="muted">${skillLabel("Skill not found.")}</div>`}
         </div>
       </div>
     </dialog>
@@ -545,9 +639,11 @@ function renderSkill(skill: SkillStatusEntry, props: SkillsProps) {
         style="display: flex; align-items: center; justify-content: flex-end; gap: 10px;"
       >
         ${skill.clawhub?.status === "linked"
-          ? html`<span class="chip ${verdictChipClass(verdict)}">${verdictLabel(verdict)}</span>`
+          ? html`<span class="chip ${verdictChipClass(verdict)}"
+              >${skillLabel(verdictLabel(verdict))}</span
+            >`
           : skill.clawhub?.status === "invalid"
-            ? html`<span class="chip chip-warn">ClawHub link invalid</span>`
+            ? html`<span class="chip chip-warn">${skillLabel("ClawHub link invalid")}</span>`
             : nothing}
         <label class="skill-toggle-wrap" @click=${(e: Event) => e.stopPropagation()}>
           <input
@@ -646,7 +742,9 @@ function renderSkillDetail(skill: SkillStatusEntry, props: SkillsProps) {
                   class="callout"
                   style="border-color: var(--warn-subtle); background: var(--warn-subtle); color: var(--warn);"
                 >
-                  <div style="font-weight: 600; margin-bottom: 4px;">Missing requirements</div>
+                  <div style="font-weight: 600; margin-bottom: 4px;">
+                    ${skillLabel("Missing requirements")}
+                  </div>
                   <div>${missing.join(", ")}</div>
                 </div>
               `
@@ -668,7 +766,7 @@ function renderSkillDetail(skill: SkillStatusEntry, props: SkillsProps) {
               />
             </label>
             <span style="font-size: 13px; font-weight: 500;">
-              ${skill.disabled ? "Disabled" : "Enabled"}
+              ${skillLabel(skill.disabled ? "Disabled" : "Enabled")}
             </span>
             ${canInstall
               ? html`<button
@@ -676,7 +774,7 @@ function renderSkillDetail(skill: SkillStatusEntry, props: SkillsProps) {
                   ?disabled=${busy}
                   @click=${() => props.onInstall(skill.skillKey, skill.name, skill.install[0].id)}
                 >
-                  ${busy ? "Installing\u2026" : skill.install[0].label}
+                  ${skillLabel(busy ? "Installing…" : skill.install[0].label)}
                 </button>`
               : nothing}
           </div>
@@ -728,7 +826,9 @@ function renderSkillDetail(skill: SkillStatusEntry, props: SkillsProps) {
           <div
             style="border-top: 1px solid var(--border); padding-top: 12px; display: grid; gap: 6px; font-size: 12px; color: var(--muted);"
           >
-            <div><span style="font-weight: 600;">Source:</span> ${skill.source}</div>
+            <div>
+              <span style="font-weight: 600;">${skillLabel("Source:")}</span> ${skill.source}
+            </div>
             <div style="font-family: var(--mono); word-break: break-all;">${skill.filePath}</div>
             ${(() => {
               const safeHref = safeExternalHref(skill.homepage);
@@ -758,7 +858,7 @@ function renderInstalledClawHubOverview(
   }
   if (link.status === "invalid") {
     return html`<div class="callout danger">
-      <div style="font-weight: 600; margin-bottom: 4px;">ClawHub link invalid</div>
+      <div style="font-weight: 600; margin-bottom: 4px;">${skillLabel("ClawHub link invalid")}</div>
       <div>${link.reason}</div>
     </div>`;
   }
@@ -770,9 +870,11 @@ function renderInstalledClawHubOverview(
       style="display: grid; gap: 8px; border-color: var(--border); background: var(--panel-2);"
     >
       <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-        <span class="chip ${verdictChipClass(verdict)}">${verdictLabel(verdict)}</span>
+        <span class="chip ${verdictChipClass(verdict)}">${skillLabel(verdictLabel(verdict))}</span>
         <span class="muted" style="font-size: 12px;">${link.slug}@${link.installedVersion}</span>
-        ${props.clawhubVerdictsLoading ? html`<span class="muted">Refreshing…</span>` : nothing}
+        ${props.clawhubVerdictsLoading
+          ? html`<span class="muted">${skillLabel("Refreshing…")}</span>`
+          : nothing}
       </div>
       ${props.clawhubVerdictsError
         ? html`<div class="muted" style="font-size: 13px;">${props.clawhubVerdictsError}</div>`
@@ -782,7 +884,7 @@ function renderInstalledClawHubOverview(
       ${auditHref
         ? html`<div style="font-size: 13px;">
             <a href="${auditHref}" target="_blank" rel="noopener noreferrer"
-              >Full security report</a
+              >${skillLabel("Full security report")}</a
             >
           </div>`
         : nothing}
@@ -802,9 +904,11 @@ function renderInstalledSkillCard(skill: SkillStatusEntry, props: SkillsProps) {
       return html`<div class="callout danger">${error}</div>`;
     }
     return html`<div class="muted" style="font-size: 13px;">
-      ${props.skillCardLoadingKey === skill.skillKey
-        ? "Loading Skill Card..."
-        : "Skill Card not loaded."}
+      ${skillLabel(
+        props.skillCardLoadingKey === skill.skillKey
+          ? "Loading Skill Card..."
+          : "Skill Card not loaded.",
+      )}
     </div>`;
   }
   return html`

@@ -210,6 +210,89 @@ describe("installWhiteboard", () => {
     });
   });
 
+  it("open() resolves a boolean only after the first snapshot is painted", async () => {
+    history.replaceState(null, "", "?session=agent:main:no-board");
+    const response = Promise.withResolvers<unknown>();
+    const request = vi.fn(() => response.promise);
+    install({ request });
+    await expect(api().open()).resolves.toBe(false);
+    expect(request).not.toHaveBeenCalled();
+    history.replaceState(null, "", `?session=${THINKING_KEY}`);
+    const settled = vi.fn();
+    const opening = Promise.resolve(api().open()).then((value) => {
+      settled(value);
+      return value;
+    });
+    await Promise.resolve();
+    expect(api().isOpen()).toBe(true);
+    expect(request).toHaveBeenCalledWith("pinkie.whiteboard.get", { key: THINKING_KEY, since: 0 });
+    expect(settled).not.toHaveBeenCalled();
+    response.resolve({
+      ok: true,
+      rev: 1,
+      items: [
+        {
+          id: "n-first",
+          kind: "note",
+          rev: 1,
+          by: "user",
+          updatedAt: 1,
+          x: 10,
+          y: 10,
+          w: 120,
+          h: 80,
+          text: "初次快照",
+          color: "sun",
+        },
+      ],
+    });
+    await expect(opening).resolves.toBe(true);
+    expect(document.querySelector(".pk-whiteboard")?.textContent).toContain("初次快照");
+    expect(settled).toHaveBeenCalledWith(true);
+  });
+
+  it("repaints the night palette before an offline gateway poll completes", async () => {
+    history.replaceState(null, "", `?session=${THINKING_KEY}`);
+    const root = document.documentElement;
+    const original = root.getAttribute("data-theme-mode");
+    const originalNight = root.getAttribute("data-pinkie-night");
+    const bg = () => document.querySelector(".pk-whiteboard__svg > rect")?.getAttribute("fill");
+    vi.spyOn(document, "hidden", "get").mockReturnValue(false);
+    try {
+      root.setAttribute("data-theme-mode", "light");
+      root.removeAttribute("data-pinkie-night");
+      const request = vi
+        .fn()
+        .mockResolvedValueOnce({ ok: true, rev: 0, items: [] })
+        .mockImplementationOnce(async () => {
+          expect(bg()).toBe("#1B1B1E");
+          throw new Error("离线");
+        });
+      const handle = install({ request });
+      await expect(api().open()).resolves.toBe(true);
+      expect(bg()).toBe("#FBFAF7");
+      root.setAttribute("data-theme-mode", "dark");
+      await tick(handle);
+      expect(request).toHaveBeenCalledTimes(2);
+      expect(bg()).toBe("#1B1B1E");
+      await vi.waitFor(() => {
+        expect(document.querySelector(".pk-whiteboard__status")?.textContent).toContain("离线");
+      });
+      await expect(api().exportPng()).resolves.toBeNull();
+    } finally {
+      for (const [name, value] of [
+        ["data-theme-mode", original],
+        ["data-pinkie-night", originalNight],
+      ] as const) {
+        if (value === null) {
+          root.removeAttribute(name);
+        } else {
+          root.setAttribute(name, value);
+        }
+      }
+    }
+  });
+
   it("open() fetches via late gwRequest, renders items in SVG, and close() hides the dialog", async () => {
     history.replaceState(null, "", `?session=${THINKING_KEY}`);
     const handle = install();
@@ -381,12 +464,13 @@ describe("installWhiteboard", () => {
       await vi.waitFor(() => {
         expect(document.querySelector(".pk-whiteboard")?.textContent).toContain("合成 PNG 便签");
       });
-      expect(await api().exportPng()).toBe(true);
+      const exported = await api().exportPng();
       expect(drawImage).toHaveBeenCalledTimes(1);
       expect(toBlob).toHaveBeenCalledWith(expect.any(Function), "image/png");
       expect(toDataUrl).toHaveBeenCalledWith("image/png");
       expect(createObjectURL).toHaveBeenCalledTimes(1);
       const blob = createObjectURL.mock.calls[0]![0];
+      expect(exported).toBe(blob);
       expect(blob.type).toBe("image/png");
       const bytes = await new Promise<Uint8Array>((resolveBytes, reject) => {
         const reader = new FileReader();

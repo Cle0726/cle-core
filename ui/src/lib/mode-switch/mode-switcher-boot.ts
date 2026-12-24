@@ -322,8 +322,18 @@ export function installModeSwitcher(
       syncModePresentation(targetMode);
       await transition.finishModeTransition(targetMode, ui, {
         onBeforeReveal: () => {
-          if (!disposed) {
-            syncModePresentation(targetMode);
+          if (disposed) {
+            return;
+          }
+          // Commit the destination mode while the cover still hides the old page.
+          // Metre has no shared portrait artwork, so do not carry a Pinkie/Metre
+          // portrait swap across this reveal. Pinkie-to-Pinkie swaps stay deferred.
+          const involvesMetre = mode.id === "metre" || fromModeId === "metre";
+          transitionTargetId = null;
+          syncModePresentation(targetMode);
+          if (involvesMetre) {
+            pendingPortraitFx = null;
+            render();
           }
         },
         onComplete: () => undefined,

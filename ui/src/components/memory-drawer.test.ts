@@ -107,7 +107,9 @@ describe("openclaw-memory-drawer", () => {
       params: { sessionKey: SESSION, query: "", limit: 300 },
     });
     expect(q(el, ".laolao-memory-title strong").textContent).toBe("唠嗑模式 · 记忆匣");
-    expect(q(el, ".laolao-memory-title").textContent?.trim()).toBe("唠嗑模式 · 记忆匣");
+    expect(q(el, ".laolao-memory-title span").textContent?.trim()).toBe(
+      "物理独立保存，不会串到其他模式",
+    );
     expect(q(el, ".laolao-memory-card__kind").textContent).toBe("偏好");
     expect(q(el, ".laolao-memory-card__meta").textContent).toContain("已置顶");
     expect(q(el, ".laolao-memory-card__text").textContent).toBe("回答要简短");
@@ -125,6 +127,7 @@ describe("openclaw-memory-drawer", () => {
     project.el.remove();
     const metre = await mount(fakeGateway([]).request, "metre");
     expect(q(metre.el, ".laolao-memory-title strong").textContent).toBe("Metre · 长期记忆");
+    expect(q(metre.el, ".laolao-memory-title span").textContent).toBe("只在 Metre 中保存和使用");
     expect(q(metre.el, ".laolao-memory-close").getAttribute("aria-label")).toBe("关闭长期记忆");
   });
 

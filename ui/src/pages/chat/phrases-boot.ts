@@ -5,7 +5,13 @@
 // listener. Chat-specific projections live in `./phrases-chat-projection.ts`.
 
 import { createPhrasesProjection } from "./phrases-chat-projection.ts";
-import { FAILURE_SENTINEL, localizedChromeValue, translateTextNode } from "./phrases.ts";
+import {
+  FAILURE_SENTINEL,
+  TOOL_LABELS,
+  localizeLitLabel,
+  localizedChromeValue,
+  translateTextNode,
+} from "./phrases.ts";
 
 export interface InstallPhrasesOptions {
   win?: Window & Record<string, unknown>;
@@ -263,6 +269,12 @@ export function installPhrases(options: InstallPhrasesOptions = {}): PhrasesBoot
       return;
     }
 
+    const litLabel = parent ? localizeLitLabel(core, parent) : null;
+    if (litLabel !== null) {
+      setLocalizedText(node, litLabel);
+      return;
+    }
+
     if (METRE_NAME.test(core) && core !== "Metre" && parent?.closest(SENDER_NAME_SELECTOR)) {
       setLocalizedText(node, value.replace(core, "Metre"));
       if (parent.hasAttribute("title")) {
@@ -324,6 +336,7 @@ export function installPhrases(options: InstallPhrasesOptions = {}): PhrasesBoot
 
   let disposed = false;
   let activated = false;
+  let publishedToolLabels: Record<string, string> | undefined;
   let ownsTitleWatch = false;
   let chatProjectionTimer = 0;
   let pendingChatScope: ChatScope | null = null;
@@ -509,6 +522,12 @@ export function installPhrases(options: InstallPhrasesOptions = {}): PhrasesBoot
     }
     activated = true;
     ns.phrases = publicApi;
+    // The old CLE stage also reads this exact global. Leave an existing
+    // owner alone, and permit the legacy script to take over later.
+    if (win["__pinkieToolLabels"] === undefined) {
+      publishedToolLabels = { ...TOOL_LABELS };
+      win["__pinkieToolLabels"] = publishedToolLabels;
+    }
     win.addEventListener(MODE_CHANGE_EVENT, onModeChange);
     start();
   };
@@ -554,6 +573,9 @@ export function installPhrases(options: InstallPhrasesOptions = {}): PhrasesBoot
     translatedAttributes.clear();
     if (ns.phrases === publicApi) {
       delete ns.phrases;
+    }
+    if (publishedToolLabels && win["__pinkieToolLabels"] === publishedToolLabels) {
+      delete win["__pinkieToolLabels"];
     }
   };
 
