@@ -114,19 +114,15 @@ struct HomeView: View {
 
     @ViewBuilder private var conversationBar: some View {
         Button { self.sheet = .chats } label: {
-            HStack(spacing: 9) {
-                Avatar(size: 36)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(sessionTitle(self.model.chat?.sessionKey ?? self.model.mainKey, mainKey: self.model.mainKey, sessions: self.model.chat?.sessions ?? [])).font(.subheadline.weight(.semibold)).lineLimit(1)
-                    HStack(spacing: 5) {
-                        Circle().fill(self.connected ? Glass.good : Glass.inkSoft.opacity(0.5)).frame(width: 7, height: 7)
-                        Text(self.status).font(.caption2).foregroundStyle(Glass.inkSoft)
-                    }
+            VStack(alignment: .center, spacing: 1) {
+                Text(sessionTitle(self.model.chat?.sessionKey ?? self.model.mainKey, mainKey: self.model.mainKey, sessions: self.model.chat?.sessions ?? [])).font(.subheadline.weight(.semibold)).lineLimit(1)
+                HStack(spacing: 5) {
+                    Circle().fill(self.connected ? Glass.good : Glass.inkSoft.opacity(0.5)).frame(width: 7, height: 7)
+                    Text(self.status).font(.caption2).foregroundStyle(Glass.inkSoft)
                 }
             }
-            .padding(.leading, 6)
-            .padding(.trailing, 16)
-            .padding(.vertical, 5)
+            .padding(.horizontal, 20)
+            .padding(.vertical, 7)
             .contentShape(.capsule)
         }
         .buttonStyle(.plain)
