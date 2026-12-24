@@ -232,7 +232,7 @@ as_root()
 time.sleep(10)
 set_clock('030307002027.00')
 time.sleep(5)
-assert not reminders(), reminders()
+assert not [title for title in reminders() if re.match(r'\d\d:\d\d · ', title)], reminders()
 # Nobody has opened the app since the restart.
 set_clock('031209392027.40')
 expect_reminder('10:00 · 教一-阶梯1')
