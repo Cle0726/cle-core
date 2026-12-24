@@ -19,6 +19,11 @@ interface FooterAction {
 
 type Callable = (...args: unknown[]) => unknown;
 
+interface FooterMembershipHook {
+  current?: () => unknown;
+  menuRow?: (close: () => void) => HTMLElement | null;
+}
+
 const SETTINGS_LABEL = "碧琪设置";
 const MENU_LABEL = "更多工具";
 const DEFAULT_COMPOSER_HINT = "给碧琪发消息";
@@ -330,8 +335,9 @@ export function createClassicShellFooter(options: {
     const pages = [home, ...moreItems].filter(
       (node, index, list): node is Element => node !== null && list.indexOf(node) === index,
     );
+    const mem = (win["Pinkie"] as { membership?: FooterMembershipHook } | undefined)?.membership;
     if (!build) {
-      return actionCount + pages.length;
+      return actionCount + pages.length + (mem?.current?.() ? 1 : 0);
     }
     if (pages.length) {
       const divider = doc.createElement("div");
@@ -349,6 +355,10 @@ export function createClassicShellFooter(options: {
         continue;
       } // S11
       rows.push(pageRow(page, pageLabel(label, page === home)));
+    }
+    const mRow = mem?.menuRow?.(() => closeFooterMenu());
+    if (mRow) {
+      rows.unshift(mRow);
     }
     footerMenu.replaceChildren(...rows);
     return rows.length;
