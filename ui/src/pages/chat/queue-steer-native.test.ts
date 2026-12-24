@@ -3,8 +3,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   createNativeQueueSteer,
-  INTERRUPT_FAILED_NOTICE,
-  INTERRUPT_TIMEOUT_NOTICE,
   isLegacyQueueSteerInstalled,
   lazyQueueRecoveryBridge,
   notifyQueueSteer,
@@ -418,113 +416,74 @@ describe("queue-steer native wiring", () => {
     }
   });
 
-  it("the queue row button interrupts and sends that item, once", async () => {
-    vi.useFakeTimers();
+  it("explicit queue row delegates in-run, preserves order and never aborts or retries", async () => {
     const run = makeRunningPane({
       queue: [
         { id: "q0", text: "first", sendAttempts: 0 },
-        { id: "q1", text: "x", sendAttempts: 0 },
+        { id: "q1", text: "second", sendAttempts: 0 },
       ],
     });
+    const steer = vi.fn(async () => ({ status: "accepted", runId: "run-1" }));
+    run.state.steerQueuedChatMessage = steer;
     const native = createNativeQueueSteer(run.pane, { scope: {} });
     expect(native.steer("q1")).toBe(true);
     expect(native.steer("q1")).toBe(true);
-    await vi.advanceTimersByTimeAsync(0);
-    expect(run.state.chatQueue.map((item) => item.id)).toEqual(["q1", "q0"]);
-    await vi.advanceTimersByTimeAsync(200);
-    expect(run.calls).toEqual(["abort", "terminal", "send:q1"]);
-    expect(run.state.chatQueue.map((item) => item.id)).toEqual(["q0"]);
+    await vi.waitFor(() => expect(steer).toHaveBeenCalledExactlyOnceWith("q1"));
+    await vi.waitFor(() =>
+      expect(run.state.chatQueue[1]).toEqual(expect.objectContaining({ pendingRunId: "run-1" })),
+    );
+    expect(run.state.chatQueue.map((item) => item.id)).toEqual(["q0", "q1"]);
+    expect(run.abort).not.toHaveBeenCalled();
+    expect(run.retry).not.toHaveBeenCalled();
+    expect(run.state.chatRunId).toBe("run-1");
+  });
 
-    // Idle (or unknown item): the native action handles it.
+  it("an ambiguous explicit steer retains the row and never retries automatically", async () => {
+    const run = makeRunningPane({ queue: [{ id: "q1", text: "queued", sendAttempts: 0 }] });
+    const steer = vi.fn(async () => {
+      throw new Error("transport timeout");
+    });
+    run.state.steerQueuedChatMessage = steer;
+    const native = createNativeQueueSteer(run.pane, { scope: {} });
+    expect(native.steer("q1")).toBe(true);
+    await vi.waitFor(() =>
+      expect(run.state.chatQueue[0]).toEqual(expect.objectContaining({ sendState: "unconfirmed" })),
+    );
+    expect(native.steer("q1")).toBe(true);
+    expect(steer).toHaveBeenCalledExactlyOnceWith("q1");
+    expect(run.abort).not.toHaveBeenCalled();
+    expect(run.retry).not.toHaveBeenCalled();
+    expect(native.view()?.hiddenQueueIds).toEqual([]);
+  });
+
+  it("after dispose no further explicit steer starts, even if a receipt is outstanding", async () => {
+    const run = makeRunningPane({ queue: [{ id: "q1", text: "queued", sendAttempts: 0 }] });
+    let release = () => {};
+    const steer = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          release = resolve;
+        }),
+    );
+    run.state.steerQueuedChatMessage = steer;
+    const native = createNativeQueueSteer(run.pane, { scope: {} });
+    expect(native.steer("q1")).toBe(true);
+    expect(steer).toHaveBeenCalledExactlyOnceWith("q1");
+    native.dispose();
+    expect(native.steer("q1")).toBe(false);
+    release();
+    await Promise.resolve();
+    expect(run.abort).not.toHaveBeenCalled();
+    expect(run.retry).not.toHaveBeenCalled();
+    expect(native.view()).toBeNull();
+  });
+
+  it("ID-only delegation never crosses an inactive or missing queue row", () => {
     const idle = createNativeQueueSteer(makePane({ chatQueue: [{ id: "z", text: "z" }] }), {
       scope: {},
     });
     expect(idle.steer("z")).toBe(false);
-    expect(native.steer("missing")).toBe(false);
-  });
-
-  it("a timed-out or failed interrupt releases the row: the same row can interrupt again", async () => {
-    vi.useFakeTimers();
-    const notify = vi.fn();
-    const run = makeRunningPane({
-      queue: [{ id: "q1", text: "queued", sendAttempts: 0 }],
-      settleAfterMs: null,
-    });
-    const native = createNativeQueueSteer(run.pane, {
-      scope: { __laolaoToast: notify },
-      settleTimeoutMs: 200,
-    });
-
-    // Timeout: the run never stops, the item falls back to the queue.
-    expect(native.steer("q1")).toBe(true);
-    await vi.advanceTimersByTimeAsync(400);
-    expect(notify).toHaveBeenCalledWith(INTERRUPT_TIMEOUT_NOTICE);
-    expect(native.view()?.hiddenQueueIds).toEqual([]);
-    expect(native.steer("q1")).toBe(true);
-    await vi.advanceTimersByTimeAsync(0);
-    expect(run.abort).toHaveBeenCalledTimes(2);
-    await vi.advanceTimersByTimeAsync(400);
-
-    // Abort throws: the row is still usable afterwards.
-    run.abort.mockRejectedValueOnce(new Error("gateway down"));
-    expect(native.steer("q1")).toBe(true);
-    await vi.advanceTimersByTimeAsync(0);
-    expect(run.abort).toHaveBeenCalledTimes(3);
-    expect(native.steer("q1")).toBe(true);
-    await vi.advanceTimersByTimeAsync(0);
-    expect(run.abort).toHaveBeenCalledTimes(4);
-    await vi.advanceTimersByTimeAsync(400);
-    expect(run.retry).not.toHaveBeenCalled();
-  });
-
-  it("abort or retry throwing: a toast, no rejection, the row shows again", async () => {
-    vi.useFakeTimers();
-    const notify = vi.fn();
-
-    // Abort throws (queue-row path): no rejection escapes, the message stays queued.
-    const stopFails = makeRunningPane({ queue: [{ id: "q1", text: "queued", sendAttempts: 0 }] });
-    stopFails.abort.mockRejectedValueOnce(new Error("gateway down"));
-    const first = createNativeQueueSteer(stopFails.pane, { scope: { __laolaoToast: notify } });
-    expect(first.steer("q1")).toBe(true);
-    await vi.advanceTimersByTimeAsync(0);
-    expect(notify).toHaveBeenCalledWith(INTERRUPT_FAILED_NOTICE);
-    expect(first.view()?.hiddenQueueIds).toEqual([]);
-    expect(stopFails.state.chatQueue.map((item) => item.id)).toEqual(["q1"]);
-    expect(stopFails.retry).not.toHaveBeenCalled();
-
-    // Send-next throws (still the explicit classic queue-row path).
-    notify.mockClear();
-    const sendFails = makeRunningPane({ queue: [{ id: "a", text: "a", sendAttempts: 0 }] });
-    sendFails.retry.mockRejectedValueOnce(new Error("send failed"));
-    const second = createNativeQueueSteer(sendFails.pane, { scope: { __laolaoToast: notify } });
-    expect(second.steer("a")).toBe(true);
-    await vi.advanceTimersByTimeAsync(200);
-    expect(sendFails.retry).toHaveBeenCalledTimes(1);
-    expect(notify).toHaveBeenCalledWith(INTERRUPT_FAILED_NOTICE);
-    expect(second.view()?.hiddenQueueIds).toEqual([]);
-    expect(sendFails.state.chatQueue.map((item) => item.id)).toEqual(["a"]);
-  });
-
-  it("dispose() stops an in-flight interrupt: nothing is sent after pane cleanup", async () => {
-    vi.useFakeTimers();
-    const notify = vi.fn();
-    const run = makeRunningPane({
-      queue: [{ id: "q1", text: "queued", sendAttempts: 0 }],
-      settleAfterMs: 100,
-    });
-    const native = createNativeQueueSteer(run.pane, { scope: { __laolaoToast: notify } });
-    expect(native.steer("q1")).toBe(true);
-    await vi.advanceTimersByTimeAsync(50);
-    expect(run.abort).toHaveBeenCalledTimes(1);
-
-    native.dispose();
-    await vi.advanceTimersByTimeAsync(20_000);
-    expect(run.calls).toEqual(["abort", "terminal"]);
-    expect(run.retry).not.toHaveBeenCalled();
-    expect(notify).not.toHaveBeenCalled();
-    expect(native.view()).toBeNull();
-    expect(native.steer("q1")).toBe(false);
-    expect(vi.getTimerCount()).toBe(0);
+    expect(idle.steer("missing")).toBe(false);
   });
 
   it("resolves the recovery bridge at call time", async () => {
@@ -580,43 +539,36 @@ describe("queue-steer scope and diagnostics", () => {
     expect(run.retry).not.toHaveBeenCalled();
   });
 
-  it("releases the old scope without hiding or retrying a reused ID after record replacement", async () => {
-    vi.useFakeTimers();
-    const toast = vi.fn();
-    const run = makeRunningPane({
-      queue: [{ id: "q1", text: "old record", sendAttempts: 0 }],
-    });
-    run.state.currentSessionId = "record-a";
-    const native = createNativeQueueSteer(run.pane, { scope: { __laolaoToast: toast } });
-    expect(native.steer("q1")).toBe(true);
-    await vi.advanceTimersByTimeAsync(0);
-    expect(native.diagnostics().pendingInterrupts).toBe(1);
-    expect(native.view()?.hiddenQueueIds).toEqual(["q1"]);
-
-    run.state.currentSessionId = "record-b";
-    run.state.chatQueue = [{ id: "q1", text: "new record", sendAttempts: 0 }];
-    expect(native.view()?.hiddenQueueIds).toEqual([]);
-    expect(native.diagnostics().pendingInterrupts).toBe(0);
-    await vi.advanceTimersByTimeAsync(200);
-    expect(run.retry).not.toHaveBeenCalled();
-    expect(toast).not.toHaveBeenCalled();
-  });
-
-  it("never hides or sends a replacement row that reuses an ID in the same session", async () => {
-    vi.useFakeTimers();
-    const notify = vi.fn();
-    const run = makeRunningPane({ queue: [{ id: "q1", text: "original", sendAttempts: 0 }] });
-    const native = createNativeQueueSteer(run.pane, { scope: { __laolaoToast: notify } });
-    expect(native.steer("q1")).toBe(true);
-    await vi.advanceTimersByTimeAsync(0);
-    expect(native.view()?.hiddenQueueIds).toEqual(["q1"]);
-    run.state.chatQueue = [{ id: "q1", text: "replacement", sendAttempts: 0 }];
-    expect(native.view()?.hiddenQueueIds).toEqual([]);
-    await vi.advanceTimersByTimeAsync(200);
-    expect(run.retry).not.toHaveBeenCalled();
-    expect(notify).not.toHaveBeenCalled();
-    expect(native.diagnostics().pendingInterrupts).toBe(0);
-  });
+  it.each(["same", "new"])(
+    "late receipt cannot change a reused ID in a %s session record",
+    async (record) => {
+      const run = makeRunningPane({ queue: [{ id: "q1", text: "original", sendAttempts: 0 }] });
+      run.state.currentSessionId = "record-a";
+      let release = () => {};
+      const steer = vi.fn(
+        () =>
+          new Promise<{ status: string }>((resolve) => {
+            release = () => resolve({ status: "accepted" });
+          }),
+      );
+      run.state.steerQueuedChatMessage = steer;
+      const native = createNativeQueueSteer(run.pane, { scope: {} });
+      expect(native.steer("q1")).toBe(true);
+      expect(steer).toHaveBeenCalledExactlyOnceWith("q1");
+      if (record === "new") {
+        run.state.currentSessionId = "record-b";
+      }
+      const next = { id: "q1", text: "replacement", sendAttempts: 0 };
+      run.state.chatQueue = [next];
+      release();
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(run.state.chatQueue).toEqual([next]);
+      expect(native.view()?.hiddenQueueIds).toEqual([]);
+      expect(run.abort).not.toHaveBeenCalled();
+      expect(run.retry).not.toHaveBeenCalled();
+    },
+  );
 
   it.each(["submitting", "unconfirmed", "held", "delivery-unknown"])(
     "never aborts or resends a card with %s delivery status",

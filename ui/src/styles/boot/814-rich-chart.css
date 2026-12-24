@@ -305,3 +305,11 @@ html:not(#p1):not(#p2):not(#p3) .pk-rich--chart .pk-rich__error {
   color: var(--pk-mute, var(--muted));
   font-size: 13px;
 }
+
+/* Product's legacy rich stylesheet was loaded after the native chart sheet:
+ * its translucent panel won the cascade on the live chart shell. Preserve
+ * that look when the Product host retires its duplicate stylesheet. The
+ * chart's sticky data-table header and PNG export still use solid paper. */
+html[data-pinkie-native-glass="1"]:not(#p1):not(#p2):not(#p3) .pk-rich.pk-rich--chart {
+  background: var(--pk-panel, var(--pk-chart-paper));
+}

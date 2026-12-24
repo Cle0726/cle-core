@@ -1388,6 +1388,52 @@ describe("grouped chat rendering", () => {
     }
   });
 
+  it("decorates only the last activity group and leaves historical disclosure user-controlled", () => {
+    const container = document.createElement("div");
+    const makeGroup = (key: string): MessageGroup => ({
+      kind: "group",
+      key,
+      role: "tool",
+      messages: ["read_file", "run_command"].map((toolName, i) => ({
+        key: `${key}-${i}`,
+        message: {
+          role: "toolResult",
+          toolCallId: `${key}-${i}`,
+          toolName,
+          content: "Fixture result",
+          timestamp: 1000 + i,
+        },
+      })),
+      timestamp: 1000,
+      isStreaming: true,
+    });
+    const groups = [makeGroup("past"), makeGroup("current")];
+    const onToggleToolMessageExpanded = vi.fn();
+    const opts = {
+      latestToolActivityKey: "current",
+      isToolMessageExpanded: (id: string) => id === "activity:current",
+      onToggleToolMessageExpanded,
+    };
+    renderMessageGroups(container, groups, opts);
+    const [past, latest] = container.querySelectorAll(".chat-activity-group");
+    expect(past?.querySelector(".chat-activity-group__body")).toBeNull();
+    expect(latest?.querySelector(".chat-tool-stream-footer")?.textContent?.trim()).toBe(
+      "工具实时输出 · 已完成 2 项 · 读取 1 · 命令 1",
+    );
+    expect(onToggleToolMessageExpanded).not.toHaveBeenCalled();
+
+    renderMessageGroups(container, groups, {
+      ...opts,
+      isToolMessageExpanded: () => true,
+    });
+    const historical = container.querySelector(".chat-activity-group")!;
+    expect(historical.querySelector(".chat-activity-group__body")).not.toBeNull();
+    expect(historical.querySelector(".chat-tool-stream-footer")).toBeNull();
+    expect(historical.querySelector(".chat-activity-group__kinds")).toBeNull();
+    expect(historical.querySelector("[data-tool-live]")).toBeNull();
+    expect(onToggleToolMessageExpanded).not.toHaveBeenCalled();
+  });
+
   it("never auto-expands a collapsed tool group and adds no live marker", () => {
     const container = document.createElement("div");
     document.body.append(container);
