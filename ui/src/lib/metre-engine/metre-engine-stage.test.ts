@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { restoreHistoryAfterEach } from "../../test-helpers/restore-history.ts";
 import { installMetreEngine, LEGACY_SCRIPT_SELECTOR } from "./metre-engine-boot.ts";
-import { CLE_HOLD, createCleLine, type CleSpaceCtor } from "./metre-engine-cle.ts";
+import { CLE_HOLD, createCleLine } from "./metre-engine-cle.ts";
 import { createEngineMenu } from "./metre-engine-menu.ts";
 import { sideRules } from "./metre-engine-side.ts";
 import { createEngineStage } from "./metre-engine-stage.ts";
@@ -460,15 +460,12 @@ describe("metre-engine C.le. line", () => {
     vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({} as never);
     const set = vi.fn();
     const dispose = vi.fn();
-    const Space = vi.fn(function (this: Record<string, unknown>) {
-      this.set = set;
-      this.dispose = dispose;
-    }) as unknown as CleSpaceCtor;
+    const createSpace = vi.fn(async () => ({ set, dispose }));
     const timers: Array<[() => void, number]> = [];
     const line = createCleLine({
       doc: document,
       win: window,
-      loadSpace: async () => Space,
+      createSpace,
       setTimer: (fn, ms) => timers.push([fn, ms]),
       clearTimer: () => undefined,
     });

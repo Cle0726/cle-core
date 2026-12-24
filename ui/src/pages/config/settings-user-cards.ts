@@ -17,7 +17,19 @@ type SettingsWindow = FolderWindow & {
     prefs: { list?: boolean; title?: boolean };
     setPrefs: (prefs: { list?: boolean; title?: boolean }) => void;
   };
-  Pinkie?: { pageTools?: { putIcon?: (node: HTMLElement, icon: string) => void } };
+  Pinkie?: {
+    pageTools?: { putIcon?: (node: HTMLElement, icon: string) => void };
+    official?: { mount?: (host: HTMLElement) => unknown };
+  };
+  __pinkieModelSetup?: { mount?: (host: HTMLElement) => unknown };
+  __pinkieCapabilities?: { mount?: (host: HTMLElement) => unknown };
+  __laolaoUsage?: { view?: Record<string, unknown>; refresh?: () => Promise<unknown> };
+  pywebview?: {
+    api?: {
+      browser_proxy_get?: () => Promise<unknown>;
+      browser_proxy_set?: (params: { mode: string; server: string }) => Promise<unknown>;
+    };
+  };
 };
 const prefix = "pinkie-user-settings__";
 const record = (value: unknown): Record<string, unknown> =>
@@ -92,6 +104,10 @@ export function mountSettingsUserCards(root: HTMLElement, request: SettingsReque
     }
     started = true;
     root.hidden = false;
+    // The official service remains a Product-owned host capability. Mount its
+    // existing UI only; never implement its trust/permission operations here.
+    win.Pinkie?.official?.mount?.(root);
+    win["__pinkieModelSetup"]?.mount?.(root);
     const notify = card("bell", "通知与快捷", "碧琪在后台做完事或等你回答时，用系统通知告诉你。");
     const notifyStatus = status(notify);
     let prefs: NativeRpcPrefs = {};
@@ -319,13 +335,22 @@ export function mountSettingsUserCards(root: HTMLElement, request: SettingsReque
     syncMarks();
     win.addEventListener("pinkie:run-notify-prefs", syncMarks, { signal });
 
+    let prefsEpoch = 0;
     win.addEventListener(
       "pinkie:prefs-change",
-      (event) => paint(record((event as CustomEvent).detail)),
+      (event) => {
+        prefsEpoch++;
+        paint(record((event as CustomEvent).detail));
+      },
       { signal },
     );
+    const atPrefs = prefsEpoch;
     void request("pinkie.prefs.get", {}).then(
-      (data) => paint(record(data)),
+      (data) => {
+        if (atPrefs === prefsEpoch) {
+          paint(record(data));
+        }
+      },
       () => {
         if (active()) {
           notifyStatus.textContent = "暂时无法读取通知设置。";
@@ -349,7 +374,349 @@ export function mountSettingsUserCards(root: HTMLElement, request: SettingsReque
     };
     void request("pinkie.guard.status", {}).then(displayGuard, () => displayGuard(null));
 
-    const project = card("phone", "项目目录", "选择 QQ 连接使用的目录，或粘贴完整路径。");
+    const usageGrid = make("div", "usage-grid", backup);
+    const usageValues = new Map<string, HTMLElement>();
+    for (const [key, title] of [
+      ["input", "输入"],
+      ["output", "输出"],
+      ["cacheRead", "缓存读"],
+      ["requests", "请求"],
+      ["cost", "累计估算"],
+    ]) {
+      const chip = make("div", "usage-chip", usageGrid);
+      make("span", "usage-name", chip, title);
+      const value = make("strong", "usage-value", chip, "—");
+      value.dataset.usageKey = key;
+      usageValues.set(key, value);
+    }
+    const tokenCount = (value: number) => {
+      for (const [divisor, suffix] of [
+        [1e9, "B"],
+        [1e6, "M"],
+        [1e3, "K"],
+      ] as const) {
+        if (value >= divisor) {
+          return (value / divisor).toFixed(1).replace(/\.0$/, "") + suffix;
+        }
+      }
+      return String(Math.round(value));
+    };
+    let refreshedUsage: SettingsWindow["__laolaoUsage"];
+    function syncUsage() {
+      if (!active()) {
+        return;
+      }
+      const usage = win["__laolaoUsage"];
+      if (!usage) {
+        return;
+      }
+      if (usage !== refreshedUsage && usage.refresh) {
+        refreshedUsage = usage;
+        void usage.refresh().then(syncUsage, () => {});
+      }
+      for (const [key, node] of usageValues) {
+        const value = usage.view?.[key];
+        node.textContent =
+          typeof value !== "number" || !Number.isFinite(value)
+            ? "—"
+            : key === "cost"
+              ? "$" + value.toFixed(2)
+              : tokenCount(value);
+      }
+    }
+    syncUsage();
+
+    const project = card("phone", "连接", "管理手机配对和已连接的应用。");
+    const connectionStatus = status(project);
+    button(row(project, "手机版配对", "把手机连接到这台碧琪。").control, "配对移动设备", () => {
+      const native = doc.querySelector<HTMLButtonElement>(
+        ".qs-card--security .qs-row__value--action",
+      );
+      if (!native || native.disabled) {
+        connectionStatus.textContent = "当前连接暂不支持手机配对。";
+      } else {
+        native.click();
+        connectionStatus.textContent = "已打开手机配对。";
+      }
+    });
+    function mountMessaging(key: "wechat" | "feishu", title: string, agent: string) {
+      const section = make("div", "messaging-connection", project);
+      section.dataset.messagingChannel = key;
+      const prefixRpc = "pinkie." + key;
+      const panel = make("div", "messaging-panel", section);
+      panel.hidden = true;
+      const qr = make("img", "messaging-qr", panel);
+      qr.alt = "用手机 " + title + " 扫描连接";
+      const link = make("a", "messaging-link", panel, "打开" + title + "连接链接");
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      const code = make("input", "messaging-input", panel);
+      code.inputMode = "numeric";
+      code.autocomplete = "one-time-code";
+      code.maxLength = 12;
+      code.setAttribute("aria-label", "手机微信显示的数字");
+      const accounts = make("div", "wechat-accounts", section);
+      const note = status(section);
+      let data: Record<string, unknown> = {};
+      const accountNodes = new Map<
+        string,
+        { item: HTMLElement; disconnect: HTMLButtonElement; text: HTMLElement }
+      >();
+      let pending = false;
+      let reading = false;
+      let unsupported = false;
+      let epoch = 0;
+      const connect = button(row(section, title).control, "连接" + title, () => {
+        void channelAction("login.start");
+      });
+      connect.disabled = true;
+      const submit = button(panel, "确认数字", () => {
+        const value = code.value.trim();
+        if (/^\d{1,12}$/.test(value)) {
+          code.value = "";
+          void channelAction("login.verify", { id: record(data.job).id, code: value });
+        } else {
+          note.textContent = "请输入手机微信显示的数字。";
+        }
+      });
+      const cancel = button(panel, "取消连接" + title, () => {
+        void channelAction("login.cancel", { id: record(data.job).id });
+      });
+      const manual =
+        key === "feishu"
+          ? (() => {
+              const disclosure = make("details", "messaging-manual", section);
+              disclosure.hidden = true;
+              make("summary", "channels-summary", disclosure, "使用已有机器人");
+              make("p", "soft-note", disclosure, "填入已有机器人的 App ID 和 App Secret。");
+              const form = make("form", "messaging-form", disclosure);
+              const inputField = (label: string, type: string, maxLength: number) => {
+                const field = make("label", "messaging-field", form);
+                make("span", "row-title", field, label);
+                const input = make("input", "messaging-input", field);
+                input.setAttribute("aria-label", label);
+                input.type = type;
+                input.maxLength = maxLength;
+                input.autocomplete = type === "password" ? "new-password" : "off";
+                input.spellcheck = false;
+                input.required = true;
+                return input;
+              };
+              const appId = inputField("App ID", "text", 128);
+              const secret = inputField("App Secret", "password", 1024);
+              const send = make("button", "button", form, "保存并连接");
+              send.type = "submit";
+              form.addEventListener(
+                "submit",
+                (event) => {
+                  event.preventDefault();
+                  const credentials = { appId: appId.value.trim(), appSecret: secret.value.trim() };
+                  // Never retain credentials in UI state, error text or the input
+                  // while the Product-owned gateway operation is in flight.
+                  appId.value = "";
+                  secret.value = "";
+                  if (!active() || send.disabled || unsupported) {
+                    return;
+                  }
+                  if (!credentials.appId || !credentials.appSecret) {
+                    note.textContent = "请填入 App ID 和 App Secret。";
+                    return;
+                  }
+                  void channelAction("login.manual", credentials);
+                },
+                { signal },
+              );
+              appId.disabled = secret.disabled = send.disabled = true;
+              return { disclosure, appId, secret, send };
+            })()
+          : null;
+      function paintChannel(result: unknown) {
+        if (!active()) {
+          return;
+        }
+        data = record(result);
+        const job = record(data.job);
+        const available = key === "wechat" || (data.available === true && data.agentId === agent);
+        const inFlight =
+          available &&
+          ["starting", "waiting", "confirming", "verify", "finishing"].includes(String(job.state));
+        panel.hidden = !inFlight;
+        if (manual) {
+          manual.disclosure.hidden = !available;
+          manual.appId.disabled =
+            manual.secret.disabled =
+            manual.send.disabled =
+              pending || inFlight || !available;
+        }
+        connect.disabled =
+          pending ||
+          inFlight ||
+          (key === "feishu" && (data.available !== true || data.agentId !== agent));
+        code.hidden = submit.hidden = key !== "wechat" || job.state !== "verify";
+        submit.disabled = cancel.disabled = pending;
+        cancel.disabled ||= job.state === "finishing";
+        const image =
+          typeof job.qrDataUrl === "string" &&
+          /^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(job.qrDataUrl)
+            ? job.qrDataUrl
+            : "";
+        qr.hidden = !inFlight || (key === "feishu" && job.state === "finishing") || !image;
+        if (qr.hidden) {
+          qr.removeAttribute("src");
+        } else if (qr.getAttribute("src") !== image) {
+          qr.src = image;
+        }
+        let href = "";
+        try {
+          const url = new URL(String(job.qrUrl ?? ""));
+          const hosts =
+            key === "wechat"
+              ? ["weixin.qq.com", "wechat.com"]
+              : [
+                  "accounts.feishu.cn",
+                  "accounts.larksuite.com",
+                  "open.feishu.cn",
+                  "open.larksuite.com",
+                ];
+          if (
+            !url.username &&
+            !url.password &&
+            (key === "wechat"
+              ? ["https:", "http:"].includes(url.protocol) &&
+                hosts.some((host) => url.hostname === host || url.hostname.endsWith("." + host))
+              : url.protocol === "https:" && !url.port && hosts.includes(url.hostname))
+          ) {
+            href = url.href;
+          }
+        } catch {
+          /* Only recognized pairing hosts are rendered as links. */
+        }
+        link.hidden = !inFlight || (key === "feishu" && job.state === "finishing") || !href;
+        if (link.hidden) {
+          link.removeAttribute("href");
+        } else {
+          link.href = href;
+        }
+        if (!inFlight) {
+          code.value = "";
+        }
+        const visible = new Set<string>();
+        let connectedCount = 0;
+        for (const account of available && Array.isArray(data.accounts)
+          ? data.accounts.map(record)
+          : []) {
+          if (account.enabled !== true || typeof account.accountId !== "string") {
+            continue;
+          }
+          const connected =
+            account.routeReady === true && (key === "wechat" || account.connected === true);
+          if (
+            key === "wechat"
+              ? !connected
+              : !(account.configured || account.connected || account.needsPairing)
+          ) {
+            continue;
+          }
+          const id = account.accountId;
+          visible.add(id);
+          if (connected) {
+            connectedCount++;
+          }
+          let nodes = accountNodes.get(id);
+          if (!nodes) {
+            const item = make("div", "wechat-account", accounts);
+            const text = make("span", "channel-name", item);
+            const disconnect = button(
+              item,
+              "断开" + title,
+              () => void channelAction("disconnect", { accountId: id }),
+            );
+            nodes = { item, text, disconnect };
+            accountNodes.set(id, nodes);
+          }
+          nodes.text.textContent = connected ? title + "已连接" : title + "已保存，尚未接通";
+          nodes.disconnect.disabled = pending || inFlight;
+        }
+        for (const [id, nodes] of accountNodes) {
+          if (!visible.has(id)) {
+            nodes.item.remove();
+            accountNodes.delete(id);
+          }
+        }
+        note.textContent = !available
+          ? title + "连接暂时还没准备好。"
+          : inFlight
+            ? "正在连接…"
+            : String(job.state) === "error"
+              ? "连接未完成，请重试。"
+              : connectedCount
+                ? title + "已连接。"
+                : "还没有连接" + title + "。";
+      }
+      async function channelAction(operation: string, params: Record<string, unknown> = {}) {
+        if (
+          !active() ||
+          unsupported ||
+          pending ||
+          (key === "feishu" && (data.available !== true || data.agentId !== agent))
+        ) {
+          return;
+        }
+        if (operation === "login.verify" && (record(data.job).state !== "verify" || !params.id)) {
+          return;
+        }
+        pending = true;
+        epoch++;
+        paintChannel(data);
+        try {
+          const result = await request(prefixRpc + "." + operation, params);
+          pending = false;
+          paintChannel(result);
+        } catch {
+          pending = false;
+          paintChannel(data);
+          if (active()) {
+            note.textContent = "连接未完成，请重试。";
+          }
+        }
+      }
+      function pollChannel() {
+        if (!active() || pending || reading || unsupported) {
+          return;
+        }
+        reading = true;
+        const at = epoch;
+        void request(prefixRpc + ".status", {})
+          .then(
+            (result) => {
+              if (at === epoch && !pending) {
+                paintChannel(result);
+              }
+            },
+            (error: unknown) => {
+              if (!active() || at !== epoch) {
+                return;
+              }
+              const message = error instanceof Error ? error.message : String(error ?? "");
+              if (/unknown method|method (?:not found|not registered)|未知方法/i.test(message)) {
+                // Optional Product plugin absent: do not repeatedly hit the
+                // unsupported endpoint or render a non-actionable error row.
+                unsupported = true;
+                section.hidden = true;
+                return;
+              }
+              note.textContent = "暂时无法读取" + title + "状态。";
+            },
+          )
+          .finally(() => {
+            reading = false;
+          });
+      }
+      pollChannel();
+      return pollChannel;
+    }
+    const pollWechat = mountMessaging("wechat", "微信", "unrestricted");
+    const pollFeishu = mountMessaging("feishu", "飞书", "learning");
     const field = row(project, "QQ 绑定的项目").control;
     const input = make("input", "messaging-input", field);
     input.type = "text";
@@ -504,7 +871,12 @@ export function mountSettingsUserCards(root: HTMLElement, request: SettingsReque
       }
     }
     poll();
-    const timer = win.setInterval(poll, 2500);
+    const timer = win.setInterval(() => {
+      poll();
+      pollWechat();
+      pollFeishu();
+      syncUsage();
+    }, 2500);
     signal.addEventListener("abort", () => win.clearInterval(timer), { once: true });
 
     const metre = card("phone", "Metre", "管理外部引擎与消息渠道。");
@@ -607,6 +979,119 @@ export function mountSettingsUserCards(root: HTMLElement, request: SettingsReque
     });
     // Dedicated existing slot; the general legacy sheet has additional consumers with its own layout.
     win.dispatchEvent(new CustomEvent("pinkie:settings-engines", { detail: { host } }));
+    // Other native and Product feature cards subscribe to the same attached host.
+    win["__pinkieCapabilities"]?.mount?.(root);
+    win.dispatchEvent(new CustomEvent("pinkie:settings-ready", { detail: root }));
+    let proxyMounted = false;
+    function mountProxy() {
+      const api = win.pywebview?.api;
+      if (proxyMounted || !active() || !api?.browser_proxy_get || !api.browser_proxy_set) {
+        return;
+      }
+      proxyMounted = true;
+      const proxy = card("network", "浏览器网络", "碧琪替你打开网页时用的网络。");
+      const controls = row(proxy, "代理方式").control;
+      const proxyField = row(proxy, "代理地址");
+      const proxyInput = make("input", "messaging-input", proxyField.control);
+      proxyInput.setAttribute("aria-label", "代理地址");
+      proxyInput.placeholder = "127.0.0.1:7890";
+      const proxyNote = status(proxy);
+      let proxyBusy = false;
+      let proxyRevision = 0;
+      const choices = new Map<string, HTMLButtonElement>();
+      const show = (value: unknown) => {
+        if (!active()) {
+          return;
+        }
+        const data = record(value);
+        const mode = typeof data.mode === "string" ? data.mode : "system";
+        for (const [key, node] of choices) {
+          pressed(node, key === mode);
+        }
+        proxyField.item.hidden = mode !== "custom";
+        if (typeof data.server === "string" && doc.activeElement !== proxyInput) {
+          proxyInput.value = data.server;
+        }
+      };
+      async function saveProxy(mode: string) {
+        if (proxyBusy || !active() || (mode === "custom" && !proxyInput.value.trim())) {
+          return;
+        }
+        proxyBusy = true;
+        proxyRevision++;
+        try {
+          const result = record(await api?.browser_proxy_set?.({ mode, server: proxyInput.value }));
+          if (!active()) {
+            return;
+          }
+          if (result.ok !== true) {
+            throw new Error("保存未确认");
+          }
+          show(result);
+          proxyNote.textContent = "已保存。";
+        } catch {
+          if (active()) {
+            proxyNote.textContent = "没有保存成功，请再试一次。";
+          }
+        } finally {
+          proxyBusy = false;
+        }
+      }
+      for (const [key, title] of [
+        ["system", "跟随系统"],
+        ["custom", "自定义代理"],
+        ["off", "不用代理"],
+      ]) {
+        choices.set(
+          key,
+          button(
+            controls,
+            title,
+            () => {
+              if (key === "custom") {
+                proxyRevision++;
+                show({ mode: key });
+                proxyInput.focus();
+              } else {
+                void saveProxy(key);
+              }
+            },
+            "choice",
+          ),
+        );
+      }
+      button(proxyField.control, "保存", () => void saveProxy("custom"));
+      proxyInput.addEventListener(
+        "keydown",
+        (event) => {
+          // Some older Windows IMEs do not set isComposing on this event.
+          if (
+            event.key === "Enter" &&
+            !event.isComposing &&
+            Reflect.get(event, "keyCode") !== 229
+          ) {
+            void saveProxy("custom");
+          }
+        },
+        { signal },
+      );
+      proxyInput.addEventListener("input", () => proxyRevision++, { signal });
+      const at = proxyRevision;
+      void api.browser_proxy_get().then(
+        (result) => {
+          if (at === proxyRevision) {
+            show(result);
+          }
+        },
+        () => {
+          if (active()) {
+            proxyNote.textContent = "暂时无法读取代理设置。";
+          }
+        },
+      );
+    }
+    mountProxy();
+    win.addEventListener("pywebviewready", mountProxy, { once: true, signal });
   }
   root.hidden = true;
   // Legacy scripts are deferred; only choose native after they have had a chance to claim.
