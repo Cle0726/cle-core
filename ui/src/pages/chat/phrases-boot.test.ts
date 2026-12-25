@@ -181,6 +181,34 @@ describe("installPhrases", () => {
     expect(existing).toEqual({ marker: "keep-me" });
   });
 
+  it.each([false, null, 0, ""])(
+    "activates when the phrases namespace value is falsy (%s)",
+    (value) => {
+      vi.spyOn(document, "readyState", "get").mockReturnValue("complete");
+      const { createObserver } = installDomWatch();
+      host().Pinkie!["phrases"] = value;
+      const button = el("button", "New session");
+      document.body.append(button);
+      const installed = boot();
+      expect(host().Pinkie?.["phrases"]).toBe(installed.publicApi);
+      expect(button.textContent).toBe("新会话");
+      expect(createObserver).toHaveBeenCalled();
+    },
+  );
+
+  it("ignores a disabled legacy script and localizes immediately", () => {
+    vi.spyOn(document, "readyState", "get").mockReturnValue("complete");
+    const script = document.createElement("script");
+    script.type = "application/x-pinkie-legacy";
+    script.src = "/laolao-phrases.js?v=1";
+    document.head.append(script);
+    const button = el("button", "New session");
+    document.body.append(button);
+    const installed = boot();
+    expect(host().Pinkie?.["phrases"]).toBe(installed.publicApi);
+    expect(button.textContent).toBe("新会话");
+  });
+
   it("returns null immediately when the document is complete and the legacy script is present", () => {
     vi.spyOn(document, "readyState", "get").mockReturnValue("complete");
     appendLegacyScript("/laolao-phrases.js");
@@ -430,6 +458,22 @@ describe("legacy script coexistence after DOMContentLoaded", () => {
     expect(createObserver).toHaveBeenCalledTimes(0);
     expect(modeListenerAdds(winAdd, docAdd)).toBe(0);
     expect(button.textContent).toBe("New session");
+  });
+
+  it("honors a late falsy placeholder and disabled legacy tag at DCL", () => {
+    vi.spyOn(document, "readyState", "get").mockReturnValue("interactive");
+    installDomWatch();
+    const button = el("button", "New session");
+    document.body.append(button);
+    const installed = boot();
+    host().Pinkie!["phrases"] = false;
+    const script = document.createElement("script");
+    script.type = "application/x-pinkie-legacy";
+    script.src = "/laolao-phrases.js";
+    document.head.append(script);
+    document.dispatchEvent(new Event("DOMContentLoaded"));
+    expect(host().Pinkie?.["phrases"]).toBe(installed.publicApi);
+    expect(button.textContent).toBe("新会话");
   });
 
   it("activates once on DCL when no legacy script tag is present, and ignores subsequent load", () => {

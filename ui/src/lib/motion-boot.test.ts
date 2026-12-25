@@ -92,6 +92,24 @@ describe("progress", () => {
     expect(fill.style.transform).toBe("");
   });
 
+  it("keeps FX width ownership visual-only and resumes static at the same percentage", () => {
+    const motion = createPinkieMotion(makeRoot().root as never);
+    const { fill, label, track } = bar();
+    const host = document.createElement("div");
+    host.className = "laolao-splash";
+    fill.className = "laolao-splash__progress-fill";
+    host.append(fill);
+    motion.progress(fill, label, track, 50);
+    host.classList.add("laolao-splash--fx");
+    motion.progress(fill, label, track, 63);
+    expect(label.textContent).toBe("63%");
+    expect(track.getAttribute("aria-valuenow")).toBe("63");
+    expect(fill.style.transform).toBe("scaleX(0.5)");
+    host.classList.remove("laolao-splash--fx");
+    motion.progress(fill, label, track, 63);
+    expect(fill.style.transform).toBe("scaleX(0.63)");
+  });
+
   it("displayedProgress reads scaleX / matrix from computed style or inline style", () => {
     const motion = createPinkieMotion(makeRoot().root as never);
     const { fill } = bar();

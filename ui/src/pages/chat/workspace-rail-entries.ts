@@ -67,8 +67,17 @@ export function workspaceRailAssetPath(
   return base ? `${base}/${asset}` : `/${asset}`;
 }
 
+// An explicit mode event owns rail visibility until the next mode event. A
+// presentation-only repaint by a legacy mode switcher may rewrite the root
+// attribute from the previously selected session without dispatching an event.
+// Keep this state scoped to the document and the active pane bindings.
+const railModeOwners = new WeakMap<Document, { bindings: number; metre: boolean }>();
+
 function isMetreMode(doc: Document): boolean {
-  return doc.documentElement.getAttribute("data-laolao-mode") === "metre";
+  return (
+    railModeOwners.get(doc)?.metre === true ||
+    doc.documentElement.getAttribute("data-laolao-mode") === "metre"
+  );
 }
 
 function ensureEntryStyle(doc: Document, entry: WorkspaceRailEntry): void {
@@ -133,11 +142,38 @@ export const WORKSPACE_RAIL_MODE_EVENT = "laolao:modechange";
  * The pane calls this from its own lifecycle and unbind on cleanup.
  */
 export function bindWorkspaceRailEntriesModeSync(win: Window = window): () => void {
-  const onModeChange = () => {
+  const doc = win.document;
+  const owner = railModeOwners.get(doc) ?? { bindings: 0, metre: false };
+  owner.bindings += 1;
+  railModeOwners.set(doc, owner);
+  const onModeChange = (event: Event) => {
+    // The original bridge may dispatch a plain Event after stamping the root.
+    // Capture that mode now, not when a later Lit ref runs. Modern owners also
+    // supply the destination in event.detail, so a stale root cannot undo it.
+    const mode = (event as CustomEvent<{ mode?: unknown }>).detail?.mode;
+    owner.metre =
+      (typeof mode === "string" ? mode : doc.documentElement.getAttribute("data-laolao-mode")) ===
+      "metre";
+    // Entering Metre owns the rail immediately. A second mode presentation in
+    // the same turn must not coalesce away the detach of the previous nodes.
+    // Mounts still wait for the rail ref's microtask on the way back.
+    if (isMetreMode(doc)) {
+      syncWorkspaceRailEntries(doc);
+      return;
+    }
     scheduleWorkspaceRailEntriesSync();
   };
   win.addEventListener(WORKSPACE_RAIL_MODE_EVENT, onModeChange);
+  let bound = true;
   return () => {
+    if (!bound) {
+      return;
+    }
+    bound = false;
     win.removeEventListener(WORKSPACE_RAIL_MODE_EVENT, onModeChange);
+    owner.bindings -= 1;
+    if (owner.bindings === 0) {
+      railModeOwners.delete(doc);
+    }
   };
 }

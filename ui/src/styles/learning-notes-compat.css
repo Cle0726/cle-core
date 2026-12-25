@@ -1,0 +1,28 @@
+/* Legacy notes search: match the paper and field colors used by the retained
+   drawer, including the day placeholder contrast gate. The existing skin-night
+   sheet owns night colors; this does not alter the native handwritten notes UI. */
+.laolao-learning-notes {
+  --notes-paper: #fbfaf7;
+  --notes-card: #fffefa;
+  --notes-ink: #353b37;
+  --notes-muted: #777c74;
+  --notes-line: #dedfd7;
+  --notes-accent: #52634f;
+  --notes-tint: #eef1e8;
+  color: var(--notes-ink);
+  background: var(--notes-paper);
+}
+.laolao-learning-notes__search {
+  height: 38px;
+  border: 1px solid var(--notes-line);
+  border-radius: 8px;
+  color: var(--notes-ink);
+  background: #fffefa;
+}
+.laolao-learning-notes__search::placeholder {
+  color: #6b7068;
+}
+.laolao-learning-notes__search:focus {
+  border-color: #9aaa8d;
+  box-shadow: none;
+}

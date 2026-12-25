@@ -149,7 +149,63 @@ describe("installWhiteboard", () => {
       expect(typeof board[name]).toBe("function");
     }
     expect(dunderGlobals()).toEqual(before);
-    expect(poll).toHaveBeenCalled();
+    expect(poll).toHaveBeenCalledWith(expect.any(Function), 50, { pauseWhenHidden: true });
+  });
+
+  it("releases named quiet timers and never polls while hidden or disposed", async () => {
+    history.replaceState(null, "", `?session=${THINKING_KEY}`);
+    w.Pinkie = {};
+    const active = new Map<string, () => void>();
+    const interval = vi.fn((name: string, fn: () => void) => {
+      active.set(name, fn);
+      return true;
+    });
+    const unregister = vi.fn((name: string) => active.delete(name));
+    w["__pinkieQuiet"] = { interval, unregister };
+    const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(false);
+    const raw = vi.spyOn(window, "setInterval");
+    const request = vi.fn(async () => ({ ok: true, rev: 0, items: [] }));
+    const handle = install({ request })!;
+    expect([...active.keys()]).toEqual(["whiteboard-entry"]);
+    await expect(api().open()).resolves.toBe(true);
+    expect([...active.keys()]).toEqual(["whiteboard-entry", "whiteboard-content"]);
+    expect(request).toHaveBeenCalledTimes(1);
+    const entryTick = active.get("whiteboard-entry")!;
+    const contentTick = active.get("whiteboard-content")!;
+    hidden.mockReturnValue(true);
+    entryTick();
+    contentTick();
+    expect(request).toHaveBeenCalledTimes(1);
+    hidden.mockReturnValue(false);
+    contentTick();
+    expect(request).toHaveBeenCalledTimes(2);
+    await Promise.resolve();
+    api().close();
+    expect([...active.keys()]).toEqual(["whiteboard-entry"]);
+    contentTick();
+    expect(request).toHaveBeenCalledTimes(2);
+    handle.dispose();
+    expect(active.size).toBe(0);
+    expect(unregister.mock.calls).toEqual([["whiteboard-content"], ["whiteboard-entry"]]);
+    entryTick();
+    contentTick();
+    expect(document.querySelector(".pk-whiteboard-entry")).toBeNull();
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(raw).not.toHaveBeenCalled();
+  });
+
+  it("renders and loads once without any shared scheduler instead of creating a raw interval", async () => {
+    w.Pinkie = {};
+    history.replaceState(null, "", `?session=${THINKING_KEY}`);
+    mountPane(THINKING_KEY);
+    const raw = vi.spyOn(window, "setInterval");
+    const request = vi.fn(async () => ({ ok: true, rev: 0, items: [] }));
+    const handle = install({ request })!;
+    expect(isShown(document.querySelector<HTMLElement>(".pk-whiteboard-entry"))).toBe(true);
+    await expect(api().open()).resolves.toBe(true);
+    expect(request).toHaveBeenCalledTimes(1);
+    handle.dispose();
+    expect(raw).not.toHaveBeenCalled();
   });
 
   it("stays inert when a legacy window.Pinkie.whiteboard already exists", () => {

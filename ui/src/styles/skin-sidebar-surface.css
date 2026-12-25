@@ -499,11 +499,19 @@ html:not([data-laolao-plain-composer]):not([data-r2-off])
       transform 0.2s ease-out,
       visibility 0.2s;
   }
-  html[data-pinkie-sidebar-auto="1"][data-pinkie-sidebar-card="1"]
+  /* The temporary peek card keeps its own radius even under the later
+     glass skin's high-specificity pinned-sidebar rule. Keep the other
+     surface declarations at their existing precedence. */
+  html[data-pinkie-sidebar-auto="1"][data-pinkie-sidebar-card="1"]:not(#_g1):not(#_g2)
     .shell--chat
     > .shell-nav
     .sidebar {
     border-radius: 18px !important;
+  }
+  html[data-pinkie-sidebar-auto="1"][data-pinkie-sidebar-card="1"]
+    .shell--chat
+    > .shell-nav
+    .sidebar {
     overflow: hidden;
     background: linear-gradient(
       180deg,

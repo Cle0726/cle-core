@@ -1,3 +1,4 @@
+import type { ApplicationContext } from "../../app/context.ts";
 import type { MetreLockBridge } from "../../lib/metre-lock/metre-lock.ts";
 import type { NativeRpcController, NativeRpcPrefs } from "../../lib/native-rpc/index.ts";
 import {
@@ -5,13 +6,14 @@ import {
   pickSettingsProjectFolder,
   type FolderWindow,
 } from "./project-folder-picker.ts";
-import { guardPresentation } from "./user-settings-rules.ts";
+import { guardPresentation, kernelCredit } from "./user-settings-rules.ts";
 
 export type SettingsRequest = (method: string, params: Record<string, unknown>) => Promise<unknown>;
 type SettingsWindow = FolderWindow & {
   __laolaoUserSettingsPageLoaded?: boolean;
   __pinkieNativeBridge?: Pick<NativeRpcController, "loadPrefs" | "savePrefs" | "pinkieNative">;
   __pinkieMetreLock?: MetreLockBridge;
+  __pinkieUpdateDialog?: { open: () => boolean };
   PinkieArtifacts?: { openShortcuts?: () => unknown };
   __pinkieRunNotify?: {
     prefs: { list?: boolean; title?: boolean };
@@ -358,10 +360,17 @@ export function mountSettingsUserCards(root: HTMLElement, request: SettingsReque
       },
     );
 
-    const backup = card("about", "设定备份", "查看设定防护状态和最近一次恢复记录。");
+    const backup = card("about", "关于与更新", "查看版本和本机累计用量。");
+    const version = make("span", "value", row(backup, "版本").control, "读取中…");
+    type ShellContext = Partial<Pick<ApplicationContext, "config" | "gateway" | "overlays">>;
+    const shellContext = () =>
+      (doc.querySelector("openclaw-app-shell") as (HTMLElement & { context?: ShellContext }) | null)
+        ?.context;
     const guard = make("span", "value", row(backup, "产品设定").control, "读取中…");
     const detail = make("p", "soft-note", backup);
     detail.hidden = true;
+    guard.classList.add(prefix + "guard");
+    detail.classList.add(prefix + "guard-detail");
     const displayGuard = (data: unknown) => {
       if (!active()) {
         return;
@@ -372,7 +381,180 @@ export function mountSettingsUserCards(root: HTMLElement, request: SettingsReque
       detail.textContent = view.detail;
       detail.hidden = !view.detail;
     };
-    void request("pinkie.guard.status", {}).then(displayGuard, () => displayGuard(null));
+    let guardEpoch = 0;
+    function loadGuard() {
+      const ticket = ++guardEpoch;
+      void request("pinkie.guard.status", {}).then(
+        (value) => {
+          if (ticket === guardEpoch) {
+            displayGuard(value);
+          }
+        },
+        () => {
+          if (ticket === guardEpoch) {
+            displayGuard(null);
+          }
+        },
+      );
+    }
+    loadGuard();
+
+    const lockRow = row(backup, "开发者模式");
+    lockRow.item.hidden = true;
+    const lockControls = make("div", "segments", lockRow.control);
+    lockControls.classList.add(prefix + "segments--wrap");
+    const lockStatus = make("span", "value", lockControls, "已上锁");
+    lockStatus.classList.add(prefix + "guard");
+    let lockData: Record<string, unknown> = {};
+    let lockBusy = false,
+      lockEpoch = 0;
+    function showLock(value: unknown) {
+      if (!active()) {
+        return;
+      }
+      lockData = record(value);
+      lockRow.item.hidden = !lockData.required;
+      const cooling = Number(lockData.retryAfterMs || 0) > 0;
+      lockStatus.textContent = lockData.unlocked
+        ? "已解锁"
+        : lockData.configured === false
+          ? "未配置"
+          : cooling
+            ? "冷却中"
+            : "已上锁";
+      lockStatus.dataset.tone = lockData.unlocked
+        ? "ok"
+        : lockData.configured === false || cooling
+          ? "warn"
+          : "";
+      lockAction.textContent = lockData.unlocked ? "重新上锁" : "解锁";
+      lockAction.disabled = lockBusy || lockData.configured === false;
+    }
+    const lockAction = button(lockControls, "重新上锁", () => void changeLock());
+    lockAction.classList.add(prefix + "button--small");
+    const lockNote = status(backup);
+    async function changeLock() {
+      if (!active() || lockBusy || !lockData.required || lockData.configured === false) {
+        return;
+      }
+      const lock = win["__pinkieMetreLock"];
+      if (!lock && !lockData.unlocked) {
+        return;
+      }
+      lockBusy = true;
+      lockAction.disabled = true;
+      const ticket = ++lockEpoch;
+      try {
+        let value: unknown;
+        if (lock) {
+          if (lockData.unlocked) {
+            await lock.lock();
+          } else {
+            await lock.ensureUnlocked();
+          }
+          value = await lock.status(true);
+        } else {
+          value = await request("pinkie.guard.metreLock", {});
+        }
+        if (ticket === lockEpoch) {
+          showLock(value);
+        }
+      } catch {
+        if (active()) {
+          lockNote.textContent = "操作未完成，请重试。";
+        }
+      } finally {
+        lockBusy = false;
+        if (active()) {
+          lockAction.disabled = lockData.configured === false;
+        }
+      }
+    }
+    function loadLock() {
+      const lock = win["__pinkieMetreLock"];
+      const cached = lock?.cachedStatus?.();
+      if (cached) {
+        showLock(cached);
+      }
+      const ticket = ++lockEpoch;
+      void (lock ? lock.status(true) : request("pinkie.guard.metreStatus", {})).then(
+        (value) => {
+          if (ticket === lockEpoch) {
+            showLock(value);
+          }
+        },
+        () => {
+          if (ticket === lockEpoch) {
+            showLock(null);
+          }
+        },
+      );
+    }
+    win.addEventListener(
+      "pinkie:metre-lock-change",
+      (event) => {
+        lockEpoch++;
+        showLock((event as CustomEvent).detail);
+      },
+      { signal },
+    );
+    loadLock();
+
+    const updateRow = row(backup, "检查更新");
+    const updateButton = button(updateRow.control, "检查更新", () => void checkUpdates());
+    const updateStatus = status(backup);
+    let updating = false;
+    function showUpdate(text: string, state: string) {
+      if (active()) {
+        updateStatus.textContent = text;
+        updateStatus.dataset.state = state;
+      }
+    }
+    async function checkUpdates() {
+      if (updating || !active()) {
+        return;
+      }
+      updating = true;
+      updateButton.disabled = true;
+      showUpdate("正在打开更新检查…", "busy");
+      try {
+        if (win["__pinkieUpdateDialog"]?.open()) {
+          showUpdate("更新窗口已打开。", "success");
+          return;
+        }
+        const overlays =
+          shellContext()?.overlays ??
+          Array.from(doc.querySelectorAll("*"))
+            .map((node) => (node as Element & { context?: ShellContext }).context?.overlays)
+            .find((owner) => typeof owner?.runUpdate === "function");
+        if (typeof overlays?.runUpdate !== "function") {
+          showUpdate("暂时无法打开更新入口，请到高级设置的更新页查看。", "error");
+          return;
+        }
+        await overlays.runUpdate();
+        showUpdate("更新检查已启动；如应用正在更新，等它重新连接即可。", "success");
+      } catch (error) {
+        const message = String(record(error).message || error || "");
+        const visible = /(?:hash|version|conflict)/i.test(message)
+          ? "设置刚刚有变化，请重新打开后再试。"
+          : /(?:schema|invalid|required|validation|parse)/i.test(message)
+            ? "这项设置不符合当前要求，请检查高级设置。"
+            : /(?:unauthori[sz]ed|forbidden|permission|authentication|token)/i.test(message)
+              ? "当前连接没有修改权限。"
+              : /(?:timeout|timed out|disconnect|connection|network|closed)/i.test(message)
+                ? "连接暂时中断，请恢复连接后重试。"
+                : "操作没有完成，请到高级设置查看原因。";
+        showUpdate("检查失败：" + visible, "error");
+      } finally {
+        updating = false;
+        if (active()) {
+          updateButton.disabled = false;
+        }
+      }
+    }
+
+    const usageLabel = make("div", "usage-label", backup, "用量统计");
+    usageLabel.setAttribute("aria-hidden", "true");
 
     const usageGrid = make("div", "usage-grid", backup);
     const usageValues = new Map<string, HTMLElement>();
@@ -401,6 +583,52 @@ export function mountSettingsUserCards(root: HTMLElement, request: SettingsReque
       }
       return String(Math.round(value));
     };
+    const usageStatus = status(backup);
+    const kernelNote = make("p", "soft-note", backup, kernelCredit("读取中…"));
+    let boundContext: ShellContext | undefined;
+    let stopConfig: (() => void) | undefined;
+    let stopGateway: (() => void) | undefined;
+    function syncVersion() {
+      if (!active()) {
+        return;
+      }
+      const ctx = shellContext();
+      const value =
+        ctx?.config?.current?.serverVersion ||
+        ctx?.gateway?.snapshot?.hello?.server?.version ||
+        "暂不可用";
+      version.textContent = String(value);
+      kernelNote.textContent = kernelCredit(value);
+    }
+    function bindVersion() {
+      const ctx = shellContext();
+      if (ctx !== boundContext) {
+        stopConfig?.();
+        stopGateway?.();
+        boundContext = ctx;
+        stopConfig = ctx?.config?.subscribe?.(syncVersion);
+        stopGateway = ctx?.gateway?.subscribe?.(syncVersion);
+      }
+      syncVersion();
+    }
+    bindVersion();
+    signal.addEventListener(
+      "abort",
+      () => {
+        stopConfig?.();
+        stopGateway?.();
+      },
+      { once: true },
+    );
+    win.addEventListener(
+      "pinkie:sidebar-gateway-ready",
+      () => {
+        bindVersion();
+        loadLock();
+        loadGuard();
+      },
+      { signal },
+    );
     let refreshedUsage: SettingsWindow["__laolaoUsage"];
     function syncUsage() {
       if (!active()) {
@@ -422,6 +650,10 @@ export function mountSettingsUserCards(root: HTMLElement, request: SettingsReque
             : key === "cost"
               ? "$" + value.toFixed(2)
               : tokenCount(value);
+      }
+      if (usage.view) {
+        usageStatus.textContent = "用量数据已更新。";
+        usageStatus.dataset.state = "success";
       }
     }
     syncUsage();
@@ -1143,6 +1375,7 @@ export function mountSettingsUserCards(root: HTMLElement, request: SettingsReque
       pollWechat();
       pollFeishu();
       syncUsage();
+      bindVersion();
     }, 2500);
     signal.addEventListener("abort", () => win.clearInterval(timer), { once: true });
 
@@ -1196,51 +1429,6 @@ export function mountSettingsUserCards(root: HTMLElement, request: SettingsReque
         note.textContent = "暂时无法读取渠道设置。";
       }
     });
-    const lockRow = row(metre, "开发者模式");
-    lockRow.item.hidden = true;
-    const lockStatus = make("span", "value", lockRow.control, "");
-    let lockData: Record<string, unknown> | undefined;
-    function showLock(value: unknown) {
-      if (!active()) {
-        return;
-      }
-      lockData = record(value);
-      lockRow.item.hidden = !lockData.required;
-      lockStatus.textContent = lockData.unlocked
-        ? "已解锁"
-        : lockData.configured === false
-          ? "未配置"
-          : Number(lockData.retryAfterMs) > 0
-            ? "冷却中"
-            : "已上锁";
-      lockAction.textContent = lockData.unlocked ? "重新上锁" : "解锁";
-      lockAction.disabled = lockData.configured === false;
-    }
-    const lockAction = button(lockRow.control, "重新上锁", () => {
-      const lock = win["__pinkieMetreLock"];
-      if (!lock) {
-        return;
-      }
-      lockAction.disabled = true;
-      void (lockData?.unlocked ? lock.lock() : lock.ensureUnlocked())
-        .then(() => lock.status(true))
-        .then(showLock, () => {
-          if (active()) {
-            lockAction.disabled = false;
-            note.textContent = "操作未完成，请重试。";
-          }
-        });
-    });
-    win.addEventListener(
-      "pinkie:metre-lock-change",
-      (event) => showLock((event as CustomEvent).detail),
-      { signal },
-    );
-    const lock = win["__pinkieMetreLock"];
-    void (lock ? lock.status(true) : request("pinkie.guard.metreStatus", {})).then(
-      showLock,
-      () => {},
-    );
     const host = Object.assign(make("div", "engines", metre), {
       pinkieKit: { row, setPressed: pressed },
     });

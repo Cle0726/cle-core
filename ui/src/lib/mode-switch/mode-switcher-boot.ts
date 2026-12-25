@@ -15,7 +15,7 @@ import {
   type ModeEntry,
 } from "./mode-switcher-catalog.ts";
 import { createModeSwitcherDock, hasWorkspaceDock } from "./mode-switcher-dock.ts";
-import { createModeSwitcherMenu } from "./mode-switcher-menu.ts";
+import { createModeSwitcherMenu, shouldIgnoreModeMenuKey } from "./mode-switcher-menu.ts";
 import { createModeSwitcherTransition } from "./mode-switcher-transition.ts";
 
 export interface InstallModeSwitcherOptions {
@@ -385,6 +385,7 @@ export function installModeSwitcher(
       (selected: ModeEntry, option?: HTMLElement | null) => {
         void switchMode(selected, option ?? null);
       },
+      event instanceof MouseEvent && event.detail === 0,
     );
   };
 
@@ -572,10 +573,8 @@ export function installModeSwitcher(
   );
   listen(doc, "keydown", (event) => {
     const key = event as KeyboardEvent;
-    if (key.key === "Escape") {
-      menu.closeMenu({
-        restoreFocus: !key.isComposing && !key.defaultPrevented && key.target === doc.activeElement,
-      });
+    if (key.key === "Escape" && !shouldIgnoreModeMenuKey(key)) {
+      menu.closeMenu({ restoreFocus: key.target === doc.activeElement });
     }
   });
 

@@ -95,6 +95,120 @@ describe("native quick settings cards", () => {
     expect(openShortcuts).toHaveBeenCalledTimes(1);
   });
 
+  it("restores the About version, kernel credit, and explicit update entry", async () => {
+    const root = createRoot();
+    const request = vi.fn(async () => ({}));
+    const stopConfig = vi.fn(),
+      stopGateway = vi.fn();
+    let refreshConfig: () => void = () => {};
+    let refreshGateway: () => void = () => {};
+    const config = {
+      current: { serverVersion: "2027.1.5" as string | null },
+      subscribe: (fn: () => void) => {
+        refreshConfig = fn;
+        return stopConfig;
+      },
+    };
+    const gateway = {
+      snapshot: { hello: { server: { version: "2027.1.4" } } },
+      subscribe: (fn: () => void) => {
+        refreshGateway = fn;
+        return stopGateway;
+      },
+    };
+    const runUpdate = vi.fn(async () => {});
+    const shell = Object.assign(document.createElement("openclaw-app-shell"), {
+      context: { config, gateway, overlays: { runUpdate } },
+    });
+    document.body.append(shell);
+    const open = vi.fn(() => true);
+    vi.stubGlobal("__pinkieUpdateDialog", { open });
+    dispose = mountSettingsUserCards(root, request);
+    window.dispatchEvent(new Event("load"));
+    await vi.waitFor(() => expect(root.textContent).toContain("关于与更新"));
+    const about = Array.from(root.querySelectorAll("section")).find(
+      (section) => section.querySelector("h3")?.textContent === "关于与更新",
+    )!;
+    expect(about).toBeDefined();
+    expect(about.textContent).toContain("C.le. 内核 2027.1.5");
+    expect(about.textContent).toContain("版本");
+    expect(open).not.toHaveBeenCalled();
+    expect(runUpdate).not.toHaveBeenCalled();
+    config.current.serverVersion = null;
+    refreshConfig();
+    expect(about.textContent).toContain("C.le. 内核 2027.1.4");
+    gateway.snapshot.hello.server.version = "2027.1.6";
+    refreshGateway();
+    expect(about.textContent).toContain("C.le. 内核 2027.1.6");
+    label(about, "检查更新").click();
+    await vi.waitFor(() => expect(about.textContent).toContain("更新窗口已打开。"));
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(runUpdate).not.toHaveBeenCalled();
+    open.mockReturnValue(false);
+    label(about, "检查更新").click();
+    await vi.waitFor(() => expect(about.textContent).toContain("更新检查已启动"));
+    expect(runUpdate).toHaveBeenCalledTimes(1);
+    runUpdate.mockRejectedValueOnce(new Error("network disconnected"));
+    label(about, "检查更新").click();
+    await vi.waitFor(() => expect(about.textContent).toContain("连接暂时中断，请恢复连接后重试。"));
+    expect(label(about, "检查更新").disabled).toBe(false);
+    dispose?.();
+    expect(stopConfig).toHaveBeenCalledTimes(1);
+    expect(stopGateway).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the single developer lock row in About and delegates only explicit actions", async () => {
+    const root = createRoot();
+    let state = { required: true, configured: true, unlocked: true };
+    const lock = vi.fn(async () => {
+      state = { ...state, unlocked: false };
+    });
+    const ensureUnlocked = vi.fn(async () => {
+      state = { ...state, unlocked: true };
+      return true;
+    });
+    const getStatus = vi.fn(async () => state);
+    vi.stubGlobal("__pinkieMetreLock", {
+      cachedStatus: () => state,
+      status: getStatus,
+      lock,
+      ensureUnlocked,
+    });
+    const request = vi.fn(async () => ({}));
+    dispose = mountSettingsUserCards(root, request);
+    window.dispatchEvent(new Event("load"));
+    await vi.waitFor(() => expect(root.textContent).toContain("关于与更新"));
+    const about = Array.from(root.querySelectorAll("section")).find(
+      (section) => section.querySelector("h3")?.textContent === "关于与更新",
+    )!;
+    expect(about).toBeDefined();
+    const titles = Array.from(root.querySelectorAll(".pinkie-user-settings__row-title")).filter(
+      (n) => n.textContent === "开发者模式",
+    );
+    expect(titles).toHaveLength(1);
+    expect(about.contains(titles[0]!)).toBe(true);
+    await vi.waitFor(() => expect(about.textContent).toContain("已解锁"));
+    expect(lock).not.toHaveBeenCalled();
+    expect(ensureUnlocked).not.toHaveBeenCalled();
+    label(about, "重新上锁").click();
+    await vi.waitFor(() => expect(about.textContent).toContain("已上锁"));
+    expect(lock).toHaveBeenCalledTimes(1);
+    label(about, "解锁").click();
+    await vi.waitFor(() => expect(about.textContent).toContain("已解锁"));
+    expect(ensureUnlocked).toHaveBeenCalledTimes(1);
+    window.dispatchEvent(
+      new CustomEvent("pinkie:metre-lock-change", { detail: { required: false } }),
+    );
+    expect(titles[0]?.closest<HTMLElement>(".pinkie-user-settings__row")?.hidden).toBe(true);
+    window.dispatchEvent(
+      new CustomEvent("pinkie:metre-lock-change", {
+        detail: { required: true, configured: false, unlocked: false },
+      }),
+    );
+    expect(label(about, "解锁").disabled).toBe(true);
+    expect(about.textContent).toContain("未配置");
+  });
+
   it("does not overwrite a typed directory with a later picker reply and uses the chosen project for explicit QQ connect", async () => {
     const post = vi.fn();
     vi.stubGlobal("webkit", { messageHandlers: { laolaoProjectFolder: { postMessage: post } } });

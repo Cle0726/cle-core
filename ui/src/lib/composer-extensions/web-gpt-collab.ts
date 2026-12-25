@@ -528,6 +528,26 @@ export const loadActivityPage = async (
     if (!isCurrent()) {
       return null;
     }
+    // Older hosts can return an empty acknowledgement for an unconfigured,
+    // disabled collaboration session. Never accept unscoped activity entries
+    // or an explicit foreign session, even when collaboration is disabled.
+    if (
+      !isCollabEnabled(env) &&
+      result &&
+      typeof result === "object" &&
+      (Object.keys(result).length === 0 ||
+        (Object.keys(result).length === 1 && "ok" in result && result.ok === true))
+    ) {
+      activity.page = 0;
+      activity.data = {
+        page: 0,
+        pageSize: ACTIVITY_PAGE_SIZE,
+        entries: [],
+        total: 0,
+        latestStage: "",
+      };
+      return activity.data;
+    }
     if (result?.sessionKey !== sessionKey || !Array.isArray(result.events)) {
       activity.data = null;
       activity.error = "协作记录暂时不可用";
@@ -625,12 +645,13 @@ export const syncWebGptToggleButton = (
 
 /** Elements composing the activity panel, returned so the controller can wire data without re-querying the DOM. */
 export interface WebGptPanelElements {
-  root: HTMLDivElement;
+  root: HTMLElement;
   closeButton: HTMLButtonElement;
   statusEl: HTMLElement;
   enableToggle: HTMLButtonElement;
   connectionBody: HTMLElement;
-  list: HTMLDivElement;
+  list: HTMLElement;
+  pager: HTMLElement;
   pagerPrev: HTMLButtonElement;
   pagerNext: HTMLButtonElement;
   pagerLabel: HTMLElement;
@@ -638,17 +659,18 @@ export interface WebGptPanelElements {
 
 /** Creates the panel DOM tree. Caller appends `root` to the document and wires listeners (close, toggle, pager, connection actions) and calls `renderActivityPage` / `renderConnectionSection` to populate it. */
 export const createWebGptPanel = (env: CollabEnv): WebGptPanelElements => {
-  const root = env.dom.createElement("div");
+  const root = env.dom.createElement("aside");
   root.className = "laolao-web-gpt-panel";
+  root.setAttribute("aria-label", "网页 GPT 协作记录");
   root.hidden = true;
 
-  const head = env.dom.createElement("div");
+  const head = env.dom.createElement("header");
   head.className = "laolao-web-gpt-panel__head";
 
   const title = env.dom.createElement("div");
   title.className = "laolao-web-gpt-panel__title";
   const titleStrong = env.dom.createElement("strong");
-  titleStrong.textContent = "网页 GPT 协作";
+  titleStrong.textContent = "网页 GPT";
   const statusEl = env.dom.createElement("span");
   statusEl.className = "laolao-web-gpt-panel__status";
   title.append(titleStrong, statusEl);
@@ -658,7 +680,7 @@ export const createWebGptPanel = (env: CollabEnv): WebGptPanelElements => {
   const enableToggle = env.dom.createElement("button");
   enableToggle.type = "button";
   enableToggle.className = "laolao-web-gpt-panel__toggle";
-  enableToggle.setAttribute("aria-label", "开启或关闭这个会话的网页 GPT 协作");
+  enableToggle.setAttribute("aria-label", "本会话网页协作");
   enableToggle.setAttribute("role", "switch");
   enableToggle.setAttribute("aria-checked", "false");
   const toggleKnob = env.dom.createElement("i");
@@ -666,7 +688,7 @@ export const createWebGptPanel = (env: CollabEnv): WebGptPanelElements => {
   const closeButton = env.dom.createElement("button");
   closeButton.type = "button";
   closeButton.className = "laolao-web-gpt-panel__close";
-  closeButton.setAttribute("aria-label", "关闭面板");
+  closeButton.setAttribute("aria-label", "关闭协作记录");
   closeButton.textContent = "×";
   headActions.append(enableToggle, closeButton);
   head.append(title, headActions);
@@ -675,7 +697,7 @@ export const createWebGptPanel = (env: CollabEnv): WebGptPanelElements => {
   connection.className = "laolao-web-gpt-connection";
   const connectionSummary = env.dom.createElement("summary");
   const connectionSummarySpan = env.dom.createElement("span");
-  connectionSummarySpan.textContent = "连接与配对";
+  connectionSummarySpan.textContent = "连接与账号";
   const connectionState = env.dom.createElement("em");
   connectionState.className = "laolao-web-gpt-connection__state";
   connectionState.textContent = "尚未检查";
@@ -734,7 +756,7 @@ export const createWebGptPanel = (env: CollabEnv): WebGptPanelElements => {
   const list = env.dom.createElement("div");
   list.className = "laolao-web-gpt-panel__list";
 
-  const pager = env.dom.createElement("div");
+  const pager = env.dom.createElement("nav");
   pager.className = "laolao-web-gpt-panel__pager";
   const pagerPrev = env.dom.createElement("button");
   pagerPrev.type = "button";
@@ -747,7 +769,7 @@ export const createWebGptPanel = (env: CollabEnv): WebGptPanelElements => {
   pagerNext.dataset.page = "newer";
   pager.append(pagerPrev, pagerLabel, pagerNext);
 
-  root.append(head, connection, list, pager);
+  root.append(head, connection, list);
 
   return {
     root,
@@ -756,6 +778,7 @@ export const createWebGptPanel = (env: CollabEnv): WebGptPanelElements => {
     enableToggle,
     connectionBody,
     list,
+    pager,
     pagerPrev,
     pagerNext,
     pagerLabel,
@@ -837,13 +860,14 @@ export const renderActivityPage = (
     const strong = env.dom.createElement("strong");
     strong.textContent = activity.error ? "活动记录加载失败" : "还没有协作记录";
     const span = env.dom.createElement("span");
-    span.textContent = activity.error || "开启网页 GPT 协作后，这里会显示发送、接收与失败的记录。";
+    span.textContent = activity.error || "发送后会在这里显示结果。";
     empty.append(strong, span);
     elements.list.append(empty);
   } else {
     for (const entry of entries) {
       elements.list.append(renderActivityEntry(env, entry));
     }
+    elements.list.append(elements.pager);
   }
   const page = data?.page ?? 0;
   const pageSize = data?.pageSize ?? ACTIVITY_PAGE_SIZE;
@@ -927,17 +951,22 @@ export const createWebGptCollab = (deps: WebGptCollabDeps): WebGptCollabControll
   const renderConnectionStatus = (): void => {
     const connection = state.connection;
     const busy = state.connectionBusy;
-    panel.statusEl.textContent = busy
-      ? "连接中…"
-      : connection?.error
-        ? connection.error
-        : connection?.pairing?.pairingCode
-          ? "等待配对"
-          : connection?.started
-            ? "已连接"
-            : "未连接";
+    const active = isCollabEnabled(env);
+    const stage = currentStage();
+    const stageStatus = (
+      {
+        queued: ["等待发送", "waiting"],
+        sent: ["已发送，等待回复", "sending"],
+        received: ["已收到回复", "received"],
+        failed: ["发送失败", "failed"],
+        note: ["协作进行中", "note"],
+        "": ["尚未向网页 GPT 发送", "idle"],
+      } as const
+    )[stage];
+    panel.statusEl.textContent = !active ? "已关闭" : activity.error || stageStatus[0];
+    panel.statusEl.dataset.tone = !active ? "off" : activity.error ? "failed" : stageStatus[1];
     const workspace = resolveSelectedWorkspace(env).trim();
-    const stateEl = panel.root.querySelector(".laolao-web-gpt-connection__state");
+    const stateEl = panel.root.querySelector<HTMLElement>(".laolao-web-gpt-connection__state");
     if (stateEl) {
       stateEl.textContent = busy
         ? "正在检查…"
@@ -946,6 +975,11 @@ export const createWebGptCollab = (deps: WebGptCollabDeps): WebGptCollabControll
           : connection?.projectRequired
             ? "未绑定项目 · 仅网页对话"
             : "聊天模式可只读发送项目文本";
+      stateEl.dataset.tone = connection?.error
+        ? "failed"
+        : connection?.projectRequired
+          ? "waiting"
+          : "received";
     }
     const field = (name: string, value: string): void => {
       const node = panel.root.querySelector(`[data-field="${name}"]`);
@@ -986,13 +1020,6 @@ export const createWebGptCollab = (deps: WebGptCollabDeps): WebGptCollabControll
       error.hidden = !connection?.error;
       error.textContent = connection?.error || "";
     }
-    panel.statusEl.dataset.tone = busy
-      ? "waiting"
-      : connection?.error
-        ? "failed"
-        : connection?.started
-          ? "received"
-          : "";
   };
 
   const refreshActivity = async (page = 0): Promise<void> => {
@@ -1000,6 +1027,7 @@ export const createWebGptCollab = (deps: WebGptCollabDeps): WebGptCollabControll
     await loadActivityPage(activity, env, page);
     renderActivityPage(env, panel, activity);
     syncButton();
+    renderConnectionStatus();
   };
 
   const sync = (): void => {

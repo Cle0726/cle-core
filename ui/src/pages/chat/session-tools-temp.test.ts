@@ -138,6 +138,106 @@ describe("H1 temp sessions", () => {
     expect(window.history.pushState).toBe(pushState);
   });
 
+  it("does not start a leftover RPC after pagehide, and resumes on a cached pageshow", async () => {
+    vi.useFakeTimers();
+    try {
+      const temp = createTempSessions(createSessionToolsKit(host), () => {});
+      dispose = temp.bind();
+      const hide = new Event("pagehide");
+      Object.defineProperty(hide, "persisted", { value: true });
+      window.dispatchEvent(hide);
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(gwRequest).not.toHaveBeenCalled();
+      const show = new Event("pageshow");
+      Object.defineProperty(show, "persisted", { value: true });
+      window.dispatchEvent(show);
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(gwRequest).toHaveBeenCalledTimes(1);
+      expect(gwRequest).toHaveBeenCalledWith("pinkie.session.temp.list", {}, 20_000);
+    } finally {
+      dispose?.();
+      dispose = null;
+      vi.useRealTimers();
+    }
+  });
+
+  it("defers the housekeeping read while hidden and runs it on return", async () => {
+    vi.useFakeTimers();
+    const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(false);
+    try {
+      const temp = createTempSessions(createSessionToolsKit(host), () => {});
+      dispose = temp.bind();
+      hidden.mockReturnValue(true);
+      document.dispatchEvent(new Event("visibilitychange"));
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(gwRequest).not.toHaveBeenCalled();
+      hidden.mockReturnValue(false);
+      document.dispatchEvent(new Event("visibilitychange"));
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(gwRequest).toHaveBeenCalledTimes(1);
+      expect(gwRequest).toHaveBeenCalledWith("pinkie.session.temp.list", {}, 20_000);
+    } finally {
+      dispose?.();
+      dispose = null;
+      hidden.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it("still tracks an ordinary session change while the document is hidden", async () => {
+    vi.useFakeTimers();
+    const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(false);
+    try {
+      goTo(TEMP);
+      const temp = createTempSessions(createSessionToolsKit(host), () => {});
+      dispose = temp.bind();
+      hidden.mockReturnValue(true);
+      document.dispatchEvent(new Event("visibilitychange"));
+      goTo("agent:main:main");
+      await vi.advanceTimersByTimeAsync(0);
+      expect(gwRequest).toHaveBeenCalledWith("pinkie.session.temp.leave", { key: TEMP }, 30_000);
+      expect(gwRequest).not.toHaveBeenCalledWith("pinkie.session.temp.list", {}, 20_000);
+    } finally {
+      dispose?.();
+      dispose = null;
+      hidden.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it("never continues a stale leftover sweep into the departing document", async () => {
+    vi.useFakeTimers();
+    try {
+      const other = TEMP.replace("0f2c4a1e", "9a9a9a9a");
+      let resolveList!: (value: unknown) => void;
+      gwRequest.mockImplementation((method: string) =>
+        method === "pinkie.session.temp.list"
+          ? new Promise((resolve) => {
+              resolveList = resolve;
+            })
+          : Promise.resolve({ ok: true }),
+      );
+      const temp = createTempSessions(createSessionToolsKit(host), () => {});
+      dispose = temp.bind();
+      await vi.advanceTimersByTimeAsync(1_500);
+      expect(gwRequest).toHaveBeenCalledTimes(1);
+      window.dispatchEvent(new Event("pagehide"));
+      resolveList({ ok: true, keys: [other] });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(gwRequest).not.toHaveBeenCalledWith(
+        "pinkie.session.temp.leave",
+        { key: other },
+        30_000,
+      );
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(gwRequest).toHaveBeenCalledTimes(1);
+    } finally {
+      dispose?.();
+      dispose = null;
+      vi.useRealTimers();
+    }
+  });
+
   it("sweeps temps a previous run left behind, but not the open one", async () => {
     const other = TEMP.replace("0f2c4a1e", "9a9a9a9a");
     gwRequest.mockImplementation(async (method: string) =>
