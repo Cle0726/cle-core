@@ -1603,7 +1603,8 @@ describe("gateway agent handler", () => {
 
   it.each([
     { name: "status-done row", status: "done" as const, expectReuse: true },
-    { name: "status-killed row", status: "killed" as const, expectReuse: false },
+    { name: "status-killed row", status: "killed" as const, expectReuse: true },
+    { name: "status-timeout row", status: "timeout" as const, expectReuse: true },
     { name: "endedAt-only row", status: undefined, expectReuse: false },
   ])(
     "handles a terminal main session from a $name when its transcript is newer",

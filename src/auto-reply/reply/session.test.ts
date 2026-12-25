@@ -2253,13 +2253,24 @@ describe("initSessionState reset policy", () => {
       expectNewSession: false,
     },
     {
-      name: "main killed terminal rows rotate when transcript is newer than updatedAt",
+      name: "main killed terminal rows keep the conversation when transcript is newer than updatedAt",
       sessionKey: "agent:main:main",
       status: "killed" as const,
       updatedAtOffsetMs: -10_000,
       endedAtOffsetMs: -11_000,
       transcriptMtimeOffsetMs: 0,
-      expectNewSession: true,
+      expectNewSession: false,
+      expectRecovered: true,
+    },
+    {
+      name: "main timed-out terminal rows keep the conversation when transcript is newer than updatedAt",
+      sessionKey: "agent:main:main",
+      status: "timeout" as const,
+      updatedAtOffsetMs: -10_000,
+      endedAtOffsetMs: -11_000,
+      transcriptMtimeOffsetMs: 0,
+      expectNewSession: false,
+      expectRecovered: true,
     },
     {
       name: "main endedAt-only rows rotate when transcript is newer than updatedAt",
@@ -2356,6 +2367,41 @@ describe("initSessionState reset policy", () => {
       expect(entry?.status).toBe(scenario.status ?? "done");
       expect(entry?.endedAt).toBe(terminalEndedAt);
     }
+  });
+
+  it.each([
+    { name: "/new still starts over after a timeout", body: "/new", updatedAtOffsetMs: -10_000 },
+    { name: "/reset still starts over after a stop", body: "/reset", updatedAtOffsetMs: -10_000 },
+    {
+      name: "daily reset still rotates a timed-out main row",
+      body: "hello",
+      updatedAtOffsetMs: -24 * 60 * 60 * 1000,
+    },
+  ])("$name", async (scenario) => {
+    vi.setSystemTime(new Date(2026, 0, 18, 5, 30, 0));
+    const root = await makeCaseDir("openclaw-reset-terminal-entry-");
+    const storePath = path.join(root, "sessions.json");
+    const sessionKey = "agent:main:main";
+    const existingSessionId = "terminal-entry-old";
+    const terminalAt = Date.now() + scenario.updatedAtOffsetMs;
+    await writeTerminalTranscriptSessionStore({
+      storePath,
+      sessionKey,
+      sessionId: existingSessionId,
+      status: scenario.body === "/reset" ? "killed" : "timeout",
+      updatedAt: terminalAt,
+      endedAt: terminalAt,
+      transcriptMtimeMs: terminalAt + 5_000,
+    });
+
+    const result = await initSessionState({
+      ctx: { Body: scenario.body, SessionKey: sessionKey },
+      cfg: { session: { store: storePath } } as OpenClawConfig,
+      commandAuthorized: true,
+    });
+
+    expect(result.isNewSession).toBe(true);
+    expect(result.sessionId).not.toBe(existingSessionId);
   });
 
   it("recovers failed group sessions without rotating the transcript", async () => {

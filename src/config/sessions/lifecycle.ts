@@ -207,20 +207,15 @@ export function resolveTerminalMainSessionTranscriptRegistryCheck(
   if (candidateSessionKey !== configuredMainSessionKey) {
     return undefined;
   }
-  const hasTerminalLifecycle =
+  // A recorded outcome (done, failed, timeout, killed) keeps the conversation. A
+  // timed-out or stopped run can still write its transcript after the row was
+  // stamped, so a newer file is not a reason to start over. /new, /reset and the
+  // daily/idle rollover are decided elsewhere. Only rows that ended without an
+  // outcome are still reconciled against the transcript.
+  if (
     isTerminalSessionStatus(params.entry.status) ||
-    resolvePositiveTimestamp(params.entry.endedAt) !== undefined;
-  if (!hasTerminalLifecycle) {
-    return undefined;
-  }
-  if (params.entry.status === "done") {
-    // Successful rows stay reusable: transcript writes can land after registry
-    // updates without making the session stale.
-    return undefined;
-  }
-  if (params.entry.status === "failed") {
-    // Failed rows with a present transcript stay reusable for retry/recovery.
-    // Callers already rotate failed rows when the transcript is missing.
+    resolvePositiveTimestamp(params.entry.endedAt) === undefined
+  ) {
     return undefined;
   }
   // updatedAt is touched after managed transcript appends; endedAt can predate
