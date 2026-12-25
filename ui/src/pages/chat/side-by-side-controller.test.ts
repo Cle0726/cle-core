@@ -308,6 +308,44 @@ describe("side-by-side controller: capability detection", () => {
     expect(h.request).toHaveBeenCalledTimes(1);
   });
 
+  it("continues an existing comparison after new comparisons become unsupported", async () => {
+    const h = makeHarness();
+    h.request.mockResolvedValueOnce(runningView());
+    await h.controller.startComparison({
+      key: SESSION_KEY,
+      text: "one",
+      models: ["model/a", "model/b"],
+    });
+    expect(document.documentElement.getAttribute("data-pinkie-sbs")).toBe("comparing");
+    h.request.mockResolvedValueOnce({ supported: false, active: false, phase: "none" });
+    await h.controller.refresh("agent:main:probe");
+    expect(h.controller.supported()).toBe(false);
+    expect(h.controller.active(SESSION_KEY)).toBe(true);
+    h.request.mockResolvedValueOnce(runningView("final", "final", "choosing"));
+    await h.controller.refresh(SESSION_KEY);
+    expect(h.controller.view(SESSION_KEY)?.phase).toBe("choosing");
+    h.request.mockResolvedValueOnce({ ok: true });
+    expect((await h.controller.adopt(SESSION_KEY, "right")).ok).toBe(true);
+    expect(document.documentElement.hasAttribute("data-pinkie-sbs")).toBe(false);
+  });
+
+  it("preserves active comparison on a genuinely missing status method without polling it again", async () => {
+    const h = makeHarness();
+    h.request.mockResolvedValueOnce(runningView());
+    await h.controller.startComparison({
+      key: SESSION_KEY,
+      text: "one",
+      models: ["model/a", "model/b"],
+    });
+    h.request.mockRejectedValueOnce(new Error("unknown method: pinkie.chat.sideBySide.status"));
+    await h.controller.refresh(SESSION_KEY);
+    expect(h.controller.supported()).toBe(false);
+    expect(h.controller.view(SESSION_KEY)?.phase).toBe("running");
+    const calls = h.request.mock.calls.length;
+    await h.controller.refresh(SESSION_KEY);
+    expect(h.request.mock.calls.length).toBe(calls);
+  });
+
   it("disables the composer after status explicitly reports no side-by-side support", async () => {
     const h = makeHarness();
     h.controller.arm(SESSION_KEY, true, { currentModel: "model/a" });

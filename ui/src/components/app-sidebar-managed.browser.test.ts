@@ -122,15 +122,17 @@ it.each([320, 390, 820].flatMap((width) => [false, true].map((dark) => ({ width,
       return {};
     });
     const remove = vi.fn(async () => true);
+    const setSessionKey = vi.fn();
+    const patch = vi.fn();
     sidebar.context = {
       basePath: "",
       agents: { state: { agentsList: null } },
       agentSelection: { state: { selectedId: "main" } },
       gateway: {
         snapshot: { sessionKey: "agent:main:current", hello: null },
-        setSessionKey: vi.fn(),
+        setSessionKey,
       },
-      sessions: { patch: vi.fn(), delete: remove },
+      sessions: { patch, delete: remove },
     };
     sidebar.stopSessionsSubscription = () => {};
     sidebar.gatewayClient = { request };
@@ -222,5 +224,28 @@ it.each([320, 390, 820].flatMap((width) => [false, true].map((dark) => ({ width,
       path: "/synthetic/reference",
     });
     expect(request.mock.calls.some(([method]) => method === "pinkie.project.validate")).toBe(false);
+    // Browser-native click detail, rather than an artificial event target.
+    if (width === 820 && !dark) {
+      const link = page.getByRole("link", { name: "plain", exact: true });
+      const prompt = vi.spyOn(window, "prompt").mockReturnValue("renamed from sidebar");
+      try {
+        await link.dblClick();
+        await expect.poll(() => patch.mock.calls.length).toBe(1);
+        expect(patch).toHaveBeenCalledWith(
+          "agent:main:plain",
+          { label: "renamed from sidebar" },
+          { agentId: "main" },
+        );
+        await new Promise((resolve) => {
+          setTimeout(resolve, 250);
+        });
+        expect(setSessionKey).not.toHaveBeenCalled();
+        await link.click();
+        await expect.poll(() => setSessionKey.mock.calls.length).toBe(1);
+        expect(setSessionKey).toHaveBeenCalledExactlyOnceWith("agent:main:plain");
+      } finally {
+        prompt.mockRestore();
+      }
+    }
   },
 );

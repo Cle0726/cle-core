@@ -4,6 +4,8 @@
 // restore-aware text/attribute setters) is injected by the caller. It never
 // creates observers: callers decide when a scope needs to be re-projected.
 
+import { i18n, type Locale } from "../../i18n/index.ts";
+import { isSupportedLocale, resolveNavigatorLocale } from "../../i18n/lib/registry.ts";
 import {
   FAILURE_SENTINEL,
   isInternalRecoveryTurn,
@@ -80,6 +82,8 @@ export interface PhrasesProjectionHandle {
 
 type HostCallback = (...args: readonly unknown[]) => unknown;
 type TooltipHost = HTMLElement & { content?: string | null };
+
+export const SIDEBAR_THEME_CONTROL = ".sidebar-footer-bar .theme-mode-toggle";
 type FailureProjectionState = "unknown" | "unrecovered" | "clear";
 
 const isCallback = (value: unknown): value is HostCallback => typeof value === "function";
@@ -170,6 +174,27 @@ export function createPhrasesProjection(deps: PhrasesProjectionDeps): PhrasesPro
     }
   };
 
+  // The sidebar theme control can render its English label before the saved
+  // Chinese locale chunk has loaded. Its child component has no locale
+  // subscriber, and the Product footer menu immediately reads this label.
+  // Use the requested locale for this one compatibility surface only; all
+  // other chrome continues to use the resolved locale as before.
+  const sidebarThemeLocale = (): Locale => {
+    const locale = i18n.getLocale();
+    if (locale !== "en") {
+      return locale;
+    }
+    try {
+      const requested = win.localStorage.getItem("openclaw.i18n.locale");
+      if (isSupportedLocale(requested)) {
+        return requested;
+      }
+    } catch {
+      // The initial locale also falls back to the browser language.
+    }
+    return resolveNavigatorLocale(win.navigator.language ?? "");
+  };
+
   // The colour-mode tooltip portal is built from tip.content outside the app
   // shell, so mirror the localized aria-label onto its host explicitly.
   const syncThemeTooltip = (element: Element): void => {
@@ -202,7 +227,11 @@ export function createPhrasesProjection(deps: PhrasesProjectionDeps): PhrasesPro
         if (value === null) {
           continue;
         }
-        const next = scrubBrand(localizedChromeLabel(value, element)).replace(/OpenClaw/g, "C.le.");
+        const locale = element.matches(SIDEBAR_THEME_CONTROL) ? sidebarThemeLocale() : undefined;
+        const next = scrubBrand(localizedChromeLabel(value, element, locale)).replace(
+          /OpenClaw/g,
+          "C.le.",
+        );
         if (next !== value) {
           setChromeAttribute(element, name, next);
         }

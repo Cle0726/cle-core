@@ -70,6 +70,18 @@
             prefix + ":default",
             prefix,
           ];
+          var canonicalCount = keys.length;
+          // An ownerless old Product appearance is a last resort, never a
+          // gateway selector or another mount's setting.
+          var loopback = local ? protocol + "//" + location.hostname + ":18789" : "";
+          if (
+            !legacyOwner &&
+            !current &&
+            new URL(pageGateway).pathname === "/" &&
+            document.documentElement.getAttribute("data-pinkie-native-glass") === "1"
+          ) {
+            keys.push(loopback && prefix + ":" + loopback, prefix + ":default", prefix);
+          }
           for (var i = 0; i < keys.length; i++) {
             if (!keys[i]) continue;
             var raw = localStorage.getItem(keys[i]);
@@ -82,6 +94,21 @@
               continue;
             }
             if (!candidate || typeof candidate !== "object") continue;
+            if (i >= canonicalCount) {
+              if (!Object.prototype.hasOwnProperty.call(MODES, candidate.themeMode)) continue;
+              var owner = typeof candidate.gatewayUrl === "string" && candidate.gatewayUrl.trim();
+              if (
+                owner &&
+                (keys[i] !== prefix + ":" + loopback || scope(owner) !== scope(loopback))
+              )
+                continue;
+              // Do not import a custom theme from an ownerless record.
+              s = {
+                theme: candidate.theme === "custom" ? "claw" : candidate.theme,
+                themeMode: candidate.themeMode,
+              };
+              break;
+            }
             if (!legacyOwner) {
               var stored = typeof candidate.gatewayUrl === "string" && candidate.gatewayUrl.trim();
               var isLegacy = keys[i] === prefix || keys[i] === prefix + ":default";
@@ -173,25 +200,23 @@
           return;
         }
         try {
-          if (window.localStorage.getItem("laolao:active-mode") !== "metre") {
-            return;
-          }
           const url = new URL(window.location.href);
-          if (
-            url.searchParams.get("laolao-dock") === "1" ||
-            url.searchParams.get("laolao-switch") === "1" ||
-            window.sessionStorage.getItem("laolao:skip-entry-splash") === "1"
-          ) {
+          if (url.searchParams.get("laolao-dock") === "1") {
             return;
           }
-          // An explicitly routed ordinary mode takes precedence over the
-          // saved mode. A routed Metre without a saved choice is not a cold
-          // restoration and is left to its existing native controller.
-          if (
-            /^agent:(?:main|chat|project|thinking|learning|unrestricted):/.test(
-              url.searchParams.get("session") ?? "",
-            )
-          ) {
+          const switching =
+            url.searchParams.get("laolao-switch") === "1" ||
+            window.sessionStorage.getItem("laolao:skip-entry-splash") === "1";
+          let carriedMode;
+          if (switching) {
+            try {
+              carriedMode = JSON.parse(window.sessionStorage.getItem("laolao:mode-handoff"))?.mode;
+            } catch {}
+          }
+          // The active handoff overrides an explicit route, which overrides storage.
+          const agent = /^agent:([a-z]+):/.exec(url.searchParams.get("session") ?? "")?.[1];
+          const mode = carriedMode || agent || window.localStorage.getItem("laolao:active-mode");
+          if (mode !== "metre") {
             return;
           }
           root.setAttribute("data-laolao-splash-metre", "");
@@ -351,6 +376,143 @@
     </style>
   </head>
   <body>
+    <script>
+      (() => {
+        // The installer appends retained classic scripts to </head>. At this
+        // parser boundary those owners have first refusal, but the splash
+        // handoff and deferred consumers have not run yet.
+        const root = document.documentElement;
+        if (root.getAttribute("data-pinkie-native-glass") !== "1") return;
+        if (window.__pinkieMotion === undefined && typeof window.matchMedia === "function") {
+          const original = window.matchMedia.bind(window);
+          const pattern = /\(\s*prefers-reduced-motion\s*(?::\s*(reduce|no-preference)\s*)?\)/gi;
+          const lists = new Set();
+          let reduce = root.hasAttribute("data-pinkie-reduce-motion");
+          class MotionList extends EventTarget {
+            onchange = null;
+            constructor(query) {
+              super();
+              this.media = query;
+            }
+            get matches() {
+              const resolved = this.media.replace(pattern, (_, value) =>
+                ((value || "reduce").toLowerCase() === "reduce") === reduce
+                  ? "(min-width: 0px)"
+                  : "(max-width: 0.001px)",
+              );
+              return original(resolved).matches;
+            }
+            addListener(fn) {
+              if (typeof fn === "function") this.addEventListener("change", fn);
+            }
+            removeListener(fn) {
+              if (typeof fn === "function") this.removeEventListener("change", fn);
+            }
+          }
+          const match = (query) => {
+            const text = String(query);
+            pattern.lastIndex = 0;
+            if (!pattern.test(text)) return original(text);
+            const list = new MotionList(text);
+            lists.add(list);
+            return list;
+          };
+          match[Symbol.for("pinkie.motion.parser-media.v1")] = {
+            original,
+            update(next) {
+              if (reduce === next) return;
+              const before = new Map([...lists].map((list) => [list, list.matches]));
+              reduce = next;
+              for (const [list, previous] of before) {
+                if (previous === list.matches) continue;
+                const event = Object.assign(new Event("change"), {
+                  matches: list.matches,
+                  media: list.media,
+                });
+                list.onchange?.(event);
+                list.dispatchEvent(event);
+              }
+            },
+          };
+          window.matchMedia = match;
+        }
+        if (window.__pinkieQuiet !== undefined) return;
+        const entries = new Map();
+        let owner, signature, startSignature;
+        const quiet = () =>
+          root.getAttribute("data-laolao-mode") === "metre" ||
+          (!root.hasAttribute("data-laolao-mode") && root.hasAttribute("data-laolao-splash-metre"));
+        const bridge = Object.freeze({
+          get quiet() {
+            return owner ? owner.quiet : quiet();
+          },
+          register(name, hooks = {}) {
+            if (owner) return owner.register(name, hooks);
+            const key = String(name);
+            entries.get(key)?.dispose?.();
+            const rec = { suspend: hooks.suspend, resume: hooks.resume, suspended: quiet() };
+            entries.set(key, rec);
+            if (rec.suspended) {
+              try {
+                rec.suspend?.();
+              } catch (e) {
+                console.warn("[pinkie-quiet]", key, e);
+              }
+            }
+            return rec;
+          },
+          unregister(name) {
+            if (owner) return owner.unregister(name);
+            const key = String(name);
+            entries.get(key)?.dispose?.();
+            return entries.delete(key);
+          },
+          interval(name, fn, ms) {
+            if (owner) return owner.interval(name, fn, ms);
+            let id;
+            const stop = () => {
+              if (id !== undefined) clearInterval(id);
+              id = undefined;
+            };
+            const start = () => {
+              if (id === undefined) id = setInterval(fn, ms);
+            };
+            const rec = bridge.register(name, { suspend: stop, resume: start });
+            rec.dispose = stop;
+            if (!rec.suspended) start();
+            return true;
+          },
+          list() {
+            return owner
+              ? owner.list()
+              : [...entries].map(([name, rec]) => ({ name, suspended: rec.suspended }));
+          },
+          loadSignature() {
+            if (owner) return owner.loadSignature();
+            if (document.querySelector("script[data-pinkie-signature][src]"))
+              signature ??= new Promise((resolve) => {
+                startSignature = resolve;
+              });
+            return signature;
+          },
+          get signatureMotion() {
+            return owner?.signatureMotion;
+          },
+          [Symbol.for("pinkie.quiet.parser-entry.v1")]: {
+            entries,
+            adopt(next) {
+              owner = next;
+              if (startSignature) startSignature(owner.loadSignature());
+            },
+          },
+        });
+        Object.defineProperty(window, "__pinkieQuiet", {
+          value: bridge,
+          enumerable: true,
+          configurable: true,
+        });
+      })();
+    </script>
     <section
       id="laolao-splash"
       class="laolao-splash"
@@ -405,7 +567,11 @@
           const message = document.getElementById("laolao-splash-message");
           const percentage = document.getElementById("laolao-splash-percentage");
           if (!details || !fill || !message || !percentage) {
-            const reduce = document.documentElement.hasAttribute("data-pinkie-reduce-motion");
+            const originalMedia =
+              window.matchMedia?.[Symbol.for("pinkie.motion.parser-media.v1")]?.original;
+            const media =
+              typeof originalMedia === "function" ? originalMedia : window.matchMedia?.bind(window);
+            const reduce = Boolean(media?.("(prefers-reduced-motion: reduce)").matches);
             const text = title?.textContent.trim();
             if (title && !title.children.length && text && !reduce) {
               title.setAttribute("aria-label", text);

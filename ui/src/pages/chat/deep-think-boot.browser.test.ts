@@ -33,6 +33,20 @@ it("keeps the real native tier picker visible and usable with parked legacy tags
     const picker = document.querySelector<HTMLButtonElement>(".pinkie-deep-think__btn")!;
     expect(boot).not.toBeNull();
     expect(picker.getBoundingClientRect().width).toBeGreaterThan(0);
+    const exactName = page.getByRole("button", {
+      name: "极致思考：让碧琪多想几轮再答",
+      exact: true,
+    });
+    const forbiddenName = page.getByRole("button", { name: "选择思考强度", exact: true });
+    expect(exactName.elements()).toEqual([picker]);
+    expect(forbiddenName.elements()).toHaveLength(0);
+    const modelEffort = document.createElement("button");
+    modelEffort.setAttribute("aria-label", "选择思考强度");
+    fixture.append(modelEffort);
+    expect(forbiddenName.elements()).toEqual([modelEffort]);
+    expect(exactName.elements()).toEqual([picker]);
+    modelEffort.remove();
+
     picker.click();
     const choice = document.querySelector<HTMLButtonElement>(
       ".pinkie-deep-think__item[data-tier='boost']",
@@ -41,6 +55,10 @@ it("keeps the real native tier picker visible and usable with parked legacy tags
     choice.click();
     expect(boot!.api.getTier()).toBe("boost");
     expect(picker.getAttribute("aria-pressed")).toBe("true");
+    expect(
+      page.getByRole("button", { name: "极致思考已固定为加强档", exact: true }).elements(),
+    ).toEqual([picker]);
+    expect(forbiddenName.elements()).toHaveLength(0);
     expect(document.querySelector(".pinkie-deep-think-menu")).toBeNull();
   } finally {
     boot?.dispose();

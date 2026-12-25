@@ -52,6 +52,8 @@ html[data-laolao-mode="metre"] .agent-chat__composer-controls > .pk-eng-chip::be
   position: fixed;
   z-index: 2147483000;
   width: 320px;
+  max-width: calc(100vw - 24px);
+  box-sizing: border-box;
   max-height: min(520px, calc(100vh - 32px));
   overflow: hidden;
   display: flex;
@@ -1167,6 +1169,7 @@ html[data-laolao-mode="metre"] #laolao-session-manager .sidebar-recent-session__
 }
 .pk-eng-from {
   display: flex;
+  overflow-wrap: anywhere;
   align-items: center;
   justify-content: space-between;
   gap: 10px;

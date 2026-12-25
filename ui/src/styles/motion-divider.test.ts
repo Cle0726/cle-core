@@ -77,9 +77,9 @@ describe("K6 motion-system native port", () => {
       "--motion-fast: 160ms",
       "--motion-base: 220ms",
       "--motion-slow: 420ms",
-      "--pinkie-motion-ease-out: cubic-bezier(.2, .78, .28, 1)",
-      "--pinkie-motion-ease-standard: cubic-bezier(.4, 0, .2, 1)",
-      "--pinkie-motion-ease-spring: cubic-bezier(.34, 1.32, .64, 1)",
+      "--pinkie-motion-ease-out: cubic-bezier(0.2, 0.78, 0.28, 1)",
+      "--pinkie-motion-ease-standard: cubic-bezier(0.4, 0, 0.2, 1)",
+      "--pinkie-motion-ease-spring: cubic-bezier(0.34, 1.32, 0.64, 1)",
     ]) {
       expect(css).toContain(token);
     }
@@ -88,7 +88,7 @@ describe("K6 motion-system native port", () => {
     expect(css).toMatch(
       /@media \(prefers-reduced-motion: reduce\)[\s\S]*--motion-instant: 0\.01ms/,
     );
-    expect(css).toContain("transform: translate3d(0, 1px, 0) scale(.97)");
+    expect(css).toContain("transform: translate3d(0, 1px, 0) scale(0.97)");
   });
 
   it("does not override or read the shared base easings", () => {
@@ -128,7 +128,7 @@ describe("K6 motion-system native port", () => {
         expect(token(root, "--ease-in")).toBe("ease-in");
         expect(token(root, "--ease-standard")).toBe("linear");
         expect(token(root, "--ease-in-out")).toBe("ease-in-out");
-        expect(token(root, "--pinkie-motion-ease-standard")).toBe("cubic-bezier(.4,0,.2,1)");
+        expect(token(root, "--pinkie-motion-ease-standard")).toBe("cubic-bezier(0.4,0,0.2,1)");
         outside.remove();
       }
     } finally {

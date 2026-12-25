@@ -154,7 +154,11 @@ import {
   onRunNotifyGlobalChange,
   onRunNotifyOwnerDecided,
 } from "./run-notify-global.ts";
-import { attachRunNotifyPage, hasNativeRunNotifier } from "./run-notify-host.ts";
+import {
+  attachRunNotifyPage,
+  hasNativeRunNotifier,
+  runNotifyPageOptions,
+} from "./run-notify-host.ts";
 import { getRunNotifyStore } from "./run-notify-store.ts";
 import { createRunStatusRuntime } from "./run-status-runtime.ts";
 import { bindRunStatusVisibility } from "./run-status-visibility.ts";
@@ -1171,36 +1175,11 @@ class ChatPane extends LitElement {
     const startRunNotify = () => {
       const context = this.context;
       const runNotifyStorage = readRunNotifyStorage();
-      const binding = attachRunNotifyPage(
-        getRunNotifyStore(),
-        {
-          gateway: context.gateway,
-          getSessionName: (key) => {
-            const row = context.sessions.state.result?.sessions?.find(
-              (session) => session.key === key,
-            );
-            return resolveSessionDisplayName(key, row);
-          },
-          openSession: (key) => {
-            const bridge = (
-              globalThis as unknown as Record<
-                string,
-                { openSession?: (key: string) => unknown } | undefined
-              >
-            )["__pinkieNativeBridge"];
-            if (typeof bridge?.openSession === "function") {
-              bridge.openSession(key);
-              return;
-            }
-            context.gateway.setSessionKey(key);
-          },
-        },
-        {
-          currentSession: () => this.state?.sessionKey ?? "",
-          active: () => this.active,
-          checkAsk: () => this.runNotifyAsk?.check(),
-        },
-      );
+      const binding = attachRunNotifyPage(getRunNotifyStore(), runNotifyPageOptions(context), {
+        currentSession: () => this.state?.sessionKey ?? "",
+        active: () => this.active,
+        checkAsk: () => this.runNotifyAsk?.check(),
+      });
       if (!binding) {
         return;
       }

@@ -118,6 +118,51 @@ afterEach(() => {
 });
 
 describe("K6 managed sidebar production component", () => {
+  it("renders and routes compatibility calls only inside the native managed list", async () => {
+    const { sidebar, request, patch } = await mount();
+    const bridge = host.PinkieSessionList as {
+      render(section: unknown, options: unknown): void;
+      handleLinkClick(key: string, event: MouseEvent): boolean;
+    };
+    const section = sidebar.querySelector("section.sidebar-sessions")!;
+    const click = (target: Element, detail: number, ctrlKey = false) => {
+      const event = new MouseEvent("click", { bubbles: true, cancelable: true, detail, ctrlKey });
+      Object.defineProperty(event, "target", { value: target });
+      return event;
+    };
+    await settle(sidebar);
+    request.mockClear();
+    bridge.render(document.body, { mode: "chat" });
+    expect(request).not.toHaveBeenCalled();
+    bridge.render(section, { mode: "project" });
+    expect(request).not.toHaveBeenCalled();
+    bridge.render(section, { mode: "chat" });
+    await settle(sidebar);
+    expect(request).toHaveBeenCalledWith("sessions.list", expect.anything());
+    const link = sidebar.querySelector<HTMLElement>(
+      '[data-session-key="agent:main:plain"] .sidebar-recent-session__link',
+    )!;
+    const gateway = (sidebar.context as { gateway: { setSessionKey: ReturnType<typeof vi.fn> } })
+      .gateway;
+    expect(bridge.handleLinkClick(key("plain"), click(document.body, 0))).toBe(false);
+    expect(bridge.handleLinkClick(key("current"), click(link, 0))).toBe(false);
+    expect(bridge.handleLinkClick(key("plain"), click(link, 0, true))).toBe(false);
+    expect(bridge.handleLinkClick(key("plain"), click(link, 0))).toBe(true);
+    expect(gateway.setSessionKey).toHaveBeenCalledExactlyOnceWith(key("plain"));
+    vi.spyOn(window, "prompt").mockReturnValue("renamed");
+    expect(bridge.handleLinkClick(key("plain"), click(link, 1))).toBe(true);
+    expect(bridge.handleLinkClick(key("plain"), click(link, 2))).toBe(true);
+    await settle(sidebar);
+    expect(patch).toHaveBeenCalledWith(key("plain"), { label: "renamed" }, { agentId: "main" });
+    await new Promise((resolve) => {
+      setTimeout(resolve, 250);
+    });
+    expect(gateway.setSessionKey).toHaveBeenCalledTimes(1);
+    const legacy = { render: vi.fn() };
+    host.PinkieSessionList = legacy;
+    expect(bridge.handleLinkClick(key("plain"), click(link, 0))).toBe(false);
+    expect(gateway.setSessionKey).toHaveBeenCalledTimes(1);
+  });
   it("native published actions keep the managed list and open the child dialog without dispatch", async () => {
     const { sidebar, request } = await mount();
     const bridge = host["__laolaoSidebar"] as {

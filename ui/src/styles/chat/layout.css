@@ -3641,12 +3641,6 @@ openclaw-chat-page {
   [data-chat-model-option][aria-selected="true"] {
   background: #f0e4f3;
 }
-:root[data-theme-mode="light"]
-  [data-cle-native-model-picker][open]
-  > .chat-controls__inline-select-menu[data-pinkie-picker-surface]
-  .pinkie-model-filter {
-  opacity: 0.85;
-}
 
 :root
   [data-cle-native-model-picker][open]
@@ -3696,6 +3690,8 @@ openclaw-chat-page {
   [data-cle-native-model-picker][open]
   > .chat-controls__inline-select-menu[data-pinkie-picker-surface]
   .chat-controls__model-search {
+  /* A picker inside a night-mode composer uses catalog ink, not textarea ink. */
+  --n-ink-strong: var(--model-ink);
   flex: 1;
   min-width: 0;
   height: 29px;
@@ -3793,6 +3789,13 @@ openclaw-chat-page {
   .pinkie-model-filter:hover {
   opacity: 1;
 }
+/* Daytime tabs retain the same ink opacity even when selected or hovered. */
+:root[data-theme-mode="light"]
+  [data-cle-native-model-picker][open]
+  > .chat-controls__inline-select-menu[data-pinkie-picker-surface]
+  .pinkie-model-filter {
+  opacity: 0.85;
+}
 :root
   [data-cle-native-model-picker][open]
   > .chat-controls__inline-select-menu[data-pinkie-picker-surface]
@@ -3821,7 +3824,9 @@ openclaw-chat-page {
 :root
   [data-cle-native-model-picker][open]
   > .chat-controls__inline-select-menu[data-pinkie-picker-surface]
-  :is(.chat-controls__model-options, .chat-controls__model-browser) {
+  .chat-controls__model-options {
+  position: relative;
+  border-radius: 12px;
   display: flex;
   flex-direction: column;
   flex: 1 1 auto;
@@ -3861,6 +3866,7 @@ openclaw-chat-page {
   position: relative;
   display: flex;
   align-items: center;
+  justify-content: flex-start;
   flex: 0 0 auto;
   order: var(--pinkie-model-order, 0);
   gap: 10px;
@@ -4053,7 +4059,7 @@ openclaw-chat-page {
 :root
   [data-cle-native-model-picker][open]
   > [data-pinkie-picker-surface]
-  .chat-controls__model-browser[hidden] {
+  .chat-controls__model-options[hidden] {
   display: none;
 }
 
@@ -4068,7 +4074,7 @@ openclaw-chat-page {
 [data-cle-native-model-picker][data-cle-picker-view="model"] .chat-controls__reasoning-panel,
 [data-cle-native-model-picker][data-cle-picker-view="effort"] .chat-controls__model-search-wrap,
 [data-cle-native-model-picker][data-cle-picker-view="effort"] .pinkie-model-filters,
-[data-cle-native-model-picker][data-cle-picker-view="effort"] .chat-controls__model-browser,
+[data-cle-native-model-picker][data-cle-picker-view="effort"] .chat-controls__model-options,
 [data-cle-native-model-picker][data-cle-picker-view="effort"] .pinkie-model-empty {
   display: none;
 }
@@ -4082,6 +4088,19 @@ openclaw-chat-page {
 }
 [data-cle-native-model-picker][open] > [data-pinkie-picker-surface] .chat-controls__picker-actions {
   flex: 0 0 auto;
+}
+:root:not([data-pinkie-night])
+  [data-cle-native-model-picker][data-pinkie-outside-material]
+  > summary
+  .chat-controls__inline-select-label {
+  color: #5a5068;
+}
+/* Keep the paired model/effort controls distinct from other glass pills. */
+html:not(#_g1):not(#_g2)
+  .agent-chat__input
+  [data-cle-native-model-picker]
+  + .cle-native-model-picker__switch {
+  border-radius: 8px;
 }
 [data-cle-native-model-picker] + .cle-native-model-picker__switch {
   box-sizing: border-box;
@@ -4102,6 +4121,16 @@ openclaw-chat-page {
   font: 550 12px/1.25 var(--cle-sans, -apple-system, "PingFang SC", system-ui, sans-serif);
   white-space: nowrap;
   cursor: pointer;
+}
+/* Reduced-motion night material uses the middle of the static gradient tile,
+   not the first frame of its sliding highlight. Metre owns its own material. */
+@media (prefers-reduced-motion: reduce) {
+  html[data-pinkie-night]:not([data-laolao-mode="metre"])
+    [data-cle-native-model-picker]
+    + .cle-native-model-picker__switch[data-pinkie-material]
+    .pinkie-external-tier {
+    background-position: 50% 50%;
+  }
 }
 [data-cle-native-model-picker] + .cle-native-model-picker__switch:focus-visible {
   outline: 2px solid #5aa8ff;

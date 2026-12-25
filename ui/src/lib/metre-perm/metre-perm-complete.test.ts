@@ -158,6 +158,26 @@ describe("W3-5 native Metre permissions", () => {
     await controller!.refresh();
     expect(document.querySelector(".pk-perm-chips")).toBeNull();
   });
+  it.each([
+    [{ security: "", ask: "off" }, {}, "custom"],
+    [{ security: "full", ask: "" }, {}, "custom"],
+    [{}, { security: "", ask: "off" }, "custom"],
+    [{}, { security: "full", ask: "" }, "custom"],
+    [{ security: false, ask: "off" }, {}, "custom"],
+    [{ security: null, ask: null }, {}, "auto"],
+    [{}, {}, "auto"],
+    [{}, { security: "deny", ask: "off" }, "off"],
+  ] as const)(
+    "distinguishes explicit invalid approval settings from omission (%j, %j)",
+    async (metre, defaults, expected) => {
+      const file = { defaults, agents: { metre } };
+      handlers["exec.approvals.get"] = () => ({ file, hash: "fixture-hash" });
+      await start();
+      expect(controller!.levelOf(file)).toBe(expected);
+      expect(controller!.snapshot().level).toBe(expected);
+      expect(request.mock.calls.some(([name]) => name === "exec.approvals.set")).toBe(false);
+    },
+  );
   it("clears stale model titles when the model label empties", async () => {
     const model = document.createElement("span");
     model.className = "chat-composer-model-control";

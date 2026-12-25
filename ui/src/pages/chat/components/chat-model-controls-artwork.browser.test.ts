@@ -140,7 +140,7 @@ it("keeps the native effort popup anchored when only the effort button changes s
           ?.hasAttribute("data-cle-popup-bounded"),
       ).toBe(true),
     );
-    const browser = root.querySelector<HTMLElement>(".chat-controls__model-browser")!;
+    const browser = root.querySelector<HTMLElement>(".chat-controls__model-options")!;
     const row = root.querySelector<HTMLButtonElement>("[data-chat-model-option]")!;
     // The catalog scroller owns the 2px inset; stock provider wrappers must not
     // add another 8px inset or clip the native row.
