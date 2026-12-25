@@ -351,12 +351,22 @@ html[data-laolao-classic-shell="1"]:where(
   display: none;
 }
 
+/* The membership bar compacts ordinary icons, not the More menu anchor. */
 :where(:root:not(:has(> head > link[rel~="stylesheet"][href*="laolao-classic-shell.css"])))
-  .laolao-footer-more.laolao-footer-more {
+  .laolao-footer-more.laolao-footer-more,
+:where(:root:not(:has(> head > link[rel~="stylesheet"][href*="laolao-classic-shell.css"])))
+  .sidebar:not(.sidebar--collapsed)
+  .sidebar-shell__footer
+  .sidebar-footer-bar
+  .sidebar-footer-icon.laolao-footer-more {
   width: 32px;
   min-width: 32px;
   height: 32px;
   flex: 0 0 32px;
+}
+
+:where(:root:not(:has(> head > link[rel~="stylesheet"][href*="laolao-classic-shell.css"])))
+  .laolao-footer-more.laolao-footer-more {
   border: 1px solid rgba(205, 92, 143, 0.15);
   border-radius: 11px;
   color: rgba(151, 55, 99, 0.76);
@@ -436,6 +446,7 @@ html[data-laolao-classic-shell="1"]:where(
 }
 
 :where(:root:not(:has(> head > link[rel~="stylesheet"][href*="laolao-classic-shell.css"])))
+  .laolao-footer-overflow
   .laolao-footer-overflow__item
   svg {
   width: 17px;
