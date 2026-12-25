@@ -46,6 +46,7 @@ const categoryTitles: Record<string, string> = {
 const categoryColors = ["v1", "v2", "v3", "v4", "v5"];
 const categoryColor = (category: string) =>
   categoryColors[Object.keys(categories).indexOf(category) % categoryColors.length] || "v1";
+const QUIET_MS = 90_000;
 const ruleFiles = ["AGENTS.md", "CLAUDE.md", "CONTRIBUTING.md", ".cursorrules", "GEMINI.md"];
 export const BOARD_DATA_SLOTS = [
   "plan",
@@ -129,7 +130,94 @@ export function createBoardPanel(ports: BoardPanelPorts) {
     return node;
   };
   const boxes = new Map<string, HTMLFormElement>();
-  const pendingActions = new Set<string>();
+  // Track the last accepted geometry/events of this board selection. The skin's
+  // transition classes only animate transforms/opacity, leaving layout intact.
+  let paintedKey: string | null = null;
+  let previousGeometry: Map<string, Array<readonly [number, number]>> | null = null;
+  let previousNow: number | null = null;
+  let previousEvents: Set<string> | null = null;
+  function resetMotion() {
+    paintedKey = null;
+    previousGeometry = null;
+    previousNow = null;
+    previousEvents = null;
+  }
+  type HeaderOperation = "pause" | "stop";
+  type PendingHeaderAction = { label: string };
+  // The identity of each entry also fences an old operation's finally block
+  // from a newer operation on the same key after invalidate/reset.
+  const pendingActions = new Map<string, PendingHeaderAction>();
+  const pendingButton = (btn: HTMLButtonElement, label: string) => {
+    btn.disabled = true;
+    btn.textContent = label;
+    btn.setAttribute("aria-busy", "true");
+  };
+  const headerButton = (action: HeaderOperation) =>
+    doc.querySelector<HTMLButtonElement>(`#pk-metre-board [data-metre-action="${action}"]`);
+  function setHeaderButton(action: HeaderOperation, key: string, pressed: boolean, stale: boolean) {
+    const btn = headerButton(action);
+    if (!btn) {
+      return;
+    }
+    btn.textContent =
+      action === "pause" ? (pressed ? "继续分谱" : "暂停分谱") : pressed ? "接着奏" : "全体收住";
+    btn.setAttribute("aria-pressed", String(pressed));
+    const pending = pendingActions.get(key + ":" + action);
+    if (pending) {
+      pendingButton(btn, pending.label);
+    } else {
+      btn.disabled = stale;
+      btn.removeAttribute("aria-busy");
+    }
+  }
+  const runHeaderAction = async (
+    key: string,
+    action: HeaderOperation,
+    pressed: boolean,
+    btn: HTMLButtonElement,
+  ) => {
+    const id = key + ":" + action;
+    const ticket = epoch;
+    const owned = () => ticket === epoch && ports.current(key);
+    if (!owned() || stalePanel || btn.disabled || pendingActions.has(id)) {
+      return;
+    }
+    const entry = {
+      label:
+        action === "pause" ? (pressed ? "继续中…" : "暂停中…") : pressed ? "恢复中…" : "收住中…",
+    };
+    pendingActions.set(id, entry);
+    pendingButton(btn, entry.label);
+    try {
+      const result = record(
+        await ports.request(
+          action === "pause"
+            ? "pinkie.metre.pause"
+            : pressed
+              ? "pinkie.metre.resume"
+              : "pinkie.metre.stopAll",
+          action === "pause" ? { key, paused: !pressed } : pressed ? { sessionKey: key } : { key },
+          action === "pause" ? 8000 : pressed ? 12000 : 20000,
+        ),
+      );
+      if (result.ok === false && owned() && !stalePanel) {
+        ports.toast(str(result.error) || "没成功，再点一次");
+      }
+    } catch {
+      if (owned() && !stalePanel) {
+        ports.toast("没成功，再点一次");
+      }
+    } finally {
+      if (pendingActions.get(id) === entry) {
+        pendingActions.delete(id);
+        if (owned()) {
+          // Even failed operations must refresh: update the reading, label and
+          // enabled state from the server rather than leaving a stale busy flag.
+          ports.refresh();
+        }
+      }
+    }
+  };
   let memoryQuery = "";
   let memoryGeneration = 0;
   const run = async (
@@ -216,6 +304,7 @@ export function createBoardPanel(ports: BoardPanelPorts) {
     stalePanel = false;
     boxes.clear();
     pendingActions.clear();
+    resetMotion();
     memoryQuery = "";
     memoryGeneration++;
     const host = ports.host();
@@ -229,6 +318,9 @@ export function createBoardPanel(ports: BoardPanelPorts) {
       }
       host.setStat("state", copy === "正在读取…" ? "正在读取" : "还没起拍");
       host.enableActions({});
+      for (const action of ["pause", "stop"] as const) {
+        setHeaderButton(action, "", false, true);
+      }
     });
     badge(0);
   }
@@ -280,8 +372,13 @@ export function createBoardPanel(ports: BoardPanelPorts) {
       }
     }
     if (!sessions.length) {
+      if (!stale) {
+        previousGeometry ??= new Map();
+      }
       return empty("暂无声部");
     }
+    const geometry = new Map<string, Array<readonly [number, number]>>();
+    const first = previousGeometry === null;
     const origins = sessions.map(
       (s) => number(list(s.spans)[0]?.from) || number(s.startedAt) || now,
     );
@@ -298,7 +395,10 @@ export function createBoardPanel(ports: BoardPanelPorts) {
     );
     for (const s of sessions) {
       const sid = str(s.key),
-        row = h("div", "pk-mb-score__row");
+        row = h(
+          "div",
+          "pk-mb-score__row" + (!stale && !first && !previousGeometry?.has(sid) ? " is-new" : ""),
+        );
       row.dataset.state = str(s.state);
       const role = str(s.roleName) || str(s.role),
         label = [role || str(s.modeName), str(s.model)].filter(Boolean).join(" · ");
@@ -308,22 +408,41 @@ export function createBoardPanel(ports: BoardPanelPorts) {
         `<strong title="${esc(s.title)}">${esc(s.title)}</strong><small${role ? ' class="pk-mb-role-label"' : ""}>${esc(label)}${role && s.roleSource === "user" ? '<span class="pk-mb-role-badge">自定义</span>' : ""}</small>`,
       );
       const track = h("div", "pk-mb-score__track");
-      for (const sp of list(s.spans)) {
+      const spans: Array<readonly [number, number]> = [];
+      for (const [index, sp] of list(s.spans).entries()) {
         const block = h("i");
         block.dataset.state = str(sp.kind);
         const left = pct(number(sp.from));
+        const width = Math.max(0.8, pct(number(sp.to)) - left);
+        const old = previousGeometry?.get(sid)?.[index] || (first ? null : [left, 0]);
         block.style.left = left + "%";
-        block.style.width = Math.max(0.8, pct(number(sp.to)) - left) + "%";
+        block.style.width = width + "%";
+        if (!stale && old && (Math.abs(old[0] - left) > 0.05 || Math.abs(old[1] - width) > 0.05)) {
+          block.classList.add("is-moving");
+          block.style.setProperty("--mb-dx", (((old[0] - left) / width) * 100).toFixed(2) + "%");
+          block.style.setProperty("--mb-s", (old[1] / width).toFixed(4));
+        }
+        spans.push([left, width]);
         track.append(block);
       }
+      geometry.set(sid, spans);
+      const quiet =
+        !stale && s.status === "running" && number(s.lastActiveAt)
+          ? now - number(s.lastActiveAt)
+          : 0;
+      const silent = quiet > QUIET_MS;
       const meta = h(
         "div",
         "pk-mb-score__meta",
-        `<span class="pk-mb-chip" data-state="${esc(s.state)}">${esc(s.statusText)}</span><time>${formatDuration(number(s.startedAt) ? (number(s.endedAt) || now) - number(s.startedAt) : 0)}</time>`,
+        `<span class="pk-mb-chip" data-state="${silent ? "wait" : esc(s.state)}">${silent ? "没动静" : esc(s.statusText)}</span><time>${formatDuration(number(s.startedAt) ? (number(s.endedAt) || now) - number(s.startedAt) : 0)}</time>`,
       );
       const usage = record(s.usage),
         bits = [
-          s.doing ? "在" + esc(s.doing) : "",
+          silent
+            ? `<b class="pk-mb-fail">${formatDuration(quiet)} 没有动静：可能在重试或卡住，可以打开看看或停掉</b>`
+            : s.doing
+              ? "在" + esc(s.doing)
+              : "",
           usage.input || usage.output
             ? `用量 ${formatTokens(number(usage.input))} 进 / ${formatTokens(number(usage.output))} 出`
             : usage.total
@@ -447,8 +566,17 @@ export function createBoardPanel(ports: BoardPanelPorts) {
         row.append(box);
       }
     }
-    const nowLine = h("div", "pk-mb-score__now", `<i style="left:${pct(now)}%"></i>`);
+    const nowPct = pct(now);
+    const nowLine = h("div", "pk-mb-score__now", `<i style="left:${nowPct}%"></i>`);
     nowLine.setAttribute("aria-hidden", "true");
+    if (!stale && previousNow !== null && Math.abs(previousNow - nowPct) > 0.05) {
+      nowLine.classList.add("is-moving");
+      nowLine.style.setProperty("--mb-dx", (previousNow - nowPct).toFixed(2) + "%");
+    }
+    if (!stale) {
+      previousGeometry = geometry;
+      previousNow = nowPct;
+    }
     score.append(nowLine);
     const scroll = h("div", "pk-mb-scroll-x"),
       out = h("div");
@@ -842,6 +970,10 @@ export function createBoardPanel(ports: BoardPanelPorts) {
       return;
     }
     const stale = reason !== null;
+    if (paintedKey !== key) {
+      resetMotion();
+      paintedKey = key;
+    }
     stalePanel = stale;
     if (stale) {
       memoryGeneration++;
@@ -863,11 +995,17 @@ export function createBoardPanel(ports: BoardPanelPorts) {
     ].find((selector) => active?.matches(selector));
     host.keepPlace(() => {
       updateNotice(reason);
+      const parentQuiet =
+        !stale && overview.parentRunning && number(overview.parentLastActiveAt)
+          ? now - number(overview.parentLastActiveAt)
+          : 0;
       host.setStat(
         "state",
         reason
           ? { lost: "连接断了", error: "没读到", timeout: "没回话" }[reason]
-          : stripPendingCount(str(overview.state)) || "—",
+          : parentQuiet > QUIET_MS && overview.state === "Metre 在做"
+            ? `Metre ${formatDuration(parentQuiet)}没动静`
+            : stripPendingCount(str(overview.state)) || "—",
       );
       host.setStat(
         "elapsed",
@@ -879,46 +1017,12 @@ export function createBoardPanel(ports: BoardPanelPorts) {
         stale
           ? {}
           : {
-              pause: (btn) => {
-                if (!pendingActions.has(key + ":pause")) {
-                  pendingActions.add(key + ":pause");
-                  void run(
-                    key,
-                    "pinkie.metre.pause",
-                    { key, paused: !overview.paused },
-                    btn,
-                  ).finally(() => pendingActions.delete(key + ":pause"));
-                }
-              },
-              stop: (btn) => {
-                if (!pendingActions.has(key + ":stop")) {
-                  pendingActions.add(key + ":stop");
-                  void run(
-                    key,
-                    overview.stopped ? "pinkie.metre.resume" : "pinkie.metre.stopAll",
-                    overview.stopped ? { sessionKey: key } : { key },
-                    btn,
-                  ).finally(() => pendingActions.delete(key + ":stop"));
-                }
-              },
+              pause: (btn) => void runHeaderAction(key, "pause", Boolean(overview.paused), btn),
+              stop: (btn) => void runHeaderAction(key, "stop", Boolean(overview.stopped), btn),
             },
       );
-      const pause = doc.querySelector<HTMLButtonElement>(
-        '#pk-metre-board [data-metre-action="pause"]',
-      );
-      const stop = doc.querySelector<HTMLButtonElement>(
-        '#pk-metre-board [data-metre-action="stop"]',
-      );
-      if (pause) {
-        pause.textContent = overview.paused ? "继续分谱" : "暂停分谱";
-        pause.setAttribute("aria-pressed", String(Boolean(overview.paused)));
-        pause.disabled = stale || pendingActions.has(key + ":pause");
-      }
-      if (stop) {
-        stop.textContent = overview.stopped ? "接着奏" : "全体收住";
-        stop.setAttribute("aria-pressed", String(Boolean(overview.stopped)));
-        stop.disabled = stale || pendingActions.has(key + ":stop");
-      }
+      setHeaderButton("pause", key, Boolean(overview.paused), stale);
+      setHeaderButton("stop", key, Boolean(overview.stopped), stale);
       host.fill("plan", renderPlan(view.plan));
       host.fill("sessions", renderSessions(key, list(view.sessions), now, stale));
       host.fill("pending", renderPending(key, list(view.pending)));
@@ -936,11 +1040,13 @@ export function createBoardPanel(ports: BoardPanelPorts) {
         message: ["消息", "wait"],
         session_replaced: ["换记录", "wait"],
       };
+      const events = new Set<string>();
       for (const item of timeline) {
         const [word, state] = kinds[str(item.kind)] || [str(item.kind), "wait"];
+        const eventKey = `${item.at}|${item.kind}|${item.sequence || ""}|${item.text}`;
         const li = h(
           "li",
-          "",
+          !stale && previousEvents && !previousEvents.has(eventKey) ? "is-new" : "",
           `<time>${clock(item.at)}</time><i aria-hidden="true"></i><b>${esc(word)}</b><span>${esc(item.text)}</span>`,
         );
         li.dataset.state = state;
@@ -958,6 +1064,10 @@ export function createBoardPanel(ports: BoardPanelPorts) {
           }
         }
         ol.append(li);
+        events.add(eventKey);
+      }
+      if (!stale) {
+        previousEvents = timeline.length ? events : (previousEvents ?? events);
       }
       host.fill("timeline", timeline.length ? ol : empty("暂无记录"));
       const rawItems = list(view.raw),
@@ -996,6 +1106,7 @@ export function createBoardPanel(ports: BoardPanelPorts) {
     memoryGeneration++;
     boxes.clear();
     pendingActions.clear();
+    resetMotion();
   }
   return { paint, fillMemory, reset, badge, invalidate, showUnavailable };
 }

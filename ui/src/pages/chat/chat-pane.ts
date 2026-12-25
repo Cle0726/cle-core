@@ -24,6 +24,7 @@ import { attachContextCompactPane } from "../../lib/composer-extensions/context-
 import type { LiveVoiceController } from "../../lib/composer-extensions/live-voice.ts";
 import { isGatewayMethodAdvertised } from "../../lib/gateway-methods.ts";
 import { registerMetreBackstageSource } from "../../lib/metre-backstage-boot.ts";
+import { groupedPresentationModels } from "../../lib/model-picker/catalog-order.ts";
 import { resolveSessionDisplayName } from "../../lib/session-display.ts";
 import { resolveSessionKey, scopedAgentParamsForSession } from "../../lib/sessions/index.ts";
 import {
@@ -47,8 +48,8 @@ import {
   syncSelectedSessionMessageSubscription,
 } from "./chat-history.ts";
 import { guardChatPaneRender } from "./chat-pane-render-guard.ts";
-import { markQueuedChatSendsWaitingForReconnect } from "./chat-queue.ts";
 import "./components/ask-user-card.ts";
+import { markQueuedChatSendsWaitingForReconnect } from "./chat-queue.ts";
 import { dismissRealtimeTalkError } from "./chat-realtime.ts";
 import { startChatResume, type ChatResumeController } from "./chat-resume.ts";
 import {
@@ -124,6 +125,7 @@ import {
   type MetreFilesControllerApi,
   whenDeferredScriptsRan,
 } from "./metre-files-controller.ts";
+import { qualified, toModelLikes } from "./model-catalog-presentation.ts";
 import { createPlanCardDom, type PlanCardDom } from "./plan-card-dom.ts";
 import { createPlanController, type PlanController } from "./plan-controller.ts";
 import {
@@ -161,9 +163,9 @@ import {
 } from "./run-notify-host.ts";
 import { getRunNotifyStore } from "./run-notify-store.ts";
 import { createRunStatusRuntime } from "./run-status-runtime.ts";
+import "./components/side-by-side-panel.ts";
 import { bindRunStatusVisibility } from "./run-status-visibility.ts";
 import { scheduleChatScroll } from "./scroll.ts";
-import "./components/side-by-side-panel.ts";
 import { clearChatMessagesFromCache } from "./session-message-cache.ts";
 import {
   interceptSideBySideComposerSend,
@@ -943,6 +945,10 @@ class ChatPane extends LitElement {
       getAvailableModels: () =>
         sideBySideModelOptionsFromCatalog(this.state?.chatModelCatalog ?? []).map(
           (option) => option.value,
+        ),
+      getHistoryModelOptions: () =>
+        groupedPresentationModels(toModelLikes(this.state?.chatModelCatalog ?? [])).map(
+          (model) => ({ value: qualified(model), label: model.name || model.id }),
         ),
     });
     const sideBySideUnsubscribe = sideBySideController.subscribe(() => this.requestUpdate());
@@ -1775,7 +1781,7 @@ class ChatPane extends LitElement {
         this.processCardController?.getSnapshot(cardKey) ?? null,
       onPinkieRunStatusAction: (id) => {
         if (id === "stop") {
-          void state.handleAbortChat({ preserveDraft: true });
+          void state.handleAbortChat({ preserveDraft: true, manualStop: true });
         } else if (id === "skip") {
           void this.runStatusRuntime?.skip();
         } else {
@@ -1987,7 +1993,7 @@ class ChatPane extends LitElement {
         dismissRealtimeTalkError(state as never);
         state.requestUpdate?.();
       },
-      onAbort: () => void state.handleAbortChat({ preserveDraft: true }),
+      onAbort: () => void state.handleAbortChat({ preserveDraft: true, manualStop: true }),
       onQueueRemove: state.removeQueuedMessage,
       onQueueRetry: (id) => void state.retryQueuedChatMessage(id),
       onQueueSteer: (id) => {

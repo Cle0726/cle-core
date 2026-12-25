@@ -51,6 +51,7 @@ import {
   sideBySideStateAfterAdopt,
   sideBySideStateAfterDiscard,
   sideBySideSupportedAfterError,
+  type SideBySideModelOption,
   type SideBySideModelPair,
   type SideBySideSendDecision,
   type SideBySideSide,
@@ -169,6 +170,8 @@ export interface SideBySideControllerOptions {
   getCurrentModel?: () => string | undefined;
   /** Optional: available model identifiers for initial pair resolution. */
   getAvailableModels?: () => readonly string[] | undefined;
+  /** Presented picker catalog for the anchored history chooser. */
+  getHistoryModelOptions?: () => readonly SideBySideModelOption[];
   /** Optional coexistence override (tests). */
   isLegacyActive?: () => boolean;
   /** Optional storage override (tests). */
@@ -1056,7 +1059,10 @@ export function createSideBySideController(
     const row = create("span", "pinkie-sbs-pick pinkie-sbs__pick");
     catalogPrimed = true;
     const pair = compatPair(sessionKey);
-    const available = options.getAvailableModels?.() ?? [];
+    const available =
+      options.getHistoryModelOptions?.() ??
+      (options.getAvailableModels?.() ?? []).map((value) => ({ value, label: value }));
+    const availableValues = new Set(available.map((model) => model.value));
     const go = create("button", "pinkie-sbs__btn pinkie-sbs__go", SIDE_BY_SIDE_COPY.start);
     go.type = "button";
     go.disabled = !isValidModelPair(pair);
@@ -1078,8 +1084,13 @@ export function createSideBySideController(
           index === 0 ? SIDE_BY_SIDE_COPY.leftPlaceholder : SIDE_BY_SIDE_COPY.rightPlaceholder,
         ),
       );
-      for (const value of new Set([...(pair[index] ? [pair[index]] : []), ...available])) {
-        select.append(option(value, value));
+      // Preserve a current model absent from the picker, as the legacy chooser
+      // does, without moving an existing catalog entry ahead of the human order.
+      if (pair[index] && !availableValues.has(pair[index])) {
+        select.append(option(pair[index], pair[index]));
+      }
+      for (const model of available) {
+        select.append(option(model.value, model.label));
       }
       select.value = pair[index];
       select.addEventListener("change", () => {

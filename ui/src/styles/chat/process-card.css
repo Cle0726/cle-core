@@ -17,10 +17,36 @@
   margin: 0;
   padding: 0;
 }
+/* The Product process presentation already projects the model's thinking
+   into its own disclosure. Do not simultaneously display its old Reasoning
+   box, but leave the ordinary unbranded renderer and unrelated blocks alone. */
+:where(html[data-laolao-mode]) .chat-group .chat-thinking {
+  display: none;
+}
 :where(.pinkie-process) {
   box-sizing: border-box;
   width: 100%;
   margin: 0 0 4px;
+}
+/* The standalone process card still needs its original pearl-glass fallback
+   when no thread Stage styles the card. Require the actual card wrapper so
+   an independent timeline grouping's width does not acquire a second border.
+   Stage's contextual selectors and the night/Metre skins own their chrome
+   at higher specificity. */
+:where(.chat-group--process > .chat-group-messages) > .pinkie-process {
+  border-radius: 18px;
+  background: linear-gradient(135deg, rgba(255, 253, 254, 0.74), rgba(255, 247, 251, 0.52));
+  border: 1px solid rgba(255, 255, 255, 0.64);
+  box-shadow:
+    inset 0 0 0 1px rgba(217, 89, 143, 0.1),
+    0 6px 20px rgba(111, 45, 74, 0.045);
+  transition: box-shadow 0.4s;
+  interpolate-size: allow-keywords;
+}
+:where(.chat-group--process > .chat-group-messages) > .pinkie-process[data-live="1"] {
+  box-shadow:
+    inset 0 0 0 1px rgba(233, 79, 145, 0.26),
+    0 6px 22px rgba(233, 79, 145, 0.08);
 }
 :where(.pinkie-process__live-text > .chat-group) > .chat-group-messages {
   max-width: none;
@@ -107,6 +133,11 @@
   gap: 8px;
   list-style: none;
   cursor: pointer;
+}
+/* Keep the Product disclosure header click-only as before; the actual
+   thinking body remains selectable. */
+:where(html[data-laolao-mode] .pinkie-process) > .pinkie-process__summary {
+  user-select: none;
 }
 :where(.pinkie-process__summary)::-webkit-details-marker {
   display: none;

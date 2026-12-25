@@ -486,8 +486,10 @@ html[data-laolao-mode="metre"].pk-run-on .chat-new-messages {
     transform: none;
   }
 }
-/* Keep the legacy palette in coexistence; apply native contrast only as
-   fallback when the retained script no longer has its stylesheet. */
+/* Keep the legacy palette in coexistence. The darker native fallback is
+   deliberate: #c2457c fails AA on the actual translucent daytime glass
+   (2.39:1 at its 74%-opaque stop over black; #831a4a reaches 4.80:1).
+   Do not copy the insufficient legacy ink back when its sheet retires. */
 :where(
     html:not(
       [data-pinkie-night],
