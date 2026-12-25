@@ -248,6 +248,29 @@ describe("Pinkie shell", () => {
     );
   });
 
+  it("orders advertised routes by the catalog presentation without adding an unlisted route", () => {
+    const extra: Partial<ChatModelControlsProps> = {
+      modelCatalog: [
+        { id: "gemini-3-pro", name: "Gemini 3 Pro", provider: "google" },
+        { id: "gemini-3-flash", name: "Gemini 3 Flash", provider: "google" },
+        { id: "gpt-5.2", name: "GPT-5.2", provider: "openai" },
+        { id: "claude-sonnet-4-6", name: "Claude Sonnet 4.6", provider: "anthropic" },
+        { id: "grok-4.5", name: "Grok 4.5", provider: "xai" },
+      ],
+      sessionsResult: createSessionsListResult({ model: "unlisted", modelProvider: "mm" }),
+      onRequestUpdate: () => paint(extra),
+    };
+    paint(extra);
+    tab("all").click();
+    expect(visible()).toEqual([
+      "openai/gpt-5.2",
+      "google/gemini-3-flash",
+      "google/gemini-3-pro",
+      "anthropic/claude-sonnet-4-6",
+      "xai/grok-4.5",
+    ]);
+  });
+
   it("keeps its discoverable surface and the empty state when the catalog has no rows", () => {
     paint({
       modelCatalog: [],

@@ -29,6 +29,7 @@ import {
 } from "../../../lib/chat/thinking.ts";
 import { tempoOf, tempoPeriod } from "../../../lib/metre-skin/metre-skin.ts";
 import "./chat-model-controls-artwork.css";
+import { groupedPresentationModels } from "../../../lib/model-picker/catalog-order.ts";
 import { brandIconStyle, surfaceBrand } from "../../../lib/model-picker/catalog-surface.ts";
 import { saveTierChoice, setEnhancement } from "../../../lib/model-picker/reasoning-tiers.ts";
 import { getSafeLocalStorage } from "../../../local-storage.ts";
@@ -1056,8 +1057,23 @@ function renderChatModelReasoningSelect(params: {
       .filter((entry) => entry.available !== false)
       .map((entry) => [qualified(entry).toLowerCase(), entry]),
   );
+  // Rank existing advertised options using the same family-aware catalog
+  // presentation as Settings and the legacy picker. Do not use this list to
+  // add or remove routes: the native availability check remains authoritative.
+  const presentationRank = nativeOwner
+    ? new Map(
+        groupedPresentationModels(toModelLikes(catalog), selectedModelValue).map((entry, rank) => [
+          qualified(entry).toLowerCase(),
+          rank,
+        ]),
+      )
+    : new Map<string, number>();
+  const optionRank = (option: FoldedModelOption<ChatModelProviderOption>) =>
+    presentationRank.get(option.value.toLowerCase()) ?? Number.MAX_SAFE_INTEGER;
   const surfaceOptions = nativeOwner
-    ? displayOptions.filter((option) => availableRoutes.has(option.value.toLowerCase()))
+    ? displayOptions
+        .filter((option) => availableRoutes.has(option.value.toLowerCase()))
+        .toSorted((a, b) => optionRank(a) - optionRank(b))
     : [];
   const surface = resolveModelSurface({
     sessionKey,

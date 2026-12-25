@@ -130,14 +130,37 @@ it("keeps the native effort popup anchored when only the effort button changes s
     details.style.cssText = "flex:0 0 130px;width:130px;position:relative;";
     const effort = root.querySelector<HTMLButtonElement>("[data-cle-effort-trigger]")!;
     effort.style.cssText = "width:60px;max-width:none;flex:0 0 60px;";
+    const summary = details.querySelector<HTMLElement>("summary")!;
+    summary.click();
+    root.querySelector<HTMLButtonElement>('[data-pinkie-model-filter="all"]')!.click();
+    await vi.waitFor(() =>
+      expect(
+        details
+          .querySelector("[data-pinkie-picker-surface]")
+          ?.hasAttribute("data-cle-popup-bounded"),
+      ).toBe(true),
+    );
+    const browser = root.querySelector<HTMLElement>(".chat-controls__model-browser")!;
+    const row = root.querySelector<HTMLButtonElement>("[data-chat-model-option]")!;
+    // The catalog scroller owns the 2px inset; stock provider wrappers must not
+    // add another 8px inset or clip the native row.
+    expect(row.getBoundingClientRect().left - browser.getBoundingClientRect().left).toBeCloseTo(
+      2,
+      0,
+    );
+    expect(row.getBoundingClientRect().width).toBeCloseTo(browser.clientWidth - 4, 0);
+    summary.click();
+    expect(details.open).toBe(false);
     effort.click();
     const menu = details.querySelector<HTMLElement>("[data-pinkie-picker-surface]")!;
     await vi.waitFor(() => expect(menu.hasAttribute("data-cle-popup-bounded")).toBe(true));
     const left = () => Number.parseFloat(menu.style.getPropertyValue("--cle-picker-left"));
-    const initial = left();
-    expect(menu.getBoundingClientRect().bottom).toBeLessThanOrEqual(
-      composer.getBoundingClientRect().top,
+    await vi.waitFor(() =>
+      expect(menu.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+        composer.getBoundingClientRect().top,
+      ),
     );
+    const initial = left();
     expect(getComputedStyle(effort).backgroundColor).not.toBe("rgba(0, 0, 0, 0)");
     effort.style.cssText = "width:120px;max-width:none;flex:0 0 120px;";
     await vi.waitFor(() => expect(left()).toBeCloseTo(initial + 60, 0));
