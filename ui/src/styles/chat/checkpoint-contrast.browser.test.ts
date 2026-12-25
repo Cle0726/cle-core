@@ -3,6 +3,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { renderMessageGroup } from "../../pages/chat/components/chat-message.ts";
 import "./grouped.css";
 import "./message-actions.css";
+import "../boot/755-session-cards.css";
 import "./checkpoint.css";
 
 const root = document.documentElement;
@@ -160,3 +161,62 @@ it("matches the legacy checkpoint order and keeps the button at the end of the a
   expect(nativeOrder).toBe("1");
   expect(checkpoint.getBoundingClientRect().toJSON()).toEqual(nativeBounds);
 });
+
+it.each([820, 1280])(
+  "keeps the fork action before the checkpoint independent of producer mount order at %ipx",
+  (width) => {
+    root.setAttribute("data-laolao-mode", "chat");
+    host = document.createElement("section");
+    host.style.width = `${width - 100}px`;
+    document.body.append(host);
+    render(
+      renderMessageGroup(
+        {
+          kind: "group",
+          key: "fixture-fork-checkpoint",
+          role: "assistant",
+          timestamp: 1,
+          isStreaming: false,
+          messages: [
+            {
+              key: "msg:assistant:1:0",
+              message: {
+                role: "assistant",
+                content: "Fixture answer",
+                timestamp: 1,
+                __openclaw: { id: "a1" },
+              },
+            },
+          ],
+        },
+        {
+          showReasoning: false,
+          sessionKey: "agent:main:main",
+          checkpoint: { targets: new Map([["a1", 1]]), busy: false, open: vi.fn() },
+        },
+      ),
+      host,
+    );
+    const actions = host.querySelector<HTMLElement>(".chat-group-footer-actions")!;
+    const checkpoint = actions.querySelector<HTMLElement>(".pinkie-ckpt")!;
+    const button = checkpoint.querySelector<HTMLButtonElement>(".pinkie-ckpt__btn")!;
+    const fork = document.createElement("button");
+    fork.className = "pinkie-fork-action pinkie-card-action";
+    fork.textContent = "从这里分出去";
+    actions.insertBefore(fork, checkpoint);
+    button.focus();
+    // Both independent legacy producers originally mounted the fork first.
+    // Use that measured layout as the reference for native's reversed mount.
+    const legacyBounds = [fork, checkpoint].map((item) => item.getBoundingClientRect().toJSON());
+    expect(legacyBounds[0].right).toBeLessThanOrEqual(legacyBounds[1].left);
+    // Native checkpoint renders with the message before the session-card runtime
+    // appends its fork action, and asynchronous legacy coexistence can do so too.
+    actions.append(fork);
+    expect(actions.lastElementChild).toBe(fork);
+    expect(getComputedStyle(fork).order).toBe("1");
+    expect([fork, checkpoint].map((item) => item.getBoundingClientRect().toJSON())).toEqual(
+      legacyBounds,
+    );
+    expect(getComputedStyle(checkpoint).opacity).toBe("1");
+  },
+);
