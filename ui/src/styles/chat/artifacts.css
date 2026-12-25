@@ -747,8 +747,10 @@ html:not([data-laolao-mode="metre"]) .pinkie-file-cards > .pinkie-file-card {
   margin-top: 14px;
 }
 
-/* N4 shortcut sheet */
-.pinkie-shortcuts {
+/* N4 shortcut sheet: outrank the retained host modal's generic width and
+   include its padding in the viewport-constrained border box. */
+.laolao-modal.pinkie-shortcuts {
+  box-sizing: border-box;
   width: min(760px, calc(100vw - 32px));
   max-height: calc(100vh - 48px);
   overflow: auto;

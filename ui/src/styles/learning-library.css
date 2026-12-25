@@ -232,6 +232,11 @@ html:not(#p1):not(#p2) .pinkie-reader [hidden] {
   color: var(--lib-muted);
   font-size: 17px;
 }
+/* The desk's generic icon-only round-button rule has an ID selector. Keep
+   the library remove action on its own muted ink without recoloring peers. */
+#pinkie-study-desk .pinkie-library button.pinkie-library__remove:has(> .desk-icon:only-child) {
+  color: var(--lib-muted);
+}
 .pinkie-library__empty {
   font-size: 13px;
   line-height: 1.9;

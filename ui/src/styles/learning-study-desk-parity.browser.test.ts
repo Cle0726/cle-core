@@ -1,6 +1,7 @@
 import { afterEach, expect, it } from "vitest";
 import { page } from "vitest/browser";
 import base from "./base.css?inline";
+import drillPaper from "./boot/261-study-desk-drill-paper.css?inline";
 import devices from "./learning-devices.css?inline";
 import explore from "./learning-explore.css?inline";
 import inline from "./learning-inline.css?inline";
@@ -37,6 +38,7 @@ function setup(width: number) {
     explore,
     views,
     stage,
+    drillPaper,
   ].join("\n");
   document.head.append(style);
   fixture = document.createElement("div");
@@ -217,5 +219,48 @@ it.each(["day", "night"])(
     expect(remove.fontSize).toBe("17px");
     expect(remove.padding).toBe("0px");
     expect(remove.color).toBe(theme === "night" ? "rgb(142, 130, 148)" : "rgb(114, 101, 119)");
+  },
+);
+
+// The later host theme still dims every disabled button. Answer feedback is
+// not an unavailable action and must remain legible without the legacy desk.
+it("keeps answered options opaque even when the protected host theme loads last", async () => {
+  await page.viewport(820, 800);
+  setup(820);
+  fixture!
+    .querySelector("#pinkie-study-desk")!
+    .insertAdjacentHTML(
+      "beforeend",
+      '<button class="opt answered ok" disabled>answered</button><button class="opt" disabled>other option</button>',
+    );
+  fixture!.insertAdjacentHTML(
+    "beforeend",
+    '<button class="outside-disabled" disabled>outside</button>',
+  );
+  style!.textContent += `\n:where(button, .btn)[disabled], :where(button, .btn)[aria-disabled="true"] { opacity: 0.44 !important; filter: grayscale(0.18) saturate(0.72) !important; cursor: not-allowed !important; transform: none !important; box-shadow: none !important; }`;
+  expect(computed(".opt.answered").opacity).toBe("1");
+  expect(computed(".opt.answered").filter).toBe("none");
+  expect(computed(".outside-disabled").opacity).toBe("0.44");
+  expect(computed(".opt:not(.answered)").opacity).toBe("0.44");
+});
+
+it.each(["day", "night"])(
+  "uses library muted ink for the actual icon child (%s)",
+  async (theme) => {
+    await page.viewport(820, 800);
+    setup(820);
+    const wrapper = fixture!.querySelector("#pinkie-study-desk")!;
+    wrapper.classList.add("pk-ink");
+    wrapper.setAttribute("data-theme", theme);
+    wrapper.insertAdjacentHTML(
+      "beforeend",
+      '<div class="pinkie-library"><button class="pinkie-library__remove"><svg class="desk-icon" viewBox="0 0 16 16"><path d="M0 0L16 16"/></svg></button></div>',
+    );
+    const control = wrapper.querySelector<HTMLElement>(".pinkie-library__remove")!;
+    const reference = document.createElement("span");
+    reference.style.color = "var(--lib-muted)";
+    control.parentElement!.append(reference);
+    expect(getComputedStyle(control).color).toBe(getComputedStyle(reference).color);
+    expect(getComputedStyle(control).padding).toBe("0px");
   },
 );
