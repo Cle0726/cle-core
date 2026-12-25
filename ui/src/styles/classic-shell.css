@@ -574,16 +574,16 @@ html[data-laolao-classic-shell="1"]:where(
 }
 
 :where(:root:not(:has(> head > link[rel~="stylesheet"][href*="laolao-classic-shell.css"])))
-  .laolao-classic-breadcrumb
-  strong {
+  :where(.laolao-classic-breadcrumb)
+  strong.laolao-classic-breadcrumb__mode {
   color: #d5427f;
   font-size: 14px;
   font-weight: 800;
 }
 
 :where(:root:not(:has(> head > link[rel~="stylesheet"][href*="laolao-classic-shell.css"])))
-  .laolao-classic-breadcrumb
-  em {
+  :where(.laolao-classic-breadcrumb)
+  em.laolao-classic-breadcrumb__page {
   color: #df4b88;
   font-style: normal;
   font-weight: 650;
