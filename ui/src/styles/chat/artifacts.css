@@ -491,7 +491,8 @@ html[data-pinkie-night] .pinkie-art-viewer {
   padding: 8px 18px;
   border-top: 1px solid var(--pa-line);
 }
-.pinkie-art-confirm {
+/* Retained sidebar styles may be loaded after the native artifact sheet. */
+.laolao-modal-mask.pinkie-art-confirm {
   z-index: 2147482500;
 }
 .pinkie-art-confirm__text {
