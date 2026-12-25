@@ -21,16 +21,17 @@
  *
  * Not ported: B-I2 image-viewer colours (already in chat/image-viewer.css). */
 
+/* 列数用 :nth-last-child 数，不用 table:has(…)：原因见 has-invalidation.test.ts */
 /* B-M1 wide tables (>= 4 columns, same numbers as the legacy redesign rule) */
 html[data-laolao-mode="metre"] .chat-group.assistant .chat-text table {
   box-sizing: border-box;
   max-width: 100%;
   overscroll-behavior-x: contain;
 }
-html[data-laolao-mode="metre"] .chat-group.assistant .chat-text table:has(tr > :nth-child(4)) :is(th, td) {
+html[data-laolao-mode="metre"] .chat-group.assistant .chat-text table tr > :is(th, td):is(:where(:first-child):nth-last-child(n+4), :where(:first-child:nth-last-child(n+4)) ~ :nth-child(n)) {
   min-width: 84px;
 }
-html[data-laolao-mode="metre"] .chat-group.assistant .chat-text table:has(tr > :nth-child(4)) :is(th, td):nth-child(n+3) {
+html[data-laolao-mode="metre"] .chat-group.assistant .chat-text table tr > :is(th, td):is(:where(:first-child):nth-last-child(n+4), :where(:first-child:nth-last-child(n+4)) ~ :nth-child(n)):nth-child(n+3) {
   min-width: 196px;
 }
 

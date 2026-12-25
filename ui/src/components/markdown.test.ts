@@ -1,5 +1,6 @@
 // Control UI tests cover markdown behavior.
-import { render } from "lit";
+import { html as litHtml, render } from "lit";
+import { unsafeHTML } from "lit/directives/unsafe-html.js";
 import { describe, expect, it, vi } from "vitest";
 import { i18n } from "../i18n/index.ts";
 import { renderMarkdownSidebar } from "../pages/chat/components/chat-sidebar.ts";
@@ -9,6 +10,7 @@ import {
   md,
   toSanitizedMarkdownHtml,
   toStreamingMarkdownHtml,
+  toStreamingMarkdownParts,
   toStreamingPlainTextHtml,
 } from "./markdown.ts";
 
@@ -1245,5 +1247,44 @@ describe("C.le. chat math keeps TeX for the Pinkie renderer (Super Pinkie patch 
     const container = htmlFragment(toSanitizedMarkdownHtml("$$\n\\frac{a}{b}\n$$"));
     const node = container.querySelector(".pk-math.pk-math--block");
     expect(node?.textContent).toBe("\\frac{a}{b}");
+  });
+});
+
+describe("toStreamingMarkdownParts", () => {
+  const reply = [
+    "## 标题 <b>一</b> & 二\n\n第一段，**重点** 和 `code`。\n第二行 a < b。\n\n",
+    "- 甲\n- 乙\n\n- 丙（空行之后还是同一个清单）\n\n",
+    "```js\nconst a = 1;\n\nconsole.log(a);\n```\n\n",
+    "| 项目 | 结果 |\n| --- | --- |\n| 甲 | 通过 |\n\n",
+    "> 引用一行\n\n[链接][ref] 收尾。\n\n[ref]: https://example.com\n\n最后一段还没写完",
+  ].join("");
+
+  function draw(host: HTMLElement, markdown: string) {
+    render(
+      litHtml`<div>${toStreamingMarkdownParts(markdown).map((part) => unsafeHTML(part))}</div>`,
+      host,
+    );
+    return host.firstElementChild as HTMLElement;
+  }
+
+  it("shows exactly what the single-string render shows, at every length", () => {
+    const host = document.createElement("div");
+    for (let end = 1; end <= reply.length; end += 1) {
+      const markdown = reply.slice(0, end);
+      const shown = draw(host, markdown).innerHTML.replace(/<!--.*?-->/g, "");
+      expect(shown).toBe(htmlFragment(toStreamingMarkdownHtml(markdown)).innerHTML);
+    }
+  });
+
+  it("keeps the DOM of finished blocks while the tail grows", () => {
+    const host = document.createElement("div");
+    const heading = draw(host, reply).querySelector("h2");
+    const table = host.querySelector("table");
+    expect(heading).not.toBeNull();
+    expect(table).not.toBeNull();
+    draw(host, `${reply}，又多了几个字`);
+    draw(host, `${reply}，又多了几个字。\n\n下一段`);
+    expect(host.querySelector("h2")).toBe(heading);
+    expect(host.querySelector("table")).toBe(table);
   });
 });

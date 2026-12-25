@@ -1098,7 +1098,9 @@ export function createCleStageController(
       lab.className = "cle-status";
       const b = doc.createElement("b");
       const span = doc.createElement("span");
+      span.className = "cle-status__what";
       const em = doc.createElement("em");
+      em.className = "cle-status__cmd";
       span.append(em);
       const i = doc.createElement("i");
       lab.append(b, span, i);
