@@ -85,9 +85,44 @@ describe("native CLE stage owns its unboxed row with retained Product cascade", 
         expect(legacy.backgroundImage).not.toBe("none");
         expect(legacy.boxShadow).not.toBe("none");
         expect(legacy.radius).toBe("18px");
+        // Disabling a linked sheet removes its CSS from the cascade but does not
+        // remove its link. Native styles must take over just as after retirement.
+        link.disabled = true;
+        expect(box()).toEqual(expectedBox);
+        link.disabled = false;
+        expect(box()).toEqual(legacy);
+        link.remove();
+        expect(box()).toEqual(expectedBox);
       } finally {
         frame.remove();
       }
     },
   );
+});
+
+it("styles the classless process label from retained Product JS without styling message prose", () => {
+  const { frame, doc } = mount(false);
+  try {
+    const summary = doc.querySelector("summary")!;
+    summary.innerHTML =
+      '<span class="cle-status"><b>完成</b><span><em>2 个步骤 · 用时 3 分钟</em></span><i></i></span>';
+    const paragraph = doc.createElement("p");
+    paragraph.innerHTML = "<em>正文</em>";
+    doc.body.append(paragraph);
+    const computed = (selector: string) =>
+      frame.contentWindow!.getComputedStyle(doc.querySelector(selector)!);
+    expect(computed(".cle-status em").fontStyle).toBe("normal");
+    expect(computed(".cle-status > span").textOverflow).toBe("ellipsis");
+    expect(computed("p em").fontStyle).toBe("italic");
+    const label = summary.querySelector(".cle-status > span")!;
+    label.setAttribute("data-mono", "");
+    const reference = doc.createElement("b");
+    reference.style.color = "var(--cle-cmd)";
+    doc.body.append(reference);
+    expect(computed(".cle-status > span").color).toBe(
+      frame.contentWindow!.getComputedStyle(reference).color,
+    );
+  } finally {
+    frame.remove();
+  }
 });

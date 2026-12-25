@@ -49,3 +49,60 @@ it("restores the original empty board, toolbar controls, dot pattern and selecti
     }
   }
 });
+
+it("does not turn a denied get into a successful empty board", async () => {
+  const url = location.href;
+  history.replaceState(null, "", "?session=agent:thinking:denied");
+  const board = createWhiteboardController({
+    win: window as unknown as Window & Record<string, unknown>,
+    doc: document,
+    request: async () => ({ ok: false, error: "本地拒绝" }),
+  });
+  try {
+    await board.open();
+    expect(document.querySelector(".pk-whiteboard__status")?.textContent).toBe(
+      "白板没连上：本地拒绝",
+    );
+    expect(document.querySelector<HTMLElement>(".pk-whiteboard__empty")?.hidden).toBe(true);
+  } finally {
+    board.dispose();
+    history.replaceState(null, "", url);
+  }
+});
+
+it("reconciles a denied write from a full server snapshot", async () => {
+  const url = location.href;
+  const key = "agent:thinking:reconcile";
+  history.replaceState(null, "", `?session=${key}`);
+  const request = vi.fn(async (method: string) =>
+    method === "pinkie.whiteboard.apply"
+      ? { ok: false, error: "本地拒绝" }
+      : { ok: true, items: [], rev: 7 },
+  );
+  const board = createWhiteboardController({
+    win: window as unknown as Window & Record<string, unknown>,
+    doc: document,
+    request,
+  });
+  try {
+    await board.open();
+    const dialog = document.querySelector<HTMLElement>(".pk-whiteboard")!;
+    dialog.querySelector<HTMLButtonElement>('[data-tool="note"]')!.click();
+    const svg = dialog.querySelector<SVGSVGElement>("svg")!;
+    svg.dispatchEvent(new MouseEvent("pointerdown", { clientX: 175, clientY: 190 }));
+    svg.dispatchEvent(new MouseEvent("pointerup"));
+    await vi.waitFor(() => {
+      expect(request.mock.calls.map(([method]) => method)).toEqual([
+        "pinkie.whiteboard.get",
+        "pinkie.whiteboard.apply",
+        "pinkie.whiteboard.get",
+      ]);
+    });
+    expect(request).toHaveBeenLastCalledWith("pinkie.whiteboard.get", { key, since: 0 });
+    expect(dialog.querySelector(".pk-whiteboard__status")?.textContent).toBe("没存上：本地拒绝");
+    expect(dialog.querySelector<HTMLElement>(".pk-whiteboard__empty")?.hidden).toBe(false);
+  } finally {
+    board.dispose();
+    history.replaceState(null, "", url);
+  }
+});

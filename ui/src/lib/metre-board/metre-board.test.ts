@@ -352,6 +352,44 @@ describe("createMetreBoard api", () => {
     vi.restoreAllMocks();
   });
 
+  it("finishes a pending leave immediately when reduced motion is enabled", () => {
+    vi.useFakeTimers();
+    vi.spyOn(document, "hidden", "get").mockReturnValue(false);
+    root.setAttribute("data-laolao-mode", "metre");
+    const created = createMetreBoard({ doc: document, win: window });
+    disposers.push(created.dispose);
+    created.start();
+    const closed = vi.fn();
+    window.addEventListener("pinkie:metre-board-closed", closed);
+    try {
+      created.api.open();
+      const panel = document.getElementById("pk-metre-board")!;
+      created.api.close();
+      expect(panel.hidden).toBe(false);
+      expect(panel.classList.contains("is-leaving")).toBe(true);
+      window.dispatchEvent(new Event("pinkie:motion-change"));
+      expect(panel.hidden).toBe(false);
+      expect(closed).not.toHaveBeenCalled();
+
+      root.setAttribute("data-pinkie-reduce-motion", "");
+      window.dispatchEvent(new Event("pinkie:motion-change"));
+      expect(panel.hidden).toBe(true);
+      expect(panel.classList.contains("is-leaving")).toBe(false);
+      expect(root.hasAttribute("data-metre-board")).toBe(false);
+      expect(closed).toHaveBeenCalledTimes(1);
+      vi.advanceTimersByTime(210);
+      expect(closed).toHaveBeenCalledTimes(1);
+
+      created.api.open();
+      window.dispatchEvent(new Event("pinkie:motion-change"));
+      expect(panel.hidden).toBe(false);
+      expect(created.api.isOpen).toBe(true);
+      expect(closed).toHaveBeenCalledTimes(1);
+    } finally {
+      window.removeEventListener("pinkie:metre-board-closed", closed);
+    }
+  });
+
   it("falls back after 210ms, cancels a stale close and closes immediately offscreen", () => {
     vi.useFakeTimers();
     vi.spyOn(document, "hidden", "get").mockReturnValue(false);

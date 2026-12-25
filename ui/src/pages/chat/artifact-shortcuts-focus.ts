@@ -1,15 +1,21 @@
 // N4 has a single button and static text. The dialog itself is the scroll
 // container, so it only needs a second keyboard stop when the text overflows.
-export function createShortcutSheetFocus(box: HTMLElement, close: HTMLButtonElement) {
-  const doc = box.ownerDocument;
+export function shortcutSheetOpener(doc: Document): HTMLElement | null {
   let active = doc.activeElement;
   while (active?.shadowRoot?.activeElement) {
     active = active.shadowRoot.activeElement;
   }
-  const opener =
-    active instanceof HTMLElement && active !== doc.body && active !== doc.documentElement
-      ? active
-      : null;
+  return active instanceof HTMLElement && active !== doc.body && active !== doc.documentElement
+    ? active
+    : null;
+}
+
+export function createShortcutSheetFocus(
+  box: HTMLElement,
+  close: HTMLButtonElement,
+  opener: HTMLElement | null,
+) {
+  const doc = box.ownerDocument;
 
   function updateStops(): boolean {
     const overflowing = box.clientHeight > 0 && box.scrollHeight > box.clientHeight;

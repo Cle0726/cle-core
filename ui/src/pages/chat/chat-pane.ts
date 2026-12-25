@@ -2050,7 +2050,7 @@ class ChatPane extends LitElement {
               view: sideBySideSnapshot.view,
               texts: sideBySideSnapshot.texts,
               words: sideBySideWords(document.documentElement.getAttribute("data-laolao-mode")),
-              modelNames: sideBySideModelNames,
+              modelNames: sideBySideSnapshot.catalogPrimed ? sideBySideModelNames : undefined,
             } satisfies SideBySidePanelView)
           : null,
       sideBySidePanelHandlers: {

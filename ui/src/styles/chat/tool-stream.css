@@ -69,20 +69,33 @@
   background: color-mix(in srgb, var(--accent) 10%, transparent);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 18%, transparent);
 }
+/* An independently loaded legacy owner may outlive its standalone sheet.
+   Preserve its count capsule in both themes without altering the native
+   .chat-tool-stream-footer or its single-owner visibility rules. */
 .laolao-tool-stream-footer {
   align-self: center;
   margin: 7px 0 3px;
   padding: 3px 14px;
   border-radius: 999px;
-  background: color-mix(in srgb, currentColor 10%, transparent);
+  background: rgba(120, 120, 128, 0.12);
+  color: inherit;
   font-size: 10.5px;
-  white-space: normal;
+  opacity: 0.75;
+  white-space: nowrap;
   overflow-wrap: anywhere;
   max-width: 100%;
 }
 .laolao-tool-stream-footer--live {
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
-  color: var(--accent);
+  background: rgba(217, 80, 141, 0.12);
+  color: #c1467f;
+  opacity: 1;
+}
+html:is([data-pinkie-night], [data-theme-mode="dark"]) .laolao-tool-stream-footer {
+  background: rgba(255, 255, 255, 0.1);
+}
+html:is([data-pinkie-night], [data-theme-mode="dark"]) .laolao-tool-stream-footer--live {
+  background: rgba(230, 120, 170, 0.18);
+  color: #eb9ec2;
 }
 .chat-group--timeline-step :is(.chat-timeline-text-row, .chat-timeline-tool-row) {
   min-width: 0;

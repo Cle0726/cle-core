@@ -719,6 +719,48 @@ describe("side-by-side controller: coexistence & ref-counted Pinkie bridge", () 
     expect(pinkieGlobal()).toBeUndefined();
   });
 
+  it("keeps direct-start catalog and composer choices separate from an actual armed send", async () => {
+    const h = makeHarness();
+    const bridge = pinkieGlobal()?.["sideBySide"] as SideBySideBridge;
+    const explicit = { key: SESSION_KEY, models: ["model/a", "model/b"] as const, text: "direct" };
+    h.request.mockResolvedValueOnce(runningView());
+    expect(await bridge.start(explicit)).not.toBeNull();
+    expect(h.controller.getSnapshot(SESSION_KEY).catalogPrimed).toBe(false);
+    h.request.mockResolvedValueOnce({ ok: true });
+    await h.controller.discard(SESSION_KEY);
+
+    expect(h.controller.arm(SESSION_KEY, true, { currentModel: "model/c" })).toBe(true);
+    h.controller.setPick(SESSION_KEY, 1, "model/d");
+    h.request.mockResolvedValueOnce(runningView());
+    expect(await bridge.start(explicit)).not.toBeNull();
+    const during = h.controller.getSnapshot(SESSION_KEY);
+    expect(during.catalogPrimed).toBe(true);
+    expect(during.armed).toBe(true);
+    expect(during.pick).toEqual(["model/c", "model/d"]);
+    expect(h.controller.arm(SESSION_KEY, true)).toBe(false);
+    expect(h.controller.armed(SESSION_KEY)).toBe(true);
+    expect(h.controller.decideSend({ key: SESSION_KEY, text: "another draft" })).toMatchObject({
+      action: "toast",
+      message: SIDE_BY_SIDE_MESSAGES.WAIT,
+    });
+    expect(
+      h.request.mock.calls.filter(([method]) => method === "pinkie.chat.sideBySide"),
+    ).toHaveLength(2);
+    h.request.mockResolvedValueOnce({ ok: true });
+    await h.controller.discard(SESSION_KEY);
+    expect(h.controller.armed(SESSION_KEY)).toBe(true);
+    expect(h.controller.getSnapshot(SESSION_KEY).pick).toEqual(["model/c", "model/d"]);
+
+    h.request.mockResolvedValueOnce(runningView());
+    await h.controller.startComparison({ key: SESSION_KEY, text: "actual armed send" });
+    expect(h.request).toHaveBeenLastCalledWith("pinkie.chat.sideBySide", {
+      key: SESSION_KEY,
+      models: ["model/c", "model/d"],
+      text: "actual armed send",
+    });
+    expect(h.controller.armed(SESSION_KEY)).toBe(false);
+  });
+
   it("forwards the legacy .start entryId call to exactly the named pane and returns its view", async () => {
     const otherKey = "agent:main:other";
     const active = makeHarness();
