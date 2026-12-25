@@ -1,10 +1,13 @@
 /* 环境面板：右侧抽屉。当前项目在哪个文件夹、哪条分支、改了哪些文件、这个会话做出了什么，
- * 以及项目的「指令」和「记忆」入口。面板自己只读：数据来自 pinkie.fs.git、pinkie.artifacts.list 和
- * pinkie.project.bind（不带路径就是查绑定），点一行交给工作台、作品库、项目设置和记忆抽屉打开。 */
+ * 项目的「指令」「记忆」、手机连接开关、已启用的连接器和当前分支的 PR。
+ * 会改东西的只有两处，都要用户点：手机开关（pinkie.phone.set）和「标记为就绪」（pinkie.pr.markReady）。
+ * 其余只读，点一行交给工作台、作品库、项目设置、记忆抽屉和设置页打开。 */
 
 const MODES = new Set(["project", "learning", "unrestricted"]);
 const OPEN_KEY = "pinkie.env-panel.open";
 const LIMIT = 30;
+// PR 要跑 gh、连接器和手机状态很少变：一分钟问一次就够，别跟着面板的 8 秒走。
+const SLOW_MS = 60_000;
 // 智能体自己放在工作目录里的文件不算用户的改动。仓库里已跟踪的同名文件照常列。
 const AGENT_FILES =
   /^(?:(?:AGENTS|BOOTSTRAP|HEARTBEAT|IDENTITY|MEMORY|SOUL|TOOLS|USER)\.md$|memory\/)/;
@@ -33,6 +36,23 @@ interface Binding {
   name?: string;
 }
 
+interface Phone {
+  available?: boolean;
+  enabled?: boolean;
+  screen?: boolean;
+}
+
+interface Pr {
+  number: number;
+  title: string;
+  url?: string;
+  state?: string;
+  isDraft?: boolean;
+  additions?: number;
+  deletions?: number;
+  statusCheckRollup?: { conclusion?: string; state?: string }[];
+}
+
 interface Host {
   __laolaoSidebar?: { gwRequest?: Request };
   __pinkieWorkbench?: { show?: () => unknown; diff?: (path: string) => unknown };
@@ -52,6 +72,11 @@ export function installEnvPanel(win: Window = window): {
   let git: GitState | null = null;
   let outputs: Output[] = [];
   let binding: Binding | null = null;
+  let connectors: string[] = [];
+  let phone: Phone | null = null;
+  let pr: Pr | null = null;
+  let slowAt = 0;
+  let actionError = "";
   let shownKey = "";
   let failed = false;
   let timer = 0;
@@ -107,18 +132,95 @@ export function installEnvPanel(win: Window = window): {
     }
   }
 
+  const projectName = (bound: Binding) =>
+    bound.name || bound.root.split(/[\\/]/).findLast(Boolean) || bound.root;
+
+  const openSettings = () => {
+    if (binding) {
+      void host.PinkieArtifacts?.openProjectSettings?.(projectName(binding), binding.root);
+    }
+  };
+
+  // 绑了项目文件夹的，项目那一行带齿轮，点开项目设置。
+  function projectRow(name: string): HTMLElement {
+    if (!binding || !host.PinkieArtifacts?.openProjectSettings) {
+      return row("项目", name);
+    }
+    const element = row("项目", name, openSettings);
+    element.append(node("span", "pk-env__gear", "⚙"));
+    return element;
+  }
+
+  const toggleRow = (label: string, on: boolean, change: Record<string, boolean>) => {
+    const element = row("", label, () => void act("pinkie.phone.set", change));
+    element.setAttribute("role", "switch");
+    element.setAttribute("aria-checked", String(on));
+    element.append(node("span", "pk-env__switch"));
+    return element;
+  };
+
+  async function act(method: string, params: Record<string, unknown>): Promise<void> {
+    actionError = "";
+    try {
+      await host["__laolaoSidebar"]?.gwRequest?.(method, params, 60_000);
+    } catch (error) {
+      actionError = error instanceof Error ? error.message : "操作没有完成";
+    }
+    slowAt = 0;
+    await refresh();
+  }
+
+  function prCard(current: Pr): HTMLElement {
+    const card = node("div", "pk-env__pr");
+    const url = current.url || "";
+    const repo = url.match(/github\.com\/[^/]+\/([^/]+)\/pull\//)?.[1] ?? "";
+    const checks = current.statusCheckRollup ?? [];
+    const passed = checks.filter((check) =>
+      ["SUCCESS", "NEUTRAL", "SKIPPED"].includes(
+        (check.conclusion || check.state || "").toUpperCase(),
+      ),
+    ).length;
+    const title = row(
+      "",
+      current.title,
+      url ? () => void win.open(url, "_blank", "noopener") : undefined,
+    );
+    const meta = node("div", "pk-env__meta");
+    meta.append(
+      node("span", "", `${repo} #${current.number}`),
+      node("span", "pk-env__add", `+${current.additions ?? 0}`),
+      node("span", "pk-env__del", `−${current.deletions ?? 0}`),
+    );
+    if (checks.length) {
+      meta.append(node("span", "pk-env__checks", `检查 ${passed}/${checks.length}`));
+    }
+    card.append(title, meta);
+    if (current.isDraft && current.state === "OPEN") {
+      const ready = node("button", "pk-env__ready", "标记为就绪") as HTMLButtonElement;
+      ready.type = "button";
+      ready.addEventListener("click", () => {
+        ready.disabled = true;
+        void act("pinkie.pr.markReady", { sessionKey: sessionKey(), number: current.number });
+      });
+      card.append(ready);
+    }
+    return card;
+  }
+
   // 指令按项目文件夹存，没绑定文件夹的会话不给这一行；记忆按模式和项目分开，抽屉自己认。
   function projectRows(): HTMLElement[] {
     const rows: HTMLElement[] = [];
-    const bound = binding;
-    if (bound && host.PinkieArtifacts?.openProjectSettings) {
-      const name = bound.name || bound.root.split(/[\\/]/).findLast(Boolean) || bound.root;
-      rows.push(
-        row("", "指令", () => void host.PinkieArtifacts?.openProjectSettings?.(name, bound.root)),
-      );
+    if (binding && host.PinkieArtifacts?.openProjectSettings) {
+      rows.push(row("", "指令", openSettings));
     }
     if (host["__clekkMemoryUI"]?.open) {
       rows.push(row("", "记忆", () => void host["__clekkMemoryUI"]?.open?.()));
+    }
+    if (phone?.available) {
+      rows.push(toggleRow("手机连接", phone.enabled === true, { enabled: !phone.enabled }));
+      if (phone.enabled) {
+        rows.push(toggleRow("手机看屏幕", phone.screen === true, { screen: !phone.screen }));
+      }
     }
     return rows;
   }
@@ -133,6 +235,27 @@ export function installEnvPanel(win: Window = window): {
     return element;
   };
 
+  function changeSection(): HTMLElement {
+    const changes = (git?.changes ?? []).filter(
+      (change) =>
+        !AGENT_STATE.test(change.path) && !(change.status === "U" && AGENT_FILES.test(change.path)),
+    );
+    const changed = section(
+      changes.length ? `改动 ${changes.length}` : "改动",
+      changes.map((change) => row(change.status, change.path, () => void openChange(change.path))),
+      "没有改动",
+    );
+    if (failed) {
+      const error = node("div", "pk-env__empty", "打不开这个改动");
+      error.setAttribute("role", "alert");
+      changed.querySelector("h3")?.after(error);
+    }
+    if (pr) {
+      changed.querySelector("h3")?.after(prCard(pr));
+    }
+    return changed;
+  }
+
   function render(): void {
     const sections: HTMLElement[] = [];
     if (git?.repo) {
@@ -145,7 +268,7 @@ export function installEnvPanel(win: Window = window): {
         section(
           "环境",
           [
-            row("项目", name),
+            projectRow(name),
             row("目录", top),
             row("分支", [git.branch || "HEAD", drift].filter(Boolean).join(" ")),
             row("远端", git.upstream || "没有远端"),
@@ -154,28 +277,23 @@ export function installEnvPanel(win: Window = window): {
           "",
         ),
       );
-      const changes = (git.changes ?? []).filter(
-        (change) =>
-          !AGENT_STATE.test(change.path) &&
-          !(change.status === "U" && AGENT_FILES.test(change.path)),
-      );
-      const changed = section(
-        changes.length ? `改动 ${changes.length}` : "改动",
-        changes.map((change) =>
-          row(change.status, change.path, () => void openChange(change.path)),
-        ),
-        "没有改动",
-      );
-      if (failed) {
-        const error = node("div", "pk-env__empty", "打不开这个改动");
-        error.setAttribute("role", "alert");
-        changed.querySelector("h3")?.after(error);
-      }
-      sections.push(changed);
     } else {
       const environment = section("环境", [], git ? "不是 git 仓库" : "读不到项目");
       environment.append(...projectRows());
       sections.push(environment);
+    }
+    if (connectors.length) {
+      sections.push(
+        section(
+          "连接器",
+          connectors.map((name) =>
+            row("", name, () =>
+              doc.querySelector<HTMLElement>('a.sidebar-footer-icon[href$="config"]')?.click(),
+            ),
+          ),
+          "",
+        ),
+      );
     }
     sections.push(
       section(
@@ -190,6 +308,14 @@ export function installEnvPanel(win: Window = window): {
         "还没有",
       ),
     );
+    if (git?.repo) {
+      sections.push(changeSection());
+    }
+    if (actionError) {
+      const error = node("div", "pk-env__empty", actionError);
+      error.setAttribute("role", "alert");
+      sections.unshift(error);
+    }
     panel.replaceChildren(...sections);
   }
 
@@ -205,6 +331,11 @@ export function installEnvPanel(win: Window = window): {
       git = null;
       outputs = [];
       binding = null;
+      pr = null;
+      connectors = [];
+      phone = null;
+      slowAt = 0;
+      actionError = "";
       failed = false;
       panel.replaceChildren();
     }
@@ -224,10 +355,40 @@ export function installEnvPanel(win: Window = window): {
     if (key !== sessionKey() || panel.hidden) {
       return;
     }
+    if (Date.now() - slowAt >= SLOW_MS) {
+      slowAt = Date.now();
+      void refreshSlow(key, ask);
+    }
     git = status && status["ok"] !== false ? (status as GitState) : null;
     outputs = Array.isArray(list?.["items"]) ? (list["items"] as Output[]) : [];
     const found = bound?.["binding"] as Binding | null | undefined;
     binding = found?.root ? found : null;
+    render();
+  }
+
+  // 慢的单独问：gh 可能要好几秒，别让面板其它内容跟着等。
+  async function refreshSlow(
+    key: string,
+    ask: (
+      method: string,
+      params: Record<string, unknown>,
+    ) => Promise<Record<string, unknown> | null>,
+  ): Promise<void> {
+    const [status, list, link] = await Promise.all([
+      ask("pinkie.pr.status", { sessionKey: key }),
+      ask("pinkie.connectors.list", {}),
+      ask("pinkie.phone.status", {}),
+    ]);
+    if (key !== sessionKey() || panel.hidden) {
+      return;
+    }
+    const current = status?.["current"] as Pr | null | undefined;
+    pr = current?.number ? current : null;
+    const servers = Array.isArray(list?.["servers"])
+      ? (list["servers"] as { name?: string; enabled?: boolean }[])
+      : [];
+    connectors = servers.flatMap((server) => (server.name && server.enabled ? [server.name] : []));
+    phone = link as Phone | null;
     render();
   }
 

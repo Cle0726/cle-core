@@ -38,6 +38,47 @@ afterEach(() => {
 });
 
 describe("environment panel", () => {
+  it("shows the branch's PR, enabled connectors and phone switches, and acts only on a click", async () => {
+    const answers = {
+      "pinkie.fs.git": git,
+      "pinkie.pr.status": {
+        current: {
+          number: 7,
+          title: "购物车改版",
+          url: "https://github.com/me/shop/pull/7",
+          state: "OPEN",
+          isDraft: true,
+          additions: 12,
+          deletions: 3,
+          statusCheckRollup: [{ conclusion: "SUCCESS" }, { conclusion: "FAILURE" }],
+        },
+      },
+      "pinkie.connectors.list": {
+        servers: [
+          { name: "gmail", enabled: true },
+          { name: "off-one", enabled: false },
+        ],
+      },
+      "pinkie.phone.status": { available: true, enabled: true, screen: false },
+    };
+    const { gwRequest } = open("project", answers);
+    await vi.waitFor(() => expect(text()).toContain("shop #7"));
+    for (const part of ["购物车改版", "+12", "−3", "检查 1/2", "gmail", "手机连接"]) {
+      expect(text()).toContain(part);
+    }
+    expect(text()).not.toContain("off-one");
+    const writes = () => gwRequest.mock.calls.filter(([method]) => /set$|markReady/.test(method));
+    expect(writes()).toEqual([]);
+    document.querySelector<HTMLButtonElement>('[role="switch"][aria-checked="false"]')!.click();
+    document.querySelector<HTMLButtonElement>(".pk-env__ready")!.click();
+    await vi.waitFor(() =>
+      expect(writes().map(([method, params]) => [method, params])).toEqual([
+        ["pinkie.phone.set", { screen: true }],
+        ["pinkie.pr.markReady", { sessionKey: "agent:project:main", number: 7 }],
+      ]),
+    );
+  });
+
   it("opens the project's instructions and memory, instructions only with a bound folder", async () => {
     const openProjectSettings = vi.fn();
     const openMemory = vi.fn();
@@ -85,10 +126,13 @@ describe("environment panel", () => {
     }
     expect(gwRequest.mock.calls.map(([method]) => method).toSorted()).toEqual([
       "pinkie.artifacts.list",
+      "pinkie.connectors.list",
       "pinkie.fs.git",
+      "pinkie.phone.status",
+      "pinkie.pr.status",
       "pinkie.project.bind",
     ]);
-    const [change, output] = document.querySelectorAll<HTMLButtonElement>("button.pk-env__row");
+    const [output, change] = document.querySelectorAll<HTMLButtonElement>("button.pk-env__row");
     output?.click();
     expect(openViewer).toHaveBeenCalledExactlyOnceWith("a", { v: 2 });
     change?.click();

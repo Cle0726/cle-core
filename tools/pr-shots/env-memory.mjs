@@ -21,6 +21,31 @@ const scenario = {
       behind: 0,
       changes: [{ path: "src/cart.ts", status: "M" }],
     },
+    "pinkie.pr.status": {
+      ready: true,
+      current: {
+        number: 42,
+        title: "feat: 购物车支持优惠码",
+        url: "https://github.com/me/shop/pull/42",
+        state: "OPEN",
+        isDraft: true,
+        additions: 135,
+        deletions: 17,
+        statusCheckRollup: [
+          { conclusion: "SUCCESS" },
+          { conclusion: "SUCCESS" },
+          { state: "PENDING" },
+        ],
+      },
+    },
+    "pinkie.connectors.list": {
+      catalog: [],
+      servers: [
+        { name: "Gmail", enabled: true },
+        { name: "Notion", enabled: true },
+      ],
+    },
+    "pinkie.phone.status": { available: true, enabled: true, screen: false, phones: 1 },
     "pinkie.artifacts.list": { ok: true, items: [] },
     "pinkie.project.bind": { binding: { root, name: "shop" }, version: 1 },
     "pinkie.project.settings.get": {
