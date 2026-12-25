@@ -118,6 +118,8 @@ type ChatModelPickerDraft = {
   familyStopsKey?: string;
   /** Nine-tier slider: the tier picked in this draft ("" = back to default). */
   tier?: string;
+  /** A model-option change clears the previous route's remembered enhancement. */
+  resetTierChoice?: boolean;
   view?: "model" | "effort";
 };
 
@@ -643,8 +645,15 @@ export function renderChatModelControls(props: ChatModelControlsProps) {
     busy ||
     !props.gatewayAvailable ||
     (thinking.options.length === 0 && thinking.currentOverride === "");
+  const catalogReady =
+    props.connected &&
+    props.gatewayAvailable &&
+    !props.modelsLoading &&
+    (props.sessionsResult !== null || props.modelCatalog.length > 0);
   return renderChatModelReasoningSelect({
     catalog: props.modelCatalog,
+    catalogReady,
+    catalogAvailable: props.connected && props.gatewayAvailable,
     disabled,
     draftStore,
     fastMode,
@@ -725,6 +734,8 @@ function effortFrame(tier: string): string {
 
 function renderChatModelReasoningSelect(params: {
   catalog: readonly ModelCatalogEntry[];
+  catalogReady: boolean;
+  catalogAvailable: boolean;
   draftStore: ChatModelPickerDraftStore;
   fastMode: ChatFastModeSelectState;
   disabled: boolean;
@@ -811,6 +822,7 @@ function renderChatModelReasoningSelect(params: {
           storage: getSafeLocalStorage(),
           sessionKey,
           draftTier: draftNow?.tier,
+          ignoreStoredTier: Boolean(draftNow?.resetTierChoice),
           metre: document.documentElement.getAttribute("data-laolao-mode") === "metre",
         })
       : null;
@@ -849,7 +861,7 @@ function renderChatModelReasoningSelect(params: {
         selectedModelValue: draft.modelValue || selectedModelValue,
         selectedThinkingValue,
         thinkingDefaultValue,
-        nativeValues: nine.natives,
+        nativeValues: nine.wireValues,
         tier,
       });
       draft.modelValue = picked.model;
@@ -1049,6 +1061,11 @@ function renderChatModelReasoningSelect(params: {
     : [];
   const surface = resolveModelSurface({
     sessionKey,
+    catalogState: params.catalogAvailable
+      ? params.catalogReady
+        ? "settled"
+        : "loading"
+      : "unavailable",
     rows: surfaceOptions.map((option) => {
       const selected = option.sources.includes(selectedModelValue);
       const source = selected ? selectedModelValue : option.value;
@@ -1083,6 +1100,7 @@ function renderChatModelReasoningSelect(params: {
             data-chat-model-option=${entry.value}
             data-pinkie-brand=${surfaceRow?.brand ?? nothing}
             data-pinkie-context=${surfaceRow?.context ?? nothing}
+            data-pinkie-family=${nativeOwner && entry.family ? entry.value : nothing}
             title=${surfaceRow?.title ?? nothing}
             aria-label=${surfaceRow?.ariaLabel ?? nothing}
             style=${surfaceRow ? surfaceRowStyle(surfaceRow) : nothing}
@@ -1116,6 +1134,10 @@ function renderChatModelReasoningSelect(params: {
               // A different model gets its own slider ladder.
               draft.familyStops = undefined;
               draft.familyStopsKey = undefined;
+              if (nativeOwner) {
+                draft.tier = undefined;
+                draft.resetTierChoice = patched.model !== draft.initialModelValue;
+              }
               onRequestUpdate?.();
             }}
           >
@@ -1142,6 +1164,7 @@ function renderChatModelReasoningSelect(params: {
     <details
       class="chat-controls__session chat-controls__inline-select chat-controls__model"
       ?data-cle-native-model-picker=${nativeOwner}
+      data-pinkie-fallback-ready=${nativeOwner ? (params.catalogReady ? "1" : "0") : nothing}
       data-cle-picker-view=${nativeOwner ? view : nothing}
       data-pinkie-material=${materialTier ?? nothing}
       data-pinkie-outside-material=${materialTier ?? nothing}
@@ -1235,6 +1258,7 @@ function renderChatModelReasoningSelect(params: {
           : "chat-controls__inline-select-menu--combined"}"
         aria-label=${t("chat.selectors.model")}
         data-pinkie-picker-surface=${surface ? "1" : nothing}
+        aria-busy=${nativeOwner ? String(!params.catalogReady) : nothing}
         ?data-pinkie-keyboard=${surface?.keyboard ?? false}
         @pointerdown=${() => surface?.onPointerDown()}
         ${nativePickerLayout(nativeOwner, view)}
@@ -1408,7 +1432,12 @@ function renderChatModelReasoningSelect(params: {
                                 .value=${String(sliderIndex)}
                                 style=${`--reasoning-fill: ${sliderFillPercent(sliderIndex)}%`}
                                 data-chat-thinking-slider="true"
-                                data-pinkie-native-values=${nine ? nine.natives.join(",") : nothing}
+                                data-pinkie-native-values=${nine
+                                  ? nine.wireValues.join(",")
+                                  : nothing}
+                                data-pinkie-route-values=${nativeOwner
+                                  ? (selectedFamily?.endpointLevels.join(",") ?? "")
+                                  : nothing}
                                 title=${nine?.tooltip || nothing}
                                 data-chat-thinking-values=${sliderStops
                                   .map((stop) => stop.value)
@@ -1551,6 +1580,12 @@ function renderChatModelReasoningSelect(params: {
                       thinkingValue: initialThinkingValue,
                     });
                     draft.modelValue = "";
+                    if (nativeOwner) {
+                      draft.tier = undefined;
+                      draft.familyStops = undefined;
+                      draft.familyStopsKey = undefined;
+                      draft.resetTierChoice = draft.initialModelValue !== "";
+                    }
                     onRequestUpdate?.();
                   }}
                 >
@@ -1609,6 +1644,12 @@ function renderChatModelReasoningSelect(params: {
                   const switched = await onModelSelect(draft.modelValue, sessionKey);
                   if (switched === false) {
                     return;
+                  }
+                  // Mirrors the old model-option reset, but only after the
+                  // requested model was actually committed. Discard or a
+                  // rejected model change keeps the previous model's choice.
+                  if (nativeOwner && draft.resetTierChoice) {
+                    setEnhancement(getSafeLocalStorage(), sessionKey, "");
                   }
                 }
                 if (draft.thinkingValue !== draft.initialThinkingValue) {

@@ -73,7 +73,14 @@ export function installMetreHome(
   target: MetreHomeTarget = globalThis as unknown as MetreHomeTarget,
 ): MetreHome | null {
   const doc = target.document;
-  if (!doc || Object.hasOwn(target, LEGACY_KEY)) {
+  // The legacy run-once guard tests truthiness, not mere property presence.
+  // Empty placeholders can be claimed, but an installed owner or locked slot
+  // must remain untouched (including a truthy inherited owner).
+  if (
+    !doc ||
+    target[LEGACY_KEY] ||
+    Object.getOwnPropertyDescriptor(target, LEGACY_KEY)?.configurable === false
+  ) {
     return null;
   }
   const win = target as unknown as Window;

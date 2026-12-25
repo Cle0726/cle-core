@@ -420,8 +420,9 @@ describe("metre-backstage-boot", () => {
     }
   });
 
-  it("removes the band outside metre mode and stops the 1s repaint", () => {
-    const boot = start([fakeSource()], now);
+  it("removes the band outside metre mode and stops its mismatch recheck", () => {
+    const src = fakeSource({ status: { active: true } });
+    const boot = start([src], now);
     try {
       expect(band()).not.toBeNull();
       expect(vi.getTimerCount()).toBe(1);
@@ -430,9 +431,10 @@ describe("metre-backstage-boot", () => {
       expect(band()).toBeNull();
       expect(pop()).toBeNull();
       expect(vi.getTimerCount()).toBe(0);
+      src.snap.status = { active: false };
       setMode("metre");
       expect(band()).not.toBeNull();
-      expect(vi.getTimerCount()).toBe(1);
+      expect(vi.getTimerCount()).toBe(0);
     } finally {
       boot?.dispose();
     }
@@ -461,11 +463,13 @@ describe("metre-backstage-boot", () => {
     const boot = start([fakeSource()], now);
     try {
       band()?.click();
-      win().PinkieMetreBackstage = Object.freeze({});
-      vi.advanceTimersByTime(1000);
+      const legacy = Object.freeze({});
+      win().PinkieMetreBackstage = legacy;
+      window.dispatchEvent(new Event("pinkie:run-view"));
       expect(band()).toBeNull();
       expect(pop()).toBeNull();
       expect(vi.getTimerCount()).toBe(0);
+      expect(win().PinkieMetreBackstage).toBe(legacy);
       setMode("metre");
       expect(band()).toBeNull();
     } finally {
@@ -490,16 +494,125 @@ describe("metre-backstage-boot", () => {
     }
   });
 
-  it("publishes nothing on window", () => {
+  it("publishes the frozen legacy API and removes only its own global on disposal", () => {
     const before = Object.keys(window).filter((k) => /metre|backstage/i.test(k));
-    const boot = start([fakeSource()], now);
+    const src = fakeSource();
+    const boot = start([src], now);
     try {
-      band()?.click();
-      expect(Object.keys(window).filter((k) => /metre|backstage/i.test(k))).toEqual(before);
-      expect(Object.hasOwn(window, "PinkieMetreBackstage")).toBe(false);
+      const api = win().PinkieMetreBackstage as {
+        describe: typeof import("./metre-backstage/index.ts").describe;
+        summary: typeof import("./metre-backstage/index.ts").summary;
+        voiceState: typeof import("./metre-backstage/index.ts").voiceState;
+        render: () => void;
+      };
+      expect(api).toBeTruthy();
+      expect(Object.isFrozen(api)).toBe(true);
+      expect(Object.keys(api)).toEqual(["describe", "summary", "voiceState", "render"]);
+      expect(Object.keys(window).filter((k) => /metre|backstage/i.test(k))).toEqual([
+        ...before,
+        "PinkieMetreBackstage",
+      ]);
+      const input = {
+        conn: src.snap.conn,
+        status: src.snap.status,
+        page: src.snap.page,
+        queue: 2,
+        engines: null,
+        voices: [],
+        since: 0,
+        now: t,
+      };
+      expect(api.summary({ conn: input.conn, ...api.describe(input) })).toEqual({
+        tone: "wait",
+        text: "排队 2",
+      });
+      expect(api.voiceState({ status: "aborted" })).toBe("fail");
+      src.snap.queue = 4;
+      api.render();
+      expect(text()).toBe("排队 4");
+      expect(start([src], now)).toBeNull();
+      expect(bands()).toHaveLength(1);
     } finally {
       boot?.dispose();
     }
+    expect(Object.hasOwn(window, "PinkieMetreBackstage")).toBe(false);
+  });
+
+  it("does not poll idle or active-but-aligned runs, and follows run-view events", async () => {
+    const interval = vi.spyOn(window, "setInterval");
+    const src = fakeSource();
+    const boot = start([src], now);
+    try {
+      await vi.advanceTimersByTimeAsync(0); // settle engine availability
+      expect(vi.getTimerCount()).toBe(0);
+      src.snapshot.mockClear();
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(src.snapshot).not.toHaveBeenCalled();
+      expect(interval).not.toHaveBeenCalled();
+      src.snap.status = { active: true };
+      src.snap.page = { busy: true, writing: true };
+      src.snap.queue = 3;
+      window.dispatchEvent(new Event("pinkie:run-view"));
+      expect(text()).toBe("排队 3");
+      expect(vi.getTimerCount()).toBe(0);
+      src.snapshot.mockClear();
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(src.snapshot).not.toHaveBeenCalled();
+    } finally {
+      boot?.dispose();
+    }
+  });
+
+  it.each([true, false])(
+    "rechecks only a mismatch (backend active %s), then stops after the alignment notice expires",
+    async (active) => {
+      vi.setSystemTime(t);
+      const src = fakeSource({
+        status: { active },
+        page: { busy: !active, writing: false },
+      });
+      const boot = start([src], Date.now);
+      try {
+        await vi.advanceTimersByTimeAsync(0);
+        band()?.click();
+        expect(vi.getTimerCount()).toBe(1);
+        await vi.advanceTimersByTimeAsync(2999);
+        expect(pop()?.querySelector(".pk-bs__sync")).toBeNull();
+        await vi.advanceTimersByTimeAsync(20);
+        expect(text()).toBe("不同步 · 同步");
+        expect(pop()?.querySelector(".pk-bs__sync")).not.toBeNull();
+        src.snap.page = { busy: active, writing: false };
+        // No additional run-view notification, the mismatch recheck notices.
+        await vi.advanceTimersByTimeAsync(500);
+        expect(rows()[1]).toBe("本轮 已和后台对齐");
+        expect(vi.getTimerCount()).toBe(1);
+        await vi.advanceTimersByTimeAsync(2010);
+        expect(rows()[1]).not.toContain("对齐");
+        expect(vi.getTimerCount()).toBe(0);
+      } finally {
+        boot?.dispose();
+      }
+    },
+  );
+
+  it("cancels its one-shot recheck on disconnect, host removal, and dispose", () => {
+    const src = fakeSource({ status: { active: true } });
+    const boot = start([src], now);
+    try {
+      expect(vi.getTimerCount()).toBe(1);
+      src.snap.conn = { online: false };
+      window.dispatchEvent(new Event("pinkie:sidebar-gateway-lost"));
+      expect(vi.getTimerCount()).toBe(0);
+      src.snap.conn = { online: true };
+      window.dispatchEvent(new Event("pinkie:sidebar-gateway-ready"));
+      expect(vi.getTimerCount()).toBe(1);
+      host()?.remove();
+      window.dispatchEvent(new Event("pinkie:run-view"));
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      boot?.dispose();
+    }
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it("installMetreBackstage uses the pane registry and repaints when a pane registers", () => {

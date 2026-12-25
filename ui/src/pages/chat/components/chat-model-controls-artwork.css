@@ -457,3 +457,32 @@ html[data-pinkie-reduce-motion]
   .cle-native-model-picker__frame {
   animation: none;
 }
+
+/* These states belong to the separate native effort opener, not the stock
+ * summary or the retained injection's button. Match its compact mobile
+ * geometry and active/disabled feedback. */
+[data-cle-native-model-picker]
+  + .cle-native-model-picker__switch:is(:hover, [aria-expanded="true"]) {
+  border-color: color-mix(in srgb, currentColor 88%, transparent);
+  background: color-mix(in srgb, currentColor 5%, transparent);
+}
+[data-cle-native-model-picker] + .cle-native-model-picker__switch:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+@media (max-width: 480px) {
+  [data-cle-native-model-picker] + .cle-native-model-picker__switch {
+    max-width: 92px;
+    padding-inline: 5px;
+    font-size: 11px;
+  }
+}
+
+/* The catalog search is a borderless underline inside the popup, not a
+ * standalone chat input. Match the old reset over the host's glass radius. */
+:root:not(#_g1):not(#_g2)
+  [data-cle-native-model-picker][open]
+  > [data-pinkie-picker-surface]
+  .chat-controls__model-search {
+  border-radius: 0;
+}
