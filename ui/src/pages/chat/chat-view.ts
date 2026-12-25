@@ -41,11 +41,11 @@ import {
   toggleChatThreadSearch,
 } from "./components/chat-thread.ts";
 import type { ProcessSnapshotGetter } from "./components/chat-timeline-render.ts";
+import { renderCheckpointDialog } from "./components/checkpoint-view.ts";
 import type {
   SideBySidePanelHandlers,
   SideBySidePanelView,
 } from "./components/side-by-side-panel.ts";
-import { renderCheckpointDialog } from "./components/checkpoint-view.ts";
 import type { ChatInputHistoryKeyInput, ChatInputHistoryKeyResult } from "./input-history.ts";
 import type { MessageActionsRuntime } from "./message-actions-runtime.ts";
 import type { QueueSteerView } from "./queue-steer-native.ts";
@@ -389,6 +389,7 @@ export function renderChat(props: ChatProps) {
       )}
 
       <div
+        ?data-detail-open=${sidebarOpen}
         class="chat-workbench ${props.sessionWorkspace?.collapsed
           ? "chat-workbench--workspace-collapsed"
           : ""}"

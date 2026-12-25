@@ -107,6 +107,19 @@ it.each([
         1,
       );
       expect(computed(".pinkie-rail-quick").display).toBe("none");
+
+      const backing = () => win.getComputedStyle(rail, "::before");
+      expect(backing().content).toBe("none");
+      container.toggleAttribute("data-detail-open", true);
+      if (width <= 1120) {
+        expect(backing().content).toBe('""');
+        expect(backing().backgroundColor).toBe(night ? "rgb(36, 27, 41)" : "rgb(255, 249, 252)");
+        rail.setAttribute("data-laolao-fallback-rail", "1");
+        expect(backing().height).toBe("1px");
+        rail.removeAttribute("data-laolao-fallback-rail");
+        rail.classList.add("chat-workspace-rail--collapsed");
+      }
+      expect(backing().content).toBe("none");
     } finally {
       frame.remove();
     }

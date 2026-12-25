@@ -203,7 +203,11 @@ export function answerRunNotify(
 function createApi(target: RunNotifyGlobalTarget) {
   const current = state(target);
   return Object.freeze({
-    decide: (options: DecideRunNotifyOptions) => decideRunNotify(options),
+    decide: ({
+      prefs = readPrefs(target),
+      notify = current.notify,
+      ...run
+    }: DecideRunNotifyOptions) => decideRunNotify({ ...run, prefs, notify }),
     viewed: (sessionKey?: string) => {
       for (const pane of current.panes) {
         pane.viewed(typeof sessionKey === "string" ? sessionKey : pane.currentSession());

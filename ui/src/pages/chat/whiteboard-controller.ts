@@ -105,6 +105,13 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
         ? sidebar.gwRequest(method, params, timeoutMs)
         : Promise.reject(new Error("网关未连接"));
     });
+  const rpc = async (method: string, params: unknown): Promise<Record<string, unknown>> => {
+    const result = asRecord(await request(method, params));
+    if (result.ok === false) {
+      throw new Error(typeof result.error === "string" && result.error ? result.error : "没有成功");
+    }
+    return result;
+  };
   const idSource = { now: () => now().getTime() };
   let activeTool: Parameters<typeof describeWhiteboardHint>[0] = "select";
   let activeColor: WhiteboardNoteColorId = "sun";
@@ -344,7 +351,7 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
         if (!ops.length) {
           return;
         }
-        const r = asRecord(await request("pinkie.whiteboard.apply", { key: k, ops }));
+        const r = await rpc("pinkie.whiteboard.apply", { key: k, ops });
         if (k !== key) {
           return;
         }
@@ -418,7 +425,7 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
       return;
     }
     try {
-      const r = asRecord(await request("pinkie.whiteboard.get", { key: k, since: full ? 0 : rev }));
+      const r = await rpc("pinkie.whiteboard.get", { key: k, since: full ? 0 : rev });
       if (k !== key) {
         return;
       }

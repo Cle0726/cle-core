@@ -985,8 +985,12 @@ html:is([data-theme-mode="dark"], [data-theme="dark"])
       border-color 0.16s ease,
       color 0.16s ease;
   }
-  :where(html:not([data-pinkie-reduce-motion])) .laolao-learning-stage {
+  .laolao-learning-stage {
     animation: laolao-learning-arrive 0.3s cubic-bezier(0.2, 0.72, 0.24, 1) both;
+  }
+  /* Keep the arrival's final paint layer without animating in reduced mode. */
+  :where(html[data-pinkie-reduce-motion]) .laolao-learning-stage {
+    animation-duration: 0s;
   }
   :where(html:not([data-pinkie-reduce-motion])) .laolao-learning-option {
     transition:
@@ -997,6 +1001,7 @@ html:is([data-theme-mode="dark"], [data-theme="dark"])
   :where(html:not([data-pinkie-reduce-motion])) .laolao-learning-option:hover {
     transform: translateY(-1px);
   }
+  .laolao-learning-stage :where(.laolao-learning-button),
   :where(html:not([data-pinkie-reduce-motion]))
     :is(.laolao-learning-button, .laolao-learning-notebook-button) {
     transition:

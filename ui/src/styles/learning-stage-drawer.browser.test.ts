@@ -103,6 +103,16 @@ it.each([1280, 820, 390])(
       const stage = doc.querySelector<HTMLElement>(".laolao-learning-stage")!;
       const submit = doc.querySelector<HTMLButtonElement>(".laolao-learning-button--primary")!;
       const buddy = doc.querySelector<HTMLElement>(".pinkie-buddy__figure")!;
+      // With app motion reduced, keep the settled arrival layer without playing
+      // the entrance. Its stacking context affects both text and buddy paint.
+      const stageCss = frame.contentWindow!.getComputedStyle(stage);
+      expect(stageCss.animationName).toBe("laolao-learning-arrive");
+      expect(stageCss.animationDuration).toBe("0s");
+      expect(stageCss.animationFillMode).toBe("both");
+      expect(stageCss.opacity).toBe("1");
+      expect(frame.contentWindow!.getComputedStyle(submit).transitionProperty).toBe(
+        "background-color, border-color, color",
+      );
       const stageRect = stage.getBoundingClientRect();
       const submitRect = submit.getBoundingClientRect();
       const buddyRect = buddy.getBoundingClientRect();
