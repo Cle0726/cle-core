@@ -164,7 +164,7 @@ export function createEngineStage(deps: EngineStageDeps): EngineStage {
     stage = h("section", "pk-eng-stage");
     stage.setAttribute("aria-label", "引擎台");
     stage.innerHTML = `
-      <div class="pk-eng-scroll"><div class="pk-eng-col"><div class="pk-eng-banner"></div><div class="pk-eng-feed" role="log" aria-live="polite"></div><div class="pk-eng-live" hidden><span class="cle-glyph"></span><span class="cle-status"><b></b><span><em></em></span><i></i></span></div></div></div>
+      <div class="pk-eng-scroll"><div class="pk-eng-col"><div class="pk-eng-banner"></div><div class="pk-eng-feed" role="log" aria-live="polite"></div><div class="pk-eng-live" hidden><span class="cle-glyph"></span><span class="cle-status"><b></b><span class="cle-status__what"><em class="cle-status__cmd"></em></span><i></i></span></div></div></div>
       <div class="pk-eng-dock">
         <div class="pk-eng-input">
           <textarea rows="1" placeholder="要做什么？" aria-label="对引擎说"></textarea>

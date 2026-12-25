@@ -59,11 +59,51 @@ function asObject(value: unknown): Record<string, unknown> | null | undefined {
 
 const THREE_VENDOR = "./laolao-vendor-three.module.min.js";
 
+type ThreeImporter = (url: string) => Promise<ThreeNamespace>;
+const importPackagedThree: ThreeImporter = async (url) =>
+  (await import(/* @vite-ignore */ url)) as ThreeNamespace;
+
+type ThreeCache = {
+  host: Map<ThreeLoader, Promise<ThreeNamespace | null>>;
+  vendor: Map<ThreeImporter, Map<string, Promise<ThreeNamespace | null>>>;
+};
+/** The legacy stage and Metre engine imported one content-hashed ESM module.
+ * Share the native module load too, without sharing WebGL renderer instances.
+ * The weak target scope keeps different page hosts and their overrides separate. */
+const threeCaches = new WeakMap<CleStageTarget, ThreeCache>();
+
+function cachedThree<K>(
+  cache: Map<K, Promise<ThreeNamespace | null>>,
+  key: K,
+  load: ThreeLoader,
+): Promise<ThreeNamespace | null> {
+  const existing = cache.get(key);
+  if (existing) {
+    return existing;
+  }
+  const pending = Promise.resolve()
+    .then(load)
+    .catch(() => null)
+    .then((module) => {
+      if (!module && cache.get(key) === pending) {
+        cache.delete(key);
+      }
+      return module ?? null;
+    });
+  cache.set(key, pending);
+  return pending;
+}
+
 export function createCleStageThreeLoader(
   target: CleStageTarget,
-  importThree: (url: string) => Promise<ThreeNamespace> = async (url) =>
-    (await import(/* @vite-ignore */ url)) as ThreeNamespace,
+  importThree: ThreeImporter = importPackagedThree,
 ): ThreeLoader {
+  let cache = threeCaches.get(target);
+  if (!cache) {
+    cache = { host: new Map(), vendor: new Map() };
+    threeCaches.set(target, cache);
+  }
+  const shared = cache;
   return async () => {
     const existing = Reflect.get(target, "THREE") as ThreeNamespace | undefined;
     if (existing) {
@@ -71,7 +111,7 @@ export function createCleStageThreeLoader(
     }
     const loader = Reflect.get(target, "__pinkieLoadThree") as ThreeLoader | undefined;
     if (typeof loader === "function") {
-      return await loader();
+      return await cachedThree(shared.host, loader, loader);
     }
     // The native stage owns its signature geometry. Only load the shipped
     // Three vendor, preserving the host cache-busting URL when available.
@@ -92,7 +132,12 @@ export function createCleStageThreeLoader(
       ) {
         return null;
       }
-      return await importThree(url.href);
+      let urls = shared.vendor.get(importThree);
+      if (!urls) {
+        urls = new Map();
+        shared.vendor.set(importThree, urls);
+      }
+      return await cachedThree(urls, url.href, () => importThree(url.href));
     } catch {
       return null;
     }

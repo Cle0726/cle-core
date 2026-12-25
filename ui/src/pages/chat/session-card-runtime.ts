@@ -64,6 +64,42 @@ function decisionReceipt(card: Card, payload: unknown): Card {
   return next as Card;
 }
 
+// Older gateways can acknowledge an action without returning the card. The
+// acknowledgement alone is never a decision receipt: read the same session's
+// authoritative list and run the normal strict validation on the unique match.
+// Only the exact legacy shape is eligible; a malformed modern receipt must
+// not silently bypass the identity/kind/state checks.
+function bareAcknowledgement(payload: unknown): boolean {
+  const envelope = record(payload);
+  return (
+    envelope !== null &&
+    Object.hasOwn(envelope, "ok") &&
+    envelope.ok === true &&
+    Object.keys(envelope).length === 1
+  );
+}
+
+async function readDecisionReceipt(request: Request, key: string, card: Card): Promise<Card> {
+  const managed = card.kind === "manage";
+  const envelope = record(
+    await request<unknown>(managed ? "pinkie.session.manage.cards" : "pinkie.session.cards", {
+      key,
+    }),
+  );
+  if (
+    !envelope ||
+    (Object.hasOwn(envelope, "ok") && envelope.ok !== true) ||
+    !Array.isArray(envelope.cards)
+  ) {
+    throw new Error(DECISION_NOT_CONFIRMED);
+  }
+  const matches = envelope.cards.filter((item) => record(item)?.id === card.id);
+  if (matches.length !== 1) {
+    throw new Error(DECISION_NOT_CONFIRMED);
+  }
+  return decisionReceipt(card, managed ? { card: matches[0] } : matches[0]);
+}
+
 type Host = {
   __laolaoSidebar?: {
     gwRequest: Request;
@@ -213,7 +249,18 @@ export function startSessionCards() {
         params,
         45000,
       );
-      const next = decisionReceipt(card, payload);
+      let next: Card;
+      if (bareAcknowledgement(payload)) {
+        if (!current(key, token) || !alive()) {
+          return;
+        }
+        next = await readDecisionReceipt(request, key, card);
+        if (!current(key, token) || !alive()) {
+          return;
+        }
+      } else {
+        next = decisionReceipt(card, payload);
+      }
       if (current(key, token) && alive() && data) {
         sequence++;
         installSnapshot({

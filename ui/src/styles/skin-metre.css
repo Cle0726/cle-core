@@ -494,7 +494,7 @@ html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .sidebar-recent-session--acti
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) aside.sidebar,
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .sidebar-shell,
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .shell-nav {
-  background: var(--metre-side) !important;
+  background: var(--pk-metre-backdrop-solid-bg, var(--metre-side)) !important;
 }
 /* ---------- 空状态引导语（PLAN 6.3） ---------- */
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__welcome {
@@ -1157,7 +1157,7 @@ html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .topbar,
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2)
   .topbar
   :is(.topnav-shell, .topnav-shell__content, dashboard-header, .dashboard-header) {
-  background: transparent !important;
+  background: var(--pk-metre-backdrop-topbar-bg, transparent) !important;
   pointer-events: none !important;
 }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2)

@@ -464,7 +464,7 @@ export function formatToolArgText(
     }
   }
   if (a.command || a.cmd) {
-    t = firstLine(a.command ?? a.cmd);
+    t = firstLine(a.command || a.cmd);
   } else if (path) {
     t = homeless(path);
     const from = Number(a.offset ?? a.start_line ?? 0);
@@ -1098,7 +1098,9 @@ export function createCleStageController(
       lab.className = "cle-status";
       const b = doc.createElement("b");
       const span = doc.createElement("span");
+      span.className = "cle-status__what";
       const em = doc.createElement("em");
+      em.className = "cle-status__cmd";
       span.append(em);
       const i = doc.createElement("i");
       lab.append(b, span, i);
@@ -1223,12 +1225,19 @@ export function createCleStageController(
           loaded?.dispose();
           return;
         }
-        glyph = candidate;
-        space = loaded;
-        if (live === details && details.isConnected) {
-          begin(details);
-        } else if (finishing === details && details.isConnected) {
-          attachGlyph(details, candidate);
+        // Lit may have replaced the card while Three was loading. Use the
+        // connected owner at settlement, not the detached request-time card.
+        if (live?.isConnected) {
+          glyph = candidate;
+          space = loaded;
+          begin(live);
+        } else if (finishing?.isConnected) {
+          glyph = candidate;
+          space = loaded;
+          attachGlyph(finishing, candidate);
+        } else {
+          // The turn (including its finish hold) is already gone.
+          loaded.dispose();
         }
       })
       .catch(() => {
@@ -1877,10 +1886,12 @@ export function createCleStageController(
   };
 
   function suspend(): void {
-    if (suspended) {
+    if (suspended && !isMetreNow()) {
       return;
     }
-    suspended = true;
+    // Metre quiet releases idle WebGL, but unlike a full suspension it permits
+    // the next active turn to acquire its signature until the final hold ends.
+    suspended = !isMetreNow();
     root.removeAttribute("data-cle-live");
     release();
     dropSpace();

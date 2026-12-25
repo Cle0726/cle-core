@@ -109,7 +109,13 @@ it("preserves the Product timeline column and divider geometry after atomic reti
     // rule applies to both message columns and bubbles at important priority.
     // Only narration bypasses this layout box when tool-stream CSS is absent.
     doc.documentElement.dataset.laolaoClassicShell = "1";
+    expect(doc.querySelector('link[href*="laolao-side-layout.css"]')).toBeNull();
+    expect(win.getComputedStyle(messages).display).toBe("contents");
+    expect(bubble.getBoundingClientRect().width).toBe(group.getBoundingClientRect().width);
+    // A dirty upgrade may still include the old stylesheet and its stronger
+    // min-width rule. The native geometry must work with it as well.
     const sideLayoutLink = doc.createElement("link");
+    sideLayoutLink.rel = "stylesheet";
     sideLayoutLink.href = "/laolao-side-layout.css";
     doc.head.append(sideLayoutLink);
     messages.style.setProperty("min-width", "0", "important");

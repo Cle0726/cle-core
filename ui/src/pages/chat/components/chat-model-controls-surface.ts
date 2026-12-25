@@ -134,6 +134,7 @@ function optionButton(from: Element, value: string): HTMLButtonElement | null {
  */
 export function resolveModelSurface(params: {
   sessionKey: string;
+  catalogState?: "loading" | "settled" | "unavailable";
   rows: readonly SurfaceRow[];
   selected: string;
   confirmed: boolean;
@@ -286,8 +287,16 @@ export function resolveModelSurface(params: {
       )}
     </div>
   `;
+  const emptyMessage =
+    params.rows.length === 0
+      ? params.catalogState === "loading"
+        ? "正在加载模型…"
+        : params.catalogState === "unavailable"
+          ? "模型列表暂时不可用"
+          : "暂无可选模型"
+      : "没有匹配的模型，试试其他关键词或品牌";
   const empty = html`<div class="pinkie-model-empty" role="status" ?hidden=${view.visible > 0}>
-    没有匹配的模型，试试其他关键词或品牌
+    ${emptyMessage}
   </div>`;
 
   return {
@@ -316,6 +325,7 @@ class NativePickerLayout extends AsyncDirective {
   private enabled = false;
   private events?: AbortController;
   private size?: ResizeObserver;
+  private effort?: Element;
   private stopFrame?: () => void;
 
   render(_enabled: boolean, _view: "model" | "effort") {
@@ -352,6 +362,7 @@ class NativePickerLayout extends AsyncDirective {
     this.events = undefined;
     this.size?.disconnect();
     this.size = undefined;
+    this.effort = undefined;
     this.stopFrame?.();
     this.stopFrame = undefined;
   }
@@ -370,6 +381,7 @@ class NativePickerLayout extends AsyncDirective {
     win.addEventListener("resize", onLayout, { signal: controller.signal });
     win.addEventListener("scroll", onLayout, { capture: true, signal: controller.signal });
     win.visualViewport?.addEventListener("resize", onLayout, { signal: controller.signal });
+    win.visualViewport?.addEventListener("scroll", onLayout, { signal: controller.signal });
     if (typeof ResizeObserver === "function") {
       this.size = new ResizeObserver(onLayout);
       for (const target of [
@@ -399,6 +411,19 @@ class NativePickerLayout extends AsyncDirective {
       }
       const composer = details.closest(".agent-chat__composer-shell");
       const pane = details.closest(".chat-main, .card.chat");
+      // Lit may append the sibling after the directive's first update. Its
+      // label changes width between tiers without resizing details/composer;
+      // observe the actual opener once it exists so the panel follows it.
+      const effortButton = details.nextElementSibling;
+      if (this.effort !== effortButton) {
+        if (this.effort) {
+          this.size?.unobserve(this.effort);
+        }
+        this.effort = effortButton ?? undefined;
+        if (effortButton?.matches("[data-cle-effort-trigger]")) {
+          this.size?.observe(effortButton);
+        }
+      }
       const trigger = (
         this.view === "effort" ? details.nextElementSibling : details.firstElementChild
       )?.getBoundingClientRect();

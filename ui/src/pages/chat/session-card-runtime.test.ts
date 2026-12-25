@@ -516,6 +516,136 @@ it("keeps malformed manage results pending but displays the server's real failed
   expect(invalidate).toHaveBeenCalledTimes(2);
 });
 
+it("reconciles an exact bare acknowledgement from the authoritative card list", async () => {
+  const invalidate = vi.fn();
+  vi.stubGlobal("PinkieSessionList", { invalidate });
+  const role = { ...proposal, id: "role", kind: "metre-role-draft" as const };
+  await snapshot([proposal, manage, role]);
+  for (const [card, button, method, state] of [
+    [proposal, "开始", "pinkie.session.cards", "started"],
+    [manage, "确认归档", "pinkie.session.manage.cards", "done"],
+    [role, "采用", "pinkie.session.cards", "adopted"],
+  ] as const) {
+    const verification = createDeferred<unknown>();
+    const before = rpc.mock.calls.length;
+    rpc.mockResolvedValueOnce({ ok: true });
+    rpc.mockReturnValueOnce(verification.promise);
+    click(button);
+    await advance();
+    expect(rpc.mock.calls.slice(before)).toHaveLength(2);
+    expect(rpc.mock.calls.at(-1)?.slice(0, 2)).toEqual([method, { key }]);
+    expect(get(`[data-session-card="${card.id}"]`)?.dataset.state).toBe("pending");
+    expect(
+      get(`[data-session-card="${card.id}"] .pinkie-session-card__primary`)?.hasAttribute(
+        "disabled",
+      ),
+    ).toBe(true);
+    click(button);
+    expect(rpc.mock.calls.slice(before)).toHaveLength(2);
+    verification.resolve({ cards: [{ ...card, state }] });
+    await advance();
+    expect(get(`[data-session-card="${card.id}"]`)?.dataset.state).toBe(state);
+    expect(get(`[data-session-card="${card.id}"] .pinkie-session-card__error`)).toBeNull();
+  }
+  expect(invalidate).toHaveBeenCalledTimes(3);
+});
+
+it("never accepts a bare acknowledgement without a unique matching terminal card", async () => {
+  const invalidate = vi.fn();
+  vi.stubGlobal("PinkieSessionList", { invalidate });
+  await advance();
+  const terminal = { ...proposal, state: "started" };
+  for (const result of [
+    { cards: [] },
+    { cards: [{ ...terminal, id: "different" }] },
+    { cards: [{ ...terminal, kind: "manage" }] },
+    { cards: [proposal] },
+    { cards: [{ ...terminal, state: "unknown" }] },
+    { cards: [terminal, terminal] },
+    { ok: false, cards: [terminal] },
+    { cards: "invalid" },
+  ]) {
+    rpc.mockResolvedValueOnce({ ok: true });
+    rpc.mockResolvedValueOnce(result);
+    click("开始");
+    await advance();
+    expect(get('[data-session-card="p"]')?.dataset.state).toBe("pending");
+    expect(get('[data-session-card="p"] .pinkie-session-card__error')?.textContent).toBe(
+      "没有收到有效的卡片确认，请刷新后再试。",
+    );
+    expect(
+      get('[data-session-card="p"] .pinkie-session-card__primary')?.hasAttribute("disabled"),
+    ).toBe(false);
+    expect(invalidate).not.toHaveBeenCalled();
+  }
+  expect(rpc.mock.calls.filter(([method]) => method === "pinkie.session.cards")).toHaveLength(9);
+});
+
+it("keeps a verified bare acknowledgement ahead of an older pending snapshot", async () => {
+  await advance();
+  const stale = createDeferred<unknown>();
+  rpc.mockReturnValueOnce(stale.promise);
+  window.dispatchEvent(new Event("pinkie:sidebar-gateway-ready"));
+  await advance(220);
+  rpc.mockResolvedValueOnce({ ok: true });
+  rpc.mockResolvedValueOnce({ cards: [{ ...proposal, state: "started" }] });
+  click("开始");
+  await advance();
+  expect(get('[data-session-card="p"]')?.dataset.state).toBe("started");
+  stale.resolve({ cards: [proposal] });
+  await advance();
+  expect(get('[data-session-card="p"]')?.dataset.state).toBe("started");
+  expect(get('[data-session-card="p"] .pinkie-session-card__primary')).toBeNull();
+  expect(rpc.mock.calls.filter(([method]) => method === "pinkie.session.card.act")).toHaveLength(1);
+});
+
+it("does not turn a malformed decision envelope into a bare acknowledgement", async () => {
+  await advance();
+  const reads = rpc.mock.calls.filter(([method]) => method === "pinkie.session.cards").length;
+  for (const receipt of [
+    { ok: true, id: "different" },
+    { ok: true, state: "started" },
+    { ok: true, card: null },
+    { ok: "true" },
+  ]) {
+    rpc.mockResolvedValueOnce(receipt);
+    click("开始");
+    await advance();
+    expect(get('[data-session-card="p"]')?.dataset.state).toBe("pending");
+    expect(get('[data-session-card="p"] .pinkie-session-card__error')).not.toBeNull();
+  }
+  expect(rpc.mock.calls.filter(([method]) => method === "pinkie.session.cards")).toHaveLength(
+    reads,
+  );
+});
+
+it("discards a bare acknowledgement read after a session or card lifetime change", async () => {
+  await advance();
+  const verification = createDeferred<unknown>();
+  rpc.mockResolvedValueOnce({ ok: true });
+  rpc.mockReturnValueOnce(verification.promise);
+  click("开始");
+  await advance();
+  await select("agent:main:other");
+  await select(key);
+  verification.resolve({ cards: [{ ...proposal, state: "started" }] });
+  await advance();
+  expect(get('[data-session-card="p"]')?.dataset.state).toBe("pending");
+  expect(get('[data-session-card="p"] .pinkie-session-card__error')).toBeNull();
+
+  const again = createDeferred<unknown>();
+  rpc.mockResolvedValueOnce({ ok: true });
+  rpc.mockReturnValueOnce(again.promise);
+  click("开始");
+  await advance();
+  await snapshot([]);
+  await snapshot([proposal]);
+  again.resolve({ cards: [{ ...proposal, state: "started" }] });
+  await advance();
+  expect(get('[data-session-card="p"]')?.dataset.state).toBe("pending");
+  expect(get('[data-session-card="p"] .pinkie-session-card__error')).toBeNull();
+});
+
 it("owns inert only for read-only composer containers and restores only its own markers", async () => {
   const pane = get("openclaw-chat-pane")!;
   const shell = get(".agent-chat__composer-shell")!;

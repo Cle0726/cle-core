@@ -22,6 +22,7 @@
  */
 
 import type { NativeSendPrepareFn } from "../../lib/companion/startup-home-controller.ts";
+import { entryIdOf, matchHistoryItem } from "./message-actions-helpers.ts";
 import {
   SIDE_BY_SIDE_COPY,
   SIDE_BY_SIDE_MESSAGES,
@@ -68,6 +69,8 @@ export type SideBySideListener = () => void;
 export interface SideBySideSessionState {
   armed: boolean;
   armedAt: number;
+  /** Explicit compatibility starts do not consume an already-armed next send. */
+  retainArmAfterComparison: boolean;
   pick: [string, string];
   view: SideBySideView | null;
   texts: SideBySideTexts;
@@ -77,6 +80,8 @@ export interface SideBySideSessionState {
   polledAt: number;
   epoch: number;
   question: string;
+  anchorEntryId: string;
+  anchoredView?: { source: SideBySideView; view: SideBySideView; entryId: string };
 }
 
 export interface SideBySideArmOptions {
@@ -91,11 +96,13 @@ export interface SideBySideStartOptions {
   text?: string;
   models?: SideBySideModelPair;
   mode?: string;
+  /** Local projection hint only. Never included in the gateway request. */
+  nativeAnchorEntryId?: string;
 }
 
 /** The existing Product action bar passes DOM context as well as RPC inputs. */
 export interface SideBySideCompatStartOptions extends SideBySideStartOptions {
-  pane?: (Element & { state?: { sessionKey?: string } }) | null;
+  pane?: (Element & { state?: { sessionKey?: string; chatMessages?: unknown } }) | null;
   anchor?: Element | null;
 }
 
@@ -133,6 +140,8 @@ export interface SideBySideSnapshot {
   polledAt: number;
   epoch: number;
   phase: string;
+  /** The comparison picker has exposed its model catalog in this pane. */
+  catalogPrimed: boolean;
   pick: [string, string];
   pickValid: boolean;
   view: SideBySideView | null;
@@ -201,6 +210,10 @@ export interface SideBySideBridge {
 
 export interface SideBySideController extends Omit<SideBySideBridge, "start"> {
   start: () => void;
+  startComparison: (
+    opts: SideBySideStartOptions,
+    preserveComposerArm?: boolean,
+  ) => Promise<SideBySideStartResult>;
   dispose: () => void;
   /** True when a foreign legacy bridge (e.g. `laolao-side-by-side.js`) currently owns rendering. */
   isLegacyActive: () => boolean;
@@ -240,6 +253,53 @@ type InstalledSideBySideBridge = {
   compatValue: SideBySideBridge | null;
   ownsCompat: boolean;
 };
+
+// Only native snapshots are annotated; gateway responses and compat .view()
+// retain their original shape. Reuse each projection until source/anchor changes.
+const comparisonAnchors = new WeakMap<SideBySideView, string>();
+export function nativeComparisonAnchor(
+  view: SideBySideView | null | undefined,
+): string | undefined {
+  return view ? comparisonAnchors.get(view) : undefined;
+}
+
+function nativeAnchorForHistory(
+  pane: SideBySideCompatStartOptions["pane"],
+  anchor: Element | null | undefined,
+): string {
+  if (!pane?.isConnected || !anchor?.isConnected || !pane.contains(anchor)) {
+    return "";
+  }
+  const history = pane.state?.chatMessages;
+  for (const node of [
+    ...anchor.querySelectorAll<HTMLElement>(".chat-bubble[data-message-id]"),
+  ].toReversed()) {
+    const item = matchHistoryItem(node.dataset.messageId, history);
+    if (item?.role === "assistant") {
+      const id = entryIdOf(item);
+      if (id) {
+        return id;
+      }
+    }
+  }
+  return "";
+}
+
+function snapshotView(state: SideBySideSessionState | undefined): SideBySideView | null {
+  const source = state?.view;
+  const entryId = state?.anchorEntryId;
+  if (!state || !source || !entryId) {
+    return source ?? null;
+  }
+  const existing = state.anchoredView;
+  if (existing?.source === source && existing.entryId === entryId) {
+    return existing.view;
+  }
+  const view = { ...source };
+  comparisonAnchors.set(view, entryId);
+  state.anchoredView = { source, view, entryId };
+  return view;
+}
 
 const liveBridgeEntries = new Set<SideBySideBridgeEntry>();
 const bridgeListeners = new Set<SideBySideListener>();
@@ -395,6 +455,7 @@ function createEmptySnapshot(sessionKey: string): SideBySideSnapshot {
     polledAt: 0,
     epoch: 0,
     phase: "",
+    catalogPrimed: false,
     pick: ["", ""],
     pickValid: false,
     view: null,
@@ -443,7 +504,9 @@ function createSideBySideBridge(): SideBySideBridge {
         });
       }
     }
-    return entry.controller.startComparison(opts);
+    // Unlike an actual composer send, the compatibility action can ask for a
+    // comparison without consuming the separately armed next composer draft.
+    return entry.controller.startComparison(opts, currentOnly);
   };
 
   const adoptBridge = ((
@@ -486,7 +549,15 @@ function createSideBySideBridge(): SideBySideBridge {
       const entry = resolveBridgeEntry(key, true);
       const sessionKey = key ?? entry?.getSessionKey() ?? "";
       const models = opts.models ?? entry?.controller.compatPair(sessionKey);
-      const result = await startComparisonBridge({ ...opts, key, models }, true);
+      const result = await startComparisonBridge(
+        {
+          ...opts,
+          key,
+          models,
+          nativeAnchorEntryId: opts.entryId ? nativeAnchorForHistory(pane, anchor) : "",
+        },
+        true,
+      );
       if (!result.ok) {
         if (
           !opts.models &&
@@ -631,6 +702,7 @@ function createEmptySessionState(): SideBySideSessionState {
   return {
     armed: false,
     armedAt: 0,
+    retainArmAfterComparison: false,
     pick: ["", ""],
     view: null,
     texts: { left: "", right: "" },
@@ -640,6 +712,7 @@ function createEmptySessionState(): SideBySideSessionState {
     polledAt: 0,
     epoch: 0,
     question: "",
+    anchorEntryId: "",
   };
 }
 
@@ -726,6 +799,9 @@ export function createSideBySideController(
   const listeners = new Set<SideBySideListener>();
 
   let supported = true;
+  // The legacy comparison's names map is populated by its picker, not merely
+  // by the app-wide model catalog. A cold explicit start shows raw model ids.
+  let catalogPrimed = false;
   let started = false;
   let disposed = false;
   let closeHistoryPicker: (() => void) | null = null;
@@ -826,14 +902,19 @@ export function createSideBySideController(
       const changed = s.armed;
       s.armed = false;
       s.armedAt = 0;
+      s.retainArmAfterComparison = false;
       if (changed) {
         notify();
       }
       return false;
     }
-    if (!supported || isSideBySideActiveView(s.view)) {
+    if (!supported) {
       s.armed = false;
       s.armedAt = 0;
+      s.retainArmAfterComparison = false;
+      return false;
+    }
+    if (isSideBySideActiveView(s.view)) {
       return false;
     }
     const wasArmed = s.armed;
@@ -846,6 +927,7 @@ export function createSideBySideController(
     }
     s.armed = true;
     s.armedAt = now();
+    catalogPrimed = true;
     notify();
     return true;
   };
@@ -920,6 +1002,7 @@ export function createSideBySideController(
     picker.setAttribute("role", "region");
     picker.setAttribute("aria-label", SIDE_BY_SIDE_COPY.title);
     const row = create("span", "pinkie-sbs-pick pinkie-sbs__pick");
+    catalogPrimed = true;
     const pair = compatPair(sessionKey);
     const available = options.getAvailableModels?.() ?? [];
     const go = create("button", "pinkie-sbs__btn pinkie-sbs__go", SIDE_BY_SIDE_COPY.start);
@@ -1005,7 +1088,10 @@ export function createSideBySideController(
     return true;
   };
 
-  const startComparison = async (opts: SideBySideStartOptions): Promise<SideBySideStartResult> => {
+  const startComparison = async (
+    opts: SideBySideStartOptions,
+    preserveComposerArm = false,
+  ): Promise<SideBySideStartResult> => {
     if (disposed) {
       return { ok: false, view: null };
     }
@@ -1037,13 +1123,18 @@ export function createSideBySideController(
     const mode = opts.mode ?? options.getMode?.();
     closeHistoryPicker?.();
     const epoch = ++s.epoch;
-    s.armed = false;
-    s.armedAt = 0;
+    s.retainArmAfterComparison = preserveComposerArm && s.armed;
+    if (!s.retainArmAfterComparison) {
+      s.armed = false;
+      s.armedAt = 0;
+      s.pick = [pair[0], pair[1]];
+    }
     s.busy = true;
-    s.pick = [pair[0], pair[1]];
     s.texts = { left: "", right: "" };
     s.fetched = {};
     s.question = sideBySideQuestionFor(entryId, text);
+    s.anchorEntryId = entryId ? opts.nativeAnchorEntryId || "" : "";
+    s.anchoredView = undefined;
     s.view = createStartingSideBySideView(pair);
     notify();
 
@@ -1092,12 +1183,16 @@ export function createSideBySideController(
         for (const state of sessions.values()) {
           state.armed = false;
           state.armedAt = 0;
+          state.retainArmAfterComparison = false;
         }
       }
       if (!disposed && s.epoch === epoch) {
         s.busy = false;
+        s.retainArmAfterComparison = false;
         s.view = null;
         s.question = "";
+        s.anchorEntryId = "";
+        s.anchoredView = undefined;
         notify();
       }
       return { ok: false, view: null, message: sideBySideStartFailureMessage(error) };
@@ -1123,6 +1218,13 @@ export function createSideBySideController(
     try {
       const response = await options.request("pinkie.chat.sideBySide.status", { key: sessionKey });
       if (
+        response &&
+        typeof response === "object" &&
+        (response as { supported?: boolean }).supported === false
+      ) {
+        throw new Error("unknown method: pinkie.chat.sideBySide.status");
+      }
+      if (
         disposed ||
         s.epoch !== epoch ||
         latestPollSeq.get(sessionKey) !== pollSeq ||
@@ -1139,6 +1241,8 @@ export function createSideBySideController(
         s.texts = { left: "", right: "" };
         s.fetched = {};
         s.question = "";
+        s.anchorEntryId = "";
+        s.anchoredView = undefined;
       }
       notify();
       triggerMissingSideTextFetches(sessionKey, s, epoch);
@@ -1150,8 +1254,12 @@ export function createSideBySideController(
         s.checked = true;
         s.polledAt = now();
         s.view = null;
-        s.armed = false;
-        s.armedAt = 0;
+        for (const state of sessions.values()) {
+          state.armed = false;
+          state.armedAt = 0;
+          state.retainArmAfterComparison = false;
+        }
+        closeHistoryPicker?.();
         notify();
       }
       return s.view;
@@ -1229,12 +1337,17 @@ export function createSideBySideController(
       const after = sideBySideStateAfterAdopt();
       s.epoch += 1;
       s.busy = false;
-      s.armed = false;
-      s.armedAt = 0;
+      if (!s.retainArmAfterComparison) {
+        s.armed = false;
+        s.armedAt = 0;
+      }
+      s.retainArmAfterComparison = false;
       s.view = after.view;
       s.texts = after.texts;
       s.fetched = {};
       s.question = "";
+      s.anchorEntryId = "";
+      s.anchoredView = undefined;
       notify();
 
       if (options.onAdopted) {
@@ -1291,12 +1404,17 @@ export function createSideBySideController(
       const after = sideBySideStateAfterDiscard();
       s.epoch += 1;
       s.busy = false;
-      s.armed = false;
-      s.armedAt = 0;
+      if (!s.retainArmAfterComparison) {
+        s.armed = false;
+        s.armedAt = 0;
+      }
+      s.retainArmAfterComparison = false;
       s.view = after.view;
       s.texts = { left: "", right: "" };
       s.fetched = {};
       s.question = "";
+      s.anchorEntryId = "";
+      s.anchoredView = undefined;
       notify();
       return true;
     } catch (error) {
@@ -1413,7 +1531,7 @@ export function createSideBySideController(
   const getSnapshot = (key?: string): SideBySideSnapshot => {
     const sessionKey = resolveKey(key);
     const s = sessionKey ? sessions.get(sessionKey) : undefined;
-    const currentView = s?.view ?? null;
+    const currentView = snapshotView(s);
     const comparing = isSideBySideActiveView(currentView);
     const isArmed = s?.armed === true;
     const running = options.isRunActive?.() === true;
@@ -1429,6 +1547,7 @@ export function createSideBySideController(
       polledAt: s?.polledAt ?? 0,
       epoch: s?.epoch ?? 0,
       phase: sideBySidePanelPhase(currentView, isArmed),
+      catalogPrimed,
       pick,
       pickValid: isValidModelPair(pick),
       view: currentView,
@@ -1440,6 +1559,7 @@ export function createSideBySideController(
         armed: isArmed,
         comparing,
         running,
+        supported,
       }),
       sendLabel: computeSideBySideSendLabel({
         armed: isArmed,
@@ -1573,6 +1693,42 @@ export function startSideBySideController(
   const controller = createSideBySideController(options);
   controller.start();
   return controller;
+}
+
+/** The registry stores pane controllers, never a foreign legacy/global bridge. */
+export function hasNativeSideBySideComparison(key: string): boolean {
+  if (!key) {
+    return false;
+  }
+  return [...liveBridgeEntries].some(
+    ({ controller }) => !controller.isLegacyActive() && controller.active(key),
+  );
+}
+
+/**
+ * Read comparison busy state from the pane's actual owner. A native pane
+ * never consults the global compatibility bridge (which may select another
+ * pane); a yielded pane reads only the retained legacy owner for its key.
+ */
+export function isSideBySidePaneBusy(
+  controller: Pick<SideBySideController, "isLegacyActive" | "active"> | null | undefined,
+  key: string,
+): boolean {
+  if (!key || !controller) {
+    return false;
+  }
+  if (!controller.isLegacyActive()) {
+    return controller.active(key) || hasNativeSideBySideComparison(key);
+  }
+  const legacy = bridgeGlobalScope().Pinkie?.sideBySide as
+    | { active?: (key: string) => boolean }
+    | undefined;
+  try {
+    return legacy?.active?.(key) === true;
+  } catch {
+    // Do not permit a transcript mutation when its owner cannot report status.
+    return true;
+  }
 }
 
 /**

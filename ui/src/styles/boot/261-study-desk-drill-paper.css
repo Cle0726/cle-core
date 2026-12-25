@@ -16,3 +16,12 @@
     var(--paper-texture, none) 0 0/512px,
     var(--paper);
 }
+
+/* Compatibility with the retained host theme's important disabled-button
+   opacity/filter, which may be appended after the native boot sheets. Scope
+   the override to answered feedback only: do not brighten disabled actions.
+   Remove this bridge when the legacy theme no longer dims answered choices. */
+#pinkie-study-desk .opt.answered:disabled {
+  opacity: 1 !important;
+  filter: none !important;
+}

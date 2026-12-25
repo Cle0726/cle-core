@@ -117,6 +117,33 @@ describe("installQuiet", () => {
     expect(bridge.list()).toEqual([{ name: "other", suspended: true }]);
   });
 
+  it("suspends registration before the first frame of a Metre splash and same-turn mode change", async () => {
+    root().setAttribute("data-laolao-splash-metre", "");
+    const bridge = installQuiet(makeTarget())!;
+    const suspend = vi.fn();
+    const resume = vi.fn();
+    bridge.register("heavy", { suspend, resume });
+    expect(bridge.quiet).toBe(true);
+    expect(root().hasAttribute("data-pinkie-quiet")).toBe(true);
+    expect(suspend).toHaveBeenCalledOnce();
+    root().setAttribute("data-laolao-mode", "metre");
+    await flush();
+    expect(resume).not.toHaveBeenCalled();
+    root().setAttribute("data-laolao-mode", "chat");
+    await flush();
+    expect(resume).toHaveBeenCalledOnce();
+    root().setAttribute("data-laolao-mode", "metre");
+    const late = vi.fn();
+    bridge.register("late-heavy", { suspend: late });
+    expect(late).toHaveBeenCalledOnce();
+    expect(bridge.list()).toEqual([
+      { name: "heavy", suspended: true },
+      { name: "late-heavy", suspended: true },
+    ]);
+    await flush();
+    expect(late).toHaveBeenCalledOnce();
+  });
+
   it("interval() stops in Metre and restarts on leaving", async () => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "setTimeout", "clearTimeout"] });
     const bridge = installQuiet(makeTarget())!;
@@ -223,6 +250,25 @@ describe("inert vendor compatibility", () => {
     document.head.append(entry);
     return entry;
   }
+  it("leaves classic vendors inert until deferred scripts have finished, even when boot begins in interactive readyState", async () => {
+    vi.spyOn(document, "readyState", "get").mockReturnValue("interactive");
+    const vendor = addVendor("/vendor/gsap.js");
+    const t = makeTarget();
+    const quiet = installQuiet(t)!;
+    const suspend = vi.fn();
+    quiet.register("early-module", { suspend });
+    await flush();
+    expect(vendor.isConnected).toBe(true);
+    expect(quiet.list()).toEqual([{ name: "early-module", suspended: false }]);
+    document.dispatchEvent(new Event("DOMContentLoaded"));
+    await flush();
+    expect(vendor.isConnected).toBe(false);
+    t.dispatchEvent(new Event("load"));
+    expect(document.querySelectorAll('script[src$="/vendor/gsap.js"]')).toHaveLength(1);
+    await setMode("metre");
+    expect(suspend).toHaveBeenCalledOnce();
+  });
+
   it("holds inert resources through the Metre splash and activates the classic batch in order once", async () => {
     root().setAttribute("data-laolao-splash-metre", "");
     const signature = addVendor("/signature.js", "signature");

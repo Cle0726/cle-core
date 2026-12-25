@@ -106,6 +106,41 @@ describe("four tiers", () => {
     expect(toasts).toEqual(["加强档已固定，之后发送都会使用"]);
   });
 
+  it("restores the published legacy menu structure and live tier explanation without dropping native ownership", () => {
+    boot = startDeepThink(makeTarget());
+    nativeBtn()!.click();
+    const menu = document.querySelector<HTMLElement>(".laolao-deep-think-menu")!;
+    expect(menu).not.toBeNull();
+    expect(menu.dataset.nativeDeepThink).toBe("");
+    expect(menu.querySelector(".laolao-deep-think-menu__head > span:last-child")?.textContent).toBe(
+      "思考强度",
+    );
+    expect(menu.querySelector(".laolao-deep-think-menu__mark svg")).not.toBeNull();
+    expect(menu.querySelectorAll(".laolao-deep-think-menu__choices > button")).toHaveLength(4);
+    expect(
+      [...menu.querySelectorAll(".laolao-deep-think-menu__summary")].map(
+        (node) => node.textContent,
+      ),
+    ).toEqual(boot!.api.tiers.map((tier) => tier.short));
+    expect(
+      [...menu.querySelectorAll(".laolao-deep-think-menu__recommended")].map(
+        (node) => node.textContent,
+      ),
+    ).toEqual(["推荐", "长时"]);
+    const hint = menu.querySelector(".laolao-deep-think-menu__hint")!;
+    expect(hint.getAttribute("aria-live")).toBe("polite");
+    expect(hint.textContent).toBe(boot!.api.tiers[1].short);
+    menuItem("full").dispatchEvent(new Event("pointerenter"));
+    expect(hint.textContent).toBe(boot!.api.tiers[2].short);
+    menuItem("marathon").focus();
+    expect(hint.textContent).toBe(boot!.api.tiers[3].short);
+    expect(menu.querySelector(".laolao-deep-think-menu__footer")?.textContent).toBe(
+      "先选档位，再正常输入和发送",
+    );
+    expect(boot!.mount()).toBe(true);
+    expect(menu.isConnected).toBe(true);
+  });
+
   it("uses all four exact tier assets and updates the armed button without losing its fallback", () => {
     const asset = (path: string) => `/assets${path}`;
     boot = startDeepThink(makeTarget({ __pinkieAsset: asset }));
@@ -623,7 +658,9 @@ describe("laolao-web-gpt-collab.js coexistence", () => {
         input.addEventListener("keydown", keySends);
         sendBtn().click();
         await flush();
-        const marker = document.querySelector<HTMLElement>(".laolao-deep-think-btn.is-selected");
+        const marker = document.querySelector<HTMLElement>(
+          "span.laolao-deep-think-btn.is-selected",
+        );
         expect(marker?.hidden).toBe(true);
         expect(marker?.closest(".agent-chat__composer-actions")).toBeNull();
         input.dispatchEvent(
@@ -752,7 +789,7 @@ describe("laolao-web-gpt-collab.js coexistence", () => {
     });
     boot = installDeepThink(target);
     boot!.api.setTier("base");
-    const marker = document.querySelector(".laolao-deep-think-btn.is-selected")!;
+    const marker = document.querySelector("span.laolao-deep-think-btn.is-selected")!;
     expect(marker.isConnected).toBe(true);
     const oldStyle = document.createElement("style");
     oldStyle.id = "laolao-deep-think-style";

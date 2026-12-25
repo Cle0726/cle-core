@@ -14,7 +14,7 @@ import {
   type ResumePane,
   type ResumeTarget,
 } from "./chat-resume-history.ts";
-import { pinkieHistoryMessageKey, userText } from "./chat-timeline.ts";
+import { isInternalUserRow, pinkieHistoryMessageKey, userText } from "./chat-timeline.ts";
 
 type Probe = {
   busySince: number;
@@ -42,21 +42,264 @@ type Viewport = {
 };
 const RECOVERY_THROTTLE_MS = 1200;
 
-/** Only a durable receipt identifies the user's exact submission. Repeated
- * text and attachment shapes are not sufficient to remove a queued card. */
-export function queueReceiptMatches(item: unknown, message: unknown): boolean {
+function historyReceipts(message: unknown): unknown[] {
+  const row = record(message);
+  return [
+    row.idempotencyKey,
+    record(row["__openclaw"]).idempotencyKey,
+    record(row.metadata).idempotencyKey,
+    record(row.meta).idempotencyKey,
+  ].filter((value) => value != null && value !== "");
+}
+
+/** The durable receipt remains the only acceptable confirmation for a
+ * native submission carrying a send identity. Conflicting receipt fields
+ * are ambiguous; an empty outer field must not hide a nested identity. */
+function queueReceiptIdentityMatches(item: unknown, message: unknown): boolean {
   const runId = record(item).sendRunId;
   const row = record(message);
-  const receipt =
-    row.idempotencyKey ??
-    record(row["__openclaw"]).idempotencyKey ??
-    record(row.metadata).idempotencyKey ??
-    record(row.meta).idempotencyKey;
+  const receipts = historyReceipts(row);
   return (
     typeof runId === "string" &&
     Boolean(runId) &&
     String(row.role).toLowerCase() === "user" &&
-    receipt === `${runId}:user`
+    receipts.length > 0 &&
+    receipts.every((receipt) => receipt === `${runId}:user`)
+  );
+}
+
+function isPendingSend(message: unknown): boolean {
+  return record(record(message)["__openclaw"]).kind === "pending-send";
+}
+
+export function queueReceiptMatches(item: unknown, message: unknown): boolean {
+  return !isPendingSend(message) && queueReceiptIdentityMatches(item, message);
+}
+
+type ResumeQueueItem = NonNullable<ResumeTarget["state"]["chatQueue"]>[number];
+
+function queueTimestampMs(value: unknown): number {
+  if (typeof value === "number" || (typeof value === "string" && value.trim())) {
+    const numeric = Number(value);
+    if (Number.isFinite(numeric)) {
+      return Math.abs(numeric) < 100_000_000_000 ? numeric * 1000 : numeric;
+    }
+    if (typeof value === "string") {
+      const parsed = Date.parse(value);
+      return Number.isFinite(parsed) ? parsed : 0;
+    }
+  }
+  return 0;
+}
+
+function historyMessageAt(message: unknown): number {
+  const row = record(message);
+  return queueTimestampMs(row.timestamp ?? row.ts ?? row.createdAt);
+}
+
+const attachmentCount = (value: unknown): number =>
+  Array.isArray(value) ? value.filter(Boolean).length : 0;
+
+function historyAttachmentCount(message: unknown): number {
+  const row = record(message);
+  const direct = Math.max(
+    attachmentCount(row.attachments),
+    attachmentCount(row.media),
+    attachmentCount(row.MediaPaths),
+  );
+  if (direct) {
+    return direct;
+  }
+  if (typeof row.MediaPath === "string" && row.MediaPath.trim()) {
+    return 1;
+  }
+  return Array.isArray(row.content)
+    ? row.content.filter(
+        (part) =>
+          part &&
+          typeof part === "object" &&
+          !["text", "input_text", "output_text", "thinking", "reasoning"].includes(
+            String(record(part).type),
+          ),
+      ).length
+    : 0;
+}
+
+function queueHistoryText(message: unknown): string {
+  const row = record(message);
+  if (typeof row.text === "string") {
+    return row.text;
+  }
+  if (typeof row.content === "string") {
+    return row.content;
+  }
+  return Array.isArray(row.content)
+    ? row.content
+        .map(record)
+        .filter(
+          (part) =>
+            ["text", "input_text", "output_text"].includes(String(part.type)) &&
+            typeof part.text === "string",
+        )
+        .map((part) => part.text)
+        .join("")
+    : "";
+}
+
+function legacyQueuePayloadShapeMatches(
+  item: unknown,
+  message: unknown,
+  includePending = false,
+): boolean {
+  const card = record(item);
+  const row = record(message);
+  const text = typeof card.text === "string" ? card.text.trim() : "";
+  const attachments = attachmentCount(card.attachments);
+  const historyText = queueHistoryText(row).trim();
+  const actualAttachments = historyAttachmentCount(row);
+  // Direct legacy attachment fields are legitimate evidence even when the
+  // projected history renderer regards a textless row as invisible.
+  const hasUserPayload =
+    !isInternalUserRow(row) ||
+    (!historyText && actualAttachments > 0 && !isPendingSend(row)) ||
+    (includePending && isPendingSend(row));
+  return (
+    String(row.role).toLowerCase() === "user" &&
+    hasUserPayload &&
+    (includePending || !isPendingSend(row)) &&
+    Boolean(text || attachments) &&
+    (!text || text === historyText) &&
+    attachments <= actualAttachments
+  );
+}
+
+function legacyQueuePayloadMatches(item: unknown, message: unknown): boolean {
+  const createdAt = queueTimestampMs(record(item).createdAt);
+  const deliveredAt = historyMessageAt(message);
+  return (
+    createdAt > 0 &&
+    deliveredAt >= createdAt &&
+    deliveredAt <= Date.now() &&
+    legacyQueuePayloadShapeMatches(item, message)
+  );
+}
+
+/** Only a pre-receipt card and a pre-receipt history row may use the
+ * text/time/attachment fallback. A named receipt must not be borrowed,
+ * even when the text matches or the card was previously marked steered. */
+export function queueHistoryMatches(item: unknown, message: unknown): boolean {
+  const card = record(item);
+  if (card.sendRunId != null && card.sendRunId !== "") {
+    return queueReceiptMatches(item, message);
+  }
+  return historyReceipts(message).length === 0 && legacyQueuePayloadMatches(item, message);
+}
+
+function sameQueueIdentity(left: ResumeQueueItem, right: ResumeQueueItem): boolean {
+  return left.id === right.id || Boolean(left.sendRunId && left.sendRunId === right.sendRunId);
+}
+
+function eligibleQueueItem(item: ResumeQueueItem, key: string): boolean {
+  return Boolean(
+    item.id && !item.localCommandName && (!item.sessionKey || item.sessionKey === key),
+  );
+}
+
+/** Prefer durable identities, including the wire receipt, when accounting for
+ * evidence. Anonymous duplicates with indistinguishable timestamp, text and
+ * attachments deliberately share a single evidence slot. */
+function queueEvidenceKey(message: unknown): string {
+  const row = record(message);
+  const meta = record(row["__openclaw"]);
+  const receipts = historyReceipts(row);
+  const receipt = receipts[0];
+  if (typeof receipt === "string" && receipt && receipts.every((value) => value === receipt)) {
+    return `receipt:${receipt}`;
+  }
+  if (meta.id || Number.isSafeInteger(meta.seq) || row.messageId) {
+    return pinkieHistoryMessageKey(message);
+  }
+  return JSON.stringify([
+    historyMessageAt(message),
+    queueHistoryText(message),
+    historyAttachmentCount(row),
+  ]);
+}
+
+function queueEvidencePairs(
+  queue: ResumeQueueItem[],
+  messages: unknown[],
+  key: string,
+  consumed: ReadonlySet<string>,
+): Map<ResumeQueueItem, string> {
+  const used = new Set(consumed);
+  const items = queue
+    .filter(
+      (item) =>
+        eligibleQueueItem(item, key) &&
+        queue.filter((other) => sameQueueIdentity(item, other)).length === 1,
+    )
+    .toSorted(
+      (left, right) =>
+        Number(Boolean(right.sendRunId)) - Number(Boolean(left.sendRunId)) ||
+        queueTimestampMs(left.createdAt) - queueTimestampMs(right.createdAt),
+    );
+  const orderedMessages = messages
+    .filter((message) => String(record(message).role).toLowerCase() === "user")
+    .toSorted((left, right) => historyMessageAt(left) - historyMessageAt(right));
+  const pairs = new Map<ResumeQueueItem, string>();
+  for (const item of items) {
+    for (const message of orderedMessages) {
+      const evidence = queueEvidenceKey(message);
+      if (!used.has(evidence) && queueHistoryMatches(item, message)) {
+        pairs.set(item, evidence);
+        used.add(evidence);
+        break;
+      }
+    }
+  }
+  return pairs;
+}
+
+function mayAlreadyHaveArrived(
+  item: ResumeQueueItem,
+  messages: unknown[],
+  consumed: ReadonlySet<string>,
+): boolean {
+  return messages.some(
+    (message) =>
+      queueReceiptIdentityMatches(item, message) ||
+      (!item.sendRunId &&
+        !consumed.has(queueEvidenceKey(message)) &&
+        legacyQueuePayloadShapeMatches(item, message, true) &&
+        // An earlier row is not the pending submission, but an invalid or
+        // future clock cannot establish whether this payload already arrived.
+        (historyMessageAt(message) <= 0 ||
+          historyMessageAt(message) >= queueTimestampMs(item.createdAt))),
+  );
+}
+
+function recoverableQueueItem(item: ResumeQueueItem, key: string): boolean {
+  if (
+    !eligibleQueueItem(item, key) ||
+    item.pendingRunId ||
+    item.kind === "steered" ||
+    item.queueMode === "steer" ||
+    item.sendRequestStartedAtMs ||
+    (item.sendAttempts !== undefined && item.sendAttempts !== 0)
+  ) {
+    return false;
+  }
+  // Preserve the exact native never-sent rule. Only older cards without a
+  // durable run identity can be normalized from waiting-model/reconnect.
+  if (item.sendRunId) {
+    return item.sessionKey === key && item.sendAttempts === 0 && !item.sendState;
+  }
+  return (
+    (item.sendState === "waiting-model" || item.sendState === "waiting-reconnect") &&
+    queueTimestampMs(item.createdAt) > 0 &&
+    queueTimestampMs(item.createdAt) <= Date.now() &&
+    Boolean(item.text?.trim() || attachmentCount(item.attachments))
   );
 }
 
@@ -95,11 +338,24 @@ export function installResumeCompatibility(
     return list.find((p) => p.active) ?? (list.length === 1 ? list[0] : undefined);
   };
   const route = () => new URLSearchParams(location.search).get("session")?.trim();
-  const targetFor = (pane = activePane()): ResumeTarget | null => {
+  // Only transcript recovery may acquire a sidebar-only lease. Queue delivery,
+  // retries, run probes and earlier-page actions still require their native
+  // connected pane, so the fallback never becomes a write-capable transport.
+  const targetFor = (pane = activePane(), sidebarHistory = false): ResumeTarget | null => {
     const state = pane?.state;
     const client = state?.client;
     const key = state?.sessionKey?.trim();
-    if (!pane || !state || !client || !key || !paneList().includes(pane)) {
+    if (!pane || !state || !key || !paneList().includes(pane)) {
+      return null;
+    }
+    const connected = state.connected;
+    const sidebar = sidebarHistory ? g["__laolaoSidebar"] : undefined;
+    const sidebarRequest = record(sidebar).gwRequest;
+    if (
+      sidebarHistory
+        ? typeof sidebarRequest !== "function"
+        : !client || typeof client.request !== "function" || !connected
+    ) {
       return null;
     }
     const selected = pane === activePane();
@@ -117,7 +373,9 @@ export function installResumeCompatibility(
       state.sessionKey === key &&
       (!pane.sessionKey || pane.sessionKey === key) &&
       state.client === client &&
-      state.connected &&
+      state.connected === connected &&
+      (!sidebarHistory ||
+        (g["__laolaoSidebar"] === sidebar && record(sidebar).gwRequest === sidebarRequest)) &&
       pane.attachmentSessionGeneration === attachment &&
       pane.connectionGeneration === connection &&
       state.currentSessionId === sessionId &&
@@ -125,8 +383,32 @@ export function installResumeCompatibility(
     if (!current()) {
       return null;
     }
-    const target = { pane, state, client, key, current };
-    forgetStaleResumeCursor(target);
+    const requestHistory: ResumeTarget["requestHistory"] = sidebarHistory
+      ? async (params) =>
+          (
+            sidebarRequest as (
+              method: string,
+              params: Record<string, unknown>,
+              timeoutMs: number,
+            ) => Promise<unknown>
+          ).call(sidebar, "chat.history", params, 20_000)
+      : async (params) => client!.request("chat.history", params);
+    const target = {
+      pane,
+      state,
+      client,
+      historyOwner: sidebarHistory ? sidebar : client,
+      historyMethod: sidebarHistory ? sidebarRequest : client?.request,
+      requestHistory,
+      key,
+      current,
+    };
+    // Acquiring an unused fallback lease must not discard the valid native
+    // cursor. Sidebar recovery always scans from zero; if it publishes a new
+    // cursor, the next native read will discover its own cursor again.
+    if (!sidebarHistory) {
+      forgetStaleResumeCursor(target);
+    }
     return target;
   };
   const probeFor = (t: ResumeTarget) => {
@@ -155,6 +437,9 @@ export function installResumeCompatibility(
   };
   const backend = async (t: ResumeTarget, key = t.key): Promise<boolean | null> => {
     try {
+      if (!t.client || !t.state.connected) {
+        return null;
+      }
       const data = record(await t.client.request("sessions.list", { limit: 1000 }));
       if (!t.current() || !Array.isArray(data.sessions)) {
         return null;
@@ -396,7 +681,12 @@ export function installResumeCompatibility(
     { target: ResumeTarget; at: number; pending: boolean; promise: Promise<boolean> }
   >();
   const recoverPane = (pane: ResumePane, reason: string, options: RecoverOptions) => {
-    const t = targetFor(pane);
+    const native = targetFor(pane);
+    // Lease both possible read transports before doing any asynchronous work.
+    // A sidebar installed/replaced while a native request is in flight belongs
+    // to a different recovery, not the one already under way.
+    const sidebar = targetFor(pane, true);
+    const t = native ?? sidebar;
     if (
       !t ||
       !visibleChatSurface() ||
@@ -436,14 +726,29 @@ export function installResumeCompatibility(
       !busy(pane);
     recovery.promise = (async () => {
       try {
-        const recent = await readResumeRecoveryHistory({ ...t, current: valid });
-        if (!recent || !valid()) {
+        let readTarget = t;
+        let readValid = valid;
+        let recent;
+        try {
+          recent = await readResumeRecoveryHistory({ ...readTarget, current: readValid });
+        } catch (error) {
+          if (!native || !sidebar || !valid() || !sidebar.current()) {
+            throw error;
+          }
+          // An RPC rejection is a transport failure, not permission to ignore
+          // an invalid history window. Start a fresh snapshot at offset zero;
+          // never append sidebar rows to a partially read native transcript.
+          readTarget = sidebar;
+          readValid = () => valid() && sidebar.current();
+          recent = await readResumeRecoveryHistory({ ...readTarget, current: readValid });
+        }
+        if (!recent || !readValid()) {
           return false;
         }
         const view = viewport();
         const previous = t.state.chatMessages;
         const restored = applyRecoveryPage(
-          { ...t, current: valid },
+          { ...readTarget, current: readValid },
           recent,
           view?.preserve?.bind(view),
         );
@@ -632,6 +937,30 @@ export function installResumeCompatibility(
     }
   };
 
+  // Delivery evidence is scoped to the persisted session incarnation and shared
+  // between active-run pruning and idle recovery. A repeated history poll must
+  // not consume another identical legacy card after a successful removal.
+  const queueEvidence = new Map<string, { sessionId: string; consumed: Set<string> }>();
+  const evidenceFor = (t: ResumeTarget, sessionId: string) => {
+    let entry = queueEvidence.get(t.key);
+    if (!entry || entry.sessionId !== sessionId) {
+      entry = { sessionId, consumed: new Set() };
+      queueEvidence.set(t.key, entry);
+    }
+    return entry.consumed;
+  };
+  const consumeEvidence = (consumed: Set<string>, evidence: string) => {
+    consumed.add(evidence);
+    // Match the compatibility bridge's bounded 2x 80-row ledger.
+    while (consumed.size > 160) {
+      const oldest = consumed.values().next();
+      if (oldest.done) {
+        break;
+      }
+      consumed.delete(oldest.value);
+    }
+  };
+
   const queueChecks = new WeakMap<
     ResumePane,
     {
@@ -651,12 +980,8 @@ export function installResumeCompatibility(
     if (existing?.target.current()) {
       return existing.promise;
     }
-    const candidates = [...(t.state.chatQueue ?? [])].filter(
-      (item) =>
-        item.id &&
-        item.sendRunId &&
-        !item.localCommandName &&
-        (!item.sessionKey || item.sessionKey === t.key),
+    const candidates = [...(t.state.chatQueue ?? [])].filter((item) =>
+      eligibleQueueItem(item, t.key),
     );
     if (!candidates.length) {
       return [];
@@ -673,17 +998,27 @@ export function installResumeCompatibility(
         ) {
           return removed;
         }
-        for (const item of candidates) {
+        const consumed = evidenceFor(t, t.state.currentSessionId);
+        // Pair all current cards before removing any; durable identities reserve
+        // their own history rows before older anonymous cards can claim them.
+        const pairs = queueEvidencePairs(
+          t.state.chatQueue ?? [],
+          page.deliveryEvidence,
+          t.key,
+          consumed,
+        );
+        for (const [item, evidence] of pairs) {
           if (!t.current()) {
             break;
           }
           const queue = t.state.chatQueue ?? [];
           if (
             !item.id ||
+            !candidates.includes(item) ||
             !queue.includes(item) ||
-            queue.filter((row) => row.id === item.id || row.sendRunId === item.sendRunId).length !==
-              1 ||
-            !page.messages.some((message) => queueReceiptMatches(item, message))
+            queue.filter((row) => sameQueueIdentity(item, row)).length !== 1 ||
+            consumed.has(evidence) ||
+            queueEvidencePairs(queue, page.deliveryEvidence, t.key, consumed).get(item) !== evidence
           ) {
             continue;
           }
@@ -692,6 +1027,7 @@ export function installResumeCompatibility(
             break;
           }
           if (!(t.state.chatQueue ?? []).some((row) => row.id === item.id)) {
+            consumeEvidence(consumed, evidence);
             removed.push(item.id);
           }
         }
@@ -730,22 +1066,14 @@ export function installResumeCompatibility(
       if (!idle() || !t.state.retryQueuedChatMessage) {
         return removed.length > 0;
       }
-      // Only native cards demonstrably never sent may be advanced from the
-      // recovery hook. Unknown delivery, active run IDs and failed receipts
-      // remain untouched. Native retry retains the original idempotency key.
-      const candidate = (t.state.chatQueue ?? []).find(
-        (item) =>
-          item.id &&
-          item.sendRunId &&
-          item.sessionKey === t.key &&
-          item.sendAttempts === 0 &&
-          !item.sendState &&
-          !item.pendingRunId &&
-          !item.localCommandName &&
-          item.kind !== "steered" &&
-          item.queueMode !== "steer" &&
-          !item.sendRequestStartedAtMs,
+      // Unknown delivery, active run IDs and failed receipts remain untouched.
+      // Native retry retains its reserved idempotency key; old waiting-model
+      // cards may only advance via the same native retry entry point.
+      const candidates = (t.state.chatQueue ?? []).filter((item) =>
+        recoverableQueueItem(item, t.key),
       );
+      const candidate =
+        candidates.find((item) => item.sendState === "waiting-reconnect") ?? candidates[0];
       if (!candidate?.id) {
         return removed.length > 0;
       }
@@ -759,7 +1087,17 @@ export function installResumeCompatibility(
           !idle() ||
           !t.state.currentSessionId ||
           recent.pagination.sessionId !== t.state.currentSessionId ||
-          recent.messages.some((message) => queueReceiptMatches(candidate, message))
+          mayAlreadyHaveArrived(
+            candidate,
+            recent.deliveryEvidence,
+            evidenceFor(t, t.state.currentSessionId),
+          ) ||
+          queueEvidencePairs(
+            t.state.chatQueue ?? [],
+            recent.deliveryEvidence,
+            t.key,
+            evidenceFor(t, t.state.currentSessionId),
+          ).size > 0
         ) {
           return removed.length > 0;
         }
@@ -769,10 +1107,33 @@ export function installResumeCompatibility(
         const queue = t.state.chatQueue ?? [];
         if (
           !queue.includes(candidate) ||
-          queue.filter((item) => item.id === candidate.id || item.sendRunId === candidate.sendRunId)
-            .length !== 1
+          !recoverableQueueItem(candidate, t.key) ||
+          queue.filter((item) => sameQueueIdentity(candidate, item)).length !== 1 ||
+          mayAlreadyHaveArrived(
+            candidate,
+            recent.deliveryEvidence,
+            evidenceFor(t, t.state.currentSessionId),
+          ) ||
+          queueEvidencePairs(
+            queue,
+            recent.deliveryEvidence,
+            t.key,
+            evidenceFor(t, t.state.currentSessionId),
+          ).size > 0
         ) {
           return removed.length > 0;
+        }
+        if (!candidate.sendRunId && candidate.sendState === "waiting-model") {
+          const normalized = { ...candidate, sendState: "waiting-reconnect" };
+          t.state.chatQueue = queue.map((item) => (item === candidate ? normalized : item));
+          requestPaint(t);
+          if (
+            !idle() ||
+            !(t.state.chatQueue ?? []).includes(normalized) ||
+            !recoverableQueueItem(normalized, t.key)
+          ) {
+            return removed.length > 0;
+          }
         }
         await t.state.retryQueuedChatMessage(candidate.id);
         return true;

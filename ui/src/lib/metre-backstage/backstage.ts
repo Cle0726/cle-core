@@ -12,10 +12,8 @@
  * into the same run/wait/done/fail vocabulary the chips use.
  *
  * Zero DOM, zero timers, zero globals: no `document`/`window` access, no
- * gateway RPC, no polling. The band element, its popover, the resync
- * button, and all `pinkie:*`/`laolao:*` event wiring stay in the
- * injection -- see this module's index.ts barrel for the legacy global
- * name -> new API mapping used in the migration report.
+ * gateway RPC, no polling. The native boot controller owns the band,
+ * popover, resync button, event wiring and established compatibility API.
  */
 
 /** Chip tone for the four backstage status cells. */

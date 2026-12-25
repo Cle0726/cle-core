@@ -7,7 +7,7 @@
  */
 
 .chat-group.assistant .chat-group-footer .pinkie-ckpt {
-  order: 2;
+  order: 1;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -15,6 +15,17 @@
   color: color-mix(in srgb, currentColor 62%, transparent);
   opacity: 0;
   pointer-events: none;
+}
+
+/* Keep the checkpoint last when another footer action mounts after it.
+   A later order: 1 action (such as the session-card fork) must precede it.
+   Scope the ordering to the checkpoint itself: the shared fork selectors
+   must never change the Metre footer or its body-mounted fork. */
+.chat-group.assistant
+  .chat-group-footer
+  .chat-group-footer-actions
+  > .pinkie-ckpt:not(:last-child) {
+  order: 2;
 }
 
 .chat-group.assistant:is(:hover, :focus-within) .chat-group-footer .pinkie-ckpt {

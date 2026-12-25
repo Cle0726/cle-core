@@ -58,6 +58,7 @@ export function createRunStatusRuntime(options: Options) {
   let attempt = 0;
   let generation = 0;
   let inflight: Promise<void> | null = null;
+  let verification: { selected: string; version: number; promise: Promise<void> } | null = null;
   let lastRefresh = 0;
   let lastCheck = 0;
   let lastViewVisible = false;
@@ -221,27 +222,69 @@ export function createRunStatusRuntime(options: Options) {
     legacyRegistration?.setVisible(result.visible);
     return result;
   }
-  async function verifyAlive(selected: string, version: number) {
+  function emitRunView(value: Entry, result: RunStatusView) {
+    if (SESSION.test(key) && !key.includes(":subagent:")) {
+      options.emit?.("pinkie:run-view", {
+        key,
+        kind: result.kind,
+        sticker: result.sticker,
+        tone: result.tone,
+        live: {
+          active: Boolean(value.live.active),
+          state: value.live.state || "",
+          tool: value.live.tool || "",
+          toolName: value.live.toolName || "",
+          toolError: value.toolError,
+        },
+        ended: value.ended,
+      });
+    }
+  }
+  async function verifyAlive(selected: string, version: number, isCurrent = () => true) {
+    // The compatibility API must not look up another pane/session, an offline
+    // gateway or a stale provider. It uses the native read-only check, never a
+    // new polling owner.
+    const stillCurrent = () => online && selected === key && version === generation && isCurrent();
+    if (!stillCurrent() || !SESSION.test(selected) || selected.includes(":subagent:")) {
+      return;
+    }
     const value = entry(selected);
+    const active = () => Boolean(value.live.active || currentStatus(value, Date.now())?.active);
+    if (!active()) {
+      return;
+    }
+    if (verification?.selected === selected && verification.version === version) {
+      return verification.promise;
+    }
+    const job = (async () => {
+      try {
+        const agentId = selected.split(":")[1];
+        const list = object(await options.request("sessions.list", { agentId, limit: 200 }));
+        if (!stillCurrent() || !active() || !Array.isArray(list.sessions)) {
+          return;
+        }
+        const row = list.sessions.map(object).find((item) => item.key === selected);
+        if (
+          row?.hasActiveRun !== false ||
+          Date.now() - (value.live.lastEventAt || value.live.startedAt || 0) < QUIET_CHECK_MS
+        ) {
+          return;
+        }
+        value.overruled = String(value.status?.runId || "");
+        value.ended = { outcome: "interrupted", at: Date.now() };
+        value.live = {};
+        options.onChange();
+      } catch {
+        /* no conclusion without evidence */
+      }
+    })();
+    verification = { selected, version, promise: job };
     try {
-      const agentId = selected.split(":")[1];
-      const list = object(await options.request("sessions.list", { agentId, limit: 200 }));
-      if (version !== generation || !Array.isArray(list.sessions)) {
-        return;
+      await job;
+    } finally {
+      if (verification?.promise === job) {
+        verification = null;
       }
-      const row = list.sessions.map(object).find((item) => item.key === selected);
-      if (
-        row?.hasActiveRun !== false ||
-        Date.now() - (value.live.lastEventAt || value.live.startedAt || 0) < QUIET_CHECK_MS
-      ) {
-        return;
-      }
-      value.overruled = String(value.status?.runId || "");
-      value.ended = { outcome: "interrupted", at: Date.now() };
-      value.live = {};
-      options.onChange();
-    } catch {
-      /* no conclusion without evidence */
     }
   }
   async function recover(snapshot: { key: string; runId: string; startedAt: number }) {
@@ -352,6 +395,13 @@ export function createRunStatusRuntime(options: Options) {
         // Several legacy surfaces may ask for the same read at once.
         // Join a pending read rather than adding a second gateway refresh.
         refresh: () => inflight ?? refresh(),
+        render: () => {
+          const result = view();
+          emitRunView(entry(), result);
+          options.onChange();
+        },
+        verifyAlive: (selected, isCurrent) =>
+          verifyAlive(normalizeRunStatusSessionKey(selected ?? key), generation, isCurrent),
       })
     : undefined;
   return {
@@ -457,22 +507,7 @@ export function createRunStatusRuntime(options: Options) {
       }
       const wasVisible = lastViewVisible;
       const result = view(now);
-      if (SESSION.test(key) && !key.includes(":subagent:")) {
-        options.emit?.("pinkie:run-view", {
-          key,
-          kind: result.kind,
-          sticker: result.sticker,
-          tone: result.tone,
-          live: {
-            active: Boolean(value.live.active),
-            state: value.live.state || "",
-            tool: value.live.tool || "",
-            toolName: value.live.toolName || "",
-            toolError: value.toolError,
-          },
-          ended: value.ended,
-        });
-      }
+      emitRunView(value, result);
       if (active || result.visible || wasVisible) {
         options.onChange();
       }

@@ -32,6 +32,7 @@ import {
   type QuickSettingsChannel,
   type QuickSettingsSecurity,
 } from "./quick.ts";
+import { SettingsUserOverlay } from "./settings-user-overlay.ts";
 import { observeSettingsUserReady } from "./settings-user-ready.ts";
 import { matchingPreset, presetChanges, type PresetId } from "./user-settings-rules.ts";
 import {
@@ -392,6 +393,7 @@ export class ConfigPage extends LitElement {
   private systemInfoRequestId = 0;
   private systemInfoPollInterval: ReturnType<typeof globalThis.setInterval> | null = null;
   private stops: Array<() => void> = [];
+  private readonly settingsUserOverlay = new SettingsUserOverlay(this);
 
   override createRenderRoot() {
     return this;
@@ -431,6 +433,7 @@ export class ConfigPage extends LitElement {
   }
 
   override disconnectedCallback() {
+    this.settingsUserOverlay.dispose();
     this.stopSystemInfoPolling();
     this.invalidateSystemInfoRequest();
     this.systemInfoClient = null;
@@ -448,6 +451,35 @@ export class ConfigPage extends LitElement {
       this.invalidateSystemInfoRequest();
     }
     this.syncSystemInfoPolling();
+    const active = this.ownerDocument.activeElement as HTMLElement | null;
+    const restoreTabFocus =
+      modeChanged &&
+      this.pageId === "config" &&
+      (Boolean(active?.closest(".config-view-toggle") && this.contains(active)) ||
+        Boolean(active?.closest(".pinkie-native-settings-overlay")));
+    if (this.usesNativeSettingsOverlay()) {
+      const configState = this.context.runtimeConfig.state;
+      const configObject =
+        asConfigRecord(configState.configForm ?? configState.configSnapshot?.config) ?? {};
+      const content = this.renderQuickConfig(configObject);
+      this.settingsUserOverlay.sync(
+        this.ownerDocument.documentElement.dataset.pinkieNativeGlass === "1"
+          ? content
+          : this.renderWorkspace(content),
+      );
+    } else {
+      this.settingsUserOverlay.dispose();
+    }
+    if (restoreTabFocus && (!active?.isConnected || !active.getClientRects().length)) {
+      const selected = this.querySelectorAll<HTMLButtonElement>(
+        '.config-view-toggle [role="tab"][aria-selected="true"]',
+      );
+      [...selected].find((button) => button.getClientRects().length)?.focus();
+    }
+  }
+
+  private usesNativeSettingsOverlay(): boolean {
+    return this.isSystemInfoVisible() && !legacyUserSettingsLoaded();
   }
 
   private isSystemInfoVisible(): boolean {
@@ -995,9 +1027,10 @@ export class ConfigPage extends LitElement {
     if (this.pageId !== "config") {
       return nothing;
     }
+    const product = this.ownerDocument.documentElement.dataset.pinkieNativeGlass === "1";
     const modes = [
-      ["quick", "Simple"],
-      ["advanced", "Advanced"],
+      ["quick", product ? "常用" : "Simple"],
+      ["advanced", product ? "高级" : "Advanced"],
     ] as const;
     return html`
       <div
@@ -1027,12 +1060,24 @@ export class ConfigPage extends LitElement {
     `;
   }
 
+  private renderWorkspace(body: unknown) {
+    return renderSettingsWorkspace(
+      this.context.basePath,
+      body,
+      this.pageId,
+      (routeId) => this.navigate(routeId),
+      (routeId) => this.context.preload(routeId),
+    );
+  }
+
   override render() {
     const configState = this.context.runtimeConfig.state;
     const configObject =
       asConfigRecord(configState.configForm ?? configState.configSnapshot?.config) ?? {};
-    const body =
-      this.pageId === "config" && this.settingsMode === "quick"
+    const nativeOverlay = this.usesNativeSettingsOverlay();
+    const body = nativeOverlay
+      ? nothing
+      : this.isSystemInfoVisible()
         ? this.renderQuickConfig(configObject)
         : this.renderAdvancedConfig(configObject);
     return html`
@@ -1046,13 +1091,7 @@ export class ConfigPage extends LitElement {
       ${this.pageId === "config"
         ? html`<div class="config-view-toggle-row">${this.renderSettingsModeToggle()}</div>`
         : nothing}
-      ${renderSettingsWorkspace(
-        this.context.basePath,
-        body,
-        this.pageId,
-        (routeId) => this.navigate(routeId),
-        (routeId) => this.context.preload(routeId),
-      )}
+      ${nativeOverlay ? nothing : this.renderWorkspace(body)}
     `;
   }
 }

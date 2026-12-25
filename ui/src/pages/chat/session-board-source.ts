@@ -25,22 +25,31 @@ export type SessionBoardClient = {
  * Adapts a real two-argument gateway client into the `SessionBoardGatewayRequest`
  * contract the pure engine expects (`(method, params?, timeoutMs?) => Promise<unknown>`).
  *
- * The real client has no third positional timeout argument. Per this codebase's
- * existing convention (`lib/channels/index.ts`, `pages/chat/realtime-talk-shared.ts`),
- * a timeout travels as a `timeoutMs` field folded into the params object and is
- * enforced server-side over the wire — it is never passed positionally to
- * `client.request`. This mirrors the legacy `sessions.usage` call
- * (`gwRequest('sessions.usage', {key}, 15000)`), whose real timeout enforcement
- * lived in `laolao-sidebar.js`'s own `gwRequest(method, params, timeoutMs)`
- * socket wrapper — a shape the real `client.request(method, params)` here does
- * not have, so folding into params is the only way to preserve the contract.
+ * The gateway validates params against each RPC's schema. Unlike the legacy
+ * sidebar socket wrapper, the native client has no timeout argument; apply
+ * the deadline locally rather than sending an unsupported `timeoutMs` field
+ * (in particular, `sessions.usage` rejects additional properties).
  */
 export function createSessionBoardGatewayRequest(
   client: SessionBoardClient,
 ): SessionBoardGatewayRequest {
-  return (method, params, timeoutMs) => {
-    const merged = timeoutMs == null ? params : { ...params, timeoutMs };
-    return client.request(method, merged);
+  return async (method, params, timeoutMs) => {
+    const pending = client.request(method, params);
+    if (timeoutMs == null) {
+      return pending;
+    }
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(
+        () => reject(new Error("Session board gateway request timeout")),
+        timeoutMs,
+      );
+    });
+    try {
+      return await Promise.race([pending, timeout]);
+    } finally {
+      clearTimeout(timer);
+    }
   };
 }
 

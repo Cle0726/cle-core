@@ -52,6 +52,25 @@ describe("renderSideBySideComposerControls", () => {
     expect(toggle?.hasAttribute("data-pinkie-tooltip")).toBe(false);
   });
 
+  it.each([SIDE_BY_SIDE_MESSAGES.BUSY, SIDE_BY_SIDE_MESSAGES.WAIT])(
+    "shows the legacy comparison busy reason without changing the button name: %s",
+    (why) => {
+      const host = mount(
+        renderSideBySideComposerControls({
+          toggleState: { on: false, why, disabled: true },
+          pickRow: null,
+          onToggle: vi.fn(),
+          onPickChange: vi.fn(),
+        }),
+      );
+      const toggle = host.querySelector<HTMLButtonElement>(".pinkie-sbs-toggle")!;
+      expect(toggle.disabled).toBe(true);
+      expect(toggle.getAttribute("aria-label")).toBe(SIDE_BY_SIDE_COPY.title);
+      expect(toggle.title).toBe(why);
+      expect(toggle.dataset.pinkieTooltip).toBe(why);
+    },
+  );
+
   it("renders the armed pick row with both selects and the invalid hint", () => {
     const onPickChange = vi.fn();
     const host = mount(

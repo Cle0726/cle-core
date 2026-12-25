@@ -4,12 +4,7 @@
 // injection so existing styles and screenshot baselines keep applying.
 
 import { confirmArtifactAction, type ArtifactHostContext } from "./artifact-dialogs.ts";
-import {
-  ARTIFACT_KIND_LABEL,
-  artifactRevealLabel,
-  formatArtifactSize,
-  formatArtifactWhen,
-} from "./artifact-display.ts";
+import { formatArtifactSize, formatArtifactWhen } from "./artifact-display.ts";
 import {
   artifactCanOpen,
   artifactOutputPreview,
@@ -153,12 +148,19 @@ function button(
   return node;
 }
 
-function kindIcon(kind: string): HTMLElement {
-  const node = el("span", `pinkie-art-icon pinkie-art-icon--${kind || "doc"}`);
-  node.setAttribute("aria-hidden", "true");
-  node.setAttribute("data-kind", kind);
-  node.title = ARTIFACT_KIND_LABEL[kind] ?? "";
-  return node;
+// The Product desktop shell owns the legacy artifact action contract. The
+// standalone browser can still expose its native extended actions. Detect the
+// actual shell/explicit host platform, not whether an injection script exists.
+function hasProductArtifactHost(ctx: ArtifactHostContext): boolean {
+  const platform = ctx.doc.documentElement.dataset["pinkiePlatform"];
+  const handlers = asRecord(asRecord(ctx.win["webkit"])?.["messageHandlers"]);
+  return (
+    platform === "windows" ||
+    platform === "macos" ||
+    platform === "mac" ||
+    asRecord(ctx.win["pywebview"]) !== null ||
+    asRecord(handlers?.["pinkieNative"]) !== null
+  );
 }
 
 // html previews run with an opaque origin: no allow-same-origin, so the page
@@ -288,7 +290,7 @@ export function createArtifactPreviewHelpers(ctx: ArtifactHostContext): Artifact
     const id = str(raw["id"]);
     const kind = str(raw["kind"]);
     const title = str(raw["title"]);
-    host.replaceChildren(kindIcon(kind));
+    host.replaceChildren(ctx.icon(kind));
     if (disposed || !id || (kind !== "image" && kind !== "html")) {
       return;
     }
@@ -355,7 +357,7 @@ export function createArtifactPreviewHelpers(ctx: ArtifactHostContext): Artifact
     host.replaceChildren();
     const fallback = (text: string): void => {
       const box = el("div", "pinkie-art-fallback");
-      box.append(kindIcon(item.kind), el("p", "", text));
+      box.append(ctx.icon(item.kind), el("p", "", text));
       if (artifactCanOpen(ctx.win, item.path)) {
         box.append(
           button("用默认应用打开这个版本", "pinkie-art-btn", () => {
@@ -443,7 +445,7 @@ export function createArtifactPreviewHelpers(ctx: ArtifactHostContext): Artifact
     try {
       const loaded = toItem(await api.rpcOk("pinkie.artifacts.get", { id }));
       if (!loaded) {
-        throw new Error("找不到这个作品");
+        throw new Error("这个作品打不开");
       }
       item = loaded;
     } catch (error) {
@@ -477,7 +479,7 @@ export function createArtifactPreviewHelpers(ctx: ArtifactHostContext): Artifact
       }
     });
     const reveal = button(
-      artifactRevealLabel(navigator.platform),
+      ctx.revealLabel(),
       "pinkie-art-btn",
       () => void api.revealFile?.(item.path),
     );
@@ -496,8 +498,20 @@ export function createArtifactPreviewHelpers(ctx: ArtifactHostContext): Artifact
       () => void doRemove(),
     );
     const close = button("关闭预览", "pinkie-art-close", () => finish(), "×");
-    const actions = el("div", "pinkie-art-view__actions");
-    actions.append(...(canOpen ? [open] : []), reveal, download, rename, jump, remove, close);
+    const extended = !hasProductArtifactHost(ctx);
+    const actions = el(
+      "div",
+      extended
+        ? "pinkie-art-view__actions pinkie-art-view__actions--extended"
+        : "pinkie-art-view__actions",
+    );
+    actions.append(
+      ...(canOpen ? [open] : []),
+      reveal,
+      ...(extended ? [download, rename, jump] : []),
+      remove,
+      close,
+    );
     window.dispatchEvent(new CustomEvent("pinkie:art-viewer", { detail: { item, actions } }));
     if (!ownsViewer()) {
       return;
@@ -741,7 +755,9 @@ export function createArtifactPreviewHelpers(ctx: ArtifactHostContext): Artifact
     }
 
     paint();
-    void labelJump();
+    if (extended) {
+      void labelJump();
+    }
   }
 
   function dispose(): void {

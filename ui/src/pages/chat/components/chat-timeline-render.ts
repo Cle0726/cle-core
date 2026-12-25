@@ -20,7 +20,19 @@ import {
   type TimelineProcessCard,
   type TimelineToolParser,
 } from "../chat-timeline.ts";
-import type { ProcessCardSnapshot } from "../process-card-controller.ts";
+import {
+  defaultLegacyProcessCardActive,
+  type ProcessCardSnapshot,
+} from "../process-card-controller.ts";
+import {
+  normalizeProcessSessionKey,
+  processCardKey,
+  processStatusPhrase,
+  reconcileHistoryAnchors,
+  resolvePendingToolAnchors,
+  processThoughtLabel,
+  resolveThoughtSlotSeg,
+} from "../process-card-helpers.ts";
 import {
   buildGroupedMessageRenderOptions,
   renderGroupedMessage,
@@ -43,26 +55,59 @@ function flag(value: unknown): string {
   return value ? "1" : "0";
 }
 
-/**
- * Episodes for the thinking-box slots of one card, read from the pane's
- * live `ProcessCardController` snapshot. Empty for a card that is not the
- * live one (its history is already shown via the static `.pinkie-process`
- * title/meta text; backfilling its own recorded thinking bursts into these
- * slots needs `hydrateRecord()` wiring, tracked separately — not a
- * regression, these slots render nothing today either).
- */
-function liveThoughtEpisodes(
-  card: TimelineProcessCard,
-  getSnapshot: ProcessSnapshotGetter | undefined,
-): readonly ProcessThinkingSlotEpisode[] {
-  const snapshot = getSnapshot?.(card.key);
-  if (!snapshot || snapshot.cardKey !== card.key) {
-    return [];
-  }
-  return snapshot.typingViews.map((typing, index) => ({
-    episode: snapshot.episodes[index] ?? { anchor: 0, legacy: true },
-    typing,
+/** A history-only fixture without a pane controller still has projected bursts. */
+function historyThoughtEpisodes(card: TimelineProcessCard): readonly ProcessThinkingSlotEpisode[] {
+  const history = (card.processThinkingSegments ?? []).filter((segment) => segment.text);
+  const segments = history.length
+    ? history.map(({ text, ms, anchor }) => ({ text, ms, anchor, legacy: false }))
+    : card.processThinking
+      ? [{ text: card.processThinking, ms: 0, anchor: 0, legacy: true }]
+      : [];
+  return segments.map((segment, index) => ({
+    episode: segment,
+    typing: {
+      typed: segment.text.length,
+      isTyping: false,
+      holding: false,
+      live: false,
+      finishedAt: 0,
+      dropTyping: false,
+      episodeKey: `${card.key}#${index}`,
+      index,
+      visibleText: segment.text,
+      label: processThoughtLabel({
+        episode: segment,
+        recordMs: segment.ms,
+        recordCount: segments.length,
+        thinking: false,
+        thinkingSince: 0,
+        nowMs: 0,
+      }),
+    },
   }));
+}
+
+/** An overflow row may hide the original anchor. Resolve to the next rendered
+ * slot or the tail, as the old DOM-based process-card did. */
+function placeThoughtEpisodes(
+  card: TimelineProcessCard,
+  episodes: readonly ProcessThinkingSlotEpisode[],
+): readonly ProcessThinkingSlotEpisode[] {
+  const rowCount = card.processRowCount || 0;
+  const anchors = (card.processRows ?? [])
+    .map((row) => Number(row.pinkieThinkingAnchor))
+    .filter((value) => Number.isInteger(value) && value > 0 && value < rowCount)
+    .toSorted((a, b) => a - b);
+  return episodes.map((item) => {
+    const anchor = resolveThoughtSlotSeg(item.episode, rowCount);
+    if (anchor === 0 || anchor === rowCount || anchors.includes(anchor)) {
+      return item;
+    }
+    return {
+      ...item,
+      episode: { ...item.episode, anchor: anchors.find((value) => value > anchor) ?? rowCount },
+    };
+  });
 }
 
 function renderRow(
@@ -86,17 +131,115 @@ function renderRow(
 
 function renderProcessCard(
   card: TimelineProcessCard,
+  sessionKey: string,
   render: (group: TimelineItem) => unknown,
   getSnapshot?: ProcessSnapshotGetter,
 ): TemplateResult {
   const open = pinkieProcessOpen(card);
   const rowCount = card.processRowCount || 0;
-  const snapshot = getSnapshot?.(card.key);
-  const episodes = liveThoughtEpisodes(card, getSnapshot);
-  const statusView =
-    snapshot && snapshot.cardKey === card.key
-      ? { state: snapshot.statusState, phrase: snapshot.statusPhrase, time: snapshot.statusTime }
+  // A retained legacy script owns the light-DOM slots and their storage.
+  // Do not paint a second native set from cached history in coexistence.
+  const legacyOwner = defaultLegacyProcessCardActive();
+  const session = normalizeProcessSessionKey(sessionKey);
+  const prefix = processCardKey(session, "");
+  // The gateway's short "main" alias identifies the same session as
+  // "agent:main:main". Other bare legacy keys remain untrusted.
+  const shortMainPrefix = processCardKey("main", "");
+  const isOwnKey = (key: string): boolean =>
+    Boolean(session) &&
+    (key.startsWith(prefix) ||
+      (session === normalizeProcessSessionKey("main") && key.startsWith(shortMainPrefix)));
+  const hasOwnScope = isOwnKey(card.key);
+  const snapshot = legacyOwner || !hasOwnScope ? null : getSnapshot?.(card.key);
+  const matchesRecordSession = (record: ProcessCardSnapshot["record"]): boolean =>
+    !record?.turn || normalizeProcessSessionKey(record.turn.session) === session;
+  const ownSnapshot =
+    hasOwnScope && snapshot?.cardKey === card.key && matchesRecordSession(snapshot.record)
+      ? snapshot
       : null;
+  let historySnapshot = ownSnapshot;
+  if (hasOwnScope && !legacyOwner && !historySnapshot?.record?.text && getSnapshot) {
+    // Read only already-scoped keys; a bare legacy owner key can collide
+    // between sessions. Never hydrate/persist during rendering.
+    const legacyKey = card.processLegacyKey ?? "";
+    const scopedLegacyKey = isOwnKey(legacyKey)
+      ? legacyKey
+      : legacyKey.startsWith("pinkie:process:") && !legacyKey.startsWith("pinkie:process:agent:")
+        ? prefix + legacyKey.slice("pinkie:process:".length)
+        : "";
+    for (const key of new Set([card.processPriorKey, scopedLegacyKey])) {
+      if (!key || key === card.key || !isOwnKey(key)) {
+        continue;
+      }
+      const prior = getSnapshot(key);
+      if (prior?.cardKey === key && prior.record?.text && matchesRecordSession(prior.record)) {
+        historySnapshot = prior;
+        break;
+      }
+    }
+  }
+  const storedRecord = historySnapshot?.record;
+  const reconciled = storedRecord
+    ? { ...storedRecord, eps: storedRecord.eps?.map((episode) => ({ ...episode })) }
+    : null;
+  if (reconciled) {
+    resolvePendingToolAnchors(reconciled, card.processToolAnchors ?? {});
+    reconcileHistoryAnchors(
+      reconciled,
+      card.processThinkingSegments ?? [],
+      Boolean(ownSnapshot?.run.startedAt),
+    );
+  }
+  const episodes = legacyOwner
+    ? []
+    : placeThoughtEpisodes(
+        card,
+        historySnapshot?.typingViews.length
+          ? historySnapshot.typingViews.map((typing, index) => ({
+              episode: reconciled?.eps?.[index] ??
+                historySnapshot!.episodes[index] ?? {
+                  anchor: 0,
+                  legacy: true,
+                },
+              typing:
+                historySnapshot === ownSnapshot
+                  ? typing
+                  : {
+                      ...typing,
+                      episodeKey: `${card.key}#${index}`,
+                      visibleText: historySnapshot!.episodes[index]?.text ?? typing.visibleText,
+                      live: false,
+                      isTyping: false,
+                      holding: false,
+                      label: processThoughtLabel({
+                        episode: historySnapshot!.episodes[index] ?? { ms: 0 },
+                        recordMs: storedRecord?.ms ?? 0,
+                        recordCount: storedRecord?.count ?? 0,
+                        thinking: false,
+                        thinkingSince: 0,
+                        nowMs: 0,
+                      }),
+                    },
+            }))
+          : historyThoughtEpisodes(card),
+      );
+  const snapshotState = ownSnapshot?.statusState ?? "";
+  const state =
+    snapshotState === "done" || snapshotState === "oops"
+      ? snapshotState
+      : card.processLive && (hasOwnScope || !getSnapshot) && (!snapshot || ownSnapshot)
+        ? snapshotState || "thinking"
+        : card.processState === "oops"
+          ? "oops"
+          : "";
+  const statusView =
+    legacyOwner || !state
+      ? null
+      : {
+          state,
+          phrase: processStatusPhrase(state),
+          time: state === "oops" ? "" : (ownSnapshot?.statusTime ?? ""),
+        };
   return html`<div
     class="chat-group assistant chat-group--process"
     data-pinkie-process=${card.key}
@@ -106,7 +249,12 @@ function renderProcessCard(
     data-superseded=${flag(card.processSuperseded)}
   >
     <div class="chat-group-messages">
-      <details class="pinkie-process" .open=${open} data-live=${flag(card.processLive)}>
+      <details
+        class="pinkie-process"
+        .open=${open}
+        data-live=${flag(card.processLive)}
+        data-pinkie-has-thinking=${!legacyOwner && episodes.length ? "1" : nothing}
+      >
         <summary
           class="pinkie-process__summary"
           @click=${(event: Event) => pinkieTimelineToggle(event, card.key)}
@@ -133,15 +281,17 @@ function renderProcessCard(
                   renderRow(row, card.key, rowCount, episodes, render),
                 )}
               </div>
-              <laolao-process-thinking
-                class="pinkie-process__thinking"
-                .seg=${rowCount}
-                .rowCount=${rowCount}
-                .episodes=${episodes}
-                data-pinkie-thinking=${card.key}
-                data-pinkie-thinking-seg=${rowCount}
-                data-pinkie-thinking-tail="1"
-              ></laolao-process-thinking>`
+              ${rowCount > 0 || legacyOwner
+                ? html`<laolao-process-thinking
+                    class="pinkie-process__thinking"
+                    .seg=${rowCount}
+                    .rowCount=${rowCount}
+                    .episodes=${episodes}
+                    data-pinkie-thinking=${card.key}
+                    data-pinkie-thinking-seg=${rowCount}
+                    data-pinkie-thinking-tail="1"
+                  ></laolao-process-thinking>`
+                : nothing}`
           : nothing}
       </details>
       <laolao-process-status
@@ -282,7 +432,7 @@ export function renderTimelineGroup(
   const render = (group: TimelineItem): unknown =>
     renderTimelineGroup(group, sessionKey, renderPlain, getSnapshot);
   if (item.isProcessCard) {
-    return renderProcessCard(item as TimelineProcessCard, render, getSnapshot);
+    return renderProcessCard(item as TimelineProcessCard, sessionKey, render, getSnapshot);
   }
   if (item.isLearningCard) {
     return renderLearningCard(item, sessionKey);

@@ -4,6 +4,7 @@
 // session-board-list-reject.test.mjs and the data-layer half of
 // session-board-join.test.mjs): pure functions + fake clock, no DOM rendering.
 import { describe, expect, it } from "vitest";
+import { installPinkieEnginesSync, PINKIE_ENGINES_SYNC } from "./pinkie-engines.ts";
 import {
   buildView,
   createSessionBoard,
@@ -16,6 +17,7 @@ import {
   MAX_VISIBLE,
   modeLabel,
   modeOf,
+  stripMarkdown,
   titleOf,
   toolLabel,
   type SessionBoardLiveBag,
@@ -196,6 +198,60 @@ describe("describeRow", () => {
         lastMessagePreview: "The agent run failed before producing a reply",
       }),
     ).toBe("模型回复失败，请稍后重试");
+  });
+
+  it("strips Markdown from recent previews before clipping (QA-4)", () => {
+    expect(
+      describeRow({
+        lastMessagePreview: "1. **历史可完整还原**: 系统存的是一串发生过的事件",
+      }),
+    ).toBe("1. 历史可完整还原: 系统存的是一串发生过的事件");
+    expect(
+      describeRow({
+        lastMessagePreview: "| 引擎 | 核心特性 | macOS 表现 | | --- | --- | -",
+      }),
+    ).toBe("引擎 · 核心特性 · macOS 表现");
+    expect(describeRow({}, { preview: "1. **半截未闭合粗体" })).toBe("1. 半截未闭合粗体");
+    expect(describeRow({ lastMessagePreview: "**" + "甲".repeat(42) + "**" })).toBe(
+      "甲".repeat(40),
+    );
+  });
+
+  it("exports the legacy plain-text formatter for table, code, link and inline markup", () => {
+    expect(
+      stripMarkdown(
+        "| 引擎 | 核心特性 | macOS 表现 |\n| --- | --- | --- |\n| WebKit | Safari | 省电 |",
+      ),
+    ).toBe("引擎 · 核心特性 · macOS 表现 WebKit · Safari · 省电");
+    expect(
+      stripMarkdown(
+        "### 小结\n查看 [文档](https://example.com) 并运行 `npm test`，保留 my_var_name 和 *重点* 与 ~~旧值~~",
+      ),
+    ).toBe("小结 查看 文档 并运行 npm test，保留 my_var_name 和 重点 与 旧值");
+    expect(stripMarkdown("```js\nconst total = 1;\n```")).toBe("const total = 1;");
+    expect(stripMarkdown("1. **半截未闭合粗体")).toBe("1. 半截未闭合粗体");
+    expect(stripMarkdown("![图](image.png) > [说明](doc.md)")).toBe("图 > 说明");
+    expect(stripMarkdown("")).toBe("");
+    expect(stripMarkdown(null)).toBe("");
+    expect(stripMarkdown("<img onerror=x>")).toBe("<img onerror=x>");
+  });
+
+  it("publishes the formatter through the existing frozen enginesSync namespace", () => {
+    const target: Record<string, unknown> = {};
+    expect(installPinkieEnginesSync(target)).toBe(true);
+    const { enginesSync } = target.Pinkie as { enginesSync: typeof PINKIE_ENGINES_SYNC };
+    expect(Object.isFrozen(enginesSync)).toBe(true);
+    expect(enginesSync.sessionBoard.stripMarkdown).toBe(stripMarkdown);
+    expect(enginesSync.sessionBoard.describeRow({ lastMessagePreview: "**标题**" })).toBe("标题");
+  });
+
+  it("keeps approval commands verbatim instead of interpreting them as Markdown", () => {
+    expect(describeRow({}, { waiting: true, command: "rm -rf /tmp/*" })).toBe(
+      "等你确认：rm -rf /tmp/*",
+    );
+    expect(describeRow({}, { waiting: true, command: "echo **x** | grep _x_" })).toBe(
+      "等你确认：echo **x** | grep _x_",
+    );
   });
 
   it("uses an injected tool-kind refiner before the built-in word table", () => {
@@ -539,6 +595,30 @@ describe("session board lifecycle", () => {
     await settle();
     expect(gw.listCalls().length).toBe(mid + 1);
     board.dispose();
+  });
+
+  it("does not flush a queued list while disconnected or twice on reconnect", async () => {
+    const { board, gw, clk } = setup([row("agent:main:a", { hasActiveRun: true })]);
+    try {
+      await board.start();
+      board.requestList();
+      board.handleLost();
+      const before = gw.listCalls().length;
+      clk.tick(1000);
+      await settle();
+      expect(gw.listCalls()).toHaveLength(before);
+      board.requestList();
+      clk.tick(1000);
+      await settle();
+      expect(gw.listCalls()).toHaveLength(before);
+      await board.handleReady();
+      expect(gw.listCalls()).toHaveLength(before + 1);
+      clk.tick(1000);
+      await settle();
+      expect(gw.listCalls()).toHaveLength(before + 1);
+    } finally {
+      board.dispose();
+    }
   });
 
   it("arms a 20s watchdog only while running; a closed board sends no requests", async () => {

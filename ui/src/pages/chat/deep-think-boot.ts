@@ -37,11 +37,12 @@ import {
 } from "./deep-think-helpers.ts";
 
 const B = "pinkie-deep-think";
+const LEGACY_MENU = "laolao-deep-think-menu";
 const ACTIONS = ".agent-chat__composer-actions";
 const INPUT = ".agent-chat__composer-combobox textarea";
 // Everything the legacy injection paints; its <style> lands synchronously when the script runs.
 const LEGACY =
-  "#laolao-deep-think-menu, .laolao-deep-think-btn:not([data-native-deep-think]), #laolao-deep-think-style, #pinkie-work-style, #pinkie-work-panel:not([data-native-deep-think]), #laolao-deep-think-status:not([data-native-deep-think])";
+  "#laolao-deep-think-menu:not([data-native-deep-think]), .laolao-deep-think-btn:not([data-native-deep-think]), #laolao-deep-think-style, #pinkie-work-style, #pinkie-work-panel:not([data-native-deep-think]), #laolao-deep-think-status:not([data-native-deep-think])";
 
 const NOT_SEND = [
   "chat-send-btn--stop",
@@ -74,7 +75,7 @@ const MODES = new Set(["chat", "project", "thinking", "learning", "unrestricted"
 const MODE_SESSION = /^agent:(main|project|thinking|learning|unrestricted|metre):/;
 const POLL_MS = 700;
 const SPARK =
-  `<svg class="${B}__spark" aria-hidden="true" viewBox="0 0 24 24">` +
+  `<svg class="${B}__spark laolao-deep-think-btn__spark" aria-hidden="true" viewBox="0 0 24 24">` +
   '<path d="M12 2.7l2.1 6.15L20.3 11l-6.2 2.15L12 19.3l-2.1-6.15L3.7 11l6.2-2.15L12 2.7Z"/>' +
   '<path d="M18.35 3.7l.72 2.08 2.08.72-2.08.72-.72 2.08-.72-2.08-2.08-.72 2.08-.72.72-2.08Z"/>' +
   "</svg>";
@@ -309,7 +310,7 @@ export function startDeepThink(target: DeepThinkTarget): DeepThinkBoot | null {
 
   // Keep the numeral and spark as real fallbacks. A standalone kernel does
   // not necessarily have the Product-owned PNG/WebM assets on this origin.
-  const createTierMedia = (host: HTMLElement) => {
+  const createTierMedia = (host: HTMLElement, inMenu = false) => {
     let current: DeepThinkTier | undefined;
     let poster: HTMLImageElement | undefined;
     let art: HTMLVideoElement | undefined;
@@ -349,12 +350,14 @@ export function startDeepThink(target: DeepThinkTarget): DeepThinkBoot | null {
         lastReduced = undefined;
         if (tier) {
           const image = doc.createElement("img");
-          image.className = `${B}__poster`;
+          image.className = inMenu
+            ? `${B}__poster ${B}-menu__poster ${LEGACY_MENU}__poster`
+            : `${B}__poster`;
           image.alt = "";
           image.setAttribute("aria-hidden", "true");
           image.hidden = true;
           const video = doc.createElement("video");
-          video.className = `${B}__art`;
+          video.className = inMenu ? `${B}__art ${B}-menu__art ${LEGACY_MENU}__art` : `${B}__art`;
           video.muted = true;
           video.loop = true;
           video.playsInline = true;
@@ -466,48 +469,90 @@ export function startDeepThink(target: DeepThinkTarget): DeepThinkBoot | null {
       closeMenu();
       return;
     }
-    menu = el("div", `${B}-menu`);
+    // The outer positioning shell preserves the existing Core Metre consumer;
+    // the actual menu publishes the established legacy id/classes for its
+    // theme/contrast readers. Both rectangles have the same bounds, with one
+    // actual menu and one owner, never two competing popovers.
+    menu = el("div", `${B}-menu-anchor`);
     menu.id = `${B}-menu`;
-    menu.setAttribute("role", "menu");
-    menu.setAttribute("aria-label", "极致思考强度");
-    menu.append(el("div", `${B}-menu__head`, "极致思考 · 选一档"));
-    const choices = el("div", `${B}-menu__choices`);
-    for (const tier of DEEP_THINK_TIERS) {
-      const item = el("button", `${B}__item`) as HTMLButtonElement;
+    menu.dataset.nativeDeepThink = "";
+    const panel = el("div", `${B}-menu ${LEGACY_MENU}`);
+    panel.id = LEGACY_MENU;
+    panel.dataset.nativeDeepThink = "";
+    panel.setAttribute("role", "menu");
+    panel.setAttribute("aria-label", "极致思考强度");
+    const part = (tag: string, name: string, text?: string, nativeClass = "") =>
+      el(
+        tag,
+        `${B}-menu__${name} ${LEGACY_MENU}__${name}${nativeClass ? ` ${nativeClass}` : ""}`,
+        text,
+      );
+    const head = part("div", "head");
+    const mark = part("span", "mark");
+    mark.setAttribute("aria-hidden", "true");
+    // Static icon markup only.
+    mark.innerHTML =
+      '<svg viewBox="0 0 24 24"><path d="M12 2.8l2.05 6.1L20.2 11l-6.15 2.1L12 19.2l-2.05-6.1L3.8 11l6.15-2.1L12 2.8Z"/><circle cx="12" cy="11" r="2.15"/></svg>';
+    head.append(mark, el("span", "", "思考强度"));
+    const choices = part("div", "choices");
+    const hint = part("div", "hint", DEEP_THINK_TIERS[1]?.short ?? "");
+    hint.setAttribute("aria-live", "polite");
+    DEEP_THINK_TIERS.forEach((tier, index) => {
+      const item = part("button", "item", undefined, `${B}__item`) as HTMLButtonElement;
       item.type = "button";
       item.dataset.tier = tier.id;
-      item.title = tier.desc;
+      item.style.setProperty("--tier-index", String(index));
       item.setAttribute("role", "menuitemradio");
       item.setAttribute("aria-label", `${tier.label}：${tier.desc}`);
-      const copy = el("span", `${B}__copy`);
-      copy.append(el("span", `${B}__label`, tier.label), el("span", `${B}__short`, tier.short));
-      const icon = el("span", `${B}__icon`);
-      icon.append(el("span", `${B}__numeral`, tier.numeral));
-      const update = createTierMedia(icon);
+      const copy = part("span", "copy", undefined, `${B}__copy`);
+      copy.append(
+        part("span", "label", tier.label, `${B}__label`),
+        part("span", "summary", tier.short, `${B}__short`),
+      );
+      const icon = part("span", "icon", undefined, `${B}__icon`);
+      const orbit = part("span", "orbit");
+      orbit.setAttribute("aria-hidden", "true");
+      icon.append(orbit, part("span", "numeral", tier.numeral, `${B}__numeral`));
+      const update = createTierMedia(icon, true);
       menuMedia.push({ tier, update });
       update(tier);
       item.append(icon, copy);
+      if (tier.id === "boost" || tier.id === "marathon") {
+        item.append(part("span", "recommended", tier.id === "boost" ? "推荐" : "长时"));
+      }
+      const explain = () => {
+        hint.textContent = tier.short;
+      };
+      item.addEventListener("pointerenter", explain);
+      item.addEventListener("focus", explain);
       item.addEventListener("click", () => void choose(tier, item));
       choices.append(item);
-    }
+    });
     const footer = getTier()
       ? "再次点选当前档位即可取消 · 继承当前模式与项目"
       : "先选档位，再正常输入和发送";
-    menu.append(choices, el("div", `${B}-menu__footer`, footer));
+    panel.append(head, choices, hint, part("div", "footer", footer));
+    menu.append(panel);
     menu.style.visibility = "hidden";
     doc.body.append(menu);
     const rect = anchor.getBoundingClientRect();
+    // The fixed shell has the panel’s explicit layout width, independent
+    // of its entrance scale animation. Position the final bounds.
     const box = menu.getBoundingClientRect();
-    const width = doc.documentElement.clientWidth;
+    const width = doc.defaultView?.innerWidth ?? doc.documentElement.clientWidth;
     menu.style.left = `${Math.max(10, Math.min(rect.right - box.width, width - box.width - 10))}px`;
     menu.style.top = `${Math.max(10, rect.top - box.height - 8)}px`;
-    menu.style.visibility = "";
+    menu.style.visibility = "visible";
     anchor.setAttribute("aria-expanded", "true");
     sync();
   };
 
   const createButton = (): HTMLButtonElement => {
-    const node = el("button", `${B}__btn`) as HTMLButtonElement;
+    // The shared composer grid, night skin and retained consumers target the
+    // established button class. Keep native identity separate so our own
+    // legacy-ownership guard never mistakes this button for the injection.
+    const node = el("button", `${B}__btn laolao-deep-think-btn`) as HTMLButtonElement;
+    node.dataset.nativeDeepThink = "";
     node.type = "button";
     node.setAttribute("aria-haspopup", "menu");
     node.setAttribute("aria-expanded", "false");
@@ -524,8 +569,7 @@ export function startDeepThink(target: DeepThinkTarget): DeepThinkBoot | null {
   const legacyActive = () =>
     doc.querySelector(LEGACY) !== null || executableLegacyScript(doc, DEEP_THINK_SCRIPT);
   // The old collaboration capture hook yields to this selected marker. Keep
-  // it outside the composer to avoid legacy style/layout matching on the
-  // native picker or suppressing the real legacy picker's own mount.
+  // it outside the composer so it cannot create another visible grid item.
   const dropCollabMarker = () => {
     collabMarkerWatch?.disconnect?.();
     collabMarkerWatch = undefined;

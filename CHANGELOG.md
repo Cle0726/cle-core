@@ -2,6 +2,20 @@
 
 Docs: https://docs.openclaw.ai
 
+## 2027.1.6
+
+### Changes
+
+- **Conversation reliability:** preserve recent context and recover compaction/usage refresh after long tasks (#1670), resume the original session after stop or timeout (#1679), stream replies before finalization while retaining end-of-run checks (#1684), and prefer built-in gateway methods over conflicting plugin registrations (#1681).
+- **Desktop UI and previews:** serve module and WebAssembly assets with executable MIME types for PDF preview (#1672); scale desktop text across the page (#1673), deduplicate delivery cards and show compact previews (#1674), move session usage into the context panel (#1671), delegate the account bar to the host (#1657), and add the project environment panel (#1675).
+- **Metre and mobile:** refresh the home greeting from current memory and work (#1678), improve timetable text scaling (#1676), and add iOS press, loading and failure feedback (#1623).
+- **Verification:** run patch-registry tests in a dedicated Linux CI job (#1683).
+
+### Pending K6 native parity for this release
+
+- **Wave 9:** native overlay/learning interactions, Metre/session parity, chat actions and streaming/process cards, workbench/settings/whiteboard/shell parity (#1693, #1689, #1691, #1687).
+- **Wave 10:** native startup/learning/shared-engine, memory/Metre/model-picker/session, motion/preview/capture and update/buddy-rig parity (#1692, Wave 10B, #1695). These separate changes are pending merge and same-head verification; retention and safety boundaries remain in their PRs. Do not publish this version until the release coordinator has accepted them.
+
 ## 2027.1.5
 
 ### Changes

@@ -34,9 +34,11 @@ import {
   type SkillInstallControllerApi,
   type SkillInstallSnapshot,
 } from "./skill-install-controller.ts";
+import { SKILL_INSTALL_MESSAGES } from "./skill-install-helpers.ts";
 import "../community-plugins/market-page.ts";
+import { connectSkillInstallHost } from "./skill-install-host.ts";
+import { requestSkillInstall } from "./skill-install-request.ts";
 import { renderSkills, type SkillDetailTab, type SkillsStatusFilter } from "./view.ts";
-import "./skill-install-card.ts";
 
 export type SkillsRouteData = {
   connected: boolean;
@@ -101,6 +103,7 @@ class SkillsPage extends LitElement {
   private skillInstallController: SkillInstallControllerApi | null = null;
   @state() private skillInstallSnapshot: SkillInstallSnapshot | null = null;
 
+  private stopSkillInstallHost?: () => void;
   private stopGatewaySubscription?: () => void;
   private stopAgentsSubscription?: () => void;
   private clawhubSearchTimer: ReturnType<typeof setTimeout> | null = null;
@@ -125,19 +128,19 @@ class SkillsPage extends LitElement {
     // K6-15 skill-install card: the K7 gateway methods may not be advertised
     // by every backend; errors surface in the card, never as a global.
     this.skillInstallController = createSkillInstallController({
-      disconnected: () => !this.connected || !this.client,
-      request: (method, params) => {
-        const client = this.client;
-        if (!client) {
-          return Promise.reject(new Error("还没连上碧琪，稍等一下再试。"));
-        }
-        return client.request(method, params);
-      },
+      request: (method, params) =>
+        requestSkillInstall(method, params, () => {
+          const { client, connected } = this.context.gateway.snapshot;
+          return client && connected
+            ? client.request(method, params)
+            : Promise.reject(new Error(SKILL_INSTALL_MESSAGES.disconnected));
+        }),
       onChange: (snapshot) => {
         this.skillInstallSnapshot = snapshot;
       },
     });
     this.skillInstallSnapshot = this.skillInstallController.getSnapshot();
+    this.stopSkillInstallHost = connectSkillInstallHost(this);
     this.dispatchSectionLabel();
   }
 
@@ -148,6 +151,8 @@ class SkillsPage extends LitElement {
   }
 
   override disconnectedCallback() {
+    this.stopSkillInstallHost?.();
+    this.stopSkillInstallHost = undefined;
     this.stopGatewaySubscription?.();
     this.stopGatewaySubscription = undefined;
     this.stopAgentsSubscription?.();

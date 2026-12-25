@@ -71,7 +71,9 @@ function defaultTailNote(totalLines: number, usingDefaultTail: boolean) {
   return `\n\n[showing last ${DEFAULT_LOG_TAIL_LINES} of ${totalLines} lines; pass offset/limit to page]`;
 }
 
-const MAX_POLL_WAIT_MS = 30_000;
+// Same ceiling as exec yieldMs. A shorter one only turns one wait into several model turns,
+// each resending the whole context.
+const MAX_POLL_WAIT_MS = 120_000;
 
 type RunningSessionRuntime = {
   stdinWritable: boolean;

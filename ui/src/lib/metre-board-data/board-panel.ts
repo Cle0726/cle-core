@@ -32,6 +32,20 @@ const categories = {
   people: "协作",
   open: "待办",
 };
+const categoryTitles: Record<string, string> = {
+  overview: "项目概况",
+  structure: "目录和关键文件",
+  commands: "怎么跑、测、打包",
+  conventions: "规矩",
+  decisions: "定下的事",
+  preferences: "偏好",
+  pitfalls: "踩过的坑",
+  people: "协作者",
+  open: "没做完的",
+};
+const categoryColors = ["v1", "v2", "v3", "v4", "v5"];
+const categoryColor = (category: string) =>
+  categoryColors[Object.keys(categories).indexOf(category) % categoryColors.length] || "v1";
 const ruleFiles = ["AGENTS.md", "CLAUDE.md", "CONTRIBUTING.md", ".cursorrules", "GEMINI.md"];
 export const BOARD_DATA_SLOTS = [
   "plan",
@@ -43,6 +57,8 @@ export const BOARD_DATA_SLOTS = [
   "raw",
   "memory",
 ] as const;
+
+export type BoardPanelStaleReason = "lost" | "error" | "timeout";
 
 export interface BoardPanelPorts {
   document: Document;
@@ -165,6 +181,36 @@ export function createBoardPanel(ports: BoardPanelPorts) {
       }
     }
   }
+  function updateNotice(reason: BoardPanelStaleReason | null) {
+    const page = doc.getElementById("pk-metre-board");
+    if (!page) {
+      return;
+    }
+    page.classList.toggle("is-stale", reason !== null);
+    let notice = page.querySelector<HTMLElement>(".pk-metre-board__notice");
+    if (!reason) {
+      notice?.remove();
+      return;
+    }
+    const copy = (
+      {
+        lost: ["断线", "连接断了，正在重连。下面是断线前的数据，不代表已经做完。"],
+        error: ["没读到", "连接是好的，这次没读到总谱的数据，正在重试。下面是之前读到的数据。"],
+        timeout: [
+          "没回话",
+          "后端 45 秒没有回话（卡住或太忙），正在重试。下面是之前读到的数据，不代表还在跑，也不代表已经做完。",
+        ],
+      } as const
+    )[reason];
+    if (!notice) {
+      notice = h("p", "pk-metre-board__notice");
+      page.querySelector(".pk-metre-board__scroll")?.prepend(notice);
+    }
+    notice.setAttribute("role", "status");
+    const label = h("b");
+    label.textContent = copy[0];
+    notice.replaceChildren(label, doc.createTextNode(copy[1]));
+  }
   function reset(copy = "正在读取…") {
     epoch++;
     stalePanel = false;
@@ -177,6 +223,7 @@ export function createBoardPanel(ports: BoardPanelPorts) {
       return;
     }
     host.keepPlace(() => {
+      updateNotice(null);
       for (const id of BOARD_DATA_SLOTS) {
         host.fill(id, empty(copy));
       }
@@ -184,6 +231,16 @@ export function createBoardPanel(ports: BoardPanelPorts) {
       host.enableActions({});
     });
     badge(0);
+  }
+  /** No accepted snapshot yet: keep the placeholders legible, with a truthful status strip. */
+  function showUnavailable(reason: BoardPanelStaleReason) {
+    const host = ports.host();
+    if (!host?.isOpen) {
+      return;
+    }
+    reset();
+    stalePanel = true;
+    host.keepPlace(() => updateNotice(reason));
   }
   function renderPlan(value: unknown) {
     const plan = record(value),
@@ -248,7 +305,7 @@ export function createBoardPanel(ports: BoardPanelPorts) {
       const part = h(
         "div",
         "pk-mb-score__part",
-        `<strong title="${esc(s.title)}">${esc(s.title)}</strong><small>${esc(label)}${role && s.roleSource === "user" ? '<span class="pk-mb-role-badge">自定义</span>' : ""}</small>`,
+        `<strong title="${esc(s.title)}">${esc(s.title)}</strong><small${role ? ' class="pk-mb-role-label"' : ""}>${esc(label)}${role && s.roleSource === "user" ? '<span class="pk-mb-role-badge">自定义</span>' : ""}</small>`,
       );
       const track = h("div", "pk-mb-score__track");
       for (const sp of list(s.spans)) {
@@ -269,7 +326,9 @@ export function createBoardPanel(ports: BoardPanelPorts) {
           s.doing ? "在" + esc(s.doing) : "",
           usage.input || usage.output
             ? `用量 ${formatTokens(number(usage.input))} 进 / ${formatTokens(number(usage.output))} 出`
-            : "",
+            : usage.total
+              ? `用量 ${formatTokens(number(usage.total))}`
+              : "",
           s.error ? `<b class="pk-mb-fail">失败：${esc(s.error)}</b>` : "",
         ].filter(Boolean);
       const line = h(
@@ -287,19 +346,24 @@ export function createBoardPanel(ports: BoardPanelPorts) {
       );
       if (!stale && s.status === "running") {
         acts.append(
-          button(
-            "停止",
-            (b) =>
-              void run(
-                key,
-                s.external ? "pinkie.engines.stop" : "chat.abort",
-                s.external
-                  ? { threadId: s.threadId }
-                  : { sessionKey: sid, preserveSideRuns: false },
-                b,
-                30000,
-              ),
-          ),
+          button("停止", (b) => {
+            // An external voice can be dispatched before the engine assigns its thread ID.
+            // Refresh the board to obtain that ID; never send an invalid stop or abort.
+            if (s.external && !str(s.threadId).trim()) {
+              if (ports.current(key) && !b.disabled) {
+                b.disabled = true;
+                ports.refresh();
+              }
+              return;
+            }
+            void run(
+              key,
+              s.external ? "pinkie.engines.stop" : "chat.abort",
+              s.external ? { threadId: s.threadId } : { sessionKey: sid, preserveSideRuns: false },
+              b,
+              30000,
+            );
+          }),
         );
       }
       const msg = button("发消息", () => {
@@ -383,7 +447,9 @@ export function createBoardPanel(ports: BoardPanelPorts) {
         row.append(box);
       }
     }
-    score.append(h("div", "pk-mb-score__now", `<i style="left:${pct(now)}%"></i>`));
+    const nowLine = h("div", "pk-mb-score__now", `<i style="left:${pct(now)}%"></i>`);
+    nowLine.setAttribute("aria-hidden", "true");
+    score.append(nowLine);
     const scroll = h("div", "pk-mb-scroll-x"),
       out = h("div");
     scroll.append(score);
@@ -435,31 +501,30 @@ export function createBoardPanel(ports: BoardPanelPorts) {
           added = number(file.added),
           removed = number(file.removed),
           on = Math.round((added / Math.max(added + removed, 1)) * 5);
-        li.append(
-          button(
-            str(file.path),
-            () => {
-              if (ports.current(key)) {
-                ports.openFile(str(file.path));
-              }
-            },
-            "pk-mb-file",
-          ),
-          h("em", "add", "+" + added),
-          h("em", "del", "−" + removed),
-          h(
-            "u",
-            "",
-            [0, 1, 2, 3, 4].map((i) => `<i class="${i < on ? "add" : "del"}"></i>`).join(""),
-          ),
+        const open = button(
+          str(file.path),
+          () => {
+            if (ports.current(key)) {
+              ports.openFile(str(file.path));
+            }
+          },
+          "pk-mb-file",
         );
+        open.title = "在工作台里打开：" + str(file.path);
+        const bars = h(
+          "u",
+          "",
+          [0, 1, 2, 3, 4].map((i) => `<i class="${i < on ? "add" : "del"}"></i>`).join(""),
+        );
+        bars.setAttribute("aria-hidden", "true");
+        li.append(open, h("em", "add", "+" + added), h("em", "del", "−" + removed), bars);
         ul.append(li);
       }
       wrap.append(ul);
     }
     return wrap;
   }
-  function renderRuntime(rt: Row, overview: Row, stale: boolean) {
+  function renderRuntime(rt: Row, overview: Row, disconnected: boolean) {
     const wrap = h("div"),
       health = h("ul", "pk-mb-health");
     const add = (state: string, name: string, copy: string) => {
@@ -496,7 +561,7 @@ export function createBoardPanel(ports: BoardPanelPorts) {
         `<div class="pk-mb-gauge"><svg class="pk-mb-svg" viewBox="0 0 92 92" role="img" preserveAspectRatio="xMidYMid meet"><circle class="ring" cx="46" cy="46" r="34"/><circle class="ring-a" cx="46" cy="46" r="34" stroke-dasharray="${(2 * Math.PI * 34 * ratio).toFixed(1)} ${(2 * Math.PI * 34).toFixed(1)}" transform="rotate(-90 46 46)"/></svg><div><strong>${max ? Math.round(ratio * 100) + "%" : "—"}</strong><small>上下文</small></div></div><div class="pk-mb-spark"><div><small>用量</small><strong>${formatTokens(number(usage.input) + number(usage.output))}</strong></div>${chart}</div>`,
       ),
     );
-    add(stale ? "fail" : "done", "网关", stale ? "连接断了，正在重连" : "已连接");
+    add(disconnected ? "fail" : "done", "网关", disconnected ? "连接断了，正在重连" : "已连接");
     for (const model of list(rt.models)) {
       add(
         model.health === "fail" ? "fail" : model.health === "ok" ? "done" : "wait",
@@ -594,11 +659,20 @@ export function createBoardPanel(ports: BoardPanelPorts) {
         host.fill("memory", empty(str(stats.error) || "项目记忆暂时读不到。"));
         return;
       }
+      const counts = Object.values(values).map((value) => Number(value) || 0);
+      const count =
+        typeof stats.count === "number" && Number.isFinite(stats.count)
+          ? stats.count
+          : counts.reduce((sum, value) => sum + value, 0);
+      const known =
+        typeof stats.known === "number" && Number.isFinite(stats.known)
+          ? stats.known
+          : counts.filter((value) => value > 0).length;
       cats.append(
         h(
           "div",
           "pk-mb-memory__folder",
-          `${esc(stats.folder ? "现在用的是：" + str(stats.name || stats.folder) : "现在没绑文件夹")}<small>${number(stats.count)} 条</small>`,
+          `<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M3 5.5h5l1.5 2H17v8.5H3z"/></svg>${esc(stats.folder ? "现在用的是：" + str(stats.name || stats.folder) : "现在没绑文件夹")}<small>${count} 条 · 了解 ${known} / 9 类</small>`,
         ),
       );
       const max = Math.max(1, ...Object.values(values).map(number));
@@ -608,25 +682,36 @@ export function createBoardPanel(ports: BoardPanelPorts) {
           h(
             "div",
             "pk-mb-bar",
-            `<span>${name}</span><u><i data-v="v1" style="width:${Math.round((n / max) * 100)}%"></i></u><em>${n}</em>`,
+            `<span title="${categoryTitles[cat]}">${name}</span><u><i data-v="${categoryColor(cat)}" style="width:${Math.round((n / max) * 100)}%"></i></u><em>${n}</em>`,
           ),
         );
       }
       const rules = record(rulesRaw);
       if (Array.isArray(rules.stats)) {
         const rule = h("div", "pk-mb-rules", "<h4>项目规矩<small>Metre 动手前先读</small></h4>");
-        for (const file of list(rules.stats).filter((x) => x.exists && x.kind === "file")) {
-          rule.append(
-            button(
-              str(file.path),
+        const found = list(rules.stats).filter((x) => x.exists && x.kind === "file");
+        if (!found.length) {
+          rule.append(h("p", "pk-mb-rules__none", "暂无规则"));
+        } else {
+          const ul = h("ul");
+          for (const file of found) {
+            const li = h("li");
+            const path = str(file.path);
+            const open = button(
+              path,
               () => {
                 if (owned()) {
-                  ports.openFile(str(file.path));
+                  ports.openFile(path);
                 }
               },
               "pk-mb-file",
-            ),
-          );
+            );
+            open.title = "在工作台里打开：" + path;
+            open.replaceChildren(h("bdi", "", esc(path)));
+            li.append(open);
+            ul.append(li);
+          }
+          rule.append(ul);
         }
         cats.append(rule);
       }
@@ -644,25 +729,33 @@ export function createBoardPanel(ports: BoardPanelPorts) {
         }
       });
       side.append(search);
-      const save = async (params: Row) => {
-        if (!owned()) {
-          return;
+      const clearMemoryNotice = () => side.querySelector(".pk-mb-errors[role=alert]")?.remove();
+      const save = async (params: Row, message: string): Promise<boolean> => {
+        if (!owned() || !side.isConnected) {
+          return false;
         }
+        clearMemoryNotice();
         try {
-          const value = record(
-            await ports.request("pinkie.metre.memory", { sessionKey: key, ...params }),
-          );
-          if (value.ok === false) {
+          const value = await ports.request("pinkie.metre.memory", { sessionKey: key, ...params });
+          if (!value || record(value).ok === false) {
             throw new Error("save");
           }
           if (owned()) {
             void fillMemory(key, true);
+            return true;
           }
         } catch {
-          if (owned()) {
-            ports.toast("没成功，再试一次");
+          // The failure belongs to this exact rendered memory list. A reply
+          // from a previous selection or detached panel must not repaint it.
+          if (owned() && side.isConnected) {
+            clearMemoryNotice();
+            const notice = h("div", "pk-mb-errors");
+            notice.setAttribute("role", "alert");
+            notice.textContent = message;
+            side.append(notice);
           }
         }
+        return false;
       };
       const ul = h("ul", "pk-mb-memory__list");
       for (const item of items
@@ -675,27 +768,41 @@ export function createBoardPanel(ports: BoardPanelPorts) {
         const li = h(
             "li",
             "",
-            `<b>${esc(item.categoryName || item.category)}</b><span>${esc(item.text)}</span>`,
+            `<b data-v="${categoryColor(str(item.category))}">${esc(item.categoryName || item.category)}</b><span title="${esc(item.confidenceName || "")}">${esc(item.text)}</span>`,
           ),
           acts = h("span", "pk-mb-memory__acts");
         acts.append(
           button(
             item.pinned ? "取消钉住" : "钉住",
-            () => void save({ action: "pin", id: item.id, pinned: !item.pinned }),
+            () =>
+              void save(
+                { action: "pin", id: item.id, pinned: !item.pinned },
+                item.pinned ? "没取消钉住，再试一次" : "没钉住，再试一次",
+              ),
           ),
           button("编辑", () => {
             const input = doc.createElement("input");
             input.className = "pk-mb-edit";
             input.maxLength = 400;
             input.value = str(item.text);
-            li.querySelector("span")?.replaceWith(input);
+            const text = li.querySelector(":scope > span");
+            if (!text || text === acts || !owned()) {
+              return;
+            }
+            text.replaceWith(input);
             input.focus();
-            input.addEventListener("keydown", (e) => {
+            input.addEventListener("keydown", async (e) => {
               if (e.isComposing) {
                 return;
               }
               if (e.key === "Enter" && input.value.trim()) {
-                void save({ action: "edit", id: item.id, text: input.value.trim() });
+                const saved = await save(
+                  { action: "edit", id: item.id, text: input.value.trim() },
+                  "没保存，再试一次",
+                );
+                if (!saved && owned() && input.isConnected) {
+                  input.replaceWith(text);
+                }
               }
               if (e.key === "Escape") {
                 e.stopPropagation();
@@ -703,9 +810,13 @@ export function createBoardPanel(ports: BoardPanelPorts) {
               }
             });
           }),
-          button("删除", (btn) => {
+          button("删除", async (btn) => {
             if (btn.dataset.sure === "1") {
-              void save({ action: "delete", id: item.id });
+              const saved = await save({ action: "delete", id: item.id }, "没删除，再试一次");
+              if (!saved && owned() && btn.isConnected) {
+                delete btn.dataset.sure;
+                btn.textContent = "删除";
+              }
             } else {
               btn.dataset.sure = "1";
               btn.textContent = "确定删除";
@@ -716,7 +827,7 @@ export function createBoardPanel(ports: BoardPanelPorts) {
         ul.append(li);
       }
       if (!items.length) {
-        ul.append(empty(memoryQuery ? "没搜到" : "暂无记忆"));
+        ul.append(h("li", "pk-mb-empty", memoryQuery ? "没搜到" : "暂无记忆"));
       }
       side.append(ul);
       wrap.append(cats, side);
@@ -725,11 +836,12 @@ export function createBoardPanel(ports: BoardPanelPorts) {
       /* Keep the last accepted memory view during disconnect. */
     }
   }
-  function paint(key: string, raw: Row, stale = false) {
+  function paint(key: string, raw: Row, reason: BoardPanelStaleReason | null = null) {
     const host = ports.host();
     if (!host?.isOpen) {
       return;
     }
+    const stale = reason !== null;
     stalePanel = stale;
     if (stale) {
       memoryGeneration++;
@@ -744,7 +856,13 @@ export function createBoardPanel(ports: BoardPanelPorts) {
       now = number(view.at) || Date.now(),
       active = doc.activeElement as HTMLElement | null;
     host.keepPlace(() => {
-      host.setStat("state", stale ? "连接断了" : stripPendingCount(str(overview.state)) || "—");
+      updateNotice(reason);
+      host.setStat(
+        "state",
+        reason
+          ? { lost: "连接断了", error: "没读到", timeout: "没回话" }[reason]
+          : stripPendingCount(str(overview.state)) || "—",
+      );
       host.setStat(
         "elapsed",
         formatDuration(number(overview.startedAt) ? now - number(overview.startedAt) : 0),
@@ -799,7 +917,7 @@ export function createBoardPanel(ports: BoardPanelPorts) {
       host.fill("sessions", renderSessions(key, list(view.sessions), now, stale));
       host.fill("pending", renderPending(key, list(view.pending)));
       host.fill("changes", renderChanges(key, list(view.changes)));
-      host.fill("runtime", renderRuntime(record(view.runtime), overview, stale));
+      host.fill("runtime", renderRuntime(record(view.runtime), overview, reason === "lost"));
       const timeline = [...list(view.timeline), ...list(ports.timelineEntries?.(key))],
         ol = h("ol", "pk-mb-events");
       const kinds: Record<string, [string, string]> = {
@@ -843,16 +961,13 @@ export function createBoardPanel(ports: BoardPanelPorts) {
           `<summary>展开 ${rawItems.length} 条事件</summary><pre class="pk-mb-log">${rawItems
             .slice()
             .toReversed()
-            .map((item) =>
-              esc(
-                clockTimeWithSeconds(number(item.at)) +
-                  " " +
-                  str(item.event) +
-                  " " +
+            .map(
+              (item) =>
+                `<span><time>${clockTimeWithSeconds(number(item.at))}</time> <b>${esc(item.event)}</b> ${esc(
                   Object.entries(record(item.data))
                     .map(([k, v]) => k + "=" + String(v))
                     .join(" "),
-              ),
+                )}</span>`,
             )
             .join("\n")}</pre>`,
         );
@@ -871,5 +986,5 @@ export function createBoardPanel(ports: BoardPanelPorts) {
     boxes.clear();
     pendingActions.clear();
   }
-  return { paint, fillMemory, reset, badge, invalidate };
+  return { paint, fillMemory, reset, badge, invalidate, showUnavailable };
 }

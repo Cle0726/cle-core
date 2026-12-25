@@ -18,7 +18,7 @@ const flush = async () => {
   }
 };
 
-function setup(sessions: Array<Record<string, unknown>> = []) {
+function setup(sessions: Array<Record<string, unknown>> = [], now?: () => number) {
   const root = document.createElement("div");
   document.body.append(root);
   const request = vi.fn<Request>(async (method) => {
@@ -36,6 +36,7 @@ function setup(sessions: Array<Record<string, unknown>> = []) {
     requestUpdate: () => paint(),
     getClient: () => client,
     openSession,
+    now,
   });
   // The panel is painted onto its own document.body portal node by the
   // controller itself (see paintPanel); the host root only ever renders the pill.
@@ -86,6 +87,48 @@ describe("SessionBoardController", () => {
     expect(shown?.textContent?.trim()).toBe("在跑 2");
     expect(shown?.title).toBe("2 个在跑");
     h.controller.detach();
+  });
+
+  it("repairs a stale sidebar tooltip cache after an unchanged authoritative badge read", async () => {
+    let now = Date.now();
+    const h = setup([running("agent:main:a"), running("agent:main:b")], () => now);
+    try {
+      window.dispatchEvent(new Event("laolao:sessions-changed"));
+      await flush();
+      const pill = h.root.querySelector<HTMLButtonElement>(".pk-sb-pill")!;
+      expect(pill.textContent?.trim()).toBe("在跑 2");
+      expect(pill.title).toBe("2 个在跑");
+      expect(pill.dataset.pinkieTooltip).toBe("2 个在跑");
+      expect(h.request.mock.calls.filter(([method]) => method === "sessions.list")).toHaveLength(1);
+
+      // The legacy sidebar reads its tooltip cache ahead of the native title.
+      // An unchanged authoritative count must repair that cache too.
+      pill.dataset.pinkieTooltip = "都歇着呢";
+      now += 6000;
+      window.dispatchEvent(new Event("laolao:sessions-changed"));
+      await flush();
+      expect(h.request.mock.calls.filter(([method]) => method === "sessions.list")).toHaveLength(2);
+      expect(h.root.querySelector(".pk-sb-pill")).toBe(pill);
+      expect(pill.title).toBe("2 个在跑");
+      expect(pill.dataset.pinkieTooltip).toBe("2 个在跑");
+
+      // Hover's custom-tooltip owner removes title. Do not resurrect a
+      // duplicate native tooltip on an unchanged summary repaint.
+      pill.removeAttribute("title");
+      pill.dataset.pinkieTooltip = "都歇着呢";
+      now += 6000;
+      window.dispatchEvent(new Event("laolao:sessions-changed"));
+      await flush();
+      expect(h.request.mock.calls.filter(([method]) => method === "sessions.list")).toHaveLength(3);
+      expect(pill.dataset.pinkieTooltip).toBe("2 个在跑");
+      expect(pill.hasAttribute("title")).toBe(false);
+      const writes = vi.spyOn(pill, "setAttribute");
+      h.paint();
+      expect(writes.mock.calls.filter(([name]) => name === "data-pinkie-tooltip")).toHaveLength(0);
+      writes.mockRestore();
+    } finally {
+      h.controller.detach();
+    }
   });
 
   it("reads the badge at most once every 5 seconds", async () => {
@@ -180,10 +223,47 @@ describe("SessionBoardController", () => {
     expect(document.body.querySelector("[data-sb-cost]")?.textContent).toBe("$0.500");
     expect(h.openSession).not.toHaveBeenCalled();
     const usageCall = h.request.mock.calls.find(([m]) => m === "sessions.usage");
-    expect(usageCall?.[1]).toMatchObject({ key: "agent:main:a" });
+    expect(usageCall?.[1]).toEqual({ key: "agent:main:a" });
     document.body.querySelector<HTMLElement>("[data-sb-expand]")?.click();
     expect(document.body.querySelector(".pk-sb-detail")).toBeNull();
     h.controller.detach();
+  });
+
+  it("ignores a stale usage response after closing and reopening a row", async () => {
+    const h = setup([running("agent:main:a")]);
+    try {
+      const replies: Array<(value: unknown) => void> = [];
+      h.request.mockImplementation(async (method) => {
+        if (method === "sessions.usage") {
+          return new Promise((resolve) => {
+            replies.push(resolve);
+          });
+        }
+        return method === "sessions.list"
+          ? { sessions: [running("agent:main:a")] }
+          : { approvals: [] };
+      });
+      h.controller.open();
+      await flush();
+      const toggle = () =>
+        document.body.querySelector<HTMLButtonElement>("[data-sb-expand]")!.click();
+      toggle();
+      toggle();
+      toggle();
+      expect(replies).toHaveLength(2);
+      replies[1]({ cost: 2 });
+      await flush();
+      expect(document.body.querySelector("[data-sb-cost]")?.textContent).toBe("$2.000");
+      replies[0]({ cost: 1 });
+      await flush();
+      expect(document.body.querySelector("[data-sb-cost]")?.textContent).toBe("$2.000");
+      h.controller.close();
+      h.controller.open();
+      await flush();
+      expect(document.body.querySelector("[data-sb-cost]")).toBeNull();
+    } finally {
+      h.controller.detach();
+    }
   });
 
   it("closes when the user clicks outside the panel", async () => {

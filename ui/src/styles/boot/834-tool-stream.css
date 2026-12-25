@@ -7,7 +7,8 @@
   width: 7px;
   height: 7px;
   border-radius: var(--radius-full);
-  background: var(--muted);
+  background: #8b8b94;
+  margin-right: 2px;
   align-self: center;
 }
 
@@ -32,7 +33,7 @@
 }
 
 .chat-tool-dot[data-kind="search"] {
-  background: var(--accent);
+  background: #c95c8e;
 }
 
 .chat-tool-dot[data-kind="fetch"] {
@@ -56,15 +57,14 @@
 }
 
 /* Live badge: only the last row of a still-running activity group gets one
-   (see shouldShowToolLiveBadge). Uses the theme accent instead of a hardcoded
-   brand color so it follows the active skin. */
+   (see shouldShowToolLiveBadge). Preserve Pinkie's original activity ink. */
 .chat-tool-live-badge {
   flex: none;
   align-self: center;
   padding: 1px 7px;
   border-radius: var(--radius-full);
-  background: color-mix(in srgb, var(--accent) 16%, transparent);
-  color: var(--accent);
+  background: rgba(217, 80, 141, 0.14);
+  color: #d9508d;
   font-size: 10px;
   font-weight: 600;
   line-height: 1.6;
@@ -329,14 +329,12 @@ html[data-pinkie-native-glass="1"]
   animation: none;
 }
 
-/* The retained classic-shell side-layout sheet forces min-width:0 even on
-   narration's message column. A narration step has no structural gutter;
-   let its bubble occupy the step directly when this legacy-only constraint
-   is present. The old tool-stream display:block rule retains ownership while
-   it is still installed. Tool groups keep their own layout boxes and folds. */
-html[data-pinkie-native-glass="1"][data-laolao-classic-shell="1"]:has(
-    link[href*="laolao-side-layout.css"]
-  )
+/* A classic-shell narration step has no structural gutter. Its message
+   wrapper must not narrow the narration in either native side-layout or a
+   dirty upgrade with the retained side-layout stylesheet. The old tool-stream
+   display:block rule retains ownership while it is still installed; tool
+   groups keep their own layout boxes and folds. */
+html[data-pinkie-native-glass="1"][data-laolao-classic-shell="1"]
   .pinkie-process
   .chat-group.assistant.chat-group--timeline-step
   > .chat-group-messages {

@@ -331,6 +331,8 @@ describe("installWebGptCollab", () => {
       return found as HTMLElement;
     });
     expect(document.querySelectorAll("main")).toHaveLength(1);
+    expect(document.querySelector(BUTTON_SELECTOR)?.getAttribute("aria-expanded")).toBe("true");
+    expect(document.querySelector(BUTTON_SELECTOR)?.getAttribute("aria-pressed")).toBe("false");
     await vi.waitFor(() => {
       const methods = gatewayRequest.mock.calls.map((call) => call[0]);
       expect(methods).toContain(CONNECTION_METHOD);
@@ -360,6 +362,7 @@ describe("installWebGptCollab", () => {
     panel.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     await vi.waitFor(() => {
       expect(panel.hidden).toBe(true);
+      expect(document.querySelector(BUTTON_SELECTOR)?.getAttribute("aria-expanded")).toBe("false");
     });
 
     localStorage.setItem(COLLAB_FLAG_KEY, "1");
@@ -449,6 +452,439 @@ describe("installWebGptCollab", () => {
     expect(control.getAttribute("aria-checked")).toBe("true");
     localStorage.setItem(COLLAB_FLAG_KEY, "0");
     expect(callFn(publicApi(), "isEnabled")).toBe(false);
+    expect(
+      gatewayRequest.mock.calls.every(
+        ([method]) => method === CONNECTION_METHOD || method === ACTIVITY_METHOD,
+      ),
+    ).toBe(true);
+  });
+
+  it("implements all management actions and the legacy expanded panel structure", async () => {
+    gatewayRequest.mockImplementation(async (method) =>
+      method === CONNECTION_METHOD
+        ? {
+            ...(respond(CONNECTION_METHOD) as object),
+            bridge: { running: true, publicReady: true, tokenCount: 1 },
+            pairing: { pairingCode: "SYNTHETIC-PAIR", pairingExpiresAt: 1_765_000_000_000 },
+          }
+        : respond(method),
+    );
+    await activate();
+    await Promise.resolve(callFn(publicApi(), "openPanel"));
+    document.querySelector<HTMLDetailsElement>(".laolao-web-gpt-connection")!.open = true;
+    const panel = document.querySelector<HTMLElement>(PANEL_SELECTOR)!;
+    const body = panel.querySelector<HTMLElement>(".laolao-web-gpt-connection__body")!;
+    const action = (name: string) =>
+      body.querySelector<HTMLButtonElement>(`[data-action="${name}"]`)!;
+    expect(
+      Array.from(
+        body.querySelectorAll<HTMLButtonElement>("button[data-action]"),
+        (btn) => btn.dataset.action,
+      ),
+    ).toEqual([
+      "project-auto",
+      "copy-pair",
+      "open-chatgpt",
+      "manage-connectors",
+      "switch-account",
+      "use-tailscale",
+      "start",
+      "pair",
+      "refresh",
+      "clear-conversation",
+      "unpair",
+      "confirm-cancel",
+      "confirm-apply",
+    ]);
+    expect(body.querySelectorAll("p:not([hidden])")[1]?.textContent).toContain("换号只清除");
+    const pairing = body.querySelector<HTMLElement>(".laolao-web-gpt-connection__pairing")!;
+    expect(pairing.hidden).toBe(false);
+    expect(pairing.querySelector("code")?.textContent).toBe("SYNTHETIC-PAIR");
+    expect(action("start").hidden).toBe(true);
+    expect(action("pair").hidden).toBe(false);
+    expect(action("project-auto").disabled).toBe(true);
+
+    const clipboard = vi.fn(async (_value: string) => {});
+    const originalClipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText: clipboard },
+    });
+    try {
+      action("copy-pair").click();
+      expect(clipboard).toHaveBeenCalledWith("SYNTHETIC-PAIR");
+    } finally {
+      if (originalClipboard) {
+        Object.defineProperty(navigator, "clipboard", originalClipboard);
+      } else {
+        Reflect.deleteProperty(navigator, "clipboard");
+      }
+    }
+
+    const open = vi.spyOn(window, "open").mockReturnValue(null);
+    action("open-chatgpt").click();
+    action("manage-connectors").click();
+    expect(open).toHaveBeenNthCalledWith(
+      1,
+      "https://chatgpt.com/",
+      "_blank",
+      "noopener,noreferrer",
+    );
+    expect(open).toHaveBeenNthCalledWith(
+      2,
+      "https://chatgpt.com/plugins",
+      "_blank",
+      "noopener,noreferrer",
+    );
+
+    const confirm = body.querySelector<HTMLElement>(".laolao-web-gpt-connection__confirm")!;
+    action("switch-account").click();
+    expect(confirm.hidden).toBe(false);
+    expect(confirm.querySelector("p")?.textContent).toContain("只退出内置浏览器");
+    action("confirm-cancel").click();
+    expect(confirm.hidden).toBe(true);
+    action("confirm-apply").click();
+    expect(open).toHaveBeenCalledTimes(2);
+    const details = body.closest<HTMLDetailsElement>("details")!;
+    action("switch-account").click();
+    details.open = false;
+    action("confirm-apply").click();
+    expect(open).toHaveBeenCalledTimes(2);
+  });
+
+  it("only issues the existing scoped maintenance actions on explicit confirmation", async () => {
+    const scope = document.createElement("div");
+    scope.id = "laolao-project-scope";
+    scope.title = "当前项目 · synthetic";
+    document.body.append(scope);
+    const actions: string[] = [];
+    gatewayRequest.mockImplementation(async (method) => {
+      if (method.startsWith("pinkie.webGpt.connection.") && method !== CONNECTION_METHOD) {
+        actions.push(method);
+      }
+      return method === CONNECTION_METHOD
+        ? {
+            ...(respond(CONNECTION_METHOD) as object),
+            bridge: { running: true, publicReady: true },
+          }
+        : respond(method);
+    });
+    await activate();
+    await Promise.resolve(callFn(publicApi(), "openPanel"));
+    document.querySelector<HTMLDetailsElement>(".laolao-web-gpt-connection")!.open = true;
+    const action = (name: string) =>
+      document.querySelector<HTMLButtonElement>(`[data-action="${name}"]`)!;
+    action("unpair").click();
+    expect(actions).toEqual([]);
+    action("confirm-cancel").click();
+    expect(actions).toEqual([]);
+    action("unpair").click();
+    action("confirm-apply").click();
+    await vi.waitFor(() => expect(actions).toEqual(["pinkie.webGpt.connection.unpair"]));
+    expect(gatewayRequest).toHaveBeenCalledWith(
+      "pinkie.webGpt.connection.unpair",
+      {
+        sessionKey: SESSION_KEY,
+        workspace: "synthetic",
+        confirm: "UNPAIR_CURRENT_WEB_GPT",
+      },
+      125_000,
+    );
+
+    await vi.waitFor(() => expect(action("clear-conversation").disabled).toBe(false));
+    action("clear-conversation").click();
+    window.history.replaceState({}, "", "/chat?session=agent:project:other");
+    action("confirm-apply").click();
+    expect(actions).toEqual(["pinkie.webGpt.connection.unpair"]);
+    callFn(publicApi(), "sync");
+    await vi.waitFor(() => expect(action("use-tailscale").disabled).toBe(false));
+    action("use-tailscale").click();
+    callFn(publicApi(), "closePanel");
+    action("confirm-apply").click();
+    expect(actions).toEqual(["pinkie.webGpt.connection.unpair"]);
+  });
+
+  it("routes bridge and pairing actions through mock owner-scoped endpoints and handles busy state", async () => {
+    const scope = document.createElement("div");
+    scope.id = "laolao-project-scope";
+    scope.title = "当前项目 · synthetic";
+    document.body.append(scope);
+    const finish: Array<(value: unknown) => void> = [];
+    const response = (bridge: object, pairing?: object) => ({
+      workspace: "synthetic",
+      bridge,
+      pairing,
+    });
+    gatewayRequest.mockImplementation(async (method) => {
+      if (method === CONNECTION_METHOD) {
+        return response({ running: false, publicReady: false });
+      }
+      if (method === ACTIVITY_METHOD) {
+        return respond(method);
+      }
+      return new Promise((done) => {
+        finish.push(done);
+      });
+    });
+    await activate();
+    await Promise.resolve(callFn(publicApi(), "openPanel"));
+    document.querySelector<HTMLDetailsElement>(".laolao-web-gpt-connection")!.open = true;
+    const action = (name: string) =>
+      document.querySelector<HTMLButtonElement>(`[data-action="${name}"]`)!;
+    action("start").click();
+    expect(gatewayRequest).toHaveBeenLastCalledWith(
+      "pinkie.webGpt.connection.start",
+      { sessionKey: SESSION_KEY, workspace: "synthetic" },
+      125_000,
+    );
+    expect(action("refresh").disabled).toBe(true);
+    expect(action("start").disabled).toBe(true);
+    action("start").click();
+    expect(finish).toHaveLength(1);
+    finish.shift()!(response({ running: true, publicReady: true }));
+    await vi.waitFor(() => expect(action("pair").hidden).toBe(false));
+    expect(action("start").hidden).toBe(true);
+    action("pair").click();
+    expect(gatewayRequest).toHaveBeenLastCalledWith(
+      "pinkie.webGpt.connection.pair",
+      { sessionKey: SESSION_KEY, workspace: "synthetic" },
+      125_000,
+    );
+    finish.shift()!(
+      response({ running: true, publicReady: true }, { pairingCode: "SAFE-FIXTURE" }),
+    );
+    await vi.waitFor(() => expect(action("refresh").disabled).toBe(false));
+    expect(document.querySelector(".laolao-web-gpt-connection__pairing code")?.textContent).toBe(
+      "SAFE-FIXTURE",
+    );
+
+    action("use-tailscale").click();
+    expect(finish).toHaveLength(0);
+    action("confirm-apply").click();
+    expect(gatewayRequest).toHaveBeenLastCalledWith(
+      "pinkie.webGpt.connection.useTailscale",
+      { sessionKey: SESSION_KEY, workspace: "synthetic" },
+      125_000,
+    );
+    finish.shift()!(
+      response({ running: true, publicReady: true, tunnel: { provider: "tailscale-funnel" } }),
+    );
+    await vi.waitFor(() => expect(action("use-tailscale").hidden).toBe(true));
+    action("clear-conversation").click();
+    expect(finish).toHaveLength(0);
+    action("confirm-apply").click();
+    expect(gatewayRequest).toHaveBeenLastCalledWith(
+      "pinkie.webGpt.connection.clearConversation",
+      { sessionKey: SESSION_KEY, workspace: "synthetic" },
+      125_000,
+    );
+    window.history.replaceState({}, "", "/chat?session=agent:project:other");
+    callFn(publicApi(), "sync");
+    finish.shift()!({ workspace: "旧请求不得显示" });
+    await vi.waitFor(() => expect(action("refresh").disabled).toBe(false));
+    expect(document.querySelector(PANEL_SELECTOR)?.textContent).not.toContain("旧请求不得显示");
+    expect(document.querySelector(".laolao-web-gpt-connection__pairing code")?.textContent).toBe(
+      "",
+    );
+  });
+
+  it("uses the existing native browser bridge only on explicit management gestures", async () => {
+    const postMessage = vi.fn((payload: Record<string, unknown>) => {
+      if (payload.action === "chatgpt-control") {
+        queueMicrotask(() =>
+          Reflect.apply(globals()["__laolaoBrowserControlResult"] as (p: unknown) => void, window, [
+            {
+              requestId: payload.requestId,
+              ok: true,
+              result: { ready: true, url: "https://chatgpt.com/", chatMode: "chat" },
+            },
+          ]),
+        );
+      }
+    });
+    globals()["webkit"] = { messageHandlers: { laolaoBrowserWorkspace: { postMessage } } };
+    await activate();
+    await Promise.resolve(callFn(publicApi(), "openPanel"));
+    document.querySelector<HTMLDetailsElement>(".laolao-web-gpt-connection")!.open = true;
+    const action = (name: string) =>
+      document.querySelector<HTMLButtonElement>(`[data-action="${name}"]`)!;
+    expect(postMessage).not.toHaveBeenCalled();
+    action("manage-connectors").click();
+    expect(postMessage).toHaveBeenLastCalledWith({
+      action: "open",
+      collaboration: true,
+      url: "https://chatgpt.com/plugins",
+    });
+    action("switch-account").click();
+    expect(postMessage).toHaveBeenCalledTimes(1);
+    action("confirm-apply").click();
+    expect(postMessage).toHaveBeenLastCalledWith({ action: "reset-chatgpt-session" });
+    action("open-chatgpt").click();
+    await vi.waitFor(() => {
+      expect(postMessage).toHaveBeenCalledWith(
+        expect.objectContaining({ action: "chatgpt-control", operation: "snapshot" }),
+      );
+    });
+    await new Promise((done) => {
+      setTimeout(done, 200);
+    });
+    expect(
+      postMessage.mock.calls.every(
+        ([message]) => message.action !== "chatgpt-control" || message.operation === "snapshot",
+      ),
+    ).toBe(true);
+  });
+
+  it("does not let management navigation or a previously opened reset confirmation interrupt a pending collaboration turn", async () => {
+    let finishStatus: ((error: Error) => void) | undefined;
+    gatewayRequest.mockImplementation(async (method) => {
+      if (method === "pinkie.webGpt.chatStatus") {
+        return new Promise((_resolve, reject) => {
+          finishStatus = reject;
+        });
+      }
+      return respond(method);
+    });
+    const postMessage = vi.fn();
+    globals()["webkit"] = { messageHandlers: { laolaoBrowserWorkspace: { postMessage } } };
+    await activate();
+    enableCollab();
+    await Promise.resolve(callFn(publicApi(), "openPanel"));
+    document.querySelector<HTMLDetailsElement>(".laolao-web-gpt-connection")!.open = true;
+    const action = (name: string) =>
+      document.querySelector<HTMLButtonElement>(`[data-action="${name}"]`)!;
+    action("switch-account").click();
+    const pending = beforeSend("synthetic draft");
+    await vi.waitFor(() => expect(finishStatus).toBeTypeOf("function"));
+    try {
+      action("confirm-apply").click();
+      action("manage-connectors").click();
+      action("open-chatgpt").click();
+      action("switch-account").click();
+      action("confirm-apply").click();
+      expect(postMessage).not.toHaveBeenCalled();
+    } finally {
+      finishStatus?.(new Error("synthetic stop"));
+      expect(await pending).toBe("blocked");
+    }
+    await vi.waitFor(() => expect(action("manage-connectors").disabled).toBe(false));
+    action("manage-connectors").click();
+    expect(postMessage).toHaveBeenCalledWith({
+      action: "open",
+      collaboration: true,
+      url: "https://chatgpt.com/plugins",
+    });
+  });
+
+  it("holds a shared browser management lock until readiness finishes and blocks concurrent collaboration sends", async () => {
+    let finishSnapshot: (() => void) | undefined;
+    let snapshots = 0;
+    const postMessage = vi.fn((payload: Record<string, unknown>) => {
+      if (payload.action !== "chatgpt-control") {
+        return;
+      }
+      const finish = () =>
+        Reflect.apply(globals()["__laolaoBrowserControlResult"] as (p: unknown) => void, window, [
+          {
+            requestId: payload.requestId,
+            ok: true,
+            result: { ready: true, url: "https://chatgpt.com/", chatMode: "chat" },
+          },
+        ]);
+      if (++snapshots === 1) {
+        finishSnapshot = finish;
+      } else {
+        queueMicrotask(finish);
+      }
+    });
+    globals()["webkit"] = { messageHandlers: { laolaoBrowserWorkspace: { postMessage } } };
+    await activate();
+    enableCollab();
+    await Promise.resolve(callFn(publicApi(), "openPanel"));
+    document.querySelector<HTMLDetailsElement>(".laolao-web-gpt-connection")!.open = true;
+    const action = (name: string) =>
+      document.querySelector<HTMLButtonElement>(`[data-action="${name}"]`)!;
+    action("open-chatgpt").click();
+    await vi.waitFor(() => expect(finishSnapshot).toBeTypeOf("function"));
+    try {
+      expect(await beforeSend("synthetic draft")).toBe("blocked");
+      expect(
+        gatewayRequest.mock.calls.some(([method]) => method === "pinkie.webGpt.chatStatus"),
+      ).toBe(false);
+      action("manage-connectors").click();
+      action("switch-account").click();
+      action("confirm-apply").click();
+      expect(postMessage.mock.calls.map(([message]) => message.action)).toEqual([
+        "chatgpt-control",
+      ]);
+    } finally {
+      finishSnapshot?.();
+    }
+    await vi.waitFor(() => {
+      expect(snapshots).toBeGreaterThanOrEqual(2);
+      expect(action("manage-connectors").disabled).toBe(false);
+    });
+    action("manage-connectors").click();
+    expect(postMessage).toHaveBeenLastCalledWith({
+      action: "open",
+      collaboration: true,
+      url: "https://chatgpt.com/plugins",
+    });
+  });
+
+  it("abandons a stale management readiness response without navigating after a session switch", async () => {
+    let finishRequest: (() => void) | undefined;
+    const postMessage = vi.fn((payload: Record<string, unknown>) => {
+      if (payload.action !== "chatgpt-control") {
+        return;
+      }
+      finishRequest = () =>
+        Reflect.apply(globals()["__laolaoBrowserControlResult"] as (p: unknown) => void, window, [
+          {
+            requestId: payload.requestId,
+            ok: true,
+            result: { ready: false, url: "https://chatgpt.com/", chatMode: "unknown" },
+          },
+        ]);
+    });
+    globals()["webkit"] = { messageHandlers: { laolaoBrowserWorkspace: { postMessage } } };
+    await activate();
+    await Promise.resolve(callFn(publicApi(), "openPanel"));
+    document.querySelector<HTMLDetailsElement>(".laolao-web-gpt-connection")!.open = true;
+    const action = (name: string) =>
+      document.querySelector<HTMLButtonElement>(`[data-action="${name}"]`)!;
+    action("open-chatgpt").click();
+    await vi.waitFor(() => expect(finishRequest).toBeTypeOf("function"));
+    window.history.replaceState({}, "", "/chat?session=agent:project:other");
+    callFn(publicApi(), "sync");
+    finishRequest?.();
+    await vi.waitFor(() => expect(action("manage-connectors").disabled).toBe(false));
+    expect(postMessage).toHaveBeenCalledTimes(1);
+    expect(postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ action: "chatgpt-control", operation: "snapshot" }),
+    );
+  });
+
+  it("keeps management mutations unavailable when the project is required or session unsupported", async () => {
+    gatewayRequest.mockImplementation(async (method) =>
+      method === CONNECTION_METHOD ? { projectRequired: true } : respond(method),
+    );
+    await activate();
+    await Promise.resolve(callFn(publicApi(), "openPanel"));
+    document.querySelector<HTMLDetailsElement>(".laolao-web-gpt-connection")!.open = true;
+    const action = (name: string) =>
+      document.querySelector<HTMLButtonElement>(`[data-action="${name}"]`)!;
+    for (const name of ["start", "pair", "use-tailscale"]) {
+      expect(action(name).hidden).toBe(true);
+    }
+    for (const name of ["clear-conversation", "unpair"]) {
+      expect(action(name).disabled).toBe(true);
+      action(name).click();
+    }
+    window.history.replaceState({}, "", "/chat?session=agent:metre:synthetic");
+    callFn(publicApi(), "sync");
+    expect(action("refresh").disabled).toBe(true);
+    expect(action("unpair").disabled).toBe(true);
     expect(
       gatewayRequest.mock.calls.every(
         ([method]) => method === CONNECTION_METHOD || method === ACTIVITY_METHOD,

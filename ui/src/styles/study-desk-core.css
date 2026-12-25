@@ -4779,6 +4779,10 @@ html[data-pinkie-desk-split] .pk-tonight-main > i {
 #pinkie-study-desk.pk-ink .rail-foot button {
   color: var(--pk-ink-3);
 }
+/* Keep the original footer hover ink above the more specific ink-layer idle color. */
+#pinkie-study-desk.pk-ink .rail-foot button:hover {
+  color: var(--ink);
+}
 #pinkie-study-desk.pk-ink .rail-foot button .desk-icon {
   width: 24px;
   height: 24px;
@@ -6908,6 +6912,11 @@ html[data-pinkie-study-desk]
   :is(.laolao-learning-notes, .pinkie-library) {
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
+}
+/* The original desk stylesheet kept the embedded night shelf translucent.
+   Restore its glass colour without remapping the paper token or reintroducing blur. */
+#pinkie-study-desk.pk-ink[data-theme="night"] .pinkie-library {
+  background: rgba(32, 26, 38, 0.78);
 }
 #pinkie-study-desk.pk-ink[data-theme="night"] .laolao-learning-notes {
   background: var(--paper);

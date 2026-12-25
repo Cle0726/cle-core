@@ -168,3 +168,77 @@ describe("createAskUserController", () => {
     dispose();
   });
 });
+
+it("rejects a late B history result after A to B to C", () => {
+  const opts = { sessionKey: "agent:main:A" };
+  const h = harness(opts);
+  h.controller.show(record);
+  opts.sessionKey = "agent:main:B";
+  h.controller.handleSessionChange();
+  expect(h.controller.getSnapshot().card).toBeNull();
+  opts.sessionKey = "agent:main:C";
+  h.controller.handleSessionChange();
+  h.controller.restoreFromHistory(
+    [
+      {
+        role: "toolResult",
+        toolName: "ask_user",
+        text: `${ASK_MARKER}${JSON.stringify({ ...record, id: "late-B" })}`,
+      },
+    ],
+    "agent:main:B",
+  );
+  expect(h.controller.getSnapshot().card).toBeNull();
+});
+
+it("never revives a late B receipt or answered history after 3.5 seconds in C", async () => {
+  vi.useFakeTimers();
+  try {
+    const opts = { sessionKey: "agent:main:A" };
+    const h = harness(opts);
+    h.controller.show(record);
+    h.controller.submit(["粉"]);
+    opts.sessionKey = "agent:main:B";
+    h.controller.handleSessionChange();
+    h.controller.show({ ...record, id: "B-live" });
+    opts.sessionKey = "agent:main:C";
+    h.controller.handleSessionChange();
+    h.controller.restoreFromHistory(
+      [
+        {
+          role: "toolresult",
+          toolName: "ask_user",
+          content: `${ASK_MARKER}${JSON.stringify(record)}`,
+        },
+        { role: "user", content: "回答" },
+      ],
+      opts.sessionKey,
+    );
+    setTimeout(() => {
+      h.controller.handleGatewayEvent("agent", {
+        sessionKey: "agent:main:B",
+        stream: "tool",
+        data: {
+          name: "ask_user",
+          phase: "result",
+          result: `${ASK_MARKER}${JSON.stringify({ ...record, id: "B-late" })}`,
+        },
+      });
+      h.controller.restoreFromHistory(
+        [
+          {
+            role: "toolresult",
+            toolName: "ask_user",
+            content: `${ASK_MARKER}${JSON.stringify({ ...record, id: "B-late" })}`,
+          },
+        ],
+        "agent:main:B",
+      );
+    }, 3_500);
+    await vi.advanceTimersByTimeAsync(3_600);
+    expect(h.controller.getSnapshot().card).toBeNull();
+    expect(h.answers).toHaveLength(1);
+  } finally {
+    vi.useRealTimers();
+  }
+});

@@ -1,5 +1,6 @@
 /// <reference types="vite/client" />
 import { describe, expect, it } from "vitest";
+import { page } from "vitest/browser";
 import baseStyles from "../styles.css?inline";
 
 const bootStyles = import.meta.glob("./boot/*.css", {
@@ -102,6 +103,88 @@ describe("Study Desk shared bar and narrow summary", () => {
           expect(node.scrollWidth).toBeLessThanOrEqual(node.clientWidth + 1);
         }
       }
+    });
+  });
+});
+
+describe("Study Desk rail controls", () => {
+  it.each(["day", "night"])(
+    "retains the original rail foot hover ink in %s without the legacy stylesheet",
+    async (theme) => {
+      const root = document.documentElement;
+      const previous = root.getAttribute("data-theme-mode");
+      const style = document.createElement("style");
+      style.textContent = controlStyles;
+      const desk = document.createElement("div");
+      desk.id = "pinkie-study-desk";
+      desk.className = "pk-ink";
+      desk.dataset.theme = theme;
+      desk.style.cssText = "position:fixed;inset:0;width:820px;height:800px;z-index:9999";
+      desk.innerHTML =
+        '<div class="rail-foot" style="position:absolute;top:60px;left:60px"><button aria-label="切换日间和夜间"><span class="desk-icon">◇</span></button></div>';
+      root.setAttribute("data-theme-mode", theme === "night" ? "dark" : "light");
+      document.head.append(style);
+      document.body.append(desk);
+      const button = desk.querySelector("button")!;
+      const icon = desk.querySelector(".desk-icon")!;
+      const expected = theme === "night" ? "rgb(242, 233, 239)" : "rgb(46, 34, 54)";
+      try {
+        await page.getByRole("button", { name: "切换日间和夜间" }).hover();
+        await expect.poll(() => getComputedStyle(button).color).toBe(expected);
+        expect(getComputedStyle(icon).color).toBe(expected);
+      } finally {
+        desk.remove();
+        style.remove();
+        if (previous === null) {
+          root.removeAttribute("data-theme-mode");
+        } else {
+          root.setAttribute("data-theme-mode", previous);
+        }
+      }
+    },
+  );
+});
+
+describe("Study Desk embedded bookshelf background", () => {
+  it.each([
+    [820, false],
+    [820, true],
+    [1440, false],
+    [1440, true],
+  ] as const)("matches the retained desk stylesheet at %dpx (dark=%s)", (width, night) => {
+    withDesk(width, night, (doc, view, desk) => {
+      doc.documentElement.setAttribute("data-pinkie-study-desk", "");
+      desk.innerHTML =
+        '<section class="desk-page" data-view="library"><section class="pinkie-library">' +
+        '<article class="pinkie-library__card">书架</article></section></section>';
+      const library = desk.querySelector<HTMLElement>(".pinkie-library")!;
+      const card = desk.querySelector<HTMLElement>(".pinkie-library__card")!;
+      const appearance = () => {
+        const computed = view.getComputedStyle(library);
+        return {
+          background: computed.backgroundColor,
+          backdrop: computed.backdropFilter,
+          border: computed.borderWidth,
+          cardBackground: view.getComputedStyle(card).backgroundColor,
+        };
+      };
+
+      const native = appearance();
+      // The product links the v1 sheet after the ink layer. Its night token
+      // wins the equal-specificity custom property and its original drawer
+      // declaration makes that translucent background authoritative.
+      const legacy = doc.createElement("style");
+      legacy.textContent = `
+        #pinkie-study-desk { --glass-strong: rgba(255,251,249,.8); }
+        #pinkie-study-desk[data-theme="night"] { --glass-strong: rgba(32,26,38,.78); }
+        #pinkie-study-desk :is(.laolao-learning-notes,.pinkie-library) { background:var(--glass-strong)!important; }
+      `;
+      doc.head.append(legacy);
+      const mixed = appearance();
+      expect(mixed.background).toBe(night ? "rgba(32, 26, 38, 0.78)" : "rgb(250, 246, 241)");
+      expect(native).toEqual(mixed);
+      expect(native.cardBackground).toBe(night ? "rgb(28, 22, 32)" : "rgb(250, 246, 241)");
+      expect(native.backdrop).toBe("none");
     });
   });
 });
