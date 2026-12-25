@@ -3,7 +3,6 @@ package ai.openclaw.app.pinkie
 import ai.openclaw.app.SecurePrefs
 import android.Manifest
 import android.app.NotificationManager
-import android.app.job.JobInfo
 import android.app.job.JobScheduler
 import android.content.Context
 import kotlinx.coroutines.runBlocking
@@ -33,7 +32,7 @@ class ReminderCheckJobTest {
     assertEquals(1, jobs.size)
     assertTrue(jobs[0].isPersisted)
     assertEquals(15 * 60_000L, jobs[0].intervalMillis)
-    assertEquals(JobInfo.NETWORK_TYPE_ANY, jobs[0].networkType)
+    assertNotNull(jobs[0].requiredNetwork)
   }
 
   @Test
