@@ -52,10 +52,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.chrisbanes.haze.hazeSource
@@ -67,7 +69,10 @@ import java.time.LocalDateTime
 import java.time.ZoneId
 
 private const val CLOCK_MS = 20_000L
-private val sectionHeight = 60.dp
+
+/** Grows with the text size chosen on the phone, so that two lines of a name still fit one section. */
+private val sectionHeight: Dp
+  @Composable get() = 66.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
 
 internal val dayNames = listOf("周一", "周二", "周三", "周四", "周五", "周六", "周日")
 
@@ -341,7 +346,7 @@ private fun RowScope.DayHead(
   val ink = if (today) MaterialTheme.colorScheme.primary else LocalGlass.current.inkSoft
   Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
     Text(dayName(date), style = MaterialTheme.typography.labelMedium, fontWeight = if (today) FontWeight.Bold else FontWeight.Medium, color = ink)
-    Text("${date.monthValue}/${date.dayOfMonth}", fontSize = 10.sp, lineHeight = 13.sp, color = ink)
+    Text("${date.monthValue}/${date.dayOfMonth}", fontSize = 11.sp, lineHeight = 14.sp, color = ink)
   }
 }
 
@@ -352,7 +357,7 @@ private fun SectionHead(
 ) {
   Column(modifier = Modifier.fillMaxWidth().height(sectionHeight), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
     Text("$row", style = MaterialTheme.typography.labelMedium, color = LocalGlass.current.ink)
-    if (start != null) Text(start, fontSize = 10.sp, lineHeight = 13.sp, color = LocalGlass.current.inkSoft)
+    if (start != null) Text(start, fontSize = 11.sp, lineHeight = 14.sp, color = LocalGlass.current.inkSoft)
   }
 }
 
@@ -383,7 +388,7 @@ private fun RowScope.LessonCell(
         .padding(horizontal = 5.dp, vertical = 6.dp),
     verticalArrangement = Arrangement.spacedBy(2.dp),
   ) {
-    Text(lesson.course.name, fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.SemiBold, textDecoration = line, maxLines = if (covers.first == covers.last) 2 else 4, overflow = TextOverflow.Ellipsis)
-    Text(lesson.room, fontSize = 10.sp, lineHeight = 13.sp, textDecoration = line, maxLines = if (covers.first == covers.last) 1 else 3, overflow = TextOverflow.Ellipsis)
+    Text(lesson.course.name, fontSize = 12.sp, lineHeight = 15.sp, fontWeight = FontWeight.SemiBold, textDecoration = line, maxLines = if (covers.first == covers.last) 2 else 4, overflow = TextOverflow.Ellipsis)
+    Text(lesson.room, fontSize = 11.sp, lineHeight = 14.sp, textDecoration = line, maxLines = if (covers.first == covers.last) 1 else 3, overflow = TextOverflow.Ellipsis)
   }
 }
