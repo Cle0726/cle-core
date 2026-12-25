@@ -474,9 +474,11 @@ export function installNativeBridgePage(deps: PageBridgeDeps): () => void {
   }
   // Defer ownership until legacy defer scripts have had a chance to install.
   // In legacy-first or defer-first cases, neither listeners nor a second owner are installed.
-  if (win.document.readyState === "loading") {
+  if (win.document.readyState !== "complete") {
+    // The initial module runs in interactive state before DOMContentLoaded.
+    // Waiting for window.load needlessly delays the bridge behind images and
+    // fonts. Keep load as a fallback for dynamically imported late boots.
     win.addEventListener("DOMContentLoaded", install, { once: true });
-  } else if (win.document.readyState === "interactive") {
     win.addEventListener("load", install, { once: true });
   } else {
     install();

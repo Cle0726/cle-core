@@ -199,6 +199,9 @@ export function installMotionPreference(
     }
   })?.watch(root, { childList: true, characterData: true });
   doc.querySelectorAll(SHEET_SELECTOR).forEach(watchNode);
+  // Adopted/constructable stylesheets have no style or link node. Scan the
+  // complete CSSOM immediately, not just at DOMContentLoaded or window.load.
+  rewriteAll();
   doc.addEventListener("DOMContentLoaded", rewriteAll, { once: true });
   target.addEventListener?.("load", rewriteAll, { once: true });
 

@@ -254,3 +254,52 @@ describe("CLE stage packaged Three loader", () => {
     expect(local).not.toHaveBeenCalled();
   });
 });
+
+describe("shared CLE Three module cache", () => {
+  it("deduplicates concurrent host loads across stage and engine consumers, and retries rejection", async () => {
+    const { createCleStageThreeLoader } = await import("./cle-stage-boot.ts");
+    const three = {} as import("./space.ts").ThreeNamespace;
+    const host = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("synthetic transient failure"))
+      .mockResolvedValue(three);
+    const target = { __pinkieLoadThree: host };
+    const stage = createCleStageThreeLoader(target);
+    const engine = createCleStageThreeLoader(target);
+    expect(await Promise.all([stage(), engine()])).toEqual([null, null]);
+    expect(host).toHaveBeenCalledTimes(1);
+    expect(await Promise.all([stage(), engine()])).toEqual([three, three]);
+    expect(await stage()).toBe(three);
+    expect(host).toHaveBeenCalledTimes(2);
+
+    const other = { __pinkieLoadThree: host };
+    expect(await createCleStageThreeLoader(other)()).toBe(three);
+    expect(host).toHaveBeenCalledTimes(3);
+    const updated = vi.fn(async () => three);
+    target["__pinkieLoadThree"] = updated;
+    expect(await stage()).toBe(three);
+    expect(updated).toHaveBeenCalledTimes(1);
+  });
+
+  it("shares exact same-origin vendor URLs including their hash; different revisions load independently", async () => {
+    const { createCleStageThreeLoader } = await import("./cle-stage-boot.ts");
+    const three = {} as import("./space.ts").ThreeNamespace;
+    const local = vi.fn(async () => three);
+    const target = {
+      document: { baseURI: "https://fixture.invalid/chat" } as Document,
+      __pinkieAsset: () => "./laolao-vendor-three.module.min.js?v=one",
+    };
+    const stage = createCleStageThreeLoader(target, local);
+    const engine = createCleStageThreeLoader(target, local);
+    expect(await Promise.all([stage(), engine()])).toEqual([three, three]);
+    expect(local).toHaveBeenCalledExactlyOnceWith(
+      "https://fixture.invalid/laolao-vendor-three.module.min.js?v=one",
+    );
+    target["__pinkieAsset"] = () => "./laolao-vendor-three.module.min.js?v=two";
+    expect(await stage()).toBe(three);
+    expect(local).toHaveBeenCalledTimes(2);
+    target["__pinkieAsset"] = () => "./unexpected.js";
+    expect(await engine()).toBeNull();
+    expect(local).toHaveBeenCalledTimes(2);
+  });
+});
