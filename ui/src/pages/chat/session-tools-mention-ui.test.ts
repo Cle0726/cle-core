@@ -32,6 +32,7 @@ function composer() {
   input.append(row);
   pane.append(input);
   document.body.append(pane);
+  ta.focus();
   return { pane, input, ta, handleSendChat };
 }
 
@@ -155,6 +156,94 @@ describe("C2 @ mentions", () => {
     const found = await mentions.mentionCandidates("main");
     expect(found.bound).toBe(true);
     expect(found.files.map((f) => f.path)).toEqual(["src/main.ts", "src/app/main.ts"]);
+  });
+
+  it("blocks pending Enter before later window capture, but lets Tab leave", async () => {
+    const { ta, handleSendChat } = composer();
+    let release!: (value: unknown) => void;
+    gwRequest.mockImplementation((method: string) =>
+      method === "pinkie.session.search"
+        ? new Promise((resolve) => {
+            release = resolve;
+          })
+        : Promise.resolve({ bound: false }),
+    );
+    const mentions = createMentions(createSessionToolsKit(host), () => false);
+    dispose = mentions.bind();
+    const later = vi.fn();
+    window.addEventListener("keydown", later, true);
+    try {
+      type(ta, "@pending");
+      expect(document.querySelector<HTMLElement>(".pinkie-mention")?.hidden).toBe(true);
+      expect(key(ta, "Enter").defaultPrevented).toBe(true);
+      expect(later).not.toHaveBeenCalled();
+      expect(key(ta, "Tab").defaultPrevented).toBe(false);
+      ta.blur();
+      release({ ok: true, results: [{ key: "agent:main:other", title: "Other" }] });
+      await flush();
+      expect(document.querySelector(".pinkie-mention")).toBeNull();
+      expect(ta.value).toBe("@pending");
+      expect(handleSendChat).not.toHaveBeenCalled();
+    } finally {
+      window.removeEventListener("keydown", later, true);
+    }
+  });
+
+  it("immediately invalidates old options and ignores stale pointer and A-B-A replies", async () => {
+    const { pane, ta } = composer();
+    const pending: Array<(value: unknown) => void> = [];
+    gwRequest.mockImplementation((method: string) =>
+      method === "pinkie.session.search"
+        ? new Promise((resolve) => {
+            pending.push(resolve);
+          })
+        : Promise.resolve({ bound: false }),
+    );
+    dispose = createMentions(createSessionToolsKit(host), () => false).bind();
+    const item = (title: string) => ({
+      ok: true,
+      results: [{ key: `agent:main:${title}`, title }],
+    });
+    type(ta, "@alpha");
+    pending[0](item("alpha"));
+    await flush();
+    const stale = document.querySelector(".pinkie-mention__item")!;
+    type(ta, "@beta");
+    expect(document.querySelectorAll(".pinkie-mention__item")).toHaveLength(0);
+    stale.dispatchEvent(new Event("pointerdown", { bubbles: true, cancelable: true }));
+    expect(ta.value).toBe("@beta");
+    for (const sessionKey of ["agent:main:other", "agent:main:main"]) {
+      pane.state!.sessionKey = sessionKey;
+      window.history.replaceState(null, "", `/chat?session=${sessionKey}`);
+      window.dispatchEvent(new CustomEvent("pinkie:session-selected", { detail: { sessionKey } }));
+    }
+    pending[1](item("beta"));
+    await flush();
+    expect(document.querySelector(".pinkie-mention")).toBeNull();
+    expect(ta.value).toBe("@beta");
+  });
+
+  it("does not pick or send on either IME Enter event ordering", async () => {
+    const { ta, handleSendChat } = composer();
+    dispose = createMentions(createSessionToolsKit(host), () => false).bind();
+    type(ta, "@");
+    await flush();
+    for (const isComposing of [true, false]) {
+      const event = new KeyboardEvent("keydown", {
+        key: "Enter",
+        isComposing,
+        keyCode: 229,
+        bubbles: true,
+        cancelable: true,
+      });
+      ta.dispatchEvent(event);
+      expect(event.defaultPrevented).toBe(false);
+      expect(ta.value).toBe("@");
+      expect(document.querySelector(".pinkie-mention")).not.toBeNull();
+    }
+    expect(key(ta, "Enter").defaultPrevented).toBe(true);
+    expect(ta.value).toBe("@「旅行计划」 ");
+    expect(handleSendChat).not.toHaveBeenCalled();
   });
 
   it("closes on Escape", async () => {

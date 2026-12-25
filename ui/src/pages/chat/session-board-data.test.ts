@@ -541,6 +541,30 @@ describe("session board lifecycle", () => {
     board.dispose();
   });
 
+  it("does not flush a queued list while disconnected or twice on reconnect", async () => {
+    const { board, gw, clk } = setup([row("agent:main:a", { hasActiveRun: true })]);
+    try {
+      await board.start();
+      board.requestList();
+      board.handleLost();
+      const before = gw.listCalls().length;
+      clk.tick(1000);
+      await settle();
+      expect(gw.listCalls()).toHaveLength(before);
+      board.requestList();
+      clk.tick(1000);
+      await settle();
+      expect(gw.listCalls()).toHaveLength(before);
+      await board.handleReady();
+      expect(gw.listCalls()).toHaveLength(before + 1);
+      clk.tick(1000);
+      await settle();
+      expect(gw.listCalls()).toHaveLength(before + 1);
+    } finally {
+      board.dispose();
+    }
+  });
+
   it("arms a 20s watchdog only while running; a closed board sends no requests", async () => {
     const running = [row("agent:main:a", { hasActiveRun: true })];
     const first = setup(running);
