@@ -4,7 +4,8 @@
 // incremental subtree observer (via `Pinkie.domWatch`) and the mode-change
 // listener. Chat-specific projections live in `./phrases-chat-projection.ts`.
 
-import { createPhrasesProjection } from "./phrases-chat-projection.ts";
+import { i18n } from "../../i18n/index.ts";
+import { createPhrasesProjection, SIDEBAR_THEME_CONTROL } from "./phrases-chat-projection.ts";
 import {
   FAILURE_SENTINEL,
   TOOL_LABELS,
@@ -342,6 +343,7 @@ export function installPhrases(options: InstallPhrasesOptions = {}): PhrasesBoot
   let chatProjectionTimer = 0;
   let pendingChatScope: ChatScope | null = null;
   let watchedRoot: Element | null = null;
+  let unsubscribeLocale: (() => void) | undefined;
   const observers: DomWatchObserver[] = [];
 
   // Failure/recovery state depends on message order, so it needs one small
@@ -530,6 +532,20 @@ export function installPhrases(options: InstallPhrasesOptions = {}): PhrasesBoot
       win["__pinkieToolLabels"] = publishedToolLabels;
     }
     win.addEventListener(MODE_CHANGE_EVENT, onModeChange);
+    // A resolved locale does not necessarily re-render the nested native
+    // theme toggle, so refresh only its chrome (including the tooltip host).
+    unsubscribeLocale = i18n.subscribe((locale) => {
+      if (
+        !disposed &&
+        win.Pinkie === ns &&
+        ns.phrases === publicApi &&
+        (locale === "zh-CN" || locale === "zh-TW")
+      ) {
+        for (const control of doc.querySelectorAll(SIDEBAR_THEME_CONTROL)) {
+          projection.syncBrandChrome(control);
+        }
+      }
+    });
     start();
   };
 
@@ -554,6 +570,8 @@ export function installPhrases(options: InstallPhrasesOptions = {}): PhrasesBoot
     doc.removeEventListener("DOMContentLoaded", onReady);
     win.removeEventListener("load", onReady);
     win.removeEventListener(MODE_CHANGE_EVENT, onModeChange);
+    unsubscribeLocale?.();
+    unsubscribeLocale = undefined;
     if (chatProjectionTimer) {
       win.clearTimeout(chatProjectionTimer);
     }

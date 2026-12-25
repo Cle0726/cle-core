@@ -1196,7 +1196,14 @@ export function createCleStageController(
     const epoch = ++spaceEpoch;
     let result: Promise<CleSpaceInstance | null> | CleSpaceInstance | null;
     try {
-      result = spaceLoader(candidate, loaderOptions);
+      // The retained Product module captures the signature at evaluation time.
+      // Finish loading it before importing/constructing the stage space.
+      const signatureReady = quietController?.loadSignature?.();
+      result = signatureReady
+        ? Promise.resolve(signatureReady)
+            .catch(() => undefined)
+            .then(() => spaceLoader(candidate, loaderOptions))
+        : spaceLoader(candidate, loaderOptions);
     } catch {
       return false;
     }
@@ -1212,9 +1219,7 @@ export function createCleStageController(
     }
 
     spaceLoading = true;
-    void Promise.resolve(quietController?.loadSignature?.())
-      .catch(() => undefined)
-      .then(() => result)
+    void Promise.resolve(result)
       .then((loaded) => {
         if (epoch !== spaceEpoch) {
           loaded?.dispose();
@@ -1225,12 +1230,19 @@ export function createCleStageController(
           loaded?.dispose();
           return;
         }
-        glyph = candidate;
-        space = loaded;
-        if (live === details && details.isConnected) {
-          begin(details);
-        } else if (finishing === details && details.isConnected) {
-          attachGlyph(details, candidate);
+        // Lit may have replaced the card while Three was loading. Use the
+        // connected owner at settlement, not the detached request-time card.
+        if (live?.isConnected) {
+          glyph = candidate;
+          space = loaded;
+          begin(live);
+        } else if (finishing?.isConnected) {
+          glyph = candidate;
+          space = loaded;
+          attachGlyph(finishing, candidate);
+        } else {
+          // The turn (including its finish hold) is already gone.
+          loaded.dispose();
         }
       })
       .catch(() => {

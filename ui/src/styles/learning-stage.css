@@ -516,15 +516,6 @@ html:is([data-theme-mode="dark"], [data-theme="dark"]) .laolao-learning-packs__t
      plus a small gutter. */
   padding-right: 184px;
 }
-/* The native composer is centered and capped at 48rem, while the stage can
- * reach 1060px. The companion starts 240px before the composer's right edge
- * on wide screens; account for the offset and native inset between those boxes. */
-@media (min-width: 851px) {
-  .laolao-learning-stage:has(+ .agent-chat__composer-shell > .pinkie-buddy)
-    .laolao-learning-stage__actions {
-    padding-right: min(calc(100% - 90px), max(184px, calc((100% - 48rem) / 2 + 312px)));
-  }
-}
 .laolao-learning-stage__items {
   display: flex;
   align-items: center;

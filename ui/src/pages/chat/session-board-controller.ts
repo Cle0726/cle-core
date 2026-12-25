@@ -12,6 +12,7 @@
  * number comes from `refreshBadge()` at most once every 5 seconds.
  */
 import { html, nothing, render, type TemplateResult } from "lit";
+import { live as liveAttribute } from "lit/directives/live.js";
 import type { SessionBoard, SessionBoardView } from "./session-board-data.ts";
 import { createSessionBoardSource, type SessionBoardClient } from "./session-board-source.ts";
 import {
@@ -312,6 +313,9 @@ export class SessionBoardController {
     const ask = (view?.rows ?? []).some((r) => r.state === "ask");
     const tip = summarizeSessionBoard(closed ? { running: this.badge ?? 0, rows: [] } : view, skin);
     const hidden = !((n ?? 0) > 0) && !this.panelOpen;
+    // The sidebar owns a mutable tooltip cache. Compare against the actual
+    // attribute, not Lit’s last committed value, to repair stale cache text
+    // without reintroducing a title removed by the custom tooltip owner.
     return html`<button
       type="button"
       class="pk-sb-pill"
@@ -321,7 +325,7 @@ export class SessionBoardController {
       data-ask=${ask ? "1" : "0"}
       aria-expanded=${String(this.panelOpen)}
       title=${tip}
-      data-pinkie-tooltip=${tip}
+      data-pinkie-tooltip=${liveAttribute(tip)}
       @click=${() => (skin === "metre" ? this.metreHost()?.toggle?.("all") : this.toggle())}
     >
       在跑 ${n || 0}

@@ -1,6 +1,7 @@
 /// <reference types="vite/client" />
 import { expect, it } from "vitest";
 import baseStyles from "../styles.css?inline";
+import stageStyles from "./learning-stage.css?inline";
 
 const bootStyles = import.meta.glob("./boot/*.css", {
   eager: true,
@@ -137,3 +138,31 @@ it.each([1280, 820, 390])(
     }
   },
 );
+
+it("keeps the standalone quiz action reserve independent of the native composer width", () => {
+  const frame = document.createElement("iframe");
+  frame.style.cssText = "width:1280px;height:700px;border:0";
+  document.body.append(frame);
+  try {
+    const doc = frame.contentDocument!;
+    doc.documentElement.setAttribute("data-pinkie-reduce-motion", "");
+    const style = doc.createElement("style");
+    style.textContent = stageStyles + "\nbody{margin:0}main{width:900px;margin:auto}";
+    doc.head.append(style);
+    doc.body.innerHTML = `<main>
+      <section class="laolao-learning-stage has-no-art">
+        <div class="laolao-learning-stage__body"><div class="laolao-learning-stage__actions">
+          <button class="laolao-learning-button laolao-learning-button--primary">提交答案</button>
+        </div></div>
+      </section>
+      <div class="agent-chat__composer-shell"><div class="pinkie-buddy"></div></div>
+    </main>`;
+    const actions = doc.querySelector<HTMLElement>(".laolao-learning-stage__actions")!;
+    const submit = actions.querySelector("button")!;
+    // Standalone hosts render a full-width composer, not Control UI's centered 48rem shell.
+    expect(frame.contentWindow!.getComputedStyle(actions).paddingRight).toBe("184px");
+    expect(actions.getBoundingClientRect().right - submit.getBoundingClientRect().right).toBe(184);
+  } finally {
+    frame.remove();
+  }
+});

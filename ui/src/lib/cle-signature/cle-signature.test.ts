@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { createCleStageSpaceFactory } from "./cle-stage-boot.ts";
 import { FORM_OF, formOf } from "./forms.ts";
 import { CleInk, TIME } from "./ink.ts";
 import {
@@ -1036,6 +1037,73 @@ describe("space", () => {
     created?.dispose();
   });
 
+  it("uses the Product engine's exact stamped CleSpace constructor while it is retained", async () => {
+    const runtime = createMockThree().three;
+    class ProductSpace extends CleSpace {
+      constructor(host: HTMLElement, options: import("./space.ts").CleSpaceFactoryOptions) {
+        super(host, { ...options, three: runtime });
+      }
+    }
+    const target = {
+      document: { baseURI: "https://product.test/settings/general" } as Document,
+      __pinkieAssetManifest: { "laolao-cle-space.js": "0123456789" },
+      __pinkieAsset: (assetPath: string) => assetPath + "?v=0123456789",
+    };
+    const importSpace = vi.fn(async () => ({ CleSpace: ProductSpace }));
+    const nativeThree = vi.fn(async () => runtime);
+    const create = createCleStageSpaceFactory(target, { loadThree: nativeThree, importSpace });
+    const glyph = await create(document.createElement("div"), { manual: true, count: 60 });
+    try {
+      expect(importSpace).toHaveBeenCalledExactlyOnceWith(
+        "https://product.test/laolao-cle-space.js?v=0123456789",
+      );
+      expect(nativeThree).not.toHaveBeenCalled();
+      expect(glyph).toBeInstanceOf(ProductSpace);
+      expect((glyph as ProductSpace).renderer).toBeInstanceOf(runtime.WebGLRenderer);
+    } finally {
+      glyph?.dispose();
+    }
+  });
+
+  it("uses native CleSpace and the shared renderer after the Product helper leaves the manifest", async () => {
+    const runtime = createMockThree().three;
+    const importSpace = vi.fn(async () => {
+      throw new Error("unexpected retired asset");
+    });
+    const target = {
+      document,
+      __pinkieAssetManifest: {},
+      __pinkieAsset: (assetPath: string) => assetPath,
+    };
+    const create = createCleStageSpaceFactory(target, { loadThree: () => runtime, importSpace });
+    const glyph = await create(document.createElement("div"), { manual: true, count: 60 });
+    try {
+      expect(importSpace).not.toHaveBeenCalled();
+      expect(glyph?.constructor).toBe(CleSpace);
+      expect((glyph as CleSpace).renderer).toBeInstanceOf(runtime.WebGLRenderer);
+    } finally {
+      glyph?.dispose();
+    }
+  });
+
+  it("does not import a redirected or off-origin retained helper", async () => {
+    const importSpace = vi.fn(async () => {
+      throw new Error("untrusted import");
+    });
+    for (const mapped of ["/unrelated.js", "https://other.test/laolao-cle-space.js"]) {
+      const create = createCleStageSpaceFactory(
+        {
+          document: { baseURI: "https://product.test/" } as Document,
+          __pinkieAssetManifest: { "laolao-cle-space.js": "0123456789" },
+          __pinkieAsset: () => mapped,
+        },
+        { loadThree: () => null, importSpace },
+      );
+      expect(await create(document.createElement("div"), {})).toBeNull();
+    }
+    expect(importSpace).not.toHaveBeenCalled();
+  });
+
   it("initializes, updates, switches themes, resizes, and disposes cleanly with mock Three.js", () => {
     const host = document.createElement("div");
     Object.defineProperty(host, "clientWidth", { configurable: true, value: 92 });
@@ -1435,6 +1503,66 @@ describe("stage-controller", () => {
     }
   });
 
+  it.each(["replace", "end"] as const)(
+    "settles a deferred signature against the current active summary after %s",
+    async (change) => {
+      vi.useFakeTimers();
+      const { details, stopBtn } = buildProcessCardDom({ live: true, withStopButton: true });
+      const deferred = Promise.withResolvers<CleSpaceInstance>();
+      const dispose = vi.fn();
+      const stage = createCleStageController({
+        reducedMotion: false,
+        webglSupported: () => true,
+        pendingImagePollMs: 0,
+        getSessionKey: () => "deferred-stage",
+        spaceLoader(host) {
+          host.append(document.createElement("canvas"));
+          return deferred.promise;
+        },
+      });
+      try {
+        stage.start();
+        const current = details.cloneNode(true) as HTMLElement;
+        if (change === "replace") {
+          details.replaceWith(current);
+        } else {
+          details.removeAttribute("data-live");
+          stopBtn?.remove();
+        }
+        stage.scan();
+        if (change === "end") {
+          vi.advanceTimersByTime(1500);
+        }
+        deferred.resolve({
+          state: "idle",
+          svgMarkup: "<svg/>",
+          set: vi.fn(),
+          resize: vi.fn(),
+          applyTheme: vi.fn(),
+          update: vi.fn(),
+          render: vi.fn(),
+          loop: vi.fn(),
+          dispose,
+        });
+        await vi.advanceTimersByTimeAsync(0);
+        if (change === "replace") {
+          expect(
+            current.querySelector(":scope > summary > .cle-glyph--live canvas"),
+          ).not.toBeNull();
+          expect(current.hasAttribute("data-cle-active")).toBe(true);
+          expect(document.documentElement.hasAttribute("data-cle-live")).toBe(true);
+          expect(dispose).not.toHaveBeenCalled();
+        } else {
+          expect(stage.space).toBeNull();
+          expect(dispose).toHaveBeenCalledOnce();
+          expect(document.querySelector(".cle-glyph--live")).toBeNull();
+        }
+      } finally {
+        stage.dispose();
+      }
+    },
+  );
+
   it("respects reducedMotion and avoids WebGL activation or global leaks", () => {
     const beforeGlobals = Object.keys(window).filter((k) => k.startsWith("__"));
     const { details } = buildProcessCardDom({ live: true, withStopButton: true });
@@ -1496,7 +1624,9 @@ describe("stage-controller", () => {
 
     controller.start();
     expect(loadSignatureSpy).toHaveBeenCalled();
+    expect(resolveLoader).toBeNull(); // do not evaluate CleSpace before quiet loads its signature
 
+    await vi.waitFor(() => expect(resolveLoader).not.toBeNull());
     resolveLoader?.({
       state: "idle",
       svgMarkup: "<svg/>",

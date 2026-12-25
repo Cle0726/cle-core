@@ -800,7 +800,11 @@ describe("legacy run-status read-only bridge", () => {
 it("publishes only active Metre composer clearance and cleans owned layout", async () => {
   const root = document.documentElement;
   root.dataset.laolaoMode = "metre";
-  const pane = document.createElement("openclaw-chat-pane") as HTMLElement & { active: boolean };
+  // Match the actual pane selector, but avoid upgrading into the real Lit
+  // ChatPane when another suite registered it in the shared jsdom worker.
+  const pane = document.createElementNS("urn:run-status-test", "openclaw-chat-pane") as Element & {
+    active: boolean;
+  };
   pane.active = true;
   const input = document.createElement("div");
   input.className = "agent-chat__input";
@@ -845,7 +849,11 @@ it("remeasures the real engine anchor and yields to a replacement legacy owner",
   const root = document.documentElement;
   root.dataset.laolaoMode = "metre";
   root.dataset.pkEngine = "on";
-  const pane = document.createElement("openclaw-chat-pane") as HTMLElement & { active: boolean };
+  // Match the actual pane selector, but avoid upgrading into the real Lit
+  // ChatPane when another suite registered it in the shared jsdom worker.
+  const pane = document.createElementNS("urn:run-status-test", "openclaw-chat-pane") as Element & {
+    active: boolean;
+  };
   pane.active = true;
   const engine = document.createElement("div");
   engine.className = "pk-eng-input";

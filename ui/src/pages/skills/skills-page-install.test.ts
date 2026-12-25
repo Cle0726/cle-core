@@ -172,6 +172,39 @@ describe("skills page host compatibility", () => {
     expect(button.textContent).toBe("Disabled");
   });
 
+  it("localizes host-rendered ClawHub accessible names on insert and rerender only on the skills page", async () => {
+    vi.stubGlobal("Pinkie", {});
+    document.documentElement.dataset.laolaoMode = "project";
+    const { page } = await mount();
+    const toolbar = document.createElement("div");
+    const catalog = document.createElement("button");
+    catalog.setAttribute("aria-label", "ClawHub");
+    catalog.textContent = "My ClawHub skill";
+    toolbar.append(catalog);
+    const outside = catalog.cloneNode(true) as HTMLElement;
+    page.after(outside);
+    page.append(toolbar);
+
+    await vi.waitFor(() => expect(catalog.getAttribute("aria-label")).toBe("技能库"));
+    expect(catalog.textContent).toBe("My ClawHub skill");
+    expect(outside.getAttribute("aria-label")).toBe("ClawHub");
+
+    catalog.setAttribute("aria-label", "My ClawHub skill");
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve, 0);
+    });
+    expect(catalog.getAttribute("aria-label")).toBe("My ClawHub skill");
+    catalog.setAttribute("aria-label", "ClawHub");
+    await vi.waitFor(() => expect(catalog.getAttribute("aria-label")).toBe("技能库"));
+
+    page.remove();
+    catalog.setAttribute("aria-label", "ClawHub");
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve, 0);
+    });
+    expect(catalog.getAttribute("aria-label")).toBe("ClawHub");
+  });
+
   it("mounts a working isolated card through Pinkie.skillInstall without duplicating the route card", async () => {
     const ns: { skillInstall?: { mount(target: HTMLElement): void } } = {};
     vi.stubGlobal("Pinkie", ns);

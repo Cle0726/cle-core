@@ -14,6 +14,7 @@ import {
   type ResumePane,
   type ResumeTarget,
 } from "./chat-resume-history.ts";
+import { installResumeWatchdog } from "./chat-resume-watchdog.ts";
 import { isInternalUserRow, pinkieHistoryMessageKey, userText } from "./chat-timeline.ts";
 
 type Probe = {
@@ -338,11 +339,24 @@ export function installResumeCompatibility(
     return list.find((p) => p.active) ?? (list.length === 1 ? list[0] : undefined);
   };
   const route = () => new URLSearchParams(location.search).get("session")?.trim();
-  const targetFor = (pane = activePane()): ResumeTarget | null => {
+  // Only transcript recovery may acquire a sidebar-only lease. Queue delivery,
+  // retries, run probes and earlier-page actions still require their native
+  // connected pane, so the fallback never becomes a write-capable transport.
+  const targetFor = (pane = activePane(), sidebarHistory = false): ResumeTarget | null => {
     const state = pane?.state;
     const client = state?.client;
     const key = state?.sessionKey?.trim();
-    if (!pane || !state || !client || !key || !paneList().includes(pane)) {
+    if (!pane || !state || !key || !paneList().includes(pane)) {
+      return null;
+    }
+    const connected = state.connected;
+    const sidebar = sidebarHistory ? g["__laolaoSidebar"] : undefined;
+    const sidebarRequest = record(sidebar).gwRequest;
+    if (
+      sidebarHistory
+        ? typeof sidebarRequest !== "function"
+        : !client || typeof client.request !== "function" || !connected
+    ) {
       return null;
     }
     const selected = pane === activePane();
@@ -360,7 +374,9 @@ export function installResumeCompatibility(
       state.sessionKey === key &&
       (!pane.sessionKey || pane.sessionKey === key) &&
       state.client === client &&
-      state.connected &&
+      state.connected === connected &&
+      (!sidebarHistory ||
+        (g["__laolaoSidebar"] === sidebar && record(sidebar).gwRequest === sidebarRequest)) &&
       pane.attachmentSessionGeneration === attachment &&
       pane.connectionGeneration === connection &&
       state.currentSessionId === sessionId &&
@@ -368,8 +384,32 @@ export function installResumeCompatibility(
     if (!current()) {
       return null;
     }
-    const target = { pane, state, client, key, current };
-    forgetStaleResumeCursor(target);
+    const requestHistory: ResumeTarget["requestHistory"] = sidebarHistory
+      ? async (params) =>
+          (
+            sidebarRequest as (
+              method: string,
+              params: Record<string, unknown>,
+              timeoutMs: number,
+            ) => Promise<unknown>
+          ).call(sidebar, "chat.history", params, 20_000)
+      : async (params) => client!.request("chat.history", params);
+    const target = {
+      pane,
+      state,
+      client,
+      historyOwner: sidebarHistory ? sidebar : client,
+      historyMethod: sidebarHistory ? sidebarRequest : client?.request,
+      requestHistory,
+      key,
+      current,
+    };
+    // Acquiring an unused fallback lease must not discard the valid native
+    // cursor. Sidebar recovery always scans from zero; if it publishes a new
+    // cursor, the next native read will discover its own cursor again.
+    if (!sidebarHistory) {
+      forgetStaleResumeCursor(target);
+    }
     return target;
   };
   const probeFor = (t: ResumeTarget) => {
@@ -398,6 +438,9 @@ export function installResumeCompatibility(
   };
   const backend = async (t: ResumeTarget, key = t.key): Promise<boolean | null> => {
     try {
+      if (!t.client || !t.state.connected) {
+        return null;
+      }
       const data = record(await t.client.request("sessions.list", { limit: 1000 }));
       if (!t.current() || !Array.isArray(data.sessions)) {
         return null;
@@ -639,7 +682,12 @@ export function installResumeCompatibility(
     { target: ResumeTarget; at: number; pending: boolean; promise: Promise<boolean> }
   >();
   const recoverPane = (pane: ResumePane, reason: string, options: RecoverOptions) => {
-    const t = targetFor(pane);
+    const native = targetFor(pane);
+    // Lease both possible read transports before doing any asynchronous work.
+    // A sidebar installed/replaced while a native request is in flight belongs
+    // to a different recovery, not the one already under way.
+    const sidebar = targetFor(pane, true);
+    const t = native ?? sidebar;
     if (
       !t ||
       !visibleChatSurface() ||
@@ -679,14 +727,29 @@ export function installResumeCompatibility(
       !busy(pane);
     recovery.promise = (async () => {
       try {
-        const recent = await readResumeRecoveryHistory({ ...t, current: valid });
-        if (!recent || !valid()) {
+        let readTarget = t;
+        let readValid = valid;
+        let recent;
+        try {
+          recent = await readResumeRecoveryHistory({ ...readTarget, current: readValid });
+        } catch (error) {
+          if (!native || !sidebar || !valid() || !sidebar.current()) {
+            throw error;
+          }
+          // An RPC rejection is a transport failure, not permission to ignore
+          // an invalid history window. Start a fresh snapshot at offset zero;
+          // never append sidebar rows to a partially read native transcript.
+          readTarget = sidebar;
+          readValid = () => valid() && sidebar.current();
+          recent = await readResumeRecoveryHistory({ ...readTarget, current: readValid });
+        }
+        if (!recent || !readValid()) {
           return false;
         }
         const view = viewport();
         const previous = t.state.chatMessages;
         const restored = applyRecoveryPage(
-          { ...t, current: valid },
+          { ...readTarget, current: readValid },
           recent,
           view?.preserve?.bind(view),
         );
@@ -1188,6 +1251,10 @@ export function installResumeCompatibility(
   window.addEventListener("pinkie:load-earlier-history", onEarlier);
   window.addEventListener("pinkie:session-selected", invalidate, true);
   window.addEventListener("laolao:mode-session-handoff", invalidate, true);
+  const stopWatchdog = installResumeWatchdog(
+    () => (visibleChatSurface() ? targetFor(activePane(), true) : null),
+    legacy,
+  );
   const timer = window.setInterval(() => {
     if (document.hidden || legacy()) {
       return;
@@ -1222,6 +1289,7 @@ export function installResumeCompatibility(
     disposed = true;
     generation++;
     window.clearInterval(timer);
+    stopWatchdog();
     document.removeEventListener("pointerdown", onSendIntent, true);
     document.removeEventListener("click", onSendIntent, true);
     document.removeEventListener("keydown", onSendIntent, true);

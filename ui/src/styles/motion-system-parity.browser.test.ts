@@ -139,3 +139,49 @@ it.each([
     }
   },
 );
+
+it.each(["chat", "metre"] as const)(
+  "retains sidebar and composer transition timing with later legacy sidebar styling (%s)",
+  (mode) => {
+    const root = document.documentElement;
+    const priorMode = root.getAttribute("data-laolao-mode");
+    root.setAttribute("data-laolao-mode", mode);
+    const style = document.createElement("style");
+    style.textContent = `${controlStyles}
+      .laolao-row-btn { transition: opacity .15s ease, background .15s ease; }
+      .laolao-row-btn:hover { opacity: 1; }`;
+    document.head.append(style);
+    const fixture = document.createElement("div");
+    fixture.innerHTML = `<aside class="sidebar" style="position:static;display:flex;gap:30px;padding:20px">
+      <button class="sidebar-brand__icon" data-testid="brand">图标</button>
+      <button class="sidebar-session-sort" data-testid="sort">排序</button>
+      <button class="sidebar-footer-icon" data-testid="footer-icon">菜单</button>
+      <button class="laolao-row-btn" data-testid="row">操作</button>
+      </aside><div class="agent-chat__input" style="position:static;display:flex;gap:30px;padding:20px">
+      <button class="agent-chat__input-btn" data-testid="input">工具</button>
+      <button class="chat-settings-chip" data-testid="settings">选项</button>
+      <button class="agent-chat__suggestion" data-testid="suggestion">建议</button>
+      <button class="laolao-context-compact-btn" data-testid="compact">上下文</button>
+      </div>`;
+    document.body.append(fixture);
+    try {
+      const row = fixture.querySelector(".laolao-row-btn")!;
+      expect(getComputedStyle(row).transitionProperty).toBe(transition);
+      expect(getComputedStyle(row).transitionDuration).toBe(durations);
+      for (const id of ["input", "settings", "suggestion", "compact"]) {
+        expect(
+          getComputedStyle(fixture.querySelector(`[data-testid="${id}"]`)!).transitionProperty,
+          id,
+        ).toBe(transition);
+      }
+    } finally {
+      fixture.remove();
+      style.remove();
+      if (priorMode === null) {
+        root.removeAttribute("data-laolao-mode");
+      } else {
+        root.setAttribute("data-laolao-mode", priorMode);
+      }
+    }
+  },
+);

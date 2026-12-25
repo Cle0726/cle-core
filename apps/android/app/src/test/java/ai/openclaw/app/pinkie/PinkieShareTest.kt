@@ -1,7 +1,9 @@
 package ai.openclaw.app.pinkie
 
+import ai.openclaw.app.BuildConfig
 import android.content.ClipData
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -11,6 +13,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -37,7 +40,7 @@ class PinkieShareTest {
 
     requireNotNull(draft)
     assertEquals("周报链接\nhttps://example.com/report", draft.text)
-    assertTrue(draft.images.isEmpty())
+    assertTrue(draft.files.isEmpty())
   }
 
   @Test
@@ -53,7 +56,7 @@ class PinkieShareTest {
     val singleDraft = parseShareIntent(single)
     requireNotNull(singleDraft)
     assertEquals("帮我看这张图", singleDraft.text)
-    assertEquals(listOf(first), singleDraft.images)
+    assertEquals(listOf(first), singleDraft.files)
 
     val multiple =
       Intent(Intent.ACTION_SEND_MULTIPLE).apply {
@@ -63,7 +66,7 @@ class PinkieShareTest {
     val multiDraft = parseShareIntent(multiple)
     requireNotNull(multiDraft)
     assertEquals("", multiDraft.text)
-    assertEquals(listOf(first, second), multiDraft.images)
+    assertEquals(listOf(first, second), multiDraft.files)
   }
 
   @Test
@@ -77,7 +80,55 @@ class PinkieShareTest {
     val draft = parseShareIntent(intent)
 
     requireNotNull(draft)
-    assertEquals(listOf(uri), draft.images)
+    assertEquals(listOf(uri), draft.files)
+  }
+
+  @Test
+  fun parsesSharesOfAnyKindOfFile() {
+    val pdf = Uri.parse("content://files/report.pdf")
+    val text = Uri.parse("content://files/notes.txt")
+    val single =
+      Intent(Intent.ACTION_SEND).apply {
+        type = "application/pdf"
+        putExtra(Intent.EXTRA_STREAM, pdf)
+      }
+    assertEquals(listOf(pdf), parseShareIntent(single)?.files)
+
+    val note =
+      Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(Intent.EXTRA_STREAM, text)
+      }
+    assertEquals(listOf(text), parseShareIntent(note)?.files)
+
+    val multiple =
+      Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+        type = "application/*"
+        putParcelableArrayListExtra(Intent.EXTRA_STREAM, arrayListOf(pdf, text))
+      }
+    assertEquals(listOf(pdf, text), parseShareIntent(multiple)?.files)
+  }
+
+  @Test
+  fun otherAppsOfferPinkieForAnyKindOfFile() {
+    val packages = RuntimeEnvironment.getApplication().packageManager
+    for (action in listOf(Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE)) {
+      for (kind in listOf("application/pdf", "video/mp4", "image/png")) {
+        val takers = packages.queryIntentActivities(Intent(action).setType(kind), PackageManager.ResolveInfoFlags.of(0))
+        assertTrue("$action $kind", takers.isNotEmpty())
+      }
+    }
+  }
+
+  @Test
+  fun ignoresPinkiesOwnFilesHandedBackByAnotherApp() {
+    val own = Uri.parse("content://${BuildConfig.APPLICATION_ID}.fileprovider/files/secret.png")
+    val intent =
+      Intent(Intent.ACTION_SEND).apply {
+        type = "image/png"
+        putExtra(Intent.EXTRA_STREAM, own)
+      }
+    assertNull(parseShareIntent(intent))
   }
 
   @Test

@@ -97,12 +97,21 @@ function levelOf(file: unknown) {
   const f = rec(file),
     a = rec(rec(f.agents).metre),
     d = rec(f.defaults);
+  // Nullish fields inherit defaults; explicit invalid values (including empty
+  // strings) must never masquerade as the permissive automatic level.
+  const setting = (value: unknown) => (value == null ? undefined : str(value));
   return approvalLevelOf({
-    agentsMetreSecurity: str(a.security) || undefined,
-    agentsMetreAsk: str(a.ask) || undefined,
-    defaultSecurity: str(d.security) || undefined,
-    defaultAsk: str(d.ask) || undefined,
+    agentsMetreSecurity: setting(a.security),
+    agentsMetreAsk: setting(a.ask),
+    defaultSecurity: setting(d.security),
+    defaultAsk: setting(d.ask),
   });
+}
+// usage.status returns epoch milliseconds; older gateways may return ISO text.
+// Keep the controller's string/null snapshot contract while rejecting invalid dates.
+function quotaResetAt(value: unknown): string | null {
+  const date = new Date(typeof value === "number" ? value : Date.parse(str(value)));
+  return Number.isFinite(date.getTime()) ? date.toISOString() : null;
 }
 function quotaOf(result: unknown): QuotaWindow | null {
   let best: QuotaWindow | null = null;
@@ -116,7 +125,7 @@ function quotaOf(result: unknown): QuotaWindow | null {
         provider: str(p.displayName) || str(p.provider),
         label: str(w.label),
         remaining: Math.max(0, Math.round(100 - used)),
-        resetAt: str(w.resetAt) || null,
+        resetAt: quotaResetAt(w.resetAt),
       });
     }
   }

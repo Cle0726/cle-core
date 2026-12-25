@@ -2,6 +2,7 @@ package ai.openclaw.app.chat
 
 import ai.openclaw.app.GatewayModelSummary
 import ai.openclaw.app.gateway.GatewayRequestDefinitiveFailure
+import ai.openclaw.app.gateway.GatewayRequestNotEnqueued
 import ai.openclaw.app.gateway.GatewayRequestOutcomeUnknown
 import ai.openclaw.app.gateway.GatewaySession
 import ai.openclaw.app.gateway.parseChatSendAck
@@ -63,9 +64,9 @@ class ChatController internal constructor(
   ) : this(
     scope = scope,
     json = json,
-    requestGateway = { method, paramsJson -> session.request(method, paramsJson) },
+    requestGateway = { method, paramsJson -> session.request(method, paramsJson, gatewayRequestTimeoutMs(paramsJson?.length ?: 0)) },
     requestGatewayForGateway = { gatewayId, method, paramsJson ->
-      session.requestForEndpoint(gatewayId, method, paramsJson)
+      session.requestForEndpoint(gatewayId, method, paramsJson, gatewayRequestTimeoutMs(paramsJson?.length ?: 0))
     },
     transcriptCache = transcriptCache,
     cacheScope = cacheScope,
@@ -743,6 +744,16 @@ class ChatController internal constructor(
   }
 
   /**
+   * Sends for a composer that holds on to its words. Nothing is queued for later, and a send the computer never
+   * answered counts as not sent. [key] names the message: sent again unchanged, the computer takes it once.
+   */
+  suspend fun sendKeeping(
+    message: String,
+    attachments: List<OutgoingAttachment>,
+    key: String,
+  ): ChatSendOutcome = send(message = message, thinkingLevel = "", attachments = attachments, runId = key, keeping = true)
+
+  /**
    * Sends a chat message and returns once the gateway accepts or rejects the request.
    * A blank [thinkingLevel] is left out, so the computer uses its own level for the session.
    */
@@ -750,17 +761,25 @@ class ChatController internal constructor(
     message: String,
     thinkingLevel: String,
     attachments: List<OutgoingAttachment>,
-  ): Boolean {
+  ): Boolean = send(message, thinkingLevel, attachments, runId = UUID.randomUUID().toString(), keeping = false) == ChatSendOutcome.Sent
+
+  private suspend fun send(
+    message: String,
+    thinkingLevel: String,
+    attachments: List<OutgoingAttachment>,
+    runId: String,
+    keeping: Boolean,
+  ): ChatSendOutcome {
     val sendCacheScope = currentCacheScope()
     val sendGatewayId = sendCacheScope?.gatewayId
     val trimmed = message.trim()
-    if (trimmed.isEmpty() && attachments.isEmpty()) return false
+    if (trimmed.isEmpty() && attachments.isEmpty()) return ChatSendOutcome.Refused
     val sessionKey = _sessionKey.value
     // Model patches and sends share one ordering boundary; the first post-selection turn
     // must not leave on the previous model while sessions.patch is still in flight.
     val pendingSelection = pendingModelSelections[sessionKey]
-    if (pendingSelection != null && !pendingSelection.await()) return false
-    if (_sessionKey.value != sessionKey) return false
+    if (pendingSelection != null && !pendingSelection.await()) return ChatSendOutcome.Refused
+    if (_sessionKey.value != sessionKey) return ChatSendOutcome.Refused
     // agent-command.ts throws for explicit unsupported levels, so hidden controls must send off.
     // Applied at enqueue time too so durable rows never persist a level the selected model
     // rejects; reconnect flushes with a cleared catalog fail open, matching pre-gating behavior.
@@ -773,16 +792,18 @@ class ChatController internal constructor(
         "off"
       }
     if (!_healthOk.value) {
+      // A composer that keeps its words needs no queue.
+      if (keeping) return ChatSendOutcome.Offline
       // Offline capture: text-only commands become durable outbox rows and flush on reconnect.
       // Attachments stay blocked (text-only v1) so large payloads never sit in the database.
       if (commandOutbox == null || attachments.isNotEmpty()) {
         updateErrorText("Gateway health not OK; cannot send")
-        return false
+        return ChatSendOutcome.Offline
       }
-      return enqueueOfflineCommand(text = trimmed, thinkingLevel = thinking)
+      val queued = enqueueOfflineCommand(text = trimmed, thinkingLevel = thinking)
+      return if (queued) ChatSendOutcome.Sent else ChatSendOutcome.Refused
     }
 
-    val runId = UUID.randomUUID().toString()
     val text = if (trimmed.isEmpty() && attachments.isNotEmpty()) "See attached." else trimmed
 
     // Optimistic user message keeps the composer responsive while chat.send and history refresh complete.
@@ -849,7 +870,7 @@ class ChatController internal constructor(
           }
         }
       val res = requestGatewayBound(sendGatewayId, "chat.send", params.toString())
-      if (sendCacheScope != currentCacheScope()) return true
+      if (sendCacheScope != currentCacheScope()) return ChatSendOutcome.Sent
       val ack = parseChatSendAck(json, res)
       val actualRunId = ack.runId ?: runId
       if (actualRunId != runId) {
@@ -864,43 +885,58 @@ class ChatController internal constructor(
         if (ack.isTerminalSuccess) {
           unresolvedRepliesByRunId.remove(actualRunId)
           refreshCurrentHistoryBestEffort(runIdsToReconcile = setOf(actualRunId))
-          true
+          ChatSendOutcome.Sent
         } else {
           // Terminal timeout/error means the gateway did not accept a runnable turn.
           // Surface failed acceptance instead of letting a cleared composer look successful.
           unresolvedRepliesByRunId.remove(actualRunId)
           updateErrorText("Chat failed before the run started; try again.")
-          false
+          ChatSendOutcome.Refused
         }
       } else {
-        true
+        ChatSendOutcome.Sent
       }
     } catch (err: CancellationException) {
       throw err
     } catch (err: GatewayRequestDefinitiveFailure) {
-      if (sendCacheScope != currentCacheScope()) return true
+      val notSent = if (err is GatewayRequestNotEnqueued) ChatSendOutcome.Offline else ChatSendOutcome.Refused
+      if (sendCacheScope != currentCacheScope()) return if (keeping) notSent else ChatSendOutcome.Sent
       clearPendingRun(runId)
       removeOptimisticMessage(runId)
       unresolvedRepliesByRunId.remove(runId)
       updateErrorText(err.message)
-      false
+      notSent
     } catch (_: GatewayRequestOutcomeUnknown) {
-      if (sendCacheScope != currentCacheScope()) return true
+      if (sendCacheScope != currentCacheScope()) return if (keeping) ChatSendOutcome.Unconfirmed else ChatSendOutcome.Sent
+      if (keeping) {
+        dropUnansweredSend(runId)
+        return ChatSendOutcome.Unconfirmed
+      }
       // A transport failure cannot distinguish rejection from an accepted send whose
       // ACK was lost. Keep the idempotency-key-backed row to prevent a duplicate retry.
       unknownOutcomeRunIds.add(runId)
       if (_healthOk.value) {
         refreshCurrentHistoryBestEffort(runIdsToReconcile = setOf(runId))
       }
-      true
+      ChatSendOutcome.Sent
     } catch (err: Throwable) {
-      if (sendCacheScope != currentCacheScope()) return true
+      if (sendCacheScope != currentCacheScope()) return if (keeping) ChatSendOutcome.Unconfirmed else ChatSendOutcome.Sent
       clearPendingRun(runId)
       removeOptimisticMessage(runId)
       unresolvedRepliesByRunId.remove(runId)
       updateErrorText(err.message)
-      false
+      if (keeping) ChatSendOutcome.Unconfirmed else ChatSendOutcome.Refused
     }
+  }
+
+  /** The composer takes the words back, so no bubble may show them as sent. */
+  private fun dropUnansweredSend(runId: String) {
+    clearPendingRun(runId)
+    removeOptimisticMessage(runId)
+    unresolvedRepliesByRunId.remove(runId)
+    clearTransientRunUiIfIdle()
+    // It may have arrived: a fresh look at the conversation tells.
+    if (_healthOk.value) refreshCurrentHistoryBestEffort()
   }
 
   /** Sends best-effort abort requests for every currently pending gateway run. */
@@ -2374,21 +2410,26 @@ internal fun parseChatMessageContent(el: JsonElement): ChatMessageContent? {
   }
 }
 
+/** How long to wait for the computer's answer to a request of [chars] characters: files need time on a one-megabit line. */
+internal fun gatewayRequestTimeoutMs(chars: Int): Long = 15_000L + chars / 125
+
 internal fun parseChatMessageContents(obj: JsonObject): List<ChatMessageContent> {
   val content =
     obj["content"].asArrayOrNull()?.mapNotNull(::parseChatMessageContent)
       ?: obj["content"].asStringOrNull()?.let { listOf(ChatMessageContent(type = "text", text = it)) }
       ?: obj["text"].asStringOrNull()?.let { listOf(ChatMessageContent(type = "text", text = it)) }
       ?: emptyList()
-  val transcriptAudio = parseTranscriptAudioContents(obj)
-  if (transcriptAudio.isEmpty()) return content
+  val transcriptFiles = parseTranscriptFileContents(obj)
+  if (transcriptFiles.isEmpty()) return content
   return content +
-    transcriptAudio.filterNot { audio ->
-      content.any { it.mimeType == audio.mimeType && it.fileName == audio.fileName }
+    transcriptFiles.filterNot { file ->
+      content.any { it.mimeType == file.mimeType && it.fileName == file.fileName }
     }
 }
 
-private fun parseTranscriptAudioContents(obj: JsonObject): List<ChatMessageContent> {
+/** Sound from anyone, and any other file the user sent. The gateway keeps only their paths and kinds. */
+private fun parseTranscriptFileContents(obj: JsonObject): List<ChatMessageContent> {
+  val fromUser = obj["role"].asStringOrNull()?.lowercase() == "user"
   val paths =
     obj["MediaPaths"].asArrayOrNull()?.mapNotNull { it.asStringOrNull() }
       ?: obj["MediaPath"].asStringOrNull()?.let { listOf(it) }
@@ -2398,9 +2439,11 @@ private fun parseTranscriptAudioContents(obj: JsonObject): List<ChatMessageConte
       ?: obj["MediaType"].asStringOrNull()?.let { listOf(it) }
       ?: emptyList()
   return paths.mapIndexedNotNull { index, path ->
-    val mimeType = types.getOrNull(index)?.takeIf { it.startsWith("audio/") } ?: return@mapIndexedNotNull null
+    val mimeType = types.getOrNull(index)?.takeIf(String::isNotBlank) ?: return@mapIndexedNotNull null
+    val isAudio = mimeType.startsWith("audio/")
+    if (!isAudio && (!fromUser || mimeType.startsWith("image/"))) return@mapIndexedNotNull null
     ChatMessageContent(
-      type = "audio",
+      type = if (isAudio) "audio" else "file",
       mimeType = mimeType,
       fileName = path.substringAfterLast('/').takeIf(String::isNotBlank),
     )

@@ -7,7 +7,8 @@
   width: 7px;
   height: 7px;
   border-radius: var(--radius-full);
-  background: var(--muted);
+  background: #8b8b94;
+  margin-right: 2px;
   align-self: center;
 }
 
@@ -32,7 +33,7 @@
 }
 
 .chat-tool-dot[data-kind="search"] {
-  background: var(--accent);
+  background: #c95c8e;
 }
 
 .chat-tool-dot[data-kind="fetch"] {
@@ -56,15 +57,14 @@
 }
 
 /* Live badge: only the last row of a still-running activity group gets one
-   (see shouldShowToolLiveBadge). Uses the theme accent instead of a hardcoded
-   brand color so it follows the active skin. */
+   (see shouldShowToolLiveBadge). Preserve Pinkie's original activity ink. */
 .chat-tool-live-badge {
   flex: none;
   align-self: center;
   padding: 1px 7px;
   border-radius: var(--radius-full);
-  background: color-mix(in srgb, var(--accent) 16%, transparent);
-  color: var(--accent);
+  background: rgba(217, 80, 141, 0.14);
+  color: #d9508d;
   font-size: 10px;
   font-weight: 600;
   line-height: 1.6;

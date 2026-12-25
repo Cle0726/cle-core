@@ -82,8 +82,79 @@ afterEach(() => {
   }
   document.body.replaceChildren();
   vi.useRealTimers();
+  vi.unstubAllGlobals();
 });
 describe("native resume compatibility, mounted panes and a synthetic gateway", () => {
+  it("shows a confirmed watchdog retry on failure and clears on recovery", async () => {
+    vi.useFakeTimers();
+    const gwRequest = vi.fn(async (method: string) =>
+      method === "pinkie.watchdog.status" ? { state: "retrying" } : {},
+    );
+    vi.stubGlobal("__laolaoSidebar", { gwRequest });
+    mount(vi.fn(async () => history([])));
+    window.dispatchEvent(new Event("pinkie:run-failed"));
+    expect(document.documentElement.hasAttribute("data-laolao-watchdog-state")).toBe(false);
+    await vi.advanceTimersByTimeAsync(300);
+    expect(gwRequest).toHaveBeenCalledWith("pinkie.watchdog.status", { sessionKey: key }, 5000);
+    expect(document.documentElement.getAttribute("data-laolao-watchdog-state")).toBe("retrying");
+    expect(document.body.getAttribute("data-laolao-watchdog-message")).toBe(
+      "上游波动，碧琪正在自动重试…",
+    );
+    window.dispatchEvent(new Event("pinkie:run-recovered"));
+    expect(document.documentElement.hasAttribute("data-laolao-watchdog-state")).toBe(false);
+  });
+
+  it.each(["older", "missing", "timeout"])(
+    "watchdog distinguishes %s plugin without guessing retry",
+    async (scenario) => {
+      vi.useFakeTimers();
+      const gwRequest = vi.fn(async (method: string) => {
+        if (method === "pinkie.watchdog.status") {
+          throw new Error("unknown method");
+        }
+        if (scenario === "missing") {
+          throw new Error("unknown method");
+        }
+        if (scenario === "timeout") {
+          throw new Error("timeout");
+        }
+        return {};
+      });
+      vi.stubGlobal("__laolaoSidebar", { gwRequest });
+      mount(vi.fn(async () => history([])));
+      window.dispatchEvent(new Event("pinkie:run-failed"));
+      await vi.advanceTimersByTimeAsync(300);
+      expect(gwRequest).toHaveBeenCalledWith("pinkie.usage.get", {}, 8000);
+      expect(document.documentElement.getAttribute("data-laolao-watchdog-state")).toBe(
+        scenario === "missing" ? "offline" : null,
+      );
+      window.dispatchEvent(new Event("pinkie:run-recovered"));
+      expect(document.documentElement.getAttribute("data-laolao-watchdog-state")).toBe(
+        scenario === "missing" ? "offline" : null,
+      );
+    },
+  );
+
+  it("ignores a stale watchdog response after changing the pane session", async () => {
+    vi.useFakeTimers();
+    let resolve!: (value: unknown) => void;
+    const gwRequest = vi.fn(
+      () =>
+        new Promise<unknown>((done) => {
+          resolve = done;
+        }),
+    );
+    vi.stubGlobal("__laolaoSidebar", { gwRequest });
+    const { state } = mount(vi.fn(async () => history([])));
+    window.dispatchEvent(new Event("pinkie:run-failed"));
+    await vi.advanceTimersByTimeAsync(300);
+    state.sessionKey = "agent:main:B";
+    window.dispatchEvent(new Event("pinkie:session-selected"));
+    resolve({ state: "retrying" });
+    await Promise.resolve();
+    expect(document.documentElement.hasAttribute("data-laolao-watchdog-state")).toBe(false);
+  });
+
   it("coalesces queue recovery and removes only the exact durable receipt while a run remains active", async () => {
     const req = vi.fn(async () =>
       history([
@@ -772,6 +843,176 @@ describe("native resume compatibility, mounted panes and a synthetic gateway", (
     handle.dispose();
     expect(api["__laolaoRecoverCurrentChat"]).toBeUndefined();
   });
+
+  it("recovers final history through the independent sidebar when the pane client rejects", async () => {
+    const request = vi.fn(async () => {
+      throw new Error("native socket poisoned");
+    });
+    const { state } = mount(request);
+    const sidebar = {
+      gwRequest: vi.fn(async () => history([msg("fallback-final")])),
+    };
+    vi.stubGlobal("__laolaoSidebar", sidebar);
+    expect(await api["__laolaoRecoverCurrentChat"]("native-rpc-failed", { manual: true })).toBe(
+      true,
+    );
+    expect(state.chatMessages).toEqual([msg("fallback-final")]);
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(sidebar.gwRequest).toHaveBeenCalledExactlyOnceWith(
+      "chat.history",
+      { sessionKey: key, agentId: "main", offset: 0, limit: 128, maxChars: 240000 },
+      20_000,
+    );
+    expect(sidebar.gwRequest.mock.contexts[0]).toBe(sidebar);
+  });
+
+  it.each([true, false])(
+    "read-only recovery survives a missing native client during handoff (connected: %s)",
+    async (connected) => {
+      const request = vi.fn();
+      const { pane, state } = mount(request);
+      state.client = undefined;
+      state.connected = connected;
+      const sidebarRequest = vi.fn(async () => history([msg("handoff-final")]));
+      vi.stubGlobal("__laolaoSidebar", { gwRequest: sidebarRequest });
+      expect(await api["__laolaoRecoverCurrentChat"]("client-handoff", { manual: true })).toBe(
+        true,
+      );
+      expect(state.chatMessages).toEqual([msg("handoff-final")]);
+      expect(request).not.toHaveBeenCalled();
+      expect(sidebarRequest).toHaveBeenCalledTimes(1);
+      // A working read-only bridge never authorizes queue retry or receipt pruning
+      // without the live native connection.
+      state.chatQueue = [{ id: "q1", sendRunId: "exact", sessionKey: key, sendAttempts: 0 }];
+      state.removeQueuedMessage = vi.fn();
+      state.retryQueuedChatMessage = vi.fn();
+      expect(await api["__laolaoQueueRecovery"].recover(pane, "handoff")).toBe(false);
+      expect(sidebarRequest).toHaveBeenCalledTimes(1);
+      expect(state.removeQueuedMessage).not.toHaveBeenCalled();
+      expect(state.retryQueuedChatMessage).not.toHaveBeenCalled();
+    },
+  );
+
+  it("never falls back after a successful but invalid native history response", async () => {
+    const request = vi.fn(async () => ({ messages: [], hasMore: true, nextOffset: 0 }));
+    const { state } = mount(request);
+    state.chatMessages = [msg("existing")];
+    const sidebarRequest = vi.fn(async () => history([msg("malformed-fallback")]));
+    vi.stubGlobal("__laolaoSidebar", { gwRequest: sidebarRequest });
+    expect(await api["__laolaoRecoverCurrentChat"]("invalid-page", { manual: true })).toBe(false);
+    expect(state.chatMessages).toEqual([msg("existing")]);
+    expect(sidebarRequest).not.toHaveBeenCalled();
+  });
+
+  it("discards the partial native scan and restarts history at zero through the sidebar", async () => {
+    const request = vi
+      .fn()
+      .mockResolvedValueOnce(history([msg("native-only-tail")], true, 128))
+      .mockRejectedValueOnce(new Error("native socket closed"));
+    const { state } = mount(request);
+    const sidebarRequest = vi
+      .fn()
+      .mockResolvedValueOnce(history([msg("sidebar-tail")], true, 25))
+      .mockResolvedValueOnce(history([msg("sidebar-user", "user")]));
+    vi.stubGlobal("__laolaoSidebar", { gwRequest: sidebarRequest });
+    expect(await api["__laolaoRecoverCurrentChat"]("transport-change", { manual: true })).toBe(
+      true,
+    );
+    expect(sidebarRequest.mock.calls.map((call) => call[1])).toEqual([
+      { sessionKey: key, agentId: "main", offset: 0, limit: 128, maxChars: 240000 },
+      { sessionKey: key, agentId: "main", offset: 25, limit: 128, maxChars: 240000 },
+    ]);
+    expect(state.chatMessages).toEqual([msg("sidebar-user", "user"), msg("sidebar-tail")]);
+  });
+
+  it("never carries a sidebar paging cursor into a later native earlier-page request", async () => {
+    const tail = Array.from({ length: 512 }, (_, i) => msg("tail-" + i, "user"));
+    const request = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("native temporary failure"))
+      .mockResolvedValueOnce(history([tail.at(-1)], true, 1))
+      .mockResolvedValueOnce(history([msg("older", "user")]));
+    const { state } = mount(request);
+    const sidebarRequest = vi.fn(async () => history(tail, true, 777));
+    vi.stubGlobal("__laolaoSidebar", { gwRequest: sidebarRequest });
+    expect(await api["__laolaoRecoverCurrentChat"]("sidebar-page", { manual: true })).toBe(true);
+    expect(state.chatHistoryPagination?.nextOffset).toBe(777);
+    expect(await api["__laolaoLoadEarlierHistory"]()).toBe(true);
+    expect(request.mock.calls.map((call) => call[1]?.offset)).toEqual([0, 0, 1]);
+    expect(sidebarRequest).toHaveBeenCalledTimes(1);
+    expect(state.chatMessages[0]).toEqual(msg("older", "user"));
+  });
+
+  it("a healthy native history result never asks the fallback owner", async () => {
+    const request = vi.fn(async () => history([msg("native-final")]));
+    const { state } = mount(request);
+    const sidebarRequest = vi.fn();
+    vi.stubGlobal("__laolaoSidebar", { gwRequest: sidebarRequest });
+    expect(await api["__laolaoRecoverCurrentChat"]("native-ok", { manual: true })).toBe(true);
+    expect(state.chatMessages).toEqual([msg("native-final")]);
+    expect(sidebarRequest).not.toHaveBeenCalled();
+  });
+
+  it("leasing an unused sidebar never clears the current native cursor", async () => {
+    const tail = Array.from({ length: 512 }, (_, i) => msg("native-" + i, "user"));
+    const request = vi
+      .fn()
+      .mockResolvedValueOnce(history(tail, true, 128))
+      .mockResolvedValueOnce({ messages: [], hasMore: true, nextOffset: 0 });
+    const { state } = mount(request);
+    expect(await api["__laolaoRecoverCurrentChat"]("native-cursor", { manual: true })).toBe(true);
+    const cursor = state.chatHistoryPagination;
+    expect(cursor?.nextOffset).toBe(128);
+    const sidebarRequest = vi.fn();
+    vi.stubGlobal("__laolaoSidebar", { gwRequest: sidebarRequest });
+    expect(await api["__laolaoRecoverCurrentChat"]("invalid-native", { manual: true })).toBe(false);
+    expect(state.chatHistoryPagination).toBe(cursor);
+    expect(state.chatMessages).toEqual(tail);
+    expect(sidebarRequest).not.toHaveBeenCalled();
+  });
+
+  it("does not start a sidebar request when the native rejection belongs to a stale route", async () => {
+    const native = Promise.withResolvers<unknown>();
+    const { state } = mount(vi.fn(() => native.promise));
+    const sidebarRequest = vi.fn(async () => history([msg("stale-fallback")]));
+    vi.stubGlobal("__laolaoSidebar", { gwRequest: sidebarRequest });
+    const pending = api["__laolaoRecoverCurrentChat"]("stale-native", { manual: true });
+    window.history.replaceState({}, "", "/chat?session=agent:main:B");
+    native.reject(new Error("old request"));
+    expect(await pending).toBe(false);
+    expect(sidebarRequest).not.toHaveBeenCalled();
+    expect(state.chatMessages).toEqual([]);
+  });
+
+  it.each(["route", "session", "client", "bridge", "new-run"] as const)(
+    "discards delayed sidebar history when its %s lease changes",
+    async (fence) => {
+      const { state } = mount(
+        vi.fn(async () => {
+          throw new Error("native socket poisoned");
+        }),
+      );
+      const fallback = Promise.withResolvers<unknown>();
+      const sidebarRequest = vi.fn(() => fallback.promise);
+      vi.stubGlobal("__laolaoSidebar", { gwRequest: sidebarRequest });
+      const pending = api["__laolaoRecoverCurrentChat"]("fallback-pending", { manual: true });
+      await vi.waitFor(() => expect(sidebarRequest).toHaveBeenCalledTimes(1));
+      if (fence === "route") {
+        window.history.replaceState({}, "", "/chat?session=agent:main:B");
+      } else if (fence === "session") {
+        state.currentSessionId = "id-B";
+      } else if (fence === "client") {
+        state.client = { request: vi.fn() };
+      } else if (fence === "bridge") {
+        vi.stubGlobal("__laolaoSidebar", { gwRequest: vi.fn() });
+      } else {
+        state.chatRunId = "new";
+      }
+      fallback.resolve(history([msg("stale-fallback")]));
+      expect(await pending).toBe(false);
+      expect(state.chatMessages).toEqual([]);
+    },
+  );
 
   it("manually reconciles only idle pane histories, with an isolated busy split sibling", async () => {
     const leftRequest = vi.fn(async () => history([msg("left")]));

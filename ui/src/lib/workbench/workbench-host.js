@@ -272,7 +272,11 @@ export function mountNativeWorkbench(life, loadWorkbenchMonaco) {
       ) {
         iconMap = map;
         renderTree();
-        renderTabs();
+        // Only file icons changed. Do not recreate extension actions or
+        // repaint the independent terminal toggle when the manifest arrives.
+        if (state.tabs.length) {
+          renderTabList();
+        }
       }
     });
   }
@@ -1282,7 +1286,11 @@ export function mountNativeWorkbench(life, loadWorkbenchMonaco) {
   /* ───────── 标签与打开文件 ───────── */
   const findTab = (path) => core.findTab(state, path);
 
-  const openFile = (path, options) => core.openFile({ state, activate, disposeTab }, path, options);
+  async function openFile(path, options = {}) {
+    const registered = window.Pinkie?.workbench?.tabLifecycle?.openFile;
+    const open = typeof registered === "function" ? registered : core.openFile;
+    return open({ state, activate, disposeTab }, path, options);
+  }
   const pinTab = (path) => {
     if (core.pinTab(state, path)) {
       renderTabs();
@@ -1572,7 +1580,7 @@ export function mountNativeWorkbench(life, loadWorkbenchMonaco) {
       },
       force,
     );
-  function renderTabs() {
+  function renderTabList() {
     core.renderTabsBar(tabsList, {
       doc: document,
       state,
@@ -1600,6 +1608,9 @@ export function mountNativeWorkbench(life, loadWorkbenchMonaco) {
       trailingActions: () => [],
     });
     updateTabsOverflow();
+  }
+  function renderTabs() {
+    renderTabList();
     tabsBar.classList.toggle("is-empty", !state.tabs.length);
     const tab = findTab(state.active);
     const extra = [];
@@ -1922,7 +1933,7 @@ export function mountNativeWorkbench(life, loadWorkbenchMonaco) {
   const selectedDir = () => core.selectedDir(state);
 
   function renderSearch() {
-    renderProjectSearch({
+    const context = {
       state,
       sideBody,
       el,
@@ -1939,7 +1950,11 @@ export function mountNativeWorkbench(life, loadWorkbenchMonaco) {
       refreshGit,
       rerenderSide: renderSide,
       generation: () => sessionLoadGeneration,
-    });
+    };
+    const search = window.Pinkie?.workbench?.search;
+    return typeof search?.render === "function"
+      ? search.render(context)
+      : renderProjectSearch(context);
   }
   const scmCtx = () => ({
     doc: document,
@@ -2105,7 +2120,11 @@ export function mountNativeWorkbench(life, loadWorkbenchMonaco) {
   /* ───────── 状态栏 ───────── */
   let nativeStatus;
   function statusBar() {
-    nativeStatus ??= mountWorkbenchStatus(status, {
+    if (nativeStatus) {
+      return nativeStatus;
+    }
+    const pinkie = window.Pinkie;
+    const context = {
       dom: { el, icon },
       getState: () => state,
       findTab,
@@ -2116,7 +2135,11 @@ export function mountNativeWorkbench(life, loadWorkbenchMonaco) {
       absolutePath: absolute,
       actions: { openView, togglePanel, showQuick, focusComposer: () => composer()?.focus() },
       extraStatusItems: () => extraStatus,
-    });
+    };
+    nativeStatus =
+      typeof pinkie?.mountWorkbenchStatus === "function"
+        ? pinkie.mountWorkbenchStatus(status, context)
+        : mountWorkbenchStatus(status, context);
     return nativeStatus;
   }
   function renderStatusSoon() {
@@ -2715,7 +2738,7 @@ export function mountNativeWorkbench(life, loadWorkbenchMonaco) {
     cancelDrag();
     disposeWorkbenchCode(api);
     life.dispose();
-    nativeStatus?.dispose();
+    nativeStatus?.dispose?.();
     editor?.setModel(null);
     diffEditor?.setModel(null);
     for (const tab of state.tabs) {

@@ -71,3 +71,50 @@ it("preserves normal icon motion and only disables it for the application opt-ou
     expect(css.transitionDuration).toBe("0s");
   }
 });
+
+it.each(["application", "OS"] as const)(
+  "overrides component-owned inline icon motion under %s reduced motion",
+  (preference) => {
+    style = document.createElement("style");
+    const reduce = preference === "OS";
+    style.textContent = [
+      base,
+      icons,
+      foundation,
+      "@keyframes component-pulse { from { opacity: .5; } to { opacity: 1; } }",
+    ]
+      .join("\n")
+      .replaceAll("(prefers-reduced-motion: no-preference)", reduce ? "not all" : "all")
+      .replaceAll("(prefers-reduced-motion: reduce)", reduce ? "all" : "not all");
+    document.head.append(style);
+    fixture = document.createElement("div");
+    fixture.innerHTML = `
+      <button><svg id="component" class="pinkie-ic" style="animation: component-pulse 3s infinite; transition: opacity 3s; transform: rotate(20deg)"><path id="mark" style="animation: component-pulse 3s infinite; transition: opacity 3s"/></svg></button>
+      <article><svg id="content" style="animation: component-pulse 3s infinite; transform: rotate(20deg)"/></article>`;
+    document.body.append(fixture);
+    if (!reduce) {
+      for (const selector of ["#component", "#mark"]) {
+        const node = fixture.querySelector(selector)!;
+        expect(node.getAnimations(), selector).toHaveLength(1);
+      }
+      document.documentElement.setAttribute("data-pinkie-reduce-motion", "");
+    }
+    for (const selector of ["#component", "#mark"]) {
+      const css = getComputedStyle(fixture.querySelector(selector)!);
+      expect(css.animationName, selector).toBe("none");
+      expect(css.transitionProperty, selector).toBe("none");
+      expect(fixture.querySelector(selector)!.getAnimations(), selector).toHaveLength(0);
+    }
+    const svg = getComputedStyle(fixture.querySelector("#component")!);
+    // The old application setting resets pose, but OS-only reduction leaves
+    // component-owned static transforms alone.
+    if (!reduce) {
+      expect(svg.transform).toBe("none");
+    } else {
+      expect(svg.transform).not.toBe("none");
+    }
+    const content = getComputedStyle(fixture.querySelector("#content")!);
+    expect(content.animationName).toBe("component-pulse");
+    expect(content.transform).not.toBe("none");
+  },
+);

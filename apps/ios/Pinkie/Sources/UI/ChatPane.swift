@@ -1,6 +1,7 @@
 import OpenClawChatUI
 import PhotosUI
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Nothing said yet and nothing going on.
 @MainActor
@@ -10,7 +11,7 @@ func isBlank(_ chat: OpenClawChatViewModel) -> Bool {
 
 @MainActor
 private func shown(_ chat: OpenClawChatViewModel) -> [OpenClawChatMessage] {
-    chat.messages.filter { ["user", "assistant"].contains($0.role.lowercased()) && !isInternal($0) && (!words($0).isEmpty || !pictures($0).isEmpty) }
+    chat.messages.filter { ["user", "assistant"].contains($0.role.lowercased()) && !isInternal($0) && (!words($0).isEmpty || !pictures($0).isEmpty || !sentFiles($0).isEmpty) }
 }
 
 /// The conversation fills the page; bar and composer float over it. A blank one shows [desk] instead.
@@ -25,6 +26,8 @@ struct ChatPane<Desk: View>: View {
     @Environment(\.accessibilityReduceMotion) private var still
     /// Scrolled up far enough that the newest line is out of sight.
     @State private var away = false
+    /// Which picked file is not in the message, and why. Goes with the next change to the composer.
+    @State private var refusal: String? = nil
 
     private static var end: String { "end" }
     private var rows: [OpenClawChatMessage] { shown(self.chat) }
@@ -44,17 +47,14 @@ struct ChatPane<Desk: View>: View {
                 // Lines that come and go sit above the card, so its buttons stay where they are.
                 let more = self.cards.commands.count + self.cards.waiting.count - 1
                 if more > 0 { Text("还有 \(more) 件等你").font(.caption).foregroundStyle(Glass.inkSoft) }
-                // On its own backing: the page scrolls underneath.
-                if self.chat.errorText != nil {
-                    Problem(text: "这条没有完成，请重试。").padding(.horizontal, 16).padding(.vertical, 9).glass(.capsule)
-                }
+                SendProblem(chat: self.chat, refusal: self.refusal)
                 if let member = self.member { UsageNotice(member: member, action: self.onPlans) }
                 if let command = self.cards.commands.first {
                     CommandCard(cards: self.cards, command: command)
                 } else if let card = self.cards.waiting.first {
                     CardPreview(cards: self.cards, card: card) { self.onOpen(card) }
                 }
-                Composer(chat: self.chat)
+                Composer(chat: self.chat, refusal: self.$refusal)
             }
             .padding(.horizontal, 14)
             .padding(.bottom, 8)
@@ -199,7 +199,8 @@ private struct MessageRow: View {
     let message: OpenClawChatMessage
 
     var body: some View {
-        let text = words(self.message)
+        let files = sentFiles(self.message)
+        let text = caption(words(self.message), with: files)
         let mine = self.message.role.lowercased() == "user"
         if mine, let note = automaticNote(text) {
             Text(note).font(.caption).foregroundStyle(Glass.inkSoft).frame(maxWidth: .infinity)
@@ -207,6 +208,14 @@ private struct MessageRow: View {
             VStack(alignment: mine ? .trailing : .leading, spacing: 6) {
                 ForEach(Array(pictures(self.message).enumerated()), id: \.offset) { _, data in
                     if let image = UIImage(data: data) { Image(uiImage: image).resizable().scaledToFit().frame(maxHeight: 260).clipShape(.rect(cornerRadius: Glass.Radius.cell)) }
+                }
+                ForEach(Array(files.enumerated()), id: \.offset) { _, name in
+                    Label(name, systemImage: "paperclip")
+                        .font(.subheadline)
+                        .foregroundStyle(Glass.ink)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+                        .background(Glass.cell, in: .rect(cornerRadius: Glass.Radius.cell))
                 }
                 if !text.isEmpty {
                     if mine {
@@ -241,9 +250,33 @@ private struct Said: View {
     }
 }
 
+/// On its own backing: the page scrolls underneath. Its own view, so typing redraws only this line.
+private struct SendProblem: View {
+    let chat: OpenClawChatViewModel
+    let refusal: String?
+
+    var body: some View {
+        if let refusal = self.refusal {
+            self.line(refusal)
+            // Words that did not go are still in the composer: say so.
+        } else if let unsent = self.chat.unsentDraft, !(self.chat.input.isEmpty && self.chat.attachments.isEmpty) {
+            self.line(unsentLine(refused: unsent.refused, hasFile: self.chat.attachments.contains { !isPicture($0.mimeType) }))
+        } else if self.chat.errorText != nil {
+            self.line("这条没有完成，请重试。")
+        }
+    }
+
+    private func line(_ text: String) -> some View {
+        Problem(text: text).padding(.horizontal, 16).padding(.vertical, 9).glass(.capsule)
+    }
+}
+
 private struct Composer: View {
     @Bindable var chat: OpenClawChatViewModel
+    @Binding var refusal: String?
     @State private var picked: [PhotosPickerItem] = []
+    @State private var choosingPictures = false
+    @State private var choosingFiles = false
     /// Words that arrive all at once (a suggestion) light the field for a moment.
     @State private var lit = false
 
@@ -255,25 +288,39 @@ private struct Composer: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack {
                         ForEach(self.chat.attachments) { file in
-                            Button { self.chat.removeAttachment(file.id) } label: { Label(String(file.fileName.suffix(10)), systemImage: "xmark").font(.footnote).padding(.horizontal, 12).padding(.vertical, 8).background(Glass.cell, in: .capsule) }.buttonStyle(Jelly())
+                            Button { self.remove(file.id) } label: { Label(String(file.fileName.suffix(10)), systemImage: "xmark").font(.footnote).padding(.horizontal, 12).padding(.vertical, 8).background(Glass.cell, in: .capsule) }.buttonStyle(Jelly())
                         }
                     }
                 }
                 .padding(.horizontal, 8)
             }
             HStack(alignment: .bottom, spacing: 4) {
-                PhotosPicker(selection: self.$picked, maxSelectionCount: 8, matching: .images) { Image(systemName: "plus").font(.system(size: 19, weight: .medium)).frame(width: 46, height: 46) }
-                    .foregroundStyle(Glass.ink)
-                    .accessibilityLabel("加图片")
+                Menu {
+                    Button { self.choosingPictures = true } label: { Label("图片", systemImage: "photo") }
+                    Button { self.choosingFiles = true } label: { Label("文件", systemImage: "doc") }
+                } label: {
+                    Image(systemName: "plus").font(.system(size: 19, weight: .medium)).frame(width: 46, height: 46)
+                }
+                .foregroundStyle(Glass.ink)
+                .accessibilityLabel("加图片或文件")
                 TextField("让 Pinkie 做点什么", text: self.$chat.input, axis: .vertical).lineLimit(1...6).padding(.vertical, 12)
-                SendButton(stopping: stopping, ready: !empty) { stopping ? self.chat.abort() : self.chat.send() }
+                SendButton(stopping: stopping, ready: !empty) { if stopping { self.chat.abort() } else { self.refusal = sendDraft(self.chat) } }
             }
         }
         .padding(5)
         .glass(.rect(cornerRadius: 28, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous).strokeBorder(Glass.accent.opacity(self.lit ? 1 : 0), lineWidth: 2).allowsHitTesting(false))
         .animation(.easeOut(duration: 0.25), value: self.lit)
+        .photosPicker(isPresented: self.$choosingPictures, selection: self.$picked, maxSelectionCount: FileLimit.picked, matching: .images)
+        .fileImporter(isPresented: self.$choosingFiles, allowedContentTypes: [.data], allowsMultipleSelection: true) { result in
+            guard case let .success(urls) = result, !urls.isEmpty else { return }
+            Task {
+                let read = await Task.detached { readPickedFiles(urls) }.value
+                self.refusal = addFiles(read, to: self.chat)
+            }
+        }
         .onChange(of: self.chat.input) { old, new in
+            self.refusal = nil
             guard old.isEmpty, new.count > 1 else { return }
             self.lit = true
             Task {
@@ -285,24 +332,26 @@ private struct Composer: View {
             guard !items.isEmpty else { return }
             self.picked = []
             Task {
+                var read: [PickedFile] = []
                 for (index, item) in items.enumerated() {
-                    // The computer reads JPEG everywhere; phone photos are often HEIC and far larger than needed.
-                    guard let data = try? await item.loadTransferable(type: Data.self), let jpeg = await Self.shrink(data) else { continue }
-                    self.chat.addImageAttachment(data: jpeg, fileName: "photo-\(index + 1).jpg", mimeType: "image/jpeg")
+                    if let data = try? await item.loadTransferable(type: Data.self), let jpeg = await Self.shrink(data) {
+                        read.append(.ready(name: "photo-\(index + 1).jpg", mimeType: "image/jpeg", data: jpeg))
+                    } else {
+                        read.append(.refused(name: "第 \(index + 1) 张图片", problem: .unreadable))
+                    }
                 }
+                self.refusal = addFiles(read, to: self.chat)
             }
         }
     }
 
+    private func remove(_ id: OpenClawPendingAttachment.ID) {
+        self.chat.removeAttachment(id)
+        self.refusal = nil
+    }
+
     private static func shrink(_ data: Data) async -> Data? {
-        await Task.detached { () -> Data? in
-            guard let image = UIImage(data: data) else { return nil }
-            let scale = min(1, 1600 / max(image.size.width, image.size.height))
-            let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)
-            let format = UIGraphicsImageRendererFormat()
-            format.scale = 1
-            return UIGraphicsImageRenderer(size: size, format: format).jpegData(withCompressionQuality: 0.8) { _ in image.draw(in: CGRect(origin: .zero, size: size)) }
-        }.value
+        await Task.detached { smallPicture(data) }.value
     }
 }
 

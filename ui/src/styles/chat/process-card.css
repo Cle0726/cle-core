@@ -154,8 +154,16 @@ html:where(:not([data-laolao-mode="metre"])):not([data-pinkie-night]):not(
   margin: 2px 0 8px;
   padding: 2px 14px 2px 4px;
   border-radius: 999px;
-  color: var(--cle-mute, #805269);
-  background: var(--card, #fffdfe);
+  color: #805269;
+  background: rgba(255, 253, 254, 0.78);
+  box-shadow:
+    inset 0 0 0 1px rgba(217, 89, 143, 0.14),
+    0 4px 14px rgba(111, 45, 74, 0.05);
+  font-size: 13px;
+  transition:
+    opacity 0.45s,
+    transform 0.45s;
+  animation: pinkie-process-in 0.36s cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 :where(.pinkie-process__status:not(laolao-process-status:defined)) .pinkie-status.is-gone {
   opacity: 0;
@@ -175,4 +183,44 @@ html:where(:not([data-laolao-mode="metre"])):not([data-pinkie-night]):not(
     animation: none;
     transition: none;
   }
+}
+
+/* The retained redesign sheet used to narrow the assistant narration
+   column by one avatar gutter. Keep its containing-row width after the
+   process stylesheet retires, without applying the desktop correction
+   to Metre, a forwarded row, or a compact workspace. */
+@container pinkiechat (width > 680px) {
+  html:where(:not([data-laolao-mode="metre"])):not([data-laolao-plain-composer]):not(
+      [data-r2-off]
+    ):where(
+      :not(:has(> head > link[rel~="stylesheet"][href*="laolao-process-card.css"]:not([disabled])))
+    ):where(
+      :not(:has(> head > link[rel~="stylesheet"][href*="laolao-redesign.css"]:not([disabled])))
+    ):not(
+      [data-pinkie-wb="on"],
+      [data-laolao-workspace-split="1"],
+      [data-laolao-workspace-dock="1"],
+      [data-laolao-browser-workspace="1"]
+    )
+    .pinkie-process
+    .chat-group.assistant.chat-group--timeline-step:not(.chat-group--forwarded) {
+    width: calc(100% - 46px);
+  }
+}
+
+/* Base reduced-motion duration is important by design. Feed its existing
+   local duration token, rather than adding another important declaration. */
+:is(.chat-group--process, .pinkie-process, .pinkie-status) {
+  --pinkie-reduced-motion-duration: 0s;
+}
+@media (prefers-reduced-motion: reduce) {
+  :is(.chat-group--process, .pinkie-process, .pinkie-process *, .pinkie-status, .pinkie-status *) {
+    animation: none;
+    transition: none;
+  }
+}
+html[data-pinkie-reduce-motion]
+  :is(.chat-group--process, .pinkie-process, .pinkie-process *, .pinkie-status, .pinkie-status *) {
+  animation: none;
+  transition: none;
 }
