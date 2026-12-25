@@ -1050,7 +1050,7 @@ html:not([data-laolao-plain-composer]):not([data-r2-off])
 html
   .sidebar.sidebar--collapsed
   .sidebar-new-session:not(.sidebar-new-session--worktree)
-  > :not(.sidebar-new-session__icon) {
+  > :not(.sidebar-new-session__icon, .pinkie-new-session-ic) {
   display: none !important;
 }
 /* Open immediately; keep the native closing transition. */
