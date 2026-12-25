@@ -415,8 +415,12 @@ export function startDeepThink(target: DeepThinkTarget): DeepThinkBoot | null {
       btn.classList.toggle("is-selected", Boolean(tier));
       btn.dataset.tier = tier?.id ?? "";
       btn.setAttribute("aria-pressed", String(Boolean(tier)));
-      btn.setAttribute("aria-label", tier ? `思考强度已固定为${tier.label}` : "选择思考强度");
-      btn.title = tier ? `思考强度：${tier.label}（点击调整或取消）` : "选择思考强度";
+      // The neighboring model-effort picker is a different control. Keep the
+      // legacy deep-think name distinct, including in Metre.
+      const idleLabel =
+        currentMode() === "metre" ? "极致思考：多想几轮再答" : "极致思考：让碧琪多想几轮再答";
+      btn.setAttribute("aria-label", tier ? `极致思考已固定为${tier.label}` : idleLabel);
+      btn.title = tier ? `极致思考：${tier.label}（点击调整或取消）` : idleLabel;
       updateButtonMedia?.(currentMode() === "metre" ? undefined : tier);
       const badge = btn.querySelector(`.${B}__badge`);
       if (badge) {
