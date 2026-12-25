@@ -46,8 +46,8 @@ jobs:
           python3 ../../shared/PinkieTimetable/fake_school.py > school.log 2>&1 & school=$!
           trap 'kill $school' EXIT
           echo "port 8765 before the run:"; lsof -nP -iTCP:8765 -sTCP:LISTEN || echo free
-          # DIAGNOSTIC, to be removed: three tries, each failure says what was on the screen.
-          for try in 1 2 3; do
+          # DIAGNOSTIC, to be removed: five tries, each failure says what was on the screen.
+          for try in 1 2 3 4 5; do
             rm -rf timetable.xcresult shots
             if xcodebuild test -project Pinkie.xcodeproj -scheme Pinkie -destination "id=$PHONE" -only-testing:PinkieUITests/TimetableFlowTests \
               -derivedDataPath build -resultBundlePath timetable.xcresult -skipPackagePluginValidation > timetable.log 2>&1; then echo "TRY $try passed"; continue; fi
