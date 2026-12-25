@@ -61,3 +61,62 @@ it("leaves an earlier legacy owner intact and can start cleanly in a native-only
     frame.remove();
   }
 });
+
+it("projects an independent expanded compatibility group with exact legacy dot, badge and footer contracts", async () => {
+  const host = document.createElement("div");
+  host.innerHTML = `
+    <button class="chat-send-btn--stop">Stop</button>
+    <div class="chat-group tool chat-group--activity"><div class="chat-group-messages">
+      <div class="chat-activity-group"><button class="chat-activity-group__summary" aria-expanded="true">Activity: 2 tools</button>
+        <div class="chat-activity-group__body"><div class="chat-bubble chat-bubble--tool-shell"><div class="chat-tools-inline">
+          <button class="chat-tool-msg-summary"><span class="chat-tool-msg-summary__label">搜索网页</span><span class="chat-tool-msg-summary__names">fixture query</span></button></div></div>
+          <div class="chat-bubble chat-bubble--tool-shell"><div class="chat-tools-inline">
+          <button class="chat-tool-msg-summary"><span class="chat-tool-msg-summary__label">读取文件</span><span class="chat-tool-msg-summary__names">fixture.txt</span></button></div></div>
+        </div>
+      </div>
+    </div></div>`;
+  const key = "agent:main:tool-stream-compat";
+  const oldUrl = location.href;
+  const oldState = history.state;
+  const oldRuns = Reflect.get(window, "__pinkieActiveChatRuns");
+  const known = new Map([[key, false]]);
+  document.body.append(host);
+  history.replaceState(oldState, "", `?session=${encodeURIComponent(key)}`);
+  Reflect.set(window, "__pinkieActiveChatRuns", known);
+  const api = Reflect.get(window, "__laolaoToolStream");
+  try {
+    api.refresh();
+    await vi.waitFor(() => expect(host.querySelectorAll(".laolao-tool-dot")).toHaveLength(2));
+    // A session-scoped explicit false beats the stale Stop button.
+    expect(host.querySelector(".laolao-tool-live-badge")).toBeNull();
+    expect(host.querySelector(".laolao-tool-stream-footer")?.textContent).toBe(
+      "共 2 项工具调用 · 搜索 1 · 读取 1",
+    );
+    known.set(key, true);
+    api.refresh();
+    api.refresh();
+    await vi.waitFor(() =>
+      expect(host.querySelector(".laolao-tool-stream-footer")?.textContent).toBe(
+        "工具实时输出 · 已完成 2 项 · 搜索 1 · 读取 1",
+      ),
+    );
+    const [search, read] = host.querySelectorAll(".chat-tool-msg-summary");
+    expect(search.querySelector(".laolao-tool-dot")?.getAttribute("data-kind")).toBe("search");
+    expect(read.querySelector(".laolao-tool-dot")?.getAttribute("data-kind")).toBe("read");
+    expect(search.querySelector(".laolao-tool-live-badge")).toBeNull();
+    expect(read.querySelector(".laolao-tool-live-badge")?.textContent).toBe("进行中");
+    expect(read.classList.contains("laolao-tool-active")).toBe(true);
+    expect(host.querySelectorAll(".laolao-tool-stream-footer")).toHaveLength(1);
+    expect(host.querySelector(".chat-activity-group__summary")?.getAttribute("aria-expanded")).toBe(
+      "true",
+    );
+  } finally {
+    host.remove();
+    history.replaceState(oldState, "", oldUrl);
+    if (oldRuns === undefined) {
+      Reflect.deleteProperty(window, "__pinkieActiveChatRuns");
+    } else {
+      Reflect.set(window, "__pinkieActiveChatRuns", oldRuns);
+    }
+  }
+});

@@ -3248,6 +3248,117 @@ describe("handleAbortChat", () => {
     expect(host.chatRunId).toBe("run-main");
   });
 
+  it("cancels the watchdog as well as aborting a manual Stop without delaying the abort", async () => {
+    let finishWatchdog!: (value: unknown) => void;
+    const watchdog = new Promise((resolve) => {
+      finishWatchdog = resolve;
+    });
+    const request = vi.fn(async (method: string) =>
+      method === "pinkie.watchdog.cancel" ? watchdog : { aborted: true },
+    );
+    const host = makeHost({
+      client: { request } as unknown as ChatHost["client"],
+      chatRunId: "run-main",
+      chatMessage: "next prompt",
+      sessionKey: "agent:main",
+    });
+
+    const completion = handleAbortChat(host, { preserveDraft: true, manualStop: true });
+    expect(request.mock.calls).toStrictEqual([
+      ["pinkie.watchdog.cancel", { sessionKey: "agent:main" }],
+      ["chat.abort", { sessionKey: "agent:main", runId: "run-main" }],
+    ]);
+    await completion;
+    expect(host.chatMessage).toBe("next prompt");
+
+    // The cancellation reply can arrive after the pane has changed sessions;
+    // it must not cause another abort or change that pane's draft/run.
+    host.sessionKey = "agent:other";
+    host.chatRunId = "run-other";
+    finishWatchdog({ cancelled: true });
+    await watchdog;
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(host.chatRunId).toBe("run-other");
+  });
+
+  it("does not cancel the watchdog for an automatic interrupt-and-send abort", async () => {
+    const request = vi.fn(async () => ({ aborted: true }));
+    const host = makeHost({
+      client: { request } as unknown as ChatHost["client"],
+      chatRunId: "run-main",
+      sessionKey: "agent:main",
+      chatMessage: "queued draft",
+    });
+
+    await handleAbortChat(host, { preserveDraft: true });
+
+    expect(request.mock.calls).toStrictEqual([
+      ["chat.abort", { sessionKey: "agent:main", runId: "run-main" }],
+    ]);
+    expect(host.chatMessage).toBe("queued draft");
+  });
+
+  it("lets the retained resume injection own manual watchdog cancellation exactly once", async () => {
+    vi.stubGlobal("__laolaoRecoverCurrentChat", () => Promise.resolve(true));
+    const request = vi.fn(async () => ({ aborted: true }));
+    const host = makeHost({
+      client: { request } as unknown as ChatHost["client"],
+      chatRunId: "run-main",
+      sessionKey: "agent:main",
+    });
+
+    try {
+      await handleAbortChat(host, { preserveDraft: true, manualStop: true });
+      expect(request.mock.calls).toStrictEqual([
+        ["chat.abort", { sessionKey: "agent:main", runId: "run-main" }],
+      ]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("does not mistake a foreign active-run Map for the retained watchdog owner", async () => {
+    vi.stubGlobal("__pinkieActiveChatRuns", new Map([["agent:main", true]]));
+    const request = vi.fn(async () => ({ aborted: true }));
+    const host = makeHost({
+      client: { request } as unknown as ChatHost["client"],
+      chatRunId: "run-main",
+      sessionKey: "agent:main",
+    });
+
+    try {
+      await handleAbortChat(host, { preserveDraft: true, manualStop: true });
+      expect(request.mock.calls).toStrictEqual([
+        ["pinkie.watchdog.cancel", { sessionKey: "agent:main" }],
+        ["chat.abort", { sessionKey: "agent:main", runId: "run-main" }],
+      ]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("still aborts on gateways without the optional watchdog cancel method", async () => {
+    const request = vi.fn(async (method: string) => {
+      if (method === "pinkie.watchdog.cancel") {
+        throw new Error("unknown method: pinkie.watchdog.cancel");
+      }
+      return { aborted: true };
+    });
+    const host = makeHost({
+      client: { request } as unknown as ChatHost["client"],
+      chatRunId: "run-main",
+      sessionKey: "agent:main",
+      lastError: null,
+    });
+
+    await handleAbortChat(host, { preserveDraft: true, manualStop: true });
+    expect(request.mock.calls).toStrictEqual([
+      ["pinkie.watchdog.cancel", { sessionKey: "agent:main" }],
+      ["chat.abort", { sessionKey: "agent:main", runId: "run-main" }],
+    ]);
+    expect(host.lastError).toBeNull();
+  });
+
   it("clears typed stop commands after aborting the active run", async () => {
     const request = vi.fn(async () => ({ aborted: true }));
     const host = makeHost({
@@ -3259,11 +3370,35 @@ describe("handleAbortChat", () => {
 
     await handleSendChat(host);
 
-    expect(request).toHaveBeenCalledWith("chat.abort", {
-      runId: "run-main",
-      sessionKey: "agent:main",
-    });
+    expect(request.mock.calls).toStrictEqual([
+      ["chat.abort", { runId: "run-main", sessionKey: "agent:main" }],
+    ]);
     expect(host.chatMessage).toBe("");
+  });
+
+  it("does not queue a delayed watchdog cancel through an unverified sidebar on disconnect", async () => {
+    const request = vi.fn(async () => ({ aborted: true }));
+    const gwRequest = vi.fn(async () => ({ cancelled: true }));
+    vi.stubGlobal("__laolaoSidebar", { gwRequest });
+    const host = makeHost({
+      client: { request } as unknown as ChatHost["client"],
+      connected: false,
+      chatRunId: "run-main",
+      sessionKey: "agent:main",
+      chatMessage: "keep draft",
+    });
+
+    try {
+      await handleAbortChat(host, { preserveDraft: true, manualStop: true });
+      expect(host.pendingAbort).toStrictEqual({ runId: "run-main", sessionKey: "agent:main" });
+      expect(host.chatMessage).toBe("keep draft");
+      // The older sidebar gwRequest may hold the RPC until reconnect. It
+      // cannot prove this cancellation would still name the original run.
+      expect(gwRequest).not.toHaveBeenCalled();
+      expect(request).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("queues the active run abort while disconnected", async () => {

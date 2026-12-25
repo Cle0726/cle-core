@@ -42,6 +42,248 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 describe("native Metre board host data", () => {
+  function openedPanel(overrides: Partial<Parameters<typeof createBoardPanel>[0]> = {}) {
+    document.documentElement.setAttribute("data-laolao-mode", "metre");
+    const created = createMetreBoard({ doc: document, win: window });
+    created.api.open("sessions");
+    const panel = createBoardPanel({
+      document,
+      host: () => created.api,
+      request: vi.fn(async () => ({ ok: true })),
+      current: () => true,
+      refresh: vi.fn(),
+      navigate: vi.fn(),
+      openFile: vi.fn(),
+      toast: vi.fn(),
+      ...overrides,
+    });
+    return { created, panel };
+  }
+
+  it("marks only running voices quiet after 90 seconds and reports the inactive parent", () => {
+    const { created, panel } = openedPanel();
+    const at = 1_000_000;
+    const snapshot = {
+      ...view,
+      at,
+      overview: {
+        ...view.overview,
+        state: "Metre 在做",
+        parentRunning: true,
+        parentLastActiveAt: at - 90_000,
+      },
+      sessions: [
+        { ...view.sessions[0], startedAt: at - 180_000, lastActiveAt: at - 90_000, doing: "编译" },
+        {
+          ...view.sessions[0],
+          key: "finished",
+          status: "done",
+          state: "done",
+          statusText: "奏完",
+          lastActiveAt: at - 120_000,
+        },
+      ],
+    };
+    const voice = () => document.querySelector(".pk-mb-score__row")!;
+    const chip = () => voice().querySelector(".pk-mb-chip")!;
+    const stat = () => document.querySelector('[data-metre-stat="state"]')!.textContent;
+    try {
+      panel.paint(key, snapshot);
+      expect(chip().textContent).toBe("在奏");
+      expect(stat()).toBe("Metre 在做");
+      panel.paint(key, {
+        ...snapshot,
+        overview: { ...snapshot.overview, parentLastActiveAt: at - 120_000 },
+        sessions: [{ ...snapshot.sessions[0], lastActiveAt: at - 120_000 }, snapshot.sessions[1]],
+      });
+      expect(chip().textContent).toBe("没动静");
+      expect(chip().getAttribute("data-state")).toBe("wait");
+      expect(voice().querySelector(".pk-mb-fail")?.textContent).toBe(
+        "2:00 没有动静：可能在重试或卡住，可以打开看看或停掉",
+      );
+      expect(voice().textContent).not.toContain("在编译");
+      expect(stat()).toBe("Metre 2:00没动静");
+      expect(document.querySelectorAll(".pk-mb-chip")[1].textContent).toBe("奏完");
+      panel.paint(key, snapshot, "lost");
+      expect(chip().textContent).toBe("断线前在奏");
+      expect(stat()).toBe("连接断了");
+    } finally {
+      created.dispose();
+    }
+  });
+
+  it("animates only new or moved voices, the now line and timeline entries on same-session refresh", () => {
+    const { created, panel } = openedPanel();
+    const at = 1_000_000;
+    const voice = {
+      ...view.sessions[0],
+      startedAt: at - 30_000,
+      lastActiveAt: at,
+      spans: [
+        { from: at - 30_000, to: at - 25_000, kind: "run" },
+        { from: at - 24_000, to: at - 4_000, kind: "run" },
+      ],
+    };
+    const initial = { ...view, at, sessions: [voice] };
+    const next = {
+      ...initial,
+      at: at + 10_000,
+      sessions: [
+        { ...voice, spans: [voice.spans[0], { from: at - 18_000, to: at - 3_000, kind: "run" }] },
+        {
+          ...voice,
+          key: "new",
+          title: "new voice",
+          spans: [{ from: at - 10_000, to: at, kind: "wait" }],
+        },
+      ],
+      timeline: [...view.timeline, { at, kind: "dispatch", text: "new bar" }],
+    };
+    const rows = () => [...document.querySelectorAll<HTMLElement>(".pk-mb-score__row")];
+    const events = () => [...document.querySelectorAll(".pk-mb-events li")];
+    const motion = () =>
+      document.querySelectorAll("#pk-metre-board .is-new, #pk-metre-board .is-moving");
+    try {
+      panel.paint(key, initial);
+      expect(motion()).toHaveLength(0);
+      panel.paint(key, next);
+      expect(rows().map((row) => row.classList.contains("is-new"))).toEqual([false, true]);
+      const firstSpan = rows()[0].querySelector<HTMLElement>(".pk-mb-score__track i:nth-child(2)")!;
+      expect(firstSpan.classList.contains("is-moving")).toBe(true);
+      expect(firstSpan.style.getPropertyValue("--mb-dx")).toBe("-40.00%");
+      expect(firstSpan.style.getPropertyValue("--mb-s")).toBe("1.3333");
+      const newSpan = rows()[1].querySelector<HTMLElement>(".pk-mb-score__track i")!;
+      expect(newSpan.style.getPropertyValue("--mb-s")).toBe("0.0000");
+      const now = document.querySelector<HTMLElement>(".pk-mb-score__now")!;
+      expect(now.classList.contains("is-moving")).toBe(true);
+      expect(now.style.getPropertyValue("--mb-dx")).toBe("-16.67%");
+      expect(events().map((event) => event.classList.contains("is-new"))).toEqual([false, true]);
+      panel.paint(key, next);
+      expect(motion()).toHaveLength(0);
+      panel.reset();
+      panel.paint("agent:metre:other", initial);
+      expect(motion()).toHaveLength(0);
+    } finally {
+      created.dispose();
+    }
+  });
+
+  it.each([
+    {
+      action: "pause",
+      method: "pinkie.metre.pause",
+      label: "暂停中…",
+      params: { key, paused: true },
+      timeout: 8000,
+      overview: {},
+      idle: "暂停分谱",
+    },
+    {
+      action: "pause",
+      method: "pinkie.metre.pause",
+      label: "继续中…",
+      params: { key, paused: false },
+      timeout: 8000,
+      overview: { paused: true },
+      idle: "继续分谱",
+    },
+    {
+      action: "stop",
+      method: "pinkie.metre.stopAll",
+      label: "收住中…",
+      params: { key },
+      timeout: 20000,
+      overview: {},
+      idle: "全体收住",
+    },
+    {
+      action: "stop",
+      method: "pinkie.metre.resume",
+      label: "恢复中…",
+      params: { sessionKey: key },
+      timeout: 12000,
+      overview: { stopped: true },
+      idle: "接着奏",
+    },
+  ])(
+    "preserves $label on repaint, reports a failure and allows retry",
+    async ({ action, method, label, params, timeout, overview, idle }) => {
+      let finish!: (value: unknown) => void;
+      const request = vi.fn(
+        () =>
+          new Promise((resolve) => {
+            finish = resolve;
+          }),
+      );
+      const toast = vi.fn();
+      const snapshot = { ...view, overview: { ...view.overview, ...overview } };
+      let repaint = () => {};
+      const refresh = vi.fn(() => repaint());
+      const { created, panel } = openedPanel({ request, toast, refresh });
+      repaint = () => panel.paint(key, snapshot);
+      const btn = () =>
+        document.querySelector<HTMLButtonElement>(`[data-metre-action="${action}"]`)!;
+      const state = () => [btn().textContent, btn().getAttribute("aria-busy"), btn().disabled];
+      try {
+        repaint();
+        expect(state()).toEqual([idle, null, false]);
+        btn().click();
+        expect(request).toHaveBeenCalledExactlyOnceWith(method, params, timeout);
+        expect(state()).toEqual([label, "true", true]);
+        repaint();
+        expect(state()).toEqual([label, "true", true]);
+        btn().click();
+        btn().dispatchEvent(new MouseEvent("click", { bubbles: true }));
+        expect(request).toHaveBeenCalledTimes(1);
+        finish({ ok: false, error: "稍后再试" });
+        await vi.waitFor(() => expect(state()).toEqual([idle, null, false]));
+        expect(toast).toHaveBeenCalledExactlyOnceWith("稍后再试");
+        expect(refresh).toHaveBeenCalledTimes(1);
+        btn().click();
+        expect(request).toHaveBeenCalledTimes(2);
+        finish({ ok: true });
+        await vi.waitFor(() => expect(state()).toEqual([idle, null, false]));
+        expect(refresh).toHaveBeenCalledTimes(2);
+      } finally {
+        created.dispose();
+      }
+    },
+  );
+
+  it("fences an old pending action without unlocking a new action after session reset", async () => {
+    const resolvers: Array<(value: unknown) => void> = [];
+    const request = vi.fn(
+      () =>
+        new Promise((resolve) => {
+          resolvers.push(resolve);
+        }),
+    );
+    const refresh = vi.fn();
+    const toast = vi.fn();
+    const { created, panel } = openedPanel({ request, refresh, toast });
+    const btn = () => document.querySelector<HTMLButtonElement>("[data-metre-action=pause]")!;
+    try {
+      panel.paint(key, view);
+      btn().click();
+      panel.reset();
+      panel.paint(key, view);
+      btn().click();
+      expect(request).toHaveBeenCalledTimes(2);
+      resolvers[0]({ ok: false, error: "old" });
+      await Promise.resolve();
+      await Promise.resolve();
+      panel.paint(key, view);
+      expect(btn().getAttribute("aria-busy")).toBe("true");
+      expect(btn().disabled).toBe(true);
+      expect(toast).not.toHaveBeenCalled();
+      expect(refresh).not.toHaveBeenCalled();
+      resolvers[1]({ ok: true });
+      await vi.waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+    } finally {
+      created.dispose();
+    }
+  });
+
   it("fills all eight data sections from the real Product RPC contract and preserves the engine name", async () => {
     document.documentElement.setAttribute("data-laolao-mode", "metre");
     document.documentElement.setAttribute("data-metre-board", "sessions");
