@@ -29,7 +29,7 @@ interface Output {
 
 interface Host {
   __laolaoSidebar?: { gwRequest?: Request };
-  __pinkieWorkbench?: { diff?: (path: string) => unknown };
+  __pinkieWorkbench?: { show?: () => unknown; diff?: (path: string) => unknown };
   PinkieArtifacts?: { openViewer?: (id: string, options: { v?: number | string }) => unknown };
 }
 
@@ -42,6 +42,7 @@ export function installEnvPanel(win: Window = window): {
   let git: GitState | null = null;
   let outputs: Output[] = [];
   let shownKey = "";
+  let failed = false;
   let timer = 0;
 
   const node = (tag: string, className: string, text?: string) => {
@@ -76,6 +77,24 @@ export function installEnvPanel(win: Window = window): {
     element.append(node("span", "pk-env__value", value));
     return element;
   };
+
+  // 工作台关着时差异会开在看不见的地方：先让它显示出来。看到了才收起面板，打不开就留着说一声。
+  async function openChange(path: string): Promise<void> {
+    const workbench = host["__pinkieWorkbench"];
+    failed = false;
+    try {
+      if (!workbench?.diff || !(await workbench.show?.())) {
+        throw new Error("workbench unavailable");
+      }
+      await workbench.diff(path);
+      if (!panel.hidden) {
+        onToggle();
+      }
+    } catch {
+      failed = true;
+      render();
+    }
+  }
 
   const section = (title: string, rows: HTMLElement[], empty: string) => {
     const element = node("section", "pk-env__section");
@@ -112,19 +131,19 @@ export function installEnvPanel(win: Window = window): {
           !AGENT_STATE.test(change.path) &&
           !(change.status === "U" && AGENT_FILES.test(change.path)),
       );
-      sections.push(
-        section(
-          changes.length ? `改动 ${changes.length}` : "改动",
-          changes.map((change) =>
-            row(
-              change.status,
-              change.path,
-              () => void host["__pinkieWorkbench"]?.diff?.(change.path),
-            ),
-          ),
-          "没有改动",
+      const changed = section(
+        changes.length ? `改动 ${changes.length}` : "改动",
+        changes.map((change) =>
+          row(change.status, change.path, () => void openChange(change.path)),
         ),
+        "没有改动",
       );
+      if (failed) {
+        const error = node("div", "pk-env__empty", "打不开这个改动");
+        error.setAttribute("role", "alert");
+        changed.querySelector("h3")?.after(error);
+      }
+      sections.push(changed);
     } else {
       sections.push(section("环境", [], git ? "不是 git 仓库" : "读不到项目"));
     }
@@ -155,6 +174,7 @@ export function installEnvPanel(win: Window = window): {
       shownKey = key;
       git = null;
       outputs = [];
+      failed = false;
       panel.replaceChildren();
     }
     const ask = async (method: string, params: Record<string, unknown>) => {
@@ -191,6 +211,7 @@ export function installEnvPanel(win: Window = window): {
 
   const onToggle = () => {
     win.localStorage.setItem(OPEN_KEY, wanted() ? "0" : "1");
+    failed = false;
     sync();
   };
   const onEvent = (event: Event) => {
@@ -200,12 +221,13 @@ export function installEnvPanel(win: Window = window): {
     }
   };
   const onVisible = () => void refresh();
-  // 窄窗口里面板盖着对话：点别处就收起。宽窗口对话已经让开，留着。
+  // 窄窗口或工作台开着时面板盖着内容：点别处就收起。宽窗口对话已经让开，留着。
   const onOutside = (event: Event) => {
-    const target = event.target as Node;
+    const target = event.target as Element;
     if (
       !panel.hidden &&
-      win.innerWidth < 1200 &&
+      (win.innerWidth < 1200 || doc.documentElement.dataset["pinkieWb"] === "on") &&
+      !target.closest?.(".pinkie-art-viewer") &&
       !panel.contains(target) &&
       !toggle.contains(target)
     ) {

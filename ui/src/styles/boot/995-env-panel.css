@@ -28,6 +28,9 @@
   padding: 6px 8px;
   border-radius: 16px;
   font-size: 12px;
+  /* 面板里是小字，底下常常是白表格：不透字。 */
+  background: var(--popover, #fff);
+  backdrop-filter: none;
 }
 .pk-env-toggle[hidden],
 .pk-env[hidden],
@@ -37,9 +40,9 @@ html[data-laolao-startup-home] :is(.pk-env-toggle, .pk-env),
 html:not(:has(.chat-main)) :is(.pk-env-toggle, .pk-env) {
   display: none;
 }
-/* 窗口够宽时对话让到左边；窄窗口盖在上面，点别处就收起（env-panel.ts 里同一个宽度） */
+/* 窗口够宽时对话让到左边；窄窗口或工作台开着时盖在上面，点别处就收起（env-panel.ts 里同样两个条件） */
 @media (min-width: 1200px) {
-  html:not([data-laolao-startup-home]):has(.pk-env:not([hidden])) .chat-main {
+  html:not([data-laolao-startup-home], [data-pinkie-wb="on"]):has(.pk-env:not([hidden])) .chat-main {
     margin-right: 282px;
   }
 }

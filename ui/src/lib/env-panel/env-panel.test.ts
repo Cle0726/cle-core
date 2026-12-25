@@ -38,9 +38,14 @@ afterEach(() => {
 
 describe("environment panel", () => {
   it("shows the folder, branch, changed files and this session's outputs, and opens them", async () => {
-    const diff = vi.fn();
+    const order: string[] = [];
+    const show = vi.fn(async () => {
+      order.push("show");
+      return true;
+    });
+    const diff = vi.fn(async () => void order.push("diff"));
     const openViewer = vi.fn();
-    host["__pinkieWorkbench"] = { diff };
+    host["__pinkieWorkbench"] = { show, diff };
     host["PinkieArtifacts"] = { openViewer };
     const { gwRequest } = open("project", {
       "pinkie.fs.git": git,
@@ -55,10 +60,42 @@ describe("environment panel", () => {
       "pinkie.fs.git",
     ]);
     const [change, output] = document.querySelectorAll<HTMLButtonElement>("button.pk-env__row");
-    change?.click();
     output?.click();
-    expect(diff).toHaveBeenCalledExactlyOnceWith("src/cart.ts");
     expect(openViewer).toHaveBeenCalledExactlyOnceWith("a", { v: 2 });
+    change?.click();
+    await vi.waitFor(() => expect(diff).toHaveBeenCalledExactlyOnceWith("src/cart.ts"));
+    // 工作台要先显示出来，差异才看得见；看到了就把面板收起，别盖住它。
+    expect(order).toEqual(["show", "diff"]);
+    await vi.waitFor(() =>
+      expect(document.querySelector<HTMLElement>(".pk-env")!.hidden).toBe(true),
+    );
+    expect(localStorage.getItem("pinkie.env-panel.open")).toBe("0");
+  });
+
+  it.each([
+    ["there is no workbench", undefined],
+    ["the workbench will not show", { show: async () => false, diff: vi.fn() }],
+    [
+      "the diff fails",
+      {
+        show: async () => true,
+        diff: async () => {
+          throw new Error("boom");
+        },
+      },
+    ],
+  ])("stays open and says so when %s", async (_why, workbench) => {
+    host["__pinkieWorkbench"] = workbench;
+    const { handle } = open("project", {
+      "pinkie.fs.git": git,
+      "pinkie.artifacts.list": { items: [] },
+    });
+    await vi.waitFor(() => expect(text()).toContain("src/cart.ts"));
+    document.querySelector<HTMLButtonElement>("button.pk-env__row")!.click();
+    await vi.waitFor(() => expect(text()).toContain("打不开这个改动"));
+    expect(document.querySelector<HTMLElement>(".pk-env")!.hidden).toBe(false);
+    await handle.refresh();
+    expect(text()).toContain("打不开这个改动");
   });
 
   it("leaves out the agent's own workspace files but keeps tracked ones the user changed", async () => {
@@ -124,8 +161,21 @@ describe("environment panel", () => {
     vi.stubGlobal("innerWidth", 820);
     click(panel);
     expect(panel.hidden).toBe(false);
+    // 从面板里打开的作品查看器盖在上面，在里面点和关掉它都不该顺手收起面板。
+    const viewer = document.body.appendChild(document.createElement("div"));
+    viewer.className = "pinkie-art-viewer";
+    click(viewer);
+    viewer.remove();
+    expect(panel.hidden).toBe(false);
     click(document.body);
     expect(panel.hidden).toBe(true);
+    // 工作台开着时对话没地方让，面板盖在上面，宽窗口也点别处就收起。
+    vi.stubGlobal("innerWidth", 1280);
+    document.querySelector<HTMLButtonElement>(".pk-env-toggle")!.click();
+    document.documentElement.dataset.pinkieWb = "on";
+    click(document.body);
+    expect(panel.hidden).toBe(true);
+    delete document.documentElement.dataset.pinkieWb;
     vi.unstubAllGlobals();
   });
 });
