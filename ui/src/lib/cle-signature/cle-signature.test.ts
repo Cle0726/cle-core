@@ -902,6 +902,21 @@ describe("steps", () => {
     expect(liveKind("read", "some_reader", {})).toBe("read");
   });
 
+  it("falls back from an empty command to cmd without inventing an execution for unknown tools", () => {
+    expect(liveKind("exec", "exec", { command: "", cmd: "npm test" })).toBe("test");
+    expect(liveKind("exec", "other_tool", { command: "", cmd: "npm test" })).toBe("test");
+    expect(liveKind("exec", "other_tool", { command: false })).toBe("tool");
+    expect(liveKind("exec", "other_tool", { command: 0 })).toBe("tool");
+    expect(liveKind("exec", "other_tool", { command: "" })).toBe("tool");
+    expect(liveKind("exec", "exec", { command: "npm run testimonials", cmd: "npm test" })).toBe(
+      "exec",
+    );
+    expect(formatToolArgText("exec", { command: "", cmd: "npm test" })).toEqual({
+      text: "npm test",
+      mono: true,
+    });
+  });
+
   it("compacts bursts, deduplicates starts, preserves failures, and celebrates key kinds", () => {
     const burst = createFakeStepsHarness();
     for (let i = 0; i < 10; i++) {
@@ -1350,6 +1365,74 @@ describe("stage-controller", () => {
     expect(mockSpaces[1]?.disposeSpy).toHaveBeenCalledOnce();
     expect(document.documentElement.hasAttribute("data-cle-live")).toBe(false);
     expect(userGroup.hasAttribute("data-cle-focus")).toBe(false);
+  });
+
+  it("lazily acquires one active Metre canvas despite quiet registration and drops it when the run ends", () => {
+    vi.useFakeTimers();
+    document.documentElement.setAttribute("data-laolao-mode", "metre");
+    const { details, stopBtn } = buildProcessCardDom({ withStopButton: true });
+    const dispose = vi.fn<() => void>();
+    const spaceLoader = vi.fn((host: HTMLElement): CleSpaceInstance => {
+      const canvas = document.createElement("canvas");
+      host.append(canvas);
+      return {
+        state: "idle",
+        svgMarkup: "<svg/>",
+        set: vi.fn(),
+        resize: vi.fn(),
+        applyTheme: vi.fn(),
+        update: vi.fn(),
+        render: vi.fn(),
+        loop: vi.fn(),
+        dispose: () => {
+          canvas.remove();
+          dispose();
+        },
+      };
+    });
+    const controller = createCleStageController({
+      reducedMotion: false,
+      webglSupported: () => true,
+      pendingImagePollMs: 0,
+      doneHoldMs: 500,
+      getSessionKey: () => "metre-quiet",
+      quietController: {
+        register: (_name, hooks) => {
+          // The actual quiet scheduler immediately invokes suspend when already in Metre.
+          hooks.suspend();
+        },
+      },
+      spaceLoader,
+    });
+    try {
+      controller.start();
+      expect(spaceLoader).not.toHaveBeenCalled();
+      details.dataset.live = "1";
+      controller.handleGatewayEvent({
+        event: "agent",
+        payload: { sessionKey: "metre-quiet", stream: "lifecycle", data: { phase: "start" } },
+      });
+      vi.advanceTimersByTime(150);
+      expect(controller.suspended).toBe(false);
+      expect(spaceLoader).toHaveBeenCalledOnce();
+      expect(details.querySelectorAll("canvas")).toHaveLength(1);
+      expect(document.documentElement.hasAttribute("data-cle-live")).toBe(true);
+
+      controller.handleGatewayEvent({
+        event: "agent",
+        payload: { sessionKey: "metre-quiet", stream: "lifecycle", data: { phase: "end" } },
+      });
+      details.removeAttribute("data-live");
+      stopBtn?.remove();
+      vi.advanceTimersByTime(1000);
+      expect(dispose).toHaveBeenCalledOnce();
+      expect(controller.space).toBeNull();
+      expect(details.querySelectorAll("canvas")).toHaveLength(0);
+      expect(details.querySelector(".cle-glyph--static")).not.toBeNull();
+      expect(document.documentElement.hasAttribute("data-cle-live")).toBe(false);
+    } finally {
+      controller.dispose();
+    }
   });
 
   it("respects reducedMotion and avoids WebGL activation or global leaks", () => {

@@ -39,7 +39,12 @@ type MentionUi = {
   input: HTMLTextAreaElement;
   items: HTMLElement[];
   active: number;
-  token: symbol;
+  value: string;
+  caret: number;
+  start: number;
+  key: string;
+  route: string;
+  agent: string;
 };
 
 /** Data placed into the prompt is JSON with `<` / `>` escaped. */
@@ -48,7 +53,7 @@ export const jsonSafe = (value: unknown): string =>
 
 export interface Mentions {
   mentionMap(key?: string): Map<string, MentionItem>;
-  mentionCandidates(query: string): Promise<Candidates>;
+  mentionCandidates(query: string, context?: { key: string; agent: string }): Promise<Candidates>;
   showMentions(input: HTMLTextAreaElement): Promise<void>;
   closeMentions(): void;
   pick(index: number): void;
@@ -81,13 +86,25 @@ export function createMentions(
   const stateOf = (node: Element): ChatPaneState | undefined =>
     node.closest<ChatPaneElement>("openclaw-chat-pane")?.state ?? kit.pane()?.state;
 
+  const mentionKey = (input: HTMLTextAreaElement) => stateOf(input)?.sessionKey || kit.currentKey();
   let mentionUi: MentionUi | null = null;
   const closeMentions = () => {
     mentionUi?.panel.remove();
     mentionUi = null;
   };
   const queryOf = (input: HTMLTextAreaElement) =>
-    parseMentionQuery(input.value, input.selectionStart ?? input.value.length);
+    input.selectionStart === input.selectionEnd
+      ? parseMentionQuery(input.value, input.selectionStart ?? input.value.length)
+      : null;
+  const stillCurrent = (ui: MentionUi) =>
+    ui.input.isConnected &&
+    doc.activeElement === ui.input &&
+    ui.input.value === ui.value &&
+    ui.input.selectionStart === ui.caret &&
+    ui.input.selectionEnd === ui.caret &&
+    mentionKey(ui.input) === ui.key &&
+    kit.currentKey() === ui.route &&
+    kit.currentAgent() === ui.agent;
 
   const fileCache = new Map<string, { at: number; value: { bound: boolean; files: string[] } }>();
   const projectFiles = async (key: string) => {
@@ -114,14 +131,18 @@ export function createMentions(
     return value;
   };
 
-  let sessionsCache: { at: number; agent: string; rows: SessionRow[] } = {
+  let sessionsCache: { at: number; agent: string; key: string; rows: SessionRow[] } = {
     at: 0,
     agent: "",
+    key: "",
     rows: [],
   };
-  const recentSessions = async (): Promise<SessionRow[]> => {
-    const agent = kit.currentAgent();
-    if (sessionsCache.agent === agent && Date.now() - sessionsCache.at < 15_000) {
+  const recentSessions = async (agent: string, key: string): Promise<SessionRow[]> => {
+    if (
+      sessionsCache.agent === agent &&
+      sessionsCache.key === key &&
+      Date.now() - sessionsCache.at < 15_000
+    ) {
       return sessionsCache.rows;
     }
     try {
@@ -142,11 +163,12 @@ export function createMentions(
       sessionsCache = {
         at: Date.now(),
         agent,
+        key,
         rows: (listed?.sessions || [])
           .filter(
             (item) =>
               item?.key &&
-              item.key !== kit.currentKey() &&
+              item.key !== key &&
               !/:subagent:/i.test(item.key) &&
               !isTemp(item.key) &&
               !item.archivedAt,
@@ -158,24 +180,27 @@ export function createMentions(
           })),
       };
     } catch {
-      // Keep the last list.
+      // Never reuse a different session or agent's results when the gateway fails.
+      return [];
     }
     return sessionsCache.rows;
   };
 
-  const mentionCandidates: Mentions["mentionCandidates"] = async (query) => {
-    const key = kit.currentKey();
+  const mentionCandidates: Mentions["mentionCandidates"] = async (
+    query,
+    { key, agent } = { key: kit.currentKey(), agent: kit.currentAgent() },
+  ) => {
     const [files, sessions] = await Promise.all([
       projectFiles(key),
       (async () => {
         if (!query) {
-          return (await recentSessions()).slice(0, 6);
+          return (await recentSessions(agent, key)).slice(0, 6);
         }
         const mode = kit.sidebarMode() || "chat";
         try {
           const found = (await kit.request(
             "pinkie.session.search",
-            { agentId: kit.currentAgent(), mode, query, limit: 8 },
+            { agentId: agent, mode, query, limit: 8 },
             5000,
           )) as { ok?: boolean; results?: Array<{ key: string; title?: string }> };
           if (found?.ok) {
@@ -186,7 +211,7 @@ export function createMentions(
         } catch {
           // Fall back to the recent list.
         }
-        return (await recentSessions())
+        return (await recentSessions(agent, key))
           .filter((item) => mentionFuzzyScore(item.title, query))
           .slice(0, 6);
       })(),
@@ -229,7 +254,9 @@ export function createMentions(
       return;
     }
     let strip = shell.querySelector<HTMLElement>(":scope > .pinkie-mention-tags");
-    const used = [...mentionMap()].filter(([label]) => input.value.includes(label));
+    const used = [...mentionMap(mentionKey(input))].filter(([label]) =>
+      input.value.includes(label),
+    );
     if (!used.length) {
       strip?.remove();
       return;
@@ -271,54 +298,65 @@ export function createMentions(
   };
 
   const pick: Mentions["pick"] = (index) => {
-    if (!mentionUi) {
+    if (!mentionUi || !stillCurrent(mentionUi)) {
+      closeMentions();
       return;
     }
-    const option = mentionUi.items[index];
-    const input = mentionUi.input;
-    const found = queryOf(input);
+    const { input, start, caret, value, key, items } = mentionUi;
+    const option = items[index];
     closeMentions();
-    if (!option || !found) {
+    if (!option) {
       return;
     }
     const kind = option.dataset.kind;
     const path = option.dataset.path || "";
     const title = option.dataset.title || "";
     const label = kind === "file" ? `@${path}` : `@「${clip(title, 24).replace(/[「」]/g, "")}」`;
-    mentionMap().set(
+    mentionMap(key).set(
       label,
       kind === "file"
         ? { kind: "file", path }
         : { kind: "session", key: option.dataset.key || "", title },
     );
-    const value = input.value;
-    const caret = input.selectionStart ?? value.length;
-    const next = `${value.slice(0, found.start)}${label} ${value.slice(caret)}`;
-    setInputValue(input, next, found.start + label.length + 1);
+    const next = `${value.slice(0, start)}${label} ${value.slice(caret)}`;
+    setInputValue(input, next, start + label.length + 1);
     paintMentionTags(input);
   };
 
   const showMentions: Mentions["showMentions"] = async (input) => {
+    closeMentions();
     const found = queryOf(input);
-    if (!found) {
+    if (!found || doc.activeElement !== input) {
+      return;
+    }
+    const panel = kit.el("div", "pinkie-mention");
+    panel.setAttribute("role", "listbox");
+    panel.setAttribute("aria-label", "提及文件或会话");
+    // The home Enter handler checks this marker even while results are pending.
+    panel.hidden = true;
+    doc.body.append(panel);
+    const ui: MentionUi = {
+      panel,
+      input,
+      value: input.value,
+      caret: input.selectionStart ?? input.value.length,
+      start: found.start,
+      key: mentionKey(input),
+      route: kit.currentKey(),
+      agent: kit.currentAgent(),
+      items: [],
+      active: 0,
+    };
+    mentionUi = ui;
+    const data = await mentionCandidates(found.query, ui);
+    if (mentionUi !== ui) {
+      return;
+    }
+    if (!stillCurrent(ui)) {
       closeMentions();
       return;
     }
-    const token = Symbol("mention");
-    if (!mentionUi) {
-      const panel = kit.el("div", "pinkie-mention");
-      panel.setAttribute("role", "listbox");
-      panel.setAttribute("aria-label", "提及文件或会话");
-      doc.body.append(panel);
-      mentionUi = { panel, input, items: [], active: 0, token };
-    }
-    mentionUi.token = token;
-    const data = await mentionCandidates(found.query);
-    if (!mentionUi || mentionUi.token !== token) {
-      return;
-    }
-    const ui = mentionUi;
-    ui.panel.replaceChildren();
+    panel.hidden = false;
     const items: HTMLElement[] = [];
     const section = <T>(label: string, rows: T[], render: (row: T) => HTMLElement) => {
       if (!rows.length) {
@@ -330,7 +368,9 @@ export function createMentions(
         option.setAttribute("role", "option");
         option.addEventListener("pointerdown", (event) => {
           event.preventDefault();
-          pick(items.indexOf(option));
+          if (mentionUi === ui) {
+            pick(items.indexOf(option));
+          }
         });
         items.push(option);
         ui.panel.append(option);
@@ -475,7 +515,7 @@ export function createMentions(
   };
 
   const hasMentions: Mentions["hasMentions"] = (input) =>
-    [...mentionMap()].some(([label]) => input.value.includes(label)) ||
+    [...mentionMap(mentionKey(input))].some(([label]) => input.value.includes(label)) ||
     pasteItems(stateOf(input)).length > 0;
 
   const composerOf = (event: Event) =>
@@ -486,13 +526,49 @@ export function createMentions(
     if (!input) {
       return;
     }
-    void showMentions(input);
+    if (input === doc.activeElement) {
+      void showMentions(input);
+    }
     paintMentionTags(input);
+  };
+  const takeMentionKey = (event: KeyboardEvent) => {
+    const ui = mentionUi;
+    if (!ui || event.target !== ui.input) {
+      return;
+    }
+    if (!stillCurrent(ui)) {
+      closeMentions();
+      return;
+    }
+    if (
+      (event.key === "Enter" || event.key === "Tab") &&
+      !event.isComposing &&
+      event.keyCode !== 229
+    ) {
+      // During lookup consume an unshifted Enter, but keep ordinary Tab navigation.
+      if (ui.panel.hidden ? event.key !== "Enter" || event.shiftKey : !ui.items.length) {
+        return;
+      }
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      if (!ui.panel.hidden) {
+        pick(ui.active);
+      }
+    }
+  };
+  const onWindowKeydown = (event: KeyboardEvent) => {
+    // The later side-by-side listener also runs in window capture.
+    if (event.key === "Enter") {
+      takeMentionKey(event);
+    }
   };
   const onKeydown = (event: KeyboardEvent) => {
     const input = composerOf(event);
     if (!input) {
       return;
+    }
+    if (mentionUi && !stillCurrent(mentionUi)) {
+      closeMentions();
     }
     const composing = event.isComposing || event.keyCode === 229;
     if (mentionUi && mentionUi.items.length) {
@@ -504,10 +580,8 @@ export function createMentions(
         highlight();
         return;
       }
-      if ((event.key === "Enter" || event.key === "Tab") && !composing) {
-        event.preventDefault();
-        event.stopImmediatePropagation();
-        pick(mentionUi.active);
+      if (event.key === "Enter" || event.key === "Tab") {
+        takeMentionKey(event);
         return;
       }
     }
@@ -549,25 +623,36 @@ export function createMentions(
     void sendWithMentions(input);
   };
   const onFocusout = (event: FocusEvent) => {
-    if (composerOf(event)) {
-      win.setTimeout(() => {
-        if (doc.activeElement !== mentionUi?.input) {
-          closeMentions();
-        }
-      }, 150);
+    if (event.target === mentionUi?.input) {
+      closeMentions();
     }
   };
-
+  const onSelectionChange = () => {
+    if (mentionUi && !stillCurrent(mentionUi)) {
+      closeMentions();
+    }
+  };
+  const sessionEvents = ["pinkie:session-selected", "popstate", "laolao:modechange"];
   const bind = () => {
     doc.addEventListener("input", onInput, true);
     doc.addEventListener("keydown", onKeydown, true);
+    win.addEventListener("keydown", onWindowKeydown, true);
     doc.addEventListener("click", onClick, true);
     doc.addEventListener("focusout", onFocusout);
+    doc.addEventListener("selectionchange", onSelectionChange);
+    for (const event of sessionEvents) {
+      win.addEventListener(event, closeMentions);
+    }
     return () => {
       doc.removeEventListener("input", onInput, true);
       doc.removeEventListener("keydown", onKeydown, true);
+      win.removeEventListener("keydown", onWindowKeydown, true);
       doc.removeEventListener("click", onClick, true);
       doc.removeEventListener("focusout", onFocusout);
+      doc.removeEventListener("selectionchange", onSelectionChange);
+      for (const event of sessionEvents) {
+        win.removeEventListener(event, closeMentions);
+      }
       closeMentions();
     };
   };

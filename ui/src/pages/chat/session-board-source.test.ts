@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   createSessionBoardGatewayRequest,
   createSessionBoardSource,
+  type SessionBoardClient,
 } from "./session-board-source.ts";
 
 describe("session board gateway request adapter", () => {
@@ -13,23 +14,56 @@ describe("session board gateway request adapter", () => {
     expect(result).toEqual({ ok: true });
   });
 
-  it("folds timeoutMs into the params object instead of passing it positionally", async () => {
-    const request = vi.fn(async () => ({ cost: 1.23 }));
+  it("sends only schema-approved params to the strict sessions.usage validator", async () => {
+    const request = vi.fn(async (_method: string, params: unknown) => {
+      if (Object.keys(params as object).some((key) => key !== "key")) {
+        throw new Error("invalid sessions.usage params: additional properties");
+      }
+      return { cost: 1.23 };
+    });
     const gwRequest = createSessionBoardGatewayRequest({ request });
-    await gwRequest("sessions.usage", { key: "agent:main:main" }, 15000);
+    await expect(gwRequest("sessions.usage", { key: "agent:main:main" }, 15000)).resolves.toEqual({
+      cost: 1.23,
+    });
     expect(request).toHaveBeenCalledWith("sessions.usage", {
       key: "agent:main:main",
-      timeoutMs: 15000,
     });
     expect(request).toHaveBeenCalledTimes(1);
     expect(request.mock.calls[0]).toHaveLength(2);
   });
 
-  it("folds timeoutMs into an empty object when params is omitted", async () => {
+  it("does not create a params object solely for a local timeout", async () => {
     const request = vi.fn(async () => null);
     const gwRequest = createSessionBoardGatewayRequest({ request });
     await gwRequest("exec.approval.list", undefined, 5000);
-    expect(request).toHaveBeenCalledWith("exec.approval.list", { timeoutMs: 5000 });
+    expect(request).toHaveBeenCalledWith("exec.approval.list", undefined);
+  });
+
+  it("bounds a slow request locally and clears the timer on resolution or rejection", async () => {
+    vi.useFakeTimers();
+    try {
+      const request = vi.fn<SessionBoardClient["request"]>();
+      request.mockResolvedValueOnce({ cost: 1 });
+      request.mockRejectedValueOnce(new Error("gateway rejected"));
+      request.mockImplementationOnce(() => new Promise(() => {}));
+      const gwRequest = createSessionBoardGatewayRequest({ request });
+      await expect(gwRequest("sessions.usage", { key: "one" }, 15000)).resolves.toEqual({
+        cost: 1,
+      });
+      expect(vi.getTimerCount()).toBe(0);
+      await expect(gwRequest("sessions.usage", { key: "two" }, 15000)).rejects.toThrow(
+        "gateway rejected",
+      );
+      expect(vi.getTimerCount()).toBe(0);
+      const stalled = expect(gwRequest("sessions.usage", { key: "three" }, 15000)).rejects.toThrow(
+        /timeout/i,
+      );
+      await vi.advanceTimersByTimeAsync(15000);
+      await stalled;
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

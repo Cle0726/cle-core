@@ -42,13 +42,28 @@ it.each(["project", "thinking"])(
       await userEvent.keyboard("{Home}");
       expect(document.activeElement).toBe(rows[0]);
       rows[1].hidden = true;
-      rows[1].style.display = "none";
+      // The production flex declaration beats the UA [hidden] rule. A
+      // hidden item must still be excluded from keyboard navigation.
+      expect(getComputedStyle(rows[1]).display).toBe("flex");
       await userEvent.keyboard("{ArrowDown}");
       expect(document.activeElement).toBe(rows[2]);
       await userEvent.keyboard("{End}");
       expect(document.activeElement).toBe(rows.at(-1));
       await userEvent.keyboard("{ArrowDown}");
       expect(document.activeElement).toBe(rows[0]);
+      // Reopening must not accumulate key handlers or include a hidden item.
+      await trigger.click();
+      const reopened = [
+        ...document.querySelectorAll<HTMLButtonElement>(".pinkie-style-menu__item"),
+      ];
+      expect(document.querySelectorAll(".pinkie-style-menu")).toHaveLength(1);
+      await userEvent.keyboard("{Home}");
+      reopened[1].disabled = true;
+      if (reopened.length > 3) {
+        reopened[2].hidden = true;
+      }
+      await userEvent.keyboard("{ArrowDown}");
+      expect(document.activeElement).toBe(reopened.at(-1));
       await userEvent.keyboard("{Escape}");
       expect(document.querySelector(".pinkie-style-menu")).toBeNull();
       expect(document.activeElement).toBe(pane.querySelector(".pinkie-chip--mode"));
