@@ -40,6 +40,8 @@ type Kit = {
   settings: () => QuickSettingsProps | undefined;
 };
 
+type CatalogModel = ModelLike & { sources?: readonly string[] };
+
 type SettingsHost = Window & {
   __pinkieNativeBridge?: { savePrefs(patch: Record<string, unknown>): Promise<unknown> };
   __pinkieMotion?: { readonly reduce: boolean; set(value: boolean): void };
@@ -51,7 +53,7 @@ type SettingsHost = Window & {
   };
   __laolaoModelPickerCatalog?: {
     load(agent: string): Promise<ModelLike[]>;
-    present: (models: ModelLike[], value: string) => ModelLike[];
+    present: (models: ModelLike[], value: string) => CatalogModel[];
     group: (model: ModelLike) => string;
   };
 };
@@ -300,7 +302,26 @@ export function productSettingsPanel({
     const abilityStatus = status(ability);
     let current = "",
       configQueue = Promise.resolve(),
-      models: ModelLike[] = [];
+      models: CatalogModel[] = [];
+    const modelChoices: Array<readonly [CatalogModel, HTMLButtonElement]> = [];
+    function matchesCurrent(item: CatalogModel) {
+      return (
+        Boolean(current) &&
+        (item.sources?.includes(current) ||
+          item.provider + "/" + item.id === current ||
+          item.id === current)
+      );
+    }
+    function paintModelSelection() {
+      const selected = models.find(matchesCurrent);
+      picker.textContent = selected?.name || current || "由碧琪自动选择";
+      for (const [item, b] of modelChoices) {
+        const on = matchesCurrent(item);
+        b.classList.toggle("is-selected", on);
+        b.setAttribute("aria-selected", String(on));
+      }
+      return selected;
+    }
     function paintConfig(config: Record<string, unknown>) {
       const agents = isObject(config.agents) ? config.agents : {},
         defaults = isObject(agents.defaults) ? agents.defaults : {};
@@ -310,14 +331,7 @@ export function productSettingsPanel({
           : isObject(defaults.model) && typeof defaults.model.primary === "string"
             ? defaults.model.primary
             : "";
-      const selected = models.find((m) => m.id === current || m.provider + "/" + m.id === current);
-      picker.textContent = selected?.name || current || "由碧琪自动选择";
-      for (const b of list.querySelectorAll("button")) {
-        b.setAttribute(
-          "aria-selected",
-          String(b.dataset.ref === current || b.dataset.id === current),
-        );
-      }
+      paintModelSelection();
       think.paint(thinkingValue(config));
       speed.paint(fastModeValue(config));
       const id = matchingPreset(config);
@@ -414,14 +428,9 @@ export function productSettingsPanel({
           );
           Object.assign(b.dataset, { group: catalog.group(m), id: m.id, ref });
           b.setAttribute("role", "option");
-          b.setAttribute("aria-selected", String(ref === current || m.id === current));
+          modelChoices.push([m, b]);
         }
-        const selected = models.find(
-          (m) => m.id === current || m.provider + "/" + m.id === current,
-        );
-        if (selected?.name) {
-          picker.textContent = selected.name;
-        }
+        const selected = paintModelSelection();
         if (groups.size) {
           show(selected ? catalog.group(selected) : [...groups][0]);
           picker.disabled = false;

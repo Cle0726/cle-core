@@ -9,6 +9,11 @@
  * mutable state and touches no custom legacy window globals globals.
  */
 
+import {
+  workbenchTerminalTheme,
+  type TerminalTheme,
+  type WorkbenchThemeColors,
+} from "../../components/terminal/terminal-theme.ts";
 import type { FsStatusInfo } from "./types.ts";
 
 /** A clickable toast action, shown alongside a toast message. */
@@ -399,6 +404,7 @@ export interface TerminalPanelElement extends HTMLElement {
   client: TerminalClient;
   agentId: string;
   themeMode: "light" | "dark";
+  themeProvider?: () => TerminalTheme;
   available: boolean;
   tabs: TerminalTab[];
   activeId: string;
@@ -514,9 +520,6 @@ export interface WorkbenchTerminalDeps {
     cwd: string,
     buffer: unknown,
   ) => void;
-  /** Hashed-asset URL of the ghostty-web bundle to monkey-patch for theme injection
-   *  (follows the host app's own packaged asset filename). */
-  ghosttyModuleUrl: string;
   /** Reads the host app's current theme colors, used at terminal-open time. */
   getThemeColors: () => ThemeColors;
   /** Opens/closes the bottom panel and selects its active tab. */
@@ -546,51 +549,10 @@ export interface TerminalTypeOptions {
 }
 
 /** Theme color tokens the host app derives from its current skin (dark/light aware). */
-export interface ThemeColors {
-  bg: string;
-  text: string;
-  accent: string;
-  cle: string;
-  dark: boolean;
-}
+export type ThemeColors = WorkbenchThemeColors;
 
-/** The xterm-style 16-color ANSI palette plus base colors `terminalTheme` produces. */
-export interface TerminalThemePalette {
-  background: string;
-  foreground: string;
-  cursor: string;
-  cursorAccent: string;
-  selectionBackground: string;
-  black: string;
-  red: string;
-  green: string;
-  yellow: string;
-  blue: string;
-  magenta: string;
-  cyan: string;
-  white: string;
-  brightBlack: string;
-  brightRed: string;
-  brightGreen: string;
-  brightYellow: string;
-  brightBlue: string;
-  brightMagenta: string;
-  brightCyan: string;
-  brightWhite: string;
-}
-
-/** Minimal surface of the dynamically-imported ghostty-web `Terminal` class this module
- *  monkey-patches (it does not support theme switching after `open()` natively). */
-interface GhosttyTerminalInstance {
-  options: { theme?: Record<string, string> };
-}
-interface GhosttyTerminalProto extends GhosttyTerminalInstance {
-  open: (parent?: Node) => unknown;
-  pkThemed?: boolean;
-}
-interface GhosttyTerminalCtor {
-  prototype: GhosttyTerminalProto;
-}
+/** Native equivalent of the original workbench-only Ghostty palette. */
+export type TerminalThemePalette = ReturnType<typeof workbenchTerminalTheme>;
 
 /** The terminal bridge's external surface. Owns what used to be the module-level
  *  `terminalEl` as a private field inside this factory's closure instead. */
@@ -773,6 +735,7 @@ export function createWorkbenchTerminalBridge(
     created.client = client;
     created.agentId = agentId;
     created.themeMode = themeMode;
+    created.themeProvider = terminalTheme;
     created.available = true;
     terminalEl = created;
     return created;
@@ -782,66 +745,18 @@ export function createWorkbenchTerminalBridge(
     terminalEl = null;
   }
 
-  let ghosttyPatchPromise: Promise<void> | null = null;
-
   function terminalTheme(): TerminalThemePalette {
-    const c = deps.getThemeColors();
-    const dark = c.dark;
-    return {
-      background: c.bg,
-      foreground: c.text,
-      cursor: c.accent,
-      cursorAccent: c.bg,
-      selectionBackground: c.accent,
-      black: dark ? "#2a2130" : "#3b3340",
-      red: "#ff6b81",
-      green: dark ? "#5fd3a8" : "#0f9f72",
-      yellow: dark ? "#f6c76f" : "#b7791f",
-      blue: c.cle,
-      magenta: c.accent,
-      cyan: dark ? "#7bd3dd" : "#0e8a96",
-      white: dark ? "#e9e2e7" : "#5c5360",
-      brightBlack: dark ? "#6f6070" : "#8a7f8c",
-      brightRed: "#ff8fa0",
-      brightGreen: "#7fe0bb",
-      brightYellow: "#ffd98a",
-      brightBlue: "#8ccaff",
-      brightMagenta: "#ff9cbc",
-      brightCyan: "#9be3ea",
-      brightWhite: dark ? "#ffffff" : "#2a2130",
-    };
+    return workbenchTerminalTheme(deps.getThemeColors());
   }
 
-  // ghostty-web 的终端打开后不支持换配色（源码里明确写了），所以在 Terminal.prototype.open 前面套一层：
-  // 打开在工作台卡片里的终端先换成 C.le. 配色；应用自带的终端面板不受影响。模块地址跟随 OpenClaw 打包文件名。
+  // Keep the bridge's existing callable contract, but inject the theme on the
+  // owning element. Each future tab resolves its skin when it opens; no hashed
+  // module URL, global prototype mutation, or impact on the app terminal.
   function patchGhostty(): Promise<void> {
-    if (!ghosttyPatchPromise) {
-      ghosttyPatchPromise = import(deps.ghosttyModuleUrl)
-        .then((mod: { Terminal?: GhosttyTerminalCtor }) => {
-          const ctor = mod.Terminal;
-          if (!ctor || ctor.prototype.pkThemed) {
-            return;
-          }
-          const open = ctor.prototype.open;
-          ctor.prototype.open = function (this: GhosttyTerminalProto, parent?: Node): unknown {
-            try {
-              const host =
-                parent instanceof Node
-                  ? ((parent.getRootNode() as { host?: Element }).host ?? null)
-                  : null;
-              if (host?.closest(".pk-wb-term")) {
-                this.options.theme = { ...this.options.theme, ...terminalTheme() };
-              }
-            } catch {
-              /* ghostty-web internals vary by build; theme injection is best-effort. */
-            }
-            return open.call(this, parent);
-          };
-          ctor.prototype.pkThemed = true;
-        })
-        .catch(() => {});
+    if (terminalEl) {
+      terminalEl.themeProvider = terminalTheme;
     }
-    return ghosttyPatchPromise;
+    return Promise.resolve();
   }
 
   function terminalType(
@@ -1080,7 +995,6 @@ export function renderPanel(deps: WorkbenchPanelDeps): void {
         deps.panelBody.append(card);
         return;
       }
-      void bridge.patchGhostty();
       const box = deps.el("div", "pk-wb-term");
       const agentId = state.info?.agentId ?? state.mode;
       const themeMode = deps.isLightTheme() ? "light" : "dark";
