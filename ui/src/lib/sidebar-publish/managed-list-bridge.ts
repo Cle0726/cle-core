@@ -15,6 +15,8 @@ import type { FolderValidationRequest } from "../sidebar-state/projects.ts";
 const KEY = "PinkieSessionList";
 type Target = Record<string, unknown>;
 export interface ManagedListSource {
+  render(section: unknown, options: unknown): void;
+  handleLinkClick(key: unknown, event: unknown): boolean;
   invalidate(): void;
   chooseFolder(path: string, request?: FolderValidationRequest): Promise<unknown>;
   viewChildren(key: string): void;
@@ -29,14 +31,22 @@ export function offerManagedListBridge(target: Target = globalThis as unknown as
   const slot: { source: ManagedListSource | null } = { source: null };
   const live = () => (target[KEY] === bridge ? slot.source : null);
   const bridge = {
-    render: () => live()?.invalidate(),
+    render: (...args: [section?: unknown, options?: unknown]) => {
+      const source = live();
+      // The historical no-argument call is an explicit refresh.
+      if (!args.length) {
+        source?.invalidate();
+      } else {
+        source?.render(args[0], args[1]);
+      }
+    },
     invalidate: () => live()?.invalidate(),
     chooseFolder: (path = "", request?: FolderValidationRequest) =>
       (request ? live()?.chooseFolder(path, request) : live()?.chooseFolder(path)) ??
       Promise.resolve(null),
     viewChildren: (key: string) => live()?.viewChildren(key),
     beginRename: (key: string) => live()?.beginRename(key),
-    handleLinkClick: () => false, // Native Lit link owns clicks; legacy receives its own events.
+    handleLinkClick: (key: unknown, event: unknown) => live()?.handleLinkClick(key, event) ?? false,
     isBadTitle,
     buildTree,
     recentPage,
