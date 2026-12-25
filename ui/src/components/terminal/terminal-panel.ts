@@ -10,7 +10,7 @@ import { property, state } from "lit/decorators.js";
 import { t } from "../../i18n/index.ts";
 import { TerminalConnection, type TerminalGatewayClient } from "./terminal-connection.ts";
 import { createIsolatedGhosttyTerminal } from "./terminal-runtime.ts";
-import { terminalTheme } from "./terminal-theme.ts";
+import { terminalTheme, type TerminalTheme } from "./terminal-theme.ts";
 
 // Inline icon set (self-contained; the Control UI blocks external asset loads).
 const TERMINAL_GLYPH = svg`<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4l3 3-3 3M8 11h5" /></svg>`;
@@ -134,6 +134,12 @@ export class OpenClawTerminalPanel extends LitElement {
   @property({ type: Boolean }) available = false;
   /** Active Control UI color mode, mirrored into the terminal theme. */
   @property({ attribute: false }) themeMode: "dark" | "light" = "dark";
+  /** Workbench-only palette factory, scoped to this panel rather than Ghostty globally. */
+  @property({ attribute: false }) themeProvider?: () => TerminalTheme;
+
+  private currentTheme(): TerminalTheme {
+    return this.themeProvider?.() ?? terminalTheme(this.themeMode);
+  }
   /**
    * Terminal-only document mode (`?view=terminal`), used by the mobile apps'
    * WebViews: fills the viewport, always open while available, no dock chrome.
@@ -220,8 +226,8 @@ export class OpenClawTerminalPanel extends LitElement {
         void this.restoreSessions();
       }
     }
-    if (changed.has("themeMode")) {
-      const theme = terminalTheme(this.themeMode);
+    if (changed.has("themeMode") || changed.has("themeProvider")) {
+      const theme = this.currentTheme();
       for (const tab of this.tabs) {
         // ghostty-web 0.4.0 ignores options.theme after open() (its option
         // handler only warns), so update the renderer directly and force one
@@ -390,31 +396,34 @@ export class OpenClawTerminalPanel extends LitElement {
     const tabRef = { current: undefined as TerminalTabState | undefined };
     let controller: GhosttyTerminalController;
     try {
-      controller = await createIsolatedGhosttyTerminal({
-        parent: host,
-        readOnly: false,
-        terminalOptions: {
-          fontSize: 13,
-          fontFamily: TERMINAL_FONT_FAMILY,
-          cursorBlink: true,
-          theme: terminalTheme(this.themeMode),
-          scrollback: 5000,
+      controller = await createIsolatedGhosttyTerminal(
+        {
+          parent: host,
+          readOnly: false,
+          terminalOptions: {
+            fontSize: 13,
+            fontFamily: TERMINAL_FONT_FAMILY,
+            cursorBlink: true,
+            theme: this.currentTheme(),
+            scrollback: 5000,
+          },
+          // The browser controller owns these subscriptions and their teardown.
+          // Ignore startup callbacks until the Gateway session is adopted.
+          onData: (bytes) => {
+            const sessionId = tabRef.current?.gatewaySessionId;
+            if (sessionId) {
+              void connection.input(sessionId, TERMINAL_INPUT_DECODER.decode(bytes));
+            }
+          },
+          onResize: ({ columns, rows }) => {
+            const sessionId = tabRef.current?.gatewaySessionId;
+            if (sessionId) {
+              void connection.resize(sessionId, columns, rows);
+            }
+          },
         },
-        // The browser controller owns these subscriptions and their teardown.
-        // Ignore startup callbacks until the Gateway session is adopted.
-        onData: (bytes) => {
-          const sessionId = tabRef.current?.gatewaySessionId;
-          if (sessionId) {
-            void connection.input(sessionId, TERMINAL_INPUT_DECODER.decode(bytes));
-          }
-        },
-        onResize: ({ columns, rows }) => {
-          const sessionId = tabRef.current?.gatewaySessionId;
-          if (sessionId) {
-            void connection.resize(sessionId, columns, rows);
-          }
-        },
-      });
+        () => this.currentTheme(),
+      );
     } catch (error) {
       host.remove();
       throw error;

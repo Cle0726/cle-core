@@ -119,7 +119,9 @@ const isUserInternalTurn = (raw: string): boolean =>
 const conceal = (element: HTMLElement, marker: string): void => {
   element.hidden = true;
   element.setAttribute(marker, "true");
-  element.style.setProperty("display", "none");
+  // Retained stream/process styles force display:block !important on timeline
+  // rows. Keep the legacy concealment priority until the recovery marker is cleared.
+  element.style.setProperty("display", "none", "important");
 };
 
 const reveal = (element: HTMLElement, marker: string): void => {

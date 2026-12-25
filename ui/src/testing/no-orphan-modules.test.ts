@@ -20,11 +20,6 @@ type OrphanEntry = readonly [path: string, laolaoInjection: string, wiredBy: str
 
 // 测试基建 / 构建别名：设计上只被测试或构建配置引用，不属于「待接线」。
 const KNOWN_TEST_ONLY_INFRA: readonly OrphanEntry[] = [
-  [
-    "lib/browser-redact.ts",
-    "源码未标注注入名(待协调者确认)",
-    "vitest/vite 别名引用(非 main.ts 链)",
-  ],
   ["pages/community-plugins/fixtures.ts", "源码未标注注入名(待协调者确认)", "仅测试引用(测试基建)"],
   ["test-helpers/chat-model.ts", "源码未标注注入名(待协调者确认)", "仅测试引用(测试基建)"],
   ["test-helpers/control-ui-e2e.ts", "源码未标注注入名(待协调者确认)", "仅测试引用(测试基建)"],
