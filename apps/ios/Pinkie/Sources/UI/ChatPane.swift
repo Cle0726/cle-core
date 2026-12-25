@@ -83,21 +83,22 @@ struct ChatPane<Desk: View>: View {
             .animation(self.still ? .easeOut(duration: 0.2) : .spring(response: 0.38, dampingFraction: 0.8), value: self.rows.count)
         }
         .scrollPosition(self.$position)
-        .onScrollGeometryChange(for: Bool.self) { awayFromLatest(contentHeight: $0.contentSize.height, visibleBottom: $0.visibleRect.maxY) } action: { _, now in
-            withAnimation(self.still ? .easeOut(duration: 0.2) : .spring(response: 0.3, dampingFraction: 0.75)) { self.away = now }
-        }
+        .onScrollGeometryChange(for: Bool.self) { awayFromLatest(contentHeight: $0.contentSize.height, visibleBottom: $0.visibleRect.maxY) } action: { _, now in self.away = now }
         .overlay(alignment: .bottom) {
-            if self.away {
-                Button {
-                    withAnimation(self.still ? nil : .spring(response: 0.45, dampingFraction: 0.85)) { self.position.scrollTo(edge: .bottom) }
-                } label: {
-                    Image(systemName: "arrow.down").font(.system(size: 17, weight: .semibold)).foregroundStyle(Glass.ink).frame(width: 40, height: 40).glass(.circle)
+            // Only the button animates. An animation around the scroll itself froze the app halfway:
+            // the lazy rows change height as they come in, and the moving target never settled.
+            ZStack {
+                if self.away {
+                    Button { self.position.scrollTo(edge: .bottom) } label: {
+                        Image(systemName: "arrow.down").font(.system(size: 17, weight: .semibold)).foregroundStyle(Glass.ink).frame(width: 40, height: 40).glass(.circle)
+                    }
+                    .buttonStyle(Jelly())
+                    .accessibilityLabel("回到最新")
+                    .padding(.bottom, 10)
+                    .transition(self.still ? .opacity : .scale.combined(with: .opacity))
                 }
-                .buttonStyle(Jelly())
-                .accessibilityLabel("回到最新")
-                .padding(.bottom, 10)
-                .transition(self.still ? .opacity : .scale.combined(with: .opacity))
             }
+            .animation(self.still ? .easeOut(duration: 0.2) : .spring(response: 0.3, dampingFraction: 0.75), value: self.away)
         }
         .defaultScrollAnchor(.bottom)
         .scrollDismissesKeyboard(.interactively)
