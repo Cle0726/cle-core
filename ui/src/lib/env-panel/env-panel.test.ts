@@ -39,6 +39,14 @@ afterEach(() => {
 });
 
 describe("environment panel", () => {
+  it.each(["chat", "project", "thinking", "learning", "unrestricted", "metre"])(
+    "has its button in %s mode",
+    (mode) => {
+      open(mode, {});
+      expect(document.querySelector<HTMLElement>(".pk-env-toggle")!.hidden).toBe(false);
+    },
+  );
+
   it("can stop a review that has no task rows yet", async () => {
     const { gwRequest } = open("project", {
       "pinkie.fs.git": git,
@@ -276,8 +284,8 @@ describe("environment panel", () => {
     expect(text()).toContain("还没有");
   });
 
-  it("stays out of chat mode and remembers being closed", () => {
-    const { gwRequest } = open("chat", {});
+  it("waits until the mode is known and remembers being closed", () => {
+    const { gwRequest } = open("", {});
     const toggle = document.querySelector<HTMLButtonElement>(".pk-env-toggle")!;
     expect(toggle.hidden).toBe(true);
     expect(document.querySelector<HTMLElement>(".pk-env")!.hidden).toBe(true);

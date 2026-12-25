@@ -14,7 +14,6 @@ import {
 } from "../../pages/chat/deep-think-helpers.ts";
 import { envIcon, type EnvIcon } from "./env-icons.ts";
 
-const MODES = new Set(["project", "learning", "unrestricted"]);
 const OPEN_KEY = "pinkie.env-panel.open";
 const LIMIT = 30;
 // PR 要跑 gh、连接器和手机状态很少变：一分钟问一次就够，别跟着面板的 8 秒走。
@@ -110,7 +109,8 @@ export function installEnvPanel(win: Window = window): {
   panel.hidden = true;
 
   const sessionKey = () => new URL(win.location.href).searchParams.get("session") || "";
-  const available = () => MODES.has(doc.documentElement.dataset["laolaoMode"] || "");
+  // 所有模式都有；页面还没认出是什么模式时先不放。
+  const available = () => Boolean(doc.documentElement.dataset["laolaoMode"]);
   const wanted = () => win.localStorage.getItem(OPEN_KEY) === "1";
 
   const row = (label: string, value: string, onClick?: () => void, icon?: EnvIcon) => {
@@ -402,9 +402,9 @@ export function installEnvPanel(win: Window = window): {
         ),
       );
     } else {
-      const environment = section("环境", [], git ? "不是 git 仓库" : "读不到项目");
-      environment.append(...projectRows());
-      sections.push(environment);
+      // 唠嗑这类没有项目的会话不用提 git；一行都没有时才说一句。
+      const rows = projectRows();
+      sections.push(section("环境", rows, git ? "不是 git 仓库" : "读不到项目"));
     }
     if (connectors.length) {
       sections.push(
