@@ -75,6 +75,8 @@ extension View {
 }
 
 struct MainPill: ButtonStyle {
+    /// Busy or done: disabled, but the button keeps its full colour so the spinner reads as progress.
+    var working = false
     @Environment(\.isEnabled) private var enabled
 
     func makeBody(configuration: Configuration) -> some View {
@@ -84,11 +86,13 @@ struct MainPill: ButtonStyle {
             .padding(.horizontal, 20)
             .frame(minHeight: 50)
             .background(Glass.primary, in: .capsule)
-            .opacity(self.enabled ? (configuration.isPressed ? 0.75 : 1) : 0.35)
+            .opacity(self.enabled || self.working ? 1 : 0.35)
+            .squash(configuration.isPressed)
     }
 }
 
 struct QuietPill: ButtonStyle {
+    var working = false
     @Environment(\.isEnabled) private var enabled
 
     func makeBody(configuration: Configuration) -> some View {
@@ -99,7 +103,8 @@ struct QuietPill: ButtonStyle {
             .frame(minHeight: 50)
             .background(Glass.fill, in: .capsule)
             .overlay(Capsule().strokeBorder(Glass.edge, lineWidth: 1))
-            .opacity(self.enabled ? (configuration.isPressed ? 0.6 : 1) : 0.4)
+            .opacity(self.enabled || self.working ? 1 : 0.4)
+            .squash(configuration.isPressed)
     }
 }
 
@@ -110,10 +115,10 @@ struct RoundButton: View {
 
     var body: some View {
         Button(action: self.action) {
-            Image(systemName: self.icon).font(.system(size: 18, weight: .semibold)).frame(width: 46, height: 46).contentShape(.circle)
+            // The glass is part of the label, so the whole circle squashes.
+            Image(systemName: self.icon).font(.system(size: 18, weight: .semibold)).frame(width: 46, height: 46).contentShape(.circle).glass(.circle)
         }
-        .buttonStyle(.plain)
-        .glass(.circle)
+        .buttonStyle(Jelly(down: 0.86))
         .accessibilityLabel(self.label)
     }
 }

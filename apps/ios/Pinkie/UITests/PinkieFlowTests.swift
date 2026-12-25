@@ -138,8 +138,12 @@ final class PinkieFlowTests: XCTestCase {
         secret.typeText("e2e-password")
         // With the keyboard up the button must still be there.
         self.shot("10-signup-keyboard")
-        XCTAssertTrue(self.app.buttons["注册并登录"].isHittable, "键盘挡住了注册按钮")
-        self.app.buttons["注册并登录"].tap()
+        let go = self.app.buttons["注册并登录"]
+        XCTAssertTrue(go.isHittable, "键盘挡住了注册按钮")
+        // It lights up a moment after the last letter; a tap on the grey button does nothing.
+        let lit = self.expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: go)
+        self.wait(for: [lit], timeout: 20)
+        go.tap()
         _ = self.see("验证码不对")
         self.shot("11-signup-wrong-code")
         self.empty("验证码")

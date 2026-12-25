@@ -38,6 +38,7 @@ struct CardPreview: View {
         .disabled(self.doing.busy)
         .padding(14)
         .glass(.rect(cornerRadius: Glass.Radius.card, style: .continuous))
+        .shake(self.doing.problem)
         .id(self.card.id)
     }
 
@@ -51,6 +52,7 @@ struct CardPreview: View {
                         self.doing.run { try await self.cards.answer(self.card, picks: [option.label], note: "") }
                     } label: { ChoiceRow(option: option, sending: self.doing.busy && self.sending == option.label) }
                         .buttonStyle(RowPress())
+                        .poke()
                 }
             }
         }
@@ -90,13 +92,6 @@ private struct ChoiceRow: View {
     }
 }
 
-/// A list row lights up while the finger is on it.
-private struct RowPress: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label.background(configuration.isPressed ? Glass.line : .clear)
-    }
-}
-
 private struct OptionLabel: View {
     let option: PinkieCard.Option
     let picked: Bool
@@ -125,6 +120,7 @@ struct CardSheet: View {
     @State private var refusing = false
     @State private var picks: Set<String> = []
     @State private var doing = Doing()
+    @State private var done = false
 
     init(cards: PinkieCards, card: PinkieCard, onClose: @escaping () -> Void) {
         self.cards = cards
@@ -142,7 +138,7 @@ struct CardSheet: View {
             }
             .scrollBounceBehavior(.basedOnSize)
             Problem(text: self.doing.problem).frame(maxWidth: .infinity)
-            HStack(spacing: 10) { self.buttons }.disabled(self.doing.busy)
+            HStack(spacing: 10) { self.buttons }.disabled(self.doing.busy).shake(self.doing.problem)
         }
     }
 
@@ -203,9 +199,14 @@ struct CardSheet: View {
         Button {
             self.doing.run {
                 try await work()
+                // The tick shows for a moment before the sheet leaves, so the yes is seen to have gone through.
+                self.done = true
+                try? await Task.sleep(for: .milliseconds(600))
                 self.onClose()
             }
-        } label: { Text(label).frame(maxWidth: .infinity) }.buttonStyle(MainPill())
+        } label: { PillFace(text: label, busy: self.doing.busy && !self.done, done: self.done).frame(maxWidth: .infinity) }
+            .buttonStyle(MainPill(working: self.doing.busy || self.done))
+            .poke()
     }
 }
 
@@ -213,6 +214,7 @@ struct CommandCard: View {
     let cards: PinkieCards
     let command: PinkieCommand
     @State private var doing = Doing()
+    @State private var allowing = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -223,15 +225,22 @@ struct CommandCard: View {
                 .cell()
             Problem(text: self.doing.problem)
             HStack(spacing: 10) {
-                Button { self.answer(false) } label: { Text("不允许").frame(maxWidth: .infinity) }.buttonStyle(QuietPill())
-                Button { self.answer(true) } label: { Text("允许一次").frame(maxWidth: .infinity) }.buttonStyle(MainPill())
+                Button { self.answer(false) } label: { PillFace(text: "不允许", busy: self.doing.busy && !self.allowing).frame(maxWidth: .infinity) }
+                    .buttonStyle(QuietPill(working: self.doing.busy && !self.allowing))
+                Button { self.answer(true) } label: { PillFace(text: "允许一次", busy: self.doing.busy && self.allowing).frame(maxWidth: .infinity) }
+                    .buttonStyle(MainPill(working: self.doing.busy && self.allowing))
+                    .poke()
             }
             .disabled(self.doing.busy)
+            .shake(self.doing.problem)
         }
         .padding(14)
         .glass(.rect(cornerRadius: Glass.Radius.card, style: .continuous))
         .id(self.command.id)
     }
 
-    private func answer(_ allow: Bool) { self.doing.run { try await self.cards.resolve(self.command, allow: allow) } }
+    private func answer(_ allow: Bool) {
+        self.allowing = allow
+        self.doing.run { try await self.cards.resolve(self.command, allow: allow) }
+    }
 }

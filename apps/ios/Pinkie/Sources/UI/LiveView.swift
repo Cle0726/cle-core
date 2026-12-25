@@ -5,8 +5,13 @@ struct MiniWindow: View {
     let live: PinkieLive
     let onOpen: () -> Void
     let onClose: () -> Void
+    /// Width of the page it floats over, to know which side it is nearer to.
+    let span: CGFloat
     @State private var moved = CGSize.zero
-    @GestureState private var moving = CGSize.zero
+    @State private var moving = CGSize.zero
+    @State private var held = false
+    @State private var arrived = false
+    @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some View {
         ZStack(alignment: .topTrailing) {
@@ -24,20 +29,51 @@ struct MiniWindow: View {
         .frame(width: 184)
         .background(.black)
         .clipShape(.rect(cornerRadius: Glass.Radius.cell, style: .continuous))
-        .shadow(color: .black.opacity(0.25), radius: 14, y: 6)
+        .overlay(RoundedRectangle(cornerRadius: Glass.Radius.cell, style: .continuous).strokeBorder(Glass.accent.opacity(self.live.state.working == nil ? 0 : 1), lineWidth: 2).allowsHitTesting(false))
+        .shadow(color: .black.opacity(0.25), radius: self.held ? 22 : 14, y: self.held ? 12 : 6)
+        // It grows out of the screen button in the top corner, and lifts while held.
+        .scaleEffect(motionScale(self.held ? 1.05 : self.arrived ? 1 : 0.4, still: self.still), anchor: self.arrived ? .center : .topTrailing)
+        .opacity(self.arrived ? 1 : 0)
+        .animation(.spring(response: 0.3, dampingFraction: 0.55), value: self.held)
         .offset(x: self.moved.width + self.moving.width, y: self.moved.height + self.moving.height)
-        .simultaneousGesture(DragGesture(minimumDistance: 8)
-            .updating(self.$moving) { value, state, _ in state = value.translation }
-            .onEnded {
-                self.moved.width += $0.translation.width
-                self.moved.height += $0.translation.height
+        .simultaneousGesture(DragGesture(minimumDistance: 8, coordinateSpace: .global)
+            .onChanged {
+                self.held = true
+                self.moving = $0.translation
+            }
+            .onEnded { value in
+                let left = -(self.span - 184 - 28)
+                let x = self.moved.width + value.translation.width
+                withAnimation(self.still ? nil : .spring(response: 0.42, dampingFraction: 0.62)) {
+                    // It rests against whichever side it is nearer to.
+                    self.moved = CGSize(width: x < left / 2 ? left : 0, height: self.moved.height + value.translation.height)
+                    self.moving = .zero
+                }
+                self.held = false
             })
+        .sensoryFeedback(.impact(weight: .light), trigger: self.held)
+        .onAppear { withAnimation(self.still ? .easeOut(duration: 0.2) : .spring(response: 0.45, dampingFraction: 0.65)) { self.arrived = true } }
         .task { await self.live.followScreen(.small) }
     }
 
     private var shape: CGFloat {
         guard let frame = self.live.frame, frame.width > 0, frame.height > 0 else { return 1.6 }
         return CGFloat(frame.width) / CGFloat(frame.height)
+    }
+}
+
+/// Where your finger landed on the computer's screen.
+private struct FingerMark: View {
+    @State private var gone = false
+    @Environment(\.accessibilityReduceMotion) private var still
+
+    var body: some View {
+        Circle()
+            .fill(Color.white.opacity(self.gone ? 0 : 0.55))
+            .frame(width: 40, height: 40)
+            .scaleEffect(motionScale(self.gone ? 1.3 : 0.3, still: self.still))
+            .onAppear { withAnimation(.easeOut(duration: 0.45)) { self.gone = true } }
+            .accessibilityHidden(true)
     }
 }
 
@@ -70,8 +106,9 @@ struct LiveView: View {
                 Spacer()
                 Text(self.live.state.label).font(.subheadline.weight(.semibold)).padding(.horizontal, 18).padding(.vertical, 12).glass(.capsule)
                 Spacer()
-                Button(mine ? "交还" : "接管") { self.doing.run { if mine { try await self.live.handBack() } else { try await self.live.takeOver() } } }
-                    .buttonStyle(MainPill())
+                Button { self.doing.run { if mine { try await self.live.handBack() } else { try await self.live.takeOver() } } } label: { PillFace(text: mine ? "交还" : "接管", busy: self.doing.busy) }
+                    .buttonStyle(MainPill(working: self.doing.busy))
+                    .poke()
                     .disabled(self.doing.busy || !(mine || self.live.state.available))
             }
             .padding(.horizontal, 14)
@@ -110,6 +147,8 @@ private struct ScreenPane: View {
     @State private var pan = CGSize.zero
     @State private var pinchFrom: CGFloat?
     @State private var dragged = CGSize.zero
+    @State private var finger = CGPoint.zero
+    @State private var touches = 0
 
     var body: some View {
         GeometryReader { space in
@@ -118,10 +157,14 @@ private struct ScreenPane: View {
                 .frame(width: space.size.width, height: space.size.height)
                 .scaleEffect(self.zoom)
                 .offset(self.pan)
+                .overlay { self.edge(space.size) }
                 .contentShape(.rect)
                 .gesture(self.taps(mapper))
                 .simultaneousGesture(self.drag(mapper))
                 .simultaneousGesture(self.pinch(mapper))
+                .overlay(alignment: .topLeading) {
+                    if self.touches > 0 { FingerMark().id(self.touches).position(self.finger).allowsHitTesting(false) }
+                }
         }
         .clipped()
         .overlay { if self.live.frame == nil, self.live.state.available { ProgressView().controlSize(.large).tint(.white) } }
@@ -130,19 +173,42 @@ private struct ScreenPane: View {
         .accessibilityValue(self.live.frame == nil ? "还没有画面" : "有画面")
     }
 
+    /// A frame around the picture: white while your finger drives it, pink while Pinkie does.
+    @ViewBuilder private func edge(_ view: CGSize) -> some View {
+        if let frame = self.live.frame, frame.width > 0, frame.height > 0, self.zoom <= 1.02, self.mine || self.live.state.working != nil {
+            let fit = min(view.width / CGFloat(frame.width), view.height / CGFloat(frame.height))
+            let steady = self.mine
+            Rectangle()
+                .strokeBorder(self.mine ? Color.white : Glass.accent, lineWidth: 3)
+                .frame(width: CGFloat(frame.width) * fit, height: CGFloat(frame.height) * fit)
+                .phaseAnimator([1.0, 0.35]) { content, alpha in content.opacity(steady ? 1 : alpha) } animation: { _ in .easeInOut(duration: 0.8) }
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+    }
+
+    private func touch(_ at: CGPoint) {
+        self.finger = at
+        self.touches += 1
+    }
+
     private func taps(_ mapper: ScreenMapper) -> some Gesture {
         let double = SpatialTapGesture(count: 2).onEnded { tap in
             if self.mine {
+                self.touch(tap.location)
                 if let at = mapper.point(tap.location) { self.onInput(.click(at, double: true)) }
             } else {
-                withAnimation(.snappy) {
+                withAnimation(UIAccessibility.isReduceMotionEnabled ? nil : .snappy) {
                     self.zoom = self.zoom > 1.02 ? 1 : 2
                     self.pan = .zero
                 }
             }
         }
         let single = SpatialTapGesture().onEnded { tap in
-            if self.mine, let at = mapper.point(tap.location) { self.onInput(.click(at)) }
+            if self.mine, let at = mapper.point(tap.location) {
+                self.touch(tap.location)
+                self.onInput(.click(at))
+            }
         }
         let hold = LongPressGesture(minimumDuration: 0.5).sequenced(before: DragGesture(minimumDistance: 0)).onEnded { value in
             if self.mine, case let .second(true, touch?) = value, hypot(touch.translation.width, touch.translation.height) < 12, let at = mapper.point(touch.startLocation) { self.onInput(.click(at, button: "right")) }
@@ -196,7 +262,8 @@ private struct KeyPanel: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     ForEach(Self.keys, id: \.1) { label, combo in
-                        Button(label) { self.onInput(.keys(combo)) }.buttonStyle(.plain).font(.subheadline.weight(.medium)).padding(.horizontal, 16).frame(minHeight: 44).background(Glass.cell, in: .capsule)
+                        Button { self.onInput(.keys(combo)) } label: { Text(label).font(.subheadline.weight(.medium)).padding(.horizontal, 16).frame(minHeight: 44).background(Glass.cell, in: .capsule) }
+                            .buttonStyle(Jelly(down: 0.86))
                     }
                 }
             }
