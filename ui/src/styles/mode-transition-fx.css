@@ -554,7 +554,9 @@ html:not(#_mt1):not(#_mt2)
 }
 
 /* 原生玻璃窗口本来就裁掉了内容，继续沿用其圆角，避免揭幕四角露出直角。 */
-html[data-pinkie-native-glass="1"] .laolao-mode-transition--fx {
+/* Match the actual FX overlay, so the later retained classic-shell's ordinary
+   21px inset radius cannot override the glass window's inherited corners. */
+html[data-pinkie-native-glass="1"] .laolao-mode-transition.laolao-mode-transition--fx {
   border-radius: inherit;
 }
 html:is(

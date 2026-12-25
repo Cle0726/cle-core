@@ -2378,11 +2378,12 @@ function renderEditButton(
   onRequestUpdate?: () => void,
 ) {
   return html`
-    <openclaw-tooltip content="编辑">
+    <openclaw-tooltip content=${disabled ? "这轮跑完再改" : "编辑"}>
       <button
         class="btn btn--xs chat-edit-btn"
         type="button"
         aria-label="编辑"
+        title=${disabled ? "这轮跑完再改" : nothing}
         ?disabled=${disabled}
         @click=${() => {
           getEditingMessageKeys(sessionKey).add(messageKey);

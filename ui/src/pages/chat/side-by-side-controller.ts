@@ -69,6 +69,8 @@ export type SideBySideListener = () => void;
 export interface SideBySideSessionState {
   armed: boolean;
   armedAt: number;
+  /** Explicit compatibility starts do not consume an already-armed next send. */
+  retainArmAfterComparison: boolean;
   pick: [string, string];
   view: SideBySideView | null;
   texts: SideBySideTexts;
@@ -138,6 +140,8 @@ export interface SideBySideSnapshot {
   polledAt: number;
   epoch: number;
   phase: string;
+  /** The comparison picker has exposed its model catalog in this pane. */
+  catalogPrimed: boolean;
   pick: [string, string];
   pickValid: boolean;
   view: SideBySideView | null;
@@ -206,6 +210,10 @@ export interface SideBySideBridge {
 
 export interface SideBySideController extends Omit<SideBySideBridge, "start"> {
   start: () => void;
+  startComparison: (
+    opts: SideBySideStartOptions,
+    preserveComposerArm?: boolean,
+  ) => Promise<SideBySideStartResult>;
   dispose: () => void;
   /** True when a foreign legacy bridge (e.g. `laolao-side-by-side.js`) currently owns rendering. */
   isLegacyActive: () => boolean;
@@ -447,6 +455,7 @@ function createEmptySnapshot(sessionKey: string): SideBySideSnapshot {
     polledAt: 0,
     epoch: 0,
     phase: "",
+    catalogPrimed: false,
     pick: ["", ""],
     pickValid: false,
     view: null,
@@ -495,7 +504,9 @@ function createSideBySideBridge(): SideBySideBridge {
         });
       }
     }
-    return entry.controller.startComparison(opts);
+    // Unlike an actual composer send, the compatibility action can ask for a
+    // comparison without consuming the separately armed next composer draft.
+    return entry.controller.startComparison(opts, currentOnly);
   };
 
   const adoptBridge = ((
@@ -691,6 +702,7 @@ function createEmptySessionState(): SideBySideSessionState {
   return {
     armed: false,
     armedAt: 0,
+    retainArmAfterComparison: false,
     pick: ["", ""],
     view: null,
     texts: { left: "", right: "" },
@@ -787,6 +799,9 @@ export function createSideBySideController(
   const listeners = new Set<SideBySideListener>();
 
   let supported = true;
+  // The legacy comparison's names map is populated by its picker, not merely
+  // by the app-wide model catalog. A cold explicit start shows raw model ids.
+  let catalogPrimed = false;
   let started = false;
   let disposed = false;
   let closeHistoryPicker: (() => void) | null = null;
@@ -887,14 +902,19 @@ export function createSideBySideController(
       const changed = s.armed;
       s.armed = false;
       s.armedAt = 0;
+      s.retainArmAfterComparison = false;
       if (changed) {
         notify();
       }
       return false;
     }
-    if (!supported || isSideBySideActiveView(s.view)) {
+    if (!supported) {
       s.armed = false;
       s.armedAt = 0;
+      s.retainArmAfterComparison = false;
+      return false;
+    }
+    if (isSideBySideActiveView(s.view)) {
       return false;
     }
     const wasArmed = s.armed;
@@ -907,6 +927,7 @@ export function createSideBySideController(
     }
     s.armed = true;
     s.armedAt = now();
+    catalogPrimed = true;
     notify();
     return true;
   };
@@ -981,6 +1002,7 @@ export function createSideBySideController(
     picker.setAttribute("role", "region");
     picker.setAttribute("aria-label", SIDE_BY_SIDE_COPY.title);
     const row = create("span", "pinkie-sbs-pick pinkie-sbs__pick");
+    catalogPrimed = true;
     const pair = compatPair(sessionKey);
     const available = options.getAvailableModels?.() ?? [];
     const go = create("button", "pinkie-sbs__btn pinkie-sbs__go", SIDE_BY_SIDE_COPY.start);
@@ -1066,7 +1088,10 @@ export function createSideBySideController(
     return true;
   };
 
-  const startComparison = async (opts: SideBySideStartOptions): Promise<SideBySideStartResult> => {
+  const startComparison = async (
+    opts: SideBySideStartOptions,
+    preserveComposerArm = false,
+  ): Promise<SideBySideStartResult> => {
     if (disposed) {
       return { ok: false, view: null };
     }
@@ -1098,10 +1123,13 @@ export function createSideBySideController(
     const mode = opts.mode ?? options.getMode?.();
     closeHistoryPicker?.();
     const epoch = ++s.epoch;
-    s.armed = false;
-    s.armedAt = 0;
+    s.retainArmAfterComparison = preserveComposerArm && s.armed;
+    if (!s.retainArmAfterComparison) {
+      s.armed = false;
+      s.armedAt = 0;
+      s.pick = [pair[0], pair[1]];
+    }
     s.busy = true;
-    s.pick = [pair[0], pair[1]];
     s.texts = { left: "", right: "" };
     s.fetched = {};
     s.question = sideBySideQuestionFor(entryId, text);
@@ -1155,10 +1183,12 @@ export function createSideBySideController(
         for (const state of sessions.values()) {
           state.armed = false;
           state.armedAt = 0;
+          state.retainArmAfterComparison = false;
         }
       }
       if (!disposed && s.epoch === epoch) {
         s.busy = false;
+        s.retainArmAfterComparison = false;
         s.view = null;
         s.question = "";
         s.anchorEntryId = "";
@@ -1227,6 +1257,7 @@ export function createSideBySideController(
         for (const state of sessions.values()) {
           state.armed = false;
           state.armedAt = 0;
+          state.retainArmAfterComparison = false;
         }
         closeHistoryPicker?.();
         notify();
@@ -1306,8 +1337,11 @@ export function createSideBySideController(
       const after = sideBySideStateAfterAdopt();
       s.epoch += 1;
       s.busy = false;
-      s.armed = false;
-      s.armedAt = 0;
+      if (!s.retainArmAfterComparison) {
+        s.armed = false;
+        s.armedAt = 0;
+      }
+      s.retainArmAfterComparison = false;
       s.view = after.view;
       s.texts = after.texts;
       s.fetched = {};
@@ -1370,8 +1404,11 @@ export function createSideBySideController(
       const after = sideBySideStateAfterDiscard();
       s.epoch += 1;
       s.busy = false;
-      s.armed = false;
-      s.armedAt = 0;
+      if (!s.retainArmAfterComparison) {
+        s.armed = false;
+        s.armedAt = 0;
+      }
+      s.retainArmAfterComparison = false;
       s.view = after.view;
       s.texts = { left: "", right: "" };
       s.fetched = {};
@@ -1510,6 +1547,7 @@ export function createSideBySideController(
       polledAt: s?.polledAt ?? 0,
       epoch: s?.epoch ?? 0,
       phase: sideBySidePanelPhase(currentView, isArmed),
+      catalogPrimed,
       pick,
       pickValid: isValidModelPair(pick),
       view: currentView,
