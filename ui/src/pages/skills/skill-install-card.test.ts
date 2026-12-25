@@ -123,7 +123,9 @@ it("renders duplicate directory labels and explicitly selected MCP without expos
 
 describe("native and legacy skill installer ownership", () => {
   function skillsWorkspace() {
-    const page = document.createElement("openclaw-skills-page");
+    // This synthetic owner fixture must not upgrade to a real routed page
+    // when the skills integration test has registered its custom element.
+    const page = document.createElementNS("urn:pinkie:skill-fixture", "openclaw-skills-page");
     const body = document.createElement("div");
     body.className = "settings-workspace__body";
     page.append(body);

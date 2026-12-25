@@ -37,20 +37,20 @@ export function installCodeEditorLoader(target: Target = globalThis as Target, l
   if (target[READY] || target[START]) {
     return false;
   }
-  let pending: Promise<boolean> | undefined;
+  let pending: { host: WorkbenchHost; monaco: MonacoApi; promise: Promise<boolean> } | undefined;
   async function mount(workbench: WorkbenchHost, monaco: MonacoApi) {
     let feature: CodeEditorFeature | undefined;
     try {
       const { createCodeEditorFeature } = await load();
-      if (target[READY]) {
-        return true;
-      }
       if (
         retiredHosts.has(workbench) ||
         target[WORKBENCH] !== workbench ||
         target.monaco !== monaco
       ) {
         return false;
+      }
+      if (target[READY]) {
+        return true;
       }
       feature = createCodeEditorFeature({ workbench, monaco });
       feature.mount();
@@ -79,10 +79,17 @@ export function installCodeEditorLoader(target: Target = globalThis as Target, l
     ) {
       return Promise.resolve(false);
     }
-    pending ??= mount(wb, monaco).finally(() => {
-      pending = undefined;
-    });
-    return pending;
+    // Share an import only with the owner that can actually consume it.
+    // A retired host's eventual completion must not clear the newer attempt.
+    if (pending?.host !== wb || pending.monaco !== monaco) {
+      const promise = mount(wb, monaco).finally(() => {
+        if (pending?.promise === promise) {
+          pending = undefined;
+        }
+      });
+      pending = { host: wb, monaco, promise };
+    }
+    return pending.promise;
   };
   return true;
 }

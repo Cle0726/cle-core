@@ -120,6 +120,8 @@ import type { SkinMode } from "../lib/skin/skin-catalog.ts";
 import { normalizeOptionalString } from "../lib/string-coerce.ts";
 import { getSafeLocalStorage } from "../local-storage.ts";
 import type { RunNotifyMark } from "../pages/chat/run-notify-controller.ts";
+import { runNotifyOwner } from "../pages/chat/run-notify-global.ts";
+import { paintLegacyRunNotifyRows } from "../pages/chat/run-notify-legacy-rows.ts";
 import { getRunNotifyStore } from "../pages/chat/run-notify-store.ts";
 import { SessionBoardController } from "../pages/chat/session-board-controller.ts";
 import { pluginTabKey, pluginTabSearch } from "../pages/plugin/route.ts";
@@ -385,6 +387,7 @@ class AppSidebar extends LitElement {
     this.managedOwnershipObserver = domWatch?.createObserver(() => {
       this.syncMemoryOwner();
       this.sidebarConnection?.sync();
+      this.paintLegacyRunNotify();
       if (this.nativeManagedMode() !== this.managedScope) {
         this.requestUpdate();
       }
@@ -649,7 +652,16 @@ class AppSidebar extends LitElement {
         this.runNotifyMarks = { ...marks };
       }
       this.runNotifyBeats = runNotifyStore.beats();
+      this.paintLegacyRunNotify();
     });
+  }
+
+  private paintLegacyRunNotify() {
+    // Keep the atomic list/sidebar ownership decision independent from notifications.
+    // The foreign notification owner already paints both kinds of rows.
+    if (runNotifyOwner() === "native" && this.nativeManagedMode() === null) {
+      paintLegacyRunNotifyRows(this, this.runNotifyMarks, this.runNotifyBeats);
+    }
   }
 
   override updated() {
@@ -657,6 +669,7 @@ class AppSidebar extends LitElement {
       return;
     }
     this.startSubscriptions();
+    this.paintLegacyRunNotify();
     this.syncMemoryOwner();
     this.sidebarConnection ??= createSidebarConnection({
       doc: document,

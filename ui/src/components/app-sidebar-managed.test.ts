@@ -1,7 +1,8 @@
 /* @vitest-environment jsdom */
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { GatewaySessionRow } from "../api/types.ts";
 import { DOM_WATCH_API } from "../lib/dom-watch/dom-watch-boot.ts";
+import * as runNotifyGlobal from "../pages/chat/run-notify-global.ts";
 import "./app-sidebar.ts";
 
 type Sidebar = HTMLElement & {
@@ -99,6 +100,13 @@ function button(root: ParentNode, label: string) {
   }
   return result;
 }
+
+beforeEach(() => {
+  // Non-isolated suites may have evaluated another native bridge instance.
+  // This fixture starts with the same empty slots as a clean page.
+  delete host.PinkieSessionList;
+  delete host["__laolaoProjectFolderResult"];
+});
 
 afterEach(() => {
   document.body.replaceChildren();
@@ -376,6 +384,41 @@ describe("K6 managed sidebar production component", () => {
       deleteTranscript: true,
     });
     expect(sidebar.querySelector('[role="dialog"]')).toBeNull();
+  });
+
+  it("keeps the injected list owner but restores native notifications after its repaint", async () => {
+    const { sidebar } = await mount();
+    const owner = vi.spyOn(runNotifyGlobal, "runNotifyOwner").mockReturnValue("native");
+    const foreign = { render: vi.fn() };
+    host.PinkieSessionList = foreign;
+    const script = document.createElement("script");
+    script.src = "/laolao-session-list.js";
+    document.body.append(script);
+    await settle(sidebar);
+    // The legacy owner appends its own host after Lit reconciles the fallback.
+    const manager = document.createElement("div");
+    manager.id = "laolao-session-manager";
+    const notificationState = sidebar as Sidebar & {
+      runNotifyMarks: Record<string, string>;
+      runNotifyBeats: ReadonlySet<string>;
+    };
+    notificationState.runNotifyMarks = { [key("plain")]: "running" };
+    notificationState.runNotifyBeats = new Set([key("plain")]);
+    sidebar.append(manager);
+    manager.innerHTML = `<div class="sidebar-recent-session" data-session-key="${key("plain")}"></div>`;
+    await settle(sidebar);
+    expect(manager.firstElementChild?.getAttribute("data-pinkie-run")).toBe("running");
+    expect(manager.firstElementChild?.getAttribute("data-pinkie-beat")).toBe("1");
+    expect(sidebar.querySelector("[data-k6-sidebar-native].laolao-session-manager")).toBeNull();
+    expect(host.PinkieSessionList).toBe(foreign);
+    expect(foreign.render).not.toHaveBeenCalled();
+
+    // A legacy notification owner retains exclusive control over the same row.
+    owner.mockReturnValue("legacy");
+    manager.innerHTML = `<div class="sidebar-recent-session" data-session-key="${key("plain")}" data-pinkie-run="attention"></div>`;
+    await settle(sidebar);
+    expect(manager.firstElementChild?.getAttribute("data-pinkie-run")).toBe("attention");
+    expect(manager.firstElementChild?.hasAttribute("data-pinkie-beat")).toBe(false);
   });
 
   it("yields to a legacy session-list owner and keeps its published callback intact", async () => {
