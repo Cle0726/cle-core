@@ -44,9 +44,11 @@ html:has(.pk-metre-board:not([hidden])) :is(.pk-env-toggle, .pk-env) {
 }
 /* 窗口够宽时对话让到左边；窄窗口或工作台开着时盖在上面，点别处就收起（env-panel.ts 里同样两个条件） */
 @media (min-width: 1200px) {
-  html:not([data-laolao-startup-home], [data-pinkie-wb="on"], :has(.pk-metre-board:not([hidden]))):has(
-      .pk-env:not([hidden])
-    )
+  html:not(
+      [data-laolao-startup-home],
+      [data-pinkie-wb="on"],
+      :has(.pk-metre-board:not([hidden]))
+    ):has(.pk-env:not([hidden]))
     .chat-main {
     margin-right: 282px;
   }

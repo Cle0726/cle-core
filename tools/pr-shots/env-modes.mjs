@@ -63,7 +63,9 @@ for (const [mode, agent] of modes) {
                 b.bottom > a.top
               );
             })
-            .map((el) => `${el.className} ${el.getAttribute("aria-label") || el.textContent.trim()}`);
+            .map(
+              (el) => `${el.className} ${el.getAttribute("aria-label") || el.textContent.trim()}`,
+            );
         });
         console.log(`OVERLAP ${mode} ${page.viewportSize().width}: ${JSON.stringify(covered)}`);
         if (mode === "metre" && page.viewportSize().width === 1440) {
