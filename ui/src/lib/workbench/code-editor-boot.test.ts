@@ -93,6 +93,29 @@ it("shares one pending import and registers one set of actions on an existing ed
   expect(wb.tabActions.has("run")).toBe(true);
   expect(rpc.mock.calls.map(([m]) => m)).toEqual(["pinkie.ext.formatters"]);
 });
+it("keeps real LSP, AI and Run controls on a live editor when the feature fetch returns 503", async () => {
+  const { target, wb, addAction, rpc } = fixture();
+  const load = vi.fn().mockRejectedValue(new TypeError("503: editor chunk unavailable"));
+  installCodeEditorLoader(target, load);
+  try {
+    expect(await target[START]!()).toBe(true);
+    expect(target[READY]).toBe(true);
+    expect([...wb.extraStatus.keys()]).toEqual(["lsp", "ai"]);
+    expect(wb.tabActions.has("run")).toBe(true);
+    expect(typeof wb.runActive).toBe("function");
+    expect(addAction.mock.calls.map(([action]) => action.id)).toEqual([
+      "pinkie.inlineEdit",
+      "pinkie.run",
+      "pinkie.aiTrigger",
+    ]);
+    expect(rpc).toHaveBeenCalledWith("pinkie.ext.formatters", {}, 10000);
+    expect(await target[START]!()).toBe(true);
+    expect(load).toHaveBeenCalledOnce();
+  } finally {
+    disposeWorkbenchCode(wb, target);
+  }
+});
+
 it("loads the replacement host while a retired owner's import is still pending", async () => {
   const { target, wb } = fixture();
   const first = createDeferred<typeof import("./code-editor.ts")>();

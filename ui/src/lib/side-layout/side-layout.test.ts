@@ -21,6 +21,10 @@ const moreSection = (labelClass = "nav-section__label"): string =>
   `<div class="nav-section nav-section--more"><button class="${labelClass}">More</button></div>`;
 
 describe("side-layout.css", () => {
+  it("does not require relational selectors for the native rail", () => {
+    expect(readCss()).not.toMatch(/:has\(/);
+  });
+
   it("has zero !important declarations", () => {
     expect(readCss()).not.toContain("!important");
   });
