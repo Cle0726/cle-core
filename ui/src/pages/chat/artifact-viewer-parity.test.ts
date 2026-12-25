@@ -103,6 +103,76 @@ afterEach(() => {
 });
 
 describe("native artifact consumer of output-preview", () => {
+  it.each([
+    ["doc", "M6 3h9l4 4v14H6zM14 3v5h5M9 13h7M9 17h7"],
+    ["audio", "M3 10v4m4-8v12m5-15v18m5-15v12m4-8v4"],
+    ["unknown", "M6 3h9l4 4v14H6zM14 3v5h5M9 13h7M9 17h7"],
+  ])("renders the actual legacy SVG fallback glyph for %s", (kind, d) => {
+    const { view } = setup(async () => ({}), {});
+    const host = document.createElement("div");
+    view.fillThumb(host, { ...item(), kind });
+    const svg = host.querySelector("svg.pinkie-art-icon");
+    expect(svg?.getAttribute("viewBox")).toBe("0 0 24 24");
+    expect(svg?.getAttribute("aria-hidden")).toBe("true");
+    expect(svg?.querySelector("path")?.getAttribute("d")).toBe(d);
+  });
+
+  it.each([
+    ["windows", "在文件夹中显示"],
+    ["macos", "在访达中显示"],
+  ])(
+    "keeps %s product shell viewer actions and host-specific reveal wording",
+    async (platform, label) => {
+      const prior = document.documentElement.getAttribute("data-pinkie-platform");
+      document.documentElement.setAttribute("data-pinkie-platform", platform);
+      try {
+        const { view } = setup(
+          async (method) =>
+            method === "pinkie.artifacts.get"
+              ? { item: item("txt") }
+              : { ok: true, data: "test", encoding: "utf8" },
+          { canOpen: () => true },
+        );
+        await view.openViewer("a");
+        expect(
+          [...document.querySelectorAll(".pinkie-art-view__actions button")].map(
+            (node) => node.textContent,
+          ),
+        ).toEqual(["打开", label, "从作品库移除", "×"]);
+      } finally {
+        if (prior === null) {
+          document.documentElement.removeAttribute("data-pinkie-platform");
+        } else {
+          document.documentElement.setAttribute("data-pinkie-platform", prior);
+        }
+      }
+    },
+  );
+
+  it("does not remove standalone Core viewer actions", async () => {
+    const { view } = setup(
+      async (method) =>
+        method === "pinkie.artifacts.get"
+          ? { item: { ...item("txt"), sessionKey: "agent:project:test" } }
+          : { ok: true, data: "test", encoding: "utf8" },
+      { canOpen: () => true },
+    );
+    await view.openViewer("a");
+    expect(
+      [...document.querySelectorAll(".pinkie-art-view__actions button")].map(
+        (node) => node.textContent,
+      ),
+    ).toEqual([
+      "打开",
+      "在访达中显示",
+      "下载这个版本",
+      "重命名",
+      "回到来源会话",
+      "从作品库移除",
+      "×",
+    ]);
+  });
+
   it("reports an invalid item using the legacy user-facing wording", async () => {
     const toast = vi.fn();
     vi.stubGlobal("__laolaoToast", toast);

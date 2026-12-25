@@ -6913,6 +6913,11 @@ html[data-pinkie-study-desk]
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
+/* The original desk stylesheet kept the embedded night shelf translucent.
+   Restore its glass colour without remapping the paper token or reintroducing blur. */
+#pinkie-study-desk.pk-ink[data-theme="night"] .pinkie-library {
+  background: rgba(32, 26, 38, 0.78);
+}
 #pinkie-study-desk.pk-ink[data-theme="night"] .laolao-learning-notes {
   background: var(--paper);
   color: var(--pk-ink);
