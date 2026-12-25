@@ -44,6 +44,7 @@ import { createPublicProgressController } from "./public-progress-controller.ts"
 import {
   createSideBySideController,
   type SideBySideBridge,
+  type SideBySideController,
   type SideBySideRequestFn,
 } from "./side-by-side-controller.ts";
 import {
@@ -480,6 +481,110 @@ async function mountSideBySidePane(options: {
     },
   };
 }
+describe("chat-pane side-by-side adopted-history handoff", () => {
+  it.each([
+    "current",
+    "new-session",
+    "client-restored",
+    "busy",
+    "sidebar-replaced",
+    "new-history",
+    "wrong-receipt-session",
+  ] as const)(
+    "refreshes adopted history only while the sidebar read lease is current (%s)",
+    async (change) => {
+      const h = await mountSideBySidePane({
+        catalog: [],
+        sessionModel: { model: "a", modelProvider: "p" },
+        rememberedPair: ["p/a", "p/b"],
+      });
+      const priorSidebar = Object.getOwnPropertyDescriptor(window, "__laolaoSidebar");
+      try {
+        const pane = h.pane as typeof h.pane & {
+          context: { gateway: { snapshot: { client: { request: SideBySideRequestFn } | null } } };
+          sideBySideController: SideBySideController;
+        };
+        const state = pane.state;
+        const previous = [{ role: "assistant", content: "before adoption" }];
+        const adopted = [{ role: "assistant", content: "adopted", __openclaw: { id: "leaf" } }];
+        state.chatMessages = previous;
+        state.currentSessionId = "adopt-session";
+        state.client = null;
+        state.connected = true;
+        const deferred = Promise.withResolvers<unknown>();
+        const history = vi.fn(() => deferred.promise);
+        const gateway = vi.fn(async (method: string) => {
+          if (method === "pinkie.chat.sideBySide") {
+            return {
+              ok: true,
+              active: true,
+              id: "comparison",
+              phase: "choosing",
+              models: ["p/a", "p/b"],
+            };
+          }
+          if (method === "pinkie.chat.sideBySide.adopt") {
+            return { ok: true, leaf: "leaf", modelSaved: true };
+          }
+          return {};
+        });
+        pane.context.gateway.snapshot.client = { request: gateway };
+        Object.defineProperty(window, "__laolaoSidebar", {
+          configurable: true,
+          value: { gwRequest: history },
+        });
+        expect(
+          (
+            await pane.sideBySideController.startComparison({
+              key: SESSION,
+              text: "compare",
+              models: ["p/a", "p/b"],
+            })
+          ).ok,
+        ).toBe(true);
+        expect((await pane.sideBySideController.adopt(SESSION, "right")).ok).toBe(true);
+        expect(history).toHaveBeenCalledExactlyOnceWith(
+          "chat.history",
+          { sessionKey: SESSION, limit: 200 },
+          20_000,
+        );
+        if (change === "new-session") {
+          state.sessionKey = "agent:main:other";
+        } else if (change === "client-restored") {
+          state.client = { request: gateway } as unknown as ChatPageHost["client"];
+        } else if (change === "busy") {
+          state.chatRunId = "new-turn";
+        } else if (change === "new-history") {
+          state.chatMessages = [{ role: "assistant", content: "newer history" }];
+        } else if (change === "sidebar-replaced") {
+          Object.defineProperty(window, "__laolaoSidebar", {
+            configurable: true,
+            value: { gwRequest: vi.fn() },
+          });
+        }
+        const beforeReply = state.chatMessages;
+        deferred.resolve({
+          sessionId: change === "wrong-receipt-session" ? "other-incarnation" : "adopt-session",
+          sessionKey: SESSION,
+          messages: adopted,
+        });
+        await flush();
+        expect(state.chatMessages).toBe(change === "current" ? adopted : beforeReply);
+        expect(
+          gateway.mock.calls.filter(([method]) => method === "pinkie.chat.sideBySide.adopt"),
+        ).toHaveLength(1);
+      } finally {
+        if (priorSidebar) {
+          Object.defineProperty(window, "__laolaoSidebar", priorSidebar);
+        } else {
+          Reflect.deleteProperty(window, "__laolaoSidebar");
+        }
+        h.cleanup();
+      }
+    },
+  );
+});
+
 describe("chat-pane manual Stop ownership", () => {
   it("the mounted composer Stop cancels the native watchdog and aborts the run without clearing the draft", async () => {
     const h = await mountSideBySidePane({

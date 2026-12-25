@@ -111,6 +111,10 @@ export function createBoardPanel(ports: BoardPanelPorts) {
     h("div", "pk-mb-empty pk-mb-empty--rest", `${restGlyph}<span>${esc(copy)}</span>`);
   let epoch = 0;
   let stalePanel = false;
+  // A slow read still owns the last good board. Its notice is independent of
+  // stale/error projection, and remains visible across thread-event repaints.
+  let slowReadNotice: string | null = null;
+  let slowNoticeNode: HTMLElement | null = null;
   const button = (
     label: string,
     action: (button: HTMLButtonElement) => void,
@@ -276,20 +280,28 @@ export function createBoardPanel(ports: BoardPanelPorts) {
     }
     page.classList.toggle("is-stale", reason !== null);
     let notice = page.querySelector<HTMLElement>(".pk-metre-board__notice");
-    if (!reason) {
+    if (reason) {
+      slowReadNotice = null;
+    }
+    const copy = reason
+      ? (
+          {
+            lost: ["断线", "连接断了，正在重连。下面是断线前的数据，不代表已经做完。"],
+            error: ["没读到", "连接是好的，这次没读到总谱的数据，正在重试。下面是之前读到的数据。"],
+            timeout: [
+              "没回话",
+              "后端 45 秒没有回话（卡住或太忙），正在重试。下面是之前读到的数据，不代表还在跑，也不代表已经做完。",
+            ],
+          } as const
+        )[reason]
+      : slowReadNotice !== null
+        ? ["回得慢", slowReadNotice]
+        : null;
+    if (!copy) {
       notice?.remove();
+      slowNoticeNode = null;
       return;
     }
-    const copy = (
-      {
-        lost: ["断线", "连接断了，正在重连。下面是断线前的数据，不代表已经做完。"],
-        error: ["没读到", "连接是好的，这次没读到总谱的数据，正在重试。下面是之前读到的数据。"],
-        timeout: [
-          "没回话",
-          "后端 45 秒没有回话（卡住或太忙），正在重试。下面是之前读到的数据，不代表还在跑，也不代表已经做完。",
-        ],
-      } as const
-    )[reason];
     if (!notice) {
       notice = h("p", "pk-metre-board__notice");
       page.querySelector(".pk-metre-board__scroll")?.prepend(notice);
@@ -298,10 +310,35 @@ export function createBoardPanel(ports: BoardPanelPorts) {
     const label = h("b");
     label.textContent = copy[0];
     notice.replaceChildren(label, doc.createTextNode(copy[1]));
+    slowNoticeNode = reason ? null : notice;
+  }
+  function showSlowRead(key: string, waitedSeconds: number, dataAgeSeconds: number | null) {
+    const host = ports.host();
+    if (!host?.isOpen || stalePanel || !ports.current(key)) {
+      return;
+    }
+    const age = dataAgeSeconds === null ? "" : `下面是 ${dataAgeSeconds} 秒前读到的数据。`;
+    slowReadNotice = `后端还没回（已等 ${waitedSeconds} 秒）。${age}`;
+    host.keepPlace(() => updateNotice(null));
+  }
+  function clearSlowRead() {
+    slowReadNotice = null;
+    const notice = slowNoticeNode;
+    slowNoticeNode = null;
+    if (!notice?.isConnected || notice.querySelector("b")?.textContent !== "回得慢") {
+      return;
+    }
+    const host = ports.host();
+    if (host?.isOpen) {
+      host.keepPlace(() => notice.remove());
+    } else {
+      notice.remove();
+    }
   }
   function reset(copy = "正在读取…") {
     epoch++;
     stalePanel = false;
+    clearSlowRead();
     boxes.clear();
     pendingActions.clear();
     resetMotion();
@@ -334,7 +371,7 @@ export function createBoardPanel(ports: BoardPanelPorts) {
     stalePanel = true;
     host.keepPlace(() => updateNotice(reason));
   }
-  function renderPlan(value: unknown) {
+  function renderPlan(value: unknown, idle: boolean) {
     const plan = record(value),
       items = list(plan.items);
     if (!items.length) {
@@ -343,11 +380,12 @@ export function createBoardPanel(ports: BoardPanelPorts) {
     const wrap = h("div"),
       ol = h("ol", "pk-mb-steps");
     for (const item of items) {
-      const state = str(item.status),
+      const rawState = str(item.status),
+        state = idle && rawState === "active" ? "idle-active" : rawState,
         li = h(
           "li",
           "",
-          `<i aria-hidden="true"></i><span>${esc(item.text)}</span><em>${({ done: "做完", active: "进行中", blocked: "卡住", "stale-active": "断线前在做" } as Row)[state] || ""}</em>`,
+          `<i aria-hidden="true"></i><span>${esc(item.text)}</span><em>${({ done: "做完", active: "进行中", blocked: "卡住", "stale-active": "断线前在做", "idle-active": "停在这一步" } as Row)[state] || ""}</em>`,
         );
       li.dataset.state =
         (
@@ -1023,7 +1061,8 @@ export function createBoardPanel(ports: BoardPanelPorts) {
       );
       setHeaderButton("pause", key, Boolean(overview.paused), stale);
       setHeaderButton("stop", key, Boolean(overview.stopped), stale);
-      host.fill("plan", renderPlan(view.plan));
+      const idle = !stale && !overview.parentRunning && !(Number(overview.running) > 0);
+      host.fill("plan", renderPlan(view.plan, idle));
       host.fill("sessions", renderSessions(key, list(view.sessions), now, stale));
       host.fill("pending", renderPending(key, list(view.pending)));
       host.fill("changes", renderChanges(key, list(view.changes)));
@@ -1107,6 +1146,16 @@ export function createBoardPanel(ports: BoardPanelPorts) {
     boxes.clear();
     pendingActions.clear();
     resetMotion();
+    clearSlowRead();
   }
-  return { paint, fillMemory, reset, badge, invalidate, showUnavailable };
+  return {
+    paint,
+    fillMemory,
+    reset,
+    badge,
+    invalidate,
+    showUnavailable,
+    showSlowRead,
+    clearSlowRead,
+  };
 }

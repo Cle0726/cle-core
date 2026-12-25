@@ -102,6 +102,154 @@ describe("laolao-process-status", () => {
   });
 });
 
+describe("legacy status sticker and pill transitions", () => {
+  function view(state: ProcessStatusPillView["state"]): ProcessStatusPillView {
+    return { state, phrase: state, time: "3s" };
+  }
+
+  async function fixture() {
+    vi.useFakeTimers({
+      toFake: ["setTimeout", "clearTimeout", "requestAnimationFrame", "cancelAnimationFrame"],
+    });
+    const host = await mount(html`<laolao-process-status
+      data-pinkie-status="run-a"
+      .view=${view("thinking")}
+    ></laolao-process-status>`);
+    const el = host.querySelector<ProcessStatusPill>("laolao-process-status")!;
+    const update = async (state: ProcessStatusPillView["state"]) => {
+      el.view = view(state);
+      await el.updateComplete;
+    };
+    const frames = async () => {
+      vi.advanceTimersToNextFrame();
+      await el.updateComplete;
+    };
+    return { host, el, update, frames };
+  }
+
+  it("retains the exact outgoing sticker for 380ms and enters the fresh sticker on the next frame", async () => {
+    const { host, el, update, frames } = await fixture();
+    const thinking = host.querySelector<HTMLImageElement>("img.is-current")!;
+    expect(thinking.classList.contains("is-in")).toBe(true);
+    await frames();
+    expect(thinking.classList.contains("is-in")).toBe(false);
+
+    await update("working");
+    const working = host.querySelector<HTMLImageElement>("img.is-current")!;
+    expect(working).not.toBe(thinking);
+    expect(working.classList.contains("is-in")).toBe(true);
+    expect(host.querySelector("img.is-out")).toBe(thinking);
+    expect(thinking.getAttribute("src")).toBe("/laolao-pinkie-status-thinking.png");
+    expect(working.getAttribute("src")).toBe("/laolao-pinkie-status-working.png");
+    vi.advanceTimersByTime(379);
+    await el.updateComplete;
+    expect(thinking.isConnected).toBe(true);
+    expect(working.classList.contains("is-in")).toBe(false);
+    vi.advanceTimersByTime(1);
+    await el.updateComplete;
+    expect(thinking.isConnected).toBe(false);
+    expect(host.querySelectorAll("img")).toHaveLength(1);
+
+    // Elapsed time alone does not animate or replace the current sticker.
+    el.view = { ...view("working"), time: "4s" };
+    await el.updateComplete;
+    expect(host.querySelector("img.is-current")).toBe(working);
+    expect(host.querySelector("img.is-out")).toBeNull();
+  });
+
+  it("keeps the fading pill and its content for exactly 450ms, then removes it", async () => {
+    const { host, el } = await fixture();
+    const pill = host.querySelector(".pinkie-status-pill")!;
+    const preserve = vi.fn((_pane: unknown, remove: () => Promise<boolean>) => remove());
+    vi.stubGlobal("__pinkieChatViewport", { preserve });
+    el.view = null;
+    await el.updateComplete;
+    expect(host.querySelector(".pinkie-status-pill.is-gone")).toBe(pill);
+    expect(pill.querySelector(".pinkie-status__phrase")?.textContent).toBe("thinking");
+    expect(pill.querySelector(".pinkie-status__time")?.textContent).toBe("3s");
+    vi.advanceTimersByTime(449);
+    await el.updateComplete;
+    expect(pill.isConnected).toBe(true);
+    expect(preserve).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    await el.updateComplete;
+    expect(host.querySelector(".pinkie-status-pill")).toBeNull();
+    expect(preserve).toHaveBeenCalledTimes(1);
+    expect(preserve).toHaveBeenCalledWith(null, expect.any(Function));
+  });
+
+  it("handles rapid repeated states and cancels stale exits on reappearance or card reuse", async () => {
+    const { host, el, update } = await fixture();
+    await update("working");
+    vi.advanceTimersByTime(100);
+    await update("thinking");
+    expect(host.querySelectorAll("img.is-out")).toHaveLength(2);
+    expect(host.querySelectorAll("img.is-current")).toHaveLength(1);
+    const current = host.querySelector("img.is-current");
+    vi.advanceTimersByTime(280);
+    await el.updateComplete;
+    expect(host.querySelectorAll("img.is-out")).toHaveLength(1);
+    vi.advanceTimersByTime(100);
+    await el.updateComplete;
+    expect(host.querySelectorAll("img.is-out")).toHaveLength(0);
+    expect(host.querySelector("img.is-current")).toBe(current);
+
+    await update("");
+    const fading = host.querySelector(".pinkie-status-pill.is-gone");
+    expect(fading).not.toBeNull();
+    vi.advanceTimersByTime(200);
+    await update("writing");
+    expect(host.querySelector(".pinkie-status-pill.is-gone")).toBeNull();
+    expect(host.querySelector(".pinkie-status-pill")).not.toBe(fading);
+    expect(host.querySelector("img.is-current")?.getAttribute("src")).toBe(
+      "/laolao-pinkie-status-writing.png",
+    );
+    vi.advanceTimersByTime(250);
+    await el.updateComplete;
+    expect(host.querySelector(".pinkie-status-pill")).not.toBeNull();
+
+    await update("");
+    el.dataset.pinkieStatus = "run-b";
+    await update("");
+    expect(host.querySelector(".pinkie-status-pill")).toBeNull();
+    await update("asking");
+    vi.advanceTimersByTime(500);
+    await el.updateComplete;
+    expect(host.querySelector("img.is-current")?.getAttribute("src")).toBe(
+      "/laolao-pinkie-status-asking.png",
+    );
+  });
+
+  it("fences a deferred viewport remove callback after a fresh status has arrived", async () => {
+    const { host, el, update } = await fixture();
+    let deferred: (() => Promise<boolean>) | undefined;
+    vi.stubGlobal("__pinkieChatViewport", {
+      preserve: (_pane: unknown, remove: () => Promise<boolean>) => {
+        deferred = remove;
+      },
+    });
+    await update("");
+    vi.advanceTimersByTime(450);
+    expect(deferred).toBeTypeOf("function");
+    await update("asking");
+    const current = host.querySelector("img.is-current");
+    await deferred?.();
+    await el.updateComplete;
+    expect(host.querySelector(".pinkie-status-pill")?.getAttribute("data-state")).toBe("asking");
+    expect(host.querySelector("img.is-current")).toBe(current);
+  });
+
+  it("cleans up both transition timers and the incoming frame when disconnected", async () => {
+    const { host, el, update } = await fixture();
+    await update("working");
+    el.view = null;
+    await el.updateComplete;
+    expect(vi.getTimerCount()).toBeGreaterThan(0);
+    host.remove();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
 function completeRun(options: { active?: boolean; reduced?: boolean; legacy?: boolean } = {}) {
   const session = "agent:main:confetti";
   const key = `pinkie:process:${session}:run:completion`;
@@ -193,6 +341,13 @@ describe("native completion sticker confetti", () => {
       CONFETTI_FIXTURE_TAG,
     );
     expect(document.querySelector(".pinkie-confetti")).toBeNull();
+    // The incoming sticker owns the first animation frame; the 140ms
+    // confetti delay and particle count are still asserted independently.
+    const sticker = host.querySelector("img.is-in")!;
+    expect(sticker).not.toBeNull();
+    frames.shift()?.(0);
+    await host.querySelector<ProcessStatusPill>(CONFETTI_FIXTURE_TAG)?.updateComplete;
+    expect(sticker.classList.contains("is-in")).toBe(false);
     num.mockReturnValue(0.5);
     vi.advanceTimersByTime(139);
     expect(document.querySelector(".pinkie-confetti")).toBeNull();
