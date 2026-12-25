@@ -23,10 +23,10 @@ struct ChatPane<Desk: View>: View {
     @ViewBuilder let desk: () -> Desk
 
     @Environment(\.accessibilityReduceMotion) private var still
-    @State private var position = ScrollPosition(edge: .bottom)
     /// Scrolled up far enough that the newest line is out of sight.
     @State private var away = false
 
+    private static var end: String { "end" }
     private var rows: [OpenClawChatMessage] { shown(self.chat) }
     /// A new line comes up from below.
     private var rise: AnyTransition { self.still ? .opacity : .move(edge: .bottom).combined(with: .opacity) }
@@ -62,7 +62,12 @@ struct ChatPane<Desk: View>: View {
     }
 
     private var thread: some View {
-        ScrollView {
+        ScrollViewReader { page in self.lines(page) }
+    }
+
+    private func lines(_ page: ScrollViewProxy) -> some View {
+        let toLatest = { page.scrollTo(Self.end, anchor: .bottom) }
+        return ScrollView {
             LazyVStack(spacing: 10) {
                 // Pinkie's finished reply replaces the text that was streaming, so it does not rise twice.
                 ForEach(self.rows) { message in
@@ -81,15 +86,20 @@ struct ChatPane<Desk: View>: View {
             .padding(.horizontal, 14)
             .padding(.vertical, 12)
             .animation(self.still ? .easeOut(duration: 0.2) : .spring(response: 0.38, dampingFraction: 0.8), value: self.rows.count)
+            Color.clear.frame(height: 1).id(Self.end)
         }
-        .scrollPosition(self.$position)
+        // What was just said is always brought up; the rest only while the newest line is in sight.
+        .onChange(of: self.rows.count(where: { $0.role.lowercased() == "user" })) { toLatest() }
+        .onChange(of: self.rows.count) { if !self.away { toLatest() } }
+        .onChange(of: self.chat.pendingRunCount) { if !self.away { toLatest() } }
+        .onChange(of: self.chat.streamingAssistantText) { if !self.away { toLatest() } }
         .onScrollGeometryChange(for: Bool.self) { awayFromLatest(contentHeight: $0.contentSize.height, visibleBottom: $0.visibleRect.maxY) } action: { _, now in self.away = now }
         .overlay(alignment: .bottom) {
             // Only the button animates. An animation around the scroll itself froze the app halfway:
             // the lazy rows change height as they come in, and the moving target never settled.
             ZStack {
                 if self.away {
-                    Button { self.position.scrollTo(edge: .bottom) } label: {
+                    Button(action: toLatest) {
                         Image(systemName: "arrow.down").font(.system(size: 17, weight: .semibold)).foregroundStyle(Glass.ink).frame(width: 40, height: 40).glass(.circle)
                     }
                     .buttonStyle(Jelly())

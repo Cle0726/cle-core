@@ -123,6 +123,10 @@ final class PinkieFeelTests: XCTestCase {
         let stop = self.app.buttons["停止"]
         if self.there(stop, "停止键", 90) {
             Thread.sleep(forTimeInterval: 4)
+            let said = self.app.descendants(matching: .any)["use the computer"].firstMatch
+            XCTAssertTrue(said.exists, "刚说的话不在屏幕上")
+            // The line about the work comes under it, so it ends well above the box.
+            XCTAssertLessThan(said.frame.maxY + 24, stop.frame.minY, "刚说的话被输入框挡住了")
             self.mark("stopped")
             stop.tap()
             Thread.sleep(forTimeInterval: 4)
