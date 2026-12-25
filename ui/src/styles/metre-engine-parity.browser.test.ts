@@ -1,4 +1,5 @@
 import { afterEach, expect, it } from "vitest";
+import { page } from "vitest/browser";
 import css from "./metre-engine.css?inline";
 
 const mode = document.documentElement.getAttribute("data-laolao-mode");
@@ -85,3 +86,37 @@ it.each([390, 820])("keeps Metre engine draft and account controls distinct at %
   expect.soft(getComputedStyle(model).textOverflow).toBe("ellipsis");
   expect.soft(controls.scrollWidth).toBeLessThanOrEqual(controls.clientWidth + 1);
 });
+
+it.each([320, 390, 560])(
+  "keeps the menu and the complete unbroken task account inside the %spx viewport",
+  async (width) => {
+    await page.viewport(width, 800);
+    style.textContent = css;
+    document.head.append(style);
+    fixture.removeAttribute("style");
+    const account = "W".repeat(80);
+    fixture.innerHTML = `
+      <div class="pk-eng-menu" style="left:12px;top:12px">
+        <div class="pk-eng-menu__body"><button class="pk-eng-menu__item">
+          <span class="pk-eng-menu__name">${account}</span></button></div>
+      </div>
+      <div class="pk-eng-from"><span><i>Part</i> Metre 派给 ${account} 的活，做完会自动交回</span>
+        <button class="pk-eng-btn">回到 Metre ›</button></div>`;
+    document.body.append(fixture);
+    const menu = fixture.querySelector<HTMLElement>(".pk-eng-menu")!;
+    const banner = fixture.querySelector<HTMLElement>(".pk-eng-from")!;
+    const bounds = menu.getBoundingClientRect();
+    expect.soft(bounds.width).toBe(Math.min(320, width - 24));
+    expect.soft(bounds.right).toBeLessThanOrEqual(width - 12);
+    expect.soft(banner.scrollWidth).toBeLessThanOrEqual(banner.clientWidth);
+    const label = banner.querySelector("span")!;
+    const range = document.createRange();
+    range.selectNodeContents(label);
+    const labelBounds = banner.getBoundingClientRect();
+    expect.soft(labelBounds.right).toBeLessThanOrEqual(width);
+    for (const line of range.getClientRects()) {
+      expect.soft(line.left).toBeGreaterThanOrEqual(labelBounds.left);
+      expect.soft(line.right).toBeLessThanOrEqual(labelBounds.right);
+    }
+  },
+);

@@ -97,16 +97,59 @@ describe("Product cold Metre splash parser", () => {
     { saved: "unrestricted" },
     { saved: "unknown" },
     { saved: "metre", product: false },
-    { query: "?session=agent:metre:synthetic" },
+    { saved: "metre", query: "?session=agent:other:synthetic" },
     { saved: "metre", query: "?session=agent:main:synthetic" },
     { saved: "metre", query: "?session=agent:learning:synthetic" },
     { saved: "metre", query: "?laolao-dock=1" },
-    { saved: "metre", query: "?laolao-switch=1" },
-    { saved: "metre", switching: true },
+    { query: "?laolao-switch=1" },
+    { switching: true },
     { blocked: true },
   ])("does not pre-mark an unrelated, handoff, docked or bare page: %j", (options) => {
     expect(check(options)).toMatchObject({ marker: false, mode: null });
   });
+
+  it.each([
+    { query: "?session=agent%3Ametre%3Asynthetic" },
+    { saved: "chat", query: "?session=agent:metre:synthetic" },
+    { blocked: true, query: "?session=agent:metre:synthetic" },
+    { handoff: '{"mode":"chat"}', query: "?session=agent:metre:synthetic" },
+    { handoff: '{"mode":"metre"}', query: "?laolao-switch=1&session=agent:main:synthetic" },
+    { handoff: '{"mode":"metre"}', switching: true, saved: "chat" },
+    { handoff: "{", switching: true, query: "?session=agent:metre:synthetic" },
+    { saved: "metre", query: "?laolao-switch=1" },
+    { saved: "metre", switching: true },
+  ])(
+    "chooses the active handoff, then the URL agent, then saved Metre before boot: %j",
+    (options) => {
+      expect(check(options)).toMatchObject({
+        marker: true,
+        mode: null,
+        carried: options.handoff ?? null,
+        saved: options.saved ?? null,
+      });
+    },
+  );
+
+  it.each([
+    {
+      saved: "metre",
+      handoff: '{"mode":"learning"}',
+      query: "?laolao-switch=1&session=agent:metre:synthetic",
+    },
+    {
+      saved: "metre",
+      handoff: '{"mode":"chat"}',
+      switching: true,
+      query: "?session=agent:metre:synthetic",
+    },
+    { saved: "chat", handoff: '{"mode":"metre"}', query: "?session=agent:main:synthetic" },
+    { product: false, query: "?session=agent:metre:synthetic" },
+  ])(
+    "does not pre-mark outside Product or when a higher-priority route is not Metre: %j",
+    (options) => {
+      expect(check(options)).toMatchObject({ marker: false, mode: null });
+    },
+  );
 
   it("still marks saved Metre when its cold route confirms it", () => {
     expect(check({ saved: "metre", query: "?session=agent:metre:synthetic" })).toMatchObject({
