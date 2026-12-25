@@ -64,9 +64,9 @@ class ChatController internal constructor(
   ) : this(
     scope = scope,
     json = json,
-    requestGateway = { method, paramsJson -> session.request(method, paramsJson) },
+    requestGateway = { method, paramsJson -> session.request(method, paramsJson, gatewayRequestTimeoutMs(paramsJson?.length ?: 0)) },
     requestGatewayForGateway = { gatewayId, method, paramsJson ->
-      session.requestForEndpoint(gatewayId, method, paramsJson)
+      session.requestForEndpoint(gatewayId, method, paramsJson, gatewayRequestTimeoutMs(paramsJson?.length ?: 0))
     },
     transcriptCache = transcriptCache,
     cacheScope = cacheScope,
@@ -2410,9 +2410,8 @@ internal fun parseChatMessageContent(el: JsonElement): ChatMessageContent? {
   }
 }
 
-/** How long to wait for the computer's answer to a request of [chars] characters. */
-@Suppress("UNUSED_PARAMETER")
-internal fun gatewayRequestTimeoutMs(chars: Int): Long = 15_000L
+/** How long to wait for the computer's answer to a request of [chars] characters: files need time on a one-megabit line. */
+internal fun gatewayRequestTimeoutMs(chars: Int): Long = 15_000L + chars / 125
 
 internal fun parseChatMessageContents(obj: JsonObject): List<ChatMessageContent> {
   val content =
@@ -2420,15 +2419,17 @@ internal fun parseChatMessageContents(obj: JsonObject): List<ChatMessageContent>
       ?: obj["content"].asStringOrNull()?.let { listOf(ChatMessageContent(type = "text", text = it)) }
       ?: obj["text"].asStringOrNull()?.let { listOf(ChatMessageContent(type = "text", text = it)) }
       ?: emptyList()
-  val transcriptAudio = parseTranscriptAudioContents(obj)
-  if (transcriptAudio.isEmpty()) return content
+  val transcriptFiles = parseTranscriptFileContents(obj)
+  if (transcriptFiles.isEmpty()) return content
   return content +
-    transcriptAudio.filterNot { audio ->
-      content.any { it.mimeType == audio.mimeType && it.fileName == audio.fileName }
+    transcriptFiles.filterNot { file ->
+      content.any { it.mimeType == file.mimeType && it.fileName == file.fileName }
     }
 }
 
-private fun parseTranscriptAudioContents(obj: JsonObject): List<ChatMessageContent> {
+/** Sound from anyone, and any other file the user sent. The gateway keeps only their paths and kinds. */
+private fun parseTranscriptFileContents(obj: JsonObject): List<ChatMessageContent> {
+  val fromUser = obj["role"].asStringOrNull()?.lowercase() == "user"
   val paths =
     obj["MediaPaths"].asArrayOrNull()?.mapNotNull { it.asStringOrNull() }
       ?: obj["MediaPath"].asStringOrNull()?.let { listOf(it) }
@@ -2438,9 +2439,11 @@ private fun parseTranscriptAudioContents(obj: JsonObject): List<ChatMessageConte
       ?: obj["MediaType"].asStringOrNull()?.let { listOf(it) }
       ?: emptyList()
   return paths.mapIndexedNotNull { index, path ->
-    val mimeType = types.getOrNull(index)?.takeIf { it.startsWith("audio/") } ?: return@mapIndexedNotNull null
+    val mimeType = types.getOrNull(index)?.takeIf(String::isNotBlank) ?: return@mapIndexedNotNull null
+    val isAudio = mimeType.startsWith("audio/")
+    if (!isAudio && (!fromUser || mimeType.startsWith("image/"))) return@mapIndexedNotNull null
     ChatMessageContent(
-      type = "audio",
+      type = if (isAudio) "audio" else "file",
       mimeType = mimeType,
       fileName = path.substringAfterLast('/').takeIf(String::isNotBlank),
     )

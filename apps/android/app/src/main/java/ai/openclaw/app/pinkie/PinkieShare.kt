@@ -1,5 +1,6 @@
 package ai.openclaw.app.pinkie
 
+import ai.openclaw.app.BuildConfig
 import android.content.ContentResolver
 import android.content.Intent
 import android.net.Uri
@@ -9,9 +10,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.util.concurrent.atomic.AtomicLong
 
-private const val MAX_SHARED_IMAGES = 8
-
-/** Text or pictures sent to Pinkie from another app's Share menu. */
+/** Text or files sent to Pinkie from another app's Share menu. */
 data class PinkieSharedDraft(
   val text: String = "",
   val files: List<Uri> = emptyList(),
@@ -42,28 +41,25 @@ fun parseShareIntent(intent: Intent?): PinkieSharedDraft? {
       subject = intent.getCharSequenceExtra(Intent.EXTRA_SUBJECT)?.toString(),
       text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString(),
     )
-  val mime = intent.type
-  val acceptsImages = mime == null || mime.startsWith("image/") || mime == "*/*"
-  val images =
-    if (!acceptsImages) {
-      emptyList()
+  val stream =
+    if (action == Intent.ACTION_SEND) {
+      IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)?.let(::listOf).orEmpty()
     } else {
-      val stream =
-        if (action == Intent.ACTION_SEND) {
-          IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)?.let(::listOf).orEmpty()
-        } else {
-          IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
-        }
-      // A file:// address would be opened with Pinkie's own rights, so only accept addresses the sender may share.
-      stream
-        .ifEmpty { clipDataUris(intent) }
-        .filter { it.scheme == ContentResolver.SCHEME_CONTENT }
-        .distinct()
-        .take(MAX_SHARED_IMAGES)
+      IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
     }
-  if (text.isEmpty() && images.isEmpty()) return null
-  return PinkieSharedDraft(text = text, files = images)
+  val files =
+    stream
+      .ifEmpty { clipDataUris(intent) }
+      .filter(::mayBeShared)
+      .distinct()
+  if (text.isEmpty() && files.isEmpty()) return null
+  return PinkieSharedDraft(text = text, files = files)
 }
+
+/** A file:// address, or one of Pinkie's own, would be opened with Pinkie's rights instead of the sender's. */
+private fun mayBeShared(uri: Uri): Boolean =
+  uri.scheme == ContentResolver.SCHEME_CONTENT &&
+    uri.authority?.substringAfterLast('@') != "${BuildConfig.APPLICATION_ID}.fileprovider"
 
 private fun clipDataUris(intent: Intent): List<Uri> {
   val clip = intent.clipData ?: return emptyList()

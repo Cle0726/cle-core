@@ -206,9 +206,9 @@ struct IOSGatewayChatTransport: OpenClawChatTransport {
         return contract
     }
 
-    /// How long to wait for the computer's answer to a message of this size.
-    static func chatSendTimeoutSeconds(paramsBytes _: Int) -> Int {
-        35
+    /// How long to wait for the computer's answer to a message of this size: files need time on a one-megabit line.
+    static func chatSendTimeoutSeconds(paramsBytes: Int) -> Int {
+        35 + paramsBytes / 125_000
     }
 
     static func agentWaitRequestTimeoutSeconds(timeoutMs: Int) -> Int {
@@ -671,7 +671,7 @@ struct IOSGatewayChatTransport: OpenClawChatTransport {
             let res = try await gateway.request(
                 method: "chat.send",
                 paramsJSON: json,
-                timeoutSeconds: 35,
+                timeoutSeconds: Self.chatSendTimeoutSeconds(paramsBytes: json.utf8.count),
                 ifCurrentRoute: expectedRoute,
                 distinguishPreDispatchRouteChange: distinguishPreDispatchRouteChange)
             let decoded = try JSONDecoder().decode(OpenClawChatSendResponse.self, from: res)

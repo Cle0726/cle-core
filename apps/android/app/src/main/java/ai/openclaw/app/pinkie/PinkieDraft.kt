@@ -13,8 +13,10 @@ import java.util.UUID
 
 private const val NOT_CONNECTED = "没发出去，连上电脑后再发。"
 private const val REFUSED = "没发出去，请重试。"
+private const val FILE_REFUSED = "没发出去，去掉文件再试。"
+private const val TOO_MUCH = "一次最多发 10 MB，请去掉一个文件。"
 
-/** What the composer holds: the words and pictures the computer does not have yet. */
+/** What the composer holds: the words and files the computer does not have yet. */
 class PinkieDraft {
   var text by mutableStateOf("")
   val files = mutableStateListOf<PendingAttachment>()
@@ -27,7 +29,7 @@ class PinkieDraft {
   var sending by mutableStateOf(false)
     private set
 
-  /** Which picked file is not here, and why. */
+  /** Which picked file is not here, and why. Goes with the next change to the composer. */
   var refusal by mutableStateOf<String?>(null)
     private set
 
@@ -44,45 +46,77 @@ class PinkieDraft {
   /** The user changed the words. */
   fun type(words: String) {
     text = words
+    refusal = null
   }
 
-  /** Takes in what was picked or shared. */
-  internal fun add(picked: List<PickedFile>) {
-    picked.filterIsInstance<PickedFile.Ready>().forEach { files.add(it.file) }
+  fun remove(file: PendingAttachment) {
+    files.remove(file)
+    refusal = null
   }
+
+  /** Takes in what was picked or shared, as far as one message can carry it. */
+  internal fun add(picked: List<PickedFile>) {
+    val refused = mutableListOf<PickedFile.Refused>()
+    for (one in picked) {
+      when (one) {
+        is PickedFile.Refused -> refused += one
+        is PickedFile.Ready ->
+          if (weight() + one.file.byteCount() > MAX_MESSAGE_FILE_BYTES) {
+            refused += PickedFile.Refused(one.file.fileName, FileProblem.TooBig)
+          } else {
+            files.add(one.file)
+          }
+      }
+    }
+    refusal = refusalLine(refused)
+  }
+
+  private fun weight(): Long = files.sumOf { it.byteCount().toLong() }
 
   suspend fun send(
     session: String,
     post: suspend (message: String, attachments: List<OutgoingAttachment>, key: String) -> ChatSendOutcome,
   ) {
     val words = text.trim()
-    val pictures = files.toList()
-    if (sending || (words.isEmpty() && pictures.isEmpty())) return
+    val carried = files.toList()
+    if (sending || (words.isEmpty() && carried.isEmpty())) return
+    // Files picked while a failing send waited end up next to those it gave back.
+    if (weight() > MAX_MESSAGE_FILE_BYTES) {
+      refusal = TOO_MUCH
+      return
+    }
     // Unchanged since it got no answer: the same message, under the same key, so it cannot post twice.
-    val again = held?.takeIf { it.session == session && it.words == words && it.files == pictures }
+    val again = held?.takeIf { it.session == session && it.words == words && it.files == carried }
     val key = again?.key ?: UUID.randomUUID().toString()
     sending = true
     held = null
     notice = null
+    refusal = null
     text = ""
     files.clear()
     var outcome = ChatSendOutcome.Unconfirmed
     try {
-      outcome = post(words, pictures.map { it.toOutgoingAttachment() }, key)
+      outcome = post(words, carried.map { it.toOutgoingAttachment() }, key)
     } finally {
       sending = false
       if (outcome != ChatSendOutcome.Sent) {
         // Back into the composer, ahead of anything typed while it waited.
         text = listOf(words, text).filter { it.isNotEmpty() }.joinToString("\n")
-        files.addAll(0, pictures)
+        files.addAll(0, carried)
         held =
           when (outcome) {
-            ChatSendOutcome.Unconfirmed -> Held(key, session, words, pictures)
+            ChatSendOutcome.Unconfirmed -> Held(key, session, words, carried)
             // Nothing left the phone this time; an earlier try may still have arrived.
             ChatSendOutcome.Offline -> again
             else -> null
           }
-        notice = if (outcome == ChatSendOutcome.Refused) REFUSED else NOT_CONNECTED
+        notice =
+          when {
+            outcome != ChatSendOutcome.Refused -> NOT_CONNECTED
+            // The computer may take less than usual, e.g. 5 MB a file when it works in a sandbox.
+            carried.any { !it.mimeType.startsWith("image/") } -> FILE_REFUSED
+            else -> REFUSED
+          }
       }
     }
   }
@@ -108,6 +142,7 @@ class PinkieDraft {
     text = ""
     files.clear()
     notice = null
+    refusal = null
     held = null
   }
 }
