@@ -38,6 +38,27 @@ afterEach(() => {
 });
 
 describe("environment panel", () => {
+  it("lists running background work and the next scheduled run, and counts it on the button", async () => {
+    open("project", {
+      "pinkie.fs.git": git,
+      "pinkie.work.status": {
+        background: [
+          { id: "a", state: "running", command: "npm run watch", startedAt: Date.now() - 180_000 },
+          { id: "b", state: "done", command: "npm test" },
+        ],
+      },
+      "cron.list": {
+        jobs: [{ name: "定时检查", enabled: true, state: { nextRunAtMs: Date.now() + 7_200_000 } }],
+      },
+    });
+    await vi.waitFor(() => expect(text()).toContain("定时检查"));
+    await vi.waitFor(() => expect(text()).toContain("npm run watch"));
+    for (const part of ["后台任务", "3 分钟", "2 小时 0 分钟后", "1 个已结束"]) {
+      expect(text()).toContain(part);
+    }
+    expect(document.querySelector(".pk-env-toggle")?.textContent).toBe("环境 · 1 个在跑");
+  });
+
   it("shows the branch's PR, enabled connectors and phone switches, and acts only on a click", async () => {
     const answers = {
       "pinkie.fs.git": git,
@@ -124,14 +145,20 @@ describe("environment panel", () => {
     for (const part of ["shop", "feat/cart ↑2", "origin/feat/cart", "改动 1", "输出 1"]) {
       expect(text()).toContain(part);
     }
-    expect(gwRequest.mock.calls.map(([method]) => method).toSorted()).toEqual([
-      "pinkie.artifacts.list",
-      "pinkie.connectors.list",
-      "pinkie.fs.git",
-      "pinkie.phone.status",
-      "pinkie.pr.status",
-      "pinkie.project.bind",
-    ]);
+    await vi.waitFor(() =>
+      expect(new Set(gwRequest.mock.calls.map(([method]) => method))).toEqual(
+        new Set([
+          "cron.list",
+          "pinkie.artifacts.list",
+          "pinkie.connectors.list",
+          "pinkie.fs.git",
+          "pinkie.phone.status",
+          "pinkie.pr.status",
+          "pinkie.project.bind",
+          "pinkie.work.status",
+        ]),
+      ),
+    );
     const [output, change] = document.querySelectorAll<HTMLButtonElement>("button.pk-env__row");
     output?.click();
     expect(openViewer).toHaveBeenCalledExactlyOnceWith("a", { v: 2 });

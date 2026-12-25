@@ -42,7 +42,8 @@ html:not(:has(.chat-main)) :is(.pk-env-toggle, .pk-env) {
 }
 /* 窗口够宽时对话让到左边；窄窗口或工作台开着时盖在上面，点别处就收起（env-panel.ts 里同样两个条件） */
 @media (min-width: 1200px) {
-  html:not([data-laolao-startup-home], [data-pinkie-wb="on"]):has(.pk-env:not([hidden])) .chat-main {
+  html:not([data-laolao-startup-home], [data-pinkie-wb="on"]):has(.pk-env:not([hidden]))
+    .chat-main {
     margin-right: 282px;
   }
 }
@@ -166,4 +167,19 @@ button.pk-env__row:hover {
 }
 button.pk-env__row:hover .pk-env__icon {
   color: var(--accent);
+}
+.pk-env__time {
+  margin-left: auto;
+  flex: none;
+  font-size: 12px;
+  color: var(--muted);
+}
+/* 有环境面板的模式里，后台任务在面板里看，输入框上不再挂胶囊挡着碧琪。 */
+html:is(
+    [data-laolao-mode="project"],
+    [data-laolao-mode="learning"],
+    [data-laolao-mode="unrestricted"]
+  ):not(#_e1)
+  #pinkie-work-panel:not(#_e2) {
+  display: none !important;
 }

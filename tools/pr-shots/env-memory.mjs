@@ -46,6 +46,22 @@ const scenario = {
       ],
     },
     "pinkie.phone.status": { available: true, enabled: true, screen: false, phones: 1 },
+    "pinkie.work.status": {
+      background: [
+        {
+          id: "a",
+          state: "running",
+          command: "npm run test -- --watch",
+          startedAt: now - 1_020_000,
+        },
+        { id: "b", state: "done", command: "npm run build" },
+      ],
+    },
+    "cron.list": {
+      jobs: [
+        { id: "c", name: "定时检查依赖", enabled: true, state: { nextRunAtMs: now + 9_960_000 } },
+      ],
+    },
     "pinkie.artifacts.list": { ok: true, items: [] },
     "pinkie.project.bind": { binding: { root, name: "shop" }, version: 1 },
     "pinkie.project.settings.get": {

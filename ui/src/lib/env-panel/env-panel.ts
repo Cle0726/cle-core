@@ -1,8 +1,15 @@
 /* 环境面板：右侧抽屉。当前项目在哪个文件夹、哪条分支、改了哪些文件、这个会话做出了什么，
  * 项目的「指令」「记忆」、手机连接开关、已启用的连接器和当前分支的 PR。
- * 会改东西的只有两处，都要用户点：手机开关（pinkie.phone.set）和「标记为就绪」（pinkie.pr.markReady）。
+ * 后台任务和定时任务也在这里（这几个模式里输入框上的胶囊由样式藏掉）。
+ * 会改东西的只有三处，都要用户点：手机开关（pinkie.phone.set）、「标记为就绪」（pinkie.pr.markReady）
+ * 和停掉正在进行的复核（pinkie.reasoning.cancel）。
  * 其余只读，点一行交给工作台、作品库、项目设置、记忆抽屉和设置页打开。 */
 
+import {
+  deepThinkWorkRows,
+  type DeepThinkWorkRow,
+  type DeepThinkWorkStatus,
+} from "../../pages/chat/deep-think-helpers.ts";
 import { envIcon, type EnvIcon } from "./env-icons.ts";
 
 const MODES = new Set(["project", "learning", "unrestricted"]);
@@ -78,6 +85,8 @@ export function installEnvPanel(win: Window = window): {
   let phone: Phone | null = null;
   let pr: Pr | null = null;
   let slowAt = 0;
+  let work: DeepThinkWorkStatus | null = null;
+  let crons: { name: string; next: number }[] = [];
   let actionError = "";
   let shownKey = "";
   let failed = false;
@@ -276,6 +285,84 @@ export function installEnvPanel(win: Window = window): {
     return changed;
   }
 
+  const span = (ms: number) => {
+    const minutes = Math.max(0, Math.round(ms / 60_000));
+    if (minutes < 1) {
+      return "不到 1 分钟";
+    }
+    return minutes < 60
+      ? `${minutes} 分钟`
+      : `${Math.floor(minutes / 60)} 小时 ${minutes % 60} 分钟`;
+  };
+
+  const running = (rows: DeepThinkWorkRow[]) => rows.filter((item) => item.state === "running");
+
+  // 在跑的逐条列出，跑完的只报个数；定时任务写还有多久运行。
+  function taskSection(): HTMLElement | null {
+    const all = deepThinkWorkRows(work);
+    const live = running(all);
+    const rows = live.map((item) => {
+      const label = String(item.summary || item.title);
+      const element = row("", label, undefined, "task");
+      const started = Number(item.startedAt);
+      if (started > 0) {
+        element.append(node("span", "pk-env__time", span(Date.now() - started)));
+      }
+      return element;
+    });
+    const review = (work?.reasoning ?? null) as { phase?: string; requestId?: string } | null;
+    if (review?.phase && live.some((item) => item.kind === "job")) {
+      const stop = row("", "停止复核", () => {
+        const params = { sessionKey: sessionKey(), requestId: review.requestId ?? "" };
+        doc.dispatchEvent(new CustomEvent("pinkie:reasoning-cancel", { detail: params }));
+        void act("pinkie.reasoning.cancel", params);
+      });
+      rows.push(stop);
+    }
+    for (const job of crons) {
+      const element = row("", job.name, undefined, "clock");
+      element.append(node("span", "pk-env__time", `${span(job.next - Date.now())}后`));
+      rows.push(element);
+    }
+    const ended = all.length - live.length;
+    if (ended) {
+      const broken = all.filter((item) => /fail|error/i.test(String(item.state))).length;
+      const element = node("div", "pk-env__empty", `${ended} 个已结束`);
+      if (broken) {
+        element.append(node("span", "pk-env__del", ` · ${broken} 个失败`));
+      }
+      rows.push(element);
+    }
+    return rows.length ? section("后台任务", rows, "") : null;
+  }
+
+  function badge(): void {
+    const count = running(deepThinkWorkRows(work)).length;
+    toggle.textContent = count ? `环境 · ${count} 个在跑` : "环境";
+  }
+
+  async function refreshWork(): Promise<void> {
+    const key = sessionKey();
+    const request = host["__laolaoSidebar"]?.gwRequest;
+    if (!key || !request || doc.hidden || !available()) {
+      return;
+    }
+    const status = await Promise.resolve()
+      .then(() => request("pinkie.work.status", { sessionKey: key }, 8000))
+      .then(
+        (value) => value as DeepThinkWorkStatus,
+        () => null,
+      );
+    if (key !== sessionKey()) {
+      return;
+    }
+    work = status;
+    badge();
+    if (!panel.hidden && key === shownKey) {
+      render();
+    }
+  }
+
   function render(): void {
     const sections: HTMLElement[] = [];
     if (git?.repo) {
@@ -324,6 +411,10 @@ export function installEnvPanel(win: Window = window): {
         ),
       );
     }
+    const tasks = taskSection();
+    if (tasks) {
+      sections.push(tasks);
+    }
     sections.push(
       section(
         outputs.length ? `输出 ${outputs.length}` : "输出",
@@ -365,6 +456,8 @@ export function installEnvPanel(win: Window = window): {
       connectors = [];
       phone = null;
       slowAt = 0;
+      work = null;
+      crons = [];
       actionError = "";
       failed = false;
       panel.replaceChildren();
@@ -394,6 +487,7 @@ export function installEnvPanel(win: Window = window): {
     const found = bound?.["binding"] as Binding | null | undefined;
     binding = found?.root ? found : null;
     render();
+    await refreshWork();
   }
 
   // 慢的单独问：gh 可能要好几秒，别让面板其它内容跟着等。
@@ -409,6 +503,7 @@ export function installEnvPanel(win: Window = window): {
       ask("pinkie.connectors.list", {}),
       ask("pinkie.phone.status", {}),
     ]);
+    const cron = await ask("cron.list", {});
     if (key !== sessionKey() || panel.hidden) {
       return;
     }
@@ -419,6 +514,17 @@ export function installEnvPanel(win: Window = window): {
       : [];
     connectors = servers.flatMap((server) => (server.name && server.enabled ? [server.name] : []));
     phone = link as Phone | null;
+    const jobs = Array.isArray(cron?.["jobs"])
+      ? (cron["jobs"] as { name?: string; enabled?: boolean; state?: { nextRunAtMs?: number } }[])
+      : [];
+    crons = jobs
+      .flatMap((job) =>
+        job.name && job.enabled !== false && job.state?.nextRunAtMs
+          ? [{ name: job.name, next: job.state.nextRunAtMs }]
+          : [],
+      )
+      .toSorted((a, b) => a.next - b.next)
+      .slice(0, 3);
     render();
   }
 
@@ -446,6 +552,12 @@ export function installEnvPanel(win: Window = window): {
     }
   };
   const onVisible = () => void refresh();
+  // 面板收着时也看一眼在跑几个，按钮上写出来。
+  const idle = win.setInterval(() => {
+    if (panel.hidden) {
+      void refreshWork();
+    }
+  }, 8000);
   // 窄窗口或工作台开着时面板盖着内容：点别处就收起。宽窗口对话已经让开，留着。
   const onOutside = (event: Event) => {
     const target = event.target as Element;
@@ -472,6 +584,7 @@ export function installEnvPanel(win: Window = window): {
     refresh,
     dispose() {
       win.clearInterval(timer);
+      win.clearInterval(idle);
       win.removeEventListener("laolao:modechange", sync);
       win.removeEventListener("pinkie:session-selected", sync);
       win.removeEventListener("pinkie:gateway-event", onEvent);
