@@ -1377,54 +1377,88 @@
 }
 
 /* ── 入场：expo-out，错开 ── */
-#pinkie-study-desk .view.in.pkg-camp .pkg-camp__top,
-#pinkie-study-desk .view.in.pkg-camp .pkg-stage,
-#pinkie-study-desk .view.in.pkg-camp .pkg-side > *,
-#pinkie-study-desk .view.in.pkg-camp .pkg-entry {
-  animation: pkg-rise 0.7s var(--pkg-out) both;
-}
-#pinkie-study-desk .view.in.pkg-camp .pkg-stage {
-  animation-delay: 60ms;
-}
-#pinkie-study-desk .view.in.pkg-camp .pkg-side > :nth-child(1) {
-  animation-delay: 120ms;
-}
-#pinkie-study-desk .view.in.pkg-camp .pkg-side > :nth-child(2) {
-  animation-delay: 170ms;
-}
-#pinkie-study-desk .view.in.pkg-camp .pkg-side > :nth-child(3) {
-  animation-delay: 220ms;
-}
-#pinkie-study-desk .view.in.pkg-camp .pkg-side > :nth-child(4) {
-  animation-delay: 270ms;
-}
-#pinkie-study-desk .view.in.pkg-camp .pkg-entry {
-  animation-delay: calc(240ms + var(--e, 0) * 40ms);
-}
-#pinkie-study-desk .view.in.pkg-camp .pkg-stage__head > *,
-#pinkie-study-desk .view.in.pkg-camp .pkg-stage__copy > * {
-  animation: pkg-rise 0.8s var(--pkg-out) both;
-}
-#pinkie-study-desk .view.in.pkg-camp .pkg-stage__head > :nth-child(2) {
-  animation-delay: 120ms;
-}
-#pinkie-study-desk .view.in.pkg-camp .pkg-stage__head > :nth-child(3) {
-  animation-delay: 200ms;
-}
-#pinkie-study-desk .view.in.pkg-camp .pkg-stage__copy > :nth-child(2) {
-  animation-delay: 160ms;
-}
-#pinkie-study-desk .view.in.pkg-camp .pkg-stage__copy > :nth-child(3) {
-  animation-delay: 220ms;
-}
-#pinkie-study-desk .view.in.pkg-camp .pkg-stage__copy > :nth-child(4) {
-  animation-delay: 300ms;
-}
-#pinkie-study-desk .view.in.pkg-camp .pkg-stage__copy > :nth-child(5) {
-  animation-delay: 360ms;
-}
-#pinkie-study-desk .view.in.pkg-camp .pkg-stage__figure {
-  animation: pkg-stand 1s var(--pkg-out) 0.12s both;
+/* Do not start entrance animations at all in reduced motion: the fill mode
+   can leave identity transforms that change the glass compositor. */
+@media (prefers-reduced-motion: no-preference) {
+  #pinkie-study-desk:where(:not([data-reduced="true"])) .view.in.pkg-camp .pkg-camp__top,
+  #pinkie-study-desk:where(:not([data-reduced="true"])) .view.in.pkg-camp .pkg-stage,
+  #pinkie-study-desk:where(:not([data-reduced="true"])) .view.in.pkg-camp .pkg-side > *,
+  #pinkie-study-desk:where(:not([data-reduced="true"])) .view.in.pkg-camp .pkg-entry {
+    animation: pkg-rise 0.7s var(--pkg-out) both;
+  }
+  #pinkie-study-desk:where(:not([data-reduced="true"])) .view.in.pkg-camp .pkg-stage {
+    animation-delay: 60ms;
+  }
+  #pinkie-study-desk:where(:not([data-reduced="true"]))
+    .view.in.pkg-camp
+    .pkg-side
+    > :nth-child(1) {
+    animation-delay: 120ms;
+  }
+  #pinkie-study-desk:where(:not([data-reduced="true"]))
+    .view.in.pkg-camp
+    .pkg-side
+    > :nth-child(2) {
+    animation-delay: 170ms;
+  }
+  #pinkie-study-desk:where(:not([data-reduced="true"]))
+    .view.in.pkg-camp
+    .pkg-side
+    > :nth-child(3) {
+    animation-delay: 220ms;
+  }
+  #pinkie-study-desk:where(:not([data-reduced="true"]))
+    .view.in.pkg-camp
+    .pkg-side
+    > :nth-child(4) {
+    animation-delay: 270ms;
+  }
+  #pinkie-study-desk:where(:not([data-reduced="true"])) .view.in.pkg-camp .pkg-entry {
+    animation-delay: calc(240ms + var(--e, 0) * 40ms);
+  }
+  #pinkie-study-desk:where(:not([data-reduced="true"])) .view.in.pkg-camp .pkg-stage__head > *,
+  #pinkie-study-desk:where(:not([data-reduced="true"])) .view.in.pkg-camp .pkg-stage__copy > * {
+    animation: pkg-rise 0.8s var(--pkg-out) both;
+  }
+  #pinkie-study-desk:where(:not([data-reduced="true"]))
+    .view.in.pkg-camp
+    .pkg-stage__head
+    > :nth-child(2) {
+    animation-delay: 120ms;
+  }
+  #pinkie-study-desk:where(:not([data-reduced="true"]))
+    .view.in.pkg-camp
+    .pkg-stage__head
+    > :nth-child(3) {
+    animation-delay: 200ms;
+  }
+  #pinkie-study-desk:where(:not([data-reduced="true"]))
+    .view.in.pkg-camp
+    .pkg-stage__copy
+    > :nth-child(2) {
+    animation-delay: 160ms;
+  }
+  #pinkie-study-desk:where(:not([data-reduced="true"]))
+    .view.in.pkg-camp
+    .pkg-stage__copy
+    > :nth-child(3) {
+    animation-delay: 220ms;
+  }
+  #pinkie-study-desk:where(:not([data-reduced="true"]))
+    .view.in.pkg-camp
+    .pkg-stage__copy
+    > :nth-child(4) {
+    animation-delay: 300ms;
+  }
+  #pinkie-study-desk:where(:not([data-reduced="true"]))
+    .view.in.pkg-camp
+    .pkg-stage__copy
+    > :nth-child(5) {
+    animation-delay: 360ms;
+  }
+  #pinkie-study-desk:where(:not([data-reduced="true"])) .view.in.pkg-camp .pkg-stage__figure {
+    animation: pkg-stand 1s var(--pkg-out) 0.12s both;
+  }
 }
 @keyframes pkg-rise {
   from {

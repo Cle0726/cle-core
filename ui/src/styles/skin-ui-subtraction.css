@@ -201,7 +201,8 @@ html[data-laolao-classic-shell="1"] .shell.shell--chat > main.content {
   /* While the legacy classic-shell stylesheet owns the mobile column tracks
      (0 + minmax(0, 1fr)), give its zero-width drawer track a named area.
      Otherwise the one-column map puts the entire chat into that zero track.
-     The native-only shell retains the one-column area map above. */
+     The native classic shell pairs its own winning drawer tracks and areas
+     in classic-shell.css; the one-column fallback above remains available. */
   html[data-laolao-classic-shell="1"]:not([data-laolao-plain-composer]):not([data-r2-off]):not(
       [data-laolao-workspace-split="1"]
     ):not([data-laolao-workspace-dock="1"]):not([data-laolao-browser-workspace="1"]):has(
