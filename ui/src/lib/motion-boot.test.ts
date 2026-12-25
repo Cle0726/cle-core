@@ -325,3 +325,26 @@ describe("installPinkieMotion", () => {
     expect(installPinkieMotion({})).toBeNull();
   });
 });
+
+it("promotes the parser progress object without losing carried progress or its identity", () => {
+  const { root } = makeRoot();
+  document.body.innerHTML = `<div id="laolao-splash" data-handoff-bootstrapped="1">
+    <div role="progressbar" aria-valuenow="83"><div id="laolao-splash-fill" style="transform:scaleX(0.83)"></div></div>
+    <span id="laolao-splash-percentage">83%</span></div>`;
+  const parserMarker = Symbol.for("pinkie.motion.parser-progress.v1");
+  const early = { [parserMarker]: true, progress: () => 83 };
+  root.PinkieMotion = early;
+  const promoted = installPinkieMotion(root)!;
+  const fill = document.getElementById("laolao-splash-fill")!;
+  const label = document.getElementById("laolao-splash-percentage");
+  const track = document.querySelector('[role="progressbar"]');
+  expect(promoted).toBe(early);
+  expect(root.PinkieMotion).toBe(early);
+  expect(promoted.progress(fill, label, track, 68)).toBe(83);
+  expect(label?.textContent).toBe("83%");
+  expect(fill.style.transform).toBe("scaleX(0.83)");
+  expect(promoted.progress(fill, label, track, 91)).toBe(91);
+  expect(track?.getAttribute("aria-valuenow")).toBe("91");
+  expect(typeof promoted.finishProgress).toBe("function");
+  expect(Object.hasOwn(early, parserMarker)).toBe(false);
+});

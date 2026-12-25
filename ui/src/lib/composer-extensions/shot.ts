@@ -89,6 +89,7 @@ async function waitForFirstFrame(video: HTMLVideoElement): Promise<void> {
 
 async function captureFramePng(ownsDraft: () => boolean): Promise<Blob | null> {
   const stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
+  let canvas: HTMLCanvasElement;
   try {
     if (!ownsDraft()) {
       return null;
@@ -104,16 +105,22 @@ async function captureFramePng(ownsDraft: () => boolean): Promise<Blob | null> {
     if (!video.videoWidth || !video.videoHeight) {
       throw new Error("no picture");
     }
-    const canvas = document.createElement("canvas");
+    canvas = document.createElement("canvas");
     canvas.width = video.videoWidth;
     canvas.height = video.videoHeight;
-    canvas.getContext("2d")?.drawImage(video, 0, 0);
-    return await pngFromCanvas(canvas);
+    const context = canvas.getContext("2d");
+    if (!context) {
+      throw new Error("no canvas context");
+    }
+    context.drawImage(video, 0, 0);
   } finally {
     for (const track of stream.getTracks()) {
       track.stop();
     }
   }
+  // The selected frame is copied. Release the shared display before asynchronous
+  // PNG encoding; a stalled callback must never leave a screen stream running.
+  return pngFromCanvas(canvas);
 }
 
 function screenshotFileName(now: Date): string {

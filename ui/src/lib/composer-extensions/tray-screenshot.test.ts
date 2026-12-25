@@ -194,7 +194,9 @@ describe("tray 「截图」 tile", () => {
       vi.spyOn(HTMLMediaElement.prototype, "readyState", "get").mockReturnValue(2);
       vi.spyOn(HTMLVideoElement.prototype, "videoWidth", "get").mockReturnValue(width);
       vi.spyOn(HTMLVideoElement.prototype, "videoHeight", "get").mockReturnValue(width ? 480 : 0);
-      vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+      vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
+        drawImage: vi.fn(),
+      } as unknown as CanvasRenderingContext2D);
       vi.spyOn(HTMLCanvasElement.prototype, "toBlob").mockImplementation((callback) => {
         callback(new Blob(["png"], { type: "image/png" }));
       });
@@ -282,6 +284,38 @@ describe("tray 「截图」 tile", () => {
       await flush();
       expect(changed).not.toHaveBeenCalled();
       expect(notice).not.toHaveBeenCalled();
+    });
+
+    it("stops sharing immediately after drawing the frame, even while PNG encoding waits", async () => {
+      const { stream, track } = fakeStream();
+      stubDisplayMedia(() => Promise.resolve(stream));
+      stubFrame(640);
+      let png!: BlobCallback;
+      vi.spyOn(HTMLCanvasElement.prototype, "toBlob").mockImplementation((callback) => {
+        png = callback;
+      });
+      const { changed, capture } = sessionComposer();
+      startTray();
+      capture();
+      await vi.waitFor(() => expect(png).toBeTypeOf("function"));
+      expect(track.stop).toHaveBeenCalledTimes(1);
+      expect(changed).not.toHaveBeenCalled();
+      png(new Blob(["png"], { type: "image/png" }));
+      await vi.waitFor(() => expect(changed).toHaveBeenCalledTimes(1));
+      expect(track.stop).toHaveBeenCalledTimes(1);
+    });
+
+    it("does not attach a blank PNG if the canvas cannot draw the selected frame", async () => {
+      const { stream, track } = fakeStream();
+      stubDisplayMedia(() => Promise.resolve(stream));
+      stubFrame(640);
+      vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+      const { changed, capture } = sessionComposer();
+      startTray();
+      capture();
+      await vi.waitFor(() => expect(track.stop).toHaveBeenCalledTimes(1));
+      expect(changed).not.toHaveBeenCalled();
+      expect(notice).toHaveBeenCalledWith(GENERIC);
     });
 
     it("checks ownership again after the PNG callback, not just the screen picker", async () => {

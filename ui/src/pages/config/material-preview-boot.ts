@@ -38,8 +38,8 @@ export interface MaterialPreviewBootHandle {
   dispose: () => void;
 }
 
-const RAIL = ".chat-workspace-rail";
-const RAIL_FILE = ".chat-workspace-rail__file";
+const RAIL = '.chat-workspace-rail:not([data-laolao-fallback-rail="1"])';
+const RAIL_FILE = ".chat-workspace-rail__file:not(.chat-workspace-rail__file--directory)";
 const RAIL_FILE_MAIN = ".chat-workspace-rail__file-main";
 const RAIL_OPENER = ".chat-workspace-rail__file-open, .chat-workspace-rail__row-action";
 const CHAT_CONTENT =
@@ -172,7 +172,7 @@ export function installMaterialPreview(
     }
     const anchor = origin.closest("a[href]");
     const href = anchor?.getAttribute("href") ?? "";
-    if (APP_ROUTE.test(href)) {
+    if (APP_ROUTE.test(href) || /^(?:https?:|\/\/)/i.test(href)) {
       return null;
     }
     if (href.toLowerCase().startsWith("file://")) {
@@ -183,7 +183,7 @@ export function installMaterialPreview(
         return null;
       }
     }
-    const linkedPath = normalizePath(decodePath(href));
+    const linkedPath = normalizePath(decodePath(href).replace(/^\/([a-z]:[\\/])/i, "$1"));
     if (linkedPath && !href.startsWith("//")) {
       return linkedPath;
     }
@@ -275,7 +275,15 @@ export function installMaterialPreview(
         if (origin.closest("[data-laolao-file-actions='1']")) {
           event.preventDefault();
           event.stopImmediatePropagation();
-          panel.checkAndShowActionMenu(target, origin, rail);
+          panel.checkAndShowActionMenu(
+            target,
+            origin,
+            rail,
+            () =>
+              row.matches(RAIL_FILE) &&
+              rail.contains(row) &&
+              panel.pathFromRow(row, rail)?.path === target.path,
+          );
           return;
         }
         if (opener) {
@@ -311,7 +319,15 @@ export function installMaterialPreview(
       ) {
         void panel.runFileAction(target, "preview", previewRail);
       } else {
-        panel.checkAndShowActionMenu(target, origin, previewRail);
+        const anchor = origin.closest("a[href]");
+        const source = anchor ?? origin.closest("pre, code") ?? origin.closest(CHAT_CONTENT);
+        const identity = anchor ? anchor.getAttribute("href") : source?.textContent;
+        panel.checkAndShowActionMenu(target, origin, previewRail, () =>
+          Boolean(
+            source?.contains(origin) &&
+            (anchor ? anchor.getAttribute("href") : source?.textContent) === identity,
+          ),
+        );
       }
     },
     { capture: true, signal },

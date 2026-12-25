@@ -49,7 +49,12 @@ export interface MaterialPreviewPanelHandle {
   closePreview: (rail?: Element | null) => void;
   runFileAction: (target: MaterialTarget, action: string, rail?: Element | null) => Promise<void>;
   showActionMenu: (target: MaterialTarget, anchor: Element, rail?: Element | null) => void;
-  checkAndShowActionMenu: (target: MaterialTarget, anchor: Element, rail?: Element | null) => void;
+  checkAndShowActionMenu: (
+    target: MaterialTarget,
+    anchor: Element,
+    rail?: Element | null,
+    isCurrent?: () => boolean,
+  ) => void;
   closeActionMenu: () => void;
   dismissActionMenuOutside: (target: Node) => void;
   dispose: () => void;
@@ -117,6 +122,8 @@ function postToNative(handler: MessageHandler, message: unknown): void {
   handler.postMessage(message);
 }
 
+let requestNumber = 0;
+
 export function createMaterialPreviewPanel(
   deps: MaterialPreviewPanelDeps,
 ): MaterialPreviewPanelHandle {
@@ -132,10 +139,10 @@ export function createMaterialPreviewPanel(
   const previousResult = win[RESULT_GLOBAL];
   const hadPreviousToast = Object.hasOwn(win, TOAST_GLOBAL);
   const previousToast = win[TOAST_GLOBAL];
-  let requestNumber = 0;
   let actionMenu: HTMLElement | null = null;
   let actionCheck: object | null = null;
   let disposed = false;
+  let previewIntent = 0;
 
   const later = (callback: () => void, delay: number): number => {
     const id = win.setTimeout(() => {
@@ -233,7 +240,12 @@ export function createMaterialPreviewPanel(
     const bridge = windowsBridge();
     if (bridge) {
       return Promise.resolve()
-        .then(() => bridge(payload))
+        .then(() => {
+          if (disposed) {
+            throw new Error("文件操作已取消。");
+          }
+          return bridge(payload);
+        })
         .then((value) => {
           const result = toResult(value);
           if (result.ok === false) {
@@ -266,6 +278,7 @@ export function createMaterialPreviewPanel(
   win[RESULT_GLOBAL] = onNativeResult;
 
   function closePreview(rail: Element | null = null): void {
+    previewIntent += 1;
     const panels: Element[] = [...doc.querySelectorAll(".laolao-material-preview")];
     if (!panels.length) {
       const panel = rail?.querySelector(":scope > .laolao-material-preview");
@@ -336,53 +349,78 @@ export function createMaterialPreviewPanel(
     panel: HTMLElement,
     handle: HTMLElement,
     signal: AbortSignal,
-  ): void => {
+  ): (() => void) => {
+    let active: { id: number; x: number; y: number; width: number; height: number } | null = null;
+    const finish = (): void => {
+      const previous = active;
+      if (!previous) {
+        return;
+      }
+      active = null;
+      stopResizing();
+      if (handle.hasPointerCapture?.(previous.id)) {
+        handle.releasePointerCapture(previous.id);
+      }
+    };
     handle.addEventListener(
       "pointerdown",
       (event: PointerEvent) => {
-        if (!panel.classList.contains("is-expanded") || event.button !== 0) {
+        if (active || !panel.classList.contains("is-expanded") || event.button !== 0) {
+          return;
+        }
+        try {
+          handle.setPointerCapture?.(event.pointerId);
+        } catch {
           return;
         }
         const bounds = panel.getBoundingClientRect();
-        const start = {
+        active = {
+          id: event.pointerId,
           x: event.clientX,
           y: event.clientY,
           width: bounds.width,
           height: bounds.height,
         };
-        handle.setPointerCapture?.(event.pointerId);
         doc.documentElement.classList.add(RESIZING_CLASS);
         event.preventDefault();
         event.stopPropagation();
-
-        const resize = (move: PointerEvent): void => {
-          if (move.pointerId !== event.pointerId) {
-            return;
-          }
-          rememberSize(
-            setExpandedSize(panel, {
-              width: start.width + move.clientX - start.x,
-              height: start.height + move.clientY - start.y,
-            }),
-          );
-        };
-        const finish = (up: PointerEvent): void => {
-          if (up.pointerId !== event.pointerId) {
-            return;
-          }
-          handle.releasePointerCapture?.(event.pointerId);
-          stopResizing();
-          handle.removeEventListener("pointermove", resize);
-          handle.removeEventListener("pointerup", finish);
-          handle.removeEventListener("pointercancel", finish);
-        };
-        handle.addEventListener("pointermove", resize, { signal });
-        handle.addEventListener("pointerup", finish, { signal });
-        handle.addEventListener("pointercancel", finish, { signal });
       },
       { signal },
     );
-    signal.addEventListener("abort", stopResizing, { once: true });
+    handle.addEventListener(
+      "pointermove",
+      (move: PointerEvent) => {
+        const start = active;
+        if (
+          !start ||
+          move.pointerId !== start.id ||
+          !panel.isConnected ||
+          !panel.classList.contains("is-expanded")
+        ) {
+          return;
+        }
+        rememberSize(
+          setExpandedSize(panel, {
+            width: start.width + move.clientX - start.x,
+            height: start.height + move.clientY - start.y,
+          }),
+        );
+      },
+      { signal },
+    );
+    for (const name of ["pointerup", "pointercancel", "lostpointercapture"] as const) {
+      handle.addEventListener(
+        name,
+        (event) => {
+          if (active?.id === event.pointerId) {
+            finish();
+          }
+        },
+        { signal },
+      );
+    }
+    signal.addEventListener("abort", finish, { once: true });
+    return finish;
   };
 
   function makeButton(label: string, className: string): HTMLButtonElement {
@@ -466,8 +504,12 @@ export function createMaterialPreviewPanel(
       if (messageHandler("laolaoBrowserWorkspace")) {
         closePreview(rail);
       }
+      const intent = ++previewIntent;
       return requestSidebarPreview(target)
         .then((opened) => {
+          if (disposed || intent !== previewIntent) {
+            return;
+          }
           if (opened) {
             closePreview(rail);
           } else {
@@ -475,7 +517,9 @@ export function createMaterialPreviewPanel(
           }
         })
         .catch((error: unknown) => {
-          showFileActionError(errorMessage(error, "文件预览没有打开。"));
+          if (!disposed && intent === previewIntent) {
+            showFileActionError(errorMessage(error, "文件预览没有打开。"));
+          }
         });
     }
     return requestNativeAction(target, action)
@@ -537,9 +581,10 @@ export function createMaterialPreviewPanel(
     target: MaterialTarget,
     anchor: Element,
     rail: Element | null = null,
+    isCurrent: () => boolean = () => true,
   ): void {
     closeActionMenu();
-    if (disposed) {
+    if (disposed || !anchor.isConnected || !isCurrent()) {
       return;
     }
     const menu = doc.createElement("div");
@@ -557,8 +602,13 @@ export function createMaterialPreviewPanel(
       button.addEventListener(
         "click",
         () => {
+          if (actionMenu !== menu || !menu.isConnected) {
+            return;
+          }
           closeActionMenu();
-          void runFileAction(target, action, rail);
+          if (anchor.isConnected && isCurrent()) {
+            void runFileAction(target, action, rail);
+          }
         },
         { signal: lifecycle.signal },
       );
@@ -577,14 +627,16 @@ export function createMaterialPreviewPanel(
     target: MaterialTarget,
     anchor: Element,
     rail: Element | null = null,
+    isCurrent: () => boolean = () => true,
   ): void {
+    closeActionMenu();
     const check = {};
     actionCheck = check;
-    const current = (): boolean => actionCheck === check && anchor.isConnected;
+    const current = (): boolean => actionCheck === check && anchor.isConnected && isCurrent();
     void requestNativeAction(target, "check")
       .then(() => {
         if (current()) {
-          showActionMenu(target, anchor, rail);
+          showActionMenu(target, anchor, rail, isCurrent);
         }
       })
       .catch((error: unknown) => {
@@ -595,10 +647,10 @@ export function createMaterialPreviewPanel(
   }
 
   function revealToast(payload: ToastPayload): void {
-    doc.getElementById(TOAST_ID)?.remove();
     if (disposed) {
       return;
     }
+    doc.getElementById(TOAST_ID)?.remove();
     const toast = doc.createElement("div");
     toast.id = TOAST_ID;
     toast.className = "laolao-material-toast";
@@ -724,6 +776,7 @@ export function createMaterialPreviewPanel(
     resizeHandle.title = "拖动以调节宽度和高度";
     resizeHandle.hidden = true;
 
+    const stopResize = attachResizeHandle(panel, resizeHandle, signal);
     expand.addEventListener(
       "click",
       () => {
@@ -731,6 +784,7 @@ export function createMaterialPreviewPanel(
         if (expanded) {
           setExpandedSize(panel);
         } else {
+          stopResize();
           panel.style.removeProperty("--laolao-material-preview-width");
           panel.style.removeProperty("--laolao-material-preview-height");
         }
@@ -752,7 +806,6 @@ export function createMaterialPreviewPanel(
     loading.className = "laolao-material-preview__loading";
     loading.textContent = loadingText(target.kind);
     body.append(loading);
-    attachResizeHandle(panel, resizeHandle, signal);
     win.addEventListener(
       "resize",
       () => {
