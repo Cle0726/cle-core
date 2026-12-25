@@ -2,6 +2,20 @@
 
 Docs: https://docs.openclaw.ai
 
+## 2027.1.7
+
+### Changes
+
+- **Learning and overlays:** restore native study-desk shelf rendering, learning interactions, and overlay parity (Wave 14A, #1707).
+- **Metre and chat:** restore board memory-action error feedback, workspace and session behavior, and run-status/process-card parity (Wave 14B, #1708).
+- **Workbench and foundations:** close verified skill-install, workbench, and native foundation gaps (Wave 14D, #1709); integrate the three Wave 14 domains (#1710).
+- **Mobile reliability:** retain unacknowledged messages and attachments in the composer across disconnection and deduplicate retries (#1699).
+
+### Pending K6 native parity for this release
+
+- **Wave 16 A/B/C:** artifacts confirmation, cold-start localization, deep-think accessibility, Metre board/permissions, chat actions, run status and process-card parity (#1718, #1714).
+- **Wave 16 D/E:** parser timing, native foundations, sidebar/startup/collaboration, motion/night/handoff, Metre engine and model-picker parity (#1713, #1715, #1717). The unified change (#1719) is pending merge and same-head verification; retention and safety boundaries remain in its PR. Do not publish this version until the release coordinator has accepted it.
+
 ## 2027.1.6
 
 ### Changes
