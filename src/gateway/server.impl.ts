@@ -1243,9 +1243,13 @@ export async function startGatewayServer(
           auxHandlers[method] = handler;
         }
       }
+      const coreDescriptors = createCoreGatewayMethodDescriptors(coreDescriptorHandlers);
+      const coreNames = new Set(coreDescriptors.map((descriptor) => descriptor.name));
       return createGatewayMethodRegistry([
-        ...createCoreGatewayMethodDescriptors(coreDescriptorHandlers),
-        ...createPluginGatewayMethodDescriptors(nextPluginRegistry),
+        ...coreDescriptors,
+        ...createPluginGatewayMethodDescriptors(nextPluginRegistry).filter(
+          (descriptor) => !coreNames.has(descriptor.name),
+        ),
         ...createGatewayMethodDescriptorsFromHandlers({
           handlers: auxHandlers,
           owner: { kind: "aux", area: "gateway-extra" },

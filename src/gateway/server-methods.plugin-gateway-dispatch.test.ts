@@ -137,4 +137,46 @@ describe("handleGatewayRequest plugin gateway dispatch", () => {
     const [ok] = respond.mock.calls.at(-1) ?? [];
     expect(ok).toBe(false);
   });
+
+  it("keeps the core method when a later plugin registry claims the same name", async () => {
+    const shadow = vi.fn<GatewayRequestHandler>(({ respond }) => respond(true, {}));
+    const registry = createEmptyPluginRegistry();
+    registry.gatewayHandlers["pinkie.metreWeb.status"] = shadow;
+    registry.gatewayMethodDescriptors.push(
+      createPluginGatewayMethodDescriptor({
+        pluginId: "pinkie-mode-architecture",
+        name: "pinkie.metreWeb.status",
+        handler: shadow,
+        scope: WRITE_SCOPE,
+      }),
+    );
+    setActivePluginRegistry(registry);
+
+    const respond = vi.fn();
+    await handleGatewayRequest({
+      req: { type: "req", id: "dup", method: "pinkie.chat.sideBySide.status", params: {} },
+      respond,
+      client: {
+        connId: "conn-dup",
+        connect: {
+          role: "operator",
+          scopes: ["operator.admin"],
+          client: { id: "cli", version: "test", platform: "linux", mode: "cli" },
+          minProtocol: 1,
+          maxProtocol: 1,
+        },
+      },
+      isWebchatConnect: () => false,
+      context: {
+        logGateway: { warn: vi.fn() },
+      } as unknown as Parameters<typeof handleGatewayRequest>[0]["context"],
+      methodRegistry: createGatewayMethodRegistry([]),
+    });
+
+    expect(respond).toHaveBeenCalledWith(
+      false,
+      undefined,
+      expect.objectContaining({ message: "unknown method: pinkie.chat.sideBySide.status" }),
+    );
+  });
 });

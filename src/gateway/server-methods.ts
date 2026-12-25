@@ -805,7 +805,13 @@ function createRequestGatewayMethodRegistry(
   );
   return createGatewayMethodRegistry([
     ...coreDescriptors,
-    ...(activePluginRegistry ? createPluginGatewayMethodDescriptors(activePluginRegistry) : []),
+    // A plugin registry loaded without the core name list can claim a core method. Core wins,
+    // as it does at plugin load time; otherwise every rebuild would throw.
+    ...(activePluginRegistry
+      ? createPluginGatewayMethodDescriptors(activePluginRegistry).filter(
+          (descriptor) => !coreMethodNames.has(descriptor.name),
+        )
+      : []),
     ...createGatewayMethodDescriptorsFromHandlers({
       handlers: auxHandlers,
       owner: { kind: "aux", area: "gateway-extra" },
