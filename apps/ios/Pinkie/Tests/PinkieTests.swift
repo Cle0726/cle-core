@@ -51,6 +51,19 @@ struct AccountTests {
         #expect(FakeWeb.calls[1].headers["Authorization"] == "Bearer account-token")
     }
 
+    @MainActor @Test func whatWasOnScreenIsNotRemindedAgain() async throws {
+        let api = FakeWeb.api(["GET /pinkie/v1/events": (200, #"{"events":[{"seq":4,"kind":"done","title":"任务做完了"}],"seq":4}"#)])
+        let vault = PinkieVault(account: "test-reminders")
+        vault.save(self.session)
+        defer { vault.save(nil) }
+        let defaults = try #require(UserDefaults(suiteName: "test-reminders"))
+        defaults.removePersistentDomain(forName: "test-reminders")
+        let model = PinkieModel(api: api, vault: vault, defaults: defaults)
+        // Leaving the screen: what has happened so far needs no reminder, also the very first time.
+        await model.markEventsSeen()
+        #expect(defaults.integer(forKey: "pinkie.events.after") == 4)
+    }
+
     @Test func theAccountSessionIsDroppedEvenWhenThePhoneCannotBeAdded() async {
         let api = FakeWeb.api(["POST /api/user/login": self.login, "POST /pinkie/v1/devices": (403, #"{"error":{"message":"设备太多了。"}}"#)])
         await #expect(throws: PinkieProblem(text: "设备太多了。")) { try await api.signIn(username: "studio", password: "x", deviceName: "iPhone", version: "1") }
