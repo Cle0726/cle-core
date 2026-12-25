@@ -78,6 +78,43 @@ for (const [mode, agent] of modes) {
           await close.click({ timeout: 5_000 });
           await toggle.waitFor({ state: "visible", timeout: 10_000 });
           console.log("BOARD metre: 收起总谱点得到，关掉后「环境」键回来");
+          // 分屏（面板收起、对话占满整宽）：两格的会话选择和操作键都点得到，验完还原再截单栏图。
+          await toggle.click();
+          await page.locator(".pinkie-tray-btn:visible").first().click();
+          await page
+            .locator('.pinkie-tray__row[data-key="split"] .pinkie-tray__item:visible')
+            .first()
+            .click();
+          await page.locator(".chat-split-view > resizable-divider").first().waitFor();
+          await page.waitForTimeout(800);
+          const split = await page.evaluate(() => {
+            const headers = [
+              ...document.querySelectorAll(".chat-split-view__pane > .chat-pane__header"),
+            ];
+            const blocked = headers
+              .flatMap((header) => [
+                ...header.querySelectorAll(".chat-pane__session-select, button"),
+              ])
+              .filter((el) => el.offsetWidth)
+              .filter((el) => {
+                const b = el.getBoundingClientRect();
+                const top = document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2);
+                return !el.contains(top);
+              })
+              .map((el) => el.className);
+            return { panes: headers.length, blocked };
+          });
+          console.log(`SPLIT metre: ${JSON.stringify(split)}`);
+          if (split.panes !== 2 || split.blocked.length) {
+            throw new Error("分屏标题栏被压住");
+          }
+          await page
+            .locator(".chat-split-view__pane > .chat-pane__header .chat-pane__actions button")
+            .last()
+            .click();
+          await page.locator(".chat-split-view > resizable-divider").waitFor({ state: "detached" });
+          await toggle.click();
+          await page.locator(".pk-env").waitFor({ state: "visible", timeout: 5_000 });
         }
       },
     });
@@ -85,4 +122,6 @@ for (const [mode, agent] of modes) {
     failed.push(`${mode}: ${String(error).split("\n")[0]}`);
   }
 }
-if (failed.length) throw new Error(`没截成：\n${failed.join("\n")}`);
+if (failed.length) {
+  throw new Error(`没截成：\n${failed.join("\n")}`);
+}

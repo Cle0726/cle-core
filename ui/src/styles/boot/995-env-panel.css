@@ -193,3 +193,11 @@ html:has(.pk-env-toggle:not([hidden])):has(.chat-main):not(
 html:has(.pk-whiteboard-entry:not([hidden], .is-inline)) .pk-env-toggle {
   right: 104px;
 }
+/* 分屏时右边那格的标题栏（会话选择、操作键）正好在右上角：键和面板挪到标题栏下面。 */
+html:has(.chat-split-view__pane > .chat-pane__header) .pk-env-toggle {
+  top: 98px;
+}
+html:has(.chat-split-view__pane > .chat-pane__header) .pk-env {
+  top: 134px;
+  max-height: calc(100vh - 274px);
+}
