@@ -23,6 +23,7 @@ export interface ModeSwitcherMenuController {
     modes: readonly ModeEntry[],
     currentModeId: string,
     onSelect: (mode: ModeEntry, option: HTMLButtonElement) => void,
+    focusSelected?: boolean,
   ) => void;
   openDockMenu: (
     anchor: HTMLElement,
@@ -52,6 +53,18 @@ const SIGNATURE_ANIMATIONS: Readonly<Record<string, string | undefined>> = MODE_
 const isNode = (target: EventTarget | null): target is Node =>
   target !== null && typeof (target as Partial<Node>).nodeType === "number";
 
+export function shouldIgnoreModeMenuKey(event: KeyboardEvent): boolean {
+  return (
+    event.defaultPrevented ||
+    event.isComposing ||
+    event.keyCode === 229 ||
+    event.altKey ||
+    event.ctrlKey ||
+    event.metaKey ||
+    (event.shiftKey && event.key !== "Tab")
+  );
+}
+
 export function createModeSwitcherMenu(options: {
   win: Window & Record<string, unknown>;
   doc: Document;
@@ -63,6 +76,7 @@ export function createModeSwitcherMenu(options: {
   const modeSignatureCleanup = new Map<HTMLElement, () => void>();
   let menu: HTMLDivElement | null = null;
   let menuAnchor: HTMLElement | null = null;
+  let classicModeMenu = false;
 
   const fxReduced = (): boolean => isModeFxReduced(win);
 
@@ -284,6 +298,9 @@ export function createModeSwitcherMenu(options: {
 
   const closeMenu: ModeSwitcherMenuController["closeMenu"] = ({ restoreFocus } = {}) => {
     const anchor = restoreFocus && menu?.contains(doc.activeElement) ? menuAnchor : null;
+    win.removeEventListener("keydown", onModeMenuKey, true);
+    doc.removeEventListener("focusin", closeOnFocusOutside);
+    classicModeMenu = false;
     menu?.remove();
     menu = null;
     menuAnchor?.setAttribute("aria-expanded", "false");
@@ -291,6 +308,57 @@ export function createModeSwitcherMenu(options: {
     if (anchor?.isConnected && doc.activeElement === doc.body) {
       anchor.focus({ preventScroll: true });
     }
+  };
+
+  const closeOnFocusOutside = (event: FocusEvent): void => {
+    if (
+      classicModeMenu &&
+      isNode(event.target) &&
+      !menu?.contains(event.target) &&
+      !menuAnchor?.contains(event.target)
+    ) {
+      closeMenu();
+    }
+  };
+  const onModeMenuKey = (event: KeyboardEvent): void => {
+    if (!menu || shouldIgnoreModeMenuKey(event)) {
+      return;
+    }
+    const items = Array.from(menu.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]'));
+    const index = items.findIndex((option) => option === event.target);
+    const count = items.length;
+    if (!count || (index < 0 && event.target !== menuAnchor)) {
+      return;
+    }
+    if (event.key === "Tab" && classicModeMenu) {
+      closeMenu({ restoreFocus: index >= 0 });
+      return;
+    }
+    let next: number;
+    switch (event.key) {
+      case "Home":
+        next = 0;
+        break;
+      case "End":
+        next = count - 1;
+        break;
+      case "ArrowDown":
+        next = (index + 1) % count;
+        break;
+      case "ArrowUp":
+        next = index <= 0 ? count - 1 : index - 1;
+        break;
+      case "Escape":
+        event.preventDefault();
+        event.stopPropagation();
+        closeMenu({ restoreFocus: true });
+        return;
+      default:
+        return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    items[next]?.focus({ preventScroll: true });
   };
 
   const createMenu = (extraClasses: readonly string[], label: string): HTMLDivElement => {
@@ -334,6 +402,7 @@ export function createModeSwitcherMenu(options: {
     modes,
     currentModeId,
     onSelect,
+    focusSelected = false,
   ) => {
     if (menu) {
       closeMenu();
@@ -349,6 +418,14 @@ export function createModeSwitcherMenu(options: {
       opened.append(option);
     });
     mountMenu(opened, anchor, Math.max(8, anchor.getBoundingClientRect().left));
+    classicModeMenu = currentModeId !== "metre";
+    win.addEventListener("keydown", onModeMenuKey, true);
+    doc.addEventListener("focusin", closeOnFocusOutside);
+    if (focusSelected) {
+      opened
+        .querySelector<HTMLButtonElement>('[aria-checked="true"]')
+        ?.focus({ preventScroll: true });
+    }
   };
 
   const openDockMenu: ModeSwitcherMenuController["openDockMenu"] = (

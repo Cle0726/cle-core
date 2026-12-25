@@ -72,5 +72,9 @@ struct RootView: View {
         .tint(Glass.accent)
         .foregroundStyle(Glass.ink)
         .onChange(of: self.model.session == nil) { self.choosing = false }
+        .task(id: self.model.connection == .on ? self.timetable.timetable : nil) {
+            guard self.model.connection == .on else { return }
+            try? await self.model.cards.syncTimetable(self.timetable.timetable)
+        }
     }
 }

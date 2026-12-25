@@ -1913,6 +1913,15 @@ html:is([data-theme-mode="dark"], [data-pinkie-night]) .pq[data-m="unrestricted"
 
 /* 「减少动效」打开时：直接出现，不做进出场和循环动画 */
 @media (prefers-reduced-motion: reduce) {
+  /* Both the native and retained Product companion swap two image layers on
+     load. The base 0.01ms fallback still starts a compositor transition and
+     leaves the previous opacity active until the next frame. Opt these
+     layers out completely so the mode's resting art is painted atomically. */
+  .pinkie-buddy,
+  .pinkie-buddy__img {
+    --pinkie-reduced-motion-duration: 0s;
+    transition: none;
+  }
   .pinkie-buddy .pinkie-buddy__figure,
   .pinkie-buddy.is-perk .pinkie-buddy__figure,
   .pinkie-buddy.is-boop .pinkie-buddy__figure,

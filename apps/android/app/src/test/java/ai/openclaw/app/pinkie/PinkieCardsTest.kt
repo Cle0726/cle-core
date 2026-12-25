@@ -1,5 +1,7 @@
 package ai.openclaw.app.pinkie
 
+import ai.openclaw.app.pinkie.timetable.Course
+import ai.openclaw.app.pinkie.timetable.Timetable
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -54,9 +56,11 @@ class PinkieCardsTest {
       broken = false
       cards.agree(mail)
       assertFalse(asked.last().contains("body"))
+      // The fake computer still lists it, as a list asked for before the answer would.
       cards.refresh()
+      assertEquals(listOf("b"), cards.waiting.value.map { it.id })
       cards.refuse(cards.waiting.value.first(), "太生硬")
-      assertEquals("""{"id":"a","decision":"reject","note":"太生硬"}""", asked.last())
+      assertEquals("""{"id":"b","decision":"reject","note":"太生硬"}""", asked.last())
     }
 
   @Test
@@ -92,5 +96,54 @@ class PinkieCardsTest {
       cards.setFullTrust(true)
       assertEquals(true, cards.fullTrust.value)
       assertEquals("pinkie.trust.set" to """{"full":true}""", asked.last())
+    }
+
+  @Test
+  fun timetableSyncSkipsInitialEmptySendsFullPayloadAndClearsWithNull() =
+    runTest {
+      val asked = mutableListOf<Pair<String, String>>()
+      val cards =
+        PinkieCards { method, params, _ ->
+          asked += method to params
+          """{"ok":true}"""
+        }
+      cards.syncTimetable(Timetable())
+      assertTrue(asked.isEmpty())
+
+      val table =
+        Timetable(
+          school = "测试大学",
+          semesterStart = "2027-02-22",
+          courses =
+            listOf(
+              Course(
+                id = "c1",
+                name = "高等数学",
+                room = "教三-201",
+                day = 1,
+                from = 1,
+                to = 2,
+                weeks = listOf(1),
+              ),
+            ),
+        )
+      cards.syncTimetable(table)
+      assertEquals(1, asked.size)
+      assertEquals("pinkie.timetable.set", asked[0].first)
+      assertTrue(asked[0].second.contains("\"courses\":["))
+      assertTrue(asked[0].second.contains("\"totalWeeks\":20"))
+
+      // Identical timetable on the same connection is not sent twice.
+      cards.syncTimetable(table)
+      assertEquals(1, asked.size)
+
+      // Clearing after having classes pushes null instead of an empty object.
+      cards.syncTimetable(Timetable())
+      assertEquals("pinkie.timetable.set" to """{"timetable":null}""", asked.last())
+
+      // Reconnecting clears the cache so the timetable is pushed again.
+      cards.resetTimetableSync()
+      cards.syncTimetable(table)
+      assertEquals(3, asked.size)
     }
 }

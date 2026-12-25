@@ -1,6 +1,7 @@
 package ai.openclaw.app.pinkie
 
 import ai.openclaw.app.gateway.GatewayRequestRejected
+import ai.openclaw.app.pinkie.timetable.Timetable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -10,6 +11,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import java.util.concurrent.ConcurrentHashMap
 
 /** Something Pinkie wants a yes for before doing it, wants to ask, or wants the user to know. Lives on the computer. */
 @Serializable
@@ -71,6 +73,7 @@ class PinkieCards(
   )
 
   private val json = Json { ignoreUnknownKeys = true }
+  private val timetableJson = Json { encodeDefaults = true }
   private val _waiting = MutableStateFlow<List<PinkieCard>>(emptyList())
   val waiting: StateFlow<List<PinkieCard>> = _waiting.asStateFlow()
   private val _fullTrust = MutableStateFlow<Boolean?>(null)
@@ -81,9 +84,14 @@ class PinkieCards(
 
   /** The daily morning and evening report. Null until the computer has said. */
   val briefing: StateFlow<Boolean?> = _briefing.asStateFlow()
+  private var pushedTimetable: Timetable? = null
+  private var hadClasses = false
+
+  // Answered from this phone. A list that was already on its way must not bring one back.
+  private val answered = ConcurrentHashMap.newKeySet<String>()
 
   suspend fun refresh() {
-    _waiting.value = json.decodeFromString<Listed>(call("pinkie.cards.list", "{}")).cards.filter { it.isWaiting }
+    _waiting.value = json.decodeFromString<Listed>(call("pinkie.cards.list", "{}")).cards.filter { it.isWaiting && it.id !in answered }
   }
 
   suspend fun refreshTrust() {
@@ -100,6 +108,25 @@ class PinkieCards(
 
   suspend fun setBriefing(on: Boolean) {
     _briefing.value = json.decodeFromString<Briefing>(call("pinkie.briefing.set", buildJsonObject { put("enabled", on) }.toString())).enabled
+  }
+
+  /** Sends the phone's timetable to the computer, or null once the user clears it. */
+  suspend fun syncTimetable(timetable: Timetable) {
+    if (timetable == pushedTimetable) return
+    if (timetable.courses.isEmpty() && !hadClasses) return
+    val params =
+      if (timetable.courses.isEmpty()) {
+        """{"timetable":null}"""
+      } else {
+        """{"timetable":${timetableJson.encodeToString(Timetable.serializer(), timetable)}}"""
+      }
+    call("pinkie.timetable.set", params)
+    pushedTimetable = timetable
+    if (timetable.courses.isNotEmpty()) hadClasses = true
+  }
+
+  fun resetTimetableSync() {
+    pushedTimetable = null
   }
 
   suspend fun agree(
@@ -138,6 +165,7 @@ class PinkieCards(
         picks?.let { labels -> put("picks", JsonArray(labels.map(::JsonPrimitive))) }
       }.toString(),
     )
+    answered += card.id
     _waiting.value = _waiting.value.filter { it.id != card.id }
   }
 

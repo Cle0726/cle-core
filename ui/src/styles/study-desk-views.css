@@ -3357,21 +3357,25 @@ html[data-pinkie-study-desk="chat"] [data-pinkie-lesson-space] {
     gap: 10px;
     width: 100%;
   }
-  #pinkie-study-desk .pk-done-stats {
+  #pinkie-study-desk .pk-done .pk-done-stats {
     gap: 8px;
-    flex-wrap: nowrap;
+    flex-wrap: wrap;
     width: 100%;
   }
-  #pinkie-study-desk .pk-stick {
+  #pinkie-study-desk .pk-done .pk-stick {
     min-width: 0;
-    flex: 1 1 0;
-    padding: 11px 8px 10px 12px;
+    flex: 1 1 96px;
+    padding: 11px 6px 10px 10px;
   }
   #pinkie-study-desk .pk-stick small {
     letter-spacing: 0.1em;
   }
-  #pinkie-study-desk .pk-stick b {
-    font-size: 26px;
+  /* Keep all score digits legible even on the narrow paper. The completion
+     scope also wins over the old, later-loaded 26px reward stylesheet. */
+  #pinkie-study-desk .pk-done .pk-stick b {
+    font-size: 32px;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
   #pinkie-study-desk .pk-done-jar .pk-jar-svg {
     width: 60px;

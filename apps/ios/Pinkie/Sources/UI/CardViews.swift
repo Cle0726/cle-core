@@ -6,6 +6,7 @@ struct CardPreview: View {
     let card: PinkieCard
     let onOpen: () -> Void
     @State private var doing = Doing()
+    @State private var sending: String?
 
     private var quick: Bool { self.card.what == .ask && self.card.multiSelect != true }
 
@@ -17,11 +18,10 @@ struct CardPreview: View {
             }
             .padding(.horizontal, 4)
             if self.quick {
-                ForEach(self.card.options ?? [], id: \.label) { option in
-                    Button { self.doing.run { try await self.cards.answer(self.card, picks: [option.label], note: "") } } label: { OptionLabel(option: option, picked: false) }.buttonStyle(.plain)
-                }
+                // Above the choices: the card grows upwards, so no row moves under a finger.
                 Problem(text: self.doing.problem)
-                Button("自己写", action: self.onOpen).font(.subheadline.weight(.semibold)).foregroundStyle(Glass.inkSoft).frame(maxWidth: .infinity, minHeight: 36)
+                if let options = self.card.options, !options.isEmpty { self.choices(options) }
+                Button(action: self.onOpen) { Text("自己回答").frame(maxWidth: .infinity) }.buttonStyle(QuietPill())
             } else {
                 if self.card.what != .ask {
                     VStack(alignment: .leading, spacing: 3) {
@@ -41,12 +41,59 @@ struct CardPreview: View {
         .id(self.card.id)
     }
 
+    private func choices(_ options: [PinkieCard.Option]) -> some View {
+        ScrollView {
+            VStack(spacing: 0) {
+                ForEach(options, id: \.label) { option in
+                    if option.label != options.first?.label { RowDivider() }
+                    Button {
+                        self.sending = option.label
+                        self.doing.run { try await self.cards.answer(self.card, picks: [option.label], note: "") }
+                    } label: { ChoiceRow(option: option, sending: self.doing.busy && self.sending == option.label) }
+                        .buttonStyle(RowPress())
+                }
+            }
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .frame(maxHeight: 240)
+        .fixedSize(horizontal: false, vertical: true)
+        .cell()
+        .clipShape(.rect(cornerRadius: Glass.Radius.cell, style: .continuous))
+    }
+
     private var heading: String {
         switch self.card.what {
-        case .notice: "碧琪告诉你"
-        case .ask: self.card.title.isEmpty ? "碧琪想问你" : self.card.title
+        case .notice: "Pinkie 告诉你"
+        case .ask: self.card.title.isEmpty ? "Pinkie 想问你" : self.card.title
         case .confirm: "等你确认"
         }
+    }
+}
+
+/// One tap sends this choice; a spinner in a fixed place says it is on its way.
+private struct ChoiceRow: View {
+    let option: PinkieCard.Option
+    let sending: Bool
+
+    var body: some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(self.option.label).font(.body.weight(.medium))
+                if let more = self.option.description, !more.isEmpty { Text(more).font(.footnote).foregroundStyle(Glass.inkSoft) }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            ZStack { if self.sending { ProgressView() } }.frame(width: 20, height: 20)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 13)
+        .contentShape(.rect)
+    }
+}
+
+/// A list row lights up while the finger is on it.
+private struct RowPress: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.background(configuration.isPressed ? Glass.line : .clear)
     }
 }
 
@@ -62,7 +109,7 @@ private struct OptionLabel: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 11)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(self.picked ? Glass.mine : Glass.cell, in: .rect(cornerRadius: Glass.Radius.cell, style: .continuous))
+        .background(self.picked ? Glass.picked : Glass.cell, in: .rect(cornerRadius: Glass.Radius.cell, style: .continuous))
         .contentShape(.rect)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(self.picked ? .isSelected : [])
@@ -110,7 +157,7 @@ struct CardSheet: View {
                 }
             } label: { OptionLabel(option: option, picked: self.picks.contains(option.label)) }.buttonStyle(.plain)
         }
-        Field(label: "自己写", text: self.$note, lines: 1...6)
+        Field(label: "自己回答", text: self.$note, lines: 1...6)
     }
 
     @ViewBuilder private var text: some View {
@@ -128,7 +175,7 @@ struct CardSheet: View {
             .cell()
         }
         if self.card.editable == true, !self.refusing {
-            Field(label: "内容", text: self.$content, lines: 3...14)
+            Field(label: "内容", text: self.$content, lines: 1...14)
         } else {
             Text(self.card.body).textSelection(.enabled).padding(14).frame(maxWidth: .infinity, alignment: .leading).cell()
         }

@@ -303,3 +303,42 @@ html:is([data-pinkie-night], [data-theme-mode="dark"]):where(:not([data-laolao-m
     transition: none;
   }
 }
+
+/* A timeline step has no avatar gutter. Keep the same full-width column when
+   the legacy Product tool-stream/process/rows sheets retire together. The
+   still-retained redesign sheet caps ordinary assistant message columns:
+   min-width resolves that constraint only for these dedicated timeline rows. */
+html[data-pinkie-native-glass="1"] .pinkie-process .chat-group--timeline-step {
+  display: block;
+  width: 100%;
+  animation: none;
+}
+html[data-pinkie-native-glass="1"]
+  .pinkie-process
+  .chat-group--timeline-step
+  > .chat-group-messages {
+  display: block;
+  grid-column: auto;
+  min-width: 100%;
+}
+html[data-pinkie-native-glass="1"]
+  .pinkie-process
+  .chat-group--timeline-step
+  > .chat-group-messages
+  > .chat-bubble.fade-in {
+  animation: none;
+}
+
+/* The retained classic-shell side-layout sheet forces min-width:0 even on
+   narration's message column. A narration step has no structural gutter;
+   let its bubble occupy the step directly when this legacy-only constraint
+   is present. The old tool-stream display:block rule retains ownership while
+   it is still installed. Tool groups keep their own layout boxes and folds. */
+html[data-pinkie-native-glass="1"][data-laolao-classic-shell="1"]:has(
+    link[href*="laolao-side-layout.css"]
+  )
+  .pinkie-process
+  .chat-group.assistant.chat-group--timeline-step
+  > .chat-group-messages {
+  display: contents;
+}

@@ -13,6 +13,10 @@ final class PinkieModel {
 
     private(set) var session: PinkieSession?
     private(set) var computers: [PinkieDevice]?
+    /// Nil until the service says; the menu, the plans page and the notice read the same answer.
+    private(set) var membership: PinkieMembership?
+    /// Why there are no tiers to show: the account was not made with an invitation.
+    private(set) var uninvited: String?
     /// The computer in use; kept so the next launch goes straight back to it.
     private(set) var computerId: String?
     private(set) var connection = Connection.off
@@ -22,6 +26,8 @@ final class PinkieModel {
     let live: PinkieLive
 
     @ObservationIgnored private let api: PinkieAccountAPI
+    /// Making an account and asking for a new password need no sign-in.
+    var accounts: PinkieAccountAPI { self.api }
     @ObservationIgnored private let vault: PinkieVault
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let gateway: GatewayNodeSession
@@ -61,6 +67,8 @@ final class PinkieModel {
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
         let next = try await self.api.signIn(username: username, password: password, deviceName: UIDevice.current.name, version: version)
         self.vault.save(next)
+        self.membership = nil
+        self.uninvited = nil
         self.session = next
     }
 
@@ -70,10 +78,30 @@ final class PinkieModel {
         if let old { await self.api.signOut(old) }
     }
 
+    func refreshMembership() async { try? await self.keepMembership { try await self.api.membership($0) } }
+
+    func redeem(_ code: String) async throws { try await self.keepMembership { try await self.api.redeem($0, code: code) } }
+
+    private func keepMembership(_ ask: (PinkieSession) async throws -> PinkieMembership) async throws {
+        let before = self.session
+        do {
+            let next = try await self.signedIn(ask)
+            // An answer for an account that has since signed out belongs to nobody.
+            if self.session == before {
+                self.membership = next
+                self.uninvited = nil
+            }
+        } catch let problem as PinkieProblem where problem.code == "NEED_INVITE" {
+            if self.session == before {
+                self.membership = nil
+                self.uninvited = problem.text
+            }
+            throw problem
+        }
+    }
+
     /// One question to the model that comes with the account, without the computer.
     func ask(_ system: String, _ user: String) async throws -> String { try await self.signedIn { try await self.api.ask($0, system: system, user: user) } }
-
-    func points() async -> Int? { try? await self.signedIn { try await self.api.points($0) } }
 
     func refreshComputers() async throws { self.computers = try await self.signedIn { try await self.api.computers($0) } }
 
@@ -105,6 +133,8 @@ final class PinkieModel {
         self.defaults.removeObject(forKey: Self.cursorKey)
         DeviceAuthStore.clearAll()
         self.session = nil
+        self.membership = nil
+        self.uninvited = nil
         self.computers = nil
         self.computerId = nil
         self.lost(.off)
@@ -271,5 +301,5 @@ func visibleSessions(_ sessions: [OpenClawChatSessionEntry], mainKey: String) ->
 func sessionTitle(_ key: String, mainKey: String, sessions: [OpenClawChatSessionEntry]) -> String {
     let entry = sessions.first { $0.key == key }
     if let name = [entry?.displayName, entry?.label].compactMap({ $0 }).first(where: { !$0.trimmingCharacters(in: .whitespaces).isEmpty && !$0.hasPrefix("agent:") }) { return name }
-    return key == mainKey ? "碧琪" : "新对话"
+    return key == mainKey ? "Pinkie" : "新对话"
 }

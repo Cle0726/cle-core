@@ -30,7 +30,15 @@ export function createTempSessions(
   onSessionChange: () => void,
 ): TempSessions {
   const { doc, win } = kit;
-  const invalidateList = () => kit.fn<() => void>(kit.at(SESSION_LIST_KEY), "invalidate")?.();
+  let pageActive = true;
+  let pageGeneration = 0;
+  let sweepComplete = false;
+  let sweepPaused = doc.hidden;
+  const invalidateList = () => {
+    if (pageActive) {
+      kit.fn<() => void>(kit.at(SESSION_LIST_KEY), "invalidate")?.();
+    }
+  };
 
   let creatingTemp: Promise<string> | null = null;
   const createdHere = new Set<string>();
@@ -61,7 +69,7 @@ export function createTempSessions(
 
   const leaving = new Set<string>();
   const leaveTemp = async (key: string): Promise<void> => {
-    if (!isTemp(key) || leaving.has(key)) {
+    if (!pageActive || !isTemp(key) || leaving.has(key)) {
       return;
     }
     leaving.add(key);
@@ -80,6 +88,9 @@ export function createTempSessions(
   let lastKey = kit.currentKey();
   const openTemps = new Set<string>(isTemp(lastKey) ? [lastKey] : []);
   const watchSession = (): void => {
+    if (!pageActive) {
+      return;
+    }
     const key = kit.currentKey();
     if (isTemp(key)) {
       openTemps.add(key);
@@ -98,15 +109,31 @@ export function createTempSessions(
   };
 
   const timers = new Set<number>();
+  const clearTimers = () => {
+    for (const id of timers) {
+      win.clearTimeout(id);
+    }
+    timers.clear();
+  };
   const later = (fnc: () => void, ms: number) => {
+    if (!pageActive || doc.hidden) {
+      return;
+    }
     const id = win.setTimeout(() => {
       timers.delete(id);
-      fnc();
+      if (pageActive && !doc.hidden) {
+        fnc();
+      }
     }, ms);
     timers.add(id);
   };
   // Temp sessions left by a previous app run (closed while one was open).
   const cleanLeftovers = async (attempt = 0): Promise<void> => {
+    if (!pageActive || doc.hidden) {
+      return;
+    }
+    const generation = pageGeneration;
+    const isCurrent = () => pageActive && !doc.hidden && generation === pageGeneration;
     if (!kit.fn(kit.at("__laolaoSidebar"), "gwRequest")) {
       if (attempt < 60) {
         later(() => void cleanLeftovers(attempt + 1), 1000);
@@ -117,13 +144,17 @@ export function createTempSessions(
       const { keys = [] } = (await kit.rpcOk("pinkie.session.temp.list", {})) as {
         keys?: string[];
       };
+      if (!isCurrent()) {
+        return;
+      }
+      sweepComplete = true;
       for (const key of keys) {
         if (key !== kit.currentKey() && key !== lastKey && !createdHere.has(key)) {
           void leaveTemp(key);
         }
       }
     } catch {
-      if (attempt < 60) {
+      if (isCurrent() && attempt < 60) {
         later(() => void cleanLeftovers(attempt + 1), 2000);
       }
     }
@@ -201,16 +232,52 @@ export function createTempSessions(
     }
     const ticker = poll(watchSession, 300, {}, domWatchEnv(kit));
     win.addEventListener("popstate", watchSession);
+    const onVisibilityChange = () => {
+      if (sweepPaused === doc.hidden) {
+        return;
+      }
+      sweepPaused = doc.hidden;
+      // A hidden page may be in the process of navigating away. This one-off
+      // housekeeping read is not user-initiated and can wait for the foreground.
+      pageGeneration += 1;
+      clearTimers();
+      if (!sweepPaused && pageActive && !sweepComplete) {
+        later(() => void cleanLeftovers(), 1500);
+      }
+    };
+    const onPageHide = () => {
+      // Closing a document is not a session switch. Do not issue a new RPC or
+      // sweep a stale reply after the browser has started destroying the page.
+      // The next launch already owns the leftover sweep.
+      pageActive = false;
+      pageGeneration += 1;
+      clearTimers();
+    };
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (!event.persisted || pageActive) {
+        return;
+      }
+      pageActive = true;
+      sweepPaused = doc.hidden;
+      pageGeneration += 1;
+      watchSession();
+      if (!sweepComplete) {
+        later(() => void cleanLeftovers(), 1500);
+      }
+    };
+    doc.addEventListener("visibilitychange", onVisibilityChange);
+    win.addEventListener("pagehide", onPageHide);
+    win.addEventListener("pageshow", onPageShow);
     later(() => void cleanLeftovers(), 1500);
     return () => {
       history.pushState = originals.pushState;
       history.replaceState = originals.replaceState;
       ticker.stop();
       win.removeEventListener("popstate", watchSession);
-      for (const id of timers) {
-        win.clearTimeout(id);
-      }
-      timers.clear();
+      doc.removeEventListener("visibilitychange", onVisibilityChange);
+      win.removeEventListener("pagehide", onPageHide);
+      win.removeEventListener("pageshow", onPageShow);
+      onPageHide();
     };
   };
 

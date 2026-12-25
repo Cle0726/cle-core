@@ -426,6 +426,112 @@ describe("installModeSwitcher — menu", () => {
     target.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
   }
 
+  function menuOptions(): HTMLButtonElement[] {
+    return Array.from(
+      document.querySelectorAll<HTMLButtonElement>('.laolao-mode-menu [role="menuitemradio"]'),
+    );
+  }
+  function pressMenuKey(
+    target: HTMLElement,
+    key: string,
+    init: KeyboardEventInit = {},
+  ): KeyboardEvent {
+    const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...init });
+    target.dispatchEvent(event);
+    return event;
+  }
+  it("focuses the selected radio for a keyboard activation, not a pointer click", () => {
+    setUrl("?session=agent:project:demo");
+    mountChrome();
+    const { publicApi } = install();
+    const trigger = switcherEl();
+    trigger.focus();
+    trigger.dispatchEvent(new MouseEvent("click", { detail: 1, bubbles: true, cancelable: true }));
+    expect(document.activeElement).toBe(trigger);
+    publicApi.closeMenu();
+    trigger.click();
+    expect(document.activeElement).toBe(
+      menuOptions().find((item) => item.dataset.mode === "project"),
+    );
+  });
+  it("handles Home/End and wrapping arrows before document capture without selecting a mode", () => {
+    mountChrome();
+    const { publicApi } = install();
+    const trigger = switcherEl();
+    trigger.click();
+    const options = menuOptions();
+    const capture = vi.fn();
+    document.addEventListener("keydown", capture, true);
+    try {
+      expect(pressMenuKey(options[0]!, "End").defaultPrevented).toBe(true);
+      expect(document.activeElement).toBe(options.at(-1));
+      pressMenuKey(options.at(-1)!, "ArrowDown");
+      expect(document.activeElement).toBe(options[0]);
+      pressMenuKey(options[0]!, "ArrowUp");
+      expect(document.activeElement).toBe(options.at(-1));
+      pressMenuKey(options.at(-1)!, "Home");
+      expect(document.activeElement).toBe(options[0]);
+      expect(pressMenuKey(options[0]!, "Escape").defaultPrevented).toBe(true);
+      expect(isMenuOpen()).toBe(false);
+      expect(document.activeElement).toBe(trigger);
+      expect(publicApi.activeMode()).toBe("chat");
+      expect(capture).not.toHaveBeenCalled();
+    } finally {
+      document.removeEventListener("keydown", capture, true);
+    }
+  });
+  it.each([false, true])(
+    "Classic %s Shift+Tab returns to trigger without eating Tab",
+    (shiftKey) => {
+      mountChrome();
+      install();
+      const trigger = switcherEl();
+      const option = focusMenuItem(trigger);
+      expect(pressMenuKey(option, "Tab", { shiftKey }).defaultPrevented).toBe(false);
+      expect(isMenuOpen()).toBe(false);
+      expect(document.activeElement).toBe(trigger);
+    },
+  );
+  it("keeps Metre Tab native and does not close the menu", () => {
+    setUrl("?session=agent:roles:pinkie-child:c1");
+    mountChrome();
+    install();
+    const option = focusMenuItem();
+    expect(pressMenuKey(option, "Tab").defaultPrevented).toBe(false);
+    expect(isMenuOpen()).toBe(true);
+  });
+  it.each([
+    { isComposing: true },
+    { keyCode: 229 },
+    { altKey: true },
+    { ctrlKey: true },
+    { metaKey: true },
+    { shiftKey: true },
+  ] satisfies KeyboardEventInit[])("ignores modified or IME menu keys: %j", (init) => {
+    mountChrome();
+    install();
+    const option = focusMenuItem();
+    for (const key of ["ArrowUp", "Escape"]) {
+      expect(pressMenuKey(option, key, init).defaultPrevented).toBe(false);
+      expect(isMenuOpen()).toBe(true);
+      expect(document.activeElement).toBe(option);
+    }
+  });
+  it("ignores already consumed menu keys and releases capture on disposal", () => {
+    mountChrome();
+    const handle = install();
+    const trigger = switcherEl();
+    const option = focusMenuItem(trigger);
+    const event = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+    event.preventDefault();
+    option.dispatchEvent(event);
+    expect(isMenuOpen()).toBe(true);
+    const remove = vi.spyOn(window, "removeEventListener");
+    release(handle);
+    expect(remove).toHaveBeenCalledWith("keydown", expect.any(Function), true);
+    expect(isMenuOpen()).toBe(false);
+  });
+
   it.each([".laolao-mode-switcher", ".laolao-mode-dock-trigger"])(
     "returns focus to %s when Escape dismisses its focused menu",
     (selector) => {
