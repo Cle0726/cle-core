@@ -81,7 +81,17 @@ describe("formatArtifactWhen", () => {
 
 describe("labels", () => {
   it("keeps the injected kind labels and order", () => {
-    expect(ARTIFACT_KINDS).toEqual(["all", "html", "image", "doc", "slides", "sheet", "video"]);
+    expect(ARTIFACT_KINDS).toEqual([
+      "all",
+      "html",
+      "image",
+      "doc",
+      "slides",
+      "sheet",
+      "video",
+      "audio",
+    ]);
+    expect(ARTIFACT_KIND_LABEL.audio).toBe("音频");
     expect(ARTIFACT_KIND_LABEL.slides).toBe("幻灯片");
   });
 
