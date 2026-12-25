@@ -22,7 +22,14 @@ struct ChatPane<Desk: View>: View {
     let onOpen: (PinkieCard) -> Void
     @ViewBuilder let desk: () -> Desk
 
+    @Environment(\.accessibilityReduceMotion) private var still
+    /// Scrolled up far enough that the newest line is out of sight.
+    @State private var away = false
+
+    private static var end: String { "end" }
     private var rows: [OpenClawChatMessage] { shown(self.chat) }
+    /// A new line comes up from below.
+    private var rise: AnyTransition { self.still ? .opacity : .move(edge: .bottom).combined(with: .opacity) }
 
     var body: some View {
         Group {
@@ -55,20 +62,53 @@ struct ChatPane<Desk: View>: View {
     }
 
     private var thread: some View {
-        ScrollView {
+        ScrollViewReader { page in self.lines(page) }
+    }
+
+    private func lines(_ page: ScrollViewProxy) -> some View {
+        let toLatest = { page.scrollTo(Self.end, anchor: .bottom) }
+        return ScrollView {
             LazyVStack(spacing: 10) {
-                ForEach(self.rows) { MessageRow(message: $0) }
-                if let text = liveReply(self.chat.streamingAssistantText, after: self.rows) { Said(text: text, done: false) }
+                // Pinkie's finished reply replaces the text that was streaming, so it does not rise twice.
+                ForEach(self.rows) { message in
+                    MessageRow(message: message).transition(message.role.lowercased() == "user" ? self.rise : .identity)
+                }
+                if let text = liveReply(self.chat.streamingAssistantText, after: self.rows) { Said(text: text, done: false).transition(self.rise) }
                 if self.chat.pendingRunCount > 0, self.chat.streamingAssistantText?.isEmpty != false {
                     HStack(spacing: 8) {
                         ProgressView().controlSize(.small)
                         Text(toolLabel(self.chat.pendingToolCalls.last?.name)).foregroundStyle(Glass.inkSoft)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .transition(self.rise)
                 }
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 12)
+            .animation(self.still ? .easeOut(duration: 0.2) : .spring(response: 0.38, dampingFraction: 0.8), value: self.rows.count)
+            Color.clear.frame(height: 1).id(Self.end)
+        }
+        // What was just said is always brought up; the rest only while the newest line is in sight.
+        .onChange(of: self.rows.count(where: { $0.role.lowercased() == "user" })) { toLatest() }
+        .onChange(of: self.rows.count) { if !self.away { toLatest() } }
+        .onChange(of: self.chat.pendingRunCount) { if !self.away { toLatest() } }
+        .onChange(of: self.chat.streamingAssistantText) { if !self.away { toLatest() } }
+        .onScrollGeometryChange(for: Bool.self) { awayFromLatest(contentHeight: $0.contentSize.height, visibleBottom: $0.visibleRect.maxY) } action: { _, now in self.away = now }
+        .overlay(alignment: .bottom) {
+            // Only the button animates. An animation around the scroll itself froze the app halfway:
+            // the lazy rows change height as they come in, and the moving target never settled.
+            ZStack {
+                if self.away {
+                    Button(action: toLatest) {
+                        Image(systemName: "arrow.down").font(.system(size: 17, weight: .semibold)).foregroundStyle(Glass.ink).frame(width: 40, height: 40).glass(.circle)
+                    }
+                    .buttonStyle(Jelly())
+                    .accessibilityLabel("回到最新")
+                    .padding(.bottom, 10)
+                    .transition(self.still ? .opacity : .scale.combined(with: .opacity))
+                }
+            }
+            .animation(self.still ? .easeOut(duration: 0.2) : .spring(response: 0.3, dampingFraction: 0.75), value: self.away)
         }
         .defaultScrollAnchor(.bottom)
         .scrollDismissesKeyboard(.interactively)
@@ -204,16 +244,18 @@ private struct Said: View {
 private struct Composer: View {
     @Bindable var chat: OpenClawChatViewModel
     @State private var picked: [PhotosPickerItem] = []
+    /// Words that arrive all at once (a suggestion) light the field for a moment.
+    @State private var lit = false
 
     var body: some View {
         let empty = self.chat.input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && self.chat.attachments.isEmpty
-        let stopping = self.chat.pendingRunCount > 0 && empty
+        let stopping = showsStop(pendingRuns: self.chat.pendingRunCount, nothingToSend: empty)
         VStack(spacing: 6) {
             if !self.chat.attachments.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack {
                         ForEach(self.chat.attachments) { file in
-                            Button { self.chat.removeAttachment(file.id) } label: { Label(String(file.fileName.suffix(10)), systemImage: "xmark").font(.footnote).padding(.horizontal, 12).padding(.vertical, 8).background(Glass.cell, in: .capsule) }.buttonStyle(.plain)
+                            Button { self.chat.removeAttachment(file.id) } label: { Label(String(file.fileName.suffix(10)), systemImage: "xmark").font(.footnote).padding(.horizontal, 12).padding(.vertical, 8).background(Glass.cell, in: .capsule) }.buttonStyle(Jelly())
                         }
                     }
                 }
@@ -224,20 +266,21 @@ private struct Composer: View {
                     .foregroundStyle(Glass.ink)
                     .accessibilityLabel("加图片")
                 TextField("让 Pinkie 做点什么", text: self.$chat.input, axis: .vertical).lineLimit(1...6).padding(.vertical, 12)
-                Button { stopping ? self.chat.abort() : self.chat.send() } label: {
-                    Image(systemName: stopping ? "stop.fill" : "arrow.up")
-                        .font(.system(size: 18, weight: .bold))
-                        .foregroundStyle(empty && !stopping ? Glass.inkSoft : Glass.onPrimary)
-                        .frame(width: 46, height: 46)
-                        .background(empty && !stopping ? Glass.fill : Glass.primary, in: .circle)
-                }
-                .buttonStyle(.plain)
-                .disabled(empty && !stopping)
-                .accessibilityLabel(stopping ? "停止" : "发送")
+                SendButton(stopping: stopping, ready: !empty) { stopping ? self.chat.abort() : self.chat.send() }
             }
         }
         .padding(5)
         .glass(.rect(cornerRadius: 28, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous).strokeBorder(Glass.accent.opacity(self.lit ? 1 : 0), lineWidth: 2).allowsHitTesting(false))
+        .animation(.easeOut(duration: 0.25), value: self.lit)
+        .onChange(of: self.chat.input) { old, new in
+            guard old.isEmpty, new.count > 1 else { return }
+            self.lit = true
+            Task {
+                try? await Task.sleep(for: .milliseconds(700))
+                self.lit = false
+            }
+        }
         .onChange(of: self.picked) { _, items in
             guard !items.isEmpty else { return }
             self.picked = []
@@ -260,5 +303,47 @@ private struct Composer: View {
             format.scale = 1
             return UIGraphicsImageRenderer(size: size, format: format).jpegData(withCompressionQuality: 0.8) { _ in image.draw(in: CGRect(origin: .zero, size: size)) }
         }.value
+    }
+}
+
+/// Pops when there is something to send, pokes on send, turns into a ringed stop while working.
+private struct SendButton: View {
+    let stopping: Bool
+    let ready: Bool
+    let action: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var still
+
+    var body: some View {
+        let live = self.ready || self.stopping
+        Button(action: self.action) {
+            Image(systemName: self.stopping ? "stop.fill" : "arrow.up")
+                .contentTransition(self.still ? .opacity : .symbolEffect(.replace))
+                .font(.system(size: 18, weight: .bold))
+                .foregroundStyle(live ? Glass.onPrimary : Glass.inkSoft)
+                .frame(width: 46, height: 46)
+                .background(live ? Glass.primary : Glass.fill, in: .circle)
+                .scaleEffect(motionScale(live ? 1 : 0.92, still: self.still))
+                .animation(self.still ? .easeOut(duration: 0.2) : .spring(response: 0.3, dampingFraction: 0.4), value: live)
+                .overlay { if self.stopping { Ring() } }
+        }
+        .buttonStyle(Jelly(down: 0.86))
+        .poke(!self.stopping)
+        .disabled(!live)
+        .accessibilityLabel(self.stopping ? "停止" : "发送")
+    }
+}
+
+private struct Ring: View {
+    @State private var turning = false
+    @Environment(\.accessibilityReduceMotion) private var still
+
+    var body: some View {
+        Circle()
+            .trim(from: 0, to: 0.3)
+            .stroke(Glass.accent, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+            .rotationEffect(.degrees(self.turning ? 360 : 0))
+            .animation(.linear(duration: 0.9).repeatForever(autoreverses: false), value: self.turning)
+            .onAppear { self.turning = !self.still }
+            .accessibilityHidden(true)
     }
 }
