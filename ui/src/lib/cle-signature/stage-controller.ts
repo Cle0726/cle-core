@@ -1225,12 +1225,19 @@ export function createCleStageController(
           loaded?.dispose();
           return;
         }
-        glyph = candidate;
-        space = loaded;
-        if (live === details && details.isConnected) {
-          begin(details);
-        } else if (finishing === details && details.isConnected) {
-          attachGlyph(details, candidate);
+        // Lit may have replaced the card while Three was loading. Use the
+        // connected owner at settlement, not the detached request-time card.
+        if (live?.isConnected) {
+          glyph = candidate;
+          space = loaded;
+          begin(live);
+        } else if (finishing?.isConnected) {
+          glyph = candidate;
+          space = loaded;
+          attachGlyph(finishing, candidate);
+        } else {
+          // The turn (including its finish hold) is already gone.
+          loaded.dispose();
         }
       })
       .catch(() => {

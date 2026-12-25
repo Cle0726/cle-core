@@ -112,7 +112,7 @@ html[data-pinkie-platform="windows"] .pinkie-art-page__head {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
+  gap: 8px 12px;
   padding: 4px 32px 12px;
   border-bottom: 1px solid var(--pa-line);
 }
@@ -314,6 +314,20 @@ html[data-pinkie-night] .pinkie-art-viewer {
     row-gap: 6px;
   }
 } /* B61：窗口窄于 780（查看器纸面 = 100vw - 64，头部一行要约 590，带「装到桌面」约 710）时头部换行：文件名 + 版本留在第一行，操作键另起一行靠右，× 不再被挤出纸面、文件名不再缩成 0。820 / 1440 不变。 */
+/* Standalone native viewer has three additional actions. Break the toolbar
+   earlier only for that variant; the Product shell keeps its 820px row. */
+@media (max-width: 1050px) {
+  .pinkie-art-view__head:has(> .pinkie-art-view__actions--extended) {
+    flex-wrap: wrap;
+    row-gap: 8px;
+  }
+  .pinkie-art-view__actions--extended {
+    flex: 1 0 100%;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    row-gap: 6px;
+  }
+}
 .pinkie-art-view__title {
   flex: 0 1 auto;
   min-width: 0;

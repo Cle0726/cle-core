@@ -272,7 +272,11 @@ export function mountNativeWorkbench(life, loadWorkbenchMonaco) {
       ) {
         iconMap = map;
         renderTree();
-        renderTabs();
+        // Only file icons changed. Do not recreate extension actions or
+        // repaint the independent terminal toggle when the manifest arrives.
+        if (state.tabs.length) {
+          renderTabList();
+        }
       }
     });
   }
@@ -1572,7 +1576,7 @@ export function mountNativeWorkbench(life, loadWorkbenchMonaco) {
       },
       force,
     );
-  function renderTabs() {
+  function renderTabList() {
     core.renderTabsBar(tabsList, {
       doc: document,
       state,
@@ -1600,6 +1604,9 @@ export function mountNativeWorkbench(life, loadWorkbenchMonaco) {
       trailingActions: () => [],
     });
     updateTabsOverflow();
+  }
+  function renderTabs() {
+    renderTabList();
     tabsBar.classList.toggle("is-empty", !state.tabs.length);
     const tab = findTab(state.active);
     const extra = [];
@@ -1922,7 +1929,7 @@ export function mountNativeWorkbench(life, loadWorkbenchMonaco) {
   const selectedDir = () => core.selectedDir(state);
 
   function renderSearch() {
-    renderProjectSearch({
+    const context = {
       state,
       sideBody,
       el,
@@ -1939,7 +1946,11 @@ export function mountNativeWorkbench(life, loadWorkbenchMonaco) {
       refreshGit,
       rerenderSide: renderSide,
       generation: () => sessionLoadGeneration,
-    });
+    };
+    const search = window.Pinkie?.workbench?.search;
+    return typeof search?.render === "function"
+      ? search.render(context)
+      : renderProjectSearch(context);
   }
   const scmCtx = () => ({
     doc: document,

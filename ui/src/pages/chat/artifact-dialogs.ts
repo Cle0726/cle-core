@@ -84,6 +84,7 @@ const ARTIFACT_ICON: Readonly<Record<string, string>> = Object.freeze({
   slides: "M3 5h18v11H3zM12 16v4M8 20h8",
   sheet: "M4 4h16v16H4zM4 10h16M4 15h16M10 4v16",
   video: "M4 6h12v12H4zM16 10l5-3v10l-5-3",
+  audio: "M3 10v4m4-8v12m5-15v18m5-15v12m4-8v4",
 });
 
 function isRecord(value: unknown): value is UnknownRecord {

@@ -8,6 +8,7 @@ import lockCss from "../../styles/boot/857-metre-lock.css?raw";
 import permCss from "../../styles/metre-perm.css?raw";
 
 const key = "agent:metre:browser-fixture";
+const reset = new Date(2026, 2, 15, 13);
 const target = window as unknown as NonNullable<Parameters<typeof installMetrePerm>[0]>;
 let ctrl: ReturnType<typeof installMetrePerm>;
 let fixture: HTMLElement;
@@ -49,7 +50,12 @@ beforeEach(() => {
       plan: { items: [{ status: "completed" }, { status: "in_progress", text: "下一步" }] },
     },
     "usage.status": {
-      providers: [{ displayName: "Fixture", windows: [{ label: "5h", usedPercent: 91 }] }],
+      providers: [
+        {
+          displayName: "Fixture",
+          windows: [{ label: "5h", usedPercent: 91, resetAt: reset.getTime() }],
+        },
+      ],
     },
     "sessions.usage": {
       sessions: [{ key, model: "fixture", usage: { totalTokens: 1800, totalCost: 0.04 } }],
@@ -95,7 +101,11 @@ describe("W3-5 production controller + stylesheet in Chromium", () => {
     expect(bounds.top).toBeGreaterThanOrEqual(0);
     expect(bounds.bottom).toBeLessThanOrEqual(500);
     expect(pop.textContent).toContain("计划 1 / 2");
-    expect(pop.textContent).toContain("还剩 9%");
+    expect(pop.textContent).toContain(
+      "还剩 9% · " +
+        (new Date().toDateString() === reset.toDateString() ? "13:00" : "3 月 15 日 13:00") +
+        " 重置",
+    );
     expect(pop.querySelector('[role="progressbar"]')?.getAttribute("aria-valuenow")).toBe("1");
     expect(getComputedStyle(pop.querySelector(".pk-perm-pop__k")!).color).toBe(
       theme === "dark" ? "rgb(176, 172, 163)" : "rgb(77, 74, 68)",
