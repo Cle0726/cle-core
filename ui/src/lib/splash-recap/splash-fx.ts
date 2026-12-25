@@ -592,12 +592,15 @@ export function isSplashFxSupported(env: SplashFxEnv): boolean {
   );
 }
 
+// Boot creates a fresh environment for supported() and play(). Probe the GPU only
+// once per document; motion and the user's FX preference must remain live.
+const webglSupportByDocument = new WeakMap<Document, boolean>();
+
 /**
  * 用真实的 window/document 拼出一份 SplashFxEnv。只负责拼装，调用它本身没有副作用；
  * 真正读写 DOM/存储是在返回的 env 的各个方法被调用时才发生。
  */
 export function createBrowserSplashFxEnv(win: Window, doc: Document): SplashFxEnv {
-  let webglChecked: boolean | null = null;
   return {
     window: {
       get devicePixelRatio() {
@@ -630,18 +633,21 @@ export function createBrowserSplashFxEnv(win: Window, doc: Document): SplashFxEn
         }) as WebGLRenderingContext | null,
       getContext2D: (canvas) => canvas.getContext("2d"),
       isWebglAvailable: () => {
-        if (webglChecked !== null) {
-          return webglChecked;
+        const cached = webglSupportByDocument.get(doc);
+        if (cached !== undefined) {
+          return cached;
         }
+        let supported: boolean;
         try {
           const probe = doc.createElement("canvas");
           const gl = probe.getContext("webgl");
-          webglChecked = Boolean(gl);
+          supported = Boolean(gl);
           gl?.getExtension("WEBGL_lose_context")?.loseContext();
         } catch {
-          webglChecked = false;
+          supported = false;
         }
-        return webglChecked;
+        webglSupportByDocument.set(doc, supported);
+        return supported;
       },
     },
     motion: {

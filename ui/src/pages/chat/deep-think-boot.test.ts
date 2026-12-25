@@ -79,6 +79,29 @@ afterEach(() => {
   window.localStorage.clear();
 });
 
+describe("legacy accessible label parity", () => {
+  it.each([
+    ["chat", "极致思考：让碧琪多想几轮再答"],
+    ["metre", "极致思考：多想几轮再答"],
+  ])("keeps the deep-think control distinct from model effort in %s", (mode, label) => {
+    document.documentElement.dataset.laolaoMode = mode;
+    try {
+      boot = startDeepThink(makeTarget());
+      const button = nativeBtn()!;
+      expect(button.getAttribute("aria-label")).toBe(label);
+      expect(button.title).toBe(label);
+      expect(button.getAttribute("aria-label")).not.toBe("选择思考强度");
+      boot!.api.setTier("full");
+      expect(button.getAttribute("aria-label")).toBe("极致思考已固定为全开档");
+      expect(button.title).toBe("极致思考：全开档（点击调整或取消）");
+      boot!.api.setTier("");
+      expect(button.getAttribute("aria-label")).toBe(label);
+    } finally {
+      delete document.documentElement.dataset.laolaoMode;
+    }
+  });
+});
+
 describe("four tiers", () => {
   it("publishes the four tiers and stores the choice per session", () => {
     const target = makeTarget();

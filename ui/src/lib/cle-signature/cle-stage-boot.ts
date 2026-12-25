@@ -13,7 +13,13 @@
 import { TOOL_LABELS } from "../../pages/chat/phrases.ts";
 import { CLE_MARK_SVG, CLE_MARK_SVG_DATA_URI } from "./mark-svg.ts";
 import { CLE_SIGNATURE } from "./signature-geometry.ts";
-import { createCleSpaceFactory, type ThreeLoader, type ThreeNamespace } from "./space.ts";
+import {
+  createCleSpaceFactory,
+  type CleSpaceFactoryOptions,
+  type CleSpaceInstance,
+  type ThreeLoader,
+  type ThreeNamespace,
+} from "./space.ts";
 import {
   createCleStageController,
   type CleQuietController,
@@ -57,7 +63,29 @@ function asObject(value: unknown): Record<string, unknown> | null | undefined {
   return typeof value === "object" ? (value as Record<string, unknown>) : null;
 }
 
+const PRODUCT_SPACE = "./laolao-cle-space.js";
 const THREE_VENDOR = "./laolao-vendor-three.module.min.js";
+
+function productAssetUrl(target: CleStageTarget, path: string): URL | null {
+  try {
+    const doc = target.document;
+    if (!doc?.baseURI) {
+      return null;
+    }
+    const base = new URL("/", doc.location?.href ?? doc.baseURI);
+    const asset = Reflect.get(target, "__pinkieAsset");
+    const url = new URL(typeof asset === "function" ? String(asset(path)) : path, base);
+    return url.origin === base.origin &&
+      ["http:", "https:"].includes(url.protocol) &&
+      !url.username &&
+      !url.password &&
+      url.pathname === new URL(path, base).pathname
+      ? url
+      : null;
+  } catch {
+    return null;
+  }
+}
 
 type ThreeImporter = (url: string) => Promise<ThreeNamespace>;
 const importPackagedThree: ThreeImporter = async (url) =>
@@ -113,25 +141,15 @@ export function createCleStageThreeLoader(
     if (typeof loader === "function") {
       return await cachedThree(shared.host, loader, loader);
     }
-    // The native stage owns its signature geometry. Only load the shipped
-    // Three vendor, preserving the host cache-busting URL when available.
+    // Product's CleSpace statically imports a bare sibling. An asset stamp on
+    // Three itself would create a second ESM namespace and renderer class.
     try {
-      if (!target.document?.baseURI) {
+      const url = productAssetUrl(target, THREE_VENDOR);
+      if (!url) {
         return null;
       }
-      const base = new URL("/", target.document.baseURI);
-      const asset = Reflect.get(target, "__pinkieAsset");
-      const url = new URL(
-        typeof asset === "function" ? String(asset(THREE_VENDOR)) : THREE_VENDOR,
-        base,
-      );
-      if (
-        url.origin !== base.origin ||
-        !["http:", "https:"].includes(url.protocol) ||
-        url.pathname !== new URL(THREE_VENDOR, base).pathname
-      ) {
-        return null;
-      }
+      url.search = "";
+      url.hash = "";
       let urls = shared.vendor.get(importThree);
       if (!urls) {
         urls = new Map();
@@ -139,6 +157,64 @@ export function createCleStageThreeLoader(
       }
       return await cachedThree(urls, url.href, () => importThree(url.href));
     } catch {
+      return null;
+    }
+  };
+}
+
+type ProductSpaceModule = {
+  CleSpace: new (host: HTMLElement, options: CleSpaceFactoryOptions) => CleSpaceInstance;
+};
+
+const importProductSpace = (url: string): Promise<ProductSpaceModule> =>
+  import(/* @vite-ignore */ url);
+
+/** Only import the old helper while the Product manifest actually ships it.
+ * Both consumers then get the very same ESM constructor. With the helper
+ * retired (or in standalone Core), share the native CleSpace constructor. */
+export function createCleStageSpaceFactory(
+  target: CleStageTarget,
+  {
+    loadThree = createCleStageThreeLoader(target),
+    importSpace = importProductSpace,
+    prepare,
+  }: {
+    loadThree?: ThreeLoader;
+    importSpace?: typeof importProductSpace;
+    prepare?: () => Promise<void>;
+  } = {},
+) {
+  const createNative = createCleSpaceFactory(
+    prepare
+      ? async () => {
+          await prepare();
+          return await loadThree();
+        }
+      : loadThree,
+  );
+  return async (
+    host: HTMLElement,
+    options: CleSpaceFactoryOptions,
+  ): Promise<CleSpaceInstance | null> => {
+    const manifest = asObject(Reflect.get(target, "__pinkieAssetManifest"));
+    if (
+      target.THREE ||
+      typeof Reflect.get(target, "__pinkieLoadThree") === "function" ||
+      !manifest ||
+      !Object.hasOwn(manifest, "laolao-cle-space.js")
+    ) {
+      return createNative(host, options);
+    }
+    const url = productAssetUrl(target, PRODUCT_SPACE);
+    if (!url) {
+      return null;
+    }
+    try {
+      await prepare?.();
+      const module = await importSpace(url.href);
+      return new module.CleSpace(host, options);
+    } catch {
+      // No second renderer or unversioned helper on a failed Product import.
       return null;
     }
   };
@@ -163,7 +239,7 @@ export function startCleStage(
 
   const win = target as unknown as Window;
   const quiet = Reflect.get(target, "__pinkieQuiet") as CleQuietController | undefined;
-  const spaceLoader = createCleSpaceFactory(options.loadThree ?? createCleStageThreeLoader(target));
+  const spaceLoader = createCleStageSpaceFactory(target, { loadThree: options.loadThree });
 
   const controller = createCleStageController({
     doc,
@@ -238,7 +314,8 @@ export function startCleStage(
     controller,
     markSvg: CLE_MARK_SVG,
     markSvgDataUri: CLE_MARK_SVG_DATA_URI,
-    createSpaceFactory: createCleSpaceFactory,
+    createSpaceFactory: (loadThree?: ThreeLoader) =>
+      createCleStageSpaceFactory(target, { loadThree }),
   });
 
   controller.start();

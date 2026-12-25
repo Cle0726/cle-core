@@ -3632,6 +3632,88 @@ describe("handleSendChat web-gpt-collab before-send hook", () => {
     };
   }
 
+  it("runs web preflight before local slash commands without exposing approval or stop", async () => {
+    const hook = vi.fn(async () => "blocked" as const);
+    unregister = registerWebGptBeforeSend(hook);
+    const { host, request } = makeConnectedHost({ chatMessage: "/clear" });
+    await handleSendChat(host);
+    expect(hook).toHaveBeenCalledWith(expect.objectContaining({ message: "/clear" }));
+    expect(host.chatMessage).toBe("/clear");
+    expect(request).not.toHaveBeenCalledWith("chat.send", expect.anything());
+
+    hook.mockClear();
+    host.chatMessage = "/stop";
+    await handleSendChat(host);
+    expect(hook).not.toHaveBeenCalled();
+    expect(request).toHaveBeenCalledWith("chat.abort", expect.anything());
+
+    host.chatMessage = "/approve fake-id allow-once";
+    await handleSendChat(host);
+    expect(hook).not.toHaveBeenCalled();
+    expect(request).toHaveBeenCalledWith(
+      "chat.send",
+      expect.objectContaining({ message: "/approve fake-id allow-once" }),
+    );
+  });
+
+  it("sends an enhanced chat only after native preparation and preserves a rejected draft", async () => {
+    const key = "laolao:reasoning-enhance:v1:agent:main:main";
+    localStorage.setItem(key, "max");
+    try {
+      const { host, request } = makeConnectedHost({ chatMessage: "题目" });
+      request.mockImplementation(async (method) =>
+        method === "pinkie.reasoning.prepare"
+          ? { prepared: true, runId: "run-1" }
+          : { runId: "run-1" },
+      );
+      await handleSendChat(host);
+      const methods = request.mock.calls.map(([method]) => method);
+      expect(methods.indexOf("pinkie.reasoning.prepare")).toBeGreaterThanOrEqual(0);
+      expect(methods.indexOf("chat.send")).toBeGreaterThan(
+        methods.indexOf("pinkie.reasoning.prepare"),
+      );
+
+      const rejected = makeConnectedHost({ chatMessage: "保留原文" });
+      await handleSendChat(rejected.host);
+      expect(rejected.request).not.toHaveBeenCalledWith("chat.send", expect.anything());
+      expect(rejected.host.chatMessage).toBe("保留原文");
+    } finally {
+      localStorage.removeItem(key);
+    }
+  });
+
+  it("deduplicates a pending reasoning preflight and cancels it before native abort", async () => {
+    const key = "laolao:reasoning-enhance:v1:agent:main:main";
+    localStorage.setItem(key, "max");
+    try {
+      const { host, request } = makeConnectedHost();
+      let release!: (value: { prepared: boolean; runId: string }) => void;
+      request.mockImplementation(async (method) =>
+        method === "pinkie.reasoning.prepare"
+          ? await new Promise((r) => {
+              release = r;
+            })
+          : { runId: "run-1" },
+      );
+      const first = handleSendChat(host, "same prompt");
+      const second = handleSendChat(host, "same prompt");
+      expect(
+        request.mock.calls.filter(([method]) => method === "pinkie.reasoning.prepare"),
+      ).toHaveLength(1);
+      await handleAbortChat(host);
+      release({ prepared: true, runId: "run-1" });
+      await Promise.all([first, second]);
+      const methods = request.mock.calls.map(([method]) => method);
+      expect(methods.indexOf("pinkie.reasoning.cancel")).toBeGreaterThanOrEqual(0);
+      expect(methods.indexOf("chat.abort")).toBeGreaterThan(
+        methods.indexOf("pinkie.reasoning.cancel"),
+      );
+      expect(request).not.toHaveBeenCalledWith("chat.send", expect.anything());
+    } finally {
+      localStorage.removeItem(key);
+    }
+  });
+
   it("proceeds to native chat.send when hook returns native", async () => {
     unregister = registerWebGptBeforeSend(async () => "native");
     const { host, request } = makeConnectedHost({ chatMessage: "hello native" });

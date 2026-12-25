@@ -501,7 +501,7 @@ export function bindTransitionMode(
   stage: TransitionWebGLStage,
   textures: Record<string, WebGLTexture>,
   mode: TransitionMode,
-): void {
+): { w: number; h: number } {
   const { gl, u } = stage;
   const loc = (name: UniformName): WebGLUniformLocation | null => u[name] ?? null;
   TEXTURES.forEach(([key], unit) => {
@@ -523,4 +523,5 @@ export function bindTransitionMode(
     hair.set(mode.hair[i] ?? HAIR_OFF, i * 4);
   }
   gl.uniform4fv(loc("uHair"), hair);
+  return size;
 }

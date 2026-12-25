@@ -172,6 +172,56 @@ describe("boot 562 native workbench mount", () => {
     expect(loadCode).toHaveBeenCalledTimes(3);
   });
 
+  it("lets a registered file owner reject without creating or activating a tab", async () => {
+    const denied = new Error("owner rejected read");
+    const openFile = vi.fn().mockRejectedValue(denied);
+    const lifecycle: { openFile?: typeof openFile } = { openFile };
+    vi.stubGlobal("Pinkie", { workbench: { tabLifecycle: lifecycle } });
+    dispose = install();
+    const api = owner();
+    await api.show();
+    const previousTabs = [...api.state.tabs];
+    await expect(api.open("denied.bin")).rejects.toBe(denied);
+    expect(openFile).toHaveBeenCalledExactlyOnceWith(
+      { state: api.state, activate: expect.any(Function), disposeTab: expect.any(Function) },
+      "denied.bin",
+      {},
+    );
+    expect(api.state.tabs).toEqual(previousTabs);
+    expect(api.state.active).not.toBe("denied.bin");
+    expect(calls).not.toContain("pinkie.fs.read");
+    delete lifecycle.openFile;
+    await api.open("allowed.bin");
+    expect(api.state.active).toBe("allowed.bin");
+    expect(calls.filter((method) => method === "pinkie.fs.read")).toHaveLength(1);
+  });
+
+  it("mounts a registered status owner once and reuses its handle", async () => {
+    const bar = {
+      render: vi.fn(),
+      fit: vi.fn(),
+      scheduleRender: vi.fn(),
+      flash: vi.fn(),
+      dispose: vi.fn(),
+    };
+    const mountWorkbenchStatus = vi.fn(() => bar);
+    const pinkie = { mountWorkbenchStatus };
+    vi.stubGlobal("Pinkie", pinkie);
+    dispose = install();
+    const api = owner();
+    await api.show();
+    await api.open("status.bin");
+    expect(mountWorkbenchStatus).toHaveBeenCalledExactlyOnceWith(
+      document.querySelector(".pk-wb-status"),
+      expect.objectContaining({ getState: expect.any(Function), actions: expect.any(Object) }),
+    );
+    expect(mountWorkbenchStatus.mock.contexts[0]).toBe(pinkie);
+    expect(bar.render).toHaveBeenCalled();
+    dispose!();
+    dispose = undefined;
+    expect(bar.dispose).toHaveBeenCalledOnce();
+  });
+
   it("uses the current registered search owner, falling back only without a renderer", async () => {
     const render = vi.fn((context: { sideBody: HTMLElement }) => {
       context.sideBody.textContent = "host-owned search";
