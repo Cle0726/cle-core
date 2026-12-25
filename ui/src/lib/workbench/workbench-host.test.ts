@@ -12,6 +12,8 @@ type Api = {
     render: (el: HTMLElement) => void,
   ): Promise<void>;
   refreshPage(id: string): void;
+  openView(view: string): void;
+  togglePanel(id: string, force: boolean): void;
   rel(path: string): string;
   editor: unknown;
   codeModule(): Promise<Api>;
@@ -168,6 +170,63 @@ describe("boot 562 native workbench mount", () => {
     expect(runActive).toHaveBeenCalledOnce();
     await expect(api.codeModule()).resolves.toBe(api);
     expect(loadCode).toHaveBeenCalledTimes(3);
+  });
+
+  it("uses the current registered search owner, falling back only without a renderer", async () => {
+    const render = vi.fn((context: { sideBody: HTMLElement }) => {
+      context.sideBody.textContent = "host-owned search";
+    });
+    const workbench = { search: { render } as { render?: typeof render } };
+    vi.stubGlobal("Pinkie", { workbench });
+    dispose = install();
+    const api = owner();
+    await api.show();
+    api.openView("search");
+    expect(render).toHaveBeenCalledOnce();
+    expect(render.mock.contexts[0]).toBe(workbench.search);
+    expect(render.mock.calls[0][0]).toMatchObject({
+      state: api.state,
+      openFile: expect.any(Function),
+      generation: expect.any(Function),
+    });
+    expect(document.querySelector(".pk-wb-side__body")?.textContent).toBe("host-owned search");
+    expect(document.querySelector(".pk-wb-search__query")).toBeNull();
+    workbench.search = {};
+    api.openView("search");
+    expect(render).toHaveBeenCalledOnce();
+    expect(document.querySelector(".pk-wb-search__query")).not.toBeNull();
+  });
+
+  it("does not repaint terminal or tab actions when the lazy file icon map arrives", async () => {
+    let finish!: (value: object) => void;
+    const map = new Promise<object>((resolve) => {
+      finish = resolve;
+    });
+    const json = vi.fn(() => map);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => ({ json })),
+    );
+    dispose = install();
+    const api = owner();
+    await api.show();
+    await api.open("a.bin");
+    const tabIcon = () => document.querySelector<HTMLImageElement>(".pk-wb-tab .pk-wb-ficon");
+    expect(tabIcon()?.src).toMatch(/file\.svg$/);
+    api.togglePanel("terminal", true);
+    const terminal = document.querySelector('button[title^="终端"]')!;
+    const paintAction = vi.fn(() => document.createElement("button"));
+    api.tabActions.set("custom", paintAction);
+    expect(terminal.classList.contains("is-on")).toBe(false);
+    finish({
+      fileNames: { "a.bin": "binary" },
+      fileExtensions: {},
+      folderNames: {},
+      folderNamesExpanded: {},
+    });
+    await vi.waitFor(() => expect(tabIcon()?.src).toMatch(/binary\.svg$/));
+    expect(paintAction).not.toHaveBeenCalled();
+    expect(terminal.classList.contains("is-on")).toBe(false);
   });
 
   it("settles an in-flight show and discards its late session result after disposal", async () => {

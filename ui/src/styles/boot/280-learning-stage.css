@@ -1,2 +1,12 @@
 @import "../learning-stage.css";
 @import "../learning-notes-compat.css";
+
+/* Control UI centers the composer in a 48rem column underneath the wider stage.
+ * Keep the companion clearance for that layout here: standalone stage hosts
+ * don't load the native composer layout and use the owner sheet's 184px reserve. */
+@media (min-width: 851px) {
+  .laolao-learning-stage:has(+ .agent-chat__composer-shell > .pinkie-buddy)
+    .laolao-learning-stage__actions {
+    padding-right: min(calc(100% - 90px), max(184px, calc((100% - 48rem) / 2 + 312px)));
+  }
+}
