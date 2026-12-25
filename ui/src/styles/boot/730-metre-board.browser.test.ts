@@ -1,6 +1,8 @@
 /// <reference types="vite/client" />
 
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
+import { createBoardPanel } from "../../lib/metre-board-data/board-panel.ts";
+import { createMetreBoard } from "../../lib/metre-board/metre-board.ts";
 import base from "../base.css?raw";
 import classicShell from "../classic-shell.css?raw";
 import layout from "../layout.css?raw";
@@ -121,6 +123,127 @@ it.each(["light", "dark"] as const)(
       root.dataset.metreBoard = "overlay";
       released();
     } finally {
+      frame.remove();
+    }
+  },
+);
+
+it.each(["light", "dark"] as const)(
+  "live score refresh marks quiet voices, animates new geometry and keeps the action busy (%s)",
+  async (theme) => {
+    const { frame, doc, win, root, board } = fixture(theme);
+    board.remove();
+    root.removeAttribute("data-metre-board");
+    const host = createMetreBoard({ doc, win });
+    const key = "agent:metre:main";
+    const at = 1_000_000;
+    const voice = {
+      key: "child",
+      title: "网关声部",
+      status: "running",
+      state: "run",
+      statusText: "在奏",
+      startedAt: at - 180_000,
+      lastActiveAt: at - 1000,
+      spans: [{ from: at - 180_000, to: at, kind: "run" }],
+    };
+    const initial = {
+      at,
+      overview: {
+        state: "Metre 在做",
+        running: 1,
+        limit: 4,
+        parentRunning: true,
+        parentLastActiveAt: at - 1000,
+      },
+      sessions: [voice],
+      timeline: [],
+    };
+    const refreshed = {
+      ...initial,
+      overview: { ...initial.overview, parentLastActiveAt: at - 120_000 },
+      sessions: [
+        {
+          ...voice,
+          lastActiveAt: at - 120_000,
+          spans: [{ from: at - 180_000, to: at - 20_000, kind: "run" }],
+        },
+        { ...voice, key: "new", title: "新增声部" },
+      ],
+      timeline: [{ at, kind: "dispatch", text: "新事件" }],
+    };
+    let resolve!: (value: unknown) => void;
+    const request = vi.fn(
+      () =>
+        new Promise((done) => {
+          resolve = done;
+        }),
+    );
+    const toast = vi.fn();
+    const panel = createBoardPanel({
+      document: doc,
+      host: () => host.api,
+      request,
+      current: () => true,
+      refresh: () => panel.paint(key, refreshed),
+      navigate: vi.fn(),
+      openFile: vi.fn(),
+      toast,
+    });
+    try {
+      host.api.open("sessions");
+      panel.paint(key, initial);
+      const pause = doc.querySelector<HTMLButtonElement>("[data-metre-action=pause]")!;
+      pause.click();
+      expect([pause.textContent, pause.getAttribute("aria-busy"), pause.disabled]).toEqual([
+        "暂停中…",
+        "true",
+        true,
+      ]);
+      panel.paint(key, refreshed);
+      expect([pause.textContent, pause.getAttribute("aria-busy"), pause.disabled]).toEqual([
+        "暂停中…",
+        "true",
+        true,
+      ]);
+      pause.click();
+      expect(request).toHaveBeenCalledExactlyOnceWith(
+        "pinkie.metre.pause",
+        { key, paused: true },
+        8000,
+      );
+      const row = doc.querySelector<HTMLElement>(".pk-mb-score__row")!;
+      expect(row.querySelector(".pk-mb-chip")?.textContent).toBe("没动静");
+      expect(row.querySelector(".pk-mb-chip")?.getAttribute("data-state")).toBe("wait");
+      expect(row.querySelector(".pk-mb-fail")?.textContent).toContain("2:00 没有动静");
+      expect(doc.querySelector("[data-metre-stat=state]")?.textContent).toBe("Metre 2:00没动静");
+      const track = row.querySelector<HTMLElement>(".pk-mb-score__track i")!;
+      const newRow = doc.querySelector<HTMLElement>(".pk-mb-score__row.is-new")!;
+      const event = doc.querySelector<HTMLElement>(".pk-mb-events li.is-new")!;
+      expect(newRow.textContent).toContain("新增声部");
+      expect(event.textContent).toContain("新事件");
+      expect(track.style.getPropertyValue("--mb-s")).toBe("1.1250");
+      expect(win.getComputedStyle(track).animationName).toBe("pk-metre-grow");
+      expect(win.getComputedStyle(newRow).animationName).toBe("pk-metre-new");
+      expect(win.getComputedStyle(event).animationName).toBe("pk-metre-new");
+      root.setAttribute("data-pinkie-reduce-motion", "");
+      expect(win.getComputedStyle(track).animationName).toBe("none");
+      expect(win.getComputedStyle(newRow).animationName).toBe("none");
+      expect(win.getComputedStyle(event).animationName).toBe("none");
+      resolve({ ok: false, error: "稍后再试" });
+      await vi.waitFor(() =>
+        expect([pause.textContent, pause.getAttribute("aria-busy"), pause.disabled]).toEqual([
+          "暂停分谱",
+          null,
+          false,
+        ]),
+      );
+      expect(toast).toHaveBeenCalledExactlyOnceWith("稍后再试");
+      expect(
+        doc.querySelectorAll("#pk-metre-board .is-moving, #pk-metre-board .is-new"),
+      ).toHaveLength(0);
+    } finally {
+      host.dispose();
       frame.remove();
     }
   },

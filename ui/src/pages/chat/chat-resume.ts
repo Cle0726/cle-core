@@ -210,6 +210,13 @@ function hasForeignActiveRunRegistry(g: PinkieBridgeGlobalScope): boolean {
   return runs instanceof Map && !ownedActiveRunMaps.has(runs);
 }
 
+/** A legacy resume script still owns the manual Stop capture listener.
+ * A foreign run-state Map alone (e.g. from a retained process card) does
+ * not own that listener; native Stop must still cancel the watchdog. */
+export function legacyResumeOwnsWatchdogCancellation(): boolean {
+  return typeof globalThis !== "undefined" && hasLegacyResumeHooks(bridgeGlobalScope());
+}
+
 export function defaultLegacyResumeActive(): boolean {
   if (typeof globalThis === "undefined") {
     return false;

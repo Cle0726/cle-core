@@ -387,22 +387,27 @@ describe("assistant native message actions (K6-6)", () => {
     expect(host.querySelector('button[aria-label="复制"]')).not.toBeNull();
   });
 
-  it("regenerates with a chosen model from the model-switch menu", () => {
+  // The legacy picker hides unnamed auto-discovered ids (including the old
+  // fixture "model-a"), but unfamiliar versioned models remain selectable.
+  it.each([
+    { id: "claude-sonnet-4-6", provider: "anthropic", name: "Claude Sonnet 4.6" },
+    { id: "typhoon-v2.5", provider: "custom", name: "Typhoon 2.5" },
+  ])("regenerates with a chosen $id from the model-switch menu", (model) => {
     const act = vi.fn().mockResolvedValue(true);
     const host = document.createElement("div");
-    const models: ModelCatalogEntry[] = [
-      { id: "model-a", provider: "anthropic", name: "Model A" } as ModelCatalogEntry,
-    ];
+    const models: ModelCatalogEntry[] = [model];
     renderAssistantMessageGroup(host, [assistantMessage], {
       messageActions: makeRuntime({ act }),
       messageActionModels: models,
       precedingUserEntryId: "user-entry",
     });
-    host.querySelector<HTMLButtonElement>('button[aria-label="换个模型重新回答"]')?.click();
-    document.querySelector<HTMLButtonElement>(".pinkie-msg-menu__item")?.click();
-    expect(act).toHaveBeenCalledWith("pinkie.chat.regenerate", {
+    host.querySelector<HTMLButtonElement>('button[aria-label="换个模型重新回答"]')!.click();
+    const choice = document.querySelector<HTMLButtonElement>(".pinkie-msg-menu__item")!;
+    expect(choice.firstChild?.textContent).toBe(model.name);
+    choice.click();
+    expect(act).toHaveBeenCalledExactlyOnceWith("pinkie.chat.regenerate", {
       entryId: "user-entry",
-      model: "anthropic/model-a",
+      model: `${model.provider}/${model.id}`,
     });
   });
 

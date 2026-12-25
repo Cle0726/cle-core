@@ -10,6 +10,7 @@ import {
 } from "../../lib/sessions/index.ts";
 import { uiSessionRowMatchesSelectedChat } from "../../lib/sessions/session-key.ts";
 import { normalizeLowercaseStringOrEmpty } from "../../lib/string-coerce.ts";
+import { legacyResumeOwnsWatchdogCancellation } from "./chat-resume.ts";
 import { formatConnectError } from "./connect-error.ts";
 import { resetChatInputHistoryNavigation, type ChatInputHistoryState } from "./input-history.ts";
 import { cancelReasoningPreparation } from "./reasoning-send.ts";
@@ -125,7 +126,11 @@ export function isChatStopCommand(text: string) {
   return CHAT_STOP_COMMANDS.has(normalizeLowercaseStringOrEmpty(text.trim()));
 }
 
-type ChatAbortOptions = { preserveDraft?: boolean };
+type ChatAbortOptions = {
+  preserveDraft?: boolean;
+  /** Explicit user Stop; auto interrupt-and-send must keep its retry lease. */
+  manualStop?: boolean;
+};
 
 export async function abortChatRun(state: ChatAbortRunState): Promise<boolean> {
   if (!state.client || !state.connected) {
@@ -159,12 +164,33 @@ export async function handleAbortChat(host: ChatAbortHost, opts?: ChatAbortOptio
     resetChatInputHistoryNavigation(host);
   }
   if (queueAbort) {
+    // A disconnected sidebar RPC can wait for reconnect. Never queue a
+    // session-only watchdog cancellation that could then cancel a newer run.
     host.pendingAbort = {
       runId: activeRunId,
       sessionKey: host.sessionKey,
       ...scopedAgentParamsForSession(host, host.sessionKey),
     };
     return;
+  }
+  if (
+    opts?.manualStop === true &&
+    host.connected &&
+    host.client &&
+    host.sessionKey &&
+    !legacyResumeOwnsWatchdogCancellation()
+  ) {
+    // The retained resume injection already owns the manual Stop listener.
+    // In native takeover, clear its server-side retry lease/persisted final
+    // before the abort, without delaying the abort on an optional plugin RPC.
+    // Do not await: a late cancellation reply must never touch a new session.
+    try {
+      void host.client
+        .request("pinkie.watchdog.cancel", { sessionKey: host.sessionKey })
+        .catch(() => {});
+    } catch {
+      // Older or unavailable clients must still receive the normal chat.abort.
+    }
   }
   await abortChatRun(host);
 }

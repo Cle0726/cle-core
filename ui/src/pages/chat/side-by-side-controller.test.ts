@@ -1062,6 +1062,61 @@ describe("side-by-side controller: coexistence & ref-counted Pinkie bridge", () 
     }
   });
 
+  it.each(["mm/gemini-3.6-flash", "google/gemini-3-pro"])(
+    "presents human catalog names in picker order, prepending only an absent current model (%s)",
+    async (currentModel) => {
+      const presentation = [
+        { value: "openai/gpt-5.2", label: "GPT-5.2" },
+        { value: "google/gemini-3-flash", label: "Gemini 3 Flash" },
+        { value: "google/gemini-3-pro", label: "Gemini 3 Pro" },
+        { value: "anthropic/claude-sonnet-4-6", label: "Claude Sonnet 4.6" },
+      ];
+      const h = makeHarness({
+        getCurrentModel: () => currentModel,
+        getAvailableModels: () => presentation.map((model) => model.value).toReversed(),
+        getHistoryModelOptions: () => presentation,
+      });
+      const pane = Object.assign(document.createElement("div"), {
+        state: { sessionKey: SESSION_KEY },
+      });
+      const thread = document.createElement("div");
+      thread.className = "chat-thread-inner";
+      const group = document.createElement("div");
+      thread.append(group);
+      pane.append(thread);
+      document.body.append(pane);
+      const bridge = pinkieGlobal()?.["sideBySide"] as SideBySideBridge;
+      try {
+        await bridge.start({ pane, anchor: group, entryId: "retry" });
+        const chooser = group.nextElementSibling!;
+        const selects = chooser.querySelectorAll<HTMLSelectElement>("select");
+        const inspect = (select: HTMLSelectElement) =>
+          Array.from(select.options).map((option) => [option.value, option.textContent]);
+        const missing = presentation.some((model) => model.value === currentModel)
+          ? []
+          : [[currentModel, currentModel]];
+        const rows = presentation.map((model) => [model.value, model.label]);
+        expect(inspect(selects[0])).toEqual([["", "选左边的模型…"], ...missing, ...rows]);
+        expect(inspect(selects[1])).toEqual([["", "选右边的模型…"], ...rows]);
+        expect(selects[0].value).toBe(currentModel);
+        expect(selects[1].value).toBe("");
+        expect(h.request).not.toHaveBeenCalled();
+        selects[1].value = "openai/gpt-5.2";
+        selects[1].dispatchEvent(new Event("change"));
+        h.request.mockResolvedValueOnce(runningView());
+        chooser.querySelector<HTMLButtonElement>(".pinkie-sbs__go")!.click();
+        await flushMicrotasks();
+        expect(h.request).toHaveBeenCalledExactlyOnceWith("pinkie.chat.sideBySide", {
+          key: SESSION_KEY,
+          entryId: "retry",
+          models: [currentModel, "openai/gpt-5.2"],
+        });
+      } finally {
+        pane.remove();
+      }
+    },
+  );
+
   it("does not submit a stale anchored chooser after switching sessions", async () => {
     const h = makeHarness({
       getCurrentModel: () => "model/a",
