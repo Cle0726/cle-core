@@ -9,6 +9,7 @@ struct HomeView: View {
 
     let model: PinkieModel
     let onComputers: () -> Void
+    @Environment(\.scenePhase) private var phase
     @State private var sheet: Sheet?
     @State private var card: PinkieCard?
     @State private var full = false
@@ -82,6 +83,7 @@ struct HomeView: View {
                 try? await Task.sleep(for: .seconds(4))
             }
         }
+        .onChange(of: self.phase == .active && self.model.chat != nil, initial: true) { _, ready in if ready { self.takeShares() } }
         .task {
             await PinkieReminders.ask()
         }
@@ -91,6 +93,20 @@ struct HomeView: View {
                 await self.model.refreshMembership()
                 try? await Task.sleep(for: .seconds(120))
             }
+        }
+    }
+
+    /// What other apps shared goes into the message being written, with whatever covered it out of the way.
+    private func takeShares() {
+        guard let chat = self.model.chat, let draft = ShareInbox()?.take(), !draft.isEmpty else { return }
+        self.full = false
+        self.plans = false
+        self.plansAfterMenu = false
+        self.sheet = nil
+        self.card = nil
+        chat.input = joinLines(chat.input, draft.text)
+        for (index, picture) in draft.pictures.enumerated() {
+            chat.addImageAttachment(data: picture, fileName: "shared-\(index + 1).jpg", mimeType: "image/jpeg")
         }
     }
 
