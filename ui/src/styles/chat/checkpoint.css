@@ -17,14 +17,14 @@
   pointer-events: none;
 }
 
-/* The session-card fork action also has order: 1. It is appended after
-   Lit renders the native checkpoint, whereas the legacy checkpoint was
-   appended after the fork. Resolve that tie without moving either owner's
-   DOM or changing the footer when the fork is absent. */
+/* Keep the checkpoint last when another footer action mounts after it.
+   A later order: 1 action (such as the session-card fork) must precede it.
+   Scope the ordering to the checkpoint itself: the shared fork selectors
+   must never change the Metre footer or its body-mounted fork. */
 .chat-group.assistant
   .chat-group-footer
-  .chat-group-footer-actions:has(> .pinkie-fork-action)
-  > .pinkie-ckpt {
+  .chat-group-footer-actions
+  > .pinkie-ckpt:not(:last-child) {
   order: 2;
 }
 
