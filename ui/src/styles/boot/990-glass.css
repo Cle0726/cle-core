@@ -11,42 +11,73 @@ html:not(#_g1):not(#_g2) {
   --radius: 14px;
   --laolao-radius-sm: 14px;
   --laolao-radius-md: 20px;
-  --glass-blur: blur(24px) saturate(140%);
+  --glass-blur: blur(24px) saturate(160%);
   --glass-radius-sheet: 32px;
   --glass-radius-card: 26px;
   --glass-radius-cell: 18px;
 }
 
+/* 颜色照「莓与瓷」（手机、电脑、中控台一套）：深莓是你（你说的话、主按钮），亮粉只给碧琪，
+   其余是瓷白和墨色。底是一个纯色，层次靠明度、细边、软阴影和透过玻璃的内容。 */
 html[data-theme-mode="light"]:not(#_g1):not(#_g2) {
-  --glass: rgba(255, 255, 255, 0.58);
-  --glass-strong: rgba(255, 255, 255, 0.86);
-  --glass-edge: rgba(255, 255, 255, 0.7);
-  --glass-cell: rgba(255, 255, 255, 0.72);
-  --glass-solid: #ffffff;
+  /* 日间不刺眼（12-24）：大面积最亮就是 surface #F5F1EF，层次靠细边和软阴影。 */
+  --glass-bg: #eae4e3;
+  --glass-solid: #f5f1ef;
+  --glass-fill: #e3dbda;
+  --glass: rgba(245, 241, 239, 0.78);
+  --glass-strong: rgba(245, 241, 239, 0.9);
+  --glass-edge: rgba(58, 20, 40, 0.09);
+  --glass-cell: #f5f1ef;
   --glass-elevated: var(--glass-cell);
-  --glass-line: rgba(29, 24, 27, 0.08);
-  --glass-mine: rgba(249, 198, 217, 0.8);
-  --glass-ink: #1d181b;
-  --glass-ink-soft: #6a5c64;
-  --glass-on-ink: #ffffff;
-  --glass-shadow: 0 10px 32px rgba(92, 32, 60, 0.1);
+  --glass-line: rgba(58, 20, 40, 0.09);
+  --glass-ink: #2b2025;
+  --glass-ink-soft: #62555b;
+  --glass-own: #4a1d33;
+  --glass-on-own: #fbf3f6;
+  --glass-primary: #4a1d33;
+  --glass-on-ink: #fff7fa;
+  --glass-scrim: rgba(24, 10, 18, 0.28);
+  --glass-shadow: 0 1px 2px rgba(58, 20, 40, 0.05), 0 12px 32px rgba(58, 20, 40, 0.09);
+  --glass-wallpaper: 0.1;
+  --ok: #235f42 !important;
+  --warn: #734a00 !important;
+  --danger: #a3211a !important;
+  --pinkie-account-warn: #734a00;
+  --pinkie-account-danger: #a3211a;
 }
 
 html[data-theme-mode="dark"]:not(#_g1):not(#_g2),
 html[data-pinkie-night]:not(#_g1):not(#_g2) {
-  --glass: rgba(43, 35, 41, 0.62);
-  --glass-strong: rgba(43, 35, 41, 0.9);
-  --glass-edge: rgba(255, 255, 255, 0.12);
-  --glass-cell: rgba(255, 255, 255, 0.08);
-  --glass-solid: #2b2329;
+  --glass-bg: #110d0f;
+  --glass-solid: #1c1719;
+  --glass-fill: #272023;
+  --glass: rgba(40, 32, 36, 0.74);
+  --glass-strong: rgba(40, 32, 36, 0.92);
+  --glass-edge: rgba(255, 232, 240, 0.09);
+  --glass-cell: #1c1719;
   /* 有代码按 --bg-elevated 的亮度判日夜（工作台、编辑器配色），夜间必须是不透明深色。 */
-  --glass-elevated: #30272e;
-  --glass-line: rgba(255, 255, 255, 0.1);
-  --glass-mine: rgba(107, 47, 76, 0.8);
-  --glass-ink: #f6edf1;
-  --glass-ink-soft: #bba9b2;
-  --glass-on-ink: #1d181b;
-  --glass-shadow: 0 12px 36px rgba(0, 0, 0, 0.36);
+  --glass-elevated: #272023;
+  --glass-line: rgba(255, 232, 240, 0.08);
+  --glass-ink: #f4ecef;
+  --glass-ink-soft: #a99ca2;
+  --glass-own: #5a2540;
+  --glass-on-own: #fbeff4;
+  --glass-primary: #f4ecef;
+  --glass-on-ink: #2a0f1c;
+  --glass-scrim: rgba(0, 0, 0, 0.45);
+  --glass-shadow: 0 12px 34px rgba(0, 0, 0, 0.5);
+  --glass-wallpaper: 0.09;
+}
+
+/* 项目模式青绿 */
+html[data-laolao-mode="project"][data-theme-mode="light"]:not(#_g1):not(#_g2) {
+  --glass-own: #123c3c;
+  --glass-primary: #123c3c;
+}
+html[data-laolao-mode="project"][data-pinkie-night]:not(#_g1):not(#_g2),
+html[data-laolao-mode="project"][data-theme-mode="dark"]:not(#_g1):not(#_g2) {
+  --glass-own: #154544;
+  --glass-on-ink: #0a2221;
 }
 
 /* ── 共用变量：墨色正文、白色内容格、细线 ─────────────────────── */
@@ -61,30 +92,128 @@ html:where(:not([data-laolao-mode="metre"]))[data-pinkie-night]:not(#_g1):not(#_
   --muted: var(--glass-ink-soft) !important;
   --muted-strong: var(--glass-ink-soft) !important;
   --muted-foreground: var(--glass-ink-soft) !important;
+  --bg: var(--glass-bg) !important;
+  --bg-accent: var(--glass-bg) !important;
+  --bg-muted: var(--glass-fill) !important;
   --card: var(--glass) !important;
+  --card-highlight: transparent !important;
+  --panel: var(--glass) !important;
+  --panel-strong: var(--glass-strong) !important;
+  --chrome: var(--glass) !important;
+  --chrome-strong: var(--glass-strong) !important;
+  --laolao-surface: var(--glass) !important;
+  --laolao-surface-strong: var(--glass-strong) !important;
   /* 断线胶囊这类地方要求不透明；半透明只给下面点名的弹层。 */
   --popover: var(--glass-solid) !important;
   --bg-elevated: var(--glass-elevated) !important;
-  --secondary: var(--glass-line) !important;
-  --bg-hover: var(--glass-line) !important;
-  --panel-hover: var(--glass-line) !important;
+  --secondary: var(--glass-fill) !important;
+  --bg-hover: var(--glass-fill) !important;
+  --panel-hover: var(--glass-fill) !important;
   --border: var(--glass-line) !important;
+  --border-strong: color-mix(in srgb, var(--glass-ink) 22%, transparent) !important;
+  --border-hover: color-mix(in srgb, var(--glass-ink) 32%, transparent) !important;
   --input: var(--glass-line) !important;
+  --accent-subtle: var(--glass-fill) !important;
+  --accent-muted: var(--glass-fill) !important;
+  --accent-glow: transparent !important;
+  --primary-foreground: #ffffff !important;
+  --shadow-sm: 0 1px 2px rgba(58, 20, 40, 0.05) !important;
+  --shadow-md: var(--glass-shadow) !important;
+}
+html:where(:not([data-laolao-mode="metre"])):not([data-laolao-plain-composer]):not(#_g1):not(#_g2) {
+  --fog-tint: var(--glass-solid);
+  --fog-deep: var(--glass-solid);
+  --fog-line: var(--glass-edge);
+  --fog-line-soft: var(--glass-line);
+  --fog-ink: var(--glass-ink);
+  --fog-muted: var(--glass-ink-soft);
 }
 
-/* 唠嗑模式（默认）的强调色对齐手机端。 */
+/* 强调色：五个模式各留各的；日间压到白底上能读（≥4.5:1）。 */
 html[data-laolao-mode="chat"][data-theme-mode="light"]:not(#_g1):not(#_g2) {
-  --accent: #cf3a7b !important;
-  --accent-hover: #b92f6c !important;
-  --primary: #cf3a7b !important;
-  --ring: #cf3a7b !important;
+  --accent: #b01f5b !important;
+  --accent-hover: color-mix(in srgb, #b01f5b 86%, #000) !important;
+  --primary: #b01f5b !important;
+  --ring: #b01f5b !important;
+  --focus: #b01f5b !important;
+  --focus-ring: color-mix(in srgb, #b01f5b 30%, transparent) !important;
 }
 html[data-laolao-mode="chat"][data-pinkie-night]:not(#_g1):not(#_g2) {
-  --accent: #ff93c0 !important;
-  --accent-hover: #ffaed0 !important;
-  --primary: #ff93c0 !important;
-  --ring: #ff93c0 !important;
-  --primary-foreground: #4a0d2a !important;
+  --accent: #ff8fba !important;
+  --accent-hover: color-mix(in srgb, #ff8fba 86%, #fff) !important;
+  --primary: #ff8fba !important;
+  --ring: #ff8fba !important;
+  --focus: #ff8fba !important;
+  --focus-ring: color-mix(in srgb, #ff8fba 30%, transparent) !important;
+  --primary-foreground: #23101a !important;
+}
+html[data-laolao-mode="project"][data-theme-mode="light"]:not(#_g1):not(#_g2) {
+  --accent: #0a635e !important;
+  --accent-hover: color-mix(in srgb, #0a635e 86%, #000) !important;
+  --primary: #0a635e !important;
+  --ring: #0a635e !important;
+  --focus: #0a635e !important;
+  --focus-ring: color-mix(in srgb, #0a635e 30%, transparent) !important;
+}
+html[data-laolao-mode="project"][data-pinkie-night]:not(#_g1):not(#_g2) {
+  --accent: #5fd4c8 !important;
+  --accent-hover: color-mix(in srgb, #5fd4c8 86%, #fff) !important;
+  --primary: #5fd4c8 !important;
+  --ring: #5fd4c8 !important;
+  --focus: #5fd4c8 !important;
+  --focus-ring: color-mix(in srgb, #5fd4c8 30%, transparent) !important;
+  --primary-foreground: #23101a !important;
+}
+html[data-laolao-mode="thinking"][data-theme-mode="light"]:not(#_g1):not(#_g2) {
+  --accent: #6b4386 !important;
+  --accent-hover: color-mix(in srgb, #6b4386 86%, #000) !important;
+  --primary: #6b4386 !important;
+  --ring: #6b4386 !important;
+  --focus: #6b4386 !important;
+  --focus-ring: color-mix(in srgb, #6b4386 30%, transparent) !important;
+}
+html[data-laolao-mode="thinking"][data-pinkie-night]:not(#_g1):not(#_g2) {
+  --accent: #c09be6 !important;
+  --accent-hover: color-mix(in srgb, #c09be6 86%, #fff) !important;
+  --primary: #c09be6 !important;
+  --ring: #c09be6 !important;
+  --focus: #c09be6 !important;
+  --focus-ring: color-mix(in srgb, #c09be6 30%, transparent) !important;
+  --primary-foreground: #23101a !important;
+}
+html[data-laolao-mode="learning"][data-theme-mode="light"]:not(#_g1):not(#_g2) {
+  --accent: #524b8b !important;
+  --accent-hover: color-mix(in srgb, #524b8b 86%, #000) !important;
+  --primary: #524b8b !important;
+  --ring: #524b8b !important;
+  --focus: #524b8b !important;
+  --focus-ring: color-mix(in srgb, #524b8b 30%, transparent) !important;
+}
+html[data-laolao-mode="learning"][data-pinkie-night]:not(#_g1):not(#_g2) {
+  --accent: #b4adf0 !important;
+  --accent-hover: color-mix(in srgb, #b4adf0 86%, #fff) !important;
+  --primary: #b4adf0 !important;
+  --ring: #b4adf0 !important;
+  --focus: #b4adf0 !important;
+  --focus-ring: color-mix(in srgb, #b4adf0 30%, transparent) !important;
+  --primary-foreground: #23101a !important;
+}
+html[data-laolao-mode="unrestricted"][data-theme-mode="light"]:not(#_g1):not(#_g2) {
+  --accent: #a02f53 !important;
+  --accent-hover: color-mix(in srgb, #a02f53 86%, #000) !important;
+  --primary: #a02f53 !important;
+  --ring: #a02f53 !important;
+  --focus: #a02f53 !important;
+  --focus-ring: color-mix(in srgb, #a02f53 30%, transparent) !important;
+}
+html[data-laolao-mode="unrestricted"][data-pinkie-night]:not(#_g1):not(#_g2) {
+  --accent: #ff7aa2 !important;
+  --accent-hover: color-mix(in srgb, #ff7aa2 86%, #fff) !important;
+  --primary: #ff7aa2 !important;
+  --ring: #ff7aa2 !important;
+  --focus: #ff7aa2 !important;
+  --focus-ring: color-mix(in srgb, #ff7aa2 30%, transparent) !important;
+  --primary-foreground: #23101a !important;
 }
 
 /* ── 按钮：全圆；每屏的主按钮是墨色胶囊 ──────────────────────── */
@@ -92,77 +221,49 @@ html:not(#_g1):not(#_g2) :is(.btn, .btn--icon, .btn--sm, .btn--xs) {
   border-radius: 999px;
 }
 html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2) .btn:is(.primary, .btn--primary) {
-  background: var(--glass-ink);
+  background: var(--glass-primary);
   border-color: transparent;
   color: var(--glass-on-ink);
   box-shadow: none;
 }
 html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2)
   .btn:is(.primary, .btn--primary):hover:not(:disabled) {
-  background: color-mix(in srgb, var(--glass-ink) 86%, var(--accent));
+  background: color-mix(in srgb, var(--glass-primary) 88%, var(--glass-ink-soft));
   box-shadow: var(--glass-shadow);
 }
 
-/* ── 壁纸只画一次 ─────────────────────────────────────────────────
-   壁纸上的两层“雾”原来画在聊天卡上，侧栏那一列没有；侧栏浮起来以后，两边在侧栏右缘接出一道硬边。
-   挪到整个窗口上画一次，侧栏卡片浮在上面。数值照抄旧皮肤。 */
+/* ── 底和壁纸 ─────────────────────────────────────────────────────
+   整页一个近中性的纯色；壁纸只画一张、很淡，不叠任何彩色雾和渐变。 */
+html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2) {
+  background: var(--glass-bg) !important;
+}
+/* body 铺底色，壁纸用正片叠底压在上面：日间怎么叠都不会比底色亮。 */
+html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2) body {
+  background: var(--glass-bg) !important;
+}
+html:where(:not([data-laolao-mode="metre"]))[data-theme-mode="light"]:not([data-pinkie-night]):not(#_g1):not(#_g2)
+  body::before {
+  mix-blend-mode: multiply;
+}
+html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2) body::before {
+  background: var(--laolao-wallpaper-image) center / cover !important;
+  opacity: var(--glass-wallpaper) !important;
+}
 html:where(:not([data-laolao-mode="metre"])):not([data-laolao-plain-composer]):not(#_g1):not(#_g2):not(#_g3)
-  .card.chat::before,
+  :is(.card.chat, .shell)::before,
 html:where(:not([data-laolao-mode="metre"])):not([data-laolao-plain-composer]):not(#_g1):not(#_g2):not(#_g3)
-  .card.chat::after {
+  :is(.card.chat, .shell)::after {
   content: none !important;
 }
-html:where(:not([data-laolao-mode="metre"])):not([data-laolao-plain-composer]):not(#_g1) .shell::before,
-html:where(:not([data-laolao-mode="metre"])):not([data-laolao-plain-composer]):not(#_g1) .shell::after {
-  content: "";
-  position: fixed;
-  inset: 0;
-  z-index: -1;
-  pointer-events: none;
-}
-html:where(:not([data-laolao-mode="metre"])):not([data-laolao-plain-composer]):not(#_g1) .shell::before {
-  background: var(--laolao-wallpaper-soft) center / cover fixed;
-  opacity: 0.5;
-  -webkit-mask-image: linear-gradient(180deg, transparent 0%, transparent 34%, rgba(0, 0, 0, 0.55) 70%, #000 100%);
-  mask-image: linear-gradient(180deg, transparent 0%, transparent 34%, rgba(0, 0, 0, 0.55) 70%, #000 100%);
-}
-html:where(:not([data-laolao-mode="metre"])):not([data-laolao-plain-composer]):not(#_g1) .shell::after {
-  background:
-    url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 .55 0'/></filter><rect width='100%' height='100%' filter='url(%23n)' opacity='.22'/></svg>"),
-    linear-gradient(
-      180deg,
-      rgba(255, 255, 255, 0) 0%,
-      color-mix(in srgb, var(--fog-tint) 12%, transparent) 28%,
-      color-mix(in srgb, var(--fog-tint) 36%, transparent) 58%,
-      color-mix(in srgb, var(--fog-deep) 56%, transparent) 84%,
-      color-mix(in srgb, var(--fog-deep) 70%, transparent) 100%
-    );
-}
-html:where(:not([data-laolao-mode="metre"]))[data-pinkie-night]:not([data-laolao-plain-composer]):not(#_g1):not(#_g2)
-  .shell::before {
-  opacity: 0.16;
-  filter: brightness(0.5) saturate(0.82);
-}
-html:where(:not([data-laolao-mode="metre"]))[data-pinkie-night]:not([data-laolao-plain-composer]):not(#_g1):not(#_g2)
-  .shell::after {
-  background: linear-gradient(
-    180deg,
-    rgba(var(--n-fog), 0) 0%,
-    rgba(var(--n-fog), 0.18) 30%,
-    color-mix(in srgb, var(--accent) 5%, rgba(var(--n-fog), 0.42)) 62%,
-    color-mix(in srgb, var(--accent) 9%, rgba(18, 13, 21, 0.78)) 100%
-  );
-}
-/* 运行中背景退后（cle-stage）：壁纸挪了层，这里跟着压暗。 */
-html[data-cle-live]:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3) .shell::before {
-  opacity: 0.28;
+/* 运行中背景退后（cle-stage） */
+html[data-cle-live]:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3) body::before {
   filter: saturate(0.25) blur(1px);
 }
 
-/* 夜间顶栏的模式名：原来和日间一样的深粉，在深底上只有 2.8:1。 */
-html:where(:not([data-laolao-mode="metre"]))[data-pinkie-night]:not(#_g1):not(#_g2):not(#_g3)
+/* 顶栏的模式名跟着各模式的强调色（原来写死深粉，夜间深底上只有 2.8:1）。 */
+html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3)
   :is(.dashboard-header__breadcrumb-link, .topbar-brand__title)::after {
-  color: #ff93c0 !important;
+  color: var(--accent) !important;
 }
 
 /* ── 侧栏：一整块浮着的毛玻璃 ─────────────────────────────────── */
@@ -232,7 +333,7 @@ html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3):not(#
   padding: 10px 16px !important;
   border: 0 !important;
   border-radius: 22px !important;
-  background: var(--glass-mine) !important;
+  background: var(--glass-own) !important;
   box-shadow: none !important;
 }
 html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3):not(#_g4)
@@ -247,6 +348,13 @@ html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3):not(#
   color: var(--glass-ink) !important;
   text-shadow: none !important;
 }
+html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3):not(#_g4):not(#_g5)
+  .chat-group.user
+  .chat-bubble:not(.chat-bubble--tool-shell)
+  :is(.chat-text, .chat-text :is(p, li, span, strong, em, a, blockquote, h1, h2, h3, h4, td, th)) {
+  color: var(--glass-on-own) !important;
+}
+
 /* 自己气泡里悬停才出现的按钮挪到气泡左侧，不在气泡里撑出空白。 */
 html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2)
   .chat-group.user
@@ -305,7 +413,7 @@ html:not(#_g1):not(#_g2):not(#_g3)
 html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3)
   .laolao-memory-button--primary {
   border-color: transparent !important;
-  background: var(--glass-ink) !important;
+  background: var(--glass-primary) !important;
   color: var(--glass-on-ink) !important;
   box-shadow: none !important;
 }
@@ -375,7 +483,7 @@ html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2) .content .pk-ca
 
 /* 输入框下面的强度按钮：浅灰细胶囊，不比主按钮抢眼。描边要看得清（对比度 ≥3:1），所以没有整条去掉。 */
 html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2) .agent-chat__input .pinkie-effort-trigger {
-  border-color: #8f808a !important;
+  border-color: color-mix(in srgb, var(--glass-ink-soft) 80%, transparent) !important;
   border-radius: 999px;
 }
 
@@ -435,15 +543,9 @@ html:where(:not([data-laolao-mode="metre"]))[data-theme-mode="light"]:not([data-
 /* ── 确认弹窗（命令授权等）：和记忆匣一样的浅色模糊遮罩 + 实底毛玻璃。
    原来遮罩是 80% 黑、弹窗又半透明，日间整块发灰。Metre 保留自己的。 */
 html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2) openclaw-modal-dialog {
-  background: rgba(92, 46, 72, 0.14);
-  backdrop-filter: blur(10px) saturate(112%);
-  -webkit-backdrop-filter: blur(10px) saturate(112%);
-}
-html:where(:not([data-laolao-mode="metre"]))[data-theme-mode="dark"]:not(#_g1):not(#_g2)
-  openclaw-modal-dialog,
-html:where(:not([data-laolao-mode="metre"]))[data-pinkie-night]:not(#_g1):not(#_g2)
-  openclaw-modal-dialog {
-  background: rgba(0, 0, 0, 0.5);
+  background: var(--glass-scrim);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
 }
 html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2)
   openclaw-modal-dialog
@@ -454,4 +556,288 @@ html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2)
   box-shadow: var(--glass-shadow);
   backdrop-filter: var(--glass-blur);
   -webkit-backdrop-filter: var(--glass-blur);
+}
+
+/* ── 强调色收住：标题、列表点、选中项都用墨色和浅底，不再满屏粉 ────── */
+html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3):not(#_g4)
+  .content
+  :is(h1, h2, h3, h4, .page-title, .card-title, .settings-section__heading) {
+  color: var(--glass-ink) !important;
+  text-shadow: none !important;
+}
+html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3):not(#_g4)
+  .chat-group
+  .chat-text
+  li::marker {
+  color: var(--glass-ink-soft) !important;
+}
+html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3):not(#_g4):not(#_g5)
+  .shell-nav
+  :is(.sidebar-recent-session, .sidebar-nav__item):is(.sidebar-recent-session--active, .sidebar-nav__item--active, .active, [aria-current="page"]) {
+  background: var(--glass-fill) !important;
+  border-color: transparent !important;
+  color: var(--glass-ink) !important;
+  box-shadow: none !important;
+}
+html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3):not(#_g4):not(#_g5)
+  .shell-nav
+  .sidebar-recent-session::before {
+  background: transparent !important;
+}
+
+/* ── 旧样式里写死的粉：设置页、侧栏字、夜间输入框、缓存卡 ──────────── */
+html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3)
+  :is(#laolao-user-settings, #pinkie-native-user-settings) {
+  --pinkie-settings-ink: var(--glass-ink);
+  --pinkie-settings-muted: var(--glass-ink-soft);
+  --pinkie-settings-card: var(--glass-cell);
+  --pinkie-settings-control: var(--glass-fill);
+  --pinkie-settings-soft: var(--glass-fill);
+  --pinkie-settings-border: var(--glass-edge);
+  --pinkie-settings-hover: var(--glass-fill);
+  --pinkie-settings-hover-border: color-mix(in srgb, var(--glass-ink) 32%, transparent);
+  --pinkie-settings-button-edge: color-mix(in srgb, var(--glass-ink-soft) 80%, transparent);
+}
+html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3)
+  :is(#laolao-user-settings, #pinkie-native-user-settings)
+  .pinkie-user-settings__title {
+  color: var(--glass-ink) !important;
+}
+html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3)
+  :is(#laolao-user-settings, #pinkie-native-user-settings)
+  .pinkie-user-settings__card {
+  border-color: var(--glass-edge) !important;
+  background: var(--glass-cell) !important;
+  box-shadow: none !important;
+}
+html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3)
+  :is(#laolao-user-settings, #pinkie-native-user-settings)
+  .pinkie-user-settings__row {
+  border-top-color: var(--glass-line);
+}
+html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3)
+  :is(#laolao-user-settings, #pinkie-native-user-settings)
+  :is(.pinkie-user-settings__choice, .pinkie-user-settings__brand, .pinkie-user-settings__model-choice).is-selected {
+  border-color: var(--glass-ink) !important;
+  background: var(--glass-fill) !important;
+  color: var(--glass-ink) !important;
+  box-shadow: none !important;
+}
+html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3):not(#_g4):not(#_g5)
+  .shell-nav
+  .sidebar
+  :is(button, a, span):not(.badge):not([class*="status"]):not([class*="dot"]) {
+  color: inherit;
+}
+html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3):not(#_g4):not(#_g5)
+  .shell-nav
+  .sidebar {
+  color: var(--glass-ink) !important;
+}
+html:where(:not([data-laolao-mode="metre"]))[data-pinkie-night]:not(#_g1):not(#_g2):not(#_g3)
+  .agent-chat__input::before {
+  background: var(--glass-strong) !important;
+  border-color: var(--glass-edge) !important;
+  box-shadow: var(--glass-shadow) !important;
+}
+html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3):not(#_g4)
+  .content
+  .pk-cache {
+  border-color: var(--glass-edge) !important;
+  background: var(--glass-cell) !important;
+}
+html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3):not(#_g4)
+  .content
+  :is(.config-actions, .config-top-tabs, .config-search)
+  :is(.btn:not(.primary), button:not(.primary):not([aria-pressed="true"]):not(.active)) {
+  color: var(--glass-ink) !important;
+  border-color: var(--glass-edge) !important;
+}
+html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3):not(#_g4)
+  .content
+  :is(.settings-theme-card, .settings-roundness__btn, .settings-text-scale__btn),
+html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3):not(#_g4)
+  .content
+  :is(.settings-theme-card, .settings-roundness__btn, .settings-text-scale__btn)
+  * {
+  color: var(--glass-ink) !important;
+}
+html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3):not(#_g4):not(#_g5)
+  .shell-nav
+  .sidebar
+  :is(.sidebar-nav__item, .sidebar-new-session, .sidebar-recent-session, .sidebar-recent-session__name) {
+  color: var(--glass-ink) !important;
+}
+
+/* 设置页的「选中」用墨色边和浅底，不占强调色（每屏最多三处）。 */
+html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3):not(#_g4):not(#_g5)
+  .content
+  :is(
+    .settings-section-nav__item--active,
+    .config-top-tabs__tab.active,
+    .settings-theme-card--active,
+    .settings-roundness__btn.active,
+    .settings-text-scale__btn.active
+  ) {
+  border-color: var(--glass-ink) !important;
+  background: var(--glass-fill) !important;
+  color: var(--glass-ink) !important;
+  box-shadow: none !important;
+}
+html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3):not(#_g4):not(#_g5)
+  .content
+  :is(
+    .settings-section-nav__item--active,
+    .config-top-tabs__tab.active,
+    .settings-theme-card--active,
+    .settings-roundness__btn.active,
+    .settings-text-scale__btn.active
+  )
+  * {
+  color: var(--glass-ink) !important;
+  border-color: var(--glass-ink) !important;
+}
+
+/* 账号菜单和「⋯」菜单：和别处一样墨色字、玻璃底。Metre 用自己的。 */
+html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3)
+  :is(.pinkie-account-menu, .laolao-footer-overflow) {
+  border-color: var(--glass-edge) !important;
+  background: var(--glass-strong) !important;
+  box-shadow: var(--glass-shadow) !important;
+  color: var(--glass-ink) !important;
+}
+html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3)
+  .laolao-footer-overflow
+  .laolao-footer-overflow__item {
+  color: var(--glass-ink) !important;
+}
+html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3)
+  :is(.pinkie-account-menu__item, .laolao-footer-overflow__item):is(:hover, :focus-visible) {
+  background: var(--glass-fill) !important;
+}
+
+/* 官方服务卡：登录 / 发验证码 / 注册是这张卡唯一的主操作，用实色；忘记密码、已有账号、改邮箱只是文字。 */
+html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3)
+  :is(#laolao-user-settings, #pinkie-native-user-settings)
+  #pinkie-official-service
+  .pinkie-user-settings__button--primary {
+  border-color: transparent !important;
+  background: var(--glass-primary) !important;
+  box-shadow: none !important;
+  color: var(--glass-on-ink) !important;
+}
+html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3)
+  :is(#laolao-user-settings, #pinkie-native-user-settings)
+  #pinkie-official-service
+  .pinkie-user-settings__button--primary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--glass-primary) 88%, var(--glass-ink-soft)) !important;
+}
+html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3)
+  :is(#laolao-user-settings, #pinkie-native-user-settings)
+  #pinkie-official-service
+  .pinkie-official__links
+  .pinkie-user-settings__text-button {
+  min-height: 24px;
+  padding: 2px 0 !important;
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  color: var(--glass-ink-soft) !important;
+}
+html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3)
+  :is(#laolao-user-settings, #pinkie-native-user-settings)
+  #pinkie-official-service
+  .pinkie-official__links
+  .pinkie-user-settings__text-button:is(:hover, :focus-visible) {
+  color: var(--glass-ink) !important;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* 官方服务卡里的结果字：成功绿、失败红（旧夜间皮肤把它们也染成了粉）。 */
+html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3):not(#_g4)
+  :is(#laolao-user-settings, #pinkie-native-user-settings)
+  #pinkie-official-service
+  .pinkie-model-setup__status[data-tone="success"] {
+  color: #235f42 !important;
+}
+html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3):not(#_g4)
+  :is(#laolao-user-settings, #pinkie-native-user-settings)
+  #pinkie-official-service
+  .pinkie-model-setup__status[data-tone="error"] {
+  color: #a3211a !important;
+}
+html:where(:not([data-laolao-mode="metre"]))[data-pinkie-night]:not(#_g1):not(#_g2):not(#_g3):not(#_g4)
+  :is(#laolao-user-settings, #pinkie-native-user-settings)
+  #pinkie-official-service
+  .pinkie-model-setup__status[data-tone="success"] {
+  color: #6fcb98 !important;
+}
+html:where(:not([data-laolao-mode="metre"]))[data-pinkie-night]:not(#_g1):not(#_g2):not(#_g3):not(#_g4)
+  :is(#laolao-user-settings, #pinkie-native-user-settings)
+  #pinkie-official-service
+  .pinkie-model-setup__status[data-tone="error"] {
+  color: #ff8a80 !important;
+}
+
+/* 日间剩下几处偏亮的：「从 GitHub 安装」卡、代码块和侧栏右边的高光原来都是近白。 */
+html[data-theme-mode="light"]:not([data-pinkie-night]):not(#_g1):not(#_g2):not(#_g3) .pk-skill-install {
+  border-color: var(--glass-edge) !important;
+  background: var(--metre-surface, var(--glass-cell)) !important;
+  color: var(--metre-text, var(--glass-ink)) !important;
+}
+html[data-theme-mode="light"]:not([data-pinkie-night]):not(#_g1):not(#_g2):not(#_g3) .pk-skill-install__url {
+  border-color: var(--glass-edge) !important;
+  background: var(--metre-bg, var(--glass-bg)) !important;
+  color: var(--metre-text, var(--glass-ink)) !important;
+}
+html[data-theme-mode="light"]:not([data-pinkie-night]):not(#_g1):not(#_g2):not(#_g3)
+  :is(.pk-skill-install__preview, .pk-skill-install__confirm, .pk-skill-install__cancel) {
+  border-color: var(--glass-edge) !important;
+  background: var(--metre-hover, var(--glass-fill)) !important;
+  color: var(--metre-text, var(--glass-ink)) !important;
+}
+html:where(:not([data-laolao-mode="metre"]))[data-theme-mode="light"]:not([data-pinkie-night]):not(#_g1):not(#_g2):not(#_g3):not(#_g4)
+  .chat-group
+  :is(pre, .cm-code-block, :not(pre) > code) {
+  border-color: var(--glass-line) !important;
+  background-color: var(--glass-bg) !important;
+}
+html:where(:not([data-laolao-mode="metre"]))[data-theme-mode="light"]:not([data-pinkie-night]):not(#_g1):not(#_g2):not(#_g3)
+  .sidebar::after {
+  background: linear-gradient(
+    180deg,
+    transparent,
+    rgba(255, 255, 255, 0.35) 18%,
+    rgba(255, 255, 255, 0.28) 82%,
+    transparent
+  ) !important;
+}
+/* Metre 启动闪屏日间原来是近纯白整屏。 */
+html[data-laolao-splash-metre]:not([data-theme="dark"]):not([data-theme-mode="dark"]):not([data-pinkie-night]):not(#_g1):not(#_g2)
+  #laolao-splash {
+  --sp-bg: #e9e8e4 !important;
+  --sp-plate: #e9e8e4 !important;
+}
+
+/* 额度进度条的底轨默认是墨色 8%，夜里看不见：夜间照当前文字色铺一层（账号菜单和官方服务卡）。 */
+html:is([data-pinkie-night], [data-theme-mode="dark"]):not(#_g1):not(#_g2):not(#_g3)
+  :is(.pinkie-account__card, #pinkie-official-service)
+  .pinkie-membership__bar {
+  background: color-mix(in srgb, currentColor 18%, transparent) !important;
+}
+
+/* Metre 日间：保留它自己的暖灰，整体降到同样的亮度上限（原来底是 #F7F6F3、面是纯白）。 */
+html[data-laolao-mode="metre"][data-theme-mode="light"]:not([data-pinkie-night]):not(#_g1):not(#_g2):not(#_g3):not(#_g4):not(#_g5) {
+  --metre-bg: #e9e8e4 !important;
+  --metre-surface: #f2f1ed !important;
+  --metre-side: #e5e4df !important;
+  --metre-line: #d8d6cf !important;
+  --metre-hover: #e1dfd9 !important;
+  --metre-side-hover: #dedcd5 !important;
+  --metre-side-active: #d8d6ce !important;
+  --metre-muted: #5b574f !important;
+  --metre-side-muted: #514d45 !important;
+  --metre-ph: #e0ded7 !important;
+  --metre-ph-strong: #c9c6bd !important;
 }
