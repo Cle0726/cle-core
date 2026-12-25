@@ -2315,8 +2315,9 @@ describe("runEmbeddedAgent overflow compaction trigger routing", () => {
       expect(result.meta.agentMeta?.compactionTokensAfter).toBeUndefined();
       expect(result.meta.agentMeta?.contextBudgetStatus).toBeUndefined();
       const stored = JSON.parse(await fs.readFile(storePath, "utf8"))["test-key"];
-      expect(stored.totalTokens).toBe(0);
-      expect(stored.totalTokensFresh).toBe(true);
+      // Unknown rather than 0: a stored 0 drew an empty context meter.
+      expect(stored.totalTokens).toBeUndefined();
+      expect(stored.totalTokensFresh).toBe(false);
       expect(stored.inputTokens).toBeUndefined();
       expect(stored.outputTokens).toBeUndefined();
       expect(stored.cacheRead).toBeUndefined();
@@ -2440,10 +2441,9 @@ describe("runEmbeddedAgent overflow compaction trigger routing", () => {
     expect(mockedCompactDirect).toHaveBeenCalledTimes(1);
     expect(result.payloads?.[0]).toMatchObject({
       isError: true,
-      text: expect.stringContaining("Context overflow"),
+      text: expect.stringContaining("超出了当前模型的上下文容量"),
     });
-    expect(result.payloads?.[0]?.text).toContain("/reset");
-    expect(result.payloads?.[0]?.text).toContain("/new");
+    expect(result.payloads?.[0]?.text).toContain("新开对话");
     expect(result.meta.error?.kind).toBe("context_overflow");
     expect(result.meta.livenessState).toBe("blocked");
     expect(result.meta.finalAssistantVisibleText).toBe(result.payloads?.[0]?.text);

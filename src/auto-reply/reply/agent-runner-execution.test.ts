@@ -29,7 +29,6 @@ import {
   buildEmptyInteractiveReplyPayload,
   buildContextOverflowRecoveryText,
   buildPreflightCompactionFailureText,
-  computeContextAwareReserveTokensFloor,
   MAX_LIVE_SWITCH_RETRIES,
   resolveRunAfterAutoFallbackPrimaryProbeRecheck,
 } from "./agent-runner-execution.js";
@@ -641,44 +640,6 @@ function createNonDirectFailureSessionCtx(
   } as unknown as TemplateContext;
 }
 
-describe("computeContextAwareReserveTokensFloor", () => {
-  it("returns 100000 for 1M context windows", () => {
-    expect(computeContextAwareReserveTokensFloor(1_000_000)).toBe(100_000);
-  });
-
-  it("returns 50000 for 200k context windows", () => {
-    expect(computeContextAwareReserveTokensFloor(200_000)).toBe(50_000);
-  });
-
-  it("returns 35000 for 100k context windows", () => {
-    expect(computeContextAwareReserveTokensFloor(100_000)).toBe(35_000);
-  });
-
-  it("returns 20000 for context windows below 100k", () => {
-    expect(computeContextAwareReserveTokensFloor(99_999)).toBe(20_000);
-    expect(computeContextAwareReserveTokensFloor(32_768)).toBe(20_000);
-    expect(computeContextAwareReserveTokensFloor(50_000)).toBe(20_000);
-  });
-
-  it("returns 20000 for undefined context window", () => {
-    expect(computeContextAwareReserveTokensFloor(undefined)).toBe(20_000);
-  });
-
-  it("returns 20000 for non-positive context window", () => {
-    expect(computeContextAwareReserveTokensFloor(0)).toBe(20_000);
-    expect(computeContextAwareReserveTokensFloor(-1)).toBe(20_000);
-  });
-
-  it("returns correct tiers at exact boundaries", () => {
-    expect(computeContextAwareReserveTokensFloor(100_000)).toBe(35_000);
-    expect(computeContextAwareReserveTokensFloor(200_000)).toBe(50_000);
-    expect(computeContextAwareReserveTokensFloor(1_000_000)).toBe(100_000);
-    expect(computeContextAwareReserveTokensFloor(99_999)).toBe(20_000);
-    expect(computeContextAwareReserveTokensFloor(199_999)).toBe(35_000);
-    expect(computeContextAwareReserveTokensFloor(999_999)).toBe(50_000);
-  });
-});
-
 describe("buildEmptyInteractiveReplyPayload", () => {
   const baseParams = {
     isInteractive: true,
@@ -745,19 +706,18 @@ describe("C.le. same-session recovery wording (Super Pinkie patch apply-same-ses
 });
 
 describe("buildContextOverflowRecoveryText", () => {
-  it("keeps the generic compaction-buffer hint without heartbeat model evidence", () => {
+  it("adds no config hint without heartbeat model evidence", () => {
     const text = buildContextOverflowRecoveryText({
       cfg: {},
       primaryProvider: "openrouter",
       primaryModel: "qwen3.6-plus",
     });
 
-    expect(text).toContain("reserveTokensFloor");
-    expect(text).toContain("20000");
+    expect(text).not.toContain("reserveTokensFloor");
     expect(text).not.toContain("heartbeat model bleed");
   });
 
-  it("suggests 100000 reserveTokensFloor for 1M context models", () => {
+  it("adds no config hint for 1M context models", () => {
     const text = buildContextOverflowRecoveryText({
       cfg: {
         models: {
@@ -773,12 +733,11 @@ describe("buildContextOverflowRecoveryText", () => {
       primaryModel: "qwen3.6-plus",
     });
 
-    expect(text).toContain("reserveTokensFloor");
-    expect(text).toContain("100000");
+    expect(text).not.toContain("reserveTokensFloor");
     expect(text).not.toContain("heartbeat model bleed");
   });
 
-  it("suggests 50000 reserveTokensFloor for 200k context models", () => {
+  it("adds no config hint for 200k context models", () => {
     const text = buildContextOverflowRecoveryText({
       cfg: {
         models: {
@@ -794,12 +753,11 @@ describe("buildContextOverflowRecoveryText", () => {
       primaryModel: "gpt-5.5-200k",
     });
 
-    expect(text).toContain("reserveTokensFloor");
-    expect(text).toContain("50000");
+    expect(text).not.toContain("reserveTokensFloor");
     expect(text).not.toContain("heartbeat model bleed");
   });
 
-  it("suggests 35000 reserveTokensFloor for 100k context models", () => {
+  it("adds no config hint for 100k context models", () => {
     const text = buildContextOverflowRecoveryText({
       cfg: {
         models: {
@@ -815,12 +773,11 @@ describe("buildContextOverflowRecoveryText", () => {
       primaryModel: "gpt-5.5",
     });
 
-    expect(text).toContain("reserveTokensFloor");
-    expect(text).toContain("35000");
+    expect(text).not.toContain("reserveTokensFloor");
     expect(text).not.toContain("heartbeat model bleed");
   });
 
-  it("suggests 20000 reserveTokensFloor for small context windows", () => {
+  it("adds no config hint for small context windows", () => {
     const text = buildContextOverflowRecoveryText({
       cfg: {
         models: {
@@ -836,8 +793,7 @@ describe("buildContextOverflowRecoveryText", () => {
       primaryModel: "qwen3.5-9b-32k:latest",
     });
 
-    expect(text).toContain("reserveTokensFloor");
-    expect(text).toContain("20000");
+    expect(text).not.toContain("reserveTokensFloor");
     expect(text).not.toContain("heartbeat model bleed");
   });
 
@@ -855,8 +811,7 @@ describe("buildContextOverflowRecoveryText", () => {
       },
     });
 
-    expect(text).toContain("reserveTokensFloor");
-    expect(text).toContain("50000");
+    expect(text).not.toContain("reserveTokensFloor");
     expect(text).not.toContain("heartbeat model bleed");
   });
 
@@ -883,12 +838,11 @@ describe("buildContextOverflowRecoveryText", () => {
       },
     });
 
-    expect(text).toContain("reserveTokensFloor");
-    expect(text).toContain("100000");
+    expect(text).not.toContain("reserveTokensFloor");
     expect(text).not.toContain("heartbeat model bleed");
   });
 
-  it("keeps the preserved-session copy with the existing overflow hint", () => {
+  it("keeps the preserved-session copy without a config hint", () => {
     const text = buildContextOverflowRecoveryText({
       preserveSessionMapping: true,
       cfg: {},
@@ -897,7 +851,7 @@ describe("buildContextOverflowRecoveryText", () => {
     });
 
     expect(text).toContain("当前会话已保留");
-    expect(text).toContain("reserveTokensFloor");
+    expect(text).not.toContain("reserveTokensFloor");
     expect(text).not.toContain("reset our conversation");
   });
 
@@ -924,8 +878,7 @@ describe("buildContextOverflowRecoveryText", () => {
       },
     });
 
-    expect(text).toContain("reserveTokensFloor");
-    expect(text).toContain("20000");
+    expect(text).not.toContain("reserveTokensFloor");
     expect(text).not.toContain("heartbeat model bleed");
   });
 
@@ -952,8 +905,7 @@ describe("buildContextOverflowRecoveryText", () => {
       },
     });
 
-    expect(text).toContain("reserveTokensFloor");
-    expect(text).toContain("20000");
+    expect(text).not.toContain("reserveTokensFloor");
     expect(text).not.toContain("heartbeat model bleed");
   });
 
@@ -980,8 +932,7 @@ describe("buildContextOverflowRecoveryText", () => {
       },
     });
 
-    expect(text).toContain("reserveTokensFloor");
-    expect(text).toContain("20000");
+    expect(text).not.toContain("reserveTokensFloor");
     expect(text).not.toContain("100000");
     expect(text).not.toContain("heartbeat model bleed");
   });
@@ -1004,8 +955,7 @@ describe("buildContextOverflowRecoveryText", () => {
       runtimeModel: "uncataloged-32k",
     });
 
-    expect(text).toContain("reserveTokensFloor");
-    expect(text).toContain("20000");
+    expect(text).not.toContain("reserveTokensFloor");
     expect(text).not.toContain("100000");
     expect(text).not.toContain("heartbeat model bleed");
   });
@@ -1026,13 +976,12 @@ describe("buildContextOverflowRecoveryText", () => {
       },
     });
 
-    expect(text).toContain("reserveTokensFloor");
-    expect(text).toContain("20000");
+    expect(text).not.toContain("reserveTokensFloor");
     expect(text).not.toContain("100000");
     expect(text).not.toContain("heartbeat model bleed");
   });
 
-  it("caps reserveTokensFloor hint by agent.defaults.contextTokens", () => {
+  it("adds no config hint when capped by agent.defaults.contextTokens", () => {
     const text = buildContextOverflowRecoveryText({
       cfg: {
         models: {
@@ -1053,13 +1002,12 @@ describe("buildContextOverflowRecoveryText", () => {
       primaryModel: "qwen3.6-plus",
     });
 
-    expect(text).toContain("reserveTokensFloor");
-    expect(text).toContain("35000");
+    expect(text).not.toContain("reserveTokensFloor");
     expect(text).not.toContain("100000");
     expect(text).not.toContain("heartbeat model bleed");
   });
 
-  it("caps reserveTokensFloor hint by per-agent contextTokens over defaults", () => {
+  it("adds no config hint when capped by per-agent contextTokens over defaults", () => {
     const text = buildContextOverflowRecoveryText({
       cfg: {
         models: {
@@ -1087,8 +1035,7 @@ describe("buildContextOverflowRecoveryText", () => {
       agentId: "capped-agent",
     });
 
-    expect(text).toContain("reserveTokensFloor");
-    expect(text).toContain("20000");
+    expect(text).not.toContain("reserveTokensFloor");
     expect(text).not.toContain("50000");
     expect(text).not.toContain("heartbeat model bleed");
   });
@@ -1113,8 +1060,7 @@ describe("buildContextOverflowRecoveryText", () => {
       },
     });
 
-    expect(text).toContain("reserveTokensFloor");
-    expect(text).toContain("20000");
+    expect(text).not.toContain("reserveTokensFloor");
     expect(text).not.toContain("50000");
     expect(text).not.toContain("heartbeat model bleed");
   });
@@ -1141,8 +1087,7 @@ describe("buildContextOverflowRecoveryText", () => {
       runtimeModel: "qwen3.5-9b-32k:latest",
     });
 
-    expect(text).toContain("reserveTokensFloor");
-    expect(text).toContain("20000");
+    expect(text).not.toContain("reserveTokensFloor");
     expect(text).not.toContain("100000");
     expect(text).not.toContain("heartbeat model bleed");
   });
@@ -1169,8 +1114,7 @@ describe("buildContextOverflowRecoveryText", () => {
       runtimeModel: "gpt-5.5-200k",
     });
 
-    expect(text).toContain("reserveTokensFloor");
-    expect(text).toContain("50000");
+    expect(text).not.toContain("reserveTokensFloor");
     expect(text).not.toContain("100000");
     expect(text).not.toContain("heartbeat model bleed");
   });
@@ -1197,8 +1141,7 @@ describe("buildContextOverflowRecoveryText", () => {
       },
     });
 
-    expect(text).toContain("reserveTokensFloor");
-    expect(text).toContain("20000");
+    expect(text).not.toContain("reserveTokensFloor");
     expect(text).not.toContain("heartbeat model bleed");
   });
 
@@ -1307,7 +1250,7 @@ describe("buildContextOverflowRecoveryText", () => {
       },
     });
 
-    expect(text).toContain("reserveTokensFloor");
+    expect(text).not.toContain("reserveTokensFloor");
     expect(text).not.toContain("heartbeat model bleed");
   });
 
@@ -1345,7 +1288,7 @@ describe("buildContextOverflowRecoveryText", () => {
       },
     });
 
-    expect(text).toContain("reserveTokensFloor");
+    expect(text).not.toContain("reserveTokensFloor");
     expect(text).not.toContain("heartbeat model bleed");
   });
 
@@ -1369,7 +1312,7 @@ describe("buildContextOverflowRecoveryText", () => {
       },
     });
 
-    expect(text).toContain("reserveTokensFloor");
+    expect(text).not.toContain("reserveTokensFloor");
     expect(text).not.toContain("heartbeat model bleed");
   });
 });
@@ -7517,7 +7460,7 @@ describe("runAgentTurnWithFallback", () => {
     expect(result.kind).toBe("final");
     if (result.kind === "final") {
       expect(result.payload.text).toContain("当前会话已保留");
-      expect(result.payload.text).toContain("reserveTokensFloor");
+      expect(result.payload.text).not.toContain("reserveTokensFloor");
       expectRecordFields(requireRecord(getReplyPayloadMetadata(result.payload), "reply metadata"), {
         deliverDespiteSourceReplySuppression: true,
       });
@@ -7560,7 +7503,7 @@ describe("runAgentTurnWithFallback", () => {
     expect(result.kind).toBe("final");
     if (result.kind === "final") {
       expect(result.payload.text).toContain("当前会话已保留");
-      expect(result.payload.text).toContain("reserveTokensFloor");
+      expect(result.payload.text).not.toContain("reserveTokensFloor");
       expectRecordFields(requireRecord(getReplyPayloadMetadata(result.payload), "reply metadata"), {
         deliverDespiteSourceReplySuppression: true,
       });
@@ -7603,9 +7546,7 @@ describe("runAgentTurnWithFallback", () => {
 
     expect(result.kind).toBe("final");
     if (result.kind === "final") {
-      expect(result.payload.text).toContain("reserveTokensFloor");
-      expect(result.payload.text).toContain("20000");
-      expect(result.payload.text).not.toContain("100000");
+      expect(result.payload.text).not.toContain("reserveTokensFloor");
     }
   });
 

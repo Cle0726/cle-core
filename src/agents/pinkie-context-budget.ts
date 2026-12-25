@@ -58,6 +58,9 @@ function finiteNumber(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value);
 }
 
+const SMALL_WINDOW_TOKENS = 256_000;
+const SMALL_WINDOW_KEEP_RATIO = 0.3;
+
 /** Compaction trigger, reserve and recent-tail budget for one context window. */
 export function compactionBudget(window: unknown): PinkieCompactionBudget {
   const policy = readPinkieContextPolicy();
@@ -81,7 +84,17 @@ export function compactionBudget(window: unknown): PinkieCompactionBudget {
   const requestedKeep = Math.max(1, Math.floor(tokens * targetRatio));
   // 至少为摘要、工具定义和下一次回复留出 15% 窗口；小窗口保底留 4096 tokens。
   const workingHeadroom = Math.max(4096, Math.floor(tokens * 0.15));
-  const keepRecent = Math.min(requestedKeep, Math.max(1, threshold - workingHeadroom));
+  // 小窗口（≤256K）的原始尾部再压到窗口的 30%：全局 keepRecentTokens 往往按 1M 模型配置，
+  // 压在 128K 模型上时压缩后几乎立刻又越线，表现为反复「整理上下文」。大窗口沿用原公式。
+  const smallWindowCap =
+    tokens <= SMALL_WINDOW_TOKENS
+      ? Math.max(1, Math.floor(tokens * SMALL_WINDOW_KEEP_RATIO))
+      : Number.POSITIVE_INFINITY;
+  const keepRecent = Math.min(
+    requestedKeep,
+    Math.max(1, threshold - workingHeadroom),
+    smallWindowCap,
+  );
   return {
     window: tokens,
     threshold,
@@ -177,4 +190,23 @@ export function contextBreakdown(report: unknown): PinkieContextBreakdown | unde
     fileCount: files.filter((file) => !(file as { missing?: unknown } | null)?.missing).length,
     at: count(value.generatedAt),
   };
+}
+
+/**
+ * Size of what every request carries besides the conversation (system prompt and tool
+ * definitions), from the last run's report. Compaction only measures the conversation, so
+ * without this the context meter fell to a few percent and jumped back on the next message.
+ */
+export function contextOverheadTokens(report: unknown): number {
+  const value = report as PinkieSystemPromptReport | null | undefined;
+  if (value?.source !== "run") {
+    return 0;
+  }
+  const count = (raw: unknown) => (finiteNumber(raw) && raw > 0 ? raw : 0);
+  return Math.ceil(
+    (count(value.systemPrompt?.projectContextChars) +
+      count(value.systemPrompt?.nonProjectContextChars) +
+      count(value.tools?.schemaChars)) /
+      4,
+  );
 }
