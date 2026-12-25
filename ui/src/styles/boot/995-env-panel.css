@@ -142,3 +142,28 @@ button.pk-env__row:hover {
   border-radius: 999px;
   cursor: pointer;
 }
+/* 图标：线跟着正文色，糖豆跟着模式强调色。 */
+.pk-env__icon {
+  flex: none;
+  align-self: center;
+  width: 17px;
+  height: 17px;
+  color: var(--muted);
+}
+.pk-env__icon svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.pk-env__icon .pk-env__bean {
+  fill: var(--accent);
+  stroke: none;
+}
+button.pk-env__row:hover .pk-env__icon {
+  color: var(--accent);
+}

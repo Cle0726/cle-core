@@ -3,6 +3,8 @@
  * 会改东西的只有两处，都要用户点：手机开关（pinkie.phone.set）和「标记为就绪」（pinkie.pr.markReady）。
  * 其余只读，点一行交给工作台、作品库、项目设置、记忆抽屉和设置页打开。 */
 
+import { envIcon, type EnvIcon } from "./env-icons.ts";
+
 const MODES = new Set(["project", "learning", "unrestricted"]);
 const OPEN_KEY = "pinkie.env-panel.open";
 const LIMIT = 30;
@@ -100,14 +102,20 @@ export function installEnvPanel(win: Window = window): {
   const available = () => MODES.has(doc.documentElement.dataset["laolaoMode"] || "");
   const wanted = () => win.localStorage.getItem(OPEN_KEY) === "1";
 
-  const row = (label: string, value: string, onClick?: () => void) => {
+  const row = (label: string, value: string, onClick?: () => void, icon?: EnvIcon) => {
     const element = node(onClick ? "button" : "div", "pk-env__row");
     if (onClick) {
       (element as HTMLButtonElement).type = "button";
       element.addEventListener("click", onClick);
     }
     element.title = value;
-    if (label) {
+    if (icon) {
+      // 有图标的行不再写字段名：图标认得出，字段名留给读屏和悬停。
+      if (label) {
+        element.title = `${label}：${value}`;
+      }
+      element.append(envIcon(doc, icon));
+    } else if (label) {
       element.append(node("span", "pk-env__label", label));
     }
     element.append(node("span", "pk-env__value", value));
@@ -144,15 +152,22 @@ export function installEnvPanel(win: Window = window): {
   // 绑了项目文件夹的，项目那一行带齿轮，点开项目设置。
   function projectRow(name: string): HTMLElement {
     if (!binding || !host.PinkieArtifacts?.openProjectSettings) {
-      return row("项目", name);
+      return row("项目", name, undefined, "project");
     }
-    const element = row("项目", name, openSettings);
-    element.append(node("span", "pk-env__gear", "⚙"));
+    const element = row("项目", name, openSettings, "project");
+    const gear = envIcon(doc, "settings");
+    gear.classList.add("pk-env__gear");
+    element.append(gear);
     return element;
   }
 
-  const toggleRow = (label: string, on: boolean, change: Record<string, boolean>) => {
-    const element = row("", label, () => void act("pinkie.phone.set", change));
+  const toggleRow = (
+    label: string,
+    icon: EnvIcon,
+    on: boolean,
+    change: Record<string, boolean>,
+  ) => {
+    const element = row("", label, () => void act("pinkie.phone.set", change), icon);
     element.setAttribute("role", "switch");
     element.setAttribute("aria-checked", String(on));
     element.append(node("span", "pk-env__switch"));
@@ -184,6 +199,7 @@ export function installEnvPanel(win: Window = window): {
       "",
       current.title,
       url ? () => void win.open(url, "_blank", "noopener") : undefined,
+      "pr",
     );
     const meta = node("div", "pk-env__meta");
     meta.append(
@@ -211,15 +227,19 @@ export function installEnvPanel(win: Window = window): {
   function projectRows(): HTMLElement[] {
     const rows: HTMLElement[] = [];
     if (binding && host.PinkieArtifacts?.openProjectSettings) {
-      rows.push(row("", "指令", openSettings));
+      rows.push(row("", "指令", openSettings, "instructions"));
     }
     if (host["__clekkMemoryUI"]?.open) {
-      rows.push(row("", "记忆", () => void host["__clekkMemoryUI"]?.open?.()));
+      rows.push(row("", "记忆", () => void host["__clekkMemoryUI"]?.open?.(), "memory"));
     }
     if (phone?.available) {
-      rows.push(toggleRow("手机连接", phone.enabled === true, { enabled: !phone.enabled }));
+      rows.push(
+        toggleRow("手机连接", "phone", phone.enabled === true, { enabled: !phone.enabled }),
+      );
       if (phone.enabled) {
-        rows.push(toggleRow("手机看屏幕", phone.screen === true, { screen: !phone.screen }));
+        rows.push(
+          toggleRow("手机看屏幕", "screen", phone.screen === true, { screen: !phone.screen }),
+        );
       }
     }
     return rows;
@@ -269,9 +289,14 @@ export function installEnvPanel(win: Window = window): {
           "环境",
           [
             projectRow(name),
-            row("目录", top),
-            row("分支", [git.branch || "HEAD", drift].filter(Boolean).join(" ")),
-            row("远端", git.upstream || "没有远端"),
+            row("目录", top, undefined, "folder"),
+            row(
+              "分支",
+              [git.branch || "HEAD", drift].filter(Boolean).join(" "),
+              undefined,
+              "branch",
+            ),
+            row("远端", git.upstream || "没有远端", undefined, "remote"),
             ...projectRows(),
           ],
           "",
@@ -287,8 +312,12 @@ export function installEnvPanel(win: Window = window): {
         section(
           "连接器",
           connectors.map((name) =>
-            row("", name, () =>
-              doc.querySelector<HTMLElement>('a.sidebar-footer-icon[href$="config"]')?.click(),
+            row(
+              "",
+              name,
+              () =>
+                doc.querySelector<HTMLElement>('a.sidebar-footer-icon[href$="config"]')?.click(),
+              "connector",
             ),
           ),
           "",
@@ -303,6 +332,7 @@ export function installEnvPanel(win: Window = window): {
             "",
             output.title,
             () => void host.PinkieArtifacts?.openViewer?.(output.id, { v: output.version }),
+            "output",
           ),
         ),
         "还没有",
