@@ -623,7 +623,9 @@ describe("laolao-web-gpt-collab.js coexistence", () => {
         input.addEventListener("keydown", keySends);
         sendBtn().click();
         await flush();
-        const marker = document.querySelector<HTMLElement>(".laolao-deep-think-btn.is-selected");
+        const marker = document.querySelector<HTMLElement>(
+          "span.laolao-deep-think-btn.is-selected",
+        );
         expect(marker?.hidden).toBe(true);
         expect(marker?.closest(".agent-chat__composer-actions")).toBeNull();
         input.dispatchEvent(
@@ -752,7 +754,7 @@ describe("laolao-web-gpt-collab.js coexistence", () => {
     });
     boot = installDeepThink(target);
     boot!.api.setTier("base");
-    const marker = document.querySelector(".laolao-deep-think-btn.is-selected")!;
+    const marker = document.querySelector("span.laolao-deep-think-btn.is-selected")!;
     expect(marker.isConnected).toBe(true);
     const oldStyle = document.createElement("style");
     oldStyle.id = "laolao-deep-think-style";
