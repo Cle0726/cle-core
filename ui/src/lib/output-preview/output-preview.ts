@@ -1398,6 +1398,32 @@ export function createOutputPreview(
       mountCard(card, item, version, () => openViewer(id, { v: version.v }), read);
       entries.delete(id);
     }
+    markCarded(reply, entries);
+  }
+
+  const sameFile = (value: string | undefined) => {
+    const path = (value ?? "")
+      .replace(/^file:\/\/(localhost)?(\/(?=[a-z]:))?/i, "")
+      .replace(/\\/g, "/");
+    return /^[a-z]:\//i.test(path) ? path.toLowerCase() : path;
+  };
+
+  // 剩下的文件会在回复下面另起预览卡：这一轮气泡里同一个文件的附件做个记号，
+  // 样式只在卡片行还在时藏它，一个文件只画一次。
+  function markCarded(reply: Element, entries: Map<string, { item: PreviewItem }>) {
+    const paths = new Set([...entries.values()].map(({ item }) => sameFile(item.path)));
+    for (
+      let group: Element | null = reply;
+      group && !group.classList.contains("user");
+      group = group.previousElementSibling
+    ) {
+      for (const attachment of group.querySelectorAll<HTMLElement>("[data-pk-attachment-path]")) {
+        attachment.toggleAttribute(
+          "data-pk-carded",
+          paths.has(sameFile(attachment.dataset["pkAttachmentPath"])),
+        );
+      }
+    }
   }
 
   function safeImageSource(preview: PreviewResult): string | null {

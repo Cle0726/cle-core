@@ -385,6 +385,28 @@ describe("native output preview contract", () => {
     expect((await api.readPreview(a, "same", 1)).data).toBe("first");
     expect(a).toHaveBeenCalledTimes(2);
   });
+  it("marks the reply's own copy of a file that gets a preview card, in this turn only", () => {
+    const { api } = frameFixture();
+    const thread = box();
+    thread.innerHTML =
+      '<div class="chat-group assistant"><a data-pk-attachment-path="D:\\work\\report.pdf">上一轮</a></div>' +
+      '<div class="chat-group user"></div>' +
+      '<div class="chat-group assistant"><a data-pk-attachment-path="file:///D:/Work/report.pdf">附件</a>' +
+      '<img data-pk-attachment-path="D:\\work\\other.png"></div>';
+    const reply = thread.lastElementChild!;
+    const report = { id: "a", path: "D:\\work\\report.pdf", title: "report.pdf" };
+    api.mountExisting(
+      reply,
+      new Map([["a", { item: report, version: { v: 1, size: 20 } }]]),
+      () => {},
+      vi.fn(async () => text("")),
+    );
+    expect(
+      [...thread.querySelectorAll("[data-pk-attachment-path]")].map((node) =>
+        node.hasAttribute("data-pk-carded"),
+      ),
+    ).toEqual([false, true, false]);
+  });
   it("gives an image delivery its thumbnail inside the card", () => {
     const { api } = frameFixture();
     const reply = box(),

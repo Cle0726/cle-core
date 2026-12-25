@@ -513,62 +513,6 @@ describe("native artifact consumer of output-preview", () => {
     expect(mountCard).not.toHaveBeenCalled();
   });
 
-  it("draws a file once: the reply's own attachment hides when a preview card shows it", async () => {
-    const paintFrame = installFrameQueue();
-    const previousUrl = location.href;
-    const key = "agent:main:artifact-dedupe-fixture";
-    history.replaceState({}, "", "?session=" + encodeURIComponent(key));
-    cleanup.add(() => history.replaceState({}, "", previousUrl));
-    const pane = document.createElement("openclaw-chat-pane");
-    pane.setAttribute("active", "");
-    Object.defineProperty(pane, "state", { value: { sessionKey: key, chatMessages: [] } });
-    pane.innerHTML =
-      '<div class="chat-thread-inner">' +
-      '<div class="chat-group assistant"><a data-pk-attachment-path="D:\\work\\synthetic.pdf">上一轮</a></div>' +
-      '<div class="chat-group user"></div>' +
-      '<div class="chat-group assistant"><a data-pk-attachment-path="file:///D:/Work/synthetic.pdf">附件</a>' +
-      '<img data-pk-attachment-path="D:\\work\\other.png"></div></div>';
-    document.body.append(pane);
-    const groups = pane.querySelectorAll(".chat-group.assistant");
-    const reply = groups[1]!;
-    scope.Pinkie = {
-      outputPreview: { isDocument: () => true, findTurn: () => ({ reply }), mountCard: vi.fn() },
-    };
-    let listed = true;
-    const handle = installArtifacts({
-      request: async (method) =>
-        method === "pinkie.artifacts.list"
-          ? {
-              items: listed
-                ? [
-                    {
-                      ...item(),
-                      path: "D:\\work\\synthetic.pdf",
-                      sessionKey: key,
-                      version: 2,
-                      versions: [{ v: 2, ts: 100, sessionKey: key, snapshot: true }],
-                    },
-                  ]
-                : [],
-            }
-          : {},
-    });
-    expect(handle).not.toBeNull();
-    if (!handle) {
-      return;
-    }
-    cleanup.add(handle.dispose);
-    paintFrame();
-    await vi.waitFor(() => expect(pane.querySelector(".pinkie-file-card")).not.toBeNull());
-    const carded = () =>
-      [...pane.querySelectorAll("[data-pk-attachment-path]")].map((node) =>
-        node.hasAttribute("data-pk-carded"),
-      );
-    // 同一轮同一个文件藏起来；上一轮的和别的文件照旧。
-    expect(carded()).toEqual([false, true, false]);
-    listed = false;
-  });
-
   it("gives generated document cards a versioned in-app preview, even after original deletion", async () => {
     const paintFrame = installFrameQueue();
     const previousUrl = location.href;

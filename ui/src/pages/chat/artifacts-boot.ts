@@ -149,19 +149,6 @@ function isQuietMutation(mutation: MutationRecord): boolean {
   );
 }
 
-function sameFile(value: string | undefined): string {
-  let path = (value ?? "").trim();
-  if (path.startsWith("file://")) {
-    try {
-      path = decodeURIComponent(new URL(path).pathname);
-    } catch {
-      return path;
-    }
-  }
-  path = path.replace(/\\/g, "/").replace(/^\/(?=[a-z]:\/)/i, "");
-  return /^[a-z]:\//i.test(path) ? path.toLowerCase() : path;
-}
-
 export function installArtifacts(
   options: InstallArtifactsOptions = {},
 ): ArtifactsBootHandle | null {
@@ -411,13 +398,11 @@ export function installArtifacts(
       for (const node of stale) {
         node.remove();
       }
-      markCarded(thread, new Set());
       return;
     }
     const groups = [...thread.children].filter((node) => node.classList.contains("chat-group"));
     const placements = placeCards(collectTurns(groups, history), groups);
     const keep = new Set<Element>();
-    const carded = new Set<Element>();
     for (const [reply, entries] of placements) {
       const bridge = artifactOutputPreview(win);
       if (bridge?.mountExisting) {
@@ -441,9 +426,6 @@ export function installArtifacts(
       }
       if (!entries.size) {
         continue;
-      }
-      for (const node of attachmentsOfTurn(reply, entries)) {
-        carded.add(node);
       }
       const signature = JSON.stringify(
         [...entries.values()].map(({ item, version }) => [
@@ -488,37 +470,6 @@ export function installArtifacts(
       if (!keep.has(node)) {
         node.remove();
       }
-    }
-    markCarded(thread, carded);
-  }
-
-  /** 这一轮气泡里，和下面预览卡是同一个文件的附件（附件条、大图、播放器）。 */
-  function attachmentsOfTurn(
-    reply: Element,
-    entries: Map<string, { item: CardItem }>,
-  ): HTMLElement[] {
-    const paths = new Set([...entries.values()].map(({ item }) => sameFile(item.path)));
-    const found: HTMLElement[] = [];
-    for (let node: Element | null = reply; node; node = node.previousElementSibling) {
-      if (!node.classList.contains("chat-group")) {
-        continue;
-      }
-      if (node.classList.contains("user")) {
-        break;
-      }
-      for (const attachment of node.querySelectorAll<HTMLElement>("[data-pk-attachment-path]")) {
-        if (paths.has(sameFile(attachment.dataset["pkAttachmentPath"]))) {
-          found.push(attachment);
-        }
-      }
-    }
-    return found;
-  }
-
-  // 一个文件只画一次：有预览卡的藏掉气泡里那份，卡没了就放回来。
-  function markCarded(thread: Element | null, carded: Set<Element>): void {
-    for (const node of thread?.querySelectorAll("[data-pk-attachment-path]") ?? []) {
-      node.toggleAttribute("data-pk-carded", carded.has(node));
     }
   }
 
