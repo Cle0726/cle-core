@@ -112,4 +112,20 @@ describe("environment panel", () => {
     expect(document.querySelector<HTMLElement>(".pk-env")!.hidden).toBe(true);
     expect(localStorage.getItem("pinkie.env-panel.open")).toBe("0");
   });
+
+  it("closes on a click elsewhere only while it covers the conversation", () => {
+    open("project", {});
+    const panel = document.querySelector<HTMLElement>(".pk-env")!;
+    const click = (target: Element) =>
+      target.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    vi.stubGlobal("innerWidth", 1280);
+    click(document.body);
+    expect(panel.hidden).toBe(false);
+    vi.stubGlobal("innerWidth", 820);
+    click(panel);
+    expect(panel.hidden).toBe(false);
+    click(document.body);
+    expect(panel.hidden).toBe(true);
+    vi.unstubAllGlobals();
+  });
 });

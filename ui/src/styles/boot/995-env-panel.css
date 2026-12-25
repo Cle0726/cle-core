@@ -21,8 +21,8 @@
 .pk-env {
   right: 52px; /* 让开右边那条工具栏 */
   top: 88px;
-  bottom: 140px;
-  width: min(300px, calc(100vw - 66px));
+  max-height: calc(100vh - 228px);
+  width: min(268px, calc(100vw - 66px));
   box-sizing: border-box;
   overflow: auto;
   padding: 6px 8px;
@@ -30,8 +30,16 @@
   font-size: 12px;
 }
 .pk-env-toggle[hidden],
-.pk-env[hidden] {
+.pk-env[hidden],
+/* 首页还没有对话，输入框在正中间，不放这块 */
+html[data-laolao-startup-home] :is(.pk-env-toggle, .pk-env) {
   display: none;
+}
+/* 窗口够宽时对话让到左边；窄窗口盖在上面，点别处就收起（env-panel.ts 里同一个宽度） */
+@media (min-width: 1200px) {
+  html:not([data-laolao-startup-home]):has(.pk-env:not([hidden])) .chat-main {
+    margin-right: 282px;
+  }
 }
 .pk-env__section + .pk-env__section {
   border-top: 1px solid var(--border, rgb(128 128 128 / 25%));

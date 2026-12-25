@@ -200,6 +200,19 @@ export function installEnvPanel(win: Window = window): {
     }
   };
   const onVisible = () => void refresh();
+  // 窄窗口里面板盖着对话：点别处就收起。宽窗口对话已经让开，留着。
+  const onOutside = (event: Event) => {
+    const target = event.target as Node;
+    if (
+      !panel.hidden &&
+      win.innerWidth < 1200 &&
+      !panel.contains(target) &&
+      !toggle.contains(target)
+    ) {
+      onToggle();
+    }
+  };
+  doc.addEventListener("pointerdown", onOutside);
   doc.addEventListener("visibilitychange", onVisible);
   toggle.addEventListener("click", onToggle);
   win.addEventListener("laolao:modechange", sync);
@@ -216,6 +229,7 @@ export function installEnvPanel(win: Window = window): {
       win.removeEventListener("pinkie:session-selected", sync);
       win.removeEventListener("pinkie:gateway-event", onEvent);
       doc.removeEventListener("visibilitychange", onVisible);
+      doc.removeEventListener("pointerdown", onOutside);
       toggle.remove();
       panel.remove();
     },
