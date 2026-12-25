@@ -47,20 +47,39 @@
   stroke-width: 1.45;
   stroke-linejoin: round;
 }
+/* The selected-tier numeral belongs above the portrait, not the bottom
+   of the composer button. Preserve the legacy tier-specific badge paint. */
+.pinkie-deep-think__btn[data-tier="base"] {
+  --tier-accent: #d95791;
+}
+.pinkie-deep-think__btn[data-tier="boost"] {
+  --tier-accent: #d98a4a;
+}
+.pinkie-deep-think__btn[data-tier="full"] {
+  --tier-accent: #9a65bd;
+}
+.pinkie-deep-think__btn[data-tier="marathon"] {
+  --tier-accent: #667fc3;
+}
 .pinkie-deep-think__badge {
   position: absolute;
-  right: -3px;
-  bottom: -3px;
-  min-width: 14px;
-  height: 14px;
+  right: -5px;
+  top: -6px;
+  display: grid;
+  place-items: center;
+  box-sizing: content-box;
+  min-width: 13px;
+  height: 13px;
   padding: 0 2px;
   border-radius: 999px;
-  background: var(--accent, #d9508d);
+  background: var(--tier-accent, #d84f8c);
   color: #fff;
-  font-size: 9px;
-  font-weight: 700;
-  line-height: 14px;
-  text-align: center;
+  box-shadow:
+    0 0 0 2px rgba(255, 245, 250, 0.86),
+    0 3px 8px color-mix(in srgb, var(--tier-accent, #d84f8c) 38%, transparent);
+  font:
+    700 7px/1 ui-sans-serif,
+    system-ui;
 }
 .pinkie-deep-think__badge:empty {
   display: none;
@@ -485,15 +504,17 @@ html[data-laolao-mode="metre"] #pinkie-deep-think-menu.pinkie-deep-think-menu-an
 /* Tier media are optional: keep the original spark and numeral when Product
    assets cannot load. Overlay a decoded poster/video without changing layout. */
 .pinkie-deep-think__btn > :is(.pinkie-deep-think__poster, .pinkie-deep-think__art) {
-  position: absolute;
-  inset: 3px;
+  display: block;
   width: 23px;
   height: 23px;
   border-radius: 50%;
   object-fit: cover;
+  filter: drop-shadow(0 2px 4px color-mix(in srgb, var(--tier-accent, #d84f8c) 22%, transparent));
   pointer-events: none;
 }
 .pinkie-deep-think__btn > .pinkie-deep-think__art {
+  position: absolute;
+  inset: 3px;
   z-index: 1;
 }
 .pinkie-deep-think__badge {
@@ -503,7 +524,7 @@ html[data-laolao-mode="metre"] #pinkie-deep-think-menu.pinkie-deep-think-menu-an
     > :is(.pinkie-deep-think__poster, .pinkie-deep-think__art):not([hidden])
   )
   .pinkie-deep-think__spark {
-  visibility: hidden;
+  display: none;
 }
 .pinkie-deep-think__poster[hidden],
 .pinkie-deep-think__art[hidden] {

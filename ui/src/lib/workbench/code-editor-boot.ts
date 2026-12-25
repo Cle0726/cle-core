@@ -40,6 +40,43 @@ export function disposeWorkbenchCode(
 const bundledFeature = { createCodeEditorFeature };
 type LoadFeature = () => Promise<typeof bundledFeature>;
 
+// Mount the same bundled feature for the native shell if the optional public
+// start hook is missing, declines ownership or fails. Never let a late hook
+// failure claim a replacement editor or a disposed workbench.
+export function mountWorkbenchCodeFallback(
+  workbench: WorkbenchHost,
+  monaco: MonacoApi,
+  target: Target = globalThis as Target,
+  factory = bundledFeature,
+): boolean {
+  if (
+    retiredHosts.has(workbench) ||
+    target[WORKBENCH] !== workbench ||
+    target.monaco !== monaco ||
+    !monaco ||
+    !workbench.extraStatus ||
+    !workbench.tabActions ||
+    !workbench.state?.tabs
+  ) {
+    return false;
+  }
+  if (target[READY]) {
+    return true;
+  }
+  let feature: CodeEditorFeature | undefined;
+  try {
+    feature = factory.createCodeEditorFeature({ workbench, monaco });
+    feature.mount();
+    activeFeatures.set(target, { host: workbench, feature });
+    target[READY] = true;
+    return true;
+  } catch {
+    // An incompatible Monaco must leave the legacy owner usable.
+    feature?.dispose();
+    return false;
+  }
+}
+
 // Called by either workbench owner after Monaco's local AMD loader finishes. Do not pull
 // Monaco into the chat entry or start a second set of language providers.
 export function installCodeEditorLoader(target: Target = globalThis as Target, load?: LoadFeature) {
@@ -48,27 +85,10 @@ export function installCodeEditorLoader(target: Target = globalThis as Target, l
   }
   let pending: { host: WorkbenchHost; monaco: MonacoApi; promise: Promise<boolean> } | undefined;
   async function mount(workbench: WorkbenchHost, monaco: MonacoApi) {
-    let feature: CodeEditorFeature | undefined;
     try {
       const factory = (await load?.().catch(() => bundledFeature)) ?? bundledFeature;
-      if (
-        retiredHosts.has(workbench) ||
-        target[WORKBENCH] !== workbench ||
-        target.monaco !== monaco
-      ) {
-        return false;
-      }
-      if (target[READY]) {
-        return true;
-      }
-      feature = factory.createCodeEditorFeature({ workbench, monaco });
-      feature.mount();
-      activeFeatures.set(target, { host: workbench, feature });
-      target[READY] = true;
-      return true;
+      return mountWorkbenchCodeFallback(workbench, monaco, target, factory);
     } catch {
-      // An incompatible Monaco must leave the legacy owner usable.
-      feature?.dispose();
       return false;
     }
   }

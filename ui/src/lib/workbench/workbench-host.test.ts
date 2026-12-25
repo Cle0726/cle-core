@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { install } from "../../boot/562-workbench-shell.ts";
+import { mountWorkbenchStatus as mountBundledStatus } from "./status-bar-boot.ts";
 
 type Api = {
   show(): Promise<boolean>;
@@ -16,6 +17,8 @@ type Api = {
   togglePanel(id: string, force: boolean): void;
   rel(path: string): string;
   editor: unknown;
+  renderStatus(): void;
+  statusFlash(text: string): void;
   codeModule(): Promise<Api>;
   runActive?: () => void;
   tabActions: Map<string, unknown>;
@@ -172,6 +175,69 @@ describe("boot 562 native workbench mount", () => {
     expect(loadCode).toHaveBeenCalledTimes(3);
   });
 
+  it.each(["missing", "declined", "rejected"])(
+    "mounts bundled LSP, AI and Run when the public code loader is %s",
+    async (reason) => {
+      const register = vi.fn(() => ({ dispose: vi.fn() }));
+      const editor = {
+        addCommand: vi.fn(),
+        addAction: register,
+        onDidChangeCursorSelection: register,
+        onDidChangeModel: register,
+        updateOptions: vi.fn(),
+        setModel: vi.fn(),
+        dispose: vi.fn(),
+      };
+      const create = vi.fn(() => editor);
+      vi.stubGlobal("monaco", {
+        languages: new Proxy(
+          { CompletionItemKind: {} },
+          {
+            get: (object, key) => Reflect.get(object, key) ?? register,
+          },
+        ),
+        MarkerSeverity: {},
+        editor: {
+          create,
+          defineTheme: vi.fn(),
+          setTheme: vi.fn(),
+          onDidChangeMarkers: register,
+          registerEditorOpener: register,
+        },
+        KeyMod: { CtrlCmd: 1 },
+        KeyCode: { KeyS: 2, KeyL: 3 },
+      });
+      const start = vi.fn(async () => {
+        if (reason === "rejected") {
+          throw new Error("chunk unavailable");
+        }
+        return false;
+      });
+      vi.stubGlobal("__pinkieStartWorkbenchCode", reason === "missing" ? undefined : start);
+      dispose = install();
+      const api = owner() as Api & { extraStatus: Map<string, unknown> };
+      const [first, second] = await Promise.all([api.codeModule(), api.codeModule()]);
+      expect(first).toBe(api);
+      expect(second).toBe(api);
+      expect(host["__pinkieWorkbenchCode"]).toBe(true);
+      expect([...api.extraStatus.keys()]).toEqual(["lsp", "ai"]);
+      expect(api.tabActions.has("run")).toBe(true);
+      expect(typeof api.runActive).toBe("function");
+      expect(document.querySelector(".pk-wb-toasts")?.textContent).not.toContain(
+        "代码功能加载失败，请重试",
+      );
+      expect(create).toHaveBeenCalledTimes(1);
+      expect(start).toHaveBeenCalledTimes(reason === "missing" ? 0 : 1);
+      await api.codeModule();
+      expect(start).toHaveBeenCalledTimes(reason === "missing" ? 0 : 1);
+      dispose!();
+      dispose = undefined;
+      expect(host["__pinkieWorkbenchCode"]).toBeUndefined();
+      expect(api.extraStatus.size).toBe(0);
+      expect(api.tabActions.has("run")).toBe(false);
+    },
+  );
+
   it("lets a registered file owner reject without creating or activating a tab", async () => {
     const denied = new Error("owner rejected read");
     const openFile = vi.fn().mockRejectedValue(denied);
@@ -220,6 +286,55 @@ describe("boot 562 native workbench mount", () => {
     dispose!();
     dispose = undefined;
     expect(bar.dispose).toHaveBeenCalledOnce();
+  });
+
+  it("adopts a late distinct public status owner after rendering the native fallback", () => {
+    const pinkie = {} as { mountWorkbenchStatus?: ReturnType<typeof vi.fn> };
+    vi.stubGlobal("Pinkie", pinkie);
+    dispose = install();
+    const api = owner();
+    api.renderStatus();
+    const root = document.querySelector<HTMLElement>(".pk-wb-status")!;
+    expect(root.children).toHaveLength(2);
+    api.statusFlash("fallback");
+    const flash = root.querySelector(".pk-wb-status__flash");
+    expect(flash?.textContent).toBe("fallback");
+    const bar = {
+      render: vi.fn(),
+      fit: vi.fn(),
+      scheduleRender: vi.fn(),
+      flash: vi.fn(),
+      dispose: vi.fn(),
+    };
+    pinkie.mountWorkbenchStatus = vi.fn(() => bar);
+    api.renderStatus();
+    api.statusFlash("已保存");
+    api.renderStatus();
+    expect(pinkie.mountWorkbenchStatus).toHaveBeenCalledExactlyOnceWith(
+      root,
+      expect.objectContaining({
+        getState: expect.any(Function),
+        extraStatusItems: expect.any(Function),
+      }),
+    );
+    expect(pinkie.mountWorkbenchStatus.mock.contexts[0]).toBe(pinkie);
+    expect(bar.render).toHaveBeenCalledTimes(2);
+    expect(bar.flash).toHaveBeenCalledExactlyOnceWith("已保存");
+    dispose!();
+    dispose = undefined;
+    expect(bar.dispose).toHaveBeenCalledOnce();
+  });
+
+  it("does not remount when the public slot publishes the same bundled status factory", () => {
+    const pinkie = {} as { mountWorkbenchStatus?: typeof mountBundledStatus };
+    vi.stubGlobal("Pinkie", pinkie);
+    dispose = install();
+    const api = owner();
+    api.renderStatus();
+    api.statusFlash("保留");
+    pinkie.mountWorkbenchStatus = mountBundledStatus;
+    api.renderStatus();
+    expect(document.querySelector(".pk-wb-status__flash")?.textContent).toBe("保留");
   });
 
   it("uses the current registered search owner, falling back only without a renderer", async () => {

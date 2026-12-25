@@ -58,6 +58,38 @@ type SettingsHost = Window & {
   };
 };
 
+// Preserve the legacy diagnostic categories without sending a potentially sensitive
+// RPC message, error object, or arbitrary server-supplied text to the console or UI.
+function friendlyError(error: unknown): string {
+  const original =
+    typeof error === "string"
+      ? error
+      : isObject(error) && typeof error.message === "string"
+        ? error.message
+        : "";
+  const categories = [
+    [/(?:hash|version|conflict)/i, "conflict", "设置刚刚有变化，请重新打开后再试。"],
+    [
+      /(?:schema|invalid|required|validation|parse)/i,
+      "validation",
+      "这项设置不符合当前要求，请检查高级设置。",
+    ],
+    [
+      /(?:unauthori[sz]ed|forbidden|permission|authentication|token)/i,
+      "permission",
+      "当前连接没有修改权限。",
+    ],
+    [
+      /(?:timeout|timed out|disconnect|connection|network|closed)/i,
+      "connection",
+      "连接暂时中断，请恢复连接后重试。",
+    ],
+  ] as const;
+  const matched = categories.find(([pattern]) => pattern.test(original));
+  console.warn("[pinkie] 设置操作没完成", matched?.[1] ?? "unknown");
+  return matched?.[2] ?? "操作没有完成，请到高级设置查看原因。";
+}
+
 export function productSettingsPanel({
   root,
   active,
@@ -198,9 +230,11 @@ export function productSettingsPanel({
         }
         paintStyle(result);
         styleStatus.textContent = "已保存";
-      } catch {
+        styleStatus.dataset.state = "success";
+      } catch (error) {
         if (active()) {
-          styleStatus.textContent = "没保存上，请重试。";
+          styleStatus.textContent = "没保存上：" + friendlyError(error);
+          styleStatus.dataset.state = "error";
         }
       }
     });

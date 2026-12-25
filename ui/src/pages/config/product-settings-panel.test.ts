@@ -179,3 +179,49 @@ it.each(["test/folded-high", "test/folded", "folded"])(
     }
   },
 );
+
+it.each([
+  ["connection closed secret-fixture", "connection", "连接暂时中断，请恢复连接后重试。"],
+  ["hash conflict secret-fixture", "conflict", "设置刚刚有变化，请重新打开后再试。"],
+  ["schema invalid secret-fixture", "validation", "这项设置不符合当前要求，请检查高级设置。"],
+  ["permission denied secret-fixture", "permission", "当前连接没有修改权限。"],
+  ["未知错误 secret-fixture", "unknown", "操作没有完成，请到高级设置查看原因。"],
+])(
+  "localizes answer-style save failure safely (%s) and marks the next success",
+  async (message, category, friendly) => {
+    document.documentElement.dataset.pinkieNativeGlass = "1";
+    const root = document.body.appendChild(document.createElement("div"));
+    const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
+    let reject = true;
+    const request = vi.fn(async (method: string, params: Record<string, unknown>) => {
+      if (method === "pinkie.prefs.set") {
+        if (reject) {
+          throw Object.assign(new Error(message), { secret: "arbitrary-field" });
+        }
+        return params;
+      }
+      return {};
+    });
+    const stop = mountSettingsUserCards(root, request);
+    try {
+      window.dispatchEvent(new Event("load"));
+      await vi.waitFor(() => expect(root.querySelector('[data-style="formal"]')).not.toBeNull());
+      const choice = root.querySelector<HTMLButtonElement>('[data-style="concise"]')!;
+      const status = choice
+        .closest("section")!
+        .querySelector<HTMLElement>(".pinkie-user-settings__status")!;
+      choice.click();
+      await vi.waitFor(() => expect(status.dataset.state).toBe("error"));
+      expect(status.textContent).toBe("没保存上：" + friendly);
+      expect(warning.mock.calls).toEqual([["[pinkie] 设置操作没完成", category]]);
+      reject = false;
+      choice.click();
+      await vi.waitFor(() => expect(status.dataset.state).toBe("success"));
+      expect(status.textContent).toBe("已保存");
+      expect(warning).toHaveBeenCalledTimes(1);
+    } finally {
+      stop();
+      warning.mockRestore();
+    }
+  },
+);

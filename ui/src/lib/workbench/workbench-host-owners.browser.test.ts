@@ -82,3 +82,157 @@ it("keeps the external tab and status owners when showing the project workbench"
     }
   }
 });
+
+it("adopts a late public status owner without remounting or leaving its fallback active", async () => {
+  const url = location.href;
+  const html = document.documentElement;
+  const priorMode = html.dataset.laolaoMode;
+  const main = document.createElement("main");
+  main.className = "content content--chat";
+  main.innerHTML = '<div class="chat-workspace-rail"></div>';
+  const calls: string[] = [];
+  const owner = {
+    render: vi.fn(() => calls.push("render")),
+    scheduleRender: vi.fn(),
+    flash: vi.fn((message: string) => calls.push(message)),
+    fit: vi.fn(),
+    dispose: vi.fn(),
+  };
+  const mountWorkbenchStatus = vi.fn(() => {
+    calls.push("mount");
+    return owner;
+  });
+  const pinkie: { mountWorkbenchStatus?: typeof mountWorkbenchStatus } = {};
+  let dispose: ReturnType<typeof install>;
+  try {
+    await page.viewport(1280, 800);
+    history.replaceState(null, "", "/chat?session=agent:project:late-status-owner");
+    html.dataset.laolaoMode = "project";
+    document.body.append(main);
+    vi.stubGlobal("Pinkie", pinkie);
+    vi.stubGlobal("__laolaoSidebar", { gwRequest: vi.fn(async () => ({})) });
+    dispose = install();
+    const api = (
+      window as unknown as {
+        __pinkieWorkbench: {
+          renderStatus(): void;
+          statusFlash(message: string): void;
+        };
+      }
+    )["__pinkieWorkbench"];
+    api.renderStatus();
+    expect(document.querySelector(".pk-wb-status")?.children).toHaveLength(2);
+    api.statusFlash("fallback");
+    pinkie.mountWorkbenchStatus = mountWorkbenchStatus;
+    api.renderStatus();
+    api.statusFlash("已保存");
+    expect(calls).toEqual(["mount", "render", "已保存"]);
+    api.renderStatus();
+    expect(mountWorkbenchStatus).toHaveBeenCalledOnce();
+    expect(owner.render).toHaveBeenCalledTimes(2);
+    dispose!();
+    dispose = undefined;
+    expect(owner.dispose).toHaveBeenCalledOnce();
+  } finally {
+    dispose?.();
+    vi.unstubAllGlobals();
+    main.remove();
+    history.replaceState(null, "", url);
+    if (priorMode === undefined) {
+      delete html.dataset.laolaoMode;
+    } else {
+      html.dataset.laolaoMode = priorMode;
+    }
+  }
+});
+
+it.each(["missing", "declined", "rejected"])(
+  "keeps bundled editor actions when the optional code loader is %s",
+  async (reason) => {
+    const host = window as unknown as Record<string, unknown>;
+    const url = location.href;
+    const html = document.documentElement;
+    const priorMode = html.dataset.laolaoMode;
+    const main = document.createElement("main");
+    main.className = "content content--chat";
+    main.innerHTML = '<div class="chat-workspace-rail"></div>';
+    const register = vi.fn(() => ({ dispose: vi.fn() }));
+    const editor = {
+      addCommand: vi.fn(),
+      addAction: register,
+      onDidChangeCursorSelection: register,
+      onDidChangeModel: register,
+      updateOptions: vi.fn(),
+      setModel: vi.fn(),
+      dispose: vi.fn(),
+    };
+    const create = vi.fn(() => editor);
+    const start = vi.fn(async () => {
+      if (reason === "rejected") {
+        throw new Error("code chunk unavailable");
+      }
+      return false;
+    });
+    let dispose: ReturnType<typeof install>;
+    try {
+      await page.viewport(1280, 800);
+      history.replaceState(null, "", "/chat?session=agent:project:code-fallback");
+      html.dataset.laolaoMode = "project";
+      document.body.append(main);
+      vi.stubGlobal("__laolaoSidebar", { gwRequest: vi.fn(async () => ({})) });
+      vi.stubGlobal("__pinkieStartWorkbenchCode", reason === "missing" ? undefined : start);
+      vi.stubGlobal("monaco", {
+        languages: new Proxy(
+          { CompletionItemKind: {} },
+          {
+            get: (object, key) => Reflect.get(object, key) ?? register,
+          },
+        ),
+        MarkerSeverity: {},
+        editor: {
+          create,
+          defineTheme: vi.fn(),
+          setTheme: vi.fn(),
+          onDidChangeMarkers: register,
+          registerEditorOpener: register,
+        },
+        KeyMod: { CtrlCmd: 1 },
+        KeyCode: { KeyS: 2, KeyL: 3 },
+      });
+      dispose = install();
+      const api = host["__pinkieWorkbench"] as {
+        codeModule(): Promise<unknown>;
+        extraStatus: Map<string, unknown>;
+        tabActions: Map<string, unknown>;
+        runActive?: () => void;
+      };
+      expect(host["__pinkieWorkbenchCode"]).toBeUndefined();
+      expect(await api.codeModule()).toBe(api);
+      expect(host["__pinkieWorkbenchCode"]).toBe(true);
+      expect([...api.extraStatus.keys()]).toEqual(["lsp", "ai"]);
+      expect(api.tabActions.has("run")).toBe(true);
+      expect(typeof api.runActive).toBe("function");
+      expect(document.querySelector(".pk-wb-toasts")?.textContent).not.toContain(
+        "代码功能加载失败，请重试",
+      );
+      expect(create).toHaveBeenCalledOnce();
+      await api.codeModule();
+      expect(start).toHaveBeenCalledTimes(reason === "missing" ? 0 : 1);
+      dispose!();
+      dispose = undefined;
+      expect(host["__pinkieWorkbenchCode"]).toBeUndefined();
+      expect(api.extraStatus.size).toBe(0);
+      expect(api.tabActions.has("run")).toBe(false);
+    } finally {
+      dispose?.();
+      vi.unstubAllGlobals();
+      main.remove();
+      history.replaceState(null, "", url);
+      if (priorMode === undefined) {
+        delete html.dataset.laolaoMode;
+      } else {
+        html.dataset.laolaoMode = priorMode;
+      }
+    }
+  },
+);
