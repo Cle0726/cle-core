@@ -486,3 +486,12 @@ html[data-pinkie-reduce-motion]
   .chat-controls__model-search {
   border-radius: 0;
 }
+
+/* The native catalog uses the same flat list as the old fallback catalog.
+ * The outer scroller alone supplies the inset and row gap. */
+:root
+  [data-cle-native-model-picker][open]
+  > [data-pinkie-picker-surface]
+  :is(.chat-controls__provider-models, .chat-controls__combined-model) {
+  display: contents;
+}
