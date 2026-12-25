@@ -100,8 +100,9 @@ final class PinkieFeelTests: XCTestCase {
         }
 
         // Enough lines that the first ones are well off the screen.
-        for n in 1...6 {
-            self.say("note \(n)")
+        // Long ones: with the keyboard away a handful of short lines fits on one screen.
+        for n in 1...4 {
+            self.say("note \(n) " + String(repeating: "one more line for the thread ", count: 12))
             self.answered()
         }
         let latest = self.app.buttons["回到最新"]
