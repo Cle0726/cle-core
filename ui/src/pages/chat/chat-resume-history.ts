@@ -34,7 +34,20 @@ export type ResumePane = HTMLElement & {
     chatStreamStartedAt?: number | null;
     chatStreamSegments?: unknown[];
     chatToolMessages?: unknown[];
-    chatQueue?: { localCommandName?: string }[];
+    chatQueue?: {
+      id?: string;
+      sessionKey?: string;
+      sendRunId?: string;
+      sendState?: string;
+      pendingRunId?: string;
+      localCommandName?: string;
+      sendAttempts?: number;
+      sendRequestStartedAtMs?: number;
+      queueMode?: string;
+      kind?: string;
+    }[];
+    removeQueuedMessage?: (id: string) => void | Promise<void>;
+    retryQueuedChatMessage?: (id: string) => void | Promise<void>;
     sessionsResult?: { sessions: { key: string; hasActiveRun?: boolean; status?: string }[] };
     resetToolStream?: () => void;
     requestUpdate?: () => void;

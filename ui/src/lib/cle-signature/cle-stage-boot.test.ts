@@ -199,3 +199,58 @@ describe("K6 cle-stage boot coexistence", () => {
     stageApi?.controller.dispose();
   });
 });
+
+describe("CLE stage packaged Three loader", () => {
+  it("uses the packaged same-origin Three URL and preserves the host asset hash", async () => {
+    const { createCleStageThreeLoader } = await import("./cle-stage-boot.ts");
+    const three = {} as import("./space.ts").ThreeNamespace;
+    const local = vi.fn(async () => three);
+    const target = {
+      document: { baseURI: "https://fixture.invalid/chat" } as Document,
+      __pinkieAsset: () => "./laolao-vendor-three.module.min.js?v=fixture",
+    };
+    expect(await createCleStageThreeLoader(target, local)()).toBe(three);
+    expect(local).toHaveBeenCalledExactlyOnceWith(
+      "https://fixture.invalid/laolao-vendor-three.module.min.js?v=fixture",
+    );
+  });
+
+  it("retains existing host ownership and rejects an off-origin asset before import", async () => {
+    const { createCleStageThreeLoader } = await import("./cle-stage-boot.ts");
+    const three = {} as import("./space.ts").ThreeNamespace;
+    const local = vi.fn(async () => three);
+    const host = vi.fn(async () => three);
+    const target = {
+      document: { baseURI: "https://fixture.invalid/chat" } as Document,
+      __pinkieAsset: () => "https://external.invalid/laolao-vendor-three.module.min.js",
+    };
+    expect(await createCleStageThreeLoader(target, local)()).toBeNull();
+    expect(local).not.toHaveBeenCalled();
+    expect(await createCleStageThreeLoader({ ...target, __pinkieLoadThree: host }, local)()).toBe(
+      three,
+    );
+    expect(host).toHaveBeenCalledOnce();
+    expect(await createCleStageThreeLoader({ ...target, THREE: three }, local)()).toBe(three);
+    expect(local).not.toHaveBeenCalled();
+  });
+
+  it("falls back to the static signature when the packaged vendor is unavailable", async () => {
+    const { createCleStageThreeLoader } = await import("./cle-stage-boot.ts");
+    const local = vi.fn(async () => {
+      throw new Error("synthetic missing vendor");
+    });
+    const target = { document: { baseURI: "https://fixture.invalid/chat" } as Document };
+    expect(await createCleStageThreeLoader(target, local)()).toBeNull();
+    expect(local).toHaveBeenCalledExactlyOnceWith(
+      "https://fixture.invalid/laolao-vendor-three.module.min.js",
+    );
+    local.mockClear();
+    expect(
+      await createCleStageThreeLoader(
+        { ...target, __pinkieAsset: () => "/unexpected.js" },
+        local,
+      )(),
+    ).toBeNull();
+    expect(local).not.toHaveBeenCalled();
+  });
+});
