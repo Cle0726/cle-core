@@ -11,7 +11,7 @@ afterEach(() => {
     .querySelectorAll('script[src*="laolao-sidebar.js"]')
     .forEach((node) => node.remove());
   document.documentElement.removeAttribute("data-laolao-mode");
-  for (const key of ["__laolaoUsage", "__laolaoSidebar", "__pinkieUpdateDialog"]) {
+  for (const key of ["__laolaoUsage", "__laolaoSidebar", "__pinkieUpdateDialog", "Pinkie"]) {
     delete host[key];
   }
 });
@@ -71,6 +71,19 @@ describe("native sidebar connection status", () => {
     controller!.sync();
     expect(f.footer.querySelectorAll(".pinkie-connection-status")).toHaveLength(1);
     expect(f.watch).toHaveBeenCalledTimes(1);
+  });
+  it("hands the bar to the account bar when super-pinkie provides one", () => {
+    const paintBar = vi.fn();
+    const barClick = vi.fn();
+    host["Pinkie"] = { membership: { paintBar, barClick } };
+    const f = setup();
+    controller!.sync();
+    expect(paintBar).toHaveBeenLastCalledWith(f.button(), "碧琪在线", "online");
+    window.dispatchEvent(new CustomEvent("pinkie:account"));
+    expect(paintBar).toHaveBeenCalledTimes(2);
+    f.button().click();
+    expect(barClick).toHaveBeenCalledWith(f.button(), true);
+    expect(document.querySelector("[data-k6-sidebar-native][role='dialog']")).toBeNull();
   });
   it("shows current details and checks update only on explicit action", () => {
     const f = setup();

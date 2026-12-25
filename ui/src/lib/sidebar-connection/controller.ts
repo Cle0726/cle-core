@@ -12,9 +12,15 @@ export interface SidebarConnectionOptions {
   toast(message: string): void;
   watch?(sync: () => void): { stop(): void };
 }
+// super-pinkie 的账号条（头像、名字、档位、本周用量）。原生这份不另画一套，有它就交给它画。
+type AccountBar = {
+  paintBar(button: HTMLElement, label: string, state: string): void;
+  barClick(button: HTMLElement, keyboard: boolean): void;
+};
 type Root = Window & {
   __laolaoUsage?: { link?: { latency?: unknown } };
   __pinkieUpdateDialog?: { open?: () => boolean };
+  Pinkie?: { membership?: Partial<AccountBar> };
 };
 export function createSidebarConnection(
   options: SidebarConnectionOptions,
@@ -26,6 +32,11 @@ export function createSidebarConnection(
   let timer: { stop(): void } | undefined;
   let disposed = false;
   const latency = () => win?.["__laolaoUsage"]?.link?.latency;
+  const accountBar = () => {
+    const bar = win?.Pinkie?.membership;
+    return bar?.paintBar && bar.barClick ? (bar as AccountBar) : null;
+  };
+  const repaint = () => sync();
   const legacy = () =>
     isForeignSidebarMenu(win as unknown as Record<string, unknown>) ||
     Array.from(doc.querySelectorAll<HTMLScriptElement>('script[src*="laolao-sidebar.js"]')).some(
@@ -158,7 +169,14 @@ export function createSidebarConnection(
       arrow.textContent = "▾";
       arrow.setAttribute("aria-hidden", "true");
       button.append(dot, label, arrow);
-      button.addEventListener("click", open);
+      button.addEventListener("click", (event) => {
+        const bar = accountBar();
+        if (bar) {
+          bar.barClick(event.currentTarget as HTMLElement, event.detail === 0);
+        } else {
+          open();
+        }
+      });
       footer.prepend(button);
     }
     const state = connectionState(options.connected(), latency());
@@ -169,16 +187,22 @@ export function createSidebarConnection(
     if (button.dataset.state !== state) {
       button.dataset.state = state;
     }
-    const aria = label + "，查看连接详情";
-    if (button.getAttribute("aria-label") !== aria) {
-      button.setAttribute("aria-label", aria);
-    }
-    const text = button.querySelector(".pinkie-connection-status__label");
-    if (text && text.textContent !== label) {
-      text.textContent = label;
+    const bar = accountBar();
+    if (bar) {
+      bar.paintBar(button, label, state);
+    } else {
+      const aria = label + "，查看连接详情";
+      if (button.getAttribute("aria-label") !== aria) {
+        button.setAttribute("aria-label", aria);
+      }
+      const text = button.querySelector(".pinkie-connection-status__label");
+      if (text && text.textContent !== label) {
+        text.textContent = label;
+      }
     }
     timer ??= options.watch?.(sync);
   }
+  win?.addEventListener("pinkie:account", repaint);
   return {
     sync,
     dispose() {
@@ -186,6 +210,7 @@ export function createSidebarConnection(
         return;
       }
       disposed = true;
+      win?.removeEventListener("pinkie:account", repaint);
       timer?.stop();
       timer = undefined;
       removeOwned();
