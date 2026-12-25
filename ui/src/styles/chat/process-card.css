@@ -184,3 +184,43 @@ html:where(:not([data-laolao-mode="metre"])):not([data-pinkie-night]):not(
     transition: none;
   }
 }
+
+/* The retained redesign sheet used to narrow the assistant narration
+   column by one avatar gutter. Keep its containing-row width after the
+   process stylesheet retires, without applying the desktop correction
+   to Metre, a forwarded row, or a compact workspace. */
+@container pinkiechat (width > 680px) {
+  html:where(:not([data-laolao-mode="metre"])):not([data-laolao-plain-composer]):not(
+      [data-r2-off]
+    ):where(
+      :not(:has(> head > link[rel~="stylesheet"][href*="laolao-process-card.css"]:not([disabled])))
+    ):where(
+      :not(:has(> head > link[rel~="stylesheet"][href*="laolao-redesign.css"]:not([disabled])))
+    ):not(
+      [data-pinkie-wb="on"],
+      [data-laolao-workspace-split="1"],
+      [data-laolao-workspace-dock="1"],
+      [data-laolao-browser-workspace="1"]
+    )
+    .pinkie-process
+    .chat-group.assistant.chat-group--timeline-step:not(.chat-group--forwarded) {
+    width: calc(100% - 46px);
+  }
+}
+
+/* Base reduced-motion duration is important by design. Feed its existing
+   local duration token, rather than adding another important declaration. */
+:is(.chat-group--process, .pinkie-process, .pinkie-status) {
+  --pinkie-reduced-motion-duration: 0s;
+}
+@media (prefers-reduced-motion: reduce) {
+  :is(.chat-group--process, .pinkie-process, .pinkie-process *, .pinkie-status, .pinkie-status *) {
+    animation: none;
+    transition: none;
+  }
+}
+html[data-pinkie-reduce-motion]
+  :is(.chat-group--process, .pinkie-process, .pinkie-process *, .pinkie-status, .pinkie-status *) {
+  animation: none;
+  transition: none;
+}

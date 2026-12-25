@@ -415,6 +415,41 @@ function notifyBridgeListeners(): void {
   }
 }
 
+const comparisonMarkers = new WeakMap<Document, string>();
+function syncComparisonMarker(doc: Document | undefined): void {
+  const root = doc?.documentElement;
+  if (!doc || !root) {
+    return;
+  }
+  const entry = resolveBridgeEntry();
+  if (entry?.controller.isLegacyActive() || legacySideBySideScriptPresent()) {
+    // The foreign owner writes its own marker; do not remove its value.
+    comparisonMarkers.delete(doc);
+    return;
+  }
+  const key = entry?.getSessionKey() ?? "";
+  const marker =
+    entry?.isActive() && key
+      ? entry.controller.active(key)
+        ? "comparing"
+        : entry.controller.armed(key)
+          ? "armed"
+          : null
+      : null;
+  const prior = comparisonMarkers.get(doc);
+  if (marker) {
+    if (root.getAttribute("data-pinkie-sbs") !== marker) {
+      root.setAttribute("data-pinkie-sbs", marker);
+    }
+    comparisonMarkers.set(doc, marker);
+  } else {
+    if (prior && root.getAttribute("data-pinkie-sbs") === prior) {
+      root.removeAttribute("data-pinkie-sbs");
+    }
+    comparisonMarkers.delete(doc);
+  }
+}
+
 function resolveBridgeEntry(key?: string, currentOnly = false): SideBySideBridgeEntry | null {
   const trimmed = typeof key === "string" ? key.trim() : "";
   const entries = [...liveBridgeEntries];
@@ -799,6 +834,7 @@ export function createSideBySideController(
   const listeners = new Set<SideBySideListener>();
 
   let supported = true;
+  let statusUnsupported = false;
   // The legacy comparison's names map is populated by its picker, not merely
   // by the app-wide model catalog. A cold explicit start shows raw model ids.
   let catalogPrimed = false;
@@ -831,8 +867,24 @@ export function createSideBySideController(
       }
     }
     if (started && !disposed) {
+      syncComparisonMarker(doc);
       notifyBridgeListeners();
     }
+  };
+
+  const disableStart = (missingStatus = false): void => {
+    statusUnsupported ||= missingStatus;
+    if (!supported) {
+      return;
+    }
+    supported = false;
+    for (const state of sessions.values()) {
+      state.armed = false;
+      state.armedAt = 0;
+      state.retainArmAfterComparison = false;
+    }
+    closeHistoryPicker?.();
+    notify();
   };
 
   const fillSideText = async (
@@ -1150,7 +1202,8 @@ export function createSideBySideController(
       const ack =
         response && typeof response === "object" ? (response as Record<string, unknown>) : null;
       if (ack?.supported === false) {
-        throw new Error("unknown method: pinkie.chat.sideBySide");
+        disableStart();
+        throw new Error(SIDE_BY_SIDE_UNSUPPORTED_MESSAGE);
       }
       // Match the Product gateway's actual acceptance envelope. A bare view,
       // missing id, or ok:false response is not permission to discard a draft.
@@ -1177,14 +1230,8 @@ export function createSideBySideController(
       triggerMissingSideTextFetches(sessionKey, s, epoch);
       return { ok: true, view: s.view };
     } catch (error) {
-      const missing = isSideBySideMethodMissing(error);
-      supported = sideBySideSupportedAfterError(supported, error);
-      if (missing) {
-        for (const state of sessions.values()) {
-          state.armed = false;
-          state.armedAt = 0;
-          state.retainArmAfterComparison = false;
-        }
+      if (isSideBySideMethodMissing(error)) {
+        disableStart();
       }
       if (!disposed && s.epoch === epoch) {
         s.busy = false;
@@ -1200,7 +1247,7 @@ export function createSideBySideController(
   };
 
   const refresh = async (key?: string): Promise<SideBySideView | null> => {
-    if (disposed || !supported) {
+    if (disposed || statusUnsupported) {
       return null;
     }
     const sessionKey = resolveKey(key);
@@ -1218,13 +1265,6 @@ export function createSideBySideController(
     try {
       const response = await options.request("pinkie.chat.sideBySide.status", { key: sessionKey });
       if (
-        response &&
-        typeof response === "object" &&
-        (response as { supported?: boolean }).supported === false
-      ) {
-        throw new Error("unknown method: pinkie.chat.sideBySide.status");
-      }
-      if (
         disposed ||
         s.epoch !== epoch ||
         latestPollSeq.get(sessionKey) !== pollSeq ||
@@ -1232,9 +1272,19 @@ export function createSideBySideController(
       ) {
         return s.view;
       }
+      const status = response as { supported?: boolean; ok?: boolean; error?: string } | null;
+      if (status?.supported === false) {
+        disableStart();
+      }
+      if (status?.ok === false) {
+        throw new Error(status.error || "没有成功，稍后再试");
+      }
       s.checked = true;
       s.polledAt = now();
       const rawView = unwrapSideBySideView(response);
+      if (status?.supported === false && !rawView?.phase && isSideBySideActiveView(s.view)) {
+        return s.view;
+      }
       const nextView = shouldKeepSideBySideView(rawView) ? rawView : null;
       s.view = nextView;
       if (!nextView) {
@@ -1248,26 +1298,17 @@ export function createSideBySideController(
       triggerMissingSideTextFetches(sessionKey, s, epoch);
       return s.view;
     } catch (error) {
-      const missing = isSideBySideMethodMissing(error);
-      supported = sideBySideSupportedAfterError(supported, error);
-      if (missing && !disposed && s.epoch === epoch) {
+      if (isSideBySideMethodMissing(error) && !disposed && s.epoch === epoch) {
         s.checked = true;
         s.polledAt = now();
-        s.view = null;
-        for (const state of sessions.values()) {
-          state.armed = false;
-          state.armedAt = 0;
-          state.retainArmAfterComparison = false;
-        }
-        closeHistoryPicker?.();
-        notify();
+        disableStart(true);
       }
       return s.view;
     }
   };
 
   const abort = async (key?: string, side?: SideBySideSide): Promise<boolean> => {
-    if (disposed || !supported) {
+    if (disposed) {
       return false;
     }
     const sessionKey = resolveKey(key);
@@ -1275,6 +1316,9 @@ export function createSideBySideController(
       return false;
     }
     const s = getOrCreateState(sessionKey);
+    if (!supported && !isSideBySideActiveView(s.view)) {
+      return false;
+    }
     if (s.busy || s.view?.phase === "starting") {
       return false;
     }
@@ -1305,7 +1349,7 @@ export function createSideBySideController(
     keyOrSide: string | undefined,
     maybeSide?: SideBySideSide,
   ): Promise<SideBySideAdoptResult> => {
-    if (disposed || !supported) {
+    if (disposed) {
       return { ok: false };
     }
     const side: SideBySideSide | undefined =
@@ -1320,6 +1364,9 @@ export function createSideBySideController(
       return { ok: false };
     }
     const s = getOrCreateState(sessionKey);
+    if (!supported && !isSideBySideActiveView(s.view)) {
+      return { ok: false };
+    }
     if (s.busy || s.view?.phase === "starting") {
       return { ok: false };
     }
@@ -1382,7 +1429,7 @@ export function createSideBySideController(
   }) as SideBySideController["adopt"];
 
   const discard = async (key?: string): Promise<boolean> => {
-    if (disposed || !supported) {
+    if (disposed) {
       return false;
     }
     const sessionKey = resolveKey(key);
@@ -1390,6 +1437,9 @@ export function createSideBySideController(
       return false;
     }
     const s = getOrCreateState(sessionKey);
+    if (!supported && !shouldKeepSideBySideView(s.view)) {
+      return false;
+    }
     if (s.busy || s.view?.phase === "starting") {
       return false;
     }
@@ -1642,6 +1692,7 @@ export function createSideBySideController(
       }
       win?.addEventListener("pinkie:app-foreground", handleAppForeground);
       acquireSideBySideBridge(bridgeEntry);
+      syncComparisonMarker(doc);
     },
     dispose: () => {
       if (disposed) {
@@ -1655,6 +1706,7 @@ export function createSideBySideController(
       win?.removeEventListener("pinkie:app-foreground", handleAppForeground);
       listeners.clear();
       releaseSideBySideBridge(bridgeEntry);
+      syncComparisonMarker(doc);
     },
     arm,
     setPick,

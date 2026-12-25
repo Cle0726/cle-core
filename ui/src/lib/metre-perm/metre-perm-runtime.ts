@@ -97,11 +97,14 @@ function levelOf(file: unknown) {
   const f = rec(file),
     a = rec(rec(f.agents).metre),
     d = rec(f.defaults);
+  // Nullish fields inherit defaults; explicit invalid values (including empty
+  // strings) must never masquerade as the permissive automatic level.
+  const setting = (value: unknown) => (value == null ? undefined : str(value));
   return approvalLevelOf({
-    agentsMetreSecurity: str(a.security) || undefined,
-    agentsMetreAsk: str(a.ask) || undefined,
-    defaultSecurity: str(d.security) || undefined,
-    defaultAsk: str(d.ask) || undefined,
+    agentsMetreSecurity: setting(a.security),
+    agentsMetreAsk: setting(a.ask),
+    defaultSecurity: setting(d.security),
+    defaultAsk: setting(d.ask),
   });
 }
 // usage.status returns epoch milliseconds; older gateways may return ISO text.
