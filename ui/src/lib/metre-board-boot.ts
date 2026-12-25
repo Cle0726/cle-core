@@ -1,4 +1,4 @@
-import { createBoardPanel } from "./metre-board-data/board-panel.ts";
+import { createBoardPanel, type BoardPanelStaleReason } from "./metre-board-data/board-panel.ts";
 /**
  * N13 metre-board-data boot: thin controller that mounts the already-merged pure
  * `metre-board-data` modules (`createMetreBoardRpcClient`) onto the Control UI,
@@ -197,6 +197,21 @@ export function startMetreBoardBoot(
         target.Pinkie as { threadEvents?: { timelineEntries?(key: string): unknown[] } } | undefined
       )?.threadEvents?.timelineEntries?.(key) || [],
   });
+  // Keep the last accepted data visible, but label an RPC failure differently
+  // from a real connection loss. An initial failure has no snapshot to dim.
+  const markPanelStale = (reason: BoardPanelStaleReason) => {
+    const key = sessionKey();
+    if (!key || !host()?.isOpen || !isMetre() || !isBoardOpen() || yieldedToLegacy()) {
+      return;
+    }
+    panelStale = true;
+    panelLost = reason === "lost";
+    if (panelData) {
+      panel.paint(key, panelData, reason);
+    } else {
+      panel.showUnavailable(reason);
+    }
+  };
   async function refreshPanel(): Promise<void> {
     const key = sessionKey(),
       requested = generation;
@@ -251,15 +266,17 @@ export function startMetreBoardBoot(
           }
           await panel.fillMemory(key);
         }
-      } catch {
+      } catch (error) {
         if (!owned()) {
           return;
         }
-        panelStale = true;
-        panelLost = !connOnline();
-        if (panelData) {
-          panel.paint(key, panelData, true);
-        }
+        markPanelStale(
+          !connOnline()
+            ? "lost"
+            : /timeout|timed out/i.test(error instanceof Error ? error.message : String(error))
+              ? "timeout"
+              : "error",
+        );
       } finally {
         if (owned()) {
           if (panelWatch) {
@@ -344,6 +361,7 @@ export function startMetreBoardBoot(
     }
     if (!gateway) {
       client.markDisconnected();
+      markPanelStale("lost");
       announce();
       return;
     }
@@ -460,12 +478,8 @@ export function startMetreBoardBoot(
     if (isMetre() && isBoardOpen()) {
       if (panelStale && panelLost && online) {
         schedule(0);
-      } else if (!panelStale && !online) {
-        panelStale = true;
-        panelLost = true;
-        if (panelData) {
-          panel.paint(sessionKey(), panelData, true);
-        }
+      } else if (!panelLost && !online) {
+        markPanelStale("lost");
       }
     }
   };
@@ -627,11 +641,7 @@ export function startMetreBoardBoot(
         panelAgain = false;
         panelReadAt = -Infinity;
         panel.invalidate();
-        if (panelData && host()?.isOpen) {
-          panelStale = true;
-          panelLost = true;
-          panel.paint(sessionKey(), panelData, true);
-        }
+        markPanelStale("lost");
         if (isMetre()) {
           announce();
         }
