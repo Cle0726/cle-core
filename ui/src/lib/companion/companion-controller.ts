@@ -1615,6 +1615,8 @@ export function createCompanionController(
     let currentAmbientMode: CompanionMode | "" = "";
     let parts: AmbientParticle[] = [];
     const t0 = perfNowFn();
+    let day = false;
+    let ratio = 1;
     let layer: HTMLCanvasElement | null = null;
     let sizer: ResizeObserver | null = null;
     const sprites = new Map<string, HTMLCanvasElement>();
@@ -1687,8 +1689,13 @@ export function createCompanionController(
       }
     };
 
+    const isDay = (): boolean => !root.hasAttribute("data-pinkie-night");
+
+    // 白天底色很浅，夜里那套近白色的光点看不见，换成深一点的同色系；夜间数值不动
     const bakeLayer = (d: number): void => {
       layer = null;
+      ratio = d;
+      day = isDay();
       const m = currentAmbientMode;
       if (m !== "learning" && m !== "project") {
         return;
@@ -1704,6 +1711,7 @@ export function createCompanionController(
       }
       x.setTransform(d, 0, 0, d, 0, 0);
       if (m === "learning") {
+        const sun = day ? "250,186,84" : "255,222,170";
         x.translate(w * 0.08, -h * 0.05);
         x.rotate(0.52);
         for (let i = 0; i < 3; i += 1) {
@@ -1711,15 +1719,15 @@ export function createCompanionController(
           const bw = w * (0.09 + i * 0.03);
           const g = x.createLinearGradient(bx, 0, bx + bw, 0);
           const a = 1 - i * 0.22;
-          g.addColorStop(0, "rgba(255,222,170,0)");
-          g.addColorStop(0.5, `rgba(255,222,170,${a})`);
-          g.addColorStop(1, "rgba(255,222,170,0)");
+          g.addColorStop(0, `rgba(${sun},0)`);
+          g.addColorStop(0.5, `rgba(${sun},${a})`);
+          g.addColorStop(1, `rgba(${sun},0)`);
           x.fillStyle = g;
           x.fillRect(bx, 0, bw, h * 1.6);
         }
       } else {
         const grid = 36;
-        x.strokeStyle = "rgba(63,143,146,.07)";
+        x.strokeStyle = day ? "rgba(42,140,134,.15)" : "rgba(63,143,146,.07)";
         x.lineWidth = 1;
         x.beginPath();
         for (let gx = 0; gx < w + pad; gx += grid) {
@@ -1806,6 +1814,9 @@ export function createCompanionController(
         p.y += dy * k;
       };
 
+      if (day !== isDay()) {
+        bakeLayer(ratio);
+      }
       ctx.clearRect(0, 0, w, h);
       ctx.globalAlpha = 1;
       if (m === "chat") {
@@ -1820,21 +1831,24 @@ export function createCompanionController(
           }
           const x = (p.x ?? 0) + Math.sin(p.sway) * 10;
           const hue = p.hue ?? 340;
-          ctx.globalAlpha = 0.22;
+          ctx.globalAlpha = day ? 0.72 : 0.22;
           ctx.fillStyle = `hsl(${hue} 80% 75%)`;
           ctx.beginPath();
-          ctx.ellipse(x, p.y, radius * 0.82, radius, 0, 0, 6.29);
+          const size = day ? radius * 1.3 : radius;
+          ctx.ellipse(x, p.y, size * 0.82, size, 0, 0, 6.29);
           ctx.fill();
-          ctx.globalAlpha = 0.16;
+          ctx.globalAlpha = day ? 0.55 : 0.16;
           ctx.strokeStyle = `hsl(${hue} 40% 55%)`;
           ctx.lineWidth = 1;
           ctx.beginPath();
-          ctx.moveTo(x, p.y + radius);
-          ctx.quadraticCurveTo(x + 4, p.y + radius + 12, x - 2, p.y + radius + 24);
+          ctx.moveTo(x, p.y + size);
+          ctx.quadraticCurveTo(x + 4, p.y + size + 12, x - 2, p.y + size + 24);
           ctx.stroke();
         }
       } else if (m === "thinking") {
-        const dot = glow("thinking", "rgba(255,250,255,1)", "rgba(200,170,240,0)");
+        const dot = day
+          ? glow("thinking-day", "rgba(145,90,190,1)", "rgba(165,120,215,0)")
+          : glow("thinking", "rgba(255,250,255,1)", "rgba(200,170,240,0)");
         for (const p of parts) {
           p.x = (p.x ?? 0) + (p.vx ?? 0) * dt;
           p.y = (p.y ?? 0) + (p.vy ?? 0) * dt;
@@ -1844,17 +1858,19 @@ export function createCompanionController(
             p.y = h + 10;
             p.x = rnd(0, w);
           }
-          const r = (p.r ?? 2) * 4;
-          ctx.globalAlpha = Math.min(1, 0.38 + 0.14 * Math.sin(p.ph));
+          const r = (p.r ?? 2) * (day ? 6 : 4);
+          ctx.globalAlpha = Math.min(1, (day ? 0.52 : 0.38) + 0.14 * Math.sin(p.ph));
           ctx.drawImage(dot, p.x - r, p.y - r, r * 2, r * 2);
         }
       } else if (m === "learning") {
         const breathe = 0.5 + 0.5 * Math.sin(t * 0.35);
         if (layer) {
-          ctx.globalAlpha = 0.07 + 0.03 * breathe;
+          ctx.globalAlpha = day ? 0.3 + 0.08 * breathe : 0.07 + 0.03 * breathe;
           ctx.drawImage(layer, 0, 0, w, h);
         }
-        const dot = glow("learning", "rgba(255,236,190,1)", "rgba(255,226,170,0)");
+        const dot = day
+          ? glow("learning-day", "rgba(226,146,40,1)", "rgba(240,176,80,0)")
+          : glow("learning", "rgba(255,236,190,1)", "rgba(255,226,170,0)");
         for (const p of parts) {
           p.ph = (p.ph ?? 0) + dt * 0.6;
           p.x = (p.x ?? 0) + (p.vx ?? 0) * dt;
@@ -1864,7 +1880,7 @@ export function createCompanionController(
             p.x = rnd(-20, w * 0.2);
             p.y = rnd(0, h);
           }
-          const r = (p.r ?? 2) * 3;
+          const r = (p.r ?? 2) * (day ? 4 : 3);
           ctx.globalAlpha = Math.max(0, 0.35 + 0.25 * Math.sin(p.ph * 1.7));
           ctx.drawImage(dot, p.x - r, p.y - r, r * 2, r * 2);
         }
