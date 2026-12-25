@@ -63,6 +63,13 @@ final class PinkieFeelTests: XCTestCase {
         send.tap()
     }
 
+    /// The stand-in computer can take minutes on a busy machine; what is said meanwhile would not go out.
+    private func answered() {
+        let stop = self.app.buttons["停止"]
+        _ = stop.waitForExistence(timeout: 5)
+        XCTAssertTrue(stop.waitForNonExistence(timeout: 240), "这一句一直没回完")
+    }
+
     func testEverythingThatMoves() throws {
         self.app.launch()
         self.signIn("wrong-password")
@@ -82,19 +89,20 @@ final class PinkieFeelTests: XCTestCase {
 
         self.say("submit my work", mark: "send-and-rise")
         let open = self.app.buttons["查看"]
-        if self.there(open, "确认卡", 150) {
+        if self.there(open, "确认卡", 300) {
             open.tap()
             let agree = self.app.buttons.matching(identifier: "发送")
             _ = self.there(self.app.buttons["不要"], "确认卡内容")
             self.mark("agree-pointer-spinner-tick")
             agree.allElementsBoundByIndex.last { $0.isHittable }?.tap()
             Thread.sleep(forTimeInterval: 4)
+            self.answered()
         }
 
         // Enough lines that the first ones are well off the screen.
         for n in 1...6 {
             self.say("note \(n)")
-            Thread.sleep(forTimeInterval: 8)
+            self.answered()
         }
         let latest = self.app.buttons["回到最新"]
         XCTAssertFalse(latest.exists, "在最底下时不该有「回到最新」")
