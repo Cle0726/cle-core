@@ -1908,6 +1908,7 @@ function renderAssistantAttachmentStatusCard(params: {
   label: string;
   badge: string;
   reason?: string;
+  path?: string;
 }) {
   const icon =
     params.kind === "image"
@@ -1918,7 +1919,10 @@ function renderAssistantAttachmentStatusCard(params: {
           ? icons.monitor
           : icons.paperclip;
   return html`
-    <div class="chat-assistant-attachment-card chat-assistant-attachment-card--blocked">
+    <div
+      class="chat-assistant-attachment-card chat-assistant-attachment-card--blocked"
+      data-pk-attachment-path=${params.path ?? nothing}
+    >
       <div class="chat-assistant-attachment-card__header">
         <span class="chat-assistant-attachment-card__icon">${icon}</span>
         <span class="chat-assistant-attachment-card__title">${params.label}</span>
@@ -1973,6 +1977,7 @@ function renderAssistantAttachments(
         if (attachment.kind === "image") {
           if (!attachmentUrl) {
             return renderAssistantAttachmentStatusCard({
+              path: attachment.url,
               kind: "image",
               label: attachment.label,
               badge: availability.status === "checking" ? "Checking..." : "Unavailable",
@@ -1981,6 +1986,7 @@ function renderAssistantAttachments(
           }
           return html`
             <img
+              data-pk-attachment-path=${attachment.url}
               src=${attachmentUrl}
               alt=${attachment.label}
               class="chat-message-image"
@@ -1993,7 +1999,10 @@ function renderAssistantAttachments(
         }
         if (attachment.kind === "audio") {
           return html`
-            <div class="chat-assistant-attachment-card chat-assistant-attachment-card--audio">
+            <div
+              class="chat-assistant-attachment-card chat-assistant-attachment-card--audio"
+              data-pk-attachment-path=${attachment.url}
+            >
               <div class="chat-assistant-attachment-card__header">
                 <span class="chat-assistant-attachment-card__title">${attachment.label}</span>
                 ${!attachmentUrl
@@ -2023,6 +2032,7 @@ function renderAssistantAttachments(
         if (attachment.kind === "video") {
           if (!attachmentUrl) {
             return renderAssistantAttachmentStatusCard({
+              path: attachment.url,
               kind: "video",
               label: attachment.label,
               badge: availability.status === "checking" ? "Checking..." : "Unavailable",
@@ -2030,7 +2040,10 @@ function renderAssistantAttachments(
             });
           }
           return html`
-            <div class="chat-assistant-attachment-card chat-assistant-attachment-card--video">
+            <div
+              class="chat-assistant-attachment-card chat-assistant-attachment-card--video"
+              data-pk-attachment-path=${attachment.url}
+            >
               <video
                 controls
                 preload="metadata"
@@ -2050,6 +2063,7 @@ function renderAssistantAttachments(
         }
         if (!attachmentUrl) {
           return renderAssistantAttachmentStatusCard({
+            path: attachment.url,
             kind: "document",
             label: attachment.label,
             badge: availability.status === "checking" ? "Checking..." : "Unavailable",
@@ -2057,7 +2071,7 @@ function renderAssistantAttachments(
           });
         }
         return html`
-          <div class="chat-assistant-attachment-card">
+          <div class="chat-assistant-attachment-card" data-pk-attachment-path=${attachment.url}>
             <span class="chat-assistant-attachment-card__icon">${icons.paperclip}</span>
             <a
               class="chat-assistant-attachment-card__link"
