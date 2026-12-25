@@ -15,7 +15,9 @@
  *   when the user has already granted permission (never auto-prompts).
  */
 
+import type { ApplicationContext } from "../../app/context.ts";
 import type { ApplicationGateway } from "../../app/gateway.ts";
+import { resolveSessionDisplayName } from "../../lib/session-display.ts";
 import { RUN_NOTIFY_PREFS_KEY } from "./run-notify-ask.ts";
 import {
   createRunNotifyController,
@@ -24,6 +26,7 @@ import {
   type RunNotifySnapshot,
 } from "./run-notify-controller.ts";
 import {
+  onRunNotifyOwnerDecided,
   registerRunNotifyPane,
   runNotifyOwner,
   RUN_NOTIFY_GLOBAL,
@@ -370,7 +373,7 @@ export function createRunNotifyPageLifetime(
     dispose: () => void;
   };
   let owner: Owner | null = null;
-  const attach = (options: PageHostOptions, pane: PagePane): PageBinding | null => {
+  const ensureOwner = (options: PageHostOptions): Owner | null => {
     if (runNotifyOwner(target) !== "native") {
       return null;
     }
@@ -506,10 +509,28 @@ export function createRunNotifyPageLifetime(
         },
       };
     }
-    return owner.attach(pane);
+    return owner;
   };
   return {
-    attach,
+    // The application, not a chat view, owns the gateway subscription and replay listener.
+    // Wait for deferred legacy scripts to claim their owner before creating any native host.
+    start: (options: PageHostOptions) => {
+      let started: Owner | null = null;
+      const cancel = onRunNotifyOwnerDecided((decision) => {
+        if (decision === "native") {
+          started = ensureOwner(options);
+        }
+      }, target);
+      return () => {
+        cancel();
+        if (started && started === owner) {
+          started.dispose();
+          owner = null;
+        }
+      };
+    },
+    attach: (options: PageHostOptions, pane: PagePane) =>
+      ensureOwner(options)?.attach(pane) ?? null,
     dispose: () => {
       owner?.dispose();
       owner = null;
@@ -519,17 +540,50 @@ export function createRunNotifyPageLifetime(
 
 let pageLifetime: ReturnType<typeof createRunNotifyPageLifetime> | null = null;
 let pageStore: RunNotifyStore | null = null;
-export function attachRunNotifyPage(
-  store: RunNotifyStore,
-  options: PageHostOptions,
-  pane: PagePane,
-) {
+function getPageLifetime(store: RunNotifyStore) {
   if (!pageLifetime || pageStore !== store) {
     pageLifetime?.dispose();
     pageStore = store;
     pageLifetime = createRunNotifyPageLifetime(store, window as unknown as PageTarget, document);
   }
-  return pageLifetime.attach(options, pane);
+  return pageLifetime;
+}
+
+export function runNotifyPageOptions(
+  context: Pick<ApplicationContext, "gateway" | "sessions">,
+): PageHostOptions {
+  return {
+    gateway: context.gateway,
+    getSessionName: (key) => {
+      const row = context.sessions.state.result?.sessions?.find((session) => session.key === key);
+      return resolveSessionDisplayName(key, row);
+    },
+    openSession: (key) => {
+      const bridge = (
+        globalThis as unknown as Record<
+          string,
+          { openSession?: (key: string) => unknown } | undefined
+        >
+      )["__pinkieNativeBridge"];
+      if (typeof bridge?.openSession === "function") {
+        bridge.openSession(key);
+      } else {
+        context.gateway.setSessionKey(key);
+      }
+    },
+  };
+}
+
+export function startRunNotifyPage(store: RunNotifyStore, options: PageHostOptions) {
+  return getPageLifetime(store).start(options);
+}
+
+export function attachRunNotifyPage(
+  store: RunNotifyStore,
+  options: PageHostOptions,
+  pane: PagePane,
+) {
+  return getPageLifetime(store).attach(options, pane);
 }
 
 export function applyRunNotifyTitle(title: string, prefix: string): string {
