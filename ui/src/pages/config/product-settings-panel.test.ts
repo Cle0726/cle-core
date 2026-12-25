@@ -117,3 +117,65 @@ it("does not advertise a confirmed default mode or apply a permission change wit
     stop();
   }
 });
+
+it.each(["test/folded-high", "test/folded", "folded"])(
+  "selects the presented model for %s and repaints both selection markers after saving",
+  async (initial) => {
+    document.documentElement.dataset.pinkieNativeGlass = "1";
+    const root = document.createElement("div");
+    document.body.append(root);
+    const catalog = [
+      { id: "first", provider: "other", name: "Other model", sources: ["other/first"] },
+      { id: "folded", provider: "test", name: "Folded model", sources: ["test/folded-high"] },
+    ];
+    vi.stubGlobal("__laolaoModelPickerCatalog", {
+      load: async () => catalog,
+      present: () => catalog,
+      group: (model: (typeof catalog)[number]) => model.provider,
+    });
+    let config = { agents: { defaults: { model: { primary: initial } } } };
+    const request = vi.fn(async (method: string, params: Record<string, unknown>) => {
+      if (method === "config.get") {
+        return { hash: "rev", config };
+      }
+      if (method === "config.apply") {
+        config = JSON.parse(String(params.raw)) as typeof config;
+        return { ok: true };
+      }
+      return {};
+    });
+    const stop = mountSettingsUserCards(root, request);
+    try {
+      window.dispatchEvent(new Event("load"));
+      const picker = () =>
+        root.querySelector<HTMLButtonElement>(".pinkie-user-settings__model-button")!;
+      const option = (ref: string) => root.querySelector<HTMLButtonElement>(`[data-ref="${ref}"]`)!;
+      await vi.waitFor(() => expect(picker()?.disabled).toBe(false));
+      expect(picker().textContent).toBe("Folded model");
+      const first = option("other/first");
+      const folded = option("test/folded");
+      const selected = (b: HTMLButtonElement) => [
+        b.getAttribute("aria-selected"),
+        b.classList.contains("is-selected"),
+      ];
+      expect(selected(folded)).toEqual(["true", true]);
+      expect(selected(first)).toEqual(["false", false]);
+      expect(folded.hidden).toBe(false);
+      expect(first.hidden).toBe(true);
+      picker().click();
+      root.querySelector<HTMLButtonElement>(".pinkie-user-settings__brand")!.click();
+      expect(first.hidden).toBe(false);
+      first.click();
+      await vi.waitFor(() => expect(picker().textContent).toBe("Other model"));
+      expect(selected(first)).toEqual(["true", true]);
+      expect(selected(folded)).toEqual(["false", false]);
+      expect(config.agents.defaults.model.primary).toBe("other/first");
+      expect(request).toHaveBeenCalledWith(
+        "config.apply",
+        expect.objectContaining({ baseHash: "rev" }),
+      );
+    } finally {
+      stop();
+    }
+  },
+);
