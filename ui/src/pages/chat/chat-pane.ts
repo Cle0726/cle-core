@@ -111,8 +111,6 @@ import {
 } from "./context-compaction-controller.ts";
 import type { CompactionEventPayload } from "./context-compaction.ts";
 import { exportChatMarkdown } from "./export.ts";
-import { createLinkViewerController, type LinkViewerController } from "./link-viewer-controller.ts";
-import { sharedLinkPreview } from "./link-viewer-preview.ts";
 import { createNativeLiveVoice } from "./live-voice-native.ts";
 import { isChatPaneBusy } from "./message-actions-helpers.ts";
 import {
@@ -254,7 +252,6 @@ class ChatPane extends LitElement {
   private checkpointNative: NativeCheckpoint | null = null;
   private compactionController: ContextCompactionController | null = null;
   private sideBySideController: SideBySideController | null = null;
-  private linkViewerController: LinkViewerController | null = null;
   private runNotifyView: (() => void) | null = null;
   private metreFilesController: ReturnType<typeof connectMetreFilesPane> | null = null;
   private runNotifyAsk: RunNotifyAsk | null = null;
@@ -342,6 +339,8 @@ class ChatPane extends LitElement {
     const nextSessionLabel = resolveSessionDisplayName(nextSessionKey, nextSessionRow);
     this.attachmentSessionGeneration++;
     resetChatStateForRouteSession(state, nextSessionKey);
+    this.askUserController?.handleSessionChange();
+    const askHistoryGeneration = this.attachmentSessionGeneration;
     void this.runStatusRuntime?.selectSession(nextSessionKey);
     this.markSessionRead(nextSessionRow);
     if (previousSessionKey !== nextSessionKey) {
@@ -372,10 +371,17 @@ class ChatPane extends LitElement {
     void historyLoad.then(scheduleHistoryScroll, scheduleHistoryScroll);
     // K6-15 ask-user: restore an unanswered question after reload/session switch.
     void historyLoad.then(
-      () => {
-        if (this.active && state.sessionKey === nextSessionKey) {
+      (history) => {
+        if (
+          history &&
+          this.active &&
+          this.state === state &&
+          state.sessionKey === nextSessionKey &&
+          askHistoryGeneration === this.attachmentSessionGeneration
+        ) {
           this.askUserController?.restoreFromHistory(
             state.chatMessages as Parameters<AskUserControllerApi["restoreFromHistory"]>[0],
+            nextSessionKey,
           );
         }
       },
@@ -562,11 +568,6 @@ class ChatPane extends LitElement {
     state.setChatMobileControlsOpen(false, { restoreFocus: true });
   };
 
-  /** K6-15 link viewer: delegate chat/markdown link clicks to the browser workspace. */
-  private readonly handleChatLinkClick = (event: MouseEvent) => {
-    this.linkViewerController?.handleClick(event);
-  };
-
   private readonly handleDocumentPointerdown = (event: PointerEvent) => {
     const state = this.state;
     if (!state) {
@@ -615,7 +616,6 @@ class ChatPane extends LitElement {
     }
     this.addEventListener("pointerdown", this.handlePaneFocus);
     this.addEventListener("focusin", this.handlePaneFocus);
-    this.addEventListener("click", this.handleChatLinkClick, true);
     document.addEventListener("keydown", this.handleDocumentKeydown, true);
     document.addEventListener("pointerdown", this.handleDocumentPointerdown, true);
     const chatState = this.chatState;
@@ -624,7 +624,6 @@ class ChatPane extends LitElement {
       document.removeEventListener("pointerdown", this.handleDocumentPointerdown, true);
       this.removeEventListener("pointerdown", this.handlePaneFocus);
       this.removeEventListener("focusin", this.handlePaneFocus);
-      this.removeEventListener("click", this.handleChatLinkClick, true);
     });
     // K6 party / roundtable entry (#525): the rail refs only fire when the rail
     // re-renders, and a mode switch does not re-render the sidebar. Drive the
@@ -635,66 +634,9 @@ class ChatPane extends LitElement {
     chatState.addCleanup(() => {
       unbindRailEntriesModeSync();
     });
-    // K6 link viewer (laolao-link-viewer.js): native click delegation for chat
-    // links, the rail globe launcher and the attachment-video "在侧栏打开" action.
     // The iframe preview only takes over in Pinkie mode (html[data-laolao-mode]);
     // elsewhere a link keeps its stock target="_blank" behaviour. No DOM
     // observers and no window.__* globals.
-    const linkViewerController = createLinkViewerController({
-      browserBridge: () => {
-        const scope = globalThis as Record<string, unknown>;
-        const webkit = scope["webkit"] as
-          | {
-              messageHandlers?: {
-                laolaoBrowserWorkspace?: { postMessage: (message: unknown) => void };
-              };
-            }
-          | undefined;
-        const handler = webkit?.messageHandlers?.laolaoBrowserWorkspace;
-        if (handler && typeof handler.postMessage === "function") {
-          const send = handler.postMessage.bind(handler);
-          return { postMessage: (message) => send(message) };
-        }
-        const pywebview = scope["pywebview"] as
-          | { api?: { browser_workspace?: (payload: { action: string; url?: string }) => void } }
-          | undefined;
-        const doc = globalThis.document;
-        const isWindows = doc?.documentElement?.dataset?.["pinkiePlatform"] === "windows";
-        const api = pywebview?.api;
-        if (isWindows && typeof api?.browser_workspace === "function") {
-          return {
-            postMessage: (message) => {
-              if (message.action === "open") {
-                api.browser_workspace?.({ action: "open", url: message.url || "" });
-              }
-            },
-          };
-        }
-        return null;
-      },
-      platform: () => globalThis.document?.documentElement?.dataset?.["pinkiePlatform"] ?? "",
-      baseHref: () => globalThis.location?.href ?? "",
-      openExternal: (url) => {
-        const scope = globalThis as Record<string, unknown>;
-        const pywebview = scope["pywebview"] as
-          | { api?: { open_external?: (url: string) => void } }
-          | undefined;
-        pywebview?.api?.open_external?.(url);
-      },
-      showPreview: (url, trigger) => {
-        if (!globalThis.document?.documentElement?.hasAttribute("data-laolao-mode")) {
-          return false;
-        }
-        sharedLinkPreview().open(url, trigger);
-        return true;
-      },
-    });
-    this.linkViewerController = linkViewerController;
-    chatState.addCleanup(() => {
-      if (this.linkViewerController === linkViewerController) {
-        this.linkViewerController = null;
-      }
-    });
     const pageState = createPageState(this.context, chatState.requestUpdate, this);
     pageState.createChatSession = async () => {
       await this.createSession();
@@ -774,8 +716,8 @@ class ChatPane extends LitElement {
       historyReady: () => !pageState.chatLoading,
       history: () => pageState.chatMessages,
       running: () => isCheckpointRunActive(pageState),
-      reload: async () => {
-        await loadChatHistory(pageState);
+      reload: async (limit) => {
+        await loadChatHistory(pageState, { checkpointRestore: limit === 200 });
       },
       fillDraft: (text, isCurrent) => {
         pageState.handleChatDraftChange(text);
@@ -1622,6 +1564,7 @@ class ChatPane extends LitElement {
       const startupClient = snapshot.client;
       const startupGeneration = ++this.connectionGeneration;
       const startupSessionKey = state.sessionKey;
+      const askHistoryGeneration = this.attachmentSessionGeneration;
       const agentsListBeforeStartup = this.context.agents.state.agentsList;
       const clientIsCurrent = () =>
         this.connectionGeneration === startupGeneration &&
@@ -1646,9 +1589,15 @@ class ChatPane extends LitElement {
         if (state.sessionKey === startupSessionKey) {
           // K6-15 ask-user: a reload straight into ?session= never goes through
           // switchPaneSession, so restore the unanswered question here as well.
-          if (this.active) {
+          if (
+            this.active &&
+            askHistoryGeneration === this.attachmentSessionGeneration &&
+            !state.chatLoading &&
+            !state.chatError
+          ) {
             this.askUserController?.restoreFromHistory(
               state.chatMessages as Parameters<AskUserControllerApi["restoreFromHistory"]>[0],
+              startupSessionKey,
             );
           }
           this.sendPendingSkillWorkshopRevision(startupSessionKey);
@@ -2137,7 +2086,7 @@ class ChatPane extends LitElement {
       onAssistantAttachmentLoaded: () => state.scrollToBottom(),
       basePath: state.basePath,
     };
-    const askCard = this.askUserCard;
+    const askCard = this.askUserCard?.sessionKey === state.sessionKey ? this.askUserCard : null;
     return html`
       ${this.renderPaneHeader(state)}${renderChat(props)}
       ${askCard

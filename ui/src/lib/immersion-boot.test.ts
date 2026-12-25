@@ -61,10 +61,10 @@ describe("installImmersion", () => {
     expect(intervals).toHaveLength(0);
   });
 
-  it("falls back to setInterval without domWatch", () => {
+  it("does not start an unmanaged interval without quiet or domWatch", () => {
     const { target, intervals } = makeTarget();
     installImmersion(target);
-    expect(intervals).toHaveLength(1);
+    expect(intervals).toHaveLength(0);
   });
 
   it("hands its tick to __pinkieQuiet.interval first, skipping domWatch and setInterval", () => {
@@ -219,4 +219,14 @@ describe("installImmersion", () => {
   it("is inert without a document", () => {
     expect(installImmersion({})).toBeNull();
   });
+});
+
+it("unregisters its quiet task on disposal, without reviving a stale tick", () => {
+  const unregister = vi.fn();
+  const interval = vi.fn(() => true);
+  const { target } = makeTarget({ __pinkieQuiet: { interval, unregister } });
+  const installed = installImmersion(target)!;
+  installed.dispose();
+  installed.dispose();
+  expect(unregister).toHaveBeenCalledExactlyOnceWith("immersion");
 });

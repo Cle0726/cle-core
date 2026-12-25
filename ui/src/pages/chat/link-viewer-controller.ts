@@ -9,8 +9,7 @@
  * - Native delegation runs only when the legacy injection is absent. A
  *   foreign `window.__pinkieLinkViewer` or `window.Pinkie.linkViewer` marks
  *   legacy ownership; then this controller is a no-op with zero side effects.
- * - No new DOM observers: the pane's existing capture-phase click listener
- *   feeds events through `handleClick`.
+ * - A single document-level owner also handles sidebar and reader links, without observers.
  * - No new `window.__*` globals. The native browser bridge is a read-only
  *   injected callback; the caller may pass the legacy `webkit.messageHandlers`
  *   / `pywebview.api` accessor without this module touching `window`.
@@ -35,6 +34,8 @@ export type BrowserWorkspaceBridge = {
 };
 
 export interface LinkViewerControllerOptions {
+  /** Attach a document-level capture owner for all content routes. */
+  document?: Document;
   /** Returns the native browser workspace bridge, or null when unavailable. */
   browserBridge: () => BrowserWorkspaceBridge | null;
   /** Platform string used by the Windows external-open branch. */
@@ -58,6 +59,7 @@ export interface LinkViewerController {
   openUrl: (url: string, trigger?: HTMLElement) => boolean;
   /** True when a foreign legacy controller currently owns link behavior. */
   isLegacyActive: () => boolean;
+  dispose: () => void;
 }
 
 function defaultHasExternalOpener(): boolean {
@@ -165,8 +167,9 @@ export function createLinkViewerController(
     return true;
   };
 
+  let disposed = false;
   const handleClick = (event: MouseEvent): boolean => {
-    if (legacyActive()) {
+    if (disposed || legacyActive() || event.defaultPrevented) {
       return false;
     }
     const target = event.target;
@@ -203,5 +206,17 @@ export function createLinkViewerController(
     return openUrl(classified.url, link) ? claim(event) : false;
   };
 
-  return { handleClick, openUrl, isLegacyActive: legacyActive };
+  const onClick = (event: MouseEvent) => {
+    handleClick(event);
+  };
+  options.document?.addEventListener("click", onClick, true);
+  return {
+    handleClick,
+    openUrl,
+    isLegacyActive: legacyActive,
+    dispose: () => {
+      disposed = true;
+      options.document?.removeEventListener("click", onClick, true);
+    },
+  };
 }

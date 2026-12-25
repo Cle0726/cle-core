@@ -16,6 +16,7 @@ import {
 import { formatArtifactSize } from "./artifact-display.ts";
 import {
   createArtifactLibraryView,
+  type ArtifactLibraryPublicHandle,
   type OpenLibraryOptions,
   type OpenViewerOptions,
 } from "./artifact-library-view.ts";
@@ -40,7 +41,7 @@ export interface PinkieArtifactsApi {
   openShortcuts: () => Promise<{ mask: HTMLDivElement; close: () => void } | null>;
   shortcutGroups: () => ShortcutGroup[];
   refreshCards: () => void;
-  readonly library: { page: HTMLDivElement; close: () => void } | null;
+  readonly library: ArtifactLibraryPublicHandle | null;
 }
 
 export interface ArtifactsBootHandle {
