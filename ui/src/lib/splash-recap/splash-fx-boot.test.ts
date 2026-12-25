@@ -183,6 +183,33 @@ describe("assetUrls", () => {
 });
 
 describe("supported", () => {
+  it.each([true, false])("probes WebGL once per document (available=%s)", (available) => {
+    const preferences: FakeRootOptions = { reducedMotion: true };
+    const root = makeRoot(preferences);
+    const canvas = root.document!.createElement("canvas");
+    const probe = vi.spyOn(canvas, "getContext");
+    if (!available) {
+      probe.mockReturnValue(null);
+    }
+    const api = mustInstall(root);
+
+    expect(api.supported()).toBe(false);
+    expect(probe).not.toHaveBeenCalled();
+    preferences.reducedMotion = false;
+    expect([api.supported(), api.supported(), api.supported()]).toEqual([
+      available,
+      available,
+      available,
+    ]);
+    expect(probe.mock.calls).toEqual([["webgl"]]);
+
+    preferences.splashFx = "off";
+    expect(api.supported()).toBe(false);
+    preferences.splashFx = null;
+    expect(api.supported()).toBe(available);
+    expect(probe).toHaveBeenCalledTimes(1);
+  });
+
   it("returns false when document is missing", () => {
     const root = makeRoot();
     delete root.document;

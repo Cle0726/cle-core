@@ -720,3 +720,64 @@ it("mounts supplemental settings through Quick Settings and yields to the legacy
     host.remove();
   }
 });
+
+it.each([false, true])(
+  "announces a saved built-in theme, not a custom import or selection (installed: %s)",
+  async (hasCustomTheme) => {
+    defineSettingsUserCards();
+    document.documentElement.dataset.pinkieNativeGlass = "1";
+    const host = document.createElement("div");
+    document.body.append(host);
+    const setTheme = vi.fn();
+    const importer = document.createElement("input");
+    importer.setAttribute("aria-label", "Import theme");
+    const onOpenCustomThemeImport = vi.fn(() => {
+      host.append(importer);
+      importer.focus();
+    });
+    try {
+      render(
+        renderQuickSettings(
+          createProps({
+            hasCustomTheme,
+            setTheme,
+            onOpenCustomThemeImport,
+            settingsUserRequest: async () => ({}),
+          }),
+        ),
+        host,
+      );
+      await Promise.resolve();
+      window.dispatchEvent(new Event("load"));
+      const appearance = await vi.waitFor(() => {
+        const card = Array.from(host.querySelectorAll("section")).find(
+          (s) => s.querySelector("h3")?.textContent === "外观与声音",
+        );
+        expect(card).toBeDefined();
+        return card!;
+      });
+      const status = appearance.querySelector<HTMLElement>('[aria-live="polite"]')!;
+      const knot = expectButtonByText(appearance, "丝带柔粉");
+      const custom = expectButtonByText(appearance, "自定义主题");
+      knot.click();
+      expect(setTheme.mock.calls).toEqual([["knot"]]);
+      expect(knot.getAttribute("aria-pressed")).toBe("true");
+      expect(status.textContent).toBe("主题已保存到这台设备。");
+      expect(status.dataset.state).toBe("success");
+      custom.click();
+      expect(status.textContent).toBe("");
+      expect(status.dataset.state).toBe("");
+      expect(custom.getAttribute("aria-pressed")).toBe(String(hasCustomTheme));
+      expect(knot.getAttribute("aria-pressed")).toBe(String(!hasCustomTheme));
+      expect(setTheme.mock.calls).toEqual(hasCustomTheme ? [["knot"], ["custom"]] : [["knot"]]);
+      expect(onOpenCustomThemeImport).toHaveBeenCalledTimes(hasCustomTheme ? 0 : 1);
+      expect(importer.isConnected).toBe(!hasCustomTheme);
+      if (!hasCustomTheme) {
+        expect(document.activeElement).toBe(importer);
+      }
+    } finally {
+      host.remove();
+      document.documentElement.removeAttribute("data-pinkie-native-glass");
+    }
+  },
+);

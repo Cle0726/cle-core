@@ -351,6 +351,143 @@
     </style>
   </head>
   <body>
+    <script>
+      (() => {
+        // The installer appends retained classic scripts to </head>. At this
+        // parser boundary those owners have first refusal, but the splash
+        // handoff and deferred consumers have not run yet.
+        const root = document.documentElement;
+        if (root.getAttribute("data-pinkie-native-glass") !== "1") return;
+        if (window.__pinkieMotion === undefined && typeof window.matchMedia === "function") {
+          const original = window.matchMedia.bind(window);
+          const pattern = /\(\s*prefers-reduced-motion\s*(?::\s*(reduce|no-preference)\s*)?\)/gi;
+          const lists = new Set();
+          let reduce = root.hasAttribute("data-pinkie-reduce-motion");
+          class MotionList extends EventTarget {
+            onchange = null;
+            constructor(query) {
+              super();
+              this.media = query;
+            }
+            get matches() {
+              const resolved = this.media.replace(pattern, (_, value) =>
+                ((value || "reduce").toLowerCase() === "reduce") === reduce
+                  ? "(min-width: 0px)"
+                  : "(max-width: 0.001px)",
+              );
+              return original(resolved).matches;
+            }
+            addListener(fn) {
+              if (typeof fn === "function") this.addEventListener("change", fn);
+            }
+            removeListener(fn) {
+              if (typeof fn === "function") this.removeEventListener("change", fn);
+            }
+          }
+          const match = (query) => {
+            const text = String(query);
+            pattern.lastIndex = 0;
+            if (!pattern.test(text)) return original(text);
+            const list = new MotionList(text);
+            lists.add(list);
+            return list;
+          };
+          match[Symbol.for("pinkie.motion.parser-media.v1")] = {
+            original,
+            update(next) {
+              if (reduce === next) return;
+              const before = new Map([...lists].map((list) => [list, list.matches]));
+              reduce = next;
+              for (const [list, previous] of before) {
+                if (previous === list.matches) continue;
+                const event = Object.assign(new Event("change"), {
+                  matches: list.matches,
+                  media: list.media,
+                });
+                list.onchange?.(event);
+                list.dispatchEvent(event);
+              }
+            },
+          };
+          window.matchMedia = match;
+        }
+        if (window.__pinkieQuiet !== undefined) return;
+        const entries = new Map();
+        let owner, signature, startSignature;
+        const quiet = () =>
+          root.getAttribute("data-laolao-mode") === "metre" ||
+          (!root.hasAttribute("data-laolao-mode") && root.hasAttribute("data-laolao-splash-metre"));
+        const bridge = Object.freeze({
+          get quiet() {
+            return owner ? owner.quiet : quiet();
+          },
+          register(name, hooks = {}) {
+            if (owner) return owner.register(name, hooks);
+            const key = String(name);
+            entries.get(key)?.dispose?.();
+            const rec = { suspend: hooks.suspend, resume: hooks.resume, suspended: quiet() };
+            entries.set(key, rec);
+            if (rec.suspended) {
+              try {
+                rec.suspend?.();
+              } catch (e) {
+                console.warn("[pinkie-quiet]", key, e);
+              }
+            }
+            return rec;
+          },
+          unregister(name) {
+            if (owner) return owner.unregister(name);
+            const key = String(name);
+            entries.get(key)?.dispose?.();
+            return entries.delete(key);
+          },
+          interval(name, fn, ms) {
+            if (owner) return owner.interval(name, fn, ms);
+            let id;
+            const stop = () => {
+              if (id !== undefined) clearInterval(id);
+              id = undefined;
+            };
+            const start = () => {
+              if (id === undefined) id = setInterval(fn, ms);
+            };
+            const rec = bridge.register(name, { suspend: stop, resume: start });
+            rec.dispose = stop;
+            if (!rec.suspended) start();
+            return true;
+          },
+          list() {
+            return owner
+              ? owner.list()
+              : [...entries].map(([name, rec]) => ({ name, suspended: rec.suspended }));
+          },
+          loadSignature() {
+            if (owner) return owner.loadSignature();
+            if (document.querySelector("script[data-pinkie-signature][src]"))
+              signature ??= new Promise((resolve) => {
+                startSignature = resolve;
+              });
+            return signature;
+          },
+          get signatureMotion() {
+            return owner?.signatureMotion;
+          },
+          [Symbol.for("pinkie.quiet.parser-entry.v1")]: {
+            entries,
+            adopt(next) {
+              owner = next;
+              if (startSignature) startSignature(owner.loadSignature());
+            },
+          },
+        });
+        Object.defineProperty(window, "__pinkieQuiet", {
+          value: bridge,
+          enumerable: true,
+          configurable: true,
+        });
+      })();
+    </script>
     <section
       id="laolao-splash"
       class="laolao-splash"
