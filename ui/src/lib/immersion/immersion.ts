@@ -196,10 +196,14 @@ export function createImmersion(deps: ImmersionDeps): Immersion {
   let moveEvent: PointerEvent | null = null;
   let lastHeart = 0;
   let pointerState: ImmersionPointer | null = null;
+  let nearBuddyNode: HTMLElement | null = null;
   let thread: Element | null = null;
   let threadObserver: Disconnectable | null = null;
   let settledAt = 0;
   let wasRunning = false;
+  let suspended = false;
+  const animatedGroups = new Set<Element>();
+  const transientEffects = new Map<Element, Animation>();
 
   const rafHandles = new Set<number>();
   const timeoutHandles = new Set<number>();
@@ -207,8 +211,9 @@ export function createImmersion(deps: ImmersionDeps): Immersion {
   const trackedRaf = (fn: (time: number) => void): number => {
     let handle = 0;
     handle = deps.requestAnimationFrame((time) => {
-      rafHandles.delete(handle);
-      fn(time);
+      if (rafHandles.delete(handle)) {
+        fn(time);
+      }
     });
     rafHandles.add(handle);
     return handle;
@@ -217,15 +222,27 @@ export function createImmersion(deps: ImmersionDeps): Immersion {
   const trackedTimeout = (fn: () => void, ms: number): number => {
     let handle = 0;
     handle = deps.setTimeout(() => {
-      timeoutHandles.delete(handle);
-      fn();
+      if (timeoutHandles.delete(handle)) {
+        fn();
+      }
     }, ms);
     timeoutHandles.add(handle);
     return handle;
   };
 
+  const trackEffect = (node: Element, animation: Animation) => {
+    transientEffects.set(node, animation);
+    const remove = () => {
+      transientEffects.delete(node);
+      node.remove();
+    };
+    // Cancellation rejects Animation.finished; handle both paths instead of
+    // leaving a rejected finally() promise behind when Quiet takes ownership.
+    void animation.finished.then(remove, remove);
+  };
+
   const off = () =>
-    isOff({ documentElement: deps.doc.documentElement, matchMedia: deps.matchMedia });
+    suspended || isOff({ documentElement: deps.doc.documentElement, matchMedia: deps.matchMedia });
   const runningFn = () => isRunning(deps.doc);
 
   const kickEnergy = () => {
@@ -260,14 +277,17 @@ export function createImmersion(deps: ImmersionDeps): Immersion {
         ? '<svg viewBox="0 0 24 24"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10Z"/></svg>'
         : '<svg viewBox="0 0 24 24"><path d="M12 3l1.8 6.2L20 11l-6.2 1.8L12 19l-1.8-6.2L4 11l6.2-1.8Z"/></svg>';
     deps.doc.body.append(n);
-    n.animate(
-      [
-        { transform: "translate(-50%, -50%) scale(.4)", opacity: 0 },
-        { transform: "translate(-50%, -90%) scale(1.05)", opacity: 1, offset: 0.3 },
-        { transform: "translate(-50%, -260%) scale(.9)", opacity: 0 },
-      ],
-      { duration: 1400, easing: "cubic-bezier(.2,.8,.3,1)" },
-    ).finished.finally(() => n.remove());
+    trackEffect(
+      n,
+      n.animate(
+        [
+          { transform: "translate(-50%, -50%) scale(.4)", opacity: 0 },
+          { transform: "translate(-50%, -90%) scale(1.05)", opacity: 1, offset: 0.3 },
+          { transform: "translate(-50%, -260%) scale(.9)", opacity: 0 },
+        ],
+        { duration: 1400, easing: "cubic-bezier(.2,.8,.3,1)" },
+      ),
+    );
   };
 
   const nearBuddy = (x: number, y: number) => {
@@ -279,6 +299,10 @@ export function createImmersion(deps: ImmersionDeps): Immersion {
     const dx = Math.max(r.left - x, 0, x - r.right);
     const dy = Math.max(r.top - y, 0, y - r.bottom);
     const near = Math.hypot(dx, dy) < NEAR_PX;
+    if (nearBuddyNode && nearBuddyNode !== b) {
+      nearBuddyNode.classList.remove("is-near");
+    }
+    nearBuddyNode = b;
     b.classList.toggle("is-near", near);
     const over = dx === 0 && dy === 0;
     if (over && deps.now() - lastHeart > HEART_GAP_MS && b.dataset.state !== "sleepy") {
@@ -350,15 +374,16 @@ export function createImmersion(deps: ImmersionDeps): Immersion {
     deps.doc.body.append(ghost);
     energyState.energy = ENERGY_ON_SEND;
     kickEnergy();
-    ghost
-      .animate(
+    trackEffect(
+      ghost,
+      ghost.animate(
         [
           { transform: "translateY(0)", opacity: 0.55, filter: "blur(0)" },
           { transform: "translateY(-36px)", opacity: 0, filter: "blur(1.5px)" },
         ],
         { duration: 380, easing: "cubic-bezier(.25,.8,.3,1)" },
-      )
-      .finished.finally(() => ghost.remove());
+      ),
+    );
   };
 
   const onKeydown = (event: KeyboardEvent) => {
@@ -420,7 +445,11 @@ export function createImmersion(deps: ImmersionDeps): Immersion {
       for (const g of added) {
         const cls = g.classList.contains("user") ? "r3-in--user" : "r3-in--assistant";
         g.classList.add("r3-in", cls);
-        trackedTimeout(() => g.classList.remove("r3-in", cls), IN_CLASS_MS);
+        animatedGroups.add(g);
+        trackedTimeout(() => {
+          animatedGroups.delete(g);
+          g.classList.remove("r3-in", cls);
+        }, IN_CLASS_MS);
       }
     });
   };
@@ -436,10 +465,17 @@ export function createImmersion(deps: ImmersionDeps): Immersion {
     b.classList.remove("r3-sheen");
     void (b as HTMLElement).offsetWidth;
     b.classList.add("r3-sheen");
-    trackedTimeout(() => b.classList.remove("r3-sheen"), SHEEN_CLASS_MS);
+    animatedGroups.add(b);
+    trackedTimeout(() => {
+      animatedGroups.delete(b);
+      b.classList.remove("r3-sheen");
+    }, SHEEN_CLASS_MS);
   };
 
   const tick = () => {
+    if (suspended) {
+      return;
+    }
     watchThread();
     fixRecentBold(deps.doc, RECENT_BOLD_LIMIT);
     const run = runningFn();
@@ -450,6 +486,7 @@ export function createImmersion(deps: ImmersionDeps): Immersion {
   };
 
   const start = () => {
+    suspended = false;
     deps.doc.addEventListener("pointermove", onPointerMove as EventListener, { passive: true });
     deps.doc.addEventListener("input", onInput, true);
     deps.doc.addEventListener("keydown", onKeydown as EventListener, true);
@@ -462,6 +499,7 @@ export function createImmersion(deps: ImmersionDeps): Immersion {
   };
 
   const dispose = () => {
+    suspended = true;
     deps.doc.removeEventListener("pointermove", onPointerMove as EventListener);
     deps.doc.removeEventListener("input", onInput, true);
     deps.doc.removeEventListener("keydown", onKeydown as EventListener, true);
@@ -482,6 +520,21 @@ export function createImmersion(deps: ImmersionDeps): Immersion {
       deps.clearTimeout(handle);
     }
     timeoutHandles.clear();
+    for (const group of animatedGroups) {
+      group.classList.remove("r3-in", "r3-in--user", "r3-in--assistant", "r3-sheen");
+    }
+    animatedGroups.clear();
+    for (const [effect, animation] of transientEffects) {
+      animation.cancel();
+      effect.remove();
+    }
+    transientEffects.clear();
+    energyState.energy = 0;
+    movePending = false;
+    moveEvent = null;
+    wasRunning = false;
+    nearBuddyNode?.classList.remove("is-near");
+    nearBuddyNode = null;
     pointerState = null;
   };
 

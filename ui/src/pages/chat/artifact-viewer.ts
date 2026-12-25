@@ -443,7 +443,7 @@ export function createArtifactPreviewHelpers(ctx: ArtifactHostContext): Artifact
     try {
       const loaded = toItem(await api.rpcOk("pinkie.artifacts.get", { id }));
       if (!loaded) {
-        throw new Error("找不到这个作品");
+        throw new Error("这个作品打不开");
       }
       item = loaded;
     } catch (error) {

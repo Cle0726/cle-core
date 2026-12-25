@@ -40,6 +40,7 @@ const QUIET_REQUEST_TIMEOUT_MS = 8000;
 const QUIET_KEY = "__pinkieQuiet";
 const SIDEBAR_KEY = "__laolaoSidebar";
 const MODE_ATTR = "data-laolao-mode";
+const SPLASH_METRE_ATTR = "data-laolao-splash-metre";
 // Only script types known to be inert: a marker on an already executable
 // script must never cause it to run a second time.
 const INERT_SELECTORS = [
@@ -116,7 +117,9 @@ export function installQuiet(
   let signatureMotion: unknown;
   let legacyLoaded: Promise<void> | undefined;
   let disposed = false;
-  const wantQuiet = () => root.getAttribute(MODE_ATTR) === "metre";
+  const wantQuiet = () =>
+    root.getAttribute(MODE_ATTR) === "metre" ||
+    (!root.hasAttribute(MODE_ATTR) && root.hasAttribute(SPLASH_METRE_ATTR));
 
   const call = (name: string, fn?: () => void): void => {
     try {
@@ -259,6 +262,11 @@ export function installQuiet(
       return quiet;
     },
     register(name, hooks = {}) {
+      // A parser-time splash hint or a same-turn mode change must take effect
+      // before any newly registered work starts, not on the next observer tick.
+      if (wantQuiet() !== quiet) {
+        apply();
+      }
       const key = String(name);
       const rec: Rec = { suspend: hooks.suspend, resume: hooks.resume, suspended: false };
       modules.get(key)?.dispose?.();
@@ -275,6 +283,9 @@ export function installQuiet(
       return modules.delete(key);
     },
     interval(name, fn, ms) {
+      if (wantQuiet() !== quiet) {
+        apply();
+      }
       let id: ReturnType<typeof setInterval> | 0 = 0;
       const rec: Rec = {
         suspend: () => {
@@ -322,7 +333,10 @@ export function installQuiet(
   target.addEventListener?.(GATEWAY_READY_EVENT, tell);
   let observer: MutationObserver | null = null;
   if (typeof MutationObserver === "function") {
-    observer = observe(root, apply, { attributes: true, attributeFilter: [MODE_ATTR] });
+    observer = observe(root, apply, {
+      attributes: true,
+      attributeFilter: [MODE_ATTR, SPLASH_METRE_ATTR],
+    });
   }
   doc.addEventListener("DOMContentLoaded", loadLegacy, { once: true });
   // The native module normally runs during interactive readiness, before

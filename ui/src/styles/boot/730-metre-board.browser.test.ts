@@ -82,3 +82,46 @@ it.each(["light", "dark"] as const)(
     }
   },
 );
+
+it.each(["light", "dark"] as const)(
+  "reserves the board's exact width even while the Product classic-shell stylesheet still owns margin-right (%s)",
+  (theme) => {
+    const { frame, doc, win, root, main } = fixture(theme);
+    try {
+      // Product's retained classic shell is loaded after the compiled bundle
+      // and resolves the rail token with an existing !important declaration.
+      const legacy = doc.createElement("style");
+      legacy.textContent =
+        'html[data-laolao-classic-shell="1"] .shell.shell--chat > main.content { margin-right: var(--laolao-classic-rail-width) !important; }';
+      doc.head.append(legacy);
+      const railWidth = win.getComputedStyle(root).getPropertyValue("--laolao-classic-rail-width");
+      expect(win.getComputedStyle(main).marginRight).toBe("420px");
+      root.style.setProperty("--metre-board-w", "500px");
+      expect(win.getComputedStyle(main).marginRight).toBe("500px");
+      expect(win.getComputedStyle(root).getPropertyValue("--laolao-classic-rail-width")).toBe(
+        railWidth,
+      );
+      // Mode and dock changes must release the reservation rather than leave
+      // it sticky on the normal chat surface.
+      const released = () => {
+        // Releasing the board allows the ordinary shell's horizontal
+        // transition again; inspect the settled margin, not the old frame.
+        expect(
+          win.getComputedStyle(main).getPropertyValue("--laolao-classic-rail-width").trim(),
+        ).not.toBe("500px");
+        main.getBoundingClientRect();
+        for (const animation of main.getAnimations()) {
+          animation.finish();
+        }
+        expect(win.getComputedStyle(main).marginRight).not.toBe("500px");
+      };
+      root.dataset.laolaoMode = "chat";
+      released();
+      root.dataset.laolaoMode = "metre";
+      root.dataset.metreBoard = "overlay";
+      released();
+    } finally {
+      frame.remove();
+    }
+  },
+);

@@ -11,7 +11,7 @@ const guardedCss = strip(readFileSync(join(import.meta.dirname, "cle-stage.css")
 // The zero-specificity coexistence predicate does not change the theme tokens.
 const css = guardedCss
   .replace(
-    /:where\(\s*(?::root)?\s*:not\(:has\(> head > link\[rel~="stylesheet"\]\[href\*="laolao-cle-stage\.css"\]\)\)\s*\)/g,
+    /:where\(\s*(?::root)?\s*:not\(:has\(> head > link\[rel~="stylesheet"\]\[href\*="laolao-cle-stage\.css"\]:not\(\[disabled\]\)\)\)\s*\)/g,
     "",
   )
   .replace(/\s+\{/g, " {");
@@ -128,9 +128,23 @@ describe("native stylesheet unlocks", () => {
       const predicate = `link[rel~="stylesheet"][href*="laolao-${name}.css"]`;
       // Every ordinary selector group must be guarded, including selectors in
       // media queries. Keyframe steps are not selectors.
-      const groups = [...native.matchAll(/([^{}]+)\{/g)]
-        .map((match) => match[1].trim())
-        .filter((selector) => !selector.startsWith("@") && !/^(?:from|to|\d+%)$/.test(selector));
+      const contexts: string[] = [];
+      const groups: string[] = [];
+      for (const [, prelude, delimiter] of native.matchAll(/([^{}]*)([{}])/g)) {
+        if (delimiter === "}") {
+          contexts.pop();
+          continue;
+        }
+        const selector = prelude.trim();
+        contexts.push(selector);
+        if (!selector.startsWith("@") && !/^(?:from|to|\d+%)$/.test(selector)) {
+          // Children of @scope inherit its root predicate; @media does not
+          // establish an owner. Never credit an unrelated neighboring scope.
+          groups.push(
+            [...contexts.slice(0, -1).filter((s) => s.startsWith("@scope ")), selector].join(" "),
+          );
+        }
+      }
       expect(groups.length).toBeGreaterThan(0);
       for (const group of groups) {
         // The guard uses a selector list without commas; matching it once per

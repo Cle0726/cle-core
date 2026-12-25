@@ -4779,6 +4779,10 @@ html[data-pinkie-desk-split] .pk-tonight-main > i {
 #pinkie-study-desk.pk-ink .rail-foot button {
   color: var(--pk-ink-3);
 }
+/* Keep the original footer hover ink above the more specific ink-layer idle color. */
+#pinkie-study-desk.pk-ink .rail-foot button:hover {
+  color: var(--ink);
+}
 #pinkie-study-desk.pk-ink .rail-foot button .desk-icon {
   width: 24px;
   height: 24px;

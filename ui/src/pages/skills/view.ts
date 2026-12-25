@@ -237,6 +237,25 @@ function skillLabel(label: string): string {
     .replace(/OpenClaw/gi, "网关");
 }
 
+/** Only the four status-tab labels are presentation copy; uploaded skill names
+ * and other user content (even a skill named "All") must never be rewritten. */
+export function localizeSkillStatusTab(button: Element): void {
+  for (const node of button.childNodes) {
+    if (node.nodeType !== Node.TEXT_NODE) {
+      continue;
+    }
+    const text = node.textContent ?? "";
+    const label = text.trim();
+    if (!STATUS_TABS.some((tab) => tab.label === label)) {
+      continue;
+    }
+    const translated = skillLabel(label);
+    if (translated !== label) {
+      node.textContent = text.replace(label, translated);
+    }
+  }
+}
+
 function shownLabel(count: number): string {
   return isPinkieSkillsPage() ? `显示 ${count} 个` : `${count} shown`;
 }

@@ -391,6 +391,200 @@ type LegacyRunStatusTestApi = {
 const RUN_STATUS_KEY = "__pinkieRunStatus";
 const runStatusWindow = window as Window & { [RUN_STATUS_KEY]?: LegacyRunStatusTestApi };
 
+type NativeLegacyRunStatusTestApi = LegacyRunStatusTestApi & {
+  render: (force?: boolean) => void;
+  verifyAlive: (key?: string) => Promise<void>;
+};
+const nativeLegacyBridge = () => runStatusWindow[RUN_STATUS_KEY] as NativeLegacyRunStatusTestApi;
+const bridgeSession = "agent:metre:one";
+const startOldRun = (runtime: ReturnType<typeof createRunStatusRuntime>) =>
+  runtime.event(
+    {
+      event: "agent",
+      payload: {
+        sessionKey: bridgeSession,
+        runId: "run-a",
+        stream: "lifecycle",
+        data: { phase: "start" },
+      },
+    },
+    Date.now() - 60_000,
+  );
+
+describe("retired run-status render and liveness compatibility", () => {
+  it("renders only the active pane, emits its view and makes no gateway request", async () => {
+    let active = "a";
+    const request = vi.fn(async () => null);
+    const changeA = vi.fn();
+    const changeB = vi.fn();
+    const emitA = vi.fn();
+    const emitB = vi.fn();
+    const a = createRunStatusRuntime({
+      request,
+      onChange: changeA,
+      emit: emitA,
+      metre: () => true,
+      isActive: () => active === "a",
+    });
+    const b = createRunStatusRuntime({
+      request,
+      onChange: changeB,
+      emit: emitB,
+      metre: () => true,
+      isActive: () => active === "b",
+    });
+    try {
+      await Promise.all([a.selectSession(bridgeSession), b.selectSession(bridgeSession)]);
+      startOldRun(b);
+      active = "b";
+      request.mockClear();
+      changeA.mockClear();
+      changeB.mockClear();
+      const bridge = nativeLegacyBridge();
+      bridge.render(true);
+      expect(changeA).not.toHaveBeenCalled();
+      expect(changeB).toHaveBeenCalledTimes(1);
+      expect(emitA).not.toHaveBeenCalled();
+      expect(emitB).toHaveBeenCalledWith(
+        "pinkie:run-view",
+        expect.objectContaining({
+          key: bridgeSession,
+          live: expect.objectContaining({ active: true }),
+        }),
+      );
+      expect(request).not.toHaveBeenCalled();
+      b.dispose();
+      bridge.render();
+      expect(changeB).toHaveBeenCalledTimes(1);
+    } finally {
+      a.dispose();
+      b.dispose();
+    }
+  });
+
+  it("coalesces an active session verification, requires the exact false evidence and never checks foreign or offline sessions", async () => {
+    let finish!: (value: unknown) => void;
+    const request = vi.fn(async (method: string) => {
+      if (method === "sessions.list") {
+        return new Promise<unknown>((resolve) => {
+          finish = resolve;
+        });
+      }
+      return method === "pinkie.run.status" ? { active: true, runId: "run-a" } : null;
+    });
+    const runtime = createRunStatusRuntime({ request, onChange: () => {}, isActive: () => true });
+    try {
+      await runtime.selectSession(bridgeSession);
+      startOldRun(runtime);
+      const bridge = nativeLegacyBridge();
+      request.mockClear();
+      await bridge.verifyAlive("agent:metre:another");
+      expect(request).not.toHaveBeenCalled();
+      const first = bridge.verifyAlive();
+      const second = bridge.verifyAlive(bridgeSession);
+      expect(request).toHaveBeenCalledTimes(1);
+      expect(request).toHaveBeenCalledWith("sessions.list", { agentId: "metre", limit: 200 });
+      finish({
+        sessions: [{ key: bridgeSession }, { key: "agent:metre:another", hasActiveRun: false }],
+      });
+      await Promise.all([first, second]);
+      expect(bridge.state?.live.active).toBe(true);
+
+      const actual = bridge.verifyAlive();
+      finish({ sessions: [{ key: bridgeSession, hasActiveRun: false }] });
+      await actual;
+      expect(bridge.state?.live.active).toBe(false);
+      expect(runtime.view().kind).toBe("interrupted");
+      await runtime.connection(false);
+      request.mockClear();
+      await bridge.verifyAlive();
+      expect(request).not.toHaveBeenCalled();
+    } finally {
+      runtime.dispose();
+    }
+  });
+
+  it("does not let an obsolete verification overwrite a different run or an inactive/replaced owner", async () => {
+    let finish!: (value: unknown) => void;
+    let active = true;
+    const request = vi.fn(async (method: string) => {
+      if (method === "sessions.list") {
+        return new Promise<unknown>((resolve) => {
+          finish = resolve;
+        });
+      }
+      return method === "pinkie.run.status" ? { active: true, runId: "run-a" } : null;
+    });
+    const change = vi.fn();
+    const runtime = createRunStatusRuntime({ request, onChange: change, isActive: () => active });
+    try {
+      await runtime.selectSession(bridgeSession);
+      startOldRun(runtime);
+      const bridge = nativeLegacyBridge();
+      const recent = bridge.verifyAlive();
+      runtime.event({
+        event: "agent",
+        payload: {
+          sessionKey: bridgeSession,
+          runId: "run-b",
+          stream: "lifecycle",
+          data: { phase: "start" },
+        },
+      });
+      change.mockClear();
+      finish({ sessions: [{ key: bridgeSession, hasActiveRun: false }] });
+      await recent;
+      expect(bridge.state?.live.active).toBe(true);
+      expect(change).not.toHaveBeenCalled();
+
+      startOldRun(runtime);
+      const oldOwner = bridge.verifyAlive();
+      active = false;
+      change.mockClear();
+      finish({ sessions: [{ key: bridgeSession, hasActiveRun: false }] });
+      await oldOwner;
+      expect(change).not.toHaveBeenCalled();
+      active = true;
+      expect(bridge.state?.live.active).toBe(true);
+
+      const oldSession = bridge.verifyAlive();
+      await runtime.selectSession("agent:metre:next");
+      change.mockClear();
+      finish({ sessions: [{ key: bridgeSession, hasActiveRun: false }] });
+      await oldSession;
+      expect(change).not.toHaveBeenCalled();
+      expect(bridge.state?.key).toBe("agent:metre:next");
+
+      await runtime.selectSession(bridgeSession);
+      startOldRun(runtime);
+      const displaced = bridge.verifyAlive();
+      const replacement = { state: null, refresh: vi.fn(async () => {}) };
+      runStatusWindow[RUN_STATUS_KEY] = replacement;
+      change.mockClear();
+      finish({ sessions: [{ key: bridgeSession, hasActiveRun: false }] });
+      await displaced;
+      expect(change).not.toHaveBeenCalled();
+      expect(runtime.view().kind).not.toBe("interrupted");
+      expect(runStatusWindow[RUN_STATUS_KEY]).toBe(replacement);
+      request.mockClear();
+      bridge.render();
+      await bridge.verifyAlive();
+      expect(request).not.toHaveBeenCalled();
+      expect(change).not.toHaveBeenCalled();
+
+      runtime.dispose();
+      request.mockClear();
+      bridge.render();
+      await bridge.verifyAlive();
+      expect(request).not.toHaveBeenCalled();
+      expect(change).not.toHaveBeenCalled();
+    } finally {
+      runtime.dispose();
+      delete runStatusWindow[RUN_STATUS_KEY];
+    }
+  });
+});
+
 describe("legacy run-status read-only bridge", () => {
   it("publishes the pure model API for retired-script readers without changing the live runtime", async () => {
     const request = vi.fn(async () => null);
