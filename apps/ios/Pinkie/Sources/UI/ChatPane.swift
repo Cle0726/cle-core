@@ -44,10 +44,7 @@ struct ChatPane<Desk: View>: View {
                 // Lines that come and go sit above the card, so its buttons stay where they are.
                 let more = self.cards.commands.count + self.cards.waiting.count - 1
                 if more > 0 { Text("还有 \(more) 件等你").font(.caption).foregroundStyle(Glass.inkSoft) }
-                // On its own backing: the page scrolls underneath.
-                if self.chat.errorText != nil {
-                    Problem(text: "这条没有完成，请重试。").padding(.horizontal, 16).padding(.vertical, 9).glass(.capsule)
-                }
+                SendProblem(chat: self.chat)
                 if let member = self.member { UsageNotice(member: member, action: self.onPlans) }
                 if let command = self.cards.commands.first {
                     CommandCard(cards: self.cards, command: command)
@@ -238,6 +235,24 @@ private struct Said: View {
             .padding(.vertical, 12)
             .background(Glass.cell, in: .rect(cornerRadius: 22, style: .continuous))
             .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// On its own backing: the page scrolls underneath. Its own view, so typing redraws only this line.
+private struct SendProblem: View {
+    let chat: OpenClawChatViewModel
+
+    var body: some View {
+        // Words that did not go are still in the composer: say so.
+        if let unsent = self.chat.unsentDraft, !(self.chat.input.isEmpty && self.chat.attachments.isEmpty) {
+            self.line(unsent.refused ? "没发出去，请重试。" : "没发出去，连上电脑后再发。")
+        } else if self.chat.errorText != nil {
+            self.line("这条没有完成，请重试。")
+        }
+    }
+
+    private func line(_ text: String) -> some View {
+        Problem(text: text).padding(.horizontal, 16).padding(.vertical, 9).glass(.capsule)
     }
 }
 

@@ -44,6 +44,8 @@ fun PinkieApp(viewModel: MainViewModel) {
     Box(Modifier.fillMaxSize()) {
       Backdrop {
         if (session == null) {
+          // Nothing typed under one account is left for the next.
+          LaunchedEffect(Unit) { app.pinkieDraft.clear() }
           SignInScreen(app)
           return@Backdrop
         }

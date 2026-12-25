@@ -4,6 +4,7 @@ import ai.openclaw.app.chat.ChatCommandEntry
 import ai.openclaw.app.chat.ChatMessage
 import ai.openclaw.app.chat.ChatOutboxItem
 import ai.openclaw.app.chat.ChatPendingToolCall
+import ai.openclaw.app.chat.ChatSendOutcome
 import ai.openclaw.app.chat.ChatSessionEntry
 import ai.openclaw.app.chat.MessageSpeechState
 import ai.openclaw.app.chat.OutgoingAttachment
@@ -874,4 +875,10 @@ class MainViewModel(
       thinking = thinking,
       attachments = attachments,
     )
+
+  suspend fun sendChatKeeping(
+    message: String,
+    attachments: List<OutgoingAttachment>,
+    key: String,
+  ): ChatSendOutcome = ensureRuntime().sendChatKeeping(message, attachments, key)
 }

@@ -8,6 +8,7 @@ import ai.openclaw.app.chat.ChatController
 import ai.openclaw.app.chat.ChatMessage
 import ai.openclaw.app.chat.ChatOutboxItem
 import ai.openclaw.app.chat.ChatPendingToolCall
+import ai.openclaw.app.chat.ChatSendOutcome
 import ai.openclaw.app.chat.ChatSessionEntry
 import ai.openclaw.app.chat.ChatTranscriptCache
 import ai.openclaw.app.chat.MessageSpeechClient
@@ -3182,6 +3183,12 @@ class NodeRuntime private constructor(
     thinking: String,
     attachments: List<OutgoingAttachment>,
   ): Boolean = chat.sendMessageAwaitAcceptance(message = message, thinkingLevel = thinking, attachments = attachments)
+
+  suspend fun sendChatKeeping(
+    message: String,
+    attachments: List<OutgoingAttachment>,
+    key: String,
+  ): ChatSendOutcome = chat.sendKeeping(message, attachments, key)
 
   fun refreshChatCommands() {
     chat.refreshCommands()
