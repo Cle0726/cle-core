@@ -742,6 +742,13 @@ class ChatController internal constructor(
     }
   }
 
+  /** Sends for a composer that holds on to its words; [key] names the message. */
+  suspend fun sendKeeping(
+    message: String,
+    attachments: List<OutgoingAttachment>,
+    key: String,
+  ): ChatSendOutcome = if (sendMessageAwaitAcceptance(message, "", attachments)) ChatSendOutcome.Sent else ChatSendOutcome.Refused
+
   /**
    * Sends a chat message and returns once the gateway accepts or rejects the request.
    * A blank [thinkingLevel] is left out, so the computer uses its own level for the session.

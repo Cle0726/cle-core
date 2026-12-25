@@ -115,6 +115,20 @@ data class ChatHistory(
 /**
  * User-selected attachment payload sent to the gateway as inline base64.
  */
+/** What became of a message from a composer that keeps it until the computer has it. */
+enum class ChatSendOutcome {
+  Sent,
+
+  /** Nothing left the phone. */
+  Offline,
+
+  /** The computer said no. */
+  Refused,
+
+  /** It may or may not have arrived. */
+  Unconfirmed,
+}
+
 data class OutgoingAttachment(
   val type: String,
   val mimeType: String,

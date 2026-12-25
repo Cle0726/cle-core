@@ -91,6 +91,10 @@ public final class OpenClawChatViewModel {
     let haptics: OpenClawChatHaptics
     let transcriptCache: (any OpenClawChatTranscriptCache)?
     let outbox: (any OpenClawChatCommandOutbox)?
+    /// For a composer that keeps a message until the computer has it, instead of queueing it.
+    let keepsUnsentDraft: Bool
+    /// The message left in the composer because it did not get through.
+    public internal(set) var unsentDraft: OpenClawChatUnsentDraft?
     @ObservationIgnored
     private let modelPickerStore: ChatModelPickerStore
     /// Per-message outbox display state; rows without an entry are normal
@@ -264,6 +268,7 @@ public final class OpenClawChatViewModel {
         haptics: OpenClawChatHaptics = OpenClawChatHaptics(),
         transcriptCache: (any OpenClawChatTranscriptCache)? = nil,
         outbox: (any OpenClawChatCommandOutbox)? = nil,
+        keepsUnsentDraft: Bool = false,
         modelPickerStore: ChatModelPickerStore = ChatModelPickerStore(),
         initialThinkingLevel: String? = nil,
         onSessionChanged: (@MainActor (String) -> Void)? = nil,
@@ -278,6 +283,7 @@ public final class OpenClawChatViewModel {
         self.modelPickerFavorites = modelPickerStore.favorites
         self.modelPickerRecents = modelPickerStore.recents
         self.outbox = outbox
+        self.keepsUnsentDraft = keepsUnsentDraft
         let normalizedAgentId = activeAgentId?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         self.activeAgentId = normalizedAgentId?.isEmpty == false ? normalizedAgentId : nil
         let normalizedRoutingContract = sessionRoutingContract?

@@ -10,7 +10,6 @@ import ai.openclaw.app.pinkie.PinkieCard
 import ai.openclaw.app.pinkie.PinkieCards
 import ai.openclaw.app.ui.chat.ChatMarkdown
 import ai.openclaw.app.ui.chat.ChatTimelineItem
-import ai.openclaw.app.ui.chat.PendingAttachment
 import ai.openclaw.app.ui.chat.buildChatTimeline
 import ai.openclaw.app.ui.chat.chatTimelineItemKey
 import ai.openclaw.app.ui.chat.loadSizedImageAttachment
@@ -18,7 +17,6 @@ import ai.openclaw.app.ui.chat.outboxItemsForSession
 import ai.openclaw.app.ui.chat.rememberBase64ImageState
 import ai.openclaw.app.ui.chat.rememberChatReaderScrollController
 import ai.openclaw.app.ui.chat.resolveInitialChatLoadSessionKey
-import ai.openclaw.app.ui.chat.toOutgoingAttachment
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
@@ -80,12 +78,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -98,6 +96,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewModelScope
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
 import kotlinx.coroutines.Dispatchers
@@ -427,11 +426,21 @@ private fun Composer(
   behind: HazeState,
 ) {
   val running by viewModel.pendingRunCount.collectAsState()
-  var input by rememberSaveable { mutableStateOf("") }
-  val attachments = remember { mutableStateListOf<PendingAttachment>() }
   val scope = rememberCoroutineScope()
   val app = LocalContext.current.applicationContext as NodeApp
+  val draft = app.pinkieDraft
+  val input = draft.text
+  val attachments = draft.files
   val resolver = app.contentResolver
+  val sessionKey by viewModel.chatSessionKey.collectAsState()
+  val messages by viewModel.chatMessages.collectAsState()
+  LaunchedEffect(messages) { draft.confirm(messages) }
+  // Android may end the app while it is in the background; the words come back with the page.
+  var kept by rememberSaveable { mutableStateOf("") }
+  LaunchedEffect(Unit) {
+    if (draft.text.isEmpty()) draft.text = kept
+    snapshotFlow { draft.text }.collect { kept = it }
+  }
   val shared by app.pinkieShare.pending.collectAsState()
   // A draft that arrived from outside (a suggestion, another app) lights the field for a moment.
   var lit by remember { mutableStateOf(false) }
@@ -443,10 +452,10 @@ private fun Composer(
   }
   val glow by animateColorAsState(if (lit) MaterialTheme.colorScheme.primary else Color.Transparent, tween(250), label = "glow")
   LaunchedEffect(shared) {
-    val draft = shared ?: return@LaunchedEffect
+    val arrived = shared ?: return@LaunchedEffect
     val loaded =
       withContext(Dispatchers.IO) {
-        draft.images.mapNotNull { uri ->
+        arrived.images.mapNotNull { uri ->
           try {
             loadSizedImageAttachment(resolver, uri)
           } catch (_: IOException) {
@@ -459,10 +468,10 @@ private fun Composer(
         }
       }
     // Taking the draft changes this effect's key and cancels it, so nothing may suspend after this line.
-    app.pinkieShare.consume(draft)
+    app.pinkieShare.consume(arrived)
     lit = true
-    if (draft.text.isNotEmpty()) {
-      input = if (input.isBlank()) draft.text else "$input\n${draft.text}"
+    if (arrived.text.isNotEmpty()) {
+      draft.text = if (draft.text.isBlank()) arrived.text else "${draft.text}\n${arrived.text}"
     }
     attachments.addAll(loaded)
   }
@@ -484,22 +493,9 @@ private fun Composer(
         attachments.addAll(loaded)
       }
     }
-  val send = {
-    val text = input.trim()
-    if (text.isNotEmpty() || attachments.isNotEmpty()) {
-      val files = attachments.toList()
-      input = ""
-      attachments.clear()
-      scope.launch {
-        // No level to pick on the phone: the computer decides.
-        val accepted = viewModel.sendChatAwaitAcceptance(message = text, thinking = "", attachments = files.map { it.toOutgoingAttachment() })
-        // Refused: give the text back unless something new was typed meanwhile.
-        if (!accepted) {
-          if (input.isEmpty()) input = text
-          if (attachments.isEmpty()) attachments.addAll(files)
-        }
-      }
-    }
+  // Not the page's scope: a send must finish, and give the words back, after the page is left.
+  val send: () -> Unit = {
+    viewModel.viewModelScope.launch { draft.send(sessionKey, viewModel::sendChatKeeping) }
   }
   Column(
     modifier =
@@ -528,7 +524,7 @@ private fun Composer(
       IconButton(onClick = { pick.launch("image/*") }, interactionSource = plus, modifier = Modifier.size(46.dp).jelly(plus, down = 0.82f)) { Icon(Icons.Default.Add, contentDescription = "加图片") }
       BasicTextField(
         value = input,
-        onValueChange = { input = it },
+        onValueChange = { draft.text = it },
         maxLines = 6,
         textStyle = MaterialTheme.typography.bodyLarge.copy(color = LocalGlass.current.ink),
         cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
