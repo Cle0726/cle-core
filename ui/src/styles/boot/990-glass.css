@@ -1,7 +1,7 @@
 /* 碧琪毛玻璃：和手机端同一套规格（圆角、玻璃、墨色按钮），最后加载。
    五个模式各自的强调色保留；Metre 只改圆角和浮层，颜色仍由它自己的皮肤决定。
    玻璃（backdrop-filter）只用在浮在内容上的东西：侧栏、输入框、菜单、弹窗；
-   长列表、消息气泡一律不用，流式输出时不掉帧。 */
+   长列表、消息一律不用，流式输出时不掉帧。 */
 
 html:not(#_g1):not(#_g2) {
   --radius-sm: 10px;
@@ -25,7 +25,6 @@ html[data-theme-mode="light"]:not(#_g1):not(#_g2) {
   --glass-solid: #ffffff;
   --glass-elevated: var(--glass-cell);
   --glass-line: rgba(29, 24, 27, 0.08);
-  --glass-mine: rgba(249, 198, 217, 0.8);
   --glass-ink: #1d181b;
   --glass-ink-soft: #6a5c64;
   --glass-on-ink: #ffffff;
@@ -42,7 +41,6 @@ html[data-pinkie-night]:not(#_g1):not(#_g2) {
   /* 有代码按 --bg-elevated 的亮度判日夜（工作台、编辑器配色），夜间必须是不透明深色。 */
   --glass-elevated: #30272e;
   --glass-line: rgba(255, 255, 255, 0.1);
-  --glass-mine: rgba(107, 47, 76, 0.8);
   --glass-ink: #f6edf1;
   --glass-ink-soft: #bba9b2;
   --glass-on-ink: #1d181b;
@@ -211,43 +209,8 @@ html:not(#_g1):not(#_g2) .agent-chat__input::after {
   border-radius: 26px;
 }
 
-/* ── 对话气泡：对方是白色内容格，自己是浅粉（和手机端一致）───────
-   super-pinkie 还在注入的旧分隔线样式 laolao-divider.css 用了三个 id 加 !important，
-   这里用四个盖过去；那个文件下线后 !important 可以一起去掉。 */
-html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3):not(#_g4)
-  .chat-group.assistant:not(.chat-group--forwarded)
-  .chat-group-messages
-  > .chat-bubble:not(.chat-bubble--tool-shell):not(.chat-reading-indicator):not(
-    .chat-bubble--workspace-conflict
-  ) {
-  padding: 14px 18px !important;
-  border: 1px solid var(--glass-edge) !important;
-  border-radius: 22px !important;
-  background: var(--glass-cell) !important;
-  box-shadow: none !important;
-}
-html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3):not(#_g4)
-  .chat-group.user
-  .chat-bubble:not(.chat-bubble--tool-shell) {
-  padding: 10px 16px !important;
-  border: 0 !important;
-  border-radius: 22px !important;
-  background: var(--glass-mine) !important;
-  box-shadow: none !important;
-}
-html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3):not(#_g4)
-  .chat-group
-  :is(.chat-bubble, .chat-group-content)
-  .chat-text
-  :is(p, li, span, strong, em, blockquote, h1, h2, h3, h4, td, th),
-html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3):not(#_g4)
-  .chat-group
-  :is(.chat-bubble, .chat-group-content)
-  .chat-text {
-  color: var(--glass-ink) !important;
-  text-shadow: none !important;
-}
-/* 自己气泡里悬停才出现的按钮挪到气泡左侧，不在气泡里撑出空白。 */
+/* ── 对话：不套气泡，竖线和分隔线排版由 laolao-divider.css 画。背景保持整窗一张壁纸 ── */
+/* 自己的话旁边悬停才出现的按钮放到左侧，不把右边的竖线撑长一截空白。 */
 html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2)
   .chat-group.user
   .chat-bubble:has(> .pinkie-msg-row--user) {
@@ -266,20 +229,6 @@ html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2)
 }
 html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3):not(#_g4) .chat-thread {
   background: none !important;
-}
-html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3):not(#_g4)
-  .chat-thread-inner
-  > .chat-group.user {
-  margin-top: 16px !important;
-  padding-top: 0 !important;
-}
-html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3):not(#_g4)
-  .chat-thread-inner
-  > .chat-group.user::before,
-html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3):not(#_g4)
-  .chat-thread-inner
-  > .chat-group.user::after {
-  display: none !important;
 }
 
 /* 代码块里的字不再单独垫一层底色：旧皮肤给 pre 和里面的 code 各垫一层，夜间看着像被选中了。 */
@@ -399,22 +348,6 @@ html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3)
   .laolao-mode-dock-trigger:is(:hover, [aria-expanded="true"]) {
   background: var(--glass-line) !important;
   color: var(--glass-ink) !important;
-}
-
-/* 对方头像的底边对齐气泡底边：原来对的是整组底部（气泡下面还有型号和按钮那一行）。 */
-html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3)
-  .chat-group.assistant
-  > .chat-group-messages
-  > .chat-group-footer {
-  height: 22px;
-  margin-top: 4px;
-  flex-wrap: nowrap;
-}
-html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3)
-  .chat-group.assistant:has(> .chat-group-messages > .chat-group-footer)
-  > .chat-avatar {
-  /* 组内间距 2 + 上边距 4 + 行高 22 */
-  margin-bottom: 28px;
 }
 
 /* ── 设置页顶部那两条（保存、搜索）：浅色下和卡片一样是浅玻璃，不是灰底 ── */
