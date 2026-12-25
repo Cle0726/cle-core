@@ -491,11 +491,10 @@ export function createChatViewport(options: ChatViewportOptions = {}): ChatViewp
     }
   }
 
-  function syncRows(c: Controller): void {
-    c.syncFrame = 0;
-    if (!valid(c) || c.native) {
-      return;
-    }
+  // Reconcile membership independently of snapshot/scroll work so diagnostics
+  // can release stale references even when a fixed-size replacement caused no
+  // resize or intersection event. The native virtualizer never enters here.
+  function reconcileRows(c: Controller): void {
     const kids = groups(c.inner);
     const current = new Set(kids);
     c.rows = kids;
@@ -514,6 +513,14 @@ export function createChatViewport(options: ChatViewportOptions = {}): ChatViewp
       c.observed.add(el);
       c.io?.observe(el);
     }
+  }
+
+  function syncRows(c: Controller): void {
+    c.syncFrame = 0;
+    if (!valid(c) || c.native) {
+      return;
+    }
+    reconcileRows(c);
     wakeNearby(c);
     if (!c.pendingSnapshot) {
       c.lastSnapshot = captureController(c);
@@ -532,6 +539,12 @@ export function createChatViewport(options: ChatViewportOptions = {}): ChatViewp
     }
     const width = Math.round(c.thread.getBoundingClientRect().width);
     if (!width || width === c.width) {
+      // A height-only change can remove or replace ordinary rows without a
+      // native pane render. Reconcile on the existing coalesced lifecycle frame.
+      const kids = groups(c.inner);
+      if (kids.length !== c.rows.length || kids.some((el, index) => el !== c.rows[index])) {
+        schedule(c);
+      }
       return;
     }
     c.width = width;
@@ -676,7 +689,10 @@ export function createChatViewport(options: ChatViewportOptions = {}): ChatViewp
         const snapshot = captureController(c);
         for (const entry of entries) {
           const target = entry.target as HTMLElement;
-          if (target.parentElement !== inner) {
+          if (target.parentElement !== inner || !target.classList.contains("chat-group")) {
+            // The queued result predates removal/replacement. Never park this
+            // stale target; release its observation on the same render frame.
+            schedule(c);
             continue;
           }
           deferred.delete(target);
@@ -793,13 +809,18 @@ export function createChatViewport(options: ChatViewportOptions = {}): ChatViewp
     preserve,
     inspect: () => {
       prune();
-      return Array.from(controllers.values(), (c) => ({
-        native: c.native,
-        observed: c.observed.size,
-        mountedRows: c.native
-          ? c.inner.querySelectorAll(".chat-virtual-row").length
-          : groups(c.inner).length,
-      }));
+      return Array.from(controllers.values(), (c) => {
+        if (!c.native && valid(c)) {
+          reconcileRows(c);
+        }
+        return {
+          native: c.native,
+          observed: c.observed.size,
+          mountedRows: c.native
+            ? c.inner.querySelectorAll(".chat-virtual-row").length
+            : c.rows.length,
+        };
+      });
     },
     sync: (pane) => {
       if (!installed) {
