@@ -524,6 +524,59 @@ describe("native Metre board host data", () => {
       boot?.dispose();
     }
   });
+  it("keeps the live raw summary focus and expansion only within the current session", async () => {
+    document.documentElement.setAttribute("data-laolao-mode", "metre");
+    history.replaceState({}, "", "?session=" + encodeURIComponent(key));
+    const created = createMetreBoard({ doc: document, win: window });
+    target["__pinkieMetreBoard"] = created.api;
+    created.api.open("raw");
+    let count = 1;
+    const request = vi.fn(async (method: string, params?: unknown) => {
+      if (method === "pinkie.metre.board") {
+        return {
+          ...view,
+          sessionKey: (params as { sessionKey?: string } | undefined)?.sessionKey,
+          raw: Array.from({ length: count }, () => view.raw[0]),
+        };
+      }
+      if (method === "pinkie.metre.memory") {
+        return { items: [], byCategory: {} };
+      }
+      return { stats: [] };
+    });
+    const boot = startMetreBoardBoot(target, { request });
+    const raw = () => document.querySelector<HTMLDetailsElement>(".pk-mb-raw")!;
+    const summary = () => raw().querySelector("summary")!;
+    try {
+      await boot?.refresh();
+      raw().open = true;
+      summary().focus();
+      expect(document.activeElement).toBe(summary());
+      count++;
+      await boot?.refresh();
+      expect(summary().textContent).toBe("展开 2 条事件");
+      expect(raw().open).toBe(true);
+      expect(document.activeElement).toBe(summary());
+      raw().open = false;
+      const close = document.querySelector<HTMLButtonElement>(".pk-metre-board__close")!;
+      close.focus();
+      count++;
+      await boot?.refresh();
+      expect(raw().open).toBe(false);
+      expect(document.activeElement).toBe(close);
+      raw().open = true;
+      summary().focus();
+      history.replaceState({}, "", "?session=agent%3Ametre%3Aother");
+      window.dispatchEvent(new Event("pinkie:session-selected"));
+      count++;
+      await boot?.refresh();
+      expect(raw().open).toBe(false);
+      expect(document.activeElement).not.toBe(summary());
+    } finally {
+      boot?.dispose();
+      created.dispose();
+    }
+  });
   it("mounts the native board DOM, retains a focused voice draft, and retires late actions across selection", async () => {
     document.documentElement.setAttribute("data-laolao-mode", "metre");
     history.replaceState({}, "", "?session=" + encodeURIComponent(key));

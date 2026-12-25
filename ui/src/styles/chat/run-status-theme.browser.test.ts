@@ -135,7 +135,7 @@ it.each(["light", "dark"])(
       expect(css(".pk-run__dot").display).toBe("none");
       expect(css(".pk-run__meta").fontSize).toBe("12px");
       expect(css(".pk-run__meta").color).toBe(
-        theme === "dark" ? "rgb(179, 159, 170)" : "rgb(140, 90, 115)",
+        theme === "dark" ? "rgb(168, 149, 159)" : "rgb(140, 90, 115)",
       );
       expect(css(".pk-run__btn").height).toBe("26px");
       expect(css(".pk-run__btn").backgroundColor).toBe(

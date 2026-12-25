@@ -215,6 +215,82 @@ describe("message-actions bridge members", () => {
     await expect(bridge?.reloadHistory(pane, "")).resolves.toBeUndefined();
   });
 
+  it("recovers adopted history through the independent sidebar when the native client is absent", async () => {
+    const gwRequest = vi.fn(async () => ({ messages: history }));
+    const { target } = makeTarget({ __laolaoSidebar: { gwRequest } });
+    const bridge = startMessageActionsBridge(target);
+    const pane = {
+      state: { sessionKey: "agent:main:a", chatMessages: [] as unknown[], connected: false },
+      requestUpdate: vi.fn(),
+    };
+    await bridge?.reloadHistory(pane, "agent:main:a");
+    expect(gwRequest).toHaveBeenCalledExactlyOnceWith(
+      "chat.history",
+      { sessionKey: "agent:main:a", limit: 200 },
+      20_000,
+    );
+    expect(pane.state.chatMessages).toEqual(history);
+  });
+
+  it.each(["session", "client", "epoch", "sidebar", "history", "busy", "invalid"])(
+    "drops an adopted sidebar read after %s changes",
+    async (change) => {
+      let resolve!: (value: unknown) => void;
+      const gwRequest = vi.fn(
+        () =>
+          new Promise<unknown>((done) => {
+            resolve = done;
+          }),
+      );
+      const { target } = makeTarget({ __laolaoSidebar: { gwRequest } });
+      const bridge = startMessageActionsBridge(target);
+      const before = [{ role: "user", content: "old" }];
+      const state = {
+        sessionKey: "agent:main:a",
+        currentSessionId: "id-a",
+        chatMessages: before,
+        connected: false,
+        client: undefined as unknown,
+        chatRunId: "",
+      };
+      const pane = {
+        state,
+        attachmentSessionGeneration: 1,
+        connectionGeneration: 1,
+        requestUpdate: vi.fn(),
+      };
+      const pending = bridge!.reloadHistory(pane, state.sessionKey);
+      if (change === "session") {
+        state.sessionKey = "agent:main:b";
+      }
+      if (change === "client") {
+        state.client = { request: vi.fn() };
+      }
+      if (change === "epoch") {
+        pane.attachmentSessionGeneration++;
+      }
+      if (change === "sidebar") {
+        target["__laolaoSidebar"] = { gwRequest: vi.fn() };
+      }
+      if (change === "history") {
+        state.chatMessages = [{ role: "assistant", content: "new" }];
+      }
+      if (change === "busy") {
+        state.chatRunId = "new-run";
+      }
+      const preserved = state.chatMessages;
+      resolve(
+        change === "invalid"
+          ? { messages: history, sessionId: "id-b" }
+          : { messages: history, sessionId: "id-a" },
+      );
+      await pending;
+      expect(state.chatMessages).toBe(preserved);
+      expect(pane.requestUpdate).not.toHaveBeenCalled();
+      expect(gwRequest.mock.calls).toHaveLength(1);
+    },
+  );
+
   it("reloadHistory swallows a failed reload like the injection", async () => {
     const { target } = makeTarget();
     const bridge = startMessageActionsBridge(target, {
