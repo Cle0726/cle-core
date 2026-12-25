@@ -37,6 +37,8 @@ describe("metre-perm-controller", () => {
 
   it("localizes meta label/value under zh-CN + Metre", () => {
     expect(localizeMetaLabel("CWD", "zh-CN", metre)).toBe("工作目录");
+    expect(localizeMetaLabel("文件夹", "zh-CN", metre)).toBe("工作目录");
+    expect(localizeMetaLabel("文件夹", "en", metre)).toBe("文件夹");
     expect(localizeMetaLabel("已解析", "zh-CN", metre)).toBe("实际程序");
     expect(localizeMetaLabel("主机", "zh-CN", metre)).toBe("主机");
     expect(localizeMetaLabel("CWD", "en", metre)).toBe("CWD");
@@ -50,6 +52,7 @@ describe("metre-perm-controller", () => {
     for (const root of [classic, bare, null]) {
       expect(localizeExpirySubtitle("5m 后过期", "zh-CN", root)).toBe("5m 后过期");
       expect(localizeMetaLabel("CWD", "zh-CN", root)).toBe("CWD");
+      expect(localizeMetaLabel("文件夹", "zh-CN", root)).toBe("文件夹");
       expect(localizeMetaValue("安全", "allowlist", "zh-CN", root)).toBe("allowlist");
     }
   });

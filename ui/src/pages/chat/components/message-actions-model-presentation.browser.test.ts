@@ -1,6 +1,6 @@
 import { render } from "lit";
 import { afterEach, expect, it, vi } from "vitest";
-import { page } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 import type { ModelCatalogEntry } from "../../../api/types.ts";
 import { groupedPresentationModels } from "../../../lib/model-picker/catalog-order.ts";
 import type { MessageActionsRuntime } from "../message-actions-runtime.ts";
@@ -102,3 +102,49 @@ it("displays identical human catalog ordering in the real retry and anchored com
     controller.dispose();
   }
 });
+
+it.each(["换个模型重新回答", "复制方式", "不太好"])(
+  "dismisses %s with real Escape and outside pointer input without taking the selected action",
+  async (label) => {
+    const host = document.createElement("div");
+    const outside = document.createElement("button");
+    outside.textContent = "outside target";
+    roots.push(host, outside);
+    document.body.append(host, outside);
+    const runtime = {
+      act: vi.fn(async () => undefined),
+      rate: vi.fn(async () => undefined),
+      rating: () => null,
+    };
+    render(
+      renderNativeAssistantActions({
+        runtime: runtime as unknown as MessageActionsRuntime,
+        userId: "entry",
+        ownId: "reply",
+        markdown: "answer",
+        busy: false,
+        editable: true,
+        models: catalog,
+      }),
+      host,
+    );
+    const opener = host.querySelector<HTMLButtonElement>(`[aria-label="${label}"]`)!;
+    const popup = () => document.querySelector<HTMLElement>(".pinkie-msg-menu");
+    await page.getByRole("button", { name: label, exact: true }).click();
+    expect(popup()?.contains(document.activeElement)).toBe(true);
+    await userEvent.keyboard("{Escape}");
+    expect(popup()).toBeNull();
+    expect(document.activeElement).toBe(opener);
+
+    const outsideClick = vi.fn();
+    outside.addEventListener("click", outsideClick);
+    await page.getByRole("button", { name: label, exact: true }).click();
+    expect(popup()).not.toBeNull();
+    await page.getByRole("button", { name: "outside target", exact: true }).click();
+    expect(popup()).toBeNull();
+    expect(document.activeElement).toBe(outside);
+    expect(outsideClick).toHaveBeenCalledOnce();
+    expect(runtime.act).not.toHaveBeenCalled();
+    expect(runtime.rate).not.toHaveBeenCalled();
+  },
+);

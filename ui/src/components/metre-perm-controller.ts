@@ -39,7 +39,9 @@ export function localizeMetaLabel(label: string, locale: string, root?: ModeRoot
   if (!isMetreZhLocale(locale, root)) {
     return label;
   }
-  return metaFieldAlias("key", label) || label;
+  // The current zh-CN dictionary supplies "文件夹" instead of the older
+  // untranslated CWD label. The Metre approval card still calls it 工作目录.
+  return metaFieldAlias("key", label === "文件夹" ? "CWD" : label) || label;
 }
 
 /** Detail-row value under zh-CN, keyed by the row's rendered label text. */
