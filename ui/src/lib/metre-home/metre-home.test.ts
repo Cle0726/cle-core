@@ -3,7 +3,7 @@ import { describe, it, expect, vi } from "vitest";
 import {
   DAY,
   EGG_SHARE,
-  FESTIVAL_WEIGHT,
+  LIVE_KEY,
   HISTORY_KEY,
   EGG_KEY,
   NAME_KEY,
@@ -19,11 +19,12 @@ import {
   eggCandidates,
   shouldEgg,
   pickEgg,
+  pickLive,
   tokens,
   charDelay,
   createMetreHome,
 } from "./metre-home.ts";
-import type { MetreHomeDeps, PromptsData } from "./metre-home.ts";
+import type { MetreHomeDeps, PromptsData, TodayData } from "./metre-home.ts";
 
 const HOUR = 3600_000;
 const at = (hour: number, minute = 0) => new Date(2026, 0, 5, hour, minute, 0, 0).getTime();
@@ -154,36 +155,14 @@ describe("eggCandidates", () => {
     expect(eggs[0].type).toBe("greeting");
     expect(eggs[0].text).toContain("小鹿");
   });
-  it("puts the festival first when there is a big festival", () => {
-    const eggs = eggCandidates({
-      now: at(10),
-      name: "小鹿",
-      today: { festivals: [{ kind: "big", name: "除夕" }] },
-    });
-    expect(eggs[0].type).toBe("greeting");
-    expect(eggs[1]).toMatchObject({ type: "festival", text: expect.stringContaining("除夕") });
-  });
-  it("suppresses festival when lastType is festival", () => {
-    const eggs = eggCandidates({
-      now: at(10),
-      today: { festivals: [{ kind: "big", name: "除夕" }] },
-      lastType: "festival",
-    });
-    expect(eggs.some((egg) => egg.type === "festival")).toBe(false);
-  });
-  it("falls back to a holiday festival and skips term when term already shown", () => {
-    const eggs = eggCandidates({
-      now: at(10),
-      today: { holiday: "元旦", term: "小寒", season: "winter" },
-      eggsToday: { greeting: true, term: true },
-    });
-    expect(eggs.some((egg) => egg.type === "festival" && egg.text.includes("元旦"))).toBe(true);
-    expect(eggs.some((egg) => egg.type === "season")).toBe(false);
-  });
-  it("emits a season egg when no term and season is unseen", () => {
-    const eggs = eggCandidates({ now: at(10), today: { season: "autumn" } });
-    const season = eggs.find((egg) => egg.type === "season");
-    expect(season?.text.startsWith("秋天了")).toBe(true);
+  it("has no canned lines for festivals, holidays, solar terms or seasons", () => {
+    const today = {
+      festivals: [{ kind: "big", name: "除夕" }],
+      holiday: "春节",
+      term: "立春",
+      season: "winter",
+    } as TodayData;
+    expect(eggCandidates({ now: at(10), today }).map((egg) => egg.type)).toEqual(["greeting"]);
   });
   it("builds memory eggs from recent open and closed items", () => {
     const open = eggCandidates({
@@ -202,15 +181,10 @@ describe("eggCandidates", () => {
 });
 
 describe("shouldEgg / pickEgg", () => {
-  const festival = { type: "festival" as const, text: "节" };
+  const memory = { type: "memory" as const, text: "忆" };
   const greeting = { type: "greeting" as const, text: "候" };
   it("never eggs without candidates", () => {
     expect(shouldEgg({ candidates: [], shownToday: 0, eggsCount: 0 })).toBe(false);
-  });
-  it("always eggs first thing on a festival day", () => {
-    expect(
-      shouldEgg({ candidates: [festival, greeting], shownToday: 0, eggsCount: 0, random: () => 1 }),
-    ).toBe(true);
   });
   it("caps egg share at 30%", () => {
     // (2 + 1) / (5 + 1) = 0.5 > 0.3 → false
@@ -229,15 +203,15 @@ describe("shouldEgg / pickEgg", () => {
       shouldEgg({ candidates: [greeting], shownToday: 4, eggsCount: 0, random: () => 0.9 }),
     ).toBe(false);
   });
-  it("pickEgg prefers festival on the first egg of the day", () => {
-    expect(pickEgg([greeting, festival], () => 0.99, { first: true })).toBe(festival);
+  it("pickEgg gives every candidate the same chance", () => {
+    expect(pickEgg([greeting, memory], () => 0.1)).toBe(greeting);
+    expect(pickEgg([greeting, memory], () => 0.99)).toBe(memory);
+    expect(pickEgg([greeting, memory], () => 1)).toBe(memory);
   });
-  it("pickEgg weights festival 3× afterwards", () => {
-    // total = 3 + 1 = 4; roll in [0,1) lands on the first (greeting)
-    expect(pickEgg([greeting, festival], () => 0.1)).toBe(greeting);
-    // roll in [1,4) → festival
-    expect(pickEgg([greeting, festival], () => 0.7)).toBe(festival);
-    expect(FESTIVAL_WEIGHT).toBe(3);
+  it("pickLive skips lines shown within a day", () => {
+    expect(pickLive(["甲", "乙"], { 甲: at(10) }, at(11))).toBe("乙");
+    expect(pickLive(["甲"], { 甲: at(10) }, at(11))).toBeUndefined();
+    expect(pickLive(["甲"], { 甲: at(10) - 25 * 3600_000 }, at(10))).toBe("甲");
   });
 });
 
@@ -472,6 +446,45 @@ describe("createMetreHome render", () => {
     timer.run();
     expect(line()?.classList.contains("is-enter")).toBe(true);
     expect(home.current?.text).toBe(first);
+  });
+});
+
+describe("createMetreHome written lines", () => {
+  const reply = (lines: string[]) =>
+    vi.fn(async (method: string, _params: Record<string, unknown>) =>
+      method === "sessions.list"
+        ? {
+            sessions: [
+              { key: "agent:metre:a", label: "支付回调拆分" },
+              { key: "agent:main:b", label: "别的模式" },
+            ],
+          }
+        : method === "pinkie.home.lines"
+          ? { ok: true, lines }
+          : { ok: true },
+    );
+  it("waits for the written line when there was one last time, and asks with this mode's work only", async () => {
+    const rpc = reply(["[[回调]]先拆开，顺序很稳"]);
+    const { home, storage } = makeEnv({ rpc, isReducedMotion: () => true });
+    storage.setItem(LIVE_KEY, "true");
+    home.sync();
+    expect(home.current).toBeNull();
+    await vi.waitFor(() => expect(home.current?.text).toBe("[[回调]]先拆开，顺序很稳"));
+    const asked = rpc.mock.calls.find(([method]) => method === "pinkie.home.lines")?.[1];
+    expect(asked).toMatchObject({ mode: "metre", hour: 10, recent: [{ title: "支付回调拆分" }] });
+    home.show();
+    expect(home.current?.text).not.toBe("[[回调]]先拆开，顺序很稳");
+  });
+  it("shows the prompt bank at once without one, then the written line at the next change", async () => {
+    const { home, storage } = makeEnv({
+      rpc: reply(["新写的[[一句]]"]),
+      isReducedMotion: () => true,
+    });
+    home.sync();
+    expect(home.current).not.toBeNull();
+    await vi.waitFor(() => expect(storage.getItem(LIVE_KEY)).toBe("true"));
+    home.show();
+    expect(home.current?.text).toBe("新写的[[一句]]");
   });
 });
 
