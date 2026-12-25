@@ -3,6 +3,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { createSessionsListResult } from "../../../test-helpers/chat-model.ts";
 import { resetModelSurfaceStates } from "./chat-model-controls-surface.ts";
 import { renderChatModelControls, type ChatModelControlsProps } from "./chat-model-controls.ts";
+import pickerLayout from "../../../styles/chat/layout.css?inline";
 
 // The gateway can include per-model reasoning tiers beyond the base catalog type.
 const REASONING_LEVELS = {
@@ -89,4 +90,62 @@ it("paints each native semantic tier by day and night, respects reduced motion a
   );
   expect(onModelSelect).not.toHaveBeenCalled();
   expect(onThinkingSelect).not.toHaveBeenCalled();
+});
+
+it("keeps the native effort popup anchored when only the effort button changes size", async () => {
+  document.documentElement.setAttribute("data-laolao-mode", "chat");
+  const sheet = document.createElement("style");
+  sheet.textContent = pickerLayout;
+  document.head.append(sheet);
+  const pane = document.createElement("div");
+  pane.className = "chat-main";
+  pane.style.cssText = "position:fixed;inset:0 auto auto 0;width:100vw;height:650px;";
+  const composer = document.createElement("div");
+  composer.className = "agent-chat__composer-shell";
+  composer.style.cssText = "position:absolute;left:120px;top:420px;width:280px;height:120px;";
+  const root = document.createElement("div");
+  root.style.cssText = "display:flex;align-items:center;width:280px;height:30px;";
+  composer.append(root);
+  pane.append(composer);
+  document.body.append(pane);
+  roots.push(pane);
+  const props: ChatModelControlsProps = {
+    activeRunId: null,
+    connected: true,
+    draftScope: root,
+    gatewayAvailable: true,
+    loading: false,
+    modelCatalog: [{ id: "gpt-5", name: "GPT-5", provider: "openai", reasoning: true }],
+    modelSwitching: false,
+    sending: false,
+    sessionKey: "main",
+    sessionsResult: createSessionsListResult({ model: "gpt-5" }),
+    stream: null,
+    onRequestUpdate: () => paint(),
+  };
+  const paint = () => render(renderChatModelControls(props), root);
+  try {
+    paint();
+    const details = root.querySelector<HTMLDetailsElement>("details")!;
+    details.style.cssText = "flex:0 0 130px;width:130px;position:relative;";
+    const effort = root.querySelector<HTMLButtonElement>("[data-cle-effort-trigger]")!;
+    effort.style.cssText = "width:60px;max-width:none;flex:0 0 60px;";
+    effort.click();
+    const menu = details.querySelector<HTMLElement>("[data-pinkie-picker-surface]")!;
+    await vi.waitFor(() => expect(menu.hasAttribute("data-cle-popup-bounded")).toBe(true));
+    const left = () => Number.parseFloat(menu.style.getPropertyValue("--cle-picker-left"));
+    const initial = left();
+    expect(menu.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+      composer.getBoundingClientRect().top,
+    );
+    expect(getComputedStyle(effort).backgroundColor).not.toBe("rgba(0, 0, 0, 0)");
+    effort.style.cssText = "width:120px;max-width:none;flex:0 0 120px;";
+    await vi.waitFor(() => expect(left()).toBeCloseTo(initial + 60, 0));
+    expect(menu.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+      composer.getBoundingClientRect().top,
+    );
+  } finally {
+    render(null, root);
+    sheet.remove();
+  }
 });

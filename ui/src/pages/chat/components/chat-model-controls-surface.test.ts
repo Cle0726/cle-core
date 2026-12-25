@@ -4,6 +4,7 @@ import { render } from "lit";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ModelCatalogEntry } from "../../../api/types.ts";
 import { RECENT_MODELS_KEY } from "../../../lib/model-picker/catalog-order.ts";
+import { enhancementKey, tierChoiceKey } from "../../../lib/model-picker/reasoning-tiers.ts";
 import { createSessionsListResult } from "../../../test-helpers/chat-model.ts";
 import { pinkieSurfaceActive, resetModelSurfaceStates } from "./chat-model-controls-surface.ts";
 import {
@@ -70,6 +71,8 @@ beforeEach(() => {
   updates = 0;
   localStorage.removeItem(RECENT_MODELS_KEY);
   resetModelSurfaceStates();
+  localStorage.removeItem(enhancementKey("main"));
+  localStorage.removeItem(tierChoiceKey("main"));
   Reflect.deleteProperty(window, "Pinkie");
 });
 
@@ -79,12 +82,14 @@ afterEach(() => {
   document.documentElement.removeAttribute("data-laolao-mode");
   localStorage.removeItem(RECENT_MODELS_KEY);
   Reflect.deleteProperty(window, "Pinkie");
+  vi.unstubAllGlobals();
 });
 
 describe("stock Control UI (no data-laolao-mode)", () => {
   it("keeps the provider-grouped list and publishes nothing", () => {
     paint();
     expect(pinkieSurfaceActive()).toBe(false);
+    expect(container.querySelector("details")?.dataset.pinkieFallbackReady).toBeUndefined();
     expect(menu().hasAttribute("data-pinkie-picker-surface")).toBe(false);
     expect(menu().classList.contains("chat-controls__inline-select-menu--combined")).toBe(true);
     expect(search()).toBeNull();
@@ -101,6 +106,74 @@ describe("stock Control UI (no data-laolao-mode)", () => {
 describe("Pinkie shell", () => {
   beforeEach(() => {
     document.documentElement.setAttribute("data-laolao-mode", "chat");
+  });
+
+  it("publishes the real native catalog readiness, including a settled empty catalog", () => {
+    const details = () => container.querySelector<HTMLDetailsElement>("details")!;
+    paint({ modelCatalog: [], sessionsResult: null, modelsLoading: true });
+    expect(details().dataset.pinkieFallbackReady).toBe("0");
+    expect(menu().getAttribute("aria-busy")).toBe("true");
+    expect(rows()).toHaveLength(0);
+    expect(container.querySelector(".pinkie-model-empty")?.textContent).toContain("正在加载");
+
+    paint({ modelCatalog: CATALOG.slice(0, 1), modelsLoading: true });
+    expect(details().dataset.pinkieFallbackReady).toBe("0");
+    paint();
+    expect(details().dataset.pinkieFallbackReady).toBe("1");
+    expect(menu().getAttribute("aria-busy")).toBe("false");
+    expect(rows()).toHaveLength(3);
+
+    paint({ modelCatalog: [], modelSwitching: false });
+    expect(details().dataset.pinkieFallbackReady).toBe("1");
+    expect(rows()).toHaveLength(0);
+    expect(container.querySelector(".pinkie-model-empty")?.textContent).toContain("暂无可选模型");
+
+    paint({ connected: false });
+    expect(details().dataset.pinkieFallbackReady).toBe("0");
+  });
+
+  it("does not carry a drafted enhancement onto another model", async () => {
+    // getSafeLocalStorage deliberately avoids accessor globals in Vitest.
+    vi.stubGlobal("localStorage", localStorage);
+    const catalog: ModelCatalogEntry[] = [
+      { ...CATALOG[0]!, reasoning: true },
+      { ...CATALOG[1]!, reasoning: true },
+    ];
+    const onModelSelect = vi.fn().mockResolvedValue(true);
+    const onThinkingSelect = vi.fn().mockResolvedValue(true);
+    const extra = {
+      modelCatalog: catalog,
+      onModelSelect,
+      onThinkingSelect,
+      onRequestUpdate: () => paint(extra),
+    };
+    localStorage.setItem(enhancementKey("main"), "max");
+    localStorage.setItem(
+      tierChoiceKey("main"),
+      JSON.stringify({
+        model: "openai/gpt-5",
+        tier: "max",
+        backend: "",
+      }),
+    );
+    paint(extra);
+    const details = container.querySelector<HTMLDetailsElement>("details")!;
+    const effort = container.querySelector<HTMLButtonElement>("[data-cle-effort-trigger]")!;
+    effort.click();
+    const slider = details.querySelector<HTMLInputElement>("[data-chat-thinking-slider]")!;
+    slider.value = "8";
+    slider.dispatchEvent(new Event("input", { bubbles: true }));
+    expect(details.dataset.pinkieMaterial).toBe("ultra");
+    details.querySelector("summary")!.click();
+    tab("all").click();
+    row("gpt-5-mini").click();
+    expect(details.dataset.pinkieMaterial).not.toBe("ultra");
+    // Nothing was written to storage until the actual save.
+    expect(localStorage.getItem(enhancementKey("main"))).toBe("max");
+    details.querySelector<HTMLButtonElement>(".chat-controls__picker-actions .primary")!.click();
+    await vi.waitFor(() => expect(onModelSelect).toHaveBeenCalledWith("openai/gpt-5-mini", "main"));
+    await vi.waitFor(() => expect(localStorage.getItem(enhancementKey("main"))).toBeNull());
+    expect(localStorage.getItem(tierChoiceKey("main"))).toBeNull();
   });
 
   it("uses the actual selected endpoint to describe a folded family row", () => {
@@ -129,6 +202,12 @@ describe("Pinkie shell", () => {
     const [family] = rows();
     expect(rows()).toHaveLength(1);
     expect(family.getAttribute("aria-selected")).toBe("true");
+    expect(family.getAttribute("data-pinkie-family")).toBe("mm/gemini-3.6-flash-low");
+    expect(
+      container
+        .querySelector("[data-chat-thinking-slider]")
+        ?.getAttribute("data-pinkie-route-values"),
+    ).toBe("low,high");
     expect(family.getAttribute("data-pinkie-context")).toBe("64k");
     expect(family.getAttribute("title")).toBe("模型来源：mm/gemini-3.6-flash-high");
     expect(family.getAttribute("aria-label")).toContain("模型来源 mm/gemini-3.6-flash-high");
@@ -227,6 +306,7 @@ describe("Pinkie shell", () => {
       paint();
       expect(search()).toBeNull();
       expect(container.querySelector("[data-cle-native-model-picker]")).toBeNull();
+      expect(container.querySelector("details")?.dataset.pinkieFallbackReady).toBeUndefined();
     } finally {
       script.remove();
     }

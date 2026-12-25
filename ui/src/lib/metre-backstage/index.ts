@@ -6,6 +6,7 @@ export type {
   Connection,
   DescribeInput,
   DescribeResult,
+  DescribeResult,
   EngineAvailability,
   PageActivity,
   Summary,
