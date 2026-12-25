@@ -44,27 +44,18 @@ jobs:
       - name: Timetable from a stand-in school, to the reminder
         run: |
           python3 ../../shared/PinkieTimetable/fake_school.py > school.log 2>&1 & school=$!
-          trap 'kill $school 2>/dev/null || true; for t in 1 2 3 4 5; do xcrun simctl delete "pinkie-try-$GITHUB_RUN_ID-$t" 2>/dev/null || true; done' EXIT
-          kind=$(xcrun simctl list devices -j | python3 -c "import json,os,sys; d=json.load(sys.stdin)['devices']; print(next(p['deviceTypeIdentifier']+' '+k for k,v in d.items() for p in v if p['udid']==os.environ['PHONE']))")
-          # DIAGNOSTIC, to be removed: five tries, each failure says what was on the screen.
-          for try in 1 2 3 4 5; do
-            rm -rf timetable.xcresult shots
-            # Every try starts from a fresh phone and a fresh school, as a real run does.
-            kill $school 2>/dev/null || true; wait $school 2>/dev/null || true
-            python3 ../../shared/PinkieTimetable/fake_school.py > school.log 2>&1 & school=$!
-            # A new phone each time: the app's keychain outlives an uninstall, so the last try's sign-in would stay.
-            phone=$(xcrun simctl create "pinkie-try-$GITHUB_RUN_ID-$try" $kind)
-            xcrun simctl bootstatus "$phone" -b > /dev/null
-            if xcodebuild test -project Pinkie.xcodeproj -scheme Pinkie -destination "id=$phone" -only-testing:PinkieUITests/TimetableFlowTests \
-              -derivedDataPath build -resultBundlePath timetable.xcresult -skipPackagePluginValidation > timetable.log 2>&1; then echo "TRY $try passed"; xcrun simctl delete "$phone"; continue; fi
-            xcrun simctl delete "$phone"
-            echo "TRY $try failed"
-            grep -E "error:" timetable.log | sort -u | head -5
-            grep -E "^ +t = " timetable.log | grep -vE "Find|Requesting snapshot|Capturing|Query chain|Get number|Check for interrupting" | tail -60
-            mkdir -p shots && xcrun xcresulttool export attachments --path timetable.xcresult --output-path shots > /dev/null || true
-            cat shots/*.txt 2>/dev/null | grep -E "Keyboard|Key,|Continue|Sheet|Alert|Button|TextField|WebView|label: '" | grep -v "Key, " | head -90
+          trap 'kill $school' EXIT
+          for try in 1 2; do
+            rm -rf timetable.xcresult
+            xcodebuild test -project Pinkie.xcodeproj -scheme Pinkie -destination "id=$PHONE" -only-testing:PinkieUITests/TimetableFlowTests \
+              -derivedDataPath build -resultBundlePath timetable.xcresult -skipPackagePluginValidation > timetable.log 2>&1 && passed=1 && break
+            grep -E "error:|failed" timetable.log | sort -u | head -20
+            # Only a simulator that never came up earns a second try.
+            grep -qE "Failed to launch|Timed out while|Timed out waiting|failed to initialize|not ready|Lost connection|never finished bootstrapping" timetable.log || break
           done
-          exit 1
+          mkdir -p shots && xcrun xcresulttool export attachments --path timetable.xcresult --output-path shots || true
+          # Which pages the school was asked for shows how far the app came.
+          test -n "$passed" || { tail -40 school.log; exit 1; }
       - if: always()
         run: if [ -n "$PHONE" ]; then xcrun simctl delete "$PHONE"; fi
       - if: always()
