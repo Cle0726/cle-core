@@ -30,6 +30,7 @@ jobs:
     runs-on: ${{ fromJSON(vars.CLE_LINUX_RUNS_ON || '"ubuntu-latest"') }}
     outputs:
       matrix: ${{ steps.m.outputs.matrix }}
+      code: ${{ steps.m.outputs.code }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -42,14 +43,54 @@ jobs:
           lin='${{ vars.CLE_LINUX_RUNS_ON || '"ubuntu-latest"' }}'
           full='[{"os":'"$lin"',"label":"linux"},{"os":"windows-latest","label":"windows"},{"os":"macos-latest","label":"macos"}]'
           m="$full"
+          code=true
           if [ "${{ github.event_name }}" = "pull_request" ]; then
             files=$(git diff --no-renames --name-only "${{ github.event.pull_request.base.sha }}...${{ github.event.pull_request.head.sha }}" || true)
             if [ -n "$files" ] && ! printf '%s\n' "$files" | grep -qvE '^(ui/|apps/metre-web/|tools/pr-shots/|docs/)|\.md$'; then
               m='[{"os":'"$lin"',"label":"linux"}]'
             fi
+            # Kernel or UI code changed? Docs, screenshot scripts and metre-web do not count.
+            if [ -n "$files" ] && ! printf '%s\n' "$files" | grep -qvE '^(apps/metre-web/|tools/pr-shots/|docs/)|\.md$'; then
+              code=false
+            fi
           fi
           echo "matrix=$m" >> "$GITHUB_OUTPUT"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
           echo "legs: $m"
+
+  # Unit tests named in pinkie-patches.json. Runs beside build-and-test (no build needed)
+  # so it does not lengthen the wait; the reverse test does not depend on it.
+  patch-tests:
+    name: patch-tests
+    needs: scope
+    if: needs.scope.outputs.code == 'true'
+    runs-on: ${{ fromJSON(vars.CLE_LINUX_RUNS_ON || '"ubuntu-latest"') }}
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js 24.16.0
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24.16.0"
+
+      - name: Enable Corepack & pnpm 11.2.2
+        shell: bash
+        run: |
+          corepack enable
+          corepack prepare pnpm@11.2.2 --activate
+
+      - name: Install dependencies (frozen lockfile)
+        shell: bash
+        run: pnpm install --frozen-lockfile
+
+      - name: Run the tests registered for C.le. patches
+        shell: bash
+        run: |
+          files="$(node scripts/list-pinkie-patch-tests.mjs)"
+          echo "$files"
+          node scripts/test-projects.mjs $files
 
   build-and-test:
     name: ${{ matrix.label }}
