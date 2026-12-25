@@ -385,6 +385,74 @@ describe("native output preview contract", () => {
     expect((await api.readPreview(a, "same", 1)).data).toBe("first");
     expect(a).toHaveBeenCalledTimes(2);
   });
+  it("marks the reply's own copy of a file that gets a preview card, in this turn only", () => {
+    const { api } = frameFixture();
+    const thread = box();
+    thread.innerHTML =
+      '<div class="chat-group assistant"><a data-pk-attachment-path="D:\\work\\report.pdf">上一轮</a></div>' +
+      '<div class="chat-group user"></div>' +
+      '<div class="chat-group assistant"><a data-pk-attachment-path="file:///D:/Work/report.pdf">附件</a>' +
+      '<img data-pk-attachment-path="D:\\work\\other.png"></div>';
+    const reply = thread.lastElementChild!;
+    const report = { id: "a", path: "D:\\work\\report.pdf", title: "report.pdf" };
+    api.mountExisting(
+      reply,
+      new Map([["a", { item: report, version: { v: 1, size: 20 } }]]),
+      () => {},
+      vi.fn(async () => text("")),
+    );
+    expect(
+      [...thread.querySelectorAll("[data-pk-attachment-path]")].map((node) =>
+        node.hasAttribute("data-pk-carded"),
+      ),
+    ).toEqual([false, true, false]);
+  });
+  it("mounts into a shadow root, which has no class list", () => {
+    const { api } = frameFixture();
+    const root = box().attachShadow({ mode: "open" });
+    const report = { id: "a", path: "D:\\work\\report.pdf", title: "report.pdf" };
+    const entries = new Map([["a", { item: report, version: { v: 1, size: 20 } }]]);
+    expect(() =>
+      api.mountExisting(
+        root as unknown as Element,
+        entries,
+        () => {},
+        vi.fn(async () => text("")),
+      ),
+    ).not.toThrow();
+  });
+  it("gives an image delivery its thumbnail inside the card", () => {
+    const { api } = frameFixture();
+    const reply = box(),
+      card = box();
+    reply.append(card);
+    card.className = "laolao-delivery-card";
+    card.setAttribute("data-laolao-material-path", "chart.png");
+    const image = { id: "chart", path: "chart.png", title: "chart.png", kind: "image" };
+    api.mountExisting(
+      reply,
+      new Map([["chart", { item: image, version: { v: 1, size: 20 } }]]),
+      () => {},
+      vi.fn(async () => text("")),
+    );
+    expect(card.querySelector(".pinkie-output-stage img")).not.toBeNull();
+  });
+  it("never paints source code as a cover in the thread, documents still get one", () => {
+    const { api } = frameFixture();
+    const read = vi.fn(async () => text("print('hi')"));
+    for (const [path, covered] of [
+      ["gen.py", false],
+      ["page.js", false],
+      ["build.log", false],
+      ["notes.md", true],
+      ["data.csv", true],
+    ] as const) {
+      const card = box();
+      api.mountCard(card, { id: path, path, title: path }, { v: 1, size: 20 }, () => {}, read);
+      expect(card.querySelector(".pinkie-cover") !== null, path).toBe(covered);
+      expect(api.isDocument(path), path).toBe(true);
+    }
+  });
   it("mounts exactly the matching recorded delivery, preserves file actions, removes stale version covers", async () => {
     const { api, flushFrame } = frameFixture();
     const reply = box(),
