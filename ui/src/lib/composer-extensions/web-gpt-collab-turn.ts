@@ -33,6 +33,9 @@ export interface WebGptCollabTurnDeps {
 export interface WebGptCollabTurn {
   prepare(preview?: string, isCurrent?: () => boolean): Promise<WebGptTurnResult>;
   isArming(): boolean;
+  isBrowserBusy(): boolean;
+  runBrowserManagement(operation: () => void): Promise<void>;
+  openChatGpt(isCurrent: () => boolean): Promise<{ recoveredFromStaleConversation?: boolean }>;
 }
 
 type Snapshot = Record<string, unknown> & {
@@ -91,6 +94,29 @@ const str = (value: unknown): string => (typeof value === "string" ? value : "")
 export function createWebGptCollabTurn(deps: WebGptCollabTurnDeps): WebGptCollabTurn {
   const { env, state, onSync } = deps;
   let arming: Promise<WebGptTurnResult> | null = null;
+  let browserOwner: "turn" | "management" | null = null;
+  const browserBusyMessage = "网页 GPT 正在协作或打开管理页面，请等待当前操作结束";
+  const acquireManagement = () => {
+    if (browserOwner !== null) {
+      throw new TurnError(browserBusyMessage);
+    }
+    browserOwner = "management";
+    onSync();
+  };
+  const releaseManagement = () => {
+    browserOwner = null;
+    onSync();
+  };
+  const runBrowserManagement = async (operation: () => void): Promise<void> => {
+    acquireManagement();
+    try {
+      operation();
+    } finally {
+      // These existing host navigation/reset messages are fire-and-forget.
+      // Hold ownership across the dispatch, without inventing a completion ACK.
+      releaseManagement();
+    }
+  };
   const sessionKey = () => resolveSessionKey(env);
   const log = (stage: CollabActivityStage, title: string, detail: string, key: string) =>
     appendActivity(env, stage, title, detail, key);
@@ -115,13 +141,21 @@ export function createWebGptCollabTurn(deps: WebGptCollabTurnDeps): WebGptCollab
     mode: s?.chatMode || "未知",
   });
 
-  const ensureChatGPTReady = async (useProject: boolean): Promise<Snapshot> => {
+  const ensureChatGPTReady = async (
+    useProject: boolean,
+    assertCurrent: () => void = () => {},
+  ): Promise<Snapshot> => {
+    assertCurrent();
     const bridge = env.browserBridge();
     if (!bridge) {
       throw new TurnError("请使用碧琪 App 的内置浏览器运行网页协作");
     }
     if (!state.connection) {
-      await ensureCollaborationConnection(state, env);
+      await ensureCollaborationConnection(state, env, () => {
+        assertCurrent();
+        return true;
+      });
+      assertCurrent();
     }
     const conv = conversation();
     const saved = useProject
@@ -134,6 +168,7 @@ export function createWebGptCollabTurn(deps: WebGptCollabTurnDeps): WebGptCollab
     const connectorName = currentConnectorName(state);
     let chatSwitchClicked = false;
     const verifyChatMode = async (s: Snapshot, atHome: boolean): Promise<boolean> => {
+      assertCurrent();
       if (s.chatMode === "work" && !atHome) {
         throw new TurnError("当前网页会话属于工作模式；已阻止发送，请新建聊天模式会话");
       }
@@ -142,7 +177,9 @@ export function createWebGptCollabTurn(deps: WebGptCollabTurnDeps): WebGptCollab
       }
       if (atHome && s.chatMode !== "chat") {
         // The composer can render before the Chat/Work switch; wait instead of failing.
-        if (!(await control("selectChat")).selected) {
+        const selection = await control("selectChat");
+        assertCurrent();
+        if (!selection.selected) {
           return false;
         }
         chatSwitchClicked = true;
@@ -151,6 +188,7 @@ export function createWebGptCollabTurn(deps: WebGptCollabTurnDeps): WebGptCollab
       return true;
     };
     let snapshot = await peek();
+    assertCurrent();
     if (!snapshot?.ready || !sameConversation(snapshot.url ?? "", target)) {
       // Browser bridge, not a Window: its postMessage takes no targetOrigin.
       // oxlint-disable-next-line unicorn/require-post-message-target-origin
@@ -158,13 +196,16 @@ export function createWebGptCollabTurn(deps: WebGptCollabTurnDeps): WebGptCollab
     }
     for (let attempt = 0; attempt < 90; attempt += 1) {
       await wait(env, attempt ? 400 : 120);
+      assertCurrent();
       snapshot = await peek();
+      assertCurrent();
       if (!snapshot?.ready || !sameConversation(snapshot.url ?? "", target)) {
         continue;
       }
       if (!(await verifyChatMode(snapshot, !hasSaved))) {
         continue;
       }
+      assertCurrent();
       if (!useProject) {
         if (!snapshot.pluginLabel) {
           return snapshot;
@@ -195,17 +236,21 @@ export function createWebGptCollabTurn(deps: WebGptCollabTurnDeps): WebGptCollab
       );
     }
     if (!useProject) {
+      assertCurrent();
       // oxlint-disable-next-line unicorn/require-post-message-target-origin
       bridge.postMessage({ action: "open", url: HOME });
       for (let attempt = 0; attempt < 40; attempt += 1) {
         await wait(env, attempt ? 400 : 120);
+        assertCurrent();
         snapshot = await peek();
+        assertCurrent();
         if (!snapshot?.ready || !sameConversation(snapshot.url ?? "", HOME)) {
           continue;
         }
         if (!(await verifyChatMode(snapshot, true))) {
           continue;
         }
+        assertCurrent();
         if (!snapshot.pluginLabel) {
           return { ...snapshot, recoveredFromStaleConversation: hasSaved };
         }
@@ -470,6 +515,10 @@ export function createWebGptCollabTurn(deps: WebGptCollabTurnDeps): WebGptCollab
     if (!isCollabEnabled(env)) {
       return "native";
     }
+    if (browserOwner === "management") {
+      env.toast.show(`${browserBusyMessage}；消息仍在输入框，未调用本地模型`);
+      return "blocked";
+    }
     const composer =
       (env.domQuery.querySelector(COMPOSER_SELECTOR) as HTMLTextAreaElement | null)?.value ?? "";
     const text = preview.trim() ? preview : composer;
@@ -480,16 +529,53 @@ export function createWebGptCollabTurn(deps: WebGptCollabTurnDeps): WebGptCollab
     }
     const rpc: Rpc = (method, params, timeoutMs) => gateway.request(method, params, timeoutMs);
     if (!arming) {
+      // Reserve before the first synchronous RPC/bridge call, including reentrant
+      // callbacks. Management and collaboration must never own the browser together.
+      if (browserOwner === "turn") {
+        return "blocked";
+      }
+      browserOwner = "turn";
       const pending = runTurn(text, key, isCurrent, rpc);
       arming = pending;
+      onSync();
       void pending.finally(() => {
         if (arming === pending) {
           arming = null;
+          browserOwner = null;
+          onSync();
         }
       });
     }
     return arming;
   };
 
-  return { prepare, isArming: () => arming !== null };
+  const openChatGpt = async (isCurrent: () => boolean) => {
+    const key = sessionKey();
+    const workspace = resolveSelectedWorkspace(env);
+    const revision = state.connectionRevision;
+    const assertCurrent = () => {
+      if (
+        !key ||
+        !isCurrent() ||
+        sessionKey() !== key ||
+        resolveSelectedWorkspace(env) !== workspace ||
+        state.connectionRevision !== revision
+      ) {
+        throw new TurnError("会话或管理面板已切换，已停止打开网页 GPT");
+      }
+    };
+    acquireManagement();
+    try {
+      return await ensureChatGPTReady(false, assertCurrent);
+    } finally {
+      releaseManagement();
+    }
+  };
+  return {
+    prepare,
+    isArming: () => browserOwner === "turn",
+    isBrowserBusy: () => browserOwner !== null,
+    runBrowserManagement,
+    openChatGpt,
+  };
 }

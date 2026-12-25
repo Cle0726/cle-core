@@ -3,6 +3,11 @@ laolao-process-status {
   display: block;
 }
 
+/* A new live burst enters once; a settled history box never receives the class. */
+laolao-process-thinking .pinkie-thinking.is-entering {
+  animation: pinkie-process-in 0.36s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
 /* 思考气泡：折叠/展开、打字机光标、实时滚动遮罩，原样搬自 laolao-process-card.css */
 .pinkie-thinking.is-typing .pinkie-thinking__text::after {
   content: "";
@@ -68,6 +73,14 @@ laolao-process-status {
   white-space: pre-wrap;
   max-height: 0;
   overflow: hidden;
+}
+/* The Lit slot contains indentation around its block child. Treat only the
+   actual thought as preformatted, not the template whitespace outside it. */
+laolao-process-thinking .pinkie-thinking__body {
+  white-space: normal;
+}
+laolao-process-thinking .pinkie-thinking__text {
+  white-space: pre-wrap;
 }
 .pinkie-thinking.is-live .pinkie-thinking__body {
   max-height: 68px;
@@ -253,6 +266,22 @@ html:is(
 
 @media (prefers-reduced-motion: reduce) {
   :is(.pinkie-thinking, .pinkie-thinking *, .pinkie-status-pill, .pinkie-status-pill *) {
+    animation: none;
+  }
+}
+
+/* Both operating-system and in-app motion preferences stop the native
+   typing caret/entry animation. Pseudo-elements need an explicit selector. */
+:where(html[data-pinkie-reduce-motion]) laolao-process-thinking .pinkie-thinking.is-entering,
+:where(html[data-pinkie-reduce-motion])
+  laolao-process-thinking
+  .pinkie-thinking.is-typing
+  .pinkie-thinking__text::after {
+  animation: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  laolao-process-thinking .pinkie-thinking.is-entering,
+  laolao-process-thinking .pinkie-thinking.is-typing .pinkie-thinking__text::after {
     animation: none;
   }
 }

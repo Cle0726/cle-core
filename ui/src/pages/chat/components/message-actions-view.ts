@@ -3,6 +3,7 @@ import type { ModelCatalogEntry } from "../../../api/types.ts";
 import { copyToClipboard } from "../../../lib/clipboard.ts";
 import { markdownToPlainText } from "../message-actions-helpers.ts";
 import type { MessageActionsRuntime } from "../message-actions-runtime.ts";
+import { hasNativeSideBySideComparison } from "../side-by-side-controller.ts";
 
 let menu: HTMLElement | null = null;
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
@@ -128,13 +129,13 @@ function button(
   label: string,
   icon: keyof typeof icons,
   click: (event: MouseEvent) => void,
-  opts: { disabled?: boolean; pressed?: boolean; cls?: string } = {},
+  opts: { disabled?: boolean; pressed?: boolean; cls?: string; title?: string } = {},
 ) {
   return html`<button
     type="button"
     class="pinkie-msg-btn ${opts.cls ?? ""}"
     aria-label=${label}
-    title=${label}
+    title=${opts.title ?? label}
     ?disabled=${opts.disabled}
     aria-pressed=${opts.pressed === undefined ? nothing : String(opts.pressed)}
     @click=${(event: MouseEvent) => {
@@ -239,6 +240,12 @@ export function renderNativeAssistantActions(options: {
   const { runtime, userId, ownId, markdown, busy, editable, models, sessionKey } = options;
   const sideBySide = options.sideBySide === undefined ? currentSideBySide() : options.sideBySide;
   const showSideBySide = sideBySide?.supported?.() !== false && canStartSideBySide(sideBySide);
+  // A comparison is still a live turn after normal chat streaming stopped.
+  // Match the legacy action bar: mutators wait, copying and ratings do not.
+  const disabled =
+    busy || (sessionKey && hasNativeSideBySideComparison(sessionKey))
+      ? { disabled: true, title: "这轮跑完再改" }
+      : {};
   const current = runtime.rating(ownId);
   const error = (reason: unknown) =>
     toast(reason instanceof Error ? reason.message : "没改成，请稍后再试");
@@ -260,7 +267,7 @@ export function renderNativeAssistantActions(options: {
   return html`<div class="pinkie-msg-row pinkie-msg-row--assistant">
     ${editable && userId
       ? html`<span class="pinkie-msg-split"
-          >${button("重新回答", "retry", () => regenerate(), { disabled: busy })}${button(
+          >${button("重新回答", "retry", () => regenerate(), disabled)}${button(
             "换个模型重新回答",
             "caret",
             (event) => {
@@ -268,8 +275,9 @@ export function renderNativeAssistantActions(options: {
                 toast("模型目录暂时不可用");
                 return;
               }
+              const anchor = event.currentTarget as HTMLElement;
               openMenu(
-                event.currentTarget as HTMLElement,
+                anchor,
                 models.slice(0, 40).map((model) => ({
                   label: model.name || model.id,
                   detail: model.provider,
@@ -278,7 +286,7 @@ export function renderNativeAssistantActions(options: {
                 "用哪个模型重新回答（只这一次）",
               );
             },
-            { disabled: busy, cls: "pinkie-msg-btn--caret" },
+            { ...disabled, cls: "pinkie-msg-btn--caret" },
           )}</span
         >`
       : nothing}
@@ -288,7 +296,7 @@ export function renderNativeAssistantActions(options: {
           "sbs",
           (event) =>
             startSideBySide(sideBySide, sessionKey, userId, event.currentTarget as HTMLElement),
-          { disabled: busy, cls: "pinkie-msg-btn--sbs" },
+          { ...disabled, cls: "pinkie-msg-btn--sbs" },
         )
       : nothing}
     <span class="pinkie-msg-split"
