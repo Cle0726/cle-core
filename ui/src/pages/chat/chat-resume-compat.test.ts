@@ -170,6 +170,327 @@ describe("native resume compatibility, mounted panes and a synthetic gateway", (
       }
     },
   );
+  it("reconciles older no-ID queue cards by user text, timestamp and attachment shape", () => {
+    const { pane } = mount(vi.fn(async () => history([])));
+    const recovery = api["__laolaoQueueRecovery"];
+    const createdAt = 1_700_000_000_000;
+    const card = { id: "old", text: "same words", createdAt };
+    const persisted = { role: "user", content: "same words", timestamp: createdAt + 1 };
+    expect(recovery.isDelivered(card, [persisted])).toBe(true);
+    expect(recovery.isDelivered(card, [{ ...persisted, timestamp: createdAt - 1 }])).toBe(false);
+    expect(recovery.isDelivered(card, [{ ...persisted, timestamp: undefined }])).toBe(false);
+    expect(recovery.isDelivered(card, [{ ...persisted, role: "assistant" }])).toBe(false);
+    expect(recovery.isDelivered(card, [{ ...persisted, content: "different words" }])).toBe(false);
+    expect(recovery.isDelivered({ ...card, attachments: [{ id: "photo" }] }, [persisted])).toBe(
+      false,
+    );
+    const photo = {
+      role: "user",
+      content: [{ type: "image_url", image_url: { url: "synthetic" } }],
+      timestamp: createdAt + 1,
+    };
+    expect(
+      recovery.isDelivered({ id: "photo", text: "", createdAt, attachments: [{ id: "photo" }] }, [
+        photo,
+      ]),
+    ).toBe(true);
+    // A durable native send identity must never fall back to payload, even for a steer.
+    expect(
+      recovery.isDelivered({ ...card, sendRunId: "other-run" }, [
+        { ...persisted, idempotencyKey: "another-run:user" },
+      ]),
+    ).toBe(false);
+    expect(
+      recovery.isDelivered({ ...card, sendRunId: "other-run", kind: "steered" }, [persisted]),
+    ).toBe(false);
+    expect(
+      recovery.isDelivered({ ...card, sendRunId: "exact" }, [
+        { ...persisted, content: "normalized text", idempotencyKey: "exact:user" },
+      ]),
+    ).toBe(true);
+    expect(pane.isConnected).toBe(true);
+  });
+
+  it("normalizes legacy second/ISO timestamps, rejects invalid and future time, and never borrows a named receipt", () => {
+    mount(vi.fn(async () => history([])));
+    const recovery = api["__laolaoQueueRecovery"];
+    const card = { id: "old", text: "exact words", createdAt: 1000 };
+    const row = { role: "user", content: "exact words", timestamp: "1970-01-01T00:16:41.000Z" };
+    expect(recovery.isDelivered(card, [row])).toBe(true);
+    expect(recovery.isDelivered({ ...card, createdAt: "bad time" }, [row])).toBe(false);
+    expect(recovery.isDelivered({ ...card, createdAt: Number.POSITIVE_INFINITY }, [row])).toBe(
+      false,
+    );
+    expect(recovery.isDelivered(card, [{ ...row, timestamp: "bad time" }])).toBe(false);
+    expect(recovery.isDelivered(card, [{ ...row, timestamp: Date.now() + 60_000 }])).toBe(false);
+    expect(
+      recovery.isDelivered({ ...card, createdAt: Date.now() + 60_000 }, [
+        { ...row, timestamp: Date.now() + 120_000 },
+      ]),
+    ).toBe(false);
+    expect(
+      recovery.isDelivered(card, [{ ...row, idempotencyKey: "another-submission:user" }]),
+    ).toBe(false);
+    expect(
+      recovery.isDelivered({ ...card, text: "", attachments: [{ id: "photo" }] }, [
+        { role: "user", attachments: [{ id: "persisted-photo" }], timestamp: 1001 },
+      ]),
+    ).toBe(true);
+  });
+
+  it("never falls back past empty or conflicting receipt fields at different metadata depths", () => {
+    mount(vi.fn(async () => history([])));
+    const recovery = api["__laolaoQueueRecovery"];
+    const card = { id: "legacy", text: "same", createdAt: 1000 };
+    const row = {
+      role: "user",
+      content: "same",
+      timestamp: 2000,
+      idempotencyKey: "",
+      __openclaw: { idempotencyKey: "different:user" },
+    };
+    expect(recovery.isDelivered(card, [row])).toBe(false);
+    expect(
+      recovery.isDelivered({ ...card, sendRunId: "exact" }, [
+        { ...row, idempotencyKey: "exact:user" },
+      ]),
+    ).toBe(false);
+    expect(
+      recovery.isDelivered({ ...card, sendRunId: "exact" }, [
+        { ...row, idempotencyKey: "exact:user", __openclaw: { idempotencyKey: "exact:user" } },
+      ]),
+    ).toBe(true);
+  });
+
+  it.each(["attachments", "media"])(
+    "uses direct %s-only gateway history as delivery evidence without projecting it into the transcript",
+    async (field) => {
+      const createdAt = 1_700_000_000_000;
+      const req = vi.fn(async () =>
+        history([{ role: "user", [field]: [{ id: "photo" }], timestamp: createdAt + 1 }]),
+      );
+      const { pane, state } = mount(req);
+      state.chatRunId = "active";
+      state.chatQueue = [
+        {
+          id: "photo",
+          text: "",
+          attachments: [{ id: "photo" }],
+          createdAt,
+          sendState: "waiting-model",
+        },
+      ];
+      state.removeQueuedMessage = vi.fn((id) => {
+        state.chatQueue = state.chatQueue?.filter((item) => item.id !== id);
+      });
+      state.retryQueuedChatMessage = vi.fn();
+      expect(await api["__laolaoQueueRecovery"].pruneDelivered(pane)).toEqual(["photo"]);
+      expect(state.removeQueuedMessage).toHaveBeenCalledExactlyOnceWith("photo");
+      expect(state.retryQueuedChatMessage).not.toHaveBeenCalled();
+      expect(state.chatMessages).toEqual([]);
+    },
+  );
+
+  it("keeps pending-send rows out of delivery confirmation and holds possibly submitted legacy cards", async () => {
+    const createdAt = 1_700_000_000_000;
+    const pending = {
+      role: "user",
+      content: "possible pending",
+      timestamp: createdAt + 1,
+      __openclaw: { kind: "pending-send" },
+    };
+    const req = vi.fn(async (method) =>
+      method === "sessions.list" ? rows(false) : history([pending]),
+    );
+    const { pane, state } = mount(req);
+    const card = { id: "pending", text: "possible pending", createdAt, sendState: "waiting-model" };
+    state.chatQueue = [card];
+    state.removeQueuedMessage = vi.fn();
+    state.retryQueuedChatMessage = vi.fn();
+    const recovery = api["__laolaoQueueRecovery"];
+    expect(recovery.isDelivered(card, [pending])).toBe(false);
+    expect(
+      recovery.isDelivered({ ...card, sendRunId: "exact" }, [
+        { ...pending, idempotencyKey: "exact:user" },
+      ]),
+    ).toBe(false);
+    expect(await recovery.recover(pane)).toBe(false);
+    expect(state.chatQueue).toEqual([card]);
+    expect(state.removeQueuedMessage).not.toHaveBeenCalled();
+    expect(state.retryQueuedChatMessage).not.toHaveBeenCalled();
+  });
+
+  it("holds a waiting-model card when only another durable receipt has matching payload", async () => {
+    const createdAt = 1_700_000_000_000;
+    const req = vi.fn(async (method) =>
+      method === "sessions.list"
+        ? rows(false)
+        : history([
+            {
+              role: "user",
+              content: "possibly sent",
+              timestamp: createdAt + 1,
+              idempotencyKey: "unknown-native-run:user",
+            },
+          ]),
+    );
+    const { pane, state } = mount(req);
+    const card = { id: "waiting", text: "possibly sent", createdAt, sendState: "waiting-model" };
+    state.chatQueue = [card];
+    state.removeQueuedMessage = vi.fn();
+    state.retryQueuedChatMessage = vi.fn();
+    expect(await api["__laolaoQueueRecovery"].recover(pane)).toBe(false);
+    expect(state.chatQueue).toEqual([card]);
+    expect(state.removeQueuedMessage).not.toHaveBeenCalled();
+    expect(state.retryQueuedChatMessage).not.toHaveBeenCalled();
+  });
+
+  it.each([undefined, "invalid", Date.now() + 60_000])(
+    "does not retry a same-payload legacy card if the persisted time is uncertain (%s)",
+    async (timestamp) => {
+      const createdAt = 1_700_000_000_000;
+      const req = vi.fn(async (method) =>
+        method === "sessions.list"
+          ? rows(false)
+          : history([{ role: "user", content: "possible duplicate", timestamp }]),
+      );
+      const { pane, state } = mount(req);
+      const card = {
+        id: "waiting",
+        text: "possible duplicate",
+        createdAt,
+        sendState: "waiting-model",
+      };
+      state.chatQueue = [card];
+      state.retryQueuedChatMessage = vi.fn();
+      state.removeQueuedMessage = vi.fn();
+      expect(await api["__laolaoQueueRecovery"].recover(pane)).toBe(false);
+      expect(state.chatQueue).toEqual([card]);
+      expect(state.retryQueuedChatMessage).not.toHaveBeenCalled();
+      expect(state.removeQueuedMessage).not.toHaveBeenCalled();
+    },
+  );
+
+  it("prunes the first no-ID duplicate then advances only the second behind a verified idle run", async () => {
+    const createdAt = 1_700_000_000_000;
+    const req = vi.fn(async (method) =>
+      method === "sessions.list"
+        ? rows(false)
+        : history([{ role: "user", content: "repeat", timestamp: createdAt + 2 }]),
+    );
+    const { pane, state } = mount(req);
+    const first = { id: "first", text: "repeat", createdAt, sendState: "waiting-model" };
+    const second = { ...first, id: "second", createdAt: createdAt + 1 };
+    state.chatQueue = [first, second];
+    state.removeQueuedMessage = vi.fn((id) => {
+      state.chatQueue = state.chatQueue?.filter((item) => item.id !== id);
+    });
+    state.retryQueuedChatMessage = vi.fn((id) => {
+      expect(state.chatQueue?.find((item) => item.id === id)?.sendState).toBe("waiting-reconnect");
+      state.chatQueue = state.chatQueue?.filter((item) => item.id !== id);
+    });
+    expect(await api["__laolaoQueueRecovery"].recover(pane)).toBe(true);
+    expect(state.removeQueuedMessage).toHaveBeenCalledExactlyOnceWith("first");
+    expect(state.retryQueuedChatMessage).toHaveBeenCalledExactlyOnceWith("second");
+    expect(state.chatQueue).toEqual([]);
+  });
+
+  it("reserves durable receipts before no-ID matching and consumes evidence only once across passes", async () => {
+    const createdAt = 1_700_000_000_000;
+    const persisted = {
+      role: "user",
+      messageId: "history-1",
+      content: "repeat",
+      timestamp: createdAt + 10,
+    };
+    const exact = { ...persisted, messageId: "history-2", idempotencyKey: "native:user" };
+    const req = vi.fn(async () => history([persisted, exact]));
+    const { pane, state } = mount(req);
+    state.chatRunId = "active";
+    const first = { id: "first", text: "repeat", createdAt, sessionKey: key };
+    const second = { ...first, id: "second", createdAt: createdAt + 1 };
+    const receipt = { ...first, id: "durable", sendRunId: "native", createdAt: createdAt + 2 };
+    state.chatQueue = [second, receipt, first];
+    state.removeQueuedMessage = vi.fn((id) => {
+      state.chatQueue = state.chatQueue?.filter((item) => item.id !== id);
+    });
+    state.retryQueuedChatMessage = vi.fn();
+    const recovery = api["__laolaoQueueRecovery"];
+    expect(await recovery.pruneDelivered(pane)).toEqual(
+      expect.arrayContaining(["first", "durable"]),
+    );
+    expect(state.chatQueue).toEqual([second]);
+    expect(await recovery.pruneDelivered(pane)).toEqual([]);
+    expect(state.removeQueuedMessage).toHaveBeenCalledTimes(2);
+    expect(state.retryQueuedChatMessage).not.toHaveBeenCalled();
+  });
+
+  it("does not let anonymous matching borrow a receipt with ambiguous durable owners", async () => {
+    const createdAt = 1_700_000_000_000;
+    const req = vi.fn(async () =>
+      history([
+        {
+          role: "user",
+          content: "repeat",
+          timestamp: createdAt + 1,
+          idempotencyKey: "native:user",
+        },
+      ]),
+    );
+    const { pane, state } = mount(req);
+    const anonymous = { id: "old", text: "repeat", createdAt };
+    const durableOne = { ...anonymous, id: "one", sendRunId: "native" };
+    const durableTwo = { ...durableOne, id: "two" };
+    state.chatQueue = [anonymous, durableOne, durableTwo];
+    state.removeQueuedMessage = vi.fn();
+    expect(await api["__laolaoQueueRecovery"].pruneDelivered(pane)).toEqual([]);
+    expect(state.chatQueue).toEqual([anonymous, durableOne, durableTwo]);
+    expect(state.removeQueuedMessage).not.toHaveBeenCalled();
+  });
+
+  it("recovers only one demonstrably unsent legacy waiting-model card without retrying a possibly submitted one", async () => {
+    const createdAt = 1_700_000_000_000;
+    const req = vi.fn(async (method) => (method === "sessions.list" ? rows(false) : history([])));
+    const { pane, state } = mount(req);
+    const one = { id: "waiting", text: "unsent", createdAt, sendState: "waiting-model" };
+    const two = { ...one, id: "second-waiting" };
+    const unknown = { ...one, id: "accepted", kind: "steered", pendingRunId: "old-run" };
+    const durable = { ...one, id: "durable-waiting", sendRunId: "possibly-sent" };
+    const started = { ...one, id: "started", sendRequestStartedAtMs: createdAt };
+    state.chatQueue = [unknown, durable, started, one, two];
+    state.removeQueuedMessage = vi.fn();
+    state.retryQueuedChatMessage = vi.fn((id) => {
+      expect(state.chatQueue?.find((row) => row.id === id)?.sendState).toBe("waiting-reconnect");
+      state.chatQueue = state.chatQueue?.filter((row) => row.id !== id);
+    });
+    expect(await api["__laolaoQueueRecovery"].recover(pane)).toBe(true);
+    expect(state.retryQueuedChatMessage).toHaveBeenCalledExactlyOnceWith("waiting");
+    expect(state.chatQueue).toEqual([unknown, durable, started, two]);
+    expect(state.removeQueuedMessage).not.toHaveBeenCalled();
+  });
+
+  it("does not retry a duplicate unconfirmed legacy row after failed removal or a stale session", async () => {
+    const createdAt = 1_700_000_000_000;
+    const persisted = { role: "user", content: "already delivered", timestamp: createdAt + 1 };
+    const req = vi.fn(async (method) =>
+      method === "sessions.list" ? rows(false) : history([persisted]),
+    );
+    const { pane, state } = mount(req);
+    const waiting = {
+      id: "waiting",
+      text: "already delivered",
+      createdAt,
+      sendState: "waiting-model",
+    };
+    state.chatQueue = [waiting];
+    state.removeQueuedMessage = vi.fn();
+    state.retryQueuedChatMessage = vi.fn();
+    expect(await api["__laolaoQueueRecovery"].recover(pane)).toBe(false);
+    expect(state.removeQueuedMessage).toHaveBeenCalledExactlyOnceWith("waiting");
+    expect(state.retryQueuedChatMessage).not.toHaveBeenCalled();
+    expect(state.chatQueue).toEqual([waiting]);
+  });
+
   it("publishes the real server cursor, scans through filtered pages and deduplicates overlap", async () => {
     const req = vi.fn(async (method, params) => {
       if (method === "sessions.list") {

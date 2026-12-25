@@ -135,6 +135,9 @@ export function installWebGptCollab(
     sidebarState(): CollabSidebarState | undefined {
       return sidebar()?.state;
     },
+    openExternal(url): void {
+      win.open(url, "_blank", "noopener,noreferrer");
+    },
     clipboardWriteText(text: string): Promise<void> {
       const clipboard = win.navigator?.clipboard;
       return clipboard?.writeText
@@ -188,11 +191,14 @@ export function installWebGptCollab(
     }
     activated = true;
 
-    const ctl = createWebGptCollab({
+    const ctl: WebGptCollabController = createWebGptCollab({
       env,
       scheduler,
       composerActions: () => doc.querySelector<HTMLElement>(".agent-chat__composer-actions"),
       panelContainer: () => doc.body,
+      openChatGpt: (isCurrent) => turn.openChatGpt(isCurrent),
+      browserBusy: () => turn.isBrowserBusy(),
+      runBrowserManagement: (operation) => turn.runBrowserManagement(operation),
     });
     const turn: WebGptCollabTurn = createWebGptCollabTurn({
       env,

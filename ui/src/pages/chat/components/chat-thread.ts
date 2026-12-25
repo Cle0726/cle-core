@@ -38,6 +38,7 @@ import type { MessageActionsRuntime } from "../message-actions-runtime.ts";
 import { PinnedMessages } from "../pinned-messages.ts";
 import type { RealtimeTalkConversationEntry } from "../realtime-talk-conversation.ts";
 import { getOrCreateSessionCacheValue } from "../session-cache.ts";
+import { nativeComparisonAnchor } from "../side-by-side-controller.ts";
 import { renderThreadNoticesHost } from "../thread-notices-host.ts";
 import {
   editingMessageSignature,
@@ -124,7 +125,7 @@ type ChatThreadProps = {
   onFocusComposer?: () => void;
   /** True while the chat pane has a run in flight; disables edit affordances. */
   isPaneBusy?: boolean;
-  /** K6-8d native side-by-side comparison panel, rendered at the end of the thread. */
+  /** K6-8d native side-by-side comparison panel; historical rounds may have a durable anchor. */
   sideBySidePanel?: SideBySidePanelView | null;
   sideBySidePanelHandlers?: SideBySidePanelHandlers;
   messageActions?: MessageActionsRuntime;
@@ -667,6 +668,40 @@ function renderLoadingSkeleton() {
   `;
 }
 
+function groupContainsComparisonEntry(item: TimelineItem, entryId: string): boolean {
+  if (
+    item.role === "assistant" &&
+    item.messages?.some(({ message }) => entryIdOf(message) === entryId)
+  ) {
+    return true;
+  }
+  for (const rows of [item.processRows, item.processLiveRows, item.overflowItems]) {
+    if (
+      Array.isArray(rows) &&
+      rows.some((row) => groupContainsComparisonEntry(row as TimelineItem, entryId))
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** The legacy panel followed the direct top-level owner of a clicked assistant. */
+export function findNativeComparisonAnchorGroup(
+  items: readonly TimelineItem[],
+  anchor: string | undefined,
+  deleted: { has: (key: string) => boolean },
+): string | undefined {
+  if (!anchor) {
+    return undefined;
+  }
+  const matches = items.filter(
+    (item) =>
+      item.kind === "group" && !deleted.has(item.key) && groupContainsComparisonEntry(item, anchor),
+  );
+  return matches.length === 1 ? matches[0].key : undefined;
+}
+
 export function renderChatThread(input: ChatThreadProps) {
   // Native boxed reasoning stays off (the process card streams thinking), and
   // new tool bodies start folded; later manual clicks still toggle them.
@@ -698,6 +733,20 @@ export function renderChatThread(input: ChatThreadProps) {
     searchQuery: state.searchQuery,
     historyRenderLimit,
   });
+  const panel = props.sideBySidePanel?.key === props.sessionKey ? props.sideBySidePanel : null;
+  const anchor = nativeComparisonAnchor(panel?.view);
+  const anchorKey = findNativeComparisonAnchorGroup(
+    chatItems as unknown as TimelineItem[],
+    anchor,
+    deleted,
+  );
+  const renderPanel = () =>
+    panel
+      ? html`<laolao-side-by-side-panel
+          .view=${panel}
+          .handlers=${props.sideBySidePanelHandlers ?? null}
+        ></laolao-side-by-side-panel>`
+      : nothing;
   const latestToolActivityKey =
     chatItems.findLast(
       (item) =>
@@ -793,6 +842,9 @@ export function renderChatThread(input: ChatThreadProps) {
             props.allowExternalEmbedUrls ?? false,
             threadContextWindow,
             threadDeepThinkTier,
+            anchorKey,
+            anchorKey ? panel : null,
+            anchorKey ? props.sideBySidePanelHandlers : null,
           ],
           () =>
             repeat(
@@ -845,7 +897,7 @@ export function renderChatThread(input: ChatThreadProps) {
                   if (deleted.has(item.key)) {
                     return nothing;
                   }
-                  return renderTimelineGroup(
+                  const row = renderTimelineGroup(
                     item as unknown as TimelineItem,
                     props.sessionKey,
                     (group) =>
@@ -899,18 +951,15 @@ export function renderChatThread(input: ChatThreadProps) {
                       }),
                     props.getProcessSnapshot,
                   );
+                  // Keep the row's Lit part stable as an anchor appears or disappears.
+                  return html`${row}${item.key === anchorKey ? renderPanel() : nothing}`;
                 }
                 return nothing;
               },
             ),
         )}
         ${renderThreadNoticesHost(props.sessionKey)} ${renderRealtimeTalkConversation(props)}
-        ${props.sideBySidePanel
-          ? html`<laolao-side-by-side-panel
-              .view=${props.sideBySidePanel}
-              .handlers=${props.sideBySidePanelHandlers ?? null}
-            ></laolao-side-by-side-panel>`
-          : nothing}
+        ${anchorKey ? nothing : renderPanel()}
       </div>
     </div>
   `;

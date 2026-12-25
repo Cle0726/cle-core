@@ -50,7 +50,7 @@
  * persisted-pageshow return.
  */
 
-import { installResumeCompatibility, queueReceiptMatches } from "./chat-resume-compat.ts";
+import { installResumeCompatibility, queueHistoryMatches } from "./chat-resume-compat.ts";
 
 export const MIN_RESUME_GAP_MS = 1500;
 export const DEFAULT_SILENT_RUN_THRESHOLD_MS = 30_000;
@@ -358,7 +358,7 @@ function acquirePinkieRunStateBridge(entry: BridgeControllerEntry): void {
         return (
           typeof id === "string" &&
           (runState.isDelivered(id) ||
-            Boolean(messages?.some((message) => queueReceiptMatches(item, message))))
+            Boolean(messages?.some((message) => queueHistoryMatches(item, message))))
         );
       },
       recover: async (pane: unknown, reason?: string): Promise<boolean> =>

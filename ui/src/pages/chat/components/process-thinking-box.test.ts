@@ -82,6 +82,56 @@ describe("laolao-process-thinking", () => {
     expect(body.scrollTop).toBe(34);
   });
 
+  it("keeps a newly typing burst compact, enters once, and folds after it settles", async () => {
+    const host = await mount(html`<laolao-process-thinking
+      .episodes=${[episodeAt(0, { live: true, isTyping: true })]}
+    ></laolao-process-thinking>`);
+    const element = host.querySelector<ProcessThinkingBox>("laolao-process-thinking")!;
+    const box = () => element.querySelector(".pinkie-thinking")!;
+    const head = () => element.querySelector<HTMLButtonElement>(".pinkie-thinking__head")!;
+    expect(box().classList.contains("is-entering")).toBe(true);
+    expect(box().classList.contains("is-open")).toBe(false);
+    expect(box().classList.contains("is-live")).toBe(true);
+    expect(box().classList.contains("is-typing")).toBe(true);
+    expect(head().getAttribute("aria-expanded")).toBe("true");
+    element.episodes = [episodeAt(0, { live: false, isTyping: false })];
+    await element.updateComplete;
+    expect(box().classList.contains("is-live")).toBe(false);
+    expect(box().classList.contains("is-typing")).toBe(false);
+    expect(box().classList.contains("is-open")).toBe(false);
+    expect(head().getAttribute("aria-expanded")).toBe("false");
+    head().click();
+    await element.updateComplete;
+    expect(box().classList.contains("is-open")).toBe(true);
+  });
+
+  it("does not fight wheel or touch readers, and resumes following when explicitly toggled", async () => {
+    const host = await mount(html`<laolao-process-thinking
+      .episodes=${[episodeAt(0, { live: true, visibleText: "first" })]}
+    ></laolao-process-thinking>`);
+    const element = host.querySelector<ProcessThinkingBox>("laolao-process-thinking")!;
+    const body = element.querySelector<HTMLElement>(".pinkie-thinking__body")!;
+    Object.defineProperty(body, "scrollHeight", { configurable: true, value: 240 });
+    body.scrollTop = 14;
+    body.dispatchEvent(new Event("wheel"));
+    element.episodes = [episodeAt(0, { live: true, visibleText: "second" })];
+    await element.updateComplete;
+    expect(body.scrollTop).toBe(14);
+    const head = element.querySelector<HTMLButtonElement>(".pinkie-thinking__head")!;
+    head.click();
+    await element.updateComplete;
+    head.click();
+    await element.updateComplete;
+    element.episodes = [episodeAt(0, { live: true, visibleText: "third" })];
+    await element.updateComplete;
+    expect(body.scrollTop).toBe(240);
+    body.scrollTop = 15;
+    body.dispatchEvent(new Event("touchmove"));
+    element.episodes = [episodeAt(0, { live: true, visibleText: "fourth" })];
+    await element.updateComplete;
+    expect(body.scrollTop).toBe(15);
+  });
+
   it("renders nothing when no episode is placed in this slot", async () => {
     const host = await mount(
       html`<laolao-process-thinking
@@ -119,7 +169,7 @@ describe("laolao-process-thinking", () => {
     expect(host.querySelector(".pinkie-thinking")).toBeNull();
   });
 
-  it("marks a live episode is-live and auto-opens it, head collapsed otherwise", async () => {
+  it("marks a live episode is-live and expands its accessible compact body without manual opening", async () => {
     const episodes = [episodeAt(0, { live: true })];
     const host = await mount(
       html`<laolao-process-thinking
@@ -130,7 +180,7 @@ describe("laolao-process-thinking", () => {
     );
     const box = host.querySelector(".pinkie-thinking");
     expect(box?.classList.contains("is-live")).toBe(true);
-    expect(box?.classList.contains("is-open")).toBe(true);
+    expect(box?.classList.contains("is-open")).toBe(false);
     expect(box?.querySelector(".pinkie-thinking__head")?.getAttribute("aria-expanded")).toBe(
       "true",
     );

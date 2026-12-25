@@ -132,6 +132,19 @@ describe("并排再答 key", () => {
     ).toBe(true);
   });
 
+  it("explains why the mutating message actions are disabled during an active comparison", () => {
+    const host = mount({
+      sideBySide: { startComparison: vi.fn() },
+      busy: true,
+    });
+    for (const label of ["重新回答", "换个模型重新回答", "并排再答"]) {
+      const action = host.querySelector<HTMLButtonElement>(`[aria-label="${label}"]`)!;
+      expect(action.disabled).toBe(true);
+      expect(action.title).toBe("这轮跑完再改");
+    }
+    expect(host.querySelector<HTMLButtonElement>('[aria-label="复制"]')!.disabled).toBe(false);
+  });
+
   it("hands the legacy start the pane, key, user entry and message group", () => {
     const pane = document.createElement("openclaw-chat-pane");
     const group = document.createElement("div");

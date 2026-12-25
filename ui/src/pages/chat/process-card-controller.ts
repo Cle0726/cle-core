@@ -354,7 +354,7 @@ function hasForeignProcessCardBridge(g: ProcessCardBridgeGlobalScope): boolean {
   return Boolean(card);
 }
 
-function defaultLegacyProcessCardActive(): boolean {
+export function defaultLegacyProcessCardActive(): boolean {
   return hasForeignProcessCardBridge(bridgeGlobalScope());
 }
 

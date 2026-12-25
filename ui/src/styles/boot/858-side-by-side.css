@@ -115,9 +115,21 @@ html[data-pinkie-night] .pinkie-sbs-pick__select {
 }
 
 /* 比较轮本身会话的发送键不可用。 */
-html[data-pinkie-sbs="comparing"] .agent-chat__input .chat-send-btn:not(.chat-send-btn--stop) {
+html[data-pinkie-sbs="comparing"] .agent-chat__input .chat-send-btn:not(.chat-send-btn--stop),
+openclaw-chat-pane:has(
+    laolao-side-by-side-panel
+      > .pinkie-sbs:is([data-phase="starting"], [data-phase="running"], [data-phase="choosing"])
+  )
+  .agent-chat__input
+  .chat-send-btn:not(.chat-send-btn--stop) {
   opacity: 0.45;
   cursor: not-allowed;
+}
+
+/* The old comparison is a direct section in the scrolling thread. Avoid an
+   extra line/flex box around the native light-DOM component. */
+laolao-side-by-side-panel {
+  display: contents;
 }
 
 /* ── 两栏 ── */

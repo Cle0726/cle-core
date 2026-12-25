@@ -1,6 +1,10 @@
 /// <reference types="vite/client" />
 import { expect, it } from "vitest";
+import "../../pages/chat/components/process-thinking-box.ts";
+import type { ProcessThinkingBox } from "../../pages/chat/components/process-thinking-box.ts";
 import toolStream from "../boot/834-tool-stream.css?raw";
+import processCardBoot from "../boot/875-process-card.css?raw";
+import processCard from "./process-card.css?raw";
 import toolCards from "./tool-cards.css?raw";
 import toolRows from "./tool-rows.css?raw";
 
@@ -79,6 +83,126 @@ it.each(["light", "dark"])("uses one expanded count and native overflow styles i
     body.append(legacy);
     expect(win.getComputedStyle(native).display).toBe("none");
     expect(win.getComputedStyle(legacy).display).not.toBe("none");
+  } finally {
+    frame.remove();
+  }
+});
+
+it("matches compact live thought geometry and honors explicit motion reduction", async () => {
+  const customElement = document.createElement("laolao-process-thinking") as ProcessThinkingBox;
+  const style = document.createElement("style");
+  style.textContent = [processCard, processCardBoot].join("\n");
+  document.head.append(style);
+  document.body.append(customElement);
+  const root = document.documentElement;
+  const previous = root.getAttribute("data-pinkie-reduce-motion");
+  root.removeAttribute("data-pinkie-reduce-motion");
+  try {
+    customElement.episodes = [
+      {
+        episode: { anchor: 0, legacy: true },
+        typing: {
+          typed: 20,
+          isTyping: true,
+          holding: false,
+          live: true,
+          finishedAt: 0,
+          dropTyping: false,
+          episodeKey: "fixture#0",
+          index: 0,
+          visibleText: "正文内容\n".repeat(50),
+          label: "正在思考 · 1s",
+        },
+      },
+    ];
+    await customElement.updateComplete;
+    const box = customElement.querySelector<HTMLElement>(".pinkie-thinking")!;
+    const body = box.querySelector<HTMLElement>(".pinkie-thinking__body")!;
+    const text = body.querySelector<HTMLElement>(".pinkie-thinking__text")!;
+    const head = box.querySelector<HTMLButtonElement>("button")!;
+    expect(getComputedStyle(body).maxHeight).toBe("68px");
+    expect(getComputedStyle(body).maskImage).not.toBe("none");
+    expect(getComputedStyle(box).animationName).toBe("pinkie-process-in");
+    expect(getComputedStyle(text, "::after").animationName).toBe("pinkie-caret");
+    head.click();
+    await customElement.updateComplete;
+    expect(getComputedStyle(body).maxHeight).toBe("240px");
+    expect(getComputedStyle(body).maskImage).toBe("none");
+    root.setAttribute("data-pinkie-reduce-motion", "1");
+    expect(getComputedStyle(box).animationName).toBe("none");
+    expect(getComputedStyle(text, "::after").animationName).toBe("none");
+  } finally {
+    if (previous === null) {
+      root.removeAttribute("data-pinkie-reduce-motion");
+    } else {
+      root.setAttribute("data-pinkie-reduce-motion", previous);
+    }
+    customElement.remove();
+    style.remove();
+  }
+});
+
+it("does not add template indentation to expanded recorded thoughts", async () => {
+  const customElement = document.createElement("laolao-process-thinking") as ProcessThinkingBox;
+  const style = document.createElement("style");
+  style.textContent = [processCard, processCardBoot].join("\n");
+  document.head.append(style);
+  document.body.append(customElement);
+  try {
+    customElement.episodes = [
+      {
+        episode: { anchor: 0, legacy: true },
+        typing: {
+          typed: 25,
+          isTyping: false,
+          holding: false,
+          live: false,
+          finishedAt: 0,
+          dropTyping: false,
+          episodeKey: "recorded#0",
+          index: 0,
+          visibleText: "First line\nSecond line\nThird line",
+          label: "思考了 1 秒",
+        },
+      },
+    ];
+    await customElement.updateComplete;
+    customElement.querySelector<HTMLButtonElement>("button")!.click();
+    await customElement.updateComplete;
+    const body = customElement.querySelector<HTMLElement>(".pinkie-thinking__body")!;
+    const text = body.querySelector<HTMLElement>(".pinkie-thinking__text")!;
+    const bounds = body.getBoundingClientRect();
+    const textBounds = text.getBoundingClientRect();
+    expect(textBounds.top).toBe(bounds.top);
+    expect(textBounds.height).toBe(bounds.height);
+    expect(text.textContent).toBe("First line\nSecond line\nThird line");
+  } finally {
+    customElement.remove();
+    style.remove();
+  }
+});
+
+it("retains the day process summary ink when the legacy process stylesheet is retired", () => {
+  const frame = document.createElement("iframe");
+  document.body.append(frame);
+  try {
+    const doc = frame.contentDocument!;
+    const win = frame.contentWindow!;
+    doc.documentElement.dataset.laolaoMode = "project";
+    doc.documentElement.dataset.themeMode = "light";
+    doc.documentElement.style.setProperty("--cle-ink", "#1d181b");
+    doc.documentElement.style.setProperty("--cle-mute", "#62646e");
+    const style = doc.createElement("style");
+    style.textContent = processCard;
+    doc.head.append(style);
+    doc.body.innerHTML =
+      '<details class="pinkie-process"><summary class="pinkie-process__summary"><span class="pinkie-process__title">工作过程</span><span class="pinkie-process__meta">2 个步骤</span></summary></details>';
+    expect(win.getComputedStyle(doc.querySelector(".pinkie-process__title")!).color).toBe(
+      "rgb(98, 50, 71)",
+    );
+    expect(win.getComputedStyle(doc.querySelector(".pinkie-process__meta")!).color).toBe(
+      "rgb(163, 107, 130)",
+    );
   } finally {
     frame.remove();
   }
