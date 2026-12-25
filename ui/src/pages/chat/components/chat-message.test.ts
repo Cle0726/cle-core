@@ -25,10 +25,9 @@ const streamingTextRenderMock = vi.hoisted(() =>
   vi.fn((value: string) => `<div class="markdown-plain-text-fallback">${value}</div>`),
 );
 const streamingMarkdownRenderMock = vi.hoisted(() =>
-  vi.fn(
-    (value: string, _options?: { codeBlockChrome?: "copy" | "none"; fileLinks?: boolean }) =>
-      `<div class="streaming-markdown">${value}</div>`,
-  ),
+  vi.fn((value: string, _options?: { codeBlockChrome?: "copy" | "none"; fileLinks?: boolean }) => [
+    `<div class="streaming-markdown">${value}</div>`,
+  ]),
 );
 
 vi.mock("../../../local-storage.ts", () => ({
@@ -44,7 +43,7 @@ vi.mock("../../../components/markdown.ts", async (importOriginal) => {
   return {
     ...actual,
     toSanitizedMarkdownHtml: markdownRenderMock,
-    toStreamingMarkdownHtml: streamingMarkdownRenderMock,
+    toStreamingMarkdownParts: streamingMarkdownRenderMock,
     toStreamingPlainTextHtml: streamingTextRenderMock,
   };
 });

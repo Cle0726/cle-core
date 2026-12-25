@@ -1697,15 +1697,71 @@ export function toStreamingPlainTextHtml(markdownLocal: string): string {
   return toEscapedPlainTextHtml(input);
 }
 
+// Streaming replies re-render on every token. Handing Lit one HTML string makes it
+// rebuild the whole bubble each time, which costs more the longer the reply gets
+// (17k characters: 5 fps). These parts join to exactly the same HTML, but finished
+// blocks keep their string, so Lit leaves their DOM alone and only the tail changes.
+const STREAMING_BLOCK_CACHE_LIMIT = 4;
+const streamingBlockCache = new Map<string, string[]>();
+
+function splitTopLevelBlocks(html: string): string[] {
+  const cached = streamingBlockCache.get(html);
+  if (cached) {
+    return cached;
+  }
+  const template = document.createElement("template");
+  template.innerHTML = html;
+  const blocks: string[] = [];
+  for (const node of template.content.childNodes) {
+    if (node instanceof Element) {
+      blocks.push(node.outerHTML);
+      continue;
+    }
+    // Whitespace between blocks stays with the block before it.
+    const text = node.nodeType === Node.TEXT_NODE ? escapeHtml(node.textContent ?? "") : "";
+    if (blocks.length > 0) {
+      blocks[blocks.length - 1] += text;
+    } else if (text) {
+      blocks.push(text);
+    }
+  }
+  if (streamingBlockCache.size >= STREAMING_BLOCK_CACHE_LIMIT) {
+    const oldest = streamingBlockCache.keys().next().value;
+    if (oldest !== undefined) {
+      streamingBlockCache.delete(oldest);
+    }
+  }
+  streamingBlockCache.set(html, blocks);
+  return blocks;
+}
+
 export function toStreamingMarkdownHtml(
   markdownLocal: string,
   options: MarkdownRenderOptions = {},
 ): string {
+  const { stableHtml, tailHtml } = renderStreamingMarkdown(markdownLocal, options);
+  return `${stableHtml}${tailHtml}`;
+}
+
+/** The same HTML as {@link toStreamingMarkdownHtml}, one string per finished block plus the tail. */
+export function toStreamingMarkdownParts(
+  markdownLocal: string,
+  options: MarkdownRenderOptions = {},
+): string[] {
+  const { stableHtml, tailHtml } = renderStreamingMarkdown(markdownLocal, options);
+  const blocks = stableHtml ? splitTopLevelBlocks(stableHtml) : [];
+  return tailHtml ? [...blocks, tailHtml] : blocks;
+}
+
+function renderStreamingMarkdown(
+  markdownLocal: string,
+  options: MarkdownRenderOptions,
+): { stableHtml: string; tailHtml: string } {
   const rawInput = stripUnsupportedCitationControlMarkers(markdownLocal).replace(/\r\n?/g, "\n");
   if (isMarkdownBlockArtText(rawInput)) {
     const truncated = truncateText(rawInput, MARKDOWN_CHAR_LIMIT);
     installHooks();
-    return DOMPurify.sanitize(
+    const tailHtml = DOMPurify.sanitize(
       renderCodeBlock(
         appendMarkdownTruncationNotice(truncated),
         "",
@@ -1714,23 +1770,24 @@ export function toStreamingMarkdownHtml(
       ),
       sanitizeOptions,
     );
+    return { stableHtml: "", tailHtml };
   }
 
   const input = normalizeMarkdownInput(markdownLocal);
   if (!input) {
-    return "";
+    return { stableHtml: "", tailHtml: "" };
   }
 
   const boundary = findStableStreamingMarkdownBoundary(input);
   if (boundary <= 0) {
-    return toEscapedPlainTextHtml(input);
+    return { stableHtml: "", tailHtml: toEscapedPlainTextHtml(input) };
   }
 
   const stableMarkdown = input.slice(0, boundary);
   const streamingTail = input.slice(boundary);
   const stableHtml = toSanitizedMarkdownHtml(stableMarkdown, options);
   if (!streamingTail.trim()) {
-    return stableHtml;
+    return { stableHtml, tailHtml: "" };
   }
-  return `${stableHtml}${toEscapedPlainTextHtml(streamingTail)}`;
+  return { stableHtml, tailHtml: toEscapedPlainTextHtml(streamingTail) };
 }

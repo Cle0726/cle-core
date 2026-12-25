@@ -8,7 +8,7 @@ import { renderCopyAsMarkdownButton, renderCopyButton } from "../../../component
 import { icons, type IconName } from "../../../components/icons.ts";
 import {
   toSanitizedMarkdownHtml,
-  toStreamingMarkdownHtml,
+  toStreamingMarkdownParts,
   type MarkdownRenderOptions,
 } from "../../../components/markdown.ts";
 import { t } from "../../../i18n/index.ts";
@@ -2874,7 +2874,7 @@ function renderMarkdownText(
   if (isStreaming) {
     return html`
       <div class="chat-text" dir="${detectTextDirection(markdown)}">
-        ${unsafeHTML(toStreamingMarkdownHtml(markdown, markdownRenderOptions))}
+        ${toStreamingMarkdownParts(markdown, markdownRenderOptions).map((part) => unsafeHTML(part))}
       </div>
     `;
   }

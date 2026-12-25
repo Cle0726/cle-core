@@ -470,7 +470,7 @@ describe("metre-engine C.le. line", () => {
       clearTimer: () => undefined,
     });
     document.body.innerHTML =
-      '<div class="pk-eng-live" hidden><span class="cle-glyph"></span><span class="cle-status"><b></b><span><em></em></span><i></i></span></div>';
+      '<div class="pk-eng-live" hidden><span class="cle-glyph"></span><span class="cle-status"><b></b><span class="cle-status__what"><em class="cle-status__cmd"></em></span><i></i></span></div>';
     const el = document.querySelector<HTMLElement>(".pk-eng-live")!;
     const running = summaryOf({
       status: "running",

@@ -731,8 +731,8 @@ html:has(#pinkie-study-desk .pkb-guard) .pk-awards {
   right: 18px;
   gap: 6px;
 }
-html:has(#pinkie-study-desk .pk-drill[data-battle]) .pk-awards > :nth-last-child(n + 3),
-html:has(#pinkie-study-desk .pkb-guard) .pk-awards > :nth-last-child(n + 3) {
+html:has(#pinkie-study-desk .pk-drill[data-battle]) .pk-awards > .pk-award:nth-last-child(n + 3),
+html:has(#pinkie-study-desk .pkb-guard) .pk-awards > .pk-award:nth-last-child(n + 3) {
   display: none;
 }
 
@@ -757,12 +757,12 @@ html:has(#pinkie-study-desk .pkb-guard) .pk-award-title__body {
   align-items: baseline;
   gap: 12px;
 }
-html:has(#pinkie-study-desk .pk-drill[data-battle]) .pk-award-title__body strong,
-html:has(#pinkie-study-desk .pkb-guard) .pk-award-title__body strong {
+html:has(#pinkie-study-desk .pk-drill[data-battle]) .pk-award-title__name,
+html:has(#pinkie-study-desk .pkb-guard) .pk-award-title__name {
   font-size: 26px;
 }
-html:has(#pinkie-study-desk .pk-drill[data-battle]) .pk-award-title__body span,
-html:has(#pinkie-study-desk .pkb-guard) .pk-award-title__body span {
+html:has(#pinkie-study-desk .pk-drill[data-battle]) .pk-award-title__note,
+html:has(#pinkie-study-desk .pkb-guard) .pk-award-title__note {
   display: none;
 }
 html:has(#pinkie-study-desk .pk-drill[data-battle]) .pk-award-title__rule,
