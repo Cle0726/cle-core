@@ -9,6 +9,13 @@ import {
   type SplashFxHandle,
 } from "./splash-fx.ts";
 
+// With the UI suite's non-isolated workers, another boot test may already
+// have imported the real dependencies. Resolve this fixture's static imports
+// against the partial mock instead of the earlier module instance.
+vi.hoisted(() => {
+  vi.resetModules();
+});
+
 // Pass-through partial mock: every export keeps its real behaviour unless a
 // test queues a one-off return value, so real-module tests are unaffected.
 vi.mock("./splash-fx.ts", async () => {

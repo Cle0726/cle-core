@@ -230,6 +230,147 @@ describe("installSplash", () => {
     expect(raf.pending.size).toBe(0);
   });
 
+  it.each([
+    ["reduced", 400],
+    ["switch", 700],
+    ["cold", 2600],
+  ] as const)(
+    "uses the %s minimum (%ims) even when decorative assets fail",
+    async (kind, minimum) => {
+      const fake = createFakeMotion();
+      fake.fn("reduced").mockReturnValue(kind === "reduced");
+      fake.fn("chatReady").mockReturnValue(true);
+      fake.fn("modeAssets").mockResolvedValue(false);
+      fake.fn("preload").mockRejectedValue(new Error("decorative image decode failed"));
+      const { root } = createFakeRoot({
+        motion: fake.motion,
+        url: kind === "switch" ? "http://localhost/chat?laolao-switch=1" : "http://localhost/chat",
+      });
+      mountSplashDom();
+      document.body.append(document.createElement("openclaw-app-shell"));
+      const cleared = collectClearedEvents();
+      const controller = installSplash(root);
+      try {
+        await vi.advanceTimersByTimeAsync(minimum - 1);
+        expect(fake.fn("finishProgress")).not.toHaveBeenCalled();
+        await vi.advanceTimersByTimeAsync(17);
+        expect(fake.fn("finishProgress")).toHaveBeenCalledOnce();
+        await vi.advanceTimersByTimeAsync(720);
+        expect(cleared.size).toBe(1);
+        expect(fake.fn("enter")).toHaveBeenCalledOnce();
+      } finally {
+        controller?.dispose();
+      }
+    },
+  );
+
+  it("falls back to the static exit when the active FX finish rejects", async () => {
+    const fake = createFakeMotion();
+    fake.fn("chatReady").mockReturnValue(true);
+    const { root } = createFakeRoot({ motion: fake.motion });
+    mountSplashDom();
+    document.body.append(document.createElement("openclaw-app-shell"));
+    const finish = vi.fn().mockRejectedValue(new Error("lost WebGL context"));
+    const abort = vi.fn();
+    root.PinkieSplashFx = {
+      play: vi.fn(() => ({ active: true, ready: Promise.resolve(), finish, abort })),
+    };
+    const cleared = collectClearedEvents();
+    const controller = installSplash(root);
+    try {
+      await vi.advanceTimersByTimeAsync(3400);
+      expect(finish).toHaveBeenCalledOnce();
+      expect(abort).toHaveBeenCalledOnce();
+      expect(fake.fn("finishProgress")).toHaveBeenCalledOnce();
+      expect(fake.fn("enter")).toHaveBeenCalledOnce();
+      expect(cleared.size).toBe(1);
+    } finally {
+      controller?.dispose();
+    }
+  });
+
+  it("does not enter or clear after disposal during an asynchronous exit", async () => {
+    const fake = createFakeMotion();
+    fake.fn("reduced").mockReturnValue(true);
+    fake.fn("chatReady").mockReturnValue(true);
+    let resolveProgress!: () => void;
+    fake.fn("finishProgress").mockReturnValue(
+      new Promise<void>((resolve) => {
+        resolveProgress = resolve;
+      }),
+    );
+    const { root } = createFakeRoot({ motion: fake.motion });
+    const splash = mountSplashDom();
+    document.body.append(document.createElement("openclaw-app-shell"));
+    const cleared = collectClearedEvents();
+    const controller = installSplash(root);
+    await vi.advanceTimersByTimeAsync(420);
+    expect(fake.fn("finishProgress")).toHaveBeenCalledOnce();
+    controller?.dispose();
+    resolveProgress();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(splash.isConnected).toBe(true);
+    expect(fake.fn("enter")).not.toHaveBeenCalled();
+    expect(cleared.size).toBe(0);
+  });
+
+  it.each([
+    ["login", 5000, '<div class="login-gate__form"></div>'],
+    ["unrecognized shell", 6500, "<openclaw-app-shell></openclaw-app-shell>"],
+  ] as const)(
+    "reveals %s at %ims without declaring a successful connection",
+    async (_name, threshold, markup) => {
+      const fake = createFakeMotion();
+      fake.fn("reduced").mockReturnValue(true);
+      const { root } = createFakeRoot({ motion: fake.motion });
+      const splash = mountSplashDom();
+      document.body.insertAdjacentHTML("beforeend", markup);
+      const cleared = collectClearedEvents();
+      const controller = installSplash(root);
+      try {
+        await vi.advanceTimersByTimeAsync(threshold - 1);
+        expect(splash.isConnected).toBe(true);
+        await vi.advanceTimersByTimeAsync(19);
+        expect(splash.isConnected).toBe(false);
+        expect(fake.fn("finishProgress")).not.toHaveBeenCalled();
+        expect(fake.fn("enter")).not.toHaveBeenCalled();
+        expect(cleared.size).toBe(1);
+      } finally {
+        controller?.dispose();
+      }
+    },
+  );
+
+  it("shows exactly one recovery row at 30000ms and unveils the page only on request", async () => {
+    const fake = createFakeMotion();
+    fake.fn("reduced").mockReturnValue(true);
+    const { root } = createFakeRoot({ motion: fake.motion });
+    const splash = mountSplashDom();
+    splash.insertAdjacentHTML("beforeend", '<div class="laolao-splash__content"></div>');
+    const cleared = collectClearedEvents();
+    const controller = installSplash(root);
+    try {
+      await vi.advanceTimersByTimeAsync(29999);
+      expect(splash.querySelector(".laolao-splash__recovery")).toBeNull();
+      await vi.advanceTimersByTimeAsync(1);
+      const row = splash.querySelector(".laolao-splash__recovery")!;
+      expect(Array.from(row.querySelectorAll("button"), (b) => b.textContent)).toEqual([
+        "重新连接",
+        "查看当前页面",
+      ]);
+      expect(installSplash(root)).toBeNull();
+      await vi.advanceTimersByTimeAsync(30000);
+      expect(splash.querySelectorAll(".laolao-splash__recovery")).toHaveLength(1);
+      row.querySelectorAll("button")[1].click();
+      await vi.advanceTimersByTimeAsync(5);
+      expect(splash.isConnected).toBe(false);
+      expect(cleared.size).toBe(1);
+      expect(fake.fn("enter")).not.toHaveBeenCalled();
+    } finally {
+      controller?.dispose();
+    }
+  });
+
   it("clears the splash immediately on the docked fast-path", () => {
     const { root, history } = createFakeRoot({
       url: "http://localhost/chat?laolao-dock=1",

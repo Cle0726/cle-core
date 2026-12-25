@@ -96,6 +96,20 @@ afterEach(() => {
 
 describe("native shell bridge", () => {
   const persisted = { defaultStyle: "concise", notify: { done: false, waiting: false } };
+  it("publishes the native-only page bridge at DOMContentLoaded, before slow assets finish", async () => {
+    const { win, assign, request } = fixture("interactive");
+    expect(win["__pinkieNativeBridge"]).toBeUndefined();
+    win.dispatchEvent(new Event("DOMContentLoaded"));
+    expect(win["__pinkieNativeBridge"]).toBeDefined();
+    win.dispatchEvent(new CustomEvent("pinkie-native", { detail: { type: "openSettings" } }));
+    expect(assign).toHaveBeenCalledExactlyOnceWith("/settings/general#section");
+    win.dispatchEvent(new Event("load"));
+    await Promise.resolve();
+    expect(win["__pinkieNativeBridge"]).toBeDefined();
+    expect(assign).toHaveBeenCalledTimes(1);
+    expect(request.mock.calls.filter(([method]) => method === "pinkie.prefs.get")).toHaveLength(0);
+  });
+
   it.each(["complete", "interactive", "loading"] as const)(
     "hydrates listeners once for a %s boot",
     async (readyState) => {
