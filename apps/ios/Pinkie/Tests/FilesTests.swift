@@ -89,7 +89,9 @@ struct FilesTests {
         let first = addFiles([self.megabytes(6, "a.zip")], to: chat)
         #expect(first == nil)
         let line = addFiles([self.megabytes(6, "b.zip"), self.megabytes(6, "c.zip")], to: chat)
-        #expect(chat.attachments.map(\.fileName) == ["a.zip"])
+        // Names only: a failure that printed the files themselves would run for an hour.
+        let names = chat.attachments.map(\.fileName)
+        #expect(names == ["a.zip"])
         #expect(line == "「b.zip」等 2 个没加上：一次最多发 10 MB。")
     }
 
@@ -102,9 +104,10 @@ struct FilesTests {
         let held = sendDraft(chat)
         #expect(held != nil)
         try await Task.sleep(for: .milliseconds(300))
-        #expect(chat.attachments.count == 2)
-        let sent = await self.desk.sent
-        #expect(sent.isEmpty)
+        let kept = chat.attachments.count
+        #expect(kept == 2)
+        let sends = await self.desk.sent.count
+        #expect(sends == 0)
     }
 
     @Test func aFileGoesOutAsAFile() async throws {
