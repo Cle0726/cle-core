@@ -3032,8 +3032,9 @@ describe("runReplyAgent typing (heartbeat)", () => {
       throw new Error("expected payload");
     }
     expect(payload.text).toContain("当前会话已保留");
-    expect(payload.text).toContain("reserveTokensFloor");
-    expect(payload.text).toContain("/new");
+    // 补丁 apply-same-session-recovery：不给用户看配置名，也不劝开新会话。
+    expect(payload.text).not.toContain("reserveTokensFloor");
+    expect(payload.text).toContain("不需要使用 /new");
   });
 
   it("surfaces overflow fallback when embedded payload text is whitespace-only", async () => {
@@ -3055,8 +3056,9 @@ describe("runReplyAgent typing (heartbeat)", () => {
       throw new Error("expected payload");
     }
     expect(payload.text).toContain("当前会话已保留");
-    expect(payload.text).toContain("reserveTokensFloor");
-    expect(payload.text).toContain("/new");
+    // 补丁 apply-same-session-recovery：不给用户看配置名，也不劝开新会话。
+    expect(payload.text).not.toContain("reserveTokensFloor");
+    expect(payload.text).toContain("不需要使用 /new");
   });
 
   it("returns friendly message for role ordering errors thrown as exceptions", async () => {
