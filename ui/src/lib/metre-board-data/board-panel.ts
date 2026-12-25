@@ -303,19 +303,24 @@ export function createBoardPanel(ports: BoardPanelPorts) {
       );
       if (!stale && s.status === "running") {
         acts.append(
-          button(
-            "停止",
-            (b) =>
-              void run(
-                key,
-                s.external ? "pinkie.engines.stop" : "chat.abort",
-                s.external
-                  ? { threadId: s.threadId }
-                  : { sessionKey: sid, preserveSideRuns: false },
-                b,
-                30000,
-              ),
-          ),
+          button("停止", (b) => {
+            // An external voice can be dispatched before the engine assigns its thread ID.
+            // Refresh the board to obtain that ID; never send an invalid stop or abort.
+            if (s.external && !str(s.threadId).trim()) {
+              if (ports.current(key) && !b.disabled) {
+                b.disabled = true;
+                ports.refresh();
+              }
+              return;
+            }
+            void run(
+              key,
+              s.external ? "pinkie.engines.stop" : "chat.abort",
+              s.external ? { threadId: s.threadId } : { sessionKey: sid, preserveSideRuns: false },
+              b,
+              30000,
+            );
+          }),
         );
       }
       const msg = button("发消息", () => {

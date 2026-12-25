@@ -21,19 +21,25 @@ const createSpy = vi.mocked(metre.createMetreWorkspace);
 type Store = Record<PropertyKey, unknown>;
 
 const LEGACY_SESSION_TOOLS = "__pinkieSessionTools";
+const FIXTURE_GLOBALS = new Set<PropertyKey>([
+  "Pinkie",
+  "PinkieSessionTools",
+  LEGACY_SESSION_TOOLS,
+]);
 
-/** Own props live on `store`; everything else falls through to the jsdom window. */
+/** Application globals belong to the synthetic target, never a shared test worker.
+ * Only browser infrastructure (DOM, events, timers, etc.) falls through. */
 function makeTarget(store: Store = {}): MetreWorkspaceTarget {
   return new Proxy<Store>(store, {
     get(own, key) {
-      if (Reflect.has(own, key)) {
+      if (Reflect.has(own, key) || FIXTURE_GLOBALS.has(key)) {
         return Reflect.get(own, key);
       }
       const value: unknown = Reflect.get(window, key);
       return typeof value === "function" ? value.bind(window) : value;
     },
     has(own, key) {
-      return Reflect.has(own, key) || Reflect.has(window, key);
+      return Reflect.has(own, key) || (!FIXTURE_GLOBALS.has(key) && Reflect.has(window, key));
     },
   }) as unknown as MetreWorkspaceTarget;
 }
@@ -118,6 +124,25 @@ describe("startMetreWorkspace", () => {
     const boot = track(startMetreWorkspace(makeTarget(store)));
 
     expect(pinkieOf(store).metreWorkspace).toBe(boot.workspace);
+  });
+
+  it("uses only its synthetic Pinkie even when another suite already owns window.Pinkie", () => {
+    const previous = Object.getOwnPropertyDescriptor(window, "Pinkie");
+    const foreign = { domWatch: { poll: vi.fn() } };
+    Object.defineProperty(window, "Pinkie", { value: foreign, configurable: true });
+    const store: Store = {};
+    try {
+      const boot = track(startMetreWorkspace(makeTarget(store)));
+      expect(pinkieOf(store).metreWorkspace).toBe(boot.workspace);
+      expect(Object.hasOwn(foreign, "metreWorkspace")).toBe(false);
+      expect(foreign.domWatch.poll).not.toHaveBeenCalled();
+    } finally {
+      if (previous) {
+        Object.defineProperty(window, "Pinkie", previous);
+      } else {
+        Reflect.deleteProperty(window, "Pinkie");
+      }
+    }
   });
 
   it("publishes the workspace API and hooks Pinkie.domWatch.poll", () => {
@@ -235,6 +260,54 @@ describe("startMetreWorkspace", () => {
     expect(pollCancel).toHaveBeenCalledTimes(1);
     expect(Object.hasOwn(pinkie, "metreWorkspace")).toBe(false);
   });
+
+  it("stops each domWatch object handle on detach or dispose and preserves its receiver", () => {
+    const active = new Set<object>();
+    const handles: Array<{ stop: ReturnType<typeof vi.fn> }> = [];
+    const domWatch = {
+      poll: vi.fn(function (this: unknown, _refresh: () => void, interval: number) {
+        expect(this).toBe(domWatch);
+        expect(interval).toBe(1500);
+        const handle = {
+          stop: vi.fn(function (this: unknown) {
+            expect(this).toBe(handle);
+            active.delete(handle);
+          }),
+        };
+        active.add(handle);
+        handles.push(handle);
+        return handle;
+      }),
+    };
+    const pinkie: Record<string, unknown> = { domWatch };
+    const boot = track(startMetreWorkspace(makeTarget({ Pinkie: pinkie })));
+    expect(active.size).toBe(1);
+    boot.workspace.attach();
+    expect(domWatch.poll).toHaveBeenCalledTimes(1);
+
+    boot.workspace.detach();
+    boot.workspace.detach();
+    expect(active.size).toBe(0);
+    expect(handles[0].stop).toHaveBeenCalledTimes(1);
+
+    boot.workspace.attach();
+    expect(active.size).toBe(1);
+    boot.dispose();
+    boot.dispose();
+    expect(active.size).toBe(0);
+    expect(handles.map((handle) => handle.stop.mock.calls.length)).toEqual([1, 1]);
+    expect(Object.hasOwn(pinkie, "metreWorkspace")).toBe(false);
+  });
+
+  it.each([null, undefined, false, 1, {}, { stop: false }])(
+    "ignores malformed poll cleanup handles (%o)",
+    (handle) => {
+      const pinkie: Record<string, unknown> = { domWatch: { poll: vi.fn(() => handle) } };
+      const boot = track(startMetreWorkspace(makeTarget({ Pinkie: pinkie })));
+      expect(() => boot.dispose()).not.toThrow();
+      expect(Object.hasOwn(pinkie, "metreWorkspace")).toBe(false);
+    },
+  );
 
   it("dispose() leaves a replaced Pinkie.metreWorkspace alone", () => {
     const pollCancel = vi.fn();
