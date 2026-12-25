@@ -177,8 +177,8 @@
 }
 
 :where(:root:not(:has(> head > link[rel~="stylesheet"][href*="laolao-cle-stage.css"])))
-  .cle-status
-  > span {
+  :where(.cle-status)
+  > span.cle-status__what {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -192,8 +192,8 @@
 }
 
 :where(:root:not(:has(> head > link[rel~="stylesheet"][href*="laolao-cle-stage.css"])))
-  .cle-status
-  em {
+  :where(.cle-status)
+  em.cle-status__cmd {
   font-style: normal;
 }
 
@@ -244,7 +244,7 @@
 :where(:root:not(:has(> head > link[rel~="stylesheet"][href*="laolao-cle-stage.css"])))
   .pinkie-process[data-cle-run]
   .cle-status:not([data-kind="done"]):not([data-kind="stopped"])
-  :is(b, em) {
+  :is(b, em.cle-status__cmd) {
   background: linear-gradient(
       100deg,
       var(--cle-sweep-base) 0 36%,
@@ -268,7 +268,7 @@
 :where(:root:not(:has(> head > link[rel~="stylesheet"][href*="laolao-cle-stage.css"])))
   .pinkie-process[data-cle-run]
   .cle-status:not([data-kind="done"]):not([data-kind="stopped"])
-  em {
+  em.cle-status__cmd {
   --cle-sweep-base: var(--cle-sweep-cmd);
   animation-delay: 0.22s;
 }
@@ -277,7 +277,7 @@
   .pinkie-process[data-cle-run]
   .cle-status:not([data-kind="done"]):not([data-kind="stopped"])
   > span:not([data-mono])
-  em {
+  em.cle-status__cmd {
   --cle-sweep-base: var(--cle-mute);
 }
 
@@ -504,7 +504,12 @@ html[data-cle-live]:where(
 
 @media (prefers-reduced-motion: reduce) {
   :where(:root:not(:has(> head > link[rel~="stylesheet"][href*="laolao-cle-stage.css"])))
-    :is(.cle-status b, .cle-status em, .cle-status > span, .chat-group.chat-group--process) {
+    :is(
+      .cle-status b,
+      :where(.cle-status) em.cle-status__cmd,
+      :where(.cle-status) > span.cle-status__what,
+      .chat-group.chat-group--process
+    ) {
     animation: none;
   }
 }

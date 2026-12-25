@@ -150,7 +150,7 @@ export function renderBreadcrumb(host: Element, state: BreadcrumbState): void {
       '<span class="laolao-classic-breadcrumb__sep" aria-hidden="true">›</span>',
       '<span class="laolao-classic-breadcrumb__agent">碧琪</span>',
       '<span class="laolao-classic-breadcrumb__sep" aria-hidden="true">›</span>',
-      "<em>聊天</em>",
+      '<em class="laolao-classic-breadcrumb__page">聊天</em>',
     ].join("");
     host.append(breadcrumb);
   }

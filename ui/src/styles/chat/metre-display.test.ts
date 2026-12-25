@@ -28,10 +28,10 @@ describe("metre display patches", () => {
 
   it("ports the wide-table minimum column widths (B-M1) for tables with >= 4 columns", () => {
     expect(code).toContain(
-      ".chat-group.assistant .chat-text table:has(tr > :nth-child(4)) :is(th, td) {",
+      ".chat-group.assistant .chat-text table tr > :is(th, td):is(:where(:first-child):nth-last-child(n+4), :where(:first-child:nth-last-child(n+4)) ~ :nth-child(n)) {",
     );
-    expect(code).toMatch(/:is\(th, td\) \{\s*min-width: 84px;/);
-    expect(code).toMatch(/:is\(th, td\):nth-child\(n\+3\) \{\s*min-width: 196px;/);
+    expect(code).toMatch(/:nth-child\(n\)\) \{\s*min-width: 84px;/);
+    expect(code).toMatch(/:nth-child\(n\)\):nth-child\(n\+3\) \{\s*min-width: 196px;/);
     expect(code).toMatch(/overscroll-behavior-x: contain/);
   });
 

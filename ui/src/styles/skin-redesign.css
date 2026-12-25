@@ -802,6 +802,7 @@ html:where(:not([data-laolao-mode="metre"])):not([data-laolao-plain-composer]):n
   }
 }
 
+/* 列数用 :nth-last-child 数，不用 table:has(…)：带 :has 的规则写到所有单元格，流式回复每出一个字整篇表格都要重算。 */
 /* Keep a wide comparison readable inside its own horizontal scroller. */
 html:where(:not([data-laolao-mode="metre"])) body .chat-group.assistant .chat-text table {
   box-sizing: border-box;
@@ -812,16 +813,24 @@ html:where(:not([data-laolao-mode="metre"]))
   body
   .chat-group.assistant
   .chat-text
-  table:has(tr > :nth-child(3))
-  :is(th, td) {
+  table
+  tr
+  > :is(th, td):is(
+    :where(:first-child):nth-last-child(n + 3),
+    :where(:first-child:nth-last-child(n + 3)) ~ :nth-child(n)
+  ) {
   min-width: 108px;
 }
 html:where(:not([data-laolao-mode="metre"]))
   body
   .chat-group.assistant
   .chat-text
-  table:has(tr > :nth-child(4))
-  :is(th, td):nth-child(n + 3) {
+  table
+  tr
+  > :is(th, td):is(
+    :where(:first-child):nth-last-child(n + 4),
+    :where(:first-child:nth-last-child(n + 4)) ~ :nth-child(n)
+  ):nth-child(n + 3) {
   min-width: 196px;
 }
 html:where(:not([data-laolao-mode="metre"])) body .chat-group.assistant .chat-text {

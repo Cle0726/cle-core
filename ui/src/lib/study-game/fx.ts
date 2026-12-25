@@ -4827,10 +4827,10 @@ export function createStudyGameFx(options: StudyGameFxOptions = {}): StudyGameFx
         "",
         award.kind === "levelup" ? "LEVEL UP" : award.kind === "awaken" ? "AWAKENING" : "REWARD",
       ),
-      makeEl("strong", "", parts.title),
+      makeEl("strong", "pk-award-title__name", parts.title),
     );
     if (award.reason && award.reason !== parts.title) {
-      body.append(makeEl("span", "", award.reason));
+      body.append(makeEl("span", "pk-award-title__note", award.reason));
     }
     n.append(makeEl("i", "pk-award-title__rule"), body, makeEl("i", "pk-award-title__rule"));
     layer().append(n);
