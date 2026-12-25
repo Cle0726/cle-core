@@ -126,10 +126,10 @@ button.pk-env__row:hover {
   color: var(--muted);
 }
 .pk-env__add {
-  color: #1a7f37;
+  color: color-mix(in srgb, #2da44e 72%, var(--text, #444));
 }
 .pk-env__del {
-  color: #cf222e;
+  color: color-mix(in srgb, #e5484d 72%, var(--text, #444));
 }
 .pk-env__ready {
   margin: 0 8px 6px;
