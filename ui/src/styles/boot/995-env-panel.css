@@ -180,3 +180,7 @@ html:has(.pk-env-toggle:not([hidden])):has(.chat-main):not([data-laolao-startup-
   #pinkie-work-panel:not(#_e1):not(#_e2) {
   display: none !important;
 }
+/* 想法模式右上角还有「白板」键：让开它。 */
+html:has(.pk-whiteboard-entry:not([hidden], .is-inline)) .pk-env-toggle {
+  right: 104px;
+}
