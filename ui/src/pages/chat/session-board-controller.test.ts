@@ -18,7 +18,7 @@ const flush = async () => {
   }
 };
 
-function setup(sessions: Array<Record<string, unknown>> = []) {
+function setup(sessions: Array<Record<string, unknown>> = [], now?: () => number) {
   const root = document.createElement("div");
   document.body.append(root);
   const request = vi.fn<Request>(async (method) => {
@@ -36,6 +36,7 @@ function setup(sessions: Array<Record<string, unknown>> = []) {
     requestUpdate: () => paint(),
     getClient: () => client,
     openSession,
+    now,
   });
   // The panel is painted onto its own document.body portal node by the
   // controller itself (see paintPanel); the host root only ever renders the pill.
@@ -86,6 +87,48 @@ describe("SessionBoardController", () => {
     expect(shown?.textContent?.trim()).toBe("在跑 2");
     expect(shown?.title).toBe("2 个在跑");
     h.controller.detach();
+  });
+
+  it("repairs a stale sidebar tooltip cache after an unchanged authoritative badge read", async () => {
+    let now = Date.now();
+    const h = setup([running("agent:main:a"), running("agent:main:b")], () => now);
+    try {
+      window.dispatchEvent(new Event("laolao:sessions-changed"));
+      await flush();
+      const pill = h.root.querySelector<HTMLButtonElement>(".pk-sb-pill")!;
+      expect(pill.textContent?.trim()).toBe("在跑 2");
+      expect(pill.title).toBe("2 个在跑");
+      expect(pill.dataset.pinkieTooltip).toBe("2 个在跑");
+      expect(h.request.mock.calls.filter(([method]) => method === "sessions.list")).toHaveLength(1);
+
+      // The legacy sidebar reads its tooltip cache ahead of the native title.
+      // An unchanged authoritative count must repair that cache too.
+      pill.dataset.pinkieTooltip = "都歇着呢";
+      now += 6000;
+      window.dispatchEvent(new Event("laolao:sessions-changed"));
+      await flush();
+      expect(h.request.mock.calls.filter(([method]) => method === "sessions.list")).toHaveLength(2);
+      expect(h.root.querySelector(".pk-sb-pill")).toBe(pill);
+      expect(pill.title).toBe("2 个在跑");
+      expect(pill.dataset.pinkieTooltip).toBe("2 个在跑");
+
+      // Hover's custom-tooltip owner removes title. Do not resurrect a
+      // duplicate native tooltip on an unchanged summary repaint.
+      pill.removeAttribute("title");
+      pill.dataset.pinkieTooltip = "都歇着呢";
+      now += 6000;
+      window.dispatchEvent(new Event("laolao:sessions-changed"));
+      await flush();
+      expect(h.request.mock.calls.filter(([method]) => method === "sessions.list")).toHaveLength(3);
+      expect(pill.dataset.pinkieTooltip).toBe("2 个在跑");
+      expect(pill.hasAttribute("title")).toBe(false);
+      const writes = vi.spyOn(pill, "setAttribute");
+      h.paint();
+      expect(writes.mock.calls.filter(([name]) => name === "data-pinkie-tooltip")).toHaveLength(0);
+      writes.mockRestore();
+    } finally {
+      h.controller.detach();
+    }
   });
 
   it("reads the badge at most once every 5 seconds", async () => {

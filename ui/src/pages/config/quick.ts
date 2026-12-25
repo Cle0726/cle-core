@@ -1105,6 +1105,15 @@ function renderConnectionFooter(props: QuickSettingsProps) {
 // ── Main render ──
 
 export function renderQuickSettings(props: QuickSettingsProps) {
+  const productSheet = document.documentElement.dataset.pinkieNativeGlass === "1";
+  const cards =
+    props.settingsUserRequest && !props.permissionPresetsHidden
+      ? html`<pinkie-native-user-settings
+          id="pinkie-native-user-settings"
+          .settings=${props}
+          .request=${props.settingsUserRequest}
+        ></pinkie-native-user-settings>`
+      : nothing;
   return html`
     <div class="qs-container">
       <div class="qs-grid">
@@ -1113,13 +1122,8 @@ export function renderQuickSettings(props: QuickSettingsProps) {
         ${renderAutomationsCard(props)} ${renderPresetsCard(props)}
       </div>
 
-      ${props.settingsUserRequest && !props.permissionPresetsHidden
-        ? html`<pinkie-native-user-settings
-            id="pinkie-native-user-settings"
-            .request=${props.settingsUserRequest}
-          ></pinkie-native-user-settings>`
-        : nothing}
-      ${renderConnectionFooter(props)}
+      ${productSheet ? nothing : cards} ${renderConnectionFooter(props)}
     </div>
+    ${productSheet ? cards : nothing}
   `;
 }

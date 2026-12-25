@@ -261,6 +261,217 @@ describe("native Metre board host data", () => {
     }
   });
 
+  it.each([
+    { action: "pin", pinned: false, label: "钉住", error: "没钉住，再试一次" },
+    { action: "pin", pinned: true, label: "取消钉住", error: "没取消钉住，再试一次" },
+    { action: "edit", pinned: false, label: "编辑", error: "没保存，再试一次" },
+    { action: "delete", pinned: false, label: "删除", error: "没删除，再试一次" },
+  ])(
+    "shows the exact inline error on failed memory $label",
+    async ({ action, pinned, label, error }) => {
+      document.documentElement.setAttribute("data-laolao-mode", "metre");
+      const created = createMetreBoard({ doc: document, win: window });
+      created.api.open("memory");
+      const request = vi.fn(async (_method: string, params: Record<string, unknown>) => {
+        if (params.action === "stats") {
+          return { count: 1, known: 1, byCategory: { structure: 1 } };
+        }
+        if (params.action === "list") {
+          return { items: [{ id: "mem", text: "original", category: "structure", pinned }] };
+        }
+        return { ok: false };
+      });
+      const toast = vi.fn();
+      const panel = createBoardPanel({
+        document,
+        host: () => created.api,
+        request,
+        current: () => true,
+        refresh: vi.fn(),
+        navigate: vi.fn(),
+        openFile: vi.fn(),
+        toast,
+      });
+      try {
+        panel.paint(key, view);
+        await panel.fillMemory(key);
+        const row = document.querySelector(".pk-mb-memory__list li")!;
+        const button = [...row.querySelectorAll("button")].find(
+          (item) => item.textContent === label,
+        )!;
+        button.click();
+        if (action === "edit") {
+          const input = row.querySelector<HTMLInputElement>("input")!;
+          input.value = "edited";
+          input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+        } else if (action === "delete") {
+          expect(button.textContent).toBe("确定删除");
+          expect(request.mock.calls.filter(([, p]) => p.action === action)).toHaveLength(0);
+          button.click();
+        }
+        await vi.waitFor(() => {
+          const alert = document.querySelectorAll(".pk-mb-memory__side [role=alert]");
+          expect(alert).toHaveLength(1);
+          expect(alert[0].textContent).toBe(error);
+          expect(alert[0].className).toBe("pk-mb-errors");
+        });
+        expect(request.mock.calls.filter(([, p]) => p.action === action)).toHaveLength(1);
+        expect(toast).not.toHaveBeenCalled();
+        if (action === "edit") {
+          expect(row.querySelector("input")).toBeNull();
+          expect(row.querySelector(":scope > span")?.textContent).toBe("original");
+        }
+        if (action === "delete") {
+          expect(button.textContent).toBe("删除");
+          expect(button.dataset.sure).not.toBe("1");
+        }
+      } finally {
+        created.dispose();
+      }
+    },
+  );
+
+  it("does not attach a late memory error to a retired board selection", async () => {
+    document.documentElement.setAttribute("data-laolao-mode", "metre");
+    const created = createMetreBoard({ doc: document, win: window });
+    created.api.open("memory");
+    let rejectSave: (reason: Error) => void = () => {};
+    const pending = new Promise((_resolve, reject) => {
+      rejectSave = reject;
+    });
+    const request = vi.fn(async (_method: string, params: Record<string, unknown>) => {
+      if (params.action === "stats") {
+        return { count: 1 };
+      }
+      if (params.action === "list") {
+        return { items: [{ id: "mem", text: "original" }] };
+      }
+      if (!params.action) {
+        return { stats: [] };
+      }
+      return pending;
+    });
+    const toast = vi.fn();
+    const panel = createBoardPanel({
+      document,
+      host: () => created.api,
+      request,
+      current: () => true,
+      refresh: vi.fn(),
+      navigate: vi.fn(),
+      openFile: vi.fn(),
+      toast,
+    });
+    try {
+      panel.paint(key, view);
+      await panel.fillMemory(key);
+      const old = document.querySelector(".pk-mb-memory__side")!;
+      old.querySelector<HTMLButtonElement>(".pk-mb-memory__acts button")!.click();
+      panel.reset();
+      panel.paint(key, view);
+      await panel.fillMemory(key);
+      rejectSave(new Error("late"));
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(old.querySelector("[role=alert]")).toBeNull();
+      expect(document.querySelector(".pk-mb-memory__side [role=alert]")).toBeNull();
+      expect(toast).not.toHaveBeenCalled();
+    } finally {
+      created.dispose();
+    }
+  });
+
+  it("distinguishes a disconnected board from a read error on a connected gateway", async () => {
+    document.documentElement.setAttribute("data-laolao-mode", "metre");
+    history.replaceState({}, "", "?session=" + encodeURIComponent(key));
+    const created = createMetreBoard({ doc: document, win: window });
+    target["__pinkieMetreBoard"] = created.api;
+    created.api.open("sessions");
+    const original = target["__pinkieRunStatus"];
+    const conn = { online: true };
+    target["__pinkieRunStatus"] = { state: { conn } };
+    let fail = false;
+    const request = vi.fn(async (method: string) => {
+      if (method === "pinkie.metre.board") {
+        if (fail) {
+          throw new Error("read error");
+        }
+        return view;
+      }
+      return {};
+    });
+    const boot = startMetreBoardBoot(target, { request });
+    const board = document.getElementById("pk-metre-board")!;
+    const note = () => board.querySelector(".pk-metre-board__notice");
+    const state = () => board.querySelector("[data-metre-stat=state]")?.textContent;
+    try {
+      await boot?.refresh();
+      expect(note()).toBeNull();
+      expect(state()).toBe("在奏");
+      conn.online = false;
+      window.dispatchEvent(new Event("pinkie:run-view"));
+      expect(board.classList.contains("is-stale")).toBe(true);
+      expect(note()?.getAttribute("role")).toBe("status");
+      expect(note()?.querySelector("b")?.textContent).toBe("断线");
+      expect(note()?.textContent).toContain("连接断了，正在重连");
+      expect(state()).toBe("连接断了");
+      expect(board.querySelector("#pk-metre-board-sessions")?.textContent).toContain("断线前在奏");
+      expect(board.querySelector<HTMLButtonElement>("[data-metre-action=pause]")?.disabled).toBe(
+        true,
+      );
+      conn.online = true;
+      await boot?.refresh();
+      expect(note()).toBeNull();
+      expect(board.classList.contains("is-stale")).toBe(false);
+      expect(state()).toBe("在奏");
+      fail = true;
+      await boot?.refresh();
+      expect(board.classList.contains("is-stale")).toBe(true);
+      expect(note()?.querySelector("b")?.textContent).toBe("没读到");
+      expect(note()?.textContent).toContain("连接是好的，这次没读到总谱的数据，正在重试");
+      expect(state()).toBe("没读到");
+      expect(board.querySelector("#pk-metre-board-runtime")?.textContent).toContain("网关已连接");
+      expect(board.textContent).not.toContain("连接断了");
+    } finally {
+      boot?.dispose();
+      created.dispose();
+      target["__pinkieRunStatus"] = original;
+    }
+  });
+
+  it("keeps first-read failures legible with a status strip and no fictitious data", async () => {
+    document.documentElement.setAttribute("data-laolao-mode", "metre");
+    history.replaceState({}, "", "?session=" + encodeURIComponent(key));
+    const created = createMetreBoard({ doc: document, win: window });
+    target["__pinkieMetreBoard"] = created.api;
+    created.api.open("sessions");
+    const request = vi.fn(async (method: string) => {
+      if (method === "pinkie.metre.board") {
+        throw new Error("read error");
+      }
+      return {};
+    });
+    const boot = startMetreBoardBoot(target, { request });
+    try {
+      await boot?.refresh();
+      const board = document.getElementById("pk-metre-board")!;
+      expect(board.classList.contains("is-stale")).toBe(true);
+      expect(board.querySelector(".pk-metre-board__notice")?.textContent).toContain("没读到");
+      expect(board.querySelector("#pk-metre-board-plan .pk-mb-empty span")?.textContent).toBe(
+        "正在读取…",
+      );
+      expect(
+        board.querySelector(".pk-metre-board__body:not(.is-placeholder) > :not(.pk-mb-empty)"),
+      ).toBeNull();
+      expect(board.querySelector<HTMLButtonElement>("[data-metre-action=pause]")?.disabled).toBe(
+        true,
+      );
+    } finally {
+      boot?.dispose();
+      created.dispose();
+    }
+  });
+
   it("ignores a response from a retired open cycle when the same session is reopened", async () => {
     document.documentElement.setAttribute("data-laolao-mode", "metre");
     document.documentElement.setAttribute("data-metre-board", "sessions");
