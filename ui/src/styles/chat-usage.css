@@ -1,5 +1,5 @@
 /* chat-usage.css -- appearance for chat-page usage display across all modes: small text under each
- * reply, summary pill above the composer. */
+ * reply, session total inside the context panel. */
 html:not([data-laolao-mode="metre"]) .pk-chat-usage-line {
   margin-left: 6px;
   color: var(--muted, #888);
@@ -15,26 +15,18 @@ html:not([data-laolao-mode="metre"]) .chat-group:hover .pk-chat-usage-line {
 }
 
 html:not([data-laolao-mode="metre"]):not(#_pinkie-chat-usage-row) .pk-chat-usage-total {
-  grid-row: 4;
-  grid-column: 1 / -1;
-  justify-self: start;
-  min-width: 0;
-  max-width: 100%;
-  margin: 0 6px;
-  display: inline-flex;
-  align-items: center;
-  height: 22px;
-  padding: 0 8px;
-  margin-right: 4px;
+  display: block;
+  width: 100%;
+  margin: 8px 0 0;
+  padding: 3px 6px;
   border: 1px solid transparent;
-  border-radius: 999px;
+  border-radius: 8px;
   background: transparent;
   color: var(--muted, #888);
+  font-family: inherit;
   font-size: 11px;
   font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  text-align: left;
   cursor: pointer;
 }
 html:not([data-laolao-mode="metre"]) .pk-chat-usage-total:hover {
