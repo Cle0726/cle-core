@@ -87,6 +87,53 @@ html[data-laolao-mode="chat"][data-pinkie-night]:not(#_g1):not(#_g2) {
   --primary-foreground: #4a0d2a !important;
 }
 
+/* 五个模式各自的气泡色：我的话跟着模式强调色，回复只带一点点同色。Metre 不在这里。 */
+html[data-laolao-mode="chat"][data-theme-mode="light"]:not(#_g1):not(#_g2) {
+  --glass-mine: rgba(249, 198, 217, 0.85);
+  --glass-reply: rgba(255, 248, 251, 0.8);
+}
+html[data-laolao-mode="chat"][data-theme-mode="dark"]:not(#_g1):not(#_g2),
+html[data-laolao-mode="chat"][data-pinkie-night]:not(#_g1):not(#_g2) {
+  --glass-mine: rgba(107, 47, 76, 0.82);
+  --glass-reply: rgba(255, 147, 192, 0.1);
+}
+html[data-laolao-mode="project"][data-theme-mode="light"]:not(#_g1):not(#_g2) {
+  --glass-mine: rgba(186, 224, 222, 0.88);
+  --glass-reply: rgba(245, 252, 252, 0.8);
+}
+html[data-laolao-mode="project"][data-theme-mode="dark"]:not(#_g1):not(#_g2),
+html[data-laolao-mode="project"][data-pinkie-night]:not(#_g1):not(#_g2) {
+  --glass-mine: rgba(28, 82, 84, 0.84);
+  --glass-reply: rgba(92, 198, 196, 0.1);
+}
+html[data-laolao-mode="thinking"][data-theme-mode="light"]:not(#_g1):not(#_g2) {
+  --glass-mine: rgba(224, 203, 238, 0.88);
+  --glass-reply: rgba(251, 247, 254, 0.8);
+}
+html[data-laolao-mode="thinking"][data-theme-mode="dark"]:not(#_g1):not(#_g2),
+html[data-laolao-mode="thinking"][data-pinkie-night]:not(#_g1):not(#_g2) {
+  --glass-mine: rgba(86, 54, 116, 0.84);
+  --glass-reply: rgba(192, 155, 230, 0.11);
+}
+html[data-laolao-mode="learning"][data-theme-mode="light"]:not(#_g1):not(#_g2) {
+  --glass-mine: rgba(200, 208, 242, 0.88);
+  --glass-reply: rgba(247, 249, 255, 0.8);
+}
+html[data-laolao-mode="learning"][data-theme-mode="dark"]:not(#_g1):not(#_g2),
+html[data-laolao-mode="learning"][data-pinkie-night]:not(#_g1):not(#_g2) {
+  --glass-mine: rgba(54, 62, 120, 0.84);
+  --glass-reply: rgba(160, 172, 245, 0.11);
+}
+html[data-laolao-mode="unrestricted"][data-theme-mode="light"]:not(#_g1):not(#_g2) {
+  --glass-mine: rgba(250, 180, 178, 0.88);
+  --glass-reply: rgba(255, 248, 246, 0.8);
+}
+html[data-laolao-mode="unrestricted"][data-theme-mode="dark"]:not(#_g1):not(#_g2),
+html[data-laolao-mode="unrestricted"][data-pinkie-night]:not(#_g1):not(#_g2) {
+  --glass-mine: rgba(128, 40, 50, 0.84);
+  --glass-reply: rgba(255, 130, 130, 0.1);
+}
+
 /* ── 按钮：全圆；每屏的主按钮是墨色胶囊 ──────────────────────── */
 html:not(#_g1):not(#_g2) :is(.btn, .btn--icon, .btn--sm, .btn--xs) {
   border-radius: 999px;
@@ -211,7 +258,7 @@ html:not(#_g1):not(#_g2) .agent-chat__input::after {
   border-radius: 26px;
 }
 
-/* ── 对话气泡：对方是白色内容格，自己是浅粉（和手机端一致）───────
+/* ── 对话气泡：颜色按模式走（--glass-mine / --glass-reply）───────
    super-pinkie 还在注入的旧分隔线样式 laolao-divider.css 用了三个 id 加 !important，
    这里用四个盖过去；那个文件下线后 !important 可以一起去掉。 */
 html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3):not(#_g4)
@@ -223,7 +270,7 @@ html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3):not(#
   padding: 14px 18px !important;
   border: 1px solid var(--glass-edge) !important;
   border-radius: 22px !important;
-  background: var(--glass-cell) !important;
+  background: var(--glass-reply, var(--glass-cell)) !important;
   box-shadow: none !important;
 }
 html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3):not(#_g4)
@@ -246,6 +293,14 @@ html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3):not(#
   .chat-text {
   color: var(--glass-ink) !important;
   text-shadow: none !important;
+}
+/* 自己气泡里的链接用正文色：强调色叠在同色气泡上看不清。 */
+html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3):not(#_g4)
+  .chat-group.user
+  .chat-bubble
+  .chat-text
+  a {
+  color: var(--glass-ink) !important;
 }
 /* 自己气泡里悬停才出现的按钮挪到气泡左侧，不在气泡里撑出空白。 */
 html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2)
