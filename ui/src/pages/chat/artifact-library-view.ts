@@ -334,7 +334,7 @@ export function createArtifactLibraryView(ctx: ArtifactHostContext): ArtifactLib
         event.defaultPrevented ||
         event.isComposing ||
         event.keyCode === 229 ||
-        document.querySelector(".pinkie-art-viewer, .pinkie-art-confirm") ||
+        document.querySelector(".pinkie-art-viewer, .pinkie-art-confirm, .pinkie-shortcuts") ||
         !(event.target instanceof Node) ||
         !page.contains(event.target)
       ) {
@@ -345,7 +345,8 @@ export function createArtifactLibraryView(ctx: ArtifactHostContext): ArtifactLib
       closeLibrary();
     };
     const onResize = (): void => libraryBounds(page);
-    document.addEventListener("keydown", onKey, true);
+    // Own Escape before legacy document-capture drawer handlers.
+    window.addEventListener("keydown", onKey, true);
     window.addEventListener("resize", onResize);
 
     document.body.append(page);
@@ -369,7 +370,7 @@ export function createArtifactLibraryView(ctx: ArtifactHostContext): ArtifactLib
           unsubscribe();
         }
         search.removeEventListener("input", onInput);
-        document.removeEventListener("keydown", onKey, true);
+        window.removeEventListener("keydown", onKey, true);
         window.removeEventListener("resize", onResize);
         controller.dispose();
         const owned = page.contains(document.activeElement);

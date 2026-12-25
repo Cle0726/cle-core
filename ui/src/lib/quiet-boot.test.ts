@@ -117,6 +117,33 @@ describe("installQuiet", () => {
     expect(bridge.list()).toEqual([{ name: "other", suspended: true }]);
   });
 
+  it("suspends registration before the first frame of a Metre splash and same-turn mode change", async () => {
+    root().setAttribute("data-laolao-splash-metre", "");
+    const bridge = installQuiet(makeTarget())!;
+    const suspend = vi.fn();
+    const resume = vi.fn();
+    bridge.register("heavy", { suspend, resume });
+    expect(bridge.quiet).toBe(true);
+    expect(root().hasAttribute("data-pinkie-quiet")).toBe(true);
+    expect(suspend).toHaveBeenCalledOnce();
+    root().setAttribute("data-laolao-mode", "metre");
+    await flush();
+    expect(resume).not.toHaveBeenCalled();
+    root().setAttribute("data-laolao-mode", "chat");
+    await flush();
+    expect(resume).toHaveBeenCalledOnce();
+    root().setAttribute("data-laolao-mode", "metre");
+    const late = vi.fn();
+    bridge.register("late-heavy", { suspend: late });
+    expect(late).toHaveBeenCalledOnce();
+    expect(bridge.list()).toEqual([
+      { name: "heavy", suspended: true },
+      { name: "late-heavy", suspended: true },
+    ]);
+    await flush();
+    expect(late).toHaveBeenCalledOnce();
+  });
+
   it("interval() stops in Metre and restarts on leaving", async () => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "setTimeout", "clearTimeout"] });
     const bridge = installQuiet(makeTarget())!;

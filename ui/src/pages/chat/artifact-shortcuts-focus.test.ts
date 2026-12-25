@@ -8,13 +8,15 @@ import {
 
 let shortcuts: ShortcutsHandle;
 const request = vi.fn<ArtifactRpcFn>();
+let hostWindow: Window & Record<string, unknown>;
 
 beforeEach(() => {
-  const win = { navigator: { platform: "Win32", userAgent: "Windows" } };
+  hostWindow = { navigator: { platform: "Win32", userAgent: "Windows" } } as unknown as Window &
+    Record<string, unknown>;
   shortcuts = createShortcutsController(
     createArtifactHostContext({
       doc: document,
-      win: win as unknown as Window & Record<string, unknown>,
+      win: hostWindow,
       request,
     }),
   );
@@ -69,6 +71,55 @@ describe("N4 shortcut sheet focus", () => {
     expect(document.querySelector(".pinkie-shortcuts")).toBeNull();
     expect(host.shadowRoot!.activeElement).toBe(opener);
     expect(restore).toHaveBeenCalledExactlyOnceWith({ preventScroll: true });
+  });
+
+  it("remembers the search opener across asynchronous native preferences loading", async () => {
+    let finishPrefs!: () => void;
+    hostWindow["__pinkieNativeBridge"] = {
+      loadPrefs: () =>
+        new Promise<void>((resolve) => {
+          finishPrefs = resolve;
+        }),
+    };
+    const search = document.createElement("input");
+    search.type = "search";
+    document.body.append(search);
+    search.focus();
+    const opening = openSheet();
+    button();
+    finishPrefs();
+    const { dismiss } = await opening;
+    dismiss();
+    expect(document.activeElement).toBe(search);
+  });
+
+  it("owns Escape at window capture before an underlying drawer can take focus", async () => {
+    const opener = document.createElement("input");
+    opener.type = "search";
+    document.body.append(opener);
+    opener.focus();
+    const drawer = document.createElement("button");
+    document.body.append(drawer);
+    const escapeToDrawer = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !event.defaultPrevented) {
+        drawer.focus();
+      }
+    };
+    document.addEventListener("keydown", escapeToDrawer, true);
+    try {
+      const { close } = await openSheet();
+      close.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "Escape",
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+      expect(document.querySelector(".pinkie-shortcuts")).toBeNull();
+      expect(document.activeElement).toBe(opener);
+    } finally {
+      document.removeEventListener("keydown", escapeToDrawer, true);
+    }
   });
 
   it.each([false, true])(

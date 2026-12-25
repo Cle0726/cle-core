@@ -5,7 +5,7 @@
 
 import { artifactAgentFor, artifactRevealLabel } from "./artifact-display.ts";
 import { artifactCanOpen } from "./artifact-output-preview.ts";
-import { createShortcutSheetFocus } from "./artifact-shortcuts-focus.ts";
+import { createShortcutSheetFocus, shortcutSheetOpener } from "./artifact-shortcuts-focus.ts";
 
 export type ArtifactRpcFn = (
   method: string,
@@ -730,6 +730,7 @@ export function createShortcutsController(ctx: ArtifactHostContext): ShortcutsHa
       return null;
     }
     const token = ++openSeq;
+    const opener = shortcutSheetOpener(doc);
     await loadPrefs();
     if (disposed || token !== openSeq) {
       return null;
@@ -738,9 +739,10 @@ export function createShortcutsController(ctx: ArtifactHostContext): ShortcutsHa
     const box = el("div", "laolao-modal pinkie-tools-modal pinkie-shortcuts");
     box.setAttribute("role", "dialog");
     box.setAttribute("aria-label", "快捷键");
+    box.setAttribute("aria-modal", "true");
     const head = el("div", "pinkie-shortcuts__head");
     const close = button("关闭快捷键一览", "pinkie-art-close", closeSheet, "×");
-    const focus = createShortcutSheetFocus(box, close);
+    const focus = createShortcutSheetFocus(box, close, opener);
     head.append(el("h3", "laolao-modal__title", "快捷键"), close);
     const grid = el("div", "pinkie-shortcuts__grid");
     for (const group of applyMetreKeymap(ctx, buildShortcutGroups(ctx))) {
@@ -757,8 +759,14 @@ export function createShortcutsController(ctx: ArtifactHostContext): ShortcutsHa
     }
     box.append(head, grid);
 
-    function onKey(event: KeyboardEvent): void {
+    // Like the legacy shortcut sheet, own Escape before document-level
+    // drawer listeners can collapse the underlying surface or move its focus.
+    const keyOwner: EventTarget = doc.defaultView ?? doc;
+    function onKey(event: Event): void {
       if (
+        event instanceof KeyboardEvent &&
+        event.target instanceof Node &&
+        mask.contains(event.target) &&
         event.key === "Escape" &&
         !event.defaultPrevented &&
         !event.isComposing &&
@@ -772,13 +780,13 @@ export function createShortcutsController(ctx: ArtifactHostContext): ShortcutsHa
     function closeSheet(): void {
       const restoreFocus = focus.beforeClose();
       mask.remove();
-      doc.removeEventListener("keydown", onKey, true);
+      keyOwner.removeEventListener("keydown", onKey, true);
       if (sheet?.mask === mask) {
         sheet = null;
         restoreFocus();
       }
     }
-    doc.addEventListener("keydown", onKey, true);
+    keyOwner.addEventListener("keydown", onKey, true);
     mask.addEventListener("pointerdown", (event) => {
       if (event.target === mask) {
         closeSheet();
