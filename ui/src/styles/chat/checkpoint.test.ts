@@ -42,7 +42,7 @@ describe("chat/checkpoint.css", () => {
 
   it("keeps the legacy footer placement: last in the row, shown on hover / focus only", () => {
     const base = declarationsFor(".chat-group.assistant .chat-group-footer .pinkie-ckpt");
-    expect(base).toContain("order: 1");
+    expect(base).toContain("order: 2");
     expect(base).toContain("opacity: 0");
     expect(base).toContain("pointer-events: none");
     expect(
@@ -97,7 +97,7 @@ describe("chat/checkpoint.css", () => {
     expect(rules).not.toMatch(/data-theme-mode="dark"\][^{]*\.pinkie-ckpt/);
     const box = declarationsFor(".laolao-modal.pinkie-ckpt-modal");
     expect(box).toContain("color-scheme: light");
-    expect(declarationsFor(".pinkie-ckpt-note")).toContain("color: #8a2747");
+    expect(declarationsFor(".pinkie-ckpt-note")).toContain("color: var(--danger, #b34264)");
   });
 
   it("paints an opaque day card so the grey mask cannot dim the right-hand notes", () => {

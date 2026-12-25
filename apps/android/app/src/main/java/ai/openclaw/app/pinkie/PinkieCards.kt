@@ -11,6 +11,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import java.util.concurrent.ConcurrentHashMap
 
 /** Something Pinkie wants a yes for before doing it, wants to ask, or wants the user to know. Lives on the computer. */
 @Serializable
@@ -86,8 +87,11 @@ class PinkieCards(
   private var pushedTimetable: Timetable? = null
   private var hadClasses = false
 
+  // Answered from this phone. A list that was already on its way must not bring one back.
+  private val answered = ConcurrentHashMap.newKeySet<String>()
+
   suspend fun refresh() {
-    _waiting.value = json.decodeFromString<Listed>(call("pinkie.cards.list", "{}")).cards.filter { it.isWaiting }
+    _waiting.value = json.decodeFromString<Listed>(call("pinkie.cards.list", "{}")).cards.filter { it.isWaiting && it.id !in answered }
   }
 
   suspend fun refreshTrust() {
@@ -161,6 +165,7 @@ class PinkieCards(
         picks?.let { labels -> put("picks", JsonArray(labels.map(::JsonPrimitive))) }
       }.toString(),
     )
+    answered += card.id
     _waiting.value = _waiting.value.filter { it.id != card.id }
   }
 

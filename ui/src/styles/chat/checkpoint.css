@@ -7,7 +7,7 @@
  */
 
 .chat-group.assistant .chat-group-footer .pinkie-ckpt {
-  order: 1;
+  order: 2;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -56,6 +56,20 @@
 
 .pinkie-ckpt[data-busy] > .pinkie-ckpt__hint {
   display: inline;
+}
+
+/* Paint the same body mask as the Product confirmation; the modal's shared
+   skin (if present) still controls these low-specificity fallback rules. */
+:where(.pinkie-ckpt-mask) {
+  position: fixed;
+  inset: 0;
+  z-index: 99998;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(91, 50, 73, 0.16);
+  backdrop-filter: blur(8px) saturate(108%);
+  -webkit-backdrop-filter: blur(8px) saturate(108%);
 }
 
 /* Fallback box when no shared `.laolao-modal` skin is on the page (zero
@@ -234,9 +248,8 @@ html[data-pinkie-night] .pinkie-ckpt-file__pick input {
   margin: -4px 0 14px;
   font-size: 12px;
   line-height: 1.5;
-  /* #8a2747: >= 7.7:1 on the opaque day card (was ~5.2:1 on the old
-     translucent skin card over the grey mask). */
-  color: #8a2747;
+  /* Use the shared danger ink as the Product audit-incomplete warning does. */
+  color: var(--danger, #b34264);
 }
 
 html[data-pinkie-night] .pinkie-ckpt-modal .pinkie-ckpt-note {

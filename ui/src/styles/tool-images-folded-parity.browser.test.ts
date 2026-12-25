@@ -57,8 +57,10 @@ describe("folded image tool rows", () => {
         );
         const goneStyle = view.getComputedStyle(gone);
         expect(goneStyle.borderTopStyle).toBe("dashed");
-        expect(goneStyle.whiteSpace).toBe("nowrap");
-        expect(goneStyle.fontSize).toBe("10px");
+        expect(goneStyle.whiteSpace).toBe("normal");
+        expect(goneStyle.fontSize).toBe("9px");
+        expect(goneStyle.lineHeight).toBe("11px");
+        expect(goneStyle.padding).toBe("2px");
         expect(gone.getBoundingClientRect().width).toBeGreaterThanOrEqual(40);
         expect(gone.scrollWidth).toBeLessThanOrEqual(gone.clientWidth + 1);
       } finally {

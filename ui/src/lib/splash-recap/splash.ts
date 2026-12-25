@@ -10,6 +10,8 @@
  * `dispose()` cancels any pending frame/timer work early.
  */
 
+import { disposeSplashProgressOwnership } from "./splash-progress-ownership.ts";
+
 export type SplashMode = "chat" | "project" | "thinking" | "learning" | "unrestricted" | "metre";
 
 export const SPLASH_MODE_IDS: readonly SplashMode[] = [
@@ -679,6 +681,7 @@ export function createSplashController(
         rafHandle = null;
       }
       activeFx?.abort();
+      disposeSplashProgressOwnership(splash);
     },
   };
 }
