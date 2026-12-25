@@ -179,37 +179,129 @@ private struct Row: View {
 }
 
 private struct ChatsSheet: View {
+    /// What a long press on a chat opens: a new name, or deleting it after one more yes.
+    private struct Edit {
+        let key: String
+        let title: String
+        let deleting: Bool
+    }
+
     let model: PinkieModel
     let onClose: () -> Void
     /// What was known when the sheet opened; a refresh shows next time, so rows never move under a finger.
     @State private var known: [OpenClawChatSessionEntry] = []
+    @State private var found: [OpenClawChatSessionEntry] = []
+    @State private var query = ""
+    @State private var edit: Edit?
+    @State private var name = ""
+    @State private var doing = Doing()
+
+    private var all: [OpenClawChatSessionEntry] { self.known.isEmpty ? self.model.chat?.sessions ?? [] : self.known }
+    private var words: String { self.query.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var body: some View {
-        PaneSheet(title: "对话") {
-            let sessions = self.known.isEmpty ? self.model.chat?.sessions ?? [] : self.known
-            let rows = visibleSessions(sessions, mainKey: self.model.mainKey)
-            ScrollView {
-                VStack(spacing: 6) {
-                    if !rows.contains(where: { $0.key == self.model.mainKey }) { self.row(self.model.mainKey, sessions) }
-                    ForEach(rows) { self.row($0.key, sessions) }
-                }
-            }
-            Button {
-                self.model.startNewChat()
-                self.onClose()
-            } label: { Text("新对话").frame(maxWidth: .infinity) }.buttonStyle(MainPill())
+        PaneSheet(title: self.edit.map { String($0.title.prefix(24)) } ?? "对话") {
+            if let edit = self.edit { self.editor(edit) } else { self.list }
         }
         .onAppear {
             self.known = self.model.chat?.sessions ?? []
             self.model.chat?.refresh()
         }
+        .task(id: self.words) {
+            guard !self.words.isEmpty, let chat = self.model.chat else { return }
+            // Typing settles before the computer is asked.
+            try? await Task.sleep(for: .milliseconds(300))
+            guard !Task.isCancelled else { return }
+            let found = await chat.fetchSessionList(search: self.words, archived: false)
+            if !Task.isCancelled { self.found = found }
+        }
     }
 
-    private func row(_ key: String, _ sessions: [OpenClawChatSessionEntry]) -> some View {
-        Row(title: sessionTitle(key, mainKey: self.model.mainKey, sessions: sessions), selected: key == self.model.chat?.sessionKey) {
-            self.model.chat?.switchSession(to: key)
-            self.onClose()
+    @ViewBuilder private var list: some View {
+        let mainKey = self.model.mainKey
+        let rows = searchSessions(self.all, found: self.found, query: self.query, mainKey: mainKey)
+        // The main conversation is always there, even before its first message.
+        let bareMain = !self.all.contains { $0.key == mainKey } && (self.words.isEmpty || "Pinkie".localizedCaseInsensitiveContains(self.words))
+        Field(label: "搜索", text: self.$query)
+        ScrollView {
+            VStack(spacing: 6) {
+                if bareMain { Row(title: "Pinkie", selected: mainKey == self.model.chat?.sessionKey) { self.open(mainKey) } }
+                ForEach(rows) { self.row($0) }
+                if rows.isEmpty, !bareMain { Text("没有找到").foregroundStyle(Glass.inkSoft).frame(maxWidth: .infinity, alignment: .leading).padding(16) }
+            }
         }
+        Button {
+            self.model.startNewChat()
+            self.onClose()
+        } label: { Text("新对话").frame(maxWidth: .infinity) }.buttonStyle(MainPill())
+    }
+
+    private func row(_ entry: OpenClawChatSessionEntry) -> some View {
+        let title = sessionTitle(entry.key, mainKey: self.model.mainKey, sessions: [entry])
+        return Row(title: title, selected: entry.key == self.model.chat?.sessionKey) { self.open(entry.key) }
+            .contentShape(.contextMenuPreview, .rect(cornerRadius: Glass.Radius.cell, style: .continuous))
+            .contextMenu {
+                Button { self.start(Edit(key: entry.key, title: title, deleting: false)) } label: { Label("改名", systemImage: "pencil") }
+                if canDeleteSession(entry.key, mainKey: self.model.mainKey) {
+                    Button(role: .destructive) { self.start(Edit(key: entry.key, title: title, deleting: true)) } label: { Label("删除", systemImage: "trash") }
+                }
+            }
+    }
+
+    @ViewBuilder private func editor(_ edit: Edit) -> some View {
+        let name = self.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if edit.deleting {
+            Text("删除后找不回来，确定删除吗？")
+        } else {
+            Field(label: "名字", text: self.$name)
+        }
+        Problem(text: self.doing.problem)
+        HStack(spacing: 10) {
+            Button { self.edit = nil } label: { Text("取消").frame(maxWidth: .infinity) }.buttonStyle(QuietPill())
+            Button { self.commit(edit, name) } label: { PillFace(text: edit.deleting ? "删除" : "保存", busy: self.doing.busy).frame(maxWidth: .infinity) }
+                .buttonStyle(MainPill(working: self.doing.busy))
+                .disabled(!edit.deleting && (name.isEmpty || name == edit.title))
+        }
+        .disabled(self.doing.busy)
+    }
+
+    private func open(_ key: String) {
+        self.model.chat?.switchSession(to: key)
+        self.onClose()
+    }
+
+    private func start(_ edit: Edit) {
+        self.doing.clear()
+        self.name = edit.title
+        self.edit = edit
+    }
+
+    private func commit(_ edit: Edit, _ name: String) {
+        self.doing.run {
+            if edit.deleting {
+                try await self.model.deleteChat(edit.key)
+                self.change { rows in rows.filter { $0.key != edit.key } }
+            } else {
+                try await self.model.renameChat(edit.key, to: name)
+                self.change { rows in
+                    rows.map { row in
+                        var next = row
+                        if row.key == edit.key {
+                            next.displayName = name
+                            next.label = name
+                        }
+                        return next
+                    }
+                }
+            }
+            self.edit = nil
+        }
+    }
+
+    /// The user's own change shows at once.
+    private func change(_ edit: ([OpenClawChatSessionEntry]) -> [OpenClawChatSessionEntry]) {
+        self.known = edit(self.all)
+        self.found = edit(self.found)
     }
 }
 
