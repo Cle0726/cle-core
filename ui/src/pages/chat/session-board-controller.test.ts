@@ -180,10 +180,47 @@ describe("SessionBoardController", () => {
     expect(document.body.querySelector("[data-sb-cost]")?.textContent).toBe("$0.500");
     expect(h.openSession).not.toHaveBeenCalled();
     const usageCall = h.request.mock.calls.find(([m]) => m === "sessions.usage");
-    expect(usageCall?.[1]).toMatchObject({ key: "agent:main:a" });
+    expect(usageCall?.[1]).toEqual({ key: "agent:main:a" });
     document.body.querySelector<HTMLElement>("[data-sb-expand]")?.click();
     expect(document.body.querySelector(".pk-sb-detail")).toBeNull();
     h.controller.detach();
+  });
+
+  it("ignores a stale usage response after closing and reopening a row", async () => {
+    const h = setup([running("agent:main:a")]);
+    try {
+      const replies: Array<(value: unknown) => void> = [];
+      h.request.mockImplementation(async (method) => {
+        if (method === "sessions.usage") {
+          return new Promise((resolve) => {
+            replies.push(resolve);
+          });
+        }
+        return method === "sessions.list"
+          ? { sessions: [running("agent:main:a")] }
+          : { approvals: [] };
+      });
+      h.controller.open();
+      await flush();
+      const toggle = () =>
+        document.body.querySelector<HTMLButtonElement>("[data-sb-expand]")!.click();
+      toggle();
+      toggle();
+      toggle();
+      expect(replies).toHaveLength(2);
+      replies[1]({ cost: 2 });
+      await flush();
+      expect(document.body.querySelector("[data-sb-cost]")?.textContent).toBe("$2.000");
+      replies[0]({ cost: 1 });
+      await flush();
+      expect(document.body.querySelector("[data-sb-cost]")?.textContent).toBe("$2.000");
+      h.controller.close();
+      h.controller.open();
+      await flush();
+      expect(document.body.querySelector("[data-sb-cost]")).toBeNull();
+    } finally {
+      h.controller.detach();
+    }
   });
 
   it("closes when the user clicks outside the panel", async () => {

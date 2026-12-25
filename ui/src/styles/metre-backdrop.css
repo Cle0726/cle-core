@@ -84,7 +84,18 @@ html[data-laolao-mode="metre"][data-pk-metre-backdrop]:not(#_m1):not(#_m2)
   background-color: transparent;
   background-image: none;
 }
-/* 侧栏原来借 .shell 的底色，.shell 透明后自己补上 */
+/* 侧栏原来借 .shell 的底色，.shell 透明后自己补上。皮肤中稍后的侧栏
+ * 强制底色通过上方实底 token 取值，不改变 --metre-side（连接灯、控件仍用它）。
+ * 顶栏只给旧规则覆盖的外壳和 dashboard-header 实底，其余内层仍透明。 */
+html[data-laolao-mode="metre"][data-pk-metre-backdrop]:not(#_m1):not(#_m2)
+  :is(.topbar, .dashboard-header)
+  > * {
+  --pk-metre-backdrop-topbar-bg: transparent;
+}
+html[data-laolao-mode="metre"][data-pk-metre-backdrop]:not(#_m1):not(#_m2)
+  :is(.topbar, .dashboard-header) {
+  --pk-metre-backdrop-topbar-bg: var(--pk-metre-backdrop-solid-bg);
+}
 html[data-laolao-mode="metre"][data-pk-metre-backdrop]:not(#_m1):not(#_m2)
   :is(aside.sidebar, .sidebar-shell, .shell-nav, .topbar, .dashboard-header) {
   background: var(--metre-bg);
