@@ -115,6 +115,8 @@ final class PinkieModel {
         return stored == nil ? [] : events
     }
 
+    func markEventsSeen() async {}
+
     private func signedIn<T: Sendable>(_ work: (PinkieSession) async throws -> T) async throws -> T {
         guard let session else { throw PinkieProblem.signInFirst }
         do {
