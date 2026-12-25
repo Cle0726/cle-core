@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs";
 import { JSDOM } from "jsdom";
 import { describe, expect, it, vi } from "vitest";
-import { loadSettings } from "../app/settings.ts";
+import { loadSettings, readSavedAppearanceMode } from "../app/settings.ts";
 import { resolveTheme } from "../app/theme.ts";
 
 const prefix = "openclaw.control.settings.v1";
@@ -17,6 +17,7 @@ function parseHead(
     viteDev?: boolean;
     basePath?: string;
     productSurface?: boolean;
+    appearanceOnly?: boolean;
   } = {},
 ) {
   const messages: unknown[] = [];
@@ -74,7 +75,25 @@ function parseHead(
     vi.stubGlobal("localStorage", options.denyStorage ? undefined : dom.window.localStorage);
     vi.stubGlobal("sessionStorage", dom.window.sessionStorage);
     vi.stubGlobal("matchMedia", dom.window.matchMedia);
+    const appearanceMode = readSavedAppearanceMode();
     const settings = loadSettings();
+    if (options.appearanceOnly) {
+      expect(settings).toMatchObject({
+        gatewayUrl: "ws://localhost:4177",
+        sessionKey: "main",
+        lastActiveSessionKey: "main",
+        token: "",
+        theme: "claw",
+        themeMode: "light",
+        navCollapsed: false,
+      });
+      expect(settings.customTheme).toBeUndefined();
+      expect(appearanceMode).toBe("light");
+      expect(dom.window.localStorage.getItem(prefix + ":ws://localhost:4177")).toBeNull();
+      expect(
+        dom.window.localStorage.getItem("openclaw.control.currentGateway.v1:ws://localhost:4177"),
+      ).toBeNull();
+    }
     const nativeTheme = resolveTheme(settings.theme, settings.themeMode);
     if (!options.legacyNight) {
       expect(root.getAttribute("data-theme")).toBe(nativeTheme);
@@ -207,6 +226,72 @@ describe("parser-time night attributes", () => {
         },
       }),
     ).toMatchObject({ theme: "dash-light", mode: "light", night: false, messages: [] });
+  });
+
+  it.each([":ws://localhost:18789", ":default", ""])(
+    "restores legacy Product appearance from ownerless %s before hydration",
+    (suffix) => {
+      expect(
+        parseHead({
+          productSurface: true,
+          storage: { [prefix + suffix]: JSON.stringify({ themeMode: "light" }) },
+        }),
+      ).toMatchObject({ theme: "light", mode: "light", night: false, messages: [] });
+    },
+  );
+
+  it.each([":ws://localhost:18789", ":default", ""])(
+    "restores appearance only, never credentials or other state from %s",
+    (suffix) => {
+      expect(
+        parseHead({
+          productSurface: true,
+          appearanceOnly: true,
+          storage: {
+            [prefix + suffix]: JSON.stringify({
+              theme: "custom",
+              themeMode: "light",
+              token: "synthetic-test-only",
+              sessionKey: "foreign-session",
+              lastActiveSessionKey: "foreign-session",
+              navCollapsed: true,
+              customTheme: { light: {}, dark: {} },
+            }),
+          },
+        }),
+      ).toMatchObject({ theme: "light", mode: "light", night: false });
+    },
+  );
+
+  it("does not let an appearance fallback claim an explicit gateway, sibling mount, or mismatched record", () => {
+    const fallback = JSON.stringify({ themeMode: "light" });
+    for (const options of [
+      {
+        storage: {
+          [prefix + ":default"]: fallback,
+          "openclaw.control.currentGateway.v1:ws://localhost:4177": "ws://selected",
+        },
+      },
+      {
+        basePath: "/fixture",
+        storage: { [prefix + ":default"]: fallback, [prefix + ":ws://localhost:18789"]: fallback },
+      },
+      {
+        storage: {
+          [prefix + ":ws://localhost:18789"]: JSON.stringify({
+            gatewayUrl: "ws://unrelated",
+            themeMode: "light",
+          }),
+        },
+      },
+    ]) {
+      expect(parseHead({ productSurface: true, ...options })).toMatchObject({
+        theme: "dark",
+        mode: "dark",
+        night: true,
+        messages: [],
+      });
+    }
   });
 
   it("continues from malformed selected-state JSON to the valid mounted Product scope", () => {

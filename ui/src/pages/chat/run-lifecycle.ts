@@ -12,6 +12,7 @@ import { uiSessionRowMatchesSelectedChat } from "../../lib/sessions/session-key.
 import { normalizeLowercaseStringOrEmpty } from "../../lib/string-coerce.ts";
 import { formatConnectError } from "./connect-error.ts";
 import { resetChatInputHistoryNavigation, type ChatInputHistoryState } from "./input-history.ts";
+import { cancelReasoningPreparation } from "./reasoning-send.ts";
 // Control UI chat module implements run lifecycle behavior.
 import { resetToolStream, type CompactionStatus, type FallbackStatus } from "./tool-stream.ts";
 
@@ -146,6 +147,9 @@ export async function abortChatRun(state: ChatAbortRunState): Promise<boolean> {
 
 export async function handleAbortChat(host: ChatAbortHost, opts?: ChatAbortOptions) {
   const activeRunId = host.chatRunId;
+  if (host.client) {
+    cancelReasoningPreparation(host.client, host.sessionKey);
+  }
   const queueAbort = !host.connected && hasAbortableSessionRun(host);
   if (!host.connected && !queueAbort) {
     return;

@@ -64,9 +64,23 @@ export type MessageActionsBridge = Readonly<{
   failureSay: typeof FAILURE_SAY;
 }>;
 
-type PaneState = { sessionKey?: unknown; chatMessages?: unknown };
+type PaneState = {
+  sessionKey?: unknown;
+  currentSessionId?: string;
+  chatMessages?: unknown;
+  connected?: boolean;
+  client?: { request?: unknown } | null;
+  chatHistoryPagination?: unknown;
+  chatRunId?: unknown;
+  chatSending?: unknown;
+  chatStream?: unknown;
+  chatLoading?: boolean;
+};
 type PaneLike = {
   state?: PaneState;
+  attachmentSessionGeneration?: number;
+  connectionGeneration?: number;
+  isConnected?: boolean;
   requestUpdate?: () => void;
   querySelectorAll?: (selector: string) => ArrayLike<Element>;
 };
@@ -102,20 +116,109 @@ export function createMessageActionsBridge(
       ? target.requestAnimationFrame(callback)
       : setTimeout(() => callback(Date.now()), 16);
 
+  const reloads = new WeakMap<PaneLike, number>();
   async function reloadHistory(pane: unknown, key: unknown, focusId: unknown = "") {
     const host = pane as PaneLike | null | undefined;
     const state = host?.state;
     if (!state || typeof key !== "string" || !key) {
       return;
     }
-    const current = () => host?.state === state && state.sessionKey === key;
+    if (!host) {
+      return;
+    }
+    const lease = (reloads.get(host) ?? 0) + 1;
+    reloads.set(host, lease);
+    const client = state.client;
+    const connected = state.connected;
+    const sessionId = state.currentSessionId;
+    const attachment = host.attachmentSessionGeneration;
+    const connection = host.connectionGeneration;
+    const wasAttached = host.isConnected === true;
+    const route = target.document?.defaultView?.location.href;
+    const current = () =>
+      reloads.get(host) === lease &&
+      host.state === state &&
+      state.sessionKey === key &&
+      state.client === client &&
+      state.connected === connected &&
+      state.currentSessionId === sessionId &&
+      host.attachmentSessionGeneration === attachment &&
+      host.connectionGeneration === connection &&
+      (!wasAttached || host.isConnected === true) &&
+      target.document?.defaultView?.location.href === route;
     if (!current()) {
       return;
     }
+    const sidebar = target["__laolaoSidebar"] as
+      | {
+          gwRequest?: (
+            method: string,
+            params: Record<string, unknown>,
+            timeout: number,
+          ) => Promise<unknown>;
+        }
+      | undefined;
+    const request = sidebar?.gwRequest;
+    // A retained side-by-side owner can successfully adopt through its independent
+    // sidebar during a pane client handoff. This is a read-only lease; never use
+    // it to send, retry or mutate gateway state.
+    const fallback = async () => {
+      if (
+        !current() ||
+        !sidebar ||
+        typeof request !== "function" ||
+        isChatPaneBusy(state) ||
+        state.chatLoading
+      ) {
+        return false;
+      }
+      const prior = state.chatMessages;
+      const response = await request.call(
+        sidebar,
+        "chat.history",
+        { sessionKey: key, limit: 200 },
+        20_000,
+      );
+      const page = response as {
+        messages?: unknown;
+        sessionId?: unknown;
+        sessionKey?: unknown;
+      } | null;
+      if (
+        !current() ||
+        target["__laolaoSidebar"] !== sidebar ||
+        sidebar.gwRequest !== request ||
+        isChatPaneBusy(state) ||
+        state.chatLoading ||
+        state.chatMessages !== prior ||
+        !Array.isArray(page?.messages) ||
+        (page.sessionKey !== undefined && page.sessionKey !== key) ||
+        (sessionId && page.sessionId !== undefined && page.sessionId !== sessionId)
+      ) {
+        return false;
+      }
+      state.chatMessages = page.messages;
+      delete state.chatHistoryPagination;
+      return true;
+    };
     try {
-      await loadHistory(state);
-      if (current()) {
-        host?.requestUpdate?.();
+      const nativeMissing =
+        !deps.loadHistory && (!connected || typeof client?.request !== "function");
+      if (nativeMissing) {
+        if ((await fallback()) && current()) {
+          host.requestUpdate?.();
+        }
+      } else {
+        try {
+          await loadHistory(state);
+          if (current()) {
+            host.requestUpdate?.();
+          }
+        } catch {
+          if ((await fallback()) && current()) {
+            host.requestUpdate?.();
+          }
+        }
       }
     } catch {
       // Same as the injection: a failed reload leaves the thread as it was.

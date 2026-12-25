@@ -31,6 +31,8 @@ import { resolveAgentIdFromSessionKey } from "../lib/sessions/session-key.ts";
 import { normalizeLowercaseStringOrEmpty, normalizeOptionalString } from "../lib/string-coerce.ts";
 import {
   applyRunNotifyTitle,
+  runNotifyPageOptions,
+  startRunNotifyPage,
   type RunNotifyHostSubscription,
 } from "../pages/chat/run-notify-host.ts";
 import { getRunNotifyStore } from "../pages/chat/run-notify-store.ts";
@@ -158,6 +160,9 @@ class OpenClawApp extends LitElement {
   @state() private terminalAvailable = false;
   @state() private terminalClient: GatewayBrowserClient | null = null;
 
+  private stopRunNotifySubscription: RunNotifyHostSubscription | undefined;
+  private stopRunNotifyHost: (() => void) | undefined;
+  private baseDocumentTitle: string | null = null;
   private readonly terminalOnly = isTerminalOnlyView();
   // Fixed at page load: whether this browser held credentials (token,
   // password, or stored device token) before the first connect attempt.
@@ -182,6 +187,15 @@ class OpenClawApp extends LitElement {
     this.initialAuthPresent = hasStoredGatewayAuth(this.context.gateway.connection);
     this.pendingGatewayUrl = this.runtime.pendingGatewayConnection?.gatewayUrl ?? null;
     this.contextProvider.setValue(this.context);
+    const runNotifyStore = getRunNotifyStore();
+    this.stopRunNotifySubscription = runNotifyStore.subscribe(() => {
+      const runNotifyState = runNotifyStore.snapshot();
+      if (this.baseDocumentTitle === null) {
+        this.baseDocumentTitle = document.title.replace(/^[✓!?] /, "");
+      }
+      document.title = applyRunNotifyTitle(this.baseDocumentTitle, runNotifyState.titlePrefix);
+    });
+    this.stopRunNotifyHost = startRunNotifyPage(runNotifyStore, runNotifyPageOptions(this.context));
     this.syncLoginConnection();
     let gatewayClient = this.context.gateway.snapshot.client;
     this.updateGatewayStatus(this.context.gateway.snapshot);
@@ -211,6 +225,14 @@ class OpenClawApp extends LitElement {
     this.stopGatewaySubscription = undefined;
     this.stopConfigSubscription?.();
     this.stopConfigSubscription = undefined;
+    this.stopRunNotifyHost?.();
+    this.stopRunNotifyHost = undefined;
+    this.stopRunNotifySubscription?.();
+    this.stopRunNotifySubscription = undefined;
+    if (this.baseDocumentTitle !== null) {
+      document.title = this.baseDocumentTitle;
+      this.baseDocumentTitle = null;
+    }
     this.runtime?.stop();
     this.runtime = undefined;
     this.context = undefined;
@@ -421,8 +443,6 @@ class OpenClawShell extends LitElement {
   private stopOverlaySubscription: (() => void) | undefined;
   private stopRuntimeConfigSubscription: (() => void) | undefined;
   private stopThemeSubscription: (() => void) | undefined;
-  private stopRunNotifySubscription: RunNotifyHostSubscription | undefined;
-  private baseDocumentTitle: string | null = null;
 
   override createRenderRoot() {
     return this;
@@ -453,19 +473,10 @@ class OpenClawShell extends LitElement {
       this.stopRouteSubscription ||
       this.stopOverlaySubscription ||
       this.stopRuntimeConfigSubscription ||
-      this.stopThemeSubscription ||
-      this.stopRunNotifySubscription
+      this.stopThemeSubscription
     ) {
       return;
     }
-    const runNotifyStore = getRunNotifyStore();
-    this.stopRunNotifySubscription = runNotifyStore.subscribe(() => {
-      const runNotifyState = runNotifyStore.snapshot();
-      if (this.baseDocumentTitle === null) {
-        this.baseDocumentTitle = document.title.replace(/^[✓!?] /, "");
-      }
-      document.title = applyRunNotifyTitle(this.baseDocumentTitle, runNotifyState.titlePrefix);
-    });
     this.updateNavigationPreferences(context.navigation.snapshot);
     this.stopNavigationSubscription = context.navigation.subscribe((snapshot) => {
       this.updateNavigationPreferences(snapshot);
@@ -528,12 +539,6 @@ class OpenClawShell extends LitElement {
     this.stopRuntimeConfigSubscription = undefined;
     this.stopThemeSubscription?.();
     this.stopThemeSubscription = undefined;
-    this.stopRunNotifySubscription?.();
-    this.stopRunNotifySubscription = undefined;
-    if (this.baseDocumentTitle !== null) {
-      document.title = this.baseDocumentTitle;
-      this.baseDocumentTitle = null;
-    }
     this.agentsListClient = null;
     this.sessionKeyClient = null;
     this.terminalClient = null;

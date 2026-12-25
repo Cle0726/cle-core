@@ -2,8 +2,8 @@
 // particle layer: the shape primitives (`drawBalloon` ... `drawDoneBit`) and
 // the per-mode `FX.*` painters, driven by the seeded field from
 // `makeParticles`. The ctx is in CSS pixels. Scene points the legacy
-// `toScreen` resolved against the WebGL stage are mapped here as plain
-// viewport fractions of `w`/`h`.
+// `toScreen` share the exact image-space projection used by the WebGL
+// character and background layers.
 import {
   clamp,
   easeInOutCubic,
@@ -11,9 +11,12 @@ import {
   easeOutBack,
   easeOutCubic,
   lerp,
+  smooth,
   makeParticles,
   TRANSITION_MODES,
+  type TransitionMode,
   type TransitionModeId,
+  type TransitionMotionState,
 } from "./mode-transition-fx.ts";
 
 export type TransitionParticleList = ReturnType<typeof makeParticles>;
@@ -27,6 +30,9 @@ export interface TransitionParticleFrame {
   readyAt: number | null;
   anchor: readonly [number, number];
   particles: TransitionParticleList;
+  imageSize: { w: number; h: number };
+  motion: TransitionMotionState & { zoom: number; panX: number };
+  doneOrigin: Point | null;
 }
 
 type ChatParticles = Extract<TransitionParticleList, { balloons: unknown }>;
@@ -54,7 +60,15 @@ interface Point {
   y: number;
 }
 
-interface Scene {
+interface ParticleProjection {
+  w: number;
+  h: number;
+  imageSize: TransitionParticleFrame["imageSize"];
+  motion: TransitionParticleFrame["motion"];
+  mode: TransitionMode;
+}
+
+interface Scene extends ParticleProjection {
   ctx: CanvasRenderingContext2D;
   w: number;
   h: number;
@@ -64,6 +78,7 @@ interface Scene {
   hop: number;
   readyAt: number | null;
   anchor: readonly [number, number];
+  doneOrigin: Point | null;
 }
 
 const TAU = Math.PI * 2;
@@ -344,9 +359,7 @@ const DONE_KIND: Record<TransitionModeId, DoneKind> = {
   unrestricted: "streak",
 };
 
-/** Viewport-fraction origin of the done burst (the progress bar's end). */
-const DONE_ORIGIN: readonly [number, number] = [0.5, 0.9];
-const DONE_GRAVITY = 0.00045;
+const DONE_GRAVITY = 0.0006;
 
 function drawDoneBit(
   ctx: CanvasRenderingContext2D,
@@ -382,14 +395,14 @@ function drawDoneBit(
 }
 
 function paintDoneBurst(scene: Scene, kind: DoneKind, burst: readonly DoneBurstParticle[]): void {
-  if (scene.readyAt === null) {
+  if (scene.readyAt === null || !scene.doneOrigin) {
     return;
   }
   const dt = scene.t - scene.readyAt;
-  if (dt < 0) {
+  if (dt <= 0) {
     return;
   }
-  const origin = toScreen(scene, DONE_ORIGIN[0], DONE_ORIGIN[1]);
+  const origin = scene.doneOrigin;
   for (const p of burst) {
     if (dt > p.life) {
       continue;
@@ -402,26 +415,59 @@ function paintDoneBurst(scene: Scene, kind: DoneKind, burst: readonly DoneBurstP
 
 // ---------- scene helpers ----------
 
-function toScreen(scene: Scene, fx: number, fy: number): Point {
-  return { x: fx * scene.w, y: fy * scene.h };
+// Inverse of the shader's source sampling coordinates: apply character
+// motion or depth-dependent background parallax, then the cover crop.
+export function projectTransitionPoint(
+  scene: ParticleProjection,
+  ix: number,
+  iy: number,
+  layer: "char" | "plate" = "char",
+): Point {
+  const { mode, motion, imageSize, w, h } = scene;
+  const ia = imageSize.w / imageSize.h;
+  let u = ix;
+  let v = 1 - iy;
+  let x: number;
+  let y: number;
+  if (layer === "char") {
+    const qx = (u - mode.anchor[0]) * motion.sx * ia;
+    const qy = (v - (1 - mode.anchor[1])) * motion.sy;
+    const c = Math.cos(motion.rot);
+    const sn = Math.sin(motion.rot);
+    u = mode.anchor[0] + (c * qx - sn * qy) / ia;
+    v = 1 - mode.anchor[1] + (sn * qx + c * qy) + motion.ty;
+    const zc = 1 + (motion.zoom - 1) * mode.charDepth;
+    x = 0.5 + (u - 0.5 - motion.panX * mode.charDepth) * zc;
+    y = 0.5 + (v - 0.5) * zc;
+  } else {
+    const depth = lerp(0.35, 1, 1 - smooth(clamp((v - 0.05) / 0.5)));
+    const zb = lerp(1, motion.zoom, depth);
+    x = 0.5 + (u - 0.5 - motion.panX * depth) * zb;
+    y = 0.5 + (v - 0.5) * zb;
+  }
+  const sa = w / h;
+  if (sa > ia) {
+    y = (y - 0.5) / (ia / sa) + 0.5;
+  } else {
+    x = (x - 0.5) / (sa / ia) + 0.5;
+  }
+  return { x: x * w, y: (1 - y) * h };
 }
+
+const toScreen = projectTransitionPoint;
 
 /**
  * Drops each rain particle from above the viewport once `pop + p.at` has
- * passed, swaying sideways as it falls. Particles scheduled after `readyAt`
- * never start, so the rain thins out once loading completes.
+ * passed, swaying sideways as it falls.
  */
 function fallRain<P extends RainParticle>(
   scene: Scene,
   rain: readonly P[],
   draw: (x: number, y: number, p: P, dt: number) => void,
 ): void {
-  const { t, w, h, pop, readyAt } = scene;
+  const { t, w, h, pop } = scene;
   for (const p of rain) {
     const start = pop + p.at;
-    if (readyAt !== null && start > readyAt) {
-      continue;
-    }
     const dt = t - start;
     if (dt < 0) {
       continue;
@@ -562,7 +608,7 @@ function paintProject(scene: Scene, parts: ProjectParticles): void {
   );
   // As she pops up, the drawer's files fly out with her.
   const out = t - hop - 60;
-  const drawer = toScreen(scene, 0.78, 0.7);
+  const drawer = toScreen(scene, 0.78, 0.7, "plate");
   for (const p of parts.papers) {
     const dt = out - p.delay;
     if (dt < 0 || dt > p.life) {
@@ -644,7 +690,7 @@ function paintThinking(scene: Scene, parts: ThinkingParticles): void {
   const tw = clamp((t - pop - 300) / 400);
   if (tw > 0) {
     for (const [ix, iy, ph] of parts.twinkles) {
-      const p = toScreen(scene, ix, iy);
+      const p = toScreen(scene, ix, iy, "plate");
       const k = 0.5 + 0.5 * Math.sin(t / 260 + ph);
       drawSparkle(ctx, p.x, p.y, 6 + 6 * k, t / 900 + ph, "#fffbe0", tw * (0.35 + 0.65 * k));
     }
@@ -963,6 +1009,10 @@ export function paintTransitionParticles(
     hop: frame.hopT,
     readyAt: frame.readyAt,
     anchor: frame.anchor,
+    imageSize: frame.imageSize,
+    motion: frame.motion,
+    doneOrigin: frame.doneOrigin,
+    mode,
   };
   const parts = frame.particles;
   if (id === "chat" && isChat(parts)) {

@@ -956,6 +956,16 @@ describe("installWebGptCollab", () => {
     expect(panel.textContent).toContain("当前活动记录");
   });
 
+  it("stops a native domWatch poll handle on disposal", () => {
+    const stop = vi.fn();
+    globals().Pinkie = { domWatch: { poll: () => ({ stop }) } };
+    mountComposer();
+    const handle = install();
+    expect(handle).not.toBeNull();
+    handle!.dispose();
+    expect(stop).toHaveBeenCalledTimes(1);
+  });
+
   it("dispose() leaves a foreign window.Pinkie.webGptCollab in place", async () => {
     const handle = await activate();
     const host = pinkie();

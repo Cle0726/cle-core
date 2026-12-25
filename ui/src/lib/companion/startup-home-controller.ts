@@ -12,7 +12,6 @@
 import type { SideBySideView } from "../../pages/chat/side-by-side-helpers.ts";
 import { pendingWebGptBeforeSend } from "../composer-extensions/web-gpt-collab-send-hook.ts";
 import {
-  STARTUP_HOME_FESTIVAL_KEY,
   STARTUP_HOME_MODE_HANDOFF_KEY,
   STARTUP_HOME_MODE_NAMES,
   STARTUP_HOME_ONCE_KEY,
@@ -20,7 +19,6 @@ import {
   agentForMode,
   decideStartupHomeLaunch,
   deriveRecentSessionTitle,
-  formatDayKey,
   formatRelativeWhen,
   greeting,
   isBlankDraftSession,
@@ -29,14 +27,13 @@ import {
   isKnownStartupMode,
   isStartupSendButton,
   type BlankSessionCandidate,
-  type FestivalInfo,
   type RecentSessionRaw,
   type StartupHomeLaunchDecision,
   type StartupHomeMode,
-  type StoredFestivalDay,
 } from "./startup-home-data.ts";
+import { createStartupHomeLiveLines, type StartupHomeLiveStorage } from "./startup-home-live.ts";
 
-export type StartupHomeStorage = Pick<Storage, "getItem" | "setItem">;
+export type StartupHomeStorage = StartupHomeLiveStorage;
 
 export type StartupHomeRpcFn = (
   method: string,
@@ -208,29 +205,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
 
-function readStoredFestival(storage: StartupHomeStorage | null): StoredFestivalDay | null {
-  if (!storage) {
-    return null;
-  }
-  try {
-    const raw = storage.getItem(STARTUP_HOME_FESTIVAL_KEY);
-    if (!raw) {
-      return null;
-    }
-    const parsed: unknown = JSON.parse(raw);
-    if (!isRecord(parsed) || typeof parsed.day !== "string" || typeof parsed.name !== "string") {
-      return null;
-    }
-    return {
-      day: parsed.day,
-      name: parsed.name,
-      greeted: Boolean(parsed.greeted),
-    };
-  } catch {
-    return null;
-  }
-}
-
 function pathMatch<T extends Element>(event: Event, selector: string): T | null {
   const path = typeof event.composedPath === "function" ? event.composedPath() : [];
   for (const node of path) {
@@ -306,8 +280,6 @@ export function createStartupHomeController(
   let draft: DraftEntry | null = null;
   let switchingSince = 0;
   let launchDecision: StartupHomeLaunchDecision | null = null;
-  let festivalDay: StoredFestivalDay | null = readStoredFestival(localStore);
-  let loadingFestival = false;
 
   const trackTimeout = (fn: () => void, ms: number): ReturnType<typeof win.setTimeout> => {
     const id = win.setTimeout(() => {
@@ -372,26 +344,6 @@ export function createStartupHomeController(
     }
   };
 
-  const todayFestival = (): FestivalInfo | null => {
-    const day = formatDayKey(clock());
-    if (!festivalDay || festivalDay.day !== day || !festivalDay.name) {
-      return null;
-    }
-    return { name: festivalDay.name, first: !festivalDay.greeted };
-  };
-
-  const markFestivalGreeted = (): void => {
-    if (!festivalDay || festivalDay.greeted) {
-      return;
-    }
-    festivalDay = { ...festivalDay, greeted: true };
-    try {
-      localStore?.setItem(STARTUP_HOME_FESTIVAL_KEY, JSON.stringify(festivalDay));
-    } catch {
-      // 只影响「当天第一句」
-    }
-  };
-
   const schedule = (): void => {
     if (!active || scheduled || destroyed) {
       return;
@@ -406,41 +358,15 @@ export function createStartupHomeController(
     });
   };
 
-  const requestFestival = (): void => {
-    const day = formatDayKey(clock());
-    if ((festivalDay && festivalDay.day === day) || loadingFestival || !options.gwRequest) {
-      return;
-    }
-    loadingFestival = true;
-    void options
-      .gwRequest("pinkie.metre.today", { date: day })
-      .then((raw) => {
-        if (destroyed) {
-          return;
-        }
-        const result = isRecord(raw) ? raw : {};
-        const list = Array.isArray(result.festivals)
-          ? (result.festivals as Array<{ kind?: string; name?: string }>)
-          : [];
-        const pick = list.find((item) => item.kind === "big" || item.kind === "term") ?? list[0];
-        const holiday = typeof result.holiday === "string" ? result.holiday : "";
-        festivalDay = { day, name: pick?.name || holiday || "", greeted: false };
-        try {
-          localStore?.setItem(STARTUP_HOME_FESTIVAL_KEY, JSON.stringify(festivalDay));
-        } catch {
-          // 下次再问
-        }
-        if (festivalDay.name) {
-          schedule();
-        }
-      })
-      .catch(() => {
-        // 没数据就照常问候
-      })
-      .finally(() => {
-        loadingFestival = false;
-      });
-  };
+  const liveLines = createStartupHomeLiveLines({
+    storage: localStore,
+    random,
+    now: () => win.performance.now(),
+    setTimeout: trackTimeout,
+    clearTimeout: clearTrackedTimeout,
+    schedule,
+    getRpc: () => options.gwRequest,
+  });
 
   const requestRecent = (selected: StartupHomeMode): void => {
     if (recent.has(selected) || loadingRecent.has(selected) || !options.gwRequest) {
@@ -842,6 +768,7 @@ export function createStartupHomeController(
     draft = null;
     releaseDraft();
     clearHomeVisuals();
+    liveLines.suspend();
     cancelScheduledFrames();
   };
 
@@ -878,6 +805,7 @@ export function createStartupHomeController(
       return;
     }
     let home = main.querySelector<HTMLElement>(".laolao-startup-home");
+    const opening = !home;
     if (!home) {
       home = doc.createElement("section");
       home.className = "laolao-startup-home";
@@ -896,12 +824,11 @@ export function createStartupHomeController(
     }
     const selected = currentMode();
     const headingNode = home.querySelector("h2");
-    requestFestival();
-    const festival = selected === "metre" ? null : todayFestival();
-    const line = greeting(selected, clock(), random, greetingCache, festival);
-    if (festival && line.startsWith(`今天是${festival.name}`)) {
-      markFestivalGreeted();
-    }
+    const date = clock();
+    const written = liveLines.getLine(selected, date, opening, recent.get(selected));
+    // The non-breaking space keeps the greeting's height while waiting.
+    const line =
+      written === null ? "\u00a0" : written || greeting(selected, date, random, greetingCache);
     if (headingNode && headingNode.textContent !== line) {
       headingNode.textContent = line;
     }
@@ -1095,6 +1022,7 @@ export function createStartupHomeController(
       return;
     }
     handedOff = true;
+    liveLines.suspend();
     clearHomeVisuals();
   };
 
@@ -1712,6 +1640,7 @@ export function createStartupHomeController(
       return;
     }
     destroyed = true;
+    liveLines.destroy();
     leave();
     for (const timer of activeTimers) {
       win.clearTimeout(timer);

@@ -150,6 +150,7 @@ interface LiveScene {
   stage: TransitionWebGLStage;
   canvas: HTMLCanvasElement;
   fx: CanvasRenderingContext2D;
+  imageSize: { w: number; h: number };
 }
 
 type AssetHook = (path: string) => unknown;
@@ -529,6 +530,7 @@ export function installModeTransitionFx(
     void hooks.hold?.catch(() => {});
 
     let live: LiveScene | null = null;
+    let doneOrigin: { x: number; y: number } | null = null;
     let s: TransitionWebGLStage | null = null;
     let clock = Math.max(0, POP - (hooks.intro ?? POP));
     let lastNow = 0;
@@ -567,6 +569,7 @@ export function installModeTransitionFx(
     });
 
     const resize = () => {
+      doneOrigin = null;
       const rect = ui.overlay.getBoundingClientRect();
       view.w = Math.max(1, rect.width);
       view.h = Math.max(1, rect.height);
@@ -842,6 +845,13 @@ export function installModeTransitionFx(
       fx.setTransform(view.fxScale, 0, 0, view.fxScale, 0, 0);
       fx.clearRect(0, 0, view.w, view.h);
       fx.globalAlpha = fs.fade;
+      // Measure the progress-bar tip just once per completed burst (and
+      // again after resize), matching its actual position in the overlay.
+      if (t > readyAt + FINISH && !doneOrigin) {
+        const bar = ui.progress.getBoundingClientRect();
+        const box = ui.overlay.getBoundingClientRect();
+        doneOrigin = { x: bar.right - box.left - 14, y: bar.top - box.top + bar.height / 2 };
+      }
       paintTransitionParticles(id, {
         ctx: fx,
         w: view.w,
@@ -851,6 +861,9 @@ export function installModeTransitionFx(
         readyAt: Number.isFinite(readyAt) ? readyAt + FINISH : null,
         anchor: m.anchor,
         particles: parts,
+        imageSize: live.imageSize,
+        motion: fs,
+        doneOrigin,
       });
     };
 
@@ -1065,13 +1078,13 @@ export function installModeTransitionFx(
       if (!fx) {
         throw new Error("canvas");
       }
-      live = { stage: target, canvas: target.canvas, fx };
+      live = { stage: target, canvas: target.canvas, fx, imageSize: { w: 1, h: 1 } };
       ui.glCanvas = target.canvas;
       ui.overlay.prepend(target.canvas);
       doc.body.append(ui.overlay);
       resize();
       startWaitingProgress();
-      bindTransitionMode(target, tex, m);
+      live.imageSize = bindTransitionMode(target, tex, m);
       win.addEventListener("resize", resize);
       setMessage(phrases[0] ?? "");
       syncDom(clock);

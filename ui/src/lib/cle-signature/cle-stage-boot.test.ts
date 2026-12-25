@@ -201,7 +201,7 @@ describe("K6 cle-stage boot coexistence", () => {
 });
 
 describe("CLE stage packaged Three loader", () => {
-  it("uses the packaged same-origin Three URL and preserves the host asset hash", async () => {
+  it("uses the same bare Three module as the retained CleSpace static import", async () => {
     const { createCleStageThreeLoader } = await import("./cle-stage-boot.ts");
     const three = {} as import("./space.ts").ThreeNamespace;
     const local = vi.fn(async () => three);
@@ -211,7 +211,7 @@ describe("CLE stage packaged Three loader", () => {
     };
     expect(await createCleStageThreeLoader(target, local)()).toBe(three);
     expect(local).toHaveBeenCalledExactlyOnceWith(
-      "https://fixture.invalid/laolao-vendor-three.module.min.js?v=fixture",
+      "https://fixture.invalid/laolao-vendor-three.module.min.js",
     );
   });
 
@@ -281,7 +281,7 @@ describe("shared CLE Three module cache", () => {
     expect(updated).toHaveBeenCalledTimes(1);
   });
 
-  it("shares exact same-origin vendor URLs including their hash; different revisions load independently", async () => {
+  it("shares Three when the asset helper adds or changes its stamp; still rejects unexpected paths", async () => {
     const { createCleStageThreeLoader } = await import("./cle-stage-boot.ts");
     const three = {} as import("./space.ts").ThreeNamespace;
     const local = vi.fn(async () => three);
@@ -293,13 +293,13 @@ describe("shared CLE Three module cache", () => {
     const engine = createCleStageThreeLoader(target, local);
     expect(await Promise.all([stage(), engine()])).toEqual([three, three]);
     expect(local).toHaveBeenCalledExactlyOnceWith(
-      "https://fixture.invalid/laolao-vendor-three.module.min.js?v=one",
+      "https://fixture.invalid/laolao-vendor-three.module.min.js",
     );
     target["__pinkieAsset"] = () => "./laolao-vendor-three.module.min.js?v=two";
     expect(await stage()).toBe(three);
-    expect(local).toHaveBeenCalledTimes(2);
+    expect(local).toHaveBeenCalledTimes(1);
     target["__pinkieAsset"] = () => "./unexpected.js";
     expect(await engine()).toBeNull();
-    expect(local).toHaveBeenCalledTimes(2);
+    expect(local).toHaveBeenCalledTimes(1);
   });
 });
