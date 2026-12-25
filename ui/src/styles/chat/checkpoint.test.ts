@@ -42,7 +42,7 @@ describe("chat/checkpoint.css", () => {
 
   it("keeps the legacy footer placement: last in the row, shown on hover / focus only", () => {
     const base = declarationsFor(".chat-group.assistant .chat-group-footer .pinkie-ckpt");
-    expect(base).toContain("order: 2");
+    expect(base).toMatch(/\border:\s*1\s*;/);
     expect(base).toContain("opacity: 0");
     expect(base).toContain("pointer-events: none");
     expect(

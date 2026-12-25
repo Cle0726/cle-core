@@ -19,6 +19,7 @@ export const ARTIFACT_KIND_LABEL: Readonly<Record<string, string>> = Object.free
   slides: "幻灯片",
   sheet: "表格",
   video: "视频",
+  audio: "音频",
 });
 
 export const ARTIFACT_KINDS = Object.freeze(Object.keys(ARTIFACT_KIND_LABEL));

@@ -23,3 +23,44 @@ it("keeps only the native balloon visible in the collapsed rail", () => {
   expect(display(".sidebar-new-session__icon")).toBe("none");
   expect(display(".label")).toBe("none");
 });
+
+it("retains the legacy icon placement priority through component styles", () => {
+  const style = document.createElement("style");
+  style.textContent = icons + sidebar;
+  const root = document.createElement("aside");
+  root.className = "sidebar sidebar--collapsed";
+  root.innerHTML = `
+    <button class="sidebar-new-session" style="display:block">
+      <span class="sidebar-new-session__icon" style="display:inline-flex">+</span>
+      <svg class="pinkie-new-session-ic pinkie-ic" style="display:none;width:24px;height:24px"></svg>
+      <span class="label">new</span>
+    </button>
+    <button class="sidebar-new-session sidebar-new-session--worktree">
+      <span class="sidebar-new-session__icon">+</span>
+    </button>`;
+  document.head.append(style);
+  document.body.append(root);
+  cleanup.push(style, root);
+  const plus = root.querySelector(".sidebar-new-session__icon")!;
+  const balloon = root.querySelector(".pinkie-new-session-ic")!;
+  expect(getComputedStyle(plus).display).toBe("none");
+  const placement = getComputedStyle(balloon);
+  // The CSSOM declaration is inline-flex; the flex item is blockified by
+  // Chromium just as in the legacy rail.
+  expect(placement.display).toBe("flex");
+  const collapsed = Array.from(style.sheet!.cssRules).find(
+    (rule): rule is CSSStyleRule =>
+      rule instanceof CSSStyleRule &&
+      rule.selectorText.includes("sidebar--collapsed") &&
+      rule.selectorText.endsWith("> .pinkie-new-session-ic"),
+  );
+  expect(collapsed?.style.display).toBe("inline-flex");
+  expect(collapsed?.style.getPropertyPriority("display")).toBe("important");
+  expect(placement.width).toBe("17px");
+  expect(placement.height).toBe("17px");
+  expect(
+    getComputedStyle(
+      root.querySelector(".sidebar-new-session--worktree .sidebar-new-session__icon")!,
+    ).display,
+  ).not.toBe("none");
+});

@@ -58,6 +58,24 @@ describe("artifact library Escape handling", () => {
     expect(api.library).toBeNull();
   });
 
+  it("consumes library Escape before legacy document-capture drawer closure", () => {
+    const drawerClose = vi.fn();
+    const listener = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        drawerClose();
+      }
+    };
+    document.addEventListener("keydown", listener, true);
+    try {
+      const { api, search } = openLibrary();
+      expect(pressEscape(search).defaultPrevented).toBe(true);
+      expect(api.library).toBeNull();
+      expect(drawerClose).not.toHaveBeenCalled();
+    } finally {
+      document.removeEventListener("keydown", listener, true);
+    }
+  });
+
   it("closes the viewer before the library", async () => {
     const { api, page, search } = openLibrary();
     await api.openViewer("demo");

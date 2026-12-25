@@ -103,6 +103,18 @@ afterEach(() => {
 });
 
 describe("native artifact consumer of output-preview", () => {
+  it("reports an invalid item using the legacy user-facing wording", async () => {
+    const toast = vi.fn();
+    vi.stubGlobal("__laolaoToast", toast);
+    try {
+      const { view } = setup(async () => ({ ok: true, item: null }), {});
+      await view.openViewer("missing");
+      expect(toast).toHaveBeenCalledExactlyOnceWith("这个作品打不开");
+      expect(document.querySelector(".pinkie-art-viewer")).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
   it.each(["pdf", "docx", "xlsx", "pptx", "csv", "tsv", "markdown"])(
     "hands the recorded %s version to the document renderer and uses its bounded reader",
     async (ext) => {
