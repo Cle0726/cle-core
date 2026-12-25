@@ -30,6 +30,8 @@ type Provider = {
   isActive: () => boolean;
   snapshot: () => Snapshot;
   refresh: () => Promise<void>;
+  render: () => void;
+  verifyAlive: (key: string | undefined, isCurrent: () => boolean) => Promise<void>;
 };
 type Bridge = {
   readonly state: Readonly<Snapshot> | null;
@@ -43,6 +45,8 @@ type Bridge = {
   readonly PHRASE: Readonly<typeof PHRASE>;
   readonly TOOL_PHRASE: Readonly<typeof TOOL_PHRASE>;
   refresh: () => Promise<void>;
+  render: (force?: boolean) => void;
+  verifyAlive: (key?: string) => Promise<void>;
 };
 const RUN_STATUS_KEY = "__pinkieRunStatus";
 type Host = Window & { [RUN_STATUS_KEY]?: unknown };
@@ -70,7 +74,7 @@ function frozenCopy<T>(value: T): T {
 
 /** Publish the existing read-only Metre consumer and pure model contracts. In split mode
  * the active pane, not the first-mounted pane or a matching session key, owns
- * the snapshot and read-only refresh. An earlier Product owner is untouched.
+ * the snapshot, read-only refresh/liveness checks, and existing frame render. An earlier Product owner is untouched.
  */
 export function registerLegacyRunStatus(provider: Provider): {
   setVisible: (visible: boolean) => void;
@@ -114,6 +118,15 @@ export function registerLegacyRunStatus(provider: Provider): {
       },
       async refresh() {
         await active()?.refresh();
+      },
+      render() {
+        active()?.render();
+      },
+      async verifyAlive(key) {
+        const current = active();
+        if (current) {
+          await current.verifyAlive(key, () => active() === current);
+        }
       },
     });
     try {

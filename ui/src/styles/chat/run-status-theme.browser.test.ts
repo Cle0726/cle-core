@@ -1,7 +1,9 @@
 /// <reference types="vite/client" />
 import { expect, it } from "vitest";
+import { createRunStatusRuntime } from "../../pages/chat/run-status-runtime.ts";
 import toolStream from "../boot/834-tool-stream.css?raw";
 import processPill from "../boot/875-process-card.css?raw";
+import layoutCss from "../layout.css?raw";
 import runCss from "./run-status.css?raw";
 import toolRows from "./tool-rows.css?raw";
 
@@ -164,3 +166,85 @@ it.each(["light", "dark"])(
     }
   },
 );
+
+it.each(["light", "dark"])("keeps the legacy attention glyph font and geometry in %s", (theme) => {
+  const frame = document.createElement("iframe");
+  document.body.append(frame);
+  try {
+    const doc = frame.contentDocument!;
+    doc.documentElement.dataset.themeMode = theme;
+    const style = doc.createElement("style");
+    style.textContent = layoutCss.replace(/^@import[^;]+;/gm, "");
+    doc.head.append(style);
+    doc.body.innerHTML =
+      '<div class="sidebar-recent-session" data-pinkie-run="attention"><span class="sidebar-recent-session__name" style="font: 500 13px/1.55 system-ui">Attention</span></div>';
+    const marker = frame.contentWindow!.getComputedStyle(
+      doc.querySelector(".sidebar-recent-session__name")!,
+      "::before",
+    );
+    expect(marker.content).toBe('"!"');
+    expect(marker.width).toBe("13px");
+    expect(marker.height).toBe("13px");
+    expect(marker.fontSize).toBe("10px");
+    expect(marker.lineHeight).toBe("13px");
+    expect(marker.fontWeight).toBe("700");
+    expect(marker.fontFamily).toBe("-apple-system, BlinkMacSystemFont, sans-serif");
+  } finally {
+    frame.remove();
+  }
+});
+
+it("dispatches the native bridge render and coalesced liveness check in Chromium with synthetic requests", async () => {
+  const calls: string[] = [];
+  const views: unknown[] = [];
+  const key = "agent:project:synthetic-browser";
+  const runtime = createRunStatusRuntime({
+    request: async (method) => {
+      calls.push(method);
+      if (method === "sessions.list") {
+        return { sessions: [{ key, hasActiveRun: false }] };
+      }
+      return method === "pinkie.run.status" ? { active: true, runId: "synthetic-run" } : null;
+    },
+    onChange: () => {},
+    emit: (event, detail) => {
+      if (event === "pinkie:run-view") {
+        views.push(detail);
+      }
+    },
+    isActive: () => true,
+  });
+  try {
+    await runtime.selectSession(key);
+    runtime.event(
+      {
+        event: "agent",
+        payload: {
+          sessionKey: key,
+          runId: "synthetic-run",
+          stream: "lifecycle",
+          data: { phase: "start" },
+        },
+      },
+      Date.now() - 60_000,
+    );
+    const bridgeKey = "__pinkieRunStatus";
+    const bridge = (
+      window as Window & {
+        [bridgeKey]?: {
+          render: (force?: boolean) => void;
+          verifyAlive: (sessionKey?: string) => Promise<void>;
+        };
+      }
+    )[bridgeKey]!;
+    calls.length = 0;
+    bridge.render(true);
+    expect(views).toHaveLength(1);
+    expect(calls).toEqual([]);
+    await Promise.all([bridge.verifyAlive(), bridge.verifyAlive(key)]);
+    expect(calls).toEqual(["sessions.list"]);
+    expect(runtime.view().kind).toBe("interrupted");
+  } finally {
+    runtime.dispose();
+  }
+});
