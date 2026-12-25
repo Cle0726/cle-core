@@ -635,6 +635,56 @@ test("sessions.compact records terminal Codex native compaction", async () => {
   ws.close();
 });
 
+test.each([
+  {
+    name: "counts the system prompt and tools on top of the compacted conversation",
+    result: {
+      ok: true,
+      compacted: true,
+      result: { summary: "", firstKeptEntryId: "", tokensBefore: 90_000, tokensAfter: 1_000 },
+    },
+    stored: 11_000,
+  },
+  {
+    name: "treats a session with nothing to compact as skipped, not failed",
+    result: { ok: false, compacted: false, reason: "Already compacted" },
+    stored: 54_321,
+  },
+])("sessions.compact $name", async ({ result, stored }) => {
+  const { dir, storePath } = await createSessionStoreDir();
+  await fs.writeFile(
+    path.join(dir, "sess-meter.jsonl"),
+    `${JSON.stringify({ role: "user", content: "hello" })}\n`,
+    "utf-8",
+  );
+  await writeSessionStore({
+    entries: {
+      main: sessionStoreEntry("sess-meter", {
+        totalTokens: 54_321,
+        totalTokensFresh: true,
+        systemPromptReport: {
+          source: "run",
+          systemPrompt: { projectContextChars: 4_000, nonProjectContextChars: 8_000 },
+          tools: { schemaChars: 28_000 },
+        } as never,
+      }),
+    },
+  });
+  embeddedRunMock.compactEmbeddedAgentSession.mockResolvedValueOnce(result);
+
+  const { ws } = await openClient();
+  const response = await rpcReq<{ compacted: boolean }>(ws, "sessions.compact", { key: "main" });
+
+  expectMainCompactionResult(response, result.compacted);
+  const store = JSON.parse(await fs.readFile(storePath, "utf-8")) as Record<
+    string,
+    { totalTokens?: number }
+  >;
+  expect(store["agent:main:main"]?.totalTokens).toBe(stored);
+
+  ws.close();
+});
+
 test("sessions.compact emits a terminal operation event when persistence fails", async () => {
   const { dir } = await createSessionStoreDir();
   const sessionId = "sess-compact-write-failure";

@@ -3,6 +3,7 @@ import crypto from "node:crypto";
 import { normalizeOptionalString } from "@openclaw/normalization-core/string-coerce";
 import { resolveSessionAgentId } from "../../agents/agent-scope.js";
 import { canExecRequestNode } from "../../agents/exec-defaults.js";
+import { contextOverheadTokens } from "../../agents/pinkie-context-budget.js";
 import { resolveCompactionSessionFile, type SessionEntry } from "../../config/sessions.js";
 import { patchSessionEntry } from "../../config/sessions/session-accessor.js";
 import type { OpenClawConfig } from "../../config/types.openclaw.js";
@@ -271,8 +272,10 @@ export async function incrementCompactionCount(params: {
   cfg?: OpenClawConfig;
   now?: number;
   amount?: number;
-  /** Token count after compaction - if provided, updates session token counts */
+  /** Conversation tokens left after compaction - if provided, updates session token counts */
   tokensAfter?: number;
+  /** Prompt size the provider measured after compaction; wins over the `tokensAfter` estimate. */
+  promptTokensAfter?: number;
   /** Session id after compaction, when the runtime rotated transcripts. */
   newSessionId?: string;
   /** Session file after compaction, when the runtime rotated transcripts. */
@@ -287,6 +290,7 @@ export async function incrementCompactionCount(params: {
     now = Date.now(),
     amount = 1,
     tokensAfter,
+    promptTokensAfter,
     newSessionId,
     newSessionFile,
   } = params;
@@ -327,7 +331,12 @@ export async function incrementCompactionCount(params: {
     updates.sessionFile = explicitNewSessionFile;
   }
   // If tokensAfter is provided, update the cached token counts to reflect post-compaction state
-  const tokensAfterCompaction = resolveNonNegativeTokenCount(tokensAfter);
+  const conversationTokens = resolveNonNegativeTokenCount(tokensAfter);
+  const tokensAfterCompaction =
+    resolveNonNegativeTokenCount(promptTokensAfter) ??
+    (conversationTokens === undefined
+      ? undefined
+      : conversationTokens + contextOverheadTokens(entry.systemPromptReport));
   if (tokensAfterCompaction !== undefined) {
     updates.totalTokens = tokensAfterCompaction;
     updates.totalTokensFresh = true;

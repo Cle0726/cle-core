@@ -126,6 +126,45 @@ describe("runPreflightCompactionIfNeeded stale totalTokens gating", () => {
     expect(compactEmbeddedAgentSessionMock).not.toHaveBeenCalled();
   });
 
+  it("does not compact again right after a compaction, before anything new was measured", async () => {
+    const sessionFile = path.join(rootDir, "session.jsonl");
+    // The summarized messages stay in the log, so its raw size is far over the threshold.
+    const lines = [
+      { type: "message", message: { role: "user", content: "x".repeat(600_000) } },
+      {
+        type: "message",
+        message: {
+          role: "assistant",
+          content: "ok",
+          usage: { input: 99_000, output: 500 },
+        },
+      },
+      { type: "compaction", id: "c1", summary: "earlier work", tokensBefore: 99_000 },
+      { type: "custom", customType: "note" },
+    ];
+    await fs.writeFile(
+      sessionFile,
+      `${lines.map((line) => JSON.stringify(line)).join("\n")}\n`,
+      "utf8",
+    );
+    const sessionEntry: SessionEntry = {
+      sessionId: "session",
+      sessionFile,
+      updatedAt: Date.now(),
+      totalTokens: 99_000,
+      totalTokensFresh: false,
+    };
+    await writeTestSessionStore(
+      path.join(rootDir, "sessions.json"),
+      "agent:main:main",
+      sessionEntry,
+    );
+
+    await runWithEntry(sessionEntry, sessionFile);
+
+    expect(compactEmbeddedAgentSessionMock).not.toHaveBeenCalled();
+  });
+
   it("compacts when totalTokens is large and fresh", async () => {
     const sessionFile = path.join(rootDir, "session.jsonl");
     await fs.writeFile(

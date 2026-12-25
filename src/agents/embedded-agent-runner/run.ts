@@ -328,9 +328,10 @@ async function resetNoRealConversationTokenSnapshot(params: {
         storePath,
         sessionKey: params.sessionKey,
       },
+      // Unknown, not zero: a stored 0 showed an empty context meter.
       async () => ({
-        totalTokens: 0,
-        totalTokensFresh: true,
+        totalTokens: undefined,
+        totalTokensFresh: false,
         inputTokens: undefined,
         outputTokens: undefined,
         cacheRead: undefined,
@@ -2441,6 +2442,19 @@ async function runEmbeddedAgentInternal(
           });
           const attemptUsage = attempt.attemptUsage ?? callUsage.currentAttempt;
           mergeUsageIntoAccumulator(usageAccumulator, attemptUsage);
+          // A model call since the last compaction means it worked and the task moved on. A long
+          // tool task fills the window again and again, so the limits count consecutive
+          // recoveries that got nowhere, not every one in the run. A request too big for the
+          // gateway's frame is the exception: it stays too big however much was done.
+          if (
+            (attemptUsage?.input ?? 0) + (attemptUsage?.cacheRead ?? 0) > 0 &&
+            !isGatewayFrameLimitError(promptError ? formatErrorMessage(promptError) : "")
+          ) {
+            overflowCompactionAttempts = 0;
+            toolResultTruncationAttempted = false;
+            // The estimate taken when compacting is from before this call; its usage is newer.
+            lastCompactionTokensAfter = undefined;
+          }
           // Keep prompt size from the latest model call so session totalTokens
           // reflects current context usage, not accumulated tool-loop usage.
           lastRunPromptUsage = callUsage.latest;
@@ -2966,6 +2980,15 @@ async function runEmbeddedAgentInternal(
                 previousSessionId,
               );
               if (preflightRecovery && isNoRealConversationCompactionNoop(compactResult)) {
+                // Every start needs an end, or the notice stays on screen.
+                emitOverflowCompactionEvent(params.runId, params.sessionKey, {
+                  phase: "end",
+                  completed: false,
+                  willRetry: true,
+                  skipped: true,
+                  preflight: true,
+                  reason: "overflow",
+                });
                 lastCompactionTokensAfter = undefined;
                 lastContextBudgetStatus = undefined;
                 await resetNoRealConversationTokenSnapshot({
@@ -3110,8 +3133,7 @@ async function runEmbeddedAgentInternal(
             const kind = isCompactionFailure ? "compaction_failure" : "context_overflow";
             const overflowRecoveryText = cleFrameLimit
               ? CLE_FRAME_LIMIT_TEXT
-              : "Context overflow: prompt too large for the model. " +
-                "Try /reset (or /new) to start a fresh session, or use a larger-context model.";
+              : "这次内容超出了当前模型的上下文容量，自动整理后仍放不下。对话已保留，可以换上下文更大的模型，或新开对话继续。";
             log.warn(
               `[context-overflow-recovery] exhausted provider overflow recovery for ${provider}/${modelId}; ` +
                 `livenessState=blocked suggestedAction=reset_or_new kind=${kind}`,

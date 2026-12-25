@@ -285,9 +285,11 @@ export async function summarizeWithFallback(params: {
 
   // Try full summarization first
   let partialSummaryFallback: string | undefined;
+  let lastError: unknown;
   try {
     return await summarizeChunks(params);
   } catch (fullError) {
+    lastError = fullError;
     if (params.signal.aborted) {
       throw fullError;
     }
@@ -331,6 +333,11 @@ export async function summarizeWithFallback(params: {
   // Final fallback: use best available partial summary, otherwise generic note
   if (partialSummaryFallback) {
     return partialSummaryFallback;
+  }
+  // Nothing was too big to summarize, so the summarizer itself failed. A placeholder here
+  // replaced the history with one sentence and reported success; throwing keeps the history.
+  if (oversizedNotes.length === 0 && lastError) {
+    throw lastError;
   }
   return (
     `Context contained ${messages.length} messages (${oversizedNotes.length} oversized). ` +

@@ -64,6 +64,7 @@ import {
 import {
   applyAgentAutoCompactionGuard,
   applyAgentCompactionSettingsFromConfig,
+  applyOverflowRecentTailCap,
   isSilentOverflowProneModel,
 } from "../agent-settings.js";
 import { createOpenClawCodingTools, resolveProcessToolScopeKey } from "../agent-tools.js";
@@ -138,6 +139,7 @@ import {
 } from "../tool-schema-projection.js";
 import { logRuntimeToolSchemaQuarantine } from "../tool-schema-quarantine.js";
 import {
+  isBenignCompactionReason,
   classifyCompactionReason,
   formatUnknownCompactionReasonDetail,
   resolveCompactionFailureReason,
@@ -496,7 +498,10 @@ export async function compactEmbeddedAgentSessionDirect(
     sessionKey: paramsBase.sessionKey ?? runSessionTarget.sessionKey,
     sessionFile: runSessionTarget.sessionFile,
   };
-  if (hasExplicitCompactionModel(params) || !hasCompactionModelFallbackCandidates(params)) {
+  if (hasExplicitCompactionModel(params)) {
+    return await compactWithSummaryModel(params);
+  }
+  if (!hasCompactionModelFallbackCandidates(params)) {
     return await compactEmbeddedAgentSessionDirectOnce(params);
   }
   const resolvedCompactionTarget = resolveEmbeddedCompactionTarget({
@@ -568,6 +573,43 @@ export async function compactEmbeddedAgentSessionDirect(
   } catch (err) {
     return fallbackFailureToCompactionResult(err);
   }
+}
+
+/**
+ * The configured summary model is a convenience. When it cannot do the job (not available on
+ * this account, down, rejected), the conversation model does it instead.
+ */
+async function compactWithSummaryModel(
+  params: CompactEmbeddedAgentSessionParamsWithSessionFile,
+): Promise<EmbeddedAgentCompactResult> {
+  const result = await compactEmbeddedAgentSessionDirectOnce(params);
+  const defaults = params.config?.agents?.defaults;
+  const summaryModel = defaults?.compaction?.model?.trim();
+  // Asking the same model again would only fail the same way.
+  const isConversationModel =
+    summaryModel === params.model || summaryModel === `${params.provider}/${params.model}`;
+  if (
+    result.ok ||
+    isConversationModel ||
+    isBenignCompactionReason(result.reason) ||
+    params.abortSignal?.aborted
+  ) {
+    return result;
+  }
+  log.warn(
+    `[compaction] summary model ${defaults?.compaction?.model} failed (${result.reason ?? "unknown"}); ` +
+      `using the conversation model`,
+  );
+  return await compactEmbeddedAgentSessionDirect({
+    ...params,
+    config: {
+      ...params.config,
+      agents: {
+        ...params.config?.agents,
+        defaults: { ...defaults, compaction: { ...defaults?.compaction, model: undefined } },
+      },
+    },
+  });
 }
 
 async function compactEmbeddedAgentSessionDirectOnce(
@@ -1312,6 +1354,9 @@ async function compactEmbeddedAgentSessionDirectOnce(
         cfg: params.config,
         contextTokenBudget,
       });
+      if (params.trigger === "overflow") {
+        applyOverflowRecentTailCap(settingsManager, contextTokenBudget);
+      }
       // contextEngineInfo is intentionally omitted: this guard runs inside the
       // compaction LLM session, which is not the user-facing agent session and
       // has no associated context engine.

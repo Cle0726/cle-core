@@ -102,6 +102,27 @@ export function applyAgentCompactionSettingsFromConfig(params: {
   };
 }
 
+const OVERFLOW_RECENT_TAIL_RATIO = 0.2;
+
+/**
+ * Compaction that runs because the prompt no longer fits keeps a much shorter raw tail. The
+ * cut point counts four characters per token while the overflow check counts tool output at
+ * two, so a tail sized for the normal policy could be the whole prompt again.
+ */
+export function applyOverflowRecentTailCap(
+  settingsManager: AgentSettingsManagerLike,
+  contextTokenBudget: number | undefined,
+): void {
+  const budget = toPositiveInt(contextTokenBudget);
+  if (budget === undefined) {
+    return;
+  }
+  const cap = Math.max(1, Math.floor(budget * OVERFLOW_RECENT_TAIL_RATIO));
+  if (settingsManager.getCompactionKeepRecentTokens() > cap) {
+    settingsManager.applyOverrides({ compaction: { keepRecentTokens: cap } });
+  }
+}
+
 /** Resolve the compaction mode after provider-backed safeguard promotion. */
 export function resolveEffectiveCompactionMode(cfg?: OpenClawConfig): AgentCompactionMode {
   const compaction = cfg?.agents?.defaults?.compaction;

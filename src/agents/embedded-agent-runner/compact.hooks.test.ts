@@ -1063,7 +1063,7 @@ describe("compactEmbeddedAgentSessionDirect hooks", () => {
     expect(config).toEqual(configBefore);
   });
 
-  it("preserves explicit compaction.model behavior without session fallback", async () => {
+  it("uses the conversation model when the explicit compaction.model fails", async () => {
     resolveModelMock.mockImplementation((provider = "openai", modelId = "fake") => ({
       model: { provider, api: "responses", id: modelId, input: [] },
       error: null,
@@ -1096,14 +1096,12 @@ describe("compactEmbeddedAgentSessionDirect hooks", () => {
       } as never,
     });
 
-    expect(result.ok).toBe(false);
-    expect(resolveModelMock).toHaveBeenCalledTimes(1);
+    // The configured model is tried first; it is only a convenience, so the history is not
+    // lost and the turn does not fail when it cannot do the job.
+    expect(result.ok).toBe(true);
     expect(mockCallArg(resolveModelMock)).toBe("azure");
     expect(mockCallArg(resolveModelMock, 0, 1)).toBe("compact-primary");
-    expect(mockCallArg(resolveModelMock, 0, 2)).toBeTypeOf("string");
-    if (mockCallArg(resolveModelMock, 0, 3) === undefined) {
-      throw new Error("Expected resolve-model options");
-    }
+    findMockCall(resolveModelMock, ([, modelId]) => modelId === "gpt-primary");
   });
 
   it("preserves compaction failure status and code metadata", async () => {
