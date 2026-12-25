@@ -100,6 +100,7 @@ export interface CollabEnv {
   browserBridge(): CollabBrowserBridge | undefined;
   sidebarState(): CollabSidebarState | undefined;
   clipboardWriteText(value: string): Promise<void>;
+  openExternal(url: "https://chatgpt.com/" | "https://chatgpt.com/plugins"): void;
 }
 
 /** One pending `browserControl` call, tracked while it waits for a `CollabBrowserControlResult`. */
@@ -380,18 +381,20 @@ export const loadConnection = async (
 export const ensureCollaborationConnection = async (
   state: WebGptCollabState,
   env: CollabEnv,
+  isCurrent: () => boolean = () => true,
 ): Promise<false> => {
   const gateway = env.gateway();
   if (!resolveSessionKey(env) || !gateway) {
     throw new Error("网页 GPT 协作服务还没连接好");
   }
   const key = resolveSessionKey(env);
-  const result = await gateway.request(
-    WEB_GPT_RPC_METHODS.chatStatus,
-    buildConnectionParams(env),
-    12_000,
-  );
-  if (resolveSessionKey(env) !== key) {
+  const params = buildConnectionParams(env);
+  const result = await gateway.request(WEB_GPT_RPC_METHODS.chatStatus, params, 12_000);
+  if (
+    !isCurrent() ||
+    resolveSessionKey(env) !== key ||
+    resolveSelectedWorkspace(env) !== params.workspace
+  ) {
     throw new Error("会话已切换，本轮已停止发送");
   }
   state.connection = result as CollabConnectionState;
@@ -406,24 +409,34 @@ export const connectionAction = async (
   successMessage = "操作完成",
 ): Promise<void> => {
   const gateway = env.gateway();
-  if (!gateway || state.connectionBusy) {
+  const key = resolveSessionKey(env);
+  if (!gateway || !key || state.connectionBusy) {
     return;
   }
+  const request = buildConnectionParams(env, params);
+  const revision = ++state.connectionRevision;
+  const current = () =>
+    revision === state.connectionRevision &&
+    resolveSessionKey(env) === key &&
+    resolveSelectedWorkspace(env) === request.workspace;
   state.connectionBusy = true;
   state.connection = { ...state.connection, error: "" };
   try {
-    state.connection = (await gateway.request(
-      method,
-      buildConnectionParams(env, params),
-      125_000,
-    )) as CollabConnectionState;
-    env.toast.show(successMessage);
+    const result = (await gateway.request(method, request, 125_000)) as CollabConnectionState;
+    if (current()) {
+      state.connection = result;
+      env.toast.show(successMessage);
+    }
   } catch (error) {
-    const message = error instanceof Error ? error.message : "操作失败";
-    state.connection = { ...state.connection, error: message };
-    env.toast.show(message || "网页 GPT 连接操作失败");
+    if (current()) {
+      const message = error instanceof Error ? error.message : "操作失败";
+      state.connection = { ...state.connection, error: message };
+      env.toast.show(message || "网页 GPT 连接操作失败");
+    }
   } finally {
-    state.connectionBusy = false;
+    if (current()) {
+      state.connectionBusy = false;
+    }
   }
 };
 
@@ -633,9 +646,16 @@ export const syncWebGptToggleButton = (
   elements: WebGptToggleButtonElements,
   enabled: boolean,
   stage: CollabButtonStage = "",
+  expanded = false,
 ): void => {
   elements.root.classList.toggle("is-active", enabled);
-  elements.root.setAttribute("aria-expanded", String(enabled));
+  elements.root.setAttribute("aria-pressed", String(enabled));
+  elements.root.setAttribute("aria-expanded", String(expanded));
+  const hint = enabled
+    ? "网页 GPT 协作已开启：单击关闭，双击管理"
+    : "单击开启网页 GPT 协作，双击管理";
+  elements.root.setAttribute("aria-label", hint);
+  elements.root.title = hint;
   if (stage) {
     elements.root.setAttribute("data-stage", stage);
   } else {
@@ -740,17 +760,67 @@ export const createWebGptPanel = (env: CollabEnv): WebGptPanelElements => {
   const scopeNotice = env.dom.createElement("p");
   scopeNotice.textContent =
     "聊天模式会把当前绑定项目中相关文本文件的正文只读发送给 ChatGPT，并记录实际文件路径；无需连接器配对。图片和视频尚未接入这条聊天路径。";
+  const browserNotice = env.dom.createElement("p");
+  browserNotice.textContent =
+    "另外，只要内置浏览器里登录了 ChatGPT，碧琪和 Metre 也能自己在后台向网页 GPT 提问、批量出图并下载到项目里：用的是一个看不见的页面，不占你的浏览器，关掉浏览器面板、全屏干别的也照常进行。换号只清除内置浏览器里的 ChatGPT / OpenAI 登录，不动其他网站、聊天记录、项目、权限和本机配置。";
+  const actionButton = (action: string, label: string): HTMLButtonElement => {
+    const button = env.dom.createElement("button");
+    button.type = "button";
+    button.dataset.action = action;
+    button.textContent = label;
+    return button;
+  };
+  const pairing = env.dom.createElement("div");
+  pairing.className = "laolao-web-gpt-connection__pairing";
+  pairing.hidden = true;
+  const pairInfo = env.dom.createElement("div");
+  pairInfo.append(env.dom.createElement("span"), env.dom.createElement("code"));
+  pairing.append(pairInfo, actionButton("copy-pair", "复制配对码"));
+
+  const actions = env.dom.createElement("div");
+  actions.className = "laolao-web-gpt-connection__actions";
+  for (const [action, label] of [
+    ["open-chatgpt", "打开 ChatGPT"],
+    ["manage-connectors", "管理连接器"],
+    ["switch-account", "更换账号"],
+    ["use-tailscale", "使用固定地址"],
+    ["start", "启动桥接"],
+    ["pair", "生成新配对"],
+    ["refresh", "检查连接"],
+  ]) {
+    const control = actionButton(action, label);
+    control.hidden = action === "pair";
+    actions.append(control);
+  }
+  const maintenance = env.dom.createElement("div");
+  maintenance.className = "laolao-web-gpt-connection__maintenance";
+  maintenance.append(
+    actionButton("clear-conversation", "忘记网页对话绑定"),
+    actionButton("unpair", "断开当前连接器授权"),
+  );
+  const confirm = env.dom.createElement("div");
+  confirm.className = "laolao-web-gpt-connection__confirm";
+  confirm.hidden = true;
+  const confirmActions = env.dom.createElement("div");
+  confirmActions.append(
+    actionButton("confirm-cancel", "取消"),
+    actionButton("confirm-apply", "确认"),
+  );
+  confirm.append(env.dom.createElement("p"), confirmActions);
   const error = env.dom.createElement("p");
   error.className = "laolao-web-gpt-connection__error";
   error.hidden = true;
-  const actions = env.dom.createElement("div");
-  actions.className = "laolao-web-gpt-connection__actions";
-  const refresh = env.dom.createElement("button");
-  refresh.type = "button";
-  refresh.dataset.action = "refresh";
-  refresh.textContent = "检查连接";
-  actions.append(refresh);
-  connectionBody.append(auto, fields, scopeNotice, actions, error);
+  connectionBody.append(
+    auto,
+    fields,
+    scopeNotice,
+    browserNotice,
+    pairing,
+    actions,
+    maintenance,
+    confirm,
+    error,
+  );
   connection.append(connectionSummary, connectionBody);
 
   const list = env.dom.createElement("div");
@@ -898,6 +968,10 @@ export interface WebGptCollabDeps {
   composerActions(): HTMLElement | null;
   /** Where to append the panel root (e.g. `document.body`). Called once on `mount()`. */
   panelContainer(): HTMLElement;
+  /** Open the existing native ChatGPT browser surface; only called on an explicit management click. */
+  openChatGpt(isCurrent: () => boolean): Promise<{ recoveredFromStaleConversation?: boolean }>;
+  browserBusy(): boolean;
+  runBrowserManagement(operation: () => void): Promise<void>;
 }
 
 /** Everything one mounted panel instance holds: PART 1 connection state, activity-log state, and the rendered DOM. Returned so a host can inspect state for tests without reaching into closures. */
@@ -929,6 +1003,30 @@ export const createWebGptCollab = (deps: WebGptCollabDeps): WebGptCollabControll
   let lastSessionKey = "";
   let lastWorkspace = "";
   let lastActivityLoad = 0;
+  let clickTimer: number | null = null;
+  let pendingConfirmation: { key: string; workspace: string; run: () => void } | null = null;
+  const connectionDetails = panel.root.querySelector<HTMLDetailsElement>(
+    ".laolao-web-gpt-connection",
+  )!;
+  const confirmation = panel.root.querySelector<HTMLElement>(
+    ".laolao-web-gpt-connection__confirm",
+  )!;
+  const action = (name: string): HTMLButtonElement =>
+    panel.root.querySelector<HTMLButtonElement>(`[data-action="${name}"]`)!;
+  const closeConfirmation = (): void => {
+    pendingConfirmation = null;
+    confirmation.hidden = true;
+  };
+  const askConfirmation = (message: string, label: string, run: () => void): void => {
+    confirmation.querySelector("p")!.textContent = message;
+    action("confirm-apply").textContent = label;
+    pendingConfirmation = {
+      key: resolveSessionKey(env),
+      workspace: resolveSelectedWorkspace(env),
+      run,
+    };
+    confirmation.hidden = false;
+  };
   const unsubscribers: Array<() => void> = [];
   const on = <K extends keyof HTMLElementEventMap>(
     target: HTMLElement,
@@ -945,7 +1043,7 @@ export const createWebGptCollab = (deps: WebGptCollabDeps): WebGptCollabControll
   };
 
   const syncButton = (): void => {
-    syncWebGptToggleButton(button, isCollabEnabled(env), currentStage());
+    syncWebGptToggleButton(button, isCollabEnabled(env), currentStage(), panelOpen);
   };
 
   const renderConnectionStatus = (): void => {
@@ -1011,9 +1109,48 @@ export const createWebGptCollab = (deps: WebGptCollabDeps): WebGptCollabControll
       control?.setAttribute("aria-checked", String(isProjectAutoEnabled(env)));
       control?.classList.toggle("is-active", isProjectAutoEnabled(env));
     }
-    const refresh = panel.root.querySelector<HTMLButtonElement>('[data-action="refresh"]');
-    if (refresh) {
-      refresh.disabled = busy || !resolveSessionKey(env);
+    const bridge = connection?.bridge;
+    const projectRequired = connection?.projectRequired === true;
+    const running = bridge?.running === true;
+    const fatalTunnel =
+      /Unauthorized|Tunnel not found|no recent network activity|operation was aborted due to timeout/i.test(
+        String(bridge?.tunnel?.detail || bridge?.error || ""),
+      );
+    const publicReady =
+      bridge?.publicReady === true ||
+      (bridge?.publicReady == null &&
+        running &&
+        !fatalTunnel &&
+        Boolean(bridge?.publicUrl || bridge?.tunnel?.running || connection?.started?.mcpUrl));
+
+    const pairing = panel.root.querySelector<HTMLElement>(".laolao-web-gpt-connection__pairing")!;
+    const code = connection?.pairing?.pairingCode;
+    pairing.hidden = !code;
+    pairing.querySelector("code")!.textContent = code || "";
+    const expires = Number(connection?.pairing?.pairingExpiresAt);
+    pairing.querySelector("span")!.textContent = !code
+      ? ""
+      : expires
+        ? `有效至 ${new Intl.DateTimeFormat("zh-CN", { hour: "2-digit", minute: "2-digit", second: "2-digit" }).format(new Date(expires))}`
+        : "请在 ChatGPT 连接器授权页输入";
+    for (const control of panel.connectionBody.querySelectorAll<HTMLButtonElement>(
+      "button[data-action]",
+    )) {
+      if (control.dataset.action !== "project-auto") {
+        control.disabled = busy || !resolveSessionKey(env);
+      }
+    }
+    action("start").hidden = publicReady || projectRequired;
+    action("start").textContent = running ? "建立安全连接" : "启动桥接";
+    action("use-tailscale").hidden =
+      projectRequired || bridge?.tunnel?.provider === "tailscale-funnel";
+    action("pair").hidden = projectRequired || !publicReady;
+    for (const name of ["open-chatgpt", "manage-connectors", "switch-account", "refresh"]) {
+      action(name).disabled ||= deps.browserBusy();
+    }
+    for (const name of ["start", "use-tailscale", "pair", "clear-conversation", "unpair"]) {
+      action(name).disabled ||=
+        projectRequired || !env.gateway() || !workspace || !connection || deps.browserBusy();
     }
     const error = panel.root.querySelector<HTMLElement>(".laolao-web-gpt-connection__error");
     if (error) {
@@ -1047,6 +1184,7 @@ export const createWebGptCollab = (deps: WebGptCollabDeps): WebGptCollabControll
     }
     lastSessionKey = key;
     lastWorkspace = workspace;
+    closeConfirmation();
     state.connectionRevision += 1;
     state.connection = null;
     state.connectionBusy = false;
@@ -1075,6 +1213,7 @@ export const createWebGptCollab = (deps: WebGptCollabDeps): WebGptCollabControll
   const openPanel = async (): Promise<void> => {
     panelOpen = true;
     panel.root.hidden = false;
+    closeConfirmation();
     sync();
     await Promise.all([
       refreshActivity(),
@@ -1087,6 +1226,8 @@ export const createWebGptCollab = (deps: WebGptCollabDeps): WebGptCollabControll
   const closePanel = (): void => {
     panelOpen = false;
     panel.root.hidden = true;
+    closeConfirmation();
+    syncButton();
   };
 
   const mount = (): void => {
@@ -1099,7 +1240,6 @@ export const createWebGptCollab = (deps: WebGptCollabDeps): WebGptCollabControll
     attachButtonToComposer();
     deps.panelContainer().appendChild(panel.root);
 
-    let clickTimer: number | null = null;
     on(button.root, "click", () => {
       if (clickTimer !== null) {
         env.timers.clearTimeout(clickTimer);
@@ -1123,14 +1263,181 @@ export const createWebGptCollab = (deps: WebGptCollabDeps): WebGptCollabControll
       toggleCollabEnabled(env);
       sync();
     });
-    const refresh = panel.root.querySelector<HTMLButtonElement>('[data-action="refresh"]');
-    if (refresh) {
-      on(refresh, "click", () => {
-        const pending = loadConnection(state, env);
-        renderConnectionStatus();
-        void pending.then(renderConnectionStatus);
-      });
-    }
+    const runAction = (
+      method: WebGptRpcMethod,
+      params: Record<string, unknown>,
+      success: string,
+    ): void => {
+      // Confirmations can outlive a status refresh; re-check the currently bound
+      // project and state at the actual gesture, never just at dialog creation.
+      if (
+        !panelOpen ||
+        !connectionDetails.open ||
+        !resolveSessionKey(env) ||
+        !resolveSelectedWorkspace(env).trim() ||
+        !state.connection ||
+        state.connection.projectRequired ||
+        state.connectionBusy ||
+        deps.browserBusy()
+      ) {
+        return;
+      }
+      const pending = connectionAction(state, env, method, params, success);
+      renderConnectionStatus();
+      void pending.then(renderConnectionStatus);
+    };
+    const browserError = (error: unknown): void =>
+      env.toast.show(error instanceof Error ? error.message : "ChatGPT 页面没有就绪");
+    const runBrowserAction = (operation: () => void): void => {
+      void deps.runBrowserManagement(operation).catch(browserError);
+    };
+    on(connectionDetails, "toggle", () => {
+      if (!connectionDetails.open) {
+        closeConfirmation();
+      }
+    });
+    on(panel.connectionBody, "click", (event) => {
+      const control = (event.target as Element | null)?.closest<HTMLButtonElement>(
+        "button[data-action]",
+      );
+      if (
+        !panelOpen ||
+        !connectionDetails.open ||
+        !control ||
+        control.disabled ||
+        control.closest("[hidden]") !== null ||
+        !panel.connectionBody.contains(control)
+      ) {
+        return;
+      }
+      if (
+        resolveSessionKey(env) !== lastSessionKey ||
+        resolveSelectedWorkspace(env).trim() !== lastWorkspace
+      ) {
+        // DOM can survive a routed session change until the next scheduler tick.
+        // Never act on a different session's management state in that window.
+        syncSession();
+        return;
+      }
+      switch (control.dataset.action) {
+        case "confirm-cancel":
+          closeConfirmation();
+          break;
+        case "confirm-apply": {
+          const pending = pendingConfirmation;
+          closeConfirmation();
+          if (
+            pending &&
+            pending.key === resolveSessionKey(env) &&
+            pending.workspace === resolveSelectedWorkspace(env)
+          ) {
+            pending.run();
+          }
+          break;
+        }
+        case "open-chatgpt":
+          if (env.browserBridge()) {
+            void deps
+              .openChatGpt(() => mounted && panelOpen && connectionDetails.open)
+              .then((snapshot) => {
+                if (snapshot.recoveredFromStaleConversation) {
+                  env.toast.show("原网页会话已失效，已自动回到 ChatGPT 新会话");
+                }
+              })
+              .catch(browserError);
+          } else {
+            runBrowserAction(() => env.openExternal("https://chatgpt.com/"));
+          }
+          break;
+        case "manage-connectors": {
+          const bridge = env.browserBridge();
+          if (bridge) {
+            const payload = {
+              action: "open",
+              collaboration: true,
+              url: "https://chatgpt.com/plugins",
+            };
+            // Native bridge, not a Window: its postMessage takes no targetOrigin.
+            // oxlint-disable-next-line unicorn/require-post-message-target-origin
+            runBrowserAction(() => bridge.postMessage(payload));
+          } else {
+            runBrowserAction(() => env.openExternal("https://chatgpt.com/plugins"));
+          }
+          break;
+        }
+        case "switch-account":
+          askConfirmation(
+            "只退出内置浏览器里的 ChatGPT / OpenAI 登录。碧琪聊天、项目、权限和其他网站账号都不会删除。",
+            "退出并换号",
+            () =>
+              runBrowserAction(() => {
+                const bridge = env.browserBridge();
+                if (!bridge) {
+                  env.toast.show("网页版环境不能单独清理内置登录，请在 ChatGPT 页面手动退出");
+                  env.openExternal("https://chatgpt.com/");
+                  return;
+                }
+                // oxlint-disable-next-line unicorn/require-post-message-target-origin
+                bridge.postMessage({ action: "reset-chatgpt-session" });
+                env.toast.show("正在清理内置 ChatGPT 登录并打开登录页");
+              }),
+          );
+          break;
+        case "start":
+          runAction(WEB_GPT_RPC_METHODS.connectionStart, {}, "网页 GPT 本地桥接已启动");
+          break;
+        case "use-tailscale":
+          askConfirmation(
+            "会把本项目从临时地址切到当前 Tailscale 设备的固定地址。现有账号、项目和会话不会删除，但 ChatGPT 连接器需最后更新一次地址并重新配对。",
+            "切换固定地址",
+            () =>
+              runAction(
+                WEB_GPT_RPC_METHODS.connectionUseTailscale,
+                {},
+                "固定地址已保存，正在建立安全连接",
+              ),
+          );
+          break;
+        case "pair":
+          runAction(WEB_GPT_RPC_METHODS.connectionPair, {}, "已生成新的临时配对码");
+          break;
+        case "refresh": {
+          const pending = loadConnection(state, env);
+          renderConnectionStatus();
+          void pending.then(renderConnectionStatus);
+          break;
+        }
+        case "copy-pair":
+          if (state.connection?.pairing?.pairingCode) {
+            void copyPairingCode(env, state.connection.pairing.pairingCode);
+          }
+          break;
+        case "clear-conversation":
+          askConfirmation(
+            "只忘记当前工作区保存的网页 ChatGPT 对话地址，项目和聊天内容不会删除。",
+            "忘记绑定",
+            () =>
+              runAction(
+                WEB_GPT_RPC_METHODS.connectionClearConversation,
+                {},
+                "已忘记当前网页对话绑定",
+              ),
+          );
+          break;
+        case "unpair":
+          askConfirmation(
+            "这会立即撤销当前工作区连接器的访问令牌，但不会删除碧琪数据或 ChatGPT 对话。",
+            "确认断开",
+            () =>
+              runAction(
+                WEB_GPT_RPC_METHODS.connectionUnpair,
+                { confirm: "UNPAIR_CURRENT_WEB_GPT" },
+                "当前工作区连接器授权已断开",
+              ),
+          );
+          break;
+      }
+    });
     on(panel.pagerPrev, "click", () => {
       if (canGoToNextActivityPage(activity)) {
         void loadActivityPage(activity, env, activity.page + 1).then(() => {
@@ -1162,8 +1469,14 @@ export const createWebGptCollab = (deps: WebGptCollabDeps): WebGptCollabControll
     for (const unsubscribe of unsubscribers.splice(0)) {
       unsubscribe();
     }
+    if (clickTimer !== null) {
+      env.timers.clearTimeout(clickTimer);
+      clickTimer = null;
+    }
+    closeConfirmation();
     activity.requestRevision += 1;
     state.connectionRevision += 1;
+    state.connectionBusy = false;
     button.root.remove();
     panel.root.remove();
     mounted = false;

@@ -27,6 +27,8 @@ import { unsafeHTML } from "lit/directives/unsafe-html.js";
 import {
   computeSideBySidePickHint,
   SIDE_BY_SIDE_COPY,
+  SIDE_BY_SIDE_MESSAGES,
+  SIDE_BY_SIDE_UNSUPPORTED_MESSAGE,
   sideBySideModelLabel,
   sideBySideModelValueKey,
   type SideBySideModelOption,
@@ -180,6 +182,13 @@ export function renderSideBySideComposerControls(
     .filter(Boolean)
     .join(" ");
 
+  const busyHint =
+    toggleState.disabled &&
+    (toggleState.why === SIDE_BY_SIDE_MESSAGES.BUSY ||
+      toggleState.why === SIDE_BY_SIDE_MESSAGES.WAIT ||
+      toggleState.why === SIDE_BY_SIDE_UNSUPPORTED_MESSAGE)
+      ? toggleState.why
+      : nothing;
   return html`
     <button
       class=${toggleClasses}
@@ -187,6 +196,8 @@ export function renderSideBySideComposerControls(
       ?disabled=${toggleState.disabled}
       aria-pressed=${String(toggleState.on)}
       aria-label=${SIDE_BY_SIDE_COPY.title}
+      title=${busyHint}
+      data-pinkie-tooltip=${busyHint}
       @click=${(event: MouseEvent) => {
         const button = event.currentTarget as HTMLButtonElement;
         // The native tray forwards via entry.node.click(), i.e. an

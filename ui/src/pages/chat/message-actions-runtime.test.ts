@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { createMessageActionsRuntime } from "./message-actions-runtime.ts";
+import { createMessageActionsRuntime, focusMessageActionEntry } from "./message-actions-runtime.ts";
 
 describe("message actions runtime", () => {
   it("loads variants and feedback, switches a version and refreshes history", async () => {
@@ -29,6 +29,58 @@ describe("message actions runtime", () => {
       entryId: "b",
     });
     expect(reload).toHaveBeenCalledWith("agent:main:x");
+  });
+
+  it("focuses the acted-on entry only after its own history and metadata reload", async () => {
+    let key = "agent:main:x";
+    const focus = vi.fn<(key: string, entryId: string, isCurrent: () => boolean) => void>();
+    const request = vi.fn(async () => ({ ok: true }));
+    const reload = vi.fn(async () => {});
+    const runtime = createMessageActionsRuntime({
+      request,
+      reload,
+      focus,
+      sessionKey: () => key,
+      busy: () => false,
+      changed: () => {},
+    });
+    await runtime.act("pinkie.chat.regenerate", { entryId: "a" });
+    expect(focus).toHaveBeenCalledOnce();
+    expect(focus.mock.calls[0]?.slice(0, 2)).toEqual(["agent:main:x", "a"]);
+    expect(focus.mock.calls[0]?.[2]()).toBe(true);
+    key = "agent:main:y";
+    expect(focus.mock.calls[0]?.[2]()).toBe(false);
+  });
+
+  it("uses its own pane busy predicate, not another pane's global comparison owner", async () => {
+    const request = vi.fn(async () => ({ ok: true }));
+    const host = globalThis as { Pinkie?: unknown };
+    const previous = host.Pinkie;
+    let busy = true;
+    try {
+      host.Pinkie = { sideBySide: { active: () => true } };
+      const runtime = createMessageActionsRuntime({
+        request,
+        reload: async () => {},
+        sessionKey: () => "agent:main:x",
+        busy: () => busy,
+        changed: () => {},
+      });
+      expect(await runtime.act("pinkie.chat.regenerate", { entryId: "a" })).toBe(false);
+      expect(request).not.toHaveBeenCalled();
+      busy = false;
+      expect(await runtime.act("pinkie.chat.regenerate", { entryId: "a" })).toBe(true);
+      expect(request).toHaveBeenCalledWith("pinkie.chat.regenerate", {
+        key: "agent:main:x",
+        entryId: "a",
+      });
+    } finally {
+      if (previous === undefined) {
+        delete host.Pinkie;
+      } else {
+        host.Pinkie = previous;
+      }
+    }
   });
 
   it("prevents writes while busy or in read-only sessions", async () => {
@@ -122,5 +174,66 @@ describe("message actions runtime", () => {
     pending[1](new Error("offline"));
     await expect(second).rejects.toThrow();
     expect(runtime.rating("reply")).toBeUndefined();
+  });
+});
+
+describe("native message-action scroll", () => {
+  it("scrolls only the acted-on pane and entry after paint; stale generations never move it", () => {
+    const calls: FrameRequestCallback[] = [];
+    const raf = vi
+      .spyOn(window, "requestAnimationFrame")
+      .mockImplementation((callback) => calls.push(callback));
+    const root = document.createElement("section");
+    root.innerHTML = '<div class="chat-bubble" data-message-id="msg:user:1000:0"></div>';
+    const other = root.cloneNode(true) as HTMLElement;
+    document.body.append(other, root);
+    const user = root.querySelector<HTMLElement>(".chat-bubble")!;
+    const otherUser = other.querySelector<HTMLElement>(".chat-bubble")!;
+    user.scrollIntoView = vi.fn();
+    otherUser.scrollIntoView = vi.fn();
+    const state = {
+      sessionKey: "agent:main:x",
+      chatMessages: [
+        {
+          role: "user",
+          timestamp: 1000,
+          content: "synthetic",
+          __openclaw: { id: "e" },
+        },
+      ],
+    };
+    let current = true;
+    try {
+      focusMessageActionEntry(
+        root,
+        () => state,
+        state.sessionKey,
+        "e",
+        () => current,
+      );
+      expect(user.scrollIntoView).not.toHaveBeenCalled();
+      calls.shift()?.(0);
+      expect(user.scrollIntoView).not.toHaveBeenCalled();
+      calls.shift()?.(0);
+      expect(user.scrollIntoView).toHaveBeenCalledWith({ block: "center", behavior: "smooth" });
+      expect(otherUser.scrollIntoView).not.toHaveBeenCalled();
+
+      focusMessageActionEntry(
+        root,
+        () => state,
+        state.sessionKey,
+        "e",
+        () => current,
+      );
+      current = false;
+      while (calls.length) {
+        calls.shift()?.(0);
+      }
+      expect(user.scrollIntoView).toHaveBeenCalledTimes(1);
+    } finally {
+      root.remove();
+      other.remove();
+      raf.mockRestore();
+    }
   });
 });

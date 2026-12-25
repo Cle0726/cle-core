@@ -60,7 +60,7 @@ function extractErrorMessage(error: unknown): string {
 }
 
 /** Log only a closed category, never the exception or its provider/user contents. */
-function diagnosticCategory(error: unknown): "timeout" | "network" | "upstream" | "unknown" {
+function diagnosticCategory(error: unknown): "timeout" | "network" | "upstream" | "redacted" {
   const message = extractErrorMessage(error);
   if (/^上游模型响应异常\s*\(\d+\)/.test(message)) {
     return "upstream";
@@ -71,7 +71,7 @@ function diagnosticCategory(error: unknown): "timeout" | "network" | "upstream" 
   if (ERROR_ZH_PATTERNS[1]?.[0].test(message)) {
     return "network";
   }
-  return "unknown";
+  return "redacted";
 }
 
 export function friendlyError(error: unknown): string {
@@ -85,9 +85,9 @@ export function friendlyError(error: unknown): string {
   if (hit) {
     return hit[1];
   }
-  const isChinese = /[㐀-鿿]/.test(original);
-  const looksLikeStack = /\n\s+at\s|[{}]/.test(original);
-  if (isChinese && !looksLikeStack) {
+  // A provider can return an arbitrary Chinese string containing the private
+  // input (or credentials). Only our known fixed local errors may pass through.
+  if (original === "模型无输出" || original === "网关未连接" || original === "网关未就绪") {
     return original;
   }
   return "改写没有完成，请稍后再试";

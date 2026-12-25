@@ -73,3 +73,24 @@ describe("native slow, warning and completion status contrast", () => {
     }
   });
 });
+
+it("styles a legacy-owned fixed run bar even without the injection", () => {
+  const frame = document.createElement("iframe");
+  document.body.append(frame);
+  try {
+    const doc = frame.contentDocument!;
+    const style = doc.createElement("style");
+    style.textContent = css.replace(/^@import[^;]+;/gm, "");
+    doc.head.append(style);
+    doc.body.innerHTML =
+      '<section class="pk-run is-shown" data-layout="bar"><div class="pk-run__body"><span class="pk-run__meta">已用 3 秒</span><button class="pk-run__btn">停下</button></div></section>';
+    const computed = (selector: string) =>
+      frame.contentWindow!.getComputedStyle(doc.querySelector(selector)!);
+    expect(computed(".pk-run").height).toBe("34px");
+    expect(computed(".pk-run__body").display).toBe("flex");
+    expect(computed(".pk-run__meta").color).toBe("rgb(140, 90, 115)");
+    expect(computed(".pk-run__btn").height).toBe("26px");
+  } finally {
+    frame.remove();
+  }
+});

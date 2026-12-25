@@ -68,3 +68,20 @@ describe("artifact library Escape handling", () => {
     expect(api.library?.page).toBe(page);
   });
 });
+
+it("exposes the native library query to legacy readers after the debounce and keeps it on filter changes", async () => {
+  vi.useFakeTimers();
+  try {
+    const { api, search, page } = openLibrary();
+    search.value = "synthetic search";
+    search.dispatchEvent(new Event("input", { bubbles: true }));
+    await vi.advanceTimersByTimeAsync(181);
+    expect(api.library?.state?.query).toBe("synthetic search");
+    page.querySelector<HTMLButtonElement>('[data-kind="doc"]')?.click();
+    expect(api.library?.state?.query).toBe("synthetic search");
+  } finally {
+    handle?.dispose();
+    handle = undefined;
+    vi.useRealTimers();
+  }
+});

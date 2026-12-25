@@ -234,6 +234,26 @@ describe("installMotionPreference", () => {
     expect(mediaTextOf(style)).toBe(REDUCED_MOTION_NEVER);
   });
 
+  it("rewrites already-adopted constructable sheets immediately when the native module starts", () => {
+    const sheet = new CSSStyleSheet();
+    sheet.insertRule("@media (prefers-reduced-motion: reduce) { .a { color: red; } }");
+    const previous = Object.getOwnPropertyDescriptor(document, "adoptedStyleSheets");
+    Object.defineProperty(document, "adoptedStyleSheets", { configurable: true, value: [sheet] });
+    try {
+      const bridge = install(makeHarness())!;
+      const rule = sheet.cssRules[0] as CSSMediaRule;
+      expect(rule.media.mediaText).toBe(REDUCED_MOTION_NEVER);
+      bridge.set(true);
+      expect(rule.media.mediaText).toBe(REDUCED_MOTION_ALWAYS);
+    } finally {
+      if (previous) {
+        Object.defineProperty(document, "adoptedStyleSheets", previous);
+      } else {
+        Reflect.deleteProperty(document, "adoptedStyleSheets");
+      }
+    }
+  });
+
   it("leaves unrelated @media rules alone", () => {
     const style = addStyle("@media (min-width: 600px) { .a { color: red; } }");
     install(makeHarness());

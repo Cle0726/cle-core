@@ -223,6 +223,25 @@ describe("inert vendor compatibility", () => {
     document.head.append(entry);
     return entry;
   }
+  it("leaves classic vendors inert until deferred scripts have finished, even when boot begins in interactive readyState", async () => {
+    vi.spyOn(document, "readyState", "get").mockReturnValue("interactive");
+    const vendor = addVendor("/vendor/gsap.js");
+    const t = makeTarget();
+    const quiet = installQuiet(t)!;
+    const suspend = vi.fn();
+    quiet.register("early-module", { suspend });
+    await flush();
+    expect(vendor.isConnected).toBe(true);
+    expect(quiet.list()).toEqual([{ name: "early-module", suspended: false }]);
+    document.dispatchEvent(new Event("DOMContentLoaded"));
+    await flush();
+    expect(vendor.isConnected).toBe(false);
+    t.dispatchEvent(new Event("load"));
+    expect(document.querySelectorAll('script[src$="/vendor/gsap.js"]')).toHaveLength(1);
+    await setMode("metre");
+    expect(suspend).toHaveBeenCalledOnce();
+  });
+
   it("holds inert resources through the Metre splash and activates the classic batch in order once", async () => {
     root().setAttribute("data-laolao-splash-metre", "");
     const signature = addVendor("/signature.js", "signature");

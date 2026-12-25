@@ -141,7 +141,14 @@ export const TRAY_ROWS: TrayRowDef[] = [
       ctx.root.getAttribute("data-laolao-mode") === "metre"
         ? "下一拍两个模型对着写"
         : "下一句用两个模型同时答",
-    find: (input) => input.querySelector<TrayTargetElement>(".pinkie-sbs-toggle"),
+    find: (input) => {
+      const scope = input.ownerDocument.defaultView as
+        | (Window & { Pinkie?: { sideBySide?: { supported?: () => boolean } } })
+        | null;
+      return scope?.Pinkie?.sideBySide?.supported?.() === false
+        ? null
+        : input.querySelector<TrayTargetElement>(".pinkie-sbs-toggle");
+    },
     state: (node) => ({ kind: "switch", on: node.getAttribute("aria-pressed") === "true" }),
   },
   {

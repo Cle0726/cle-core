@@ -72,7 +72,9 @@ export type AskUserControllerApi = {
       toolName?: unknown;
       toolCallId?: unknown;
     }[],
+    sessionKey?: string,
   ) => void;
+  handleSessionChange: () => void;
   show: (record: AskUserRecord, options?: { fromHistory?: boolean }) => void;
   close: (reason?: "answered" | "dismiss" | "switch") => void;
   submit: (labels: readonly string[], other?: string) => void;
@@ -140,7 +142,14 @@ export function createAskUserController(
     emit();
   }
 
+  function handleSessionChange(): void {
+    if (snapshot.card && snapshot.card.sessionKey !== getSessionKey()) {
+      close("switch");
+    }
+  }
+
   function submit(labels: readonly string[], other = ""): void {
+    handleSessionChange();
     const card = snapshot.card;
     if (!card || (!labels.length && !other.trim())) {
       return;
@@ -166,6 +175,7 @@ export function createAskUserController(
     if (disposed || !payload) {
       return;
     }
+    handleSessionChange();
     // Match the injected filter: an event carrying a sessionKey that is not
     // the current one belongs to another session and must be ignored entirely.
     const own = !payload.sessionKey || payload.sessionKey === getSessionKey();
@@ -206,8 +216,13 @@ export function createAskUserController(
       toolName?: unknown;
       toolCallId?: unknown;
     }[],
+    sessionKey = getSessionKey(),
   ): void {
     if (disposed) {
+      return;
+    }
+    handleSessionChange();
+    if (sessionKey !== getSessionKey()) {
       return;
     }
     const record = findRestoreRecord(messages, (text) => VISIBLE_USER_TEXT.test(text));
@@ -226,6 +241,7 @@ export function createAskUserController(
   return {
     handleGatewayEvent,
     restoreFromHistory,
+    handleSessionChange,
     show,
     close,
     submit,

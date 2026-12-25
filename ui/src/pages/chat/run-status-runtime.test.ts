@@ -392,6 +392,60 @@ const RUN_STATUS_KEY = "__pinkieRunStatus";
 const runStatusWindow = window as Window & { [RUN_STATUS_KEY]?: LegacyRunStatusTestApi };
 
 describe("legacy run-status read-only bridge", () => {
+  it("publishes the pure model API for retired-script readers without changing the live runtime", async () => {
+    const request = vi.fn(async () => null);
+    const runtime = createRunStatusRuntime({ request, onChange: () => {}, isActive: () => true });
+    try {
+      await runtime.selectSession("agent:metre:one");
+      request.mockClear();
+      const bridge = runStatusWindow[RUN_STATUS_KEY]! as LegacyRunStatusTestApi & {
+        describe: typeof import("./run-status-describe.ts").describeRunStatus;
+        layoutFor: typeof import("./run-status-describe.ts").layoutFor;
+        median: typeof import("./run-status-describe.ts").median;
+        recordDuration: typeof import("./run-status-describe.ts").recordDuration;
+        duration: typeof import("./run-status-describe.ts").duration;
+        packOffline: typeof import("./run-status-describe.ts").packOffline;
+        unpackOffline: typeof import("./run-status-describe.ts").unpackOffline;
+        PHRASE: typeof import("./run-status-describe.ts").PHRASE;
+        TOOL_PHRASE: typeof import("./run-status-describe.ts").TOOL_PHRASE;
+      };
+      const before = bridge.state;
+      const durations = { review: [60_000, 120_000] };
+      expect(bridge.layoutFor(519)).toBe("dot");
+      expect(bridge.layoutFor(520)).toBe("bar");
+      expect(bridge.median([0, 60_000, 120_000, 180_000, Number.NaN])).toBe(120_000);
+      expect(bridge.recordDuration(durations, "review", 180_000)).toEqual({
+        review: [60_000, 120_000, 180_000],
+      });
+      expect(durations).toEqual({ review: [60_000, 120_000] });
+      expect(bridge.duration(75_000)).toBe("1 分 15 秒");
+      const now = 1_800_000_000_000;
+      expect(
+        bridge.describe({
+          now,
+          metre: true,
+          live: { active: true, state: "working", tool: "create", startedAt: now - 75_000 },
+        }),
+      ).toMatchObject({ visible: true, text: "正在创建", meta: "已用 1 分 15 秒" });
+      expect(
+        bridge.describe({
+          now,
+          live: { active: true, state: "thinking" },
+        }),
+      ).toMatchObject({ visible: false });
+      const snapshot = { key: "agent:metre:one", runId: "run-a", startedAt: now - 1000 };
+      expect(bridge.unpackOffline(bridge.packOffline(snapshot, now), now + 1000)).toEqual(snapshot);
+      expect(bridge.PHRASE.asking).toBe("碧琪在等你点头…");
+      expect(bridge.TOOL_PHRASE.create).toBe("碧琪在创建文件…");
+      expect(Object.isFrozen(bridge.PHRASE)).toBe(true);
+      expect(Object.isFrozen(bridge.TOOL_PHRASE)).toBe(true);
+      expect(bridge.state).toEqual(before);
+      expect(request).not.toHaveBeenCalled();
+    } finally {
+      runtime.dispose();
+    }
+  });
+
   it("publishes the current connection, raw status and live snapshot without leaking mutable state", async () => {
     const request = vi.fn(async (method: string) =>
       method === "pinkie.run.status"

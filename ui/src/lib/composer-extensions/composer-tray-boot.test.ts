@@ -5,7 +5,7 @@ import { render } from "lit";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderComposerResearchButton } from "../../pages/chat/components/chat-composer.ts";
 import { installComposerTray } from "./composer-tray-boot.ts";
-import type { TrayController } from "./tray.ts";
+import { rowsFor, type TrayController } from "./tray.ts";
 
 let tray: TrayController | null = null;
 
@@ -77,6 +77,29 @@ function press(target: EventTarget, key: string, options: KeyboardEventInit = {}
 }
 
 describe("installComposerTray", () => {
+  it("omits unavailable side-by-side but keeps its disabled standalone control", () => {
+    const { input, actions } = composer();
+    const button = document.createElement("button");
+    button.className = "pinkie-sbs-toggle";
+    button.disabled = true;
+    actions.append(button);
+    const host = window as unknown as { Pinkie?: unknown };
+    const previous = host.Pinkie;
+    try {
+      host.Pinkie = { sideBySide: { supported: () => false } };
+      expect(rowsFor(input).map((row) => row.key)).not.toContain("sidebyside");
+      expect(button.isConnected && button.disabled).toBe(true);
+      host.Pinkie = { sideBySide: { supported: () => true } };
+      expect(rowsFor(input).map((row) => row.key)).toContain("sidebyside");
+    } finally {
+      if (previous === undefined) {
+        delete host.Pinkie;
+      } else {
+        host.Pinkie = previous;
+      }
+    }
+  });
+
   it("stays inert while the legacy injection owns __pinkieComposerTray", () => {
     const { actions } = composer();
     expect(installComposerTray({ document, __pinkieComposerTray: {} })).toBeNull();

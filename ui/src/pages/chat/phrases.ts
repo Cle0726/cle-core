@@ -17,7 +17,12 @@ import { localizeToolDetailZh } from "../../lib/cle-signature/tool-detail-zh.ts"
  */
 export function localizedChromeLabel(value: string, element?: ScopeElement | null): string {
   const locale = i18n.getLocale();
-  if (locale !== "zh-CN" && locale !== "zh-TW") {
+  // The retained Metre shell folds these exact footer aria labels. Localize
+  // just this integration surface even when the upstream locale is English.
+  const metreFooter =
+    (value === "Settings" || value === "Pair mobile device") &&
+    Boolean(element?.closest?.('html[data-laolao-mode="metre"] .sidebar-footer-bar'));
+  if (locale !== "zh-CN" && locale !== "zh-TW" && !metreFooter) {
     return value;
   }
   return localizedChromeValue(value, element);

@@ -205,7 +205,7 @@ describe("createNativeCheckpoint", () => {
       method: "pinkie.checkpoint.restore",
       params: { sessionKey: "agent:main:main", assistantEntryId: "b1", overwrite: ["src/b.ts"] },
     });
-    expect(t.reload).toHaveBeenCalledTimes(1);
+    expect(t.reload).toHaveBeenCalledExactlyOnceWith(200);
     expect(t.fillDraft).toHaveBeenCalledWith("上一轮的提问", expect.any(Function));
     expect(t.notify).toHaveBeenCalledTimes(1);
     expect(t.notify).toHaveBeenCalledWith("已回到第 2 轮之前，还原了 3 个文件");
@@ -340,7 +340,11 @@ describe("checkpoint generation ownership", () => {
     let historyReady = true;
     let resolvePreview!: (payload: unknown) => void;
     const request = vi.fn(async (method: string) =>
-      method === preview ? new Promise((resolve) => { resolvePreview = resolve; }) : {},
+      method === preview
+        ? new Promise((resolve) => {
+            resolvePreview = resolve;
+          })
+        : {},
     );
     const t = setup({
       request,
@@ -389,7 +393,9 @@ describe("checkpoint generation ownership", () => {
         return PLAN;
       }
       if (method === restore) {
-        return new Promise((resolve) => { resolveRestore = resolve; });
+        return new Promise((resolve) => {
+          resolveRestore = resolve;
+        });
       }
       return {};
     });
@@ -411,7 +417,12 @@ describe("checkpoint generation ownership", () => {
   it("does not refill or announce a restore if reconnect happens during history reload", async () => {
     let generation = 1;
     let finishReload!: () => void;
-    const reload = vi.fn(() => new Promise<void>((resolve) => { finishReload = resolve; }));
+    const reload = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          finishReload = resolve;
+        }),
+    );
     const t = setup({ reload, connectionGeneration: () => generation, sessionId: () => "same" });
     t.host.view()?.open("b1");
     await flush();

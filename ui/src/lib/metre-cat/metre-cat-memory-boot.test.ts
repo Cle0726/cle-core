@@ -112,6 +112,88 @@ describe("metre-cat-memory-boot", () => {
     expect(document.querySelector(".pk-metre-pop")).toBeNull();
   });
 
+  it("does not show cached stats on a run body mounted after the original run-view until the next refresh", async () => {
+    let complete!: (reply: { ok: true; count: number }) => void;
+    const rpc = vi.fn(
+      () =>
+        new Promise<{ ok: true; count: number }>((resolve) => {
+          complete = resolve;
+        }),
+    );
+    runWrap.remove();
+    const api = startMetreCatMemory(window as unknown as MetreCatMemoryTarget, { rpc });
+    const run = (active: boolean) =>
+      window.dispatchEvent(
+        new CustomEvent("pinkie:run-view", {
+          detail: { key: "agent:metre:s1", live: { active } },
+        }),
+      );
+    try {
+      run(true);
+      expect(rpc).toHaveBeenCalledTimes(1);
+      document.body.append(runWrap);
+      complete({ ok: true, count: 7 });
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(api!.getMemory().count).toBe(7);
+      expect(runBody.querySelector(".pk-metre-mem")).toBeNull();
+
+      run(true);
+      const chip = runBody.querySelector<HTMLButtonElement>(".pk-metre-mem");
+      expect(chip?.hidden).toBe(true);
+      expect(rpc).toHaveBeenCalledTimes(1);
+      run(false);
+      expect(rpc).toHaveBeenCalledTimes(2);
+      complete({ ok: true, count: 8 });
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(chip?.hidden).toBe(false);
+      expect(chip?.textContent).toBe("◆ 8");
+    } finally {
+      api!.dispose();
+    }
+  });
+
+  it("keeps a replaced run body's chip hidden until refreshed and does not reveal cached stats on mode change", async () => {
+    const rpc = vi.fn(async () => ({ ok: true, count: 7 }));
+    const api = startMetreCatMemory(window as unknown as MetreCatMemoryTarget, { rpc });
+    const run = (active: boolean) =>
+      window.dispatchEvent(
+        new CustomEvent("pinkie:run-view", {
+          detail: { key: "agent:metre:s1", live: { active } },
+        }),
+      );
+    try {
+      run(true);
+      await Promise.resolve();
+      await Promise.resolve();
+      const oldChip = runBody.querySelector<HTMLButtonElement>(".pk-metre-mem");
+      expect(oldChip?.hidden).toBe(false);
+
+      const replacement = runBody.cloneNode(false) as HTMLDivElement;
+      runBody.replaceWith(replacement);
+      document.documentElement.setAttribute("data-laolao-mode", "chat");
+      window.dispatchEvent(new Event("laolao:modechange"));
+      document.documentElement.setAttribute("data-laolao-mode", "metre");
+      window.dispatchEvent(new Event("laolao:modechange"));
+      expect(replacement.querySelector(".pk-metre-mem")).toBeNull();
+
+      run(true);
+      const chip = replacement.querySelector<HTMLButtonElement>(".pk-metre-mem");
+      expect(chip).not.toBe(oldChip);
+      expect(chip?.hidden).toBe(true);
+      expect(rpc).toHaveBeenCalledTimes(1);
+      run(false);
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(chip?.hidden).toBe(false);
+      expect(chip?.textContent).toBe("◆ 7");
+      expect(rpc).toHaveBeenCalledTimes(2);
+    } finally {
+      api!.dispose();
+    }
+  });
+
   it("announces folder switches and refreshes on metre_memory tool results", async () => {
     vi.useFakeTimers();
     let reply = {

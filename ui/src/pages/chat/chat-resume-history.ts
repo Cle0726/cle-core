@@ -36,6 +36,9 @@ export type ResumePane = HTMLElement & {
     chatToolMessages?: unknown[];
     chatQueue?: {
       id?: string;
+      text?: string;
+      createdAt?: number | string;
+      attachments?: unknown[];
       sessionKey?: string;
       sendRunId?: string;
       sendState?: string;
@@ -168,7 +171,7 @@ function visibleUniqueRows(messages: unknown[]): unknown[] {
   });
 }
 
-async function readPage(target: ResumeTarget, offset: number) {
+async function readPage(target: ResumeTarget, offset: number, includeDeliveryEvidence = false) {
   const { key, client } = target;
   const agentId = /^agent:([^:]+):/u.exec(key)?.[1];
   const page = record(
@@ -201,6 +204,18 @@ async function readPage(target: ResumeTarget, offset: number) {
   };
   return {
     messages: visibleUniqueRows(page.messages),
+    // The projected transcript hides pending-send stubs and some old
+    // attachment fields. Preserve raw user evidence privately for queue
+    // confirmation/ambiguity checks, never merge it into painted history.
+    deliveryEvidence: includeDeliveryEvidence
+      ? page.messages.filter(
+          (row) =>
+            String(record(row).role).toLowerCase() === "user" &&
+            (!isInternalUserRow(row) ||
+              !userText(row).trim() ||
+              record(record(row)["__openclaw"]).kind === "pending-send"),
+        )
+      : [],
     pagination,
     windowReset: page.windowReset === true,
   };
@@ -225,13 +240,14 @@ export async function readResumePage(target: ResumeTarget, offset: number) {
 export async function readResumeRecoveryHistory(target: ResumeTarget) {
   for (let attempt = 0; attempt < 2; attempt++) {
     let messages: unknown[] = [];
+    const deliveryEvidence: unknown[] = [];
     let offset = 0;
     let sessionId: string | undefined;
     let totalMessages: number | undefined;
     let windowReset = false;
     let invalidated = false;
     for (let pageIndex = 0; pageIndex < 12; pageIndex++) {
-      const page = await readPage(target, offset);
+      const page = await readPage(target, offset, true);
       if (!page) {
         return null;
       }
@@ -247,10 +263,12 @@ export async function readResumeRecoveryHistory(target: ResumeTarget) {
       totalMessages ??= pagination.totalMessages;
       windowReset ||= page.windowReset;
       messages = visibleUniqueRows([...page.messages, ...messages]);
+      deliveryEvidence.unshift(...page.deliveryEvidence);
       const hasUser = messages.some((row) => String(record(row).role).toLowerCase() === "user");
       if (!pagination.hasMore || (messages.length >= 512 && hasUser) || pageIndex === 11) {
         return {
           messages,
+          deliveryEvidence,
           pagination: {
             ...pagination,
             ...(sessionId ? { sessionId } : {}),

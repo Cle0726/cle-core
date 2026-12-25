@@ -44,6 +44,20 @@ describe("side-by-side explanatory text", () => {
     await panel.updateComplete;
   }
 
+  it("uses the legacy direct-section layout rather than an additional custom-element box", async () => {
+    await show({ phase: "running" });
+    expect(getComputedStyle(panel).display).toBe("contents");
+    expect(panel.querySelector(":scope > .pinkie-sbs")?.getAttribute("data-phase")).toBe("running");
+    await show({
+      phase: "choosing",
+      sides: { left: { status: "final" }, right: { status: "final" } },
+    });
+    expect(getComputedStyle(panel).display).toBe("contents");
+    expect(panel.querySelector(":scope > .pinkie-sbs")?.getAttribute("data-phase")).toBe(
+      "choosing",
+    );
+  });
+
   it("allows an unbroken failure reason to wrap inside its column", async () => {
     const error = "X".repeat(120);
     await show({

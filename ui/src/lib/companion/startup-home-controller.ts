@@ -1458,13 +1458,38 @@ export function createStartupHomeController(
     mount();
   };
 
+  // The startup visual belongs to the selected session, not every composer
+  // under the same window. Resolve the actual event pane before taking
+  // ownership (the pane may be in a composed path).
+  const homeEventPane = (event: Event, target: Element): StartupHomeChatPaneElement | null => {
+    const selected = activePane();
+    const pane =
+      pathMatch<StartupHomeChatPaneElement>(event, "openclaw-chat-pane") ??
+      target.closest<StartupHomeChatPaneElement>("openclaw-chat-pane");
+    const key = currentSessionKey();
+    if (
+      !pane ||
+      pane !== selected ||
+      (key && pane.state?.sessionKey && pane.state.sessionKey !== key)
+    ) {
+      return null;
+    }
+    return pane;
+  };
+
   const bindListeners = (): void => {
     addListener(
       win,
       "keydown",
       (rawEvent) => {
         const event = rawEvent as KeyboardEvent;
-        if (!active || event.key !== "Enter" || event.shiftKey || isImeComposingKeyEvent(event)) {
+        if (
+          !active ||
+          event.defaultPrevented ||
+          event.key !== "Enter" ||
+          event.shiftKey ||
+          isImeComposingKeyEvent(event)
+        ) {
           return;
         }
         const input = pathMatch<HTMLTextAreaElement>(
@@ -1477,11 +1502,18 @@ export function createStartupHomeController(
         if (doc.querySelector("body > .pinkie-mention")) {
           return;
         }
+        const pane = homeEventPane(event, input);
+        if (!pane) {
+          return;
+        }
+        // The replay bypass is only for the exact click. A reentrant Enter
+        // while that click is being delegated must still be consumed by
+        // the busy startup owner, never reach another submit handler.
         event.preventDefault();
         event.stopImmediatePropagation();
-        const pane =
-          input.closest<StartupHomeChatPaneElement>("openclaw-chat-pane") ?? activePane();
-        void sendFromHome(input, pane);
+        if (!busy) {
+          void sendFromHome(input, pane);
+        }
       },
       true,
     );
@@ -1490,7 +1522,7 @@ export function createStartupHomeController(
       win,
       "click",
       (event) => {
-        if (!active || sendingNative) {
+        if (!active || sendingNative || event.defaultPrevented) {
           return;
         }
         const send = pathMatch<HTMLButtonElement>(
@@ -1498,10 +1530,12 @@ export function createStartupHomeController(
           ".chat-send-btn:not(.chat-send-btn--stop)",
         );
         if (send && isStartupSendButton(send) && !send.disabled) {
+          const pane = homeEventPane(event, send);
+          if (!pane) {
+            return;
+          }
           event.preventDefault();
           event.stopImmediatePropagation();
-          const pane =
-            send.closest<StartupHomeChatPaneElement>("openclaw-chat-pane") ?? activePane();
           if (!busy) {
             void sendFromHome(currentInput(pane), pane);
           }

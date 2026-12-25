@@ -119,6 +119,20 @@
   color: var(--cle-mute, #805269);
   font-variant-numeric: tabular-nums;
 }
+/* Keep the legacy visible fallback summary palette while Stage is loading.
+   Night and Metre retain ownership of their scoped theme ink. */
+html:where(:not([data-laolao-mode="metre"])):not([data-pinkie-night]):not(
+    [data-theme-mode="dark"]
+  ):not([data-theme="dark"])
+  :where(.pinkie-process__title) {
+  color: #623247;
+}
+html:where(:not([data-laolao-mode="metre"])):not([data-pinkie-night]):not(
+    [data-theme-mode="dark"]
+  ):not([data-theme="dark"])
+  :where(.pinkie-process__meta) {
+  color: #a36b82;
+}
 :where(.pinkie-process__rows) {
   padding: 0 14px 8px;
 }

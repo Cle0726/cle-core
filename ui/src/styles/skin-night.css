@@ -745,9 +745,12 @@ html:where(:not([data-laolao-mode="metre"]))[data-pinkie-night]:not(#_n)
 
 /* ── 工作过程卡、状态条、读取提示 ───────────────────────────────── */
 html:where(:not([data-laolao-mode="metre"]))[data-pinkie-night]:not(#_n) .pinkie-process {
-  background: linear-gradient(160deg, rgba(40, 30, 46, 0.88), rgba(31, 24, 36, 0.8)) !important;
-  border-color: rgba(255, 255, 255, 0.07) !important;
-  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.25) !important;
+  background: var(
+    --cle-stage-box-background,
+    linear-gradient(160deg, rgba(40, 30, 46, 0.88), rgba(31, 24, 36, 0.8))
+  ) !important;
+  border-color: var(--cle-stage-box-border, rgba(255, 255, 255, 0.07)) !important;
+  box-shadow: var(--cle-stage-box-shadow, 0 8px 22px rgba(0, 0, 0, 0.25)) !important;
   color: #cdbdc6 !important;
 }
 html:where(:not([data-laolao-mode="metre"]))[data-pinkie-night]:not(#_n)

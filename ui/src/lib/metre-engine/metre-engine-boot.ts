@@ -28,7 +28,8 @@
  * slot is already taken.
  */
 
-import { createCleSpaceFactory, type ThreeNamespace } from "../cle-signature/space.ts";
+import { createCleStageThreeLoader } from "../cle-signature/cle-stage-boot.ts";
+import { createCleSpaceFactory } from "../cle-signature/space.ts";
 import { createEngineMenu, type EngineMenu } from "./metre-engine-menu.ts";
 import { mountEngineSettings, type SettingsHost } from "./metre-engine-settings.ts";
 import { createSideLabels } from "./metre-engine-side.ts";
@@ -40,9 +41,7 @@ const NO_GATEWAY = "还没连上本机服务";
 const SETTINGS_SLOT = ".pinkie-user-settings__engines";
 const SIDEBAR_KEY = "__laolaoSidebar";
 const TOAST_KEY = "__laolaoToast";
-const ASSET_KEY = "__pinkieAsset";
 const QUIET_KEY = "__pinkieQuiet";
-const THREE_VENDOR = "./laolao-vendor-three.module.min.js";
 
 type Target = Record<string, unknown> & {
   document?: Document;
@@ -130,29 +129,13 @@ export function installMetreEngine(
   const menu = createEngineMenu({ doc, win, store, isMetre, repaint });
   // The native factory owns the signature implementation. Resolve only the
   // packaged Three runtime; no dynamic import of a retired injection.
+  const loadThree = createCleStageThreeLoader(target);
   const createSpace = createCleSpaceFactory(async () => {
     const quiet = asObject(target[QUIET_KEY]);
     if (typeof quiet?.loadSignature === "function") {
       await (quiet.loadSignature as () => unknown).call(quiet);
     }
-    if (target.THREE) {
-      return target.THREE as ThreeNamespace;
-    }
-    const loader = Reflect.get(target, "__pinkieLoadThree");
-    if (typeof loader === "function") {
-      return await (loader as () => Promise<ThreeNamespace | null>)();
-    }
-    const asset = target[ASSET_KEY];
-    const url = new URL(
-      typeof asset === "function"
-        ? String((asset as (p: string) => unknown)(THREE_VENDOR))
-        : THREE_VENDOR,
-      new URL("/", doc.baseURI),
-    );
-    if (url.origin !== new URL(doc.baseURI).origin) {
-      return null;
-    }
-    return (await import(/* @vite-ignore */ url.href)) as ThreeNamespace;
+    return await loadThree();
   });
   const stage = createEngineStage({
     doc,

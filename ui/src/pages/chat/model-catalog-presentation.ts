@@ -13,15 +13,32 @@ import type { ModelLike } from "./model-family-folding.ts";
 
 /** Catalog entries as the pure engine's `ModelLike`. */
 export function toModelLikes(catalog: readonly ModelCatalogEntry[]): ModelLike[] {
-  return catalog.map((entry) => ({
-    id: entry.id,
-    provider: entry.provider,
-    name: entry.name,
-    available: entry.available,
-    contextWindow: entry.contextWindow,
-    reasoning: entry.reasoning,
-    input: entry.input,
-  }));
+  return catalog.map((entry) => {
+    // Older catalog endpoints may include richer route metadata even though
+    // the common UI catalog type contains only the shared fields. Preserve
+    // the fields used by family folding (API boundaries and legal efforts).
+    const route = entry as ModelCatalogEntry &
+      Pick<ModelLike, "api" | "compat" | "thinkingDefault">;
+    return {
+      id: entry.id,
+      provider: entry.provider,
+      name: entry.name,
+      available: entry.available,
+      contextWindow: entry.contextWindow,
+      reasoning: entry.reasoning,
+      input: entry.input,
+      api: typeof route.api === "string" ? route.api : undefined,
+      compat: Array.isArray(route.compat?.supportedReasoningEfforts)
+        ? {
+            supportedReasoningEfforts: route.compat.supportedReasoningEfforts.filter(
+              (value): value is string => typeof value === "string",
+            ),
+          }
+        : undefined,
+      thinkingDefault:
+        typeof route.thinkingDefault === "string" ? route.thinkingDefault : undefined,
+    };
+  });
 }
 
 export function qualified(entry: { id: string; provider: string }): string {

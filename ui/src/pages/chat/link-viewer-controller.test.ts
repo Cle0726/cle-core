@@ -171,3 +171,38 @@ describe("createLinkViewerController", () => {
     expect(event.defaultPrevented).toBe(false);
   });
 });
+
+it("routes clicks and keyboard-generated clicks from all three document surfaces once, then detaches", () => {
+  const bridge = vi.fn();
+  const pane = document.createElement("section");
+  document.body.replaceChildren(pane);
+  const controller = createLinkViewerController({
+    browserBridge: () => ({ postMessage: bridge }),
+    document,
+  });
+  const linkAt = (parent: HTMLElement, name: string) => {
+    const wrapper = document.createElement("div");
+    wrapper.className = name;
+    const link = document.createElement("a");
+    link.href = `https://example.invalid/${name}`;
+    wrapper.append(link);
+    parent.append(wrapper);
+    return link;
+  };
+  const links = [
+    linkAt(pane, "chat-bubble"),
+    linkAt(document.body, "sidebar-markdown"),
+    linkAt(document.body, "markdown-reader"),
+  ];
+  for (const link of links) {
+    const event = new MouseEvent("click", { bubbles: true, cancelable: true, detail: 0 });
+    link.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(true);
+  }
+  expect(bridge.mock.calls.map(([value]) => value.url)).toEqual(links.map((link) => link.href));
+  controller.dispose();
+  const event = new MouseEvent("click", { bubbles: true, cancelable: true, detail: 0 });
+  links[1].dispatchEvent(event);
+  expect(event.defaultPrevented).toBe(false);
+  expect(bridge).toHaveBeenCalledTimes(3);
+});

@@ -14,6 +14,7 @@ import {
   easeInQuad,
   easeOutCubic,
   easeOutQuart,
+  keys,
   lerp,
   makeParticles,
   smooth,
@@ -65,6 +66,12 @@ export interface PinkieModeTransitionFxApi {
   play: (mode: TransitionPlayMode, hooks?: TransitionPlayHooks) => TransitionPlayHandle | null;
   assetUrls: (id: TransitionModeId) => ReturnType<typeof assetUrls>;
   modes: readonly TransitionModeId[];
+  /** The legacy VM/pure model inspection contract, not mutable runtime state. */
+  _test: Readonly<{
+    MODES: Readonly<Record<TransitionModeId, Readonly<TransitionMode>>>;
+    makeParticles: typeof makeParticles;
+    keys: typeof keys;
+  }>;
 }
 
 export interface InstallModeTransitionFxOptions {
@@ -161,6 +168,94 @@ const isQuietRegistry = (value: unknown): value is QuietRegistry =>
 const isModeId = (id: string): id is TransitionModeId =>
   (TRANSITION_MODE_IDS as readonly string[]).includes(id);
 
+const LEGACY_SCRIPT_SELECTOR = 'script[src*="/laolao-mode-transition-fx.js"]';
+const SCRIPT_TYPE =
+  /^(?:module|(?:application|text)\/(?:x-)?(?:java|ecma)script|text\/(?:javascript1\.[0-5]|jscript|livescript))$/i;
+const failedLegacyScripts = new WeakSet<HTMLScriptElement>();
+const legacyHandoffs = new WeakMap<Document, () => void>();
+
+function isExecutableLegacyScript(script: HTMLScriptElement): boolean {
+  const type = script.type.trim().split(";")[0].trim();
+  return (
+    (!type || SCRIPT_TYPE.test(type)) &&
+    (type.toLowerCase() === "module" || !script.noModule) &&
+    !failedLegacyScripts.has(script)
+  );
+}
+
+function hasLegacyScript(doc: Document): boolean {
+  return Array.from(doc.querySelectorAll<HTMLScriptElement>(LEGACY_SCRIPT_SELECTOR)).some(
+    isExecutableLegacyScript,
+  );
+}
+
+// A pending legacy script owns the page even before its deferred global is
+// published. Only an actual resource error releases that tag. Give a loader
+// one tick to insert a replacement before installing the native fallback.
+function awaitLegacyOwner(win: Window & Record<string, unknown>, doc: Document): void {
+  if (legacyHandoffs.has(doc)) {
+    return;
+  }
+  let retry: number | undefined;
+  const eventScript = (event: Event): HTMLScriptElement | undefined => {
+    const tag = event.target as HTMLScriptElement | null;
+    return tag?.ownerDocument === doc &&
+      tag.matches?.(LEGACY_SCRIPT_SELECTOR) &&
+      isExecutableLegacyScript(tag)
+      ? tag
+      : undefined;
+  };
+  const cancel = () => {
+    doc.removeEventListener("load", onLoad, true);
+    doc.removeEventListener("error", onError, true);
+    if (retry !== undefined) {
+      win.clearTimeout(retry);
+      retry = undefined;
+    }
+    legacyHandoffs.delete(doc);
+  };
+  const onLoad = (event: Event) => {
+    if (eventScript(event) && win["PinkieModeTransitionFx"]) {
+      cancel();
+    }
+  };
+  const onError = (event: Event) => {
+    const tag = eventScript(event);
+    if (!tag) {
+      return;
+    }
+    failedLegacyScripts.add(tag);
+    if (retry === undefined) {
+      retry = win.setTimeout(() => {
+        retry = undefined;
+        if (win["PinkieModeTransitionFx"]) {
+          cancel();
+        } else if (!hasLegacyScript(doc)) {
+          cancel();
+          installModeTransitionFx({ win, doc });
+        }
+      }, 0);
+    }
+  };
+  legacyHandoffs.set(doc, cancel);
+  doc.addEventListener("load", onLoad, true);
+  doc.addEventListener("error", onError, true);
+}
+
+// Expose a frozen copy of the legacy pure configuration seam, not the live
+// stage's config objects. The data contains tuples and pure motion functions.
+function frozenModel<T>(value: T): T {
+  if (Array.isArray(value)) {
+    return Object.freeze(value.map(frozenModel)) as T;
+  }
+  if (value && typeof value === "object") {
+    return Object.freeze(
+      Object.fromEntries(Object.entries(value).map(([key, item]) => [key, frozenModel(item)])),
+    ) as T;
+  }
+  return value;
+}
+
 export function installModeTransitionFx(
   options: InstallModeTransitionFxOptions = {},
 ): ModeTransitionFxBootHandle | null {
@@ -170,10 +265,16 @@ export function installModeTransitionFx(
   if (!win) {
     return null;
   }
+  const doc = options.doc ?? win.document;
   if (win["PinkieModeTransitionFx"]) {
+    legacyHandoffs.get(doc)?.();
     return null;
   }
-  const doc = options.doc ?? win.document;
+  if (hasLegacyScript(doc)) {
+    awaitLegacyOwner(win, doc);
+    return null;
+  }
+  legacyHandoffs.get(doc)?.();
 
   let disposed = false;
   const timers = new Set<number>();
@@ -275,7 +376,7 @@ export function installModeTransitionFx(
   // moves a mode to the front.
   let warming = false;
   const warm = (id: string, { soon = false }: { soon?: boolean } = {}): void => {
-    if (disposed || isMetre() || !isModeId(id) || !supported(id) || stage?.modes.has(id)) {
+    if (disposed || isMetre() || !isModeId(id) || !supported(id) || stage?.cache.has(id)) {
       return;
     }
     const at = warmQueue.indexOf(id);
@@ -1028,6 +1129,7 @@ export function installModeTransitionFx(
     play,
     assetUrls: (id: TransitionModeId) => assetUrls(id, asset),
     modes: TRANSITION_MODE_IDS,
+    _test: Object.freeze({ MODES: frozenModel(TRANSITION_MODES), makeParticles, keys }),
   });
   win["PinkieModeTransitionFx"] = publicApi;
 

@@ -170,6 +170,11 @@ describe("C3 composer chips", () => {
       rows[1].disabled = true;
       expect(press("ArrowDown").defaultPrevented).toBe(true);
       expect(document.activeElement).toBe(rows[2]);
+      rows[1].disabled = false;
+      rows[1].hidden = true;
+      press("Home");
+      expect(press("ArrowDown").defaultPrevented).toBe(true);
+      expect(document.activeElement).toBe(rows[2]);
       expect(press("End").defaultPrevented).toBe(true);
       expect(document.activeElement).toBe(rows.at(-1));
       press("ArrowDown");
