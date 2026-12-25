@@ -93,6 +93,29 @@ it("shares one pending import and registers one set of actions on an existing ed
   expect(wb.tabActions.has("run")).toBe(true);
   expect(rpc.mock.calls.map(([m]) => m)).toEqual(["pinkie.ext.formatters"]);
 });
+it("loads the replacement host while a retired owner's import is still pending", async () => {
+  const { target, wb } = fixture();
+  const first = createDeferred<typeof import("./code-editor.ts")>();
+  const load = vi
+    .fn()
+    .mockReturnValueOnce(first.promise)
+    .mockImplementation(() => import("./code-editor.ts"));
+  installCodeEditorLoader(target, load);
+  const stale = target[START]!();
+  disposeWorkbenchCode(wb, target);
+  const replacement = fixture();
+  target[WB] = replacement.wb;
+  target.monaco = replacement.monaco;
+  const current = target[START]!();
+  expect(current).not.toBe(stale);
+  expect(await current).toBe(true);
+  first.resolve(await import("./code-editor.ts"));
+  expect(await stale).toBe(false);
+  expect(wb.extraStatus.size).toBe(0);
+  expect(replacement.wb.extraStatus.size).toBe(2);
+  disposeWorkbenchCode(replacement.wb, target);
+});
+
 it("leaves another workbench alone when the host changes during import", async () => {
   const { target, wb } = fixture();
   installCodeEditorLoader(target);

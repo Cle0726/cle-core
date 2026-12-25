@@ -231,3 +231,28 @@ it("ignores a retained menu after the shell has created a new one", () => {
   expect(key("ArrowDown")).toBe(false);
   expect(document.activeElement).toBe(first);
 });
+
+it("folds the footer's native pairing and theme controls before translation or topbar copies", () => {
+  document.body.innerHTML = `
+    <button id="top-theme" class="theme-mode-toggle" aria-label="Color mode: Dark"></button>
+    <aside class="sidebar"><footer class="sidebar-shell__footer"><div class="sidebar-footer-bar">
+      <openclaw-tooltip><button class="sidebar-pair-mobile" aria-label="Pair mobile device"></button></openclaw-tooltip>
+      <span class="sidebar-mode-switch"><button class="theme-mode-toggle" aria-label="Color mode: Light"></button></span>
+    </div></footer></aside>`;
+  const original = document.querySelector<HTMLButtonElement>(".sidebar-pair-mobile")!;
+  const click = vi.fn();
+  original.addEventListener("click", click);
+  footer = createClassicShellFooter({ win: window, doc: document });
+  footer.ensureFooterMenu("chat");
+  expect(original.parentElement?.dataset.laolaoFooterSecondary).toBe("1");
+  expect(
+    document.querySelector<HTMLElement>(".sidebar-mode-switch")?.dataset.laolaoFooterSecondary,
+  ).toBe("1");
+  expect(
+    document.querySelector<HTMLElement>("#top-theme")?.dataset.laolaoFooterSecondary,
+  ).toBeUndefined();
+  document.querySelector<HTMLButtonElement>(".laolao-footer-more")!.click();
+  expect(document.querySelector('[data-action="theme"]')?.textContent).toContain("浅色");
+  document.querySelector<HTMLButtonElement>('[data-action="pair"]')!.click();
+  expect(click).toHaveBeenCalledTimes(1);
+});

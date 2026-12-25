@@ -1,4 +1,10 @@
-import { isReadonlySessionKey, mergePendingRatings } from "./message-actions-helpers.ts";
+import {
+  entryIdOf,
+  isReadonlySessionKey,
+  matchHistoryItem,
+  mergePendingRatings,
+} from "./message-actions-helpers.ts";
+import { hasNativeSideBySideComparison } from "./side-by-side-controller.ts";
 
 export type MessageActionsRuntime = ReturnType<typeof createMessageActionsRuntime>;
 
@@ -11,12 +17,47 @@ export type MessageVariant = {
 type Rating = "up" | "down";
 type Request = (method: string, params: Record<string, unknown>) => Promise<unknown>;
 
+/**
+ * Scroll the reloaded entry inside its owning pane, never a different pane
+ * containing the same transcript. Wait for Lit's paint as the old owner did.
+ */
+export function focusMessageActionEntry(
+  pane: Element,
+  getState: () => { sessionKey?: string; chatMessages?: unknown } | null | undefined,
+  key: string,
+  entryId: string,
+  isCurrent: () => boolean,
+) {
+  const win = pane.ownerDocument.defaultView;
+  const state = getState();
+  if (!win || !state || state.sessionKey !== key || !pane.isConnected) {
+    return;
+  }
+  win.requestAnimationFrame(() =>
+    win.requestAnimationFrame(() => {
+      if (!isCurrent() || !pane.isConnected || getState() !== state || state.sessionKey !== key) {
+        return;
+      }
+      const target = [...pane.querySelectorAll<HTMLElement>(".chat-bubble[data-message-id]")].find(
+        (node) =>
+          entryIdOf(matchHistoryItem(node.dataset.messageId, state.chatMessages)) === entryId,
+      );
+      const motion = Reflect.get(win, "__pinkieMotion") as { reduce?: boolean } | undefined;
+      target?.scrollIntoView?.({ block: "center", behavior: motion?.reduce ? "auto" : "smooth" });
+    }),
+  );
+}
+
+type MessageActionFocus = (key: string, entryId: string, isCurrent: () => boolean) => void;
+
 /** Per-pane gateway state. Never publish a response into a different session. */
 export function createMessageActionsRuntime(options: {
   request: Request;
   sessionKey: () => string;
   busy: () => boolean;
   reload: (key: string) => Promise<void>;
+  /** Schedule viewport focus after reload, scoped to this pane and generation. */
+  focus?: MessageActionFocus;
   changed: () => void;
 }) {
   let key = "";
@@ -84,7 +125,12 @@ export function createMessageActionsRuntime(options: {
     params: Record<string, unknown>,
   ) {
     const selected = select();
-    if (!selected || isReadonlySessionKey(selected) || options.busy()) {
+    if (
+      !selected ||
+      isReadonlySessionKey(selected) ||
+      options.busy() ||
+      hasNativeSideBySideComparison(selected)
+    ) {
       return false;
     }
     const version = generation;
@@ -99,6 +145,9 @@ export function createMessageActionsRuntime(options: {
       await options.reload(selected);
       if (current(selected, version)) {
         await refresh();
+        if (current(selected, version) && typeof params.entryId === "string" && params.entryId) {
+          options.focus?.(selected, params.entryId, () => current(selected, version));
+        }
       }
     }
     return true;

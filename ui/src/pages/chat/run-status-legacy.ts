@@ -1,10 +1,21 @@
-import type {
-  RunStatusDurations,
-  RunStatusEnded,
-  RunStatusGatewayStatus,
-  RunStatusLive,
+import {
+  describeRunStatus,
+  duration,
+  layoutFor,
+  median,
+  packOffline,
+  PHRASE,
+  recordDuration,
+  TOOL_PHRASE,
+  unpackOffline,
+  type RunStatusDurations,
+  type RunStatusEnded,
+  type RunStatusGatewayStatus,
+  type RunStatusLive,
+  type RunStatusInput,
 } from "./run-status-describe.ts";
 import { createRunStatusPlacement } from "./run-status-layout.ts";
+import { ING } from "./tool-kind.ts";
 
 type Snapshot = {
   key: string;
@@ -22,6 +33,15 @@ type Provider = {
 };
 type Bridge = {
   readonly state: Readonly<Snapshot> | null;
+  describe: typeof describeRunStatus;
+  duration: typeof duration;
+  layoutFor: typeof layoutFor;
+  median: typeof median;
+  recordDuration: typeof recordDuration;
+  packOffline: typeof packOffline;
+  unpackOffline: typeof unpackOffline;
+  readonly PHRASE: Readonly<typeof PHRASE>;
+  readonly TOOL_PHRASE: Readonly<typeof TOOL_PHRASE>;
   refresh: () => Promise<void>;
 };
 const RUN_STATUS_KEY = "__pinkieRunStatus";
@@ -48,7 +68,7 @@ function frozenCopy<T>(value: T): T {
   return value;
 }
 
-/** Publish only the existing read-only Metre consumer contract. In split mode
+/** Publish the existing read-only Metre consumer and pure model contracts. In split mode
  * the active pane, not the first-mounted pane or a matching session key, owns
  * the snapshot and read-only refresh. An earlier Product owner is untouched.
  */
@@ -76,6 +96,18 @@ export function registerLegacyRunStatus(provider: Provider): {
         ? [...providers.keys()].find((candidate) => candidate.isActive())
         : undefined;
     const bridge: Bridge = Object.freeze({
+      // Compatibility reads use the same pure model as the native status view.
+      // No state update, storage write, DOM read or gateway action is involved.
+      describe: (input?: RunStatusInput, toolKindIng: Readonly<Record<string, string>> = ING) =>
+        describeRunStatus(input, toolKindIng),
+      duration,
+      layoutFor,
+      median,
+      recordDuration,
+      packOffline,
+      unpackOffline,
+      PHRASE: frozenCopy(PHRASE),
+      TOOL_PHRASE: frozenCopy(TOOL_PHRASE),
       get state() {
         const current = active();
         return current ? frozenCopy(current.snapshot()) : null;

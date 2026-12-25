@@ -49,8 +49,15 @@
 }
 
 /* ── 卡片 → 一行 ─────────────────────────────────── */
-:where(:root:not(:has(> head > link[rel~="stylesheet"][href*="laolao-cle-stage.css"])))
+/* The retained process-card sheet loads later and has a live-card shadow.
+ * Claim only the actual thread row, and communicate its unboxed ownership
+ * to the legacy-priority night skin without increasing important rules. */
+:root:where(:not(:has(> head > link[rel~="stylesheet"][href*="laolao-cle-stage.css"])))
+  .chat-thread-inner
   .pinkie-process {
+  --cle-stage-box-background: none;
+  --cle-stage-box-border: currentColor;
+  --cle-stage-box-shadow: none;
   background: none;
   box-shadow: none;
   border: 0;

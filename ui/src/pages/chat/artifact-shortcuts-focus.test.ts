@@ -181,3 +181,22 @@ describe("N4 shortcut sheet focus", () => {
     expect(tab(current.close).defaultPrevented).toBe(false);
   });
 });
+
+it("does not dismiss the shortcut sheet on IME Escape or keyCode 229", async () => {
+  const { close } = await openSheet();
+  for (const init of [{ isComposing: true }, { keyCode: 229 }]) {
+    const event = new KeyboardEvent("keydown", {
+      key: "Escape",
+      bubbles: true,
+      cancelable: true,
+      ...init,
+    });
+    close.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(false);
+    expect(document.querySelector(".pinkie-shortcuts")).not.toBeNull();
+  }
+  close.dispatchEvent(
+    new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+  );
+  expect(document.querySelector(".pinkie-shortcuts")).toBeNull();
+});

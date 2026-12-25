@@ -80,3 +80,62 @@ it.each([false, true])("classic composer motion with reduced-motion=%s", async (
     }
   }
 });
+
+it.each([
+  ["day", false],
+  ["night", false],
+  ["day", true],
+  ["night", true],
+] as const)(
+  "aligns ordinary composer and sidebar motion specificity (%s, reduced=%s)",
+  (theme, reduced) => {
+    const root = document.documentElement;
+    const attrs = ["data-laolao-mode", "data-theme", "data-pinkie-night"];
+    const previous = attrs.map((attribute) => [attribute, root.getAttribute(attribute)] as const);
+    root.setAttribute("data-laolao-mode", "chat");
+    root.setAttribute("data-theme", theme === "night" ? "dark" : "light");
+    root.toggleAttribute("data-pinkie-night", theme === "night");
+    const style = document.createElement("style");
+    style.textContent = controlStyles
+      .replaceAll("(prefers-reduced-motion: reduce)", reduced ? "all" : "not all")
+      .replaceAll("(prefers-reduced-motion: no-preference)", reduced ? "not all" : "all");
+    document.head.append(style);
+    const fixture = document.createElement("div");
+    fixture.innerHTML = `<div class="agent-chat__input">
+    <button class="agent-chat__input-btn">工具</button>
+    <button class="chat-settings-chip">选项</button>
+    <button class="laolao-context-compact-btn">压缩</button>
+    </div><div class="agent-chat__toolbar-right"><button class="laolao-web-gpt-collab">协同</button></div>
+    <aside class="sidebar"><div class="sidebar-footer-bar"><button class="laolao-memory-entry">记忆</button></div></aside>`;
+    document.body.append(fixture);
+    try {
+      for (const button of fixture.querySelectorAll("button")) {
+        const css = getComputedStyle(button);
+        if (reduced) {
+          // A repeated single timing value and a seven-value list are equivalent
+          // in CSSOM. Assert the real maximum duration, not its serialization.
+          expect(
+            Math.max(...css.transitionDuration.split(",").map((value) => Number.parseFloat(value))),
+            button.className,
+          ).toBeLessThanOrEqual(0.00001);
+        } else {
+          expect(css.transitionProperty, button.className).toBe(transition);
+          expect(css.transitionDuration, button.className).toBe(durations);
+          expect(css.transitionTimingFunction.split("),")[0] + ")", button.className).toBe(
+            "cubic-bezier(0.34, 1.32, 0.64, 1)",
+          );
+        }
+      }
+    } finally {
+      fixture.remove();
+      style.remove();
+      for (const [attribute, value] of previous) {
+        if (value === null) {
+          root.removeAttribute(attribute);
+        } else {
+          root.setAttribute(attribute, value);
+        }
+      }
+    }
+  },
+);

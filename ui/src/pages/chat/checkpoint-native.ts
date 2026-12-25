@@ -109,7 +109,7 @@ export interface NativeCheckpointOptions {
   historyReady?: () => boolean;
   history: () => readonly unknown[] | null | undefined;
   running: () => boolean;
-  reload: () => Promise<void>;
+  reload: (limit: 200) => Promise<void>;
   fillDraft: (text: string, isCurrent: () => boolean) => void;
   changed: () => void;
   notify?: (message: string) => void;
@@ -178,7 +178,7 @@ export function createNativeCheckpoint(options: NativeCheckpointOptions): Native
       request: options.request,
       onHistoryReload: async () => {
         if (isCurrent(owner)) {
-          await options.reload();
+          await options.reload(200);
         }
       },
       onDraftFill: (text) => {

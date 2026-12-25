@@ -1,6 +1,6 @@
 import { afterEach, expect, it } from "vitest";
 import { page } from "vitest/browser";
-import { anchorPageDialog, createPageBack } from "./icons-page-tools.ts";
+import { anchorPageDialog, createPageBack, installPageTools } from "./icons-page-tools.ts";
 import css from "../styles/boot/825-page-tools.css?inline";
 
 let fixture: HTMLElement | undefined;
@@ -99,3 +99,69 @@ it("repositions the real anchored panel on narrow/clipped viewport resize and re
   expect(panel.isConnected).toBe(false);
   expect(document.activeElement).toBe(anchor);
 });
+
+it.each([
+  [1100, "light"],
+  [420, "dark"],
+] as const)(
+  "publishes page tools for a standalone settings host without mounting unrelated page chrome at %i/%s",
+  async (width, theme) => {
+    await page.viewport(width, 820);
+    const previousUrl = location.href;
+    const previousPinkie = Reflect.get(window, "Pinkie");
+    const previousTheme = document.documentElement.getAttribute("data-theme-mode");
+    const section = document.createElement("section");
+    section.id = "laolao-user-settings";
+    section.className = "pinkie-user-settings";
+    section.innerHTML =
+      '<div id="host"><header><span class="pinkie-user-settings__icon"></span><span>官方服务</span></header></div>';
+    document.body.append(section);
+    let installed: ReturnType<typeof installPageTools> = null;
+    try {
+      history.replaceState(history.state, "", "/settings");
+      document.documentElement.setAttribute("data-theme-mode", theme);
+      Reflect.set(window, "Pinkie", { official: { mount() {} } });
+      const original = section.outerHTML;
+      installed = installPageTools();
+      expect(installed).not.toBeNull();
+      expect(section.outerHTML).toBe(original);
+      expect(section.querySelector(".pinkie-page-back--route")).toBeNull();
+
+      const icon = section.querySelector(".pinkie-user-settings__icon")!;
+      installed!.api.putIcon(icon, "network");
+      const svg = icon.querySelector("svg")!;
+      expect(svg.getAttribute("class")).toBe("pinkie-page-mark");
+      expect(svg.getAttribute("aria-hidden")).toBe("true");
+      expect(svg.getAttribute("viewBox")).toBe("0 0 24 24");
+      expect(svg.querySelector("path")?.getAttribute("d")).toBe(
+        "M3 12a9 9 0 1 0 18 0 9 9 0 1 0-18 0ZM3 12h18M12 3q-8 9 0 18 8-9 0-18Z",
+      );
+      // The delayed host rendering must not make a synthetic standalone
+      // settings page acquire the navigation chrome of the actual shell.
+      const card = document.createElement("div");
+      card.textContent = "登录";
+      section.querySelector("#host")!.append(card);
+      const mounted = section.outerHTML;
+      await new Promise<void>((resolve) => {
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+      });
+      expect(section.outerHTML).toBe(mounted);
+      expect(document.querySelector(".pinkie-page-back--route")).toBeNull();
+      expect(section.isConnected).toBe(true);
+    } finally {
+      installed?.dispose();
+      section.remove();
+      history.replaceState(history.state, "", previousUrl);
+      if (previousPinkie === undefined) {
+        Reflect.deleteProperty(window, "Pinkie");
+      } else {
+        Reflect.set(window, "Pinkie", previousPinkie);
+      }
+      if (previousTheme === null) {
+        document.documentElement.removeAttribute("data-theme-mode");
+      } else {
+        document.documentElement.setAttribute("data-theme-mode", previousTheme);
+      }
+    }
+  },
+);

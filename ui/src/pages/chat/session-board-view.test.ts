@@ -207,6 +207,30 @@ describe("renderSessionBoardList", () => {
     expect(root.querySelector(".pk-sb-list.is-recent .pk-sb-row")).not.toBeNull();
   });
 
+  it.each(["pinkie", "metre"] as const)(
+    "keeps untrusted titles, keys and expanded details as text in %s",
+    (skin) => {
+      const payload = '<svg onload="alert(1)">" &</svg>';
+      const key = 'agent:main:a" onclick="alert(1)';
+      const live = bag();
+      live.tools?.set(key, [payload]);
+      live.waiting.set(key, { command: payload });
+      const root = mount(viewOf([running(key, { label: payload, model: payload })], live), {
+        skin,
+        now: NOW,
+        detailOpen: new Set([key]),
+      });
+      const row = root.querySelector(".pk-sb-row")!;
+      expect(row.getAttribute("data-sb-key")).toBe(key);
+      expect(row.querySelector(".pk-sb-title")?.textContent).toBe(payload);
+      expect(row.querySelector(".pk-sb-doing")?.textContent).toContain(payload);
+      expect(
+        [...root.querySelectorAll(".pk-sb-detail dd")].filter((el) => el.textContent === payload),
+      ).toHaveLength(3);
+      expect(root.querySelector("svg, [onload], [onclick]")).toBeNull();
+    },
+  );
+
   it("expands child rows only when the parent is expanded", () => {
     const parent = running("agent:main:parent");
     const child = running("agent:main:subagent:kid", { spawnedBy: "agent:main:parent" });

@@ -416,7 +416,8 @@ describe("createDesensitizeController", () => {
     ["request timed out: synthetic-secret", "timeout", "没有及时回应"],
     ["fetch failed: synthetic-secret", "network", "还没连上网关"],
     ["上游模型响应异常 (503) synthetic-secret", "upstream", "上游模型出错了"],
-    ["synthetic-secret", "unknown", "改写没有完成"],
+    ["synthetic-secret", "redacted", "改写没有完成"],
+    ["保密文本 synthetic-secret", "redacted", "改写没有完成"],
   ])("reports only a categorical diagnostic for %s", async (message, category, status) => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const deps = buildDeps({

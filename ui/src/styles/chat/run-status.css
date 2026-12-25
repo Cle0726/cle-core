@@ -27,6 +27,7 @@
 .agent-chat__composer-shell .pinkie-run-native > .pinkie-run-native__details {
   pointer-events: none;
 }
+:where(.pk-run:not(.pinkie-run-native)) .pk-run__body,
 .pinkie-run-native .pk-run__body {
   box-sizing: border-box;
   display: flex;
@@ -45,6 +46,8 @@
   backdrop-filter: blur(10px) saturate(1.08);
   -webkit-backdrop-filter: blur(10px) saturate(1.08);
 }
+:where(.pk-run:not(.pinkie-run-native)) .pk-run__face,
+:where(.pk-run:not(.pinkie-run-native)) .pk-run__dot-face,
 .pinkie-run-native .pk-run__face,
 .pinkie-run-native .pk-run__dot-face {
   flex: none;
@@ -52,6 +55,7 @@
   height: 26px;
   object-fit: contain;
 }
+:where(.pk-run:not(.pinkie-run-native)) .pk-run__text,
 .pinkie-run-native .pk-run__text {
   flex: 0 1 auto;
   min-width: 0;
@@ -61,6 +65,7 @@
   font-weight: 600;
   color: #623247;
 }
+:where(.pk-run:not(.pinkie-run-native)) .pk-run__meta,
 .pinkie-run-native .pk-run__meta {
   flex: 1 1 auto;
   min-width: 0;
@@ -71,16 +76,19 @@
   font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
+:where(.pk-run:not(.pinkie-run-native)) .pk-run__meta[hidden],
 .pinkie-run-native .pk-run__meta[hidden] {
   display: block;
   visibility: hidden;
 }
+:where(.pk-run:not(.pinkie-run-native)) .pk-run__actions,
 .pinkie-run-native .pk-run__actions {
   flex: none;
   display: flex;
   gap: 4px;
   margin-left: auto;
 }
+:where(.pk-run:not(.pinkie-run-native)) .pk-run__btn,
 .pinkie-run-native .pk-run__btn,
 .pk-notify-ask .pk-run__btn {
   all: unset;
@@ -98,23 +106,28 @@
   box-shadow: inset 0 0 0 1px rgba(205, 70, 127, 0.18);
   white-space: nowrap;
 }
+:where(.pk-run:not(.pinkie-run-native)) .pk-run__btn:hover,
 .pinkie-run-native .pk-run__btn:hover,
 .pk-notify-ask .pk-run__btn:hover {
   color: #623247;
   background: #fff;
 }
+:where(.pk-run:not(.pinkie-run-native)) .pk-run__btn:focus-visible,
+:where(.pk-run:not(.pinkie-run-native)) .pk-run__dot:focus-visible,
 .pinkie-run-native .pk-run__btn:focus-visible,
 .pk-notify-ask .pk-run__btn:focus-visible,
 .pinkie-run-native .pk-run__dot:focus-visible {
   outline: 2px solid #e94f91;
   outline-offset: 2px;
 }
+:where(.pk-run:not(.pinkie-run-native)) .pk-run__btn:is([data-act="answer"], [data-act="skip"]),
 .pinkie-run-native .pk-run__btn:is([data-act="answer"], [data-act="skip"]),
 .pk-notify-ask .pk-run__btn[data-act="answer"] {
   color: #fff;
   background: #b73d73;
   box-shadow: none;
 }
+:where(.pk-run:not(.pinkie-run-native))[data-tone="ask"] .pk-run__body,
 .pinkie-run-native[data-tone="ask"] .pk-run__body {
   background: linear-gradient(135deg, #ffe6f0, rgba(255, 238, 246, 0.92));
   box-shadow:
@@ -141,6 +154,7 @@ html:not(
   .pk-run__meta {
   color: #69384f;
 }
+:where(.pk-run:not(.pinkie-run-native)) .pk-run__dot,
 .pinkie-run-native .pk-run__dot {
   display: none;
 }
@@ -344,39 +358,243 @@ html[data-theme-mode="dark"] .pk-notify-ask .pk-run__btn:not([data-act="answer"]
 html[data-laolao-mode="metre"].pk-run-on .chat-new-messages {
   transform: translateY(-40px);
 }
-.pk-run:not(.pinkie-run-native)[data-layout="dot"] {
+/* Fixed legacy owner: supply the same ordinary class surface even when its
+   stylesheet is removed. Keep selectors separate from native container
+   geometry, and let a still-loaded legacy stylesheet retain its own placement. */
+.pk-run:where(:not(.pinkie-run-native)) {
+  position: fixed;
+  z-index: 58;
+  box-sizing: border-box;
+  height: 34px;
+  contain: layout style;
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(4px);
+  transition:
+    opacity 0.2s ease,
+    transform 0.2s ease;
+  color: #805269;
+  font:
+    13px/1 -apple-system,
+    BlinkMacSystemFont,
+    "PingFang SC",
+    "Hiragino Sans GB",
+    "Microsoft YaHei",
+    sans-serif;
+}
+.pk-run:where(:not(.pinkie-run-native))[hidden] {
+  display: none;
+}
+.pk-run:where(:not(.pinkie-run-native)).is-shown {
+  opacity: 1;
+  transform: none;
+}
+.pk-run:where(:not(.pinkie-run-native)).is-shown > * {
+  pointer-events: auto;
+}
+.pk-run:where(:not(.pinkie-run-native)):not(.is-shown) .pk-run__body {
+  pointer-events: none;
+}
+.pk-run:where(:not(.pinkie-run-native))[data-layout="dot"] {
   width: auto;
 }
-.pk-run:not(.pinkie-run-native)[data-layout="dot"] .pk-run__dot {
+.pk-run:where(:not(.pinkie-run-native))[data-layout="dot"] .pk-run__dot {
+  all: unset;
+  box-sizing: border-box;
   display: grid;
   place-items: center;
   width: 34px;
   height: 34px;
   border-radius: 50%;
   cursor: pointer;
+  background: linear-gradient(135deg, rgba(255, 253, 254, 0.9), rgba(255, 247, 251, 0.8));
+  border: 1px solid rgba(255, 255, 255, 0.7);
+  box-shadow:
+    inset 0 0 0 1px rgba(217, 89, 143, 0.16),
+    0 6px 18px rgba(111, 45, 74, 0.08);
 }
-.pk-run:not(.pinkie-run-native)[data-layout="dot"].is-shown .pk-run__dot {
+.pk-run:where(:not(.pinkie-run-native))[data-layout="dot"].is-shown .pk-run__dot {
   pointer-events: auto;
 }
-.pk-run:not(.pinkie-run-native)[data-layout="dot"] .pk-run__body {
+.pk-run:where(:not(.pinkie-run-native))[data-layout="dot"][data-tone="ask"] .pk-run__dot {
+  box-shadow:
+    inset 0 0 0 1.5px rgba(233, 79, 145, 0.6),
+    0 6px 18px rgba(233, 79, 145, 0.14);
+}
+.pk-run:where(:not(.pinkie-run-native))[data-layout="dot"] .pk-run__body {
   position: absolute;
   inset-inline-start: 0;
   bottom: calc(100% + 6px);
   width: min(360px, var(--pinkie-composer-dock-width, calc(100vw - 32px)));
+  height: auto;
+  min-height: 34px;
   max-height: 36vh;
   overflow: auto;
+  flex-wrap: wrap;
+  row-gap: 4px;
+  padding: 8px;
+  border-radius: 18px;
   visibility: hidden;
+  opacity: 0;
+  transform: translateY(4px);
+  transition:
+    opacity 0.18s ease,
+    transform 0.18s ease;
   pointer-events: none;
-  background: #fffdfe;
+  background: linear-gradient(135deg, #fffdfe, #fff7fb);
 }
-.pk-run:not(.pinkie-run-native)[data-layout="dot"].is-open .pk-run__body {
+.pk-run:where(:not(.pinkie-run-native))[data-layout="dot"].is-open .pk-run__body {
   visibility: visible;
+  opacity: 1;
+  transform: none;
   pointer-events: auto;
 }
-html:is([data-theme-mode="dark"], [data-pinkie-night])
-  .pk-run:not(.pinkie-run-native)[data-layout="dot"]
+.pk-run:where(:not(.pinkie-run-native))[data-layout="dot"][data-tone="ask"] .pk-run__body {
+  background: linear-gradient(135deg, #ffe6f0, #fff0f6);
+}
+.pk-run:where(:not(.pinkie-run-native))[data-layout="dot"] .pk-run__text {
+  flex: 1 1 calc(100% - 40px);
+  white-space: normal;
+  line-height: 1.45;
+}
+.pk-run:where(:not(.pinkie-run-native))[data-layout="dot"] .pk-run__meta {
+  flex: 1 1 100%;
+  padding-left: 34px;
+  white-space: normal;
+  line-height: 1.4;
+}
+.pk-run:where(:not(.pinkie-run-native))[data-layout="dot"] .pk-run__actions {
+  flex: 1 1 100%;
+  justify-content: flex-end;
+}
+.pk-run:where(:not(.pinkie-run-native))[data-layout="dot"] .pk-run__btn {
+  height: 32px;
+  line-height: 32px;
+  border-radius: 16px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .pk-run:where(:not(.pinkie-run-native)),
+  .pk-run:where(:not(.pinkie-run-native))[data-layout="dot"] .pk-run__body {
+    transition: none;
+    transform: none;
+  }
+}
+/* Keep the legacy palette in coexistence; apply native contrast only as
+   fallback when the retained script no longer has its stylesheet. */
+:where(
+    html:not(
+      [data-pinkie-night],
+      [data-theme-mode="dark"],
+      :where(:not([data-theme-mode]))[data-theme="dark"],
+      [data-laolao-mode="metre"]
+    )
+  )
+  .pk-run:where(:not(.pinkie-run-native)):is(
+    [data-tone="slow"],
+    [data-tone="warn"],
+    [data-tone="done"]
+  )
+  .pk-run__text {
+  color: #831a4a;
+}
+html:is(
+    [data-pinkie-night],
+    [data-theme-mode="dark"],
+    :where(:not([data-theme-mode]))[data-theme="dark"]
+  )
+  .pk-run:where(:not(.pinkie-run-native))
+  .pk-run__body,
+html:is(
+    [data-pinkie-night],
+    [data-theme-mode="dark"],
+    :where(:not([data-theme-mode]))[data-theme="dark"]
+  )
+  .pk-run:where(:not(.pinkie-run-native))[data-layout="dot"]
+  .pk-run__dot {
+  background: rgba(36, 27, 41, 0.9);
+  border-color: rgba(255, 255, 255, 0.08);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.06),
+    0 10px 26px rgba(0, 0, 0, 0.32);
+}
+html:is(
+    [data-pinkie-night],
+    [data-theme-mode="dark"],
+    :where(:not([data-theme-mode]))[data-theme="dark"]
+  )
+  .pk-run:where(:not(.pinkie-run-native))
+  .pk-run__text {
+  color: var(--n-ink-strong, #fff6fa);
+}
+html:is(
+    [data-pinkie-night],
+    [data-theme-mode="dark"],
+    :where(:not([data-theme-mode]))[data-theme="dark"]
+  )
+  .pk-run:where(:not(.pinkie-run-native))
+  .pk-run__meta {
+  color: var(--n-run-status-meta, #b39faa);
+}
+html:is(
+    [data-pinkie-night],
+    [data-theme-mode="dark"],
+    :where(:not([data-theme-mode]))[data-theme="dark"]
+  )
+  .pk-run:where(:not(.pinkie-run-native))
+  .pk-run__btn {
+  color: var(--n-ink, #efe5ea);
+  background: rgba(255, 255, 255, 0.07);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+}
+html:is(
+    [data-pinkie-night],
+    [data-theme-mode="dark"],
+    :where(:not([data-theme-mode]))[data-theme="dark"]
+  )
+  .pk-run:where(:not(.pinkie-run-native))
+  .pk-run__btn:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+html:is(
+    [data-pinkie-night],
+    [data-theme-mode="dark"],
+    :where(:not([data-theme-mode]))[data-theme="dark"]
+  )
+  .pk-run:where(:not(.pinkie-run-native))
+  .pk-run__btn:is([data-act="answer"], [data-act="skip"]) {
+  color: #fff6fa;
+  background: #b0466f;
+  box-shadow: none;
+}
+html:is(
+    [data-pinkie-night],
+    [data-theme-mode="dark"],
+    :where(:not([data-theme-mode]))[data-theme="dark"]
+  )
+  .pk-run:where(:not(.pinkie-run-native))[data-tone="ask"]
+  .pk-run__body {
+  background: rgba(58, 32, 48, 0.94);
+  box-shadow:
+    inset 0 0 0 1.5px rgba(233, 79, 145, 0.42),
+    0 10px 26px rgba(0, 0, 0, 0.32);
+}
+html:is(
+    [data-pinkie-night],
+    [data-theme-mode="dark"],
+    :where(:not([data-theme-mode]))[data-theme="dark"]
+  )
+  .pk-run:where(:not(.pinkie-run-native))[data-layout="dot"]
   .pk-run__body {
   background: #241b29;
+}
+html:is(
+    [data-pinkie-night],
+    [data-theme-mode="dark"],
+    :where(:not([data-theme-mode]))[data-theme="dark"]
+  )
+  .pk-run:where(:not(.pinkie-run-native))[data-layout="dot"][data-tone="ask"]
+  .pk-run__body {
+  background: #3a2030;
 }
 
 /* Preserve the shipped non-Metre New messages affordance in both themes. */
@@ -391,6 +609,8 @@ html:is(
   .chat-new-messages:not(:hover) {
   border-color: #9a7f8d;
 }
+:where(.pk-run:not(.pinkie-run-native))
+  .pk-run__btn:is([data-act="answer"], [data-act="skip"]):hover,
 .pinkie-run-native .pk-run__btn:is([data-act="answer"], [data-act="skip"]):hover,
 .pk-notify-ask .pk-run__btn[data-act="answer"]:hover {
   color: #fff;

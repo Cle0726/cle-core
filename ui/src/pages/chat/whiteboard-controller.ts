@@ -123,6 +123,8 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
       render();
     },
     onFit: () => fit(),
+    onZoom: (direction) =>
+      zoomCentre(direction === "reset" ? 1 / view.z : direction === "in" ? 1.25 : 1 / 1.25),
     onDelete: () => {
       if (selected) {
         removeItem(selected);
@@ -283,9 +285,22 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
     }, 6000);
   }
   function render(): void {
-    renderWhiteboardScene(doc, refs, { items, selected, view, draft });
+    renderWhiteboardScene(doc, refs, { items, selected, view, draft, linkFrom });
+    refs.empty.hidden = !loaded || items.size > 0;
+    refs.dialog.dataset.tool = activeTool;
+    const item = items.get(selected);
+    for (const [toolId, btn] of refs.toolButtons) {
+      btn.setAttribute("aria-pressed", String(toolId === activeTool));
+    }
+    for (const [colorId, btn] of refs.colorButtons) {
+      btn.disabled = Boolean(item && item.kind !== "note");
+      btn.setAttribute(
+        "aria-pressed",
+        String(colorId === (item?.kind === "note" ? item.color : activeColor)),
+      );
+    }
     lastPaintedNight = isWhiteboardNight(doc);
-    refs.delBtn.disabled = !selected;
+    refs.delBtn.disabled = !item;
     refs.zoomLabel.textContent = `${Math.round(view.z * 100)}%`;
   }
   function setTool(id: Parameters<typeof describeWhiteboardHint>[0]): void {

@@ -758,7 +758,12 @@ export function createShortcutsController(ctx: ArtifactHostContext): ShortcutsHa
     box.append(head, grid);
 
     function onKey(event: KeyboardEvent): void {
-      if (event.key === "Escape") {
+      if (
+        event.key === "Escape" &&
+        !event.defaultPrevented &&
+        !event.isComposing &&
+        event.keyCode !== 229
+      ) {
         event.preventDefault();
         event.stopPropagation();
         closeSheet();

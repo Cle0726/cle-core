@@ -77,3 +77,95 @@ it.each(["light", "dark"])(
     }
   },
 );
+
+it.each(["light", "dark"])(
+  "runs the actual dialog through synthetic native macOS phases in %s",
+  async (theme) => {
+    const root = document.documentElement;
+    const oldMode = root.getAttribute("data-laolao-mode");
+    const oldTheme = root.getAttribute("data-theme-mode");
+    root.setAttribute("data-laolao-mode", "project");
+    root.setAttribute("data-theme-mode", theme);
+    const style = document.createElement("style");
+    style.textContent = styles;
+    document.head.append(style);
+    const opener = document.createElement("button");
+    opener.textContent = "更新";
+    document.body.append(opener);
+    opener.focus();
+    const messages: { action: string; request: number; route?: string }[] = [];
+    const target: UpdateDialogTarget = {
+      document,
+      localStorage: { getItem: () => "official", setItem() {} },
+      __pinkieMacUpdaterV2: true,
+      webkit: {
+        messageHandlers: { laolaoUpdate: { postMessage: (m) => void messages.push(m as never) } },
+      },
+    };
+    const dialog = installUpdateDialog(target)!;
+    const progress = target["__pinkieUpdateProgress"] as (e: unknown) => void;
+    const result = target["__pinkieUpdateResult"] as (id: number, e: unknown) => void;
+    try {
+      dialog.bridge.open();
+      expect(messages[0]).toMatchObject({ action: "check", route: "official" });
+      result(messages[0].request, { available: true, version: "3.0.0", currentVersion: "2.9.0" });
+      await page.getByRole("button", { name: "开始下载" }).click();
+      expect(messages[1]).toMatchObject({ action: "prepare", route: "official" });
+      progress({
+        stage: "download",
+        downloaded: 1048576,
+        total: 4194304,
+        bytesPerSecond: 1048576,
+        etaSeconds: 3,
+      });
+      expect(document.querySelector(".pinkie-upd__track")?.getAttribute("aria-valuenow")).toBe(
+        "25",
+      );
+      progress({ stage: "download", downloaded: 2097152, total: null });
+      expect(
+        document.querySelector(".pinkie-upd__track")?.getAttribute("aria-valuenow"),
+      ).toBeNull();
+      await page.getByRole("button", { name: "后台下载" }).click();
+      expect(document.querySelector("#pinkie-update-v2")).toBeNull();
+      expect(document.activeElement).toBe(opener);
+      dialog.bridge.open();
+      expect(messages).toHaveLength(2);
+      progress({ stage: "verify" });
+      progress({ stage: "metadata", version: "3.0.0", notes: "发布说明一\n发布说明二" });
+      expect(document.querySelector(".pinkie-upd__summary > span")?.textContent).toBe("发布说明一");
+      result(messages[1].request, {
+        available: true,
+        ready: true,
+        version: "3.0.0",
+        currentVersion: "2.9.0",
+      });
+      await page.getByRole("button", { name: "安装并重启" }).click();
+      expect(messages[2].action).toBe("apply");
+      result(messages[2].request, { started: false, message: "安装暂不可用" });
+      await expect.element(page.getByText("安装暂不可用")).toBeVisible();
+      expect(messages.map((m) => m.action)).toEqual(["check", "prepare", "apply"]);
+      await page.getByRole("button", { name: "关闭更新窗口" }).click();
+      expect(document.activeElement).toBe(opener);
+      expect(dialog.bridge.showInstalled({ version: "3.0.0", notes: "已装新版\n说明" })).toBe(true);
+      expect(document.querySelector("#pinkie-update-v2")?.getAttribute("data-stage")).toBe(
+        "installed",
+      );
+      await page.getByRole("button", { name: "知道了" }).click();
+      expect(document.querySelector("#pinkie-update-v2")).toBeNull();
+    } finally {
+      dialog.dispose();
+      style.remove();
+      opener.remove();
+      if (oldMode === null) {
+        root.removeAttribute("data-laolao-mode");
+      } else {
+        root.setAttribute("data-laolao-mode", oldMode);
+      }
+      if (oldTheme === null) {
+        root.removeAttribute("data-theme-mode");
+      } else {
+        root.setAttribute("data-theme-mode", oldTheme);
+      }
+    }
+  },
+);
