@@ -83,6 +83,69 @@ it("keeps the external tab and status owners when showing the project workbench"
   }
 });
 
+it("adopts a late public status owner without remounting or leaving its fallback active", async () => {
+  const url = location.href;
+  const html = document.documentElement;
+  const priorMode = html.dataset.laolaoMode;
+  const main = document.createElement("main");
+  main.className = "content content--chat";
+  main.innerHTML = '<div class="chat-workspace-rail"></div>';
+  const calls: string[] = [];
+  const owner = {
+    render: vi.fn(() => calls.push("render")),
+    scheduleRender: vi.fn(),
+    flash: vi.fn((message: string) => calls.push(message)),
+    fit: vi.fn(),
+    dispose: vi.fn(),
+  };
+  const mountWorkbenchStatus = vi.fn(() => {
+    calls.push("mount");
+    return owner;
+  });
+  const pinkie: { mountWorkbenchStatus?: typeof mountWorkbenchStatus } = {};
+  let dispose: ReturnType<typeof install>;
+  try {
+    await page.viewport(1280, 800);
+    history.replaceState(null, "", "/chat?session=agent:project:late-status-owner");
+    html.dataset.laolaoMode = "project";
+    document.body.append(main);
+    vi.stubGlobal("Pinkie", pinkie);
+    vi.stubGlobal("__laolaoSidebar", { gwRequest: vi.fn(async () => ({})) });
+    dispose = install();
+    const api = (
+      window as unknown as {
+        __pinkieWorkbench: {
+          renderStatus(): void;
+          statusFlash(message: string): void;
+        };
+      }
+    )["__pinkieWorkbench"];
+    api.renderStatus();
+    expect(document.querySelector(".pk-wb-status")?.children).toHaveLength(2);
+    api.statusFlash("fallback");
+    pinkie.mountWorkbenchStatus = mountWorkbenchStatus;
+    api.renderStatus();
+    api.statusFlash("已保存");
+    expect(calls).toEqual(["mount", "render", "已保存"]);
+    api.renderStatus();
+    expect(mountWorkbenchStatus).toHaveBeenCalledOnce();
+    expect(owner.render).toHaveBeenCalledTimes(2);
+    dispose!();
+    dispose = undefined;
+    expect(owner.dispose).toHaveBeenCalledOnce();
+  } finally {
+    dispose?.();
+    vi.unstubAllGlobals();
+    main.remove();
+    history.replaceState(null, "", url);
+    if (priorMode === undefined) {
+      delete html.dataset.laolaoMode;
+    } else {
+      html.dataset.laolaoMode = priorMode;
+    }
+  }
+});
+
 it.each(["missing", "declined", "rejected"])(
   "keeps bundled editor actions when the optional code loader is %s",
   async (reason) => {
