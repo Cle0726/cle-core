@@ -273,15 +273,19 @@ export function computeSideBySideToggleState(input: {
   armed?: boolean;
   comparing?: boolean;
   running?: boolean;
+  supported?: boolean;
 }): SideBySideToggleState {
-  const on = Boolean(input.sessionKey) && Boolean(input.armed);
-  const why = !input.sessionKey
-    ? SIDE_BY_SIDE_COPY.noSession
-    : input.comparing
-      ? SIDE_BY_SIDE_MESSAGES.WAIT
-      : input.running && !on
-        ? SIDE_BY_SIDE_MESSAGES.BUSY
-        : "";
+  const on = input.supported !== false && Boolean(input.sessionKey) && Boolean(input.armed);
+  const why =
+    input.supported === false
+      ? SIDE_BY_SIDE_UNSUPPORTED_MESSAGE
+      : !input.sessionKey
+        ? SIDE_BY_SIDE_COPY.noSession
+        : input.comparing
+          ? SIDE_BY_SIDE_MESSAGES.WAIT
+          : input.running && !on
+            ? SIDE_BY_SIDE_MESSAGES.BUSY
+            : "";
   return { on, why, disabled: Boolean(why) };
 }
 
