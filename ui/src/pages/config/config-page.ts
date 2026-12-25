@@ -23,6 +23,7 @@ import { resolveTheme, type ThemeMode, type ThemeName } from "../../app/theme.ts
 import { renderSettingsWorkspace } from "../../components/settings-workspace.ts";
 import { t } from "../../i18n/index.ts";
 import { isMissingOperatorReadScopeError } from "../../lib/gateway-errors.ts";
+import { cssTextScale, sendTextSize } from "../../lib/text-size/text-size.ts";
 import { renderMcp } from "./mcp.ts";
 import { PermissionPresetSaver } from "./permission-preset-save.ts";
 import { getPresetById } from "./presets.ts";
@@ -291,7 +292,7 @@ function applyTextScale(value: unknown) {
   }
   document.documentElement.style.setProperty(
     "--control-ui-text-scale",
-    (normalizeTextScale(value) / 100).toFixed(2),
+    cssTextScale(window, normalizeTextScale(value)).toFixed(2),
   );
 }
 
@@ -630,7 +631,13 @@ export class ConfigPage extends LitElement {
   }
 
   private setTextScale(value: number) {
-    this.applySettings({ ...this.settings, textScale: normalizeTextScale(value) });
+    const textScale = normalizeTextScale(value);
+    this.applySettings({ ...this.settings, textScale });
+    void sendTextSize(window, textScale).then((zoomed) => {
+      if (zoomed) {
+        applyTextScale(textScale);
+      }
+    });
   }
 
   private openCustomThemeImport() {
