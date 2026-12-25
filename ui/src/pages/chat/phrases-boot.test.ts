@@ -240,7 +240,8 @@ describe("installPhrases", () => {
     handle = null;
 
     expect(host().Pinkie?.["phrases"]).toBeUndefined();
-    expect(installPhrases({ win: window, doc: document })).not.toBeNull();
+    handle = installPhrases({ win: window, doc: document });
+    expect(handle).not.toBeNull();
   });
 
   it("publishes the exact tool-label contract and releases only its own alias", () => {
@@ -539,4 +540,93 @@ it("localizes the Metre footer compatibility labels on cron even in English loca
     history.replaceState(null, "", originalPath);
     await i18n.setLocale(previous);
   }
+});
+
+function themeFixture(mode: "Light" | "Dark" | "System") {
+  const footer = document.createElement("div");
+  footer.className = "sidebar-footer-bar";
+  const tip = document.createElement("openclaw-tooltip") as HTMLElement & { content: string };
+  const toggle = document.createElement("button");
+  toggle.className = "theme-mode-toggle";
+  const source = `Color mode: ${mode}`;
+  tip.content = source;
+  toggle.setAttribute("aria-label", source);
+  toggle.title = source;
+  tip.append(toggle);
+  footer.append(tip);
+  document.body.append(footer);
+  return {
+    footer,
+    tip,
+    toggle,
+    source,
+    get values() {
+      return [toggle.getAttribute("aria-label"), toggle.title, tip.content];
+    },
+  };
+}
+
+describe("cold sidebar appearance chrome", () => {
+  it.each([
+    ["Light", "配色：浅色"],
+    ["Dark", "配色：深色"],
+    ["System", "配色：跟随系统"],
+  ] as const)(
+    "localizes %s before the requested zh-CN locale chunk is ready, without touching other chrome",
+    async (mode, expected) => {
+      const previous = i18n.getLocale();
+      const saved = localStorage.getItem("openclaw.i18n.locale");
+      await i18n.setLocale("en");
+      localStorage.setItem("openclaw.i18n.locale", "zh-CN");
+      vi.spyOn(document, "readyState", "get").mockReturnValue("complete");
+      const theme = themeFixture(mode);
+      const unrelated = el("button", "");
+      unrelated.setAttribute("aria-label", theme.source);
+      document.body.append(unrelated);
+      try {
+        boot();
+        expect(i18n.getLocale()).toBe("en");
+        expect(theme.values).toEqual([expected, expected, expected]);
+        expect(unrelated.getAttribute("aria-label")).toBe(theme.source);
+        await i18n.setLocale("zh-CN");
+        expect(theme.values).toEqual([expected, expected, expected]);
+      } finally {
+        await i18n.setLocale(previous);
+        if (saved === null) {
+          localStorage.removeItem("openclaw.i18n.locale");
+        } else {
+          localStorage.setItem("openclaw.i18n.locale", saved);
+        }
+      }
+    },
+  );
+
+  it("honors an explicitly English locale, repairs a later Chinese locale once, and unsubscribes on disposal", async () => {
+    const previous = i18n.getLocale();
+    const saved = localStorage.getItem("openclaw.i18n.locale");
+    await i18n.setLocale("en");
+    localStorage.setItem("openclaw.i18n.locale", "en");
+    vi.spyOn(document, "readyState", "get").mockReturnValue("complete");
+    const theme = themeFixture("Dark");
+    try {
+      const installed = boot();
+      expect(theme.values).toEqual([theme.source, theme.source, theme.source]);
+      await i18n.setLocale("zh-CN");
+      expect(theme.values).toEqual(["配色：深色", "配色：深色", "配色：深色"]);
+      installed.dispose();
+      await i18n.setLocale("en");
+      theme.toggle.setAttribute("aria-label", theme.source);
+      theme.toggle.title = theme.source;
+      theme.tip.content = theme.source;
+      await i18n.setLocale("zh-CN");
+      expect(theme.values).toEqual([theme.source, theme.source, theme.source]);
+    } finally {
+      await i18n.setLocale(previous);
+      if (saved === null) {
+        localStorage.removeItem("openclaw.i18n.locale");
+      } else {
+        localStorage.setItem("openclaw.i18n.locale", saved);
+      }
+    }
+  });
 });
