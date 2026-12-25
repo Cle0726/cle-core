@@ -177,7 +177,14 @@ describe("agent session resolution", () => {
         mainKey: "main",
         sessionKey: "agent:main:main",
         status: "killed" as const,
-        expectNewSession: true,
+        expectNewSession: false,
+      },
+      {
+        label: "timed-out main",
+        mainKey: "main",
+        sessionKey: "agent:main:main",
+        status: "timeout" as const,
+        expectNewSession: false,
       },
       {
         label: "endedAt-only main",
