@@ -497,6 +497,21 @@ html[data-pinkie-night] .pinkie-art-viewer {
   box-sizing: border-box;
   padding-left: var(--pinkie-reply-indent, 44px);
 }
+/* 气泡里和预览卡重复的那份附件（Metre 的卡是清单样式，照样去重）。 */
+.chat-thread [data-pk-carded]:not(#_pk-carded) {
+  display: none;
+}
+/* 预览卡并排、封面压矮：三个文件不再竖着占掉大半屏。Metre 有自己的清单样式。 */
+html:not([data-laolao-mode="metre"]) .pinkie-file-cards {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: flex-start;
+}
+html:not([data-laolao-mode="metre"]) .pinkie-file-cards > .pinkie-file-card {
+  flex: 1 1 240px;
+  min-width: 0;
+  max-width: 340px;
+}
 .pinkie-file-card {
   display: flex;
   align-items: center;

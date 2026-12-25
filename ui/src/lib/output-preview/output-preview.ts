@@ -1309,7 +1309,10 @@ export function createOutputPreview(
   ) {
     const ext = extensionOf(item.path);
     const eligible =
-      documents.has(ext) && (version.size ?? 0) > 0 && (version.size ?? 0) <= 20 * 1024 * 1024;
+      documents.has(ext) &&
+      !sourceOnly.has(ext) &&
+      (version.size ?? 0) > 0 &&
+      (version.size ?? 0) <= 20 * 1024 * 1024;
     const key = item.id + "@" + version.v;
     const prior = mountedCovers.get(card);
     if (eligible && prior?.key === key && (prior.failed || card.contains(prior.stage))) {
@@ -1391,7 +1394,8 @@ export function createOutputPreview(
       if (!card) {
         continue;
       }
-      mountDocument(card, item, version, () => openViewer(id, { v: version.v }), read);
+      // 图片成品也在卡里给缩略图，不留一块空白。
+      mountCard(card, item, version, () => openViewer(id, { v: version.v }), read);
       entries.delete(id);
     }
   }
@@ -1576,6 +1580,13 @@ export function createOutputPreview(
     (
       "md markdown docx pdf xlsx pptx csv tsv txt text log json yaml yml xml toml ini conf " +
       "swift py js mjs cjs ts tsx jsx css scss sh bash zsh c h cpp hpp rs go java kt rb php sql diff patch plist"
+    ).split(" "),
+  );
+  // 代码和配置文件点开能看全文，但不把源码画成封面摊在聊天里。
+  const sourceOnly = new Set(
+    (
+      "swift py js mjs cjs ts tsx jsx css scss sh bash zsh c h cpp hpp rs go java kt rb php sql " +
+      "diff patch plist json yaml yml xml toml ini conf log"
     ).split(" "),
   );
   const isDocument = (path: string) =>

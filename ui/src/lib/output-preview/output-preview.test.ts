@@ -385,6 +385,38 @@ describe("native output preview contract", () => {
     expect((await api.readPreview(a, "same", 1)).data).toBe("first");
     expect(a).toHaveBeenCalledTimes(2);
   });
+  it("gives an image delivery its thumbnail inside the card", () => {
+    const { api } = frameFixture();
+    const reply = box(),
+      card = box();
+    reply.append(card);
+    card.className = "laolao-delivery-card";
+    card.setAttribute("data-laolao-material-path", "chart.png");
+    const image = { id: "chart", path: "chart.png", title: "chart.png", kind: "image" };
+    api.mountExisting(
+      reply,
+      new Map([["chart", { item: image, version: { v: 1, size: 20 } }]]),
+      () => {},
+      vi.fn(async () => text("")),
+    );
+    expect(card.querySelector(".pinkie-output-stage img")).not.toBeNull();
+  });
+  it("never paints source code as a cover in the thread, documents still get one", () => {
+    const { api } = frameFixture();
+    const read = vi.fn(async () => text("print('hi')"));
+    for (const [path, covered] of [
+      ["gen.py", false],
+      ["page.js", false],
+      ["build.log", false],
+      ["notes.md", true],
+      ["data.csv", true],
+    ] as const) {
+      const card = box();
+      api.mountCard(card, { id: path, path, title: path }, { v: 1, size: 20 }, () => {}, read);
+      expect(card.querySelector(".pinkie-cover") !== null, path).toBe(covered);
+      expect(api.isDocument(path), path).toBe(true);
+    }
+  });
   it("mounts exactly the matching recorded delivery, preserves file actions, removes stale version covers", async () => {
     const { api, flushFrame } = frameFixture();
     const reply = box(),
