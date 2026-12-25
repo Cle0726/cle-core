@@ -541,12 +541,57 @@ function readActiveSettingsSource(
   return selected ?? defaultSource;
 }
 
+/** Product-only compatibility for old, unclaimed appearance records. No gateway,
+ * credentials, custom theme, or session settings are restored from this path. */
+function readLegacyProductAppearance(
+  storage: Storage | null,
+  pageUrl: string,
+): Pick<UiSettings, "theme" | "themeMode"> | null {
+  if (
+    typeof document === "undefined" ||
+    document.documentElement.getAttribute("data-pinkie-native-glass") !== "1" ||
+    normalizeOptionalString(storage?.getItem(currentGatewaySelectionKeyForPage(pageUrl))) ||
+    new URL(pageUrl).pathname !== "/"
+  ) {
+    return null;
+  }
+  const local = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
+  const loopback = local
+    ? `${location.protocol === "https:" ? "wss" : "ws"}://${location.hostname}:18789`
+    : "";
+  const loopbackKey = loopback ? settingsKeyForGateway(loopback) : "";
+  for (const key of [loopbackKey, `${SETTINGS_KEY_PREFIX}default`, LEGACY_SETTINGS_KEY]) {
+    if (!key) {
+      continue;
+    }
+    const old = parsePersistedSettings(storage?.getItem(key) ?? null);
+    if (!old || !["dark", "light", "system"].includes(old.themeMode)) {
+      continue;
+    }
+    const owner = normalizeOptionalString(old.gatewayUrl);
+    if (
+      owner &&
+      (key !== loopbackKey ||
+        normalizeGatewayTokenScope(owner) !== normalizeGatewayTokenScope(loopback))
+    ) {
+      continue;
+    }
+    const { theme, mode } = parseThemeSelection(old.theme, old.themeMode, "dark");
+    return { theme: theme === "custom" ? "claw" : theme, themeMode: mode };
+  }
+  return null;
+}
+
 /** Reads the shell appearance preference without performing settings migration. */
 export function readSavedAppearanceMode(): ThemeMode {
   const fallbackMode = defaultAppearanceMode();
   try {
     const { pageUrl, effectiveUrl } = deriveDefaultGatewayUrl();
-    const source = readActiveSettingsSource(getSafeLocalStorage(), pageUrl, effectiveUrl);
+    const storage = getSafeLocalStorage();
+    const source = readActiveSettingsSource(storage, pageUrl, effectiveUrl);
+    if (!source) {
+      return readLegacyProductAppearance(storage, pageUrl)?.themeMode ?? fallbackMode;
+    }
     return parseThemeSelection(source?.parsed.theme, source?.parsed.themeMode, fallbackMode).mode;
   } catch {
     return fallbackMode;
@@ -581,7 +626,7 @@ export function loadSettings(): UiSettings {
   try {
     const source = readActiveSettingsSource(storage, pageDerivedUrl, defaultUrl);
     if (!source) {
-      return defaults;
+      return { ...defaults, ...readLegacyProductAppearance(storage, pageDerivedUrl) };
     }
     const parsed = source.parsed;
     const parsedGatewayUrl = source.gatewayUrl;

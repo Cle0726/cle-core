@@ -44,7 +44,7 @@ type Unsubscribe = () => void;
 type BootWindow = Window & Record<string, unknown>;
 
 interface DomWatch {
-  poll?: (tick: () => void, intervalMs: number) => Unsubscribe | void;
+  poll?: (tick: () => void, intervalMs: number) => Unsubscribe | { stop(): void } | void;
 }
 
 interface SidebarBridge {
@@ -159,7 +159,12 @@ export function installWebGptCollab(
       triggerTick = tick;
       const domWatch = getPinkie()?.["domWatch"] as DomWatch | undefined;
       const stopPoll = domWatch?.poll?.(tick, POLL_MS);
-      const stops: Unsubscribe[] = typeof stopPoll === "function" ? [stopPoll] : [];
+      const stops: Unsubscribe[] =
+        typeof stopPoll === "function"
+          ? [stopPoll]
+          : stopPoll && typeof stopPoll.stop === "function"
+            ? [() => stopPoll.stop()]
+            : [];
       for (const type of WINDOW_TICK_EVENTS) {
         win.addEventListener(type, tick);
         stops.push(() => win.removeEventListener(type, tick));

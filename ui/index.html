@@ -70,6 +70,18 @@
             prefix + ":default",
             prefix,
           ];
+          var canonicalCount = keys.length;
+          // An ownerless old Product appearance is a last resort, never a
+          // gateway selector or another mount's setting.
+          var loopback = local ? protocol + "//" + location.hostname + ":18789" : "";
+          if (
+            !legacyOwner &&
+            !current &&
+            new URL(pageGateway).pathname === "/" &&
+            document.documentElement.getAttribute("data-pinkie-native-glass") === "1"
+          ) {
+            keys.push(loopback && prefix + ":" + loopback, prefix + ":default", prefix);
+          }
           for (var i = 0; i < keys.length; i++) {
             if (!keys[i]) continue;
             var raw = localStorage.getItem(keys[i]);
@@ -82,6 +94,21 @@
               continue;
             }
             if (!candidate || typeof candidate !== "object") continue;
+            if (i >= canonicalCount) {
+              if (!Object.prototype.hasOwnProperty.call(MODES, candidate.themeMode)) continue;
+              var owner = typeof candidate.gatewayUrl === "string" && candidate.gatewayUrl.trim();
+              if (
+                owner &&
+                (keys[i] !== prefix + ":" + loopback || scope(owner) !== scope(loopback))
+              )
+                continue;
+              // Do not import a custom theme from an ownerless record.
+              s = {
+                theme: candidate.theme === "custom" ? "claw" : candidate.theme,
+                themeMode: candidate.themeMode,
+              };
+              break;
+            }
             if (!legacyOwner) {
               var stored = typeof candidate.gatewayUrl === "string" && candidate.gatewayUrl.trim();
               var isLegacy = keys[i] === prefix || keys[i] === prefix + ":default";
@@ -542,7 +569,11 @@
           const message = document.getElementById("laolao-splash-message");
           const percentage = document.getElementById("laolao-splash-percentage");
           if (!details || !fill || !message || !percentage) {
-            const reduce = document.documentElement.hasAttribute("data-pinkie-reduce-motion");
+            const originalMedia =
+              window.matchMedia?.[Symbol.for("pinkie.motion.parser-media.v1")]?.original;
+            const media =
+              typeof originalMedia === "function" ? originalMedia : window.matchMedia?.bind(window);
+            const reduce = Boolean(media?.("(prefers-reduced-motion: reduce)").matches);
             const text = title?.textContent.trim();
             if (title && !title.children.length && text && !reduce) {
               title.setAttribute("aria-label", text);

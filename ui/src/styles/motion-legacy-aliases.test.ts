@@ -62,7 +62,7 @@ describe("legacy mode effects easing bridge", () => {
         expect(token(root, "--ease-in")).toBe("ease-in");
         expect(token(root, "--ease-standard")).toBe("linear");
         expect(token(root, "--ease-in-out")).toBe("ease-in-out");
-        expect(token(root, "--pinkie-motion-ease-standard")).toBe("cubic-bezier(.4,0,.2,1)");
+        expect(token(root, "--pinkie-motion-ease-standard")).toBe("cubic-bezier(0.4,0,0.2,1)");
       }
     } finally {
       host.remove();
