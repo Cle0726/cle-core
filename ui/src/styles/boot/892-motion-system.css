@@ -1099,3 +1099,107 @@ html:where(:not([data-laolao-mode="metre"])):not([data-laolao-plain-composer]):n
     filter var(--motion-fast) var(--pinkie-motion-ease-standard),
     opacity var(--motion-fast) var(--pinkie-motion-ease-standard);
 }
+
+/* The Product sidebar stylesheet still ships while its native renderer is being
+ * retired. Its row-button transition is a plain class rule loaded after the
+ * Control UI. Match both native and legacy rows without changing layout. */
+html .laolao-row-btn,
+html [data-k6-sidebar-native] .laolao-row-btn,
+html [data-k6-sidebar-native].laolao-row-btn,
+html[data-laolao-mode="metre"]
+  .agent-chat__input
+  :is(
+    .agent-chat__suggestion,
+    .agent-chat__input-btn,
+    .chat-settings-chip,
+    .chat-send-btn,
+    .laolao-context-compact-btn
+  ) {
+  transition:
+    transform var(--motion-fast) var(--pinkie-motion-ease-spring),
+    background-color var(--motion-fast) var(--pinkie-motion-ease-standard),
+    border-color var(--motion-fast) var(--pinkie-motion-ease-standard),
+    box-shadow var(--motion-base) var(--pinkie-motion-ease-out),
+    color var(--motion-fast) var(--pinkie-motion-ease-standard),
+    filter var(--motion-fast) var(--pinkie-motion-ease-standard),
+    opacity var(--motion-fast) var(--pinkie-motion-ease-standard);
+}
+
+/* Press feedback must beat the sidebar's hover lift and the composer resting
+ * transition. Leave higher-priority Metre skin declarations untouched. */
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-pinkie-reduce-motion])
+    .sidebar
+    :is(
+      .sidebar-brand__icon,
+      .sidebar-footer-icon,
+      .sidebar-session-sort,
+      .laolao-row-btn
+    ):active:not(:disabled):not([aria-disabled="true"]),
+  html:not([data-pinkie-reduce-motion])
+    .agent-chat__input
+    .laolao-row-btn:active:not(:disabled):not([aria-disabled="true"]),
+  html[data-laolao-mode="metre"]:not([data-pinkie-reduce-motion])
+    .agent-chat__input
+    :is(
+      .agent-chat__suggestion,
+      .agent-chat__input-btn,
+      .chat-settings-chip,
+      .chat-send-btn
+    ):active:not(:disabled):not([aria-disabled="true"]) {
+    transform: translate3d(0, 1px, 0) scale(0.97);
+    transition-duration: var(--motion-instant);
+  }
+}
+
+/* Reduced motion is intentionally not a byte-for-byte copy of the legacy
+ * fallback: that sheet's important press declaration overrode its own reset.
+ * Keep both OS and explicit application reduction effective for these controls. */
+html[data-pinkie-reduce-motion] {
+  --motion-instant: 0.01ms;
+  --motion-fast: 0.01ms;
+  --motion-base: 0.01ms;
+  --motion-slow: 0.01ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html
+    .sidebar
+    :is(
+      .sidebar-brand__icon,
+      .sidebar-footer-icon,
+      .sidebar-session-sort,
+      .laolao-row-btn
+    ):active:not(:disabled):not([aria-disabled="true"]),
+  html
+    .agent-chat__input
+    :is(
+      .laolao-row-btn,
+      .agent-chat__suggestion,
+      .agent-chat__input-btn,
+      .chat-settings-chip,
+      .chat-send-btn
+    ):active:not(:disabled):not([aria-disabled="true"]) {
+    transform: none;
+  }
+}
+
+html[data-pinkie-reduce-motion]
+  .sidebar
+  :is(
+    .sidebar-brand__icon,
+    .sidebar-footer-icon,
+    .sidebar-session-sort,
+    .laolao-row-btn
+  ):active:not(:disabled):not([aria-disabled="true"]),
+html[data-pinkie-reduce-motion]
+  .agent-chat__input
+  :is(
+    .laolao-row-btn,
+    .agent-chat__suggestion,
+    .agent-chat__input-btn,
+    .chat-settings-chip,
+    .chat-send-btn
+  ):active:not(:disabled):not([aria-disabled="true"]) {
+  transform: none;
+}

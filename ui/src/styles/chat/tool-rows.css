@@ -194,7 +194,7 @@ html:not(#p1):not(#p2):not(#p3) .pinkie-process .cle-run::after {
 /* The Product night disclosure chevron is a non-text affordance alongside
    an aria-expanded button. Preserve its old appearance and >=3:1 panel
    contrast without changing the stronger shared label/text color. */
-html[data-pinkie-native-glass="1"][data-pinkie-night]:where(:not([data-laolao-mode="metre"])):not(
+html:is([data-pinkie-night], [data-theme-mode="dark"]):where(:not([data-laolao-mode="metre"])):not(
     #p1
   ):not(#p2):not(#p3)
   .pinkie-process

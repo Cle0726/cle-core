@@ -66,6 +66,8 @@ describe("installSessionListBridge", () => {
     installSessionListBridge(target);
     const bridge = target.PinkieSessionList as PinkieSessionListBridge;
     const source = {
+      render: vi.fn(),
+      handleLinkClick: vi.fn(() => false),
       invalidate: vi.fn(),
       chooseFolder: vi.fn(async () => ({ path: "/fixture" })),
       viewChildren: vi.fn(),
