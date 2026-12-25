@@ -2,7 +2,7 @@
  * 这里只有写死的字符串，不拼任何外来内容。 */
 
 const bean = (cx: number, cy: number, r = 2.2) =>
-  `<circle class="pk-env__bean" cx="${cx}" cy="${cy}" r="${r}"/>`;
+  `<circle class="pk-env__bean" cx="${cx}" cy="${cy}" r="${r * 1.15}"/>`;
 
 const SHAPES = {
   // 项目：系着蝴蝶结的盒子

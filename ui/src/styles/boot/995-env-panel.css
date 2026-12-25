@@ -146,8 +146,8 @@ button.pk-env__row:hover {
 .pk-env__icon {
   flex: none;
   align-self: center;
-  width: 17px;
-  height: 17px;
+  width: 19px;
+  height: 19px;
   color: var(--muted);
 }
 .pk-env__icon svg {
