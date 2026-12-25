@@ -17,6 +17,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -68,6 +69,9 @@ import kotlinx.coroutines.delay
 
 private const val CARD_POLL_MS = 5_000L
 private const val USAGE_POLL_MS = 120_000L
+
+/** Typing settles before the computer is asked. */
+private const val SEARCH_PAUSE_MS = 300L
 
 private enum class HomeSheet { SESSIONS, MENU }
 
@@ -167,7 +171,7 @@ internal fun HomeScreen(
     }
     openCard?.let { card -> CardSheet(cards = app.pinkieCards, card = card, behind = behind, onClose = { openCard = null }) }
     when (sheet) {
-      HomeSheet.SESSIONS -> SessionsSheet(viewModel = viewModel, behind = behind, onClose = { sheet = null })
+      HomeSheet.SESSIONS -> SessionsSheet(app = app, viewModel = viewModel, behind = behind, onClose = { sheet = null })
       HomeSheet.MENU ->
         MenuSheet(
           app = app,
@@ -328,23 +332,27 @@ internal fun visibleSessions(
 }
 
 /** The chats whose shown name contains [query]; [found] is what the computer adds to the rows already here. */
-@Suppress("UNUSED_PARAMETER")
 internal fun searchSessions(
   known: List<ChatSessionEntry>,
   found: List<ChatSessionEntry>,
   query: String,
   mainKey: String,
-): List<ChatSessionEntry> = visibleSessions(known, mainKey)
+): List<ChatSessionEntry> {
+  val words = query.trim()
+  if (words.isEmpty()) return visibleSessions(known, mainKey)
+  // The computer also matches keys and model names, which nobody sees on the rows.
+  return visibleSessions((known + found).distinctBy { it.key }, mainKey).filter { rowTitle(it, mainKey).contains(words, ignoreCase = true) }
+}
 
 /** The computer keeps every main conversation. */
-@Suppress("UNUSED_PARAMETER")
 internal fun canDeleteSession(
   key: String,
   mainKey: String,
-): Boolean = false
+): Boolean = key != mainKey && key != "main" && key != "global" && !key.endsWith(":main")
 
 @Composable
 private fun SessionsSheet(
+  app: NodeApp,
   viewModel: MainViewModel,
   behind: HazeState,
   onClose: () -> Unit,
@@ -354,17 +362,101 @@ private fun SessionsSheet(
   val current by viewModel.chatSessionKey.collectAsState()
   val running by viewModel.pendingRunCount.collectAsState()
   // What was known when the sheet opened; a refresh shows next time, so rows never move under a finger.
-  val known = remember { sessions }
+  var known by remember { mutableStateOf(sessions) }
+  var found by remember { mutableStateOf(emptyList<ChatSessionEntry>()) }
+  var query by rememberSaveable { mutableStateOf("") }
+  var editing by remember { mutableStateOf<ChatSessionEntry?>(null) }
   LaunchedEffect(Unit) { viewModel.refreshChatSessions(limit = 100) }
-  GlassSheet(behind = behind, onClose = onClose, title = "对话") {
-    val rows = visibleSessions(known.ifEmpty { sessions }, mainKey)
-    LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-      if (rows.none { it.key == mainKey }) item { SheetRow("Pinkie", current == mainKey) { open(viewModel, mainKey, onClose) } }
-      items(rows, key = { it.key }) { row -> SheetRow(rowTitle(row, mainKey, sessions), row.key == current) { open(viewModel, row.key, onClose) } }
+  LaunchedEffect(query) {
+    if (query.isBlank()) return@LaunchedEffect
+    delay(SEARCH_PAUSE_MS)
+    found = viewModel.fetchChatSessionList(search = query.trim(), archived = false)
+  }
+
+  // The user's own change shows at once; the refresh keeps the title above the chat right.
+  fun change(edit: (List<ChatSessionEntry>) -> List<ChatSessionEntry>) {
+    known = edit(known.ifEmpty { sessions })
+    found = edit(found)
+    editing = null
+    viewModel.refreshChatSessions(limit = 100)
+  }
+  val chosen = editing
+  GlassSheet(behind = behind, onClose = onClose, title = if (chosen == null) "对话" else rowTitle(chosen, mainKey).take(24)) {
+    if (chosen != null) {
+      SessionEditor(
+        title = rowTitle(chosen, mainKey),
+        canDelete = canDeleteSession(chosen.key, mainKey),
+        onBack = { editing = null },
+        onRename = { name ->
+          app.pinkieChats.rename(chosen.key, name)
+          change { rows -> rows.map { if (it.key == chosen.key) it.copy(displayName = name, label = name) else it } }
+        },
+        onDelete = {
+          app.pinkieChats.delete(chosen.key) {
+            if (viewModel.chatSessionKey.value == chosen.key) viewModel.switchChatSession(viewModel.mainSessionKey.value)
+            change { rows -> rows.filterNot { it.key == chosen.key } }
+          }
+        },
+      )
+    } else {
+      val all = known.ifEmpty { sessions }
+      val rows = searchSessions(all, found, query, mainKey)
+      // The main conversation is always there, even before its first message.
+      val bareMain = all.none { it.key == mainKey } && "Pinkie".contains(query.trim(), ignoreCase = true)
+      GlassField(value = query, onValueChange = { query = it }, label = "搜索", modifier = Modifier.padding(bottom = 10.dp))
+      LazyColumn(
+        // While searching the height stays, so the field does not jump with every letter.
+        modifier = Modifier.weight(1f, fill = false).fillMaxWidth().then(if (query.isBlank()) Modifier.heightIn(max = 420.dp) else Modifier.height(420.dp)),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+      ) {
+        if (bareMain) item { SheetRow("Pinkie", current == mainKey) { open(viewModel, mainKey, onClose) } }
+        items(rows, key = { it.key }) { row -> SheetRow(rowTitle(row, mainKey), row.key == current, onLongClick = { editing = row }) { open(viewModel, row.key, onClose) } }
+        if (rows.isEmpty() && !bareMain) item { Text("没有找到", color = LocalGlass.current.inkSoft, modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) }
+      }
+      MainPill(text = "新对话", enabled = running == 0, modifier = Modifier.fillMaxWidth().padding(top = 14.dp)) {
+        viewModel.startNewChat()
+        onClose()
+      }
     }
-    MainPill(text = "新对话", enabled = running == 0, modifier = Modifier.fillMaxWidth().padding(top = 14.dp)) {
-      viewModel.startNewChat()
-      onClose()
+  }
+}
+
+private enum class EditStep { CHOOSE, RENAME, DELETE }
+
+/** What a long press on a chat opens: a new name, or deleting it after one more yes. */
+@Composable
+private fun SessionEditor(
+  title: String,
+  canDelete: Boolean,
+  onBack: () -> Unit,
+  onRename: suspend (String) -> Unit,
+  onDelete: suspend () -> Unit,
+) {
+  val action = rememberAction()
+  var step by remember { mutableStateOf(EditStep.CHOOSE) }
+  var name by remember { mutableStateOf(title) }
+  Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    when (step) {
+      EditStep.CHOOSE ->
+        GlassGroup {
+          MenuRow("改名") { step = EditStep.RENAME }
+          if (canDelete) {
+            GroupLine()
+            MenuRow("删除") { step = EditStep.DELETE }
+          }
+        }
+      EditStep.RENAME -> GlassField(value = name, onValueChange = { name = it }, label = "名字")
+      EditStep.DELETE -> Text("删除后找不回来，确定删除吗？", style = MaterialTheme.typography.bodyLarge)
+    }
+    Problem(action.problem)
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+      val wide = Modifier.weight(1f)
+      QuietPill(text = "取消", enabled = !action.busy, modifier = wide, onClick = onBack)
+      when (step) {
+        EditStep.CHOOSE -> Unit
+        EditStep.RENAME -> MainPill(text = "保存", enabled = name.isNotBlank() && name.trim() != title, busy = action.busy, modifier = wide) { action.run { onRename(name.trim()) } }
+        EditStep.DELETE -> MainPill(text = "删除", busy = action.busy, modifier = wide) { action.run { onDelete() } }
+      }
     }
   }
 }
@@ -372,8 +464,7 @@ private fun SessionsSheet(
 private fun rowTitle(
   row: ChatSessionEntry,
   mainKey: String,
-  sessions: List<ChatSessionEntry>,
-): String = sessionTitle(row.key, mainKey, sessions).let { if (it == "新对话") friendlySessionName(row.key).take(24) else it }
+): String = sessionTitle(row.key, mainKey, listOf(row)).let { if (it == "新对话") friendlySessionName(row.key).take(24) else it }
 
 private fun open(
   viewModel: MainViewModel,
@@ -388,6 +479,7 @@ private fun open(
 private fun SheetRow(
   title: String,
   selected: Boolean,
+  onLongClick: (() -> Unit)? = null,
   onClick: () -> Unit,
 ) {
   val colors = LocalGlass.current
@@ -402,7 +494,7 @@ private fun SheetRow(
         .fillMaxWidth()
         .clip(Radii.cell)
         .background(if (selected) colors.picked else colors.cell)
-        .clickable(onClick = onClick)
+        .combinedClickable(onLongClickLabel = "改名或删除".takeIf { onLongClick != null }, onLongClick = onLongClick, onClick = onClick)
         .padding(horizontal = 16.dp, vertical = 14.dp),
   )
 }

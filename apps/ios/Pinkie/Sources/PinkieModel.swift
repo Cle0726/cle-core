@@ -23,6 +23,7 @@ final class PinkieModel {
     private(set) var chat: OpenClawChatViewModel?
     private(set) var mainKey = "agent:main:main"
     let cards: PinkieCards
+    let chats: PinkieChats
     let live: PinkieLive
 
     @ObservationIgnored private let api: PinkieAccountAPI
@@ -48,13 +49,14 @@ final class PinkieModel {
             do {
                 return try await gateway.request(method: method, paramsJSON: params, timeoutSeconds: timeout)
             } catch let error as GatewayResponseError {
-                throw PinkieProblem(text: error.message)
+                throw PinkieProblem(text: error.message, code: error.code)
             } catch {
                 try Task.checkCancellation()
                 throw PinkieProblem(text: "电脑没有连上，请稍后再试。")
             }
         }
         self.cards = PinkieCards(request: request)
+        self.chats = PinkieChats(request: request)
         self.live = PinkieLive(request: request)
         self.session = vault.load()
         self.computerId = self.session == nil ? nil : defaults.string(forKey: Self.computerKey)
@@ -284,6 +286,22 @@ final class PinkieModel {
         let agent = self.mainKey.split(separator: ":").dropFirst().first.map(String.init) ?? "main"
         self.chat?.switchSession(to: "agent:\(agent):ios-\(UUID().uuidString.lowercased())")
     }
+
+    func renameChat(_ key: String, to name: String) async throws {
+        try await self.chats.rename(key, to: name)
+        self.chat?.refreshSessions()
+    }
+
+    func deleteChat(_ key: String) async throws {
+        try await self.chats.delete(key)
+        guard let chat else { return }
+        if chat.sessionKey == key {
+            // Pictures still being written belong to the deleted chat, and would hold the page on it.
+            chat.attachments = []
+            chat.switchSession(to: self.mainKey)
+        }
+        chat.refreshSessions()
+    }
 }
 
 /// Chats the user started or can continue; machine-made ones stay out of the way.
@@ -300,11 +318,16 @@ func visibleSessions(_ sessions: [OpenClawChatSessionEntry], mainKey: String) ->
 
 /// The chats whose shown name contains the words; `found` is what the computer adds to the rows already here.
 func searchSessions(_ known: [OpenClawChatSessionEntry], found: [OpenClawChatSessionEntry], query: String, mainKey: String) -> [OpenClawChatSessionEntry] {
-    visibleSessions(known, mainKey: mainKey)
+    let words = query.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !words.isEmpty else { return visibleSessions(known, mainKey: mainKey) }
+    let here = Set(known.map(\.key))
+    // The computer also matches keys and model names, which nobody sees on the rows.
+    return visibleSessions(known + found.filter { !here.contains($0.key) }, mainKey: mainKey)
+        .filter { sessionTitle($0.key, mainKey: mainKey, sessions: [$0]).localizedCaseInsensitiveContains(words) }
 }
 
 /// The computer keeps every main conversation.
-func canDeleteSession(_ key: String, mainKey: String) -> Bool { false }
+func canDeleteSession(_ key: String, mainKey: String) -> Bool { key != mainKey && key != "global" && !":\(key)".hasSuffix(":main") }
 
 func sessionTitle(_ key: String, mainKey: String, sessions: [OpenClawChatSessionEntry]) -> String {
     let entry = sessions.first { $0.key == key }

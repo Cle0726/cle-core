@@ -4,6 +4,7 @@ import ai.openclaw.app.chat.ChatCacheDatabase
 import ai.openclaw.app.gateway.DeviceAuthStore
 import ai.openclaw.app.gateway.DeviceIdentityStore
 import ai.openclaw.app.pinkie.PinkieCards
+import ai.openclaw.app.pinkie.PinkieChats
 import ai.openclaw.app.pinkie.PinkieLink
 import ai.openclaw.app.pinkie.PinkieLiveScreen
 import ai.openclaw.app.pinkie.PinkieShareInbox
@@ -33,6 +34,9 @@ class NodeApp : Application() {
 
   /** What the connected computer wants a yes for. */
   val pinkieCards: PinkieCards by lazy { PinkieCards { method, params, timeoutMs -> ensureRuntime().operatorRequest(method, params, timeoutMs) } }
+
+  /** Renames and deletes conversations on the connected computer. */
+  val pinkieChats: PinkieChats by lazy { PinkieChats { method, params, timeoutMs -> ensureRuntime().operatorRequest(method, params, timeoutMs) } }
 
   /** Text or pictures shared into Pinkie from other apps. */
   val pinkieShare: PinkieShareInbox = PinkieShareInbox()
