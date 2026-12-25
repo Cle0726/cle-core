@@ -18,6 +18,7 @@ targets:
     platform: iOS
     sources:
       - path: Sources
+      - path: Share/ShareInbox.swift
       - path: Assets.xcassets
       # The website's italic serif, used on the membership page.
       - path: Fonts
@@ -34,6 +35,12 @@ targets:
         product: OpenClawChatUI
       - package: OpenClawKit
         product: OpenClawProtocol
+      - target: PinkieShare
+    entitlements:
+      path: Pinkie.entitlements
+      properties: &shared
+        # What is shared from other apps passes through this folder.
+        com.apple.security.application-groups: [group.cv.cle0726.pinkie]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: cv.cle0726.pinkie
@@ -57,6 +64,33 @@ targets:
         # Loopback for the end-to-end test; many school sites still have no TLS, so web pages may load without it.
         NSAppTransportSecurity: {NSAllowsLocalNetworking: true, NSAllowsArbitraryLoadsInWebContent: true}
         ITSAppUsesNonExemptEncryption: false
+  PinkieShare:
+    type: app-extension
+    platform: iOS
+    sources: [Share]
+    entitlements:
+      path: Share/PinkieShare.entitlements
+      properties: *shared
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: cv.cle0726.pinkie.share
+        PRODUCT_NAME: PinkieShare
+        APPLICATION_EXTENSION_API_ONLY: YES
+    info:
+      path: Share/Info.plist
+      properties:
+        CFBundleDisplayName: Pinkie
+        CFBundleDevelopmentRegion: zh_CN
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.share-services
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareViewController
+          NSExtensionAttributes:
+            NSExtensionActivationRule:
+              NSExtensionActivationSupportsText: true
+              NSExtensionActivationSupportsWebURLWithMaxCount: 1
+              NSExtensionActivationSupportsImageWithMaxCount: 8
   PinkieTests:
     type: bundle.unit-test
     platform: iOS
