@@ -3,6 +3,7 @@ import { page } from "vitest/browser";
 import { stats } from "../dom-watch/dom-watch.ts";
 import { createPinkieMotion } from "../motion-boot.ts";
 import { installSplashFx } from "./splash-fx-boot.ts";
+import { createBrowserSplashFxEnv, mountSplashFx } from "./splash-fx.ts";
 import { disposeSplashProgressOwnership } from "./splash-progress-ownership.ts";
 import css from "../../styles/boot/748-splash.css?inline";
 
@@ -134,3 +135,49 @@ it.each(["dispose", "removed", "cleared"] as const)(
     }
   },
 );
+
+it("keeps blur on the first paint and completes the CSS-only focus when WebGL is unavailable", async () => {
+  await page.viewport(820, 800);
+  const style = document.createElement("style");
+  style.textContent = css;
+  document.head.append(style);
+  const host = document.createElement("div");
+  host.className = "laolao-splash";
+  host.innerHTML = `
+    <div class="laolao-splash__progress-shell">
+      <div class="laolao-splash__progress-fill"></div>
+    </div>
+    <span class="laolao-splash__message">正在打开</span>`;
+  document.body.append(host);
+  try {
+    // Real browser styling, with the actual FX module's unsupported path.
+    const env = createBrowserSplashFxEnv(window, document);
+    expect(
+      mountSplashFx({ ...env, canvas: { ...env.canvas, isWebglAvailable: () => false } }, { host }),
+    ).toBeNull();
+    expect(host.classList.contains("laolao-splash--fx")).toBe(false);
+    expect(host.querySelector("canvas")).toBeNull();
+    const focus = host
+      .getAnimations({ subtree: true })
+      .find((animation) => (animation as CSSAnimation).animationName === "laolao-splash-focus")!;
+    expect(focus).toBeDefined();
+    focus.pause();
+    const effect = focus.effect!;
+    expect(effect.getTiming().delay).toBe(700);
+    expect(effect.getTiming().duration).toBe(900);
+    const filterAt = (time: number) => {
+      focus.currentTime = time;
+      return getComputedStyle(host, "::after").filter;
+    };
+    expect(filterAt(0)).toContain("blur(18px)");
+    expect(filterAt(699)).toContain("blur(18px)");
+    const midway = Number(/blur\(([\d.]+)px\)/.exec(filterAt(1150))?.[1]);
+    expect(midway).toBeGreaterThan(0);
+    expect(midway).toBeLessThan(18);
+    expect(filterAt(1600)).toContain("blur(0px)");
+    expect(host.classList.contains("laolao-splash--fx")).toBe(false);
+  } finally {
+    host.remove();
+    style.remove();
+  }
+});

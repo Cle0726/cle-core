@@ -160,7 +160,7 @@ export function installQuiet(
     const next = wantQuiet();
     if (next === quiet) {
       // The splash can resolve directly to a classic mode (false → false).
-      if (!next && doc.readyState !== "loading") {
+      if (!next && doc.readyState === "complete") {
         queueMicrotask(loadLegacy);
       }
       return;
@@ -325,12 +325,18 @@ export function installQuiet(
     observer = observe(root, apply, { attributes: true, attributeFilter: [MODE_ATTR] });
   }
   doc.addEventListener("DOMContentLoaded", loadLegacy, { once: true });
-  if (doc.readyState !== "loading") {
+  // The native module normally runs during interactive readiness, before
+  // deferred classic scripts have finished. The legacy quiet loader waits
+  // for DOMContentLoaded on a classic startup; preserve that boundary.
+  // A genuinely late import may miss DOMContentLoaded, so also try at load.
+  target.addEventListener?.("load", loadLegacy);
+  if (doc.readyState === "complete") {
     queueMicrotask(loadLegacy);
   }
   teardown = () => {
     disposed = true;
     doc.removeEventListener("DOMContentLoaded", loadLegacy);
+    target.removeEventListener?.("load", loadLegacy);
     observer?.disconnect();
     stopRenew();
     for (const rec of modules.values()) {
