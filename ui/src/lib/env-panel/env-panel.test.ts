@@ -39,6 +39,15 @@ afterEach(() => {
 });
 
 describe("environment panel", () => {
+  it("writes no placeholders where there is no project folder", async () => {
+    host["__clekkMemoryUI"] = { open: vi.fn() };
+    open("chat", { "pinkie.fs.git": { repo: false } });
+    await vi.waitFor(() => expect(text()).toContain("记忆"));
+    for (const part of ["不是 git 仓库", "读不到项目", "还没有", "没有改动", "没有远端", "输出"]) {
+      expect(text()).not.toContain(part);
+    }
+  });
+
   it.each(["chat", "project", "thinking", "learning", "unrestricted", "metre"])(
     "has its button in %s mode",
     (mode) => {

@@ -34,7 +34,8 @@ for (const [mode, agent] of modes) {
       name: `envmode-${mode}`,
       route: "chat",
       scenario: scenario(mode, agent),
-      widths: [1440],
+      // 窄窗口只看唠嗑和 Metre：看「环境」键有没有压住别的按钮。
+      widths: mode === "chat" || mode === "metre" ? [1440, 820] : [1440],
       // 学习模式藏着默认的会话列表，换一个看得见的就绪标志。
       ready: ".pk-env-toggle",
       prepare: ({ page }) =>
@@ -43,6 +44,28 @@ for (const [mode, agent] of modes) {
         await page.locator(".pk-env__row").filter({ hasText: "记忆" }).waitFor({ timeout: 30_000 });
         await page.locator("#laolao-splash").waitFor({ state: "hidden", timeout: 30_000 });
         await page.waitForTimeout(1200);
+        // 和「环境」键叠在一起的可点元素，打到日志里。
+        const covered = await page.evaluate(() => {
+          const toggle = document.querySelector(".pk-env-toggle");
+          const a = toggle.getBoundingClientRect();
+          return [...document.querySelectorAll("button, a, select, [role=button]")]
+            .filter((el) => el !== toggle && !el.closest(".pk-env"))
+            .filter((el) => {
+              const b = el.getBoundingClientRect();
+              const style = getComputedStyle(el);
+              return (
+                b.width > 0 &&
+                style.visibility !== "hidden" &&
+                Number(style.opacity) > 0 &&
+                b.left < a.right &&
+                b.right > a.left &&
+                b.top < a.bottom &&
+                b.bottom > a.top
+              );
+            })
+            .map((el) => `${el.className} ${el.getAttribute("aria-label") || el.textContent.trim()}`);
+        });
+        console.log(`OVERLAP ${mode} ${page.viewportSize().width}: ${JSON.stringify(covered)}`);
       },
     });
   } catch (error) {

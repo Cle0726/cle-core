@@ -109,6 +109,7 @@ export function installEnvPanel(win: Window = window): {
   panel.hidden = true;
 
   const sessionKey = () => new URL(win.location.href).searchParams.get("session") || "";
+  const inProject = () => doc.documentElement.dataset["laolaoMode"] === "project";
   // 所有模式都有；页面还没认出是什么模式时先不放。
   const available = () => Boolean(doc.documentElement.dataset["laolaoMode"]);
   const wanted = () => win.localStorage.getItem(OPEN_KEY) === "1";
@@ -395,16 +396,20 @@ export function installEnvPanel(win: Window = window): {
               undefined,
               "branch",
             ),
-            row("远端", git.upstream || "没有远端", undefined, "remote"),
+            ...(git.upstream ? [row("远端", git.upstream, undefined, "remote")] : []),
             ...projectRows(),
           ],
           "",
         ),
       );
     } else {
-      // 唠嗑这类没有项目的会话不用提 git；一行都没有时才说一句。
+      // 唠嗑、想法这类没有项目文件夹的会话：有什么列什么，不写占位的话。只有项目模式要说清楚为什么没有。
       const rows = projectRows();
-      sections.push(section("环境", rows, git ? "不是 git 仓库" : "读不到项目"));
+      if (inProject()) {
+        sections.push(section("环境", rows, git ? "不是 git 仓库" : "读不到项目"));
+      } else if (rows.length) {
+        sections.push(section("环境", rows, ""));
+      }
     }
     if (connectors.length) {
       sections.push(
@@ -427,8 +432,9 @@ export function installEnvPanel(win: Window = window): {
     if (tasks) {
       sections.push(tasks);
     }
-    sections.push(
-      section(
+    if (outputs.length || git?.repo || inProject()) {
+      sections.push(
+        section(
         outputs.length ? `输出 ${outputs.length}` : "输出",
         outputs.map((output) =>
           row(
@@ -441,6 +447,7 @@ export function installEnvPanel(win: Window = window): {
         "还没有",
       ),
     );
+    }
     if (git?.repo) {
       sections.push(changeSection());
     }
