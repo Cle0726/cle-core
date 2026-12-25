@@ -307,12 +307,19 @@ public struct OpenClawChatMessage: Codable, Hashable, Identifiable, Sendable {
         let alreadyContainsAudio = decodedContent.contains { content in
             content.mimeType?.lowercased().hasPrefix("audio/") == true
         }
-        let audioAttachments: [OpenClawChatMessageContent] = alreadyContainsAudio ? [] : mediaPaths
+        // Sound from anyone, and any other file the user sent. The gateway keeps only their paths and kinds.
+        let fromUser = decodedRole.lowercased() == "user"
+        let fileAttachments: [OpenClawChatMessageContent] = mediaPaths
             .enumerated()
             .compactMap { index, mediaPath in
                 guard mediaTypes.indices.contains(index) else { return nil }
                 let mimeType = mediaTypes[index].trimmingCharacters(in: .whitespacesAndNewlines)
-                guard mimeType.lowercased().hasPrefix("audio/") else { return nil }
+                let kind = mimeType.lowercased()
+                if kind.hasPrefix("audio/") {
+                    guard !alreadyContainsAudio else { return nil }
+                } else {
+                    guard fromUser, !kind.isEmpty, !kind.hasPrefix("image/") else { return nil }
+                }
                 return OpenClawChatMessageContent(
                     type: "file",
                     text: nil,
@@ -320,7 +327,7 @@ public struct OpenClawChatMessage: Codable, Hashable, Identifiable, Sendable {
                     fileName: (mediaPath as NSString).lastPathComponent,
                     content: nil)
             }
-        self.content = decodedContent + audioAttachments
+        self.content = decodedContent + fileAttachments
     }
 
     static func displayText(
