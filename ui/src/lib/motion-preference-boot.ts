@@ -74,7 +74,16 @@ export function installMotionPreference(
     return null;
   }
   const root = doc.documentElement;
-  const nativeMatchMedia = target.matchMedia.bind(target);
+  const parserKey = Symbol.for("pinkie.motion.parser-media.v1");
+  const parser = (
+    target.matchMedia as typeof target.matchMedia & {
+      [parserKey]?: {
+        original: NonNullable<MotionTarget["matchMedia"]>;
+        update: (value: boolean) => void;
+      };
+    }
+  )[parserKey];
+  const nativeMatchMedia = parser?.original ?? target.matchMedia.bind(target);
   const read = (): boolean => {
     try {
       const stored = target.localStorage?.getItem(MOTION_REDUCE_STORAGE_KEY);
@@ -118,15 +127,19 @@ export function installMotionPreference(
       }
     }
   }
-  target.matchMedia = function matchMedia(query: string): MediaQueryList {
-    const text = String(query);
-    if (!isReducedMotionQuery(text)) {
-      return nativeMatchMedia(text);
-    }
-    const list = new MotionQueryList(text);
-    lists.add(list);
-    return list as unknown as MediaQueryList;
-  };
+  if (parser) {
+    parser.update(reduce);
+  } else {
+    target.matchMedia = function matchMedia(query: string): MediaQueryList {
+      const text = String(query);
+      if (!isReducedMotionQuery(text)) {
+        return nativeMatchMedia(text);
+      }
+      const list = new MotionQueryList(text);
+      lists.add(list);
+      return list as unknown as MediaQueryList;
+    };
+  }
 
   // --- CSS @media rules ---------------------------------------------------
   const originals = new WeakMap<CSSMediaRule, string>();
@@ -226,6 +239,7 @@ export function installMotionPreference(
     reduce = next;
     root.toggleAttribute(MOTION_REDUCE_ATTRIBUTE, reduce);
     rewriteAll();
+    parser?.update(reduce);
     for (const [list, was] of before) {
       if (list.matches === was) {
         continue;

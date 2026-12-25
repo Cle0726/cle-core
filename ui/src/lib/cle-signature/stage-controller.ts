@@ -1196,7 +1196,14 @@ export function createCleStageController(
     const epoch = ++spaceEpoch;
     let result: Promise<CleSpaceInstance | null> | CleSpaceInstance | null;
     try {
-      result = spaceLoader(candidate, loaderOptions);
+      // The retained Product module captures the signature at evaluation time.
+      // Finish loading it before importing/constructing the stage space.
+      const signatureReady = quietController?.loadSignature?.();
+      result = signatureReady
+        ? Promise.resolve(signatureReady)
+            .catch(() => undefined)
+            .then(() => spaceLoader(candidate, loaderOptions))
+        : spaceLoader(candidate, loaderOptions);
     } catch {
       return false;
     }
@@ -1212,9 +1219,7 @@ export function createCleStageController(
     }
 
     spaceLoading = true;
-    void Promise.resolve(quietController?.loadSignature?.())
-      .catch(() => undefined)
-      .then(() => result)
+    void Promise.resolve(result)
       .then((loaded) => {
         if (epoch !== spaceEpoch) {
           loaded?.dispose();

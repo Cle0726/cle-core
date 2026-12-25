@@ -28,8 +28,7 @@
  * slot is already taken.
  */
 
-import { createCleStageThreeLoader } from "../cle-signature/cle-stage-boot.ts";
-import { createCleSpaceFactory } from "../cle-signature/space.ts";
+import { createCleStageSpaceFactory } from "../cle-signature/cle-stage-boot.ts";
 import { createEngineMenu, type EngineMenu } from "./metre-engine-menu.ts";
 import { mountEngineSettings, type SettingsHost } from "./metre-engine-settings.ts";
 import { createSideLabels } from "./metre-engine-side.ts";
@@ -127,15 +126,13 @@ export function installMetreEngine(
     }
   };
   const menu = createEngineMenu({ doc, win, store, isMetre, repaint });
-  // The native factory owns the signature implementation. Resolve only the
-  // packaged Three runtime; no dynamic import of a retired injection.
-  const loadThree = createCleStageThreeLoader(target);
-  const createSpace = createCleSpaceFactory(async () => {
-    const quiet = asObject(target[QUIET_KEY]);
-    if (typeof quiet?.loadSignature === "function") {
-      await (quiet.loadSignature as () => unknown).call(quiet);
-    }
-    return await loadThree();
+  const createSpace = createCleStageSpaceFactory(target, {
+    prepare: async () => {
+      const quiet = asObject(target[QUIET_KEY]);
+      if (typeof quiet?.loadSignature === "function") {
+        await (quiet.loadSignature as () => unknown).call(quiet);
+      }
+    },
   });
   const stage = createEngineStage({
     doc,

@@ -446,12 +446,17 @@ export function productSettingsPanel({
         if (!p) {
           return;
         }
-        if (id === "custom") {
+        if (id === "custom" && !p.hasCustomTheme) {
           p.onOpenCustomThemeImport?.();
-        } else if (id === "claw" || id === "knot" || id === "dash") {
-          p.setTheme(id);
+        } else if (id === "claw" || id === "knot" || id === "dash" || id === "custom") {
+          if (id !== p.theme) {
+            p.setTheme(id);
+          }
           themes.paint(id);
         }
+        // Opening or selecting an imported theme does not save a new theme.
+        appearanceStatus.textContent = id === "custom" ? "" : "主题已保存到这台设备。";
+        appearanceStatus.dataset.state = id === "custom" ? "" : "success";
       },
     );
     themes.group.classList.add("pinkie-user-settings__segments--wrap");
@@ -542,6 +547,7 @@ export function productSettingsPanel({
         win.dispatchEvent(new CustomEvent("pinkie:study-sound"));
       } catch {
         appearanceStatus.textContent = "声音设置没有保存，请重试。";
+        appearanceStatus.dataset.state = "error";
       }
     }
     function syncSound() {
