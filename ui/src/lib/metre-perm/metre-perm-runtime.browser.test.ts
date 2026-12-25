@@ -147,6 +147,54 @@ describe("W3-5 production controller + stylesheet in Chromium", () => {
     expect(Number.parseFloat(queue.maxHeight)).toBeGreaterThan(0);
     expect(Number.parseFloat(queue.maxHeight)).toBeLessThanOrEqual(280);
   });
+  it("native approval failure stays in the card and emits only a safe diagnostic", async () => {
+    ctrl = installMetrePerm(target);
+    await ctrl!.refresh();
+    const queue: ExecApprovalRequest[] = ["first", "second"].map((id) => ({
+      id,
+      kind: "exec",
+      request: {
+        command: "fixture-private-command",
+        sessionKey: "agent:metre:fixture-private-session",
+        allowedDecisions: ["deny"],
+      },
+      createdAtMs: Date.now(),
+      expiresAtMs: Date.now() + 60000,
+    }));
+    const onDecideFor = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("gateway timeout: fixture-private-payload"))
+      .mockResolvedValueOnce(undefined);
+    const card = document.createElement("openclaw-exec-approval");
+    Object.assign(card, {
+      props: { queue, busy: false, error: null, onDecision: vi.fn(), onDecideFor },
+    });
+    fixture.append(card);
+    await expect.poll(() => card.querySelectorAll(".pk-perm-q").length).toBe(1);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const row = card.querySelector<HTMLElement>(".pk-perm-q__row")!;
+      const deny = row.querySelector<HTMLButtonElement>("button")!;
+      deny.click();
+      await expect.poll(() => row.dataset.error).toBe("没批成：网关暂时没有回应，请稍后再试");
+      expect(deny.disabled).toBe(false);
+      expect(warn.mock.calls).toEqual([["[pinkie-metre-perm] approval decision failed"]]);
+      expect(onDecideFor.mock.calls).toEqual([["second", "deny"]]);
+      deny.click();
+      await expect.poll(() => row.querySelector(".pk-perm-q__done")?.textContent).toBe("已拒绝");
+      expect(onDecideFor.mock.calls).toEqual([
+        ["second", "deny"],
+        ["second", "deny"],
+      ]);
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(request.mock.calls.some((c) => String(c[0]).endsWith(".approval.resolve"))).toBe(
+        false,
+      );
+      expect(card.querySelectorAll(".pk-perm-q")).toHaveLength(1);
+    } finally {
+      warn.mockRestore();
+    }
+  });
   it("native approval component remains single-owner, with one explicit per-row decision", async () => {
     ctrl = installMetrePerm(target);
     await ctrl!.refresh();

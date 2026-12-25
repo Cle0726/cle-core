@@ -1,7 +1,7 @@
 // Maps the Control UI light/dark surfaces onto the terminal's 16-color theme.
 import type { CreateGhosttyTerminalOptions } from "@openclaw/libterminal/browser";
 
-type TerminalTheme = NonNullable<
+export type TerminalTheme = NonNullable<
   NonNullable<CreateGhosttyTerminalOptions["terminalOptions"]>["theme"]
 >;
 
@@ -48,4 +48,52 @@ export function terminalTheme(mode: "dark" | "light"): TerminalTheme {
     cursorAccent: "#0e1015",
     selectionBackground: "rgba(90, 162, 255, 0.32)",
   };
+}
+
+/** RGB channels derived from the workbench's actual shell variables. */
+type Rgb = { r: number; g: number; b: number };
+export interface WorkbenchThemeColors {
+  bg: Rgb;
+  text: Rgb;
+  accent: Rgb;
+  cle: Rgb;
+  dark: boolean;
+}
+
+function hex(color: Rgb, opacity?: number): string {
+  const channels = [color.r, color.g, color.b];
+  if (opacity !== undefined) {
+    channels.push(opacity * 255);
+  }
+  return "#" + channels.map((value) => Math.round(value).toString(16).padStart(2, "0")).join("");
+}
+
+/** Legacy C.le. palette for the workbench only, derived at terminal-open time. */
+export function workbenchTerminalTheme(colors: WorkbenchThemeColors) {
+  const { dark, bg, text, accent, cle } = colors;
+  const background = hex(bg);
+  const cursor = hex(accent);
+  return {
+    background,
+    foreground: hex(text),
+    cursor,
+    cursorAccent: background,
+    selectionBackground: hex(accent, 0.3),
+    black: dark ? "#2a2130" : "#3b3340",
+    red: "#ff6b81",
+    green: dark ? "#5fd3a8" : "#0f9f72",
+    yellow: dark ? "#f6c76f" : "#b7791f",
+    blue: hex(cle),
+    magenta: cursor,
+    cyan: dark ? "#7bd3dd" : "#0e8a96",
+    white: dark ? "#e9e2e7" : "#5c5360",
+    brightBlack: dark ? "#6f6070" : "#8a7f8c",
+    brightRed: "#ff8fa0",
+    brightGreen: "#7fe0bb",
+    brightYellow: "#ffd98a",
+    brightBlue: "#8ccaff",
+    brightMagenta: "#ff9cbc",
+    brightCyan: "#9be3ea",
+    brightWhite: dark ? "#ffffff" : "#2a2130",
+  } satisfies TerminalTheme;
 }

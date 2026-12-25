@@ -527,6 +527,75 @@ describe("W3-5 native Metre permissions", () => {
     controller!.paintApproval();
     expect(host.querySelector(".pk-perm-q")).toBeNull();
   });
+  it.each([
+    ["timeout", new Error("gateway timeout: fixture-private-command")],
+    [
+      "stack",
+      Object.assign(new Error("Cannot read properties of undefined"), {
+        stack: "Error: fixture-private-command\n    at privateApprovalHandler (secret.ts:1:1)",
+      }),
+    ],
+    ["object", { code: "UNAVAILABLE", payload: "fixture-private-payload" }],
+    ["undefined", undefined],
+    ["Chinese", new Error("这条审批已经过期")],
+  ] as const)(
+    "P4 logs one non-leaking diagnostic on a rejected approval (%s), then allows explicit retry",
+    async (kind, failure) => {
+      await start();
+      const host = document.createElement("openclaw-exec-approval");
+      host.innerHTML =
+        '<div class="exec-approval-card"><div class="exec-approval-title"></div><div class="exec-approval-actions"></div></div>';
+      const onDecideFor = vi.fn().mockRejectedValueOnce(failure).mockResolvedValueOnce(undefined);
+      Object.assign(host, {
+        props: {
+          queue: [
+            { id: "first", kind: "exec", request: { command: "first" } },
+            {
+              id: "fixture-private-id",
+              kind: "exec",
+              request: {
+                command: "fixture-private-command",
+                sessionKey: "agent:metre:fixture-private-session",
+                allowedDecisions: ["deny"],
+              },
+            },
+          ],
+          onDecideFor,
+        },
+      });
+      document.body.append(host);
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      try {
+        controller!.paintApproval();
+        const row = host.querySelector<HTMLElement>(".pk-perm-q__row")!;
+        const deny = row.querySelector<HTMLButtonElement>("button")!;
+        expect(deny.textContent).toBe("拒绝");
+        deny.click();
+        expect(deny.disabled).toBe(true);
+        expect(warn).not.toHaveBeenCalled();
+        await flush();
+        expect(deny.disabled).toBe(false);
+        expect(row.dataset.error).toBe(
+          kind === "Chinese" ? "没批成：这条审批已经过期" : "没批成：网关暂时没有回应，请稍后再试",
+        );
+        // The entire diagnostic is a fixed classification, never the original
+        // request, Throwable, stack, session key or other gateway data.
+        expect(warn.mock.calls).toEqual([["[pinkie-metre-perm] approval decision failed"]]);
+        expect(onDecideFor.mock.calls).toEqual([["fixture-private-id", "deny"]]);
+        expect(request.mock.calls.some((c) => c[0].endsWith(".approval.resolve"))).toBe(false);
+        deny.click();
+        await flush();
+        expect(row.querySelector(".pk-perm-q__done")?.textContent).toBe("已拒绝");
+        expect(onDecideFor.mock.calls).toEqual([
+          ["fixture-private-id", "deny"],
+          ["fixture-private-id", "deny"],
+        ]);
+        expect(warn).toHaveBeenCalledTimes(1);
+      } finally {
+        warn.mockRestore();
+      }
+    },
+  );
   it("I4 does not send when plan-mode disable fails", async () => {
     await start();
     detail();

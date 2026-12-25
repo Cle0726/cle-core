@@ -194,3 +194,130 @@ it.each([
     }
   },
 );
+
+function rgba(value: string): number[] {
+  const channels = value.match(/[\d.]+/g)?.map(Number) ?? [];
+  expect(channels.length).toBeGreaterThanOrEqual(3);
+  return [channels[0], channels[1], channels[2], channels[3] ?? 1];
+}
+
+function composite(fg: number[], bg: number[]): number[] {
+  return fg.slice(0, 3).map((channel, index) => channel * fg[3] + bg[index] * (1 - fg[3]));
+}
+
+function luminance(rgb: number[]): number {
+  const linear = rgb.map((value) => {
+    const channel = value / 255;
+    return channel <= 0.03928 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2];
+}
+
+function contrast(a: number[], b: number[]): number {
+  const x = luminance(a);
+  const y = luminance(b);
+  return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+}
+
+it.each(["data-theme-mode", "data-pinkie-night"])(
+  "keeps the native plain-composer night trigger legible in all active states (%s)",
+  async (nightAttribute) => {
+    await page.viewport(1440, 820);
+    const root = document.documentElement;
+    const previousAttributes = [
+      "data-theme-mode",
+      "data-pinkie-night",
+      "data-laolao-plain-composer",
+    ].map((name) => [name, root.getAttribute(name)] as const);
+    root.removeAttribute("data-theme-mode");
+    root.removeAttribute("data-pinkie-night");
+    root.setAttribute(nightAttribute, nightAttribute === "data-theme-mode" ? "dark" : "");
+    root.setAttribute("data-laolao-plain-composer", "");
+    const fixture = document.createElement("div");
+    fixture.style.cssText = "position:fixed;bottom:10px;left:10px;right:10px";
+    fixture.innerHTML = `<div class="agent-chat__composer-combobox"><textarea></textarea></div>
+      <div class="agent-chat__composer-actions"></div><button style="position:fixed;bottom:10px;right:10px">离开思考按钮</button>`;
+    document.body.append(fixture);
+    const style = document.createElement("style");
+    style.textContent = skin + "\n" + nightSkin + "\n" + css;
+    document.head.append(style);
+    const events = new EventTarget();
+    const boot = startDeepThink({
+      document,
+      location: { search: "?session=agent:thinking:night-contrast" },
+      addEventListener: events.addEventListener.bind(events),
+      removeEventListener: events.removeEventListener.bind(events),
+      Pinkie: {},
+      __pinkieMotion: { reduce: true },
+    });
+    try {
+      const button = fixture.querySelector<HTMLButtonElement>(".pinkie-deep-think__btn")!;
+      const picker = page.elementLocator(button);
+      const away = page.getByRole("button", { name: "离开思考按钮", exact: true });
+      const styleOf = () => getComputedStyle(button);
+      // B11-T5's three real night surface colors. Check computed values, not
+      // source strings: the old cascade lost the border in the native-only path.
+      const surfaces = [
+        [20, 15, 23],
+        [36, 27, 41],
+        [42, 32, 48],
+      ];
+      const checkActive = async () => {
+        await expect.poll(() => styleOf().backgroundColor).toBe("rgba(255, 255, 255, 0.07)");
+        await expect.poll(() => styleOf().borderTopColor).toBe("rgba(205, 189, 198, 0.7)");
+        expect(styleOf().boxShadow).toBe("none");
+        expect(styleOf().borderTopWidth).toBe("1px");
+        const stroke = rgba(getComputedStyle(button.querySelector("svg")!).stroke);
+        for (const surface of surfaces) {
+          const fill = composite(rgba(styleOf().backgroundColor), surface);
+          const edge = composite(rgba(styleOf().borderTopColor), surface);
+          expect(contrast(composite(stroke, fill), fill)).toBeGreaterThanOrEqual(3);
+          expect(Math.min(contrast(edge, surface), contrast(edge, fill))).toBeGreaterThanOrEqual(3);
+        }
+      };
+      await away.hover();
+      await expect.poll(() => styleOf().backgroundColor).toBe("rgba(0, 0, 0, 0)");
+      await expect.poll(() => styleOf().borderTopColor).toBe("rgba(0, 0, 0, 0)");
+
+      await picker.hover();
+      expect(button.matches(":hover")).toBe(true);
+      await checkActive();
+
+      await picker.click();
+      expect(button.getAttribute("aria-expanded")).toBe("true");
+      await checkActive();
+
+      await away.hover();
+      expect(button.matches(":hover")).toBe(false);
+      expect(button.getAttribute("aria-expanded")).toBe("true");
+      await checkActive();
+
+      await page
+        .elementLocator(
+          document.querySelector<HTMLButtonElement>(".pinkie-deep-think__item[data-tier='boost']")!,
+        )
+        .click();
+      await away.hover();
+      expect(button.getAttribute("aria-pressed")).toBe("true");
+      expect(button.getAttribute("aria-expanded")).toBe("false");
+      await checkActive();
+      // Actual light-mode appearance must continue to use the pre-existing pink
+      // accent treatment instead of inheriting the night-only rule.
+      root.removeAttribute(nightAttribute);
+      root.setAttribute("data-theme-mode", "light");
+      await expect.poll(() => styleOf().backgroundColor).toBe("rgba(217, 80, 141, 0.14)");
+      await expect.poll(() => styleOf().borderTopColor).toBe("rgba(217, 80, 141, 0.36)");
+    } finally {
+      boot?.dispose();
+      fixture.remove();
+      style.remove();
+      for (const [name, value] of previousAttributes) {
+        if (value === null) {
+          root.removeAttribute(name);
+        } else {
+          root.setAttribute(name, value);
+        }
+      }
+    }
+  },
+);

@@ -1021,6 +1021,9 @@ export function installMetrePerm(target: Target = globalThis as unknown as Targe
                     for (const b of acts.querySelectorAll("button")) {
                       b.disabled = false;
                     }
+                    // Keep a diagnostic for the failed decision without logging
+                    // the gateway error, command, approval ID or session details.
+                    console.warn("[pinkie-metre-perm] approval decision failed");
                     row.dataset.error = "没批成：" + clip(safeError(err), 40);
                   },
                 );

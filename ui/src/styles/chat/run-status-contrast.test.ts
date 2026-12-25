@@ -94,3 +94,29 @@ it("styles a legacy-owned fixed run bar even without the injection", () => {
     frame.remove();
   }
 });
+
+it.each(["slow", "warn", "done"])(
+  "keeps the retired fixed-bar sheet's %s state readable instead of restoring low-contrast legacy ink",
+  (tone) => {
+    const frame = document.createElement("iframe");
+    document.body.append(frame);
+    try {
+      const doc = frame.contentDocument!;
+      const sheet = doc.createElement("style");
+      sheet.textContent = css.replace(/^@import[^;]+;/gm, "");
+      doc.head.append(sheet);
+      doc.body.innerHTML = `<section class="pk-run is-shown" data-layout="bar" data-tone="${tone}"><div class="pk-run__body"><span class="pk-run__text">运行状态</span></div></section>`;
+      const computed = (selector: string) =>
+        frame.contentWindow!.getComputedStyle(doc.querySelector(selector)!);
+      const ink = computed(".pk-run__text").color;
+      const background = computed(".pk-run__body").backgroundImage;
+      expect(ink).toBe("rgb(131, 26, 74)");
+      checkInk(ink, background, false);
+      // Negative control: the exact old Product color does not meet the
+      // same 4.5:1 threshold on the same actual translucent glass stops.
+      expect(() => checkInk("#c2457c", background, false)).toThrow();
+    } finally {
+      frame.remove();
+    }
+  },
+);

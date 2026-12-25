@@ -2072,16 +2072,12 @@ export function mountNativeWorkbench(life, loadWorkbenchMonaco) {
     trackTerminalInput: (id, text) => terminalContext.input(id, text),
     scheduleContextSync: contextSoon,
     adoptTerminalSession: adoptTerminalContext,
-    ghosttyModuleUrl: "",
     getThemeColors: themeColors,
     togglePanel,
     shellQuote,
     absolute,
     currentSessionKey: sessionKey,
   });
-  // The native terminal element owns its renderer and receives themeMode at
-  // construction. Do not import an old hashed bundle or patch its prototype.
-  const panelTerminal = { ...terminalBridge, patchGhostty: async () => {} };
   const { parkTerminal, terminalType, terminalCd } = terminalBridge;
   listen(window, "beforeunload", terminalBridge.handleBeforeUnload);
   function renderPanel() {
@@ -2101,7 +2097,7 @@ export function mountNativeWorkbench(life, loadWorkbenchMonaco) {
       },
       togglePanel,
       getMonaco: () => window.monaco,
-      terminalBridge: panelTerminal,
+      terminalBridge,
       isLightTheme: () => root.classList.contains("is-light"),
       basename,
       dirname,

@@ -81,6 +81,9 @@ html:is([data-theme-mode="dark"], [data-pinkie-night]) .pinkie-deep-think__btn {
 }
 html:is([data-theme-mode="dark"], [data-pinkie-night])
   .pinkie-deep-think__btn:is(:hover, [aria-expanded="true"], .is-selected) {
+  background: rgba(255, 255, 255, 0.07);
+  border-color: rgba(205, 189, 198, 0.7);
+  box-shadow: none;
   color: #f28ab8;
 }
 
