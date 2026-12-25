@@ -644,3 +644,14 @@ html:is(
     background: #3a2030;
   }
 }
+
+/* The status text on the active root, circle and body inherits the legacy
+   night mute token. Explicit text/meta/button colors remain independent. */
+html:is(
+    [data-pinkie-night],
+    [data-theme-mode="dark"],
+    :where(:not([data-theme-mode]))[data-theme="dark"]
+  )
+  .pk-run {
+  color: var(--n-muted, #a8959f);
+}

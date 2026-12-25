@@ -665,7 +665,10 @@ export function createMetreHome(deps: MetreHomeDeps): MetreHome {
         deps.stage?.melody?.(line, manual);
       }
     };
-    if (animate && line.childNodes.length) {
+    // Automatic rotation keeps its leave fade. An explicit "换一句" click
+    // must commit text and aria together in this event, so rapid clicks always
+    // replace the active quick melody rather than waiting behind a stale line.
+    if (!manual && animate && line.childNodes.length) {
       line.classList.add("is-leave");
       renderTimer = setTimer(write, 220);
     } else {

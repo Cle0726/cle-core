@@ -22,11 +22,13 @@ import {
 } from "../../../lib/chat/tool-display.ts";
 import { localizedChromeLabel, localizedToolDetail } from "../phrases.ts";
 import { installToolKind } from "../tool-kind-bridge.ts";
+import { hasLegacyToolStreamOwner, installToolStreamBridge } from "../tool-stream-bridge.ts";
 import { resolveToolRowKind } from "../tool-stream-display.ts";
 import type { SidebarContent } from "./chat-sidebar.ts";
 
 if (typeof window !== "undefined") {
   installToolKind(window);
+  installToolStreamBridge(window);
 }
 
 type FullMessageRequest = NonNullable<SidebarContent["fullMessageRequest"]>;
@@ -34,7 +36,7 @@ type FullMessageRequest = NonNullable<SidebarContent["fullMessageRequest"]>;
 export function renderToolStreamRowDecor(kind: string, live?: boolean) {
   // The legacy injection owns these decorations until it is removed. Keep
   // data-tool-kind / data-tool-live on the row for skin and app consumers.
-  if (typeof window !== "undefined" && Reflect.get(window, "__laolaoToolStream")) {
+  if (typeof window !== "undefined" && hasLegacyToolStreamOwner(window)) {
     return nothing;
   }
   return html`

@@ -181,6 +181,66 @@ describe("W3-5 native Metre permissions", () => {
     detail();
     expect(document.querySelector(".pk-perm-pop")!.textContent).toContain("工作目录没读到");
   });
+  it.each([
+    [new Date(2026, 2, 15, 13).getTime(), "13:00"],
+    [new Date(2026, 2, 16, 1).getTime(), "3 月 16 日 01:00"],
+    [new Date(2026, 2, 15, 13).toISOString(), "13:00"],
+  ] as const)("shows a quota reset from the gateway clock: %s", async (resetAt, label) => {
+    vi.setSystemTime(new Date(2026, 2, 15, 12));
+    handlers["usage.status"] = () => ({
+      providers: [
+        { displayName: "Claude", windows: [{ label: "5h", usedPercent: 60, resetAt }] },
+        { displayName: "Other", windows: [{ label: "week", usedPercent: 20 }] },
+      ],
+    });
+    await start();
+    detail();
+    const row = [...document.querySelectorAll(".pk-perm-pop__row")].find(
+      (r) => r.children[0].textContent === "额度",
+    );
+    expect(row?.children[1].textContent).toBe(`Claude 5h 还剩 40% · ${label} 重置`);
+    expect(controller!.snapshot().quota?.resetAt).toBe(new Date(resetAt).toISOString());
+  });
+  it.each([undefined, null, "", "invalid-date", Number.NaN, Infinity, 1e20, {}])(
+    "never emits an invalid quota reset label: %s",
+    async (resetAt) => {
+      handlers["usage.status"] = () => ({
+        providers: [
+          { displayName: "Claude", windows: [{ label: "5h", usedPercent: 60, resetAt }] },
+        ],
+      });
+      await start();
+      detail();
+      const row = [...document.querySelectorAll(".pk-perm-pop__row")].find(
+        (r) => r.children[0].textContent === "额度",
+      );
+      expect(row?.children[1].textContent).toBe("Claude 5h 还剩 40%");
+      expect(controller!.snapshot().quota?.resetAt).toBeNull();
+    },
+  );
+  it("keeps hashless and malformed writes and foreign session usage fail-closed", async () => {
+    handlers["sessions.usage"] = () => ({
+      sessions: [{ key: peer, model: "foreign-model", usage: { totalTokens: 999, totalCost: 1 } }],
+    });
+    await start();
+    handlers["exec.approvals.get"] = () => ({ file: { version: 1, agents: null } });
+    await expect(controller!.setLevel("off")).rejects.toThrow("审批配置没读到");
+    handlers["exec.approvals.get"] = () => ({
+      file: { version: 1, agents: null },
+      hash: "fixture",
+    });
+    await expect(controller!.setLevel("off")).rejects.toThrow("审批配置格式异常");
+    expect(request.mock.calls.filter((c) => c[0] === "exec.approvals.set")).toHaveLength(0);
+    expect(controller!.snapshot().usage).toBeNull();
+    detail();
+    const rows = Object.fromEntries(
+      [...document.querySelectorAll(".pk-perm-pop__row")].map((r) => [
+        r.children[0].textContent,
+        r.children[1].textContent,
+      ]),
+    );
+    expect(rows).toMatchObject({ 模型: "—", 本会话令牌: "—", 本会话花费: "—" });
+  });
   it("cleans a stale expiry alias when the native subtitle changes or leaves Metre", async () => {
     await start();
     const host = document.createElement("openclaw-exec-approval");
