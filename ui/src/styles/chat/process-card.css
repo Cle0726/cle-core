@@ -154,8 +154,16 @@ html:where(:not([data-laolao-mode="metre"])):not([data-pinkie-night]):not(
   margin: 2px 0 8px;
   padding: 2px 14px 2px 4px;
   border-radius: 999px;
-  color: var(--cle-mute, #805269);
-  background: var(--card, #fffdfe);
+  color: #805269;
+  background: rgba(255, 253, 254, 0.78);
+  box-shadow:
+    inset 0 0 0 1px rgba(217, 89, 143, 0.14),
+    0 4px 14px rgba(111, 45, 74, 0.05);
+  font-size: 13px;
+  transition:
+    opacity 0.45s,
+    transform 0.45s;
+  animation: pinkie-process-in 0.36s cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 :where(.pinkie-process__status:not(laolao-process-status:defined)) .pinkie-status.is-gone {
   opacity: 0;

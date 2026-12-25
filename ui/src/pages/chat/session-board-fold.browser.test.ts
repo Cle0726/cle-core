@@ -62,3 +62,46 @@ it("folds and unfolds the real Pinkie board with keyboard focus on the same togg
     style.remove();
   }
 });
+
+it("repairs an externally cached pill tooltip after a second real list refresh", async () => {
+  const root = document.createElement("div");
+  document.body.append(root);
+  let now = 1_000_000;
+  const sessions = ["a", "b"].map((id) => ({
+    key: `agent:main:${id}`,
+    hasActiveRun: true,
+    status: "running",
+    updatedAt: now,
+  }));
+  const request = vi.fn(async (method: string) =>
+    method === "sessions.list" ? { sessions } : { approvals: [] },
+  );
+  const controller = new SessionBoardController({
+    requestUpdate: () => render(controller.renderPill(), root),
+    getClient: () => ({ request }),
+    openSession: () => {},
+    now: () => now,
+  });
+  try {
+    controller.attach();
+    controller.noteSessionsChanged();
+    const pill = () => root.querySelector<HTMLButtonElement>(".pk-sb-pill")!;
+    await expect.poll(() => pill()?.title).toBe("2 个在跑");
+    expect(pill().dataset.pinkieTooltip).toBe("2 个在跑");
+    expect(request.mock.calls.filter(([method]) => method === "sessions.list")).toHaveLength(1);
+    const samePill = pill();
+    samePill.dataset.pinkieTooltip = "都歇着呢";
+    now += 6000;
+    controller.noteSessionsChanged();
+    await expect
+      .poll(() => request.mock.calls.filter(([method]) => method === "sessions.list").length)
+      .toBe(2);
+    await expect.poll(() => pill().dataset.pinkieTooltip).toBe("2 个在跑");
+    expect(pill()).toBe(samePill);
+    expect(pill().title).toBe("2 个在跑");
+    expect(pill().textContent?.trim()).toBe("在跑 2");
+  } finally {
+    controller.detach();
+    root.remove();
+  }
+});

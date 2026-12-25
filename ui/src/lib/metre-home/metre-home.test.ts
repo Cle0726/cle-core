@@ -437,6 +437,50 @@ describe("createMetreHome render", () => {
     expect(label?.textContent).toBe("");
     expect(line()?.textContent).toContain("小鹿");
   });
+  it("commits every manual prompt immediately and cancels an older automatic fade", () => {
+    const finishLine = vi.fn();
+    const melody = vi.fn();
+    let reduce = false;
+    const { home, timer } = makeEnv({
+      stage: { finishLine, melody },
+      isReducedMotion: () => reduce,
+      getPromptsData: () => ({
+        categories: [{ id: "koan", user: Array.from({ length: 10 }, (_, i) => `提示[[${i}]]`) }],
+      }),
+    });
+    try {
+      home.attach();
+      timer.runAt(0);
+      home.show();
+      expect(line()?.classList.contains("is-leave")).toBe(true);
+      const automatic = home.current?.text;
+      melody.mockClear();
+      const next = box()!.querySelector<HTMLButtonElement>(".pk-metre-prompt__next")!;
+      for (let i = 0; i < 6; i++) {
+        next.click();
+        expect(line()?.textContent).toBe(stripMarks(home.current!.text));
+        expect(line()?.getAttribute("aria-label")).toBe(line()?.textContent);
+        expect(line()?.classList.contains("is-leave")).toBe(false);
+      }
+      const final = home.current?.text;
+      expect(final).not.toBe(automatic);
+      expect(melody).toHaveBeenCalledTimes(6);
+      expect(melody).toHaveBeenLastCalledWith(line(), true);
+      timer.runAt(220);
+      timer.runAt(208);
+      expect(line()?.textContent).toBe(stripMarks(final));
+      expect(melody).toHaveBeenCalledTimes(6);
+
+      reduce = true;
+      window.dispatchEvent(new Event("pinkie:motion-change"));
+      next.click();
+      expect(line()?.textContent).toBe(line()?.getAttribute("aria-label"));
+      expect(line()?.classList.contains("is-enter")).toBe(false);
+      expect(melody).toHaveBeenCalledTimes(6);
+    } finally {
+      home.destroy();
+    }
+  });
   it("re-renders with the leave animation when motion is allowed", () => {
     const { home, timer } = makeEnv({ getPromptsData: () => renderData });
     home.sync();
