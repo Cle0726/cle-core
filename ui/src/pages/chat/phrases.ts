@@ -7,7 +7,7 @@
 // upstream Control UI; native cle-core code can call these functions at render
 // time instead, with the same exact-phrase table and context scoping rules.
 
-import { i18n } from "../../i18n/index.ts";
+import { i18n, type Locale } from "../../i18n/index.ts";
 import { localizeToolDetailZh } from "../../lib/cle-signature/tool-detail-zh.ts";
 
 /**
@@ -15,8 +15,11 @@ import { localizeToolDetailZh } from "../../lib/cle-signature/tool-detail-zh.ts"
  * injected rewriter's zh-CN-only surface. English (and all other locales) keep
  * the original upstream string so no existing locale is disturbed.
  */
-export function localizedChromeLabel(value: string, element?: ScopeElement | null): string {
-  const locale = i18n.getLocale();
+export function localizedChromeLabel(
+  value: string,
+  element?: ScopeElement | null,
+  locale: Locale = i18n.getLocale(),
+): string {
   // The retained Metre shell folds these exact footer aria labels. Localize
   // just this integration surface even when the upstream locale is English.
   const metreFooter =
