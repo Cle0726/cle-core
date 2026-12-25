@@ -92,6 +92,12 @@ describe("K6 W4-Prep: pinned native base skin parity", () => {
     border-radius: 18px !important;
     overflow: hidden;`,
         );
+        // Wave 9A (2ba8b935) preserves the additional native new-session
+        // glyph in collapsed mode. Reverse only that reviewed selector
+        // extension to retain the independently pinned Product digest.
+        const collapsedNativeGlyph = "> :not(.sidebar-new-session__icon, .pinkie-new-session-ic) {";
+        expect(css.split(collapsedNativeGlyph)).toHaveLength(2);
+        css = css.replace(collapsedNativeGlyph, "> :not(.sidebar-new-session__icon) {");
         // W4's managed-row variable bridge retains the original defaults and
         // normalizes only the two reviewed declaration values for source parity.
         const bridge = [

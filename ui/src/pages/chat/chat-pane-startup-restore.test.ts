@@ -246,7 +246,7 @@ describe("chat-pane startup ask-user restore", () => {
     settleRefresh();
     await flush();
     expect(h.restoreFromHistory).toHaveBeenCalledTimes(1);
-    expect(h.restoreFromHistory).toHaveBeenCalledWith(h.chatMessages);
+    expect(h.restoreFromHistory).toHaveBeenCalledWith(h.chatMessages, SESSION);
     expect(h.sendPendingSkillWorkshopRevision).toHaveBeenCalledWith(SESSION);
   });
 

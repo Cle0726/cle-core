@@ -115,6 +115,7 @@ import { createNativeLiveVoice } from "./live-voice-native.ts";
 import { isChatPaneBusy } from "./message-actions-helpers.ts";
 import {
   createMessageActionsRuntime,
+  focusMessageActionEntry,
   type MessageActionsRuntime,
 } from "./message-actions-runtime.ts";
 import {
@@ -162,6 +163,7 @@ import "./components/side-by-side-panel.ts";
 import { clearChatMessagesFromCache } from "./session-message-cache.ts";
 import {
   interceptSideBySideComposerSend,
+  isSideBySidePaneBusy,
   resolveNativeSideBySideSnapshot,
   startSideBySideController,
   type SideBySideController,
@@ -686,10 +688,23 @@ class ChatPane extends LitElement {
           ? pageState.client.request(method, params)
           : Promise.reject(new Error("网关未连接")),
       sessionKey: () => pageState.sessionKey,
-      busy: () => isChatPaneBusy(pageState),
-      reload: async () => {
-        await loadChatHistory(pageState);
+      busy: () =>
+        this.state !== pageState ||
+        isChatPaneBusy(pageState) ||
+        isSideBySidePaneBusy(this.sideBySideController, pageState.sessionKey),
+      reload: async (key) => {
+        if (this.state === pageState && pageState.sessionKey === key) {
+          await loadChatHistory(pageState);
+        }
       },
+      focus: (key, entryId, current) =>
+        focusMessageActionEntry(
+          this,
+          () => (this.state === pageState ? pageState : null),
+          key,
+          entryId,
+          current,
+        ),
       changed: () => {
         this.messageActionsVersion += 1;
         this.requestUpdate();
@@ -2016,12 +2031,15 @@ class ChatPane extends LitElement {
         state.chatReplyTarget = target;
         state.requestUpdate?.();
       },
-      isPaneBusy: isChatPaneBusy({
-        chatRunId: state.chatRunId,
-        chatSending: state.chatSending,
-        chatStream: state.chatStream,
-      }),
-      onEditMessage: (detail) => handleEditChatMessage(state, detail),
+      isPaneBusy:
+        isChatPaneBusy(state) || isSideBySidePaneBusy(this.sideBySideController, state.sessionKey),
+      onEditMessage: (detail) =>
+        this.state !== state ||
+        this.attachmentSessionGeneration !== attachmentSessionGeneration ||
+        state.sessionKey !== attachmentSessionKey ||
+        isSideBySidePaneBusy(this.sideBySideController, state.sessionKey)
+          ? false
+          : handleEditChatMessage(state, detail),
       sideBySidePanel:
         sideBySideSnapshot?.view && sideBySideSnapshot.sessionKey
           ? ({
