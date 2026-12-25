@@ -27,6 +27,10 @@ class PinkieDraft {
   var sending by mutableStateOf(false)
     private set
 
+  /** Which picked file is not here, and why. */
+  var refusal by mutableStateOf<String?>(null)
+    private set
+
   // The last send that got no answer: it may have arrived.
   private var held: Held? = null
 
@@ -36,6 +40,16 @@ class PinkieDraft {
     val words: String,
     val files: List<PendingAttachment>,
   )
+
+  /** The user changed the words. */
+  fun type(words: String) {
+    text = words
+  }
+
+  /** Takes in what was picked or shared. */
+  internal fun add(picked: List<PickedFile>) {
+    picked.filterIsInstance<PickedFile.Ready>().forEach { files.add(it.file) }
+  }
 
   suspend fun send(
     session: String,

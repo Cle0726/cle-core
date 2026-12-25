@@ -2410,6 +2410,10 @@ internal fun parseChatMessageContent(el: JsonElement): ChatMessageContent? {
   }
 }
 
+/** How long to wait for the computer's answer to a request of [chars] characters. */
+@Suppress("UNUSED_PARAMETER")
+internal fun gatewayRequestTimeoutMs(chars: Int): Long = 15_000L
+
 internal fun parseChatMessageContents(obj: JsonObject): List<ChatMessageContent> {
   val content =
     obj["content"].asArrayOrNull()?.mapNotNull(::parseChatMessageContent)

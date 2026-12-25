@@ -462,7 +462,7 @@ private fun Composer(
     val arrived = shared ?: return@LaunchedEffect
     val loaded =
       withContext(Dispatchers.IO) {
-        arrived.images.mapNotNull { uri ->
+        arrived.files.mapNotNull { uri ->
           try {
             loadSizedImageAttachment(resolver, uri)
           } catch (_: IOException) {

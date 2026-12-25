@@ -206,6 +206,11 @@ struct IOSGatewayChatTransport: OpenClawChatTransport {
         return contract
     }
 
+    /// How long to wait for the computer's answer to a message of this size.
+    static func chatSendTimeoutSeconds(paramsBytes _: Int) -> Int {
+        35
+    }
+
     static func agentWaitRequestTimeoutSeconds(timeoutMs: Int) -> Int {
         max(1, Int(ceil(Double(timeoutMs) / 1000.0)) + 5)
     }

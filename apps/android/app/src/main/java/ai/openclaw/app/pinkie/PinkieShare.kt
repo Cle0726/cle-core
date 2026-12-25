@@ -14,7 +14,7 @@ private const val MAX_SHARED_IMAGES = 8
 /** Text or pictures sent to Pinkie from another app's Share menu. */
 data class PinkieSharedDraft(
   val text: String = "",
-  val images: List<Uri> = emptyList(),
+  val files: List<Uri> = emptyList(),
   val id: Long = 0L,
 )
 
@@ -62,7 +62,7 @@ fun parseShareIntent(intent: Intent?): PinkieSharedDraft? {
         .take(MAX_SHARED_IMAGES)
     }
   if (text.isEmpty() && images.isEmpty()) return null
-  return PinkieSharedDraft(text = text, images = images)
+  return PinkieSharedDraft(text = text, files = images)
 }
 
 private fun clipDataUris(intent: Intent): List<Uri> {
