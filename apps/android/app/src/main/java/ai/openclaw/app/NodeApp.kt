@@ -5,6 +5,7 @@ import ai.openclaw.app.gateway.DeviceAuthStore
 import ai.openclaw.app.gateway.DeviceIdentityStore
 import ai.openclaw.app.pinkie.PinkieCards
 import ai.openclaw.app.pinkie.PinkieChats
+import ai.openclaw.app.pinkie.PinkieDraft
 import ai.openclaw.app.pinkie.PinkieLink
 import ai.openclaw.app.pinkie.PinkieLiveScreen
 import ai.openclaw.app.pinkie.PinkieShareInbox
@@ -40,6 +41,9 @@ class NodeApp : Application() {
 
   /** Text or pictures shared into Pinkie from other apps. */
   val pinkieShare: PinkieShareInbox = PinkieShareInbox()
+
+  /** The composer's words and pictures, so leaving the chat page loses neither. */
+  val pinkieDraft: PinkieDraft = PinkieDraft()
 
   /** The user's classes, kept on this phone. */
   val schools: SchoolMemory by lazy { SchoolMemory(read = { prefs.getString("pinkie.schools") }, write = { prefs.putString("pinkie.schools", it) }) }

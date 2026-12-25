@@ -144,3 +144,47 @@ describe("Study Desk rail controls", () => {
     },
   );
 });
+
+describe("Study Desk embedded bookshelf background", () => {
+  it.each([
+    [820, false],
+    [820, true],
+    [1440, false],
+    [1440, true],
+  ] as const)("matches the retained desk stylesheet at %dpx (dark=%s)", (width, night) => {
+    withDesk(width, night, (doc, view, desk) => {
+      doc.documentElement.setAttribute("data-pinkie-study-desk", "");
+      desk.innerHTML =
+        '<section class="desk-page" data-view="library"><section class="pinkie-library">' +
+        '<article class="pinkie-library__card">书架</article></section></section>';
+      const library = desk.querySelector<HTMLElement>(".pinkie-library")!;
+      const card = desk.querySelector<HTMLElement>(".pinkie-library__card")!;
+      const appearance = () => {
+        const computed = view.getComputedStyle(library);
+        return {
+          background: computed.backgroundColor,
+          backdrop: computed.backdropFilter,
+          border: computed.borderWidth,
+          cardBackground: view.getComputedStyle(card).backgroundColor,
+        };
+      };
+
+      const native = appearance();
+      // The product links the v1 sheet after the ink layer. Its night token
+      // wins the equal-specificity custom property and its original drawer
+      // declaration makes that translucent background authoritative.
+      const legacy = doc.createElement("style");
+      legacy.textContent = `
+        #pinkie-study-desk { --glass-strong: rgba(255,251,249,.8); }
+        #pinkie-study-desk[data-theme="night"] { --glass-strong: rgba(32,26,38,.78); }
+        #pinkie-study-desk :is(.laolao-learning-notes,.pinkie-library) { background:var(--glass-strong)!important; }
+      `;
+      doc.head.append(legacy);
+      const mixed = appearance();
+      expect(mixed.background).toBe(night ? "rgba(32, 26, 38, 0.78)" : "rgb(250, 246, 241)");
+      expect(native).toEqual(mixed);
+      expect(native.cardBackground).toBe(night ? "rgb(28, 22, 32)" : "rgb(250, 246, 241)");
+      expect(native.backdrop).toBe("none");
+    });
+  });
+});

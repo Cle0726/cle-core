@@ -112,6 +112,20 @@ data class ChatHistory(
   val inFlightRun: ChatInFlightRun? = null,
 )
 
+/** What became of a message from a composer that keeps it until the computer has it. */
+enum class ChatSendOutcome {
+  Sent,
+
+  /** Nothing left the phone. */
+  Offline,
+
+  /** The computer said no. */
+  Refused,
+
+  /** It may or may not have arrived. */
+  Unconfirmed,
+}
+
 /**
  * User-selected attachment payload sent to the gateway as inline base64.
  */

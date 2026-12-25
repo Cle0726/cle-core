@@ -104,6 +104,12 @@ function levelOf(file: unknown) {
     defaultAsk: str(d.ask) || undefined,
   });
 }
+// usage.status returns epoch milliseconds; older gateways may return ISO text.
+// Keep the controller's string/null snapshot contract while rejecting invalid dates.
+function quotaResetAt(value: unknown): string | null {
+  const date = new Date(typeof value === "number" ? value : Date.parse(str(value)));
+  return Number.isFinite(date.getTime()) ? date.toISOString() : null;
+}
 function quotaOf(result: unknown): QuotaWindow | null {
   let best: QuotaWindow | null = null;
   for (const p of array(rec(result).providers).map(rec)) {
@@ -116,7 +122,7 @@ function quotaOf(result: unknown): QuotaWindow | null {
         provider: str(p.displayName) || str(p.provider),
         label: str(w.label),
         remaining: Math.max(0, Math.round(100 - used)),
-        resetAt: str(w.resetAt) || null,
+        resetAt: quotaResetAt(w.resetAt),
       });
     }
   }

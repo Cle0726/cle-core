@@ -211,6 +211,18 @@ describe("Wave 6D3 independent foundation regressions", () => {
     expect(css).toMatch(/data-pinkie-reduce-motion[\s\S]*?animation:\s*none/);
     expect(css).toMatch(/prefers-reduced-motion:\s*reduce/);
     expect(css).toMatch(/data-(?:pinkie-night|laolao-night)/);
-    expect(css).not.toMatch(/!\s*important/);
+    // Only the seven legacy icon motion opt-out declarations are authorized;
+    // preserve the no-important guard everywhere else.
+    const expected = [
+      /html\[data-pinkie-reduce-motion\] \.pinkie-ic \*\s*\{\s*animation:\s*none\s*!important;\s*transition:\s*none\s*!important;\s*\}/,
+      /html\[data-pinkie-reduce-motion\] :is\(button, a, summary, label, \[role\]\) svg\s*\{\s*animation:\s*none\s*!important;\s*transition:\s*none\s*!important;\s*transform:\s*none\s*!important;\s*\}/,
+      /@media \(prefers-reduced-motion: reduce\)\s*\{\s*\.pinkie-ic \*,\s*:is\(button, a, summary, label, \[role\]\) svg\s*\{\s*(?:\/\*[^*]*\*\/\s*)?--pinkie-reduced-motion-duration:\s*0s;\s*animation:\s*none\s*!important;\s*transition:\s*none\s*!important;\s*\}\s*\}/,
+    ];
+    let other = css;
+    for (const rule of expected) {
+      expect(other).toMatch(rule);
+      other = other.replace(rule, "");
+    }
+    expect(other).not.toMatch(/!\s*important/);
   });
 });

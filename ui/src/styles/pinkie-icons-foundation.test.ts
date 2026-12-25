@@ -91,7 +91,7 @@ describe("825 icons fallback", () => {
     }
   });
 
-  it("honors the legacy dark marker and resets ordinary control SVG motion without forced priority", () => {
+  it("honors the legacy dark marker and resets ordinary control SVG motion with the exact legacy opt-out priorities", () => {
     const { doc, rules } = fixture(
       `<button><svg id="control"></svg><svg class="pinkie-ic"></svg></button><article><svg id="content"></svg></article>`,
     );
@@ -109,6 +109,61 @@ describe("825 icons fallback", () => {
     doc.documentElement.setAttribute("data-pinkie-reduce-motion", "");
     expect(declaration(base, control, "transform")).toBe("none");
     expect(declaration(base, content, "transform")).toBeUndefined();
-    expect(css).not.toMatch(/!\s*important|light-dark\(/);
+    // Only the seven legacy reset declarations may override inline motion.
+    // Never grant important priority to normal motion, content or unrelated UI.
+    const priorities = (nodes: CSSRule[], media = ""): string[][] =>
+      nodes.flatMap((rule) => {
+        if (rule.type === CSSRule.MEDIA_RULE) {
+          const group = rule as CSSMediaRule;
+          return priorities(Array.from(group.cssRules), group.conditionText);
+        }
+        if (rule.type !== CSSRule.STYLE_RULE) {
+          return [];
+        }
+        const styleRule = rule as CSSStyleRule;
+        return Array.from(styleRule.style)
+          .filter((name) => styleRule.style.getPropertyPriority(name) === "important")
+          .map((name) => [
+            media,
+            styleRule.selectorText.replace(/\s+/g, " "),
+            name,
+            styleRule.style.getPropertyValue(name),
+          ]);
+      });
+    expect(priorities(rules)).toEqual([
+      ["", "html[data-pinkie-reduce-motion] .pinkie-ic *", "animation", "none"],
+      ["", "html[data-pinkie-reduce-motion] .pinkie-ic *", "transition", "none"],
+      [
+        "",
+        "html[data-pinkie-reduce-motion] :is(button, a, summary, label, [role]) svg",
+        "animation",
+        "none",
+      ],
+      [
+        "",
+        "html[data-pinkie-reduce-motion] :is(button, a, summary, label, [role]) svg",
+        "transition",
+        "none",
+      ],
+      [
+        "",
+        "html[data-pinkie-reduce-motion] :is(button, a, summary, label, [role]) svg",
+        "transform",
+        "none",
+      ],
+      [
+        "(prefers-reduced-motion: reduce)",
+        ".pinkie-ic *, :is(button, a, summary, label, [role]) svg",
+        "animation",
+        "none",
+      ],
+      [
+        "(prefers-reduced-motion: reduce)",
+        ".pinkie-ic *, :is(button, a, summary, label, [role]) svg",
+        "transition",
+        "none",
+      ],
+    ]);
+    expect(css).not.toMatch(/light-dark\(/);
   });
 });
