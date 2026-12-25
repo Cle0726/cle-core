@@ -7,6 +7,10 @@ import { subtitleForRoute, titleForRoute } from "../../app-navigation.ts";
 import { applicationContext, type ApplicationContext } from "../../app/context.ts";
 import { renderSettingsWorkspace } from "../../components/settings-workspace.ts";
 import {
+  SIDEBAR_PUBLISH_KEY,
+  type SidebarHandle,
+} from "../../lib/sidebar-publish/sidebar-publish.ts";
+import {
   closeClawHubDetail,
   installFromClawHub,
   installSkill,
@@ -34,6 +38,7 @@ import {
   type SkillInstallControllerApi,
   type SkillInstallSnapshot,
 } from "./skill-install-controller.ts";
+import { SKILL_INSTALL_MESSAGES } from "./skill-install-helpers.ts";
 import "../community-plugins/market-page.ts";
 import { renderSkills, type SkillDetailTab, type SkillsStatusFilter } from "./view.ts";
 import "./skill-install-card.ts";
@@ -125,11 +130,23 @@ class SkillsPage extends LitElement {
     // K6-15 skill-install card: the K7 gateway methods may not be advertised
     // by every backend; errors surface in the card, never as a global.
     this.skillInstallController = createSkillInstallController({
-      disconnected: () => !this.connected || !this.client,
       request: (method, params) => {
-        const client = this.client;
-        if (!client) {
-          return Promise.reject(new Error("还没连上碧琪，稍等一下再试。"));
+        // The legacy installer and other Product integrations use the shared
+        // sidebar gateway contract. Resolve its current owner per request:
+        // the skills route can still carry a disconnected loader snapshot
+        // even when the shell's request owner is ready. Let that owner enforce
+        // actual connectivity and its K7-compatible 120s timeout.
+        const sidebar = (window as unknown as Record<string, SidebarHandle | undefined>)[
+          SIDEBAR_PUBLISH_KEY
+        ];
+        if (typeof sidebar?.gwRequest === "function") {
+          return sidebar.gwRequest(method, params, 120_000);
+        }
+        // Bare Control UI can operate without a Product sidebar publisher.
+        // Read the live gateway snapshot, not the potentially stale route data.
+        const { client, connected } = this.context.gateway.snapshot;
+        if (!client || !connected) {
+          return Promise.reject(new Error(SKILL_INSTALL_MESSAGES.disconnected));
         }
         return client.request(method, params);
       },

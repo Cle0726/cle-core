@@ -1892,6 +1892,14 @@ html:is([data-theme-mode="dark"], [data-theme="dark"])
   margin-inline: 0;
 }
 
+/* At 320px the six 28px actions and 48px label need a narrower gap
+   to stay on one row inside the glass drawer, including its night padding. */
+@media (max-width: 360px) {
+  [data-k6-sidebar-native].laolao-session-manager .laolao-project > .laolao-group__head {
+    column-gap: 2px;
+  }
+}
+
 /* The native manager has no legacy ID. Keep day group labels legible without changing glass geometry. */
 html:not([data-laolao-plain-composer]):not([data-r2-off]):not([data-pinkie-night]):not(
     [data-theme-mode="dark"]

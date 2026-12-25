@@ -91,6 +91,7 @@ export interface WhiteboardDomHandlers {
   onTool: (id: string) => void;
   onColor: (id: WhiteboardNoteColorId) => void;
   onFit: () => void;
+  onZoom: (direction: "in" | "out" | "reset") => void;
   onDelete: () => void;
   onExport: () => void;
   onClose: () => void;
@@ -111,8 +112,9 @@ export interface WhiteboardDomRefs {
   delBtn: HTMLButtonElement;
   exportBtn: HTMLButtonElement;
   closeBtn: HTMLButtonElement;
-  zoomLabel: HTMLSpanElement;
-  statusEl: HTMLSpanElement;
+  zoomLabel: HTMLButtonElement;
+  empty: HTMLParagraphElement;
+  statusEl: HTMLParagraphElement;
   toolButtons: Map<string, HTMLButtonElement>;
   colorButtons: Map<WhiteboardNoteColorId, HTMLButtonElement>;
 }
@@ -192,7 +194,11 @@ export function createWhiteboardDom(
   dialog.dataset.tool = "select";
   dialog.hidden = true;
   const stage = htmlEl(doc, "div", "pk-whiteboard__stage");
-  const svg = svgEl(doc, "svg", { class: "pk-whiteboard__svg", width: "100%", height: "100%" });
+  const svg = svgEl(doc, "svg", {
+    class: "pk-whiteboard__svg",
+    role: "img",
+    "aria-label": "白板画布",
+  });
   const patternId = `pk-wb-dots-${++patternSeq}`;
   const pattern = svgEl(doc, "pattern", {
     id: patternId,
@@ -200,7 +206,7 @@ export function createWhiteboardDom(
     width: 24,
     height: 24,
   });
-  pattern.append(svgEl(doc, "circle", { cx: 12, cy: 12, r: 1.1 }));
+  pattern.append(svgEl(doc, "circle", { cx: 1.5, cy: 1.5, r: 1.1 }));
   const defs = svgEl(doc, "defs");
   defs.append(pattern);
   const bg = svgEl(doc, "rect", { width: "100%", height: "100%" });
@@ -219,7 +225,14 @@ export function createWhiteboardDom(
   const editor = htmlEl(doc, "textarea", "pk-whiteboard__edit");
   editor.setAttribute("aria-label", "编辑文字");
   editor.hidden = true;
-  stage.append(svg, editor);
+  const empty = htmlEl(
+    doc,
+    "p",
+    "pk-whiteboard__empty",
+    "白板是空的。选「便签」点一下放一张，选「手写」直接写；双击空白处也能放便签。",
+  );
+  empty.hidden = true;
+  stage.append(svg, editor, empty);
 
   const bar = htmlEl(doc, "header", "pk-whiteboard__bar");
   const title = htmlEl(doc, "strong", "pk-whiteboard__title", "白板");
@@ -267,16 +280,17 @@ export function createWhiteboardDom(
     handlers.onDelete,
   );
   delBtn.disabled = true;
-  const zoomLabel = htmlEl(doc, "span", "pk-whiteboard__btn pk-whiteboard__zoom", "100%");
-  const fitBtn = button(
-    doc,
-    "pk-whiteboard__btn",
-    "看全部",
-    "缩放到能看到全部元素",
-    handlers.onFit,
+  const zoomLabel = button(doc, "pk-whiteboard__btn pk-whiteboard__zoom", "100%", "回到 100%", () =>
+    handlers.onZoom("reset"),
   );
+  const fitBtn = button(doc, "pk-whiteboard__btn", "全部", "显示全部内容", handlers.onFit);
   const zoomBox = htmlEl(doc, "div", "pk-whiteboard__group");
-  zoomBox.append(zoomLabel, fitBtn);
+  zoomBox.append(
+    button(doc, "pk-whiteboard__btn", "−", "缩小", () => handlers.onZoom("out")),
+    zoomLabel,
+    button(doc, "pk-whiteboard__btn", "+", "放大", () => handlers.onZoom("in")),
+    fitBtn,
+  );
   const exportBtn = button(
     doc,
     "pk-whiteboard__btn",
@@ -288,7 +302,7 @@ export function createWhiteboardDom(
   closeBtn.setAttribute("aria-label", "关闭白板");
   const actionsBox = htmlEl(doc, "div", "pk-whiteboard__group pk-whiteboard__actions");
   actionsBox.append(exportBtn, closeBtn);
-  const statusEl = htmlEl(doc, "span", "pk-whiteboard__status");
+  const statusEl = htmlEl(doc, "p", "pk-whiteboard__status");
   setAttrs(statusEl, { role: "status", "aria-live": "polite" });
   bar.append(title, toolsBox, colorsBox, delBtn, zoomBox, actionsBox);
   dialog.append(bar, stage, statusEl);
@@ -308,6 +322,7 @@ export function createWhiteboardDom(
     exportBtn,
     closeBtn,
     zoomLabel,
+    empty,
     statusEl,
     toolButtons,
     colorButtons,
@@ -605,6 +620,7 @@ export function renderWhiteboardScene(
     selected: string;
     view: WhiteboardView;
     draft: WhiteboardDraft | null;
+    linkFrom: string;
   },
 ): void {
   const p = getWhiteboardPalette(doc);
@@ -614,7 +630,7 @@ export function renderWhiteboardScene(
   const dot = pattern?.querySelector("circle");
   if (pattern && dot) {
     setAttrs(pattern, { x: r1(x), y: r1(y), width: r1(24 * z), height: r1(24 * z) });
-    setAttrs(dot, { cx: r1(12 * z), cy: r1(12 * z), r: Math.max(0.6, 1.1 * z), fill: p.dot });
+    setAttrs(dot, { r: Math.max(0.6, 1.1 * z), fill: p.dot });
   }
   refs.world.setAttribute("transform", `translate(${r1(x)} ${r1(y)}) scale(${z})`);
   const live = [...state.items.values()].filter((it) => !it.deleted);
@@ -622,7 +638,7 @@ export function renderWhiteboardScene(
     .map((it) => itemNode(doc, it, p, state.items, state.selected))
     .filter((n): n is SVGGElement => n !== null);
   refs.itemsLayer.replaceChildren(...nodes);
-  const linkFrom = state.draft?.kind === "link" ? state.draft.from : "";
+  const linkFrom = state.linkFrom;
   refs.overlayLayer.replaceChildren(
     ...outline(doc, state.items.get(state.selected), p, z, "5 4", true),
     ...(linkFrom && linkFrom !== state.selected
@@ -651,12 +667,12 @@ export async function exportWhiteboardPng(
   }
   const view = win as Window & typeof globalThis;
   const pad = 32;
-  const scale = 2;
   const w = Math.ceil(b.w + pad * 2);
   const h = Math.ceil(b.h + pad * 2);
+  const scale = Math.min(2, 8000 / Math.max(w, h));
   const canvas = doc.createElement("canvas");
-  canvas.width = w * scale;
-  canvas.height = h * scale;
+  canvas.width = Math.round(w * scale);
+  canvas.height = Math.round(h * scale);
   const ctx = canvas.getContext("2d");
   if (!ctx) {
     return null;
@@ -686,8 +702,7 @@ export async function exportWhiteboardPng(
   if (!loaded) {
     return null;
   }
-  ctx.scale(scale, scale);
-  ctx.drawImage(img, 0, 0, w, h);
+  ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
   // Use the same resilient encoder as chart export: some WebKit canvases
   // return null from toBlob even though a data URL or raw pixels are available.
   const blob = await pngOf(canvas as unknown as CanvasLike);
