@@ -157,6 +157,24 @@ describe("stage controller run head (history row without stored args)", () => {
     controller.dispose();
   });
 
+  it.each([
+    ["read", "fixture.ts", "读了 1 个文件"],
+    ["exec", "synthetic command", "运行了 1 个命令"],
+  ])("keeps the original %s run headline separate from its detail", (kind, detail, label) => {
+    vi.useFakeTimers();
+    mountSearchCard(detail);
+    document.querySelector(".chat-tool-msg-summary")?.setAttribute("data-tool-kind", kind);
+    const controller = startController();
+    try {
+      vi.advanceTimersByTime(300);
+      const btn = document.querySelector(".cle-run");
+      expect(btn?.querySelector("b")?.textContent).toBe(label);
+      expect(btn?.querySelector("span")?.textContent).toBe(detail);
+    } finally {
+      controller.dispose();
+    }
+  });
+
   it("drops the 'output' placeholder and the colon when there is no detail", () => {
     vi.useFakeTimers();
     mountSearchCard("output");

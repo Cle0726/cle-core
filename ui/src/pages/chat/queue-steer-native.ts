@@ -8,16 +8,16 @@
  * - `interceptSend(send)` wraps the composer's `onSend` (Enter and the send
  *   button both end there). While a run is busy and the follow-up mode is
  *   "立即追加", the normal send enqueues the message, then that exact new item
- *   is delegated to the existing native steer action on the same tracked run.
- *   It never aborts the run or retries as a new send. "结束后发" keeps queue
+ *   interrupts the run and is sent next (user ruling 2026-12-07: 立即追加 stops
+ *   the running turn, it never waits for its next step). "结束后发" keeps queue
  *   semantics;
  * - `steer(id)` from the explicit classic queue row's "立即追加这条消息" button
- *   preserves its existing interrupt-then-send behavior for that queued item;
+ *   does the same for that queued item;
  * - `view()` per render — the composer draws the "立即追加 / 结束后发" toggle,
  *   the send button's queue state and the row labels from it;
  * - `tick()` on a timer — prunes delivered steers only, never sends.
  *
- * Explicit interrupt-then-send reuses the native queue: the chosen message
+ * Interrupt-then-send reuses the native queue: the chosen message
  * is moved to the queue front, the run is aborted, and once the run is
  * terminal that one item is sent by id (`retryQueuedChatMessage`). If
  * the terminal-event queue flush reaches it first, it is not sent again. If
@@ -255,8 +255,6 @@ interface InterruptScope {
   sessionId: string | undefined;
   hidden: Map<string, InterruptQueueItem>;
   claimed: Set<string>;
-  /** Automatic steers never hide, reorder or interrupt a queued row. */
-  automaticClaims: Set<string>;
   /** Keep completed claims until all overlapping composer submissions settle. */
   automaticSeen: Set<string>;
   automaticSubmissions: number;
@@ -301,7 +299,6 @@ export function createNativeQueueSteer(
         sessionId,
         hidden: new Map(),
         claimed: new Set(),
-        automaticClaims: new Set(),
         automaticSeen: new Set(),
         automaticSubmissions: 0,
         automaticRunConflict: false,
@@ -529,29 +526,20 @@ export function createNativeQueueSteer(
         }
         // Remember completed claims for the whole overlap window. A second
         // callback whose initial queue snapshot predated this row must not
-        // reclaim it, even if the first steer has already failed/settled.
+        // reclaim it, even if the first interrupt has already failed/settled.
         intent.automaticSeen.add(added.id);
-        // A queue insertion can await a model switch. Never interrupt or steer
-        // into a replacement run that started during that wait, and never fall
-        // back to an ID-only send when there is no same-run steer action.
+        // A queue insertion can await a model switch. Never interrupt a
+        // replacement run that started during that wait.
         if (
           !runId ||
           intent.automaticRunConflict ||
           intent.state?.chatRunId !== runId ||
-          target.state?.connected === false ||
-          !controller.nativeQueueMethod(target, "steerQueuedChatMessage")
+          target.state?.connected === false
         ) {
           notifyQueueSteer("这轮结束后发送。", scope);
           return;
         }
-        // Reserve before dispatch so an explicit classic-row click cannot
-        // abort/retry this item while its native receipt is still unresolved.
-        intent.automaticClaims.add(added.id);
-        try {
-          await controller.steerQueued(target, added.id, { automatic: true });
-        } finally {
-          intent.automaticClaims.delete(added.id);
-        }
+        await claim(intent, added);
       } finally {
         intent.automaticSubmissions -= 1;
         if (intent.automaticSubmissions === 0) {
@@ -571,7 +559,7 @@ export function createNativeQueueSteer(
         // Do not fall through to an ID-only legacy caller with another session's row.
         return Boolean(intent.state?.chatQueue?.some((entry) => entry.id === id));
       }
-      if (intent.automaticClaims.has(id) || nativeQueueItemInFlight(item)) {
+      if (nativeQueueItemInFlight(item)) {
         return true;
       }
       if (item.localCommandName || !busy(intent.state)) {
@@ -597,7 +585,6 @@ export function createNativeQueueSteer(
       }
       observed?.hidden.clear();
       observed?.claimed.clear();
-      observed?.automaticClaims.clear();
       observed?.automaticSeen.clear();
     },
   };

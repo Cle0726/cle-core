@@ -25,6 +25,7 @@ import {
   ROUNDTABLE_ENTRY_ASSET,
   ROUNDTABLE_ENTRY_STYLE_ID,
   bindWorkspaceRailEntriesModeSync,
+  scheduleWorkspaceRailEntriesSync,
   syncWorkspaceRailEntries,
   workspaceRailAssetPath,
 } from "./workspace-rail-entries.ts";
@@ -419,6 +420,56 @@ describe("modechange lifecycle on a fixed rail", () => {
       PARTY_ENTRY_ID,
       ROUNDTABLE_ENTRY_ID,
     ]);
+  });
+
+  it("does not coalesce away a Metre detach when another mode is presented in the same turn", async () => {
+    const rail = addRail();
+    syncWorkspaceRailEntries();
+    const oldParty = document.getElementById(PARTY_ENTRY_ID)!;
+    const oldRoundtable = document.getElementById(ROUNDTABLE_ENTRY_ID)!;
+    bindModeSync();
+
+    switchMode("metre");
+    expect(oldParty.isConnected).toBe(false);
+    expect(oldRoundtable.isConnected).toBe(false);
+    switchMode("chat");
+    await flush();
+
+    expect(rail.querySelectorAll(`#${PARTY_ENTRY_ID}`)).toHaveLength(1);
+    expect(rail.querySelectorAll(`#${ROUNDTABLE_ENTRY_ID}`)).toHaveLength(1);
+    expect(document.getElementById(PARTY_ENTRY_ID)).not.toBe(oldParty);
+    expect(document.getElementById(ROUNDTABLE_ENTRY_ID)).not.toBe(oldRoundtable);
+  });
+
+  it("keeps the rail detached after a stale mode-presentation repaint and ref sync", async () => {
+    const rail = addRail();
+    syncWorkspaceRailEntries();
+    const first = bindModeSync();
+    bindModeSync();
+    const party = document.getElementById(PARTY_ENTRY_ID)!;
+    const roundtable = document.getElementById(ROUNDTABLE_ENTRY_ID)!;
+
+    // The explicit mode event is the ownership boundary. The legacy switcher
+    // can repaint the old session's mode attribute in a later animation frame
+    // without emitting a new mode event. A Lit rail ref then schedules sync.
+    document.documentElement.setAttribute("data-laolao-mode", "metre");
+    window.dispatchEvent(new Event("laolao:modechange"));
+    expect(party.isConnected).toBe(false);
+    expect(roundtable.isConnected).toBe(false);
+    first(); // another pane still owns the mode listener
+    document.documentElement.setAttribute("data-laolao-mode", "learning");
+    scheduleWorkspaceRailEntriesSync();
+    await flush();
+    expect(document.getElementById(PARTY_ENTRY_ID)).toBeNull();
+    expect(document.getElementById(ROUNDTABLE_ENTRY_ID)).toBeNull();
+
+    // Returning is confirmed by the actual mode event, not a stale repaint.
+    window.dispatchEvent(new Event("laolao:modechange"));
+    await flush();
+    expect(rail.querySelectorAll(`#${PARTY_ENTRY_ID}`)).toHaveLength(1);
+    expect(rail.querySelectorAll(`#${ROUNDTABLE_ENTRY_ID}`)).toHaveLength(1);
+    expect(document.getElementById(PARTY_ENTRY_ID)).not.toBe(party);
+    expect(document.getElementById(ROUNDTABLE_ENTRY_ID)).not.toBe(roundtable);
   });
 
   it("stops following mode switches after the pane unbinds", async () => {
