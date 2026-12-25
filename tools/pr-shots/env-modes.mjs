@@ -66,6 +66,17 @@ for (const [mode, agent] of modes) {
             .map((el) => `${el.className} ${el.getAttribute("aria-label") || el.textContent.trim()}`);
         });
         console.log(`OVERLAP ${mode} ${page.viewportSize().width}: ${JSON.stringify(covered)}`);
+        if (mode === "metre" && page.viewportSize().width === 1440) {
+          // 总谱开着：键让开、「收起总谱」点得到；关掉总谱键就回来。
+          const toggle = page.locator(".pk-env-toggle");
+          await page.locator(".pk-metre-nav--board:visible").first().click();
+          const close = page.locator(".pk-metre-board__close:visible");
+          await close.waitFor({ timeout: 10_000 });
+          await toggle.waitFor({ state: "hidden", timeout: 5_000 });
+          await close.click({ timeout: 5_000 });
+          await toggle.waitFor({ state: "visible", timeout: 10_000 });
+          console.log("BOARD metre: 收起总谱点得到，关掉后「环境」键回来");
+        }
       },
     });
   } catch (error) {

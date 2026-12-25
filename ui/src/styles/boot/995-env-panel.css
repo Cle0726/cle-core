@@ -37,12 +37,16 @@
 /* 首页还没有对话，输入框在正中间，不放这块 */
 html[data-laolao-startup-home] :is(.pk-env-toggle, .pk-env),
 /* 设置、用量这些页没有对话，它会盖住页面自己的按钮 */
-html:not(:has(.chat-main)) :is(.pk-env-toggle, .pk-env) {
+html:not(:has(.chat-main)) :is(.pk-env-toggle, .pk-env),
+/* Metre 总谱开着时占着右边，它自己写着在跑什么；键会压住「收起总谱」，关了总谱再回来 */
+html:has(.pk-metre-board:not([hidden])) :is(.pk-env-toggle, .pk-env) {
   display: none;
 }
 /* 窗口够宽时对话让到左边；窄窗口或工作台开着时盖在上面，点别处就收起（env-panel.ts 里同样两个条件） */
 @media (min-width: 1200px) {
-  html:not([data-laolao-startup-home], [data-pinkie-wb="on"]):has(.pk-env:not([hidden]))
+  html:not([data-laolao-startup-home], [data-pinkie-wb="on"], :has(.pk-metre-board:not([hidden]))):has(
+      .pk-env:not([hidden])
+    )
     .chat-main {
     margin-right: 282px;
   }
@@ -175,8 +179,11 @@ button.pk-env__row:hover .pk-env__icon {
   color: var(--muted);
 }
 /* 「环境」键看得见时，后台任务在面板里看，输入框上不再挂胶囊挡着碧琪。
- * 键不在（首页、没有对话的页、别的模式、面板没装上）胶囊照旧。条件和上面藏键的那两条对着写。 */
-html:has(.pk-env-toggle:not([hidden])):has(.chat-main):not([data-laolao-startup-home])
+ * 键不在（首页、没有对话的页、总谱开着、面板没装上）胶囊照旧。条件和上面藏键的那几条对着写。 */
+html:has(.pk-env-toggle:not([hidden])):has(.chat-main):not(
+    [data-laolao-startup-home],
+    :has(.pk-metre-board:not([hidden]))
+  )
   #pinkie-work-panel:not(#_e1):not(#_e2) {
   display: none !important;
 }

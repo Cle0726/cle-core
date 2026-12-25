@@ -88,6 +88,13 @@ describe("environment panel", () => {
     document.querySelector<HTMLElement>(".pk-env-toggle")!.hidden = true;
     expect(hidden()).toBe(false);
     document.querySelector<HTMLElement>(".pk-env-toggle")!.hidden = false;
+    // 总谱开着时键收起、胶囊照旧；总谱关掉后节点还在，只是 hidden。
+    const board = document.body.appendChild(document.createElement("section"));
+    board.className = "pk-metre-board";
+    expect(hidden()).toBe(false);
+    board.hidden = true;
+    expect(hidden()).toBe(true);
+    board.remove();
     document.querySelector(".chat-main")!.remove();
     expect(hidden()).toBe(false);
     document.querySelector(".pk-env-toggle")!.remove();
