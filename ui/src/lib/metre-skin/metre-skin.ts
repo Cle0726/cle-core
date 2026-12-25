@@ -203,7 +203,7 @@ export function showsOwnText(el: Element): boolean {
 // ---------------------------------------------------------------------------
 
 const WORD_RULES: readonly [RegExp, string][] = [
-  [/超[級级]碧琪/g, "Metre"],
+  [/Super Pinkie|超[級级]碧琪/g, "Metre"],
   [/碧琪的常用设置/g, "常用设置"],
   [/碧琪工作台/g, "工作台"],
   [/碧琪的链接预览/g, "链接预览"],
@@ -290,7 +290,7 @@ export function rewriteWord(
   if (text && Object.hasOwn(WORD_LINKS, text.trim())) {
     return text.replace(text.trim(), WORD_LINKS[text.trim()]);
   }
-  if (!text || !/碧琪|\bmetre模式/.test(text)) {
+  if (!text || !/Super Pinkie|碧琪|\bmetre模式/.test(text)) {
     return insideCron && text ? cronText(text) : text;
   }
   let out = text;
@@ -302,7 +302,7 @@ export function rewriteWord(
 }
 
 export function rewriteTitle(title: string): string {
-  return title.replace(/超[級级]碧琪|碧琪/g, "Metre");
+  return title.replace(/Super Pinkie|超[級级]碧琪|碧琪/g, "Metre");
 }
 
 // ---------------------------------------------------------------------------
@@ -689,7 +689,7 @@ export function createMetreSkin(deps: MetreSkinDeps): MetreSkinController {
     titleObserver?.disconnect();
     titleObserver = null;
     if (doc.title.endsWith("Metre")) {
-      doc.title = doc.title.replace(/Metre$/, "超級碧琪");
+      doc.title = doc.title.replace(/Metre$/, "Super Pinkie");
     }
   }
 

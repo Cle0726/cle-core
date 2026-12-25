@@ -219,6 +219,8 @@ describe("rewriteWord / rewriteTitle（纯函数，碧琪 -> Metre 文案改写�
 
   it("rewriteTitle 将“碧琪”相关词替换为 Metre", () => {
     expect(rewriteTitle("超级碧琪")).toBe("Metre");
+    expect(rewriteTitle("Super Pinkie")).toBe("Metre");
+    expect(rewriteWord("Super Pinkie 设置", false)).toBe("Metre 设置");
     expect(rewriteTitle("碧琪 - 会话")).toBe("Metre - 会话");
   });
 });
