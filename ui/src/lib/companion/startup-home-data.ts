@@ -1,6 +1,6 @@
 /**
  * K6-20 startup-home-data: pure greeting tables, time-bucket resolution,
- * festival weighting, launch-mode decision rules, and recent-session formatting
+ * launch-mode decision rules and recent-session formatting
  * migrated from `laolao-startup-home.js`.
  *
  * UI copy only: nothing in these tables is added to chat history or prompts.
@@ -13,22 +13,9 @@ export type StartupHomeMode = CompanionMode | "metre";
 
 export type TimeBucket = "morning" | "noon" | "afternoon" | "evening" | "night";
 
-export type FestivalInfo = {
-  readonly name: string;
-  readonly first?: boolean;
-};
-
-export type StoredFestivalDay = {
-  readonly day: string;
-  readonly name: string;
-  readonly greeted: boolean;
-};
-
 export type StartupHomeLinesTable = Readonly<
   Record<CompanionMode, Readonly<Record<TimeBucket, readonly string[]>>>
 >;
-
-export type StartupHomeFestivalLinesTable = Readonly<Record<CompanionMode, string>>;
 
 export type StartupHomeLaunchDecisionInput = {
   readonly pathname: string;
@@ -81,12 +68,9 @@ export const COMPANION_MODES: readonly CompanionMode[] = Object.freeze([
   "unrestricted",
 ]);
 
-export const FESTIVAL_WEIGHT = 3;
-
 export const STARTUP_HOME_ONCE_KEY = "laolao:startup-home-seen";
 export const STARTUP_HOME_SKIP_SPLASH_KEY = "laolao:skip-entry-splash";
 export const STARTUP_HOME_MODE_HANDOFF_KEY = "laolao:mode-handoff";
-export const STARTUP_HOME_FESTIVAL_KEY = "laolao:startup-home-festival";
 
 export const STARTUP_HOME_MODE_NAMES: Readonly<Record<CompanionMode, string>> = Object.freeze({
   chat: "唠嗑模式",
@@ -195,20 +179,7 @@ export const STARTUP_HOME_LINES: StartupHomeLinesTable = Object.freeze({
   }),
 });
 
-/**
- * 节日 / 放假当天：每个模式一句节日问候，{f} 换成节日名。
- * 当天第一次打开就是它，之后它被选中的机会是普通问候的 3 倍。
- */
-export const STARTUP_HOME_FESTIVAL_LINES: StartupHomeFestivalLinesTable = Object.freeze({
-  chat: "今天是{f}，忙完这一段，留一点时间给自己和身边的人",
-  project: "今天是{f}，活儿挑最要紧的做，剩下的留给明天",
-  thinking: "今天是{f}，节日里冒出来的念头，也值得好好记下",
-  learning: "今天是{f}，学一会儿，就去好好过节吧",
-  unrestricted: "今天是{f}，想聊什么都行，碧琪陪你过",
-});
-
 export const lines = STARTUP_HOME_LINES;
-export const festivalLines = STARTUP_HOME_FESTIVAL_LINES;
 
 const BLANK_SESSION_LABEL_RE = /^(?:新会话(?:\s*\d+)?|New session(?:\s*\d+)?)$/i;
 const DEFAULT_SESSION_TITLE_RE = /^(?:(?:.+?)\s*·\s*)?(?:新会话(?:\s*\d+)?|会话\s*\d+)$/;
@@ -256,26 +227,17 @@ export function greeting(
   date: Date = new Date(),
   random: () => number = Math.random,
   cache: Map<string, string> = new Map(),
-  festival: FestivalInfo | null = null,
 ): string {
   const selected: CompanionMode = isCompanionMode(mode) ? mode : "chat";
   const bucket = timeBucket(date);
-  const name = festival?.name ?? "";
-  const key = `${selected}:${bucket}:${name}`;
+  const key = `${selected}:${bucket}`;
   const cached = cache.get(key);
   if (cached !== undefined) {
     return cached;
   }
   const choices = STARTUP_HOME_LINES[selected][bucket];
-  const special = name ? STARTUP_HOME_FESTIVAL_LINES[selected].replace("{f}", name) : "";
-  let chosen: string;
-  if (special && festival?.first) {
-    chosen = special;
-  } else {
-    const total = choices.length + (special ? FESTIVAL_WEIGHT : 0);
-    const roll = Math.max(0, Math.min(total - 0.001, random() * total));
-    chosen = roll >= choices.length ? special : (choices[Math.floor(roll)] ?? choices[0] ?? "");
-  }
+  const roll = Math.max(0, Math.min(choices.length - 0.001, random() * choices.length));
+  const chosen = choices[Math.floor(roll)] ?? choices[0] ?? "";
   cache.set(key, chosen);
   return chosen;
 }

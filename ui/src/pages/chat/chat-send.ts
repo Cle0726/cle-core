@@ -82,6 +82,7 @@ import {
 } from "./input-history.ts";
 import { isChatPaneBusy, isReadonlySessionKey } from "./message-actions-helpers.ts";
 import { controlUiNowMs, roundedControlUiDurationMs } from "./performance.ts";
+import { prepareReasoningSend, watchReasoningReview } from "./reasoning-send.ts";
 import {
   handleAbortChat,
   isChatBusy,
@@ -267,7 +268,19 @@ export async function requestChatSend(
   const controlUiReconnectResume = Boolean(
     routing.sessionId && state.reconnectResumeSessionId === routing.sessionId,
   );
-  const payload = await state.client!.request("chat.send", {
+  const client = state.client!;
+  const preparation = prepareReasoningSend(
+    client,
+    routing.sessionKey,
+    params.runId,
+    params.message,
+    () => state.client === client && state.connected,
+  );
+  const review = preparation ? await preparation : undefined;
+  if (state.client !== client) {
+    throw new Error("发送连接已更换");
+  }
+  const payload = await client.request("chat.send", {
     sessionKey: routing.sessionKey,
     ...(isUiGlobalSessionKey(routing.sessionKey) && routing.selectedAgentId
       ? { agentId: routing.selectedAgentId }
@@ -282,7 +295,17 @@ export async function requestChatSend(
   if (controlUiReconnectResume) {
     state.reconnectResumeSessionId = null;
   }
-  return normalizeChatSendAck(payload, params.runId);
+  const ack = normalizeChatSendAck(payload, params.runId);
+  if (!isTerminalFailureChatSendAck(ack)) {
+    watchReasoningReview(
+      client,
+      routing.sessionKey,
+      params.message,
+      review,
+      () => state.client === client && state.connected && state.sessionKey === routing.sessionKey,
+    );
+  }
+  return ack;
 }
 
 function resolveChatSendRouting(
@@ -1204,6 +1227,48 @@ export async function handleSendChat(
     return;
   }
 
+  const replyTarget = host.chatReplyTarget;
+  const effectiveMessage = replyTarget ? prependReplyQuote(message, replyTarget) : message;
+
+  // Stop and approval commands are local control actions, never forwarded to
+  // an external web conversation. Other typed slash commands preflight before
+  // local interpretation, matching the legacy capture-stage send policy.
+  if (
+    messageOverride == null &&
+    shouldInterpretChatCommands &&
+    effectiveMessage &&
+    !isChatStopCommand(message) &&
+    parseSlashCommand(message)?.command.key !== "approve"
+  ) {
+    const webGptOutcome = await runWebGptBeforeSend({
+      sessionKey: submittedSessionKey,
+      message: effectiveMessage,
+      hasAttachments,
+      isCurrent: () => host.sessionKey === submittedSessionKey,
+    });
+    if (
+      host.sessionKey !== submittedSessionKey ||
+      webGptOutcome === "cancelled" ||
+      webGptOutcome === "blocked"
+    ) {
+      return;
+    }
+    if (webGptOutcome === "web-direct") {
+      if (host.sessionKey === submittedSessionKey) {
+        recordNonTranscriptInputHistory(host, message);
+        if (host.chatMessage === previousDraft) {
+          host.chatMessage = "";
+        }
+        if (host.chatReplyTarget === replyTarget) {
+          host.chatReplyTarget = null;
+        }
+        resetChatInputHistoryNavigation(host);
+        await loadChatHistory(host as unknown as ChatState);
+      }
+      return;
+    }
+  }
+
   if (shouldInterpretChatCommands) {
     if (isChatStopCommand(message)) {
       if (messageOverride == null) {
@@ -1274,35 +1339,6 @@ export async function handleSendChat(
         sendResetMessage: (resetMessage, resetOpts) =>
           sendResetSlashCommand(host, resetMessage, resetOpts),
       });
-      return;
-    }
-  }
-
-  const replyTarget = host.chatReplyTarget;
-  const effectiveMessage = replyTarget ? prependReplyQuote(message, replyTarget) : message;
-
-  if (messageOverride == null && shouldInterpretChatCommands && effectiveMessage) {
-    const webGptOutcome = await runWebGptBeforeSend({
-      sessionKey: submittedSessionKey,
-      message: effectiveMessage,
-      hasAttachments,
-      isCurrent: () => host.sessionKey === submittedSessionKey,
-    });
-    if (webGptOutcome === "cancelled" || webGptOutcome === "blocked") {
-      return;
-    }
-    if (webGptOutcome === "web-direct") {
-      if (host.sessionKey === submittedSessionKey) {
-        recordNonTranscriptInputHistory(host, message);
-        if (host.chatMessage === previousDraft) {
-          host.chatMessage = "";
-        }
-        if (host.chatReplyTarget === replyTarget) {
-          host.chatReplyTarget = null;
-        }
-        resetChatInputHistoryNavigation(host);
-        await loadChatHistory(host as unknown as ChatState);
-      }
       return;
     }
   }

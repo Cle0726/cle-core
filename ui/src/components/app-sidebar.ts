@@ -344,6 +344,7 @@ class AppSidebar extends LitElement {
   private managedScopeEpoch = 0;
   private managedOwnershipObserver: ReturnType<DomWatchApi["createObserver"]> | undefined;
   private managedScope: SkinMode | null = null;
+  private managedClickTimer: ReturnType<typeof globalThis.setTimeout> | undefined;
   private managedClient: GatewayBrowserClient | null = null;
   private managedResult: SessionsListResult | null = null;
   private cleanupTrigger: HTMLElement | null = null;
@@ -361,6 +362,22 @@ class AppSidebar extends LitElement {
     this.startSubscriptions();
     this.disposeSidebarToast = installSidebarToast();
     this.disposeManagedList = attachManagedList({
+      render: (section, options) => {
+        const mode = this.nativeManagedMode();
+        if (
+          mode &&
+          this.isConnected &&
+          section === this.querySelector("section.sidebar-sessions") &&
+          typeof options === "object" &&
+          options !== null &&
+          "mode" in options &&
+          options.mode === mode
+        ) {
+          this.onManagedSessionsChange();
+          this.requestUpdate();
+        }
+      },
+      handleLinkClick: (key, event) => this.handleManagedLinkClick(key, event),
       invalidate: this.onManagedSessionsChange,
       chooseFolder: (path, request) =>
         this.nativeManagedMode()
@@ -545,6 +562,8 @@ class AppSidebar extends LitElement {
   }
 
   override disconnectedCallback() {
+    globalThis.clearTimeout(this.managedClickTimer);
+    this.managedClickTimer = undefined;
     this.closeChildDialog?.();
     this.closeChildDialog = null;
     this.sidebarConnection?.dispose();
@@ -1990,6 +2009,10 @@ class AppSidebar extends LitElement {
             if (!shouldHandleNavigationClick(event)) {
               return;
             }
+            if (this.handleManagedLinkClick(session.key, event)) {
+              event.preventDefault();
+              return;
+            }
             event.preventDefault();
             this.selectSession(session.key);
           }}
@@ -2055,6 +2078,58 @@ class AppSidebar extends LitElement {
     return keyed(session.key, row);
   }
 
+  /** Native compatibility click path. Never steal events from another list owner. */
+  private handleManagedLinkClick(key: unknown, event: unknown): boolean {
+    const mode = this.nativeManagedMode();
+    if (
+      !mode ||
+      !this.isConnected ||
+      typeof key !== "string" ||
+      !(event instanceof MouseEvent) ||
+      !shouldHandleNavigationClick(event) ||
+      this.managedArchived ||
+      sidebarModeForSessionKey(key) !== mode ||
+      !(event.target instanceof Element)
+    ) {
+      return false;
+    }
+    const link = event.target.closest("a.sidebar-recent-session__link");
+    const manager = this.querySelector("[data-k6-sidebar-native]");
+    const row = link?.closest<HTMLElement>("[data-session-key]");
+    if (!link || !row || row.dataset.sessionKey !== key || !manager?.contains(row)) {
+      return false;
+    }
+    const session = (this.managedRows ?? this.getSessionNavigationState().recentSessions).find(
+      (entry) => entry.key === key,
+    );
+    if (!session || session.archived || /:subagent:/i.test(key)) {
+      return false;
+    }
+    // Preserve the original bridge's single-click/double-click distinction.
+    // A direct keyboard activation has detail zero and needs no delay.
+    globalThis.clearTimeout(this.managedClickTimer);
+    this.managedClickTimer = undefined;
+    if (event.detail >= 2) {
+      this.renameSession(session);
+    } else if (!event.detail) {
+      this.selectSession(key);
+    } else {
+      const epoch = this.managedScopeEpoch;
+      this.managedClickTimer = globalThis.setTimeout(() => {
+        this.managedClickTimer = undefined;
+        if (
+          this.isConnected &&
+          this.managedScopeEpoch === epoch &&
+          this.nativeManagedMode() === mode &&
+          row.isConnected
+        ) {
+          this.selectSession(key);
+        }
+      }, 220);
+    }
+    return true;
+  }
+
   private nativeManagedMode(): SkinMode | null {
     const presented = document.documentElement.getAttribute("data-laolao-mode") as SkinMode | null;
     if (!presented || !SIDEBAR_MODES.includes(presented)) {
@@ -2087,6 +2162,8 @@ class AppSidebar extends LitElement {
   }
 
   private readonly onManagedModeChange = () => {
+    globalThis.clearTimeout(this.managedClickTimer);
+    this.managedClickTimer = undefined;
     this.closeChildDialog?.();
     this.closeChildDialog = null;
     this.closeManagedSearch();
