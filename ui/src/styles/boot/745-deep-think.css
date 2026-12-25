@@ -16,6 +16,10 @@
   background: transparent;
   color: var(--muted-strong, #6f6470);
   cursor: pointer;
+  -webkit-backdrop-filter: blur(14px) saturate(1.12);
+  backdrop-filter: blur(14px) saturate(1.12);
+  line-height: 1;
+  box-shadow: none;
   transition:
     background-color 0.16s ease,
     color 0.16s ease,
@@ -36,9 +40,12 @@
   color: var(--accent, #d9508d);
 }
 .pinkie-deep-think__spark {
-  width: 17px;
-  height: 17px;
-  fill: currentColor;
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.45;
+  stroke-linejoin: round;
 }
 .pinkie-deep-think__badge {
   position: absolute;
@@ -68,100 +75,7 @@
   white-space: nowrap;
 }
 
-/* —— 四档菜单 —— */
-.pinkie-deep-think-menu {
-  position: fixed;
-  z-index: 2147482400;
-  box-sizing: border-box;
-  width: 292px;
-  max-width: calc(100vw - 20px);
-  padding: 8px;
-  border: 1px solid var(--pt-line, rgba(120, 80, 100, 0.18));
-  border-radius: 14px;
-  /* 实底：主题卡片色是半透明的，压在消息上会透字 */
-  background: #fffafc;
-  color: var(--pt-text, #2a2233);
-  box-shadow: 0 14px 38px rgba(40, 20, 32, 0.18);
-  font-size: 13px;
-  animation: pinkie-deep-think-in 0.16s cubic-bezier(0.2, 0.78, 0.25, 1) both;
-  transform-origin: 100% 100%;
-}
-.pinkie-deep-think-menu__head {
-  padding: 4px 8px 8px;
-  color: var(--muted-strong, #6f6470);
-  font-size: 12px;
-  font-weight: 600;
-}
-.pinkie-deep-think-menu__choices {
-  display: grid;
-  gap: 2px;
-}
-.pinkie-deep-think__item {
-  display: flex;
-  gap: 10px;
-  align-items: center;
-  width: 100%;
-  padding: 8px;
-  border: 1px solid transparent;
-  border-radius: 10px;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-.pinkie-deep-think__item:hover,
-.pinkie-deep-think__item:focus-visible {
-  background: rgba(217, 80, 141, 0.08);
-  outline: none;
-}
-.pinkie-deep-think__item.is-selected {
-  border-color: rgba(217, 80, 141, 0.32);
-  background: rgba(217, 80, 141, 0.12);
-}
-.pinkie-deep-think__item:disabled {
-  cursor: progress;
-  opacity: 0.6;
-}
-.pinkie-deep-think__numeral {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  border-radius: 8px;
-  background: rgba(217, 80, 141, 0.12);
-  color: var(--accent, #d9508d);
-  font-weight: 700;
-}
-.pinkie-deep-think__item.is-selected .pinkie-deep-think__numeral {
-  background: var(--accent, #d9508d);
-  color: #fff;
-}
-.pinkie-deep-think__copy {
-  display: grid;
-  gap: 2px;
-  min-width: 0;
-}
-.pinkie-deep-think__label {
-  font-weight: 600;
-}
-.pinkie-deep-think__short {
-  overflow: hidden;
-  color: var(--muted-strong, #6f6470);
-  font-size: 12px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.pinkie-deep-think-menu__footer {
-  margin-top: 6px;
-  padding: 8px 8px 2px;
-  border-top: 1px solid var(--pt-line, rgba(120, 80, 100, 0.14));
-  color: var(--muted-strong, #6f6470);
-  font-size: 11.5px;
-}
-
-/* —— 夜间 —— */
+/* The trigger keeps its existing #1698 day/night appearance. */
 html:is([data-theme-mode="dark"], [data-pinkie-night]) .pinkie-deep-think__btn {
   color: var(--muted-strong, #a99ca6);
 }
@@ -169,75 +83,419 @@ html:is([data-theme-mode="dark"], [data-pinkie-night])
   .pinkie-deep-think__btn:is(:hover, [aria-expanded="true"], .is-selected) {
   color: #f28ab8;
 }
-html:is([data-theme-mode="dark"], [data-pinkie-night]) .pinkie-deep-think-menu {
-  border-color: rgba(255, 255, 255, 0.1);
-  background: #2a2027;
-  box-shadow: 0 14px 38px rgba(0, 0, 0, 0.5);
-  color: var(--pt-text, #f3e9ef);
+
+/* —— 四档菜单 —— */
+#pinkie-deep-think-menu.pinkie-deep-think-menu-anchor {
+  position: fixed;
+  z-index: 2147483000;
+  width: min(334px, calc(100vw - 20px));
+  font: inherit;
 }
-html:is([data-theme-mode="dark"], [data-pinkie-night])
-  .pinkie-deep-think-menu
-  :is(.pinkie-deep-think-menu__head, .pinkie-deep-think__short, .pinkie-deep-think-menu__footer) {
-  color: #b8a9b3;
+html[data-laolao-mode="metre"] #pinkie-deep-think-menu.pinkie-deep-think-menu-anchor {
+  width: min(300px, calc(100vw - 24px));
 }
-html:is([data-theme-mode="dark"], [data-pinkie-night]) .pinkie-deep-think-menu__footer {
-  border-top-color: rgba(255, 255, 255, 0.08);
+.pinkie-deep-think-menu {
+  position: relative;
+  box-sizing: border-box;
+  z-index: 2147483000;
+  width: min(334px, calc(100vw - 20px));
+  overflow: hidden;
+  color: #57364a;
+  background: linear-gradient(145deg, rgba(255, 252, 253, 0.82), rgba(251, 228, 241, 0.68));
+  border: 1px solid rgba(255, 255, 255, 0.76);
+  -webkit-backdrop-filter: blur(28px) saturate(1.16);
+  backdrop-filter: blur(28px) saturate(1.16);
+  border-radius: 20px;
+  padding: 10px;
+  box-shadow:
+    0 20px 48px rgba(84, 42, 65, 0.15),
+    inset 0 1px rgba(255, 255, 255, 0.78);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  animation: pinkie-native-think-menu-in 0.2s cubic-bezier(0.2, 0.78, 0.28, 1) both;
 }
-html:is([data-theme-mode="dark"], [data-pinkie-night]) .pinkie-deep-think__numeral {
-  color: #f28ab8;
+/* The legacy portal inherits the body font (not the generic native menu font).
+   Keep this menu-specific specificity above later generic portal rules. */
+#laolao-deep-think-menu.pinkie-deep-think-menu {
+  font: inherit;
+}
+#laolao-deep-think-menu .pinkie-deep-think-menu__item {
+  font-size: 11.5px;
+}
+.pinkie-deep-think-menu::before {
+  content: "";
+  position: absolute;
+  inset: 0 12px auto;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.92), transparent);
+  pointer-events: none;
+}
+.pinkie-deep-think-menu__head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 1px 4px;
+  color: rgba(87, 54, 74, 0.78);
+  font-size: 11px;
+  font-weight: 680;
+  letter-spacing: 0.08em;
+}
+.pinkie-deep-think-menu__mark {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  color: #ca4e84;
+}
+.pinkie-deep-think-menu__mark svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.35;
+  stroke-linejoin: round;
+}
+.pinkie-deep-think-menu__choices {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+.pinkie-deep-think-menu__item {
+  --tier-accent: #d95791;
+  --tier-soft: rgba(226, 105, 159, 0.14);
+  --tier-line: color-mix(in srgb, var(--tier-accent) 55%, #7a5468);
+  position: relative;
+  display: grid;
+  grid-template-columns: 32px 1fr;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  min-height: 58px;
+  padding: 6px 8px;
+  border: 1px solid var(--tier-line);
+  border-radius: 14px;
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.22), var(--tier-soft));
+  color: inherit;
+  cursor: pointer;
+  text-align: left;
+  font-size: 11.5px;
+  animation: pinkie-native-tier-item-in 0.26s calc(var(--tier-index) * 34ms)
+    cubic-bezier(0.2, 0.78, 0.28, 1) backwards;
+  transition:
+    background 0.18s ease,
+    border-color 0.18s ease,
+    transform 0.14s ease,
+    box-shadow 0.18s ease;
+}
+.pinkie-deep-think-menu__item[data-tier="boost"] {
+  --tier-accent: #d98a4a;
+  --tier-soft: rgba(237, 185, 113, 0.15);
+}
+.pinkie-deep-think-menu__item[data-tier="full"] {
+  --tier-accent: #9a65bd;
+  --tier-soft: rgba(168, 119, 202, 0.15);
+}
+.pinkie-deep-think-menu__item[data-tier="marathon"] {
+  --tier-accent: #667fc3;
+  --tier-soft: rgba(111, 139, 205, 0.16);
+}
+.pinkie-deep-think-menu__item:hover {
+  background: linear-gradient(
+    145deg,
+    rgba(255, 255, 255, 0.58),
+    color-mix(in srgb, var(--tier-accent) 17%, transparent)
+  );
+  border-color: color-mix(in srgb, var(--tier-accent) 35%, white);
+  box-shadow: 0 7px 18px color-mix(in srgb, var(--tier-accent) 13%, transparent);
+  transform: translateY(-1px);
+}
+.pinkie-deep-think-menu__item.is-selected {
+  background: linear-gradient(
+    145deg,
+    rgba(255, 255, 255, 0.64),
+    color-mix(in srgb, var(--tier-accent) 23%, transparent)
+  );
+  border-color: color-mix(in srgb, var(--tier-accent) 48%, white);
+  box-shadow:
+    inset 0 1px rgba(255, 255, 255, 0.66),
+    0 8px 19px color-mix(in srgb, var(--tier-accent) 16%, transparent);
+}
+.pinkie-deep-think-menu__item:focus-visible {
+  outline: 2px solid rgba(211, 83, 139, 0.3);
+  outline-offset: 1px;
+}
+.pinkie-deep-think-menu__item:disabled {
+  opacity: 0.58;
+  cursor: wait;
+  transform: none;
+}
+.pinkie-deep-think-menu__icon {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  color: var(--tier-accent);
+  font:
+    700 8px/1 ui-sans-serif,
+    system-ui;
+}
+.pinkie-deep-think-menu__poster,
+.pinkie-deep-think-menu__art {
+  display: block;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  object-fit: cover;
+  filter: drop-shadow(0 3px 5px color-mix(in srgb, var(--tier-accent) 20%, transparent));
+  pointer-events: none;
+}
+.pinkie-deep-think-menu__art {
+  position: absolute;
+  inset: 0;
+}
+.pinkie-deep-think-menu__numeral {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  min-width: 12px;
+  height: 12px;
+  padding: 0 1px;
+  border: 1px solid rgba(255, 255, 255, 0.82);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--tier-accent) 65%, #3a2030);
+  color: #fff;
+  box-shadow: 0 2px 5px color-mix(in srgb, var(--tier-accent) 20%, transparent);
+}
+.pinkie-deep-think-menu__orbit {
+  position: absolute;
+  inset: 2px;
+  border: 1px solid color-mix(in srgb, var(--tier-accent) 42%, transparent);
+  border-radius: 50%;
+  opacity: 0.35;
+}
+.pinkie-deep-think-menu__orbit::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: -2px;
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: var(--tier-accent);
+  box-shadow: 0 0 6px color-mix(in srgb, var(--tier-accent) 70%, transparent);
+}
+.pinkie-deep-think-menu__item[data-tier="base"] .pinkie-deep-think-menu__orbit {
+  border-style: dotted;
+}
+.pinkie-deep-think-menu__item[data-tier="boost"] .pinkie-deep-think-menu__orbit {
+  transform: rotate(45deg);
+  border-radius: 7px;
+}
+.pinkie-deep-think-menu__item[data-tier="full"] .pinkie-deep-think-menu__orbit {
+  inset: 3px;
+  border-style: dashed;
+}
+.pinkie-deep-think-menu__item[data-tier="marathon"] .pinkie-deep-think-menu__orbit {
+  inset: 2px;
+  border-left-color: transparent;
+  border-bottom-color: transparent;
+}
+.pinkie-deep-think-menu__item.is-selected[data-tier="base"] .pinkie-deep-think-menu__art {
+  animation: pinkie-native-tier-breathe 2.3s ease-in-out infinite;
+}
+.pinkie-deep-think-menu__item.is-selected[data-tier="boost"] .pinkie-deep-think-menu__art {
+  animation: pinkie-native-tier-twinkle 1.35s ease-in-out infinite;
+}
+.pinkie-deep-think-menu__item.is-selected[data-tier="full"] .pinkie-deep-think-menu__orbit {
+  animation: pinkie-native-tier-orbit 2.8s linear infinite;
+}
+.pinkie-deep-think-menu__item.is-selected[data-tier="marathon"] .pinkie-deep-think-menu__orbit {
+  animation: pinkie-native-tier-orbit 1.7s linear infinite;
+}
+.pinkie-deep-think-menu__copy {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 3px;
+}
+.pinkie-deep-think-menu__label {
+  min-width: 0;
+  font-weight: 680;
+  white-space: nowrap;
+}
+.pinkie-deep-think-menu__summary {
+  overflow: hidden;
+  color: rgba(87, 54, 74, 0.82);
+  font-size: 8.5px;
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pinkie-deep-think-menu__recommended {
+  position: absolute;
+  top: 4px;
+  right: 5px;
+  padding: 1px 4px;
+  border: 1px solid color-mix(in srgb, var(--tier-accent) 28%, white);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--tier-accent) 60%, #3a2030);
+  color: #fff;
+  font-size: 7px;
+  line-height: 1.4;
+  box-shadow: 0 2px 6px color-mix(in srgb, var(--tier-accent) 18%, transparent);
+}
+.pinkie-deep-think-menu__hint {
+  min-height: 15px;
+  padding: 0 4px;
+  color: rgba(87, 54, 74, 0.78);
+  font-size: 10.5px;
+  line-height: 1.35;
+  text-align: center;
+}
+.pinkie-deep-think-menu__footer {
+  padding: 4px 4px 0;
+  border-top: 1px solid rgba(176, 95, 131, 0.1);
+  text-align: center;
+  font-size: 9.5px;
+  color: rgba(87, 54, 74, 0.78);
 }
 
-@keyframes pinkie-deep-think-in {
+:is(html[data-theme-mode="dark"], html[data-pinkie-night])
+  :is(
+    .pinkie-deep-think-menu__head,
+    .pinkie-deep-think-menu__summary,
+    .pinkie-deep-think-menu__hint
+  ) {
+  color: #cdbdc6;
+}
+:is(html[data-theme-mode="dark"], html[data-pinkie-night]) .pinkie-deep-think-menu__footer {
+  color: var(--n-muted, #a8959f);
+  border-top-color: var(--n-line, rgba(255, 255, 255, 0.08));
+}
+:is(html[data-theme-mode="dark"], html[data-pinkie-night]) .pinkie-deep-think-menu__item {
+  --tier-line: color-mix(in srgb, var(--tier-accent) 60%, #d8c8d0);
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.05), var(--tier-soft));
+}
+:is(html[data-theme-mode="dark"], html[data-pinkie-night]) .pinkie-deep-think-menu__item:hover {
+  background: linear-gradient(
+    145deg,
+    rgba(255, 255, 255, 0.1),
+    color-mix(in srgb, var(--tier-accent) 20%, transparent)
+  );
+}
+:is(html[data-theme-mode="dark"], html[data-pinkie-night])
+  .pinkie-deep-think-menu__item.is-selected {
+  background: linear-gradient(
+    145deg,
+    rgba(255, 255, 255, 0.12),
+    color-mix(in srgb, var(--tier-accent) 26%, transparent)
+  );
+  box-shadow:
+    inset 0 1px rgba(255, 255, 255, 0.1),
+    0 8px 19px color-mix(in srgb, var(--tier-accent) 16%, transparent);
+}
+@keyframes pinkie-native-think-menu-in {
   from {
     opacity: 0;
-    transform: translateY(6px) scale(0.97);
+    transform: translateY(6px) scale(0.975);
   }
   to {
     opacity: 1;
-    transform: none;
+    transform: translateY(0) scale(1);
+  }
+}
+@keyframes pinkie-native-tier-item-in {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@keyframes pinkie-native-tier-trigger {
+  0% {
+    transform: scale(0.9);
+  }
+  42% {
+    box-shadow:
+      0 0 0 8px color-mix(in srgb, var(--tier-accent) 13%, transparent),
+      0 4px 16px color-mix(in srgb, var(--tier-accent) 22%, transparent);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+@keyframes pinkie-native-tier-breathe {
+  50% {
+    box-shadow:
+      inset 0 1px rgba(255, 255, 255, 0.72),
+      0 0 0 4px color-mix(in srgb, var(--tier-accent) 10%, transparent);
+  }
+}
+@keyframes pinkie-native-tier-twinkle {
+  50% {
+    opacity: 1;
+    transform: rotate(45deg) scale(0.82);
+  }
+}
+@keyframes pinkie-native-tier-orbit {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (max-width: 600px) {
+  #pinkie-deep-think-menu.pinkie-deep-think-menu-anchor,
+  .pinkie-deep-think-menu {
+    width: min(310px, calc(100vw - 16px));
+  }
+  .pinkie-deep-think-menu__item {
+    grid-template-columns: 28px 1fr;
+    padding: 5px 6px;
+  }
+  .pinkie-deep-think-menu__icon {
+    width: 27px;
+    height: 27px;
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .pinkie-deep-think-menu {
+  .pinkie-deep-think-menu,
+  .pinkie-deep-think-menu__item,
+  .pinkie-deep-think-menu__icon,
+  .pinkie-deep-think-menu__art,
+  .pinkie-deep-think-menu__orbit {
     animation: none;
+    transition: none;
+  }
+  .pinkie-deep-think-menu__art {
+    display: none;
   }
 }
 
 /* Tier media are optional: keep the original spark and numeral when Product
    assets cannot load. Overlay a decoded poster/video without changing layout. */
-.pinkie-deep-think__icon {
-  position: relative;
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 34px;
-  height: 34px;
-}
-.pinkie-deep-think__poster,
-.pinkie-deep-think__art {
+.pinkie-deep-think__btn > :is(.pinkie-deep-think__poster, .pinkie-deep-think__art) {
   position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
+  inset: 3px;
+  width: 23px;
+  height: 23px;
   border-radius: 50%;
   object-fit: cover;
   pointer-events: none;
 }
-.pinkie-deep-think__btn > :is(.pinkie-deep-think__poster, .pinkie-deep-think__art) {
-  inset: 3px;
-  width: 23px;
-  height: 23px;
-}
-.pinkie-deep-think__art {
+.pinkie-deep-think__btn > .pinkie-deep-think__art {
   z-index: 1;
 }
 .pinkie-deep-think__badge {
   z-index: 2;
 }
-.pinkie-deep-think__icon:has(
-    > :is(.pinkie-deep-think__poster, .pinkie-deep-think__art):not([hidden])
-  )
-  .pinkie-deep-think__numeral,
 .pinkie-deep-think__btn:has(
     > :is(.pinkie-deep-think__poster, .pinkie-deep-think__art):not([hidden])
   )

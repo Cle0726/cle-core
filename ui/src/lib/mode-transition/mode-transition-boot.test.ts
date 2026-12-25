@@ -4,7 +4,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { installModeTransitionFx } from "./mode-transition-boot.ts";
-import { TRANSITION_MODES } from "./mode-transition-fx.ts";
+import { keys, makeParticles, TRANSITION_MODES } from "./mode-transition-fx.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -90,6 +90,91 @@ afterEach(() => {
 });
 
 describe("installModeTransitionFx coexistence guard", () => {
+  it("yields to the pending executable legacy owner, but not a retired placeholder", () => {
+    const script = document.createElement("script");
+    script.src = "/laolao-mode-transition-fx.js?v=old";
+    script.defer = true;
+    // A detached HTML document does not load the test URL.
+    const doc = document.implementation.createHTMLDocument("legacy owner");
+    doc.head.append(script);
+    expect(installModeTransitionFx({ win: window, doc })).toBeNull();
+    expect(fxWindow().PinkieModeTransitionFx).toBeUndefined();
+    script.type = "application/x-pinkie-legacy";
+    installed = installModeTransitionFx({ win: window, doc });
+    expect(installed?.publicApi).toBeDefined();
+  });
+
+  it.each(["application/json", "application/x-pinkie-legacy", "text/plain"])(
+    "ignores non-executable legacy script type %s",
+    (type) => {
+      const doc = document.implementation.createHTMLDocument("inert legacy");
+      const script = doc.createElement("script");
+      script.src = "/laolao-mode-transition-fx.js?v=old";
+      script.type = type;
+      doc.head.append(script);
+      installed = installModeTransitionFx({ win: window, doc });
+      expect(installed?.publicApi).toBeDefined();
+    },
+  );
+
+  it("ignores a noModule legacy script on the native module page", () => {
+    const doc = document.implementation.createHTMLDocument("old browser");
+    const script = doc.createElement("script");
+    script.src = "/laolao-mode-transition-fx.js";
+    script.noModule = true;
+    doc.head.append(script);
+    installed = installModeTransitionFx({ win: window, doc });
+    expect(installed?.publicApi).toBeDefined();
+  });
+
+  it("falls back only after all executable legacy tags fail, not during loader retry", async () => {
+    vi.useFakeTimers();
+    try {
+      const doc = document.implementation.createHTMLDocument("failed legacy");
+      const addScript = () => {
+        const script = doc.createElement("script");
+        script.src = "/laolao-mode-transition-fx.js?v=retry";
+        doc.head.append(script);
+        return script;
+      };
+      const first = addScript();
+      const second = addScript();
+      expect(installModeTransitionFx({ win: window, doc })).toBeNull();
+      expect(installModeTransitionFx({ win: window, doc })).toBeNull();
+      first.dispatchEvent(new Event("error"));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(fxWindow().PinkieModeTransitionFx).toBeUndefined();
+      second.dispatchEvent(new Event("error"));
+      const retry = addScript();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(fxWindow().PinkieModeTransitionFx).toBeUndefined();
+      retry.dispatchEvent(new Event("error"));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(fxWindow().PinkieModeTransitionFx).toMatchObject({ supported: expect.any(Function) });
+      expect(installModeTransitionFx({ win: window, doc })).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not replace a late successful legacy owner after an earlier error", async () => {
+    vi.useFakeTimers();
+    try {
+      const doc = document.implementation.createHTMLDocument("legacy retry succeeds");
+      const script = doc.createElement("script");
+      script.src = "/laolao-mode-transition-fx.js";
+      doc.head.append(script);
+      expect(installModeTransitionFx({ win: window, doc })).toBeNull();
+      script.dispatchEvent(new Event("error"));
+      const owner = Object.freeze({ owner: "legacy" });
+      fxWindow().PinkieModeTransitionFx = owner;
+      await vi.advanceTimersByTimeAsync(0);
+      expect(fxWindow().PinkieModeTransitionFx).toBe(owner);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("returns null and preserves a pre-existing window.PinkieModeTransitionFx", () => {
     const existing = Object.freeze({ owner: "laolao-mode-switcher" });
     fxWindow().PinkieModeTransitionFx = existing;
@@ -108,6 +193,37 @@ describe("installModeTransitionFx coexistence guard", () => {
 });
 
 describe("installModeTransitionFx public api", () => {
+  it("publishes the original pure inspection seam without exposing writable mode config", () => {
+    const { publicApi } = install();
+    const model = publicApi["_test"];
+    expect(Object.keys(model.MODES)).toEqual([...EXPECTED_MODES]);
+    expect(Object.isFrozen(model)).toBe(true);
+    expect(Object.isFrozen(model.MODES)).toBe(true);
+    for (const id of EXPECTED_MODES) {
+      expect(model.MODES[id]).toEqual(TRANSITION_MODES[id]);
+      expect(Object.isFrozen(model.MODES[id])).toBe(true);
+      expect(Object.isFrozen(model.MODES[id].anchor)).toBe(true);
+      expect(model.makeParticles(id)).toEqual(makeParticles(id));
+      expect(
+        model.keys(
+          [
+            [0, 0],
+            [10, 5],
+          ],
+          10,
+        ),
+      ).toBe(
+        keys(
+          [
+            [0, 0],
+            [10, 5],
+          ],
+          10,
+        ),
+      );
+    }
+  });
+
   it("exposes a frozen api on window and removes it cleanly on dispose()", () => {
     const { publicApi, dispose } = install();
 
@@ -217,7 +333,7 @@ describe("installModeTransitionFx play()", () => {
 
 // Stub only the browser ports. The stage builder, texture staging/binder,
 // particle painter, mounted overlay and public play handle are the real code.
-function nativePlayback(hooks?: Parameters<Installed["publicApi"]["play"]>[1]) {
+function nativeStageHarness() {
   // The WebGL capability probe caches by Document; use an independent one.
   const doc = document.implementation.createHTMLDocument("Transition");
   const hidden = vi.spyOn(doc, "hidden", "get").mockReturnValue(false);
@@ -240,9 +356,9 @@ function nativePlayback(hooks?: Parameters<Installed["publicApi"]["play"]>[1]) {
     }
     return element;
   });
-  const completeImages = (event = "load") => {
-    expect(images).toHaveLength(5);
-    for (const image of images) {
+  const completeImages = (event = "load", start = 0) => {
+    expect(images).toHaveLength(start + 5);
+    for (const image of images.slice(start)) {
       image.dispatchEvent(new Event(event));
     }
   };
@@ -278,7 +394,7 @@ function nativePlayback(hooks?: Parameters<Installed["publicApi"]["play"]>[1]) {
       ].map((name) => [name, () => {}]),
     ),
     createBuffer: () => ({}),
-    createProgram: () => ({}),
+    createProgram: vi.fn(() => ({})),
     createShader: () => ({}),
     createTexture: () => ({}),
     getAttribLocation: () => 0,
@@ -344,23 +460,11 @@ function nativePlayback(hooks?: Parameters<Installed["publicApi"]["play"]>[1]) {
     throw new Error("transition did not install");
   }
   installed = boot;
-  const play = boot.publicApi.play(
-    {
-      id: "chat",
-      label: "唠嗑模式",
-      phrases: ["准备中"],
-      transition: "/laolao-mode-transition-chat.png",
-      readyPhrase: "来聊聊吧",
-    },
-    hooks,
-  );
-  if (!play) {
-    throw new Error("test WebGL stage did not start");
-  }
   return {
     doc,
     gl,
-    play,
+    boot,
+    images,
     frame,
     completeImages,
     hide: () => {
@@ -373,6 +477,69 @@ function nativePlayback(hooks?: Parameters<Installed["publicApi"]["play"]>[1]) {
     },
   };
 }
+
+function nativePlayback(hooks?: Parameters<Installed["publicApi"]["play"]>[1]) {
+  const harness = nativeStageHarness();
+  const play = harness.boot.publicApi.play(
+    {
+      id: "chat",
+      label: "唠嗑模式",
+      phrases: ["准备中"],
+      transition: "/laolao-mode-transition-chat.png",
+      readyPhrase: "来聊聊吧",
+    },
+    hooks,
+  );
+  if (!play) {
+    throw new Error("test WebGL stage did not start");
+  }
+  return { ...harness, play };
+}
+
+describe("native shared warm queue", () => {
+  it("waits for splash, prioritizes hover, compiles once, and never reuploads cached modes", async () => {
+    vi.useFakeTimers();
+    try {
+      const { doc, boot, gl, images, completeImages } = nativeStageHarness();
+      doc.documentElement.dataset.laolaoMode = "chat";
+      const splash = doc.createElement("div");
+      splash.id = "laolao-splash";
+      doc.body.append(splash);
+      boot.publicApi.warm("chat");
+      boot.publicApi.warm("project");
+      boot.publicApi.warm("learning", { soon: true });
+      boot.publicApi.warm("project", { soon: true });
+      await vi.advanceTimersByTimeAsync(900);
+      expect(gl.createProgram).not.toHaveBeenCalled();
+      expect(images).toHaveLength(0);
+      splash.remove();
+      window.dispatchEvent(new Event("laolao:splash-cleared"));
+      await vi.advanceTimersByTimeAsync(700);
+      expect(gl.createProgram).toHaveBeenCalledTimes(1);
+      expect(images[0].getAttribute("src")).toContain("project");
+      completeImages("load");
+      await vi.advanceTimersByTimeAsync(0);
+      expect(images[5].getAttribute("src")).toContain("learning");
+      completeImages("load", 5);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(images[10].getAttribute("src")).toContain("chat");
+      completeImages("load", 10);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(gl.texImage2D).toHaveBeenCalledTimes(15);
+      expect(gl.createProgram).toHaveBeenCalledTimes(1);
+
+      // Regression: TransitionWebGLStage stores modes in cache, not modes.
+      expect(() => boot.publicApi.warm("project")).not.toThrow();
+      await vi.advanceTimersByTimeAsync(200);
+      expect(gl.texImage2D).toHaveBeenCalledTimes(15);
+      expect(images).toHaveLength(15);
+      expect(gl.createProgram).toHaveBeenCalledTimes(1);
+    } finally {
+      disposeInstalled();
+      vi.useRealTimers();
+    }
+  });
+});
 
 describe("legacy switcher playback contract", () => {
   it("waits for a mounted, drawn overlay and a later full-coverage frame before navigation", async () => {

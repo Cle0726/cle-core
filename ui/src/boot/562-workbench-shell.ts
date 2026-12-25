@@ -3,6 +3,7 @@ import { loadWorkbenchMonaco } from "../lib/workbench/monaco-loader.ts";
 import { mountNativeWorkbench } from "../lib/workbench/workbench-host.js";
 import { createWorkbenchLifetime } from "../lib/workbench/workbench-lifetime.ts";
 import { installWorkbenchShell } from "../lib/workbench/workbench-shell-boot.ts";
+import { installWorkbenchTerm } from "../lib/workbench/workbench-term-boot.ts";
 
 const LEGACY_SCRIPT_SELECTOR =
   'script[src*="/laolao-workbench.js"]:not([type="application/x-pinkie-legacy" i])';
@@ -12,8 +13,14 @@ function hasLegacyOwner(): boolean {
 }
 
 export function install(): (() => void) | undefined {
+  if (typeof window === "undefined") {
+    return;
+  }
+  // A deferred Product shell snapshots the terminal once, at evaluation. Publish
+  // before yielding to its tag even when the separate terminal boot step is late.
+  installWorkbenchTerm();
   installWorkbenchShell();
-  if (typeof window === "undefined" || hasLegacyOwner()) {
+  if (hasLegacyOwner()) {
     return;
   }
   const lifetime = createWorkbenchLifetime();

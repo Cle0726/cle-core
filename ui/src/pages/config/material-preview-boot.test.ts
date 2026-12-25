@@ -299,6 +299,57 @@ describe("installMaterialPreview", () => {
     expect(hostRecord()["__laolaoMaterialPreviewToast"]).toBe(laterToast);
   });
 
+  it("never reuses a pending native request ID across reinstalls in the same millisecond", async () => {
+    const clock = vi.spyOn(Date, "now").mockReturnValue(10000);
+    try {
+      const postMessage = vi.fn<(payload: { requestId: string }) => void>();
+      vi.stubGlobal("webkit", { messageHandlers: { laolaoMaterialPreview: { postMessage } } });
+      const first = install();
+      first.publicApi.openPreview(null, { path: "/mock/a.txt", name: "a.txt", kind: "text" });
+      first.dispose();
+      const second = install();
+      second.publicApi.openPreview(null, { path: "/mock/b.txt", name: "b.txt", kind: "text" });
+      const [a, b] = postMessage.mock.calls.map(([payload]) => payload.requestId);
+      expect(a).not.toBe(b);
+      const receive = hostRecord()["__laolaoMaterialPreviewResult"];
+      if (typeof receive !== "function") {
+        throw new Error("missing reply callback");
+      }
+      receive({ requestId: a, ok: true, url: "data:text/plain,wrong" });
+      await flush();
+      expect(document.querySelector("iframe")).toBeNull();
+      receive({ requestId: b, ok: true, url: "data:text/plain,right" });
+      await flush();
+      expect(document.querySelector("iframe")?.getAttribute("src")).toBe("data:text/plain,right");
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it("does not start a queued Windows bridge call after disposal", async () => {
+    const bridge = vi.fn(() => ({ ok: true, url: "data:text/plain,fixture" }));
+    vi.stubGlobal("pywebview", { api: { preview_material: bridge } });
+    const result = install();
+    result.publicApi.openPreview(null, { path: "/mock/old.txt", name: "old.txt", kind: "text" });
+    result.dispose();
+    await flush();
+    expect(bridge).not.toHaveBeenCalled();
+  });
+
+  it("does not remove a replacement owner's toast on a stale native callback", () => {
+    const first = install();
+    const stale = hostRecord()["__laolaoMaterialPreviewToast"];
+    first.dispose();
+    install();
+    const current = hostRecord()["__laolaoMaterialPreviewToast"];
+    if (typeof current !== "function" || typeof stale !== "function") {
+      throw new Error("missing toast callback");
+    }
+    current({ message: "new owner" });
+    stale({ message: "old owner" });
+    expect(document.body.textContent).toContain("new owner");
+  });
+
   it("does not reopen the material menu when a previous anchor resolves after Escape", async () => {
     const rail = buildRail(["first.txt", "second.txt"]);
     const pending = new Map<string, (result: { ok: boolean }) => void>();
@@ -376,6 +427,180 @@ describe("installMaterialPreview", () => {
       expect(document.querySelector(".laolao-material-menu--error")).toBeNull();
     },
   );
+
+  it("preflights a Windows replay link and opens only after explicit preview selection", async () => {
+    const bridge = vi.fn(({ action }: { action: string }) =>
+      action === "open" ? { ok: true, url: "data:video/mp4;base64,AAAA" } : { ok: true },
+    );
+    vi.stubGlobal("pywebview", { api: { preview_material: bridge } });
+    document.body.innerHTML =
+      '<div class="chat-message"><div class="chat-bubble"><a href="/C:/mock/replay%20clip.mp4">Replay</a></div></div>';
+    const anchor = document.querySelector<HTMLAnchorElement>("a")!;
+    anchor.addEventListener("click", (event) => event.preventDefault());
+    install();
+    anchor.click();
+    await flush();
+    expect(bridge.mock.calls.map(([request]) => request)).toEqual([
+      expect.objectContaining({ action: "check", path: "C:/mock/replay clip.mp4" }),
+    ]);
+    document.querySelector<HTMLButtonElement>('[role="menuitem"]')?.click();
+    await flush();
+    expect(bridge.mock.calls.map(([request]) => request)).toEqual([
+      expect.objectContaining({ action: "check", path: "C:/mock/replay clip.mp4" }),
+      expect.objectContaining({ action: "open", path: "C:/mock/replay clip.mp4" }),
+    ]);
+  });
+
+  it.each(["https://example.invalid/file", "//example.invalid/file"])(
+    "does not capture web links containing path-like code (%s)",
+    async (href) => {
+      const bridge = vi.fn(() => ({ ok: true }));
+      vi.stubGlobal("pywebview", { api: { preview_material: bridge } });
+      document.body.innerHTML = '<div class="chat-bubble"><a><code>/mock/file.txt</code></a></div>';
+      const anchor = document.querySelector<HTMLAnchorElement>("a")!;
+      anchor.href = href;
+      const click = vi.fn((event: MouseEvent) => event.preventDefault());
+      anchor.addEventListener("click", click);
+      install();
+      anchor
+        .querySelector("code")!
+        .dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+      await flush();
+      expect(click).toHaveBeenCalledOnce();
+      expect(bridge).not.toHaveBeenCalled();
+    },
+  );
+
+  it("keeps directory navigation with the native workbench", async () => {
+    const bridge = vi.fn(() => ({ ok: true }));
+    vi.stubGlobal("pywebview", { api: { preview_material: bridge } });
+    const rail = buildRail(["folder"]);
+    const row = rail.querySelector(".chat-workspace-rail__file")!;
+    row.classList.add("chat-workspace-rail__file--directory");
+    const opener = document.createElement("button");
+    opener.className = "chat-workspace-rail__file-open";
+    const browse = vi.fn();
+    opener.addEventListener("click", browse);
+    row.append(opener);
+    install().publicApi.decorateRail(rail);
+    opener.click();
+    await flush();
+    expect(browse).toHaveBeenCalledOnce();
+    expect(row.querySelector("[data-laolao-file-actions]")).toBeNull();
+    expect(bridge).not.toHaveBeenCalled();
+  });
+
+  it("discards check results and menu actions when a replay link is recycled", async () => {
+    let settle: ((value: { ok: boolean }) => void) | undefined;
+    const bridge = vi.fn(
+      () =>
+        new Promise<{ ok: boolean }>((complete) => {
+          settle = complete;
+        }),
+    );
+    vi.stubGlobal("pywebview", { api: { preview_material: bridge } });
+    document.body.innerHTML = '<div class="chat-bubble"><a href="/mock/first.mp4">Replay</a></div>';
+    const anchor = document.querySelector<HTMLAnchorElement>("a")!;
+    anchor.addEventListener("click", (event) => event.preventDefault());
+    install();
+    anchor.click();
+    await flush();
+    anchor.setAttribute("href", "/mock/second.mp4");
+    settle?.({ ok: true });
+    await flush();
+    expect(document.querySelector('[role="menu"]')).toBeNull();
+    anchor.click();
+    await flush();
+    settle?.({ ok: true });
+    await flush();
+    const button = document.querySelector<HTMLButtonElement>('[role="menuitem"]')!;
+    expect(button).not.toBeNull();
+    anchor.setAttribute("href", "/mock/third.mp4");
+    button.click();
+    await flush();
+    expect(bridge).toHaveBeenCalledTimes(2);
+    expect(document.querySelector('[role="menu"]')).toBeNull();
+  });
+
+  it("keeps the newer local preview when an older browser acknowledgement arrives", async () => {
+    const postMessage = vi.fn();
+    vi.stubGlobal("webkit", { messageHandlers: { laolaoBrowserWorkspace: { postMessage } } });
+    vi.stubGlobal("pywebview", { api: { preview_material: () => ({ ok: true }) } });
+    const { publicApi } = install();
+    const anchor = document.createElement("button");
+    document.body.append(anchor);
+    const first = { path: "/mock/first.mp4", name: "first.mp4", kind: "video" };
+    publicApi.showActionMenu(first, anchor);
+    document.querySelector<HTMLButtonElement>('[role="menuitem"]')?.click();
+    expect(postMessage).toHaveBeenCalledWith({ action: "show-file", path: first.path });
+    publicApi.openPreview(
+      null,
+      { path: "/mock/new.html", name: "new.html", kind: "html" },
+      { ok: true, url: "data:text/html,fixture" },
+    );
+    await flush();
+    window.dispatchEvent(
+      new CustomEvent("laolao:browser-show-file", { detail: { path: first.path, ok: true } }),
+    );
+    await flush();
+    expect(document.querySelector(".laolao-material-preview")?.getAttribute("aria-label")).toBe(
+      "new.html 预览",
+    );
+  });
+
+  it("stops drag capture on collapse and resets persisted size after reopening", async () => {
+    const { publicApi } = install();
+    const target = { path: "/mock/spec.html", name: "spec.html", kind: "html" };
+    const registered = { ok: true, url: "data:text/html,fixture" };
+    localStorage.removeItem("laolao-material-preview-size-v2");
+    publicApi.openPreview(null, target, registered);
+    const panel = document.querySelector<HTMLElement>(".laolao-material-preview")!;
+    const expand = panel.querySelector<HTMLButtonElement>(".laolao-material-preview__expand")!;
+    const handle = panel.querySelector<HTMLElement>(".laolao-material-preview__resize")!;
+    let captured = false;
+    Object.assign(handle, {
+      setPointerCapture: () => {
+        captured = true;
+      },
+      hasPointerCapture: () => captured,
+      releasePointerCapture: () => {
+        captured = false;
+      },
+    });
+    vi.spyOn(panel, "getBoundingClientRect").mockReturnValue({
+      width: 600,
+      height: 500,
+    } as DOMRect);
+    const pointer = (name: string, x = 0, y = 0) =>
+      handle.dispatchEvent(
+        new PointerEvent(name, { pointerId: 4, button: 0, clientX: x, clientY: y, bubbles: true }),
+      );
+    expand.click();
+    pointer("pointerdown");
+    pointer("pointermove", 30, 20);
+    expect(localStorage.getItem("laolao-material-preview-size-v2")).toBe(
+      '{"width":630,"height":520}',
+    );
+    expand.click();
+    pointer("pointermove", 90, 90);
+    expect(captured).toBe(false);
+    expect(document.documentElement.classList.contains("laolao-material-preview-resizing")).toBe(
+      false,
+    );
+    expect(localStorage.getItem("laolao-material-preview-size-v2")).toBe(
+      '{"width":630,"height":520}',
+    );
+    expand.click();
+    expect(panel.style.getPropertyValue("--laolao-material-preview-width")).toBe("630px");
+    pointer("pointerdown");
+    pointer("lostpointercapture");
+    pointer("pointermove", 120, 120);
+    expect(localStorage.getItem("laolao-material-preview-size-v2")).toBe(
+      '{"width":630,"height":520}',
+    );
+    publicApi.closePreview();
+    localStorage.removeItem("laolao-material-preview-size-v2");
+  });
 
   it("routes recognized document links directly and leaves default-app fallback explicit", async () => {
     const path = "/mock/draft.txt";

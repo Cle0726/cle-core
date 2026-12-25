@@ -2,7 +2,7 @@
  * Installed through the ordered native boot stylesheet slot.
  * Clean specificity without override flags; preserves container queries and dual-pane layout rules. */
 
-/* 超級碧琪 UI 减法层：不删能力，只压缩留白、重复元信息与分散工具栏。 */
+/* Super Pinkie UI 减法层：不删能力，只压缩留白、重复元信息与分散工具栏。 */
 
 /* 4 + 5：侧栏保持所有入口，但减少行高、分组空隙和重复时间尾标。 */
 html[data-laolao-classic-shell="1"] .sidebar-brand {

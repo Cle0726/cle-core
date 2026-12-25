@@ -8,7 +8,7 @@ import { renderCopyAsMarkdownButton, renderCopyButton } from "../../../component
 import { icons, type IconName } from "../../../components/icons.ts";
 import {
   toSanitizedMarkdownHtml,
-  toStreamingMarkdownHtml,
+  toStreamingMarkdownParts,
   type MarkdownRenderOptions,
 } from "../../../components/markdown.ts";
 import { t } from "../../../i18n/index.ts";
@@ -2378,11 +2378,12 @@ function renderEditButton(
   onRequestUpdate?: () => void,
 ) {
   return html`
-    <openclaw-tooltip content="编辑">
+    <openclaw-tooltip content=${disabled ? "这轮跑完再改" : "编辑"}>
       <button
         class="btn btn--xs chat-edit-btn"
         type="button"
         aria-label="编辑"
+        title=${disabled ? "这轮跑完再改" : nothing}
         ?disabled=${disabled}
         @click=${() => {
           getEditingMessageKeys(sessionKey).add(messageKey);
@@ -2874,7 +2875,7 @@ function renderMarkdownText(
   if (isStreaming) {
     return html`
       <div class="chat-text" dir="${detectTextDirection(markdown)}">
-        ${unsafeHTML(toStreamingMarkdownHtml(markdown, markdownRenderOptions))}
+        ${toStreamingMarkdownParts(markdown, markdownRenderOptions).map((part) => unsafeHTML(part))}
       </div>
     `;
   }

@@ -378,7 +378,7 @@ export function createComposerChips(
         event.stopPropagation();
         const rows = [...menu.querySelectorAll<HTMLButtonElement>("button:enabled")].filter(
           (row) =>
-            !row.closest("[inert]") &&
+            !row.closest("[hidden], [inert]") &&
             visible(row) &&
             win.getComputedStyle(row).visibility === "visible",
         );

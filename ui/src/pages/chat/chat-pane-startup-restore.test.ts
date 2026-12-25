@@ -41,7 +41,11 @@ vi.mock("../../lib/rich-math/render-markdown-math.ts", () => ({
 import { createAskUserController, type AskUserControllerApi } from "./ask-user-controller.ts";
 import type { ChatPageHost } from "./chat-state.ts";
 import { createPublicProgressController } from "./public-progress-controller.ts";
-import { createSideBySideController } from "./side-by-side-controller.ts";
+import {
+  createSideBySideController,
+  type SideBySideBridge,
+  type SideBySideRequestFn,
+} from "./side-by-side-controller.ts";
 import {
   SIDE_BY_SIDE_MESSAGES,
   sideBySidePairStorageKey,
@@ -246,7 +250,7 @@ describe("chat-pane startup ask-user restore", () => {
     settleRefresh();
     await flush();
     expect(h.restoreFromHistory).toHaveBeenCalledTimes(1);
-    expect(h.restoreFromHistory).toHaveBeenCalledWith(h.chatMessages);
+    expect(h.restoreFromHistory).toHaveBeenCalledWith(h.chatMessages, SESSION);
     expect(h.sendPendingSkillWorkshopRevision).toHaveBeenCalledWith(SESSION);
   });
 
@@ -307,7 +311,7 @@ const runningView: SideBySideView & { ok: true; active: true; id: string } = {
 const hosts: HTMLElement[] = [];
 
 function sideBySideHarness() {
-  const request = vi.fn(async (): Promise<unknown> => runningView);
+  const request = vi.fn<SideBySideRequestFn>(async () => runningView);
   const controller = createSideBySideController({
     isActive: () => true,
     getSessionKey: () => SESSION,
@@ -729,6 +733,48 @@ describe("chat-pane side-by-side send wiring", () => {
       expect(h.request).not.toHaveBeenCalled();
     } finally {
       window.removeEventListener("laolao:toast", toast);
+    }
+  });
+
+  it("shows raw direct-start model ids until the comparison picker has been used and retains its arm", async () => {
+    const h = sideBySideHarness();
+    Object.assign(h.state, {
+      chatModelCatalog: [
+        { provider: "provider", id: "a", name: "Model A" },
+        { provider: "provider", id: "b", name: "Model B" },
+      ],
+    });
+    h.controller.start();
+    const bridge = (window as unknown as { Pinkie?: { sideBySideNative?: SideBySideBridge } })
+      .Pinkie?.sideBySideNative;
+    const payload = { ...runningView, models: [...MODEL_PAIR] };
+    const labels = () =>
+      [...h.host.querySelectorAll(".pinkie-sbs__model")].map((node) => node.textContent);
+    try {
+      h.request.mockResolvedValueOnce(payload);
+      expect(
+        await bridge?.start({ key: SESSION, models: [...MODEL_PAIR], text: "cold" }),
+      ).not.toBeNull();
+      h.renderPane();
+      await vi.waitFor(() => expect(labels()).toEqual([...MODEL_PAIR]));
+      h.request.mockResolvedValueOnce({ ok: true });
+      await h.controller.discard(SESSION);
+      h.arm();
+      h.request.mockResolvedValueOnce(payload);
+      expect(
+        await bridge?.start({ key: SESSION, models: [...MODEL_PAIR], text: "primed" }),
+      ).not.toBeNull();
+      h.renderPane();
+      await vi.waitFor(() => expect(labels()).toEqual(["Model A", "Model B"]));
+      expect(h.host.querySelectorAll(".pinkie-sbs-models select")).toHaveLength(2);
+      expect(h.host.querySelector(".pinkie-sbs-toggle")?.getAttribute("aria-pressed")).toBe("true");
+      h.clickSend();
+      expect(h.state.handleSendChat).not.toHaveBeenCalled();
+      expect(
+        h.request.mock.calls.filter(([method]) => method === "pinkie.chat.sideBySide"),
+      ).toHaveLength(2);
+    } finally {
+      h.controller.dispose();
     }
   });
 

@@ -41,6 +41,9 @@ const BRIDGE_KEYS = ["__pinkieUpdateDialog", "__pinkieUpdateResult", "__pinkieUp
 const MAC_UPDATER_FLAG = "__pinkieMacUpdaterV2";
 const PREPARE_TIMEOUT_MS = 31 * 60 * 1000;
 const REQUEST_TIMEOUT_MS = 150_000;
+// The native macOS response has only a numeric request ID, so do not recycle
+// IDs if a new dialog owner is mounted while old native work is still ending.
+let nextUpdateRequest = 0;
 
 type UpdaterApi = {
   check_for_updates?: (route?: UpdateRoute) => Promise<unknown>;
@@ -156,9 +159,22 @@ function mergeReleaseMetadata(
     notes === undefined &&
     summary === undefined &&
     details === undefined;
+  const metadata = { ...response };
+  delete metadata.stage;
   return {
     ...previous,
+    ...metadata,
     version,
+    currentVersion:
+      typeof response.currentVersion === "string"
+        ? response.currentVersion
+        : previous?.currentVersion,
+    manualUrl:
+      typeof response.manualUrl === "string"
+        ? response.manualUrl
+        : version === previous?.version
+          ? previous?.manualUrl
+          : undefined,
     notes: inherit ? previous?.notes : notes,
     summary: inherit ? previous?.summary : summary,
     details: inherit ? previous?.details : details,
@@ -188,16 +204,23 @@ export function installUpdateDialog(
     errorMessage: "",
   };
   let opener: Element | null = null;
+  let ownedBackdrop: HTMLElement | null = null;
   let preparing = false;
   let disposed = false;
 
   // macOS: request/response over the WebKit message handler, answered by
   // window.__pinkieUpdateResult(id, value).
-  const pending = new Map<number, { resolve: (value: unknown) => void; timer: unknown }>();
-  let nextRequest = 0;
+  const pending = new Map<
+    number,
+    {
+      resolve: (value: unknown) => void;
+      reject: (reason: Error) => void;
+      timer: unknown;
+    }
+  >();
   const macRequest = (action: string, route?: UpdateRoute): Promise<unknown> =>
     new Promise((resolve, reject) => {
-      const id = ++nextRequest;
+      const id = ++nextUpdateRequest;
       const timer = setTimer(
         () => {
           pending.delete(id);
@@ -205,7 +228,7 @@ export function installUpdateDialog(
         },
         action === "prepare" ? PREPARE_TIMEOUT_MS : REQUEST_TIMEOUT_MS,
       );
-      pending.set(id, { resolve, timer });
+      pending.set(id, { resolve, reject, timer });
       try {
         target.webkit?.messageHandlers?.laolaoUpdate?.postMessage({ action, request: id, route });
       } catch (error) {
@@ -232,8 +255,19 @@ export function installUpdateDialog(
     );
   };
 
-  const node = (): HTMLElement | null => doc.getElementById(UPDATE_DIALOG_ID);
+  const ownsBridge = (): boolean =>
+    !disposed &&
+    target[BRIDGE_KEYS[0]] === bridge &&
+    target[BRIDGE_KEYS[1]] === onResult &&
+    target[BRIDGE_KEYS[2]] === onProgress;
+  const node = (): HTMLElement | null =>
+    ownedBackdrop?.isConnected && doc.getElementById(UPDATE_DIALOG_ID) === ownedBackdrop
+      ? ownedBackdrop
+      : null;
   const close = (): void => {
+    if (!ownsBridge() || state.stage === "install") {
+      return;
+    }
     const modal = node();
     if (!modal) {
       return;
@@ -243,6 +277,9 @@ export function installUpdateDialog(
   };
 
   const paint = (): void => {
+    if (!ownsBridge()) {
+      return;
+    }
     const root = node();
     if (!root) {
       return;
@@ -324,7 +361,7 @@ export function installUpdateDialog(
   };
 
   const check = async (): Promise<void> => {
-    if (state.busy) {
+    if (!ownsBridge() || state.busy || state.stage === "install") {
       return;
     }
     Object.assign(state, { busy: true, stage: "check", progress: null, errorMessage: "" });
@@ -342,6 +379,9 @@ export function installUpdateDialog(
         | (UpdateInfo & { temporaryError?: unknown; supported?: unknown; message?: unknown })
         | null
         | undefined;
+      if (!ownsBridge()) {
+        return;
+      }
       state.notesOpen = false;
       if (info?.temporaryError || info?.supported === false) {
         Object.assign(state, {
@@ -363,7 +403,7 @@ export function installUpdateDialog(
   };
 
   const download = async (): Promise<void> => {
-    if (state.busy) {
+    if (!ownsBridge() || state.busy || state.stage === "install") {
       return;
     }
     preparing = true;
@@ -374,12 +414,12 @@ export function installUpdateDialog(
         | (UpdateInfo & { message?: unknown })
         | null
         | undefined;
-      if (disposed || target[BRIDGE_KEYS[0]] !== bridge) {
+      if (!ownsBridge()) {
         return;
       }
       if (result?.ready) {
         const release = mergeReleaseMetadata(state.info, result);
-        if (isNewerUpdate(release.version, result.currentVersion ?? state.info?.currentVersion)) {
+        if (isNewerUpdate(release.version, release.currentVersion)) {
           const info = { ...release, ready: true };
           Object.assign(state, { info, stage: "ready" });
           // The background owner supplies the window badge and deduplicates
@@ -414,7 +454,14 @@ export function installUpdateDialog(
   };
 
   const install = async (): Promise<void> => {
-    if (state.busy) {
+    if (
+      !ownsBridge() ||
+      !node() ||
+      state.busy ||
+      !(state.stage === "ready" || (state.stage === "error" && state.errorAt === 3)) ||
+      state.info?.ready !== true ||
+      !isNewerUpdate(state.info.version, state.info.currentVersion)
+    ) {
       return;
     }
     Object.assign(state, { busy: true, stage: "install", errorMessage: "" });
@@ -424,6 +471,9 @@ export function installUpdateDialog(
         | { started?: unknown; message?: unknown }
         | null
         | undefined;
+      if (!ownsBridge()) {
+        return;
+      }
       if (!result?.started) {
         Object.assign(state, {
           errorAt: 3,
@@ -439,7 +489,10 @@ export function installUpdateDialog(
     }
   };
 
-  const primary = (): void => {
+  const primary = (event: Event): void => {
+    if (!ownsBridge() || !node()?.contains(event.currentTarget as Node)) {
+      return;
+    }
     if (state.stage === "available") {
       void download();
     } else if (state.stage === "ready") {
@@ -453,7 +506,12 @@ export function installUpdateDialog(
 
   // 换线路：记住选择；还没开始下载时重新检查一次（两条线路看到的版本信息来自不同地方）。
   const chooseRoute = (route: string | undefined): void => {
-    if (route !== "mirror" && route !== "official") {
+    if (
+      !ownsBridge() ||
+      state.busy ||
+      !["available", "error", "current"].includes(state.stage) ||
+      (route !== "mirror" && route !== "official")
+    ) {
       return;
     }
     const changed = state.route !== route;
@@ -463,9 +521,7 @@ export function installUpdateDialog(
     } catch {
       // Storage can be unavailable (private mode); the choice still applies now.
     }
-    if (state.busy) {
-      paint();
-    } else if (state.stage === "error" && state.errorAt === 1) {
+    if (state.stage === "error" && state.errorAt === 1) {
       void download();
     } else if (changed || state.stage === "error") {
       void check();
@@ -474,33 +530,49 @@ export function installUpdateDialog(
     }
   };
 
-  const mount = (): HTMLElement => {
+  const mount = (): HTMLElement | null => {
     const existing = node();
     if (existing) {
       return existing;
     }
+    if (doc.getElementById(UPDATE_DIALOG_ID)) {
+      return null;
+    }
     opener = doc.activeElement;
     const backdrop = doc.createElement("div");
     backdrop.id = UPDATE_DIALOG_ID;
+    ownedBackdrop = backdrop;
     backdrop.innerHTML = MARKUP;
     const panel = backdrop.querySelector(".pinkie-upd") as HTMLElement;
     const img = backdrop.querySelector(".pinkie-upd__mascot img") as HTMLImageElement;
     img.addEventListener("error", () => {
       img.closest(".pinkie-upd__mascot")?.classList.add("is-missing");
     });
-    backdrop.querySelector(".pinkie-upd__close")?.addEventListener("click", close);
-    backdrop.querySelector(".pinkie-upd__later")?.addEventListener("click", close);
+    const whenMounted = (action: () => void) => () => {
+      if (ownsBridge() && node() === backdrop) {
+        action();
+      }
+    };
+    backdrop.querySelector(".pinkie-upd__close")?.addEventListener("click", whenMounted(close));
+    backdrop.querySelector(".pinkie-upd__later")?.addEventListener("click", whenMounted(close));
     backdrop.querySelector(".pinkie-upd__primary")?.addEventListener("click", primary);
-    backdrop.querySelector(".pinkie-upd__more")?.addEventListener("click", () => {
-      state.notesOpen = !state.notesOpen;
-      paint();
-    });
-    backdrop
-      .querySelector(".pinkie-upd__switch")
-      ?.addEventListener("click", () => chooseRoute("mirror"));
+    backdrop.querySelector(".pinkie-upd__more")?.addEventListener(
+      "click",
+      whenMounted(() => {
+        state.notesOpen = !state.notesOpen;
+        paint();
+      }),
+    );
+    backdrop.querySelector(".pinkie-upd__switch")?.addEventListener(
+      "click",
+      whenMounted(() => chooseRoute("mirror")),
+    );
     const routes = backdrop.querySelectorAll<HTMLButtonElement>(".pinkie-upd__segments button");
     routes.forEach((button, index) => {
-      button.addEventListener("click", () => chooseRoute(button.dataset.route));
+      button.addEventListener(
+        "click",
+        whenMounted(() => chooseRoute(button.dataset.route)),
+      );
       button.addEventListener("keydown", (event) => {
         if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
           return;
@@ -515,6 +587,9 @@ export function installUpdateDialog(
       });
     });
     backdrop.addEventListener("keydown", (event) => {
+      if (!ownsBridge() || node() !== backdrop) {
+        return;
+      }
       if (event.key === "Escape" && state.stage !== "install") {
         event.preventDefault();
         close();
@@ -557,7 +632,7 @@ export function installUpdateDialog(
   };
 
   const onProgress = (event: unknown): void => {
-    if (!preparing || !event || typeof event !== "object") {
+    if (!ownsBridge() || !preparing || !event || typeof event !== "object") {
       return;
     }
     const e = event as Record<string, unknown>;
@@ -580,11 +655,13 @@ export function installUpdateDialog(
 
   const bridge: UpdateDialogBridge = {
     open(info) {
-      if (!supported()) {
+      if (!ownsBridge() || !supported()) {
         return false;
       }
-      mount();
-      if (state.busy) {
+      if (!mount()) {
+        return false;
+      }
+      if (state.busy || state.stage === "install") {
         paint();
         return true;
       }
@@ -603,14 +680,16 @@ export function installUpdateDialog(
     },
     // Windows 更新装好后第一次打开：同一张卡，告诉用户这次碧琪变了什么。
     showInstalled(info) {
-      if (!supported() || state.busy) {
+      if (!ownsBridge() || !supported() || state.busy || state.stage === "install") {
         return false;
       }
       const { summary, details } = notesOf(info);
       if (!summary && !details.length) {
         return false;
       }
-      mount();
+      if (!mount()) {
+        return false;
+      }
       Object.assign(state, { info, stage: "installed", notesOpen: false });
       paint();
       return true;
@@ -625,15 +704,22 @@ export function installUpdateDialog(
     bridge,
     state: () => state,
     dispose: () => {
+      if (disposed) {
+        return;
+      }
       disposed = true;
       for (const request of pending.values()) {
         clearTimer(request.timer);
+        request.reject(new Error("update dialog disposed"));
       }
       pending.clear();
-      node()?.remove();
-      for (const key of BRIDGE_KEYS) {
-        delete target[key];
-      }
+      ownedBackdrop?.remove();
+      const exports = [bridge, onResult, onProgress];
+      BRIDGE_KEYS.forEach((key, index) => {
+        if (target[key] === exports[index]) {
+          delete target[key];
+        }
+      });
     },
   };
 }

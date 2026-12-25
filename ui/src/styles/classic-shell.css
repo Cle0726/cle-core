@@ -339,7 +339,15 @@ html[data-laolao-classic-shell="1"][data-laolao-classic-shell="1"]:where(
     :not(:has(> head > link[rel~="stylesheet"][href*="laolao-classic-shell.css"]))
   )
   .sidebar-shell__footer
-  :is([data-laolao-footer-secondary="1"], .laolao-memory-entry) {
+  :is([data-laolao-footer-secondary="1"], .laolao-memory-entry),
+/* Native tooltip hosts deliberately set display:contents inline. Hide their
+   actionable child instead of trying to out-rank that inline layout style. */
+html[data-laolao-classic-shell="1"]:where(
+    :not(:has(> head > link[rel~="stylesheet"][href*="laolao-classic-shell.css"]))
+  )
+  .sidebar-shell__footer
+  openclaw-tooltip[data-laolao-footer-secondary="1"]
+  > :is(button, a) {
   display: none;
 }
 
@@ -566,16 +574,16 @@ html[data-laolao-classic-shell="1"]:where(
 }
 
 :where(:root:not(:has(> head > link[rel~="stylesheet"][href*="laolao-classic-shell.css"])))
-  .laolao-classic-breadcrumb
-  strong {
+  :where(.laolao-classic-breadcrumb)
+  strong.laolao-classic-breadcrumb__mode {
   color: #d5427f;
   font-size: 14px;
   font-weight: 800;
 }
 
 :where(:root:not(:has(> head > link[rel~="stylesheet"][href*="laolao-classic-shell.css"])))
-  .laolao-classic-breadcrumb
-  em {
+  :where(.laolao-classic-breadcrumb)
+  em.laolao-classic-breadcrumb__page {
   color: #df4b88;
   font-style: normal;
   font-weight: 650;

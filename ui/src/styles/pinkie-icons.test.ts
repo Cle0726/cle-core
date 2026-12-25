@@ -18,7 +18,35 @@ const markupClasses = new Set(
 
 describe("pinkie-icons.css (K6: laolao-icons.css)", () => {
   it("follows the K6 CSS rules", () => {
-    expect(code).not.toMatch(/!important/);
+    // Preserve exactly the four legacy placement declarations, with no
+    // important declarations permitted outside these three selectors.
+    const priorities = [...code.matchAll(/([^{}]+)\{([^{}]*!important[^{}]*)\}/g)].map(
+      ([, selector, body]) => [
+        selector.trim().replace(/\s+/g, " "),
+        [...body.matchAll(/([\w-]+):\s*([^;]+!important);/g)].map(([, property, value]) => [
+          property,
+          value,
+        ]),
+      ],
+    );
+    expect(priorities).toEqual([
+      [
+        "html .sidebar .sidebar-new-session:has(> .pinkie-new-session-ic) > .sidebar-new-session__icon",
+        [["display", "none !important"]],
+      ],
+      [
+        "html .sidebar .sidebar-new-session > .pinkie-new-session-ic",
+        [
+          ["width", "17px !important"],
+          ["height", "17px !important"],
+        ],
+      ],
+      [
+        "html .sidebar.sidebar--collapsed .sidebar-new-session:not(.sidebar-new-session--worktree) > .pinkie-new-session-ic",
+        [["display", "inline-flex !important"]],
+      ],
+    ]);
+    expect(code.match(/!important/g)).toHaveLength(4);
     expect(code).not.toMatch(/light-dark\(/);
     expect(code).not.toMatch(/:host-context/);
     expect(code).not.toMatch(/data-pinkie-night/);

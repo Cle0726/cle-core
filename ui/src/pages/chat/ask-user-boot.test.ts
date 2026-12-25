@@ -128,3 +128,15 @@ describe("show / close / current", () => {
     expect(bridge.current).toBeNull();
   });
 });
+
+it("never relabels a question from A as belonging to C after an A/B/C switch", () => {
+  let key = "agent:main:A";
+  const controller = createAskUserController({ getSessionKey: () => key });
+  const bridge = createAskUserBridge();
+  attachAskUserController(controller, () => key);
+  bridge.show(RECORD);
+  expect(bridge.current?.sessionKey).toBe(key);
+  key = "agent:main:B";
+  key = "agent:main:C";
+  expect(bridge.current).toBeNull();
+});

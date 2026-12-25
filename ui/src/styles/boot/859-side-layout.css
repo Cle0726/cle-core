@@ -266,8 +266,11 @@ html[data-laolao-classic-shell="1"] body .chat-bubble :is(pre, table) {
      positioned rail's own stacking context keeps this backing below controls. */
   html[data-laolao-classic-shell="1"]
     body
-    .chat-workbench:has(> .chat-workbench__main .chat-split-container--open)
-    > aside.chat-workspace-rail:not(.chat-workspace-rail--collapsed, [data-laolao-fallback-rail])::before {
+    .chat-workbench[data-detail-open]
+    > aside.chat-workspace-rail:not(
+      .chat-workspace-rail--collapsed,
+      [data-laolao-fallback-rail]
+    )::before {
     content: "";
     position: absolute;
     inset: 0;
@@ -279,8 +282,11 @@ html[data-laolao-classic-shell="1"] body .chat-bubble :is(pre, table) {
 
   html[data-laolao-classic-shell="1"]:is([data-pinkie-night], [data-theme-mode="dark"])
     body
-    .chat-workbench:has(> .chat-workbench__main .chat-split-container--open)
-    > aside.chat-workspace-rail:not(.chat-workspace-rail--collapsed, [data-laolao-fallback-rail])::before {
+    .chat-workbench[data-detail-open]
+    > aside.chat-workspace-rail:not(
+      .chat-workspace-rail--collapsed,
+      [data-laolao-fallback-rail]
+    )::before {
     background-color: #241b29;
   }
 }
@@ -324,7 +330,9 @@ html[data-laolao-classic-shell="1"] .chat-workbench > .chat-workspace-rail * {
   user-select: none;
 }
 
-html[data-laolao-classic-shell="1"] .chat-pane__header-leading {
+/* The classic-shell sheet may arrive after this native boot sheet. Keep
+   the title's width budget local to the header without the legacy priority. */
+html[data-laolao-classic-shell="1"] .chat-pane__header .chat-pane__header-leading {
   min-width: 112px;
   overflow: hidden;
 }

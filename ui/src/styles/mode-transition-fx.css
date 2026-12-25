@@ -19,7 +19,7 @@
 }
 /* Theme's legacy .is-leaving fades its whole overlay immediately. Keep this
    shell opaque so the WebGL fade and the completed capsule can finish first. */
-.laolao-mode-transition--fx.is-leaving {
+.laolao-mode-transition.laolao-mode-transition--fx.is-leaving {
   opacity: 1;
 }
 
@@ -554,21 +554,92 @@ html:not(#_mt1):not(#_mt2)
 }
 
 /* 原生玻璃窗口本来就裁掉了内容，继续沿用其圆角，避免揭幕四角露出直角。 */
-html[data-pinkie-native-glass="1"] .laolao-mode-transition--fx {
+/* Match the actual FX overlay, so the later retained classic-shell's ordinary
+   21px inset radius cannot override the glass window's inherited corners. */
+html[data-pinkie-native-glass="1"] .laolao-mode-transition.laolao-mode-transition--fx {
   border-radius: inherit;
 }
-html[data-pinkie-night] .laolao-mode-transition--fx .laolao-mode-transition__progress {
+html:is(
+    [data-pinkie-night],
+    [data-theme-mode="dark"],
+    :where(:not([data-theme-mode]))[data-theme="dark"]
+  )
+  .laolao-mode-transition--fx
+  .laolao-mode-transition__progress {
   background: rgba(28, 22, 34, 0.78);
   border-color: rgba(255, 168, 208, 0.28);
   box-shadow:
     inset 0 2px 6px rgba(0, 0, 0, 0.42),
     0 11px 30px rgba(0, 0, 0, 0.38);
 }
-html[data-pinkie-night] .laolao-mode-transition--fx .laolao-mode-transition__title {
+html:is(
+    [data-pinkie-night],
+    [data-theme-mode="dark"],
+    :where(:not([data-theme-mode]))[data-theme="dark"]
+  )
+  .laolao-mode-transition--fx
+  .laolao-mode-transition__title {
   color: #fff0f6;
   text-shadow:
     0 2px 18px rgba(10, 4, 14, 0.78),
     0 1px 2px rgba(0, 0, 0, 0.65);
+}
+
+/* Native dark-theme fallback for hosts without the Classic night marker.
+   Reuse the same dark overlay treatment as skin-night's marker rules. */
+html:not([data-pinkie-night], [data-laolao-mode="metre"]):is(
+    [data-theme-mode="dark"],
+    :where(:not([data-theme-mode]))[data-theme="dark"]
+  )
+  .laolao-mode-transition--fx
+  .laolao-mode-transition__gl {
+  filter: brightness(0.6) saturate(0.9);
+}
+html:not([data-pinkie-night], [data-laolao-mode="metre"]):is(
+    [data-theme-mode="dark"],
+    :where(:not([data-theme-mode]))[data-theme="dark"]
+  )
+  .laolao-mode-transition--fx
+  .laolao-mode-transition__veil {
+  background: linear-gradient(
+    90deg,
+    rgba(20, 15, 23, 0.86) 0%,
+    rgba(20, 15, 23, 0.5) 30%,
+    transparent 55%
+  );
+}
+html:not([data-pinkie-night], [data-laolao-mode="metre"]):is(
+    [data-theme-mode="dark"],
+    :where(:not([data-theme-mode]))[data-theme="dark"]
+  )
+  .laolao-mode-transition--fx
+  :is(
+    .laolao-mode-transition__title,
+    .laolao-mode-transition__name,
+    .laolao-mode-transition__copy,
+    h1,
+    h2,
+    p
+  ) {
+  color: #fbe7f0;
+  text-shadow: 0 2px 18px rgba(0, 0, 0, 0.4);
+}
+html:not([data-pinkie-night], [data-laolao-mode="metre"]):is(
+    [data-theme-mode="dark"],
+    :where(:not([data-theme-mode]))[data-theme="dark"]
+  )
+  .laolao-mode-transition--fx
+  .laolao-mode-transition__message:not(.laolao-mode-transition__message--lit) {
+  color: #f3e3ea;
+  text-shadow: none;
+}
+html:not([data-pinkie-night], [data-laolao-mode="metre"]):is(
+    [data-theme-mode="dark"],
+    :where(:not([data-theme-mode]))[data-theme="dark"]
+  )
+  .laolao-mode-transition--fx
+  .laolao-mode-transition__gloss {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.2), rgba(255, 255, 255, 0.02));
 }
 
 @media (max-width: 720px) {

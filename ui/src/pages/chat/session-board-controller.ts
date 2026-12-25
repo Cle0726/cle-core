@@ -62,6 +62,7 @@ export class SessionBoardController {
   private readonly board: SessionBoard;
   private readonly detailOpen = new Set<string>();
   private readonly costs = new Map<string, string>();
+  private readonly usageRequests = new Map<string, symbol>();
   private view: SessionBoardView | null = null;
   private panelOpen = false;
   private unfolded = false;
@@ -129,6 +130,7 @@ export class SessionBoardController {
       this.metreOwner = null;
       this.unfolded = false;
       if (!this.panelOpen) {
+        this.resetDetails();
         this.board.stop();
       }
     });
@@ -153,6 +155,7 @@ export class SessionBoardController {
     this.board.stop();
     this.panelOpen = false;
     this.expandedPanel = false;
+    this.resetDetails();
     this.panelNode?.remove();
     this.panelNode = null;
     this.metreNode = null;
@@ -263,6 +266,7 @@ export class SessionBoardController {
     this.expandedPanel = false;
     this.pendingFocus = false;
     if (!this.metreShown()) {
+      this.resetDetails();
       this.board.stop();
     }
     this.paintPanel();
@@ -506,21 +510,32 @@ export class SessionBoardController {
 
   // ---------- list interaction ----------
 
+  private resetDetails(): void {
+    this.detailOpen.clear();
+    this.costs.clear();
+    this.usageRequests.clear();
+  }
+
   private toggleDetail(key: string): void {
     if (this.detailOpen.has(key)) {
       this.detailOpen.delete(key);
+      this.usageRequests.delete(key);
     } else {
       this.detailOpen.add(key);
       this.costs.delete(key);
+      const request = Symbol(key);
+      this.usageRequests.set(key, request);
+      const settle = (cost: string) => {
+        if (this.usageRequests.get(key) !== request) {
+          return;
+        }
+        this.usageRequests.delete(key);
+        this.costs.set(key, cost);
+        this.refreshLists();
+      };
       this.board.usage(key).then(
-        (usage) => {
-          this.costs.set(key, formatSessionBoardCost(usage.cost));
-          this.refreshLists();
-        },
-        () => {
-          this.costs.set(key, "读不到");
-          this.refreshLists();
-        },
+        (usage) => settle(formatSessionBoardCost(usage.cost)),
+        () => settle("读不到"),
       );
     }
     this.refreshLists();

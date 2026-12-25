@@ -25,11 +25,20 @@ export interface OpenLibraryOptions {
   allModes?: boolean;
 }
 
+export type ArtifactLibraryPublicState = Readonly<
+  Pick<ArtifactLibrarySnapshot, "query" | "kind" | "allModes" | "cursor" | "loading">
+>;
+export type ArtifactLibraryPublicHandle = {
+  page: HTMLDivElement;
+  close: () => void;
+  readonly state: ArtifactLibraryPublicState;
+};
+
 export interface ArtifactLibraryHandle {
   openLibrary: (options?: OpenLibraryOptions) => HTMLDivElement;
   closeLibrary: () => void;
   openViewer: (id: string, options?: OpenViewerOptions) => Promise<void>;
-  getLibrary: () => { page: HTMLDivElement; close: () => void } | null;
+  getLibrary: () => ArtifactLibraryPublicHandle | null;
   dispose: () => void;
 }
 
@@ -42,6 +51,7 @@ type SidebarWindow = Window & { __laolaoSidebar?: SidebarHook };
 type LibraryState = {
   page: HTMLDivElement;
   teardown: () => void;
+  getState: () => ArtifactLibraryPublicState;
 };
 
 const PAGE_LIMIT = 60;
@@ -324,7 +334,7 @@ export function createArtifactLibraryView(ctx: ArtifactHostContext): ArtifactLib
         event.defaultPrevented ||
         event.isComposing ||
         event.keyCode === 229 ||
-        document.querySelector(".pinkie-art-viewer, .pinkie-art-confirm") ||
+        document.querySelector(".pinkie-art-viewer, .pinkie-art-confirm, .pinkie-shortcuts") ||
         !(event.target instanceof Node) ||
         !page.contains(event.target)
       ) {
@@ -335,7 +345,8 @@ export function createArtifactLibraryView(ctx: ArtifactHostContext): ArtifactLib
       closeLibrary();
     };
     const onResize = (): void => libraryBounds(page);
-    document.addEventListener("keydown", onKey, true);
+    // Own Escape before legacy document-capture drawer handlers.
+    window.addEventListener("keydown", onKey, true);
     window.addEventListener("resize", onResize);
 
     document.body.append(page);
@@ -347,6 +358,10 @@ export function createArtifactLibraryView(ctx: ArtifactHostContext): ArtifactLib
 
     library = {
       page,
+      getState: () => {
+        const { query, kind, allModes, cursor, loading } = controller.getSnapshot();
+        return Object.freeze({ query, kind, allModes, cursor, loading });
+      },
       teardown: () => {
         clearTimeout(searchTimer);
         clearTimeout(focusTimer);
@@ -355,7 +370,7 @@ export function createArtifactLibraryView(ctx: ArtifactHostContext): ArtifactLib
           unsubscribe();
         }
         search.removeEventListener("input", onInput);
-        document.removeEventListener("keydown", onKey, true);
+        window.removeEventListener("keydown", onKey, true);
         window.removeEventListener("resize", onResize);
         controller.dispose();
         const owned = page.contains(document.activeElement);
@@ -389,7 +404,18 @@ export function createArtifactLibraryView(ctx: ArtifactHostContext): ArtifactLib
     openLibrary,
     closeLibrary,
     openViewer: (id, options) => preview.openViewer(id, options),
-    getLibrary: () => (library ? { page: library.page, close: closeLibrary } : null),
+    getLibrary: () => {
+      const current = library;
+      return current
+        ? {
+            page: current.page,
+            close: closeLibrary,
+            get state() {
+              return current.getState();
+            },
+          }
+        : null;
+    },
     dispose: () => {
       closeLibrary();
       preview.dispose();

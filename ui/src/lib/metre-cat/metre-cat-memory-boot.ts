@@ -251,22 +251,24 @@ export function startMetreCatMemory(
     if (chip && chip.isConnected && chip.parentElement === body) {
       return true;
     }
-    if (!chip) {
-      chip = doc.createElement("button");
-      chip.type = "button";
-      chip.className = "pk-metre-mem";
-      chip.hidden = true;
-      chip.addEventListener("click", (event) => {
-        event.stopPropagation();
-        togglePopover();
-      });
-    }
+    // A run-body replacement is a new presentation surface. The legacy
+    // controller creates a hidden chip there; it never moves a previously
+    // visible chip (and its cached count) into the new run body.
+    chip?.remove();
+    chip = doc.createElement("button");
+    chip.type = "button";
+    chip.className = "pk-metre-mem";
+    chip.hidden = true;
+    chip.addEventListener("click", (event) => {
+      event.stopPropagation();
+      togglePopover();
+    });
     body.prepend(chip);
     return true;
   };
 
   const renderChip = (flash: boolean): void => {
-    if (!chip) {
+    if (!chip?.isConnected || !isMetre()) {
       return;
     }
     if (memory.count == null) {
@@ -301,7 +303,7 @@ export function startMetreCatMemory(
     scheduleTimeout(() => note.remove(), SWITCH_REMOVE_MS);
   };
 
-  const refresh = async (key = memoryFor, flash = false): Promise<void> => {
+  const refreshStats = async (key = memoryFor, flash = false): Promise<void> => {
     if (disposed || !isMetreSessionKey(key)) {
       return;
     }
@@ -334,7 +336,9 @@ export function startMetreCatMemory(
       const switched = Boolean(memory.key && next.key !== memory.key && memory.sessionKey === key);
       const before = memory.count;
       memory = next;
-      mountChip();
+      // A stats reply is not a mount trigger. If run-view arrived before the
+      // run body existed, the count stays cached until a later refresh; a
+      // reply must not cause a premature chip to appear.
       renderChip(flash || (before !== null && before !== next.count));
       if (switched) {
         announceSwitch(next, before);
@@ -346,7 +350,7 @@ export function startMetreCatMemory(
 
   const intervalId = target.setInterval(() => {
     if (!disposed && isMetre() && memoryFor && !doc.hidden && now() - memoryAt > REFRESH_STALE_MS) {
-      void refresh(memoryFor, false);
+      void refreshStats(memoryFor, false);
     }
   }, REFRESH_INTERVAL_MS);
 
@@ -362,7 +366,7 @@ export function startMetreCatMemory(
     wasActive = active;
     mountChip();
     if (detail.key !== memoryFor || started || ended) {
-      void refresh(detail.key, started);
+      void refreshStats(detail.key, started);
     }
   });
 
@@ -376,7 +380,7 @@ export function startMetreCatMemory(
     const data = payload?.data;
     const toolName = String(data?.name || data?.toolName || "");
     if (payload?.stream === "tool" && data?.phase === "result" && toolName === "metre_memory") {
-      void refresh(memoryFor, true);
+      void refreshStats(memoryFor, true);
     }
   });
 
@@ -385,9 +389,6 @@ export function startMetreCatMemory(
       if (pop) {
         pop.hidden = true;
       }
-    } else {
-      mountChip();
-      renderChip(false);
     }
   });
 
@@ -416,13 +417,19 @@ export function startMetreCatMemory(
   const api: MetreCatMemoryApi = Object.freeze({
     version: 1,
     getMemory: () => ({ ...memory, byCategory: { ...memory.byCategory } }),
-    refresh,
+    // Explicit native callers can request a refresh for an existing run body;
+    // event-driven installation only happens on the run-view edge above.
+    refresh: (key?: string, flash = false) => {
+      if (isMetreSessionKey(key ?? memoryFor)) {
+        mountChip();
+      }
+      return refreshStats(key, flash);
+    },
     togglePopover,
     dispose,
   });
 
   pinkie.metreCatMemory = api;
-  mountChip();
   return api;
 }
 

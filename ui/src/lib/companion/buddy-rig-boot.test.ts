@@ -193,6 +193,90 @@ describe("K6-20 buddy-rig boot (laolao-buddy-rig.js)", () => {
     rig!.destroy();
   });
 
+  it("failed image swaps resolve false even for a synchronously broken loader and leave the last picture", async () => {
+    loadImage.mockImplementation((src) => {
+      if (src.endsWith("broken.png")) {
+        return Promise.reject(new Error("synthetic broken image"));
+      }
+      if (src.endsWith("invalid.png")) {
+        throw new Error("synthetic invalid source");
+      }
+      return Promise.resolve({
+        src,
+        naturalWidth: 120,
+        naturalHeight: 80,
+      } as unknown as HTMLImageElement);
+    });
+    const api = install(createProxyGl().gl)!.api;
+    const rig = api.attach(figure())!;
+    expect(await rig.setImage("/buddy/good.png")).toBe(true);
+    // Existing companion callers deliberately do not await setImage.
+    void rig.setImage("/buddy/broken.png");
+    await expect(rig.setImage("/buddy/invalid.png")).resolves.toBe(false);
+    await expect(rig.setImage("/buddy/broken.png")).resolves.toBe(false);
+    expect(rig).toMatchObject({ front: { data: { img: { src: "/buddy/good.png" } } }, back: null });
+    rig.destroy();
+  });
+
+  it("cancels a pending crossfade when the latest selection returns to the current image", async () => {
+    let id = 0;
+    const frames = new Map<number, FrameRequestCallback>();
+    vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => {
+      frames.set(++id, cb);
+      return id;
+    });
+    vi.stubGlobal("cancelAnimationFrame", (frame: number) => frames.delete(frame));
+    loadImage.mockImplementation((src) =>
+      Promise.resolve({
+        src,
+        naturalWidth: 120,
+        naturalHeight: 80,
+      } as unknown as HTMLImageElement),
+    );
+    const rig = install(createProxyGl().gl)!.api.attach(figure())!;
+    expect(await rig.setImage("/buddy/a.png")).toBe(true);
+    expect(await rig.setImage("/buddy/b.png")).toBe(true);
+    expect(rig).toMatchObject({ back: { data: { img: { src: "/buddy/b.png" } } } });
+    expect(await rig.setImage("/buddy/a.png")).toBe(true);
+    const next = frames.entries().next().value!;
+    frames.delete(next[0]);
+    next[1](performance.now() + 3000);
+    expect(rig).toMatchObject({ front: { data: { img: { src: "/buddy/a.png" } } }, back: null });
+    rig.destroy();
+  });
+
+  it("schedules exactly one frame while attending, cancels every frame during rest, and resumes once", async () => {
+    let id = 0;
+    const frames = new Map<number, FrameRequestCallback>();
+    vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => {
+      frames.set(++id, cb);
+      return id;
+    });
+    vi.stubGlobal("cancelAnimationFrame", (frame: number) => frames.delete(frame));
+    const api = install(createProxyGl().gl)!.api;
+    const rig = api.attach(figure())!;
+    await rig.setImage("/buddy/rest.png");
+    rig.attend(45, 30, 100000);
+    expect(frames.size).toBe(1);
+    const next = frames.entries().next().value!;
+    frames.delete(next[0]);
+    next[1](performance.now() + 3000);
+    expect(frames.size).toBe(1);
+    host[PINKIE_REST_KEY] = { rest: true };
+    window.dispatchEvent(new Event("pinkie:rest-change"));
+    expect(frames.size).toBe(0);
+    rig.impulse("key");
+    expect(frames.size).toBe(0);
+    host[PINKIE_REST_KEY] = { rest: false };
+    window.dispatchEvent(new Event("pinkie:rest-change"));
+    window.dispatchEvent(new Event("pinkie:rest-change"));
+    expect(frames.size).toBe(1);
+    rig.destroy();
+    expect(frames.size).toBe(0);
+    window.dispatchEvent(new Event("pinkie:rest-change"));
+    expect(frames.size).toBe(0);
+  });
+
   it("attach returns null under reduced motion or without WebGL", () => {
     const api = install(createProxyGl().gl)!.api;
     vi.stubGlobal(

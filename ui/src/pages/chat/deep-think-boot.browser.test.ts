@@ -2,6 +2,8 @@ import { expect, it } from "vitest";
 import { page } from "vitest/browser";
 import { startDeepThink } from "./deep-think-boot.ts";
 import css from "../../styles/boot/745-deep-think.css?inline";
+import nightSkin from "../../styles/skin-night.css?inline";
+import skin from "../../styles/skin-theme.css?inline";
 
 it("keeps the real native tier picker visible and usable with parked legacy tags", async () => {
   await page.viewport(820, 640);
@@ -47,3 +49,130 @@ it("keeps the real native tier picker visible and usable with parked legacy tags
     scripts.forEach((node) => node.remove());
   }
 });
+
+it.each([false, true])(
+  "puts the native button in the legacy composer slot with the original outlined spark (night=%s)",
+  async (night) => {
+    await page.viewport(1280, 800);
+    const frame = document.createElement("iframe");
+    frame.style.cssText = "width:1280px;height:800px;border:0";
+    document.body.append(frame);
+    const doc = frame.contentDocument!;
+    const win = frame.contentWindow!;
+    const style = doc.createElement("style");
+    style.textContent = skin + "\n" + nightSkin + "\n" + css;
+    doc.head.append(style);
+    doc.documentElement.dataset.laolaoMode = "thinking";
+    doc.documentElement.dataset.themeMode = night ? "dark" : "light";
+    doc.documentElement.toggleAttribute("data-pinkie-night", night);
+    doc.body.innerHTML = `<div class="agent-chat__input"><div class="agent-chat__composer-combobox"><textarea></textarea></div><div class="agent-chat__composer-actions"></div></div>`;
+    const events = new EventTarget();
+    const boot = startDeepThink({
+      document: doc,
+      location: { search: "?session=agent:thinking:fixture" },
+      addEventListener: events.addEventListener.bind(events),
+      removeEventListener: events.removeEventListener.bind(events),
+      Pinkie: {},
+    });
+    try {
+      const button = doc.querySelector<HTMLButtonElement>(".pinkie-deep-think__btn")!;
+      expect(button.matches(".laolao-deep-think-btn[data-native-deep-think]")).toBe(true);
+      expect(win.getComputedStyle(button).gridColumn).toBe("11");
+      expect(button.getBoundingClientRect().height).toBe(28);
+      const spark = button.querySelector("svg")!;
+      const computed = win.getComputedStyle(spark);
+      expect(spark.getBoundingClientRect().width).toBe(16);
+      expect(spark.getBoundingClientRect().height).toBe(16);
+      expect(computed.fill).toBe("none");
+      expect(computed.stroke).toBe(computed.color);
+      expect(computed.strokeWidth).toBe("1.45px");
+      expect(boot!.mount()).toBe(true);
+      expect(doc.querySelectorAll(".pinkie-deep-think__btn")).toHaveLength(1);
+    } finally {
+      boot?.dispose();
+      frame.remove();
+    }
+  },
+);
+
+it.each([
+  [1440, false, 334],
+  [820, true, 334],
+  [390, false, 310],
+] as const)(
+  "preserves the legacy menu geometry at %d (night=%s)",
+  async (width, night, menuWidth) => {
+    await page.viewport(width, 800);
+    const frame = document.createElement("iframe");
+    frame.style.cssText = `width:${width}px;height:800px;border:0`;
+    document.body.append(frame);
+    const doc = frame.contentDocument!;
+    const win = frame.contentWindow!;
+    const style = doc.createElement("style");
+    style.textContent = skin + "\n" + nightSkin + "\n" + css;
+    doc.head.append(style);
+    doc.documentElement.dataset.laolaoMode = "thinking";
+    doc.documentElement.dataset.themeMode = night ? "dark" : "light";
+    doc.documentElement.toggleAttribute("data-pinkie-night", night);
+    doc.body.innerHTML = `<div class="agent-chat__input" style="position:fixed;bottom:10px;left:10px;right:10px"><div class="agent-chat__composer-combobox"><textarea></textarea></div><div class="agent-chat__composer-actions"></div></div>`;
+    const events = new EventTarget();
+    const boot = startDeepThink({
+      document: doc,
+      location: { search: "?session=agent:thinking:menu-parity" },
+      addEventListener: events.addEventListener.bind(events),
+      removeEventListener: events.removeEventListener.bind(events),
+      Pinkie: {},
+      __pinkieMotion: { reduce: true },
+    });
+    try {
+      const button = doc.querySelector<HTMLButtonElement>(".pinkie-deep-think__btn")!;
+      button.click();
+      const outer = doc.querySelector<HTMLElement>("#pinkie-deep-think-menu")!;
+      const inner = doc.querySelector<HTMLElement>("#laolao-deep-think-menu")!;
+      expect(outer.contains(inner)).toBe(true);
+      expect(doc.querySelectorAll("[role='menu']")).toHaveLength(1);
+      await Promise.all(
+        inner.getAnimations({ subtree: true }).map((animation) => animation.finished),
+      );
+      const bounds = inner.getBoundingClientRect();
+      expect(bounds.width).toBe(menuWidth);
+      expect(win.getComputedStyle(inner).fontSize).toBe(win.getComputedStyle(doc.body).fontSize);
+      expect(bounds.height).toBeGreaterThan(200);
+      expect(bounds.x).toBeGreaterThanOrEqual(10);
+      expect(bounds.right).toBeLessThanOrEqual(width - 10);
+      const shellBounds = outer.getBoundingClientRect();
+      expect(shellBounds.toJSON()).toEqual(bounds.toJSON());
+      const choices = inner.querySelector<HTMLElement>(".laolao-deep-think-menu__choices")!;
+      expect(win.getComputedStyle(choices).gridTemplateColumns.split(" ")).toHaveLength(2);
+      const items = [
+        ...choices.querySelectorAll<HTMLButtonElement>(".laolao-deep-think-menu__item"),
+      ];
+      expect(items).toHaveLength(4);
+      expect(win.getComputedStyle(items[0]).fontSize).toBe("11.5px");
+      expect(items[0].getBoundingClientRect().y).toBe(items[1].getBoundingClientRect().y);
+      expect(items[2].getBoundingClientRect().y).toBe(items[3].getBoundingClientRect().y);
+      expect(items[2].getBoundingClientRect().y).toBeGreaterThan(
+        items[0].getBoundingClientRect().y,
+      );
+      expect(
+        items.map((item) => item.querySelector(".laolao-deep-think-menu__numeral")?.textContent),
+      ).toEqual(["Ⅰ", "Ⅱ", "Ⅲ", "Ⅳ"]);
+      const hint = inner.querySelector<HTMLElement>(".laolao-deep-think-menu__hint")!;
+      items[3].focus();
+      expect(hint.textContent).toBe(boot!.api.tiers[3].short);
+      expect(boot!.mount()).toBe(true);
+      expect(inner.isConnected).toBe(true);
+      // The existing native Metre permission popover positions the shell instead
+      // of the menu. Moving it must also move the legacy reader's actual menu.
+      outer.style.left = "22px";
+      expect(inner.getBoundingClientRect().x).toBe(22);
+      items[1].click();
+      expect(boot!.api.getTier()).toBe("boost");
+      expect(outer.isConnected).toBe(false);
+      expect(inner.isConnected).toBe(false);
+    } finally {
+      boot?.dispose();
+      frame.remove();
+    }
+  },
+);

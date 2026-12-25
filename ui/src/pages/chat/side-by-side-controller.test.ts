@@ -2,9 +2,13 @@
 import { render } from "lit";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderNativeAssistantActions } from "./components/message-actions-view.ts";
-import type { MessageActionsRuntime } from "./message-actions-runtime.ts";
+import {
+  createMessageActionsRuntime,
+  type MessageActionsRuntime,
+} from "./message-actions-runtime.ts";
 import {
   createSideBySideController,
+  isSideBySidePaneBusy,
   resolveNativeSideBySideSnapshot,
   startSideBySideController,
   type SideBySideBridge,
@@ -302,6 +306,21 @@ describe("side-by-side controller: capability detection", () => {
       message: SIDE_BY_SIDE_UNSUPPORTED_MESSAGE,
     });
     expect(h.request).toHaveBeenCalledTimes(1);
+  });
+
+  it("disables the composer after status explicitly reports no side-by-side support", async () => {
+    const h = makeHarness();
+    h.controller.arm(SESSION_KEY, true, { currentModel: "model/a" });
+    h.request.mockResolvedValueOnce({ supported: false });
+    expect(await h.controller.refresh(SESSION_KEY)).toBeNull();
+    expect(h.controller.supported()).toBe(false);
+    expect(h.controller.armed(SESSION_KEY)).toBe(false);
+    expect(h.controller.getSnapshot(SESSION_KEY).toggleState).toEqual({
+      on: false,
+      disabled: true,
+      why: SIDE_BY_SIDE_UNSUPPORTED_MESSAGE,
+    });
+    expect(h.controller.arm(SESSION_KEY, true)).toBe(false);
   });
 
   it.each([
@@ -700,6 +719,48 @@ describe("side-by-side controller: coexistence & ref-counted Pinkie bridge", () 
     expect(pinkieGlobal()).toBeUndefined();
   });
 
+  it("keeps direct-start catalog and composer choices separate from an actual armed send", async () => {
+    const h = makeHarness();
+    const bridge = pinkieGlobal()?.["sideBySide"] as SideBySideBridge;
+    const explicit = { key: SESSION_KEY, models: ["model/a", "model/b"] as const, text: "direct" };
+    h.request.mockResolvedValueOnce(runningView());
+    expect(await bridge.start(explicit)).not.toBeNull();
+    expect(h.controller.getSnapshot(SESSION_KEY).catalogPrimed).toBe(false);
+    h.request.mockResolvedValueOnce({ ok: true });
+    await h.controller.discard(SESSION_KEY);
+
+    expect(h.controller.arm(SESSION_KEY, true, { currentModel: "model/c" })).toBe(true);
+    h.controller.setPick(SESSION_KEY, 1, "model/d");
+    h.request.mockResolvedValueOnce(runningView());
+    expect(await bridge.start(explicit)).not.toBeNull();
+    const during = h.controller.getSnapshot(SESSION_KEY);
+    expect(during.catalogPrimed).toBe(true);
+    expect(during.armed).toBe(true);
+    expect(during.pick).toEqual(["model/c", "model/d"]);
+    expect(h.controller.arm(SESSION_KEY, true)).toBe(false);
+    expect(h.controller.armed(SESSION_KEY)).toBe(true);
+    expect(h.controller.decideSend({ key: SESSION_KEY, text: "another draft" })).toMatchObject({
+      action: "toast",
+      message: SIDE_BY_SIDE_MESSAGES.WAIT,
+    });
+    expect(
+      h.request.mock.calls.filter(([method]) => method === "pinkie.chat.sideBySide"),
+    ).toHaveLength(2);
+    h.request.mockResolvedValueOnce({ ok: true });
+    await h.controller.discard(SESSION_KEY);
+    expect(h.controller.armed(SESSION_KEY)).toBe(true);
+    expect(h.controller.getSnapshot(SESSION_KEY).pick).toEqual(["model/c", "model/d"]);
+
+    h.request.mockResolvedValueOnce(runningView());
+    await h.controller.startComparison({ key: SESSION_KEY, text: "actual armed send" });
+    expect(h.request).toHaveBeenLastCalledWith("pinkie.chat.sideBySide", {
+      key: SESSION_KEY,
+      models: ["model/c", "model/d"],
+      text: "actual armed send",
+    });
+    expect(h.controller.armed(SESSION_KEY)).toBe(false);
+  });
+
   it("forwards the legacy .start entryId call to exactly the named pane and returns its view", async () => {
     const otherKey = "agent:main:other";
     const active = makeHarness();
@@ -759,6 +820,38 @@ describe("side-by-side controller: coexistence & ref-counted Pinkie bridge", () 
     }
     expect(await started).toEqual(runningView());
     expect(first.request).toHaveBeenCalledTimes(1);
+  });
+
+  it("blocks native message mutations in another pane of the same session while starting", async () => {
+    const first = makeHarness();
+    const second = makeHarness();
+    const unrelated = makeHarness({ getSessionKey: () => "agent:main:unrelated" });
+    const pending = createDeferred<SideBySideView>();
+    first.request.mockReturnValueOnce(pending.promise);
+    const comparison = first.controller.startComparison({
+      key: SESSION_KEY,
+      text: "synthetic",
+      models: ["model/a", "model/b"],
+    });
+    expect(isSideBySidePaneBusy(first.controller, SESSION_KEY)).toBe(true);
+    expect(isSideBySidePaneBusy(second.controller, SESSION_KEY)).toBe(true);
+    expect(second.controller.active(SESSION_KEY)).toBe(false);
+    const request = vi.fn(async () => ({ ok: true }));
+    const actions = createMessageActionsRuntime({
+      request,
+      sessionKey: () => SESSION_KEY,
+      busy: () => false,
+      reload: async () => {},
+      changed: () => {},
+    });
+    expect(await actions.act("pinkie.chat.regenerate", { entryId: "ask" })).toBe(false);
+    expect(request).not.toHaveBeenCalled();
+    expect(isSideBySidePaneBusy(unrelated.controller, "agent:main:unrelated")).toBe(false);
+    pending.resolve(runningView());
+    await comparison;
+    expect(isSideBySidePaneBusy(second.controller, SESSION_KEY)).toBe(true);
+    first.controller.dispose();
+    expect(isSideBySidePaneBusy(second.controller, SESSION_KEY)).toBe(false);
   });
 
   it("routes the actual message action button through the compat entry when a pair is already chosen", async () => {
@@ -1221,4 +1314,30 @@ describe("legacy bridge claiming ownership after start", () => {
     h.doc.dispatchEvent(new Event("DOMContentLoaded"));
     expect(h.listener).not.toHaveBeenCalled();
   });
+});
+
+it("compares busy with the pane's owner, not another native pane's bridge", () => {
+  const native = { isLegacyActive: () => false, active: vi.fn(() => false) };
+  const yielded = { isLegacyActive: () => true, active: vi.fn(() => false) };
+  const scope = globalThis as { Pinkie?: unknown };
+  const previous = scope.Pinkie;
+  const active = vi.fn((key: string) => key === SESSION_KEY);
+  try {
+    scope.Pinkie = { sideBySide: { active } };
+    expect(isSideBySidePaneBusy(native, SESSION_KEY)).toBe(false);
+    expect(active).not.toHaveBeenCalled();
+    expect(isSideBySidePaneBusy(yielded, SESSION_KEY)).toBe(true);
+    expect(active).toHaveBeenCalledWith(SESSION_KEY);
+    expect(isSideBySidePaneBusy(yielded, "agent:main:other")).toBe(false);
+    active.mockImplementation(() => {
+      throw new Error("legacy offline");
+    });
+    expect(isSideBySidePaneBusy(yielded, SESSION_KEY)).toBe(true);
+  } finally {
+    if (previous === undefined) {
+      delete scope.Pinkie;
+    } else {
+      scope.Pinkie = previous;
+    }
+  }
 });

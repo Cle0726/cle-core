@@ -32,6 +32,20 @@ const categories = {
   people: "协作",
   open: "待办",
 };
+const categoryTitles: Record<string, string> = {
+  overview: "项目概况",
+  structure: "目录和关键文件",
+  commands: "怎么跑、测、打包",
+  conventions: "规矩",
+  decisions: "定下的事",
+  preferences: "偏好",
+  pitfalls: "踩过的坑",
+  people: "协作者",
+  open: "没做完的",
+};
+const categoryColors = ["v1", "v2", "v3", "v4", "v5"];
+const categoryColor = (category: string) =>
+  categoryColors[Object.keys(categories).indexOf(category) % categoryColors.length] || "v1";
 const ruleFiles = ["AGENTS.md", "CLAUDE.md", "CONTRIBUTING.md", ".cursorrules", "GEMINI.md"];
 export const BOARD_DATA_SLOTS = [
   "plan",
@@ -248,7 +262,7 @@ export function createBoardPanel(ports: BoardPanelPorts) {
       const part = h(
         "div",
         "pk-mb-score__part",
-        `<strong title="${esc(s.title)}">${esc(s.title)}</strong><small>${esc(label)}${role && s.roleSource === "user" ? '<span class="pk-mb-role-badge">自定义</span>' : ""}</small>`,
+        `<strong title="${esc(s.title)}">${esc(s.title)}</strong><small${role ? ' class="pk-mb-role-label"' : ""}>${esc(label)}${role && s.roleSource === "user" ? '<span class="pk-mb-role-badge">自定义</span>' : ""}</small>`,
       );
       const track = h("div", "pk-mb-score__track");
       for (const sp of list(s.spans)) {
@@ -269,7 +283,9 @@ export function createBoardPanel(ports: BoardPanelPorts) {
           s.doing ? "在" + esc(s.doing) : "",
           usage.input || usage.output
             ? `用量 ${formatTokens(number(usage.input))} 进 / ${formatTokens(number(usage.output))} 出`
-            : "",
+            : usage.total
+              ? `用量 ${formatTokens(number(usage.total))}`
+              : "",
           s.error ? `<b class="pk-mb-fail">失败：${esc(s.error)}</b>` : "",
         ].filter(Boolean);
       const line = h(
@@ -287,19 +303,24 @@ export function createBoardPanel(ports: BoardPanelPorts) {
       );
       if (!stale && s.status === "running") {
         acts.append(
-          button(
-            "停止",
-            (b) =>
-              void run(
-                key,
-                s.external ? "pinkie.engines.stop" : "chat.abort",
-                s.external
-                  ? { threadId: s.threadId }
-                  : { sessionKey: sid, preserveSideRuns: false },
-                b,
-                30000,
-              ),
-          ),
+          button("停止", (b) => {
+            // An external voice can be dispatched before the engine assigns its thread ID.
+            // Refresh the board to obtain that ID; never send an invalid stop or abort.
+            if (s.external && !str(s.threadId).trim()) {
+              if (ports.current(key) && !b.disabled) {
+                b.disabled = true;
+                ports.refresh();
+              }
+              return;
+            }
+            void run(
+              key,
+              s.external ? "pinkie.engines.stop" : "chat.abort",
+              s.external ? { threadId: s.threadId } : { sessionKey: sid, preserveSideRuns: false },
+              b,
+              30000,
+            );
+          }),
         );
       }
       const msg = button("发消息", () => {
@@ -383,7 +404,9 @@ export function createBoardPanel(ports: BoardPanelPorts) {
         row.append(box);
       }
     }
-    score.append(h("div", "pk-mb-score__now", `<i style="left:${pct(now)}%"></i>`));
+    const nowLine = h("div", "pk-mb-score__now", `<i style="left:${pct(now)}%"></i>`);
+    nowLine.setAttribute("aria-hidden", "true");
+    score.append(nowLine);
     const scroll = h("div", "pk-mb-scroll-x"),
       out = h("div");
     scroll.append(score);
@@ -435,24 +458,23 @@ export function createBoardPanel(ports: BoardPanelPorts) {
           added = number(file.added),
           removed = number(file.removed),
           on = Math.round((added / Math.max(added + removed, 1)) * 5);
-        li.append(
-          button(
-            str(file.path),
-            () => {
-              if (ports.current(key)) {
-                ports.openFile(str(file.path));
-              }
-            },
-            "pk-mb-file",
-          ),
-          h("em", "add", "+" + added),
-          h("em", "del", "−" + removed),
-          h(
-            "u",
-            "",
-            [0, 1, 2, 3, 4].map((i) => `<i class="${i < on ? "add" : "del"}"></i>`).join(""),
-          ),
+        const open = button(
+          str(file.path),
+          () => {
+            if (ports.current(key)) {
+              ports.openFile(str(file.path));
+            }
+          },
+          "pk-mb-file",
         );
+        open.title = "在工作台里打开：" + str(file.path);
+        const bars = h(
+          "u",
+          "",
+          [0, 1, 2, 3, 4].map((i) => `<i class="${i < on ? "add" : "del"}"></i>`).join(""),
+        );
+        bars.setAttribute("aria-hidden", "true");
+        li.append(open, h("em", "add", "+" + added), h("em", "del", "−" + removed), bars);
         ul.append(li);
       }
       wrap.append(ul);
@@ -594,11 +616,20 @@ export function createBoardPanel(ports: BoardPanelPorts) {
         host.fill("memory", empty(str(stats.error) || "项目记忆暂时读不到。"));
         return;
       }
+      const counts = Object.values(values).map((value) => Number(value) || 0);
+      const count =
+        typeof stats.count === "number" && Number.isFinite(stats.count)
+          ? stats.count
+          : counts.reduce((sum, value) => sum + value, 0);
+      const known =
+        typeof stats.known === "number" && Number.isFinite(stats.known)
+          ? stats.known
+          : counts.filter((value) => value > 0).length;
       cats.append(
         h(
           "div",
           "pk-mb-memory__folder",
-          `${esc(stats.folder ? "现在用的是：" + str(stats.name || stats.folder) : "现在没绑文件夹")}<small>${number(stats.count)} 条</small>`,
+          `<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M3 5.5h5l1.5 2H17v8.5H3z"/></svg>${esc(stats.folder ? "现在用的是：" + str(stats.name || stats.folder) : "现在没绑文件夹")}<small>${count} 条 · 了解 ${known} / 9 类</small>`,
         ),
       );
       const max = Math.max(1, ...Object.values(values).map(number));
@@ -608,25 +639,36 @@ export function createBoardPanel(ports: BoardPanelPorts) {
           h(
             "div",
             "pk-mb-bar",
-            `<span>${name}</span><u><i data-v="v1" style="width:${Math.round((n / max) * 100)}%"></i></u><em>${n}</em>`,
+            `<span title="${categoryTitles[cat]}">${name}</span><u><i data-v="${categoryColor(cat)}" style="width:${Math.round((n / max) * 100)}%"></i></u><em>${n}</em>`,
           ),
         );
       }
       const rules = record(rulesRaw);
       if (Array.isArray(rules.stats)) {
         const rule = h("div", "pk-mb-rules", "<h4>项目规矩<small>Metre 动手前先读</small></h4>");
-        for (const file of list(rules.stats).filter((x) => x.exists && x.kind === "file")) {
-          rule.append(
-            button(
-              str(file.path),
+        const found = list(rules.stats).filter((x) => x.exists && x.kind === "file");
+        if (!found.length) {
+          rule.append(h("p", "pk-mb-rules__none", "暂无规则"));
+        } else {
+          const ul = h("ul");
+          for (const file of found) {
+            const li = h("li");
+            const path = str(file.path);
+            const open = button(
+              path,
               () => {
                 if (owned()) {
-                  ports.openFile(str(file.path));
+                  ports.openFile(path);
                 }
               },
               "pk-mb-file",
-            ),
-          );
+            );
+            open.title = "在工作台里打开：" + path;
+            open.replaceChildren(h("bdi", "", esc(path)));
+            li.append(open);
+            ul.append(li);
+          }
+          rule.append(ul);
         }
         cats.append(rule);
       }
@@ -675,7 +717,7 @@ export function createBoardPanel(ports: BoardPanelPorts) {
         const li = h(
             "li",
             "",
-            `<b>${esc(item.categoryName || item.category)}</b><span>${esc(item.text)}</span>`,
+            `<b data-v="${categoryColor(str(item.category))}">${esc(item.categoryName || item.category)}</b><span title="${esc(item.confidenceName || "")}">${esc(item.text)}</span>`,
           ),
           acts = h("span", "pk-mb-memory__acts");
         acts.append(
@@ -716,7 +758,7 @@ export function createBoardPanel(ports: BoardPanelPorts) {
         ul.append(li);
       }
       if (!items.length) {
-        ul.append(empty(memoryQuery ? "没搜到" : "暂无记忆"));
+        ul.append(h("li", "pk-mb-empty", memoryQuery ? "没搜到" : "暂无记忆"));
       }
       side.append(ul);
       wrap.append(cats, side);
@@ -843,16 +885,13 @@ export function createBoardPanel(ports: BoardPanelPorts) {
           `<summary>展开 ${rawItems.length} 条事件</summary><pre class="pk-mb-log">${rawItems
             .slice()
             .toReversed()
-            .map((item) =>
-              esc(
-                clockTimeWithSeconds(number(item.at)) +
-                  " " +
-                  str(item.event) +
-                  " " +
+            .map(
+              (item) =>
+                `<span><time>${clockTimeWithSeconds(number(item.at))}</time> <b>${esc(item.event)}</b> ${esc(
                   Object.entries(record(item.data))
                     .map(([k, v]) => k + "=" + String(v))
                     .join(" "),
-              ),
+                )}</span>`,
             )
             .join("\n")}</pre>`,
         );

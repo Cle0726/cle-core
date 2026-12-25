@@ -61,10 +61,10 @@ describe("installImmersion", () => {
     expect(intervals).toHaveLength(0);
   });
 
-  it("falls back to setInterval without domWatch", () => {
+  it("does not start an unmanaged interval without quiet or domWatch", () => {
     const { target, intervals } = makeTarget();
     installImmersion(target);
-    expect(intervals).toHaveLength(1);
+    expect(intervals).toHaveLength(0);
   });
 
   it("hands its tick to __pinkieQuiet.interval first, skipping domWatch and setInterval", () => {
@@ -78,6 +78,69 @@ describe("installImmersion", () => {
     expect(interval).toHaveBeenCalledWith("immersion", expect.any(Function), 300);
     expect(poll).not.toHaveBeenCalled();
     expect(intervals).toHaveLength(0);
+  });
+
+  it("registers suspend/resume explicitly and does not observe or animate during initial Quiet", () => {
+    const thread = document.createElement("div");
+    thread.className = "chat-thread";
+    const composer = document.createElement("div");
+    composer.className = "agent-chat__composer-combobox";
+    const input = document.createElement("textarea");
+    composer.append(input);
+    document.body.append(thread, composer);
+    const observer = new MutationObserver(() => {});
+    const disconnect = vi.spyOn(observer, "disconnect");
+    const createObserver = vi.fn(() => observer);
+    const stop = vi.fn();
+    const poll = vi.fn(() => ({ stop }));
+    const unregister = vi.fn();
+    let hooks: { suspend: () => void; resume: () => void } | undefined;
+    const quiet = {
+      quiet: true,
+      register: vi.fn((_name: string, value: NonNullable<typeof hooks>) => {
+        hooks = value;
+        if (quiet.quiet) {
+          value.suspend();
+        }
+      }),
+      unregister,
+    };
+    const { target } = makeTarget({
+      __pinkieQuiet: quiet,
+      Pinkie: { domWatch: { createObserver, poll } },
+    });
+    try {
+      const native = installImmersion(target)!;
+      expect(quiet.register).toHaveBeenCalledExactlyOnceWith("immersion", expect.any(Object));
+      expect(createObserver).not.toHaveBeenCalled();
+      expect(poll).not.toHaveBeenCalled();
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      expect(native.energy).toBe(0);
+
+      quiet.quiet = false;
+      hooks!.resume();
+      hooks!.resume();
+      expect(createObserver).toHaveBeenCalledOnce();
+      expect(poll).toHaveBeenCalledOnce();
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      expect(native.energy).toBe(0.12);
+
+      quiet.quiet = true;
+      hooks!.suspend();
+      expect(disconnect).toHaveBeenCalledOnce();
+      expect(stop).toHaveBeenCalledOnce();
+      expect(native.energy).toBe(0);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      expect(native.energy).toBe(0);
+      native.dispose();
+      expect(unregister).toHaveBeenCalledExactlyOnceWith("immersion");
+      quiet.quiet = false;
+      hooks!.resume();
+      expect(createObserver).toHaveBeenCalledOnce();
+    } finally {
+      composer.remove();
+      thread.remove();
+    }
   });
 
   it("falls back to domWatch.poll when __pinkieQuiet.interval declines", () => {
@@ -219,4 +282,14 @@ describe("installImmersion", () => {
   it("is inert without a document", () => {
     expect(installImmersion({})).toBeNull();
   });
+});
+
+it("unregisters its quiet task on disposal, without reviving a stale tick", () => {
+  const unregister = vi.fn();
+  const interval = vi.fn(() => true);
+  const { target } = makeTarget({ __pinkieQuiet: { interval, unregister } });
+  const installed = installImmersion(target)!;
+  installed.dispose();
+  installed.dispose();
+  expect(unregister).toHaveBeenCalledExactlyOnceWith("immersion");
 });

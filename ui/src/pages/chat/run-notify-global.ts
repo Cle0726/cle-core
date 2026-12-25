@@ -11,10 +11,10 @@
  * Ownership is decided at DOMContentLoaded, after every deferred injection has run (right away when
  * the document is already complete or the name is already taken), the same give-way as feedback-boot
  * and usage-cache. While laolao-run-notify.js still ships it claims both names first and keeps
- * owning marks and notifications: the visible Pinkie session list is drawn by laolao-session-list.js
- * and only the legacy paintMarks() reaches those rows, so taking the name earlier would drop the
- * marks in production. Then `runNotifyOwner()` is "legacy" and the chat panes start no host (no
- * double run). Without the legacy script native publishes both names. These are existing names,
+ * owning marks and notifications. Then `runNotifyOwner()` is "legacy" and the chat panes start no
+ * host (no double run). When the notification injection alone is retired, the native sidebar
+ * projects its store onto retained legacy session rows without acquiring list ownership. Without
+ * the legacy script native publishes both names. These are existing names,
  * not new globals.
  */
 
@@ -203,7 +203,11 @@ export function answerRunNotify(
 function createApi(target: RunNotifyGlobalTarget) {
   const current = state(target);
   return Object.freeze({
-    decide: (options: DecideRunNotifyOptions) => decideRunNotify(options),
+    decide: ({
+      prefs = readPrefs(target),
+      notify = current.notify,
+      ...run
+    }: DecideRunNotifyOptions) => decideRunNotify({ ...run, prefs, notify }),
     viewed: (sessionKey?: string) => {
       for (const pane of current.panes) {
         pane.viewed(typeof sessionKey === "string" ? sessionKey : pane.currentSession());
