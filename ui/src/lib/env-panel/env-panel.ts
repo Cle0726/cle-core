@@ -435,18 +435,18 @@ export function installEnvPanel(win: Window = window): {
     if (outputs.length || git?.repo || inProject()) {
       sections.push(
         section(
-        outputs.length ? `输出 ${outputs.length}` : "输出",
-        outputs.map((output) =>
-          row(
-            "",
-            output.title,
-            () => void host.PinkieArtifacts?.openViewer?.(output.id, { v: output.version }),
-            "output",
+          outputs.length ? `输出 ${outputs.length}` : "输出",
+          outputs.map((output) =>
+            row(
+              "",
+              output.title,
+              () => void host.PinkieArtifacts?.openViewer?.(output.id, { v: output.version }),
+              "output",
+            ),
           ),
+          "还没有",
         ),
-        "还没有",
-      ),
-    );
+      );
     }
     if (git?.repo) {
       sections.push(changeSection());
