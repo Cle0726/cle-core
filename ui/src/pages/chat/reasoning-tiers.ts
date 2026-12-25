@@ -51,6 +51,8 @@ export type NineTierView = {
   explicit: boolean;
   /** Effort levels the current route offers directly (endpoint levels or native levels). */
   natives: string[];
+  /** Actual backend options for the current endpoint, not the semantic family stops. */
+  wireValues: string[];
   /** Route kind per stop value, for the marks on the slider. */
   routes: Record<string, RouteKind>;
   /** Tooltip / aria-valuetext of the current tier. */
@@ -107,14 +109,23 @@ export function resolveNineTier(params: {
   sessionKey: string;
   /** Tier already chosen in the open picker (draft), if any. */
   draftTier?: string;
+  ignoreStoredTier?: boolean;
   metre?: boolean;
 }): NineTierView {
   const natives = (params.familyStops ?? params.nativeStops).map((stop) => stop.value);
+  // A fixed endpoint can support only "off" on the wire while the family
+  // presents low/high as semantic route stops. Never pass visual tier values
+  // to the backend's enum mapping.
+  const wireValues = params.nativeStops.length
+    ? params.nativeStops.map((stop) => stop.value)
+    : ["off"];
   const stops = nineTierStops();
-  const stored = chosenTier(params.storage, params.sessionKey, {
-    selectedModel: params.selectedModelValue,
-    session: { thinkingLevel: params.selectedThinkingValue },
-  });
+  const stored = params.ignoreStoredTier
+    ? ""
+    : chosenTier(params.storage, params.sessionKey, {
+        selectedModel: params.selectedModelValue,
+        session: { thinkingLevel: params.selectedThinkingValue },
+      });
   const fallback =
     (params.family && params.familyStops
       ? (params.family.implied[
@@ -129,11 +140,11 @@ export function resolveNineTier(params: {
     routes[stop.value] = routeKind(stop.value, natives);
   }
   const state = selectionState(params);
-  const sent = tier ? selectionFor(state, tier, natives).backend : "";
+  const sent = tier ? selectionFor(state, tier, wireValues).backend : "";
   const effective =
     (params.family
       ? params.family.implied[
-          selectionFor(state, tier || "high", natives).model.replace(/^[^/]*\//, "")
+          selectionFor(state, tier || "high", wireValues).model.replace(/^[^/]*\//, "")
         ]
       : "") || sent;
   return {
@@ -141,6 +152,7 @@ export function resolveNineTier(params: {
     tier,
     explicit: params.draftTier != null || stored !== "",
     natives,
+    wireValues,
     routes,
     tooltip: tier
       ? tierTooltip({ tier, natives, sent: effective || sent, metre: params.metre })

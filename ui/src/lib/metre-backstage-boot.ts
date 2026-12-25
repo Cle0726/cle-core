@@ -16,8 +16,8 @@
  *   board-data bridge while the legacy board still owns the data layer.
  *
  * Yields to the legacy injection (own `window.PinkieMetreBackstage` or a `.pk-metre-backstage`
- * that is not ours) at start and again on every paint; read-only check. Publishes nothing on
- * `window`.
+ * that is not ours) at start and again on every paint. Publishes the established frozen
+ * compatibility API only while the native owner is active; no new global names.
  */
 import {
   describe,
@@ -35,7 +35,8 @@ import {
 const HOST = ".chat-main .agent-chat__composer-controls";
 // The legacy injection publishes window.PinkieMetreBackstage (Object.freeze of describe/summary/...).
 const LEGACY = "PinkieMetreBackstage";
-const TICK_MS = 1000;
+const UNSYNC_MS = 3000;
+const RECHECK_MS = 500;
 const ASK_EVERY_MS = 3000;
 const ENGINE_EVERY_MS = 15_000;
 const ENGINE_NUDGE_MS = 3000;
@@ -86,8 +87,8 @@ export interface MetreBackstageTarget {
   innerHeight: number;
   addEventListener(type: string, listener: EventListener): void;
   removeEventListener(type: string, listener: EventListener): void;
-  setInterval: typeof setInterval;
-  clearInterval: typeof clearInterval;
+  setTimeout: typeof setTimeout;
+  clearTimeout: typeof clearTimeout;
   [key: string]: unknown;
 }
 
@@ -170,8 +171,14 @@ export function startMetreBackstage(
   const doc = target.document;
   const now = options.now ?? Date.now;
   const sources = options.sources ?? (() => registry);
+  let api: Readonly<{
+    describe: typeof describe;
+    summary: typeof summary;
+    voiceState: typeof voiceState;
+    render: () => void;
+  }> | null = null;
   const legacyOwns = (own: Element | null): boolean =>
-    Object.hasOwn(target, LEGACY) ||
+    (Object.hasOwn(target, LEGACY) && (api == null || target[LEGACY] !== api)) ||
     [...doc.querySelectorAll(".pk-metre-backstage")].some((el) => el !== own);
   if (legacyOwns(null)) {
     return null;
@@ -190,7 +197,8 @@ export function startMetreBackstage(
   let alignedUntil = 0;
   let shownUnsync = false;
   let syncing = false;
-  let timer: ReturnType<typeof setInterval> | null = null;
+  let signature = "";
+  let recheck: ReturnType<typeof setTimeout> | null = null;
   let disposed = false;
   const offs: Array<() => void> = [];
 
@@ -224,7 +232,7 @@ export function startMetreBackstage(
     );
   }
 
-  function compute(t: number): void {
+  function compute(t: number): Connection | null {
     const picked = pickSource();
     source = picked?.source ?? null;
     const snap = picked?.snap ?? null;
@@ -272,6 +280,7 @@ export function startMetreBackstage(
       shownUnsync = true;
     }
     current = summary({ conn, cells: view.cells, unsynced: view.unsynced, voices });
+    return conn;
   }
 
   function seg(tone: string, text: string, title?: string): HTMLElement {
@@ -316,7 +325,7 @@ export function startMetreBackstage(
         seg(v.tone === "done" ? "ok" : v.tone, `${v.name} ${VOICE_WORD[v.tone]}`),
       ),
     ];
-    // Keep unchanged rows connected: replacing the sync button on every tick
+    // Keep unchanged rows connected: replacing the sync button on every recheck
     // drops keyboard focus and can interrupt a Space press before keyup.
     for (const [index, row] of rows.entries()) {
       const currentRow = pop.children.item(index);
@@ -381,13 +390,20 @@ export function startMetreBackstage(
       dispose();
       return;
     }
+    cancelRecheck();
     const host = isMetre() ? doc.querySelector(HOST) : null;
     if (!host) {
+      // A mode/host change is not a backend realignment.
+      lastPair = "";
+      since = alignedUntil = 0;
+      shownUnsync = false;
       closePop();
       band?.remove();
       return;
     }
-    compute(now());
+    const t = now();
+    const conn = compute(t);
+    scheduleRecheck(t, conn);
     if (!band) {
       band = doc.createElement("button");
       band.type = "button";
@@ -402,27 +418,51 @@ export function startMetreBackstage(
     if (band.parentElement !== host) {
       host.append(band);
     }
-    band.dataset.tone = current.tone;
-    const label = current.text || (current.tone === "ok" ? "后台正常" : "后台状态未知");
-    band.title = label;
-    band.setAttribute("aria-label", `后台状态：${label}`);
-    const span = band.querySelector("span");
-    if (span) {
-      span.textContent = current.text;
+    // run-view comes from the shared run-status runtime; an unchanged
+    // summary must not rewrite the composer DOM on every notification.
+    const next = JSON.stringify(current);
+    if (signature !== next) {
+      signature = next;
+      band.dataset.tone = current.tone;
+      const label = current.text || (current.tone === "ok" ? "后台正常" : "后台状态未知");
+      band.title = label;
+      band.setAttribute("aria-label", `后台状态：${label}`);
+      const span = band.querySelector("span");
+      if (span) {
+        span.textContent = current.text;
+      }
     }
     if (pop) {
       fillPop();
     }
   }
 
-  // The 1s repaint only runs while in Metre; it is cleared otherwise and restarted on modechange.
-  function syncTimer(): void {
-    if (isMetre() && timer == null) {
-      timer = target.setInterval(paint, TICK_MS);
-    } else if (!isMetre() && timer != null) {
-      target.clearInterval(timer);
-      timer = null;
+  function cancelRecheck(): void {
+    if (recheck != null) {
+      target.clearTimeout(recheck);
+      recheck = null;
     }
+  }
+
+  // The legacy band relies on the shared run-view / gateway / board events,
+  // not a second periodic repaint. Recheck only a disagreement or the brief
+  // alignment notice, at most every half second, and stop once settled.
+  function scheduleRecheck(t: number, conn: Connection | null): void {
+    if (conn?.online === false || (!since && alignedUntil <= t)) {
+      return;
+    }
+    const delay = Math.max(
+      20,
+      Math.min(
+        RECHECK_MS,
+        since && t - since < UNSYNC_MS ? since + UNSYNC_MS - t + 5 : RECHECK_MS,
+        alignedUntil > t ? alignedUntil - t + 5 : RECHECK_MS,
+      ),
+    );
+    recheck = target.setTimeout(() => {
+      recheck = null;
+      paint();
+    }, delay);
   }
 
   function dispose(): void {
@@ -430,9 +470,9 @@ export function startMetreBackstage(
       return;
     }
     disposed = true;
-    if (timer != null) {
-      target.clearInterval(timer);
-      timer = null;
+    cancelRecheck();
+    if (api != null && target[LEGACY] === api) {
+      delete target[LEGACY];
     }
     for (const off of offs.splice(0)) {
       off();
@@ -484,10 +524,7 @@ export function startMetreBackstage(
     // The legacy board may clear its data in a later selection listener.
     queueMicrotask(paint);
   });
-  on(target as unknown as EventTarget, "laolao:modechange", () => {
-    syncTimer();
-    paint();
-  });
+  on(target as unknown as EventTarget, "laolao:modechange", repaint);
   on(
     doc,
     "pointerdown",
@@ -505,7 +542,16 @@ export function startMetreBackstage(
       band?.focus();
     }
   });
-  syncTimer();
+  api = Object.freeze({
+    describe,
+    summary,
+    voiceState,
+    render: () => {
+      signature = "";
+      paint();
+    },
+  });
+  target[LEGACY] = api;
   paint();
   return {
     get summary() {

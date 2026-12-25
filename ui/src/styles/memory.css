@@ -354,6 +354,19 @@ openclaw-memory-drawer .laolao-memory-foot [aria-disabled="true"] {
   cursor: default;
 }
 
+/* In medium-height desktop Metre, a populated list can yield space to the
+ * editor as before. Keep the native results strip on narrower/shorter windows
+ * and whenever editing still shows a search miss. */
+@media (min-width: 721px) and (min-height: 481px) and (max-height: 720px) {
+  html[data-laolao-mode="metre"]
+    openclaw-memory-drawer
+    .laolao-memory-panel:has(> .laolao-memory-editor:not([hidden])):has(
+      > .laolao-memory-list > .laolao-memory-card
+    ) {
+    grid-template-rows: auto auto auto minmax(0, 1fr) auto;
+  }
+}
+
 @media (max-height: 720px) {
   openclaw-memory-drawer .laolao-memory-editor:not([hidden]) + .laolao-memory-list {
     &:has(> .laolao-memory-empty) {
@@ -391,6 +404,8 @@ html[data-laolao-mode="metre"] .laolao-memory-layer {
   background: rgb(12 12 11 / 42%);
 }
 html[data-laolao-mode="metre"] .laolao-memory-panel {
+  /* Keep this paper dialog's radius when the shared Glass radius rule wins. */
+  --glass-radius-card: 12px;
   height: auto;
   box-sizing: border-box;
   max-height: calc(100vh - 56px);
@@ -399,7 +414,12 @@ html[data-laolao-mode="metre"] .laolao-memory-panel {
   border-radius: 12px;
   color: var(--metre-text);
   background: var(--metre-surface);
-  box-shadow: var(--metre-pop-shadow);
+}
+/* The generic [role="dialog"] Metre rule has a literal important shadow.
+ * The memory dialog owns its popover token, as in the legacy skin; only this
+ * dialog needs the priority override, not other overlays. */
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3) .laolao-memory-panel {
+  box-shadow: var(--metre-pop-shadow) !important;
 }
 html[data-laolao-mode="metre"] .laolao-memory-foot {
   flex-wrap: wrap;
