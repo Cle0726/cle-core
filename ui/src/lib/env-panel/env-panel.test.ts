@@ -61,6 +61,38 @@ describe("environment panel", () => {
     expect(openViewer).toHaveBeenCalledExactlyOnceWith("a", { v: 2 });
   });
 
+  it("leaves out the agent's own workspace files but keeps tracked ones the user changed", async () => {
+    const changes = [
+      ...["SOUL.md", "USER.md", "memory/today.md", "openclaw-workspace-state.json"].map((path) => ({
+        path,
+        status: "U",
+      })),
+      { path: "AGENTS.md", status: "M" },
+      { path: "src/cart.ts", status: "U" },
+    ];
+    open("project", {
+      "pinkie.fs.git": { ...git, changes },
+      "pinkie.artifacts.list": { items: [] },
+    });
+    await vi.waitFor(() => expect(text()).toContain("改动 2"));
+    expect(text()).not.toMatch(/openclaw|SOUL|USER\.md|today/i);
+    expect(text()).toContain("AGENTS.md");
+  });
+
+  it("does not run git while the window is in the background", async () => {
+    const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+    const { handle, gwRequest } = open("project", {
+      "pinkie.fs.git": git,
+      "pinkie.artifacts.list": { items: [] },
+    });
+    await handle.refresh();
+    expect(gwRequest).not.toHaveBeenCalled();
+    hidden.mockReturnValue(false);
+    document.dispatchEvent(new Event("visibilitychange"));
+    await vi.waitFor(() => expect(text()).toContain("feat/cart"));
+    hidden.mockRestore();
+  });
+
   it("says so when the folder is not a repository", async () => {
     open("project", { "pinkie.fs.git": { repo: false }, "pinkie.artifacts.list": { items: [] } });
     await vi.waitFor(() => expect(text()).toContain("不是 git 仓库"));

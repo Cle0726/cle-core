@@ -4,6 +4,10 @@
 const MODES = new Set(["project", "learning", "unrestricted"]);
 const OPEN_KEY = "pinkie.env-panel.open";
 const LIMIT = 30;
+// 智能体自己放在工作目录里的文件不算用户的改动。仓库里已跟踪的同名文件照常列。
+const AGENT_FILES =
+  /^(?:(?:AGENTS|BOOTSTRAP|HEARTBEAT|IDENTITY|MEMORY|SOUL|TOOLS|USER)\.md$|memory\/)/;
+const AGENT_STATE = /(?:^|\/)(?:\.openclaw\/|openclaw-workspace-state\.json$)/;
 
 type Request = (method: string, params: Record<string, unknown>, timeout?: number) => unknown;
 
@@ -103,12 +107,20 @@ export function installEnvPanel(win: Window = window): {
           "",
         ),
       );
-      const changes = git.changes ?? [];
+      const changes = (git.changes ?? []).filter(
+        (change) =>
+          !AGENT_STATE.test(change.path) &&
+          !(change.status === "U" && AGENT_FILES.test(change.path)),
+      );
       sections.push(
         section(
           changes.length ? `改动 ${changes.length}` : "改动",
           changes.map((change) =>
-            row(change.status, change.path, () => void host["__pinkieWorkbench"]?.diff?.(change.path)),
+            row(
+              change.status,
+              change.path,
+              () => void host["__pinkieWorkbench"]?.diff?.(change.path),
+            ),
           ),
           "没有改动",
         ),
@@ -135,7 +147,8 @@ export function installEnvPanel(win: Window = window): {
   async function refresh(): Promise<void> {
     const key = sessionKey();
     const request = host["__laolaoSidebar"]?.gwRequest;
-    if (panel.hidden || !key || !request) {
+    // 窗口在后台时不跑 git，回到前台再补一次。
+    if (panel.hidden || doc.hidden || !key || !request) {
       return;
     }
     if (key !== shownKey) {
@@ -186,6 +199,8 @@ export function installEnvPanel(win: Window = window): {
       void refresh();
     }
   };
+  const onVisible = () => void refresh();
+  doc.addEventListener("visibilitychange", onVisible);
   toggle.addEventListener("click", onToggle);
   win.addEventListener("laolao:modechange", sync);
   win.addEventListener("pinkie:session-selected", sync);
@@ -200,6 +215,7 @@ export function installEnvPanel(win: Window = window): {
       win.removeEventListener("laolao:modechange", sync);
       win.removeEventListener("pinkie:session-selected", sync);
       win.removeEventListener("pinkie:gateway-event", onEvent);
+      doc.removeEventListener("visibilitychange", onVisible);
       toggle.remove();
       panel.remove();
     },
