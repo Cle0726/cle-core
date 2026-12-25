@@ -5,6 +5,7 @@ import "./grouped.css";
 import "./message-actions.css";
 import "../boot/755-session-cards.css";
 import "./checkpoint.css";
+import checkpointCss from "./checkpoint.css?raw";
 
 const root = document.documentElement;
 let host: HTMLElement | undefined;
@@ -162,6 +163,13 @@ it("matches the legacy checkpoint order and keeps the button at the end of the a
   expect(checkpoint.getBoundingClientRect().toJSON()).toEqual(nativeBounds);
 });
 
+it("keeps checkpoint ordering independent of the common fork CSS selectors", () => {
+  const selectors = [...checkpointCss.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(
+    ([, selector]) => selector,
+  );
+  expect(selectors.filter((selector) => selector.includes(".pinkie-fork-action"))).toEqual([]);
+});
+
 it.each([820, 1280])(
   "keeps the fork action before the checkpoint independent of producer mount order at %ipx",
   (width) => {
@@ -209,6 +217,7 @@ it.each([820, 1280])(
     // Use that measured layout as the reference for native's reversed mount.
     const legacyBounds = [fork, checkpoint].map((item) => item.getBoundingClientRect().toJSON());
     expect(legacyBounds[0].right).toBeLessThanOrEqual(legacyBounds[1].left);
+    expect(getComputedStyle(checkpoint).order).toBe("1");
     // Native checkpoint renders with the message before the session-card runtime
     // appends its fork action, and asynchronous legacy coexistence can do so too.
     actions.append(fork);
@@ -218,5 +227,8 @@ it.each([820, 1280])(
       legacyBounds,
     );
     expect(getComputedStyle(checkpoint).opacity).toBe("1");
+    expect(getComputedStyle(checkpoint).order).toBe("2");
+    fork.remove();
+    expect(getComputedStyle(checkpoint).order).toBe("1");
   },
 );
