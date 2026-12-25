@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { startMetreBoardBoot, type MetreBoardBootTarget } from "../metre-board-boot.ts";
 import { createMetreBoard, type MetreBoardApi } from "../metre-board/metre-board.ts";
+import { createBoardPanel } from "./board-panel.ts";
 
 const key = "agent:metre:main";
 const target = window as unknown as MetreBoardBootTarget;
@@ -106,6 +107,55 @@ describe("native Metre board host data", () => {
       boot?.dispose();
     }
   });
+  it.each([undefined, "", "   ", 42])(
+    "does not send an external stop until its thread ID is valid (%s)",
+    async (threadId) => {
+      document.documentElement.setAttribute("data-laolao-mode", "metre");
+      const created = createMetreBoard({ doc: document, win: window });
+      created.api.open("sessions");
+      const request = vi.fn(async () => ({ ok: true }));
+      const refresh = vi.fn();
+      const panel = createBoardPanel({
+        document,
+        host: () => created.api,
+        request,
+        current: () => true,
+        refresh,
+        navigate: vi.fn(),
+        openFile: vi.fn(),
+        toast: vi.fn(),
+      });
+      try {
+        panel.paint(key, {
+          ...view,
+          sessions: [
+            { ...view.sessions[0], threadId },
+            { ...view.sessions[0], key: "gateway-child", external: false, threadId: undefined },
+          ],
+        });
+        const rows = [...document.querySelectorAll("#pk-metre-board-sessions .pk-mb-score__row")];
+        const stop = (row: Element) =>
+          [...row.querySelectorAll<HTMLButtonElement>("button")].find(
+            (button) => button.textContent === "停止",
+          )!;
+        const externalStop = stop(rows[0]);
+        externalStop.click();
+        externalStop.click();
+        expect(request).not.toHaveBeenCalled();
+        expect(externalStop.disabled).toBe(true);
+        expect(refresh).toHaveBeenCalledTimes(1);
+        // A gateway child still stops through its session key, not the external endpoint.
+        stop(rows[1]).click();
+        expect(request).toHaveBeenCalledExactlyOnceWith(
+          "chat.abort",
+          { sessionKey: "gateway-child", preserveSideRuns: false },
+          30000,
+        );
+      } finally {
+        created.dispose();
+      }
+    },
+  );
   it("does not re-read the open board on routine connected run-view updates", async () => {
     vi.useFakeTimers();
     document.documentElement.setAttribute("data-laolao-mode", "metre");

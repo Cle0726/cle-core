@@ -753,6 +753,16 @@ export function createMetreBoard(deps: MetreBoardDeps): MetreBoard {
       },
       { signal: listeners.signal },
     );
+    // A motion preference change can remove the leave animation before animationend.
+    win.addEventListener(
+      "pinkie:motion-change",
+      () => {
+        if (reduced()) {
+          finishClose();
+        }
+      },
+      { signal: listeners.signal },
+    );
     // Esc closes only with focus in the panel or as an overlay; inputs handle their own Esc (K8-4).
     doc.addEventListener(
       "keydown",
