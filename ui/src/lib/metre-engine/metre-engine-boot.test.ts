@@ -3,6 +3,12 @@ import { expect, it, vi } from "vitest";
 import { createCleSpaceFactory } from "../cle-signature/space.ts";
 import { installMetreEngine } from "./metre-engine-boot.ts";
 
+// A preceding non-isolated suite may have imported the real boot and bound
+// its factory already. Reset before static imports so the mocked factory
+// and stage share one actual module instance for these integration checks.
+vi.hoisted(() => {
+  vi.resetModules();
+});
 vi.mock("../cle-signature/space.ts", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../cle-signature/space.ts")>();
   return { ...actual, createCleSpaceFactory: vi.fn(actual.createCleSpaceFactory) };
@@ -136,6 +142,28 @@ it("resolves only the packaged Three vendor and rejects a cross-origin asset res
     const loader = vi.mocked(createCleSpaceFactory).mock.calls[0]?.[0];
     expect(await loader?.()).toBeNull();
     expect(resolveAsset).toHaveBeenCalledExactlyOnceWith("./laolao-vendor-three.module.min.js");
+  } finally {
+    boot.dispose();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("shares Three's host loader with the native stage, without importing a legacy signature module", async () => {
+  const { createCleStageThreeLoader } = await import("../cle-signature/cle-stage-boot.ts");
+  const three = { WebGLRenderer: vi.fn() };
+  const loadThree = vi.fn(async () => three);
+  const loadSignature = vi.fn(async () => undefined);
+  vi.stubGlobal("Pinkie", {});
+  vi.stubGlobal("__pinkieQuiet", { loadSignature });
+  vi.stubGlobal("__pinkieLoadThree", loadThree);
+  vi.mocked(createCleSpaceFactory).mockClear();
+  const boot = installMetreEngine()!;
+  try {
+    const engine = vi.mocked(createCleSpaceFactory).mock.calls[0]?.[0];
+    const stage = createCleStageThreeLoader(window as unknown as Record<string, unknown>);
+    expect(await Promise.all([stage(), engine?.()])).toEqual([three, three]);
+    expect(loadThree).toHaveBeenCalledTimes(1);
+    expect(loadSignature).toHaveBeenCalledTimes(1);
   } finally {
     boot.dispose();
     vi.unstubAllGlobals();

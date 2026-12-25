@@ -489,42 +489,61 @@ export function createSplashController(
   // files settle too, so a failed image can never hold the user behind this
   // screen.
   let assetsReady = false;
-  Promise.all([
-    motion.modeAssets(mode),
-    metre
-      ? Promise.resolve(true)
-      : motion.preload(
-          resolve(switching ? `/laolao-mode-transition-${mode}.png` : "/laolao-splash.png"),
-        ),
+  let completed = false;
+  let disposed = false;
+  // Both decorative loaders may fail synchronously or reject. Neither is
+  // required for the static entry; wait for both to settle, as with a missing
+  // image, without delaying the normal readiness/minimum-duration gate.
+  void Promise.allSettled([
+    Promise.resolve().then(() => motion.modeAssets(mode)),
+    Promise.resolve().then(() =>
+      metre
+        ? true
+        : motion.preload(
+            resolve(switching ? `/laolao-mode-transition-${mode}.png` : "/laolao-splash.png"),
+          ),
+    ),
   ]).then(() => {
-    assetsReady = true;
-    splash.classList.add("is-art-ready");
+    if (!completed && !disposed) {
+      assetsReady = true;
+      splash.classList.add("is-art-ready");
+    }
   });
 
   const started = now();
   const minimum = computeMinimumDurationMs(motion.reduced(), switching);
-  let completed = false;
 
   let activeFx: SplashFxHandle | null = null;
   let fxEntered = false;
+  const enterOnce = () => {
+    if (!disposed && !fxEntered) {
+      fxEntered = true;
+      motion.enter();
+    }
+  };
+  const abortFx = () => {
+    const handle = activeFx;
+    activeFx = null;
+    handle?.abort();
+  };
   const startFx = () => {
-    if (completed || activeFx || switching || metre) {
+    if (completed || activeFx || switching || metre || motion.reduced()) {
       return;
     }
-    const candidate = splashFxApi?.play({
-      host: splash,
-      onImpact: () => {
-        fxEntered = true;
-        motion.enter();
-      },
-    });
+    let candidate: SplashFxHandle | null | undefined;
+    try {
+      candidate = splashFxApi?.play({ host: splash, onImpact: enterOnce });
+    } catch {
+      // An unavailable renderer must not interrupt the static first frame.
+      return;
+    }
     if (!candidate) {
       return;
     }
     activeFx = candidate;
     candidate.ready.catch(() => {
       if (activeFx === candidate) {
-        activeFx = null;
+        abortFx();
       }
     });
   };
@@ -550,6 +569,14 @@ export function createSplashController(
   );
   const loginReady = motion.stable(() => isLoginGateMounted(document), 1800);
 
+  let exitTimer: number | null = null;
+  const clearSplash = () => {
+    if (disposed) {
+      return;
+    }
+    splash.remove();
+    win.dispatchEvent(new CustomEvent("laolao:splash-cleared", { detail: { mode, switching } }));
+  };
   const leave = async (success = true): Promise<void> => {
     if (completed) {
       return;
@@ -558,36 +585,43 @@ export function createSplashController(
     if (success) {
       motion.text(message, switching ? details.ready : details.plain ? "马上就好" : "门要开啦！");
       if (activeFx?.active) {
-        // Animated exit: progress fills, Pinkie rushes the camera, bursts
-        // through the splash to reveal the app.
-        await activeFx.finish();
-        if (!fxEntered) {
-          motion.enter();
+        try {
+          // Animated exit: fill progress and reveal; a renderer lost during
+          // the exit falls through to the same static handoff as failed art.
+          await activeFx.finish();
+          if (!disposed) {
+            enterOnce();
+            clearSplash();
+          }
+          return;
+        } catch {
+          abortFx();
         }
-        splash.remove();
-        win.dispatchEvent(
-          new CustomEvent("laolao:splash-cleared", { detail: { mode, switching } }),
-        );
+      }
+      abortFx();
+      if (disposed) {
         return;
       }
-      await motion.finishProgress(fill, percentage, progressbar);
+      try {
+        await motion.finishProgress(fill, percentage, progressbar);
+      } catch {
+        // Even a failed optional progress animation must uncover the app.
+      }
     }
-    activeFx?.abort();
-    win.setTimeout(
+    abortFx();
+    if (disposed) {
+      return;
+    }
+    exitTimer = win.setTimeout(
       () => {
+        if (disposed) {
+          return;
+        }
         if (success) {
-          motion.enter();
+          enterOnce();
         }
         splash.classList.add("is-leaving");
-        win.setTimeout(
-          () => {
-            splash.remove();
-            win.dispatchEvent(
-              new CustomEvent("laolao:splash-cleared", { detail: { mode, switching } }),
-            );
-          },
-          motion.reduced() ? 0 : 560,
-        );
+        exitTimer = win.setTimeout(clearSplash, motion.reduced() ? 0 : 560);
       },
       success && !motion.reduced() ? 160 : 0,
     );
@@ -667,6 +701,11 @@ export function createSplashController(
   return {
     dispose() {
       completed = true;
+      disposed = true;
+      if (exitTimer !== null) {
+        win.clearTimeout(exitTimer);
+        exitTimer = null;
+      }
       win.removeEventListener("laolao:splash-cleared", clearMetreAttribute);
       if (recoveryTimeoutHandle !== null) {
         win.clearTimeout(recoveryTimeoutHandle);
@@ -680,7 +719,7 @@ export function createSplashController(
         win.cancelAnimationFrame?.(rafHandle);
         rafHandle = null;
       }
-      activeFx?.abort();
+      abortFx();
       disposeSplashProgressOwnership(splash);
     },
   };
