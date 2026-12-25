@@ -160,6 +160,8 @@ describe("Wave 6D3 independent foundation regressions", () => {
       const prefs = { defaultStyle: "concise", notify: { done: false, waiting: false } };
       const request = vi.fn(async (_method: string) => prefs);
       const installGateway = () => vi.stubGlobal("__laolaoSidebar", { gwRequest: request });
+      const app = document.createElement("openclaw-app");
+      document.body.append(app);
       const painted = vi.fn();
       window.addEventListener("pinkie:prefs-change", painted);
       try {
@@ -184,6 +186,7 @@ describe("Wave 6D3 independent foundation regressions", () => {
         );
       } finally {
         window.removeEventListener("pinkie:prefs-change", painted);
+        app.remove();
       }
     },
   );

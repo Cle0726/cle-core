@@ -4094,6 +4094,12 @@ html[data-theme-mode="dark"] .pk-desk-plan {
   font-style: normal;
   white-space: nowrap;
 }
+.pk-tonight-lesson {
+  min-width: 0;
+  width: 100%;
+  container-type: inline-size;
+  container-name: lesson-strip;
+}
 .pk-tonight-lesson:empty {
   display: none;
 }
@@ -4119,13 +4125,18 @@ html[data-theme-mode="dark"] .pk-desk-plan {
   --sans: var(--pk-sans);
   --ink-tint: var(--pk-pink-tint);
 }
-.pk-tonight .lesson-bar.lesson-bar--shared {
+/* The generic bar in study-desk-views has ID specificity through :is().
+ * Use the same host selector plus the shared marker for this in-flow bar. */
+:is(#pinkie-study-desk, .pk-tonight) .lesson-bar.lesson-bar--shared {
   position: relative;
   inset: auto;
   display: flex;
   flex-wrap: nowrap;
   gap: 8px;
-  width: auto;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
   height: 44px;
   max-height: 48px;
   margin: 0;
@@ -4142,6 +4153,50 @@ html[data-theme-mode="dark"] .pk-desk-plan {
   gap: 6px;
   flex-wrap: nowrap;
   margin-left: auto;
+}
+:is(#pinkie-study-desk, .pk-tonight) .lesson-bar--shared.lesson-bar--narrow {
+  gap: 4px;
+  padding-inline: 6px;
+}
+:is(#pinkie-study-desk, .pk-tonight) .lesson-bar--shared.lesson-bar--narrow .lesson-bar-actions {
+  gap: 4px;
+}
+:is(#pinkie-study-desk, .pk-tonight)
+  .lesson-bar--shared.lesson-bar--narrow
+  .lesson-bar-actions
+  > button {
+  height: 30px;
+  min-height: 30px;
+  min-width: 0;
+  padding: 0 6px;
+  gap: 4px;
+  font-size: 12px;
+}
+@container lesson-strip (max-width: 300px) {
+  :is(#pinkie-study-desk, .pk-tonight) .lesson-bar--shared .lesson-bar-actions {
+    gap: 3px;
+  }
+  :is(#pinkie-study-desk, .pk-tonight)
+    .lesson-bar--shared.lesson-bar--narrow
+    .lesson-bar-actions
+    > :is(.lesson-bar-source, .lesson-bar-stuck, .lesson-bar-pause) {
+    flex: 0 0 26px;
+    width: 26px;
+    padding: 0;
+    justify-content: center;
+  }
+  :is(#pinkie-study-desk, .pk-tonight) .lesson-bar--shared .lesson-segments {
+    display: none;
+  }
+  :is(#pinkie-study-desk, .pk-tonight) .lesson-bar--shared .lesson-bar-title {
+    gap: 4px;
+  }
+  :is(#pinkie-study-desk, .pk-tonight)
+    .lesson-bar--shared.lesson-bar--narrow
+    .lesson-bar-stuck
+    > span:not(.desk-icon) {
+    display: none;
+  }
 }
 .pk-tonight .lesson-bar-title {
   max-width: 150px;
@@ -4389,6 +4444,9 @@ html[data-pinkie-desk-split] .pk-tonight-main > i {
 #pinkie-desk-chat .pk-tonight-main {
   padding: 15px 14px 12px;
   display: block;
+}
+#pinkie-desk-chat .pk-tonight--lesson .pk-tonight-main {
+  display: none;
 }
 #pinkie-desk-chat .pk-tonight-main b {
   display: block;

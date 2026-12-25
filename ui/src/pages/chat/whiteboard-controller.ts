@@ -200,30 +200,47 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
     inerted.clear();
   }
 
-  // Shared schedulers pause themselves while the page is hidden; plain intervals are the fallback.
-  function schedule(fn: () => void, ms: number, quietName = ""): Stop {
+  // Use the shared lifecycle scheduler, never a whiteboard-owned raw interval.
+  function schedule(fn: () => void, ms: number): Stop {
     let alive = true;
-    const tick = () => alive && !disposed && fn();
-    const quiet = win["__pinkieQuiet"] as
-      | { interval?: (n: string, f: () => void, ms: number) => unknown }
-      | undefined;
+    const tick = () => {
+      if (alive && !disposed && !doc.hidden) {
+        fn();
+      }
+    };
     const watch = (
-      win["Pinkie"] as { domWatch?: { poll?: (f: () => void, ms: number) => unknown } } | undefined
+      win["Pinkie"] as
+        | {
+            domWatch?: {
+              poll?: (f: () => void, ms: number, options?: { pauseWhenHidden: boolean }) => unknown;
+            };
+          }
+        | undefined
     )?.domWatch;
+    const quiet = win["__pinkieQuiet"] as
+      | {
+          interval?: (name: string, f: () => void, ms: number) => unknown;
+          unregister?: (name: string) => unknown;
+        }
+      | undefined;
     let handle: unknown;
-    if (quietName && quiet?.interval) {
-      handle = quiet.interval(quietName, tick, ms);
-    } else if (watch?.poll) {
-      handle = watch.poll(tick, ms);
-    } else {
-      handle = win.setInterval(tick, ms);
+    let unregister: (() => unknown) | undefined;
+    if (watch?.poll) {
+      handle = watch.poll(tick, ms, { pauseWhenHidden: true });
+    } else if (quiet?.interval && quiet.unregister) {
+      const name = "whiteboard-content";
+      quiet.interval(name, tick, ms);
+      unregister = () => quiet.unregister?.(name);
     }
     return () => {
+      if (!alive) {
+        return;
+      }
       alive = false;
-      if (typeof handle === "function") {
+      if (unregister) {
+        unregister();
+      } else if (typeof handle === "function") {
         (handle as Stop)();
-      } else if (typeof handle === "number") {
-        win.clearInterval(handle);
       } else if (typeof asRecord(handle).stop === "function") {
         (handle as { stop: Stop }).stop();
       }

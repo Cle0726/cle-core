@@ -63,7 +63,8 @@ const CHAT_PROJECTION_DELAY_MS = 350;
 const MODE_CHANGE_EVENT = "laolao:modechange";
 const WATCH_MARKER = "data-pinkie-localized-watch";
 // The legacy super-pinkie injection; when it is on the page it owns phrases.
-const LEGACY_PHRASES_SCRIPT = 'script[src*="/laolao-phrases.js"]';
+const LEGACY_PHRASES_SCRIPT =
+  'script[src*="/laolao-phrases.js"]:not([type="application/x-pinkie-legacy"])';
 const WATCHED_ATTRIBUTES: readonly string[] = ["title", "aria-label", "alt", "placeholder"];
 
 const PINKIE_WORDING = /碧琪|Pinkie/i;
@@ -135,7 +136,7 @@ export function installPhrases(options: InstallPhrasesOptions = {}): PhrasesBoot
   if (!isRecord(existing)) {
     win.Pinkie = ns;
   }
-  if (ns.phrases !== undefined) {
+  if (ns.phrases) {
     return null;
   }
   const hasLegacyScript = (): boolean => Boolean(doc.querySelector(LEGACY_PHRASES_SCRIPT));
@@ -517,7 +518,7 @@ export function installPhrases(options: InstallPhrasesOptions = {}): PhrasesBoot
   // No side effects until the document is ready: the legacy injection may
   // still be on its way in, and if it shows up it keeps ownership.
   const activate = (): void => {
-    if (disposed || activated || ns.phrases !== undefined || hasLegacyScript()) {
+    if (disposed || activated || ns.phrases || hasLegacyScript()) {
       return;
     }
     activated = true;

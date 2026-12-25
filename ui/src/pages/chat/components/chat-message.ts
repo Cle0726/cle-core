@@ -707,6 +707,8 @@ export type RenderMessageGroupOptions = {
   showReasoning: boolean;
   showToolCalls?: boolean;
   autoExpandToolCalls?: boolean;
+  /** Only the newest ordinary tool activity gets stream decorations. */
+  latestToolActivityKey?: string;
   isToolMessageExpanded?: (messageId: string) => boolean | undefined;
   onToggleToolMessageExpanded?: (messageId: string, expanded?: boolean) => void;
   isToolExpanded?: (toolCardId: string) => boolean;
@@ -814,7 +816,10 @@ export function renderMessageGroup(group: MessageGroup, opts: RenderMessageGroup
     // is cle-core's own `group.isStreaming` — the injection's
     // `__pinkieActiveChatRuns` fallback does not exist here and must not be
     // re-introduced (no new window globals).
-    const toolKinds = cards.map((card) =>
+    const decorate =
+      activityExpanded &&
+      (opts.latestToolActivityKey === undefined || opts.latestToolActivityKey === group.key);
+    const toolKinds = (decorate ? cards : []).map((card) =>
       resolveToolRowKind(
         null,
         `${card.name} ${resolveToolDisplay({ name: card.name, args: card.args }).label ?? ""}`,
@@ -823,13 +828,13 @@ export function renderMessageGroup(group: MessageGroup, opts: RenderMessageGroup
     );
     const kindSummary = summarizeToolKinds(toolKinds, { active: group.isStreaming === true });
     const showToolFooter = shouldRenderToolStreamFooter(
-      activityExpanded,
+      decorate,
       kindSummary.count,
       typeof window !== "undefined" && Boolean(Reflect.get(window, "__laolaoToolStream")),
     );
     // v2 safety: a collapsed group is never auto-expanded, so it gets no live marker.
     const toolRowLive =
-      activityExpanded &&
+      decorate &&
       shouldShowToolLiveBadge(
         Math.max(0, toolCount - 1),
         toolCount,
@@ -873,7 +878,7 @@ export function renderMessageGroup(group: MessageGroup, opts: RenderMessageGroup
               <span class="chat-activity-group__label"
                 >Activity: ${toolCount} tool${toolCount === 1 ? "" : "s"}</span
               >
-              ${activityExpanded
+              ${decorate
                 ? html`<span class="chat-activity-group__kinds">${kindSummary.text}</span>`
                 : nothing}
               <span

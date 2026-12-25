@@ -1741,8 +1741,10 @@ export function createCleStageController(
         }
         const a = lastRow ? argsOf(lastRow) : null;
         const text = a ? a.t : "";
-        // 有说明时用全角冒号接上：「搜了 1 次网页：天气」
-        const label = text ? `${runLabel(rows)}：` : runLabel(rows);
+        // Read/exec retain their separate filename/command chips. The localized
+        // search wording and other headings still join their textual detail.
+        const label =
+          text && kind !== "read" && kind !== "exec" ? `${runLabel(rows)}：` : runLabel(rows);
         const b = btn.querySelector("b");
         if (b && b.textContent !== label) {
           if (b.textContent && liveCard) {

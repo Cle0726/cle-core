@@ -698,6 +698,14 @@ export function renderChatThread(input: ChatThreadProps) {
     searchQuery: state.searchQuery,
     historyRenderLimit,
   });
+  const latestToolActivityKey =
+    chatItems.findLast(
+      (item) =>
+        item.kind === "group" &&
+        item.role === "tool" &&
+        item.messages.length > 1 &&
+        !deleted.has(item.key),
+    )?.key ?? "";
   const precedingUsers = new Map<unknown, string>();
   let precedingUser = "";
   for (const message of props.messages) {
@@ -848,6 +856,7 @@ export function renderChatThread(input: ChatThreadProps) {
                         showReasoning,
                         showToolCalls: props.showToolCalls,
                         autoExpandToolCalls: Boolean(props.autoExpandToolCalls),
+                        latestToolActivityKey,
                         isToolMessageExpanded: (messageId: string) =>
                           expandedToolCards.get(messageId),
                         onToggleToolMessageExpanded: (messageId: string, expanded?: boolean) => {

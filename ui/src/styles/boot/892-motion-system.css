@@ -539,3 +539,76 @@ html:not([data-laolao-plain-composer])
     filter var(--motion-fast) var(--pinkie-motion-ease-standard),
     opacity var(--motion-fast) var(--pinkie-motion-ease-standard);
 }
+
+/* The skin boot slots load after this sheet. Scope the classic composer
+ * alignment to its actual hosts so the Metre motion design stays independent. */
+html:where(:not([data-laolao-mode="metre"])) .agent-chat__suggestion,
+html:where(:not([data-laolao-mode="metre"])) .chat-send-btn,
+html:where(:not([data-laolao-mode="metre"])):not([data-laolao-plain-composer]):not([data-r2-off])
+  .agent-chat__input
+  button.chat-send-btn:not(.chat-send-btn--stop) {
+  transition:
+    transform var(--motion-fast) var(--pinkie-motion-ease-spring),
+    background-color var(--motion-fast) var(--pinkie-motion-ease-standard),
+    border-color var(--motion-fast) var(--pinkie-motion-ease-standard),
+    box-shadow var(--motion-base) var(--pinkie-motion-ease-out),
+    color var(--motion-fast) var(--pinkie-motion-ease-standard),
+    filter var(--motion-fast) var(--pinkie-motion-ease-standard),
+    opacity var(--motion-fast) var(--pinkie-motion-ease-standard);
+}
+
+html:where(:not([data-laolao-mode="metre"]))
+  .agent-chat__input
+  :is(
+    .chat-send-btn,
+    .agent-chat__input-btn,
+    .chat-settings-chip,
+    .agent-chat__suggestion
+  ):active:not(:disabled):not([aria-disabled="true"]):not(.is-recording):not(.danger),
+html:where(:not([data-laolao-mode="metre"])):not([data-laolao-plain-composer]):not([data-r2-off])
+  .agent-chat__input
+  button.chat-send-btn:not(.chat-send-btn--stop):active:not(:disabled):not([aria-disabled="true"]) {
+  transform: translate3d(0, 1px, 0) scale(0.97);
+  transition-duration: var(--motion-instant);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  /* Match the actual entrance/pressed selectors. The legacy reduced-motion
+   * reset lost against its own higher-specificity press rules (#702). */
+  .laolao-footer-overflow:not([hidden]),
+  .laolao-context-viewer[open] > .laolao-context-viewer__popover,
+  html:not([data-laolao-workspace-split]):not([data-laolao-workspace-dock])
+    openclaw-router-outlet
+    > :not(openclaw-chat-page) {
+    animation: none;
+  }
+
+  html
+    :is(
+      .chat-send-btn,
+      .agent-chat__suggestion,
+      .agent-chat__input-btn,
+      .chat-settings-chip
+    ):active:not(:disabled):not([aria-disabled="true"]):not(.is-recording):not(.danger),
+  html:where(:not([data-laolao-mode="metre"]))
+    .agent-chat__input
+    :is(
+      .chat-send-btn,
+      .agent-chat__input-btn,
+      .chat-settings-chip,
+      .agent-chat__suggestion
+    ):active:not(:disabled):not([aria-disabled="true"]):not(.is-recording):not(.danger),
+  html:where(:not([data-laolao-mode="metre"])):not([data-laolao-plain-composer]):not([data-r2-off])
+    .agent-chat__input
+    button.chat-send-btn:not(.chat-send-btn--stop):active:not(:disabled):not(
+      [aria-disabled="true"]
+    ) {
+    transform: none;
+  }
+
+  html:where(:not([data-laolao-mode="metre"])):not([data-laolao-plain-composer]):not([data-r2-off])
+    .agent-chat__input
+    button.chat-send-btn:not(.chat-send-btn--stop) {
+    animation: none;
+  }
+}

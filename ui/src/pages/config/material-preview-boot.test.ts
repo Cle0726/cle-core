@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { installImageViewer } from "../chat/image-viewer-boot.ts";
 import { installMaterialPreview } from "./material-preview-boot.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -83,6 +84,28 @@ function buildDelivery(path: string): HTMLElement {
   card.dataset.laolaoMaterialPath = path;
   document.body.append(card);
   return card;
+}
+
+const imageSource =
+  "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jPioAAAAASUVORK5CYII=";
+async function deliveryImageStage(): Promise<HTMLButtonElement> {
+  vi.stubGlobal("IntersectionObserver", undefined);
+  const card = buildDelivery("/mock/delivered.png");
+  const previewMaterial = vi.fn(({ action }: { action: string }) =>
+    action === "open" ? { ok: true, url: imageSource } : { ok: true, size: 42 },
+  );
+  vi.stubGlobal("pywebview", { api: { preview_material: previewMaterial } });
+  install().publicApi.decorateDeliveries();
+  await vi.waitFor(() =>
+    expect(card.querySelector(".laolao-delivery-card__image")?.getAttribute("src")).toBe(
+      imageSource,
+    ),
+  );
+  const stage = card.querySelector<HTMLButtonElement>(".laolao-delivery-card__stage");
+  if (!stage) {
+    throw new Error("missing image stage");
+  }
+  return stage;
 }
 
 beforeEach(() => {
@@ -198,6 +221,50 @@ describe("installMaterialPreview", () => {
     result.publicApi.closePreview();
     expect(signal?.aborted).toBe(true);
   });
+
+  it("opens the actual native image viewer from an inline delivery and returns focus", async () => {
+    const viewer = installImageViewer(hostRecord());
+    const fallback = vi.fn();
+    hostRecord()["__pinkieImageViewer"] = { open: fallback };
+    try {
+      expect(viewer).not.toBeNull();
+      const stage = await deliveryImageStage();
+      stage.focus();
+      stage.click();
+      const overlay = document.getElementById("laolao-image-viewer");
+      expect(overlay?.getAttribute("role")).toBe("dialog");
+      expect(overlay?.querySelector("img")?.src).toBe(imageSource);
+      expect(overlay?.querySelector("img")?.alt).toBe("delivered.png");
+      expect(fallback).not.toHaveBeenCalled();
+      overlay?.querySelector("button")?.click();
+      expect(document.getElementById("laolao-image-viewer")).toBeNull();
+      expect(document.activeElement).toBe(stage);
+    } finally {
+      viewer?.dispose();
+      Reflect.deleteProperty(hostRecord(), "__laolaoImageViewer");
+      Reflect.deleteProperty(hostRecord(), "__pinkieImageViewer");
+    }
+  });
+  it.each(["namespace", "historical"])(
+    "uses the %s image-viewer bridge when canonical is absent",
+    async (kind) => {
+      const bridge = { open: vi.fn() };
+      if (kind === "namespace") {
+        hostRecord()["Pinkie"] = { imageViewer: bridge };
+      } else {
+        hostRecord()["__pinkieImageViewer"] = bridge;
+      }
+      try {
+        const stage = await deliveryImageStage();
+        stage.click();
+        expect(bridge.open).toHaveBeenCalledTimes(1);
+        expect(bridge.open).toHaveBeenCalledWith(imageSource, "delivered.png");
+        expect(bridge.open.mock.contexts).toEqual([bridge]);
+      } finally {
+        Reflect.deleteProperty(hostRecord(), "__pinkieImageViewer");
+      }
+    },
+  );
 
   it("forwards unrelated native replies and preserves a later callback owner on disposal", async () => {
     const previous = vi.fn();

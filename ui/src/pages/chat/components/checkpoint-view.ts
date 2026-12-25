@@ -1,11 +1,10 @@
 /**
  * K6: 「回到这一轮之前」 button + confirm box, natively (was
  * super-pinkie `ui/injections/laolao-checkpoint.js` / `.css`). Same classes,
- * copy and order as the legacy injection; the box sits in the shared
- * `openclaw-modal-dialog` (focus trap, Escape) instead of a hand-made mask.
+ * copy and order as the legacy injection; the body portal preserves the
+ * confirmation mask paint boundary and keyboard ownership.
  */
 import { html, nothing, type TemplateResult } from "lit";
-import "../../../components/modal-dialog.ts";
 import {
   CHECKPOINT_BUSY,
   CHECKPOINT_LABEL,
@@ -13,6 +12,7 @@ import {
   reasonLabel,
 } from "../checkpoint-helpers.ts";
 import type { CheckpointButtonView, CheckpointDialogView } from "../checkpoint-native.ts";
+import { checkpointPortal } from "./checkpoint-portal.ts";
 
 /** The group's checkpoint target: the last of its entry ids that owns a turn. */
 export function checkpointHitFor(
@@ -86,10 +86,11 @@ export function renderCheckpointDialog(
   dialog: CheckpointDialogView | null | undefined,
 ): TemplateResult | typeof nothing {
   if (!dialog) {
-    return nothing;
+    return html`${checkpointPortal(null)}`;
   }
   const { plan, busy } = dialog;
   const title = `回到第 ${plan.turn} 轮之前`;
+  const auditNote = `第 ${plan.auditIncomplete.join("、")} 轮用命令改过的文件可能没有全列出来`;
   const explanation = `第 ${plan.turn} 轮和之后的对话会撤掉；这几轮里改过的文件会还原。`;
   const cancel = () => {
     if (!busy) {
@@ -118,28 +119,20 @@ export function renderCheckpointDialog(
       fileRow(item.path, reasonLabel(item.reason)),
     ),
   ].filter((group): group is TemplateResult => group !== null);
-  return html`<openclaw-modal-dialog
-    class="pinkie-ckpt-mask"
-    label=${title}
-    description=${explanation}
-    focus-autofocus
-    alert-dialog
-    @modal-cancel=${cancel}
-    @pointerdown=${(event: PointerEvent) => {
-      if (event.target === event.currentTarget) {
-        cancel();
-      }
-    }}
-  >
-    <div class="laolao-modal pinkie-ckpt-modal">
-      <h3 class="laolao-modal__title">${title}</h3>
-      <p class="laolao-modal__body">${explanation}</p>
+  return html`${checkpointPortal({
+    busy,
+    cancel,
+    template: html` <div
+      class="laolao-modal pinkie-ckpt-modal"
+      role="alertdialog"
+      aria-modal="true"
+      aria-labelledby="pinkie-ckpt-title"
+      aria-describedby="pinkie-ckpt-description"
+    >
+      <h3 id="pinkie-ckpt-title" class="laolao-modal__title">${title}</h3>
+      <p id="pinkie-ckpt-description" class="laolao-modal__body">${explanation}</p>
       ${groups.length ? html`<div class="pinkie-ckpt-groups">${groups}</div>` : nothing}
-      ${plan.auditIncomplete.length
-        ? html`<p class="pinkie-ckpt-note">
-            第 ${plan.auditIncomplete.join("、")} 轮用命令改过的文件可能没有全列出来
-          </p>`
-        : nothing}
+      ${plan.auditIncomplete.length ? html`<p class="pinkie-ckpt-note">${auditNote}</p>` : nothing}
       <p class="laolao-modal__error" role="status" ?hidden=${!dialog.error}>${dialog.error}</p>
       <div class="laolao-modal__buttons">
         <button
@@ -160,6 +153,6 @@ export function renderCheckpointDialog(
           ${busy ? "正在回退…" : CHECKPOINT_LABEL}
         </button>
       </div>
-    </div>
-  </openclaw-modal-dialog>`;
+    </div>`,
+  })}`;
 }

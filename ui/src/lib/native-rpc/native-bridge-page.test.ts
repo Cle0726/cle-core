@@ -13,7 +13,11 @@ type Installed = {
 const remove = new Set<() => void>();
 const key = "agent:main:example";
 
-function fixture(state: DocumentReadyState = "complete", prefsGet?: () => Promise<unknown>) {
+function fixture(
+  state: DocumentReadyState = "complete",
+  prefsGet?: () => Promise<unknown>,
+  hasNative = () => true,
+) {
   let ms = 1000;
   const assign = vi.fn();
   const click = vi.fn();
@@ -62,7 +66,7 @@ function fixture(state: DocumentReadyState = "complete", prefsGet?: () => Promis
       agentOf: () => "main",
       modeAgents: MODE_AGENT,
       modeLabels: MODE_LABEL,
-      hasNative: () => true,
+      hasNative,
     }),
   );
   return {
@@ -108,6 +112,31 @@ describe("native shell bridge", () => {
       expect(prefsGet).toHaveBeenCalledOnce();
     },
   );
+
+  it("does not prefetch desktop preferences in a hostless embedded view", async () => {
+    const prefsGet = vi.fn().mockResolvedValue(persisted);
+    const { win, controller } = fixture("complete", prefsGet, () => false);
+    const paint = vi.fn();
+    win.addEventListener("pinkie:prefs-change", paint);
+    win.dispatchEvent(new Event("pinkie:sidebar-gateway-ready"));
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(prefsGet).not.toHaveBeenCalled();
+    expect(paint).not.toHaveBeenCalled();
+    expect(await controller.loadPrefs()).toEqual(persisted);
+    expect(prefsGet).toHaveBeenCalledOnce();
+  });
+
+  it("hydrates a full browser Control UI even without a desktop host", async () => {
+    const prefsGet = vi.fn().mockResolvedValue(persisted);
+    const { win, query } = fixture("loading", prefsGet, () => false);
+    query.mockImplementation((selector) => (selector === "openclaw-app" ? {} : null));
+    const paint = vi.fn();
+    win.addEventListener("pinkie:prefs-change", paint);
+    win.dispatchEvent(new Event("DOMContentLoaded"));
+    await vi.waitFor(() => expect(paint).toHaveBeenCalledOnce());
+    expect(prefsGet).toHaveBeenCalledOnce();
+  });
 
   it("does not publish disconnected defaults and hydrates when the gateway arrives late", async () => {
     const prefsGet = vi

@@ -165,6 +165,16 @@ struct CardTests {
         #expect(cards.commands.isEmpty)
     }
 
+    @Test func aLateListDoesNotBringAnAnsweredCardBack() async throws {
+        // The fake computer keeps listing them, as a list asked for before the answer would.
+        let (cards, _) = try await self.ready()
+        try await cards.agree(cards.waiting[0], body: "正文")
+        try await cards.resolve(cards.commands[0], allow: true)
+        try await cards.refresh()
+        #expect(cards.waiting.map(\.id) == ["q", "b"])
+        #expect(cards.commands.isEmpty)
+    }
+
     @Test func fullTrustIsReadAndChangedOnTheComputer() async throws {
         let pc = FakeComputer()
         let cards = PinkieCards(request: pc.request)

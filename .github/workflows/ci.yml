@@ -337,6 +337,17 @@ jobs:
             node --test tests/*.test.cjs tests/*.test.mjs
           python -m unittest discover -s tests -p '*_test.py' -v
 
+      - name: Keep the pictures of a failed visual comparison
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: c7-visual-diff
+          path: |
+            ${{ runner.temp }}/super-pinkie/tests/visual/diff-real
+            ${{ runner.temp }}/super-pinkie/tests/visual/diff
+          if-no-files-found: ignore
+          retention-days: 7
+
   publish-release:
     name: Publish Release Package
     needs: [build-and-test, pinkie-reverse-test]
