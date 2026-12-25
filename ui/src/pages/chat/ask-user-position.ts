@@ -57,6 +57,19 @@ export function placeAskCard(
     return;
   }
   const { left, top, width: viewWidth, height: viewHeight } = viewport;
+  // A transformed chat pane is the fixed element's containing block. The
+  // legacy body-level card used viewport coordinates; convert those into the
+  // pane's padding-box coordinates without disturbing the card animation.
+  const containingBlock = card.offsetParent;
+  const containingRect = containingBlock?.getBoundingClientRect();
+  const originX =
+    containingRect && containingBlock
+      ? containingRect.left + containingBlock.clientLeft - containingBlock.scrollLeft
+      : 0;
+  const originY =
+    containingRect && containingBlock
+      ? containingRect.top + containingBlock.clientTop - containingBlock.scrollTop
+      : 0;
   const width = Math.max(
     0,
     Math.min(anchor.width || FALLBACK_WIDTH, MAX_WIDTH, viewWidth - MARGIN * 2),
@@ -65,10 +78,10 @@ export function placeAskCard(
   const above = Math.max(0, anchor.top - top - GAP - MARGIN);
   const below = Math.max(0, top + viewHeight - anchor.bottom - GAP - MARGIN);
   card.style.visibility = "hidden";
-  card.style.left = `${Math.round(x)}px`;
+  card.style.left = `${Math.round(x - originX)}px`;
   card.style.width = `${Math.round(width)}px`;
   card.style.bottom = "auto";
-  card.style.top = `${top + MARGIN}px`;
+  card.style.top = `${top + MARGIN - originY}px`;
   card.style.maxHeight = `${Math.max(0, viewHeight - MARGIN * 2)}px`;
   const desired = Math.min(card.scrollHeight, viewHeight - MARGIN * 2);
   const down = desired > above && below > above;
@@ -78,7 +91,7 @@ export function placeAskCard(
   const height = Math.min(card.getBoundingClientRect().height, available);
   const y = down ? anchor.bottom + GAP : anchor.top - GAP - height;
   card.style.top = `${Math.round(
-    Math.max(top + MARGIN, Math.min(y, top + viewHeight - height - MARGIN)),
+    Math.max(top + MARGIN, Math.min(y, top + viewHeight - height - MARGIN)) - originY,
   )}px`;
   card.style.visibility = width > 0 && available > 0 ? "" : "hidden";
 }

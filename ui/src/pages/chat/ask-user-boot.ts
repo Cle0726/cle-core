@@ -73,10 +73,10 @@ export function createAskUserBridge(): AskUserBridge {
     get current() {
       const entry = attached;
       const card = entry?.api.getSnapshot().card;
-      if (!entry || !card) {
+      if (!entry || !card || (entry.getSessionKey() && card.sessionKey !== entry.getSessionKey())) {
         return null;
       }
-      return { ...card.record, sessionKey: entry.getSessionKey() };
+      return { ...card.record, sessionKey: card.sessionKey };
     },
   };
 }

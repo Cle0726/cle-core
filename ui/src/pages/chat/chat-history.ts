@@ -699,6 +699,8 @@ type InFlightChatHistoryRequest = {
 
 type LoadChatHistoryOptions = {
   startup?: boolean;
+  /** Checkpoint restore mirrors legacy history window; ordinary refresh stays at 100. */
+  checkpointRestore?: boolean;
 };
 
 const inFlightChatHistoryRequests = new WeakMap<ChatState, InFlightChatHistoryRequest>();
@@ -805,7 +807,8 @@ export async function loadChatHistory(
   const startupAdvertised = isGatewayMethodAdvertised(state, "chat.startup");
   const method =
     opts.startup === true && startupAdvertised !== false ? "chat.startup" : "chat.history";
-  const requestKey = `${method}\0${sessionKey}\0${requestAgentId ?? ""}`;
+  const limit = opts.checkpointRestore ? 200 : CHAT_HISTORY_REQUEST_LIMIT;
+  const requestKey = `${method}\0${sessionKey}\0${requestAgentId ?? ""}\0${limit}`;
   const inFlight = inFlightChatHistoryRequests.get(state);
   if (
     inFlight?.key === requestKey &&
@@ -820,6 +823,7 @@ export async function loadChatHistory(
     sessionKey,
     requestAgentId,
     method,
+    limit,
   ).finally(() => {
     if (inFlightChatHistoryRequests.get(state)?.promise === promise) {
       inFlightChatHistoryRequests.delete(state);
@@ -864,6 +868,7 @@ async function loadChatHistoryUncached(
   sessionKey: string,
   requestAgentId: string | undefined,
   method: "chat.history" | "chat.startup",
+  limit: number,
 ): Promise<ChatHistoryResult | undefined> {
   const requestVersion = beginChatHistoryRequest(state);
   const startedAt = Date.now();
@@ -887,7 +892,7 @@ async function loadChatHistoryUncached(
         res = await client.request<ChatHistoryResult>(method, {
           sessionKey,
           ...(requestAgentId ? { agentId: requestAgentId } : {}),
-          limit: CHAT_HISTORY_REQUEST_LIMIT,
+          limit,
         });
         break;
       } catch (err) {
@@ -906,7 +911,7 @@ async function loadChatHistoryUncached(
           res = await client.request<ChatHistoryResult>("chat.history", {
             sessionKey,
             ...(requestAgentId ? { agentId: requestAgentId } : {}),
-            limit: CHAT_HISTORY_REQUEST_LIMIT,
+            limit,
           });
           break;
         }

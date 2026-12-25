@@ -90,7 +90,7 @@ html
   .sidebar.sidebar--collapsed
   .sidebar-new-session:not(.sidebar-new-session--worktree)
   > .pinkie-new-session-ic {
-  display: inline-flex;
+  display: flex;
 }
 /* 昼夜开关原来是一个文字符号，换成图标后给个尺寸。 */
 .laolao-sidebar-theme-toggle > .pinkie-ic,

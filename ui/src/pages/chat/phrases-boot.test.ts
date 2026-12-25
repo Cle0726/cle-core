@@ -1,5 +1,6 @@
 import { html, render } from "lit";
 import { afterEach, describe, expect, it, vi, type Mock } from "vitest";
+import { i18n } from "../../i18n/index.ts";
 import { createObserver as createNativeObserver } from "../../lib/dom-watch/dom-watch.ts";
 import { installPhrases } from "./phrases-boot.ts";
 import { TOOL_LABELS } from "./phrases.ts";
@@ -503,4 +504,39 @@ describe("legacy script coexistence after DOMContentLoaded", () => {
     expect(modeListenerAdds(winAdd, docAdd)).toBe(modeListenersAfterDcl);
     expect(host().Pinkie?.["phrases"]).toBe(published);
   });
+});
+
+it("localizes the Metre footer compatibility labels on cron even in English locale", async () => {
+  const previous = i18n.getLocale();
+  const originalPath = location.pathname + location.search + location.hash;
+  await i18n.setLocale("en");
+  history.replaceState(null, "", "/cron");
+  document.documentElement.setAttribute(MODE_ATTR, "metre");
+  const footer = document.createElement("div");
+  footer.className = "sidebar-footer-bar";
+  footer.innerHTML =
+    '<button aria-label="Settings" title="Settings">Settings</button><button aria-label="Pair mobile device" title="Pair mobile device">Pair mobile device</button>';
+  const outside = el("button", "");
+  outside.setAttribute("aria-label", "Settings");
+  document.body.append(footer, outside);
+  try {
+    boot();
+    getPhrases().localizeAddedSubtree(footer);
+    expect(
+      [...footer.querySelectorAll("button")].map((button) => [
+        button.textContent,
+        button.title,
+        button.getAttribute("aria-label"),
+      ]),
+    ).toEqual([
+      ["设置", "设置", "设置"],
+      ["配对移动设备", "配对移动设备", "配对移动设备"],
+    ]);
+    expect(outside.getAttribute("aria-label")).toBe("Settings");
+  } finally {
+    footer.remove();
+    outside.remove();
+    history.replaceState(null, "", originalPath);
+    await i18n.setLocale(previous);
+  }
 });
