@@ -255,6 +255,50 @@ export function isSubagent(row: RowKeyFields | null | undefined): boolean {
   return String(row?.key || "").includes(":subagent:") || String(row?.kind || "") === "subagent";
 }
 
+/** Plain-text board-preview formatting; not an HTML sanitizer or a command formatter. */
+export function stripMarkdown(text: unknown): string {
+  let s = String(text || "");
+  if (!s) {
+    return "";
+  }
+  // Code fences: strip fence lines / markers, keep inner code text.
+  s = s.replace(/(?:^|\n)[ \t]*(?:`{3,}|~{3,})[^\n]*\n?/g, "\n");
+  s = s.replace(/(?:`{3,}|~{3,})[a-zA-Z0-9_-]*/g, " ");
+  // Markdown tables: remove divider rows (both multiline and pre-collapsed single-line).
+  s = s.replace(
+    /(?:^|\n)[ \t]*\|?(?:[ \t]*:?-{2,}:?[ \t]*\|)+[ \t]*:?-{2,}:?[ \t]*\|?[ \t]*(?=\n|$)/g,
+    "\n",
+  );
+  s = s.replace(/\|\s*:?-{2,}:?(?:\s*\|\s*:?-{2,}:?)*(?:\s*\|\s*-*)?\s*\|?/g, " ");
+  s = s.replace(/\|\s*-+\s*$/g, "");
+  // Images & links: ![alt](url) -> alt, [text](url) -> text.
+  s = s.replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1");
+  s = s.replace(/\[([^\]]+)\]\([^)]*\)/g, "$1");
+  // Headings, blockquotes, horizontal rules at line starts.
+  s = s.replace(/(?:^|\n)[ \t]{0,3}#{1,6}[ \t]+/g, "\n");
+  s = s.replace(/(?:^|\n)[ \t]{0,3}(?:>[ \t]?)+/g, "\n");
+  s = s.replace(/(?:^|\n)[ \t]*(?:[-*_][ \t]*){3,}(?=\n|$)/g, "\n");
+  // Table pipes -> readable separator; strip leading/trailing/empty pipes.
+  s = s.replace(/(?:^|\n)[ \t]*\|+[ \t]*/g, "\n");
+  s = s.replace(/[ \t]*\|+[ \t]*(?=\n|$)/g, "\n");
+  s = s.replace(/[ \t]*\|[ \t]*(?:\|[ \t]*)*/g, " · ");
+  // Inline code, bold, italic, strikethrough (and truncated trailing markers).
+  s = s.replace(/`+([^`\n]+)`+/g, "$1").replace(/`+/g, "");
+  s = s.replace(/(\*\*|__)(?=\S)([\s\S]+?)(?<=\S)\1/g, "$2");
+  s = s.replace(/(\*\*|__)(?=\S)([\s\S]+?)(?<=\S)\1/g, "$2");
+  s = s.replace(/~~(?=\S)([\s\S]+?)(?<=\S)~~/g, "$1");
+  s = s.replace(/\*(?=\S)([^*\n]+?)(?<=\S)\*/g, "$1");
+  s = s.replace(
+    /(^|[\s(（【「『“'"：:，,。.;；!！?？])_(?=\S)([^_\n]+?)(?<=\S)_(?=$|[\s)）】」』”'"：:，,。.;；!！?？])/g,
+    "$1$2",
+  );
+  s = s.replace(/\*\*|~~/g, "");
+  return s
+    .replace(/\s+/g, " ")
+    .replace(/^(?:·\s*)+|(?:\s*·)+$/g, "")
+    .trim();
+}
+
 export function clip(text: unknown, n = PREVIEW_CHARS): string {
   const s = String(text || "")
     .replace(/\s+/gu, " ")
@@ -311,7 +355,7 @@ export function describeRow(
   ) {
     return "模型回复失败，请稍后重试";
   }
-  return clip(preview);
+  return clip(stripMarkdown(preview));
 }
 
 export function isRunning(row: RowRunFields, live: SessionBoardLiveInfo = {}): boolean {

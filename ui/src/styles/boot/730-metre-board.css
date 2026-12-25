@@ -1457,6 +1457,10 @@ html[data-pinkie-reduce-motion] :is(.pk-mb-score__acts, .pk-mb-score__line) {
 html[data-laolao-mode="metre"][data-metre-board="dock"]:not(#_b1):not(#_b2):not(#_b3)
   body
   main.content {
+  /* The retained Product classic shell resolves its stronger margin-right
+   * declaration from this rail token. Override locally, not on the root:
+   * the sibling rail's own width and non-docked layouts stay unchanged. */
+  --laolao-classic-rail-width: var(--metre-board-w, 0px);
   margin-right: var(--metre-board-w, 0px);
   transition-property: margin-bottom;
 }
