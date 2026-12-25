@@ -2,6 +2,20 @@
 
 Docs: https://docs.openclaw.ai
 
+## 2027.1.8
+
+### Changes
+
+- **Release identity:** advance the C.le. Core version, vendored AI lock entries, and CI/package identity to 2027.1.8.
+
+### Pending K6 native parity for this release
+
+- **Metre board and permissions:** restore stopped-plan and slow-read presentation, compact approval geometry, and Metre working-directory wording (#1726).
+- **Process and resume:** restore status-pill and sticker transitions, reduced-motion handling, and the recovered watchdog ribbon (#1726).
+- **Chat actions and comparison:** restore retry-menu dismissal and guarded read-only adopted-history refresh (#1726).
+
+- The Wave 21 change (#1726) is pending merge and same-head verification; retention and safety boundaries remain in its PR. Do not publish this version until the release coordinator has accepted it.
+
 ## 2027.1.7
 
 ### Changes
