@@ -307,6 +307,58 @@ describe("page-lifetime run delivery", () => {
 });
 
 describe("page owner", () => {
+  it("settles a 91s recovered run on cold Settings before any chat pane, once", () => {
+    const target = new EventTarget() as EventTarget & RunNotifyGlobalTarget;
+    target.document = document;
+    const doc = new EventTarget() as EventTarget & Pick<Document, "hidden">;
+    Object.defineProperty(doc, "hidden", { value: true });
+    const store = createRunNotifyStore();
+    const lifetime = createRunNotifyPageLifetime(store, target, doc);
+    const offEvents = vi.fn();
+    const gateway = {
+      connection: { gatewayUrl: "mock", token: "", password: "" },
+      subscribe: vi.fn(() => () => {}),
+      subscribeEvents: vi.fn(() => offEvents),
+    };
+    const deliver = vi.fn();
+    const now = 1_000_000;
+    const options = { gateway, deliver, nudge: vi.fn(), now: () => now };
+    const stop = lifetime.start(options);
+    const detail = {
+      sessionKey: KEY,
+      runId: "offline",
+      outcome: "done",
+      text: "好啦",
+      startedAt: now - 91_000,
+    };
+    const recover = () => target.dispatchEvent(new CustomEvent("pinkie:run-recovered", { detail }));
+    try {
+      expect(gateway.subscribeEvents).not.toHaveBeenCalled();
+      decideRunNotifyOwner(target);
+      expect(gateway.subscribeEvents).toHaveBeenCalledOnce();
+      recover();
+      expect(applyRunNotifyTitle("Super Pinkie", store.snapshot().titlePrefix)).toBe(
+        "✓ Super Pinkie",
+      );
+      expect(deliver).toHaveBeenCalledTimes(1);
+      expect(deliver.mock.calls[0]?.[0]?.sessionKey).toBe(KEY);
+      const pane = lifetime.attach(options, {
+        currentSession: () => KEY,
+        active: () => true,
+        checkAsk: vi.fn(),
+      });
+      expect(pane).not.toBeNull();
+      recover();
+      expect(deliver).toHaveBeenCalledTimes(1);
+      expect(gateway.subscribeEvents).toHaveBeenCalledOnce();
+      pane?.detach();
+    } finally {
+      stop();
+      lifetime.dispose();
+    }
+    expect(offEvents).toHaveBeenCalledOnce();
+  });
+
   it("does not subscribe behind a retained legacy owner", () => {
     const target = new EventTarget() as EventTarget & RunNotifyGlobalTarget;
     target["__pinkieRunNotify"] = {};
@@ -317,6 +369,7 @@ describe("page owner", () => {
       subscribe: vi.fn(() => () => {}),
       subscribeEvents: vi.fn(() => () => {}),
     };
+    const stop = lifetime.start({ gateway });
     try {
       expect(
         lifetime.attach(
@@ -326,6 +379,7 @@ describe("page owner", () => {
       ).toBeNull();
       expect(gateway.subscribeEvents).not.toHaveBeenCalled();
     } finally {
+      stop();
       lifetime.dispose();
     }
   });
