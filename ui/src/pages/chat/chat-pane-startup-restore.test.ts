@@ -480,6 +480,43 @@ async function mountSideBySidePane(options: {
     },
   };
 }
+describe("chat-pane manual Stop ownership", () => {
+  it("the mounted composer Stop cancels the native watchdog and aborts the run without clearing the draft", async () => {
+    const h = await mountSideBySidePane({
+      catalog: [],
+      sessionModel: { model: "a", modelProvider: "provider" },
+      rememberedPair: ["provider/a", "provider/b"],
+    });
+    try {
+      const state = h.pane.state;
+      const request = vi.fn(async (_method: string, _params: unknown) => ({ aborted: true }));
+      state.client = { request } as unknown as ChatPageHost["client"];
+      state.connected = true;
+      state.chatRunId = "manual-stop-run";
+      state.chatMessage = "unsent next message";
+      h.pane.requestUpdate();
+      await h.pane.updateComplete;
+
+      const stop = h.pane.querySelector<HTMLButtonElement>(".chat-send-btn--stop");
+      expect(stop).not.toBeNull();
+      stop!.click();
+      await vi.waitFor(() =>
+        expect(
+          request.mock.calls.filter(
+            ([method]) => method === "pinkie.watchdog.cancel" || method === "chat.abort",
+          ),
+        ).toStrictEqual([
+          ["pinkie.watchdog.cancel", { sessionKey: SESSION }],
+          ["chat.abort", { sessionKey: SESSION, agentId: "main", runId: "manual-stop-run" }],
+        ]),
+      );
+      expect(state.chatMessage).toBe("unsent next message");
+    } finally {
+      h.cleanup();
+    }
+  });
+});
+
 describe("chat-pane ask-user answer preserves the unsent composer", () => {
   async function mountAskPane(questionId: string) {
     const h = await mountSideBySidePane({

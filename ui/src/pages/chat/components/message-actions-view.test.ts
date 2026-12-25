@@ -85,6 +85,38 @@ describe("native assistant action icons", () => {
   });
 });
 
+describe("native retry model catalog presentation", () => {
+  it("uses the picker catalog order, omits unavailable/unnamed models, and sends the chosen qualified id", async () => {
+    const act = vi.fn(async () => undefined);
+    const host = mount({
+      runtime: { rating: () => null, act } as unknown as MessageActionsRuntime,
+      models: [
+        { provider: "google", id: "gemini-3-pro", name: "Gemini 3 Pro" },
+        { provider: "google", id: "gemini-3-flash", name: "Gemini 3 Flash" },
+        { provider: "openai", id: "gpt-5.2", name: "GPT-5.2" },
+        { provider: "anthropic", id: "claude-sonnet-4-6", name: "Claude Sonnet 4.6" },
+        { provider: "retired", id: "gpt-4", name: "Old model", available: false },
+        { provider: "router", id: "auto", name: "Auto" },
+        { provider: "anthropic", id: "model-a", name: "Model A" },
+      ],
+    });
+    host.querySelector<HTMLButtonElement>('[aria-label="换个模型重新回答"]')!.click();
+    const rows = Array.from(document.querySelectorAll<HTMLButtonElement>(".pinkie-msg-menu__item"));
+    expect(rows.map((row) => [row.firstChild?.textContent, row.lastChild?.textContent])).toEqual([
+      ["GPT-5.2", "openai"],
+      ["Gemini 3 Flash", "google"],
+      ["Gemini 3 Pro", "google"],
+      ["Claude Sonnet 4.6", "anthropic"],
+    ]);
+    rows[1].click();
+    expect(act).toHaveBeenCalledExactlyOnceWith("pinkie.chat.regenerate", {
+      entryId: "user",
+      model: "google/gemini-3-flash",
+    });
+    await flush();
+  });
+});
+
 describe("并排再答 key", () => {
   it("sits after the regenerate split, before copy, with the legacy two-column icon", () => {
     const host = mount({ sideBySide: { startComparison: vi.fn() } });

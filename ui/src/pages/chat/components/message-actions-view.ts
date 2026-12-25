@@ -1,8 +1,10 @@
 import { html, nothing, svg } from "lit";
 import type { ModelCatalogEntry } from "../../../api/types.ts";
 import { copyToClipboard } from "../../../lib/clipboard.ts";
+import { groupedPresentationModels } from "../../../lib/model-picker/catalog-order.ts";
 import { markdownToPlainText } from "../message-actions-helpers.ts";
 import type { MessageActionsRuntime } from "../message-actions-runtime.ts";
+import { qualified, toModelLikes } from "../model-catalog-presentation.ts";
 import { hasNativeSideBySideComparison } from "../side-by-side-controller.ts";
 
 let menu: HTMLElement | null = null;
@@ -271,17 +273,20 @@ export function renderNativeAssistantActions(options: {
             "换个模型重新回答",
             "caret",
             (event) => {
-              if (!models.length) {
+              // The legacy retry menu used the picker's presented catalog,
+              // not the provider order from chat.metadata.
+              const presented = groupedPresentationModels(toModelLikes(models));
+              if (!presented.length) {
                 toast("模型目录暂时不可用");
                 return;
               }
               const anchor = event.currentTarget as HTMLElement;
               openMenu(
                 anchor,
-                models.slice(0, 40).map((model) => ({
+                presented.slice(0, 40).map((model) => ({
                   label: model.name || model.id,
                   detail: model.provider,
-                  run: () => regenerate(`${model.provider}/${model.id}`),
+                  run: () => regenerate(qualified(model)),
                 })),
                 "用哪个模型重新回答（只这一次）",
               );

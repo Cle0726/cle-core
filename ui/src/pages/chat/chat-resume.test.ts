@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   createChatResumeController,
   DEFAULT_LIVE_WINDOW,
+  legacyResumeOwnsWatchdogCancellation,
   resetNativeResumeDispatchStateForTest,
   startChatResume,
   type ChatResumeController,
@@ -556,6 +557,7 @@ describe("K6-1b compat bridge: coexistence mode (legacy laolao-resume.js present
     expect(g["__laolaoRefreshCurrentChat"]).toBe(legacyRefresh);
     // The native side must not have mutated the legacy Map either.
     expect(legacyRuns.size).toBe(0);
+    expect(legacyResumeOwnsWatchdogCancellation()).toBe(true);
   });
 
   it("still installs the new window.Pinkie.runState namespace without disturbing other Pinkie keys", () => {
@@ -621,6 +623,7 @@ describe("K6-1b compat bridge: native takeover mode (legacy laolao-resume.js abs
       typeof (g["__laolaoQueueRecovery"] as { pruneDelivered?: unknown })?.pruneDelivered,
     ).toBe("function");
     expect(typeof g["__laolaoRefreshCurrentChat"]).toBe("function");
+    expect(legacyResumeOwnsWatchdogCancellation()).toBe(false);
   });
 
   it("tracks run start/end into __pinkieActiveChatRuns keyed by session", () => {
