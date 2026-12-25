@@ -61,7 +61,7 @@ const click = async (page, label, target) => {
 const shots = [
   { name: "panel", after: panel },
   { name: "instructions", after: (page) => click(page, "指令", ".pinkie-project-settings") },
-  { name: "memory", after: (page) => click(page, "记忆", "openclaw-memory-drawer") },
+  { name: "memory", after: (page) => click(page, "记忆", "text=记忆匣") },
 ];
 
 const failed = [];
