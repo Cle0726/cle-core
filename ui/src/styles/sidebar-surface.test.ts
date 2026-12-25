@@ -42,6 +42,12 @@ describe("sidebar surface skin", () => {
     expect(css).toMatch(/font-weight:\s*600/);
   });
 
+  it("uses solid glass within the open narrow app drawer for contrast", () => {
+    expect(css).toMatch(
+      /@media\s*\(max-width:\s*1100px\)\s*\{\s*html:not\(\[data-laolao-plain-composer\]\):not\(\[data-r2-off\]\)\s+\.shell--nav-drawer-open\s*>\s*\.shell-nav\s+\.sidebar\s*\{\s*--glass:\s*var\(--glass-solid,\s*var\(--pk-solid\)\)/,
+    );
+  });
+
   it("respects reduced motion", () => {
     expect(css).toMatch(/prefers-reduced-motion:\s*reduce/);
   });

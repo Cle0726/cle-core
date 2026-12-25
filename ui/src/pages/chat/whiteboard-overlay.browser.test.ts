@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { createWhiteboardController } from "./whiteboard-controller.ts";
 import whiteboardCss from "../../styles/chat/whiteboard.css?raw";
 
@@ -90,3 +90,76 @@ it.each([
     frame.remove();
   }
 });
+
+it.each([
+  [1440, "day"],
+  [820, "night"],
+  [390, "day"],
+] as const)(
+  "keeps the original open/edit controls and canvas reachable at %spx (%s)",
+  async (width, theme) => {
+    const frame = document.createElement("iframe");
+    frame.style.cssText = `width:${width}px;height:800px;border:0;display:block`;
+    document.body.append(frame);
+    const doc = frame.contentDocument!;
+    const win = frame.contentWindow!;
+    doc.documentElement.toggleAttribute("data-pinkie-night", theme === "night");
+    const style = doc.createElement("style");
+    style.textContent = whiteboardCss;
+    doc.head.append(style);
+    const pane = doc.createElement("openclaw-chat-pane") as HTMLElement & {
+      state: { sessionKey: string };
+    };
+    pane.state = { sessionKey: "agent:thinking:parity-layout" };
+    doc.body.append(pane);
+    const board = createWhiteboardController({
+      win: win as unknown as Window & Record<string, unknown>,
+      doc,
+      request: async () => ({ ok: true, items: [] }),
+    });
+    try {
+      await board.open();
+      const dialog = doc.querySelector<HTMLElement>(".pk-whiteboard")!;
+      const stage = dialog.querySelector<HTMLElement>(".pk-whiteboard__stage")!;
+      const svg = dialog.querySelector<SVGSVGElement>(".pk-whiteboard__svg")!;
+      const empty = dialog.querySelector<HTMLParagraphElement>(".pk-whiteboard__empty")!;
+      expect(empty.hidden).toBe(false);
+      const box = dialog.getBoundingClientRect();
+      expect(box.left).toBe(width > 900 ? 24 : 8);
+      expect(box.right).toBe(width - box.left);
+      expect(win.getComputedStyle(dialog).backgroundColor).toBe(
+        theme === "night" ? "rgb(35, 35, 38)" : "rgb(255, 255, 255)",
+      );
+      for (const button of dialog.querySelectorAll<HTMLButtonElement>("button")) {
+        const rect = button.getBoundingClientRect();
+        expect(rect.left).toBeGreaterThanOrEqual(box.left);
+        expect(rect.right).toBeLessThanOrEqual(box.right);
+      }
+      dialog.querySelector<HTMLButtonElement>('button[data-tool="note"]')!.click();
+      const rect = svg.getBoundingClientRect();
+      // Synthetic pointer events do not have a browser-managed active pointer.
+      vi.spyOn(svg, "setPointerCapture").mockImplementation(() => {});
+      svg.dispatchEvent(
+        new MouseEvent("pointerdown", {
+          clientX: rect.left + rect.width / 2,
+          clientY: rect.top + rect.height / 2,
+        }),
+      );
+      svg.dispatchEvent(new MouseEvent("pointerup"));
+      const editor = dialog.querySelector<HTMLTextAreaElement>("textarea")!;
+      expect(editor.hidden).toBe(false);
+      expect(empty.hidden).toBe(true);
+      expect(dialog.dataset.tool).toBe("select");
+      const editRect = editor.getBoundingClientRect();
+      const stageRect = stage.getBoundingClientRect();
+      expect(editRect.left).toBeGreaterThanOrEqual(stageRect.left);
+      expect(editRect.right).toBeLessThanOrEqual(stageRect.right);
+      expect(editRect.top).toBeGreaterThanOrEqual(stageRect.top);
+      expect(editRect.bottom).toBeLessThanOrEqual(stageRect.bottom);
+    } finally {
+      board.dispose();
+      frame.remove();
+      vi.restoreAllMocks();
+    }
+  },
+);

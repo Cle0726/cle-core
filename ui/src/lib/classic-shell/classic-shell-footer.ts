@@ -60,11 +60,11 @@ const footerSecondaryActions: readonly FooterAction[] = [
       '.theme-mode-toggle, [aria-label^="颜色模式"], [title^="颜色模式"], [aria-label^="配色"]',
     label: (node) => {
       const label = node.getAttribute("aria-label") || node.getAttribute("title") || "";
-      const mode = /系统/.test(label)
+      const mode = /系统|system/i.test(label)
         ? "跟随系统"
-        : /深色/.test(label)
+        : /深色|dark/i.test(label)
           ? "深色"
-          : /浅/.test(label)
+          : /浅|light/i.test(label)
             ? "浅色"
             : "配色";
       return `外观 · ${mode}`;
@@ -73,7 +73,7 @@ const footerSecondaryActions: readonly FooterAction[] = [
   },
   {
     key: "pair",
-    selectors: '[aria-label*="配对移动设备"], [title*="配对移动设备"]',
+    selectors: '.sidebar-pair-mobile, [aria-label*="配对移动设备"], [title*="配对移动设备"]',
     label: () => "配对移动设备",
     icon: '<rect x="7.5" y="3" width="9" height="18" rx="2"></rect><path d="M10.5 17.5h3"></path>',
   },
@@ -228,10 +228,16 @@ export function createClassicShellFooter(options: {
     footerMenu.style.maxHeight = `${Math.max(140, win.innerHeight - bottom - 12)}px`;
   };
 
-  const actionNode = (spec: FooterAction): Element | null =>
-    Array.from(doc.querySelectorAll(spec.selectors)).find(
+  const actionNode = (spec: FooterAction): Element | null => {
+    const candidates = Array.from(doc.querySelectorAll(spec.selectors)).filter(
       (node) => !node.closest(".laolao-footer-overflow"),
-    ) ?? null;
+    );
+    // Topbar and sidebar may both render the same native toggle. Fold the
+    // footer's own control so a topbar copy cannot leave it visible twice.
+    return (
+      candidates.find((node) => node.closest(".sidebar-shell__footer")) ?? candidates[0] ?? null
+    );
+  };
 
   const actionRow = (spec: FooterAction, original: Element): HTMLButtonElement => {
     const row = doc.createElement("button");

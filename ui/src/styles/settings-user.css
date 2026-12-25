@@ -922,3 +922,41 @@ html[data-theme="dark"]
   position: static;
   overflow: visible;
 }
+
+/* Native common settings own a body-level overlay as well. Keep the header
+ * available even in the compact layout, without touching legacy ownership. */
+openclaw-config-page[data-pinkie-native-settings="1"] > .content-header:has(.config-view-toggle) {
+  display: flex;
+}
+openclaw-config-page[data-pinkie-native-settings="1"] > .config-view-toggle-row,
+openclaw-config-page[data-pinkie-native-settings="1"] > .content-header .page-sub {
+  display: none;
+}
+
+.pinkie-native-settings-overlay {
+  position: fixed;
+  z-index: 8;
+  bottom: 0;
+  overflow: hidden;
+  box-sizing: border-box;
+}
+.pinkie-native-settings-overlay__scroll {
+  width: min(100%, 1120px);
+  height: 100%;
+  margin: 0 auto;
+  padding: 2px 28px 26px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  box-sizing: border-box;
+}
+.pinkie-native-settings-overlay__scroll .qs-container {
+  max-width: none;
+  padding: 0;
+}
+
+@media (max-width: 620px) {
+  .pinkie-native-settings-overlay__scroll {
+    padding-inline: 12px;
+  }
+}

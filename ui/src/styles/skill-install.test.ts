@@ -76,11 +76,17 @@ describe("legacy skills workspace visibility", () => {
   let style: HTMLStyleElement;
   let page: HTMLElement;
   let outside: HTMLElement;
+  let frame: HTMLIFrameElement;
 
   beforeEach(() => {
-    style = document.createElement("style");
+    // The isolated HTML document keeps this synthetic legacy fixture from
+    // upgrading to the SkillsPage registered by the real-page unit test.
+    frame = document.createElement("iframe");
+    document.body.append(frame);
+    const fixtureDocument = frame.contentDocument!;
+    style = fixtureDocument.createElement("style");
     style.textContent = css;
-    document.head.append(style);
+    fixtureDocument.head.append(style);
     const contents = `
       <div class="content-header"><p class="page-sub">Header subtitle</p></div>
       <section class="card">
@@ -89,24 +95,24 @@ describe("legacy skills workspace visibility", () => {
         <div class="other-row"><input name="repository"></div>
       </section>
       <section class="pk-skill-install">GitHub installer</section>`;
-    page = document.createElement("openclaw-skills-page");
+    page = fixtureDocument.createElement("openclaw-skills-page");
     page.innerHTML = contents;
-    outside = document.createElement("div");
+    outside = fixtureDocument.createElement("div");
     outside.innerHTML = contents;
-    document.body.append(page, outside);
+    fixtureDocument.body.append(page, outside);
   });
 
   afterEach(() => {
     page.remove();
     outside.remove();
     style.remove();
-    document.documentElement.removeAttribute("data-laolao-mode");
+    frame.remove();
   });
 
   it.each(["chat", "metre"])("hides only the legacy skills chrome in %s mode", (mode) => {
-    document.documentElement.setAttribute("data-laolao-mode", mode);
+    frame.contentDocument!.documentElement.setAttribute("data-laolao-mode", mode);
     const display = (host: HTMLElement, selector: string) =>
-      getComputedStyle(host.querySelector(selector)!).display;
+      frame.contentWindow!.getComputedStyle(host.querySelector(selector)!).display;
     expect(display(page, ".card-sub")).toBe("none");
     expect(display(page, ".registry")).toBe("none");
     expect(display(page, ".page-sub") === "none").toBe(mode === "metre");
