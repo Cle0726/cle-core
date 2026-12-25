@@ -122,7 +122,10 @@ function contentTypeForExt(ext: string): string {
     case ".html":
       return "text/html; charset=utf-8";
     case ".js":
+    case ".mjs":
       return "application/javascript; charset=utf-8";
+    case ".wasm":
+      return "application/wasm";
     case ".css":
       return "text/css; charset=utf-8";
     case ".json":
@@ -159,6 +162,8 @@ function contentTypeForExt(ext: string): string {
  */
 const STATIC_ASSET_EXTENSIONS = new Set([
   ".js",
+  ".mjs",
+  ".wasm",
   ".css",
   ".json",
   ".map",
