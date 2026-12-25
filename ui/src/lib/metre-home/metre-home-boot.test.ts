@@ -74,6 +74,79 @@ describe("installMetreHome", () => {
     expect(watched).toHaveLength(0);
   });
 
+  it.each([undefined, null, false, 0, ""])(
+    "does not mistake a falsy compatibility slot (%s) for a mounted owner",
+    (slot) => {
+      mountWelcome();
+      const { target, watched } = makeTarget({ [LEGACY_KEY]: slot });
+      home = installMetreHome(target);
+      expect(home).not.toBeNull();
+      expect(target[LEGACY_KEY]).toBe(home);
+      expect(watched).toHaveLength(1);
+      vi.advanceTimersByTime(1);
+      expect(box()).not.toBeNull();
+      expect(installMetreHome(target)).toBeNull();
+      expect(watched).toHaveLength(1);
+    },
+  );
+
+  it("leaves a locked compatibility slot untouched instead of throwing", () => {
+    const { target, watched } = makeTarget();
+    Object.defineProperty(target, LEGACY_KEY, { value: null, configurable: false });
+    expect(installMetreHome(target)).toBeNull();
+    expect(target[LEGACY_KEY]).toBeNull();
+    expect(watched).toHaveLength(0);
+  });
+
+  it("publishes the complete legacy homeEnv prompt surface while preserving live-line policy", () => {
+    const { target } = makeTarget();
+    home = installMetreHome(target);
+    const legacy = target[LEGACY_KEY] as MetreHome;
+    for (const member of [
+      "intervalFor",
+      "weightsFor",
+      "bucketOf",
+      "personalize",
+      "pickPrompt",
+      "eggCandidates",
+      "shouldEgg",
+      "pickEgg",
+      "tokens",
+      "charDelay",
+      "allPrompts",
+      "stripMarks",
+      "dropGlosses",
+      "withName",
+      "show",
+    ] as const) {
+      expect(typeof legacy[member]).toBe("function");
+    }
+    expect(legacy.EGG_SHARE).toBe(0.3);
+    expect(legacy.current).toBeNull();
+    const day = {
+      festivals: [{ name: "国庆节", kind: "big" }],
+      holiday: "国庆节",
+      term: "立冬",
+      season: "winter",
+      recent: { category: "open", text: "表单[[校验]]", folderName: "site" },
+    };
+    const eggs = legacy.eggCandidates({
+      today: day,
+      now: new Date(2026, 9, 1, 10).getTime(),
+      name: "C.le.",
+    });
+    // #1678 deliberately replaces canned festival lines with server-written lines.
+    expect(eggs.map((egg) => egg.type)).toEqual(["greeting", "memory"]);
+    expect(eggs[1].text).toContain("「[[表单校验]]」");
+    expect(
+      legacy
+        .tokens(eggs[1].text)
+        .filter((token) => token.kw)
+        .map((token) => token.ch)
+        .join(""),
+    ).toBe("表单校验");
+  });
+
   it("publishes the run-once guard the injection checks, non-writable", () => {
     const { target } = makeTarget();
     home = installMetreHome(target);

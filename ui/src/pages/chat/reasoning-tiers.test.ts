@@ -154,6 +154,69 @@ describe("nine tier view", () => {
     ).toBe("high");
   });
 
+  it("keeps family display stops separate from actual native wire levels", () => {
+    const family = {
+      provider: "acme",
+      label: "Foo",
+      canonical: "foo-low",
+      ids: ["foo-low", "foo-high"],
+      byLevel: { low: "foo-low", high: "foo-high", max: "foo-high", ultra: "foo-high" },
+      implied: { "foo-low": "low", "foo-high": "high" },
+      endpointLevels: ["low", "high"],
+      flexibleRoute: "",
+    };
+    const view = resolveNineTier({
+      catalog,
+      selectedModelValue: "acme/foo-high",
+      selectedThinkingValue: "",
+      thinkingDefaultValue: "off",
+      nativeStops: [],
+      familyStops: [
+        { value: "low", label: "Low" },
+        { value: "high", label: "High" },
+      ],
+      family,
+      storage: memoryStorage(),
+      sessionKey: "s",
+    });
+    expect(view.natives).toEqual(["low", "high"]);
+    expect(view.wireValues).toEqual(["off"]);
+    expect(view.routes.high).toBe("native");
+    expect(
+      selectNineTier({
+        catalog,
+        selectedModelValue: "acme/foo-high",
+        thinkingDefaultValue: "off",
+        selectedThinkingValue: "",
+        nativeValues: view.wireValues,
+        tier: "high",
+      }),
+    ).toEqual({ model: "acme/foo-high", thinking: "off" });
+  });
+
+  it("honors capability metadata when routing to a flexible endpoint", () => {
+    const models = [
+      ...catalog,
+      {
+        id: "foo-thinking",
+        name: "Foo Thinking",
+        provider: "acme",
+        reasoning: true,
+        compat: { supportedReasoningEfforts: ["off", "medium", "high"] },
+      },
+    ];
+    expect(
+      selectNineTier({
+        catalog: models,
+        selectedModelValue: "acme/foo-low",
+        thinkingDefaultValue: "",
+        selectedThinkingValue: "",
+        nativeValues: ["low", "high"],
+        tier: "medium",
+      }),
+    ).toEqual({ model: "acme/foo-thinking", thinking: "medium" });
+  });
+
   it("routes a family tier to the endpoint that carries it", () => {
     expect(
       selectNineTier({
