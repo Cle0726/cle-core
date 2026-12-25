@@ -1727,7 +1727,7 @@ export function createCompanionController(
         }
       } else {
         const grid = 36;
-        x.strokeStyle = "rgba(63,143,146,.07)";
+        x.strokeStyle = day ? "rgba(42,140,134,.15)" : "rgba(63,143,146,.07)";
         x.lineWidth = 1;
         x.beginPath();
         for (let gx = 0; gx < w + pad; gx += grid) {
@@ -1831,17 +1831,18 @@ export function createCompanionController(
           }
           const x = (p.x ?? 0) + Math.sin(p.sway) * 10;
           const hue = p.hue ?? 340;
-          ctx.globalAlpha = day ? 0.5 : 0.22;
+          ctx.globalAlpha = day ? 0.72 : 0.22;
           ctx.fillStyle = `hsl(${hue} 80% 75%)`;
           ctx.beginPath();
-          ctx.ellipse(x, p.y, radius * 0.82, radius, 0, 0, 6.29);
+          const size = day ? radius * 1.3 : radius;
+          ctx.ellipse(x, p.y, size * 0.82, size, 0, 0, 6.29);
           ctx.fill();
-          ctx.globalAlpha = day ? 0.4 : 0.16;
+          ctx.globalAlpha = day ? 0.55 : 0.16;
           ctx.strokeStyle = `hsl(${hue} 40% 55%)`;
           ctx.lineWidth = 1;
           ctx.beginPath();
-          ctx.moveTo(x, p.y + radius);
-          ctx.quadraticCurveTo(x + 4, p.y + radius + 12, x - 2, p.y + radius + 24);
+          ctx.moveTo(x, p.y + size);
+          ctx.quadraticCurveTo(x + 4, p.y + size + 12, x - 2, p.y + size + 24);
           ctx.stroke();
         }
       } else if (m === "thinking") {
@@ -1857,14 +1858,14 @@ export function createCompanionController(
             p.y = h + 10;
             p.x = rnd(0, w);
           }
-          const r = (p.r ?? 2) * 4;
-          ctx.globalAlpha = Math.min(1, 0.38 + 0.14 * Math.sin(p.ph));
+          const r = (p.r ?? 2) * (day ? 6 : 4);
+          ctx.globalAlpha = Math.min(1, (day ? 0.52 : 0.38) + 0.14 * Math.sin(p.ph));
           ctx.drawImage(dot, p.x - r, p.y - r, r * 2, r * 2);
         }
       } else if (m === "learning") {
         const breathe = 0.5 + 0.5 * Math.sin(t * 0.35);
         if (layer) {
-          ctx.globalAlpha = day ? 0.2 + 0.06 * breathe : 0.07 + 0.03 * breathe;
+          ctx.globalAlpha = day ? 0.3 + 0.08 * breathe : 0.07 + 0.03 * breathe;
           ctx.drawImage(layer, 0, 0, w, h);
         }
         const dot = day
@@ -1879,7 +1880,7 @@ export function createCompanionController(
             p.x = rnd(-20, w * 0.2);
             p.y = rnd(0, h);
           }
-          const r = (p.r ?? 2) * 3;
+          const r = (p.r ?? 2) * (day ? 4 : 3);
           ctx.globalAlpha = Math.max(0, 0.35 + 0.25 * Math.sin(p.ph * 1.7));
           ctx.drawImage(dot, p.x - r, p.y - r, r * 2, r * 2);
         }

@@ -87,51 +87,83 @@ html[data-laolao-mode="chat"][data-pinkie-night]:not(#_g1):not(#_g2) {
   --primary-foreground: #4a0d2a !important;
 }
 
-/* 五个模式各自的气泡色：我的话跟着模式强调色，回复只带一点点同色。Metre 不在这里。 */
+/* 五个模式各自的气泡色：粉、青、紫、蓝、彩虹渐变；我的话深一档，回复只带一点同色。Metre 不在这里。 */
 html[data-laolao-mode="chat"][data-theme-mode="light"]:not(#_g1):not(#_g2) {
-  --glass-mine: rgba(249, 198, 217, 0.85);
-  --glass-reply: rgba(255, 248, 251, 0.8);
+  --glass-mine: rgba(247, 196, 218, 0.9);
+  --glass-reply: rgba(255, 243, 248, 0.86);
+  --glass-link: #a32760;
 }
 html[data-laolao-mode="chat"][data-theme-mode="dark"]:not(#_g1):not(#_g2),
 html[data-laolao-mode="chat"][data-pinkie-night]:not(#_g1):not(#_g2) {
-  --glass-mine: rgba(107, 47, 76, 0.82);
-  --glass-reply: rgba(255, 147, 192, 0.1);
+  --glass-mine: rgba(112, 46, 78, 0.86);
+  --glass-reply: rgba(255, 147, 192, 0.11);
+  --glass-link: #ffb3d2;
 }
 html[data-laolao-mode="project"][data-theme-mode="light"]:not(#_g1):not(#_g2) {
-  --glass-mine: rgba(186, 224, 222, 0.88);
-  --glass-reply: rgba(245, 252, 252, 0.8);
+  --glass-mine: rgba(180, 226, 217, 0.9);
+  --glass-reply: rgba(237, 250, 247, 0.86);
+  --glass-link: #1c6466;
 }
 html[data-laolao-mode="project"][data-theme-mode="dark"]:not(#_g1):not(#_g2),
 html[data-laolao-mode="project"][data-pinkie-night]:not(#_g1):not(#_g2) {
-  --glass-mine: rgba(28, 82, 84, 0.84);
-  --glass-reply: rgba(92, 198, 196, 0.1);
+  --glass-mine: rgba(20, 88, 80, 0.86);
+  --glass-reply: rgba(92, 210, 190, 0.11);
+  --glass-link: #93e0d6;
 }
 html[data-laolao-mode="thinking"][data-theme-mode="light"]:not(#_g1):not(#_g2) {
-  --glass-mine: rgba(224, 203, 238, 0.88);
-  --glass-reply: rgba(251, 247, 254, 0.8);
+  --glass-mine: rgba(224, 200, 243, 0.9);
+  --glass-reply: rgba(248, 241, 254, 0.86);
+  --glass-link: #6f3a8c;
 }
 html[data-laolao-mode="thinking"][data-theme-mode="dark"]:not(#_g1):not(#_g2),
 html[data-laolao-mode="thinking"][data-pinkie-night]:not(#_g1):not(#_g2) {
-  --glass-mine: rgba(86, 54, 116, 0.84);
-  --glass-reply: rgba(192, 155, 230, 0.11);
+  --glass-mine: rgba(90, 50, 126, 0.86);
+  --glass-reply: rgba(196, 150, 240, 0.11);
+  --glass-link: #dcbdf7;
 }
 html[data-laolao-mode="learning"][data-theme-mode="light"]:not(#_g1):not(#_g2) {
-  --glass-mine: rgba(200, 208, 242, 0.88);
-  --glass-reply: rgba(247, 249, 255, 0.8);
+  --glass-mine: rgba(189, 216, 250, 0.9);
+  --glass-reply: rgba(237, 245, 255, 0.86);
+  --glass-link: #23519c;
 }
 html[data-laolao-mode="learning"][data-theme-mode="dark"]:not(#_g1):not(#_g2),
 html[data-laolao-mode="learning"][data-pinkie-night]:not(#_g1):not(#_g2) {
-  --glass-mine: rgba(54, 62, 120, 0.84);
-  --glass-reply: rgba(160, 172, 245, 0.11);
+  --glass-mine: rgba(32, 70, 128, 0.86);
+  --glass-reply: rgba(130, 180, 255, 0.11);
+  --glass-link: #abcdff;
 }
 html[data-laolao-mode="unrestricted"][data-theme-mode="light"]:not(#_g1):not(#_g2) {
-  --glass-mine: rgba(250, 180, 178, 0.88);
-  --glass-reply: rgba(255, 248, 246, 0.8);
+  --glass-mine: linear-gradient(115deg, #ffd3e2, #e7d6fc 52%, #cde5ff);
+  --glass-reply: rgba(250, 246, 255, 0.86);
+  --glass-link: #5b36a8;
 }
 html[data-laolao-mode="unrestricted"][data-theme-mode="dark"]:not(#_g1):not(#_g2),
 html[data-laolao-mode="unrestricted"][data-pinkie-night]:not(#_g1):not(#_g2) {
-  --glass-mine: rgba(128, 40, 50, 0.84);
-  --glass-reply: rgba(255, 130, 130, 0.1);
+  --glass-mine: linear-gradient(115deg, #6e2457, #4b318a 52%, #1f4c82);
+  --glass-reply: rgba(172, 140, 255, 0.11);
+  --glass-link: #d9c6ff;
+}
+
+/* 白天整页的雾色按模式走（只在下半页，上面保持通透）。原来五个模式都接近同一个浅粉。 */
+html[data-laolao-mode="chat"][data-theme-mode="light"]:not([data-pinkie-night]):not(#_g1):not(#_g2) {
+  --fog-tint: color-mix(in srgb, #de4f94 18%, #fff);
+  --fog-deep: color-mix(in srgb, #de4f94 44%, #fff);
+}
+html[data-laolao-mode="project"][data-theme-mode="light"]:not([data-pinkie-night]):not(#_g1):not(#_g2) {
+  --fog-tint: color-mix(in srgb, #2a9d94 18%, #fff);
+  --fog-deep: color-mix(in srgb, #2a9d94 44%, #fff);
+}
+html[data-laolao-mode="thinking"][data-theme-mode="light"]:not([data-pinkie-night]):not(#_g1):not(#_g2) {
+  --fog-tint: color-mix(in srgb, #9a58c4 18%, #fff);
+  --fog-deep: color-mix(in srgb, #9a58c4 44%, #fff);
+}
+html[data-laolao-mode="learning"][data-theme-mode="light"]:not([data-pinkie-night]):not(#_g1):not(#_g2) {
+  --fog-tint: color-mix(in srgb, #4287e0 18%, #fff);
+  --fog-deep: color-mix(in srgb, #4287e0 44%, #fff);
+}
+html[data-laolao-mode="unrestricted"][data-theme-mode="light"]:not([data-pinkie-night]):not(#_g1):not(#_g2) {
+  --fog-tint: color-mix(in srgb, #5fa8ff 18%, #fff);
+  --fog-deep: color-mix(in srgb, #b074f0 40%, #fff);
 }
 
 /* ── 按钮：全圆；每屏的主按钮是墨色胶囊 ──────────────────────── */
@@ -294,13 +326,28 @@ html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3):not(#
   color: var(--glass-ink) !important;
   text-shadow: none !important;
 }
-/* 自己气泡里的链接用正文色：强调色叠在同色气泡上看不清。 */
+/* 气泡里的链接：回复用同色系的深（夜间浅）色，自己的话用正文色。强调色原样放上去不够清楚。 */
+html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3):not(#_g4)
+  .chat-group
+  .chat-bubble
+  .chat-text
+  a {
+  color: var(--glass-link, var(--accent)) !important;
+}
 html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3):not(#_g4)
   .chat-group.user
   .chat-bubble
   .chat-text
   a {
   color: var(--glass-ink) !important;
+  text-decoration: underline;
+}
+/* 自己气泡里的淡字按正文色调淡：全局淡字色叠在有颜色的气泡上偏浅。 */
+html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2):not(#_g3):not(#_g4)
+  .chat-group.user
+  .chat-bubble {
+  --muted: color-mix(in srgb, var(--glass-ink) 78%, transparent) !important;
+  --muted-foreground: color-mix(in srgb, var(--glass-ink) 78%, transparent) !important;
 }
 /* 自己气泡里悬停才出现的按钮挪到气泡左侧，不在气泡里撑出空白。 */
 html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2)
