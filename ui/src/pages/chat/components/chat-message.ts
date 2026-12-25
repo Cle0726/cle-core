@@ -58,6 +58,7 @@ import type { MessageActionsRuntime } from "../message-actions-runtime.ts";
 import { formatChatModelLabel } from "../model-display.ts";
 import { localizedToolDetail } from "../phrases.ts";
 import { STREAM_CURSOR_CLASS } from "../stream-fx.ts";
+import { hasLegacyToolStreamOwner } from "../tool-stream-bridge.ts";
 import {
   resolveToolRowKind,
   shouldShowToolLiveBadge,
@@ -830,7 +831,7 @@ export function renderMessageGroup(group: MessageGroup, opts: RenderMessageGroup
     const showToolFooter = shouldRenderToolStreamFooter(
       decorate,
       kindSummary.count,
-      typeof window !== "undefined" && Boolean(Reflect.get(window, "__laolaoToolStream")),
+      typeof window !== "undefined" && hasLegacyToolStreamOwner(window),
     );
     // v2 safety: a collapsed group is never auto-expanded, so it gets no live marker.
     const toolRowLive =
