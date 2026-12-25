@@ -104,6 +104,8 @@ struct TimetableView: View {
                         self.step("chevron.right", "下一周", week < table.totalWeeks) { self.week = week + 1 }
                     }
                     WeekGrid(table: table, week: week, today: now.day) { self.panel = .details($0) }
+                        // Past this size a name no longer fits a column. Opening a class shows it full size.
+                        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
                 }
                 .padding(.horizontal, 12)
                 .padding(.bottom, 24)
@@ -178,7 +180,8 @@ private struct WeekGrid: View {
     let week: Int
     let today: Day
     let onOpen: (Lesson) -> Void
-    private let height: CGFloat = 60
+    /// Grows with the text size chosen on the phone, so that two lines of a name still fit one section.
+    @ScaledMetric(relativeTo: .caption) private var height: CGFloat = 66
 
     private static let tints: [Color] = [
         Glass.both(0xF9C6D9, 0x6B2F4C), Glass.both(0xDCD2F7, 0x453A70), Glass.both(0xFFDCC4, 0x6B4530),
@@ -198,7 +201,7 @@ private struct WeekGrid: View {
                 ForEach(shown, id: \.self) { day in
                     VStack(spacing: 1) {
                         Text(dayName(day)).font(.caption.weight(day == self.today ? .bold : .medium))
-                        Text(shortDate(day)).font(.system(size: 10))
+                        Text(shortDate(day)).font(.caption2)
                     }
                     .foregroundStyle(day == self.today ? Glass.accent : Glass.inkSoft)
                     .frame(maxWidth: .infinity)
@@ -209,7 +212,7 @@ private struct WeekGrid: View {
                     ForEach(1...count, id: \.self) { row in
                         VStack(spacing: 1) {
                             Text("\(row)").font(.caption.weight(.medium))
-                            if let slot = slots.first(where: { $0.number == row }) { Text(slot.start).font(.system(size: 10)).foregroundStyle(Glass.inkSoft) }
+                            if let slot = slots.first(where: { $0.number == row }) { Text(slot.start).font(.caption2).foregroundStyle(Glass.inkSoft) }
                         }
                         .frame(width: 40, height: self.height)
                     }
@@ -243,8 +246,8 @@ private struct WeekGrid: View {
         let tint = Self.tints[(names.firstIndex(of: lesson.course.name) ?? 0) % Self.tints.count]
         return Button { self.onOpen(lesson) } label: {
             VStack(alignment: .leading, spacing: 2) {
-                Text(lesson.course.name).font(.system(size: 11, weight: .semibold)).lineLimit(rows.count == 1 ? 2 : 4)
-                Text(lesson.room).font(.system(size: 10)).lineLimit(rows.count == 1 ? 1 : 3)
+                Text(lesson.course.name).font(.caption.weight(.semibold)).lineLimit(rows.count == 1 ? 2 : 4)
+                Text(lesson.room).font(.caption2).lineLimit(rows.count == 1 ? 1 : 3)
             }
             .strikethrough(off)
             .multilineTextAlignment(.leading)
