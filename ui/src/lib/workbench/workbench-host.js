@@ -2124,11 +2124,17 @@ export function mountNativeWorkbench(life, loadWorkbenchMonaco) {
 
   /* ───────── 状态栏 ───────── */
   let nativeStatus;
+  let statusUsesFallback = false;
   function statusBar() {
-    if (nativeStatus) {
+    const pinkie = window.Pinkie;
+    const hasPublicOwner =
+      typeof pinkie?.mountWorkbenchStatus === "function" &&
+      pinkie.mountWorkbenchStatus !== mountWorkbenchStatus;
+    // Boot can publish the bundled factory later, or install a distinct
+    // status owner. Keep the bundled handle unless a distinct owner claims it.
+    if (nativeStatus && (!statusUsesFallback || !hasPublicOwner)) {
       return nativeStatus;
     }
-    const pinkie = window.Pinkie;
     const context = {
       dom: { el, icon },
       getState: () => state,
@@ -2141,10 +2147,19 @@ export function mountNativeWorkbench(life, loadWorkbenchMonaco) {
       actions: { openView, togglePanel, showQuick, focusComposer: () => composer()?.focus() },
       extraStatusItems: () => extraStatus,
     };
-    nativeStatus =
-      typeof pinkie?.mountWorkbenchStatus === "function"
-        ? pinkie.mountWorkbenchStatus(status, context)
-        : mountWorkbenchStatus(status, context);
+    if (hasPublicOwner) {
+      const claimed = pinkie.mountWorkbenchStatus(status, context);
+      if (claimed) {
+        nativeStatus?.dispose?.();
+        nativeStatus = claimed;
+        statusUsesFallback = false;
+        return nativeStatus;
+      }
+    }
+    if (!nativeStatus) {
+      nativeStatus = mountWorkbenchStatus(status, context);
+      statusUsesFallback = true;
+    }
     return nativeStatus;
   }
   function renderStatusSoon() {

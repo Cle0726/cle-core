@@ -88,3 +88,50 @@ it.each([
     }
   },
 );
+
+it("marks native answer-style feedback and logs a safe category only", async () => {
+  const html = document.documentElement;
+  const oldGlass = html.getAttribute("data-pinkie-native-glass");
+  html.dataset.pinkieNativeGlass = "1";
+  const root = document.body.appendChild(document.createElement("div"));
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  let reject = true;
+  vi.stubGlobal("__pinkieNativeBridge", {
+    loadPrefs: async () => ({}),
+    savePrefs: async (patch: Record<string, unknown>) => {
+      if (reject) {
+        throw new Error("network disconnected secret-fixture");
+      }
+      return patch;
+    },
+  });
+  const stop = mountSettingsUserCards(root, async () => ({}));
+  try {
+    window.dispatchEvent(new Event("load"));
+    await vi.waitFor(() => expect(root.querySelector('[data-style="formal"]')).not.toBeNull());
+    const choice = root.querySelector<HTMLButtonElement>('[data-style="formal"]')!;
+    const status = choice
+      .closest("section")!
+      .querySelector<HTMLElement>(".pinkie-user-settings__status")!;
+    choice.click();
+    await vi.waitFor(() => expect(status.dataset.state).toBe("error"));
+    expect(status.textContent).toBe("没保存上：连接暂时中断，请恢复连接后重试。");
+    expect(warn.mock.calls).toEqual([["[pinkie] 设置操作没完成", "connection"]]);
+    reject = false;
+    choice.click();
+    await vi.waitFor(() => expect(status.dataset.state).toBe("success"));
+    expect(status.textContent).toBe("已保存");
+    expect(choice.getAttribute("aria-pressed")).toBe("true");
+    expect(warn).toHaveBeenCalledTimes(1);
+  } finally {
+    stop();
+    root.remove();
+    warn.mockRestore();
+    vi.unstubAllGlobals();
+    if (oldGlass === null) {
+      html.removeAttribute("data-pinkie-native-glass");
+    } else {
+      html.setAttribute("data-pinkie-native-glass", oldGlass);
+    }
+  }
+});

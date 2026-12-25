@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { install } from "../../boot/562-workbench-shell.ts";
+import { mountWorkbenchStatus as mountBundledStatus } from "./status-bar-boot.ts";
 
 type Api = {
   show(): Promise<boolean>;
@@ -16,6 +17,8 @@ type Api = {
   togglePanel(id: string, force: boolean): void;
   rel(path: string): string;
   editor: unknown;
+  renderStatus(): void;
+  statusFlash(text: string): void;
   codeModule(): Promise<Api>;
   runActive?: () => void;
   tabActions: Map<string, unknown>;
@@ -283,6 +286,55 @@ describe("boot 562 native workbench mount", () => {
     dispose!();
     dispose = undefined;
     expect(bar.dispose).toHaveBeenCalledOnce();
+  });
+
+  it("adopts a late distinct public status owner after rendering the native fallback", () => {
+    const pinkie = {} as { mountWorkbenchStatus?: ReturnType<typeof vi.fn> };
+    vi.stubGlobal("Pinkie", pinkie);
+    dispose = install();
+    const api = owner();
+    api.renderStatus();
+    const root = document.querySelector<HTMLElement>(".pk-wb-status")!;
+    expect(root.children).toHaveLength(2);
+    api.statusFlash("fallback");
+    const flash = root.querySelector(".pk-wb-status__flash");
+    expect(flash?.textContent).toBe("fallback");
+    const bar = {
+      render: vi.fn(),
+      fit: vi.fn(),
+      scheduleRender: vi.fn(),
+      flash: vi.fn(),
+      dispose: vi.fn(),
+    };
+    pinkie.mountWorkbenchStatus = vi.fn(() => bar);
+    api.renderStatus();
+    api.statusFlash("已保存");
+    api.renderStatus();
+    expect(pinkie.mountWorkbenchStatus).toHaveBeenCalledExactlyOnceWith(
+      root,
+      expect.objectContaining({
+        getState: expect.any(Function),
+        extraStatusItems: expect.any(Function),
+      }),
+    );
+    expect(pinkie.mountWorkbenchStatus.mock.contexts[0]).toBe(pinkie);
+    expect(bar.render).toHaveBeenCalledTimes(2);
+    expect(bar.flash).toHaveBeenCalledExactlyOnceWith("已保存");
+    dispose!();
+    dispose = undefined;
+    expect(bar.dispose).toHaveBeenCalledOnce();
+  });
+
+  it("does not remount when the public slot publishes the same bundled status factory", () => {
+    const pinkie = {} as { mountWorkbenchStatus?: typeof mountBundledStatus };
+    vi.stubGlobal("Pinkie", pinkie);
+    dispose = install();
+    const api = owner();
+    api.renderStatus();
+    api.statusFlash("保留");
+    pinkie.mountWorkbenchStatus = mountBundledStatus;
+    api.renderStatus();
+    expect(document.querySelector(".pk-wb-status__flash")?.textContent).toBe("保留");
   });
 
   it("uses the current registered search owner, falling back only without a renderer", async () => {
