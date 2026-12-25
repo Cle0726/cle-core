@@ -49,6 +49,11 @@ jobs:
           # DIAGNOSTIC, to be removed: five tries, each failure says what was on the screen.
           for try in 1 2 3 4 5; do
             rm -rf timetable.xcresult shots
+            # Every try starts from a fresh phone and a fresh school, as a real run does.
+            kill $school 2>/dev/null || true; wait $school 2>/dev/null || true
+            python3 ../../shared/PinkieTimetable/fake_school.py > school.log 2>&1 & school=$!
+            xcrun simctl uninstall "$PHONE" cv.cle0726.pinkie 2>/dev/null || true
+            xcrun simctl keychain "$PHONE" reset || true
             if xcodebuild test -project Pinkie.xcodeproj -scheme Pinkie -destination "id=$PHONE" -only-testing:PinkieUITests/TimetableFlowTests \
               -derivedDataPath build -resultBundlePath timetable.xcresult -skipPackagePluginValidation > timetable.log 2>&1; then echo "TRY $try passed"; continue; fi
             echo "TRY $try failed"
