@@ -91,6 +91,10 @@ public final class OpenClawChatViewModel {
     let haptics: OpenClawChatHaptics
     let transcriptCache: (any OpenClawChatTranscriptCache)?
     let outbox: (any OpenClawChatCommandOutbox)?
+    /// For a composer that keeps a message until the computer has it, instead of queueing it.
+    let keepsUnsentDraft: Bool
+    /// The message left in the composer because it did not get through.
+    public internal(set) var unsentDraft: OpenClawChatUnsentDraft?
     @ObservationIgnored
     private let modelPickerStore: ChatModelPickerStore
     /// Per-message outbox display state; rows without an entry are normal
@@ -264,6 +268,7 @@ public final class OpenClawChatViewModel {
         haptics: OpenClawChatHaptics = OpenClawChatHaptics(),
         transcriptCache: (any OpenClawChatTranscriptCache)? = nil,
         outbox: (any OpenClawChatCommandOutbox)? = nil,
+        keepsUnsentDraft: Bool = false,
         modelPickerStore: ChatModelPickerStore = ChatModelPickerStore(),
         initialThinkingLevel: String? = nil,
         onSessionChanged: (@MainActor (String) -> Void)? = nil,
@@ -278,6 +283,7 @@ public final class OpenClawChatViewModel {
         self.modelPickerFavorites = modelPickerStore.favorites
         self.modelPickerRecents = modelPickerStore.recents
         self.outbox = outbox
+        self.keepsUnsentDraft = keepsUnsentDraft
         let normalizedAgentId = activeAgentId?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         self.activeAgentId = normalizedAgentId?.isEmpty == false ? normalizedAgentId : nil
         let normalizedRoutingContract = sessionRoutingContract?
@@ -740,6 +746,7 @@ public final class OpenClawChatViewModel {
         nextMessages = Self.dedupeMessages(nextMessages)
         replaceMessages(nextMessages)
         confirmOutboxCommands(in: incoming)
+        confirmUnsentDraft(in: incoming)
         prunePendingLocalUserEchoMessageIDs()
         clearProvisionalFinalMarkersAdoptedByHistory(incoming)
         pruneProvisionalFinalMessages()
@@ -1263,6 +1270,13 @@ public final class OpenClawChatViewModel {
                     session: sessionSnapshot)
                 return
             }
+            if !self.healthOK, self.keepsUnsentDraft {
+                // Nothing leaves the phone and the composer is left as it is.
+                let key = self.unsentKey(text: draftInput, attachments: draftAttachments, session: sessionSnapshot)
+                    ?? UUID().uuidString
+                self.markUnsent(key: key, text: draftInput, attachments: draftAttachments, session: sessionSnapshot)
+                return
+            }
         }
 
         let mustPreserveOutboxOrder = !self.hasRestoredOutboxMessages ||
@@ -1318,7 +1332,9 @@ public final class OpenClawChatViewModel {
         }
 
         self.errorText = nil
-        let runId = UUID().uuidString
+        let runId = self.unsentKey(text: draftInput, attachments: draftAttachments, session: sessionSnapshot)
+            ?? UUID().uuidString
+        self.unsentDraft = nil
         let messageText = trimmed.isEmpty && !draftAttachments.isEmpty ? "See attached." : trimmed
         let storedThinkingLevel = self.thinkingLevel
         self.pendingRuns.insert(runId)
@@ -1386,7 +1402,12 @@ public final class OpenClawChatViewModel {
 
         do {
             await self.waitForPendingModelPatches(in: sessionKey)
-            guard self.isCurrentSession(sessionSnapshot) else { return }
+            guard self.isCurrentSession(sessionSnapshot) else {
+                if self.keepsUnsentDraft {
+                    self.keepUnsent(key: runId, text: draftInput, attachments: draftAttachments, session: sessionSnapshot)
+                }
+                return
+            }
             self.logDiagnostic(
                 "chat.ui transport send start sessionKey=\(sessionKey) "
                     + "localRunId=\(runId)")
@@ -1436,9 +1457,17 @@ public final class OpenClawChatViewModel {
                 await self.refreshHistoryAfterRun(historyRequest: historyContext)
                 guard self.isCurrentSession(sessionSnapshot) else { return }
                 self.finishPendingRunAfterTerminalOkSendAck(response)
-            } else if !self.finishPendingRunIfTerminalSendAck(response),
-                      !reusedRunAlreadyFinal
-            {
+            } else if self.finishPendingRunIfTerminalSendAck(response) {
+                // The computer never started on it, so the words come back.
+                if self.keepsUnsentDraft {
+                    self.keepUnsent(
+                        key: runId,
+                        text: draftInput,
+                        attachments: draftAttachments,
+                        session: sessionSnapshot,
+                        refused: true)
+                }
+            } else if !reusedRunAlreadyFinal {
                 let historyContext = self.beginHistoryRequest(for: sessionSnapshot)
                 let refresh = await refreshHistoryAfterRun(historyRequest: historyContext)
                 guard self.isCurrentSession(sessionSnapshot) else { return }
@@ -1461,6 +1490,28 @@ public final class OpenClawChatViewModel {
                 }
             }
         } catch {
+            if self.keepsUnsentDraft {
+                // A refusal is an answer. Anything else leaves it open whether the message arrived.
+                let refused = error is GatewayResponseError
+                self.removePendingLocalUserEcho(for: runId)
+                self.runMessageScopesByRunID.removeValue(forKey: runId)
+                self.clearPendingRun(runId, hapticEvent: .runFailed)
+                self.keepUnsent(
+                    key: runId,
+                    text: draftInput,
+                    attachments: draftAttachments,
+                    session: sessionSnapshot,
+                    refused: refused)
+                if refused {
+                    self.errorText = error.localizedDescription
+                } else {
+                    // The next press asks first; a fresh look at the conversation tells whether it arrived.
+                    applyTransportHealth(false)
+                    Task { await self.refreshHistoryAfterRun() }
+                }
+                chatUILogger.error("chat transport send failed \(error.localizedDescription, privacy: .public)")
+                return
+            }
             guard self.isCurrentSession(sessionSnapshot) else { return }
             // Stale-healthy disconnects surface here instead of at the send
             // gate. A route rejection before dispatch stays auto-retryable;
