@@ -1,4 +1,8 @@
-import { afterEach, expect, it } from "vitest";
+import { render } from "lit";
+import { afterEach, expect, it, vi } from "vitest";
+import { renderMessageGroup } from "../../pages/chat/components/chat-message.ts";
+import "./grouped.css";
+import "./message-actions.css";
 import "./checkpoint.css";
 
 const root = document.documentElement;
@@ -95,3 +99,64 @@ it.each([false, true])(
     expect(getComputedStyle(note).color).toBe("rgb(101, 117, 132)");
   },
 );
+
+it("matches the legacy checkpoint order and keeps the button at the end of the actual assistant footer", () => {
+  root.setAttribute("data-laolao-mode", "chat");
+  host = document.createElement("section");
+  host.style.width = "720px";
+  document.body.append(host);
+  render(
+    renderMessageGroup(
+      {
+        kind: "group",
+        key: "fixture-group",
+        role: "assistant",
+        timestamp: 1,
+        isStreaming: false,
+        messages: [
+          {
+            key: "msg:assistant:1:0",
+            message: {
+              role: "assistant",
+              content: "Fixture answer",
+              timestamp: 1,
+              __openclaw: { id: "a1" },
+            },
+          },
+        ],
+      },
+      {
+        showReasoning: false,
+        sessionKey: "agent:main:main",
+        checkpoint: { targets: new Map([["a1", 1]]), busy: false, open: vi.fn() },
+      },
+    ),
+    host,
+  );
+  const actions = host.querySelector<HTMLElement>(
+    ".chat-group.assistant .chat-group-footer-actions",
+  )!;
+  const checkpoint = actions.querySelector<HTMLElement>(".pinkie-ckpt")!;
+  const button = checkpoint.querySelector<HTMLButtonElement>(".pinkie-ckpt__btn")!;
+  const siblingActions = Array.from(actions.children).filter((item) => item !== checkpoint);
+  expect(siblingActions.length).toBeGreaterThan(0);
+  expect(actions.lastElementChild).toBe(checkpoint);
+  expect(getComputedStyle(actions).display).toBe("flex");
+  button.focus();
+  expect(getComputedStyle(checkpoint).opacity).toBe("1");
+  const nativeOrder = getComputedStyle(checkpoint).order;
+  const nativeBounds = checkpoint.getBoundingClientRect().toJSON();
+  expect(nativeBounds.width).toBeGreaterThan(0);
+  for (const action of siblingActions) {
+    expect(checkpoint.getBoundingClientRect().left).toBeGreaterThanOrEqual(
+      action.getBoundingClientRect().right,
+    );
+  }
+  // Exact rule from the Product injection, loaded after Core during coexistence.
+  shellStyle = document.createElement("style");
+  shellStyle.textContent = ".chat-group.assistant .chat-group-footer .pinkie-ckpt { order:1; }";
+  document.head.append(shellStyle);
+  expect(getComputedStyle(checkpoint).order).toBe("1");
+  expect(nativeOrder).toBe("1");
+  expect(checkpoint.getBoundingClientRect().toJSON()).toEqual(nativeBounds);
+});

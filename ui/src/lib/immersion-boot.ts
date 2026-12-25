@@ -11,10 +11,10 @@
  *
  * Scheduling mirrors the legacy injection: the thread observer comes from
  * `Pinkie.domWatch.createObserver` when present, and the 300ms tick goes to
- * `__pinkieQuiet.interval("immersion", ...)` first (idle/hidden suspend), then
- * `Pinkie.domWatch.poll`. Both are synchronous head scripts, so they exist by
- * the time this module runs. With neither scheduler, the legacy injection
- * never ticks; do not create a raw timer that ignores quiet pacing.
+ * `__pinkieQuiet.register("immersion", ...)` owns the observer, listeners and
+ * polling together. Interval-only older hosts retain their existing bridge
+ * and domWatch fallback. With neither scheduler, the injection never ticks;
+ * do not create a raw unmanaged timer.
  */
 import { createImmersion, type Immersion } from "./immersion/index.ts";
 
@@ -24,6 +24,8 @@ type DomWatchLike = {
 };
 
 type QuietLike = {
+  quiet?: boolean;
+  register?: (name: string, hooks: { suspend: () => void; resume: () => void }) => unknown;
   interval?: (name: string, fn: () => void, ms: number) => unknown;
   unregister?: (name: string) => unknown;
 };
@@ -35,6 +37,8 @@ type ImmersionTarget = Record<string, unknown> & {
   cancelAnimationFrame?: (handle: number) => void;
   setTimeout?: (callback: () => void, ms: number) => number;
   clearTimeout?: (handle: number) => void;
+  setInterval?: (callback: () => void, ms: number) => number;
+  clearInterval?: (handle: number) => void;
   MutationObserver?: typeof MutationObserver;
   performance?: { now: () => number };
 };
@@ -67,6 +71,10 @@ export function installImmersion(
   // Quiet tasks can be unregistered by name. The guard also protects a
   // legacy scheduler with no unregister method or an already queued callback.
   let disposed = false;
+  let running = false;
+  let generation = 0;
+  const quiet = target[QUIET_KEY] as QuietLike | undefined;
+  const explicitlyManaged = typeof quiet?.register === "function";
   const stops: Array<() => void> = [];
   const immersion = createImmersion({
     doc,
@@ -84,13 +92,17 @@ export function installImmersion(
       return observer;
     },
     poll: (fn, ms) => {
+      const owner = generation;
       const tick = () => {
-        if (!disposed) {
+        if (!disposed && running && generation === owner) {
           fn();
         }
       };
-      const quiet = target[QUIET_KEY] as QuietLike | undefined;
-      if (typeof quiet?.interval === "function" && quiet.interval("immersion", tick, ms)) {
+      if (
+        !explicitlyManaged &&
+        typeof quiet?.interval === "function" &&
+        quiet.interval("immersion", tick, ms)
+      ) {
         if (typeof quiet.unregister === "function") {
           stops.push(() => quiet.unregister?.("immersion"));
         }
@@ -102,19 +114,43 @@ export function installImmersion(
         if (typeof handle?.stop === "function") {
           stops.push(() => handle.stop!());
         }
+      } else if (explicitlyManaged && target.setInterval && target.clearInterval) {
+        // Hosts with a Quiet registry but no domWatch still have a managed
+        // timer. Its lifetime is explicitly owned by suspend/resume.
+        const id = target.setInterval(tick, ms);
+        stops.push(() => target.clearInterval?.(id));
       }
     },
   });
   const baseDispose = immersion.dispose;
+  const suspend = () => {
+    if (!running) {
+      baseDispose();
+      return;
+    }
+    running = false;
+    generation += 1;
+    for (const stop of stops.splice(0)) {
+      stop();
+    }
+    baseDispose();
+  };
+  const resume = () => {
+    if (disposed || running) {
+      return;
+    }
+    running = true;
+    immersion.start();
+  };
   immersion.dispose = () => {
     if (disposed) {
       return;
     }
     disposed = true;
-    for (const stop of stops.splice(0)) {
-      stop();
+    suspend();
+    if (explicitlyManaged) {
+      quiet?.unregister?.("immersion");
     }
-    baseDispose();
   };
   const bridge = {
     get energy() {
@@ -142,7 +178,12 @@ export function installImmersion(
       delete target[KEY];
     }
   };
-  immersion.start();
+  if (explicitlyManaged) {
+    quiet!.register!("immersion", { suspend, resume });
+  }
+  if (!explicitlyManaged || !quiet?.quiet) {
+    resume();
+  }
   active = immersion;
   return immersion;
 }
