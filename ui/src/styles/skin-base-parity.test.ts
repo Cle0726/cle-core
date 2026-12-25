@@ -65,6 +65,33 @@ describe("K6 W4-Prep: pinned native base skin parity", () => {
     (item) => {
       let css = read(item.name);
       if (item.name === "sidebar-surface") {
+        // 1754cddc deliberately split only the temporary peek-card radius
+        // into a higher-specificity rule. Reconstruct the original block
+        // exactly; the digest still guards every other declaration.
+        const peekRadiusSplit = `  /* The temporary peek card keeps its own radius even under the later
+     glass skin's high-specificity pinned-sidebar rule. Keep the other
+     surface declarations at their existing precedence. */
+  html[data-pinkie-sidebar-auto="1"][data-pinkie-sidebar-card="1"]:not(#_g1):not(#_g2)
+    .shell--chat
+    > .shell-nav
+    .sidebar {
+    border-radius: 18px !important;
+  }
+  html[data-pinkie-sidebar-auto="1"][data-pinkie-sidebar-card="1"]
+    .shell--chat
+    > .shell-nav
+    .sidebar {
+    overflow: hidden;`;
+        expect(css.split(peekRadiusSplit)).toHaveLength(2);
+        css = css.replace(
+          peekRadiusSplit,
+          `  html[data-pinkie-sidebar-auto="1"][data-pinkie-sidebar-card="1"]
+    .shell--chat
+    > .shell-nav
+    .sidebar {
+    border-radius: 18px !important;
+    overflow: hidden;`,
+        );
         // W4's managed-row variable bridge retains the original defaults and
         // normalizes only the two reviewed declaration values for source parity.
         const bridge = [
@@ -99,6 +126,18 @@ html[data-laolao-mode="metre"]:not([data-laolao-plain-composer])
         expect(css.split(sendBridge)).toHaveLength(2);
         css = css.replace(sendBridge, "");
         const declarations = [
+          // Wave 9B uses the existing important declarations rather than
+          // adding new overrides. Reverse only the measured backdrop bridge.
+          [
+            "background: var(--pk-metre-backdrop-solid-bg, var(--metre-side)) !important;",
+            "background: var(--metre-side) !important;",
+            1,
+          ],
+          [
+            "background: var(--pk-metre-backdrop-topbar-bg, transparent) !important;",
+            "background: transparent !important;",
+            1,
+          ],
           [
             "width: var(--metre-composer-send-size, 32px) !important;",
             "width: 32px !important;",
@@ -117,6 +156,29 @@ html[data-laolao-mode="metre"]:not([data-laolao-plain-composer])
         }
       }
       if (item.name === "night") {
+        // Wave 9B keeps the approved night fallback colors while CLE Stage
+        // owns its own frame appearance. Reverse only those three values.
+        const stageBridge = [
+          [
+            `background: var(
+    --cle-stage-box-background,
+    linear-gradient(160deg, rgba(40, 30, 46, 0.88), rgba(31, 24, 36, 0.8))
+  ) !important;`,
+            "background: linear-gradient(160deg, rgba(40, 30, 46, 0.88), rgba(31, 24, 36, 0.8)) !important;",
+          ],
+          [
+            "border-color: var(--cle-stage-box-border, rgba(255, 255, 255, 0.07)) !important;",
+            "border-color: rgba(255, 255, 255, 0.07) !important;",
+          ],
+          [
+            "box-shadow: var(--cle-stage-box-shadow, 0 8px 22px rgba(0, 0, 0, 0.25)) !important;",
+            "box-shadow: 0 8px 22px rgba(0, 0, 0, 0.25) !important;",
+          ],
+        ];
+        for (const [nativeValue, productValue] of stageBridge) {
+          expect(css.split(nativeValue)).toHaveLength(2);
+          css = css.replace(nativeValue, productValue);
+        }
         // The exact non-stop shadow bridge preserves the preceding Product
         // theme priority without changing the plain composer fallback.
         const nightShadowBridge = `  box-shadow: var(

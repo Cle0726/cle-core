@@ -79,7 +79,7 @@ export function liveKind(
   if (kind !== "exec") {
     return kind;
   }
-  const rawCommand = args?.command ?? args?.cmd ?? "";
+  const rawCommand = args?.command || args?.cmd || "";
   const command = typeof rawCommand === "string" ? rawCommand.trim() : String(rawCommand).trim();
   if (TEST_COMMAND.test(command)) {
     return "test";

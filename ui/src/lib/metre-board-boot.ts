@@ -39,6 +39,7 @@ const REFRESH_EVENTS = [
 ] as const;
 const BOARD_OPEN_ATTR = "data-metre-board";
 const REFRESH_DEBOUNCE_MS = 400;
+const PANEL_REFRESH_INTERVAL_MS = 1000;
 
 /** The published legacy consumers need the session identity and display state only. */
 export interface MetreBoardLegacySession {
@@ -123,7 +124,10 @@ export function startMetreBoardBoot(
   let generation = 0;
   let panelData: (Record<string, unknown> & MetreBoardLegacyData) | null = null;
   let panelStale = false;
+  let panelLost = false;
   let panelFlight: Promise<void> | null = null;
+  let panelReadAt = -Infinity;
+  let panelAgain = false;
   let panelWatch: ReturnType<typeof setTimeout> | 0 = 0;
   const sessionKey = () => {
     try {
@@ -133,6 +137,9 @@ export function startMetreBoardBoot(
       return "";
     }
   };
+  const connOnline = () =>
+    (target["__pinkieRunStatus"] as { state?: { conn?: { online?: boolean } } } | undefined)?.state
+      ?.conn?.online !== false;
   const host = () => target["__pinkieMetreBoard"] as MetreBoardApi | undefined;
   const shell = () =>
     target["__laolaoSidebar"] as
@@ -208,6 +215,7 @@ export function startMetreBoardBoot(
       isBoardOpen() &&
       host()?.isOpen === true &&
       key === sessionKey();
+    panelReadAt = now();
     const work = (async () => {
       try {
         const raw = await rpc.request("pinkie.metre.board", { sessionKey: key }, 45000);
@@ -224,6 +232,7 @@ export function startMetreBoardBoot(
         }
         panelData = raw as Record<string, unknown> & MetreBoardLegacyData;
         panelStale = false;
+        panelLost = false;
         panel.paint(key, panelData);
         target.dispatchEvent(new CustomEvent("pinkie:metre-board-data"));
         if (owned()) {
@@ -247,6 +256,7 @@ export function startMetreBoardBoot(
           return;
         }
         panelStale = true;
+        panelLost = !connOnline();
         if (panelData) {
           panel.paint(key, panelData, true);
         }
@@ -257,6 +267,10 @@ export function startMetreBoardBoot(
           }
           if (
             panelStale ||
+            Boolean(
+              (panelData?.overview as { parentRunning?: boolean } | undefined)?.parentRunning,
+            ) ||
+            Number((panelData?.overview as { running?: number } | undefined)?.running) > 0 ||
             panelData?.sessions.some((s) => s.status === "running" || s.status === "queued")
           ) {
             panelWatch = target.setTimeout(() => {
@@ -271,13 +285,20 @@ export function startMetreBoardBoot(
     await work;
     if (panelFlight === work) {
       panelFlight = null;
+      if (panelAgain) {
+        panelAgain = false;
+        schedule();
+      }
     }
   }
   const clearPanel = () => {
     panel.invalidate();
     panelFlight = null;
+    panelAgain = false;
+    panelReadAt = -Infinity;
     panelData = null;
     panelStale = false;
+    panelLost = false;
     if (panelWatch) {
       target.clearTimeout(panelWatch);
     }
@@ -328,6 +349,10 @@ export function startMetreBoardBoot(
     }
     const requestedGeneration = generation;
     const richPanel = host();
+    if (richPanel?.isOpen && panelFlight) {
+      panelAgain = true;
+      return panelFlight;
+    }
     const rich = richPanel?.isOpen ? refreshPanel() : null;
     const result = await client.fetchSnapshot();
     // The legacy injection may have taken over (DOMContentLoaded) while the fetch was in flight.
@@ -353,14 +378,19 @@ export function startMetreBoardBoot(
     await rich;
   }
 
-  const schedule = (delay = REFRESH_DEBOUNCE_MS): void => {
-    if (timer || disposed || yielded) {
+  const schedule = (delay?: number): void => {
+    if (timer || disposed || yielded || (host() && (!isMetre() || !isBoardOpen()))) {
       return;
     }
+    const wait =
+      delay ??
+      (host()
+        ? Math.max(0, PANEL_REFRESH_INTERVAL_MS - (now() - panelReadAt))
+        : REFRESH_DEBOUNCE_MS);
     timer = target.setTimeout(() => {
       timer = 0;
       void refresh();
-    }, delay);
+    }, wait);
   };
   let badgeAt = -Infinity;
   const onGatewayEvent: EventListener = (event) => {
@@ -408,7 +438,37 @@ export function startMetreBoardBoot(
       })
       .catch(() => {});
   };
-  const onEvent: EventListener = () => schedule();
+  const onEvent: EventListener = (event) => {
+    // The rich board follows the legacy policy: regular run-view notifications
+    // are a connection signal, not data activity. Polling them repaints an idle
+    // board repeatedly and can also replace the user's focused draft.
+    if (!host()) {
+      schedule();
+      return;
+    }
+    if (event.type === "pinkie:metre-board-open") {
+      schedule(0);
+      return;
+    }
+    if (event.type === "pinkie:sidebar-gateway-ready") {
+      if (!panelData || panelStale) {
+        schedule(0);
+      }
+      return;
+    }
+    const online = connOnline();
+    if (isMetre() && isBoardOpen()) {
+      if (panelStale && panelLost && online) {
+        schedule(0);
+      } else if (!panelStale && !online) {
+        panelStale = true;
+        panelLost = true;
+        if (panelData) {
+          panel.paint(sessionKey(), panelData, true);
+        }
+      }
+    }
+  };
   const onThreadEvents: EventListener = () => {
     if (
       !disposed &&
@@ -429,6 +489,12 @@ export function startMetreBoardBoot(
     generation++;
     panel.invalidate();
     panelFlight = null;
+    panelAgain = false;
+    panelReadAt = -Infinity;
+    if (timer) {
+      target.clearTimeout(timer);
+      timer = 0;
+    }
     if (panelWatch) {
       target.clearTimeout(panelWatch);
     }
@@ -442,6 +508,10 @@ export function startMetreBoardBoot(
     generation += 1;
     client.clearSnapshot();
     clearPanel();
+    if (timer) {
+      target.clearTimeout(timer);
+      timer = 0;
+    }
     panel.badge(0);
     badgeAt = -Infinity;
     if (isMetre() && isBoardOpen()) {
@@ -554,9 +624,12 @@ export function startMetreBoardBoot(
         // but invalidate pending reads even if another mode is visible.
         client.markDisconnected();
         panelFlight = null;
+        panelAgain = false;
+        panelReadAt = -Infinity;
         panel.invalidate();
         if (panelData && host()?.isOpen) {
           panelStale = true;
+          panelLost = true;
           panel.paint(sessionKey(), panelData, true);
         }
         if (isMetre()) {

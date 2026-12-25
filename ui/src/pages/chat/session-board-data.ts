@@ -809,11 +809,14 @@ export function createSessionBoard(deps: SessionBoardDeps = {}): SessionBoard {
   }
 
   async function readList(): Promise<void> {
-    if (!opened || typeof gwRequest !== "function") {
+    if (!opened || liveBag.stale || typeof gwRequest !== "function") {
       return;
     }
     listQueued = false;
-    listTimer = 0;
+    if (listTimer) {
+      clearTimer(listTimer);
+      listTimer = 0;
+    }
     lastListAt = now();
     const owner = generation;
     const request = ++listRequest;
@@ -871,7 +874,7 @@ export function createSessionBoard(deps: SessionBoardDeps = {}): SessionBoard {
   }
 
   function requestList(): void {
-    if (!opened) {
+    if (!opened || liveBag.stale) {
       return;
     }
     const wait = Math.max(0, LIST_THROTTLE_MS - (now() - lastListAt));
@@ -1070,6 +1073,13 @@ export function createSessionBoard(deps: SessionBoardDeps = {}): SessionBoard {
     generation++;
     pendingApprovals = undefined;
     liveBag.stale = true;
+    // A scheduled refresh belongs to the disconnected gateway. The fresh
+    // generation reads once on ready; do not let the old timer issue RPCs.
+    listQueued = false;
+    if (listTimer) {
+      clearTimer(listTimer);
+      listTimer = 0;
+    }
     if (watchTimer) {
       clearTimer(watchTimer);
       watchTimer = 0;
