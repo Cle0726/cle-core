@@ -12,7 +12,7 @@ import { getReplyPayloadMetadata, setReplyPayloadMetadata } from "../auto-reply/
 import { createStreamingDirectiveAccumulator } from "../auto-reply/reply/streaming-directives.js";
 import { isSilentReplyText, SILENT_REPLY_TOKEN } from "../auto-reply/tokens.js";
 import { formatToolAggregate } from "../auto-reply/tool-meta.js";
-import { emitAgentEvent } from "../infra/agent-events.js";
+import { emitAgentEvent, getAgentRunContext } from "../infra/agent-events.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { findFinalTagMatches } from "../shared/text/final-tags.js";
 import { hasOrphanReasoningCloseBoundary } from "../shared/text/reasoning-tags.js";
@@ -269,15 +269,32 @@ export function subscribeEmbeddedAgentSession(params: SubscribeEmbeddedAgentSess
   const partialReplyDirectiveAccumulator = createStreamingDirectiveAccumulator();
   const shouldAllowSilentTurnText = (text: string | undefined) =>
     Boolean(text && isSilentReplyText(text, SILENT_REPLY_TOKEN));
+  // Gateway chat text shown before the finalize check: all of it, and where the
+  // current assistant message starts.
+  let liveText = "";
+  let liveMessageStart = 0;
+  // Same merge the gateway applies to its live chat buffer.
+  const foldAssistantText = (
+    previous: string,
+    data: EmbeddedAgentSubscribeContext["state"]["deferredAssistantEvents"][number]["data"],
+  ) => {
+    const text = data.text ?? "";
+    if (!data.replace && data.delta) {
+      return previous + data.delta;
+    }
+    return !text || (!data.replace && previous.startsWith(text)) ? previous : text;
+  };
   const emitAssistantStreamDataSafely = (
     delivery: EmbeddedAgentSubscribeContext["state"]["deferredAssistantEvents"][number],
   ) => {
     const { data } = delivery;
-    emitAgentEvent({
-      runId: params.runId,
-      stream: "assistant",
-      data,
-    });
+    if (!delivery.shown) {
+      emitAgentEvent({
+        runId: params.runId,
+        stream: "assistant",
+        data,
+      });
+    }
     void params.onAgentEvent?.({
       stream: "assistant",
       data,
@@ -290,8 +307,21 @@ export function subscribeEmbeddedAgentSession(params: SubscribeEmbeddedAgentSess
     data: EmbeddedAgentSubscribeContext["state"]["deferredAssistantEvents"][number]["data"],
     options?: { emitPartialReply?: boolean },
   ) => {
-    const delivery = { data, emitPartialReply: options?.emitPartialReply === true };
+    const delivery: EmbeddedAgentSubscribeContext["state"]["deferredAssistantEvents"][number] = {
+      data,
+      emitPartialReply: options?.emitPartialReply === true,
+    };
     if (state.deferBlockReplyDelivery) {
+      const run = getAgentRunContext(params.runId);
+      if (run?.streamBeforeFinalize && run.keptBeforeRewrite === undefined) {
+        // Only the gateway sees this now; channel callbacks wait for the check.
+        delivery.shown = true;
+        run.streamedBeforeFinalize = true;
+        if (data.phase !== "commentary") {
+          liveText = foldAssistantText(liveText, data);
+        }
+        emitAgentEvent({ runId: params.runId, stream: "assistant", data });
+      }
       state.deferredAssistantEvents.push(delivery);
       return;
     }
@@ -302,11 +332,41 @@ export function subscribeEmbeddedAgentSession(params: SubscribeEmbeddedAgentSess
       return;
     }
     const deferred = state.deferredAssistantEvents.splice(0);
+    const kept = getAgentRunContext(params.runId)?.keptBeforeRewrite;
+    if (kept !== undefined) {
+      swapInRewrite(kept, deferred);
+    }
     for (const delivery of deferred) {
       emitAssistantStreamDataSafely(delivery);
     }
   };
+  // The rewrite reaches the screen as one replacement frame, never as a second
+  // copy after the rejected answer or as a cleared bubble.
+  const swapInRewrite = (
+    kept: string,
+    deferred: EmbeddedAgentSubscribeContext["state"]["deferredAssistantEvents"],
+  ) => {
+    let rewrite = "";
+    for (const delivery of deferred) {
+      if (delivery.data.phase !== "commentary") {
+        rewrite = foldAssistantText(rewrite, delivery.data);
+        delivery.shown = true;
+      }
+    }
+    if (rewrite) {
+      emitAgentEvent({
+        runId: params.runId,
+        stream: "assistant",
+        data: { text: `${kept}${rewrite}`, delta: "", replace: true },
+      });
+    }
+  };
   const clearDeferredAssistantEvents = () => {
+    // A rejected answer that is already on screen stays until its rewrite is ready.
+    const run = getAgentRunContext(params.runId);
+    if (liveText && run && run.keptBeforeRewrite === undefined) {
+      run.keptBeforeRewrite = liveText.slice(0, liveMessageStart);
+    }
     state.deferredAssistantEvents.length = 0;
   };
   const deferredToolMediaReplies = new WeakSet<BlockReplyPayload>();
@@ -399,6 +459,7 @@ export function subscribeEmbeddedAgentSession(params: SubscribeEmbeddedAgentSess
   };
 
   const resetAssistantMessageState = (nextAssistantTextBaseline: number) => {
+    liveMessageStart = liveText.length;
     state.deltaBuffer = "";
     state.blockBuffer = "";
     blockChunker?.reset();

@@ -83,6 +83,17 @@ describe("server chat stream text merge", () => {
     expect(buggy).toBe("coordination draftfinal ");
   });
 
+  it("takes a replacement frame even when it is a prefix of the shown text", () => {
+    expect(
+      resolveMergedAssistantText({
+        previousText: "The answer is 42, probably.",
+        nextText: "The answer is 42",
+        nextDelta: "",
+        replace: true,
+      }),
+    ).toBe("The answer is 42");
+  });
+
   it("caps merged live text while preserving the newest assistant output", () => {
     const result = resolveMergedAssistantText({
       previousText: "a".repeat(MAX_LIVE_CHAT_BUFFER_CHARS - 2),
