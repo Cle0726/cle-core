@@ -108,18 +108,18 @@ test("process poll accepts string timeout values", async () => {
   });
 });
 
-test("process poll clamps long waits to 30 seconds", async () => {
+test("process poll clamps long waits to 120 seconds", async () => {
   vi.useFakeTimers();
   try {
     const { processTool } = createProcessSessionHarness("sess-clamp");
 
-    const pollPromise = pollSession(processTool, "toolcall", "sess-clamp", 120_000);
+    const pollPromise = pollSession(processTool, "toolcall", "sess-clamp", 900_000);
     let resolved = false;
     void pollPromise.finally(() => {
       resolved = true;
     });
 
-    await vi.advanceTimersByTimeAsync(29_999);
+    await vi.advanceTimersByTimeAsync(119_999);
     expect(resolved).toBe(false);
 
     await vi.advanceTimersByTimeAsync(1);
@@ -130,9 +130,9 @@ test("process poll clamps long waits to 30 seconds", async () => {
   }
 });
 
-test("process poll schema advertises the 30 second wait cap", () => {
+test("process poll schema advertises the 120 second wait cap", () => {
   const timeoutSchema = processSchema.properties.timeout;
-  expect((timeoutSchema as { description?: string }).description).toContain("max 30000 ms");
+  expect((timeoutSchema as { description?: string }).description).toContain("max 120000 ms");
 });
 
 test("process poll aborts while waiting for completion", async () => {
