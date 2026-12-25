@@ -140,6 +140,15 @@ export type AgentRunContext = {
   isHeartbeat?: boolean;
   /** Whether control UI clients should receive chat/agent updates for this run. */
   isControlUiVisible?: boolean;
+  /**
+   * Set for runs shown in the gateway chat: assistant text streams while the
+   * before_agent_finalize check is still pending.
+   */
+  streamBeforeFinalize?: boolean;
+  /** Text reached the screen before the check; the run records it if stopped. */
+  streamedBeforeFinalize?: boolean;
+  /** Kept part of the streamed text while a rejected answer is being rewritten. */
+  keptBeforeRewrite?: string;
   /** Timestamp when this context was first registered (for TTL-based cleanup). */
   registeredAt?: number;
   /** Timestamp of last activity (updated on every emitAgentEvent). */
@@ -256,6 +265,15 @@ export function registerAgentRunContext(runId: string, context: AgentRunContext)
   }
   if (context.isControlUiVisible !== undefined) {
     existing.isControlUiVisible = context.isControlUiVisible;
+  }
+  if (context.streamBeforeFinalize !== undefined) {
+    existing.streamBeforeFinalize = context.streamBeforeFinalize;
+  }
+  if (context.streamedBeforeFinalize !== undefined) {
+    existing.streamedBeforeFinalize = context.streamedBeforeFinalize;
+  }
+  if (context.keptBeforeRewrite !== undefined) {
+    existing.keptBeforeRewrite = context.keptBeforeRewrite;
   }
   if (context.isHeartbeat !== undefined && existing.isHeartbeat !== context.isHeartbeat) {
     existing.isHeartbeat = context.isHeartbeat;

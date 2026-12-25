@@ -794,13 +794,14 @@ export function createAgentEventHandler({
     seq: number,
     text: string,
     delta?: unknown,
-    opts?: { controlUiVisible?: boolean },
+    opts?: { controlUiVisible?: boolean; replace?: boolean },
   ) => {
     const previousRawText = chatRunState.rawBuffers.get(clientRunId) ?? "";
     const mergedRawText = resolveMergedAssistantText({
       previousText: previousRawText,
       nextText: text,
       nextDelta: typeof delta === "string" ? delta : "",
+      replace: opts?.replace,
     });
     if (!mergedRawText) {
       return;
@@ -1467,6 +1468,7 @@ export function createAgentEventHandler({
           assistantLiveChatInput.delta,
           {
             controlUiVisible: isControlUiVisible,
+            replace: assistantLiveChatInput.replace,
           },
         );
       }

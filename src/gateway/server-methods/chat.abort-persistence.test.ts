@@ -7,7 +7,11 @@ import { CURRENT_SESSION_VERSION } from "openclaw/plugin-sdk/agent-sessions";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { cleanupTempDirs, makeTempDir } from "../../../test/helpers/temp-dir.js";
 import { replaceSessionEntry } from "../../config/sessions/session-accessor.js";
-import { onAgentEvent, resetAgentEventsForTest } from "../../infra/agent-events.js";
+import {
+  registerAgentRunContext,
+  onAgentEvent,
+  resetAgentEventsForTest,
+} from "../../infra/agent-events.js";
 import {
   createActiveRun,
   createChatAbortContext,
@@ -252,6 +256,32 @@ describe("chat abort transcript persistence", () => {
       runId,
       stopReason: "stop",
     });
+  });
+
+  it("leaves the record to the run when the partial was streamed before the finalize check", async () => {
+    const { transcriptPath, sessionId } = await createTranscriptFixture(
+      "openclaw-chat-abort-live-",
+    );
+    const runId = "idem-abort-live";
+    registerAgentRunContext(runId, { streamedBeforeFinalize: true });
+    const respond = vi.fn();
+    const context = createChatAbortContext({
+      chatAbortControllers: new Map([[runId, createActiveRun("main", { sessionId })]]),
+      chatRunBuffers: new Map([[runId, "Shown before the check"]]),
+      chatDeltaSentAt: new Map([[runId, Date.now()]]),
+      logGateway: { warn: vi.fn() },
+    });
+
+    await invokeChatAbortHandler({
+      handler: chatHandlers["chat.abort"],
+      context,
+      request: { sessionKey: "main", runId },
+      respond,
+    });
+
+    expect(requireLastRespondCall(respond)[0]).toBe(true);
+    const lines = await readTranscriptLines(transcriptPath);
+    expect(collectMessagesWithIdempotencyKey(lines, `${runId}:assistant`)).toHaveLength(0);
   });
 
   it("does not let non-assistant idempotency collisions suppress abort partial persistence", async () => {

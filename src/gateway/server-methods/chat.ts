@@ -81,6 +81,8 @@ import {
   claimAgentRunContext,
   clearAgentRunContext,
   getAgentEventLifecycleGeneration,
+  getAgentRunContext,
+  registerAgentRunContext,
 } from "../../infra/agent-events.js";
 import {
   emitDiagnosticsTimelineEvent,
@@ -2101,10 +2103,13 @@ async function persistAbortedPartials(params: {
   sessionKey: string;
   snapshots: AbortedPartialSnapshot[];
 }): Promise<void> {
-  if (params.snapshots.length === 0) {
-    return;
-  }
-  for (const snapshot of params.snapshots) {
+  // A run that streams under the finalize check records its own stopped reply,
+  // after the user message. Writing the partial here too duplicates it, and in a
+  // new session would leave the user message out. Read before any await.
+  const snapshots = params.snapshots.filter(
+    (snapshot) => !getAgentRunContext(snapshot.runId)?.streamedBeforeFinalize,
+  );
+  for (const snapshot of snapshots) {
     const sessionLoadOptions =
       params.sessionKey === "global" && snapshot.agentId
         ? { agentId: snapshot.agentId }
@@ -4878,6 +4883,9 @@ export const chatHandlers: GatewayRequestHandlers = {
                   fastModeAutoOnSecondsOverride: p.fastAutoOnSeconds,
                   onAgentRunStart: (runId) => {
                     agentRunStarted = true;
+                    // This chat can replace text on screen, so it need not wait
+                    // for the finalize check. External channel delivery still does.
+                    registerAgentRunContext(runId, { streamBeforeFinalize: true });
                     emitServerTiming(
                       "agent-run-started",
                       runId !== clientRunId ? { agentRunId: runId } : undefined,
