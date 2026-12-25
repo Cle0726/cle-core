@@ -1,5 +1,6 @@
-/* 环境面板：右侧抽屉。当前项目在哪个文件夹、哪条分支、改了哪些文件、这个会话做出了什么。
- * 只读：数据来自已有的 pinkie.fs.git 和 pinkie.artifacts.list，点一行交给工作台和作品库打开。 */
+/* 环境面板：右侧抽屉。当前项目在哪个文件夹、哪条分支、改了哪些文件、这个会话做出了什么，
+ * 以及项目的「指令」和「记忆」入口。面板自己只读：数据来自 pinkie.fs.git、pinkie.artifacts.list 和
+ * pinkie.project.bind（不带路径就是查绑定），点一行交给工作台、作品库、项目设置和记忆抽屉打开。 */
 
 const MODES = new Set(["project", "learning", "unrestricted"]);
 const OPEN_KEY = "pinkie.env-panel.open";
@@ -27,10 +28,19 @@ interface Output {
   version?: number | string;
 }
 
+interface Binding {
+  root: string;
+  name?: string;
+}
+
 interface Host {
   __laolaoSidebar?: { gwRequest?: Request };
   __pinkieWorkbench?: { show?: () => unknown; diff?: (path: string) => unknown };
-  PinkieArtifacts?: { openViewer?: (id: string, options: { v?: number | string }) => unknown };
+  PinkieArtifacts?: {
+    openViewer?: (id: string, options: { v?: number | string }) => unknown;
+    openProjectSettings?: (name: string, folder?: string) => unknown;
+  };
+  __clekkMemoryUI?: { open?: () => unknown };
 }
 
 export function installEnvPanel(win: Window = window): {
@@ -41,6 +51,7 @@ export function installEnvPanel(win: Window = window): {
   const host = win as unknown as Host;
   let git: GitState | null = null;
   let outputs: Output[] = [];
+  let binding: Binding | null = null;
   let shownKey = "";
   let failed = false;
   let timer = 0;
@@ -96,6 +107,22 @@ export function installEnvPanel(win: Window = window): {
     }
   }
 
+  // 指令按项目文件夹存，没绑定文件夹的会话不给这一行；记忆按模式和项目分开，抽屉自己认。
+  function projectRows(): HTMLElement[] {
+    const rows: HTMLElement[] = [];
+    const bound = binding;
+    if (bound && host.PinkieArtifacts?.openProjectSettings) {
+      const name = bound.name || bound.root.split(/[\\/]/).findLast(Boolean) || bound.root;
+      rows.push(
+        row("", "指令", () => void host.PinkieArtifacts?.openProjectSettings?.(name, bound.root)),
+      );
+    }
+    if (host["__clekkMemoryUI"]?.open) {
+      rows.push(row("", "记忆", () => void host["__clekkMemoryUI"]?.open?.()));
+    }
+    return rows;
+  }
+
   const section = (title: string, rows: HTMLElement[], empty: string) => {
     const element = node("section", "pk-env__section");
     element.append(node("h3", "pk-env__title", title));
@@ -122,6 +149,7 @@ export function installEnvPanel(win: Window = window): {
             row("目录", top),
             row("分支", [git.branch || "HEAD", drift].filter(Boolean).join(" ")),
             row("远端", git.upstream || "没有远端"),
+            ...projectRows(),
           ],
           "",
         ),
@@ -145,7 +173,9 @@ export function installEnvPanel(win: Window = window): {
       }
       sections.push(changed);
     } else {
-      sections.push(section("环境", [], git ? "不是 git 仓库" : "读不到项目"));
+      const environment = section("环境", [], git ? "不是 git 仓库" : "读不到项目");
+      environment.append(...projectRows());
+      sections.push(environment);
     }
     sections.push(
       section(
@@ -174,6 +204,7 @@ export function installEnvPanel(win: Window = window): {
       shownKey = key;
       git = null;
       outputs = [];
+      binding = null;
       failed = false;
       panel.replaceChildren();
     }
@@ -184,9 +215,10 @@ export function installEnvPanel(win: Window = window): {
         return null;
       }
     };
-    const [status, list] = await Promise.all([
+    const [status, list, bound] = await Promise.all([
       ask("pinkie.fs.git", { sessionKey: key }),
       ask("pinkie.artifacts.list", { sessionKey: key, mode: "all", limit: 200 }),
+      ask("pinkie.project.bind", { key }),
     ]);
     // 等回来时已经换了会话或收起了：这份结果不画。
     if (key !== sessionKey() || panel.hidden) {
@@ -194,6 +226,8 @@ export function installEnvPanel(win: Window = window): {
     }
     git = status && status["ok"] !== false ? (status as GitState) : null;
     outputs = Array.isArray(list?.["items"]) ? (list["items"] as Output[]) : [];
+    const found = bound?.["binding"] as Binding | null | undefined;
+    binding = found?.root ? found : null;
     render();
   }
 

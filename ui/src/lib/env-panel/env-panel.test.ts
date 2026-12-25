@@ -33,10 +33,38 @@ afterEach(() => {
   delete host["__laolaoSidebar"];
   delete host["__pinkieWorkbench"];
   delete host["PinkieArtifacts"];
+  delete host["__clekkMemoryUI"];
   delete document.documentElement.dataset.laolaoMode;
 });
 
 describe("environment panel", () => {
+  it("opens the project's instructions and memory, instructions only with a bound folder", async () => {
+    const openProjectSettings = vi.fn();
+    const openMemory = vi.fn();
+    host["PinkieArtifacts"] = { openProjectSettings };
+    host["__clekkMemoryUI"] = { open: openMemory };
+    const { handle, gwRequest } = open("project", {
+      "pinkie.fs.git": { repo: false },
+      "pinkie.project.bind": { binding: { root: "D:\\work\\shop", name: "" } },
+    });
+    const button = (label: string) =>
+      [...document.querySelectorAll<HTMLButtonElement>("button.pk-env__row")].find(
+        (element) => element.textContent === label,
+      );
+    await vi.waitFor(() => expect(button("指令")).toBeTruthy());
+    button("指令")!.click();
+    expect(openProjectSettings).toHaveBeenCalledExactlyOnceWith("shop", "D:\\work\\shop");
+    button("记忆")!.click();
+    expect(openMemory).toHaveBeenCalledOnce();
+
+    gwRequest.mockImplementation(async (method: string) =>
+      method === "pinkie.project.bind" ? { binding: null } : { repo: false },
+    );
+    await handle.refresh();
+    expect(button("指令")).toBeUndefined();
+    expect(button("记忆")).toBeTruthy();
+  });
+
   it("shows the folder, branch, changed files and this session's outputs, and opens them", async () => {
     const order: string[] = [];
     const show = vi.fn(async () => {
@@ -58,6 +86,7 @@ describe("environment panel", () => {
     expect(gwRequest.mock.calls.map(([method]) => method).toSorted()).toEqual([
       "pinkie.artifacts.list",
       "pinkie.fs.git",
+      "pinkie.project.bind",
     ]);
     const [change, output] = document.querySelectorAll<HTMLButtonElement>("button.pk-env__row");
     output?.click();
