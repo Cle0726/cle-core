@@ -1435,6 +1435,66 @@ describe("stage-controller", () => {
     }
   });
 
+  it.each(["replace", "end"] as const)(
+    "settles a deferred signature against the current active summary after %s",
+    async (change) => {
+      vi.useFakeTimers();
+      const { details, stopBtn } = buildProcessCardDom({ live: true, withStopButton: true });
+      const deferred = Promise.withResolvers<CleSpaceInstance>();
+      const dispose = vi.fn();
+      const stage = createCleStageController({
+        reducedMotion: false,
+        webglSupported: () => true,
+        pendingImagePollMs: 0,
+        getSessionKey: () => "deferred-stage",
+        spaceLoader(host) {
+          host.append(document.createElement("canvas"));
+          return deferred.promise;
+        },
+      });
+      try {
+        stage.start();
+        const current = details.cloneNode(true) as HTMLElement;
+        if (change === "replace") {
+          details.replaceWith(current);
+        } else {
+          details.removeAttribute("data-live");
+          stopBtn?.remove();
+        }
+        stage.scan();
+        if (change === "end") {
+          vi.advanceTimersByTime(1500);
+        }
+        deferred.resolve({
+          state: "idle",
+          svgMarkup: "<svg/>",
+          set: vi.fn(),
+          resize: vi.fn(),
+          applyTheme: vi.fn(),
+          update: vi.fn(),
+          render: vi.fn(),
+          loop: vi.fn(),
+          dispose,
+        });
+        await vi.advanceTimersByTimeAsync(0);
+        if (change === "replace") {
+          expect(
+            current.querySelector(":scope > summary > .cle-glyph--live canvas"),
+          ).not.toBeNull();
+          expect(current.hasAttribute("data-cle-active")).toBe(true);
+          expect(document.documentElement.hasAttribute("data-cle-live")).toBe(true);
+          expect(dispose).not.toHaveBeenCalled();
+        } else {
+          expect(stage.space).toBeNull();
+          expect(dispose).toHaveBeenCalledOnce();
+          expect(document.querySelector(".cle-glyph--live")).toBeNull();
+        }
+      } finally {
+        stage.dispose();
+      }
+    },
+  );
+
   it("respects reducedMotion and avoids WebGL activation or global leaks", () => {
     const beforeGlobals = Object.keys(window).filter((k) => k.startsWith("__"));
     const { details } = buildProcessCardDom({ live: true, withStopButton: true });
