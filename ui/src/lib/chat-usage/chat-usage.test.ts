@@ -109,6 +109,11 @@ describe("sessionTotalLine", () => {
   });
 });
 
+// 右边圆环和它的「上下文」面板，结构照 context-compact 画的。
+const RING =
+  '<details class="laolao-context-viewer"><summary></summary>' +
+  '<section class="laolao-context-viewer__popover"><footer class="lcv-actions"></footer></section></details>';
+
 describe("paint chat usage controls", () => {
   beforeEach(() => {
     // Keep the synthetic pane separate from any custom elements registered by other UI tests.
@@ -124,6 +129,7 @@ describe("paint chat usage controls", () => {
     const pane = document.createElement("openclaw-chat-pane");
     const meta = document.createElement("div");
     meta.className = "agent-chat__composer-meta";
+    meta.innerHTML = RING;
     pane.append(meta);
     document.body.append(pane);
     return (chatMessages: ChatUsageMessage[]) => {
@@ -250,6 +256,7 @@ describe("paint chat usage controls", () => {
       const pane = document.createElement("openclaw-chat-pane");
       const meta = document.createElement("div");
       meta.className = "agent-chat__composer-meta";
+      meta.innerHTML = RING;
       pane.append(meta);
       document.body.append(pane);
       return Object.assign(pane, {
@@ -279,6 +286,35 @@ describe("paint chat usage controls", () => {
     document.documentElement.dataset.laolaoMode = "metre";
     paint();
     expect(document.querySelector(".pk-chat-usage-total, .pk-chat-usage-nav")).toBeNull();
+  });
+
+  it("puts the session total inside the context panel so the composer gets no extra row", () => {
+    const render = mount();
+    const button = render([{ role: "assistant", usage: { input: 123 } }]);
+    const panel = document.querySelector(".laolao-context-viewer__popover");
+    expect(button?.parentElement).toBe(panel);
+    expect(button?.nextElementSibling?.className).toBe("lcv-actions");
+    const meta = document.querySelector(".agent-chat__composer-meta")!;
+    expect([...meta.children].map((child) => child.className)).toEqual(["laolao-context-viewer"]);
+  });
+
+  it("follows the panel while it floats on the body and closes it on the way to usage", () => {
+    const render = mount();
+    const viewer = document.querySelector<HTMLDetailsElement & { __lcvPanel?: Element }>(
+      ".laolao-context-viewer",
+    )!;
+    const panel = viewer.querySelector(".laolao-context-viewer__popover")!;
+    viewer["__lcvPanel"] = panel;
+    viewer.open = true;
+    document.body.append(panel);
+    render([{ role: "assistant", usage: { input: 123 } }]);
+    render([{ role: "assistant", usage: { input: 456 } }]);
+    const buttons = panel.querySelectorAll<HTMLButtonElement>(".pk-chat-usage-total");
+    expect(buttons).toHaveLength(1);
+    expect(buttons[0]?.textContent).toBe("本会话 输入 456 · 输出 0");
+    vi.spyOn(window.history, "pushState").mockImplementation(() => {});
+    buttons[0]?.click();
+    expect(viewer.open).toBe(false);
   });
 
   it("matches the native exact message id and refuses ambiguous timestamp history", () => {

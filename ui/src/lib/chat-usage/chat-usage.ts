@@ -1,5 +1,5 @@
 /* chat-usage.ts -- standalone TS port of laolao-chat-usage.js.
- * Per-reply usage line + composer session total pill, for all modes except Metre (Metre has its own).
+ * Per-reply usage line + session total in the context panel, for all modes except Metre (Metre has its own).
  *
  * Pure functions (usageLine / sessionTotals / sessionTotalLine) have zero side effects and are unit
  * tested directly. DOM wiring lives behind `initChatUsage`, which must be called explicitly by a
@@ -198,6 +198,11 @@ interface ChatPaneElement extends Element {
   state?: ChatPaneState;
 }
 
+interface ContextViewerElement extends HTMLElement {
+  open?: boolean;
+  __lcvPanel?: Element | null;
+}
+
 interface AppShellNavigable {
   navigate?: (route: string) => void;
 }
@@ -236,7 +241,7 @@ function isMetre(): boolean {
 
 const CONTROLS = "aside.sidebar .laolao-session-controls";
 
-// composer 上方的本会话合计胶囊，点它跳 /usage（原生路由优先，老版本退回 history + popstate）。
+// 本会话合计那一行，点它跳 /usage（原生路由优先，老版本退回 history + popstate）。
 export function openUsagePage(): void {
   const shell = document.querySelector("openclaw-app-shell") as AppShellElement | null;
   if (typeof shell?.navigate === "function") {
@@ -363,31 +368,36 @@ function paintReplies(pane: ChatPaneElement, history: unknown): void {
   }
 }
 
+// 本会话合计放在右边圆环点开的「上下文」面板里：单独占一行会把输入框顶高，
+// 而项目模式的按钮行本来就排满了。
 function paintTotal(pane: ChatPaneElement, history: unknown): void {
-  const meta = pane.querySelector(".agent-chat__composer-meta");
+  const viewer = pane.querySelector<ContextViewerElement>(
+    ".agent-chat__composer-meta .laolao-context-viewer",
+  );
+  // 面板展开时会被挪到 body 上，所以要靠圆环自己记着的引用去找。
+  const panel =
+    viewer?.["__lcvPanel"] ?? viewer?.querySelector(".laolao-context-viewer__popover") ?? null;
   // The document can hold two chat panes. Keep the active pane's existing
   // chip in place (focus/selection), and never paint its totals into a sibling.
   for (const chip of document.querySelectorAll(".pk-chat-usage-total")) {
-    if (!meta?.contains(chip)) {
+    if (chip.parentElement !== panel) {
       chip.remove();
     }
   }
-  let chip = meta?.querySelector<HTMLButtonElement>(".pk-chat-usage-total") ?? null;
+  let chip = panel?.querySelector<HTMLButtonElement>(":scope > .pk-chat-usage-total") ?? null;
   const line = sessionTotalLine(Array.isArray(history) ? (history as ChatUsageMessage[]) : null);
-  if (!meta || !line) {
-    if (chip) {
-      chip.remove();
-    }
+  if (!viewer || !panel || !line) {
+    chip?.remove();
     return;
   }
   if (!chip) {
     chip = el("button", "pk-chat-usage-total");
     chip.type = "button";
-    chip.addEventListener("click", openUsagePage);
-    meta.prepend(chip);
-  }
-  if (chip.parentElement !== meta) {
-    meta.prepend(chip);
+    chip.addEventListener("click", () => {
+      viewer.open = false;
+      openUsagePage();
+    });
+    panel.insertBefore(chip, panel.querySelector(":scope > .lcv-actions"));
   }
   if (chip.textContent !== line) {
     chip.textContent = line;
