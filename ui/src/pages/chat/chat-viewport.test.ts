@@ -528,6 +528,61 @@ describe("createChatViewport offscreen parking", () => {
     expect(a.hasAttribute(OFFSCREEN_ATTR)).toBe(false);
   });
 
+  it("ordinary row removal releases its parked state after a same-width resize", async () => {
+    const h = harness();
+    h.addRows(["a", "b", "c"]);
+    const vp = start(h);
+    await h.flush();
+    const io = FakeIO.last!;
+    const a = h.inner.firstElementChild as HTMLElement;
+    io.fire(a, false);
+    expect(a.hasAttribute(OFFSCREEN_ATTR)).toBe(true);
+    a.remove();
+    // An external ordinary-row renderer need not call native pane.sync().
+    // Its inner height changes while the thread width stays exactly the same.
+    FakeRO.last!.fire();
+    await h.flush();
+    expect(io.observed.has(a)).toBe(false);
+    expect(a.hasAttribute(OFFSCREEN_ATTR)).toBe(false);
+    expect(a.style.getPropertyValue("contain-intrinsic-block-size")).toBe("");
+    expect(vp.inspect()).toEqual([{ native: false, observed: 2, mountedRows: 2 }]);
+  });
+
+  it("reconciles detached rows on a stale intersection delivery without re-parking them", async () => {
+    const h = harness();
+    h.addRows(["a", "b", "c"]);
+    const vp = start(h);
+    await h.flush();
+    const io = FakeIO.last!;
+    const a = h.inner.firstElementChild as HTMLElement;
+    io.fire(a, false);
+    expect(a.hasAttribute(OFFSCREEN_ATTR)).toBe(true);
+    a.remove();
+    // A queued observation for a detached target must not keep it parked or observed.
+    io.fire(a, false);
+    await h.flush();
+    expect(io.observed.has(a)).toBe(false);
+    expect(a.hasAttribute(OFFSCREEN_ATTR)).toBe(false);
+    expect(vp.inspect()).toEqual([{ native: false, observed: 2, mountedRows: 2 }]);
+  });
+
+  it("inspection reconciles a same-size ordinary replacement with no resize or intersection delivery", async () => {
+    const h = harness();
+    h.addRows(["a", "b", "c"]);
+    const vp = start(h);
+    await h.flush();
+    const io = FakeIO.last!;
+    const a = h.inner.firstElementChild as HTMLElement;
+    io.fire(a, false);
+    const replacement = h.row("replacement");
+    a.replaceWith(replacement);
+    // Fixed-size changes can produce neither a resize nor an intersection event.
+    expect(vp.inspect()).toEqual([{ native: false, observed: 3, mountedRows: 3 }]);
+    expect(io.observed.has(a)).toBe(false);
+    expect(io.observed.has(replacement)).toBe(true);
+    expect(a.hasAttribute(OFFSCREEN_ATTR)).toBe(false);
+  });
+
   it("sync() registers a thread outside the syncing pane that appeared after install", async () => {
     const h = harness();
     h.thread.remove();

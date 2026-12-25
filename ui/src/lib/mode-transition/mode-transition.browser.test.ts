@@ -1,5 +1,6 @@
 /// <reference types="vite/client" />
 import { expect, it } from "vitest";
+import classicShell from "../../styles/classic-shell.css?raw";
 import fxTheme from "../../styles/mode-transition-fx.css?raw";
 import nightTheme from "../../styles/skin-night.css?raw";
 import baseTheme from "../../styles/skin-theme.css?raw";
@@ -103,3 +104,59 @@ it("matches the classic night marker when only the native dark theme is present"
     frame.remove();
   }
 });
+
+it.each([390, 820, 1440].flatMap((width) => [false, true].map((dark) => ({ width, dark }))))(
+  "inherits the glass radius with both classic-shell owners ($width, dark=$dark)",
+  ({ width, dark }) => {
+    const frame = document.createElement("iframe");
+    frame.style.cssText = `width:${width}px;height:840px;border:0`;
+    document.body.append(frame);
+    try {
+      const doc = frame.contentDocument!;
+      const root = doc.documentElement;
+      root.dataset.pinkieNativeGlass = "1";
+      root.dataset.laolaoMode = "project";
+      root.dataset.themeMode = dark ? "dark" : "light";
+      if (dark) {
+        root.dataset.pinkieNight = "";
+      }
+      // Reproduce the normal glass window's inherited parent radius, and prove
+      // this is inheritance, not a hard-coded 22px over every overlay.
+      root.style.borderRadius = "22px";
+      doc.body.style.borderRadius = "inherit";
+      const style = doc.createElement("style");
+      style.textContent = [baseTheme, classicShell, fxTheme, nightTheme].join("\n");
+      doc.head.append(style);
+      doc.body.innerHTML =
+        scene +
+        '<section class="laolao-mode-transition ordinary-transition"></section>' +
+        '<section class="laolao-splash"></section>';
+      const radius = (selector: string) =>
+        frame.contentWindow!.getComputedStyle(doc.querySelector(selector)!).borderRadius;
+      const check = (expected: string) => {
+        expect(radius(".laolao-mode-transition--fx")).toBe(expected);
+        expect(radius(".ordinary-transition")).toBe("21px");
+        expect(radius(".laolao-splash")).toBe("21px");
+      };
+      check("22px");
+      // Product laolao-classic-shell.css:328–331 is loaded later than native
+      // sheets during a rolling retirement. Exercise its real selector and
+      // explicit ownership link while deliberately omitting old FX CSS.
+      const link = doc.createElement("link");
+      link.rel = "stylesheet";
+      link.href = "/laolao-classic-shell.css";
+      doc.head.append(link);
+      const retainedClassic = doc.createElement("style");
+      retainedClassic.textContent = `html[data-pinkie-native-glass="1"] :is(.laolao-splash, .laolao-mode-transition) {
+        inset: 1px;
+        border-radius: 21px;
+      }`;
+      doc.head.append(retainedClassic);
+      check("22px");
+      root.style.borderRadius = "28px";
+      check("28px");
+    } finally {
+      frame.remove();
+    }
+  },
+);

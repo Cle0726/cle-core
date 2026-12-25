@@ -922,7 +922,10 @@
   margin-right: 5px;
   color: var(--bg);
   background: var(--accent-strong, var(--accent));
-  font: 700 10px/13px inherit;
+  font:
+    700 10px/13px -apple-system,
+    BlinkMacSystemFont,
+    sans-serif;
   text-align: center;
 }
 

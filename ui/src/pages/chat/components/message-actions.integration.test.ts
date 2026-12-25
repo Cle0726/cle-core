@@ -112,6 +112,12 @@ describe("message actions integration", () => {
       '.chat-group.user .chat-bubble button[aria-label="编辑"]',
     );
     expect(button?.disabled).toBe(true);
+    expect(button?.title).toBe("这轮跑完再改");
+    expect(button?.closest("openclaw-tooltip")?.getAttribute("content")).toBe("这轮跑完再改");
+    renderUserMessageGroup(host, { isPaneBusy: false });
+    expect(button?.disabled).toBe(false);
+    expect(button?.hasAttribute("title")).toBe(false);
+    expect(button?.closest("openclaw-tooltip")?.getAttribute("content")).toBe("编辑");
   });
 
   it("opens the edit box and submits the edited text via Ctrl+Enter", () => {
