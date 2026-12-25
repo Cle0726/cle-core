@@ -133,54 +133,81 @@ it("preserves the Product timeline column and divider geometry after atomic reti
   }
 });
 
-it("keeps the Product night disclosure glyph pixel-identical and above non-text contrast", () => {
-  const frame = document.createElement("iframe");
-  document.body.append(frame);
-  try {
-    const doc = frame.contentDocument!;
-    const win = frame.contentWindow!;
-    doc.documentElement.dataset.pinkieNativeGlass = "1";
-    doc.documentElement.dataset.pinkieNight = "";
-    doc.documentElement.dataset.themeMode = "dark";
-    doc.documentElement.dataset.laolaoMode = "project";
-    const style = doc.createElement("style");
-    style.textContent = controlStyles;
-    doc.head.append(style);
-    doc.body.innerHTML = fixture;
-    const row = doc.querySelector(".cle-run")!;
-    const rgba = win.getComputedStyle(row, "::after").color;
-    expect(rgba).toBe("rgba(236, 223, 230, 0.52)");
-    expect(
-      win
-        .getComputedStyle(doc.querySelector(".pinkie-process")!)
-        .getPropertyValue("--tr-mute")
-        .trim(),
-    ).toBe("rgba(236, 223, 230, 0.56)");
-
-    const luminance = (rgb: number[]) =>
-      rgb
-        .map((n) => n / 255)
-        .reduce((sum, n, i) => {
-          const linear = n <= 0.04045 ? n / 12.92 : ((n + 0.055) / 1.055) ** 2.4;
-          return sum + linear * [0.2126, 0.7152, 0.0722][i];
-        }, 0);
-    const contrast = (fg: number[], bg: number[], alpha: number) => {
-      const rendered = fg.map((value, i) => value * alpha + bg[i] * (1 - alpha));
-      return (luminance(rendered) + 0.05) / (luminance(bg) + 0.05);
-    };
-    const [r, g, b, alpha] = rgba.match(/[\d.]+/g)!.map(Number);
-    // Actual adjacent pixels from the two Product night long-conversation
-    // tool disclosures. Also test the existing 4% white hover overlay.
-    for (const panel of [
-      [30, 26, 33],
-      [34, 33, 40],
-    ]) {
-      for (const background of [panel, panel.map((channel) => channel * 0.96 + 255 * 0.04)]) {
-        expect(contrast([r, g, b], background, alpha)).toBeGreaterThanOrEqual(3);
-        expect(contrast([r, g, b], background, 0.2)).toBeLessThan(3);
+it.each([
+  ["native glass + both dark markers", true, true, true],
+  ["legacy night marker without native glass", false, true, false],
+  ["native theme mode without legacy marker", false, false, true],
+] as const)(
+  "keeps the Product night disclosure glyph pixel-identical and above non-text contrast (%s)",
+  (_label, glass, night, dark) => {
+    const frame = document.createElement("iframe");
+    document.body.append(frame);
+    try {
+      const doc = frame.contentDocument!;
+      const win = frame.contentWindow!;
+      if (glass) {
+        doc.documentElement.dataset.pinkieNativeGlass = "1";
       }
+      if (night) {
+        doc.documentElement.dataset.pinkieNight = "";
+      }
+      if (dark) {
+        doc.documentElement.dataset.themeMode = "dark";
+      }
+      doc.documentElement.dataset.laolaoMode = "project";
+      const style = doc.createElement("style");
+      style.textContent = controlStyles;
+      doc.head.append(style);
+      doc.body.innerHTML = fixture;
+      const row = doc.querySelector(".cle-run")!;
+      const rgba = win.getComputedStyle(row, "::after").color;
+      expect(rgba).toBe("rgba(236, 223, 230, 0.52)");
+      expect(
+        win
+          .getComputedStyle(doc.querySelector(".pinkie-process")!)
+          .getPropertyValue("--tr-mute")
+          .trim(),
+      ).toBe("rgba(236, 223, 230, 0.56)");
+
+      const luminance = (rgb: number[]) =>
+        rgb
+          .map((n) => n / 255)
+          .reduce((sum, n, i) => {
+            const linear = n <= 0.04045 ? n / 12.92 : ((n + 0.055) / 1.055) ** 2.4;
+            return sum + linear * [0.2126, 0.7152, 0.0722][i];
+          }, 0);
+      const contrast = (fg: number[], bg: number[], alpha: number) => {
+        const rendered = fg.map((value, i) => value * alpha + bg[i] * (1 - alpha));
+        return (luminance(rendered) + 0.05) / (luminance(bg) + 0.05);
+      };
+      const [r, g, b, alpha] = rgba.match(/[\d.]+/g)!.map(Number);
+      const detail = row.querySelector("span")!;
+      const textColor = win.getComputedStyle(row).color;
+      expect(textColor).toBe("rgba(236, 223, 230, 0.56)");
+      const [tr, tg, tb, textAlpha] = textColor.match(/[\d.]+/g)!.map(Number);
+      // The legacy-night skin strengthens the actual argument label further;
+      // a theme-mode-only page inherits the row color instead.
+      const detailColor = win.getComputedStyle(detail).color;
+      expect(detailColor).toBe(night ? "rgb(205, 189, 198)" : textColor);
+      const [dr, dg, db, detailAlpha = 1] = detailColor.match(/[\d.]+/g)!.map(Number);
+      let legacyTextFails = false;
+      // Actual adjacent pixels from the two Product night long-conversation
+      // tool disclosures. Also test the existing 4% white hover overlay.
+      for (const panel of [
+        [30, 26, 33],
+        [34, 33, 40],
+      ]) {
+        for (const background of [panel, panel.map((channel) => channel * 0.96 + 255 * 0.04)]) {
+          expect(contrast([r, g, b], background, alpha)).toBeGreaterThanOrEqual(3);
+          expect(contrast([r, g, b], background, 0.2)).toBeLessThan(3);
+          expect(contrast([tr, tg, tb], background, textAlpha)).toBeGreaterThanOrEqual(4.5);
+          expect(contrast([dr, dg, db], background, detailAlpha)).toBeGreaterThanOrEqual(4.5);
+          legacyTextFails ||= contrast([tr, tg, tb], background, alpha) < 4.5;
+        }
+      }
+      expect(legacyTextFails).toBe(true);
+    } finally {
+      frame.remove();
     }
-  } finally {
-    frame.remove();
-  }
-});
+  },
+);

@@ -91,3 +91,46 @@ it.each(["day", "night"])(
     }
   },
 );
+
+it.each([false, true])(
+  "keeps artifact confirmation above the viewer with retained sidebar loaded later=%s",
+  async (sidebarLater) => {
+    await page.viewport(820, 800);
+    const native = document.createElement("style");
+    native.textContent = artifacts;
+    // Product's retained laolao-sidebar.css confirmation-mask rule.
+    const sidebar = document.createElement("style");
+    sidebar.textContent = `
+      .laolao-modal-mask {
+        position: fixed;
+        inset: 0;
+        z-index: 99998;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: rgba(91, 50, 73, 0.16);
+      }
+    `;
+    document.head.append(...(sidebarLater ? [native, sidebar] : [sidebar, native]));
+    const viewer = document.createElement("div");
+    viewer.className = "pinkie-art-viewer";
+    const ordinary = document.createElement("div");
+    ordinary.className = "laolao-modal-mask";
+    const mask = document.createElement("div");
+    mask.className = "laolao-modal-mask pinkie-tools-mask pinkie-art-confirm";
+    mask.innerHTML =
+      '<section class="laolao-modal"><button class="laolao-modal__button--primary">确认</button></section>';
+    document.body.append(ordinary, viewer, mask);
+    cleanup.push(native, sidebar, ordinary, viewer, mask);
+
+    expect(getComputedStyle(viewer).zIndex).toBe("2147481000");
+    expect(getComputedStyle(ordinary).zIndex).toBe("99998");
+    expect(getComputedStyle(mask).zIndex).toBe("2147482500");
+    expect(document.elementFromPoint(10, 10)).toBe(mask);
+    const button = mask.querySelector("button")!;
+    const rect = button.getBoundingClientRect();
+    expect(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2)).toBe(
+      button,
+    );
+  },
+);

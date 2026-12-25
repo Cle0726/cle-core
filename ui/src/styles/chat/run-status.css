@@ -353,6 +353,13 @@ html[data-theme-mode="dark"] .pk-notify-ask .pk-run__btn:not([data-act="answer"]
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
 }
 
+/* The shared composer dock owns the reserved slot whenever a fixed
+   legacy indicator or buddy is present. Keep the marker's real clearance
+   even after the standalone run-status stylesheet is removed. */
+.agent-chat__composer-shell[data-pinkie-composer-dock] {
+  padding-block-start: var(--pinkie-composer-dock-space, 0px);
+}
+
 /* Legacy placements publish data-layout; the native status above uses its
    own container query. Reserve the Metre notification slot only while shown. */
 html[data-laolao-mode="metre"].pk-run-on .chat-new-messages {
@@ -533,7 +540,7 @@ html:is(
   )
   .pk-run:where(:not(.pinkie-run-native))
   .pk-run__meta {
-  color: var(--n-run-status-meta, #b39faa);
+  color: var(--n-muted, #a8959f);
 }
 html:is(
     [data-pinkie-night],
@@ -654,4 +661,57 @@ html:is(
   )
   .pk-run {
   color: var(--n-muted, #a8959f);
+}
+
+/* The running ring and unread/attention dots are the other visible surface
+   owned by the legacy run-status sheet. Preserve its direct palette after
+   retirement instead of substituting a mode-specific --accent. */
+:where(
+    html:not(:has(link[href*="laolao-run-status.css"]:not([disabled]):not([data-pinkie-parked])))
+  )
+  .sidebar-recent-session[data-pinkie-run="running"]
+  .sidebar-recent-session__name::before {
+  box-shadow: inset 0 0 0 1.6px #e94f91;
+}
+:where(
+    html:not(:has(link[href*="laolao-run-status.css"]:not([disabled]):not([data-pinkie-parked])))
+  )
+  .sidebar-recent-session[data-pinkie-run="unread"]
+  .sidebar-recent-session__name::before {
+  background: #e94f91;
+}
+:where(
+    html:not(:has(link[href*="laolao-run-status.css"]:not([disabled]):not([data-pinkie-parked])))
+  )
+  .sidebar-recent-session[data-pinkie-run="attention"]
+  .sidebar-recent-session__name::before {
+  color: #fff;
+  background: #c2457c;
+}
+html:is(
+    [data-pinkie-night],
+    [data-theme-mode="dark"],
+    :where(:not([data-theme-mode]))[data-theme="dark"]
+  ):where(:not(:has(link[href*="laolao-run-status.css"]:not([disabled]):not([data-pinkie-parked]))))
+  .sidebar-recent-session[data-pinkie-run="running"]
+  .sidebar-recent-session__name::before {
+  box-shadow: inset 0 0 0 1.6px #f3a6c7;
+}
+html:is(
+    [data-pinkie-night],
+    [data-theme-mode="dark"],
+    :where(:not([data-theme-mode]))[data-theme="dark"]
+  ):where(:not(:has(link[href*="laolao-run-status.css"]:not([disabled]):not([data-pinkie-parked]))))
+  .sidebar-recent-session[data-pinkie-run="unread"]
+  .sidebar-recent-session__name::before {
+  background: #f3a6c7;
+}
+@media (prefers-reduced-motion: reduce) {
+  :where(
+      html:not(:has(link[href*="laolao-run-status.css"]:not([disabled]):not([data-pinkie-parked])))
+    )
+    .sidebar-recent-session[data-pinkie-run]
+    .sidebar-recent-session__name::before {
+    --pinkie-reduced-motion-duration: 0s;
+  }
 }

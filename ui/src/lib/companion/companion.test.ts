@@ -32,9 +32,6 @@ import {
 import { createStartupHomeController, type StartupHomeStorage } from "./startup-home-controller.ts";
 import {
   COMPANION_MODES,
-  FESTIVAL_WEIGHT,
-  STARTUP_HOME_FESTIVAL_KEY,
-  STARTUP_HOME_FESTIVAL_LINES,
   STARTUP_HOME_LINES,
   STARTUP_HOME_ONCE_KEY,
   STARTUP_HOME_SKIP_SPLASH_KEY,
@@ -320,34 +317,20 @@ describe("K6-20 startup-home-data & startup-home-controller", () => {
     expect(timeBucket(new Date(2026, 4, 1, 4, 59))).toBe("night");
   });
 
-  it("selects mode/time greetings, guarantees first festival greeting, and applies 3x festival weight", () => {
+  it("selects and caches ordinary mode/time greetings without canned festival copy", () => {
     const morning = new Date(2026, 4, 1, 9, 0);
     const cache = new Map<string, string>();
-    const first = greeting("project", morning, () => 0.1, cache, { name: "劳动节", first: true });
-    expect(first).toBe(STARTUP_HOME_FESTIVAL_LINES.project.replace("{f}", "劳动节"));
-    // Cached for same mode/bucket/festival
-    expect(greeting("project", morning, () => 0.99, cache, { name: "劳动节", first: false })).toBe(
-      first,
+    for (const selected of COMPANION_MODES) {
+      const first = greeting(selected, morning, () => 0, cache);
+      expect(first).toBe(STARTUP_HOME_LINES[selected].morning[0]);
+      expect(greeting(selected, morning, () => 0.99, cache)).toBe(first);
+      expect(greeting(selected, morning, () => 1, new Map())).toBe(
+        STARTUP_HOME_LINES[selected].morning.at(-1),
+      );
+    }
+    expect(greeting("unknown-mode", morning, () => 0, new Map())).toBe(
+      STARTUP_HOME_LINES.chat.morning[0],
     );
-
-    // Non-first festival weighting: chat morning has 3 ordinary lines + FESTIVAL_WEIGHT (3) = 6 slots.
-    const ordinaryChoices = STARTUP_HOME_LINES.chat.morning;
-    expect(FESTIVAL_WEIGHT).toBe(3);
-    const lowRoll = greeting("chat", morning, () => 0.01, new Map(), {
-      name: "中秋节",
-      first: false,
-    });
-    expect(ordinaryChoices).toContain(lowRoll);
-
-    const highRoll = greeting("chat", morning, () => 0.75, new Map(), {
-      name: "中秋节",
-      first: false,
-    });
-    expect(highRoll).toBe(STARTUP_HOME_FESTIVAL_LINES.chat.replace("{f}", "中秋节"));
-
-    // Unknown mode falls back to chat
-    const fallback = greeting("unknown-mode", morning, () => 0, new Map(), null);
-    expect(fallback).toBe(STARTUP_HOME_LINES.chat.morning[0]);
   });
 
   it("decides cold-launch vs mode-switch vs docked vs reload vs repeat launches", () => {
@@ -457,8 +440,8 @@ describe("K6-20 startup-home-data & startup-home-controller", () => {
     const gwRequest = vi.fn<
       (method: string, params?: Record<string, unknown>, timeoutMs?: number) => Promise<unknown>
     >(async (method) => {
-      if (method === "pinkie.metre.today") {
-        return { festivals: [{ kind: "big", name: "端午节" }] };
+      if (method === "pinkie.home.lines") {
+        return { lines: [] };
       }
       if (method === "sessions.list") {
         return {
@@ -509,19 +492,16 @@ describe("K6-20 startup-home-data & startup-home-controller", () => {
     expect(document.documentElement.getAttribute("data-laolao-startup-ready")).toBe("1");
     expect(document.documentElement.hasAttribute("data-laolao-startup-reveal")).toBe(false);
 
-    // Wait for async festival & recent session microtasks + rAF mount
+    // Wait for async recent session microtasks + rAF mount
     await Promise.resolve();
     await Promise.resolve();
     controller.mount();
 
     expect(main.querySelector(".laolao-startup-home__greeting")?.textContent).toBe(
-      STARTUP_HOME_FESTIVAL_LINES.chat.replace("{f}", "端午节"),
+      STARTUP_HOME_LINES.chat.morning[0],
     );
-    expect(JSON.parse(localStore.getItem(STARTUP_HOME_FESTIVAL_KEY) ?? "{}")).toMatchObject({
-      day: "2026-05-10",
-      name: "端午节",
-      greeted: true,
-    });
+    expect(localStore.getItem("laolao:startup-home-festival")).toBeNull();
+    expect(gwRequest.mock.calls.map(([method]) => method)).not.toContain("pinkie.metre.today");
 
     const recentButtons = main.querySelectorAll<HTMLButtonElement>(".laolao-startup-home__item");
     expect(recentButtons).toHaveLength(1);
@@ -1300,6 +1280,7 @@ describe("K6-20 CSS and module hygiene invariants", () => {
     const files = [
       "startup-home-data.ts",
       "startup-home-controller.ts",
+      "startup-home-live.ts",
       "buddy-rig.ts",
       "companion-controller.ts",
     ];

@@ -8,6 +8,8 @@ import {
 
 function source() {
   return {
+    render: vi.fn((_section: unknown, _options: unknown) => {}),
+    handleLinkClick: vi.fn((_key: unknown, _event: unknown) => true),
     invalidate: vi.fn(),
     chooseFolder: vi.fn(async () => ({ path: "/fixture" })),
     viewChildren: vi.fn(),
@@ -34,6 +36,23 @@ describe("native managed list live bridge", () => {
     dispose();
     bridge.invalidate();
     expect(active.invalidate).toHaveBeenCalledTimes(1);
+  });
+  it("preserves the render target/options and returns the live click decision without a stale owner", () => {
+    const target: Record<string, unknown> = {};
+    const bridge = offerManagedListBridge(target) as ReturnType<typeof source>;
+    const active = source();
+    const dispose = attachManagedList(active, target);
+    const section = { id: "fixture-section" };
+    const options = { mode: "project", currentKey: "fixture" };
+    const event = { detail: 2 };
+    bridge.render(section, options);
+    expect(active.render).toHaveBeenCalledExactlyOnceWith(section, options);
+    expect(bridge.handleLinkClick("fixture", event)).toBe(true);
+    expect(active.handleLinkClick).toHaveBeenCalledExactlyOnceWith("fixture", event);
+    dispose();
+    bridge.render(section, options);
+    expect(bridge.handleLinkClick("fixture", event)).toBe(false);
+    expect(active.render).toHaveBeenCalledTimes(1);
   });
   it("forwards a caller-specific folder validator without changing it or the source receiver", async () => {
     const target: Record<string, unknown> = {};

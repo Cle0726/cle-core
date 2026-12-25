@@ -16,11 +16,13 @@ function parseInitialPage({
   osReduce = false,
   product = true,
   progress,
+  wrappedMotion = false,
 }: {
   storedMotion?: string;
   osReduce?: boolean;
   product?: boolean;
   progress?: number;
+  wrappedMotion?: boolean;
 } = {}) {
   const errors: unknown[] = [];
   const console = new VirtualConsole();
@@ -47,16 +49,30 @@ function parseInitialPage({
           JSON.stringify({ mode: "metre", progress }),
         );
       }
-      Object.defineProperty(win, "matchMedia", {
-        value: (media: string) => ({
-          media,
-          matches: media.includes("prefers-reduced-motion")
-            ? osReduce
-            : media.includes("prefers-color-scheme: light"),
-          addEventListener: vi.fn(),
-          removeEventListener: vi.fn(),
-        }),
+      const original = (media: string) => ({
+        media,
+        matches: media.includes("prefers-reduced-motion")
+          ? osReduce
+          : media.includes("prefers-color-scheme: light"),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
       });
+      const hasNativeWrapper = html.includes(
+        'match[Symbol.for("pinkie.motion.parser-media.v1")] =',
+      );
+      const match =
+        wrappedMotion && !hasNativeWrapper
+          ? Object.assign(
+              (media: string) => ({
+                ...original(media),
+                matches: media.includes("prefers-reduced-motion")
+                  ? storedMotion === "1"
+                  : original(media).matches,
+              }),
+              { [Symbol.for("pinkie.motion.parser-media.v1")]: { original } },
+            )
+          : original;
+      Object.defineProperty(win, "matchMedia", { value: match, writable: true });
     },
   });
   renderedDocs.push(dom);
@@ -106,6 +122,45 @@ describe("Wave 6D3 independent foundation regressions", () => {
     const fallback = parseInitialPage({ storedMotion: "invalid", osReduce: true });
     expect.soft(fallback.doc.documentElement.hasAttribute("data-pinkie-reduce-motion")).toBe(true);
   });
+
+  it.each([
+    ["1", false, 5],
+    ["0", true, 0],
+    ["0", false, 5],
+  ] as const)(
+    "uses the OS title-splitting contract independently of application motion (%s, %s)",
+    (storedMotion, osReduce, count) => {
+      const { doc, errors } = parseInitialPage({ storedMotion, osReduce });
+      expect(errors).toEqual([]);
+      const title = doc.querySelector(".laolao-splash__title")!;
+      expect(title.textContent).toBe("来啦～老弟");
+      expect(title.children).toHaveLength(count);
+      expect(title.getAttribute("aria-label")).toBe(count ? "来啦～老弟" : null);
+      if (count) {
+        expect([...title.children].map((child) => child.getAttribute("aria-hidden"))).toEqual(
+          Array(5).fill("true"),
+        );
+        expect(
+          [...title.children].map((child) => (child as HTMLElement).style.getPropertyValue("--i")),
+        ).toEqual(["0", "1", "2", "3", "4"]);
+      }
+    },
+  );
+
+  it.each([
+    ["1", false, 5],
+    ["0", true, 0],
+  ] as const)(
+    "keeps the actual OS query when the motion bootstrap wrapped matchMedia (%s, %s)",
+    (storedMotion, osReduce, count) => {
+      const { doc, errors } = parseInitialPage({ storedMotion, osReduce, wrappedMotion: true });
+      expect(errors).toEqual([]);
+      const title = doc.querySelector(".laolao-splash__title")!;
+      expect(title.children).toHaveLength(count);
+      expect(title.textContent).toBe("来啦～老弟");
+      expect(title.getAttribute("aria-label")).toBe(count ? "来啦～老弟" : null);
+    },
+  );
 
   it("keeps multiple inert vendor scripts off Metre, activates in order on exit and sleeps on return", async () => {
     const sleep = vi.fn();

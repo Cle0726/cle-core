@@ -88,6 +88,11 @@ type Rec = {
 
 type GwRequest = (method: string, params: unknown, timeout?: number) => unknown;
 
+const PARSER_ENTRY = Symbol.for("pinkie.quiet.parser-entry.v1");
+type ParserBridge = QuietBridge & {
+  [PARSER_ENTRY]?: { entries: Map<string, Rec>; adopt: (owner: QuietBridge) => void };
+};
+
 let teardown: (() => void) | null = null;
 
 /** Installs the quiet scheduler. Returns it, or null when legacy owns it / no DOM. */
@@ -95,11 +100,17 @@ export function installQuiet(
   target: QuietTarget = globalThis as unknown as QuietTarget,
 ): QuietBridge | null {
   const doc = target.document;
-  if (!doc?.documentElement || Object.hasOwn(target, QUIET_KEY)) {
+  const existing = target[QUIET_KEY] as ParserBridge | undefined;
+  // Our configurable parser bridge holds the actual registration records.
+  // Once sealed, a second boot must be inert just as it is with a legacy owner.
+  const parser = Object.getOwnPropertyDescriptor(target, QUIET_KEY)?.configurable
+    ? existing?.[PARSER_ENTRY]
+    : undefined;
+  if (!doc?.documentElement || (Object.hasOwn(target, QUIET_KEY) && !parser)) {
     return null;
   }
   const root = doc.documentElement;
-  const modules = new Map<string, Rec>();
+  const modules = parser?.entries ?? new Map<string, Rec>();
   let quiet = false;
   const windowTarget = target as unknown as Window;
   const pacing =
@@ -159,6 +170,18 @@ export function installQuiet(
     renew = 0;
   };
 
+  const syncEntries = (): void => {
+    for (const [name, rec] of modules) {
+      if (quiet && !rec.suspended) {
+        rec.suspended = true;
+        call(name, rec.suspend);
+      } else if (!quiet && rec.suspended) {
+        rec.suspended = false;
+        call(name, rec.resume);
+      }
+    }
+  };
+
   const apply = (): void => {
     const next = wantQuiet();
     if (next === quiet) {
@@ -172,15 +195,7 @@ export function installQuiet(
     // State already flipped, so exiting Metre explicitly wakes deferred polls.
     pacing?.wake(!quiet);
     root.toggleAttribute(QUIET_ATTR, quiet);
-    for (const [name, rec] of modules) {
-      if (quiet && !rec.suspended) {
-        rec.suspended = true;
-        call(name, rec.suspend);
-      } else if (!quiet && rec.suspended) {
-        rec.suspended = false;
-        call(name, rec.resume);
-      }
-    }
+    syncEntries();
     try {
       target.dispatchEvent?.(new CustomEvent(QUIET_CHANGE_EVENT, { detail: { quiet } }));
     } catch {
@@ -318,17 +333,19 @@ export function installQuiet(
     list: () => [...modules].map(([name, rec]) => ({ name, suspended: rec.suspended })),
   };
   const frozen = Object.freeze(bridge);
+  const publicBridge = (parser && existing) || frozen;
+  parser?.adopt(frozen);
 
   // Same as the other native boots: readable accessor, assignments ignored
   // (a late strict-mode `window.__pinkieQuiet = …` must not throw).
   Object.defineProperty(target, QUIET_KEY, {
-    get: () => frozen,
+    get: () => publicBridge,
     set: () => undefined,
     enumerable: true,
     configurable: false,
   });
   const pinkie = (target.Pinkie ?? (target.Pinkie = {})) as Record<string, unknown>;
-  pinkie.quiet ??= frozen;
+  pinkie.quiet ??= publicBridge;
 
   target.addEventListener?.(GATEWAY_READY_EVENT, tell);
   let observer: MutationObserver | null = null;
@@ -359,8 +376,13 @@ export function installQuiet(
     pacing?.dispose();
     target.removeEventListener?.(GATEWAY_READY_EVENT, tell);
   };
+  // A parser registration may already be suspended for a splash that
+  // resolved back to classic before this module loaded (false → false).
+  if (parser && !wantQuiet()) {
+    syncEntries();
+  }
   apply();
-  return frozen;
+  return publicBridge;
 }
 
 /** Stops the observer, renewal timer and gateway listener of the last install. */

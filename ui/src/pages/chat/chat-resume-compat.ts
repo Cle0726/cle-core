@@ -14,6 +14,7 @@ import {
   type ResumePane,
   type ResumeTarget,
 } from "./chat-resume-history.ts";
+import { installResumeWatchdog } from "./chat-resume-watchdog.ts";
 import { isInternalUserRow, pinkieHistoryMessageKey, userText } from "./chat-timeline.ts";
 
 type Probe = {
@@ -1250,6 +1251,10 @@ export function installResumeCompatibility(
   window.addEventListener("pinkie:load-earlier-history", onEarlier);
   window.addEventListener("pinkie:session-selected", invalidate, true);
   window.addEventListener("laolao:mode-session-handoff", invalidate, true);
+  const stopWatchdog = installResumeWatchdog(
+    () => (visibleChatSurface() ? targetFor(activePane(), true) : null),
+    legacy,
+  );
   const timer = window.setInterval(() => {
     if (document.hidden || legacy()) {
       return;
@@ -1284,6 +1289,7 @@ export function installResumeCompatibility(
     disposed = true;
     generation++;
     window.clearInterval(timer);
+    stopWatchdog();
     document.removeEventListener("pointerdown", onSendIntent, true);
     document.removeEventListener("click", onSendIntent, true);
     document.removeEventListener("keydown", onSendIntent, true);

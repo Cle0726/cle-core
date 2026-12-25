@@ -85,6 +85,76 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 describe("native resume compatibility, mounted panes and a synthetic gateway", () => {
+  it("shows a confirmed watchdog retry on failure and clears on recovery", async () => {
+    vi.useFakeTimers();
+    const gwRequest = vi.fn(async (method: string) =>
+      method === "pinkie.watchdog.status" ? { state: "retrying" } : {},
+    );
+    vi.stubGlobal("__laolaoSidebar", { gwRequest });
+    mount(vi.fn(async () => history([])));
+    window.dispatchEvent(new Event("pinkie:run-failed"));
+    expect(document.documentElement.hasAttribute("data-laolao-watchdog-state")).toBe(false);
+    await vi.advanceTimersByTimeAsync(300);
+    expect(gwRequest).toHaveBeenCalledWith("pinkie.watchdog.status", { sessionKey: key }, 5000);
+    expect(document.documentElement.getAttribute("data-laolao-watchdog-state")).toBe("retrying");
+    expect(document.body.getAttribute("data-laolao-watchdog-message")).toBe(
+      "上游波动，碧琪正在自动重试…",
+    );
+    window.dispatchEvent(new Event("pinkie:run-recovered"));
+    expect(document.documentElement.hasAttribute("data-laolao-watchdog-state")).toBe(false);
+  });
+
+  it.each(["older", "missing", "timeout"])(
+    "watchdog distinguishes %s plugin without guessing retry",
+    async (scenario) => {
+      vi.useFakeTimers();
+      const gwRequest = vi.fn(async (method: string) => {
+        if (method === "pinkie.watchdog.status") {
+          throw new Error("unknown method");
+        }
+        if (scenario === "missing") {
+          throw new Error("unknown method");
+        }
+        if (scenario === "timeout") {
+          throw new Error("timeout");
+        }
+        return {};
+      });
+      vi.stubGlobal("__laolaoSidebar", { gwRequest });
+      mount(vi.fn(async () => history([])));
+      window.dispatchEvent(new Event("pinkie:run-failed"));
+      await vi.advanceTimersByTimeAsync(300);
+      expect(gwRequest).toHaveBeenCalledWith("pinkie.usage.get", {}, 8000);
+      expect(document.documentElement.getAttribute("data-laolao-watchdog-state")).toBe(
+        scenario === "missing" ? "offline" : null,
+      );
+      window.dispatchEvent(new Event("pinkie:run-recovered"));
+      expect(document.documentElement.getAttribute("data-laolao-watchdog-state")).toBe(
+        scenario === "missing" ? "offline" : null,
+      );
+    },
+  );
+
+  it("ignores a stale watchdog response after changing the pane session", async () => {
+    vi.useFakeTimers();
+    let resolve!: (value: unknown) => void;
+    const gwRequest = vi.fn(
+      () =>
+        new Promise<unknown>((done) => {
+          resolve = done;
+        }),
+    );
+    vi.stubGlobal("__laolaoSidebar", { gwRequest });
+    const { state } = mount(vi.fn(async () => history([])));
+    window.dispatchEvent(new Event("pinkie:run-failed"));
+    await vi.advanceTimersByTimeAsync(300);
+    state.sessionKey = "agent:main:B";
+    window.dispatchEvent(new Event("pinkie:session-selected"));
+    resolve({ state: "retrying" });
+    await Promise.resolve();
+    expect(document.documentElement.hasAttribute("data-laolao-watchdog-state")).toBe(false);
+  });
+
   it("coalesces queue recovery and removes only the exact durable receipt while a run remains active", async () => {
     const req = vi.fn(async () =>
       history([

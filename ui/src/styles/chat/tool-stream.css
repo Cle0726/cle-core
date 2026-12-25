@@ -136,10 +136,30 @@ html:is([data-pinkie-night], [data-theme-mode="dark"]) .laolao-tool-stream-foote
   )
   :is(
     .chat-group--activity,
+    .chat-activity-group,
     .chat-activity-group__body,
     .chat-activity-group__body .chat-bubble--tool-shell,
     .chat-activity-group__body .chat-tools-inline,
     .chat-activity-group__body .chat-tool-msg-summary
   ) {
+  --pinkie-reduced-motion-duration: 0s;
   animation: none;
+}
+
+/* Old tool groups occupied both grid columns and their shell never had
+   rounded corners. Restore this only without the original sheet so the
+   still-installed owner remains untouched. */
+:where(
+    html:not(:has(link[href*="laolao-tool-stream.css"]:not([disabled]):not([data-pinkie-parked])))
+  )
+  .chat-group.tool
+  > .chat-group-messages {
+  grid-column: 1 / -1;
+}
+:where(
+    html:not(:has(link[href*="laolao-tool-stream.css"]:not([disabled]):not([data-pinkie-parked])))
+  )
+  .chat-group.tool
+  .chat-bubble--tool-shell {
+  border-radius: 0;
 }
