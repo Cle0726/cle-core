@@ -1414,7 +1414,7 @@ export function createOutputPreview(
     const paths = new Set([...entries.values()].map(({ item }) => sameFile(item.path)));
     for (
       let group: Element | null = reply;
-      group && !group.classList.contains("user");
+      group instanceof Element && !group.classList.contains("user");
       group = group.previousElementSibling
     ) {
       for (const attachment of group.querySelectorAll<HTMLElement>("[data-pk-attachment-path]")) {

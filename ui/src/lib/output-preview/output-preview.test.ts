@@ -407,6 +407,20 @@ describe("native output preview contract", () => {
       ),
     ).toEqual([false, true, false]);
   });
+  it("mounts into a shadow root, which has no class list", () => {
+    const { api } = frameFixture();
+    const root = box().attachShadow({ mode: "open" });
+    const report = { id: "a", path: "D:\\work\\report.pdf", title: "report.pdf" };
+    const entries = new Map([["a", { item: report, version: { v: 1, size: 20 } }]]);
+    expect(() =>
+      api.mountExisting(
+        root as unknown as Element,
+        entries,
+        () => {},
+        vi.fn(async () => text("")),
+      ),
+    ).not.toThrow();
+  });
   it("gives an image delivery its thumbnail inside the card", () => {
     const { api } = frameFixture();
     const reply = box(),
