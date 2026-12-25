@@ -239,11 +239,11 @@ describe("Pinkie shell", () => {
     expect(tab("all").textContent?.trim()).toBe("全部 3");
     expect(rows()).toHaveLength(3);
     expect(visible()).toEqual([]);
-    expect(menu().querySelector(".chat-controls__model-browser")?.hasAttribute("hidden")).toBe(
+    expect(menu().querySelector(".chat-controls__model-options")?.hasAttribute("hidden")).toBe(
       true,
     );
     tab("all").click();
-    expect(menu().querySelector(".chat-controls__model-browser")?.hasAttribute("hidden")).toBe(
+    expect(menu().querySelector(".chat-controls__model-options")?.hasAttribute("hidden")).toBe(
       false,
     );
   });
@@ -269,6 +269,52 @@ describe("Pinkie shell", () => {
       "anthropic/claude-sonnet-4-6",
       "xai/grok-4.5",
     ]);
+  });
+
+  it("shows only the catalog name on each populated All-tab row, retaining accessible routes", () => {
+    const extra = {
+      modelCatalog: [
+        ...CATALOG,
+        { id: "claude-sonnet-4-6", name: "Claude Sonnet", provider: "anthropic" },
+      ],
+      onRequestUpdate: () => paint(extra),
+    };
+    paint(extra);
+    tab("all").click();
+    const expected = new Map([
+      ["openai/gpt-5", "GPT-5"],
+      ["openai/gpt-5-mini", "GPT-5 Mini"],
+      ["deepseek/deepseek-chat", "DeepSeek Chat"],
+      ["anthropic/claude-sonnet-4-6", "Claude Sonnet"],
+    ]);
+    expect(new Set(visible())).toEqual(new Set(expected.keys()));
+    for (const option of rows()) {
+      const route = option.dataset.chatModelOption!;
+      expect(option.textContent?.trim()).toBe(expected.get(route));
+      expect(option.getAttribute("role")).toBe("option");
+      expect(option.closest("openclaw-tooltip")).toBeNull();
+      expect(option.getAttribute("title")).toBe(`模型来源：${route}`);
+      expect(option.getAttribute("aria-label")).toBe(`${expected.get(route)}，模型来源 ${route}`);
+    }
+    const name = container.querySelector<HTMLElement>("summary .pinkie-external-model-name");
+    expect(name?.title).toBe("GPT-5");
+    expect(name?.textContent).toBe("GPT-5");
+    expect(name?.parentElement?.getAttribute("aria-hidden")).toBe("true");
+    expect(row("gpt-5").getAttribute("aria-selected")).toBe("true");
+    expect(row("gpt-5").dataset.pinkieContext).toBe("400k");
+  });
+
+  it("resets the native rows on a repeated filter click and on arrow-key tab changes", () => {
+    paint();
+    const list = menu().querySelector<HTMLElement>(".chat-controls__model-options")!;
+    tab("all").click();
+    list.scrollTop = 77;
+    tab("all").click();
+    expect(list.scrollTop).toBe(0);
+    list.scrollTop = 44;
+    tab("all").dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+    expect(tab("openai").getAttribute("aria-pressed")).toBe("true");
+    expect(list.scrollTop).toBe(0);
   });
 
   it("keeps its discoverable surface and the empty state when the catalog has no rows", () => {
@@ -298,7 +344,7 @@ describe("Pinkie shell", () => {
     const empty = container.querySelector<HTMLElement>(".pinkie-model-empty")!;
     expect(empty.hidden).toBe(true);
     // Search and tabs sit above the browser, the empty line below it (injection order).
-    const browser = container.querySelector(".chat-controls__model-browser")!;
+    const browser = container.querySelector(".chat-controls__model-options")!;
     expect(
       search().compareDocumentPosition(browser) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();

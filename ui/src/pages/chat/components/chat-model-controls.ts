@@ -708,6 +708,25 @@ function formatCombinedPickerThinkingLabel(label: string): string {
   return label.replace(/^Inherited:\s*/u, "");
 }
 
+// Product themes paint stock provider browsers and rows. The native catalog uses
+// its own scroll surface; reset it for pointer and keyboard (synthesized click)
+// filter changes before the tab handler consumes the event.
+const resetNativeCatalogScroll = {
+  capture: true,
+  handleEvent(event: Event) {
+    if (
+      event.target instanceof Element &&
+      event.target.closest("[data-pinkie-model-filter]") &&
+      event.currentTarget instanceof HTMLElement
+    ) {
+      const list = event.currentTarget.querySelector<HTMLElement>(".chat-controls__model-options");
+      if (list) {
+        list.scrollTop = 0;
+      }
+    }
+  },
+};
+
 /** Move focus only when the closing picker owned it before the close. */
 export function closeChatModelPicker(details: HTMLDetailsElement | null): void {
   if (!details?.open) {
@@ -1057,19 +1076,19 @@ function renderChatModelReasoningSelect(params: {
       .filter((entry) => entry.available !== false)
       .map((entry) => [qualified(entry).toLowerCase(), entry]),
   );
-  // Rank existing advertised options using the same family-aware catalog
+  // Label and rank advertised options using the same family-aware catalog
   // presentation as Settings and the legacy picker. Do not use this list to
   // add or remove routes: the native availability check remains authoritative.
-  const presentationRank = nativeOwner
+  const surfacePresentation = nativeOwner
     ? new Map(
         groupedPresentationModels(toModelLikes(catalog), selectedModelValue).map((entry, rank) => [
           qualified(entry).toLowerCase(),
-          rank,
+          { rank, label: entry.name || entry.id },
         ]),
       )
-    : new Map<string, number>();
+    : new Map<string, { rank: number; label: string }>();
   const optionRank = (option: FoldedModelOption<ChatModelProviderOption>) =>
-    presentationRank.get(option.value.toLowerCase()) ?? Number.MAX_SAFE_INTEGER;
+    surfacePresentation.get(option.value.toLowerCase())?.rank ?? Number.MAX_SAFE_INTEGER;
   const surfaceOptions = nativeOwner
     ? displayOptions
         .filter((option) => availableRoutes.has(option.value.toLowerCase()))
@@ -1087,7 +1106,9 @@ function renderChatModelReasoningSelect(params: {
       const source = selected ? selectedModelValue : option.value;
       return {
         value: option.value,
-        label: formatCombinedPickerModelOptionLabel(option, selected),
+        label:
+          surfacePresentation.get(option.value.toLowerCase())?.label ??
+          formatCombinedPickerModelOptionLabel(option, selected),
         providerLabel: formatChatModelProviderLabel(option.provider),
         sources: option.sources,
         route: source,
@@ -1106,74 +1127,83 @@ function renderChatModelReasoningSelect(params: {
     const selected = entry.sources.includes(selectedModelValue);
     const surfaceRow = surface?.row(entry.value);
     const modelLabel = surfaceRow?.label ?? formatCombinedPickerModelOptionLabel(entry, selected);
-    return html`
-      <div class="chat-controls__combined-model">
-        <openclaw-tooltip .content=${modelLabel}>
-          <button
-            class="chat-controls__inline-select-option chat-controls__combined-model-option ${selected
-              ? "chat-controls__inline-select-option--selected"
-              : ""}"
-            data-chat-model-option=${entry.value}
-            data-pinkie-brand=${surfaceRow?.brand ?? nothing}
-            data-pinkie-context=${surfaceRow?.context ?? nothing}
-            data-pinkie-family=${nativeOwner && entry.family ? entry.value : nothing}
-            title=${surfaceRow?.title ?? nothing}
-            aria-label=${surfaceRow?.ariaLabel ?? nothing}
-            style=${surfaceRow ? surfaceRowStyle(surfaceRow) : nothing}
-            ?hidden=${surfaceRow?.hidden ?? false}
-            ?data-pinkie-filter-hidden=${surfaceRow?.hidden ?? false}
-            ?data-chat-model-highlighted=${surfaceRow?.highlighted ?? false}
-            role="option"
-            aria-selected=${selected ? "true" : "false"}
-            type="button"
-            ?disabled=${disabled}
-            @click=${(event: MouseEvent) => {
-              event.stopPropagation();
-              if (disabled || selected) {
-                event.preventDefault();
-                return;
-              }
-              const draft = ensureChatModelPickerDraft(draftStore, {
-                fastModeValue: initialFastModeValue,
-                modelValue: initialModelValue,
-                sessionKey,
-                thinkingValue: initialThinkingValue,
-              });
-              const patched = applyChatModelOptionSelection({
-                catalog,
-                thinkingValue: draft.thinkingValue,
-                value: entry.value,
-                family: entry.family ? entry.value : "",
-              });
-              draft.modelValue = patched.model;
-              draft.thinkingValue = patched.thinkingValue;
-              // A different model gets its own slider ladder.
-              draft.familyStops = undefined;
-              draft.familyStopsKey = undefined;
-              if (nativeOwner) {
-                draft.tier = undefined;
-                draft.resetTierChoice = patched.model !== draft.initialModelValue;
-              }
-              onRequestUpdate?.();
-            }}
-          >
-            <span class="chat-controls__model-option-copy">
-              <span class="chat-controls__model-option-title">${modelLabel}</span>
-              <span class="chat-controls__model-option-provider">
-                ${formatChatModelProviderLabel(entry.provider)}
+    const button = html`
+      <button
+        class=${surfaceRow
+          ? "chat-controls__native-model-option"
+          : `chat-controls__inline-select-option chat-controls__combined-model-option ${selected ? "chat-controls__inline-select-option--selected" : ""}`}
+        data-chat-model-option=${entry.value}
+        data-pinkie-brand=${surfaceRow?.brand ?? nothing}
+        data-pinkie-context=${surfaceRow?.context ?? nothing}
+        data-pinkie-family=${nativeOwner && entry.family ? entry.value : nothing}
+        title=${surfaceRow?.title ?? nothing}
+        aria-label=${surfaceRow
+          ? `${modelLabel}，模型来源 ${selected ? selectedModelValue : entry.value}`
+          : nothing}
+        style=${surfaceRow ? surfaceRowStyle(surfaceRow) : nothing}
+        ?hidden=${surfaceRow?.hidden ?? false}
+        ?data-pinkie-filter-hidden=${surfaceRow?.hidden ?? false}
+        ?data-chat-model-highlighted=${surfaceRow?.highlighted ?? false}
+        role="option"
+        aria-selected=${selected ? "true" : "false"}
+        type="button"
+        ?disabled=${disabled}
+        @click=${(event: MouseEvent) => {
+          event.stopPropagation();
+          if (disabled || selected) {
+            event.preventDefault();
+            return;
+          }
+          const draft = ensureChatModelPickerDraft(draftStore, {
+            fastModeValue: initialFastModeValue,
+            modelValue: initialModelValue,
+            sessionKey,
+            thinkingValue: initialThinkingValue,
+          });
+          const patched = applyChatModelOptionSelection({
+            catalog,
+            thinkingValue: draft.thinkingValue,
+            value: entry.value,
+            family: entry.family ? entry.value : "",
+          });
+          draft.modelValue = patched.model;
+          draft.thinkingValue = patched.thinkingValue;
+          // A different model gets its own slider ladder.
+          draft.familyStops = undefined;
+          draft.familyStopsKey = undefined;
+          if (nativeOwner) {
+            draft.tier = undefined;
+            draft.resetTierChoice = patched.model !== draft.initialModelValue;
+          }
+          onRequestUpdate?.();
+        }}
+      >
+        ${surfaceRow
+          ? modelLabel
+          : html`
+              <span class="chat-controls__model-option-copy">
+                <span class="chat-controls__model-option-title">${modelLabel}</span>
+                <span class="chat-controls__model-option-provider">
+                  ${formatChatModelProviderLabel(entry.provider)}
+                </span>
               </span>
-            </span>
-            <span
-              class="chat-controls__inline-select-check"
-              aria-hidden="true"
-              ?hidden=${!selected}
-            >
-              ${icons.check}
-            </span>
-          </button>
-        </openclaw-tooltip>
-      </div>
+              <span
+                class="chat-controls__inline-select-check"
+                aria-hidden="true"
+                ?hidden=${!selected}
+              >
+                ${icons.check}
+              </span>
+            `}
+      </button>
     `;
+    // The native catalog already announces the qualified route and exposes it
+    // via title. A second, custom hover balloon would obscure adjacent options.
+    return surfaceRow
+      ? button
+      : html`<div class="chat-controls__combined-model">
+          <openclaw-tooltip .content=${modelLabel}>${button}</openclaw-tooltip>
+        </div>`;
   };
   const renderedGroups = surface && !catalog.length ? [] : orderedProviderGroups;
   return html`
@@ -1261,9 +1291,15 @@ function renderChatModelReasoningSelect(params: {
           }
         }}
       >
-        <span class="chat-controls__inline-select-label"
-          >${nativeOwner ? nativeTriggerModel : triggerLabel}</span
-        >
+        ${nativeOwner
+          ? html`<span
+              class="chat-controls__inline-select-label pinkie-trigger-label"
+              aria-hidden="true"
+              ><span class="pinkie-external-model-name" title=${nativeTriggerModel}
+                >${nativeTriggerModel}</span
+              ></span
+            >`
+          : html`<span class="chat-controls__inline-select-label">${triggerLabel}</span>`}
         <span class="chat-controls__inline-select-icon" aria-hidden="true">
           ${icons.chevronDown}
         </span>
@@ -1276,11 +1312,15 @@ function renderChatModelReasoningSelect(params: {
         data-pinkie-picker-surface=${surface ? "1" : nothing}
         aria-busy=${nativeOwner ? String(!params.catalogReady) : nothing}
         ?data-pinkie-keyboard=${surface?.keyboard ?? false}
+        @click=${nativeOwner ? resetNativeCatalogScroll : nothing}
         @pointerdown=${() => surface?.onPointerDown()}
         ${nativePickerLayout(nativeOwner, view)}
       >
         ${surface?.head ?? nothing}
-        <div class="chat-controls__model-browser" ?hidden=${surface?.view.visible === 0}>
+        <div
+          class=${surface ? "chat-controls__model-options" : "chat-controls__model-browser"}
+          ?hidden=${surface?.view.visible === 0}
+        >
           <div class="chat-controls__provider-list" aria-label=${t("sessionsView.provider")}>
             <div class="chat-controls__inline-select-section-label">
               ${t("sessionsView.provider")}

@@ -200,25 +200,23 @@
           return;
         }
         try {
-          if (window.localStorage.getItem("laolao:active-mode") !== "metre") {
-            return;
-          }
           const url = new URL(window.location.href);
-          if (
-            url.searchParams.get("laolao-dock") === "1" ||
-            url.searchParams.get("laolao-switch") === "1" ||
-            window.sessionStorage.getItem("laolao:skip-entry-splash") === "1"
-          ) {
+          if (url.searchParams.get("laolao-dock") === "1") {
             return;
           }
-          // An explicitly routed ordinary mode takes precedence over the
-          // saved mode. A routed Metre without a saved choice is not a cold
-          // restoration and is left to its existing native controller.
-          if (
-            /^agent:(?:main|chat|project|thinking|learning|unrestricted):/.test(
-              url.searchParams.get("session") ?? "",
-            )
-          ) {
+          const switching =
+            url.searchParams.get("laolao-switch") === "1" ||
+            window.sessionStorage.getItem("laolao:skip-entry-splash") === "1";
+          let carriedMode;
+          if (switching) {
+            try {
+              carriedMode = JSON.parse(window.sessionStorage.getItem("laolao:mode-handoff"))?.mode;
+            } catch {}
+          }
+          // The active handoff overrides an explicit route, which overrides storage.
+          const agent = /^agent:([a-z]+):/.exec(url.searchParams.get("session") ?? "")?.[1];
+          const mode = carriedMode || agent || window.localStorage.getItem("laolao:active-mode");
+          if (mode !== "metre") {
             return;
           }
           root.setAttribute("data-laolao-splash-metre", "");
