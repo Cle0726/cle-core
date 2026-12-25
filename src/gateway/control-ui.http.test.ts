@@ -1770,6 +1770,32 @@ describe("handleControlUiHttpRequest", () => {
     });
   });
 
+  // 成品预览用的 pdf.js 是 .mjs 加 .wasm：发成二进制流，浏览器会拒绝加载，PDF 预览就没了。
+  it("serves ES modules and wasm with types a browser will run", async () => {
+    await withControlUiRoot({
+      fn: async (tmp) => {
+        await fs.writeFile(path.join(tmp, "vendor-pdf.mjs"), "export const ok = 1;");
+        await fs.writeFile(path.join(tmp, "vendor-pdf.wasm"), "\0asm");
+
+        for (const [url, expectedType] of [
+          ["/vendor-pdf.mjs", "application/javascript; charset=utf-8"],
+          ["/vendor-pdf.wasm", "application/wasm"],
+        ] as const) {
+          const { res } = await runControlUiRequest({ url, method: "GET", rootPath: tmp });
+          expect(res.statusCode, `expected ${url} to be served`).toBe(200);
+          expect(res["setHeader"]).toHaveBeenCalledWith("Content-Type", expectedType);
+        }
+        // 缺文件时给 404，而不是把首页当模块发回去。
+        const { res } = await runControlUiRequest({
+          url: "/missing.mjs",
+          method: "GET",
+          rootPath: tmp,
+        });
+        expect(res.statusCode).toBe(404);
+      },
+    });
+  });
+
   it("does not handle POST to root-mounted paths (plugin webhook passthrough)", async () => {
     await withControlUiRoot({
       fn: async (tmp) => {
