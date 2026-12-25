@@ -680,8 +680,14 @@ export function mountSettingsUserCards(
         ctx?.config?.current?.serverVersion ||
         ctx?.gateway?.snapshot?.hello?.server?.version ||
         "暂不可用";
-      version.textContent = String(value);
-      kernelNote.textContent = kernelCredit(value);
+      const versionText = String(value);
+      const creditText = kernelCredit(value);
+      if (version.textContent !== versionText) {
+        version.textContent = versionText;
+      }
+      if (kernelNote.textContent !== creditText) {
+        kernelNote.textContent = creditText;
+      }
     }
     function bindVersion() {
       const ctx = shellContext();
