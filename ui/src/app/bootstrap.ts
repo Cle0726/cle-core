@@ -15,6 +15,7 @@ import { createChannelCapability } from "../lib/channels/index.ts";
 import { createRuntimeConfigCapability } from "../lib/config/index.ts";
 import { syncNightMode } from "../lib/night-mode-boot.ts";
 import { createSessionCapability } from "../lib/sessions/index.ts";
+import { cssTextScale } from "../lib/text-size/text-size.ts";
 import { createWorkboardCapability } from "../lib/workboard/capability.ts";
 import { createAgentSelectionCapability } from "./agent-selection.ts";
 import { createBrowserHistory, resolveControlUiBasePath } from "./browser.ts";
@@ -72,7 +73,10 @@ function applyStartupPresentation(settings: ReturnType<typeof loadSettings>): vo
   root.dataset.theme = resolvedTheme;
   root.dataset.themeMode = resolvedTheme.endsWith("light") ? "light" : "dark";
   root.style.colorScheme = root.dataset.themeMode;
-  root.style.setProperty("--control-ui-text-scale", `${(settings.textScale ?? 100) / 100}`);
+  root.style.setProperty(
+    "--control-ui-text-scale",
+    `${cssTextScale(window, settings.textScale ?? 100)}`,
+  );
   syncCustomThemeStyleTag(settings.customTheme);
   // K6-17: data-theme-mode just changed; refresh html[data-pinkie-night].
   syncNightMode();

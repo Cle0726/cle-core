@@ -17,6 +17,10 @@ on:
         options:
           - pinkie
           - bare
+      pinkie_ref:
+        description: super-pinkie branch or SHA to inject (pinkie mode)
+        type: string
+        default: main
       runs_on:
         description: 'Runner labels as JSON (e.g. ["self-hosted","cle-core"]); empty = vars.CLE_SHOTS_RUNS_ON or ubuntu-latest'
         type: string
@@ -140,6 +144,7 @@ jobs:
         env:
           NODE_OPTIONS: --max-old-space-size=10240
           OPENCLAW_TSDOWN_MAX_OLD_SPACE_MB: "10240"
+          PINKIE_REF: ${{ inputs.pinkie_ref || 'main' }}
         run: |
           if [ "${{ steps.path.outputs.fast }}" = "true" ]; then
             mkdir -p "$RUNNER_TEMP/cle-pack"
@@ -148,7 +153,9 @@ jobs:
             node scripts/build-cle-core.mjs
             node --import tsx scripts/pack-cle-core.mjs --out-dir "$RUNNER_TEMP/cle-pack"
           fi
-          git clone --depth=1 --branch main https://github.com/Cle0726/super-pinkie.git "$RUNNER_TEMP/super-pinkie"
+          git init -q "$RUNNER_TEMP/super-pinkie"
+          git -C "$RUNNER_TEMP/super-pinkie" fetch -q --depth=1 https://github.com/Cle0726/super-pinkie.git "$PINKIE_REF"
+          git -C "$RUNNER_TEMP/super-pinkie" checkout -q FETCH_HEAD
           tgz="$(ls "$RUNNER_TEMP"/cle-pack/*.tgz | head -n 1)"
           prefix="$RUNNER_TEMP/cle-prefix"
           pkg_ver="$(tar -xOf "$tgz" package/package.json | node -e "const p = JSON.parse(require('node:fs').readFileSync(0, 'utf8')); process.stdout.write(p.version)")"
