@@ -762,7 +762,10 @@ html[data-laolao-classic-shell="1"][data-laolao-classic-shell="1"]:where(
 }
 
 /* At the runtime's mobile breakpoint navigation is already a drawer. Give
-   that overlay no permanent grid track, including 860px verification. */
+   that overlay no permanent grid track, including 860px verification.
+   Pair the two column tracks with the two-column named-area map: below
+   850px the subtraction sheet's one-column map would otherwise assign
+   content to the zero-width drawer track after returning from Settings. */
 @media (max-width: 1100px) {
   html[data-laolao-classic-shell="1"][data-laolao-classic-shell="1"]:not(
       [data-laolao-plain-composer]
@@ -774,6 +777,7 @@ html[data-laolao-classic-shell="1"][data-laolao-classic-shell="1"]:where(
     body
     .shell.shell--chat {
     grid-template-columns: 0 minmax(0, 1fr);
+    grid-template-areas: "nav topbar" "nav content";
   }
 }
 
