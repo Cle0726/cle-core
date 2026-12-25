@@ -63,6 +63,8 @@ type AssistantStreamData = {
 type AssistantStreamDelivery = {
   data: AssistantStreamData;
   emitPartialReply: boolean;
+  /** Already on the gateway chat screen; only the channel callbacks still need it. */
+  shown?: boolean;
 };
 
 /** Mutable subscription state shared by embedded-agent event handlers. */

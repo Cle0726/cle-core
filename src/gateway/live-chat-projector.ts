@@ -18,17 +18,18 @@ export const MAX_LIVE_CHAT_BUFFER_CHARS = 500_000;
 /** Normalizes assistant event payloads that contain a snapshot, a delta, or both. */
 export function resolveAssistantLiveChatInput(
   data: unknown,
-): { text: string; delta: string } | undefined {
+): { text: string; delta: string; replace?: true } | undefined {
   if (!data || typeof data !== "object") {
     return undefined;
   }
-  const record = data as { text?: unknown; delta?: unknown };
+  const record = data as { text?: unknown; delta?: unknown; replace?: unknown };
   if (typeof record.text !== "string" && typeof record.delta !== "string") {
     return undefined;
   }
   return {
     text: typeof record.text === "string" ? record.text : "",
     delta: typeof record.delta === "string" ? record.delta : "",
+    ...(record.replace === true ? { replace: true as const } : {}),
   };
 }
 
@@ -44,8 +45,12 @@ export function resolveMergedAssistantText(params: {
   previousText: string;
   nextText: string;
   nextDelta: string;
+  replace?: unknown;
 }): string {
   const { previousText, nextText, nextDelta } = params;
+  if (params.replace === true && nextText) {
+    return capLiveAssistantBuffer(nextText);
+  }
   if (nextText && previousText) {
     if (nextText.startsWith(previousText) && nextText.length > previousText.length) {
       return capLiveAssistantBuffer(nextText);
