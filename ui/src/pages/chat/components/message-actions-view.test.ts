@@ -152,7 +152,9 @@ describe("并排再答 key", () => {
     const host = document.createElement("div");
     group.append(host);
     pane.append(group);
-    document.body.append(pane);
+    // This fixture verifies ancestor forwarding, not ChatPane lifecycle.
+    // Keep it detached: another non-isolated suite may have registered the
+    // actual pane under this tag, whose connectedCallback needs an app host.
     const start = vi.fn();
     const startComparison = vi.fn();
     mount({ sideBySide: { start, startComparison } as SideBySideStarter }, host);
