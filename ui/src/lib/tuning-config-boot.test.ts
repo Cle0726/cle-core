@@ -3,6 +3,7 @@
 // K6-17 tuning boot: behaviour contract of the native PinkieTuning store
 // (laolao-tuning.js): precedence, persistence, events, ease overlay, bridge.
 import { describe, expect, it } from "vitest";
+import { installPageWarmup } from "./page-warmup-boot.ts";
 import { createPinkieTuning, installPinkieTuning } from "./tuning-config-boot.ts";
 
 const KEY = "pinkie.tuning.v1";
@@ -179,4 +180,31 @@ describe("installPinkieTuning", () => {
     expect(installPinkieTuning(foreign as never)).not.toBeNull();
     expect(foreign.Pinkie).toBe("legacy");
   });
+});
+
+it("publishes a saved non-default preset before the first native warmup consumer runs", () => {
+  const { target } = makeTarget({
+    version: 1,
+    level: "saver",
+    values: { "history.maxChars": 500000 },
+  });
+  const doc = document.implementation.createHTMLDocument("synthetic warmup");
+  target.document = doc;
+  target.location = new URL("http://fixture.test/overview");
+  target.requestIdleCallback = () => 0;
+  const api = installPinkieTuning(target as never)!;
+  expect(api.pixelRatio(2)).toBe(1);
+  expect(api.num("history.maxChars", 240000)).toBe(500000);
+  const consumer = installPageWarmup(target as never)!;
+  try {
+    for (let i = 0; i < 8; i += 1) {
+      consumer.warmRoute(`http://fixture.test/settings-${i}`);
+    }
+    // The native consumer uses the actual installed store from its very
+    // first call, not a mock num() implementation or delayed change event.
+    expect(consumer.warmedRoutes.size).toBe(4);
+    expect(doc.querySelectorAll('link[rel="prefetch"]')).toHaveLength(4);
+  } finally {
+    consumer.dispose();
+  }
 });

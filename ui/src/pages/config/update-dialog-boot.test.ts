@@ -230,6 +230,38 @@ describe("Windows updater flow (pywebview api)", () => {
     expect(dialog()?.dataset.stage).toBe("current");
   });
 
+  it("rejects clicks from detached dialogs and never paints or closes a replacement DOM owner", async () => {
+    const { api, calls } = windowsApi();
+    boot = installUpdateDialog({ document, localStorage: memoryStorage(), pywebview: { api } });
+    const offer = { available: true, ready: true, version: "3.1", currentVersion: "3.0" };
+    expect(boot?.bridge.open(offer)).toBe(true);
+    const stalePrimary = $(".pinkie-upd__primary");
+    const staleClose = $(".pinkie-upd__close");
+    staleClose.click();
+    expect(boot?.bridge.open(offer)).toBe(true);
+    stalePrimary.click();
+    staleClose.click();
+    expect(dialog()?.dataset.stage).toBe("ready");
+    expect(calls).toHaveLength(0);
+    const currentPrimary = $(".pinkie-upd__primary");
+    currentPrimary.click();
+    expect(calls.map(({ method }) => method)).toEqual(["apply"]);
+    calls[0].settle.resolve({ started: false, message: "not started" });
+    await flush();
+    expect(dialog()?.dataset.stage).toBe("error");
+    const old = dialog()!;
+    const foreign = document.createElement("div");
+    foreign.id = UPDATE_DIALOG_ID;
+    foreign.textContent = "replacement";
+    old.replaceWith(foreign);
+    currentPrimary.click();
+    expect(boot?.bridge.open(offer)).toBe(false);
+    boot?.dispose();
+    expect(foreign.isConnected).toBe(true);
+    expect(foreign.textContent).toBe("replacement");
+    expect(calls).toHaveLength(1);
+  });
+
   it("ignores progress when no request is running", () => {
     const { api } = windowsApi();
     const target: UpdateDialogTarget = {
@@ -259,6 +291,25 @@ describe("Windows updater flow (pywebview api)", () => {
     expect(dialog()?.dataset.stage).toBe("error");
     expect($(".pinkie-upd__switch").hidden).toBe(true);
     expect(mirror.getAttribute("aria-checked")).toBe("true");
+  });
+
+  it("does not change the selected route through hidden controls during an in-flight or verified update", async () => {
+    const { api, calls } = windowsApi();
+    const storage = memoryStorage({ [UPDATE_ROUTE_KEY]: "official" });
+    boot = installUpdateDialog({ document, localStorage: storage, pywebview: { api } });
+    boot?.bridge.open({ available: true, version: "3.0.0" });
+    $(".pinkie-upd__primary").click();
+    const mirror = $('[data-route="mirror"]');
+    mirror.click();
+    expect(calls.map(({ method, args }) => [method, args])).toEqual([["prepare", ["official"]]]);
+    expect(storage.data.get(UPDATE_ROUTE_KEY)).toBe("official");
+    calls[0].settle.resolve({ ready: true });
+    await flush();
+    expect(dialog()?.dataset.stage).toBe("ready");
+    mirror.click();
+    expect(calls).toHaveLength(1);
+    expect(dialog()?.dataset.stage).toBe("ready");
+    expect(storage.data.get(UPDATE_ROUTE_KEY)).toBe("official");
   });
 
   it("closes on Escape and returns focus to the opener, except while installing", async () => {
@@ -508,6 +559,105 @@ describe("macOS updater flow (laolaoUpdate message handler)", () => {
     expect(dialog()?.dataset.stage).toBe("ready");
     expect(text(".pinkie-upd__summary > span")).toBe("碧琪的 macOS 新变化");
     expect(text(".pinkie-upd__notes li span")).toBe("安装完成后自动回来");
+  });
+
+  it("preserves the final platform receipt, keeps the same prepare in background, and does not restart a check after install is accepted", async () => {
+    const messages: { action: string; request: number; route?: string }[] = [];
+    const target: UpdateDialogTarget = {
+      document,
+      localStorage: memoryStorage({ [UPDATE_ROUTE_KEY]: "mirror" }),
+      __pinkieMacUpdaterV2: true,
+      webkit: {
+        messageHandlers: { laolaoUpdate: { postMessage: (m) => void messages.push(m as never) } },
+      },
+    };
+    boot = installUpdateDialog(target);
+    const respond = target[RESULT_KEY] as (id: number, value: unknown) => void;
+    const progress = target[PROGRESS_KEY] as (value: unknown) => void;
+    boot?.bridge.open();
+    respond(messages[0].request, { available: true, version: "3.0.0", currentVersion: "2.9.0" });
+    await flush();
+    $(".pinkie-upd__primary").click();
+    expect(messages[1]).toMatchObject({ action: "prepare", route: "mirror" });
+    progress({
+      stage: "download",
+      downloaded: 1048576,
+      total: 4194304,
+      bytesPerSecond: 1048576,
+      etaSeconds: 3,
+    });
+    expect($(".pinkie-upd__track").getAttribute("aria-valuenow")).toBe("25");
+    $(".pinkie-upd__primary").click();
+    expect(dialog()).toBeNull();
+    boot?.bridge.open();
+    expect(dialog()?.dataset.stage).toBe("download");
+    expect(messages).toHaveLength(2);
+    progress({ stage: "verify" });
+    progress({ stage: "metadata", version: "3.1.0", notes: "新说明\n第二条" });
+    respond(messages[1].request, {
+      ready: true,
+      available: true,
+      version: "3.1.0",
+      currentVersion: "3.0.0",
+      manualUrl: "https://example.invalid/manual-fixture",
+    });
+    await flush();
+    expect(dialog()?.dataset.stage).toBe("ready");
+    expect(boot?.state().info).toMatchObject({
+      currentVersion: "3.0.0",
+      manualUrl: "https://example.invalid/manual-fixture",
+      version: "3.1.0",
+      notes: "新说明\n第二条",
+    });
+    $(".pinkie-upd__primary").click();
+    expect(messages[2].action).toBe("apply");
+    respond(messages[2].request, { started: false, message: "暂时无法安装" });
+    await flush();
+    expect(dialog()?.dataset.stage).toBe("error");
+    expect($<HTMLAnchorElement>(".pinkie-upd__manual").href).toBe(
+      "https://example.invalid/manual-fixture",
+    );
+    $(".pinkie-upd__primary").click();
+    expect(messages[3].action).toBe("apply");
+    respond(messages[3].request, { started: true });
+    await flush();
+    expect(dialog()?.dataset.stage).toBe("install");
+    boot?.bridge.open();
+    expect(messages).toHaveLength(4);
+    expect(dialog()?.dataset.stage).toBe("install");
+    expect(boot?.bridge.showInstalled({ version: "3.1.0", notes: "新的安装" })).toBe(false);
+  });
+
+  it("never lets a disposed bridge delete a replacement, reopen, or accept its old result ID in a new owner", async () => {
+    const messages: { action: string; request: number }[] = [];
+    const target: UpdateDialogTarget = {
+      document,
+      localStorage: memoryStorage(),
+      __pinkieMacUpdaterV2: true,
+      webkit: {
+        messageHandlers: { laolaoUpdate: { postMessage: (m) => void messages.push(m as never) } },
+      },
+    };
+    const old = installUpdateDialog(target)!;
+    old.bridge.open();
+    const staleId = messages[0].request;
+    const foreign = () => undefined;
+    target[PROGRESS_KEY] = foreign;
+    old.dispose();
+    expect(target[PROGRESS_KEY]).toBe(foreign);
+    expect(old.bridge.open()).toBe(false);
+    expect(dialog()).toBeNull();
+    delete target[PROGRESS_KEY];
+    boot = installUpdateDialog(target);
+    boot?.bridge.open();
+    expect(messages[1].request).not.toBe(staleId);
+    const respond = target[RESULT_KEY] as (id: unknown, value: unknown) => void;
+    respond(staleId, { available: true, version: "9.9" });
+    await flush();
+    expect(dialog()?.dataset.stage).toBe("check");
+    respond(messages[1].request, { available: false });
+    await flush();
+    expect(dialog()?.dataset.stage).toBe("current");
   });
 
   it("times a request out into the error stage", async () => {

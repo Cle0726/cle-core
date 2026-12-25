@@ -643,7 +643,12 @@ export function createBuddyRigImageCache(
     if (existing) {
       return existing;
     }
-    const promise = loadImage(src).then((img) => ({ img, ...analyse(img) }));
+    let promise: Promise<BuddyRigPreparedImage>;
+    try {
+      promise = loadImage(src).then((img) => ({ img, ...analyse(img) }));
+    } catch (error) {
+      promise = Promise.reject(error);
+    }
     cache.set(src, promise);
     return promise;
   };
@@ -773,6 +778,7 @@ export class BuddyRig implements BuddyRigHandle {
   private last = 0;
   private lastDraw = 0;
   private raf = 0;
+  private frameActive = false;
   private ticket = 0;
   private dead = false;
   private paused = false;
@@ -981,7 +987,12 @@ export class BuddyRig implements BuddyRigHandle {
     this.ticket += 1;
     const ticket = this.ticket;
     // 图没加载出来：留着当前这张，不在控制台冒未处理的 reject（L93 fix）
-    const data = await this.prepareImageFn(src).catch(() => null);
+    let data: BuddyRigPreparedImage;
+    try {
+      data = await this.prepareImageFn(src);
+    } catch {
+      return false;
+    }
     if (!data || ticket !== this.ticket || this.dead || !this.gl) {
       return false;
     }
@@ -1000,6 +1011,12 @@ export class BuddyRig implements BuddyRigHandle {
       this.items.set(src, item);
     }
     if (this.front === item) {
+      // The latest selection returned to the displayed image. Do not let a
+      // prior crossfade finish and overwrite that newer choice.
+      if (this.back) {
+        this.back = null;
+        this.kick();
+      }
       return true;
     }
     if (!this.front) {
@@ -1172,7 +1189,14 @@ export class BuddyRig implements BuddyRigHandle {
   }
 
   public kick(): void {
-    if (!this.raf && !this.dead && !this.paused && !this.doc.hidden && !this.isResting()) {
+    if (
+      !this.raf &&
+      !this.frameActive &&
+      !this.dead &&
+      !this.paused &&
+      !this.doc.hidden &&
+      !this.isResting()
+    ) {
       this.last = 0;
       this.raf = this.rafFn((timestamp) => {
         this.frame(timestamp);
@@ -1200,6 +1224,34 @@ export class BuddyRig implements BuddyRigHandle {
     if (this.isResting()) {
       return;
     }
+    // aim(), impulse() and onReady can call kick() while this frame is drawing.
+    // Only the outer frame schedules its successor: otherwise rest/pause can
+    // cancel only one of two queued callbacks and the mesh speeds up.
+    this.frameActive = true;
+    try {
+      this.drawFrame(now);
+    } finally {
+      this.frameActive = false;
+    }
+    if (
+      !this.raf &&
+      !this.dead &&
+      !this.paused &&
+      !this.doc.hidden &&
+      !this.isResting() &&
+      this.front &&
+      this.gl
+    ) {
+      this.raf = this.rafFn((timestamp) => {
+        this.frame(timestamp);
+      });
+    }
+  }
+
+  private drawFrame(now: number): void {
+    if (!this.front) {
+      return;
+    }
     this.visCheck += 1;
     if (this.visCheck % 20 === 0) {
       const checkVis = this.figure.checkVisibility as
@@ -1212,9 +1264,6 @@ export class BuddyRig implements BuddyRigHandle {
     }
     if (this.hiddenNow) {
       this.last = now;
-      this.raf = this.rafFn((timestamp) => {
-        this.frame(timestamp);
-      });
       return;
     }
 
@@ -1336,9 +1385,6 @@ export class BuddyRig implements BuddyRigHandle {
       this.draw(mix, m);
       this.lastDraw = now;
     }
-    this.raf = this.rafFn((timestamp) => {
-      this.frame(timestamp);
-    });
   }
 
   private draw(mix: number, m: BuddyRigMoodConfig): void {
