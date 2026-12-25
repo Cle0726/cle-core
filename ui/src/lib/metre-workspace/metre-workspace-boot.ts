@@ -62,7 +62,19 @@ function resolvePoll(domWatch: unknown): PollFn {
   const owner = watch as { poll: (refresh: () => void, interval: number) => unknown };
   return (fn, ms) => {
     const cancel = owner.poll(fn, ms);
-    return typeof cancel === "function" ? (cancel as () => void) : () => {};
+    if (typeof cancel === "function") {
+      return cancel as () => void;
+    }
+    // Both the native and injected domWatch publish a TimerHandle with stop().
+    // Keep its receiver: dropping the handle leaks the shared 1500ms poll when
+    // the workspace is detached and later mounted again.
+    if (cancel && typeof cancel === "object") {
+      const stop = (cancel as { stop?: unknown }).stop;
+      if (typeof stop === "function") {
+        return () => stop.call(cancel);
+      }
+    }
+    return () => {};
   };
 }
 
