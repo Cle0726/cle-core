@@ -13,6 +13,7 @@ import {
   presetChanges,
   resultNeedsRestart,
   type PresetId,
+  type ConfigChange,
 } from "./user-settings-rules.ts";
 
 export type ConfigRequest = (method: string, params: Record<string, unknown>) => Promise<unknown>;
@@ -49,14 +50,23 @@ export async function savePermissionPreset(
   id: PresetId,
   extraParams: Record<string, unknown> = {},
 ): Promise<{ restartRequired: boolean }> {
+  return saveSettingsPatch(request, (config) => presetChanges(id, config), extraParams);
+}
+
+/** Apply one explicit user edit against a fresh source snapshot; never overwrite unrelated fields. */
+export async function saveSettingsPatch(
+  request: ConfigRequest,
+  changes: (config: Record<string, unknown>) => ConfigChange[],
+  extraParams: Record<string, unknown> = {},
+): Promise<{ restartRequired: boolean }> {
   const snapshot = await request("config.get", {});
   const config = configFromSnapshot(snapshot);
   const baseHash = isObject(snapshot) ? snapshot.hash : undefined;
-  if (!config || typeof baseHash !== "string") {
+  if (!config || typeof baseHash !== "string" || !baseHash.trim()) {
     throw new Error("Config hash missing; reload and retry.");
   }
   const next = structuredClone(config);
-  for (const [path, value] of presetChanges(id, config)) {
+  for (const [path, value] of changes(config)) {
     setPath(next, path, value);
   }
   const result = await request("config.apply", {
@@ -64,8 +74,13 @@ export async function savePermissionPreset(
     baseHash,
     ...extraParams,
   });
-  if (isObject(result) && result.ok === false) {
-    throw new Error(String(result.error ?? result.message ?? "The gateway rejected this change."));
+  if (!isObject(result) || result.ok !== true) {
+    throw new Error(
+      String(
+        (isObject(result) && (result.error ?? result.message)) ||
+          "The gateway did not confirm this change.",
+      ),
+    );
   }
   return { restartRequired: resultNeedsRestart(result) };
 }

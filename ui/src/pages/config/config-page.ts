@@ -461,7 +461,12 @@ export class ConfigPage extends LitElement {
       const configState = this.context.runtimeConfig.state;
       const configObject =
         asConfigRecord(configState.configForm ?? configState.configSnapshot?.config) ?? {};
-      this.settingsUserOverlay.sync(this.renderWorkspace(this.renderQuickConfig(configObject)));
+      const content = this.renderQuickConfig(configObject);
+      this.settingsUserOverlay.sync(
+        this.ownerDocument.documentElement.dataset.pinkieNativeGlass === "1"
+          ? content
+          : this.renderWorkspace(content),
+      );
     } else {
       this.settingsUserOverlay.dispose();
     }
@@ -1022,9 +1027,10 @@ export class ConfigPage extends LitElement {
     if (this.pageId !== "config") {
       return nothing;
     }
+    const product = this.ownerDocument.documentElement.dataset.pinkieNativeGlass === "1";
     const modes = [
-      ["quick", "Simple"],
-      ["advanced", "Advanced"],
+      ["quick", product ? "常用" : "Simple"],
+      ["advanced", product ? "高级" : "Advanced"],
     ] as const;
     return html`
       <div

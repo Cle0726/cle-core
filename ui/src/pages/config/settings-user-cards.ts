@@ -1,11 +1,13 @@
 import type { ApplicationContext } from "../../app/context.ts";
 import type { MetreLockBridge } from "../../lib/metre-lock/metre-lock.ts";
 import type { NativeRpcController, NativeRpcPrefs } from "../../lib/native-rpc/index.ts";
+import { productSettingsPanel } from "./product-settings-panel.ts";
 import {
   isAbsoluteProjectPath,
   pickSettingsProjectFolder,
   type FolderWindow,
 } from "./project-folder-picker.ts";
+import type { QuickSettingsProps } from "./quick.ts";
 import { guardPresentation, kernelCredit } from "./user-settings-rules.ts";
 
 export type SettingsRequest = (method: string, params: Record<string, unknown>) => Promise<unknown>;
@@ -37,7 +39,11 @@ const prefix = "pinkie-user-settings__";
 const record = (value: unknown): Record<string, unknown> =>
   value !== null && typeof value === "object" ? (value as Record<string, unknown>) : {};
 
-export function mountSettingsUserCards(root: HTMLElement, request: SettingsRequest): () => void {
+export function mountSettingsUserCards(
+  root: HTMLElement,
+  request: SettingsRequest,
+  settings: () => QuickSettingsProps | undefined = () => undefined,
+): () => void {
   const doc = root.ownerDocument;
   const win = doc.defaultView as SettingsWindow;
   const abort = new AbortController();
@@ -108,8 +114,26 @@ export function mountSettingsUserCards(root: HTMLElement, request: SettingsReque
     root.hidden = false;
     // The official service remains a Product-owned host capability. Mount its
     // existing UI only; never implement its trust/permission operations here.
-    win.Pinkie?.official?.mount?.(root);
-    win["__pinkieModelSetup"]?.mount?.(root);
+    const product = doc.documentElement.dataset.pinkieNativeGlass === "1";
+    const primary = product
+      ? productSettingsPanel({
+          root,
+          active,
+          signal,
+          request,
+          card,
+          row,
+          make,
+          button,
+          pressed,
+          status,
+          settings,
+        })
+      : null;
+    if (!product) {
+      win.Pinkie?.official?.mount?.(root);
+      win["__pinkieModelSetup"]?.mount?.(root);
+    }
     const notify = card("bell", "通知与快捷", "碧琪在后台做完事或等你回答时，用系统通知告诉你。");
     const notifyStatus = status(notify);
     let prefs: NativeRpcPrefs = {};
@@ -121,6 +145,7 @@ export function mountSettingsUserCards(root: HTMLElement, request: SettingsReque
         return;
       }
       prefs = value;
+      primary?.paintStyle(value);
       for (const item of switches) {
         item.button.setAttribute("aria-checked", String(item.value(value)));
         item.button.disabled = saving;
@@ -220,14 +245,16 @@ export function mountSettingsUserCards(root: HTMLElement, request: SettingsReque
     );
     toggle(
       "碧琪自己分工",
-      "一条消息里有几件互不相干的大活时，碧琪直接分头并行做。",
+      product
+        ? "一条消息里有几件互不相干的大活时，碧琪直接分头并行做。关掉后她只提一张卡片，等你点了才开。"
+        : "一条消息里有几件互不相干的大活时，碧琪直接分头并行做。",
       "碧琪自己分工",
       (p) => p.autoSplit !== false,
       (on) => void save({ autoSplit: on }),
     );
     const keys = row(notify, "快速提问快捷键", "在任何地方按下，弹出小窗直接问碧琪。").control;
     const defaultHotkey = isMac ? "Alt+Space" : "Ctrl+Alt+Space";
-    const keyLabel = make("kbd", "kbd", keys, "读取中…");
+    const keyLabel = make("kbd", "kbd", keys, product ? defaultHotkey : "读取中…");
     async function setHotkey(accelerator: string | null) {
       const bridge = win["__pinkieNativeBridge"];
       if (!bridge || saving) {
@@ -290,7 +317,11 @@ export function mountSettingsUserCards(root: HTMLElement, request: SettingsReque
       };
       win.addEventListener("keydown", capture, { capture: true, signal });
     });
-    button(keys, "关闭", () => void setHotkey(null));
+    const disableHotkey = button(keys, "关闭", () => void setHotkey(null));
+    if (product) {
+      edit.classList.add(prefix + "button--small");
+      disableHotkey.classList.add(prefix + "button--small");
+    }
     const shortcuts = button(keys, "全部快捷键", () => {
       const open = win.PinkieArtifacts?.openShortcuts;
       if (!open) {
@@ -304,10 +335,17 @@ export function mountSettingsUserCards(root: HTMLElement, request: SettingsReque
       });
     });
     shortcuts.classList.add(prefix + "button--small", prefix + "all-keys");
+    if (product) {
+      notify.append(notifyStatus);
+      win.Pinkie?.official?.mount?.(root);
+      win["__pinkieModelSetup"]?.mount?.(root);
+    }
+    const detailCards = primary?.buildDetail();
     const markGroup = make(
       "div",
       "segments",
-      row(notify, "碧琪做完时提醒我", "系统通知和界面提醒可以分别关闭。").control,
+      detailCards?.marks ??
+        row(notify, "碧琪做完时提醒我", "系统通知和界面提醒可以分别关闭。").control,
     );
     const marks = (["list", "title"] as const).map((key) => {
       const control = button(
@@ -347,7 +385,12 @@ export function mountSettingsUserCards(root: HTMLElement, request: SettingsReque
       { signal },
     );
     const atPrefs = prefsEpoch;
-    void request("pinkie.prefs.get", {}).then(
+    const prefsBridge = product && win["__pinkieNativeBridge"];
+    const initialPrefs =
+      prefsBridge && typeof prefsBridge.loadPrefs === "function"
+        ? prefsBridge.loadPrefs(true)
+        : request("pinkie.prefs.get", {});
+    void initialPrefs.then(
       (data) => {
         if (atPrefs === prefsEpoch) {
           paint(record(data));
@@ -1379,7 +1422,7 @@ export function mountSettingsUserCards(root: HTMLElement, request: SettingsReque
     }, 2500);
     signal.addEventListener("abort", () => win.clearInterval(timer), { once: true });
 
-    const metre = card("phone", "Metre", "管理外部引擎与消息渠道。");
+    const metre = product ? project : card("phone", "Metre", "管理外部引擎与消息渠道。");
     const group = make(
       "div",
       "segments",
@@ -1437,6 +1480,14 @@ export function mountSettingsUserCards(root: HTMLElement, request: SettingsReque
     // Other native and Product feature cards subscribe to the same attached host.
     win["__pinkieCapabilities"]?.mount?.(root);
     win.dispatchEvent(new CustomEvent("pinkie:settings-ready", { detail: root }));
+    const proxyHint =
+      "碧琪替你打开网页时用的网络。访问被墙的网站：开着代理软件，选「跟随系统」即可。";
+    const productProxy = product ? card("network", "浏览器网络", proxyHint) : null;
+    if (productProxy) {
+      productProxy.hidden = true;
+      project.after(productProxy);
+      productProxy.after(backup);
+    }
     let proxyMounted = false;
     function mountProxy() {
       const api = win.pywebview?.api;
@@ -1444,7 +1495,8 @@ export function mountSettingsUserCards(root: HTMLElement, request: SettingsReque
         return;
       }
       proxyMounted = true;
-      const proxy = card("network", "浏览器网络", "碧琪替你打开网页时用的网络。");
+      const proxy = productProxy ?? card("network", "浏览器网络", proxyHint);
+      proxy.hidden = false;
       const controls = row(proxy, "代理方式").control;
       const proxyField = row(proxy, "代理地址");
       const proxyInput = make("input", "messaging-input", proxyField.control);
@@ -1563,13 +1615,14 @@ export function mountSettingsUserCards(root: HTMLElement, request: SettingsReque
 
 class NativeUserSettingsCards extends HTMLElement {
   request?: SettingsRequest;
+  settings?: QuickSettingsProps;
   private stop?: () => void;
   connectedCallback() {
     queueMicrotask(() => {
       if (!this.isConnected || !this.request || this.stop) {
         return;
       }
-      this.stop = mountSettingsUserCards(this, this.request);
+      this.stop = mountSettingsUserCards(this, this.request, () => this.settings);
     });
   }
   disconnectedCallback() {

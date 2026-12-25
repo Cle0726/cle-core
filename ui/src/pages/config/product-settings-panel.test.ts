@@ -1,0 +1,119 @@
+import { html } from "lit";
+// @vitest-environment jsdom
+import { afterEach, expect, it, vi } from "vitest";
+import { mountSettingsUserCards } from "./settings-user-cards.ts";
+import { SettingsUserOverlay } from "./settings-user-overlay.ts";
+
+afterEach(() => {
+  document.body.replaceChildren();
+  document.documentElement.removeAttribute("data-pinkie-native-glass");
+  localStorage.clear();
+  vi.unstubAllGlobals();
+});
+it("anchors the Product sheet on the body and releases its identity on advanced navigation", () => {
+  document.documentElement.dataset.pinkieNativeGlass = "1";
+  const page = document.createElement("article");
+  page.innerHTML = '<header class="content-header"></header>';
+  document.body.append(page);
+  const overlay = new SettingsUserOverlay(page);
+  try {
+    overlay.sync(html`Example`);
+    expect(
+      document.querySelector("body > #laolao-user-settings .pinkie-user-settings__scroll"),
+    ).not.toBeNull();
+    expect(document.body.dataset.pinkieUserSettings).toBe("1");
+  } finally {
+    overlay.dispose();
+  }
+  expect(document.getElementById("laolao-user-settings")).toBeNull();
+  expect(document.body.hasAttribute("data-pinkie-user-settings")).toBe(false);
+});
+it("mounts functional Product-only cards in order; no invented proxy capability or extra Metre card", async () => {
+  document.documentElement.dataset.pinkieNativeGlass = "1";
+  const root = document.createElement("div");
+  document.body.append(root);
+  const request = vi.fn(async (method: string, params: Record<string, unknown>) => {
+    if (method === "pinkie.prefs.get") {
+      return { defaultStyle: "concise", customStyle: "abc" };
+    }
+    if (method === "pinkie.prefs.set") {
+      return { defaultStyle: "formal", ...params };
+    }
+    if (method === "config.get") {
+      return {
+        hash: "rev",
+        config: {
+          tools: { profile: "coding", exec: { security: "allowlist" } },
+          browser: { enabled: false },
+        },
+      };
+    }
+    return method === "config.apply" ? { ok: true } : {};
+  });
+  const stop = mountSettingsUserCards(root, request);
+  try {
+    window.dispatchEvent(new Event("load"));
+    const titles = () => [...root.querySelectorAll("h3")].map((h) => h.textContent);
+    await vi.waitFor(() =>
+      expect(titles()).toEqual([
+        "碧琪",
+        "回答风格",
+        "通知与快捷",
+        "模型与思考",
+        "碧琪能做什么",
+        "外观与声音",
+        "连接",
+        "浏览器网络",
+        "关于与更新",
+      ]),
+    );
+    const proxy = [...root.querySelectorAll("section")].find(
+      (s) => s.querySelector("h3")?.textContent === "浏览器网络",
+    );
+    expect(proxy?.hidden).toBe(true);
+    expect(request).not.toHaveBeenCalledWith("config.apply", expect.anything());
+    const btn = (s: string) =>
+      [...root.querySelectorAll("button")].find((b) => b.textContent === s)!;
+    btn("学习").click();
+    expect(localStorage.getItem("laolao:active-mode")).toBe("learning");
+    await vi.waitFor(() => expect(btn("简洁").getAttribute("aria-pressed")).toBe("true"));
+    btn("正式书面").click();
+    await vi.waitFor(() =>
+      expect(request).toHaveBeenCalledWith("pinkie.prefs.set", { defaultStyle: "formal" }),
+    );
+    root.querySelector<HTMLButtonElement>('[aria-label="关闭学习音效"]')!.click();
+    expect(JSON.parse(localStorage.getItem("pinkie.study.sound.v1")!)).toEqual({
+      on: false,
+      volume: "low",
+    });
+    btn("能帮忙干活可读写项目文件、运行命令。").click();
+    await vi.waitFor(() =>
+      expect(request).toHaveBeenCalledWith(
+        "config.apply",
+        expect.objectContaining({ baseHash: "rev" }),
+      ),
+    );
+  } finally {
+    stop();
+  }
+});
+
+it("does not advertise a confirmed default mode or apply a permission change without a versioned configuration", async () => {
+  document.documentElement.dataset.pinkieNativeGlass = "1";
+  localStorage.setItem("laolao:active-mode", "project");
+  const root = document.createElement("div");
+  document.body.append(root);
+  const req = vi.fn(async () => ({ config: {}, hash: "" }));
+  const stop = mountSettingsUserCards(root, req);
+  try {
+    window.dispatchEvent(new Event("load"));
+    const mode = () => root.querySelector<HTMLElement>('[data-mode="project"]');
+    await vi.waitFor(() => expect(mode()).not.toBeNull());
+    expect(mode()?.hasAttribute("aria-pressed")).toBe(false);
+    root.querySelector<HTMLButtonElement>('[data-preset="open"]')!.click();
+    await vi.waitFor(() => expect(root.textContent).toContain("保存失败"));
+    expect(req).not.toHaveBeenCalledWith("config.apply", expect.anything());
+  } finally {
+    stop();
+  }
+});

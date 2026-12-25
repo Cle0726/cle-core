@@ -35,6 +35,11 @@ export class SettingsUserOverlay {
     if (!this.root) {
       this.root = doc.createElement("div");
       this.root.className = "pinkie-native-settings-overlay";
+      if (doc.documentElement.dataset.pinkieNativeGlass === "1") {
+        this.root.id = "laolao-user-settings";
+        this.root.classList.add("pinkie-user-settings");
+        doc.body.dataset.pinkieUserSettings = "1";
+      }
       doc.body.append(this.root);
       this.page.setAttribute("data-pinkie-native-settings", "1");
       win.addEventListener("resize", this.updatePosition);
@@ -49,7 +54,10 @@ export class SettingsUserOverlay {
       }
     }
     this.updatePosition();
-    render(html`<main class="pinkie-native-settings-overlay__scroll">${content}</main>`, this.root);
+    const scrollClass = this.root.id
+      ? "pinkie-user-settings__scroll"
+      : "pinkie-native-settings-overlay__scroll";
+    render(html`<main class=${scrollClass}>${content}</main>`, this.root);
   }
 
   dispose() {
@@ -62,6 +70,9 @@ export class SettingsUserOverlay {
     if (this.root) {
       render(nothing, this.root);
       this.root.remove();
+      if (this.root.id && !this.page.ownerDocument.getElementById(this.root.id)) {
+        this.page.ownerDocument.body.removeAttribute("data-pinkie-user-settings");
+      }
       this.root = undefined;
     }
     this.page.removeAttribute("data-pinkie-native-settings");
