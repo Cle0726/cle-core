@@ -74,7 +74,7 @@ const MODES = new Set(["chat", "project", "thinking", "learning", "unrestricted"
 const MODE_SESSION = /^agent:(main|project|thinking|learning|unrestricted|metre):/;
 const POLL_MS = 700;
 const SPARK =
-  `<svg class="${B}__spark" aria-hidden="true" viewBox="0 0 24 24">` +
+  `<svg class="${B}__spark laolao-deep-think-btn__spark" aria-hidden="true" viewBox="0 0 24 24">` +
   '<path d="M12 2.7l2.1 6.15L20.3 11l-6.2 2.15L12 19.3l-2.1-6.15L3.7 11l6.2-2.15L12 2.7Z"/>' +
   '<path d="M18.35 3.7l.72 2.08 2.08.72-2.08.72-.72 2.08-.72-2.08-2.08-.72 2.08-.72.72-2.08Z"/>' +
   "</svg>";
@@ -507,7 +507,11 @@ export function startDeepThink(target: DeepThinkTarget): DeepThinkBoot | null {
   };
 
   const createButton = (): HTMLButtonElement => {
-    const node = el("button", `${B}__btn`) as HTMLButtonElement;
+    // The shared composer grid, night skin and retained consumers target the
+    // established button class. Keep native identity separate so our own
+    // legacy-ownership guard never mistakes this button for the injection.
+    const node = el("button", `${B}__btn laolao-deep-think-btn`) as HTMLButtonElement;
+    node.dataset.nativeDeepThink = "";
     node.type = "button";
     node.setAttribute("aria-haspopup", "menu");
     node.setAttribute("aria-expanded", "false");
@@ -524,8 +528,7 @@ export function startDeepThink(target: DeepThinkTarget): DeepThinkBoot | null {
   const legacyActive = () =>
     doc.querySelector(LEGACY) !== null || executableLegacyScript(doc, DEEP_THINK_SCRIPT);
   // The old collaboration capture hook yields to this selected marker. Keep
-  // it outside the composer to avoid legacy style/layout matching on the
-  // native picker or suppressing the real legacy picker's own mount.
+  // it outside the composer so it cannot create another visible grid item.
   const dropCollabMarker = () => {
     collabMarkerWatch?.disconnect?.();
     collabMarkerWatch = undefined;
