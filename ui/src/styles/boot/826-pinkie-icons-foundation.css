@@ -105,17 +105,17 @@ html[data-pinkie-night] .pinkie-ic {
   }
 }
 
-/* Stop the mark motion as well as the outer SVG when the application opts out. */
+/* Preserve the legacy opt-out priority even when a component owns inline motion. */
 html[data-pinkie-reduce-motion] .pinkie-ic * {
-  animation: none;
-  transition: none;
+  animation: none !important;
+  transition: none !important;
 }
 
 /* The application setting also restores the untransformed icon pose. */
 html[data-pinkie-reduce-motion] :is(button, a, summary, label, [role]) svg {
-  animation: none;
-  transition: none;
-  transform: none;
+  animation: none !important;
+  transition: none !important;
+  transform: none !important;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -123,7 +123,7 @@ html[data-pinkie-reduce-motion] :is(button, a, summary, label, [role]) svg {
   :is(button, a, summary, label, [role]) svg {
     /* base.css owns reduced-motion duration; use its existing scoped override. */
     --pinkie-reduced-motion-duration: 0s;
-    animation: none;
-    transition: none;
+    animation: none !important;
+    transition: none !important;
   }
 }

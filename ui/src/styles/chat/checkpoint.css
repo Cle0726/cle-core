@@ -17,6 +17,17 @@
   pointer-events: none;
 }
 
+/* The session-card fork action also has order: 1. It is appended after
+   Lit renders the native checkpoint, whereas the legacy checkpoint was
+   appended after the fork. Resolve that tie without moving either owner's
+   DOM or changing the footer when the fork is absent. */
+.chat-group.assistant
+  .chat-group-footer
+  .chat-group-footer-actions:has(> .pinkie-fork-action)
+  > .pinkie-ckpt {
+  order: 2;
+}
+
 .chat-group.assistant:is(:hover, :focus-within) .chat-group-footer .pinkie-ckpt {
   opacity: 1;
   pointer-events: auto;
