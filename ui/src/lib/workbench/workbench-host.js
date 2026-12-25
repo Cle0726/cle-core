@@ -1,4 +1,4 @@
-import { disposeWorkbenchCode } from "./code-editor-boot.ts";
+import { disposeWorkbenchCode, mountWorkbenchCodeFallback } from "./code-editor-boot.ts";
 import { mountWorkbenchStatus } from "./status-bar-boot.ts";
 import { createWorkbenchElements } from "./workbench-elements.js";
 import { createWorkbenchLayout } from "./workbench-layout.js";
@@ -1083,14 +1083,17 @@ export function mountNativeWorkbench(life, loadWorkbenchMonaco) {
     return m;
   }
 
-  // A failed native code chunk is not a permanent owner. Share the current
-  // load across callers, but release the cached attempt so an explicit command
-  // can retry without reintroducing a dependency on the retired Product script.
+  // Share one code activation across callers. If the optional public hook
+  // cannot claim the live owner, mount the bundled native feature instead.
+  // Retry only when even that fails (for example an incompatible Monaco).
   function startCodeModule() {
     if (!codeReady) {
+      const monaco = window.monaco;
+      const isCurrent = () =>
+        !life.disposed && window["__pinkieWorkbench"] === api && window.monaco === monaco;
       const pending = Promise.resolve()
         .then(() => {
-          if (life.disposed) {
+          if (!isCurrent()) {
             return false;
           }
           if (window["__pinkieWorkbenchCode"] === true) {
@@ -1101,7 +1104,13 @@ export function mountNativeWorkbench(life, loadWorkbenchMonaco) {
         .then(
           (started) => started === true,
           () => false,
-        );
+        )
+        .then((started) => {
+          if (!isCurrent()) {
+            return false;
+          }
+          return started || mountWorkbenchCodeFallback(api, monaco);
+        });
       codeReady = pending;
       void pending.then((ready) => {
         if (!ready && codeReady === pending) {

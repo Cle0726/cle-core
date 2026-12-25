@@ -188,8 +188,13 @@ describe("startup-home recent focus handoff", () => {
     expect(document.activeElement).toBe(list());
   });
 
-  it("leaves Metre focus behavior unchanged", async () => {
+  it("preserves initial Metre focus before clearing rows without a focus handoff", async () => {
     const h = await fixture("metre");
+    const initial = buttons()[0];
+    controller!.mount();
+    expect(buttons()[0]).toBe(initial);
+    expect(document.activeElement).toBe(initial);
+    expect(initial.title).toBe("Alpha");
     await h.pending();
     expect(document.activeElement).not.toBe(list());
     await h.settle();

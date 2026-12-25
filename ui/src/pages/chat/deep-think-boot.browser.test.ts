@@ -55,6 +55,14 @@ it("keeps the real native tier picker visible and usable with parked legacy tags
     choice.click();
     expect(boot!.api.getTier()).toBe("boost");
     expect(picker.getAttribute("aria-pressed")).toBe("true");
+    const badge = picker.querySelector<HTMLElement>(".pinkie-deep-think__badge")!;
+    const badgeStyle = getComputedStyle(badge);
+    expect(badge.textContent).toBe("Ⅱ");
+    expect(badgeStyle.top).toBe("-6px");
+    expect(badgeStyle.right).toBe("-5px");
+    expect(badgeStyle.height).toBe("13px");
+    expect(badge.getBoundingClientRect().width).toBe(17);
+    expect(badgeStyle.backgroundColor).toBe("rgb(217, 138, 74)");
     expect(
       page.getByRole("button", { name: "极致思考已固定为加强档", exact: true }).elements(),
     ).toEqual([picker]);
@@ -318,6 +326,85 @@ it.each(["data-theme-mode", "data-pinkie-night"])(
           root.setAttribute(name, value);
         }
       }
+    }
+  },
+);
+
+it.each([false, true])(
+  "renders the expanded active legacy status panel geometry and paint (night=%s)",
+  async (night) => {
+    await page.viewport(1280, 800);
+    const frame = document.createElement("iframe");
+    frame.style.cssText = "width:1280px;height:800px;border:0";
+    document.body.append(frame);
+    const doc = frame.contentDocument!;
+    const win = frame.contentWindow!;
+    const panelCss = (await import("../../lib/deep-think/panels.css?inline")).default;
+    const { createProgressPanels } = await import("../../lib/deep-think/panels.ts");
+    const style = doc.createElement("style");
+    style.textContent =
+      "* { box-sizing: border-box }\n" + skin + "\n" + nightSkin + "\n" + panelCss;
+    doc.head.append(style);
+    doc.documentElement.dataset.themeMode = night ? "dark" : "light";
+    doc.documentElement.toggleAttribute("data-pinkie-night", night);
+    doc.body.innerHTML =
+      '<div class="agent-chat__composer-actions" style="position:fixed;bottom:10px;right:12px;width:500px;height:30px"></div>';
+    const panels = createProgressPanels({
+      document: doc,
+      session: () => "agent:main:fixture",
+      metre: () => false,
+      enabled: () => true,
+      request: async (method, { sessionKey }) =>
+        method === "pinkie.deepThink.status"
+          ? {
+              active: true,
+              tier: "full",
+              phase: "working",
+              required: 3,
+              completed: 1,
+              pending: 2,
+              roles: [
+                { role: "writer", label: "写手", required: 2, completed: 1, pending: 1 },
+                { role: "checker", label: "审稿", required: 1, completed: 0, pending: 1 },
+              ],
+            }
+          : { sessionKey },
+      adoptTier: () => {},
+      publish: () => {},
+      emit: () => {},
+      dock: () => undefined,
+    });
+    try {
+      panels.refresh(true);
+      await expect.poll(() => doc.querySelector("#laolao-deep-think-status")).not.toBeNull();
+      const panel = doc.querySelector<HTMLElement>("#laolao-deep-think-status")!;
+      const summary = panel.querySelector<HTMLButtonElement>(".laolao-deep-think-status__summary")!;
+      const details = panel.querySelector<HTMLElement>(".laolao-deep-think-status__details")!;
+      const track = panel.querySelector<HTMLElement>(".laolao-deep-think-status__track")!;
+      expect(win.getComputedStyle(details).display).toBe("none");
+      summary.click();
+      expect(summary.getAttribute("aria-expanded")).toBe("true");
+      expect(panel.offsetWidth).toBe(360);
+      expect(win.getComputedStyle(panel).borderRadius).toBe("16px");
+      expect(win.getComputedStyle(panel).backgroundImage).toBe(
+        "linear-gradient(145deg, rgba(255, 252, 253, 0.9), rgba(249, 226, 239, 0.84))",
+      );
+      expect(win.getComputedStyle(summary).display).toBe("grid");
+      expect(win.getComputedStyle(details).display).toBe("grid");
+      expect(win.getComputedStyle(details).gridTemplateColumns).toBe("163px 163px");
+      expect(win.getComputedStyle(track, "::after").content).toBe('""');
+      expect(win.getComputedStyle(track, "::after").opacity).toBe("0.85");
+      expect(win.getComputedStyle(track.querySelector("span")!).backgroundImage).toContain(
+        "linear-gradient",
+      );
+      expect(details.textContent).toContain("写手");
+      expect(details.textContent).toContain("审稿");
+      summary.click();
+      expect(summary.getAttribute("aria-expanded")).toBe("false");
+      expect(win.getComputedStyle(details).display).toBe("none");
+    } finally {
+      panels.reset();
+      frame.remove();
     }
   },
 );

@@ -132,6 +132,35 @@ describe("native quick settings cards", () => {
     expect(about).toBeDefined();
     expect(about.textContent).toContain("C.le. 内核 2027.1.5");
     expect(about.textContent).toContain("版本");
+    const version = [...about.querySelectorAll(".pinkie-user-settings__value")].find(
+      (node) => node.textContent === "2027.1.5",
+    )!;
+    const credit = [...about.querySelectorAll(".pinkie-user-settings__soft-note")].find(
+      (node) => node.textContent === "C.le. 内核 2027.1.5",
+    )!;
+    const nodes = [version, credit];
+    const originalTextNodes = nodes.map((node) => node.firstChild);
+    expect(originalTextNodes.every((node) => node instanceof Text)).toBe(true);
+    const observer = new MutationObserver(() => {});
+    for (const node of nodes) {
+      observer.observe(node, {
+        attributes: true,
+        childList: true,
+        characterData: true,
+        subtree: true,
+      });
+    }
+    try {
+      refreshConfig();
+      refreshGateway();
+      window.dispatchEvent(new Event("pinkie:sidebar-gateway-ready"));
+      expect(observer.takeRecords()).toHaveLength(0);
+      for (const [index, node] of nodes.entries()) {
+        expect(node.firstChild).toBe(originalTextNodes[index]);
+      }
+    } finally {
+      observer.disconnect();
+    }
     expect(open).not.toHaveBeenCalled();
     expect(runUpdate).not.toHaveBeenCalled();
     config.current.serverVersion = null;
