@@ -375,3 +375,25 @@ struct LiveReplyTests {
         #expect(liveReply("", after: said) == nil)
     }
 }
+
+struct FeelTests {
+    @Test func nothingGrowsOrTravelsWhenTheSystemAsksForLessMotion() {
+        #expect(motionScale(0.93, still: false) == 0.93)
+        #expect(motionScale(0.93, still: true) == 1)
+        #expect(motionShift(9, still: false) == 9)
+        #expect(motionShift(9, still: true) == 0)
+    }
+
+    @Test func backToLatestShowsOnlyOnceTheNewestLinesAreWellOutOfSight() {
+        #expect(!awayFromLatest(contentHeight: 1000, visibleBottom: 1000))
+        #expect(!awayFromLatest(contentHeight: 1000, visibleBottom: 760))
+        #expect(awayFromLatest(contentHeight: 1000, visibleBottom: 759))
+        #expect(!awayFromLatest(contentHeight: 300, visibleBottom: 600))
+    }
+
+    @Test func theStopRingShowsOnlyWhileThereIsWorkToStop() {
+        #expect(!showsStop(pendingRuns: 0, nothingToSend: true))
+        #expect(!showsStop(pendingRuns: 1, nothingToSend: false))
+        #expect(showsStop(pendingRuns: 1, nothingToSend: true))
+    }
+}

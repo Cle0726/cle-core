@@ -54,6 +54,7 @@ struct SignInView: View {
             Button(action: self.main) { Text(self.mainTitle).frame(maxWidth: .infinity, minHeight: self.step == .signIn ? 58 : 50) }
                 .buttonStyle(MainPill())
                 .disabled(self.doing.busy || !self.ready)
+                .shake(self.doing.problem)
         }
         .padding(.horizontal, 22)
         .padding(.top, 6)
