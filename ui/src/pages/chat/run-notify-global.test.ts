@@ -144,6 +144,28 @@ describe("run-notify page globals (#486: __pinkieRunNotify / __pinkieNotifyPermi
     ).toBe(false);
   });
 
+  it("decide uses the live switches independently unless the caller supplies them", () => {
+    const target = fakeWindow();
+    installRunNotifyGlobals(target);
+    const api = target[RUN_NOTIFY_GLOBAL] as Api;
+    const done = { outcome: "done", isVisible: false, isCurrent: false, durationMs: 70_000 };
+    api.setPrefs({ list: false, title: false });
+    target.dispatchEvent(
+      new CustomEvent("pinkie:prefs-change", {
+        detail: { notify: { done: false, waiting: false } },
+      }),
+    );
+
+    const off = { list: null, title: null, attention: false, system: false };
+    const on = { list: "unread", title: "✓ ", attention: true, system: true };
+    const prefs = { list: true, title: true };
+    const notify = { done: true, waiting: true };
+    expect(api.decide(done)).toEqual(off);
+    expect(api.decide({ ...done, prefs })).toEqual({ ...on, system: false });
+    expect(api.decide({ ...done, notify })).toEqual({ ...off, system: true });
+    expect(api.decide({ ...done, prefs, notify })).toEqual(on);
+  });
+
   it("setPrefs persists, reaches every pane and fires pinkie:run-notify-prefs (laolao-settings-user)", () => {
     const storage = memoryStorage({
       [RUN_NOTIFY_PREFS_KEY]: JSON.stringify({ list: true, title: true }),

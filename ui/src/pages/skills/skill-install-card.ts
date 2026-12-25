@@ -7,15 +7,55 @@
 
 import { html, LitElement, nothing, type TemplateResult } from "lit";
 import { property } from "lit/decorators.js";
-import type {
-  SkillInstallControllerApi,
-  SkillInstallSnapshot,
+import {
+  createSkillInstallController,
+  type SkillInstallControllerApi,
+  type SkillInstallSnapshot,
 } from "./skill-install-controller.ts";
 import { isScriptFile, mcpChoiceKey, skillChoices } from "./skill-install-helpers.ts";
+import { requestSkillInstall } from "./skill-install-request.ts";
 
 export class SkillInstallCard extends LitElement {
   @property({ attribute: false }) controller: SkillInstallControllerApi | null = null;
   @property({ attribute: false }) snapshot: SkillInstallSnapshot | null = null;
+
+  // Compatibility entry for external hosts. The real skills route renders
+  // this element declaratively and owns its controller instead.
+  static mount(target?: HTMLElement | null) {
+    if (
+      !target ||
+      target.matches("openclaw-skills-page") ||
+      target.querySelector("pk-skill-install-card, .pk-skill-install")
+    ) {
+      return;
+    }
+    const body = target.querySelector(".settings-workspace__body");
+    const card = new SkillInstallCard();
+    card.addController({
+      hostConnected: () => {
+        card.controller = createSkillInstallController({
+          request: requestSkillInstall,
+          onChange: (snapshot) => {
+            card.snapshot = snapshot;
+          },
+        });
+        card.snapshot = card.controller.getSnapshot();
+      },
+      hostDisconnected: () => {
+        card.controller?.dispose();
+        card.controller = null;
+      },
+    });
+    (body ?? target).insertBefore(card, body?.querySelector(":scope > section.card") ?? null);
+    // Match the synchronous legacy mount result when the host is connected.
+    if (card.isConnected) {
+      card.performUpdate();
+    }
+    const section = card.querySelector<HTMLElement>(".pk-skill-install");
+    if (section) {
+      return { section, reset: () => void card.controller?.cancel() };
+    }
+  }
 
   override createRenderRoot() {
     return this;

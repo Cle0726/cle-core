@@ -1,4 +1,9 @@
-import type { CodeEditorFeature, MonacoApi, WorkbenchHost } from "./code-editor.ts";
+import {
+  createCodeEditorFeature,
+  type CodeEditorFeature,
+  type MonacoApi,
+  type WorkbenchHost,
+} from "./code-editor.ts";
 
 const START = "__pinkieStartWorkbenchCode";
 const READY = "__pinkieWorkbenchCode";
@@ -29,11 +34,15 @@ export function disposeWorkbenchCode(
   }
 }
 
-const loadFeature = () => import("./code-editor.ts");
+// Ship the side-effect-free provider factory with its owner: an unavailable
+// optional editor asset must not silently strip Run, AI and LSP from a live IDE.
+// Monaco, its workers and the actual providers still start only on demand.
+const bundledFeature = { createCodeEditorFeature };
+type LoadFeature = () => Promise<typeof bundledFeature>;
 
 // Called by either workbench owner after Monaco's local AMD loader finishes. Do not pull
-// the IDE into the chat entry chunk or start a second set of language providers.
-export function installCodeEditorLoader(target: Target = globalThis as Target, load = loadFeature) {
+// Monaco into the chat entry or start a second set of language providers.
+export function installCodeEditorLoader(target: Target = globalThis as Target, load?: LoadFeature) {
   if (target[READY] || target[START]) {
     return false;
   }
@@ -41,7 +50,7 @@ export function installCodeEditorLoader(target: Target = globalThis as Target, l
   async function mount(workbench: WorkbenchHost, monaco: MonacoApi) {
     let feature: CodeEditorFeature | undefined;
     try {
-      const { createCodeEditorFeature } = await load();
+      const factory = (await load?.().catch(() => bundledFeature)) ?? bundledFeature;
       if (
         retiredHosts.has(workbench) ||
         target[WORKBENCH] !== workbench ||
@@ -52,13 +61,13 @@ export function installCodeEditorLoader(target: Target = globalThis as Target, l
       if (target[READY]) {
         return true;
       }
-      feature = createCodeEditorFeature({ workbench, monaco });
+      feature = factory.createCodeEditorFeature({ workbench, monaco });
       feature.mount();
       activeFeatures.set(target, { host: workbench, feature });
       target[READY] = true;
       return true;
     } catch {
-      // A missing chunk or an unsupported Monaco must leave the legacy owner usable.
+      // An incompatible Monaco must leave the legacy owner usable.
       feature?.dispose();
       return false;
     }

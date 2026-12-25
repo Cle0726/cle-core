@@ -1,5 +1,6 @@
 /* @vitest-environment jsdom */
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { installWorkbenchTerm, WORKBENCH_TERM } from "../lib/workbench/workbench-term-boot.ts";
 import { install } from "./562-workbench-shell.ts";
 
 const owner = "__pinkieWorkbench";
@@ -45,6 +46,24 @@ describe("workbench boot ownership", () => {
     expect(nativeCount()).toBe(0);
     tag.dispatchEvent(new Event("load"));
     expect(nativeCount()).toBe(0);
+  });
+
+  it("publishes the terminal capability before yielding to a deferred host if boot 560 is late", () => {
+    const pinkie: { workbench: { term?: typeof WORKBENCH_TERM } } = { workbench: {} };
+    vi.stubGlobal("Pinkie", pinkie);
+    try {
+      const tag = script();
+      dispose = install();
+      // This is the synchronous snapshot a retained Product host takes on evaluation.
+      const captured = pinkie.workbench.term;
+      expect(captured).toBe(WORKBENCH_TERM);
+      tag.dispatchEvent(new Event("load"));
+      expect(installWorkbenchTerm()).toBe(false);
+      expect(pinkie.workbench.term).toBe(captured);
+      expect(nativeCount()).toBe(0);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("ignores a disabled legacy tag", () => {
