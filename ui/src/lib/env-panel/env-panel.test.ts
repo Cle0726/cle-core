@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { installEnvPanel } from "./env-panel.ts";
 
@@ -38,6 +39,45 @@ afterEach(() => {
 });
 
 describe("environment panel", () => {
+  it("can stop a review that has no task rows yet", async () => {
+    const { gwRequest } = open("project", {
+      "pinkie.fs.git": git,
+      "pinkie.work.status": { reasoning: { phase: "reviewing", requestId: "r1" } },
+    });
+    const stop = () =>
+      [...document.querySelectorAll<HTMLButtonElement>("button.pk-env__row")].find(
+        (element) => element.textContent === "停止复核",
+      );
+    await vi.waitFor(() => expect(stop()).toBeTruthy());
+    expect(document.querySelector(".pk-env-toggle")?.textContent).toBe("环境 · 1 个在跑");
+    stop()!.click();
+    await vi.waitFor(() =>
+      expect(gwRequest.mock.calls.map(([method]) => method)).toContain("pinkie.reasoning.cancel"),
+    );
+  });
+
+  // 胶囊只能在「环境」键看得见时藏，不然在跑的任务没处看、没处停。
+  it("hides the composer pill only while the panel button is visible", () => {
+    const css = readFileSync("src/styles/boot/995-env-panel.css", "utf8");
+    const selector = /(html:has\(\.pk-env-toggle[^{]*#pinkie-work-panel[^{]*)\{/.exec(css)![1]!;
+    document.body.innerHTML =
+      '<div class="chat-main"></div><div id="pinkie-work-panel"></div>' +
+      '<button class="pk-env-toggle"></button>';
+    const hidden = () => document.querySelector(selector.trim()) !== null;
+    expect(hidden()).toBe(true);
+    document.documentElement.setAttribute("data-laolao-startup-home", "");
+    expect(hidden()).toBe(false);
+    document.documentElement.removeAttribute("data-laolao-startup-home");
+    document.querySelector<HTMLElement>(".pk-env-toggle")!.hidden = true;
+    expect(hidden()).toBe(false);
+    document.querySelector<HTMLElement>(".pk-env-toggle")!.hidden = false;
+    document.querySelector(".chat-main")!.remove();
+    expect(hidden()).toBe(false);
+    document.querySelector(".pk-env-toggle")!.remove();
+    expect(hidden()).toBe(false);
+    document.body.innerHTML = "";
+  });
+
   it("lists running background work and the next scheduled run, and counts it on the button", async () => {
     open("project", {
       "pinkie.fs.git": git,

@@ -174,12 +174,9 @@ button.pk-env__row:hover .pk-env__icon {
   font-size: 12px;
   color: var(--muted);
 }
-/* 有环境面板的模式里，后台任务在面板里看，输入框上不再挂胶囊挡着碧琪。 */
-html:is(
-    [data-laolao-mode="project"],
-    [data-laolao-mode="learning"],
-    [data-laolao-mode="unrestricted"]
-  ):not(#_e1)
-  #pinkie-work-panel:not(#_e2) {
+/* 「环境」键看得见时，后台任务在面板里看，输入框上不再挂胶囊挡着碧琪。
+ * 键不在（首页、没有对话的页、别的模式、面板没装上）胶囊照旧。条件和上面藏键的那两条对着写。 */
+html:has(.pk-env-toggle:not([hidden])):has(.chat-main):not([data-laolao-startup-home])
+  #pinkie-work-panel:not(#_e1):not(#_e2) {
   display: none !important;
 }

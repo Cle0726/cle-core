@@ -6,6 +6,8 @@
  * 其余只读，点一行交给工作台、作品库、项目设置、记忆抽屉和设置页打开。 */
 
 import {
+  DEEP_THINK_ACTIVE_REVIEW_PHASES,
+  deepThinkWorkHeadline,
   deepThinkWorkRows,
   type DeepThinkWorkRow,
   type DeepThinkWorkStatus,
@@ -297,6 +299,11 @@ export function installEnvPanel(win: Window = window): {
 
   const running = (rows: DeepThinkWorkRow[]) => rows.filter((item) => item.state === "running");
 
+  const activeReview = () => {
+    const review = work?.reasoning as { phase?: string; requestId?: string } | null | undefined;
+    return review && DEEP_THINK_ACTIVE_REVIEW_PHASES.has(String(review.phase)) ? review : null;
+  };
+
   // 在跑的逐条列出，跑完的只报个数；定时任务写还有多久运行。
   function taskSection(): HTMLElement | null {
     const all = deepThinkWorkRows(work);
@@ -310,14 +317,19 @@ export function installEnvPanel(win: Window = window): {
       }
       return element;
     });
-    const review = (work?.reasoning ?? null) as { phase?: string; requestId?: string } | null;
-    if (review?.phase && live.some((item) => item.kind === "job")) {
-      const stop = row("", "停止复核", () => {
-        const params = { sessionKey: sessionKey(), requestId: review.requestId ?? "" };
-        doc.dispatchEvent(new CustomEvent("pinkie:reasoning-cancel", { detail: params }));
-        void act("pinkie.reasoning.cancel", params);
-      });
-      rows.push(stop);
+    const review = activeReview();
+    if (review) {
+      // 复核有时一条任务行都没有（正在分派、汇总）：照样写出进行到哪，并且能停。
+      if (!live.length) {
+        rows.push(row("", deepThinkWorkHeadline(work, all), undefined, "task"));
+      }
+      rows.push(
+        row("", "停止复核", () => {
+          const params = { sessionKey: sessionKey(), requestId: review.requestId ?? "" };
+          doc.dispatchEvent(new CustomEvent("pinkie:reasoning-cancel", { detail: params }));
+          void act("pinkie.reasoning.cancel", params);
+        }),
+      );
     }
     for (const job of crons) {
       const element = row("", job.name, undefined, "clock");
@@ -337,7 +349,7 @@ export function installEnvPanel(win: Window = window): {
   }
 
   function badge(): void {
-    const count = running(deepThinkWorkRows(work)).length;
+    const count = running(deepThinkWorkRows(work)).length || (activeReview() ? 1 : 0);
     toggle.textContent = count ? `环境 · ${count} 个在跑` : "环境";
   }
 
