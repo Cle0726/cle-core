@@ -1,4 +1,5 @@
 import type { ApplicationContext } from "../../app/context.ts";
+import { redactToolDetail } from "../../lib/browser-redact.ts";
 import type { MetreLockBridge } from "../../lib/metre-lock/metre-lock.ts";
 import type { NativeRpcController, NativeRpcPrefs } from "../../lib/native-rpc/index.ts";
 import { productSettingsPanel } from "./product-settings-panel.ts";
@@ -38,6 +39,35 @@ type SettingsWindow = FolderWindow & {
 const prefix = "pinkie-user-settings__";
 const record = (value: unknown): Record<string, unknown> =>
   value !== null && typeof value === "object" ? (value as Record<string, unknown>) : {};
+
+// Keep the Product's localized settings guidance, but do not put the original
+// Error object (including arbitrary fields or stack) in the console or UI.
+function friendlyHotkeyError(error: unknown): string {
+  const original = String(record(error).message || error || "");
+  const diagnostic = redactToolDetail(original);
+  globalThis.console?.warn?.("[pinkie] 设置操作没完成", diagnostic);
+  if (/(?:hash|version|conflict)/i.test(original)) {
+    return "设置刚刚有变化，请重新打开后再试。";
+  }
+  if (/(?:schema|invalid|required|validation|parse)/i.test(original)) {
+    return "这项设置不符合当前要求，请检查高级设置。";
+  }
+  if (/(?:unauthori[sz]ed|forbidden|permission|authentication|token)/i.test(original)) {
+    return "当前连接没有修改权限。";
+  }
+  if (/(?:timeout|timed out|disconnect|connection|network|closed)/i.test(original)) {
+    return "连接暂时中断，请恢复连接后重试。";
+  }
+  const plain = diagnostic
+    .replace(/openclaw(?:\.json)?/gi, "设置")
+    .replace(/gateway/gi, "网关")
+    .replace(/config(?:uration)?/gi, "设置")
+    .replace(/\s+/g, " ")
+    .trim();
+  return /[㐀-鿿]/.test(plain) && diagnostic === original && !/\n\s+at\s|[{}]/.test(original)
+    ? plain
+    : "操作没有完成，请到高级设置查看原因。";
+}
 
 export function mountSettingsUserCards(
   root: HTMLElement,
@@ -136,6 +166,10 @@ export function mountSettingsUserCards(
     }
     const notify = card("bell", "通知与快捷", "碧琪在后台做完事或等你回答时，用系统通知告诉你。");
     const notifyStatus = status(notify);
+    const showNotify = (text: string, state: "success" | "error") => {
+      notifyStatus.textContent = text;
+      notifyStatus.dataset.state = state;
+    };
     let prefs: NativeRpcPrefs = {};
     const switches: Array<{ button: HTMLButtonElement; value: (p: NativeRpcPrefs) => boolean }> =
       [];
@@ -185,11 +219,11 @@ export function mountSettingsUserCards(
           await after();
         }
         if (active()) {
-          notifyStatus.textContent = "已保存";
+          showNotify("已保存", "success");
         }
       } catch {
         if (active()) {
-          notifyStatus.textContent = "没保存上，请重试。";
+          showNotify("没保存上，请重试。", "error");
         }
       } finally {
         saving = false;
@@ -258,7 +292,7 @@ export function mountSettingsUserCards(
     async function setHotkey(accelerator: string | null) {
       const bridge = win["__pinkieNativeBridge"];
       if (!bridge || saving) {
-        notifyStatus.textContent = "此环境没有可用的原生快捷键桥接。";
+        showNotify("此环境没有可用的原生快捷键桥接。", "error");
         return;
       }
       try {
@@ -267,15 +301,15 @@ export function mountSettingsUserCards(
           return;
         }
         if (data.ok === false || !Object.hasOwn(data, "accelerator")) {
-          throw new Error("快捷键不可用");
+          throw new Error(typeof data.error === "string" ? data.error : "这个快捷键用不了");
         }
         await save({ hotkey: data.accelerator ?? null });
         if (active() && data.conflict) {
-          notifyStatus.textContent = "这个快捷键被占用了，已改用 " + String(data.accelerator ?? "");
+          showNotify("这个快捷键被占用了，已改用 " + String(data.accelerator ?? ""), "error");
         }
-      } catch {
+      } catch (error) {
         if (active()) {
-          notifyStatus.textContent = "快捷键没改成，请重试。";
+          showNotify("快捷键没改成：" + friendlyHotkeyError(error), "error");
         }
       }
     }
@@ -305,13 +339,19 @@ export function mountSettingsUserCards(
               ? event.code.replace(/^(?:Key|Digit)/, "")
               : "";
         if (event.key !== "Escape" && (!parts.length || !code)) {
-          notifyStatus.textContent = "要至少带一个修饰键，再加字母、数字或空格";
+          showNotify("要至少带一个修饰键，再加字母、数字或空格", "error");
           return;
         }
         win.removeEventListener("keydown", capture, true);
         edit.disabled = false;
         paint(prefs);
-        if (event.key !== "Escape") {
+        if (event.key === "Escape") {
+          // Disabling the recorder can move focus to body. Restore only that
+          // lost focus; never steal it from another deliberately focused control.
+          if (doc.activeElement === doc.body) {
+            edit.focus({ preventScroll: true });
+          }
+        } else {
           void setHotkey([...parts, code].join("+"));
         }
       };
