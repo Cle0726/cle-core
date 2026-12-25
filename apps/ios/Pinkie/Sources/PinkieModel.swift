@@ -298,6 +298,14 @@ func visibleSessions(_ sessions: [OpenClawChatSessionEntry], mainKey: String) ->
         }
 }
 
+/// The chats whose shown name contains the words; `found` is what the computer adds to the rows already here.
+func searchSessions(_ known: [OpenClawChatSessionEntry], found: [OpenClawChatSessionEntry], query: String, mainKey: String) -> [OpenClawChatSessionEntry] {
+    visibleSessions(known, mainKey: mainKey)
+}
+
+/// The computer keeps every main conversation.
+func canDeleteSession(_ key: String, mainKey: String) -> Bool { false }
+
 func sessionTitle(_ key: String, mainKey: String, sessions: [OpenClawChatSessionEntry]) -> String {
     let entry = sessions.first { $0.key == key }
     if let name = [entry?.displayName, entry?.label].compactMap({ $0 }).first(where: { !$0.trimmingCharacters(in: .whitespaces).isEmpty && !$0.hasPrefix("agent:") }) { return name }

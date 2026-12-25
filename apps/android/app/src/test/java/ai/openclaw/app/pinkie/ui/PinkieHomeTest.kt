@@ -29,6 +29,29 @@ class PinkieHomeTest {
   }
 
   @Test
+  fun searchLooksAtTheNamesOnTheRows() {
+    val main = "agent:main:main"
+    val known = listOf(session(main, 1), session("agent:main:dashboard:a", 5, "找比赛"), session("agent:main:dashboard:b", 4, "Excel 表格"))
+    // The computer also matches keys and models, and reaches chats that are not on the phone yet.
+    val found = listOf(session("agent:main:dashboard:c", 3, "改 excel 公式"), session("agent:main:dashboard:b", 4, "Excel 表格"), session("agent:main:dashboard:d", 2, "聊天"))
+
+    fun keys(query: String) = searchSessions(known, found, query, main).map { it.key.substringAfterLast(":") }
+    assertEquals(listOf("a", "b", "main"), keys(" "))
+    assertEquals(listOf("b", "c"), keys(" excel "))
+    assertEquals(listOf("main"), keys("pinkie"))
+    assertEquals(emptyList<String>(), keys("dashboard"))
+  }
+
+  @Test
+  fun mainConversationsCannotBeDeleted() {
+    assertTrue(canDeleteSession("agent:main:dashboard:a", "agent:main:main"))
+    assertFalse(canDeleteSession("agent:main:main", "agent:main:main"))
+    assertFalse(canDeleteSession("agent:study:main", "agent:main:main"))
+    assertFalse(canDeleteSession("agent:main:home", "agent:main:home"))
+    assertFalse(canDeleteSession("global", "agent:main:main"))
+  }
+
+  @Test
   fun titles() {
     val sessions = listOf(session("agent:main:a", name = "找比赛"))
     assertEquals("找比赛", sessionTitle("agent:main:a", "agent:main:main", sessions))

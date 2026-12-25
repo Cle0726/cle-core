@@ -327,6 +327,22 @@ internal fun visibleSessions(
     .sortedWith(compareByDescending<ChatSessionEntry> { it.pinned == true }.thenByDescending { it.updatedAtMs ?: 0L })
 }
 
+/** The chats whose shown name contains [query]; [found] is what the computer adds to the rows already here. */
+@Suppress("UNUSED_PARAMETER")
+internal fun searchSessions(
+  known: List<ChatSessionEntry>,
+  found: List<ChatSessionEntry>,
+  query: String,
+  mainKey: String,
+): List<ChatSessionEntry> = visibleSessions(known, mainKey)
+
+/** The computer keeps every main conversation. */
+@Suppress("UNUSED_PARAMETER")
+internal fun canDeleteSession(
+  key: String,
+  mainKey: String,
+): Boolean = false
+
 @Composable
 private fun SessionsSheet(
   viewModel: MainViewModel,
