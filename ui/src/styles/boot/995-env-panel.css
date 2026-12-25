@@ -37,12 +37,19 @@
 /* 首页还没有对话，输入框在正中间，不放这块 */
 html[data-laolao-startup-home] :is(.pk-env-toggle, .pk-env),
 /* 设置、用量这些页没有对话，它会盖住页面自己的按钮 */
-html:not(:has(.chat-main)) :is(.pk-env-toggle, .pk-env) {
+html:not(:has(.chat-main)) :is(.pk-env-toggle, .pk-env),
+/* Metre 总谱开着时占着右边，它自己写着在跑什么；键会压住「收起总谱」，关了总谱再回来 */
+html:has(.pk-metre-board:not([hidden])) :is(.pk-env-toggle, .pk-env) {
   display: none;
 }
 /* 窗口够宽时对话让到左边；窄窗口或工作台开着时盖在上面，点别处就收起（env-panel.ts 里同样两个条件） */
 @media (min-width: 1200px) {
-  html:not([data-laolao-startup-home], [data-pinkie-wb="on"]):has(.pk-env:not([hidden])) .chat-main {
+  html:not(
+      [data-laolao-startup-home],
+      [data-pinkie-wb="on"],
+      :has(.pk-metre-board:not([hidden]))
+    ):has(.pk-env:not([hidden]))
+    .chat-main {
     margin-right: 282px;
   }
 }
@@ -88,4 +95,109 @@ button.pk-env__row:hover {
 .pk-env__empty {
   padding: 2px 6px 6px;
   color: var(--muted, #888);
+}
+.pk-env__gear {
+  margin-left: auto;
+  opacity: 0.6;
+}
+.pk-env__switch {
+  margin-left: auto;
+  flex: none;
+  width: 26px;
+  height: 15px;
+  border-radius: 999px;
+  background: var(--border);
+  box-shadow: inset 0 0 0 7px var(--border);
+}
+.pk-env__switch::after {
+  content: "";
+  display: block;
+  width: 11px;
+  height: 11px;
+  margin: 2px;
+  border-radius: 50%;
+  background: #fff;
+}
+.pk-env [aria-checked="true"] .pk-env__switch {
+  background: var(--accent);
+  box-shadow: none;
+}
+.pk-env [aria-checked="true"] .pk-env__switch::after {
+  margin-left: 13px;
+}
+.pk-env__meta {
+  display: flex;
+  gap: 8px;
+  padding: 0 8px 4px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.pk-env__add {
+  color: color-mix(in srgb, #2da44e 72%, var(--text, #444));
+}
+.pk-env__del {
+  color: color-mix(in srgb, #e5484d 72%, var(--text, #444));
+}
+.pk-env__ready {
+  margin: 0 8px 6px;
+  padding: 3px 10px;
+  font: inherit;
+  font-size: 12px;
+  color: inherit;
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  cursor: pointer;
+}
+/* 图标：线跟着正文色，糖豆跟着模式强调色。 */
+.pk-env__icon {
+  flex: none;
+  align-self: center;
+  width: 19px;
+  height: 19px;
+  color: var(--muted);
+}
+.pk-env__icon svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.pk-env__icon .pk-env__bean {
+  fill: var(--accent);
+  stroke: none;
+}
+button.pk-env__row:hover .pk-env__icon {
+  color: var(--accent);
+}
+.pk-env__time {
+  margin-left: auto;
+  flex: none;
+  font-size: 12px;
+  color: var(--muted);
+}
+/* 「环境」键看得见时，后台任务在面板里看，输入框上不再挂胶囊挡着碧琪。
+ * 键不在（首页、没有对话的页、总谱开着、面板没装上）胶囊照旧。条件和上面藏键的那几条对着写。 */
+html:has(.pk-env-toggle:not([hidden])):has(.chat-main):not(
+    [data-laolao-startup-home],
+    :has(.pk-metre-board:not([hidden]))
+  )
+  #pinkie-work-panel:not(#_e1):not(#_e2) {
+  display: none !important;
+}
+/* 想法模式右上角还有「白板」键：让开它。 */
+html:has(.pk-whiteboard-entry:not([hidden], .is-inline)) .pk-env-toggle {
+  right: 104px;
+}
+/* 分屏时右边那格的标题栏（会话选择、操作键）正好在右上角：键和面板挪到标题栏下面。 */
+html:has(.chat-split-view__pane > .chat-pane__header) .pk-env-toggle {
+  top: 98px;
+}
+html:has(.chat-split-view__pane > .chat-pane__header) .pk-env {
+  top: 134px;
+  max-height: calc(100vh - 274px);
 }
