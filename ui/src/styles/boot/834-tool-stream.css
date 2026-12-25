@@ -170,31 +170,20 @@ html:is([data-pinkie-night], [data-theme-mode="dark"]) .chat-tool-stream-footer-
 /* Former standalone tool-stream layout. The standalone stylesheet remains
    the owner when deployed; no extra important declarations in the native
    copy. Keep Metre's own surface/color rules in charge. */
-:where(
-    html:not(:has(link[href*="laolao-tool-stream.css"]:not([disabled]):not([data-pinkie-parked])))
-  )
-  .chat-activity-group {
+:where(html:not([data-legacy-css~="tool-stream"])) .chat-activity-group {
   margin: 2px 0;
   animation: none;
 }
-:where(
-    html:not(:has(link[href*="laolao-tool-stream.css"]:not([disabled]):not([data-pinkie-parked])))
-  )
-  .chat-activity-group__summary {
+:where(html:not([data-legacy-css~="tool-stream"])) .chat-activity-group__summary {
   opacity: 0.85;
 }
-:where(
-    html:not(:has(link[href*="laolao-tool-stream.css"]:not([disabled]):not([data-pinkie-parked])))
-  )
-  .chat-activity-group__body {
+:where(html:not([data-legacy-css~="tool-stream"])) .chat-activity-group__body {
   margin: 4px 0 2px 15px;
   padding: 2px 0 2px 12px;
   border-left: 2px solid rgba(217, 80, 141, 0.22);
   gap: 1px;
 }
-:where(
-    html:not(:has(link[href*="laolao-tool-stream.css"]:not([disabled]):not([data-pinkie-parked])))
-  )
+:where(html:not([data-legacy-css~="tool-stream"]))
   .chat-activity-group__body
   .chat-bubble--tool-shell {
   background: transparent;
@@ -202,16 +191,10 @@ html:is([data-pinkie-night], [data-theme-mode="dark"]) .chat-tool-stream-footer-
   border: 0;
   padding: 0;
 }
-:where(
-    html:not(:has(link[href*="laolao-tool-stream.css"]:not([disabled]):not([data-pinkie-parked])))
-  )
-  .chat-activity-group__body
-  .chat-tools-inline {
+:where(html:not([data-legacy-css~="tool-stream"])) .chat-activity-group__body .chat-tools-inline {
   margin: 0;
 }
-:where(
-    html:not(:has(link[href*="laolao-tool-stream.css"]:not([disabled]):not([data-pinkie-parked])))
-  )
+:where(html:not([data-legacy-css~="tool-stream"]))
   .chat-activity-group__body
   .chat-tool-msg-summary {
   width: 100%;
@@ -219,16 +202,12 @@ html:is([data-pinkie-night], [data-theme-mode="dark"]) .chat-tool-stream-footer-
   border-radius: 8px;
   transition: background 0.15s ease;
 }
-:where(
-    html:not(:has(link[href*="laolao-tool-stream.css"]:not([disabled]):not([data-pinkie-parked])))
-  )
+:where(html:not([data-legacy-css~="tool-stream"]))
   .chat-activity-group__body
   .chat-tool-msg-summary:hover {
   background: rgba(217, 80, 141, 0.07);
 }
-:where(
-    html:not(:has(link[href*="laolao-tool-stream.css"]:not([disabled]):not([data-pinkie-parked])))
-  )
+:where(html:not([data-legacy-css~="tool-stream"]))
   .chat-activity-group__body
   .chat-tool-msg-summary__names {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;

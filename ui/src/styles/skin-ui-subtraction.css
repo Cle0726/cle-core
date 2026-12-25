@@ -268,7 +268,7 @@ html[data-laolao-classic-shell="1"]:is(
     [data-laolao-workspace-split="1"],
     [data-laolao-workspace-dock="1"],
     [data-laolao-browser-workspace="1"]
-  ):where(:has(> head > link[rel~="stylesheet"][href*="laolao-classic-shell.css"]))
+  ):where([data-legacy-css~="classic-shell"])
   .shell.shell--chat
   > .topbar {
   grid-column: 1 / -1;
@@ -278,7 +278,7 @@ html[data-laolao-classic-shell="1"]:is(
     [data-laolao-workspace-split="1"],
     [data-laolao-workspace-dock="1"],
     [data-laolao-browser-workspace="1"]
-  ):where(:has(> head > link[rel~="stylesheet"][href*="laolao-classic-shell.css"]))
+  ):where([data-legacy-css~="classic-shell"])
   .shell.shell--chat
   > main.content {
   grid-column: 1 / -1;

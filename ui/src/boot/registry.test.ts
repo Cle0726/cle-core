@@ -52,6 +52,7 @@ describe("boot registry", () => {
       .filter((f) => /^\d+-.+\.ts$/.test(f) && !f.endsWith(".test.ts"))
       .toSorted();
     expect(files).toEqual([
+      "005-legacy-css-flags.ts",
       "010-night-mode.ts",
       "020-motion-preference.ts",
       "025-metre-skin.ts",
