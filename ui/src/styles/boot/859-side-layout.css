@@ -266,7 +266,7 @@ html[data-laolao-classic-shell="1"] body .chat-bubble :is(pre, table) {
      positioned rail's own stacking context keeps this backing below controls. */
   html[data-laolao-classic-shell="1"]
     body
-    .chat-workbench:has(> .chat-workbench__main .chat-split-container--open)
+    .chat-workbench[data-detail-open]
     > aside.chat-workspace-rail:not(
       .chat-workspace-rail--collapsed,
       [data-laolao-fallback-rail]
@@ -282,7 +282,7 @@ html[data-laolao-classic-shell="1"] body .chat-bubble :is(pre, table) {
 
   html[data-laolao-classic-shell="1"]:is([data-pinkie-night], [data-theme-mode="dark"])
     body
-    .chat-workbench:has(> .chat-workbench__main .chat-split-container--open)
+    .chat-workbench[data-detail-open]
     > aside.chat-workspace-rail:not(
       .chat-workspace-rail--collapsed,
       [data-laolao-fallback-rail]
