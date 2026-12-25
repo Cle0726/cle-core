@@ -172,6 +172,69 @@ describe("boot 562 native workbench mount", () => {
     expect(loadCode).toHaveBeenCalledTimes(3);
   });
 
+  it.each(["missing", "declined", "rejected"])(
+    "mounts bundled LSP, AI and Run when the public code loader is %s",
+    async (reason) => {
+      const register = vi.fn(() => ({ dispose: vi.fn() }));
+      const editor = {
+        addCommand: vi.fn(),
+        addAction: register,
+        onDidChangeCursorSelection: register,
+        onDidChangeModel: register,
+        updateOptions: vi.fn(),
+        setModel: vi.fn(),
+        dispose: vi.fn(),
+      };
+      const create = vi.fn(() => editor);
+      vi.stubGlobal("monaco", {
+        languages: new Proxy(
+          { CompletionItemKind: {} },
+          {
+            get: (object, key) => Reflect.get(object, key) ?? register,
+          },
+        ),
+        MarkerSeverity: {},
+        editor: {
+          create,
+          defineTheme: vi.fn(),
+          setTheme: vi.fn(),
+          onDidChangeMarkers: register,
+          registerEditorOpener: register,
+        },
+        KeyMod: { CtrlCmd: 1 },
+        KeyCode: { KeyS: 2, KeyL: 3 },
+      });
+      const start = vi.fn(async () => {
+        if (reason === "rejected") {
+          throw new Error("chunk unavailable");
+        }
+        return false;
+      });
+      vi.stubGlobal("__pinkieStartWorkbenchCode", reason === "missing" ? undefined : start);
+      dispose = install();
+      const api = owner() as Api & { extraStatus: Map<string, unknown> };
+      const [first, second] = await Promise.all([api.codeModule(), api.codeModule()]);
+      expect(first).toBe(api);
+      expect(second).toBe(api);
+      expect(host["__pinkieWorkbenchCode"]).toBe(true);
+      expect([...api.extraStatus.keys()]).toEqual(["lsp", "ai"]);
+      expect(api.tabActions.has("run")).toBe(true);
+      expect(typeof api.runActive).toBe("function");
+      expect(document.querySelector(".pk-wb-toasts")?.textContent).not.toContain(
+        "代码功能加载失败，请重试",
+      );
+      expect(create).toHaveBeenCalledTimes(1);
+      expect(start).toHaveBeenCalledTimes(reason === "missing" ? 0 : 1);
+      await api.codeModule();
+      expect(start).toHaveBeenCalledTimes(reason === "missing" ? 0 : 1);
+      dispose!();
+      dispose = undefined;
+      expect(host["__pinkieWorkbenchCode"]).toBeUndefined();
+      expect(api.extraStatus.size).toBe(0);
+      expect(api.tabActions.has("run")).toBe(false);
+    },
+  );
+
   it("lets a registered file owner reject without creating or activating a tab", async () => {
     const denied = new Error("owner rejected read");
     const openFile = vi.fn().mockRejectedValue(denied);
