@@ -112,9 +112,6 @@ data class ChatHistory(
   val inFlightRun: ChatInFlightRun? = null,
 )
 
-/**
- * User-selected attachment payload sent to the gateway as inline base64.
- */
 /** What became of a message from a composer that keeps it until the computer has it. */
 enum class ChatSendOutcome {
   Sent,
@@ -129,6 +126,9 @@ enum class ChatSendOutcome {
   Unconfirmed,
 }
 
+/**
+ * User-selected attachment payload sent to the gateway as inline base64.
+ */
 data class OutgoingAttachment(
   val type: String,
   val mimeType: String,

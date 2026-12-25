@@ -122,6 +122,7 @@ internal fun ChatPane(
   val mainKey by viewModel.mainSessionKey.collectAsState()
   val approvals by viewModel.execApprovals.collectAsState()
   val error by viewModel.chatError.collectAsState()
+  val draft = (LocalContext.current.applicationContext as NodeApp).pinkieDraft
   var floating by remember { mutableStateOf(0) }
   LaunchedEffect(Unit) {
     resolveInitialChatLoadSessionKey(sessionKey, mainKey)?.let(viewModel::loadChat)
@@ -146,7 +147,13 @@ internal fun ChatPane(
       // Lines that come and go sit above the card, so its buttons stay where they are.
       val waiting = approvals.size + cards.size
       if (waiting > 1) Text("还有 ${waiting - 1} 件等你", style = MaterialTheme.typography.labelMedium, color = LocalGlass.current.inkSoft)
-      if (!error.isNullOrBlank()) Problem("这条没有完成，请重试。")
+      // Words that did not go are still in the composer: say so.
+      val unsent = draft.notice?.takeIf { draft.text.isNotEmpty() || draft.files.isNotEmpty() }
+      if (unsent != null) {
+        Problem(unsent)
+      } else if (!error.isNullOrBlank()) {
+        Problem("这条没有完成，请重试。")
+      }
       val command = approvals.firstOrNull()
       if (command != null) {
         CommandCard(command, behind) { viewModel.resolveExecApproval(command.id, it) }
@@ -537,7 +544,8 @@ private fun Composer(
         },
       )
       val stopping = running > 0 && input.isBlank() && attachments.isEmpty()
-      SendButton(stopping = stopping, ready = input.isNotBlank() || attachments.isNotEmpty(), onSend = send, onStop = viewModel::abortChat)
+      val ready = !draft.sending && (input.isNotBlank() || attachments.isNotEmpty())
+      SendButton(stopping = stopping, ready = ready, onSend = send, onStop = viewModel::abortChat)
     }
   }
 }

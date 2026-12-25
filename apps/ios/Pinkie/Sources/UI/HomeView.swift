@@ -36,7 +36,8 @@ struct HomeView: View {
                             self.full = true
                             Task { try? await self.model.live.takeOver() }
                         },
-                        onPick: { chat.input = $0 }
+                        // Words still waiting to be sent stay where they are.
+                        onPick: { chat.input = chat.unsentDraft == nil || chat.input.isEmpty ? $0 : "\(chat.input)\n\($0)" }
                     )
                 }
             } else {
