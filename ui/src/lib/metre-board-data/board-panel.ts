@@ -855,6 +855,12 @@ export function createBoardPanel(ports: BoardPanelPorts) {
       overview = record(view.overview),
       now = number(view.at) || Date.now(),
       active = doc.activeElement as HTMLElement | null;
+    // Only restore focus for a summary that this same-session repaint replaces.
+    // Selection reset removes the old summaries before a new session paints.
+    const summarySelector = [
+      "#pk-metre-board .pk-mb-raw > summary",
+      "#pk-metre-board .pk-mb-role-issues > summary",
+    ].find((selector) => active?.matches(selector));
     host.keepPlace(() => {
       updateNotice(reason);
       host.setStat(
@@ -975,8 +981,13 @@ export function createBoardPanel(ports: BoardPanelPorts) {
         doc.querySelector<HTMLDetailsElement>("#pk-metre-board-raw .pk-mb-raw")?.open ?? false;
       host.fill("raw", rawItems.length ? details : empty("暂无日志"));
       badge(list(view.pending).length);
-      if (active?.isConnected && doc.activeElement === doc.body && host.isOpen) {
-        active.focus({ preventScroll: true });
+      if (doc.activeElement === doc.body && host.isOpen && ports.current(key)) {
+        const focus = active?.isConnected
+          ? active
+          : summarySelector
+            ? doc.querySelector<HTMLElement>(summarySelector)
+            : null;
+        focus?.focus({ preventScroll: true });
       }
     });
   }

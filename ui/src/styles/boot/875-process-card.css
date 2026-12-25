@@ -205,13 +205,20 @@ html:is(
   color: #6e405a;
 }
 /* Inside the stage the retained night sheet gives all text light ink.
-   Match the original dark feedback surface instead of fighting that cascade. */
+   The real native status slot is a sibling of the details element, not its
+   descendant. Match the original dark feedback surface at both locations. */
 html:is(
     [data-pinkie-night],
     [data-theme-mode="dark"],
     :where(:not([data-theme-mode]))[data-theme="dark"]
   )
-  .pinkie-process
+  :is(
+    .pinkie-process,
+    :where(html:not([data-laolao-mode="metre"]))
+      .chat-group--process
+      > .chat-group-messages
+      > laolao-process-status
+  )
   .pinkie-status-pill {
   background: rgba(40, 30, 46, 0.9);
   box-shadow:
@@ -224,7 +231,13 @@ html:is(
     [data-theme-mode="dark"],
     :where(:not([data-theme-mode]))[data-theme="dark"]
   )
-  .pinkie-process
+  :is(
+    .pinkie-process,
+    :where(html:not([data-laolao-mode="metre"]))
+      .chat-group--process
+      > .chat-group-messages
+      > laolao-process-status
+  )
   .pinkie-status-pill:is([data-state="done"], [data-state="oops"])
   > .pinkie-status__phrase:not(.is-shimmer) {
   color: #cdbdc6;
