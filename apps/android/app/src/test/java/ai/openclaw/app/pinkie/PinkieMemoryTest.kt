@@ -36,8 +36,9 @@ class PinkieMemoryTest {
       assertEquals("pinkie.phone.memory.list" to """{"query":"邮箱","limit":200}""", asked.last())
 
       memory.save(text = "柳州职业技术大学（周一维护）", kind = "fact", pinned = true, id = "b")
+      val top = memory.records.value.first()
       assertEquals(listOf("b", "a"), memory.records.value.map { it.id })
-      assertEquals("柳州职业技术大学（周一维护）", memory.records.value.first().text)
+      assertEquals("柳州职业技术大学（周一维护）", top.text)
 
       memory.forget("a")
       assertEquals(listOf("b"), memory.records.value.map { it.id })

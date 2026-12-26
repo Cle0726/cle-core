@@ -77,7 +77,7 @@ private const val USAGE_POLL_MS = 120_000L
 /** Typing settles before the computer is asked. */
 private const val SEARCH_PAUSE_MS = 300L
 
-private enum class HomeSheet { SESSIONS, MENU, ACTIONS, GUIDE, MEMORY }
+private enum class HomeSheet { SESSIONS, MENU, ACTIONS, GUIDE, MEMORY, PROFILE }
 
 @Composable
 internal fun HomeScreen(
@@ -236,6 +236,28 @@ internal fun HomeScreen(
       }
       HomeSheet.SESSIONS -> SessionsSheet(app = app, viewModel = viewModel, behind = behind, onClose = { sheet = null })
       HomeSheet.MEMORY -> MemorySheet(app = app, viewModel = viewModel, connected = connection.isConnected, behind = behind, onClose = { sheet = null })
+      HomeSheet.PROFILE ->
+        ProfileSheet(
+          app = app,
+          viewModel = viewModel,
+          connected = connection.isConnected,
+          behind = behind,
+          onClose = { sheet = null },
+          onPlans = {
+            sheet = null
+            plans = true
+          },
+          onMemory = { sheet = HomeSheet.MEMORY },
+          onComputers = {
+            sheet = null
+            onComputers()
+          },
+          onTimetable = {
+            sheet = null
+            app.timetable.shown.value = true
+          },
+          onGuide = { sheet = HomeSheet.GUIDE },
+        )
       HomeSheet.GUIDE ->
         Dialog(
           onDismissRequest = { sheet = null },
@@ -248,6 +270,7 @@ internal fun HomeScreen(
           connected = connection.isConnected,
           behind = behind,
           onClose = { sheet = null },
+          onProfile = { sheet = HomeSheet.PROFILE },
           onMemory = { sheet = HomeSheet.MEMORY },
           onGuide = { sheet = HomeSheet.GUIDE },
           onPlans = {
@@ -394,12 +417,22 @@ private fun SessionsSheet(
   var known by remember { mutableStateOf(sessions) }
   var found by remember { mutableStateOf(emptyList<ChatSessionEntry>()) }
   var query by rememberSaveable { mutableStateOf("") }
+  var searching by remember { mutableStateOf(false) }
   var editing by remember { mutableStateOf<ChatSessionEntry?>(null) }
   LaunchedEffect(Unit) { viewModel.refreshChatSessions(limit = 100) }
   LaunchedEffect(query) {
-    if (query.isBlank()) return@LaunchedEffect
-    delay(SEARCH_PAUSE_MS)
-    found = viewModel.fetchChatSessionList(search = query.trim(), archived = false)
+    if (query.isBlank()) {
+      searching = false
+      return@LaunchedEffect
+    }
+    found = emptyList()
+    searching = true
+    try {
+      delay(SEARCH_PAUSE_MS)
+      quietly { found = viewModel.fetchChatSessionList(search = query.trim(), archived = false) }
+    } finally {
+      searching = false
+    }
   }
 
   // The user's own change shows at once; the refresh keeps the title above the chat right.
@@ -433,6 +466,9 @@ private fun SessionsSheet(
       // The main conversation is always there, even before its first message.
       val bareMain = all.none { it.key == mainKey } && "Pinkie".contains(query.trim(), ignoreCase = true)
       GlassField(value = query, onValueChange = { query = it }, label = "搜索", modifier = Modifier.padding(bottom = 10.dp))
+      if (searching) {
+        Text("正在搜索对话…", style = MaterialTheme.typography.labelMedium, color = LocalGlass.current.inkSoft, modifier = Modifier.padding(start = 6.dp, bottom = 8.dp))
+      }
       LazyColumn(
         // While searching the height stays, so the field does not jump with every letter.
         modifier = Modifier.weight(1f, fill = false).fillMaxWidth().then(if (query.isBlank()) Modifier.heightIn(max = 420.dp) else Modifier.height(420.dp)),
@@ -535,6 +571,7 @@ private fun MenuSheet(
   connected: Boolean,
   behind: HazeState,
   onClose: () -> Unit,
+  onProfile: () -> Unit,
   onMemory: () -> Unit,
   onPlans: () -> Unit,
   onGuide: () -> Unit,
@@ -556,8 +593,15 @@ private fun MenuSheet(
   }
   LaunchedEffect(Unit) { quietly { app.pinkieCards.refreshBriefing() } }
   LaunchedEffect(Unit) { quietly { app.pinkie.refreshMembership() } }
-  GlassSheet(behind = behind, onClose = onClose, title = session?.username.orEmpty()) {
+  GlassSheet(behind = behind, onClose = onClose, title = "菜单") {
     Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+      ProfileHeaderCard(
+        username = session?.username.orEmpty(),
+        tierName = member?.name,
+        hostName = computer,
+        connected = connected,
+        onClick = onProfile,
+      )
       // The panel grows upwards from the bottom, so the rows below never move under a finger.
       member?.let { MembershipCell(it, onPlans) }
       uninvited?.let {

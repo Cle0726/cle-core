@@ -211,8 +211,7 @@ class PinkieMemory(
     }
   }
 
-  private fun sortRecords(rows: List<PhoneMemoryRecord>): List<PhoneMemoryRecord> =
-    rows.sortedWith(compareByDescending<PhoneMemoryRecord> { it.pinned }.thenByDescending { it.updatedAt })
+  private fun sortRecords(rows: List<PhoneMemoryRecord>): List<PhoneMemoryRecord> = rows.sortedWith(compareByDescending<PhoneMemoryRecord> { it.pinned }.thenByDescending { it.updatedAt })
 
   private fun isUnsupported(message: String?): Boolean {
     val low = message.orEmpty().lowercase()
