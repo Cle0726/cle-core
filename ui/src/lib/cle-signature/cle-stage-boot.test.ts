@@ -1,6 +1,12 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { installCleStage, startCleStage, type CleStageTarget } from "./cle-stage-boot.ts";
+import { FORM_OF, formOf } from "./forms.ts";
+import { TIME, CleInk, type CleInkOptions } from "./ink.ts";
+import { ALPHA, STRIDE, buildSignature } from "./kit.ts";
+import { CLE_SIGNATURE } from "./signature-geometry.ts";
+import { CLE_STAGE_VERB } from "./stage-controller.ts";
+import { createSteps, liveKind, HOLD, RUSH, RESULT } from "./steps.ts";
 
 describe("K6 cle-stage boot coexistence", () => {
   afterEach(() => {
@@ -20,6 +26,135 @@ describe("K6 cle-stage boot coexistence", () => {
     };
     expect(startCleStage(withPinkieOwned)).toBeNull();
     expect((withPinkieOwned.Pinkie as Record<string, unknown>).cleStage).toBe(legacyApi);
+  });
+
+  it("publishes a frozen deterministic animation seam only on its existing native stage owner", () => {
+    const target: CleStageTarget = {
+      document,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      Pinkie: { cleSignature: CLE_SIGNATURE, unrelated: 1 },
+    };
+    const root = document.documentElement;
+    const originalLite = root.dataset.pinkieLite;
+    root.dataset.pinkieLite = "1";
+    const controller = startCleStage(target);
+    try {
+      const pinkie = target.Pinkie as {
+        cleSignature: typeof CLE_SIGNATURE;
+        cleStage: {
+          animation?: {
+            createInk: (
+              options: CleInkOptions,
+            ) => Pick<
+              CleInk,
+              | "position"
+              | "mixed"
+              | "look"
+              | "count"
+              | "form"
+              | "goal"
+              | "moving"
+              | "fx"
+              | "set"
+              | "step"
+            > & { readonly names: readonly CleInk["names"][number][] };
+            buildSignature: typeof buildSignature;
+            createSteps: typeof createSteps;
+            liveKind: typeof liveKind;
+            formOf: typeof formOf;
+            FORM_OF: typeof FORM_OF;
+            TIME: typeof TIME;
+            VERB: typeof CLE_STAGE_VERB;
+            HOLD: number;
+            RUSH: number;
+            RESULT: number;
+            ALPHA: number;
+            STRIDE: number;
+          };
+        };
+      };
+      expect(controller).not.toBeNull();
+      expect(pinkie.cleSignature).toBe(CLE_SIGNATURE);
+      expect(Object.keys(pinkie.cleSignature).toSorted()).toEqual([
+        "centerline",
+        "outline",
+        "skew",
+        "strokes",
+        "view",
+        "width",
+      ]);
+      expect(Object.keys(target).toSorted()).toEqual([
+        "Pinkie",
+        "__cleStage",
+        "__laolaoCleStage",
+        "addEventListener",
+        "document",
+        "removeEventListener",
+      ]);
+      const seam = pinkie.cleStage.animation;
+      expect(seam).toBeDefined();
+      expect(Object.isFrozen(seam)).toBe(true);
+      expect(seam).toMatchObject({
+        ALPHA,
+        STRIDE,
+        buildSignature,
+        createSteps,
+        liveKind,
+        formOf,
+        FORM_OF,
+        TIME,
+        VERB: CLE_STAGE_VERB,
+        HOLD,
+        RUSH,
+        RESULT,
+      });
+      for (const constants of [seam?.FORM_OF, seam?.TIME, seam?.VERB]) {
+        expect(Object.isFrozen(constants)).toBe(true);
+      }
+
+      const sig = seam!.buildSignature(CLE_SIGNATURE);
+      const seeded = () => {
+        let seed = 7;
+        return () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+      };
+      const exposed = seam!.createInk({ sig, count: 120, random: seeded() });
+      const another = seam!.createInk({ sig, count: 120, random: seeded() });
+      const direct = new CleInk({ sig, count: 120, random: seeded() });
+      const before = another.position.slice();
+      expect(exposed.names).toEqual(direct.names);
+      expect(Object.isFrozen(exposed)).toBe(true);
+      expect(Object.isFrozen(exposed.names)).toBe(true);
+      expect(Object.getPrototypeOf(exposed)).not.toBe(CleInk.prototype);
+      expect(exposed.position).not.toBe(another.position);
+      expect(exposed.position).toEqual(direct.position);
+      expect(Object.keys(seam!.VERB).length).toBeGreaterThanOrEqual(41);
+      for (const kind of Object.keys(seam!.VERB)) {
+        expect(Object.hasOwn(seam!.FORM_OF, kind)).toBe(true);
+        expect(exposed.names).toContain(seam!.formOf(kind));
+      }
+      exposed.set("search");
+      direct.set("search");
+      for (let i = 0; i < 140; i++) {
+        exposed.step(1 / 60);
+        direct.step(1 / 60);
+      }
+      expect(exposed.form).toBe("search");
+      expect(exposed.moving).toBe(false);
+      expect(exposed.position).toEqual(direct.position);
+      expect(exposed.look).toEqual(direct.look);
+      expect(exposed.mixed).toEqual(direct.mixed);
+      expect(another.position).toEqual(before);
+      // None of the independent morph engines is mounted on the live stage.
+      expect(controller?.space).toBeNull();
+    } finally {
+      controller?.dispose();
+      if (originalLite === undefined) {
+        delete root.dataset.pinkieLite;
+      } else {
+        root.dataset.pinkieLite = originalLite;
+      }
+    }
   });
 
   it("honors the legacy stage guard before the facade exists", () => {
