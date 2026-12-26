@@ -657,6 +657,26 @@ function renderChatView(overrides: Partial<Parameters<typeof renderChat>[0]> = {
   return container;
 }
 
+describe("side-by-side send label", () => {
+  it("labels the actual send button when armed and comparing without changing its action or disabled state, then restores ordinary semantics", () => {
+    const ordinary = renderChatView({ draft: "question" });
+    const normalLabel = ordinary.querySelector(".chat-send-btn")?.getAttribute("aria-label");
+    const container = document.createElement("div");
+    const props = createChatProps({ draft: "question", getDraft: () => "question" });
+    for (const label of ["并排发送", "先在上面的两栏里选一边，或者都不要，再发下一句"]) {
+      render(renderChat({ ...props, sideBySideSendLabel: label }), container);
+      const send = container.querySelector<HTMLButtonElement>(".chat-send-btn")!;
+      expect(send.getAttribute("aria-label")).toBe(label);
+      expect(send.title).toBe(label);
+      expect(send.disabled).toBe(false);
+    }
+    render(renderChat({ ...props, sideBySideSendLabel: null }), container);
+    const send = container.querySelector<HTMLButtonElement>(".chat-send-btn")!;
+    expect(send.getAttribute("aria-label")).toBe(normalLabel);
+    expect(send.hasAttribute("title")).toBe(false);
+  });
+});
+
 describe("run status composer integration", () => {
   it("does not render the fallback status alongside the native status bar", () => {
     const view = describeRunStatus({

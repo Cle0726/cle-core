@@ -72,6 +72,8 @@ export const DECOR_STYLESHEET_PATTERN =
 
 export const TRANSITION_FX_STYLESHEET_PATTERN = /\/laolao-mode-transition-fx\.css(?:\?|$)/;
 
+const PARSER_DECOR = Symbol.for("pinkie.metre.parser-decor.v1");
+
 export function isMetreMode(doc: Document): boolean {
   return doc.documentElement.getAttribute("data-laolao-mode") === "metre";
 }
@@ -190,9 +192,6 @@ export function showsOwnText(el: Element): boolean {
   }
   const nodes = [el, ...Array.from(el.querySelectorAll("*"))];
   return !nodes.some((node) => {
-    if (node.tagName === "CANVAS") {
-      return false;
-    }
     const style = (node.ownerDocument?.defaultView || window).getComputedStyle(node);
     return node.scrollWidth > node.clientWidth + 1 && style.overflowX !== "visible";
   });
@@ -328,10 +327,38 @@ export function createMetreSkin(deps: MetreSkinDeps): MetreSkinController {
 
   // ---------- decorative stylesheets ----------
   let decorApplied: boolean | null = null;
+  let parserPending = false;
   const disabledByOwner = new Set<HTMLLinkElement>();
   const keptByOwner = new Set<HTMLLinkElement>();
+  function adoptParserDecor(): void {
+    const owned: unknown = Reflect.get(root, PARSER_DECOR);
+    if (!Array.isArray(owned)) {
+      return;
+    }
+    Reflect.deleteProperty(root, PARSER_DECOR);
+    parserPending =
+      !root.hasAttribute("data-laolao-mode") && root.hasAttribute("data-laolao-splash-metre");
+    // Adopt only links actually disabled by the parser. Existing legacy
+    // markings and unrelated caller-disabled sheets remain externally owned.
+    for (const link of doc.querySelectorAll<HTMLLinkElement>('link[rel~="stylesheet"]')) {
+      if (
+        owned.includes(link) &&
+        DECOR_STYLESHEET_PATTERN.test(link.getAttribute("href") || "") &&
+        link.disabled &&
+        link.dataset.metreOff === "1"
+      ) {
+        disabledByOwner.add(link);
+      }
+    }
+  }
+  function decorMode(): boolean {
+    if (root.hasAttribute("data-laolao-mode") || !root.hasAttribute("data-laolao-splash-metre")) {
+      parserPending = false;
+    }
+    return metre() || parserPending;
+  }
   function applyDecor(): void {
-    const on = metre();
+    const on = decorMode();
     for (const link of doc.querySelectorAll<HTMLLinkElement>('link[rel~="stylesheet"]')) {
       if (!DECOR_STYLESHEET_PATTERN.test(link.getAttribute("href") || "")) {
         continue;
@@ -741,17 +768,21 @@ export function createMetreSkin(deps: MetreSkinDeps): MetreSkinController {
     started = true;
 
     applySplashGuess();
+    adoptParserDecor();
 
     const modeObserver = new win.MutationObserver(() => {
-      if (isMetreMode(doc) !== decorApplied) {
+      if (decorMode() !== decorApplied) {
         applyDecor();
       }
     });
-    modeObserver.observe(root, { attributes: true, attributeFilter: ["data-laolao-mode"] });
+    modeObserver.observe(root, {
+      attributes: true,
+      attributeFilter: ["data-laolao-mode", "data-laolao-splash-metre"],
+    });
     cleanups.push(() => modeObserver.disconnect());
 
     const headObserver = new win.MutationObserver((records) => {
-      if (!metre()) {
+      if (!decorMode()) {
         return;
       }
       if (
@@ -890,6 +921,7 @@ export function createMetreSkin(deps: MetreSkinDeps): MetreSkinController {
       }
     }
     disabledByOwner.clear();
+    parserPending = false;
     for (const link of keptByOwner) {
       if (link.dataset.metreKeep === "1") {
         delete link.dataset.metreKeep;

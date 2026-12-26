@@ -115,6 +115,15 @@ laolao-process-thinking .pinkie-thinking__text {
     0 4px 14px rgba(111, 45, 74, 0.05);
   font-size: 13px;
   color: #805269;
+  transition:
+    opacity 0.45s,
+    transform 0.45s;
+  animation: pinkie-process-in 0.36s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  --pinkie-reduced-motion-duration: 0s;
+}
+.pinkie-status-pill.is-gone {
+  opacity: 0;
+  transform: translateY(-4px);
 }
 .pinkie-status__face {
   position: relative;
@@ -129,6 +138,15 @@ laolao-process-thinking .pinkie-thinking__text {
   width: 100%;
   height: 100%;
   object-fit: contain;
+}
+.pinkie-status-pill .pinkie-status__face img {
+  transition:
+    opacity 0.28s,
+    transform 0.38s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.pinkie-status-pill .pinkie-status__face img:is(.is-in, .is-out) {
+  opacity: 0;
+  transform: scale(0.8);
 }
 .pinkie-status-pill[data-state="thinking"] img.is-current {
   animation: pinkie-sway 2.4s ease-in-out infinite;
@@ -278,9 +296,27 @@ html:is(
 }
 
 @media (prefers-reduced-motion: reduce) {
-  :is(.pinkie-thinking, .pinkie-thinking *, .pinkie-status-pill, .pinkie-status-pill *) {
+  :is(
+    .pinkie-thinking,
+    .pinkie-thinking *,
+    .pinkie-status-pill,
+    .pinkie-status-pill *,
+    .pinkie-status-pill[data-state] img.is-current,
+    .pinkie-status-pill .pinkie-status__face img
+  ) {
     animation: none;
+    transition: none;
   }
+}
+html[data-pinkie-reduce-motion]
+  :is(
+    .pinkie-status-pill,
+    .pinkie-status-pill *,
+    .pinkie-status-pill[data-state] img.is-current,
+    .pinkie-status-pill .pinkie-status__face img
+  ) {
+  animation: none;
+  transition: none;
 }
 
 /* Both operating-system and in-app motion preferences stop the native

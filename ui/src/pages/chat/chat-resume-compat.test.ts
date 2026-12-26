@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createPinkieTuning } from "../../lib/tuning-config-boot.ts";
 import type { ResumePane, ResumePagination } from "./chat-resume-history.ts";
 import {
   defaultLegacyResumeActive,
@@ -102,6 +103,204 @@ describe("native resume compatibility, mounted panes and a synthetic gateway", (
     );
     window.dispatchEvent(new Event("pinkie:run-recovered"));
     expect(document.documentElement.hasAttribute("data-laolao-watchdog-state")).toBe(false);
+  });
+
+  it("closes an owned retry ribbon on authoritative history synchronization, then expires once", async () => {
+    vi.useFakeTimers();
+    const gwRequest = vi.fn(async (method: string) =>
+      method === "pinkie.watchdog.status" ? { state: "retrying" } : {},
+    );
+    vi.stubGlobal("__laolaoSidebar", { gwRequest });
+    const { state } = mount(vi.fn(async () => history([msg("final")])));
+    const events = vi.fn();
+    window.addEventListener("pinkie:watchdog-status", events);
+    try {
+      window.dispatchEvent(new Event("pinkie:run-failed"));
+      await vi.advanceTimersByTimeAsync(300);
+      expect(document.documentElement.getAttribute("data-laolao-watchdog-state")).toBe("retrying");
+      expect(
+        await api["__laolaoRecoverCurrentChat"]("test-sync", { manual: true, force: true }),
+      ).toBe(true);
+      expect(state.chatMessages).toEqual([msg("final")]);
+      for (const root of [document.documentElement, document.body]) {
+        expect(root.getAttribute("data-laolao-watchdog-state")).toBe("recovered");
+        expect(root.getAttribute("data-laolao-watchdog-message")).toBe(
+          "连接已恢复，当前回复已同步",
+        );
+      }
+      // Rendering the synchronized reply can independently emit run-recovered.
+      // Keep the freshly published confirmation for its full legacy duration.
+      window.dispatchEvent(new Event("pinkie:run-recovered"));
+      expect(document.body.getAttribute("data-laolao-watchdog-state")).toBe("recovered");
+      expect(events.mock.calls.map(([event]) => (event as CustomEvent).detail)).toStrictEqual([
+        { state: "retrying", message: "上游波动，碧琪正在自动重试…" },
+        { state: "recovered", message: "连接已恢复，当前回复已同步" },
+      ]);
+      await vi.advanceTimersByTimeAsync(1799);
+      expect(document.body.getAttribute("data-laolao-watchdog-state")).toBe("recovered");
+      // Duplicate notification cannot restart the recovered timer.
+      window.dispatchEvent(
+        new CustomEvent("pinkie:session-resynced", {
+          detail: { sessionKey: key, reason: "manual" },
+        }),
+      );
+      await vi.advanceTimersByTimeAsync(1);
+      for (const root of [document.documentElement, document.body]) {
+        expect(root.hasAttribute("data-laolao-watchdog-state")).toBe(false);
+        expect(root.hasAttribute("data-laolao-watchdog-message")).toBe(false);
+      }
+      expect(events).toHaveBeenCalledTimes(2);
+    } finally {
+      window.removeEventListener("pinkie:watchdog-status", events);
+    }
+  });
+
+  it.each(["initial", "stopped", "missing"])(
+    "history sync does not replace %s with a recovered retry",
+    async (scenario) => {
+      vi.useFakeTimers();
+      const gwRequest = vi.fn(async (method: string) => {
+        if (scenario === "missing") {
+          throw new Error("unknown method");
+        }
+        if (method === "pinkie.watchdog.status") {
+          return { state: "stopped", message: "本机代理没开，这次失败不会自动重试。" };
+        }
+        return {};
+      });
+      vi.stubGlobal("__laolaoSidebar", { gwRequest });
+      mount(vi.fn(async () => history([msg("final")])));
+      if (scenario !== "initial") {
+        window.dispatchEvent(new Event("pinkie:run-failed"));
+        await vi.advanceTimersByTimeAsync(300);
+      }
+      const previous = document.documentElement.getAttribute("data-laolao-watchdog-message");
+      expect(
+        await api["__laolaoRecoverCurrentChat"]("test-sync", { manual: true, force: true }),
+      ).toBe(true);
+      expect(document.documentElement.getAttribute("data-laolao-watchdog-state")).toBe(
+        scenario === "initial" ? null : "offline",
+      );
+      expect(document.documentElement.getAttribute("data-laolao-watchdog-message")).toBe(previous);
+    },
+  );
+
+  it("old A history completion cannot close the new B retry ribbon", async () => {
+    vi.useFakeTimers();
+    const gwRequest = vi.fn(async (method: string) =>
+      method === "pinkie.watchdog.status" ? { state: "retrying" } : {},
+    );
+    vi.stubGlobal("__laolaoSidebar", { gwRequest });
+    const { state } = mount(vi.fn(async () => history([msg("final")])));
+    window.dispatchEvent(new Event("pinkie:run-failed"));
+    await vi.advanceTimersByTimeAsync(300);
+    state.sessionKey = "agent:main:B";
+    window.dispatchEvent(new Event("pinkie:session-selected"));
+    window.dispatchEvent(new Event("pinkie:run-failed"));
+    await vi.advanceTimersByTimeAsync(300);
+    expect(document.documentElement.getAttribute("data-laolao-watchdog-state")).toBe("retrying");
+    window.dispatchEvent(
+      new CustomEvent("pinkie:session-resynced", { detail: { sessionKey: key, reason: "manual" } }),
+    );
+    expect(document.documentElement.getAttribute("data-laolao-watchdog-state")).toBe("retrying");
+    expect(
+      await api["__laolaoRecoverCurrentChat"]("test-sync", { manual: true, force: true }),
+    ).toBe(true);
+    expect(document.documentElement.getAttribute("data-laolao-watchdog-state")).toBe("recovered");
+  });
+
+  it("late watchdog response cannot revive a ribbon closed by authoritative sync", async () => {
+    vi.useFakeTimers();
+    let finish!: (value: unknown) => void;
+    let calls = 0;
+    const gwRequest = vi.fn(async (method: string) => {
+      if (method !== "pinkie.watchdog.status") {
+        return {};
+      }
+      if (++calls === 1) {
+        return { state: "retrying" };
+      }
+      return new Promise<unknown>((resolve) => {
+        finish = resolve;
+      });
+    });
+    vi.stubGlobal("__laolaoSidebar", { gwRequest });
+    mount(vi.fn(async () => history([msg("final")])));
+    window.dispatchEvent(new Event("pinkie:run-failed"));
+    await vi.advanceTimersByTimeAsync(300);
+    window.dispatchEvent(new Event("pinkie:run-failed"));
+    await vi.advanceTimersByTimeAsync(300);
+    expect(calls).toBe(2);
+    expect(
+      await api["__laolaoRecoverCurrentChat"]("test-sync", { manual: true, force: true }),
+    ).toBe(true);
+    expect(document.documentElement.getAttribute("data-laolao-watchdog-state")).toBe("recovered");
+    finish({ state: "retrying" });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(document.documentElement.getAttribute("data-laolao-watchdog-state")).toBe("recovered");
+    await vi.advanceTimersByTimeAsync(1800);
+    expect(document.documentElement.hasAttribute("data-laolao-watchdog-state")).toBe(false);
+  });
+
+  it("a recovered expiry cannot erase a newer confirmed retry", async () => {
+    vi.useFakeTimers();
+    const gwRequest = vi.fn(async (method: string) =>
+      method === "pinkie.watchdog.status" ? { state: "retrying" } : {},
+    );
+    vi.stubGlobal("__laolaoSidebar", { gwRequest });
+    mount(vi.fn(async () => history([msg("final")])));
+    window.dispatchEvent(new Event("pinkie:run-failed"));
+    await vi.advanceTimersByTimeAsync(300);
+    expect(
+      await api["__laolaoRecoverCurrentChat"]("test-sync", { manual: true, force: true }),
+    ).toBe(true);
+    expect(document.documentElement.getAttribute("data-laolao-watchdog-state")).toBe("recovered");
+    window.dispatchEvent(new Event("pinkie:run-failed"));
+    await vi.advanceTimersByTimeAsync(300);
+    expect(document.documentElement.getAttribute("data-laolao-watchdog-state")).toBe("retrying");
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(document.documentElement.getAttribute("data-laolao-watchdog-state")).toBe("retrying");
+  });
+
+  it("does not recover a foreign retry marker or a stale same-key client lease", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("__laolaoSidebar", {
+      gwRequest: vi.fn(async (method: string) =>
+        method === "pinkie.watchdog.status" ? { state: "retrying" } : {},
+      ),
+    });
+    const { state } = mount(vi.fn(async () => history([msg("final")])));
+    const syncEvent = () =>
+      window.dispatchEvent(
+        new CustomEvent("pinkie:session-resynced", {
+          detail: { sessionKey: key, reason: "manual" },
+        }),
+      );
+    for (const root of [document.documentElement, document.body]) {
+      root.setAttribute("data-laolao-watchdog-state", "retrying");
+      root.setAttribute("data-laolao-watchdog-message", "上游波动，碧琪正在自动重试…");
+    }
+    try {
+      // If the foreign attrs are byte-identical, publishing cannot claim them.
+      window.dispatchEvent(new Event("pinkie:run-failed"));
+      await vi.advanceTimersByTimeAsync(300);
+      syncEvent();
+      expect(document.documentElement.getAttribute("data-laolao-watchdog-state")).toBe("retrying");
+      for (const root of [document.documentElement, document.body]) {
+        root.removeAttribute("data-laolao-watchdog-state");
+        root.removeAttribute("data-laolao-watchdog-message");
+      }
+      window.dispatchEvent(new Event("pinkie:run-failed"));
+      await vi.advanceTimersByTimeAsync(300);
+      state.client = { request: vi.fn(async () => history([msg("new-final")])) };
+      syncEvent();
+      expect(document.documentElement.getAttribute("data-laolao-watchdog-state")).toBe("retrying");
+    } finally {
+      for (const root of [document.documentElement, document.body]) {
+        root.removeAttribute("data-laolao-watchdog-state");
+        root.removeAttribute("data-laolao-watchdog-message");
+      }
+    }
   });
 
   it.each(["older", "missing", "timeout"])(
@@ -780,6 +979,85 @@ describe("native resume compatibility, mounted panes and a synthetic gateway", (
     state.sessionKey = "B";
     expect(api["__laolaoHistoryStatus"]()).not.toHaveProperty("pagination");
   });
+  it("uses the shared tuning preset in recovery and reads updated page budgets for earlier history", async () => {
+    const tuning = createPinkieTuning({});
+    tuning.setLevel("saver");
+    vi.stubGlobal("PinkieTuning", tuning);
+    const req = vi.fn(async (_method, params: Record<string, unknown>) => {
+      const offset = Number(params.offset);
+      const size = Number(params.limit);
+      return history(
+        Array.from({ length: size }, (_, i) => msg("persisted-" + (offset + i), "user")),
+        true,
+        offset + size,
+      );
+    });
+    const { state } = mount(req);
+    expect(await api["__laolaoRecoverCurrentChat"]("tuned", { manual: true })).toBe(true);
+    expect(req.mock.calls).toEqual(
+      [0, 64, 128, 192].map((offset) => [
+        "chat.history",
+        { sessionKey: key, agentId: "main", offset, limit: 64, maxChars: 120000 },
+      ]),
+    );
+    expect(state.chatMessages).toHaveLength(256);
+    expect(state.chatHistoryPagination?.nextOffset).toBe(256);
+
+    tuning.setLevel("standard");
+    expect(await api["__laolaoLoadEarlierHistory"]()).toBe(true);
+    expect(req.mock.lastCall).toEqual([
+      "chat.history",
+      { sessionKey: key, agentId: "main", offset: 256, limit: 128, maxChars: 240000 },
+    ]);
+    expect(state.chatMessages).toHaveLength(384);
+    expect(state.chatHistoryPagination?.nextOffset).toBe(384);
+  });
+
+  it("bounds sparse recovery and earlier scans by the configured page count, preserving server cursors", async () => {
+    const tuning = createPinkieTuning({});
+    tuning.setLevel("saver");
+    vi.stubGlobal("PinkieTuning", tuning);
+    const req = vi.fn(async (_method, params: Record<string, unknown>) =>
+      history(
+        Number(params.offset) === 0 ? [msg("tail", "user")] : [],
+        true,
+        Number(params.offset) + 77,
+      ),
+    );
+    const { state } = mount(req);
+    expect(await api["__laolaoRecoverCurrentChat"]("sparse", { manual: true })).toBe(true);
+    expect(req.mock.calls.map(([, params]) => params.offset)).toEqual([0, 77, 154, 231, 308, 385]);
+    expect(state.chatMessages).toEqual([msg("tail", "user")]);
+    expect(state.chatHistoryPagination?.nextOffset).toBe(462);
+    req.mockClear();
+    expect(await api["__laolaoLoadEarlierHistory"]()).toBe(true);
+    expect(req.mock.calls.map(([, params]) => params.offset)).toEqual([
+      462, 539, 616, 693, 770, 847,
+    ]);
+    expect(state.chatMessages).toEqual([msg("tail", "user")]);
+    expect(state.chatHistoryPagination?.nextOffset).toBe(924);
+  });
+
+  it("rejects malformed history tuning values and preserves the safe default request", async () => {
+    vi.stubGlobal("PinkieTuning", {
+      num: (name: string) => {
+        if (name === "history.maxChars") {
+          throw new Error("unavailable");
+        }
+        return Infinity;
+      },
+    });
+    const req = vi.fn(async () => history([msg("tail", "user")]));
+    mount(req);
+    expect(await api["__laolaoRecoverCurrentChat"]("invalid", { manual: true })).toBe(true);
+    expect(req.mock.calls).toEqual([
+      [
+        "chat.history",
+        { sessionKey: key, agentId: "main", offset: 0, limit: 128, maxChars: 240000 },
+      ],
+    ]);
+  });
+
   it("publishes pagination for quiet chat without clicking a stale/abort control", async () => {
     vi.useFakeTimers();
     const req = vi.fn(async () => history([msg("u", "user")], true, 91));

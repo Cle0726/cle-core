@@ -67,14 +67,40 @@ export type PinkieMotionApi = {
 
 const ASSET_HOOK = "__pinkieAsset";
 const PARSER_PROGRESS = Symbol.for("pinkie.motion.parser-progress.v1");
+type ParserMotionState = {
+  progressValues: WeakMap<object, number>;
+  fxOwned: WeakSet<HTMLElement>;
+  images: Map<string, Promise<boolean>>;
+  enterTimer: ReturnType<typeof setTimeout> | null;
+};
+
+/** The parser runs in the page realm; avoid instanceof checks across iframes. */
+function isParserMotionState(value: unknown): value is ParserMotionState {
+  if (!value || typeof value !== "object") {
+    return false;
+  }
+  const state = value as Partial<ParserMotionState>;
+  const tag = (candidate: unknown) => Object.prototype.toString.call(candidate);
+  return (
+    tag(state.progressValues) === "[object WeakMap]" &&
+    tag(state.fxOwned) === "[object WeakSet]" &&
+    tag(state.images) === "[object Map]" &&
+    (state.enterTimer === null || typeof state.enterTimer === "number")
+  );
+}
+
 const clamp100 = (value: unknown): number => Math.max(0, Math.min(100, Number(value) || 0));
 
 export function createPinkieMotion(
   root: MotionRoot = globalThis as unknown as MotionRoot,
+  state: ParserMotionState = {
+    progressValues: new WeakMap(),
+    fxOwned: new WeakSet(),
+    images: new Map(),
+    enterTimer: null,
+  },
 ): PinkieMotionApi {
-  const progressValues = new WeakMap<object, number>();
-  const fxOwned = new WeakSet<HTMLElement>();
-  const images = new Map<string, Promise<boolean>>();
+  const { progressValues, fxOwned, images } = state;
 
   const text: PinkieMotionApi["text"] = (node, value) => {
     if (node && node.textContent !== value) {
@@ -274,14 +300,13 @@ export function createPinkieMotion(
       avatarReady
     );
   };
-  let enterTimer: ReturnType<typeof setTimeout> | null = null;
   const enter: PinkieMotionApi["enter"] = () => {
     root.document.documentElement.setAttribute("data-laolao-mode-enter", "1");
-    if (enterTimer !== null) {
-      root.clearTimeout(enterTimer);
+    if (state.enterTimer !== null) {
+      root.clearTimeout(state.enterTimer);
     }
-    enterTimer = root.setTimeout(() => {
-      enterTimer = null;
+    state.enterTimer = root.setTimeout(() => {
+      state.enterTimer = null;
       root.document.documentElement.removeAttribute("data-laolao-mode-enter");
     }, 1250);
   };
@@ -315,14 +340,19 @@ export function installPinkieMotion(
     return null;
   }
   const early = target.PinkieMotion as
-    | (Partial<PinkieMotionApi> & { [PARSER_PROGRESS]?: true })
+    | (Partial<PinkieMotionApi> & { [PARSER_PROGRESS]?: ParserMotionState | true })
     | undefined;
-  const parserOwned = early?.[PARSER_PROGRESS] === true;
+  const parserState = early?.[PARSER_PROGRESS];
+  const sharedState = isParserMotionState(parserState) ? parserState : undefined;
+  const parserOwned = parserState === true || sharedState !== undefined;
   if (Object.hasOwn(target, "PinkieMotion") && !parserOwned) {
     return null;
   }
-  const full = createPinkieMotion(target as MotionRoot);
-  if (parserOwned) {
+  // Reuse the parser caches themselves, rather than replaying requests or
+  // resetting progress for every non-splash bar. The older progress-only
+  // marker is still accepted for compatibility with an already-loaded page.
+  const full = createPinkieMotion(target as MotionRoot, sharedState);
+  if (parserState === true) {
     const splash = doc.getElementById("laolao-splash");
     const fill = doc.getElementById("laolao-splash-fill");
     const label = doc.getElementById("laolao-splash-percentage");
@@ -331,9 +361,11 @@ export function installPinkieMotion(
     if (fill && splash?.dataset.handoffBootstrapped === "1" && carried != null) {
       full.progress(fill, label, bar, carried);
     }
+  }
+  if (parserOwned && early) {
     delete early[PARSER_PROGRESS];
   }
-  const api = parserOwned ? Object.assign(early, full) : full;
+  const api = parserOwned && early ? Object.assign(early, full) : full;
   Object.defineProperty(target, "PinkieMotion", {
     get: () => api,
     // A late legacy defer assignment must not throw in strict mode or replace
