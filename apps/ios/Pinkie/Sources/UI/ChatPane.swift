@@ -1,4 +1,5 @@
 import OpenClawChatUI
+import OpenClawProtocol
 import PhotosUI
 import SwiftUI
 import UniformTypeIdentifiers
@@ -14,18 +15,32 @@ private func shown(_ chat: OpenClawChatViewModel) -> [OpenClawChatMessage] {
     chat.messages.filter { ["user", "assistant"].contains($0.role.lowercased()) && !isInternal($0) && (!words($0).isEmpty || !pictures($0).isEmpty || !sentFiles($0).isEmpty) }
 }
 
-/// The conversation fills the page; bar and composer float over it. A blank one shows [desk] instead.
-struct ChatPane<Desk: View>: View {
+/// The conversation fills the page; bar and composer float over it. A blank chat links back to sessions.
+struct ChatPane: View {
     @Bindable var chat: OpenClawChatViewModel
     let cards: PinkieCards
+    let memory: PinkieMemory
     var member: PinkieMembership?
     var onPlans: () -> Void = {}
     let onOpen: (PinkieCard) -> Void
-    @ViewBuilder let desk: () -> Desk
+    let onTasks: () -> Void
+    let onWorks: () -> Void
+    let onChats: () -> Void
+    let onMemory: () -> Void
+    let onSchedule: () -> Void
+    var operating = false
+    var controlLabel: String? = nil
+    private var busy: Bool { self.operating || self.chat.pendingRunCount > 0 }
+    @State private var touch = RibbonDrag()
+    @State private var reading = false
+    @State private var folded = false
+    @State private var scrolling = false
+    @FocusState private var composing: Bool
 
     @Environment(\.accessibilityReduceMotion) private var still
-    /// Scrolled up far enough that the newest line is out of sight.
-    @State private var away = false
+    @State private var previous: UUID?
+    @State private var delivered: UUID?
+    @State private var activeSession: String?
     /// Which picked file is not in the message, and why. Goes with the next change to the composer.
     @State private var refusal: String? = nil
 
@@ -37,11 +52,26 @@ struct ChatPane<Desk: View>: View {
     var body: some View {
         Group {
             if isBlank(self.chat) {
-                self.desk()
+                Button(action: self.onChats) {
+                    Label("查看历史会话", image: "Pocket-bubble.left.and.bubble.right")
+                        .font(.subheadline).padding(.horizontal, 18).frame(height: 46).glass(.capsule)
+                }
+                .buttonStyle(Jelly())
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 self.thread
             }
         }
+        .onChange(of: self.chat.sessionKey) {
+            self.reading = false
+            self.touch.fraction = nil
+            self.scrolling = false
+            self.folded = self.busy || self.composing
+        }
+        .onChange(of: self.busy, initial: true) {
+            self.folded = self.busy || self.reading || self.composing
+        }
+        .onChange(of: self.composing) { self.folded = self.busy || self.composing || self.reading }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 10) {
                 // Lines that come and go sit above the card, so its buttons stay where they are.
@@ -54,7 +84,9 @@ struct ChatPane<Desk: View>: View {
                 } else if let card = self.cards.waiting.first {
                     CardPreview(cards: self.cards, card: card) { self.onOpen(card) }
                 }
-                Composer(chat: self.chat, refusal: self.$refusal)
+                RibbonDock(folded: self.$folded, touch: self.touch, ongoing: self.chat.pendingRunCount > 0 || !self.cards.waiting.isEmpty || !self.cards.commands.isEmpty, onTasks: self.onTasks, onWorks: self.onWorks, onMemory: self.onMemory, onSchedule: self.onSchedule) {
+                    Composer(chat: self.chat, memory: self.memory, refusal: self.$refusal, composing: self.$composing)
+                }
             }
             .padding(.horizontal, 14)
             .padding(.bottom, 8)
@@ -65,19 +97,32 @@ struct ChatPane<Desk: View>: View {
         ScrollViewReader { page in self.lines(page) }
     }
 
+    private var readingStatus: String {
+        guard let name = self.chat.pendingToolCalls.last?.name else { return "正在回复" }
+        return handoffLabel(name, self.controlLabel) ?? toolLabel(name)
+    }
+
     private func lines(_ page: ScrollViewProxy) -> some View {
-        let toLatest = { page.scrollTo(Self.end, anchor: .bottom) }
+        let toLatest = {
+            self.reading = false
+            self.touch.fraction = nil
+            self.folded = self.busy || self.composing
+            page.scrollTo(Self.end, anchor: .bottom)
+        }
         return ScrollView {
             LazyVStack(spacing: 10) {
                 // Pinkie's finished reply replaces the text that was streaming, so it does not rise twice.
                 ForEach(self.rows) { message in
-                    MessageRow(message: message).transition(message.role.lowercased() == "user" ? self.rise : .identity)
+                    MessageRow(message: message)
+                        .transition(message.role.lowercased() == "user" ? self.rise : .identity)
                 }
                 if let text = liveReply(self.chat.streamingAssistantText, after: self.rows) { Said(text: text, done: false).transition(self.rise) }
-                if self.chat.pendingRunCount > 0, self.chat.streamingAssistantText?.isEmpty != false {
+                if let status = activeWorkLabel(pendingRunCount: self.chat.pendingRunCount, pendingTools: self.chat.pendingToolCalls, streamingText: self.chat.streamingAssistantText, controlLabel: self.controlLabel) {
                     HStack(spacing: 8) {
-                        ProgressView().controlSize(.small)
-                        Text(toolLabel(self.chat.pendingToolCalls.last?.name)).foregroundStyle(Glass.inkSoft)
+                        if !self.chat.pendingToolCalls.isEmpty {
+                            Circle().fill(Glass.good).frame(width: 7, height: 7)
+                        }
+                        Text(status).foregroundStyle(Glass.inkSoft)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .transition(self.rise)
@@ -88,32 +133,97 @@ struct ChatPane<Desk: View>: View {
             .animation(self.still ? .easeOut(duration: 0.2) : .spring(response: 0.38, dampingFraction: 0.8), value: self.rows.count)
             Color.clear.frame(height: 1).id(Self.end)
         }
+        .task(id: self.chat.pendingRunCount > 0) {
+            let assistant = self.rows.last { $0.role == "assistant" }?.id
+            if self.chat.pendingRunCount > 0 {
+                self.previous = assistant
+                self.activeSession = self.chat.sessionKey
+            } else if self.activeSession == self.chat.sessionKey {
+                self.activeSession = nil
+                guard let assistant, assistant != self.previous, self.chat.errorText == nil, !self.chat.isLoading else { return }
+                self.delivered = assistant
+            }
+        }
+        .sensoryFeedback(.success, trigger: self.delivered)
         // What was just said is always brought up; the rest only while the newest line is in sight.
         .onChange(of: self.rows.count(where: { $0.role.lowercased() == "user" })) { toLatest() }
-        .onChange(of: self.rows.count) { if !self.away { toLatest() } }
-        .onChange(of: self.chat.pendingRunCount) { if !self.away { toLatest() } }
-        .onChange(of: self.chat.streamingAssistantText) { if !self.away { toLatest() } }
-        .onScrollGeometryChange(for: Bool.self) { awayFromLatest(contentHeight: $0.contentSize.height, visibleBottom: $0.visibleRect.maxY) } action: { _, now in self.away = now }
+        .onChange(of: self.rows.count) { if !self.reading && !self.scrolling { page.scrollTo(Self.end, anchor: .bottom) } }
+        .onChange(of: self.chat.pendingRunCount) { if !self.reading && !self.scrolling { page.scrollTo(Self.end, anchor: .bottom) } }
+        .onChange(of: self.chat.streamingAssistantText) { if !self.reading && !self.scrolling { page.scrollTo(Self.end, anchor: .bottom) } }
+        .onScrollPhaseChange { _, phase in
+            self.scrolling = phase == .interacting || phase == .decelerating
+            if !self.scrolling, let amount = self.touch.fraction {
+                self.touch.fraction = nil
+                self.reading = amount >= 0.5
+                self.folded = self.busy || self.reading || self.composing
+            }
+        }
+        .onScrollGeometryChange(for: Int.self) {
+            Int(min(116, max(0, $0.contentSize.height - $0.visibleRect.maxY)))
+        } action: { _, value in
+            let zone = RibbonZone(distance: CGFloat(value))
+            if self.scrolling && !self.composing && !(self.busy && self.folded) { self.touch.fraction = RibbonDrag.travel(CGFloat(value)) }
+            if zone == .end || (self.scrolling && zone == .far) {
+                self.reading = zone == .far
+                self.folded = self.busy || self.reading || self.composing
+            }
+        }
         .overlay(alignment: .bottom) {
             // Only the button animates. An animation around the scroll itself froze the app halfway:
             // the lazy rows change height as they come in, and the moving target never settled.
             ZStack {
-                if self.away {
+                if self.reading {
                     Button(action: toLatest) {
-                        Image(systemName: "arrow.down").font(.system(size: 17, weight: .semibold)).foregroundStyle(Glass.ink).frame(width: 40, height: 40).glass(.circle)
+                        HStack(spacing: 7) {
+                            if self.chat.pendingRunCount > 0 {
+                                Circle().fill(Glass.good).frame(width: 7, height: 7)
+                                Text(self.readingStatus)
+                            }
+                            Text("回到最新")
+                            PocketGlyph("arrow.down", 17)
+                        }.font(.footnote.weight(.medium)).foregroundStyle(Glass.ink)
+                            .padding(.horizontal, 14).frame(height: 44).glass(.capsule)
                     }
                     .buttonStyle(Jelly())
-                    .accessibilityLabel("回到最新")
                     .padding(.bottom, 10)
                     .transition(self.still ? .opacity : .scale.combined(with: .opacity))
                 }
             }
-            .animation(self.still ? .easeOut(duration: 0.2) : .spring(response: 0.3, dampingFraction: 0.75), value: self.away)
+            .animation(self.still ? .easeOut(duration: 0.2) : .spring(response: 0.3, dampingFraction: 0.75), value: self.reading)
         }
         .defaultScrollAnchor(.bottom)
         .scrollDismissesKeyboard(.interactively)
         .overlay {
-            if self.rows.isEmpty, self.chat.pendingRunCount == 0, self.chat.isLoading { ProgressView() }
+            if self.rows.isEmpty, self.chat.pendingRunCount == 0, self.chat.isLoading {
+                HistoryStage().transition(.opacity).allowsHitTesting(false)
+            }
+        }
+    }
+}
+
+private struct HistoryStage: View {
+    @Environment(\.accessibilityReduceMotion) private var still
+    @State private var glow = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 8) {
+                ProgressView().controlSize(.small)
+                Text("正在读取对话…").font(.subheadline.weight(.medium))
+            }
+            VStack(alignment: .leading, spacing: 9) {
+                Capsule().fill(Glass.picked).frame(width: 132, height: 24).frame(maxWidth: .infinity, alignment: .trailing)
+                Capsule().fill(Glass.fill).frame(height: 12).padding(.trailing, 34)
+                Capsule().fill(Glass.fill).frame(height: 12).padding(.trailing, 96)
+            }
+            .opacity(self.glow || self.still ? 0.96 : 0.48)
+            .accessibilityHidden(true)
+        }
+        .padding(18)
+        .glass(.rect(cornerRadius: 24))
+        .padding(.horizontal, 20)
+        .onAppear {
+            if !self.still { withAnimation(.easeInOut(duration: 0.95).repeatForever()) { self.glow = true } }
         }
     }
 }
@@ -142,11 +252,11 @@ func isInternal(_ text: String) -> Bool {
     return internalStarts.contains { said.hasPrefix($0) }
 }
 
-private func isInternal(_ message: OpenClawChatMessage) -> Bool {
+func isInternal(_ message: OpenClawChatMessage) -> Bool {
     message.role.lowercased() == "user" && message.content.contains { ($0.type ?? "text") == "text" && isInternal($0.text ?? "") }
 }
 
-private func words(_ message: OpenClawChatMessage) -> String {
+func words(_ message: OpenClawChatMessage) -> String {
     let text = message.content.filter { ($0.type ?? "text") == "text" }.compactMap(\.text).joined(separator: "\n")
     return PinkieChatText.clean(text)
 }
@@ -188,14 +298,114 @@ func toolLabel(_ name: String?) -> String {
     case "exec", "process", "bash": "正在运行命令"
     case "read", "memory_search", "code_search": "正在查看文件"
     case "write", "edit", "apply_patch", "code_edit": "正在改文件"
+    case "clekk_memory": "正在整理手机记忆"
     case "image_generate", "imagegen": "正在画图"
     case "phone_card": "正在写确认卡"
     case "daily_briefing": "正在写早晚报"
+    case "school_timetable": "正在看课表"
     default: "正在干活"
     }
 }
 
+private func handoffLabel(_ name: String, _ control: String?) -> String? {
+    ["computer", "computer_flow", "app_browser", "browser"].contains(name) ? control : nil
+}
+
+/// Shows real tool progress even while the assistant is streaming text at the same time.
+func activeWorkLabel(pendingRunCount: Int, pendingTools: [OpenClawChatPendingToolCall], streamingText: String?, controlLabel: String? = nil) -> String? {
+    let last = pendingTools.last
+    return activeWorkLabel(
+        pendingRunCount: pendingRunCount,
+        toolName: last?.name,
+        toolArgs: last?.args?.value,
+        streamingText: streamingText,
+        controlLabel: controlLabel
+    )
+}
+
+func activeWorkLabel(pendingRunCount: Int, toolName: String?, toolArgs: Any?, streamingText: String?, controlLabel: String? = nil) -> String? {
+    guard pendingRunCount > 0 else { return nil }
+    if let toolName { return handoffLabel(toolName, controlLabel) ?? toolStatusLabel(name: toolName, args: toolArgs) }
+    if streamingText?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false { return nil }
+    return controlLabel ?? "正在想"
+}
+
+func toolStatusLabel(_ call: OpenClawChatPendingToolCall?) -> String {
+    guard let call else { return "正在想" }
+    return toolStatusLabel(name: call.name, args: call.args?.value)
+}
+
+func toolStatusLabel(name: String?, args: Any?) -> String {
+    guard let name else { return "正在想" }
+    let base = toolLabel(name)
+    guard let dict = argDict(args), let detail = toolDetail(name, args: dict), !detail.isEmpty else {
+        return base
+    }
+    return "\(base) · \(detail)"
+}
+
+private func argDict(_ value: Any?) -> [String: Any]? {
+    if let dict = value as? [String: AnyCodable] { return dict.mapValues(\.value) }
+    if let dict = value as? [String: Any] { return dict }
+    return nil
+}
+
+private func argCount(_ value: Any?) -> Int? {
+    if let array = value as? [AnyCodable] { return array.count }
+    if let array = value as? [Any] { return array.count }
+    return nil
+}
+
+private func argText(_ dict: [String: Any], _ key: String) -> String? {
+    guard let raw = dict[key] as? String else { return nil }
+    let clean = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+    return clean.isEmpty ? nil : String(clean.prefix(20))
+}
+
+private func toolDetail(_ name: String, args: [String: Any]) -> String? {
+    switch name {
+    case "computer_flow":
+        let op = argText(args, "do") ?? "run"
+        let flow = argText(args, "name")
+        let count = argCount(args["steps"])
+        if op == "run_flow", let flow { return "流程 \(flow)" }
+        if op == "save_flow", let flow { return "保存流程 \(flow)" }
+        if op == "flows" { return "查找已存流程" }
+        if let count, count > 1 { return "连做 \(count) 步" }
+        return nil
+    case "computer":
+        let action = argText(args, "action")
+        let nested = argDict(args["arguments"])
+        let count = argCount(nested?["steps"])
+        let appName = nested.flatMap { argText($0, "name") }
+        if let action, ["run_steps", "hotkey", "press_key", "click"].contains(action), argText(args, "outputFile") != nil { return "保存并核对文件" }
+        if action == "run_steps", let count, count > 0 { return "连做 \(count) 步" }
+        if action == "launch_app", let appName { return "打开 \(appName)" }
+        if action == "get_window_state" || action == "get_desktop_state" { return "识别画面" }
+        if action == "verify_state" { return "核验结果" }
+        return nil
+    case "app_browser":
+        switch argText(args, "action") {
+        case "open", "navigate": return "打开网页"
+        case "click": return "点击网页"
+        case "type", "fill": return "填写内容"
+        case "snapshot", "read", "screenshot": return "读取页面"
+        default: return nil
+        }
+    case "clekk_memory":
+        switch argText(args, "action") {
+        case "remember": return "保存"
+        case "forget": return "删除"
+        case "search", "list": return "查询"
+        default: return nil
+        }
+    default:
+        return nil
+    }
+}
+
 private struct MessageRow: View {
+    @AppStorage("pinkie.light") private var light = LensLight.folio
     let message: OpenClawChatMessage
 
     var body: some View {
@@ -210,7 +420,7 @@ private struct MessageRow: View {
                     if let image = UIImage(data: data) { Image(uiImage: image).resizable().scaledToFit().frame(maxHeight: 260).clipShape(.rect(cornerRadius: Glass.Radius.cell)) }
                 }
                 ForEach(Array(files.enumerated()), id: \.offset) { _, name in
-                    Label(name, systemImage: "paperclip")
+                    Label(name, image: "Pocket-paperclip")
                         .font(.subheadline)
                         .foregroundStyle(Glass.ink)
                         .padding(.horizontal, 14)
@@ -223,8 +433,8 @@ private struct MessageRow: View {
                             .textSelection(.enabled)
                             .padding(.horizontal, 16)
                             .padding(.vertical, 11)
-                            .foregroundStyle(Glass.onMine)
-                            .background(Glass.mine, in: .rect(cornerRadius: 22, style: .continuous))
+                            .foregroundStyle(Glass.ink)
+                            .background(self.light.accent.opacity(0.12), in: .rect(cornerRadius: 22, style: .continuous))
                     } else {
                         Said(text: text, done: true)
                     }
@@ -243,9 +453,11 @@ private struct Said: View {
     var body: some View {
         PinkieMarkdown(text: self.text, color: Glass.ink, isComplete: self.done)
             .textSelection(.enabled)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
-            .background(Glass.cell, in: .rect(cornerRadius: 22, style: .continuous))
+            .padding(.horizontal, 5)
+            .padding(.vertical, 7)
+            .overlay(alignment: .bottomTrailing) {
+                if !self.done { HandoffMark().frame(width: 23, height: 23).offset(x: 8, y: 6) }
+            }
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
@@ -273,7 +485,10 @@ private struct SendProblem: View {
 
 private struct Composer: View {
     @Bindable var chat: OpenClawChatViewModel
+    let memory: PinkieMemory
     @Binding var refusal: String?
+    let composing: FocusState<Bool>.Binding
+    @State private var preparing = false
     @State private var picked: [PhotosPickerItem] = []
     @State private var choosingPictures = false
     @State private var choosingFiles = false
@@ -281,14 +496,32 @@ private struct Composer: View {
     @State private var lit = false
 
     var body: some View {
+        let available = !phoneChat(self.chat.sessionKey) || self.memory.routing == .ready
         let empty = self.chat.input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && self.chat.attachments.isEmpty
         let stopping = showsStop(pendingRuns: self.chat.pendingRunCount, nothingToSend: empty)
         VStack(spacing: 6) {
+            if !available {
+                Group {
+                    switch self.memory.routing {
+                    case .unsupported: Text("请升级电脑端，或从顶部切换到电脑主对话")
+                    case .failed:
+                        Button("无法确认手机记忆 · 轻点重试") { Task { await self.memory.checkRouting() } }.buttonStyle(Jelly())
+                    case .idle: Text("正在等待电脑连接…")
+                    default: Text("正在确认手机记忆…")
+                    }
+                }.font(.caption).foregroundStyle(Glass.inkSoft).padding(.top, 5)
+            }
+            if self.preparing || self.chat.isSending {
+                HStack {
+                    ProgressView().controlSize(.mini)
+                    Text(self.preparing ? "正在准备附件…" : "正在送往电脑…")
+                }.font(.caption).foregroundStyle(Glass.inkSoft).transition(.opacity)
+            }
             if !self.chat.attachments.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack {
                         ForEach(self.chat.attachments) { file in
-                            Button { self.remove(file.id) } label: { Label(String(file.fileName.suffix(10)), systemImage: "xmark").font(.footnote).padding(.horizontal, 12).padding(.vertical, 8).background(Glass.cell, in: .capsule) }.buttonStyle(Jelly())
+                            Button { self.remove(file.id) } label: { Label(String(file.fileName.suffix(10)), image: "Pocket-xmark").font(.footnote).padding(.horizontal, 12).padding(.vertical, 8).background(Glass.cell, in: .capsule) }.buttonStyle(Jelly())
                         }
                     }
                 }
@@ -296,15 +529,16 @@ private struct Composer: View {
             }
             HStack(alignment: .bottom, spacing: 4) {
                 Menu {
-                    Button { self.choosingPictures = true } label: { Label("图片", systemImage: "photo") }
-                    Button { self.choosingFiles = true } label: { Label("文件", systemImage: "doc") }
+                    Button { self.choosingPictures = true } label: { Label("图片", image: "Pocket-photo") }
+                    Button { self.choosingFiles = true } label: { Label("文件", image: "Pocket-doc") }
                 } label: {
-                    Image(systemName: "plus").font(.system(size: 19, weight: .medium)).frame(width: 46, height: 46)
+                    PocketGlyph("plus", 22).font(.system(size: 19, weight: .medium)).frame(width: 46, height: 46)
                 }
                 .foregroundStyle(Glass.ink)
                 .accessibilityLabel("加图片或文件")
-                TextField("让 Pinkie 做点什么", text: self.$chat.input, axis: .vertical).lineLimit(1...6).padding(.vertical, 12)
-                SendButton(stopping: stopping, ready: !empty) { if stopping { self.chat.abort() } else { self.refusal = sendDraft(self.chat) } }
+                .disabled(self.preparing)
+                TextField("让 Pinkie 做点什么", text: self.$chat.input, axis: .vertical).focused(self.composing).lineLimit(1...6).padding(.vertical, 12)
+                SendButton(stopping: stopping, ready: available && !empty && !self.preparing && !self.chat.isSending) { if stopping { self.chat.abort() } else { self.refusal = sendDraft(self.chat) } }
             }
         }
         .padding(5)
@@ -314,8 +548,12 @@ private struct Composer: View {
         .photosPicker(isPresented: self.$choosingPictures, selection: self.$picked, maxSelectionCount: FileLimit.picked, matching: .images)
         .fileImporter(isPresented: self.$choosingFiles, allowedContentTypes: [.data], allowsMultipleSelection: true) { result in
             guard case let .success(urls) = result, !urls.isEmpty else { return }
+            self.preparing = true
+            let key = self.chat.sessionKey
             Task {
+                defer { self.preparing = false }
                 let read = await Task.detached { readPickedFiles(urls) }.value
+                guard self.chat.sessionKey == key else { return }
                 self.refusal = addFiles(read, to: self.chat)
             }
         }
@@ -331,7 +569,10 @@ private struct Composer: View {
         .onChange(of: self.picked) { _, items in
             guard !items.isEmpty else { return }
             self.picked = []
+            self.preparing = true
+            let key = self.chat.sessionKey
             Task {
+                defer { self.preparing = false }
                 var read: [PickedFile] = []
                 for (index, item) in items.enumerated() {
                     if let data = try? await item.loadTransferable(type: Data.self), let jpeg = await Self.shrink(data) {
@@ -340,6 +581,7 @@ private struct Composer: View {
                         read.append(.refused(name: "第 \(index + 1) 张图片", problem: .unreadable))
                     }
                 }
+                guard self.chat.sessionKey == key else { return }
                 self.refusal = addFiles(read, to: self.chat)
             }
         }
@@ -365,7 +607,7 @@ private struct SendButton: View {
     var body: some View {
         let live = self.ready || self.stopping
         Button(action: self.action) {
-            Image(systemName: self.stopping ? "stop.fill" : "arrow.up")
+            PocketGlyph(self.stopping ? "stop.fill" : "arrow.up", 22)
                 .contentTransition(self.still ? .opacity : .symbolEffect(.replace))
                 .font(.system(size: 18, weight: .bold))
                 .foregroundStyle(live ? Glass.onPrimary : Glass.inkSoft)

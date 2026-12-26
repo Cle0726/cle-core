@@ -24,7 +24,9 @@ final class PinkieModel {
     private(set) var mainKey = "agent:main:main"
     let cards: PinkieCards
     let chats: PinkieChats
+    let memory: PinkieMemory
     let live: PinkieLive
+    let workbench: PocketWorkClient
 
     @ObservationIgnored private let api: PinkieAccountAPI
     /// Making an account and asking for a new password need no sign-in.
@@ -57,6 +59,8 @@ final class PinkieModel {
         }
         self.cards = PinkieCards(request: request)
         self.chats = PinkieChats(request: request)
+        self.memory = PinkieMemory(request: request)
+        self.workbench = PocketWorkClient(request: request)
         self.live = PinkieLive(request: request)
         self.session = vault.load()
         self.computerId = self.session == nil ? nil : defaults.string(forKey: Self.computerKey)
@@ -159,6 +163,10 @@ final class PinkieModel {
         self.link?.cancel()
         self.link = nil
         self.lost(.connecting)
+        if computer.id != self.computerId {
+            self.chat = nil
+            self.mainKey = "agent:main:main"
+        }
         do {
             if !self.hasAccess(computer.id) { try await self.fetchAccess(session, computer.id) }
             do {
@@ -268,7 +276,7 @@ final class PinkieModel {
         if let chat {
             chat.refresh()
         } else {
-            let chat = OpenClawChatViewModel(sessionKey: self.mainKey, transport: IOSGatewayChatTransport(gateway: self.gateway, sendsThinkingLevel: false), keepsUnsentDraft: true)
+            let chat = OpenClawChatViewModel(sessionKey: phoneMain(self.mainKey), transport: IOSGatewayChatTransport(gateway: self.gateway, sendsThinkingLevel: false), keepsUnsentDraft: true)
             self.chat = chat
             chat.load()
         }
@@ -282,14 +290,14 @@ final class PinkieModel {
     private func lost(_ next: Connection) {
         self.connection = next
         self.cards.clear()
+        self.memory.clear()
         self.live.clear()
     }
 
     // MARK: Chats
 
     func startNewChat() {
-        let agent = self.mainKey.split(separator: ":").dropFirst().first.map(String.init) ?? "main"
-        self.chat?.switchSession(to: "agent:\(agent):ios-\(UUID().uuidString.lowercased())")
+        self.chat?.switchSession(to: phoneMain(self.mainKey) + "-" + UUID().uuidString.lowercased())
     }
 
     func renameChat(_ key: String, to name: String) async throws {
@@ -303,7 +311,7 @@ final class PinkieModel {
         if chat.sessionKey == key {
             // Pictures still being written belong to the deleted chat, and would hold the page on it.
             chat.attachments = []
-            chat.switchSession(to: self.mainKey)
+            chat.switchSession(to: phoneMain(self.mainKey))
         }
         chat.refreshSessions()
     }
@@ -332,10 +340,21 @@ func searchSessions(_ known: [OpenClawChatSessionEntry], found: [OpenClawChatSes
 }
 
 /// The computer keeps every main conversation.
-func canDeleteSession(_ key: String, mainKey: String) -> Bool { key != mainKey && key != "global" && !":\(key)".hasSuffix(":main") }
+func canDeleteSession(_ key: String, mainKey: String) -> Bool { key != mainKey && !key.hasSuffix(":pinkie-phone") && key != "global" && !":\(key)".hasSuffix(":main") }
 
 func sessionTitle(_ key: String, mainKey: String, sessions: [OpenClawChatSessionEntry]) -> String {
     let entry = sessions.first { $0.key == key }
     if let name = [entry?.displayName, entry?.label].compactMap({ $0 }).first(where: { !$0.trimmingCharacters(in: .whitespaces).isEmpty && !$0.hasPrefix("agent:") }) { return name }
     return key == mainKey ? "Pinkie" : "新对话"
 }
+
+func phoneMain(_ main: String) -> String {
+    let agent = main.split(separator: ":").dropFirst().first.map(String.init) ?? "main"
+    return "agent:\(agent):pinkie-phone"
+}
+
+func phoneChat(_ key: String) -> Bool {
+    key.range(of: "^agent:[a-z0-9_-]+:pinkie-phone(?:-[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})?$", options: [.regularExpression, .caseInsensitive]) != nil
+}
+
+func chatScope(_ key: String) -> String { phoneChat(key) ? "手机记忆" : "电脑记忆" }

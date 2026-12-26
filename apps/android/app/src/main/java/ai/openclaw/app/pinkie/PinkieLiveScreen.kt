@@ -19,6 +19,7 @@ class PinkieFrame(
   val jpeg: ByteArray,
   val width: Int,
   val height: Int,
+  val desktop: Boolean = true,
 )
 
 @Serializable
@@ -35,6 +36,7 @@ data class PinkieLiveState(
     val tool: String = "",
     val session: String = "",
     val since: Long = 0,
+    val step: String = "",
   )
 
   @Serializable
@@ -97,28 +99,34 @@ class PinkieLiveScreen(
   suspend fun followScreen(
     size: PinkieViewSize,
     gapMs: Long = 0,
+    focus: Boolean = false,
   ) = repeating {
     val reply =
       call("frame", FRAME_WAIT_MS) {
         _frame.value?.let { put("after", it.id) }
+        put("source", if (focus && _state.value.control == null) "focus" else "desktop")
         put("maxEdge", size.maxEdge)
         put("quality", size.quality)
         put("waitMs", FRAME_WAIT_MS)
       }
     val data = reply.text("data")
-    if (data != null) {
+    if (data != null && (_state.value.control == null || (reply.text("source") ?: "desktop") == "desktop")) {
       _frame.value =
         PinkieFrame(
           id = reply.text("id").orEmpty(),
           jpeg = Base64.getDecoder().decode(data),
           width = reply.text("width")?.toIntOrNull() ?: 0,
+          desktop = (reply.text("source") ?: "desktop") == "desktop",
           height = reply.text("height")?.toIntOrNull() ?: 0,
         )
       delay(gapMs)
     }
   }
 
-  suspend fun takeOver() = control("take")
+  suspend fun takeOver() {
+    if (_frame.value?.desktop == false) _frame.value = null
+    control("take")
+  }
 
   suspend fun handBack() = control("release")
 

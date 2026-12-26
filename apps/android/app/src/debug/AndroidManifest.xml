@@ -13,6 +13,9 @@
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|uiMode|density|keyboard|keyboardHidden|navigation"
             android:exported="false"
             android:theme="@style/Theme.OpenClawNode" />
+        <activity android:name=".DeskTestActivity" android:exported="false"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|uiMode|density|keyboard|keyboardHidden|navigation"
+            android:theme="@style/Theme.OpenClawNode" />
         <receiver
             android:name=".VoiceE2eReceiver"
             android:permission="${applicationId}.permission.RUN_VOICE_E2E"

@@ -188,6 +188,23 @@ struct CardTests {
         #expect(cards.commands.isEmpty)
     }
 
+    @Test func accessCannotPretendToSucceedOrRemainOnAfterAnUnknownReply() async throws {
+        let pc = FakeComputer()
+        let cards = PinkieCards(request: pc.request)
+        pc.answers = ["pinkie.trust.status": #"{"full":true}"#, "pinkie.trust.set": #"{"full":true}"#]
+        try await cards.refreshTrust()
+        await #expect(throws: PinkieProblem.self) { try await cards.setFullTrust(false) }
+        #expect(cards.fullTrust == true)
+        pc.answers = [:]
+        await #expect(throws: PinkieProblem.self) { try await cards.refreshTrust() }
+        #expect(cards.fullTrust == nil)
+        pc.answers = ["pinkie.trust.set": #"{"full":false}"#]
+        try await cards.setFullTrust(false)
+        #expect(cards.fullTrust == false)
+        cards.clear()
+        #expect(cards.fullTrust == nil)
+    }
+
     @Test func fullTrustIsReadAndChangedOnTheComputer() async throws {
         let pc = FakeComputer()
         let cards = PinkieCards(request: pc.request)
@@ -236,6 +253,58 @@ struct CardTests {
         cards.clear()
         try await cards.syncTimetable(table)
         #expect(pc.asked.count == 3)
+    }
+}
+
+@MainActor
+struct MemoryTests {
+    @Test func phoneMemoryCrudSortsPinnedFirstAndClearsWithConfirm() async throws {
+        let pc = FakeComputer()
+        pc.answers = [
+            "pinkie.phone.memory.list": """
+            {"scope":"phone","count":2,"records":[
+              {"id":"b","kind":"fact","text":"柳州职业技术大学","pinned":false,"updatedAt":200},
+              {"id":"a","kind":"preference","text":"提交作品用 QQ 邮箱","pinned":true,"updatedAt":100}
+            ]}
+            """,
+            "pinkie.phone.memory.remember": """
+            {"scope":"phone","record":{"id":"b","kind":"fact","text":"柳州职业技术大学（周一维护）","pinned":true,"updatedAt":300},"updated":true}
+            """,
+            "pinkie.phone.memory.forget": #"{"scope":"phone","deleted":true,"id":"a"}"#,
+            "pinkie.phone.memory.clear": #"{"scope":"phone","deleted":1}"#,
+            "pinkie.phone.playbooks.list": #"{"playbooks":[{"id":"flow:QQ","kind":"saved","title":"QQ查未读","subtitle":"已存 4 步","draft":"执行 QQ查未读"}]}"#,
+        ]
+        let memory = PinkieMemory(request: pc.request)
+        try await memory.refresh(query: "邮箱")
+        #expect(memory.loadState == .ready)
+        #expect(memory.records.map(\.id) == ["a", "b"])
+        #expect(pc.asked.last == #"pinkie.phone.memory.list {"limit":200,"query":"邮箱"}"#)
+
+        try await memory.save(text: "柳州职业技术大学（周一维护）", kind: "fact", pinned: true, id: "b")
+        #expect(memory.records.map(\.id) == ["b", "a"])
+
+        try await memory.forget(id: "a")
+        #expect(memory.records.map(\.id) == ["b"])
+
+        try await memory.clearAll()
+        #expect(pc.asked.last == #"pinkie.phone.memory.clear {"confirm":"CLEAR_PHONE_MEMORY"}"#)
+        #expect(memory.records.isEmpty)
+
+        await memory.refreshPlaybooks()
+        #expect(memory.savedPlaybooks.map(\.title) == ["QQ查未读"])
+
+        memory.clear()
+        #expect(memory.loadState == .idle)
+        #expect(memory.playbooks.isEmpty)
+    }
+
+    @Test func olderComputerReportsUpgradeRequired() async {
+        let memory = PinkieMemory { _, _, _ in
+            throw PinkieProblem(text: "unknown method: pinkie.phone.memory.list", code: "INVALID_REQUEST")
+        }
+        let err = await #expect(throws: PinkieProblem.self) { try await memory.refresh() }
+        #expect(err?.text.contains("升级电脑端") == true)
+        #expect(memory.loadState == .unsupported)
     }
 }
 

@@ -1,24 +1,23 @@
 import SwiftUI
 
-/// Shared look of Pinkie on phone and computer. Deep berry is the user, bright pink is Pinkie; everything else is porcelain and ink.
+/// Neutral surfaces: accent and sky change together, while reading contrast stays stable.
 enum Glass {
-    static let ink = both(0x2B2025, 0xF4ECEF)
-    static let inkSoft = both(0x62555B, 0xA99CA2)
-    static let base = both(0xEAE4E3, 0x110D0F)
-    static let accent = both(0xB01F5B, 0xFF8FBA)
-    static let cell = both(0xF5F1EF, 0x1C1719)
-    static let fill = both(0xE3DBDA, 0x272023)
-    static let mine = both(0x4A1D33, 0x5A2540)
-    static let onMine = both(0xFBF3F6, 0xFBEFF4)
-    static let primary = both(0x4A1D33, 0xF4ECEF)
-    static let onPrimary = both(0xFFF7FA, 0x2A0F1C)
-    static let picked = both(0x4A1D33, 0xFFE8F0, 0.10, 0.12)
-    static let pane = both(0xF5F1EF, 0x282024, 0.78, 0.74)
-    static let edge = both(0x3A1428, 0xFFE8F0, 0.09, 0.09)
-    static let good = both(0x235F42, 0x6FCB98)
+    static let ink = both(0x2C2729, 0xF2F5FC)
+    static let inkSoft = both(0x61585A, 0xBCC8DA)
+    static let base = both(0xEDF1FA, 0x121923)
+    static let accent = both(0x822744, 0xA3CEFF)
+    static let cell = both(0xFAFBFE, 0x222C3A)
+    static let fill = both(0xE6EAF1, 0x303D4E)
+    static let onMine = Color.white
+    static let primary = both(0x742741, 0xF2F5FC)
+    static let onPrimary = both(0xFFFFFF, 0x142237)
+    static let picked = both(0x822744, 0xA3CEFF, 0.12, 0.14)
+    static let pane = both(0xFFFFFF, 0x222D3D, 0.49, 0.67)
+    static let edge = both(0x26354E, 0xFFFFFF, 0.10, 0.13)
+    static let good = both(0x167856, 0x70DFAC)
     static let danger = both(0xA3211A, 0xFF8A80)
-    static let shadow = both(0x3A1428, 0x000000, 0.09, 0.50)
-    static let line = both(0x3A1428, 0xFFE8F0, 0.09, 0.08)
+    static let shadow = both(0x24345B, 0x000000, 0.11, 0.44)
+    static let line = both(0x26354E, 0xFFFFFF, 0.10, 0.10)
 
     enum Radius {
         static let sheet: CGFloat = 32
@@ -35,19 +34,50 @@ enum Glass {
     }
 }
 
-/// One quiet, near-neutral ground; depth comes from edges, shadows and the content behind the glass.
 struct Backdrop: View {
+    @Environment(\.colorScheme) private var scheme
+    @AppStorage("pinkie.light") private var light = LensLight.folio
+
     var body: some View {
-        Glass.base.ignoresSafeArea().accessibilityHidden(true)
+        LinearGradient(colors: self.light.sky, startPoint: .top, endPoint: .bottom)
+            .overlay {
+                Image(self.light.artwork)
+                    .resizable()
+                    .overlay {
+                        GeometryReader { box in
+                            if let charm = self.light.charm {
+                                let width = box.size.width
+                                let height = box.size.height
+                                Image(charm.asset)
+                                    .resizable()
+                                    .aspectRatio(self.light == .mist ? width * charm.rect.width / max(1, height * charm.rect.height) : nil, contentMode: .fit)
+                                    .frame(width: width * charm.rect.width, height: height * charm.rect.height)
+                                    .offset(x: width * charm.rect.minX, y: height * charm.rect.minY)
+                                    .opacity(0.92)
+                            }
+                        }
+                    }
+                    .opacity(self.scheme == .dark ? 0.105 : 1.0)
+                    .id(self.light)
+                    .transition(.opacity)
+                    .allowsHitTesting(false)
+            }
+            .animation(.easeInOut(duration: 0.32), value: self.light)
+            .ignoresSafeArea()
+            .accessibilityHidden(true)
     }
 }
 
 extension View {
     /// Frosted glass for things that float over content. The system's own glass where it exists.
     @ViewBuilder
-    func glass(_ shape: some InsettableShape) -> some View {
+    func glass(_ shape: some InsettableShape, responsive: Bool = false) -> some View {
         if #available(iOS 26, *) {
-            self.glassEffect(.regular.tint(Glass.pane), in: shape)
+            if responsive {
+                self.glassEffect(.regular.tint(Glass.pane).interactive(), in: shape)
+            } else {
+                self.glassEffect(.regular.tint(Glass.pane), in: shape)
+            }
         } else {
             self.background(shape.fill(.ultraThinMaterial).overlay(shape.fill(Glass.pane)))
                 .overlay(shape.strokeBorder(Glass.edge, lineWidth: 1))
@@ -116,9 +146,11 @@ struct RoundButton: View {
     var body: some View {
         Button(action: self.action) {
             // The glass is part of the label, so the whole circle squashes.
-            Image(systemName: self.icon).font(.system(size: 18, weight: .semibold)).frame(width: 46, height: 46).contentShape(.circle).glass(.circle)
+            PocketGlyph(self.icon, 23)
+                .foregroundStyle(self.icon == "sparkles" ? Glass.accent : Glass.ink)
+                .frame(width: 46, height: 46).contentShape(.circle).glass(.circle, responsive: true)
         }
-        .buttonStyle(Jelly(down: 0.86))
+        .buttonStyle(Jelly(down: 0.91))
         .accessibilityLabel(self.label)
     }
 }

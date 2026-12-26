@@ -11,9 +11,9 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -32,8 +32,6 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -50,6 +48,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalAutofillManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentType
@@ -79,7 +79,7 @@ private val codeKeys = KeyboardOptions(capitalization = KeyboardCapitalization.N
 private val passwordKeys = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done)
 
 /**
- * The name, written by Pinkie's own pointer, over a small card. Everything typed survives leaving for
+ * The serif wordmark above the sign-in card. Everything typed survives leaving for
  * the mail app (and the process being reclaimed meanwhile), except passwords, which are never saved.
  */
 @Composable
@@ -155,9 +155,10 @@ internal fun SignInScreen(app: NodeApp) {
   BackHandler(enabled = step != Step.SignIn) { go(previous) }
 
   val behind = rememberHazeState()
-  val card = RoundedCornerShape(34.dp)
+  val card = RoundedCornerShape(36.dp)
+  val letter = LocalLetter.current
   Box(modifier = Modifier.fillMaxSize()) {
-    Backdrop(modifier = Modifier.hazeSource(behind))
+    AirMail(Modifier.hazeSource(behind))
     Column(
       modifier =
         Modifier
@@ -167,7 +168,16 @@ internal fun SignInScreen(app: NodeApp) {
           .padding(start = 20.dp, end = 20.dp, bottom = 8.dp),
     ) {
       // Takes what the card and the keyboard leave, and shrinks with it.
-      Wordmark(night = isSystemInDarkTheme(), modifier = Modifier.weight(1f).fillMaxWidth())
+      BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth()) {
+        val points = minOf(maxHeight.value * 0.62f, maxWidth.value / 3.55f, 96f)
+        if (points > 14f) {
+          Box(Modifier.fillMaxSize().padding(top = minOf(maxHeight * 0.18f, 64.dp)), contentAlignment = Alignment.Center) {
+            Box(Modifier.onGloballyPositioned { letter.from = it.boundsInWindow() }) {
+              RibbonTitle(cue = step.name, points = points, working = action.busy)
+            }
+          }
+        }
+      }
       // Scrolls only on a screen too short for the card and the keyboard together.
       Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
         Column(
@@ -181,6 +191,12 @@ internal fun SignInScreen(app: NodeApp) {
             Column {
               when (shown) {
                 Step.SignIn -> {
+                  Spacer(Modifier.height(17.dp))
+                  Text("欢迎回来", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+                  Spacer(Modifier.height(6.dp))
+                  Text("用电脑上的账号登录，自动连接。", color = LocalGlass.current.inkSoft, style = MaterialTheme.typography.bodyMedium)
+                  Spacer(Modifier.height(18.dp))
+                  GroupLine()
                   FieldRow("账号或邮箱", account, { account = it }, ContentType.Username + ContentType.EmailAddress, emailKeys.copy(imeAction = ImeAction.Next))
                   GroupLine()
                   FieldRow("密码", password, { password = it }, ContentType.Password, passwordKeys, onDone = { signIn() }, secret = true)
@@ -294,7 +310,7 @@ private fun CardTitle(
       modifier = Modifier.size(44.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = "上一步", onClick = onBack),
       contentAlignment = Alignment.CenterStart,
     ) {
-      Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "上一步", modifier = Modifier.size(20.dp), tint = LocalGlass.current.ink)
+      Icon(PocketGlyph.KeyboardArrowLeft, contentDescription = "上一步", modifier = Modifier.size(20.dp), tint = LocalGlass.current.ink)
     }
     Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
   }

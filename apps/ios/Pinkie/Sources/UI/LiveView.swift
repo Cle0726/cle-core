@@ -1,28 +1,94 @@
 import SwiftUI
 
+func showMini(since: Int64, hidden: Int64, pinned: Bool) -> Bool {
+    pinned || (since > 0 && since != hidden)
+}
+
+/// A fast throw must reach the outer lane; a slow drag needs deliberate overtravel.
+func parkSide(x: CGFloat, left: CGFloat, dx: CGFloat, dy: CGFloat, speed: CGFloat) -> Int {
+    guard left < 0, abs(dx) > abs(dy) * 1.15 else { return 0 }
+    let direction: CGFloat = dx > 0 ? 1 : -1
+    let beyond = direction > 0 ? x : left - x
+    let flick = beyond > -40 && speed * direction > 1050 && abs(dx) > 28
+    return beyond >= 42 || flick ? Int(direction) : 0
+}
+
 /// Small picture of the computer floating over the chat while something is going on there.
 struct MiniWindow: View {
     let live: PinkieLive
     let onOpen: () -> Void
     let onClose: () -> Void
-    /// Width of the page it floats over, to know which side it is nearer to.
-    let span: CGFloat
+    let room: CGSize
+    private var left: CGFloat { min(0, 212 - self.room.width) }
+    private var bottom: CGFloat { max(0, self.room.height - 204) }
     @State private var moved = CGSize.zero
-    @State private var moving = CGSize.zero
-    @State private var held = false
+    @GestureState private var moving = CGSize.zero
+    private var held: Bool { self.moving != .zero }
     @State private var arrived = false
+    @State private var parked = 0
     @Environment(\.accessibilityReduceMotion) private var still
 
+    private var spring: Animation? { self.still ? nil : .spring(response: 0.39, dampingFraction: 0.85) }
+
+    private func restore() {
+        withAnimation(self.spring) { self.parked = 0 }
+    }
+
+    private var grip: some View {
+        let right = self.parked == 1
+        let reach = min(16, max(0, -CGFloat(self.parked) * self.moving.width * 0.5))
+        return Button(action: self.restore) {
+            PocketGlyph(right ? "chevron.left" : "chevron.right", 18)
+                .foregroundStyle(.tint)
+                .frame(width: 30 + reach, height: 68)
+                .glass(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .frame(width: 44, height: 76, alignment: right ? .trailing : .leading)
+                .contentShape(.rect)
+        }
+        .buttonStyle(Jelly())
+        .accessibilityLabel("拉回电脑小窗")
+        .simultaneousGesture(DragGesture(minimumDistance: 6, coordinateSpace: .global)
+            .updating(self.$moving) { value, offset, _ in offset = value.translation }
+            .onEnded { value in
+                if -CGFloat(self.parked) * value.translation.width > 17 { self.restore() }
+            })
+        .offset(x: right ? 14 : -14)
+    }
+
     var body: some View {
+        ZStack(alignment: self.parked == -1 ? .leading : .trailing) {
+            if self.parked == 0 {
+                self.picture
+                    .transition(self.still ? .opacity : .move(edge: self.moved.width < self.left / 2 ? .leading : .trailing).combined(with: .opacity))
+            } else {
+                self.grip.transition(.opacity)
+            }
+        }
+        .frame(width: 184, height: 115, alignment: self.parked == -1 ? .leading : .trailing)
+        .offset(x: self.parked == -1 ? self.left : self.parked == 1 ? 0 : max(self.left, min(0, self.moved.width + self.moving.width)),
+                y: max(0, min(self.bottom, self.moved.height + (self.parked == 0 ? self.moving.height : 0))))
+        .sensoryFeedback(.selection, trigger: self.parked)
+        .onChange(of: self.room) { old, _ in
+            if self.moved.width < min(0, 212 - old.width) / 2 { self.moved.width = self.left }
+            self.moved.height = min(self.moved.height, self.bottom)
+        }
+        .task(id: self.parked == 0 ? (self.live.state.since == 0 ? 1 : 2) : 0) {
+            if self.parked == 0 {
+                await self.live.followScreen(.small, gap: self.live.state.since == 0 ? .milliseconds(2500) : .zero)
+            }
+        }
+    }
+
+    private var picture: some View {
         ZStack(alignment: .topTrailing) {
             Button(action: self.onOpen) {
                 Picture(frame: self.live.frame)
-                    .aspectRatio(self.shape, contentMode: .fit)
+                    .aspectRatio(1.6, contentMode: .fit)
                     .overlay(alignment: .bottomLeading) { Text(self.live.state.label).font(.caption2).foregroundStyle(.white).padding(.horizontal, 9).padding(.vertical, 4).background(.black.opacity(0.55), in: .capsule).padding(7) }
             }
             .buttonStyle(.plain)
             .accessibilityLabel("电脑小窗口")
-            Button(action: self.onClose) { Image(systemName: "xmark").font(.caption2.weight(.bold)).foregroundStyle(.white).frame(width: 24, height: 24).background(.black.opacity(0.55), in: .circle).frame(width: 38, height: 38) }
+            Button(action: self.onClose) { PocketGlyph("xmark", 16).font(.caption2.weight(.bold)).foregroundStyle(.white).frame(width: 24, height: 24).background(.black.opacity(0.55), in: .circle).frame(width: 44, height: 44) }
                 .buttonStyle(.plain)
                 .accessibilityLabel("收起画面")
         }
@@ -35,30 +101,22 @@ struct MiniWindow: View {
         .scaleEffect(motionScale(self.held ? 1.05 : self.arrived ? 1 : 0.4, still: self.still), anchor: self.arrived ? .center : .topTrailing)
         .opacity(self.arrived ? 1 : 0)
         .animation(.spring(response: 0.3, dampingFraction: 0.55), value: self.held)
-        .offset(x: self.moved.width + self.moving.width, y: self.moved.height + self.moving.height)
         .simultaneousGesture(DragGesture(minimumDistance: 8, coordinateSpace: .global)
-            .onChanged {
-                self.held = true
-                self.moving = $0.translation
-            }
+            .updating(self.$moving) { value, position, _ in position = value.translation }
             .onEnded { value in
-                let left = -(self.span - 184 - 28)
-                let x = self.moved.width + value.translation.width
-                withAnimation(self.still ? nil : .spring(response: 0.42, dampingFraction: 0.62)) {
-                    // It rests against whichever side it is nearer to.
-                    self.moved = CGSize(width: x < left / 2 ? left : 0, height: self.moved.height + value.translation.height)
-                    self.moving = .zero
+                let left = self.left
+                let drift = (value.predictedEndTranslation.width - value.translation.width) * 0.36
+                let x = self.moved.width + value.translation.width + min(72, max(-72, drift))
+                let edge = parkSide(x: self.moved.width + value.translation.width, left: left,
+                                    dx: value.translation.width, dy: value.translation.height, speed: value.velocity.width)
+                withAnimation(self.spring) {
+                    self.parked = edge
+                    // A quick throw can reach the far edge without crossing the entire phone.
+                    self.moved = CGSize(width: x < left / 2 ? left : 0, height: min(self.bottom, max(0, self.moved.height + value.translation.height)))
                 }
-                self.held = false
             })
         .sensoryFeedback(.impact(weight: .light), trigger: self.held)
         .onAppear { withAnimation(self.still ? .easeOut(duration: 0.2) : .spring(response: 0.45, dampingFraction: 0.65)) { self.arrived = true } }
-        .task { await self.live.followScreen(.small) }
-    }
-
-    private var shape: CGFloat {
-        guard let frame = self.live.frame, frame.width > 0, frame.height > 0 else { return 1.6 }
-        return CGFloat(frame.width) / CGFloat(frame.height)
     }
 }
 
@@ -87,7 +145,31 @@ private struct Picture: View {
 
 /// The computer's screen, full size: look, take over, hand back.
 struct LiveView: View {
+    @State private var keyboard = false
+    @State private var focus = false
+    @State private var compact = false
+    @State private var initialOrientation: UIInterfaceOrientationMask?
+    @Environment(\.verticalSizeClass) private var verticalSize
+
+    private var windowScene: UIWindowScene? {
+        UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first { $0.activationState == .foregroundActive && $0.keyWindow != nil }
+    }
+
+    private func rotate(_ wide: Bool) {
+        guard let scene = self.windowScene else { return }
+        if self.initialOrientation == nil { self.initialOrientation = wide ? .landscape : .portrait }
+        scene.requestGeometryUpdate(.iOS(interfaceOrientations: wide ? .portrait : .landscape)) { _ in
+            Task { @MainActor in self.failure = "系统未切换方向，请旋转手机或关闭方向锁定。" }
+        }
+    }
+
+    private func chip(_ title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title).font(.subheadline.weight(.medium)).frame(minWidth: 48, minHeight: 44).glass(.capsule)
+        }.buttonStyle(Jelly())
+    }
     let live: PinkieLive
+    var takeOnOpen = false
     let onClose: () -> Void
     @State private var doing = Doing()
     @State private var failure: String?
@@ -96,38 +178,69 @@ struct LiveView: View {
 
     var body: some View {
         let mine = self.live.state.mine
+        let wide = self.verticalSize == .compact
         ZStack {
             Color.black.ignoresSafeArea()
-            ScreenPane(live: self.live, mine: mine) { self.inputs.continuation.yield($0) }.ignoresSafeArea()
-        }
-        .safeAreaInset(edge: .top) {
-            HStack {
-                RoundButton(icon: "chevron.left", label: "返回", action: self.onClose)
-                Spacer()
-                Text(self.live.state.label).font(.subheadline.weight(.semibold)).padding(.horizontal, 18).padding(.vertical, 12).glass(.capsule)
-                Spacer()
-                Button { self.doing.run { if mine { try await self.live.handBack() } else { try await self.live.takeOver() } } } label: { PillFace(text: mine ? "交还" : "接管", busy: self.doing.busy) }
-                    .buttonStyle(MainPill(working: self.doing.busy))
-                    .poke()
-                    .disabled(self.doing.busy || !(mine || self.live.state.available))
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 6)
-        }
-        .safeAreaInset(edge: .bottom) {
-            VStack(spacing: 10) {
-                if let words = self.doing.problem ?? self.failure ?? self.live.problem ?? (self.live.state.available ? nil : "这台电脑没有开放画面。") {
-                    Text(words).font(.subheadline).padding(.horizontal, 18).padding(.vertical, 10).glass(.capsule)
+            ScreenPane(live: self.live, mine: mine && self.live.frame?.desktop == true) { self.inputs.continuation.yield($0) }
+                .id([wide, self.focus])
+                .padding(.horizontal, wide ? 58 : 0)
+            VStack(spacing: 8) {
+                HStack(alignment: .top, spacing: 6) {
+                    let layout = wide ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 6))
+                    layout {
+                        RoundButton(icon: "chevron.left", label: "返回", action: self.onClose)
+                        if self.compact {
+                            self.chip("更多") { self.compact = false }
+                        } else {
+                            self.chip(wide ? "竖屏" : "横屏") { self.rotate(wide) }
+                            if self.live.state.control == nil, self.focus || self.live.state.working != nil {
+                                self.chip(self.focus ? "整屏" : "聚焦") { self.focus.toggle() }
+                            }
+                        }
+                    }
+                    Spacer(minLength: 0)
+                    if !wide { Text(self.live.state.label).font(.caption).lineLimit(1).frame(minHeight: 44) }
+                    Spacer(minLength: 0)
+                    layout {
+                        self.chip(self.doing.busy ? "…" : mine ? "交还" : "接管") {
+                            self.doing.run { if mine { try await self.live.handBack() } else { try await self.live.takeOver() } }
+                        }
+                        .poke().disabled(self.doing.busy || !(mine || self.live.state.available))
+                        if mine { self.chip(self.keyboard ? "收起" : "键盘") { self.keyboard.toggle() } }
+                    }
                 }
-                if mine { KeyPanel { self.inputs.continuation.yield($0) } }
+                Spacer(minLength: 0)
+            }.padding(wide ? 4 : 10)
+            VStack(spacing: 8) {
+                Spacer(minLength: 0)
+                if let words = self.doing.problem ?? self.failure ?? self.live.problem ?? (self.live.state.available ? nil : "这台电脑没有开放画面。") {
+                    Text(words).font(.subheadline).padding(12).glass(.capsule)
+                }
+                if mine && self.keyboard { KeyPanel { self.inputs.continuation.yield($0) } }
+            }.padding(.horizontal, wide ? 60 : 12).padding(.bottom, 6)
+        }
+        .onChange(of: mine) { self.keyboard = false; self.compact = false }
+        .onChange(of: self.live.state.control != nil) { self.focus = false }
+        .onChange(of: wide) { self.keyboard = false; self.compact = false }
+        .task(id: [self.compact, wide, mine, self.keyboard, self.focus]) {
+            if !self.compact && !self.keyboard {
+                try? await Task.sleep(for: .milliseconds(6500))
+                if !Task.isCancelled { withAnimation(.easeOut(duration: 0.2)) { self.compact = true } }
             }
-            .padding(.horizontal, 14)
-            .padding(.bottom, 8)
+        }
+        .onDisappear {
+            if let mask = self.initialOrientation { self.windowScene?.requestGeometryUpdate(.iOS(interfaceOrientations: mask)) }
         }
         .environment(\.colorScheme, .dark)
         .foregroundStyle(Glass.ink)
         .statusBarHidden()
-        .task { await self.live.followScreen(.full) }
+        .sensoryFeedback(.success, trigger: mine) { _, taken in taken }
+        .task {
+            if self.takeOnOpen, !self.live.state.mine, self.live.state.available {
+                self.doing.run { try await self.live.takeOver() }
+            }
+        }
+        .task(id: self.focus) { await self.live.followScreen(.full, focus: self.focus) }
         .task {
             for await input in self.inputs.stream {
                 do {
@@ -252,10 +365,37 @@ private struct ScreenPane: View {
     }
 }
 
-private struct KeyPanel: View {
+struct KeyPanel: View {
     let onInput: (PinkieInput) -> Void
     @State private var text = ""
-    private static let keys = [("回车", "enter"), ("退格", "backspace"), ("Esc", "esc"), ("Tab", "tab"), ("复制", "ctrl+c"), ("粘贴", "ctrl+v"), ("撤销", "ctrl+z"), ("全选", "ctrl+a"), ("切换窗口", "alt+tab"), ("↑", "up"), ("↓", "down"), ("←", "left"), ("→", "right")]
+    nonisolated static let keys = [
+        ("保存", "ctrl+s"),
+        ("撤销", "ctrl+z"),
+        ("复制", "ctrl+c"),
+        ("粘贴", "ctrl+v"),
+        ("全选", "ctrl+a"),
+        ("剪切", "ctrl+x"),
+        ("重做", "ctrl+shift+z"),
+        ("查找", "ctrl+f"),
+        ("切换窗口", "alt+tab"),
+        ("回车", "enter"),
+        ("退格", "backspace"),
+        ("Esc", "esc"),
+        ("Tab", "tab"),
+        ("上一项", "shift+tab"),
+        ("地址栏", "ctrl+l"),
+        ("新标签", "ctrl+t"),
+        ("刷新", "ctrl+r"),
+        ("另存为", "ctrl+shift+s"),
+        ("↑", "up"),
+        ("↓", "down"),
+        ("←", "left"),
+        ("→", "right"),
+        ("上翻页", "pageup"),
+        ("下翻页", "pagedown"),
+        ("行首", "home"),
+        ("行尾", "end"),
+    ]
 
     var body: some View {
         VStack(spacing: 8) {

@@ -6,6 +6,7 @@ import ai.openclaw.app.chat.ChatMessage
 import ai.openclaw.app.chat.ChatOutboxItem
 import ai.openclaw.app.chat.ChatOutboxStatus
 import ai.openclaw.app.chat.ChatPendingToolCall
+import ai.openclaw.app.pinkie.MemoryLoadState
 import ai.openclaw.app.pinkie.PinkieCard
 import ai.openclaw.app.pinkie.PinkieCards
 import ai.openclaw.app.pinkie.captionOf
@@ -18,22 +19,29 @@ import ai.openclaw.app.ui.chat.chatTimelineItemKey
 import ai.openclaw.app.ui.chat.outboxItemsForSession
 import ai.openclaw.app.ui.chat.rememberBase64ImageState
 import ai.openclaw.app.ui.chat.rememberChatReaderScrollController
-import ai.openclaw.app.ui.chat.resolveInitialChatLoadSessionKey
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -41,10 +49,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imeNestedScroll
 import androidx.compose.foundation.layout.imePadding
@@ -52,7 +59,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -60,13 +67,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.ArrowDownward
-import androidx.compose.material.icons.filled.ArrowUpward
-import androidx.compose.material.icons.filled.AttachFile
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -95,9 +95,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -108,6 +110,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 
 /** The conversation fills the page; bar and composer float over it. */
 @Composable
@@ -119,22 +125,47 @@ internal fun ChatPane(
   onOpenCard: (PinkieCard) -> Unit,
   /** A line right above the composer, for things the user should know before writing. */
   notice: @Composable () -> Unit = {},
-  /** What an empty conversation shows instead of messages. */
-  desk: @Composable (PaddingValues) -> Unit,
+  onTasks: () -> Unit,
+  onWorks: () -> Unit,
+  ongoing: Boolean,
+  controlLabel: String?,
+  onChats: () -> Unit,
+  onMemory: () -> Unit,
+  onSchedule: () -> Unit,
+  expanded: Boolean,
+  onFold: (Boolean) -> Unit,
+  schedule: @Composable () -> Unit,
+  desk: @Composable () -> Unit,
 ) {
   val sessionKey by viewModel.chatSessionKey.collectAsState()
   val mainKey by viewModel.mainSessionKey.collectAsState()
   val approvals by viewModel.execApprovals.collectAsState()
   val error by viewModel.chatError.collectAsState()
   val draft = (LocalContext.current.applicationContext as NodeApp).pinkieDraft
+  val touch = remember(sessionKey) { RibbonDrag() }
+  var reading by remember(sessionKey) { mutableStateOf(false) }
   var floating by remember { mutableStateOf(0) }
   LaunchedEffect(Unit) {
-    resolveInitialChatLoadSessionKey(sessionKey, mainKey)?.let(viewModel::loadChat)
     viewModel.refreshChatSessions(limit = 100)
   }
   Box(modifier = Modifier.fillMaxSize()) {
-    Backdrop(modifier = Modifier.hazeSource(behind)) {
-      Messages(viewModel = viewModel, sessionKey = sessionKey, mainKey = mainKey, bottom = with(LocalDensity.current) { floating.toDp() }, desk = desk)
+    val art = dev.chrisbanes.haze.rememberHazeState()
+    HomePaper(modifier = Modifier.hazeSource(art))
+    Column(
+      modifier =
+        Modifier
+          .fillMaxSize()
+          .hazeSource(behind)
+          .statusBarsPadding()
+          .padding(top = 68.dp)
+          .riseIn(true),
+      horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+      desk()
+      MistTray(art, expanded, onFold) {
+        if (expanded) schedule()
+        Messages(viewModel = viewModel, controlLabel = controlLabel, sessionKey = sessionKey, mainKey = mainKey, bottom = with(LocalDensity.current) { floating.toDp() }, onChats = onChats, touch = touch, onReading = { reading = it })
+      }
     }
     Column(
       modifier =
@@ -144,7 +175,8 @@ internal fun ChatPane(
           .onSizeChanged { floating = it.height }
           .navigationBarsPadding()
           .imePadding()
-          .padding(start = 14.dp, end = 14.dp, bottom = 10.dp),
+          .padding(start = 14.dp, end = 14.dp, bottom = 10.dp)
+          .riseIn(true),
       verticalArrangement = Arrangement.spacedBy(10.dp),
       horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -168,7 +200,9 @@ internal fun ChatPane(
         cards.firstOrNull()?.let { card -> CardPreview(answers, card, behind) { onOpenCard(card) } }
       }
       notice()
-      Composer(viewModel, behind)
+      RibbonDock(behind, sessionKey, reading, touch, ongoing || waiting > 0, onTasks, onWorks, onMemory, onSchedule) {
+        Composer(viewModel, behind)
+      }
     }
   }
 }
@@ -187,11 +221,14 @@ private fun Modifier.riseIn(fresh: Boolean): Modifier {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Messages(
+  controlLabel: String?,
   viewModel: MainViewModel,
   sessionKey: String,
   mainKey: String,
   bottom: Dp,
-  desk: @Composable (PaddingValues) -> Unit,
+  onChats: () -> Unit,
+  touch: RibbonDrag,
+  onReading: (Boolean) -> Unit,
 ) {
   val messages by viewModel.chatMessages.collectAsState()
   val loading by viewModel.chatHistoryLoading.collectAsState()
@@ -203,7 +240,24 @@ private fun Messages(
     remember(messages, running, tools, streaming, outbox, sessionKey, mainKey) {
       buildChatTimeline(messages.filter(::showsSomething), running, tools, streaming, outboxItemsForSession(outbox, sessionKey, mainKey))
     }
+  val failure by viewModel.chatError.collectAsState()
+  val assistant = remember(messages) { messages.lastOrNull { it.role == "assistant" && showsSomething(it) }?.id }
+  var previous by remember(sessionKey) { mutableStateOf<String?>(null) }
+  var active by remember(sessionKey) { mutableStateOf(false) }
+  val haptic = LocalHapticFeedback.current
+  LaunchedEffect(sessionKey, running > 0) {
+    if (running > 0) {
+      previous = assistant
+      active = true
+    } else if (active) {
+      active = false
+      if (deliveredReply(previous, assistant, !failure.isNullOrBlank() || loading)) {
+        haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+      }
+    }
+  }
   val reader = rememberChatReaderScrollController(sessionKey = sessionKey, timeline = timeline, historyLoading = loading)
+  TrackRibbon(reader.listState, sessionKey, timeline.items.isEmpty(), touch, onReading)
   // Lines already there when the chat opened stay put; only new ones rise in.
   val seen = remember(sessionKey) { HashSet<Any>() }
   // Opening a chat shows its newest line, not the last question with the answer under the composer.
@@ -215,7 +269,6 @@ private fun Messages(
       reader.jumpToLatest()
     }
   }
-  val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 78.dp
   Box(modifier = Modifier.fillMaxSize()) {
     LazyColumn(
       state = reader.listState,
@@ -223,7 +276,7 @@ private fun Messages(
       // Swiping down on the conversation takes the keyboard with it.
       modifier = Modifier.fillMaxSize().imeNestedScroll(),
       verticalArrangement = Arrangement.spacedBy(10.dp),
-      contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = top, bottom = bottom + 12.dp),
+      contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = bottom + 12.dp),
     ) {
       itemsIndexed(timeline.items, key = { _, item -> chatTimelineItemKey(item) }) { index, item ->
         // Pinkie's finished reply replaces the text that was streaming, so it does not rise twice.
@@ -231,28 +284,69 @@ private fun Messages(
         val fresh = remember { landed && index < 2 && seen.add(chatTimelineItemKey(item)) && rises }
         Box(Modifier.animateItem().riseIn(fresh)) {
           when (item) {
-            is ChatTimelineItem.Message -> MessageRow(item.message)
+            is ChatTimelineItem.Message -> {
+              MessageRow(item.message)
+            }
             is ChatTimelineItem.StreamingAssistant -> PinkieText(item.text, streaming = true)
-            is ChatTimelineItem.PendingTools -> Working(toolLabel(item.toolCalls))
+            is ChatTimelineItem.PendingTools -> Working(toolStatusLabel(item.toolCalls, controlLabel), active = true)
             is ChatTimelineItem.OutboxCommand -> OutboxRow(item.item, onRetry = { viewModel.retryChatOutboxCommand(item.item.id) }, onDelete = { viewModel.deleteChatOutboxCommand(item.item.id) })
-            // The tool row already says what is going on.
-            ChatTimelineItem.Thinking -> if (tools.isEmpty() && streaming.isNullOrBlank()) Working("正在想")
+            // The tool row already says what is going on; takeover replaces assistant thinking.
+            ChatTimelineItem.Thinking -> if (tools.isEmpty() && streaming.isNullOrBlank()) Working(controlLabel ?: "正在落笔构思…", active = controlLabel == null)
           }
         }
       }
     }
     if (timeline.items.isEmpty()) {
       if (loading) {
-        CircularProgressIndicator(modifier = Modifier.align(Alignment.Center).size(28.dp), strokeWidth = 2.5.dp)
+        ChatLoadingStage(
+          title = "正在读取对话…",
+          detail = "正在从电脑同步历史消息",
+          modifier = Modifier.align(Alignment.Center).padding(horizontal = 20.dp, vertical = 16.dp).padding(bottom = bottom),
+        )
       } else {
-        desk(PaddingValues(top = top, bottom = bottom))
+        Box(Modifier.fillMaxSize().padding(bottom = bottom), contentAlignment = Alignment.Center) {
+          androidx.compose.material3.TextButton(onClick = onChats) {
+            Icon(PocketGlyph.Forum, null, Modifier.size(19.dp))
+            Text("查看历史会话", modifier = Modifier.padding(start = 8.dp))
+          }
+        }
       }
     }
-    DoneMascot(working = running > 0, modifier = Modifier.align(Alignment.BottomStart).padding(start = 18.dp, bottom = bottom + 8.dp))
     // A short conversation has nowhere to jump to.
-    if (reader.showJumpToLatest && reader.listState.canScrollBackward) {
-      Surface(onClick = reader.jumpToLatest, shape = CircleShape, color = LocalGlass.current.base, shadowElevation = 4.dp, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = bottom + 10.dp).size(40.dp)) {
-        Box(contentAlignment = Alignment.Center) { Icon(Icons.Filled.ArrowDownward, contentDescription = "回到最新", modifier = Modifier.size(20.dp)) }
+    val showJump = reader.showJumpToLatest && reader.listState.canScrollBackward
+    val jumpLabel =
+      when {
+        running > 0 && tools.isNotEmpty() -> "${controlForTool(tools.last().name, controlLabel) ?: toolLabel(tools)} · 回到最新"
+        running > 0 -> "正在回复 · 回到最新"
+        else -> "回到最新"
+      }
+    AnimatedVisibility(
+      visible = showJump,
+      enter = fadeIn(tween(180)) + scaleIn(initialScale = 0.88f) + slideInVertically { it / 2 },
+      exit = fadeOut(tween(150)) + scaleOut(targetScale = 0.9f) + slideOutVertically { it / 2 },
+      modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = bottom + 10.dp),
+    ) {
+      val jumpPress = remember { MutableInteractionSource() }
+      Surface(
+        onClick = {
+          haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+          reader.jumpToLatest()
+        },
+        interactionSource = jumpPress,
+        shape = CircleShape,
+        color = LocalGlass.current.glassFallback,
+        shadowElevation = 6.dp,
+        modifier = Modifier.jelly(jumpPress, down = 0.92f).border(1.dp, LocalGlass.current.hairline, CircleShape),
+      ) {
+        Row(
+          modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(7.dp),
+        ) {
+          if (running > 0) Box(Modifier.size(7.dp).clip(CircleShape).background(LocalGlass.current.ok))
+          Text(jumpLabel, style = MaterialTheme.typography.labelLarge, color = LocalGlass.current.ink)
+          Icon(PocketGlyph.ArrowDownward, contentDescription = "回到最新", modifier = Modifier.size(16.dp), tint = LocalGlass.current.ink)
+        }
       }
     }
   }
@@ -357,7 +451,7 @@ private fun SentFile(name: String) {
         .border(1.dp, glassRim(colors), Radii.cell)
         .padding(horizontal = 14.dp, vertical = 10.dp),
   ) {
-    Icon(Icons.Default.AttachFile, contentDescription = "文件", tint = colors.inkSoft, modifier = Modifier.size(18.dp))
+    Icon(PocketGlyph.AttachFile, contentDescription = "文件", tint = colors.inkSoft, modifier = Modifier.size(18.dp))
     Text(name, style = MaterialTheme.typography.bodyMedium, color = colors.ink)
   }
 }
@@ -368,13 +462,14 @@ private fun MyWords(text: String) {
   val shape = RoundedCornerShape(22.dp)
   Text(
     text,
-    color = colors.onMine,
+    color = colors.ink,
     style = MaterialTheme.typography.bodyLarge,
     modifier =
       Modifier
         .widthIn(max = 300.dp)
         .clip(shape)
-        .background(colors.mine, shape)
+        .background(colors.cell, shape)
+        .background(colors.picked, shape)
         .padding(horizontal = 16.dp, vertical = 11.dp),
   )
 }
@@ -385,16 +480,12 @@ private fun PinkieText(
   streaming: Boolean,
 ) {
   val colors = LocalGlass.current
-  val shape = RoundedCornerShape(22.dp)
   Box {
     Box(
       modifier =
         Modifier
-          .widthIn(max = 344.dp)
-          .clip(shape)
-          .background(colors.bubble, shape)
-          .border(1.dp, glassRim(colors), shape)
-          .padding(horizontal = 16.dp, vertical = 12.dp),
+          .widthIn(max = 390.dp)
+          .padding(horizontal = 6.dp, vertical = 7.dp),
     ) {
       if (streaming) {
         ChatMarkdown(text = text, textColor = colors.ink, isStreaming = true)
@@ -414,10 +505,92 @@ private fun Picture(base64: String) {
 }
 
 @Composable
-private fun Working(label: String) {
-  Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-    Mascot(if (label == "正在操作电脑") Mood.Pointer else Mood.Think, 28.dp)
-    Text(label, style = MaterialTheme.typography.bodyMedium, color = LocalGlass.current.inkSoft)
+internal fun ChatLoadingStage(
+  title: String,
+  detail: String = "",
+  modifier: Modifier = Modifier,
+) {
+  val colors = LocalGlass.current
+  val pulse = rememberInfiniteTransition(label = "folio-load")
+  val alpha by
+    pulse.animateFloat(
+      initialValue = 0.34f,
+      targetValue = 0.78f,
+      animationSpec = infiniteRepeatable(tween(950), RepeatMode.Reverse),
+      label = "shimmer",
+    )
+  Column(
+    modifier =
+      modifier
+        .fillMaxWidth()
+        .clip(Radii.card)
+        .background(colors.glassFallback)
+        .border(1.dp, colors.hairline, Radii.card)
+        .padding(18.dp),
+    verticalArrangement = Arrangement.spacedBy(12.dp),
+  ) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+      Box(Modifier.size(8.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary.copy(alpha = alpha)))
+      Text(title, style = MaterialTheme.typography.titleSmall, color = colors.ink)
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+      Box(
+        Modifier
+          .align(Alignment.End)
+          .fillMaxWidth(0.56f)
+          .height(26.dp)
+          .clip(CircleShape)
+          .background(colors.picked.copy(alpha = alpha)),
+      )
+      Box(
+        Modifier
+          .fillMaxWidth(0.84f)
+          .height(14.dp)
+          .clip(CircleShape)
+          .background(colors.fill.copy(alpha = alpha)),
+      )
+      Box(
+        Modifier
+          .fillMaxWidth(0.62f)
+          .height(14.dp)
+          .clip(CircleShape)
+          .background(colors.fill.copy(alpha = alpha * 0.85f)),
+      )
+    }
+    if (detail.isNotBlank()) {
+      Text(detail, style = MaterialTheme.typography.bodySmall, color = colors.inkSoft)
+    }
+  }
+}
+
+@Composable
+private fun Working(
+  label: String,
+  active: Boolean = false,
+) {
+  val colors = LocalGlass.current
+  val pulse = rememberInfiniteTransition(label = "work-dot")
+  val dotAlpha by
+    pulse.animateFloat(
+      initialValue = 0.4f,
+      targetValue = 1f,
+      animationSpec = infiniteRepeatable(tween(720), RepeatMode.Reverse),
+      label = "dot",
+    )
+  Row(
+    modifier =
+      Modifier
+        .clip(CircleShape)
+        .background(colors.glassFallback)
+        .border(1.dp, colors.hairline, CircleShape)
+        .padding(horizontal = 12.dp, vertical = 7.dp),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(8.dp),
+  ) {
+    if (active) {
+      Box(Modifier.size(7.dp).clip(CircleShape).background(colors.ok.copy(alpha = dotAlpha)))
+    }
+    Text(label, style = MaterialTheme.typography.bodySmall, color = colors.inkSoft)
   }
 }
 
@@ -429,11 +602,88 @@ internal fun toolLabel(calls: List<ChatPendingToolCall>): String =
     "exec", "process", "bash" -> "正在运行命令"
     "read", "memory_search", "code_search" -> "正在查看文件"
     "write", "edit", "apply_patch", "code_edit" -> "正在改文件"
+    "clekk_memory" -> "正在整理手机记忆"
     "image_generate", "imagegen" -> "正在画图"
     "phone_card" -> "正在写确认卡"
     "daily_briefing" -> "正在写早晚报"
+    "school_timetable" -> "正在看课表"
     else -> "正在干活"
   }
+
+private fun controlForTool(
+  name: String,
+  label: String?,
+): String? = if (name == "computer" || name == "computer_flow" || name == "app_browser" || name == "browser") label else null
+
+internal fun toolStatusLabel(
+  calls: List<ChatPendingToolCall>,
+  controlLabel: String? = null,
+): String {
+  val call = calls.lastOrNull() ?: return "正在想"
+  controlForTool(call.name, controlLabel)?.let { return it }
+  val base = toolLabel(calls)
+  val args = call.args ?: return base
+  val detail = toolDetail(call.name, args)
+  return if (detail.isNullOrBlank()) base else "$base · $detail"
+}
+
+private fun toolDetail(
+  name: String,
+  args: JsonObject,
+): String? {
+  fun str(
+    obj: JsonObject,
+    key: String,
+  ): String? {
+    val raw = (obj[key] as? JsonPrimitive)?.contentOrNull?.trim()
+    return raw?.takeIf { it.isNotEmpty() }?.take(20)
+  }
+
+  return when (name) {
+    "computer_flow" -> {
+      val op = str(args, "do") ?: "run"
+      val flow = str(args, "name")
+      val steps = args["steps"] as? JsonArray
+      when {
+        op == "run_flow" && flow != null -> "流程 $flow"
+        op == "save_flow" && flow != null -> "保存流程 $flow"
+        op == "flows" -> "查找已存流程"
+        steps != null && steps.size > 1 -> "连做 ${steps.size} 步"
+        else -> null
+      }
+    }
+    "computer" -> {
+      val action = str(args, "action")
+      val nested = args["arguments"] as? JsonObject
+      val steps = nested?.get("steps") as? JsonArray
+      val appName = nested?.let { str(it, "name") }
+      when {
+        str(args, "outputFile") != null && action in listOf("run_steps", "hotkey", "press_key", "click") -> "保存并核对文件"
+        action == "run_steps" && steps != null && steps.isNotEmpty() -> "连做 ${steps.size} 步"
+        action == "launch_app" && appName != null -> "打开 $appName"
+        action == "get_window_state" || action == "get_desktop_state" -> "识别画面"
+        action == "verify_state" -> "核验结果"
+        else -> null
+      }
+    }
+    "app_browser" ->
+      when (str(args, "action")) {
+        "open", "navigate" -> "打开网页"
+        "click" -> "点击网页"
+        "type", "fill" -> "填写内容"
+        "snapshot", "read", "screenshot" -> "读取页面"
+        else -> null
+      }
+    "clekk_memory" ->
+      when (str(args, "action")) {
+        "remember" -> "保存"
+        "forget" -> "删除"
+        "search", "list" -> "查询"
+        else -> null
+      }
+    else -> null
+  }
+}
 
 @Composable
 private fun OutboxRow(
@@ -497,10 +747,23 @@ private fun Composer(
     }
     draft.add(loaded)
   }
+  val routing by app.pinkieMemory.routing.collectAsState()
+  val isolated = phoneChat(sessionKey)
+  val available = !isolated || routing == MemoryLoadState.READY
+  var preparingFiles by remember { mutableStateOf(false) }
   val pick =
     rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
       // Nothing picked: nothing changes.
-      if (uris.isNotEmpty()) scope.launch { draft.add(withContext(Dispatchers.IO) { loadPickedFiles(resolver, uris) }) }
+      if (uris.isNotEmpty()) {
+        scope.launch {
+          preparingFiles = true
+          try {
+            draft.add(withContext(Dispatchers.IO) { loadPickedFiles(resolver, uris) })
+          } finally {
+            preparingFiles = false
+          }
+        }
+      }
     }
   // Not the page's scope: a send must finish, and give the words back, after the page is left.
   val send: () -> Unit = {
@@ -514,6 +777,38 @@ private fun Composer(
         .border(2.dp, glow, RoundedCornerShape(28.dp))
         .padding(5.dp),
   ) {
+    if (!available) {
+      val label =
+        when (routing) {
+          MemoryLoadState.UNSUPPORTED -> "请升级电脑端，或从顶部切换到电脑主对话"
+          MemoryLoadState.FAILED -> "无法确认手机记忆 · 轻点重试"
+          MemoryLoadState.IDLE -> "正在等待电脑连接…"
+          else -> "正在确认手机记忆…"
+        }
+      Text(
+        label,
+        modifier =
+          Modifier
+            .clickable(enabled = routing == MemoryLoadState.FAILED) { scope.launch { app.pinkieMemory.checkRouting() } }
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        style = MaterialTheme.typography.labelMedium,
+        color = LocalGlass.current.inkSoft,
+      )
+    }
+    AnimatedVisibility(visible = preparingFiles || draft.sending) {
+      Row(
+        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(7.dp),
+      ) {
+        CircularProgressIndicator(modifier = Modifier.size(12.dp), strokeWidth = 1.6.dp)
+        Text(
+          if (preparingFiles) "正在准备附件…" else "正在送往电脑…",
+          style = MaterialTheme.typography.labelMedium,
+          color = LocalGlass.current.inkSoft,
+        )
+      }
+    }
     if (attachments.isNotEmpty()) {
       Row(modifier = Modifier.padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         attachments.toList().take(3).forEach { file ->
@@ -522,7 +817,7 @@ private fun Composer(
             onClick = { draft.remove(file) },
             shape = CircleShape,
             label = { Text(file.fileName.takeLast(10), maxLines = 1) },
-            trailingIcon = { Icon(Icons.Default.Close, contentDescription = "移除", modifier = Modifier.size(16.dp)) },
+            trailingIcon = { Icon(PocketGlyph.Close, contentDescription = "移除", modifier = Modifier.size(16.dp)) },
           )
         }
         if (attachments.size > 3) Text("+${attachments.size - 3}", modifier = Modifier.align(Alignment.CenterVertically))
@@ -532,7 +827,7 @@ private fun Composer(
       val plus = remember { MutableInteractionSource() }
       var choosing by remember { mutableStateOf(false) }
       Box {
-        IconButton(onClick = { choosing = true }, interactionSource = plus, modifier = Modifier.size(46.dp).jelly(plus, down = 0.82f)) { Icon(Icons.Default.Add, contentDescription = "加图片或文件") }
+        IconButton(enabled = !preparingFiles, onClick = { choosing = true }, interactionSource = plus, modifier = Modifier.size(46.dp).jelly(plus, down = 0.82f)) { Icon(PocketGlyph.Add, contentDescription = "加图片或文件") }
         DropdownMenu(expanded = choosing, onDismissRequest = { choosing = false }, shape = Radii.cell, containerColor = LocalGlass.current.base) {
           for ((label, kind) in listOf("图片" to "image/*", "文件" to "*/*")) {
             DropdownMenuItem(
@@ -560,8 +855,8 @@ private fun Composer(
         },
       )
       val stopping = running > 0 && input.isBlank() && attachments.isEmpty()
-      val ready = !draft.sending && (input.isNotBlank() || attachments.isNotEmpty())
-      SendButton(stopping = stopping, ready = ready, onSend = send, onStop = viewModel::abortChat)
+      val ready = available && !preparingFiles && !draft.sending && (input.isNotBlank() || attachments.isNotEmpty())
+      SendButton(stopping = stopping, sending = draft.sending, ready = ready, onSend = send, onStop = viewModel::abortChat)
     }
   }
 }
@@ -570,6 +865,7 @@ private fun Composer(
 @Composable
 private fun SendButton(
   stopping: Boolean,
+  sending: Boolean,
   ready: Boolean,
   onSend: () -> Unit,
   onStop: () -> Unit,
@@ -592,8 +888,8 @@ private fun SendButton(
         IconButtonDefaults.filledIconButtonColors(
           containerColor = LocalGlass.current.primary,
           contentColor = LocalGlass.current.onPrimary,
-          disabledContainerColor = LocalGlass.current.fill,
-          disabledContentColor = LocalGlass.current.inkSoft,
+          disabledContainerColor = if (sending) LocalGlass.current.primary else LocalGlass.current.fill,
+          disabledContentColor = if (sending) LocalGlass.current.onPrimary else LocalGlass.current.inkSoft,
         ),
       modifier =
         poke.modifier
@@ -608,10 +904,10 @@ private fun SendButton(
         transitionSpec = { (scaleIn(initialScale = 0.3f) + fadeIn()) togetherWith (slideOutVertically { -it } + fadeOut()) },
         label = "send",
       ) { stop ->
-        if (stop) Icon(Icons.Default.Stop, contentDescription = "停止") else Icon(Icons.Default.ArrowUpward, contentDescription = "发送", modifier = Modifier.size(22.dp))
+        if (stop) Icon(PocketGlyph.Stop, contentDescription = "停止") else Icon(PocketGlyph.ArrowUpward, contentDescription = "发送", modifier = Modifier.size(22.dp))
       }
     }
     // Only drawn, so touches go to the button underneath.
-    if (stopping) CircularProgressIndicator(modifier = Modifier.size(46.dp), strokeWidth = 2.5.dp, color = MaterialTheme.colorScheme.primary)
+    if (stopping || sending) CircularProgressIndicator(modifier = Modifier.size(46.dp), strokeWidth = 2.5.dp, color = MaterialTheme.colorScheme.primary)
   }
 }

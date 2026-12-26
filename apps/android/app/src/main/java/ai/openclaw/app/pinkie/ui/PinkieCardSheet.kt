@@ -19,8 +19,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -71,7 +69,6 @@ internal fun CardPreview(
   ) {
     Column(modifier = Modifier.padding(horizontal = 4.dp)) {
       Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        if (!card.isNotice) Mascot(Mood.Ask, 24.dp)
         Text(kind, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
       }
       Text(card.title.ifBlank { card.body }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = if (quick) 4 else 2, overflow = TextOverflow.Ellipsis)
@@ -286,7 +283,7 @@ private fun OptionRow(
       if (option.description.isNotBlank()) Text(option.description, style = MaterialTheme.typography.bodySmall, color = LocalGlass.current.inkSoft)
     }
     // The space stays when not picked, so rows do not reflow.
-    Icon(Icons.Default.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary.copy(alpha = if (picked) 1f else 0f), modifier = Modifier.size(20.dp))
+    Icon(PocketGlyph.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary.copy(alpha = if (picked) 1f else 0f), modifier = Modifier.size(20.dp))
   }
 }
 

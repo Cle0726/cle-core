@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The name, written by Pinkie's own pointer, over a small card. What was typed is kept for the
+/// The serif wordmark above the sign-in card. What was typed is kept for the
 /// scene, so a trip to the mail app loses nothing; passwords are never stored.
 struct SignInView: View {
     private enum Step: String { case signIn, email, code, forgot, sent }
@@ -8,6 +8,7 @@ struct SignInView: View {
     private enum Target { case account, password, email, invite, code, nickname, newPassword }
 
     let model: PinkieModel
+    let letter: LetterFlight
     @SceneStorage("pinkie.signin.step") private var step = Step.signIn
     @SceneStorage("pinkie.signin.account") private var account = ""
     @SceneStorage("pinkie.signin.email") private var email = ""
@@ -24,10 +25,21 @@ struct SignInView: View {
     var body: some View {
         VStack(spacing: 0) {
             // Takes what the card and the keyboard leave, and shrinks with it.
-            Wordmark()
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            GeometryReader { space in
+                let points = min(space.size.height * 0.62, space.size.width / 3.55, 96)
+                Group {
+                    if points > 14 {
+                        RibbonTitle(cue: "\(self.step)", points: points, working: self.doing.busy)
+                            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { self.letter.from = $0 }
+                    } else {
+                        Color.clear
+                    }
+                }
+                .offset(y: min(space.size.height * 0.09, 32))
+                .frame(width: space.size.width, height: space.size.height)
                 .contentShape(.rect)
                 .onTapGesture { self.typing = nil }
+            }
             self.card
             self.links.frame(height: 40)
         }
@@ -43,7 +55,13 @@ struct SignInView: View {
     private var card: some View {
         VStack(spacing: 0) {
             switch self.step {
-            case .signIn: self.signInRows
+            case .signIn:
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("欢迎回来").font(.custom("Songti SC", size: 26).weight(.semibold))
+                    Text("用电脑上的账号登录，自动连接。").font(.subheadline).foregroundStyle(Glass.inkSoft)
+                }.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 18)
+                Divider()
+                self.signInRows
             case .email: self.emailRows
             case .code: self.codeRows
             case .forgot: self.forgotRows
@@ -59,8 +77,7 @@ struct SignInView: View {
         .padding(.horizontal, 22)
         .padding(.top, 6)
         .padding(.bottom, self.step == .signIn ? 20 : 14)
-        .background(Glass.cell, in: .rect(cornerRadius: 34, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 34, style: .continuous).strokeBorder(Glass.edge, lineWidth: 1))
+        .glass(.rect(cornerRadius: 36, style: .continuous))
     }
 
     @ViewBuilder private var signInRows: some View {
@@ -191,7 +208,7 @@ struct SignInView: View {
     /// The head of the steps that are not signing in: back, and what this is.
     private func title(_ text: String, back: Step) -> some View {
         HStack(spacing: 4) {
-            Button { self.go(back) } label: { Image(systemName: "chevron.left").font(.body.weight(.semibold)).frame(width: 36, height: 42, alignment: .leading).contentShape(.rect) }
+            Button { self.go(back) } label: { PocketGlyph("chevron.left", 15).font(.body.weight(.semibold)).frame(width: 36, height: 42, alignment: .leading).contentShape(.rect) }
                 .buttonStyle(.plain)
                 .accessibilityLabel("上一步")
             Text(text).font(.headline)
@@ -306,6 +323,7 @@ struct SignInView: View {
 /// The user's computers. With just one online there is nothing to choose, so it connects by itself.
 struct ComputersView: View {
     let model: PinkieModel
+    let letter: LetterFlight
     let onClose: (() -> Void)?
     @State private var doing = Doing()
     @State private var asked = false
@@ -313,6 +331,12 @@ struct ComputersView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
+                if self.onClose == nil {
+                    RibbonTitle(cue: "connecting", working: true)
+                        .modifier(Landing(letter: self.letter))
+                        .frame(maxWidth: .infinity, minHeight: 64)
+                        .zIndex(1)
+                }
                 HStack(spacing: 12) {
                     if let onClose { RoundButton(icon: "chevron.left", label: "返回", action: onClose) }
                     Text("我的电脑").font(.title2.weight(.semibold))

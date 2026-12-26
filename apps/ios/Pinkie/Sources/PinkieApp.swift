@@ -55,24 +55,37 @@ struct PinkieApp: App {
 }
 
 struct RootView: View {
+    @AppStorage("pinkie.light") private var light = LensLight.mist
     let model: PinkieModel
     @Environment(TimetableStore.self) private var timetable
     @State private var choosing = false
+    @State private var letter = LetterFlight()
+    @AppStorage("pinkie.letter.read") private var read = false
 
     var body: some View {
         ZStack {
-            Backdrop()
+            if !self.timetable.shown, self.model.session != nil, !self.choosing, self.model.computerId != nil {
+                HomePaper()
+            } else if self.model.session == nil, !self.timetable.shown {
+                AirMail()
+            } else {
+                Backdrop()
+            }
             if self.timetable.shown, self.model.session != nil || self.timetable.alone {
                 TimetableView(store: self.timetable) { self.timetable.shown = false }
             } else if self.model.session == nil {
-                SignInView(model: self.model)
+                if self.read {
+                    SignInView(model: self.model, letter: self.letter)
+                } else {
+                    FirstLetter(returning: false) { self.read = true }
+                }
             } else if self.choosing || self.model.computerId == nil {
-                ComputersView(model: self.model, onClose: self.model.computerId == nil ? nil : { self.choosing = false })
+                ComputersView(model: self.model, letter: self.letter, onClose: self.model.computerId == nil ? nil : { self.choosing = false })
             } else {
-                HomeView(model: self.model) { self.choosing = true }
+                HomeView(model: self.model, letter: self.letter) { self.choosing = true }
             }
         }
-        .tint(Glass.accent)
+        .tint(self.light.accent)
         .foregroundStyle(Glass.ink)
         .onChange(of: self.model.session == nil) { self.choosing = false }
         .task(id: self.model.connection == .on ? self.timetable.timetable : nil) {
