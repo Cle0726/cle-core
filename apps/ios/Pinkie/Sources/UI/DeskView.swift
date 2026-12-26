@@ -128,9 +128,6 @@ struct DeskView: View {
     @ViewBuilder private var picture: some View {
         if self.open, let frame = self.live.frame, let image = UIImage(data: frame.jpeg) {
             Image(uiImage: image).resizable().scaledToFit()
-                .overlay(alignment: .bottomTrailing) {
-                    if self.operating { HandoffMark(pointer: true).frame(width: 36, height: 36).padding(12) }
-                }
         } else if self.connected, self.live.state.rev > 0, !self.live.state.available {
             Text("这台电脑没有开放画面。").font(.subheadline).foregroundStyle(.white)
         } else {
@@ -158,6 +155,7 @@ private struct NextClass: View {
                         .lineLimit(1)
                         .padding(.horizontal, 10)
                         .frame(minHeight: 44)
+                        .background(Glass.pane, in: .capsule)
                         .contentShape(.capsule)
                     }
                     .buttonStyle(Jelly(down: 0.97))

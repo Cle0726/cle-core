@@ -61,10 +61,12 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import dev.chrisbanes.haze.HazeState
@@ -276,7 +278,7 @@ private fun HomeBar(
   ) {
     RoundButton(PocketGlyph.Menu, "菜单", behind, onClick = onMenu)
     val pill = remember { MutableInteractionSource() }
-    Row(
+    Column(
       modifier =
         Modifier
           .weight(1f, fill = false)
@@ -285,11 +287,14 @@ private fun HomeBar(
           .clickable(interactionSource = pill, indication = LocalIndication.current, onClickLabel = "对话列表", onClick = onSessions)
           .heightIn(min = 44.dp)
           .padding(horizontal = 12.dp),
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(4.dp),
+      horizontalAlignment = Alignment.CenterHorizontally,
+      verticalArrangement = Arrangement.Center,
     ) {
-      Text(sessionTitle(sessionKey, mainKey, sessions), Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-      Icon(PocketGlyph.KeyboardArrowDown, null, modifier = Modifier.size(18.dp))
+      Text("Pinkie", fontFamily = cormorant, fontSize = 26.sp, lineHeight = 26.sp, fontWeight = FontWeight.Medium, fontStyle = FontStyle.Italic, color = MaterialTheme.colorScheme.primary, maxLines = 1)
+      Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(sessionTitle(sessionKey, mainKey, sessions), Modifier.weight(1f, fill = false), style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Icon(PocketGlyph.KeyboardArrowDown, null, modifier = Modifier.size(15.dp))
+      }
     }
     RoundButton(PocketGlyph.DesktopWindows, "看电脑", behind, enabled = connected, onClick = onScreen)
   }

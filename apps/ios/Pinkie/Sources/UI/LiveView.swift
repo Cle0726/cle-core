@@ -19,11 +19,6 @@ struct MiniWindow: View {
             Button(action: self.onOpen) {
                 Picture(frame: self.live.frame)
                     .aspectRatio(1.6, contentMode: .fit)
-                    .overlay(alignment: .bottomTrailing) {
-                        if self.live.state.working != nil, self.live.state.control == nil {
-                            HandoffMark(pointer: true).frame(width: 26, height: 26).padding(8)
-                        }
-                    }
                     .overlay(alignment: .bottomLeading) { Text(self.live.state.label).font(.caption2).foregroundStyle(.white).padding(.horizontal, 9).padding(.vertical, 4).background(.black.opacity(0.55), in: .capsule).padding(7) }
             }
             .buttonStyle(.plain)

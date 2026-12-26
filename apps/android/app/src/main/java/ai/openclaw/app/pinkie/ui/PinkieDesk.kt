@@ -51,9 +51,9 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
-import kotlinx.coroutines.delay
 
 /** Not the class already under way. Use the adjusted date, time and room, not the weekly template. */
 internal fun Timetable.upcoming(now: LocalDateTime): Lesson? =
@@ -217,7 +217,7 @@ private fun DeskPicture(
       known && !open -> Text("这台电脑没有开放画面。", style = MaterialTheme.typography.bodyMedium, color = Color.White)
       else -> Text(if (open) "正在获取画面…" else "正在连接电脑", style = MaterialTheme.typography.bodyMedium, color = Color.White)
     }
-    if (open && operating) Mascot(Mood.Pointer, 40.dp, Modifier.align(Alignment.BottomEnd).padding(12.dp))
+    // The desktop has already drawn its pointer at the real screen or window coordinates.
   }
 }
 
@@ -245,6 +245,7 @@ private fun NextClass(
       .fillMaxWidth()
       .heightIn(min = 44.dp)
       .clip(CircleShape)
+      .background(LocalGlass.current.glass)
       .clickable(onClickLabel = "打开课表", onClick = onSchedule)
       .padding(horizontal = 12.dp),
     verticalAlignment = Alignment.CenterVertically,

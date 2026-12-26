@@ -276,6 +276,9 @@ internal fun RoundButton(
     val brooch = icon === PocketGlyph.AutoAwesome
     val tint = if (brooch) MaterialTheme.colorScheme.primary else LocalGlass.current.ink
     Icon(icon, contentDescription = label, modifier = Modifier.size(if (brooch) 29.dp else 23.dp), tint = tint.copy(alpha = if (enabled) 1f else 0.35f))
+    if (brooch) {
+      Box(Modifier.padding(bottom = 2.dp).size(width = 6.dp, height = 8.dp).background(Color(0xFF65AAC6), CircleShape).border(1.dp, Color(0xFFBD8D54), CircleShape))
+    }
   }
 }
 

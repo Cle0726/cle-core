@@ -14,7 +14,8 @@ internal object PocketGlyph {
     data: String,
     filled: Boolean = false,
     mirrored: Boolean = false,
-  ) = ImageVector.Builder(
+  ) = ImageVector
+    .Builder(
       defaultWidth = 24.dp,
       defaultHeight = 24.dp,
       viewportWidth = 24f,
