@@ -21,6 +21,15 @@ import java.time.LocalDateTime
 
 class PinkieHomeTest {
   @Test
+  fun deskKeysAreDistinctAndUseDesktopCombinations() {
+    val keys = desktopKeys.toMap()
+    assertEquals(desktopKeys.size, keys.size)
+    assertEquals("ctrl+s", keys["保存"])
+    assertEquals("alt+tab", keys["切换窗口"])
+    assertEquals("ctrl+shift+s", keys["另存为"])
+  }
+
+  @Test
   fun ribbonTracksTheFingerBeforeSnapping() {
     assertFalse(settleRibbon(0.49f, 0f))
     assertTrue(settleRibbon(0.51f, 0f))

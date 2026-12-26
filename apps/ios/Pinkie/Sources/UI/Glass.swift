@@ -146,15 +146,8 @@ struct RoundButton: View {
     var body: some View {
         Button(action: self.action) {
             // The glass is part of the label, so the whole circle squashes.
-            PocketGlyph(self.icon, self.icon == "sparkles" ? 29 : 23)
+            PocketGlyph(self.icon, 23)
                 .foregroundStyle(self.icon == "sparkles" ? Glass.accent : Glass.ink)
-                .overlay {
-                    if self.icon == "sparkles" {
-                        Ellipse().fill(Color(red: 0.36, green: 0.68, blue: 0.78))
-                            .overlay(Ellipse().strokeBorder(Color(red: 0.72, green: 0.54, blue: 0.35), lineWidth: 1))
-                            .frame(width: 6, height: 8).offset(y: -1)
-                    }
-                }
                 .frame(width: 46, height: 46).contentShape(.circle).glass(.circle, responsive: true)
         }
         .buttonStyle(Jelly(down: 0.91))

@@ -124,7 +124,7 @@ internal fun RibbonDock(
 ) {
   val haptic = LocalHapticFeedback.current
   val typing = WindowInsets.isImeVisible
-  var folded by remember(session, reading, typing) { mutableStateOf(reading || typing) }
+  var folded by remember(session, reading, typing, ongoing) { mutableStateOf(reading || typing || ongoing) }
   val density = LocalDensity.current.density
   var pulled by remember(session, typing) { mutableStateOf<Float?>(null) }
   val pull =
@@ -132,7 +132,7 @@ internal fun RibbonDock(
       val base = pulled ?: if (folded) 1f else 0f
       pulled = (base + pixels / (56f * density)).coerceIn(0f, 1f)
     }
-  val follow = pulled ?: touch.fraction?.takeUnless { typing }
+  val follow = pulled ?: touch.fraction?.takeUnless { typing || (ongoing && folded) }
   val progress by animateFloatAsState(
     follow ?: if (folded) 1f else 0f,
     if (follow != null) {
@@ -220,7 +220,7 @@ internal fun RibbonDock(
           scaleY = scaleX
         },
     ) {
-      RoundButton(PocketGlyph.AutoAwesome, if (folded) "展开工具栏" else "收起工具栏", behind) {
+      RoundButton(PocketGlyph.ToolGrid, if (folded) "展开工具栏" else "收起工具栏", behind) {
         if (typing) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         folded = !folded
       }

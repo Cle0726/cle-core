@@ -8,7 +8,10 @@ import ai.openclaw.app.pinkie.PinkieLiveState
 import ai.openclaw.app.pinkie.PinkieViewSize
 import ai.openclaw.app.pinkie.ScreenMapper
 import ai.openclaw.app.ui.OpenClawSystemBarAppearance
+import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import android.graphics.BitmapFactory
+import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.VectorConverter
@@ -43,6 +46,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
@@ -55,8 +59,10 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -87,6 +93,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -353,39 +360,106 @@ internal fun LiveFullScreen(
         }
     }
   }
+  val activity = LocalActivity.current
+  val wide = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+  var keyboard by remember(mine, wide) { mutableStateOf(false) }
+  DisposableEffect(activity) {
+    val before = activity?.requestedOrientation
+    onDispose { if (activity != null && before != null) activity.requestedOrientation = before }
+  }
   val back = Modifier.swipeBack(onBack = onClose)
   OpenClawSystemBarAppearance(lightAppearance = false)
   val behind = rememberHazeState()
   CompositionLocalProvider(LocalGlass provides nightGlass, LocalContentColor provides nightGlass.ink) {
-    Box(modifier = back.fillMaxSize().background(Color.Black)) {
-      ScreenPicture(live = live, mine = mine, working = state.working != null, onInput = { inputs.trySend(it) }, modifier = Modifier.fillMaxSize().hazeSource(behind))
-      Row(
-        modifier =
-          Modifier
-            .fillMaxWidth()
-            .statusBarsPadding()
-            .padding(horizontal = 14.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
-      ) {
-        RoundButton(PocketGlyph.KeyboardArrowLeft, "返回", behind, onClick = onClose)
-        Text(liveLabel(state), style = MaterialTheme.typography.titleSmall, modifier = Modifier.glass(behind, CircleShape).padding(horizontal = 18.dp, vertical = 12.dp))
-        MainPill(text = if (mine) "交还" else "接管", enabled = !action.busy && (mine || state.available), busy = action.busy, modifier = take.modifier, onClick = take.click)
+    Box(modifier = back.fillMaxSize().background(Color.Black).safeDrawingPadding()) {
+      ScreenPicture(
+        live = live,
+        mine = mine,
+        working = state.working != null,
+        onInput = { inputs.trySend(it) },
+        modifier = Modifier.padding(horizontal = if (wide) 56.dp else 0.dp).fillMaxSize().hazeSource(behind),
+      )
+
+      @Composable
+      fun rotate() {
+        TextButton(
+          onClick = {
+            feedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            activity?.requestedOrientation = if (wide) ActivityInfo.SCREEN_ORIENTATION_PORTRAIT else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+          },
+          modifier = Modifier.glass(behind, CircleShape),
+          contentPadding =
+            androidx.compose.foundation.layout
+              .PaddingValues(4.dp),
+        ) { Text(if (wide) "竖屏" else "横屏", color = nightGlass.ink) }
+      }
+
+      @Composable
+      fun toggleKeys() {
+        if (mine) {
+          TextButton(
+            onClick = {
+              keyboard = !keyboard
+              feedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            },
+            modifier = Modifier.glass(behind, CircleShape),
+            contentPadding =
+              androidx.compose.foundation.layout
+                .PaddingValues(4.dp),
+          ) { Text(if (keyboard) "收起" else "键盘", color = nightGlass.ink) }
+        }
+      }
+      if (wide) {
+        Column(Modifier.align(Alignment.TopStart).width(54.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          RoundButton(PocketGlyph.KeyboardArrowLeft, "返回", behind, onClick = onClose)
+          rotate()
+        }
+        Column(Modifier.align(Alignment.TopEnd).width(54.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          Button(
+            onClick = take.click,
+            enabled = !action.busy && (mine || state.available),
+            modifier = take.modifier,
+            contentPadding =
+              androidx.compose.foundation.layout
+                .PaddingValues(4.dp),
+          ) {
+            Text(
+              if (action.busy) {
+                "…"
+              } else if (mine) {
+                "交还"
+              } else {
+                "接管"
+              },
+            )
+          }
+          toggleKeys()
+        }
+      } else {
+        Row(
+          Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+          RoundButton(PocketGlyph.KeyboardArrowLeft, "返回", behind, onClick = onClose)
+          rotate()
+          Text(liveLabel(state), style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+          MainPill(text = if (mine) "交还" else "接管", enabled = !action.busy && (mine || state.available), busy = action.busy, modifier = take.modifier, onClick = take.click)
+        }
       }
       Column(
         modifier =
           Modifier
             .align(Alignment.BottomCenter)
             .fillMaxWidth()
-            .navigationBarsPadding()
-            .imePadding()
-            .padding(horizontal = 14.dp, vertical = 10.dp),
+            .padding(horizontal = if (wide) 60.dp else 14.dp, vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(10.dp),
       ) {
         val words = action.problem ?: failure ?: problem ?: if (state.available) null else "这台电脑没有开放画面。"
         if (words != null) Text(words, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.glass(behind, CircleShape).padding(horizontal = 18.dp, vertical = 10.dp))
-        if (mine) KeyPanel(behind) { inputs.trySend(it) }
+        if (!wide) toggleKeys()
+        if (mine && keyboard) KeyPanel(behind) { inputs.trySend(it) }
       }
     }
   }
@@ -430,8 +504,11 @@ private fun ScreenPicture(
             val color = if (mine) Color.White.copy(alpha = edge) else accent().copy(alpha = pulse)
             drawRect(color, topLeft = corner, size = picture, style = Stroke(line))
           }
-        }.onSizeChanged { box = it }
-        .clip(RoundedCornerShape(0.dp))
+        }.onSizeChanged {
+          box = it
+          zoom = 1f
+          pan = Offset.Zero
+        }.clip(RoundedCornerShape(0.dp))
         .pointerInput(live) {
           awaitEachGesture {
             awaitFirstDown(requireUnconsumed = false)
@@ -497,8 +574,35 @@ private fun ScreenPicture(
   }
 }
 
-private val keys =
-  listOf("回车" to "enter", "退格" to "backspace", "Esc" to "esc", "Tab" to "tab", "复制" to "ctrl+c", "粘贴" to "ctrl+v", "撤销" to "ctrl+z", "全选" to "ctrl+a", "切换窗口" to "alt+tab", "↑" to "up", "↓" to "down", "←" to "left", "→" to "right")
+internal val desktopKeys =
+  listOf(
+    "保存" to "ctrl+s",
+    "撤销" to "ctrl+z",
+    "复制" to "ctrl+c",
+    "粘贴" to "ctrl+v",
+    "全选" to "ctrl+a",
+    "剪切" to "ctrl+x",
+    "重做" to "ctrl+shift+z",
+    "查找" to "ctrl+f",
+    "切换窗口" to "alt+tab",
+    "回车" to "enter",
+    "退格" to "backspace",
+    "Esc" to "esc",
+    "Tab" to "tab",
+    "上一项" to "shift+tab",
+    "地址栏" to "ctrl+l",
+    "新标签" to "ctrl+t",
+    "刷新" to "ctrl+r",
+    "另存为" to "ctrl+shift+s",
+    "↑" to "up",
+    "↓" to "down",
+    "←" to "left",
+    "→" to "right",
+    "上翻页" to "pageup",
+    "下翻页" to "pagedown",
+    "行首" to "home",
+    "行尾" to "end",
+  )
 
 @Composable
 private fun KeyPanel(
@@ -509,7 +613,7 @@ private fun KeyPanel(
   Column(modifier = Modifier.fillMaxWidth().glass(behind, Radii.card).padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
     Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
       val haptics = LocalHapticFeedback.current
-      keys.forEach { (label, combo) ->
+      desktopKeys.forEach { (label, combo) ->
         val source = remember { MutableInteractionSource() }
         Text(
           label,
@@ -522,7 +626,7 @@ private fun KeyPanel(
               .clickable(interactionSource = source, indication = LocalIndication.current) {
                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 onInput(PinkieInput.keys(combo))
-              }.padding(horizontal = 16.dp, vertical = 11.dp),
+              }.padding(horizontal = 16.dp, vertical = 12.dp),
         )
       }
     }
