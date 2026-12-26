@@ -1,4 +1,4 @@
 // 自己装到手机上的人不用改这个文件：在旁边建 Signing.local.xcconfig（不会提交），写一行覆盖下面的值。
-// 步骤见 ../PINKIE-INSTALL.md
+// 步骤见 apps/PINKIE-INSTALL.md
 PINKIE_ID_PREFIX = cv.cle0726
 #include? "Signing.local.xcconfig"
