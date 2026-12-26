@@ -45,6 +45,7 @@ internal enum class Light(
   Pine("松雨", 0xFFA9D9D0, 0xFFEBF4ED, 0xFFF6E8CE, 0xFF183E3B, 0xFF14665D, 0xFF77DECB, 0xFF102F30, 0xFF242920),
   Iris("鸢尾", 0xFFCBBFE8, 0xFFF2F0FB, 0xFFF8DFDA, 0xFF3F325A, 0xFF69518E, 0xFFCFC1FF, 0xFF29213E, 0xFF2C212F),
   Amber("茶光", 0xFFF4CFAD, 0xFFFFF3E6, 0xFFE1E5EE, 0xFF493325, 0xFF8A482A, 0xFFFFBA91, 0xFF39271E, 0xFF212531),
+  ;
 
   fun stops(dark: Boolean): List<Color> =
     if (dark) listOf(Color(dusk), Color(0xFF121923), Color(night)) else listOf(Color(sky), Color(mist), Color(ground))

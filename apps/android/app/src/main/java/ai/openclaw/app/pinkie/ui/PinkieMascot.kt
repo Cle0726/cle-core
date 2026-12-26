@@ -3,11 +3,6 @@ package ai.openclaw.app.pinkie.ui
 import ai.openclaw.app.R
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -43,7 +38,7 @@ internal enum class Mood(
   Done(R.drawable.pinkie_done),
 }
 
-/** Squashes and stretches into each new shape, then breathes (the pointer taps) while it stays. */
+/** One handoff per state change; the pointer never loops over the user's screen. */
 @Composable
 internal fun Mascot(
   mood: Mood,
@@ -51,13 +46,6 @@ internal fun Mascot(
   modifier: Modifier = Modifier,
 ) {
   // With system animations off these stay still: Compose scales their time to zero.
-  val loop = rememberInfiniteTransition(label = "mascot")
-  val breath by loop.animateFloat(
-    initialValue = 0f,
-    targetValue = 1f,
-    animationSpec = infiniteRepeatable(tween(if (mood == Mood.Pointer) 420 else 900, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-    label = "breath",
-  )
   val squash = remember { Animatable(1f) }
   LaunchedEffect(mood) {
     squash.snapTo(1f)
@@ -71,15 +59,10 @@ internal fun Mascot(
       modifier.graphicsLayer {
         transformOrigin = TransformOrigin(0.5f, 1f)
         val s = squash.value
-        if (mood == Mood.Pointer) {
-          translationX = -2.dp.toPx() * breath
-          translationY = -2.dp.toPx() * breath
-          scaleX = 1f - 0.18f * s
-          scaleY = 1f - 0.18f * s
-        } else {
-          scaleX = 1f + 0.22f * s
-          scaleY = 1f - 0.2f * s - 0.04f * breath
-        }
+        translationY = 5.dp.toPx() * s
+        rotationY = -25f * s
+        scaleX = 1f - 0.18f * s
+        scaleY = 1f - 0.18f * s
       },
   ) { shown ->
     Image(painter = painterResource(shown.picture), contentDescription = null, modifier = Modifier.size(size))
@@ -95,12 +78,13 @@ internal fun DoneMascot(
   var was by remember { mutableStateOf(false) }
   var smiling by remember { mutableStateOf(false) }
   LaunchedEffect(working) {
-    if (was && !working) {
-      smiling = true
+    val done = was && !working
+    was = working
+    smiling = done
+    if (done) {
       delay(1400)
       smiling = false
     }
-    was = working
   }
   if (smiling && !working) Mascot(Mood.Done, 40.dp, modifier)
 }
