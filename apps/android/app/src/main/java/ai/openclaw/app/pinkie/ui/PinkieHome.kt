@@ -199,7 +199,20 @@ internal fun HomeScreen(
         },
       )
     }
-    HomeBar(state = signature(running > 0, connection.isConnected && (live.working != null || toolLabel(tools) == "正在操作电脑"), live.control != null), viewModel = viewModel, connected = connection.isConnected, behind = behind, onSessions = { sheet = HomeSheet.SESSIONS }, onScreen = { fullScreen = true }, onMenu = { sheet = HomeSheet.MENU })
+    HomeBar(
+      pending = running > 0,
+      live = live,
+      cards = cards,
+      approval = approvals.isNotEmpty(),
+      tool = tools.lastOrNull()?.name,
+      action = memoryAction(tools.lastOrNull()),
+      viewModel = viewModel,
+      connected = connection.isConnected,
+      behind = behind,
+      onSessions = { sheet = HomeSheet.SESSIONS },
+      onScreen = { fullScreen = true },
+      onMenu = { sheet = HomeSheet.MENU },
+    )
     if (!expanded && watching && connection.isConnected && live.available && showMini(start, hiddenSince, pinned)) {
       BoxWithConstraints(
         modifier =
@@ -332,7 +345,12 @@ internal fun AskForReminders() {
 /** Three floating pieces: menu, who you are talking to, the computer. */
 @Composable
 private fun HomeBar(
-  state: Signature,
+  pending: Boolean,
+  live: PinkieLiveState,
+  cards: List<PinkieCard>,
+  approval: Boolean,
+  tool: String?,
+  action: String?,
   viewModel: MainViewModel,
   connected: Boolean,
   behind: HazeState,
@@ -366,7 +384,35 @@ private fun HomeBar(
       horizontalAlignment = Alignment.CenterHorizontally,
       verticalArrangement = Arrangement.Center,
     ) {
-      RibbonTitle(cue = sessionKey, state = state)
+      val streaming by viewModel.chatStreamingAssistantText.collectAsState()
+      val state =
+        signature(
+          pending = pending,
+          operating = live.working?.session == sessionKey,
+          controlled = live.control != null,
+          connected = connected,
+          waiting = approval || cards.any { !it.isNotice && (it.session.isBlank() || it.session == sessionKey) },
+          tool = tool,
+          action = action,
+          replying = !streaming.isNullOrBlank(),
+        )
+      var ending by remember(sessionKey, connected) { mutableStateOf<Signature?>(null) }
+      LaunchedEffect(sessionKey, connected) {
+        if (connected) {
+          viewModel.chatRunEndings.collect { event ->
+            if (event.session == sessionKey) ending = signatureEnding(event.state)
+          }
+        }
+      }
+      LaunchedEffect(sessionKey, state, ending) {
+        val result = ending ?: return@LaunchedEffect
+        // The owned terminal event and the pending-count update can arrive one frame apart.
+        if (state == Signature.Name) delay(result.endingMs) else delay(100)
+        ending = null
+      }
+      androidx.compose.runtime.key(sessionKey) {
+        RibbonTitle(cue = sessionKey, state = if (state == Signature.Name) ending ?: state else state)
+      }
       Text(chatScope(sessionKey), style = MaterialTheme.typography.labelSmall, color = LocalGlass.current.inkSoft)
     }
     RoundButton(PocketGlyph.DesktopWindows, "看电脑", behind, enabled = connected, onClick = onScreen)

@@ -600,7 +600,8 @@ internal fun toolLabel(calls: List<ChatPendingToolCall>): String =
     "app_browser", "browser", "web_fetch" -> "正在看网页"
     "pinkie_search", "web_search" -> "正在搜索"
     "exec", "process", "bash" -> "正在运行命令"
-    "read", "memory_search", "code_search" -> "正在查看文件"
+    "read", "code_search" -> "正在查看文件"
+    "memory_search", "memory_get" -> "正在回忆"
     "write", "edit", "apply_patch", "code_edit" -> "正在改文件"
     "clekk_memory" -> "正在整理手机记忆"
     "image_generate", "imagegen" -> "正在画图"
@@ -615,12 +616,15 @@ private fun controlForTool(
   label: String?,
 ): String? = if (name == "computer" || name == "computer_flow" || name == "app_browser" || name == "browser") label else null
 
+internal fun memoryAction(tool: ChatPendingToolCall?): String? = if (tool?.name == "clekk_memory") (tool.args?.get("action") as? JsonPrimitive)?.content?.trim() else null
+
 internal fun toolStatusLabel(
   calls: List<ChatPendingToolCall>,
   controlLabel: String? = null,
 ): String {
   val call = calls.lastOrNull() ?: return "正在想"
   controlForTool(call.name, controlLabel)?.let { return it }
+  if (memoryAction(call) in listOf("search", "list")) return "正在回忆"
   val base = toolLabel(calls)
   val args = call.args ?: return base
   val detail = toolDetail(call.name, args)

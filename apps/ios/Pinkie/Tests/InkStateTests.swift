@@ -1,0 +1,46 @@
+import Testing
+@testable import Pinkie
+
+@Test func titleUsesTheCurrentToolBeforeAnOldDesktopSignal() {
+    let cases: [String: InkState] = [
+        "web_search": .search, "read": .read, "exec": .write, "edit": .write, "phone_card": .write,
+        "app_browser": .pointer, "computer_flow": .pointer, "image_generate": .paint, "unclassified": .thinking,
+    ]
+    for (tool, expected) in cases {
+        #expect(InkState.choose(pending: true, operating: true, controlled: false, tool: tool, replying: true) == expected)
+        #expect(InkState.choose(pending: false, operating: true, controlled: false, tool: tool, replying: true) == .name)
+    }
+}
+
+@Test func memoryLookupsAreNotWebSearchOrMemoryMaintenance() {
+    for tool in ["memory_search", "memory_get"] {
+        #expect(InkState.choose(pending: true, operating: false, controlled: false, tool: tool) == .memory)
+    }
+    for action in ["list", "search"] {
+        #expect(InkState.choose(pending: true, operating: false, controlled: false, tool: "clekk_memory", action: action) == .memory)
+        #expect(toolStatusLabel(name: "clekk_memory", args: ["action": action]) == "正在回忆")
+    }
+    for action in ["remember", "forget", nil] {
+        #expect(InkState.choose(pending: true, operating: false, controlled: false, tool: "clekk_memory", action: action) == .write)
+    }
+}
+
+@Test func titleAbsorbsShortPausesAndHandlesHandoffsImmediately() {
+    #expect(InkState.read.delayMs(from: .read) == 0)
+    #expect(InkState.search.delayMs(from: .read) > 400)
+    #expect(InkState.thinking.delayMs(from: .pointer) > 650)
+    #expect(InkState.offline.delayMs(from: .write) > 300)
+    #expect(InkState.waiting.delayMs(from: .write) == 0)
+    #expect(InkState.control.delayMs(from: .pointer) == 0)
+    #expect(InkState.done.delayMs(from: .write) == 0)
+}
+
+@Test func titleNeverAssumesAnIdleSessionSucceeded() {
+    #expect(InkState.ending("idle") == nil)
+    #expect(InkState.ending("disconnect") == nil)
+    #expect(InkState.ending("delta") == nil)
+    #expect(InkState.ending("final") == .done)
+    #expect(InkState.ending("error") == .failed)
+    #expect(InkState.ending("aborted") == .stopped)
+    #expect(InkState.allCases.filter { $0.endingMs > 0 } == [.done, .failed, .stopped])
+}
