@@ -10,7 +10,8 @@ struct ShareInbox: Sendable {
         var isEmpty: Bool { self.text.isEmpty && self.pictures.isEmpty }
     }
 
-    static let group = "group.cv.cle0726.pinkie"
+    /// Named after the app, so whoever signs it under a name of their own gets a folder of their own.
+    static let group = groupName(for: Bundle.main.bundleIdentifier ?? "cv.cle0726.pinkie")
     static let mostPictures = 8
     let folder: URL
 
@@ -20,6 +21,11 @@ struct ShareInbox: Sendable {
     init?() {
         guard let shared = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: Self.group) else { return nil }
         self.folder = shared.appending(path: "Shares", directoryHint: .isDirectory)
+    }
+
+    /// The share sheet's name is the app's with ".share" after it; both must arrive at the same folder.
+    static func groupName(for bundle: String) -> String {
+        "group." + (bundle.hasSuffix(".share") ? String(bundle.dropLast(".share".count)) : bundle)
     }
 
     func put(_ draft: Draft, at now: Date = Date()) throws {

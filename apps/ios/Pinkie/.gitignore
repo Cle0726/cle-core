@@ -1,4 +1,5 @@
 Pinkie.xcodeproj/
+Signing.local.xcconfig
 Info.plist
 *.entitlements
 build/
