@@ -33,8 +33,11 @@ struct PinkieApp: App {
                     case .active:
                         self.model.wake()
                         ClassReminders.schedule(self.timetable.timetable)
+                        PinkieReminders.seen(self.model)
                         Task { await self.watch.check() }
-                    case .background: PinkieReminders.schedule()
+                    case .background:
+                        PinkieReminders.schedule()
+                        PinkieReminders.seen(self.model)
                     default: break
                     }
                 }

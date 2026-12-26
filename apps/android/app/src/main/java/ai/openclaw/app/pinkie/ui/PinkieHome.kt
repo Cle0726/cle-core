@@ -7,6 +7,7 @@ import ai.openclaw.app.pinkie.PinkieCard
 import ai.openclaw.app.pinkie.PinkieException
 import ai.openclaw.app.pinkie.PinkieLiveState
 import ai.openclaw.app.pinkie.PinkieSharedDraft
+import ai.openclaw.app.pinkie.ReminderCheckJob
 import ai.openclaw.app.ui.chat.friendlySessionName
 import ai.openclaw.app.ui.chat.isSelectableChatSession
 import ai.openclaw.app.ui.chat.outboxItemsForSession
@@ -58,6 +59,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -106,6 +108,8 @@ internal fun HomeScreen(
   }
 
   AskForReminders()
+  val reminderContext = LocalContext.current
+  LaunchedEffect(Unit) { ReminderCheckJob.keep(reminderContext) }
   LaunchedEffect(connection.isConnected) {
     if (!connection.isConnected) return@LaunchedEffect
     app.liveScreen.followState()
