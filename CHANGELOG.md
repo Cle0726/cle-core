@@ -2,6 +2,18 @@
 
 Docs: https://docs.openclaw.ai
 
+## 2027.1.9
+
+### Changes
+
+- **Release identity:** advance the C.le. Core version, vendored AI lock entries, and CI/package identity to 2027.1.9.
+- **Workbench:** resolve automatic context publication with the workbench-local session key after bundling, and suppress unsolicited inactive context writes on cold boot (#1742).
+- **Settings:** align native preference receipts, quiet-channel labels, connected-app disclosures, and model presentation; reflow the open settings overlay on viewport resize (#1742).
+- **Deep-Think:** align the native opened-menu position with WebKit and Chromium geometry (#1742).
+- **Metre board:** reuse unchanged running-stat nodes and pulse changed non-elapsed values once when visible and motion is allowed (#1742).
+- **Splash-FX:** complete hidden or stopped effects without blocking on WebGL context loss (#1742).
+- **Run status:** prevent duplicate bars during coexistence and reserve the non-Metre composer dock with proper dismissal and cleanup (#1742).
+
 ## 2027.1.8
 
 ### Changes
