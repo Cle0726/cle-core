@@ -78,7 +78,7 @@ it("renders localized rejection, marks an error, warns with a diagnostic and cle
   expect(savePrefs).not.toHaveBeenCalled();
 
   close.click();
-  await vi.waitFor(() => expect(status.textContent).toBe("已保存"));
+  await vi.waitFor(() => expect(status.textContent).toBe("快捷键改成 Ctrl+K"));
   expect(status.dataset.state).toBe("success");
   expect(native).toHaveBeenLastCalledWith({ type: "setHotkey", accelerator: null });
   expect(savePrefs).toHaveBeenCalledTimes(1);

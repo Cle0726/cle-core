@@ -244,6 +244,64 @@ describe("createMetreBoard api", () => {
     expect(document.querySelector(".pk-metre-board__title .brand-test")).not.toBeNull();
   });
 
+  it("reuses unchanged stat nodes and only pulses changed valid non-elapsed values", () => {
+    root.setAttribute("data-laolao-mode", "metre");
+    const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(false);
+    const api = board();
+    expect(api.open()).toBe(true);
+    const running = document.querySelector<HTMLElement>('[data-metre-stat="running"]')!;
+    const state = document.querySelector<HTMLElement>('[data-metre-stat="state"]')!;
+    const elapsed = document.querySelector<HTMLElement>('[data-metre-stat="elapsed"]')!;
+    const cancel = vi.fn();
+    const animate = vi.fn(() => ({ cancel, addEventListener: vi.fn() }) as unknown as Animation);
+    running.animate = animate;
+    state.animate = animate;
+    elapsed.animate = animate;
+
+    expect(api.setStat("running", "1/4")).toBe(true);
+    const first = running.firstElementChild;
+    expect(api.setStat("running", "1/4")).toBe(true);
+    expect(running.firstElementChild).toBe(first);
+    expect(running.dataset.metreValue).toBe("1/4");
+    expect(animate).not.toHaveBeenCalled();
+    api.setStat("running", "2/4");
+    expect([...running.children].map((child) => child.textContent)).toEqual(["2", "4"]);
+    expect(animate).toHaveBeenCalledTimes(1);
+    expect(animate).toHaveBeenLastCalledWith(
+      [
+        { opacity: 0.68, translate: "0 3px" },
+        { opacity: 1, translate: "0 0" },
+      ],
+      { duration: 200, easing: "cubic-bezier(.2,.75,.2,1)" },
+    );
+    api.setStat("running", "2/4");
+    api.setStat("elapsed", "0:01");
+    api.setStat("elapsed", "0:02");
+    api.setStat("running", null);
+    api.setStat("running", "");
+    expect(running.dataset.metreValue).toBe("—");
+    expect([...running.children].map((child) => child.textContent)).toEqual(["—", "—"]);
+    api.setStat("running", "3/4");
+    expect(animate).toHaveBeenCalledTimes(1);
+
+    api.setStat("state", "进行中");
+    api.setStat("state", "暂停");
+    expect(animate).toHaveBeenCalledTimes(2);
+    hidden.mockReturnValue(true);
+    api.setStat("running", "4/4");
+    hidden.mockReturnValue(false);
+    root.setAttribute("data-pinkie-reduce-motion", "");
+    window.dispatchEvent(new Event("pinkie:motion-change"));
+    expect(cancel).toHaveBeenCalledTimes(2);
+    api.setStat("running", "5/4");
+    root.removeAttribute("data-pinkie-reduce-motion");
+    api.close();
+    expect(api.isOpen).toBe(false);
+    api.setStat("running", "6/4");
+    expect(animate).toHaveBeenCalledTimes(2);
+    expect(api.setStat("unknown", "ignored")).toBe(false);
+  });
+
   it("fill / reset / setStat / enableActions follow the injection", () => {
     root.setAttribute("data-laolao-mode", "metre");
     const api = board();
