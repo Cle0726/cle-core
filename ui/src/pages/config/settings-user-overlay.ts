@@ -1,4 +1,6 @@
 import { html, nothing, render, type TemplateResult } from "lit";
+import type { DomWatchApi } from "../../lib/dom-watch/dom-watch-boot.ts";
+import { poll, type TimerHandle } from "../../lib/dom-watch/dom-watch.ts";
 
 // Common settings are independent of the router's scrolling/transforming content
 // container. Anchor them to this page's header, like the Product shell, rather
@@ -7,6 +9,7 @@ export class SettingsUserOverlay {
   private root?: HTMLElement;
   private header?: HTMLElement;
   private observer?: ResizeObserver;
+  private positionPoll?: TimerHandle;
   private updatePosition = () => {
     if (!this.header || !this.root) {
       return;
@@ -44,6 +47,24 @@ export class SettingsUserOverlay {
       this.page.setAttribute("data-pinkie-native-settings", "1");
       win.addEventListener("resize", this.updatePosition);
       win.addEventListener("scroll", this.updatePosition, true);
+      // A late rail/header reflow can move the header without resizing its own
+      // box. Match the Product owner’s shared 1s remeasurement while mounted,
+      // in addition to immediate resize/scroll and ResizeObserver updates.
+      const root = this.root;
+      const refresh = () => {
+        if (this.root !== root) {
+          return;
+        }
+        if (!this.page.isConnected || Reflect.get(win, "__laolaoUserSettingsPageLoaded")) {
+          this.dispose();
+          return;
+        }
+        this.updatePosition();
+      };
+      const domWatch = (win as unknown as { Pinkie?: { domWatch?: Pick<DomWatchApi, "poll"> } })
+        .Pinkie?.domWatch;
+      this.positionPoll =
+        typeof domWatch?.poll === "function" ? domWatch.poll(refresh, 1000) : poll(refresh, 1000);
     }
     if (this.header !== header) {
       this.header = header;
@@ -65,6 +86,8 @@ export class SettingsUserOverlay {
     win?.removeEventListener("resize", this.updatePosition);
     win?.removeEventListener("scroll", this.updatePosition, true);
     this.observer?.disconnect();
+    this.positionPoll?.stop();
+    this.positionPoll = undefined;
     this.observer = undefined;
     this.header = undefined;
     if (this.root) {

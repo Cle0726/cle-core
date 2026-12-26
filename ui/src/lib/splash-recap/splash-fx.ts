@@ -1182,23 +1182,46 @@ export function mountSplashFx(
     env.window.cancelAnimationFrame(raf);
     env.window.clearTimeout(fallbackTimer);
     env.window.removeEventListener("resize", resize);
-    try {
-      gl?.getExtension("WEBGL_lose_context")?.loseContext();
-    } catch {
-      // 丢失上下文失败也无妨，画布即将被移除。
-    }
+    const retiredGl = gl;
+    gl = null;
+    uniforms = null;
+    fx = null;
+    images = null;
     // 退回静态开屏时由调用方自己触发 App 入场；正常播完或兜底结束才在这里补上。
     if (restore) {
       restoreDom();
-    } else if (!impacted) {
-      impacted = true;
-      try {
-        onImpact?.();
-      } catch {
-        // 外部回调出错不应中断清理流程。
+    } else {
+      // A hidden splash cannot present a final frame. Detach both canvas
+      // nodes before releasing the caller, without a synchronous GL clear.
+      // Visible completion keeps the last rendered frame until host removal.
+      if (env.document.hidden) {
+        glCanvas.remove();
+        fxCanvas.remove();
+      }
+      if (!impacted) {
+        impacted = true;
+        try {
+          onImpact?.();
+        } catch {
+          // 外部回调出错不应中断清理流程。
+        }
       }
     }
     resolveFinished();
+    if (retiredGl) {
+      // A driver can synchronously drain outstanding GPU work even when
+      // requesting the extension. Finish/abort and their awaiting caller
+      // must observe logical cleanup first. A separate one-shot task (not
+      // a microtask, which could run before an await on a settled promise)
+      // retires only the captured context and never resumes the animation.
+      env.window.setTimeout(() => {
+        try {
+          retiredGl.getExtension("WEBGL_lose_context")?.loseContext();
+        } catch {
+          // 丢失上下文失败也无妨，画布即将被移除。
+        }
+      }, 0);
+    }
   };
 
   const tick = (now: number): void => {

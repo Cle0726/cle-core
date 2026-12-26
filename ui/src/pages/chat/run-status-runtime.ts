@@ -13,7 +13,7 @@ import {
   type RunStatusView,
 } from "./run-status-describe.ts";
 import { createRunStatusEventHandler, normalizeRunStatusSessionKey } from "./run-status-events.ts";
-import { registerLegacyRunStatus } from "./run-status-legacy.ts";
+import { hasForeignRunStatusPresentation, registerLegacyRunStatus } from "./run-status-legacy.ts";
 import { createRunStatusSource } from "./run-status-source.ts";
 
 type Request = (
@@ -230,10 +230,15 @@ export function createRunStatusRuntime(options: Options) {
       result = { ...result, meta: "" };
     }
     lastViewVisible = result.visible;
-    legacyRegistration?.setVisible(result.visible);
+    // Retain the actual model visibility for the composer; hiding that
+    // state would expose its generic progress fallback behind the old bar.
+    legacyRegistration?.setVisible(result.visible && !hasForeignRunStatusPresentation());
     return result;
   }
   function emitRunView(value: Entry, result: RunStatusView) {
+    if (legacyRegistration && hasForeignRunStatusPresentation()) {
+      return;
+    }
     if (SESSION.test(key) && !key.includes(":subagent:")) {
       options.emit?.("pinkie:run-view", {
         key,

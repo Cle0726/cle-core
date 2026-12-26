@@ -64,6 +64,30 @@ type Registry = {
 
 const registries = new WeakMap<Host, Registry>();
 
+// The retained Product script publishes this complete model + frame API after
+// claiming its single body-level bar. A foreign slot by itself is not proof
+// of a live presentation (e.g. another consumer may hold a placeholder).
+// Never read the state getter just to check ownership.
+export function hasForeignRunStatusPresentation(): boolean {
+  if (typeof window === "undefined") {
+    return false;
+  }
+  const host: Host = window;
+  const value = host[RUN_STATUS_KEY];
+  if (!value || typeof value !== "object" || value === registries.get(host)?.bridge) {
+    return false;
+  }
+  const owner = value as Partial<Bridge>;
+  return (
+    "state" in owner &&
+    typeof owner.describe === "function" &&
+    typeof owner.layoutFor === "function" &&
+    typeof owner.refresh === "function" &&
+    typeof owner.render === "function" &&
+    typeof owner.verifyAlive === "function"
+  );
+}
+
 // Gateway snapshots and run state are JSON-shaped. Never expose their mutable
 // objects or arrays to the legacy readers.
 function frozenCopy<T>(value: T): T {
