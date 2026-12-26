@@ -87,7 +87,8 @@ class PhoneTaskProgressTest {
     assertEquals(0L, fresh().status(here).refreshAfterMs)
     assertNull(fresh().answered(null).status(here).refreshAfterMs)
     assertEquals(3_000L, fresh().answered(running()).status(here).refreshAfterMs)
-    assertNull(fresh().answered(running()).answered(done()).status(here).refreshAfterMs)
+    val over = fresh().answered(running()).answered(done())
+    assertNull(over.status(here).refreshAfterMs)
   }
 
   @Test
@@ -103,10 +104,11 @@ class PhoneTaskProgressTest {
   @Test
   fun failuresBackOffAndASuccessStartsOver() {
     var progress = fresh().answered(running(stage = "在查资料"))
-    val waits = List(6) {
-      progress = progress.missed()
-      progress.status(here).refreshAfterMs
-    }
+    val waits =
+      List(6) {
+        progress = progress.missed()
+        progress.status(here).refreshAfterMs
+      }
     assertEquals(listOf(6_000L, 12_000L, 24_000L, 30_000L, 30_000L, 30_000L), waits)
     assertEquals("暂时读不到进度", progress.status(here).text)
     val back = progress.answered(running(stage = "在写"))
