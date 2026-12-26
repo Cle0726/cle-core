@@ -1,6 +1,8 @@
 /* @vitest-environment jsdom */
 import { render } from "lit";
 import { afterEach, expect, it, vi } from "vitest";
+import { createMessageActionsBridge } from "../message-actions-bridge.ts";
+import { createMessageActionsRuntime } from "../message-actions-runtime.ts";
 import { renderChatThread, resetChatThreadPresentationState } from "./chat-thread.ts";
 
 afterEach(() => {
@@ -88,4 +90,94 @@ it("closes on external focus without stealing that focus or a subsequent Escape"
   expect(key.defaultPrevented).toBe(false);
   expect(document.activeElement).toBe(outside);
   expect(onSetReply).not.toHaveBeenCalled();
+});
+
+it("repaints side-by-side support and starter changes without changing the transcript", () => {
+  const key = "agent:main:reply-keys";
+  let supported = false;
+  const start = vi.fn();
+  const starter = { supported: () => supported, start };
+  vi.stubGlobal("Pinkie", { sideBySide: starter });
+  const pane = document.createElement("openclaw-chat-pane");
+  document.body.append(pane);
+  const actions = createMessageActionsRuntime({
+    request: async () => ({}),
+    sessionKey: () => key,
+    busy: () => false,
+    reload: async () => {},
+    changed: () => {},
+  });
+  const props: Parameters<typeof renderChatThread>[0] = {
+    paneId: "reply-keys",
+    sessionKey: key,
+    assistantName: "Assistant",
+    assistantAvatar: null,
+    loading: false,
+    messages: [
+      { role: "user", content: "Question", timestamp: 1, __openclaw: { id: "E-u1" } },
+      { role: "assistant", content: "Reply", timestamp: 2, __openclaw: { id: "E-a1" } },
+    ],
+    toolMessages: [],
+    streamSegments: [],
+    stream: null,
+    streamStartedAt: null,
+    queue: [],
+    showThinking: false,
+    showToolCalls: false,
+    sessions: null,
+    onDraftChange: vi.fn(),
+    onSend: vi.fn(),
+    messageActions: actions,
+    messageActionsVersion: 0,
+  };
+  const repaint = () => render(renderChatThread(props), pane);
+  Object.assign(pane, { requestUpdate: repaint });
+  const queue: FrameRequestCallback[] = [];
+  const bridge = createMessageActionsBridge({
+    document,
+    requestAnimationFrame: (fn) => queue.push(fn),
+  });
+  const paint = () => {
+    bridge.paint();
+    queue.splice(0).forEach((callback) => callback(0));
+  };
+  const button = () => pane.querySelector<HTMLButtonElement>(".pinkie-msg-btn--sbs");
+  repaint();
+  expect(pane.querySelector(".pinkie-msg-row")).not.toBeNull();
+  const bubble = pane.querySelector(".chat-group.assistant .chat-bubble");
+  expect(bubble).not.toBeNull();
+  expect(button()).toBeNull();
+
+  supported = true;
+  paint();
+  expect(button()).not.toBeNull();
+  button()!.click();
+  expect(start).toHaveBeenCalledWith(expect.objectContaining({ key, entryId: "E-u1" }));
+  expect(pane.querySelector(".chat-group.assistant .chat-bubble")).toBe(bubble);
+
+  // The owner may install a new callback in place; an old rendered closure is unsafe.
+  const newStart = vi.fn();
+  starter.start = newStart;
+  paint();
+  button()!.click();
+  expect(newStart).toHaveBeenCalledWith(expect.objectContaining({ key, entryId: "E-u1" }));
+  expect(start).toHaveBeenCalledTimes(1);
+
+  // A support-only facade has no callable action and must not expose a dead key.
+  vi.stubGlobal("Pinkie", { sideBySide: { supported: () => true } });
+  paint();
+  expect(button()).toBeNull();
+
+  const replacement = vi.fn().mockResolvedValue({ ok: true });
+  vi.stubGlobal("Pinkie", { sideBySide: { supported: () => true, startComparison: replacement } });
+  paint();
+  expect(button()).not.toBeNull();
+  button()!.click();
+  expect(replacement).toHaveBeenCalledWith({ key, entryId: "E-u1" });
+
+  supported = false;
+  vi.stubGlobal("Pinkie", { sideBySide: starter });
+  paint();
+  expect(button()).toBeNull();
+  expect(props.messageActionsVersion).toBe(0);
 });

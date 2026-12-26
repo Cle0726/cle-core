@@ -2,7 +2,7 @@ import type { ApplicationContext } from "../../app/context.ts";
 import { redactToolDetail } from "../../lib/browser-redact.ts";
 import type { MetreLockBridge } from "../../lib/metre-lock/metre-lock.ts";
 import type { NativeRpcController, NativeRpcPrefs } from "../../lib/native-rpc/index.ts";
-import { productSettingsPanel } from "./product-settings-panel.ts";
+import { friendlyError, productSettingsPanel } from "./product-settings-panel.ts";
 import {
   isAbsoluteProjectPath,
   pickSettingsProjectFolder,
@@ -394,8 +394,12 @@ export function mountSettingsUserCards(
         () => {
           const api = win["__pinkieRunNotify"];
           if (api) {
-            api.setPrefs({ [key]: api.prefs[key] === false });
+            const on = api.prefs[key] === false;
+            api.setPrefs({ [key]: on });
             syncMarks();
+            detailCards?.receipt(
+              `${key === "list" ? "会话列表标记" : "标题和图标"}：${on ? "已打开" : "已关闭"}`,
+            );
           }
         },
         "choice",
@@ -1543,15 +1547,36 @@ export function mountSettingsUserCards(
       proxyMounted = true;
       const proxy = productProxy ?? card("network", "浏览器网络", proxyHint);
       proxy.hidden = false;
-      const controls = row(proxy, "代理方式").control;
-      const proxyField = row(proxy, "代理地址");
+      const controls = make("div", "segments", row(proxy, "代理方式").control);
+      controls.classList.add(prefix + "segments--wrap");
+      const proxyField = row(proxy, "代理地址", "例如 127.0.0.1:7890 或 socks5://127.0.0.1:7891");
       const proxyInput = make("input", "messaging-input", proxyField.control);
       proxyInput.setAttribute("aria-label", "代理地址");
       proxyInput.placeholder = "127.0.0.1:7890";
+      proxyInput.spellcheck = false;
+      const effective = make("p", "soft-note", proxy);
       const proxyNote = status(proxy);
       let proxyBusy = false;
       let proxyRevision = 0;
       const choices = new Map<string, HTMLButtonElement>();
+      // These messages are fixed strings emitted by the desktop proxy API.
+      // Never display arbitrary OS errors, paths, tokens or diagnostics verbatim.
+      const knownProxyErrors = new Set([
+        "请填写代理地址，例如 127.0.0.1:7890",
+        "浏览器代理不支持用户名和密码，请在代理软件里开一个本机端口再填这里",
+        "代理地址格式不对，请写成 主机:端口，例如 127.0.0.1:7890 或 socks5://127.0.0.1:7891",
+        "openclaw.json 的 browser 设置不是对象",
+        "不认识的代理方式",
+        "openclaw.json 正在被改动，请稍后再试",
+      ]);
+      const savedMessage = "已保存。碧琪下次打开浏览器时生效；浏览器已经开着的话，关掉重开一次。";
+      const receipt = (message: string, state: string) => {
+        if (!active()) {
+          return;
+        }
+        proxyNote.textContent = message;
+        proxyNote.dataset.state = state;
+      };
       const show = (value: unknown) => {
         if (!active()) {
           return;
@@ -1565,29 +1590,84 @@ export function mountSettingsUserCards(
         if (typeof data.server === "string" && doc.activeElement !== proxyInput) {
           proxyInput.value = data.server;
         }
+        if ("effective" in data || "system" in data) {
+          // System proxy status is not an error channel. Display fixed known
+          // descriptions or validated host:port endpoints only (never credentials,
+          // PAC URLs, or arbitrary text).
+          const endpoint =
+            /^(?:(?:https?|socks[45]):\/\/)?(?:[a-z0-9.-]+|\[[0-9a-f:]+\]):[0-9]{1,5}$/i;
+          const system =
+            typeof data.system === "string" &&
+            (data.system === "没有开代理" ||
+              data.system === "自动代理脚本" ||
+              data.system
+                .split(";")
+                .every((part) => endpoint.test(part.replace(/^(?:http|https|socks)=/i, ""))))
+              ? data.system
+              : "";
+          const fixed = [
+            "跟随系统",
+            "不使用代理，直接连接",
+            "跟随系统：系统现在没有开代理，直接连接",
+            "跟随系统：使用系统的自动代理脚本",
+          ];
+          const proxyDetail = typeof data.effective === "string" ? data.effective : "";
+          const ownAddress =
+            proxyDetail.startsWith("使用自定义代理 ") &&
+            endpoint.test(proxyDetail.slice("使用自定义代理 ".length));
+          const systemAddress =
+            Boolean(system) && proxyDetail === `跟随系统：使用系统代理 ${system}`;
+          effective.textContent = [
+            fixed.includes(proxyDetail) || ownAddress || systemAddress ? proxyDetail : "",
+            system ? `系统代理：${system}` : "",
+          ]
+            .filter(Boolean)
+            .join(" · ");
+        }
       };
       async function saveProxy(mode: string) {
-        if (proxyBusy || !active() || (mode === "custom" && !proxyInput.value.trim())) {
+        if (proxyBusy || !active()) {
+          return;
+        }
+        if (mode === "custom" && !proxyInput.value.trim()) {
+          show({ mode });
+          proxyInput.focus();
           return;
         }
         proxyBusy = true;
         proxyRevision++;
+        saveButton.disabled = true;
+        for (const node of choices.values()) {
+          node.disabled = true;
+        }
+        receipt("正在保存…", "");
         try {
           const result = record(await api?.browser_proxy_set?.({ mode, server: proxyInput.value }));
           if (!active()) {
             return;
           }
           if (result.ok !== true) {
-            throw new Error("保存未确认");
+            const message = typeof result.message === "string" ? result.message : "";
+            receipt(
+              knownProxyErrors.has(message) ? message : "没有保存成功，请再试一次。",
+              "error",
+            );
+            return;
           }
           show(result);
-          proxyNote.textContent = "已保存。";
-        } catch {
+          receipt(result.message === savedMessage ? savedMessage : "已保存。", "success");
+        } catch (error) {
           if (active()) {
-            proxyNote.textContent = "没有保存成功，请再试一次。";
+            receipt("没有保存成功：" + friendlyError(error), "error");
           }
         } finally {
           proxyBusy = false;
+          if (active()) {
+            saveButton.disabled = false;
+            for (const node of choices.values()) {
+              node.disabled = false;
+            }
+          }
         }
       }
       for (const [key, title] of [
@@ -1613,7 +1693,8 @@ export function mountSettingsUserCards(
           ),
         );
       }
-      button(proxyField.control, "保存", () => void saveProxy("custom"));
+      const saveButton = button(proxyField.control, "保存", () => void saveProxy("custom"));
+      saveButton.classList.add(prefix + "button--small");
       proxyInput.addEventListener(
         "keydown",
         (event) => {
@@ -1634,11 +1715,16 @@ export function mountSettingsUserCards(
         (result) => {
           if (at === proxyRevision) {
             show(result);
+            const data = record(result);
+            if (data.ok === false) {
+              const message = typeof data.message === "string" ? data.message : "";
+              receipt(knownProxyErrors.has(message) ? message : "暂时无法读取代理设置。", "error");
+            }
           }
         },
         () => {
-          if (active()) {
-            proxyNote.textContent = "暂时无法读取代理设置。";
+          if (at === proxyRevision) {
+            receipt("暂时无法读取代理设置。", "error");
           }
         },
       );

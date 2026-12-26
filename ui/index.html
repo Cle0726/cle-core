@@ -37,6 +37,7 @@
         var legacyOwner = Boolean(window.__pinkieNight);
         try {
           var protocol = location.protocol === "https:" ? "wss:" : "ws:";
+          var hasPageGateway = Boolean(location.host);
           var pageGateway = protocol + "//" + location.host;
           var scope = function (value) {
             var trimmed = value.trim();
@@ -54,9 +55,12 @@
               : document.documentElement.getAttribute("data-openclaw-control-ui-base-path");
           if (!legacyOwner && typeof basePath === "string" && basePath.trim()) {
             var normalizedBase = basePath.trim().replace(/^\/+|\/+$/g, "");
-            if (normalizedBase) pageGateway += "/" + normalizedBase;
+            if (normalizedBase && hasPageGateway) pageGateway += "/" + normalizedBase;
           }
-          var current = localStorage.getItem("openclaw.control.currentGateway.v1:" + pageGateway);
+          var current =
+            hasPageGateway || legacyOwner
+              ? localStorage.getItem("openclaw.control.currentGateway.v1:" + pageGateway)
+              : null;
           if (!legacyOwner && current) current = current.trim();
           var local = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
           var dev = Boolean(document.querySelector('script[src*="/@vite/client"]'));
@@ -65,7 +69,7 @@
             : pageGateway;
           var keys = [
             current && prefix + ":" + (legacyOwner ? current.replace(/\/$/, "") : scope(current)),
-            prefix + ":" + gateway,
+            (hasPageGateway || legacyOwner) && prefix + ":" + gateway,
             legacyOwner && prefix + ":" + pageGateway,
             prefix + ":default",
             prefix,
@@ -77,7 +81,10 @@
           if (
             !legacyOwner &&
             !current &&
-            new URL(pageGateway).pathname === "/" &&
+            // A parser-time hostless page (for example, the initial embedded
+            // document) cannot construct a gateway URL yet. Keep only the
+            // unclaimed legacy appearance fallback; never invent a scope.
+            (hasPageGateway ? new URL(pageGateway).pathname === "/" : !normalizedBase) &&
             document.documentElement.getAttribute("data-pinkie-native-glass") === "1"
           ) {
             keys.push(loopback && prefix + ":" + loopback, prefix + ":default", prefix);
@@ -113,7 +120,7 @@
               var stored = typeof candidate.gatewayUrl === "string" && candidate.gatewayUrl.trim();
               var isLegacy = keys[i] === prefix || keys[i] === prefix + ":default";
               if (isLegacy) {
-                if (!stored) continue;
+                if (!stored || !hasPageGateway) continue;
                 var storedScope = scope(stored);
                 if (storedScope !== scope(gateway) && storedScope !== scope(pageGateway)) {
                   try {
@@ -383,6 +390,34 @@
         // handoff and deferred consumers have not run yet.
         const root = document.documentElement;
         if (root.getAttribute("data-pinkie-native-glass") !== "1") return;
+        // All retained Product links have now been parsed. Disable only the
+        // decorative sheets before first paint, without claiming mode or the
+        // legacy skin API while a deferred entry is still blocked.
+        if (
+          !["__pinkieMetreSkin", "__pinkieMetreWords", "__pinkieMetreShowsText"].some((key) =>
+            Object.hasOwn(window, key),
+          ) &&
+          (root.getAttribute("data-laolao-mode") === "metre" ||
+            (!root.hasAttribute("data-laolao-mode") &&
+              root.hasAttribute("data-laolao-splash-metre")))
+        ) {
+          const decor =
+            /\/laolao-(?:redesign|divider|night|companion|splash|mode-transition-fx|mode-menu-fx|learning-[a-z-]+|study-desk[a-z-]*|desk-[a-z-]+|game-[a-z-]+)\.css(?:\?|$)/;
+          const owned = [];
+          for (const link of document.querySelectorAll('link[rel~="stylesheet"]')) {
+            if (
+              !decor.test(link.getAttribute("href") || "") ||
+              link.disabled ||
+              link.dataset.metreKeep === "1"
+            ) {
+              continue;
+            }
+            link.dataset.metreOff = "1";
+            link.disabled = true;
+            owned.push(link);
+          }
+          root[Symbol.for("pinkie.metre.parser-decor.v1")] = owned;
+        }
         if (window.__pinkieMotion === undefined && typeof window.matchMedia === "function") {
           const original = window.matchMedia.bind(window);
           const pattern = /\(\s*prefers-reduced-motion\s*(?::\s*(reduce|no-preference)\s*)?\)/gi;
@@ -513,6 +548,212 @@
         });
       })();
     </script>
+    <script>
+      (() => {
+        // Retained deferred consumers capture PinkieMotion before the native
+        // module may finish loading. Publish on every parser route, not only
+        // a mode handoff, and leave an existing legacy owner alone.
+        if (window.PinkieMotion !== undefined) return;
+        const state = {
+          progressValues: new WeakMap(),
+          fxOwned: new WeakSet(),
+          images: new Map(),
+          enterTimer: null,
+        };
+        const clamp = (value) => Math.max(0, Math.min(100, Number(value) || 0));
+        const text = (node, value) => {
+          if (node && node.textContent !== value) node.textContent = value;
+        };
+        const reduced = () =>
+          Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
+        const updateProgress = (fill, label, bar, value) => {
+          const previous = state.progressValues.get(fill) ?? -1;
+          const next = Math.max(previous, Math.round(clamp(value)));
+          if (next !== previous) {
+            state.progressValues.set(fill, next);
+            text(label, `${next}%`);
+            bar?.setAttribute("aria-valuenow", String(next));
+          }
+          return next;
+        };
+        const progress = (fill, label, bar, value, { visual = true } = {}) => {
+          const previous = state.progressValues.get(fill) ?? -1;
+          const next = updateProgress(fill, label, bar, value);
+          if (fill.matches(".laolao-splash--fx .laolao-splash__progress-fill")) {
+            state.fxOwned.add(fill);
+          } else if (visual && (state.fxOwned.delete(fill) || next !== previous)) {
+            fill.style.transform = `scaleX(${next / 100})`;
+          }
+          return next;
+        };
+        const displayedProgress = (fill) => {
+          let transform;
+          try {
+            transform = window.getComputedStyle?.(fill)?.transform;
+          } catch {}
+          if (!transform || transform === "none") transform = fill?.style?.transform || "";
+          const matrix = transform.match(/^matrix(?:3d)?\(([^)]+)\)/);
+          const scale = matrix
+            ? Number(matrix[1].split(",")[0])
+            : Number(/^scaleX\(([^)]+)\)/.exec(transform)?.[1]);
+          return Number.isFinite(scale) ? clamp(scale * 100) : null;
+        };
+        const animateProgress = (fill, label, bar, from, to, duration, curve = "linear") => {
+          if (!fill || typeof fill.animate !== "function" || reduced()) return null;
+          const start = clamp(from);
+          const end = Math.max(start, clamp(to));
+          const count = curve === "linear" ? 2 : 25;
+          const frames = Array.from({ length: count }, (_, index) => {
+            const ratio = index / (count - 1);
+            const eased = curve === "easeOutQuad" ? 1 - (1 - ratio) ** 2 : ratio;
+            return { offset: ratio, transform: `scaleX(${(start + (end - start) * eased) / 100})` };
+          });
+          fill.style.transition = "none";
+          fill.style.transform = `scaleX(${start / 100})`;
+          updateProgress(fill, label, bar, start);
+          return fill.animate(frames, {
+            duration: Math.max(1, duration),
+            easing: "linear",
+            fill: "forwards",
+          });
+        };
+        const preload = (source) => {
+          if (state.images.has(source)) return state.images.get(source);
+          const image = new Image();
+          image.decoding = "async";
+          const pending = new Promise((resolve) => {
+            let done = false;
+            const finish = (ok) => {
+              if (done) return;
+              done = true;
+              clearTimeout(timer);
+              if (!ok) state.images.delete(source);
+              resolve(ok);
+            };
+            const timer = setTimeout(() => finish(false), 10000);
+            image.addEventListener("load", () => {
+              if (image.decode) {
+                image.decode().then(
+                  () => finish(true),
+                  () => finish(image.naturalWidth > 0),
+                );
+              } else finish(image.naturalWidth > 0);
+            });
+            image.addEventListener("error", () => finish(false));
+            image.src = source;
+          });
+          state.images.set(source, pending);
+          return pending;
+        };
+        const asset = (path) =>
+          typeof window.__pinkieAsset === "function" ? String(window.__pinkieAsset(path)) : path;
+        const stable = (check, duration = 240) => {
+          let since = null;
+          return (now) => {
+            if (!check()) {
+              since = null;
+              return false;
+            }
+            since ??= now;
+            return now - since >= duration;
+          };
+        };
+        const frames = () =>
+          new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        const finishProgress = (fill, label, bar, duration = 300) =>
+          new Promise((resolve) => {
+            const start = Math.max(
+              state.progressValues.get(fill) ?? 0,
+              displayedProgress(fill) ?? 0,
+            );
+            if (reduced()) {
+              progress(fill, label, bar, 100);
+              resolve();
+              return;
+            }
+            const animation = animateProgress(
+              fill,
+              label,
+              bar,
+              start,
+              100,
+              duration,
+              "easeOutQuad",
+            );
+            let started;
+            const tick = (now) => {
+              started ??= now;
+              const ratio = Math.min(1, (now - started) / Math.max(1, duration));
+              progress(fill, label, bar, start + (100 - start) * (1 - (1 - ratio) ** 2), {
+                visual: !animation,
+              });
+              if (ratio === 1) resolve();
+              else requestAnimationFrame(tick);
+            };
+            requestAnimationFrame(tick);
+          });
+        const modeAssets = (id) =>
+          id === "metre"
+            ? Promise.resolve([])
+            : Promise.all(
+                [
+                  `/laolao-mode-transition-${id}.png`,
+                  `/laolao-mode-${id}-hd.png`,
+                  id === "chat" ? "/laolao-wallpaper.png" : `/laolao-wallpaper-${id}.png`,
+                ].map((path) => preload(asset(path))),
+              );
+        const chatReady = (id) => {
+          const avatar =
+            document.querySelector(`[data-laolao-mode-avatar="${id}"]`) ||
+            document.querySelector(`.laolao-mode-switcher[data-mode="${id}"] img`);
+          const input =
+            document.querySelector(".agent-chat__composer-combobox textarea") ||
+            document.querySelector(".agent-chat__input") ||
+            document.querySelector('textarea[placeholder], [contenteditable="true"]');
+          const root = document.documentElement;
+          return (
+            (root.getAttribute("data-laolao-mode") === id ||
+              root.getAttribute("data-laolao-mode-pending") === id) &&
+            Boolean(input) &&
+            !document.querySelector(".chat-loading-skeleton") &&
+            (!avatar || avatar.complete !== false)
+          );
+        };
+        const enter = () => {
+          document.documentElement.setAttribute("data-laolao-mode-enter", "1");
+          if (state.enterTimer !== null) clearTimeout(state.enterTimer);
+          state.enterTimer = setTimeout(() => {
+            state.enterTimer = null;
+            document.documentElement.removeAttribute("data-laolao-mode-enter");
+          }, 1250);
+        };
+        const motion = {
+          [Symbol.for("pinkie.motion.parser-progress.v1")]: state,
+          progress,
+          updateProgress,
+          displayedProgress,
+          animateProgress,
+          finishProgress,
+          text,
+          preload,
+          stable,
+          frames,
+          reduced,
+          modeAssets,
+          chatReady,
+          enter,
+        };
+        window.PinkieMotion = motion;
+        if (window.Pinkie == null) window.Pinkie = {};
+        if (typeof window.Pinkie === "object" && !Object.hasOwn(window.Pinkie, "motion")) {
+          Object.defineProperty(window.Pinkie, "motion", {
+            value: motion,
+            enumerable: true,
+            configurable: true,
+          });
+        }
+      })();
+    </script>
     <section
       id="laolao-splash"
       class="laolao-splash"
@@ -608,31 +849,259 @@
             title.textContent = details[0];
           }
           fill.style.transition = "none";
-          // A retained legacy handoff calls this existing API synchronously.
-          // Supply only its parser-time primitive; native boot will promote the
-          // same object so later consumers get the complete API and progress floor.
-          let motion = window.PinkieMotion;
-          if (motion === undefined) {
-            let floor = 0;
-            motion = {
-              [Symbol.for("pinkie.motion.parser-progress.v1")]: true,
-              progress(node, label, bar, value) {
-                const progress = Math.max(0, Math.min(100, Math.round(Number(value) || 0)));
-                const next = node === fill ? (floor = Math.max(floor, progress)) : progress;
-                node.style.transform = `scaleX(${next / 100})`;
-                if (label) {
-                  label.textContent = `${next}%`;
-                }
-                bar?.setAttribute("aria-valuenow", String(next));
-                return next;
-              },
-            };
-            window.PinkieMotion = motion;
-          }
+          // Native and retained handoff readers share the parser owner.
+          const motion = window.PinkieMotion;
           if (typeof motion?.progress === "function") {
             motion.progress(fill, percentage, progressbar, carried);
           }
           message.textContent = details[1];
+        })();
+
+        (() => {
+          // A deferred entry may never execute. Keep the parser shell usable
+          // until its real controller takes over, without claiming the
+          // legacy controller bit or consuming its handoff prematurely.
+          const splash = document.getElementById("laolao-splash");
+          const fill = document.getElementById("laolao-splash-fill");
+          const percentage = document.getElementById("laolao-splash-percentage");
+          const message = document.getElementById("laolao-splash-message");
+          if (!splash || !fill || !percentage || !message) return;
+          const key = Symbol.for("pinkie.splash.parser-fallback.v1");
+          if (splash[key] || splash.dataset.laolaoSplashController === "1") return;
+
+          const root = document.documentElement;
+          const url = new URL(window.location.href);
+          const read = (storage, name) => {
+            try {
+              return window[storage].getItem(name);
+            } catch {
+              return null;
+            }
+          };
+          const switching =
+            url.searchParams.get("laolao-switch") === "1" ||
+            read("sessionStorage", "laolao:skip-entry-splash") === "1";
+          const docked = url.searchParams.get("laolao-dock") === "1";
+          let handoff;
+          try {
+            handoff = JSON.parse(read("sessionStorage", "laolao:mode-handoff") ?? "null");
+          } catch {}
+          const ids = ["chat", "project", "thinking", "learning", "unrestricted", "metre"];
+          const session = url.searchParams.get("session") ?? "";
+          const routed = session.startsWith("agent:main:")
+            ? "chat"
+            : ids.find((id) => session.startsWith(`agent:${id}:`));
+          const selected =
+            switching && ids.includes(handoff?.mode)
+              ? handoff.mode
+              : (routed ?? read("localStorage", "laolao:active-mode"));
+          const mode = ids.includes(selected) ? selected : "chat";
+          const metre = mode === "metre";
+          const initial = switching
+            ? Math.max(68, Math.min(96, Number(handoff?.progress) || 68))
+            : 8;
+          const waiting = {
+            chat: "新聊天正在铺开彩带…",
+            project: "项目档案正在摊开…",
+            thinking: "灵感房间正在亮灯…",
+            learning: "学习小屋正在亮灯…",
+            unrestricted: "彩虹力量正在接管房间…",
+            metre: "正在打开…",
+          }[mode];
+          const phrases = metre
+            ? ["正在打开…", "正在连接…", "正在读取会话…", "正在准备界面…"]
+            : [
+                "稍等，碧琪在给气球打气…",
+                "卷胡子扶正中，千万别让它跑掉！",
+                "纸屑正在排队进场，乖一点点！",
+                "派对大炮预热中，别眨眼！",
+                "最后检查：惊喜有没有藏好？",
+              ];
+
+          const content = splash.querySelector(".laolao-splash__content");
+          const title = splash.querySelector(".laolao-splash__title");
+          const titleNodes = title ? [...title.childNodes] : [];
+          const label = splash.getAttribute("aria-label");
+          const hadMetreClass = splash.classList.contains("is-metre");
+          const hadMarker = root.hasAttribute("data-laolao-splash-metre");
+          const bar = splash.querySelector('[role="progressbar"]');
+          const started = performance.now();
+          let timer, mark, actions, frame;
+          let stopped = false;
+          let painted = false;
+          let paintReady = typeof window.requestAnimationFrame !== "function";
+
+          // A retained classic script owns the splash when it arrives.
+          // Avoid inserting a competing mark while that script is loading.
+          const legacy = document.querySelector(
+            'script[src*="/laolao-splash.js"]:not([type="application/x-pinkie-legacy"])',
+          );
+          let waitForLegacy = Boolean(legacy);
+          const legacySettled = () => {
+            waitForLegacy = false;
+          };
+          legacy?.addEventListener("load", legacySettled, { once: true });
+          legacy?.addEventListener("error", legacySettled, { once: true });
+
+          const prepare = () => {
+            const hadRecovery = Boolean(actions);
+            // Only undo our own provisional markup. A native install can
+            // prepare synchronously without cancelling the watchdog until it
+            // has actually acquired the controller.
+            mark?.remove();
+            actions?.remove();
+            mark = actions = undefined;
+            if (painted && metre && splash.dataset.laolaoSplashController !== "1") {
+              splash.classList.toggle("is-metre", hadMetreClass);
+              root.toggleAttribute("data-laolao-splash-metre", hadMarker);
+              if (label === null) splash.removeAttribute("aria-label");
+              else splash.setAttribute("aria-label", label);
+              title?.replaceChildren(...titleNodes);
+            }
+            painted = false;
+            if (hadRecovery && !stopped) timer = window.setTimeout(tick, 100);
+          };
+          const stop = () => {
+            if (stopped) return;
+            stopped = true;
+            window.clearTimeout(timer);
+            if (frame !== undefined) window.cancelAnimationFrame?.(frame);
+            legacy?.removeEventListener("load", legacySettled);
+            legacy?.removeEventListener("error", legacySettled);
+            window.removeEventListener("pagehide", stop);
+            delete splash[key];
+            prepare();
+          };
+          Object.defineProperty(splash, key, { value: { prepare, stop }, configurable: true });
+          window.addEventListener("pagehide", stop, { once: true });
+
+          const leave = () => {
+            if (stopped || splash.dataset.laolaoSplashController === "1") return;
+            stop();
+            try {
+              if (docked) {
+                url.searchParams.delete("laolao-dock");
+              } else {
+                window.sessionStorage.removeItem("laolao:skip-entry-splash");
+                window.sessionStorage.removeItem("laolao:mode-handoff");
+                url.searchParams.delete("laolao-switch");
+              }
+              if (url.href !== window.location.href) {
+                window.history.replaceState(window.history.state, "", url.href);
+              }
+            } catch {}
+            splash.dataset.laolaoSplashController = "1";
+            splash.remove();
+            root.removeAttribute("data-laolao-splash-metre");
+            window.dispatchEvent(
+              new CustomEvent("laolao:splash-cleared", {
+                detail: docked ? { docked: true } : { mode, switching },
+              }),
+            );
+          };
+
+          const tick = () => {
+            if (stopped) return;
+            if (!splash.isConnected || splash.dataset.laolaoSplashController === "1") {
+              stop();
+              return;
+            }
+            const elapsed = performance.now() - started;
+            // The separate static mount-failure surface already offers retry
+            // and keep-waiting. Uncover it and notify clear just as the full
+            // splash controller does, even if no module ever runs.
+            const fallback = document.getElementById("openclaw-mount-fallback");
+            if ((docked && !waitForLegacy) || (fallback && !fallback.hidden)) {
+              leave();
+              return;
+            }
+            if (!waitForLegacy && paintReady) {
+              if (!painted) {
+                painted = true;
+                if (metre) {
+                  root.setAttribute("data-laolao-splash-metre", "");
+                  splash.classList.add("is-metre");
+                  splash.setAttribute("aria-label", "Metre 正在启动");
+                  mark = document.createElement("div");
+                  mark.className = "laolao-splash__metre-mark";
+                  mark.innerHTML = window.__pinkieMetreBrand?.mark?.({ title: "" }) || "";
+                  content?.prepend(mark);
+                  if (title) title.textContent = "Metre";
+                }
+                fill.style.removeProperty("transition");
+              }
+              const value = Math.min(
+                switching ? 96 : 94,
+                initial + elapsed / (switching ? 92 : 28),
+              );
+              const motion = window.PinkieMotion;
+              if (typeof motion?.progress === "function") {
+                motion.progress(fill, percentage, bar, value);
+              } else {
+                const next = Math.max(
+                  Number(bar?.getAttribute("aria-valuenow")) || 0,
+                  Math.round(value),
+                );
+                fill.style.transform = `scaleX(${next / 100})`;
+                percentage.textContent = `${next}%`;
+                bar?.setAttribute("aria-valuenow", String(next));
+              }
+              message.textContent =
+                elapsed > 8000
+                  ? metre
+                    ? "连接比平时慢，还在等…"
+                    : "连接比平时慢，碧琪还在等…"
+                  : switching
+                    ? waiting
+                    : phrases[Math.min(phrases.length - 1, Math.floor(elapsed / 560))];
+            }
+            if (elapsed >= 30000) {
+              // The element may have been registered before a partial bundle
+              // failure. Require a real mounted shell, not merely its tag.
+              if (document.querySelector("openclaw-app-shell, openclaw-app .shell")) {
+                leave();
+                return;
+              }
+              if (fallback) {
+                fallback.hidden = false;
+                document.body.classList.add("openclaw-mount-fallback-active");
+                fallback.querySelector(".mount-fallback__panel")?.focus({ preventScroll: true });
+                leave();
+                return;
+              }
+              // Without a visible mount-failure panel, retain the same
+              // explicit escape hatch as the full controller; stop ticking.
+              actions = document.createElement("div");
+              actions.className = "laolao-splash__recovery";
+              for (const [text, action] of [
+                ["重新连接", () => window.location.reload()],
+                ["查看当前页面", leave],
+              ]) {
+                const button = document.createElement("button");
+                button.type = "button";
+                button.textContent = text;
+                button.addEventListener("click", action);
+                actions.append(button);
+              }
+              content?.append(actions);
+              return;
+            }
+            timer = window.setTimeout(tick, 100);
+          };
+          // The first paint may be postponed by parsing or a busy renderer,
+          // even after elapsed timers have fired. Keep its bare Metre plate
+          // intact through the first frame. The independent timer continues
+          // to enforce recovery if animation frames never run.
+          if (!paintReady) {
+            frame = window.requestAnimationFrame(() => {
+              if (stopped) return;
+              frame = window.requestAnimationFrame(() => {
+                frame = undefined;
+                if (!stopped) paintReady = true;
+              });
+            });
+          }
+          timer = window.setTimeout(tick, 100);
         })();
       </script>
     </section>

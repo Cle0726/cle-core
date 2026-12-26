@@ -193,8 +193,9 @@ export interface EngineStore {
   modelName(engine: string, slug: string | undefined): string;
   pref(): EnginePref;
   engineNote(row: EngineRow | null): string;
-  /** Re-reads the session view (the engine choice). */
-  loadView(): Promise<void>;
+  /** Re-reads the session view (the engine choice). A polling refresh paints
+   * after its catalog has arrived, so it suppresses the intermediate notice. */
+  loadView(options?: { notify?: boolean }): Promise<void>;
   choose(patch: EnginePref): Promise<void>;
   enableEngines(): Promise<void>;
   /** Called after anything that changes what is drawn. */
@@ -296,7 +297,7 @@ export function createEngineStore(deps: EngineStoreDeps): EngineStore {
       return parts.join(" · ") || "可以用";
     },
 
-    async loadView() {
+    async loadView({ notify = true } = {}) {
       const key = deps.sessionKey();
       if (key !== store.key) {
         sessionGeneration += 1;
@@ -304,7 +305,9 @@ export function createEngineStore(deps: EngineStoreDeps): EngineStore {
         store.view = null;
       }
       if (!key) {
-        emit("view");
+        if (notify) {
+          emit("view");
+        }
         return;
       }
       const current = sessionGuard(key);
@@ -322,7 +325,7 @@ export function createEngineStore(deps: EngineStoreDeps): EngineStore {
           store.view.error = errorText(error);
         }
       }
-      if (current()) {
+      if (current() && notify) {
         emit("view");
       }
     },

@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { DOM_WATCH_API } from "../dom-watch/dom-watch-boot.ts";
 import { installWebGptCollab } from "./web-gpt-collab-boot.ts";
 import { runWebGptBeforeSend } from "./web-gpt-collab-send-hook.ts";
 import { appendActivity, type CollabEnv } from "./web-gpt-collab.ts";
@@ -966,6 +967,27 @@ describe("installWebGptCollab", () => {
     expect(stop).toHaveBeenCalledTimes(1);
   });
 
+  it("releases the actual native DOM-watch TimerHandle exactly once", () => {
+    globals().Pinkie = { domWatch: DOM_WATCH_API };
+    const baseline = DOM_WATCH_API.stats().timerCount;
+    const handle = install()!;
+    expect(handle).not.toBeNull();
+    expect(DOM_WATCH_API.stats().timerCount).toBe(baseline + 1);
+    handle.dispose();
+    handle.dispose();
+    expect(DOM_WATCH_API.stats().timerCount).toBe(baseline);
+  });
+
+  it("releases the legacy function poll handle exactly once", () => {
+    const stop = vi.fn();
+    globals().Pinkie = { domWatch: { poll: () => stop } };
+    const handle = install()!;
+    expect(handle).not.toBeNull();
+    handle.dispose();
+    handle.dispose();
+    expect(stop).toHaveBeenCalledTimes(1);
+  });
+
   it("dispose() leaves a foreign window.Pinkie.webGptCollab in place", async () => {
     const handle = await activate();
     const host = pinkie();
@@ -993,6 +1015,9 @@ describe("installWebGptCollab", () => {
     };
     window.addEventListener("laolao:toast", onToast);
     try {
+      // Exercise attachments for the actual selected, explicitly opted-in
+      // session, not a mismatched submission belonging to another pane.
+      window.history.replaceState({}, "", "/chat?session=agent:main:main");
       await activate();
       enableCollab();
       localStorage.setItem("laolao:web-gpt-collab:agent:main:main", "1");
@@ -1064,6 +1089,39 @@ describe("runWebGptBeforeSend", () => {
   it("returns native when nothing is installed", async () => {
     localStorage.setItem(COLLAB_FLAG_KEY, "1");
     expect(await beforeSend()).toBe("native");
+  });
+
+  it("never borrows the routed project's auto opt-in or context for another pane's submission", async () => {
+    const scope = document.createElement("div");
+    scope.id = "laolao-project-scope";
+    scope.title = "当前项目 · synthetic";
+    document.body.append(scope);
+    await activate();
+    localStorage.setItem("laolao:web-gpt-collab:project:auto:synthetic", "1");
+    callFn(publicApi(), "sync");
+    expect(callFn(publicApi(), "isEnabled")).toBe(true);
+    expect(localStorage.getItem(COLLAB_FLAG_KEY)).toBeNull();
+
+    // The gateway is synthetic and no WebKit browser bridge is installed.
+    // A different pane's text must not trigger the selected project's RPCs.
+    gatewayRequest.mockClear();
+    const other = await runWebGptBeforeSend({
+      sessionKey: "agent:project:other",
+      message: "synthetic text from other pane",
+      isCurrent: () => true,
+    });
+    expect(gatewayRequest.mock.calls).toStrictEqual([]);
+    expect(other).toBe("native");
+
+    // Keep the intentional same-session auto opt-in and attachment guard.
+    const same = await runWebGptBeforeSend({
+      sessionKey: SESSION_KEY,
+      message: "synthetic attachment",
+      hasAttachments: true,
+      isCurrent: () => true,
+    });
+    expect(same).toBe("blocked");
+    expect(gatewayRequest.mock.calls).toStrictEqual([]);
   });
 
   it("returns native while collab is disabled (default)", async () => {

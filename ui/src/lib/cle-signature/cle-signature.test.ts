@@ -2,7 +2,9 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createCleStageSpaceFactory } from "./cle-stage-boot.ts";
+import { createCleLine } from "../metre-engine/metre-engine-cle.ts";
+import { createPinkieTuning } from "../tuning-config-boot.ts";
+import { createCleStageSpaceFactory, startCleStage } from "./cle-stage-boot.ts";
 import { FORM_OF, formOf } from "./forms.ts";
 import { CleInk, TIME } from "./ink.ts";
 import {
@@ -44,6 +46,7 @@ import {
   createCleSpace,
   createCleSpaceFactory,
   detectNightMode,
+  resolveClePixelRatio,
   type CleSpaceInstance,
   type ThreeNamespace,
 } from "./space.ts";
@@ -316,6 +319,7 @@ function createMockThree(options: { throwOnRenderer?: boolean } = {}) {
     readonly domElement: HTMLCanvasElement;
     private width = 100;
     private height = 50;
+    private pixelRatio = 1;
     constructor() {
       if (options.throwOnRenderer) {
         throw new Error("WebGL context creation failed");
@@ -323,12 +327,15 @@ function createMockThree(options: { throwOnRenderer?: boolean } = {}) {
       this.domElement = document.createElement("canvas");
     }
     setPixelRatio(ratio: number): void {
+      this.pixelRatio = ratio;
       setPixelRatioSpy(ratio);
     }
     setClearColor(): void {}
     setSize(w: number, h: number, updateStyle?: boolean): void {
       this.width = w;
       this.height = h;
+      this.domElement.width = Math.floor(w * this.pixelRatio);
+      this.domElement.height = Math.floor(h * this.pixelRatio);
       setSizeSpy(w, h, updateStyle);
     }
     getDrawingBufferSize(target: MockVector2): MockVector2 {
@@ -1037,48 +1044,43 @@ describe("space", () => {
     created?.dispose();
   });
 
-  it("uses the Product engine's exact stamped CleSpace constructor while it is retained", async () => {
+  it("uses one native CleSpace constructor for stage and engine even with a retained helper manifest", async () => {
     const runtime = createMockThree().three;
-    class ProductSpace extends CleSpace {
-      constructor(host: HTMLElement, options: import("./space.ts").CleSpaceFactoryOptions) {
-        super(host, { ...options, three: runtime });
-      }
-    }
+    const asset = vi.fn((assetPath: string) => assetPath + "?v=0123456789");
     const target = {
       document: { baseURI: "https://product.test/settings/general" } as Document,
       __pinkieAssetManifest: { "laolao-cle-space.js": "0123456789" },
-      __pinkieAsset: (assetPath: string) => assetPath + "?v=0123456789",
+      __pinkieAsset: asset,
     };
-    const importSpace = vi.fn(async () => ({ CleSpace: ProductSpace }));
-    const nativeThree = vi.fn(async () => runtime);
-    const create = createCleStageSpaceFactory(target, { loadThree: nativeThree, importSpace });
-    const glyph = await create(document.createElement("div"), { manual: true, count: 60 });
+    const loadThree = vi.fn(async () => runtime);
+    const prepare = vi.fn(async () => undefined);
+    const stage = createCleStageSpaceFactory(target, { loadThree });
+    const engine = createCleStageSpaceFactory(target, { loadThree, prepare });
+    const stageGlyph = await stage(document.createElement("div"), { manual: true, count: 60 });
+    const engineGlyph = await engine(document.createElement("div"), { manual: true, count: 60 });
     try {
-      expect(importSpace).toHaveBeenCalledExactlyOnceWith(
-        "https://product.test/laolao-cle-space.js?v=0123456789",
-      );
-      expect(nativeThree).not.toHaveBeenCalled();
-      expect(glyph).toBeInstanceOf(ProductSpace);
-      expect((glyph as ProductSpace).renderer).toBeInstanceOf(runtime.WebGLRenderer);
+      expect(asset).not.toHaveBeenCalled();
+      expect(loadThree).toHaveBeenCalledTimes(2);
+      expect(prepare).toHaveBeenCalledExactlyOnceWith();
+      expect(stageGlyph?.constructor).toBe(CleSpace);
+      expect(engineGlyph?.constructor).toBe(CleSpace);
+      expect((stageGlyph as CleSpace).renderer).toBeInstanceOf(runtime.WebGLRenderer);
+      expect((engineGlyph as CleSpace).renderer).toBeInstanceOf(runtime.WebGLRenderer);
+      expect((engineGlyph as CleSpace).renderer).not.toBe((stageGlyph as CleSpace).renderer);
     } finally {
-      glyph?.dispose();
+      stageGlyph?.dispose();
+      engineGlyph?.dispose();
     }
   });
 
   it("uses native CleSpace and the shared renderer after the Product helper leaves the manifest", async () => {
     const runtime = createMockThree().three;
-    const importSpace = vi.fn(async () => {
-      throw new Error("unexpected retired asset");
-    });
-    const target = {
-      document,
-      __pinkieAssetManifest: {},
-      __pinkieAsset: (assetPath: string) => assetPath,
-    };
-    const create = createCleStageSpaceFactory(target, { loadThree: () => runtime, importSpace });
+    const asset = vi.fn((assetPath: string) => assetPath);
+    const target = { document, __pinkieAssetManifest: {}, __pinkieAsset: asset };
+    const create = createCleStageSpaceFactory(target, { loadThree: () => runtime });
     const glyph = await create(document.createElement("div"), { manual: true, count: 60 });
     try {
-      expect(importSpace).not.toHaveBeenCalled();
+      expect(asset).not.toHaveBeenCalled();
       expect(glyph?.constructor).toBe(CleSpace);
       expect((glyph as CleSpace).renderer).toBeInstanceOf(runtime.WebGLRenderer);
     } finally {
@@ -1086,22 +1088,140 @@ describe("space", () => {
     }
   });
 
-  it("does not import a redirected or off-origin retained helper", async () => {
-    const importSpace = vi.fn(async () => {
-      throw new Error("untrusted import");
-    });
+  it("ignores even a redirected or off-origin obsolete helper; no arbitrary module is imported", async () => {
+    const runtime = createMockThree().three;
     for (const mapped of ["/unrelated.js", "https://other.test/laolao-cle-space.js"]) {
+      const asset = vi.fn(() => mapped);
       const create = createCleStageSpaceFactory(
         {
           document: { baseURI: "https://product.test/" } as Document,
           __pinkieAssetManifest: { "laolao-cle-space.js": "0123456789" },
-          __pinkieAsset: () => mapped,
+          __pinkieAsset: asset,
         },
-        { loadThree: () => null, importSpace },
+        { loadThree: () => runtime },
       );
-      expect(await create(document.createElement("div"), {})).toBeNull();
+      const glyph = await create(document.createElement("div"), { manual: true, count: 60 });
+      try {
+        expect(asset).not.toHaveBeenCalled();
+        expect(glyph?.constructor).toBe(CleSpace);
+      } finally {
+        glyph?.dispose();
+      }
     }
-    expect(importSpace).not.toHaveBeenCalled();
+  });
+
+  it("keeps explicit DPR overrides and safely falls back to tuning or the bare host cap", () => {
+    const tuning = {
+      ratio: 3,
+      pixelRatio(cap: number) {
+        expect(cap).toBe(2);
+        return this.ratio;
+      },
+    };
+    const target = { devicePixelRatio: 3, PinkieTuning: tuning };
+    expect(resolveClePixelRatio(undefined, target)).toBe(3);
+    expect(resolveClePixelRatio(1.5, target)).toBe(1.5);
+    expect(resolveClePixelRatio((cap) => cap / 2, target)).toBe(1);
+    for (const invalid of [
+      0,
+      -1,
+      Number.NaN,
+      Infinity,
+      () => 0,
+      () => Number.NaN,
+      () => {
+        throw new Error("bad override");
+      },
+    ]) {
+      expect(resolveClePixelRatio(invalid, target)).toBe(3);
+    }
+    expect(resolveClePixelRatio(undefined, { devicePixelRatio: 3 })).toBe(2);
+    expect(resolveClePixelRatio(undefined, { devicePixelRatio: Number.NaN })).toBe(1);
+    for (const invalid of [0, -1, Number.NaN, Infinity]) {
+      tuning.ratio = invalid;
+      expect(resolveClePixelRatio(undefined, target)).toBe(2);
+    }
+    const malformed = {
+      devicePixelRatio: 3,
+      PinkieTuning: {
+        pixelRatio() {
+          throw new Error("bridge unavailable");
+        },
+      },
+    };
+    expect(resolveClePixelRatio(undefined, malformed)).toBe(2);
+  });
+
+  it.each([
+    ["standard", 2],
+    ["native", 3],
+    ["low", 1],
+  ] as const)("honors %s DPR3 on both stage and Metre renderers", async (mode, ratio) => {
+    const { three, spies } = createMockThree();
+    const target = {
+      document,
+      devicePixelRatio: 3,
+      location: window.location,
+      getComputedStyle: window.getComputedStyle.bind(window),
+      requestAnimationFrame: window.requestAnimationFrame.bind(window),
+      cancelAnimationFrame: window.cancelAnimationFrame.bind(window),
+      addEventListener: window.addEventListener.bind(window),
+      removeEventListener: window.removeEventListener.bind(window),
+    };
+    const tuning = createPinkieTuning(target);
+    Object.assign(target, { PinkieTuning: tuning });
+    expect(tuning.set("render.pixelRatio", mode)).toBe(true);
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({} as never);
+    buildProcessCardDom({ live: true, withStopButton: true });
+    const stage = startCleStage(target, { loadThree: () => three });
+    const createSpace = createCleStageSpaceFactory(target, { loadThree: () => three });
+    let engineSpace: CleSpace | null = null;
+    const line = createCleLine({
+      doc: document,
+      win: target as unknown as Window,
+      createSpace: async (host, options) => (engineSpace = await createSpace(host, options)),
+    });
+    const host = document.createElement("div");
+    host.innerHTML = '<span class="cle-glyph"></span>';
+    document.body.append(host);
+    const run = {
+      status: "running",
+      items: [{ id: "1", kind: "command", command: "npm test" }],
+      changes: [],
+    };
+    try {
+      await vi.waitFor(() => expect(stage?.space).not.toBeNull());
+      line.paint(host, run);
+      await vi.waitFor(() => {
+        line.paint(host, run);
+        expect(host.querySelector(".cle-glyph--live canvas")).not.toBeNull();
+      });
+      expect(spies.setPixelRatioSpy.mock.calls).toEqual([[ratio], [ratio]]);
+      const glyphs = Array.from(document.querySelectorAll<HTMLElement>(".cle-glyph--live"));
+      expect(glyphs).toHaveLength(2);
+      // Simulate the host sizing notification in the mock renderer. Actual
+      // Three's drawing buffer scales independently of logical CSS dimensions.
+      for (const glyph of glyphs) {
+        Object.defineProperty(glyph, "clientWidth", { configurable: true, value: 120 });
+        Object.defineProperty(glyph, "clientHeight", { configurable: true, value: 64 });
+      }
+      if (!(stage?.space instanceof CleSpace)) {
+        throw new Error("stage must own a native renderer");
+      }
+      stage.space.resize();
+      (engineSpace as CleSpace | null)?.resize();
+      expect(spies.setSizeSpy.mock.calls.slice(-2)).toEqual([
+        [120, 64, false],
+        [120, 64, false],
+      ]);
+      for (const glyph of glyphs) {
+        expect(glyph.querySelector("canvas")?.width).toBe(120 * ratio);
+        expect(glyph.querySelector("canvas")?.height).toBe(64 * ratio);
+      }
+    } finally {
+      line.drop();
+      stage?.dispose();
+    }
   });
 
   it("initializes, updates, switches themes, resizes, and disposes cleanly with mock Three.js", () => {
