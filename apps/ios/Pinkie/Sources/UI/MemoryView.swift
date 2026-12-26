@@ -48,13 +48,9 @@ struct MemorySheet: View {
             case .clear: self.clearView
             }
         }
-        .task(id: self.host) {
+        .task(id: [self.host ?? "", self.words]) {
             guard self.host != nil else { return }
-            try? await self.model.memory.refresh(query: self.words)
-        }
-        .task(id: self.words) {
-            guard self.host != nil else { return }
-            try? await Task.sleep(for: .milliseconds(260))
+            if !self.words.isEmpty { try? await Task.sleep(for: .milliseconds(260)) }
             guard !Task.isCancelled else { return }
             try? await self.model.memory.refresh(query: self.words)
         }
