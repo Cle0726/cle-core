@@ -118,6 +118,114 @@ export type MessageActionsBridgeDeps = {
   loadHistory?: (state: PaneState) => Promise<unknown>;
 };
 
+type MessageActionsRequest = (method: string, params: Record<string, unknown>) => Promise<unknown>;
+type SidebarMetadata = { variants: unknown; feedback: unknown };
+type MetadataCommit = (snapshot: SidebarMetadata, current: () => boolean) => Promise<void>;
+type MetadataBegin = (key: string) => MetadataCommit;
+const metadataRefreshers = new WeakMap<object, MetadataBegin>();
+
+function validSidebarMetadata(snapshot: SidebarMetadata, key: string): boolean {
+  const v = snapshot.variants as { ok?: unknown; items?: unknown; key?: unknown } | null;
+  const r = snapshot.feedback as { ok?: unknown; ratings?: unknown; key?: unknown } | null;
+  return (
+    v?.ok === true &&
+    (v.key === undefined || v.key === key) &&
+    Array.isArray(v.items) &&
+    v.items.every(
+      (item) =>
+        item &&
+        typeof item.entryId === "string" &&
+        Number.isInteger(item.index) &&
+        Number.isInteger(item.total) &&
+        item.index >= 1 &&
+        item.total >= item.index &&
+        Array.isArray(item.siblings) &&
+        item.siblings.every((id: unknown) => typeof id === "string"),
+    ) &&
+    r?.ok === true &&
+    (r.key === undefined || r.key === key) &&
+    r.ratings !== null &&
+    typeof r.ratings === "object" &&
+    !Array.isArray(r.ratings) &&
+    Object.values(r.ratings).every((rating) => typeof rating === "string")
+  );
+}
+
+/**
+ * Feed a fully validated, already-read sidebar metadata snapshot into the
+ * existing pane runtime's normal refresh. The preload lives only during the
+ * synchronous invocation of refresh(), which issues exactly two reads before
+ * its first await. Never give any mutation a sidebar transport.
+ *
+ * Native reads/writes (including settle) invalidate a pending sidebar snapshot.
+ * In particular a confirmed feedback write may be newer than the sidebar
+ * response even if it has the same entry ID. Do not overwrite it or interfere
+ * with the runtime's existing optimistic-rating/refresh-sequence rules.
+ */
+export function createMessageActionsMetadataTransport(nativeRequest: MessageActionsRequest) {
+  let revision = 0;
+  let inFlight = 0;
+  let preload: { key: string; values: Map<string, unknown> } | null = null;
+  const request: MessageActionsRequest = (method, params) => {
+    const scope = preload;
+    if (scope && params.key === scope.key && scope.values.has(method)) {
+      const value = scope.values.get(method);
+      scope.values.delete(method);
+      return Promise.resolve(value);
+    }
+    revision++;
+    inFlight++;
+    const settle = () => {
+      inFlight--;
+      revision++;
+    };
+    try {
+      return nativeRequest(method, params).finally(settle);
+    } catch (error) {
+      settle();
+      return Promise.reject(error);
+    }
+  };
+  function attach(pane: object, refresh: () => Promise<void>) {
+    const begin: MetadataBegin = (key) => {
+      const atStart = revision;
+      return async (snapshot, current) => {
+        if (
+          revision !== atStart ||
+          inFlight !== 0 ||
+          metadataRefreshers.get(pane) !== begin ||
+          !current() ||
+          !validSidebarMetadata(snapshot, key)
+        ) {
+          return;
+        }
+        // No await between the final lease fence and the runtime dispatch.
+        preload = {
+          key,
+          values: new Map([
+            ["pinkie.chat.variants", snapshot.variants],
+            ["pinkie.feedback.get", snapshot.feedback],
+          ]),
+        };
+        let refreshed: Promise<void>;
+        try {
+          refreshed = refresh();
+        } finally {
+          preload = null;
+        }
+        await refreshed;
+      };
+    };
+    metadataRefreshers.set(pane, begin);
+    return () => {
+      if (metadataRefreshers.get(pane) === begin) {
+        metadataRefreshers.delete(pane);
+      }
+    };
+  }
+  return { request, attach };
+}
+
 const defaultLoadHistory = async (state: PaneState) => {
   // Lazy: keeps the chat history module out of the entry chunk.
   const { loadChatHistory } = await import("./chat-history.ts");
@@ -217,15 +325,34 @@ export function createMessageActionsBridge(
       }
       state.chatMessages = page.messages;
       delete state.chatHistoryPagination;
+      const committedHistory = state.chatMessages;
+      const commitMetadata = metadataRefreshers.get(host)?.(key);
+      host.requestUpdate?.();
+      if (commitMetadata) {
+        const metadataCurrent = () =>
+          current() &&
+          target["__laolaoSidebar"] === sidebar &&
+          sidebar.gwRequest === request &&
+          !isChatPaneBusy(state) &&
+          !state.chatLoading &&
+          state.chatMessages === committedHistory;
+        const read = (method: "pinkie.chat.variants" | "pinkie.feedback.get") =>
+          Promise.resolve()
+            .then(() => (metadataCurrent() ? request.call(sidebar, method, { key }, 20_000) : null))
+            .catch(() => null);
+        const [variants, feedback] = await Promise.all([
+          read("pinkie.chat.variants"),
+          read("pinkie.feedback.get"),
+        ]);
+        await commitMetadata({ variants, feedback }, metadataCurrent);
+      }
       return true;
     };
     try {
       const nativeMissing =
         !deps.loadHistory && (!connected || typeof client?.request !== "function");
       if (nativeMissing) {
-        if ((await fallback()) && current()) {
-          host.requestUpdate?.();
-        }
+        await fallback();
       } else {
         try {
           await loadHistory(state);
@@ -233,9 +360,7 @@ export function createMessageActionsBridge(
             host.requestUpdate?.();
           }
         } catch {
-          if ((await fallback()) && current()) {
-            host.requestUpdate?.();
-          }
+          await fallback();
         }
       }
     } catch {

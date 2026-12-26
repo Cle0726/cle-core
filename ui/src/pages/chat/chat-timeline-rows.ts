@@ -17,6 +17,7 @@ import {
   type TimelineItem,
   type TimelineToolParser,
 } from "./chat-timeline.ts";
+import { normalizeProcessSessionKey } from "./process-card-helpers.ts";
 
 const FAILURE_DETAIL_LIMIT = 180;
 
@@ -370,6 +371,92 @@ export function pinkieProcessTurnKey(
   }
   const id = String(asLoose(asLoose(head?.messages?.[0]?.message)["__openclaw"]).id || ownerKey);
   return `pinkie:process:${session}:${id}`;
+}
+
+/** Exact run identity for a durable user row accepted by this pane. The
+ * gateway can omit the user's idempotency key while still identifying one
+ * active run in its session.message snapshot. Never infer a run solely from
+ * the latest historical text or the position of a rendered card. */
+export type AcceptedProcessUserReceipt = {
+  sessionKey: string;
+  runId: string;
+  messageId: string;
+  cardKey: string;
+};
+
+export function acceptedProcessUserReceipt(input: {
+  payload: unknown;
+  sessionKey: string;
+  currentSessionId?: unknown;
+  previousMessages: unknown[];
+  messages: unknown[];
+  currentRunId?: unknown;
+}): AcceptedProcessUserReceipt | null {
+  const event = asLoose(input.payload);
+  const snapshot = asLoose(event.session);
+  const sessionKey = normalizeProcessSessionKey(input.sessionKey);
+  const string = (value: unknown) => (typeof value === "string" ? value.trim() : "");
+  const eventKey = string(event.sessionKey || snapshot.key);
+  const message = asLoose(event.message);
+  const marker = asLoose(message["__openclaw"]);
+  const persistedId = string(marker.id || event.messageId);
+  const sessionId = string(event.sessionId || snapshot.sessionId);
+  if (
+    !sessionKey ||
+    !eventKey ||
+    normalizeProcessSessionKey(eventKey) !== sessionKey ||
+    (string(snapshot.key) && normalizeProcessSessionKey(string(snapshot.key)) !== sessionKey) ||
+    (input.currentSessionId && sessionId && input.currentSessionId !== sessionId) ||
+    !persistedId ||
+    (string(event.messageId) && string(event.messageId) !== persistedId) ||
+    lowerRole(message.role) !== "user" ||
+    isInternalUserMessage(message) ||
+    input.previousMessages === input.messages
+  ) {
+    return null;
+  }
+  // Observe only a newly accepted row, never a duplicate replay or an older
+  // history row. The normal session.message reducer owns all row mutation.
+  const idOf = (row: unknown) => string(asLoose(asLoose(row)["__openclaw"]).id);
+  const latest = input.messages.findLast(
+    (row) => lowerRole(asLoose(row).role) === "user" && !isInternalUserMessage(row),
+  );
+  if (
+    !latest ||
+    idOf(latest) !== persistedId ||
+    input.previousMessages.some((row) => idOf(row) === persistedId)
+  ) {
+    return null;
+  }
+  const head: TimelineItem = {
+    kind: "group",
+    key: persistedId,
+    role: "user",
+    messages: [{ key: persistedId, message: latest }],
+  };
+  const explicit = pinkieTurnRunId(head);
+  const frameRun = string(
+    event.runId || event.clientRunId || snapshot.runId || snapshot.clientRunId,
+  );
+  const active = snapshot.activeRunIds ?? event.activeRunIds;
+  const ids = Array.isArray(active) ? [...new Set(active.map(string).filter(Boolean))] : [];
+  const runId = explicit || (ids.length === 1 ? ids[0] : "");
+  if (
+    !runId ||
+    runId.length > 160 ||
+    (frameRun && frameRun !== runId) ||
+    (string(input.currentRunId) && string(input.currentRunId) !== runId) ||
+    (ids.length && !ids.includes(runId)) ||
+    (!explicit && (ids.length !== 1 || (snapshot.hasActiveRun ?? event.hasActiveRun) !== true))
+  ) {
+    return null;
+  }
+  return {
+    sessionKey,
+    runId,
+    messageId: persistedId,
+    cardKey: pinkieProcessTurnKey(head, persistedId, false, sessionKey),
+  };
 }
 
 export function pinkieGroupCallIds(item: TimelineItem | undefined): string[] {
