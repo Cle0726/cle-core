@@ -28,6 +28,8 @@ struct ChatPane: View {
     let onChats: () -> Void
     let onMemory: () -> Void
     let onSchedule: () -> Void
+    var operating = false
+    private var busy: Bool { self.operating || self.chat.pendingRunCount > 0 }
     @State private var touch = RibbonDrag()
     @State private var reading = false
     @State private var folded = false
@@ -63,9 +65,12 @@ struct ChatPane: View {
             self.reading = false
             self.touch.fraction = nil
             self.scrolling = false
-            self.folded = self.composing
+            self.folded = self.busy || self.composing
         }
-        .onChange(of: self.composing) { self.folded = self.composing || self.reading }
+        .onChange(of: self.busy, initial: true) {
+            self.folded = self.busy || self.reading || self.composing
+        }
+        .onChange(of: self.composing) { self.folded = self.busy || self.composing || self.reading }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 10) {
                 // Lines that come and go sit above the card, so its buttons stay where they are.
@@ -95,7 +100,7 @@ struct ChatPane: View {
         let toLatest = {
             self.reading = false
             self.touch.fraction = nil
-            self.folded = self.composing
+            self.folded = self.busy || self.composing
             page.scrollTo(Self.end, anchor: .bottom)
         }
         return ScrollView {
@@ -144,17 +149,17 @@ struct ChatPane: View {
             if !self.scrolling, let amount = self.touch.fraction {
                 self.touch.fraction = nil
                 self.reading = amount >= 0.5
-                self.folded = self.reading || self.composing
+                self.folded = self.busy || self.reading || self.composing
             }
         }
         .onScrollGeometryChange(for: Int.self) {
             Int(min(116, max(0, $0.contentSize.height - $0.visibleRect.maxY)))
         } action: { _, value in
             let zone = RibbonZone(distance: CGFloat(value))
-            if self.scrolling && !self.composing { self.touch.fraction = RibbonDrag.travel(CGFloat(value)) }
+            if self.scrolling && !self.composing && !(self.busy && self.folded) { self.touch.fraction = RibbonDrag.travel(CGFloat(value)) }
             if zone == .end || (self.scrolling && zone == .far) {
                 self.reading = zone == .far
-                self.folded = self.reading || self.composing
+                self.folded = self.busy || self.reading || self.composing
             }
         }
         .overlay(alignment: .bottom) {
