@@ -1,6 +1,7 @@
 import {
   describeRunStatus,
   duration,
+  KEEP,
   layoutFor,
   median,
   packOffline,
@@ -8,6 +9,7 @@ import {
   recordDuration,
   TOOL_PHRASE,
   unpackOffline,
+  USUAL_KINDS,
   type RunStatusDurations,
   type RunStatusEnded,
   type RunStatusGatewayStatus,
@@ -29,12 +31,16 @@ type Snapshot = {
 type Provider = {
   isActive: () => boolean;
   snapshot: () => Snapshot;
+  captureDurationEditor: () => (kind: string, samples?: readonly number[]) => boolean;
   refresh: () => Promise<void>;
   render: () => void;
   verifyAlive: (key: string | undefined, isCurrent: () => boolean) => Promise<void>;
 };
+type LegacySnapshot = Omit<Snapshot, "durations"> & {
+  durations: Record<string, readonly number[] | undefined>;
+};
 type Bridge = {
-  readonly state: Readonly<Snapshot> | null;
+  readonly state: Readonly<LegacySnapshot> | null;
   describe: typeof describeRunStatus;
   duration: typeof duration;
   layoutFor: typeof layoutFor;
@@ -70,6 +76,45 @@ function frozenCopy<T>(value: T): T {
     ) as T;
   }
   return value;
+}
+
+// The retained screenshot driver assigns a phase's sample array and deletes
+// individual keys. Keep those two operations writable without exposing the
+// provider's actual state or persisting synthetic samples. Each getter has
+// its own detached view, fenced to the provider/session that created it.
+function compatibilitySnapshot(
+  current: Provider,
+  isCurrent: () => boolean,
+): Readonly<LegacySnapshot> {
+  const state = frozenCopy(current.snapshot());
+  const edit = current.captureDurationEditor();
+  const durations = new Proxy(
+    { ...state.durations },
+    {
+      set(target, key, value: unknown) {
+        if (
+          typeof key !== "string" ||
+          !USUAL_KINDS.has(key) ||
+          !Array.isArray(value) ||
+          !value.every(
+            (sample) => typeof sample === "number" && Number.isFinite(sample) && sample > 0,
+          ) ||
+          !isCurrent()
+        ) {
+          return false;
+        }
+        const samples = Object.freeze(value.slice(-KEEP) as number[]);
+        return edit(key, samples) && Reflect.set(target, key, samples);
+      },
+      deleteProperty(target, key) {
+        if (typeof key !== "string" || !isCurrent()) {
+          return false;
+        }
+        return !Object.hasOwn(target, key) || (edit(key) && Reflect.deleteProperty(target, key));
+      },
+    },
+  );
+  return Object.freeze({ ...state, durations });
 }
 
 /** Publish the existing read-only Metre consumer and pure model contracts. In split mode
@@ -114,7 +159,7 @@ export function registerLegacyRunStatus(provider: Provider): {
       TOOL_PHRASE: frozenCopy(TOOL_PHRASE),
       get state() {
         const current = active();
-        return current ? frozenCopy(current.snapshot()) : null;
+        return current ? compatibilitySnapshot(current, () => active() === current) : null;
       },
       async refresh() {
         await active()?.refresh();

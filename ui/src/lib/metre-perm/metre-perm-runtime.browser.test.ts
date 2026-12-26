@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 import type { ExecApprovalRequest } from "../../app/exec-approval.ts";
 import "../../components/exec-approval.ts";
+import { i18n } from "../../i18n/index.ts";
 import { DOM_WATCH_API } from "../dom-watch/dom-watch-boot.ts";
 import { installMetrePerm } from "./metre-perm-runtime.ts";
 import lockCss from "../../styles/boot/857-metre-lock.css?raw";
@@ -146,6 +147,47 @@ describe("W3-5 production controller + stylesheet in Chromium", () => {
     expect(queue.overscrollBehavior).toBe("contain");
     expect(Number.parseFloat(queue.maxHeight)).toBeGreaterThan(0);
     expect(Number.parseFloat(queue.maxHeight)).toBeLessThanOrEqual(280);
+  });
+  it("keeps queued approval buttons compact and the working-directory label exact in Metre", async () => {
+    await page.viewport(820, 800);
+    const previousLocale = i18n.getLocale();
+    try {
+      await i18n.setLocale("zh-CN");
+      const queue: ExecApprovalRequest[] = ["first", "second"].map((id) => ({
+        id,
+        kind: "exec",
+        request: { command: id, cwd: "/synthetic/fixture", sessionKey: key },
+        createdAtMs: Date.now(),
+        expiresAtMs: Date.now() + 60000,
+      }));
+      const card = document.createElement("openclaw-exec-approval");
+      Object.assign(card, {
+        props: { queue, busy: false, error: null, onDecision: vi.fn(), onDecideFor: vi.fn() },
+      });
+      fixture.append(card);
+      await expect.poll(() => card.querySelectorAll(".pk-perm-q").length).toBe(1);
+      const buttons = [...card.querySelectorAll<HTMLButtonElement>(".pk-perm-q__btn")];
+      expect(buttons.map((button) => button.textContent?.trim())).toEqual(["允许一次", "拒绝"]);
+      for (const button of buttons) {
+        const style = getComputedStyle(button);
+        expect(style.minHeight).toBe("30px");
+        expect(style.paddingLeft).toBe("10px");
+        expect(style.paddingRight).toBe("10px");
+        expect(style.fontSize).toBe("12.5px");
+        expect(button.getBoundingClientRect().height).toBe(30);
+      }
+      const primary = getComputedStyle(card.querySelector(".exec-approval-actions .btn.primary")!);
+      expect(primary.minHeight).toBe("32px");
+      expect(primary.paddingLeft).toBe("15px");
+      expect(primary.fontSize).toBe("13.5px");
+      const metadata = [...card.querySelectorAll(".exec-approval-meta-row")].map((row) =>
+        [...row.children].map((field) => field.textContent?.trim()),
+      );
+      expect(metadata).toContainEqual(["工作目录", "/synthetic/fixture"]);
+      expect(metadata.some(([label]) => label === "文件夹")).toBe(false);
+    } finally {
+      await i18n.setLocale(previousLocale);
+    }
   });
   it("native approval failure stays in the card and emits only a safe diagnostic", async () => {
     ctrl = installMetrePerm(target);

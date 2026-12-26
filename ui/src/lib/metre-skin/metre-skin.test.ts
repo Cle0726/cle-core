@@ -127,10 +127,26 @@ describe("levelOf / tempoOf / tempoPeriod（纯函数）", () => {
 });
 
 describe("showsOwnText（纯函数，依赖 DOM 布局）", () => {
-  it("CANVAS 元素始终视为已显示自身文本", () => {
+  it("未裁剪的 CANVAS 后备文本已显示", () => {
     const canvas = document.createElement("canvas");
     canvas.textContent = "fallback";
     expect(showsOwnText(canvas)).toBe(true);
+  });
+
+  it("includes a CANVAS descendant that clips its fallback text, as the legacy helper does", () => {
+    const el = document.createElement("button");
+    el.textContent = "tempo";
+    const canvas = document.createElement("canvas");
+    canvas.style.overflowX = "hidden";
+    Object.defineProperties(canvas, {
+      scrollWidth: { value: 42 },
+      clientWidth: { value: 12 },
+    });
+    el.append(canvas);
+    document.body.append(el);
+    expect(showsOwnText(el)).toBe(false);
+    canvas.style.overflowX = "visible";
+    expect(showsOwnText(el)).toBe(true);
   });
 
   it("空文本元素返回 false", () => {

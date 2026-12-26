@@ -1,9 +1,11 @@
 import { render } from "lit";
 import { afterEach, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
+import { t } from "../../../i18n/index.ts";
 import { createComposerTrayController } from "../../../lib/composer-extensions/tray.ts";
 import { startSideBySideController, type SideBySideBridge } from "../side-by-side-controller.ts";
 import { SIDE_BY_SIDE_WORDS } from "../side-by-side-helpers.ts";
+import { renderChatRunControls, type ChatRunControlsProps } from "./chat-composer.ts";
 import {
   findNativeComparisonAnchorGroup,
   renderChatThread,
@@ -75,6 +77,78 @@ it("the real native tray forwards the side-by-side toggle without moving focus t
   expect(
     document.activeElement?.closest('.pinkie-tray__row[data-key="sidebyside"]'),
   ).not.toBeNull();
+});
+
+it("native send accessible name follows the controller through arm, comparison, and exit", async () => {
+  const key = "agent:main:send-label";
+  const root = document.createElement("div");
+  document.body.append(root);
+  roots.push(root);
+  let phase = "running";
+  const controller = startSideBySideController({
+    isActive: () => true,
+    getSessionKey: () => key,
+    request: vi.fn(async () => ({
+      ok: true,
+      active: true,
+      id: "comparison",
+      phase,
+      sides: { left: { status: "running" }, right: { status: "running" } },
+    })),
+  });
+  cleanups.push(controller.dispose);
+  const draw = (overrides: Partial<ChatRunControlsProps> = {}) => {
+    const snapshot = controller.getSnapshot(key);
+    render(
+      renderChatRunControls({
+        canAbort: false,
+        connected: true,
+        draft: "a synthetic question",
+        hasMessages: true,
+        isBusy: false,
+        sending: false,
+        onExport: vi.fn(),
+        onNewSession: vi.fn(),
+        onSend: vi.fn(),
+        onStoreDraft: vi.fn(),
+        sideBySideSendLabel: snapshot.supported ? snapshot.sendLabel : null,
+        showSecondary: false,
+        ...overrides,
+      }),
+      root,
+    );
+  };
+  const send = () => root.querySelector<HTMLButtonElement>(".chat-send-btn")!;
+  const name = (label: string) => page.getByRole("button", { name: label, exact: true });
+  draw();
+  await expect.element(name(t("chat.runControls.sendMessage"))).toBeVisible();
+  expect(controller.arm(key, true, { currentModel: "p/a", availableModels: ["p/a", "p/b"] })).toBe(
+    true,
+  );
+  draw();
+  await expect.element(name("并排发送")).toBeVisible();
+  controller.setPick(key, 0, "p/a");
+  controller.setPick(key, 1, "p/b");
+  expect(await controller.startComparison({ key, text: "synthetic", mode: "" })).toMatchObject({
+    ok: true,
+  });
+  draw();
+  const wait = "先在上面的两栏里选一边，或者都不要，再发下一句";
+  await expect.element(name(wait)).toBeVisible();
+  expect(send().title).toBe(wait);
+  phase = "choosing";
+  await controller.refresh(key);
+  draw({ sending: true });
+  await expect.element(name(wait)).toBeDisabled();
+  draw({ canAbort: true, isBusy: true, followUpMode: "queue" });
+  await expect.element(name(t("chat.runControls.queueMessage"))).toBeVisible();
+  await expect.element(name(t("chat.runControls.stopGenerating"))).toBeVisible();
+  draw({ draft: "", onToggleVoice: vi.fn() });
+  await expect.element(name(t("chat.composer.startVoiceInput"))).toBeVisible();
+  expect(await controller.discard(key)).toBe(true);
+  draw();
+  await expect.element(name(t("chat.runControls.sendMessage"))).toBeVisible();
+  expect(send().hasAttribute("title")).toBe(false);
 });
 
 // True browser comparison of the extra native host against the old direct

@@ -387,6 +387,92 @@ describe("storage loading, persistence, pruning and trimming", () => {
   });
 });
 
+describe("completion status expiry", () => {
+  const complete = (h: Harness, runId = "expiry") => {
+    const key = h.controller.buildCardKey(runId);
+    h.controller.handleGatewayEvent("agent", { stream: "lifecycle", data: { phase: "start" } });
+    h.controller.bindCardKey(key);
+    h.controller.handleGatewayEvent("agent", {
+      stream: "lifecycle",
+      data: { phase: "end", stopReason: "stop" },
+    });
+    return key;
+  };
+
+  it("notifies the idle rendered view at the legacy 2800ms done deadline without another gateway event", () => {
+    vi.useFakeTimers();
+    const h = makeHarness();
+    const update = vi.fn();
+    h.controller.subscribe(update);
+    const key = complete(h);
+    expect(update.mock.lastCall?.[0].statusState).toBe("done");
+    update.mockClear();
+    h.advance(2799);
+    vi.advanceTimersByTime(2799);
+    expect(update).not.toHaveBeenCalled();
+    h.advance(1);
+    vi.advanceTimersByTime(1);
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(update.mock.lastCall?.[0].statusState).toBe("");
+    expect(h.controller.getSnapshot(key).statusState).toBe("");
+    h.advance(2200);
+    vi.advanceTimersByTime(2200);
+    expect(update).toHaveBeenCalledTimes(1);
+  });
+
+  it("extends the expiry when chat final refreshes the completion timestamp", () => {
+    vi.useFakeTimers();
+    const h = makeHarness();
+    const update = vi.fn();
+    h.controller.subscribe(update);
+    complete(h);
+    h.advance(2000);
+    vi.advanceTimersByTime(2000);
+    h.controller.handleGatewayEvent("chat", { sessionKey: "agent:main:test", state: "final" });
+    update.mockClear();
+    h.advance(800);
+    vi.advanceTimersByTime(800);
+    expect(update).not.toHaveBeenCalled();
+    h.advance(2000);
+    vi.advanceTimersByTime(2000);
+    expect(update.mock.lastCall?.[0].statusState).toBe("");
+  });
+
+  it.each(["session", "new run", "dispose", "unsubscribe", "legacy"])(
+    "does not deliver an old expiry wake after %s",
+    (replacement) => {
+      vi.useFakeTimers();
+      let legacy = false;
+      const h = makeHarness({ isLegacyProcessCardActive: () => legacy });
+      const update = vi.fn();
+      const unsubscribe = h.controller.subscribe(update);
+      complete(h);
+      h.advance(1000);
+      vi.advanceTimersByTime(1000);
+      if (replacement === "session") {
+        h.setSession("agent:main:other");
+        h.controller.handleSessionSelected();
+      } else if (replacement === "new run") {
+        h.controller.handleGatewayEvent("agent", {
+          stream: "lifecycle",
+          data: { phase: "start" },
+        });
+        h.controller.bindCardKey(h.controller.buildCardKey("next"));
+      } else if (replacement === "dispose") {
+        h.controller.dispose();
+      } else if (replacement === "unsubscribe") {
+        unsubscribe();
+      } else {
+        legacy = true;
+      }
+      update.mockClear();
+      h.advance(2000);
+      vi.advanceTimersByTime(2000);
+      expect(update).not.toHaveBeenCalled();
+    },
+  );
+});
+
 describe("gateway event state machine", () => {
   it("binds the gateway turn before pane reconciliation and retains it through done", () => {
     const h = makeHarness({

@@ -1,7 +1,7 @@
 /* Metre 空状态引导语（PLAN 6.3，批 4）和整页进场（11-23）。
  * 题库 laolao-metre-prompts.js；换句 9–12、14–18 点 25 秒，12–14、18–23 点 45 秒，其余 90 秒；悬停、页面不可见不换。
  * 登录了官方服务时，先出按记忆、手上的事和节日现写的几句（pinkie.home.lines，每个时段写一次），出完再轮题库。
- * 类别按时段加权，同一句 24 小时内不重复。彩蛋（有数据才出，不编）：问候、最近的记忆，不超过三成；节日不用固定句子。
+ * 类别按时段加权，同一句 24 小时内不重复。彩蛋（有数据才出，不编）：问候、节日、假日、节气、季节、最近的记忆；现写优先，节日当天的回退首句优先，之后不超过三成且不连续出节日。
  * 逐字浮现（每字 18ms、最长 1.2s），减少动效直接换字；句子点了不进输入框。
  * 纯新增、未接线：模块加载零副作用，所有外部能力从 deps 注入。 */
 
@@ -83,7 +83,7 @@ export interface PickedPrompt {
 }
 
 export interface EggCandidate {
-  type: "greeting" | "memory";
+  type: "greeting" | "festival" | "term" | "season" | "memory";
   text: string;
 }
 
@@ -257,7 +257,18 @@ export function pickPrompt({
   };
 }
 
+const SEASON_NAMES = new Map([
+  ["spring", "春"],
+  ["summer", "夏"],
+  ["autumn", "秋"],
+  ["winter", "冬"],
+]);
+
 export interface TodayData {
+  festivals?: Array<{ name: string; kind?: string }>;
+  holiday?: string;
+  term?: string;
+  season?: string;
   recent?: { text?: string; folderName?: string; category?: string };
 }
 
@@ -266,14 +277,16 @@ export interface EggCandidatesArgs {
   now: number;
   name?: string;
   eggsToday?: Record<string, boolean>;
+  lastType?: string;
 }
 
-// 彩蛋候选：今天还没出过的类，有数据才有。
+// 彩蛋候选：有数据才有；普通类每天一次，节日 / 假日不限次数但不连续。
 export function eggCandidates({
   today,
   now,
   name = "",
   eggsToday = {},
+  lastType = "",
 }: EggCandidatesArgs): EggCandidate[] {
   const hour = new Date(now).getHours();
   const out: EggCandidate[] = [];
@@ -283,6 +296,42 @@ export function eggCandidates({
       type: "greeting",
       text: withName(greet[Math.floor(now / 60_000) % greet.length], name),
     });
+  }
+  if (today) {
+    // Calendar candidates are only supplied by today's RPC data. Invalid or
+    // incomplete calendar payloads must not invent a holiday or season.
+    const festivals = Array.isArray(today.festivals)
+      ? today.festivals.filter((item) => typeof item?.name === "string" && item.name !== "")
+      : [];
+    const festival =
+      festivals.find((item) => item.kind === "big" || item.kind === "term") || festivals[0];
+    if (lastType !== "festival") {
+      if (festival) {
+        out.push({
+          type: "festival",
+          text: `今天是[[${festival.name}]]。忙完手上这一段，留一点时间给自己和身边的人。`,
+        });
+      } else if (typeof today.holiday === "string" && today.holiday) {
+        out.push({
+          type: "festival",
+          text: `今天放${today.holiday}的假。要做的事挑[[最小的一件]]做完就好，剩下的交给明天。`,
+        });
+      }
+    }
+    if (typeof today.term === "string" && today.term && !eggsToday.term) {
+      out.push({
+        type: "term",
+        text: `今天[[${today.term}]]。节气换了一格，手上的事要不要也换一换节奏？`,
+      });
+    } else if (!today.term && !eggsToday.season) {
+      const season = SEASON_NAMES.get(today.season ?? "");
+      if (season) {
+        out.push({
+          type: "season",
+          text: `${season}天了。这个季节里，你[[最想做完]]的是哪一件事？`,
+        });
+      }
+    }
   }
   const recent = today?.recent;
   if (recent?.text && !eggsToday.memory) {
@@ -306,7 +355,8 @@ export interface ShouldEggArgs {
   random?: Random;
 }
 
-// 这一次出不出彩蛋：出了之后彩蛋占比不超过三成，且有候选。
+// 这一次出不出彩蛋：节日当天首句回退优先；之后彩蛋占比不超过三成。
+const FESTIVAL_WEIGHT = 3;
 export function shouldEgg({
   shownToday = 0,
   eggsCount = 0,
@@ -316,14 +366,33 @@ export function shouldEgg({
   if (!candidates.length) {
     return false;
   }
+  if (shownToday === 0 && candidates.some((egg) => egg.type === "festival")) {
+    return true;
+  }
   if ((eggsCount + 1) / (shownToday + 1) > EGG_SHARE) {
     return false;
   }
   return random() < EGG_SHARE;
 }
 
-export function pickEgg(candidates: EggCandidate[], random: Random = Math.random): EggCandidate {
-  return candidates[Math.min(candidates.length - 1, Math.floor(random() * candidates.length))];
+export function pickEgg(
+  candidates: EggCandidate[],
+  random: Random = Math.random,
+  { first = false }: { first?: boolean } = {},
+): EggCandidate {
+  const festival = candidates.find((egg) => egg.type === "festival");
+  if (first && festival) {
+    return festival;
+  }
+  const weight = (egg: EggCandidate) => (egg.type === "festival" ? FESTIVAL_WEIGHT : 1);
+  let roll = random() * candidates.reduce((sum, egg) => sum + weight(egg), 0);
+  for (const egg of candidates) {
+    roll -= weight(egg);
+    if (roll < 0) {
+      return egg;
+    }
+  }
+  return candidates[candidates.length - 1];
 }
 
 /** 现写的句子里，24 小时内没出过的第一句。 */
@@ -688,6 +757,7 @@ export function createMetreHome(deps: MetreHomeDeps): MetreHome {
       shown?: number;
       count?: number;
       types?: Record<string, boolean>;
+      last?: string;
     }>(EGG_KEY, {});
     const day =
       eggs.day === stamp
@@ -696,27 +766,32 @@ export function createMetreHome(deps: MetreHomeDeps): MetreHome {
             shown: eggs.shown ?? 0,
             count: eggs.count ?? 0,
             types: eggs.types ?? {},
+            last: eggs.last ?? "",
           }
-        : { day: stamp, shown: 0, count: 0, types: {} as Record<string, boolean> };
+        : { day: stamp, shown: 0, count: 0, types: {} as Record<string, boolean>, last: "" };
     const name = userName();
     const candidates = eggCandidates({
       today: todayFor === sessionKey() ? today : null,
       now,
       name,
       eggsToday: day.types,
+      lastType: day.last,
     });
     const written = pickLive(liveLines, history, now);
     let item: CurrentItem;
     if (written) {
       item = { kind: "egg", text: written };
+      day.last = "";
       history[written] = now;
       save(HISTORY_KEY, history);
     } else if (shouldEgg({ shownToday: day.shown, eggsCount: day.count, candidates, random })) {
-      const egg = pickEgg(candidates, random);
+      const egg = pickEgg(candidates, random, { first: day.shown === 0 });
       item = { kind: "egg", text: egg.text };
       day.types[egg.type] = true;
       day.count += 1;
+      day.last = egg.type;
     } else {
+      day.last = "";
       const picked = pickPrompt({ data: getPromptsData(), now, history, random, name });
       item = picked;
       history[picked.key] = now;

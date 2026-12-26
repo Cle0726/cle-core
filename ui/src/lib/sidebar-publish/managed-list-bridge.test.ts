@@ -76,6 +76,77 @@ describe("native managed list live bridge", () => {
     await expect(bridge.chooseFolder("/initial", request)).resolves.toBeNull();
     expect(verify).toHaveBeenCalledTimes(1);
   });
+  it("routes refresh, render, and click through only the currently attached native source", () => {
+    const target: Record<string, unknown> = {};
+    const bridge = offerManagedListBridge(target) as {
+      render(section?: unknown, options?: unknown): void;
+      handleLinkClick(key: unknown, event: unknown): boolean;
+    };
+    const section = { id: "session-section" };
+    const options = { mode: "metre", currentKey: "agent:metre:main" };
+    const event = { detail: 0 };
+    // Boot 420 may publish the bridge before the sidebar has mounted.
+    expect(bridge.handleLinkClick(options.currentKey, event)).toBe(false);
+    bridge.render(section, options);
+
+    const first = source();
+    const firstDispose = attachManagedList(first, target);
+    bridge.render();
+    expect(first.invalidate).toHaveBeenCalledOnce();
+    expect(first.render).not.toHaveBeenCalled();
+
+    const next = source();
+    const nextDispose = attachManagedList(next, target);
+    firstDispose();
+    bridge.render(section, options);
+    expect(next.render).toHaveBeenCalledExactlyOnceWith(section, options);
+    expect(next.invalidate).not.toHaveBeenCalled();
+    expect(first.render).not.toHaveBeenCalled();
+
+    next.handleLinkClick.mockReturnValueOnce(false);
+    expect(bridge.handleLinkClick(options.currentKey, event)).toBe(false);
+    expect(bridge.handleLinkClick(options.currentKey, event)).toBe(true);
+    expect(next.handleLinkClick).toHaveBeenCalledTimes(2);
+    expect(first.handleLinkClick).not.toHaveBeenCalled();
+
+    nextDispose();
+    bridge.render(section, options);
+    expect(bridge.handleLinkClick(options.currentKey, event)).toBe(false);
+    expect(next.render).toHaveBeenCalledTimes(1);
+    expect(next.handleLinkClick).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not dispatch a render or click from a stale native bridge into a legacy list owner", () => {
+    const target: Record<string, unknown> = {};
+    const bridge = offerManagedListBridge(target) as ReturnType<typeof source>;
+    const active = source();
+    const dispose = attachManagedList(active, target);
+    const legacy = source();
+    target.PinkieSessionList = legacy;
+    const ignored = source();
+    const ignoredDispose = attachManagedList(ignored, target);
+
+    bridge.render({}, { mode: "metre" });
+    expect(bridge.handleLinkClick("agent:metre:main", { detail: 0 })).toBe(false);
+    expect(active.render).not.toHaveBeenCalled();
+    expect(active.handleLinkClick).not.toHaveBeenCalled();
+    expect(ignored.render).not.toHaveBeenCalled();
+    expect(ignored.handleLinkClick).not.toHaveBeenCalled();
+    dispose();
+    ignoredDispose();
+    expect(target.PinkieSessionList).toBe(legacy);
+    expect(offerManagedListBridge(target)).toBe(legacy);
+    expect(isForeignManagedList(target)).toBe(true);
+    // The actual legacy caller retains its original render/click decisions.
+    const section = { id: "legacy" };
+    const options = { mode: "metre" };
+    const event = { detail: 2 };
+    legacy.render(section, options);
+    expect(legacy.render).toHaveBeenCalledExactlyOnceWith(section, options);
+    expect(legacy.handleLinkClick("agent:metre:main", event)).toBe(true);
+    expect(legacy.handleLinkClick).toHaveBeenCalledExactlyOnceWith("agent:metre:main", event);
+  });
+
   it("lets a late legacy assignment win; a previously installed pure fallback is not legacy", () => {
     const target: Record<string, unknown> = {};
     const bridge = offerManagedListBridge(target) as ReturnType<typeof source>;

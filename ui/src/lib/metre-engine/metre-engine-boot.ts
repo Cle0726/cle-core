@@ -202,7 +202,9 @@ export function installMetreEngine(
     }
     loading = true;
     try {
-      await store.loadView();
+      // The legacy refresh paints only after the session and catalog are
+      // available, not once with an incomplete account name and again later.
+      await store.loadView({ notify: false });
       if (disposed) {
         return;
       }
