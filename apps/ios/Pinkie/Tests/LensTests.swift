@@ -113,15 +113,17 @@ import Testing
 @MainActor @Test func desktopProfileIsAccountScoped() async throws {
     let memory = PinkieMemory { method, params, _ in
         if method == "pinkie.official.profile" {
-            return Data(#"{"displayName":"A","avatar":"","style":"auto","revision":"a"}"#.utf8)
+            return Data(#"{"displayName":"A","avatar":"","style":"auto","revision":"a","latestUsage":{"calls":3,"recent":{"turns":2,"calls":5}}}"#.utf8)
         }
         #expect(method == "pinkie.official.profile.save")
         let sent = try JSONDecoder().decode(DesktopProfile.self, from: Data(params.utf8))
         #expect(sent.revision == "a")
+        #expect(sent.latestUsage == nil)
         return Data(#"{"displayName":"B","avatar":"","style":"steps","revision":"b"}"#.utf8)
     }
     try await memory.syncProfile()
     var record = try #require(memory.profile)
+    #expect(record.latestUsage?.recent?.calls == 5)
     record.displayName = "B"
     record.style = "steps"
     try await memory.syncProfile(record)

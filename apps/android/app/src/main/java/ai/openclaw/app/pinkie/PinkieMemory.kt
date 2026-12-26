@@ -36,11 +36,39 @@ data class PhonePlaybook(
 )
 
 @Serializable
+data class UsageHistory(
+  val turns: Int = 0,
+  val calls: Int = 0,
+  val errors: Int = 0,
+  val computerTurns: Int = 0,
+  val computerCalls: Int = 0,
+)
+
+@Serializable
+data class PhoneUsage(
+  val calls: Int = 0,
+  val peak60s: Int = 0,
+  val errors: Int = 0,
+  val unfinished: Int = 0,
+  val tools: Int = 0,
+  val computer: Int = 0,
+  val reads: Int = 0,
+  val repeats: Int = 0,
+  val commands: Int = 0,
+  val batchSteps: Int = 0,
+  val batches: Int = 0,
+  val unconfirmed: Int = 0,
+  val toolErrors: Int = 0,
+  val recent: UsageHistory? = null,
+)
+
+@Serializable
 data class DesktopProfile(
   val displayName: String,
   val avatar: String,
   val style: String,
   val revision: String,
+  val latestUsage: PhoneUsage? = null,
 )
 
 enum class MemoryLoadState { IDLE, LOADING, READY, UNSUPPORTED, FAILED }
@@ -90,7 +118,7 @@ class PinkieMemory(
       if (change == null) {
         call("pinkie.official.profile", "{}")
       } else {
-        call("pinkie.official.profile.save", json.encodeToString(DesktopProfile.serializer(), change))
+        call("pinkie.official.profile.save", json.encodeToString(DesktopProfile.serializer(), change.copy(latestUsage = null)))
       }
     val value = json.decodeFromString<DesktopProfile>(result)
     synchronized(this) {
