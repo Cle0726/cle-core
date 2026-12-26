@@ -48,6 +48,8 @@ class PinkieReminders(
       launch { watchCards() }
       while (true) {
         if (link.session.value != null) {
+          // For after a restart, or after the system has closed the app.
+          ReminderCheckJob.keep(context)
           val events =
             try {
               link.newEvents()
