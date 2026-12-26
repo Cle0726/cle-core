@@ -123,7 +123,7 @@ describe("boot 562 native workbench mount", () => {
     expect(keyParameter?.trim()).toMatch(/^[$\w]+$/);
   });
 
-  it("automatically publishes inactive, root, and file receipts and isolates session switches", async () => {
+  it("keeps cold boot read-only, publishes active context and clears it on session switches and hide", async () => {
     const a = "agent:project:fixture";
     const b = "agent:project:other";
     const receipts: Record<string, unknown>[] = [];
@@ -163,14 +163,16 @@ describe("boot 562 native workbench mount", () => {
     const waitForReceipt = (assertReceipt: () => void) =>
       vi.waitFor(assertReceipt, { timeout: 3000 });
     dispose = install();
-    await waitForReceipt(() => {
-      expect(automatic(a)).toHaveLength(1);
-      expect(automatic(a)[0]).toMatchObject({ active: false, root: "", activeFile: null });
+    // Wait beyond the automatic 180ms debounce: a bench that has never
+    // opened must not write even an inactive context to the gateway.
+    await new Promise((resolve) => {
+      setTimeout(resolve, 260);
     });
+    expect(receipts).toEqual([]);
     expect(await owner().show()).toBe(true);
     await waitForReceipt(() => {
-      expect(automatic(a)).toHaveLength(2);
-      expect(automatic(a)[1]).toMatchObject({
+      expect(automatic(a)).toHaveLength(1);
+      expect(automatic(a)[0]).toMatchObject({
         active: true,
         root: "/synthetic-a",
         activeFile: null,
@@ -178,8 +180,8 @@ describe("boot 562 native workbench mount", () => {
     });
     await owner().open("a.bin");
     await waitForReceipt(() => {
-      expect(automatic(a)).toHaveLength(3);
-      expect(automatic(a)[2]).toMatchObject({
+      expect(automatic(a)).toHaveLength(2);
+      expect(automatic(a)[1]).toMatchObject({
         active: true,
         root: "/synthetic-a",
         activeFile: { path: "a.bin" },
@@ -188,8 +190,8 @@ describe("boot 562 native workbench mount", () => {
     history.replaceState(null, "", "/chat?session=" + encodeURIComponent(b));
     window.dispatchEvent(new CustomEvent("pinkie:session-selected", { detail: { sessionKey: b } }));
     await waitForReceipt(() => {
-      expect(automatic(a)).toHaveLength(4);
-      expect(automatic(a)[3]).toEqual({
+      expect(automatic(a)).toHaveLength(3);
+      expect(automatic(a)[2]).toEqual({
         sessionKey: a,
         clientId: automatic(a)[0].clientId,
         forMessage: false,
@@ -209,7 +211,8 @@ describe("boot 562 native workbench mount", () => {
         activeFile: { path: "b.bin" },
       }),
     );
-    expect(automatic(a)).toHaveLength(4);
+    expect(automatic(a)).toHaveLength(3);
+    expect(automatic(b)).toHaveLength(2);
     expect(JSON.stringify(automatic(a))).not.toContain("synthetic-b");
     expect(JSON.stringify(automatic(b))).not.toContain("synthetic-a");
     expect(JSON.stringify(automatic(b))).not.toContain("a.bin");
@@ -227,6 +230,21 @@ describe("boot 562 native workbench mount", () => {
       root: "/synthetic-b",
       activeFile: { path: "b.bin" },
     });
+    // A visible owner must still clear its previous active server context
+    // when the route/mode hides it, without sending a foreign-session write.
+    document.documentElement.dataset.laolaoMode = "chat";
+    window.dispatchEvent(new Event("laolao:modechange"));
+    await waitForReceipt(() => {
+      expect(owner().state.visible).toBe(false);
+      expect(automatic(b)).toHaveLength(3);
+      expect(automatic(b).at(-1)).toMatchObject({
+        sessionKey: b,
+        active: false,
+        root: "",
+        activeFile: null,
+      });
+    });
+    expect(automatic(a)).toHaveLength(3);
   });
 
   it("opens a synthetic project via the actual opener and uses the original file/page entry points", async () => {
