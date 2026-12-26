@@ -8,6 +8,7 @@ import ai.openclaw.app.pinkie.PinkieChats
 import ai.openclaw.app.pinkie.PinkieDraft
 import ai.openclaw.app.pinkie.PinkieLink
 import ai.openclaw.app.pinkie.PinkieLiveScreen
+import ai.openclaw.app.pinkie.PinkieMemory
 import ai.openclaw.app.pinkie.PinkieShareInbox
 import ai.openclaw.app.pinkie.timetable.ClassReminders
 import ai.openclaw.app.pinkie.timetable.NoticeReader

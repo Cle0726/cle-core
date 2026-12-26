@@ -22,13 +22,20 @@ import ai.openclaw.app.ui.chat.resolveInitialChatLoadSessionKey
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
@@ -43,6 +50,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imeNestedScroll
 import androidx.compose.foundation.layout.imePadding
@@ -273,14 +281,18 @@ private fun Messages(
             is ChatTimelineItem.PendingTools -> Working(toolStatusLabel(item.toolCalls), active = true)
             is ChatTimelineItem.OutboxCommand -> OutboxRow(item.item, onRetry = { viewModel.retryChatOutboxCommand(item.item.id) }, onDelete = { viewModel.deleteChatOutboxCommand(item.item.id) })
             // The tool row already says what is going on.
-            ChatTimelineItem.Thinking -> if (tools.isEmpty() && streaming.isNullOrBlank()) Working("正在想")
+            ChatTimelineItem.Thinking -> if (tools.isEmpty() && streaming.isNullOrBlank()) Working("正在落笔构思…", active = true)
           }
         }
       }
     }
     if (timeline.items.isEmpty()) {
       if (loading) {
-        CircularProgressIndicator(modifier = Modifier.align(Alignment.Center).size(28.dp), strokeWidth = 2.5.dp)
+        ChatLoadingStage(
+          title = "正在读取对话…",
+          detail = "正在从电脑同步历史消息",
+          modifier = Modifier.align(Alignment.Center).padding(horizontal = 20.dp, vertical = 16.dp).padding(bottom = bottom),
+        )
       } else {
         LazyColumn(contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = bottom)) {
           item {
@@ -292,9 +304,40 @@ private fun Messages(
       }
     }
     // A short conversation has nowhere to jump to.
-    if (reader.showJumpToLatest && reader.listState.canScrollBackward) {
-      Surface(onClick = reader.jumpToLatest, shape = CircleShape, color = LocalGlass.current.base, shadowElevation = 4.dp, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = bottom + 10.dp).size(40.dp)) {
-        Box(contentAlignment = Alignment.Center) { Icon(PocketGlyph.ArrowDownward, contentDescription = "回到最新", modifier = Modifier.size(20.dp)) }
+    val showJump = reader.showJumpToLatest && reader.listState.canScrollBackward
+    val jumpLabel =
+      when {
+        running > 0 && tools.isNotEmpty() -> "${toolLabel(tools)} · 回到最新"
+        running > 0 -> "正在回复 · 回到最新"
+        else -> "回到最新"
+      }
+    AnimatedVisibility(
+      visible = showJump,
+      enter = fadeIn(tween(180)) + scaleIn(initialScale = 0.88f) + slideInVertically { it / 2 },
+      exit = fadeOut(tween(150)) + scaleOut(targetScale = 0.9f) + slideOutVertically { it / 2 },
+      modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = bottom + 10.dp),
+    ) {
+      val jumpPress = remember { MutableInteractionSource() }
+      Surface(
+        onClick = {
+          haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+          reader.jumpToLatest()
+        },
+        interactionSource = jumpPress,
+        shape = CircleShape,
+        color = LocalGlass.current.glassFallback,
+        shadowElevation = 6.dp,
+        modifier = Modifier.jelly(jumpPress, down = 0.92f).border(1.dp, LocalGlass.current.hairline, CircleShape),
+      ) {
+        Row(
+          modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(7.dp),
+        ) {
+          if (running > 0) Box(Modifier.size(7.dp).clip(CircleShape).background(LocalGlass.current.ok))
+          Text(jumpLabel, style = MaterialTheme.typography.labelLarge, color = LocalGlass.current.ink)
+          Icon(PocketGlyph.ArrowDownward, contentDescription = "回到最新", modifier = Modifier.size(16.dp), tint = LocalGlass.current.ink)
+        }
       }
     }
   }
@@ -453,16 +496,92 @@ private fun Picture(base64: String) {
 }
 
 @Composable
+internal fun ChatLoadingStage(
+  title: String,
+  detail: String = "",
+  modifier: Modifier = Modifier,
+) {
+  val colors = LocalGlass.current
+  val pulse = rememberInfiniteTransition(label = "folio-load")
+  val alpha by
+    pulse.animateFloat(
+      initialValue = 0.34f,
+      targetValue = 0.78f,
+      animationSpec = infiniteRepeatable(tween(950), RepeatMode.Reverse),
+      label = "shimmer",
+    )
+  Column(
+    modifier =
+      modifier
+        .fillMaxWidth()
+        .clip(Radii.card)
+        .background(colors.glassFallback)
+        .border(1.dp, colors.hairline, Radii.card)
+        .padding(18.dp),
+    verticalArrangement = Arrangement.spacedBy(12.dp),
+  ) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+      Box(Modifier.size(8.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary.copy(alpha = alpha)))
+      Text(title, style = MaterialTheme.typography.titleSmall, color = colors.ink)
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+      Box(
+        Modifier
+          .align(Alignment.End)
+          .fillMaxWidth(0.56f)
+          .height(26.dp)
+          .clip(CircleShape)
+          .background(colors.picked.copy(alpha = alpha)),
+      )
+      Box(
+        Modifier
+          .fillMaxWidth(0.84f)
+          .height(14.dp)
+          .clip(CircleShape)
+          .background(colors.fill.copy(alpha = alpha)),
+      )
+      Box(
+        Modifier
+          .fillMaxWidth(0.62f)
+          .height(14.dp)
+          .clip(CircleShape)
+          .background(colors.fill.copy(alpha = alpha * 0.85f)),
+      )
+    }
+    if (detail.isNotBlank()) {
+      Text(detail, style = MaterialTheme.typography.bodySmall, color = colors.inkSoft)
+    }
+  }
+}
+
+@Composable
 private fun Working(
   label: String,
   active: Boolean = false,
 ) {
   val colors = LocalGlass.current
-  Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+  val pulse = rememberInfiniteTransition(label = "work-dot")
+  val dotAlpha by
+    pulse.animateFloat(
+      initialValue = 0.4f,
+      targetValue = 1f,
+      animationSpec = infiniteRepeatable(tween(720), RepeatMode.Reverse),
+      label = "dot",
+    )
+  Row(
+    modifier =
+      Modifier
+        .clip(CircleShape)
+        .background(colors.glassFallback)
+        .border(1.dp, colors.hairline, CircleShape)
+        .padding(horizontal = 12.dp, vertical = 7.dp),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(8.dp),
+  ) {
     if (active) {
-      Box(Modifier.size(7.dp).clip(CircleShape).background(colors.ok))
+      Box(Modifier.size(7.dp).clip(CircleShape).background(colors.ok.copy(alpha = dotAlpha)))
     }
-    Text(label, style = MaterialTheme.typography.bodyMedium, color = colors.inkSoft)
+    Text(label, style = MaterialTheme.typography.bodySmall, color = colors.inkSoft)
   }
 }
 
@@ -609,10 +728,20 @@ private fun Composer(
     }
     draft.add(loaded)
   }
+  var preparingFiles by remember { mutableStateOf(false) }
   val pick =
     rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
       // Nothing picked: nothing changes.
-      if (uris.isNotEmpty()) scope.launch { draft.add(withContext(Dispatchers.IO) { loadPickedFiles(resolver, uris) }) }
+      if (uris.isNotEmpty()) {
+        scope.launch {
+          preparingFiles = true
+          try {
+            draft.add(withContext(Dispatchers.IO) { loadPickedFiles(resolver, uris) })
+          } finally {
+            preparingFiles = false
+          }
+        }
+      }
     }
   // Not the page's scope: a send must finish, and give the words back, after the page is left.
   val send: () -> Unit = {
@@ -626,6 +755,20 @@ private fun Composer(
         .border(2.dp, glow, RoundedCornerShape(28.dp))
         .padding(5.dp),
   ) {
+    AnimatedVisibility(visible = preparingFiles || draft.sending) {
+      Row(
+        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(7.dp),
+      ) {
+        CircularProgressIndicator(modifier = Modifier.size(12.dp), strokeWidth = 1.6.dp)
+        Text(
+          if (preparingFiles) "正在准备附件…" else "正在送往电脑…",
+          style = MaterialTheme.typography.labelMedium,
+          color = LocalGlass.current.inkSoft,
+        )
+      }
+    }
     if (attachments.isNotEmpty()) {
       Row(modifier = Modifier.padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         attachments.toList().take(3).forEach { file ->
@@ -644,7 +787,7 @@ private fun Composer(
       val plus = remember { MutableInteractionSource() }
       var choosing by remember { mutableStateOf(false) }
       Box {
-        IconButton(onClick = { choosing = true }, interactionSource = plus, modifier = Modifier.size(46.dp).jelly(plus, down = 0.82f)) { Icon(PocketGlyph.Add, contentDescription = "加图片或文件") }
+        IconButton(enabled = !preparingFiles, onClick = { choosing = true }, interactionSource = plus, modifier = Modifier.size(46.dp).jelly(plus, down = 0.82f)) { Icon(PocketGlyph.Add, contentDescription = "加图片或文件") }
         DropdownMenu(expanded = choosing, onDismissRequest = { choosing = false }, shape = Radii.cell, containerColor = LocalGlass.current.base) {
           for ((label, kind) in listOf("图片" to "image/*", "文件" to "*/*")) {
             DropdownMenuItem(
@@ -672,8 +815,8 @@ private fun Composer(
         },
       )
       val stopping = running > 0 && input.isBlank() && attachments.isEmpty()
-      val ready = !draft.sending && (input.isNotBlank() || attachments.isNotEmpty())
-      SendButton(stopping = stopping, ready = ready, onSend = send, onStop = viewModel::abortChat)
+      val ready = !preparingFiles && !draft.sending && (input.isNotBlank() || attachments.isNotEmpty())
+      SendButton(stopping = stopping, sending = draft.sending, ready = ready, onSend = send, onStop = viewModel::abortChat)
     }
   }
 }
@@ -682,6 +825,7 @@ private fun Composer(
 @Composable
 private fun SendButton(
   stopping: Boolean,
+  sending: Boolean,
   ready: Boolean,
   onSend: () -> Unit,
   onStop: () -> Unit,
@@ -704,8 +848,8 @@ private fun SendButton(
         IconButtonDefaults.filledIconButtonColors(
           containerColor = LocalGlass.current.primary,
           contentColor = LocalGlass.current.onPrimary,
-          disabledContainerColor = LocalGlass.current.fill,
-          disabledContentColor = LocalGlass.current.inkSoft,
+          disabledContainerColor = if (sending) LocalGlass.current.primary else LocalGlass.current.fill,
+          disabledContentColor = if (sending) LocalGlass.current.onPrimary else LocalGlass.current.inkSoft,
         ),
       modifier =
         poke.modifier
@@ -724,6 +868,6 @@ private fun SendButton(
       }
     }
     // Only drawn, so touches go to the button underneath.
-    if (stopping) CircularProgressIndicator(modifier = Modifier.size(46.dp), strokeWidth = 2.5.dp, color = MaterialTheme.colorScheme.primary)
+    if (stopping || sending) CircularProgressIndicator(modifier = Modifier.size(46.dp), strokeWidth = 2.5.dp, color = MaterialTheme.colorScheme.primary)
   }
 }
