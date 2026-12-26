@@ -19,6 +19,7 @@ private func shown(_ chat: OpenClawChatViewModel) -> [OpenClawChatMessage] {
 struct ChatPane<Desk: View>: View {
     @Bindable var chat: OpenClawChatViewModel
     let cards: PinkieCards
+    let memory: PinkieMemory
     var member: PinkieMembership?
     var onPlans: () -> Void = {}
     let onOpen: (PinkieCard) -> Void
@@ -60,7 +61,7 @@ struct ChatPane<Desk: View>: View {
                     CardPreview(cards: self.cards, card: card) { self.onOpen(card) }
                 }
                 HStack(alignment: .bottom, spacing: 9) {
-                    Composer(chat: self.chat, refusal: self.$refusal)
+                    Composer(chat: self.chat, memory: self.memory, refusal: self.$refusal)
                     RoundButton(icon: "sparkles", label: "快捷操作", action: self.onActions).padding(.bottom, 5)
                 }
             }
@@ -123,10 +124,17 @@ struct ChatPane<Desk: View>: View {
             ZStack {
                 if self.away {
                     Button(action: toLatest) {
-                        PocketGlyph("arrow.down", 22).font(.system(size: 17, weight: .semibold)).foregroundStyle(Glass.ink).frame(width: 40, height: 40).glass(.circle)
+                        HStack(spacing: 7) {
+                            if self.chat.pendingRunCount > 0 {
+                                Circle().fill(Glass.good).frame(width: 7, height: 7)
+                                Text(self.chat.pendingToolCalls.isEmpty ? "正在回复" : "电脑操作中")
+                            }
+                            Text("回到最新")
+                            PocketGlyph("arrow.down", 17)
+                        }.font(.footnote.weight(.medium)).foregroundStyle(Glass.ink)
+                            .padding(.horizontal, 14).frame(height: 44).glass(.capsule)
                     }
                     .buttonStyle(Jelly())
-                    .accessibilityLabel("回到最新")
                     .padding(.bottom, 10)
                     .transition(self.still ? .opacity : .scale.combined(with: .opacity))
                 }
@@ -136,7 +144,36 @@ struct ChatPane<Desk: View>: View {
         .defaultScrollAnchor(.bottom)
         .scrollDismissesKeyboard(.interactively)
         .overlay {
-            if self.rows.isEmpty, self.chat.pendingRunCount == 0, self.chat.isLoading { ProgressView() }
+            if self.rows.isEmpty, self.chat.pendingRunCount == 0, self.chat.isLoading {
+                HistoryStage().transition(.opacity).allowsHitTesting(false)
+            }
+        }
+    }
+}
+
+private struct HistoryStage: View {
+    @Environment(\.accessibilityReduceMotion) private var still
+    @State private var glow = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 8) {
+                ProgressView().controlSize(.small)
+                Text("正在读取对话…").font(.subheadline.weight(.medium))
+            }
+            VStack(alignment: .leading, spacing: 9) {
+                Capsule().fill(Glass.picked).frame(width: 132, height: 24).frame(maxWidth: .infinity, alignment: .trailing)
+                Capsule().fill(Glass.fill).frame(height: 12).padding(.trailing, 34)
+                Capsule().fill(Glass.fill).frame(height: 12).padding(.trailing, 96)
+            }
+            .opacity(self.glow || self.still ? 0.96 : 0.48)
+            .accessibilityHidden(true)
+        }
+        .padding(18)
+        .glass(.rect(cornerRadius: 24))
+        .padding(.horizontal, 20)
+        .onAppear {
+            if !self.still { withAnimation(.easeInOut(duration: 0.95).repeatForever()) { self.glow = true } }
         }
     }
 }
@@ -392,7 +429,9 @@ private struct SendProblem: View {
 
 private struct Composer: View {
     @Bindable var chat: OpenClawChatViewModel
+    let memory: PinkieMemory
     @Binding var refusal: String?
+    @State private var preparing = false
     @State private var picked: [PhotosPickerItem] = []
     @State private var choosingPictures = false
     @State private var choosingFiles = false
@@ -400,9 +439,27 @@ private struct Composer: View {
     @State private var lit = false
 
     var body: some View {
+        let available = !phoneChat(self.chat.sessionKey) || self.memory.routing == .ready
         let empty = self.chat.input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && self.chat.attachments.isEmpty
         let stopping = showsStop(pendingRuns: self.chat.pendingRunCount, nothingToSend: empty)
         VStack(spacing: 6) {
+            if !available {
+                Group {
+                    switch self.memory.routing {
+                    case .unsupported: Text("请升级电脑端，或从顶部切换到电脑主对话")
+                    case .failed:
+                        Button("无法确认手机记忆 · 轻点重试") { Task { await self.memory.checkRouting() } }.buttonStyle(Jelly())
+                    case .idle: Text("正在等待电脑连接…")
+                    default: Text("正在确认手机记忆…")
+                    }
+                }.font(.caption).foregroundStyle(Glass.inkSoft).padding(.top, 5)
+            }
+            if self.preparing || self.chat.isSending {
+                HStack {
+                    ProgressView().controlSize(.mini)
+                    Text(self.preparing ? "正在准备附件…" : "正在送往电脑…")
+                }.font(.caption).foregroundStyle(Glass.inkSoft).transition(.opacity)
+            }
             if !self.chat.attachments.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack {
@@ -422,8 +479,9 @@ private struct Composer: View {
                 }
                 .foregroundStyle(Glass.ink)
                 .accessibilityLabel("加图片或文件")
+                .disabled(self.preparing)
                 TextField("让 Pinkie 做点什么", text: self.$chat.input, axis: .vertical).lineLimit(1...6).padding(.vertical, 12)
-                SendButton(stopping: stopping, ready: !empty) { if stopping { self.chat.abort() } else { self.refusal = sendDraft(self.chat) } }
+                SendButton(stopping: stopping, ready: available && !empty && !self.preparing && !self.chat.isSending) { if stopping { self.chat.abort() } else { self.refusal = sendDraft(self.chat) } }
             }
         }
         .padding(5)
@@ -433,8 +491,12 @@ private struct Composer: View {
         .photosPicker(isPresented: self.$choosingPictures, selection: self.$picked, maxSelectionCount: FileLimit.picked, matching: .images)
         .fileImporter(isPresented: self.$choosingFiles, allowedContentTypes: [.data], allowsMultipleSelection: true) { result in
             guard case let .success(urls) = result, !urls.isEmpty else { return }
+            self.preparing = true
+            let key = self.chat.sessionKey
             Task {
+                defer { self.preparing = false }
                 let read = await Task.detached { readPickedFiles(urls) }.value
+                guard self.chat.sessionKey == key else { return }
                 self.refusal = addFiles(read, to: self.chat)
             }
         }
@@ -450,7 +512,10 @@ private struct Composer: View {
         .onChange(of: self.picked) { _, items in
             guard !items.isEmpty else { return }
             self.picked = []
+            self.preparing = true
+            let key = self.chat.sessionKey
             Task {
+                defer { self.preparing = false }
                 var read: [PickedFile] = []
                 for (index, item) in items.enumerated() {
                     if let data = try? await item.loadTransferable(type: Data.self), let jpeg = await Self.shrink(data) {
@@ -459,6 +524,7 @@ private struct Composer: View {
                         read.append(.refused(name: "第 \(index + 1) 张图片", problem: .unreadable))
                     }
                 }
+                guard self.chat.sessionKey == key else { return }
                 self.refusal = addFiles(read, to: self.chat)
             }
         }

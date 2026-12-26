@@ -97,3 +97,15 @@ import Testing
     #expect(activeWorkLabel(pendingRunCount: 0, toolName: "computer_flow", toolArgs: flowArgs, streamingText: nil) == nil)
     #expect(PinkieLiveState(working: .init(tool: "computer", since: 1, step: "连做 3 步")).label == "Pinkie · 连做 3 步")
 }
+
+@Test func phoneScopeIsStableAndDoesNotClaimDesktopSessions() {
+    let key = phoneMain("agent:main:main")
+    #expect(key == "agent:main:pinkie-phone")
+    #expect(chatScope(key) == "手机记忆")
+    #expect(phoneChat(key + "-" + UUID().uuidString))
+    #expect(!phoneChat(key + "-project"))
+    #expect(!phoneChat("agent:main:main"))
+    #expect(!canDeleteSession(key, mainKey: "agent:main:main"))
+    #expect(profileMonogram(" 陈同学") == "陈")
+    #expect(profileMonogram(nil) == "P")
+}

@@ -51,7 +51,26 @@ final class PinkieMemory {
         self.request = request
     }
 
+    private(set) var routing = MemoryLoadState.idle
+    @ObservationIgnored private var generation = 0
+
+    func checkRouting() async {
+        struct Summary: Decodable { let routing: String? }
+        let host = self.generation
+        self.routing = .loading
+        do {
+            let data = try await self.request("pinkie.phone.memory.list", jsonText(["summaryOnly": true]), 10)
+            guard host == self.generation else { return }
+            self.routing = try JSONDecoder().decode(Summary.self, from: data).routing == "pinkie-phone" ? .ready : .unsupported
+        } catch {
+            guard host == self.generation else { return }
+            self.routing = Self.isUnsupported(error.localizedDescription) ? .unsupported : .failed
+        }
+    }
+
     func clear() {
+        self.generation += 1
+        self.routing = .idle
         self.epoch += 1
         self.records = []
         self.playbooks = []
