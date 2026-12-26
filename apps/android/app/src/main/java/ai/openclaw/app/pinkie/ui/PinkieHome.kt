@@ -411,9 +411,13 @@ private fun HomeBar(
         ending = null
       }
       androidx.compose.runtime.key(sessionKey) {
-        RibbonTitle(cue = sessionKey, state = if (state == Signature.Name) ending ?: state else state)
+        RibbonTitle(
+          cue = sessionKey,
+          state = if (state == Signature.Name) ending ?: state else state,
+          scope = chatScope(sessionKey),
+          tool = tool,
+        )
       }
-      Text(chatScope(sessionKey), style = MaterialTheme.typography.labelSmall, color = LocalGlass.current.inkSoft)
     }
     RoundButton(PocketGlyph.DesktopWindows, "看电脑", behind, enabled = connected, onClick = onScreen)
   }

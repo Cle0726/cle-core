@@ -9,6 +9,9 @@ struct RibbonTitle: View {
     var points: CGFloat = 34
     var working = false
     var state: InkState = .name
+    var scope: String?
+    var tool: String?
+    @State private var caption: String?
     @Environment(\.accessibilityReduceMotion) private var still
     @State private var shown: InkState = .name
     @State private var resume: CGFloat = 0
@@ -17,7 +20,28 @@ struct RibbonTitle: View {
     private var frame: InkState { self.finger == nil ? self.shown : .name }
     private var duration: CGFloat { self.cue == "letter" ? 2880 : (self.points > 40 ? 1720 : 1180) }
 
+    private var candidate: String? { self.scope.map { self.state.caption(scope: $0, tool: self.tool) } }
+
     var body: some View {
+        VStack(spacing: 0) {
+            self.letter
+            if let scope {
+                let text = self.caption ?? scope
+                Text(text)
+                    .font(.caption2.weight(text == scope ? .regular : .semibold))
+                    .foregroundStyle(text == scope ? Glass.inkSoft : Glass.accent)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                    .frame(width: self.points * 3.52)
+                    .scaleEffect(text == scope ? 1 : 1.15)
+                    .id(text)
+                    .transition(.opacity)
+                    .accessibilityHidden(true)
+            }
+        }
+    }
+
+    private var letter: some View {
         let width = self.points * 3.52
         ZStack {
             InkFrame(
@@ -29,7 +53,7 @@ struct RibbonTitle: View {
         .frame(width: width, height: self.points * 1.37)
         .contentShape(.rect)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(self.shown == .name ? "Pinkie" : "Pinkie · \(self.shown.label)")
+        .accessibilityLabel((self.caption ?? self.scope).map { "Pinkie · \($0)" } ?? "Pinkie")
         .simultaneousGesture(DragGesture(minimumDistance: 8).updating(self.$finger) { value, drag, _ in
             guard abs(value.translation.width) > abs(value.translation.height) else { return }
             drag = ribbonPosition(value.location.x, width: width)
@@ -38,8 +62,9 @@ struct RibbonTitle: View {
                 self.resume = ribbonPosition(value.location.x, width: width)
             }
         })
-        .task(id: "\(self.cue):\(self.state.rawValue)") {
-            let delay = self.state.delayMs(from: self.shown)
+        .task(id: "\(self.cue):\(self.state.rawValue):\(self.candidate ?? "")") {
+            let textOnly = self.state == self.shown && self.candidate != (self.caption ?? self.scope)
+            let delay = textOnly ? 480 : self.state.delayMs(from: self.shown)
             if delay > 0 { try? await Task.sleep(for: .milliseconds(delay)) }
             guard !Task.isCancelled else { return }
             self.resume = 0
@@ -54,7 +79,10 @@ struct RibbonTitle: View {
     }
 
     private func present(_ state: InkState) {
-        withAnimation(self.still ? nil : .easeInOut(duration: 0.255)) { self.shown = state }
+        withAnimation(self.still ? nil : .easeInOut(duration: 0.255)) {
+            self.shown = state
+            self.caption = self.scope.map { state.caption(scope: $0, tool: self.tool) }
+        }
     }
 }
 

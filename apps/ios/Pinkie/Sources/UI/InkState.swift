@@ -9,7 +9,7 @@ enum InkState: String, CaseIterable, Sendable {
         case .search: "正在搜索"
         case .memory: "正在回忆"
         case .read: "正在阅读"
-        case .write: "正在写作或运行代码"
+        case .write: "正在写作"
         case .pointer: "正在操作电脑"
         case .paint: "正在绘制"
         case .reply: "正在回复"
@@ -19,6 +19,33 @@ enum InkState: String, CaseIterable, Sendable {
         case .done: "本轮完成"
         case .failed: "执行失败"
         case .stopped: "已停止"
+        }
+    }
+
+    // The caption describes what is happening, never a tool ID or raw argument.
+    func caption(scope: String, tool: String?) -> String {
+        switch self {
+        case .name: scope
+        case .memory: "正在查\(scope)"
+        case .search: tool == "code_search" ? "正在搜代码" : "正在搜索网页"
+        case .read:
+            switch tool {
+            case "read": "正在读文件"
+            case "school_timetable": "正在看课表"
+            case "web_fetch", "browser": "正在看网页"
+            default: self.label
+            }
+        case .write:
+            switch tool {
+            case "exec", "process", "bash": "正在运行命令"
+            case "write", "edit", "apply_patch", "code_edit": "正在写文件"
+            case "clekk_memory": "正在整理记忆"
+            case "phone_card": "正在写确认卡"
+            case "ask_user": "正在准备问题"
+            case "daily_briefing": "正在写简报"
+            default: self.label
+            }
+        default: self.label
         }
     }
 
