@@ -1,7 +1,9 @@
 import { html, noChange, nothing } from "lit";
 import { AsyncDirective, directive } from "lit/async-directive.js";
 import type { ChildPart, ElementPart } from "lit/directive.js";
+import { watchNativeRunWiden } from "../../lib/composer-extensions/dock.ts";
 import type { RunStatusActionId, RunStatusView } from "./run-status-describe.ts";
+import { releaseNativeRunStatusDock, syncNativeRunStatusDock } from "./run-status-layout.ts";
 import { hasForeignRunStatusPresentation } from "./run-status-legacy.ts";
 
 const STICKERS = new Set(["asking", "done", "oops", "thinking", "working", "writing"]);
@@ -32,13 +34,17 @@ function toggleDisclosure(dot: HTMLButtonElement) {
   previous?.close();
   section.classList.add("is-open");
   dot.setAttribute("aria-expanded", "true");
-  const close = (restoreFocus = false) => {
+  const close = (restoreFocus = false, notifyDock = true) => {
+    stopWatchingWiden();
     doc.removeEventListener("keydown", onKey);
     if (disclosures.get(doc)?.section === section) {
       disclosures.delete(doc);
     }
     section.classList.remove("is-open");
     dot.setAttribute("aria-expanded", "false");
+    if (notifyDock) {
+      syncNativeRunStatusDock(section);
+    }
     if (restoreFocus && dot.isConnected) {
       dot.focus();
     }
@@ -66,8 +72,10 @@ function toggleDisclosure(dot: HTMLButtonElement) {
       event.preventDefault();
     }
   };
+  const stopWatchingWiden = watchNativeRunWiden(section, () => close(false, false));
   disclosures.set(doc, { section, close });
   doc.addEventListener("keydown", onKey);
+  syncNativeRunStatusDock(section);
 }
 
 // Lit controls the bar's lifetime, including replacement and hidden views.
@@ -87,6 +95,7 @@ class RunStatusDisclosure extends AsyncDirective {
   override disconnected() {
     const section = this.section;
     if (section) {
+      releaseNativeRunStatusDock(section);
       const disclosure = disclosures.get(section.ownerDocument);
       if (disclosure?.section === section) {
         disclosure.close();
