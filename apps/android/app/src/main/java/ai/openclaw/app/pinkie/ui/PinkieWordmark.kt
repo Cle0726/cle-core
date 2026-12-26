@@ -152,8 +152,8 @@ internal fun Wordmark(
     written.animateTo(1f, tween(durationMillis = 1900, delayMillis = 200, easing = FastOutSlowInEasing))
     tapped.animateTo(1f, tween(durationMillis = 700, easing = LinearEasing))
   }
-  val ink = if (night) brand(0xFFFF8FBA, 0xFF5FD4C8) else brand(0xFFB01F5B, 0xFF0A635E)
-  val pointer = if (night) brand(0xFFFF8FBA, 0xFF5FD4C8) else brand(0xFFB01F5B, 0xFF0A635E)
+  val ink = accent(night)
+  val pointer = accent(night)
   SoftCanvas(modifier = modifier.semantics { contentDescription = "Pinkie" }) {
     val fit = minOf(size.width / SHEET_WIDTH, size.height / SHEET_HEIGHT)
     translate((size.width - SHEET_WIDTH * fit) / 2f, (size.height - SHEET_HEIGHT * fit) / 2f) {
@@ -169,7 +169,7 @@ internal fun Wordmark(
 /** The name alone, small, for the top bar. */
 @Composable
 internal fun WordmarkTitle(modifier: Modifier = Modifier) {
-  val ink = if (isSystemInDarkTheme()) brand(0xFFFF8FBA, 0xFF5FD4C8) else brand(0xFFB01F5B, 0xFF0A635E)
+  val ink = accent(isSystemInDarkTheme())
   SoftCanvas(modifier = modifier.semantics { contentDescription = "Pinkie" }) {
     // The letters with their round caps fill 600 x 200, from (-18, -20).
     val fit = minOf(size.width / 600f, size.height / 200f)
@@ -190,7 +190,7 @@ internal fun DrawScope.pointerMark() {
   scale(fit, pivot = Offset.Zero) {
     translate(4f, 4f) {
       drawPath(arrow, Color.White, style = Stroke(width = 8f, join = StrokeJoin.Round))
-      drawPath(arrow, brand(0xFFB01F5B, 0xFF0A635E))
+      drawPath(arrow, accent())
     }
   }
 }
@@ -204,7 +204,7 @@ internal fun DrawScope.pointerAt(
   translate(tip.x, tip.y) {
     scale(height / 96f, pivot = Offset.Zero) {
       drawPath(arrow, Color.White, alpha = alpha, style = Stroke(width = 8f, join = StrokeJoin.Round))
-      drawPath(arrow, brand(0xFFB01F5B, 0xFF0A635E), alpha = alpha)
+      drawPath(arrow, accent(), alpha = alpha)
     }
   }
 }

@@ -61,7 +61,6 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -78,7 +77,7 @@ import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.hazeEffect
 import kotlinx.coroutines.CancellationException
 
-/** The look shared with the desktop app. Deep berry is the user, bright pink is Pinkie; everything else is porcelain and ink. */
+/** Neutral glass keeps text legible over each of the four skies. */
 @Immutable
 internal data class GlassColors(
   /** The one quiet ground behind every page. */
@@ -110,65 +109,50 @@ internal data class GlassColors(
   val bubble: Color = cell,
 )
 
-private val pinkDay =
-  GlassColors(
-    base = Color(0xFFEAE4E3),
-    glass = Color(0xFFF5F1EF).copy(alpha = 0.78f),
-    glassFallback = Color(0xFFF5F1EF).copy(alpha = 0.96f),
-    hairline = Color(0xFF3A1428).copy(alpha = 0.09f),
-    cell = Color(0xFFF5F1EF),
-    fill = Color(0xFFE3DBDA),
-    mine = Color(0xFF4A1D33),
-    onMine = Color(0xFFFBF3F6),
-    primary = Color(0xFF4A1D33),
-    onPrimary = Color(0xFFFFF7FA),
-    picked = Color(0xFF4A1D33).copy(alpha = 0.10f),
-    ink = Color(0xFF2B2025),
-    inkSoft = Color(0xFF62555B),
-    line = Color(0xFF3A1428).copy(alpha = 0.09f),
-    ok = Color(0xFF235F42),
-    shadow = Color(0xFF3A1428).copy(alpha = 0.14f),
-    scrim = Color(0xFF180A12).copy(alpha = 0.28f),
-  )
+internal val dayGlass: GlassColors
+  get() =
+    GlassColors(
+      base = Color(0xFFEDF1FA),
+      glass = Color.White.copy(alpha = 0.61f),
+      glassFallback = Color(0xFFF6F8FC).copy(alpha = 0.92f),
+      hairline = Color(0xFF26354E).copy(alpha = 0.10f),
+      cell = Color(0xFFFAFBFE),
+      fill = Color(0xFFE6EAF1),
+      mine = Color(PinkieSkin.light.ink),
+      onMine = Color.White,
+      primary = Color(PinkieSkin.light.ink),
+      onPrimary = Color.White,
+      picked = accent().copy(alpha = 0.12f),
+      ink = Color(0xFF172336),
+      inkSoft = Color(0xFF47586F),
+      line = Color(0xFF26354E).copy(alpha = 0.10f),
+      ok = Color(0xFF167856),
+      shadow = Color(0xFF24345B).copy(alpha = 0.15f),
+      scrim = Color(0xFF13233E).copy(alpha = 0.3f),
+      bubble = Color.White.copy(alpha = 0.83f),
+    )
 
-private val pinkNight =
-  GlassColors(
-    base = Color(0xFF110D0F),
-    glass = Color(0xFF282024).copy(alpha = 0.74f),
-    glassFallback = Color(0xFF282024).copy(alpha = 0.96f),
-    hairline = Color(0xFFFFE8F0).copy(alpha = 0.09f),
-    cell = Color(0xFF1C1719),
-    fill = Color(0xFF272023),
-    mine = Color(0xFF5A2540),
-    onMine = Color(0xFFFBEFF4),
-    primary = Color(0xFFF4ECEF),
-    onPrimary = Color(0xFF2A0F1C),
-    picked = Color(0xFFFFE8F0).copy(alpha = 0.12f),
-    ink = Color(0xFFF4ECEF),
-    inkSoft = Color(0xFFA99CA2),
-    line = Color(0xFFFFE8F0).copy(alpha = 0.08f),
-    ok = Color(0xFF6FCB98),
-    shadow = Color.Black.copy(alpha = 0.55f),
-    scrim = Color.Black.copy(alpha = 0.45f),
-  )
-
-// The desktop's project mode: only the user's own colour turns teal; grounds and ink stay.
-private val tealDay =
-  pinkDay.copy(
-    mine = Color(0xFF123C3C),
-    primary = Color(0xFF123C3C),
-    picked = Color(0xFF123C3C).copy(alpha = 0.10f),
-  )
-
-private val tealNight =
-  pinkNight.copy(
-    mine = Color(0xFF154544),
-    onPrimary = Color(0xFF0A2221),
-  )
-
-internal val dayGlass: GlassColors get() = if (PinkieSkin.teal) tealDay else pinkDay
-
-internal val nightGlass: GlassColors get() = if (PinkieSkin.teal) tealNight else pinkNight
+internal val nightGlass: GlassColors
+  get() =
+    GlassColors(
+      base = Color(0xFF121923),
+      glass = Color(0xFF222D3D).copy(alpha = 0.67f),
+      glassFallback = Color(0xFF222D3D).copy(alpha = 0.95f),
+      hairline = Color.White.copy(alpha = 0.13f),
+      cell = Color(0xFF222C3A),
+      fill = Color(0xFF303D4E),
+      mine = Color(PinkieSkin.light.ink),
+      onMine = Color.White,
+      primary = Color(0xFFF2F5FC),
+      onPrimary = Color(0xFF142237),
+      picked = accent(true).copy(alpha = 0.14f),
+      ink = Color(0xFFF2F5FC),
+      inkSoft = Color(0xFFBCC8DA),
+      line = Color.White.copy(alpha = 0.1f),
+      ok = Color(0xFF70DFAC),
+      shadow = Color.Black.copy(alpha = 0.44f),
+      scrim = Color.Black.copy(alpha = 0.45f),
+    )
 
 internal val LocalGlass = staticCompositionLocalOf { dayGlass }
 
@@ -178,15 +162,16 @@ internal object Radii {
   val cell = RoundedCornerShape(18.dp)
 }
 
-internal fun glassRim(colors: GlassColors): Brush = SolidColor(colors.hairline)
+internal fun glassRim(colors: GlassColors): Brush = Brush.linearGradient(listOf(Color.White.copy(alpha = 0.6f), colors.hairline, Color.White.copy(alpha = 0.25f)))
 
-/** One near-neutral ground; depth comes from edges, shadows and the content behind the glass. */
+/** The backdrop is stationary even while the conversation scrolls. */
 @Composable
 internal fun Backdrop(
   modifier: Modifier = Modifier,
   content: @Composable BoxScope.() -> Unit = {},
 ) {
-  Box(modifier = modifier.fillMaxSize().background(LocalGlass.current.base), content = content)
+  val stops = PinkieSkin.light.stops(androidx.compose.foundation.isSystemInDarkTheme())
+  Box(modifier = modifier.fillMaxSize().background(Brush.verticalGradient(stops)), content = content)
 }
 
 /** Frosted panel over whatever [behind] draws, with a hairline edge and a soft shadow. */

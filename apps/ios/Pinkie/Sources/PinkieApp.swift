@@ -52,6 +52,7 @@ struct PinkieApp: App {
 }
 
 struct RootView: View {
+    @AppStorage("pinkie.light") private var light = LensLight.mist
     let model: PinkieModel
     @Environment(TimetableStore.self) private var timetable
     @State private var choosing = false
@@ -69,7 +70,7 @@ struct RootView: View {
                 HomeView(model: self.model) { self.choosing = true }
             }
         }
-        .tint(Glass.accent)
+        .tint(self.light.accent)
         .foregroundStyle(Glass.ink)
         .onChange(of: self.model.session == nil) { self.choosing = false }
         .task(id: self.model.connection == .on ? self.timetable.timetable : nil) {
