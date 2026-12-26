@@ -21,6 +21,7 @@ struct ChatPane<Desk: View>: View {
     var member: PinkieMembership?
     var onPlans: () -> Void = {}
     let onOpen: (PinkieCard) -> Void
+    let onActions: () -> Void
     @ViewBuilder let desk: () -> Desk
 
     @Environment(\.accessibilityReduceMotion) private var still
@@ -54,7 +55,10 @@ struct ChatPane<Desk: View>: View {
                 } else if let card = self.cards.waiting.first {
                     CardPreview(cards: self.cards, card: card) { self.onOpen(card) }
                 }
-                Composer(chat: self.chat, refusal: self.$refusal)
+                HStack(alignment: .bottom, spacing: 9) {
+                    Composer(chat: self.chat, refusal: self.$refusal)
+                    RoundButton(icon: "sparkles", label: "快捷操作", action: self.onActions).padding(.bottom, 5)
+                }
             }
             .padding(.horizontal, 14)
             .padding(.bottom, 8)
@@ -76,7 +80,7 @@ struct ChatPane<Desk: View>: View {
                 if let text = liveReply(self.chat.streamingAssistantText, after: self.rows) { Said(text: text, done: false).transition(self.rise) }
                 if self.chat.pendingRunCount > 0, self.chat.streamingAssistantText?.isEmpty != false {
                     HStack(spacing: 8) {
-                        ProgressView().controlSize(.small)
+                        HandoffMark(pointer: false).frame(width: 28, height: 28)
                         Text(toolLabel(self.chat.pendingToolCalls.last?.name)).foregroundStyle(Glass.inkSoft)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -247,6 +251,9 @@ private struct Said: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
             .background(Glass.cell.opacity(0.86), in: .rect(cornerRadius: 22, style: .continuous))
+            .overlay(alignment: .bottomTrailing) {
+                if !self.done { HandoffMark(pointer: true).frame(width: 23, height: 23).offset(x: 8, y: 6) }
+            }
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
