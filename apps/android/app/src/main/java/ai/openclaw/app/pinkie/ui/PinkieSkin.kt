@@ -47,8 +47,7 @@ internal enum class Light(
   Amber("茶光", 0xFFF4CFAD, 0xFFFFF3E6, 0xFFE1E5EE, 0xFF493325, 0xFF8A482A, 0xFFFFBA91, 0xFF39271E, 0xFF212531),
   ;
 
-  fun stops(dark: Boolean): List<Color> =
-    if (dark) listOf(Color(dusk), Color(0xFF121923), Color(night)) else listOf(Color(sky), Color(mist), Color(ground))
+  fun stops(dark: Boolean): List<Color> = if (dark) listOf(Color(dusk), Color(0xFF121923), Color(night)) else listOf(Color(sky), Color(mist), Color(ground))
 }
 
 internal fun savedLight(
@@ -74,7 +73,11 @@ internal object PinkieSkin {
     next: Light,
   ) {
     light = next
-    context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("light", next.name).apply()
+    context
+      .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+      .edit()
+      .putString("light", next.name)
+      .apply()
   }
 }
 
