@@ -8,6 +8,7 @@ struct SignInView: View {
     private enum Target { case account, password, email, invite, code, nickname, newPassword }
 
     let model: PinkieModel
+    let letter: LetterFlight
     @SceneStorage("pinkie.signin.step") private var step = Step.signIn
     @SceneStorage("pinkie.signin.account") private var account = ""
     @SceneStorage("pinkie.signin.email") private var email = ""
@@ -29,6 +30,7 @@ struct SignInView: View {
                 Group {
                     if points > 14 {
                         RibbonTitle(cue: "\(self.step)", points: points, working: self.doing.busy)
+                            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { self.letter.from = $0 }
                     } else {
                         Color.clear
                     }
@@ -321,6 +323,7 @@ struct SignInView: View {
 /// The user's computers. With just one online there is nothing to choose, so it connects by itself.
 struct ComputersView: View {
     let model: PinkieModel
+    let letter: LetterFlight
     let onClose: (() -> Void)?
     @State private var doing = Doing()
     @State private var asked = false
@@ -328,6 +331,12 @@ struct ComputersView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
+                if self.onClose == nil {
+                    RibbonTitle(cue: "connecting", working: true)
+                        .modifier(Landing(letter: self.letter))
+                        .frame(maxWidth: .infinity, minHeight: 64)
+                        .zIndex(1)
+                }
                 HStack(spacing: 12) {
                     if let onClose { RoundButton(icon: "chevron.left", label: "返回", action: onClose) }
                     Text("我的电脑").font(.title2.weight(.semibold))

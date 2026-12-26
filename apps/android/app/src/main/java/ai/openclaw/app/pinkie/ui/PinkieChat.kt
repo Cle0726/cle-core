@@ -136,7 +136,8 @@ internal fun ChatPane(
           .fillMaxSize()
           .hazeSource(behind)
           .statusBarsPadding()
-          .padding(top = 68.dp),
+          .padding(top = 68.dp)
+          .riseIn(true),
       horizontalAlignment = Alignment.CenterHorizontally,
     ) {
       desk()
@@ -153,7 +154,8 @@ internal fun ChatPane(
           .onSizeChanged { floating = it.height }
           .navigationBarsPadding()
           .imePadding()
-          .padding(start = 14.dp, end = 14.dp, bottom = 10.dp),
+          .padding(start = 14.dp, end = 14.dp, bottom = 10.dp)
+          .riseIn(true),
       verticalArrangement = Arrangement.spacedBy(10.dp),
       horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -187,7 +189,7 @@ internal fun ChatPane(
 
 /** A new line comes up from below. */
 @Composable
-internal fun Modifier.riseIn(fresh: Boolean): Modifier {
+private fun Modifier.riseIn(fresh: Boolean): Modifier {
   val left = remember { Animatable(if (fresh) 1f else 0f) }
   LaunchedEffect(Unit) { left.animateTo(0f, spring(dampingRatio = 0.78f, stiffness = 320f)) }
   return graphicsLayer {

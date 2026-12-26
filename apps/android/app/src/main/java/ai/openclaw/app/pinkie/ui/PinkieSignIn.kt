@@ -48,6 +48,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalAutofillManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentType
@@ -154,6 +156,7 @@ internal fun SignInScreen(app: NodeApp) {
 
   val behind = rememberHazeState()
   val card = RoundedCornerShape(36.dp)
+  val letter = LocalLetter.current
   Box(modifier = Modifier.fillMaxSize()) {
     AirMail(Modifier.hazeSource(behind))
     Column(
@@ -169,7 +172,9 @@ internal fun SignInScreen(app: NodeApp) {
         val points = minOf(maxHeight.value * 0.62f, maxWidth.value / 3.55f, 96f)
         if (points > 14f) {
           Box(Modifier.fillMaxSize().padding(top = minOf(maxHeight * 0.18f, 64.dp)), contentAlignment = Alignment.Center) {
-            RibbonTitle(cue = step.name, points = points, working = action.busy)
+            Box(Modifier.onGloballyPositioned { letter.from = it.boundsInWindow() }) {
+              RibbonTitle(cue = step.name, points = points, working = action.busy)
+            }
           }
         }
       }

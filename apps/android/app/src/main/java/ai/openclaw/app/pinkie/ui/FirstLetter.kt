@@ -9,6 +9,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -50,6 +51,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -68,6 +71,16 @@ internal fun AirMail(modifier: Modifier) {
     alpha = if (dark) 0.22f else 1f,
   )
 }
+
+internal fun pageTurn(
+  page: Int,
+  distance: Float,
+): Int =
+  when {
+    distance < -45f -> minOf(2, page + 1)
+    distance > 45f -> maxOf(0, page - 1)
+    else -> page
+  }
 
 internal fun nextPractice(
   step: Int,
@@ -103,7 +116,19 @@ internal fun FirstLetter(
           TextButton(onClick = onEnd) { Text("跳过", color = LocalGlass.current.primary) }
         }
         Spacer(Modifier.weight(1.3f))
-        AnimatedContent(targetState = page, label = "welcome") { index ->
+        val turn =
+          Modifier.pointerInput(page) {
+            var distance = 0f
+            detectHorizontalDragGestures(
+              onDragStart = { distance = 0f },
+              onDragEnd = {
+                val next = pageTurn(page, distance / density)
+                if (next != page) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                page = next
+              },
+            ) { _, dx -> distance += dx }
+          }
+        AnimatedContent(targetState = page, modifier = turn, label = "welcome") { index ->
           Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
             BoxWithConstraints(Modifier.fillMaxWidth().height(206.dp), contentAlignment = Alignment.Center) {
               if (index == 0) {
@@ -168,6 +193,7 @@ private fun Practice(
         .size(size, maxOf(62.dp, size / 1.55f))
         .jelly(source)
         .glass(behind, RoundedCornerShape(22.dp))
+        .semantics { contentDescription = if (control) "练习接管" else "练习收窗" }
         .clickable(interactionSource = source, indication = null, onClick = cycle)
         .pointerInput(control) {
           var delta = Offset.Zero
@@ -181,7 +207,7 @@ private fun Practice(
       if (dock) {
         Icon(PocketGlyph.KeyboardArrowLeft, "拉回", tint = LocalGlass.current.primary)
       } else {
-        Image(painterResource(R.drawable.pinkie_airmail), "练习窗口", Modifier.fillMaxSize().clip(RoundedCornerShape(16.dp)), alignment = Alignment.BottomCenter, contentScale = ContentScale.Crop)
+        Image(painterResource(R.drawable.pinkie_airmail), null, Modifier.fillMaxSize().clip(RoundedCornerShape(16.dp)), alignment = Alignment.BottomCenter, contentScale = ContentScale.Crop)
         if (control) {
           if (step == 0) Image(painterResource(R.drawable.pinkie_curl), null, Modifier.size(40.dp))
           Text(

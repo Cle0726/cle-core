@@ -42,7 +42,8 @@ fun PinkieApp(viewModel: MainViewModel) {
   LaunchedEffect(Unit) { withContext(Dispatchers.IO) { app.classReminders.run() } }
 
   val taps = remember { Taps() }
-  CompositionLocalProvider(LocalTaps provides taps) {
+  val letter = remember { LetterFlight() }
+  CompositionLocalProvider(LocalTaps provides taps, LocalLetter provides letter) {
     Box(Modifier.fillMaxSize()) {
       Backdrop {
         if (session == null) {
