@@ -4,37 +4,68 @@ func ribbonPosition(_ x: CGFloat, width: CGFloat) -> CGFloat {
     min(1, max(0, x / max(1, width)))
 }
 
+enum InkState {
+    case name, thinking, pointer
+
+    static func choose(pending: Bool, operating: Bool, controlled: Bool) -> Self {
+        if controlled { return .name }
+        if operating { return .pointer }
+        return pending ? .thinking : .name
+    }
+}
+
 struct RibbonTitle: View {
     let cue: String
     var points: CGFloat = 34
     var working = false
+    var state: InkState = .name
     @Environment(\.accessibilityReduceMotion) private var still
     @State private var phase: CGFloat = 0
+    @State private var previous: InkState = .name
+    @State private var from: InkState = .name
+    @State private var resume: CGFloat?
     @GestureState private var finger: CGFloat?
 
     var body: some View {
         let width = self.points * 3.52
-        RibbonInk(points: self.points, working: self.working, progress: self.finger ?? self.phase)
+        RibbonInk(
+            state: self.finger == nil ? self.state : .name, from: self.from,
+            progress: self.finger ?? (self.still || self.working ? 1 : self.phase))
             .frame(width: width, height: self.points * 1.37)
             .contentShape(.rect)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Pinkie")
             .simultaneousGesture(DragGesture(minimumDistance: 8).updating(self.$finger) { value, drag, _ in
                 guard abs(value.translation.width) > abs(value.translation.height) else { return }
                 drag = ribbonPosition(value.location.x, width: width)
+            }.onEnded { value in
+                if abs(value.translation.width) > abs(value.translation.height) {
+                    self.resume = ribbonPosition(value.location.x, width: width)
+                }
             })
-            .task(id: "\(self.cue)-\(self.working)-\(self.still)-\(self.finger == nil)") {
-                guard !self.still else { self.phase = 1; return }
+            .task(id: "\(self.cue)-\(self.state)-\(self.still)-\(self.finger == nil)") {
                 guard self.finger == nil else { return }
-                self.phase = 0
-                try? await Task.sleep(for: .milliseconds(24))
+                self.from = self.previous
+                self.previous = self.state
+                let start = self.state == .name ? self.resume ?? 0 : 0
+                self.resume = nil
+                guard !self.still else { self.phase = 1; return }
+                self.phase = start
+                try? await Task.sleep(for: .milliseconds(16))
                 guard !Task.isCancelled else { return }
-                withAnimation(.linear(duration: self.points > 40 ? 1.34 : 0.98)) { self.phase = 1 }
+                let duration: Double = switch self.state {
+                case .name: self.points > 40 ? 1.72 : 1.18
+                case .thinking: 2.42
+                case .pointer: 0.72
+                }
+                withAnimation(.linear(duration: duration * Double(1 - start))) { self.phase = 1 }
             }
     }
 }
 
 private struct RibbonInk: View, Animatable {
-    let points: CGFloat
-    let working: Bool
+    let state: InkState
+    let from: InkState
     var progress: CGFloat
     nonisolated var animatableData: CGFloat {
         get { self.progress }
@@ -42,56 +73,41 @@ private struct RibbonInk: View, Animatable {
     }
 
     var body: some View {
-        let lift = max(0, sin(.pi * self.progress))
-        Text("Pinkie")
-            .font(.custom("CormorantGaramondLight-MediumItalic", fixedSize: self.points))
-            .foregroundStyle(.tint)
-            .minimumScaleFactor(0.6).lineLimit(1)
-            .scaleEffect(1 + 0.055 * lift)
-            .rotationEffect(.degrees(Double((self.progress - 0.5) * 12 * lift)))
-            .offset(y: -self.points * (0.055 + 0.07 * lift))
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .overlay {
-                Canvas { context, size in
-                    let gold = Color(red: 0.75, green: 0.54, blue: 0.28)
-                    let w = size.width
-                    let h = size.height
-                    func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: w * x, y: h * y) }
-                    var line = Path()
-                    line.move(to: point(0.12, 0.85))
-                    line.addCurve(to: point(0.5, 0.85), control1: point(0.28, 0.71), control2: point(0.42, 0.94))
-                    line.addCurve(to: point(0.5, 0.85), control1: point(0.59, 0.61), control2: point(0.59, 1))
-                    line.addCurve(to: point(0.5, 0.85), control1: point(0.41, 0.61), control2: point(0.41, 1))
-                    line.addCurve(to: point(0.88, 0.85), control1: point(0.64, 0.96), control2: point(0.77, 0.70))
-                    let thread = line.trimmedPath(from: 0, to: self.progress)
-                    let pen = StrokeStyle(lineWidth: max(0.85, h * 0.015), lineCap: .round)
-                    let ink = self.working ? Color.accentColor : gold
-                    context.stroke(line, with: .color(gold.opacity(0.23)), style: pen)
-                    context.stroke(thread, with: .color(ink.opacity(0.78)), style: pen)
-                    func star(_ center: CGPoint, _ radius: CGFloat) -> Path {
-                        var path = Path()
-                        for n in 0...7 {
-                            let angle = CGFloat(n) * .pi / 4
-                            let r = n.isMultiple(of: 2) ? radius : radius * 0.34
-                            let next = CGPoint(x: center.x + r * cos(angle), y: center.y + r * sin(angle) * 1.22)
-                            if n == 0 { path.move(to: next) } else { path.addLine(to: next) }
-                        }
-                        path.closeSubpath()
-                        return path
+        if let art = Copperplate.shared {
+            let p = self.progress
+            let ink = Glass.accent
+            Canvas { c, size in
+                c.translateBy(x: 0, y: size.height * 0.125)
+                c.scaleBy(x: size.width / 1200, y: size.height * 0.75 / 470)
+                switch self.state {
+                case .name: art.sign(c, progress: p, ink: ink)
+                case .thinking:
+                    if p < 0.13 {
+                        var title = c
+                        let k = 1 - p / 0.13
+                        title.translateBy(x: (1 - k) * 600, y: (1 - k) * 230)
+                        title.scaleBy(x: k, y: k)
+                        art.sign(title, progress: 1, ink: ink)
                     }
-                    for side: CGFloat in [-1, 1] {
-                        let x = 0.5 + side * (0.42 + 0.03 * lift)
-                        let center = point(x, 0.46 - 0.18 * lift)
-                        context.fill(star(center, h * 0.075), with: .color(ink))
-                        let blue = point(x - side * 0.03, 0.58 - 0.5 * lift)
-                        let r = h * 0.045 * lift
-                        let bead = CGRect(x: blue.x - r, y: blue.y - r, width: r * 2, height: r * 2)
-                        context.fill(Path(ellipseIn: bead), with: .color(Color(red: 0.44, green: 0.67, blue: 0.75)))
+                    art.picture(c, progress: max(0, (p - 0.07) / 0.93), ink: ink)
+                case .pointer:
+                    if self.from == .thinking, p < 0.27 { art.picture(c, progress: 1, ink: ink) }
+                    if p > 0.12, p < 0.77 {
+                        c.opacity = Double(min(1, (p - 0.12) / 0.2, (0.77 - p) / 0.18))
+                        art.morph(c, progress: (p - 0.12) / 0.48, ink: ink)
                     }
-                    if let tip = thread.currentPoint, lift > 0 {
-                        context.fill(star(tip, h * 0.14 * lift), with: .color(gold))
-                    }
-                }.allowsHitTesting(false).accessibilityHidden(true)
+                }
             }
+            .scaleEffect(x: 1, y: 4.0 / 3.0)
+            .overlay {
+                if self.state == .pointer {
+                    Image("pinkie_curl").resizable().scaledToFit().frame(width: 39, height: 39)
+                        .opacity(Double(max(0, min(1, (p - 0.58) / 0.17))))
+                        .offset(y: 5 * max(0, min(1, (p - 0.64) / 0.36)))
+                }
+            }
+        } else {
+            Text("Pinkie").font(.custom("CormorantGaramondLight-MediumItalic", fixedSize: 34)).foregroundStyle(.tint)
+        }
     }
 }

@@ -69,7 +69,6 @@ internal fun CardPreview(
   ) {
     Column(modifier = Modifier.padding(horizontal = 4.dp)) {
       Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        if (!card.isNotice) Mascot(Mood.Ask, 24.dp)
         Text(kind, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
       }
       Text(card.title.ifBlank { card.body }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = if (quick) 4 else 2, overflow = TextOverflow.Ellipsis)

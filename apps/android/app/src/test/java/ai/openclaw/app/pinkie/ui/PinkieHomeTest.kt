@@ -17,6 +17,14 @@ import java.time.LocalDateTime
 
 class PinkieHomeTest {
   @Test
+  fun signatureFollowsRealWorkAndYieldsToManualControl() {
+    assertEquals(Signature.Name, signature(false, false, false))
+    assertEquals(Signature.Thinking, signature(true, false, false))
+    assertEquals(Signature.Pointer, signature(true, true, false))
+    assertEquals(Signature.Name, signature(true, true, true))
+  }
+
+  @Test
   fun titleScaleHandlesKeyboardCollapseAndRotation() {
     assertEquals(1f, titleRatio(42f, 0f))
     assertEquals(1f, titleRatio(20f, 45f))

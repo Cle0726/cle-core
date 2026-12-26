@@ -22,16 +22,12 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
-// Pinkie follows the work: thinking beside the wait, the pointer beside what is being written or
-// operated, a look at you when it needs a yes, one smile when it is done. Idle, it is not there.
+// Pending work is illustrated once in RibbonTitle, never with a second avatar.
 
 internal enum class Mood(
   val picture: Int,
 ) {
-  Think(R.drawable.pinkie_peek),
   Pointer(R.drawable.pinkie_curl),
-  Ask(R.drawable.pinkie_peek),
-  Done(R.drawable.pinkie_wink),
 }
 
 /** One handoff per state change; the pointer never loops over the user's screen. */

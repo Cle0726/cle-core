@@ -25,6 +25,9 @@ targets:
         buildPhase: resources
       # The conversation protocol is the core's own; only the pages are ours.
       - path: ../Sources/Chat/IOSGatewayChatTransport.swift
+      - path: ../../shared/PinkieInk/engraving
+        type: folder
+        buildPhase: resources
       # School timetable scripts, shared with the Android app.
       - path: ../../shared/PinkieTimetable/assets/kebiao
         type: folder

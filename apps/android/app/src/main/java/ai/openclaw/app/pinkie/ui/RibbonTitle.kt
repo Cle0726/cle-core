@@ -1,10 +1,13 @@
 package ai.openclaw.app.pinkie.ui
 
+import ai.openclaw.app.R
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
@@ -17,117 +20,138 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathMeasure
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlin.math.PI
-import kotlin.math.sin
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 internal fun ribbonPosition(
   x: Float,
   width: Int,
 ): Float = (x / width.coerceAtLeast(1)).coerceIn(0f, 1f)
 
-// Keep the shaped italic word intact. Only the thread below it and its reflections travel.
+internal enum class Signature { Name, Thinking, Pointer }
+
+internal fun signature(
+  pending: Boolean,
+  operating: Boolean,
+  controlled: Boolean,
+): Signature =
+  when {
+    controlled -> Signature.Name
+    operating -> Signature.Pointer
+    pending -> Signature.Thinking
+    else -> Signature.Name
+  }
+
 @Composable
 internal fun RibbonTitle(
   cue: String,
   points: Float = 34f,
   working: Boolean = false,
+  state: Signature = Signature.Name,
 ) {
-  val ink = accent(androidx.compose.foundation.isSystemInDarkTheme())
-  val gold = Color(0xFFC08A48)
+  val color = accent(isSystemInDarkTheme())
+  val context = LocalContext.current
+  var copper by remember { mutableStateOf<Copperplate?>(null) }
+  var failed by remember { mutableStateOf(false) }
+  LaunchedEffect(Unit) {
+    copper = withContext(Dispatchers.Default) { runCatching { Copperplate.load(context) }.getOrNull() }
+    failed = copper == null
+  }
   val pen = remember { Animatable(0f) }
   var finger by remember { mutableStateOf<Float?>(null) }
-  LaunchedEffect(cue, working, finger == null) {
-    if (finger == null) {
-      pen.snapTo(0f)
-      pen.animateTo(1f, tween(if (points > 40) 1340 else 980, easing = LinearEasing))
-    }
+  var resume by remember { mutableStateOf<Float?>(null) }
+  var previous by remember { mutableStateOf(Signature.Name) }
+  var from by remember { mutableStateOf(Signature.Name) }
+  LaunchedEffect(cue, state, copper, finger == null) {
+    if (copper == null || finger != null) return@LaunchedEffect
+    from = previous
+    previous = state
+    val start = if (state == Signature.Name) resume ?: 0f else 0f
+    resume = null
+    val duration =
+      when (state) {
+        Signature.Thinking -> 2420
+        Signature.Pointer -> 720
+        Signature.Name -> if (points > 40f) 1720 else 1180
+      }
+    pen.snapTo(start)
+    pen.animateTo(1f, tween((duration * (1f - start)).toInt().coerceAtLeast(1), easing = LinearEasing))
   }
-  val p = finger ?: pen.value
-  val lift = sin(PI * p).toFloat().coerceAtLeast(0f)
   Box(
     Modifier
       .size((points * 3.52f).dp, (points * 1.37f).dp)
+      .semantics { contentDescription = "Pinkie" }
       .pointerInput(Unit) {
         detectHorizontalDragGestures(
           onDragStart = { finger = ribbonPosition(it.x, size.width) },
-          onDragEnd = { finger = null },
+          onDragEnd = {
+            resume = finger
+            finger = null
+          },
           onDragCancel = { finger = null },
         ) { change, _ -> finger = ribbonPosition(change.position.x, size.width) }
       },
     contentAlignment = Alignment.Center,
   ) {
-    Text(
-      "Pinkie",
-      fontFamily = cormorant,
-      fontWeight = FontWeight.Medium,
-      fontStyle = FontStyle.Italic,
-      fontSize = points.sp,
-      lineHeight = (points * 1.08f).sp,
-      maxLines = 1,
-      color = ink,
-      modifier =
-        Modifier.graphicsLayer {
-          translationY = -size.height * (0.055f + 0.07f * lift)
-          rotationZ = (p - 0.5f) * 12f * lift
-          scaleX = 1f + 0.055f * lift
-          scaleY = scaleX
-        },
-    )
-    Canvas(Modifier.fillMaxSize()) {
-      val w = size.width
-      val h = size.height
-      val baseline = h * 0.85f
-      val arc =
-        Path().apply {
-          moveTo(w * 0.12f, baseline)
-          cubicTo(w * 0.28f, h * 0.71f, w * 0.42f, h * 0.94f, w * 0.5f, baseline)
-          cubicTo(w * 0.59f, h * 0.61f, w * 0.59f, h, w * 0.5f, baseline)
-          cubicTo(w * 0.41f, h * 0.61f, w * 0.41f, h, w * 0.5f, baseline)
-          cubicTo(w * 0.64f, h * 0.96f, w * 0.77f, h * 0.7f, w * 0.88f, baseline)
-        }
-      val measure = PathMeasure().apply { setPath(arc, false) }
-      val thread = Path()
-      measure.getSegment(0f, measure.length * p, thread, true)
-      val stroke = Stroke(width = (h * 0.015f).coerceAtLeast(0.85.dp.toPx()), cap = StrokeCap.Round)
-      drawPath(arc, gold.copy(alpha = 0.23f), style = stroke)
-      drawPath(thread, if (working) ink else gold, alpha = 0.78f, style = stroke)
-
-      fun spark(
-        at: Offset,
-        radius: Float,
-        color: Color,
-      ) {
-        val star =
-          Path().apply {
-            for (n in 0..7) {
-              val angle = n * PI / 4
-              val r = if (n % 2 == 0) radius else radius * 0.34f
-              val x = at.x + r * kotlin.math.cos(angle).toFloat()
-              val y = at.y + r * sin(angle).toFloat() * 1.22f
-              if (n == 0) moveTo(x, y) else lineTo(x, y)
+    val art = copper
+    if (failed) Text("Pinkie", fontFamily = cormorant, fontWeight = FontWeight.Medium, fontStyle = FontStyle.Italic, fontSize = points.sp, color = color)
+    if (art != null) {
+      Canvas(Modifier.fillMaxSize()) {
+        val p = finger ?: pen.value
+        val ink = color.toArgb()
+        drawIntoCanvas { target ->
+          val c = target.nativeCanvas
+          c.save()
+          c.scale(size.width / 1200f, size.height / 470f)
+          when {
+            finger != null -> art.sign(c, p, ink)
+            state == Signature.Name -> art.sign(c, if (working) 1f else p, ink)
+            state == Signature.Thinking -> {
+              if (p < 0.13f) {
+                val k = 1f - p / 0.13f
+                c.save()
+                c.scale(k, k, 600f, 230f)
+                art.sign(c, 1f, ink)
+                c.restore()
+              }
+              art.portrait(c, ((p - 0.07f) / 0.93f).coerceAtLeast(0f), ink)
             }
-            close()
+            p < 0.77f -> {
+              if (from == Signature.Thinking && p < 0.27f) art.portrait(c, 1f, ink)
+              if (p > 0.12f) {
+                c.saveLayerAlpha(null, (255 * minOf((p - 0.12f) / 0.2f, (0.77f - p) / 0.18f).coerceIn(0f, 1f)).toInt())
+                art.morph(c, (p - 0.12f) / 0.48f, ink)
+                c.restore()
+              }
+            }
           }
-        drawPath(star, color)
+          c.restore()
+        }
       }
-      for (side in listOf(-1, 1)) {
-        val x = w * (0.5f + side * (0.42f + 0.03f * lift))
-        spark(Offset(x, h * (0.46f - 0.18f * lift)), h * 0.075f, if (working) ink else gold)
-        if (lift > 0f) drawCircle(Color(0xFF6FAABF), h * 0.045f * lift, Offset(x - side * w * 0.03f, h * (0.58f - 0.5f * lift)))
+      if (state == Signature.Pointer && finger == null) {
+        Image(
+          painterResource(R.drawable.pinkie_curl),
+          contentDescription = null,
+          modifier =
+            Modifier.size(39.dp).graphicsLayer {
+              alpha = ((pen.value - 0.58f) / 0.17f).coerceIn(0f, 1f)
+              translationY = 5.dp.toPx() * ((pen.value - 0.64f) / 0.36f).coerceIn(0f, 1f)
+            },
+        )
       }
-      if (lift > 0f) spark(measure.getPosition(measure.length * p), h * 0.14f * lift, gold)
     }
   }
 }

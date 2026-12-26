@@ -38,7 +38,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -195,7 +194,7 @@ internal fun HomeScreen(
         },
       )
     }
-    HomeBar(cue = "$folded:$start", working = running > 0, viewModel = viewModel, connected = connection.isConnected, behind = behind, onSessions = { sheet = HomeSheet.SESSIONS }, onScreen = { fullScreen = true }, onMenu = { sheet = HomeSheet.MENU })
+    HomeBar(state = signature(running > 0, connection.isConnected && (live.working != null || toolLabel(tools) == "正在操作电脑"), live.control != null), viewModel = viewModel, connected = connection.isConnected, behind = behind, onSessions = { sheet = HomeSheet.SESSIONS }, onScreen = { fullScreen = true }, onMenu = { sheet = HomeSheet.MENU })
     if (!expanded && watching && connection.isConnected && live.available && showMini(start, hiddenSince, pinned)) {
       BoxWithConstraints(
         modifier =
@@ -283,8 +282,7 @@ internal fun AskForReminders() {
 /** Three floating pieces: menu, who you are talking to, the computer. */
 @Composable
 private fun HomeBar(
-  cue: String,
-  working: Boolean,
+  state: Signature,
   viewModel: MainViewModel,
   connected: Boolean,
   behind: HazeState,
@@ -312,14 +310,13 @@ private fun HomeBar(
           .weight(1f, fill = false)
           .launchLetter()
           .jelly(pill, down = 0.96f)
-          .clip(CircleShape)
           .clickable(interactionSource = pill, indication = LocalIndication.current, onClickLabel = "对话列表 · " + sessionTitle(sessionKey, mainKey, sessions), onClick = onSessions)
           .heightIn(min = 44.dp)
           .padding(horizontal = 12.dp),
       horizontalAlignment = Alignment.CenterHorizontally,
       verticalArrangement = Arrangement.Center,
     ) {
-      RibbonTitle(cue = cue, working = working)
+      RibbonTitle(cue = sessionKey, state = state)
     }
     RoundButton(PocketGlyph.DesktopWindows, "看电脑", behind, enabled = connected, onClick = onScreen)
   }

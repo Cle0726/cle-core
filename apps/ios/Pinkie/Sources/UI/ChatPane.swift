@@ -28,7 +28,7 @@ struct ChatPane<Desk: View>: View {
     /// Scrolled up far enough that the newest line is out of sight.
     @State private var away = false
     @State private var previous: UUID?
-    @State private var wink: UUID?
+    @State private var delivered: UUID?
     @State private var activeSession: String?
     /// Which picked file is not in the message, and why. Goes with the next change to the composer.
     @State private var refusal: String? = nil
@@ -79,17 +79,11 @@ struct ChatPane<Desk: View>: View {
                 // Pinkie's finished reply replaces the text that was streaming, so it does not rise twice.
                 ForEach(self.rows) { message in
                     MessageRow(message: message)
-                        .overlay(alignment: .bottomTrailing) {
-                            if message.id == self.wink {
-                                HandoffMark(pointer: false, done: true).frame(width: 36, height: 36)
-                            }
-                        }
                         .transition(message.role.lowercased() == "user" ? self.rise : .identity)
                 }
                 if let text = liveReply(self.chat.streamingAssistantText, after: self.rows) { Said(text: text, done: false).transition(self.rise) }
                 if self.chat.pendingRunCount > 0, self.chat.streamingAssistantText?.isEmpty != false {
                     HStack(spacing: 8) {
-                        HandoffMark(pointer: false).frame(width: 36, height: 36)
                         Text(toolLabel(self.chat.pendingToolCalls.last?.name)).foregroundStyle(Glass.inkSoft)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -104,17 +98,15 @@ struct ChatPane<Desk: View>: View {
         .task(id: self.chat.pendingRunCount > 0) {
             let assistant = self.rows.last { $0.role == "assistant" }?.id
             if self.chat.pendingRunCount > 0 {
-                self.wink = nil
                 self.previous = assistant
                 self.activeSession = self.chat.sessionKey
             } else if self.activeSession == self.chat.sessionKey {
                 self.activeSession = nil
                 guard let assistant, assistant != self.previous, self.chat.errorText == nil, !self.chat.isLoading else { return }
-                self.wink = assistant
-                try? await Task.sleep(for: .milliseconds(1500))
-                self.wink = nil
+                self.delivered = assistant
             }
         }
+        .sensoryFeedback(.success, trigger: self.delivered)
         // What was just said is always brought up; the rest only while the newest line is in sight.
         .onChange(of: self.rows.count(where: { $0.role.lowercased() == "user" })) { toLatest() }
         .onChange(of: self.rows.count) { if !self.away { toLatest() } }
@@ -274,7 +266,7 @@ private struct Said: View {
             .padding(.horizontal, 5)
             .padding(.vertical, 7)
             .overlay(alignment: .bottomTrailing) {
-                if !self.done { HandoffMark(pointer: true).frame(width: 23, height: 23).offset(x: 8, y: 6) }
+                if !self.done { HandoffMark().frame(width: 23, height: 23).offset(x: 8, y: 6) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
     }

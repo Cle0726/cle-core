@@ -86,9 +86,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -221,18 +223,15 @@ private fun Messages(
   val assistant = remember(messages) { messages.lastOrNull { it.role == "assistant" && showsSomething(it) }?.id }
   var previous by remember(sessionKey) { mutableStateOf<String?>(null) }
   var active by remember(sessionKey) { mutableStateOf(false) }
-  var wink by remember(sessionKey) { mutableStateOf<String?>(null) }
+  val haptic = LocalHapticFeedback.current
   LaunchedEffect(sessionKey, running > 0) {
     if (running > 0) {
       previous = assistant
       active = true
-      wink = null
     } else if (active) {
       active = false
       if (deliveredReply(previous, assistant, !failure.isNullOrBlank() || loading)) {
-        wink = assistant
-        delay(1500)
-        wink = null
+        haptic.performHapticFeedback(HapticFeedbackType.Confirm)
       }
     }
   }
@@ -265,7 +264,6 @@ private fun Messages(
           when (item) {
             is ChatTimelineItem.Message -> {
               MessageRow(item.message)
-              if (item.message.id == wink) Mascot(Mood.Done, 36.dp, Modifier.align(Alignment.BottomEnd).offset(x = 32.dp))
             }
             is ChatTimelineItem.StreamingAssistant -> PinkieText(item.text, streaming = true)
             is ChatTimelineItem.PendingTools -> Working(toolLabel(item.toolCalls))
@@ -453,7 +451,6 @@ private fun Picture(base64: String) {
 @Composable
 private fun Working(label: String) {
   Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-    Mascot(if (label == "正在操作电脑") Mood.Pointer else Mood.Think, 36.dp)
     Text(label, style = MaterialTheme.typography.bodyMedium, color = LocalGlass.current.inkSoft)
   }
 }
