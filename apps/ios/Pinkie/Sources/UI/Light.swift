@@ -13,6 +13,16 @@ enum LensLight: String, CaseIterable, Identifiable {
         case .iris: "pinkie_iris"
         }
     }
+    // Normalized to the artwork bounds, not the conversation viewport.
+    var charm: (asset: String, rect: CGRect)? {
+        switch self {
+        case .folio: nil
+        case .mist: ("charm_haze", CGRect(x: 0.014, y: 0.584, width: 0.12, height: 0.071))
+        case .pine: ("charm_pine", CGRect(x: 0.164, y: 0.038, width: 0.09, height: 0.06))
+        case .iris: ("charm_iris", CGRect(x: 0.23, y: 0.022, width: 0.1, height: 0.06))
+        }
+    }
+
     var ink: Color { Glass.both(self.values.ink, self.values.ink) }
     var accent: Color { Glass.both(self.values.accent, self.values.glint) }
     var sky: [Color] { [Glass.both(self.values.sky, self.values.dusk), Glass.both(self.middle, 0x121923), Glass.both(self.values.ground, self.values.night)] }

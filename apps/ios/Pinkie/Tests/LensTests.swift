@@ -34,3 +34,12 @@ import Testing
     #expect(planShare(20, 20) == 1)
     #expect(planShare(0, 0) == 0)
 }
+
+@Test func miniWindowDistinguishesDockingFromStowing() {
+    #expect(parkSide(x: 44, left: -180, dx: 44, dy: 6, speed: 0) == 1)
+    #expect(parkSide(x: -230, left: -180, dx: -50, dy: 3, speed: 0) == -1)
+    #expect(parkSide(x: -15, left: -180, dx: 60, dy: 7, speed: 1200) == 1)
+    #expect(parkSide(x: -15, left: -180, dx: 60, dy: 7, speed: 800) == 0)
+    #expect(parkSide(x: 50, left: -180, dx: 50, dy: 75, speed: 1800) == 0)
+    #expect(parkSide(x: -80, left: -180, dx: -100, dy: 0, speed: -1900) == 0)
+}

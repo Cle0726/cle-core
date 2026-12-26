@@ -74,8 +74,6 @@ internal fun Desk(
   watching: Boolean,
   expanded: Boolean,
   task: String?,
-  table: Timetable,
-  onSchedule: () -> Unit,
   onSessions: () -> Unit,
   onFold: (Boolean) -> Unit,
   onOpen: () -> Unit,
@@ -164,15 +162,15 @@ internal fun Desk(
               .then(take.modifier)
               .jelly(source, down = 0.9f)
               .clip(CircleShape)
-              .background(if (open) colors.primary else colors.fill)
+              .background(if (open) colors.glassFallback else colors.fill)
               .clickable(interactionSource = source, indication = LocalIndication.current, enabled = open, onClick = take.click)
               .heightIn(min = 44.dp)
               .padding(horizontal = 14.dp),
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {
-          Icon(PocketGlyph.Hand, null, Modifier.size(18.dp), tint = if (open) colors.onPrimary else colors.inkSoft)
-          Text(if (state.control?.mine == true) "继续操作" else "接管", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = if (open) colors.onPrimary else colors.inkSoft)
+          Icon(PocketGlyph.Hand, null, Modifier.size(18.dp), tint = if (open) colors.primary else colors.inkSoft)
+          Text(if (state.control?.mine == true) "继续操作" else "接管", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = if (open) colors.primary else colors.inkSoft)
         }
         val collapse = remember { MutableInteractionSource() }
         IconButton(onClick = fold, interactionSource = collapse, modifier = Modifier.size(44.dp).jelly(collapse)) {
@@ -180,7 +178,6 @@ internal fun Desk(
         }
       }
     }
-    if (expanded) NextClass(table, onSchedule)
   }
 }
 
@@ -222,7 +219,7 @@ private fun DeskPicture(
 }
 
 @Composable
-private fun NextClass(
+internal fun NextClass(
   table: Timetable,
   onSchedule: () -> Unit,
 ) {
@@ -244,10 +241,10 @@ private fun NextClass(
     Modifier
       .fillMaxWidth()
       .heightIn(min = 44.dp)
+      .padding(start = 12.dp, end = if (PinkieSkin.light == Light.Folio) 38.dp else 12.dp)
       .clip(CircleShape)
-      .background(LocalGlass.current.glass)
       .clickable(onClickLabel = "打开课表", onClick = onSchedule)
-      .padding(horizontal = 12.dp),
+      .padding(horizontal = 8.dp),
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(8.dp),
   ) {

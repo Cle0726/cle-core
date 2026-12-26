@@ -34,8 +34,13 @@ struct HomeView: View {
             VStack(spacing: 0) {
                 self.bar
                 self.desk(expanded: expanded, flexible: room && !waiting)
-                self.conversation
+                MistTray(expanded: expanded, onFold: {
+                    if room && !waiting { self.fold(expanded) } else { self.full = true }
+                }) {
+                    self.conversation
+                }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .padding(.top, 12)
                     .overlay(alignment: .topTrailing) {
                         let since = self.model.live.state.since
                         if !expanded, self.watching, self.connected, self.model.live.state.available, since > 0, since != self.hiddenSince {
@@ -150,7 +155,9 @@ struct HomeView: View {
     @ViewBuilder private var conversation: some View {
         if let chat = self.model.chat {
             ChatPane(chat: chat, cards: self.model.cards, member: self.model.membership, onPlans: { self.plans = true }, onOpen: { self.card = $0 }, onActions: { self.sheet = .actions }) {
-                DeskActions(onPick: self.pick).padding(.horizontal, 20)
+                DeskActions(onPick: self.pick)
+                    .background(Glass.pane, in: .rect(cornerRadius: 24))
+                    .padding(.horizontal, 20)
             }
         } else {
             ProgressView()
@@ -162,18 +169,14 @@ struct HomeView: View {
             RoundButton(icon: "line.3.horizontal", label: "菜单") { self.sheet = .menu }
             Spacer(minLength: 8)
             Button { self.sheet = .chats } label: {
-                VStack(spacing: 0) {
-                    Text("Pinkie").font(.custom("CormorantGaramondLight-MediumItalic", fixedSize: 28)).foregroundStyle(.tint)
-                    HStack(spacing: 4) {
-                        Text(sessionTitle(self.model.chat?.sessionKey ?? self.model.mainKey, mainKey: self.model.mainKey, sessions: self.model.chat?.sessions ?? []))
-                            .font(.footnote.weight(.medium)).lineLimit(1)
-                        PocketGlyph("chevron.down", 15).font(.caption.weight(.semibold))
-                    }
-                }
-                .frame(minHeight: 44)
+                Text("Pinkie")
+                    .font(.custom("CormorantGaramondLight-MediumItalic", fixedSize: 34))
+                    .foregroundStyle(.tint)
+                    .frame(minWidth: 112, minHeight: 44)
                 .contentShape(.rect)
             }
             .buttonStyle(Jelly(down: 0.96))
+            .accessibilityValue(sessionTitle(self.model.chat?.sessionKey ?? self.model.mainKey, mainKey: self.model.mainKey, sessions: self.model.chat?.sessions ?? []))
             .accessibilityHint("对话列表")
             Spacer(minLength: 8)
             RoundButton(icon: "desktopcomputer", label: "看电脑") { self.full = true }.disabled(!self.connected).opacity(self.connected ? 1 : 0.5)
