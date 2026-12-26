@@ -8,6 +8,7 @@ struct HomeView: View {
     }
 
     let model: PinkieModel
+    let letter: LetterFlight
     let onComputers: () -> Void
     @Environment(\.scenePhase) private var phase
     @State private var sheet: Sheet?
@@ -34,8 +35,11 @@ struct HomeView: View {
             let room = space.size.height >= 490
             let expanded = showDesk(folded: self.folded, waiting: waiting, room: room)
             VStack(spacing: 0) {
-                self.bar
+                self.bar.zIndex(1)
                 self.desk(expanded: expanded, flexible: room && !waiting)
+                    .scaleEffect(self.arrived || self.still ? 1 : 0.94)
+                    .opacity(self.arrived || self.still ? 1 : 0)
+                    .offset(y: self.arrived || self.still ? 0 : 32)
                 MistTray(expanded: expanded, onFold: {
                     if room && !waiting { self.fold(expanded) } else { self.full = true }
                 }) {
@@ -43,6 +47,8 @@ struct HomeView: View {
                 }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .padding(.top, 12)
+                    .opacity(self.arrived || self.still ? 1 : 0)
+                    .offset(y: self.arrived || self.still ? 0 : 48)
                     .overlay(alignment: .topTrailing) {
                         let since = self.model.live.state.since
                         if !expanded, self.watching, self.connected, self.model.live.state.available, showMini(since: since, hidden: self.hiddenSince, pinned: self.pinned) {
@@ -58,10 +64,8 @@ struct HomeView: View {
                     }
             }
             .frame(width: space.size.width, height: space.size.height)
-            .opacity(self.arrived || self.still ? 1 : 0)
-            .offset(y: self.arrived || self.still ? 0 : 24)
             .onAppear {
-                withAnimation(self.still ? nil : .spring(response: 0.48, dampingFraction: 0.81)) { self.arrived = true }
+                withAnimation(self.still ? nil : .spring(response: 0.52, dampingFraction: 0.81).delay(0.12)) { self.arrived = true }
             }
             .sensoryFeedback(.selection, trigger: self.folded)
         }
@@ -184,6 +188,7 @@ struct HomeView: View {
                     .contentShape(.rect)
             }
             .buttonStyle(Jelly(down: 0.96))
+            .modifier(Landing(letter: self.letter))
             .accessibilityValue(sessionTitle(self.model.chat?.sessionKey ?? self.model.mainKey, mainKey: self.model.mainKey, sessions: self.model.chat?.sessions ?? []))
             .accessibilityHint("对话列表")
             Spacer(minLength: 8)

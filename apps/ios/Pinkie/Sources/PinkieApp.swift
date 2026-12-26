@@ -59,6 +59,7 @@ struct RootView: View {
     let model: PinkieModel
     @Environment(TimetableStore.self) private var timetable
     @State private var choosing = false
+    @State private var letter = LetterFlight()
     @AppStorage("pinkie.letter.read") private var read = false
 
     var body: some View {
@@ -74,14 +75,14 @@ struct RootView: View {
                 TimetableView(store: self.timetable) { self.timetable.shown = false }
             } else if self.model.session == nil {
                 if self.read {
-                    SignInView(model: self.model)
+                    SignInView(model: self.model, letter: self.letter)
                 } else {
                     FirstLetter(returning: false) { self.read = true }
                 }
             } else if self.choosing || self.model.computerId == nil {
-                ComputersView(model: self.model, onClose: self.model.computerId == nil ? nil : { self.choosing = false })
+                ComputersView(model: self.model, letter: self.letter, onClose: self.model.computerId == nil ? nil : { self.choosing = false })
             } else {
-                HomeView(model: self.model) { self.choosing = true }
+                HomeView(model: self.model, letter: self.letter) { self.choosing = true }
             }
         }
         .tint(self.light.accent)

@@ -14,6 +14,12 @@ struct AirMail: View {
     }
 }
 
+func pageTurn(_ page: Int, distance: CGFloat) -> Int {
+    if distance < -45 { return min(2, page + 1) }
+    if distance > 45 { return max(0, page - 1) }
+    return page
+}
+
 func nextPractice(_ step: Int, control: Bool) -> Int {
     (step + 1) % (control ? 2 : 3)
 }
@@ -55,6 +61,11 @@ struct FirstLetter: View {
                             .frame(maxWidth: 304, minHeight: 90, alignment: .top)
                     }
                     .multilineTextAlignment(.center)
+                    .contentShape(.rect)
+                    .simultaneousGesture(DragGesture(minimumDistance: 12).onEnded { value in
+                        guard value.startLocation.y > 206, abs(value.translation.width) > abs(value.translation.height) else { return }
+                        self.page = pageTurn(self.page, distance: value.translation.width)
+                    })
                     .id(self.page)
                     .transition(self.still ? .opacity : .opacity.combined(with: .offset(y: 16)))
                     Spacer(minLength: 22)

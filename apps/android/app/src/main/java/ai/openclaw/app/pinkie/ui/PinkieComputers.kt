@@ -5,6 +5,7 @@ import ai.openclaw.app.NodeApp
 import ai.openclaw.app.pinkie.PinkieDevice
 import ai.openclaw.app.pinkie.PinkieException
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -83,6 +84,11 @@ internal fun ComputersScreen(
       modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
       verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+      if (onBack == null) {
+        Box(Modifier.fillMaxWidth().height(64.dp), contentAlignment = Alignment.Center) {
+          Box(Modifier.launchLetter()) { RibbonTitle("connecting", working = true) }
+        }
+      }
       Row(modifier = Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         if (onBack != null) RoundButton(PocketGlyph.KeyboardArrowLeft, "返回", behind, onClick = onBack)
         Text("我的电脑", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)

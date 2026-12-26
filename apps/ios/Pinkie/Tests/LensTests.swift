@@ -13,9 +13,20 @@ import Testing
 }
 
 @Test func practiceNeverLeavesTheGripOrHandoffStuck() {
+    #expect(pageTurn(0, distance: 100) == 0)
+    #expect(pageTurn(1, distance: -30) == 1)
+    #expect(pageTurn(0, distance: -60) == 1)
+    #expect(pageTurn(2, distance: -100) == 2)
     #expect(nextPractice(2, control: false) == 0)
     #expect(nextPractice(1, control: true) == 0)
     #expect(nextPractice(1, control: false) == 2)
+}
+
+@Test func letterFlightHandlesKeyboardAndRotation() {
+    #expect(titleRatio(from: 42, to: 0) == 1)
+    #expect(titleRatio(from: 20, to: 45) == 1)
+    #expect(titleRatio(from: 94, to: 47) == 2)
+    #expect(titleRatio(from: 640, to: 47) == 2.85)
 }
 
 @Test func lightSurvivesRelaunch() {
