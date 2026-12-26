@@ -342,7 +342,12 @@ internal fun MainPill(
       ),
     contentPadding = PaddingValues(horizontal = 20.dp),
     interactionSource = source,
-    modifier = modifier.jelly(source).heightIn(min = 50.dp).clip(CircleShape).glint(),
+    modifier =
+      modifier
+        .jelly(source)
+        .heightIn(min = 50.dp)
+        .clip(CircleShape)
+        .glint(),
   ) { PillFace(text, busy, done) }
 }
 
