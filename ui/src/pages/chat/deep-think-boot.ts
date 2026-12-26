@@ -70,6 +70,47 @@ function executableLegacyScript(doc: Document, selector: string): boolean {
     /^(?:|module|(?:application|text)\/(?:javascript|ecmascript))$/i.test(script.type.trim()),
   );
 }
+/** The compositor's press animation is local to the trigger, not the menu.
+ * WebKit can dispatch click while translateY/scale is still sampled at the
+ * button's pressed state, even with the reduced-motion transition duration.
+ * Recover the trigger layout edges without stopping its animation or changing
+ * the fixed shell that the Metre popover consumer positions.
+ */
+function menuAnchorRect(anchor: HTMLButtonElement): Pick<DOMRect, "right" | "top"> {
+  const style = anchor.ownerDocument.defaultView?.getComputedStyle(anchor);
+  // Read the local transform before the geometry, in the same style sample.
+  const transform = style?.transform;
+  const origin = style?.transformOrigin.split(" ");
+  const rect = anchor.getBoundingClientRect();
+  if (!transform || transform === "none" || !origin) {
+    return rect;
+  }
+  // Computed CSS transform serializes the positive axis-aligned press
+  // scale/translation as a matrix. Leave any unrelated rotation/skew/3D
+  // perspective alone rather than guessing its layout edges.
+  const match = /^matrix\(([^)]+)\)$/.exec(transform);
+  const values = match?.[1].split(",").map(Number);
+  const ox = Number.parseFloat(origin[0]);
+  const oy = Number.parseFloat(origin[1]);
+  if (
+    values?.length !== 6 ||
+    !values.every(Number.isFinite) ||
+    !Number.isFinite(ox) ||
+    !Number.isFinite(oy)
+  ) {
+    return rect;
+  }
+  const [sx, skewY, skewX, sy, tx, ty] = values;
+  if (sx <= 0 || sy <= 0 || skewX !== 0 || skewY !== 0) {
+    return rect;
+  }
+  const left = rect.left - (1 - sx) * ox - tx;
+  return {
+    right: left + rect.width / sx,
+    top: rect.top - (1 - sy) * oy - ty,
+  };
+}
+
 const PANE = "openclaw-chat-pane";
 const MODES = new Set(["chat", "project", "thinking", "learning", "unrestricted", "metre"]);
 const MODE_SESSION = /^agent:(main|project|thinking|learning|unrestricted|metre):/;
@@ -544,7 +585,7 @@ export function startDeepThink(target: DeepThinkTarget): DeepThinkBoot | null {
     menu.append(panel);
     menu.style.visibility = "hidden";
     doc.body.append(menu);
-    const rect = anchor.getBoundingClientRect();
+    const rect = menuAnchorRect(anchor);
     // The fixed shell has the panel’s explicit layout width, independent
     // of its entrance scale animation. Position the final bounds.
     const box = menu.getBoundingClientRect();
