@@ -32,7 +32,6 @@ import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -65,6 +64,7 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -103,7 +103,8 @@ internal fun HomeScreen(
   val tools by viewModel.chatPendingToolCalls.collectAsState()
   val approvals by viewModel.execApprovals.collectAsState()
   val table by app.timetable.state.collectAsState()
-  val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
+  val owner = LocalLifecycleOwner.current
+  val lifecycle by owner.lifecycle.currentStateFlow.collectAsState()
   val window = LocalWindowInfo.current.containerSize
   val density = LocalDensity.current
   val enoughRoom = with(density) { window.height.toDp() >= 560.dp && WindowInsets.ime.getBottom(this) == 0 }
@@ -186,8 +187,16 @@ internal fun HomeScreen(
     }
     HomeBar(viewModel = viewModel, connected = connection.isConnected, behind = behind, onSessions = { sheet = HomeSheet.SESSIONS }, onScreen = { fullScreen = true }, onMenu = { sheet = HomeSheet.MENU })
     if (!expanded && watching && connection.isConnected && live.available && start > 0 && start != hiddenSince) {
-      BoxWithConstraints(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(start = 14.dp, end = 14.dp, top = 130.dp, bottom = 82.dp), contentAlignment = Alignment.TopEnd) {
-        LiveMiniWindow(live = app.liveScreen, room = androidx.compose.ui.unit.IntSize(constraints.maxWidth, constraints.maxHeight), onOpen = { fullScreen = true }, onClose = { hiddenSince = start })
+      BoxWithConstraints(
+        modifier =
+          Modifier
+            .fillMaxSize()
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(start = 14.dp, end = 14.dp, top = 130.dp, bottom = 82.dp),
+        contentAlignment = Alignment.TopEnd,
+      ) {
+        LiveMiniWindow(live = app.liveScreen, room = IntSize(constraints.maxWidth, constraints.maxHeight), onOpen = { fullScreen = true }, onClose = { hiddenSince = start })
       }
     }
     openCard?.let { card -> CardSheet(cards = app.pinkieCards, card = card, behind = behind, onClose = { openCard = null }) }
