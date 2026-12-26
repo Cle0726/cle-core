@@ -166,7 +166,25 @@ final class PinkieWalkTests: XCTestCase {
         self.tapIf("发送", 8)
     }
 
+    /// Results as run annotations, readable on the run page.
+    private func annotate(_ kind: String, _ lines: [String]) {
+        var chunks = [""]
+        for line in lines {
+            if chunks[chunks.count - 1].count + line.count > 3500 { chunks.append("") }
+            chunks[chunks.count - 1] += line.replacingOccurrences(of: "\n", with: " ") + "\n"
+        }
+        for (number, chunk) in chunks.prefix(9).enumerated() where !chunk.isEmpty {
+            let body = chunk.replacingOccurrences(of: "%", with: "%25").replacingOccurrences(of: "\r", with: "%0D")
+                .replacingOccurrences(of: "\n", with: "%0A")
+            print("::\(kind) title=WALK \(number + 1)::\(body)")
+        }
+    }
+
     private func finish() {
+        let good = ["正常", "有反应"]
+        let line = { (row: [String: String]) in "\(row["page"] ?? "") | \(row["control"] ?? "") | \(row["status"] ?? "") \(row["note"] ?? "")" }
+        self.annotate("error", self.rows.filter { !good.contains($0["status"] ?? "") }.map(line))
+        self.annotate("notice", self.rows.filter { good.contains($0["status"] ?? "") }.map(line))
         let data = (try? JSONSerialization.data(withJSONObject: self.rows, options: [.prettyPrinted, .sortedKeys])) ?? Data()
         let report = XCTAttachment(string: String(decoding: data, as: UTF8.self))
         report.name = "results-\(self.name.components(separatedBy: " ").last?.dropLast() ?? "walk")"
@@ -466,6 +484,14 @@ final class PinkieWalkTests: XCTestCase {
         self.act("点记忆卡片", label: "prefer-short-replies", contains: true, expect: "编辑手机记忆")
         self.act("删除这条记忆", label: "删除这条记忆", expect: "确认删除")
         self.act("不删", label: "不删", gone: "确认删除")
+        let memoryText = "记忆内容（不存密码或密钥）"
+        self.type(self.app.textFields[memoryText].exists ? self.app.textFields[memoryText] : self.app.textViews[memoryText], "x")
+        self.act("改了字再下滑", expect: "编辑手机记忆") { self.closeSheet() }
+        if !self.there("编辑手机记忆", 1) {
+            self.relaunch()
+            self.tapIf("记忆", settle: 2.5)
+            self.tapIf("prefer-short-replies", contains: true)
+        }
         self.act("编辑页-取消", label: "取消", expect: "新增记忆")
         self.act("清空", label: "清空", expect: "清空全部")
         self.act("清空-取消", label: "取消", expect: "新增记忆")
@@ -504,6 +530,7 @@ final class PinkieWalkTests: XCTestCase {
                 name.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.5)).tap()
                 name.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 40) + "renamed-chat")
             }
+            self.act("改名中下滑", expect: "保存") { self.closeSheet() }
             self.act("改名-保存", label: "保存", expect: "renamed-chat", settle: 3)
             if let renamed = self.find("renamed-chat", contains: true, 5) {
                 self.act("长按改过名的", renamed, expect: "删除", long: true)
