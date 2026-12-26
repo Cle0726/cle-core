@@ -1,0 +1,231 @@
+package ai.openclaw.app.pinkie
+
+import ai.openclaw.app.gateway.GatewayRequestRejected
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+
+/** One isolated memory record kept on the connected computer solely for the phone. */
+@Serializable
+data class PhoneMemoryRecord(
+  val id: String,
+  val kind: String = "fact",
+  val text: String = "",
+  val tags: List<String> = emptyList(),
+  val pinned: Boolean = false,
+  val updatedAt: Long = 0,
+  val createdAt: Long = 0,
+)
+
+/** One built-in or computer-saved reusable computer operation playbook. */
+@Serializable
+data class PhonePlaybook(
+  val id: String,
+  val kind: String = "builtin",
+  val title: String = "",
+  val subtitle: String = "",
+  val icon: String = "bolt",
+  val draft: String = "",
+  val vars: List<String> = emptyList(),
+  val runs: Int = 0,
+)
+
+enum class MemoryLoadState { IDLE, LOADING, READY, UNSUPPORTED, FAILED }
+
+/**
+ * Manages the phone's own isolated memory store and saved playbooks on the connected computer.
+ * Switching computers invalidates in-flight responses so data never crosses hosts.
+ */
+class PinkieMemory(
+  private val request: suspend (method: String, paramsJson: String, timeoutMs: Long) -> String,
+) {
+  private companion object {
+    const val TIMEOUT_MS = 20_000L
+    const val CLEAR_CONFIRM = "CLEAR_PHONE_MEMORY"
+  }
+
+  @Serializable
+  private data class ListedMemory(
+    val records: List<PhoneMemoryRecord> = emptyList(),
+    val count: Int = 0,
+  )
+
+  @Serializable
+  private data class SavedMemory(
+    val record: PhoneMemoryRecord,
+  )
+
+  @Serializable
+  private data class ListedPlaybooks(
+    val playbooks: List<PhonePlaybook> = emptyList(),
+  )
+
+  private val json = Json { ignoreUnknownKeys = true }
+  private var epoch = 0L
+  private val _records = MutableStateFlow<List<PhoneMemoryRecord>>(emptyList())
+  val records: StateFlow<List<PhoneMemoryRecord>> = _records.asStateFlow()
+  private val _state = MutableStateFlow(MemoryLoadState.IDLE)
+  val state: StateFlow<MemoryLoadState> = _state.asStateFlow()
+  private val _playbooks = MutableStateFlow<List<PhonePlaybook>>(emptyList())
+  val playbooks: StateFlow<List<PhonePlaybook>> = _playbooks.asStateFlow()
+
+  @Synchronized
+  fun invalidate() {
+    epoch++
+    _records.value = emptyList()
+    _playbooks.value = emptyList()
+    _state.value = MemoryLoadState.IDLE
+  }
+
+  suspend fun refresh(query: String = "") {
+    val current = synchronized(this) { ++epoch }
+    _state.value = MemoryLoadState.LOADING
+    val params =
+      buildJsonObject {
+        if (query.isNotBlank()) put("query", query.trim())
+        put("limit", 200)
+      }.toString()
+    val rows =
+      try {
+        json.decodeFromString<ListedMemory>(call("pinkie.phone.memory.list", params)).records
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: PinkieException) {
+        synchronized(this) {
+          if (current != epoch) return
+          _state.value = if (isUnsupported(e.message)) MemoryLoadState.UNSUPPORTED else MemoryLoadState.FAILED
+        }
+        throw if (isUnsupported(e.message)) {
+          PinkieException("这台电脑还没有升级独立手机记忆功能，升级电脑端后即可使用。")
+        } else {
+          e
+        }
+      } catch (_: Exception) {
+        synchronized(this) {
+          if (current != epoch) return
+          _state.value = MemoryLoadState.FAILED
+        }
+        throw PinkieException("未能读取手机记忆，请重试。")
+      }
+    synchronized(this) {
+      if (current != epoch) return
+      _records.value = sortRecords(rows)
+      _state.value = MemoryLoadState.READY
+    }
+  }
+
+  suspend fun save(
+    text: String,
+    kind: String = "fact",
+    pinned: Boolean = false,
+    id: String? = null,
+  ): PhoneMemoryRecord {
+    val clean = text.trim()
+    if (clean.isEmpty()) throw PinkieException("记忆内容不能为空。")
+    val current = synchronized(this) { epoch }
+    val params =
+      buildJsonObject {
+        id?.takeIf { it.isNotBlank() }?.let { put("id", it) }
+        put("text", clean)
+        put("kind", kind)
+        put("pinned", pinned)
+      }.toString()
+    val saved =
+      try {
+        json.decodeFromString<SavedMemory>(call("pinkie.phone.memory.remember", params)).record
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: PinkieException) {
+        throw if (isUnsupported(e.message)) {
+          PinkieException("这台电脑还没有升级独立手机记忆功能，升级电脑端后即可使用。")
+        } else {
+          e
+        }
+      } catch (_: Exception) {
+        throw PinkieException("没有保存这条手机记忆，请重试。")
+      }
+    synchronized(this) {
+      if (current != epoch) return saved
+      val without = _records.value.filterNot { it.id == saved.id }
+      _records.value = sortRecords(without + saved)
+      _state.value = MemoryLoadState.READY
+    }
+    return saved
+  }
+
+  suspend fun forget(id: String) {
+    val current = synchronized(this) { epoch }
+    val params = buildJsonObject { put("id", id) }.toString()
+    try {
+      call("pinkie.phone.memory.forget", params)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: PinkieException) {
+      throw e
+    } catch (_: Exception) {
+      throw PinkieException("没有删掉这条手机记忆，请重试。")
+    }
+    synchronized(this) {
+      if (current != epoch) return
+      _records.value = _records.value.filterNot { it.id == id }
+    }
+  }
+
+  suspend fun clearAll() {
+    val current = synchronized(this) { epoch }
+    val params = buildJsonObject { put("confirm", CLEAR_CONFIRM) }.toString()
+    try {
+      call("pinkie.phone.memory.clear", params)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: PinkieException) {
+      throw e
+    } catch (_: Exception) {
+      throw PinkieException("未能清空手机记忆，请重试。")
+    }
+    synchronized(this) {
+      if (current != epoch) return
+      _records.value = emptyList()
+      _state.value = MemoryLoadState.READY
+    }
+  }
+
+  suspend fun refreshPlaybooks() {
+    val current = synchronized(this) { epoch }
+    val rows =
+      try {
+        json.decodeFromString<ListedPlaybooks>(call("pinkie.phone.playbooks.list", "{}")).playbooks
+      } catch (e: CancellationException) {
+        throw e
+      } catch (_: Exception) {
+        return
+      }
+    synchronized(this) {
+      if (current != epoch) return
+      _playbooks.value = rows
+    }
+  }
+
+  private fun sortRecords(rows: List<PhoneMemoryRecord>): List<PhoneMemoryRecord> =
+    rows.sortedWith(compareByDescending<PhoneMemoryRecord> { it.pinned }.thenByDescending { it.updatedAt })
+
+  private fun isUnsupported(message: String?): Boolean {
+    val low = message.orEmpty().lowercase()
+    return "unknown method" in low || "not found" in low || "unsupported" in low
+  }
+
+  private suspend fun call(
+    method: String,
+    params: String,
+  ): String =
+    try {
+      request(method, params, TIMEOUT_MS)
+    } catch (err: GatewayRequestRejected) {
+      throw PinkieException(err.gatewayError.message)
+    }
+}

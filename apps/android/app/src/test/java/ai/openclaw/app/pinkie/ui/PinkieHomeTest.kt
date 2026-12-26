@@ -8,6 +8,10 @@ import ai.openclaw.app.pinkie.PinkieLiveState
 import ai.openclaw.app.pinkie.timetable.Course
 import ai.openclaw.app.pinkie.timetable.DayChange
 import ai.openclaw.app.pinkie.timetable.Timetable
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -203,8 +207,49 @@ class PinkieHomeTest {
   fun labels() {
     assertEquals("正在操作电脑", toolLabel(listOf(ChatPendingToolCall(toolCallId = "1", name = "computer", startedAtMs = 0))))
     assertEquals("正在写早晚报", toolLabel(listOf(ChatPendingToolCall(toolCallId = "1", name = "daily_briefing", startedAtMs = 0))))
+    assertEquals("正在整理手机记忆", toolLabel(listOf(ChatPendingToolCall(toolCallId = "1", name = "clekk_memory", startedAtMs = 0))))
     assertEquals("正在干活", toolLabel(listOf(ChatPendingToolCall(toolCallId = "1", name = "whatever", startedAtMs = 0))))
+    assertEquals(
+      "正在操作电脑 · 流程 QQ未读",
+      toolStatusLabel(
+        listOf(
+          ChatPendingToolCall(
+            toolCallId = "2",
+            name = "computer_flow",
+            args =
+              buildJsonObject {
+                put("do", "run_flow")
+                put("name", "QQ未读")
+              },
+            startedAtMs = 0,
+          ),
+        ),
+      ),
+    )
+    assertEquals(
+      "正在操作电脑 · 连做 2 步",
+      toolStatusLabel(
+        listOf(
+          ChatPendingToolCall(
+            toolCallId = "3",
+            name = "computer",
+            args =
+              buildJsonObject {
+                put("action", "run_steps")
+                put(
+                  "arguments",
+                  buildJsonObject {
+                    put("steps", JsonArray(listOf(JsonPrimitive("a"), JsonPrimitive("b"))))
+                  },
+                )
+              },
+            startedAtMs = 0,
+          ),
+        ),
+      ),
+    )
     assertEquals("你在操作", liveLabel(PinkieLiveState(control = PinkieLiveState.Control(mine = true), working = PinkieLiveState.Working())))
+    assertEquals("Pinkie · 连做 4 步", liveLabel(PinkieLiveState(working = PinkieLiveState.Working(tool = "computer", step = "连做 4 步"))))
     assertEquals("Pinkie 在看网页", liveLabel(PinkieLiveState(working = PinkieLiveState.Working(tool = "app_browser"))))
     assertEquals("空闲", liveLabel(PinkieLiveState()))
   }

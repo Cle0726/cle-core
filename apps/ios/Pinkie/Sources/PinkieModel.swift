@@ -24,6 +24,7 @@ final class PinkieModel {
     private(set) var mainKey = "agent:main:main"
     let cards: PinkieCards
     let chats: PinkieChats
+    let memory: PinkieMemory
     let live: PinkieLive
 
     @ObservationIgnored private let api: PinkieAccountAPI
@@ -57,6 +58,7 @@ final class PinkieModel {
         }
         self.cards = PinkieCards(request: request)
         self.chats = PinkieChats(request: request)
+        self.memory = PinkieMemory(request: request)
         self.live = PinkieLive(request: request)
         self.session = vault.load()
         self.computerId = self.session == nil ? nil : defaults.string(forKey: Self.computerKey)
@@ -277,6 +279,7 @@ final class PinkieModel {
     private func lost(_ next: Connection) {
         self.connection = next
         self.cards.clear()
+        self.memory.clear()
         self.live.clear()
     }
 

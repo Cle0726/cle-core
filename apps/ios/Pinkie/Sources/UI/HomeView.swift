@@ -3,7 +3,7 @@ import SwiftUI
 
 struct HomeView: View {
     enum Sheet: String, Identifiable {
-        case chats, menu, actions
+        case chats, menu, actions, memory
         var id: String { self.rawValue }
     }
 
@@ -17,6 +17,7 @@ struct HomeView: View {
     @State private var plans = false
     /// The menu closes first; two sheets cannot swap in one step.
     @State private var plansAfterMenu = false
+    @State private var memoryAfterMenu = false
     /// The user closed the small window for this piece of work; the next one shows it again.
     @State private var hiddenSince: Int64 = 0
     @State private var pinned = false
@@ -73,21 +74,34 @@ struct HomeView: View {
             if previous == 0, now > 0 { self.fold(true, manual: false) }
         }
         .sheet(item: self.$sheet, onDismiss: {
-            guard self.plansAfterMenu else { return }
-            self.plansAfterMenu = false
-            self.plans = true
+            if self.plansAfterMenu {
+                self.plansAfterMenu = false
+                self.plans = true
+            } else if self.memoryAfterMenu {
+                self.memoryAfterMenu = false
+                self.sheet = .memory
+            }
         }) { sheet in
             switch sheet {
             case .chats: ChatsSheet(model: self.model) { self.sheet = nil }.presentationDetents([.medium, .large])
+            case .memory: MemorySheet(model: self.model) { self.sheet = nil }.presentationDetents([.fraction(0.76), .large])
             case .actions:
                 PaneSheet(title: "快捷操作") {
-                    DeskActions(onPick: self.pick, onSchedule: {
+                    DeskActions(onPick: self.pick, saved: self.model.memory.savedPlaybooks, onSchedule: {
                         self.sheet = nil
                         self.timetable.shown = true
                     })
-                }.presentationDetents([.fraction(0.72), .large])
+                }
+                .task(id: self.connected) {
+                    guard self.connected else { return }
+                    await self.model.memory.refreshPlaybooks()
+                }
+                .presentationDetents([.fraction(0.72), .large])
             case .menu:
-                MenuSheet(model: self.model, onPlans: {
+                MenuSheet(model: self.model, onMemory: {
+                    self.memoryAfterMenu = true
+                    self.sheet = nil
+                }, onPlans: {
                     self.plansAfterMenu = true
                     self.sheet = nil
                 }, onComputers: {
@@ -154,7 +168,7 @@ struct HomeView: View {
 
     private func desk(expanded: Bool, flexible: Bool) -> some View {
         let chat = self.model.chat
-        let task = (chat?.pendingRunCount ?? 0) > 0 ? toolLabel(chat?.pendingToolCalls.last?.name) : nil
+        let task = (chat?.pendingRunCount ?? 0) > 0 ? toolStatusLabel(chat?.pendingToolCalls.last) : nil
         return DeskView(
             live: self.model.live, connected: self.connected, watching: self.watching,
             expanded: expanded, task: task,
@@ -356,6 +370,7 @@ private struct ChatsSheet: View {
 
 private struct MenuSheet: View {
     let model: PinkieModel
+    let onMemory: () -> Void
     let onPlans: () -> Void
     let onComputers: () -> Void
     @Environment(TimetableStore.self) private var timetable
@@ -394,6 +409,8 @@ private struct MenuSheet: View {
             }
             VStack(spacing: 0) {
                 self.accessRow
+                RowDivider()
+                Row(title: "手机记忆", grouped: true, action: self.onMemory)
                 RowDivider()
                 self.switchRow("每日早晚报", on: self.model.cards.briefing) { try await self.model.cards.setBriefing($0) }
                 RowDivider()
