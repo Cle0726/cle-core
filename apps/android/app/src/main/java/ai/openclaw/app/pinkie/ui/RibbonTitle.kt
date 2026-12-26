@@ -103,6 +103,7 @@ internal fun RibbonTitle(
       val stroke = Stroke(width = (h * 0.015f).coerceAtLeast(0.85.dp.toPx()), cap = StrokeCap.Round)
       drawPath(arc, gold.copy(alpha = 0.23f), style = stroke)
       drawPath(thread, if (working) ink else gold, alpha = 0.78f, style = stroke)
+
       fun spark(
         at: Offset,
         radius: Float,
