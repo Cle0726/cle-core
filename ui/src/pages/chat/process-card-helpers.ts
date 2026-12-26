@@ -59,7 +59,7 @@ const HOLD_FREE_CHARS = 300;
 /** Characters of extra text that earn one extra millisecond of hold. */
 const HOLD_CHARS_PER_MS = 3;
 /** The done pill is kept this long after the run ended. */
-const DONE_PILL_MS = 2800;
+export const DONE_PILL_MS = 2800;
 /** A page that opened mid-run adopts content only after this quiet period. */
 const ADOPT_QUIET_MS = 3000;
 
