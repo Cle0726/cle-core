@@ -15,7 +15,7 @@ class PinkieMemoryTest {
       val memory =
         PinkieMemory { method, params, _ ->
           if (method == "pinkie.official.profile") {
-            """{"displayName":"A","avatar":"","style":"auto","revision":"a","latestUsage":{"calls":3,"recent":{"turns":2,"calls":5}}}"""
+            """{"displayName":"A","avatar":"","style":"auto","revision":"a","latestUsage":{"calls":3,"inputTokens":1024,"outputTokens":70,"cachedTokens":128,"totalTokens":1094,"tokenSource":"attempt","recent":{"turns":2,"calls":5}}}"""
           } else {
             assertEquals("pinkie.official.profile.save", method)
             assertTrue(!params.contains("latestUsage"))
@@ -25,6 +25,10 @@ class PinkieMemoryTest {
         }
       memory.syncProfile()
       val old = requireNotNull(memory.profile.value)
+      assertEquals(1094L, old.latestUsage?.totalTokens)
+      assertEquals("模型报告用量 · 1094 tokens（输入 1024 · 输出 70 · 缓存 128）", formatTokenUsage(requireNotNull(old.latestUsage)))
+      assertEquals("模型报告用量 · 输入 80", formatTokenUsage(PhoneUsage(calls = 1, inputTokens = 80)))
+      assertEquals(null, formatTokenUsage(PhoneUsage(calls = 1)))
       assertEquals(5, old.latestUsage?.recent?.calls)
       memory.syncProfile(old.copy(displayName = "B", style = "steps"))
       assertEquals("steps", memory.profile.value?.style)

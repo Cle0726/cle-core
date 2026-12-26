@@ -2,6 +2,10 @@ package ai.openclaw.app.pinkie.ui
 
 import ai.openclaw.app.MainViewModel
 import ai.openclaw.app.NodeApp
+import ai.openclaw.app.pinkie.PhoneScene
+import ai.openclaw.app.pinkie.PhoneTask
+import ai.openclaw.app.pinkie.PhoneTaskProgress
+import ai.openclaw.app.pinkie.PhoneTaskStatus
 import ai.openclaw.app.pinkie.PocketFile
 import ai.openclaw.app.pinkie.PocketShelf
 import ai.openclaw.app.pinkie.PocketWorkClient
@@ -41,7 +45,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -53,10 +59,68 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import java.text.DateFormat
 import java.util.Date
+
+internal fun latestPhoneTask(shelf: PocketShelf?): PhoneTask? {
+  val turn = shelf?.tasks?.firstOrNull() ?: return null
+  return PhoneTask(
+    id = turn.id,
+    state = turn.state,
+    stage = turn.stage,
+    steps = turn.steps,
+    failed = turn.failed,
+    hasWork = shelf.files.any { it.run == turn.id },
+  )
+}
+
+/** Keeps an already-ended task from reverting to running when a stale list arrives late. */
+internal fun mergePocketShelf(
+  previous: PocketShelf?,
+  incoming: PocketShelf,
+  accepted: PhoneTask?,
+): PocketShelf {
+  val top = incoming.tasks.firstOrNull() ?: return incoming
+  if (accepted != null && accepted.id == top.id && accepted.state != "running" && top.state == "running") {
+    val kept = previous?.tasks?.firstOrNull { it.id == top.id && it.state == accepted.state }
+    if (kept != null) {
+      return incoming.copy(tasks = listOf(kept) + incoming.tasks.drop(1))
+    }
+  }
+  return incoming
+}
+
+internal fun deskHeadline(
+  liveLabel: String?,
+  takenOver: Boolean,
+  working: Boolean,
+  taskStatus: PhoneTaskStatus,
+  pending: Boolean,
+  toolStatus: String,
+): String =
+  when {
+    takenOver -> liveLabel ?: taskStatus.text ?: "电脑接管中"
+    working && !liveLabel.isNullOrBlank() -> liveLabel
+    else -> taskStatus.text ?: if (pending) toolStatus else "当前没有电脑操作"
+  }
+
+internal fun deskSubtitle(
+  connected: Boolean,
+  failures: Int,
+  hasShelf: Boolean,
+  tab: Int,
+): String =
+  when {
+    !connected -> "电脑未连接"
+    failures >= 3 && !hasShelf -> "工作台暂不可用，请检查电脑版本和手机访问开关。"
+    failures >= 3 -> "暂时读不到最新进度，点刷新重试。"
+    !hasShelf -> "正在读取电脑记录…"
+    tab == 0 -> "当前对话 · 电脑启动后最近 20 轮"
+    else -> "当前对话 · 最近 60 件作品"
+  }
 
 @Composable
 internal fun PocketDesk(
@@ -72,9 +136,10 @@ internal fun PocketDesk(
   pick: (String) -> Unit,
   onReturn: () -> Unit,
   onTake: () -> Unit,
+  replying: Boolean = false,
 ) {
   val client = remember { PocketWorkClient { method, params, timeout -> app.ensureRuntime().operatorRequest(method, params, timeout) } }
-  PocketDeskContent(client, app.liveScreen, session, start, connected, foreground, pending, status, waiting, onReturn, onTake) {
+  PocketDeskContent(client, app.liveScreen, session, start, connected, foreground, pending, status, waiting, onReturn, onTake, replying) {
     val playbooks by app.pinkieMemory.playbooks.collectAsState()
     val messages by model.chatMessages.collectAsState()
     LaunchedEffect(connected) {
@@ -97,20 +162,48 @@ internal fun PocketDeskContent(
   waiting: Int,
   onReturn: () -> Unit,
   onTake: () -> Unit,
+  replying: Boolean = false,
   clips: @Composable () -> Unit,
 ) {
   val live by screen.state.collectAsState()
   val colors = LocalGlass.current
   var tab by remember { mutableIntStateOf(start) }
-  var shelf by remember(session, connected) { mutableStateOf<PocketShelf?>(null) }
-  var failed by remember { mutableStateOf(false) }
-  var refreshing by remember { mutableStateOf(false) }
-  var refresh by remember { mutableIntStateOf(0) }
-  var run by remember(session, connected) { mutableStateOf<String?>(null) }
-  var opened by remember(session, connected) { mutableStateOf<PocketFile?>(null) }
-  var query by remember(session, connected) { mutableStateOf("") }
+  var progress by remember { mutableStateOf(PhoneTaskProgress(session)) }
+  var shelf by remember { mutableStateOf<PocketShelf?>(null) }
+  var asking by remember { mutableStateOf(false) }
+  var run by remember { mutableStateOf<String?>(null) }
+  var opened by remember { mutableStateOf<PocketFile?>(null) }
+  var query by remember { mutableStateOf("") }
+  var wasConnected by remember { mutableStateOf(connected) }
+  var wasForeground by remember { mutableStateOf(foreground) }
+  var wasPending by remember { mutableStateOf(pending) }
   val haptic = LocalHapticFeedback.current
   val context = LocalContext.current
+  LaunchedEffect(session) {
+    if (progress.session != session) {
+      progress = progress.opened(session)
+      shelf = null
+      run = null
+      opened = null
+      query = ""
+    }
+  }
+  LaunchedEffect(connected) {
+    if (!wasConnected && connected) {
+      progress = progress.reconnected()
+    } else if (wasConnected && !connected) {
+      opened = null
+    }
+    wasConnected = connected
+  }
+  LaunchedEffect(foreground) {
+    if (!wasForeground && foreground) progress = progress.poke()
+    wasForeground = foreground
+  }
+  LaunchedEffect(pending) {
+    if (wasPending != pending) progress = progress.poke()
+    wasPending = pending
+  }
   val file = opened
   if (file != null) {
     BackHandler { opened = null }
@@ -125,61 +218,86 @@ internal fun PocketDeskContent(
     clips()
     return
   }
-  LaunchedEffect(session, connected, foreground, pending, refresh) {
-    if (!connected || !foreground) return@LaunchedEffect
-    failed = false
-    refreshing = true
-    try {
-      while (true) {
-        val result = client.list(session)
-        ensureActive()
-        shelf = result
-        refreshing = false
-        if (!pending && result.tasks.none { it.state == "running" }) break
-        delay(3000L)
+  val scene =
+    PhoneScene(
+      pending = pending,
+      replying = replying,
+      takenOver = live.control != null,
+      foreground = foreground,
+      connected = connected,
+    )
+  val currentScene by rememberUpdatedState(scene)
+  val taskStatus = progress.status(scene)
+  LaunchedEffect(session, connected, foreground, tab != 2, opened == null) {
+    if (!connected || !foreground || tab == 2 || opened != null) return@LaunchedEffect
+    while (true) {
+      val wait = progress.status(currentScene).refreshAfterMs
+      if (wait == null) {
+        snapshotFlow { progress.status(currentScene).refreshAfterMs }.first { it != null }
+        continue
       }
-    } catch (error: CancellationException) {
-      throw error
-    } catch (_: Exception) {
-      shelf = null
-      refreshing = false
-      failed = true
+      if (wait > 0L) {
+        withTimeoutOrNull(wait) {
+          snapshotFlow { progress.status(currentScene).refreshAfterMs }.first { it == null || it == 0L }
+        }
+        if (progress.status(currentScene).refreshAfterMs == null) continue
+      }
+      val gen = progress.generation
+      val target = progress.session
+      progress = progress.requested()
+      asking = true
+      try {
+        val result = client.list(target)
+        ensureActive()
+        asking = false
+        val latest = progress
+        val next = latest.received(gen, latestPhoneTask(result))
+        if (gen == latest.generation) {
+          shelf = mergePocketShelf(shelf, result, next.task)
+        }
+        progress = next
+      } catch (error: CancellationException) {
+        asking = false
+        progress = progress.cancelled(gen)
+        throw error
+      } catch (_: Exception) {
+        asking = false
+        progress = progress.failed(gen)
+      }
     }
   }
   Row(verticalAlignment = Alignment.CenterVertically) {
     Text(
-      when {
-        !connected -> "电脑未连接"
-        failed -> "工作台暂不可用，请检查电脑版本和手机访问开关。"
-        shelf == null -> "正在读取电脑记录…"
-        tab == 0 -> "当前对话 · 电脑启动后最近 20 轮"
-        else -> "当前对话 · 最近 60 件作品"
-      },
+      deskSubtitle(connected, progress.failures, shelf != null, tab),
       modifier = Modifier.weight(1f),
       style = MaterialTheme.typography.bodySmall,
       color = colors.inkSoft,
     )
-    TextButton(enabled = connected && !refreshing, onClick = {
+    TextButton(enabled = connected && !asking, onClick = {
       haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-      refresh++
+      progress = progress.poke()
     }) {
-      if (connected && refreshing) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp) else Text("刷新")
+      if (connected && asking) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp) else Text("刷新")
     }
   }
   if (tab == 0) {
+    val activeWork = (pending || live.working != null || progress.task?.state == "running") && live.control == null
     Row(
       Modifier.fillMaxWidth().background(colors.cell, Radii.cell).padding(12.dp),
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.spacedBy(9.dp),
     ) {
-      if ((pending || live.working != null) && live.control == null) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+      if (activeWork) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
       Column(Modifier.weight(1f)) {
         Text(
-          when {
-            live.control != null || live.working != null -> liveLabel(live)
-            pending -> status
-            else -> "当前没有电脑操作"
-          },
+          deskHeadline(
+            liveLabel = if (live.control != null || live.working != null) liveLabel(live) else null,
+            takenOver = live.control != null,
+            working = live.working != null,
+            taskStatus = taskStatus,
+            pending = pending,
+            toolStatus = status,
+          ),
           style = MaterialTheme.typography.titleSmall,
           color = colors.ink,
           maxLines = 2,

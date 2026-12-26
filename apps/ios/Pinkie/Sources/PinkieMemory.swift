@@ -49,7 +49,24 @@ struct PhoneUsage: Codable, Equatable, Sendable {
     let batches: Int?
     let unconfirmed: Int?
     let toolErrors: Int?
+    let inputTokens: Int?
+    let outputTokens: Int?
+    let cachedTokens: Int?
+    let totalTokens: Int?
+    let tokenSource: String?
     let recent: UsageHistory?
+}
+
+/// Formats reported token counts without ever inventing zeros for unreported fields.
+func formatTokenUsage(_ usage: PhoneUsage) -> String? {
+    var details: [String] = []
+    if let input = usage.inputTokens { details.append("输入 \(input)") }
+    if let output = usage.outputTokens { details.append("输出 \(output)") }
+    if let cached = usage.cachedTokens, cached > 0 { details.append("缓存 \(cached)") }
+    if let total = usage.totalTokens {
+        return details.isEmpty ? "模型报告用量 · \(total) tokens" : "模型报告用量 · \(total) tokens（\(details.joined(separator: " · "))）"
+    }
+    return details.isEmpty ? nil : "模型报告用量 · \(details.joined(separator: " · "))"
 }
 
 struct DesktopProfile: Codable, Equatable, Sendable {

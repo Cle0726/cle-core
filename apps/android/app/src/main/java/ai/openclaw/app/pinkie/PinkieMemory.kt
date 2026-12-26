@@ -59,8 +59,33 @@ data class PhoneUsage(
   val batches: Int = 0,
   val unconfirmed: Int = 0,
   val toolErrors: Int = 0,
+  val inputTokens: Long? = null,
+  val outputTokens: Long? = null,
+  val cachedTokens: Long? = null,
+  val totalTokens: Long? = null,
+  val tokenSource: String? = null,
   val recent: UsageHistory? = null,
 )
+
+/** Formats reported token counts without ever inventing zeros for unreported fields. */
+internal fun formatTokenUsage(usage: PhoneUsage): String? {
+  val details =
+    listOfNotNull(
+      usage.inputTokens?.let { "输入 $it" },
+      usage.outputTokens?.let { "输出 $it" },
+      usage.cachedTokens?.takeIf { it > 0 }?.let { "缓存 $it" },
+    )
+  val total = usage.totalTokens
+  if (total != null) {
+    return if (details.isEmpty()) {
+      "模型报告用量 · $total tokens"
+    } else {
+      "模型报告用量 · $total tokens（${details.joinToString(" · ")}）"
+    }
+  }
+  if (details.isEmpty()) return null
+  return "模型报告用量 · ${details.joinToString(" · ")}"
+}
 
 @Serializable
 data class DesktopProfile(

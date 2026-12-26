@@ -1,10 +1,12 @@
 package ai.openclaw.app
 
+import ai.openclaw.app.pinkie.DesktopProfile
 import ai.openclaw.app.pinkie.PinkieLiveScreen
 import ai.openclaw.app.pinkie.PocketWorkClient
 import ai.openclaw.app.pinkie.ui.LiveFullScreen
 import ai.openclaw.app.pinkie.ui.PinkieTheme
 import ai.openclaw.app.pinkie.ui.PocketDeskContent
+import ai.openclaw.app.pinkie.ui.UsageCell
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -25,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
 import java.net.InetSocketAddress
 import java.net.Socket
 
@@ -54,17 +57,37 @@ class DeskTestActivity : ComponentActivity() {
       }
     }
     val watch = intent.getBooleanExtra("watch", false)
+    val showUsage = intent.getBooleanExtra("usage", false)
+    val json = Json { ignoreUnknownKeys = true }
     val desk = PocketWorkClient(rpc)
     val screen = PinkieLiveScreen(rpc)
     setContent {
       PinkieTheme {
         var full by remember { mutableStateOf(watch) }
         var take by remember { mutableStateOf(!watch) }
+        var profile by remember { mutableStateOf<DesktopProfile?>(null) }
         val state by screen.state.collectAsState()
         LaunchedEffect(screen) { screen.followState() }
+        LaunchedEffect(showUsage) {
+          if (showUsage) {
+            profile = runCatching { json.decodeFromString<DesktopProfile>(rpc("pinkie.official.profile", "{}", 10_000L)) }.getOrNull()
+          }
+        }
         if (full) {
           BackHandler { full = false }
           LiveFullScreen(take, screen) { full = false }
+        } else if (showUsage) {
+          Surface(Modifier.fillMaxSize()) {
+            Column(Modifier.safeDrawingPadding().padding(16.dp)) {
+              Text("用量统计  ·  隔离联测", Modifier.padding(bottom = 14.dp))
+              val usage = profile?.latestUsage
+              if (usage != null) {
+                UsageCell(usage)
+              } else {
+                Text("正在读取电脑统计…")
+              }
+            }
+          }
         } else {
           Surface(Modifier.fillMaxSize()) {
             Column(Modifier.safeDrawingPadding().padding(16.dp)) {

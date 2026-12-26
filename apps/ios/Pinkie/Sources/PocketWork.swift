@@ -1,14 +1,14 @@
 import CryptoKit
 import Foundation
 
-struct PocketTurn: Decodable, Identifiable {
+struct PocketTurn: Decodable, Equatable, Identifiable, Sendable {
     let id: String
     let stage, state: String
     let since, at: Int64
     let steps, failed: Int
 }
 
-struct PocketFile: Decodable, Identifiable {
+struct PocketFile: Decodable, Equatable, Identifiable, Sendable {
     let id, title, kind, run, sha: String
     let v, size: Int
     let at: Int64
@@ -21,7 +21,7 @@ struct PocketFile: Decodable, Identifiable {
     }
 }
 
-struct PocketShelf: Decodable {
+struct PocketShelf: Decodable, Equatable, Sendable {
     var tasks: [PocketTurn] = []
     var files: [PocketFile] = []
 }

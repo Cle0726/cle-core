@@ -1,6 +1,190 @@
+import Observation
 import OpenClawChatUI
 import QuickLook
 import SwiftUI
+
+func latestPhoneTask(_ shelf: PocketShelf?) -> PhoneTask? {
+    guard let turn = shelf?.tasks.first else { return nil }
+    return PhoneTask(
+        id: turn.id,
+        state: turn.state,
+        stage: turn.stage,
+        steps: turn.steps,
+        failed: turn.failed,
+        hasWork: shelf?.files.contains(where: { $0.run == turn.id }) ?? false
+    )
+}
+
+/// Keeps an already-ended task from reverting to running when a stale list arrives late.
+func mergePocketShelf(_ previous: PocketShelf?, incoming: PocketShelf, accepted: PhoneTask?) -> PocketShelf {
+    guard let top = incoming.tasks.first,
+          let accepted,
+          accepted.id == top.id,
+          accepted.state != "running",
+          top.state == "running",
+          let kept = previous?.tasks.first(where: { $0.id == top.id && $0.state == accepted.state })
+    else { return incoming }
+    var merged = incoming
+    merged.tasks[0] = kept
+    return merged
+}
+
+func deskHeadline(
+    liveLabel: String?,
+    takenOver: Bool,
+    working: Bool,
+    taskStatus: PhoneTaskStatus,
+    pending: Bool,
+    toolStatus: String
+) -> String {
+    if takenOver { return liveLabel ?? taskStatus.text ?? "电脑接管中" }
+    if working, let liveLabel, !liveLabel.isEmpty { return liveLabel }
+    return taskStatus.text ?? (pending ? toolStatus : "当前没有电脑操作")
+}
+
+func deskSubtitle(connected: Bool, failures: Int, hasShelf: Bool, page: Int) -> String {
+    if !connected { return "电脑未连接" }
+    if failures >= 3 { return hasShelf ? "暂时读不到最新进度，点刷新重试。" : "工作台暂不可用，请检查电脑版本和手机访问开关。" }
+    if !hasShelf { return "正在读取电脑记录…" }
+    return page == 0 ? "当前对话 · 电脑启动后最近 20 轮" : "当前对话 · 最近 60 件作品"
+}
+
+@MainActor
+@Observable
+final class PocketDeskTracker {
+    private(set) var progress = PhoneTaskProgress(session: "")
+    private(set) var shelf: PocketShelf?
+    private(set) var asking = false
+    private var scene = PhoneScene()
+    private var active = false
+    private var initialized = false
+    private var wasConnected = false
+    private var wasForeground = false
+    private var wasPending = false
+    private var inFlightGen: Int?
+    private var worker: Task<Void, Never>?
+
+    func sync(
+        session: String,
+        connected: Bool,
+        foreground: Bool,
+        pending: Bool,
+        replying: Bool,
+        takenOver: Bool,
+        active: Bool,
+        client: PocketWorkClient
+    ) {
+        if !self.initialized {
+            self.initialized = true
+            self.progress = PhoneTaskProgress(session: session)
+            self.wasConnected = connected
+            self.wasForeground = foreground
+            self.wasPending = pending
+        } else {
+            if session != self.progress.session {
+                self.cancelWorker(markCancelled: false)
+                self.progress.open(session)
+                self.shelf = nil
+            }
+            if !self.wasConnected && connected {
+                self.cancelWorker(markCancelled: false)
+                self.progress.reconnected()
+            } else if self.wasConnected && !connected {
+                self.cancelWorker(markCancelled: true)
+            }
+            if (!self.wasForeground && foreground) || (self.wasPending != pending) {
+                self.progress.poke()
+            }
+            self.wasConnected = connected
+            self.wasForeground = foreground
+            self.wasPending = pending
+        }
+        self.scene = PhoneScene(
+            pending: pending,
+            replying: replying,
+            takenOver: takenOver,
+            foreground: foreground,
+            connected: connected
+        )
+        self.active = active
+        guard active, foreground, connected else {
+            self.cancelWorker(markCancelled: true)
+            return
+        }
+        self.schedule(client: client)
+    }
+
+    func poke(client: PocketWorkClient) {
+        self.progress.poke()
+        guard self.active, self.scene.foreground, self.scene.connected else { return }
+        self.schedule(client: client)
+    }
+
+    func stop() {
+        self.active = false
+        self.cancelWorker(markCancelled: true)
+    }
+
+    private func cancelWorker(markCancelled: Bool) {
+        self.worker?.cancel()
+        self.worker = nil
+        if let gen = self.inFlightGen {
+            self.inFlightGen = nil
+            self.asking = false
+            if markCancelled { self.progress.cancelled(gen) }
+        }
+    }
+
+    private func schedule(client: PocketWorkClient) {
+        guard !self.asking else { return }
+        self.worker?.cancel()
+        self.worker = nil
+        guard let wait = self.progress.status(self.scene).refreshAfter else { return }
+        self.worker = Task { @MainActor [weak self] in
+            if wait > .zero {
+                try? await Task.sleep(for: wait)
+            }
+            guard let self, !Task.isCancelled else { return }
+            await self.runOnce(client: client)
+        }
+    }
+
+    private func runOnce(client: PocketWorkClient) async {
+        guard !self.asking, self.active, self.scene.foreground, self.scene.connected else { return }
+        guard self.progress.status(self.scene).refreshAfter != nil else { return }
+        let gen = self.progress.generation
+        let target = self.progress.session
+        self.progress.requested()
+        self.inFlightGen = gen
+        self.asking = true
+        do {
+            let result = try await client.list(target)
+            guard self.inFlightGen == gen else { return }
+            self.inFlightGen = nil
+            self.asking = false
+            if Task.isCancelled {
+                self.progress.cancelled(gen)
+                return
+            }
+            self.progress.received(gen, latestPhoneTask(result))
+            if gen == self.progress.generation {
+                self.shelf = mergePocketShelf(self.shelf, incoming: result, accepted: self.progress.task)
+            }
+            self.schedule(client: client)
+        } catch is CancellationError {
+            guard self.inFlightGen == gen else { return }
+            self.inFlightGen = nil
+            self.asking = false
+            self.progress.cancelled(gen)
+        } catch {
+            guard self.inFlightGen == gen else { return }
+            self.inFlightGen = nil
+            self.asking = false
+            self.progress.failed(gen)
+            self.schedule(client: client)
+        }
+    }
+}
 
 struct PocketDesk: View {
     let model: PinkieModel
@@ -11,10 +195,7 @@ struct PocketDesk: View {
     let onReturn: () -> Void
     @Environment(\.scenePhase) private var phase
     @State private var tab: Int?
-    @State private var shelf: PocketShelf?
-    @State private var failed = false
-    @State private var refresh = 0
-    @State private var refreshing = false
+    @State private var tracker = PocketDeskTracker()
     @Namespace private var selection
     @Environment(\.accessibilityReduceMotion) private var still
     @State private var query = ""
@@ -23,7 +204,20 @@ struct PocketDesk: View {
     private var page: Int { self.tab ?? self.start }
     private var connected: Bool { self.model.connection == .on }
     private var pending: Bool { self.chat.pendingRunCount > 0 }
+    private var replying: Bool { !(self.chat.streamingAssistantText?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true) }
     private var waiting: Int { self.model.cards.waiting.count + self.model.cards.commands.count }
+    private var scene: PhoneScene {
+        PhoneScene(
+            pending: self.pending,
+            replying: self.replying,
+            takenOver: self.model.live.state.control != nil,
+            foreground: self.phase == .active,
+            connected: self.connected
+        )
+    }
+    private var syncKey: String {
+        "\(self.chat.sessionKey)-\(self.connected)-\(self.phase == .active)-\(self.page == 2)-\(self.pending)-\(self.replying)-\(self.model.live.state.control != nil)-\(self.opened != nil)"
+    }
 
     var body: some View {
         PaneSheet(title: "工作台") {
@@ -40,18 +234,26 @@ struct PocketDesk: View {
             PocketPreview(file: file, session: self.chat.sessionKey, client: self.model.workbench)
         }
         .onChange(of: self.chat.sessionKey) {
-            self.shelf = nil
             self.opened = nil
             self.run = nil
             self.query = ""
         }
-        .task(id: "\(self.chat.sessionKey)-\(self.connected)-\(self.phase == .active)-\(self.page == 2)-\(self.refresh)-\(self.pending)-\(self.opened != nil)") {
-            guard self.connected, self.phase == .active, self.page != 2, self.opened == nil else { return }
-            await self.reload()
-        }
         .onChange(of: self.connected) {
-            if !self.connected { self.shelf = nil; self.opened = nil }
+            if !self.connected { self.opened = nil }
         }
+        .onChange(of: self.syncKey, initial: true) {
+            self.tracker.sync(
+                session: self.chat.sessionKey,
+                connected: self.connected,
+                foreground: self.phase == .active,
+                pending: self.pending,
+                replying: self.replying,
+                takenOver: self.model.live.state.control != nil,
+                active: self.page != 2 && self.opened == nil,
+                client: self.model.workbench
+            )
+        }
+        .onDisappear { self.tracker.stop() }
     }
 
     private var tabs: some View {
@@ -84,57 +286,42 @@ struct PocketDesk: View {
         .animation(self.still ? nil : .spring(response: 0.31, dampingFraction: 0.8), value: self.page)
     }
 
-    private func reload() async {
-        self.refreshing = true
-        defer { if !Task.isCancelled { self.refreshing = false } }
-        self.failed = false
-        while !Task.isCancelled {
-            do {
-                let result = try await self.model.workbench.list(self.chat.sessionKey)
-                try Task.checkCancellation()
-                self.shelf = result
-                self.refreshing = false
-                if !self.pending, !result.tasks.contains(where: { $0.state == "running" }) { return }
-                try await Task.sleep(for: .seconds(3))
-            } catch {
-                if !Task.isCancelled { self.failed = true; self.shelf = nil }
-                return
-            }
-        }
-    }
-
     private var status: some View {
         HStack {
-            if !self.connected {
-                Text("电脑未连接")
-            } else if self.failed {
-                Text("工作台暂不可用，请检查电脑版本和手机访问开关。")
-            } else if self.shelf == nil {
+            if self.connected && self.tracker.shelf == nil && self.tracker.progress.failures < 3 {
                 ProgressView().controlSize(.small)
-                Text("正在读取电脑记录…")
-            } else {
-                Text(self.page == 0 ? "当前对话 · 电脑启动后最近 20 轮" : "当前对话 · 最近 60 件作品")
             }
+            Text(deskSubtitle(connected: self.connected, failures: self.tracker.progress.failures, hasShelf: self.tracker.shelf != nil, page: self.page))
             Spacer()
-            if self.connected && self.refreshing && self.shelf != nil {
+            if self.connected && self.tracker.asking && self.tracker.shelf != nil {
                 ProgressView().controlSize(.small).frame(width: 44, height: 44).accessibilityLabel("正在刷新")
             } else {
-                Button { self.refresh += 1 } label: {
+                Button { self.tracker.poke(client: self.model.workbench) } label: {
                     Image(systemName: "arrow.clockwise").frame(width: 44, height: 44).contentShape(Circle())
                 }
-                .accessibilityLabel("刷新").buttonStyle(Jelly()).disabled(!self.connected || self.refreshing)
+                .accessibilityLabel("刷新").buttonStyle(Jelly()).disabled(!self.connected || self.tracker.asking)
             }
         }.font(.footnote).foregroundStyle(Glass.inkSoft)
     }
 
     private var tasks: some View {
         let live = self.model.live.state
-        let busy = self.pending || live.working != nil
+        let taskStatus = self.tracker.progress.status(self.scene)
+        let busy = (self.pending || live.working != nil || self.tracker.progress.task?.state == "running") && live.control == nil
         return VStack(spacing: 12) {
             HStack {
                 VStack(alignment: .leading, spacing: 5) {
-                    if busy && live.control == nil { ProgressView().controlSize(.small) }
-                    Text(live.since > 0 ? live.label : self.pending ? toolStatusLabel(self.chat.pendingToolCalls.last) : "当前没有电脑操作")
+                    if busy { ProgressView().controlSize(.small) }
+                    Text(
+                        deskHeadline(
+                            liveLabel: live.since > 0 ? live.label : nil,
+                            takenOver: live.control != nil,
+                            working: live.working != nil,
+                            taskStatus: taskStatus,
+                            pending: self.pending,
+                            toolStatus: toolStatusLabel(self.chat.pendingToolCalls.last)
+                        )
+                    )
                         .font(.headline).lineLimit(2)
                     if self.waiting > 0 {
                         Button("回到聊天处理 \(self.waiting) 项确认", action: self.onReturn).font(.footnote)
@@ -147,8 +334,8 @@ struct PocketDesk: View {
             }.padding(14).cell()
             ScrollView {
                 LazyVStack(spacing: 10) {
-                    ForEach(self.shelf?.tasks ?? []) { turn in
-                        let count = self.shelf?.files.count(where: { $0.run == turn.id }) ?? 0
+                    ForEach(self.tracker.shelf?.tasks ?? []) { turn in
+                        let count = self.tracker.shelf?.files.count(where: { $0.run == turn.id }) ?? 0
                         VStack(alignment: .leading, spacing: 8) {
                             HStack {
                                 Circle().fill(turn.state == "running" ? Glass.good : Glass.inkSoft).frame(width: 7, height: 7)
@@ -166,14 +353,14 @@ struct PocketDesk: View {
                             }
                         }.padding(14).cell()
                     }
-                    if self.shelf?.tasks.isEmpty == true { Text("本次启动后还没有执行记录").font(.footnote) }
+                    if self.tracker.shelf?.tasks.isEmpty == true { Text("本次启动后还没有执行记录").font(.footnote) }
                 }
             }
         }
     }
 
     private var library: some View {
-        let results = (self.shelf?.files ?? []).filter {
+        let results = (self.tracker.shelf?.files ?? []).filter {
             (self.run == nil || self.run == $0.run) && (self.query.isEmpty || $0.title.localizedCaseInsensitiveContains(self.query))
         }
         return VStack(spacing: 12) {
@@ -183,7 +370,7 @@ struct PocketDesk: View {
             TextField("搜索作品名或扩展名", text: self.$query).padding(.horizontal, 16).frame(height: 46).glass(.capsule)
             ScrollView {
                 LazyVStack(spacing: 9) {
-                    if results.isEmpty, self.shelf != nil {
+                    if results.isEmpty, self.tracker.shelf != nil {
                         Text(self.query.isEmpty ? "没有可显示的作品" : "没有匹配的文件").foregroundStyle(Glass.inkSoft)
                     }
                     ForEach(results) { file in

@@ -114,7 +114,7 @@ import Testing
 @MainActor @Test func desktopProfileIsAccountScoped() async throws {
     let memory = PinkieMemory { method, params, _ in
         if method == "pinkie.official.profile" {
-            return Data(#"{"displayName":"A","avatar":"","style":"auto","revision":"a","latestUsage":{"calls":3,"recent":{"turns":2,"calls":5}}}"#.utf8)
+            return Data(#"{"displayName":"A","avatar":"","style":"auto","revision":"a","latestUsage":{"calls":3,"inputTokens":1024,"outputTokens":70,"cachedTokens":128,"totalTokens":1094,"tokenSource":"attempt","recent":{"turns":2,"calls":5}}}"#.utf8)
         }
         #expect(method == "pinkie.official.profile.save")
         let sent = try JSONDecoder().decode(DesktopProfile.self, from: Data(params.utf8))
@@ -124,6 +124,10 @@ import Testing
     }
     try await memory.syncProfile()
     var record = try #require(memory.profile)
+    #expect(record.latestUsage?.totalTokens == 1094)
+    #expect(formatTokenUsage(try #require(record.latestUsage)) == "模型报告用量 · 1094 tokens（输入 1024 · 输出 70 · 缓存 128）")
+    #expect(formatTokenUsage(PhoneUsage(calls: 1, peak60s: nil, errors: nil, unfinished: nil, tools: nil, computer: nil, reads: nil, repeats: nil, commands: nil, batchSteps: nil, batches: nil, unconfirmed: nil, toolErrors: nil, inputTokens: 80, outputTokens: nil, cachedTokens: nil, totalTokens: nil, tokenSource: nil, recent: nil)) == "模型报告用量 · 输入 80")
+    #expect(formatTokenUsage(PhoneUsage(calls: 1, peak60s: nil, errors: nil, unfinished: nil, tools: nil, computer: nil, reads: nil, repeats: nil, commands: nil, batchSteps: nil, batches: nil, unconfirmed: nil, toolErrors: nil, inputTokens: nil, outputTokens: nil, cachedTokens: nil, totalTokens: nil, tokenSource: nil, recent: nil)) == nil)
     #expect(record.latestUsage?.recent?.calls == 5)
     record.displayName = "B"
     record.style = "steps"
@@ -195,5 +199,30 @@ import Testing
     let args: [String: Any] = ["action": "run_steps", "outputFile": "personal/report.pdf"]
     #expect(activeWorkLabel(pendingRunCount: 1, toolName: "computer", toolArgs: args, streamingText: "收到了") == "正在操作电脑 · 保存并核对文件")
     #expect(activeWorkLabel(pendingRunCount: 1, toolName: "computer", toolArgs: args, streamingText: "正在处理", controlLabel: "你在操作") == "你在操作")
+    #expect(activeWorkLabel(pendingRunCount: 1, toolName: nil, toolArgs: nil, streamingText: "", controlLabel: "你在操作") == "你在操作")
     #expect(activeWorkLabel(pendingRunCount: 1, toolName: "clekk_memory", toolArgs: nil, streamingText: nil, controlLabel: "你在操作") == "正在整理手机记忆")
+}
+
+@Test func pocketDeskWiringKeepsTerminalStateAndTakeoverRules() throws {
+    let doneTurn = PocketTurn(id: "r1", stage: "已完成", state: "done", since: 100, at: 200, steps: 2, failed: 0)
+    let lateTurn = PocketTurn(id: "r1", stage: "迟到的执行中", state: "running", since: 100, at: 150, steps: 1, failed: 0)
+    let file = PocketFile(id: "f1", title: "Pinkie.pdf", kind: "doc", run: "r1", sha: "abc", v: 1, size: 10, at: 200, ready: true)
+    let doneShelf = PocketShelf(tasks: [doneTurn], files: [file])
+    let lateShelf = PocketShelf(tasks: [lateTurn], files: [file])
+
+    let task = try #require(latestPhoneTask(doneShelf))
+    #expect(task == PhoneTask(id: "r1", state: "done", stage: "已完成", steps: 2, failed: 0, hasWork: true))
+
+    var progress = PhoneTaskProgress(session: "s1")
+    progress.requested()
+    progress.received(0, task)
+    progress.requested()
+    progress.received(0, latestPhoneTask(lateShelf))
+    let merged = mergePocketShelf(doneShelf, incoming: lateShelf, accepted: progress.task)
+    #expect(merged.tasks.first?.state == "done")
+
+    let status = progress.status(PhoneScene(pending: true, replying: false, takenOver: true, foreground: true, connected: true))
+    #expect(deskHeadline(liveLabel: "你在操作", takenOver: true, working: true, taskStatus: status, pending: true, toolStatus: "正在操作电脑") == "你在操作")
+    #expect(deskSubtitle(connected: true, failures: 3, hasShelf: true, page: 0) == "暂时读不到最新进度，点刷新重试。")
+    #expect(deskSubtitle(connected: true, failures: 3, hasShelf: false, page: 0) == "工作台暂不可用，请检查电脑版本和手机访问开关。")
 }

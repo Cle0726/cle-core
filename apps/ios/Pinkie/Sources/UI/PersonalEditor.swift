@@ -152,6 +152,9 @@ struct UsageCell: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("手机对话 · 上一轮").font(.footnote).foregroundStyle(Glass.inkSoft)
             Text("模型 \(self.usage.calls ?? 0) 次  ·  工具 \(self.usage.tools ?? 0) 次").font(.title3.weight(.medium))
+            if let tokenLine = formatTokenUsage(self.usage) {
+                Text(tokenLine)
+            }
             Text("60 秒内最多 \(self.usage.peak60s ?? 0) 次模型调用 · 报错 \(self.usage.errors ?? 0) 次")
             Text("电脑工具 \(self.usage.computer ?? 0) 次 · 命令 \(self.usage.commands ?? 0) 次 · 批量计划 \(self.usage.batchSteps ?? 0) 步")
             if let reads = self.usage.reads, reads > 0 {
