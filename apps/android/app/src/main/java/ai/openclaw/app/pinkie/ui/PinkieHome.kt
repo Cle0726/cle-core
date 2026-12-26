@@ -600,8 +600,13 @@ private fun MenuSheet(
   LaunchedEffect(Unit) { quietly { app.pinkie.refreshMembership() } }
   GlassSheet(behind = behind, onClose = onClose, title = "菜单") {
     Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+      val profile by app.pinkieMemory.profile.collectAsState()
+      LaunchedEffect(active, connected, session?.deviceId) {
+        if (connected) quietly { app.pinkieMemory.syncProfile() }
+      }
       ProfileHeaderCard(
-        username = session?.username.orEmpty(),
+        username = profile?.displayName?.takeIf { connected } ?: session?.username.orEmpty(),
+        avatar = profile?.avatar?.takeIf { connected }.orEmpty(),
         tierName = member?.name,
         hostName = computer,
         connected = connected,

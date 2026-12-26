@@ -10,6 +10,28 @@ import org.junit.Test
 
 class PinkieMemoryTest {
   @Test
+  fun desktopProfileUsesRevisionAndClearsOnSwitch() =
+    runTest {
+      val memory =
+        PinkieMemory { method, params, _ ->
+          if (method == "pinkie.official.profile") {
+            """{"displayName":"A","avatar":"","style":"auto","revision":"a"}"""
+          } else {
+            assertEquals("pinkie.official.profile.save", method)
+            assertTrue(params.contains(""""revision":"a""""))
+            """{"displayName":"B","avatar":"","style":"steps","revision":"b"}"""
+          }
+        }
+      memory.syncProfile()
+      val old = requireNotNull(memory.profile.value)
+      memory.syncProfile(old.copy(displayName = "B", style = "steps"))
+      assertEquals("steps", memory.profile.value?.style)
+      memory.invalidate()
+      assertEquals(null, memory.profile.value)
+      assertTrue(runCatching { memory.syncProfile(old) }.isFailure)
+    }
+
+  @Test
   fun phoneMemoryCrudUpdatesStateAndSortsPinnedFirst() =
     runTest {
       val asked = mutableListOf<Pair<String, String>>()

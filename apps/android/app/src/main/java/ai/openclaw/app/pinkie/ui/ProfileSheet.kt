@@ -2,7 +2,16 @@ package ai.openclaw.app.pinkie.ui
 
 import ai.openclaw.app.MainViewModel
 import ai.openclaw.app.NodeApp
+import ai.openclaw.app.pinkie.DesktopProfile
 import ai.openclaw.app.pinkie.MemoryLoadState
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
+import android.util.Base64
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -27,16 +36,24 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.chrisbanes.haze.HazeState
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
 
 /** First letter or Han character used in the Folio typographic crest; never uses a cartoon avatar. */
 internal fun profileMonogram(username: String?): String {
@@ -53,6 +70,7 @@ internal fun shortDeviceTag(deviceId: String?): String {
 @Composable
 internal fun ProfileCrest(
   monogram: String,
+  avatar: String = "",
   size: Dp = 46.dp,
 ) {
   val colors = LocalGlass.current
@@ -66,13 +84,30 @@ internal fun ProfileCrest(
         .border(1.dp, accent.copy(alpha = 0.28f), CircleShape),
     contentAlignment = Alignment.Center,
   ) {
-    Text(
-      monogram,
-      fontFamily = cormorant,
-      fontSize = (size.value * 0.52f).sp,
-      fontWeight = FontWeight.Medium,
-      color = accent,
-    )
+    val photo =
+      remember(avatar) {
+        if (avatar.isBlank() || avatar.length > 98304) {
+          null
+        } else {
+          runCatching {
+            val bytes = Base64.decode(avatar, Base64.DEFAULT)
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            if (bounds.outWidth == 192 && bounds.outHeight == 192) BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap() else null
+          }.getOrNull()
+        }
+      }
+    if (photo != null) {
+      Image(photo, "我的头像", Modifier.size(size))
+    } else {
+      Text(
+        monogram,
+        fontFamily = cormorant,
+        fontSize = (size.value * 0.52f).sp,
+        fontWeight = FontWeight.Medium,
+        color = accent,
+      )
+    }
   }
 }
 
@@ -80,6 +115,7 @@ internal fun ProfileCrest(
 @Composable
 internal fun ProfileHeaderCard(
   username: String,
+  avatar: String,
   tierName: String?,
   hostName: String?,
   connected: Boolean,
@@ -105,7 +141,7 @@ internal fun ProfileHeaderCard(
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(12.dp),
   ) {
-    ProfileCrest(profileMonogram(username), size = 46.dp)
+    ProfileCrest(profileMonogram(username), avatar, 46.dp)
     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
       Text(username.ifBlank { "我的账号" }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
       Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -113,7 +149,7 @@ internal fun ProfileHeaderCard(
         Text(subtitle, style = MaterialTheme.typography.bodySmall, color = colors.inkSoft, maxLines = 1, overflow = TextOverflow.Ellipsis)
       }
     }
-    Text("资料", style = MaterialTheme.typography.labelMedium, color = colors.inkSoft)
+    Text("个人资料", style = MaterialTheme.typography.labelMedium, color = colors.inkSoft)
     Icon(PocketGlyph.KeyboardArrowRight, null, Modifier.size(16.dp), tint = colors.inkSoft)
   }
 }
@@ -151,6 +187,8 @@ internal fun ProfileSheet(
   }
   LaunchedEffect(Unit) { quietly { app.pinkie.refreshMembership() } }
 
+  val profile by app.pinkieMemory.profile.collectAsState()
+  val active by viewModel.activeGatewayStableId.collectAsState()
   val username = session?.username.orEmpty().ifBlank { "我的账号" }
   val host = computer?.takeIf { it.isNotBlank() } ?: "当前电脑"
   val deviceTag = shortDeviceTag(session?.deviceId)
@@ -179,15 +217,17 @@ internal fun ProfileSheet(
 
   GlassSheet(behind = behind, onClose = onClose, title = "用户信息") {
     Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+      androidx.compose.runtime.key(active, connected, session?.deviceId) {
+        ProfileEditor(app, if (connected) profile else null, username, connected)
+      }
       GlassGroup {
         Row(
           modifier = Modifier.fillMaxWidth().padding(16.dp),
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-          ProfileCrest(profileMonogram(username), size = 56.dp)
           Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(username, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("登录账号 · $username", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
               StatusDot(connected)
               Text(if (connected) "已连线 · $host" else "当前未连线电脑", style = MaterialTheme.typography.bodySmall, color = LocalGlass.current.inkSoft)
@@ -260,5 +300,127 @@ private fun ProfileInfoRow(
       Text(detail, style = MaterialTheme.typography.bodySmall, color = colors.inkSoft, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
     Icon(PocketGlyph.KeyboardArrowRight, null, Modifier.size(16.dp), tint = colors.inkSoft)
+  }
+}
+
+@Composable
+private fun ProfileEditor(
+  app: NodeApp,
+  current: DesktopProfile?,
+  username: String,
+  connected: Boolean,
+) {
+  val scope = rememberCoroutineScope()
+  val context = LocalContext.current
+  var draft by remember { mutableStateOf<DesktopProfile?>(null) }
+  var progress by remember { mutableStateOf("") }
+  var note by remember { mutableStateOf("") }
+  val busy = progress.isNotEmpty()
+
+  suspend fun sync(change: DesktopProfile?) {
+    if (busy) return
+    progress = if (change == null) "正在读取电脑资料…" else "正在保存到电脑…"
+    note = ""
+    try {
+      app.pinkieMemory.syncProfile(change)
+      draft = null
+      note = if (change == null) "" else "已保存到这台电脑"
+    } catch (e: CancellationException) {
+      throw e
+    } catch (_: Exception) {
+      note = if (change == null) "无法读取，请检查连接或升级电脑端" else "未确认保存，请重新读取后核对"
+    } finally {
+      progress = ""
+    }
+  }
+  LaunchedEffect(Unit) { if (connected) sync(null) }
+  val record = draft ?: current
+  val pick =
+    rememberLauncherForActivityResult(PickVisualMedia()) { uri ->
+      if (uri != null && record != null && !busy) {
+        scope.launch {
+          progress = "正在裁剪头像…"
+          note = ""
+          try {
+            val avatar =
+              withContext(Dispatchers.IO) {
+                val source = ImageDecoder.createSource(context.contentResolver, uri)
+                val bitmap =
+                  ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+                    decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                    val scale = 768.0 / maxOf(info.size.width, info.size.height, 768)
+                    decoder.setTargetSize(maxOf(1, (info.size.width * scale).toInt()), maxOf(1, (info.size.height * scale).toInt()))
+                  }
+                val side = minOf(bitmap.width, bitmap.height)
+                val square = Bitmap.createBitmap(bitmap, (bitmap.width - side) / 2, (bitmap.height - side) / 2, side, side)
+                val stream = ByteArrayOutputStream()
+                check(Bitmap.createScaledBitmap(square, 192, 192, true).compress(Bitmap.CompressFormat.JPEG, 86, stream))
+                Base64.encodeToString(stream.toByteArray(), Base64.NO_WRAP)
+              }
+            draft = record.copy(avatar = avatar)
+          } catch (e: CancellationException) {
+            throw e
+          } catch (_: Exception) {
+            note = "照片无法读取，请换一张"
+          } finally {
+            progress = ""
+          }
+        }
+      }
+    }
+  GlassGroup {
+    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+      Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        ProfileCrest(profileMonogram(record?.displayName ?: username), record?.avatar.orEmpty(), 64.dp)
+        Column {
+          Text("个人资料", style = MaterialTheme.typography.titleLarge)
+          Text(if (connected) "与当前电脑共用 · 不改登录账号" else "连接电脑后可更换头像和昵称", style = MaterialTheme.typography.bodySmall)
+        }
+      }
+      if (record != null && !busy) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          QuietPill("更换头像") { pick.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) }
+          if (record.avatar.isNotEmpty()) QuietPill("移除") { draft = record.copy(avatar = "") }
+        }
+        GlassField(value = record.displayName, onValueChange = {
+          if (it.length <= 80) {
+            draft = record.copy(displayName = it)
+            note = ""
+          }
+        }, label = "昵称")
+        Text("手机对话 · 回复风格", style = MaterialTheme.typography.labelLarge)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+          for ((value, label) in listOf("auto" to "自动", "short" to "简洁", "steps" to "分步")) {
+            val select = {
+              draft = record.copy(style = value)
+              note = ""
+            }
+            if (value == record.style) {
+              MainPill(label, Modifier.weight(1f), onClick = select)
+            } else {
+              QuietPill(label, Modifier.weight(1f), onClick = select)
+            }
+          }
+        }
+      }
+      if (busy || note.isNotBlank()) Text(progress.ifEmpty { note }, style = MaterialTheme.typography.bodyMedium)
+      if (connected && !busy) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          QuietPill(if (draft == null) "重新读取" else "放弃更改") {
+            if (draft != null) {
+              draft = null
+              note = ""
+            } else {
+              scope.launch { sync(null) }
+            }
+          }
+          if (record != null) {
+            MainPill("保存资料", Modifier.weight(1f), enabled = record != current && record.displayName.isNotBlank()) {
+              scope.launch { sync(record) }
+            }
+          }
+        }
+      }
+    }
   }
 }
