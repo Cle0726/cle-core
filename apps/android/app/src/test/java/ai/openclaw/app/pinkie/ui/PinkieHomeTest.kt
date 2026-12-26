@@ -17,6 +17,14 @@ import java.time.LocalDateTime
 
 class PinkieHomeTest {
   @Test
+  fun manualFoldKeepsIdlePreviewButAutomaticFoldDoesNot() {
+    assertTrue(showMini(0L, 0L, pinned = true))
+    assertFalse(showMini(0L, 0L, pinned = false))
+    assertFalse(showMini(25L, 25L, pinned = false))
+    assertTrue(showMini(26L, 25L, pinned = false))
+  }
+
+  @Test
   fun parkNeedsBothIntentAndAnEdge() {
     assertEquals(1, parkSide(44f, -180f, 44f, 6f, 0f))
     assertEquals(-1, parkSide(-230f, -180f, -50f, 3f, 0f))

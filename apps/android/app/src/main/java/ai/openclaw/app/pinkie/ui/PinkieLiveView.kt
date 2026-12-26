@@ -231,8 +231,9 @@ internal fun LiveMiniWindow(
     at.snapTo(Offset(if (parked == -1 || (parked == 0 && at.value.x < left / 2)) left else 0f, at.value.y.coerceIn(0f, bottom)))
   }
   val haptics = LocalHapticFeedback.current
-  LaunchedEffect(live, parked) {
-    if (parked == 0) live.followScreen(PinkieViewSize.SMALL)
+  val idle = state.working == null && state.control == null
+  LaunchedEffect(live, parked, idle) {
+    if (parked == 0) live.followScreen(PinkieViewSize.SMALL, gapMs = if (idle) 2500L else 0L)
   }
   val exit by animateFloatAsState(parked.toFloat(), spring(dampingRatio = 0.86f, stiffness = 490f), label = "edge")
   if (parked != 0) {
