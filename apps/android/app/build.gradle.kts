@@ -83,6 +83,7 @@ android {
       assets.directories.add(thirdPartyLicensesDir.path)
       // School timetable scripts, shared with the iPhone app.
       assets.directories.add("../../shared/PinkieTimetable/assets")
+      assets.directories.add("../../shared/PinkieInk")
     }
   }
 

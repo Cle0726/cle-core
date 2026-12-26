@@ -2,13 +2,11 @@ import SwiftUI
 
 /// Small enough to sit beside a single line. Appears once; never runs a permanent animation.
 struct HandoffMark: View {
-    let pointer: Bool
-    var done = false
     @Environment(\.accessibilityReduceMotion) private var still
     @State private var landed = false
 
     var body: some View {
-        Image(self.pointer ? "pinkie_curl" : (self.done ? "pinkie_wink" : "pinkie_peek"))
+        Image("pinkie_curl")
             .resizable()
             .scaledToFit()
         .shadow(color: Glass.shadow, radius: 4, y: 2)

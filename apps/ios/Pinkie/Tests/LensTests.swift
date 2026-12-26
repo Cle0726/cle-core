@@ -77,3 +77,11 @@ import Testing
     #expect(!showMini(since: 25, hidden: 25, pinned: false))
     #expect(showMini(since: 26, hidden: 25, pinned: false))
 }
+
+@Test func signatureFollowsRealWorkAndYieldsToManualControl() {
+    #expect(InkState.choose(pending: false, operating: false, controlled: false) == .name)
+    #expect(InkState.choose(pending: true, operating: false, controlled: false) == .thinking)
+    #expect(InkState.choose(pending: true, operating: true, controlled: false) == .pointer)
+    #expect(InkState.choose(pending: true, operating: true, controlled: true) == .name)
+    #expect(Copperplate.shared != nil)
+}

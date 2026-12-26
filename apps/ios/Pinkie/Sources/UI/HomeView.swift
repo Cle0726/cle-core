@@ -179,12 +179,19 @@ struct HomeView: View {
         }
     }
 
+    private var inkState: InkState {
+        let live = self.model.live.state
+        let chat = self.model.chat
+        let pointer = live.working != nil || toolLabel(chat?.pendingToolCalls.last?.name) == "正在操作电脑"
+        return .choose(pending: (chat?.pendingRunCount ?? 0) > 0, operating: self.connected && pointer, controlled: live.control != nil)
+    }
+
     private var bar: some View {
         HStack {
             RoundButton(icon: "line.3.horizontal", label: "菜单") { self.sheet = .menu }
             Spacer(minLength: 8)
             Button { self.sheet = .chats } label: {
-                RibbonTitle(cue: "\(self.folded):\(self.model.live.state.since)", working: (self.model.chat?.pendingRunCount ?? 0) > 0)
+                RibbonTitle(cue: self.model.chat?.sessionKey ?? self.model.mainKey, state: self.inkState)
                     .contentShape(.rect)
             }
             .buttonStyle(Jelly(down: 0.96))
