@@ -89,7 +89,12 @@ internal fun FirstLetter(
     BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
       val room = maxHeight
       Column(
-        Modifier.widthIn(max = 480.dp).fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = room).padding(horizontal = 24.dp, vertical = 18.dp),
+        Modifier
+          .widthIn(max = 480.dp)
+          .fillMaxWidth()
+          .verticalScroll(rememberScrollState())
+          .heightIn(min = room)
+          .padding(horizontal = 24.dp, vertical = 18.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
       ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -128,7 +133,8 @@ internal fun FirstLetter(
           }
         }
         Spacer(Modifier.height(24.dp))
-        MainPill(if (page < 2) "下一步" else if (returning) "回到首页" else "前往登录", Modifier.fillMaxWidth().height(56.dp)) {
+        val last = if (returning) "回到首页" else "前往登录"
+        MainPill(if (page < 2) "下一步" else last, Modifier.fillMaxWidth().height(56.dp)) {
           haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
           if (page < 2) page += 1 else onEnd()
         }
@@ -152,7 +158,8 @@ private fun Practice(
   val dock = !control && step == 2
   val small = !control && step == 1
   val source = remember { MutableInteractionSource() }
-  val size by animateDpAsState(if (dock) 44.dp else if (small) 124.dp else 238.dp, spring(dampingRatio = 0.77f, stiffness = 400f), label = "fold")
+  val panelWidth = if (small) 124.dp else 238.dp
+  val size by animateDpAsState(if (dock) 44.dp else panelWidth, spring(dampingRatio = 0.77f, stiffness = 400f), label = "fold")
   Box(Modifier.size(280.dp, 205.dp)) {
     Box(
       Modifier
@@ -177,7 +184,15 @@ private fun Practice(
         Image(painterResource(R.drawable.pinkie_airmail), "练习窗口", Modifier.fillMaxSize().clip(RoundedCornerShape(16.dp)), alignment = Alignment.BottomCenter, contentScale = ContentScale.Crop)
         if (control) {
           if (step == 0) Image(painterResource(R.drawable.pinkie_curl), null, Modifier.size(40.dp))
-          Text(if (step == 0) "接管" else "交还", Modifier.align(Alignment.BottomEnd).padding(9.dp).background(if (step == 0) Color(0xFF742741) else Color(0xFF236258), CircleShape).padding(horizontal = 20.dp, vertical = 8.dp), color = Color.White)
+          Text(
+            if (step == 0) "接管" else "交还",
+            Modifier
+              .align(Alignment.BottomEnd)
+              .padding(9.dp)
+              .background(if (step == 0) Color(0xFF742741) else Color(0xFF236258), CircleShape)
+              .padding(horizontal = 20.dp, vertical = 8.dp),
+            color = Color.White,
+          )
         }
       }
     }

@@ -64,6 +64,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import dev.chrisbanes.haze.HazeState
@@ -226,9 +228,9 @@ internal fun HomeScreen(
         }
       HomeSheet.SESSIONS -> SessionsSheet(app = app, viewModel = viewModel, behind = behind, onClose = { sheet = null })
       HomeSheet.GUIDE ->
-        androidx.compose.ui.window.Dialog(
+        Dialog(
           onDismissRequest = { sheet = null },
-          properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+          properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
         ) { FirstLetter(returning = true) { sheet = null } }
       HomeSheet.MENU ->
         MenuSheet(
