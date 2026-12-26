@@ -1,0 +1,159 @@
+import Foundation
+import Observation
+
+/// One isolated memory record kept on the connected computer solely for the phone.
+struct PhoneMemoryRecord: Codable, Equatable, Identifiable, Sendable {
+    var id: String
+    var kind: String?
+    var text: String
+    var tags: [String]?
+    var pinned: Bool?
+    var updatedAt: Int64?
+    var createdAt: Int64?
+
+    var kindKey: String { self.kind ?? "fact" }
+    var isPinned: Bool { self.pinned == true }
+}
+
+/// One built-in or computer-saved reusable computer operation playbook.
+struct PhonePlaybook: Codable, Equatable, Identifiable, Sendable {
+    var id: String
+    var kind: String?
+    var title: String
+    var subtitle: String?
+    var icon: String?
+    var draft: String
+    var vars: [String]?
+    var runs: Int?
+}
+
+enum MemoryLoadState: Equatable, Sendable {
+    case idle, loading, ready, unsupported, failed
+}
+
+/// Manages the phone's own isolated memory store and saved playbooks on the connected computer.
+@MainActor
+@Observable
+final class PinkieMemory {
+    private static let clearConfirm = "CLEAR_PHONE_MEMORY"
+
+    private(set) var records: [PhoneMemoryRecord] = []
+    private(set) var playbooks: [PhonePlaybook] = []
+    private(set) var loadState = MemoryLoadState.idle
+    @ObservationIgnored private var epoch = 0
+    private let request: PinkieRequest
+
+    var savedPlaybooks: [PhonePlaybook] {
+        self.playbooks.filter { $0.kind == "saved" }
+    }
+
+    init(request: @escaping PinkieRequest) {
+        self.request = request
+    }
+
+    func clear() {
+        self.epoch += 1
+        self.records = []
+        self.playbooks = []
+        self.loadState = .idle
+    }
+
+    func refresh(query: String = "") async throws {
+        struct Listed: Decodable { var records: [PhoneMemoryRecord]? }
+        self.epoch += 1
+        let current = self.epoch
+        self.loadState = .loading
+        let clean = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        var params: [String: Any] = ["limit": 200]
+        if !clean.isEmpty { params["query"] = clean }
+        let rows: [PhoneMemoryRecord]
+        do {
+            let data = try await self.request("pinkie.phone.memory.list", jsonText(params), 20)
+            rows = try JSONDecoder().decode(Listed.self, from: data).records ?? []
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch let problem as PinkieProblem {
+            guard self.epoch == current else { return }
+            if Self.isUnsupported(problem.text) {
+                self.loadState = .unsupported
+                throw PinkieProblem(text: "这台电脑还没有升级独立手机记忆功能，升级电脑端后即可使用。")
+            }
+            self.loadState = .failed
+            throw problem
+        } catch {
+            guard self.epoch == current else { return }
+            self.loadState = .failed
+            throw PinkieProblem(text: "未能读取手机记忆，请重试。")
+        }
+        guard self.epoch == current else { return }
+        self.records = Self.sort(rows)
+        self.loadState = .ready
+    }
+
+    @discardableResult
+    func save(text: String, kind: String = "fact", pinned: Bool = false, id: String? = nil) async throws -> PhoneMemoryRecord {
+        struct Saved: Decodable { var record: PhoneMemoryRecord }
+        let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty else { throw PinkieProblem(text: "记忆内容不能为空。") }
+        let current = self.epoch
+        var params: [String: Any] = ["text": clean, "kind": kind, "pinned": pinned]
+        if let id, !id.isEmpty { params["id"] = id }
+        let saved: PhoneMemoryRecord
+        do {
+            let data = try await self.request("pinkie.phone.memory.remember", jsonText(params), 20)
+            saved = try JSONDecoder().decode(Saved.self, from: data).record
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch let problem as PinkieProblem {
+            if Self.isUnsupported(problem.text) {
+                throw PinkieProblem(text: "这台电脑还没有升级独立手机记忆功能，升级电脑端后即可使用。")
+            }
+            throw problem
+        } catch {
+            throw PinkieProblem(text: "没有保存这条手机记忆，请重试。")
+        }
+        guard self.epoch == current else { return saved }
+        var next = self.records.filter { $0.id != saved.id }
+        next.append(saved)
+        self.records = Self.sort(next)
+        self.loadState = .ready
+        return saved
+    }
+
+    func forget(id: String) async throws {
+        let current = self.epoch
+        _ = try await self.request("pinkie.phone.memory.forget", jsonText(["id": id]), 20)
+        guard self.epoch == current else { return }
+        self.records.removeAll { $0.id == id }
+    }
+
+    func clearAll() async throws {
+        let current = self.epoch
+        _ = try await self.request("pinkie.phone.memory.clear", jsonText(["confirm": Self.clearConfirm]), 20)
+        guard self.epoch == current else { return }
+        self.records = []
+        self.loadState = .ready
+    }
+
+    func refreshPlaybooks() async {
+        struct Listed: Decodable { var playbooks: [PhonePlaybook]? }
+        let current = self.epoch
+        guard let data = try? await self.request("pinkie.phone.playbooks.list", "{}", 20),
+              let rows = try? JSONDecoder().decode(Listed.self, from: data).playbooks
+        else { return }
+        guard self.epoch == current else { return }
+        self.playbooks = rows
+    }
+
+    private static func sort(_ rows: [PhoneMemoryRecord]) -> [PhoneMemoryRecord] {
+        rows.sorted { lhs, rhs in
+            if lhs.isPinned != rhs.isPinned { return lhs.isPinned }
+            return (lhs.updatedAt ?? 0) > (rhs.updatedAt ?? 0)
+        }
+    }
+
+    private static func isUnsupported(_ message: String) -> Bool {
+        let lower = message.lowercased()
+        return lower.contains("unknown method") || lower.contains("not found") || lower.contains("unsupported")
+    }
+}

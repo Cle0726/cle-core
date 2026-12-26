@@ -51,6 +51,7 @@ fun PinkieApp(viewModel: MainViewModel) {
           LaunchedEffect(Unit) {
             app.pinkieDraft.clear()
             app.pinkieCards.invalidateTrust()
+            app.pinkieMemory.invalidate()
           }
           if (first) {
             FirstLetter(returning = false) {
@@ -69,6 +70,7 @@ fun PinkieApp(viewModel: MainViewModel) {
         LaunchedEffect(connection.isConnected) {
           if (!connection.isConnected) {
             app.pinkieCards.invalidateTrust()
+            app.pinkieMemory.invalidate()
             app.pinkieCards.resetTimetableSync()
           }
         }

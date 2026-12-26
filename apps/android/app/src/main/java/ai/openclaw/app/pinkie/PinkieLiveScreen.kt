@@ -35,6 +35,7 @@ data class PinkieLiveState(
     val tool: String = "",
     val session: String = "",
     val since: Long = 0,
+    val step: String = "",
   )
 
   @Serializable
