@@ -115,7 +115,10 @@ final class PinkieModel {
         return stored == nil ? [] : events
     }
 
-    func markEventsSeen() async {}
+    /// What happens while the app is on screen is in the conversations already, so it needs no reminder.
+    /// The first look after signing in only sets the starting point; doing that here keeps the first look
+    /// from the background from dropping what arrived in between.
+    func markEventsSeen() async { _ = try? await self.newEvents() }
 
     private func signedIn<T: Sendable>(_ work: (PinkieSession) async throws -> T) async throws -> T {
         guard let session else { throw PinkieProblem.signInFirst }
