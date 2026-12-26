@@ -327,7 +327,7 @@ func activeWorkLabel(pendingRunCount: Int, toolName: String?, toolArgs: Any?, st
     guard pendingRunCount > 0 else { return nil }
     if let toolName { return handoffLabel(toolName, controlLabel) ?? toolStatusLabel(name: toolName, args: toolArgs) }
     if streamingText?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false { return nil }
-    return "正在想"
+    return controlLabel ?? "正在想"
 }
 
 func toolStatusLabel(_ call: OpenClawChatPendingToolCall?) -> String {
