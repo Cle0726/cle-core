@@ -21,6 +21,13 @@ import java.time.LocalDateTime
 
 class PinkieHomeTest {
   @Test
+  fun ribbonTracksTheFingerBeforeSnapping() {
+    assertEquals(0f, ribbonTravel(-7f), 0.001f)
+    assertEquals(0.5f, ribbonTravel(60f), 0.001f)
+    assertEquals(1f, ribbonTravel(210f), 0.001f)
+  }
+
+  @Test
   fun collapsingRibbonCannotTripItsOwnThreshold() {
     assertEquals(RibbonZone.END, ribbonZone(0, 24f))
     assertEquals(RibbonZone.BETWEEN, ribbonZone(0, 116f - 56f))

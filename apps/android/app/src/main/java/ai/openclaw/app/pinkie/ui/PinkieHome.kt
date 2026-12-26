@@ -77,7 +77,7 @@ private const val USAGE_POLL_MS = 120_000L
 /** Typing settles before the computer is asked. */
 private const val SEARCH_PAUSE_MS = 300L
 
-private enum class HomeSheet { SESSIONS, MENU, ACTIONS, GUIDE, MEMORY, PROFILE }
+private enum class HomeSheet { SESSIONS, MENU, TASKS, WORKS, GUIDE, MEMORY, PROFILE }
 
 @Composable
 internal fun HomeScreen(
@@ -176,7 +176,9 @@ internal fun HomeScreen(
       behind = behind,
       onOpenCard = { openCard = it },
       notice = { member?.let { UsageNotice(it, behind) { plans = true } } },
-      onActions = { sheet = HomeSheet.ACTIONS },
+      onTasks = { sheet = HomeSheet.TASKS },
+      onWorks = { sheet = HomeSheet.WORKS },
+      ongoing = running > 0 || live.working != null,
       onChats = { sheet = HomeSheet.SESSIONS },
       onMemory = { sheet = HomeSheet.MEMORY },
       onSchedule = { app.timetable.shown.value = true },
@@ -218,16 +220,28 @@ internal fun HomeScreen(
     }
     openCard?.let { card -> CardSheet(cards = app.pinkieCards, card = card, behind = behind, onClose = { openCard = null }) }
     when (sheet) {
-      HomeSheet.ACTIONS -> {
-        val playbooks by app.pinkieMemory.playbooks.collectAsState()
-        LaunchedEffect(connection.isConnected) {
-          if (connection.isConnected) quietly { app.pinkieMemory.refreshPlaybooks() }
-        }
-        val messages by viewModel.chatMessages.collectAsState()
+      HomeSheet.TASKS, HomeSheet.WORKS -> {
         val session by viewModel.chatSessionKey.collectAsState()
-        GlassSheet(behind = behind, onClose = { sheet = null }, title = "对话摘录") {
-          androidx.compose.runtime.key(session) {
-            ClippingDesk(messages, playbooks.filter { it.kind == "saved" }, pick)
+        GlassSheet(behind = behind, onClose = { sheet = null }, title = "工作台") {
+          androidx.compose.runtime.key(session, connection.isConnected) {
+            PocketDesk(
+              app,
+              viewModel,
+              session,
+              if (sheet == HomeSheet.TASKS) 0 else 1,
+              connection.isConnected,
+              lifecycle == Lifecycle.State.RESUMED,
+              running > 0,
+              toolStatusLabel(tools),
+              cards.size + approvals.size,
+              pick,
+              onReturn = { sheet = null },
+              onTake = {
+                sheet = null
+                takeOnOpen = true
+                fullScreen = true
+              },
+            )
           }
         }
       }
