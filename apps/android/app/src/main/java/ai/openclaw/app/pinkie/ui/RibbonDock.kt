@@ -5,6 +5,9 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,7 +38,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.HazeState
 
@@ -50,6 +55,17 @@ internal fun ribbonZone(
     index > 0 || distance >= 116f -> RibbonZone.FAR
     distance <= 24f -> RibbonZone.END
     else -> RibbonZone.BETWEEN
+  }
+
+// Positive velocity is a downward flick, into the bottom edge.
+internal fun settleRibbon(
+  progress: Float,
+  velocity: Float,
+): Boolean =
+  when {
+    velocity >= 420f -> true
+    velocity <= -420f -> false
+    else -> progress >= 0.5f
   }
 
 internal class RibbonDrag {
@@ -106,10 +122,17 @@ internal fun RibbonDock(
   onSchedule: () -> Unit,
   composer: @Composable () -> Unit,
 ) {
-  val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+  val haptic = LocalHapticFeedback.current
   val typing = WindowInsets.isImeVisible
   var folded by remember(session, reading, typing) { mutableStateOf(reading || typing) }
-  val follow = touch.fraction?.takeUnless { typing }
+  val density = LocalDensity.current.density
+  var pulled by remember(session, typing) { mutableStateOf<Float?>(null) }
+  val pull =
+    rememberDraggableState { pixels ->
+      val base = pulled ?: if (folded) 1f else 0f
+      pulled = (base + pixels / (56f * density)).coerceIn(0f, 1f)
+    }
+  val follow = pulled ?: touch.fraction?.takeUnless { typing }
   val progress by animateFloatAsState(
     follow ?: if (folded) 1f else 0f,
     if (follow != null) {
@@ -122,10 +145,10 @@ internal fun RibbonDock(
   )
   var previous by remember(session) { mutableStateOf(folded) }
   LaunchedEffect(folded) {
-    if (previous != folded && !typing) haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+    if (previous != folded && !typing) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
     previous = folded
   }
-  val amount = progress.coerceIn(0f, 1f)
+  val amount = (follow ?: progress).coerceIn(0f, 1f)
   Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.BottomStart) {
     // Keep the exact same text field, including composing region and attachment picker.
     Box(Modifier.padding(start = 55.dp * amount, bottom = 56.dp * (1f - amount))) { composer() }
@@ -158,15 +181,15 @@ internal fun RibbonDock(
               .clip(CircleShape)
               .glint()
               .clickable(press, LocalIndication.current, enabled = !folded && amount < 0.3f) {
-                haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 action()
               },
             horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically,
           ) {
             Box {
-              if (title == "任务" && ongoing) Box(Modifier.align(Alignment.TopEnd).size(6.dp).background(LocalGlass.current.ok, CircleShape))
               Icon(icon, if (showLabel) null else title, Modifier.size(if (showLabel) 17.dp else 21.dp), tint = LocalGlass.current.ink)
+              if (title == "任务" && ongoing) Box(Modifier.align(Alignment.TopEnd).size(6.dp).background(LocalGlass.current.ok, CircleShape))
             }
             if (showLabel) Text(title, style = MaterialTheme.typography.labelMedium, color = LocalGlass.current.ink, maxLines = 1)
           }
@@ -178,13 +201,29 @@ internal fun RibbonDock(
       }
     }
     Box(
-      Modifier.padding(bottom = 5.dp * amount).graphicsLayer {
-        rotationZ = -12f * amount
-        scaleX = 1f + 0.09f * kotlin.math.sin(amount * 3.14159f)
-        scaleY = scaleX
-      },
+      Modifier
+        .padding(bottom = 5.dp * amount)
+        .draggable(
+          state = pull,
+          orientation = Orientation.Vertical,
+          onDragStopped = { velocity ->
+            pulled?.let {
+              val target = settleRibbon(it, velocity / density)
+              if (typing && target != folded) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+              folded = target
+            }
+            pulled = null
+          },
+        ).graphicsLayer {
+          rotationZ = -12f * amount
+          scaleX = 1f + 0.09f * kotlin.math.sin(amount * 3.14159f)
+          scaleY = scaleX
+        },
     ) {
-      RoundButton(PocketGlyph.AutoAwesome, if (folded) "展开工具栏" else "收起工具栏", behind) { folded = !folded }
+      RoundButton(PocketGlyph.AutoAwesome, if (folded) "展开工具栏" else "收起工具栏", behind) {
+        if (typing) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        folded = !folded
+      }
     }
   }
 }

@@ -157,7 +157,6 @@ struct ChatPane: View {
                 self.folded = self.reading || self.composing
             }
         }
-        .sensoryFeedback(.selection, trigger: self.reading)
         .overlay(alignment: .bottom) {
             // Only the button animates. An animation around the scroll itself froze the app halfway:
             // the lazy rows change height as they come in, and the moving target never settled.

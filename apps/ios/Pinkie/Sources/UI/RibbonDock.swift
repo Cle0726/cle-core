@@ -12,6 +12,12 @@ enum RibbonZone {
 @Observable
 final class RibbonDrag {
     var fraction: CGFloat?
+
+    static func settle(progress: CGFloat, velocity: CGFloat) -> Bool {
+        if velocity >= 420 { return true }
+        if velocity <= -420 { return false }
+        return progress >= 0.5
+    }
     static func travel(_ distance: CGFloat) -> CGFloat { min(1, max(0, (distance - 4) / 112)) }
 }
 
@@ -26,8 +32,24 @@ struct RibbonDock<Content: View>: View {
     @ViewBuilder let composer: () -> Content
     @Environment(\.accessibilityReduceMotion) private var still
 
+    @GestureState private var pull: CGFloat?
+
+    private func progress(_ distance: CGFloat) -> CGFloat {
+        min(1, max(0, (self.folded ? 1 : 0) + distance / 56))
+    }
+
+    private var handleDrag: some Gesture {
+        DragGesture(minimumDistance: 6, coordinateSpace: .global)
+            .updating(self.$pull) { value, state, _ in
+                state = self.progress(value.translation.height)
+            }
+            .onEnded { value in
+                self.folded = RibbonDrag.settle(progress: self.progress(value.translation.height), velocity: value.velocity.height)
+            }
+    }
+
     var body: some View {
-        let follow = self.still ? nil : self.touch.fraction
+        let follow = self.still ? nil : (self.pull ?? self.touch.fraction)
         let amount: CGFloat = follow ?? (self.folded ? 1 : 0)
         ZStack(alignment: .bottomLeading) {
             // One field throughout: don't lose marked text, selection or the attachment picker.
@@ -38,6 +60,8 @@ struct RibbonDock<Content: View>: View {
                 RoundButton(icon: "sparkles", label: self.folded ? "展开工具栏" : "收起工具栏") {
                     self.folded.toggle()
                 }
+                .highPriorityGesture(self.handleDrag)
+                .accessibilityHint("向下拖动收起，向上拖动展开")
                 .rotationEffect(.degrees(self.still ? 0 : -12 * Double(amount)))
                 .scaleEffect(self.still ? 1 : 1 + 0.09 * sin(amount * .pi))
                 HStack(spacing: 0) {
@@ -58,6 +82,7 @@ struct RibbonDock<Content: View>: View {
             }
             .padding(.bottom, 5 * amount)
         }
+        .sensoryFeedback(.selection, trigger: self.folded)
         .animation(self.still || follow != nil ? nil : .spring(response: 0.32, dampingFraction: 0.78), value: amount)
     }
 
