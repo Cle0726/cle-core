@@ -1,7 +1,8 @@
 import { html, noChange, nothing } from "lit";
 import { AsyncDirective, directive } from "lit/async-directive.js";
-import type { ElementPart } from "lit/directive.js";
+import type { ChildPart, ElementPart } from "lit/directive.js";
 import type { RunStatusActionId, RunStatusView } from "./run-status-describe.ts";
+import { hasForeignRunStatusPresentation } from "./run-status-legacy.ts";
 
 const STICKERS = new Set(["asking", "done", "oops", "thinking", "working", "writing"]);
 
@@ -96,51 +97,121 @@ class RunStatusDisclosure extends AsyncDirective {
 
 const runStatusDisclosure = directive(RunStatusDisclosure);
 
+// Even a zero-height grid item leaves the composer a redundant row gap.
+// Only own the private wrapper's hidden attribute while the real retained
+// presentation is active. A separate caller's hidden state is not ours.
+class RunStatusWrapper extends AsyncDirective {
+  private wrapper?: HTMLElement;
+  private hiddenByUs = false;
+  private hideRequested = false;
+
+  override render(content: unknown, _hide: boolean) {
+    return content;
+  }
+
+  override update(part: ChildPart, [content, hide]: [unknown, boolean]) {
+    const parent = part.parentNode;
+    const wrapper =
+      parent instanceof HTMLElement &&
+      parent.classList.contains("pinkie-run-native-container") &&
+      parent.parentElement?.classList.contains("agent-chat__composer-shell")
+        ? parent
+        : undefined;
+    if (wrapper !== this.wrapper) {
+      this.restore();
+      this.wrapper = wrapper;
+    }
+    this.hideRequested = hide;
+    this.syncHidden();
+    return content;
+  }
+
+  private syncHidden() {
+    if (!this.hideRequested) {
+      this.restore();
+    } else if (this.wrapper && !this.wrapper.hidden) {
+      this.wrapper.hidden = true;
+      this.hiddenByUs = true;
+    }
+  }
+
+  private restore() {
+    if (this.wrapper && this.hiddenByUs) {
+      this.wrapper.hidden = false;
+    }
+    this.hiddenByUs = false;
+  }
+
+  override disconnected() {
+    this.restore();
+  }
+
+  override reconnected() {
+    this.syncHidden();
+  }
+}
+
+const runStatusWrapper = directive(RunStatusWrapper);
+
 export function renderRunStatusBar(view: RunStatusView, onAction: (id: RunStatusActionId) => void) {
   if (!view.visible) {
     return nothing;
   }
+  if (hasForeignRunStatusPresentation()) {
+    // A retained Product owner that loaded first still drives its own bar.
+    // Lit removes our disclosure, including the document Escape listener.
+    return runStatusWrapper(nothing, true);
+  }
   const metre = globalThis.document?.documentElement.getAttribute("data-laolao-mode") === "metre";
   const src = `/laolao-pinkie-status-${STICKERS.has(view.sticker) ? view.sticker : "thinking"}.png`;
-  return html`
-    <section
-      class="pk-run pinkie-run-native is-shown"
-      data-tone=${view.tone}
-      aria-label=${metre ? "运行进度" : "碧琪的进度"}
-      ${runStatusDisclosure()}
-    >
-      <div class="pinkie-run-native__details">
-        <button
-          class="pk-run__dot"
-          type="button"
-          aria-label=${metre ? "看看在做什么" : "看看碧琪在做什么"}
-          aria-expanded="false"
-          @click=${(event: MouseEvent) =>
-            toggleDisclosure(event.currentTarget as HTMLButtonElement)}
-        >
-          <img class="pk-run__dot-face" src=${src} alt="" decoding="async" @error=${hideOnError} />
-        </button>
-        <div class="pk-run__body">
-          <img class="pk-run__face" src=${src} alt="" decoding="async" @error=${hideOnError} />
-          <span class="pk-run__text" role="status" aria-live="polite" title=${view.text}
-            >${view.text}</span
+  return runStatusWrapper(
+    html`
+      <section
+        class="pk-run pinkie-run-native is-shown"
+        data-tone=${view.tone}
+        aria-label=${metre ? "运行进度" : "碧琪的进度"}
+        ${runStatusDisclosure()}
+      >
+        <div class="pinkie-run-native__details">
+          <button
+            class="pk-run__dot"
+            type="button"
+            aria-label=${metre ? "看看在做什么" : "看看碧琪在做什么"}
+            aria-expanded="false"
+            @click=${(event: MouseEvent) =>
+              toggleDisclosure(event.currentTarget as HTMLButtonElement)}
           >
-          <span class="pk-run__meta" ?hidden=${!view.meta}>${view.meta}</span>
-          <span class="pk-run__actions"
-            >${view.actions.map(
-              (action) =>
-                html`<button
-                  class="pk-run__btn"
-                  type="button"
-                  data-act=${action.id}
-                  @click=${() => onAction(action.id)}
-                >
-                  ${action.label}
-                </button>`,
-            )}</span
-          >
+            <img
+              class="pk-run__dot-face"
+              src=${src}
+              alt=""
+              decoding="async"
+              @error=${hideOnError}
+            />
+          </button>
+          <div class="pk-run__body">
+            <img class="pk-run__face" src=${src} alt="" decoding="async" @error=${hideOnError} />
+            <span class="pk-run__text" role="status" aria-live="polite" title=${view.text}
+              >${view.text}</span
+            >
+            <span class="pk-run__meta" ?hidden=${!view.meta}>${view.meta}</span>
+            <span class="pk-run__actions"
+              >${view.actions.map(
+                (action) =>
+                  html`<button
+                    class="pk-run__btn"
+                    type="button"
+                    data-act=${action.id}
+                    @click=${() => onAction(action.id)}
+                  >
+                    ${action.label}
+                  </button>`,
+              )}</span
+            >
+          </div>
         </div>
-      </div>
-    </section>
-  `;
+      </section>
+    `,
+    false,
+  );
 }

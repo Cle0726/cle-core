@@ -61,3 +61,61 @@ it("never mounts or keeps a native overlay if legacy settings claim ownership", 
     page.remove();
   }
 });
+
+it("tracks delayed header displacement through one shared poll and stops it on ownership or route exit", () => {
+  const page = document.createElement("div");
+  const header = document.createElement("section");
+  header.className = "content-header";
+  page.append(header);
+  document.body.append(page);
+  const bounds = vi.spyOn(header, "getBoundingClientRect").mockReturnValue({
+    left: 10,
+    width: 700,
+    bottom: 100,
+  } as DOMRect);
+  const previousPinkie = Reflect.get(window, "Pinkie");
+  const handlers: Array<() => void> = [];
+  const stops: Array<ReturnType<typeof vi.fn>> = [];
+  const poll = vi.fn((handler: () => void, _ms: number) => {
+    const stop = vi.fn();
+    handlers.push(handler);
+    stops.push(stop);
+    return { stop };
+  });
+  Reflect.set(window, "Pinkie", { domWatch: { poll } });
+  const overlay = new SettingsUserOverlay(page);
+  try {
+    overlay.sync(html`One`);
+    overlay.sync(html`Two`);
+    expect(poll).toHaveBeenCalledTimes(1);
+    expect(poll.mock.calls[0]?.[1]).toBe(1000);
+    const root = document.querySelector<HTMLElement>(".pinkie-native-settings-overlay")!;
+    window.dispatchEvent(new Event("resize"));
+    // A preceding header/rail may finish reflow after the resize event. The
+    // header's own width and height have not changed, so RO won't fire again.
+    bounds.mockReturnValue({ left: 10, width: 700, bottom: 114 } as DOMRect);
+    expect(root.style.top).toBe("110px");
+    handlers[0]?.();
+    expect(root.style.top).toBe("124px");
+    Reflect.set(window, "__laolaoUserSettingsPageLoaded", true);
+    overlay.sync(html`Legacy owns`);
+    expect(stops[0]).toHaveBeenCalledTimes(1);
+    expect(root.isConnected).toBe(false);
+    Reflect.deleteProperty(window, "__laolaoUserSettingsPageLoaded");
+    overlay.sync(html`Re-enter`);
+    expect(poll).toHaveBeenCalledTimes(2);
+    overlay.dispose();
+    expect(stops[1]).toHaveBeenCalledTimes(1);
+    handlers.forEach((handler) => handler());
+    expect(document.querySelector(".pinkie-native-settings-overlay")).toBeNull();
+  } finally {
+    Reflect.deleteProperty(window, "__laolaoUserSettingsPageLoaded");
+    if (previousPinkie === undefined) {
+      Reflect.deleteProperty(window, "Pinkie");
+    } else {
+      Reflect.set(window, "Pinkie", previousPinkie);
+    }
+    overlay.dispose();
+    page.remove();
+  }
+});
