@@ -5,7 +5,10 @@ import ai.openclaw.app.pinkie.PocketWorkClient
 import android.content.ClipData
 import android.content.ComponentName
 import android.content.Intent
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.pdf.PdfRenderer
+import android.os.ParcelFileDescriptor
 import android.webkit.MimeTypeMap
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -14,6 +17,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
@@ -34,6 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
@@ -143,6 +148,10 @@ private fun InlinePreview(
   source: File,
   kind: String,
 ) {
+  if (source.extension.equals("pdf", ignoreCase = true)) {
+    PdfPreview(source)
+    return
+  }
   var picture by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
   var text by remember { mutableStateOf("正在准备预览…") }
   LaunchedEffect(source) {
@@ -176,5 +185,70 @@ private fun InlinePreview(
     Image(bitmap.asImageBitmap(), "作品预览", Modifier.fillMaxWidth().heightIn(max = 360.dp))
   } else {
     Text(text, Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState()), color = LocalGlass.current.inkSoft)
+  }
+}
+
+/** Render one page at a time. Bound memory even for an oversized page or a long report. */
+internal fun pdfDimensions(
+  width: Int,
+  height: Int,
+): Pair<Int, Int> {
+  require(width > 0 && height > 0)
+  val scale = 1600.0 / maxOf(width, height)
+  return (width * scale).toInt().coerceAtLeast(1) to (height * scale).toInt().coerceAtLeast(1)
+}
+
+private fun renderPage(
+  source: File,
+  page: Int,
+): Pair<Int, Bitmap> =
+  ParcelFileDescriptor.open(source, ParcelFileDescriptor.MODE_READ_ONLY).use { descriptor ->
+    PdfRenderer(descriptor).use { pdf ->
+      require(page in 0 until pdf.pageCount)
+      pdf.openPage(page).use { opened ->
+        val (width, height) = pdfDimensions(opened.width, opened.height)
+        val image = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        image.eraseColor(android.graphics.Color.WHITE)
+        opened.render(image, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+        pdf.pageCount to image
+      }
+    }
+  }
+
+@Composable
+private fun PdfPreview(source: File) {
+  var page by remember(source) { mutableIntStateOf(0) }
+  var count by remember(source) { mutableIntStateOf(0) }
+  var bitmap by remember(source, page) { mutableStateOf<Bitmap?>(null) }
+  var failed by remember(source, page) { mutableStateOf(false) }
+  LaunchedEffect(source, page) {
+    try {
+      val result = withContext(Dispatchers.IO) { renderPage(source, page) }
+      count = result.first
+      bitmap = result.second
+    } catch (cancel: CancellationException) {
+      throw cancel
+    } catch (_: Exception) {
+      failed = true
+    }
+  }
+  if (count > 1) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+      TextButton(enabled = page > 0, onClick = { page-- }) { Text("上一页") }
+      Text("${page + 1} / $count", color = LocalGlass.current.ink)
+      TextButton(enabled = page + 1 < count, onClick = { page++ }) { Text("下一页") }
+    }
+  }
+  val image = bitmap
+  when {
+    failed -> Text("这份 PDF 暂时无法预览，请点「打开」或下载。", color = LocalGlass.current.inkSoft)
+    image == null -> LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+    else ->
+      Image(
+        image.asImageBitmap(),
+        "PDF 第 ${page + 1} 页，共 $count 页",
+        Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).aspectRatio(image.width.toFloat() / image.height),
+        contentScale = ContentScale.FillWidth,
+      )
   }
 }
