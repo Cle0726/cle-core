@@ -147,6 +147,8 @@ private struct Picture: View {
 struct LiveView: View {
     @State private var keyboard = false
     @State private var focus = false
+    /// Zoomed close in, the picture is asked for again, sharper.
+    @State private var zoomed = false
     @State private var compact = false
     @State private var initialOrientation: UIInterfaceOrientationMask?
     @Environment(\.verticalSizeClass) private var verticalSize
@@ -181,7 +183,7 @@ struct LiveView: View {
         let wide = self.verticalSize == .compact
         ZStack {
             Color.black.ignoresSafeArea()
-            ScreenPane(live: self.live, mine: mine && self.live.frame?.desktop == true) { self.inputs.continuation.yield($0) }
+            ScreenPane(live: self.live, mine: mine && self.live.frame?.desktop == true, onZoom: { self.zoomed = PinkiePictureQuality.closeUp(self.zoomed, zoom: $0) }) { self.inputs.continuation.yield($0) }
                 .id([wide, self.focus])
                 .padding(.horizontal, wide ? 58 : 0)
             VStack(spacing: 8) {
@@ -240,7 +242,7 @@ struct LiveView: View {
                 self.doing.run { try await self.live.takeOver() }
             }
         }
-        .task(id: self.focus) { await self.live.followScreen(.full, focus: self.focus) }
+        .task(id: [self.focus, self.zoomed]) { await self.live.followScreen(.full, focus: self.focus, zoomed: self.zoomed) }
         .task {
             for await input in self.inputs.stream {
                 do {
@@ -255,6 +257,7 @@ struct LiveView: View {
 private struct ScreenPane: View {
     let live: PinkieLive
     let mine: Bool
+    let onZoom: (CGFloat) -> Void
     let onInput: (PinkieInput) -> Void
     @State private var zoom: CGFloat = 1
     @State private var pan = CGSize.zero
@@ -280,6 +283,8 @@ private struct ScreenPane: View {
                 }
         }
         .clipped()
+        // A new pane (turned phone, other window) starts unzoomed and says so.
+        .onChange(of: self.zoom, initial: true) { self.onZoom(self.zoom) }
         .overlay { if self.live.frame == nil, self.live.state.available { ProgressView().controlSize(.large).tint(.white) } }
         .accessibilityElement()
         .accessibilityLabel("电脑画面")

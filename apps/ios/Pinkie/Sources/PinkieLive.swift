@@ -122,6 +122,54 @@ struct ScreenMapper: Equatable {
     }
 }
 
+/// Picks the size of the full-screen picture: sharper while zoomed in, one step smaller while pictures
+/// arrive slowly. Zoomed and unzoomed are judged apart, so a slow sharp picture does not blur the
+/// ordinary view.
+struct PinkiePictureQuality: Sendable {
+    static let slow = 1.5
+    static let fast = 0.6
+
+    /// Longest side and JPEG quality to ask the computer for.
+    struct Ask: Equatable, Sendable {
+        var maxEdge: Int
+        var quality: Int
+
+        static let small = Ask(maxEdge: 640, quality: 50)
+        static let stepped = Ask(maxEdge: 960, quality: 50)
+        static let full = Ask(maxEdge: 1280, quality: 60)
+        static let sharp = Ask(maxEdge: 1920, quality: 60)
+    }
+
+    private struct Pace: Sendable {
+        var slow = false
+        var slowInARow = 0
+        var fastInARow = 0
+
+        mutating func took(_ seconds: Double) {
+            self.slowInARow = seconds >= PinkiePictureQuality.slow ? self.slowInARow + 1 : 0
+            self.fastInARow = seconds <= PinkiePictureQuality.fast ? self.fastInARow + 1 : 0
+            if self.slowInARow >= 2 { self.slow = true }
+            if self.fastInARow >= 4 { self.slow = false }
+        }
+    }
+
+    private var normal = Pace()
+    private var close = Pace()
+
+    /// [seconds] runs from asking to the picture arriving, with no wait for the screen to change in it.
+    mutating func arrived(after seconds: Double, zoomed: Bool) {
+        if zoomed { self.close.took(seconds) } else { self.normal.took(seconds) }
+    }
+
+    func fullScreen(zoomed: Bool) -> Ask {
+        if !zoomed { return self.normal.slow ? .stepped : .full }
+        return self.normal.slow || self.close.slow ? .full : .sharp
+    }
+
+    /// Whether the finger zoom is close enough to need the sharp picture; the gap keeps a pinch from flapping.
+    static func closeUp(_ was: Bool, zoom: CGFloat) -> Bool { was ? zoom > 1.15 : zoom >= 1.4 }
+}
+
 /// Watches one connected computer and hands input over while the user is in control.
 @MainActor
 @Observable
@@ -137,13 +185,20 @@ final class PinkieLive {
     private(set) var frame: PinkieFrame?
     private(set) var problem: String?
     private let request: PinkieRequest
+    @ObservationIgnored private var pictures = PinkiePictureQuality()
+    /// Seconds that only go forward.
+    @ObservationIgnored private let clock: @MainActor () -> Double
 
-    init(request: @escaping PinkieRequest) { self.request = request }
+    init(request: @escaping PinkieRequest, clock: @escaping @MainActor () -> Double = { ProcessInfo.processInfo.systemUptime }) {
+        self.request = request
+        self.clock = clock
+    }
 
     func clear() {
         self.state = PinkieLiveState()
         self.frame = nil
         self.problem = nil
+        self.pictures = PinkiePictureQuality()
     }
 
     /// Follows whether Pinkie is using the computer. Runs until cancelled; cheap enough to keep on.
@@ -155,8 +210,9 @@ final class PinkieLive {
 
     /// Streams pictures while the caller keeps it running, i.e. only while a window is on screen.
     /// [gap] slows a glance that stays open, such as the home card: a busy screen would otherwise
-    /// send several pictures a second for as long as the app is open.
-    func followScreen(_ size: Size, gap: Duration = .zero, focus: Bool = false) async {
+    /// send several pictures a second for as long as the app is open. [zoomed] asks for a sharper full
+    /// screen picture while the finger zoom is close up.
+    func followScreen(_ size: Size, gap: Duration = .zero, focus: Bool = false, zoomed: Bool = false) async {
         struct Reply: Decodable {
             var id: String?
             var data: String?
@@ -164,12 +220,28 @@ final class PinkieLive {
             var height: Int?
             var source: String?
         }
+        // The full screen first asks without waiting: how long that takes says how fast pictures arrive.
+        var waitMs = size == .full ? 0 : 8000
         await self.repeating {
-            var params: [String: Any] = size == .small ? ["maxEdge": 640, "quality": 50] : ["maxEdge": 1280, "quality": 60]
+            let ask = size == .full ? self.pictures.fullScreen(zoomed: zoomed) : PinkiePictureQuality.Ask.small
+            var params: [String: Any] = ["maxEdge": ask.maxEdge, "quality": ask.quality]
             params["source"] = focus && self.state.control == nil ? "focus" : "desktop"
-            params["waitMs"] = 8000
+            params["waitMs"] = waitMs
             if let last = self.frame?.id { params["after"] = last }
-            let reply = try await self.call(Reply.self, "frame", params, wait: 8)
+            let timed = size == .full && waitMs == 0
+            let asked = self.clock()
+            let reply: Reply
+            do {
+                reply = try await self.call(Reply.self, "frame", params, wait: 8)
+            } catch {
+                // A picture that never made it counts as slow too.
+                let spent = self.clock() - asked
+                if timed, !Task.isCancelled, spent >= PinkiePictureQuality.slow { self.pictures.arrived(after: spent, zoomed: zoomed) }
+                throw error
+            }
+            if timed, !Task.isCancelled, reply.data != nil { self.pictures.arrived(after: self.clock() - asked, zoomed: zoomed) }
+            // Nothing new yet: wait on the computer for the screen to change, then go back to timing.
+            if size == .full { waitMs = timed && reply.data == nil ? 8000 : 0 }
             let desktop = (reply.source ?? "desktop") == "desktop"
             if !Task.isCancelled, self.state.control == nil || desktop, let text = reply.data, let jpeg = Data(base64Encoded: text) {
                 self.frame = PinkieFrame(id: reply.id ?? "", jpeg: jpeg, width: reply.width ?? 0, height: reply.height ?? 0, desktop: desktop)
