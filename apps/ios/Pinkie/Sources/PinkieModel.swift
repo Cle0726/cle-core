@@ -26,6 +26,7 @@ final class PinkieModel {
     let chats: PinkieChats
     let memory: PinkieMemory
     let live: PinkieLive
+    let workbench: PocketWorkClient
 
     @ObservationIgnored private let api: PinkieAccountAPI
     /// Making an account and asking for a new password need no sign-in.
@@ -59,6 +60,7 @@ final class PinkieModel {
         self.cards = PinkieCards(request: request)
         self.chats = PinkieChats(request: request)
         self.memory = PinkieMemory(request: request)
+        self.workbench = PocketWorkClient(request: request)
         self.live = PinkieLive(request: request)
         self.session = vault.load()
         self.computerId = self.session == nil ? nil : defaults.string(forKey: Self.computerKey)

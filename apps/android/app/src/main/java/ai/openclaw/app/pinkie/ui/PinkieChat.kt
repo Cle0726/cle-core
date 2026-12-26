@@ -125,7 +125,9 @@ internal fun ChatPane(
   onOpenCard: (PinkieCard) -> Unit,
   /** A line right above the composer, for things the user should know before writing. */
   notice: @Composable () -> Unit = {},
-  onActions: () -> Unit,
+  onTasks: () -> Unit,
+  onWorks: () -> Unit,
+  ongoing: Boolean,
   onChats: () -> Unit,
   onMemory: () -> Unit,
   onSchedule: () -> Unit,
@@ -139,6 +141,7 @@ internal fun ChatPane(
   val approvals by viewModel.execApprovals.collectAsState()
   val error by viewModel.chatError.collectAsState()
   val draft = (LocalContext.current.applicationContext as NodeApp).pinkieDraft
+  val touch = remember(sessionKey) { RibbonDrag() }
   var reading by remember(sessionKey) { mutableStateOf(false) }
   var floating by remember { mutableStateOf(0) }
   LaunchedEffect(Unit) {
@@ -160,7 +163,7 @@ internal fun ChatPane(
       desk()
       MistTray(art, expanded, onFold) {
         if (expanded) schedule()
-        Messages(viewModel = viewModel, sessionKey = sessionKey, mainKey = mainKey, bottom = with(LocalDensity.current) { floating.toDp() }, onChats = onChats, onReading = { reading = it })
+        Messages(viewModel = viewModel, sessionKey = sessionKey, mainKey = mainKey, bottom = with(LocalDensity.current) { floating.toDp() }, onChats = onChats, touch = touch, onReading = { reading = it })
       }
     }
     Column(
@@ -196,7 +199,7 @@ internal fun ChatPane(
         cards.firstOrNull()?.let { card -> CardPreview(answers, card, behind) { onOpenCard(card) } }
       }
       notice()
-      RibbonDock(behind, sessionKey, reading, onChats, onActions, onMemory, onSchedule) {
+      RibbonDock(behind, sessionKey, reading, touch, ongoing || waiting > 0, onTasks, onWorks, onMemory, onSchedule) {
         Composer(viewModel, behind)
       }
     }
@@ -222,6 +225,7 @@ private fun Messages(
   mainKey: String,
   bottom: Dp,
   onChats: () -> Unit,
+  touch: RibbonDrag,
   onReading: (Boolean) -> Unit,
 ) {
   val messages by viewModel.chatMessages.collectAsState()
@@ -251,7 +255,7 @@ private fun Messages(
     }
   }
   val reader = rememberChatReaderScrollController(sessionKey = sessionKey, timeline = timeline, historyLoading = loading)
-  TrackRibbon(reader.listState, sessionKey, timeline.items.isEmpty(), onReading)
+  TrackRibbon(reader.listState, sessionKey, timeline.items.isEmpty(), touch, onReading)
   // Lines already there when the chat opened stay put; only new ones rise in.
   val seen = remember(sessionKey) { HashSet<Any>() }
   // Opening a chat shows its newest line, not the last question with the answer under the composer.

@@ -23,10 +23,12 @@ struct ChatPane: View {
     var member: PinkieMembership?
     var onPlans: () -> Void = {}
     let onOpen: (PinkieCard) -> Void
-    let onActions: () -> Void
+    let onTasks: () -> Void
+    let onWorks: () -> Void
     let onChats: () -> Void
     let onMemory: () -> Void
     let onSchedule: () -> Void
+    @State private var touch = RibbonDrag()
     @State private var reading = false
     @State private var folded = false
     @State private var scrolling = false
@@ -59,6 +61,7 @@ struct ChatPane: View {
         }
         .onChange(of: self.chat.sessionKey) {
             self.reading = false
+            self.touch.fraction = nil
             self.scrolling = false
             self.folded = self.composing
         }
@@ -75,7 +78,7 @@ struct ChatPane: View {
                 } else if let card = self.cards.waiting.first {
                     CardPreview(cards: self.cards, card: card) { self.onOpen(card) }
                 }
-                RibbonDock(folded: self.$folded, onChats: self.onChats, onClips: self.onActions, onMemory: self.onMemory, onSchedule: self.onSchedule) {
+                RibbonDock(folded: self.$folded, touch: self.touch, ongoing: self.chat.pendingRunCount > 0 || !self.cards.waiting.isEmpty || !self.cards.commands.isEmpty, onTasks: self.onTasks, onWorks: self.onWorks, onMemory: self.onMemory, onSchedule: self.onSchedule) {
                     Composer(chat: self.chat, memory: self.memory, refusal: self.$refusal, composing: self.$composing)
                 }
             }
@@ -91,6 +94,7 @@ struct ChatPane: View {
     private func lines(_ page: ScrollViewProxy) -> some View {
         let toLatest = {
             self.reading = false
+            self.touch.fraction = nil
             self.folded = self.composing
             page.scrollTo(Self.end, anchor: .bottom)
         }
@@ -137,16 +141,23 @@ struct ChatPane: View {
         .onChange(of: self.chat.streamingAssistantText) { if !self.reading && !self.scrolling { page.scrollTo(Self.end, anchor: .bottom) } }
         .onScrollPhaseChange { _, phase in
             self.scrolling = phase == .interacting || phase == .decelerating
+            if !self.scrolling, let amount = self.touch.fraction {
+                self.touch.fraction = nil
+                self.reading = amount >= 0.5
+                self.folded = self.reading || self.composing
+            }
         }
-        .onScrollGeometryChange(for: RibbonZone.self) {
-            RibbonZone(distance: $0.contentSize.height - $0.visibleRect.maxY)
-        } action: { _, zone in
-            // Layout and streaming also change the distance. Only a reader can fold the dock.
+        .onScrollGeometryChange(for: Int.self) {
+            Int(min(116, max(0, $0.contentSize.height - $0.visibleRect.maxY)))
+        } action: { _, value in
+            let zone = RibbonZone(distance: CGFloat(value))
+            if self.scrolling && !self.composing { self.touch.fraction = RibbonDrag.travel(CGFloat(value)) }
             if zone == .end || (self.scrolling && zone == .far) {
                 self.reading = zone == .far
                 self.folded = self.reading || self.composing
             }
         }
+        .sensoryFeedback(.selection, trigger: self.reading)
         .overlay(alignment: .bottom) {
             // Only the button animates. An animation around the scroll itself froze the app halfway:
             // the lazy rows change height as they come in, and the moving target never settled.

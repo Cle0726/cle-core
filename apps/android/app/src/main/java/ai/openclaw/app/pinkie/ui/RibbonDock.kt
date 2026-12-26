@@ -3,6 +3,7 @@ package ai.openclaw.app.pinkie.ui
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -51,25 +52,42 @@ internal fun ribbonZone(
     else -> RibbonZone.BETWEEN
   }
 
+internal class RibbonDrag {
+  var fraction by mutableStateOf<Float?>(null)
+}
+
+internal fun ribbonTravel(distance: Float): Float = ((distance - 4f) / 112f).coerceIn(0f, 1f)
+
 @Composable
 internal fun TrackRibbon(
   state: LazyListState,
   session: String,
   empty: Boolean,
+  touch: RibbonDrag,
   onReading: (Boolean) -> Unit,
 ) {
   val density = LocalDensity.current.density
   val report by rememberUpdatedState(onReading)
   LaunchedEffect(state, session, empty, density) {
     if (empty) {
+      touch.fraction = null
       report(false)
       return@LaunchedEffect
     }
     snapshotFlow {
-      ribbonZone(state.firstVisibleItemIndex, state.firstVisibleItemScrollOffset / density) to state.isScrollInProgress
-    }.collect { (zone, moving) ->
-      // Do not fold when a message streams in or a card changes height.
-      if (zone == RibbonZone.END || (moving && zone == RibbonZone.FAR)) report(zone == RibbonZone.FAR)
+      val distance = if (state.firstVisibleItemIndex > 0) 116f else state.firstVisibleItemScrollOffset / density
+      distance.coerceAtMost(116f) to state.isScrollInProgress
+    }.collect { (distance, moving) ->
+      val zone = ribbonZone(0, distance)
+      val previous = touch.fraction
+      touch.fraction = if (moving) ribbonTravel(distance) else null
+      if (zone == RibbonZone.END) {
+        report(false)
+      } else if (moving && zone == RibbonZone.FAR) {
+        report(true)
+      } else if (!moving && previous != null) {
+        report(ribbonTravel(distance) >= 0.5f)
+      }
     }
   }
 }
@@ -80,15 +98,33 @@ internal fun RibbonDock(
   behind: HazeState,
   session: String,
   reading: Boolean,
-  onChats: () -> Unit,
-  onClips: () -> Unit,
+  touch: RibbonDrag,
+  ongoing: Boolean,
+  onTasks: () -> Unit,
+  onWorks: () -> Unit,
   onMemory: () -> Unit,
   onSchedule: () -> Unit,
   composer: @Composable () -> Unit,
 ) {
+  val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
   val typing = WindowInsets.isImeVisible
   var folded by remember(session, reading, typing) { mutableStateOf(reading || typing) }
-  val progress by animateFloatAsState(if (folded) 1f else 0f, spring(dampingRatio = 0.88f, stiffness = 420f), label = "ribbon")
+  val follow = touch.fraction?.takeUnless { typing }
+  val progress by animateFloatAsState(
+    follow ?: if (folded) 1f else 0f,
+    if (follow != null) {
+      androidx.compose.animation.core
+        .snap()
+    } else {
+      spring(dampingRatio = 0.76f, stiffness = 490f)
+    },
+    label = "ribbon",
+  )
+  var previous by remember(session) { mutableStateOf(folded) }
+  LaunchedEffect(folded) {
+    if (previous != folded && !typing) haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+    previous = folded
+  }
   val amount = progress.coerceIn(0f, 1f)
   Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.BottomStart) {
     // Keep the exact same text field, including composing region and attachment picker.
@@ -100,7 +136,7 @@ internal fun RibbonDock(
           .fillMaxWidth()
           .graphicsLayer {
             transformOrigin = TransformOrigin(0f, 0.5f)
-            alpha = 1f - amount
+            alpha = (1f - amount * 1.75f).coerceAtLeast(0f)
             scaleX = 1f - 0.48f * amount
             scaleY = scaleX
           }.glass(behind, CircleShape)
@@ -120,21 +156,34 @@ internal fun RibbonDock(
               .height(46.dp)
               .jelly(press, down = 0.91f)
               .clip(CircleShape)
-              .clickable(press, LocalIndication.current, enabled = !folded, onClick = action),
+              .glint()
+              .clickable(press, LocalIndication.current, enabled = !folded && amount < 0.3f) {
+                haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                action()
+              },
             horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically,
           ) {
-            Icon(icon, if (showLabel) null else title, Modifier.size(if (showLabel) 17.dp else 21.dp), tint = LocalGlass.current.ink)
+            Box {
+              if (title == "任务" && ongoing) Box(Modifier.align(Alignment.TopEnd).size(6.dp).background(LocalGlass.current.ok, CircleShape))
+              Icon(icon, if (showLabel) null else title, Modifier.size(if (showLabel) 17.dp else 21.dp), tint = LocalGlass.current.ink)
+            }
             if (showLabel) Text(title, style = MaterialTheme.typography.labelMedium, color = LocalGlass.current.ink, maxLines = 1)
           }
         }
-        item("会话", PocketGlyph.Forum, onChats)
-        item("摘录", PocketGlyph.FolderOpen, onClips)
+        item("任务", PocketGlyph.FactCheck, onTasks)
+        item("作品", PocketGlyph.FolderOpen, onWorks)
         item("记忆", PocketGlyph.MenuBook, onMemory)
         item("课表", PocketGlyph.CalendarMonth, onSchedule)
       }
     }
-    Box(Modifier.padding(bottom = 5.dp * amount).graphicsLayer { rotationZ = -10f * amount }) {
+    Box(
+      Modifier.padding(bottom = 5.dp * amount).graphicsLayer {
+        rotationZ = -12f * amount
+        scaleX = 1f + 0.09f * kotlin.math.sin(amount * 3.14159f)
+        scaleY = scaleX
+      },
+    ) {
       RoundButton(PocketGlyph.AutoAwesome, if (folded) "展开工具栏" else "收起工具栏", behind) { folded = !folded }
     }
   }

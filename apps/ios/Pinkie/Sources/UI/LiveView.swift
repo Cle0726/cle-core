@@ -186,6 +186,7 @@ struct LiveView: View {
         .environment(\.colorScheme, .dark)
         .foregroundStyle(Glass.ink)
         .statusBarHidden()
+        .sensoryFeedback(.success, trigger: mine) { _, taken in taken }
         .task {
             if self.takeOnOpen, !self.live.state.mine, self.live.state.available {
                 self.doing.run { try await self.live.takeOver() }

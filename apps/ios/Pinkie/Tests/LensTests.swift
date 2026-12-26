@@ -157,3 +157,25 @@ import Testing
     #expect(reply.matches(.replies, "done"))
     #expect(ChatClip.export([file, reply], selected: [reply.id, file.id]) == "我：\nBrief.pdf\n\nPinkie：\nDone")
 }
+
+@Test func dockFollowsDragBeforeSnapping() {
+    #expect(RibbonDrag.travel(-7) == 0)
+    #expect(RibbonDrag.travel(60) == 0.5)
+    #expect(RibbonDrag.travel(210) == 1)
+}
+
+@Test func pocketFilePinsChunksAndRejectsCorruption() async throws {
+    let item = PocketFile(id: "a", title: "../a.txt", kind: "doc", run: "r", sha: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", v: 4, size: 3, at: 1, ready: true)
+    let client = PocketWorkClient { _, params, _ in
+        let offset = params.contains("\"offset\":0") ? 0 : 1
+        return Data(jsonText(["offset": offset, "data": offset == 0 ? "YQ==" : "YmM="]).utf8)
+    }
+    let url = try await client.fetch(item, session: "session") { _ in }
+    defer { try? FileManager.default.removeItem(at: url) }
+    #expect(url.lastPathComponent == "a.txt")
+    #expect(try Data(contentsOf: url) == Data("abc".utf8))
+    let corrupt = PocketWorkClient { _, _, _ in Data(#"{"offset":0,"data":"YWJk"}"#.utf8) }
+    await #expect(throws: PinkieProblem.self) {
+        _ = try await corrupt.fetch(item, session: "session") { _ in }
+    }
+}

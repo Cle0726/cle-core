@@ -328,6 +328,12 @@ internal fun LiveFullScreen(
   val problem by live.problem.collectAsState()
   val mine = state.control?.mine == true
   val action = rememberAction()
+  val feedback = LocalHapticFeedback.current
+  var controlled by remember { mutableStateOf(mine) }
+  LaunchedEffect(mine) {
+    if (mine && !controlled) feedback.performHapticFeedback(HapticFeedbackType.Confirm)
+    controlled = mine
+  }
   LaunchedEffect(Unit) { if (takeOnOpen && !mine && state.available) action.run { live.takeOver() } }
   val take = rememberPoke { action.run { if (mine) live.handBack() else live.takeOver() } }
   // Taps and scrolls go out one after another, in the order they were made.

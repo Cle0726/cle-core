@@ -9,42 +9,56 @@ enum RibbonZone {
     }
 }
 
+@Observable
+final class RibbonDrag {
+    var fraction: CGFloat?
+    static func travel(_ distance: CGFloat) -> CGFloat { min(1, max(0, (distance - 4) / 112)) }
+}
+
 struct RibbonDock<Content: View>: View {
     @Binding var folded: Bool
-    let onChats: () -> Void
-    let onClips: () -> Void
+    let touch: RibbonDrag
+    let ongoing: Bool
+    let onTasks: () -> Void
+    let onWorks: () -> Void
     let onMemory: () -> Void
     let onSchedule: () -> Void
     @ViewBuilder let composer: () -> Content
     @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some View {
+        let follow = self.still ? nil : self.touch.fraction
+        let amount: CGFloat = follow ?? (self.folded ? 1 : 0)
         ZStack(alignment: .bottomLeading) {
             // One field throughout: don't lose marked text, selection or the attachment picker.
             self.composer()
-                .padding(.leading, self.folded ? 55 : 0)
-                .padding(.bottom, self.folded ? 0 : 56)
+                .padding(.leading, 55 * amount)
+                .padding(.bottom, 56 * (1 - amount))
             HStack(spacing: 9) {
                 RoundButton(icon: "sparkles", label: self.folded ? "展开工具栏" : "收起工具栏") {
                     self.folded.toggle()
                 }
-                .rotationEffect(.degrees(self.folded && !self.still ? -10 : 0))
+                .rotationEffect(.degrees(self.still ? 0 : -12 * Double(amount)))
+                .scaleEffect(self.still ? 1 : 1 + 0.09 * sin(amount * .pi))
                 HStack(spacing: 0) {
-                    self.item("会话", "bubble.left.and.bubble.right", self.onChats)
-                    self.item("摘录", "folder", self.onClips)
+                    self.item("任务", "checklist", self.onTasks)
+                        .overlay(alignment: .topTrailing) {
+                            if self.ongoing { Circle().fill(Glass.good).frame(width: 6, height: 6).padding(7).allowsHitTesting(false) }
+                        }
+                    self.item("作品", "folder", self.onWorks)
                     self.item("记忆", "book", self.onMemory)
                     self.item("课表", "calendar", self.onSchedule)
                 }
                 .padding(.horizontal, 4)
                 .glass(.capsule)
-                .scaleEffect(self.folded && !self.still ? 0.52 : 1, anchor: .leading)
-                .opacity(self.folded ? 0 : 1)
-                .allowsHitTesting(!self.folded)
+                .scaleEffect(self.still ? 1 : 1 - 0.48 * amount, anchor: .leading)
+                .opacity(max(0, 1 - 1.75 * Double(amount)))
+                .allowsHitTesting(!self.folded && amount < 0.3)
                 .accessibilityHidden(self.folded)
             }
-            .padding(.bottom, self.folded ? 5 : 0)
+            .padding(.bottom, 5 * amount)
         }
-        .animation(self.still ? nil : .spring(response: 0.34, dampingFraction: 0.89), value: self.folded)
+        .animation(self.still || follow != nil ? nil : .spring(response: 0.32, dampingFraction: 0.78), value: amount)
     }
 
     private func item(_ name: String, _ symbol: String, _ action: @escaping () -> Void) -> some View {
@@ -60,7 +74,16 @@ struct RibbonDock<Content: View>: View {
             .frame(maxWidth: .infinity, minHeight: 46)
             .contentShape(.capsule)
         }
-        .buttonStyle(Jelly(down: 0.91))
+        .buttonStyle(RibbonPress())
         .accessibilityLabel(name)
+    }
+}
+
+private struct RibbonPress: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background(Glass.accent.opacity(configuration.isPressed ? 0.14 : 0), in: .capsule)
+            .squash(configuration.isPressed, to: 0.87)
+            .sensoryFeedback(.impact(weight: .light), trigger: configuration.isPressed) { _, down in down }
     }
 }
