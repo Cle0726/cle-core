@@ -9,8 +9,8 @@ struct MiniWindow: View {
     private var left: CGFloat { min(0, 212 - self.room.width) }
     private var bottom: CGFloat { max(0, self.room.height - 204) }
     @State private var moved = CGSize.zero
-    @State private var moving = CGSize.zero
-    @State private var held = false
+    @GestureState private var moving = CGSize.zero
+    private var held: Bool { self.moving != .zero }
     @State private var arrived = false
     @Environment(\.accessibilityReduceMotion) private var still
 
@@ -38,19 +38,15 @@ struct MiniWindow: View {
         .animation(.spring(response: 0.3, dampingFraction: 0.55), value: self.held)
         .offset(x: max(self.left, min(0, self.moved.width + self.moving.width)), y: max(0, min(self.bottom, self.moved.height + self.moving.height)))
         .simultaneousGesture(DragGesture(minimumDistance: 8, coordinateSpace: .global)
-            .onChanged {
-                self.held = true
-                self.moving = $0.translation
-            }
+            .updating(self.$moving) { value, position, _ in position = value.translation }
             .onEnded { value in
                 let left = self.left
-                let x = self.moved.width + value.translation.width
+                let drift = (value.predictedEndTranslation.width - value.translation.width) * 0.36
+                let x = self.moved.width + value.translation.width + min(72, max(-72, drift))
                 withAnimation(self.still ? nil : .spring(response: 0.42, dampingFraction: 0.62)) {
-                    // It rests against whichever side it is nearer to.
+                    // A quick throw can reach the far edge without crossing the entire phone.
                     self.moved = CGSize(width: x < left / 2 ? left : 0, height: min(self.bottom, max(0, self.moved.height + value.translation.height)))
-                    self.moving = .zero
                 }
-                self.held = false
             })
         .sensoryFeedback(.impact(weight: .light), trigger: self.held)
         .onAppear { withAnimation(self.still ? .easeOut(duration: 0.2) : .spring(response: 0.45, dampingFraction: 0.65)) { self.arrived = true } }
