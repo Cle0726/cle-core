@@ -68,6 +68,10 @@
             </intent-filter>
         </service>
         <service
+            android:name=".pinkie.ReminderCheckJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+        <service
             android:name=".pinkie.timetable.SchoolWatchJob"
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
