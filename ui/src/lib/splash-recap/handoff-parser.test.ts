@@ -33,12 +33,15 @@ function load(
     handoff?: string;
     retainConsumer?: boolean;
     legacyMotion?: Pick<PinkieMotionApi, "progress">;
+    productSurface?: boolean;
   } = {},
 ) {
   const errors: Error[] = [];
   const virtualConsole = new VirtualConsole();
   virtualConsole.on("jsdomError", (err) => errors.push(err));
-  const markup = html
+  const markup = (
+    options.productSurface ? html.replace("<html ", '<html data-pinkie-native-glass="1" ') : html
+  )
     .replace(/<body\b[^>]*>/u, (body) => body + fixture)
     .replace("<openclaw-app>", (entry) => (options.retainConsumer ? retainedConsumer : "") + entry);
   const dom = new JSDOM(markup, {
@@ -80,16 +83,86 @@ describe("Control UI splash before deferred boot", () => {
     { stored: "invalid", osReduce: true, expected: true },
     { blockedStorage: true, osReduce: true, expected: true },
     { osReduce: true, expected: false },
-  ])("keeps the preference and letter treatment aligned ($stored / OS $osReduce)", (options) => {
-    const { dom, win, errors } = load(options);
+  ])(
+    "keeps the app motion preference and independent OS letter treatment ($stored / OS $osReduce)",
+    (options) => {
+      const { dom, win, errors } = load(options);
+      try {
+        const { document } = win;
+        const title = document.querySelector(".laolao-splash__title");
+        expect(document.documentElement.hasAttribute("data-pinkie-reduce-motion")).toBe(
+          options.expected,
+        );
+        // Letter splitting is a parser markup contract, not a decision to play
+        // the animation. The app preference still controls motion via the root
+        // attribute and the hydrated preference bridge.
+        expect(title?.textContent).toBe("来啦～老弟");
+        expect(title?.children.length).toBe(options.osReduce ? 0 : 5);
+        expect(title?.getAttribute("aria-label")).toBe(options.osReduce ? null : "来啦～老弟");
+        if (!options.osReduce) {
+          expect(
+            Array.from(title!.children).map((node) => node.getAttribute("aria-hidden")),
+          ).toEqual(Array(5).fill("true"));
+        }
+        expect(installMotionPreference(win, () => null)?.reduce).toBe(options.expected);
+        expect(errors).toEqual([]);
+      } finally {
+        dom.window.close();
+      }
+    },
+  );
+
+  it("splits the Product cold title for app reduce=true / OS reduce=false", () => {
+    const { dom, win, errors } = load({ productSurface: true, stored: "1", osReduce: false });
+    try {
+      const title = win.document.querySelector(".laolao-splash__title")!;
+      expect(win.document.documentElement.hasAttribute("data-pinkie-reduce-motion")).toBe(true);
+      expect(win.matchMedia("(prefers-reduced-motion: reduce)").matches).toBe(true);
+      expect(title.children).toHaveLength(5);
+      expect(title.getAttribute("aria-label")).toBe("来啦～老弟");
+      expect([...title.children].map((node) => node.textContent)).toEqual([
+        "来",
+        "啦",
+        "～",
+        "老",
+        "弟",
+      ]);
+      expect(errors).toEqual([]);
+    } finally {
+      dom.window.close();
+    }
+  });
+
+  it.each([
+    ["chat", "唠嗑模式", "新聊天正在铺开彩带…"],
+    ["project", "项目模式", "项目档案正在摊开…"],
+    ["thinking", "想法模式", "灵感房间正在亮灯…"],
+    ["learning", "学习模式", "学习小屋正在亮灯…"],
+    ["unrestricted", "无限制模式", "彩虹力量正在接管房间…"],
+    ["metre", "Metre", "正在打开…"],
+  ])("matches legacy Product carried progress for %s", (mode, title, waiting) => {
+    const { dom, win, errors } = load({
+      productSurface: true,
+      stored: "0",
+      handoff: JSON.stringify({ mode, progress: 93 }),
+    });
     try {
       const { document } = win;
-      const title = document.querySelector(".laolao-splash__title");
-      expect(document.documentElement.hasAttribute("data-pinkie-reduce-motion")).toBe(
-        options.expected,
+      const splash = document.getElementById("laolao-splash")!;
+      const fill = document.getElementById("laolao-splash-fill")!;
+      expect(splash.dataset.handoffBootstrapped).toBe("1");
+      expect(splash.classList.contains("is-mode-progress--" + mode)).toBe(true);
+      expect(splash.querySelector(".laolao-splash__title")?.textContent).toBe(title);
+      expect(splash.querySelector(".laolao-splash__title")?.hasAttribute("aria-label")).toBe(false);
+      expect(splash.querySelector(".laolao-splash__title")?.children.length).toBe(0);
+      expect(document.getElementById("laolao-splash-message")?.textContent).toBe(waiting);
+      expect(fill.style.transform).toBe("scaleX(0.93)");
+      expect(document.querySelector('[role="progressbar"]')?.getAttribute("aria-valuenow")).toBe(
+        "93",
       );
-      expect(title?.children.length).toBe(options.expected ? 0 : 5);
-      expect(installMotionPreference(win, () => null)?.reduce).toBe(options.expected);
+      expect(splash.style.getPropertyValue("--laolao-mode-progress-image")).toBe(
+        mode === "metre" ? "" : `url("/laolao-mode-transition-${mode}.png")`,
+      );
       expect(errors).toEqual([]);
     } finally {
       dom.window.close();
