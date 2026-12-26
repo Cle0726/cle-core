@@ -23,7 +23,9 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -56,7 +58,7 @@ internal fun Modifier.jelly(
         is PressInteraction.Release -> {
           // A quick tap lets go before the squash shows; finish it first.
           scale.animateTo(down, tween(50))
-          scale.animateTo(1f, spring(dampingRatio = 0.35f, stiffness = 500f))
+          scale.animateTo(1f, spring(dampingRatio = 0.62f, stiffness = 510f))
         }
         is PressInteraction.Cancel -> scale.animateTo(1f, spring(dampingRatio = 0.7f, stiffness = 500f))
       }
@@ -65,6 +67,37 @@ internal fun Modifier.jelly(
   return graphicsLayer {
     scaleX = scale.value
     scaleY = scale.value
+  }
+}
+
+/** Rim light tracks a finger without consuming its drag. */
+@Composable
+internal fun Modifier.glint(): Modifier {
+  var point by remember { mutableStateOf(Offset.Zero) }
+  var down by remember { mutableStateOf(false) }
+  val gleam = remember { Animatable(0f) }
+  LaunchedEffect(down) {
+    if (down) gleam.animateTo(1f, tween(65)) else gleam.animateTo(0f, tween(210))
+  }
+  return pointerInput(Unit) {
+    awaitEachGesture {
+      point = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial).position
+      down = true
+      try {
+        do {
+          val touch = awaitPointerEvent(PointerEventPass.Initial).changes.first()
+          point = touch.position
+        } while (touch.pressed)
+      } finally {
+        down = false
+      }
+    }
+  }.drawWithContent {
+    drawContent()
+    if (gleam.value > 0f) {
+      val white = Color.White.copy(alpha = gleam.value * 0.36f)
+      drawRect(Brush.radialGradient(listOf(white, Color.Transparent), center = point, radius = size.minDimension.coerceAtLeast(1f)))
+    }
   }
 }
 
@@ -123,7 +156,7 @@ private fun DrawScope.pokeMark(
   t: Float,
 ) {
   val out = 1f - (1f - t) * (1f - t)
-  drawCircle(brand(0xFFB01F5B, 0xFF0A635E).copy(alpha = 1f - t), radius = 22.dp.toPx() * (0.25f + 1.25f * out), center = at, style = Stroke(3.dp.toPx()))
+  drawCircle(accent().copy(alpha = 1f - t), radius = 22.dp.toPx() * (0.25f + 1.25f * out), center = at, style = Stroke(3.dp.toPx()))
   // The pointer comes in from below right, touches, and fades.
   val arrived = (t / 0.25f).coerceAtMost(1f)
   val alpha = if (t < 0.7f) arrived else (1f - t) / 0.3f

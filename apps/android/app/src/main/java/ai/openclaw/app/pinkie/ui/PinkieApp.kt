@@ -28,6 +28,8 @@ import kotlinx.coroutines.withContext
 fun PinkieApp(viewModel: MainViewModel) {
   val app = LocalContext.current.applicationContext as NodeApp
   val session by app.pinkie.session.collectAsState()
+  val prefs = remember { app.getSharedPreferences("pinkie.look", android.content.Context.MODE_PRIVATE) }
+  var first by rememberSaveable { mutableStateOf(session == null && !prefs.getBoolean("letter.read", false)) }
   val gateways by viewModel.pairedGateways.collectAsState()
   val hasComputer = gateways.any { it.kind == GatewayRegistryEntryKind.LINKED && it.lastConnectedAtMs > 0 }
   var showComputers by rememberSaveable { mutableStateOf(false) }
@@ -40,21 +42,48 @@ fun PinkieApp(viewModel: MainViewModel) {
   LaunchedEffect(Unit) { withContext(Dispatchers.IO) { app.classReminders.run() } }
 
   val taps = remember { Taps() }
-  CompositionLocalProvider(LocalTaps provides taps) {
+  val letter = remember { LetterFlight() }
+  CompositionLocalProvider(LocalTaps provides taps, LocalLetter provides letter) {
     Box(Modifier.fillMaxSize()) {
       Backdrop {
         if (session == null) {
           // Nothing typed under one account is left for the next.
-          LaunchedEffect(Unit) { app.pinkieDraft.clear() }
-          SignInScreen(app)
+          LaunchedEffect(Unit) {
+            app.pinkieDraft.clear()
+            app.pinkieCards.invalidateTrust()
+            app.pinkieMemory.invalidate()
+          }
+          if (first) {
+            FirstLetter(returning = false) {
+              prefs.edit().putBoolean("letter.read", true).apply()
+              first = false
+            }
+          } else {
+            SignInScreen(app)
+          }
           return@Backdrop
         }
         // The connection runtime starts with the first signed-in screen and on every later launch.
         LaunchedEffect(Unit) { viewModel.setOnboardingCompleted(true) }
         val connection by viewModel.gatewayConnectionDisplay.collectAsState()
         val table by app.timetable.state.collectAsState()
-        LaunchedEffect(connection.isConnected) {
-          if (!connection.isConnected) app.pinkieCards.resetTimetableSync()
+        val host by viewModel.activeGatewayStableId.collectAsState()
+        val main by viewModel.mainSessionKey.collectAsState()
+        var opened by remember { mutableStateOf<String?>(null) }
+        LaunchedEffect(host, main, connection.isConnected) {
+          if (connection.isConnected && main.startsWith("agent:") && host != null && opened != host) {
+            viewModel.loadChat(phoneMain(main))
+            opened = host
+          }
+        }
+        LaunchedEffect(host, connection.isConnected) {
+          app.pinkieMemory.invalidate()
+          if (connection.isConnected) {
+            app.pinkieMemory.checkRouting()
+          } else {
+            app.pinkieCards.invalidateTrust()
+            app.pinkieCards.resetTimetableSync()
+          }
         }
         LaunchedEffect(connection.isConnected, table) {
           if (!connection.isConnected) return@LaunchedEffect

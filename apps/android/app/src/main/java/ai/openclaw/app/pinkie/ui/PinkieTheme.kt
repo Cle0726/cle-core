@@ -17,7 +17,7 @@ import androidx.compose.ui.platform.LocalContext
 private val day
   get() =
     lightColorScheme(
-      primary = brand(0xFFB01F5B, 0xFF0A635E),
+      primary = accent(),
       onPrimary = Color.White,
       background = dayGlass.base,
       onBackground = dayGlass.ink,
@@ -32,7 +32,7 @@ private val day
 private val night
   get() =
     darkColorScheme(
-      primary = brand(0xFFFF8FBA, 0xFF5FD4C8),
+      primary = accent(true),
       onPrimary = nightGlass.base,
       background = nightGlass.base,
       onBackground = nightGlass.ink,

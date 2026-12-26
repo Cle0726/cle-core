@@ -56,6 +56,7 @@ final class PinkieCards {
     private(set) var commands: [PinkieCommand] = []
     /// Pinkie finishes things without asking. Nil until the computer has said.
     private(set) var fullTrust: Bool?
+    @ObservationIgnored private var trustEpoch = 0
     /// The daily morning and evening report. Nil until the computer has said.
     private(set) var briefing: Bool?
     private let request: PinkieRequest
@@ -74,9 +75,30 @@ final class PinkieCards {
         try await self.refreshCommands()
     }
 
-    func refreshTrust() async throws { self.fullTrust = try await self.trust("status", "{}") }
+    func refreshTrust() async throws { try await self.readTrust(nil) }
 
-    func setFullTrust(_ on: Bool) async throws { self.fullTrust = try await self.trust("set", jsonText(["full": on])) }
+    func setFullTrust(_ on: Bool) async throws { try await self.readTrust(on) }
+
+    // Switching computers invalidates any replies from the previous one, not its saved preference.
+    private func readTrust(_ wanted: Bool?) async throws {
+        self.trustEpoch += 1
+        let epoch = self.trustEpoch
+        let current: Bool
+        do {
+            if let wanted {
+                current = try await self.trust("set", jsonText(["full": wanted]))
+            } else {
+                current = try await self.trust("status", "{}")
+            }
+        } catch {
+            guard self.trustEpoch == epoch else { return }
+            self.fullTrust = nil
+            throw PinkieProblem(text: "未能确认这台电脑的访问设置，请重新读取。")
+        }
+        guard self.trustEpoch == epoch else { return }
+        self.fullTrust = current
+        if let wanted, current != wanted { throw PinkieProblem(text: "电脑没有应用这次更改，请重试。") }
+    }
 
     func refreshBriefing() async throws { self.briefing = try await self.briefing("status", "{}") }
 
@@ -95,6 +117,7 @@ final class PinkieCards {
     func clear() {
         self.waiting = []
         self.commands = []
+        self.trustEpoch += 1
         self.fullTrust = nil
         self.briefing = nil
         self.pushedTimetable = nil

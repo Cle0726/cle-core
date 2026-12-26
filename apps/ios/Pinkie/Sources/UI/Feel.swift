@@ -58,7 +58,7 @@ private struct Squash: ViewModifier {
         content
             .scaleEffect(motionScale(self.pressed ? self.down : 1, still: self.still))
             .opacity(self.still && self.pressed ? 0.7 : 1)
-            .animation(self.pressed || self.still ? .easeOut(duration: 0.09) : .spring(response: 0.34, dampingFraction: 0.42), value: self.pressed)
+            .animation(self.pressed || self.still ? .easeOut(duration: 0.09) : .spring(response: 0.34, dampingFraction: 0.62), value: self.pressed)
     }
 }
 
@@ -160,7 +160,7 @@ struct PillFace: View {
             // Kept for the width, and for screen readers while the spinner shows.
             Text(self.text).opacity(self.busy || self.done ? 0.001 : 1)
             if self.done {
-                Image(systemName: "checkmark").font(.headline.weight(.bold)).transition(self.comes).accessibilityHidden(true)
+                PocketGlyph("checkmark", 22).font(.headline.weight(.bold)).transition(self.comes).accessibilityHidden(true)
             } else if self.busy {
                 ProgressView().tint(Glass.accent).transition(self.comes)
             }

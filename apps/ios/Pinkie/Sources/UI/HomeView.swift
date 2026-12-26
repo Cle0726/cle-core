@@ -3,11 +3,12 @@ import SwiftUI
 
 struct HomeView: View {
     enum Sheet: String, Identifiable {
-        case chats, menu
+        case chats, menu, tasks, works, memory
         var id: String { self.rawValue }
     }
 
     let model: PinkieModel
+    let letter: LetterFlight
     let onComputers: () -> Void
     @Environment(\.scenePhase) private var phase
     @State private var sheet: Sheet?
@@ -15,53 +16,94 @@ struct HomeView: View {
     @State private var full = false
     @State private var plans = false
     /// The menu closes first; two sheets cannot swap in one step.
+    @State private var takeAfterSheet = false
     @State private var plansAfterMenu = false
+    @State private var memoryAfterMenu = false
     /// The user closed the small window for this piece of work; the next one shows it again.
     @State private var hiddenSince: Int64 = 0
-    @State private var span: CGFloat = 390
+    @State private var pinned = false
+    @State private var folded = false
+    @State private var takeOnOpen = false
+    @State private var arrived = false
+    @Environment(TimetableStore.self) private var timetable
+    @Environment(\.accessibilityReduceMotion) private var still
 
     private var connected: Bool { self.model.connection == .on }
-    /// The home with the computer on it, rather than a conversation.
-    private var blank: Bool { self.model.chat.map(isBlank) ?? false }
+    private var watching: Bool { self.phase == .active && !self.full && !self.plans && self.sheet == nil && self.card == nil }
 
     var body: some View {
-        ZStack(alignment: .topTrailing) {
-            if let chat = self.model.chat {
-                ChatPane(chat: chat, cards: self.model.cards, member: self.model.membership, onPlans: { self.plans = true }, onOpen: { self.card = $0 }) {
-                    DeskView(
-                        live: self.model.live,
-                        connected: self.connected,
-                        watching: !self.full && self.sheet == nil && self.card == nil,
-                        onOpen: { self.full = true },
-                        onTakeOver: {
-                            self.full = true
-                            Task { try? await self.model.live.takeOver() }
-                        },
-                        // Words still waiting to be sent stay where they are.
-                        onPick: { chat.input = chat.unsentDraft == nil || chat.input.isEmpty ? $0 : "\(chat.input)\n\($0)" }
-                    )
+        GeometryReader { space in
+            let waiting = !self.model.cards.waiting.isEmpty || !self.model.cards.commands.isEmpty
+            let room = space.size.height >= 490
+            let expanded = showDesk(folded: self.folded, waiting: waiting, room: room)
+            VStack(spacing: 0) {
+                self.bar.zIndex(1)
+                self.desk(expanded: expanded, flexible: room && !waiting)
+                    .scaleEffect(self.arrived || self.still ? 1 : 0.94)
+                    .opacity(self.arrived || self.still ? 1 : 0)
+                    .offset(y: self.arrived || self.still ? 0 : 32)
+                MistTray(expanded: expanded, onFold: {
+                    if room && !waiting { self.fold(expanded) } else { self.full = true }
+                }) {
+                    self.conversation
                 }
-            } else {
-                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .padding(.top, 12)
+                    .opacity(self.arrived || self.still ? 1 : 0)
+                    .offset(y: self.arrived || self.still ? 0 : 48)
+                    .overlay(alignment: .topTrailing) {
+                        let since = self.model.live.state.since
+                        if !expanded, self.watching, self.connected, self.model.live.state.available, showMini(since: since, hidden: self.hiddenSince, pinned: self.pinned) {
+                            GeometryReader { bounds in
+                                if bounds.size.height >= 210 {
+                                    MiniWindow(live: self.model.live, onOpen: { self.full = true }, onClose: { self.pinned = false; self.hiddenSince = since }, room: bounds.size)
+                                        .padding(.top, 8)
+                                        .padding(.trailing, 14)
+                                        .frame(maxWidth: .infinity, alignment: .trailing)
+                                }
+                            }
+                        }
+                    }
             }
-            let since = self.model.live.state.since
-            if self.connected, self.model.live.state.available, since > 0, since != self.hiddenSince, !self.full, !self.blank {
-                MiniWindow(live: self.model.live, onOpen: { self.full = true }, onClose: { self.hiddenSince = since }, span: self.span)
-                    .padding(.top, 8)
-                    .padding(.trailing, 14)
+            .frame(width: space.size.width, height: space.size.height)
+            .onAppear {
+                withAnimation(self.still ? nil : .spring(response: 0.52, dampingFraction: 0.81).delay(0.12)) { self.arrived = true }
             }
+            .sensoryFeedback(.selection, trigger: self.folded)
         }
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { self.span = $0 }
-        .safeAreaInset(edge: .top, spacing: 0) { self.bar }
+        .onChange(of: self.model.live.state.since) { previous, now in
+            if previous == 0, now > 0 { self.fold(true, manual: false) }
+        }
         .sheet(item: self.$sheet, onDismiss: {
-            guard self.plansAfterMenu else { return }
-            self.plansAfterMenu = false
-            self.plans = true
+            if self.takeAfterSheet {
+                self.takeAfterSheet = false
+                self.takeOnOpen = true
+                self.full = true
+            } else if self.plansAfterMenu {
+                self.plansAfterMenu = false
+                self.plans = true
+            } else if self.memoryAfterMenu {
+                self.memoryAfterMenu = false
+                self.sheet = .memory
+            }
         }) { sheet in
             switch sheet {
             case .chats: ChatsSheet(model: self.model) { self.sheet = nil }.presentationDetents([.medium, .large])
+            case .memory: MemorySheet(model: self.model) { self.sheet = nil }.presentationDetents([.fraction(0.76), .large])
+            case .tasks, .works:
+                if let chat = self.model.chat {
+                    PocketDesk(model: self.model, chat: chat, start: sheet == .tasks ? 0 : 1, onPick: self.pick, onTake: {
+                        self.takeAfterSheet = true
+                        self.sheet = nil
+                    }, onReturn: { self.sheet = nil })
+                    .id((self.model.computerId ?? "") + ":" + chat.sessionKey)
+                    .presentationDetents([.fraction(0.76), .large])
+                }
             case .menu:
-                MenuSheet(model: self.model, onPlans: {
+                MenuSheet(model: self.model, onMemory: {
+                    self.memoryAfterMenu = true
+                    self.sheet = nil
+                }, onPlans: {
                     self.plansAfterMenu = true
                     self.sheet = nil
                 }, onComputers: {
@@ -73,7 +115,10 @@ struct HomeView: View {
         }
         .background { Color.clear.fullScreenCover(isPresented: self.$plans) { PlansView(model: self.model) { self.plans = false } } }
         .sheet(item: self.$card) { card in CardSheet(cards: self.model.cards, card: card) { self.card = nil }.presentationDetents([.medium, .large]) }
-        .fullScreenCover(isPresented: self.$full) { LiveView(live: self.model.live) { self.full = false } }
+        .fullScreenCover(isPresented: self.$full) { LiveView(live: self.model.live, takeOnOpen: self.takeOnOpen) { self.full = false; self.takeOnOpen = false } }
+        .task(id: self.connected ? self.model.computerId : nil) {
+            if self.connected { await self.model.memory.checkRouting() }
+        }
         .task(id: self.connected) {
             guard self.connected else { return }
             await self.model.live.followState()
@@ -101,6 +146,7 @@ struct HomeView: View {
     private func takeShares() {
         guard let chat = self.model.chat, let draft = ShareInbox()?.take(), !draft.isEmpty else { return }
         self.full = false
+        self.takeOnOpen = false
         self.plans = false
         self.plansAfterMenu = false
         self.sheet = nil
@@ -111,49 +157,70 @@ struct HomeView: View {
         }
     }
 
+    private func fold(_ value: Bool, manual: Bool = true) {
+        if manual {
+            self.pinned = value
+            self.hiddenSince = 0
+        }
+        withAnimation(self.still ? nil : .spring(response: 0.33, dampingFraction: 0.87)) { self.folded = value }
+    }
+
+    private func pick(_ text: String) {
+        guard let chat = self.model.chat else { return }
+        chat.input = joinLines(chat.input, text)
+        self.sheet = nil
+    }
+
+    private func desk(expanded: Bool, flexible: Bool) -> some View {
+        let chat = self.model.chat
+        let task = (chat?.pendingRunCount ?? 0) > 0 ? toolStatusLabel(chat?.pendingToolCalls.last) : nil
+        return DeskView(
+            live: self.model.live, connected: self.connected, watching: self.watching,
+            expanded: expanded, task: task,
+            onSessions: { self.sheet = .chats },
+            onFold: { if flexible { self.fold(expanded) } else { self.full = true } },
+            onOpen: { self.full = true },
+            onTakeOver: {
+                self.takeOnOpen = true
+                self.full = true
+            })
+    }
+
+    @ViewBuilder private var conversation: some View {
+        if let chat = self.model.chat {
+            ChatPane(chat: chat, cards: self.model.cards, memory: self.model.memory, member: self.model.membership, onPlans: { self.plans = true }, onOpen: { self.card = $0 }, onTasks: { self.sheet = .tasks }, onWorks: { self.sheet = .works }, onChats: { self.sheet = .chats }, onMemory: { self.sheet = .memory }, onSchedule: { self.timetable.shown = true }, operating: self.model.live.state.working != nil, controlLabel: self.connected && self.model.live.state.control != nil ? self.model.live.state.label : nil)
+        } else {
+            ProgressView("正在连接电脑…").font(.subheadline).foregroundStyle(Glass.inkSoft)
+        }
+    }
+
+    private var inkState: InkState {
+        let live = self.model.live.state
+        let chat = self.model.chat
+        let pointer = live.working != nil || toolLabel(chat?.pendingToolCalls.last?.name) == "正在操作电脑"
+        return .choose(pending: (chat?.pendingRunCount ?? 0) > 0, operating: self.connected && pointer, controlled: live.control != nil)
+    }
+
     private var bar: some View {
         HStack {
             RoundButton(icon: "line.3.horizontal", label: "菜单") { self.sheet = .menu }
             Spacer(minLength: 8)
-            // The right button never changes, so a tap aimed at it cannot land on something else.
-            if self.blank {
-                Button { self.sheet = .chats } label: { WordmarkTitle().frame(width: 120, height: 46).contentShape(.rect) }
-                    .buttonStyle(Jelly())
-                    .accessibilityHint("对话列表")
-            } else {
-                self.conversationBar
+            Button { self.sheet = .chats } label: {
+                VStack(spacing: 0) {
+                    let key = self.model.chat?.sessionKey ?? phoneMain(self.model.mainKey)
+                    RibbonTitle(cue: key, state: self.inkState)
+                    Text(chatScope(key)).font(.caption2).foregroundStyle(Glass.inkSoft)
+                }.contentShape(.rect)
             }
+            .buttonStyle(Jelly(down: 0.96))
+            .modifier(Landing(letter: self.letter))
+            .accessibilityValue(sessionTitle(self.model.chat?.sessionKey ?? self.model.mainKey, mainKey: self.model.mainKey, sessions: self.model.chat?.sessions ?? []))
+            .accessibilityHint("对话列表")
             Spacer(minLength: 8)
             RoundButton(icon: "desktopcomputer", label: "看电脑") { self.full = true }.disabled(!self.connected).opacity(self.connected ? 1 : 0.5)
         }
         .padding(.horizontal, 14)
-        .padding(.vertical, 6)
-        .topFade()
-    }
-
-    @ViewBuilder private var conversationBar: some View {
-        Button { self.sheet = .chats } label: {
-            VStack(alignment: .center, spacing: 1) {
-                Text(sessionTitle(self.model.chat?.sessionKey ?? self.model.mainKey, mainKey: self.model.mainKey, sessions: self.model.chat?.sessions ?? [])).font(.subheadline.weight(.semibold)).lineLimit(1)
-                HStack(spacing: 5) {
-                    Circle().fill(self.connected ? Glass.good : Glass.inkSoft.opacity(0.5)).frame(width: 7, height: 7)
-                    Text(self.status).font(.caption2).foregroundStyle(Glass.inkSoft)
-                }
-            }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 7)
-            .contentShape(.capsule)
-            .glass(.capsule)
-        }
-        .buttonStyle(Jelly(down: 0.96))
-        .frame(maxWidth: 230)
-        .accessibilityElement(children: .combine)
-        .accessibilityHint("对话列表")
-    }
-
-    private var status: String {
-        if !self.connected { return "正在连接电脑" }
-        return (self.model.chat?.pendingRunCount ?? 0) > 0 ? "正在干活" : "电脑在线"
+        .padding(.vertical, 10)
     }
 }
 
@@ -190,6 +257,7 @@ private struct ChatsSheet: View {
     let onClose: () -> Void
     /// What was known when the sheet opened; a refresh shows next time, so rows never move under a finger.
     @State private var known: [OpenClawChatSessionEntry] = []
+    @State private var searching = false
     @State private var found: [OpenClawChatSessionEntry] = []
     @State private var query = ""
     @State private var edit: Edit?
@@ -208,26 +276,35 @@ private struct ChatsSheet: View {
             self.model.chat?.refresh()
         }
         .task(id: self.words) {
+            self.found = []
+            self.searching = false
             guard !self.words.isEmpty, let chat = self.model.chat else { return }
+            self.searching = true
             // Typing settles before the computer is asked.
             try? await Task.sleep(for: .milliseconds(300))
             guard !Task.isCancelled else { return }
             let found = await chat.fetchSessionList(search: self.words, archived: false)
-            if !Task.isCancelled { self.found = found }
+            if !Task.isCancelled {
+                self.found = found
+                self.searching = false
+            }
         }
     }
 
     @ViewBuilder private var list: some View {
         let mainKey = self.model.mainKey
-        let rows = searchSessions(self.all, found: self.found, query: self.query, mainKey: mainKey)
-        // The main conversation is always there, even before its first message.
-        let bareMain = !self.all.contains { $0.key == mainKey } && (self.words.isEmpty || "Pinkie".localizedCaseInsensitiveContains(self.words))
+        let phone = phoneMain(mainKey)
+        let rows = searchSessions(self.all, found: self.found, query: self.query, mainKey: mainKey).filter { $0.key != phone && $0.key != mainKey }
+        let showPhone = self.words.isEmpty || "手机主对话 · 手机记忆".contains(self.words)
+        let showDesktop = self.words.isEmpty || "电脑主对话 · 电脑记忆".contains(self.words) || sessionTitle(mainKey, mainKey: mainKey, sessions: self.all).localizedCaseInsensitiveContains(self.words)
         Field(label: "搜索", text: self.$query)
+        if self.searching { ProgressView("正在搜索对话…").font(.caption).controlSize(.small) }
         ScrollView {
             VStack(spacing: 6) {
-                if bareMain { Row(title: "Pinkie", selected: mainKey == self.model.chat?.sessionKey) { self.open(mainKey) } }
+                if showPhone { Row(title: "手机主对话 · 手机记忆", selected: phone == self.model.chat?.sessionKey) { self.open(phone) } }
+                if showDesktop { Row(title: "电脑主对话 · 电脑记忆", selected: mainKey == self.model.chat?.sessionKey) { self.open(mainKey) } }
                 ForEach(rows) { self.row($0) }
-                if rows.isEmpty, !bareMain { Text("没有找到").foregroundStyle(Glass.inkSoft).frame(maxWidth: .infinity, alignment: .leading).padding(16) }
+                if rows.isEmpty, !showPhone, !showDesktop, !self.searching { Text("没有找到").foregroundStyle(Glass.inkSoft).frame(maxWidth: .infinity, alignment: .leading).padding(16) }
             }
         }
         Button {
@@ -238,12 +315,12 @@ private struct ChatsSheet: View {
 
     private func row(_ entry: OpenClawChatSessionEntry) -> some View {
         let title = sessionTitle(entry.key, mainKey: self.model.mainKey, sessions: [entry])
-        return Row(title: title, selected: entry.key == self.model.chat?.sessionKey) { self.open(entry.key) }
+        return Row(title: chatScope(entry.key) + " · " + title, selected: entry.key == self.model.chat?.sessionKey) { self.open(entry.key) }
             .contentShape(.contextMenuPreview, .rect(cornerRadius: Glass.Radius.cell, style: .continuous))
             .contextMenu {
-                Button { self.start(Edit(key: entry.key, title: title, deleting: false)) } label: { Label("改名", systemImage: "pencil") }
+                Button { self.start(Edit(key: entry.key, title: title, deleting: false)) } label: { Label("改名", image: "Pocket-pencil") }
                 if canDeleteSession(entry.key, mainKey: self.model.mainKey) {
-                    Button(role: .destructive) { self.start(Edit(key: entry.key, title: title, deleting: true)) } label: { Label("删除", systemImage: "trash") }
+                    Button(role: .destructive) { self.start(Edit(key: entry.key, title: title, deleting: true)) } label: { Label("删除", image: "Pocket-trash") }
                 }
             }
     }
@@ -305,42 +382,157 @@ private struct ChatsSheet: View {
     }
 }
 
+func profileMonogram(_ username: String?) -> String {
+    (username ?? "").trimmingCharacters(in: .whitespacesAndNewlines).first?.uppercased() ?? "P"
+}
+
 private struct MenuSheet: View {
+    @Environment(\.accessibilityReduceMotion) private var still
+    @State private var profile = false
+    @State private var confirmExit = false
     let model: PinkieModel
+    let onMemory: () -> Void
     let onPlans: () -> Void
     let onComputers: () -> Void
     @Environment(TimetableStore.self) private var timetable
     @State private var doing = Doing()
     @State private var saving = ""
+    @State private var guide = false
+    @State private var readDevice: String?
+    private var host: String? { self.model.connection == .on ? self.model.computerId : nil }
+    @Environment(\.dismiss) private var closeMenu
 
     var body: some View {
-        PaneSheet(title: self.model.session?.username ?? "") {
-            ScrollView { self.rows }.scrollBounceBehavior(.basedOnSize)
+        PaneSheet(title: self.profile ? "用户信息" : "菜单") {
+            ScrollView {
+                self.rows.id(self.profile)
+                    .transition(self.still ? .opacity : .move(edge: self.profile ? .trailing : .leading).combined(with: .opacity))
+            }.scrollBounceBehavior(.basedOnSize)
         }
-        .task { try? await self.model.cards.refreshTrust() }
+        .confirmationDialog("从这台手机退出当前账号？", isPresented: self.$confirmExit, titleVisibility: .visible) {
+            Button("退出登录", role: .destructive) { self.doing.run { await self.model.signOut() } }
+            Button("取消", role: .cancel) {}
+        }
+        .fullScreenCover(isPresented: self.$guide) {
+            FirstLetter(returning: true) {
+                self.guide = false
+                self.closeMenu()
+            }
+        }
+        .task(id: self.host) {
+            self.readDevice = nil
+            guard let host = self.host else { return }
+            try? await self.model.cards.refreshTrust()
+            if !Task.isCancelled { self.readDevice = host }
+        }
+        .task(id: self.host) {
+            if self.host != nil { try? await self.model.memory.syncProfile() }
+        }
         .task { try? await self.model.cards.refreshBriefing() }
         .task { await self.model.refreshMembership() }
     }
 
+    private var accountCard: some View {
+        let profile = self.host == nil ? nil : self.model.memory.profile
+        let name = profile?.displayName ?? self.model.session?.username ?? "我的账号"
+        let host = self.model.computers?.first { $0.id == self.host }?.name ?? "当前电脑"
+        return Button {
+            withAnimation(self.still ? .easeOut(duration: 0.18) : .spring(response: 0.34, dampingFraction: 0.86)) {
+                self.profile.toggle()
+            }
+        } label: {
+            HStack(spacing: 12) {
+                UserPortrait(name: name, avatar: profile?.avatar ?? "", size: self.profile ? 56 : 46)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(name).font(.headline).foregroundStyle(Glass.ink).lineLimit(1)
+                    HStack(spacing: 6) {
+                        Circle().fill(self.host == nil ? Glass.inkSoft : Glass.good).frame(width: 7, height: 7)
+                        Text(self.host == nil ? "等待连接电脑" : "已连接 · " + host).lineLimit(1)
+                    }.font(.footnote).foregroundStyle(Glass.inkSoft)
+                    if self.profile, let id = self.model.session?.deviceId {
+                        Text("本机设备 · #\(String(id.suffix(6)))").font(.caption).foregroundStyle(Glass.inkSoft)
+                    }
+                }
+                Spacer(minLength: 2)
+                Text(self.profile ? "返回菜单" : "个人资料 ›").font(.footnote).foregroundStyle(Glass.accent)
+            }.padding(16).cell()
+        }.buttonStyle(Jelly(down: 0.97))
+    }
+
     private var rows: some View {
         VStack(spacing: 14) {
+            self.accountCard
+            if self.profile {
+                PersonalEditor(memory: self.model.memory, connected: self.host != nil, username: self.model.session?.username ?? "")
+                    .id(self.host)
+                if self.host != nil, let usage = self.model.memory.profile?.latestUsage {
+                    UsageCell(usage: usage)
+                }
+            }
             if let member = self.model.membership { MembershipCell(member: member, onUpgrade: self.onPlans) }
             if let refused = self.model.uninvited {
                 Text(refused).font(.subheadline).padding(16).frame(maxWidth: .infinity, alignment: .leading).cell()
             }
             VStack(spacing: 0) {
-                self.switchRow("完全授权", on: self.model.cards.fullTrust) { try await self.model.cards.setFullTrust($0) }
+                if self.profile {
+                    Row(title: "我的电脑", grouped: true, action: self.onComputers)
+                    RowDivider()
+                    let school = self.timetable.timetable.school
+                    Row(title: school.isEmpty ? "大学课表 · 尚未导入" : "课表 · " + school, grouped: true) {
+                        self.closeMenu()
+                        self.timetable.shown = true
+                    }
+                    RowDivider()
+                }
+                self.accessRow
                 RowDivider()
-                self.switchRow("每日早晚报", on: self.model.cards.briefing) { try await self.model.cards.setBriefing($0) }
+                Row(title: "手机记忆", grouped: true, action: self.onMemory)
                 RowDivider()
-                Row(title: "课表", grouped: true) { self.timetable.shown = true }
+                if !self.profile {
+                    self.switchRow("每日早晚报", on: self.model.cards.briefing) { try await self.model.cards.setBriefing($0) }
+                    RowDivider()
+                    Row(title: "课表", grouped: true) {
+                        self.closeMenu()
+                        self.timetable.shown = true
+                    }
+                    RowDivider()
+                    Row(title: "我的电脑", grouped: true, action: self.onComputers)
+                    RowDivider()
+                }
+                SkinRow()
                 RowDivider()
-                Row(title: "我的电脑", grouped: true, action: self.onComputers)
+                PhotoRow()
                 RowDivider()
-                Row(title: "退出登录", grouped: true) { self.doing.run { await self.model.signOut() } }
+                Row(title: "使用引导", grouped: true) { self.guide = true }
+                RowDivider()
+                Row(title: "退出登录", grouped: true) { self.confirmExit = true }
             }
             .cell()
             Problem(text: self.doing.problem)
+        }
+    }
+
+    private var accessRow: some View {
+        let ready = self.host != nil && self.readDevice == self.host
+        let full = ready ? self.model.cards.fullTrust : nil
+        let name = self.model.computers?.first { $0.id == self.host }?.name ?? "当前电脑"
+        return VStack(alignment: .leading, spacing: 0) {
+            self.switchRow("完全访问", on: full) { try await self.model.cards.setFullTrust($0) }
+            Group {
+                if self.host == nil {
+                    Text("连接电脑后可设置。")
+                } else if !ready || (full == nil && self.doing.busy) {
+                    Text("正在读取这台电脑的设置…")
+                } else if let full {
+                    Text(full ? "\(name) · 已开启。命令和插件自动批准，任务不再发确认卡。可随时接管或在此关闭。" : "\(name) · 开启后自动批准待处理和后续的命令、插件，发送和删除等操作不再逐次确认。")
+                } else {
+                    Button("未能读取访问状态 · 点此重试") {
+                        self.doing.run { try await self.model.cards.refreshTrust() }
+                    }
+                }
+            }
+            .font(.footnote).foregroundStyle(Glass.inkSoft)
+            .padding(.horizontal, 16).padding(.bottom, 16)
         }
     }
 

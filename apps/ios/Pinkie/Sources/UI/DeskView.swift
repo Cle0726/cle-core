@@ -1,139 +1,171 @@
 import SwiftUI
 
-/// The empty home: the user's computer itself, and things to ask with one tap.
-struct DeskView: View {
-    let live: PinkieLive
-    let connected: Bool
-    /// False while something covers this page, so no pictures are fetched for nothing.
-    let watching: Bool
-    let onOpen: () -> Void
-    let onTakeOver: () -> Void
-    let onPick: (String) -> Void
-
-    var body: some View {
-        // Laid out from the top: a card arriving above the composer covers the bottom, and moves nothing.
-        // The wide gap also keeps the middle of the screen free of anything tappable.
-        ScrollView {
-            VStack(spacing: 40) {
-                ComputerCard(live: self.live, connected: self.connected, watching: self.watching, onOpen: self.onOpen, onTakeOver: self.onTakeOver)
-                Suggestions(onPick: self.onPick)
+extension Timetable {
+    /// A one-line preview must not confuse an ongoing class with the next one.
+    func upcoming(_ now: Moment) -> Lesson? {
+        for ahead in 0...7 {
+            if let lesson = self.lessons(on: now.day + ahead).first(where: { ($0.startsAt.map { $0 > now }) == true }) {
+                return lesson
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
         }
-        .scrollBounceBehavior(.basedOnSize)
-        .scrollDismissesKeyboard(.interactively)
+        return nil
     }
 }
 
-private struct ComputerCard: View {
+func showDesk(folded: Bool, waiting: Bool, room: Bool) -> Bool {
+    room && !folded && !waiting
+}
+
+/// The picture is independent of chat history. The strip below it stays reachable even with the keyboard up.
+struct DeskView: View {
     let live: PinkieLive
     let connected: Bool
     let watching: Bool
+    let expanded: Bool
+    let task: String?
+    let onSessions: () -> Void
+    let onFold: () -> Void
     let onOpen: () -> Void
     let onTakeOver: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var still
+    @AppStorage("pinkie.light") private var light = LensLight.folio
+    @GestureState(resetTransaction: Transaction(animation: .spring(response: 0.32, dampingFraction: 0.88))) private var drag = CGFloat.zero
 
     private var open: Bool { self.connected && self.live.state.available }
+    private var operating: Bool { self.live.state.working != nil && self.live.state.control == nil }
+    private var status: String {
+        if !self.connected { return "正在连接电脑" }
+        return self.live.state.since > 0 ? self.live.state.label : self.task ?? "电脑在线"
+    }
 
     var body: some View {
         VStack(spacing: 0) {
-            Color.clear
-                // A fixed shape: the first picture must not move the button under it.
-                .aspectRatio(1.6, contentMode: .fit)
-                .overlay { self.picture }
-                .background(Color(red: 0.09, green: 0.08, blue: 0.10))
-                .clipShape(.rect(cornerRadius: 24, style: .continuous))
-                .padding([.horizontal, .top], 6)
-                .contentShape(.rect)
-                .onTapGesture { if self.open { self.onOpen() } }
-                .accessibilityElement()
-                .accessibilityLabel("电脑画面")
-                .accessibilityAddTraits(.isButton)
-            HStack(spacing: 7) {
-                Circle().fill(self.connected ? Glass.good : Glass.inkSoft.opacity(0.5)).frame(width: 8, height: 8)
-                Text(self.status).font(.footnote.weight(.medium))
-                Spacer()
-                Button(action: self.onTakeOver) {
-                    Text("接管")
-                        .font(.subheadline.weight(.bold))
-                        .foregroundStyle(Glass.onPrimary)
-                        .padding(.horizontal, 20)
-                        .frame(minHeight: 38)
-                        .background(Glass.primary, in: .capsule)
+            VStack(spacing: 0) {
+                if self.expanded {
+                    Button(action: self.onOpen) {
+                        Color.clear
+                            .aspectRatio(1.6, contentMode: .fit)
+                            .overlay { self.picture }
+                            .background(Color(red: 0.075, green: 0.13, blue: 0.20))
+                            .clipShape(.rect(cornerRadius: 25, style: .continuous))
+                            .contentShape(.rect)
+                    }
+                    .buttonStyle(Jelly(down: 0.98))
+                    .accessibilityLabel("电脑画面")
+                    .disabled(!self.open)
+                    .padding([.horizontal, .top], 5)
+                    .transition(.opacity)
                 }
-                .buttonStyle(Jelly(down: 0.9))
-                .poke()
-                .opacity(self.open ? 1 : 0.35)
-                .disabled(!self.open)
+                self.controls
             }
-            .padding(.leading, 18)
-            .padding(.trailing, 12)
-            .padding(.vertical, 11)
+            .background(Glass.pane, in: .rect(cornerRadius: 30, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 30, style: .continuous).strokeBorder(
+                LinearGradient(colors: [.white.opacity(0.65), Glass.edge, .white.opacity(0.25)], startPoint: .topLeading, endPoint: .bottomTrailing)))
+            .shadow(color: Glass.shadow, radius: 12, y: 7)
+            .offset(y: self.still ? 0 : self.drag)
+            .simultaneousGesture(self.pull)
+            .task(id: self.watching && self.expanded && self.open ? (self.operating ? 2 : 1) : 0) {
+                guard self.watching, self.expanded, self.open else { return }
+                await self.live.followScreen(.small, gap: self.operating ? .zero : .milliseconds(2500))
+            }
         }
-        .foregroundStyle(Glass.ink)
-        .background(Glass.cell)
-        .clipShape(.rect(cornerRadius: 30, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 30, style: .continuous).strokeBorder(Glass.edge, lineWidth: 1))
-        .shadow(color: Glass.shadow, radius: 18, y: 10)
-        .task(id: self.open && self.watching) {
-            guard self.open, self.watching else { return }
-            await self.live.followScreen(.small, gap: .milliseconds(2500))
+        .padding(.horizontal, 14)
+        .frame(maxWidth: 480)
+    }
+
+    private var pull: some Gesture {
+        DragGesture(minimumDistance: 12).updating(self.$drag) { value, drag, _ in
+            guard abs(value.translation.height) > abs(value.translation.width) else { return }
+            drag = min(18, max(-18, value.translation.height * 0.24))
+        }.onEnded { value in
+            let delta = value.translation
+            let direction: CGFloat = self.expanded ? -1 : 1
+            let travel = direction * delta.height
+            let flick = direction * value.predictedEndTranslation.height > 86
+            if abs(delta.height) > abs(delta.width), travel > 32 || (travel >= 16 && flick) {
+                self.onFold()
+            }
         }
+    }
+
+    private var controls: some View {
+        HStack(spacing: 6) {
+            Button(action: self.onSessions) {
+                HStack(spacing: 8) {
+                    Circle().fill(self.connected ? Glass.good : Glass.inkSoft).frame(width: 8, height: 8)
+                        .background(Circle().fill(Glass.good.opacity(self.connected ? 0.12 : 0)).padding(-4))
+                    Text(self.status).font(.subheadline.weight(.medium)).lineLimit(1)
+                    Spacer(minLength: 0)
+                    PocketGlyph("chevron.right", 14).font(.caption.weight(.semibold)).foregroundStyle(Glass.inkSoft)
+                }
+                .padding(.horizontal, 10)
+                .frame(minHeight: 44)
+                .contentShape(.capsule)
+            }
+            .buttonStyle(Jelly(down: 0.96))
+            .accessibilityHint("对话列表")
+            Button(action: self.live.state.mine ? self.onOpen : self.onTakeOver) {
+                Label(self.live.state.mine ? "继续操作" : "接管", image: "Pocket-hand.raised")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(self.light.accent)
+                    .padding(.horizontal, 16)
+                    .frame(minHeight: 44)
+                    .glass(.capsule)
+            }
+            .buttonStyle(Jelly(down: 0.90))
+            .poke()
+            .opacity(self.open ? 1 : 0.45)
+            .disabled(!self.open)
+            Button(action: self.onFold) {
+                PocketGlyph(self.expanded ? "chevron.up" : "chevron.down", 19)
+                    .foregroundStyle(Glass.inkSoft).frame(width: 44, height: 44).contentShape(.circle)
+            }
+            .buttonStyle(Jelly())
+            .accessibilityLabel(self.expanded ? "收起电脑" : "展开电脑")
+        }
+        .padding(.horizontal, 9)
+        .padding(.vertical, 6)
     }
 
     @ViewBuilder private var picture: some View {
         if self.open, let frame = self.live.frame, let image = UIImage(data: frame.jpeg) {
             Image(uiImage: image).resizable().scaledToFit()
         } else if self.connected, self.live.state.rev > 0, !self.live.state.available {
-            Text("这台电脑没有开放画面。").font(.subheadline).foregroundStyle(.white.opacity(0.7))
+            Text("这台电脑没有开放画面。").font(.subheadline).foregroundStyle(.white)
         } else {
-            // Nothing to show yet: Pinkie's pointer waits.
-            PointerMark().frame(width: 40, height: 58)
+            Text(self.open ? "正在获取画面…" : "正在连接电脑").font(.subheadline).foregroundStyle(.white)
         }
-    }
-
-    private var status: String {
-        if !self.connected { return "正在连接电脑" }
-        return self.live.state.since > 0 ? self.live.state.label : "电脑在线"
     }
 }
 
-/// Things to ask with one tap; they only fill the composer.
-private struct Suggestions: View {
-    let onPick: (String) -> Void
-    private static let all = ["看看电脑上开着什么", "帮我盯着新消息", "整理一下下载文件夹"]
-
+struct NextClass: View {
+    @AppStorage("pinkie.light") private var light = LensLight.folio
+    @Environment(TimetableStore.self) private var store
     var body: some View {
-        VStack(spacing: 0) {
-            ForEach(Self.all, id: \.self) { text in
-                if text != Self.all.first { RowDivider() }
-                Button { self.onPick(text) } label: {
-                    Text(text).font(.body.weight(.medium)).frame(maxWidth: .infinity, alignment: .leading)
+        if !self.store.timetable.courses.isEmpty {
+            TimelineView(.everyMinute) { tick in
+                let now = Moment(tick.date)
+                if let lesson = self.store.timetable.upcoming(now), let start = lesson.start, lesson.day == now.day, (0...45).contains(start - now.minute) {
+                    let date = "下节"
+                    Button { self.store.shown = true } label: {
+                        HStack(spacing: 8) {
+                            PocketGlyph("calendar", 22)
+                            Text("\(date)  \(clock(start))").font(.footnote.weight(.medium)).monospacedDigit()
+                            Text(lesson.course.name).font(.footnote).frame(maxWidth: .infinity, alignment: .leading)
+                            Text(lesson.room).font(.footnote.weight(.medium)).frame(maxWidth: 108, alignment: .trailing).layoutPriority(1)
+                            PocketGlyph("chevron.right", 15).font(.caption2)
+                        }
+                        .lineLimit(1)
+                        .padding(.horizontal, 10)
+                        .frame(minHeight: 44)
+                        .contentShape(.capsule)
+                    }
+                    .buttonStyle(Jelly(down: 0.97))
+                    .padding(.leading, 10)
+                    .padding(.trailing, self.light == .folio ? 38 : 10)
+                    .accessibilityHint("打开课表")
                 }
-                .buttonStyle(Suggestion())
             }
         }
-        .background(Glass.cell)
-        .clipShape(.rect(cornerRadius: Glass.Radius.card, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: Glass.Radius.card, style: .continuous).strokeBorder(Glass.edge, lineWidth: 1))
-    }
-}
-
-/// The row lights up and the arrow leans the way the words are about to go.
-private struct Suggestion: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        HStack {
-            configuration.label
-            Image(systemName: "arrow.right")
-                .font(.subheadline.weight(.bold))
-                .foregroundStyle(Glass.inkSoft)
-                .offset(x: motionShift(configuration.isPressed ? 5 : 0, still: UIAccessibility.isReduceMotionEnabled))
-                .animation(.spring(response: 0.3, dampingFraction: 0.45), value: configuration.isPressed)
-                .accessibilityHidden(true)
-        }
-        .padding(.horizontal, 20)
-        .frame(minHeight: 56)
-        .background(configuration.isPressed ? Glass.line : .clear)
-        .contentShape(.rect)
     }
 }

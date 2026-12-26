@@ -87,11 +87,26 @@ final class TimetableFlowTests: XCTestCase {
 
     private func fill(_ label: String, _ text: String) {
         let box = { self.app.webViews.textFields[label].exists ? self.app.webViews.textFields[label] : self.app.webViews.secureTextFields[label] }
-        box().tap()
-        if !self.app.keyboards.firstMatch.waitForExistence(timeout: 10) { box().tap() }
-        self.dismissKeyboardTip()
-        // The password field turns into a hidden one when touched.
-        self.app.typeText(text)
+        // WKWebView can publish its accessibility tree before accepting input.
+        // A visible keyboard alone can also belong to the address bar.
+        let focused = self.app.descendants(matching: .any)
+            .matching(NSPredicate(format: "hasKeyboardFocus == true")).firstMatch
+        for _ in 0..<3 {
+            let field = box()
+            guard field.waitForExistence(timeout: 10), field.isHittable else { continue }
+            field.tap()
+            self.dismissKeyboardTip()
+            guard focused.waitForExistence(timeout: 6) else { continue }
+            // The password element changes type on focus, so resolve it again.
+            guard box().exists else { continue }
+            if focused.elementType == .textField || focused.elementType == .secureTextField {
+                guard focused.label == label else { continue }
+            }
+            self.app.typeText(text)
+            return
+        }
+        self.shot("failed-focus")
+        XCTFail("教务登录框未获得输入焦点：\(label)")
     }
 
     /// Signs in at the school. A tap the simulator drops leaves a half-filled form or a refusal, so the

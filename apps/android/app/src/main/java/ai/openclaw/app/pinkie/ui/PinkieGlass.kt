@@ -1,5 +1,6 @@
 package ai.openclaw.app.pinkie.ui
 
+import ai.openclaw.app.R
 import android.os.Build
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedContent
@@ -11,6 +12,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -21,6 +23,7 @@ import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -30,14 +33,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -61,11 +63,12 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
@@ -78,7 +81,7 @@ import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.hazeEffect
 import kotlinx.coroutines.CancellationException
 
-/** The look shared with the desktop app. Deep berry is the user, bright pink is Pinkie; everything else is porcelain and ink. */
+/** Neutral glass keeps text legible over each of the four skies. */
 @Immutable
 internal data class GlassColors(
   /** The one quiet ground behind every page. */
@@ -110,65 +113,50 @@ internal data class GlassColors(
   val bubble: Color = cell,
 )
 
-private val pinkDay =
-  GlassColors(
-    base = Color(0xFFEAE4E3),
-    glass = Color(0xFFF5F1EF).copy(alpha = 0.78f),
-    glassFallback = Color(0xFFF5F1EF).copy(alpha = 0.96f),
-    hairline = Color(0xFF3A1428).copy(alpha = 0.09f),
-    cell = Color(0xFFF5F1EF),
-    fill = Color(0xFFE3DBDA),
-    mine = Color(0xFF4A1D33),
-    onMine = Color(0xFFFBF3F6),
-    primary = Color(0xFF4A1D33),
-    onPrimary = Color(0xFFFFF7FA),
-    picked = Color(0xFF4A1D33).copy(alpha = 0.10f),
-    ink = Color(0xFF2B2025),
-    inkSoft = Color(0xFF62555B),
-    line = Color(0xFF3A1428).copy(alpha = 0.09f),
-    ok = Color(0xFF235F42),
-    shadow = Color(0xFF3A1428).copy(alpha = 0.14f),
-    scrim = Color(0xFF180A12).copy(alpha = 0.28f),
-  )
+internal val dayGlass: GlassColors
+  get() =
+    GlassColors(
+      base = Color(0xFFEDF1FA),
+      glass = Color.White.copy(alpha = 0.61f),
+      glassFallback = Color(0xFFF6F8FC).copy(alpha = 0.92f),
+      hairline = Color(0xFF26354E).copy(alpha = 0.10f),
+      cell = Color(0xFFFAFBFE),
+      fill = Color(0xFFE6EAF1),
+      mine = Color(PinkieSkin.light.ink),
+      onMine = Color.White,
+      primary = Color(PinkieSkin.light.ink),
+      onPrimary = Color.White,
+      picked = accent().copy(alpha = 0.12f),
+      ink = Color(0xFF2C2729),
+      inkSoft = Color(0xFF47586F),
+      line = Color(0xFF26354E).copy(alpha = 0.10f),
+      ok = Color(0xFF167856),
+      shadow = Color(0xFF24345B).copy(alpha = 0.15f),
+      scrim = Color(0xFF13233E).copy(alpha = 0.3f),
+      bubble = Color.White.copy(alpha = 0.83f),
+    )
 
-private val pinkNight =
-  GlassColors(
-    base = Color(0xFF110D0F),
-    glass = Color(0xFF282024).copy(alpha = 0.74f),
-    glassFallback = Color(0xFF282024).copy(alpha = 0.96f),
-    hairline = Color(0xFFFFE8F0).copy(alpha = 0.09f),
-    cell = Color(0xFF1C1719),
-    fill = Color(0xFF272023),
-    mine = Color(0xFF5A2540),
-    onMine = Color(0xFFFBEFF4),
-    primary = Color(0xFFF4ECEF),
-    onPrimary = Color(0xFF2A0F1C),
-    picked = Color(0xFFFFE8F0).copy(alpha = 0.12f),
-    ink = Color(0xFFF4ECEF),
-    inkSoft = Color(0xFFA99CA2),
-    line = Color(0xFFFFE8F0).copy(alpha = 0.08f),
-    ok = Color(0xFF6FCB98),
-    shadow = Color.Black.copy(alpha = 0.55f),
-    scrim = Color.Black.copy(alpha = 0.45f),
-  )
-
-// The desktop's project mode: only the user's own colour turns teal; grounds and ink stay.
-private val tealDay =
-  pinkDay.copy(
-    mine = Color(0xFF123C3C),
-    primary = Color(0xFF123C3C),
-    picked = Color(0xFF123C3C).copy(alpha = 0.10f),
-  )
-
-private val tealNight =
-  pinkNight.copy(
-    mine = Color(0xFF154544),
-    onPrimary = Color(0xFF0A2221),
-  )
-
-internal val dayGlass: GlassColors get() = if (PinkieSkin.teal) tealDay else pinkDay
-
-internal val nightGlass: GlassColors get() = if (PinkieSkin.teal) tealNight else pinkNight
+internal val nightGlass: GlassColors
+  get() =
+    GlassColors(
+      base = Color(0xFF121923),
+      glass = Color(0xFF222D3D).copy(alpha = 0.67f),
+      glassFallback = Color(0xFF222D3D).copy(alpha = 0.95f),
+      hairline = Color.White.copy(alpha = 0.13f),
+      cell = Color(0xFF222C3A),
+      fill = Color(0xFF303D4E),
+      mine = Color(PinkieSkin.light.ink),
+      onMine = Color.White,
+      primary = Color(0xFFF2F5FC),
+      onPrimary = Color(0xFF142237),
+      picked = accent(true).copy(alpha = 0.14f),
+      ink = Color(0xFFF2F5FC),
+      inkSoft = Color(0xFFBCC8DA),
+      line = Color.White.copy(alpha = 0.1f),
+      ok = Color(0xFF70DFAC),
+      shadow = Color.Black.copy(alpha = 0.44f),
+      scrim = Color.Black.copy(alpha = 0.45f),
+    )
 
 internal val LocalGlass = staticCompositionLocalOf { dayGlass }
 
@@ -178,15 +166,56 @@ internal object Radii {
   val cell = RoundedCornerShape(18.dp)
 }
 
-internal fun glassRim(colors: GlassColors): Brush = SolidColor(colors.hairline)
+internal fun glassRim(colors: GlassColors): Brush = Brush.linearGradient(listOf(Color.White.copy(alpha = 0.6f), colors.hairline, Color.White.copy(alpha = 0.25f)))
 
-/** One near-neutral ground; depth comes from edges, shadows and the content behind the glass. */
+/** The backdrop is stationary even while the conversation scrolls. */
 @Composable
 internal fun Backdrop(
   modifier: Modifier = Modifier,
   content: @Composable BoxScope.() -> Unit = {},
 ) {
-  Box(modifier = modifier.fillMaxSize().background(LocalGlass.current.base), content = content)
+  val light = PinkieSkin.light
+  val dark = androidx.compose.foundation.isSystemInDarkTheme()
+  Box(modifier = modifier.fillMaxSize().background(Brush.verticalGradient(light.stops(dark)))) {
+    androidx.compose.animation.Crossfade(targetState = light, modifier = Modifier.matchParentSize(), label = "paper") { theme ->
+      Box(Modifier.fillMaxSize()) {
+        Image(
+          painter = painterResource(theme.artwork),
+          contentDescription = null,
+          modifier = Modifier.fillMaxSize(),
+          alpha = if (dark) 0.105f else 1f,
+          contentScale = ContentScale.FillBounds,
+        )
+        PaperCharm(theme, dark)
+      }
+    }
+    content()
+  }
+}
+
+// Each ornament is anchored to its own illustration, not to the scrolling messages.
+@Composable
+private fun PaperCharm(
+  theme: Light,
+  dark: Boolean,
+) {
+  if (theme == Light.Folio) return // Already painted into the right margin.
+  BoxWithConstraints(Modifier.fillMaxSize()) {
+    val (art, position) =
+      when (theme) {
+        Light.Mist -> R.drawable.charm_haze to Modifier.offset(maxWidth * 0.014f, maxHeight * 0.584f).size(maxWidth * 0.12f, maxHeight * 0.071f)
+        Light.Pine -> R.drawable.charm_pine to Modifier.offset(maxWidth * 0.164f, maxHeight * 0.038f).size(maxWidth * 0.09f, maxHeight * 0.06f)
+        Light.Iris -> R.drawable.charm_iris to Modifier.offset(maxWidth * 0.23f, maxHeight * 0.022f).size(maxWidth * 0.1f, maxHeight * 0.06f)
+        Light.Folio -> return@BoxWithConstraints
+      }
+    Image(
+      painter = painterResource(art),
+      contentDescription = null,
+      modifier = position,
+      alpha = if (dark) 0.46f else 0.92f,
+      contentScale = if (theme == Light.Mist) ContentScale.FillBounds else ContentScale.Fit,
+    )
+  }
 }
 
 /** Frosted panel over whatever [behind] draws, with a hairline edge and a soft shadow. */
@@ -265,12 +294,14 @@ internal fun RoundButton(
     modifier =
       Modifier
         .size(46.dp)
-        .jelly(source, down = 0.86f)
+        .jelly(source, down = 0.91f)
         .glass(behind, CircleShape)
+        .glint()
         .clickable(interactionSource = source, indication = LocalIndication.current, enabled = enabled, onClick = onClick),
     contentAlignment = Alignment.Center,
   ) {
-    Icon(icon, contentDescription = label, modifier = Modifier.size(21.dp), tint = LocalGlass.current.ink.copy(alpha = if (enabled) 1f else 0.35f))
+    val tint = if (icon === PocketGlyph.ToolGrid) MaterialTheme.colorScheme.primary else LocalGlass.current.ink
+    Icon(icon, contentDescription = label, modifier = Modifier.size(23.dp), tint = tint.copy(alpha = if (enabled) 1f else 0.35f))
   }
 }
 
@@ -301,7 +332,12 @@ internal fun MainPill(
       ),
     contentPadding = PaddingValues(horizontal = 20.dp),
     interactionSource = source,
-    modifier = modifier.jelly(source).heightIn(min = 50.dp),
+    modifier =
+      modifier
+        .jelly(source)
+        .heightIn(min = 50.dp)
+        .clip(CircleShape)
+        .glint(),
   ) { PillFace(text, busy, done) }
 }
 
@@ -348,7 +384,7 @@ private fun PillFace(
   ) { shown ->
     when (shown) {
       1 -> CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.5.dp, color = LocalContentColor.current)
-      2 -> Icon(Icons.Default.Check, contentDescription = "好了", modifier = Modifier.size(22.dp))
+      2 -> Icon(PocketGlyph.Check, contentDescription = "好了", modifier = Modifier.size(22.dp))
       else -> Text(text, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
     }
   }
