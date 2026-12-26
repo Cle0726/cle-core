@@ -583,20 +583,39 @@ export function createMetreBoard(deps: MetreBoardDeps): MetreBoard {
       return true;
     },
     setStat(id, text) {
-      const node = ensure().querySelector(`[data-metre-stat="${id}"]`);
+      const node = ensure().querySelector<HTMLElement>(`[data-metre-stat="${id}"]`);
       if (!node) {
         return false;
       }
+      const value = text == null || text === "" ? "—" : String(text);
+      const previous = node.dataset.metreValue;
+      if (previous === value) {
+        return true;
+      }
+      node.dataset.metreValue = value;
       if (id === "running") {
         node.replaceChildren(
-          ...runningParts(text).map((part) => {
+          ...runningParts(value).map((part) => {
             const b = doc.createElement("b");
             b.textContent = part;
             return b;
           }),
         );
       } else {
-        node.textContent = text == null || text === "" ? "—" : String(text);
+        node.textContent = value;
+      }
+      // Keep the running signature stable on identical refreshes. Only a real
+      // changed value in an open, visible board gets the existing motion-owned pulse.
+      if (
+        id !== "elapsed" &&
+        previous &&
+        previous !== "—" &&
+        value !== "—" &&
+        api.isOpen &&
+        !doc.hidden &&
+        !reduced()
+      ) {
+        interaction.api.pulse(node);
       }
       return true;
     },
