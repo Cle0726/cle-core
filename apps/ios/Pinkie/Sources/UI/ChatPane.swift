@@ -1,4 +1,5 @@
 import OpenClawChatUI
+import OpenClawProtocol
 import PhotosUI
 import SwiftUI
 import UniformTypeIdentifiers
@@ -82,9 +83,12 @@ struct ChatPane<Desk: View>: View {
                         .transition(message.role.lowercased() == "user" ? self.rise : .identity)
                 }
                 if let text = liveReply(self.chat.streamingAssistantText, after: self.rows) { Said(text: text, done: false).transition(self.rise) }
-                if self.chat.pendingRunCount > 0, self.chat.streamingAssistantText?.isEmpty != false {
+                if let status = activeWorkLabel(pendingRunCount: self.chat.pendingRunCount, pendingTools: self.chat.pendingToolCalls, streamingText: self.chat.streamingAssistantText) {
                     HStack(spacing: 8) {
-                        Text(toolLabel(self.chat.pendingToolCalls.last?.name)).foregroundStyle(Glass.inkSoft)
+                        if !self.chat.pendingToolCalls.isEmpty {
+                            Circle().fill(Glass.good).frame(width: 7, height: 7)
+                        }
+                        Text(status).foregroundStyle(Glass.inkSoft)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .transition(self.rise)
@@ -207,10 +211,103 @@ func toolLabel(_ name: String?) -> String {
     case "exec", "process", "bash": "正在运行命令"
     case "read", "memory_search", "code_search": "正在查看文件"
     case "write", "edit", "apply_patch", "code_edit": "正在改文件"
+    case "clekk_memory": "正在整理手机记忆"
     case "image_generate", "imagegen": "正在画图"
     case "phone_card": "正在写确认卡"
     case "daily_briefing": "正在写早晚报"
+    case "school_timetable": "正在看课表"
     default: "正在干活"
+    }
+}
+
+/// Shows real tool progress even while the assistant is streaming text at the same time.
+func activeWorkLabel(pendingRunCount: Int, pendingTools: [OpenClawChatPendingToolCall], streamingText: String?) -> String? {
+    let last = pendingTools.last
+    return activeWorkLabel(
+        pendingRunCount: pendingRunCount,
+        toolName: last?.name,
+        toolArgs: last?.args?.value,
+        streamingText: streamingText
+    )
+}
+
+func activeWorkLabel(pendingRunCount: Int, toolName: String?, toolArgs: Any?, streamingText: String?) -> String? {
+    guard pendingRunCount > 0 else { return nil }
+    if let toolName { return toolStatusLabel(name: toolName, args: toolArgs) }
+    if streamingText?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false { return nil }
+    return "正在想"
+}
+
+func toolStatusLabel(_ call: OpenClawChatPendingToolCall?) -> String {
+    guard let call else { return "正在想" }
+    return toolStatusLabel(name: call.name, args: call.args?.value)
+}
+
+func toolStatusLabel(name: String?, args: Any?) -> String {
+    guard let name else { return "正在想" }
+    let base = toolLabel(name)
+    guard let dict = argDict(args), let detail = toolDetail(name, args: dict), !detail.isEmpty else {
+        return base
+    }
+    return "\(base) · \(detail)"
+}
+
+private func argDict(_ value: Any?) -> [String: Any]? {
+    if let dict = value as? [String: AnyCodable] { return dict.mapValues(\.value) }
+    if let dict = value as? [String: Any] { return dict }
+    return nil
+}
+
+private func argCount(_ value: Any?) -> Int? {
+    if let array = value as? [AnyCodable] { return array.count }
+    if let array = value as? [Any] { return array.count }
+    return nil
+}
+
+private func argText(_ dict: [String: Any], _ key: String) -> String? {
+    guard let raw = dict[key] as? String else { return nil }
+    let clean = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+    return clean.isEmpty ? nil : String(clean.prefix(20))
+}
+
+private func toolDetail(_ name: String, args: [String: Any]) -> String? {
+    switch name {
+    case "computer_flow":
+        let op = argText(args, "do") ?? "run"
+        let flow = argText(args, "name")
+        let count = argCount(args["steps"])
+        if op == "run_flow", let flow { return "流程 \(flow)" }
+        if op == "save_flow", let flow { return "保存流程 \(flow)" }
+        if op == "flows" { return "查找已存流程" }
+        if let count, count > 1 { return "连做 \(count) 步" }
+        return nil
+    case "computer":
+        let action = argText(args, "action")
+        let nested = argDict(args["arguments"])
+        let count = argCount(nested?["steps"])
+        let appName = nested.flatMap { argText($0, "name") }
+        if action == "run_steps", let count, count > 0 { return "连做 \(count) 步" }
+        if action == "launch_app", let appName { return "打开 \(appName)" }
+        if action == "get_window_state" || action == "get_desktop_state" { return "识别画面" }
+        if action == "verify_state" { return "核验结果" }
+        return nil
+    case "app_browser":
+        switch argText(args, "action") {
+        case "open", "navigate": return "打开网页"
+        case "click": return "点击网页"
+        case "type", "fill": return "填写内容"
+        case "snapshot", "read", "screenshot": return "读取页面"
+        default: return nil
+        }
+    case "clekk_memory":
+        switch argText(args, "action") {
+        case "remember": return "保存"
+        case "forget": return "删除"
+        case "search", "list": return "查询"
+        default: return nil
+        }
+    default:
+        return nil
     }
 }
 

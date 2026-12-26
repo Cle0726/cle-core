@@ -85,3 +85,15 @@ import Testing
     #expect(InkState.choose(pending: true, operating: true, controlled: true) == .name)
     #expect(Copperplate.shared != nil)
 }
+
+@Test func activeWorkLabelShowsLiveToolProgressAlongsideStreamingReply() {
+    let flowArgs: [String: Any] = ["do": "run_flow", "name": "QQ未读"]
+    let stepArgs: [String: Any] = ["action": "run_steps", "arguments": ["steps": ["a", "b"]]]
+    #expect(activeWorkLabel(pendingRunCount: 1, toolName: "computer_flow", toolArgs: flowArgs, streamingText: "收到，正在查 QQ") == "正在操作电脑 · 流程 QQ未读")
+    #expect(activeWorkLabel(pendingRunCount: 1, toolName: "computer", toolArgs: stepArgs, streamingText: "已开始") == "正在操作电脑 · 连做 2 步")
+    #expect(activeWorkLabel(pendingRunCount: 1, toolName: "clekk_memory", toolArgs: ["action": "remember"], streamingText: "记住啦") == "正在整理手机记忆 · 保存")
+    #expect(activeWorkLabel(pendingRunCount: 1, toolName: nil, toolArgs: nil, streamingText: "正在回复") == nil)
+    #expect(activeWorkLabel(pendingRunCount: 1, toolName: nil, toolArgs: nil, streamingText: "") == "正在想")
+    #expect(activeWorkLabel(pendingRunCount: 0, toolName: "computer_flow", toolArgs: flowArgs, streamingText: nil) == nil)
+    #expect(PinkieLiveState(working: .init(tool: "computer", since: 1, step: "连做 3 步")).label == "Pinkie · 连做 3 步")
+}

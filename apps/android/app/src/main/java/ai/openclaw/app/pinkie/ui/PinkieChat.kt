@@ -101,6 +101,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 
 /** The conversation fills the page; bar and composer float over it. */
 @Composable
@@ -266,7 +270,7 @@ private fun Messages(
               MessageRow(item.message)
             }
             is ChatTimelineItem.StreamingAssistant -> PinkieText(item.text, streaming = true)
-            is ChatTimelineItem.PendingTools -> Working(toolLabel(item.toolCalls))
+            is ChatTimelineItem.PendingTools -> Working(toolStatusLabel(item.toolCalls), active = true)
             is ChatTimelineItem.OutboxCommand -> OutboxRow(item.item, onRetry = { viewModel.retryChatOutboxCommand(item.item.id) }, onDelete = { viewModel.deleteChatOutboxCommand(item.item.id) })
             // The tool row already says what is going on.
             ChatTimelineItem.Thinking -> if (tools.isEmpty() && streaming.isNullOrBlank()) Working("正在想")
@@ -449,9 +453,16 @@ private fun Picture(base64: String) {
 }
 
 @Composable
-private fun Working(label: String) {
+private fun Working(
+  label: String,
+  active: Boolean = false,
+) {
+  val colors = LocalGlass.current
   Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-    Text(label, style = MaterialTheme.typography.bodyMedium, color = LocalGlass.current.inkSoft)
+    if (active) {
+      Box(Modifier.size(7.dp).clip(CircleShape).background(colors.ok))
+    }
+    Text(label, style = MaterialTheme.typography.bodyMedium, color = colors.inkSoft)
   }
 }
 
@@ -463,11 +474,78 @@ internal fun toolLabel(calls: List<ChatPendingToolCall>): String =
     "exec", "process", "bash" -> "正在运行命令"
     "read", "memory_search", "code_search" -> "正在查看文件"
     "write", "edit", "apply_patch", "code_edit" -> "正在改文件"
+    "clekk_memory" -> "正在整理手机记忆"
     "image_generate", "imagegen" -> "正在画图"
     "phone_card" -> "正在写确认卡"
     "daily_briefing" -> "正在写早晚报"
+    "school_timetable" -> "正在看课表"
     else -> "正在干活"
   }
+
+internal fun toolStatusLabel(calls: List<ChatPendingToolCall>): String {
+  val call = calls.lastOrNull() ?: return "正在想"
+  val base = toolLabel(calls)
+  val args = call.args ?: return base
+  val detail = toolDetail(call.name, args)
+  return if (detail.isNullOrBlank()) base else "$base · $detail"
+}
+
+private fun toolDetail(
+  name: String,
+  args: JsonObject,
+): String? {
+  fun str(
+    obj: JsonObject,
+    key: String,
+  ): String? {
+    val raw = (obj[key] as? JsonPrimitive)?.contentOrNull?.trim()
+    return raw?.takeIf { it.isNotEmpty() }?.take(20)
+  }
+
+  return when (name) {
+    "computer_flow" -> {
+      val op = str(args, "do") ?: "run"
+      val flow = str(args, "name")
+      val steps = args["steps"] as? JsonArray
+      when {
+        op == "run_flow" && flow != null -> "流程 $flow"
+        op == "save_flow" && flow != null -> "保存流程 $flow"
+        op == "flows" -> "查找已存流程"
+        steps != null && steps.size > 1 -> "连做 ${steps.size} 步"
+        else -> null
+      }
+    }
+    "computer" -> {
+      val action = str(args, "action")
+      val nested = args["arguments"] as? JsonObject
+      val steps = nested?.get("steps") as? JsonArray
+      val appName = nested?.let { str(it, "name") }
+      when {
+        action == "run_steps" && steps != null && steps.isNotEmpty() -> "连做 ${steps.size} 步"
+        action == "launch_app" && appName != null -> "打开 $appName"
+        action == "get_window_state" || action == "get_desktop_state" -> "识别画面"
+        action == "verify_state" -> "核验结果"
+        else -> null
+      }
+    }
+    "app_browser" ->
+      when (str(args, "action")) {
+        "open", "navigate" -> "打开网页"
+        "click" -> "点击网页"
+        "type", "fill" -> "填写内容"
+        "snapshot", "read", "screenshot" -> "读取页面"
+        else -> null
+      }
+    "clekk_memory" ->
+      when (str(args, "action")) {
+        "remember" -> "保存"
+        "forget" -> "删除"
+        "search", "list" -> "查询"
+        else -> null
+      }
+    else -> null
+  }
+}
 
 @Composable
 private fun OutboxRow(

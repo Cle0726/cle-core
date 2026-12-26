@@ -35,7 +35,9 @@ internal data class PlateData(
 private fun outline(data: List<Float>): Path {
   val result = Path()
   var i = 0
+
   fun take() = data[i++]
+
   while (i < data.size) {
     when (take().toInt()) {
       0 -> result.moveTo(take(), take())
@@ -82,9 +84,16 @@ internal class Copperplate private constructor(
     @Synchronized
     fun load(context: Context): Copperplate {
       plate?.let { return it }
-      val text = context.assets.open("engraving/letter.json").bufferedReader().use { it.readText() }
+      val text =
+        context.assets
+          .open("engraving/letter.json")
+          .bufferedReader()
+          .use { it.readText() }
       val options = BitmapFactory.Options().apply { inSampleSize = 4 }
-      val art = context.assets.open("engraving/portrait.webp").use { requireNotNull(BitmapFactory.decodeStream(it, null, options)) }
+      val art =
+        context.assets
+          .open("engraving/portrait.webp")
+          .use { requireNotNull(BitmapFactory.decodeStream(it, null, options)) }
       return Copperplate(Json.decodeFromString<PlateData>(text), art).also { plate = it }
     }
   }
@@ -200,7 +209,9 @@ internal class Copperplate private constructor(
     ink: Int,
   ) {
     val u = ease(progress)
+
     fun point(i: Int) = data.origin[i] * (1f - u) + data.target[i] * u
+
     part.rewind()
     part.moveTo(point(0), point(1))
     for (i in 2 until data.origin.size step 2) part.lineTo(point(i), point(i + 1))

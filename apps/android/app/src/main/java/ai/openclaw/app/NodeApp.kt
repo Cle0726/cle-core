@@ -39,6 +39,9 @@ class NodeApp : Application() {
   /** Renames and deletes conversations on the connected computer. */
   val pinkieChats: PinkieChats by lazy { PinkieChats { method, params, timeoutMs -> ensureRuntime().operatorRequest(method, params, timeoutMs) } }
 
+  /** Isolated phone-only long-term memory and saved computer playbooks on the connected computer. */
+  val pinkieMemory: PinkieMemory by lazy { PinkieMemory { method, params, timeoutMs -> ensureRuntime().operatorRequest(method, params, timeoutMs) } }
+
   /** Text or pictures shared into Pinkie from other apps. */
   val pinkieShare: PinkieShareInbox = PinkieShareInbox()
 

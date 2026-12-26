@@ -256,6 +256,58 @@ struct CardTests {
     }
 }
 
+@MainActor
+struct MemoryTests {
+    @Test func phoneMemoryCrudSortsPinnedFirstAndClearsWithConfirm() async throws {
+        let pc = FakeComputer()
+        pc.answers = [
+            "pinkie.phone.memory.list": """
+            {"scope":"phone","count":2,"records":[
+              {"id":"b","kind":"fact","text":"柳州职业技术大学","pinned":false,"updatedAt":200},
+              {"id":"a","kind":"preference","text":"提交作品用 QQ 邮箱","pinned":true,"updatedAt":100}
+            ]}
+            """,
+            "pinkie.phone.memory.remember": """
+            {"scope":"phone","record":{"id":"b","kind":"fact","text":"柳州职业技术大学（周一维护）","pinned":true,"updatedAt":300},"updated":true}
+            """,
+            "pinkie.phone.memory.forget": #"{"scope":"phone","deleted":true,"id":"a"}"#,
+            "pinkie.phone.memory.clear": #"{"scope":"phone","deleted":1}"#,
+            "pinkie.phone.playbooks.list": #"{"playbooks":[{"id":"flow:QQ","kind":"saved","title":"QQ查未读","subtitle":"已存 4 步","draft":"执行 QQ查未读"}]}"#,
+        ]
+        let memory = PinkieMemory(request: pc.request)
+        try await memory.refresh(query: "邮箱")
+        #expect(memory.loadState == .ready)
+        #expect(memory.records.map(\.id) == ["a", "b"])
+        #expect(pc.asked.last == #"pinkie.phone.memory.list {"limit":200,"query":"邮箱"}"#)
+
+        try await memory.save(text: "柳州职业技术大学（周一维护）", kind: "fact", pinned: true, id: "b")
+        #expect(memory.records.map(\.id) == ["b", "a"])
+
+        try await memory.forget(id: "a")
+        #expect(memory.records.map(\.id) == ["b"])
+
+        try await memory.clearAll()
+        #expect(pc.asked.last == #"pinkie.phone.memory.clear {"confirm":"CLEAR_PHONE_MEMORY"}"#)
+        #expect(memory.records.isEmpty)
+
+        await memory.refreshPlaybooks()
+        #expect(memory.savedPlaybooks.map(\.title) == ["QQ查未读"])
+
+        memory.clear()
+        #expect(memory.loadState == .idle)
+        #expect(memory.playbooks.isEmpty)
+    }
+
+    @Test func olderComputerReportsUpgradeRequired() async {
+        let memory = PinkieMemory { _, _, _ in
+            throw PinkieProblem(text: "unknown method: pinkie.phone.memory.list", code: "INVALID_REQUEST")
+        }
+        let err = await #expect(throws: PinkieProblem.self) { try await memory.refresh() }
+        #expect(err?.text.contains("升级电脑端") == true)
+        #expect(memory.loadState == .unsupported)
+    }
+}
+
 struct ScreenTests {
     @Test func tapsLandOnThePictureAndNeverOnTheBorder() throws {
         let map = ScreenMapper(view: CGSize(width: 400, height: 800), picture: CGSize(width: 1600, height: 800))

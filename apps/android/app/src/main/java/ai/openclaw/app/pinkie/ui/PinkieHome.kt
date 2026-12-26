@@ -77,7 +77,7 @@ private const val USAGE_POLL_MS = 120_000L
 /** Typing settles before the computer is asked. */
 private const val SEARCH_PAUSE_MS = 300L
 
-private enum class HomeSheet { SESSIONS, MENU, ACTIONS, GUIDE }
+private enum class HomeSheet { SESSIONS, MENU, ACTIONS, GUIDE, MEMORY }
 
 @Composable
 internal fun HomeScreen(
@@ -184,7 +184,7 @@ internal fun HomeScreen(
         connected = connection.isConnected,
         watching = watching,
         expanded = expanded,
-        task = if (running > 0) toolLabel(tools) else null,
+        task = if (running > 0) toolStatusLabel(tools) else null,
         onSessions = { sheet = HomeSheet.SESSIONS },
         onFold = foldDesk,
         onOpen = { fullScreen = true },
@@ -216,16 +216,26 @@ internal fun HomeScreen(
     }
     openCard?.let { card -> CardSheet(cards = app.pinkieCards, card = card, behind = behind, onClose = { openCard = null }) }
     when (sheet) {
-      HomeSheet.ACTIONS ->
+      HomeSheet.ACTIONS -> {
+        val playbooks by app.pinkieMemory.playbooks.collectAsState()
+        LaunchedEffect(connection.isConnected) {
+          if (connection.isConnected) quietly { app.pinkieMemory.refreshPlaybooks() }
+        }
         GlassSheet(behind = behind, onClose = { sheet = null }, title = "快捷操作") {
           Column(Modifier.verticalScroll(rememberScrollState())) {
-            DeskActions(onPick = pick, onSchedule = {
-              sheet = null
-              app.timetable.shown.value = true
-            })
+            DeskActions(
+              onPick = pick,
+              saved = playbooks.filter { it.kind == "saved" },
+              onSchedule = {
+                sheet = null
+                app.timetable.shown.value = true
+              },
+            )
           }
         }
+      }
       HomeSheet.SESSIONS -> SessionsSheet(app = app, viewModel = viewModel, behind = behind, onClose = { sheet = null })
+      HomeSheet.MEMORY -> MemorySheet(app = app, viewModel = viewModel, connected = connection.isConnected, behind = behind, onClose = { sheet = null })
       HomeSheet.GUIDE ->
         Dialog(
           onDismissRequest = { sheet = null },
@@ -238,6 +248,7 @@ internal fun HomeScreen(
           connected = connection.isConnected,
           behind = behind,
           onClose = { sheet = null },
+          onMemory = { sheet = HomeSheet.MEMORY },
           onGuide = { sheet = HomeSheet.GUIDE },
           onPlans = {
             sheet = null
@@ -524,6 +535,7 @@ private fun MenuSheet(
   connected: Boolean,
   behind: HazeState,
   onClose: () -> Unit,
+  onMemory: () -> Unit,
   onPlans: () -> Unit,
   onGuide: () -> Unit,
   onComputers: () -> Unit,
@@ -579,6 +591,8 @@ private fun MenuSheet(
                 action.run { app.pinkieCards.refreshTrust() }
               }.padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
         )
+        GroupLine()
+        MenuRow("手机记忆", onClick = onMemory)
         GroupLine()
         SwitchRow("每日早晚报", on = briefing, enabled = !action.busy, saving = action.busy && saving == "briefing") { wanted ->
           saving = "briefing"
