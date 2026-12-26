@@ -290,8 +290,8 @@ private fun Messages(
             is ChatTimelineItem.StreamingAssistant -> PinkieText(item.text, streaming = true)
             is ChatTimelineItem.PendingTools -> Working(toolStatusLabel(item.toolCalls, controlLabel), active = true)
             is ChatTimelineItem.OutboxCommand -> OutboxRow(item.item, onRetry = { viewModel.retryChatOutboxCommand(item.item.id) }, onDelete = { viewModel.deleteChatOutboxCommand(item.item.id) })
-            // The tool row already says what is going on.
-            ChatTimelineItem.Thinking -> if (tools.isEmpty() && streaming.isNullOrBlank()) Working("正在落笔构思…", active = true)
+            // The tool row already says what is going on; takeover replaces assistant thinking.
+            ChatTimelineItem.Thinking -> if (tools.isEmpty() && streaming.isNullOrBlank()) Working(controlLabel ?: "正在落笔构思…", active = controlLabel == null)
           }
         }
       }

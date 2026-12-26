@@ -4,7 +4,13 @@ import ai.openclaw.app.chat.ChatMessage
 import ai.openclaw.app.chat.ChatMessageContent
 import ai.openclaw.app.chat.ChatPendingToolCall
 import ai.openclaw.app.chat.ChatSessionEntry
+import ai.openclaw.app.pinkie.PhoneScene
+import ai.openclaw.app.pinkie.PhoneTask
+import ai.openclaw.app.pinkie.PhoneTaskProgress
 import ai.openclaw.app.pinkie.PinkieLiveState
+import ai.openclaw.app.pinkie.PocketFile
+import ai.openclaw.app.pinkie.PocketShelf
+import ai.openclaw.app.pinkie.PocketTurn
 import ai.openclaw.app.pinkie.timetable.Course
 import ai.openclaw.app.pinkie.timetable.DayChange
 import ai.openclaw.app.pinkie.timetable.Timetable
@@ -36,6 +42,29 @@ class PinkieHomeTest {
     assertEquals("正在操作电脑 · 保存并核对文件", toolStatusLabel(listOf(save)))
     assertEquals("你在操作", toolStatusLabel(listOf(save), "你在操作"))
     assertEquals("正在整理手机记忆", toolStatusLabel(listOf(save.copy(name = "clekk_memory")), "你在操作"))
+  }
+
+  @Test
+  fun pocketDeskUsesPhoneTaskProgressRulesForHeadlineMergeAndFailures() {
+    val doneTurn = PocketTurn(id = "r1", stage = "已完成", state = "done", since = 100L, steps = 2, failed = 0)
+    val runningTurn = doneTurn.copy(stage = "迟到的执行中", state = "running")
+    val file = PocketFile(id = "f1", title = "Pinkie.pdf", kind = "doc", run = "r1", sha = "abc", v = 1, size = 10, ready = true)
+    val doneShelf = PocketShelf(tasks = listOf(doneTurn), files = listOf(file))
+    val lateShelf = PocketShelf(tasks = listOf(runningTurn), files = listOf(file))
+
+    val task = requireNotNull(latestPhoneTask(doneShelf))
+    assertEquals(PhoneTask(id = "r1", state = "done", stage = "已完成", steps = 2, failed = 0, hasWork = true), task)
+
+    var progress = PhoneTaskProgress("s1").requested().received(0, task)
+    progress = progress.requested().received(0, latestPhoneTask(lateShelf))
+    val merged = mergePocketShelf(doneShelf, lateShelf, progress.task)
+    assertEquals("done", merged.tasks.first().state)
+
+    val scene = PhoneScene(pending = true, replying = false, takenOver = true, foreground = true, connected = true)
+    val status = progress.status(scene)
+    assertEquals("你在操作", deskHeadline("你在操作", takenOver = true, working = true, taskStatus = status, pending = true, toolStatus = "正在操作电脑"))
+    assertEquals("暂时读不到最新进度，点刷新重试。", deskSubtitle(connected = true, failures = 3, hasShelf = true, tab = 0))
+    assertEquals("工作台暂不可用，请检查电脑版本和手机访问开关。", deskSubtitle(connected = true, failures = 3, hasShelf = false, tab = 0))
   }
 
   @Test

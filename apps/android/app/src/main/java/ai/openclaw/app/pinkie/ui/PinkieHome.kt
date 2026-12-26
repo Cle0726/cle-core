@@ -223,6 +223,7 @@ internal fun HomeScreen(
     when (sheet) {
       HomeSheet.TASKS, HomeSheet.WORKS -> {
         val session by viewModel.chatSessionKey.collectAsState()
+        val streaming by viewModel.chatStreamingAssistantText.collectAsState()
         GlassSheet(behind = behind, onClose = { sheet = null }, title = "工作台") {
           androidx.compose.runtime.key(session, connection.isConnected) {
             PocketDesk(
@@ -242,6 +243,7 @@ internal fun HomeScreen(
                 takeOnOpen = true
                 fullScreen = true
               },
+              replying = !streaming.isNullOrBlank(),
             )
           }
         }

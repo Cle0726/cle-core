@@ -5,6 +5,7 @@ import ai.openclaw.app.NodeApp
 import ai.openclaw.app.pinkie.DesktopProfile
 import ai.openclaw.app.pinkie.MemoryLoadState
 import ai.openclaw.app.pinkie.PhoneUsage
+import ai.openclaw.app.pinkie.formatTokenUsage
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
@@ -428,11 +429,12 @@ private fun ProfileEditor(
 }
 
 @Composable
-private fun UsageCell(usage: PhoneUsage) {
+internal fun UsageCell(usage: PhoneUsage) {
   GlassGroup {
     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
       Text("手机对话 · 上一轮", style = MaterialTheme.typography.labelLarge, color = LocalGlass.current.inkSoft)
       Text("模型 ${usage.calls} 次  ·  工具 ${usage.tools} 次", style = MaterialTheme.typography.titleLarge)
+      formatTokenUsage(usage)?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
       Text("60 秒内最多 ${usage.peak60s} 次模型调用 · 报错 ${usage.errors} 次", style = MaterialTheme.typography.bodySmall)
       Text("电脑工具 ${usage.computer} 次 · 命令 ${usage.commands} 次 · 批量计划 ${usage.batchSteps} 步", style = MaterialTheme.typography.bodyMedium)
       if (usage.reads > 0) Text("状态读取 ${usage.reads} 次，其中连续相同请求 ${usage.repeats} 次")
