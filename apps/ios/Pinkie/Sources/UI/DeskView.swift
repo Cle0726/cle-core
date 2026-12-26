@@ -29,7 +29,6 @@ struct DeskView: View {
     let onTakeOver: () -> Void
     @Environment(\.accessibilityReduceMotion) private var still
     @AppStorage("pinkie.light") private var light = LensLight.folio
-    @Environment(\.colorScheme) private var scheme
     @GestureState(resetTransaction: Transaction(animation: .spring(response: 0.32, dampingFraction: 0.88))) private var drag = CGFloat.zero
 
     private var open: Bool { self.connected && self.live.state.available }
@@ -69,7 +68,6 @@ struct DeskView: View {
                 guard self.watching, self.expanded, self.open else { return }
                 await self.live.followScreen(.small, gap: self.operating ? .zero : .milliseconds(2500))
             }
-            if self.expanded { NextClass() }
         }
         .padding(.horizontal, 14)
         .frame(maxWidth: 480)
@@ -109,10 +107,10 @@ struct DeskView: View {
             Button(action: self.live.state.mine ? self.onOpen : self.onTakeOver) {
                 Label(self.live.state.mine ? "继续操作" : "接管", image: "Pocket-hand.raised")
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Glass.onPrimary)
+                    .foregroundStyle(self.light.accent)
                     .padding(.horizontal, 16)
                     .frame(minHeight: 44)
-                    .background(self.scheme == .dark ? Glass.primary : self.light.ink, in: .capsule)
+                    .glass(.capsule)
             }
             .buttonStyle(Jelly(down: 0.90))
             .poke()
@@ -140,7 +138,8 @@ struct DeskView: View {
     }
 }
 
-private struct NextClass: View {
+struct NextClass: View {
+    @AppStorage("pinkie.light") private var light = LensLight.folio
     @Environment(TimetableStore.self) private var store
     var body: some View {
         if !self.store.timetable.courses.isEmpty {
@@ -159,10 +158,11 @@ private struct NextClass: View {
                         .lineLimit(1)
                         .padding(.horizontal, 10)
                         .frame(minHeight: 44)
-                        .background(Glass.pane, in: .capsule)
                         .contentShape(.capsule)
                     }
                     .buttonStyle(Jelly(down: 0.97))
+                    .padding(.leading, 10)
+                    .padding(.trailing, self.light == .folio ? 38 : 10)
                     .accessibilityHint("打开课表")
                 }
             }
