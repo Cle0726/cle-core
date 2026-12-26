@@ -1,6 +1,5 @@
 package ai.openclaw.app.pinkie.ui
 
-import ai.openclaw.app.R
 import android.os.Build
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedContent
@@ -174,20 +173,16 @@ internal fun Backdrop(
 ) {
   val light = PinkieSkin.light
   val dark = androidx.compose.foundation.isSystemInDarkTheme()
-  val opacity =
-    when {
-      dark -> 0.075f
-      light == Light.Folio || light == Light.Mist -> 1f
-      else -> 0.37f
-    }
   Box(modifier = modifier.fillMaxSize().background(Brush.verticalGradient(light.stops(dark)))) {
-    Image(
-      painter = painterResource(if (light == Light.Folio) R.drawable.pinkie_folio else R.drawable.pinkie_haze),
-      contentDescription = null,
-      modifier = Modifier.matchParentSize(),
-      alpha = opacity,
-      contentScale = ContentScale.FillBounds,
-    )
+    androidx.compose.animation.Crossfade(targetState = light, modifier = Modifier.matchParentSize(), label = "paper") { theme ->
+      Image(
+        painter = painterResource(theme.artwork),
+        contentDescription = null,
+        modifier = Modifier.fillMaxSize(),
+        alpha = if (dark) 0.105f else 1f,
+        contentScale = ContentScale.FillBounds,
+      )
+    }
     content()
   }
 }
@@ -277,7 +272,13 @@ internal fun RoundButton(
     val tint = if (brooch) MaterialTheme.colorScheme.primary else LocalGlass.current.ink
     Icon(icon, contentDescription = label, modifier = Modifier.size(if (brooch) 29.dp else 23.dp), tint = tint.copy(alpha = if (enabled) 1f else 0.35f))
     if (brooch) {
-      Box(Modifier.padding(bottom = 2.dp).size(width = 6.dp, height = 8.dp).background(Color(0xFF65AAC6), CircleShape).border(1.dp, Color(0xFFBD8D54), CircleShape))
+      Box(
+        Modifier
+          .padding(bottom = 2.dp)
+          .size(width = 6.dp, height = 8.dp)
+          .background(Color(0xFF65AAC6), CircleShape)
+          .border(1.dp, Color(0xFFBD8D54), CircleShape),
+      )
     }
   }
 }

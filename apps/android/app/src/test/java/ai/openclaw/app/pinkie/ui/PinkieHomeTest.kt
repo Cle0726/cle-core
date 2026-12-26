@@ -17,6 +17,14 @@ import java.time.LocalDateTime
 
 class PinkieHomeTest {
   @Test
+  fun miniWindowStaysAtAnEdgeAndRespondsToAThrow() {
+    assertEquals(0f, dockSide(-44f, -100f, 0f))
+    assertEquals(-100f, dockSide(-44f, -100f, -24f))
+    assertEquals(0f, dockSide(-60f, -100f, 24f))
+    assertEquals(0f, dockSide(0f, 0f, -60f))
+  }
+
+  @Test
   fun onlyNewRepliesGetAWink() {
     assertFalse(deliveredReply("old", "old", false))
     assertFalse(deliveredReply("old", null, false))

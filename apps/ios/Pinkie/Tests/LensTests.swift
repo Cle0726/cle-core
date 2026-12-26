@@ -4,6 +4,7 @@ import Testing
 
 @Test func lightSurvivesRelaunch() {
     #expect(LensLight.allCases.count == 4)
+    #expect(Set(LensLight.allCases.map(\.artwork)).count == 4)
     for choice in LensLight.allCases {
         #expect(LensLight(rawValue: choice.rawValue) == choice)
         #expect(!choice.title.isEmpty)

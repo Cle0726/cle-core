@@ -82,6 +82,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
@@ -126,6 +127,12 @@ internal fun liveLabel(state: PinkieLiveState): String =
     else -> "空闲"
   }
 
+internal fun dockSide(
+  x: Float,
+  left: Float,
+  projected: Float,
+): Float = if (x + projected < left / 2) left else 0f
+
 /** Small picture of the computer floating over the chat while something is going on there. */
 @Composable
 internal fun LiveMiniWindow(
@@ -169,21 +176,27 @@ internal fun LiveMiniWindow(
         .background(Color.Black)
         .border(if (state.working != null) 2.dp else 0.dp, if (state.working != null) MaterialTheme.colorScheme.primary else Color.Transparent, Radii.cell)
         .pointerInput(left, bottom) {
+          val velocity = VelocityTracker()
+          val limit = 72.dp.toPx()
+          val settle: (Float) -> Unit = { projected ->
+            held = false
+            val side = dockSide(at.value.x, left, projected.coerceIn(-limit, limit))
+            drag.launch { at.animateTo(Offset(side, at.value.y), spring(dampingRatio = 0.76f, stiffness = 420f)) }
+          }
           detectDragGestures(
             onDragStart = {
+              velocity.resetTracking()
               held = true
               haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
             },
             onDragEnd = {
-              held = false
-              // It rests against whichever side it is nearer to.
-              val side = if (at.value.x < left / 2) left else 0f
-              drag.launch { at.animateTo(Offset(side, at.value.y), spring(dampingRatio = 0.55f, stiffness = 380f)) }
+              settle(velocity.calculateVelocity().x * 0.12f)
               haptics.performHapticFeedback(HapticFeedbackType.Confirm)
             },
-            onDragCancel = { held = false },
+            onDragCancel = { settle(0f) },
           ) { change, by ->
             change.consume()
+            velocity.addPosition(change.uptimeMillis, change.position + at.value)
             drag.launch { at.snapTo(at.value + by) }
           }
         }.clickable(onClickLabel = "放大画面", onClick = onOpen),

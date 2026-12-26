@@ -41,11 +41,14 @@ struct Backdrop: View {
     var body: some View {
         LinearGradient(colors: self.light.sky, startPoint: .top, endPoint: .bottom)
             .overlay {
-                Image(self.light == .folio ? "pinkie_folio" : "pinkie_haze")
+                Image(self.light.artwork)
                     .resizable()
-                    .opacity(self.scheme == .dark ? 0.075 : (self.light == .folio || self.light == .mist ? 1 : 0.37))
+                    .opacity(self.scheme == .dark ? 0.105 : 1.0)
+                    .id(self.light)
+                    .transition(.opacity)
                     .allowsHitTesting(false)
             }
+            .animation(.easeInOut(duration: 0.32), value: self.light)
             .ignoresSafeArea()
             .accessibilityHidden(true)
     }
