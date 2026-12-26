@@ -13,6 +13,7 @@ import androidx.core.content.ContextCompat
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 
 /**
@@ -25,23 +26,30 @@ class PinkieReminders(
   private val cards: PinkieCards,
   private val runtime: NodeRuntime,
 ) {
-  private companion object {
-    const val CHANNEL_ID = "pinkie.reminders"
-    const val POLL_MS = 60_000L
-    const val APPROVAL_TAG = "approval"
-    const val EVENT_TAG = "event"
-    const val CARD_TAG = "card"
+  companion object {
+    private const val POLL_MS = 60_000L
+    private const val APPROVAL_TAG = "approval"
+    private const val CARD_TAG = "card"
+    internal const val EVENT_TAG = "event"
+
+    /** True while the connection's foreground service is looking once a minute. */
+    @Volatile
+    var watching = false
+      private set
   }
 
   private val manager = context.getSystemService(NotificationManager::class.java)
 
   suspend fun run() =
     coroutineScope {
-      manager.createNotificationChannel(NotificationChannel(CHANNEL_ID, "Pinkie 提醒", NotificationManager.IMPORTANCE_HIGH))
+      watching = true
+      coroutineContext.job.invokeOnCompletion { watching = false }
       launch { watchApprovals() }
       launch { watchCards() }
       while (true) {
         if (link.session.value != null) {
+          // For after a restart, or after the system has closed the app.
+          ReminderCheckJob.keep(context)
           val events =
             try {
               link.newEvents()
@@ -106,21 +114,33 @@ class PinkieReminders(
     id: Int,
     title: String,
     text: String,
-  ) {
-    if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED && android.os.Build.VERSION.SDK_INT >= 33) return
-    manager.notify(
-      tag,
-      id,
-      NotificationCompat
-        .Builder(context, CHANNEL_ID)
-        .setSmallIcon(R.drawable.ic_pinkie_notice)
-        .setContentTitle(title)
-        .setContentText(text.take(120))
-        .setContentIntent(mainActivityPendingIntent(context, requestCode = 3))
-        .setAutoCancel(true)
-        // Commands can contain private paths or names; keep them off the lock screen.
-        .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
-        .build(),
-    )
-  }
+  ) = showReminder(context, tag, id, title, text)
+}
+
+private const val CHANNEL_ID = "pinkie.reminders"
+
+internal fun showReminder(
+  context: Context,
+  tag: String,
+  id: Int,
+  title: String,
+  text: String,
+) {
+  if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED && android.os.Build.VERSION.SDK_INT >= 33) return
+  val manager = context.getSystemService(NotificationManager::class.java)
+  manager.createNotificationChannel(NotificationChannel(CHANNEL_ID, "Pinkie 提醒", NotificationManager.IMPORTANCE_HIGH))
+  manager.notify(
+    tag,
+    id,
+    NotificationCompat
+      .Builder(context, CHANNEL_ID)
+      .setSmallIcon(R.drawable.ic_pinkie_notice)
+      .setContentTitle(title)
+      .setContentText(text.take(120))
+      .setContentIntent(mainActivityPendingIntent(context, requestCode = 3))
+      .setAutoCancel(true)
+      // Commands can contain private paths or names; keep them off the lock screen.
+      .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+      .build(),
+  )
 }
