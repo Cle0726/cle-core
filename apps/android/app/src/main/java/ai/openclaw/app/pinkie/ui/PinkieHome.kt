@@ -98,6 +98,7 @@ internal fun HomeScreen(
   val running by viewModel.pendingRunCount.collectAsState()
   // The user closed the small window for this piece of work; the next one shows it again.
   var hiddenSince by rememberSaveable { mutableStateOf(0L) }
+  var pinned by rememberSaveable { mutableStateOf(false) }
   var folded by rememberSaveable { mutableStateOf(false) }
   var takeOnOpen by remember { mutableStateOf(false) }
   val tools by viewModel.chatPendingToolCalls.collectAsState()
@@ -157,7 +158,13 @@ internal fun HomeScreen(
   }
   val behind = rememberHazeState()
   val foldDesk: (Boolean) -> Unit = { next ->
-    if (enoughRoom && cards.isEmpty() && approvals.isEmpty()) folded = next else fullScreen = true
+    if (enoughRoom && cards.isEmpty() && approvals.isEmpty()) {
+      folded = next
+      pinned = next
+      hiddenSince = 0L
+    } else {
+      fullScreen = true
+    }
   }
   Box(modifier = Modifier.fillMaxSize()) {
     ChatPane(
@@ -189,7 +196,7 @@ internal fun HomeScreen(
       )
     }
     HomeBar(viewModel = viewModel, connected = connection.isConnected, behind = behind, onSessions = { sheet = HomeSheet.SESSIONS }, onScreen = { fullScreen = true }, onMenu = { sheet = HomeSheet.MENU })
-    if (!expanded && watching && connection.isConnected && live.available && start > 0 && start != hiddenSince) {
+    if (!expanded && watching && connection.isConnected && live.available && showMini(start, hiddenSince, pinned)) {
       BoxWithConstraints(
         modifier =
           Modifier
@@ -200,7 +207,12 @@ internal fun HomeScreen(
             .padding(top = 130.dp, bottom = 82.dp),
         contentAlignment = Alignment.TopEnd,
       ) {
-        LiveMiniWindow(live = app.liveScreen, room = IntSize(constraints.maxWidth, constraints.maxHeight), onOpen = { fullScreen = true }, onClose = { hiddenSince = start })
+        if (maxHeight >= 118.dp) {
+          LiveMiniWindow(live = app.liveScreen, room = IntSize(constraints.maxWidth, constraints.maxHeight), onOpen = { fullScreen = true }, onClose = {
+            pinned = false
+            hiddenSince = start
+          })
+        }
       }
     }
     openCard?.let { card -> CardSheet(cards = app.pinkieCards, card = card, behind = behind, onClose = { openCard = null }) }
@@ -233,6 +245,13 @@ internal fun HomeScreen(
     if (plans) member?.let { PlansScreen(member = it, link = app.pinkie, onClose = { plans = false }) }
   }
 }
+
+// A deliberate fold is a request to watch even when the computer is idle.
+internal fun showMini(
+  since: Long,
+  hidden: Long,
+  pinned: Boolean,
+): Boolean = pinned || (since > 0 && since != hidden)
 
 /** When the current reason to show the small window began; 0 when there is none. */
 private fun PinkieLiveState.windowSince(): Long = working?.since?.coerceAtLeast(1) ?: control?.since?.coerceAtLeast(1) ?: 0

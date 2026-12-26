@@ -77,7 +77,7 @@ private val codeKeys = KeyboardOptions(capitalization = KeyboardCapitalization.N
 private val passwordKeys = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done)
 
 /**
- * The name, written by Pinkie's own pointer, over a small card. Everything typed survives leaving for
+ * The serif wordmark above the sign-in card. Everything typed survives leaving for
  * the mail app (and the process being reclaimed meanwhile), except passwords, which are never saved.
  */
 @Composable

@@ -1,5 +1,9 @@
 import SwiftUI
 
+func showMini(since: Int64, hidden: Int64, pinned: Bool) -> Bool {
+    pinned || (since > 0 && since != hidden)
+}
+
 /// A fast throw must reach the outer lane; a slow drag needs deliberate overtravel.
 func parkSide(x: CGFloat, left: CGFloat, dx: CGFloat, dy: CGFloat, speed: CGFloat) -> Int {
     guard left < 0, abs(dx) > abs(dy) * 1.15 else { return 0 }
@@ -68,8 +72,10 @@ struct MiniWindow: View {
             if self.moved.width < min(0, 212 - old.width) / 2 { self.moved.width = self.left }
             self.moved.height = min(self.moved.height, self.bottom)
         }
-        .task(id: self.parked) {
-            if self.parked == 0 { await self.live.followScreen(.small) }
+        .task(id: self.parked == 0 ? (self.live.state.since == 0 ? 1 : 2) : 0) {
+            if self.parked == 0 {
+                await self.live.followScreen(.small, gap: self.live.state.since == 0 ? .milliseconds(2500) : .zero)
+            }
         }
     }
 

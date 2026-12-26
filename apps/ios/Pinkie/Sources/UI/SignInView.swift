@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The name, written by Pinkie's own pointer, over a small card. What was typed is kept for the
+/// The serif wordmark above the sign-in card. What was typed is kept for the
 /// scene, so a trip to the mail app loses nothing; passwords are never stored.
 struct SignInView: View {
     private enum Step: String { case signIn, email, code, forgot, sent }

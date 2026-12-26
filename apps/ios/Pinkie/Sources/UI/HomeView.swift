@@ -18,6 +18,7 @@ struct HomeView: View {
     @State private var plansAfterMenu = false
     /// The user closed the small window for this piece of work; the next one shows it again.
     @State private var hiddenSince: Int64 = 0
+    @State private var pinned = false
     @State private var folded = false
     @State private var takeOnOpen = false
     @Environment(TimetableStore.self) private var timetable
@@ -43,10 +44,10 @@ struct HomeView: View {
                     .padding(.top, 12)
                     .overlay(alignment: .topTrailing) {
                         let since = self.model.live.state.since
-                        if !expanded, self.watching, self.connected, self.model.live.state.available, since > 0, since != self.hiddenSince {
+                        if !expanded, self.watching, self.connected, self.model.live.state.available, showMini(since: since, hidden: self.hiddenSince, pinned: self.pinned) {
                             GeometryReader { bounds in
                                 if bounds.size.height >= 210 {
-                                    MiniWindow(live: self.model.live, onOpen: { self.full = true }, onClose: { self.hiddenSince = since }, room: bounds.size)
+                                    MiniWindow(live: self.model.live, onOpen: { self.full = true }, onClose: { self.pinned = false; self.hiddenSince = since }, room: bounds.size)
                                         .padding(.top, 8)
                                         .padding(.trailing, 14)
                                         .frame(maxWidth: .infinity, alignment: .trailing)
@@ -59,7 +60,7 @@ struct HomeView: View {
             .sensoryFeedback(.selection, trigger: self.folded)
         }
         .onChange(of: self.model.live.state.since) { previous, now in
-            if previous == 0, now > 0 { self.fold(true) }
+            if previous == 0, now > 0 { self.fold(true, manual: false) }
         }
         .sheet(item: self.$sheet, onDismiss: {
             guard self.plansAfterMenu else { return }
@@ -127,7 +128,11 @@ struct HomeView: View {
         }
     }
 
-    private func fold(_ value: Bool) {
+    private func fold(_ value: Bool, manual: Bool = true) {
+        if manual {
+            self.pinned = value
+            self.hiddenSince = 0
+        }
         withAnimation(self.still ? nil : .spring(response: 0.33, dampingFraction: 0.87)) { self.folded = value }
     }
 

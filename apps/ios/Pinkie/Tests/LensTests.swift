@@ -43,3 +43,10 @@ import Testing
     #expect(parkSide(x: 50, left: -180, dx: 50, dy: 75, speed: 1800) == 0)
     #expect(parkSide(x: -80, left: -180, dx: -100, dy: 0, speed: -1900) == 0)
 }
+
+@Test func idlePictureOnlyFollowsAManualFold() {
+    #expect(showMini(since: 0, hidden: 0, pinned: true))
+    #expect(!showMini(since: 0, hidden: 0, pinned: false))
+    #expect(!showMini(since: 25, hidden: 25, pinned: false))
+    #expect(showMini(since: 26, hidden: 25, pinned: false))
+}
