@@ -2,6 +2,8 @@ package ai.openclaw.app.pinkie.ui
 
 import ai.openclaw.app.pinkie.PocketFile
 import ai.openclaw.app.pinkie.PocketWorkClient
+import android.content.ClipData
+import android.content.ComponentName
 import android.content.Intent
 import android.graphics.BitmapFactory
 import android.webkit.MimeTypeMap
@@ -103,12 +105,24 @@ internal fun PocketPreview(
             val uri = FileProvider.getUriForFile(context, context.packageName + ".fileprovider", source)
             val intent =
               if (share) {
-                Intent(Intent.ACTION_SEND).setType(mime).putExtra(Intent.EXTRA_STREAM, uri)
+                Intent(Intent.ACTION_SEND).apply {
+                  type = if (source.extension.equals("md", ignoreCase = true)) "text/plain" else mime
+                  clipData = ClipData.newUri(context.contentResolver, item.safeName, uri)
+                  putExtra(Intent.EXTRA_STREAM, uri)
+                }
               } else {
                 Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime)
               }
             intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            context.startActivity(if (share) Intent.createChooser(intent, "分享作品") else intent)
+            if (share) {
+              // MainActivity accepts inbound shares, but is not an export destination.
+              val self = ComponentName(context, ai.openclaw.app.MainActivity::class.java)
+              val chooser = Intent.createChooser(intent, "分享作品")
+              chooser.putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, arrayOf(self))
+              context.startActivity(chooser)
+            } else {
+              context.startActivity(intent)
+            }
           } catch (_: Exception) {
             Toast.makeText(context, "没有可打开这个文件的应用，请先保存", Toast.LENGTH_SHORT).show()
           }
