@@ -222,6 +222,9 @@ export function mountNativeWorkbench(life, loadWorkbenchMonaco) {
         const snapshot = closed ? { active: false } : workbenchSnapshot(key);
         const signature = JSON.stringify(snapshot),
           previous = contextSent.get(key);
+        if (!forMessage && !closed && !snapshot.active && !previous) {
+          return;
+        }
         if (
           !forMessage &&
           previous?.signature === signature &&
