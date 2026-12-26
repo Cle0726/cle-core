@@ -162,10 +162,13 @@ struct HomeView: View {
             RoundButton(icon: "line.3.horizontal", label: "菜单") { self.sheet = .menu }
             Spacer(minLength: 8)
             Button { self.sheet = .chats } label: {
-                HStack(spacing: 6) {
-                    Text(sessionTitle(self.model.chat?.sessionKey ?? self.model.mainKey, mainKey: self.model.mainKey, sessions: self.model.chat?.sessions ?? []))
-                        .font(.headline).lineLimit(1)
-                    PocketGlyph("chevron.down", 15).font(.caption.weight(.semibold))
+                VStack(spacing: 0) {
+                    Text("Pinkie").font(.custom("CormorantGaramondLight-MediumItalic", fixedSize: 28)).foregroundStyle(.tint)
+                    HStack(spacing: 4) {
+                        Text(sessionTitle(self.model.chat?.sessionKey ?? self.model.mainKey, mainKey: self.model.mainKey, sessions: self.model.chat?.sessions ?? []))
+                            .font(.footnote.weight(.medium)).lineLimit(1)
+                        PocketGlyph("chevron.down", 15).font(.caption.weight(.semibold))
+                    }
                 }
                 .frame(minHeight: 44)
                 .contentShape(.rect)

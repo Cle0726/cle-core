@@ -110,7 +110,7 @@ private fun paperColors(): PaperColors {
 }
 
 /** The same italic serif the website uses; Latin only, so Chinese falls back to the system serif. */
-private val cormorant = FontFamily(Font(R.font.pinkie_cormorant_italic, FontWeight.Medium, FontStyle.Italic))
+internal val cormorant = FontFamily(Font(R.font.pinkie_cormorant_italic, FontWeight.Medium, FontStyle.Italic))
 
 internal fun usageText(usedPercent: Int): String = if (usedPercent >= 100) "本周用量已用完" else "本周已用 $usedPercent%"
 
