@@ -41,8 +41,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -52,7 +50,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -67,6 +65,7 @@ import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -119,8 +118,9 @@ internal fun ChatPane(
   onOpenCard: (PinkieCard) -> Unit,
   /** A line right above the composer, for things the user should know before writing. */
   notice: @Composable () -> Unit = {},
-  /** What an empty conversation shows instead of messages. */
-  desk: @Composable (PaddingValues) -> Unit,
+  onActions: () -> Unit,
+  onPick: (String) -> Unit,
+  desk: @Composable () -> Unit,
 ) {
   val sessionKey by viewModel.chatSessionKey.collectAsState()
   val mainKey by viewModel.mainSessionKey.collectAsState()
@@ -134,7 +134,10 @@ internal fun ChatPane(
   }
   Box(modifier = Modifier.fillMaxSize()) {
     Backdrop(modifier = Modifier.hazeSource(behind)) {
-      Messages(viewModel = viewModel, sessionKey = sessionKey, mainKey = mainKey, bottom = with(LocalDensity.current) { floating.toDp() }, desk = desk)
+      Column(Modifier.fillMaxSize().statusBarsPadding().padding(top = 68.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        desk()
+        Messages(viewModel = viewModel, sessionKey = sessionKey, mainKey = mainKey, bottom = with(LocalDensity.current) { floating.toDp() }, onPick = onPick)
+      }
     }
     Column(
       modifier =
@@ -168,7 +171,10 @@ internal fun ChatPane(
         cards.firstOrNull()?.let { card -> CardPreview(answers, card, behind) { onOpenCard(card) } }
       }
       notice()
-      Composer(viewModel, behind)
+      Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+        Box(Modifier.weight(1f)) { Composer(viewModel, behind) }
+        Box(Modifier.padding(bottom = 5.dp)) { RoundButton(Icons.Outlined.AutoAwesome, "快捷操作", behind, onClick = onActions) }
+      }
     }
   }
 }
@@ -191,7 +197,7 @@ private fun Messages(
   sessionKey: String,
   mainKey: String,
   bottom: Dp,
-  desk: @Composable (PaddingValues) -> Unit,
+  onPick: (String) -> Unit,
 ) {
   val messages by viewModel.chatMessages.collectAsState()
   val loading by viewModel.chatHistoryLoading.collectAsState()
@@ -215,7 +221,6 @@ private fun Messages(
       reader.jumpToLatest()
     }
   }
-  val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 78.dp
   Box(modifier = Modifier.fillMaxSize()) {
     LazyColumn(
       state = reader.listState,
@@ -223,7 +228,7 @@ private fun Messages(
       // Swiping down on the conversation takes the keyboard with it.
       modifier = Modifier.fillMaxSize().imeNestedScroll(),
       verticalArrangement = Arrangement.spacedBy(10.dp),
-      contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = top, bottom = bottom + 12.dp),
+      contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = bottom + 12.dp),
     ) {
       itemsIndexed(timeline.items, key = { _, item -> chatTimelineItemKey(item) }) { index, item ->
         // Pinkie's finished reply replaces the text that was streaming, so it does not rise twice.
@@ -245,7 +250,9 @@ private fun Messages(
       if (loading) {
         CircularProgressIndicator(modifier = Modifier.align(Alignment.Center).size(28.dp), strokeWidth = 2.5.dp)
       } else {
-        desk(PaddingValues(top = top, bottom = bottom))
+        LazyColumn(contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = bottom)) {
+          item { DeskActions(onPick = onPick) }
+        }
       }
     }
     DoneMascot(working = running > 0, modifier = Modifier.align(Alignment.BottomStart).padding(start = 18.dp, bottom = bottom + 8.dp))

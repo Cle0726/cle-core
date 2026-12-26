@@ -5,11 +5,15 @@ import ai.openclaw.app.chat.ChatMessageContent
 import ai.openclaw.app.chat.ChatPendingToolCall
 import ai.openclaw.app.chat.ChatSessionEntry
 import ai.openclaw.app.pinkie.PinkieLiveState
+import ai.openclaw.app.pinkie.timetable.Course
+import ai.openclaw.app.pinkie.timetable.DayChange
+import ai.openclaw.app.pinkie.timetable.Timetable
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.LocalDateTime
 
 class PinkieHomeTest {
   @Test
@@ -18,6 +22,27 @@ class PinkieHomeTest {
     assertEquals(Light.Pine, savedLight(null, true))
     assertEquals(Light.Iris, savedLight("Iris", true))
     assertEquals(Light.Mist, savedLight("unknown", false))
+  }
+
+  @Test
+  fun historyIsNotAReasonToHideTheDesk() {
+    assertTrue(showDesk(folded = false, waiting = false, room = true))
+    assertFalse(showDesk(folded = true, waiting = false, room = true))
+    assertFalse(showDesk(folded = false, waiting = true, room = true))
+    assertFalse(showDesk(folded = false, waiting = false, room = false))
+  }
+
+  @Test
+  fun upcomingSkipsStartedAndCancelledClassesAndUsesTheNewRoom() {
+    val day = "2026-12-21"
+    val early = Course("a", "A", day = 1, start = "08:00", end = "09:00")
+    val table =
+      Timetable(
+        semesterStart = day,
+        courses = listOf(early, early.copy(id = "b", start = "09:00"), early.copy(id = "c", day = 2, start = "10:00", end = "11:00")),
+        changes = listOf(DayChange("b", day), DayChange("c", "2026-12-22", day, room = "209")),
+      )
+    assertEquals("209", table.upcoming(LocalDateTime.parse("${day}T08:00"))?.room)
   }
 
   private fun session(

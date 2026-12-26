@@ -90,9 +90,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInWindow
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -110,10 +108,14 @@ private const val MAX_ZOOM = 5f
 private const val SCROLL_STEP_PX = 80f
 
 @Composable
-private fun rememberPicture(frame: PinkieFrame?): ImageBitmap? {
+internal fun rememberPicture(frame: PinkieFrame?): ImageBitmap? {
   // Keeps the previous picture on screen while the next one decodes.
   val picture by produceState<ImageBitmap?>(null, frame?.id) {
-    val shown = frame ?: return@produceState
+    if (frame == null) {
+      value = null
+      return@produceState
+    }
+    val shown = frame
     withContext(Dispatchers.Default) { BitmapFactory.decodeByteArray(shown.jpeg, 0, shown.jpeg.size)?.asImageBitmap() }?.let { value = it }
   }
   return picture
@@ -131,6 +133,7 @@ internal fun liveLabel(state: PinkieLiveState): String =
 /** Small picture of the computer floating over the chat while something is going on there. */
 @Composable
 internal fun LiveMiniWindow(
+  room: IntSize,
   live: PinkieLiveScreen,
   onOpen: () -> Unit,
   onClose: () -> Unit,
@@ -145,9 +148,13 @@ internal fun LiveMiniWindow(
   val lift by animateFloatAsState(if (held) 1.05f else 1f, spring(dampingRatio = 0.5f, stiffness = 500f), label = "lift")
   val arrive = remember { Animatable(0.4f) }
   LaunchedEffect(Unit) { arrive.animateTo(1f, spring(dampingRatio = 0.6f, stiffness = 350f)) }
-  val screen = LocalWindowInfo.current.containerSize.width
-  val margin = with(LocalDensity.current) { 14.dp.toPx() }
-  var width by remember { mutableStateOf(0) }
+  var measured by remember { mutableStateOf(IntSize.Zero) }
+  val left = -maxOf(0, room.width - measured.width).toFloat()
+  val bottom = maxOf(0, room.height - measured.height).toFloat()
+  LaunchedEffect(left, bottom) {
+    at.updateBounds(lowerBound = Offset(left, 0f), upperBound = Offset(0f, bottom))
+    at.snapTo(Offset(if (at.value.x < left / 2) left else 0f, at.value.y.coerceIn(0f, bottom)))
+  }
   val haptics = LocalHapticFeedback.current
   LaunchedEffect(live) { live.followScreen(PinkieViewSize.SMALL) }
   Box(
@@ -155,7 +162,7 @@ internal fun LiveMiniWindow(
       modifier
         .offset { IntOffset(at.value.x.roundToInt(), at.value.y.roundToInt()) }
         .width(184.dp)
-        .onSizeChanged { width = it.width }
+        .onSizeChanged { measured = it }
         .graphicsLayer {
           scaleX = lift * arrive.value
           scaleY = lift * arrive.value
@@ -165,7 +172,7 @@ internal fun LiveMiniWindow(
         .clip(Radii.cell)
         .background(Color.Black)
         .border(if (state.working != null) 2.dp else 0.dp, if (state.working != null) MaterialTheme.colorScheme.primary else Color.Transparent, Radii.cell)
-        .pointerInput(screen) {
+        .pointerInput(left, bottom) {
           detectDragGestures(
             onDragStart = {
               held = true
@@ -174,7 +181,6 @@ internal fun LiveMiniWindow(
             onDragEnd = {
               held = false
               // It rests against whichever side it is nearer to.
-              val left = -(screen - width - margin * 2)
               val side = if (at.value.x < left / 2) left else 0f
               drag.launch { at.animateTo(Offset(side, at.value.y), spring(dampingRatio = 0.55f, stiffness = 380f)) }
               haptics.performHapticFeedback(HapticFeedbackType.Confirm)
@@ -186,14 +192,14 @@ internal fun LiveMiniWindow(
           }
         }.clickable(onClickLabel = "放大画面", onClick = onOpen),
   ) {
-    val shape = frame?.takeIf { it.width > 0 && it.height > 0 }?.let { it.width.toFloat() / it.height } ?: (16f / 10f)
+    val shape = 1.6f
     if (picture != null) {
       Image(bitmap = picture, contentDescription = "电脑小窗口", contentScale = ContentScale.Fit, modifier = Modifier.fillMaxWidth().aspectRatio(shape))
     } else {
       Box(Modifier.fillMaxWidth().aspectRatio(shape))
     }
     // The close button owns the top right corner.
-    if (state.working != null) Mascot(Mood.Pointer, 30.dp, Modifier.align(Alignment.TopStart).padding(6.dp))
+    if (state.working != null && state.control == null) Mascot(Mood.Pointer, 30.dp, Modifier.align(Alignment.BottomEnd).padding(6.dp))
     Text(
       liveLabel(state),
       color = Color.White,
@@ -207,7 +213,7 @@ internal fun LiveMiniWindow(
           .background(Color.Black.copy(alpha = 0.55f), CircleShape)
           .padding(horizontal = 9.dp, vertical = 4.dp),
     )
-    IconButton(onClick = onClose, modifier = Modifier.align(Alignment.TopEnd).size(36.dp)) {
+    IconButton(onClick = onClose, modifier = Modifier.align(Alignment.TopEnd).size(44.dp)) {
       Icon(Icons.Default.Close, contentDescription = "收起画面", tint = Color.White, modifier = Modifier.size(22.dp).background(Color.Black.copy(alpha = 0.55f), CircleShape).padding(4.dp))
     }
   }
@@ -216,6 +222,7 @@ internal fun LiveMiniWindow(
 /** The computer's screen, full size: look, take over, hand back. */
 @Composable
 internal fun LiveFullScreen(
+  takeOnOpen: Boolean,
   live: PinkieLiveScreen,
   onClose: () -> Unit,
 ) {
@@ -223,6 +230,7 @@ internal fun LiveFullScreen(
   val problem by live.problem.collectAsState()
   val mine = state.control?.mine == true
   val action = rememberAction()
+  LaunchedEffect(Unit) { if (takeOnOpen && !mine && state.available) action.run { live.takeOver() } }
   val take = rememberPoke { action.run { if (mine) live.handBack() else live.takeOver() } }
   // Taps and scrolls go out one after another, in the order they were made.
   val inputs = remember { Channel<PinkieInput>(Channel.UNLIMITED) }

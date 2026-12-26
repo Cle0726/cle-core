@@ -1,35 +1,35 @@
 package ai.openclaw.app.pinkie.ui
 
-import ai.openclaw.app.pinkie.PinkieFrame
 import ai.openclaw.app.pinkie.PinkieLiveScreen
 import ai.openclaw.app.pinkie.PinkieViewSize
-import android.graphics.BitmapFactory
-import androidx.compose.animation.core.animateDpAsState
+import ai.openclaw.app.pinkie.timetable.Lesson
+import ai.openclaw.app.pinkie.timetable.Timetable
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -41,164 +41,200 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.delay
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
 
-/** How often the home card refreshes its picture. */
-private const val HOME_GAP_MS = 2_500L
+/** Not the class already under way. Use the adjusted date, time and room, not the weekly template. */
+internal fun Timetable.upcoming(now: LocalDateTime): Lesson? =
+  (0L..7L).firstNotNullOfOrNull { ahead ->
+    lessonsOn(now.toLocalDate().plusDays(ahead)).firstOrNull { it.startsAt?.isAfter(now) == true }
+  }
 
-private val suggestions = listOf("看看电脑上开着什么", "帮我盯着新消息", "整理一下下载文件夹")
+internal fun showDesk(
+  folded: Boolean,
+  waiting: Boolean,
+  room: Boolean,
+): Boolean = room && !folded && !waiting
 
-/**
- * The empty home: the user's computer itself, and things to ask with one tap. Laid out from the top,
- * so a card arriving above the composer covers the bottom and moves nothing.
- */
 @Composable
 internal fun Desk(
   live: PinkieLiveScreen,
   connected: Boolean,
-  /** False while something covers this page, so no pictures are fetched for nothing. */
   watching: Boolean,
-  padding: PaddingValues,
-  onOpen: () -> Unit,
-  onTakeOver: () -> Unit,
-  onPick: (String) -> Unit,
-) {
-  Column(
-    modifier =
-      Modifier
-        .fillMaxSize()
-        .padding(padding)
-        .verticalScroll(rememberScrollState())
-        .padding(horizontal = 16.dp, vertical = 8.dp),
-    verticalArrangement = Arrangement.spacedBy(32.dp),
-  ) {
-    ComputerCard(live = live, connected = connected, watching = watching, onOpen = onOpen, onTakeOver = onTakeOver)
-    GlassGroup {
-      suggestions.forEachIndexed { index, text ->
-        if (index > 0) GroupLine()
-        val source = remember { MutableInteractionSource() }
-        val pressed by source.collectIsPressedAsState()
-        // The arrow leans the way the words are about to go.
-        val lean by animateDpAsState(if (pressed) 5.dp else 0.dp, spring(dampingRatio = 0.4f, stiffness = 500f), label = "lean")
-        Row(
-          modifier =
-            Modifier
-              .fillMaxWidth()
-              .clickable(interactionSource = source, indication = LocalIndication.current) { onPick(text) }
-              .padding(horizontal = 20.dp, vertical = 17.dp),
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          Text(text, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
-          Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, tint = LocalGlass.current.inkSoft, modifier = Modifier.offset(x = lean).size(18.dp))
-        }
-      }
-    }
-  }
-}
-
-/** A computer's picture always sits on black, day or night. */
-private val SCREEN = Color(0xFF17141A)
-
-@Composable
-private fun ComputerCard(
-  live: PinkieLiveScreen,
-  connected: Boolean,
-  watching: Boolean,
+  expanded: Boolean,
+  task: String?,
+  table: Timetable,
+  onSchedule: () -> Unit,
+  onFold: (Boolean) -> Unit,
   onOpen: () -> Unit,
   onTakeOver: () -> Unit,
 ) {
   val state by live.state.collectAsState()
-  val frame by live.frame.collectAsState()
   val open = connected && state.available
-  val picture = rememberScreen(frame)
   val shape = RoundedCornerShape(30.dp)
   val colors = LocalGlass.current
-  LaunchedEffect(open, watching) {
-    if (open && watching) live.followScreen(PinkieViewSize.SMALL, gapMs = HOME_GAP_MS)
+  val haptics = LocalHapticFeedback.current
+  val fold = {
+    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+    onFold(expanded)
   }
   Column(
-    modifier =
-      Modifier
-        .fillMaxWidth()
-        .shadow(12.dp, shape, ambientColor = colors.shadow, spotColor = colors.shadow)
-        .clip(shape)
-        .background(colors.cell)
-        .border(1.dp, colors.hairline, shape),
+    modifier = Modifier.widthIn(max = 480.dp).fillMaxWidth().padding(horizontal = 14.dp),
+    horizontalAlignment = Alignment.CenterHorizontally,
   ) {
-    Box(
+    Column(
       modifier =
         Modifier
           .fillMaxWidth()
-          .padding(start = 6.dp, end = 6.dp, top = 6.dp)
-          .clip(RoundedCornerShape(24.dp))
-          .background(SCREEN)
-          // A fixed shape: the first picture must not move the button under it.
-          .aspectRatio(1.6f)
-          .clickable(enabled = open, onClickLabel = "放大画面", onClick = onOpen),
-      contentAlignment = Alignment.Center,
+          .shadow(10.dp, shape, ambientColor = colors.shadow, spotColor = colors.shadow)
+          .clip(shape)
+          .background(colors.glass)
+          .border(1.dp, glassRim(colors), shape)
+          .animateContentSize(spring(dampingRatio = 0.88f, stiffness = 520f))
+          .pointerInput(expanded) {
+            var travel = 0f
+            detectVerticalDragGestures(
+              onDragStart = { travel = 0f },
+              onDragEnd = {
+                if ((if (expanded) -travel else travel) > 32.dp.toPx()) fold()
+              },
+            ) { change, by ->
+              change.consume()
+              travel += by
+            }
+          },
     ) {
-      when {
-        open && picture != null -> Image(bitmap = picture, contentDescription = "电脑画面", contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
-        connected && state.rev > 0 && !state.available -> Text("这台电脑没有开放画面。", style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.7f))
-        // Nothing to show yet: Pinkie's pointer waits.
-        else -> SoftCanvas(Modifier.size(width = 40.dp, height = 58.dp)) { pointerMark() }
+      if (expanded) {
+        DeskPicture(live, open, watching, connected && state.rev > 0, state.working != null && state.control == null, onOpen)
       }
-      // While she works on the computer the pointer is in its picture.
-      if (open && state.working != null) Mascot(Mood.Pointer, 40.dp, Modifier.align(Alignment.BottomEnd).padding(12.dp))
+      Row(
+        modifier = Modifier.padding(start = 8.dp, end = 9.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        val foldPress = remember { MutableInteractionSource() }
+        Row(
+          modifier =
+            Modifier
+              .weight(1f)
+              .heightIn(min = 44.dp)
+              .jelly(foldPress, down = 0.96f)
+              .clip(CircleShape)
+              .clickable(interactionSource = foldPress, indication = LocalIndication.current, onClickLabel = if (expanded) "收起电脑" else "展开电脑", onClick = fold)
+              .padding(horizontal = 10.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          StatusDot(connected)
+          Text(
+            when {
+              !connected -> "正在连接电脑"
+              state.control != null || state.working != null -> liveLabel(state)
+              else -> task ?: "电脑在线"
+            },
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.titleSmall,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
+          Icon(if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown, contentDescription = null, tint = colors.inkSoft)
+        }
+        val source = remember { MutableInteractionSource() }
+        val take = rememberPoke(if (state.control?.mine == true) onOpen else onTakeOver)
+        Box(
+          modifier =
+            Modifier
+              .then(take.modifier)
+              .jelly(source, down = 0.9f)
+              .clip(CircleShape)
+              .background(if (open) colors.primary else colors.fill)
+              .clickable(interactionSource = source, indication = LocalIndication.current, enabled = open, onClick = take.click)
+              .heightIn(min = 44.dp)
+              .padding(horizontal = 20.dp),
+          contentAlignment = Alignment.Center,
+        ) {
+          Text(if (state.control?.mine == true) "继续操作" else "接管", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = if (open) colors.onPrimary else colors.inkSoft)
+        }
+      }
     }
-    Row(
-      modifier = Modifier.fillMaxWidth().padding(start = 18.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(7.dp),
-    ) {
-      StatusDot(connected)
-      Text(
-        when {
-          !connected -> "正在连接电脑"
-          state.working != null || state.control != null -> liveLabel(state)
-          else -> "电脑在线"
-        },
-        style = MaterialTheme.typography.labelLarge,
-        color = colors.ink,
-        modifier = Modifier.weight(1f),
-      )
-      val source = remember { MutableInteractionSource() }
-      val take = rememberPoke(onTakeOver)
-      Text(
-        "接管",
-        style = MaterialTheme.typography.titleSmall,
-        fontWeight = FontWeight.Bold,
-        color = colors.onPrimary,
-        modifier =
-          Modifier
-            .alpha(if (open) 1f else 0.35f)
-            .then(take.modifier)
-            .jelly(source, down = 0.9f)
-            .clip(CircleShape)
-            .background(colors.primary)
-            .clickable(interactionSource = source, indication = LocalIndication.current, enabled = open, onClick = take.click)
-            .padding(horizontal = 20.dp, vertical = 9.dp),
-      )
-    }
+    if (expanded) NextClass(table, onSchedule)
   }
 }
 
-/** The picture of a frame; the previous one stays on screen while the next one decodes. */
+/** Only this leaf observes new JPEGs. A covered screen never starts a second subscription. */
 @Composable
-private fun rememberScreen(frame: PinkieFrame?): ImageBitmap? {
-  val picture by produceState<ImageBitmap?>(null, frame?.id) {
-    val shown = frame ?: return@produceState
-    withContext(Dispatchers.Default) { BitmapFactory.decodeByteArray(shown.jpeg, 0, shown.jpeg.size)?.asImageBitmap() }?.let { value = it }
+private fun DeskPicture(
+  live: PinkieLiveScreen,
+  open: Boolean,
+  watching: Boolean,
+  known: Boolean,
+  operating: Boolean,
+  onOpen: () -> Unit,
+) {
+  val frame by live.frame.collectAsState()
+  val picture = rememberPicture(if (open) frame else null)
+  LaunchedEffect(open, watching, operating) {
+    if (open && watching) live.followScreen(PinkieViewSize.SMALL, gapMs = if (operating) 0L else 2500L)
   }
-  return picture
+  val source = remember { MutableInteractionSource() }
+  Box(
+    modifier =
+      Modifier
+        .fillMaxWidth()
+        .padding(start = 5.dp, end = 5.dp, top = 5.dp)
+        .jelly(source, down = 0.98f)
+        .clip(RoundedCornerShape(25.dp))
+        .background(Color(0xFF132134))
+        .aspectRatio(1.6f)
+        .clickable(interactionSource = source, indication = LocalIndication.current, enabled = open, onClickLabel = "放大画面", onClick = onOpen),
+    contentAlignment = Alignment.Center,
+  ) {
+    when {
+      open && frame != null && picture != null -> Image(bitmap = picture, contentDescription = "电脑画面", contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+      known && !open -> Text("这台电脑没有开放画面。", style = MaterialTheme.typography.bodyMedium, color = Color.White)
+      else -> Text(if (open) "正在获取画面…" else "正在连接电脑", style = MaterialTheme.typography.bodyMedium, color = Color.White)
+    }
+    if (open && operating) Mascot(Mood.Pointer, 40.dp, Modifier.align(Alignment.BottomEnd).padding(12.dp))
+  }
+}
+
+@Composable
+private fun NextClass(
+  table: Timetable,
+  onSchedule: () -> Unit,
+) {
+  if (table.courses.isEmpty()) return
+  val now by produceState(LocalDateTime.now()) {
+    while (true) {
+      value = LocalDateTime.now()
+      delay((60L - value.second) * 1000L)
+    }
+  }
+  val lesson = remember(now, table) { table.upcoming(now) } ?: return
+  val date =
+    when (lesson.date) {
+      now.toLocalDate() -> "下节"
+      now.toLocalDate().plusDays(1) -> "明天"
+      else -> lesson.date.format(DateTimeFormatter.ofPattern("M/d"))
+    }
+  Row(
+    Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(CircleShape).clickable(onClickLabel = "打开课表", onClick = onSchedule).padding(horizontal = 12.dp),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(8.dp),
+  ) {
+    Icon(Icons.Outlined.CalendarToday, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+    Text("$date ${lesson.start}", style = MaterialTheme.typography.labelLarge)
+    Text(lesson.course.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Text(lesson.room, Modifier.widthIn(max = 108.dp), style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+  }
 }
