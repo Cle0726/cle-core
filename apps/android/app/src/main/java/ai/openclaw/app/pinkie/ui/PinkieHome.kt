@@ -166,7 +166,7 @@ internal fun HomeScreen(
       fullScreen = true
     }
   }
-  Box(modifier = Modifier.fillMaxSize().riseIn(true)) {
+  Box(modifier = Modifier.fillMaxSize()) {
     ChatPane(
       expanded = expanded,
       onFold = foldDesk,
@@ -310,6 +310,7 @@ private fun HomeBar(
       modifier =
         Modifier
           .weight(1f, fill = false)
+          .launchLetter()
           .jelly(pill, down = 0.96f)
           .clip(CircleShape)
           .clickable(interactionSource = pill, indication = LocalIndication.current, onClickLabel = "对话列表 · " + sessionTitle(sessionKey, mainKey, sessions), onClick = onSessions)
