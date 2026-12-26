@@ -2,6 +2,7 @@ package ai.openclaw.app.pinkie
 
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -59,6 +60,71 @@ class PinkieLiveScreenTest {
       assertEquals("computer_flow", state.working?.tool)
       assertNull(live.problem.value)
       job.cancel()
+    }
+
+  @Test
+  fun zoomingInAsksForASharperPictureAndSlowPicturesStepDown() =
+    runTest {
+      val asked = mutableListOf<String>()
+      var takes = 0L
+      var limit = 0
+      val live =
+        PinkieLiveScreen { _, params, _ ->
+          if (asked.size == limit) awaitCancellation()
+          asked += params.substringAfter("\"maxEdge\":").substringBefore(",\"waitMs\"")
+          delay(takes)
+          """{"id":"f${asked.size}","width":1280,"height":720,"data":"AQID"}"""
+        }
+      live.clock = { testScheduler.currentTime }
+
+      suspend fun watch(
+        frames: Int,
+        ms: Long,
+        zoomed: Boolean = false,
+      ): List<String> {
+        asked.clear()
+        takes = ms
+        limit = frames
+        val job = launch { live.followScreen(PinkieViewSize.FULL, zoomed = zoomed) }
+        testScheduler.advanceUntilIdle()
+        job.cancel()
+        return asked.toList()
+      }
+
+      val normal = "1280,\"quality\":60"
+      val small = "960,\"quality\":50"
+      val sharp = "1920,\"quality\":60"
+      assertEquals(listOf(sharp, sharp), watch(2, 100, zoomed = true))
+      // Two slow pictures in a row, then the next one is smaller.
+      assertEquals(listOf(normal, normal, small), watch(3, 2_000))
+      // Zooming in on a slow line stops at the ordinary size.
+      assertEquals(listOf(normal), watch(1, 100, zoomed = true))
+      // Four quick ones bring the ordinary size back.
+      assertEquals(listOf(small, small, small, small, normal), watch(5, 100))
+    }
+
+  @Test
+  fun waitingForTheScreenToChangeIsNotASlowLine() =
+    runTest {
+      val asked = mutableListOf<String>()
+      val live =
+        PinkieLiveScreen { _, params, _ ->
+          if (asked.size == 8) awaitCancellation()
+          asked += params
+          // Nothing to send until the computer has been asked to wait.
+          if (params.contains("\"waitMs\":0")) {
+            """{"id":"a","unchanged":true}"""
+          } else {
+            delay(8_000)
+            """{"id":"b","width":1280,"height":720,"data":"AQID"}"""
+          }
+        }
+      live.clock = { testScheduler.currentTime }
+      val job = launch { live.followScreen(PinkieViewSize.FULL) }
+      testScheduler.advanceUntilIdle()
+      job.cancel()
+      assertEquals(listOf(0, 8_000, 0, 8_000, 0, 8_000, 0, 8_000), asked.map { it.substringAfter("\"waitMs\":").substringBefore('}').toInt() })
+      assertTrue(asked.all { it.contains("\"maxEdge\":1280") })
     }
 
   @Test

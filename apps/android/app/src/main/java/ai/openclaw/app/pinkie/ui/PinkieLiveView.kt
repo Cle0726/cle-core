@@ -5,6 +5,7 @@ import ai.openclaw.app.pinkie.PinkieFrame
 import ai.openclaw.app.pinkie.PinkieInput
 import ai.openclaw.app.pinkie.PinkieLiveScreen
 import ai.openclaw.app.pinkie.PinkieLiveState
+import ai.openclaw.app.pinkie.PinkiePictureQuality
 import ai.openclaw.app.pinkie.PinkieViewSize
 import ai.openclaw.app.pinkie.ScreenMapper
 import ai.openclaw.app.ui.OpenClawSystemBarAppearance
@@ -69,6 +70,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -346,7 +348,9 @@ internal fun LiveFullScreen(
   val inputs = remember { Channel<PinkieInput>(Channel.UNLIMITED) }
   var failure by remember { mutableStateOf<String?>(null) }
   var focus by remember(state.control != null) { mutableStateOf(false) }
-  LaunchedEffect(live, focus) { live.followScreen(PinkieViewSize.FULL, focus = focus) }
+  // Zoomed close in, the picture is asked for again, sharper.
+  var zoomed by remember { mutableStateOf(false) }
+  LaunchedEffect(live, focus, zoomed) { live.followScreen(PinkieViewSize.FULL, focus = focus, zoomed = zoomed) }
   LaunchedEffect(live) {
     for (input in inputs) {
       failure =
@@ -386,6 +390,7 @@ internal fun LiveFullScreen(
         mine = mine,
         working = state.working != null,
         onInput = { inputs.trySend(it) },
+        onZoom = { zoomed = PinkiePictureQuality.closeUp(zoomed, it) },
         modifier = Modifier.padding(horizontal = if (wide) 56.dp else 0.dp).fillMaxSize().hazeSource(behind),
       )
 
@@ -507,6 +512,7 @@ private fun ScreenPicture(
   mine: Boolean,
   working: Boolean,
   onInput: (PinkieInput) -> Unit,
+  onZoom: (Float) -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val stream by live.frame.collectAsState()
@@ -522,6 +528,8 @@ private fun ScreenPicture(
   var pan by remember { mutableStateOf(Offset.Zero) }
   val inControl by rememberUpdatedState(mine && frame?.desktop == true)
   val send by rememberUpdatedState(onInput)
+  val zoomedTo by rememberUpdatedState(onZoom)
+  LaunchedEffect(Unit) { snapshotFlow { zoom }.collect { zoomedTo(it) } }
 
   val latest by rememberUpdatedState(frame)
 

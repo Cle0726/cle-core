@@ -344,6 +344,64 @@ struct ScreenTests {
         #expect(live.state.since == 5)
         #expect(live.state.label == "你在操作")
     }
+
+    @Test func zoomingInAsksForASharperPictureAndSlowPicturesStepDown() {
+        var pictures = PinkiePictureQuality()
+        #expect(pictures.fullScreen(zoomed: false) == .full)
+        #expect(pictures.fullScreen(zoomed: true) == .sharp)
+        pictures.arrived(after: 2, zoomed: false)
+        #expect(pictures.fullScreen(zoomed: false) == .full)
+        pictures.arrived(after: 2, zoomed: false)
+        #expect(pictures.fullScreen(zoomed: false) == .stepped)
+        // Zooming in on a slow line stops at the ordinary size.
+        #expect(pictures.fullScreen(zoomed: true) == .full)
+        for _ in 0..<3 { pictures.arrived(after: 0.1, zoomed: false) }
+        #expect(pictures.fullScreen(zoomed: false) == .stepped)
+        pictures.arrived(after: 0.1, zoomed: false)
+        #expect(pictures.fullScreen(zoomed: false) == .full)
+        // A slow sharp picture does not blur the ordinary view.
+        pictures.arrived(after: 2, zoomed: true)
+        pictures.arrived(after: 2, zoomed: true)
+        #expect(pictures.fullScreen(zoomed: true) == .full)
+        #expect(pictures.fullScreen(zoomed: false) == .full)
+    }
+
+    @Test func aPinchNeedsToGoWellInBeforeAskingForMore() {
+        #expect(!PinkiePictureQuality.closeUp(false, zoom: 1.3))
+        #expect(PinkiePictureQuality.closeUp(false, zoom: 1.4))
+        #expect(PinkiePictureQuality.closeUp(true, zoom: 1.2))
+        #expect(!PinkiePictureQuality.closeUp(true, zoom: 1.15))
+    }
+
+    @MainActor @Test func theFullScreenTimesOnlyRequestsThatDoNotWaitOnTheComputer() async {
+        let computer = SlowComputer()
+        let live = PinkieLive(request: computer.request, clock: { computer.now })
+        let stream = Task { await live.followScreen(.full) }
+        for _ in 0..<500 where computer.asked.count < 6 { try? await Task.sleep(for: .milliseconds(10)) }
+        stream.cancel()
+        await stream.value
+        #expect(computer.asked.prefix(6).map { $0.contains("\"waitMs\":0") } == [true, false, true, false, true, false])
+        // Eight seconds of waiting for the screen to change is not a slow line.
+        #expect(computer.asked.allSatisfy { $0.contains("\"maxEdge\":1280") })
+    }
+}
+
+/// A computer whose screen changes only after it has been asked to wait.
+final class SlowComputer: @unchecked Sendable {
+    var asked: [String] = []
+    var now = 0.0
+
+    var request: PinkieRequest {
+        { _, params, _ in
+            if self.asked.count >= 6 {
+                try await Task.sleep(for: .seconds(60))
+            }
+            self.asked.append(params)
+            if params.contains("\"waitMs\":0") { return Data(#"{"id":"a","unchanged":true}"#.utf8) }
+            self.now += 8
+            return Data(#"{"id":"b","width":1280,"height":720,"data":"AQID"}"#.utf8)
+        }
+    }
 }
 
 struct ChatTests {

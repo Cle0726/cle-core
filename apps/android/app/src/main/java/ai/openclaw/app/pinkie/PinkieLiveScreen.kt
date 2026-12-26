@@ -73,6 +73,10 @@ class PinkieLiveScreen(
   }
 
   private val json = Json { ignoreUnknownKeys = true }
+  private val pictures = PinkiePictureQuality()
+
+  /** Milliseconds that only go forward; tests supply their own. */
+  internal var clock: () -> Long = { System.nanoTime() / 1_000_000 }
   private val _state = MutableStateFlow(PinkieLiveState())
   val state: StateFlow<PinkieLiveState> = _state.asStateFlow()
   private val _frame = MutableStateFlow<PinkieFrame?>(null)
@@ -94,32 +98,54 @@ class PinkieLiveScreen(
   /**
    * Streams pictures while the caller keeps collecting, i.e. only while a window is on screen.
    * [gapMs] slows a glance that stays open, such as the home card: a busy screen would otherwise
-   * send several pictures a second for as long as the app is open.
+   * send several pictures a second for as long as the app is open. [zoomed] asks for a sharper full
+   * screen picture while the finger zoom is close up.
    */
   suspend fun followScreen(
     size: PinkieViewSize,
     gapMs: Long = 0,
     focus: Boolean = false,
-  ) = repeating {
-    val reply =
-      call("frame", FRAME_WAIT_MS) {
-        _frame.value?.let { put("after", it.id) }
-        put("source", if (focus && _state.value.control == null) "focus" else "desktop")
-        put("maxEdge", size.maxEdge)
-        put("quality", size.quality)
-        put("waitMs", FRAME_WAIT_MS)
+    zoomed: Boolean = false,
+  ) {
+    val full = size == PinkieViewSize.FULL
+    // The full screen first asks without waiting: how long that takes says how fast pictures arrive.
+    var waitMs = if (full) 0L else FRAME_WAIT_MS
+    repeating {
+      val ask = if (full) pictures.fullScreen(zoomed) else PictureAsk(size.maxEdge, size.quality)
+      val timed = full && waitMs == 0L
+      val asked = clock()
+      val reply =
+        try {
+          call("frame", FRAME_WAIT_MS) {
+            _frame.value?.let { put("after", it.id) }
+            put("source", if (focus && _state.value.control == null) "focus" else "desktop")
+            put("maxEdge", ask.maxEdge)
+            put("quality", ask.quality)
+            put("waitMs", waitMs)
+          }
+        } catch (err: CancellationException) {
+          throw err
+        } catch (err: Exception) {
+          // A picture that never made it counts as slow too.
+          val spent = clock() - asked
+          if (timed && spent >= PinkiePictureQuality.SLOW_MS) pictures.arrived(spent, zoomed)
+          throw err
+        }
+      val data = reply.text("data")
+      if (timed && data != null) pictures.arrived(clock() - asked, zoomed)
+      // Nothing new yet: wait on the computer for the screen to change, then go back to timing.
+      if (full) waitMs = if (timed && data == null) FRAME_WAIT_MS else 0L
+      if (data != null && (_state.value.control == null || (reply.text("source") ?: "desktop") == "desktop")) {
+        _frame.value =
+          PinkieFrame(
+            id = reply.text("id").orEmpty(),
+            jpeg = Base64.getDecoder().decode(data),
+            width = reply.text("width")?.toIntOrNull() ?: 0,
+            desktop = (reply.text("source") ?: "desktop") == "desktop",
+            height = reply.text("height")?.toIntOrNull() ?: 0,
+          )
+        delay(gapMs)
       }
-    val data = reply.text("data")
-    if (data != null && (_state.value.control == null || (reply.text("source") ?: "desktop") == "desktop")) {
-      _frame.value =
-        PinkieFrame(
-          id = reply.text("id").orEmpty(),
-          jpeg = Base64.getDecoder().decode(data),
-          width = reply.text("width")?.toIntOrNull() ?: 0,
-          desktop = (reply.text("source") ?: "desktop") == "desktop",
-          height = reply.text("height")?.toIntOrNull() ?: 0,
-        )
-      delay(gapMs)
     }
   }
 
