@@ -613,9 +613,7 @@ internal fun toolLabel(calls: List<ChatPendingToolCall>): String =
 private fun controlForTool(
   name: String,
   label: String?,
-): String? {
-  return if (name == "computer" || name == "computer_flow" || name == "app_browser" || name == "browser") label else null
-}
+): String? = if (name == "computer" || name == "computer_flow" || name == "app_browser" || name == "browser") label else null
 
 internal fun toolStatusLabel(
   calls: List<ChatPendingToolCall>,
