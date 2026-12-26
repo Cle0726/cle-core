@@ -29,6 +29,7 @@ struct ChatPane: View {
     let onMemory: () -> Void
     let onSchedule: () -> Void
     var operating = false
+    var controlLabel: String? = nil
     private var busy: Bool { self.operating || self.chat.pendingRunCount > 0 }
     @State private var touch = RibbonDrag()
     @State private var reading = false
@@ -96,6 +97,11 @@ struct ChatPane: View {
         ScrollViewReader { page in self.lines(page) }
     }
 
+    private var readingStatus: String {
+        guard let name = self.chat.pendingToolCalls.last?.name else { return "正在回复" }
+        return handoffLabel(name, self.controlLabel) ?? toolLabel(name)
+    }
+
     private func lines(_ page: ScrollViewProxy) -> some View {
         let toLatest = {
             self.reading = false
@@ -111,7 +117,7 @@ struct ChatPane: View {
                         .transition(message.role.lowercased() == "user" ? self.rise : .identity)
                 }
                 if let text = liveReply(self.chat.streamingAssistantText, after: self.rows) { Said(text: text, done: false).transition(self.rise) }
-                if let status = activeWorkLabel(pendingRunCount: self.chat.pendingRunCount, pendingTools: self.chat.pendingToolCalls, streamingText: self.chat.streamingAssistantText) {
+                if let status = activeWorkLabel(pendingRunCount: self.chat.pendingRunCount, pendingTools: self.chat.pendingToolCalls, streamingText: self.chat.streamingAssistantText, controlLabel: self.controlLabel) {
                     HStack(spacing: 8) {
                         if !self.chat.pendingToolCalls.isEmpty {
                             Circle().fill(Glass.good).frame(width: 7, height: 7)
@@ -171,7 +177,7 @@ struct ChatPane: View {
                         HStack(spacing: 7) {
                             if self.chat.pendingRunCount > 0 {
                                 Circle().fill(Glass.good).frame(width: 7, height: 7)
-                                Text(self.chat.pendingToolCalls.isEmpty ? "正在回复" : "电脑操作中")
+                                Text(self.readingStatus)
                             }
                             Text("回到最新")
                             PocketGlyph("arrow.down", 17)
@@ -301,20 +307,25 @@ func toolLabel(_ name: String?) -> String {
     }
 }
 
+private func handoffLabel(_ name: String, _ control: String?) -> String? {
+    ["computer", "computer_flow", "app_browser", "browser"].contains(name) ? control : nil
+}
+
 /// Shows real tool progress even while the assistant is streaming text at the same time.
-func activeWorkLabel(pendingRunCount: Int, pendingTools: [OpenClawChatPendingToolCall], streamingText: String?) -> String? {
+func activeWorkLabel(pendingRunCount: Int, pendingTools: [OpenClawChatPendingToolCall], streamingText: String?, controlLabel: String? = nil) -> String? {
     let last = pendingTools.last
     return activeWorkLabel(
         pendingRunCount: pendingRunCount,
         toolName: last?.name,
         toolArgs: last?.args?.value,
-        streamingText: streamingText
+        streamingText: streamingText,
+        controlLabel: controlLabel
     )
 }
 
-func activeWorkLabel(pendingRunCount: Int, toolName: String?, toolArgs: Any?, streamingText: String?) -> String? {
+func activeWorkLabel(pendingRunCount: Int, toolName: String?, toolArgs: Any?, streamingText: String?, controlLabel: String? = nil) -> String? {
     guard pendingRunCount > 0 else { return nil }
-    if let toolName { return toolStatusLabel(name: toolName, args: toolArgs) }
+    if let toolName { return handoffLabel(toolName, controlLabel) ?? toolStatusLabel(name: toolName, args: toolArgs) }
     if streamingText?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false { return nil }
     return "正在想"
 }
@@ -367,6 +378,7 @@ private func toolDetail(_ name: String, args: [String: Any]) -> String? {
         let nested = argDict(args["arguments"])
         let count = argCount(nested?["steps"])
         let appName = nested.flatMap { argText($0, "name") }
+        if let action, ["run_steps", "hotkey", "press_key", "click"].contains(action), argText(args, "outputFile") != nil { return "保存并核对文件" }
         if action == "run_steps", let count, count > 0 { return "连做 \(count) 步" }
         if action == "launch_app", let appName { return "打开 \(appName)" }
         if action == "get_window_state" || action == "get_desktop_state" { return "识别画面" }

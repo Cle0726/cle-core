@@ -179,6 +179,7 @@ internal fun HomeScreen(
       onTasks = { sheet = HomeSheet.TASKS },
       onWorks = { sheet = HomeSheet.WORKS },
       ongoing = running > 0 || live.working != null,
+      controlLabel = if (connection.isConnected && live.control != null) liveLabel(live) else null,
       onChats = { sheet = HomeSheet.SESSIONS },
       onMemory = { sheet = HomeSheet.MEMORY },
       onSchedule = { app.timetable.shown.value = true },
