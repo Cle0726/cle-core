@@ -610,10 +610,17 @@ internal fun toolLabel(calls: List<ChatPendingToolCall>): String =
     else -> "正在干活"
   }
 
-private fun controlForTool(name: String, label: String?): String? =
-  if (name == "computer" || name == "computer_flow" || name == "app_browser" || name == "browser") label else null
+private fun controlForTool(
+  name: String,
+  label: String?,
+): String? {
+  return if (name == "computer" || name == "computer_flow" || name == "app_browser" || name == "browser") label else null
+}
 
-internal fun toolStatusLabel(calls: List<ChatPendingToolCall>, controlLabel: String? = null): String {
+internal fun toolStatusLabel(
+  calls: List<ChatPendingToolCall>,
+  controlLabel: String? = null,
+): String {
   val call = calls.lastOrNull() ?: return "正在想"
   controlForTool(call.name, controlLabel)?.let { return it }
   val base = toolLabel(calls)

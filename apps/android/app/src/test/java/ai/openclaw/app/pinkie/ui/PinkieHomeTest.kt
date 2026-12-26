@@ -22,15 +22,17 @@ import java.time.LocalDateTime
 class PinkieHomeTest {
   @Test
   fun takeoverReplacesOnlyDesktopWorkAndSaveDoesNotRevealAPath() {
-    val save = ChatPendingToolCall(
-      toolCallId = "save",
-      name = "computer",
-      args = buildJsonObject {
-        put("action", "run_steps")
-        put("outputFile", "personal/report.pdf")
-      },
-      startedAtMs = 0,
-    )
+    val save =
+      ChatPendingToolCall(
+        toolCallId = "save",
+        name = "computer",
+        args =
+          buildJsonObject {
+            put("action", "run_steps")
+            put("outputFile", "personal/report.pdf")
+          },
+        startedAtMs = 0,
+      )
     assertEquals("正在操作电脑 · 保存并核对文件", toolStatusLabel(listOf(save)))
     assertEquals("你在操作", toolStatusLabel(listOf(save), "你在操作"))
     assertEquals("正在整理手机记忆", toolStatusLabel(listOf(save.copy(name = "clekk_memory")), "你在操作"))
