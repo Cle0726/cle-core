@@ -370,6 +370,8 @@ private struct MenuSheet: View {
                 RowDivider()
                 SkinRow()
                 RowDivider()
+                PhotoRow()
+                RowDivider()
                 Row(title: "退出登录", grouped: true) { self.doing.run { await self.model.signOut() } }
             }
             .cell()

@@ -17,6 +17,13 @@ import java.time.LocalDateTime
 
 class PinkieHomeTest {
   @Test
+  fun paperOnlyDownsamplesTheLongSide() {
+    assertEquals(1.0, paperScale(300, 1200), 0.0)
+    assertEquals(0.5, paperScale(3840, 1200), 0.0)
+    assertEquals(0.25, paperScale(1200, 7680), 0.0)
+  }
+
+  @Test
   fun ribbonStaysOnTheWordEvenWhenDraggingOffScreen() {
     assertEquals(0f, ribbonPosition(-12f, 110))
     assertEquals(0.5f, ribbonPosition(55f, 110))

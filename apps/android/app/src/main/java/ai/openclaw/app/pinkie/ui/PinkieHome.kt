@@ -555,6 +555,8 @@ private fun MenuSheet(
         GroupLine()
         SkinRow()
         GroupLine()
+        PhotoRow()
+        GroupLine()
         MenuRow("退出登录") { action.run { app.pinkie.signOut() } }
       }
       Problem(action.problem)

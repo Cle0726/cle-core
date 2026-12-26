@@ -129,7 +129,7 @@ internal fun ChatPane(
   }
   Box(modifier = Modifier.fillMaxSize()) {
     val art = dev.chrisbanes.haze.rememberHazeState()
-    Backdrop(modifier = Modifier.hazeSource(art))
+    HomePaper(modifier = Modifier.hazeSource(art))
     Column(
       modifier =
         Modifier
