@@ -32,17 +32,45 @@ final class TimetableFlowTests: XCTestCase {
         self.app.launch()
     }
 
+    /// The simulator can drop a tap that arrives just as a page appears, without a word. Taps again only
+    /// while the page has not moved on; what has to show up is still asserted by the caller.
+    private func tap(_ element: XCUIElement, until done: () -> Bool) {
+        for attempt in 0..<3 {
+            if attempt == 0 || (element.exists && element.isHittable) { element.tap() }
+            if done() { return }
+        }
+    }
+
+    private func element(_ text: String) -> XCUIElement {
+        self.app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", text, text)).firstMatch
+    }
+
+    /// Letters typed before the field has the cursor fail the test.
+    private func focus(_ field: XCUIElement) {
+        for _ in 0..<3 {
+            field.tap()
+            let cursor = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hasKeyboardFocus == true"), object: field)
+            if XCTWaiter.wait(for: [cursor], timeout: 10) == .completed { return }
+        }
+    }
+
+    /// The simulator's keyboard tip would cover the page under it.
+    private func dismissKeyboardTip() {
+        let tip = self.app.buttons["Continue"]
+        if tip.exists, tip.isHittable { tip.tap() }
+    }
+
     private func openSchool() {
-        self.app.buttons["从学校导入"].tap()
         let search = self.app.textFields["搜学校"]
+        self.tap(self.app.buttons["从学校导入"]) { search.waitForExistence(timeout: 20) }
         XCTAssertTrue(search.waitForExistence(timeout: 120))
-        search.tap()
+        self.focus(search)
         // Not on the list: the general systems are.
         search.typeText("nosuchschool")
-        self.see("正方教务").tap()
         let address = self.app.textFields["教务网址"]
+        self.tap(self.see("正方教务")) { address.waitForExistence(timeout: 20) }
         XCTAssertTrue(address.waitForExistence(timeout: 120))
-        address.tap()
+        self.focus(address)
         address.typeText("http://127.0.0.1:8765/jwglxt/xtgl/index_initMenu.html\n")
     }
 
@@ -58,10 +86,26 @@ final class TimetableFlowTests: XCTestCase {
     }
 
     private func fill(_ label: String, _ text: String) {
-        let field = self.app.webViews.textFields[label].exists ? self.app.webViews.textFields[label] : self.app.webViews.secureTextFields[label]
-        field.tap()
+        let box = { self.app.webViews.textFields[label].exists ? self.app.webViews.textFields[label] : self.app.webViews.secureTextFields[label] }
+        box().tap()
+        if !self.app.keyboards.firstMatch.waitForExistence(timeout: 10) { box().tap() }
+        self.dismissKeyboardTip()
         // The password field turns into a hidden one when touched.
         self.app.typeText(text)
+    }
+
+    /// Signs in at the school. A tap the simulator drops leaves a half-filled form or a refusal, so the
+    /// page gets another go; the caller still asserts that the terms arrive.
+    private func signIn() {
+        for attempt in 0..<3 {
+            // Signed in but slow: there is no form left to fill.
+            if attempt > 0, !self.app.webViews.textFields["学号"].exists { return }
+            self.fill("学号", "20230001")
+            self.fill("密码", "pinkie-test")
+            self.dismissKeyboardTip()
+            self.see("登 录").tap()
+            if self.element("2026-2027").waitForExistence(timeout: 40) { return }
+        }
     }
 
     private func allowReminders() {
@@ -75,18 +119,16 @@ final class TimetableFlowTests: XCTestCase {
         self.openSchool()
         _ = self.see("教务系统登录")
         self.shot("t2-school-sign-in")
-        self.fill("学号", "20230001")
-        self.fill("密码", "pinkie-test")
-        self.see("登 录").tap()
+        self.signIn()
         // Nothing to press: signed in is enough.
-        self.see("2026-2027").tap()
+        self.tap(self.see("2026-2027")) { self.element("第一学期").waitForExistence(timeout: 20) }
         let term = self.see("第一学期")
         self.shot("t3-question")
-        term.tap()
+        self.tap(term) { self.element("时间和提醒").waitForExistence(timeout: 20) }
         _ = self.see("时间和提醒")
         self.allowReminders()
         self.shot("t4-setup")
-        self.app.buttons["保存"].tap()
+        self.tap(self.app.buttons["保存"]) { self.element("高等数学").waitForExistence(timeout: 20) }
         _ = self.see("高等数学")
         _ = self.see("教三-201")
         self.allowReminders()
@@ -101,12 +143,14 @@ final class TimetableFlowTests: XCTestCase {
         self.shot(told ? "t8-moved" : "failed")
         XCTAssertTrue(told, "调课没有提醒")
         _ = self.see("更新")
-        self.app.buttons["下一周"].tap()
+        // The header stops saying this week once the tap has landed; a second tap would skip a week.
+        let thisWeek = self.app.buttons.matching(NSPredicate(format: "label CONTAINS '本周'")).firstMatch
+        self.tap(self.app.buttons["下一周"]) { thisWeek.waitForNonExistence(timeout: 20) }
         _ = self.see("实验楼105")
         self.shot("t9-week-moved")
 
         self.open("--class-soon")
-        self.see("数据结构").tap()
+        self.tap(self.see("数据结构")) { self.element("周敏").waitForExistence(timeout: 20) }
         _ = self.see("周敏")
         self.shot("t6-class")
         XCUIDevice.shared.press(.home)
