@@ -296,7 +296,8 @@ func toolLabel(_ name: String?) -> String {
     case "app_browser", "browser", "web_fetch": "正在看网页"
     case "pinkie_search", "web_search": "正在搜索"
     case "exec", "process", "bash": "正在运行命令"
-    case "read", "memory_search", "code_search": "正在查看文件"
+    case "read", "code_search": "正在查看文件"
+    case "memory_search", "memory_get": "正在回忆"
     case "write", "edit", "apply_patch", "code_edit": "正在改文件"
     case "clekk_memory": "正在整理手机记忆"
     case "image_generate", "imagegen": "正在画图"
@@ -330,6 +331,11 @@ func activeWorkLabel(pendingRunCount: Int, toolName: String?, toolArgs: Any?, st
     return controlLabel ?? "正在想"
 }
 
+func memoryAction(_ call: OpenClawChatPendingToolCall?) -> String? {
+    guard call?.name == "clekk_memory", let args = argDict(call?.args?.value) else { return nil }
+    return argText(args, "action")
+}
+
 func toolStatusLabel(_ call: OpenClawChatPendingToolCall?) -> String {
     guard let call else { return "正在想" }
     return toolStatusLabel(name: call.name, args: call.args?.value)
@@ -337,6 +343,8 @@ func toolStatusLabel(_ call: OpenClawChatPendingToolCall?) -> String {
 
 func toolStatusLabel(name: String?, args: Any?) -> String {
     guard let name else { return "正在想" }
+    if name == "clekk_memory", let args = argDict(args), let action = argText(args, "action"),
+       action == "search" || action == "list" { return "正在回忆" }
     let base = toolLabel(name)
     guard let dict = argDict(args), let detail = toolDetail(name, args: dict), !detail.isEmpty else {
         return base

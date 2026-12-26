@@ -63,6 +63,8 @@ public final class OpenClawChatViewModel {
 
     public private(set) var pendingRunCount: Int = 0
 
+    public private(set) var lastRunEnding: RunEnding?
+
     public private(set) var sessionKey: String {
         didSet { self.syncContextUsageFraction() }
     }
@@ -2313,7 +2315,11 @@ public final class OpenClawChatViewModel {
             default: nil
             }
             if let runId = chat.runId {
-                self.clearPendingRun(runId, hapticEvent: hapticEvent)
+                let stop = chat.message.flatMap {
+                    try? ChatPayloadDecoding.decode($0, as: OpenClawChatMessage.self).stopReason
+                }
+                let ending = chat.state == "final" && (stop == "error" || stop == "aborted") ? stop : chat.state
+                self.clearPendingRun(runId, hapticEvent: hapticEvent, ending: ending)
             } else if self.pendingRuns.count <= 1 {
                 self.clearPendingRuns(reason: nil, hapticEvent: hapticEvent)
             }
@@ -2465,44 +2471,14 @@ public final class OpenClawChatViewModel {
         if isPendingRun {
             self.clearPendingRun(
                 evt.runId,
-                hapticEvent: isFailure || aborted ? .runFailed : .runCompleted)
+                hapticEvent: isFailure || aborted ? .runFailed : .runCompleted,
+                ending: aborted || phase == "aborted" || status == "aborted" ? "aborted" : nil)
         }
         self.pendingToolCallsById = [:]
         self.updateStreamingAssistantText(nil)
         let context = self.beginHistoryRequest()
         self.applyDeferredExternalStateIfReady()
         Task { await self.refreshHistoryAfterRun(historyRequest: context) }
-    }
-
-    private static func lowercasedAgentEventString(_ value: AnyCodable?) -> String? {
-        (value?.value as? String)?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-    }
-
-    private static func agentEventBool(_ value: AnyCodable?) -> Bool {
-        if let boolValue = value?.value as? Bool {
-            return boolValue
-        }
-        guard let stringValue = lowercasedAgentEventString(value) else {
-            return false
-        }
-        return stringValue == "true" || stringValue == "yes" || stringValue == "1"
-    }
-
-    private static func agentLifecycleErrorMessage(_ evt: OpenClawAgentEventPayload, aborted: Bool) -> String {
-        if aborted {
-            return "Run aborted"
-        }
-        if let message = evt.data["error"]?.value as? String,
-           !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        {
-            return message
-        }
-        if let message = evt.data["message"]?.value as? String,
-           !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        {
-            return message
-        }
-        return "Chat failed"
     }
 
     private func finishPendingRunAfterTerminalOkSendAck(_ response: OpenClawChatSendResponse) {
@@ -2863,7 +2839,8 @@ public final class OpenClawChatViewModel {
 
     private func clearPendingRun(
         _ runId: String,
-        hapticEvent: OpenClawChatHaptics.Event? = nil)
+        hapticEvent: OpenClawChatHaptics.Event? = nil,
+        ending: String? = nil)
     {
         let wasPending = self.pendingRuns.contains(runId)
         self.pendingRuns.remove(runId)
@@ -2875,8 +2852,10 @@ public final class OpenClawChatViewModel {
             self.logDiagnostic(
                 "chat.ui pending cleared sessionKey=\(self.sessionKey) "
                     + "runId=\(runId)")
-            if self.pendingRuns.isEmpty, let hapticEvent {
-                self.haptics.perform(hapticEvent)
+            if self.pendingRuns.isEmpty {
+                let result = ending ?? (hapticEvent == .runCompleted ? "final" : hapticEvent == .runFailed ? "error" : nil)
+                if let result { self.lastRunEnding = RunEnding(session: self.sessionKey, state: result) }
+                if let hapticEvent { self.haptics.perform(hapticEvent) }
             }
         }
     }

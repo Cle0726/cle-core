@@ -197,8 +197,15 @@ struct HomeView: View {
     private var inkState: InkState {
         let live = self.model.live.state
         let chat = self.model.chat
-        let pointer = live.working != nil || toolLabel(chat?.pendingToolCalls.last?.name) == "正在操作电脑"
-        return .choose(pending: (chat?.pendingRunCount ?? 0) > 0, operating: self.connected && pointer, controlled: live.control != nil)
+        let key = chat?.sessionKey ?? phoneMain(self.model.mainKey)
+        let waiting = !self.model.cards.commands.isEmpty || self.model.cards.waiting.contains { card in
+            card.what != .notice && (card.session?.isEmpty != false || card.session == key)
+        }
+        return .choose(
+            pending: (chat?.pendingRunCount ?? 0) > 0, operating: live.working?.session == key,
+            controlled: live.control != nil, connected: self.connected, waiting: waiting,
+            tool: chat?.pendingToolCalls.last?.name, action: memoryAction(chat?.pendingToolCalls.last),
+            replying: chat?.streamingAssistantText?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false)
     }
 
     private var bar: some View {
@@ -208,7 +215,8 @@ struct HomeView: View {
             Button { self.sheet = .chats } label: {
                 VStack(spacing: 0) {
                     let key = self.model.chat?.sessionKey ?? phoneMain(self.model.mainKey)
-                    RibbonTitle(cue: key, state: self.inkState)
+                    SessionRibbon(cue: key, state: self.inkState, event: self.model.chat?.lastRunEnding)
+                        .id(key)
                     Text(chatScope(key)).font(.caption2).foregroundStyle(Glass.inkSoft)
                 }.contentShape(.rect)
             }
@@ -221,6 +229,29 @@ struct HomeView: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
+    }
+}
+
+private struct SessionRibbon: View {
+    let cue: String
+    let state: InkState
+    let event: OpenClawChatViewModel.RunEnding?
+    @State private var ending: InkState?
+
+    var body: some View {
+        RibbonTitle(cue: self.cue, state: self.state == .name ? self.ending ?? self.state : self.state)
+            .onChange(of: self.event) {
+                guard let event, event.session == self.cue, self.state == .name else { return }
+                self.ending = InkState.ending(event.state)
+            }
+            .onChange(of: self.state) {
+                if self.state != .name { self.ending = nil }
+            }
+            .task(id: self.ending) {
+                guard let ending else { return }
+                try? await Task.sleep(for: .milliseconds(ending.endingMs))
+                if !Task.isCancelled { self.ending = nil }
+            }
     }
 }
 

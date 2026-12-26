@@ -127,7 +127,18 @@ class PinkieHomeTest {
     assertEquals(Signature.Name, signature(false, false, false))
     assertEquals(Signature.Thinking, signature(true, false, false))
     assertEquals(Signature.Pointer, signature(true, true, false))
-    assertEquals(Signature.Name, signature(true, true, true))
+    assertEquals(Signature.Control, signature(true, true, true))
+    assertEquals(Signature.Name, signature(false, true, false))
+    assertEquals(Signature.Offline, signature(true, true, true, connected = false))
+    assertEquals(Signature.Waiting, signature(false, true, false, waiting = true))
+    assertEquals(Signature.Reply, signature(true, true, false, replying = true))
+  }
+
+  @Test
+  fun memoryLookupMatchesTheSignature() {
+    val lookup = ChatPendingToolCall("recall", "clekk_memory", buildJsonObject { put("action", "search") }, 1L)
+    assertEquals("search", memoryAction(lookup))
+    assertEquals("正在回忆", toolStatusLabel(listOf(lookup)))
   }
 
   @Test
