@@ -72,6 +72,7 @@ final class PinkieFeelTests: XCTestCase {
 
     func testEverythingThatMoves() throws {
         self.app.launch()
+        if self.app.buttons["跳过"].waitForExistence(timeout: 5) { self.app.buttons["跳过"].tap() }
         self.signIn("wrong-password")
         // Held down to show the squash; letting go gets the wrong-password shake.
         self.mark("press-and-shake")

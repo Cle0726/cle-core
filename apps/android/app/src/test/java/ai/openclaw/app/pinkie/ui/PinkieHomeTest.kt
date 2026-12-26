@@ -17,6 +17,13 @@ import java.time.LocalDateTime
 
 class PinkieHomeTest {
   @Test
+  fun rehearsalReturnsFromTheGripAndFromManualControl() {
+    assertEquals(0, nextPractice(2, false))
+    assertEquals(0, nextPractice(1, true))
+    assertEquals(2, nextPractice(1, false))
+  }
+
+  @Test
   fun paperOnlyDownsamplesTheLongSide() {
     assertEquals(1.0, paperScale(300, 1200), 0.0)
     assertEquals(0.5, paperScale(3840, 1200), 0.0)

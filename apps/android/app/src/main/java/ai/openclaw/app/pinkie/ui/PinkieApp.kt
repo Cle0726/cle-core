@@ -28,6 +28,8 @@ import kotlinx.coroutines.withContext
 fun PinkieApp(viewModel: MainViewModel) {
   val app = LocalContext.current.applicationContext as NodeApp
   val session by app.pinkie.session.collectAsState()
+  val prefs = remember { app.getSharedPreferences("pinkie.look", android.content.Context.MODE_PRIVATE) }
+  var first by rememberSaveable { mutableStateOf(session == null && !prefs.getBoolean("letter.read", false)) }
   val gateways by viewModel.pairedGateways.collectAsState()
   val hasComputer = gateways.any { it.kind == GatewayRegistryEntryKind.LINKED && it.lastConnectedAtMs > 0 }
   var showComputers by rememberSaveable { mutableStateOf(false) }
@@ -46,7 +48,14 @@ fun PinkieApp(viewModel: MainViewModel) {
         if (session == null) {
           // Nothing typed under one account is left for the next.
           LaunchedEffect(Unit) { app.pinkieDraft.clear() }
-          SignInScreen(app)
+          if (first) {
+            FirstLetter(returning = false) {
+              prefs.edit().putBoolean("letter.read", true).apply()
+              first = false
+            }
+          } else {
+            SignInScreen(app)
+          }
           return@Backdrop
         }
         // The connection runtime starts with the first signed-in screen and on every later launch.

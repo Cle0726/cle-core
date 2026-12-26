@@ -76,7 +76,7 @@ private const val USAGE_POLL_MS = 120_000L
 /** Typing settles before the computer is asked. */
 private const val SEARCH_PAUSE_MS = 300L
 
-private enum class HomeSheet { SESSIONS, MENU, ACTIONS }
+private enum class HomeSheet { SESSIONS, MENU, ACTIONS, GUIDE }
 
 @Composable
 internal fun HomeScreen(
@@ -164,7 +164,7 @@ internal fun HomeScreen(
       fullScreen = true
     }
   }
-  Box(modifier = Modifier.fillMaxSize()) {
+  Box(modifier = Modifier.fillMaxSize().riseIn(true)) {
     ChatPane(
       expanded = expanded,
       onFold = foldDesk,
@@ -225,11 +225,17 @@ internal fun HomeScreen(
           }
         }
       HomeSheet.SESSIONS -> SessionsSheet(app = app, viewModel = viewModel, behind = behind, onClose = { sheet = null })
+      HomeSheet.GUIDE ->
+        androidx.compose.ui.window.Dialog(
+          onDismissRequest = { sheet = null },
+          properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+        ) { FirstLetter(returning = true) { sheet = null } }
       HomeSheet.MENU ->
         MenuSheet(
           app = app,
           behind = behind,
           onClose = { sheet = null },
+          onGuide = { sheet = HomeSheet.GUIDE },
           onPlans = {
             sheet = null
             plans = true
@@ -515,6 +521,7 @@ private fun MenuSheet(
   behind: HazeState,
   onClose: () -> Unit,
   onPlans: () -> Unit,
+  onGuide: () -> Unit,
   onComputers: () -> Unit,
 ) {
   val session by app.pinkie.session.collectAsState()
@@ -555,6 +562,8 @@ private fun MenuSheet(
         SkinRow()
         GroupLine()
         PhotoRow()
+        GroupLine()
+        MenuRow("使用引导", onClick = onGuide)
         GroupLine()
         MenuRow("退出登录") { action.run { app.pinkie.signOut() } }
       }
