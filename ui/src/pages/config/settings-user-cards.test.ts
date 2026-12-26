@@ -417,7 +417,13 @@ describe("settings channel and proxy boundaries", () => {
     await vi.waitFor(() => expect(label(root, "配对移动设备")).toBeTruthy());
     expect(root.textContent).not.toContain("浏览器网络");
     const get = vi.fn(async () => ({ mode: "system" }));
-    const set = vi.fn(async () => ({ ok: true, mode: "custom" }));
+    let finish!: (value: unknown) => void;
+    const set = vi.fn(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
     vi.stubGlobal("pywebview", { api: { browser_proxy_get: get, browser_proxy_set: set } });
     window.dispatchEvent(new Event("pywebviewready"));
     await vi.waitFor(() => expect(label(root, "自定义代理")).toBeTruthy());
@@ -430,6 +436,19 @@ describe("settings channel and proxy boundaries", () => {
     await vi.waitFor(() =>
       expect(set).toHaveBeenCalledWith({ mode: "custom", server: "127.0.0.1:7890" }),
     );
+    const card = input.closest("section")!;
+    const note = card.querySelector<HTMLElement>(".pinkie-user-settings__status")!;
+    const save = label(card, "保存");
+    expect(note.textContent).toBe("正在保存…");
+    expect(save.disabled).toBe(true);
+    finish({ ok: false, message: "不认识的代理方式" });
+    await vi.waitFor(() => expect(note.dataset.state).toBe("error"));
+    expect(note.textContent).toBe("不认识的代理方式");
+    expect(save.disabled).toBe(false);
+    save.click();
+    finish({ ok: true, mode: "custom" });
+    await vi.waitFor(() => expect(note.dataset.state).toBe("success"));
+    expect(note.textContent).toBe("已保存。");
   });
 });
 
