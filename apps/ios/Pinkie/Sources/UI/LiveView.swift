@@ -146,6 +146,8 @@ private struct Picture: View {
 /// The computer's screen, full size: look, take over, hand back.
 struct LiveView: View {
     @State private var keyboard = false
+    @State private var focus = false
+    @State private var compact = false
     @State private var initialOrientation: UIInterfaceOrientationMask?
     @Environment(\.verticalSizeClass) private var verticalSize
 
@@ -179,15 +181,22 @@ struct LiveView: View {
         let wide = self.verticalSize == .compact
         ZStack {
             Color.black.ignoresSafeArea()
-            ScreenPane(live: self.live, mine: mine) { self.inputs.continuation.yield($0) }
-                .id(wide)
+            ScreenPane(live: self.live, mine: mine && self.live.frame?.desktop == true) { self.inputs.continuation.yield($0) }
+                .id([wide, self.focus])
                 .padding(.horizontal, wide ? 58 : 0)
             VStack(spacing: 8) {
                 HStack(alignment: .top, spacing: 6) {
                     let layout = wide ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 6))
                     layout {
                         RoundButton(icon: "chevron.left", label: "返回", action: self.onClose)
-                        self.chip(wide ? "竖屏" : "横屏") { self.rotate(wide) }
+                        if self.compact {
+                            self.chip("更多") { self.compact = false }
+                        } else {
+                            self.chip(wide ? "竖屏" : "横屏") { self.rotate(wide) }
+                            if self.live.state.control == nil, self.focus || self.live.state.working != nil {
+                                self.chip(self.focus ? "整屏" : "聚焦") { self.focus.toggle() }
+                            }
+                        }
                     }
                     Spacer(minLength: 0)
                     if !wide { Text(self.live.state.label).font(.caption).lineLimit(1).frame(minHeight: 44) }
@@ -210,8 +219,15 @@ struct LiveView: View {
                 if mine && self.keyboard { KeyPanel { self.inputs.continuation.yield($0) } }
             }.padding(.horizontal, wide ? 60 : 12).padding(.bottom, 6)
         }
-        .onChange(of: mine) { self.keyboard = false }
-        .onChange(of: wide) { self.keyboard = false }
+        .onChange(of: mine) { self.keyboard = false; self.compact = false }
+        .onChange(of: self.live.state.control != nil) { self.focus = false }
+        .onChange(of: wide) { self.keyboard = false; self.compact = false }
+        .task(id: [self.compact, wide, mine, self.keyboard, self.focus]) {
+            if !self.compact && !self.keyboard {
+                try? await Task.sleep(for: .milliseconds(6500))
+                if !Task.isCancelled { withAnimation(.easeOut(duration: 0.2)) { self.compact = true } }
+            }
+        }
         .onDisappear {
             if let mask = self.initialOrientation { self.windowScene?.requestGeometryUpdate(.iOS(interfaceOrientations: mask)) }
         }
@@ -223,8 +239,8 @@ struct LiveView: View {
             if self.takeOnOpen, !self.live.state.mine, self.live.state.available {
                 self.doing.run { try await self.live.takeOver() }
             }
-            await self.live.followScreen(.full)
         }
+        .task(id: self.focus) { await self.live.followScreen(.full, focus: self.focus) }
         .task {
             for await input in self.inputs.stream {
                 do {
