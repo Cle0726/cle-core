@@ -155,7 +155,7 @@ internal fun SignInScreen(app: NodeApp) {
   val behind = rememberHazeState()
   val card = RoundedCornerShape(36.dp)
   Box(modifier = Modifier.fillMaxSize()) {
-    Backdrop(modifier = Modifier.hazeSource(behind))
+    AirMail(Modifier.hazeSource(behind))
     Column(
       modifier =
         Modifier
@@ -168,7 +168,7 @@ internal fun SignInScreen(app: NodeApp) {
       BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth()) {
         val points = minOf(maxHeight.value * 0.62f, maxWidth.value / 3.55f, 96f)
         if (points > 14f) {
-          Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+          Box(Modifier.fillMaxSize().padding(top = minOf(maxHeight * 0.18f, 64.dp)), contentAlignment = Alignment.Center) {
             RibbonTitle(cue = step.name, points = points, working = action.busy)
           }
         }

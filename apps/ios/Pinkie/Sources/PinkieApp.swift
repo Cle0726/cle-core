@@ -59,18 +59,25 @@ struct RootView: View {
     let model: PinkieModel
     @Environment(TimetableStore.self) private var timetable
     @State private var choosing = false
+    @AppStorage("pinkie.letter.read") private var read = false
 
     var body: some View {
         ZStack {
             if !self.timetable.shown, self.model.session != nil, !self.choosing, self.model.computerId != nil {
                 HomePaper()
+            } else if self.model.session == nil, !self.timetable.shown {
+                AirMail()
             } else {
                 Backdrop()
             }
             if self.timetable.shown, self.model.session != nil || self.timetable.alone {
                 TimetableView(store: self.timetable) { self.timetable.shown = false }
             } else if self.model.session == nil {
-                SignInView(model: self.model)
+                if self.read {
+                    SignInView(model: self.model)
+                } else {
+                    FirstLetter(returning: false) { self.read = true }
+                }
             } else if self.choosing || self.model.computerId == nil {
                 ComputersView(model: self.model, onClose: self.model.computerId == nil ? nil : { self.choosing = false })
             } else {

@@ -12,6 +12,12 @@ import Testing
     #expect(paperJPEG(Data("not a photo".utf8)) == nil)
 }
 
+@Test func practiceNeverLeavesTheGripOrHandoffStuck() {
+    #expect(nextPractice(2, control: false) == 0)
+    #expect(nextPractice(1, control: true) == 0)
+    #expect(nextPractice(1, control: false) == 2)
+}
+
 @Test func lightSurvivesRelaunch() {
     #expect(LensLight.allCases.count == 4)
     #expect(Set(LensLight.allCases.map(\.artwork)).count == 4)

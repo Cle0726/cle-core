@@ -294,8 +294,9 @@ internal fun RoundButton(
     modifier =
       Modifier
         .size(46.dp)
-        .jelly(source, down = 0.86f)
+        .jelly(source, down = 0.91f)
         .glass(behind, CircleShape)
+        .glint()
         .clickable(interactionSource = source, indication = LocalIndication.current, enabled = enabled, onClick = onClick),
     contentAlignment = Alignment.Center,
   ) {
@@ -341,7 +342,7 @@ internal fun MainPill(
       ),
     contentPadding = PaddingValues(horizontal = 20.dp),
     interactionSource = source,
-    modifier = modifier.jelly(source).heightIn(min = 50.dp),
+    modifier = modifier.jelly(source).heightIn(min = 50.dp).clip(CircleShape).glint(),
   ) { PillFace(text, busy, done) }
 }
 

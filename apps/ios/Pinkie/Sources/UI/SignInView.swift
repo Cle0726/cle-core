@@ -33,6 +33,7 @@ struct SignInView: View {
                         Color.clear
                     }
                 }
+                .offset(y: min(space.size.height * 0.09, 32))
                 .frame(width: space.size.width, height: space.size.height)
                 .contentShape(.rect)
                 .onTapGesture { self.typing = nil }

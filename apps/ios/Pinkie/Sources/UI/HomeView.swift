@@ -21,6 +21,7 @@ struct HomeView: View {
     @State private var pinned = false
     @State private var folded = false
     @State private var takeOnOpen = false
+    @State private var arrived = false
     @Environment(TimetableStore.self) private var timetable
     @Environment(\.accessibilityReduceMotion) private var still
 
@@ -57,6 +58,11 @@ struct HomeView: View {
                     }
             }
             .frame(width: space.size.width, height: space.size.height)
+            .opacity(self.arrived || self.still ? 1 : 0)
+            .offset(y: self.arrived || self.still ? 0 : 24)
+            .onAppear {
+                withAnimation(self.still ? nil : .spring(response: 0.48, dampingFraction: 0.81)) { self.arrived = true }
+            }
             .sensoryFeedback(.selection, trigger: self.folded)
         }
         .onChange(of: self.model.live.state.since) { previous, now in
@@ -343,10 +349,18 @@ private struct MenuSheet: View {
     @Environment(TimetableStore.self) private var timetable
     @State private var doing = Doing()
     @State private var saving = ""
+    @State private var guide = false
+    @Environment(\.dismiss) private var closeMenu
 
     var body: some View {
         PaneSheet(title: self.model.session?.username ?? "") {
             ScrollView { self.rows }.scrollBounceBehavior(.basedOnSize)
+        }
+        .fullScreenCover(isPresented: self.$guide) {
+            FirstLetter(returning: true) {
+                self.guide = false
+                self.closeMenu()
+            }
         }
         .task { try? await self.model.cards.refreshTrust() }
         .task { try? await self.model.cards.refreshBriefing() }
@@ -371,6 +385,8 @@ private struct MenuSheet: View {
                 SkinRow()
                 RowDivider()
                 PhotoRow()
+                RowDivider()
+                Row(title: "使用引导", grouped: true) { self.guide = true }
                 RowDivider()
                 Row(title: "退出登录", grouped: true) { self.doing.run { await self.model.signOut() } }
             }

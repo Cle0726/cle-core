@@ -187,7 +187,7 @@ internal fun ChatPane(
 
 /** A new line comes up from below. */
 @Composable
-private fun Modifier.riseIn(fresh: Boolean): Modifier {
+internal fun Modifier.riseIn(fresh: Boolean): Modifier {
   val left = remember { Animatable(if (fresh) 1f else 0f) }
   LaunchedEffect(Unit) { left.animateTo(0f, spring(dampingRatio = 0.78f, stiffness = 320f)) }
   return graphicsLayer {

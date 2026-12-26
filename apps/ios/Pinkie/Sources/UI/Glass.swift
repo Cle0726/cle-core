@@ -71,9 +71,13 @@ struct Backdrop: View {
 extension View {
     /// Frosted glass for things that float over content. The system's own glass where it exists.
     @ViewBuilder
-    func glass(_ shape: some InsettableShape) -> some View {
+    func glass(_ shape: some InsettableShape, responsive: Bool = false) -> some View {
         if #available(iOS 26, *) {
-            self.glassEffect(.regular.tint(Glass.pane), in: shape)
+            if responsive {
+                self.glassEffect(.regular.tint(Glass.pane).interactive(), in: shape)
+            } else {
+                self.glassEffect(.regular.tint(Glass.pane), in: shape)
+            }
         } else {
             self.background(shape.fill(.ultraThinMaterial).overlay(shape.fill(Glass.pane)))
                 .overlay(shape.strokeBorder(Glass.edge, lineWidth: 1))
@@ -151,9 +155,9 @@ struct RoundButton: View {
                             .frame(width: 6, height: 8).offset(y: -1)
                     }
                 }
-                .frame(width: 46, height: 46).contentShape(.circle).glass(.circle)
+                .frame(width: 46, height: 46).contentShape(.circle).glass(.circle, responsive: true)
         }
-        .buttonStyle(Jelly(down: 0.86))
+        .buttonStyle(Jelly(down: 0.91))
         .accessibilityLabel(self.label)
     }
 }

@@ -58,7 +58,7 @@ private struct Squash: ViewModifier {
         content
             .scaleEffect(motionScale(self.pressed ? self.down : 1, still: self.still))
             .opacity(self.still && self.pressed ? 0.7 : 1)
-            .animation(self.pressed || self.still ? .easeOut(duration: 0.09) : .spring(response: 0.34, dampingFraction: 0.42), value: self.pressed)
+            .animation(self.pressed || self.still ? .easeOut(duration: 0.09) : .spring(response: 0.34, dampingFraction: 0.62), value: self.pressed)
     }
 }
 
