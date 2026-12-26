@@ -228,7 +228,12 @@ private fun NextClass(
       else -> lesson.date.format(DateTimeFormatter.ofPattern("M/d"))
     }
   Row(
-    Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(CircleShape).clickable(onClickLabel = "打开课表", onClick = onSchedule).padding(horizontal = 12.dp),
+    Modifier
+      .fillMaxWidth()
+      .heightIn(min = 44.dp)
+      .clip(CircleShape)
+      .clickable(onClickLabel = "打开课表", onClick = onSchedule)
+      .padding(horizontal = 12.dp),
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(8.dp),
   ) {
