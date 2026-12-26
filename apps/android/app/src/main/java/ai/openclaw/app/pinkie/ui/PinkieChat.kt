@@ -149,20 +149,18 @@ internal fun ChatPane(
     viewModel.refreshChatSessions(limit = 100)
   }
   Box(modifier = Modifier.fillMaxSize()) {
-    val art = dev.chrisbanes.haze.rememberHazeState()
-    HomePaper(modifier = Modifier.hazeSource(art))
+    HomePaper(modifier = Modifier.hazeSource(behind))
     Column(
       modifier =
         Modifier
           .fillMaxSize()
-          .hazeSource(behind)
           .statusBarsPadding()
           .padding(top = 68.dp)
           .riseIn(true),
       horizontalAlignment = Alignment.CenterHorizontally,
     ) {
       desk()
-      MistTray(art, expanded, onFold) {
+      MistTray(behind, expanded, onFold) {
         if (expanded) schedule()
         Messages(viewModel = viewModel, controlLabel = controlLabel, sessionKey = sessionKey, mainKey = mainKey, bottom = with(LocalDensity.current) { floating.toDp() }, onChats = onChats, touch = touch, onReading = { reading = it })
       }
