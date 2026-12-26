@@ -160,7 +160,7 @@ struct PillFace: View {
             // Kept for the width, and for screen readers while the spinner shows.
             Text(self.text).opacity(self.busy || self.done ? 0.001 : 1)
             if self.done {
-                Image(systemName: "checkmark").font(.headline.weight(.bold)).transition(self.comes).accessibilityHidden(true)
+                PocketGlyph("checkmark", 22).font(.headline.weight(.bold)).transition(self.comes).accessibilityHidden(true)
             } else if self.busy {
                 ProgressView().tint(Glass.accent).transition(self.comes)
             }

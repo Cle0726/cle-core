@@ -2,16 +2,16 @@ import SwiftUI
 
 /// Neutral surfaces: accent and sky change together, while reading contrast stays stable.
 enum Glass {
-    static let ink = both(0x172336, 0xF2F5FC)
-    static let inkSoft = both(0x47586F, 0xBCC8DA)
+    static let ink = both(0x2C2729, 0xF2F5FC)
+    static let inkSoft = both(0x61585A, 0xBCC8DA)
     static let base = both(0xEDF1FA, 0x121923)
-    static let accent = both(0x345E92, 0xA3CEFF)
+    static let accent = both(0x822744, 0xA3CEFF)
     static let cell = both(0xFAFBFE, 0x222C3A)
     static let fill = both(0xE6EAF1, 0x303D4E)
     static let onMine = Color.white
-    static let primary = both(0x233552, 0xF2F5FC)
+    static let primary = both(0x742741, 0xF2F5FC)
     static let onPrimary = both(0xFFFFFF, 0x142237)
-    static let picked = both(0x345E92, 0xA3CEFF, 0.12, 0.14)
+    static let picked = both(0x822744, 0xA3CEFF, 0.12, 0.14)
     static let pane = both(0xFFFFFF, 0x222D3D, 0.49, 0.67)
     static let edge = both(0x26354E, 0xFFFFFF, 0.10, 0.13)
     static let good = both(0x167856, 0x70DFAC)
@@ -35,10 +35,17 @@ enum Glass {
 }
 
 struct Backdrop: View {
-    @AppStorage("pinkie.light") private var light = LensLight.mist
+    @Environment(\.colorScheme) private var scheme
+    @AppStorage("pinkie.light") private var light = LensLight.folio
 
     var body: some View {
         LinearGradient(colors: self.light.sky, startPoint: .top, endPoint: .bottom)
+            .overlay {
+                Image(self.light == .folio ? "pinkie_folio" : "pinkie_haze")
+                    .resizable()
+                    .opacity(self.scheme == .dark ? 0.075 : (self.light == .folio || self.light == .mist ? 1 : 0.37))
+                    .allowsHitTesting(false)
+            }
             .ignoresSafeArea()
             .accessibilityHidden(true)
     }
@@ -118,7 +125,7 @@ struct RoundButton: View {
     var body: some View {
         Button(action: self.action) {
             // The glass is part of the label, so the whole circle squashes.
-            Image(systemName: self.icon).font(.system(size: 18, weight: .semibold)).frame(width: 46, height: 46).contentShape(.circle).glass(.circle)
+            PocketGlyph(self.icon, self.icon == "sparkles" ? 29 : 23).font(.system(size: 18, weight: .semibold)).frame(width: 46, height: 46).contentShape(.circle).glass(.circle)
         }
         .buttonStyle(Jelly(down: 0.86))
         .accessibilityLabel(self.label)

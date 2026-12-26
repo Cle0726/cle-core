@@ -23,9 +23,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -198,9 +195,9 @@ private fun Stepper(
 ) {
   Row(modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
     Text(name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-    IconButton(onClick = { onStep(-1) }, enabled = less) { Icon(Icons.Default.Remove, contentDescription = "$name 减") }
+    IconButton(onClick = { onStep(-1) }, enabled = less) { Icon(PocketGlyph.Remove, contentDescription = "$name 减") }
     Text(value, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center, modifier = Modifier.width(118.dp))
-    IconButton(onClick = { onStep(1) }, enabled = more) { Icon(Icons.Default.Add, contentDescription = "$name 加") }
+    IconButton(onClick = { onStep(1) }, enabled = more) { Icon(PocketGlyph.Add, contentDescription = "$name 加") }
   }
 }
 

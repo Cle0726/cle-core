@@ -138,6 +138,7 @@ struct HomeView: View {
         return DeskView(
             live: self.model.live, connected: self.connected, watching: self.watching,
             expanded: expanded, task: task,
+            onSessions: { self.sheet = .chats },
             onFold: { if flexible { self.fold(expanded) } else { self.full = true } },
             onOpen: { self.full = true },
             onTakeOver: {
@@ -164,7 +165,7 @@ struct HomeView: View {
                 HStack(spacing: 6) {
                     Text(sessionTitle(self.model.chat?.sessionKey ?? self.model.mainKey, mainKey: self.model.mainKey, sessions: self.model.chat?.sessions ?? []))
                         .font(.headline).lineLimit(1)
-                    Image(systemName: "chevron.down").font(.caption.weight(.semibold))
+                    PocketGlyph("chevron.down", 15).font(.caption.weight(.semibold))
                 }
                 .frame(minHeight: 44)
                 .contentShape(.rect)
@@ -263,9 +264,9 @@ private struct ChatsSheet: View {
         return Row(title: title, selected: entry.key == self.model.chat?.sessionKey) { self.open(entry.key) }
             .contentShape(.contextMenuPreview, .rect(cornerRadius: Glass.Radius.cell, style: .continuous))
             .contextMenu {
-                Button { self.start(Edit(key: entry.key, title: title, deleting: false)) } label: { Label("改名", systemImage: "pencil") }
+                Button { self.start(Edit(key: entry.key, title: title, deleting: false)) } label: { Label("改名", image: "Pocket-pencil") }
                 if canDeleteSession(entry.key, mainKey: self.model.mainKey) {
-                    Button(role: .destructive) { self.start(Edit(key: entry.key, title: title, deleting: true)) } label: { Label("删除", systemImage: "trash") }
+                    Button(role: .destructive) { self.start(Edit(key: entry.key, title: title, deleting: true)) } label: { Label("删除", image: "Pocket-trash") }
                 }
             }
     }

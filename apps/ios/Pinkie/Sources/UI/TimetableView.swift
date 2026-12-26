@@ -114,7 +114,7 @@ struct TimetableView: View {
     }
 
     private func step(_ icon: String, _ label: String, _ on: Bool, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) { Image(systemName: icon).frame(width: 44, height: 44).contentShape(.rect) }
+        Button(action: action) { PocketGlyph(icon, 22).frame(width: 44, height: 44).contentShape(.rect) }
             .buttonStyle(.plain).disabled(!on).opacity(on ? 1 : 0.3).accessibilityLabel(label)
     }
 }

@@ -28,7 +28,7 @@ struct MiniWindow: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("电脑小窗口")
-            Button(action: self.onClose) { Image(systemName: "xmark").font(.caption2.weight(.bold)).foregroundStyle(.white).frame(width: 24, height: 24).background(.black.opacity(0.55), in: .circle).frame(width: 44, height: 44) }
+            Button(action: self.onClose) { PocketGlyph("xmark", 16).font(.caption2.weight(.bold)).foregroundStyle(.white).frame(width: 24, height: 24).background(.black.opacity(0.55), in: .circle).frame(width: 44, height: 44) }
                 .buttonStyle(.plain)
                 .accessibilityLabel("收起画面")
         }

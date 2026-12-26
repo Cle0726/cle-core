@@ -19,8 +19,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -286,7 +284,7 @@ private fun OptionRow(
       if (option.description.isNotBlank()) Text(option.description, style = MaterialTheme.typography.bodySmall, color = LocalGlass.current.inkSoft)
     }
     // The space stays when not picked, so rows do not reflow.
-    Icon(Icons.Default.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary.copy(alpha = if (picked) 1f else 0f), modifier = Modifier.size(20.dp))
+    Icon(PocketGlyph.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary.copy(alpha = if (picked) 1f else 0f), modifier = Modifier.size(20.dp))
   }
 }
 
