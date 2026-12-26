@@ -128,6 +128,7 @@ internal fun ChatPane(
   onTasks: () -> Unit,
   onWorks: () -> Unit,
   ongoing: Boolean,
+  controlLabel: String?,
   onChats: () -> Unit,
   onMemory: () -> Unit,
   onSchedule: () -> Unit,
@@ -163,7 +164,7 @@ internal fun ChatPane(
       desk()
       MistTray(art, expanded, onFold) {
         if (expanded) schedule()
-        Messages(viewModel = viewModel, sessionKey = sessionKey, mainKey = mainKey, bottom = with(LocalDensity.current) { floating.toDp() }, onChats = onChats, touch = touch, onReading = { reading = it })
+        Messages(viewModel = viewModel, controlLabel = controlLabel, sessionKey = sessionKey, mainKey = mainKey, bottom = with(LocalDensity.current) { floating.toDp() }, onChats = onChats, touch = touch, onReading = { reading = it })
       }
     }
     Column(
@@ -220,6 +221,7 @@ private fun Modifier.riseIn(fresh: Boolean): Modifier {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Messages(
+  controlLabel: String?,
   viewModel: MainViewModel,
   sessionKey: String,
   mainKey: String,
@@ -286,7 +288,7 @@ private fun Messages(
               MessageRow(item.message)
             }
             is ChatTimelineItem.StreamingAssistant -> PinkieText(item.text, streaming = true)
-            is ChatTimelineItem.PendingTools -> Working(toolStatusLabel(item.toolCalls), active = true)
+            is ChatTimelineItem.PendingTools -> Working(toolStatusLabel(item.toolCalls, controlLabel), active = true)
             is ChatTimelineItem.OutboxCommand -> OutboxRow(item.item, onRetry = { viewModel.retryChatOutboxCommand(item.item.id) }, onDelete = { viewModel.deleteChatOutboxCommand(item.item.id) })
             // The tool row already says what is going on.
             ChatTimelineItem.Thinking -> if (tools.isEmpty() && streaming.isNullOrBlank()) Working("正在落笔构思…", active = true)
@@ -314,7 +316,7 @@ private fun Messages(
     val showJump = reader.showJumpToLatest && reader.listState.canScrollBackward
     val jumpLabel =
       when {
-        running > 0 && tools.isNotEmpty() -> "${toolLabel(tools)} · 回到最新"
+        running > 0 && tools.isNotEmpty() -> "${controlForTool(tools.last().name, controlLabel) ?: toolLabel(tools)} · 回到最新"
         running > 0 -> "正在回复 · 回到最新"
         else -> "回到最新"
       }
@@ -608,8 +610,12 @@ internal fun toolLabel(calls: List<ChatPendingToolCall>): String =
     else -> "正在干活"
   }
 
-internal fun toolStatusLabel(calls: List<ChatPendingToolCall>): String {
+private fun controlForTool(name: String, label: String?): String? =
+  if (name == "computer" || name == "computer_flow" || name == "app_browser" || name == "browser") label else null
+
+internal fun toolStatusLabel(calls: List<ChatPendingToolCall>, controlLabel: String? = null): String {
   val call = calls.lastOrNull() ?: return "正在想"
+  controlForTool(call.name, controlLabel)?.let { return it }
   val base = toolLabel(calls)
   val args = call.args ?: return base
   val detail = toolDetail(call.name, args)
@@ -647,6 +653,7 @@ private fun toolDetail(
       val steps = nested?.get("steps") as? JsonArray
       val appName = nested?.let { str(it, "name") }
       when {
+        str(args, "outputFile") != null && action in listOf("run_steps", "hotkey", "press_key", "click") -> "保存并核对文件"
         action == "run_steps" && steps != null && steps.isNotEmpty() -> "连做 ${steps.size} 步"
         action == "launch_app" && appName != null -> "打开 $appName"
         action == "get_window_state" || action == "get_desktop_state" -> "识别画面"

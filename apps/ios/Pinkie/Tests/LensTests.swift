@@ -190,3 +190,10 @@ import Testing
     #expect(keys["切换窗口"] == "alt+tab")
     #expect(keys["另存为"] == "ctrl+shift+s")
 }
+
+@Test func chatSaveAndHandoffDoNotExposeLocalPathsOrMaskUnrelatedWork() {
+    let args: [String: Any] = ["action": "run_steps", "outputFile": "personal/report.pdf"]
+    #expect(activeWorkLabel(pendingRunCount: 1, toolName: "computer", toolArgs: args, streamingText: "收到了") == "正在操作电脑 · 保存并核对文件")
+    #expect(activeWorkLabel(pendingRunCount: 1, toolName: "computer", toolArgs: args, streamingText: "正在处理", controlLabel: "你在操作") == "你在操作")
+    #expect(activeWorkLabel(pendingRunCount: 1, toolName: "clekk_memory", toolArgs: nil, streamingText: nil, controlLabel: "你在操作") == "正在整理手机记忆")
+}
