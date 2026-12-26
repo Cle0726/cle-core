@@ -634,11 +634,14 @@ export function createBoardPanel(ports: BoardPanelPorts) {
       return empty("暂无");
     }
     const wrap = h("div", "pk-mb-cues");
+    const now = Date.now();
     for (const item of items) {
+      const remaining = number(item.expiresAt) - now;
+      const expiry = remaining > 0 ? ` · 还剩 ${formatDuration(remaining)}` : "";
       const cue = h(
           "div",
           "pk-mb-cue",
-          `<small>${item.fromChild ? "来自子会话：" : ""}${esc(item.title)} · ${item.kind === "ask_user" ? "等你回答" : "等你确认"} · ${clock(item.askedAt)}</small><p>${esc(item.text)}</p>`,
+          `<small>${item.fromChild ? "来自子会话：" : ""}${esc(item.title)} · ${item.kind === "ask_user" ? "等你回答" : "等你确认"} · ${clock(item.askedAt)}${expiry}</small><p>${esc(item.text)}</p>`,
         ),
         opts = h("div", "pk-mb-cue__opts"),
         go = button("去回答", () => {
