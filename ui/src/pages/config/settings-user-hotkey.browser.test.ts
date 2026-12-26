@@ -77,7 +77,7 @@ it("shows the native hotkey rejection as an accessible error and clears its stat
   expect(savePrefs).not.toHaveBeenCalled();
 
   await close.click();
-  await vi.waitFor(() => expect(status.textContent).toBe("已保存"));
+  await vi.waitFor(() => expect(status.textContent).toBe("快捷键已关闭"));
   expect(status.dataset.state).toBe("success");
   expect(savePrefs).toHaveBeenCalledWith({ hotkey: null });
 });

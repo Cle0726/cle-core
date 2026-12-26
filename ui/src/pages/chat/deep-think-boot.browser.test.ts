@@ -214,6 +214,61 @@ it.each([
   },
 );
 
+it("keeps the real menu on the unpressed layout anchor during composer press motion", async () => {
+  await page.viewport(1280, 800);
+  const frame = document.createElement("iframe");
+  frame.style.cssText = "width:1280px;height:800px;border:0";
+  document.body.append(frame);
+  const doc = frame.contentDocument!;
+  const win = frame.contentWindow!;
+  const style = doc.createElement("style");
+  style.textContent = css;
+  doc.head.append(style);
+  doc.body.innerHTML = `<div class="agent-chat__composer-actions" style="position:fixed;left:1000px;top:440px"></div>`;
+  const events = new EventTarget();
+  const boot = startDeepThink({
+    document: doc,
+    location: { search: "?session=agent:thinking:press-anchor" },
+    addEventListener: events.addEventListener.bind(events),
+    removeEventListener: events.removeEventListener.bind(events),
+    Pinkie: {},
+    __pinkieMotion: { reduce: true },
+  });
+  try {
+    const button = doc.querySelector<HTMLButtonElement>(".pinkie-deep-think__btn")!;
+    button.style.height = "28px";
+    button.style.margin = "0";
+    button.style.transition = "none";
+    button.style.transformOrigin = "15px 14px";
+    const stable = button.getBoundingClientRect();
+    // Keep the actual native motion declaration applied during the click to
+    // reproduce WebKit's stale press sample deterministically in Chromium too.
+    button.style.transform = "translate3d(0, 1px, 0) scale(0.97)";
+    const pressed = button.getBoundingClientRect();
+    expect(pressed.right).toBeLessThan(stable.right);
+    expect(pressed.top).toBeGreaterThan(stable.top);
+    button.click();
+    const shell = doc.querySelector<HTMLElement>("#pinkie-deep-think-menu")!;
+    const menu = doc.querySelector<HTMLElement>("#laolao-deep-think-menu")!;
+    await Promise.all(menu.getAnimations({ subtree: true }).map((a) => a.finished));
+    const bounds = menu.getBoundingClientRect();
+    expect(bounds.right).toBe(stable.right);
+    expect(bounds.bottom).toBe(stable.top - 8);
+    expect(shell.getBoundingClientRect().toJSON()).toEqual(bounds.toJSON());
+    expect(button.getBoundingClientRect().toJSON()).toEqual(pressed.toJSON());
+    expect(win.getComputedStyle(button).transform).not.toBe("none");
+    // Existing consumers can still reposition the shell while it is open.
+    shell.style.left = "22px";
+    expect(menu.getBoundingClientRect().x).toBe(22);
+    button.click();
+    expect(shell.isConnected).toBe(false);
+    expect(menu.isConnected).toBe(false);
+  } finally {
+    boot?.dispose();
+    frame.remove();
+  }
+});
+
 function rgba(value: string): number[] {
   const channels = value.match(/[\d.]+/g)?.map(Number) ?? [];
   expect(channels.length).toBeGreaterThanOrEqual(3);

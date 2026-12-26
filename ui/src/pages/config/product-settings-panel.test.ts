@@ -225,3 +225,244 @@ it.each([
     }
   },
 );
+
+it("keeps the legacy brand and model group attributes across rebuilding the settings panel", async () => {
+  document.documentElement.dataset.pinkieNativeGlass = "1";
+  const root = document.body.appendChild(document.createElement("div"));
+  const catalog = [
+    { provider: "anthropic", id: "claude-opus-4-6", name: "Claude Opus 4.6" },
+    { provider: "anthropic", id: "claude-sonnet-4-6", name: "Claude Sonnet 4.6" },
+    { provider: "openai", id: "gpt-5-4", name: "GPT-5.4" },
+    { provider: "google", id: "gemini-3-pro", name: "Gemini 3 Pro" },
+  ];
+  vi.stubGlobal("__laolaoModelPickerCatalog", {
+    load: async () => catalog,
+    present: () => catalog,
+    group: (m: (typeof catalog)[number]) => m.provider,
+    brand: (provider: string) =>
+      (({ anthropic: "claude", openai: "codex", google: "gemini" }) as Record<string, string>)[
+        provider
+      ],
+  });
+  const req = vi.fn(async (method) =>
+    method === "config.get"
+      ? {
+          hash: "rev",
+          config: { agents: { defaults: { model: { model: "anthropic/claude-opus-4-6" } } } },
+        }
+      : {},
+  );
+  for (let round = 0; round < 3; round++) {
+    const stop = mountSettingsUserCards(root, req);
+    try {
+      window.dispatchEvent(new Event("load"));
+      const picker = () =>
+        root.querySelector<HTMLButtonElement>(".pinkie-user-settings__model-button")!;
+      await vi.waitFor(() => expect(picker()?.disabled).toBe(false));
+      expect(picker().textContent).toBe("Claude Opus 4.6");
+      const brands = [...root.querySelectorAll<HTMLButtonElement>(".pinkie-user-settings__brand")];
+      expect(brands.map((b) => b.dataset.brand)).toEqual(["claude", "codex", "gemini"]);
+      const models = [
+        ...root.querySelectorAll<HTMLButtonElement>(".pinkie-user-settings__model-choice"),
+      ];
+      expect(models.map((b) => b.dataset.modelGroup)).toEqual([
+        "anthropic",
+        "anthropic",
+        "openai",
+        "google",
+      ]);
+      expect(
+        models.filter((b) => b.classList.contains("is-selected")).map((b) => b.textContent),
+      ).toEqual(["Claude Opus 4.6"]);
+      expect(models.map((b) => b.hidden)).toEqual([false, false, true, true]);
+    } finally {
+      stop();
+    }
+  }
+});
+
+it("uses a friendly legacy model label for an unknown configured route", async () => {
+  document.documentElement.dataset.pinkieNativeGlass = "1";
+  const root = document.body.appendChild(document.createElement("div"));
+  const catalog = [{ provider: "test", id: "other", name: "Other" }];
+  vi.stubGlobal("__laolaoModelPickerCatalog", {
+    load: async () => catalog,
+    present: () => catalog,
+    group: () => "Other",
+  });
+  const stop = mountSettingsUserCards(root, async (method) =>
+    method === "config.get"
+      ? {
+          hash: "rev",
+          config: { agents: { defaults: { model: { id: "private/gemini-3-6-pro" } } } },
+        }
+      : {},
+  );
+  try {
+    window.dispatchEvent(new Event("load"));
+    const picker = () =>
+      root.querySelector<HTMLButtonElement>(".pinkie-user-settings__model-button")!;
+    await vi.waitFor(() => expect(picker()?.disabled).toBe(false));
+    expect(picker().textContent).toBe("Gemini 3.6 Pro");
+  } finally {
+    stop();
+  }
+});
+
+it("serializes model, thinking and speed saves using fresh versioned snapshots and preserves a custom permission preset receipt", async () => {
+  document.documentElement.dataset.pinkieNativeGlass = "1";
+  const root = document.body.appendChild(document.createElement("div"));
+  const catalog = [
+    { provider: "test", id: "one", name: "One" },
+    { provider: "test", id: "two", name: "Two" },
+  ];
+  vi.stubGlobal("__laolaoModelPickerCatalog", {
+    load: async () => catalog,
+    present: () => catalog,
+    group: () => "Test",
+    brand: () => "crossmodel",
+  });
+  let config: Record<string, unknown> = {
+    agents: {
+      defaults: {
+        model: { primary: "test/one", fallbacks: ["test/fallback"] },
+        thinkingLevel: "low",
+        fastMode: false,
+        params: { unrelated: "keep" },
+      },
+    },
+    tools: { allow: ["custom_tool"] },
+    browser: { enabled: false },
+    unrelated: "keep",
+  };
+  let revision = 0;
+  let release: (() => void) | undefined;
+  const applied: Array<{ baseHash: unknown; config: Record<string, unknown> }> = [];
+  const req = vi.fn(async (method: string, params: Record<string, unknown>) => {
+    if (method === "config.get") {
+      return { hash: "rev-" + revision, config };
+    }
+    if (method === "config.apply") {
+      const next = JSON.parse(String(params.raw)) as Record<string, unknown>;
+      applied.push({ baseHash: params.baseHash, config: next });
+      if (revision === 0) {
+        await new Promise<void>((resolve) => {
+          release = resolve;
+        });
+      }
+      config = next;
+      revision++;
+      return { ok: true };
+    }
+    return {};
+  });
+  const stop = mountSettingsUserCards(root, req);
+  try {
+    window.dispatchEvent(new Event("load"));
+    const picker = () =>
+      root.querySelector<HTMLButtonElement>(".pinkie-user-settings__model-button")!;
+    await vi.waitFor(() => expect(picker()?.disabled).toBe(false));
+    const modelStatus = picker()
+      .closest("section")!
+      .querySelector<HTMLElement>(".pinkie-user-settings__status")!;
+    picker().click();
+    root.querySelector<HTMLButtonElement>('[data-ref="test/two"]')!.click();
+    await vi.waitFor(() => expect(applied).toHaveLength(1));
+    expect(modelStatus.dataset.state).toBe("busy");
+    expect(modelStatus.textContent).toBe("正在保存…");
+    expect(picker().textContent).toBe("One");
+    const btn = (name: string) =>
+      [...root.querySelectorAll("button")].find((b) => b.textContent === name)!;
+    btn("深").click();
+    btn("快速").click();
+    expect(applied).toHaveLength(1);
+    release!();
+    await vi.waitFor(() => expect(revision).toBe(3));
+    await vi.waitFor(() => expect(modelStatus.dataset.state).toBe("success"));
+    expect(picker().textContent).toBe("Two");
+    expect(btn("深").getAttribute("aria-pressed")).toBe("true");
+    expect(btn("快速").getAttribute("aria-pressed")).toBe("true");
+    expect(applied.map((a) => a.baseHash)).toEqual(["rev-0", "rev-1", "rev-2"]);
+    expect(config.agents).toEqual({
+      defaults: {
+        model: { primary: "test/two", fallbacks: ["test/fallback"] },
+        thinkingDefault: "high",
+        params: { fastMode: true, unrelated: "keep" },
+      },
+    });
+    expect(config.unrelated).toBe("keep");
+    const preset = root.querySelector<HTMLButtonElement>('[data-preset="work"]')!;
+    const presetStatus = preset
+      .closest("section")!
+      .querySelector<HTMLElement>(".pinkie-user-settings__status")!;
+    preset.click();
+    await vi.waitFor(() => expect(revision).toBe(4));
+    await vi.waitFor(() => expect(presetStatus.dataset.state).toBe("success"));
+    expect(presetStatus.textContent).toBe(
+      "预设已保存；高级设置里的单独权限规则仍保留，所以当前仍显示为自定义。",
+    );
+    expect(preset.getAttribute("aria-pressed")).toBe("false");
+    expect(
+      preset.closest("section")!.querySelector<HTMLElement>(".pinkie-user-settings__custom")!
+        .hidden,
+    ).toBe(false);
+    expect(config.tools).toEqual({
+      profile: "coding",
+      exec: { security: "allowlist" },
+      allow: ["custom_tool"],
+    });
+  } finally {
+    release?.();
+    stop();
+  }
+});
+
+it("retains confirmed settings when the gateway reconnects after apply and safely reports rejection", async () => {
+  document.documentElement.dataset.pinkieNativeGlass = "1";
+  const root = document.body.appendChild(document.createElement("div"));
+  let config = { agents: { defaults: { thinkingDefault: "low" } } };
+  let reject = true;
+  let disconnect = false;
+  const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
+  const req = vi.fn(async (method: string, params: Record<string, unknown>) => {
+    if (method === "config.get") {
+      if (disconnect) {
+        throw new Error("connection closed secret-fixture");
+      }
+      return { hash: "rev", config };
+    }
+    if (method === "config.apply") {
+      if (reject) {
+        return { ok: false, error: "gateway conflict secret-fixture" };
+      }
+      config = JSON.parse(String(params.raw)) as typeof config;
+      disconnect = true;
+      return { ok: true, restartRequired: true };
+    }
+    return {};
+  });
+  const stop = mountSettingsUserCards(root, req);
+  try {
+    window.dispatchEvent(new Event("load"));
+    const btn = (name: string) =>
+      [...root.querySelectorAll("button")].find((b) => b.textContent === name)!;
+    await vi.waitFor(() => expect(btn("浅")?.getAttribute("aria-pressed")).toBe("true"));
+    const status = btn("深")
+      .closest("section")!
+      .querySelector<HTMLElement>(".pinkie-user-settings__status")!;
+    btn("深").click();
+    await vi.waitFor(() => expect(status.dataset.state).toBe("error"));
+    expect(status.textContent).toBe("保存失败：设置刚刚有变化，请重新打开后再试。");
+    expect(warning.mock.calls).toEqual([["[pinkie] 设置操作没完成", "conflict"]]);
+    expect(btn("浅").getAttribute("aria-pressed")).toBe("true");
+    reject = false;
+    btn("深").click();
+    await vi.waitFor(() => expect(status.dataset.state).toBe("success"));
+    expect(status.textContent).toBe("已保存；重启网关后生效。");
+    expect(btn("深").getAttribute("aria-pressed")).toBe("true");
+    expect(warning).toHaveBeenCalledTimes(1);
+  } finally {
+    warning.mockRestore();
+    stop();
+  }
+});
