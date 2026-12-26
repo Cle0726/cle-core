@@ -1,0 +1,60 @@
+import CryptoKit
+import Foundation
+
+struct PocketTurn: Decodable, Identifiable {
+    let id: String
+    let stage, state: String
+    let since, at: Int64
+    let steps, failed: Int
+}
+
+struct PocketFile: Decodable, Identifiable {
+    let id, title, kind, run, sha: String
+    let v, size: Int
+    let at: Int64
+    let ready: Bool
+
+    var bytes: String { ByteCountFormatter.string(fromByteCount: Int64(self.size), countStyle: .file) }
+    var safeName: String {
+        let last = self.title.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last.map(String.init) ?? ""
+        return last.isEmpty || last.hasPrefix(".") || last.contains(where: { $0.isNewline }) ? "Pinkie.txt" : last
+    }
+}
+
+struct PocketShelf: Decodable {
+    var tasks: [PocketTurn] = []
+    var files: [PocketFile] = []
+}
+
+struct PocketWorkClient: Sendable {
+    let request: PinkieRequest
+
+    func list(_ session: String) async throws -> PocketShelf {
+        let data = try await self.request("pinkie.phone.desk", jsonText(["session": session]), 12)
+        return try JSONDecoder().decode(PocketShelf.self, from: data)
+    }
+
+    func fetch(_ file: PocketFile, session: String, progress: @Sendable (Int) async -> Void) async throws -> URL {
+        struct Part: Decodable { let offset: Int; let data: Data }
+        let invalid = PinkieProblem(text: "文件不完整，请重新下载。")
+        guard file.ready, (0...20 * 1024 * 1024).contains(file.size) else { throw invalid }
+        var contents = Data()
+        while contents.count < file.size {
+            try Task.checkCancellation()
+            let params = jsonText(["session": session, "id": file.id, "v": file.v, "offset": contents.count])
+            let raw = try await self.request("pinkie.phone.chunk", params, 20)
+            let part = try JSONDecoder().decode(Part.self, from: raw)
+            guard part.offset == contents.count, !part.data.isEmpty, part.data.count <= min(262144, file.size - contents.count) else { throw invalid }
+            contents.append(part.data)
+            await progress(contents.count)
+        }
+        try Task.checkCancellation()
+        let actual = SHA256.hash(data: contents).map { String(format: "%02x", $0) }.joined()
+        guard actual == file.sha else { throw invalid }
+        let base = FileManager.default.temporaryDirectory.appendingPathComponent("Pinkie-" + UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+        let url = base.appendingPathComponent(file.safeName)
+        try contents.write(to: url, options: [.atomic, .completeFileProtection])
+        return url
+    }
+}

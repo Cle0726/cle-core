@@ -3,7 +3,7 @@ import SwiftUI
 
 struct HomeView: View {
     enum Sheet: String, Identifiable {
-        case chats, menu, actions, memory
+        case chats, menu, tasks, works, memory
         var id: String { self.rawValue }
     }
 
@@ -16,6 +16,7 @@ struct HomeView: View {
     @State private var full = false
     @State private var plans = false
     /// The menu closes first; two sheets cannot swap in one step.
+    @State private var takeAfterSheet = false
     @State private var plansAfterMenu = false
     @State private var memoryAfterMenu = false
     /// The user closed the small window for this piece of work; the next one shows it again.
@@ -74,7 +75,11 @@ struct HomeView: View {
             if previous == 0, now > 0 { self.fold(true, manual: false) }
         }
         .sheet(item: self.$sheet, onDismiss: {
-            if self.plansAfterMenu {
+            if self.takeAfterSheet {
+                self.takeAfterSheet = false
+                self.takeOnOpen = true
+                self.full = true
+            } else if self.plansAfterMenu {
                 self.plansAfterMenu = false
                 self.plans = true
             } else if self.memoryAfterMenu {
@@ -85,18 +90,15 @@ struct HomeView: View {
             switch sheet {
             case .chats: ChatsSheet(model: self.model) { self.sheet = nil }.presentationDetents([.medium, .large])
             case .memory: MemorySheet(model: self.model) { self.sheet = nil }.presentationDetents([.fraction(0.76), .large])
-            case .actions:
-                PaneSheet(title: "对话摘录") {
-                    if let chat = self.model.chat {
-                        ClippingDesk(chat: chat, saved: self.model.memory.savedPlaybooks, onPick: self.pick)
-                            .id(chat.sessionKey)
-                    }
+            case .tasks, .works:
+                if let chat = self.model.chat {
+                    PocketDesk(model: self.model, chat: chat, start: sheet == .tasks ? 0 : 1, onPick: self.pick, onTake: {
+                        self.takeAfterSheet = true
+                        self.sheet = nil
+                    }, onReturn: { self.sheet = nil })
+                    .id((self.model.computerId ?? "") + ":" + chat.sessionKey)
+                    .presentationDetents([.fraction(0.76), .large])
                 }
-                .task(id: self.connected) {
-                    guard self.connected else { return }
-                    await self.model.memory.refreshPlaybooks()
-                }
-                .presentationDetents([.fraction(0.72), .large])
             case .menu:
                 MenuSheet(model: self.model, onMemory: {
                     self.memoryAfterMenu = true
@@ -186,7 +188,7 @@ struct HomeView: View {
 
     @ViewBuilder private var conversation: some View {
         if let chat = self.model.chat {
-            ChatPane(chat: chat, cards: self.model.cards, memory: self.model.memory, member: self.model.membership, onPlans: { self.plans = true }, onOpen: { self.card = $0 }, onActions: { self.sheet = .actions }, onChats: { self.sheet = .chats }, onMemory: { self.sheet = .memory }, onSchedule: { self.timetable.shown = true })
+            ChatPane(chat: chat, cards: self.model.cards, memory: self.model.memory, member: self.model.membership, onPlans: { self.plans = true }, onOpen: { self.card = $0 }, onTasks: { self.sheet = .tasks }, onWorks: { self.sheet = .works }, onChats: { self.sheet = .chats }, onMemory: { self.sheet = .memory }, onSchedule: { self.timetable.shown = true })
         } else {
             ProgressView("正在连接电脑…").font(.subheadline).foregroundStyle(Glass.inkSoft)
         }
