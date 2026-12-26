@@ -467,6 +467,9 @@ private struct MenuSheet: View {
             if self.profile {
                 PersonalEditor(memory: self.model.memory, connected: self.host != nil, username: self.model.session?.username ?? "")
                     .id(self.host)
+                if self.host != nil, let usage = self.model.memory.profile?.latestUsage {
+                    UsageCell(usage: usage)
+                }
             }
             if let member = self.model.membership { MembershipCell(member: member, onUpgrade: self.onPlans) }
             if let refused = self.model.uninvited {
