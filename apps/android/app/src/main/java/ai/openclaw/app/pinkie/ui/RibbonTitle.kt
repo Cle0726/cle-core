@@ -10,6 +10,8 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -30,6 +32,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontStyle
@@ -53,6 +56,8 @@ internal fun RibbonTitle(
   points: Float = 34f,
   working: Boolean = false,
   state: Signature = Signature.Name,
+  scope: String? = null,
+  tool: String? = null,
 ) {
   val color = accent(isSystemInDarkTheme())
   val context = LocalContext.current
@@ -65,23 +70,30 @@ internal fun RibbonTitle(
   var shown by remember(cue) { mutableStateOf(Signature.Name) }
   var finger by remember(cue) { mutableStateOf<Float?>(null) }
   var resume by remember(cue) { mutableFloatStateOf(0f) }
-  LaunchedEffect(cue, state) {
-    delay(state.delayFrom(shown))
+  val candidate = scope?.let { state.caption(it, tool) }
+  var caption by remember(cue, scope) { mutableStateOf(scope) }
+  LaunchedEffect(cue, state, candidate) {
+    // One clock for picture and words, even when two tools share the same picture.
+    delay(if (state == shown && candidate != caption) 480L else state.delayFrom(shown))
     resume = 0f
     shown = state
+    caption = candidate
   }
   // A burst of different short commands should still acknowledge the start of work.
   val busy = state.busy
   LaunchedEffect(cue, busy) {
     if (busy) {
       delay(300)
-      if (!shown.busy) shown = Signature.Thinking
+      if (!shown.busy) {
+        shown = Signature.Thinking
+        if (scope != null) caption = Signature.Thinking.label
+      }
     }
   }
   Box(
     Modifier
       .size((points * 3.52f).dp, (points * 1.37f).dp)
-      .semantics { contentDescription = if (shown == Signature.Name) "Pinkie" else "Pinkie · ${shown.label}" }
+      .semantics { contentDescription = caption?.let { "Pinkie · $it" } ?: "Pinkie" }
       .pointerInput(cue) {
         detectHorizontalDragGestures(
           onDragStart = { finger = ribbonPosition(it.x, size.width) },
@@ -107,6 +119,26 @@ internal fun RibbonTitle(
             }
           InkFrame(art, frame, color.toArgb(), duration, finger, resume, working)
         }
+      }
+    }
+  }
+  if (scope != null) {
+    Crossfade(
+      targetState = caption ?: scope,
+      modifier = Modifier.clearAndSetSemantics { },
+      animationSpec = tween(255),
+      label = "ink caption",
+    ) { text ->
+      val idle = text == scope
+      Box(Modifier.width((points * 3.52f).dp), contentAlignment = Alignment.Center) {
+        Text(
+          text,
+          style = MaterialTheme.typography.labelSmall,
+          color = if (idle) LocalGlass.current.inkSoft else color,
+          fontWeight = if (idle) FontWeight.Normal else FontWeight.SemiBold,
+          fontSize = if (idle) 11.sp else 13.sp,
+          maxLines = 1,
+        )
       }
     }
   }

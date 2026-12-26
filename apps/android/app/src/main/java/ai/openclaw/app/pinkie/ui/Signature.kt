@@ -9,7 +9,7 @@ internal enum class Signature(
   Search("正在搜索"),
   Memory("正在回忆"),
   Read("正在阅读"),
-  Write("正在写作或运行代码"),
+  Write("正在写作"),
   Pointer("正在操作电脑"),
   Paint("正在绘制"),
   Reply("正在回复"),
@@ -20,6 +20,35 @@ internal enum class Signature(
   Failed("执行失败"),
   Stopped("已停止"),
   ;
+
+  // Keep the one-line caption about the action, not the identity of the tool.
+  fun caption(
+    scope: String,
+    tool: String?,
+  ): String =
+    when (this) {
+      Name -> scope
+      Memory -> "正在查$scope"
+      Search -> if (tool == "code_search") "正在搜代码" else "正在搜索网页"
+      Read ->
+        when (tool) {
+          "read" -> "正在读文件"
+          "school_timetable" -> "正在看课表"
+          "web_fetch", "browser" -> "正在看网页"
+          else -> label
+        }
+      Write ->
+        when (tool) {
+          "exec", "process", "bash" -> "正在运行命令"
+          "write", "edit", "apply_patch", "code_edit" -> "正在写文件"
+          "clekk_memory" -> "正在整理记忆"
+          "phone_card" -> "正在写确认卡"
+          "ask_user" -> "正在准备问题"
+          "daily_briefing" -> "正在写简报"
+          else -> label
+        }
+      else -> label
+    }
 
   val busy: Boolean
     get() = this != Name && this != Offline && this != Control && this != Waiting && endingMs == 0L

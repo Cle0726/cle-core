@@ -55,6 +55,22 @@ class InkStateTest {
   }
 
   @Test
+  fun oneLineExplainsTheActionWithoutLosingTheIdleScope() {
+    for (scope in listOf("手机记忆", "电脑记忆")) {
+      assertEquals(scope, Signature.Name.caption(scope, "read"))
+      assertEquals("正在查$scope", Signature.Memory.caption(scope, "memory_get"))
+      assertEquals("正在读文件", Signature.Read.caption(scope, "read"))
+      assertEquals("正在看网页", Signature.Read.caption(scope, "web_fetch"))
+      assertEquals("正在搜索网页", Signature.Search.caption(scope, "web_search"))
+      assertEquals("正在搜代码", Signature.Search.caption(scope, "code_search"))
+      assertEquals("正在运行命令", Signature.Write.caption(scope, "exec"))
+      assertEquals("正在写文件", Signature.Write.caption(scope, "edit"))
+      assertEquals("等你确认", Signature.Waiting.caption(scope, "exec"))
+      assertTrue(Signature.entries.all { it.caption(scope, "unclassified").length in 1..7 })
+    }
+  }
+
+  @Test
   fun shortToolGapsAreAbsorbedButHandoffsAreImmediate() {
     assertEquals(0L, Signature.Read.delayFrom(Signature.Read))
     assertTrue(Signature.Search.delayFrom(Signature.Read) > 400L)

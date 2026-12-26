@@ -25,6 +25,21 @@ import Testing
     }
 }
 
+@Test func titleExplainsActionsWithoutLosingTheIdleScope() {
+    for scope in ["手机记忆", "电脑记忆"] {
+        #expect(InkState.name.caption(scope: scope, tool: "read") == scope)
+        #expect(InkState.memory.caption(scope: scope, tool: "memory_get") == "正在查\(scope)")
+        #expect(InkState.read.caption(scope: scope, tool: "read") == "正在读文件")
+        #expect(InkState.read.caption(scope: scope, tool: "web_fetch") == "正在看网页")
+        #expect(InkState.search.caption(scope: scope, tool: "web_search") == "正在搜索网页")
+        #expect(InkState.search.caption(scope: scope, tool: "code_search") == "正在搜代码")
+        #expect(InkState.write.caption(scope: scope, tool: "exec") == "正在运行命令")
+        #expect(InkState.write.caption(scope: scope, tool: "edit") == "正在写文件")
+        #expect(InkState.waiting.caption(scope: scope, tool: "exec") == "等你确认")
+        #expect(InkState.allCases.allSatisfy { (1...7).contains($0.caption(scope: scope, tool: "unclassified").count) })
+    }
+}
+
 @Test func titleAbsorbsShortPausesAndHandlesHandoffsImmediately() {
     #expect(InkState.read.delayMs(from: .read) == 0)
     #expect(InkState.search.delayMs(from: .read) > 400)

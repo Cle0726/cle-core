@@ -215,9 +215,10 @@ struct HomeView: View {
             Button { self.sheet = .chats } label: {
                 VStack(spacing: 0) {
                     let key = self.model.chat?.sessionKey ?? phoneMain(self.model.mainKey)
-                    SessionRibbon(cue: key, state: self.inkState, event: self.model.chat?.lastRunEnding)
+                    SessionRibbon(
+                        cue: key, state: self.inkState, tool: self.model.chat?.pendingToolCalls.last?.name,
+                        event: self.model.chat?.lastRunEnding)
                         .id(key)
-                    Text(chatScope(key)).font(.caption2).foregroundStyle(Glass.inkSoft)
                 }.contentShape(.rect)
             }
             .buttonStyle(Jelly(down: 0.96))
@@ -235,11 +236,14 @@ struct HomeView: View {
 private struct SessionRibbon: View {
     let cue: String
     let state: InkState
+    let tool: String?
     let event: OpenClawChatViewModel.RunEnding?
     @State private var ending: InkState?
 
     var body: some View {
-        RibbonTitle(cue: self.cue, state: self.state == .name ? self.ending ?? self.state : self.state)
+        RibbonTitle(
+            cue: self.cue, state: self.state == .name ? self.ending ?? self.state : self.state,
+            scope: chatScope(self.cue), tool: self.tool)
             .onChange(of: self.event) {
                 guard let event, event.session == self.cue, self.state == .name else { return }
                 self.ending = InkState.ending(event.state)
