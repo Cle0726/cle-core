@@ -113,6 +113,10 @@ import {
 import type { CompactionEventPayload } from "./context-compaction.ts";
 import { exportChatMarkdown } from "./export.ts";
 import { createNativeLiveVoice } from "./live-voice-native.ts";
+import {
+  createMessageActionsBridge,
+  type MessageActionsBridgeTarget,
+} from "./message-actions-bridge.ts";
 import { isChatPaneBusy } from "./message-actions-helpers.ts";
 import {
   createMessageActionsRuntime,
@@ -907,6 +911,12 @@ class ChatPane extends LitElement {
     // K6-3c controller above is data-only for. No-ops while legacy
     // laolao-context-compact.js is still active (defaultIsLegacyActive).
     chatState.addCleanup(attachContextCompactPane(compactionController));
+    // This private native bridge shares the message-action read lease even
+    // while the public compatibility global is owned by the legacy script.
+    // It never grants a sidebar transport to an adopt/send/write operation.
+    const adoptedHistory = createMessageActionsBridge(
+      window as unknown as MessageActionsBridgeTarget,
+    );
     const sideBySideController = startSideBySideController({
       isActive: () => this.active,
       getSessionKey: () => this.state?.sessionKey ?? "",
@@ -921,11 +931,18 @@ class ChatPane extends LitElement {
         }
         return client.request(method, params);
       },
-      onAdopted: (key) => {
+      onAdopted: (key, leaf) => {
         const state = this.state;
-        if (state && state === pageState && state.connected && state.sessionKey === key) {
-          void loadChatHistory(state);
+        if (!state || state !== pageState || state.sessionKey !== key) {
+          return;
         }
+        if (state.connected && typeof state.client?.request === "function") {
+          return loadChatHistory(state);
+        }
+        // Adoption may succeed on the context gateway while the pane client is
+        // temporarily absent. Refresh that same pane through the existing
+        // guarded, read-only sidebar path; stale or busy panes are left intact.
+        return adoptedHistory.reloadHistory(this, key, leaf);
       },
       getMode: () => document.documentElement.getAttribute("data-laolao-mode") ?? undefined,
       getCurrentModel: () => {
