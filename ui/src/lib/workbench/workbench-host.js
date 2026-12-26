@@ -567,8 +567,15 @@ export function mountNativeWorkbench(life, loadWorkbenchMonaco) {
     }
     contextSoon();
   }
-  const persistTabs = () => core.persistTabs(store, state);
-  const restoreTabs = () => core.restoreTabs(store, state, activate);
+  // Resolve each method at call time: a legacy host or a later boot can publish
+  // a partial owner after this shell has been mounted. A claimed operation never
+  // falls through, even when the public owner rejects or returns undefined.
+  const tabMethod = (name) => {
+    const registered = window.Pinkie?.workbench?.tabLifecycle?.[name];
+    return typeof registered === "function" ? registered : tabLifecycle[name];
+  };
+  const persistTabs = () => tabMethod("persistTabs")(store, state);
+  const restoreTabs = () => tabMethod("restoreTabs")(store, state, activate);
   /* ───────── 资源管理器 ───────── */
   const loadingDirs = new Set();
   function treeContext() {
@@ -1296,12 +1303,10 @@ export function mountNativeWorkbench(life, loadWorkbenchMonaco) {
   const findTab = (path) => core.findTab(state, path);
 
   async function openFile(path, options = {}) {
-    const registered = window.Pinkie?.workbench?.tabLifecycle?.openFile;
-    const open = typeof registered === "function" ? registered : core.openFile;
-    return open({ state, activate, disposeTab }, path, options);
+    return tabMethod("openFile")({ state, activate, disposeTab }, path, options);
   }
   const pinTab = (path) => {
-    if (core.pinTab(state, path)) {
+    if (tabMethod("pinTab")(state, path)) {
       renderTabs();
     }
   };
@@ -1557,7 +1562,7 @@ export function mountNativeWorkbench(life, loadWorkbenchMonaco) {
     } catch {}
   }
   const closeTab = (path, force) =>
-    tabLifecycle.closeTab(
+    tabMethod("closeTab")(
       {
         state,
         editor,
@@ -1576,7 +1581,7 @@ export function mountNativeWorkbench(life, loadWorkbenchMonaco) {
       force,
     );
   const closeAllTabs = (force) =>
-    tabLifecycle.closeAllTabs(
+    tabMethod("closeAllTabs")(
       {
         state,
         editor,
@@ -1760,7 +1765,7 @@ export function mountNativeWorkbench(life, loadWorkbenchMonaco) {
     return core.openDiff({ state, rpc, toast, loadMonaco, createModelFromText, openDiffTab }, path);
   }
   function openDiffTab(spec) {
-    return core.openDiffTab({ state, activate, disposeTab }, spec);
+    return tabMethod("openDiffTab")({ state, activate, disposeTab }, spec);
   }
   async function refreshGit() {
     if (!state.key || !state.visible) {

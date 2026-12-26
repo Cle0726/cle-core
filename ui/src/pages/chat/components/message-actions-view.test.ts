@@ -117,6 +117,120 @@ describe("native retry model catalog presentation", () => {
   });
 });
 
+describe("native message menu dismissal lifecycle", () => {
+  const connectedActions = () => {
+    const act = vi.fn(async () => undefined);
+    const rate = vi.fn(async () => undefined);
+    const host = mount({
+      runtime: { rating: () => null, act, rate } as unknown as MessageActionsRuntime,
+      models: [{ provider: "openai", id: "gpt-5.2", name: "GPT-5.2" }],
+    });
+    document.body.append(host);
+    return { host, act, rate };
+  };
+  const retry = (host: HTMLElement) =>
+    host.querySelector<HTMLButtonElement>('[aria-label="换个模型重新回答"]')!;
+  const menu = () => document.querySelector<HTMLElement>(".pinkie-msg-menu");
+  const pointer = (target: Element) =>
+    target.dispatchEvent(new Event("pointerdown", { bubbles: true, cancelable: true }));
+  const escape = (target: Element) =>
+    target.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+
+  it("keeps inside pointerdown, captures Escape with opener focus, and releases Escape afterward", () => {
+    const { host, act } = connectedActions();
+    const opener = retry(host);
+    opener.click();
+    const popup = menu()!;
+    const first = popup.querySelector<HTMLButtonElement>(".pinkie-msg-menu__item")!;
+    expect(document.activeElement).toBe(first);
+    pointer(first);
+    expect(menu()).toBe(popup);
+
+    const afterCapture = vi.fn();
+    document.body.addEventListener("keydown", afterCapture);
+    try {
+      escape(first);
+      expect(menu()).toBeNull();
+      expect(document.activeElement).toBe(opener);
+      expect(afterCapture).not.toHaveBeenCalled();
+      expect(act).not.toHaveBeenCalled();
+      escape(opener);
+      expect(afterCapture).toHaveBeenCalledOnce();
+    } finally {
+      document.body.removeEventListener("keydown", afterCapture);
+    }
+  });
+
+  it("dismisses on outside pointerdown without consuming the event or stealing focus", () => {
+    const { host, act } = connectedActions();
+    const outside = document.createElement("button");
+    document.body.append(outside);
+    retry(host).click();
+    const afterCapture = vi.fn();
+    outside.addEventListener("pointerdown", afterCapture);
+    outside.focus();
+    expect(pointer(outside)).toBe(true);
+    expect(menu()).toBeNull();
+    expect(document.activeElement).toBe(outside);
+    expect(afterCapture).toHaveBeenCalledOnce();
+    expect(act).not.toHaveBeenCalled();
+  });
+
+  it("replaces the old listeners, ignores a detached stale row, and closes feedback without rating", () => {
+    const { host, act, rate } = connectedActions();
+    const add = vi.spyOn(document, "addEventListener");
+    const remove = vi.spyOn(document, "removeEventListener");
+    retry(host).click();
+    const old = menu()!;
+    const stale = old.querySelector<HTMLButtonElement>(".pinkie-msg-menu__item")!;
+    const feedback = host.querySelector<HTMLButtonElement>('[aria-label="不太好"]')!;
+    feedback.click();
+    const current = menu()!;
+    expect(current).not.toBe(old);
+    expect(old.isConnected).toBe(false);
+    const calls = (spy: typeof add, type: string) =>
+      spy.mock.calls.filter(([event, , capture]) => event === type && capture === true).length;
+    for (const type of ["keydown", "pointerdown"]) {
+      expect(calls(add, type)).toBe(2);
+      expect(calls(remove, type)).toBe(1);
+    }
+    stale.click();
+    expect(menu()).toBe(current);
+    expect(act).not.toHaveBeenCalled();
+    const field = current.querySelector("textarea")!;
+    expect(document.activeElement).toBe(field);
+    escape(field);
+    expect(menu()).toBeNull();
+    expect(document.activeElement).toBe(feedback);
+    expect(rate).not.toHaveBeenCalled();
+    for (const type of ["keydown", "pointerdown"]) {
+      expect(calls(remove, type)).toBe(2);
+    }
+  });
+
+  it.each(["opener", "popup"])(
+    "tears down when the %s is removed from the document",
+    async (which) => {
+      const { host, act } = connectedActions();
+      const remove = vi.spyOn(document, "removeEventListener");
+      retry(host).click();
+      if (which === "opener") {
+        host.remove();
+      } else {
+        menu()!.remove();
+      }
+      await flush();
+      expect(menu()).toBeNull();
+      for (const type of ["keydown", "pointerdown"]) {
+        expect(
+          remove.mock.calls.filter(([event, , capture]) => event === type && capture === true),
+        ).toHaveLength(1);
+      }
+      expect(act).not.toHaveBeenCalled();
+    },
+  );
+});
+
 describe("并排再答 key", () => {
   it("sits after the regenerate split, before copy, with the legacy two-column icon", () => {
     const host = mount({ sideBySide: { startComparison: vi.fn() } });

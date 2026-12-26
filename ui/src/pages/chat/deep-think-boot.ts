@@ -74,6 +74,7 @@ const PANE = "openclaw-chat-pane";
 const MODES = new Set(["chat", "project", "thinking", "learning", "unrestricted", "metre"]);
 const MODE_SESSION = /^agent:(main|project|thinking|learning|unrestricted|metre):/;
 const POLL_MS = 700;
+const STATUS_POLL_MS = 900;
 const SPARK =
   `<svg class="${B}__spark laolao-deep-think-btn__spark" aria-hidden="true" viewBox="0 0 24 24">` +
   '<path d="M12 2.7l2.1 6.15L20.3 11l-6.2 2.15L12 19.3l-2.1-6.15L3.7 11l6.2-2.15L12 2.7Z"/>' +
@@ -281,7 +282,11 @@ export function startDeepThink(target: DeepThinkTarget): DeepThinkBoot | null {
   let disposed = false;
   let preparing = false;
   let collabMarker: HTMLElement | null = null;
-  let collabMarkerWatch: { disconnect?: () => void } | undefined;
+  type CollabMarkerWatch = {
+    disconnect?: () => void;
+    observe?: (target: Node, options: MutationObserverInit) => void;
+  };
+  let collabMarkerWatch: CollabMarkerWatch | undefined;
   const el = (tag: string, className: string, text?: string): HTMLElement => {
     const node = doc.createElement(tag);
     node.className = className;
@@ -605,18 +610,39 @@ export function startDeepThink(target: DeepThinkTarget): DeepThinkBoot | null {
               target: Node,
               callback: MutationCallback,
               options: MutationObserverInit,
-            ) => { disconnect?: () => void } | undefined;
+            ) => CollabMarkerWatch | undefined;
           }
         | undefined;
+      // The legacy script publishes its ownership stylesheet directly in head.
+      // Observe those direct additions, plus src/type on individual scripts
+      // (including parked tags). Never watch the streaming conversation tree;
+      // the existing composer poll and send guard cover other late ownership.
+      const observedScripts = new WeakSet<HTMLScriptElement>();
+      const watchScripts = () => {
+        for (const script of doc.querySelectorAll<HTMLScriptElement>(
+          `head > script, ${DEEP_THINK_SCRIPT}`,
+        )) {
+          if (!observedScripts.has(script)) {
+            observedScripts.add(script);
+            collabMarkerWatch?.observe?.(script, {
+              attributes: true,
+              attributeFilter: ["src", "type"],
+            });
+          }
+        }
+      };
       collabMarkerWatch = domWatch?.observe?.(
-        doc.documentElement,
+        doc.head,
         () => {
           if (legacyActive()) {
             dropCollabMarker();
+          } else {
+            watchScripts();
           }
         },
-        { childList: true, subtree: true, attributes: true, attributeFilter: ["src", "type"] },
+        { childList: true },
       );
+      watchScripts();
     }
   };
   const unmount = () => {
@@ -917,6 +943,15 @@ export function startDeepThink(target: DeepThinkTarget): DeepThinkBoot | null {
       return result;
     },
   });
+  let watch: ReturnType<Poll>;
+  let statusWatch: ReturnType<Poll>;
+  const stopPolling = () => {
+    const mountPoll = watch;
+    const statusPoll = statusWatch;
+    watch = statusWatch = undefined;
+    mountPoll?.stop?.();
+    statusPoll?.stop?.();
+  };
   const dispose = () => {
     if (disposed) {
       return;
@@ -929,7 +964,7 @@ export function startDeepThink(target: DeepThinkTarget): DeepThinkBoot | null {
     doc.removeEventListener("click", onClick, true);
     doc.removeEventListener("keydown", onKeydown, true);
     doc.removeEventListener("pointerdown", onPointerdown, true);
-    watch?.stop?.();
+    stopPolling();
     unmount();
     if (Object.getOwnPropertyDescriptor(pinkie, "deepThink")?.get?.() === api) {
       Reflect.deleteProperty(pinkie, "deepThink");
@@ -945,14 +980,27 @@ export function startDeepThink(target: DeepThinkTarget): DeepThinkBoot | null {
   });
 
   const poll = (pinkie.domWatch as { poll?: Poll } | undefined)?.poll;
-  const watch = poll?.(() => {
+  const yieldToLegacy = () => {
+    panels.reset();
+    stopPolling();
+  };
+  watch = poll?.(() => {
     if (!mount() && legacyActive()) {
-      panels.reset();
-      watch?.stop?.();
+      yieldToLegacy();
     } else {
-      panels.refresh();
+      panels.refresh(false, "work");
     }
   }, POLL_MS);
+  // Legacy progress has its own 900ms clock, independent of composer re-render
+  // and work polling. The panel's pending/lease guards coalesce slow reads.
+  statusWatch = poll?.(() => {
+    if (legacyActive()) {
+      unmount();
+      yieldToLegacy();
+    } else {
+      panels.refresh(false, "status");
+    }
+  }, STATUS_POLL_MS);
 
   mount();
 

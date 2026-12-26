@@ -108,6 +108,7 @@ type ChatComposerProps = {
   /** K6-8d native side-by-side toggle + model-pair row, inlined into
    * `.agent-chat__composer-actions` next to the primary send controls. */
   sideBySideControls?: TemplateResult | typeof nothing;
+  sideBySideSendLabel?: string | null;
   getDraft?: () => string;
   onDraftChange: (next: string) => void;
   onRequestUpdate?: () => void;
@@ -1839,6 +1840,7 @@ export type ChatRunControlsProps = {
   onToggleVoice?: () => void;
   /** K6 queue-steer: "queue" marks the send button as "本轮结束后发". */
   followUpMode?: FollowUpMode;
+  sideBySideSendLabel?: string | null;
   showPrimary?: boolean;
   showSecondary?: boolean;
 };
@@ -1846,6 +1848,8 @@ export type ChatRunControlsProps = {
 function renderChatPrimaryActions(props: ChatRunControlsProps) {
   const hasComposedContent = Boolean(props.draft.trim() || props.hasAttachments);
   const sendQueueClass = props.followUpMode === "queue" ? " chat-send-btn--queue" : "";
+  // Match the legacy exclusion of queue, stop and voice buttons.
+  const comparisonLabel = sendQueueClass ? undefined : props.sideBySideSendLabel || undefined;
   const storeDraftAndSend = () => {
     if (props.draft.trim()) {
       props.onStoreDraft(props.draft);
@@ -1902,12 +1906,13 @@ function renderChatPrimaryActions(props: ChatRunControlsProps) {
         ? html`
             ${hasComposedContent
               ? html`
-                  <openclaw-tooltip .content=${t("chat.runControls.queue")}>
+                  <openclaw-tooltip .content=${comparisonLabel ?? t("chat.runControls.queue")}>
                     <button
                       class="chat-send-btn${sendQueueClass}"
                       @click=${storeDraftAndSend}
                       ?disabled=${!props.connected || props.sending}
-                      aria-label=${t("chat.runControls.queueMessage")}
+                      aria-label=${comparisonLabel ?? t("chat.runControls.queueMessage")}
+                      title=${ifDefined(comparisonLabel)}
                     >
                       ${icons.send}
                       <span class="agent-chat__control-label">${t("chat.runControls.queue")}</span>
@@ -1920,15 +1925,18 @@ function renderChatPrimaryActions(props: ChatRunControlsProps) {
         : hasComposedContent || !props.onToggleVoice
           ? html`
               <openclaw-tooltip
-                .content=${props.isBusy ? t("chat.runControls.queue") : t("chat.runControls.send")}
+                .content=${comparisonLabel ??
+                (props.isBusy ? t("chat.runControls.queue") : t("chat.runControls.send"))}
               >
                 <button
                   class="chat-send-btn${sendQueueClass}"
                   @click=${storeDraftAndSend}
                   ?disabled=${!props.connected || props.sending}
-                  aria-label=${props.isBusy
+                  aria-label=${comparisonLabel ??
+                  (props.isBusy
                     ? t("chat.runControls.queueMessage")
-                    : t("chat.runControls.sendMessage")}
+                    : t("chat.runControls.sendMessage"))}
+                  title=${ifDefined(comparisonLabel)}
                 >
                   ${icons.send}
                   <span class="agent-chat__control-label"
@@ -2309,6 +2317,7 @@ export function renderChatComposer(props: ChatComposerProps) {
     onStoreDraft: () => {},
     onToggleVoice: props.onToggleRealtimeTalk ? handleVoicePrimaryAction : undefined,
     followUpMode: props.followUp?.mode,
+    sideBySideSendLabel: props.sideBySideSendLabel,
   };
   const slashMenuVisible = canCompose && isSlashMenuVisible(state);
   const activeSlashMenuOptionId = getActiveSlashMenuOptionId(state, props.paneId);

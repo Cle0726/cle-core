@@ -106,7 +106,11 @@ export function createWorkbenchElements({
   );
   tabsMore.hidden = true;
   tabsBar.append(tabsList, tabsMore, tabsActions, benchTools);
-  const updateTabsOverflow = () => updateOverflow(tabsList, tabsMore);
+  const updateTabsOverflow = () => {
+    const registered = window.Pinkie?.workbench?.tabLifecycle?.updateTabsOverflow;
+    const update = typeof registered === "function" ? registered : updateOverflow;
+    return update(tabsList, tabsMore);
+  };
   tabsList.addEventListener("scroll", updateTabsOverflow, { passive: true });
   resize(updateTabsOverflow).observe(tabsList);
   const crumbs = el("div", "pk-wb-crumbs");

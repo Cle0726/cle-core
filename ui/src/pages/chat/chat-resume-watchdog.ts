@@ -8,6 +8,8 @@ import { record } from "./chat-resume-history.ts";
 const STATE = "data-laolao-watchdog-state";
 const MESSAGE = "data-laolao-watchdog-message";
 const RETRY = "上游波动，碧琪正在自动重试…";
+const RECOVERED = "连接已恢复，当前回复已同步";
+const RECOVERED_MS = 1800;
 const NO_PLUGIN = "碧琪的核心插件没有加载，这次失败不会自动重试。请重启碧琪；还不行就重新安装。";
 const delays = [300, 700, 1200, 2000, 3000];
 const unknownMethod = (error: unknown) =>
@@ -17,19 +19,24 @@ export function installResumeWatchdog(lease: () => ResumeTarget | null, legacy: 
   let disposed = false;
   let sequence = 0;
   let pending: number | undefined;
+  let recoveredTimer: number | undefined;
   let checkedOwner: unknown;
   let checkedMethod: unknown;
   let pluginMissing = false;
   let checking = false;
   let lastError = "";
   let owned: { state: string; message: string } | undefined;
+  let retryOwner: ResumeTarget | undefined;
   const roots = () => [document.documentElement, document.body].filter(Boolean);
   const cancel = () => {
     sequence++;
     window.clearTimeout(pending);
     pending = undefined;
+    window.clearTimeout(recoveredTimer);
+    recoveredTimer = undefined;
   };
   const clear = () => {
+    retryOwner = undefined;
     if (owned) {
       for (const el of roots()) {
         if (el.getAttribute(STATE) === owned.state && el.getAttribute(MESSAGE) === owned.message) {
@@ -40,7 +47,7 @@ export function installResumeWatchdog(lease: () => ResumeTarget | null, legacy: 
       owned = undefined;
     }
   };
-  const publish = (state: string, message: string) => {
+  const publish = (state: string, message: string, retry?: ResumeTarget) => {
     if (disposed || legacy()) {
       return;
     }
@@ -49,6 +56,11 @@ export function installResumeWatchdog(lease: () => ResumeTarget | null, legacy: 
         (el) => el.getAttribute(STATE) === state && el.getAttribute(MESSAGE) === message,
       )
     ) {
+      // An equal foreign marker is not ours. A repeated confirmation may
+      // renew a lease only for a ribbon we already own.
+      if (owned?.state === state && owned.message === message) {
+        retryOwner = retry;
+      }
       return;
     }
     for (const el of roots()) {
@@ -56,6 +68,7 @@ export function installResumeWatchdog(lease: () => ResumeTarget | null, legacy: 
       el.setAttribute(MESSAGE, message);
     }
     owned = { state, message };
+    retryOwner = retry;
     window.dispatchEvent(new CustomEvent("pinkie:watchdog-status", { detail: owned }));
   };
   const request = (
@@ -93,6 +106,9 @@ export function installResumeWatchdog(lease: () => ResumeTarget | null, legacy: 
       return;
     }
     cancel();
+    if (owned?.state === "recovered") {
+      clear();
+    }
     const token = sequence;
     let index = 0;
     const next = () => {
@@ -112,7 +128,7 @@ export function installResumeWatchdog(lease: () => ResumeTarget | null, legacy: 
             return;
           }
           if (status.state === "retrying") {
-            publish("retrying", RETRY);
+            publish("retrying", RETRY, t);
           } else if (status.state === "stopped") {
             publish(
               "offline",
@@ -142,7 +158,63 @@ export function installResumeWatchdog(lease: () => ResumeTarget | null, legacy: 
     };
     next();
   };
+  const onSessionResynced = (event: Event) => {
+    const retry = retryOwner;
+    const ribbon = owned;
+    // Only a confirmed, still-owned retry for this exact selected-pane
+    // lease is resolved by its authoritative history sync. First-load sync,
+    // stopped/missing plugin notices, and another owner's attrs stay silent.
+    if (
+      disposed ||
+      legacy() ||
+      pluginMissing ||
+      !retry ||
+      ribbon?.state !== "retrying" ||
+      record((event as CustomEvent).detail).sessionKey !== retry.key ||
+      !retry.current() ||
+      !roots().every(
+        (el) =>
+          el.getAttribute(STATE) === ribbon.state && el.getAttribute(MESSAGE) === ribbon.message,
+      )
+    ) {
+      return;
+    }
+    const current = lease();
+    if (
+      !current ||
+      !current.current() ||
+      current.pane !== retry.pane ||
+      current.state !== retry.state ||
+      current.key !== retry.key ||
+      current.client !== retry.client ||
+      current.historyOwner !== retry.historyOwner ||
+      current.historyMethod !== retry.historyMethod
+    ) {
+      return;
+    }
+
+    // Fence any in-flight retry poll and its later response before changing
+    // the ribbon. A delayed expiry cannot remove a newer run's own marker.
+    cancel();
+    const token = sequence;
+    publish("recovered", RECOVERED);
+    const marker = owned;
+    if (sequence === token && marker?.state === "recovered") {
+      recoveredTimer = window.setTimeout(() => {
+        recoveredTimer = undefined;
+        if (!disposed && !legacy() && sequence === token && owned === marker) {
+          clear();
+        }
+      }, RECOVERED_MS);
+    }
+  };
   const onRecovered = () => {
+    // The render of a resynchronized reply may emit run-recovered immediately
+    // afterwards. Do not erase the already-confirmed 1800 ms ribbon early.
+    // A recovery event before history sync still clears an active retry.
+    if (owned?.state === "recovered") {
+      return;
+    }
     cancel();
     if (!pluginMissing) {
       clear();
@@ -211,6 +283,7 @@ export function installResumeWatchdog(lease: () => ResumeTarget | null, legacy: 
   );
   window.addEventListener("pinkie:run-failed", onFailure);
   window.addEventListener("pinkie:run-recovered", onRecovered);
+  window.addEventListener("pinkie:session-resynced", onSessionResynced);
   window.addEventListener("pinkie:session-selected", onSelection, true);
   window.addEventListener("laolao:mode-session-handoff", onSelection, true);
   window.addEventListener("popstate", onSelection);
@@ -220,6 +293,7 @@ export function installResumeWatchdog(lease: () => ResumeTarget | null, legacy: 
     interval.stop();
     window.removeEventListener("pinkie:run-failed", onFailure);
     window.removeEventListener("pinkie:run-recovered", onRecovered);
+    window.removeEventListener("pinkie:session-resynced", onSessionResynced);
     window.removeEventListener("pinkie:session-selected", onSelection, true);
     window.removeEventListener("laolao:mode-session-handoff", onSelection, true);
     window.removeEventListener("popstate", onSelection);

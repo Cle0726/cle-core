@@ -102,6 +102,55 @@ final class PinkieFlowTests: XCTestCase {
         self.app.buttons["菜单"].tap()
     }
 
+    /// A chat of its own, so a second run is not answered by the first run's lines.
+    private func newChat() {
+        // The list opens from the title above the conversation.
+        self.app.buttons.matching(NSPredicate(format: "label CONTAINS '电脑在线'")).firstMatch.tap()
+        let fresh = self.app.buttons.matching(NSPredicate(format: "label == '新对话'"))
+        XCTAssertTrue(fresh.firstMatch.waitForExistence(timeout: 30), "对话列表没打开")
+        // A row can carry the same name; the button is below the rows.
+        fresh.allElementsBoundByIndex.last { $0.isHittable }?.tap()
+        XCTAssertTrue(fresh.firstMatch.waitForNonExistence(timeout: 30), "对话列表没关上")
+    }
+
+    /// The start of the reply is on screen before its last line has been said.
+    private func replyShowsAsItIsWritten() {
+        self.say("tell me slowly")
+        let first = self.see("开头一句", 60)
+        let sofar = first.label + (first.value as? String ?? "")
+        self.shot("5a-writing")
+        _ = self.see("最后一句", 90)
+        // The run is over, so nothing is cut off by what comes next.
+        _ = self.see("电脑在线", 60)
+        self.shot("5b-written")
+        // As on Android: a core that does not stream yet is only reported, unless the run asks for it.
+        let live = !sofar.contains("最后一句")
+        print(live ? "✓ 回复边写边显示" : "· 回复是写完才一次出来的（内核还没带边写边显示）")
+        if ProcessInfo.processInfo.environment["LIVE_REPLY"] == "true" { XCTAssertTrue(live, "回复没有边写边显示") }
+    }
+
+    /// Server maintenance: every connection drops for 40 s, then 10 s of 502. Nobody touches the phone.
+    private func comesBackAfterMaintenance() throws {
+        // The test stack reads commands from a pipe and writes the answer when the service is back.
+        let work = URL(fileURLWithPath: ProcessInfo.processInfo.environment["PINKIE_E2E_WORK"] ?? "/tmp/phone-e2e")
+        let reply = work.appendingPathComponent("reply.json")
+        try? FileManager.default.removeItem(at: reply)
+        let pipe = try FileHandle(forWritingTo: work.appendingPathComponent("in"))
+        try pipe.write(contentsOf: Data("outage 40\n".utf8))
+        try pipe.close()
+        _ = self.see("正在连接电脑", 40)
+        self.shot("5c-outage")
+        let deadline = Date().addingTimeInterval(90)
+        while !FileManager.default.fileExists(atPath: reply.path), Date() < deadline { Thread.sleep(forTimeInterval: 1) }
+        XCTAssertTrue(FileManager.default.fileExists(atPath: reply.path), "服务器没恢复")
+        // The computer tries again within 15 s; the slow simulator needs some room on top.
+        _ = self.see("电脑在线", 60)
+        _ = self.see("最后一句")
+        self.shot("5d-back")
+        self.say("are you back")
+        _ = self.see("我回来了", 90)
+    }
+
     private func type(_ field: String, _ text: String) {
         let box = self.app.textFields[field]
         XCTAssertTrue(box.waitForExistence(timeout: 30), "没有输入框：\(field)")
@@ -210,6 +259,11 @@ final class PinkieFlowTests: XCTestCase {
         self.shot(arrived ? "5-screen" : "failed")
         XCTAssertTrue(arrived, "没等到电脑画面")
         self.app.buttons["返回"].tap()
+
+        self.newChat()
+        self.replyShowsAsItIsWritten()
+        try self.comesBackAfterMaintenance()
+
         self.app.buttons["菜单"].tap()
         _ = self.see("退出登录")
         // Only a test stack that serves membership shows the usage cell.

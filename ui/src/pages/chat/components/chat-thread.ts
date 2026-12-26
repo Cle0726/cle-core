@@ -33,6 +33,7 @@ import type { TimelineItem } from "../chat-timeline.ts";
 import type { CheckpointButtonView } from "../checkpoint-native.ts";
 import { sessionDeepThinkTier } from "../deep-think-helpers.ts";
 import { DeletedMessages } from "../deleted-messages.ts";
+import { messageActionsSideBySideRenderKey } from "../message-actions-bridge.ts";
 import { entryIdOf } from "../message-actions-helpers.ts";
 import type { MessageActionsRuntime } from "../message-actions-runtime.ts";
 import { PinnedMessages } from "../pinned-messages.ts";
@@ -822,6 +823,7 @@ export function renderChatThread(input: ChatThreadProps) {
             props.sessionKey,
             props.isPaneBusy,
             props.messageActionsVersion,
+            ...(props.messageActions ? messageActionsSideBySideRenderKey() : []),
             props.processCardRenderVersion,
             props.checkpointVersion,
             props.messageActionModels,

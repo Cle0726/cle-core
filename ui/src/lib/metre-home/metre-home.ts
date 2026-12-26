@@ -1,7 +1,7 @@
 /* Metre 空状态引导语（PLAN 6.3，批 4）和整页进场（11-23）。
  * 题库 laolao-metre-prompts.js；换句 9–12、14–18 点 25 秒，12–14、18–23 点 45 秒，其余 90 秒；悬停、页面不可见不换。
  * 登录了官方服务时，先出按记忆、手上的事和节日现写的几句（pinkie.home.lines，每个时段写一次），出完再轮题库。
- * 类别按时段加权，同一句 24 小时内不重复。彩蛋（有数据才出，不编）：问候、最近的记忆，不超过三成；节日不用固定句子。
+ * 类别按时段加权，同一句 24 小时内不重复。彩蛋（有数据才出，不编）：问候、节日、假日、节气、季节、最近的记忆；现写优先，节日当天的回退首句优先，之后不超过三成且不连续出节日。
  * 逐字浮现（每字 18ms、最长 1.2s），减少动效直接换字；句子点了不进输入框。
  * 纯新增、未接线：模块加载零副作用，所有外部能力从 deps 注入。 */
 
@@ -83,7 +83,7 @@ export interface PickedPrompt {
 }
 
 export interface EggCandidate {
-  type: "greeting" | "memory";
+  type: "greeting" | "festival" | "term" | "season" | "memory";
   text: string;
 }
 
@@ -257,7 +257,18 @@ export function pickPrompt({
   };
 }
 
+const SEASON_NAMES = new Map([
+  ["spring", "春"],
+  ["summer", "夏"],
+  ["autumn", "秋"],
+  ["winter", "冬"],
+]);
+
 export interface TodayData {
+  festivals?: Array<{ name: string; kind?: string }>;
+  holiday?: string;
+  term?: string;
+  season?: string;
   recent?: { text?: string; folderName?: string; category?: string };
 }
 
@@ -266,14 +277,16 @@ export interface EggCandidatesArgs {
   now: number;
   name?: string;
   eggsToday?: Record<string, boolean>;
+  lastType?: string;
 }
 
-// 彩蛋候选：今天还没出过的类，有数据才有。
+// 彩蛋候选：有数据才有；普通类每天一次，节日 / 假日不限次数但不连续。
 export function eggCandidates({
   today,
   now,
   name = "",
   eggsToday = {},
+  lastType = "",
 }: EggCandidatesArgs): EggCandidate[] {
   const hour = new Date(now).getHours();
   const out: EggCandidate[] = [];
@@ -283,6 +296,42 @@ export function eggCandidates({
       type: "greeting",
       text: withName(greet[Math.floor(now / 60_000) % greet.length], name),
     });
+  }
+  if (today) {
+    // Calendar candidates are only supplied by today's RPC data. Invalid or
+    // incomplete calendar payloads must not invent a holiday or season.
+    const festivals = Array.isArray(today.festivals)
+      ? today.festivals.filter((item) => typeof item?.name === "string" && item.name !== "")
+      : [];
+    const festival =
+      festivals.find((item) => item.kind === "big" || item.kind === "term") || festivals[0];
+    if (lastType !== "festival") {
+      if (festival) {
+        out.push({
+          type: "festival",
+          text: `今天是[[${festival.name}]]。忙完手上这一段，留一点时间给自己和身边的人。`,
+        });
+      } else if (typeof today.holiday === "string" && today.holiday) {
+        out.push({
+          type: "festival",
+          text: `今天放${today.holiday}的假。要做的事挑[[最小的一件]]做完就好，剩下的交给明天。`,
+        });
+      }
+    }
+    if (typeof today.term === "string" && today.term && !eggsToday.term) {
+      out.push({
+        type: "term",
+        text: `今天[[${today.term}]]。节气换了一格，手上的事要不要也换一换节奏？`,
+      });
+    } else if (!today.term && !eggsToday.season) {
+      const season = SEASON_NAMES.get(today.season ?? "");
+      if (season) {
+        out.push({
+          type: "season",
+          text: `${season}天了。这个季节里，你[[最想做完]]的是哪一件事？`,
+        });
+      }
+    }
   }
   const recent = today?.recent;
   if (recent?.text && !eggsToday.memory) {
@@ -306,7 +355,8 @@ export interface ShouldEggArgs {
   random?: Random;
 }
 
-// 这一次出不出彩蛋：出了之后彩蛋占比不超过三成，且有候选。
+// 这一次出不出彩蛋：节日当天首句回退优先；之后彩蛋占比不超过三成。
+const FESTIVAL_WEIGHT = 3;
 export function shouldEgg({
   shownToday = 0,
   eggsCount = 0,
@@ -316,14 +366,33 @@ export function shouldEgg({
   if (!candidates.length) {
     return false;
   }
+  if (shownToday === 0 && candidates.some((egg) => egg.type === "festival")) {
+    return true;
+  }
   if ((eggsCount + 1) / (shownToday + 1) > EGG_SHARE) {
     return false;
   }
   return random() < EGG_SHARE;
 }
 
-export function pickEgg(candidates: EggCandidate[], random: Random = Math.random): EggCandidate {
-  return candidates[Math.min(candidates.length - 1, Math.floor(random() * candidates.length))];
+export function pickEgg(
+  candidates: EggCandidate[],
+  random: Random = Math.random,
+  { first = false }: { first?: boolean } = {},
+): EggCandidate {
+  const festival = candidates.find((egg) => egg.type === "festival");
+  if (first && festival) {
+    return festival;
+  }
+  const weight = (egg: EggCandidate) => (egg.type === "festival" ? FESTIVAL_WEIGHT : 1);
+  let roll = random() * candidates.reduce((sum, egg) => sum + weight(egg), 0);
+  for (const egg of candidates) {
+    roll -= weight(egg);
+    if (roll < 0) {
+      return egg;
+    }
+  }
+  return candidates[candidates.length - 1];
 }
 
 /** 现写的句子里，24 小时内没出过的第一句。 */
@@ -506,10 +575,8 @@ export function createMetreHome(deps: MetreHomeDeps): MetreHome {
   let titleEl: HTMLSpanElement | null = null;
   let enterTimer: ReturnType<typeof setTimeout> | null = null;
   let melodyTimer: ReturnType<typeof setTimeout> | null = null;
-  let renderTimer: ReturnType<typeof setTimeout> | null = null;
   let mountedLine = false;
   let melodyEpoch = 0;
-  let renderEpoch = 0;
   const canAnimateLine = (line: Element): boolean =>
     line.isConnected && isMetre() && !reduced() && !doc.hidden;
   function finishLine(): void {
@@ -519,21 +586,16 @@ export function createMetreHome(deps: MetreHomeDeps): MetreHome {
       melodyTimer = null;
     }
     deps.stage?.finishLine?.();
-    box?.querySelector(".pk-metre-prompt__text")?.classList.remove("is-wait");
+    box
+      ?.querySelector(".pk-metre-prompt__text")
+      ?.classList.remove("is-wait", "is-enter", "is-leave");
   }
-  const ownsLine = (): boolean => mountedLine || melodyTimer !== null || renderTimer !== null;
+  const ownsLine = (): boolean => mountedLine || melodyTimer !== null;
   const finishActiveLine = (): void => {
     if (isMetre() || ownsLine()) {
       finishLine();
     }
   };
-  function clearRenderTimer(): void {
-    renderEpoch += 1;
-    if (renderTimer !== null) {
-      clearTimer(renderTimer);
-      renderTimer = null;
-    }
-  }
   const clearMainTimer = (): void => {
     if (timer !== null) {
       clearTimer(timer);
@@ -594,9 +656,6 @@ export function createMetreHome(deps: MetreHomeDeps): MetreHome {
       return;
     }
     finishLine();
-    clearRenderTimer();
-    const owner = melodyEpoch;
-    const renderOwner = renderEpoch;
     const label = box.querySelector<HTMLSpanElement>(".pk-metre-prompt__kind")!;
     const line = box.querySelector<HTMLParagraphElement>(".pk-metre-prompt__text")!;
     label.textContent = item.kind === "egg" ? "" : (item.en ?? "");
@@ -609,70 +668,55 @@ export function createMetreHome(deps: MetreHomeDeps): MetreHome {
     line.setAttribute("aria-label", stripMarks(item.text));
     const list = tokens(item.text);
     const step = charDelay(list.length);
-    const animate = canAnimateLine(line);
-    const write = () => {
-      if (renderOwner !== renderEpoch) {
-        return;
+    if (!line.isConnected) {
+      return;
+    }
+    // Automatic rotation and an explicit "换一句" use the same synchronous
+    // commit: the visible text must describe current/aria-label before the
+    // new melody starts, not wait behind a previous prompt's leave fade.
+    const play = canAnimateLine(line);
+    // 逐字一个 span（浮现用）；同一个关键词的字包在一个 .pk-metre-kw 里（下划线连成一条）；行尾标点与前字绑定防行首孤立逗号。
+    const nodes: HTMLElement[] = [];
+    const NO_START = /^[，。！？、；：）》」』】…—.,!?;:)]$/;
+    let group: HTMLSpanElement | null = null;
+    list.forEach(({ ch, kw }, index) => {
+      const span = doc.createElement("span");
+      span.className = "pk-metre-ch";
+      span.textContent = ch;
+      if (play) {
+        span.style.animationDelay = `${Math.round(index * step)}ms`;
       }
-      renderTimer = null;
-      if (!line.isConnected) {
-        return;
-      }
-      // A cancelled melody may still have a pending text update; settle the
-      // latest prompt without starting another animation.
-      const play = animate && owner === melodyEpoch && canAnimateLine(line);
-      // 逐字一个 span（浮现用）；同一个关键词的字包在一个 .pk-metre-kw 里（下划线连成一条）；行尾标点与前字绑定防行首孤立逗号。
-      const nodes: HTMLElement[] = [];
-      const NO_START = /^[，。！？、；：）》」』】…—.,!?;:)]$/;
-      let group: HTMLSpanElement | null = null;
-      list.forEach(({ ch, kw }, index) => {
-        const span = doc.createElement("span");
-        span.className = "pk-metre-ch";
-        span.textContent = ch;
-        if (play) {
-          span.style.animationDelay = `${Math.round(index * step)}ms`;
+      if (kw) {
+        if (!group) {
+          group = doc.createElement("span");
+          group.className = "pk-metre-kw";
+          nodes.push(group);
         }
-        if (kw) {
-          if (!group) {
-            group = doc.createElement("span");
-            group.className = "pk-metre-kw";
-            nodes.push(group);
-          }
-          group.append(span);
-        } else if (NO_START.test(ch) && nodes.length) {
-          group = null;
-          const prev = nodes[nodes.length - 1];
-          if (prev.dataset?.pkNoBreak === "1") {
-            prev.append(span);
-          } else {
-            const w = doc.createElement("span");
-            w.style.whiteSpace = "nowrap";
-            w.dataset.pkNoBreak = "1";
-            w.append(prev, span);
-            nodes[nodes.length - 1] = w;
-          }
+        group.append(span);
+      } else if (NO_START.test(ch) && nodes.length) {
+        group = null;
+        const prev = nodes[nodes.length - 1];
+        if (prev.dataset?.pkNoBreak === "1") {
+          prev.append(span);
         } else {
-          group = null;
-          nodes.push(span);
+          const w = doc.createElement("span");
+          w.style.whiteSpace = "nowrap";
+          w.dataset.pkNoBreak = "1";
+          w.append(prev, span);
+          nodes[nodes.length - 1] = w;
         }
-      });
-      line.replaceChildren(...nodes);
-      line.classList.remove("is-sung");
-      line.classList.toggle("is-enter", play);
-      line.style.setProperty("--metre-reveal", Math.round(list.length * step + 320) + "ms");
-      line.classList.remove("is-leave");
-      if (play && firstShown && !line.classList.contains("is-wait")) {
-        deps.stage?.melody?.(line, manual);
+      } else {
+        group = null;
+        nodes.push(span);
       }
-    };
-    // Automatic rotation keeps its leave fade. An explicit "换一句" click
-    // must commit text and aria together in this event, so rapid clicks always
-    // replace the active quick melody rather than waiting behind a stale line.
-    if (!manual && animate && line.childNodes.length) {
-      line.classList.add("is-leave");
-      renderTimer = setTimer(write, 220);
-    } else {
-      write();
+    });
+    line.replaceChildren(...nodes);
+    line.classList.remove("is-sung");
+    line.classList.toggle("is-enter", play);
+    line.style.setProperty("--metre-reveal", Math.round(list.length * step + 320) + "ms");
+    line.classList.remove("is-leave");
+    if (play && firstShown && !line.classList.contains("is-wait")) {
+      deps.stage?.melody?.(line, manual);
     }
   }
 
@@ -688,6 +732,7 @@ export function createMetreHome(deps: MetreHomeDeps): MetreHome {
       shown?: number;
       count?: number;
       types?: Record<string, boolean>;
+      last?: string;
     }>(EGG_KEY, {});
     const day =
       eggs.day === stamp
@@ -696,27 +741,32 @@ export function createMetreHome(deps: MetreHomeDeps): MetreHome {
             shown: eggs.shown ?? 0,
             count: eggs.count ?? 0,
             types: eggs.types ?? {},
+            last: eggs.last ?? "",
           }
-        : { day: stamp, shown: 0, count: 0, types: {} as Record<string, boolean> };
+        : { day: stamp, shown: 0, count: 0, types: {} as Record<string, boolean>, last: "" };
     const name = userName();
     const candidates = eggCandidates({
       today: todayFor === sessionKey() ? today : null,
       now,
       name,
       eggsToday: day.types,
+      lastType: day.last,
     });
     const written = pickLive(liveLines, history, now);
     let item: CurrentItem;
     if (written) {
       item = { kind: "egg", text: written };
+      day.last = "";
       history[written] = now;
       save(HISTORY_KEY, history);
     } else if (shouldEgg({ shownToday: day.shown, eggsCount: day.count, candidates, random })) {
-      const egg = pickEgg(candidates, random);
+      const egg = pickEgg(candidates, random, { first: day.shown === 0 });
       item = { kind: "egg", text: egg.text };
       day.types[egg.type] = true;
       day.count += 1;
+      day.last = egg.type;
     } else {
+      day.last = "";
       const picked = pickPrompt({ data: getPromptsData(), now, history, random, name });
       item = picked;
       history[picked.key] = now;
@@ -945,7 +995,6 @@ export function createMetreHome(deps: MetreHomeDeps): MetreHome {
     if (!welcome) {
       if (ownsLine()) {
         finishLine();
-        clearRenderTimer();
         box?.remove();
         mountedLine = false;
       }
@@ -1107,7 +1156,6 @@ export function createMetreHome(deps: MetreHomeDeps): MetreHome {
     attached = false;
     if (ownsLine()) {
       finishLine();
-      clearRenderTimer();
     }
     if (syncTimer !== null) {
       clearTimer(syncTimer);
@@ -1128,7 +1176,6 @@ export function createMetreHome(deps: MetreHomeDeps): MetreHome {
   function destroy(): void {
     if (!attached && ownsLine()) {
       finishLine();
-      clearRenderTimer();
     }
     detach();
     clearMainTimer();

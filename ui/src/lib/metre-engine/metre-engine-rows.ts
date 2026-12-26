@@ -67,6 +67,9 @@ export function sigOf(item: StageItem, ctx: Pick<RowContext, "open" | "think">):
     item.open,
     item.streaming,
     bodyKey(item.text),
+    // Search/web result counts may change while their query text stays identical.
+    // The row omits zero or absent counts, so share their cache signature.
+    item.kind === "search" || item.kind === "web" ? item.count || null : null,
     item.kind === "command" ? [bodyKey(item.command), bodyKey(item.output)] : null,
     item.kind === "edit"
       ? [bodyKey(item.file), bodyKey(item.diff), item.additions, item.deletions]

@@ -60,6 +60,496 @@ describe("native Metre board host data", () => {
     return { created, panel };
   }
 
+  it("shows the exact remaining cue time on each repaint without changing owner or expiry", () => {
+    const now = new Date(2026, 0, 1, 9, 0).getTime();
+    const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+    const navigate = vi.fn();
+    const { created, panel } = openedPanel({ navigate });
+    const childKey = "agent:learning:kid";
+    const child = {
+      title: "资料摘要",
+      text: "想执行：ls",
+      kind: "confirm",
+      sessionKey: childKey,
+      askedAt: now,
+      fromChild: true,
+      expiresAt: now + 300_000,
+    };
+    const snapshot = {
+      ...view,
+      // The countdown describes wall time, not the age of the board data.
+      at: now - 60_000,
+      pending: [
+        {
+          title: "Metre",
+          text: "问一句",
+          kind: "ask_user",
+          sessionKey: key,
+          askedAt: now,
+        },
+        child,
+        { ...child, title: "expired", expiresAt: now - 1 },
+        { ...child, title: "boundary", expiresAt: now },
+        { ...child, title: "invalid", expiresAt: Number.NaN },
+      ],
+    };
+    const cues = () =>
+      [...document.querySelectorAll<HTMLElement>(".pk-mb-cue small")].map(
+        (node) => node.textContent,
+      );
+    try {
+      panel.paint(key, snapshot);
+      expect(cues()).toEqual([
+        "Metre · 等你回答 · 09:00",
+        "来自子会话：资料摘要 · 等你确认 · 09:00 · 还剩 5:00",
+        "来自子会话：expired · 等你确认 · 09:00",
+        "来自子会话：boundary · 等你确认 · 09:00",
+        "来自子会话：invalid · 等你确认 · 09:00",
+      ]);
+      const go = document.querySelectorAll<HTMLButtonElement>(".pk-mb-cue button");
+      go[1].click();
+      go[0].click();
+      expect(navigate.mock.calls).toEqual([[childKey], [key]]);
+      clock.mockReturnValue(now + 60_000);
+      panel.paint(key, snapshot);
+      expect(cues()[1]).toBe("来自子会话：资料摘要 · 等你确认 · 09:00 · 还剩 4:00");
+      clock.mockReturnValue(now + 290_000);
+      panel.paint(key, snapshot);
+      expect(cues()[1]).toBe("来自子会话：资料摘要 · 等你确认 · 09:00 · 还剩 10 秒");
+      clock.mockReturnValue(now + 300_000);
+      panel.paint(key, snapshot);
+      expect(cues()[1]).toBe("来自子会话：资料摘要 · 等你确认 · 09:00");
+      expect(child.expiresAt).toBe(now + 300_000);
+    } finally {
+      created.dispose();
+      clock.mockRestore();
+    }
+  });
+
+  it("labels the active plan step as idle wait once all voices stop, without mutating the snapshot", () => {
+    const { created, panel } = openedPanel();
+    const snapshot = {
+      ...view,
+      overview: { state: "Metre 已收住", parentRunning: false, running: 0, stopped: true },
+      plan: {
+        items: [
+          { text: "step", status: "active" },
+          { text: "done", status: "done" },
+          { text: "next", status: "pending" },
+          { text: "blocked", status: "blocked" },
+        ],
+      },
+      sessions: [{ ...view.sessions[0], status: "done", state: "done" }],
+    };
+    const steps = () =>
+      [...document.querySelectorAll<HTMLElement>(".pk-mb-steps li")].map((row) => [
+        row.dataset.state,
+        row.querySelector("em")?.textContent,
+      ]);
+    try {
+      panel.paint(key, snapshot);
+      expect(steps()).toEqual([
+        ["wait", "停在这一步"],
+        ["done", "做完"],
+        ["wait", ""],
+        ["fail", "卡住"],
+      ]);
+      expect(snapshot.plan.items[0].status).toBe("active");
+      // Either the parent or a running child is enough to make the step active.
+      panel.paint(key, { ...snapshot, overview: { ...snapshot.overview, parentRunning: true } });
+      expect(steps()[0]).toEqual(["run", "进行中"]);
+      panel.paint(key, { ...snapshot, overview: { ...snapshot.overview, running: 1 } });
+      expect(steps()[0]).toEqual(["run", "进行中"]);
+      // Disconnect copy takes precedence over the idle projection.
+      panel.paint(key, snapshot, "lost");
+      expect(steps()[0]).toEqual(["wait", "断线前在做"]);
+    } finally {
+      created.dispose();
+    }
+  });
+
+  function richReadFixture(
+    request: (method: string, params?: unknown) => Promise<unknown>,
+    { openBeforeBoot = true, session = key } = {},
+  ) {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(100_000));
+    document.documentElement.setAttribute("data-laolao-mode", "metre");
+    history.replaceState({}, "", session ? "?session=" + encodeURIComponent(session) : "/");
+    const created = createMetreBoard({ doc: document, win: window });
+    target["__pinkieMetreBoard"] = created.api;
+    if (openBeforeBoot) {
+      created.api.open("sessions");
+    }
+    const originalRunStatus = target["__pinkieRunStatus"];
+    const conn = { online: true };
+    target["__pinkieRunStatus"] = { state: { conn } };
+    const boot = startMetreBoardBoot(target, { request });
+    if (!openBeforeBoot) {
+      created.api.open("sessions");
+    }
+    const board = document.getElementById("pk-metre-board")!;
+    const note = () => board.querySelector(".pk-metre-board__notice");
+    const stale = () => (target["__pinkieMetreBoardData"] as { stale: boolean }).stale;
+    const pause = () => board.querySelector<HTMLButtonElement>("[data-metre-action=pause]")!;
+    return {
+      boot,
+      created,
+      conn,
+      board,
+      note,
+      stale,
+      pause,
+      cleanup() {
+        boot?.dispose();
+        created.dispose();
+        if (originalRunStatus === undefined) {
+          delete target["__pinkieRunStatus"];
+        } else {
+          target["__pinkieRunStatus"] = originalRunStatus;
+        }
+        vi.useRealTimers();
+      },
+    };
+  }
+
+  it.each([true, false])(
+    "shows a live rest/loading state for the first pending read (open before boot = %s)",
+    async (openBeforeBoot) => {
+      let finish = (_value: unknown) => {};
+      const request = vi.fn(async (method: string) =>
+        method === "pinkie.metre.board"
+          ? new Promise((resolve) => {
+              finish = resolve;
+            })
+          : {},
+      );
+      const { board, stale, pause, cleanup } = richReadFixture(request, { openBeforeBoot });
+      try {
+        await vi.advanceTimersByTimeAsync(0);
+        expect(board.querySelector('[data-metre-stat="state"]')?.textContent).toBe("正在读取");
+        expect(board.querySelector(".pk-metre-board__notice")).toBeNull();
+        expect(stale()).toBe(false);
+        expect(pause().disabled).toBe(true);
+        for (const id of sections) {
+          const card = board.querySelector<HTMLElement>("#pk-metre-board-" + id)!;
+          expect(card.dataset.metreState).toBe("live");
+          expect(card.querySelector(".pk-metre-board__body .pk-mb-rest")).not.toBeNull();
+          expect(card.querySelector(".pk-metre-board__body .pk-mb-empty span")?.textContent).toBe(
+            "正在读取…",
+          );
+        }
+        expect(board.querySelector<HTMLElement>("#pk-metre-board-all")?.dataset.metreState).toBe(
+          "placeholder",
+        );
+        expect(
+          request.mock.calls.filter(([method]) => method === "pinkie.metre.board"),
+        ).toHaveLength(1);
+        finish(view);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(board.querySelector('[data-metre-stat="state"]')?.textContent).toBe("在奏");
+        expect(board.querySelector(".pk-mb-score__row")?.textContent).toContain("fixture voice");
+      } finally {
+        finish(view);
+        cleanup();
+      }
+    },
+  );
+
+  it("uses the separate no-session memory label without requesting board data", async () => {
+    const request = vi.fn(async (_method: string, _params?: unknown) => ({}));
+    const { board, pause, cleanup } = richReadFixture(request, { session: "" });
+    try {
+      await vi.advanceTimersByTimeAsync(0);
+      expect(board.querySelector('[data-metre-stat="state"]')?.textContent).toBe("还没起拍");
+      expect(pause().disabled).toBe(true);
+      for (const id of sections) {
+        const card = board.querySelector<HTMLElement>("#pk-metre-board-" + id)!;
+        expect(card.dataset.metreState).toBe("live");
+        expect(card.querySelector(".pk-metre-board__body .pk-mb-empty span")?.textContent).toBe(
+          id === "memory" ? "先打开 Metre 会话" : "先在首页发一句话",
+        );
+      }
+      expect(request).not.toHaveBeenCalledWith("pinkie.metre.board", expect.anything());
+    } finally {
+      cleanup();
+    }
+  });
+
+  it("keeps the accepted snapshot when reopening, including stale state until recovery", async () => {
+    let hold = false;
+    let finish = (_value: unknown) => {};
+    const request = vi.fn(async (method: string) =>
+      method === "pinkie.metre.board"
+        ? hold
+          ? new Promise((resolve) => {
+              finish = resolve;
+            })
+          : view
+        : {},
+    );
+    const { created, board, conn, stale, note, cleanup } = richReadFixture(request);
+    document.documentElement.setAttribute("data-pinkie-reduce-motion", "");
+    try {
+      await vi.advanceTimersByTimeAsync(0);
+      expect(board.querySelector(".pk-mb-score__row")).not.toBeNull();
+      created.api.close();
+      hold = true;
+      created.api.open("sessions");
+      await vi.advanceTimersByTimeAsync(0);
+      expect(board.querySelector('[data-metre-stat="state"]')?.textContent).toBe("在奏");
+      expect(board.querySelector(".pk-mb-score__row")?.textContent).toContain("fixture voice");
+      finish(view);
+      await vi.advanceTimersByTimeAsync(0);
+      conn.online = false;
+      window.dispatchEvent(new Event("pinkie:run-view"));
+      expect(stale()).toBe(true);
+      expect(note()?.querySelector("b")?.textContent).toBe("断线");
+      created.api.close();
+      created.api.open("sessions");
+      await vi.advanceTimersByTimeAsync(0);
+      expect(stale()).toBe(true);
+      expect(note()?.querySelector("b")?.textContent).toBe("断线");
+      expect(board.querySelector(".pk-mb-score__row")?.textContent).toContain("fixture voice");
+      conn.online = true;
+      finish(view);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(stale()).toBe(false);
+      expect(note()).toBeNull();
+    } finally {
+      finish(view);
+      document.documentElement.removeAttribute("data-pinkie-reduce-motion");
+      cleanup();
+    }
+  });
+
+  it("shows a slow notice at eight seconds, updates it at five-second intervals, and clears it on accepted rich data", async () => {
+    let hold = false;
+    let finish = (_value: unknown) => {};
+    const request = vi.fn(async (method: string) => {
+      if (method === "pinkie.metre.board") {
+        return hold
+          ? new Promise((resolve) => {
+              finish = resolve;
+            })
+          : view;
+      }
+      // The compact snapshot is a separate read: an error there must not mark a
+      // valid rich board stale, including while the rich read is pending.
+      if (method === "metre.board.snapshot") {
+        throw new Error("fixture compact snapshot failure");
+      }
+      return {};
+    });
+    const { boot, board, note, stale, pause, cleanup } = richReadFixture(request);
+    try {
+      await vi.advanceTimersByTimeAsync(0);
+      expect(board.querySelector(".pk-mb-score__row")?.textContent).toContain("fixture voice");
+      expect(stale()).toBe(false);
+      expect(note()).toBeNull();
+      await vi.advanceTimersByTimeAsync(2000);
+      hold = true;
+      const pending = boot?.refresh();
+      await vi.advanceTimersByTimeAsync(7999);
+      expect(note()).toBeNull();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(note()?.textContent).toBe("回得慢后端还没回（已等 8 秒）。下面是 10 秒前读到的数据。");
+      expect(note()?.getAttribute("role")).toBe("status");
+      expect(note()?.querySelector("b")?.textContent).toBe("回得慢");
+      expect(board.classList.contains("is-stale")).toBe(false);
+      expect(stale()).toBe(false);
+      expect(pause().disabled).toBe(false);
+      // A thread activity repaint should not dismiss the live slow-read note.
+      window.dispatchEvent(new Event("pinkie:thread-events-updated"));
+      expect(note()?.textContent).toContain("已等 8 秒");
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(note()?.textContent).toBe(
+        "回得慢后端还没回（已等 13 秒）。下面是 15 秒前读到的数据。",
+      );
+      expect(board.querySelectorAll(".pk-metre-board__notice")).toHaveLength(1);
+      finish(view);
+      await pending;
+      expect(stale()).toBe(false);
+      expect(note()).toBeNull();
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(note()).toBeNull();
+      expect(request.mock.calls.filter(([method]) => method === "pinkie.metre.board")).toHaveLength(
+        2,
+      );
+    } finally {
+      finish(view);
+      cleanup();
+    }
+  });
+
+  it("omits the last-read age before the first response, replaces slow copy on disconnect, and never revives it", async () => {
+    let finish = (_value: unknown) => {};
+    const request = vi.fn(async (method: string) =>
+      method === "pinkie.metre.board"
+        ? new Promise((resolve) => {
+            finish = resolve;
+          })
+        : {},
+    );
+    const { conn, board, note, stale, pause, cleanup } = richReadFixture(request);
+    try {
+      await vi.advanceTimersByTimeAsync(0);
+      await vi.advanceTimersByTimeAsync(8000);
+      expect(note()?.textContent).toBe("回得慢后端还没回（已等 8 秒）。");
+      expect(stale()).toBe(false);
+      expect(board.classList.contains("is-stale")).toBe(false);
+      conn.online = false;
+      window.dispatchEvent(new Event("pinkie:run-view"));
+      expect(note()?.querySelector("b")?.textContent).toBe("断线");
+      expect(stale()).toBe(true);
+      expect(pause().disabled).toBe(true);
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(note()?.querySelector("b")?.textContent).toBe("断线");
+    } finally {
+      finish(view);
+      cleanup();
+    }
+  });
+
+  it("replaces a slow read with the 45-second timeout and keeps the previous snapshot visible", async () => {
+    let hold = false;
+    let finish = (_value: unknown) => {};
+    const request = vi.fn(async (method: string) =>
+      method === "pinkie.metre.board"
+        ? hold
+          ? new Promise((resolve) => {
+              finish = resolve;
+            })
+          : view
+        : {},
+    );
+    const { boot, board, note, stale, pause, cleanup } = richReadFixture(request);
+    try {
+      await vi.advanceTimersByTimeAsync(0);
+      hold = true;
+      const pending = boot?.refresh();
+      await vi.advanceTimersByTimeAsync(8000);
+      expect(note()?.querySelector("b")?.textContent).toBe("回得慢");
+      expect(stale()).toBe(false);
+      await vi.advanceTimersByTimeAsync(37_000);
+      await pending;
+      expect(note()?.querySelector("b")?.textContent).toBe("没回话");
+      expect(note()?.textContent).toContain("后端 45 秒没有回话");
+      expect(stale()).toBe(true);
+      expect(board.classList.contains("is-stale")).toBe(true);
+      expect(pause().disabled).toBe(true);
+      expect(board.querySelector("#pk-metre-board-sessions")?.textContent).toContain(
+        "fixture voice",
+      );
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(note()?.querySelector("b")?.textContent).toBe("没回话");
+    } finally {
+      finish(view);
+      cleanup();
+    }
+  });
+
+  it("retains compact stale/error when the rich board has never opened", async () => {
+    document.documentElement.setAttribute("data-laolao-mode", "metre");
+    const created = createMetreBoard({ doc: document, win: window });
+    target["__pinkieMetreBoard"] = created.api;
+    const request = vi.fn(async () => {
+      throw new Error("fixture compact snapshot error");
+    });
+    const boot = startMetreBoardBoot(target, { request });
+    try {
+      expect(created.api.isOpen).toBe(false);
+      await boot?.client.fetchSnapshot();
+      expect(boot?.client.getViewState().status).toBe("error");
+      expect((target["__pinkieMetreBoardData"] as { stale: boolean }).stale).toBe(true);
+    } finally {
+      boot?.dispose();
+      created.dispose();
+    }
+  });
+
+  it("keeps accepted rich bridge data stale after disconnecting from a closed board until the next successful read", async () => {
+    document.documentElement.setAttribute("data-laolao-mode", "metre");
+    document.documentElement.setAttribute("data-pinkie-reduce-motion", "");
+    history.replaceState({}, "", "?session=" + encodeURIComponent(key));
+    const created = createMetreBoard({ doc: document, win: window });
+    target["__pinkieMetreBoard"] = created.api;
+    created.api.open("sessions");
+    const client = {
+      request: vi.fn(async (method: string) => (method === "pinkie.metre.board" ? view : {})),
+    };
+    const boot = startMetreBoardBoot(target, client);
+    const stale = () => (target["__pinkieMetreBoardData"] as { stale: boolean }).stale;
+    const data = () => (target["__pinkieMetreBoardData"] as { data: unknown }).data;
+    try {
+      await boot?.refresh();
+      expect(data()).toEqual(view);
+      expect(stale()).toBe(false);
+      created.api.close();
+      expect(created.api.isOpen).toBe(false);
+      boot?.setClient(null);
+      expect(stale()).toBe(true);
+      expect(data()).toEqual(view);
+      boot?.setClient(client);
+      expect(stale()).toBe(true);
+      created.api.open("sessions");
+      await boot?.refresh();
+      expect(stale()).toBe(false);
+      expect(data()).toEqual(view);
+    } finally {
+      boot?.dispose();
+      created.dispose();
+      document.documentElement.removeAttribute("data-pinkie-reduce-motion");
+    }
+  });
+
+  it("fences old slow timers and late responses after selecting another session, closing or disposing the board", async () => {
+    const completions: Array<(value: unknown) => void> = [];
+    const request = vi.fn(async (method: string) =>
+      method === "pinkie.metre.board"
+        ? new Promise((resolve) => {
+            completions.push(resolve);
+          })
+        : {},
+    );
+    const { boot, note, stale, cleanup } = richReadFixture(request);
+    try {
+      await vi.advanceTimersByTimeAsync(0);
+      await vi.advanceTimersByTimeAsync(8000);
+      expect(note()?.textContent).toContain("回得慢");
+      history.replaceState({}, "", "?session=agent%3Ametre%3Aother");
+      window.dispatchEvent(new Event("pinkie:session-selected"));
+      expect(note()).toBeNull();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(completions).toHaveLength(2);
+      await vi.advanceTimersByTimeAsync(3000);
+      completions[0](view);
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(note()?.textContent).toBe("回得慢后端还没回（已等 8 秒）。");
+      expect(stale()).toBe(false);
+      window.dispatchEvent(new Event("pinkie:metre-board-closed"));
+      expect(note()).toBeNull();
+      await vi.advanceTimersByTimeAsync(6000);
+      expect(note()).toBeNull();
+      const next = boot?.refresh();
+      await vi.advanceTimersByTimeAsync(8000);
+      expect(note()?.textContent).toContain("回得慢");
+      boot?.dispose();
+      expect(note()).toBeNull();
+      await vi.advanceTimersByTimeAsync(6000);
+      expect(note()).toBeNull();
+      for (const complete of completions) {
+        complete(view);
+      }
+      await next;
+    } finally {
+      for (const complete of completions) {
+        complete(view);
+      }
+      cleanup();
+    }
+  });
+
   it("marks only running voices quiet after 90 seconds and reports the inactive parent", () => {
     const { created, panel } = openedPanel();
     const at = 1_000_000;

@@ -318,17 +318,38 @@ export function detectNightMode(root?: Element | null): boolean {
   return target.hasAttribute("data-pinkie-night");
 }
 
-function resolvePixelRatio(
+/** One renderer resolution policy for the stage and Metre engine. Explicit
+ * caller overrides retain priority; otherwise mirror the Product tuning
+ * bridge (native can exceed the standard cap, and low draws at 1x). */
+export function resolveClePixelRatio(
   option: number | ((maxRatio: number) => number) | undefined,
-  win: Window,
+  target: { devicePixelRatio?: number },
+  maxRatio = 2,
 ): number {
-  if (typeof option === "function") {
-    return option(2);
+  const valid = (value: unknown): value is number =>
+    typeof value === "number" && Number.isFinite(value) && value > 0;
+  try {
+    const explicit = typeof option === "function" ? option(maxRatio) : option;
+    if (valid(explicit)) {
+      return explicit;
+    }
+  } catch {
+    // A broken caller override must not prevent the signature from rendering.
   }
-  if (typeof option === "number" && Number.isFinite(option) && option > 0) {
-    return option;
+  try {
+    const tuning = Reflect.get(target, "PinkieTuning") as
+      | { pixelRatio?: (cap: number) => number }
+      | null
+      | undefined;
+    const tuned = tuning?.pixelRatio?.(maxRatio);
+    if (valid(tuned)) {
+      return tuned;
+    }
+  } catch {
+    // The bridge may be absent, malformed or temporarily unavailable.
   }
-  return Math.min(2, win.devicePixelRatio || 1);
+  const device = target.devicePixelRatio;
+  return Math.min(maxRatio, valid(device) ? device : 1);
 }
 
 /* ───────────────────────── 主类 ───────────────────────── */
@@ -403,7 +424,7 @@ export class CleSpace implements CleSpaceInstance {
       preserveDrawingBuffer: Boolean(this.opt.preserve),
     });
     this.renderer = r;
-    r.setPixelRatio(resolvePixelRatio(this.opt.pixelRatio, this.win));
+    r.setPixelRatio(resolveClePixelRatio(this.opt.pixelRatio, this.win));
     r.setClearColor(0x000000, 0);
     host.append(r.domElement);
     r.domElement.style.cssText = "position:absolute;inset:0;display:block;width:100%;height:100%";

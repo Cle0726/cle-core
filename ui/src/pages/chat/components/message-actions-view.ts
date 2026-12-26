@@ -1,13 +1,14 @@
 import { html, nothing, svg } from "lit";
 import type { ModelCatalogEntry } from "../../../api/types.ts";
 import { copyToClipboard } from "../../../lib/clipboard.ts";
+import { createObserver } from "../../../lib/dom-watch/dom-watch.ts";
 import { groupedPresentationModels } from "../../../lib/model-picker/catalog-order.ts";
 import { markdownToPlainText } from "../message-actions-helpers.ts";
 import type { MessageActionsRuntime } from "../message-actions-runtime.ts";
 import { qualified, toModelLikes } from "../model-catalog-presentation.ts";
 import { hasNativeSideBySideComparison } from "../side-by-side-controller.ts";
 
-let menu: HTMLElement | null = null;
+let menu: { box: HTMLElement; anchor: HTMLElement; dispose: () => void } | null = null;
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
 
 export function toast(text: string) {
@@ -27,18 +28,61 @@ export function toast(text: string) {
   }, 2600);
 }
 
-function closeMenu() {
-  menu?.remove();
+function closeMenu(restoreFocus = false) {
+  const current = menu;
+  if (!current) {
+    return;
+  }
   menu = null;
+  current.dispose();
+  current.box.remove();
+  if (restoreFocus && current.anchor.isConnected) {
+    current.anchor.focus({ preventScroll: true });
+  }
 }
 function positionMenu(anchor: HTMLElement, box: HTMLElement) {
   closeMenu();
-  document.body.append(box);
+  const doc = anchor.ownerDocument;
+  doc.body.append(box);
   const rect = anchor.getBoundingClientRect();
   const size = box.getBoundingClientRect();
   box.style.left = `${Math.max(8, Math.min(rect.left, innerWidth - size.width - 8))}px`;
   box.style.top = `${rect.bottom + 4 + size.height <= innerHeight - 8 ? rect.bottom + 4 : Math.max(8, rect.top - size.height - 4)}px`;
-  menu = box;
+  // Legacy capture behavior, scoped to the lifetime of this exact popup.
+  // Outside pointerdown must keep its normal target action/focus; only Escape
+  // is consumed, and its keyboard focus returns to the connected trigger.
+  const onOutside = (event: PointerEvent) => {
+    if (menu?.box === box && !event.composedPath().includes(box)) {
+      closeMenu();
+    }
+  };
+  const onEscape = (event: KeyboardEvent) => {
+    if (menu?.box === box && event.key === "Escape") {
+      event.stopPropagation();
+      closeMenu(true);
+    }
+  };
+  const anchorWasConnected = anchor.isConnected;
+  const observer = createObserver(
+    () => {
+      if (menu?.box === box && (!box.isConnected || (anchorWasConnected && !anchor.isConnected))) {
+        closeMenu();
+      }
+    },
+    { doc },
+  );
+  menu = {
+    box,
+    anchor,
+    dispose: () => {
+      observer.disconnect();
+      doc.removeEventListener("pointerdown", onOutside, true);
+      doc.removeEventListener("keydown", onEscape, true);
+    },
+  };
+  observer.watch(doc.body, { childList: true });
+  doc.addEventListener("pointerdown", onOutside, true);
+  doc.addEventListener("keydown", onEscape, true);
   box.querySelector<HTMLElement>("button, textarea")?.focus();
 }
 
@@ -69,6 +113,9 @@ function openMenu(
       row.append(detail);
     }
     row.addEventListener("click", () => {
+      if (menu?.box !== box) {
+        return;
+      }
       closeMenu();
       item.run();
     });
@@ -96,6 +143,9 @@ function feedback(anchor: HTMLElement, save: (note: string) => void) {
     noteButton.className = cls;
     noteButton.textContent = label;
     noteButton.addEventListener("click", () => {
+      if (menu?.box !== box) {
+        return;
+      }
       const note = value ? area.value.trim() : "";
       closeMenu();
       save(note);

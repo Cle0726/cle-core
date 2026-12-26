@@ -7,6 +7,7 @@ import {
   createWebGptCollab,
   deliverBrowserControlResult,
   isCollabEnabled,
+  resolveSessionKey,
   type CollabBrowserBridge,
   type CollabBrowserControlResult,
   type CollabEnv,
@@ -219,7 +220,13 @@ export function installWebGptCollab(
     cleanups.push(
       // 非 async：同步前缀须在 send.click() 内立即执行，旧 delegateNativeSend 才能接住按钮。
       registerWebGptBeforeSend(
-        ({ message, hasAttachments, isCurrent }): Promise<WebGptBeforeSendResult> => {
+        ({ sessionKey, message, hasAttachments, isCurrent }): Promise<WebGptBeforeSendResult> => {
+          // Project auto and the connection panel belong to the routed
+          // session. Another pane must never borrow their opt-in, workspace
+          // or one-shot bypass when submitting its own message.
+          if (sessionKey !== resolveSessionKey(env)) {
+            return Promise.resolve("native");
+          }
           if (bypassUntil > 0) {
             const active = Date.now() <= bypassUntil;
             bypassUntil = 0;
