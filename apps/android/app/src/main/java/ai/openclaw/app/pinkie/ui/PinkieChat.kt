@@ -42,6 +42,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -63,6 +64,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -810,8 +812,9 @@ private fun Composer(
       }
     }
     if (attachments.isNotEmpty()) {
-      Row(modifier = Modifier.padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        attachments.toList().take(3).forEach { file ->
+      // Every file stays reachable: the row scrolls instead of hiding the rest behind a count.
+      Row(modifier = Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        attachments.toList().forEach { file ->
           InputChip(
             selected = false,
             onClick = { draft.remove(file) },
@@ -820,7 +823,6 @@ private fun Composer(
             trailingIcon = { Icon(PocketGlyph.Close, contentDescription = "移除", modifier = Modifier.size(16.dp)) },
           )
         }
-        if (attachments.size > 3) Text("+${attachments.size - 3}", modifier = Modifier.align(Alignment.CenterVertically))
       }
     }
     Row(verticalAlignment = Alignment.Bottom) {

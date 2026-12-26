@@ -4,6 +4,7 @@ import ai.openclaw.app.MainViewModel
 import ai.openclaw.app.NodeApp
 import ai.openclaw.app.pinkie.MemoryLoadState
 import ai.openclaw.app.pinkie.PhoneMemoryRecord
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -82,6 +83,12 @@ internal fun MemorySheet(
       MemoryMode.CLEAR -> "清空手机记忆"
     }
   GlassSheet(behind = behind, onClose = onClose, title = title) {
+    // Back goes up one level, to the list, not out of the whole sheet.
+    BackHandler(enabled = mode != MemoryMode.LIST && !action.busy) {
+      action.clear()
+      mode = MemoryMode.LIST
+      editing = null
+    }
     when (mode) {
       MemoryMode.EDIT ->
         MemoryEditor(

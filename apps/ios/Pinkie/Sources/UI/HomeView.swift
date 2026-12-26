@@ -271,6 +271,8 @@ private struct ChatsSheet: View {
         PaneSheet(title: self.edit.map { String($0.title.prefix(24)) } ?? "对话") {
             if let edit = self.edit { self.editor(edit) } else { self.list }
         }
+        // A swipe down must not throw away a half-typed name.
+        .interactiveDismissDisabled(self.edit.map { !$0.deleting && self.name != $0.title } ?? false)
         .onAppear {
             self.known = self.model.chat?.sessions ?? []
             self.model.chat?.refresh()

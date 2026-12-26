@@ -48,6 +48,8 @@ struct MemorySheet: View {
             case .clear: self.clearView
             }
         }
+        // A swipe down must not throw away what was typed.
+        .interactiveDismissDisabled(self.mode == .edit && self.text != (self.editing?.text ?? ""))
         .task(id: [self.host ?? "", self.words]) {
             guard self.host != nil else { return }
             if !self.words.isEmpty { try? await Task.sleep(for: .milliseconds(260)) }

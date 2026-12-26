@@ -11,6 +11,7 @@ import ai.openclaw.app.ui.chat.friendlySessionName
 import ai.openclaw.app.ui.chat.isSelectableChatSession
 import android.Manifest
 import android.os.Build
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.LocalIndication
@@ -257,6 +258,7 @@ internal fun HomeScreen(
           connected = connection.isConnected,
           behind = behind,
           onClose = { sheet = null },
+          onBack = { sheet = HomeSheet.MENU },
           onPlans = {
             sheet = null
             plans = true
@@ -460,6 +462,8 @@ private fun SessionsSheet(
   }
   val chosen = editing
   GlassSheet(behind = behind, onClose = onClose, title = if (chosen == null) "对话" else rowTitle(chosen, mainKey).take(24)) {
+    // Back goes up one level, to the list, not out of the whole sheet.
+    BackHandler(enabled = chosen != null) { editing = null }
     if (chosen != null) {
       SessionEditor(
         title = rowTitle(chosen, mainKey),
@@ -680,7 +684,7 @@ private fun MenuSheet(
         GroupLine()
         MenuRow("使用引导", onClick = onGuide)
         GroupLine()
-        MenuRow("退出登录") { action.run { app.pinkie.signOut() } }
+        SignOutRow(action, onSignOut = { action.run { app.pinkie.signOut() } }) { ask -> MenuRow("退出登录", onClick = ask) }
       }
       Problem(action.problem)
     }

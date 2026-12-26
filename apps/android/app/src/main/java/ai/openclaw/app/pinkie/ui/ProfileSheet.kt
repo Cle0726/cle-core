@@ -10,13 +10,17 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
 import android.util.Base64
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -156,6 +160,31 @@ internal fun ProfileHeaderCard(
   }
 }
 
+/** One tap asks first; signing out means typing the account in again. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun SignOutRow(
+  action: Action,
+  onSignOut: () -> Unit,
+  row: @Composable (ask: () -> Unit) -> Unit,
+) {
+  var asking by remember { mutableStateOf(false) }
+  if (!asking) {
+    row { asking = true }
+    return
+  }
+  // The two buttons may open below the fold of a full sheet.
+  val into = remember { BringIntoViewRequester() }
+  LaunchedEffect(Unit) { into.bringIntoView() }
+  Column(modifier = Modifier.fillMaxWidth().bringIntoViewRequester(into).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Text("退出后需要重新输入账号登录，确定退出吗？", style = MaterialTheme.typography.bodyMedium)
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+      QuietPill(text = "取消", enabled = !action.busy, modifier = Modifier.weight(1f)) { asking = false }
+      MainPill(text = "确认退出", busy = action.busy, modifier = Modifier.weight(1f), onClick = onSignOut)
+    }
+  }
+}
+
 /** Dedicated user profile & account overview sheet in the same Folio glass language. */
 @Composable
 internal fun ProfileSheet(
@@ -164,6 +193,7 @@ internal fun ProfileSheet(
   connected: Boolean,
   behind: HazeState,
   onClose: () -> Unit,
+  onBack: () -> Unit,
   onPlans: () -> Unit,
   onMemory: () -> Unit,
   onComputers: () -> Unit,
@@ -179,7 +209,6 @@ internal fun ProfileSheet(
   val table by app.timetable.state.collectAsState()
   val computer by viewModel.serverName.collectAsState()
   val action = rememberAction()
-  var confirmSignOut by remember { mutableStateOf(false) }
 
   LaunchedEffect(connected, computer) {
     if (connected) {
@@ -218,6 +247,8 @@ internal fun ProfileSheet(
     }
 
   GlassSheet(behind = behind, onClose = onClose, title = "用户信息") {
+    // Opened from the menu, so back returns there.
+    BackHandler(onBack = onBack)
     Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
       androidx.compose.runtime.key(active, connected, session?.deviceId) {
         ProfileEditor(app, if (connected) profile else null, username, connected)
@@ -263,17 +294,7 @@ internal fun ProfileSheet(
       GlassGroup {
         ProfileInfoRow("使用引导", "随时重温手势与接管练习", onGuide)
         GroupLine()
-        if (confirmSignOut) {
-          Column(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("退出后需要重新输入账号登录，确定退出吗？", style = MaterialTheme.typography.bodyMedium)
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-              QuietPill(text = "取消", enabled = !action.busy, modifier = Modifier.weight(1f)) { confirmSignOut = false }
-              MainPill(text = "确认退出", busy = action.busy, modifier = Modifier.weight(1f)) { action.run { app.pinkie.signOut() } }
-            }
-          }
-        } else {
-          ProfileInfoRow("退出登录", "从这台手机退出当前账号") { confirmSignOut = true }
-        }
+        SignOutRow(action, onSignOut = { action.run { app.pinkie.signOut() } }) { ask -> ProfileInfoRow("退出登录", "从这台手机退出当前账号", ask) }
       }
       Problem(action.problem)
     }
