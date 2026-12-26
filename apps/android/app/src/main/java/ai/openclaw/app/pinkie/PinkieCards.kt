@@ -2,6 +2,7 @@ package ai.openclaw.app.pinkie
 
 import ai.openclaw.app.gateway.GatewayRequestRejected
 import ai.openclaw.app.pinkie.timetable.Timetable
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -64,7 +65,7 @@ class PinkieCards(
 
   @Serializable
   private data class Trust(
-    val full: Boolean = false,
+    val full: Boolean,
   )
 
   @Serializable
@@ -76,6 +77,7 @@ class PinkieCards(
   private val timetableJson = Json { encodeDefaults = true }
   private val _waiting = MutableStateFlow<List<PinkieCard>>(emptyList())
   val waiting: StateFlow<List<PinkieCard>> = _waiting.asStateFlow()
+  private var trustEpoch = 0L
   private val _fullTrust = MutableStateFlow<Boolean?>(null)
 
   /** Pinkie finishes things without asking. Null until the computer has said. */
@@ -94,12 +96,39 @@ class PinkieCards(
     _waiting.value = json.decodeFromString<Listed>(call("pinkie.cards.list", "{}")).cards.filter { it.isWaiting && it.id !in answered }
   }
 
-  suspend fun refreshTrust() {
-    _fullTrust.value = json.decodeFromString<Trust>(call("pinkie.trust.status", "{}")).full
+  // Forget the display, not the setting on the host. An old response must not cross devices.
+  @Synchronized
+  fun invalidateTrust() {
+    trustEpoch++
+    _fullTrust.value = null
   }
 
-  suspend fun setFullTrust(on: Boolean) {
-    _fullTrust.value = json.decodeFromString<Trust>(call("pinkie.trust.set", buildJsonObject { put("full", on) }.toString())).full
+  suspend fun refreshTrust() = readTrust(null)
+
+  suspend fun setFullTrust(on: Boolean) = readTrust(on)
+
+  private suspend fun readTrust(wanted: Boolean?) {
+    val epoch = synchronized(this) { ++trustEpoch }
+    val full =
+      try {
+        val reply =
+          if (wanted == null) {
+            call("pinkie.trust.status", "{}")
+          } else {
+            call("pinkie.trust.set", buildJsonObject { put("full", wanted) }.toString())
+          }
+        json.decodeFromString<Trust>(reply).full
+      } catch (e: CancellationException) {
+        throw e
+      } catch (_: Exception) {
+        synchronized(this) { if (epoch == trustEpoch) _fullTrust.value = null }
+        throw PinkieException("未能确认这台电脑的访问设置，请重新读取。")
+      }
+    synchronized(this) {
+      if (epoch != trustEpoch) return
+      _fullTrust.value = full
+      if (wanted != null && full != wanted) throw PinkieException("电脑没有应用这次更改，请重试。")
+    }
   }
 
   suspend fun refreshBriefing() {

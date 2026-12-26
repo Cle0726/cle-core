@@ -2,6 +2,9 @@ package ai.openclaw.app.pinkie
 
 import ai.openclaw.app.pinkie.timetable.Course
 import ai.openclaw.app.pinkie.timetable.Timetable
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -80,6 +83,34 @@ class PinkieCardsTest {
       cards.answer(card, listOf("视频"), "一分钟以内")
       assertEquals("""{"id":"q","decision":"answer","note":"一分钟以内","picks":["视频"]}""", asked.last())
       assertTrue(cards.waiting.value.isEmpty())
+    }
+
+  @Test
+  fun accessReplyDoesNotCrossComputers() =
+    runTest {
+      val late = CompletableDeferred<String>()
+      val cards = PinkieCards { _, _, _ -> late.await() }
+      val read = launch(start = CoroutineStart.UNDISPATCHED) { cards.refreshTrust() }
+      cards.invalidateTrust()
+      late.complete("""{"full":true}""")
+      read.join()
+      assertEquals(null, cards.fullTrust.value)
+    }
+
+  @Test
+  fun accessCannotPretendToSucceedOrRemainOnAfterAnUnknownReply() =
+    runTest {
+      var reply = """{"full":true}"""
+      val cards = PinkieCards { _, _, _ -> reply }
+      cards.refreshTrust()
+      assertTrue(runCatching { cards.setFullTrust(false) }.exceptionOrNull() is PinkieException)
+      assertEquals(true, cards.fullTrust.value)
+      reply = "{}"
+      assertTrue(runCatching { cards.refreshTrust() }.exceptionOrNull() is PinkieException)
+      assertEquals(null, cards.fullTrust.value)
+      reply = """{"full":false}"""
+      cards.setFullTrust(false)
+      assertEquals(false, cards.fullTrust.value)
     }
 
   @Test

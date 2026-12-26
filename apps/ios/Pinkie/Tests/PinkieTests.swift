@@ -175,6 +175,23 @@ struct CardTests {
         #expect(cards.commands.isEmpty)
     }
 
+    @Test func accessCannotPretendToSucceedOrRemainOnAfterAnUnknownReply() async throws {
+        let pc = FakeComputer()
+        let cards = PinkieCards(request: pc.request)
+        pc.answers = ["pinkie.trust.status": #"{"full":true}"#, "pinkie.trust.set": #"{"full":true}"#]
+        try await cards.refreshTrust()
+        await #expect(throws: PinkieProblem.self) { try await cards.setFullTrust(false) }
+        #expect(cards.fullTrust == true)
+        pc.answers = [:]
+        await #expect(throws: PinkieProblem.self) { try await cards.refreshTrust() }
+        #expect(cards.fullTrust == nil)
+        pc.answers = ["pinkie.trust.set": #"{"full":false}"#]
+        try await cards.setFullTrust(false)
+        #expect(cards.fullTrust == false)
+        cards.clear()
+        #expect(cards.fullTrust == nil)
+    }
+
     @Test func fullTrustIsReadAndChangedOnTheComputer() async throws {
         let pc = FakeComputer()
         let cards = PinkieCards(request: pc.request)
