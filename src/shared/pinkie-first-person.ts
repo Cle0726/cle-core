@@ -353,7 +353,12 @@ export function createFirstPersonStream(): (full: string) => string {
       decided = [];
     }
     const last = full.lastIndexOf("我");
-    const cut = last >= 0 && full.length - last <= 2 ? last : full.length;
+    // 后面还没有字、或只有一个普通字时先扣住；已经是标点就可以定了
+    const tail = last < 0 ? "" : full.slice(last + 1);
+    const cut =
+      last >= 0 && tail.length <= 1 && !/^[\s，。！？；、：,.!?;:]$/.test(tail)
+        ? last
+        : full.length;
     if (cut > seen.length) {
       const next = planFirstPerson(full.slice(0, cut), { partial: true }).filter(
         (edit) => edit.at >= seen.length,
