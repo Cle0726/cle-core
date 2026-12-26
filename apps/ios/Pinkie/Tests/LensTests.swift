@@ -2,6 +2,12 @@ import Foundation
 import Testing
 @testable import Pinkie
 
+@Test func ribbonStaysOnTheWord() {
+    #expect(ribbonPosition(-12, width: 110) == 0)
+    #expect(ribbonPosition(55, width: 110) == 0.5)
+    #expect(ribbonPosition(130, width: 110) == 1)
+}
+
 @Test func lightSurvivesRelaunch() {
     #expect(LensLight.allCases.count == 4)
     #expect(Set(LensLight.allCases.map(\.artwork)).count == 4)

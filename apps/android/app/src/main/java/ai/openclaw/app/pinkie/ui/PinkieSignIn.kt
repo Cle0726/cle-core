@@ -153,7 +153,7 @@ internal fun SignInScreen(app: NodeApp) {
   BackHandler(enabled = step != Step.SignIn) { go(previous) }
 
   val behind = rememberHazeState()
-  val card = RoundedCornerShape(34.dp)
+  val card = RoundedCornerShape(36.dp)
   Box(modifier = Modifier.fillMaxSize()) {
     Backdrop(modifier = Modifier.hazeSource(behind))
     Column(
@@ -166,24 +166,10 @@ internal fun SignInScreen(app: NodeApp) {
     ) {
       // Takes what the card and the keyboard leave, and shrinks with it.
       BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth()) {
-        val bannerHeight = maxHeight
-        Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-          if (bannerHeight >= 240.dp) {
-            Text("S U P E R", fontSize = 13.sp, letterSpacing = 4.sp, fontWeight = FontWeight.SemiBold)
-          }
-          if (bannerHeight > 8.dp) {
-            Text(
-              "Pinkie",
-              fontFamily = cormorant,
-              fontWeight = FontWeight.Medium,
-              fontStyle = androidx.compose.ui.text.font.FontStyle.Italic,
-              color = LocalGlass.current.primary,
-              fontSize = minOf(bannerHeight.value * 0.48f, 96f).sp,
-              maxLines = 1,
-            )
-          }
-          if (bannerHeight >= 240.dp) {
-            Text("和电脑登录同一账号，自动连接", color = LocalGlass.current.inkSoft, style = MaterialTheme.typography.bodyMedium)
+        val points = minOf(maxHeight.value * 0.62f, maxWidth.value / 3.55f, 96f)
+        if (points > 14f) {
+          Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            RibbonTitle(cue = step.name, points = points, working = action.busy)
           }
         }
       }
@@ -200,6 +186,12 @@ internal fun SignInScreen(app: NodeApp) {
             Column {
               when (shown) {
                 Step.SignIn -> {
+                  Spacer(Modifier.height(17.dp))
+                  Text("欢迎回来", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+                  Spacer(Modifier.height(6.dp))
+                  Text("用电脑上的账号登录，自动连接。", color = LocalGlass.current.inkSoft, style = MaterialTheme.typography.bodyMedium)
+                  Spacer(Modifier.height(18.dp))
+                  GroupLine()
                   FieldRow("账号或邮箱", account, { account = it }, ContentType.Username + ContentType.EmailAddress, emailKeys.copy(imeAction = ImeAction.Next))
                   GroupLine()
                   FieldRow("密码", password, { password = it }, ContentType.Password, passwordKeys, onDone = { signIn() }, secret = true)

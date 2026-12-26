@@ -174,11 +174,8 @@ struct HomeView: View {
             RoundButton(icon: "line.3.horizontal", label: "菜单") { self.sheet = .menu }
             Spacer(minLength: 8)
             Button { self.sheet = .chats } label: {
-                Text("Pinkie")
-                    .font(.custom("CormorantGaramondLight-MediumItalic", fixedSize: 34))
-                    .foregroundStyle(.tint)
-                    .frame(minWidth: 112, minHeight: 44)
-                .contentShape(.rect)
+                RibbonTitle(cue: "\(self.folded):\(self.model.live.state.since)", working: (self.model.chat?.pendingRunCount ?? 0) > 0)
+                    .contentShape(.rect)
             }
             .buttonStyle(Jelly(down: 0.96))
             .accessibilityValue(sessionTitle(self.model.chat?.sessionKey ?? self.model.mainKey, mainKey: self.model.mainKey, sessions: self.model.chat?.sessions ?? []))

@@ -25,15 +25,12 @@ struct SignInView: View {
         VStack(spacing: 0) {
             // Takes what the card and the keyboard leave, and shrinks with it.
             GeometryReader { space in
-                VStack(spacing: 0) {
-                    if space.size.height >= 240 {
-                        Text("SUPER").font(.footnote.weight(.semibold)).kerning(7)
-                    }
-                    Text("Pinkie")
-                        .font(.custom("CormorantGaramondLight-MediumItalic", fixedSize: min(space.size.height * 0.48, 96)))
-                        .foregroundStyle(.tint).minimumScaleFactor(0.6).lineLimit(1)
-                    if space.size.height >= 240 {
-                        Text("和电脑登录同一账号，自动连接").font(.subheadline).foregroundStyle(Glass.inkSoft)
+                let points = min(space.size.height * 0.62, space.size.width / 3.55, 96)
+                Group {
+                    if points > 14 {
+                        RibbonTitle(cue: "\(self.step)", points: points, working: self.doing.busy)
+                    } else {
+                        Color.clear
                     }
                 }
                 .frame(width: space.size.width, height: space.size.height)
@@ -55,7 +52,13 @@ struct SignInView: View {
     private var card: some View {
         VStack(spacing: 0) {
             switch self.step {
-            case .signIn: self.signInRows
+            case .signIn:
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("欢迎回来").font(.custom("Songti SC", size: 26).weight(.semibold))
+                    Text("用电脑上的账号登录，自动连接。").font(.subheadline).foregroundStyle(Glass.inkSoft)
+                }.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 18)
+                Divider()
+                self.signInRows
             case .email: self.emailRows
             case .code: self.codeRows
             case .forgot: self.forgotRows
@@ -71,7 +74,7 @@ struct SignInView: View {
         .padding(.horizontal, 22)
         .padding(.top, 6)
         .padding(.bottom, self.step == .signIn ? 20 : 14)
-        .glass(.rect(cornerRadius: 34, style: .continuous))
+        .glass(.rect(cornerRadius: 36, style: .continuous))
     }
 
     @ViewBuilder private var signInRows: some View {

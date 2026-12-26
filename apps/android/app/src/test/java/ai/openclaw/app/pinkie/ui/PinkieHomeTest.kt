@@ -17,6 +17,13 @@ import java.time.LocalDateTime
 
 class PinkieHomeTest {
   @Test
+  fun ribbonStaysOnTheWordEvenWhenDraggingOffScreen() {
+    assertEquals(0f, ribbonPosition(-12f, 110))
+    assertEquals(0.5f, ribbonPosition(55f, 110))
+    assertEquals(1f, ribbonPosition(130f, 110))
+  }
+
+  @Test
   fun manualFoldKeepsIdlePreviewButAutomaticFoldDoesNot() {
     assertTrue(showMini(0L, 0L, pinned = true))
     assertFalse(showMini(0L, 0L, pinned = false))
