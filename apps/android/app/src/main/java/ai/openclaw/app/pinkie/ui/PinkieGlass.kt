@@ -78,10 +78,12 @@ import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.hazeEffect
 import kotlinx.coroutines.CancellationException
 
-/** The look shared with the desktop app. Deep berry is the user, bright pink is Pinkie; everything else is porcelain and ink. */
+/** The look shared with the desktop app. Pinkie's balloons: a blue sky fading to cream, with pink kept for her name, progress and the user's own words. */
 @Immutable
 internal data class GlassColors(
-  /** The one quiet ground behind every page. */
+  /** The ground behind every page, top to bottom: balloon blue fading to cream. */
+  val sky: List<Color>,
+  /** One flat colour out of the middle of [sky], for places that cannot take a gradient. */
   val base: Color,
   /** Frosted panels that float over content. */
   val glass: Color,
@@ -107,68 +109,153 @@ internal data class GlassColors(
   val ok: Color,
   val shadow: Color,
   val scrim: Color,
-  val bubble: Color = cell,
-)
+) {
+  /** Pinkie's own words sit on the same surface as cards. */
+  val bubble: Color get() = cell
+}
 
-private val pinkDay =
+private val balloonDay =
   GlassColors(
-    base = Color(0xFFEAE4E3),
-    glass = Color(0xFFF5F1EF).copy(alpha = 0.78f),
-    glassFallback = Color(0xFFF5F1EF).copy(alpha = 0.96f),
-    hairline = Color(0xFF3A1428).copy(alpha = 0.09f),
-    cell = Color(0xFFF5F1EF),
-    fill = Color(0xFFE3DBDA),
-    mine = Color(0xFF4A1D33),
-    onMine = Color(0xFFFBF3F6),
-    primary = Color(0xFF4A1D33),
-    onPrimary = Color(0xFFFFF7FA),
-    picked = Color(0xFF4A1D33).copy(alpha = 0.10f),
-    ink = Color(0xFF2B2025),
-    inkSoft = Color(0xFF62555B),
-    line = Color(0xFF3A1428).copy(alpha = 0.09f),
-    ok = Color(0xFF235F42),
-    shadow = Color(0xFF3A1428).copy(alpha = 0.14f),
-    scrim = Color(0xFF180A12).copy(alpha = 0.28f),
+    sky = listOf(Color(0xFFDDE8F1), Color(0xFFF4F0F1), Color(0xFFFBEFE6)),
+    base = Color(0xFFF4F0F1),
+    glass = Color(0xFFFEFCFB).copy(alpha = 0.72f),
+    glassFallback = Color(0xFFFEFCFB).copy(alpha = 0.96f),
+    hairline = Color(0xFF4A1F36).copy(alpha = 0.08f),
+    cell = Color(0xFFFEFCFB),
+    fill = Color(0xFFF1EAEC),
+    mine = Color(0xFFF6D3DF),
+    onMine = Color(0xFF4A1F36),
+    primary = Color(0xFF4A1F36),
+    onPrimary = Color(0xFFFFFFFF),
+    picked = Color(0xFFF6D3DF).copy(alpha = 0.55f),
+    ink = Color(0xFF2A1C24),
+    inkSoft = Color(0xFF62555D),
+    line = Color(0xFF4A1F36).copy(alpha = 0.08f),
+    ok = Color(0xFF1F6B47),
+    shadow = Color(0xFF5A2A42).copy(alpha = 0.14f),
+    scrim = Color(0xFF1C0E16).copy(alpha = 0.28f),
   )
 
-private val pinkNight =
+private val balloonNight =
   GlassColors(
-    base = Color(0xFF110D0F),
-    glass = Color(0xFF282024).copy(alpha = 0.74f),
-    glassFallback = Color(0xFF282024).copy(alpha = 0.96f),
-    hairline = Color(0xFFFFE8F0).copy(alpha = 0.09f),
-    cell = Color(0xFF1C1719),
-    fill = Color(0xFF272023),
-    mine = Color(0xFF5A2540),
-    onMine = Color(0xFFFBEFF4),
-    primary = Color(0xFFF4ECEF),
-    onPrimary = Color(0xFF2A0F1C),
-    picked = Color(0xFFFFE8F0).copy(alpha = 0.12f),
-    ink = Color(0xFFF4ECEF),
-    inkSoft = Color(0xFFA99CA2),
-    line = Color(0xFFFFE8F0).copy(alpha = 0.08f),
+    sky = listOf(Color(0xFF16203A), Color(0xFF10111C), Color(0xFF1C1418)),
+    base = Color(0xFF10111C),
+    glass = Color(0xFF242638).copy(alpha = 0.72f),
+    glassFallback = Color(0xFF242638).copy(alpha = 0.96f),
+    hairline = Color(0xFFE6ECFF).copy(alpha = 0.10f),
+    cell = Color(0xFF1C1E2C),
+    fill = Color(0xFF292C3D),
+    mine = Color(0xFF7A3354),
+    onMine = Color(0xFFFFF1F6),
+    primary = Color(0xFFF3F2F7),
+    onPrimary = Color(0xFF1B1830),
+    picked = Color(0xFFFF8FBA).copy(alpha = 0.18f),
+    ink = Color(0xFFF3F2F7),
+    inkSoft = Color(0xFFABAABB),
+    line = Color(0xFFE6ECFF).copy(alpha = 0.08f),
     ok = Color(0xFF6FCB98),
     shadow = Color.Black.copy(alpha = 0.55f),
     scrim = Color.Black.copy(alpha = 0.45f),
   )
 
-// The desktop's project mode: only the user's own colour turns teal; grounds and ink stay.
+private val creamDay =
+  balloonDay.copy(
+    sky = listOf(Color(0xFFFBE9C6), Color(0xFFFAF3E7), Color(0xFFE4EEF5)),
+    base = Color(0xFFFAF3E7),
+    glass = Color(0xFFFEFBF6).copy(alpha = 0.72f),
+    glassFallback = Color(0xFFFEFBF6).copy(alpha = 0.96f),
+    cell = Color(0xFFFEFBF6),
+    fill = Color(0xFFF2E9DB),
+    mine = Color(0xFFF6D3DF),
+    onMine = Color(0xFF4A1F36),
+    primary = Color(0xFF4A1F36),
+    picked = Color(0xFFF6D3DF).copy(alpha = 0.55f),
+  )
+
+private val creamNight =
+  balloonNight.copy(
+    sky = listOf(Color(0xFF2A2114), Color(0xFF15110F), Color(0xFF111722)),
+    base = Color(0xFF15110F),
+    glass = Color(0xFF2C2622).copy(alpha = 0.72f),
+    glassFallback = Color(0xFF2C2622).copy(alpha = 0.96f),
+    cell = Color(0xFF221D1A),
+    fill = Color(0xFF302924),
+    mine = Color(0xFF7A3354),
+    onMine = Color(0xFFFFF1F6),
+    picked = Color(0xFFFF8FBA).copy(alpha = 0.18f),
+  )
+
+private val pinkDay =
+  balloonDay.copy(
+    sky = listOf(Color(0xFFF8D3E0), Color(0xFFF8EBF2), Color(0xFFDDD5F3)),
+    base = Color(0xFFF8EBF2),
+    glass = Color(0xFFFDFAFC).copy(alpha = 0.72f),
+    glassFallback = Color(0xFFFDFAFC).copy(alpha = 0.96f),
+    cell = Color(0xFFFDFAFC),
+    fill = Color(0xFFF1E3EB),
+    mine = Color(0xFFF6BCD2),
+    onMine = Color(0xFF4A1F36),
+    primary = Color(0xFF4A1F36),
+    picked = Color(0xFFF6BCD2).copy(alpha = 0.55f),
+  )
+
+private val pinkNight =
+  balloonNight.copy(
+    sky = listOf(Color(0xFF321A2A), Color(0xFF17111A), Color(0xFF1D1A33)),
+    base = Color(0xFF17111A),
+    glass = Color(0xFF2E2330).copy(alpha = 0.72f),
+    glassFallback = Color(0xFF2E2330).copy(alpha = 0.96f),
+    cell = Color(0xFF241B26),
+    fill = Color(0xFF332634),
+    mine = Color(0xFF7A3354),
+    onMine = Color(0xFFFFF1F6),
+    picked = Color(0xFFFF8FBA).copy(alpha = 0.18f),
+  )
+
 private val tealDay =
-  pinkDay.copy(
-    mine = Color(0xFF123C3C),
+  balloonDay.copy(
+    sky = listOf(Color(0xFFC4E4E0), Color(0xFFE9F3F1), Color(0xFFF8F0DF)),
+    base = Color(0xFFE9F3F1),
+    glass = Color(0xFFFAFDFC).copy(alpha = 0.72f),
+    glassFallback = Color(0xFFFAFDFC).copy(alpha = 0.96f),
+    cell = Color(0xFFFAFDFC),
+    fill = Color(0xFFDDEBE8),
+    mine = Color(0xFF1C5C5A),
+    onMine = Color(0xFFF1FFFD),
     primary = Color(0xFF123C3C),
-    picked = Color(0xFF123C3C).copy(alpha = 0.10f),
+    picked = Color(0xFF1C5C5A).copy(alpha = 0.16f),
   )
 
 private val tealNight =
-  pinkNight.copy(
-    mine = Color(0xFF154544),
-    onPrimary = Color(0xFF0A2221),
+  balloonNight.copy(
+    sky = listOf(Color(0xFF0F2A2C), Color(0xFF0E1416), Color(0xFF1A1712)),
+    base = Color(0xFF0E1416),
+    glass = Color(0xFF202C2E).copy(alpha = 0.72f),
+    glassFallback = Color(0xFF202C2E).copy(alpha = 0.96f),
+    cell = Color(0xFF182123),
+    fill = Color(0xFF243032),
+    mine = Color(0xFF1B5453),
+    onMine = Color(0xFFF1FFFD),
+    picked = Color(0xFF5FD4C8).copy(alpha = 0.18f),
   )
 
-internal val dayGlass: GlassColors get() = if (PinkieSkin.teal) tealDay else pinkDay
+internal val dayGlass: GlassColors
+  get() =
+    when (PinkieSkin.now) {
+      Skin.BALLOON -> balloonDay
+      Skin.CREAM -> creamDay
+      Skin.PINK -> pinkDay
+      Skin.TEAL -> tealDay
+    }
 
-internal val nightGlass: GlassColors get() = if (PinkieSkin.teal) tealNight else pinkNight
+internal val nightGlass: GlassColors
+  get() =
+    when (PinkieSkin.now) {
+      Skin.BALLOON -> balloonNight
+      Skin.CREAM -> creamNight
+      Skin.PINK -> pinkNight
+      Skin.TEAL -> tealNight
+    }
 
 internal val LocalGlass = staticCompositionLocalOf { dayGlass }
 
@@ -180,13 +267,15 @@ internal object Radii {
 
 internal fun glassRim(colors: GlassColors): Brush = SolidColor(colors.hairline)
 
-/** One near-neutral ground; depth comes from edges, shadows and the content behind the glass. */
+/** Ground of a page; the stops match [GlassColors.sky]. */
+internal fun GlassColors.ground(): Brush = Brush.verticalGradient(0f to sky[0], 0.55f to sky[1], 1f to sky[2])
+
 @Composable
 internal fun Backdrop(
   modifier: Modifier = Modifier,
   content: @Composable BoxScope.() -> Unit = {},
 ) {
-  Box(modifier = modifier.fillMaxSize().background(LocalGlass.current.base), content = content)
+  Box(modifier = modifier.fillMaxSize().background(LocalGlass.current.ground()), content = content)
 }
 
 /** Frosted panel over whatever [behind] draws, with a hairline edge and a soft shadow. */

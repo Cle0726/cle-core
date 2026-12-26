@@ -1,30 +1,33 @@
 import SwiftUI
 
-/// Shared look of Pinkie on phone and computer. Deep berry is the user, bright pink is Pinkie; everything else is porcelain and ink.
+/// Shared look of Pinkie on phone and computer. The colour sets themselves are in Skin.swift.
 enum Glass {
-    static let ink = both(0x2B2025, 0xF4ECEF)
-    static let inkSoft = both(0x62555B, 0xA99CA2)
-    static let base = both(0xEAE4E3, 0x110D0F)
-    static let accent = both(0xB01F5B, 0xFF8FBA)
-    static let cell = both(0xF5F1EF, 0x1C1719)
-    static let fill = both(0xE3DBDA, 0x272023)
-    static let mine = both(0x4A1D33, 0x5A2540)
-    static let onMine = both(0xFBF3F6, 0xFBEFF4)
-    static let primary = both(0x4A1D33, 0xF4ECEF)
-    static let onPrimary = both(0xFFF7FA, 0x2A0F1C)
-    static let picked = both(0x4A1D33, 0xFFE8F0, 0.10, 0.12)
-    static let pane = both(0xF5F1EF, 0x282024, 0.78, 0.74)
-    static let edge = both(0x3A1428, 0xFFE8F0, 0.09, 0.09)
-    static let good = both(0x235F42, 0x6FCB98)
+    static let ink = both(0x2A1C24, 0xF3F2F7)
+    static let inkSoft = both(0x62555D, 0xABAABB)
+    /// The ground, top to bottom.
+    static var sky: [Color] { Wardrobe.shared.palette.sky.map { both($0) } }
+    static var accent: Color { both(Wardrobe.shared.palette.accent) }
+    static var cell: Color { both(Wardrobe.shared.palette.cell) }
+    static var fill: Color { both(Wardrobe.shared.palette.fill) }
+    static var mine: Color { both(Wardrobe.shared.palette.mine) }
+    static var onMine: Color { both(Wardrobe.shared.palette.onMine) }
+    static var primary: Color { both(Wardrobe.shared.palette.primary) }
+    static let onPrimary = both(0xFFFFFF, 0x1B1830)
+    static var picked: Color { accent.opacity(0.16) }
+    static var pane: Color { both(Wardrobe.shared.palette.pane, 0.72) }
+    static let edge = both(0x4A1F36, 0xE6ECFF, 0.08, 0.10)
+    static let good = both(0x1F6B47, 0x6FCB98)
     static let danger = both(0xA3211A, 0xFF8A80)
-    static let shadow = both(0x3A1428, 0x000000, 0.09, 0.50)
-    static let line = both(0x3A1428, 0xFFE8F0, 0.09, 0.08)
+    static let shadow = both(0x5A2A42, 0x000000, 0.12, 0.50)
+    static let line = both(0x4A1F36, 0xE6ECFF, 0.08, 0.08)
 
     enum Radius {
         static let sheet: CGFloat = 32
         static let card: CGFloat = 26
         static let cell: CGFloat = 18
     }
+
+    static func both(_ pair: Palette.Pair, _ alpha: CGFloat = 1) -> Color { both(pair.0, pair.1, alpha, alpha) }
 
     static func both(_ day: UInt32, _ night: UInt32, _ dayAlpha: CGFloat = 1, _ nightAlpha: CGFloat = 1) -> Color {
         Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? Self.make(night, nightAlpha) : Self.make(day, dayAlpha) })
@@ -35,10 +38,11 @@ enum Glass {
     }
 }
 
-/// One quiet, near-neutral ground; depth comes from edges, shadows and the content behind the glass.
 struct Backdrop: View {
     var body: some View {
-        Glass.base.ignoresSafeArea().accessibilityHidden(true)
+        LinearGradient(stops: [.init(color: Glass.sky[0], location: 0), .init(color: Glass.sky[1], location: 0.55), .init(color: Glass.sky[2], location: 1)], startPoint: .top, endPoint: .bottom)
+            .ignoresSafeArea()
+            .accessibilityHidden(true)
     }
 }
 

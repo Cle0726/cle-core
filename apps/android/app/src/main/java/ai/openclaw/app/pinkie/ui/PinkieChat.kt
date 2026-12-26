@@ -251,7 +251,7 @@ private fun Messages(
     DoneMascot(working = running > 0, modifier = Modifier.align(Alignment.BottomStart).padding(start = 18.dp, bottom = bottom + 8.dp))
     // A short conversation has nowhere to jump to.
     if (reader.showJumpToLatest && reader.listState.canScrollBackward) {
-      Surface(onClick = reader.jumpToLatest, shape = CircleShape, color = LocalGlass.current.base, shadowElevation = 4.dp, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = bottom + 10.dp).size(40.dp)) {
+      Surface(onClick = reader.jumpToLatest, shape = CircleShape, color = LocalGlass.current.cell, shadowElevation = 4.dp, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = bottom + 10.dp).size(40.dp)) {
         Box(contentAlignment = Alignment.Center) { Icon(Icons.Filled.ArrowDownward, contentDescription = "回到最新", modifier = Modifier.size(20.dp)) }
       }
     }

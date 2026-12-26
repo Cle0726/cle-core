@@ -2,14 +2,13 @@ import SwiftUI
 
 /// The website's print look, in the app's own colours.
 private enum Paper {
-    static let page = Glass.base
     static let ink = Glass.ink
     static let soft = Glass.inkSoft
     static let rule = Glass.edge
     static let rule2 = Glass.inkSoft.opacity(0.45)
-    static let rose = Glass.primary
-    static let roseInk = Glass.accent
-    static let wash = Glass.accent.opacity(0.06)
+    static var rose: Color { Glass.primary }
+    static var roseInk: Color { Glass.accent }
+    static var wash: Color { Glass.accent.opacity(0.06) }
     static let onRose = Glass.onPrimary
 
     /// The same italic serif the website uses; Latin only.
@@ -139,7 +138,7 @@ struct PlansView: View {
             .padding(.top, 6)
             .padding(.bottom, 10)
         }
-        .background(Paper.page.ignoresSafeArea())
+        .background(Backdrop())
         .foregroundStyle(Paper.ink)
         .task { await self.model.refreshMembership() }
     }
