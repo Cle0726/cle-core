@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createPinkieTuning } from "../../lib/tuning-config-boot.ts";
 import type { ResumePane, ResumePagination } from "./chat-resume-history.ts";
 import {
   defaultLegacyResumeActive,
@@ -978,6 +979,85 @@ describe("native resume compatibility, mounted panes and a synthetic gateway", (
     state.sessionKey = "B";
     expect(api["__laolaoHistoryStatus"]()).not.toHaveProperty("pagination");
   });
+  it("uses the shared tuning preset in recovery and reads updated page budgets for earlier history", async () => {
+    const tuning = createPinkieTuning({});
+    tuning.setLevel("saver");
+    vi.stubGlobal("PinkieTuning", tuning);
+    const req = vi.fn(async (_method, params: Record<string, unknown>) => {
+      const offset = Number(params.offset);
+      const size = Number(params.limit);
+      return history(
+        Array.from({ length: size }, (_, i) => msg("persisted-" + (offset + i), "user")),
+        true,
+        offset + size,
+      );
+    });
+    const { state } = mount(req);
+    expect(await api["__laolaoRecoverCurrentChat"]("tuned", { manual: true })).toBe(true);
+    expect(req.mock.calls).toEqual(
+      [0, 64, 128, 192].map((offset) => [
+        "chat.history",
+        { sessionKey: key, agentId: "main", offset, limit: 64, maxChars: 120000 },
+      ]),
+    );
+    expect(state.chatMessages).toHaveLength(256);
+    expect(state.chatHistoryPagination?.nextOffset).toBe(256);
+
+    tuning.setLevel("standard");
+    expect(await api["__laolaoLoadEarlierHistory"]()).toBe(true);
+    expect(req.mock.lastCall).toEqual([
+      "chat.history",
+      { sessionKey: key, agentId: "main", offset: 256, limit: 128, maxChars: 240000 },
+    ]);
+    expect(state.chatMessages).toHaveLength(384);
+    expect(state.chatHistoryPagination?.nextOffset).toBe(384);
+  });
+
+  it("bounds sparse recovery and earlier scans by the configured page count, preserving server cursors", async () => {
+    const tuning = createPinkieTuning({});
+    tuning.setLevel("saver");
+    vi.stubGlobal("PinkieTuning", tuning);
+    const req = vi.fn(async (_method, params: Record<string, unknown>) =>
+      history(
+        Number(params.offset) === 0 ? [msg("tail", "user")] : [],
+        true,
+        Number(params.offset) + 77,
+      ),
+    );
+    const { state } = mount(req);
+    expect(await api["__laolaoRecoverCurrentChat"]("sparse", { manual: true })).toBe(true);
+    expect(req.mock.calls.map(([, params]) => params.offset)).toEqual([0, 77, 154, 231, 308, 385]);
+    expect(state.chatMessages).toEqual([msg("tail", "user")]);
+    expect(state.chatHistoryPagination?.nextOffset).toBe(462);
+    req.mockClear();
+    expect(await api["__laolaoLoadEarlierHistory"]()).toBe(true);
+    expect(req.mock.calls.map(([, params]) => params.offset)).toEqual([
+      462, 539, 616, 693, 770, 847,
+    ]);
+    expect(state.chatMessages).toEqual([msg("tail", "user")]);
+    expect(state.chatHistoryPagination?.nextOffset).toBe(924);
+  });
+
+  it("rejects malformed history tuning values and preserves the safe default request", async () => {
+    vi.stubGlobal("PinkieTuning", {
+      num: (name: string) => {
+        if (name === "history.maxChars") {
+          throw new Error("unavailable");
+        }
+        return Infinity;
+      },
+    });
+    const req = vi.fn(async () => history([msg("tail", "user")]));
+    mount(req);
+    expect(await api["__laolaoRecoverCurrentChat"]("invalid", { manual: true })).toBe(true);
+    expect(req.mock.calls).toEqual([
+      [
+        "chat.history",
+        { sessionKey: key, agentId: "main", offset: 0, limit: 128, maxChars: 240000 },
+      ],
+    ]);
+  });
+
   it("publishes pagination for quiet chat without clicking a stale/abort control", async () => {
     vi.useFakeTimers();
     const req = vi.fn(async () => history([msg("u", "user")], true, 91));

@@ -1841,6 +1841,7 @@ class ChatPane extends LitElement {
         modelAuthStatusResult: state.modelAuthStatusResult,
       },
       sideBySideControls,
+      sideBySideSendLabel: sideBySideSnapshot?.supported ? sideBySideSnapshot.sendLabel : null,
       composerControls: renderChatControls({
         paneId: this.paneId,
         agentsList: state.agentsList,

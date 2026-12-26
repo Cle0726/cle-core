@@ -30,6 +30,7 @@ import {
   computeThoughtHoldMs,
   computeTypedLength,
   computeTypeOutWindow,
+  DONE_PILL_MS,
   findProcessRecord,
   formatProcessDuration,
   hasProcessThinking,
@@ -691,6 +692,8 @@ export function createProcessCardController(
   let started = false;
   let disposed = false;
   let saveTimer: ReturnType<typeof setTimeout> | null = null;
+  let doneExpiryTimer: ReturnType<typeof setTimeout> | null = null;
+  let doneExpiryAt = 0;
 
   const currentSession = (): string => normalizeProcessSessionKey(getSessionKey().trim());
 
@@ -821,7 +824,9 @@ export function createProcessCardController(
           restoredState: "",
           nowMs,
         })
-      : run.state;
+      : run.state === "done" && nowMs - run.doneAt >= DONE_PILL_MS
+        ? ""
+        : run.state;
     const statusPhrase = processStatusPhrase(statusState);
     const statusTime = processStatusTime({
       state: statusState,
@@ -843,7 +848,55 @@ export function createProcessCardController(
     };
   };
 
+  const cancelDoneExpiry = (): void => {
+    if (doneExpiryTimer !== null) {
+      clearTimeout(doneExpiryTimer);
+      doneExpiryTimer = null;
+    }
+    doneExpiryAt = 0;
+  };
+
+  const completionDeadline = (): number =>
+    !disposed &&
+    listeners.size > 0 &&
+    !isLegacyActive() &&
+    run.state === "done" &&
+    !run.startedAt &&
+    run.session === currentSession() &&
+    run.doneAt > 0
+      ? run.doneAt + DONE_PILL_MS
+      : 0;
+
+  // Like the legacy poll, wake the rendered status at the done deadline even
+  // when the gateway and live typewriter have both gone idle. This is a
+  // one-shot timer tied to the current completion, not a new periodic poll.
+  const syncDoneExpiry = (): void => {
+    const deadline = completionDeadline();
+    const delay = deadline - now();
+    if (delay <= 0) {
+      cancelDoneExpiry();
+      return;
+    }
+    if (doneExpiryTimer !== null && doneExpiryAt === deadline) {
+      return;
+    }
+    cancelDoneExpiry();
+    doneExpiryAt = deadline;
+    const timer = setTimeout(() => {
+      if (doneExpiryTimer !== timer) {
+        return;
+      }
+      doneExpiryTimer = null;
+      doneExpiryAt = 0;
+      if (completionDeadline() === deadline) {
+        notify();
+      }
+    }, delay);
+    doneExpiryTimer = timer;
+  };
+
   const notify = (): void => {
+    syncDoneExpiry();
     if (disposed || listeners.size === 0) {
       return;
     }
@@ -1364,8 +1417,10 @@ export function createProcessCardController(
 
   const subscribe = (listener: ProcessCardListener): (() => void) => {
     listeners.add(listener);
+    syncDoneExpiry();
     return () => {
       listeners.delete(listener);
+      syncDoneExpiry();
     };
   };
 
@@ -1428,6 +1483,7 @@ export function createProcessCardController(
         return;
       }
       disposed = true;
+      cancelDoneExpiry();
       if (saveTimer !== null) {
         clearTimeout(saveTimer);
         saveTimer = null;
