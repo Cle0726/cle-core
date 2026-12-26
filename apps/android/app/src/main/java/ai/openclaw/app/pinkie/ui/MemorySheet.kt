@@ -154,7 +154,7 @@ internal fun MemorySheet(
               QuietPill(text = "重新读取", enabled = !action.busy) { action.run { app.pinkieMemory.refresh(query) } }
             }
           state == MemoryLoadState.LOADING && records.isEmpty() ->
-            Text("正在读取手机记忆…", color = LocalGlass.current.inkSoft, modifier = Modifier.padding(vertical = 16.dp))
+            ChatLoadingStage(title = "正在读取手机记忆…", detail = "只加载属于手机的独立记忆", modifier = Modifier.padding(vertical = 8.dp))
           records.isEmpty() ->
             Text(
               if (query.isBlank()) "还没有手机记忆。你可以新增常用习惯，或在手机聊天里说「记住…」。" else "没有找到匹配的手机记忆。",
