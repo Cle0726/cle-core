@@ -7,23 +7,28 @@
  * model turn are untouched). The pure rules live in `first-person.ts` /
  * `first-person-controller.ts`; this file supplies the DOM side: the ancestry
  * facts for a text node (speech region, skipped elements, tool groups, draft
- * between rules, path-like links), a TreeWalker pass over added subtrees, and
- * the watcher. The watcher uses the shared `window.Pinkie.domWatch` observer
+ * between rules, path-like links), and the watcher. The rules see one message
+ * block at a time, not one text node, so a quote around bold text or a letter
+ * spread over paragraphs is still recognised. The watcher uses the shared `window.Pinkie.domWatch` observer
  * (no private MutationObserver); until `openclaw-app` exists it polls.
  *
  * Bridge kept for legacy callers: `window.__pinkieFirstPerson = {render,
  * renderTree}` (+ `Pinkie.firstPerson`). Inert when a legacy injection owns it.
  */
 import {
-  createFirstPersonController,
+  isFirstPersonSpeech,
   isPathLikeLinkText,
   type FirstPersonScope,
 } from "./first-person-controller.ts";
-import { renderFirstPerson } from "./first-person.ts";
+import { applyFirstPerson, planFirstPerson, renderFirstPerson } from "./first-person.ts";
 
 export const FIRST_PERSON_SPEECH = ".chat-group.assistant, .chat-timeline-text-row";
 const TOOL_GROUP = ".chat-group.tool";
 const TEXT_ROW = ".chat-timeline-text-row";
+/** The nearest of these holds one message block; the rules read it as a whole. */
+const MESSAGE_BLOCK = ".chat-text, .chat-thinking, .chat-timeline-text-row, .chat-bubble";
+const CODE_LIKE = "pre, code, kbd, samp, .katex, math, svg, .cm-editor, .cm-preview";
+const PARAGRAPH = "p, h1, h2, h3, h4, h5, h6, ul, ol, table, blockquote, div, section, details";
 export const FIRST_PERSON_SKIP = [
   "pre",
   "code",
@@ -122,6 +127,77 @@ export function firstPersonScopeOf(node: Node, mode: string | undefined): FirstP
   };
 }
 
+type BlockPart = { node: Text; start: number; value: string };
+
+/**
+ * Rebuilds a message block as markdown-like text, so the rules see the same
+ * shape the model wrote (code, quote lines, rules, paragraphs). `sourceOf`
+ * returns a node's text before any earlier rewrite.
+ */
+function readMessageBlock(
+  block: Element,
+  mode: string | undefined,
+  sourceOf: (node: Text) => string,
+): { source: string; parts: BlockPart[] } {
+  const parts: BlockPart[] = [];
+  let source = "";
+  const newlines = (count: number): void => {
+    if (!source) {
+      return;
+    }
+    let have = 0;
+    while (have < count && source[source.length - 1 - have] === "\n") {
+      have += 1;
+    }
+    source += "\n".repeat(count - have);
+  };
+  const walk = (parent: Element): void => {
+    for (const child of parent.childNodes) {
+      if (child.nodeType === Node.TEXT_NODE) {
+        const value = sourceOf(child as Text);
+        if (isFirstPersonSpeech(firstPersonScopeOf(child, mode))) {
+          parts.push({ node: child as Text, start: source.length, value });
+          source += value;
+        } else {
+          source += value.replaceAll("我", "□");
+        }
+        continue;
+      }
+      if (child.nodeType !== Node.ELEMENT_NODE) {
+        continue;
+      }
+      const element = child as Element;
+      if (element.tagName === "HR") {
+        newlines(2);
+        source += "---";
+        newlines(2);
+      } else if (element.tagName === "BR") {
+        source += "\n";
+      } else if (element.matches(CODE_LIKE)) {
+        source += "`x`";
+      } else if (element.tagName === "BLOCKQUOTE") {
+        newlines(2);
+        source += "> x";
+        newlines(2);
+      } else if (element.tagName === "A" && isPathLikeLinkText(element.textContent || "")) {
+        source += "`x`";
+      } else if (element.tagName === "LI" || element.tagName === "TR") {
+        newlines(1);
+        walk(element);
+        newlines(1);
+      } else if (element.matches(PARAGRAPH)) {
+        newlines(2);
+        walk(element);
+        newlines(2);
+      } else {
+        walk(element);
+      }
+    }
+  };
+  walk(block);
+  return { source, parts };
+}
+
 export type FirstPersonBoot = {
   bridge: FirstPersonBridge;
   /** Test hook: run the "wait for openclaw-app" check once. */
@@ -137,58 +213,105 @@ export function installFirstPerson(
   if (!doc || Object.hasOwn(target, "__pinkieFirstPerson")) {
     return null;
   }
-  const controller = createFirstPersonController();
   const renderedNodes = new Map<Node, { from: string; to: string }>();
   const mode = (): string | undefined =>
     doc.documentElement.getAttribute("data-laolao-mode") ?? undefined;
   const isMetre = (): boolean => mode() === "metre";
 
-  const renderText = (node: Node): void => {
-    if (isMetre()) {
-      return;
-    }
-    const value = node.nodeValue;
+  /** The text a node had before our rewrite; forgets the record if the app replaced it. */
+  const sourceOf = (node: Text): string => {
+    const value = node.nodeValue ?? "";
     const previous = renderedNodes.get(node);
     if (previous) {
-      // Ignore our own mutation. Any other value replaces the source, even plain text.
       if (value === previous.to) {
-        return;
+        return previous.from;
       }
       renderedNodes.delete(node);
     }
-    if (!value || !value.includes("我")) {
-      return;
+    return value;
+  };
+
+  const blockOf = (node: Node): Element | null => {
+    const parent = node.parentElement;
+    const speech = parent?.closest(FIRST_PERSON_SPEECH);
+    if (!parent || !speech) {
+      return null;
     }
-    const decision = controller.plan(value, firstPersonScopeOf(node, mode()));
-    if (decision.apply) {
-      renderedNodes.set(node, { from: value, to: decision.text });
-      node.nodeValue = decision.text;
+    const block = parent.closest(MESSAGE_BLOCK);
+    return block && speech.contains(block) ? block : speech;
+  };
+
+  const renderBlock = (block: Element): void => {
+    const { source, parts } = readMessageBlock(block, mode(), sourceOf);
+    const edits = planFirstPerson(source);
+    let next = 0;
+    for (const { node, start, value } of parts) {
+      while (next < edits.length && edits[next]!.at < start) {
+        next += 1;
+      }
+      const own = [];
+      for (let i = next; i < edits.length && edits[i]!.at < start + value.length; i += 1) {
+        own.push({ at: edits[i]!.at - start, to: edits[i]!.to });
+      }
+      const shown = applyFirstPerson(value, own);
+      if (shown === value) {
+        renderedNodes.delete(node);
+      } else {
+        renderedNodes.set(node, { from: value, to: shown });
+      }
+      if (node.nodeValue !== shown) {
+        node.nodeValue = shown;
+      }
     }
   };
 
-  const renderTree = (root: Node | null | undefined): void => {
-    if (!root || isMetre()) {
+  const collectBlocks = (node: Node, blocks: Set<Element>): void => {
+    const add = (text: Node): void => {
+      // Our own write: nothing new to read.
+      if (renderedNodes.get(text)?.to === text.nodeValue) {
+        return;
+      }
+      const block = blockOf(text);
+      if (block) {
+        blocks.add(block);
+      }
+    };
+    if (node.nodeType === Node.TEXT_NODE) {
+      add(node);
       return;
     }
-    if (root.nodeType === Node.TEXT_NODE) {
-      renderText(root);
-      return;
-    }
-    if (root.nodeType !== Node.ELEMENT_NODE && root.nodeType !== Node.DOCUMENT_FRAGMENT_NODE) {
+    if (node.nodeType !== Node.ELEMENT_NODE && node.nodeType !== Node.DOCUMENT_FRAGMENT_NODE) {
       return;
     }
     // Most added subtrees (tool output, sidebar, settings) hold no "我"; test
     // textContent first so we skip walking their text nodes.
-    if (!(root.textContent || "").includes("我")) {
+    if (!(node.textContent || "").includes("我")) {
       return;
     }
-    const walker = doc.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-    let node = walker.nextNode();
-    while (node) {
-      renderText(node);
-      node = walker.nextNode();
+    const walker = doc.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+    let text = walker.nextNode();
+    while (text) {
+      add(text);
+      text = walker.nextNode();
     }
   };
+
+  const renderNodes = (nodes: Iterable<Node | null | undefined>): void => {
+    if (isMetre()) {
+      return;
+    }
+    const blocks = new Set<Element>();
+    for (const node of nodes) {
+      if (node) {
+        collectBlocks(node, blocks);
+      }
+    }
+    for (const block of blocks) {
+      renderBlock(block);
+    }
+  };
+
+  const renderTree = (root: Node | null | undefined): void => renderNodes([root]);
 
   const threadRoot = (): HTMLElement | null =>
     doc.querySelector<HTMLElement>("openclaw-app") ??
@@ -203,15 +326,15 @@ export function installFirstPerson(
     renderTree(root);
     target.Pinkie?.domWatch
       ?.createObserver?.((records) => {
+        const changed: Node[] = [];
         for (const record of records) {
           if (record.type === "characterData") {
-            renderText(record.target);
+            changed.push(record.target);
           } else {
-            for (const node of record.addedNodes) {
-              renderTree(node);
-            }
+            changed.push(...record.addedNodes);
           }
         }
+        renderNodes(changed);
       })
       .watch(root, { childList: true, characterData: true });
     return true;

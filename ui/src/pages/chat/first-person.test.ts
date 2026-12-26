@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { createFirstPersonStream } from "../../../../src/shared/pinkie-first-person.js";
 import { renderFirstPerson } from "./first-person.ts";
 
 describe("K6-15c first-person renderer (verbatim rule port)", () => {
@@ -56,5 +57,58 @@ describe("K6-15c first-person renderer (verbatim rule port)", () => {
     expect(renderFirstPerson(undefined)).toBe(undefined);
     expect(renderFirstPerson(42)).toBe(42);
     expect(renderFirstPerson("hello world")).toBe("hello world");
+  });
+});
+
+describe("first-person rules around other people's words", () => {
+  it("replaces 我 when two characters only happen to look like a set phrase", () => {
+    expect(renderFirstPerson("剧本我帮你改好啦")).toBe("剧本碧琪帮你改好啦");
+    expect(renderFirstPerson("除非我记错了")).toBe("除非碧琪记错了");
+    expect(renderFirstPerson("这是来自我的祝福")).toBe("这是来自碧琪的祝福");
+    expect(renderFirstPerson("我执行一下这个脚本")).toBe("碧琪执行一下这个脚本");
+    expect(renderFirstPerson("我叫你起床啦")).toBe("碧琪叫你起床啦");
+    expect(renderFirstPerson("24/7我都在")).toBe("24/7碧琪都在");
+    expect(renderFirstPerson("我看了README.md")).toBe("碧琪看了README.md");
+  });
+
+  it("keeps drafts, translations, scripts and titles written for the user", () => {
+    for (const text of [
+      "帮你写好了：\n亲爱的老师：\n我想请一天假。\n\n此致\n敬礼",
+      "你可以回他：我明天到。",
+      "翻译过来就是：我爱你。",
+      "小明：我饿了。",
+      "给你推荐《我怀念的》",
+      "他发来“我想请假。\n我病了。”",
+    ]) {
+      expect(renderFirstPerson(text)).toBe(text);
+    }
+  });
+
+  it("keeps every line of a fenced code block, closed or still streaming", () => {
+    expect(renderFirstPerson("看代码：\n```py\nprint(我)\n# 我是注释\n```\n我跑过了")).toBe(
+      "看代码：\n```py\nprint(我)\n# 我是注释\n```\n碧琪跑过了",
+    );
+    expect(renderFirstPerson("~~~\n我\n~~~")).toBe("~~~\n我\n~~~");
+    expect(renderFirstPerson("```\n第一行\n我是第二行")).toBe("```\n第一行\n我是第二行");
+  });
+
+  it("does not drop 我 when someone else spoke in between", () => {
+    expect(renderFirstPerson("我问了老板，老板回复，我下周出差")).toBe(
+      "碧琪问了老板，老板回复，碧琪下周出差",
+    );
+  });
+});
+
+describe("first-person streaming", () => {
+  it("only ever appends to what it already showed", () => {
+    const full = "我帮你看看。我们走「我不去」。交给我！";
+    const feed = createFirstPersonStream();
+    let previous = "";
+    for (let end = 1; end <= full.length; end += 1) {
+      const shown = feed(full.slice(0, end));
+      expect(shown.startsWith(previous)).toBe(true);
+      previous = shown;
+    }
+    expect(previous).toBe("碧琪帮你看看。我们走「我不去」。交给碧琪！");
   });
 });
