@@ -3,7 +3,8 @@ import { resolve } from "node:path";
 import { nothing, render } from "lit";
 import { describe, expect, it, vi } from "vitest";
 import { renderRunStatusBar } from "./run-status-bar.ts";
-import { describeRunStatus } from "./run-status-describe.ts";
+import { describeRunStatus, layoutFor } from "./run-status-describe.ts";
+import { createRunStatusRuntime } from "./run-status-runtime.ts";
 
 function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -44,6 +45,176 @@ describe("run status bar", () => {
     expect(action).not.toHaveBeenCalled();
     root.querySelector<HTMLButtonElement>('[data-act="answer"]')?.click();
     expect(action).toHaveBeenCalledWith("answer");
+  });
+
+  it.each(["legacy-first", "native-first", "unknown-slot"] as const)(
+    "keeps one visual owner and the native status model for %s",
+    async (order) => {
+      const key = "__pinkieRunStatus";
+      const host = window as Window & { [key]?: unknown };
+      const previous = host[key];
+      delete host[key];
+      // Only the real Product API shape claims the visual bar. An unrelated
+      // value in the compatibility slot must not erase native progress.
+      const legacy = {
+        state: null,
+        describe: describeRunStatus,
+        layoutFor,
+        refresh: vi.fn(async () => {}),
+        render: vi.fn(),
+        verifyAlive: vi.fn(async () => {}),
+      };
+      const occupied = { refresh: vi.fn() };
+      if (order === "legacy-first") {
+        host[key] = legacy;
+      } else if (order === "unknown-slot") {
+        host[key] = occupied;
+      }
+      const emit = vi.fn();
+      const action = vi.fn();
+      const runtime = createRunStatusRuntime({
+        request: async (method) => (method === "pinkie.run.status" ? { active: true } : null),
+        onChange: () => {},
+        isActive: () => true,
+        emit,
+      });
+      const root = document.createElement("div");
+      document.body.append(root);
+      try {
+        await runtime.selectSession("agent:main:one");
+        runtime.event(
+          {
+            event: "agent",
+            payload: {
+              sessionKey: "agent:main:one",
+              stream: "lifecycle",
+              data: { phase: "start" },
+            },
+          },
+          1000,
+        );
+        runtime.event(
+          { event: "exec.approval.requested", payload: { sessionKey: "agent:main:one" } },
+          1000,
+        );
+        // The composer uses visible to suppress its generic progress
+        // fallback. A foreign owner hides only the native bar, not its model.
+        const view = runtime.view(2000);
+        expect(view.visible).toBe(true);
+        expect(view.kind).toBe("ask");
+        expect(runtime.backstage().status?.active).toBe(true);
+        render(renderRunStatusBar(view, action), root);
+        runtime.tick(2000);
+        if (order === "legacy-first") {
+          expect(root.querySelector(".pinkie-run-native")).toBeNull();
+          expect(host[key]).toBe(legacy);
+          expect(emit.mock.calls.filter(([name]) => name === "pinkie:run-view")).toHaveLength(0);
+        } else {
+          expect(root.querySelectorAll(".pinkie-run-native")).toHaveLength(1);
+          expect(emit.mock.calls.filter(([name]) => name === "pinkie:run-view")).toHaveLength(1);
+          if (order === "unknown-slot") {
+            expect(host[key]).toBe(occupied);
+            return;
+          }
+          const native = host[key];
+          expect(native).toBeDefined();
+          expect(native).not.toBe(legacy);
+          // The retained script's original early guard sees this bridge.
+          if (!host[key]) {
+            host[key] = legacy;
+          }
+          expect(host[key]).toBe(native);
+          const dot = root.querySelector<HTMLButtonElement>(".pk-run__dot")!;
+          dot.click();
+          expect(dot.getAttribute("aria-expanded")).toBe("true");
+          // If a different owner deliberately replaces the bridge, release
+          // the native disclosure as well, without touching that new owner.
+          host[key] = legacy;
+          emit.mockClear();
+          render(renderRunStatusBar(runtime.view(2000), action), root);
+          runtime.tick(2000);
+          expect(root.querySelector(".pinkie-run-native")).toBeNull();
+          expect(dot.getAttribute("aria-expanded")).toBe("false");
+          expect(emit.mock.calls.filter(([name]) => name === "pinkie:run-view")).toHaveLength(0);
+          const escape = new KeyboardEvent("keydown", {
+            key: "Escape",
+            bubbles: true,
+            cancelable: true,
+          });
+          document.body.dispatchEvent(escape);
+          expect(escape.defaultPrevented).toBe(false);
+          expect(host[key]).toBe(legacy);
+        }
+      } finally {
+        render(nothing, root);
+        root.remove();
+        runtime.dispose();
+        if (previous === undefined) {
+          delete host[key];
+        } else {
+          host[key] = previous;
+        }
+      }
+    },
+  );
+
+  it("owns only the empty private composer wrapper while the retained presentation is active", () => {
+    const key = "__pinkieRunStatus";
+    const host = window as Window & { [key]?: unknown };
+    const previous = host[key];
+    const legacy = {
+      state: null,
+      describe: describeRunStatus,
+      layoutFor,
+      refresh: vi.fn(async () => {}),
+      render: vi.fn(),
+      verifyAlive: vi.fn(async () => {}),
+    };
+    const shell = document.createElement("div");
+    shell.className = "agent-chat__composer-shell";
+    const wrapper = document.createElement("div");
+    wrapper.className = "pinkie-run-native-container";
+    const unrelated = document.createElement("div");
+    shell.append(wrapper, unrelated);
+    document.body.append(shell);
+    const view = describeRunStatus({
+      now: 2000,
+      live: { active: true, state: "asking", ask: { text: "继续？" }, startedAt: 1000 },
+    });
+    try {
+      host[key] = legacy;
+      render(renderRunStatusBar(view, vi.fn()), wrapper);
+      render(renderRunStatusBar(view, vi.fn()), unrelated);
+      expect(wrapper.hidden).toBe(true);
+      expect(wrapper.querySelector(".pk-run")).toBeNull();
+      expect(unrelated.hidden).toBe(false);
+      // An opaque slot is not a visual owner; native content and its wrapper
+      // come back without replacing the authoritatively occupied global.
+      host[key] = { refresh: vi.fn() };
+      render(renderRunStatusBar(view, vi.fn()), wrapper);
+      expect(wrapper.hidden).toBe(false);
+      expect(wrapper.querySelector(".pinkie-run-native")).not.toBeNull();
+      host[key] = legacy;
+      render(renderRunStatusBar(view, vi.fn()), wrapper);
+      expect(wrapper.hidden).toBe(true);
+      render(nothing, wrapper);
+      expect(wrapper.hidden).toBe(false);
+      // Never unhide a wrapper already hidden by its caller.
+      wrapper.hidden = true;
+      render(renderRunStatusBar(view, vi.fn()), wrapper);
+      delete host[key];
+      render(renderRunStatusBar(view, vi.fn()), wrapper);
+      expect(wrapper.hidden).toBe(true);
+    } finally {
+      render(nothing, wrapper);
+      render(nothing, unrelated);
+      shell.remove();
+      if (previous === undefined) {
+        delete host[key];
+      } else {
+        host[key] = previous;
+      }
+    }
   });
 
   it("hides native and legacy status stickers in Metre without hiding the status text", () => {

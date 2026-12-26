@@ -2,7 +2,8 @@ import { nothing, render } from "lit";
 import { expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 import { renderRunStatusBar } from "./run-status-bar.ts";
-import { describeRunStatus } from "./run-status-describe.ts";
+import { describeRunStatus, layoutFor } from "./run-status-describe.ts";
+import layoutCss from "../../styles/chat/layout.css?raw";
 import runCss from "../../styles/chat/run-status.css?raw";
 
 it.each(["light", "dark"])(
@@ -63,3 +64,55 @@ it.each(["light", "dark"])(
     }
   },
 );
+
+it("does not reserve an empty native grid row beside the retained Product run-status dock", () => {
+  const key = "__pinkieRunStatus";
+  const host = window as Window & { [key]?: unknown };
+  const previous = host[key];
+  const style = document.createElement("style");
+  style.textContent = [layoutCss, runCss].join("\n").replace(/^@import[^;]+;/gm, "");
+  const shell = document.createElement("div");
+  shell.className = "agent-chat__composer-shell";
+  shell.style.width = "314px";
+  const wrapper = document.createElement("div");
+  wrapper.className = "pinkie-run-native-container";
+  const input = document.createElement("div");
+  input.style.height = "88px";
+  shell.append(wrapper, input);
+  document.head.append(style);
+  document.body.append(shell);
+  const view = describeRunStatus({
+    now: 2000,
+    live: { active: true, state: "asking", ask: { text: "继续？" }, startedAt: 1000 },
+  });
+  try {
+    host[key] = {
+      state: null,
+      describe: describeRunStatus,
+      layoutFor,
+      refresh: vi.fn(async () => {}),
+      render: vi.fn(),
+      verifyAlive: vi.fn(async () => {}),
+    };
+    render(renderRunStatusBar(view, vi.fn()), wrapper);
+    expect(getComputedStyle(shell).rowGap).toBe("6px");
+    expect(wrapper.getBoundingClientRect().height).toBe(0);
+    // The actual composer layout used to add a second 6px grid track even
+    // though the native fragment returned nothing.
+    expect(shell.getBoundingClientRect().height - input.getBoundingClientRect().height).toBe(0);
+    expect(wrapper.hidden).toBe(true);
+    delete host[key];
+    render(renderRunStatusBar(view, vi.fn()), wrapper);
+    expect(wrapper.hidden).toBe(false);
+    expect(wrapper.querySelector(".pinkie-run-native")).not.toBeNull();
+  } finally {
+    render(nothing, wrapper);
+    style.remove();
+    shell.remove();
+    if (previous === undefined) {
+      delete host[key];
+    } else {
+      host[key] = previous;
+    }
+  }
+});

@@ -1,8 +1,10 @@
 /// <reference types="vite/client" />
 
+import { html } from "lit";
 import { expect, it, vi } from "vitest";
 import { ConfigPage } from "./config-page.ts";
 import { defineSettingsUserCards } from "./settings-user-cards.ts";
+import { SettingsUserOverlay } from "./settings-user-overlay.ts";
 import baseCss from "../../styles/base.css?raw";
 import quickCss from "../../styles/config-quick.css?raw";
 import layoutCss from "../../styles/layout.css?raw";
@@ -90,5 +92,41 @@ it("keeps the native quick settings portal and advanced tab mutually exclusive a
     Reflect.deleteProperty(window, "__laolaoUserSettingsPageLoaded");
     shell.remove();
     style.remove();
+  }
+});
+
+it("remeasures a same-size header displaced after the resize event and disposes the overlay", async () => {
+  const page = document.createElement("section");
+  const spacer = document.createElement("div");
+  const header = document.createElement("header");
+  header.className = "content-header";
+  Object.assign(header.style, { width: "400px", height: "40px" });
+  page.append(spacer, header);
+  document.body.append(page);
+  const overlay = new SettingsUserOverlay(page);
+  try {
+    overlay.sync(html`Common`);
+    const root = document.querySelector<HTMLElement>(".pinkie-native-settings-overlay")!;
+    await new Promise<void>((resolve) => {
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+    });
+    const initial = header.getBoundingClientRect();
+    expect(Number.parseFloat(root.style.top)).toBe(initial.bottom + 10);
+    window.dispatchEvent(new Event("resize"));
+    // The late reflow moves the header without changing its observed box size.
+    spacer.style.height = "14px";
+    const shifted = header.getBoundingClientRect();
+    expect(shifted.height).toBe(initial.height);
+    expect(shifted.width).toBe(initial.width);
+    expect(shifted.bottom - initial.bottom).toBe(14);
+    await expect
+      .poll(() => Number.parseFloat(root.style.top), { timeout: 1800 })
+      .toBe(shifted.bottom + 10);
+    overlay.dispose();
+    expect(root.isConnected).toBe(false);
+    expect(page.hasAttribute("data-pinkie-native-settings")).toBe(false);
+  } finally {
+    overlay.dispose();
+    page.remove();
   }
 });
