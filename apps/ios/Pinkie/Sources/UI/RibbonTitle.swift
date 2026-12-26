@@ -36,7 +36,7 @@ private struct RibbonInk: View, Animatable {
     let points: CGFloat
     let working: Bool
     var progress: CGFloat
-    var animatableData: CGFloat {
+    nonisolated var animatableData: CGFloat {
         get { self.progress }
         set { self.progress = newValue }
     }

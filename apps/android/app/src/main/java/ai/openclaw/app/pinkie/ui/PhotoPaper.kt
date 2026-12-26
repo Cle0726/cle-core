@@ -42,11 +42,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 
 internal fun paperScale(
   width: Int,
@@ -63,7 +63,11 @@ private object PaperFile {
   private fun file(context: Context) = AtomicFile(File(context.noBackupFilesDir, "home-paper.jpg"))
 
   fun saveFog(context: Context) {
-    context.getSharedPreferences("pinkie.look", Context.MODE_PRIVATE).edit().putFloat("fog", fog).apply()
+    context
+      .getSharedPreferences("pinkie.look", Context.MODE_PRIVATE)
+      .edit()
+      .putFloat("fog", fog)
+      .apply()
   }
 
   suspend fun restore(context: Context) {
