@@ -35,6 +35,7 @@ class PinkieLiveScreenTest {
       testScheduler.advanceUntilIdle()
       assertArrayEquals(byteArrayOf(1, 2, 3), frame.jpeg)
       assertEquals(3, asked.size)
+      assertTrue(asked.all { it.contains("\"source\":\"desktop\"") })
       assertTrue(asked[1].contains("\"after\":\"a\""))
       job.cancel()
     }

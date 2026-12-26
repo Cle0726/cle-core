@@ -102,6 +102,7 @@ import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
@@ -344,7 +345,8 @@ internal fun LiveFullScreen(
   // Taps and scrolls go out one after another, in the order they were made.
   val inputs = remember { Channel<PinkieInput>(Channel.UNLIMITED) }
   var failure by remember { mutableStateOf<String?>(null) }
-  LaunchedEffect(live) { live.followScreen(PinkieViewSize.FULL) }
+  var focus by remember(state.control != null) { mutableStateOf(false) }
+  LaunchedEffect(live, focus) { live.followScreen(PinkieViewSize.FULL, focus = focus) }
   LaunchedEffect(live) {
     for (input in inputs) {
       failure =
@@ -363,6 +365,13 @@ internal fun LiveFullScreen(
   val activity = LocalActivity.current
   val wide = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
   var keyboard by remember(mine, wide) { mutableStateOf(false) }
+  var compact by remember(wide, mine, focus, keyboard) { mutableStateOf(false) }
+  LaunchedEffect(compact, wide, mine, focus, keyboard) {
+    if (!compact && !keyboard) {
+      delay(6500)
+      compact = true
+    }
+  }
   DisposableEffect(activity) {
     val before = activity?.requestedOrientation
     onDispose { if (activity != null && before != null) activity.requestedOrientation = before }
@@ -409,10 +418,37 @@ internal fun LiveFullScreen(
           ) { Text(if (keyboard) "收起" else "键盘", color = nightGlass.ink) }
         }
       }
+
+      @Composable
+      fun secondary() {
+        if (!compact) {
+          rotate()
+          if (state.control == null && (focus || state.working != null)) {
+            TextButton(
+              onClick = {
+                feedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                focus = !focus
+              },
+              modifier = Modifier.glass(behind, CircleShape),
+              contentPadding =
+                androidx.compose.foundation.layout
+                  .PaddingValues(4.dp),
+            ) { Text(if (focus) "整屏" else "聚焦", color = nightGlass.ink) }
+          }
+        } else {
+          TextButton(
+            onClick = { compact = false },
+            modifier = Modifier.glass(behind, CircleShape),
+            contentPadding =
+              androidx.compose.foundation.layout
+                .PaddingValues(4.dp),
+          ) { Text("更多", color = nightGlass.ink) }
+        }
+      }
       if (wide) {
         Column(Modifier.align(Alignment.TopStart).width(54.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
           RoundButton(PocketGlyph.KeyboardArrowLeft, "返回", behind, onClick = onClose)
-          rotate()
+          secondary()
         }
         Column(Modifier.align(Alignment.TopEnd).width(54.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
           Button(
@@ -442,7 +478,7 @@ internal fun LiveFullScreen(
           horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
           RoundButton(PocketGlyph.KeyboardArrowLeft, "返回", behind, onClick = onClose)
-          rotate()
+          secondary()
           Text(liveLabel(state), style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
           MainPill(text = if (mine) "交还" else "接管", enabled = !action.busy && (mine || state.available), busy = action.busy, modifier = take.modifier, onClick = take.click)
         }
@@ -473,7 +509,8 @@ private fun ScreenPicture(
   onInput: (PinkieInput) -> Unit,
   modifier: Modifier = Modifier,
 ) {
-  val frame by live.frame.collectAsState()
+  val stream by live.frame.collectAsState()
+  val frame = stream?.takeIf { !mine || it.desktop }
   val taps = LocalTaps.current
   var origin by remember { mutableStateOf(Offset.Zero) }
   val pulse by rememberInfiniteTransition(label = "pulse").animateFloat(1f, 0.35f, infiniteRepeatable(tween(800), RepeatMode.Reverse), label = "glow")
@@ -483,10 +520,12 @@ private fun ScreenPicture(
   var box by remember { mutableStateOf(IntSize.Zero) }
   var zoom by remember { mutableStateOf(1f) }
   var pan by remember { mutableStateOf(Offset.Zero) }
-  val inControl by rememberUpdatedState(mine)
+  val inControl by rememberUpdatedState(mine && frame?.desktop == true)
   val send by rememberUpdatedState(onInput)
 
-  fun mapper() = ScreenMapper(box.width.toFloat(), box.height.toFloat(), frame?.width ?: 0, frame?.height ?: 0, zoom, pan.x, pan.y)
+  val latest by rememberUpdatedState(frame)
+
+  fun mapper() = ScreenMapper(box.width.toFloat(), box.height.toFloat(), latest?.width ?: 0, latest?.height ?: 0, zoom, pan.x, pan.y)
 
   fun point(at: Offset) = mapper().toScreen(at.x, at.y)
   Box(

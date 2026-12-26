@@ -53,16 +53,18 @@ class DeskTestActivity : ComponentActivity() {
         }
       }
     }
+    val watch = intent.getBooleanExtra("watch", false)
     val desk = PocketWorkClient(rpc)
     val screen = PinkieLiveScreen(rpc)
     setContent {
       PinkieTheme {
-        var full by remember { mutableStateOf(false) }
+        var full by remember { mutableStateOf(watch) }
+        var take by remember { mutableStateOf(!watch) }
         val state by screen.state.collectAsState()
         LaunchedEffect(screen) { screen.followState() }
         if (full) {
           BackHandler { full = false }
-          LiveFullScreen(true, screen) { full = false }
+          LiveFullScreen(take, screen) { full = false }
         } else {
           Surface(Modifier.fillMaxSize()) {
             Column(Modifier.safeDrawingPadding().padding(16.dp)) {
@@ -78,7 +80,10 @@ class DeskTestActivity : ComponentActivity() {
                 "执行中",
                 0,
                 {},
-                { full = true },
+                {
+                  take = true
+                  full = true
+                },
               ) { Text("联测不读取聊天记录") }
             }
           }
