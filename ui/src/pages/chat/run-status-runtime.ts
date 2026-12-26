@@ -63,6 +63,10 @@ export function createRunStatusRuntime(options: Options) {
   let lastCheck = 0;
   let lastViewVisible = false;
   let durations: RunStatusDurations = {};
+  // Legacy direct-reader edits (the screenshot driver's synthetic samples)
+  // are scoped to this selection and never saved into measured history.
+  let compatibilityDurations: RunStatusDurations | undefined;
+  const durationView = () => compatibilityDurations ?? durations;
   let carried: ReturnType<typeof unpackOffline> = null;
   try {
     carried = unpackOffline(options.sessionStorage?.getItem(OFFLINE_KEY));
@@ -171,7 +175,7 @@ export function createRunStatusRuntime(options: Options) {
       plan: value.plan,
       conn: { online, attempt },
       ended: value.ended,
-      durations,
+      durations: durationView(),
       phaseSince: value.phaseSince,
       phaseKind: value.phase,
       metre: options.metre?.() === true,
@@ -201,6 +205,13 @@ export function createRunStatusRuntime(options: Options) {
         now - value.phaseSince > 1500
       ) {
         durations = recordDuration(durations, value.phase, now - value.phaseSince);
+        if (compatibilityDurations) {
+          compatibilityDurations = recordDuration(
+            compatibilityDurations,
+            value.phase,
+            now - value.phaseSince,
+          );
+        }
         try {
           options.storage?.setItem(DURATIONS_KEY, JSON.stringify(durations));
         } catch {
@@ -388,8 +399,25 @@ export function createRunStatusRuntime(options: Options) {
             status: freshGatewayStatus(value, Date.now()),
             conn: { online, attempt },
             phase: { key, kind: value.phase, since: value.phaseSince },
-            durations,
+            durations: durationView(),
             ended: value.ended,
+          };
+        },
+        captureDurationEditor: () => {
+          const version = generation;
+          return (kind, samples) => {
+            if (version !== generation) {
+              return false;
+            }
+            const next = { ...durationView() };
+            if (samples === undefined) {
+              delete next[kind];
+            } else {
+              next[kind] = [...samples];
+            }
+            compatibilityDurations = next;
+            options.onChange();
+            return true;
           };
         },
         // Several legacy surfaces may ask for the same read at once.
@@ -413,6 +441,7 @@ export function createRunStatusRuntime(options: Options) {
       generation += 1;
       source.invalidate();
       inflight = null;
+      compatibilityDurations = undefined;
       key = next;
       if (carried?.key === key) {
         const live = entry().live;

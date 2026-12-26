@@ -332,3 +332,34 @@ describe("parser-time night attributes", () => {
     });
   });
 });
+
+describe("Product parser before a gateway URL exists", () => {
+  it.each([
+    [{ [prefix + ":default"]: '{"themeMode":"light"}' }, "light"],
+    [{ [prefix]: '{"themeMode":"light"}' }, "light"],
+    [{ [prefix + ":default"]: '{"themeMode":"light","gatewayUrl":"ws://another"}' }, "dark"],
+    [{ [prefix + ":ws://another"]: '{"themeMode":"light"}' }, "dark"],
+    [{ [prefix + ":ws://"]: '{"themeMode":"light"}' }, "dark"],
+  ] as const)("uses only unclaimed appearance data in a hostless document", (storage, expected) => {
+    const dom = new JSDOM(html.replace("<html ", '<html data-pinkie-native-glass="1" '), {
+      url: "about:blank",
+      runScripts: "dangerously",
+      beforeParse(win) {
+        // Native initial documents can expose preferences before navigation
+        // supplies a gateway URL. Do not manufacture an owner or migrate state.
+        const prefs = new Map(Object.entries(storage));
+        Object.defineProperty(win, "localStorage", {
+          value: { getItem: (key: string) => prefs.get(key) ?? null },
+        });
+        Object.defineProperty(win, "matchMedia", { value: () => ({ matches: false }) });
+      },
+    });
+    try {
+      const root = dom.window.document.documentElement;
+      expect(root.getAttribute("data-theme-mode")).toBe(expected);
+      expect(root.hasAttribute("data-pinkie-night")).toBe(expected === "dark");
+    } finally {
+      dom.window.close();
+    }
+  });
+});

@@ -16,6 +16,19 @@ import {
 const ASSET_HOOK = "__pinkieAsset";
 const METRE_BRAND_KEY = "__pinkieMetreBrand";
 const SPLASH_ID = "laolao-splash";
+const PARSER_FALLBACK = Symbol.for("pinkie.splash.parser-fallback.v1");
+
+type ParserFallback = { prepare(): void; stop(): void };
+
+function getParserFallback(splash: HTMLElement): ParserFallback | undefined {
+  const fallback = (splash as unknown as Record<symbol, Partial<ParserFallback> | undefined>)[
+    PARSER_FALLBACK
+  ];
+  if (typeof fallback?.prepare === "function" && typeof fallback.stop === "function") {
+    return fallback as ParserFallback;
+  }
+  return undefined;
+}
 
 export type SplashBootRoot = Record<string, unknown> & {
   document?: Document;
@@ -26,6 +39,14 @@ export type SplashBootRoot = Record<string, unknown> & {
   [METRE_BRAND_KEY]?: MetreBrand;
 };
 
+function readStorage(storage: Pick<Storage, "getItem">, name: string): string | null {
+  try {
+    return storage.getItem(name);
+  } catch {
+    return null;
+  }
+}
+
 function mountNow(root: SplashBootRoot): SplashController | null {
   const doc = root.document;
   if (!doc) {
@@ -35,14 +56,17 @@ function mountNow(root: SplashBootRoot): SplashController | null {
   if (!splash) {
     return null;
   }
+  const parser = getParserFallback(splash);
   // Legacy `laolao-splash.js` (or a previous install) already owns it.
   if (splash.dataset.laolaoSplashController === "1") {
+    parser?.stop();
     return null;
   }
   // Unlike a cold start, this route must uncover the live companion before
   // waiting for the motion provider or consulting session/local storage.
   const docked = takeDockedSplash(doc, root as unknown as SplashControllerWindow);
   if (docked) {
+    parser?.stop();
     splash.dataset.laolaoSplashNative = "1";
     return docked;
   }
@@ -50,8 +74,15 @@ function mountNow(root: SplashBootRoot): SplashController | null {
   if (!motion) {
     return null;
   }
-  const storage = root.sessionStorage;
-  const local = root.localStorage;
+  let storage: SplashBootRoot["sessionStorage"];
+  let local: SplashBootRoot["localStorage"];
+  try {
+    storage = root.sessionStorage;
+    local = root.localStorage;
+  } catch {
+    // A denied storage getter must not discard the parser recovery path.
+    return null;
+  }
   if (!storage || !local) {
     return null;
   }
@@ -70,17 +101,39 @@ function mountNow(root: SplashBootRoot): SplashController | null {
 
   const metreBrand: MetreBrand | undefined = root[METRE_BRAND_KEY];
 
-  const controller = createSplashController({
-    document: doc,
-    window: root as unknown as SplashControllerWindow,
-    sessionStorage: storage,
-    localStorage: local,
-    motion,
-    splashFx,
-    metreBrand,
-    resolveAsset,
-  });
+  parser?.prepare();
+  let controller: SplashController | null;
+  try {
+    controller = createSplashController({
+      document: doc,
+      window: root as unknown as SplashControllerWindow,
+      // WebViews may expose storage objects whose individual operations
+      // throw. Keep the normal mode/source fallbacks usable in that case.
+      sessionStorage: {
+        getItem: (name) => readStorage(storage, name),
+        removeItem: (name) => {
+          try {
+            storage.removeItem(name);
+          } catch {
+            // This handoff is trusted only while it remains readable.
+          }
+        },
+      },
+      localStorage: { getItem: (name) => readStorage(local, name) },
+      motion,
+      splashFx,
+      metreBrand,
+      resolveAsset,
+    });
+  } catch (error) {
+    // Do not strand an unclaimed parser overlay if native boot aborts.
+    if (parser) {
+      delete splash.dataset.laolaoSplashController;
+    }
+    throw error;
+  }
   if (controller) {
+    parser?.stop();
     splash.dataset.laolaoSplashNative = "1";
   }
   return controller;

@@ -135,12 +135,12 @@ describe("installMetreHome", () => {
       now: new Date(2026, 9, 1, 10).getTime(),
       name: "C.le.",
     });
-    // #1678 deliberately replaces canned festival lines with server-written lines.
-    expect(eggs.map((egg) => egg.type)).toEqual(["greeting", "memory"]);
-    expect(eggs[1].text).toContain("「[[表单校验]]」");
+    // Server-written lines still lead at runtime; the fallback keeps the data-backed legacy candidates.
+    expect(eggs.map((egg) => egg.type)).toEqual(["greeting", "festival", "term", "memory"]);
+    expect(eggs[3].text).toContain("「[[表单校验]]」");
     expect(
       legacy
-        .tokens(eggs[1].text)
+        .tokens(eggs[3].text)
         .filter((token) => token.kw)
         .map((token) => token.ch)
         .join(""),

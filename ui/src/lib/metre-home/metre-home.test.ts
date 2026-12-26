@@ -24,7 +24,7 @@ import {
   charDelay,
   createMetreHome,
 } from "./metre-home.ts";
-import type { MetreHomeDeps, PromptsData, TodayData } from "./metre-home.ts";
+import type { MetreHomeDeps, PromptsData, TodayData, EggCandidate } from "./metre-home.ts";
 
 const HOUR = 3600_000;
 const at = (hour: number, minute = 0) => new Date(2026, 0, 5, hour, minute, 0, 0).getTime();
@@ -155,14 +155,56 @@ describe("eggCandidates", () => {
     expect(eggs[0].type).toBe("greeting");
     expect(eggs[0].text).toContain("小鹿");
   });
-  it("has no canned lines for festivals, holidays, solar terms or seasons", () => {
-    const today = {
-      festivals: [{ kind: "big", name: "除夕" }],
-      holiday: "春节",
-      term: "立春",
-      season: "winter",
-    } as TodayData;
-    expect(eggCandidates({ now: at(10), today }).map((egg) => egg.type)).toEqual(["greeting"]);
+  it("builds the exact data-backed calendar fallback for festival day", () => {
+    const now = new Date(2026, 9, 1, 9).getTime();
+    const today: TodayData = {
+      festivals: [
+        { name: "小节", kind: "small" },
+        { name: "国庆节", kind: "big" },
+      ],
+      holiday: "国庆节",
+      season: "autumn",
+      recent: { text: "表单[[校验]]", folderName: "site", category: "open" },
+    };
+    const eggs = eggCandidates({ today, now });
+    expect(eggs.map((egg) => egg.type)).toEqual(["greeting", "festival", "season", "memory"]);
+    expect(eggs[1].text).toBe("今天是[[国庆节]]。忙完手上这一段，留一点时间给自己和身边的人。");
+    expect(eggs[2].text).toBe("秋天了。这个季节里，你[[最想做完]]的是哪一件事？");
+    expect(eggs[3].text).toContain("「[[表单校验]]」");
+    expect(
+      eggCandidates({
+        today,
+        now,
+        eggsToday: { greeting: true, festival: true, season: true, memory: true },
+      }).map((egg) => egg.type),
+    ).toEqual(["festival"]);
+    expect(
+      eggCandidates({
+        today,
+        now,
+        eggsToday: { greeting: true, festival: true, season: true, memory: true },
+        lastType: "festival",
+      }),
+    ).toEqual([]);
+  });
+
+  it("uses a holiday only without a festival and a term instead of a season", () => {
+    const now = new Date(2026, 9, 1, 9).getTime();
+    expect(eggCandidates({ today: { holiday: "国庆节", season: "autumn" }, now })[1]).toEqual({
+      type: "festival",
+      text: "今天放国庆节的假。要做的事挑[[最小的一件]]做完就好，剩下的交给明天。",
+    });
+    const term = eggCandidates({ today: { term: "立冬", season: "winter" }, now });
+    expect(term.map((egg) => egg.type)).toEqual(["greeting", "term"]);
+    expect(term[1].text).toBe("今天[[立冬]]。节气换了一格，手上的事要不要也换一换节奏？");
+    expect(
+      eggCandidates({
+        today: { term: "立冬", season: "winter" },
+        now,
+        eggsToday: { term: true },
+      }).map((egg) => egg.type),
+    ).toEqual(["greeting"]);
+    expect(eggCandidates({ today: null, now }).map((egg) => egg.type)).toEqual(["greeting"]);
   });
   it("builds memory eggs from recent open and closed items", () => {
     const open = eggCandidates({
@@ -207,6 +249,60 @@ describe("shouldEgg / pickEgg", () => {
     expect(pickEgg([greeting, memory], () => 0.1)).toBe(greeting);
     expect(pickEgg([greeting, memory], () => 0.99)).toBe(memory);
     expect(pickEgg([greeting, memory], () => 1)).toBe(memory);
+  });
+  it("prioritizes the first festival and then weights it threefold", () => {
+    const festival = { type: "festival", text: "节" } as const;
+    const candidates: EggCandidate[] = [greeting, festival, memory];
+    expect(shouldEgg({ candidates, shownToday: 0, random: () => 0.99 })).toBe(true);
+    expect(shouldEgg({ candidates: [greeting], shownToday: 0, random: () => 0 })).toBe(false);
+    expect(pickEgg(candidates, () => 0.99, { first: true })).toBe(festival);
+    expect([0.19, 0.2, 0.79, 0.8].map((r) => pickEgg(candidates, () => r).type)).toEqual([
+      "greeting",
+      "festival",
+      "festival",
+      "memory",
+    ]);
+  });
+
+  it("keeps the festival day first, weighted and never consecutive across 600 rotations", () => {
+    let seed = 5;
+    const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    const today: TodayData = {
+      festivals: [{ name: "国庆节", kind: "big" }],
+      holiday: "国庆节",
+      season: "autumn",
+      recent: { category: "open", text: "表单校验" },
+    };
+    const day = { shown: 0, count: 0, types: {} as Record<string, boolean>, last: "" };
+    const seen: string[] = [];
+    const start = new Date(2026, 9, 1, 9).getTime();
+    for (let i = 0; i < 600; ++i) {
+      const candidates = eggCandidates({
+        today,
+        now: start + i * 60_000,
+        eggsToday: day.types,
+        lastType: day.last,
+      });
+      if (shouldEgg({ shownToday: day.shown, eggsCount: day.count, candidates, random })) {
+        const egg = pickEgg(candidates, random, { first: day.shown === 0 });
+        seen.push(egg.type);
+        day.types[egg.type] = true;
+        day.count++;
+        day.last = egg.type;
+      } else {
+        seen.push("prompt");
+        day.last = "";
+      }
+      day.shown++;
+    }
+    expect(seen[0]).toBe("festival");
+    const count = (type: string) => seen.filter((t) => t === type).length;
+    for (const type of ["greeting", "season", "memory"]) {
+      expect(count("festival")).toBeGreaterThan(count(type));
+    }
+    expect(count("festival")).toBeGreaterThan(5);
+    expect(seen.some((type, i) => type === "festival" && seen[i - 1] === "festival")).toBe(false);
+    expect((600 - count("prompt")) / 600).toBeLessThanOrEqual(EGG_SHARE + 0.01);
   });
   it("pickLive skips lines shown within a day", () => {
     expect(pickLive(["甲", "乙"], { 甲: at(10) }, at(11))).toBe("乙");
@@ -415,6 +511,42 @@ describe("createMetreHome render", () => {
       "换一句 →",
     );
   });
+  it("persists the last festival type and resets it after a prompt", async () => {
+    const now = new Date(2026, 9, 1, 9).getTime();
+    const rpc = vi.fn(async (method: string) =>
+      method === "pinkie.metre.today"
+        ? { ok: true, festivals: [{ name: "国庆节", kind: "big" }], season: "autumn" }
+        : { ok: true },
+    );
+    const { home, storage } = makeEnv({
+      rpc,
+      now: () => now,
+      random: () => 0.2,
+      isReducedMotion: () => true,
+    });
+    try {
+      await home.refreshToday();
+      home.sync();
+      expect(home.current?.text).toContain("[[国庆节]]");
+      const day = () => JSON.parse(storage.getItem(EGG_KEY)!);
+      expect(day()).toMatchObject({
+        shown: 1,
+        count: 1,
+        last: "festival",
+        types: { festival: true },
+      });
+      home.show();
+      expect(home.current?.kind).toBe("prompt");
+      expect(day().last).toBe("");
+      for (let i = 0; i < 5; i++) {
+        home.show();
+      }
+      expect(home.current?.text).toContain("[[国庆节]]");
+      expect(day()).toMatchObject({ shown: 7, count: 2, last: "festival" });
+    } finally {
+      home.destroy();
+    }
+  });
   it("renders egg text without a category label", () => {
     const { home, storage } = makeEnv({ isReducedMotion: () => true });
     // shown=4, count=0 → 1/5 ≤ 0.3, random 0 < 0.3 → greeting egg
@@ -518,6 +650,26 @@ describe("createMetreHome written lines", () => {
     expect(asked).toMatchObject({ mode: "metre", hour: 10, recent: [{ title: "支付回调拆分" }] });
     home.show();
     expect(home.current?.text).not.toBe("[[回调]]先拆开，顺序很稳");
+  });
+  it("still prefers fresh server-written lines over a same-day calendar fallback", async () => {
+    const now = new Date(2026, 9, 1, 9).getTime();
+    const rpc = vi.fn(async (method: string) =>
+      method === "pinkie.metre.today"
+        ? { ok: true, festivals: [{ name: "国庆节", kind: "big" }] }
+        : method === "pinkie.home.lines"
+          ? { ok: true, lines: ["今天手头的[[事情]]"] }
+          : { ok: true, sessions: [] },
+    );
+    const { home, storage } = makeEnv({ rpc, now: () => now, isReducedMotion: () => true });
+    try {
+      storage.setItem(LIVE_KEY, "true");
+      await home.refreshToday();
+      home.sync();
+      await vi.waitFor(() => expect(home.current?.text).toBe("今天手头的[[事情]]"));
+      expect(JSON.parse(storage.getItem(EGG_KEY)!)).toMatchObject({ shown: 1, count: 0, last: "" });
+    } finally {
+      home.destroy();
+    }
   });
   it("shows the prompt bank at once without one, then the written line at the next change", async () => {
     const { home, storage } = makeEnv({
