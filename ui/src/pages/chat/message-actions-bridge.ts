@@ -326,11 +326,20 @@ export function startMessageActionsBridge(
         : Promise.reject(new Error("网关未连接"));
     };
     let scheduled = false;
+    let sideBySideKey = messageActionsSideBySideRenderKey();
     const schedule = () => {
       if (!scheduled) {
         scheduled = true;
         win?.requestAnimationFrame(() => {
           scheduled = false;
+          // A late legacy owner can publish its bridge without triggering
+          // message-actions.paint(). Reuse the existing lifecycle and refresh
+          // the Lit rows only when their actual capability key changes.
+          const nextKey = messageActionsSideBySideRenderKey();
+          if (nextKey.some((part, i) => !Object.is(part, sideBySideKey[i]))) {
+            sideBySideKey = nextKey;
+            bridge.paint();
+          }
           controller.paint();
         });
       }

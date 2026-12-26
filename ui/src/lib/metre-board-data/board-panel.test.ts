@@ -168,24 +168,33 @@ describe("native Metre board host data", () => {
     }
   });
 
-  function richReadFixture(request: (method: string, params?: unknown) => Promise<unknown>) {
+  function richReadFixture(
+    request: (method: string, params?: unknown) => Promise<unknown>,
+    { openBeforeBoot = true, session = key } = {},
+  ) {
     vi.useFakeTimers();
     vi.setSystemTime(new Date(100_000));
     document.documentElement.setAttribute("data-laolao-mode", "metre");
-    history.replaceState({}, "", "?session=" + encodeURIComponent(key));
+    history.replaceState({}, "", session ? "?session=" + encodeURIComponent(session) : "/");
     const created = createMetreBoard({ doc: document, win: window });
     target["__pinkieMetreBoard"] = created.api;
-    created.api.open("sessions");
+    if (openBeforeBoot) {
+      created.api.open("sessions");
+    }
     const originalRunStatus = target["__pinkieRunStatus"];
     const conn = { online: true };
     target["__pinkieRunStatus"] = { state: { conn } };
     const boot = startMetreBoardBoot(target, { request });
+    if (!openBeforeBoot) {
+      created.api.open("sessions");
+    }
     const board = document.getElementById("pk-metre-board")!;
     const note = () => board.querySelector(".pk-metre-board__notice");
     const stale = () => (target["__pinkieMetreBoardData"] as { stale: boolean }).stale;
     const pause = () => board.querySelector<HTMLButtonElement>("[data-metre-action=pause]")!;
     return {
       boot,
+      created,
       conn,
       board,
       note,
@@ -203,6 +212,116 @@ describe("native Metre board host data", () => {
       },
     };
   }
+
+  it.each([true, false])(
+    "shows a live rest/loading state for the first pending read (open before boot = %s)",
+    async (openBeforeBoot) => {
+      let finish = (_value: unknown) => {};
+      const request = vi.fn(async (method: string) =>
+        method === "pinkie.metre.board"
+          ? new Promise((resolve) => {
+              finish = resolve;
+            })
+          : {},
+      );
+      const { board, stale, pause, cleanup } = richReadFixture(request, { openBeforeBoot });
+      try {
+        await vi.advanceTimersByTimeAsync(0);
+        expect(board.querySelector('[data-metre-stat="state"]')?.textContent).toBe("正在读取");
+        expect(board.querySelector(".pk-metre-board__notice")).toBeNull();
+        expect(stale()).toBe(false);
+        expect(pause().disabled).toBe(true);
+        for (const id of sections) {
+          const card = board.querySelector<HTMLElement>("#pk-metre-board-" + id)!;
+          expect(card.dataset.metreState).toBe("live");
+          expect(card.querySelector(".pk-metre-board__body .pk-mb-rest")).not.toBeNull();
+          expect(card.querySelector(".pk-metre-board__body .pk-mb-empty span")?.textContent).toBe(
+            "正在读取…",
+          );
+        }
+        expect(board.querySelector<HTMLElement>("#pk-metre-board-all")?.dataset.metreState).toBe(
+          "placeholder",
+        );
+        expect(
+          request.mock.calls.filter(([method]) => method === "pinkie.metre.board"),
+        ).toHaveLength(1);
+        finish(view);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(board.querySelector('[data-metre-stat="state"]')?.textContent).toBe("在奏");
+        expect(board.querySelector(".pk-mb-score__row")?.textContent).toContain("fixture voice");
+      } finally {
+        finish(view);
+        cleanup();
+      }
+    },
+  );
+
+  it("uses the separate no-session memory label without requesting board data", async () => {
+    const request = vi.fn(async (_method: string, _params?: unknown) => ({}));
+    const { board, pause, cleanup } = richReadFixture(request, { session: "" });
+    try {
+      await vi.advanceTimersByTimeAsync(0);
+      expect(board.querySelector('[data-metre-stat="state"]')?.textContent).toBe("还没起拍");
+      expect(pause().disabled).toBe(true);
+      for (const id of sections) {
+        const card = board.querySelector<HTMLElement>("#pk-metre-board-" + id)!;
+        expect(card.dataset.metreState).toBe("live");
+        expect(card.querySelector(".pk-metre-board__body .pk-mb-empty span")?.textContent).toBe(
+          id === "memory" ? "先打开 Metre 会话" : "先在首页发一句话",
+        );
+      }
+      expect(request).not.toHaveBeenCalledWith("pinkie.metre.board", expect.anything());
+    } finally {
+      cleanup();
+    }
+  });
+
+  it("keeps the accepted snapshot when reopening, including stale state until recovery", async () => {
+    let hold = false;
+    let finish = (_value: unknown) => {};
+    const request = vi.fn(async (method: string) =>
+      method === "pinkie.metre.board"
+        ? hold
+          ? new Promise((resolve) => {
+              finish = resolve;
+            })
+          : view
+        : {},
+    );
+    const { created, board, conn, stale, note, cleanup } = richReadFixture(request);
+    document.documentElement.setAttribute("data-pinkie-reduce-motion", "");
+    try {
+      await vi.advanceTimersByTimeAsync(0);
+      expect(board.querySelector(".pk-mb-score__row")).not.toBeNull();
+      created.api.close();
+      hold = true;
+      created.api.open("sessions");
+      await vi.advanceTimersByTimeAsync(0);
+      expect(board.querySelector('[data-metre-stat="state"]')?.textContent).toBe("在奏");
+      expect(board.querySelector(".pk-mb-score__row")?.textContent).toContain("fixture voice");
+      finish(view);
+      await vi.advanceTimersByTimeAsync(0);
+      conn.online = false;
+      window.dispatchEvent(new Event("pinkie:run-view"));
+      expect(stale()).toBe(true);
+      expect(note()?.querySelector("b")?.textContent).toBe("断线");
+      created.api.close();
+      created.api.open("sessions");
+      await vi.advanceTimersByTimeAsync(0);
+      expect(stale()).toBe(true);
+      expect(note()?.querySelector("b")?.textContent).toBe("断线");
+      expect(board.querySelector(".pk-mb-score__row")?.textContent).toContain("fixture voice");
+      conn.online = true;
+      finish(view);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(stale()).toBe(false);
+      expect(note()).toBeNull();
+    } finally {
+      finish(view);
+      document.documentElement.removeAttribute("data-pinkie-reduce-motion");
+      cleanup();
+    }
+  });
 
   it("shows a slow notice at eight seconds, updates it at five-second intervals, and clears it on accepted rich data", async () => {
     let hold = false;
