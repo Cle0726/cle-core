@@ -15,8 +15,8 @@ private func shown(_ chat: OpenClawChatViewModel) -> [OpenClawChatMessage] {
     chat.messages.filter { ["user", "assistant"].contains($0.role.lowercased()) && !isInternal($0) && (!words($0).isEmpty || !pictures($0).isEmpty || !sentFiles($0).isEmpty) }
 }
 
-/// The conversation fills the page; bar and composer float over it. A blank one shows [desk] instead.
-struct ChatPane<Desk: View>: View {
+/// The conversation fills the page; bar and composer float over it. A blank chat links back to sessions.
+struct ChatPane: View {
     @Bindable var chat: OpenClawChatViewModel
     let cards: PinkieCards
     let memory: PinkieMemory
@@ -24,11 +24,15 @@ struct ChatPane<Desk: View>: View {
     var onPlans: () -> Void = {}
     let onOpen: (PinkieCard) -> Void
     let onActions: () -> Void
-    @ViewBuilder let desk: () -> Desk
+    let onChats: () -> Void
+    let onMemory: () -> Void
+    let onSchedule: () -> Void
+    @State private var reading = false
+    @State private var folded = false
+    @State private var scrolling = false
+    @FocusState private var composing: Bool
 
     @Environment(\.accessibilityReduceMotion) private var still
-    /// Scrolled up far enough that the newest line is out of sight.
-    @State private var away = false
     @State private var previous: UUID?
     @State private var delivered: UUID?
     @State private var activeSession: String?
@@ -43,11 +47,22 @@ struct ChatPane<Desk: View>: View {
     var body: some View {
         Group {
             if isBlank(self.chat) {
-                self.desk()
+                Button(action: self.onChats) {
+                    Label("查看历史会话", image: "Pocket-bubble.left.and.bubble.right")
+                        .font(.subheadline).padding(.horizontal, 18).frame(height: 46).glass(.capsule)
+                }
+                .buttonStyle(Jelly())
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 self.thread
             }
         }
+        .onChange(of: self.chat.sessionKey) {
+            self.reading = false
+            self.scrolling = false
+            self.folded = self.composing
+        }
+        .onChange(of: self.composing) { self.folded = self.composing || self.reading }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 10) {
                 // Lines that come and go sit above the card, so its buttons stay where they are.
@@ -60,9 +75,8 @@ struct ChatPane<Desk: View>: View {
                 } else if let card = self.cards.waiting.first {
                     CardPreview(cards: self.cards, card: card) { self.onOpen(card) }
                 }
-                HStack(alignment: .bottom, spacing: 9) {
-                    Composer(chat: self.chat, memory: self.memory, refusal: self.$refusal)
-                    RoundButton(icon: "sparkles", label: "快捷操作", action: self.onActions).padding(.bottom, 5)
+                RibbonDock(folded: self.$folded, onChats: self.onChats, onClips: self.onActions, onMemory: self.onMemory, onSchedule: self.onSchedule) {
+                    Composer(chat: self.chat, memory: self.memory, refusal: self.$refusal, composing: self.$composing)
                 }
             }
             .padding(.horizontal, 14)
@@ -75,7 +89,11 @@ struct ChatPane<Desk: View>: View {
     }
 
     private func lines(_ page: ScrollViewProxy) -> some View {
-        let toLatest = { page.scrollTo(Self.end, anchor: .bottom) }
+        let toLatest = {
+            self.reading = false
+            self.folded = self.composing
+            page.scrollTo(Self.end, anchor: .bottom)
+        }
         return ScrollView {
             LazyVStack(spacing: 10) {
                 // Pinkie's finished reply replaces the text that was streaming, so it does not rise twice.
@@ -114,15 +132,26 @@ struct ChatPane<Desk: View>: View {
         .sensoryFeedback(.success, trigger: self.delivered)
         // What was just said is always brought up; the rest only while the newest line is in sight.
         .onChange(of: self.rows.count(where: { $0.role.lowercased() == "user" })) { toLatest() }
-        .onChange(of: self.rows.count) { if !self.away { toLatest() } }
-        .onChange(of: self.chat.pendingRunCount) { if !self.away { toLatest() } }
-        .onChange(of: self.chat.streamingAssistantText) { if !self.away { toLatest() } }
-        .onScrollGeometryChange(for: Bool.self) { awayFromLatest(contentHeight: $0.contentSize.height, visibleBottom: $0.visibleRect.maxY) } action: { _, now in self.away = now }
+        .onChange(of: self.rows.count) { if !self.reading && !self.scrolling { page.scrollTo(Self.end, anchor: .bottom) } }
+        .onChange(of: self.chat.pendingRunCount) { if !self.reading && !self.scrolling { page.scrollTo(Self.end, anchor: .bottom) } }
+        .onChange(of: self.chat.streamingAssistantText) { if !self.reading && !self.scrolling { page.scrollTo(Self.end, anchor: .bottom) } }
+        .onScrollPhaseChange { _, phase in
+            self.scrolling = phase == .interacting || phase == .decelerating
+        }
+        .onScrollGeometryChange(for: RibbonZone.self) {
+            RibbonZone(distance: $0.contentSize.height - $0.visibleRect.maxY)
+        } action: { _, zone in
+            // Layout and streaming also change the distance. Only a reader can fold the dock.
+            if zone == .end || (self.scrolling && zone == .far) {
+                self.reading = zone == .far
+                self.folded = self.reading || self.composing
+            }
+        }
         .overlay(alignment: .bottom) {
             // Only the button animates. An animation around the scroll itself froze the app halfway:
             // the lazy rows change height as they come in, and the moving target never settled.
             ZStack {
-                if self.away {
+                if self.reading {
                     Button(action: toLatest) {
                         HStack(spacing: 7) {
                             if self.chat.pendingRunCount > 0 {
@@ -139,7 +168,7 @@ struct ChatPane<Desk: View>: View {
                     .transition(self.still ? .opacity : .scale.combined(with: .opacity))
                 }
             }
-            .animation(self.still ? .easeOut(duration: 0.2) : .spring(response: 0.3, dampingFraction: 0.75), value: self.away)
+            .animation(self.still ? .easeOut(duration: 0.2) : .spring(response: 0.3, dampingFraction: 0.75), value: self.reading)
         }
         .defaultScrollAnchor(.bottom)
         .scrollDismissesKeyboard(.interactively)
@@ -202,11 +231,11 @@ func isInternal(_ text: String) -> Bool {
     return internalStarts.contains { said.hasPrefix($0) }
 }
 
-private func isInternal(_ message: OpenClawChatMessage) -> Bool {
+func isInternal(_ message: OpenClawChatMessage) -> Bool {
     message.role.lowercased() == "user" && message.content.contains { ($0.type ?? "text") == "text" && isInternal($0.text ?? "") }
 }
 
-private func words(_ message: OpenClawChatMessage) -> String {
+func words(_ message: OpenClawChatMessage) -> String {
     let text = message.content.filter { ($0.type ?? "text") == "text" }.compactMap(\.text).joined(separator: "\n")
     return PinkieChatText.clean(text)
 }
@@ -431,6 +460,7 @@ private struct Composer: View {
     @Bindable var chat: OpenClawChatViewModel
     let memory: PinkieMemory
     @Binding var refusal: String?
+    let composing: FocusState<Bool>.Binding
     @State private var preparing = false
     @State private var picked: [PhotosPickerItem] = []
     @State private var choosingPictures = false
@@ -480,7 +510,7 @@ private struct Composer: View {
                 .foregroundStyle(Glass.ink)
                 .accessibilityLabel("加图片或文件")
                 .disabled(self.preparing)
-                TextField("让 Pinkie 做点什么", text: self.$chat.input, axis: .vertical).lineLimit(1...6).padding(.vertical, 12)
+                TextField("让 Pinkie 做点什么", text: self.$chat.input, axis: .vertical).focused(self.composing).lineLimit(1...6).padding(.vertical, 12)
                 SendButton(stopping: stopping, ready: available && !empty && !self.preparing && !self.chat.isSending) { if stopping { self.chat.abort() } else { self.refusal = sendDraft(self.chat) } }
             }
         }
