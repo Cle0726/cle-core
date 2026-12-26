@@ -62,7 +62,11 @@ struct RootView: View {
 
     var body: some View {
         ZStack {
-            Backdrop()
+            if !self.timetable.shown, self.model.session != nil, !self.choosing, self.model.computerId != nil {
+                HomePaper()
+            } else {
+                Backdrop()
+            }
             if self.timetable.shown, self.model.session != nil || self.timetable.alone {
                 TimetableView(store: self.timetable) { self.timetable.shown = false }
             } else if self.model.session == nil {

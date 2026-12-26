@@ -8,6 +8,10 @@ import Testing
     #expect(ribbonPosition(130, width: 110) == 1)
 }
 
+@Test func invalidWallpaperDoesNotBecomeAnImage() {
+    #expect(paperJPEG(Data("not a photo".utf8)) == nil)
+}
+
 @Test func lightSurvivesRelaunch() {
     #expect(LensLight.allCases.count == 4)
     #expect(Set(LensLight.allCases.map(\.artwork)).count == 4)
