@@ -60,7 +60,7 @@ type SettingsHost = Window & {
 
 // Preserve the legacy diagnostic categories without sending a potentially sensitive
 // RPC message, error object, or arbitrary server-supplied text to the console or UI.
-function friendlyError(error: unknown): string {
+export function friendlyError(error: unknown): string {
   const original =
     typeof error === "string"
       ? error
@@ -144,8 +144,10 @@ export function productSettingsPanel({
         win.localStorage.setItem("laolao:active-mode", id);
         modeChoice.paint(id);
         modeStatus.textContent = "已保存，之后新建的聊天会使用这个模式。";
+        modeStatus.dataset.state = "success";
       } catch {
         modeStatus.textContent = "保存失败，请重试。";
+        modeStatus.dataset.state = "error";
       }
     },
     "mode",
@@ -512,8 +514,13 @@ export function productSettingsPanel({
       ],
       (id) => {
         if (id === "light" || id === "dark" || id === "system") {
-          settings()?.setThemeMode(id);
+          const p = settings();
+          if (!p) {
+            return;
+          }
+          p.setThemeMode(id);
           shades.paint(id);
+          receipt("明暗模式已保存到这台设备。");
         }
       },
     );
@@ -533,8 +540,13 @@ export function productSettingsPanel({
         ["reduce", "减少动效"],
       ],
       (id) => {
-        win["__pinkieMotion"]?.set(id === "reduce");
+        const api = win["__pinkieMotion"];
+        if (!api) {
+          return;
+        }
+        api.set(id === "reduce");
         paintMotion();
+        receipt(id === "reduce" ? "已减少动效" : "已恢复完整特效");
       },
     );
     function paintMotion() {
@@ -588,6 +600,13 @@ export function productSettingsPanel({
         volume = level;
         syncSound();
         win.dispatchEvent(new CustomEvent("pinkie:study-sound"));
+        receipt(
+          on
+            ? volume === "mid"
+              ? "学习音效已开，音量中。"
+              : "学习音效已开，音量小。"
+            : "学习音效已关。",
+        );
       } catch {
         appearanceStatus.textContent = "声音设置没有保存，请重试。";
         appearanceStatus.dataset.state = "error";
@@ -605,7 +624,11 @@ export function productSettingsPanel({
     }
     make("p", "soft-note", appearance, "语音输入和朗读可在聊天输入区使用；目前没有单独的开关。");
     const appearanceStatus = status(appearance);
-    return { marks };
+    function receipt(message: string) {
+      appearanceStatus.textContent = message;
+      appearanceStatus.dataset.state = "success";
+    }
+    return { marks, receipt };
   }
   return { buildDetail, paintStyle };
 }
