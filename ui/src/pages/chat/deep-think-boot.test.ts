@@ -304,7 +304,7 @@ describe("legacy yield", () => {
     document.body.append(menu);
     polls[0]!();
     expect(nativeBtn()).toBeNull();
-    expect(stops).toBe(1);
+    expect(stops).toBe(2);
   });
 
   it("remounts after the composer is re-rendered", () => {
@@ -318,6 +318,74 @@ describe("legacy yield", () => {
   });
 });
 
+describe("independent status cadence", () => {
+  it("reads status every 900ms independent of composer ticks and RPC completion", async () => {
+    vi.useFakeTimers();
+    const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(false);
+    const start = Date.now();
+    const statusAt: number[] = [];
+    let hold = false;
+    let finish: (() => void) | undefined;
+    const request = vi.fn(async (method: string) => {
+      if (method !== "pinkie.deepThink.status") {
+        return { sessionKey: SESSION };
+      }
+      statusAt.push(Date.now() - start);
+      if (hold) {
+        return new Promise((resolve) => {
+          finish = () => resolve({});
+        });
+      }
+      return new Promise((resolve) => {
+        setTimeout(() => resolve({}), 25);
+      });
+    });
+    const periods: number[] = [];
+    const stopped: number[] = [];
+    const target = makeTarget({ __laolaoSidebar: { gwRequest: request } });
+    Object.assign((target.Pinkie as { domWatch: object }).domWatch, {
+      poll: (fn: () => void, ms: number) => {
+        periods.push(ms);
+        const timer = setInterval(fn, ms);
+        return {
+          stop() {
+            stopped.push(ms);
+            clearInterval(timer);
+          },
+        };
+      },
+    });
+    try {
+      boot = startDeepThink(target);
+      await vi.advanceTimersByTimeAsync(2725);
+      expect(statusAt).toEqual([900, 1800, 2700]);
+      expect(periods).toEqual([700, 900]);
+      hold = true;
+      await vi.advanceTimersByTimeAsync(2700);
+      expect(statusAt).toEqual([900, 1800, 2700, 3600]);
+      hold = false;
+      finish?.();
+      await vi.advanceTimersByTimeAsync(900);
+      expect(statusAt).toEqual([900, 1800, 2700, 3600, 6300]);
+      hidden.mockReturnValue(true);
+      await vi.advanceTimersByTimeAsync(1800);
+      expect(statusAt).toHaveLength(5);
+      hidden.mockReturnValue(false);
+      await vi.advanceTimersByTimeAsync(900);
+      expect(statusAt.at(-1)).toBe(9000);
+      boot!.dispose();
+      expect(stopped).toEqual([700, 900]);
+      await vi.advanceTimersByTimeAsync(1800);
+      expect(statusAt).toHaveLength(6);
+    } finally {
+      boot?.dispose();
+      boot = null;
+      hidden.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+});
+
 describe("cleanup (isolate: false)", () => {
   it("dispose retracts the global, button and listeners so a new boot can start", () => {
     const target = makeTarget();
@@ -327,7 +395,7 @@ describe("cleanup (isolate: false)", () => {
     boot = null;
     expect(Object.hasOwn(target.Pinkie as object, "deepThink")).toBe(false);
     expect(nativeBtn()).toBeNull();
-    expect(stops).toBe(1);
+    expect(stops).toBe(2);
     sendBtn().click();
     expect(sends).toBe(1);
     expect(calls).toEqual([]);
@@ -568,7 +636,7 @@ describe("laolao-web-gpt-collab.js coexistence", () => {
     expect(boot).not.toBeNull();
     expect(nativeBtn()).not.toBeNull();
     expect(Object.hasOwn(target.Pinkie as object, "deepThink")).toBe(true);
-    expect(polls).toHaveLength(1);
+    expect(polls).toHaveLength(2);
     await expectUntouchedSends();
   });
 
