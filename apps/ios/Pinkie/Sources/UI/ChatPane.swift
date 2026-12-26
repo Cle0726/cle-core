@@ -27,6 +27,9 @@ struct ChatPane<Desk: View>: View {
     @Environment(\.accessibilityReduceMotion) private var still
     /// Scrolled up far enough that the newest line is out of sight.
     @State private var away = false
+    @State private var previous: UUID?
+    @State private var wink: UUID?
+    @State private var activeSession: String?
     /// Which picked file is not in the message, and why. Goes with the next change to the composer.
     @State private var refusal: String? = nil
 
@@ -75,12 +78,18 @@ struct ChatPane<Desk: View>: View {
             LazyVStack(spacing: 10) {
                 // Pinkie's finished reply replaces the text that was streaming, so it does not rise twice.
                 ForEach(self.rows) { message in
-                    MessageRow(message: message).transition(message.role.lowercased() == "user" ? self.rise : .identity)
+                    MessageRow(message: message)
+                        .overlay(alignment: .bottomTrailing) {
+                            if message.id == self.wink {
+                                HandoffMark(pointer: false, done: true).frame(width: 36, height: 36)
+                            }
+                        }
+                        .transition(message.role.lowercased() == "user" ? self.rise : .identity)
                 }
                 if let text = liveReply(self.chat.streamingAssistantText, after: self.rows) { Said(text: text, done: false).transition(self.rise) }
                 if self.chat.pendingRunCount > 0, self.chat.streamingAssistantText?.isEmpty != false {
                     HStack(spacing: 8) {
-                        HandoffMark(pointer: false).frame(width: 28, height: 28)
+                        HandoffMark(pointer: false).frame(width: 36, height: 36)
                         Text(toolLabel(self.chat.pendingToolCalls.last?.name)).foregroundStyle(Glass.inkSoft)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -91,6 +100,20 @@ struct ChatPane<Desk: View>: View {
             .padding(.vertical, 12)
             .animation(self.still ? .easeOut(duration: 0.2) : .spring(response: 0.38, dampingFraction: 0.8), value: self.rows.count)
             Color.clear.frame(height: 1).id(Self.end)
+        }
+        .task(id: self.chat.pendingRunCount > 0) {
+            let assistant = self.rows.last { $0.role == "assistant" }?.id
+            if self.chat.pendingRunCount > 0 {
+                self.wink = nil
+                self.previous = assistant
+                self.activeSession = self.chat.sessionKey
+            } else if self.activeSession == self.chat.sessionKey {
+                self.activeSession = nil
+                guard let assistant, assistant != self.previous, self.chat.errorText == nil, !self.chat.isLoading else { return }
+                self.wink = assistant
+                try? await Task.sleep(for: .milliseconds(1500))
+                self.wink = nil
+            }
         }
         // What was just said is always brought up; the rest only while the newest line is in sight.
         .onChange(of: self.rows.count(where: { $0.role.lowercased() == "user" })) { toLatest() }
@@ -104,7 +127,7 @@ struct ChatPane<Desk: View>: View {
             ZStack {
                 if self.away {
                     Button(action: toLatest) {
-                        Image(systemName: "arrow.down").font(.system(size: 17, weight: .semibold)).foregroundStyle(Glass.ink).frame(width: 40, height: 40).glass(.circle)
+                        PocketGlyph("arrow.down", 22).font(.system(size: 17, weight: .semibold)).foregroundStyle(Glass.ink).frame(width: 40, height: 40).glass(.circle)
                     }
                     .buttonStyle(Jelly())
                     .accessibilityLabel("回到最新")
@@ -200,7 +223,7 @@ func toolLabel(_ name: String?) -> String {
 }
 
 private struct MessageRow: View {
-    @AppStorage("pinkie.light") private var light = LensLight.mist
+    @AppStorage("pinkie.light") private var light = LensLight.folio
     let message: OpenClawChatMessage
 
     var body: some View {
@@ -215,7 +238,7 @@ private struct MessageRow: View {
                     if let image = UIImage(data: data) { Image(uiImage: image).resizable().scaledToFit().frame(maxHeight: 260).clipShape(.rect(cornerRadius: Glass.Radius.cell)) }
                 }
                 ForEach(Array(files.enumerated()), id: \.offset) { _, name in
-                    Label(name, systemImage: "paperclip")
+                    Label(name, image: "Pocket-paperclip")
                         .font(.subheadline)
                         .foregroundStyle(Glass.ink)
                         .padding(.horizontal, 14)
@@ -296,7 +319,7 @@ private struct Composer: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack {
                         ForEach(self.chat.attachments) { file in
-                            Button { self.remove(file.id) } label: { Label(String(file.fileName.suffix(10)), systemImage: "xmark").font(.footnote).padding(.horizontal, 12).padding(.vertical, 8).background(Glass.cell, in: .capsule) }.buttonStyle(Jelly())
+                            Button { self.remove(file.id) } label: { Label(String(file.fileName.suffix(10)), image: "Pocket-xmark").font(.footnote).padding(.horizontal, 12).padding(.vertical, 8).background(Glass.cell, in: .capsule) }.buttonStyle(Jelly())
                         }
                     }
                 }
@@ -304,10 +327,10 @@ private struct Composer: View {
             }
             HStack(alignment: .bottom, spacing: 4) {
                 Menu {
-                    Button { self.choosingPictures = true } label: { Label("图片", systemImage: "photo") }
-                    Button { self.choosingFiles = true } label: { Label("文件", systemImage: "doc") }
+                    Button { self.choosingPictures = true } label: { Label("图片", image: "Pocket-photo") }
+                    Button { self.choosingFiles = true } label: { Label("文件", image: "Pocket-doc") }
                 } label: {
-                    Image(systemName: "plus").font(.system(size: 19, weight: .medium)).frame(width: 46, height: 46)
+                    PocketGlyph("plus", 22).font(.system(size: 19, weight: .medium)).frame(width: 46, height: 46)
                 }
                 .foregroundStyle(Glass.ink)
                 .accessibilityLabel("加图片或文件")
@@ -373,7 +396,7 @@ private struct SendButton: View {
     var body: some View {
         let live = self.ready || self.stopping
         Button(action: self.action) {
-            Image(systemName: self.stopping ? "stop.fill" : "arrow.up")
+            PocketGlyph(self.stopping ? "stop.fill" : "arrow.up", 22)
                 .contentTransition(self.still ? .opacity : .symbolEffect(.replace))
                 .font(.system(size: 18, weight: .bold))
                 .foregroundStyle(live ? Glass.onPrimary : Glass.inkSoft)

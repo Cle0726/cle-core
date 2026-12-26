@@ -29,18 +29,17 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.Menu
-import androidx.compose.material.icons.outlined.DesktopWindows
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -175,6 +174,7 @@ internal fun HomeScreen(
         task = if (running > 0) toolLabel(tools) else null,
         table = table,
         onSchedule = { app.timetable.shown.value = true },
+        onSessions = { sheet = HomeSheet.SESSIONS },
         onFold = { next ->
           if (enoughRoom && cards.isEmpty() && approvals.isEmpty()) folded = next else fullScreen = true
         },
@@ -193,6 +193,7 @@ internal fun HomeScreen(
             .fillMaxSize()
             .statusBarsPadding()
             .navigationBarsPadding()
+            .imePadding()
             .padding(start = 14.dp, end = 14.dp, top = 130.dp, bottom = 82.dp),
         contentAlignment = Alignment.TopEnd,
       ) {
@@ -203,10 +204,12 @@ internal fun HomeScreen(
     when (sheet) {
       HomeSheet.ACTIONS ->
         GlassSheet(behind = behind, onClose = { sheet = null }, title = "快捷操作") {
-          DeskActions(onPick = pick, onSchedule = {
-            sheet = null
-            app.timetable.shown.value = true
-          })
+          Column(Modifier.verticalScroll(rememberScrollState())) {
+            DeskActions(onPick = pick, onSchedule = {
+              sheet = null
+              app.timetable.shown.value = true
+            })
+          }
         }
       HomeSheet.SESSIONS -> SessionsSheet(app = app, viewModel = viewModel, behind = behind, onClose = { sheet = null })
       HomeSheet.MENU ->
@@ -271,7 +274,7 @@ private fun HomeBar(
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.SpaceBetween,
   ) {
-    RoundButton(Icons.Default.Menu, "菜单", behind, onClick = onMenu)
+    RoundButton(PocketGlyph.Menu, "菜单", behind, onClick = onMenu)
     val pill = remember { MutableInteractionSource() }
     Row(
       modifier =
@@ -286,9 +289,9 @@ private fun HomeBar(
       horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
       Text(sessionTitle(sessionKey, mainKey, sessions), Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-      Icon(Icons.Default.KeyboardArrowDown, null, modifier = Modifier.size(18.dp))
+      Icon(PocketGlyph.KeyboardArrowDown, null, modifier = Modifier.size(18.dp))
     }
-    RoundButton(Icons.Outlined.DesktopWindows, "看电脑", behind, enabled = connected, onClick = onScreen)
+    RoundButton(PocketGlyph.DesktopWindows, "看电脑", behind, enabled = connected, onClick = onScreen)
   }
 }
 
@@ -503,7 +506,7 @@ private fun MenuSheet(
   LaunchedEffect(Unit) { quietly { app.pinkieCards.refreshBriefing() } }
   LaunchedEffect(Unit) { quietly { app.pinkie.refreshMembership() } }
   GlassSheet(behind = behind, onClose = onClose, title = session?.username.orEmpty()) {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
       // The panel grows upwards from the bottom, so the rows below never move under a finger.
       member?.let { MembershipCell(it, onPlans) }
       uninvited?.let {

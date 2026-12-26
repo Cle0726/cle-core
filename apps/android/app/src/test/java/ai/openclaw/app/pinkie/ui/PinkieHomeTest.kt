@@ -17,11 +17,19 @@ import java.time.LocalDateTime
 
 class PinkieHomeTest {
   @Test
+  fun onlyNewRepliesGetAWink() {
+    assertFalse(deliveredReply("old", "old", false))
+    assertFalse(deliveredReply("old", null, false))
+    assertFalse(deliveredReply(null, "reply", true))
+    assertTrue(deliveredReply(null, "reply", false))
+  }
+
+  @Test
   fun lightSurvivesRelaunchAndKeepsTheOldTealChoice() {
-    assertEquals(Light.Mist, savedLight(null, false))
+    assertEquals(Light.Folio, savedLight(null, false))
     assertEquals(Light.Pine, savedLight(null, true))
     assertEquals(Light.Iris, savedLight("Iris", true))
-    assertEquals(Light.Mist, savedLight("unknown", false))
+    assertEquals(Light.Folio, savedLight("unknown", false))
   }
 
   @Test
@@ -43,6 +51,13 @@ class PinkieHomeTest {
         changes = listOf(DayChange("b", day), DayChange("c", "2026-12-22", day, room = "209")),
       )
     assertEquals("209", table.upcoming(LocalDateTime.parse("${day}T08:00"))?.room)
+  }
+
+  @Test
+  fun planTicksAreProportionalToWeeklyCapacity() {
+    assertEquals(0.25f, planShare(5, 20))
+    assertEquals(1f, planShare(20, 20))
+    assertEquals(0f, planShare(0, 0))
   }
 
   private fun session(

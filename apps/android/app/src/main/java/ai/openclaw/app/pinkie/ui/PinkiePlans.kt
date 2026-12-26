@@ -10,6 +10,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,7 +31,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -52,6 +52,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.RectangleShape
@@ -76,13 +77,11 @@ import androidx.compose.ui.unit.sp
 import dev.chrisbanes.haze.HazeState
 import java.time.Instant
 import java.time.ZoneId
-import kotlin.math.ln
 import kotlin.math.max
 
 /** The website's print look: cream paper, deep rose, fine double rules. */
 @Immutable
 private data class PaperColors(
-  val paper: Color,
   val ink: Color,
   val soft: Color,
   val rule: Color,
@@ -99,7 +98,6 @@ private fun paperColors(): PaperColors {
   val colors = LocalGlass.current
   val accent = MaterialTheme.colorScheme.primary
   return PaperColors(
-    paper = colors.base,
     ink = colors.ink,
     soft = colors.inkSoft,
     rule = colors.hairline,
@@ -233,7 +231,7 @@ internal fun PlansScreen(
     modifier =
       Modifier
         .fillMaxSize()
-        .background(paper.paper)
+        .background(Brush.verticalGradient(PinkieSkin.light.stops(isSystemInDarkTheme())))
         // Taps must not reach the conversation underneath.
         .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
         .statusBarsPadding()
@@ -245,25 +243,19 @@ internal fun PlansScreen(
         modifier =
           Modifier
             .fillMaxWidth()
-            .border(1.dp, paper.rule, RoundedCornerShape(20.dp))
-            .padding(6.dp)
-            .border(1.dp, paper.rule, RoundedCornerShape(14.dp))
-            .padding(horizontal = 14.dp, vertical = 18.dp),
+            .padding(horizontal = 4.dp, vertical = 18.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
       ) {
         PlansHeader(member, paper, onClose)
-        DoubleRule(paper.rule2)
         val most = max(2, member.plans.maxOfOrNull { it.times } ?: 2)
-        Column {
-          member.plans.forEachIndexed { index, plan ->
-            if (index > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(paper.rule))
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+          member.plans.forEach { plan ->
             PlanRow(plan = plan, current = plan.id == member.plan, most = most, paper = paper) {
               field.requestFocus()
               keyboard?.show()
             }
           }
         }
-        DoubleRule(paper.rule2)
       }
     }
     Column(modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -318,24 +310,26 @@ private fun PlanRow(
     modifier =
       Modifier
         .fillMaxWidth()
-        .background(if (current) paper.wash else Color.Transparent)
-        .padding(horizontal = 8.dp, vertical = 16.dp),
+        .clip(Radii.card)
+        .background(LocalGlass.current.cell.copy(alpha = 0.82f))
+        .background(Brush.linearGradient(listOf(if (current) paper.wash else Color.Transparent, Color.Transparent)))
+        .border(1.dp, if (current) paper.roseInk else paper.rule, Radii.card)
+        .padding(horizontal = 18.dp, vertical = 16.dp),
     verticalArrangement = Arrangement.spacedBy(12.dp),
   ) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
       if (plan.id == "free") {
         Text(plan.name, color = paper.ink, fontSize = 26.sp, fontFamily = FontFamily.Serif, fontWeight = FontWeight.SemiBold, letterSpacing = 3.sp)
       } else {
-        Text(plan.name, color = paper.ink, fontSize = 40.sp, fontFamily = cormorant, fontStyle = FontStyle.Italic, fontWeight = FontWeight.Medium)
+        Text(plan.name, modifier = Modifier.weight(1f, fill = false), color = paper.ink, fontSize = 36.sp, fontFamily = cormorant, fontStyle = FontStyle.Italic, fontWeight = FontWeight.Medium)
       }
-      if (current) Seal(paper)
       Spacer(Modifier.weight(1f))
       Column(horizontalAlignment = Alignment.End) {
         Text("×${plan.times}", color = paper.ink, fontSize = 32.sp, fontFamily = cormorant, fontStyle = FontStyle.Italic, fontWeight = FontWeight.Medium)
         Text(if (plan.id == "free") "基础用量" else "免费档的 ${plan.times} 倍用量", color = paper.soft, fontSize = 12.sp)
       }
     }
-    Scale(share = (ln(plan.times.coerceAtLeast(1).toFloat()) / ln(most.toFloat())).coerceIn(0.07f, 1f), color = if (current) paper.roseInk else paper.soft, base = paper.rule2)
+    Scale(share = planShare(plan.times, most), color = if (current) paper.roseInk else paper.soft, base = paper.rule2)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
       plan.models.forEach { model ->
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -353,6 +347,7 @@ private fun PlanRow(
           .clip(CircleShape)
           .border(1.dp, paper.rule2, CircleShape)
           .clickable(role = Role.Button, onClick = onBuy)
+          .heightIn(min = 44.dp)
           .padding(horizontal = 16.dp, vertical = 11.dp),
         contentAlignment = Alignment.Center,
       ) { Text("未开放购买，请使用兑换码", color = paper.ink, fontSize = 13.sp) }
@@ -360,20 +355,11 @@ private fun PlanRow(
   }
 }
 
-/** A round red stamp on the tier in use. */
-@Composable
-private fun Seal(paper: PaperColors) {
-  Box(
-    modifier =
-      Modifier
-        .rotate(-8f)
-        .size(38.dp)
-        .border(1.5.dp, paper.roseInk, CircleShape)
-        .padding(3.dp)
-        .border(1.dp, paper.roseInk, CircleShape),
-    contentAlignment = Alignment.Center,
-  ) { Text("当前", color = paper.roseInk, fontSize = 11.sp, fontFamily = FontFamily.Serif, fontWeight = FontWeight.SemiBold) }
-}
+/** The ruler compares weekly capacity, not usage. Equal increments must have the same length. */
+internal fun planShare(
+  times: Int,
+  most: Int,
+): Float = (times.toFloat() / most.coerceAtLeast(1)).coerceIn(0f, 1f)
 
 /** Engraved ticks: the longer the row, the more the tier allows. */
 @Composable
@@ -391,14 +377,6 @@ private fun Scale(
       x += step
     }
     drawRect(base, topLeft = Offset(0f, size.height - 1.dp.toPx()), size = Size(size.width, 1.dp.toPx()))
-  }
-}
-
-@Composable
-private fun DoubleRule(color: Color) {
-  Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-    Box(Modifier.fillMaxWidth().height(1.dp).background(color))
-    Box(Modifier.fillMaxWidth().height(1.dp).background(color))
   }
 }
 

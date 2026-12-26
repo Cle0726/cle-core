@@ -30,11 +30,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -186,14 +181,14 @@ private fun WeekScreen(
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-      RoundButton(Icons.AutoMirrored.Filled.ArrowBack, "返回", behind, onClick = onClose)
+      RoundButton(PocketGlyph.KeyboardArrowLeft, "返回", behind, onClick = onClose)
       Column(modifier = Modifier.weight(1f)) {
         Text("课表", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
         school.line()?.let { line ->
           Text(line, style = MaterialTheme.typography.labelMedium, color = LocalGlass.current.inkSoft, modifier = Modifier.clickable(enabled = school.lostSignIn, onClick = onImport))
         }
       }
-      RoundButton(Icons.Default.MoreHoriz, "更多", behind) { onPanel(TimetablePanel.More) }
+      RoundButton(PocketGlyph.MoreHoriz, "更多", behind) { onPanel(TimetablePanel.More) }
     }
     TimetablePanels(store = app.timetable, panel = panel, today = today, behind = behind, onPanel = onPanel, onImport = onImport)
   }
@@ -253,7 +248,7 @@ private fun WeekSwitch(
   onWeek: (Int) -> Unit,
 ) {
   Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-    IconButton(onClick = { onWeek(week - 1) }, enabled = week > 1) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "上一周") }
+    IconButton(onClick = { onWeek(week - 1) }, enabled = week > 1) { Icon(PocketGlyph.KeyboardArrowLeft, contentDescription = "上一周") }
     Text(
       if (week == thisWeek) "第 $week 周 · 本周" else "第 $week 周",
       style = MaterialTheme.typography.titleMedium,
@@ -266,7 +261,7 @@ private fun WeekSwitch(
           .width(148.dp)
           .padding(vertical = 8.dp),
     )
-    IconButton(onClick = { onWeek(week + 1) }, enabled = week < last) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "下一周") }
+    IconButton(onClick = { onWeek(week + 1) }, enabled = week < last) { Icon(PocketGlyph.KeyboardArrowRight, contentDescription = "下一周") }
   }
 }
 

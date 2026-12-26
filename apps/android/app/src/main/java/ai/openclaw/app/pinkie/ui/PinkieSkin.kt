@@ -41,10 +41,10 @@ internal enum class Light(
   val dusk: Long,
   val night: Long,
 ) {
+  Folio("花笺", 0xFFCADCEA, 0xFFFBF8F1, 0xFFF6D2B7, 0xFF742741, 0xFF822744, 0xFFFFBACB, 0xFF2D2632, 0xFF362229),
   Mist("晴岚", 0xFFBDD8EF, 0xFFEDF1FA, 0xFFF9E6D6, 0xFF233552, 0xFF345E92, 0xFFA3CEFF, 0xFF16283F, 0xFF262334),
   Pine("松雨", 0xFFA9D9D0, 0xFFEBF4ED, 0xFFF6E8CE, 0xFF183E3B, 0xFF14665D, 0xFF77DECB, 0xFF102F30, 0xFF242920),
   Iris("鸢尾", 0xFFCBBFE8, 0xFFF2F0FB, 0xFFF8DFDA, 0xFF3F325A, 0xFF69518E, 0xFFCFC1FF, 0xFF29213E, 0xFF2C212F),
-  Amber("茶光", 0xFFF4CFAD, 0xFFFFF3E6, 0xFFE1E5EE, 0xFF493325, 0xFF8A482A, 0xFFFFBA91, 0xFF39271E, 0xFF212531),
   ;
 
   fun stops(dark: Boolean): List<Color> = if (dark) listOf(Color(dusk), Color(0xFF121923), Color(night)) else listOf(Color(sky), Color(mist), Color(ground))
@@ -53,12 +53,12 @@ internal enum class Light(
 internal fun savedLight(
   name: String?,
   teal: Boolean,
-): Light = Light.entries.find { it.name == name } ?: if (teal) Light.Pine else Light.Mist
+): Light = Light.entries.find { it.name == name } ?: if (teal) Light.Pine else Light.Folio
 
 internal object PinkieSkin {
   private const val PREFS = "pinkie.look"
   private var loaded = false
-  var light by mutableStateOf(Light.Mist)
+  var light by mutableStateOf(Light.Folio)
     private set
 
   fun load(context: Context) {

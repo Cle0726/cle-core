@@ -1,5 +1,6 @@
 package ai.openclaw.app.pinkie.ui
 
+import ai.openclaw.app.R
 import android.os.Build
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedContent
@@ -11,6 +12,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -36,8 +38,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -64,7 +64,9 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
@@ -123,7 +125,7 @@ internal val dayGlass: GlassColors
       primary = Color(PinkieSkin.light.ink),
       onPrimary = Color.White,
       picked = accent().copy(alpha = 0.12f),
-      ink = Color(0xFF172336),
+      ink = Color(0xFF2C2729),
       inkSoft = Color(0xFF47586F),
       line = Color(0xFF26354E).copy(alpha = 0.10f),
       ok = Color(0xFF167856),
@@ -170,8 +172,24 @@ internal fun Backdrop(
   modifier: Modifier = Modifier,
   content: @Composable BoxScope.() -> Unit = {},
 ) {
-  val stops = PinkieSkin.light.stops(androidx.compose.foundation.isSystemInDarkTheme())
-  Box(modifier = modifier.fillMaxSize().background(Brush.verticalGradient(stops)), content = content)
+  val light = PinkieSkin.light
+  val dark = androidx.compose.foundation.isSystemInDarkTheme()
+  val opacity =
+    when {
+      dark -> 0.075f
+      light == Light.Folio || light == Light.Mist -> 1f
+      else -> 0.37f
+    }
+  Box(modifier = modifier.fillMaxSize().background(Brush.verticalGradient(light.stops(dark)))) {
+    Image(
+      painter = painterResource(if (light == Light.Folio) R.drawable.pinkie_folio else R.drawable.pinkie_haze),
+      contentDescription = null,
+      modifier = Modifier.matchParentSize(),
+      alpha = opacity,
+      contentScale = ContentScale.FillBounds,
+    )
+    content()
+  }
 }
 
 /** Frosted panel over whatever [behind] draws, with a hairline edge and a soft shadow. */
@@ -255,7 +273,9 @@ internal fun RoundButton(
         .clickable(interactionSource = source, indication = LocalIndication.current, enabled = enabled, onClick = onClick),
     contentAlignment = Alignment.Center,
   ) {
-    Icon(icon, contentDescription = label, modifier = Modifier.size(21.dp), tint = LocalGlass.current.ink.copy(alpha = if (enabled) 1f else 0.35f))
+    val brooch = icon === PocketGlyph.AutoAwesome
+    val tint = if (brooch) MaterialTheme.colorScheme.primary else LocalGlass.current.ink
+    Icon(icon, contentDescription = label, modifier = Modifier.size(if (brooch) 29.dp else 23.dp), tint = tint.copy(alpha = if (enabled) 1f else 0.35f))
   }
 }
 
@@ -333,7 +353,7 @@ private fun PillFace(
   ) { shown ->
     when (shown) {
       1 -> CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.5.dp, color = LocalContentColor.current)
-      2 -> Icon(Icons.Default.Check, contentDescription = "好了", modifier = Modifier.size(22.dp))
+      2 -> Icon(PocketGlyph.Check, contentDescription = "好了", modifier = Modifier.size(22.dp))
       else -> Text(text, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
     }
   }

@@ -2,7 +2,6 @@ import SwiftUI
 
 /// The website's print look, in the app's own colours.
 private enum Paper {
-    static let page = Glass.base
     static let ink = Glass.ink
     static let soft = Glass.inkSoft
     static let rule = Glass.edge
@@ -112,22 +111,15 @@ struct PlansView: View {
                 if let member = self.model.membership {
                     VStack(spacing: 16) {
                         self.header(member)
-                        DoubleRule()
                         let most = max(2, member.plans.map(\.times).max() ?? 2)
-                        VStack(spacing: 0) {
-                            ForEach(Array(member.plans.enumerated()), id: \.element.id) { index, plan in
-                                if index > 0 { Paper.rule.frame(height: 1) }
+                        VStack(spacing: 12) {
+                            ForEach(member.plans, id: \.id) { plan in
                                 PlanRow(plan: plan, current: plan.id == member.plan, most: most) { self.typing = true }
                             }
                         }
-                        DoubleRule()
                     }
-                    .padding(.horizontal, 14)
+                    .padding(.horizontal, 16)
                     .padding(.vertical, 18)
-                    .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Paper.rule))
-                    .padding(6)
-                    .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Paper.rule))
-                    .padding(12)
                 }
             }
             .scrollDismissesKeyboard(.interactively)
@@ -139,7 +131,7 @@ struct PlansView: View {
             .padding(.top, 6)
             .padding(.bottom, 10)
         }
-        .background(Paper.page.ignoresSafeArea())
+        .background { Backdrop() }
         .foregroundStyle(Paper.ink)
         .task { await self.model.refreshMembership() }
     }
@@ -157,7 +149,7 @@ struct PlansView: View {
                 UsageBar(usedPercent: member.usedPercent, track: Paper.rule, fill: Paper.roseInk, height: 4)
             }
             Button(action: self.onClose) {
-                Image(systemName: "xmark").font(.footnote.weight(.semibold)).frame(width: 36, height: 36).overlay(Circle().strokeBorder(Paper.rule)).contentShape(.circle)
+                PocketGlyph("xmark", 16).font(.footnote.weight(.semibold)).frame(width: 44, height: 44).overlay(Circle().strokeBorder(Paper.rule)).contentShape(.circle)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("关闭")
@@ -215,16 +207,15 @@ private struct PlanRow: View {
                 if self.plan.id == "free" {
                     Text(self.plan.name).font(Paper.song(26)).kerning(3).foregroundStyle(Paper.ink)
                 } else {
-                    Text(self.plan.name).font(Paper.latin(40)).foregroundStyle(Paper.ink)
+                    Text(self.plan.name).font(Paper.latin(36)).foregroundStyle(Paper.ink)
                 }
-                if self.current { Seal() }
                 Spacer()
                 VStack(alignment: .trailing, spacing: 0) {
                     Text("×\(self.plan.times)").font(Paper.latin(32))
                     Text(self.plan.id == "free" ? "基础用量" : "免费档的 \(self.plan.times) 倍用量").font(.caption).foregroundStyle(Paper.soft)
                 }
             }
-            Scale(share: max(0.07, min(1, log(Double(max(self.plan.times, 1))) / log(Double(self.most)))), color: self.current ? Paper.roseInk : Paper.soft)
+            Scale(share: planShare(self.plan.times, self.most), color: self.current ? Paper.roseInk : Paper.soft)
             Flow(spacing: 14, lineSpacing: 6) {
                 ForEach(self.plan.models, id: \.self) { model in
                     HStack(spacing: 6) {
@@ -237,29 +228,24 @@ private struct PlanRow: View {
                 Text("当前档位").font(Paper.song(13)).kerning(3).foregroundStyle(Paper.roseInk)
             } else if self.plan.id != "free" {
                 Button(action: self.onBuy) {
-                    Text("未开放购买，请使用兑换码").font(.footnote).frame(maxWidth: .infinity).padding(.vertical, 11).overlay(Capsule().strokeBorder(Paper.rule2)).contentShape(.capsule)
+                    Text("未开放购买，请使用兑换码").font(.footnote).frame(maxWidth: .infinity, minHeight: 44).overlay(Capsule().strokeBorder(Paper.rule2)).contentShape(.capsule)
                 }
                 .buttonStyle(.plain)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 8)
+        .padding(.horizontal, 18)
         .padding(.vertical, 16)
-        .background(self.current ? Paper.wash : Color.clear)
+        .background(LinearGradient(colors: [self.current ? Paper.wash : .clear, .clear], startPoint: .topLeading, endPoint: .bottomTrailing))
+        .background(Glass.cell.opacity(0.82))
+        .clipShape(.rect(cornerRadius: Glass.Radius.card, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Glass.Radius.card, style: .continuous).strokeBorder(self.current ? Paper.roseInk : Paper.rule, lineWidth: 1))
     }
 }
 
-/// A round red stamp on the tier in use.
-private struct Seal: View {
-    var body: some View {
-        Text("当前")
-            .font(Paper.song(11))
-            .frame(width: 38, height: 38)
-            .overlay(Circle().strokeBorder(Paper.roseInk, lineWidth: 1.5))
-            .overlay(Circle().strokeBorder(Paper.roseInk, lineWidth: 1).padding(3))
-            .foregroundStyle(Paper.roseInk)
-            .rotationEffect(.degrees(-8))
-    }
+/// Compare weekly capacities on a linear scale, independently of the account's usage.
+func planShare(_ times: Int, _ most: Int) -> Double {
+    min(1, max(0, Double(times) / Double(max(most, 1))))
 }
 
 /// Engraved ticks: the longer the row, the more the tier allows.
@@ -278,15 +264,6 @@ private struct Scale: View {
         }
         .frame(height: 10)
         .accessibilityHidden(true)
-    }
-}
-
-private struct DoubleRule: View {
-    var body: some View {
-        VStack(spacing: 2) {
-            Paper.rule2.frame(height: 1)
-            Paper.rule2.frame(height: 1)
-        }
     }
 }
 

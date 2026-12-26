@@ -14,17 +14,13 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.delay
 
 // Pinkie follows the work: thinking beside the wait, the pointer beside what is being written or
 // operated, a look at you when it needs a yes, one smile when it is done. Idle, it is not there.
@@ -32,10 +28,10 @@ import kotlinx.coroutines.delay
 internal enum class Mood(
   val picture: Int,
 ) {
-  Think(R.drawable.pinkie_think),
-  Pointer(R.drawable.pinkie_pointer),
-  Ask(R.drawable.pinkie_ask),
-  Done(R.drawable.pinkie_done),
+  Think(R.drawable.pinkie_peek),
+  Pointer(R.drawable.pinkie_curl),
+  Ask(R.drawable.pinkie_peek),
+  Done(R.drawable.pinkie_wink),
 }
 
 /** One handoff per state change; the pointer never loops over the user's screen. */
@@ -69,22 +65,9 @@ internal fun Mascot(
   }
 }
 
-/** A smile for a moment after the work ends, then gone. It floats; nothing moves to make room. */
-@Composable
-internal fun DoneMascot(
-  working: Boolean,
-  modifier: Modifier = Modifier,
-) {
-  var was by remember { mutableStateOf(false) }
-  var smiling by remember { mutableStateOf(false) }
-  LaunchedEffect(working) {
-    val done = was && !working
-    was = working
-    smiling = done
-    if (done) {
-      delay(1400)
-      smiling = false
-    }
-  }
-  if (smiling && !working) Mascot(Mood.Done, 40.dp, modifier)
-}
+/** A stopped run, a stale message or a failed request is not a new reply. */
+internal fun deliveredReply(
+  previous: String?,
+  current: String?,
+  failed: Boolean,
+): Boolean = current != null && current != previous && !failed

@@ -1,26 +1,35 @@
 import SwiftUI
 
 enum LensLight: String, CaseIterable, Identifiable {
-    case mist, pine, iris, amber
+    case folio, mist, pine, iris
 
     var id: String { self.rawValue }
     var title: String { self.values.title }
     var ink: Color { Glass.both(self.values.ink, self.values.ink) }
     var accent: Color { Glass.both(self.values.accent, self.values.glint) }
-    var sky: [Color] { [Glass.both(self.values.sky, self.values.dusk), Glass.base, Glass.both(self.values.ground, self.values.night)] }
+    var sky: [Color] { [Glass.both(self.values.sky, self.values.dusk), Glass.both(self.middle, 0x121923), Glass.both(self.values.ground, self.values.night)] }
+
+    private var middle: UInt32 {
+        switch self {
+        case .folio: 0xFBF8F1
+        case .mist: 0xEDF1FA
+        case .pine: 0xEBF4ED
+        case .iris: 0xF2F0FB
+        }
+    }
 
     private var values: (title: String, sky: UInt32, ground: UInt32, ink: UInt32, accent: UInt32, glint: UInt32, dusk: UInt32, night: UInt32) {
         switch self {
+        case .folio: ("花笺", 0xCADCEA, 0xF6D2B7, 0x742741, 0x822744, 0xFFBACB, 0x2D2632, 0x362229)
         case .mist: ("晴岚", 0xBDD8EF, 0xF9E6D6, 0x233552, 0x345E92, 0xA3CEFF, 0x16283F, 0x262334)
         case .pine: ("松雨", 0xA9D9D0, 0xF6E8CE, 0x183E3B, 0x14665D, 0x77DECB, 0x102F30, 0x242920)
         case .iris: ("鸢尾", 0xCBBFE8, 0xF8DFDA, 0x3F325A, 0x69518E, 0xCFC1FF, 0x29213E, 0x2C212F)
-        case .amber: ("茶光", 0xF4CFAD, 0xE1E5EE, 0x493325, 0x8A482A, 0xFFBA91, 0x39271E, 0x212531)
         }
     }
 }
 
 struct SkinRow: View {
-    @AppStorage("pinkie.light") private var light = LensLight.mist
+    @AppStorage("pinkie.light") private var light = LensLight.folio
 
     var body: some View {
         HStack(spacing: 2) {
