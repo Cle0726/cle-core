@@ -1,4 +1,6 @@
-import { html, nothing } from "lit";
+import { html, noChange, nothing } from "lit";
+import { AsyncDirective, directive } from "lit/async-directive.js";
+import type { ElementPart } from "lit/directive.js";
 import type { RunStatusActionId, RunStatusView } from "./run-status-describe.ts";
 
 const STICKERS = new Set(["asking", "done", "oops", "thinking", "working", "writing"]);
@@ -11,37 +13,110 @@ function hideOnError(event: Event) {
   (event.currentTarget as HTMLImageElement).style.display = "none";
 }
 
+type Disclosure = { section: HTMLElement; close: (restoreFocus?: boolean) => void };
+const disclosures = new WeakMap<Document, Disclosure>();
+
+function toggleDisclosure(dot: HTMLButtonElement) {
+  const section = dot.closest<HTMLElement>(".pinkie-run-native");
+  if (!section) {
+    return;
+  }
+  const doc = section.ownerDocument;
+  const previous = disclosures.get(doc);
+  if (previous?.section === section) {
+    previous.close();
+    return;
+  }
+  // Only one narrow disclosure per document, even with two live chat panes.
+  previous?.close();
+  section.classList.add("is-open");
+  dot.setAttribute("aria-expanded", "true");
+  const close = (restoreFocus = false) => {
+    doc.removeEventListener("keydown", onKey);
+    if (disclosures.get(doc)?.section === section) {
+      disclosures.delete(doc);
+    }
+    section.classList.remove("is-open");
+    dot.setAttribute("aria-expanded", "false");
+    if (restoreFocus && dot.isConnected) {
+      dot.focus();
+    }
+  };
+  const onKey = (event: KeyboardEvent) => {
+    if (!section.isConnected) {
+      close();
+      return;
+    }
+    if (
+      event.key !== "Escape" ||
+      event.defaultPrevented ||
+      event.isComposing ||
+      event.keyCode === 229
+    ) {
+      return;
+    }
+    // Legacy closes even after focus moves to body. Do not take focus back
+    // from an unrelated focused control or consume its Escape key.
+    const active = doc.activeElement;
+    const ownsFocus =
+      !active || active === doc.body || active === doc.documentElement || section.contains(active);
+    close(ownsFocus);
+    if (ownsFocus) {
+      event.preventDefault();
+    }
+  };
+  disclosures.set(doc, { section, close });
+  doc.addEventListener("keydown", onKey);
+}
+
+// Lit controls the bar's lifetime, including replacement and hidden views.
+// Repeated status updates don't add new document listeners.
+class RunStatusDisclosure extends AsyncDirective {
+  private section?: HTMLElement;
+
+  override render() {
+    return noChange;
+  }
+
+  override update(part: ElementPart) {
+    this.section = part.element as HTMLElement;
+    return noChange;
+  }
+
+  override disconnected() {
+    const section = this.section;
+    if (section) {
+      const disclosure = disclosures.get(section.ownerDocument);
+      if (disclosure?.section === section) {
+        disclosure.close();
+      }
+    }
+  }
+}
+
+const runStatusDisclosure = directive(RunStatusDisclosure);
+
 export function renderRunStatusBar(view: RunStatusView, onAction: (id: RunStatusActionId) => void) {
   if (!view.visible) {
     return nothing;
   }
+  const metre = globalThis.document?.documentElement.getAttribute("data-laolao-mode") === "metre";
   const src = `/laolao-pinkie-status-${STICKERS.has(view.sticker) ? view.sticker : "thinking"}.png`;
   return html`
-    <section class="pk-run pinkie-run-native is-shown" data-tone=${view.tone} aria-label="运行进度">
-      <div
-        class="pinkie-run-native__details"
-        @keydown=${(event: KeyboardEvent) => {
-          if (event.key === "Escape") {
-            const section = (event.currentTarget as HTMLElement).parentElement;
-            if (section?.classList.contains("is-open")) {
-              section.classList.remove("is-open");
-              const dot = section.querySelector<HTMLButtonElement>(".pk-run__dot");
-              dot?.setAttribute("aria-expanded", "false");
-              dot?.focus();
-            }
-          }
-        }}
-      >
+    <section
+      class="pk-run pinkie-run-native is-shown"
+      data-tone=${view.tone}
+      aria-label=${metre ? "运行进度" : "碧琪的进度"}
+      ${runStatusDisclosure()}
+    >
+      <div class="pinkie-run-native__details">
         <button
           class="pk-run__dot"
           type="button"
-          aria-label="看看在做什么"
+          aria-label=${metre ? "看看在做什么" : "看看碧琪在做什么"}
           aria-expanded="false"
-          @click=${(event: MouseEvent) => {
-            const button = event.currentTarget as HTMLButtonElement;
-            const open = button.closest(".pk-run")?.classList.toggle("is-open") ?? false;
-            button.setAttribute("aria-expanded", String(open));
-          }}
+          @click=${(event: MouseEvent) =>
+            toggleDisclosure(event.currentTarget as HTMLButtonElement)}
         >
           <img class="pk-run__dot-face" src=${src} alt="" decoding="async" @error=${hideOnError} />
         </button>
