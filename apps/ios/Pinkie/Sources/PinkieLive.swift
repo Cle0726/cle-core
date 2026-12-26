@@ -7,6 +7,7 @@ struct PinkieFrame: Equatable, Sendable {
     var jpeg: Data
     var width: Int
     var height: Int
+    var desktop = true
 }
 
 struct PinkieLiveState: Codable, Equatable, Sendable {
@@ -155,26 +156,32 @@ final class PinkieLive {
     /// Streams pictures while the caller keeps it running, i.e. only while a window is on screen.
     /// [gap] slows a glance that stays open, such as the home card: a busy screen would otherwise
     /// send several pictures a second for as long as the app is open.
-    func followScreen(_ size: Size, gap: Duration = .zero) async {
+    func followScreen(_ size: Size, gap: Duration = .zero, focus: Bool = false) async {
         struct Reply: Decodable {
             var id: String?
             var data: String?
             var width: Int?
             var height: Int?
+            var source: String?
         }
         await self.repeating {
             var params: [String: Any] = size == .small ? ["maxEdge": 640, "quality": 50] : ["maxEdge": 1280, "quality": 60]
+            params["source"] = focus && self.state.control == nil ? "focus" : "desktop"
             params["waitMs"] = 8000
             if let last = self.frame?.id { params["after"] = last }
             let reply = try await self.call(Reply.self, "frame", params, wait: 8)
-            if let text = reply.data, let jpeg = Data(base64Encoded: text) {
-                self.frame = PinkieFrame(id: reply.id ?? "", jpeg: jpeg, width: reply.width ?? 0, height: reply.height ?? 0)
+            let desktop = (reply.source ?? "desktop") == "desktop"
+            if !Task.isCancelled, self.state.control == nil || desktop, let text = reply.data, let jpeg = Data(base64Encoded: text) {
+                self.frame = PinkieFrame(id: reply.id ?? "", jpeg: jpeg, width: reply.width ?? 0, height: reply.height ?? 0, desktop: desktop)
                 try await Task.sleep(for: gap)
             }
         }
     }
 
-    func takeOver() async throws { self.state = try await self.call(PinkieLiveState.self, "control", ["action": "take"]) }
+    func takeOver() async throws {
+        if self.frame?.desktop == false { self.frame = nil }
+        self.state = try await self.call(PinkieLiveState.self, "control", ["action": "take"])
+    }
 
     func handBack() async throws { self.state = try await self.call(PinkieLiveState.self, "control", ["action": "release"]) }
 
