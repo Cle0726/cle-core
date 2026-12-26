@@ -130,7 +130,15 @@ internal fun ChatPane(
   Box(modifier = Modifier.fillMaxSize()) {
     val art = dev.chrisbanes.haze.rememberHazeState()
     Backdrop(modifier = Modifier.hazeSource(art))
-    Column(Modifier.fillMaxSize().hazeSource(behind).statusBarsPadding().padding(top = 68.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(
+      modifier =
+        Modifier
+          .fillMaxSize()
+          .hazeSource(behind)
+          .statusBarsPadding()
+          .padding(top = 68.dp),
+      horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
       desk()
       MistTray(art, expanded, onFold) {
         if (expanded) schedule()
