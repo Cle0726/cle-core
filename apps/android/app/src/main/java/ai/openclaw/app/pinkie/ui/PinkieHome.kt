@@ -60,7 +60,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
@@ -195,7 +194,7 @@ internal fun HomeScreen(
         },
       )
     }
-    HomeBar(viewModel = viewModel, connected = connection.isConnected, behind = behind, onSessions = { sheet = HomeSheet.SESSIONS }, onScreen = { fullScreen = true }, onMenu = { sheet = HomeSheet.MENU })
+    HomeBar(cue = "$folded:$start", working = running > 0, viewModel = viewModel, connected = connection.isConnected, behind = behind, onSessions = { sheet = HomeSheet.SESSIONS }, onScreen = { fullScreen = true }, onMenu = { sheet = HomeSheet.MENU })
     if (!expanded && watching && connection.isConnected && live.available && showMini(start, hiddenSince, pinned)) {
       BoxWithConstraints(
         modifier =
@@ -277,6 +276,8 @@ internal fun AskForReminders() {
 /** Three floating pieces: menu, who you are talking to, the computer. */
 @Composable
 private fun HomeBar(
+  cue: String,
+  working: Boolean,
   viewModel: MainViewModel,
   connected: Boolean,
   behind: HazeState,
@@ -310,7 +311,7 @@ private fun HomeBar(
       horizontalAlignment = Alignment.CenterHorizontally,
       verticalArrangement = Arrangement.Center,
     ) {
-      Text("Pinkie", fontFamily = cormorant, fontSize = 34.sp, lineHeight = 36.sp, fontWeight = FontWeight.Medium, fontStyle = FontStyle.Italic, color = MaterialTheme.colorScheme.primary, maxLines = 1)
+      RibbonTitle(cue = cue, working = working)
     }
     RoundButton(PocketGlyph.DesktopWindows, "看电脑", behind, enabled = connected, onClick = onScreen)
   }
