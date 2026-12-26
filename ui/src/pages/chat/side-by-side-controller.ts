@@ -505,14 +505,22 @@ function createEmptySnapshot(sessionKey: string): SideBySideSnapshot {
   };
 }
 
-/** Legacy .start callers consume view/null and expect the existing toast route on failure. */
-function notifyCompatStartFailure(message: string): void {
+/** Compatibility callers and panel controls share the existing toast route on failure. */
+function notifySideBySideFailure(message: string): void {
   const scope = bridgeGlobalScope();
   const toast = scope["__laolaoToast"];
   if (typeof toast === "function") {
     toast.call(scope, message);
   } else if (typeof window !== "undefined" && typeof CustomEvent === "function") {
     window.dispatchEvent(new CustomEvent("laolao:toast", { detail: { message } }));
+  }
+}
+
+// Gateway transport success is not necessarily an accepted comparison action.
+function assertSideBySideActionAccepted(response: unknown): void {
+  const result = response as { ok?: boolean; error?: string } | null | undefined;
+  if (result?.ok === false) {
+    throw new Error(result.error || "没有成功，稍后再试");
   }
 }
 
@@ -581,7 +589,7 @@ function createSideBySideBridge(): SideBySideBridge {
       // A retained message action may outlive the pane's selected session.
       // Never fall back to another controller with a stale explicit key.
       if (pane && (!key || (paneKey !== undefined && paneKey.trim() !== key.trim()))) {
-        notifyCompatStartFailure(SIDE_BY_SIDE_COPY.noSession);
+        notifySideBySideFailure(SIDE_BY_SIDE_COPY.noSession);
         return null;
       }
       const entry = resolveBridgeEntry(key, true);
@@ -605,7 +613,7 @@ function createSideBySideBridge(): SideBySideBridge {
           return null;
         }
         if (result.message) {
-          notifyCompatStartFailure(result.message);
+          notifySideBySideFailure(result.message);
         }
         return null;
       }
@@ -1338,7 +1346,8 @@ export function createSideBySideController(
 
     try {
       const params = side ? { key: sessionKey, side } : { key: sessionKey };
-      await options.request("pinkie.chat.sideBySide.abort", params);
+      const result = await options.request("pinkie.chat.sideBySide.abort", params);
+      assertSideBySideActionAccepted(result);
       if (disposed) {
         return false;
       }
@@ -1351,6 +1360,7 @@ export function createSideBySideController(
       if (!disposed) {
         s.busy = false;
         notify();
+        notifySideBySideFailure(sideBySideErrorMessage(error) || "没有成功，稍后再试");
       }
       return false;
     }
@@ -1389,6 +1399,7 @@ export function createSideBySideController(
         key: sessionKey,
         side,
       })) as { modelSaved?: boolean; leaf?: unknown } | null | undefined;
+      assertSideBySideActionAccepted(result);
       if (disposed) {
         return { ok: false };
       }
@@ -1433,6 +1444,7 @@ export function createSideBySideController(
       if (!disposed) {
         s.busy = false;
         notify();
+        notifySideBySideFailure(sideBySideErrorMessage(error) || "没有成功，稍后再试");
       }
       const message = sideBySideErrorMessage(error);
       return message ? { ok: false, error: message } : { ok: false };
@@ -1458,7 +1470,8 @@ export function createSideBySideController(
     notify();
 
     try {
-      await options.request("pinkie.chat.sideBySide.discard", { key: sessionKey });
+      const result = await options.request("pinkie.chat.sideBySide.discard", { key: sessionKey });
+      assertSideBySideActionAccepted(result);
       if (disposed) {
         return false;
       }
@@ -1483,6 +1496,7 @@ export function createSideBySideController(
       if (!disposed) {
         s.busy = false;
         notify();
+        notifySideBySideFailure(sideBySideErrorMessage(error) || "没有成功，稍后再试");
       }
       return false;
     }

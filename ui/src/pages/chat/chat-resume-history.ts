@@ -92,6 +92,96 @@ const ownedCursors = new WeakMap<
   }
 >();
 
+// A bounded recovery can find a newer persisted span without reaching the
+// old reading span. Its cursor then belongs to the newest span, not the head
+// of the combined displayed transcript.
+type HistoryGap = {
+  key: string;
+  sessionId: string;
+  olderIds: string[];
+  olderPagination: ResumePagination;
+};
+const historyGaps = new WeakMap<ResumeTarget["state"], HistoryGap>();
+
+function persistedIdentity(value: unknown): string | undefined {
+  const meta = record(record(value)["__openclaw"]);
+  if ((typeof meta.id === "string" && meta.id) || Number.isSafeInteger(meta.seq)) {
+    return pinkieHistoryMessageKey(value);
+  }
+  return undefined;
+}
+
+function currentGap(target: ResumeTarget): HistoryGap | undefined {
+  const gap = historyGaps.get(target.state);
+  if (!gap) {
+    return;
+  }
+  const { state } = target;
+  if (
+    gap.key !== target.key ||
+    gap.sessionId !== state.currentSessionId ||
+    gap.olderIds.some((id, i) => persistedIdentity(state.chatMessages[i]) !== id)
+  ) {
+    historyGaps.delete(state);
+    return;
+  }
+  return gap;
+}
+
+function offlineGap(
+  target: ResumeTarget,
+  page: NonNullable<Awaited<ReturnType<typeof readResumeRecoveryHistory>>>,
+): HistoryGap | undefined {
+  const { state } = target;
+  const old = state.chatHistoryPagination;
+  const next = page.pagination;
+  const sessionId = state.currentSessionId;
+  const oldTotal = old?.totalMessages;
+  const nextTotal = next.totalMessages;
+  const offset = next.nextOffset;
+  if (
+    currentGap(target) ||
+    !sessionId ||
+    old?.sessionId !== sessionId ||
+    next.sessionId !== sessionId ||
+    !next.hasMore ||
+    !page.stableSnapshot ||
+    oldTotal == null ||
+    nextTotal == null ||
+    offset == null ||
+    !Number.isSafeInteger(oldTotal) ||
+    !Number.isSafeInteger(nextTotal) ||
+    oldTotal < state.chatMessages.length ||
+    // Exact raw totals establish that the bounded newer span is entirely
+    // after the previously loaded transcript, not just an unrelated tail.
+    nextTotal - offset <= oldTotal
+  ) {
+    return;
+  }
+  const olderIds = state.chatMessages.map(persistedIdentity);
+  const newerIds = page.messages.map(persistedIdentity);
+  if (
+    !olderIds.length ||
+    !newerIds.length ||
+    olderIds.some((id) => !id) ||
+    newerIds.some((id) => !id) ||
+    new Set(olderIds).size !== olderIds.length ||
+    new Set(newerIds).size !== newerIds.length
+  ) {
+    return;
+  }
+  const known = new Set(olderIds);
+  if (newerIds.some((id) => known.has(id))) {
+    return;
+  }
+  return {
+    key: target.key,
+    sessionId,
+    olderIds: olderIds as string[],
+    olderPagination: { ...old },
+  };
+}
+
 export function forgetStaleResumeCursor(t: ResumeTarget): void {
   const old = ownedCursors.get(t.state);
   if (
@@ -281,6 +371,7 @@ export async function readResumeRecoveryHistory(target: ResumeTarget) {
     let sessionId: string | undefined;
     let totalMessages: number | undefined;
     let windowReset = false;
+    let stableSnapshot = true;
     let invalidated = false;
     for (let pageIndex = 0; pageIndex < scanPages; pageIndex++) {
       const page = await readPage(target, offset, true);
@@ -295,6 +386,10 @@ export async function readResumeRecoveryHistory(target: ResumeTarget) {
         invalidated = true;
         break;
       }
+      stableSnapshot &&=
+        Boolean(pagination.sessionId) &&
+        Number.isSafeInteger(pagination.totalMessages) &&
+        (totalMessages == null || totalMessages === pagination.totalMessages);
       sessionId ??= pagination.sessionId;
       totalMessages ??= pagination.totalMessages;
       windowReset ||= page.windowReset;
@@ -315,6 +410,7 @@ export async function readResumeRecoveryHistory(target: ResumeTarget) {
             ...(totalMessages !== undefined ? { totalMessages } : {}),
           },
           windowReset,
+          stableSnapshot,
         };
       }
       offset = pagination.nextOffset!;
@@ -405,7 +501,11 @@ export function applyRecoveryPage(
   const reset =
     page.windowReset ||
     Boolean(sessionId && state.currentSessionId && sessionId !== state.currentSessionId);
-  if (!canApplyRecentPage(state.chatMessages, page.messages, reset)) {
+  const gap =
+    !reset && !canApplyRecentPage(state.chatMessages, page.messages, false)
+      ? offlineGap(target, page)
+      : undefined;
+  if (!canApplyRecentPage(state.chatMessages, page.messages, reset) && !gap) {
     return false;
   }
   const write = () => {
@@ -417,7 +517,13 @@ export function applyRecoveryPage(
     }
     if (reset) {
       // Even an overlapping durable ID must not join distinct incarnations.
+      historyGaps.delete(state);
       state.chatMessages = page.messages;
+      writeCursor(target, page.pagination);
+      requestPaint(target);
+    } else if (gap) {
+      historyGaps.set(state, gap);
+      state.chatMessages = [...state.chatMessages, ...page.messages];
       writeCursor(target, page.pagination);
       requestPaint(target);
     } else {
@@ -441,7 +547,8 @@ export async function prependEarlier(target: ResumeTarget): Promise<boolean> {
     return false;
   }
   const before = state.chatMessages;
-  if (pane.loadOlderMessages) {
+  const gap = currentGap(target);
+  if (pane.loadOlderMessages && !gap) {
     const old = JSON.stringify(paging);
     await pane.loadOlderMessages();
     return (
@@ -455,6 +562,82 @@ export async function prependEarlier(target: ResumeTarget): Promise<boolean> {
     const page = await readResumePage(target, offset);
     if (!page || before !== state.chatMessages || state.chatHistoryPagination !== paging) {
       return false;
+    }
+    if (gap) {
+      // Fill the gap between the known spans, never before the reading page.
+      // A changed incarnation or unverified identity must not join them.
+      if (
+        page.pagination.sessionId !== gap.sessionId ||
+        page.pagination.totalMessages !== paging.totalMessages
+      ) {
+        return false;
+      }
+      const ids = page.messages.map(persistedIdentity);
+      if (ids.some((id) => !id)) {
+        return false;
+      }
+      const older = before.slice(0, gap.olderIds.length);
+      const newer = before.slice(gap.olderIds.length);
+      const oldIndexes = new Map(gap.olderIds.map((id, index) => [id, index]));
+      const shared = ids.filter((id): id is string => Boolean(id) && oldIndexes.has(id!));
+      const newerIds = new Set(newer.map(pinkieHistoryMessageKey));
+      const added = page.messages.filter((row) => !newerIds.has(pinkieHistoryMessageKey(row)));
+      let next = page.pagination;
+      if (shared.length) {
+        const first = oldIndexes.get(shared[0])!;
+        const last = oldIndexes.get(shared.at(-1)!)!;
+        if (shared.some((id, index) => oldIndexes.get(id)! !== first + index)) {
+          return false;
+        }
+        // Keep old objects when crossing the known span. The server page can
+        // reach past either end of that span.
+        const passed = added.map((row) => {
+          const index = oldIndexes.get(pinkieHistoryMessageKey(row));
+          return index == null ? row : older[index];
+        });
+        state.chatMessages = [
+          ...older.slice(0, first),
+          ...passed,
+          ...older.slice(last + 1),
+          ...newer,
+        ];
+        const old = gap.olderPagination;
+        if (
+          old.totalMessages != null &&
+          next.totalMessages != null &&
+          next.totalMessages >= old.totalMessages &&
+          (!old.hasMore ||
+            (old.nextOffset != null &&
+              Number.isSafeInteger(old.nextOffset) &&
+              old.nextOffset > 0 &&
+              old.nextOffset <= old.totalMessages))
+        ) {
+          next = old.hasMore
+            ? {
+                ...next,
+                hasMore: true,
+                nextOffset: old.nextOffset! + next.totalMessages - old.totalMessages,
+              }
+            : { ...next, hasMore: false, nextOffset: undefined };
+          historyGaps.delete(state);
+        } else if (first === 0) {
+          historyGaps.delete(state);
+        } else {
+          // The spans touch but totals are opaque. Retain the still-uncovered
+          // old prefix until subsequent paging reaches its beginning.
+          gap.olderIds = gap.olderIds.slice(0, first);
+        }
+      } else {
+        if (!next.hasMore) {
+          // A complete server walk that never intersects the old span cannot
+          // validate this incarnation's reading page.
+          return false;
+        }
+        state.chatMessages = [...older, ...added, ...newer];
+      }
+      writeCursor(target, next);
+      requestPaint(target);
+      return true;
     }
     const known = new Set(before.map(pinkieHistoryMessageKey));
     const earlier = page.messages.filter((row) => {

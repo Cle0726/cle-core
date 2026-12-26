@@ -22,6 +22,7 @@
  *   - On last pane `dispose()`, cleans up ONLY the keys this module installed.
  */
 
+import type { AcceptedProcessUserReceipt } from "./chat-timeline-rows.ts";
 import {
   adoptPriorRecord,
   appendThoughtBurst,
@@ -199,6 +200,8 @@ export interface ProcessCardController {
   ) => boolean;
   handleSessionSelected: (nextSessionKey?: string) => void;
   bindCardKey: (cardKey: string, opts?: { historyThinking?: string }) => void;
+  /** Pane-only binding from an accepted, run-scoped durable user event. */
+  observeAcceptedUserReceipt: (receipt: AcceptedProcessUserReceipt) => boolean;
   hydrateRecord: (input: ProcessCardHydrateInput) => ProcessRecord | null;
   getSnapshot: (cardKey?: string, opts?: { perfNowMs?: number }) => ProcessCardSnapshot;
   subscribe: (listener: ProcessCardListener) => () => void;
@@ -694,6 +697,9 @@ export function createProcessCardController(
   let saveTimer: ReturnType<typeof setTimeout> | null = null;
   let doneExpiryTimer: ReturnType<typeof setTimeout> | null = null;
   let doneExpiryAt = 0;
+  let activeGatewayRunId = "";
+  let pendingReceipt: (AcceptedProcessUserReceipt & { until: number }) | null = null;
+  let boundReceipt: AcceptedProcessUserReceipt | null = null;
 
   const currentSession = (): string => normalizeProcessSessionKey(getSessionKey().trim());
 
@@ -1108,6 +1114,76 @@ export function createProcessCardController(
     }
   };
 
+  // A persisted user event may be delivered before lifecycle.start or replace
+  // its optimistic row during/just after the run. Only the owning pane calls
+  // this with a receipt proven by its real session.message reducer. Never pick
+  // an arbitrary historical process card by position or matching text.
+  const observeAcceptedUserReceipt = (receipt: AcceptedProcessUserReceipt): boolean => {
+    const session = currentSession();
+    const nowMs = now();
+    const stableKey = buildCardKey(`run:${receipt.runId}`);
+    const fallbackKey = buildCardKey(receipt.messageId);
+    if (
+      disposed ||
+      isLegacyActive() ||
+      receipt.sessionKey !== session ||
+      !receipt.runId ||
+      !receipt.messageId ||
+      (receipt.cardKey !== stableKey && receipt.cardKey !== fallbackKey)
+    ) {
+      return false;
+    }
+    if (run.startedAt && activeGatewayRunId !== receipt.runId) {
+      return false;
+    }
+    if (activeGatewayRunId === receipt.runId) {
+      const finishing = !run.startedAt;
+      if (
+        run.session !== session ||
+        (finishing && (!run.doneAt || nowMs - run.doneAt > MIGRATE_WINDOW_MS)) ||
+        (boundReceipt &&
+          (boundReceipt.runId !== receipt.runId || boundReceipt.messageId !== receipt.messageId)) ||
+        (run.key &&
+          run.key !== receipt.cardKey &&
+          run.key !== stableKey &&
+          run.key !== boundReceipt?.cardKey)
+      ) {
+        return false;
+      }
+      const oldKey = run.key;
+      boundReceipt = receipt;
+      if (oldKey !== receipt.cardKey) {
+        if (finishing && oldKey) {
+          // A run that only used tools can finish without any thought record.
+          // Its authoritative receipt must carry transient done/oops as well.
+          if (run.doneKey === oldKey) {
+            run.doneKey = receipt.cardKey;
+          }
+          const oopsAt = run.oops.get(oldKey);
+          if (oopsAt !== undefined) {
+            run.oops.set(receipt.cardKey, oopsAt);
+            run.oops.delete(oldKey);
+          }
+        }
+        bindCardKey(receipt.cardKey);
+        if (finishing && run.migrate?.from === oldKey) {
+          run.migrate = null;
+        }
+      }
+      return true;
+    }
+    if (
+      pendingReceipt?.until &&
+      nowMs <= pendingReceipt.until &&
+      pendingReceipt.sessionKey === session &&
+      (pendingReceipt.runId !== receipt.runId || pendingReceipt.messageId !== receipt.messageId)
+    ) {
+      return false;
+    }
+    pendingReceipt = { ...receipt, until: nowMs + MIGRATE_WINDOW_MS };
+    return true;
+  };
+
   const finish = (state: "done" | "oops"): boolean => {
     if (!run.startedAt && state === "done") {
       return false;
@@ -1175,8 +1251,24 @@ export function createProcessCardController(
     // The gateway already knows the durable turn id before chat.history has
     // reconciled the pane's transient chatRunId. Bind only a matching session.
     const gatewayId = typeof typedPayload.runId === "string" ? typedPayload.runId.trim() : "";
-    const startingKey = () =>
-      (own && gatewayId ? options.resolveCardKey?.(gatewayId)?.trim() : "") || "";
+    const startingKey = () => {
+      const receipt = pendingReceipt;
+      pendingReceipt = null;
+      activeGatewayRunId = gatewayId;
+      boundReceipt =
+        own &&
+        gatewayId &&
+        receipt?.runId === gatewayId &&
+        receipt.sessionKey === session &&
+        nowMs <= receipt.until
+          ? receipt
+          : null;
+      return (
+        boundReceipt?.cardKey ||
+        (own && gatewayId ? options.resolveCardKey?.(gatewayId)?.trim() : "") ||
+        ""
+      );
+    };
     // Mid-run adoption when lifecycle.start was missed.
     let adopted = false;
     if (
@@ -1302,6 +1394,9 @@ export function createProcessCardController(
     }
     completion = null;
     typing.clear();
+    activeGatewayRunId = "";
+    pendingReceipt = null;
+    boundReceipt = null;
     run.session =
       typeof nextSessionKey === "string"
         ? normalizeProcessSessionKey(nextSessionKey.trim())
@@ -1500,6 +1595,7 @@ export function createProcessCardController(
     handleGatewayEvent,
     handleSessionSelected,
     bindCardKey,
+    observeAcceptedUserReceipt,
     hydrateRecord,
     getSnapshot,
     subscribe,
