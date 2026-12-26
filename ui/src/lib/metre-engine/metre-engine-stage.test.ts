@@ -171,6 +171,57 @@ describe("metre-engine stage", () => {
     expect(document.querySelector(".pk-eng-stage")).toBeNull();
   });
 
+  it.each(["search", "web"])(
+    "redraws a count-only %s correction without replacing unchanged rows or losing draft focus",
+    (kind) => {
+      const items = [
+        { id: "reply", kind: "reply", text: "进度一" },
+        { id: "query", kind, text: "查询", count: 1 },
+        { id: "note", kind: "note", text: "保留这一行" },
+      ];
+      const { stage, store } = setup(externalView(summaryOf({ items })));
+      const row = (id: string) => document.querySelector(`.pk-eng-row[data-id="${id}"]`)!;
+      const visibleCount = () => row("query").querySelector(".pk-eng-line__meta")?.textContent;
+      stage.paint();
+      expect(visibleCount()).toBe("1 条");
+      const oldQuery = row("query");
+      const note = row("note");
+      const draft = document.querySelector<HTMLTextAreaElement>(".pk-eng-stage textarea")!;
+      draft.value = "当前草稿";
+      draft.focus();
+
+      (store.view!.summary as StageSummary).items = [
+        { ...items[0], text: "进度二" },
+        { ...items[1], count: 2 },
+        { ...items[2] },
+      ];
+      stage.paint();
+      expect(row("reply").textContent).toBe("进度二");
+      expect(visibleCount()).toBe("2 条");
+      expect(row("query")).not.toBe(oldQuery);
+      expect(row("note")).toBe(note);
+      expect(document.activeElement).toBe(draft);
+      expect(draft.value).toBe("当前草稿");
+      const query = row("query");
+      const reply = row("reply");
+      expect(query.getAttribute("data-sig")).not.toContain("查询");
+      stage.paint();
+      expect(row("query")).toBe(query);
+      expect(row("reply")).toBe(reply);
+
+      (store.view!.summary as StageSummary).items[1] = { ...items[1], count: 0 };
+      stage.paint();
+      expect(visibleCount()).toBeUndefined();
+      expect(row("note")).toBe(note);
+      const noCount = row("query");
+      (store.view!.summary as StageSummary).items[1] = { ...items[1], count: undefined };
+      stage.paint();
+      expect(row("query")).toBe(noCount);
+      expect(document.activeElement).toBe(draft);
+      stage.unmount();
+    },
+  );
+
   it("redraws only rows whose look changed, in summary order", () => {
     const view = externalView(
       summaryOf({

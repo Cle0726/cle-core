@@ -335,7 +335,7 @@ export function createBoardPanel(ports: BoardPanelPorts) {
       notice.remove();
     }
   }
-  function reset(copy = "正在读取…") {
+  function reset(copy = "正在读取…", memoryCopy = copy) {
     epoch++;
     stalePanel = false;
     clearSlowRead();
@@ -351,7 +351,7 @@ export function createBoardPanel(ports: BoardPanelPorts) {
     host.keepPlace(() => {
       updateNotice(null);
       for (const id of BOARD_DATA_SLOTS) {
-        host.fill(id, empty(copy));
+        host.fill(id, empty(id === "memory" ? memoryCopy : copy));
       }
       host.setStat("state", copy === "正在读取…" ? "正在读取" : "还没起拍");
       host.enableActions({});
