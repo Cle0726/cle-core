@@ -145,6 +145,27 @@ private struct Picture: View {
 
 /// The computer's screen, full size: look, take over, hand back.
 struct LiveView: View {
+    @State private var keyboard = false
+    @State private var initialOrientation: UIInterfaceOrientationMask?
+    @Environment(\.verticalSizeClass) private var verticalSize
+
+    private var windowScene: UIWindowScene? {
+        UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first { $0.activationState == .foregroundActive && $0.keyWindow != nil }
+    }
+
+    private func rotate(_ wide: Bool) {
+        guard let scene = self.windowScene else { return }
+        if self.initialOrientation == nil { self.initialOrientation = wide ? .landscape : .portrait }
+        scene.requestGeometryUpdate(.iOS(interfaceOrientations: wide ? .portrait : .landscape)) { _ in
+            Task { @MainActor in self.failure = "系统未切换方向，请旋转手机或关闭方向锁定。" }
+        }
+    }
+
+    private func chip(_ title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title).font(.subheadline.weight(.medium)).frame(minWidth: 48, minHeight: 44).glass(.capsule)
+        }.buttonStyle(Jelly())
+    }
     let live: PinkieLive
     var takeOnOpen = false
     let onClose: () -> Void
@@ -155,33 +176,44 @@ struct LiveView: View {
 
     var body: some View {
         let mine = self.live.state.mine
+        let wide = self.verticalSize == .compact
         ZStack {
             Color.black.ignoresSafeArea()
-            ScreenPane(live: self.live, mine: mine) { self.inputs.continuation.yield($0) }.ignoresSafeArea()
-        }
-        .safeAreaInset(edge: .top) {
-            HStack {
-                RoundButton(icon: "chevron.left", label: "返回", action: self.onClose)
-                Spacer()
-                Text(self.live.state.label).font(.subheadline.weight(.semibold)).padding(.horizontal, 18).padding(.vertical, 12).glass(.capsule)
-                Spacer()
-                Button { self.doing.run { if mine { try await self.live.handBack() } else { try await self.live.takeOver() } } } label: { PillFace(text: mine ? "交还" : "接管", busy: self.doing.busy) }
-                    .buttonStyle(MainPill(working: self.doing.busy))
-                    .poke()
-                    .disabled(self.doing.busy || !(mine || self.live.state.available))
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 6)
-        }
-        .safeAreaInset(edge: .bottom) {
-            VStack(spacing: 10) {
-                if let words = self.doing.problem ?? self.failure ?? self.live.problem ?? (self.live.state.available ? nil : "这台电脑没有开放画面。") {
-                    Text(words).font(.subheadline).padding(.horizontal, 18).padding(.vertical, 10).glass(.capsule)
+            ScreenPane(live: self.live, mine: mine) { self.inputs.continuation.yield($0) }
+                .id(wide)
+                .padding(.horizontal, wide ? 58 : 0)
+            VStack(spacing: 8) {
+                HStack(alignment: .top, spacing: 6) {
+                    let layout = wide ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 6))
+                    layout {
+                        RoundButton(icon: "chevron.left", label: "返回", action: self.onClose)
+                        self.chip(wide ? "竖屏" : "横屏") { self.rotate(wide) }
+                    }
+                    Spacer(minLength: 0)
+                    if !wide { Text(self.live.state.label).font(.caption).lineLimit(1).frame(minHeight: 44) }
+                    Spacer(minLength: 0)
+                    layout {
+                        self.chip(self.doing.busy ? "…" : mine ? "交还" : "接管") {
+                            self.doing.run { if mine { try await self.live.handBack() } else { try await self.live.takeOver() } }
+                        }
+                        .poke().disabled(self.doing.busy || !(mine || self.live.state.available))
+                        if mine { self.chip(self.keyboard ? "收起" : "键盘") { self.keyboard.toggle() } }
+                    }
                 }
-                if mine { KeyPanel { self.inputs.continuation.yield($0) } }
-            }
-            .padding(.horizontal, 14)
-            .padding(.bottom, 8)
+                Spacer(minLength: 0)
+            }.padding(wide ? 4 : 10)
+            VStack(spacing: 8) {
+                Spacer(minLength: 0)
+                if let words = self.doing.problem ?? self.failure ?? self.live.problem ?? (self.live.state.available ? nil : "这台电脑没有开放画面。") {
+                    Text(words).font(.subheadline).padding(12).glass(.capsule)
+                }
+                if mine && self.keyboard { KeyPanel { self.inputs.continuation.yield($0) } }
+            }.padding(.horizontal, wide ? 60 : 12).padding(.bottom, 6)
+        }
+        .onChange(of: mine) { self.keyboard = false }
+        .onChange(of: wide) { self.keyboard = false }
+        .onDisappear {
+            if let mask = self.initialOrientation { self.windowScene?.requestGeometryUpdate(.iOS(interfaceOrientations: mask)) }
         }
         .environment(\.colorScheme, .dark)
         .foregroundStyle(Glass.ink)
@@ -317,10 +349,37 @@ private struct ScreenPane: View {
     }
 }
 
-private struct KeyPanel: View {
+struct KeyPanel: View {
     let onInput: (PinkieInput) -> Void
     @State private var text = ""
-    private static let keys = [("回车", "enter"), ("退格", "backspace"), ("Esc", "esc"), ("Tab", "tab"), ("复制", "ctrl+c"), ("粘贴", "ctrl+v"), ("撤销", "ctrl+z"), ("全选", "ctrl+a"), ("切换窗口", "alt+tab"), ("↑", "up"), ("↓", "down"), ("←", "left"), ("→", "right")]
+    nonisolated static let keys = [
+        ("保存", "ctrl+s"),
+        ("撤销", "ctrl+z"),
+        ("复制", "ctrl+c"),
+        ("粘贴", "ctrl+v"),
+        ("全选", "ctrl+a"),
+        ("剪切", "ctrl+x"),
+        ("重做", "ctrl+shift+z"),
+        ("查找", "ctrl+f"),
+        ("切换窗口", "alt+tab"),
+        ("回车", "enter"),
+        ("退格", "backspace"),
+        ("Esc", "esc"),
+        ("Tab", "tab"),
+        ("上一项", "shift+tab"),
+        ("地址栏", "ctrl+l"),
+        ("新标签", "ctrl+t"),
+        ("刷新", "ctrl+r"),
+        ("另存为", "ctrl+shift+s"),
+        ("↑", "up"),
+        ("↓", "down"),
+        ("←", "left"),
+        ("→", "right"),
+        ("上翻页", "pageup"),
+        ("下翻页", "pagedown"),
+        ("行首", "home"),
+        ("行尾", "end"),
+    ]
 
     var body: some View {
         VStack(spacing: 8) {

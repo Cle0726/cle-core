@@ -74,7 +74,32 @@ internal fun PocketDesk(
   onTake: () -> Unit,
 ) {
   val client = remember { PocketWorkClient { method, params, timeout -> app.ensureRuntime().operatorRequest(method, params, timeout) } }
-  val live by app.liveScreen.state.collectAsState()
+  PocketDeskContent(client, app.liveScreen, session, start, connected, foreground, pending, status, waiting, onReturn, onTake) {
+    val playbooks by app.pinkieMemory.playbooks.collectAsState()
+    val messages by model.chatMessages.collectAsState()
+    LaunchedEffect(connected) {
+      if (connected) quietly { app.pinkieMemory.refreshPlaybooks() }
+    }
+    ClippingDesk(messages, playbooks.filter { it.kind == "saved" }, pick)
+  }
+}
+
+@Composable
+internal fun PocketDeskContent(
+  client: PocketWorkClient,
+  screen: ai.openclaw.app.pinkie.PinkieLiveScreen,
+  session: String,
+  start: Int,
+  connected: Boolean,
+  foreground: Boolean,
+  pending: Boolean,
+  status: String,
+  waiting: Int,
+  onReturn: () -> Unit,
+  onTake: () -> Unit,
+  clips: @Composable () -> Unit,
+) {
+  val live by screen.state.collectAsState()
   val colors = LocalGlass.current
   var tab by remember { mutableIntStateOf(start) }
   var shelf by remember(session, connected) { mutableStateOf<PocketShelf?>(null) }
@@ -97,12 +122,7 @@ internal fun PocketDesk(
     tab = it
   }
   if (tab == 2) {
-    val playbooks by app.pinkieMemory.playbooks.collectAsState()
-    val messages by model.chatMessages.collectAsState()
-    LaunchedEffect(connected) {
-      if (connected) quietly { app.pinkieMemory.refreshPlaybooks() }
-    }
-    ClippingDesk(messages, playbooks.filter { it.kind == "saved" }, pick)
+    clips()
     return
   }
   LaunchedEffect(session, connected, foreground, pending, refresh) {

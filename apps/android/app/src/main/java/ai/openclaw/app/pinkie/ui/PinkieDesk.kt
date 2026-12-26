@@ -53,7 +53,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import java.time.LocalDateTime
-import java.time.format.DateTimeFormatter
 
 /** Not the class already under way. Use the adjusted date, time and room, not the weekly template. */
 internal fun Timetable.upcoming(now: LocalDateTime): Lesson? =
@@ -231,12 +230,9 @@ internal fun NextClass(
     }
   }
   val lesson = remember(now, table) { table.upcoming(now) } ?: return
-  val date =
-    when (lesson.date) {
-      now.toLocalDate() -> "下节"
-      now.toLocalDate().plusDays(1) -> "明天"
-      else -> lesson.date.format(DateTimeFormatter.ofPattern("M/d"))
-    }
+  val start = lesson.start ?: return
+  if (lesson.date != now.toLocalDate() || start.toSecondOfDay() / 60 - now.toLocalTime().toSecondOfDay() / 60 !in 0..45) return
+  val date = "下节"
   Row(
     Modifier
       .fillMaxWidth()

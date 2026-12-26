@@ -145,8 +145,8 @@ struct NextClass: View {
         if !self.store.timetable.courses.isEmpty {
             TimelineView(.everyMinute) { tick in
                 let now = Moment(tick.date)
-                if let lesson = self.store.timetable.upcoming(now), let start = lesson.start {
-                    let date = lesson.day == now.day ? "下节" : lesson.day == now.day + 1 ? "明天" : String(lesson.day.text.suffix(5)).replacingOccurrences(of: "-", with: "/")
+                if let lesson = self.store.timetable.upcoming(now), let start = lesson.start, lesson.day == now.day, (0...45).contains(start - now.minute) {
+                    let date = "下节"
                     Button { self.store.shown = true } label: {
                         HStack(spacing: 8) {
                             PocketGlyph("calendar", 22)

@@ -188,7 +188,7 @@ struct HomeView: View {
 
     @ViewBuilder private var conversation: some View {
         if let chat = self.model.chat {
-            ChatPane(chat: chat, cards: self.model.cards, memory: self.model.memory, member: self.model.membership, onPlans: { self.plans = true }, onOpen: { self.card = $0 }, onTasks: { self.sheet = .tasks }, onWorks: { self.sheet = .works }, onChats: { self.sheet = .chats }, onMemory: { self.sheet = .memory }, onSchedule: { self.timetable.shown = true })
+            ChatPane(chat: chat, cards: self.model.cards, memory: self.model.memory, member: self.model.membership, onPlans: { self.plans = true }, onOpen: { self.card = $0 }, onTasks: { self.sheet = .tasks }, onWorks: { self.sheet = .works }, onChats: { self.sheet = .chats }, onMemory: { self.sheet = .memory }, onSchedule: { self.timetable.shown = true }, operating: self.model.live.state.working != nil)
         } else {
             ProgressView("正在连接电脑…").font(.subheadline).foregroundStyle(Glass.inkSoft)
         }

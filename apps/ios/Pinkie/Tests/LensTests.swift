@@ -183,3 +183,10 @@ import Testing
         _ = try await corrupt.fetch(item, session: "session") { _ in }
     }
 }
+
+@Test func deskKeysUseDistinctDesktopCombinations() {
+    let keys = Dictionary(uniqueKeysWithValues: KeyPanel.keys)
+    #expect(keys["保存"] == "ctrl+s")
+    #expect(keys["切换窗口"] == "alt+tab")
+    #expect(keys["另存为"] == "ctrl+shift+s")
+}
