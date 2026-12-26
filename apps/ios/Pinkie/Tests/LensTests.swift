@@ -1,4 +1,5 @@
 import Foundation
+import OpenClawChatUI
 import Testing
 @testable import Pinkie
 
@@ -130,4 +131,29 @@ import Testing
     #expect(memory.profile?.style == "steps")
     memory.clear()
     #expect(memory.profile == nil)
+}
+
+@Test func ribbonHasRoomForItsOwnTravel() {
+    #expect(RibbonZone(distance: 24) == .end)
+    #expect(RibbonZone(distance: 116 - 56) == .between)
+    #expect(RibbonZone(distance: 24 + 56) == .between)
+    #expect(RibbonZone(distance: 116) == .far)
+}
+
+@Test func onlyVisibleClipsExportInConversationOrder() throws {
+    func clip(_ role: String, _ text: String, file: String? = nil) -> ChatClip? {
+        var parts = [OpenClawChatMessageContent(type: "text", text: text, mimeType: nil, fileName: nil, content: nil)]
+        if let file {
+            parts.append(OpenClawChatMessageContent(type: "file", text: nil, mimeType: "application/pdf", fileName: file, content: nil))
+        }
+        return ChatClip(OpenClawChatMessage(role: role, content: parts, timestamp: nil))
+    }
+    #expect(clip("tool", "hidden") == nil)
+    #expect(clip("user", "[System] hidden") == nil)
+    let reply = try #require(clip("assistant", "Done"))
+    let file = try #require(clip("user", "See attached.", file: "/private/Brief.pdf"))
+    #expect(file.matches(.files, " brief "))
+    #expect(!file.matches(.replies, ""))
+    #expect(reply.matches(.replies, "done"))
+    #expect(ChatClip.export([file, reply], selected: [reply.id, file.id]) == "我：\nBrief.pdf\n\nPinkie：\nDone")
 }

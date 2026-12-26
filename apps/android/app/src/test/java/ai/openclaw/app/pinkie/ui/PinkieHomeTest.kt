@@ -21,6 +21,41 @@ import java.time.LocalDateTime
 
 class PinkieHomeTest {
   @Test
+  fun collapsingRibbonCannotTripItsOwnThreshold() {
+    assertEquals(RibbonZone.END, ribbonZone(0, 24f))
+    assertEquals(RibbonZone.BETWEEN, ribbonZone(0, 116f - 56f))
+    assertEquals(RibbonZone.BETWEEN, ribbonZone(0, 24f + 56f))
+    assertEquals(RibbonZone.FAR, ribbonZone(0, 116f))
+    assertEquals(RibbonZone.FAR, ribbonZone(1, 0f))
+  }
+
+  @Test
+  fun clippingsExcludeInternalContentAndShareTextInChatOrder() {
+    fun clip(
+      role: String,
+      text: String,
+    ) = chatClip(ChatMessage(role, role, listOf(ChatMessageContent(text = text)), null))
+    assertNull(clip("tool", "hidden"))
+    assertNull(clip("user", "[System] hidden"))
+    val reply = requireNotNull(clip("assistant", "Done"))
+    val file =
+      requireNotNull(
+        chatClip(
+          ChatMessage(
+            "a",
+            "user",
+            listOf(ChatMessageContent(text = "See attached."), ChatMessageContent(type = "file", fileName = "/private/Brief.pdf", base64 = "secret")),
+            null,
+          ),
+        ),
+      )
+    assertTrue(file.matches(ClipFilter.FILES, " brief "))
+    assertFalse(file.matches(ClipFilter.REPLIES, ""))
+    assertTrue(reply.matches(ClipFilter.REPLIES, "done"))
+    assertEquals("我：\nBrief.pdf\n\nPinkie：\nDone", clipExport(listOf(file, reply), setOf(reply.id, file.id)))
+  }
+
+  @Test
   fun signatureFollowsRealWorkAndYieldsToManualControl() {
     assertEquals(Signature.Name, signature(false, false, false))
     assertEquals(Signature.Thinking, signature(true, false, false))

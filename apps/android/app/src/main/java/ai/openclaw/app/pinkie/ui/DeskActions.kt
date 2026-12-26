@@ -1,128 +1,208 @@
 package ai.openclaw.app.pinkie.ui
 
+import ai.openclaw.app.chat.ChatMessage
 import ai.openclaw.app.pinkie.PhonePlaybook
-import androidx.compose.foundation.LocalIndication
+import ai.openclaw.app.pinkie.captionOf
+import ai.openclaw.app.pinkie.sentFiles
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Intent
+import android.widget.Toast
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Icon
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
-private data class Starter(
+internal enum class ClipFilter(
   val title: String,
-  val subtitle: String,
-  val icon: ImageVector,
-  val draft: String,
-)
-
-private val starters =
-  listOf(
-    Starter(
-      "QQ 未读与回复",
-      "核对未读、@我与截止时间，边查边报",
-      PocketGlyph.Forum,
-      "先告诉我已开始，再打开电脑上的 QQ 汇总未读消息，标出提到我、有截止时间和需要回复的内容；按我的授权设置决定先拟回复还是直接回复并核验结果。",
-    ),
-    Starter(
-      "学习通任务点与考试",
-      "复用已登录浏览器核查任务点与测验",
-      PocketGlyph.MenuBook,
-      "先用保留登录态的浏览器检查学习通里的未完成任务点、作业和考试截止时间，边查边回报进度，能自动推进的直接推进，遇到验证码或需要我确认提交时停下提醒我。",
-    ),
-    Starter(
-      "作品核对与提交",
-      "核对成品与附件，整理或提交邮件",
-      PocketGlyph.FactCheck,
-      "对照比赛或作业要求核对我的作品、文件名和附件是否齐备，列出遗漏；齐备后按我的授权设置拟好或直接通过邮箱提交，并回查发件箱确认。",
-    ),
-    Starter(
-      "邮件待办",
-      "按截止时间排好今天要处理的邮件",
-      PocketGlyph.MailOutline,
-      "把今天需要我处理的邮件按截止时间排好，列出发件人、要做的事和原邮件。",
-    ),
-    Starter(
-      "今日安排",
-      "合并课表、通知与截止时间",
-      PocketGlyph.CalendarMonth,
-      "把今天的课表、待办和截止时间合在一起，给我一份按时间排序的安排。",
-    ),
-    Starter(
-      "整理下载",
-      "按项目和类型分类，防误删",
-      PocketGlyph.FolderOpen,
-      "按项目和文件类型整理下载文件夹，先给出分类方案和疑似重复项，不要移动或删除。",
-    ),
-  )
-
-/** Quick actions only write an editable draft. Nothing is sent by choosing one. */
-@Composable
-internal fun DeskActions(
-  onPick: (String) -> Unit,
-  saved: List<PhonePlaybook> = emptyList(),
-  onSchedule: (() -> Unit)? = null,
 ) {
-  Column(Modifier.fillMaxWidth()) {
-    Text(if (onSchedule == null) "从这里开始" else "可复用操作流程 · 点一下放入草稿", style = MaterialTheme.typography.labelLarge, color = LocalGlass.current.inkSoft, modifier = Modifier.padding(10.dp))
-    for (item in if (onSchedule == null) starters.take(3) else starters) {
-      ActionLine(item.title, item.subtitle.takeIf { onSchedule != null }, item.icon) { onPick(item.draft) }
-    }
-    if (onSchedule != null && saved.isNotEmpty()) {
-      GroupLine()
-      Text("电脑已存流程", style = MaterialTheme.typography.labelLarge, color = LocalGlass.current.inkSoft, modifier = Modifier.padding(10.dp))
-      for (flow in saved) {
-        ActionLine(flow.title, flow.subtitle.takeIf { it.isNotBlank() }, PocketGlyph.AutoAwesome) { onPick(flow.draft) }
+  ALL("全部"),
+  REPLIES("回复"),
+  FILES("附件"),
+  SAVED("流程"),
+}
+
+internal data class ChatClip(
+  val id: String,
+  val mine: Boolean,
+  val text: String,
+  val attachment: Boolean,
+) {
+  val author: String get() = if (mine) "我" else "Pinkie"
+
+  fun matches(
+    filter: ClipFilter,
+    query: String,
+  ): Boolean =
+    text.contains(query.trim(), ignoreCase = true) &&
+      when (filter) {
+        ClipFilter.ALL -> true
+        ClipFilter.REPLIES -> !mine
+        ClipFilter.FILES -> attachment
+        ClipFilter.SAVED -> false
+      }
+}
+
+internal fun chatClip(message: ChatMessage): ChatClip? {
+  val mine = message.role.equals("user", ignoreCase = true)
+  if ((!mine && !message.role.equals("assistant", ignoreCase = true)) || !showsSomething(message)) return null
+  val files = sentFiles(message)
+  val line =
+    captionOf(
+      message.content
+        .filter { it.type == "text" }
+        .mapNotNull { it.text }
+        .joinToString("\n")
+        .trim(),
+      files,
+    )
+  val count = message.content.count { it.type == "image" && it.base64 != null }
+  val parts = listOf(if (mine) automaticNote(line) ?: line else line) + files + if (count > 0) listOf("图片 × $count") else emptyList()
+  val text = parts.filter { it.isNotBlank() }.joinToString("\n")
+  return if (text.isEmpty()) null else ChatClip(message.id, mine, text, count > 0 || files.isNotEmpty())
+}
+
+internal fun clipExport(
+  clips: List<ChatClip>,
+  ids: Set<String>,
+): String = clips.filter { it.id in ids }.joinToString("\n\n") { it.author + "：\n" + it.text }
+
+/** Snapshot this session on open. No model call, raw attachment bytes or cross-chat storage. */
+@Composable
+internal fun ClippingDesk(
+  messages: List<ChatMessage>,
+  saved: List<PhonePlaybook>,
+  onPick: (String) -> Unit,
+) {
+  val clips = remember { messages.mapNotNull(::chatClip) }
+  var tab by remember { mutableStateOf(ClipFilter.ALL) }
+  val filter = if (tab == ClipFilter.SAVED && saved.isEmpty()) ClipFilter.ALL else tab
+  var query by remember { mutableStateOf("") }
+  var ids by remember { mutableStateOf(emptySet<String>()) }
+  val matches = remember(filter, query) { clips.asReversed().filter { it.matches(filter, query) } }
+  val colors = LocalGlass.current
+  val focus = LocalFocusManager.current
+  Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Row(Modifier.background(colors.cell, CircleShape).padding(3.dp)) {
+      for (mode in ClipFilter.entries) {
+        if (mode == ClipFilter.SAVED && saved.isEmpty()) continue
+        Text(
+          mode.title,
+          modifier =
+            Modifier
+              .weight(1f)
+              .clip(CircleShape)
+              .background(if (mode == filter) colors.glassFallback else colors.cell)
+              .semantics { selected = mode == filter }
+              .clickable {
+                focus.clearFocus()
+                tab = mode
+              }.padding(vertical = 12.dp),
+          textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+          color = colors.ink,
+          style = MaterialTheme.typography.labelLarge,
+        )
       }
     }
-    if (onSchedule != null) {
-      GroupLine()
-      ActionLine("打开课表", null, PocketGlyph.CalendarMonth, onSchedule)
+    if (filter == ClipFilter.SAVED) {
+      Text("自己保存的流程 · 点按放入草稿", color = colors.inkSoft, style = MaterialTheme.typography.bodySmall)
+      LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        items(saved) { flow ->
+          Text(
+            flow.title,
+            Modifier
+              .fillMaxWidth()
+              .clip(Radii.cell)
+              .background(colors.cell)
+              .clickable { onPick(flow.draft) }
+              .padding(14.dp),
+            color = colors.ink,
+          )
+        }
+      }
+    } else {
+      GlassField(query, { query = it }, "搜本次对话或文件名")
+      Text("已加载的消息 · 多选后按时间分享文字，附件仅含名称", color = colors.inkSoft, style = MaterialTheme.typography.bodySmall)
+      LazyColumn(Modifier.weight(1f, fill = false).fillMaxWidth().heightIn(min = 120.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (matches.isEmpty()) {
+          item { Text(if (clips.isEmpty()) "聊过之后，就能在这里摘录。" else "没有匹配的消息", color = colors.inkSoft) }
+        }
+        items(matches) { clip ->
+          val marked = clip.id in ids
+          Column(
+            Modifier
+              .fillMaxWidth()
+              .clip(Radii.cell)
+              .background(if (marked) colors.glassFallback else colors.cell)
+              .semantics { selected = marked }
+              .clickable {
+                focus.clearFocus()
+                ids = if (marked) ids - clip.id else ids + clip.id
+              }.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+          ) {
+            Text((if (marked) "✓  " else "○  ") + clip.author, color = if (marked) MaterialTheme.colorScheme.primary else colors.inkSoft, style = MaterialTheme.typography.labelLarge)
+            Text(clip.text, color = colors.ink, style = MaterialTheme.typography.bodyMedium, maxLines = if (marked) Int.MAX_VALUE else 3, overflow = TextOverflow.Ellipsis)
+          }
+        }
+      }
+      if (ids.isNotEmpty()) ClipBar(clips, ids) { ids = emptySet() }
     }
   }
 }
 
 @Composable
-private fun ActionLine(
-  title: String,
-  subtitle: String?,
-  icon: ImageVector,
-  action: () -> Unit,
+private fun ClipBar(
+  clips: List<ChatClip>,
+  ids: Set<String>,
+  clear: () -> Unit,
 ) {
-  val press = remember { MutableInteractionSource() }
-  Row(
-    modifier =
-      Modifier
-        .fillMaxWidth()
-        .heightIn(min = 52.dp)
-        .jelly(press, down = 0.96f)
-        .clip(Radii.cell)
-        .clickable(interactionSource = press, indication = LocalIndication.current, onClick = action)
-        .padding(horizontal = 10.dp, vertical = 6.dp),
-    verticalAlignment = Alignment.CenterVertically,
-    horizontalArrangement = Arrangement.spacedBy(14.dp),
-  ) {
-    Icon(icon, null, Modifier.size(21.dp), tint = MaterialTheme.colorScheme.primary)
-    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-      Text(title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-      if (!subtitle.isNullOrBlank()) {
-        Text(subtitle, style = MaterialTheme.typography.bodySmall, color = LocalGlass.current.inkSoft, maxLines = 1, overflow = TextOverflow.Ellipsis)
-      }
+  val context = LocalContext.current
+  val output = remember(ids) { clipExport(clips, ids) }
+  var copied by remember(ids) { mutableStateOf(false) }
+
+  fun export(copy: Boolean) {
+    // Keep both the clipboard transaction and the chooser intent below Binder's limit.
+    if (output.length > 100_000) {
+      Toast.makeText(context, "文字过长，请分批摘录", Toast.LENGTH_SHORT).show()
+      return
     }
-    Icon(PocketGlyph.NorthEast, null, Modifier.size(16.dp), tint = LocalGlass.current.inkSoft)
+    if (copy) {
+      val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return
+      clipboard.setPrimaryClip(ClipData.newPlainText("对话摘录", output))
+      copied = true
+    } else {
+      val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, output)
+      context.startActivity(Intent.createChooser(send, "分享摘录"))
+    }
+  }
+  Row(Modifier.fillMaxWidth().background(LocalGlass.current.cell, CircleShape), horizontalArrangement = Arrangement.SpaceAround, verticalAlignment = Alignment.CenterVertically) {
+    TextButton(onClick = clear) { Text("清空 " + ids.size + " 项") }
+    TextButton(onClick = { export(true) }) { Text(if (copied) "已复制" else "复制") }
+    TextButton(onClick = { export(false) }) { Text("分享") }
   }
 }
