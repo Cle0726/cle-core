@@ -204,7 +204,11 @@ export function mountNativeWorkbench(life, loadWorkbenchMonaco) {
     snapshot.terminals = terminalContext.snapshot(key, state.root);
     return snapshot;
   }
-  function publishContext(forMessage = false, key = sessionKey(), closed = false) {
+  function publishContext(forMessage, requestedKey, closed = false) {
+    // Resolve an omitted key inside the workbench's own scope. Keeping this
+    // call out of the default parameter prevents the production bundle from
+    // binding it to another module's session reader.
+    const key = requestedKey === undefined ? sessionKey() : requestedKey;
     if (!/^agent:(project|learning|unrestricted|metre):/.test(key)) {
       return Promise.resolve();
     }
@@ -218,6 +222,9 @@ export function mountNativeWorkbench(life, loadWorkbenchMonaco) {
         const snapshot = closed ? { active: false } : workbenchSnapshot(key);
         const signature = JSON.stringify(snapshot),
           previous = contextSent.get(key);
+        if (!forMessage && !closed && !snapshot.active && !previous) {
+          return;
+        }
         if (
           !forMessage &&
           previous?.signature === signature &&
@@ -240,7 +247,7 @@ export function mountNativeWorkbench(life, loadWorkbenchMonaco) {
       contextBusy--;
     });
   }
-  const contextSoon = debounce(() => void publishContext().catch(() => {}), 180);
+  const contextSoon = debounce(() => void publishContext(false, sessionKey()).catch(() => {}), 180);
   // 聊天发送流程会等待这一帧现场同步完成，避免用户刚运行出错就发送时读到旧状态。
   api.flushContext = async (key) => {
     if (

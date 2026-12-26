@@ -129,6 +129,37 @@ describe("four tiers", () => {
     expect(toasts).toEqual(["加强档已固定，之后发送都会使用"]);
   });
 
+  it("anchors the menu to the layout box rather than the trigger's transient press transform", () => {
+    boot = startDeepThink(makeTarget());
+    const button = nativeBtn()!;
+    button.style.transform = "matrix(0.97, 0, 0, 0.97, 0, 1)";
+    button.style.transformOrigin = "15px 14px";
+    // A 30×28 layout at (870,300) is visually translated by 1px and
+    // scaled around its center while the WebKit click is still settling.
+    const buttonRect = vi
+      .spyOn(button, "getBoundingClientRect")
+      .mockReturnValue(new DOMRect(870.45, 301.42, 29.1, 27.16));
+    const readRect = HTMLElement.prototype.getBoundingClientRect;
+    const shellRect = vi
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockImplementation(function (this: HTMLElement) {
+        return this.id === "pinkie-deep-think-menu"
+          ? new DOMRect(0, 0, 334, 220)
+          : readRect.call(this);
+      });
+    try {
+      button.click();
+      const shell = document.querySelector<HTMLElement>("#pinkie-deep-think-menu")!;
+      expect(Number.parseFloat(shell.style.left)).toBeCloseTo(566, 6);
+      expect(Number.parseFloat(shell.style.top)).toBeCloseTo(72, 6);
+      expect(button.style.transform).toBe("matrix(0.97, 0, 0, 0.97, 0, 1)");
+      expect(shell.querySelectorAll("[role='menu']")).toHaveLength(1);
+    } finally {
+      buttonRect.mockRestore();
+      shellRect.mockRestore();
+    }
+  });
+
   it("restores the published legacy menu structure and live tier explanation without dropping native ownership", () => {
     boot = startDeepThink(makeTarget());
     nativeBtn()!.click();

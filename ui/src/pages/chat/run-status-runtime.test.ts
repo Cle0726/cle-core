@@ -768,6 +768,47 @@ describe("legacy run-status read-only bridge", () => {
     expect(runStatusWindow[RUN_STATUS_KEY]).toBeUndefined();
   });
 
+  it("recursively freezes detached workflow arrays and live asks without freezing the gateway payload", async () => {
+    const status = {
+      active: true,
+      review: { phase: "reviewing" },
+      missing: ["原缺口"],
+      workflow: { stages: [{ label: "旧阶段", used: false }] },
+    };
+    const runtime = createRunStatusRuntime({
+      request: async (method) => (method === "pinkie.run.status" ? status : null),
+      onChange: () => {},
+      isActive: () => true,
+    });
+    try {
+      await runtime.selectSession(bridgeSession);
+      runtime.event(
+        { event: "exec.approval.requested", payload: { sessionKey: bridgeSession } },
+        1000,
+      );
+      const snapshot = nativeLegacyBridge().state as {
+        status: typeof status;
+        live: { ask: { text: string } };
+      };
+      expect(Object.isFrozen(snapshot.status.workflow.stages)).toBe(true);
+      expect(Object.isFrozen(snapshot.status.workflow.stages[0])).toBe(true);
+      expect(Object.isFrozen(snapshot.status.missing)).toBe(true);
+      expect(Object.isFrozen(snapshot.live.ask)).toBe(true);
+      expect(Reflect.set(snapshot.status.workflow.stages[0], "label", "污染")).toBe(false);
+      expect(Reflect.set(snapshot.status.missing, "0", "污染")).toBe(false);
+      expect(Reflect.set(snapshot.live.ask, "text", "污染")).toBe(false);
+      expect(Object.isFrozen(status.workflow.stages[0])).toBe(false);
+      status.workflow.stages[0].label = "新阶段";
+      expect(snapshot.status.workflow.stages[0].label).toBe("旧阶段");
+      expect(nativeLegacyBridge().state).toMatchObject({
+        status: { missing: ["原缺口"], workflow: { stages: [{ label: "新阶段" }] } },
+        live: { ask: { text: "碧琪想跑一条命令，可以吗？" } },
+      });
+    } finally {
+      runtime.dispose();
+    }
+  });
+
   it("selects the active runtime even when two panes have the same session key", async () => {
     let active = "a";
     const requestA = vi.fn(async (method: string) =>

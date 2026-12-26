@@ -9,7 +9,13 @@ import {
   type FolderWindow,
 } from "./project-folder-picker.ts";
 import type { QuickSettingsProps } from "./quick.ts";
-import { guardPresentation, kernelCredit } from "./user-settings-rules.ts";
+import {
+  authMode,
+  guardPresentation,
+  isObject,
+  kernelCredit,
+  remoteAccessEnabled,
+} from "./user-settings-rules.ts";
 
 export type SettingsRequest = (method: string, params: Record<string, unknown>) => Promise<unknown>;
 type SettingsWindow = FolderWindow & {
@@ -39,6 +45,37 @@ type SettingsWindow = FolderWindow & {
 const prefix = "pinkie-user-settings__";
 const record = (value: unknown): Record<string, unknown> =>
   value !== null && typeof value === "object" ? (value as Record<string, unknown>) : {};
+
+const CHANNEL_LABELS: Readonly<Record<string, string>> = Object.freeze({
+  telegram: "Telegram",
+  discord: "Discord",
+  slack: "Slack",
+  whatsapp: "WhatsApp",
+  signal: "Signal",
+  imessage: "iMessage",
+});
+
+function prettyHotkey(value: string | null, isMac: boolean): string {
+  if (!value) {
+    return "已关闭";
+  }
+  const labels: Readonly<Record<string, string>> = isMac
+    ? {
+        alt: "⌥",
+        option: "⌥",
+        ctrl: "⌃",
+        control: "⌃",
+        shift: "⇧",
+        cmd: "⌘",
+        command: "⌘",
+        space: "Space",
+      }
+    : { alt: "Alt", ctrl: "Ctrl", control: "Ctrl", shift: "Shift", cmd: "Win", space: "Space" };
+  return value
+    .split("+")
+    .map((part) => labels[part.trim().toLowerCase()] || part.trim().toUpperCase())
+    .join(isMac ? "" : "+");
+}
 
 // Keep the Product's localized settings guidance, but do not put the original
 // Error object (including arbitrary fields or stack) in the console or UI.
@@ -145,6 +182,8 @@ export function mountSettingsUserCards(
     // The official service remains a Product-owned host capability. Mount its
     // existing UI only; never implement its trust/permission operations here.
     const product = doc.documentElement.dataset.pinkieNativeGlass === "1";
+    let connectionConfig: Record<string, unknown> | null = null;
+    let paintConnections = () => {};
     const primary = product
       ? productSettingsPanel({
           root,
@@ -158,6 +197,10 @@ export function mountSettingsUserCards(
           pressed,
           status,
           settings,
+          onConfig: (cfg) => {
+            connectionConfig = cfg;
+            paintConnections();
+          },
         })
       : null;
     if (!product) {
@@ -185,16 +228,22 @@ export function mountSettingsUserCards(
         item.button.disabled = saving;
       }
       const hotkey = value.hotkey;
-      keyLabel.textContent =
+      keyLabel.textContent = prettyHotkey(
         hotkey === null
-          ? "已关闭"
-          : typeof hotkey === "string" && hotkey !== "default"
+          ? null
+          : typeof hotkey === "string" && hotkey !== "default" && hotkey
             ? hotkey
-            : defaultHotkey;
+            : defaultHotkey,
+        isMac,
+      );
     };
-    async function save(patch: Record<string, unknown>, after?: () => Promise<unknown>) {
+    async function save(
+      patch: Record<string, unknown>,
+      receipt: string,
+      after?: () => Promise<unknown>,
+    ): Promise<boolean> {
       if (saving || !active()) {
-        return;
+        return false;
       }
       saving = true;
       for (const item of switches) {
@@ -206,10 +255,10 @@ export function mountSettingsUserCards(
           await (bridge ? bridge.savePrefs(patch) : request("pinkie.prefs.set", patch)),
         );
         if (!active()) {
-          return;
+          return false;
         }
         if (!Object.keys(result).length || result.ok === false) {
-          throw new Error("保存未确认");
+          throw new Error(typeof result.error === "string" ? result.error : "保存未确认");
         }
         paint(result);
         if (!bridge) {
@@ -218,13 +267,16 @@ export function mountSettingsUserCards(
         if (after) {
           await after();
         }
-        if (active()) {
-          showNotify("已保存", "success");
+        if (!active()) {
+          return false;
         }
-      } catch {
+        showNotify(receipt, "success");
+        return true;
+      } catch (error) {
         if (active()) {
-          showNotify("没保存上，请重试。", "error");
+          showNotify("没保存上：" + friendlyError(error), "error");
         }
+        return false;
       } finally {
         saving = false;
         if (active()) {
@@ -232,6 +284,7 @@ export function mountSettingsUserCards(
         }
       }
     }
+
     const toggle = (
       label: string,
       hint: string,
@@ -257,14 +310,15 @@ export function mountSettingsUserCards(
       "一轮跑了 1 分钟以上、你又不在看碧琪时，发一条系统通知。",
       "做完时通知",
       (p) => p.notify?.done !== false,
-      (on) => void save({ notify: { done: on } }),
+      (on) => void save({ notify: { done: on } }, on ? "做完时会通知你" : "做完时不再通知"),
     );
     toggle(
       "等我回答时",
       "碧琪提问、或有事等你拍板时提醒。",
       "等我回答时通知",
       (p) => p.notify?.waiting !== false,
-      (on) => void save({ notify: { waiting: on } }),
+      (on) =>
+        void save({ notify: { waiting: on } }, on ? "等你回答时会通知你" : "等你回答时不再通知"),
     );
     const isMac = /Mac/i.test(win.navigator.platform || win.navigator.userAgent);
     toggle(
@@ -273,7 +327,7 @@ export function mountSettingsUserCards(
       "显示菜单栏图标",
       (p) => p.menubar !== false,
       (on) =>
-        void save({ menubar: on }, async () =>
+        void save({ menubar: on }, on ? "图标已显示" : "图标已隐藏", async () =>
           win["__pinkieNativeBridge"]?.pinkieNative({ type: "setMenubar", enabled: on }),
         ),
     );
@@ -284,11 +338,16 @@ export function mountSettingsUserCards(
         : "一条消息里有几件互不相干的大活时，碧琪直接分头并行做。",
       "碧琪自己分工",
       (p) => p.autoSplit !== false,
-      (on) => void save({ autoSplit: on }),
+      (on) => void save({ autoSplit: on }, on ? "大活会自己分头做" : "分头做之前会先问你"),
     );
     const keys = row(notify, "快速提问快捷键", "在任何地方按下，弹出小窗直接问碧琪。").control;
     const defaultHotkey = isMac ? "Alt+Space" : "Ctrl+Alt+Space";
-    const keyLabel = make("kbd", "kbd", keys, product ? defaultHotkey : "读取中…");
+    const keyLabel = make(
+      "kbd",
+      "kbd",
+      keys,
+      product ? prettyHotkey(defaultHotkey, isMac) : "读取中…",
+    );
     async function setHotkey(accelerator: string | null) {
       const bridge = win["__pinkieNativeBridge"];
       if (!bridge || saving) {
@@ -300,12 +359,32 @@ export function mountSettingsUserCards(
         if (!active()) {
           return;
         }
-        if (data.ok === false || !Object.hasOwn(data, "accelerator")) {
-          throw new Error(typeof data.error === "string" ? data.error : "这个快捷键用不了");
+        if (data.ok === false) {
+          showNotify(
+            typeof data.error === "string" && data.error
+              ? friendlyHotkeyError(data.error)
+              : "这个快捷键用不了",
+            "error",
+          );
+          return;
         }
-        await save({ hotkey: data.accelerator ?? null });
-        if (active() && data.conflict) {
-          showNotify("这个快捷键被占用了，已改用 " + String(data.accelerator ?? ""), "error");
+        if (
+          data.accelerator !== null &&
+          (typeof data.accelerator !== "string" || !data.accelerator.trim())
+        ) {
+          throw new Error("这个快捷键用不了");
+        }
+        const value = data.accelerator;
+        const display = prettyHotkey(value, isMac);
+        const conflict = `这个快捷键被占用了，已改用 ${display}`;
+        const saved = await save(
+          { hotkey: value },
+          data.conflict ? conflict : value ? `快捷键改成 ${display}` : "快捷键已关闭",
+        );
+        // A rejected save must retain its own error receipt; the fallback
+        // accelerator is only announced as installed after durable confirmation.
+        if (saved && active() && data.conflict) {
+          showNotify(conflict, "error");
         }
       } catch (error) {
         if (active()) {
@@ -1486,6 +1565,8 @@ export function mountSettingsUserCards(
     let quietBusy = false;
     const on = button(group, "暂停", () => void writeQuiet(true), "choice");
     const off = button(group, "照常", () => void writeQuiet(false), "choice");
+    on.setAttribute("aria-label", "Metre 模式下暂停消息渠道");
+    off.setAttribute("aria-label", "Metre 模式下消息渠道照常");
     function quiet(result: unknown) {
       if (!active()) {
         return;
@@ -1527,6 +1608,62 @@ export function mountSettingsUserCards(
     });
     // Dedicated existing slot; the general legacy sheet has additional consumers with its own layout.
     win.dispatchEvent(new CustomEvent("pinkie:settings-engines", { detail: { host } }));
+    if (product) {
+      const disclosure = make("details", "channels", project);
+      const summary = make("summary", "channels-summary", disclosure, "已连接的其他应用");
+      const count = make("span", "count", summary, "0");
+      const list = make("div", "channel-list", disclosure);
+      const warning = make("div", "warning", project);
+      warning.hidden = true;
+      win.Pinkie?.pageTools?.putIcon?.(make("span", "warning-icon", warning), "warning");
+      const copy = make("div", "warning-copy", warning);
+      make(
+        "p",
+        "warning-text",
+        copy,
+        "网关可能可以从本机以外连接，但还没有设置访问验证。请到高级设置检查。",
+      );
+      button(warning, "去高级设置", () => settings()?.onSecurityConfigure?.()).classList.add(
+        prefix + "button--small",
+      );
+      const actions = make("div", "actions", project);
+      button(
+        actions,
+        "连接更多",
+        () => settings()?.onChannelConfigure?.("channels"),
+        "text-button",
+      );
+      paintConnections = () => {
+        if (!active() || !connectionConfig) {
+          return;
+        }
+        const cfg = connectionConfig;
+        const channels = isObject(cfg.channels) ? cfg.channels : {};
+        const connected = Object.entries(channels).filter(
+          ([id, value]) =>
+            !["openclaw-weixin", "feishu", "qqbot"].includes(id) &&
+            isObject(value) &&
+            Object.keys(value).length > 0 &&
+            value.enabled !== false,
+        );
+        count.textContent = String(connected.length);
+        list.replaceChildren();
+        for (const [id] of connected) {
+          const item = make("div", "channel", list);
+          item.dataset.channel = id;
+          make("span", "channel-name", item, CHANNEL_LABELS[id.toLowerCase()] || "其他应用");
+          make("span", "channel-state", item, "已连接");
+        }
+        if (connected.length === 0) {
+          make("p", "empty", list, "还没有连接其他应用。");
+        }
+        warning.hidden = !(
+          remoteAccessEnabled(cfg, win.location?.hostname || "") && authMode(cfg) === "none"
+        );
+      };
+      paintConnections();
+      project.append(connectionStatus);
+    }
     // Other native and Product feature cards subscribe to the same attached host.
     win["__pinkieCapabilities"]?.mount?.(root);
     win.dispatchEvent(new CustomEvent("pinkie:settings-ready", { detail: root }));
