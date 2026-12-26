@@ -14,7 +14,12 @@ import { TOOL_LABELS } from "../../pages/chat/phrases.ts";
 import { CLE_ANIMATION } from "./animation-api.ts";
 import { CLE_MARK_SVG, CLE_MARK_SVG_DATA_URI } from "./mark-svg.ts";
 import { CLE_SIGNATURE } from "./signature-geometry.ts";
-import { createCleSpaceFactory, type ThreeLoader, type ThreeNamespace } from "./space.ts";
+import {
+  createCleSpaceFactory,
+  resolveClePixelRatio,
+  type ThreeLoader,
+  type ThreeNamespace,
+} from "./space.ts";
 import {
   createCleStageController,
   type CleQuietController,
@@ -231,10 +236,7 @@ export function startCleStage(
     },
     pixelRatio: (maxRatio) => {
       const fn = Reflect.get(target, "__pinkiePixelRatio") as ((max: number) => number) | undefined;
-      if (typeof fn === "function") {
-        return fn(maxRatio);
-      }
-      return Math.min(target.devicePixelRatio || 1, maxRatio);
+      return resolveClePixelRatio(typeof fn === "function" ? fn : undefined, target, maxRatio);
     },
     reducedMotion: () => {
       const motion = Reflect.get(target, "__pinkieMotion") as MotionBridgeLike | undefined;

@@ -715,11 +715,17 @@ export function createShortcutsController(ctx: ArtifactHostContext): ShortcutsHa
   let openSeq = 0;
   let disposed = false;
 
-  const loadPrefs = async (): Promise<void> => {
+  const loadPrefs = async (token: number): Promise<void> => {
     const bridge = asRecord(win["__pinkieNativeBridge"]);
     try {
       const load = fnAt(bridge, "loadPrefs");
-      win["__pinkieShortcutPrefs"] = load ? await load.call(bridge) : undefined;
+      const prefs = load ? await load.call(bridge) : undefined;
+      // Cache publication belongs to the same generation as the sheet.
+      // Reversed native responses (or disposal) must not overwrite the
+      // current preferences even when the stale sheet itself is suppressed.
+      if (!disposed && token === openSeq) {
+        win["__pinkieShortcutPrefs"] = prefs;
+      }
     } catch {
       // Keep the last known prefs; the sheet falls back to the default hotkey.
     }
@@ -732,7 +738,7 @@ export function createShortcutsController(ctx: ArtifactHostContext): ShortcutsHa
     }
     const token = ++openSeq;
     const opener = shortcutSheetOpener(doc);
-    await loadPrefs();
+    await loadPrefs(token);
     if (disposed || token !== openSeq) {
       return null;
     }

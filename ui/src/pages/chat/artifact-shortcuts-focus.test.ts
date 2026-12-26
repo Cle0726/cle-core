@@ -93,6 +93,82 @@ describe("N4 shortcut sheet focus", () => {
     expect(document.activeElement).toBe(search);
   });
 
+  it("publishes only the latest shortcut prefs when overlapping opens settle in reverse order", async () => {
+    const pending: Array<(prefs: { hotkey: string | null }) => void> = [];
+    hostWindow["__pinkieNativeBridge"] = {
+      loadPrefs: () =>
+        new Promise<{ hotkey: string | null }>((resolve) => {
+          pending.push(resolve);
+        }),
+    };
+    const opener = button();
+    const first = shortcuts.open();
+    const latest = shortcuts.open();
+    expect(pending).toHaveLength(2);
+    const latestPrefs = { hotkey: null };
+    pending[1]!(latestPrefs);
+    const live = await latest;
+    expect(live).not.toBeNull();
+    const close = live!.mask.querySelector("button")!;
+    expect(document.activeElement).toBe(close);
+    pending[0]!({ hotkey: "Alt+Shift+A" });
+    expect(await first).toBeNull();
+    expect(hostWindow["__pinkieShortcutPrefs"]).toBe(latestPrefs);
+    const rows = [...document.querySelectorAll(".pinkie-shortcuts__row")];
+    const label = rows.find(
+      (row) => row.querySelector("dt")?.textContent === "快速提问（在任何地方）",
+    );
+    expect(label?.querySelector("dd")?.textContent).toBe("已关闭");
+    expect(document.querySelectorAll(".pinkie-shortcuts")).toHaveLength(1);
+    expect(document.activeElement).toBe(close);
+    live!.close();
+    expect(document.activeElement).toBe(opener);
+  });
+
+  it("does not let a superseded read replace last-known prefs when the newest read rejects", async () => {
+    const pending: Array<{ resolve: (prefs: unknown) => void; reject: (reason: unknown) => void }> =
+      [];
+    hostWindow["__pinkieNativeBridge"] = {
+      loadPrefs: () =>
+        new Promise<unknown>((resolve, reject) => {
+          pending.push({ resolve, reject });
+        }),
+    };
+    const cached = { hotkey: null };
+    hostWindow["__pinkieShortcutPrefs"] = cached;
+    const first = shortcuts.open();
+    const latest = shortcuts.open();
+    pending[0]!.resolve({ hotkey: "Alt+Shift+A" });
+    expect(await first).toBeNull();
+    expect(hostWindow["__pinkieShortcutPrefs"]).toBe(cached);
+    pending[1]!.reject(new Error("synthetic disconnected bridge"));
+    const live = await latest;
+    expect(live).not.toBeNull();
+    const row = [...live!.mask.querySelectorAll(".pinkie-shortcuts__row")].find(
+      (item) => item.querySelector("dt")?.textContent === "快速提问（在任何地方）",
+    );
+    expect(row?.querySelector("dd")?.textContent).toBe("已关闭");
+    expect(hostWindow["__pinkieShortcutPrefs"]).toBe(cached);
+  });
+
+  it("does not publish pending prefs or reopen the sheet after disposal", async () => {
+    let resolvePrefs!: (prefs: unknown) => void;
+    hostWindow["__pinkieNativeBridge"] = {
+      loadPrefs: () =>
+        new Promise<unknown>((resolve) => {
+          resolvePrefs = resolve;
+        }),
+    };
+    const cached = { hotkey: null };
+    hostWindow["__pinkieShortcutPrefs"] = cached;
+    const pending = shortcuts.open();
+    shortcuts.dispose();
+    resolvePrefs({ hotkey: "Alt+Shift+A" });
+    expect(await pending).toBeNull();
+    expect(hostWindow["__pinkieShortcutPrefs"]).toBe(cached);
+    expect(document.querySelector(".pinkie-shortcuts")).toBeNull();
+  });
+
   it("owns Escape at window capture before an underlying drawer can take focus", async () => {
     const opener = document.createElement("input");
     opener.type = "search";

@@ -2,7 +2,9 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createCleStageSpaceFactory } from "./cle-stage-boot.ts";
+import { createCleLine } from "../metre-engine/metre-engine-cle.ts";
+import { createPinkieTuning } from "../tuning-config-boot.ts";
+import { createCleStageSpaceFactory, startCleStage } from "./cle-stage-boot.ts";
 import { FORM_OF, formOf } from "./forms.ts";
 import { CleInk, TIME } from "./ink.ts";
 import {
@@ -44,6 +46,7 @@ import {
   createCleSpace,
   createCleSpaceFactory,
   detectNightMode,
+  resolveClePixelRatio,
   type CleSpaceInstance,
   type ThreeNamespace,
 } from "./space.ts";
@@ -316,6 +319,7 @@ function createMockThree(options: { throwOnRenderer?: boolean } = {}) {
     readonly domElement: HTMLCanvasElement;
     private width = 100;
     private height = 50;
+    private pixelRatio = 1;
     constructor() {
       if (options.throwOnRenderer) {
         throw new Error("WebGL context creation failed");
@@ -323,12 +327,15 @@ function createMockThree(options: { throwOnRenderer?: boolean } = {}) {
       this.domElement = document.createElement("canvas");
     }
     setPixelRatio(ratio: number): void {
+      this.pixelRatio = ratio;
       setPixelRatioSpy(ratio);
     }
     setClearColor(): void {}
     setSize(w: number, h: number, updateStyle?: boolean): void {
       this.width = w;
       this.height = h;
+      this.domElement.width = Math.floor(w * this.pixelRatio);
+      this.domElement.height = Math.floor(h * this.pixelRatio);
       setSizeSpy(w, h, updateStyle);
     }
     getDrawingBufferSize(target: MockVector2): MockVector2 {
@@ -1100,6 +1107,120 @@ describe("space", () => {
       } finally {
         glyph?.dispose();
       }
+    }
+  });
+
+  it("keeps explicit DPR overrides and safely falls back to tuning or the bare host cap", () => {
+    const tuning = {
+      ratio: 3,
+      pixelRatio(cap: number) {
+        expect(cap).toBe(2);
+        return this.ratio;
+      },
+    };
+    const target = { devicePixelRatio: 3, PinkieTuning: tuning };
+    expect(resolveClePixelRatio(undefined, target)).toBe(3);
+    expect(resolveClePixelRatio(1.5, target)).toBe(1.5);
+    expect(resolveClePixelRatio((cap) => cap / 2, target)).toBe(1);
+    for (const invalid of [
+      0,
+      -1,
+      Number.NaN,
+      Infinity,
+      () => 0,
+      () => Number.NaN,
+      () => {
+        throw new Error("bad override");
+      },
+    ]) {
+      expect(resolveClePixelRatio(invalid, target)).toBe(3);
+    }
+    expect(resolveClePixelRatio(undefined, { devicePixelRatio: 3 })).toBe(2);
+    expect(resolveClePixelRatio(undefined, { devicePixelRatio: Number.NaN })).toBe(1);
+    for (const invalid of [0, -1, Number.NaN, Infinity]) {
+      tuning.ratio = invalid;
+      expect(resolveClePixelRatio(undefined, target)).toBe(2);
+    }
+    const malformed = {
+      devicePixelRatio: 3,
+      PinkieTuning: {
+        pixelRatio() {
+          throw new Error("bridge unavailable");
+        },
+      },
+    };
+    expect(resolveClePixelRatio(undefined, malformed)).toBe(2);
+  });
+
+  it.each([
+    ["standard", 2],
+    ["native", 3],
+    ["low", 1],
+  ] as const)("honors %s DPR3 on both stage and Metre renderers", async (mode, ratio) => {
+    const { three, spies } = createMockThree();
+    const target = {
+      document,
+      devicePixelRatio: 3,
+      location: window.location,
+      getComputedStyle: window.getComputedStyle.bind(window),
+      requestAnimationFrame: window.requestAnimationFrame.bind(window),
+      cancelAnimationFrame: window.cancelAnimationFrame.bind(window),
+      addEventListener: window.addEventListener.bind(window),
+      removeEventListener: window.removeEventListener.bind(window),
+    };
+    const tuning = createPinkieTuning(target);
+    Object.assign(target, { PinkieTuning: tuning });
+    expect(tuning.set("render.pixelRatio", mode)).toBe(true);
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({} as never);
+    buildProcessCardDom({ live: true, withStopButton: true });
+    const stage = startCleStage(target, { loadThree: () => three });
+    const createSpace = createCleStageSpaceFactory(target, { loadThree: () => three });
+    let engineSpace: CleSpace | null = null;
+    const line = createCleLine({
+      doc: document,
+      win: target as unknown as Window,
+      createSpace: async (host, options) => (engineSpace = await createSpace(host, options)),
+    });
+    const host = document.createElement("div");
+    host.innerHTML = '<span class="cle-glyph"></span>';
+    document.body.append(host);
+    const run = {
+      status: "running",
+      items: [{ id: "1", kind: "command", command: "npm test" }],
+      changes: [],
+    };
+    try {
+      await vi.waitFor(() => expect(stage?.space).not.toBeNull());
+      line.paint(host, run);
+      await vi.waitFor(() => {
+        line.paint(host, run);
+        expect(host.querySelector(".cle-glyph--live canvas")).not.toBeNull();
+      });
+      expect(spies.setPixelRatioSpy.mock.calls).toEqual([[ratio], [ratio]]);
+      const glyphs = Array.from(document.querySelectorAll<HTMLElement>(".cle-glyph--live"));
+      expect(glyphs).toHaveLength(2);
+      // Simulate the host sizing notification in the mock renderer. Actual
+      // Three's drawing buffer scales independently of logical CSS dimensions.
+      for (const glyph of glyphs) {
+        Object.defineProperty(glyph, "clientWidth", { configurable: true, value: 120 });
+        Object.defineProperty(glyph, "clientHeight", { configurable: true, value: 64 });
+      }
+      if (!(stage?.space instanceof CleSpace)) {
+        throw new Error("stage must own a native renderer");
+      }
+      stage.space.resize();
+      (engineSpace as CleSpace | null)?.resize();
+      expect(spies.setSizeSpy.mock.calls.slice(-2)).toEqual([
+        [120, 64, false],
+        [120, 64, false],
+      ]);
+      for (const glyph of glyphs) {
+        expect(glyph.querySelector("canvas")?.width).toBe(120 * ratio);
+        expect(glyph.querySelector("canvas")?.height).toBe(64 * ratio);
+      }
+    } finally {
+      line.drop();
+      stage?.dispose();
     }
   });
 
