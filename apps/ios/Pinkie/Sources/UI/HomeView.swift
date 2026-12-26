@@ -3,7 +3,7 @@ import SwiftUI
 
 struct HomeView: View {
     enum Sheet: String, Identifiable {
-        case chats, menu
+        case chats, menu, actions
         var id: String { self.rawValue }
     }
 
@@ -18,41 +18,44 @@ struct HomeView: View {
     @State private var plansAfterMenu = false
     /// The user closed the small window for this piece of work; the next one shows it again.
     @State private var hiddenSince: Int64 = 0
-    @State private var span: CGFloat = 390
+    @State private var folded = false
+    @State private var takeOnOpen = false
+    @Environment(TimetableStore.self) private var timetable
+    @Environment(\.accessibilityReduceMotion) private var still
 
     private var connected: Bool { self.model.connection == .on }
-    /// The home with the computer on it, rather than a conversation.
-    private var blank: Bool { self.model.chat.map(isBlank) ?? false }
+    private var watching: Bool { self.phase == .active && !self.full && !self.plans && self.sheet == nil && self.card == nil }
 
     var body: some View {
-        ZStack(alignment: .topTrailing) {
-            if let chat = self.model.chat {
-                ChatPane(chat: chat, cards: self.model.cards, member: self.model.membership, onPlans: { self.plans = true }, onOpen: { self.card = $0 }) {
-                    DeskView(
-                        live: self.model.live,
-                        connected: self.connected,
-                        watching: !self.full && self.sheet == nil && self.card == nil,
-                        onOpen: { self.full = true },
-                        onTakeOver: {
-                            self.full = true
-                            Task { try? await self.model.live.takeOver() }
-                        },
-                        // Words still waiting to be sent stay where they are.
-                        onPick: { chat.input = chat.unsentDraft == nil || chat.input.isEmpty ? $0 : "\(chat.input)\n\($0)" }
-                    )
-                }
-            } else {
-                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+        GeometryReader { space in
+            let waiting = !self.model.cards.waiting.isEmpty || !self.model.cards.commands.isEmpty
+            let room = space.size.height >= 490
+            let expanded = showDesk(folded: self.folded, waiting: waiting, room: room)
+            VStack(spacing: 0) {
+                self.bar
+                self.desk(expanded: expanded, flexible: room && !waiting)
+                self.conversation
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .overlay(alignment: .topTrailing) {
+                        let since = self.model.live.state.since
+                        if !expanded, self.watching, self.connected, self.model.live.state.available, since > 0, since != self.hiddenSince {
+                            GeometryReader { bounds in
+                                if bounds.size.height >= 210 {
+                                    MiniWindow(live: self.model.live, onOpen: { self.full = true }, onClose: { self.hiddenSince = since }, room: bounds.size)
+                                        .padding(.top, 8)
+                                        .padding(.trailing, 14)
+                                        .frame(maxWidth: .infinity, alignment: .trailing)
+                                }
+                            }
+                        }
+                    }
             }
-            let since = self.model.live.state.since
-            if self.connected, self.model.live.state.available, since > 0, since != self.hiddenSince, !self.full, !self.blank {
-                MiniWindow(live: self.model.live, onOpen: { self.full = true }, onClose: { self.hiddenSince = since }, span: self.span)
-                    .padding(.top, 8)
-                    .padding(.trailing, 14)
-            }
+            .frame(width: space.size.width, height: space.size.height)
+            .sensoryFeedback(.selection, trigger: self.folded)
         }
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { self.span = $0 }
-        .safeAreaInset(edge: .top, spacing: 0) { self.bar }
+        .onChange(of: self.model.live.state.since) { previous, now in
+            if previous == 0, now > 0 { self.fold(true) }
+        }
         .sheet(item: self.$sheet, onDismiss: {
             guard self.plansAfterMenu else { return }
             self.plansAfterMenu = false
@@ -60,6 +63,13 @@ struct HomeView: View {
         }) { sheet in
             switch sheet {
             case .chats: ChatsSheet(model: self.model) { self.sheet = nil }.presentationDetents([.medium, .large])
+            case .actions:
+                PaneSheet(title: "快捷操作") {
+                    DeskActions(onPick: self.pick, onSchedule: {
+                        self.sheet = nil
+                        self.timetable.shown = true
+                    })
+                }.presentationDetents([.fraction(0.72), .large])
             case .menu:
                 MenuSheet(model: self.model, onPlans: {
                     self.plansAfterMenu = true
@@ -73,7 +83,7 @@ struct HomeView: View {
         }
         .background { Color.clear.fullScreenCover(isPresented: self.$plans) { PlansView(model: self.model) { self.plans = false } } }
         .sheet(item: self.$card) { card in CardSheet(cards: self.model.cards, card: card) { self.card = nil }.presentationDetents([.medium, .large]) }
-        .fullScreenCover(isPresented: self.$full) { LiveView(live: self.model.live) { self.full = false } }
+        .fullScreenCover(isPresented: self.$full) { LiveView(live: self.model.live, takeOnOpen: self.takeOnOpen) { self.full = false; self.takeOnOpen = false } }
         .task(id: self.connected) {
             guard self.connected else { return }
             await self.model.live.followState()
@@ -101,6 +111,7 @@ struct HomeView: View {
     private func takeShares() {
         guard let chat = self.model.chat, let draft = ShareInbox()?.take(), !draft.isEmpty else { return }
         self.full = false
+        self.takeOnOpen = false
         self.plans = false
         self.plansAfterMenu = false
         self.sheet = nil
@@ -111,49 +122,60 @@ struct HomeView: View {
         }
     }
 
+    private func fold(_ value: Bool) {
+        withAnimation(self.still ? nil : .spring(response: 0.33, dampingFraction: 0.87)) { self.folded = value }
+    }
+
+    private func pick(_ text: String) {
+        guard let chat = self.model.chat else { return }
+        chat.input = joinLines(chat.input, text)
+        self.sheet = nil
+    }
+
+    private func desk(expanded: Bool, flexible: Bool) -> some View {
+        let chat = self.model.chat
+        let task = (chat?.pendingRunCount ?? 0) > 0 ? toolLabel(chat?.pendingToolCalls.last?.name) : nil
+        return DeskView(
+            live: self.model.live, connected: self.connected, watching: self.watching,
+            expanded: expanded, task: task,
+            onFold: { if flexible { self.fold(expanded) } else { self.full = true } },
+            onOpen: { self.full = true },
+            onTakeOver: {
+                self.takeOnOpen = true
+                self.full = true
+            })
+    }
+
+    @ViewBuilder private var conversation: some View {
+        if let chat = self.model.chat {
+            ChatPane(chat: chat, cards: self.model.cards, member: self.model.membership, onPlans: { self.plans = true }, onOpen: { self.card = $0 }, onActions: { self.sheet = .actions }) {
+                DeskActions(onPick: self.pick).padding(.horizontal, 20)
+            }
+        } else {
+            ProgressView()
+        }
+    }
+
     private var bar: some View {
         HStack {
             RoundButton(icon: "line.3.horizontal", label: "菜单") { self.sheet = .menu }
             Spacer(minLength: 8)
-            // The right button never changes, so a tap aimed at it cannot land on something else.
-            if self.blank {
-                Button { self.sheet = .chats } label: { WordmarkTitle().frame(width: 120, height: 46).contentShape(.rect) }
-                    .buttonStyle(Jelly())
-                    .accessibilityHint("对话列表")
-            } else {
-                self.conversationBar
+            Button { self.sheet = .chats } label: {
+                HStack(spacing: 6) {
+                    Text(sessionTitle(self.model.chat?.sessionKey ?? self.model.mainKey, mainKey: self.model.mainKey, sessions: self.model.chat?.sessions ?? []))
+                        .font(.headline).lineLimit(1)
+                    Image(systemName: "chevron.down").font(.caption.weight(.semibold))
+                }
+                .frame(minHeight: 44)
+                .contentShape(.rect)
             }
+            .buttonStyle(Jelly(down: 0.96))
+            .accessibilityHint("对话列表")
             Spacer(minLength: 8)
             RoundButton(icon: "desktopcomputer", label: "看电脑") { self.full = true }.disabled(!self.connected).opacity(self.connected ? 1 : 0.5)
         }
         .padding(.horizontal, 14)
-        .padding(.vertical, 6)
-        .topFade()
-    }
-
-    @ViewBuilder private var conversationBar: some View {
-        Button { self.sheet = .chats } label: {
-            VStack(alignment: .center, spacing: 1) {
-                Text(sessionTitle(self.model.chat?.sessionKey ?? self.model.mainKey, mainKey: self.model.mainKey, sessions: self.model.chat?.sessions ?? [])).font(.subheadline.weight(.semibold)).lineLimit(1)
-                HStack(spacing: 5) {
-                    Circle().fill(self.connected ? Glass.good : Glass.inkSoft.opacity(0.5)).frame(width: 7, height: 7)
-                    Text(self.status).font(.caption2).foregroundStyle(Glass.inkSoft)
-                }
-            }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 7)
-            .contentShape(.capsule)
-            .glass(.capsule)
-        }
-        .buttonStyle(Jelly(down: 0.96))
-        .frame(maxWidth: 230)
-        .accessibilityElement(children: .combine)
-        .accessibilityHint("对话列表")
-    }
-
-    private var status: String {
-        if !self.connected { return "正在连接电脑" }
-        return (self.model.chat?.pendingRunCount ?? 0) > 0 ? "正在干活" : "电脑在线"
+        .padding(.vertical, 10)
     }
 }
 

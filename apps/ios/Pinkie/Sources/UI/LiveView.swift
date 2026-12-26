@@ -5,8 +5,9 @@ struct MiniWindow: View {
     let live: PinkieLive
     let onOpen: () -> Void
     let onClose: () -> Void
-    /// Width of the page it floats over, to know which side it is nearer to.
-    let span: CGFloat
+    let room: CGSize
+    private var left: CGFloat { min(0, 212 - self.room.width) }
+    private var bottom: CGFloat { max(0, self.room.height - 204) }
     @State private var moved = CGSize.zero
     @State private var moving = CGSize.zero
     @State private var held = false
@@ -17,12 +18,17 @@ struct MiniWindow: View {
         ZStack(alignment: .topTrailing) {
             Button(action: self.onOpen) {
                 Picture(frame: self.live.frame)
-                    .aspectRatio(self.shape, contentMode: .fit)
+                    .aspectRatio(1.6, contentMode: .fit)
+                    .overlay(alignment: .bottomTrailing) {
+                        if self.live.state.working != nil, self.live.state.control == nil {
+                            HandoffMark(pointer: true).frame(width: 26, height: 26).padding(8)
+                        }
+                    }
                     .overlay(alignment: .bottomLeading) { Text(self.live.state.label).font(.caption2).foregroundStyle(.white).padding(.horizontal, 9).padding(.vertical, 4).background(.black.opacity(0.55), in: .capsule).padding(7) }
             }
             .buttonStyle(.plain)
             .accessibilityLabel("电脑小窗口")
-            Button(action: self.onClose) { Image(systemName: "xmark").font(.caption2.weight(.bold)).foregroundStyle(.white).frame(width: 24, height: 24).background(.black.opacity(0.55), in: .circle).frame(width: 38, height: 38) }
+            Button(action: self.onClose) { Image(systemName: "xmark").font(.caption2.weight(.bold)).foregroundStyle(.white).frame(width: 24, height: 24).background(.black.opacity(0.55), in: .circle).frame(width: 44, height: 44) }
                 .buttonStyle(.plain)
                 .accessibilityLabel("收起画面")
         }
@@ -35,18 +41,18 @@ struct MiniWindow: View {
         .scaleEffect(motionScale(self.held ? 1.05 : self.arrived ? 1 : 0.4, still: self.still), anchor: self.arrived ? .center : .topTrailing)
         .opacity(self.arrived ? 1 : 0)
         .animation(.spring(response: 0.3, dampingFraction: 0.55), value: self.held)
-        .offset(x: self.moved.width + self.moving.width, y: self.moved.height + self.moving.height)
+        .offset(x: max(self.left, min(0, self.moved.width + self.moving.width)), y: max(0, min(self.bottom, self.moved.height + self.moving.height)))
         .simultaneousGesture(DragGesture(minimumDistance: 8, coordinateSpace: .global)
             .onChanged {
                 self.held = true
                 self.moving = $0.translation
             }
             .onEnded { value in
-                let left = -(self.span - 184 - 28)
+                let left = self.left
                 let x = self.moved.width + value.translation.width
                 withAnimation(self.still ? nil : .spring(response: 0.42, dampingFraction: 0.62)) {
                     // It rests against whichever side it is nearer to.
-                    self.moved = CGSize(width: x < left / 2 ? left : 0, height: self.moved.height + value.translation.height)
+                    self.moved = CGSize(width: x < left / 2 ? left : 0, height: min(self.bottom, max(0, self.moved.height + value.translation.height)))
                     self.moving = .zero
                 }
                 self.held = false
@@ -54,11 +60,6 @@ struct MiniWindow: View {
         .sensoryFeedback(.impact(weight: .light), trigger: self.held)
         .onAppear { withAnimation(self.still ? .easeOut(duration: 0.2) : .spring(response: 0.45, dampingFraction: 0.65)) { self.arrived = true } }
         .task { await self.live.followScreen(.small) }
-    }
-
-    private var shape: CGFloat {
-        guard let frame = self.live.frame, frame.width > 0, frame.height > 0 else { return 1.6 }
-        return CGFloat(frame.width) / CGFloat(frame.height)
     }
 }
 
@@ -88,6 +89,7 @@ private struct Picture: View {
 /// The computer's screen, full size: look, take over, hand back.
 struct LiveView: View {
     let live: PinkieLive
+    var takeOnOpen = false
     let onClose: () -> Void
     @State private var doing = Doing()
     @State private var failure: String?
@@ -127,7 +129,12 @@ struct LiveView: View {
         .environment(\.colorScheme, .dark)
         .foregroundStyle(Glass.ink)
         .statusBarHidden()
-        .task { await self.live.followScreen(.full) }
+        .task {
+            if self.takeOnOpen, !self.live.state.mine, self.live.state.available {
+                self.doing.run { try await self.live.takeOver() }
+            }
+            await self.live.followScreen(.full)
+        }
         .task {
             for await input in self.inputs.stream {
                 do {
