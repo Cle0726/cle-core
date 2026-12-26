@@ -590,14 +590,19 @@ export function createEngineStage(deps: EngineStageDeps): EngineStage {
     const left = q(".pk-eng-controls__left")!;
     const right = q(".pk-eng-controls__right")!;
     const p = pref();
-    const engineBtn = h(
-      "button",
-      "pk-eng-chip",
-      `<span class="pk-eng-chip__name">${esc(store.nameOf(p.engine))}</span><span class="pk-eng-chip__model">${esc(p.model ? store.modelLabel(p.model) : "选模型")}</span><svg class="pk-eng-chip__caret" viewBox="0 0 10 10" aria-hidden="true"><path d="M2.2 3.8L5 6.5l2.8-2.7"/></svg>`,
+    // Keep the chooser's actual anchor connected across polls. The menu and
+    // its asynchronous catalog/model submenus are fenced to this node and
+    // session; replacing it would close the chooser or reject a valid click.
+    const existingEngineBtn = left.querySelector<HTMLButtonElement>(
+      ":scope > .pk-eng-chip:not(.pk-eng-chip--level):not(.pk-eng-chip--plan)",
     );
-    engineBtn.addEventListener("click", () =>
-      menu.isOpen() ? menu.close() : void menu.open(engineBtn),
-    );
+    const engineBtn = existingEngineBtn ?? h("button", "pk-eng-chip");
+    engineBtn.innerHTML = `<span class="pk-eng-chip__name">${esc(store.nameOf(p.engine))}</span><span class="pk-eng-chip__model">${esc(p.model ? store.modelLabel(p.model) : "选模型")}</span><svg class="pk-eng-chip__caret" viewBox="0 0 10 10" aria-hidden="true"><path d="M2.2 3.8L5 6.5l2.8-2.7"/></svg>`;
+    if (!existingEngineBtn) {
+      engineBtn.addEventListener("click", () =>
+        menu.isOpen() ? menu.close() : void menu.open(engineBtn),
+      );
+    }
     const levelBtn = h(
       "button",
       "pk-eng-chip pk-eng-chip--level",
@@ -633,10 +638,18 @@ export function createEngineStage(deps: EngineStageDeps): EngineStage {
       treeBtn.dataset.pinkieTooltip =
         "打开后这段新对话在一个新的 git 工作树里做，不动当前文件夹里的文件";
     }
-    // A refresh redraws the whole row; keep focus on the chip that had it (Esc
-    // hands it back to the engine chip) so the next refresh does not steal it.
+    // Refresh the remaining controls without disconnecting the engine anchor.
+    // Keep focus on the chip that had it (Esc hands it back to the engine chip).
     const keepFocus = [...left.children].indexOf(doc.activeElement as Element);
-    left.replaceChildren(engineBtn, levelBtn, planBtn, ...(treeBtn ? [treeBtn] : []));
+    for (const child of left.querySelectorAll(":scope > *")) {
+      if (child !== engineBtn) {
+        child.remove();
+      }
+    }
+    if (engineBtn.parentElement !== left) {
+      left.append(engineBtn);
+    }
+    left.append(levelBtn, planBtn, ...(treeBtn ? [treeBtn] : []));
     if (keepFocus >= 0) {
       (
         left.children[Math.min(keepFocus, left.childElementCount - 1)] as HTMLElement | undefined
