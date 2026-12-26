@@ -6,6 +6,13 @@ import UIKit
 struct ShareInboxTests {
     private let inbox = ShareInbox(folder: FileManager.default.temporaryDirectory.appending(path: "shares-\(UUID().uuidString)"))
 
+    @Test func theSharedFolderFollowsTheSigningName() {
+        #expect(ShareInbox.groupName(for: "com.example.pinkie") == "group.com.example.pinkie")
+        #expect(ShareInbox.groupName(for: "com.example.pinkie.share") == "group.com.example.pinkie")
+        // The code and the signed permission must name the same folder.
+        #expect(ShareInbox() != nil)
+    }
+
     @Test func titleIsNotSaidTwice() {
         #expect(sharedText(title: nil, body: "  https://example.com ") == "https://example.com")
         #expect(sharedText(title: "文章标题", body: "https://example.com") == "文章标题\nhttps://example.com")
