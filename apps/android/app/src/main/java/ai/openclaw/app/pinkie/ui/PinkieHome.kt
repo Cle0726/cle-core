@@ -177,7 +177,9 @@ internal fun HomeScreen(
       onOpenCard = { openCard = it },
       notice = { member?.let { UsageNotice(it, behind) { plans = true } } },
       onActions = { sheet = HomeSheet.ACTIONS },
-      onPick = pick,
+      onChats = { sheet = HomeSheet.SESSIONS },
+      onMemory = { sheet = HomeSheet.MEMORY },
+      onSchedule = { app.timetable.shown.value = true },
     ) {
       Desk(
         live = app.liveScreen,
@@ -221,16 +223,11 @@ internal fun HomeScreen(
         LaunchedEffect(connection.isConnected) {
           if (connection.isConnected) quietly { app.pinkieMemory.refreshPlaybooks() }
         }
-        GlassSheet(behind = behind, onClose = { sheet = null }, title = "快捷操作") {
-          Column(Modifier.verticalScroll(rememberScrollState())) {
-            DeskActions(
-              onPick = pick,
-              saved = playbooks.filter { it.kind == "saved" },
-              onSchedule = {
-                sheet = null
-                app.timetable.shown.value = true
-              },
-            )
+        val messages by viewModel.chatMessages.collectAsState()
+        val session by viewModel.chatSessionKey.collectAsState()
+        GlassSheet(behind = behind, onClose = { sheet = null }, title = "对话摘录") {
+          androidx.compose.runtime.key(session) {
+            ClippingDesk(messages, playbooks.filter { it.kind == "saved" }, pick)
           }
         }
       }

@@ -126,7 +126,9 @@ internal fun ChatPane(
   /** A line right above the composer, for things the user should know before writing. */
   notice: @Composable () -> Unit = {},
   onActions: () -> Unit,
-  onPick: (String) -> Unit,
+  onChats: () -> Unit,
+  onMemory: () -> Unit,
+  onSchedule: () -> Unit,
   expanded: Boolean,
   onFold: (Boolean) -> Unit,
   schedule: @Composable () -> Unit,
@@ -137,6 +139,7 @@ internal fun ChatPane(
   val approvals by viewModel.execApprovals.collectAsState()
   val error by viewModel.chatError.collectAsState()
   val draft = (LocalContext.current.applicationContext as NodeApp).pinkieDraft
+  var reading by remember(sessionKey) { mutableStateOf(false) }
   var floating by remember { mutableStateOf(0) }
   LaunchedEffect(Unit) {
     viewModel.refreshChatSessions(limit = 100)
@@ -157,7 +160,7 @@ internal fun ChatPane(
       desk()
       MistTray(art, expanded, onFold) {
         if (expanded) schedule()
-        Messages(viewModel = viewModel, sessionKey = sessionKey, mainKey = mainKey, bottom = with(LocalDensity.current) { floating.toDp() }, onPick = onPick)
+        Messages(viewModel = viewModel, sessionKey = sessionKey, mainKey = mainKey, bottom = with(LocalDensity.current) { floating.toDp() }, onChats = onChats, onReading = { reading = it })
       }
     }
     Column(
@@ -193,9 +196,8 @@ internal fun ChatPane(
         cards.firstOrNull()?.let { card -> CardPreview(answers, card, behind) { onOpenCard(card) } }
       }
       notice()
-      Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-        Box(Modifier.weight(1f)) { Composer(viewModel, behind) }
-        Box(Modifier.padding(bottom = 5.dp)) { RoundButton(PocketGlyph.AutoAwesome, "快捷操作", behind, onClick = onActions) }
+      RibbonDock(behind, sessionKey, reading, onChats, onActions, onMemory, onSchedule) {
+        Composer(viewModel, behind)
       }
     }
   }
@@ -219,7 +221,8 @@ private fun Messages(
   sessionKey: String,
   mainKey: String,
   bottom: Dp,
-  onPick: (String) -> Unit,
+  onChats: () -> Unit,
+  onReading: (Boolean) -> Unit,
 ) {
   val messages by viewModel.chatMessages.collectAsState()
   val loading by viewModel.chatHistoryLoading.collectAsState()
@@ -248,6 +251,7 @@ private fun Messages(
     }
   }
   val reader = rememberChatReaderScrollController(sessionKey = sessionKey, timeline = timeline, historyLoading = loading)
+  TrackRibbon(reader.listState, sessionKey, timeline.items.isEmpty(), onReading)
   // Lines already there when the chat opened stay put; only new ones rise in.
   val seen = remember(sessionKey) { HashSet<Any>() }
   // Opening a chat shows its newest line, not the last question with the answer under the composer.
@@ -294,11 +298,10 @@ private fun Messages(
           modifier = Modifier.align(Alignment.Center).padding(horizontal = 20.dp, vertical = 16.dp).padding(bottom = bottom),
         )
       } else {
-        LazyColumn(contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = bottom)) {
-          item {
-            Box(Modifier.clip(Radii.card).background(LocalGlass.current.glass)) {
-              DeskActions(onPick = onPick)
-            }
+        Box(Modifier.fillMaxSize().padding(bottom = bottom), contentAlignment = Alignment.Center) {
+          androidx.compose.material3.TextButton(onClick = onChats) {
+            Icon(PocketGlyph.Forum, null, Modifier.size(19.dp))
+            Text("查看历史会话", modifier = Modifier.padding(start = 8.dp))
           }
         }
       }

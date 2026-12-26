@@ -86,11 +86,11 @@ struct HomeView: View {
             case .chats: ChatsSheet(model: self.model) { self.sheet = nil }.presentationDetents([.medium, .large])
             case .memory: MemorySheet(model: self.model) { self.sheet = nil }.presentationDetents([.fraction(0.76), .large])
             case .actions:
-                PaneSheet(title: "快捷操作") {
-                    DeskActions(onPick: self.pick, saved: self.model.memory.savedPlaybooks, onSchedule: {
-                        self.sheet = nil
-                        self.timetable.shown = true
-                    })
+                PaneSheet(title: "对话摘录") {
+                    if let chat = self.model.chat {
+                        ClippingDesk(chat: chat, saved: self.model.memory.savedPlaybooks, onPick: self.pick)
+                            .id(chat.sessionKey)
+                    }
                 }
                 .task(id: self.connected) {
                     guard self.connected else { return }
@@ -186,11 +186,7 @@ struct HomeView: View {
 
     @ViewBuilder private var conversation: some View {
         if let chat = self.model.chat {
-            ChatPane(chat: chat, cards: self.model.cards, memory: self.model.memory, member: self.model.membership, onPlans: { self.plans = true }, onOpen: { self.card = $0 }, onActions: { self.sheet = .actions }) {
-                DeskActions(onPick: self.pick)
-                    .background(Glass.pane, in: .rect(cornerRadius: 24))
-                    .padding(.horizontal, 20)
-            }
+            ChatPane(chat: chat, cards: self.model.cards, memory: self.model.memory, member: self.model.membership, onPlans: { self.plans = true }, onOpen: { self.card = $0 }, onActions: { self.sheet = .actions }, onChats: { self.sheet = .chats }, onMemory: { self.sheet = .memory }, onSchedule: { self.timetable.shown = true })
         } else {
             ProgressView("正在连接电脑…").font(.subheadline).foregroundStyle(Glass.inkSoft)
         }
