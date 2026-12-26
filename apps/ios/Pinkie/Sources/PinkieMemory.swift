@@ -27,11 +27,37 @@ struct PhonePlaybook: Codable, Equatable, Identifiable, Sendable {
     var runs: Int?
 }
 
+struct UsageHistory: Codable, Equatable, Sendable {
+    let turns: Int?
+    let calls: Int?
+    let errors: Int?
+    let computerTurns: Int?
+    let computerCalls: Int?
+}
+
+struct PhoneUsage: Codable, Equatable, Sendable {
+    let calls: Int?
+    let peak60s: Int?
+    let errors: Int?
+    let unfinished: Int?
+    let tools: Int?
+    let computer: Int?
+    let reads: Int?
+    let repeats: Int?
+    let commands: Int?
+    let batchSteps: Int?
+    let batches: Int?
+    let unconfirmed: Int?
+    let toolErrors: Int?
+    let recent: UsageHistory?
+}
+
 struct DesktopProfile: Codable, Equatable, Sendable {
     var displayName: String
     var avatar: String
     var style: String
     let revision: String
+    var latestUsage: PhoneUsage?
 }
 
 enum MemoryLoadState: Equatable, Sendable {
@@ -70,7 +96,9 @@ final class PinkieMemory {
         let data: Data
         if let changes {
             guard changes.revision == self.profile?.revision else { throw CocoaError(.fileWriteUnknown) }
-            let params = String(decoding: try JSONEncoder().encode(changes), as: UTF8.self)
+            var profileOnly = changes
+            profileOnly.latestUsage = nil
+            let params = String(decoding: try JSONEncoder().encode(profileOnly), as: UTF8.self)
             data = try await self.request("pinkie.official.profile.save", params, 20)
         } else {
             data = try await self.request("pinkie.official.profile", "{}", 15)

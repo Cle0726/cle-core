@@ -15,15 +15,17 @@ class PinkieMemoryTest {
       val memory =
         PinkieMemory { method, params, _ ->
           if (method == "pinkie.official.profile") {
-            """{"displayName":"A","avatar":"","style":"auto","revision":"a"}"""
+            """{"displayName":"A","avatar":"","style":"auto","revision":"a","latestUsage":{"calls":3,"recent":{"turns":2,"calls":5}}}"""
           } else {
             assertEquals("pinkie.official.profile.save", method)
+            assertTrue(!params.contains("latestUsage"))
             assertTrue(params.contains(""""revision":"a""""))
             """{"displayName":"B","avatar":"","style":"steps","revision":"b"}"""
           }
         }
       memory.syncProfile()
       val old = requireNotNull(memory.profile.value)
+      assertEquals(5, old.latestUsage?.recent?.calls)
       memory.syncProfile(old.copy(displayName = "B", style = "steps"))
       assertEquals("steps", memory.profile.value?.style)
       memory.invalidate()

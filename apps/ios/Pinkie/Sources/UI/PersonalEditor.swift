@@ -144,3 +144,32 @@ struct PersonalEditor: View {
         }
     }
 }
+
+struct UsageCell: View {
+    let usage: PhoneUsage
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("手机对话 · 上一轮").font(.footnote).foregroundStyle(Glass.inkSoft)
+            Text("模型 \(self.usage.calls ?? 0) 次  ·  工具 \(self.usage.tools ?? 0) 次").font(.title3.weight(.medium))
+            Text("60 秒内最多 \(self.usage.peak60s ?? 0) 次模型调用 · 报错 \(self.usage.errors ?? 0) 次")
+            Text("电脑工具 \(self.usage.computer ?? 0) 次 · 命令 \(self.usage.commands ?? 0) 次 · 批量计划 \(self.usage.batchSteps ?? 0) 步")
+            if let reads = self.usage.reads, reads > 0 {
+                Text("状态读取 \(reads) 次，其中连续相同请求 \(self.usage.repeats ?? 0) 次")
+            }
+            if (self.usage.toolErrors ?? 0) + (self.usage.unconfirmed ?? 0) + (self.usage.unfinished ?? 0) > 0 {
+                Text("工具报错 \(self.usage.toolErrors ?? 0) 次 · 待核实 \(self.usage.unconfirmed ?? 0) 次 · 模型缺少结束记录 \(self.usage.unfinished ?? 0) 次")
+            }
+            if let recent = self.usage.recent {
+                Divider()
+                Text("近 \(recent.turns ?? 0) 轮共 \(recent.calls ?? 0) 次模型调用").font(.headline)
+                if let turns = recent.computerTurns, turns > 0 {
+                    Text("含电脑操作的 \(turns) 轮共调用模型 \(recent.computerCalls ?? 0) 次")
+                }
+            }
+            Text("仅统计手机独立对话，不含画面刷新。调用次数不是账单。").foregroundStyle(Glass.inkSoft)
+        }
+        .font(.footnote).monospacedDigit()
+        .frame(maxWidth: .infinity, alignment: .leading).padding(16).cell()
+    }
+}
