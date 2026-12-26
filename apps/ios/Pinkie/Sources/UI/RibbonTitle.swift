@@ -43,7 +43,7 @@ struct RibbonTitle: View {
 
     private var letter: some View {
         let width = self.points * 3.52
-        ZStack {
+        return ZStack {
             InkFrame(
                 state: self.frame, writingMs: self.duration, finger: self.finger,
                 resume: self.resume, working: self.working, still: self.still)
