@@ -6,6 +6,7 @@ import ai.openclaw.app.chat.ChatMessage
 import ai.openclaw.app.chat.ChatOutboxItem
 import ai.openclaw.app.chat.ChatOutboxStatus
 import ai.openclaw.app.chat.ChatPendingToolCall
+import ai.openclaw.app.pinkie.MemoryLoadState
 import ai.openclaw.app.pinkie.PinkieCard
 import ai.openclaw.app.pinkie.PinkieCards
 import ai.openclaw.app.pinkie.captionOf
@@ -18,7 +19,6 @@ import ai.openclaw.app.ui.chat.chatTimelineItemKey
 import ai.openclaw.app.ui.chat.outboxItemsForSession
 import ai.openclaw.app.ui.chat.rememberBase64ImageState
 import ai.openclaw.app.ui.chat.rememberChatReaderScrollController
-import ai.openclaw.app.ui.chat.resolveInitialChatLoadSessionKey
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
@@ -41,6 +41,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -138,7 +139,6 @@ internal fun ChatPane(
   val draft = (LocalContext.current.applicationContext as NodeApp).pinkieDraft
   var floating by remember { mutableStateOf(0) }
   LaunchedEffect(Unit) {
-    resolveInitialChatLoadSessionKey(sessionKey, mainKey)?.let(viewModel::loadChat)
     viewModel.refreshChatSessions(limit = 100)
   }
   Box(modifier = Modifier.fillMaxSize()) {
@@ -728,6 +728,9 @@ private fun Composer(
     }
     draft.add(loaded)
   }
+  val routing by app.pinkieMemory.routing.collectAsState()
+  val isolated = phoneChat(sessionKey)
+  val available = !isolated || routing == MemoryLoadState.READY
   var preparingFiles by remember { mutableStateOf(false) }
   val pick =
     rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
@@ -755,6 +758,24 @@ private fun Composer(
         .border(2.dp, glow, RoundedCornerShape(28.dp))
         .padding(5.dp),
   ) {
+    if (!available) {
+      val label =
+        when (routing) {
+          MemoryLoadState.UNSUPPORTED -> "请升级电脑端，或从顶部切换到电脑主对话"
+          MemoryLoadState.FAILED -> "无法确认手机记忆 · 轻点重试"
+          MemoryLoadState.IDLE -> "正在等待电脑连接…"
+          else -> "正在确认手机记忆…"
+        }
+      Text(
+        label,
+        modifier =
+          Modifier
+            .clickable(enabled = routing == MemoryLoadState.FAILED) { scope.launch { app.pinkieMemory.checkRouting() } }
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        style = MaterialTheme.typography.labelMedium,
+        color = LocalGlass.current.inkSoft,
+      )
+    }
     AnimatedVisibility(visible = preparingFiles || draft.sending) {
       Row(
         modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
@@ -815,7 +836,7 @@ private fun Composer(
         },
       )
       val stopping = running > 0 && input.isBlank() && attachments.isEmpty()
-      val ready = !preparingFiles && !draft.sending && (input.isNotBlank() || attachments.isNotEmpty())
+      val ready = available && !preparingFiles && !draft.sending && (input.isNotBlank() || attachments.isNotEmpty())
       SendButton(stopping = stopping, sending = draft.sending, ready = ready, onSend = send, onStop = viewModel::abortChat)
     }
   }

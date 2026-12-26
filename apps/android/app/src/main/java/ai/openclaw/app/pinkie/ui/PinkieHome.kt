@@ -353,6 +353,7 @@ private fun HomeBar(
       verticalArrangement = Arrangement.Center,
     ) {
       RibbonTitle(cue = sessionKey, state = state)
+      Text(chatScope(sessionKey), style = MaterialTheme.typography.labelSmall, color = LocalGlass.current.inkSoft)
     }
     RoundButton(PocketGlyph.DesktopWindows, "看电脑", behind, enabled = connected, onClick = onScreen)
   }
@@ -366,6 +367,7 @@ internal fun sessionTitle(
   val entry = sessions.firstOrNull { it.key == key }
   val named = listOf(entry?.displayName, entry?.label).firstOrNull { !it.isNullOrBlank() }
   return when {
+    key == phoneMain(mainKey) -> "手机主对话"
     named != null -> named
     key == mainKey || key == "main" || key.endsWith(":main") -> "Pinkie"
     else -> "新对话"
@@ -379,7 +381,7 @@ internal fun visibleSessions(
 ): List<ChatSessionEntry> {
   val internal = Regex(":(?:subagent|cron|heartbeat|acp|internal-session-effects)(?::|$)")
   return sessions
-    .filter { it.archived != true && !internal.containsMatchIn(it.key) && (it.key == mainKey || isSelectableChatSession(it.key, mainKey)) }
+    .filter { it.archived != true && !internal.containsMatchIn(it.key) && (it.key == mainKey || it.key == phoneMain(mainKey).substringBeforeLast(":") + ":main" || isSelectableChatSession(it.key, mainKey)) }
     .sortedWith(compareByDescending<ChatSessionEntry> { it.pinned == true }.thenByDescending { it.updatedAtMs ?: 0L })
 }
 
@@ -400,7 +402,7 @@ internal fun searchSessions(
 internal fun canDeleteSession(
   key: String,
   mainKey: String,
-): Boolean = key != mainKey && key != "main" && key != "global" && !key.endsWith(":main")
+): Boolean = key != mainKey && !key.endsWith(":pinkie-phone") && key != "main" && key != "global" && !key.endsWith(":main")
 
 @Composable
 private fun SessionsSheet(
@@ -455,16 +457,18 @@ private fun SessionsSheet(
         },
         onDelete = {
           app.pinkieChats.delete(chosen.key) {
-            if (viewModel.chatSessionKey.value == chosen.key) viewModel.switchChatSession(viewModel.mainSessionKey.value)
+            if (viewModel.chatSessionKey.value == chosen.key) viewModel.switchChatSession(phoneMain(mainKey))
             change { rows -> rows.filterNot { it.key == chosen.key } }
           }
         },
       )
     } else {
       val all = known.ifEmpty { sessions }
-      val rows = searchSessions(all, found, query, mainKey)
-      // The main conversation is always there, even before its first message.
-      val bareMain = all.none { it.key == mainKey } && "Pinkie".contains(query.trim(), ignoreCase = true)
+      val phone = phoneMain(mainKey)
+      val desktop = phone.substringBeforeLast(":") + ":main"
+      val rows = searchSessions(all, found, query, mainKey).filterNot { it.key == phone || it.key == desktop }
+      val showPhone = "手机主对话 · 手机记忆".contains(query.trim())
+      val showDesktop = "电脑主对话 · 电脑记忆".contains(query.trim()) || sessionTitle(desktop, mainKey, all).contains(query.trim(), ignoreCase = true)
       GlassField(value = query, onValueChange = { query = it }, label = "搜索", modifier = Modifier.padding(bottom = 10.dp))
       if (searching) {
         Text("正在搜索对话…", style = MaterialTheme.typography.labelMedium, color = LocalGlass.current.inkSoft, modifier = Modifier.padding(start = 6.dp, bottom = 8.dp))
@@ -474,12 +478,13 @@ private fun SessionsSheet(
         modifier = Modifier.weight(1f, fill = false).fillMaxWidth().then(if (query.isBlank()) Modifier.heightIn(max = 420.dp) else Modifier.height(420.dp)),
         verticalArrangement = Arrangement.spacedBy(6.dp),
       ) {
-        if (bareMain) item { SheetRow("Pinkie", current == mainKey) { open(viewModel, mainKey, onClose) } }
-        items(rows, key = { it.key }) { row -> SheetRow(rowTitle(row, mainKey), row.key == current, onLongClick = { editing = row }) { open(viewModel, row.key, onClose) } }
-        if (rows.isEmpty() && !bareMain) item { Text("没有找到", color = LocalGlass.current.inkSoft, modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) }
+        if (showPhone) item { SheetRow("手机主对话 · 手机记忆", current == phone) { open(viewModel, phone, onClose) } }
+        if (showDesktop) item { SheetRow("电脑主对话 · 电脑记忆", current == desktop) { open(viewModel, desktop, onClose) } }
+        items(rows, key = { it.key }) { row -> SheetRow(chatScope(row.key) + " · " + rowTitle(row, mainKey), row.key == current, onLongClick = { editing = row }) { open(viewModel, row.key, onClose) } }
+        if (rows.isEmpty() && !showPhone && !showDesktop && !searching) item { Text("没有找到", color = LocalGlass.current.inkSoft, modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) }
       }
       MainPill(text = "新对话", enabled = running == 0, modifier = Modifier.fillMaxWidth().padding(top = 14.dp)) {
-        viewModel.startNewChat()
+        viewModel.switchChatSession("$phone-" + java.util.UUID.randomUUID())
         onClose()
       }
     }

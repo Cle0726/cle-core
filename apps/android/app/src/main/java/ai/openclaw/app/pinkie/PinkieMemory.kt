@@ -67,6 +67,36 @@ class PinkieMemory(
 
   private val json = Json { ignoreUnknownKeys = true }
   private var epoch = 0L
+  private var hostGeneration = 0L
+  private val _routing = MutableStateFlow(MemoryLoadState.IDLE)
+  val routing: StateFlow<MemoryLoadState> = _routing.asStateFlow()
+
+  @Serializable
+  private data class Summary(
+    val routing: String = "",
+  )
+
+  suspend fun checkRouting() {
+    val host =
+      synchronized(this) {
+        _routing.value = MemoryLoadState.LOADING
+        hostGeneration
+      }
+    val result =
+      try {
+        val params = buildJsonObject { put("summaryOnly", true) }.toString()
+        val reply = json.decodeFromString<Summary>(call("pinkie.phone.memory.list", params))
+        if (reply.routing == "pinkie-phone") MemoryLoadState.READY else MemoryLoadState.UNSUPPORTED
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        if (isUnsupported(e.message)) MemoryLoadState.UNSUPPORTED else MemoryLoadState.FAILED
+      }
+    synchronized(this) {
+      if (host == hostGeneration) _routing.value = result
+    }
+  }
+
   private val _records = MutableStateFlow<List<PhoneMemoryRecord>>(emptyList())
   val records: StateFlow<List<PhoneMemoryRecord>> = _records.asStateFlow()
   private val _state = MutableStateFlow(MemoryLoadState.IDLE)
@@ -77,14 +107,19 @@ class PinkieMemory(
   @Synchronized
   fun invalidate() {
     epoch++
+    hostGeneration++
+    _routing.value = MemoryLoadState.IDLE
     _records.value = emptyList()
     _playbooks.value = emptyList()
     _state.value = MemoryLoadState.IDLE
   }
 
   suspend fun refresh(query: String = "") {
-    val current = synchronized(this) { ++epoch }
-    _state.value = MemoryLoadState.LOADING
+    val current =
+      synchronized(this) {
+        _state.value = MemoryLoadState.LOADING
+        ++epoch
+      }
     val params =
       buildJsonObject {
         if (query.isNotBlank()) put("query", query.trim())

@@ -69,13 +69,9 @@ internal fun MemorySheet(
   var mode by remember { mutableStateOf(MemoryMode.LIST) }
   var editing by remember { mutableStateOf<PhoneMemoryRecord?>(null) }
 
-  LaunchedEffect(active, connected) {
-    app.pinkieMemory.invalidate()
-    if (connected) quietly { app.pinkieMemory.refresh(query) }
-  }
-  LaunchedEffect(query, connected) {
+  LaunchedEffect(active, connected, query) {
     if (!connected) return@LaunchedEffect
-    delay(260L)
+    if (query.isNotBlank()) delay(260L)
     quietly { app.pinkieMemory.refresh(query) }
   }
 

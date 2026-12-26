@@ -67,10 +67,21 @@ fun PinkieApp(viewModel: MainViewModel) {
         LaunchedEffect(Unit) { viewModel.setOnboardingCompleted(true) }
         val connection by viewModel.gatewayConnectionDisplay.collectAsState()
         val table by app.timetable.state.collectAsState()
-        LaunchedEffect(connection.isConnected) {
-          if (!connection.isConnected) {
+        val host by viewModel.activeGatewayStableId.collectAsState()
+        val main by viewModel.mainSessionKey.collectAsState()
+        var opened by remember { mutableStateOf<String?>(null) }
+        LaunchedEffect(host, main, connection.isConnected) {
+          if (connection.isConnected && main.startsWith("agent:") && host != null && opened != host) {
+            viewModel.loadChat(phoneMain(main))
+            opened = host
+          }
+        }
+        LaunchedEffect(host, connection.isConnected) {
+          app.pinkieMemory.invalidate()
+          if (connection.isConnected) {
+            app.pinkieMemory.checkRouting()
+          } else {
             app.pinkieCards.invalidateTrust()
-            app.pinkieMemory.invalidate()
             app.pinkieCards.resetTimetableSync()
           }
         }
