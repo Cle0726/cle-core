@@ -234,6 +234,8 @@ internal fun HomeScreen(
       HomeSheet.MENU ->
         MenuSheet(
           app = app,
+          viewModel = viewModel,
+          connected = connection.isConnected,
           behind = behind,
           onClose = { sheet = null },
           onGuide = { sheet = HomeSheet.GUIDE },
@@ -518,6 +520,8 @@ private fun SheetRow(
 @Composable
 private fun MenuSheet(
   app: NodeApp,
+  viewModel: MainViewModel,
+  connected: Boolean,
   behind: HazeState,
   onClose: () -> Unit,
   onPlans: () -> Unit,
@@ -530,7 +534,14 @@ private fun MenuSheet(
   val uninvited by app.pinkie.uninvited.collectAsState()
   val trust by app.pinkieCards.fullTrust.collectAsState()
   val briefing by app.pinkieCards.briefing.collectAsState()
-  LaunchedEffect(Unit) { quietly { app.pinkieCards.refreshTrust() } }
+  val active by viewModel.activeGatewayStableId.collectAsState()
+  val computer by viewModel.serverName.collectAsState()
+  var reading by remember(active, connected) { mutableStateOf(connected) }
+  LaunchedEffect(active, connected) {
+    app.pinkieCards.invalidateTrust()
+    if (connected) quietly { app.pinkieCards.refreshTrust() }
+    reading = false
+  }
   LaunchedEffect(Unit) { quietly { app.pinkieCards.refreshBriefing() } }
   LaunchedEffect(Unit) { quietly { app.pinkie.refreshMembership() } }
   GlassSheet(behind = behind, onClose = onClose, title = session?.username.orEmpty()) {
@@ -542,10 +553,32 @@ private fun MenuSheet(
       }
       GlassGroup {
         var saving by remember { mutableStateOf("") }
-        SwitchRow("完全授权", on = trust, enabled = !action.busy, saving = action.busy && saving == "trust") { wanted ->
+        val known = trust.takeIf { connected && !reading }
+        val host = computer?.takeIf { it.isNotBlank() } ?: "当前电脑"
+        SwitchRow("完全访问", on = known, enabled = !action.busy, saving = action.busy && saving == "trust") { wanted ->
           saving = "trust"
           action.run { app.pinkieCards.setFullTrust(wanted) }
         }
+        val hint =
+          when {
+            !connected -> "连接电脑后可设置。"
+            reading || (known == null && action.busy) -> "正在读取这台电脑的设置…"
+            known == null -> "未能读取访问状态 · 点此重试"
+            known -> "$host · 已开启。命令和插件自动批准，任务不再发确认卡。可随时接管或在此关闭。"
+            else -> "$host · 开启后自动批准待处理和后续的命令、插件，发送和删除等操作不再逐次确认。"
+          }
+        Text(
+          hint,
+          color = LocalGlass.current.inkSoft,
+          style = MaterialTheme.typography.bodySmall,
+          modifier =
+            Modifier
+              .fillMaxWidth()
+              .clickable(enabled = connected && !reading && known == null && !action.busy) {
+                saving = "trust"
+                action.run { app.pinkieCards.refreshTrust() }
+              }.padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+        )
         GroupLine()
         SwitchRow("每日早晚报", on = briefing, enabled = !action.busy, saving = action.busy && saving == "briefing") { wanted ->
           saving = "briefing"

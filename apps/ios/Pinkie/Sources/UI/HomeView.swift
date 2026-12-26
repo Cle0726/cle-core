@@ -362,6 +362,8 @@ private struct MenuSheet: View {
     @State private var doing = Doing()
     @State private var saving = ""
     @State private var guide = false
+    @State private var readDevice: String?
+    private var host: String? { self.model.connection == .on ? self.model.computerId : nil }
     @Environment(\.dismiss) private var closeMenu
 
     var body: some View {
@@ -374,7 +376,12 @@ private struct MenuSheet: View {
                 self.closeMenu()
             }
         }
-        .task { try? await self.model.cards.refreshTrust() }
+        .task(id: self.host) {
+            self.readDevice = nil
+            guard let host = self.host else { return }
+            try? await self.model.cards.refreshTrust()
+            if !Task.isCancelled { self.readDevice = host }
+        }
         .task { try? await self.model.cards.refreshBriefing() }
         .task { await self.model.refreshMembership() }
     }
@@ -386,7 +393,7 @@ private struct MenuSheet: View {
                 Text(refused).font(.subheadline).padding(16).frame(maxWidth: .infinity, alignment: .leading).cell()
             }
             VStack(spacing: 0) {
-                self.switchRow("完全授权", on: self.model.cards.fullTrust) { try await self.model.cards.setFullTrust($0) }
+                self.accessRow
                 RowDivider()
                 self.switchRow("每日早晚报", on: self.model.cards.briefing) { try await self.model.cards.setBriefing($0) }
                 RowDivider()
@@ -404,6 +411,30 @@ private struct MenuSheet: View {
             }
             .cell()
             Problem(text: self.doing.problem)
+        }
+    }
+
+    private var accessRow: some View {
+        let ready = self.host != nil && self.readDevice == self.host
+        let full = ready ? self.model.cards.fullTrust : nil
+        let name = self.model.computers?.first { $0.id == self.host }?.name ?? "当前电脑"
+        return VStack(alignment: .leading, spacing: 0) {
+            self.switchRow("完全访问", on: full) { try await self.model.cards.setFullTrust($0) }
+            Group {
+                if self.host == nil {
+                    Text("连接电脑后可设置。")
+                } else if !ready || (full == nil && self.doing.busy) {
+                    Text("正在读取这台电脑的设置…")
+                } else if let full {
+                    Text(full ? "\(name) · 已开启。命令和插件自动批准，任务不再发确认卡。可随时接管或在此关闭。" : "\(name) · 开启后自动批准待处理和后续的命令、插件，发送和删除等操作不再逐次确认。")
+                } else {
+                    Button("未能读取访问状态 · 点此重试") {
+                        self.doing.run { try await self.model.cards.refreshTrust() }
+                    }
+                }
+            }
+            .font(.footnote).foregroundStyle(Glass.inkSoft)
+            .padding(.horizontal, 16).padding(.bottom, 16)
         }
     }
 

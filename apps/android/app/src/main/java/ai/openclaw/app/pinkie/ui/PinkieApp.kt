@@ -48,7 +48,10 @@ fun PinkieApp(viewModel: MainViewModel) {
       Backdrop {
         if (session == null) {
           // Nothing typed under one account is left for the next.
-          LaunchedEffect(Unit) { app.pinkieDraft.clear() }
+          LaunchedEffect(Unit) {
+            app.pinkieDraft.clear()
+            app.pinkieCards.invalidateTrust()
+          }
           if (first) {
             FirstLetter(returning = false) {
               prefs.edit().putBoolean("letter.read", true).apply()
@@ -64,7 +67,10 @@ fun PinkieApp(viewModel: MainViewModel) {
         val connection by viewModel.gatewayConnectionDisplay.collectAsState()
         val table by app.timetable.state.collectAsState()
         LaunchedEffect(connection.isConnected) {
-          if (!connection.isConnected) app.pinkieCards.resetTimetableSync()
+          if (!connection.isConnected) {
+            app.pinkieCards.invalidateTrust()
+            app.pinkieCards.resetTimetableSync()
+          }
         }
         LaunchedEffect(connection.isConnected, table) {
           if (!connection.isConnected) return@LaunchedEffect
