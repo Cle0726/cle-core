@@ -12,6 +12,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PinkieHomeTest {
+  @Test
+  fun lightSurvivesRelaunchAndKeepsTheOldTealChoice() {
+    assertEquals(Light.Mist, savedLight(null, false))
+    assertEquals(Light.Pine, savedLight(null, true))
+    assertEquals(Light.Iris, savedLight("Iris", true))
+    assertEquals(Light.Mist, savedLight("unknown", false))
+  }
+
   private fun session(
     key: String,
     at: Long = 0,

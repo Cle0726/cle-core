@@ -1,4 +1,4 @@
 <resources>
     <!-- What shows before the first frame: the same ground as the pages, so opening never flashes white. -->
-    <color name="pinkie_window">#110D0F</color>
+    <color name="pinkie_window">#121923</color>
 </resources>
