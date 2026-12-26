@@ -1,9 +1,10 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { render } from "lit";
+import { nothing, render } from "lit";
 import { describe, expect, it, vi } from "vitest";
 import { renderRunStatusBar } from "./run-status-bar.ts";
-import { describeRunStatus } from "./run-status-describe.ts";
+import { describeRunStatus, layoutFor } from "./run-status-describe.ts";
+import { createRunStatusRuntime } from "./run-status-runtime.ts";
 
 function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -46,6 +47,176 @@ describe("run status bar", () => {
     expect(action).toHaveBeenCalledWith("answer");
   });
 
+  it.each(["legacy-first", "native-first", "unknown-slot"] as const)(
+    "keeps one visual owner and the native status model for %s",
+    async (order) => {
+      const key = "__pinkieRunStatus";
+      const host = window as Window & { [key]?: unknown };
+      const previous = host[key];
+      delete host[key];
+      // Only the real Product API shape claims the visual bar. An unrelated
+      // value in the compatibility slot must not erase native progress.
+      const legacy = {
+        state: null,
+        describe: describeRunStatus,
+        layoutFor,
+        refresh: vi.fn(async () => {}),
+        render: vi.fn(),
+        verifyAlive: vi.fn(async () => {}),
+      };
+      const occupied = { refresh: vi.fn() };
+      if (order === "legacy-first") {
+        host[key] = legacy;
+      } else if (order === "unknown-slot") {
+        host[key] = occupied;
+      }
+      const emit = vi.fn();
+      const action = vi.fn();
+      const runtime = createRunStatusRuntime({
+        request: async (method) => (method === "pinkie.run.status" ? { active: true } : null),
+        onChange: () => {},
+        isActive: () => true,
+        emit,
+      });
+      const root = document.createElement("div");
+      document.body.append(root);
+      try {
+        await runtime.selectSession("agent:main:one");
+        runtime.event(
+          {
+            event: "agent",
+            payload: {
+              sessionKey: "agent:main:one",
+              stream: "lifecycle",
+              data: { phase: "start" },
+            },
+          },
+          1000,
+        );
+        runtime.event(
+          { event: "exec.approval.requested", payload: { sessionKey: "agent:main:one" } },
+          1000,
+        );
+        // The composer uses visible to suppress its generic progress
+        // fallback. A foreign owner hides only the native bar, not its model.
+        const view = runtime.view(2000);
+        expect(view.visible).toBe(true);
+        expect(view.kind).toBe("ask");
+        expect(runtime.backstage().status?.active).toBe(true);
+        render(renderRunStatusBar(view, action), root);
+        runtime.tick(2000);
+        if (order === "legacy-first") {
+          expect(root.querySelector(".pinkie-run-native")).toBeNull();
+          expect(host[key]).toBe(legacy);
+          expect(emit.mock.calls.filter(([name]) => name === "pinkie:run-view")).toHaveLength(0);
+        } else {
+          expect(root.querySelectorAll(".pinkie-run-native")).toHaveLength(1);
+          expect(emit.mock.calls.filter(([name]) => name === "pinkie:run-view")).toHaveLength(1);
+          if (order === "unknown-slot") {
+            expect(host[key]).toBe(occupied);
+            return;
+          }
+          const native = host[key];
+          expect(native).toBeDefined();
+          expect(native).not.toBe(legacy);
+          // The retained script's original early guard sees this bridge.
+          if (!host[key]) {
+            host[key] = legacy;
+          }
+          expect(host[key]).toBe(native);
+          const dot = root.querySelector<HTMLButtonElement>(".pk-run__dot")!;
+          dot.click();
+          expect(dot.getAttribute("aria-expanded")).toBe("true");
+          // If a different owner deliberately replaces the bridge, release
+          // the native disclosure as well, without touching that new owner.
+          host[key] = legacy;
+          emit.mockClear();
+          render(renderRunStatusBar(runtime.view(2000), action), root);
+          runtime.tick(2000);
+          expect(root.querySelector(".pinkie-run-native")).toBeNull();
+          expect(dot.getAttribute("aria-expanded")).toBe("false");
+          expect(emit.mock.calls.filter(([name]) => name === "pinkie:run-view")).toHaveLength(0);
+          const escape = new KeyboardEvent("keydown", {
+            key: "Escape",
+            bubbles: true,
+            cancelable: true,
+          });
+          document.body.dispatchEvent(escape);
+          expect(escape.defaultPrevented).toBe(false);
+          expect(host[key]).toBe(legacy);
+        }
+      } finally {
+        render(nothing, root);
+        root.remove();
+        runtime.dispose();
+        if (previous === undefined) {
+          delete host[key];
+        } else {
+          host[key] = previous;
+        }
+      }
+    },
+  );
+
+  it("owns only the empty private composer wrapper while the retained presentation is active", () => {
+    const key = "__pinkieRunStatus";
+    const host = window as Window & { [key]?: unknown };
+    const previous = host[key];
+    const legacy = {
+      state: null,
+      describe: describeRunStatus,
+      layoutFor,
+      refresh: vi.fn(async () => {}),
+      render: vi.fn(),
+      verifyAlive: vi.fn(async () => {}),
+    };
+    const shell = document.createElement("div");
+    shell.className = "agent-chat__composer-shell";
+    const wrapper = document.createElement("div");
+    wrapper.className = "pinkie-run-native-container";
+    const unrelated = document.createElement("div");
+    shell.append(wrapper, unrelated);
+    document.body.append(shell);
+    const view = describeRunStatus({
+      now: 2000,
+      live: { active: true, state: "asking", ask: { text: "继续？" }, startedAt: 1000 },
+    });
+    try {
+      host[key] = legacy;
+      render(renderRunStatusBar(view, vi.fn()), wrapper);
+      render(renderRunStatusBar(view, vi.fn()), unrelated);
+      expect(wrapper.hidden).toBe(true);
+      expect(wrapper.querySelector(".pk-run")).toBeNull();
+      expect(unrelated.hidden).toBe(false);
+      // An opaque slot is not a visual owner; native content and its wrapper
+      // come back without replacing the authoritatively occupied global.
+      host[key] = { refresh: vi.fn() };
+      render(renderRunStatusBar(view, vi.fn()), wrapper);
+      expect(wrapper.hidden).toBe(false);
+      expect(wrapper.querySelector(".pinkie-run-native")).not.toBeNull();
+      host[key] = legacy;
+      render(renderRunStatusBar(view, vi.fn()), wrapper);
+      expect(wrapper.hidden).toBe(true);
+      render(nothing, wrapper);
+      expect(wrapper.hidden).toBe(false);
+      // Never unhide a wrapper already hidden by its caller.
+      wrapper.hidden = true;
+      render(renderRunStatusBar(view, vi.fn()), wrapper);
+      delete host[key];
+      render(renderRunStatusBar(view, vi.fn()), wrapper);
+      expect(wrapper.hidden).toBe(true);
+    } finally {
+      render(nothing, wrapper);
+      render(nothing, unrelated);
+      shell.remove();
+      if (previous === undefined) {
+        delete host[key];
+      } else {
+        host[key] = previous;
+      }
+    }
+  });
+
   it("hides native and legacy status stickers in Metre without hiding the status text", () => {
     const style = document.createElement("style");
     style.textContent = readFileSync(
@@ -79,6 +250,158 @@ describe("run status bar", () => {
       document.documentElement.removeAttribute("data-laolao-mode");
       root.remove();
       style.remove();
+    }
+  });
+
+  it("uses the legacy non-Metre names and keeps Metre neutral", () => {
+    const root = document.createElement("div");
+    const mode = document.documentElement.getAttribute("data-laolao-mode");
+    const view = describeRunStatus({
+      now: 2000,
+      live: { active: true, state: "asking", ask: { text: "继续？" }, startedAt: 1000 },
+    });
+    try {
+      document.documentElement.setAttribute("data-laolao-mode", "project");
+      render(renderRunStatusBar(view, vi.fn()), root);
+      expect(root.querySelector(".pk-run")?.getAttribute("aria-label")).toBe("碧琪的进度");
+      expect(root.querySelector(".pk-run__dot")?.getAttribute("aria-label")).toBe(
+        "看看碧琪在做什么",
+      );
+      document.documentElement.setAttribute("data-laolao-mode", "metre");
+      render(renderRunStatusBar(view, vi.fn()), root);
+      expect(root.querySelector(".pk-run")?.getAttribute("aria-label")).toBe("运行进度");
+      expect(root.querySelector(".pk-run__dot")?.getAttribute("aria-label")).toBe("看看在做什么");
+    } finally {
+      if (mode === null) {
+        document.documentElement.removeAttribute("data-laolao-mode");
+      } else {
+        document.documentElement.setAttribute("data-laolao-mode", mode);
+      }
+      render(nothing, root);
+    }
+  });
+
+  it("closes from body focus, restores the opener and preserves unrelated focus", () => {
+    const root = document.createElement("div");
+    const outside = document.createElement("button");
+    document.body.append(root, outside);
+    const view = describeRunStatus({
+      now: 2000,
+      live: { active: true, state: "asking", ask: { text: "继续？" }, startedAt: 1000 },
+    });
+    const action = vi.fn();
+    const escape = (element: HTMLElement, options: KeyboardEventInit = {}) =>
+      element.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "Escape",
+          bubbles: true,
+          cancelable: true,
+          ...options,
+        }),
+      );
+    try {
+      render(renderRunStatusBar(view, action), root);
+      const section = root.querySelector(".pk-run")!;
+      const dot = root.querySelector<HTMLButtonElement>(".pk-run__dot")!;
+      dot.focus();
+      dot.click();
+      expect(section.classList.contains("is-open")).toBe(true);
+      expect(dot.getAttribute("aria-expanded")).toBe("true");
+      dot.blur();
+      expect(document.activeElement).toBe(document.body);
+      escape(document.body, { isComposing: true });
+      const imeFallback = new KeyboardEvent("keydown", { key: "Escape", bubbles: true });
+      Object.defineProperty(imeFallback, "keyCode", { value: 229 });
+      document.body.dispatchEvent(imeFallback);
+      const consumed = new KeyboardEvent("keydown", {
+        key: "Escape",
+        bubbles: true,
+        cancelable: true,
+      });
+      consumed.preventDefault();
+      document.body.dispatchEvent(consumed);
+      expect(section.classList.contains("is-open")).toBe(true);
+      escape(document.body);
+      expect(section.classList.contains("is-open")).toBe(false);
+      expect(dot.getAttribute("aria-expanded")).toBe("false");
+      expect(document.activeElement).toBe(dot);
+
+      dot.click();
+      outside.focus();
+      escape(outside);
+      expect(section.classList.contains("is-open")).toBe(false);
+      expect(document.activeElement).toBe(outside);
+      expect(action).not.toHaveBeenCalled();
+    } finally {
+      render(nothing, root);
+      outside.remove();
+      root.remove();
+    }
+  });
+
+  it("does not duplicate document handlers on rerender, and releases them on unmount", () => {
+    const root = document.createElement("div");
+    document.body.append(root);
+    const view = describeRunStatus({
+      now: 2000,
+      live: { active: true, state: "asking", ask: { text: "继续？" }, startedAt: 1000 },
+    });
+    const add = vi.spyOn(document, "addEventListener");
+    const remove = vi.spyOn(document, "removeEventListener");
+    try {
+      render(renderRunStatusBar(view, vi.fn()), root);
+      const dot = root.querySelector<HTMLButtonElement>(".pk-run__dot")!;
+      dot.click();
+      render(renderRunStatusBar({ ...view, text: "稍等" }, vi.fn()), root);
+      expect(root.querySelector(".pk-run__dot")).toBe(dot);
+      expect(dot.getAttribute("aria-expanded")).toBe("true");
+      expect(root.querySelector(".pk-run")?.classList.contains("is-open")).toBe(true);
+      const added = add.mock.calls.filter(([name]) => name === "keydown");
+      expect(added).toHaveLength(1);
+      render(nothing, root);
+      const removed = remove.mock.calls.filter(([name]) => name === "keydown");
+      expect(removed.some(([, handler]) => handler === added[0][1])).toBe(true);
+      const event = new KeyboardEvent("keydown", {
+        key: "Escape",
+        bubbles: true,
+        cancelable: true,
+      });
+      document.body.dispatchEvent(event);
+      expect(event.defaultPrevented).toBe(false);
+      expect(document.activeElement).not.toBe(dot);
+    } finally {
+      render(nothing, root);
+      add.mockRestore();
+      remove.mockRestore();
+      root.remove();
+    }
+  });
+
+  it("keeps only the latest narrow disclosure open across two panes", () => {
+    const first = document.createElement("div");
+    const second = document.createElement("div");
+    document.body.append(first, second);
+    const view = describeRunStatus({
+      now: 2000,
+      live: { active: true, state: "asking", ask: { text: "继续？" }, startedAt: 1000 },
+    });
+    try {
+      render(renderRunStatusBar(view, vi.fn()), first);
+      render(renderRunStatusBar(view, vi.fn()), second);
+      const a = first.querySelector<HTMLButtonElement>(".pk-run__dot")!;
+      const b = second.querySelector<HTMLButtonElement>(".pk-run__dot")!;
+      a.click();
+      b.click();
+      expect(a.getAttribute("aria-expanded")).toBe("false");
+      expect(b.getAttribute("aria-expanded")).toBe("true");
+      document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      expect(b.getAttribute("aria-expanded")).toBe("false");
+      expect(document.activeElement).toBe(b);
+    } finally {
+      render(nothing, first);
+      render(nothing, second);
+      first.remove();
+      second.remove();
     }
   });
 

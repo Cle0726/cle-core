@@ -213,6 +213,13 @@ html[data-laolao-mode="metre"] .pk-perm-pop .pk-perm-pop__btn {
   white-space: nowrap;
   flex-shrink: 0; /* 「不自动接着做」在弹层里折成两行（look.py 场景一轮） */
 }
+/* The other-approval rows are secondary controls, not the full-size card
+   actions or permission popover buttons. Match their legacy card-specific size. */
+html[data-laolao-mode="metre"] .exec-approval-card .pk-perm-q .pk-perm-q__btn {
+  min-height: 30px;
+  padding: 0 10px;
+  font-size: 12.5px;
+}
 html[data-laolao-mode="metre"] openclaw-exec-approval .exec-approval-actions .btn:hover,
 html[data-laolao-mode="metre"] .pk-perm-q .pk-perm-q__btn:hover,
 html[data-laolao-mode="metre"] .pk-perm-pop .pk-perm-pop__btn:hover {

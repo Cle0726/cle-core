@@ -31,7 +31,6 @@ export function createProgressPanels(options: Options) {
     detailSeq = 0;
   let statusPending = false,
     workPending = false,
-    statusNext = 0,
     workNext = 0,
     statusFailures = 0,
     lastActive = 0;
@@ -91,7 +90,7 @@ export function createProgressPanels(options: Options) {
     workSeq++;
     detailSeq++;
     statusPending = workPending = statusExpanded = workExpanded = false;
-    statusNext = workNext = lastActive = statusFailures = 0;
+    workNext = lastActive = statusFailures = 0;
     status = {};
     work = {};
     detailKey = detailText = "";
@@ -349,7 +348,6 @@ export function createProgressPanels(options: Options) {
     } finally {
       if (g === generation && seq === statusSeq) {
         statusPending = false;
-        statusNext = Date.now() + 900;
       }
     }
   }
@@ -381,7 +379,7 @@ export function createProgressPanels(options: Options) {
       }
     }
   }
-  function refresh(force = false) {
+  function refresh(force = false, kind: "both" | "status" | "work" = "both") {
     const key = options.enabled() ? options.session() : "";
     if (key !== session) {
       reset(key);
@@ -390,13 +388,17 @@ export function createProgressPanels(options: Options) {
       return;
     }
     const now = Date.now();
-    if (!statusPending && (force || now >= statusNext)) {
+    // The caller supplies the independent legacy 900ms status tick. Do not
+    // measure another 900ms from RPC completion: the next beat would be skipped.
+    if (kind !== "work" && !statusPending) {
       void refreshStatus(generation);
     }
-    if (!workPending && (force || now >= workNext)) {
+    if (kind !== "status" && !workPending && (force || now >= workNext)) {
       void refreshWork(generation);
     }
-    position();
+    if (kind !== "status") {
+      position();
+    }
   }
   return {
     refresh,
@@ -407,7 +409,6 @@ export function createProgressPanels(options: Options) {
       if (session === key) {
         statusSeq++;
         statusPending = false;
-        statusNext = 0;
         status = {};
         if (statusNode) {
           statusNode.hidden = true;

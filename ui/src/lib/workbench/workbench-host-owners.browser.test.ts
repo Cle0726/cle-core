@@ -236,3 +236,88 @@ it.each(["missing", "declined", "rejected"])(
     }
   },
 );
+
+it("delegates late tab-strip actions to a partial public owner without replay", async () => {
+  const url = location.href;
+  const html = document.documentElement;
+  const priorMode = html.dataset.laolaoMode;
+  const main = document.createElement("main");
+  main.className = "content content--chat";
+  main.innerHTML = '<div class="chat-workspace-rail"></div>';
+  const lifecycle: Record<string, unknown> = {};
+  let dispose: ReturnType<typeof install>;
+  try {
+    await page.viewport(1280, 800);
+    history.replaceState(null, "", "/chat?session=agent:project:late-tab-owner");
+    html.dataset.laolaoMode = "project";
+    document.body.append(main);
+    vi.stubGlobal("Pinkie", { workbench: { tabLifecycle: lifecycle } });
+    vi.stubGlobal("__laolaoSidebar", {
+      gwRequest: vi.fn(async (method: string) => {
+        switch (method) {
+          case "pinkie.fs.status":
+            return { root: "/synthetic", agentId: "project", name: "Synthetic" };
+          case "pinkie.fs.list":
+            return { entries: [] };
+          case "pinkie.fs.read":
+            return { kind: "binary" };
+          case "pinkie.fs.git":
+            return { repo: false, changes: [] };
+          case "pinkie.fs.find":
+            return { files: [] };
+          case "pinkie.ext.list":
+            return { items: [] };
+          default:
+            return {};
+        }
+      }),
+    });
+    dispose = install();
+    const api = (
+      window as unknown as {
+        __pinkieWorkbench: {
+          show(): Promise<boolean>;
+          open(path: string): Promise<void>;
+          state: { tabs: { path: string }[] };
+        };
+      }
+    )["__pinkieWorkbench"];
+    await api.show();
+    await api.open("a.bin");
+    const tabs = [...api.state.tabs];
+    const pinTab = vi.fn(() => true);
+    const closeTab = vi.fn();
+    const updateTabsOverflow = vi.fn();
+    Object.assign(lifecycle, { pinTab, closeTab, updateTabsOverflow });
+    document
+      .querySelector<HTMLElement>(".pk-wb-tab")!
+      .dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+    expect(pinTab).toHaveBeenCalledExactlyOnceWith(api.state, "a.bin");
+    document.querySelector<HTMLButtonElement>(".pk-wb-tab__close")!.click();
+    expect(closeTab).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ state: api.state }),
+      "a.bin",
+      undefined,
+    );
+    expect(api.state.tabs).toEqual(tabs);
+    const strip = document.querySelector<HTMLElement>(".pk-wb-tabs__list")!;
+    const more = document.querySelector<HTMLElement>(".pk-wb-tabs__more")!;
+    updateTabsOverflow.mockClear();
+    strip.dispatchEvent(new Event("scroll"));
+    expect(updateTabsOverflow).toHaveBeenCalledExactlyOnceWith(strip, more);
+    delete lifecycle.closeTab;
+    document.querySelector<HTMLButtonElement>(".pk-wb-tab__close")!.click();
+    expect(api.state.tabs).toHaveLength(0);
+    expect(closeTab).toHaveBeenCalledTimes(1);
+  } finally {
+    dispose?.();
+    vi.unstubAllGlobals();
+    main.remove();
+    history.replaceState(null, "", url);
+    if (priorMode === undefined) {
+      delete html.dataset.laolaoMode;
+    } else {
+      html.dataset.laolaoMode = priorMode;
+    }
+  }
+});

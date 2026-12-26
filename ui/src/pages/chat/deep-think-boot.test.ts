@@ -129,6 +129,37 @@ describe("four tiers", () => {
     expect(toasts).toEqual(["加强档已固定，之后发送都会使用"]);
   });
 
+  it("anchors the menu to the layout box rather than the trigger's transient press transform", () => {
+    boot = startDeepThink(makeTarget());
+    const button = nativeBtn()!;
+    button.style.transform = "matrix(0.97, 0, 0, 0.97, 0, 1)";
+    button.style.transformOrigin = "15px 14px";
+    // A 30×28 layout at (870,300) is visually translated by 1px and
+    // scaled around its center while the WebKit click is still settling.
+    const buttonRect = vi
+      .spyOn(button, "getBoundingClientRect")
+      .mockReturnValue(new DOMRect(870.45, 301.42, 29.1, 27.16));
+    const readRect = HTMLElement.prototype.getBoundingClientRect;
+    const shellRect = vi
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockImplementation(function (this: HTMLElement) {
+        return this.id === "pinkie-deep-think-menu"
+          ? new DOMRect(0, 0, 334, 220)
+          : readRect.call(this);
+      });
+    try {
+      button.click();
+      const shell = document.querySelector<HTMLElement>("#pinkie-deep-think-menu")!;
+      expect(Number.parseFloat(shell.style.left)).toBeCloseTo(566, 6);
+      expect(Number.parseFloat(shell.style.top)).toBeCloseTo(72, 6);
+      expect(button.style.transform).toBe("matrix(0.97, 0, 0, 0.97, 0, 1)");
+      expect(shell.querySelectorAll("[role='menu']")).toHaveLength(1);
+    } finally {
+      buttonRect.mockRestore();
+      shellRect.mockRestore();
+    }
+  });
+
   it("restores the published legacy menu structure and live tier explanation without dropping native ownership", () => {
     boot = startDeepThink(makeTarget());
     nativeBtn()!.click();
@@ -304,7 +335,7 @@ describe("legacy yield", () => {
     document.body.append(menu);
     polls[0]!();
     expect(nativeBtn()).toBeNull();
-    expect(stops).toBe(1);
+    expect(stops).toBe(2);
   });
 
   it("remounts after the composer is re-rendered", () => {
@@ -318,6 +349,74 @@ describe("legacy yield", () => {
   });
 });
 
+describe("independent status cadence", () => {
+  it("reads status every 900ms independent of composer ticks and RPC completion", async () => {
+    vi.useFakeTimers();
+    const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(false);
+    const start = Date.now();
+    const statusAt: number[] = [];
+    let hold = false;
+    let finish: (() => void) | undefined;
+    const request = vi.fn(async (method: string) => {
+      if (method !== "pinkie.deepThink.status") {
+        return { sessionKey: SESSION };
+      }
+      statusAt.push(Date.now() - start);
+      if (hold) {
+        return new Promise((resolve) => {
+          finish = () => resolve({});
+        });
+      }
+      return new Promise((resolve) => {
+        setTimeout(() => resolve({}), 25);
+      });
+    });
+    const periods: number[] = [];
+    const stopped: number[] = [];
+    const target = makeTarget({ __laolaoSidebar: { gwRequest: request } });
+    Object.assign((target.Pinkie as { domWatch: object }).domWatch, {
+      poll: (fn: () => void, ms: number) => {
+        periods.push(ms);
+        const timer = setInterval(fn, ms);
+        return {
+          stop() {
+            stopped.push(ms);
+            clearInterval(timer);
+          },
+        };
+      },
+    });
+    try {
+      boot = startDeepThink(target);
+      await vi.advanceTimersByTimeAsync(2725);
+      expect(statusAt).toEqual([900, 1800, 2700]);
+      expect(periods).toEqual([700, 900]);
+      hold = true;
+      await vi.advanceTimersByTimeAsync(2700);
+      expect(statusAt).toEqual([900, 1800, 2700, 3600]);
+      hold = false;
+      finish?.();
+      await vi.advanceTimersByTimeAsync(900);
+      expect(statusAt).toEqual([900, 1800, 2700, 3600, 6300]);
+      hidden.mockReturnValue(true);
+      await vi.advanceTimersByTimeAsync(1800);
+      expect(statusAt).toHaveLength(5);
+      hidden.mockReturnValue(false);
+      await vi.advanceTimersByTimeAsync(900);
+      expect(statusAt.at(-1)).toBe(9000);
+      boot!.dispose();
+      expect(stopped).toEqual([700, 900]);
+      await vi.advanceTimersByTimeAsync(1800);
+      expect(statusAt).toHaveLength(6);
+    } finally {
+      boot?.dispose();
+      boot = null;
+      hidden.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+});
+
 describe("cleanup (isolate: false)", () => {
   it("dispose retracts the global, button and listeners so a new boot can start", () => {
     const target = makeTarget();
@@ -327,7 +426,7 @@ describe("cleanup (isolate: false)", () => {
     boot = null;
     expect(Object.hasOwn(target.Pinkie as object, "deepThink")).toBe(false);
     expect(nativeBtn()).toBeNull();
-    expect(stops).toBe(1);
+    expect(stops).toBe(2);
     sendBtn().click();
     expect(sends).toBe(1);
     expect(calls).toEqual([]);
@@ -568,7 +667,7 @@ describe("laolao-web-gpt-collab.js coexistence", () => {
     expect(boot).not.toBeNull();
     expect(nativeBtn()).not.toBeNull();
     expect(Object.hasOwn(target.Pinkie as object, "deepThink")).toBe(true);
-    expect(polls).toHaveLength(1);
+    expect(polls).toHaveLength(2);
     await expectUntouchedSends();
   });
 
@@ -799,6 +898,67 @@ describe("laolao-web-gpt-collab.js coexistence", () => {
       expect(input.value).toBe(scenario.endsWith("draft") ? "新草稿" : "原始草稿");
     },
   );
+
+  it("observes only direct head/script ownership while a selected tier yields legacy WebGPT", () => {
+    const seen: Array<[Node, MutationObserverInit]> = [];
+    const disconnect = vi.fn();
+    let observed: MutationCallback | undefined;
+    const watchNode = (node: Node, options: MutationObserverInit) => {
+      seen.push([node, options]);
+    };
+    const target = makeTarget({ __laolaoWebGptPrepareNextTurn: () => true });
+    Object.assign((target.Pinkie as { domWatch: object }).domWatch, {
+      observe: (node: Node, callback: MutationCallback, options: MutationObserverInit) => {
+        observed = callback;
+        watchNode(node, options);
+        return { observe: watchNode, disconnect };
+      },
+    });
+    const parked = document.createElement("script");
+    parked.type = "application/x-pinkie-legacy";
+    parked.src = "/laolao-deep-think.js";
+    document.head.append(parked);
+    try {
+      boot = installDeepThink(target);
+      boot!.api.setTier("base");
+      const marker = document.querySelector("span.laolao-deep-think-btn.is-selected")!;
+      expect(marker.isConnected).toBe(true);
+      expect(seen).toContainEqual([document.head, { childList: true }]);
+      expect(seen).toContainEqual([parked, { attributes: true, attributeFilter: ["src", "type"] }]);
+      expect(
+        seen.every(([node, options]) => node !== document.documentElement && !options.subtree),
+      ).toBe(true);
+      // An unrelated head mutation must not suppress the selected tier.
+      const incoming = document.createElement("script");
+      incoming.type = "application/x-pinkie-legacy";
+      document.head.append(incoming);
+      try {
+        observed!([], {} as MutationObserver);
+        expect(marker.isConnected).toBe(true);
+        expect(seen).toContainEqual([
+          incoming,
+          { attributes: true, attributeFilter: ["src", "type"] },
+        ]);
+        const subscriptions = seen.length;
+        observed!([], {} as MutationObserver);
+        polls[0]!();
+        expect(seen).toHaveLength(subscriptions);
+      } finally {
+        incoming.remove();
+      }
+      // Promoting a parked legacy script must yield immediately, before the
+      // normal composer poll or another user send has a chance to run.
+      parked.type = "text/javascript";
+      observed!([], {} as MutationObserver);
+      expect(marker.isConnected).toBe(false);
+      expect(disconnect).toHaveBeenCalledTimes(1);
+      polls[0]!();
+      expect(nativeBtn()).toBeNull();
+      expect(parked.isConnected).toBe(true);
+    } finally {
+      parked.remove();
+    }
+  });
 
   it("drops its hidden marker on genuine legacy deep-think ownership", () => {
     const disconnect = vi.fn();

@@ -383,6 +383,7 @@ type LegacyRunStatusTestState = {
   live: { active: boolean };
   status: { active?: boolean; runId?: string; review?: { phase: string } } | null;
   conn: { online: boolean; attempt: number };
+  durations: Record<string, readonly number[] | undefined>;
 };
 type LegacyRunStatusTestApi = {
   readonly state: LegacyRunStatusTestState | null;
@@ -586,6 +587,93 @@ describe("retired run-status render and liveness compatibility", () => {
 });
 
 describe("legacy run-status read-only bridge", () => {
+  it("supports the screenshot driver's duration assignment and reset without sharing snapshots or persisting writes", async () => {
+    const T0 = 1_800_000_000_000;
+    const now = vi.spyOn(Date, "now").mockReturnValue(T0);
+    const storage = {
+      getItem: vi.fn(() => '{"review":[60000,60000,60000]}'),
+      setItem: vi.fn(),
+    } as unknown as Storage;
+    const runtime = createRunStatusRuntime({
+      request: async (method) =>
+        method === "pinkie.run.status" ? { active: true, review: { phase: "reviewing" } } : null,
+      onChange: () => {},
+      isActive: () => true,
+      storage,
+    });
+    try {
+      await runtime.selectSession(bridgeSession);
+      expect(runtime.view(T0)).toMatchObject({ kind: "review", slow: false });
+      const bridge = nativeLegacyBridge();
+      const before = bridge.state!;
+      // Exact direct-reader operations from run-status-shots.js lines 46 and 69.
+      const d = bridge.state!.durations;
+      const sample = [200, 200, 200];
+      d.review = sample;
+      sample[0] = 60_000;
+      await bridge.refresh();
+      expect(bridge.state!.durations.review).toEqual([200, 200, 200]);
+      expect(before.durations.review).toEqual([60_000, 60_000, 60_000]);
+      expect(runtime.view(T0 + 601)).toMatchObject({ kind: "review", tone: "slow", slow: true });
+      expect(Object.isFrozen(bridge.state)).toBe(true);
+      expect(Object.isFrozen(bridge.state!.live)).toBe(true);
+      expect(Object.isFrozen(bridge.state!.durations.review)).toBe(true);
+      for (const key of Object.keys(d)) {
+        delete d[key];
+      }
+      expect(bridge.state!.durations).toEqual({});
+      expect(runtime.view(T0 + 601)).toMatchObject({ kind: "review", slow: false });
+      expect(storage.setItem).not.toHaveBeenCalled();
+
+      // A captured handle can't change a subsequent session or another pane.
+      await runtime.selectSession("agent:metre:new-session");
+      expect(Reflect.set(d, "review", [10, 10, 10])).toBe(false);
+      expect(bridge.state!.durations.review).toEqual([60_000, 60_000, 60_000]);
+      expect(Reflect.set(bridge.state!.durations, "__proto__", [1])).toBe(false);
+      expect(Reflect.set(bridge.state!.durations, "review", ["bad"])).toBe(false);
+    } finally {
+      runtime.dispose();
+      now.mockRestore();
+    }
+  });
+
+  it("does not persist synthetic history on a subsequent measured phase transition", async () => {
+    const T0 = 1_800_000_000_000;
+    const now = vi.spyOn(Date, "now").mockReturnValue(T0);
+    const setItem = vi.fn();
+    const storage = {
+      getItem: () => '{"review":[60000,60000,60000]}',
+      setItem,
+    } as unknown as Storage;
+    let reviewing = true;
+    const runtime = createRunStatusRuntime({
+      request: async (method) =>
+        method === "pinkie.run.status"
+          ? { active: true, review: { phase: reviewing ? "reviewing" : "idle" } }
+          : null,
+      onChange: () => {},
+      isActive: () => true,
+      storage,
+    });
+    try {
+      await runtime.selectSession(bridgeSession);
+      expect(runtime.view(T0).kind).toBe("review");
+      const bridge = nativeLegacyBridge();
+      bridge.state!.durations.review = [200, 200, 200];
+      reviewing = false;
+      await bridge.refresh();
+      expect(runtime.view(T0 + 2001).kind).not.toBe("review");
+      expect(setItem).toHaveBeenCalledExactlyOnceWith(
+        "pinkie:run-status:durations:v1",
+        '{"review":[60000,60000,60000,2001]}',
+      );
+      expect(bridge.state!.durations.review).toEqual([200, 200, 200, 2001]);
+    } finally {
+      runtime.dispose();
+      now.mockRestore();
+    }
+  });
+
   it("publishes the pure model API for retired-script readers without changing the live runtime", async () => {
     const request = vi.fn(async () => null);
     const runtime = createRunStatusRuntime({ request, onChange: () => {}, isActive: () => true });
@@ -680,6 +768,47 @@ describe("legacy run-status read-only bridge", () => {
     expect(runStatusWindow[RUN_STATUS_KEY]).toBeUndefined();
   });
 
+  it("recursively freezes detached workflow arrays and live asks without freezing the gateway payload", async () => {
+    const status = {
+      active: true,
+      review: { phase: "reviewing" },
+      missing: ["原缺口"],
+      workflow: { stages: [{ label: "旧阶段", used: false }] },
+    };
+    const runtime = createRunStatusRuntime({
+      request: async (method) => (method === "pinkie.run.status" ? status : null),
+      onChange: () => {},
+      isActive: () => true,
+    });
+    try {
+      await runtime.selectSession(bridgeSession);
+      runtime.event(
+        { event: "exec.approval.requested", payload: { sessionKey: bridgeSession } },
+        1000,
+      );
+      const snapshot = nativeLegacyBridge().state as {
+        status: typeof status;
+        live: { ask: { text: string } };
+      };
+      expect(Object.isFrozen(snapshot.status.workflow.stages)).toBe(true);
+      expect(Object.isFrozen(snapshot.status.workflow.stages[0])).toBe(true);
+      expect(Object.isFrozen(snapshot.status.missing)).toBe(true);
+      expect(Object.isFrozen(snapshot.live.ask)).toBe(true);
+      expect(Reflect.set(snapshot.status.workflow.stages[0], "label", "污染")).toBe(false);
+      expect(Reflect.set(snapshot.status.missing, "0", "污染")).toBe(false);
+      expect(Reflect.set(snapshot.live.ask, "text", "污染")).toBe(false);
+      expect(Object.isFrozen(status.workflow.stages[0])).toBe(false);
+      status.workflow.stages[0].label = "新阶段";
+      expect(snapshot.status.workflow.stages[0].label).toBe("旧阶段");
+      expect(nativeLegacyBridge().state).toMatchObject({
+        status: { missing: ["原缺口"], workflow: { stages: [{ label: "新阶段" }] } },
+        live: { ask: { text: "碧琪想跑一条命令，可以吗？" } },
+      });
+    } finally {
+      runtime.dispose();
+    }
+  });
+
   it("selects the active runtime even when two panes have the same session key", async () => {
     let active = "a";
     const requestA = vi.fn(async (method: string) =>
@@ -705,8 +834,13 @@ describe("legacy run-status read-only bridge", () => {
       await b.selectSession("agent:metre:one");
       expect(runStatusWindow[RUN_STATUS_KEY]).toBe(bridge);
       expect(bridge.state?.status?.runId).toBe("a");
+      const aDurations = bridge.state!.durations;
+      aDurations.review = [200, 200, 200];
       active = "b";
       expect(bridge.state?.status?.runId).toBe("b");
+      expect(Reflect.set(aDurations, "review", [1, 1, 1])).toBe(false);
+      expect(Reflect.deleteProperty(aDurations, "review")).toBe(false);
+      expect(bridge.state!.durations).toEqual({});
       requestA.mockClear();
       requestB.mockClear();
       await bridge.refresh();

@@ -70,10 +70,52 @@ function executableLegacyScript(doc: Document, selector: string): boolean {
     /^(?:|module|(?:application|text)\/(?:javascript|ecmascript))$/i.test(script.type.trim()),
   );
 }
+/** The compositor's press animation is local to the trigger, not the menu.
+ * WebKit can dispatch click while translateY/scale is still sampled at the
+ * button's pressed state, even with the reduced-motion transition duration.
+ * Recover the trigger layout edges without stopping its animation or changing
+ * the fixed shell that the Metre popover consumer positions.
+ */
+function menuAnchorRect(anchor: HTMLButtonElement): Pick<DOMRect, "right" | "top"> {
+  const style = anchor.ownerDocument.defaultView?.getComputedStyle(anchor);
+  // Read the local transform before the geometry, in the same style sample.
+  const transform = style?.transform;
+  const origin = style?.transformOrigin.split(" ");
+  const rect = anchor.getBoundingClientRect();
+  if (!transform || transform === "none" || !origin) {
+    return rect;
+  }
+  // Computed CSS transform serializes the positive axis-aligned press
+  // scale/translation as a matrix. Leave any unrelated rotation/skew/3D
+  // perspective alone rather than guessing its layout edges.
+  const match = /^matrix\(([^)]+)\)$/.exec(transform);
+  const values = match?.[1].split(",").map(Number);
+  const ox = Number.parseFloat(origin[0]);
+  const oy = Number.parseFloat(origin[1]);
+  if (
+    values?.length !== 6 ||
+    !values.every(Number.isFinite) ||
+    !Number.isFinite(ox) ||
+    !Number.isFinite(oy)
+  ) {
+    return rect;
+  }
+  const [sx, skewY, skewX, sy, tx, ty] = values;
+  if (sx <= 0 || sy <= 0 || skewX !== 0 || skewY !== 0) {
+    return rect;
+  }
+  const left = rect.left - (1 - sx) * ox - tx;
+  return {
+    right: left + rect.width / sx,
+    top: rect.top - (1 - sy) * oy - ty,
+  };
+}
+
 const PANE = "openclaw-chat-pane";
 const MODES = new Set(["chat", "project", "thinking", "learning", "unrestricted", "metre"]);
 const MODE_SESSION = /^agent:(main|project|thinking|learning|unrestricted|metre):/;
 const POLL_MS = 700;
+const STATUS_POLL_MS = 900;
 const SPARK =
   `<svg class="${B}__spark laolao-deep-think-btn__spark" aria-hidden="true" viewBox="0 0 24 24">` +
   '<path d="M12 2.7l2.1 6.15L20.3 11l-6.2 2.15L12 19.3l-2.1-6.15L3.7 11l6.2-2.15L12 2.7Z"/>' +
@@ -281,7 +323,11 @@ export function startDeepThink(target: DeepThinkTarget): DeepThinkBoot | null {
   let disposed = false;
   let preparing = false;
   let collabMarker: HTMLElement | null = null;
-  let collabMarkerWatch: { disconnect?: () => void } | undefined;
+  type CollabMarkerWatch = {
+    disconnect?: () => void;
+    observe?: (target: Node, options: MutationObserverInit) => void;
+  };
+  let collabMarkerWatch: CollabMarkerWatch | undefined;
   const el = (tag: string, className: string, text?: string): HTMLElement => {
     const node = doc.createElement(tag);
     node.className = className;
@@ -539,7 +585,7 @@ export function startDeepThink(target: DeepThinkTarget): DeepThinkBoot | null {
     menu.append(panel);
     menu.style.visibility = "hidden";
     doc.body.append(menu);
-    const rect = anchor.getBoundingClientRect();
+    const rect = menuAnchorRect(anchor);
     // The fixed shell has the panel’s explicit layout width, independent
     // of its entrance scale animation. Position the final bounds.
     const box = menu.getBoundingClientRect();
@@ -605,18 +651,39 @@ export function startDeepThink(target: DeepThinkTarget): DeepThinkBoot | null {
               target: Node,
               callback: MutationCallback,
               options: MutationObserverInit,
-            ) => { disconnect?: () => void } | undefined;
+            ) => CollabMarkerWatch | undefined;
           }
         | undefined;
+      // The legacy script publishes its ownership stylesheet directly in head.
+      // Observe those direct additions, plus src/type on individual scripts
+      // (including parked tags). Never watch the streaming conversation tree;
+      // the existing composer poll and send guard cover other late ownership.
+      const observedScripts = new WeakSet<HTMLScriptElement>();
+      const watchScripts = () => {
+        for (const script of doc.querySelectorAll<HTMLScriptElement>(
+          `head > script, ${DEEP_THINK_SCRIPT}`,
+        )) {
+          if (!observedScripts.has(script)) {
+            observedScripts.add(script);
+            collabMarkerWatch?.observe?.(script, {
+              attributes: true,
+              attributeFilter: ["src", "type"],
+            });
+          }
+        }
+      };
       collabMarkerWatch = domWatch?.observe?.(
-        doc.documentElement,
+        doc.head,
         () => {
           if (legacyActive()) {
             dropCollabMarker();
+          } else {
+            watchScripts();
           }
         },
-        { childList: true, subtree: true, attributes: true, attributeFilter: ["src", "type"] },
+        { childList: true },
       );
+      watchScripts();
     }
   };
   const unmount = () => {
@@ -917,6 +984,15 @@ export function startDeepThink(target: DeepThinkTarget): DeepThinkBoot | null {
       return result;
     },
   });
+  let watch: ReturnType<Poll>;
+  let statusWatch: ReturnType<Poll>;
+  const stopPolling = () => {
+    const mountPoll = watch;
+    const statusPoll = statusWatch;
+    watch = statusWatch = undefined;
+    mountPoll?.stop?.();
+    statusPoll?.stop?.();
+  };
   const dispose = () => {
     if (disposed) {
       return;
@@ -929,7 +1005,7 @@ export function startDeepThink(target: DeepThinkTarget): DeepThinkBoot | null {
     doc.removeEventListener("click", onClick, true);
     doc.removeEventListener("keydown", onKeydown, true);
     doc.removeEventListener("pointerdown", onPointerdown, true);
-    watch?.stop?.();
+    stopPolling();
     unmount();
     if (Object.getOwnPropertyDescriptor(pinkie, "deepThink")?.get?.() === api) {
       Reflect.deleteProperty(pinkie, "deepThink");
@@ -945,14 +1021,27 @@ export function startDeepThink(target: DeepThinkTarget): DeepThinkBoot | null {
   });
 
   const poll = (pinkie.domWatch as { poll?: Poll } | undefined)?.poll;
-  const watch = poll?.(() => {
+  const yieldToLegacy = () => {
+    panels.reset();
+    stopPolling();
+  };
+  watch = poll?.(() => {
     if (!mount() && legacyActive()) {
-      panels.reset();
-      watch?.stop?.();
+      yieldToLegacy();
     } else {
-      panels.refresh();
+      panels.refresh(false, "work");
     }
   }, POLL_MS);
+  // Legacy progress has its own 900ms clock, independent of composer re-render
+  // and work polling. The panel's pending/lease guards coalesce slow reads.
+  statusWatch = poll?.(() => {
+    if (legacyActive()) {
+      unmount();
+      yieldToLegacy();
+    } else {
+      panels.refresh(false, "status");
+    }
+  }, STATUS_POLL_MS);
 
   mount();
 

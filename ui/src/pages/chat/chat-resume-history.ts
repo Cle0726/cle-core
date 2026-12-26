@@ -1,5 +1,6 @@
 // Read-only gateway paging for the native resume bridge. Offsets count persisted
 // rows (not the projected messages we can actually show).
+import { isValidTuningValue } from "../../lib/tuning-config.ts";
 import { isInternalUserRow, pinkieHistoryMessageKey, userText } from "./chat-timeline.ts";
 
 export type ResumePagination = {
@@ -184,6 +185,26 @@ function visibleUniqueRows(messages: unknown[]): unknown[] {
   });
 }
 
+type HistoryTuningKey =
+  | "history.pageSize"
+  | "history.maxChars"
+  | "history.liveWindow"
+  | "history.scanPages";
+
+function historyTuning(target: ResumeTarget, key: HistoryTuningKey, fallback: number): number {
+  // Follow the shared native/legacy tuning owner, including late hydration.
+  // A malformed compatibility bridge must not bypass the configured bounds.
+  const win = target.pane.ownerDocument.defaultView as
+    | (Window & { PinkieTuning?: { num?: (key: string, fallback: number) => unknown } })
+    | null;
+  try {
+    const value = win?.PinkieTuning?.num?.(key, fallback);
+    return typeof value === "number" && isValidTuningValue(key, value) ? value : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
 async function readPage(target: ResumeTarget, offset: number, includeDeliveryEvidence = false) {
   const { key } = target;
   const agentId = /^agent:([^:]+):/u.exec(key)?.[1];
@@ -192,8 +213,8 @@ async function readPage(target: ResumeTarget, offset: number, includeDeliveryEvi
       sessionKey: key,
       ...(agentId ? { agentId } : {}),
       offset,
-      limit: 128,
-      maxChars: 240000,
+      limit: historyTuning(target, "history.pageSize", 128),
+      maxChars: historyTuning(target, "history.maxChars", 240000),
     }),
   );
   if (!target.current() || !Array.isArray(page.messages)) {
@@ -251,6 +272,8 @@ export async function readResumePage(target: ResumeTarget, offset: number) {
  * visible row counts. A reset between pages requires retrying the entire snapshot
  * once: never compose rows from two incarnations. */
 export async function readResumeRecoveryHistory(target: ResumeTarget) {
+  const scanPages = historyTuning(target, "history.scanPages", 12);
+  const liveWindow = historyTuning(target, "history.liveWindow", 512);
   for (let attempt = 0; attempt < 2; attempt++) {
     let messages: unknown[] = [];
     const deliveryEvidence: unknown[] = [];
@@ -259,7 +282,7 @@ export async function readResumeRecoveryHistory(target: ResumeTarget) {
     let totalMessages: number | undefined;
     let windowReset = false;
     let invalidated = false;
-    for (let pageIndex = 0; pageIndex < 12; pageIndex++) {
+    for (let pageIndex = 0; pageIndex < scanPages; pageIndex++) {
       const page = await readPage(target, offset, true);
       if (!page) {
         return null;
@@ -278,7 +301,11 @@ export async function readResumeRecoveryHistory(target: ResumeTarget) {
       messages = visibleUniqueRows([...page.messages, ...messages]);
       deliveryEvidence.unshift(...page.deliveryEvidence);
       const hasUser = messages.some((row) => String(record(row).role).toLowerCase() === "user");
-      if (!pagination.hasMore || (messages.length >= 512 && hasUser) || pageIndex === 11) {
+      if (
+        !pagination.hasMore ||
+        (messages.length >= liveWindow && hasUser) ||
+        pageIndex === scanPages - 1
+      ) {
         return {
           messages,
           deliveryEvidence,
@@ -423,7 +450,8 @@ export async function prependEarlier(target: ResumeTarget): Promise<boolean> {
     );
   }
   let offset = paging.nextOffset;
-  for (let i = 0; i < 12; i++) {
+  const scanPages = historyTuning(target, "history.scanPages", 12);
+  for (let i = 0; i < scanPages; i++) {
     const page = await readResumePage(target, offset);
     if (!page || before !== state.chatMessages || state.chatHistoryPagination !== paging) {
       return false;
@@ -437,7 +465,7 @@ export async function prependEarlier(target: ResumeTarget): Promise<boolean> {
       known.add(key);
       return true;
     });
-    if (!earlier.length && page.pagination.hasMore && i < 11) {
+    if (!earlier.length && page.pagination.hasMore && i < scanPages - 1) {
       offset = page.pagination.nextOffset!;
       continue;
     }

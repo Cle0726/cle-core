@@ -53,7 +53,7 @@ function harness(handler: (method: string, params: Record<string, unknown>) => P
   const events = new EventTarget(),
     request = vi.fn(handler),
     route = { search: `?session=${A}` };
-  let poll = () => {};
+  const polls = new Map<number, () => void>();
   const target: DeepThinkTarget = {
     document,
     location: route,
@@ -63,8 +63,8 @@ function harness(handler: (method: string, params: Record<string, unknown>) => P
     removeEventListener: events.removeEventListener.bind(events),
     Pinkie: {
       domWatch: {
-        poll: (cb: () => void) => {
-          poll = cb;
+        poll: (cb: () => void, ms: number) => {
+          polls.set(ms, cb);
           return { stop: vi.fn() };
         },
       },
@@ -77,7 +77,10 @@ function harness(handler: (method: string, params: Record<string, unknown>) => P
     target,
     request,
     route,
-    poll: () => poll(),
+    poll: () => {
+      polls.get(900)?.();
+      polls.get(700)?.();
+    },
     switchTo(key: string) {
       route.search = `?session=${key}`;
       events.dispatchEvent(new Event("pinkie:session-selected"));
@@ -86,6 +89,10 @@ function harness(handler: (method: string, params: Record<string, unknown>) => P
 }
 beforeEach(() => {
   localStorage.clear();
+  // isolate:false shares the document across suites; the fixture starts
+  // on agent:main:A, never in a prior suite's Metre/project mode.
+  document.documentElement.removeAttribute("data-laolao-mode");
+  document.documentElement.removeAttribute("data-pinkie-work");
   document.body.innerHTML =
     '<div class="agent-chat__composer-actions"><button class="chat-send-btn" aria-label="发送"></button></div>';
 });

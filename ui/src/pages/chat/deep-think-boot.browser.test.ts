@@ -1,6 +1,7 @@
 import { expect, it } from "vitest";
 import { page } from "vitest/browser";
 import { startDeepThink } from "./deep-think-boot.ts";
+import panelCss from "../../lib/deep-think/panels.css?inline";
 import css from "../../styles/boot/745-deep-think.css?inline";
 import nightSkin from "../../styles/skin-night.css?inline";
 import skin from "../../styles/skin-theme.css?inline";
@@ -86,7 +87,7 @@ it.each([false, true])(
     const doc = frame.contentDocument!;
     const win = frame.contentWindow!;
     const style = doc.createElement("style");
-    style.textContent = skin + "\n" + nightSkin + "\n" + css;
+    style.textContent = skin + "\n" + nightSkin + "\n" + panelCss + "\n" + css;
     doc.head.append(style);
     doc.documentElement.dataset.laolaoMode = "thinking";
     doc.documentElement.dataset.themeMode = night ? "dark" : "light";
@@ -105,6 +106,15 @@ it.each([false, true])(
       expect(button.matches(".laolao-deep-think-btn[data-native-deep-think]")).toBe(true);
       expect(win.getComputedStyle(button).gridColumn).toBe("11");
       expect(button.getBoundingClientRect().height).toBe(28);
+      // The owner marker is shared by the inline trigger and fixed panels.
+      // The inline composer control must not acquire the panel's overlay layer.
+      expect(win.getComputedStyle(button).zIndex).toBe("auto");
+      const bounds = button.getBoundingClientRect();
+      const sibling = doc.createElement("button");
+      sibling.style.cssText = `position: fixed; z-index: 1; left: ${bounds.x}px; top: ${bounds.y}px; width: 14px; height: 28px`;
+      doc.body.append(sibling);
+      expect(doc.elementFromPoint(bounds.x + 7, bounds.y + 14)).toBe(sibling);
+      sibling.remove();
       const spark = button.querySelector("svg")!;
       const computed = win.getComputedStyle(spark);
       expect(spark.getBoundingClientRect().width).toBe(16);
@@ -135,7 +145,7 @@ it.each([
     const doc = frame.contentDocument!;
     const win = frame.contentWindow!;
     const style = doc.createElement("style");
-    style.textContent = skin + "\n" + nightSkin + "\n" + css;
+    style.textContent = skin + "\n" + nightSkin + "\n" + panelCss + "\n" + css;
     doc.head.append(style);
     doc.documentElement.dataset.laolaoMode = "thinking";
     doc.documentElement.dataset.themeMode = night ? "dark" : "light";
@@ -156,6 +166,7 @@ it.each([
       const outer = doc.querySelector<HTMLElement>("#pinkie-deep-think-menu")!;
       const inner = doc.querySelector<HTMLElement>("#laolao-deep-think-menu")!;
       expect(outer.contains(inner)).toBe(true);
+      expect(win.getComputedStyle(outer).zIndex).toBe("2147483000");
       expect(doc.querySelectorAll("[role='menu']")).toHaveLength(1);
       await Promise.all(
         inner.getAnimations({ subtree: true }).map((animation) => animation.finished),
@@ -203,6 +214,61 @@ it.each([
   },
 );
 
+it("keeps the real menu on the unpressed layout anchor during composer press motion", async () => {
+  await page.viewport(1280, 800);
+  const frame = document.createElement("iframe");
+  frame.style.cssText = "width:1280px;height:800px;border:0";
+  document.body.append(frame);
+  const doc = frame.contentDocument!;
+  const win = frame.contentWindow!;
+  const style = doc.createElement("style");
+  style.textContent = css;
+  doc.head.append(style);
+  doc.body.innerHTML = `<div class="agent-chat__composer-actions" style="position:fixed;left:1000px;top:440px"></div>`;
+  const events = new EventTarget();
+  const boot = startDeepThink({
+    document: doc,
+    location: { search: "?session=agent:thinking:press-anchor" },
+    addEventListener: events.addEventListener.bind(events),
+    removeEventListener: events.removeEventListener.bind(events),
+    Pinkie: {},
+    __pinkieMotion: { reduce: true },
+  });
+  try {
+    const button = doc.querySelector<HTMLButtonElement>(".pinkie-deep-think__btn")!;
+    button.style.height = "28px";
+    button.style.margin = "0";
+    button.style.transition = "none";
+    button.style.transformOrigin = "15px 14px";
+    const stable = button.getBoundingClientRect();
+    // Keep the actual native motion declaration applied during the click to
+    // reproduce WebKit's stale press sample deterministically in Chromium too.
+    button.style.transform = "translate3d(0, 1px, 0) scale(0.97)";
+    const pressed = button.getBoundingClientRect();
+    expect(pressed.right).toBeLessThan(stable.right);
+    expect(pressed.top).toBeGreaterThan(stable.top);
+    button.click();
+    const shell = doc.querySelector<HTMLElement>("#pinkie-deep-think-menu")!;
+    const menu = doc.querySelector<HTMLElement>("#laolao-deep-think-menu")!;
+    await Promise.all(menu.getAnimations({ subtree: true }).map((a) => a.finished));
+    const bounds = menu.getBoundingClientRect();
+    expect(bounds.right).toBe(stable.right);
+    expect(bounds.bottom).toBe(stable.top - 8);
+    expect(shell.getBoundingClientRect().toJSON()).toEqual(bounds.toJSON());
+    expect(button.getBoundingClientRect().toJSON()).toEqual(pressed.toJSON());
+    expect(win.getComputedStyle(button).transform).not.toBe("none");
+    // Existing consumers can still reposition the shell while it is open.
+    shell.style.left = "22px";
+    expect(menu.getBoundingClientRect().x).toBe(22);
+    button.click();
+    expect(shell.isConnected).toBe(false);
+    expect(menu.isConnected).toBe(false);
+  } finally {
+    boot?.dispose();
+    frame.remove();
+  }
+});
+
 function rgba(value: string): number[] {
   const channels = value.match(/[\d.]+/g)?.map(Number) ?? [];
   expect(channels.length).toBeGreaterThanOrEqual(3);
@@ -247,7 +313,7 @@ it.each(["data-theme-mode", "data-pinkie-night"])(
       <div class="agent-chat__composer-actions"></div><button style="position:fixed;bottom:10px;right:10px">离开思考按钮</button>`;
     document.body.append(fixture);
     const style = document.createElement("style");
-    style.textContent = skin + "\n" + nightSkin + "\n" + css;
+    style.textContent = skin + "\n" + nightSkin + "\n" + panelCss + "\n" + css;
     document.head.append(style);
     const events = new EventTarget();
     const boot = startDeepThink({
@@ -339,7 +405,6 @@ it.each([false, true])(
     document.body.append(frame);
     const doc = frame.contentDocument!;
     const win = frame.contentWindow!;
-    const panelCss = (await import("../../lib/deep-think/panels.css?inline")).default;
     const { createProgressPanels } = await import("../../lib/deep-think/panels.ts");
     const style = doc.createElement("style");
     style.textContent =
@@ -385,6 +450,13 @@ it.each([false, true])(
       summary.click();
       expect(summary.getAttribute("aria-expanded")).toBe("true");
       expect(panel.offsetWidth).toBe(360);
+      expect(win.getComputedStyle(panel).zIndex).toBe("2147482800");
+      const modal = doc.createElement("div");
+      modal.className = "laolao-modal-mask";
+      doc.body.append(modal);
+      expect(win.getComputedStyle(panel).zIndex).toBe("99997");
+      modal.remove();
+      expect(win.getComputedStyle(panel).zIndex).toBe("2147482800");
       expect(win.getComputedStyle(panel).borderRadius).toBe("16px");
       expect(win.getComputedStyle(panel).backgroundImage).toBe(
         "linear-gradient(145deg, rgba(255, 252, 253, 0.9), rgba(249, 226, 239, 0.84))",

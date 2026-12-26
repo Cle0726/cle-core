@@ -169,3 +169,59 @@ it("shares Three's host loader with the native stage, without importing a legacy
     vi.unstubAllGlobals();
   }
 });
+
+it("paints the external session only after its catalog and once per refresh", async () => {
+  const url = location.href;
+  const mode = document.documentElement.getAttribute("data-laolao-mode");
+  history.replaceState(null, "", "/chat?session=agent:metre:abc");
+  document.documentElement.setAttribute("data-laolao-mode", "metre");
+  const root = document.createElement("div");
+  root.className = "chat-main";
+  document.body.append(root);
+  let finish!: (value: unknown) => void;
+  const catalog = new Promise((resolve) => {
+    finish = resolve;
+  });
+  const view = {
+    pref: { engine: "codex-2", model: "model", threadId: "t1" },
+    summary: { status: "done", items: [], changes: [] },
+  };
+  const gwRequest = vi.fn(async (method: string) =>
+    method === "pinkie.engines.catalog" ? catalog : view,
+  );
+  vi.stubGlobal("__laolaoSidebar", { gwRequest });
+  vi.stubGlobal("Pinkie", {});
+  const boot = installMetreEngine()!;
+  try {
+    const paint = vi.spyOn(boot.stage, "paint");
+    const read = boot.refresh();
+    await vi.waitFor(() => expect(gwRequest).toHaveBeenCalledTimes(2));
+    expect(paint).not.toHaveBeenCalled();
+    finish({
+      enabled: true,
+      engines: [{ id: "codex-2", name: "Codex · Account", state: "ready" }],
+    });
+    await read;
+    expect(paint).toHaveBeenCalledTimes(1);
+    expect(boot.stage.element?.querySelector(".pk-eng-chip__name")?.textContent).toBe(
+      "Codex · Account",
+    );
+    await boot.refresh();
+    expect(paint).toHaveBeenCalledTimes(2);
+    expect(gwRequest.mock.calls.map(([method]) => method)).toEqual([
+      "pinkie.engines.session",
+      "pinkie.engines.catalog",
+      "pinkie.engines.session",
+    ]);
+  } finally {
+    boot.dispose();
+    vi.unstubAllGlobals();
+    root.remove();
+    history.replaceState(null, "", url);
+    if (mode === null) {
+      document.documentElement.removeAttribute("data-laolao-mode");
+    } else {
+      document.documentElement.setAttribute("data-laolao-mode", mode);
+    }
+  }
+});

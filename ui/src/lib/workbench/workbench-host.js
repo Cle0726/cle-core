@@ -204,7 +204,11 @@ export function mountNativeWorkbench(life, loadWorkbenchMonaco) {
     snapshot.terminals = terminalContext.snapshot(key, state.root);
     return snapshot;
   }
-  function publishContext(forMessage = false, key = sessionKey(), closed = false) {
+  function publishContext(forMessage, requestedKey, closed = false) {
+    // Resolve an omitted key inside the workbench's own scope. Keeping this
+    // call out of the default parameter prevents the production bundle from
+    // binding it to another module's session reader.
+    const key = requestedKey === undefined ? sessionKey() : requestedKey;
     if (!/^agent:(project|learning|unrestricted|metre):/.test(key)) {
       return Promise.resolve();
     }
@@ -218,6 +222,9 @@ export function mountNativeWorkbench(life, loadWorkbenchMonaco) {
         const snapshot = closed ? { active: false } : workbenchSnapshot(key);
         const signature = JSON.stringify(snapshot),
           previous = contextSent.get(key);
+        if (!forMessage && !closed && !snapshot.active && !previous) {
+          return;
+        }
         if (
           !forMessage &&
           previous?.signature === signature &&
@@ -240,7 +247,7 @@ export function mountNativeWorkbench(life, loadWorkbenchMonaco) {
       contextBusy--;
     });
   }
-  const contextSoon = debounce(() => void publishContext().catch(() => {}), 180);
+  const contextSoon = debounce(() => void publishContext(false, sessionKey()).catch(() => {}), 180);
   // 聊天发送流程会等待这一帧现场同步完成，避免用户刚运行出错就发送时读到旧状态。
   api.flushContext = async (key) => {
     if (
@@ -567,8 +574,15 @@ export function mountNativeWorkbench(life, loadWorkbenchMonaco) {
     }
     contextSoon();
   }
-  const persistTabs = () => core.persistTabs(store, state);
-  const restoreTabs = () => core.restoreTabs(store, state, activate);
+  // Resolve each method at call time: a legacy host or a later boot can publish
+  // a partial owner after this shell has been mounted. A claimed operation never
+  // falls through, even when the public owner rejects or returns undefined.
+  const tabMethod = (name) => {
+    const registered = window.Pinkie?.workbench?.tabLifecycle?.[name];
+    return typeof registered === "function" ? registered : tabLifecycle[name];
+  };
+  const persistTabs = () => tabMethod("persistTabs")(store, state);
+  const restoreTabs = () => tabMethod("restoreTabs")(store, state, activate);
   /* ───────── 资源管理器 ───────── */
   const loadingDirs = new Set();
   function treeContext() {
@@ -1296,12 +1310,10 @@ export function mountNativeWorkbench(life, loadWorkbenchMonaco) {
   const findTab = (path) => core.findTab(state, path);
 
   async function openFile(path, options = {}) {
-    const registered = window.Pinkie?.workbench?.tabLifecycle?.openFile;
-    const open = typeof registered === "function" ? registered : core.openFile;
-    return open({ state, activate, disposeTab }, path, options);
+    return tabMethod("openFile")({ state, activate, disposeTab }, path, options);
   }
   const pinTab = (path) => {
-    if (core.pinTab(state, path)) {
+    if (tabMethod("pinTab")(state, path)) {
       renderTabs();
     }
   };
@@ -1557,7 +1569,7 @@ export function mountNativeWorkbench(life, loadWorkbenchMonaco) {
     } catch {}
   }
   const closeTab = (path, force) =>
-    tabLifecycle.closeTab(
+    tabMethod("closeTab")(
       {
         state,
         editor,
@@ -1576,7 +1588,7 @@ export function mountNativeWorkbench(life, loadWorkbenchMonaco) {
       force,
     );
   const closeAllTabs = (force) =>
-    tabLifecycle.closeAllTabs(
+    tabMethod("closeAllTabs")(
       {
         state,
         editor,
@@ -1760,7 +1772,7 @@ export function mountNativeWorkbench(life, loadWorkbenchMonaco) {
     return core.openDiff({ state, rpc, toast, loadMonaco, createModelFromText, openDiffTab }, path);
   }
   function openDiffTab(spec) {
-    return core.openDiffTab({ state, activate, disposeTab }, spec);
+    return tabMethod("openDiffTab")({ state, activate, disposeTab }, spec);
   }
   async function refreshGit() {
     if (!state.key || !state.visible) {

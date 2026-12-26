@@ -40,6 +40,8 @@ const REFRESH_EVENTS = [
 const BOARD_OPEN_ATTR = "data-metre-board";
 const REFRESH_DEBOUNCE_MS = 400;
 const PANEL_REFRESH_INTERVAL_MS = 1000;
+const PANEL_SLOW_READ_MS = 8000;
+const PANEL_SLOW_UPDATE_MS = 5000;
 
 /** The published legacy consumers need the session identity and display state only. */
 export interface MetreBoardLegacySession {
@@ -127,6 +129,9 @@ export function startMetreBoardBoot(
   let panelLost = false;
   let panelFlight: Promise<void> | null = null;
   let panelReadAt = -Infinity;
+  let panelAcceptedAt: number | null = null;
+  type SlowRead = { timer: ReturnType<typeof setTimeout> | 0 };
+  let panelSlowRead: SlowRead | null = null;
   let panelAgain = false;
   let panelWatch: ReturnType<typeof setTimeout> | 0 = 0;
   const sessionKey = () => {
@@ -197,6 +202,19 @@ export function startMetreBoardBoot(
         target.Pinkie as { threadEvents?: { timelineEntries?(key: string): unknown[] } } | undefined
       )?.threadEvents?.timelineEntries?.(key) || [],
   });
+  // A slow timer belongs to one read, not just its session key. A previous
+  // request settling after session selection/reconnect cannot cancel the new
+  // owner's timer or clear its notice.
+  const stopSlowRead = (read = panelSlowRead) => {
+    if (!read || panelSlowRead !== read) {
+      return;
+    }
+    if (read.timer) {
+      target.clearTimeout(read.timer);
+    }
+    panelSlowRead = null;
+    panel.clearSlowRead();
+  };
   // Keep the last accepted data visible, but label an RPC failure differently
   // from a real connection loss. An initial failure has no snapshot to dim.
   const markPanelStale = (reason: BoardPanelStaleReason) => {
@@ -204,6 +222,7 @@ export function startMetreBoardBoot(
     if (!key || !host()?.isOpen || !isMetre() || !isBoardOpen() || yieldedToLegacy()) {
       return;
     }
+    stopSlowRead();
     panelStale = true;
     panelLost = reason === "lost";
     if (panelData) {
@@ -216,11 +235,17 @@ export function startMetreBoardBoot(
     const key = sessionKey(),
       requested = generation;
     if (!key) {
-      panel.reset("先在首页发一句话");
+      panel.reset("先在首页发一句话", "先打开 Metre 会话");
       return;
     }
     if (panelFlight) {
       return panelFlight;
+    }
+    // Render the live loading/rest state before the first request. The host
+    // skeleton is only for boot without a data controller. Reopening a board
+    // with an accepted snapshot or stale notice must leave that frame intact.
+    if (!panelData && !panelStale) {
+      panel.reset();
     }
     const owned = () =>
       !disposed &&
@@ -231,9 +256,38 @@ export function startMetreBoardBoot(
       host()?.isOpen === true &&
       key === sessionKey();
     panelReadAt = now();
+    const startedAt = panelReadAt;
+    stopSlowRead();
+    const read: SlowRead = { timer: 0 };
+    panelSlowRead = read;
+    const slowTick = () => {
+      read.timer = 0;
+      if (panelSlowRead !== read) {
+        return;
+      }
+      if (!owned() || panelStale) {
+        stopSlowRead(read);
+        return;
+      }
+      const readNow = now();
+      const seconds = (since: number) => Math.max(0, Math.round((readNow - since) / 1000));
+      panel.showSlowRead(
+        key,
+        seconds(startedAt),
+        panelAcceptedAt === null ? null : seconds(panelAcceptedAt),
+      );
+      if (panelSlowRead === read) {
+        read.timer = target.setTimeout(slowTick, PANEL_SLOW_UPDATE_MS);
+      }
+    };
+    if (!panelStale) {
+      read.timer = target.setTimeout(slowTick, PANEL_SLOW_READ_MS);
+    }
     const work = (async () => {
       try {
         const raw = await rpc.request("pinkie.metre.board", { sessionKey: key }, 45000);
+        // The separate memory read is not part of the 45s board-read notice.
+        stopSlowRead(read);
         if (!owned()) {
           return;
         }
@@ -246,6 +300,7 @@ export function startMetreBoardBoot(
           throw new Error("invalid board");
         }
         panelData = raw as Record<string, unknown> & MetreBoardLegacyData;
+        panelAcceptedAt = now();
         panelStale = false;
         panelLost = false;
         panel.paint(key, panelData);
@@ -267,6 +322,7 @@ export function startMetreBoardBoot(
           await panel.fillMemory(key);
         }
       } catch (error) {
+        stopSlowRead(read);
         if (!owned()) {
           return;
         }
@@ -278,6 +334,7 @@ export function startMetreBoardBoot(
               : "error",
         );
       } finally {
+        stopSlowRead(read);
         if (owned()) {
           if (panelWatch) {
             target.clearTimeout(panelWatch);
@@ -309,11 +366,13 @@ export function startMetreBoardBoot(
     }
   }
   const clearPanel = () => {
+    stopSlowRead();
     panel.invalidate();
     panelFlight = null;
     panelAgain = false;
     panelReadAt = -Infinity;
     panelData = null;
+    panelAcceptedAt = null;
     panelStale = false;
     panelLost = false;
     if (panelWatch) {
@@ -501,6 +560,7 @@ export function startMetreBoardBoot(
       return;
     }
     generation++;
+    stopSlowRead();
     panel.invalidate();
     panelFlight = null;
     panelAgain = false;
@@ -560,8 +620,16 @@ export function startMetreBoardBoot(
         return projected;
       },
       get stale() {
+        if (disposed || yielded) {
+          return false;
+        }
+        // The rich board and the compact snapshot use independent RPCs. Only
+        // the read that owns the visible board may dim it or mark its data stale.
+        if ((host()?.isOpen && isBoardOpen() && Boolean(sessionKey())) || panelData || panelStale) {
+          return panelStale;
+        }
         const { status } = client.getViewState();
-        return !disposed && !yielded && (panelStale || status === "stale" || status === "error");
+        return status === "stale" || status === "error";
       },
     });
     Object.defineProperty(target, LEGACY, {
@@ -572,6 +640,7 @@ export function startMetreBoardBoot(
     });
   }
   function teardown(): void {
+    stopSlowRead();
     if (panelWatch) {
       target.clearTimeout(panelWatch);
     }
@@ -633,10 +702,17 @@ export function startMetreBoardBoot(
         return;
       }
       generation += 1;
+      stopSlowRead();
       if (was && !next) {
         // Keep stale data across an ordinary disconnect from the same client,
         // but invalidate pending reads even if another mode is visible.
         client.markDisconnected();
+        if (panelData) {
+          // A closed rich board still exposes its last accepted data through the
+          // compatibility bridge; mark that data stale until a successful read.
+          panelStale = true;
+          panelLost = true;
+        }
         panelFlight = null;
         panelAgain = false;
         panelReadAt = -Infinity;

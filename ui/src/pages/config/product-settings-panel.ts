@@ -1,5 +1,6 @@
 // Product's common-settings cards. The generic dashboard and Advanced form remain owned by Core;
 // host-specific controls delegate to the existing bridges rather than inventing capabilities.
+import { joinVersionDigits, modelBrand } from "../chat/model-display.ts";
 import type { ModelLike } from "../chat/model-family-folding.ts";
 import { saveSettingsPatch } from "./permission-preset-save.ts";
 import type { QuickSettingsProps } from "./quick.ts";
@@ -38,9 +39,15 @@ type Kit = {
   pressed: (el: HTMLElement, value: boolean) => void;
   status: (el: HTMLElement) => HTMLElement;
   settings: () => QuickSettingsProps | undefined;
+  onConfig?: (config: Record<string, unknown>) => void;
 };
 
-type CatalogModel = ModelLike & { sources?: readonly string[] };
+type CatalogModel = ModelLike & {
+  sources?: readonly string[];
+  default?: boolean;
+  isDefault?: boolean;
+  primary?: boolean;
+};
 
 type SettingsHost = Window & {
   __pinkieNativeBridge?: { savePrefs(patch: Record<string, unknown>): Promise<unknown> };
@@ -55,12 +62,13 @@ type SettingsHost = Window & {
     load(agent: string): Promise<ModelLike[]>;
     present: (models: ModelLike[], value: string) => CatalogModel[];
     group: (model: ModelLike) => string;
+    brand?: (provider: string, id: string) => string;
   };
 };
 
 // Preserve the legacy diagnostic categories without sending a potentially sensitive
 // RPC message, error object, or arbitrary server-supplied text to the console or UI.
-function friendlyError(error: unknown): string {
+export function friendlyError(error: unknown): string {
   const original =
     typeof error === "string"
       ? error
@@ -102,6 +110,7 @@ export function productSettingsPanel({
   pressed,
   status,
   settings,
+  onConfig,
 }: Kit) {
   const win = root.ownerDocument.defaultView as SettingsHost;
   const choices = (
@@ -144,8 +153,10 @@ export function productSettingsPanel({
         win.localStorage.setItem("laolao:active-mode", id);
         modeChoice.paint(id);
         modeStatus.textContent = "已保存，之后新建的聊天会使用这个模式。";
+        modeStatus.dataset.state = "success";
       } catch {
         modeStatus.textContent = "保存失败，请重试。";
+        modeStatus.dataset.state = "error";
       }
     },
     "mode",
@@ -278,7 +289,7 @@ export function productSettingsPanel({
           e.preventDefault();
           e.stopPropagation();
           openMenu(false);
-          picker.focus();
+          picker.focus({ preventScroll: true });
         }
       },
       { signal },
@@ -317,7 +328,7 @@ export function productSettingsPanel({
       const b = button(
         grid,
         "",
-        () => save((c) => presetChanges(p.id, c), abilityStatus),
+        () => save((c) => presetChanges(p.id, c), abilityStatus, p.id),
         "preset",
       );
       b.dataset.preset = p.id;
@@ -335,6 +346,7 @@ export function productSettingsPanel({
     );
     const abilityStatus = status(ability);
     let current = "",
+      lastConfig: Record<string, unknown> | undefined,
       configQueue = Promise.resolve(),
       models: CatalogModel[] = [];
     const modelChoices: Array<readonly [CatalogModel, HTMLButtonElement]> = [];
@@ -346,9 +358,31 @@ export function productSettingsPanel({
           item.id === current)
       );
     }
+    function displayModelName(value: string) {
+      const normalized = value.trim();
+      if (!normalized || normalized.toLowerCase() === "default") {
+        const preferred = models.find((item) => item.default || item.isDefault || item.primary);
+        return preferred?.name || "由碧琪自动选择";
+      }
+      const id = normalized.split("/").at(-1) ?? "";
+      const item = models.find(
+        (entry) =>
+          entry.sources?.includes(normalized) ||
+          entry.provider + "/" + entry.id === normalized ||
+          entry.id === normalized ||
+          entry.id === id,
+      );
+      return (
+        item?.name ||
+        joinVersionDigits(id.split(/[-_.]+/).filter(Boolean))
+          .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+          .join(" ") ||
+        "由碧琪自动选择"
+      );
+    }
     function paintModelSelection() {
       const selected = models.find(matchesCurrent);
-      picker.textContent = selected?.name || current || "由碧琪自动选择";
+      picker.textContent = displayModelName(current);
       for (const [item, b] of modelChoices) {
         const on = matchesCurrent(item);
         b.classList.toggle("is-selected", on);
@@ -359,11 +393,14 @@ export function productSettingsPanel({
     function paintConfig(config: Record<string, unknown>) {
       const agents = isObject(config.agents) ? config.agents : {},
         defaults = isObject(agents.defaults) ? agents.defaults : {};
+      lastConfig = config;
       current =
         typeof defaults.model === "string"
           ? defaults.model
-          : isObject(defaults.model) && typeof defaults.model.primary === "string"
-            ? defaults.model.primary
+          : isObject(defaults.model)
+            ? ([defaults.model.primary, defaults.model.model, defaults.model.id].find(
+                (value): value is string => typeof value === "string" && Boolean(value),
+              ) ?? "")
             : "";
       paintModelSelection();
       think.paint(thinkingValue(config));
@@ -373,6 +410,7 @@ export function productSettingsPanel({
         pressed(b, key === id);
       }
       customPreset.hidden = Boolean(id);
+      onConfig?.(config);
     }
     async function refreshConfig() {
       const snapshot = await request("config.get", {});
@@ -388,21 +426,63 @@ export function productSettingsPanel({
         paintConfig(cfg);
       }
     }
-    function save(changes: (config: Record<string, unknown>) => ConfigChange[], el: HTMLElement) {
+    function configReceipt(el: HTMLElement, text: string, state: "busy" | "success" | "error") {
+      el.textContent = text;
+      el.dataset.state = state;
+    }
+    function save(
+      changes: (config: Record<string, unknown>) => ConfigChange[],
+      el: HTMLElement,
+      presetId?: string,
+    ) {
       configQueue = configQueue.then(async () => {
         if (!active()) {
           return;
         }
+        configReceipt(el, "正在保存…", "busy");
         try {
-          const { restartRequired } = await saveSettingsPatch(request, changes);
+          let applied: Record<string, unknown> | undefined;
+          const { restartRequired } = await saveSettingsPatch(async (method, params) => {
+            const result = await request(method, params);
+            // The helper owns the versioned source merge and requires an explicit
+            // success receipt. Keep that confirmed config if a restart interrupts
+            // the subsequent read, instead of falsely reporting a failed save.
+            if (
+              method === "config.apply" &&
+              isObject(result) &&
+              result.ok === true &&
+              typeof params.raw === "string"
+            ) {
+              applied = JSON.parse(params.raw) as Record<string, unknown>;
+            }
+            return result;
+          }, changes);
           if (!active()) {
             return;
           }
-          el.textContent = restartRequired ? "已保存；重启网关后生效。" : "已保存并应用。";
-          await refreshConfig();
-        } catch {
+          if (applied) {
+            paintConfig(applied);
+          }
+          configReceipt(
+            el,
+            restartRequired ? "已保存；重启网关后生效。" : "已保存并应用。",
+            "success",
+          );
+          try {
+            await refreshConfig();
+          } catch {
+            // A successfully applied setting remains confirmed during reconnect.
+          }
+          if (active() && presetId && lastConfig && matchingPreset(lastConfig) !== presetId) {
+            configReceipt(
+              el,
+              "预设已保存；高级设置里的单独权限规则仍保留，所以当前仍显示为自定义。",
+              "success",
+            );
+          }
+        } catch (error) {
           if (active()) {
-            el.textContent = "保存失败，请刷新后重试。";
+            configReceipt(el, "保存失败：" + friendlyError(error), "error");
           }
         }
       });
@@ -413,7 +493,7 @@ export function productSettingsPanel({
         await refreshConfig();
       } catch {
         if (active()) {
-          modelStatus.textContent = "暂时无法读取模型设置。";
+          configReceipt(modelStatus, "暂时无法读取模型设置。", "error");
         }
       }
       const catalog = win["__laolaoModelPickerCatalog"];
@@ -436,13 +516,18 @@ export function productSettingsPanel({
           }
         };
         for (const group of groups) {
-          button(brands, group, () => show(group), "brand");
+          const sample = models.find((entry) => catalog.group(entry) === group);
+          const brand = sample
+            ? catalog.brand?.(sample.provider, sample.id) || modelBrand(sample.provider, sample.id)
+            : "crossmodel";
+          const tab = button(brands, group, () => show(group), "brand");
+          tab.dataset.brand = brand;
         }
         for (const m of models) {
           const ref = m.provider + "/" + m.id;
           const b = button(
             list,
-            m.name || m.id,
+            m.name || displayModelName(m.id),
             () => {
               openMenu(false);
               save((c) => {
@@ -460,7 +545,12 @@ export function productSettingsPanel({
             },
             "model-choice",
           );
-          Object.assign(b.dataset, { group: catalog.group(m), id: m.id, ref });
+          Object.assign(b.dataset, {
+            group: catalog.group(m),
+            modelGroup: catalog.group(m),
+            id: m.id,
+            ref,
+          });
           b.setAttribute("role", "option");
           modelChoices.push([m, b]);
         }
@@ -469,9 +559,10 @@ export function productSettingsPanel({
           show(selected ? catalog.group(selected) : [...groups][0]);
           picker.disabled = false;
         }
-      } catch {
+      } catch (error) {
         if (active()) {
-          modelStatus.textContent = "暂时无法读取模型目录。";
+          picker.textContent = "暂时无法读取模型";
+          configReceipt(modelStatus, "模型目录读取失败：" + friendlyError(error), "error");
         }
       }
     })();
@@ -512,8 +603,13 @@ export function productSettingsPanel({
       ],
       (id) => {
         if (id === "light" || id === "dark" || id === "system") {
-          settings()?.setThemeMode(id);
+          const p = settings();
+          if (!p) {
+            return;
+          }
+          p.setThemeMode(id);
           shades.paint(id);
+          receipt("明暗模式已保存到这台设备。");
         }
       },
     );
@@ -533,8 +629,13 @@ export function productSettingsPanel({
         ["reduce", "减少动效"],
       ],
       (id) => {
-        win["__pinkieMotion"]?.set(id === "reduce");
+        const api = win["__pinkieMotion"];
+        if (!api) {
+          return;
+        }
+        api.set(id === "reduce");
         paintMotion();
+        receipt(id === "reduce" ? "已减少动效" : "已恢复完整特效");
       },
     );
     function paintMotion() {
@@ -588,6 +689,13 @@ export function productSettingsPanel({
         volume = level;
         syncSound();
         win.dispatchEvent(new CustomEvent("pinkie:study-sound"));
+        receipt(
+          on
+            ? volume === "mid"
+              ? "学习音效已开，音量中。"
+              : "学习音效已开，音量小。"
+            : "学习音效已关。",
+        );
       } catch {
         appearanceStatus.textContent = "声音设置没有保存，请重试。";
         appearanceStatus.dataset.state = "error";
@@ -605,7 +713,11 @@ export function productSettingsPanel({
     }
     make("p", "soft-note", appearance, "语音输入和朗读可在聊天输入区使用；目前没有单独的开关。");
     const appearanceStatus = status(appearance);
-    return { marks };
+    function receipt(message: string) {
+      appearanceStatus.textContent = message;
+      appearanceStatus.dataset.state = "success";
+    }
+    return { marks, receipt };
   }
   return { buildDetail, paintStyle };
 }
