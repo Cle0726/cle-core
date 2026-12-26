@@ -327,6 +327,8 @@ struct ComputersView: View {
     let onClose: (() -> Void)?
     @State private var doing = Doing()
     @State private var asked = false
+    @State private var unreachable = false
+    @State private var confirmExit = false
 
     var body: some View {
         ScrollView {
@@ -351,7 +353,8 @@ struct ComputersView: View {
                     if self.model.computers == nil || self.doing.busy {
                         HStack(spacing: 10) {
                             ProgressView()
-                            Text("正在连接电脑").foregroundStyle(Glass.inkSoft)
+                            // Say so when the list cannot be read, instead of looking busy forever.
+                            Text(self.model.computers == nil && self.unreachable ? "读不到电脑列表，请检查网络，正在重试…" : "正在连接电脑").foregroundStyle(Glass.inkSoft)
                         }
                         .padding(8)
                     }
@@ -366,13 +369,22 @@ struct ComputersView: View {
         // At the bottom of the screen, where computers arriving in the list cannot push it.
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if self.onClose == nil {
-                Button("退出登录") { self.doing.run { await self.model.signOut() } }.foregroundStyle(Glass.inkSoft).frame(maxWidth: .infinity, minHeight: 44)
+                Button("退出登录") { self.confirmExit = true }.foregroundStyle(Glass.inkSoft).frame(maxWidth: .infinity, minHeight: 44)
+                    .confirmationDialog("从这台手机退出当前账号？", isPresented: self.$confirmExit, titleVisibility: .visible) {
+                        Button("退出登录", role: .destructive) { self.doing.run { await self.model.signOut() } }
+                        Button("取消", role: .cancel) {}
+                    }
             }
         }
         .task {
             while !Task.isCancelled {
                 // A computer that signs in while this page is open shows up by itself.
-                try? await self.model.refreshComputers()
+                do {
+                    try await self.model.refreshComputers()
+                    self.unreachable = false
+                } catch {
+                    self.unreachable = !Task.isCancelled
+                }
                 let online = (self.model.computers ?? []).filter { $0.online == true }
                 if !self.asked, self.onClose == nil, !online.isEmpty {
                     self.asked = true

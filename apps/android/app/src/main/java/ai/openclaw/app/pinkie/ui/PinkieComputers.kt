@@ -48,6 +48,7 @@ internal fun ComputersScreen(
   onConnected: () -> Unit,
 ) {
   var computers by remember { mutableStateOf<List<PinkieDevice>?>(null) }
+  var unreachable by remember { mutableStateOf(false) }
   // Only the first arrival after signing in connects unasked; coming back here is for choosing.
   var automatic by rememberSaveable { mutableStateOf(onBack == null) }
   val action = rememberAction()
@@ -68,7 +69,12 @@ internal fun ComputersScreen(
   LaunchedEffect(Unit) {
     while (true) {
       // A computer that signs in while this page is open shows up by itself.
-      quietly { computers = app.pinkie.computers() }
+      var read = false
+      quietly {
+        computers = app.pinkie.computers()
+        read = true
+      }
+      unreachable = !read
       val online = computers.orEmpty().filter { it.online == true }
       if (automatic && online.isNotEmpty()) {
         automatic = false
@@ -103,14 +109,18 @@ internal fun ComputersScreen(
           Text("在电脑的 Pinkie 里登录同一个账号", color = LocalGlass.current.inkSoft, modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
         }
         if (computers == null || action.busy) {
-          Text("正在连接电脑…", color = LocalGlass.current.inkSoft, modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
+          // Say so when the list cannot be read, instead of looking busy forever.
+          val waiting = if (computers == null && unreachable) "读不到电脑列表，请检查网络，正在重试…" else "正在连接电脑…"
+          Text(waiting, color = LocalGlass.current.inkSoft, modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
         }
       }
       Problem(action.problem, modifier = Modifier.fillMaxWidth())
     }
     // At the bottom of the screen, where computers arriving in the list cannot push it.
     if (onBack == null) {
-      TextButton(onClick = { action.run { app.pinkie.signOut() } }, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("退出登录") }
+      SignOutRow(action, onSignOut = { action.run { app.pinkie.signOut() } }) { ask ->
+        TextButton(onClick = ask, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("退出登录") }
+      }
     }
   }
 }
