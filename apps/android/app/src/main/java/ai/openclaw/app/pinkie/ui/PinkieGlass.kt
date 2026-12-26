@@ -74,7 +74,6 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import dev.chrisbanes.haze.HazeProgressive
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeStyle
 import dev.chrisbanes.haze.HazeTint
@@ -252,9 +251,7 @@ internal fun Modifier.glassFade(behind: HazeState): Modifier {
       blurRadius = if (canBlur) 28.dp else 0.dp,
       noiseFactor = 0f,
     )
-  return hazeEffect(state = behind, style = style) {
-    progressive = HazeProgressive.verticalGradient(startIntensity = 1f, endIntensity = 0f)
-  }
+  return hazeEffect(state = behind, style = style)
 }
 
 /** Cells stacked into one rounded translucent glass group with hairlines between them. */
