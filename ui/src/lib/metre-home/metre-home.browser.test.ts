@@ -132,8 +132,12 @@ describe("Metre home manual prompt parity", () => {
       const line = fixture.querySelector<HTMLElement>(".pk-metre-prompt__text")!;
       const next = fixture.querySelector<HTMLButtonElement>(".pk-metre-prompt__next")!;
       const copies = () => document.querySelectorAll(".pk-metre-fly").length;
+      const first = line.textContent;
       home.show();
-      expect(line.classList.contains("is-leave")).toBe(true);
+      expect(line.textContent).not.toBe(first);
+      expect(line.textContent).toBe(line.getAttribute("aria-label"));
+      expect(line.classList.contains("is-leave")).toBe(false);
+      expect(copies()).toBe(1);
       for (let i = 0; i < 6; i++) {
         next.click();
         expect([copies(), line.textContent === line.getAttribute("aria-label")]).toEqual([1, true]);

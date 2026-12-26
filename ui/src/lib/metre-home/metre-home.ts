@@ -575,10 +575,8 @@ export function createMetreHome(deps: MetreHomeDeps): MetreHome {
   let titleEl: HTMLSpanElement | null = null;
   let enterTimer: ReturnType<typeof setTimeout> | null = null;
   let melodyTimer: ReturnType<typeof setTimeout> | null = null;
-  let renderTimer: ReturnType<typeof setTimeout> | null = null;
   let mountedLine = false;
   let melodyEpoch = 0;
-  let renderEpoch = 0;
   const canAnimateLine = (line: Element): boolean =>
     line.isConnected && isMetre() && !reduced() && !doc.hidden;
   function finishLine(): void {
@@ -588,21 +586,16 @@ export function createMetreHome(deps: MetreHomeDeps): MetreHome {
       melodyTimer = null;
     }
     deps.stage?.finishLine?.();
-    box?.querySelector(".pk-metre-prompt__text")?.classList.remove("is-wait");
+    box
+      ?.querySelector(".pk-metre-prompt__text")
+      ?.classList.remove("is-wait", "is-enter", "is-leave");
   }
-  const ownsLine = (): boolean => mountedLine || melodyTimer !== null || renderTimer !== null;
+  const ownsLine = (): boolean => mountedLine || melodyTimer !== null;
   const finishActiveLine = (): void => {
     if (isMetre() || ownsLine()) {
       finishLine();
     }
   };
-  function clearRenderTimer(): void {
-    renderEpoch += 1;
-    if (renderTimer !== null) {
-      clearTimer(renderTimer);
-      renderTimer = null;
-    }
-  }
   const clearMainTimer = (): void => {
     if (timer !== null) {
       clearTimer(timer);
@@ -663,9 +656,6 @@ export function createMetreHome(deps: MetreHomeDeps): MetreHome {
       return;
     }
     finishLine();
-    clearRenderTimer();
-    const owner = melodyEpoch;
-    const renderOwner = renderEpoch;
     const label = box.querySelector<HTMLSpanElement>(".pk-metre-prompt__kind")!;
     const line = box.querySelector<HTMLParagraphElement>(".pk-metre-prompt__text")!;
     label.textContent = item.kind === "egg" ? "" : (item.en ?? "");
@@ -678,70 +668,55 @@ export function createMetreHome(deps: MetreHomeDeps): MetreHome {
     line.setAttribute("aria-label", stripMarks(item.text));
     const list = tokens(item.text);
     const step = charDelay(list.length);
-    const animate = canAnimateLine(line);
-    const write = () => {
-      if (renderOwner !== renderEpoch) {
-        return;
+    if (!line.isConnected) {
+      return;
+    }
+    // Automatic rotation and an explicit "换一句" use the same synchronous
+    // commit: the visible text must describe current/aria-label before the
+    // new melody starts, not wait behind a previous prompt's leave fade.
+    const play = canAnimateLine(line);
+    // 逐字一个 span（浮现用）；同一个关键词的字包在一个 .pk-metre-kw 里（下划线连成一条）；行尾标点与前字绑定防行首孤立逗号。
+    const nodes: HTMLElement[] = [];
+    const NO_START = /^[，。！？、；：）》」』】…—.,!?;:)]$/;
+    let group: HTMLSpanElement | null = null;
+    list.forEach(({ ch, kw }, index) => {
+      const span = doc.createElement("span");
+      span.className = "pk-metre-ch";
+      span.textContent = ch;
+      if (play) {
+        span.style.animationDelay = `${Math.round(index * step)}ms`;
       }
-      renderTimer = null;
-      if (!line.isConnected) {
-        return;
-      }
-      // A cancelled melody may still have a pending text update; settle the
-      // latest prompt without starting another animation.
-      const play = animate && owner === melodyEpoch && canAnimateLine(line);
-      // 逐字一个 span（浮现用）；同一个关键词的字包在一个 .pk-metre-kw 里（下划线连成一条）；行尾标点与前字绑定防行首孤立逗号。
-      const nodes: HTMLElement[] = [];
-      const NO_START = /^[，。！？、；：）》」』】…—.,!?;:)]$/;
-      let group: HTMLSpanElement | null = null;
-      list.forEach(({ ch, kw }, index) => {
-        const span = doc.createElement("span");
-        span.className = "pk-metre-ch";
-        span.textContent = ch;
-        if (play) {
-          span.style.animationDelay = `${Math.round(index * step)}ms`;
+      if (kw) {
+        if (!group) {
+          group = doc.createElement("span");
+          group.className = "pk-metre-kw";
+          nodes.push(group);
         }
-        if (kw) {
-          if (!group) {
-            group = doc.createElement("span");
-            group.className = "pk-metre-kw";
-            nodes.push(group);
-          }
-          group.append(span);
-        } else if (NO_START.test(ch) && nodes.length) {
-          group = null;
-          const prev = nodes[nodes.length - 1];
-          if (prev.dataset?.pkNoBreak === "1") {
-            prev.append(span);
-          } else {
-            const w = doc.createElement("span");
-            w.style.whiteSpace = "nowrap";
-            w.dataset.pkNoBreak = "1";
-            w.append(prev, span);
-            nodes[nodes.length - 1] = w;
-          }
+        group.append(span);
+      } else if (NO_START.test(ch) && nodes.length) {
+        group = null;
+        const prev = nodes[nodes.length - 1];
+        if (prev.dataset?.pkNoBreak === "1") {
+          prev.append(span);
         } else {
-          group = null;
-          nodes.push(span);
+          const w = doc.createElement("span");
+          w.style.whiteSpace = "nowrap";
+          w.dataset.pkNoBreak = "1";
+          w.append(prev, span);
+          nodes[nodes.length - 1] = w;
         }
-      });
-      line.replaceChildren(...nodes);
-      line.classList.remove("is-sung");
-      line.classList.toggle("is-enter", play);
-      line.style.setProperty("--metre-reveal", Math.round(list.length * step + 320) + "ms");
-      line.classList.remove("is-leave");
-      if (play && firstShown && !line.classList.contains("is-wait")) {
-        deps.stage?.melody?.(line, manual);
+      } else {
+        group = null;
+        nodes.push(span);
       }
-    };
-    // Automatic rotation keeps its leave fade. An explicit "换一句" click
-    // must commit text and aria together in this event, so rapid clicks always
-    // replace the active quick melody rather than waiting behind a stale line.
-    if (!manual && animate && line.childNodes.length) {
-      line.classList.add("is-leave");
-      renderTimer = setTimer(write, 220);
-    } else {
-      write();
+    });
+    line.replaceChildren(...nodes);
+    line.classList.remove("is-sung");
+    line.classList.toggle("is-enter", play);
+    line.style.setProperty("--metre-reveal", Math.round(list.length * step + 320) + "ms");
+    line.classList.remove("is-leave");
+    if (play && firstShown && !line.classList.contains("is-wait")) {
+      deps.stage?.melody?.(line, manual);
     }
   }
 
@@ -1020,7 +995,6 @@ export function createMetreHome(deps: MetreHomeDeps): MetreHome {
     if (!welcome) {
       if (ownsLine()) {
         finishLine();
-        clearRenderTimer();
         box?.remove();
         mountedLine = false;
       }
@@ -1182,7 +1156,6 @@ export function createMetreHome(deps: MetreHomeDeps): MetreHome {
     attached = false;
     if (ownsLine()) {
       finishLine();
-      clearRenderTimer();
     }
     if (syncTimer !== null) {
       clearTimer(syncTimer);
@@ -1203,7 +1176,6 @@ export function createMetreHome(deps: MetreHomeDeps): MetreHome {
   function destroy(): void {
     if (!attached && ownsLine()) {
       finishLine();
-      clearRenderTimer();
     }
     detach();
     clearMainTimer();

@@ -569,7 +569,7 @@ describe("createMetreHome render", () => {
     expect(label?.textContent).toBe("");
     expect(line()?.textContent).toContain("小鹿");
   });
-  it("commits every manual prompt immediately and cancels an older automatic fade", () => {
+  it("commits automatic and manual prompts immediately and cancels the previous melody", () => {
     const finishLine = vi.fn();
     const melody = vi.fn();
     let reduce = false;
@@ -584,7 +584,10 @@ describe("createMetreHome render", () => {
       home.attach();
       timer.runAt(0);
       home.show();
-      expect(line()?.classList.contains("is-leave")).toBe(true);
+      expect(line()?.textContent).toBe(stripMarks(home.current!.text));
+      expect(line()?.getAttribute("aria-label")).toBe(line()?.textContent);
+      expect(line()?.classList.contains("is-leave")).toBe(false);
+      expect(melody).toHaveBeenLastCalledWith(line(), false);
       const automatic = home.current?.text;
       melody.mockClear();
       const next = box()!.querySelector<HTMLButtonElement>(".pk-metre-prompt__next")!;
@@ -613,15 +616,33 @@ describe("createMetreHome render", () => {
       home.destroy();
     }
   });
-  it("re-renders with the leave animation when motion is allowed", () => {
-    const { home, timer } = makeEnv({ getPromptsData: () => renderData });
-    home.sync();
-    const first = home.current?.text;
-    home.show();
-    expect(line()?.classList.contains("is-leave")).toBe(true);
-    timer.run();
-    expect(line()?.classList.contains("is-enter")).toBe(true);
-    expect(home.current?.text).toBe(first);
+  it("commits the next automatic prompt and aria text in the same normal-motion render", () => {
+    const melody = vi.fn();
+    const { home, timer } = makeEnv({
+      stage: { melody },
+      getPromptsData: () => ({
+        categories: [{ id: "koan", user: ["初次[[提示]]", "下次[[提示]]"] }],
+      }),
+    });
+    try {
+      home.sync();
+      const first = home.current?.text;
+      home.show(false);
+      expect(home.current?.text).not.toBe(first);
+      const next = stripMarks(home.current!.text);
+      expect(line()?.textContent).toBe(next);
+      expect(line()?.getAttribute("aria-label")).toBe(next);
+      expect(line()?.querySelector(".pk-metre-kw")?.textContent).toBe("提示");
+      expect(line()?.classList.contains("is-leave")).toBe(false);
+      expect(line()?.classList.contains("is-enter")).toBe(true);
+      expect(melody).toHaveBeenLastCalledWith(line(), false);
+      const calls = melody.mock.calls.length;
+      timer.runAt(220);
+      expect(line()?.textContent).toBe(next);
+      expect(melody).toHaveBeenCalledTimes(calls);
+    } finally {
+      home.destroy();
+    }
   });
 });
 
@@ -987,7 +1008,7 @@ describe("createMetreHome melody cancellation", () => {
     }
   });
 
-  it("does not restart melody from an existing leave-animation write after board open", () => {
+  it("does not restart an automatic melody or change its committed text after board open", () => {
     const finishLine = vi.fn();
     const melody = vi.fn();
     const stage = { finishLine, melody };
@@ -996,7 +1017,11 @@ describe("createMetreHome melody cancellation", () => {
       home.attach();
       timer.runAt(0);
       home.show();
-      expect(line()?.classList.contains("is-leave")).toBe(true);
+      const latest = line()?.textContent;
+      expect(latest).toBe(stripMarks(home.current!.text));
+      expect(line()?.getAttribute("aria-label")).toBe(latest);
+      expect(line()?.classList.contains("is-leave")).toBe(false);
+      expect(melody).toHaveBeenLastCalledWith(line(), false);
       finishLine.mockClear();
       melody.mockClear();
       window.dispatchEvent(new Event("pinkie:metre-board-open"));
@@ -1007,7 +1032,7 @@ describe("createMetreHome melody cancellation", () => {
       expect(melody).not.toHaveBeenCalled();
       expect(line()?.classList.contains("is-leave")).toBe(false);
       expect(line()?.classList.contains("is-enter")).toBe(false);
-      expect(line()?.textContent).toBeTruthy();
+      expect(line()?.textContent).toBe(latest);
     } finally {
       home.destroy();
     }

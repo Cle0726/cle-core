@@ -235,11 +235,17 @@ export function startMetreBoardBoot(
     const key = sessionKey(),
       requested = generation;
     if (!key) {
-      panel.reset("先在首页发一句话");
+      panel.reset("先在首页发一句话", "先打开 Metre 会话");
       return;
     }
     if (panelFlight) {
       return panelFlight;
+    }
+    // Render the live loading/rest state before the first request. The host
+    // skeleton is only for boot without a data controller. Reopening a board
+    // with an accepted snapshot or stale notice must leave that frame intact.
+    if (!panelData && !panelStale) {
+      panel.reset();
     }
     const owned = () =>
       !disposed &&
