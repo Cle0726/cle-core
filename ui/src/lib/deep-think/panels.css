@@ -1,5 +1,8 @@
-/* Scoped to nodes created by the native boot; a retained injection styles its own. */
-[data-native-deep-think] {
+/* Only the status/work panels own this fixed overlay layer. The inline tier
+   trigger and its menu also use the native owner marker, but have their own
+   layout and stacking policy; promoting the trigger changes the paint order
+   of neighboring narrow composer controls. */
+:where(#laolao-deep-think-status, #pinkie-work-panel)[data-native-deep-think] {
   --work-surface: var(--card, #fff7fb);
   --work-ink: var(--text, #5d3550);
   --work-line: var(--border, #dbc8d3);
@@ -9,7 +12,8 @@
   color: var(--work-ink);
   font-size: 12px;
 }
-:is([data-theme-mode="dark"], [data-theme="dark"]) [data-native-deep-think] {
+:is([data-theme-mode="dark"], [data-theme="dark"])
+  :where(#laolao-deep-think-status, #pinkie-work-panel)[data-native-deep-think] {
   --work-surface: var(--card, #261e2e);
   --work-ink: var(--text, #ecdff0);
   --work-line: var(--border, #4c3a50);
@@ -20,7 +24,8 @@ html[data-pinkie-work] #laolao-deep-think-status[data-native-deep-think],
 html:has(#pinkie-work-panel[data-native-deep-think]:not([hidden])) #pinkie-reasoning-progress {
   display: none;
 }
-body:has(> .laolao-modal-mask) [data-native-deep-think] {
+body:has(> .laolao-modal-mask)
+  :where(#laolao-deep-think-status, #pinkie-work-panel)[data-native-deep-think] {
   z-index: 99997;
 }
 [data-native-deep-think] button {

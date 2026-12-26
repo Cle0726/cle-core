@@ -1037,48 +1037,43 @@ describe("space", () => {
     created?.dispose();
   });
 
-  it("uses the Product engine's exact stamped CleSpace constructor while it is retained", async () => {
+  it("uses one native CleSpace constructor for stage and engine even with a retained helper manifest", async () => {
     const runtime = createMockThree().three;
-    class ProductSpace extends CleSpace {
-      constructor(host: HTMLElement, options: import("./space.ts").CleSpaceFactoryOptions) {
-        super(host, { ...options, three: runtime });
-      }
-    }
+    const asset = vi.fn((assetPath: string) => assetPath + "?v=0123456789");
     const target = {
       document: { baseURI: "https://product.test/settings/general" } as Document,
       __pinkieAssetManifest: { "laolao-cle-space.js": "0123456789" },
-      __pinkieAsset: (assetPath: string) => assetPath + "?v=0123456789",
+      __pinkieAsset: asset,
     };
-    const importSpace = vi.fn(async () => ({ CleSpace: ProductSpace }));
-    const nativeThree = vi.fn(async () => runtime);
-    const create = createCleStageSpaceFactory(target, { loadThree: nativeThree, importSpace });
-    const glyph = await create(document.createElement("div"), { manual: true, count: 60 });
+    const loadThree = vi.fn(async () => runtime);
+    const prepare = vi.fn(async () => undefined);
+    const stage = createCleStageSpaceFactory(target, { loadThree });
+    const engine = createCleStageSpaceFactory(target, { loadThree, prepare });
+    const stageGlyph = await stage(document.createElement("div"), { manual: true, count: 60 });
+    const engineGlyph = await engine(document.createElement("div"), { manual: true, count: 60 });
     try {
-      expect(importSpace).toHaveBeenCalledExactlyOnceWith(
-        "https://product.test/laolao-cle-space.js?v=0123456789",
-      );
-      expect(nativeThree).not.toHaveBeenCalled();
-      expect(glyph).toBeInstanceOf(ProductSpace);
-      expect((glyph as ProductSpace).renderer).toBeInstanceOf(runtime.WebGLRenderer);
+      expect(asset).not.toHaveBeenCalled();
+      expect(loadThree).toHaveBeenCalledTimes(2);
+      expect(prepare).toHaveBeenCalledExactlyOnceWith();
+      expect(stageGlyph?.constructor).toBe(CleSpace);
+      expect(engineGlyph?.constructor).toBe(CleSpace);
+      expect((stageGlyph as CleSpace).renderer).toBeInstanceOf(runtime.WebGLRenderer);
+      expect((engineGlyph as CleSpace).renderer).toBeInstanceOf(runtime.WebGLRenderer);
+      expect((engineGlyph as CleSpace).renderer).not.toBe((stageGlyph as CleSpace).renderer);
     } finally {
-      glyph?.dispose();
+      stageGlyph?.dispose();
+      engineGlyph?.dispose();
     }
   });
 
   it("uses native CleSpace and the shared renderer after the Product helper leaves the manifest", async () => {
     const runtime = createMockThree().three;
-    const importSpace = vi.fn(async () => {
-      throw new Error("unexpected retired asset");
-    });
-    const target = {
-      document,
-      __pinkieAssetManifest: {},
-      __pinkieAsset: (assetPath: string) => assetPath,
-    };
-    const create = createCleStageSpaceFactory(target, { loadThree: () => runtime, importSpace });
+    const asset = vi.fn((assetPath: string) => assetPath);
+    const target = { document, __pinkieAssetManifest: {}, __pinkieAsset: asset };
+    const create = createCleStageSpaceFactory(target, { loadThree: () => runtime });
     const glyph = await create(document.createElement("div"), { manual: true, count: 60 });
     try {
-      expect(importSpace).not.toHaveBeenCalled();
+      expect(asset).not.toHaveBeenCalled();
       expect(glyph?.constructor).toBe(CleSpace);
       expect((glyph as CleSpace).renderer).toBeInstanceOf(runtime.WebGLRenderer);
     } finally {
@@ -1086,22 +1081,26 @@ describe("space", () => {
     }
   });
 
-  it("does not import a redirected or off-origin retained helper", async () => {
-    const importSpace = vi.fn(async () => {
-      throw new Error("untrusted import");
-    });
+  it("ignores even a redirected or off-origin obsolete helper; no arbitrary module is imported", async () => {
+    const runtime = createMockThree().three;
     for (const mapped of ["/unrelated.js", "https://other.test/laolao-cle-space.js"]) {
+      const asset = vi.fn(() => mapped);
       const create = createCleStageSpaceFactory(
         {
           document: { baseURI: "https://product.test/" } as Document,
           __pinkieAssetManifest: { "laolao-cle-space.js": "0123456789" },
-          __pinkieAsset: () => mapped,
+          __pinkieAsset: asset,
         },
-        { loadThree: () => null, importSpace },
+        { loadThree: () => runtime },
       );
-      expect(await create(document.createElement("div"), {})).toBeNull();
+      const glyph = await create(document.createElement("div"), { manual: true, count: 60 });
+      try {
+        expect(asset).not.toHaveBeenCalled();
+        expect(glyph?.constructor).toBe(CleSpace);
+      } finally {
+        glyph?.dispose();
+      }
     }
-    expect(importSpace).not.toHaveBeenCalled();
   });
 
   it("initializes, updates, switches themes, resizes, and disposes cleanly with mock Three.js", () => {

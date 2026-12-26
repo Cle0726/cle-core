@@ -554,3 +554,44 @@ describe("metre-engine boot with the stage", () => {
     expect(document.documentElement.dataset.pkEngineTitle).toBe("登录页表单校验");
   });
 });
+
+it("keeps the engine chooser anchor and selected account across stage refreshes", async () => {
+  const account = "Codex · " + "W".repeat(40);
+  const model = "x".repeat(120);
+  const engines = {
+    enabled: true,
+    engines: [
+      { id: "codex-2", name: account, state: "ready", models: [{ slug: model, name: model }] },
+    ],
+  };
+  const { stage, store, menu } = setup(externalView(summaryOf(), { engine: "codex-2", model }), {
+    "pinkie.engines.catalog": engines,
+    "pinkie.engines.players": { players: [] },
+  });
+  store.catalog = engines;
+  store.catalogAt = Date.now();
+  try {
+    stage.paint();
+    const anchor = stage.element!.querySelector<HTMLButtonElement>(
+      ".pk-eng-controls__left > .pk-eng-chip",
+    )!;
+    anchor.focus();
+    await menu.open(anchor);
+    const checked = document.querySelector<HTMLElement>(".pk-eng-menu [aria-checked=true]")!;
+    expect(checked.querySelector(".pk-eng-menu__name")?.textContent).toBe(account);
+    checked.focus();
+    stage.paint();
+    menu.closeIfStale();
+    expect(stage.element!.querySelector(".pk-eng-controls__left > .pk-eng-chip")).toBe(anchor);
+    expect(document.querySelector(".pk-eng-menu [aria-checked=true]")).toBe(checked);
+    expect(document.activeElement).toBe(checked);
+    checked.click();
+    await flush();
+    expect(
+      document.querySelector(".pk-eng-menu [aria-checked=true] .pk-eng-menu__name")?.textContent,
+    ).toBe(model);
+  } finally {
+    menu.detach();
+    stage.unmount();
+  }
+});
