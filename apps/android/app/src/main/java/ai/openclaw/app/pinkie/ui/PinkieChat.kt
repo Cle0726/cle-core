@@ -58,14 +58,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.ArrowDownward
-import androidx.compose.material.icons.filled.ArrowUpward
-import androidx.compose.material.icons.filled.AttachFile
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Stop
-import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -173,7 +165,7 @@ internal fun ChatPane(
       notice()
       Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
         Box(Modifier.weight(1f)) { Composer(viewModel, behind) }
-        Box(Modifier.padding(bottom = 5.dp)) { RoundButton(Icons.Outlined.AutoAwesome, "快捷操作", behind, onClick = onActions) }
+        Box(Modifier.padding(bottom = 5.dp)) { RoundButton(PocketGlyph.AutoAwesome, "快捷操作", behind, onClick = onActions) }
       }
     }
   }
@@ -209,6 +201,25 @@ private fun Messages(
     remember(messages, running, tools, streaming, outbox, sessionKey, mainKey) {
       buildChatTimeline(messages.filter(::showsSomething), running, tools, streaming, outboxItemsForSession(outbox, sessionKey, mainKey))
     }
+  val failure by viewModel.chatError.collectAsState()
+  val assistant = remember(messages) { messages.lastOrNull { it.role == "assistant" && showsSomething(it) }?.id }
+  var previous by remember(sessionKey) { mutableStateOf<String?>(null) }
+  var active by remember(sessionKey) { mutableStateOf(false) }
+  var wink by remember(sessionKey) { mutableStateOf<String?>(null) }
+  LaunchedEffect(sessionKey, running > 0) {
+    if (running > 0) {
+      previous = assistant
+      active = true
+      wink = null
+    } else if (active) {
+      active = false
+      if (deliveredReply(previous, assistant, !failure.isNullOrBlank() || loading)) {
+        wink = assistant
+        delay(1500)
+        wink = null
+      }
+    }
+  }
   val reader = rememberChatReaderScrollController(sessionKey = sessionKey, timeline = timeline, historyLoading = loading)
   // Lines already there when the chat opened stay put; only new ones rise in.
   val seen = remember(sessionKey) { HashSet<Any>() }
@@ -236,7 +247,10 @@ private fun Messages(
         val fresh = remember { landed && index < 2 && seen.add(chatTimelineItemKey(item)) && rises }
         Box(Modifier.animateItem().riseIn(fresh)) {
           when (item) {
-            is ChatTimelineItem.Message -> MessageRow(item.message)
+            is ChatTimelineItem.Message -> {
+              MessageRow(item.message)
+              if (item.message.id == wink) Mascot(Mood.Done, 36.dp, Modifier.align(Alignment.BottomEnd).offset(x = 32.dp))
+            }
             is ChatTimelineItem.StreamingAssistant -> PinkieText(item.text, streaming = true)
             is ChatTimelineItem.PendingTools -> Working(toolLabel(item.toolCalls))
             is ChatTimelineItem.OutboxCommand -> OutboxRow(item.item, onRetry = { viewModel.retryChatOutboxCommand(item.item.id) }, onDelete = { viewModel.deleteChatOutboxCommand(item.item.id) })
@@ -255,11 +269,10 @@ private fun Messages(
         }
       }
     }
-    DoneMascot(working = running > 0, modifier = Modifier.align(Alignment.BottomStart).padding(start = 18.dp, bottom = bottom + 8.dp))
     // A short conversation has nowhere to jump to.
     if (reader.showJumpToLatest && reader.listState.canScrollBackward) {
       Surface(onClick = reader.jumpToLatest, shape = CircleShape, color = LocalGlass.current.base, shadowElevation = 4.dp, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = bottom + 10.dp).size(40.dp)) {
-        Box(contentAlignment = Alignment.Center) { Icon(Icons.Filled.ArrowDownward, contentDescription = "回到最新", modifier = Modifier.size(20.dp)) }
+        Box(contentAlignment = Alignment.Center) { Icon(PocketGlyph.ArrowDownward, contentDescription = "回到最新", modifier = Modifier.size(20.dp)) }
       }
     }
   }
@@ -364,7 +377,7 @@ private fun SentFile(name: String) {
         .border(1.dp, glassRim(colors), Radii.cell)
         .padding(horizontal = 14.dp, vertical = 10.dp),
   ) {
-    Icon(Icons.Default.AttachFile, contentDescription = "文件", tint = colors.inkSoft, modifier = Modifier.size(18.dp))
+    Icon(PocketGlyph.AttachFile, contentDescription = "文件", tint = colors.inkSoft, modifier = Modifier.size(18.dp))
     Text(name, style = MaterialTheme.typography.bodyMedium, color = colors.ink)
   }
 }
@@ -423,7 +436,7 @@ private fun Picture(base64: String) {
 @Composable
 private fun Working(label: String) {
   Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-    Mascot(if (label == "正在操作电脑") Mood.Pointer else Mood.Think, 28.dp)
+    Mascot(if (label == "正在操作电脑") Mood.Pointer else Mood.Think, 36.dp)
     Text(label, style = MaterialTheme.typography.bodyMedium, color = LocalGlass.current.inkSoft)
   }
 }
@@ -529,7 +542,7 @@ private fun Composer(
             onClick = { draft.remove(file) },
             shape = CircleShape,
             label = { Text(file.fileName.takeLast(10), maxLines = 1) },
-            trailingIcon = { Icon(Icons.Default.Close, contentDescription = "移除", modifier = Modifier.size(16.dp)) },
+            trailingIcon = { Icon(PocketGlyph.Close, contentDescription = "移除", modifier = Modifier.size(16.dp)) },
           )
         }
         if (attachments.size > 3) Text("+${attachments.size - 3}", modifier = Modifier.align(Alignment.CenterVertically))
@@ -539,7 +552,7 @@ private fun Composer(
       val plus = remember { MutableInteractionSource() }
       var choosing by remember { mutableStateOf(false) }
       Box {
-        IconButton(onClick = { choosing = true }, interactionSource = plus, modifier = Modifier.size(46.dp).jelly(plus, down = 0.82f)) { Icon(Icons.Default.Add, contentDescription = "加图片或文件") }
+        IconButton(onClick = { choosing = true }, interactionSource = plus, modifier = Modifier.size(46.dp).jelly(plus, down = 0.82f)) { Icon(PocketGlyph.Add, contentDescription = "加图片或文件") }
         DropdownMenu(expanded = choosing, onDismissRequest = { choosing = false }, shape = Radii.cell, containerColor = LocalGlass.current.base) {
           for ((label, kind) in listOf("图片" to "image/*", "文件" to "*/*")) {
             DropdownMenuItem(
@@ -615,7 +628,7 @@ private fun SendButton(
         transitionSpec = { (scaleIn(initialScale = 0.3f) + fadeIn()) togetherWith (slideOutVertically { -it } + fadeOut()) },
         label = "send",
       ) { stop ->
-        if (stop) Icon(Icons.Default.Stop, contentDescription = "停止") else Icon(Icons.Default.ArrowUpward, contentDescription = "发送", modifier = Modifier.size(22.dp))
+        if (stop) Icon(PocketGlyph.Stop, contentDescription = "停止") else Icon(PocketGlyph.ArrowUpward, contentDescription = "发送", modifier = Modifier.size(22.dp))
       }
     }
     // Only drawn, so touches go to the button underneath.

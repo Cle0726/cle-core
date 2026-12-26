@@ -14,6 +14,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -32,8 +33,6 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -167,7 +166,18 @@ internal fun SignInScreen(app: NodeApp) {
           .padding(start = 20.dp, end = 20.dp, bottom = 8.dp),
     ) {
       // Takes what the card and the keyboard leave, and shrinks with it.
-      Wordmark(night = isSystemInDarkTheme(), modifier = Modifier.weight(1f).fillMaxWidth())
+      BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth()) {
+        val bannerHeight = maxHeight
+        Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+          if (bannerHeight >= 240.dp) {
+            Text("S U P E R", fontSize = 13.sp, letterSpacing = 4.sp, fontWeight = FontWeight.SemiBold)
+          }
+          Wordmark(night = isSystemInDarkTheme(), modifier = Modifier.fillMaxWidth().height(minOf(bannerHeight * 0.65f, 236.dp)))
+          if (bannerHeight >= 240.dp) {
+            Text("和电脑登录同一账号，自动连接", color = LocalGlass.current.inkSoft, style = MaterialTheme.typography.bodyMedium)
+          }
+        }
+      }
       // Scrolls only on a screen too short for the card and the keyboard together.
       Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
         Column(
@@ -294,7 +304,7 @@ private fun CardTitle(
       modifier = Modifier.size(44.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = "上一步", onClick = onBack),
       contentAlignment = Alignment.CenterStart,
     ) {
-      Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "上一步", modifier = Modifier.size(20.dp), tint = LocalGlass.current.ink)
+      Icon(PocketGlyph.KeyboardArrowLeft, contentDescription = "上一步", modifier = Modifier.size(20.dp), tint = LocalGlass.current.ink)
     }
     Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
   }

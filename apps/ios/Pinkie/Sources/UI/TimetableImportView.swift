@@ -110,7 +110,7 @@ private struct SchoolSiteView: View {
                         .accessibilityLabel("教务网址")
                     if !self.site.address.isEmpty {
                         Button { self.site.address = "" } label: {
-                            Image(systemName: "xmark.circle.fill").foregroundStyle(Glass.inkSoft).frame(width: 24, height: 22).contentShape(.rect)
+                            PocketGlyph("xmark", 16).foregroundStyle(Glass.inkSoft).frame(width: 24, height: 22).contentShape(.rect)
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("清空网址")

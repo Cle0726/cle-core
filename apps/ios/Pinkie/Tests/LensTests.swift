@@ -27,3 +27,9 @@ import Testing
     ], changes: [DayChange(course: "b", date: date), DayChange(course: "c", date: "2026-12-22", newDate: date, room: "209")])
     #expect(table.upcoming(Moment(Day(date)!, 480))?.room == "209")
 }
+
+@Test func planTicksAreProportionalToWeeklyCapacity() {
+    #expect(planShare(5, 20) == 0.25)
+    #expect(planShare(20, 20) == 1)
+    #expect(planShare(0, 0) == 0)
+}

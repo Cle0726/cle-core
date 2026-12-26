@@ -31,10 +31,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.DesktopWindows
-import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -84,7 +80,7 @@ internal fun SchoolsScreen(
   Backdrop(modifier = Modifier.hazeSource(behind))
   Column(modifier = Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
     Row(modifier = Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-      RoundButton(Icons.AutoMirrored.Filled.ArrowBack, "返回", behind, onClick = onBack)
+      RoundButton(PocketGlyph.KeyboardArrowLeft, "返回", behind, onClick = onBack)
       GlassField(value = typed, onValueChange = { typed = it }, label = "搜学校", modifier = Modifier.weight(1f))
     }
     LazyColumn(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -160,7 +156,7 @@ internal fun TimetableImportScreen(
     Backdrop(modifier = Modifier.hazeSource(behind))
     Column(modifier = Modifier.fillMaxSize().safeDrawingPadding()) {
       Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(64.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        RoundButton(Icons.AutoMirrored.Filled.ArrowBack, "返回", behind, onClick = onBack)
+        RoundButton(PocketGlyph.KeyboardArrowLeft, "返回", behind, onClick = onBack)
         GlassField(
           value = page.address,
           onValueChange = { page.address = it },
@@ -175,7 +171,7 @@ internal fun TimetableImportScreen(
             ),
           modifier = Modifier.weight(1f),
         )
-        RoundButton(if (page.desktop) Icons.Default.PhoneAndroid else Icons.Default.DesktopWindows, if (page.desktop) "手机版网页" else "电脑版网页", behind, onClick = page::switchAgent)
+        RoundButton(if (page.desktop) PocketGlyph.PhoneAndroid else PocketGlyph.DesktopWindows, if (page.desktop) "手机版网页" else "电脑版网页", behind, onClick = page::switchAgent)
       }
       Box(modifier = Modifier.fillMaxWidth().height(3.dp)) {
         if (page.progress < 100) LinearProgressIndicator(progress = { page.progress / 100f }, modifier = Modifier.fillMaxWidth())

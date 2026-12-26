@@ -49,10 +49,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.Send
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -214,7 +210,7 @@ internal fun LiveMiniWindow(
           .padding(horizontal = 9.dp, vertical = 4.dp),
     )
     IconButton(onClick = onClose, modifier = Modifier.align(Alignment.TopEnd).size(44.dp)) {
-      Icon(Icons.Default.Close, contentDescription = "收起画面", tint = Color.White, modifier = Modifier.size(22.dp).background(Color.Black.copy(alpha = 0.55f), CircleShape).padding(4.dp))
+      Icon(PocketGlyph.Close, contentDescription = "收起画面", tint = Color.White, modifier = Modifier.size(22.dp).background(Color.Black.copy(alpha = 0.55f), CircleShape).padding(4.dp))
     }
   }
 }
@@ -264,7 +260,7 @@ internal fun LiveFullScreen(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
       ) {
-        RoundButton(Icons.AutoMirrored.Filled.ArrowBack, "返回", behind, onClick = onClose)
+        RoundButton(PocketGlyph.KeyboardArrowLeft, "返回", behind, onClick = onClose)
         Text(liveLabel(state), style = MaterialTheme.typography.titleSmall, modifier = Modifier.glass(behind, CircleShape).padding(horizontal = 18.dp, vertical = 12.dp))
         MainPill(text = if (mine) "交还" else "接管", enabled = !action.busy && (mine || state.available), busy = action.busy, modifier = take.modifier, onClick = take.click)
       }
@@ -424,7 +420,7 @@ private fun KeyPanel(
     }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
       GlassField(value = text, onValueChange = { text = it }, label = "在电脑上打字", modifier = Modifier.weight(1f))
-      RoundButton(Icons.AutoMirrored.Filled.Send, "打到电脑上", behind, enabled = text.isNotEmpty()) {
+      RoundButton(PocketGlyph.Send, "打到电脑上", behind, enabled = text.isNotEmpty()) {
         onInput(PinkieInput.text(text))
         text = ""
       }

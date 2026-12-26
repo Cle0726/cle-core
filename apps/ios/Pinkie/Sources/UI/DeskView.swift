@@ -23,11 +23,12 @@ struct DeskView: View {
     let watching: Bool
     let expanded: Bool
     let task: String?
+    let onSessions: () -> Void
     let onFold: () -> Void
     let onOpen: () -> Void
     let onTakeOver: () -> Void
     @Environment(\.accessibilityReduceMotion) private var still
-    @AppStorage("pinkie.light") private var light = LensLight.mist
+    @AppStorage("pinkie.light") private var light = LensLight.folio
     @Environment(\.colorScheme) private var scheme
     @GestureState private var drag = CGFloat.zero
 
@@ -87,22 +88,22 @@ struct DeskView: View {
 
     private var controls: some View {
         HStack(spacing: 6) {
-            Button(action: self.onFold) {
+            Button(action: self.onSessions) {
                 HStack(spacing: 8) {
                     Circle().fill(self.connected ? Glass.good : Glass.inkSoft).frame(width: 8, height: 8)
                         .background(Circle().fill(Glass.good.opacity(self.connected ? 0.12 : 0)).padding(-4))
                     Text(self.status).font(.subheadline.weight(.medium)).lineLimit(1)
                     Spacer(minLength: 0)
-                    Image(systemName: self.expanded ? "chevron.up" : "chevron.down").font(.caption.weight(.semibold)).foregroundStyle(Glass.inkSoft)
+                    PocketGlyph("chevron.right", 14).font(.caption.weight(.semibold)).foregroundStyle(Glass.inkSoft)
                 }
                 .padding(.horizontal, 10)
                 .frame(minHeight: 44)
                 .contentShape(.capsule)
             }
             .buttonStyle(Jelly(down: 0.96))
-            .accessibilityHint(self.expanded ? "收起电脑" : "展开电脑")
+            .accessibilityHint("对话列表")
             Button(action: self.live.state.mine ? self.onOpen : self.onTakeOver) {
-                Label(self.live.state.mine ? "继续操作" : "接管", systemImage: "hand.raised")
+                Label(self.live.state.mine ? "继续操作" : "接管", image: "Pocket-hand.raised")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(Glass.onPrimary)
                     .padding(.horizontal, 16)
@@ -113,6 +114,12 @@ struct DeskView: View {
             .poke()
             .opacity(self.open ? 1 : 0.45)
             .disabled(!self.open)
+            Button(action: self.onFold) {
+                PocketGlyph(self.expanded ? "chevron.up" : "chevron.down", 19)
+                    .foregroundStyle(Glass.inkSoft).frame(width: 44, height: 44).contentShape(.circle)
+            }
+            .buttonStyle(Jelly())
+            .accessibilityLabel(self.expanded ? "收起电脑" : "展开电脑")
         }
         .padding(.horizontal, 9)
         .padding(.vertical, 6)
@@ -142,11 +149,11 @@ private struct NextClass: View {
                     let date = lesson.day == now.day ? "下节" : lesson.day == now.day + 1 ? "明天" : String(lesson.day.text.suffix(5)).replacingOccurrences(of: "-", with: "/")
                     Button { self.store.shown = true } label: {
                         HStack(spacing: 8) {
-                            Image(systemName: "calendar")
+                            PocketGlyph("calendar", 22)
                             Text("\(date)  \(clock(start))").font(.footnote.weight(.medium)).monospacedDigit()
                             Text(lesson.course.name).font(.footnote).frame(maxWidth: .infinity, alignment: .leading)
                             Text(lesson.room).font(.footnote.weight(.medium)).frame(maxWidth: 108, alignment: .trailing).layoutPriority(1)
-                            Image(systemName: "chevron.right").font(.caption2)
+                            PocketGlyph("chevron.right", 15).font(.caption2)
                         }
                         .lineLimit(1)
                         .padding(.horizontal, 10)
@@ -177,7 +184,8 @@ struct DeskActions: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 Text(self.onSchedule == nil ? "从这里开始" : "点一下放入草稿").font(.footnote.weight(.medium)).foregroundStyle(Glass.inkSoft).padding(10)
-                ForEach(Self.starters.prefix(self.onSchedule == nil ? 3 : 6), id: \.title) { item in
+                ForEach(0..<(self.onSchedule == nil ? 3 : Self.starters.count), id: \.self) { index in
+                    let item = Self.starters[index]
                     self.line(item.title, item.symbol) { self.onPick(item.draft) }
                 }
                 if let onSchedule {
@@ -194,10 +202,10 @@ struct DeskActions: View {
     private func line(_ title: String, _ symbol: String, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 14) {
-                Image(systemName: symbol).frame(width: 22).foregroundStyle(.tint)
+                PocketGlyph(symbol, 22).frame(width: 22).foregroundStyle(.tint)
                 Text(title).font(.body)
                 Spacer()
-                Image(systemName: "arrow.up.right").font(.caption.weight(.medium)).foregroundStyle(Glass.inkSoft)
+                PocketGlyph("arrow.up.right", 22).font(.caption.weight(.medium)).foregroundStyle(Glass.inkSoft)
             }
             .padding(.horizontal, 10)
             .frame(minHeight: 52)

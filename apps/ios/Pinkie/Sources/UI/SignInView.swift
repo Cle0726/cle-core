@@ -24,10 +24,20 @@ struct SignInView: View {
     var body: some View {
         VStack(spacing: 0) {
             // Takes what the card and the keyboard leave, and shrinks with it.
-            Wordmark()
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            GeometryReader { space in
+                VStack(spacing: 0) {
+                    if space.size.height >= 240 {
+                        Text("SUPER").font(.footnote.weight(.semibold)).kerning(7)
+                    }
+                    Wordmark().frame(height: min(space.size.height * 0.65, 236))
+                    if space.size.height >= 240 {
+                        Text("和电脑登录同一账号，自动连接").font(.subheadline).foregroundStyle(Glass.inkSoft)
+                    }
+                }
+                .frame(width: space.size.width, height: space.size.height)
                 .contentShape(.rect)
                 .onTapGesture { self.typing = nil }
+            }
             self.card
             self.links.frame(height: 40)
         }
@@ -59,8 +69,7 @@ struct SignInView: View {
         .padding(.horizontal, 22)
         .padding(.top, 6)
         .padding(.bottom, self.step == .signIn ? 20 : 14)
-        .background(Glass.cell, in: .rect(cornerRadius: 34, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 34, style: .continuous).strokeBorder(Glass.edge, lineWidth: 1))
+        .glass(.rect(cornerRadius: 34, style: .continuous))
     }
 
     @ViewBuilder private var signInRows: some View {
@@ -191,7 +200,7 @@ struct SignInView: View {
     /// The head of the steps that are not signing in: back, and what this is.
     private func title(_ text: String, back: Step) -> some View {
         HStack(spacing: 4) {
-            Button { self.go(back) } label: { Image(systemName: "chevron.left").font(.body.weight(.semibold)).frame(width: 36, height: 42, alignment: .leading).contentShape(.rect) }
+            Button { self.go(back) } label: { PocketGlyph("chevron.left", 15).font(.body.weight(.semibold)).frame(width: 36, height: 42, alignment: .leading).contentShape(.rect) }
                 .buttonStyle(.plain)
                 .accessibilityLabel("上一步")
             Text(text).font(.headline)
