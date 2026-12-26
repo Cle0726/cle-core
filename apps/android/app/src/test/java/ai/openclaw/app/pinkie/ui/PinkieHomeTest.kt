@@ -22,6 +22,10 @@ import java.time.LocalDateTime
 class PinkieHomeTest {
   @Test
   fun ribbonTracksTheFingerBeforeSnapping() {
+    assertFalse(settleRibbon(0.49f, 0f))
+    assertTrue(settleRibbon(0.51f, 0f))
+    assertTrue(settleRibbon(0.2f, 500f))
+    assertFalse(settleRibbon(0.8f, -500f))
     assertEquals(0f, ribbonTravel(-7f), 0.001f)
     assertEquals(0.5f, ribbonTravel(60f), 0.001f)
     assertEquals(1f, ribbonTravel(210f), 0.001f)

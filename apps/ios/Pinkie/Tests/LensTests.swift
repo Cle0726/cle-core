@@ -159,6 +159,10 @@ import Testing
 }
 
 @Test func dockFollowsDragBeforeSnapping() {
+    #expect(!RibbonDrag.settle(progress: 0.49, velocity: 0))
+    #expect(RibbonDrag.settle(progress: 0.51, velocity: 0))
+    #expect(RibbonDrag.settle(progress: 0.2, velocity: 500))
+    #expect(!RibbonDrag.settle(progress: 0.8, velocity: -500))
     #expect(RibbonDrag.travel(-7) == 0)
     #expect(RibbonDrag.travel(60) == 0.5)
     #expect(RibbonDrag.travel(210) == 1)

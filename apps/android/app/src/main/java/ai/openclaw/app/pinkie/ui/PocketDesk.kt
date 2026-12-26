@@ -77,12 +77,13 @@ internal fun PocketDesk(
   val live by app.liveScreen.state.collectAsState()
   val colors = LocalGlass.current
   var tab by remember { mutableIntStateOf(start) }
-  var shelf by remember { mutableStateOf<PocketShelf?>(null) }
+  var shelf by remember(session, connected) { mutableStateOf<PocketShelf?>(null) }
   var failed by remember { mutableStateOf(false) }
+  var refreshing by remember { mutableStateOf(false) }
   var refresh by remember { mutableIntStateOf(0) }
-  var run by remember { mutableStateOf<String?>(null) }
-  var opened by remember { mutableStateOf<PocketFile?>(null) }
-  var query by remember { mutableStateOf("") }
+  var run by remember(session, connected) { mutableStateOf<String?>(null) }
+  var opened by remember(session, connected) { mutableStateOf<PocketFile?>(null) }
+  var query by remember(session, connected) { mutableStateOf("") }
   val haptic = LocalHapticFeedback.current
   val context = LocalContext.current
   val file = opened
@@ -104,14 +105,16 @@ internal fun PocketDesk(
     ClippingDesk(messages, playbooks.filter { it.kind == "saved" }, pick)
     return
   }
-  LaunchedEffect(connected, foreground, pending, refresh, tab) {
+  LaunchedEffect(session, connected, foreground, pending, refresh) {
     if (!connected || !foreground) return@LaunchedEffect
     failed = false
+    refreshing = true
     try {
       while (true) {
         val result = client.list(session)
         ensureActive()
         shelf = result
+        refreshing = false
         if (!pending && result.tasks.none { it.state == "running" }) break
         delay(3000L)
       }
@@ -119,6 +122,7 @@ internal fun PocketDesk(
       throw error
     } catch (_: Exception) {
       shelf = null
+      refreshing = false
       failed = true
     }
   }
@@ -135,7 +139,12 @@ internal fun PocketDesk(
       style = MaterialTheme.typography.bodySmall,
       color = colors.inkSoft,
     )
-    TextButton(enabled = connected, onClick = { refresh++ }) { Text("刷新") }
+    TextButton(enabled = connected && !refreshing, onClick = {
+      haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+      refresh++
+    }) {
+      if (connected && refreshing) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp) else Text("刷新")
+    }
   }
   if (tab == 0) {
     Row(
@@ -252,7 +261,13 @@ private fun WorkTabs(
               choose(index)
             },
           contentAlignment = Alignment.Center,
-        ) { Text(title, color = if (tab == index) colors.ink else colors.inkSoft) }
+        ) {
+          Text(
+            title,
+            color = if (tab == index) MaterialTheme.colorScheme.primary else colors.inkSoft,
+            fontWeight = if (tab == index) androidx.compose.ui.text.font.FontWeight.SemiBold else androidx.compose.ui.text.font.FontWeight.Normal,
+          )
+        }
       }
     }
   }

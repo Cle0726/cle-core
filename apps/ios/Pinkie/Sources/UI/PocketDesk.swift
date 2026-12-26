@@ -14,6 +14,9 @@ struct PocketDesk: View {
     @State private var shelf: PocketShelf?
     @State private var failed = false
     @State private var refresh = 0
+    @State private var refreshing = false
+    @Namespace private var selection
+    @Environment(\.accessibilityReduceMotion) private var still
     @State private var query = ""
     @State private var run: String?
     @State private var opened: PocketFile?
@@ -24,12 +27,7 @@ struct PocketDesk: View {
 
     var body: some View {
         PaneSheet(title: "工作台") {
-            Picker("工作台", selection: Binding(get: { self.page }, set: { self.tab = $0; self.run = nil })) {
-                Text("任务").tag(0)
-                Text("作品").tag(1)
-                Text("摘录").tag(2)
-            }.pickerStyle(.segmented)
-                .sensoryFeedback(.selection, trigger: self.page)
+            self.tabs
             if self.page == 2 {
                 ClippingDesk(chat: self.chat, saved: self.model.memory.savedPlaybooks, onPick: self.onPick)
                     .task { if self.connected { await self.model.memory.refreshPlaybooks() } }
@@ -41,7 +39,13 @@ struct PocketDesk: View {
         .sheet(item: self.$opened) { file in
             PocketPreview(file: file, session: self.chat.sessionKey, client: self.model.workbench)
         }
-        .task(id: "\(self.connected)-\(self.phase == .active)-\(self.page)-\(self.refresh)-\(self.pending)-\(self.opened != nil)") {
+        .onChange(of: self.chat.sessionKey) {
+            self.shelf = nil
+            self.opened = nil
+            self.run = nil
+            self.query = ""
+        }
+        .task(id: "\(self.chat.sessionKey)-\(self.connected)-\(self.phase == .active)-\(self.page == 2)-\(self.refresh)-\(self.pending)-\(self.opened != nil)") {
             guard self.connected, self.phase == .active, self.page != 2, self.opened == nil else { return }
             await self.reload()
         }
@@ -50,13 +54,46 @@ struct PocketDesk: View {
         }
     }
 
+    private var tabs: some View {
+        HStack(spacing: 0) {
+            ForEach(0..<3, id: \.self) { index in
+                let active = self.page == index
+                Button {
+                    self.run = nil
+                    self.tab = index
+                } label: {
+                    Text(["任务", "作品", "摘录"][index])
+                        .font(.subheadline.weight(active ? .semibold : .regular))
+                        .foregroundStyle(active ? Glass.accent : Glass.inkSoft)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(Jelly())
+                .accessibilityAddTraits(active ? .isSelected : [])
+                .background {
+                    if active {
+                        Capsule().fill(Glass.cell)
+                            .shadow(color: Glass.shadow, radius: 4, y: 2)
+                            .matchedGeometryEffect(id: "tab", in: self.selection)
+                    }
+                }
+            }
+        }
+        .padding(3)
+        .background(Glass.fill, in: Capsule())
+        .animation(self.still ? nil : .spring(response: 0.31, dampingFraction: 0.8), value: self.page)
+    }
+
     private func reload() async {
+        self.refreshing = true
+        defer { if !Task.isCancelled { self.refreshing = false } }
         self.failed = false
         while !Task.isCancelled {
             do {
                 let result = try await self.model.workbench.list(self.chat.sessionKey)
                 try Task.checkCancellation()
                 self.shelf = result
+                self.refreshing = false
                 if !self.pending, !result.tasks.contains(where: { $0.state == "running" }) { return }
                 try await Task.sleep(for: .seconds(3))
             } catch {
@@ -79,8 +116,14 @@ struct PocketDesk: View {
                 Text(self.page == 0 ? "当前对话 · 电脑启动后最近 20 轮" : "当前对话 · 最近 60 件作品")
             }
             Spacer()
-            Button("刷新", systemImage: "arrow.clockwise") { self.refresh += 1 }
-                .labelStyle(.iconOnly).frame(width: 40, height: 36).disabled(!self.connected)
+            if self.connected && self.refreshing && self.shelf != nil {
+                ProgressView().controlSize(.small).frame(width: 44, height: 44).accessibilityLabel("正在刷新")
+            } else {
+                Button { self.refresh += 1 } label: {
+                    Image(systemName: "arrow.clockwise").frame(width: 44, height: 44).contentShape(Circle())
+                }
+                .accessibilityLabel("刷新").buttonStyle(Jelly()).disabled(!self.connected || self.refreshing)
+            }
         }.font(.footnote).foregroundStyle(Glass.inkSoft)
     }
 
