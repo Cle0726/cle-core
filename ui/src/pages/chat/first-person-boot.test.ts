@@ -160,6 +160,43 @@ describe("installFirstPerson", () => {
   });
 });
 
+describe("first-person reads a whole message block", () => {
+  const speech = (body: string) =>
+    `<div class="chat-group assistant"><div class="chat-bubble"><div class="chat-text">${body}</div></div></div>`;
+
+  it("sees quotes around bold text and drafts spread over paragraphs", () => {
+    const app = mount(
+      speech("<p>你说「<strong>我</strong>爱你」，我听到了</p>") +
+        speech("<p><strong>我</strong>们走，我带路</p>") +
+        speech("<p>帮你写好了：</p><p>王老师：</p><p>我想请一天假。</p><p>此致</p>") +
+        speech("<p>改好了</p><hr><p>我想辞职</p><hr><p>我写得直接了点</p>") +
+        speech("<ul><li>我先备份</li><li>我再升级</li></ul>"),
+    );
+    const { target } = makeTarget();
+    boot = installFirstPerson(target as never);
+    expect([...app.querySelectorAll(".chat-text")].map((node) => node.textContent)).toEqual([
+      "你说「我爱你」，碧琪听到了",
+      "我们走，碧琪带路",
+      "帮你写好了：王老师：我想请一天假。此致",
+      "改好了我想辞职碧琪写得直接了点",
+      "碧琪先备份碧琪再升级",
+    ]);
+  });
+
+  it("decides again when a streamed node grows", () => {
+    const app = mount(speech("<p>我执</p>"));
+    const node = app.querySelector("p")!.firstChild as Text;
+    const { target, observers } = makeTarget();
+    boot = installFirstPerson(target as never);
+    node.data = "我执行一下";
+    observers[0]!.callback(
+      [{ type: "characterData", target: node }] as unknown as MutationRecord[],
+      {} as MutationObserver,
+    );
+    expect(node.data).toBe("碧琪执行一下");
+  });
+});
+
 describe("first-person display on a reused text node", () => {
   function setup() {
     const app = mount('<div class="chat-group assistant"><p>我先检查甲</p></div>');
