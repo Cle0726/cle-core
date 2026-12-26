@@ -29,7 +29,9 @@ struct SignInView: View {
                     if space.size.height >= 240 {
                         Text("SUPER").font(.footnote.weight(.semibold)).kerning(7)
                     }
-                    Wordmark().frame(height: min(space.size.height * 0.65, 236))
+                    Text("Pinkie")
+                        .font(.custom("CormorantGaramondLight-MediumItalic", fixedSize: min(space.size.height * 0.48, 96)))
+                        .foregroundStyle(.tint).minimumScaleFactor(0.6).lineLimit(1)
                     if space.size.height >= 240 {
                         Text("和电脑登录同一账号，自动连接").font(.subheadline).foregroundStyle(Glass.inkSoft)
                     }

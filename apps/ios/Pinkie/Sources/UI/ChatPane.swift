@@ -251,8 +251,8 @@ private struct MessageRow: View {
                             .textSelection(.enabled)
                             .padding(.horizontal, 16)
                             .padding(.vertical, 11)
-                            .foregroundStyle(Glass.onMine)
-                            .background(self.light.ink, in: .rect(cornerRadius: 22, style: .continuous))
+                            .foregroundStyle(Glass.ink)
+                            .background(self.light.accent.opacity(0.12), in: .rect(cornerRadius: 22, style: .continuous))
                     } else {
                         Said(text: text, done: true)
                     }
@@ -271,9 +271,8 @@ private struct Said: View {
     var body: some View {
         PinkieMarkdown(text: self.text, color: Glass.ink, isComplete: self.done)
             .textSelection(.enabled)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
-            .background(Glass.cell.opacity(0.86), in: .rect(cornerRadius: 22, style: .continuous))
+            .padding(.horizontal, 5)
+            .padding(.vertical, 7)
             .overlay(alignment: .bottomTrailing) {
                 if !self.done { HandoffMark(pointer: true).frame(width: 23, height: 23).offset(x: 8, y: 6) }
             }

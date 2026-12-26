@@ -17,6 +17,16 @@ import java.time.LocalDateTime
 
 class PinkieHomeTest {
   @Test
+  fun parkNeedsBothIntentAndAnEdge() {
+    assertEquals(1, parkSide(44f, -180f, 44f, 6f, 0f))
+    assertEquals(-1, parkSide(-230f, -180f, -50f, 3f, 0f))
+    assertEquals(1, parkSide(-15f, -180f, 60f, 7f, 1200f))
+    assertEquals(0, parkSide(-15f, -180f, 60f, 7f, 800f))
+    assertEquals(0, parkSide(50f, -180f, 50f, 75f, 1800f))
+    assertEquals(0, parkSide(-80f, -180f, -100f, 0f, -1900f))
+  }
+
+  @Test
   fun miniWindowStaysAtAnEdgeAndRespondsToAThrow() {
     assertEquals(0f, dockSide(-44f, -100f, 0f))
     assertEquals(-100f, dockSide(-44f, -100f, -24f))

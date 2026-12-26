@@ -11,7 +11,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -172,7 +171,17 @@ internal fun SignInScreen(app: NodeApp) {
           if (bannerHeight >= 240.dp) {
             Text("S U P E R", fontSize = 13.sp, letterSpacing = 4.sp, fontWeight = FontWeight.SemiBold)
           }
-          Wordmark(night = isSystemInDarkTheme(), modifier = Modifier.fillMaxWidth().height(minOf(bannerHeight * 0.65f, 236.dp)))
+          if (bannerHeight > 8.dp) {
+            Text(
+              "Pinkie",
+              fontFamily = cormorant,
+              fontWeight = FontWeight.Medium,
+              fontStyle = androidx.compose.ui.text.font.FontStyle.Italic,
+              color = LocalGlass.current.primary,
+              fontSize = minOf(bannerHeight.value * 0.48f, 96f).sp,
+              maxLines = 1,
+            )
+          }
           if (bannerHeight >= 240.dp) {
             Text("和电脑登录同一账号，自动连接", color = LocalGlass.current.inkSoft, style = MaterialTheme.typography.bodyMedium)
           }

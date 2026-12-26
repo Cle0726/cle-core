@@ -112,6 +112,9 @@ internal fun ChatPane(
   notice: @Composable () -> Unit = {},
   onActions: () -> Unit,
   onPick: (String) -> Unit,
+  expanded: Boolean,
+  onFold: (Boolean) -> Unit,
+  schedule: @Composable () -> Unit,
   desk: @Composable () -> Unit,
 ) {
   val sessionKey by viewModel.chatSessionKey.collectAsState()
@@ -125,9 +128,12 @@ internal fun ChatPane(
     viewModel.refreshChatSessions(limit = 100)
   }
   Box(modifier = Modifier.fillMaxSize()) {
-    Backdrop(modifier = Modifier.hazeSource(behind)) {
-      Column(Modifier.fillMaxSize().statusBarsPadding().padding(top = 68.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        desk()
+    val art = dev.chrisbanes.haze.rememberHazeState()
+    Backdrop(modifier = Modifier.hazeSource(art))
+    Column(Modifier.fillMaxSize().hazeSource(behind).statusBarsPadding().padding(top = 68.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+      desk()
+      MistTray(art, expanded, onFold) {
+        if (expanded) schedule()
         Messages(viewModel = viewModel, sessionKey = sessionKey, mainKey = mainKey, bottom = with(LocalDensity.current) { floating.toDp() }, onPick = onPick)
       }
     }
@@ -265,7 +271,11 @@ private fun Messages(
         CircularProgressIndicator(modifier = Modifier.align(Alignment.Center).size(28.dp), strokeWidth = 2.5.dp)
       } else {
         LazyColumn(contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = bottom)) {
-          item { DeskActions(onPick = onPick) }
+          item {
+            Box(Modifier.clip(Radii.card).background(LocalGlass.current.glass)) {
+              DeskActions(onPick = onPick)
+            }
+          }
         }
       }
     }
@@ -388,13 +398,14 @@ private fun MyWords(text: String) {
   val shape = RoundedCornerShape(22.dp)
   Text(
     text,
-    color = colors.onMine,
+    color = colors.ink,
     style = MaterialTheme.typography.bodyLarge,
     modifier =
       Modifier
         .widthIn(max = 300.dp)
         .clip(shape)
-        .background(colors.mine, shape)
+        .background(colors.cell, shape)
+        .background(colors.picked, shape)
         .padding(horizontal = 16.dp, vertical = 11.dp),
   )
 }
@@ -405,16 +416,12 @@ private fun PinkieText(
   streaming: Boolean,
 ) {
   val colors = LocalGlass.current
-  val shape = RoundedCornerShape(22.dp)
   Box {
     Box(
       modifier =
         Modifier
-          .widthIn(max = 344.dp)
-          .clip(shape)
-          .background(colors.bubble, shape)
-          .border(1.dp, glassRim(colors), shape)
-          .padding(horizontal = 16.dp, vertical = 12.dp),
+          .widthIn(max = 390.dp)
+          .padding(horizontal = 6.dp, vertical = 7.dp),
     ) {
       if (streaming) {
         ChatMarkdown(text = text, textColor = colors.ink, isStreaming = true)

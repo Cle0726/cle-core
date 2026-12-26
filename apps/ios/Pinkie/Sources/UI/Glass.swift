@@ -43,6 +43,20 @@ struct Backdrop: View {
             .overlay {
                 Image(self.light.artwork)
                     .resizable()
+                    .overlay {
+                        GeometryReader { box in
+                            if let charm = self.light.charm {
+                                let width = box.size.width
+                                let height = box.size.height
+                                Image(charm.asset)
+                                    .resizable()
+                                    .aspectRatio(self.light == .mist ? width * charm.rect.width / max(1, height * charm.rect.height) : nil, contentMode: .fit)
+                                    .frame(width: width * charm.rect.width, height: height * charm.rect.height)
+                                    .offset(x: width * charm.rect.minX, y: height * charm.rect.minY)
+                                    .opacity(0.92)
+                            }
+                        }
+                    }
                     .opacity(self.scheme == .dark ? 0.105 : 1.0)
                     .id(self.light)
                     .transition(.opacity)

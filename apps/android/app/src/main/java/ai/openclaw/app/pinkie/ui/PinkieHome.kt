@@ -41,7 +41,6 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -157,8 +156,14 @@ internal fun HomeScreen(
     return
   }
   val behind = rememberHazeState()
+  val foldDesk: (Boolean) -> Unit = { next ->
+    if (enoughRoom && cards.isEmpty() && approvals.isEmpty()) folded = next else fullScreen = true
+  }
   Box(modifier = Modifier.fillMaxSize()) {
     ChatPane(
+      expanded = expanded,
+      onFold = foldDesk,
+      schedule = { NextClass(table) { app.timetable.shown.value = true } },
       viewModel = viewModel,
       cards = cards,
       answers = app.pinkieCards,
@@ -174,12 +179,8 @@ internal fun HomeScreen(
         watching = watching,
         expanded = expanded,
         task = if (running > 0) toolLabel(tools) else null,
-        table = table,
-        onSchedule = { app.timetable.shown.value = true },
         onSessions = { sheet = HomeSheet.SESSIONS },
-        onFold = { next ->
-          if (enoughRoom && cards.isEmpty() && approvals.isEmpty()) folded = next else fullScreen = true
-        },
+        onFold = foldDesk,
         onOpen = { fullScreen = true },
         onTakeOver = {
           takeOnOpen = true
@@ -196,7 +197,7 @@ internal fun HomeScreen(
             .statusBarsPadding()
             .navigationBarsPadding()
             .imePadding()
-            .padding(start = 14.dp, end = 14.dp, top = 130.dp, bottom = 82.dp),
+            .padding(top = 130.dp, bottom = 82.dp),
         contentAlignment = Alignment.TopEnd,
       ) {
         LiveMiniWindow(live = app.liveScreen, room = IntSize(constraints.maxWidth, constraints.maxHeight), onOpen = { fullScreen = true }, onClose = { hiddenSince = start })
@@ -284,17 +285,13 @@ private fun HomeBar(
           .weight(1f, fill = false)
           .jelly(pill, down = 0.96f)
           .clip(CircleShape)
-          .clickable(interactionSource = pill, indication = LocalIndication.current, onClickLabel = "对话列表", onClick = onSessions)
+          .clickable(interactionSource = pill, indication = LocalIndication.current, onClickLabel = "对话列表 · " + sessionTitle(sessionKey, mainKey, sessions), onClick = onSessions)
           .heightIn(min = 44.dp)
           .padding(horizontal = 12.dp),
       horizontalAlignment = Alignment.CenterHorizontally,
       verticalArrangement = Arrangement.Center,
     ) {
-      Text("Pinkie", fontFamily = cormorant, fontSize = 26.sp, lineHeight = 26.sp, fontWeight = FontWeight.Medium, fontStyle = FontStyle.Italic, color = MaterialTheme.colorScheme.primary, maxLines = 1)
-      Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(sessionTitle(sessionKey, mainKey, sessions), Modifier.weight(1f, fill = false), style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Icon(PocketGlyph.KeyboardArrowDown, null, modifier = Modifier.size(15.dp))
-      }
+      Text("Pinkie", fontFamily = cormorant, fontSize = 34.sp, lineHeight = 36.sp, fontWeight = FontWeight.Medium, fontStyle = FontStyle.Italic, color = MaterialTheme.colorScheme.primary, maxLines = 1)
     }
     RoundButton(PocketGlyph.DesktopWindows, "看电脑", behind, enabled = connected, onClick = onScreen)
   }

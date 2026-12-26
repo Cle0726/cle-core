@@ -1,5 +1,6 @@
 package ai.openclaw.app.pinkie.ui
 
+import ai.openclaw.app.R
 import android.os.Build
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedContent
@@ -22,6 +23,7 @@ import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -31,6 +33,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -175,15 +178,43 @@ internal fun Backdrop(
   val dark = androidx.compose.foundation.isSystemInDarkTheme()
   Box(modifier = modifier.fillMaxSize().background(Brush.verticalGradient(light.stops(dark)))) {
     androidx.compose.animation.Crossfade(targetState = light, modifier = Modifier.matchParentSize(), label = "paper") { theme ->
-      Image(
-        painter = painterResource(theme.artwork),
-        contentDescription = null,
-        modifier = Modifier.fillMaxSize(),
-        alpha = if (dark) 0.105f else 1f,
-        contentScale = ContentScale.FillBounds,
-      )
+      Box(Modifier.fillMaxSize()) {
+        Image(
+          painter = painterResource(theme.artwork),
+          contentDescription = null,
+          modifier = Modifier.fillMaxSize(),
+          alpha = if (dark) 0.105f else 1f,
+          contentScale = ContentScale.FillBounds,
+        )
+        PaperCharm(theme, dark)
+      }
     }
     content()
+  }
+}
+
+// Each ornament is anchored to its own illustration, not to the scrolling messages.
+@Composable
+private fun PaperCharm(
+  theme: Light,
+  dark: Boolean,
+) {
+  if (theme == Light.Folio) return // Already painted into the right margin.
+  BoxWithConstraints(Modifier.fillMaxSize()) {
+    val (art, position) =
+      when (theme) {
+        Light.Mist -> R.drawable.charm_haze to Modifier.offset(maxWidth * 0.014f, maxHeight * 0.584f).size(maxWidth * 0.12f, maxHeight * 0.071f)
+        Light.Pine -> R.drawable.charm_pine to Modifier.offset(maxWidth * 0.164f, maxHeight * 0.038f).size(maxWidth * 0.09f, maxHeight * 0.06f)
+        Light.Iris -> R.drawable.charm_iris to Modifier.offset(maxWidth * 0.23f, maxHeight * 0.022f).size(maxWidth * 0.1f, maxHeight * 0.06f)
+        Light.Folio -> return@BoxWithConstraints
+      }
+    Image(
+      painter = painterResource(art),
+      contentDescription = null,
+      modifier = position,
+      alpha = if (dark) 0.46f else 0.92f,
+      contentScale = if (theme == Light.Mist) ContentScale.FillBounds else ContentScale.Fit,
+    )
   }
 }
 

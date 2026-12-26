@@ -1,5 +1,14 @@
 import SwiftUI
 
+/// A fast throw must reach the outer lane; a slow drag needs deliberate overtravel.
+func parkSide(x: CGFloat, left: CGFloat, dx: CGFloat, dy: CGFloat, speed: CGFloat) -> Int {
+    guard left < 0, abs(dx) > abs(dy) * 1.15 else { return 0 }
+    let direction: CGFloat = dx > 0 ? 1 : -1
+    let beyond = direction > 0 ? x : left - x
+    let flick = beyond > -40 && speed * direction > 1050 && abs(dx) > 28
+    return beyond >= 42 || flick ? Int(direction) : 0
+}
+
 /// Small picture of the computer floating over the chat while something is going on there.
 struct MiniWindow: View {
     let live: PinkieLive
@@ -12,9 +21,59 @@ struct MiniWindow: View {
     @GestureState private var moving = CGSize.zero
     private var held: Bool { self.moving != .zero }
     @State private var arrived = false
+    @State private var parked = 0
     @Environment(\.accessibilityReduceMotion) private var still
 
+    private var spring: Animation? { self.still ? nil : .spring(response: 0.39, dampingFraction: 0.85) }
+
+    private func restore() {
+        withAnimation(self.spring) { self.parked = 0 }
+    }
+
+    private var grip: some View {
+        let right = self.parked == 1
+        let reach = min(16, max(0, -CGFloat(self.parked) * self.moving.width * 0.5))
+        return Button(action: self.restore) {
+            PocketGlyph(right ? "chevron.left" : "chevron.right", 18)
+                .foregroundStyle(.tint)
+                .frame(width: 30 + reach, height: 68)
+                .glass(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .frame(width: 44, height: 76, alignment: right ? .trailing : .leading)
+                .contentShape(.rect)
+        }
+        .buttonStyle(Jelly())
+        .accessibilityLabel("拉回电脑小窗")
+        .simultaneousGesture(DragGesture(minimumDistance: 6, coordinateSpace: .global)
+            .updating(self.$moving) { value, offset, _ in offset = value.translation }
+            .onEnded { value in
+                if -CGFloat(self.parked) * value.translation.width > 17 { self.restore() }
+            })
+        .offset(x: right ? 14 : -14)
+    }
+
     var body: some View {
+        ZStack(alignment: self.parked == -1 ? .leading : .trailing) {
+            if self.parked == 0 {
+                self.picture
+                    .transition(self.still ? .opacity : .move(edge: self.moved.width < self.left / 2 ? .leading : .trailing).combined(with: .opacity))
+            } else {
+                self.grip.transition(.opacity)
+            }
+        }
+        .frame(width: 184, height: 115, alignment: self.parked == -1 ? .leading : .trailing)
+        .offset(x: self.parked == -1 ? self.left : self.parked == 1 ? 0 : max(self.left, min(0, self.moved.width + self.moving.width)),
+                y: max(0, min(self.bottom, self.moved.height + (self.parked == 0 ? self.moving.height : 0))))
+        .sensoryFeedback(.selection, trigger: self.parked)
+        .onChange(of: self.room) { old, _ in
+            if self.moved.width < min(0, 212 - old.width) / 2 { self.moved.width = self.left }
+            self.moved.height = min(self.moved.height, self.bottom)
+        }
+        .task(id: self.parked) {
+            if self.parked == 0 { await self.live.followScreen(.small) }
+        }
+    }
+
+    private var picture: some View {
         ZStack(alignment: .topTrailing) {
             Button(action: self.onOpen) {
                 Picture(frame: self.live.frame)
@@ -36,21 +95,22 @@ struct MiniWindow: View {
         .scaleEffect(motionScale(self.held ? 1.05 : self.arrived ? 1 : 0.4, still: self.still), anchor: self.arrived ? .center : .topTrailing)
         .opacity(self.arrived ? 1 : 0)
         .animation(.spring(response: 0.3, dampingFraction: 0.55), value: self.held)
-        .offset(x: max(self.left, min(0, self.moved.width + self.moving.width)), y: max(0, min(self.bottom, self.moved.height + self.moving.height)))
         .simultaneousGesture(DragGesture(minimumDistance: 8, coordinateSpace: .global)
             .updating(self.$moving) { value, position, _ in position = value.translation }
             .onEnded { value in
                 let left = self.left
                 let drift = (value.predictedEndTranslation.width - value.translation.width) * 0.36
                 let x = self.moved.width + value.translation.width + min(72, max(-72, drift))
-                withAnimation(self.still ? nil : .spring(response: 0.42, dampingFraction: 0.62)) {
+                let edge = parkSide(x: self.moved.width + value.translation.width, left: left,
+                                    dx: value.translation.width, dy: value.translation.height, speed: value.velocity.width)
+                withAnimation(self.spring) {
+                    self.parked = edge
                     // A quick throw can reach the far edge without crossing the entire phone.
                     self.moved = CGSize(width: x < left / 2 ? left : 0, height: min(self.bottom, max(0, self.moved.height + value.translation.height)))
                 }
             })
         .sensoryFeedback(.impact(weight: .light), trigger: self.held)
         .onAppear { withAnimation(self.still ? .easeOut(duration: 0.2) : .spring(response: 0.45, dampingFraction: 0.65)) { self.arrived = true } }
-        .task { await self.live.followScreen(.small) }
     }
 }
 

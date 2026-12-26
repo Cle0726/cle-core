@@ -133,6 +133,76 @@ internal fun dockSide(
   projected: Float,
 ): Float = if (x + projected < left / 2) left else 0f
 
+// Coordinates here are in dp. Resist vertical scrolling and ordinary edge docking.
+internal fun parkSide(
+  x: Float,
+  left: Float,
+  dx: Float,
+  dy: Float,
+  speed: Float,
+): Int {
+  if (left >= 0f || kotlin.math.abs(dx) <= kotlin.math.abs(dy) * 1.15f) return 0
+  val sign = if (dx > 0f) 1 else -1
+  val beyond = if (sign == 1) x else left - x
+  val flick = beyond > -40f && speed * sign > 1050f && dx * sign > 28f
+  return if (beyond >= 42f || flick) sign else 0
+}
+
+@Composable
+private fun EdgeGrip(
+  side: Int,
+  room: IntSize,
+  y: Float,
+  onReturn: () -> Unit,
+) {
+  val colors = LocalGlass.current
+  val right = side == 1
+  val rim = if (right) RoundedCornerShape(topStart = 22.dp, bottomStart = 22.dp) else RoundedCornerShape(topEnd = 22.dp, bottomEnd = 22.dp)
+  var stretch by remember { mutableStateOf(0f) }
+  val haptics = LocalHapticFeedback.current
+  val restore = {
+    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+    onReturn()
+  }
+  Box(
+    contentAlignment = if (right) Alignment.CenterEnd else Alignment.CenterStart,
+    modifier =
+      Modifier
+        .offset {
+          val x = if (right) 0 else minOf(0, 44.dp.roundToPx() - room.width)
+          IntOffset(x, y.roundToInt().coerceIn(0, maxOf(0, room.height - 76.dp.roundToPx())))
+        }.size(44.dp, 76.dp)
+        .pointerInput(side) {
+          detectDragGestures(
+            onDragStart = { stretch = 0f },
+            onDragCancel = { stretch = 0f },
+            onDragEnd = {
+              if (stretch >= 17.dp.toPx()) restore()
+              stretch = 0f
+            },
+          ) { change, by ->
+            change.consume()
+            stretch = (stretch - by.x * side).coerceIn(0f, 32.dp.toPx())
+          }
+        }.clickable(onClickLabel = "拉回电脑小窗", onClick = restore),
+  ) {
+    Box(
+      contentAlignment = Alignment.Center,
+      modifier =
+        Modifier
+          .graphicsLayer {
+            transformOrigin = TransformOrigin(if (right) 1f else 0f, 0.5f)
+            scaleX = 1f + stretch / 54.dp.toPx()
+          }.size(30.dp, 68.dp)
+          .shadow(8.dp, rim)
+          .background(colors.glassFallback, rim)
+          .border(1.dp, glassRim(colors), rim),
+    ) {
+      Icon(PocketGlyph.KeyboardArrowRight, "拉回电脑小窗", Modifier.size(19.dp).graphicsLayer { scaleX = -side.toFloat() }, tint = colors.primary)
+    }
+  }
+}
+
 /** Small picture of the computer floating over the chat while something is going on there. */
 @Composable
 internal fun LiveMiniWindow(
@@ -152,21 +222,31 @@ internal fun LiveMiniWindow(
   val arrive = remember { Animatable(0.4f) }
   LaunchedEffect(Unit) { arrive.animateTo(1f, spring(dampingRatio = 0.6f, stiffness = 350f)) }
   var measured by remember { mutableStateOf(IntSize.Zero) }
-  val left = -maxOf(0, room.width - measured.width).toFloat()
+  val inset = with(androidx.compose.ui.platform.LocalDensity.current) { 14.dp.roundToPx() }
+  var parked by remember { mutableStateOf(0) }
+  val left = -maxOf(0, room.width - measured.width - 2 * inset).toFloat()
   val bottom = maxOf(0, room.height - measured.height).toFloat()
   LaunchedEffect(left, bottom) {
     at.updateBounds(lowerBound = Offset(left, 0f), upperBound = Offset(0f, bottom))
-    at.snapTo(Offset(if (at.value.x < left / 2) left else 0f, at.value.y.coerceIn(0f, bottom)))
+    at.snapTo(Offset(if (parked == -1 || (parked == 0 && at.value.x < left / 2)) left else 0f, at.value.y.coerceIn(0f, bottom)))
   }
   val haptics = LocalHapticFeedback.current
-  LaunchedEffect(live) { live.followScreen(PinkieViewSize.SMALL) }
+  LaunchedEffect(live, parked) {
+    if (parked == 0) live.followScreen(PinkieViewSize.SMALL)
+  }
+  val exit by animateFloatAsState(parked.toFloat(), spring(dampingRatio = 0.86f, stiffness = 490f), label = "edge")
+  if (parked != 0) {
+    EdgeGrip(parked, room, at.value.y + measured.height * 0.5f - inset * 2.7f) { parked = 0 }
+    if (kotlin.math.abs(exit) > 0.99f) return
+  }
   Box(
     modifier =
       modifier
-        .offset { IntOffset(at.value.x.roundToInt(), at.value.y.roundToInt()) }
+        .offset { IntOffset(at.value.x.roundToInt() - inset, at.value.y.roundToInt()) }
         .width(184.dp)
         .onSizeChanged { measured = it }
         .graphicsLayer {
+          translationX = exit * (size.width + inset)
           scaleX = lift * arrive.value
           scaleY = lift * arrive.value
           // It grows out of the screen button in the top corner.
@@ -176,6 +256,8 @@ internal fun LiveMiniWindow(
         .background(Color.Black)
         .border(if (state.working != null) 2.dp else 0.dp, if (state.working != null) MaterialTheme.colorScheme.primary else Color.Transparent, Radii.cell)
         .pointerInput(left, bottom) {
+          var start = Offset.Zero
+          var travel = Offset.Zero
           val velocity = VelocityTracker()
           val limit = 72.dp.toPx()
           val settle: (Float) -> Unit = { projected ->
@@ -185,19 +267,26 @@ internal fun LiveMiniWindow(
           }
           detectDragGestures(
             onDragStart = {
+              start = at.value
+              travel = Offset.Zero
               velocity.resetTracking()
               held = true
               haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
             },
             onDragEnd = {
-              settle(velocity.calculateVelocity().x * 0.12f)
+              val speed = velocity.calculateVelocity().x
+              val edge = parkSide((start.x + travel.x) / density, left / density, travel.x / density, travel.y / density, speed / density)
+              if (edge != 0) parked = edge
+              settle(speed * 0.12f)
               haptics.performHapticFeedback(HapticFeedbackType.Confirm)
             },
             onDragCancel = { settle(0f) },
           ) { change, by ->
             change.consume()
-            velocity.addPosition(change.uptimeMillis, change.position + at.value)
-            drag.launch { at.snapTo(at.value + by) }
+            travel += by
+            velocity.addPosition(change.uptimeMillis, travel)
+            val destination = start + travel
+            drag.launch { at.snapTo(destination) }
           }
         }.clickable(onClickLabel = "放大画面", onClick = onOpen),
   ) {
