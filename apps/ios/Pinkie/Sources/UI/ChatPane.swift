@@ -196,6 +196,7 @@ func toolLabel(_ name: String?) -> String {
 }
 
 private struct MessageRow: View {
+    @AppStorage("pinkie.light") private var light = LensLight.mist
     let message: OpenClawChatMessage
 
     var body: some View {
@@ -224,7 +225,7 @@ private struct MessageRow: View {
                             .padding(.horizontal, 16)
                             .padding(.vertical, 11)
                             .foregroundStyle(Glass.onMine)
-                            .background(Glass.mine, in: .rect(cornerRadius: 22, style: .continuous))
+                            .background(self.light.ink, in: .rect(cornerRadius: 22, style: .continuous))
                     } else {
                         Said(text: text, done: true)
                     }
@@ -245,7 +246,7 @@ private struct Said: View {
             .textSelection(.enabled)
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
-            .background(Glass.cell, in: .rect(cornerRadius: 22, style: .continuous))
+            .background(Glass.cell.opacity(0.86), in: .rect(cornerRadius: 22, style: .continuous))
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
