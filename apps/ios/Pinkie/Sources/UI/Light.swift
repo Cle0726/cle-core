@@ -5,6 +5,14 @@ enum LensLight: String, CaseIterable, Identifiable {
 
     var id: String { self.rawValue }
     var title: String { self.values.title }
+    var artwork: String {
+        switch self {
+        case .folio: "pinkie_folio"
+        case .mist: "pinkie_haze"
+        case .pine: "pinkie_pine"
+        case .iris: "pinkie_iris"
+        }
+    }
     var ink: Color { Glass.both(self.values.ink, self.values.ink) }
     var accent: Color { Glass.both(self.values.accent, self.values.glint) }
     var sky: [Color] { [Glass.both(self.values.sky, self.values.dusk), Glass.both(self.middle, 0x121923), Glass.both(self.values.ground, self.values.night)] }
@@ -21,7 +29,7 @@ enum LensLight: String, CaseIterable, Identifiable {
     private var values: (title: String, sky: UInt32, ground: UInt32, ink: UInt32, accent: UInt32, glint: UInt32, dusk: UInt32, night: UInt32) {
         switch self {
         case .folio: ("花笺", 0xCADCEA, 0xF6D2B7, 0x742741, 0x822744, 0xFFBACB, 0x2D2632, 0x362229)
-        case .mist: ("晴岚", 0xBDD8EF, 0xF9E6D6, 0x233552, 0x345E92, 0xA3CEFF, 0x16283F, 0x262334)
+        case .mist: ("海风", 0xBDD8EF, 0xF9E6D6, 0x233552, 0x345E92, 0xA3CEFF, 0x16283F, 0x262334)
         case .pine: ("松雨", 0xA9D9D0, 0xF6E8CE, 0x183E3B, 0x14665D, 0x77DECB, 0x102F30, 0x242920)
         case .iris: ("鸢尾", 0xCBBFE8, 0xF8DFDA, 0x3F325A, 0x69518E, 0xCFC1FF, 0x29213E, 0x2C212F)
         }
@@ -37,13 +45,21 @@ struct SkinRow: View {
             Spacer(minLength: 0)
             ForEach(LensLight.allCases) { choice in
                 Button { self.light = choice } label: {
-                    Circle()
-                        .fill(LinearGradient(colors: [choice.sky[0], choice.sky[2], choice.ink], startPoint: .topLeading, endPoint: .bottomTrailing))
-                        .frame(width: 30, height: 30)
-                        .frame(width: 38, height: 38)
-                        .overlay(Circle().stroke(Glass.ink.opacity(self.light == choice ? 1 : 0), lineWidth: 2))
-                        .frame(width: 44, height: 44)
-                        .contentShape(.circle)
+                    let selected = self.light == choice
+                    Image(choice.artwork)
+                        .resizable()
+                        .frame(width: 34, height: 46)
+                        .clipShape(.rect(cornerRadius: 12, style: .continuous))
+                        .overlay(alignment: .bottomTrailing) {
+                            if selected {
+                                PocketGlyph("checkmark", 12).foregroundStyle(.white)
+                                    .frame(width: 17, height: 17).background(choice.ink, in: .circle).padding(3)
+                            }
+                        }
+                        .padding(2)
+                        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(choice.ink.opacity(selected ? 1 : 0), lineWidth: 1.5))
+                        .frame(width: 44, height: 58)
+                        .contentShape(.rect)
                 }
                 .buttonStyle(Jelly())
                 .accessibilityLabel("配色 · \(choice.title)")

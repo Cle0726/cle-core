@@ -30,7 +30,7 @@ struct DeskView: View {
     @Environment(\.accessibilityReduceMotion) private var still
     @AppStorage("pinkie.light") private var light = LensLight.folio
     @Environment(\.colorScheme) private var scheme
-    @GestureState private var drag = CGFloat.zero
+    @GestureState(resetTransaction: Transaction(animation: .spring(response: 0.32, dampingFraction: 0.88))) private var drag = CGFloat.zero
 
     private var open: Bool { self.connected && self.live.state.available }
     private var operating: Bool { self.live.state.working != nil && self.live.state.control == nil }
@@ -77,10 +77,14 @@ struct DeskView: View {
 
     private var pull: some Gesture {
         DragGesture(minimumDistance: 12).updating(self.$drag) { value, drag, _ in
-            drag = min(10, max(-10, value.translation.height * 0.18))
+            guard abs(value.translation.height) > abs(value.translation.width) else { return }
+            drag = min(18, max(-18, value.translation.height * 0.24))
         }.onEnded { value in
             let delta = value.translation
-            if abs(delta.height) > abs(delta.width), (self.expanded ? -delta.height : delta.height) > 32 {
+            let direction: CGFloat = self.expanded ? -1 : 1
+            let travel = direction * delta.height
+            let flick = direction * value.predictedEndTranslation.height > 86
+            if abs(delta.height) > abs(delta.width), travel > 32 || (travel >= 16 && flick) {
                 self.onFold()
             }
         }
