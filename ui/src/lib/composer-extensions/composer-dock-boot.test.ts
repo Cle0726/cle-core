@@ -216,6 +216,69 @@ describe("installComposerDock", () => {
     expect(shell.hasAttribute(DOCK_ATTR)).toBe(false);
   });
 
+  it("counts a native in-flow run row once and shares the measured dock with work", async () => {
+    const { shell, input } = mountComposer();
+    document.querySelector(".run-widget")?.remove();
+    shell.style.rowGap = "6px";
+    const wrapper = document.createElement("div");
+    wrapper.className = "pinkie-run-native-container";
+    const run = document.createElement("section");
+    run.className = "pk-run pinkie-run-native is-shown";
+    const dot = document.createElement("button");
+    dot.className = "pk-run__dot";
+    dot.style.display = "grid";
+    const body = document.createElement("div");
+    body.className = "pk-run__body";
+    run.append(dot, body);
+    wrapper.append(run);
+    shell.prepend(wrapper);
+    mockBox(shell, 142);
+    mockBox(input, 88);
+    mockBox(wrapper, 34);
+    mockBox(run, 34);
+    mockBox(body, 101);
+
+    const handle = install();
+    expect(handle).not.toBeNull();
+    const api = readApi();
+    api.track("run", run, true);
+    await flush();
+    expect(shell.hasAttribute(DOCK_ATTR)).toBe(true);
+    expect(shell.style.getPropertyValue(DOCK_SPACE_VAR)).toBe("6px");
+    expect(run.dataset.layout).toBe("dot");
+    expect(run.style.left).toBe("");
+    expect(run.style.bottom).toBe("");
+    expect(run.style.width).toBe("");
+
+    run.classList.add("is-open");
+    api.track("run", run, true);
+    expect(shell.style.getPropertyValue(DOCK_SPACE_VAR)).toBe("113px");
+    run.classList.remove("is-open");
+    api.track("run", run, true);
+    expect(shell.style.getPropertyValue(DOCK_SPACE_VAR)).toBe("6px");
+
+    const work = document.createElement("div");
+    const pill = document.createElement("button");
+    pill.className = "pinkie-work__pill";
+    work.append(pill);
+    document.body.append(work);
+    mockBox(work, 32);
+    mockBox(pill, 32);
+    api.track("work", work, true);
+    expect(shell.style.getPropertyValue(DOCK_SPACE_VAR)).toBe("6px");
+    run.classList.add("is-open");
+    api.track("run", run, true);
+    expect(shell.style.getPropertyValue(DOCK_SPACE_VAR)).toBe("151px");
+
+    document.documentElement.setAttribute(MODE_ATTR, "metre");
+    window.dispatchEvent(new Event("laolao:modechange"));
+    await flush();
+    expect(shell.style.getPropertyValue(DOCK_SPACE_VAR)).toBe("");
+    expect(shell.hasAttribute(DOCK_ATTR)).toBe(false);
+    expect(run.dataset.layout).toBeUndefined();
+    expect(run.style.getPropertyValue("--pinkie-composer-dock-width")).toBe("");
+  });
+
   it("treats a repeated dispose as a no-op", () => {
     const handle = install();
     expect(handle).not.toBeNull();
