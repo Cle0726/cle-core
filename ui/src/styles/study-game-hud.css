@@ -1484,6 +1484,14 @@
   animation: none;
   transition: none;
 }
+/* Match the app preference when the OS alone requests reduced motion. The
+   later pk-ink motion-budget rule otherwise restores transition properties. */
+@media (prefers-reduced-motion: reduce) {
+  #pinkie-study-desk .view.pkg-camp * {
+    animation: none;
+    transition: none;
+  }
+}
 
 /* ── 窄 / 卡片模式：按页面自己的宽度（容器查询），不按窗口 ── */
 /* 手账皮肤（.pk-ink）用 container 简写把每页的名字收成 pkview，这里把 pkgcamp 加回去，否则下面的窄屏查询永远不生效（真 App 四卡布局里营地整页叠在一起）。 */
