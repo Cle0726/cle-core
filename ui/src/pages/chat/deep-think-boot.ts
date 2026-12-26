@@ -281,7 +281,11 @@ export function startDeepThink(target: DeepThinkTarget): DeepThinkBoot | null {
   let disposed = false;
   let preparing = false;
   let collabMarker: HTMLElement | null = null;
-  let collabMarkerWatch: { disconnect?: () => void } | undefined;
+  type CollabMarkerWatch = {
+    disconnect?: () => void;
+    observe?: (target: Node, options: MutationObserverInit) => void;
+  };
+  let collabMarkerWatch: CollabMarkerWatch | undefined;
   const el = (tag: string, className: string, text?: string): HTMLElement => {
     const node = doc.createElement(tag);
     node.className = className;
@@ -605,18 +609,39 @@ export function startDeepThink(target: DeepThinkTarget): DeepThinkBoot | null {
               target: Node,
               callback: MutationCallback,
               options: MutationObserverInit,
-            ) => { disconnect?: () => void } | undefined;
+            ) => CollabMarkerWatch | undefined;
           }
         | undefined;
+      // The legacy script publishes its ownership stylesheet directly in head.
+      // Observe those direct additions, plus src/type on individual scripts
+      // (including parked tags). Never watch the streaming conversation tree;
+      // the existing composer poll and send guard cover other late ownership.
+      const observedScripts = new WeakSet<HTMLScriptElement>();
+      const watchScripts = () => {
+        for (const script of doc.querySelectorAll<HTMLScriptElement>(
+          `head > script, ${DEEP_THINK_SCRIPT}`,
+        )) {
+          if (!observedScripts.has(script)) {
+            observedScripts.add(script);
+            collabMarkerWatch?.observe?.(script, {
+              attributes: true,
+              attributeFilter: ["src", "type"],
+            });
+          }
+        }
+      };
       collabMarkerWatch = domWatch?.observe?.(
-        doc.documentElement,
+        doc.head,
         () => {
           if (legacyActive()) {
             dropCollabMarker();
+          } else {
+            watchScripts();
           }
         },
-        { childList: true, subtree: true, attributes: true, attributeFilter: ["src", "type"] },
+        { childList: true },
       );
+      watchScripts();
     }
   };
   const unmount = () => {

@@ -800,6 +800,67 @@ describe("laolao-web-gpt-collab.js coexistence", () => {
     },
   );
 
+  it("observes only direct head/script ownership while a selected tier yields legacy WebGPT", () => {
+    const seen: Array<[Node, MutationObserverInit]> = [];
+    const disconnect = vi.fn();
+    let observed: MutationCallback | undefined;
+    const watchNode = (node: Node, options: MutationObserverInit) => {
+      seen.push([node, options]);
+    };
+    const target = makeTarget({ __laolaoWebGptPrepareNextTurn: () => true });
+    Object.assign((target.Pinkie as { domWatch: object }).domWatch, {
+      observe: (node: Node, callback: MutationCallback, options: MutationObserverInit) => {
+        observed = callback;
+        watchNode(node, options);
+        return { observe: watchNode, disconnect };
+      },
+    });
+    const parked = document.createElement("script");
+    parked.type = "application/x-pinkie-legacy";
+    parked.src = "/laolao-deep-think.js";
+    document.head.append(parked);
+    try {
+      boot = installDeepThink(target);
+      boot!.api.setTier("base");
+      const marker = document.querySelector("span.laolao-deep-think-btn.is-selected")!;
+      expect(marker.isConnected).toBe(true);
+      expect(seen).toContainEqual([document.head, { childList: true }]);
+      expect(seen).toContainEqual([parked, { attributes: true, attributeFilter: ["src", "type"] }]);
+      expect(
+        seen.every(([node, options]) => node !== document.documentElement && !options.subtree),
+      ).toBe(true);
+      // An unrelated head mutation must not suppress the selected tier.
+      const incoming = document.createElement("script");
+      incoming.type = "application/x-pinkie-legacy";
+      document.head.append(incoming);
+      try {
+        observed!([], {} as MutationObserver);
+        expect(marker.isConnected).toBe(true);
+        expect(seen).toContainEqual([
+          incoming,
+          { attributes: true, attributeFilter: ["src", "type"] },
+        ]);
+        const subscriptions = seen.length;
+        observed!([], {} as MutationObserver);
+        polls[0]!();
+        expect(seen).toHaveLength(subscriptions);
+      } finally {
+        incoming.remove();
+      }
+      // Promoting a parked legacy script must yield immediately, before the
+      // normal composer poll or another user send has a chance to run.
+      parked.type = "text/javascript";
+      observed!([], {} as MutationObserver);
+      expect(marker.isConnected).toBe(false);
+      expect(disconnect).toHaveBeenCalledTimes(1);
+      polls[0]!();
+      expect(nativeBtn()).toBeNull();
+      expect(parked.isConnected).toBe(true);
+    } finally {
+      parked.remove();
+    }
+  });
+
   it("drops its hidden marker on genuine legacy deep-think ownership", () => {
     const disconnect = vi.fn();
     let observed: MutationCallback | undefined;

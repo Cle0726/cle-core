@@ -60,6 +60,72 @@ describe("native Metre board host data", () => {
     return { created, panel };
   }
 
+  it("shows the exact remaining cue time on each repaint without changing owner or expiry", () => {
+    const now = new Date(2026, 0, 1, 9, 0).getTime();
+    const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+    const navigate = vi.fn();
+    const { created, panel } = openedPanel({ navigate });
+    const childKey = "agent:learning:kid";
+    const child = {
+      title: "资料摘要",
+      text: "想执行：ls",
+      kind: "confirm",
+      sessionKey: childKey,
+      askedAt: now,
+      fromChild: true,
+      expiresAt: now + 300_000,
+    };
+    const snapshot = {
+      ...view,
+      // The countdown describes wall time, not the age of the board data.
+      at: now - 60_000,
+      pending: [
+        {
+          title: "Metre",
+          text: "问一句",
+          kind: "ask_user",
+          sessionKey: key,
+          askedAt: now,
+        },
+        child,
+        { ...child, title: "expired", expiresAt: now - 1 },
+        { ...child, title: "boundary", expiresAt: now },
+        { ...child, title: "invalid", expiresAt: Number.NaN },
+      ],
+    };
+    const cues = () =>
+      [...document.querySelectorAll<HTMLElement>(".pk-mb-cue small")].map(
+        (node) => node.textContent,
+      );
+    try {
+      panel.paint(key, snapshot);
+      expect(cues()).toEqual([
+        "Metre · 等你回答 · 09:00",
+        "来自子会话：资料摘要 · 等你确认 · 09:00 · 还剩 5:00",
+        "来自子会话：expired · 等你确认 · 09:00",
+        "来自子会话：boundary · 等你确认 · 09:00",
+        "来自子会话：invalid · 等你确认 · 09:00",
+      ]);
+      const go = document.querySelectorAll<HTMLButtonElement>(".pk-mb-cue button");
+      go[1].click();
+      go[0].click();
+      expect(navigate.mock.calls).toEqual([[childKey], [key]]);
+      clock.mockReturnValue(now + 60_000);
+      panel.paint(key, snapshot);
+      expect(cues()[1]).toBe("来自子会话：资料摘要 · 等你确认 · 09:00 · 还剩 4:00");
+      clock.mockReturnValue(now + 290_000);
+      panel.paint(key, snapshot);
+      expect(cues()[1]).toBe("来自子会话：资料摘要 · 等你确认 · 09:00 · 还剩 10 秒");
+      clock.mockReturnValue(now + 300_000);
+      panel.paint(key, snapshot);
+      expect(cues()[1]).toBe("来自子会话：资料摘要 · 等你确认 · 09:00");
+      expect(child.expiresAt).toBe(now + 300_000);
+    } finally {
+      created.dispose();
+      clock.mockRestore();
+    }
+  });
+
   it("labels the active plan step as idle wait once all voices stop, without mutating the snapshot", () => {
     const { created, panel } = openedPanel();
     const snapshot = {

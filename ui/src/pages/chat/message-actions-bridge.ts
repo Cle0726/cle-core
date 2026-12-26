@@ -38,6 +38,24 @@ export const MESSAGE_ACTIONS_KEY = "__pinkieMessageActions";
 const PANE_SELECTOR = "openclaw-chat-pane";
 const MOTION_KEY = "__pinkieMotion";
 
+/** Live owner and capability dependencies for the assistant-row render guard.
+ * A bridge repaint can happen without any history/model/runtime revision change.
+ * Include the starter identities too so a replacement owner cannot leave stale
+ * action callbacks on an otherwise unchanged transcript.
+ */
+export function messageActionsSideBySideRenderKey(): readonly unknown[] {
+  const value = (globalThis as { Pinkie?: { sideBySide?: unknown } }).Pinkie?.sideBySide;
+  const owner =
+    value && typeof value === "object"
+      ? (value as {
+          supported?: () => boolean | undefined;
+          start?: unknown;
+          startComparison?: unknown;
+        })
+      : null;
+  return [owner, owner?.supported?.() !== false, owner?.start, owner?.startComparison];
+}
+
 const trailingDigit = (at: string) => (/\d$/.test(at) ? " " : "");
 
 /** Failure-card wording by failure kind, verbatim from the injection's FAILURE_SAY. */
