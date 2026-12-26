@@ -109,3 +109,23 @@ import Testing
     #expect(profileMonogram(" 陈同学") == "陈")
     #expect(profileMonogram(nil) == "P")
 }
+
+@MainActor @Test func desktopProfileIsAccountScoped() async throws {
+    let memory = PinkieMemory { method, params, _ in
+        if method == "pinkie.official.profile" {
+            return Data(#"{"displayName":"A","avatar":"","style":"auto","revision":"a"}"#.utf8)
+        }
+        #expect(method == "pinkie.official.profile.save")
+        let sent = try JSONDecoder().decode(DesktopProfile.self, from: Data(params.utf8))
+        #expect(sent.revision == "a")
+        return Data(#"{"displayName":"B","avatar":"","style":"steps","revision":"b"}"#.utf8)
+    }
+    try await memory.syncProfile()
+    var record = try #require(memory.profile)
+    record.displayName = "B"
+    record.style = "steps"
+    try await memory.syncProfile(record)
+    #expect(memory.profile?.style == "steps")
+    memory.clear()
+    #expect(memory.profile == nil)
+}

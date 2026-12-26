@@ -427,12 +427,16 @@ private struct MenuSheet: View {
             try? await self.model.cards.refreshTrust()
             if !Task.isCancelled { self.readDevice = host }
         }
+        .task(id: self.host) {
+            if self.host != nil { try? await self.model.memory.syncProfile() }
+        }
         .task { try? await self.model.cards.refreshBriefing() }
         .task { await self.model.refreshMembership() }
     }
 
     private var accountCard: some View {
-        let name = self.model.session?.username ?? "我的账号"
+        let profile = self.host == nil ? nil : self.model.memory.profile
+        let name = profile?.displayName ?? self.model.session?.username ?? "我的账号"
         let host = self.model.computers?.first { $0.id == self.host }?.name ?? "当前电脑"
         return Button {
             withAnimation(self.still ? .easeOut(duration: 0.18) : .spring(response: 0.34, dampingFraction: 0.86)) {
@@ -440,12 +444,7 @@ private struct MenuSheet: View {
             }
         } label: {
             HStack(spacing: 12) {
-                Text(profileMonogram(name))
-                    .font(.system(size: self.profile ? 30 : 24, weight: .medium, design: .serif).italic())
-                    .foregroundStyle(Glass.accent)
-                    .frame(width: self.profile ? 56 : 46, height: self.profile ? 56 : 46)
-                    .background(Glass.picked, in: .circle)
-                    .overlay(Circle().stroke(Glass.accent.opacity(0.22)))
+                UserPortrait(name: name, avatar: profile?.avatar ?? "", size: self.profile ? 56 : 46)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(name).font(.headline).foregroundStyle(Glass.ink).lineLimit(1)
                     HStack(spacing: 6) {
@@ -457,7 +456,7 @@ private struct MenuSheet: View {
                     }
                 }
                 Spacer(minLength: 2)
-                Text(self.profile ? "返回菜单" : "资料 ›").font(.footnote).foregroundStyle(Glass.accent)
+                Text(self.profile ? "返回菜单" : "个人资料 ›").font(.footnote).foregroundStyle(Glass.accent)
             }.padding(16).cell()
         }.buttonStyle(Jelly(down: 0.97))
     }
@@ -465,6 +464,10 @@ private struct MenuSheet: View {
     private var rows: some View {
         VStack(spacing: 14) {
             self.accountCard
+            if self.profile {
+                PersonalEditor(memory: self.model.memory, connected: self.host != nil, username: self.model.session?.username ?? "")
+                    .id(self.host)
+            }
             if let member = self.model.membership { MembershipCell(member: member, onUpgrade: self.onPlans) }
             if let refused = self.model.uninvited {
                 Text(refused).font(.subheadline).padding(16).frame(maxWidth: .infinity, alignment: .leading).cell()

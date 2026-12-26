@@ -35,6 +35,14 @@ data class PhonePlaybook(
   val runs: Int = 0,
 )
 
+@Serializable
+data class DesktopProfile(
+  val displayName: String,
+  val avatar: String,
+  val style: String,
+  val revision: String,
+)
+
 enum class MemoryLoadState { IDLE, LOADING, READY, UNSUPPORTED, FAILED }
 
 /**
@@ -68,6 +76,29 @@ class PinkieMemory(
   private val json = Json { ignoreUnknownKeys = true }
   private var epoch = 0L
   private var hostGeneration = 0L
+  private val _profile = MutableStateFlow<DesktopProfile?>(null)
+  val profile: StateFlow<DesktopProfile?> = _profile.asStateFlow()
+  private var profileEpoch = 0L
+
+  suspend fun syncProfile(change: DesktopProfile? = null) {
+    val ticket =
+      synchronized(this) {
+        if (change != null && _profile.value?.revision != change.revision) throw PinkieException("资料已变更，请重新读取")
+        ++profileEpoch
+      }
+    val result =
+      if (change == null) {
+        call("pinkie.official.profile", "{}")
+      } else {
+        call("pinkie.official.profile.save", json.encodeToString(DesktopProfile.serializer(), change))
+      }
+    val value = json.decodeFromString<DesktopProfile>(result)
+    synchronized(this) {
+      if (ticket != profileEpoch) throw CancellationException("Profile changed")
+      _profile.value = value
+    }
+  }
+
   private val _routing = MutableStateFlow(MemoryLoadState.IDLE)
   val routing: StateFlow<MemoryLoadState> = _routing.asStateFlow()
 
@@ -108,6 +139,8 @@ class PinkieMemory(
   fun invalidate() {
     epoch++
     hostGeneration++
+    profileEpoch++
+    _profile.value = null
     _routing.value = MemoryLoadState.IDLE
     _records.value = emptyList()
     _playbooks.value = emptyList()

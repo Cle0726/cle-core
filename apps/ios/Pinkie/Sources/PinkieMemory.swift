@@ -27,6 +27,13 @@ struct PhonePlaybook: Codable, Equatable, Identifiable, Sendable {
     var runs: Int?
 }
 
+struct DesktopProfile: Codable, Equatable, Sendable {
+    var displayName: String
+    var avatar: String
+    var style: String
+    let revision: String
+}
+
 enum MemoryLoadState: Equatable, Sendable {
     case idle, loading, ready, unsupported, failed
 }
@@ -54,6 +61,24 @@ final class PinkieMemory {
     private(set) var routing = MemoryLoadState.idle
     @ObservationIgnored private var generation = 0
 
+    private(set) var profile: DesktopProfile?
+    @ObservationIgnored private var profileEpoch = 0
+
+    func syncProfile(_ changes: DesktopProfile? = nil) async throws {
+        self.profileEpoch += 1
+        let ticket = self.profileEpoch
+        let data: Data
+        if let changes {
+            guard changes.revision == self.profile?.revision else { throw CocoaError(.fileWriteUnknown) }
+            let params = String(decoding: try JSONEncoder().encode(changes), as: UTF8.self)
+            data = try await self.request("pinkie.official.profile.save", params, 20)
+        } else {
+            data = try await self.request("pinkie.official.profile", "{}", 15)
+        }
+        guard ticket == self.profileEpoch, !Task.isCancelled else { throw CancellationError() }
+        self.profile = try JSONDecoder().decode(DesktopProfile.self, from: data)
+    }
+
     func checkRouting() async {
         struct Summary: Decodable { let routing: String? }
         let host = self.generation
@@ -70,6 +95,8 @@ final class PinkieMemory {
 
     func clear() {
         self.generation += 1
+        self.profileEpoch += 1
+        self.profile = nil
         self.routing = .idle
         self.epoch += 1
         self.records = []
