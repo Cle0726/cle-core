@@ -9,7 +9,6 @@ import ai.openclaw.app.pinkie.PinkieLiveState
 import ai.openclaw.app.pinkie.PinkieSharedDraft
 import ai.openclaw.app.ui.chat.friendlySessionName
 import ai.openclaw.app.ui.chat.isSelectableChatSession
-import ai.openclaw.app.ui.chat.outboxItemsForSession
 import android.Manifest
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -21,34 +20,36 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.DesktopWindows
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.outlined.DesktopWindows
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -58,11 +59,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.delay
@@ -73,7 +78,7 @@ private const val USAGE_POLL_MS = 120_000L
 /** Typing settles before the computer is asked. */
 private const val SEARCH_PAUSE_MS = 300L
 
-private enum class HomeSheet { SESSIONS, MENU }
+private enum class HomeSheet { SESSIONS, MENU, ACTIONS }
 
 @Composable
 internal fun HomeScreen(
@@ -93,13 +98,31 @@ internal fun HomeScreen(
   val running by viewModel.pendingRunCount.collectAsState()
   // The user closed the small window for this piece of work; the next one shows it again.
   var hiddenSince by rememberSaveable { mutableStateOf(0L) }
-  val fresh = rememberFresh(viewModel)
-  val takeOver = rememberAction()
+  var folded by rememberSaveable { mutableStateOf(false) }
+  var takeOnOpen by remember { mutableStateOf(false) }
+  val tools by viewModel.chatPendingToolCalls.collectAsState()
+  val approvals by viewModel.execApprovals.collectAsState()
+  val table by app.timetable.state.collectAsState()
+  val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
+  val window = LocalWindowInfo.current.containerSize
+  val density = LocalDensity.current
+  val enoughRoom = with(density) { window.height.toDp() >= 560.dp && WindowInsets.ime.getBottom(this) == 0 }
+  val expanded = showDesk(folded, cards.isNotEmpty() || approvals.isNotEmpty(), enoughRoom)
+  val watching = lifecycle == Lifecycle.State.RESUMED && sheet == null && openCard == null && !plans
+  val pick: (String) -> Unit = { app.pinkieShare.offer(PinkieSharedDraft(text = it)) }
+  val start = live.windowSince()
+  // An operation starting during a conversation peels off into a window. A fresh launch still shows the full desk.
+  var previous by remember { mutableStateOf(start) }
+  LaunchedEffect(start) {
+    if (previous == 0L && start > 0) folded = true
+    previous = start
+  }
 
   LaunchedEffect(shared) {
     if (shared != null) {
       plans = false
       fullScreen = false
+      takeOnOpen = false
       sheet = null
       openCard = null
     }
@@ -125,10 +148,12 @@ internal fun HomeScreen(
   }
 
   if (fullScreen) {
-    LiveFullScreen(live = app.liveScreen, onClose = { fullScreen = false })
+    LiveFullScreen(live = app.liveScreen, takeOnOpen = takeOnOpen, onClose = {
+      takeOnOpen = false
+      fullScreen = false
+    })
     return
   }
-  val shownSince = live.windowSince()
   val behind = rememberHazeState()
   Box(modifier = Modifier.fillMaxSize()) {
     ChatPane(
@@ -138,39 +163,42 @@ internal fun HomeScreen(
       behind = behind,
       onOpenCard = { openCard = it },
       notice = { member?.let { UsageNotice(it, behind) { plans = true } } },
-    ) { padding ->
+      onActions = { sheet = HomeSheet.ACTIONS },
+      onPick = pick,
+    ) {
       Desk(
         live = app.liveScreen,
         connected = connection.isConnected,
-        watching = sheet == null && openCard == null && !plans,
-        padding = padding,
+        watching = watching,
+        expanded = expanded,
+        task = if (running > 0) toolLabel(tools) else null,
+        table = table,
+        onSchedule = { app.timetable.shown.value = true },
+        onFold = { next ->
+          if (enoughRoom && cards.isEmpty() && approvals.isEmpty()) folded = next else fullScreen = true
+        },
         onOpen = { fullScreen = true },
         onTakeOver = {
+          takeOnOpen = true
           fullScreen = true
-          takeOver.run { app.liveScreen.takeOver() }
         },
-        // The composer takes it as a draft: filled in, not sent.
-        onPick = { app.pinkieShare.offer(PinkieSharedDraft(text = it)) },
       )
     }
-    val statusBar = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    Box(Modifier.fillMaxWidth().height(statusBar + 76.dp).glassFade(behind))
-    HomeBar(viewModel = viewModel, fresh = fresh, connected = connection.isConnected, behind = behind, onSessions = { sheet = HomeSheet.SESSIONS }, onScreen = { fullScreen = true }, onMenu = { sheet = HomeSheet.MENU })
-    // The empty home already shows the computer; a second picture of it would be noise.
-    if (!fresh && connection.isConnected && live.available && shownSince > 0 && shownSince != hiddenSince) {
-      LiveMiniWindow(
-        live = app.liveScreen,
-        onOpen = { fullScreen = true },
-        onClose = { hiddenSince = shownSince },
-        modifier =
-          Modifier
-            .align(Alignment.TopEnd)
-            .statusBarsPadding()
-            .padding(top = 74.dp, end = 14.dp),
-      )
+    HomeBar(viewModel = viewModel, connected = connection.isConnected, behind = behind, onSessions = { sheet = HomeSheet.SESSIONS }, onScreen = { fullScreen = true }, onMenu = { sheet = HomeSheet.MENU })
+    if (!expanded && watching && connection.isConnected && live.available && start > 0 && start != hiddenSince) {
+      BoxWithConstraints(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(start = 14.dp, end = 14.dp, top = 130.dp, bottom = 82.dp), contentAlignment = Alignment.TopEnd) {
+        LiveMiniWindow(live = app.liveScreen, room = androidx.compose.ui.unit.IntSize(constraints.maxWidth, constraints.maxHeight), onOpen = { fullScreen = true }, onClose = { hiddenSince = start })
+      }
     }
     openCard?.let { card -> CardSheet(cards = app.pinkieCards, card = card, behind = behind, onClose = { openCard = null }) }
     when (sheet) {
+      HomeSheet.ACTIONS ->
+        GlassSheet(behind = behind, onClose = { sheet = null }, title = "快捷操作") {
+          DeskActions(onPick = pick, onSchedule = {
+            sheet = null
+            app.timetable.shown.value = true
+          })
+        }
       HomeSheet.SESSIONS -> SessionsSheet(app = app, viewModel = viewModel, behind = behind, onClose = { sheet = null })
       HomeSheet.MENU ->
         MenuSheet(
@@ -212,36 +240,10 @@ internal fun AskForReminders() {
   LaunchedEffect(Unit) { ask.launch(Manifest.permission.POST_NOTIFICATIONS) }
 }
 
-/** Nothing said and nothing under way: the page shows the computer instead. */
-@Composable
-private fun rememberFresh(viewModel: MainViewModel): Boolean {
-  val messages = viewModel.chatMessages.collectAsState()
-  val loading = viewModel.chatHistoryLoading.collectAsState()
-  val running = viewModel.pendingRunCount.collectAsState()
-  val tools = viewModel.chatPendingToolCalls.collectAsState()
-  val streaming = viewModel.chatStreamingAssistantText.collectAsState()
-  val outbox = viewModel.chatOutboxItems.collectAsState()
-  val sessionKey = viewModel.chatSessionKey.collectAsState()
-  val mainKey = viewModel.mainSessionKey.collectAsState()
-  // Read inside derivedStateOf, so streaming text does not redraw the whole page.
-  val fresh by remember(viewModel) {
-    derivedStateOf {
-      !loading.value &&
-        running.value == 0 &&
-        tools.value.isEmpty() &&
-        streaming.value.isNullOrBlank() &&
-        messages.value.none(::showsSomething) &&
-        outboxItemsForSession(outbox.value, sessionKey.value, mainKey.value).isEmpty()
-    }
-  }
-  return fresh
-}
-
 /** Three floating pieces: menu, who you are talking to, the computer. */
 @Composable
 private fun HomeBar(
   viewModel: MainViewModel,
-  fresh: Boolean,
   connected: Boolean,
   behind: HazeState,
   onSessions: () -> Unit,
@@ -251,7 +253,6 @@ private fun HomeBar(
   val sessionKey by viewModel.chatSessionKey.collectAsState()
   val sessions by viewModel.chatSessions.collectAsState()
   val mainKey by viewModel.mainSessionKey.collectAsState()
-  val running by viewModel.pendingRunCount.collectAsState()
   Row(
     modifier =
       Modifier
@@ -262,47 +263,23 @@ private fun HomeBar(
     horizontalArrangement = Arrangement.SpaceBetween,
   ) {
     RoundButton(Icons.Default.Menu, "菜单", behind, onClick = onMenu)
-    if (fresh) {
-      // The wordmark alone; it opens the conversations just like the pill does.
-      val mark = remember { MutableInteractionSource() }
-      Box(
+    val pill = remember { MutableInteractionSource() }
+    Row(
+      modifier =
         Modifier
-          .jelly(mark)
+          .weight(1f, fill = false)
+          .jelly(pill, down = 0.96f)
           .clip(CircleShape)
-          .clickable(interactionSource = mark, indication = LocalIndication.current, onClickLabel = "对话列表", onClick = onSessions)
-          .padding(horizontal = 18.dp, vertical = 10.dp),
-      ) {
-        WordmarkTitle(Modifier.size(width = 96.dp, height = 32.dp))
-      }
-    } else {
-      val pill = remember { MutableInteractionSource() }
-      Row(
-        modifier =
-          Modifier
-            .widthIn(max = 230.dp)
-            .jelly(pill, down = 0.96f)
-            .glass(behind, CircleShape)
-            .clickable(interactionSource = pill, indication = LocalIndication.current, onClickLabel = "对话列表", onClick = onSessions)
-            .padding(horizontal = 20.dp, vertical = 7.dp),
-      ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-          Text(sessionTitle(sessionKey, mainKey, sessions), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-          Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-            StatusDot(connected)
-            Text(
-              when {
-                !connected -> "正在连接电脑"
-                running > 0 -> "正在干活"
-                else -> "电脑在线"
-              },
-              style = MaterialTheme.typography.labelSmall,
-              color = LocalGlass.current.inkSoft,
-            )
-          }
-        }
-      }
+          .clickable(interactionSource = pill, indication = LocalIndication.current, onClickLabel = "对话列表", onClick = onSessions)
+          .heightIn(min = 44.dp)
+          .padding(horizontal = 12.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+      Text(sessionTitle(sessionKey, mainKey, sessions), Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+      Icon(Icons.Default.KeyboardArrowDown, null, modifier = Modifier.size(18.dp))
     }
-    RoundButton(Icons.Default.DesktopWindows, "看电脑", behind, enabled = connected, onClick = onScreen)
+    RoundButton(Icons.Outlined.DesktopWindows, "看电脑", behind, enabled = connected, onClick = onScreen)
   }
 }
 
