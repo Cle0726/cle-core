@@ -173,11 +173,17 @@ class PinkieHomeTest {
   }
 
   @Test
-  fun manualFoldKeepsIdlePreviewButAutomaticFoldDoesNot() {
-    assertTrue(showMini(0L, 0L, pinned = true))
-    assertFalse(showMini(0L, 0L, pinned = false))
-    assertFalse(showMini(25L, 25L, pinned = false))
-    assertTrue(showMini(26L, 25L, pinned = false))
+  fun onlyCurrentComputerWorkOpensTheWindow() {
+    val idle = PinkieLiveState(available = true)
+    val active = idle.copy(working = PinkieLiveState.Working(since = 25L))
+    assertFalse(idle.showWorkWindow(true, 0L))
+    assertTrue(active.showWorkWindow(true, 0L))
+    assertFalse(active.showWorkWindow(true, 25L))
+    assertTrue(active.copy(working = PinkieLiveState.Working(since = 26L)).showWorkWindow(true, 25L))
+    assertFalse(active.showWorkWindow(false, 0L))
+    assertFalse(active.copy(available = false).showWorkWindow(true, 0L))
+    assertFalse(active.copy(control = PinkieLiveState.Control(mine = true)).showWorkWindow(true, 0L))
+    assertFalse(idle.copy(control = PinkieLiveState.Control()).showWorkWindow(true, 0L))
   }
 
   @Test
