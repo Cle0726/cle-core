@@ -72,11 +72,23 @@ import Testing
     #expect(parkSide(x: -80, left: -180, dx: -100, dy: 0, speed: -1900) == 0)
 }
 
-@Test func idlePictureOnlyFollowsAManualFold() {
-    #expect(showMini(since: 0, hidden: 0, pinned: true))
-    #expect(!showMini(since: 0, hidden: 0, pinned: false))
-    #expect(!showMini(since: 25, hidden: 25, pinned: false))
-    #expect(showMini(since: 26, hidden: 25, pinned: false))
+@Test func onlyCurrentComputerWorkOpensTheWindow() {
+    var state = PinkieLiveState()
+    state.available = true
+    #expect(!state.showWorkWindow(connected: true, hidden: 0))
+    state.working = .init(since: 25)
+    #expect(state.showWorkWindow(connected: true, hidden: 0))
+    #expect(!state.showWorkWindow(connected: true, hidden: 25))
+    state.working = .init(since: 26)
+    #expect(state.showWorkWindow(connected: true, hidden: 25))
+    #expect(!state.showWorkWindow(connected: false, hidden: 0))
+    state.available = false
+    #expect(!state.showWorkWindow(connected: true, hidden: 0))
+    state.available = true
+    state.control = .init(mine: true)
+    #expect(!state.showWorkWindow(connected: true, hidden: 0))
+    state.working = nil
+    #expect(!state.showWorkWindow(connected: true, hidden: 0))
 }
 
 @Test func signatureFollowsRealWorkAndYieldsToManualControl() {

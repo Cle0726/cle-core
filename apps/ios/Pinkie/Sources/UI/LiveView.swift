@@ -1,7 +1,9 @@
 import SwiftUI
 
-func showMini(since: Int64, hidden: Int64, pinned: Bool) -> Bool {
-    pinned || (since > 0 && since != hidden)
+extension PinkieLiveState {
+    func showWorkWindow(connected: Bool, hidden: Int64) -> Bool {
+        connected && self.available && self.working != nil && self.control == nil && self.since != hidden
+    }
 }
 
 /// A fast throw must reach the outer lane; a slow drag needs deliberate overtravel.

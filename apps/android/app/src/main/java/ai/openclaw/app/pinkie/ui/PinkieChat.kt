@@ -31,10 +31,12 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
@@ -132,6 +134,7 @@ internal fun ChatPane(
   onChats: () -> Unit,
   onMemory: () -> Unit,
   onSchedule: () -> Unit,
+  activeDesk: Boolean,
   expanded: Boolean,
   onFold: (Boolean) -> Unit,
   schedule: @Composable () -> Unit,
@@ -159,9 +162,15 @@ internal fun ChatPane(
           .riseIn(true),
       horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-      desk()
-      MistTray(behind, expanded, onFold) {
-        if (expanded) schedule()
+      AnimatedVisibility(
+        visible = activeDesk,
+        enter = expandVertically(expandFrom = Alignment.Top) + fadeIn(tween(160)),
+        exit = shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut(tween(110)),
+      ) {
+        desk()
+      }
+      MistTray(behind, activeDesk, expanded, onFold) {
+        if (!activeDesk || expanded) schedule()
         Messages(viewModel = viewModel, controlLabel = controlLabel, sessionKey = sessionKey, mainKey = mainKey, bottom = with(LocalDensity.current) { floating.toDp() }, onChats = onChats, touch = touch, onReading = { reading = it })
       }
     }

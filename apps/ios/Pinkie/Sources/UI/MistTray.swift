@@ -2,6 +2,7 @@ import SwiftUI
 
 /// A single graduated reading surface. Only its handle competes for vertical drags.
 struct MistTray<Content: View>: View {
+    let activeDesk: Bool
     let expanded: Bool
     let onFold: () -> Void
     @ViewBuilder let content: () -> Content
@@ -12,16 +13,18 @@ struct MistTray<Content: View>: View {
     var body: some View {
         let shape = UnevenRoundedRectangle(topLeadingRadius: 34, topTrailingRadius: 34, style: .continuous)
         return VStack(spacing: 0) {
-            Button(action: self.onFold) {
-                Capsule().fill(Glass.inkSoft.opacity(0.32))
-                    .frame(width: 34, height: 4)
-                    .frame(width: 108, height: 23)
-                    .contentShape(.rect)
+            if self.activeDesk {
+                Button(action: self.onFold) {
+                    Capsule().fill(Glass.inkSoft.opacity(0.32))
+                        .frame(width: 34, height: 4)
+                        .frame(width: 108, height: 23)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(Jelly())
+                .accessibilityLabel(self.expanded ? "收起电脑" : "展开电脑")
+                .simultaneousGesture(self.slide)
             }
-            .buttonStyle(Jelly())
-            .accessibilityLabel(self.expanded ? "收起电脑" : "展开电脑")
-            .simultaneousGesture(self.slide)
-            if self.expanded { NextClass() }
+            if !self.activeDesk || self.expanded { NextClass() }
             self.content().frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .background {
@@ -29,7 +32,7 @@ struct MistTray<Content: View>: View {
                 Rectangle().fill(.ultraThinMaterial)
                     .mask(LinearGradient(colors: [.black.opacity(0.2), .black, .black.opacity(0.46)], startPoint: .top, endPoint: .bottom))
                 LinearGradient(colors: [Glass.cell.opacity(0.36), Glass.cell.opacity(0.47), Glass.cell.opacity(0.18)], startPoint: .topLeading, endPoint: .bottomTrailing)
-                Glass.cell.opacity(self.opaque ? 1 : self.expanded ? 0 : 0.35)
+                Glass.cell.opacity(self.opaque ? 1 : (self.activeDesk && !self.expanded ? 0.35 : 0))
             }
             .clipShape(shape)
             .overlay(shape.strokeBorder(LinearGradient(colors: [.white.opacity(0.8), .clear], startPoint: .top, endPoint: .center)))

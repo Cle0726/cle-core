@@ -97,8 +97,7 @@ internal fun HomeScreen(
   val running by viewModel.pendingRunCount.collectAsState()
   // The user closed the small window for this piece of work; the next one shows it again.
   var hiddenSince by rememberSaveable { mutableStateOf(0L) }
-  var pinned by rememberSaveable { mutableStateOf(false) }
-  var folded by rememberSaveable { mutableStateOf(false) }
+  var expandedSince by rememberSaveable { mutableStateOf(0L) }
   var takeOnOpen by remember { mutableStateOf(false) }
   val tools by viewModel.chatPendingToolCalls.collectAsState()
   val approvals by viewModel.execApprovals.collectAsState()
@@ -108,15 +107,16 @@ internal fun HomeScreen(
   val window = LocalWindowInfo.current.containerSize
   val density = LocalDensity.current
   val enoughRoom = with(density) { window.height.toDp() >= 560.dp && WindowInsets.ime.getBottom(this) == 0 }
-  val expanded = showDesk(folded, cards.isNotEmpty() || approvals.isNotEmpty(), enoughRoom)
+  val start = live.working?.since?.coerceAtLeast(1) ?: 0L
+  val activeDesk = live.showWorkWindow(connection.isConnected, hiddenSince)
+  val expanded = activeDesk && showDesk(expandedSince != start, cards.isNotEmpty() || approvals.isNotEmpty(), enoughRoom)
   val watching = lifecycle == Lifecycle.State.RESUMED && sheet == null && openCard == null && !plans
   val pick: (String) -> Unit = { app.pinkieShare.offer(PinkieSharedDraft(text = it)) }
-  val start = live.windowSince()
-  // An operation starting during a conversation peels off into a window. A fresh launch still shows the full desk.
-  var previous by remember { mutableStateOf(start) }
   LaunchedEffect(start) {
-    if (previous == 0L && start > 0) folded = true
-    previous = start
+    if (start == 0L) {
+      expandedSince = 0L
+      hiddenSince = 0L
+    }
   }
 
   LaunchedEffect(shared) {
@@ -158,15 +158,14 @@ internal fun HomeScreen(
   val behind = rememberHazeState()
   val foldDesk: (Boolean) -> Unit = { next ->
     if (enoughRoom && cards.isEmpty() && approvals.isEmpty()) {
-      folded = next
-      pinned = next
-      hiddenSince = 0L
+      expandedSince = if (next) 0L else start
     } else {
       fullScreen = true
     }
   }
   Box(modifier = Modifier.fillMaxSize()) {
     ChatPane(
+      activeDesk = activeDesk,
       expanded = expanded,
       onFold = foldDesk,
       schedule = { NextClass(table) { app.timetable.shown.value = true } },
@@ -187,7 +186,7 @@ internal fun HomeScreen(
       Desk(
         live = app.liveScreen,
         connected = connection.isConnected,
-        watching = watching,
+        watching = watching && activeDesk,
         expanded = expanded,
         task = if (running > 0) toolStatusLabel(tools) else null,
         onSessions = { sheet = HomeSheet.SESSIONS },
@@ -200,7 +199,7 @@ internal fun HomeScreen(
       )
     }
     HomeBar(state = signature(running > 0, connection.isConnected && (live.working != null || toolLabel(tools) == "正在操作电脑"), live.control != null), viewModel = viewModel, connected = connection.isConnected, behind = behind, onSessions = { sheet = HomeSheet.SESSIONS }, onScreen = { fullScreen = true }, onMenu = { sheet = HomeSheet.MENU })
-    if (!expanded && watching && connection.isConnected && live.available && showMini(start, hiddenSince, pinned)) {
+    if (activeDesk && !expanded && watching) {
       BoxWithConstraints(
         modifier =
           Modifier
@@ -213,7 +212,6 @@ internal fun HomeScreen(
       ) {
         if (maxHeight >= 118.dp) {
           LiveMiniWindow(live = app.liveScreen, room = IntSize(constraints.maxWidth, constraints.maxHeight), onOpen = { fullScreen = true }, onClose = {
-            pinned = false
             hiddenSince = start
           })
         }
@@ -301,15 +299,14 @@ internal fun HomeScreen(
   }
 }
 
-// A deliberate fold is a request to watch even when the computer is idle.
-internal fun showMini(
-  since: Long,
-  hidden: Long,
-  pinned: Boolean,
-): Boolean = pinned || (since > 0 && since != hidden)
-
-/** When the current reason to show the small window began; 0 when there is none. */
-private fun PinkieLiveState.windowSince(): Long = working?.since?.coerceAtLeast(1) ?: control?.since?.coerceAtLeast(1) ?: 0
+// Online is not permission to start streaming. Manual viewing uses the top-right button.
+internal fun PinkieLiveState.showWorkWindow(
+  connected: Boolean,
+  hiddenSince: Long,
+): Boolean {
+  val operation = working ?: return false
+  return connected && available && control == null && operation.since.coerceAtLeast(1) != hiddenSince
+}
 
 internal suspend fun quietly(block: suspend () -> Unit) {
   try {
@@ -367,7 +364,10 @@ private fun HomeBar(
       verticalArrangement = Arrangement.Center,
     ) {
       RibbonTitle(cue = sessionKey, state = state)
-      Text(chatScope(sessionKey), style = MaterialTheme.typography.labelSmall, color = LocalGlass.current.inkSoft)
+      Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(chatScope(sessionKey) + " · ", style = MaterialTheme.typography.labelSmall, color = LocalGlass.current.inkSoft)
+        Text(if (connected) "电脑在线" else "正在连接电脑", style = MaterialTheme.typography.labelSmall, color = LocalGlass.current.inkSoft)
+      }
     }
     RoundButton(PocketGlyph.DesktopWindows, "看电脑", behind, enabled = connected, onClick = onScreen)
   }
