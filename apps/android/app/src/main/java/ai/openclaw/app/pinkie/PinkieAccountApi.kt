@@ -613,9 +613,7 @@ class PinkieAccountApi(
           .method(effectiveMethod, body?.toString()?.toRequestBody("application/json".toMediaType()))
           .build()
       val maxTries = if (effectiveMethod == "GET") 2 else 1
-      var attempt = 0
-      while (true) {
-        attempt++
+      for (attempt in 1..maxTries) {
         try {
           return@withContext http.newCall(request).execute().use { response ->
             Reply(response.code, runCatching { json.parseToJsonElement(response.body.string()) as? JsonObject }.getOrNull())
@@ -628,6 +626,7 @@ class PinkieAccountApi(
           if (retryDelayMs > 0L) delay(retryDelayMs)
         }
       }
+      throw PinkieException("连不上官方服务，请检查网络后再试。")
     }
 }
 
