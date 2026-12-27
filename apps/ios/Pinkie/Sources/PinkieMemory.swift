@@ -35,6 +35,41 @@ struct UsageHistory: Codable, Equatable, Sendable {
     let computerCalls: Int?
 }
 
+struct TaskPart: Codable, Equatable, Sendable {
+    let phase: String?
+    let totalTokens: Int?
+    let knownTokens: Int?
+
+    var caption: String {
+        let title = switch self.phase {
+        case "phone": "手机处理"
+        case "consult": "专业咨询"
+        case "project": "电脑执行"
+        case "retry": "重试"
+        case "summary": "整理结果"
+        default: "其他步骤"
+        }
+        let amount = self.totalTokens.map { "\($0) tokens" }
+            ?? self.knownTokens.map { "已记录 \($0) tokens（部分统计）" }
+            ?? "用量待补齐"
+        return "\(title) · \(amount)"
+    }
+}
+
+struct TaskUsage: Codable, Equatable, Sendable {
+    let complete: Bool?
+    let totalTokens: Int?
+    let knownTokens: Int?
+    let missing: Int?
+    let parts: [TaskPart]?
+
+    var caption: String {
+        if self.complete == true, let total = self.totalTokens { return "\(total) tokens" }
+        if let known = self.knownTokens { return "已记录 \(known) tokens（部分统计）" }
+        return self.missing == 0 ? "暂无记录" : "用量待补齐"
+    }
+}
+
 struct PhoneUsage: Codable, Equatable, Sendable {
     let calls: Int?
     let peak60s: Int?
@@ -55,6 +90,9 @@ struct PhoneUsage: Codable, Equatable, Sendable {
     let totalTokens: Int?
     let tokenSource: String?
     let recent: UsageHistory?
+    var taskUsage: TaskUsage?
+    var today: TaskUsage?
+    var last7Days: TaskUsage?
 }
 
 /// Formats reported token counts without ever inventing zeros for unreported fields.

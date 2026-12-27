@@ -45,6 +45,44 @@ data class UsageHistory(
 )
 
 @Serializable
+data class TaskPart(
+  val phase: String = "",
+  val totalTokens: Long? = null,
+  val knownTokens: Long? = null,
+)
+
+@Serializable
+data class TaskUsage(
+  val complete: Boolean = false,
+  val totalTokens: Long? = null,
+  val knownTokens: Long? = null,
+  val missing: Int? = null,
+  val parts: List<TaskPart> = emptyList(),
+)
+
+internal fun TaskUsage.caption(): String =
+  when {
+    complete && totalTokens != null -> "$totalTokens tokens"
+    knownTokens != null -> "已记录 $knownTokens tokens（部分统计）"
+    missing == 0 -> "暂无记录"
+    else -> "用量待补齐"
+  }
+
+internal fun TaskPart.caption(): String {
+  val title =
+    when (phase) {
+      "phone" -> "手机处理"
+      "consult" -> "专业咨询"
+      "project" -> "电脑执行"
+      "retry" -> "重试"
+      "summary" -> "整理结果"
+      else -> "其他步骤"
+    }
+  val amount = totalTokens?.let { "$it tokens" } ?: knownTokens?.let { "已记录 $it tokens（部分统计）" } ?: "用量待补齐"
+  return "$title · $amount"
+}
+
+@Serializable
 data class PhoneUsage(
   val calls: Int = 0,
   val peak60s: Int = 0,
@@ -65,6 +103,9 @@ data class PhoneUsage(
   val totalTokens: Long? = null,
   val tokenSource: String? = null,
   val recent: UsageHistory? = null,
+  val taskUsage: TaskUsage? = null,
+  val today: TaskUsage? = null,
+  val last7Days: TaskUsage? = null,
 )
 
 /** Formats reported token counts without ever inventing zeros for unreported fields. */
