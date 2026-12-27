@@ -5,6 +5,7 @@ import ai.openclaw.app.gateway.DeviceAuthStore
 import ai.openclaw.app.gateway.DeviceIdentityStore
 import ai.openclaw.app.pinkie.PinkieCards
 import ai.openclaw.app.pinkie.PinkieChats
+import ai.openclaw.app.pinkie.PinkieDirectChat
 import ai.openclaw.app.pinkie.PinkieDraft
 import ai.openclaw.app.pinkie.PinkieLink
 import ai.openclaw.app.pinkie.PinkieLiveScreen
@@ -48,6 +49,9 @@ class NodeApp : Application() {
 
   /** The composer's words and pictures, so leaving the chat page loses neither. */
   val pinkieDraft: PinkieDraft = PinkieDraft()
+
+  /** Standalone chat directly against the official phone model when no computer is connected. */
+  val directChat: PinkieDirectChat by lazy { PinkieDirectChat(File(filesDir, "direct-chat.json"), pinkie::chatStream) }
 
   /** The user's classes, kept on this phone. */
   val schools: SchoolMemory by lazy { SchoolMemory(read = { prefs.getString("pinkie.schools") }, write = { prefs.putString("pinkie.schools", it) }) }

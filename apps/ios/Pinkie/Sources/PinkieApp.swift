@@ -64,7 +64,7 @@ struct RootView: View {
 
     var body: some View {
         ZStack {
-            if !self.timetable.shown, self.model.session != nil, !self.choosing, self.model.computerId != nil {
+            if !self.timetable.shown, self.model.session != nil, !self.choosing {
                 HomePaper()
             } else if self.model.session == nil, !self.timetable.shown {
                 AirMail()
@@ -79,8 +79,8 @@ struct RootView: View {
                 } else {
                     FirstLetter(returning: false) { self.read = true }
                 }
-            } else if self.choosing || self.model.computerId == nil {
-                ComputersView(model: self.model, letter: self.letter, onClose: self.model.computerId == nil ? nil : { self.choosing = false })
+            } else if self.choosing {
+                ComputersView(model: self.model, letter: self.letter, onClose: { self.choosing = false })
             } else {
                 HomeView(model: self.model, letter: self.letter) { self.choosing = true }
             }
@@ -88,6 +88,10 @@ struct RootView: View {
         .tint(self.light.accent)
         .foregroundStyle(Glass.ink)
         .onChange(of: self.model.session == nil) { self.choosing = false }
+        .task(id: self.model.session?.deviceId) {
+            guard self.model.session != nil, self.model.computerId == nil else { return }
+            await self.model.autoConnectIfSingleOnline()
+        }
         .task(id: self.model.connection == .on ? self.timetable.timetable : nil) {
             guard self.model.connection == .on else { return }
             try? await self.model.cards.syncTimetable(self.timetable.timetable)

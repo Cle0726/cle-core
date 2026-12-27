@@ -17,6 +17,12 @@ struct PinkieProblem: LocalizedError, Equatable {
     static let offline = PinkieProblem(text: "没有连上电脑，请确认电脑开着，Pinkie 正在运行。")
 }
 
+/// One turn sent to the official model directly from the phone.
+struct DirectChatTurn: Codable, Hashable, Sendable {
+    var role: String
+    var content: String
+}
+
 /// What this phone keeps after signing in. Never holds the account password or the account's own token.
 struct PinkieSession: Codable, Equatable, Sendable {
     var username: String
@@ -163,16 +169,28 @@ struct PinkieAccountAPI: Sendable {
 
     /// The model answers as a stream only; the pieces are put together here.
     func ask(_ session: PinkieSession, system: String, user: String) async throws -> String {
-        struct Question: Encodable {
-            struct Message: Encodable {
-                var role: String
-                var content: String
-            }
+        try await self.chatStream(
+            session,
+            messages: [
+                DirectChatTurn(role: "system", content: system),
+                DirectChatTurn(role: "user", content: user),
+            ],
+            temperature: 0,
+            onDelta: { _ in })
+    }
 
+    /// Multi-turn streaming chat with the official phone model, without requiring a computer.
+    func chatStream(
+        _ session: PinkieSession,
+        messages: [DirectChatTurn],
+        temperature: Double? = nil,
+        onDelta: @Sendable (String) async -> Void
+    ) async throws -> String {
+        struct Question: Encodable {
             var model = "hy4-flash"
             var stream = true
-            var temperature = 0
-            var messages: [Message]
+            var temperature: Double?
+            var messages: [DirectChatTurn]
         }
         struct Piece: Decodable {
             struct Choice: Decodable {
@@ -182,23 +200,70 @@ struct PinkieAccountAPI: Sendable {
 
             var choices: [Choice]?
         }
-        var request = URLRequest(url: self.base.appending(path: "v1/chat/completions"), timeoutInterval: 60)
+        struct ErrorEnvelope: Decodable {
+            struct Detail: Decodable {
+                var code: String?
+                var message: String?
+            }
+
+            var error: Detail?
+        }
+        var request = URLRequest(url: self.base.appending(path: "v1/chat/completions"), timeoutInterval: 90)
         request.httpMethod = "POST"
         request.setValue("Bearer \(session.modelKey)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try JSONEncoder().encode(Question(messages: [.init(role: "system", content: system), .init(role: "user", content: user)]))
-        let answer: (Data, URLResponse)
+        request.httpBody = try JSONEncoder().encode(Question(temperature: temperature, messages: messages))
+        let bytes: URLSession.AsyncBytes
+        let response: URLResponse
         do {
-            answer = try await self.session.data(for: request)
+            (bytes, response) = try await self.session.bytes(for: request)
         } catch {
             try Task.checkCancellation()
             throw PinkieProblem(text: "连不上官方服务，请检查网络后再试。")
         }
-        let text = String(decoding: answer.0, as: UTF8.self).split(whereSeparator: \.isNewline).filter { $0.hasPrefix("data:") }.compactMap { line in
-            (try? JSONDecoder().decode(Piece.self, from: Data(line.dropFirst(5).utf8)))?.choices?.first?.delta?.content
-        }.joined()
-        guard (answer.1 as? HTTPURLResponse)?.statusCode == 200, !text.isEmpty else { throw PinkieProblem(text: "模型暂时没有回答。") }
-        return text
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        if status != 200 {
+            var data = Data()
+            do {
+                for try await byte in bytes {
+                    data.append(byte)
+                    if data.count >= 16_384 { break }
+                }
+            } catch {
+                try Task.checkCancellation()
+            }
+            let detail = (try? JSONDecoder().decode(ErrorEnvelope.self, from: data))?.error
+            let fallback: String = switch status {
+            case 401: "登录状态已失效，请重新登录。"
+            case 429: "请求太频繁或本周额度已用完，请稍后再试。"
+            default: "模型暂时没有回答。"
+            }
+            let message = detail?.message?.trimmingCharacters(in: .whitespacesAndNewlines)
+            throw PinkieProblem(
+                text: (message?.isEmpty == false ? message! : fallback),
+                signedOut: status == 401,
+                code: detail?.code)
+        }
+        var answer = ""
+        do {
+            for try await line in bytes.lines {
+                try Task.checkCancellation()
+                guard line.hasPrefix("data:") else { continue }
+                let payload = line.dropFirst(5).trimmingCharacters(in: .whitespaces)
+                guard !payload.isEmpty, payload != "[DONE]" else { continue }
+                if let chunk = (try? JSONDecoder().decode(Piece.self, from: Data(payload.utf8)))?.choices?.first?.delta?.content, !chunk.isEmpty {
+                    answer += chunk
+                    await onDelta(chunk)
+                }
+            }
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            try Task.checkCancellation()
+            if answer.isEmpty { throw PinkieProblem(text: "连不上官方服务，请检查网络后再试。") }
+        }
+        guard !answer.isEmpty else { throw PinkieProblem(text: "模型暂时没有回答。") }
+        return answer
     }
 
     /// Removes this phone from the account. A missed call can be cleaned up from the computer.

@@ -454,7 +454,7 @@ private struct MessageRow: View {
     }
 }
 
-private struct Said: View {
+struct Said: View {
     let text: String
     let done: Bool
 
@@ -606,7 +606,7 @@ private struct Composer: View {
 }
 
 /// Pops when there is something to send, pokes on send, turns into a ringed stop while working.
-private struct SendButton: View {
+struct SendButton: View {
     let stopping: Bool
     let ready: Bool
     let action: () -> Void

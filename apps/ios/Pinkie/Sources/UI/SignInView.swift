@@ -347,11 +347,11 @@ struct ComputersView: View {
                         if index > 0 { RowDivider() }
                         self.row(computer)
                     }
-                    if self.model.computers?.isEmpty == true { Text("在电脑的 Pinkie 里登录同一个账号").foregroundStyle(Glass.inkSoft).padding(8) }
+                    if self.model.computers?.isEmpty == true { Text("在电脑的 Pinkie 里登录同一个账号后就能联动电脑；不连电脑也可以直接回主页聊天和使用课表。").foregroundStyle(Glass.inkSoft).padding(8) }
                     if self.model.computers == nil || self.doing.busy {
                         HStack(spacing: 10) {
                             ProgressView()
-                            Text("正在连接电脑").foregroundStyle(Glass.inkSoft)
+                            Text("正在查找在线电脑").foregroundStyle(Glass.inkSoft)
                         }
                         .padding(8)
                     }
@@ -365,7 +365,9 @@ struct ComputersView: View {
         }
         // At the bottom of the screen, where computers arriving in the list cannot push it.
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if self.onClose == nil {
+            if let onClose, self.model.connection != .on {
+                Button("先在手机上直接用", action: onClose).foregroundStyle(Glass.inkSoft).frame(maxWidth: .infinity, minHeight: 44)
+            } else if self.onClose == nil {
                 Button("退出登录") { self.doing.run { await self.model.signOut() } }.foregroundStyle(Glass.inkSoft).frame(maxWidth: .infinity, minHeight: 44)
             }
         }
