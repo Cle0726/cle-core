@@ -103,6 +103,12 @@ class PinkieLink(
     user: String,
   ): String = signedIn { api.ask(it, system, user) }
 
+  /** Multi-turn streaming chat with the official phone model, without requiring a computer. */
+  suspend fun chatStream(
+    messages: List<DirectChatTurn>,
+    onDelta: (String) -> Unit,
+  ): String = signedIn { api.chatStream(it, messages, onDelta = onDelta) }
+
   /** True once this phone holds its own access to the computer; before that it asks the computer for it. */
   fun isPaired(computerId: String): Boolean {
     val stableId = GatewayEndpoint.linkedStableId(computerId)

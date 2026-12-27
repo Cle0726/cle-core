@@ -464,7 +464,7 @@ private fun SentFile(name: String) {
 }
 
 @Composable
-private fun MyWords(text: String) {
+internal fun MyWords(text: String) {
   val colors = LocalGlass.current
   val shape = RoundedCornerShape(22.dp)
   Text(
@@ -482,7 +482,7 @@ private fun MyWords(text: String) {
 }
 
 @Composable
-private fun PinkieText(
+internal fun PinkieText(
   text: String,
   streaming: Boolean,
 ) {
@@ -571,7 +571,7 @@ internal fun ChatLoadingStage(
 }
 
 @Composable
-private fun Working(
+internal fun Working(
   label: String,
   active: Boolean = false,
 ) {
@@ -874,7 +874,7 @@ private fun Composer(
 
 /** Pops when there is something to send, pokes on send, turns into a ringed stop while working. */
 @Composable
-private fun SendButton(
+internal fun SendButton(
   stopping: Boolean,
   sending: Boolean,
   ready: Boolean,
