@@ -1,10 +1,21 @@
 package ai.openclaw.app.pinkie.ui
 
 import ai.openclaw.app.R
+import android.animation.ValueAnimator
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -37,8 +48,12 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -46,6 +61,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -59,6 +75,10 @@ import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+import kotlin.math.tanh
 
 @Composable
 internal fun AirMail(modifier: Modifier) {
@@ -75,12 +95,74 @@ internal fun AirMail(modifier: Modifier) {
 internal fun pageTurn(
   page: Int,
   distance: Float,
+  vertical: Float = 0f,
 ): Int =
   when {
+    abs(vertical) >= abs(distance) -> page
     distance < -45f -> minOf(2, page + 1)
     distance > 45f -> maxOf(0, page - 1)
     else -> page
   }
+
+// Distances use the same logical units as the Pocket prototype, independent of screen density.
+internal fun pagePull(x: Float): Float = 87f * tanh(x / 144f)
+
+internal fun practicePull(delta: Offset): Offset = Offset(57f * tanh(delta.x / 86f), 45f * tanh(delta.y / 98f))
+
+private val pageEase = CubicBezierEasing(0.21f, 0.82f, 0.2f, 1f)
+
+@Composable
+private fun Modifier.followFinger(
+  practice: Boolean,
+  release: (Offset) -> Unit,
+): Modifier {
+  val onRelease by rememberUpdatedState(release)
+  // Only the draw layer reads live travel. Don't recompose the page or start a tween on every move.
+  var shift by remember { mutableStateOf<Offset?>(null) }
+  val tail = remember { Animatable(Offset.Zero, Offset.VectorConverter) }
+  val scope = rememberCoroutineScope()
+  val settle: () -> Unit = {
+    shift?.let { last ->
+      scope.launch(start = CoroutineStart.UNDISPATCHED) {
+        tail.snapTo(last)
+        shift = null
+        tail.animateTo(Offset.Zero, spring(dampingRatio = 0.81f, stiffness = 410f))
+      }
+    }
+  }
+  return pointerInput(practice) {
+    var distance = Offset.Zero
+    var moving = true
+    val start: (Offset) -> Unit = {
+      distance = Offset.Zero
+      moving = ValueAnimator.areAnimatorsEnabled()
+    }
+    val track: (Offset) -> Unit = { step ->
+      distance += step / density
+      if (moving) shift = if (practice) practicePull(distance) else Offset(pagePull(distance.x), 0f)
+    }
+    val end: () -> Unit = {
+      settle()
+      onRelease(distance)
+    }
+    if (practice) {
+      detectDragGestures(onDragStart = start, onDragCancel = settle, onDragEnd = end) { _, step -> track(step) }
+    } else {
+      detectHorizontalDragGestures(onDragStart = start, onDragCancel = settle, onDragEnd = end) { change, dx ->
+        track(Offset(dx, change.position.y - change.previousPosition.y))
+      }
+    }
+  }.graphicsLayer {
+    val drag = shift ?: tail.value
+    translationX = drag.x * density
+    translationY = drag.y * density
+    if (practice) {
+      rotationZ = drag.x / 19f
+      scaleX = 1f + 0.046f * (drag.getDistance() / 35f).coerceAtMost(1f)
+      scaleY = scaleX
+    }
+  }
+}
 
 internal fun nextPractice(
   step: Int,
@@ -116,23 +198,36 @@ internal fun FirstLetter(
           TextButton(onClick = onEnd) { Text("跳过", color = LocalGlass.current.primary) }
         }
         Spacer(Modifier.weight(1.3f))
-        val turn =
-          Modifier.pointerInput(page) {
-            var distance = 0f
-            detectHorizontalDragGestures(
-              onDragStart = { distance = 0f },
-              onDragEnd = {
-                val next = pageTurn(page, distance / density)
-                if (next != page) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                page = next
-              },
-            ) { _, dx -> distance += dx }
-          }
-        AnimatedContent(targetState = page, modifier = turn, label = "welcome") { index ->
+        AnimatedContent(
+          targetState = page,
+          modifier =
+            Modifier.followFinger(practice = false) { distance ->
+              val next = pageTurn(page, distance.x, distance.y)
+              if (next != page) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+              page = next
+            },
+          transitionSpec = {
+            val from = if (targetState > initialState) 44 else -44
+            val slide = slideInHorizontally(tween(490, easing = pageEase)) { (it * from / 330f).toInt() }
+            (slide + scaleIn(tween(490, easing = pageEase), initialScale = 0.94f) + fadeIn(tween(230))) togetherWith
+              fadeOut(tween(115))
+          },
+          label = "welcome",
+        ) { index ->
           Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-            BoxWithConstraints(Modifier.fillMaxWidth().height(206.dp), contentAlignment = Alignment.Center) {
+            BoxWithConstraints(Modifier.fillMaxWidth().height(if (index == 0) 138.dp else 206.dp), contentAlignment = Alignment.Center) {
               if (index == 0) {
-                RibbonTitle("letter", minOf(90f, maxWidth.value / 3.55f))
+                val points = minOf(92f, room.value * 0.10f, maxWidth.value / 3.55f)
+                var replay by remember { mutableIntStateOf(0) }
+                Box(
+                  Modifier.clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClickLabel = "重播签名",
+                  ) { replay++ },
+                ) {
+                  key(replay) { RibbonTitle("letter", points) }
+                }
               } else {
                 Practice(index == 2, behind)
               }
@@ -145,9 +240,9 @@ internal fun FirstLetter(
                 "上滑电脑画面，把它变成小窗。向外甩到边缘收起，轻点拉手就能拉回来。",
                 "点「接管」后，由你操作电脑。处理完再点「交还」，让 Pinkie 继续。",
               )
-            Text(headline[index], style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center, fontWeight = FontWeight.SemiBold)
+            Text(headline[index], style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(12.dp))
-            Text(copy[index], Modifier.widthIn(max = 304.dp).heightIn(min = 90.dp), style = MaterialTheme.typography.bodyLarge, color = LocalGlass.current.inkSoft, textAlign = TextAlign.Center)
+            Text(copy[index], Modifier.widthIn(max = 292.dp).heightIn(min = 90.dp), style = MaterialTheme.typography.bodyLarge, color = LocalGlass.current.inkSoft, textAlign = TextAlign.Center)
           }
         }
         Spacer(Modifier.weight(1f))
@@ -159,7 +254,7 @@ internal fun FirstLetter(
         }
         Spacer(Modifier.height(24.dp))
         val last = if (returning) "回到首页" else "前往登录"
-        MainPill(if (page < 2) "下一步" else last, Modifier.fillMaxWidth().height(56.dp)) {
+        MainPill(if (page < 2) "下一步" else last, Modifier.fillMaxWidth().height(56.dp), forward = true) {
           haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
           if (page < 2) page += 1 else onEnd()
         }
@@ -185,31 +280,64 @@ private fun Practice(
   val source = remember { MutableInteractionSource() }
   val panelWidth = if (small) 124.dp else 238.dp
   val size by animateDpAsState(if (dock) 44.dp else panelWidth, spring(dampingRatio = 0.77f, stiffness = 400f), label = "fold")
+  val dropTarget =
+    when {
+      dock -> 66.dp
+      small -> 82.dp
+      else -> 0.dp
+    }
+  val landing by animateDpAsState(dropTarget, spring(0.81f, 410f), label = "drop")
+  val paper by animateFloatAsState(if (small || dock) 1f else 0f, tween(370, easing = pageEase), label = "reveal chat")
+  val manual by animateFloatAsState(if (control && step == 1) 1f else 0f, tween(380, easing = pageEase), label = "take control")
   Box(Modifier.size(280.dp, 205.dp)) {
+    if (paper > 0f) {
+      Column(
+        Modifier
+          .padding(top = 9.dp)
+          .fillMaxWidth()
+          .height(145.dp)
+          .graphicsLayer { alpha = paper * 0.8f }
+          .glass(behind, RoundedCornerShape(27.dp), elevation = 6.dp)
+          .padding(horizontal = 18.dp, vertical = 21.dp),
+        verticalArrangement = Arrangement.spacedBy(11.dp),
+      ) {
+        repeat(3) { line ->
+          Spacer(Modifier.fillMaxWidth(if (line == 0) 0.43f else 0.74f).height(10.dp).background(LocalGlass.current.inkSoft.copy(alpha = 0.2f), CircleShape))
+        }
+      }
+    }
     Box(
       Modifier
         .align(Alignment.TopCenter)
-        .offset(x = (238.dp - size) / 2, y = (238.dp - size) / 4)
-        .size(size, maxOf(62.dp, size / 1.55f))
+        .offset(x = (238.dp - size) / 2 + (paper * 18).dp, y = landing)
+        .graphicsLayer {
+          scaleX = 1f - manual * 0.04f
+          scaleY = scaleX
+        }.size(size, maxOf(62.dp, size / 1.55f))
+        .then(if (control) Modifier else Modifier.followFinger(practice = true) { if (it.getDistance() > 28f) cycle() })
         .jelly(source)
-        .glass(behind, RoundedCornerShape(22.dp))
+        .glass(behind, RoundedCornerShape((22 - paper * 8).dp))
+        .glint()
         .semantics { contentDescription = if (control) "练习接管" else "练习收窗" }
         .clickable(interactionSource = source, indication = null, onClick = cycle)
-        .pointerInput(control) {
-          var delta = Offset.Zero
-          detectDragGestures(
-            onDragStart = { delta = Offset.Zero },
-            onDragEnd = { if (!control && delta.getDistance() > 30.dp.toPx()) cycle() },
-          ) { _, movement -> delta += movement }
-        }.padding(6.dp),
+        .padding((6 - paper * 2).dp),
       contentAlignment = Alignment.Center,
     ) {
       if (dock) {
         Icon(PocketGlyph.KeyboardArrowLeft, "拉回", tint = LocalGlass.current.primary)
       } else {
-        Image(painterResource(R.drawable.pinkie_airmail), null, Modifier.fillMaxSize().clip(RoundedCornerShape(16.dp)), alignment = Alignment.BottomCenter, contentScale = ContentScale.Crop)
+        Image(painterResource(R.drawable.pinkie_practice), null, Modifier.fillMaxSize().clip(RoundedCornerShape((16 - paper * 6).dp)), contentScale = ContentScale.Crop)
         if (control) {
-          if (step == 0) Image(painterResource(R.drawable.pinkie_curl), null, Modifier.size(40.dp))
+          Image(
+            painterResource(R.drawable.pinkie_curl),
+            null,
+            Modifier.size(40.dp).graphicsLayer {
+              alpha = 1f - manual
+              scaleX = 1f - 0.9f * manual
+              scaleY = scaleX
+              translationY = -12.dp.toPx() * manual
+            },
+          )
           Text(
             if (step == 0) "接管" else "交还",
             Modifier

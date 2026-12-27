@@ -13,6 +13,7 @@ struct PinkieFrame: Equatable, Sendable {
 struct PinkieLiveState: Codable, Equatable, Sendable {
     struct Working: Codable, Equatable, Sendable {
         var tool: String?
+        var session: String?
         var since: Int64?
         var step: String?
     }

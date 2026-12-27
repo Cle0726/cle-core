@@ -13,6 +13,16 @@ import Testing
     #expect(paperJPEG(Data("not a photo".utf8)) == nil)
 }
 
+@Test func welcomeTracksTheFingerWithoutTurningOnVerticalScroll() {
+    #expect(pageTurn(1, distance: 75, vertical: -80) == 1)
+    #expect(pageTurn(1, distance: 45) == 1)
+    #expect(pagePull(0) == 0)
+    #expect(abs(pagePull(144) - 66.259) < 0.01)
+    #expect(pagePull(-9000) == -87)
+    #expect(practicePull(.zero) == .zero)
+    #expect(practicePull(CGSize(width: 9000, height: -9000)) == CGSize(width: 57, height: -45))
+}
+
 @Test func practiceNeverLeavesTheGripOrHandoffStuck() {
     #expect(pageTurn(0, distance: 100) == 0)
     #expect(pageTurn(1, distance: -30) == 1)
@@ -72,18 +82,42 @@ import Testing
     #expect(parkSide(x: -80, left: -180, dx: -100, dy: 0, speed: -1900) == 0)
 }
 
-@Test func idlePictureOnlyFollowsAManualFold() {
-    #expect(showMini(since: 0, hidden: 0, pinned: true))
-    #expect(!showMini(since: 0, hidden: 0, pinned: false))
-    #expect(!showMini(since: 25, hidden: 25, pinned: false))
-    #expect(showMini(since: 26, hidden: 25, pinned: false))
+@Test func onlyCurrentComputerWorkOpensTheWindow() {
+    var state = PinkieLiveState()
+    state.available = true
+    #expect(!state.showWorkWindow(connected: true, hidden: 0))
+    state.working = .init(since: 25)
+    #expect(state.showWorkWindow(connected: true, hidden: 0))
+    #expect(!state.showWorkWindow(connected: true, hidden: 25))
+    state.working = .init(since: 26)
+    #expect(state.showWorkWindow(connected: true, hidden: 25))
+    #expect(!state.showWorkWindow(connected: false, hidden: 0))
+    state.available = false
+    #expect(!state.showWorkWindow(connected: true, hidden: 0))
+    state.available = true
+    state.control = .init(mine: true)
+    #expect(!state.showWorkWindow(connected: true, hidden: 0))
+    state.working = nil
+    #expect(!state.showWorkWindow(connected: true, hidden: 0))
+}
+
+@Test func idleTitleDoesNotShowMemoryOrConnectionUnlessOffline() {
+    for scope in ["手机记忆", "电脑记忆"] {
+        #expect(InkState.name.caption(scope: scope, tool: nil).isEmpty)
+        #expect(InkState.offline.caption(scope: scope, tool: nil) == "电脑未连接")
+        #expect(!InkState.allCases.contains { $0.caption(scope: scope, tool: nil).contains("电脑在线") })
+    }
 }
 
 @Test func signatureFollowsRealWorkAndYieldsToManualControl() {
     #expect(InkState.choose(pending: false, operating: false, controlled: false) == .name)
     #expect(InkState.choose(pending: true, operating: false, controlled: false) == .thinking)
     #expect(InkState.choose(pending: true, operating: true, controlled: false) == .pointer)
-    #expect(InkState.choose(pending: true, operating: true, controlled: true) == .name)
+    #expect(InkState.choose(pending: true, operating: true, controlled: true) == .control)
+    #expect(InkState.choose(pending: false, operating: true, controlled: false) == .name)
+    #expect(InkState.choose(pending: true, operating: true, controlled: true, connected: false) == .offline)
+    #expect(InkState.choose(pending: false, operating: true, controlled: false, waiting: true) == .waiting)
+    #expect(InkState.choose(pending: true, operating: true, controlled: false, replying: true) == .reply)
     #expect(Copperplate.shared != nil)
 }
 

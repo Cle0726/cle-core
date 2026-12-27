@@ -31,10 +31,12 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
@@ -132,6 +134,7 @@ internal fun ChatPane(
   onChats: () -> Unit,
   onMemory: () -> Unit,
   onSchedule: () -> Unit,
+  activeDesk: Boolean,
   expanded: Boolean,
   onFold: (Boolean) -> Unit,
   schedule: @Composable () -> Unit,
@@ -149,21 +152,25 @@ internal fun ChatPane(
     viewModel.refreshChatSessions(limit = 100)
   }
   Box(modifier = Modifier.fillMaxSize()) {
-    val art = dev.chrisbanes.haze.rememberHazeState()
-    HomePaper(modifier = Modifier.hazeSource(art))
+    HomePaper(modifier = Modifier.hazeSource(behind))
     Column(
       modifier =
         Modifier
           .fillMaxSize()
-          .hazeSource(behind)
           .statusBarsPadding()
           .padding(top = 68.dp)
           .riseIn(true),
       horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-      desk()
-      MistTray(art, expanded, onFold) {
-        if (expanded) schedule()
+      AnimatedVisibility(
+        visible = activeDesk,
+        enter = expandVertically(expandFrom = Alignment.Top) + fadeIn(tween(160)),
+        exit = shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut(tween(110)),
+      ) {
+        desk()
+      }
+      MistTray(behind, activeDesk, expanded, onFold) {
+        if (!activeDesk || expanded) schedule()
         Messages(viewModel = viewModel, controlLabel = controlLabel, sessionKey = sessionKey, mainKey = mainKey, bottom = with(LocalDensity.current) { floating.toDp() }, onChats = onChats, touch = touch, onReading = { reading = it })
       }
     }
@@ -600,7 +607,8 @@ internal fun toolLabel(calls: List<ChatPendingToolCall>): String =
     "app_browser", "browser", "web_fetch" -> "正在看网页"
     "pinkie_search", "web_search" -> "正在搜索"
     "exec", "process", "bash" -> "正在运行命令"
-    "read", "memory_search", "code_search" -> "正在查看文件"
+    "read", "code_search" -> "正在查看文件"
+    "memory_search", "memory_get" -> "正在回忆"
     "write", "edit", "apply_patch", "code_edit" -> "正在改文件"
     "clekk_memory" -> "正在整理手机记忆"
     "image_generate", "imagegen" -> "正在画图"
@@ -615,12 +623,15 @@ private fun controlForTool(
   label: String?,
 ): String? = if (name == "computer" || name == "computer_flow" || name == "app_browser" || name == "browser") label else null
 
+internal fun memoryAction(tool: ChatPendingToolCall?): String? = if (tool?.name == "clekk_memory") (tool.args?.get("action") as? JsonPrimitive)?.content?.trim() else null
+
 internal fun toolStatusLabel(
   calls: List<ChatPendingToolCall>,
   controlLabel: String? = null,
 ): String {
   val call = calls.lastOrNull() ?: return "正在想"
   controlForTool(call.name, controlLabel)?.let { return it }
+  if (memoryAction(call) in listOf("search", "list")) return "正在回忆"
   val base = toolLabel(calls)
   val args = call.args ?: return base
   val detail = toolDetail(call.name, args)

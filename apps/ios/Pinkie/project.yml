@@ -3,6 +3,9 @@ options:
   bundleIdPrefix: cv.cle0726
   deploymentTarget: {iOS: "18.0"}
   xcodeVersion: "26.0"
+configFiles:
+  Debug: Signing.xcconfig
+  Release: Signing.xcconfig
 settings:
   base:
     SWIFT_VERSION: "6.0"
@@ -43,10 +46,10 @@ targets:
       path: Pinkie.entitlements
       properties: &shared
         # What is shared from other apps passes through this folder.
-        com.apple.security.application-groups: [group.cv.cle0726.pinkie]
+        com.apple.security.application-groups: [group.$(PINKIE_ID_PREFIX).pinkie]
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: cv.cle0726.pinkie
+        PRODUCT_BUNDLE_IDENTIFIER: $(PINKIE_ID_PREFIX).pinkie
         PRODUCT_NAME: Pinkie
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         PINKIE_BASE_URL: https://api.cle0726.cv
@@ -76,7 +79,7 @@ targets:
       properties: *shared
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: cv.cle0726.pinkie.share
+        PRODUCT_BUNDLE_IDENTIFIER: $(PINKIE_ID_PREFIX).pinkie.share
         PRODUCT_NAME: PinkieShare
         APPLICATION_EXTENSION_API_ONLY: YES
     info:

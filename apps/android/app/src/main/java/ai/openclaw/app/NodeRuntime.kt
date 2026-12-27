@@ -1009,9 +1009,7 @@ class NodeRuntime private constructor(
       cacheScope = ::chatCacheScope,
       commandOutbox = chatCommandOutbox,
       recordModelRecent = prefs::recordModelRecent,
-    ).also {
-      it.applyMainSessionKey(_mainSessionKey.value)
-    }
+    ).also { it.applyMainSessionKey(_mainSessionKey.value) }
 
   private val messageSpeechControllerLazy =
     lazy {
@@ -1540,6 +1538,7 @@ class NodeRuntime private constructor(
   val chatPendingToolCalls: StateFlow<List<ChatPendingToolCall>> = chat.pendingToolCalls
   val chatSessions: StateFlow<List<ChatSessionEntry>> = chat.sessions
   val pendingRunCount: StateFlow<Int> = chat.pendingRunCount
+  internal val chatRunEndings = chat.runEndings
   val chatCommands: StateFlow<List<ChatCommandEntry>> = chat.commands
   val chatOutboxItems: StateFlow<List<ChatOutboxItem>> = chat.outboxItems
 

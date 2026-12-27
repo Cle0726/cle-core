@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// Neutral surfaces: accent and sky change together, while reading contrast stays stable.
 enum Glass {
@@ -104,9 +105,68 @@ extension View {
     }
 }
 
+/// Observes the touch point in UIKit hit-testing and returns nil so Button and ScrollView gestures stay untouched.
+private struct TouchObserver: UIViewRepresentable {
+    let onTouch: @MainActor (CGPoint) -> Void
+
+    func makeUIView(context _: Context) -> Probe {
+        let view = Probe()
+        view.backgroundColor = .clear
+        view.isAccessibilityElement = false
+        view.accessibilityElementsHidden = true
+        view.onTouch = self.onTouch
+        return view
+    }
+
+    func updateUIView(_ uiView: Probe, context _: Context) {
+        uiView.onTouch = self.onTouch
+    }
+
+    final class Probe: UIView {
+        var onTouch: (@MainActor (CGPoint) -> Void)?
+        private var last: CGPoint?
+
+        override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+            if event?.type == .touches, self.bounds.contains(point), self.last != point {
+                self.last = point
+                Task { @MainActor [weak self] in self?.onTouch?(point) }
+            }
+            return nil
+        }
+    }
+}
+
+/// The same local highlight as the HTML button. Observe, never take over a scroll or a tap.
+private struct PressLight: ViewModifier {
+    let pressed: Bool
+    @State private var finger: CGPoint?
+
+    func body(content: Content) -> some View {
+        content
+            .overlay {
+                GeometryReader { box in
+                    let point = self.finger ?? CGPoint(x: box.size.width / 2, y: box.size.height / 2)
+                    Capsule()
+                        .fill(RadialGradient(
+                            colors: [.white.opacity(0.34), .clear],
+                            center: UnitPoint(x: point.x / max(1, box.size.width), y: point.y / max(1, box.size.height)),
+                            startRadius: 0, endRadius: box.size.height))
+                        .opacity(self.pressed ? 1 : 0)
+                        .animation(.easeOut(duration: self.pressed ? 0.065 : 0.21), value: self.pressed)
+                }
+                .allowsHitTesting(false).accessibilityHidden(true)
+            }
+            .overlay {
+                TouchObserver { self.finger = $0 }
+                    .accessibilityHidden(true)
+            }
+    }
+}
+
 struct MainPill: ButtonStyle {
     /// Busy or done: disabled, but the button keeps its full colour so the spinner reads as progress.
     var working = false
+    var forward = false
     @Environment(\.isEnabled) private var enabled
 
     func makeBody(configuration: Configuration) -> some View {
@@ -116,6 +176,22 @@ struct MainPill: ButtonStyle {
             .padding(.horizontal, 20)
             .frame(minHeight: 50)
             .background(Glass.primary, in: .capsule)
+            .overlay {
+                if self.forward {
+                    Capsule()
+                        .fill(LinearGradient(colors: [.white.opacity(0.15), .clear], startPoint: .topLeading, endPoint: .bottom))
+                        .overlay(Capsule().strokeBorder(.white.opacity(0.38), lineWidth: 1))
+                        .allowsHitTesting(false)
+                }
+            }
+            .overlay(alignment: .trailing) {
+                if self.forward && !self.working {
+                    PocketGlyph("chevron.right", 16).foregroundStyle(Glass.onPrimary)
+                        .padding(.trailing, 22).accessibilityHidden(true).allowsHitTesting(false)
+                }
+            }
+            .modifier(PressLight(pressed: configuration.isPressed && self.enabled))
+            .shadow(color: Glass.primary.opacity(self.forward ? 0.15 : 0), radius: 7, y: 4)
             .opacity(self.enabled || self.working ? 1 : 0.35)
             .squash(configuration.isPressed)
     }

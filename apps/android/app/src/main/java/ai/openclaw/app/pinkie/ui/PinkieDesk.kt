@@ -144,7 +144,7 @@ internal fun Desk(
             when {
               !connected -> "正在连接电脑"
               state.control != null || state.working != null -> liveLabel(state)
-              else -> task ?: "电脑在线"
+              else -> task.orEmpty()
             },
             modifier = Modifier.weight(1f),
             style = MaterialTheme.typography.titleSmall,

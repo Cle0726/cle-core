@@ -135,6 +135,8 @@ class ChatController internal constructor(
   val commands: StateFlow<List<ChatCommandEntry>> = _commands.asStateFlow()
 
   private val pendingRuns = mutableSetOf<String>()
+  private val signals = ChatRunSignals(pendingRuns, sessionKey)
+  internal val runEndings = signals.endings
   private val disconnectedPendingRunIds = mutableSetOf<String>()
   private val timedOutRunIds = ConcurrentHashMap.newKeySet<String>()
   private val terminalWithoutReplyRunIds = ConcurrentHashMap.newKeySet<String>()
@@ -877,6 +879,7 @@ class ChatController internal constructor(
         transferRunOwnership(runId, actualRunId, optimisticMessage)
       }
       if (ack.isTerminal) {
+        signals.finish(actualRunId, if (ack.isTerminalSuccess) "final" else "error")
         clearPendingRun(actualRunId)
         removeOptimisticMessage(actualRunId)
         pendingToolCallsById.clear()
@@ -901,6 +904,7 @@ class ChatController internal constructor(
     } catch (err: GatewayRequestDefinitiveFailure) {
       val notSent = if (err is GatewayRequestNotEnqueued) ChatSendOutcome.Offline else ChatSendOutcome.Refused
       if (sendCacheScope != currentCacheScope()) return if (keeping) notSent else ChatSendOutcome.Sent
+      if (notSent == ChatSendOutcome.Refused) signals.finish(runId, "error")
       clearPendingRun(runId)
       removeOptimisticMessage(runId)
       unresolvedRepliesByRunId.remove(runId)
@@ -1726,6 +1730,8 @@ class ChatController internal constructor(
           )
           return
         }
+        val stop = payload["message"].asObjectOrNull()?.get("stopReason").asStringOrNull()
+        signals.finish(runId, state, stop)
         if (state == "error") {
           updateErrorText(payload["errorMessage"].asStringOrNull() ?: "Chat failed")
         }
@@ -1837,21 +1843,6 @@ class ChatController internal constructor(
         _streamingAssistantText.value = null
       }
     }
-  }
-
-  private fun parseAssistantDeltaText(payload: JsonObject): String? {
-    val message = payload["message"].asObjectOrNull() ?: return null
-    if (message["role"].asStringOrNull() != "assistant") return null
-    val content = message["content"].asArrayOrNull() ?: return null
-    for (item in content) {
-      val obj = item.asObjectOrNull() ?: continue
-      if (obj["type"].asStringOrNull() != "text") continue
-      val text = obj["text"].asStringOrNull()
-      if (!text.isNullOrEmpty()) {
-        return text
-      }
-    }
-    return null
   }
 
   private fun publishPendingToolCalls() {

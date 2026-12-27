@@ -14,6 +14,7 @@ import ai.openclaw.app.pinkie.PocketTurn
 import ai.openclaw.app.pinkie.timetable.Course
 import ai.openclaw.app.pinkie.timetable.DayChange
 import ai.openclaw.app.pinkie.timetable.Timetable
+import androidx.compose.ui.geometry.Offset
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -26,6 +27,15 @@ import org.junit.Test
 import java.time.LocalDateTime
 
 class PinkieHomeTest {
+  @Test
+  fun practiceUsesLandscapeDesktopInsteadOfThePortraitWallpaper() {
+    // The fold animation assumes the same 16:10 desktop as the live view.
+    val png = java.io.File("src/main/res/drawable-nodpi/pinkie_practice.png")
+    val header = java.nio.ByteBuffer.wrap(png.readBytes())
+    assertEquals(800, header.getInt(16))
+    assertEquals(500, header.getInt(20))
+  }
+
   @Test
   fun takeoverReplacesOnlyDesktopWorkAndSaveDoesNotRevealAPath() {
     val save =
@@ -123,11 +133,31 @@ class PinkieHomeTest {
   }
 
   @Test
+  fun idleTitleDoesNotShowMemoryOrConnectionUnlessOffline() {
+    for (scope in listOf("手机记忆", "电脑记忆")) {
+      assertEquals("", Signature.Name.caption(scope, null))
+      assertEquals("电脑未连接", Signature.Offline.caption(scope, null))
+      assertTrue(Signature.entries.none { it.caption(scope, null).contains("电脑在线") })
+    }
+  }
+
+  @Test
   fun signatureFollowsRealWorkAndYieldsToManualControl() {
     assertEquals(Signature.Name, signature(false, false, false))
     assertEquals(Signature.Thinking, signature(true, false, false))
     assertEquals(Signature.Pointer, signature(true, true, false))
-    assertEquals(Signature.Name, signature(true, true, true))
+    assertEquals(Signature.Control, signature(true, true, true))
+    assertEquals(Signature.Name, signature(false, true, false))
+    assertEquals(Signature.Offline, signature(true, true, true, connected = false))
+    assertEquals(Signature.Waiting, signature(false, true, false, waiting = true))
+    assertEquals(Signature.Reply, signature(true, true, false, replying = true))
+  }
+
+  @Test
+  fun memoryLookupMatchesTheSignature() {
+    val lookup = ChatPendingToolCall("recall", "clekk_memory", buildJsonObject { put("action", "search") }, 1L)
+    assertEquals("search", memoryAction(lookup))
+    assertEquals("正在回忆", toolStatusLabel(listOf(lookup)))
   }
 
   @Test
@@ -136,6 +166,18 @@ class PinkieHomeTest {
     assertEquals(1f, titleRatio(20f, 45f))
     assertEquals(2f, titleRatio(94f, 47f))
     assertEquals(2.85f, titleRatio(640f, 47f))
+  }
+
+  @Test
+  fun fingerTravelIsBoundedAndVerticalScrollingCannotTurnAPage() {
+    assertEquals(1, pageTurn(1, 75f, -80f))
+    assertEquals(1, pageTurn(1, 45f))
+    assertEquals(0f, pagePull(0f))
+    assertEquals(-pagePull(144f), pagePull(-144f))
+    assertEquals(66.259f, pagePull(144f), 0.01f)
+    assertEquals(87f, pagePull(9000f))
+    assertEquals(Offset.Zero, practicePull(Offset.Zero))
+    assertEquals(Offset(57f, -45f), practicePull(Offset(9000f, -9000f)))
   }
 
   @Test
@@ -164,11 +206,17 @@ class PinkieHomeTest {
   }
 
   @Test
-  fun manualFoldKeepsIdlePreviewButAutomaticFoldDoesNot() {
-    assertTrue(showMini(0L, 0L, pinned = true))
-    assertFalse(showMini(0L, 0L, pinned = false))
-    assertFalse(showMini(25L, 25L, pinned = false))
-    assertTrue(showMini(26L, 25L, pinned = false))
+  fun onlyCurrentComputerWorkOpensTheWindow() {
+    val idle = PinkieLiveState(available = true)
+    val active = idle.copy(working = PinkieLiveState.Working(since = 25L))
+    assertFalse(idle.showWorkWindow(true, 0L))
+    assertTrue(active.showWorkWindow(true, 0L))
+    assertFalse(active.showWorkWindow(true, 25L))
+    assertTrue(active.copy(working = PinkieLiveState.Working(since = 26L)).showWorkWindow(true, 25L))
+    assertFalse(active.showWorkWindow(false, 0L))
+    assertFalse(active.copy(available = false).showWorkWindow(true, 0L))
+    assertFalse(active.copy(control = PinkieLiveState.Control(mine = true)).showWorkWindow(true, 0L))
+    assertFalse(idle.copy(control = PinkieLiveState.Control()).showWorkWindow(true, 0L))
   }
 
   @Test
