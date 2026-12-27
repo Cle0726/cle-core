@@ -51,6 +51,7 @@ struct DirectChatTests {
 
         #expect(!chat.sending)
         #expect(chat.streamingText == nil)
+        #expect(chat.lastEnding?.state == "final")
         #expect(chat.messages.map(\.text) == ["早上好", "碧琪收到啦"])
 
         let reopened = PinkieDirectChat(file: file)

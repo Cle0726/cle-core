@@ -66,6 +66,7 @@ internal enum class Signature(
   fun delayFrom(shown: Signature): Long =
     when {
       this == shown || endingMs > 0L || this == Control || this == Waiting -> 0L
+      this == Reply && shown == Thinking -> 0L
       this == Offline -> 450L
       shown == Offline || shown == Control || shown == Waiting || shown.endingMs > 0L -> 165L
       this == Name -> 320L
