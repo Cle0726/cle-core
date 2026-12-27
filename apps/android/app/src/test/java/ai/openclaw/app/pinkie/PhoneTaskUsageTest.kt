@@ -1,5 +1,8 @@
 package ai.openclaw.app.pinkie
 
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -23,6 +26,40 @@ class PhoneTaskUsageTest {
     assertEquals("已记录 32500 tokens（部分统计）", usage.today?.caption())
     assertEquals("用量待补齐", usage.last7Days?.caption())
   }
+
+  @Test
+  fun onlyAnExplicitLivePhoneRouteMaySelectLiteChats() =
+    runTest {
+      val old = "agent:main:pinkie-phone"
+      val lite = "agent:phone:pinkie-phone"
+      val valid = """{"routing":"pinkie-phone","liteSession":"$lite"}"""
+      var reply = """{"routing":"pinkie-phone"}"""
+      val memory = PinkieMemory { _, _, _ -> reply }
+      memory.checkRouting()
+      assertEquals(MemoryLoadState.READY, memory.routing.value)
+      assertEquals(old, memory.newPhoneMain(old))
+      reply = valid.replace(lite, "agent:project:main")
+      memory.checkRouting()
+      assertEquals(old, memory.newPhoneMain(old))
+      reply = valid
+      memory.checkRouting()
+      assertEquals(lite, memory.newPhoneMain(old))
+      memory.invalidate()
+      assertEquals(old, memory.newPhoneMain(old))
+      val started = CompletableDeferred<Unit>()
+      val late = CompletableDeferred<String>()
+      val other =
+        PinkieMemory { _, _, _ ->
+          started.complete(Unit)
+          late.await()
+        }
+      val check = launch { other.checkRouting() }
+      started.await()
+      other.invalidate()
+      late.complete(valid)
+      check.join()
+      assertEquals(old, other.newPhoneMain(old))
+    }
 
   @Test
   fun oldProfilesAndUnreportedUsageAreNotZero() {

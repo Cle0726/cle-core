@@ -147,6 +147,7 @@ class PinkieMemory(
   private val request: suspend (method: String, paramsJson: String, timeoutMs: Long) -> String,
 ) {
   private companion object {
+    const val LITE_MAIN = "agent:phone:pinkie-phone"
     const val TIMEOUT_MS = 20_000L
     const val CLEAR_CONFIRM = "CLEAR_PHONE_MEMORY"
   }
@@ -196,21 +197,31 @@ class PinkieMemory(
   private val _routing = MutableStateFlow(MemoryLoadState.IDLE)
   val routing: StateFlow<MemoryLoadState> = _routing.asStateFlow()
 
+  // Consult only when starting a chat. Never rewrite an existing key or a draft.
+  private var liteReady = false
+
+  @Synchronized
+  fun newPhoneMain(fallback: String): String = if (liteReady && _routing.value == MemoryLoadState.READY) LITE_MAIN else fallback
+
   @Serializable
   private data class Summary(
     val routing: String = "",
+    val liteSession: String? = null,
   )
 
   suspend fun checkRouting() {
     val host =
       synchronized(this) {
+        liteReady = false
         _routing.value = MemoryLoadState.LOADING
-        hostGeneration
+        ++hostGeneration
       }
+    var lite = false
     val result =
       try {
         val params = buildJsonObject { put("summaryOnly", true) }.toString()
         val reply = json.decodeFromString<Summary>(call("pinkie.phone.memory.list", params))
+        lite = reply.liteSession == LITE_MAIN
         if (reply.routing == "pinkie-phone") MemoryLoadState.READY else MemoryLoadState.UNSUPPORTED
       } catch (e: CancellationException) {
         throw e
@@ -218,7 +229,10 @@ class PinkieMemory(
         if (isUnsupported(e.message)) MemoryLoadState.UNSUPPORTED else MemoryLoadState.FAILED
       }
     synchronized(this) {
-      if (host == hostGeneration) _routing.value = result
+      if (host == hostGeneration) {
+        liteReady = lite && result == MemoryLoadState.READY
+        _routing.value = result
+      }
     }
   }
 
@@ -235,6 +249,7 @@ class PinkieMemory(
     hostGeneration++
     profileEpoch++
     _profile.value = null
+    liteReady = false
     _routing.value = MemoryLoadState.IDLE
     _records.value = emptyList()
     _playbooks.value = emptyList()

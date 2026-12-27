@@ -16,6 +16,24 @@ import Testing
     #expect(usage.last7Days?.caption == "用量待补齐")
 }
 
+@Test @MainActor func onlyAnExplicitLivePhoneRouteMaySelectLiteChats() async {
+    let old = "agent:main:pinkie-phone"
+    let lite = "agent:phone:pinkie-phone"
+    let cases = [
+        (#"{"routing":"pinkie-phone"}"#, old),
+        (#"{"routing":"pinkie-phone","liteSession":"agent:project:main"}"#, old),
+        (#"{"routing":"other","liteSession":"agent:phone:pinkie-phone"}"#, old),
+        (#"{"routing":"pinkie-phone","liteSession":"agent:phone:pinkie-phone"}"#, lite),
+    ]
+    for (payload, expected) in cases {
+        let memory = PinkieMemory { _, _, _ in Data(payload.utf8) }
+        await memory.checkRouting()
+        #expect(memory.newPhoneMain(fallback: old) == expected)
+        memory.clear()
+        #expect(memory.newPhoneMain(fallback: old) == old)
+    }
+}
+
 @Test func phoneTaskDoesNotInventZeroUsageOnOlderHosts() throws {
     let old = try JSONDecoder().decode(PhoneUsage.self, from: Data(#"{"calls":1}"#.utf8))
     #expect(old.taskUsage == nil)

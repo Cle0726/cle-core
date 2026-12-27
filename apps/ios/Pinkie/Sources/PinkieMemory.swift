@@ -140,6 +140,14 @@ final class PinkieMemory {
     }
 
     private(set) var routing = MemoryLoadState.idle
+    private static let liteMain = "agent:phone:pinkie-phone"
+    private var liteReady = false
+
+    // Consult only when starting a chat. Existing keys and drafts are never rewritten.
+    func newPhoneMain(fallback: String) -> String {
+        self.liteReady && self.routing == .ready ? Self.liteMain : fallback
+    }
+
     @ObservationIgnored private var generation = 0
 
     private(set) var profile: DesktopProfile?
@@ -163,13 +171,20 @@ final class PinkieMemory {
     }
 
     func checkRouting() async {
-        struct Summary: Decodable { let routing: String? }
+        struct Summary: Decodable {
+            let routing: String?
+            let liteSession: String?
+        }
+        self.generation += 1
         let host = self.generation
+        self.liteReady = false
         self.routing = .loading
         do {
             let data = try await self.request("pinkie.phone.memory.list", jsonText(["summaryOnly": true]), 10)
             guard host == self.generation else { return }
-            self.routing = try JSONDecoder().decode(Summary.self, from: data).routing == "pinkie-phone" ? .ready : .unsupported
+            let reply = try JSONDecoder().decode(Summary.self, from: data)
+            self.routing = reply.routing == "pinkie-phone" ? .ready : .unsupported
+            self.liteReady = self.routing == .ready && reply.liteSession == Self.liteMain
         } catch {
             guard host == self.generation else { return }
             self.routing = Self.isUnsupported(error.localizedDescription) ? .unsupported : .failed
@@ -180,6 +195,7 @@ final class PinkieMemory {
         self.generation += 1
         self.profileEpoch += 1
         self.profile = nil
+        self.liteReady = false
         self.routing = .idle
         self.epoch += 1
         self.records = []
