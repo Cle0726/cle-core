@@ -35,6 +35,7 @@ struct FirstLetter: View {
     let returning: Bool
     let onEnd: () -> Void
     @State private var page = 0
+    @State private var replay = 0
     @GestureState(resetTransaction: Transaction(animation: .timingCurve(0.21, 0.82, 0.2, 1, duration: 0.33)))
     private var pull: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var still
@@ -83,7 +84,11 @@ struct FirstLetter: View {
                     Spacer(minLength: 26)
                     VStack(spacing: 0) {
                         if self.page == 0 {
-                            RibbonTitle(cue: "letter", points: min(92, box.size.height * 0.10, max(18, box.size.width - 48) / 3.55)).frame(height: 138)
+                            RibbonTitle(cue: "letter", points: min(92, box.size.height * 0.10, max(18, box.size.width - 48) / 3.55))
+                                .id(self.replay)
+                                .onTapGesture { self.replay += 1 }
+                                .accessibilityHint("轻点重播签名")
+                                .frame(height: 138)
                         } else {
                             Practice(control: self.page == 2)
                         }
@@ -143,6 +148,19 @@ private struct Practice: View {
         let size: CGFloat = grip ? 44 : small ? 124 : 238
         let notes = self.control ? ["练习模式 · 不操作电脑", "练习模式 · 你正在操作"] : ["试试轻点画面", "向外甩或轻点，收成拉手", "轻点拉手，回到大画面"]
         ZStack(alignment: .top) {
+            if grip || small {
+                VStack(alignment: .leading, spacing: 11) {
+                    ForEach(0..<3, id: \.self) { index in
+                        Capsule().fill(Glass.inkSoft.opacity(0.2))
+                            .frame(width: index == 0 ? 103 : 178, height: 10)
+                    }
+                }
+                .padding(.horizontal, 18).padding(.vertical, 21)
+                .frame(maxWidth: .infinity, minHeight: 145, alignment: .topLeading)
+                .glass(.rect(cornerRadius: 27))
+                .padding(.top, 9).opacity(0.8).transition(.opacity)
+                .accessibilityHidden(true).allowsHitTesting(false)
+            }
             Button(action: self.cycle) {
                 ZStack {
                     if grip {
@@ -151,10 +169,13 @@ private struct Practice: View {
                         GeometryReader { box in
                             Image("pinkie_practice").resizable().scaledToFill()
                                 .frame(width: box.size.width, height: box.size.height, alignment: .center)
-                                .clipShape(.rect(cornerRadius: 16))
+                                .clipShape(.rect(cornerRadius: grip || small ? 10 : 16))
                         }
                         if self.control {
-                            if self.step == 0 { Image("pinkie_curl").resizable().frame(width: 40, height: 40) }
+                            Image("pinkie_curl").resizable().frame(width: 40, height: 40)
+                                .scaleEffect(self.still || self.step == 0 ? 1 : 0.1)
+                                .offset(y: self.still || self.step == 0 ? 0 : -12)
+                                .opacity(self.step == 0 ? 1 : 0)
                             Text(self.step == 0 ? "接管" : "交还")
                                 .font(.subheadline.weight(.semibold)).foregroundStyle(.white)
                                 .padding(.horizontal, 20).padding(.vertical, 9)
@@ -164,9 +185,9 @@ private struct Practice: View {
                         }
                     }
                 }
-                .padding(6)
+                .padding(small || grip ? 4 : 6)
                 .frame(width: size, height: max(62, size / 1.55))
-                .glass(.rect(cornerRadius: 22), responsive: true)
+                .glass(.rect(cornerRadius: small || grip ? 14 : 22), responsive: true)
             }
             .buttonStyle(Jelly())
             .accessibilityLabel(notes[self.step])
@@ -182,11 +203,12 @@ private struct Practice: View {
                 .onEnded { value in
                     if !self.control, hypot(value.translation.width, value.translation.height) > 28 { self.cycle() }
                 })
-            .offset(x: (238 - size) / 2, y: (238 - size) / 4)
+            .scaleEffect(self.control && self.step == 1 && !self.still ? 0.96 : 1)
+            .offset(x: (238 - size) / 2 + (small || grip ? 18 : 0), y: grip ? 66 : small ? 82 : 0)
             Text(notes[self.step]).font(.subheadline).foregroundStyle(.tint)
                 .frame(height: 206, alignment: .bottom)
         }
-        .frame(width: 260, height: 206)
+        .frame(maxWidth: 280, minHeight: 206, maxHeight: 206)
         .animation(self.still ? nil : .spring(response: 0.43, dampingFraction: 0.77), value: self.step)
         .sensoryFeedback(.selection, trigger: self.step)
     }

@@ -8,6 +8,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -47,6 +48,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -215,7 +217,16 @@ internal fun FirstLetter(
           Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
             BoxWithConstraints(Modifier.fillMaxWidth().height(if (index == 0) 138.dp else 206.dp), contentAlignment = Alignment.Center) {
               if (index == 0) {
-                RibbonTitle("letter", minOf(92f, room.value * 0.10f, maxWidth.value / 3.55f))
+                var replay by remember { mutableIntStateOf(0) }
+                Box(
+                  Modifier.clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClickLabel = "重播签名",
+                  ) { replay++ },
+                ) {
+                  key(replay) { RibbonTitle("letter", minOf(92f, room.value * 0.10f, maxWidth.value / 3.55f)) }
+                }
               } else {
                 Practice(index == 2, behind)
               }
@@ -268,27 +279,59 @@ private fun Practice(
   val source = remember { MutableInteractionSource() }
   val panelWidth = if (small) 124.dp else 238.dp
   val size by animateDpAsState(if (dock) 44.dp else panelWidth, spring(dampingRatio = 0.77f, stiffness = 400f), label = "fold")
+  val landing by animateDpAsState(if (dock) 66.dp else if (small) 82.dp else 0.dp, spring(0.81f, 410f), label = "drop")
+  val paper by animateFloatAsState(if (small || dock) 1f else 0f, tween(370, easing = pageEase), label = "reveal chat")
+  val manual by animateFloatAsState(if (control && step == 1) 1f else 0f, tween(380, easing = pageEase), label = "take control")
   Box(Modifier.size(280.dp, 205.dp)) {
+    if (paper > 0f) {
+      Column(
+        Modifier
+          .padding(top = 9.dp)
+          .fillMaxWidth()
+          .height(145.dp)
+          .graphicsLayer { alpha = paper * 0.8f }
+          .glass(behind, RoundedCornerShape(27.dp), elevation = 6.dp)
+          .padding(horizontal = 18.dp, vertical = 21.dp),
+        verticalArrangement = Arrangement.spacedBy(11.dp),
+      ) {
+        repeat(3) { line ->
+          Spacer(Modifier.fillMaxWidth(if (line == 0) 0.43f else 0.74f).height(10.dp).background(LocalGlass.current.inkSoft.copy(alpha = 0.2f), CircleShape))
+        }
+      }
+    }
     Box(
       Modifier
         .align(Alignment.TopCenter)
-        .offset(x = (238.dp - size) / 2, y = (238.dp - size) / 4)
+        .offset(x = (238.dp - size) / 2 + (paper * 18).dp, y = landing)
+        .graphicsLayer {
+          scaleX = 1f - manual * 0.04f
+          scaleY = scaleX
+        }
         .size(size, maxOf(62.dp, size / 1.55f))
         .then(if (control) Modifier else Modifier.followFinger(practice = true) { if (it.getDistance() > 28f) cycle() })
         .jelly(source)
-        .glass(behind, RoundedCornerShape(22.dp))
+        .glass(behind, RoundedCornerShape((22 - paper * 8).dp))
         .glint()
         .semantics { contentDescription = if (control) "练习接管" else "练习收窗" }
         .clickable(interactionSource = source, indication = null, onClick = cycle)
-        .padding(6.dp),
+        .padding((6 - paper * 2).dp),
       contentAlignment = Alignment.Center,
     ) {
       if (dock) {
         Icon(PocketGlyph.KeyboardArrowLeft, "拉回", tint = LocalGlass.current.primary)
       } else {
-        Image(painterResource(R.drawable.pinkie_practice), null, Modifier.fillMaxSize().clip(RoundedCornerShape(16.dp)), contentScale = ContentScale.Crop)
+        Image(painterResource(R.drawable.pinkie_practice), null, Modifier.fillMaxSize().clip(RoundedCornerShape((16 - paper * 6).dp)), contentScale = ContentScale.Crop)
         if (control) {
-          if (step == 0) Image(painterResource(R.drawable.pinkie_curl), null, Modifier.size(40.dp))
+          Image(
+            painterResource(R.drawable.pinkie_curl),
+            null,
+            Modifier.size(40.dp).graphicsLayer {
+              alpha = 1f - manual
+              scaleX = 1f - 0.9f * manual
+              scaleY = scaleX
+              translationY = -12.dp.toPx() * manual
+            },
+          )
           Text(
             if (step == 0) "接管" else "交还",
             Modifier
