@@ -26,7 +26,7 @@ struct SignInView: View {
         VStack(spacing: 0) {
             // Takes what the card and the keyboard leave, and shrinks with it.
             GeometryReader { space in
-                let points = min(space.size.height * 0.62, space.size.width / 3.55, 96)
+                let points = min(space.size.height * 0.62, space.size.width / 3.55, 80)
                 Group {
                     if points > 14 {
                         RibbonTitle(cue: "\(self.step)", points: points, working: self.doing.busy)
@@ -35,7 +35,7 @@ struct SignInView: View {
                         Color.clear
                     }
                 }
-                .offset(y: min(space.size.height * 0.09, 32))
+                .offset(y: min(space.size.height * 0.125, 42))
                 .frame(width: space.size.width, height: space.size.height)
                 .contentShape(.rect)
                 .onTapGesture { self.typing = nil }
@@ -70,7 +70,7 @@ struct SignInView: View {
             // The line for a problem is always there, so the fields do not jump when one appears.
             Color.clear.frame(height: self.step == .signIn ? 34 : 28).overlay { Problem(text: self.doing.problem).lineLimit(2).minimumScaleFactor(0.8) }
             Button(action: self.main) { Text(self.mainTitle).frame(maxWidth: .infinity, minHeight: self.step == .signIn ? 58 : 50) }
-                .buttonStyle(MainPill())
+                .buttonStyle(MainPill(forward: true))
                 .disabled(self.doing.busy || !self.ready)
                 .shake(self.doing.problem)
         }

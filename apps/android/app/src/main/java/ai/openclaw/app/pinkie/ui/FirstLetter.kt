@@ -130,9 +130,9 @@ internal fun FirstLetter(
           }
         AnimatedContent(targetState = page, modifier = turn, label = "welcome") { index ->
           Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-            BoxWithConstraints(Modifier.fillMaxWidth().height(206.dp), contentAlignment = Alignment.Center) {
+            BoxWithConstraints(Modifier.fillMaxWidth().height(if (index == 0) 138.dp else 206.dp), contentAlignment = Alignment.Center) {
               if (index == 0) {
-                RibbonTitle("letter", minOf(90f, maxWidth.value / 3.55f))
+                RibbonTitle("letter", minOf(92f, room.value * 0.10f, maxWidth.value / 3.55f))
               } else {
                 Practice(index == 2, behind)
               }
@@ -145,9 +145,9 @@ internal fun FirstLetter(
                 "上滑电脑画面，把它变成小窗。向外甩到边缘收起，轻点拉手就能拉回来。",
                 "点「接管」后，由你操作电脑。处理完再点「交还」，让 Pinkie 继续。",
               )
-            Text(headline[index], style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center, fontWeight = FontWeight.SemiBold)
+            Text(headline[index], style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(12.dp))
-            Text(copy[index], Modifier.widthIn(max = 304.dp).heightIn(min = 90.dp), style = MaterialTheme.typography.bodyLarge, color = LocalGlass.current.inkSoft, textAlign = TextAlign.Center)
+            Text(copy[index], Modifier.widthIn(max = 292.dp).heightIn(min = 90.dp), style = MaterialTheme.typography.bodyLarge, color = LocalGlass.current.inkSoft, textAlign = TextAlign.Center)
           }
         }
         Spacer(Modifier.weight(1f))
@@ -159,7 +159,7 @@ internal fun FirstLetter(
         }
         Spacer(Modifier.height(24.dp))
         val last = if (returning) "回到首页" else "前往登录"
-        MainPill(if (page < 2) "下一步" else last, Modifier.fillMaxWidth().height(56.dp)) {
+        MainPill(if (page < 2) "下一步" else last, Modifier.fillMaxWidth().height(56.dp), forward = true) {
           haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
           if (page < 2) page += 1 else onEnd()
         }
@@ -207,7 +207,7 @@ private fun Practice(
       if (dock) {
         Icon(PocketGlyph.KeyboardArrowLeft, "拉回", tint = LocalGlass.current.primary)
       } else {
-        Image(painterResource(R.drawable.pinkie_airmail), null, Modifier.fillMaxSize().clip(RoundedCornerShape(16.dp)), alignment = Alignment.BottomCenter, contentScale = ContentScale.Crop)
+        Image(painterResource(R.drawable.pinkie_practice), null, Modifier.fillMaxSize().clip(RoundedCornerShape(16.dp)), contentScale = ContentScale.Crop)
         if (control) {
           if (step == 0) Image(painterResource(R.drawable.pinkie_curl), null, Modifier.size(40.dp))
           Text(

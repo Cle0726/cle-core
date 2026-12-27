@@ -55,7 +55,8 @@ internal fun MistTray(
       .clip(shape)
       .border(1.dp, glassRim(colors), shape),
   ) {
-    Box(Modifier.matchParentSize().glassFade(art))
+    // Fade the veil, not the message layer. Keep Haze out of its own source.
+    Box(Modifier.matchParentSize().graphicsLayer { alpha = 0.58f + focus * 0.42f }.glassFade(art))
     val tint = colors.cell
     Column(
       Modifier
@@ -63,9 +64,9 @@ internal fun MistTray(
         .background(
           Brush.verticalGradient(
             listOf(
-              tint.copy(alpha = 0.29f + focus * 0.31f),
-              tint.copy(alpha = 0.53f + focus * 0.28f),
-              tint.copy(alpha = 0.36f + focus * 0.35f),
+              tint.copy(alpha = 0.36f + focus * 0.24f),
+              tint.copy(alpha = 0.47f + focus * 0.34f),
+              tint.copy(alpha = 0.18f + focus * 0.53f),
             ),
           ),
         ),
