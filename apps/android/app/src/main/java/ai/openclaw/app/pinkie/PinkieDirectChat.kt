@@ -39,11 +39,17 @@ private data class StoredDirectChat(
   val messages: List<DirectChatMessage> = emptyList(),
 )
 
+data class DirectRunEnding(
+  val seq: Long,
+  val state: String,
+)
+
 data class DirectChatState(
   val messages: List<DirectChatMessage> = emptyList(),
   val streamingText: String? = null,
   val sending: Boolean = false,
   val error: String? = null,
+  val lastEnding: DirectRunEnding? = null,
 )
 
 /**
@@ -62,6 +68,12 @@ class PinkieDirectChat(
 
   private var owner: String? = null
   private var activeJob: Job? = null
+  private var endingSeq: Long = 0L
+
+  private fun nextEnding(state: String): DirectRunEnding {
+    endingSeq += 1L
+    return DirectRunEnding(seq = endingSeq, state = state)
+  }
 
   /** Loads the saved conversation for [username], resetting if another account signed in. */
   fun bind(username: String?) {
@@ -138,11 +150,19 @@ class PinkieDirectChat(
                 streamingText = null,
                 sending = false,
                 error = null,
+                lastEnding = nextEnding("final"),
               )
             }
             persist(_state.value.messages)
           } else {
-            _state.update { it.copy(streamingText = null, sending = false, error = "模型暂时没有回答。") }
+            _state.update {
+              it.copy(
+                streamingText = null,
+                sending = false,
+                error = "模型暂时没有回答。",
+                lastEnding = nextEnding("error"),
+              )
+            }
           }
         } catch (_: CancellationException) {
           val kept = partial.toString().trim()
@@ -160,11 +180,12 @@ class PinkieDirectChat(
                 streamingText = null,
                 sending = false,
                 error = null,
+                lastEnding = nextEnding("aborted"),
               )
             }
             persist(_state.value.messages)
           } else {
-            _state.update { it.copy(streamingText = null, sending = false) }
+            _state.update { it.copy(streamingText = null, sending = false, lastEnding = nextEnding("aborted")) }
           }
         } catch (err: PinkieException) {
           _state.update {
@@ -172,6 +193,7 @@ class PinkieDirectChat(
               streamingText = null,
               sending = false,
               error = err.message ?: "暂时没有收到回复，请重试。",
+              lastEnding = nextEnding("error"),
             )
           }
         } catch (_: Throwable) {
@@ -180,6 +202,7 @@ class PinkieDirectChat(
               streamingText = null,
               sending = false,
               error = "暂时没有收到回复，请重试。",
+              lastEnding = nextEnding("error"),
             )
           }
         }

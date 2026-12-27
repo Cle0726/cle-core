@@ -13,6 +13,11 @@ private struct StoredDirectChat: Codable {
     var messages: [DirectChatMessage]
 }
 
+struct DirectRunEnding: Equatable, Sendable {
+    var seq: Int
+    var state: String
+}
+
 /// Standalone chat stored on this phone, talking directly to the official phone model so users can
 /// chat and ask about their timetable even when no computer is linked or online.
 @MainActor
@@ -24,12 +29,19 @@ final class PinkieDirectChat {
     private(set) var streamingText: String?
     private(set) var sending = false
     private(set) var error: String?
+    private(set) var lastEnding: DirectRunEnding?
 
     @ObservationIgnored private let file: URL
     @ObservationIgnored private var transport: Transport
     @ObservationIgnored private let clock: @Sendable () -> Date
     @ObservationIgnored private var owner: String?
     @ObservationIgnored private var activeTask: Task<Void, Never>?
+    @ObservationIgnored private var endingSeq = 0
+
+    private func recordEnding(_ state: String) {
+        self.endingSeq += 1
+        self.lastEnding = DirectRunEnding(seq: self.endingSeq, state: state)
+    }
 
     private static let maxHistoryTurns = 24
 
@@ -117,11 +129,13 @@ final class PinkieDirectChat {
                     self.streamingText = nil
                     self.sending = false
                     self.error = nil
+                    self.recordEnding("final")
                     self.persist()
                 } else {
                     self.streamingText = nil
                     self.sending = false
                     self.error = "模型暂时没有回答。"
+                    self.recordEnding("error")
                 }
             } catch is CancellationError {
                 let kept = (self.streamingText ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -136,14 +150,17 @@ final class PinkieDirectChat {
                 self.streamingText = nil
                 self.sending = false
                 self.error = nil
+                self.recordEnding("aborted")
             } catch let problem as PinkieProblem {
                 self.streamingText = nil
                 self.sending = false
                 self.error = problem.text
+                self.recordEnding("error")
             } catch {
                 self.streamingText = nil
                 self.sending = false
                 self.error = "暂时没有收到回复，请重试。"
+                self.recordEnding("error")
             }
             self.activeTask = nil
         }
@@ -163,6 +180,7 @@ final class PinkieDirectChat {
         self.streamingText = nil
         self.sending = false
         self.error = nil
+        self.lastEnding = nil
         self.persist()
     }
 
@@ -175,6 +193,7 @@ final class PinkieDirectChat {
         self.streamingText = nil
         self.sending = false
         self.error = nil
+        self.lastEnding = nil
         try? FileManager.default.removeItem(at: self.file)
     }
 
