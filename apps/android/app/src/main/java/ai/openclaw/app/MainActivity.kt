@@ -9,31 +9,24 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
-import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.res.colorResource
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -67,6 +60,14 @@ class MainActivity : ComponentActivity() {
       }
     }
 
+    // Keep one system-owned monogram until the destination has a frame. No second logo or minimum dwell.
+    val destination = CompletableDeferred<Unit>()
+    splashScreen.setOnExitAnimationListener { splash ->
+      lifecycleScope.launch {
+        destination.await()
+        splash.animate().alpha(0f).setDuration(210L).withEndAction { splash.remove() }.start()
+      }
+    }
     setContent {
       var activeViewModel by remember { mutableStateOf<MainViewModel?>(null) }
 
@@ -78,11 +79,16 @@ class MainActivity : ComponentActivity() {
         val readyViewModel = viewModel
         activateViewModel(readyViewModel)
         activeViewModel = readyViewModel
+        withFrameNanos { destination.complete(Unit) }
       }
 
       PinkieTheme {
         val currentViewModel = activeViewModel
-        if (currentViewModel == null) StartupSurface() else PinkieApp(viewModel = currentViewModel)
+        if (currentViewModel == null) {
+          Box(Modifier.fillMaxSize().background(colorResource(R.color.pinkie_window)))
+        } else {
+          PinkieApp(viewModel = currentViewModel)
+        }
       }
     }
   }
@@ -187,20 +193,5 @@ class MainActivity : ComponentActivity() {
     }
     val request = parseAssistantLaunchIntent(intent) ?: return
     viewModel.handleAssistantLaunch(request)
-  }
-}
-
-@Composable
-private fun StartupSurface() {
-  Surface(
-    modifier = Modifier.fillMaxSize(),
-    color = MaterialTheme.colorScheme.background,
-  ) {
-    Box(
-      modifier = Modifier.fillMaxSize(),
-      contentAlignment = Alignment.Center,
-    ) {
-      Image(painterResource(R.drawable.pinkie_avatar), contentDescription = null, modifier = Modifier.size(104.dp).clip(RoundedCornerShape(28.dp)))
-    }
   }
 }

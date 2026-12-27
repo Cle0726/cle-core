@@ -14,6 +14,7 @@ import ai.openclaw.app.pinkie.PocketTurn
 import ai.openclaw.app.pinkie.timetable.Course
 import ai.openclaw.app.pinkie.timetable.DayChange
 import ai.openclaw.app.pinkie.timetable.Timetable
+import androidx.compose.ui.geometry.Offset
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -165,6 +166,18 @@ class PinkieHomeTest {
     assertEquals(1f, titleRatio(20f, 45f))
     assertEquals(2f, titleRatio(94f, 47f))
     assertEquals(2.85f, titleRatio(640f, 47f))
+  }
+
+  @Test
+  fun fingerTravelIsBoundedAndVerticalScrollingCannotTurnAPage() {
+    assertEquals(1, pageTurn(1, 75f, -80f))
+    assertEquals(1, pageTurn(1, 45f))
+    assertEquals(0f, pagePull(0f))
+    assertEquals(-pagePull(144f), pagePull(-144f))
+    assertEquals(66.259f, pagePull(144f), 0.01f)
+    assertEquals(87f, pagePull(9000f))
+    assertEquals(Offset.Zero, practicePull(Offset.Zero))
+    assertEquals(Offset(57f, -45f), practicePull(Offset(9000f, -9000f)))
   }
 
   @Test

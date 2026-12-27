@@ -17,6 +17,20 @@ test("every active state on both clients has a drawing, separate from the idle s
   assert.notDeepEqual(scenes.memory, scenes.search);
 });
 
+test("cold launch uses a single system mark, never a second portrait in the activity", () => {
+  const main = "../../android/app/src/main";
+  for (const folder of ["values", "values-night"]) {
+    const theme = read(`${main}/res/${folder}/themes.xml`);
+    assert.match(theme, /windowSplashScreenAnimatedIcon">@drawable\/pinkie_launch</);
+    assert.match(theme, /windowSplashScreenBackground">@color\/pinkie_window</);
+  }
+  const mark = read(`${main}/res/drawable/pinkie_launch.xml`);
+  assert.match(mark, /<vector /);
+  assert.doesNotMatch(mark, /avatar|ic_launcher/);
+  const activity = read(`${main}/java/ai/openclaw/app/MainActivity.kt`);
+  assert.doesNotMatch(activity, /pinkie_avatar|StartupSurface\(/);
+});
+
 test("native path parsers always receive complete, finite pen commands", () => {
   for (const scene of Object.values(scenes)) {
     assert.ok(scene.period > 0 && scene.groups.length);
