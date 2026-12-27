@@ -41,6 +41,19 @@ import Testing
     #expect(shelf.tasks.last?.taskUsage == nil)
 }
 
+@Test func deskSupportsSeparateRevisionsAndOversizedFilesWithoutLosingTheList() async throws {
+    let client = PocketWorkClient { _, params, _ in
+        struct Options: Decodable { let deliveryVersions: Bool }
+        let request = try JSONDecoder().decode(Options.self, from: Data(params.utf8))
+        #expect(request.deliveryVersions)
+        return Data(#"{"tasks":[{"id":"r","stage":"已交付","restored":true,"state":"done","since":1,"at":1,"steps":0,"failed":0}],"files":[{"id":"a","title":"ppt.pptx","kind":"doc","run":"r","sha":"x","at":2,"v":2,"size":3072000000,"ready":false},{"id":"a","title":"ppt.pptx","kind":"doc","run":"q","sha":"y","at":1,"v":1,"size":38,"ready":true}]}"#.utf8)
+    }
+    let shelf = try await client.list("session")
+    #expect(shelf.tasks.first?.restored == true)
+    #expect(shelf.files.map(\.versionKey) == ["a:2", "a:1"])
+    #expect(shelf.files.first?.unavailable == "超过 20 MiB · 请在电脑查看或拆分")
+}
+
 private actor ChunkProbe {
     var requests: [String] = []
 

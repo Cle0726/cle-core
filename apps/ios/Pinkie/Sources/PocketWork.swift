@@ -7,6 +7,7 @@ struct PocketTurn: Decodable, Equatable, Identifiable, Sendable {
     let since, at: Int64
     let steps, failed: Int
     var taskUsage: TaskUsage? = nil
+    var restored: Bool? = nil
 }
 
 struct PocketFile: Decodable, Equatable, Identifiable, Sendable {
@@ -14,6 +15,13 @@ struct PocketFile: Decodable, Equatable, Identifiable, Sendable {
     let v, size: Int
     let at: Int64
     let ready: Bool
+
+    var versionKey: String { "\(self.id):\(self.v)" }
+    var unavailable: String {
+        if self.size > 20 * 1024 * 1024 { return "超过 20 MiB · 请在电脑查看或拆分" }
+        if self.size == 0 { return "空文件 · 请在电脑核对" }
+        return "该版本副本不可用 · 请在电脑查看"
+    }
 
     var bytes: String { ByteCountFormatter.string(fromByteCount: Int64(self.size), countStyle: .file) }
     var safeName: String {
@@ -31,7 +39,7 @@ struct PocketWorkClient: Sendable {
     let request: PinkieRequest
 
     func list(_ session: String) async throws -> PocketShelf {
-        let data = try await self.request("pinkie.phone.desk", jsonText(["session": session]), 12)
+        let data = try await self.request("pinkie.phone.desk", jsonText(["session": session, "deliveryVersions": true]), 12)
         return try JSONDecoder().decode(PocketShelf.self, from: data)
     }
 
@@ -54,7 +62,7 @@ struct PocketWorkClient: Sendable {
     func fetch(_ file: PocketFile, session: String, progress: @Sendable (Int) async -> Void) async throws -> URL {
         struct Part: Decodable { let offset: Int; let data: Data }
         let invalid = PinkieProblem(text: "文件不完整，请重新下载。")
-        guard file.ready, (0...20 * 1024 * 1024).contains(file.size) else { throw invalid }
+        guard file.ready, (1...20 * 1024 * 1024).contains(file.size) else { throw invalid }
         var contents = Data()
         while contents.count < file.size {
             try Task.checkCancellation()

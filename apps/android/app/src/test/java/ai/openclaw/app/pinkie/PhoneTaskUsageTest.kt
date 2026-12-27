@@ -22,9 +22,27 @@ class PhoneTaskUsageTest {
     val payload =
       """{"tasks":[{"id":"c","stage":"完成","state":"done","since":1,"steps":0,"failed":0,"taskUsage":{"complete":true,"totalTokens":32500}},{"id":"p","stage":"完成","state":"done","since":1,"steps":1,"failed":0}],"files":[]}"""
     val shelf = json.decodeFromString(PocketShelf.serializer(), payload)
-    assertEquals("32500 tokens", shelf.tasks.first().taskUsage?.caption())
-    assertNull(shelf.tasks.last().taskUsage)
+    val tasks = shelf.tasks
+    val usage = requireNotNull(tasks.first().taskUsage)
+    assertEquals("32500 tokens", usage.caption())
+    assertNull(tasks.last().taskUsage)
   }
+
+  @Test
+  fun deskSupportsSeparateRevisionsAndOversizedFilesWithoutLosingTheList() =
+    runTest {
+      val client =
+        PocketWorkClient { _, params, _ ->
+          check(params.contains("\"deliveryVersions\":true"))
+          """{"tasks":[{"id":"r","stage":"已交付","restored":true,"state":"done","since":1,"at":1,"steps":0,"failed":0}],"files":[{"id":"a","title":"ppt.pptx","kind":"doc","run":"r","sha":"x","at":2,"v":2,"size":3072000000,"ready":false},{"id":"a","title":"ppt.pptx","kind":"doc","run":"q","sha":"y","at":1,"v":1,"size":38,"ready":true}]}"""
+        }
+      val shelf = client.list("session")
+      val files = shelf.files
+      val turn = shelf.tasks.single()
+      assertEquals(true, turn.restored)
+      assertEquals(listOf("a:2", "a:1"), files.map { it.versionKey })
+      assertEquals("超过 20 MiB · 请在电脑查看或拆分", files.first().unavailable)
+    }
 
   @Test
   fun interruptedReadResumesAtTheSameVersionAndOffsetButARefusalStops() =

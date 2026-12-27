@@ -343,7 +343,9 @@ struct PocketDesk: View {
                                 Spacer()
                                 Text(Date(timeIntervalSince1970: Double(turn.since) / 1000), style: .time).font(.caption)
                             }
-                            Text("工具成功 \(turn.steps) 次 · 失败 \(turn.failed) 次").font(.footnote).foregroundStyle(Glass.inkSoft)
+                            if turn.restored != true {
+                                Text("工具成功 \(turn.steps) 次 · 失败 \(turn.failed) 次").font(.footnote).foregroundStyle(Glass.inkSoft)
+                            }
                             if let usage = turn.taskUsage {
                                 Text("本次任务用量 · \(usage.caption)").font(.footnote).foregroundStyle(Glass.inkSoft)
                             }
@@ -376,13 +378,13 @@ struct PocketDesk: View {
                     if results.isEmpty, self.tracker.shelf != nil {
                         Text(self.query.isEmpty ? "没有可显示的作品" : "没有匹配的文件").foregroundStyle(Glass.inkSoft)
                     }
-                    ForEach(results) { file in
+                    ForEach(results, id: \.versionKey) { file in
                         Button { self.opened = file } label: {
                             HStack(spacing: 12) {
                                 Image(systemName: file.kind == "image" ? "photo" : "doc").foregroundStyle(Glass.accent)
                                 VStack(alignment: .leading, spacing: 5) {
                                     Text(verbatim: file.title).font(.subheadline.weight(.medium)).lineLimit(2)
-                                    Text(file.ready ? "\(file.bytes) · 版本 \(file.v)" : "无可用副本 · 请在电脑查看")
+                                    Text("\(file.ready ? file.bytes : file.unavailable) · 版本 \(file.v)")
                                         .font(.caption).foregroundStyle(Glass.inkSoft)
                                 }
                                 Spacer()

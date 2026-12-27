@@ -25,6 +25,7 @@ internal data class PocketTurn(
   val steps: Int,
   val failed: Int,
   val taskUsage: TaskUsage? = null,
+  val restored: Boolean = false,
 )
 
 @Serializable
@@ -35,9 +36,20 @@ internal data class PocketFile(
   val run: String,
   val sha: String,
   val v: Int,
-  val size: Int,
+  val size: Long,
   val ready: Boolean,
 ) {
+  val versionKey: String
+    get() = "$id:$v"
+
+  val unavailable: String
+    get() =
+      when {
+        size > 20L * 1024 * 1024 -> "超过 20 MiB · 请在电脑查看或拆分"
+        size == 0L -> "空文件 · 请在电脑核对"
+        else -> "该版本副本不可用 · 请在电脑查看"
+      }
+
   val safeName: String
     get() = title.substringAfterLast('/').substringAfterLast('\\').takeUnless { it.isBlank() || it.startsWith('.') || it.any(Char::isISOControl) } ?: "Pinkie.txt"
 }
@@ -79,7 +91,11 @@ internal class PocketWorkClient(
   }
 
   suspend fun list(session: String): PocketShelf {
-    val params = buildJsonObject { put("session", session) }
+    val params =
+      buildJsonObject {
+        put("session", session)
+        put("deliveryVersions", true)
+      }
     return json.decodeFromString(request("pinkie.phone.desk", params.toString(), 12_000L))
   }
 
@@ -90,7 +106,8 @@ internal class PocketWorkClient(
     progress: (Int) -> Unit,
   ): File =
     withContext(Dispatchers.IO) {
-      require(item.ready && item.size in 0..(20 * 1024 * 1024))
+      require(item.ready && item.size in 1L..(20L * 1024 * 1024))
+      val size = item.size.toInt()
       val dir = File(cache, "workspace-files/works/" + UUID.randomUUID())
       check(dir.mkdirs())
       val file = File(dir, item.safeName)
@@ -99,7 +116,7 @@ internal class PocketWorkClient(
       try {
         file.outputStream().use { out ->
           var offset = 0
-          while (offset < item.size) {
+          while (offset < size) {
             ensureActive()
             val params =
               buildJsonObject {
@@ -111,7 +128,7 @@ internal class PocketWorkClient(
             val part = readChunk(params.toString())
             ensureActive()
             val bytes = Base64.getDecoder().decode(part.data)
-            check(part.offset == offset && bytes.size in 1..minOf(item.size - offset, 262144))
+            check(part.offset == offset && bytes.size in 1..minOf(size - offset, 262144))
             hash.update(bytes)
             out.write(bytes)
             offset += bytes.size
