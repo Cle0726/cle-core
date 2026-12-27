@@ -141,6 +141,21 @@ describe("surfaceView", () => {
     expect(picked.tabs[1]!.label).toBe("全部 4");
   });
 
+  it("counts and searches official aliases without interpreting nested ids as providers", () => {
+    const rows = [
+      { value: "official/vendor/orchid", label: "雪兰", providerLabel: "官方服务" },
+      { value: "custom/official/vendor/orchid", label: "雪兰", providerLabel: "Custom" },
+    ];
+    const all = view({ rows, brand: "all" });
+    expect(all.tabs[1]!.label).toBe("全部 1");
+    expect(all.rows.map((row) => row.hidden)).toEqual([false, true]);
+    for (const query of ["雪兰", "vendor/ORCHID"]) {
+      const result = view({ rows, brand: "crossmodel", query });
+      expect(result.visible).toBe(1);
+      expect(result.highlighted).toBe("official/vendor/orchid");
+    }
+  });
+
   it("labels the context window and the route", () => {
     const row = byValue(view())["openai/gpt-5"]!;
     expect(row.context).toBe("400k");

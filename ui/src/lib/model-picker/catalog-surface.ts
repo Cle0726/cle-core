@@ -82,13 +82,16 @@ const MONO_BRANDS = new Set([
   "mimo",
 ]);
 
+/** Only the first slash separates the provider. Nested ids keep their namespace. */
+function splitOption(value: string) {
+  const slash = value.indexOf("/");
+  return { provider: slash < 0 ? "" : value.slice(0, slash), id: value.slice(slash + 1) };
+}
+
 /** Brand of a `provider/id` option value (bare ids have no provider). */
 export function surfaceBrand(value: string): string {
-  const slash = value.indexOf("/");
-  const brand = modelBrand(
-    slash < 0 ? "" : value.slice(0, slash),
-    slash < 0 ? value : value.slice(slash + 1),
-  );
+  const { provider, id } = splitOption(value);
+  const brand = modelBrand(provider, id);
   return SURFACE_BRANDS.includes(brand) ? brand : "crossmodel";
 }
 
@@ -213,9 +216,7 @@ export function surfaceView(params: {
     ["all", "common"].includes(params.brand) || present.includes(params.brand)
       ? params.brand
       : "common";
-  const named = rows.filter(
-    (row) => row.value === selected || !unnamedModel(row.value.replace(/^[^/]*\//, "")),
-  ).length;
+  let named = 0;
   const favs = params.favs ?? [];
   const common = new Set([...favs, ...params.recent]);
   const labels = surfaceLabels(rows.map((row) => row.label));
@@ -241,7 +242,11 @@ export function surfaceView(params: {
     const included =
       brand === "all" ||
       (brand === "common" ? Boolean(query) || common.has(row.value) : brands[index] === brand);
-    const unnamed = !isSelected && unnamedModel(row.value.slice(row.value.indexOf("/") + 1));
+    const { provider, id } = splitOption(row.value);
+    const unnamed = !isSelected && unnamedModel(id, provider);
+    if (!unnamed) {
+      named += 1;
+    }
     const hidden = unnamed || !included || Boolean(query && !haystack.includes(query));
     if (!hidden) {
       visible += 1;

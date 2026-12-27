@@ -354,14 +354,14 @@ export function modelBrand(
   );
 }
 
-/** Auto-discovered ids without a recognizable brand are hidden from the list. */
-export function unnamedModel(id: string | null | undefined): boolean {
-  return !idBrand(id);
+/** Brand recognition groups official routes; it only gates third-party discovery. */
+export function unnamedModel(id: string | null | undefined, provider?: string | null): boolean {
+  return !(provider === "official" && id) && !idBrand(id);
 }
 
 /**
  * Hide a catalog row when the gateway marks it unavailable, or when its id is
- * unrecognizable and it is not the model currently selected.
+ * unrecognizable on a third-party provider and it is not currently selected.
  */
 export function hiddenPickerModel(
   model: ModelDisplayEntry | null | undefined,
@@ -369,7 +369,7 @@ export function hiddenPickerModel(
 ): boolean {
   return (
     model?.available === false ||
-    (unnamedModel(model?.id) &&
+    (unnamedModel(model?.id, model?.provider) &&
       !(model?.sources || []).includes(selected) &&
       `${model?.provider || ""}/${model?.id || ""}` !== selected &&
       model?.id !== selected)
