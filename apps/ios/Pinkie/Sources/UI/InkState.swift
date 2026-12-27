@@ -63,6 +63,7 @@ enum InkState: String, CaseIterable, Sendable {
     // Only a stable candidate changes the drawing, not each new tool ID or text delta.
     func delayMs(from shown: Self) -> Int {
         if self == shown || self.endingMs > 0 || self == .control || self == .waiting { return 0 }
+        if self == .reply && shown == .thinking { return 0 }
         if self == .offline { return 450 }
         if shown == .offline || shown == .control || shown == .waiting || shown.endingMs > 0 { return 165 }
         if self == .name { return 320 }

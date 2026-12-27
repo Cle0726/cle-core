@@ -78,6 +78,7 @@ class InkStateTest {
     assertTrue(Signature.Offline.delayFrom(Signature.Write) > 300L)
     assertEquals(0L, Signature.Waiting.delayFrom(Signature.Write))
     assertEquals(0L, Signature.Control.delayFrom(Signature.Pointer))
+    assertEquals(0L, Signature.Reply.delayFrom(Signature.Thinking))
     assertTrue(Signature.Done.delayFrom(Signature.Write) == 0L)
   }
 

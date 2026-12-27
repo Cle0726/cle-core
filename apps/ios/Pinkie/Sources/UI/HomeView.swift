@@ -291,7 +291,9 @@ struct HomeView: View {
             Button { self.sheet = .chats } label: {
                 SessionRibbon(
                     cue: key, state: self.inkState, tool: self.directMode ? nil : self.model.chat?.pendingToolCalls.last?.name,
-                    event: self.directMode ? nil : self.model.chat?.lastRunEnding, scope: scope)
+                    event: self.directMode ? nil : self.model.chat?.lastRunEnding,
+                    directEnding: self.directMode ? self.model.directChat.lastEnding : nil,
+                    scope: scope)
                     .id(key)
                     .contentShape(.rect)
             }
@@ -315,6 +317,7 @@ private struct SessionRibbon: View {
     let state: InkState
     let tool: String?
     let event: OpenClawChatViewModel.RunEnding?
+    var directEnding: DirectRunEnding? = nil
     var scope: String? = nil
     @State private var ending: InkState?
 
@@ -325,6 +328,10 @@ private struct SessionRibbon: View {
             .onChange(of: self.event) {
                 guard let event, event.session == self.cue, self.state == .name else { return }
                 self.ending = InkState.ending(event.state)
+            }
+            .onChange(of: self.directEnding) {
+                guard let directEnding, self.state == .name else { return }
+                self.ending = InkState.ending(directEnding.state)
             }
             .onChange(of: self.state) {
                 if self.state != .name { self.ending = nil }
