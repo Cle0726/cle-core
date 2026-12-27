@@ -51,19 +51,19 @@ struct FirstLetter: View {
                     Spacer(minLength: 26)
                     VStack(spacing: 0) {
                         if self.page == 0 {
-                            RibbonTitle(cue: "letter", points: min(90, max(18, box.size.width - 48) / 3.55)).frame(height: 206)
+                            RibbonTitle(cue: "letter", points: min(92, box.size.height * 0.10, max(18, box.size.width - 48) / 3.55)).frame(height: 138)
                         } else {
                             Practice(control: self.page == 2)
                         }
                         Text(self.headline[self.page]).font(.custom("Songti SC", size: 26).weight(.semibold))
                             .padding(.top, 22).padding(.bottom, 12)
                         Text(self.copy[self.page]).font(.body).lineSpacing(5).foregroundStyle(Glass.inkSoft)
-                            .frame(maxWidth: 304, minHeight: 90, alignment: .top)
+                            .frame(maxWidth: 292, minHeight: 90, alignment: .top)
                     }
                     .multilineTextAlignment(.center)
                     .contentShape(.rect)
                     .simultaneousGesture(DragGesture(minimumDistance: 12).onEnded { value in
-                        guard value.startLocation.y > 206, abs(value.translation.width) > abs(value.translation.height) else { return }
+                        guard self.page == 0 || value.startLocation.y > 206, abs(value.translation.width) > abs(value.translation.height) else { return }
                         self.page = pageTurn(self.page, distance: value.translation.width)
                     })
                     .id(self.page)
@@ -82,7 +82,7 @@ struct FirstLetter: View {
                     } label: {
                         Text(self.page < 2 ? "下一步" : self.returning ? "回到首页" : "前往登录")
                             .font(.headline).frame(maxWidth: .infinity, minHeight: 56)
-                    }.buttonStyle(MainPill())
+                    }.buttonStyle(MainPill(forward: true))
                 }
                 .frame(minHeight: max(0, box.size.height - 36))
                 .padding(.vertical, 18).padding(.horizontal, 24)
@@ -114,8 +114,8 @@ private struct Practice: View {
                         PocketGlyph("chevron.left", 19).foregroundStyle(.tint)
                     } else {
                         GeometryReader { box in
-                            Image("pinkie_airmail").resizable().scaledToFill()
-                                .frame(width: box.size.width, height: box.size.height, alignment: .bottom)
+                            Image("pinkie_practice").resizable().scaledToFill()
+                                .frame(width: box.size.width, height: box.size.height, alignment: .center)
                                 .clipShape(.rect(cornerRadius: 16))
                         }
                         if self.control {

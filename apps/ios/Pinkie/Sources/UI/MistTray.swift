@@ -28,7 +28,7 @@ struct MistTray<Content: View>: View {
             ZStack {
                 Rectangle().fill(.ultraThinMaterial)
                     .mask(LinearGradient(colors: [.black.opacity(0.2), .black, .black.opacity(0.46)], startPoint: .top, endPoint: .bottom))
-                LinearGradient(colors: [Glass.cell.opacity(0.5), Glass.cell.opacity(0.61), Glass.cell.opacity(0.28)], startPoint: .topLeading, endPoint: .bottomTrailing)
+                LinearGradient(colors: [Glass.cell.opacity(0.36), Glass.cell.opacity(0.47), Glass.cell.opacity(0.18)], startPoint: .topLeading, endPoint: .bottomTrailing)
                 Glass.cell.opacity(self.opaque ? 1 : self.expanded ? 0 : 0.35)
             }
             .clipShape(shape)

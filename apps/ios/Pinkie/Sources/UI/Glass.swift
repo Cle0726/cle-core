@@ -107,6 +107,7 @@ extension View {
 struct MainPill: ButtonStyle {
     /// Busy or done: disabled, but the button keeps its full colour so the spinner reads as progress.
     var working = false
+    var forward = false
     @Environment(\.isEnabled) private var enabled
 
     func makeBody(configuration: Configuration) -> some View {
@@ -116,6 +117,21 @@ struct MainPill: ButtonStyle {
             .padding(.horizontal, 20)
             .frame(minHeight: 50)
             .background(Glass.primary, in: .capsule)
+            .overlay {
+                if self.forward {
+                    Capsule()
+                        .fill(LinearGradient(colors: [.white.opacity(0.15), .clear], startPoint: .topLeading, endPoint: .bottom))
+                        .overlay(Capsule().strokeBorder(.white.opacity(0.38), lineWidth: 1))
+                        .allowsHitTesting(false)
+                }
+            }
+            .overlay(alignment: .trailing) {
+                if self.forward && !self.working {
+                    PocketGlyph("chevron.right", 16).foregroundStyle(Glass.onPrimary)
+                        .padding(.trailing, 22).accessibilityHidden(true).allowsHitTesting(false)
+                }
+            }
+            .shadow(color: Glass.primary.opacity(self.forward ? 0.15 : 0), radius: 7, y: 4)
             .opacity(self.enabled || self.working ? 1 : 0.35)
             .squash(configuration.isPressed)
     }

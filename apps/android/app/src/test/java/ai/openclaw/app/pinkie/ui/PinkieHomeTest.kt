@@ -27,6 +27,15 @@ import java.time.LocalDateTime
 
 class PinkieHomeTest {
   @Test
+  fun practiceUsesLandscapeDesktopInsteadOfThePortraitWallpaper() {
+    // The fold animation assumes the same 16:10 desktop as the live view.
+    val png = java.io.File("src/main/res/drawable-nodpi/pinkie_practice.png")
+    val header = java.nio.ByteBuffer.wrap(png.readBytes())
+    assertEquals(800, header.getInt(16))
+    assertEquals(500, header.getInt(20))
+  }
+
+  @Test
   fun takeoverReplacesOnlyDesktopWorkAndSaveDoesNotRevealAPath() {
     val save =
       ChatPendingToolCall(
