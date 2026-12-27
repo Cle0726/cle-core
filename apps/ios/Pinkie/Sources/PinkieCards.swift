@@ -27,6 +27,7 @@ struct PinkieCard: Codable, Equatable, Identifiable, Sendable {
     var options: [Option]?
     var multiSelect: Bool?
     var state: String?
+    var session: String?
 
     var what: Kind {
         switch self.kind {

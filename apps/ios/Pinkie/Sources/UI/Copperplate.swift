@@ -11,6 +11,16 @@ private struct InkLine: Decodable {
     let d: CGFloat
 }
 
+private struct PenGroup: Decodable, Sendable {
+    let x, y, dx, dy, angle, zoom, phase: CGFloat
+    let lines: [InkLine]
+}
+
+private struct Flourish: Decodable {
+    let period: CGFloat
+    let groups: [PenGroup]
+}
+
 private struct PlateData: Decodable {
     let strokes: [InkLine]
     let art: [InkLine]
@@ -90,6 +100,7 @@ private struct Etch {
 }
 
 struct Copperplate: Sendable {
+    private let ornaments: [String: (CGFloat, [(PenGroup, [Etch])])]
     private let letters: [Etch]
     private let curls: [Etch]
     private let origin: [CGFloat]
@@ -100,15 +111,35 @@ struct Copperplate: Sendable {
     private init?() {
         guard let url = Bundle.main.url(forResource: "letter", withExtension: "json", subdirectory: "engraving"),
               let data = try? Data(contentsOf: url),
+              let marks = Bundle.main.url(forResource: "flourishes", withExtension: "json", subdirectory: "engraving"),
+              let drawingData = try? Data(contentsOf: marks),
+              let drawings = try? JSONDecoder().decode([String: Flourish].self, from: drawingData),
               let score = try? JSONDecoder().decode(PlateData.self, from: data),
               score.target.count == score.origin.count, score.target.count >= 6, score.target.count.isMultiple(of: 2),
               let image = Bundle.main.url(forResource: "portrait", withExtension: "webp", subdirectory: "engraving"),
               let picture = UIImage(contentsOfFile: image.path) else { return nil }
+        self.ornaments = drawings.mapValues { scene in
+            (scene.period, scene.groups.map { ($0, $0.lines.map(Etch.init)) })
+        }
         self.letters = score.strokes.map(Etch.init)
         self.curls = score.art.map(Etch.init)
         self.origin = score.origin
         self.target = score.target
         self.portrait = picture
+    }
+
+    func flourish(_ ctx: GraphicsContext, state: InkState, ms: CGFloat, ink: Color, still: Bool) {
+        guard let (period, groups) = self.ornaments[state.rawValue] else { return }
+        for (g, lines) in groups {
+            let v = still ? 0 : sin(2 * CGFloat.pi * (ms / period + g.phase))
+            var c = ctx
+            c.translateBy(x: g.x + g.dx * v, y: g.y + g.dy * v)
+            c.rotate(by: .degrees(Double(g.angle * v)))
+            let scale = 1 + g.zoom * v
+            c.scaleBy(x: scale, y: scale)
+            c.translateBy(x: -g.x, y: -g.y)
+            for line in lines { line.render(c, time: ms + 95, ink: ink) }
+        }
     }
 
     func sign(_ ctx: GraphicsContext, progress: CGFloat, ink: Color) {

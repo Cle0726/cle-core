@@ -133,12 +133,11 @@ class PinkieHomeTest {
 
   @Test
   fun idleTitleDoesNotShowMemoryOrConnectionUnlessOffline() {
-    val phone = phoneMain("agent:main:main")
-    assertNull(Signature.Name.caption(true, phone))
-    assertNull(Signature.Name.caption(true, "agent:main:main"))
-    assertEquals("正在连接电脑", Signature.Name.caption(false, phone))
-    assertEquals("手机记忆", Signature.Thinking.caption(true, phone))
-    assertEquals("电脑记忆", Signature.Pointer.caption(true, "agent:main:main"))
+    for (scope in listOf("手机记忆", "电脑记忆")) {
+      assertEquals("", Signature.Name.caption(scope, null))
+      assertEquals("电脑未连接", Signature.Offline.caption(scope, null))
+      assertTrue(Signature.entries.none { it.caption(scope, null).contains("电脑在线") })
+    }
   }
 
   @Test
@@ -146,7 +145,18 @@ class PinkieHomeTest {
     assertEquals(Signature.Name, signature(false, false, false))
     assertEquals(Signature.Thinking, signature(true, false, false))
     assertEquals(Signature.Pointer, signature(true, true, false))
-    assertEquals(Signature.Name, signature(true, true, true))
+    assertEquals(Signature.Control, signature(true, true, true))
+    assertEquals(Signature.Name, signature(false, true, false))
+    assertEquals(Signature.Offline, signature(true, true, true, connected = false))
+    assertEquals(Signature.Waiting, signature(false, true, false, waiting = true))
+    assertEquals(Signature.Reply, signature(true, true, false, replying = true))
+  }
+
+  @Test
+  fun memoryLookupMatchesTheSignature() {
+    val lookup = ChatPendingToolCall("recall", "clekk_memory", buildJsonObject { put("action", "search") }, 1L)
+    assertEquals("search", memoryAction(lookup))
+    assertEquals("正在回忆", toolStatusLabel(listOf(lookup)))
   }
 
   @Test

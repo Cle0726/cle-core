@@ -92,19 +92,22 @@ import Testing
 }
 
 @Test func idleTitleDoesNotShowMemoryOrConnectionUnlessOffline() {
-    let phone = phoneMain("agent:main:main")
-    #expect(InkState.name.caption(connected: true, session: phone) == nil)
-    #expect(InkState.name.caption(connected: true, session: "agent:main:main") == nil)
-    #expect(InkState.name.caption(connected: false, session: phone) == "正在连接电脑")
-    #expect(InkState.thinking.caption(connected: true, session: phone) == "手机记忆")
-    #expect(InkState.pointer.caption(connected: true, session: "agent:main:main") == "电脑记忆")
+    for scope in ["手机记忆", "电脑记忆"] {
+        #expect(InkState.name.caption(scope: scope, tool: nil).isEmpty)
+        #expect(InkState.offline.caption(scope: scope, tool: nil) == "电脑未连接")
+        #expect(!InkState.allCases.contains { $0.caption(scope: scope, tool: nil).contains("电脑在线") })
+    }
 }
 
 @Test func signatureFollowsRealWorkAndYieldsToManualControl() {
     #expect(InkState.choose(pending: false, operating: false, controlled: false) == .name)
     #expect(InkState.choose(pending: true, operating: false, controlled: false) == .thinking)
     #expect(InkState.choose(pending: true, operating: true, controlled: false) == .pointer)
-    #expect(InkState.choose(pending: true, operating: true, controlled: true) == .name)
+    #expect(InkState.choose(pending: true, operating: true, controlled: true) == .control)
+    #expect(InkState.choose(pending: false, operating: true, controlled: false) == .name)
+    #expect(InkState.choose(pending: true, operating: true, controlled: true, connected: false) == .offline)
+    #expect(InkState.choose(pending: false, operating: true, controlled: false, waiting: true) == .waiting)
+    #expect(InkState.choose(pending: true, operating: true, controlled: false, replying: true) == .reply)
     #expect(Copperplate.shared != nil)
 }
 

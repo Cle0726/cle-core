@@ -1,13 +1,6 @@
 import OpenClawChatUI
 import SwiftUI
 
-extension InkState {
-    func caption(connected: Bool, session: String) -> String? {
-        guard connected else { return "正在连接电脑" }
-        return self == .name ? nil : chatScope(session)
-    }
-}
-
 struct HomeView: View {
     enum Sheet: String, Identifiable {
         case chats, menu, tasks, works, memory
@@ -206,8 +199,15 @@ struct HomeView: View {
     private var inkState: InkState {
         let live = self.model.live.state
         let chat = self.model.chat
-        let pointer = live.working != nil || toolLabel(chat?.pendingToolCalls.last?.name) == "正在操作电脑"
-        return .choose(pending: (chat?.pendingRunCount ?? 0) > 0, operating: self.connected && pointer, controlled: live.control != nil)
+        let key = chat?.sessionKey ?? phoneMain(self.model.mainKey)
+        let waiting = !self.model.cards.commands.isEmpty || self.model.cards.waiting.contains { card in
+            card.what != .notice && (card.session?.isEmpty != false || card.session == key)
+        }
+        return .choose(
+            pending: (chat?.pendingRunCount ?? 0) > 0, operating: live.working?.session == key,
+            controlled: live.control != nil, connected: self.connected, waiting: waiting,
+            tool: chat?.pendingToolCalls.last?.name, action: memoryAction(chat?.pendingToolCalls.last),
+            replying: chat?.streamingAssistantText?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false)
     }
 
     private var bar: some View {
@@ -215,21 +215,12 @@ struct HomeView: View {
             RoundButton(icon: "line.3.horizontal", label: "菜单") { self.sheet = .menu }
             Spacer(minLength: 8)
             let key = self.model.chat?.sessionKey ?? phoneMain(self.model.mainKey)
-            let state = self.inkState
-            let caption = state.caption(connected: self.connected, session: key)
             Button { self.sheet = .chats } label: {
-                RibbonTitle(cue: key, state: state)
-                    .offset(y: caption == nil ? 0 : -9)
-                    .frame(height: 64)
-                    .overlay(alignment: .bottom) {
-                        if let caption {
-                            Text(caption)
-                                .font(.caption2).foregroundStyle(Glass.inkSoft).lineLimit(1).minimumScaleFactor(0.8)
-                                .transition(self.still ? .opacity : .opacity.combined(with: .offset(y: 4)))
-                        }
-                    }
+                SessionRibbon(
+                    cue: key, state: self.inkState, tool: self.model.chat?.pendingToolCalls.last?.name,
+                    event: self.model.chat?.lastRunEnding)
+                    .id(key)
                     .contentShape(.rect)
-                    .animation(self.still ? nil : .easeOut(duration: 0.21), value: caption)
             }
             .accessibilityLabel("Pinkie，" + chatScope(key) + (self.connected ? "，电脑在线" : "，正在连接电脑"))
             .buttonStyle(Jelly(down: 0.96))
@@ -241,6 +232,32 @@ struct HomeView: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
+    }
+}
+
+private struct SessionRibbon: View {
+    let cue: String
+    let state: InkState
+    let tool: String?
+    let event: OpenClawChatViewModel.RunEnding?
+    @State private var ending: InkState?
+
+    var body: some View {
+        RibbonTitle(
+            cue: self.cue, state: self.state == .name ? self.ending ?? self.state : self.state,
+            scope: chatScope(self.cue), tool: self.tool)
+            .onChange(of: self.event) {
+                guard let event, event.session == self.cue, self.state == .name else { return }
+                self.ending = InkState.ending(event.state)
+            }
+            .onChange(of: self.state) {
+                if self.state != .name { self.ending = nil }
+            }
+            .task(id: self.ending) {
+                guard let ending else { return }
+                try? await Task.sleep(for: .milliseconds(ending.endingMs))
+                if !Task.isCancelled { self.ending = nil }
+            }
     }
 }
 

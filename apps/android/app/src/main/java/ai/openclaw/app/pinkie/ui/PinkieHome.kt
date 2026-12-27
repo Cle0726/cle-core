@@ -13,14 +13,6 @@ import android.Manifest
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -39,7 +31,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -209,7 +200,20 @@ internal fun HomeScreen(
         },
       )
     }
-    HomeBar(state = signature(running > 0, connection.isConnected && (live.working != null || toolLabel(tools) == "正在操作电脑"), live.control != null), viewModel = viewModel, connected = connection.isConnected, behind = behind, onSessions = { sheet = HomeSheet.SESSIONS }, onScreen = { fullScreen = true }, onMenu = { sheet = HomeSheet.MENU })
+    HomeBar(
+      pending = running > 0,
+      live = live,
+      cards = cards,
+      approval = approvals.isNotEmpty(),
+      tool = tools.lastOrNull()?.name,
+      action = memoryAction(tools.lastOrNull()),
+      viewModel = viewModel,
+      connected = connection.isConnected,
+      behind = behind,
+      onSessions = { sheet = HomeSheet.SESSIONS },
+      onScreen = { fullScreen = true },
+      onMenu = { sheet = HomeSheet.MENU },
+    )
     if (activeDesk && !expanded && watching) {
       BoxWithConstraints(
         modifier =
@@ -337,20 +341,15 @@ internal fun AskForReminders() {
   LaunchedEffect(Unit) { ask.launch(Manifest.permission.POST_NOTIFICATIONS) }
 }
 
-internal fun Signature.caption(
-  connected: Boolean,
-  session: String,
-): String? =
-  when {
-    !connected -> "正在连接电脑"
-    this == Signature.Name -> null
-    else -> chatScope(session)
-  }
-
 /** Three floating pieces: menu, who you are talking to, the computer. */
 @Composable
 private fun HomeBar(
-  state: Signature,
+  pending: Boolean,
+  live: PinkieLiveState,
+  cards: List<PinkieCard>,
+  approval: Boolean,
+  tool: String?,
+  action: String?,
   viewModel: MainViewModel,
   connected: Boolean,
   behind: HazeState,
@@ -372,9 +371,7 @@ private fun HomeBar(
   ) {
     RoundButton(PocketGlyph.Menu, "菜单", behind, onClick = onMenu)
     val pill = remember { MutableInteractionSource() }
-    val caption = state.caption(connected, sessionKey)
-    val lift by animateDpAsState(if (caption == null) 0.dp else 9.dp, tween(210), label = "title lift")
-    Box(
+    Column(
       modifier =
         Modifier
           .weight(1f, fill = false)
@@ -384,22 +381,42 @@ private fun HomeBar(
           .clearAndSetSemantics { contentDescription = if (connected) "电脑在线" else "正在连接电脑" }
           .height(64.dp)
           .padding(horizontal = 12.dp),
-      contentAlignment = Alignment.Center,
+      horizontalAlignment = Alignment.CenterHorizontally,
+      verticalArrangement = Arrangement.Center,
     ) {
-      // Keep the touch target and the first chat line stationary as the wordmark changes.
-      Box(Modifier.offset(y = -lift)) { RibbonTitle(cue = sessionKey, state = state) }
-      AnimatedContent(
-        targetState = caption,
-        modifier = Modifier.align(Alignment.BottomCenter),
-        transitionSpec = {
-          (fadeIn(tween(160, 75)) + slideInVertically(tween(200)) { it / 3 }) togetherWith
-            (fadeOut(tween(110)) + slideOutVertically(tween(130)) { it / 4 })
-        },
-        label = "title caption",
-      ) { text ->
-        if (text != null) {
-          Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall, color = LocalGlass.current.inkSoft)
+      val streaming by viewModel.chatStreamingAssistantText.collectAsState()
+      val state =
+        signature(
+          pending = pending,
+          operating = live.working?.session == sessionKey,
+          controlled = live.control != null,
+          connected = connected,
+          waiting = approval || cards.any { !it.isNotice && (it.session.isBlank() || it.session == sessionKey) },
+          tool = tool,
+          action = action,
+          replying = !streaming.isNullOrBlank(),
+        )
+      var ending by remember(sessionKey, connected) { mutableStateOf<Signature?>(null) }
+      LaunchedEffect(sessionKey, connected) {
+        if (connected) {
+          viewModel.chatRunEndings.collect { event ->
+            if (event.session == sessionKey) ending = signatureEnding(event.state)
+          }
         }
+      }
+      LaunchedEffect(sessionKey, state, ending) {
+        val result = ending ?: return@LaunchedEffect
+        // The owned terminal event and the pending-count update can arrive one frame apart.
+        if (state == Signature.Name) delay(result.endingMs) else delay(100)
+        ending = null
+      }
+      androidx.compose.runtime.key(sessionKey) {
+        RibbonTitle(
+          cue = sessionKey,
+          state = if (state == Signature.Name) ending ?: state else state,
+          scope = chatScope(sessionKey),
+          tool = tool,
+        )
       }
     }
     RoundButton(PocketGlyph.DesktopWindows, "看电脑", behind, enabled = connected, onClick = onScreen)
