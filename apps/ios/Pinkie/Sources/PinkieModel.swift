@@ -27,6 +27,7 @@ final class PinkieModel {
     let memory: PinkieMemory
     let live: PinkieLive
     let workbench: PocketWorkClient
+    let directChat: PinkieDirectChat
 
     @ObservationIgnored private let api: PinkieAccountAPI
     /// Making an account and asking for a new password need no sign-in.
@@ -62,8 +63,14 @@ final class PinkieModel {
         self.memory = PinkieMemory(request: request)
         self.workbench = PocketWorkClient(request: request)
         self.live = PinkieLive(request: request)
+        self.directChat = PinkieDirectChat()
         self.session = vault.load()
         self.computerId = self.session == nil ? nil : defaults.string(forKey: Self.computerKey)
+        self.directChat.setTransport { [weak self] turns, onDelta in
+            guard let self else { throw PinkieProblem.signInFirst }
+            return try await self.chatStream(turns, onDelta: onDelta)
+        }
+        self.directChat.bind(username: self.session?.username)
         if let session, let computerId { self.keepConnected(session, computerId) }
     }
 
@@ -75,6 +82,7 @@ final class PinkieModel {
         self.vault.save(next)
         self.membership = nil
         self.uninvited = nil
+        self.directChat.bind(username: next.username)
         self.session = next
     }
 
@@ -108,6 +116,21 @@ final class PinkieModel {
 
     /// One question to the model that comes with the account, without the computer.
     func ask(_ system: String, _ user: String) async throws -> String { try await self.signedIn { try await self.api.ask($0, system: system, user: user) } }
+
+    /// Multi-turn streaming chat with the official phone model, without requiring a computer.
+    func chatStream(_ messages: [DirectChatTurn], onDelta: @Sendable (String) async -> Void) async throws -> String {
+        try await self.signedIn { try await self.api.chatStream($0, messages: messages, onDelta: onDelta) }
+    }
+
+    /// Quietly connects when exactly one computer is already online after sign-in, without blocking phone use.
+    func autoConnectIfSingleOnline() async {
+        guard self.session != nil, self.computerId == nil else { return }
+        try? await self.refreshComputers()
+        let online = (self.computers ?? []).filter { $0.online == true }
+        if online.count == 1 {
+            try? await self.connect(online[0])
+        }
+    }
 
     func refreshComputers() async throws { self.computers = try await self.signedIn { try await self.api.computers($0) } }
 
@@ -148,6 +171,7 @@ final class PinkieModel {
         self.uninvited = nil
         self.computers = nil
         self.computerId = nil
+        self.directChat.clear()
         self.lost(.off)
         self.chat = nil
         await self.gateway.disconnect()
