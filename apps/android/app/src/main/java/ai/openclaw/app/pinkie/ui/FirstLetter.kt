@@ -217,6 +217,7 @@ internal fun FirstLetter(
           Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
             BoxWithConstraints(Modifier.fillMaxWidth().height(if (index == 0) 138.dp else 206.dp), contentAlignment = Alignment.Center) {
               if (index == 0) {
+                val points = minOf(92f, room.value * 0.10f, maxWidth.value / 3.55f)
                 var replay by remember { mutableIntStateOf(0) }
                 Box(
                   Modifier.clickable(
@@ -225,7 +226,7 @@ internal fun FirstLetter(
                     onClickLabel = "重播签名",
                   ) { replay++ },
                 ) {
-                  key(replay) { RibbonTitle("letter", minOf(92f, room.value * 0.10f, maxWidth.value / 3.55f)) }
+                  key(replay) { RibbonTitle("letter", points) }
                 }
               } else {
                 Practice(index == 2, behind)
@@ -279,7 +280,13 @@ private fun Practice(
   val source = remember { MutableInteractionSource() }
   val panelWidth = if (small) 124.dp else 238.dp
   val size by animateDpAsState(if (dock) 44.dp else panelWidth, spring(dampingRatio = 0.77f, stiffness = 400f), label = "fold")
-  val landing by animateDpAsState(if (dock) 66.dp else if (small) 82.dp else 0.dp, spring(0.81f, 410f), label = "drop")
+  val dropTarget =
+    when {
+      dock -> 66.dp
+      small -> 82.dp
+      else -> 0.dp
+    }
+  val landing by animateDpAsState(dropTarget, spring(0.81f, 410f), label = "drop")
   val paper by animateFloatAsState(if (small || dock) 1f else 0f, tween(370, easing = pageEase), label = "reveal chat")
   val manual by animateFloatAsState(if (control && step == 1) 1f else 0f, tween(380, easing = pageEase), label = "take control")
   Box(Modifier.size(280.dp, 205.dp)) {
@@ -306,8 +313,7 @@ private fun Practice(
         .graphicsLayer {
           scaleX = 1f - manual * 0.04f
           scaleY = scaleX
-        }
-        .size(size, maxOf(62.dp, size / 1.55f))
+        }.size(size, maxOf(62.dp, size / 1.55f))
         .then(if (control) Modifier else Modifier.followFinger(practice = true) { if (it.getDistance() > 28f) cycle() })
         .jelly(source)
         .glass(behind, RoundedCornerShape((22 - paper * 8).dp))

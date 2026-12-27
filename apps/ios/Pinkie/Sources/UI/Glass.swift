@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// Neutral surfaces: accent and sky change together, while reading contrast stays stable.
 enum Glass {
@@ -104,10 +105,41 @@ extension View {
     }
 }
 
+/// Observes the touch point in UIKit hit-testing and returns nil so Button and ScrollView gestures stay untouched.
+private struct TouchObserver: UIViewRepresentable {
+    let onTouch: @MainActor (CGPoint) -> Void
+
+    func makeUIView(context _: Context) -> Probe {
+        let view = Probe()
+        view.backgroundColor = .clear
+        view.isAccessibilityElement = false
+        view.accessibilityElementsHidden = true
+        view.onTouch = self.onTouch
+        return view
+    }
+
+    func updateUIView(_ uiView: Probe, context _: Context) {
+        uiView.onTouch = self.onTouch
+    }
+
+    final class Probe: UIView {
+        var onTouch: (@MainActor (CGPoint) -> Void)?
+        private var last: CGPoint?
+
+        override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+            if event?.type == .touches, self.bounds.contains(point), self.last != point {
+                self.last = point
+                Task { @MainActor [weak self] in self?.onTouch?(point) }
+            }
+            return nil
+        }
+    }
+}
+
 /// The same local highlight as the HTML button. Observe, never take over a scroll or a tap.
 private struct PressLight: ViewModifier {
     let pressed: Bool
-    @GestureState private var finger: CGPoint?
+    @State private var finger: CGPoint?
 
     func body(content: Content) -> some View {
         content
@@ -124,9 +156,10 @@ private struct PressLight: ViewModifier {
                 }
                 .allowsHitTesting(false).accessibilityHidden(true)
             }
-            .simultaneousGesture(DragGesture(minimumDistance: 0).updating(self.$finger) { value, point, _ in
-                point = value.location
-            })
+            .overlay {
+                TouchObserver { self.finger = $0 }
+                    .accessibilityHidden(true)
+            }
     }
 }
 
