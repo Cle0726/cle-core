@@ -4,10 +4,10 @@ import ai.openclaw.app.R
 import android.animation.ValueAnimator
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateOffsetAsState
-import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -50,6 +50,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -72,6 +73,8 @@ import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.tanh
 
@@ -112,12 +115,19 @@ private fun Modifier.followFinger(
   release: (Offset) -> Unit,
 ): Modifier {
   val onRelease by rememberUpdatedState(release)
-  var shift by remember { mutableStateOf(Offset.Zero) }
-  val settled by animateOffsetAsState(
-    targetValue = shift,
-    animationSpec = if (shift == Offset.Zero) spring(dampingRatio = 0.81f, stiffness = 410f) else snap(),
-    label = "paper return",
-  )
+  // Only the draw layer reads live travel. Don't recompose the page or start a tween on every move.
+  var shift by remember { mutableStateOf<Offset?>(null) }
+  val tail = remember { Animatable(Offset.Zero, Offset.VectorConverter) }
+  val scope = rememberCoroutineScope()
+  val settle: () -> Unit = {
+    shift?.let { last ->
+      scope.launch(start = CoroutineStart.UNDISPATCHED) {
+        tail.snapTo(last)
+        shift = null
+        tail.animateTo(Offset.Zero, spring(dampingRatio = 0.81f, stiffness = 410f))
+      }
+    }
+  }
   return pointerInput(practice) {
     var distance = Offset.Zero
     var moving = true
@@ -130,19 +140,18 @@ private fun Modifier.followFinger(
       if (moving) shift = if (practice) practicePull(distance) else Offset(pagePull(distance.x), 0f)
     }
     val end: () -> Unit = {
-      shift = Offset.Zero
+      settle()
       onRelease(distance)
     }
-    val cancel: () -> Unit = { shift = Offset.Zero }
     if (practice) {
-      detectDragGestures(onDragStart = start, onDragCancel = cancel, onDragEnd = end) { _, step -> track(step) }
+      detectDragGestures(onDragStart = start, onDragCancel = settle, onDragEnd = end) { _, step -> track(step) }
     } else {
-      detectHorizontalDragGestures(onDragStart = start, onDragCancel = cancel, onDragEnd = end) { change, dx ->
+      detectHorizontalDragGestures(onDragStart = start, onDragCancel = settle, onDragEnd = end) { change, dx ->
         track(Offset(dx, change.position.y - change.previousPosition.y))
       }
     }
   }.graphicsLayer {
-    val drag = if (shift != Offset.Zero) shift else settled
+    val drag = shift ?: tail.value
     translationX = drag.x * density
     translationY = drag.y * density
     if (practice) {
