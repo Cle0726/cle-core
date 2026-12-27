@@ -74,7 +74,6 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import dev.chrisbanes.haze.HazeProgressive
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeStyle
 import dev.chrisbanes.haze.HazeTint
@@ -128,7 +127,7 @@ internal val dayGlass: GlassColors
       onPrimary = Color.White,
       picked = accent().copy(alpha = 0.12f),
       ink = Color(0xFF2C2729),
-      inkSoft = Color(0xFF47586F),
+      inkSoft = Color(0xFF655954),
       line = Color(0xFF26354E).copy(alpha = 0.10f),
       ok = Color(0xFF167856),
       shadow = Color(0xFF24345B).copy(alpha = 0.15f),
@@ -248,13 +247,11 @@ internal fun Modifier.glassFade(behind: HazeState): Modifier {
   val style =
     HazeStyle(
       backgroundColor = colors.base,
-      tint = HazeTint(colors.base.copy(alpha = if (canBlur) 0.44f else 0.82f)),
-      blurRadius = if (canBlur) 28.dp else 0.dp,
+      tint = HazeTint(colors.base.copy(alpha = if (canBlur) 0.18f else 0.78f)),
+      blurRadius = if (canBlur) 12.dp else 0.dp,
       noiseFactor = 0f,
     )
-  return hazeEffect(state = behind, style = style) {
-    progressive = HazeProgressive.verticalGradient(startIntensity = 1f, endIntensity = 0f)
-  }
+  return hazeEffect(state = behind, style = style)
 }
 
 /** Cells stacked into one rounded translucent glass group with hairlines between them. */
@@ -313,19 +310,30 @@ internal fun MainPill(
   enabled: Boolean = true,
   busy: Boolean = false,
   done: Boolean = false,
+  forward: Boolean = false,
   onClick: () -> Unit,
 ) {
   val colors = LocalGlass.current
   val source = remember { MutableInteractionSource() }
   // While it works the button keeps its full colour, so the spinner reads as progress, not as off.
   val working = busy || done
+  val sheen =
+    if (forward && (enabled || working)) {
+      Modifier
+        .shadow(8.dp, CircleShape, ambientColor = colors.shadow, spotColor = colors.primary.copy(alpha = 0.3f))
+        .background(colors.primary, CircleShape)
+        .background(Brush.linearGradient(listOf(Color.White.copy(alpha = 0.15f), Color.Transparent)), CircleShape)
+        .border(1.dp, glassRim(colors), CircleShape)
+    } else {
+      Modifier
+    }
   Button(
     onClick = onClick,
     enabled = enabled && !working,
     shape = CircleShape,
     colors =
       ButtonDefaults.buttonColors(
-        containerColor = colors.primary,
+        containerColor = if (forward) Color.Transparent else colors.primary,
         contentColor = colors.onPrimary,
         disabledContainerColor = if (working) colors.primary else colors.fill,
         disabledContentColor = if (working) colors.onPrimary else colors.inkSoft,
@@ -335,10 +343,20 @@ internal fun MainPill(
     modifier =
       modifier
         .jelly(source)
+        .then(sheen)
         .heightIn(min = 50.dp)
         .clip(CircleShape)
         .glint(),
-  ) { PillFace(text, busy, done) }
+  ) {
+    if (forward && !working) {
+      Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        Text(text, Modifier.padding(horizontal = 22.dp), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Icon(PocketGlyph.KeyboardArrowRight, null, Modifier.align(Alignment.CenterEnd).size(20.dp))
+      }
+    } else {
+      PillFace(text, busy, done)
+    }
+  }
 }
 
 @Composable

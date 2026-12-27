@@ -21,8 +21,7 @@ struct HomeView: View {
     @State private var memoryAfterMenu = false
     /// The user closed the small window for this piece of work; the next one shows it again.
     @State private var hiddenSince: Int64 = 0
-    @State private var pinned = false
-    @State private var folded = false
+    @State private var expandedSince: Int64 = 0
     @State private var takeOnOpen = false
     @State private var arrived = false
     @Environment(TimetableStore.self) private var timetable
@@ -35,14 +34,15 @@ struct HomeView: View {
         GeometryReader { space in
             let waiting = !self.model.cards.waiting.isEmpty || !self.model.cards.commands.isEmpty
             let room = space.size.height >= 490
-            let expanded = showDesk(folded: self.folded, waiting: waiting, room: room)
+            let activeDesk = self.model.live.state.showWorkWindow(connected: self.connected, hidden: self.hiddenSince)
+            let expanded = activeDesk && showDesk(folded: self.expandedSince != self.model.live.state.since, waiting: waiting, room: room)
             VStack(spacing: 0) {
                 self.bar.zIndex(1)
-                self.desk(expanded: expanded, flexible: room && !waiting)
-                    .scaleEffect(self.arrived || self.still ? 1 : 0.94)
-                    .opacity(self.arrived || self.still ? 1 : 0)
-                    .offset(y: self.arrived || self.still ? 0 : 32)
-                MistTray(expanded: expanded, onFold: {
+                if activeDesk {
+                    self.desk(expanded: expanded, flexible: room && !waiting)
+                        .transition(self.still ? .opacity : .move(edge: .top).combined(with: .opacity))
+                }
+                MistTray(activeDesk: activeDesk, expanded: expanded, onFold: {
                     if room && !waiting { self.fold(expanded) } else { self.full = true }
                 }) {
                     self.conversation
@@ -53,10 +53,10 @@ struct HomeView: View {
                     .offset(y: self.arrived || self.still ? 0 : 48)
                     .overlay(alignment: .topTrailing) {
                         let since = self.model.live.state.since
-                        if !expanded, self.watching, self.connected, self.model.live.state.available, showMini(since: since, hidden: self.hiddenSince, pinned: self.pinned) {
+                        if activeDesk, !expanded, self.watching {
                             GeometryReader { bounds in
                                 if bounds.size.height >= 210 {
-                                    MiniWindow(live: self.model.live, onOpen: { self.full = true }, onClose: { self.pinned = false; self.hiddenSince = since }, room: bounds.size)
+                                    MiniWindow(live: self.model.live, onOpen: { self.full = true }, onClose: { self.hiddenSince = since }, room: bounds.size)
                                         .padding(.top, 8)
                                         .padding(.trailing, 14)
                                         .frame(maxWidth: .infinity, alignment: .trailing)
@@ -69,10 +69,14 @@ struct HomeView: View {
             .onAppear {
                 withAnimation(self.still ? nil : .spring(response: 0.52, dampingFraction: 0.81).delay(0.12)) { self.arrived = true }
             }
-            .sensoryFeedback(.selection, trigger: self.folded)
+            .animation(self.still ? nil : .spring(response: 0.33, dampingFraction: 0.87), value: activeDesk)
+            .sensoryFeedback(.selection, trigger: self.expandedSince)
         }
-        .onChange(of: self.model.live.state.since) { previous, now in
-            if previous == 0, now > 0 { self.fold(true, manual: false) }
+        .onChange(of: self.model.live.state.since) { _, now in
+            if now == 0 {
+                self.hiddenSince = 0
+                self.expandedSince = 0
+            }
         }
         .sheet(item: self.$sheet, onDismiss: {
             if self.takeAfterSheet {
@@ -157,12 +161,10 @@ struct HomeView: View {
         }
     }
 
-    private func fold(_ value: Bool, manual: Bool = true) {
-        if manual {
-            self.pinned = value
-            self.hiddenSince = 0
+    private func fold(_ value: Bool) {
+        withAnimation(self.still ? nil : .spring(response: 0.33, dampingFraction: 0.87)) {
+            self.expandedSince = value ? 0 : self.model.live.state.since
         }
-        withAnimation(self.still ? nil : .spring(response: 0.33, dampingFraction: 0.87)) { self.folded = value }
     }
 
     private func pick(_ text: String) {
@@ -197,21 +199,30 @@ struct HomeView: View {
     private var inkState: InkState {
         let live = self.model.live.state
         let chat = self.model.chat
-        let pointer = live.working != nil || toolLabel(chat?.pendingToolCalls.last?.name) == "正在操作电脑"
-        return .choose(pending: (chat?.pendingRunCount ?? 0) > 0, operating: self.connected && pointer, controlled: live.control != nil)
+        let key = chat?.sessionKey ?? phoneMain(self.model.mainKey)
+        let waiting = !self.model.cards.commands.isEmpty || self.model.cards.waiting.contains { card in
+            card.what != .notice && (card.session?.isEmpty != false || card.session == key)
+        }
+        return .choose(
+            pending: (chat?.pendingRunCount ?? 0) > 0, operating: live.working?.session == key,
+            controlled: live.control != nil, connected: self.connected, waiting: waiting,
+            tool: chat?.pendingToolCalls.last?.name, action: memoryAction(chat?.pendingToolCalls.last),
+            replying: chat?.streamingAssistantText?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false)
     }
 
     private var bar: some View {
         HStack {
             RoundButton(icon: "line.3.horizontal", label: "菜单") { self.sheet = .menu }
             Spacer(minLength: 8)
+            let key = self.model.chat?.sessionKey ?? phoneMain(self.model.mainKey)
             Button { self.sheet = .chats } label: {
-                VStack(spacing: 0) {
-                    let key = self.model.chat?.sessionKey ?? phoneMain(self.model.mainKey)
-                    RibbonTitle(cue: key, state: self.inkState)
-                    Text(chatScope(key)).font(.caption2).foregroundStyle(Glass.inkSoft)
-                }.contentShape(.rect)
+                SessionRibbon(
+                    cue: key, state: self.inkState, tool: self.model.chat?.pendingToolCalls.last?.name,
+                    event: self.model.chat?.lastRunEnding)
+                    .id(key)
+                    .contentShape(.rect)
             }
+            .accessibilityLabel("Pinkie，" + chatScope(key) + (self.connected ? "，电脑在线" : "，正在连接电脑"))
             .buttonStyle(Jelly(down: 0.96))
             .modifier(Landing(letter: self.letter))
             .accessibilityValue(sessionTitle(self.model.chat?.sessionKey ?? self.model.mainKey, mainKey: self.model.mainKey, sessions: self.model.chat?.sessions ?? []))
@@ -221,6 +232,32 @@ struct HomeView: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
+    }
+}
+
+private struct SessionRibbon: View {
+    let cue: String
+    let state: InkState
+    let tool: String?
+    let event: OpenClawChatViewModel.RunEnding?
+    @State private var ending: InkState?
+
+    var body: some View {
+        RibbonTitle(
+            cue: self.cue, state: self.state == .name ? self.ending ?? self.state : self.state,
+            scope: chatScope(self.cue), tool: self.tool)
+            .onChange(of: self.event) {
+                guard let event, event.session == self.cue, self.state == .name else { return }
+                self.ending = InkState.ending(event.state)
+            }
+            .onChange(of: self.state) {
+                if self.state != .name { self.ending = nil }
+            }
+            .task(id: self.ending) {
+                guard let ending else { return }
+                try? await Task.sleep(for: .milliseconds(ending.endingMs))
+                if !Task.isCancelled { self.ending = nil }
+            }
     }
 }
 

@@ -169,9 +169,9 @@ internal fun SignInScreen(app: NodeApp) {
     ) {
       // Takes what the card and the keyboard leave, and shrinks with it.
       BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth()) {
-        val points = minOf(maxHeight.value * 0.62f, maxWidth.value / 3.55f, 96f)
+        val points = minOf(maxHeight.value * 0.62f, maxWidth.value / 3.55f, 80f)
         if (points > 14f) {
-          Box(Modifier.fillMaxSize().padding(top = minOf(maxHeight * 0.18f, 64.dp)), contentAlignment = Alignment.Center) {
+          Box(Modifier.fillMaxSize().padding(top = minOf(maxHeight * 0.25f, 84.dp)), contentAlignment = Alignment.Center) {
             Box(Modifier.onGloballyPositioned { letter.from = it.boundsInWindow() }) {
               RibbonTitle(cue = step.name, points = points, working = action.busy)
             }
@@ -255,7 +255,14 @@ internal fun SignInScreen(app: NodeApp) {
               Step.Forgot -> Triple(if (action.busy) "发送中…" else "发邮件", email.isNotBlank(), { sendLink() })
               Step.Sent -> Triple("返回登录", true, { go(Step.SignIn) })
             }
-          MainPill(text = words, enabled = ready && !action.busy, modifier = Modifier.fillMaxWidth().height(58.dp), onClick = press)
+          MainPill(
+            text = words,
+            enabled = ready && !action.busy,
+            modifier = Modifier.fillMaxWidth().height(56.dp),
+            forward = true,
+            busy = action.busy,
+            onClick = press,
+          )
         }
         Row(
           modifier = Modifier.fillMaxWidth().height(52.dp),

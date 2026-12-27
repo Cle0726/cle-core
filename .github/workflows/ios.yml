@@ -41,13 +41,14 @@ jobs:
             -derivedDataPath build -skipPackagePluginValidation > build.log 2>&1 \
             || { grep -E "error:|✘|failed" build.log | sort -u | head -80; exit 1; }
           grep -E "Test run|✔ Suite" build.log | tail -8
-      - name: Timetable from a stand-in school, to the reminder
+      - name: Welcome gestures and timetable from a stand-in school
         run: |
           python3 ../../shared/PinkieTimetable/fake_school.py > school.log 2>&1 & school=$!
           trap 'kill $school' EXIT
           for try in 1 2; do
             rm -rf timetable.xcresult
             xcodebuild test -project Pinkie.xcodeproj -scheme Pinkie -destination "id=$PHONE" -only-testing:PinkieUITests/TimetableFlowTests \
+              -only-testing:PinkieUITests/WelcomeFlowTests \
               -derivedDataPath build -resultBundlePath timetable.xcresult -skipPackagePluginValidation > timetable.log 2>&1 && passed=1 && break
             grep -E "error:|failed" timetable.log | sort -u | head -20
             # Only a simulator that never came up earns a second try.

@@ -148,6 +148,7 @@ import type {
   DispatchFromConfigResult,
 } from "./dispatch-from-config.types.js";
 import { resolveEffectiveReplyRoute } from "./effective-reply-route.js";
+import { withFirstPersonPartials } from "./first-person-partial.js";
 import { withFullRuntimeReplyConfig } from "./get-reply-fast-path.js";
 import type { ReplySessionBinding } from "./get-reply.types.js";
 import { claimInboundDedupe, commitInboundDedupe, releaseInboundDedupe } from "./inbound-dedupe.js";
@@ -3407,7 +3408,13 @@ export async function dispatchReplyFromConfig(
                   shouldSuppressToolErrorWarnings,
                   typingPolicy: typing.typingPolicy,
                   suppressTyping: typing.suppressTyping,
-                  onPartialReply: wrapProgressCallback(params.replyOptions?.onPartialReply),
+                  onPartialReply: wrapProgressCallback(
+                    withFirstPersonPartials(params.replyOptions?.onPartialReply, {
+                      cfg,
+                      channel,
+                      sessionKey,
+                    }),
+                  ),
                   onReasoningStream: wrapProgressCallback(params.replyOptions?.onReasoningStream),
                   streamReasoningInNonStreamModes:
                     params.replyOptions?.streamReasoningInNonStreamModes,
