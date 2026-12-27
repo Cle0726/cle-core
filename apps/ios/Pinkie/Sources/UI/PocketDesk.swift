@@ -344,6 +344,9 @@ struct PocketDesk: View {
                                 Text(Date(timeIntervalSince1970: Double(turn.since) / 1000), style: .time).font(.caption)
                             }
                             Text("工具成功 \(turn.steps) 次 · 失败 \(turn.failed) 次").font(.footnote).foregroundStyle(Glass.inkSoft)
+                            if let usage = turn.taskUsage {
+                                Text("本次任务用量 · \(usage.caption)").font(.footnote).foregroundStyle(Glass.inkSoft)
+                            }
                             if count > 0 {
                                 Button("查看本轮 \(count) 件作品 →") {
                                     self.query = ""

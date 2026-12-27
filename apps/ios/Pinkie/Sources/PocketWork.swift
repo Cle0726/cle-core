@@ -6,6 +6,7 @@ struct PocketTurn: Decodable, Equatable, Identifiable, Sendable {
     let stage, state: String
     let since, at: Int64
     let steps, failed: Int
+    var taskUsage: TaskUsage? = nil
 }
 
 struct PocketFile: Decodable, Equatable, Identifiable, Sendable {
@@ -34,6 +35,22 @@ struct PocketWorkClient: Sendable {
         return try JSONDecoder().decode(PocketShelf.self, from: data)
     }
 
+    // Never retry a refusal or a corrupt reply. Each retry is for the
+    // original session, immutable version and exact first missing byte.
+    private func readChunk(_ params: String) async throws -> Data {
+        var retries = 0
+        while true {
+            try Task.checkCancellation()
+            do {
+                return try await self.request("pinkie.phone.chunk", params, 20)
+            } catch let error as URLError {
+                guard retries < 2, [URLError.Code.timedOut, .networkConnectionLost, .notConnectedToInternet].contains(error.code) else { throw error }
+                retries += 1
+                try await Task.sleep(for: .milliseconds(500 * retries))
+            }
+        }
+    }
+
     func fetch(_ file: PocketFile, session: String, progress: @Sendable (Int) async -> Void) async throws -> URL {
         struct Part: Decodable { let offset: Int; let data: Data }
         let invalid = PinkieProblem(text: "文件不完整，请重新下载。")
@@ -42,7 +59,8 @@ struct PocketWorkClient: Sendable {
         while contents.count < file.size {
             try Task.checkCancellation()
             let params = jsonText(["session": session, "id": file.id, "v": file.v, "offset": contents.count])
-            let raw = try await self.request("pinkie.phone.chunk", params, 20)
+            let raw = try await self.readChunk(params)
+            try Task.checkCancellation()
             let part = try JSONDecoder().decode(Part.self, from: raw)
             guard part.offset == contents.count, !part.data.isEmpty, part.data.count <= min(262144, file.size - contents.count) else { throw invalid }
             contents.append(part.data)

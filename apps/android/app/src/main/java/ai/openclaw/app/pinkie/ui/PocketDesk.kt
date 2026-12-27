@@ -9,6 +9,7 @@ import ai.openclaw.app.pinkie.PhoneTaskStatus
 import ai.openclaw.app.pinkie.PocketFile
 import ai.openclaw.app.pinkie.PocketShelf
 import ai.openclaw.app.pinkie.PocketWorkClient
+import ai.openclaw.app.pinkie.caption
 import android.text.format.Formatter
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateDpAsState
@@ -321,6 +322,9 @@ internal fun PocketDeskContent(
             Text(DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(turn.since)), color = colors.inkSoft, style = MaterialTheme.typography.bodySmall)
           }
           Text("工具成功 " + turn.steps + " 次 · 失败 " + turn.failed + " 次", style = MaterialTheme.typography.bodySmall, color = colors.inkSoft)
+          turn.taskUsage?.let { usage ->
+            Text("本次任务用量 · " + usage.caption(), style = MaterialTheme.typography.bodySmall, color = colors.inkSoft)
+          }
           if (count > 0) {
             TextButton(onClick = {
               query = ""

@@ -34,6 +34,46 @@ import Testing
     }
 }
 
+@Test func taskUsageOnDeskIsOptionalAndNeverInferredFromTurnCounters() throws {
+    let payload = #"{"tasks":[{"id":"c","stage":"完成","state":"done","since":1,"at":1,"steps":0,"failed":0,"taskUsage":{"complete":true,"totalTokens":32500}},{"id":"p","stage":"完成","state":"done","since":1,"at":1,"steps":1,"failed":0}],"files":[]}"#
+    let shelf = try JSONDecoder().decode(PocketShelf.self, from: Data(payload.utf8))
+    #expect(shelf.tasks.first?.taskUsage?.caption == "32500 tokens")
+    #expect(shelf.tasks.last?.taskUsage == nil)
+}
+
+private actor ChunkProbe {
+    var requests: [String] = []
+
+    func read(_ params: String, denied: Bool = false) throws -> Data {
+        self.requests.append(params)
+        if denied { throw PinkieProblem(text: "已撤销") }
+        switch self.requests.count {
+        case 1: return Data(#"{"offset":0,"data":"YQ=="}"#.utf8)
+        case 2: throw URLError(.networkConnectionLost)
+        default: return Data(#"{"offset":1,"data":"YmM="}"#.utf8)
+        }
+    }
+}
+
+@Test func interruptedReadResumesAtTheSameVersionAndOffsetButARefusalStops() async throws {
+    let item = PocketFile(id: "a", title: "a.txt", kind: "doc", run: "r", sha: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", v: 4, size: 3, at: 1, ready: true)
+    let probe = ChunkProbe()
+    let reader = PocketWorkClient { _, params, _ in try await probe.read(params) }
+    let file = try await reader.fetch(item, session: "original") { _ in }
+    defer { try? FileManager.default.removeItem(at: file) }
+    #expect(try Data(contentsOf: file) == Data("abc".utf8))
+    let requests = await probe.requests
+    try #require(requests.count == 3)
+    #expect(requests[1] == requests[2])
+    let denied = ChunkProbe()
+    let revoked = PocketWorkClient { _, params, _ in try await denied.read(params, denied: true) }
+    await #expect(throws: PinkieProblem.self) {
+        _ = try await revoked.fetch(item, session: "original") { _ in }
+    }
+    let attempts = await denied.requests
+    #expect(attempts.count == 1)
+}
+
 @Test func phoneTaskDoesNotInventZeroUsageOnOlderHosts() throws {
     let old = try JSONDecoder().decode(PhoneUsage.self, from: Data(#"{"calls":1}"#.utf8))
     #expect(old.taskUsage == nil)

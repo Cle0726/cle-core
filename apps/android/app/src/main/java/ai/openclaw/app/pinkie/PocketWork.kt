@@ -1,6 +1,9 @@
 package ai.openclaw.app.pinkie
 
+import ai.openclaw.app.gateway.GatewayRequestNotEnqueued
+import ai.openclaw.app.gateway.GatewayRequestOutcomeUnknown
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
@@ -8,6 +11,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import java.io.File
+import java.io.IOException
 import java.security.MessageDigest
 import java.util.Base64
 import java.util.UUID
@@ -20,6 +24,7 @@ internal data class PocketTurn(
   val since: Long,
   val steps: Int,
   val failed: Int,
+  val taskUsage: TaskUsage? = null,
 )
 
 @Serializable
@@ -54,6 +59,25 @@ internal class PocketWorkClient(
     val data: String,
   )
 
+  // Only the current read may be repeated. Never replay a rejected RPC,
+  // decode error or a write, and never look up a newer artifact version.
+  private suspend fun readChunk(params: String): Part {
+    var retries = 0
+    while (true) {
+      val raw =
+        try {
+          request("pinkie.phone.chunk", params, 20_000L)
+        } catch (e: Exception) {
+          if (e !is GatewayRequestNotEnqueued && e !is GatewayRequestOutcomeUnknown && e !is IOException) throw e
+          if (retries >= 2) throw e
+          retries++
+          delay(500L * retries)
+          continue
+        }
+      return json.decodeFromString<Part>(raw)
+    }
+  }
+
   suspend fun list(session: String): PocketShelf {
     val params = buildJsonObject { put("session", session) }
     return json.decodeFromString(request("pinkie.phone.desk", params.toString(), 12_000L))
@@ -84,7 +108,8 @@ internal class PocketWorkClient(
                 put("v", item.v)
                 put("offset", offset)
               }
-            val part = json.decodeFromString<Part>(request("pinkie.phone.chunk", params.toString(), 20_000L))
+            val part = readChunk(params.toString())
+            ensureActive()
             val bytes = Base64.getDecoder().decode(part.data)
             check(part.offset == offset && bytes.size in 1..minOf(item.size - offset, 262144))
             hash.update(bytes)
@@ -93,6 +118,7 @@ internal class PocketWorkClient(
             progress(offset)
           }
         }
+        ensureActive()
         check(hash.digest().joinToString("") { "%02x".format(it) } == item.sha)
         complete = true
         file

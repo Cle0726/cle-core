@@ -1,15 +1,59 @@
 package ai.openclaw.app.pinkie
 
+import ai.openclaw.app.gateway.GatewayRequestOutcomeUnknown
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
 class PhoneTaskUsageTest {
+  @get:Rule
+  val cache = TemporaryFolder()
+
   private val json = Json { ignoreUnknownKeys = true }
+
+  @Test
+  fun taskUsageOnDeskIsOptionalAndNeverInferredFromTurnCounters() {
+    val payload =
+      """{"tasks":[{"id":"c","stage":"完成","state":"done","since":1,"steps":0,"failed":0,"taskUsage":{"complete":true,"totalTokens":32500}},{"id":"p","stage":"完成","state":"done","since":1,"steps":1,"failed":0}],"files":[]}"""
+    val shelf = json.decodeFromString(PocketShelf.serializer(), payload)
+    assertEquals("32500 tokens", shelf.tasks.first().taskUsage?.caption())
+    assertNull(shelf.tasks.last().taskUsage)
+  }
+
+  @Test
+  fun interruptedReadResumesAtTheSameVersionAndOffsetButARefusalStops() =
+    runTest {
+      val file = PocketFile("a", "a.txt", "doc", "r", "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", 4, 3, true)
+      val requests = mutableListOf<String>()
+      val reader =
+        PocketWorkClient { _, params, _ ->
+          requests.add(params)
+          when (requests.size) {
+            1 -> """{"offset":0,"data":"YQ=="}"""
+            2 -> throw GatewayRequestOutcomeUnknown("lost reply")
+            else -> """{"offset":1,"data":"YmM="}"""
+          }
+        }
+      val result = reader.fetch(file, "original", cache.root) {}
+      assertEquals("abc", result.readText())
+      assertEquals(3, requests.size)
+      assertEquals(requests[1], requests[2])
+      var refusals = 0
+      val denied =
+        PocketWorkClient { _, _, _ ->
+          refusals++
+          throw PinkieException("已撤销")
+        }
+      val failure = runCatching { denied.fetch(file, "original", cache.root) {} }.exceptionOrNull()
+      assertEquals("已撤销", failure?.message)
+      assertEquals(1, refusals)
+    }
 
   @Test
   fun taskIncludesDelegatedWorkButDoesNotAddTheLastTurnTwice() {
