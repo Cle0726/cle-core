@@ -104,6 +104,32 @@ extension View {
     }
 }
 
+/// The same local highlight as the HTML button. Observe, never take over a scroll or a tap.
+private struct PressLight: ViewModifier {
+    let pressed: Bool
+    @GestureState private var finger: CGPoint?
+
+    func body(content: Content) -> some View {
+        content
+            .overlay {
+                GeometryReader { box in
+                    let point = self.finger ?? CGPoint(x: box.size.width / 2, y: box.size.height / 2)
+                    Capsule()
+                        .fill(RadialGradient(
+                            colors: [.white.opacity(0.34), .clear],
+                            center: UnitPoint(x: point.x / max(1, box.size.width), y: point.y / max(1, box.size.height)),
+                            startRadius: 0, endRadius: box.size.height))
+                        .opacity(self.pressed ? 1 : 0)
+                        .animation(.easeOut(duration: self.pressed ? 0.065 : 0.21), value: self.pressed)
+                }
+                .allowsHitTesting(false).accessibilityHidden(true)
+            }
+            .simultaneousGesture(DragGesture(minimumDistance: 0).updating(self.$finger) { value, point, _ in
+                point = value.location
+            })
+    }
+}
+
 struct MainPill: ButtonStyle {
     /// Busy or done: disabled, but the button keeps its full colour so the spinner reads as progress.
     var working = false
@@ -131,6 +157,7 @@ struct MainPill: ButtonStyle {
                         .padding(.trailing, 22).accessibilityHidden(true).allowsHitTesting(false)
                 }
             }
+            .modifier(PressLight(pressed: configuration.isPressed && self.enabled))
             .shadow(color: Glass.primary.opacity(self.forward ? 0.15 : 0), radius: 7, y: 4)
             .opacity(self.enabled || self.working ? 1 : 0.35)
             .squash(configuration.isPressed)
