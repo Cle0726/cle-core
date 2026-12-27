@@ -65,7 +65,23 @@ class MainActivity : ComponentActivity() {
     splashScreen.setOnExitAnimationListener { splash ->
       lifecycleScope.launch {
         destination.await()
-        splash.animate().alpha(0f).setDuration(210L).withEndAction { splash.remove() }.start()
+        // Clear the initial before revealing the first headline behind it.
+        val initial: android.view.View? = splash.iconView
+        initial?.let {
+          it
+            .animate()
+            .alpha(0f)
+            .translationY(-0.04f * it.height)
+            .setDuration(110L)
+            .start()
+        }
+        splash
+          .animate()
+          .alpha(0f)
+          .setStartDelay(if (initial == null) 0L else 105L)
+          .setDuration(175L)
+          .withEndAction { splash.remove() }
+          .start()
       }
     }
     setContent {
