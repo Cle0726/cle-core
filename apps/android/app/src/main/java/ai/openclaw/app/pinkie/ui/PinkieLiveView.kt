@@ -304,19 +304,6 @@ internal fun LiveMiniWindow(
     } else {
       Box(Modifier.fillMaxWidth().aspectRatio(shape))
     }
-    Text(
-      liveLabel(state),
-      color = Color.White,
-      style = MaterialTheme.typography.labelSmall,
-      maxLines = 1,
-      overflow = TextOverflow.Ellipsis,
-      modifier =
-        Modifier
-          .align(Alignment.BottomStart)
-          .padding(7.dp)
-          .background(Color.Black.copy(alpha = 0.55f), CircleShape)
-          .padding(horizontal = 9.dp, vertical = 4.dp),
-    )
     IconButton(onClick = onClose, modifier = Modifier.align(Alignment.TopEnd).size(44.dp)) {
       Icon(PocketGlyph.Close, contentDescription = "收起画面", tint = Color.White, modifier = Modifier.size(22.dp).background(Color.Black.copy(alpha = 0.55f), CircleShape).padding(4.dp))
     }

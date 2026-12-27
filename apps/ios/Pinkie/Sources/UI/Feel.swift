@@ -19,7 +19,7 @@ func showsStop(pendingRuns: Int, nothingToSend: Bool) -> Bool { pendingRuns > 0 
 
 extension View {
     /// Squashes while pressed, then springs a little past its size.
-    func squash(_ pressed: Bool, to down: CGFloat = 0.93) -> some View {
+    func squash(_ pressed: Bool, to down: CGFloat = 0.946) -> some View {
         self.modifier(Squash(pressed: pressed, down: down))
     }
 
@@ -33,7 +33,7 @@ extension View {
 
 /// A plain button that squashes and ticks under the finger.
 struct Jelly: ButtonStyle {
-    var down: CGFloat = 0.93
+    var down: CGFloat = 0.946
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
@@ -58,7 +58,7 @@ private struct Squash: ViewModifier {
         content
             .scaleEffect(motionScale(self.pressed ? self.down : 1, still: self.still))
             .opacity(self.still && self.pressed ? 0.7 : 1)
-            .animation(self.pressed || self.still ? .easeOut(duration: 0.09) : .spring(response: 0.34, dampingFraction: 0.62), value: self.pressed)
+            .animation(self.pressed || self.still ? .easeOut(duration: 0.09) : .spring(response: 0.318, dampingFraction: 0.57), value: self.pressed)
     }
 }
 
