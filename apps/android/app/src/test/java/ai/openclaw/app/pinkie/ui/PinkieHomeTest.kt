@@ -137,8 +137,8 @@ class PinkieHomeTest {
     assertNull(Signature.Name.caption(true, phone))
     assertNull(Signature.Name.caption(true, "agent:main:main"))
     assertEquals("正在连接电脑", Signature.Name.caption(false, phone))
-    assertEquals("手机记忆 · 电脑在线", Signature.Thinking.caption(true, phone))
-    assertEquals("电脑记忆 · 电脑在线", Signature.Pointer.caption(true, "agent:main:main"))
+    assertEquals("手机记忆", Signature.Thinking.caption(true, phone))
+    assertEquals("电脑记忆", Signature.Pointer.caption(true, "agent:main:main"))
   }
 
   @Test

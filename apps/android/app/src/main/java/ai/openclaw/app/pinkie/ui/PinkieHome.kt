@@ -344,7 +344,7 @@ internal fun Signature.caption(
   when {
     !connected -> "正在连接电脑"
     this == Signature.Name -> null
-    else -> chatScope(session) + " · 电脑在线"
+    else -> chatScope(session)
   }
 
 /** Three floating pieces: menu, who you are talking to, the computer. */

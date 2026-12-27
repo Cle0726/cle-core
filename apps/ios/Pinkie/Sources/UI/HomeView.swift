@@ -4,7 +4,7 @@ import SwiftUI
 extension InkState {
     func caption(connected: Bool, session: String) -> String? {
         guard connected else { return "正在连接电脑" }
-        return self == .name ? nil : chatScope(session) + " · 电脑在线"
+        return self == .name ? nil : chatScope(session)
     }
 }
 
