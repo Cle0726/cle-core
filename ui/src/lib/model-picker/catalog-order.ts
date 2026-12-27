@@ -53,17 +53,17 @@ export function groupedPresentationModels(
   models: readonly ModelLike[],
   selectedModel = "",
 ): PresentedModel[] {
-  return presentationModels(models, selectedModel)
-    .filter((model) => !hiddenPickerModel(model, selectedModel))
-    .toSorted((left, right) => {
-      const groupDifference =
-        MODEL_GROUP_ORDER.indexOf(modelGroup(left)) - MODEL_GROUP_ORDER.indexOf(modelGroup(right));
-      return (
-        groupDifference ||
-        MODEL_NAME_ORDER.compare(left.name || left.id, right.name || right.id) ||
-        MODEL_NAME_ORDER.compare(left.id, right.id)
-      );
-    });
+  // A hidden third-party route must not win deduplication over an official alias.
+  const visible = models.filter((model) => !hiddenPickerModel(model, selectedModel));
+  return presentationModels(visible, selectedModel).toSorted((left, right) => {
+    const groupDifference =
+      MODEL_GROUP_ORDER.indexOf(modelGroup(left)) - MODEL_GROUP_ORDER.indexOf(modelGroup(right));
+    return (
+      groupDifference ||
+      MODEL_NAME_ORDER.compare(left.name || left.id, right.name || right.id) ||
+      MODEL_NAME_ORDER.compare(left.id, right.id)
+    );
+  });
 }
 
 /** "128k" / "1.5M" for a context window; "" when unknown. */
