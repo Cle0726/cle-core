@@ -47,6 +47,7 @@ import Testing
     #expect(InkState.offline.delayMs(from: .write) > 300)
     #expect(InkState.waiting.delayMs(from: .write) == 0)
     #expect(InkState.control.delayMs(from: .pointer) == 0)
+    #expect(InkState.reply.delayMs(from: .thinking) == 0)
     #expect(InkState.done.delayMs(from: .write) == 0)
 }
 

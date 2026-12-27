@@ -497,6 +497,14 @@ private fun HomeBar(
           }
         }
       }
+      var seenDirectEnding by remember(barCue) { mutableStateOf(directState.lastEnding?.seq ?: 0L) }
+      LaunchedEffect(directMode, directState.lastEnding?.seq) {
+        val event = directState.lastEnding
+        if (directMode && event != null && event.seq != seenDirectEnding) {
+          seenDirectEnding = event.seq
+          ending = signatureEnding(event.state)
+        }
+      }
       LaunchedEffect(barCue, state, ending) {
         val result = ending ?: return@LaunchedEffect
         // The owned terminal event and the pending-count update can arrive one frame apart.

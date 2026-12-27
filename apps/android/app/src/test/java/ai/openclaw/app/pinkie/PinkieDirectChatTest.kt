@@ -137,6 +137,7 @@ class PinkieDirectChatTest {
       assertEquals(2, state.messages.size)
       assertEquals("早上好", state.messages[0].text)
       assertEquals("碧琪收到啦", state.messages[1].text)
+      assertEquals("final", state.lastEnding?.state)
       assertEquals("system", seenTurns.single().first().role)
 
       // Re-opening under the same account restores history; switching accounts isolates it.
@@ -180,6 +181,7 @@ class PinkieDirectChatTest {
       val state = chat.state.value
       assertFalse(state.sending)
       assertNull(state.error)
+      assertEquals("aborted", state.lastEnding?.state)
       assertEquals(listOf("讲个故事", "正在写一半"), state.messages.map { it.text })
     }
 
