@@ -73,7 +73,7 @@ internal fun PocketPreview(
             withContext(Dispatchers.IO) {
               runCatching {
                 val output = checkNotNull(context.contentResolver.openOutputStream(target, "wt"))
-                output.use { out -> source.inputStream().use { it.copyTo(out) } } == item.size.toLong()
+                output.use { out -> source.inputStream().use { it.copyTo(out) } } == item.size
               }.getOrDefault(false)
             }
           Toast.makeText(context, if (saved) "文件已保存" else "保存失败，请重试", Toast.LENGTH_SHORT).show()
