@@ -91,6 +91,15 @@ import Testing
     #expect(!state.showWorkWindow(connected: true, hidden: 0))
 }
 
+@Test func idleTitleDoesNotShowMemoryOrConnectionUnlessOffline() {
+    let phone = phoneMain("agent:main:main")
+    #expect(InkState.name.caption(connected: true, session: phone) == nil)
+    #expect(InkState.name.caption(connected: true, session: "agent:main:main") == nil)
+    #expect(InkState.name.caption(connected: false, session: phone) == "正在连接电脑")
+    #expect(InkState.thinking.caption(connected: true, session: phone) == "手机记忆 · 电脑在线")
+    #expect(InkState.pointer.caption(connected: true, session: "agent:main:main") == "电脑记忆 · 电脑在线")
+}
+
 @Test func signatureFollowsRealWorkAndYieldsToManualControl() {
     #expect(InkState.choose(pending: false, operating: false, controlled: false) == .name)
     #expect(InkState.choose(pending: true, operating: false, controlled: false) == .thinking)

@@ -13,6 +13,14 @@ import android.Manifest
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -31,6 +39,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -59,6 +68,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
@@ -326,6 +337,16 @@ internal fun AskForReminders() {
   LaunchedEffect(Unit) { ask.launch(Manifest.permission.POST_NOTIFICATIONS) }
 }
 
+internal fun Signature.caption(
+  connected: Boolean,
+  session: String,
+): String? =
+  when {
+    !connected -> "正在连接电脑"
+    this == Signature.Name -> null
+    else -> chatScope(session) + " · 电脑在线"
+  }
+
 /** Three floating pieces: menu, who you are talking to, the computer. */
 @Composable
 private fun HomeBar(
@@ -351,22 +372,34 @@ private fun HomeBar(
   ) {
     RoundButton(PocketGlyph.Menu, "菜单", behind, onClick = onMenu)
     val pill = remember { MutableInteractionSource() }
-    Column(
+    val caption = state.caption(connected, sessionKey)
+    val lift by animateDpAsState(if (caption == null) 0.dp else 9.dp, tween(210), label = "title lift")
+    Box(
       modifier =
         Modifier
           .weight(1f, fill = false)
           .launchLetter()
           .jelly(pill, down = 0.96f)
-          .clickable(interactionSource = pill, indication = LocalIndication.current, onClickLabel = "对话列表 · " + sessionTitle(sessionKey, mainKey, sessions), onClick = onSessions)
-          .heightIn(min = 44.dp)
+          .clickable(interactionSource = pill, indication = LocalIndication.current, onClickLabel = "Pinkie 对话列表 · " + chatScope(sessionKey) + " · " + sessionTitle(sessionKey, mainKey, sessions), onClick = onSessions)
+          .clearAndSetSemantics { contentDescription = if (connected) "电脑在线" else "正在连接电脑" }
+          .height(64.dp)
           .padding(horizontal = 12.dp),
-      horizontalAlignment = Alignment.CenterHorizontally,
-      verticalArrangement = Arrangement.Center,
+      contentAlignment = Alignment.Center,
     ) {
-      RibbonTitle(cue = sessionKey, state = state)
-      Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(chatScope(sessionKey) + " · ", style = MaterialTheme.typography.labelSmall, color = LocalGlass.current.inkSoft)
-        Text(if (connected) "电脑在线" else "正在连接电脑", style = MaterialTheme.typography.labelSmall, color = LocalGlass.current.inkSoft)
+      // Keep the touch target and the first chat line stationary as the wordmark changes.
+      Box(Modifier.offset(y = -lift)) { RibbonTitle(cue = sessionKey, state = state) }
+      AnimatedContent(
+        targetState = caption,
+        modifier = Modifier.align(Alignment.BottomCenter),
+        transitionSpec = {
+          (fadeIn(tween(160, 75)) + slideInVertically(tween(200)) { it / 3 }) togetherWith
+            (fadeOut(tween(110)) + slideOutVertically(tween(130)) { it / 4 })
+        },
+        label = "title caption",
+      ) { text ->
+        if (text != null) {
+          Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall, color = LocalGlass.current.inkSoft)
+        }
       }
     }
     RoundButton(PocketGlyph.DesktopWindows, "看电脑", behind, enabled = connected, onClick = onScreen)
