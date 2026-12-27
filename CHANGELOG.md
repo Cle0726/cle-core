@@ -2,6 +2,15 @@
 
 Docs: https://docs.openclaw.ai
 
+## 2027.1.11
+
+### Changes
+
+- **Release identity:** advance the C.le. Core version, vendored AI lock entries, and CI/package identity to 2027.1.11 (superseding untagged base-version build `cle-core-v2027.1.10`).
+- **First-person rendering:** fix false positives and missed replacements in desktop chat and Feishu streaming replies (#1748).
+- **Official model picker:** keep newly added official-service models visible without relying on brand/version heuristics (#1752).
+- **Phone apps (Android & iOS):** align first-letter launch, welcome gestures, desk fold reveal, and native ink chrome (#1751); sharpen full-screen live desktop frames when zoomed in and step down gracefully on slow links (#1749).
+
 ## 2027.1.9
 
 ### Changes
