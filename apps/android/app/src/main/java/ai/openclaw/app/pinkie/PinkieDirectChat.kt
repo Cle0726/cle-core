@@ -275,8 +275,8 @@ private fun StringBuilder.appendDayLessons(
         lesson.from != null && lesson.to != null -> "第${lesson.from}-${lesson.to}节"
         else -> "时间未定"
       }
-    val room = lesson.room.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
-    val teacher = lesson.course.teacher.takeIf { it.isNotBlank() }?.let { "（$it）" }.orEmpty()
+    val room = if (lesson.room.isNotBlank()) " · ${lesson.room}" else ""
+    val teacher = if (lesson.course.teacher.isNotBlank()) "（${lesson.course.teacher}）" else ""
     appendLine("- $time ${lesson.course.name}$room$teacher")
   }
 }

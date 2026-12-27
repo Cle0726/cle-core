@@ -117,7 +117,7 @@ internal fun DirectChatPane(
           .padding(top = 68.dp),
       horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-      MistTray(behind, active = false, expanded = false, onFold = {}) {
+      MistTray(behind, activeDesk = false, expanded = false, onFold = {}) {
         schedule()
         Box(modifier = Modifier.fillMaxSize()) {
           val bottomDp = with(LocalDensity.current) { floating.toDp() }

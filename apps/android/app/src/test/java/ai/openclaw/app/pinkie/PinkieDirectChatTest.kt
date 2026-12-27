@@ -131,11 +131,12 @@ class PinkieDirectChatTest {
       assertTrue(chat.send("早上好", Timetable()))
       advanceUntilIdle()
 
-      assertFalse(chat.state.value.sending)
-      assertNull(chat.state.value.streamingText)
-      assertEquals(2, chat.state.value.messages.size)
-      assertEquals("早上好", chat.state.value.messages[0].text)
-      assertEquals("碧琪收到啦", chat.state.value.messages[1].text)
+      val state = chat.state.value
+      assertFalse(state.sending)
+      assertNull(state.streamingText)
+      assertEquals(2, state.messages.size)
+      assertEquals("早上好", state.messages[0].text)
+      assertEquals("碧琪收到啦", state.messages[1].text)
       assertEquals("system", seenTurns.single().first().role)
 
       // Re-opening under the same account restores history; switching accounts isolates it.
@@ -148,10 +149,12 @@ class PinkieDirectChatTest {
       reopened.bind("alice")
       assertEquals(2, reopened.state.value.messages.size)
       reopened.bind("bob")
-      assertTrue(reopened.state.value.messages.isEmpty())
+      val bobMessages = reopened.state.value.messages
+      assertTrue(bobMessages.isEmpty())
 
       chat.reset()
-      assertTrue(chat.state.value.messages.isEmpty())
+      val afterReset = chat.state.value.messages
+      assertTrue(afterReset.isEmpty())
     }
 
   @Test
@@ -174,9 +177,10 @@ class PinkieDirectChatTest {
       assertEquals("正在写一半", chat.state.value.streamingText)
       chat.stop()
       advanceUntilIdle()
-      assertFalse(chat.state.value.sending)
-      assertNull(chat.state.value.error)
-      assertEquals(listOf("讲个故事", "正在写一半"), chat.state.value.messages.map { it.text })
+      val state = chat.state.value
+      assertFalse(state.sending)
+      assertNull(state.error)
+      assertEquals(listOf("讲个故事", "正在写一半"), state.messages.map { it.text })
     }
 
   @Test
