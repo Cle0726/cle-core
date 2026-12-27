@@ -60,6 +60,21 @@ describe("groupedPresentationModels", () => {
     ]);
   });
 
+  it("keeps official aliases even with a colliding third-party id", () => {
+    const catalog = [
+      model("vendor/orchid"),
+      model("vendor/orchid", { provider: "official", name: "雪兰" }),
+      model("official/vendor/orchid"),
+      model("retired", { provider: "official", available: false }),
+    ];
+    for (const rows of [catalog, catalog.toReversed()]) {
+      const shown = groupedPresentationModels(rows);
+      expect(shown).toHaveLength(1);
+      expect(shown[0]).toMatchObject({ provider: "official", id: "vendor/orchid", name: "雪兰" });
+      expect(groupedPresentationModels(rows, "mm/vendor/orchid")[0]?.provider).toBe("mm");
+    }
+  });
+
   it("folds an effort family into one entry", () => {
     const shown = groupedPresentationModels([
       model("grok-4.20-0309-non-reasoning"),
