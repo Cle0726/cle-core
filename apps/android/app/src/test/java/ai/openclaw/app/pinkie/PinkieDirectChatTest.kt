@@ -1,0 +1,206 @@
+package ai.openclaw.app.pinkie
+
+import ai.openclaw.app.pinkie.timetable.Course
+import ai.openclaw.app.pinkie.timetable.TimeSlot
+import ai.openclaw.app.pinkie.timetable.Timetable
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+import java.time.LocalDateTime
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class PinkieDirectChatTest {
+  @get:Rule
+  val folder = TemporaryFolder()
+
+  private val session = PinkieSession(username = "studio01", deviceId = "00112233445566aa", linkToken = "link", modelKey = "sk-phone")
+
+  @Test
+  fun chatStreamSendsMultiTurnPayloadAndDeliversDeltas() =
+    runTest {
+      val server = MockWebServer()
+      server.enqueue(
+        MockResponse()
+          .setResponseCode(200)
+          .setHeader("Content-Type", "text/event-stream")
+          .setBody(
+            """
+            data: {"choices":[{"delta":{"content":"你好，"}}]}
+
+            data: {"choices":[{"delta":{"content":"碧琪在手机上陪你！"}}]}
+
+            data: [DONE]
+
+            """.trimIndent(),
+          ),
+      )
+      server.start()
+      try {
+        val api = PinkieAccountApi(server.url("/").toString())
+        val deltas = mutableListOf<String>()
+        val full =
+          api.chatStream(
+            session = session,
+            messages =
+              listOf(
+                DirectChatTurn("system", "sys"),
+                DirectChatTurn("user", "hi"),
+                DirectChatTurn("assistant", "hello"),
+                DirectChatTurn("user", "今天有什么课"),
+              ),
+          ) { deltas += it }
+        assertEquals("你好，碧琪在手机上陪你！", full)
+        assertEquals(listOf("你好，", "碧琪在手机上陪你！"), deltas)
+
+        val recorded = server.takeRequest()
+        assertEquals("/v1/chat/completions", recorded.requestUrl?.encodedPath)
+        assertEquals("Bearer sk-phone", recorded.getHeader("Authorization"))
+        val payload = Json.parseToJsonElement(recorded.body.readUtf8()) as JsonObject
+        val msgs = payload["messages"] as JsonArray
+        assertEquals(4, msgs.size)
+        assertEquals("今天有什么课", ((msgs[3] as JsonObject)["content"] as JsonPrimitive).contentOrNull)
+      } finally {
+        server.shutdown()
+      }
+    }
+
+  @Test
+  fun chatStreamMarksUnauthorizedAsSignedOut() =
+    runTest {
+      val server = MockWebServer()
+      server.enqueue(
+        MockResponse()
+          .setResponseCode(401)
+          .setBody("""{"error":{"code":"UNAUTHORIZED","message":"登录已失效"}}"""),
+      )
+      server.start()
+      try {
+        val api = PinkieAccountApi(server.url("/").toString())
+        var caught: PinkieException? = null
+        try {
+          api.chatStream(session, listOf(DirectChatTurn("user", "hi"))) {}
+        } catch (err: PinkieException) {
+          caught = err
+        }
+        assertTrue(caught != null && caught.signedOut)
+        assertEquals("登录已失效", caught?.message)
+      } finally {
+        server.shutdown()
+      }
+    }
+
+  @Test
+  fun directChatPersistsPerAccountStreamsAndResetsCleanly() =
+    runTest {
+      val file = File(folder.root, "direct-chat.json")
+      val dispatcher = StandardTestDispatcher(testScheduler)
+      val seenTurns = mutableListOf<List<DirectChatTurn>>()
+      val chat =
+        PinkieDirectChat(
+          file = file,
+          stream = { turns, onDelta ->
+            seenTurns += turns
+            onDelta("碧琪")
+            onDelta("收到啦")
+            "碧琪收到啦"
+          },
+          scope = CoroutineScope(SupervisorJob() + dispatcher),
+          clock = { LocalDateTime.of(2026, 9, 7, 8, 30) },
+        )
+      chat.bind("alice")
+      assertTrue(chat.send("早上好", Timetable()))
+      advanceUntilIdle()
+
+      assertFalse(chat.state.value.sending)
+      assertNull(chat.state.value.streamingText)
+      assertEquals(2, chat.state.value.messages.size)
+      assertEquals("早上好", chat.state.value.messages[0].text)
+      assertEquals("碧琪收到啦", chat.state.value.messages[1].text)
+      assertEquals("system", seenTurns.single().first().role)
+
+      // Re-opening under the same account restores history; switching accounts isolates it.
+      val reopened =
+        PinkieDirectChat(
+          file = file,
+          stream = { _, _ -> "" },
+          scope = CoroutineScope(SupervisorJob() + dispatcher),
+        )
+      reopened.bind("alice")
+      assertEquals(2, reopened.state.value.messages.size)
+      reopened.bind("bob")
+      assertTrue(reopened.state.value.messages.isEmpty())
+
+      chat.reset()
+      assertTrue(chat.state.value.messages.isEmpty())
+    }
+
+  @Test
+  fun stopPreservesPartialReplyWithoutError() =
+    runTest {
+      val file = File(folder.root, "stop-chat.json")
+      val gate = CompletableDeferred<Unit>()
+      val chat =
+        PinkieDirectChat(
+          file = file,
+          stream = { _, onDelta ->
+            onDelta("正在写一半")
+            gate.await()
+            "不会到这里"
+          },
+          scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
+        )
+      chat.bind("alice")
+      assertTrue(chat.send("讲个故事", Timetable()))
+      assertEquals("正在写一半", chat.state.value.streamingText)
+      chat.stop()
+      advanceUntilIdle()
+      assertFalse(chat.state.value.sending)
+      assertNull(chat.state.value.error)
+      assertEquals(listOf("讲个故事", "正在写一半"), chat.state.value.messages.map { it.text })
+    }
+
+  @Test
+  fun systemPromptIncludesTodayAndTomorrowTimetable() {
+    val timetable =
+      Timetable(
+        semesterStart = "2026-09-07",
+        slots =
+          listOf(
+            TimeSlot(1, "08:00", "08:45"),
+            TimeSlot(2, "08:55", "09:40"),
+            TimeSlot(3, "10:00", "10:45"),
+          ),
+        courses =
+          listOf(
+            Course(id = "c1", name = "高等数学", teacher = "王老师", room = "一教101", day = 1, from = 1, to = 2, weeks = listOf(1)),
+            Course(id = "c2", name = "大学英语", teacher = "李老师", room = "外语楼203", day = 2, from = 3, to = 3, weeks = listOf(1)),
+          ),
+        remindBefore = 15,
+      )
+    val prompt = buildDirectSystemPrompt(timetable, LocalDateTime.of(2026, 9, 7, 7, 40))
+    assertTrue(prompt.contains("第1周"))
+    assertTrue(prompt.contains("课前 15 分钟本地提醒"))
+    assertTrue(prompt.contains("08:00-09:40 高等数学 · 一教101（王老师）"))
+    assertTrue(prompt.contains("10:00-10:45 大学英语 · 外语楼203（李老师）"))
+  }
+}

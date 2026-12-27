@@ -1,0 +1,214 @@
+import SwiftUI
+
+/// Standalone phone conversation that works with zero computer paired or online.
+struct DirectChatPane: View {
+    let direct: PinkieDirectChat
+    let timetable: Timetable
+    var member: PinkieMembership?
+    var onPlans: () -> Void = {}
+    let onTasks: () -> Void
+    let onWorks: () -> Void
+    let onMemory: () -> Void
+    let onSchedule: () -> Void
+    let onComputers: () -> Void
+
+    @AppStorage("pinkie.light") private var light = LensLight.folio
+    @Environment(\.accessibilityReduceMotion) private var still
+    @State private var input = ""
+    @State private var attachNote: String?
+    @State private var touch = RibbonDrag()
+    @State private var reading = false
+    @State private var folded = false
+    @State private var scrolling = false
+    @FocusState private var composing: Bool
+
+    private static var end: String { "direct-end" }
+    private var busy: Bool { self.direct.sending }
+    private var isEmpty: Bool { self.direct.messages.isEmpty && !self.busy && self.direct.streamingText?.isEmpty != false }
+
+    var body: some View {
+        Group {
+            if self.isEmpty {
+                self.emptyStage
+            } else {
+                self.thread
+            }
+        }
+        .onChange(of: self.busy, initial: true) {
+            self.folded = self.busy || self.reading || self.composing
+        }
+        .onChange(of: self.composing) {
+            self.folded = self.busy || self.composing || self.reading
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            VStack(spacing: 10) {
+                if let shown = self.attachNote ?? self.direct.error, !shown.isEmpty {
+                    Problem(text: shown)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 9)
+                        .glass(.capsule)
+                }
+                if let member = self.member {
+                    UsageNotice(member: member, action: self.onPlans)
+                }
+                RibbonDock(
+                    folded: self.$folded,
+                    touch: self.touch,
+                    ongoing: self.busy,
+                    onTasks: self.onTasks,
+                    onWorks: self.onWorks,
+                    onMemory: self.onMemory,
+                    onSchedule: self.onSchedule) {
+                    self.composer
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.bottom, 8)
+        }
+    }
+
+    private var emptyStage: some View {
+        VStack(spacing: 14) {
+            Text("不用连电脑，现在就能直接和碧琪聊天")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Glass.ink)
+                .multilineTextAlignment(.center)
+            Text("导入课表后会自动在上课前提醒；需要操作电脑时点右上角连上电脑即可。")
+                .font(.footnote)
+                .foregroundStyle(Glass.inkSoft)
+                .multilineTextAlignment(.center)
+            HStack(spacing: 8) {
+                if self.timetable.courses.isEmpty {
+                    self.chip("导入课表", action: self.onSchedule)
+                } else {
+                    self.chip("今天有什么课？") { self.send("今天和明天有什么课？") }
+                }
+                self.chip("理一下今天待办") { self.send("帮我理一下今天的待办计划吧") }
+                self.chip("连接电脑", action: self.onComputers)
+            }
+        }
+        .padding(.horizontal, 24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func chip(_ label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(label)
+                .font(.footnote.weight(.medium))
+                .foregroundStyle(Glass.ink)
+                .padding(.horizontal, 13)
+                .padding(.vertical, 9)
+                .glass(.capsule)
+        }
+        .buttonStyle(Jelly())
+    }
+
+    private var thread: some View {
+        ScrollViewReader { page in
+            ScrollView {
+                LazyVStack(spacing: 10) {
+                    ForEach(self.direct.messages) { message in
+                        self.row(message)
+                    }
+                    if let live = self.direct.streamingText, !live.isEmpty {
+                        Said(text: live, done: false)
+                    } else if self.direct.sending {
+                        HStack(spacing: 8) {
+                            Circle().fill(Glass.good).frame(width: 7, height: 7)
+                            Text("正在落笔构思…").foregroundStyle(Glass.inkSoft)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 12)
+                Color.clear.frame(height: 1).id(Self.end)
+            }
+            .defaultScrollAnchor(.bottom)
+            .scrollDismissesKeyboard(.interactively)
+            .onChange(of: self.direct.messages.count) {
+                if !self.reading && !self.scrolling { page.scrollTo(Self.end, anchor: .bottom) }
+            }
+            .onChange(of: self.direct.streamingText?.count) {
+                if !self.reading && !self.scrolling { page.scrollTo(Self.end, anchor: .bottom) }
+            }
+            .onScrollPhaseChange { _, phase in
+                self.scrolling = phase == .interacting || phase == .decelerating
+                if !self.scrolling, let amount = self.touch.fraction {
+                    self.touch.fraction = nil
+                    self.reading = amount >= 0.5
+                    self.folded = self.busy || self.reading || self.composing
+                }
+            }
+            .onScrollGeometryChange(for: Int.self) {
+                Int(min(116, max(0, $0.contentSize.height - $0.visibleRect.maxY)))
+            } action: { _, value in
+                let zone = RibbonZone(distance: CGFloat(value))
+                if self.scrolling && !self.composing && !(self.busy && self.folded) {
+                    self.touch.fraction = RibbonDrag.travel(CGFloat(value))
+                }
+                if zone == .end || (self.scrolling && zone == .far) {
+                    self.reading = zone == .far
+                    self.folded = self.busy || self.reading || self.composing
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func row(_ message: DirectChatMessage) -> some View {
+        let mine = message.role.lowercased() == "user"
+        if mine {
+            Text(message.text)
+                .textSelection(.enabled)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 11)
+                .foregroundStyle(Glass.ink)
+                .background(self.light.accent.opacity(0.12), in: .rect(cornerRadius: 22, style: .continuous))
+                .padding(.leading, 44)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+        } else {
+            Said(text: message.text, done: true)
+                .padding(.trailing, 44)
+        }
+    }
+
+    private var composer: some View {
+        let trimmed = self.input.trimmingCharacters(in: .whitespacesAndNewlines)
+        let stopping = self.busy && trimmed.isEmpty
+        return HStack(alignment: .bottom, spacing: 4) {
+            Button {
+                self.attachNote = "发图片或操作电脑文件需先点右上角连接电脑。"
+            } label: {
+                PocketGlyph("plus", 22).font(.system(size: 19, weight: .medium)).frame(width: 46, height: 46)
+            }
+            .foregroundStyle(Glass.ink)
+            .accessibilityLabel("加图片或文件")
+            TextField("和碧琪聊聊…", text: self.$input, axis: .vertical)
+                .focused(self.$composing)
+                .lineLimit(1...6)
+                .padding(.vertical, 12)
+                .onChange(of: self.input) {
+                    if self.attachNote != nil { self.attachNote = nil }
+                }
+            SendButton(stopping: stopping, ready: !self.busy && !trimmed.isEmpty) {
+                if stopping {
+                    self.direct.stop()
+                } else {
+                    self.send(self.input)
+                }
+            }
+        }
+        .padding(5)
+        .glass(.rect(cornerRadius: 28, style: .continuous))
+    }
+
+    private func send(_ text: String) {
+        let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty else { return }
+        if self.direct.send(clean, timetable: self.timetable) {
+            self.input = ""
+            self.attachNote = nil
+        }
+    }
+}
