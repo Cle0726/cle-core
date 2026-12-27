@@ -13,6 +13,16 @@ import Testing
     #expect(paperJPEG(Data("not a photo".utf8)) == nil)
 }
 
+@Test func welcomeTracksTheFingerWithoutTurningOnVerticalScroll() {
+    #expect(pageTurn(1, distance: 75, vertical: -80) == 1)
+    #expect(pageTurn(1, distance: 45) == 1)
+    #expect(pagePull(0) == 0)
+    #expect(abs(pagePull(144) - 66.259) < 0.01)
+    #expect(pagePull(-9000) == -87)
+    #expect(practicePull(.zero) == .zero)
+    #expect(practicePull(CGSize(width: 9000, height: -9000)) == CGSize(width: 57, height: -45))
+}
+
 @Test func practiceNeverLeavesTheGripOrHandoffStuck() {
     #expect(pageTurn(0, distance: 100) == 0)
     #expect(pageTurn(1, distance: -30) == 1)

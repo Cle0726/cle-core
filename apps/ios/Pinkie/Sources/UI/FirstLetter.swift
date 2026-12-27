@@ -14,7 +14,14 @@ struct AirMail: View {
     }
 }
 
-func pageTurn(_ page: Int, distance: CGFloat) -> Int {
+func pagePull(_ x: CGFloat) -> CGFloat { 87 * tanh(x / 144) }
+
+func practicePull(_ delta: CGSize) -> CGSize {
+    CGSize(width: 57 * tanh(delta.width / 86), height: 45 * tanh(delta.height / 98))
+}
+
+func pageTurn(_ page: Int, distance: CGFloat, vertical: CGFloat = 0) -> Int {
+    guard abs(distance) > abs(vertical) else { return page }
     if distance < -45 { return min(2, page + 1) }
     if distance > 45 { return max(0, page - 1) }
     return page
@@ -28,7 +35,32 @@ struct FirstLetter: View {
     let returning: Bool
     let onEnd: () -> Void
     @State private var page = 0
+    @GestureState(resetTransaction: Transaction(animation: .timingCurve(0.21, 0.82, 0.2, 1, duration: 0.33)))
+    private var pull: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var still
+    @State private var arrival: CGFloat = 44
+
+    private func turn(_ next: Int) {
+        guard next != self.page else { return }
+        self.arrival = next > self.page ? 44 : -44
+        self.page = next
+    }
+
+    private var pageGesture: some Gesture {
+        DragGesture(minimumDistance: 10)
+            .updating(self.$pull) { value, pull, transaction in
+                // The signature and practice screen have their own gestures.
+                guard value.startLocation.y > (self.page == 0 ? 138 : 206),
+                      abs(value.translation.width) > abs(value.translation.height) else { return }
+                transaction.animation = nil
+                pull = pagePull(value.translation.width)
+            }
+            .onEnded { value in
+                guard value.startLocation.y > (self.page == 0 ? 138 : 206) else { return }
+                self.turn(pageTurn(self.page, distance: value.translation.width, vertical: value.translation.height))
+            }
+    }
+
     private let headline = ["让自己的电脑，随身走。", "边聊，边看它在做什么。", "想自己来，随时接管。"]
     private let copy = [
         "在手机和电脑上登录同一账号。电脑在线时会自动连接，不用扫码。",
@@ -42,7 +74,7 @@ struct FirstLetter: View {
                 VStack(spacing: 0) {
                     HStack {
                         if self.page > 0 {
-                            RoundButton(icon: "chevron.left", label: "上一步") { self.page -= 1 }
+                            RoundButton(icon: "chevron.left", label: "上一步") { self.turn(self.page - 1) }
                         }
                         Spacer()
                         Button(action: self.onEnd) { Text("跳过").font(.subheadline).frame(minWidth: 44, minHeight: 46) }
@@ -62,12 +94,12 @@ struct FirstLetter: View {
                     }
                     .multilineTextAlignment(.center)
                     .contentShape(.rect)
-                    .simultaneousGesture(DragGesture(minimumDistance: 12).onEnded { value in
-                        guard self.page == 0 || value.startLocation.y > 206, abs(value.translation.width) > abs(value.translation.height) else { return }
-                        self.page = pageTurn(self.page, distance: value.translation.width)
-                    })
+                    .offset(x: self.still ? 0 : self.pull)
+                    .simultaneousGesture(self.pageGesture)
                     .id(self.page)
-                    .transition(self.still ? .opacity : .opacity.combined(with: .offset(y: 16)))
+                    .transition(self.still ? .opacity : .asymmetric(
+                        insertion: .opacity.combined(with: .offset(x: self.arrival)).combined(with: .scale(scale: 0.94)),
+                        removal: .opacity))
                     Spacer(minLength: 22)
                     HStack(spacing: 7) {
                         ForEach(0..<3, id: \.self) { index in
@@ -78,7 +110,7 @@ struct FirstLetter: View {
                     .accessibilityElement().accessibilityLabel("第 \(self.page + 1) 页，共 3 页")
                     .padding(.bottom, 24)
                     Button {
-                        if self.page < 2 { self.page += 1 } else { self.onEnd() }
+                        if self.page < 2 { self.turn(self.page + 1) } else { self.onEnd() }
                     } label: {
                         Text(self.page < 2 ? "下一步" : self.returning ? "回到首页" : "前往登录")
                             .font(.headline).frame(maxWidth: .infinity, minHeight: 56)
@@ -91,7 +123,7 @@ struct FirstLetter: View {
             }.scrollBounceBehavior(.basedOnSize)
         }
         .background { AirMail() }
-        .animation(self.still ? nil : .spring(response: 0.43, dampingFraction: 0.82), value: self.page)
+        .animation(self.still ? nil : .timingCurve(0.21, 0.82, 0.2, 1, duration: 0.49), value: self.page)
         .sensoryFeedback(.selection, trigger: self.page)
     }
 }
@@ -100,9 +132,12 @@ struct FirstLetter: View {
 private struct Practice: View {
     let control: Bool
     @State private var step = 0
+    @GestureState(resetTransaction: Transaction(animation: .spring(response: 0.33, dampingFraction: 0.81)))
+    private var drag: CGSize = .zero
     @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some View {
+        let shift = self.still ? CGSize.zero : practicePull(self.drag)
         let grip = !self.control && self.step == 2
         let small = !self.control && self.step == 1
         let size: CGFloat = grip ? 44 : small ? 124 : 238
@@ -135,9 +170,18 @@ private struct Practice: View {
             }
             .buttonStyle(Jelly())
             .accessibilityLabel(notes[self.step])
-            .simultaneousGesture(DragGesture(minimumDistance: 18).onEnded { value in
-                if !self.control, hypot(value.translation.width, value.translation.height) > 30 { self.cycle() }
-            })
+            .scaleEffect(1 + 0.046 * min(1, hypot(shift.width, shift.height) / 35))
+            .rotationEffect(.degrees(Double(shift.width) / 19))
+            .offset(shift)
+            .simultaneousGesture(DragGesture(minimumDistance: 10)
+                .updating(self.$drag) { value, drag, transaction in
+                    guard !self.control else { return }
+                    transaction.animation = nil
+                    drag = value.translation
+                }
+                .onEnded { value in
+                    if !self.control, hypot(value.translation.width, value.translation.height) > 28 { self.cycle() }
+                })
             .offset(x: (238 - size) / 2, y: (238 - size) / 4)
             Text(notes[self.step]).font(.subheadline).foregroundStyle(.tint)
                 .frame(height: 206, alignment: .bottom)

@@ -1,10 +1,20 @@
 package ai.openclaw.app.pinkie.ui
 
 import ai.openclaw.app.R
+import android.animation.ValueAnimator
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateOffsetAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -38,7 +48,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -46,6 +58,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -59,6 +72,8 @@ import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
+import kotlin.math.abs
+import kotlin.math.tanh
 
 @Composable
 internal fun AirMail(modifier: Modifier) {
@@ -75,12 +90,68 @@ internal fun AirMail(modifier: Modifier) {
 internal fun pageTurn(
   page: Int,
   distance: Float,
+  vertical: Float = 0f,
 ): Int =
   when {
+    abs(vertical) >= abs(distance) -> page
     distance < -45f -> minOf(2, page + 1)
     distance > 45f -> maxOf(0, page - 1)
     else -> page
   }
+
+// Distances use the same logical units as the Pocket prototype, independent of screen density.
+internal fun pagePull(x: Float): Float = 87f * tanh(x / 144f)
+
+internal fun practicePull(delta: Offset): Offset = Offset(57f * tanh(delta.x / 86f), 45f * tanh(delta.y / 98f))
+
+private val pageEase = CubicBezierEasing(0.21f, 0.82f, 0.2f, 1f)
+
+@Composable
+private fun Modifier.followFinger(
+  practice: Boolean,
+  release: (Offset) -> Unit,
+): Modifier {
+  val onRelease by rememberUpdatedState(release)
+  var shift by remember { mutableStateOf(Offset.Zero) }
+  val settled by animateOffsetAsState(
+    targetValue = shift,
+    animationSpec = if (shift == Offset.Zero) spring(dampingRatio = 0.81f, stiffness = 410f) else snap(),
+    label = "paper return",
+  )
+  return pointerInput(practice) {
+    var distance = Offset.Zero
+    var moving = true
+    val start: (Offset) -> Unit = {
+      distance = Offset.Zero
+      moving = ValueAnimator.areAnimatorsEnabled()
+    }
+    val track: (Offset) -> Unit = { step ->
+      distance += step / density
+      if (moving) shift = if (practice) practicePull(distance) else Offset(pagePull(distance.x), 0f)
+    }
+    val end: () -> Unit = {
+      shift = Offset.Zero
+      onRelease(distance)
+    }
+    val cancel: () -> Unit = { shift = Offset.Zero }
+    if (practice) {
+      detectDragGestures(onDragStart = start, onDragCancel = cancel, onDragEnd = end) { _, step -> track(step) }
+    } else {
+      detectHorizontalDragGestures(onDragStart = start, onDragCancel = cancel, onDragEnd = end) { change, dx ->
+        track(Offset(dx, change.position.y - change.previousPosition.y))
+      }
+    }
+  }.graphicsLayer {
+    val drag = if (shift != Offset.Zero) shift else settled
+    translationX = drag.x * density
+    translationY = drag.y * density
+    if (practice) {
+      rotationZ = drag.x / 19f
+      scaleX = 1f + 0.046f * (drag.getDistance() / 35f).coerceAtMost(1f)
+      scaleY = scaleX
+    }
+  }
+}
 
 internal fun nextPractice(
   step: Int,
@@ -116,19 +187,22 @@ internal fun FirstLetter(
           TextButton(onClick = onEnd) { Text("跳过", color = LocalGlass.current.primary) }
         }
         Spacer(Modifier.weight(1.3f))
-        val turn =
-          Modifier.pointerInput(page) {
-            var distance = 0f
-            detectHorizontalDragGestures(
-              onDragStart = { distance = 0f },
-              onDragEnd = {
-                val next = pageTurn(page, distance / density)
-                if (next != page) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                page = next
-              },
-            ) { _, dx -> distance += dx }
-          }
-        AnimatedContent(targetState = page, modifier = turn, label = "welcome") { index ->
+        AnimatedContent(
+          targetState = page,
+          modifier =
+            Modifier.followFinger(practice = false) { distance ->
+              val next = pageTurn(page, distance.x, distance.y)
+              if (next != page) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+              page = next
+            },
+          transitionSpec = {
+            val from = if (targetState > initialState) 44 else -44
+            val slide = slideInHorizontally(tween(490, easing = pageEase)) { (it * from / 330f).toInt() }
+            (slide + scaleIn(tween(490, easing = pageEase), initialScale = 0.94f) + fadeIn(tween(230))) togetherWith
+              fadeOut(tween(115))
+          },
+          label = "welcome",
+        ) { index ->
           Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
             BoxWithConstraints(Modifier.fillMaxWidth().height(if (index == 0) 138.dp else 206.dp), contentAlignment = Alignment.Center) {
               if (index == 0) {
@@ -191,17 +265,13 @@ private fun Practice(
         .align(Alignment.TopCenter)
         .offset(x = (238.dp - size) / 2, y = (238.dp - size) / 4)
         .size(size, maxOf(62.dp, size / 1.55f))
+        .then(if (control) Modifier else Modifier.followFinger(practice = true) { if (it.getDistance() > 28f) cycle() })
         .jelly(source)
         .glass(behind, RoundedCornerShape(22.dp))
+        .glint()
         .semantics { contentDescription = if (control) "练习接管" else "练习收窗" }
         .clickable(interactionSource = source, indication = null, onClick = cycle)
-        .pointerInput(control) {
-          var delta = Offset.Zero
-          detectDragGestures(
-            onDragStart = { delta = Offset.Zero },
-            onDragEnd = { if (!control && delta.getDistance() > 30.dp.toPx()) cycle() },
-          ) { _, movement -> delta += movement }
-        }.padding(6.dp),
+        .padding(6.dp),
       contentAlignment = Alignment.Center,
     ) {
       if (dock) {
