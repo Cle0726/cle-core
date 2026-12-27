@@ -84,7 +84,7 @@ final class PinkieFeelTests: XCTestCase {
         self.signIn("e2e-password")
         self.app.buttons["登录"].tap()
         self.dismissSavePassword(8)
-        _ = self.there(self.app.staticTexts.matching(NSPredicate(format: "label CONTAINS '电脑在线'")).firstMatch, "电脑在线", 120)
+        _ = self.there(self.app.buttons.matching(NSPredicate(format: "label CONTAINS '电脑在线'")).firstMatch, "电脑在线", 120)
         self.dismissSavePassword(3)
         self.app.tap()
 

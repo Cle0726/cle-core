@@ -1,6 +1,13 @@
 import OpenClawChatUI
 import SwiftUI
 
+extension InkState {
+    func caption(connected: Bool, session: String) -> String? {
+        guard connected else { return "正在连接电脑" }
+        return self == .name ? nil : chatScope(session) + " · 电脑在线"
+    }
+}
+
 struct HomeView: View {
     enum Sheet: String, Identifiable {
         case chats, menu, tasks, works, memory
@@ -207,14 +214,24 @@ struct HomeView: View {
         HStack {
             RoundButton(icon: "line.3.horizontal", label: "菜单") { self.sheet = .menu }
             Spacer(minLength: 8)
+            let key = self.model.chat?.sessionKey ?? phoneMain(self.model.mainKey)
+            let state = self.inkState
+            let caption = state.caption(connected: self.connected, session: key)
             Button { self.sheet = .chats } label: {
-                VStack(spacing: 0) {
-                    let key = self.model.chat?.sessionKey ?? phoneMain(self.model.mainKey)
-                    RibbonTitle(cue: key, state: self.inkState)
-                    Text(chatScope(key) + (self.connected ? " · 电脑在线" : " · 正在连接电脑"))
-                        .font(.caption2).foregroundStyle(Glass.inkSoft).lineLimit(1).minimumScaleFactor(0.8)
-                }.contentShape(.rect)
+                RibbonTitle(cue: key, state: state)
+                    .offset(y: caption == nil ? 0 : -9)
+                    .frame(height: 64)
+                    .overlay(alignment: .bottom) {
+                        if let caption {
+                            Text(caption)
+                                .font(.caption2).foregroundStyle(Glass.inkSoft).lineLimit(1).minimumScaleFactor(0.8)
+                                .transition(self.still ? .opacity : .opacity.combined(with: .offset(y: 4)))
+                        }
+                    }
+                    .contentShape(.rect)
+                    .animation(self.still ? nil : .easeOut(duration: 0.21), value: caption)
             }
+            .accessibilityLabel("Pinkie，" + chatScope(key) + (self.connected ? "，电脑在线" : "，正在连接电脑"))
             .buttonStyle(Jelly(down: 0.96))
             .modifier(Landing(letter: self.letter))
             .accessibilityValue(sessionTitle(self.model.chat?.sessionKey ?? self.model.mainKey, mainKey: self.model.mainKey, sessions: self.model.chat?.sessions ?? []))
