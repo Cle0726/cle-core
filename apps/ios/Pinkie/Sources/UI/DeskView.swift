@@ -35,7 +35,7 @@ struct DeskView: View {
     private var operating: Bool { self.live.state.working != nil && self.live.state.control == nil }
     private var status: String {
         if !self.connected { return "正在连接电脑" }
-        return self.live.state.since > 0 ? self.live.state.label : self.task ?? "电脑在线"
+        return self.live.state.since > 0 ? self.live.state.label : self.task ?? ""
     }
 
     var body: some View {

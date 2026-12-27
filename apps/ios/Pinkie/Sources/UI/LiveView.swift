@@ -1,7 +1,9 @@
 import SwiftUI
 
-func showMini(since: Int64, hidden: Int64, pinned: Bool) -> Bool {
-    pinned || (since > 0 && since != hidden)
+extension PinkieLiveState {
+    func showWorkWindow(connected: Bool, hidden: Int64) -> Bool {
+        connected && self.available && self.working != nil && self.control == nil && self.since != hidden
+    }
 }
 
 /// A fast throw must reach the outer lane; a slow drag needs deliberate overtravel.
@@ -84,7 +86,6 @@ struct MiniWindow: View {
             Button(action: self.onOpen) {
                 Picture(frame: self.live.frame)
                     .aspectRatio(1.6, contentMode: .fit)
-                    .overlay(alignment: .bottomLeading) { Text(self.live.state.label).font(.caption2).foregroundStyle(.white).padding(.horizontal, 9).padding(.vertical, 4).background(.black.opacity(0.55), in: .capsule).padding(7) }
             }
             .buttonStyle(.plain)
             .accessibilityLabel("电脑小窗口")

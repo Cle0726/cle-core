@@ -1,6 +1,7 @@
 package ai.openclaw.app.pinkie.ui
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.spring
@@ -48,7 +49,7 @@ import kotlinx.coroutines.flow.filterIsInstance
 @Composable
 internal fun Modifier.jelly(
   source: InteractionSource,
-  down: Float = 0.93f,
+  down: Float = 0.946f,
 ): Modifier {
   val scale = remember { Animatable(1f) }
   LaunchedEffect(source) {
@@ -57,8 +58,18 @@ internal fun Modifier.jelly(
         is PressInteraction.Press -> scale.animateTo(down, tween(90))
         is PressInteraction.Release -> {
           // A quick tap lets go before the squash shows; finish it first.
-          scale.animateTo(down, tween(50))
-          scale.animateTo(1f, spring(dampingRatio = 0.62f, stiffness = 510f))
+          if (scale.value > down + 0.001f) scale.animateTo(down, tween(45))
+          val ease = CubicBezierEasing(0.22f, 0.55f, 0.34f, 1f)
+          scale.animateTo(
+            1f,
+            keyframes {
+              durationMillis = 318
+              down at 0 using ease
+              1.018f at 153 using ease
+              0.998f at 261 using ease
+              1f at 318
+            },
+          )
         }
         is PressInteraction.Cancel -> scale.animateTo(1f, spring(dampingRatio = 0.7f, stiffness = 500f))
       }

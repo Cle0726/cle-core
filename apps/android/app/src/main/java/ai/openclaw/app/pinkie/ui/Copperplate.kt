@@ -32,6 +32,24 @@ internal data class PlateData(
   val target: List<Float>,
 )
 
+@Serializable
+private data class Flourish(
+  val period: Int,
+  val groups: List<PenGroup>,
+)
+
+@Serializable
+private data class PenGroup(
+  val x: Float,
+  val y: Float,
+  val dx: Float,
+  val dy: Float,
+  val angle: Float,
+  val zoom: Float,
+  val phase: Float,
+  val lines: List<InkLine>,
+)
+
 private fun outline(data: List<Float>): Path {
   val result = Path()
   var i = 0
@@ -76,6 +94,7 @@ private fun ease(p: Float) = portion(p).let { it * it * (3f - 2f * it) }
 internal class Copperplate private constructor(
   private val data: PlateData,
   private val portrait: Bitmap,
+  flourishes: Map<String, Flourish>,
 ) {
   companion object {
     @Volatile
@@ -94,10 +113,18 @@ internal class Copperplate private constructor(
         context.assets
           .open("engraving/portrait.webp")
           .use { requireNotNull(BitmapFactory.decodeStream(it, null, options)) }
-      return Copperplate(Json.decodeFromString<PlateData>(text), art).also { plate = it }
+      val drawings =
+        context.assets.open("engraving/flourishes.json").bufferedReader().use {
+          Json.decodeFromString<Map<String, Flourish>>(it.readText())
+        }
+      return Copperplate(Json.decodeFromString<PlateData>(text), art, drawings).also { plate = it }
     }
   }
 
+  private val ornaments =
+    flourishes.mapValues { (_, scene) ->
+      scene.period to scene.groups.map { it to it.lines.map(::Etch) }
+    }
   private val letters = data.strokes.map(::Etch)
   private val curls = data.art.map(::Etch)
   private val box = RectF(0f, 0f, 1122f, 1402f)
@@ -162,6 +189,27 @@ internal class Copperplate private constructor(
         paint.color = 0xffffcf80.toInt()
         canvas.drawCircle(tip[0], tip[1], 11f * sin(Math.PI * p).toFloat(), paint)
       }
+    }
+  }
+
+  fun flourish(
+    canvas: Canvas,
+    state: Signature,
+    ms: Float,
+    ink: Int,
+    still: Boolean,
+  ) {
+    val (period, groups) = ornaments[state.name.lowercase()] ?: return
+    for ((g, rows) in groups) {
+      val wave = if (still) 0f else sin(2 * Math.PI * (ms / period + g.phase)).toFloat()
+      canvas.save()
+      canvas.translate(g.x + g.dx * wave, g.y + g.dy * wave)
+      canvas.rotate(g.angle * wave)
+      val scale = 1f + g.zoom * wave
+      canvas.scale(scale, scale)
+      canvas.translate(-g.x, -g.y)
+      lines(canvas, rows, ms + 95f, ink)
+      canvas.restore()
     }
   }
 
