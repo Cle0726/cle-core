@@ -137,56 +137,6 @@ function record(tag, result, hasToggle) {
   }
 }
 
-/** Records the pointer events and every open / close of the picker, with the caller. */
-async function traceEffort(page) {
-  await page.evaluate(() => {
-    const details = document.querySelector(".agent-chat__input details.chat-controls__model");
-    const log = [];
-    window.__effort = { details, log };
-    const top = () =>
-      Math.round(
-        document.querySelector(".agent-chat__input .pinkie-effort-trigger")?.getBoundingClientRect()
-          .top ?? -1,
-      );
-    for (const type of ["pointerdown", "pointerup", "click"]) {
-      document.addEventListener(
-        type,
-        (event) => log.push(`${type} ${String(event.target.className).slice(0, 40)} top=${top()}`),
-        { capture: true, once: true },
-      );
-    }
-    if (!details) {
-      return;
-    }
-    const note = (what) => {
-      const by = new Error().stack
-        .split("\n")
-        .slice(2, 5)
-        .map((line) => line.trim().replace(/https?:\/\/[^/]+/, ""))
-        .join(" < ");
-      log.push(`${what} ${by}`);
-    };
-    const native = Object.getOwnPropertyDescriptor(HTMLDetailsElement.prototype, "open");
-    Object.defineProperty(details, "open", {
-      configurable: true,
-      get: () => native.get.call(details),
-      set: (value) => {
-        note(`open=${value}`);
-        native.set.call(details, value);
-      },
-    });
-    for (const method of ["setAttribute", "removeAttribute", "toggleAttribute"]) {
-      const original = details[method];
-      details[method] = function (name, ...rest) {
-        if (name === "open") {
-          note(method);
-        }
-        return original.call(this, name, ...rest);
-      };
-    }
-  });
-}
-
 /** Opens the effort slider and says whether it can be moved, with the reason when not. */
 async function openEffort(page) {
   const trigger = page.locator(".agent-chat__input .pinkie-effort-trigger").first();
@@ -194,7 +144,6 @@ async function openEffort(page) {
   if (!(await trigger.isVisible().catch(() => false))) {
     return { usable: false, why: "no effort button" };
   }
-  await traceEffort(page);
   await trigger.click();
   const range = page.locator(".agent-chat__input .chat-controls__reasoning-range:visible").first();
   const usable = await range
@@ -205,13 +154,10 @@ async function openEffort(page) {
     return { usable, range };
   }
   const why = await page.evaluate(() => {
-    const trace = window.__effort;
-    const now = document.querySelector(".agent-chat__input details.chat-controls__model");
+    const details = document.querySelector(".agent-chat__input details.chat-controls__model");
     return {
-      open: now?.open ?? null,
-      view: now?.dataset.pinkiePickerView ?? now?.dataset.clePickerView ?? null,
-      replaced: trace?.details !== now,
-      log: trace?.log ?? [],
+      open: details?.open ?? null,
+      view: details?.dataset.pinkiePickerView ?? details?.dataset.clePickerView ?? null,
     };
   });
   return { usable, why };

@@ -3359,8 +3359,13 @@ openclaw-chat-page {
     gap: 6px;
   }
 
-  .agent-chat__composer-shell:has(.agent-chat__composer-combobox > textarea:focus) {
-    margin-bottom: 0;
+  /* The gap goes away only for an on-screen keyboard. With a mouse, clicking a
+     toolbar button blurs the textarea, the gap returns under the pointer and the
+     click is lost. */
+  @media (pointer: coarse) {
+    .agent-chat__composer-shell:has(.agent-chat__composer-combobox > textarea:focus) {
+      margin-bottom: 0;
+    }
   }
 
   .agent-chat__composer-footer {
@@ -3387,8 +3392,10 @@ openclaw-chat-page {
     margin-bottom: calc(14px + max(var(--safe-area-bottom), 34px));
   }
 
-  .agent-chat__composer-shell:has(.agent-chat__composer-combobox > textarea:focus) {
-    margin-bottom: 0;
+  @media (pointer: coarse) {
+    .agent-chat__composer-shell:has(.agent-chat__composer-combobox > textarea:focus) {
+      margin-bottom: 0;
+    }
   }
 }
 
