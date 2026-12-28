@@ -12,45 +12,57 @@ import android.util.Base64
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import dev.chrisbanes.haze.HazeState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 
 /** First letter or Han character used in the Folio typographic crest; never uses a cartoon avatar. */
 internal fun profileMonogram(username: String?): String {
@@ -114,7 +126,8 @@ internal fun ProfileSheet(
   app: NodeApp,
   viewModel: MainViewModel,
   connected: Boolean,
-  behind: HazeState,
+  pull: SheetPull,
+  onConnect: () -> Unit,
   onClose: () -> Unit,
 ) {
   val session by app.pinkie.session.collectAsState()
@@ -122,33 +135,49 @@ internal fun ProfileSheet(
   val profile by app.pinkieMemory.profile.collectAsState()
   val active by viewModel.activeGatewayStableId.collectAsState()
   val username = session?.username.orEmpty().ifBlank { "我的账号" }
-  val deviceTag = shortDeviceTag(session?.deviceId)
-
-  GlassSheet(behind = behind, onClose = onClose, title = "我的资料") {
-    Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-      androidx.compose.runtime.key(active, connected, session?.deviceId) {
-        ProfileEditor(app, if (connected) profile else null, username, connected)
-      }
-      GlassGroup {
-        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-          Text("登录账号 · $username", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-          Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            StatusDot(connected)
-            Text(
-              if (connected) "已连线 · ${computer?.takeIf { it.isNotBlank() } ?: "当前电脑"}" else "当前未连线电脑",
-              style = MaterialTheme.typography.bodySmall,
-              color = LocalGlass.current.inkSoft,
-            )
-          }
-          if (deviceTag.isNotEmpty()) {
-            Text("本机设备 · #$deviceTag", style = MaterialTheme.typography.labelSmall, color = LocalGlass.current.inkSoft)
+  val colors = LocalGlass.current
+  Backdrop {
+    Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(horizontal = Space.L)) {
+      LetterHeader("资料", "Profile", pull, onClose)
+      Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = Space.M), verticalArrangement = Arrangement.spacedBy(Space.L)) {
+        key(active, session?.deviceId) {
+          ProfileEditor(app, if (connected) profile else null, username, connected) {
+            Column(Modifier.fillMaxWidth().letterPaper().padding(Space.L), verticalArrangement = Arrangement.spacedBy(Space.M)) {
+              Row(horizontalArrangement = Arrangement.spacedBy(Space.M)) {
+                Text("登录账号", fontFamily = songti, color = colors.ink)
+                Text(username, Modifier.weight(1f), color = colors.inkSoft, textAlign = TextAlign.End)
+              }
+              StitchLine()
+              if (connected) {
+                Text("已连接 · " + computer.orEmpty().ifBlank { "当前电脑" }, color = colors.inkSoft)
+              } else {
+                QuietPill("电脑未连接 · 去连接", Modifier.fillMaxWidth(), onClick = onConnect)
+              }
+              if (connected) {
+                profile?.latestUsage?.let { usage ->
+                  var more by remember { mutableStateOf(false) }
+                  StitchLine()
+                  Text(
+                    if (more) "收起详情" else "上次回复用了多少 ›",
+                    Modifier.fillMaxWidth().clickable { more = !more }.padding(vertical = Space.S),
+                    color = colors.primary,
+                    fontFamily = songti,
+                  )
+                  AnimatedVisibility(more) { UsageCell(usage) }
+                }
+              }
+            }
           }
         }
       }
-      if (connected) profile?.latestUsage?.let { UsageCell(it) }
     }
   }
 }
+
+internal fun canSaveProfile(
+  draft: DesktopProfile?,
+  current: DesktopProfile?,
+): Boolean = current != null && draft != null && draft != current && draft.displayName.isNotBlank() && draft.displayName.length <= 80
 
 @Composable
 private fun ProfileEditor(
@@ -156,6 +185,7 @@ private fun ProfileEditor(
   current: DesktopProfile?,
   username: String,
   connected: Boolean,
+  account: @Composable () -> Unit,
 ) {
   val scope = rememberCoroutineScope()
   val context = LocalContext.current
@@ -170,17 +200,17 @@ private fun ProfileEditor(
     note = ""
     try {
       app.pinkieMemory.syncProfile(change)
-      draft = null
+      if (change != null) draft = null
       note = if (change == null) "" else "已保存到这台电脑"
     } catch (e: CancellationException) {
       throw e
     } catch (_: Exception) {
-      note = if (change == null) "无法读取，请检查连接或升级电脑端" else "未确认保存，请重新读取后核对"
+      note = if (change == null) "没读到资料" else "没存上"
     } finally {
       progress = ""
     }
   }
-  LaunchedEffect(Unit) { if (connected) sync(null) }
+  LaunchedEffect(connected) { if (connected) sync(null) }
   val record = draft ?: current
   val pick =
     rememberLauncherForActivityResult(PickVisualMedia()) { uri ->
@@ -215,57 +245,66 @@ private fun ProfileEditor(
         }
       }
     }
-  GlassGroup {
-    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-      Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        ProfileCrest(profileMonogram(record?.displayName ?: username), record?.avatar.orEmpty(), 64.dp)
-        Column {
-          Text("个人资料", style = MaterialTheme.typography.titleLarge)
-          Text(if (connected) "与当前电脑共用 · 不改登录账号" else "连接电脑后可更换头像和昵称", style = MaterialTheme.typography.bodySmall)
-        }
-      }
-      if (record != null && !busy) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-          QuietPill("更换头像") { pick.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) }
-          if (record.avatar.isNotEmpty()) QuietPill("移除") { draft = record.copy(avatar = "") }
-        }
-        GlassField(value = record.displayName, onValueChange = {
-          if (it.length <= 80) {
-            draft = record.copy(displayName = it)
-            note = ""
-          }
-        }, label = "昵称")
-        Text("手机对话 · 回复风格", style = MaterialTheme.typography.labelLarge)
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-          for ((value, label) in listOf("auto" to "自动", "short" to "简洁", "steps" to "分步")) {
-            val select = {
-              draft = record.copy(style = value)
+  val colors = LocalGlass.current
+  val canEdit = connected && !busy
+  Column(Modifier.fillMaxWidth().letterPaper().padding(Space.L)) {
+    Row(horizontalArrangement = Arrangement.spacedBy(Space.M), verticalAlignment = Alignment.CenterVertically) {
+      ProfileCrest(profileMonogram(record?.displayName ?: username), record?.avatar.orEmpty(), 86.dp)
+      Column(Modifier.weight(1f)) {
+        Text("昵称", color = colors.inkSoft, style = MaterialTheme.typography.bodySmall)
+        BasicTextField(
+          value = record?.displayName ?: username,
+          onValueChange = {
+            if (record != null && it.length <= 80) {
+              draft = record.copy(displayName = it)
               note = ""
             }
-            if (value == record.style) {
-              MainPill(label, Modifier.weight(1f), onClick = select)
-            } else {
-              QuietPill(label, Modifier.weight(1f), onClick = select)
-            }
+          },
+          enabled = record != null && canEdit,
+          modifier = Modifier.fillMaxWidth().semantics { contentDescription = "昵称" }.padding(vertical = Space.S),
+          textStyle = MaterialTheme.typography.titleLarge.copy(fontFamily = songti, fontWeight = FontWeight.Bold, color = colors.ink),
+          cursorBrush = SolidColor(colors.primary),
+          maxLines = 4,
+        )
+        Box(Modifier.fillMaxWidth().height(1.dp).background(stationeryGold()))
+        if (record != null && connected) {
+          Row {
+            TextButton(enabled = canEdit, onClick = { pick.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) }) { Text("换头像") }
+            if (record.avatar.isNotEmpty()) TextButton(enabled = canEdit, onClick = { draft = record.copy(avatar = "") }) { Text("移除") }
           }
         }
       }
-      if (busy || note.isNotBlank()) Text(progress.ifEmpty { note }, style = MaterialTheme.typography.bodyMedium)
-      if (connected && !busy) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-          QuietPill(if (draft == null) "重新读取" else "放弃更改") {
-            if (draft != null) {
-              draft = null
-              note = ""
-            } else {
-              scope.launch { sync(null) }
-            }
-          }
-          if (record != null) {
-            MainPill("保存资料", Modifier.weight(1f), enabled = record != current && record.displayName.isNotBlank()) {
-              scope.launch { sync(record) }
-            }
-          }
+    }
+    Postmark(LocalDate.now().format(DateTimeFormatter.ofPattern("M·d")), "资料", Modifier.align(Alignment.End))
+  }
+  if (record != null) {
+    Text("回复风格", fontFamily = songti, fontWeight = FontWeight.Bold, color = colors.ink)
+    Row(horizontalArrangement = Arrangement.spacedBy(Space.S)) {
+      for ((value, label) in listOf("auto" to "自动", "short" to "简洁", "steps" to "分步")) {
+        StampChip(label, value == record.style, Modifier.weight(1f), enabled = canEdit) {
+          draft = record.copy(style = value)
+          note = ""
+        }
+      }
+    }
+  }
+  account()
+  if (busy || note.isNotBlank()) {
+    Text(progress.ifEmpty { note }, color = if (note.startsWith("没")) MaterialTheme.colorScheme.error else colors.inkSoft, style = MaterialTheme.typography.bodyMedium)
+  }
+  if (connected) {
+    Row(horizontalArrangement = Arrangement.spacedBy(Space.M), verticalAlignment = Alignment.CenterVertically) {
+      QuietPill(if (draft == null) "重新读取" else "放弃更改", Modifier.weight(1f), enabled = !busy) {
+        if (draft != null) {
+          draft = null
+          note = ""
+        } else {
+          scope.launch { sync(null) }
+        }
+      }
+      if (record != null) {
+        SealButton(if (note == "没存上") "重试" else "保存", "保存资料", !busy && canSaveProfile(draft, current)) {
+          scope.launch { sync(record) }
         }
       }
     }

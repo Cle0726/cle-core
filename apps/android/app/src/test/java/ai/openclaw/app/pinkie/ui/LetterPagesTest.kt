@@ -1,5 +1,6 @@
 package ai.openclaw.app.pinkie.ui
 
+import ai.openclaw.app.pinkie.DesktopProfile
 import ai.openclaw.app.pinkie.PinkieDevice
 import ai.openclaw.app.pinkie.PocketFile
 import org.junit.Assert.assertEquals
@@ -50,5 +51,13 @@ class LetterPagesTest {
     val first = PinkieDevice("a", "A", "desktop", online = true)
     val linked = first.copy(id = "ba")
     assertEquals(linked, computerOrder(listOf(first, linked), "ba", "a").first())
+  }
+
+  @Test
+  fun profileRequiresAChangeAndAValidName() {
+    val original = DesktopProfile("A", "", "auto", "rev")
+    assertFalse(canSaveProfile(original, original))
+    assertFalse(canSaveProfile(original.copy(displayName = " "), original))
+    assertTrue(canSaveProfile(original.copy(style = "short"), original))
   }
 }

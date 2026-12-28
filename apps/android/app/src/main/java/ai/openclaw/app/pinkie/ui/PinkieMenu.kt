@@ -67,7 +67,7 @@ internal fun AccountMenu(
   viewModel: MainViewModel,
   connected: Boolean,
   onClose: () -> Unit,
-  onProfile: () -> Unit,
+  onProfile: (GrowFrom) -> Unit,
   onMemory: () -> Unit,
   onPlans: (GrowFrom) -> Unit,
   onGuide: () -> Unit,
@@ -247,15 +247,11 @@ private fun Who(
   name: String,
   avatar: String,
   line: String,
-  onClick: () -> Unit,
+  onClick: (GrowFrom) -> Unit,
 ) {
   val colors = LocalGlass.current
-  val press = remember { MutableInteractionSource() }
   Row(
-    Modifier
-      .fillMaxWidth()
-      .jelly(press, down = 0.975f)
-      .clickable(press, null, onClickLabel = "用户信息", role = Role.Button, onClick = onClick),
+    Modifier.fillMaxWidth().letterEntry(onClick),
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(Space.M),
   ) {

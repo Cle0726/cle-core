@@ -414,6 +414,7 @@ internal fun StampChip(
   words: String,
   on: Boolean,
   modifier: Modifier = Modifier,
+  enabled: Boolean = true,
   onClick: () -> Unit,
 ) {
   val colors = LocalGlass.current
@@ -423,7 +424,7 @@ internal fun StampChip(
       .jelly(press, down = 0.95f)
       .stamp(if (on) MaterialTheme.colorScheme.primary else sheetPaper())
       .semantics { selected = on }
-      .clickable(press, null, role = Role.Tab, onClick = onClick)
+      .clickable(press, null, enabled = enabled, role = Role.Tab, onClick = onClick)
       .heightIn(min = 40.dp)
       .widthIn(min = 68.dp)
       .padding(horizontal = Space.L),

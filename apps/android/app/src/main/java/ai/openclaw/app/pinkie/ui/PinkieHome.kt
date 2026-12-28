@@ -89,7 +89,7 @@ private const val USAGE_POLL_MS = 120_000L
 /** Typing settles before the computer is asked. */
 private const val SEARCH_PAUSE_MS = 300L
 
-private enum class HomeSheet { SESSIONS, MENU, GUIDE, PROFILE }
+private enum class HomeSheet { SESSIONS, MENU, GUIDE }
 
 /** Where the to-do page grew from, and the to-do a reminder was about. */
 private data class TodosAt(
@@ -126,6 +126,7 @@ internal fun HomeScreen(
   var todosAt by remember { mutableStateOf<TodosAt?>(null) }
   val gateway by viewModel.activeGatewayStableId.collectAsState()
   val postbox = remember(gateway) { Postbox() }
+  var profileAt by remember { mutableStateOf<GrowFrom?>(null) }
   var post by remember { mutableStateOf<GrowFrom?>(null) }
   // One per computer: another computer's list must never show.
   val todos = remember(gateway) { PinkieTodos { method, params, timeout -> app.ensureRuntime().operatorRequest(method, params, timeout) } }
@@ -150,7 +151,7 @@ internal fun HomeScreen(
   val start = live.working?.since?.coerceAtLeast(1) ?: 0L
   val activeDesk = live.showWorkWindow(connection.isConnected, hiddenSince)
   val expanded = activeDesk && showDesk(expandedSince != start, cards.isNotEmpty() || approvals.isNotEmpty(), enoughRoom)
-  val watching = lifecycle == Lifecycle.State.RESUMED && sheet == null && openCard == null && todosAt == null && post == null && plans == null && !fullScreen && tab == HomeTab.CHAT
+  val watching = lifecycle == Lifecycle.State.RESUMED && sheet == null && openCard == null && todosAt == null && post == null && profileAt == null && plans == null && !fullScreen && tab == HomeTab.CHAT
   val pick: (String) -> Unit = { app.pinkieShare.offer(PinkieSharedDraft(text = it)) }
   LaunchedEffect(start) {
     if (start == 0L) {
@@ -163,6 +164,7 @@ internal fun HomeScreen(
     if (shared != null) {
       plans = null
       post = null
+      profileAt = null
       fullScreen = false
       takeOnOpen = false
       sheet = null
@@ -389,14 +391,6 @@ internal fun HomeScreen(
               onComputers = onComputers,
               onClose = { sheet = null },
             )
-          HomeSheet.PROFILE ->
-            ProfileSheet(
-              app = app,
-              viewModel = viewModel,
-              connected = connection.isConnected,
-              behind = behind,
-              onClose = { sheet = null },
-            )
           HomeSheet.MENU ->
             CompositionLocalProvider(LocalGrowFrom provides menuFrom) {
               MenuSheet(
@@ -405,7 +399,10 @@ internal fun HomeScreen(
                 connected = connection.isConnected,
                 behind = behind,
                 onClose = { sheet = null },
-                onProfile = { sheet = HomeSheet.PROFILE },
+                onProfile = {
+                  sheet = null
+                  profileAt = it
+                },
                 onMemory = {
                   sheet = null
                   tab = HomeTab.MEMORY
@@ -430,6 +427,11 @@ internal fun HomeScreen(
               )
             }
           HomeSheet.GUIDE -> Unit
+        }
+      }
+      Presence(profileAt) { from ->
+        GrowingPage(from, { profileAt = null }) { pull ->
+          ProfileSheet(app, viewModel, connection.isConnected, pull, onComputers) { profileAt = null }
         }
       }
       Presence(post) { from ->
@@ -878,7 +880,7 @@ private fun MenuSheet(
   connected: Boolean,
   behind: HazeState,
   onClose: () -> Unit,
-  onProfile: () -> Unit,
+  onProfile: (GrowFrom) -> Unit,
   onMemory: () -> Unit,
   onPlans: (GrowFrom) -> Unit,
   onGuide: () -> Unit,
