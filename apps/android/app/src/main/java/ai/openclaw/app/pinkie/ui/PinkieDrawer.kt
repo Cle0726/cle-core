@@ -168,8 +168,10 @@ internal fun GlassDrawer(
           .navigationBarsPadding()
           .padding(horizontal = Space.L, vertical = Space.M),
       ) {
-        Text(title, Modifier.padding(start = Space.XS), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, color = colors.ink)
-        Spacer(Modifier.size(Space.M))
+        if (title.isNotBlank()) {
+          Text(title, Modifier.padding(start = Space.XS), fontFamily = cormorant, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold, color = colors.ink)
+          Spacer(Modifier.size(Space.M))
+        }
         CompositionLocalProvider(LocalGrowFrom provides null) { content() }
       }
     }

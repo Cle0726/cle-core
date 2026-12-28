@@ -896,7 +896,7 @@ private fun MenuSheet(
   val body: @Composable () -> Unit = {
     AccountMenu(app, viewModel, connected, onClose, onProfile, onMemory, onPlans, onGuide, onBriefing, onTodos, onComputers)
   }
-  GlassDrawer(behind = behind, from = from, onClose = onClose, title = "Pinkie") {
+  GlassDrawer(behind = behind, from = from, onClose = onClose, title = if (chats == null) "" else "Pinkie") {
     if (chats == null) {
       Column(Modifier.imePadding().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.L)) { body() }
     } else {

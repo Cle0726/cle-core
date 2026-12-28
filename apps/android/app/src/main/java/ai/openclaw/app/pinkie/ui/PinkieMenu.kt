@@ -184,30 +184,34 @@ internal fun AccountMenu(
     }
     StitchLine()
     val known = trust.takeIf { connected && !reading }
-    SwitchRow("完全访问", on = known, enabled = !action.busy, saving = action.busy && saving == "trust") { wanted ->
-      saving = "trust"
-      action.run { app.pinkieCards.setFullTrust(wanted) }
-    }
-    val hint =
-      when {
-        !connected -> "连上电脑后可开"
-        reading || (known == null && action.busy) -> "读取中…"
-        known == null -> "没读到 · 点此重试"
-        known -> "$host · 发送和删除也不再确认"
-        else -> "$host · 开启后发送、删除不再逐次确认"
+    if (known != null) {
+      SwitchRow("完全访问", on = known, enabled = !action.busy, saving = action.busy && saving == "trust") { wanted ->
+        saving = "trust"
+        action.run { app.pinkieCards.setFullTrust(wanted) }
       }
-    Text(
-      hint,
-      color = colors.inkSoft,
-      style = MaterialTheme.typography.bodySmall,
-      modifier =
+    } else {
+      val retry = connected && !reading && !action.busy
+      Row(
         Modifier
           .fillMaxWidth()
-          .clickable(enabled = connected && !reading && known == null && !action.busy) {
+          .clickable(enabled = retry) {
             saving = "trust"
             action.run { app.pinkieCards.refreshTrust() }
-          }.padding(start = Space.L, end = Space.L, bottom = Space.M),
-    )
+          }.padding(Space.L),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Text("完全访问", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, color = colors.ink)
+        Text(
+          when {
+            !connected -> "未连接"
+            retry -> "重试 ›"
+            else -> "读取中…"
+          },
+          color = if (retry) colors.primary else colors.inkSoft,
+          style = MaterialTheme.typography.bodySmall,
+        )
+      }
+    }
     StitchLine()
     PhotoRow()
     StitchLine()
