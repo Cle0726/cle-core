@@ -213,8 +213,8 @@ class SendFlightTest {
           }
         }, scope = this)
       chat.bind("fixture")
-      assertTrue(chat.send("a", Timetable(), "1"))
-      assertTrue(chat.send("b", Timetable(), "2"))
+      assertTrue(chat.send("a", Timetable(), id = "1"))
+      assertTrue(chat.send("b", Timetable(), id = "2"))
       yield()
       assertEquals("1", chat.state.value.replyingTo)
       assertEquals(

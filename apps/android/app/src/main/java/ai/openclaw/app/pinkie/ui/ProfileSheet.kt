@@ -17,6 +17,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -45,8 +46,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
@@ -83,11 +86,12 @@ internal fun ProfileCrest(
   size: Dp = 46.dp,
 ) {
   val accent = MaterialTheme.colorScheme.primary
+  val paper = if (isSystemInDarkTheme()) lerp(sheetPaper(), Color.White, 0.14f) else sheetPaper()
   Box(
     modifier =
       Modifier
         .size(width = size, height = size * 1.17f)
-        .stamp(sheetPaper())
+        .stamp(paper)
         .padding(size * 0.12f)
         .background(accent.copy(alpha = 0.10f))
         .border(1.dp, stationeryGold().copy(alpha = 0.5f)),

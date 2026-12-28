@@ -241,7 +241,14 @@ private fun EmptyMemory(
       Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text("记着", Modifier.weight(1f), color = colors.primary, fontFamily = songti, fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
         Postmark("${day.monthValue}·${day.dayOfMonth}", "记忆")
-        Box(Modifier.size(52.dp, 60.dp).stamp(sheetPaper()).padding(Space.S).border(1.dp, stationeryGold().copy(alpha = 0.5f)), contentAlignment = Alignment.Center) {
+        Box(
+          Modifier
+            .size(52.dp, 60.dp)
+            .stamp(sheetPaper())
+            .padding(Space.S)
+            .border(1.dp, stationeryGold().copy(alpha = 0.5f)),
+          contentAlignment = Alignment.Center,
+        ) {
           Icon(PocketGlyph.MenuBook, null, Modifier.size(24.dp), tint = stationeryGold())
         }
       }

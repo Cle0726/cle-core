@@ -117,6 +117,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
@@ -300,6 +301,21 @@ internal fun ChatPane(
   }
 }
 
+/**
+ * Words going up under the top bar fade into the sky there. Painted over them, not masked: an
+ * offscreen layer over the whole list crashes software-rendered Vulkan.
+ */
+@Composable
+internal fun TopFade(
+  top: Dp,
+  more: Boolean,
+  modifier: Modifier = Modifier,
+) {
+  if (!more) return
+  val sky = PinkieSkin.light.stops(isSystemInDarkTheme()).first()
+  Box(modifier.padding(top = top).fillMaxWidth().height(28.dp).background(Brush.verticalGradient(listOf(sky, sky.copy(alpha = 0f)))))
+}
+
 /** A new line comes up from below. */
 @Composable
 private fun Modifier.riseIn(fresh: Boolean): Modifier {
@@ -401,7 +417,6 @@ private fun Messages(
         Modifier
           .fillMaxSize()
           .padding(top = top, bottom = bottom)
-          .fadeEdges(0.dp, Space.XL, 0.dp)
           .imeNestedScroll(),
       verticalArrangement = Arrangement.spacedBy(10.dp),
       contentPadding = PaddingValues(horizontal = 14.dp, vertical = Space.M),
@@ -464,6 +479,7 @@ private fun Messages(
         }
       }
     }
+    TopFade(top, reader.listState.canScrollForward, Modifier.align(Alignment.TopCenter))
     if (timeline.items.isEmpty()) {
       if (loading) {
         ChatLoadingStage(

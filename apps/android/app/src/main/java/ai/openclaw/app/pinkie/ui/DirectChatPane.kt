@@ -148,7 +148,6 @@ internal fun DirectChatPane(
               Modifier
                 .fillMaxSize()
                 .padding(top = top, bottom = bottomDp)
-                .fadeEdges(0.dp, Space.XL, 0.dp)
                 .imeNestedScroll(),
             verticalArrangement = Arrangement.spacedBy(10.dp),
             contentPadding = PaddingValues(horizontal = 14.dp, vertical = Space.M),
@@ -172,6 +171,7 @@ internal fun DirectChatPane(
               }
             }
           }
+          TopFade(top, listState.canScrollForward, Modifier.align(Alignment.TopCenter))
           Box(Modifier.align(Alignment.TopCenter).padding(top = bar).onSizeChanged { chip = it.height }) { schedule() }
           if (isEmpty) {
             DirectEmptyStage(

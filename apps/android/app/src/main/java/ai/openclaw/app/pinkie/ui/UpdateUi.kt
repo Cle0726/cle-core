@@ -419,8 +419,10 @@ private fun UpdateActions(
         MainPill("去设置", Modifier.fillMaxWidth()) { updater.askPermission() }
       }
       is UpdateStep.Downloading -> {
-        Status("${percent(step.done, update.size)}% · ${megabytes(step.done)} / ${megabytes(update.size)} MB")
-        RibbonProgress(percent(step.done, update.size))
+        Column(Modifier.fillMaxWidth().letterPaper().padding(20.dp), verticalArrangement = Arrangement.spacedBy(Space.M)) {
+          Text("${megabytes(step.done)} / ${megabytes(update.size)} MB", style = MaterialTheme.typography.bodyMedium, color = LocalGlass.current.ink)
+          RibbonProgress(percent(step.done, update.size))
+        }
         QuietPill("取消", Modifier.fillMaxWidth()) { updater.cancel() }
       }
       UpdateStep.Verifying -> {
@@ -434,7 +436,7 @@ private fun UpdateActions(
         QuietPill("重新打开安装", Modifier.fillMaxWidth()) { updater.install() }
       }
       is UpdateStep.Failed -> {
-        Text(step.problem.words, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+        Status(step.problem.words, MaterialTheme.colorScheme.error)
         // Nothing can go over what is installed: the way on is the download page, not another try.
         if (step.problem == UpdateProblem.SIGNATURE || step.problem == UpdateProblem.INSTALL_CONFLICT) {
           MainPill("打开下载页", Modifier.fillMaxWidth()) { openDownloadPage(context, update.version) }
@@ -463,8 +465,11 @@ private val INSTALL_PROBLEMS =
   )
 
 @Composable
-private fun Status(text: String) {
-  Text(text, Modifier.fillMaxWidth().letterPaper().padding(20.dp), style = MaterialTheme.typography.bodyMedium, color = LocalGlass.current.ink)
+private fun Status(
+  text: String,
+  color: Color = LocalGlass.current.ink,
+) {
+  Text(text, Modifier.fillMaxWidth().letterPaper().padding(20.dp), style = MaterialTheme.typography.bodyMedium, color = color)
 }
 
 @Composable

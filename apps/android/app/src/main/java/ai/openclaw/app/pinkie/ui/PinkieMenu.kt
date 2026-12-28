@@ -79,13 +79,13 @@ internal fun AccountMenu(
   val trust by app.pinkieCards.fullTrust.collectAsState()
   val briefing by app.pinkieCards.briefing.collectAsState()
   val profile by app.pinkieMemory.profile.collectAsState()
-  val memories by app.phoneData.memories.records.collectAsState()
+  val phone = app.phoneData
+  val memories by phone.memories.records.collectAsState()
   val table by app.timetable.state.collectAsState()
   val active by viewModel.activeGatewayStableId.collectAsState()
   val computer by viewModel.serverName.collectAsState()
   val action = rememberAction()
   var reading by remember(active, connected) { mutableStateOf(connected) }
-  val phone = app.phoneData
   val todoItems by phone.todos.items.collectAsState()
   val next = todoItems.firstOrNull { !it.done }
 

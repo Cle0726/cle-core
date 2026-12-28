@@ -52,7 +52,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -64,7 +63,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.scale
@@ -117,7 +118,7 @@ internal fun AirMail(
     null,
     modifier
       .fillMaxSize()
-      .background(Color(0xFF201E2C))
+      .background(Brush.verticalGradient(PinkieSkin.light.stops(dark)))
       .drawWithContent {
         val sky = size.height * 0.104f
         val paper = size.height * 0.31f
@@ -139,7 +140,7 @@ internal fun AirMail(
         }
       },
     contentScale = ContentScale.FillBounds,
-    alpha = if (dark) 0.27f else 1f,
+    alpha = if (dark) 0.22f else 1f,
   )
 }
 
@@ -273,18 +274,23 @@ internal fun FirstLetter(
           label = "welcome",
         ) { index ->
           Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-            BoxWithConstraints(Modifier.fillMaxWidth().height(if (index == 0) 138.dp else 206.dp), contentAlignment = Alignment.Center) {
+            // Every page shows the computer as a print laid on the paper.
+            Box(
+              Modifier
+                .rotate(if (index == 1) 1.2f else -1.2f)
+                .letterPaper()
+                .padding(Space.M),
+              contentAlignment = Alignment.Center,
+            ) {
               if (index == 0) {
-                val points = minOf(92f, room.value * 0.10f, maxWidth.value / 3.55f)
-                var replay by remember { mutableIntStateOf(0) }
-                Box(
-                  Modifier.clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClickLabel = "重播签名",
-                  ) { replay++ },
-                ) {
-                  key(replay) { RibbonTitle("letter", points) }
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Space.M)) {
+                  Image(
+                    painterResource(R.drawable.pinkie_practice),
+                    null,
+                    Modifier.size(238.dp, 154.dp).clip(Radii.tag),
+                    contentScale = ContentScale.Crop,
+                  )
+                  Text("电脑画面", fontFamily = songti, color = LocalGlass.current.primary)
                 }
               } else {
                 Practice(index == 2, behind)
@@ -294,9 +300,9 @@ internal fun FirstLetter(
             val headline = listOf("让自己的电脑，随身走。", "边聊，边看它在做什么。", "想自己来，随时接管。")
             val copy =
               listOf(
-                "在手机和电脑上登录同一账号。电脑在线时会自动连接，不用扫码。",
-                "上滑电脑画面，把它变成小窗。向外甩到边缘收起，轻点拉手就能拉回来。",
-                "点「接管」后，由你操作电脑。处理完再点「交还」，让 Pinkie 继续。",
+                "手机和电脑登录同一账号，电脑在线自动连接。",
+                "上滑画面变小窗，甩到边缘收起。",
+                "点「接管」由你操作，处理完点「交还」。",
               )
             Column(Modifier.fillMaxWidth().letterPaper().padding(Space.L), verticalArrangement = Arrangement.spacedBy(Space.S)) {
               Text(headline[index], style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, fontFamily = songti, color = LocalGlass.current.ink)
