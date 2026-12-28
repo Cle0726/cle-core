@@ -120,6 +120,12 @@ internal fun deskHeadline(
     else -> taskStatus.text ?: if (pending) toolStatus else "当前没有电脑操作"
   }
 
+internal fun deskCardTitle(
+  waiting: Int,
+  waitingTitle: String?,
+  activity: String,
+): String = if (waiting > 0) waitingTitle?.takeIf { it.isNotBlank() } ?: "有 $waiting 项待处理" else activity
+
 internal fun deskSubtitle(
   connected: Boolean,
   failures: Int,
@@ -177,6 +183,7 @@ internal fun PocketDeskContent(
   onTake: () -> Unit,
   replying: Boolean = false,
   onConnect: (() -> Unit)? = null,
+  waitingTitle: String? = null,
   clips: @Composable () -> Unit,
 ) {
   val live by screen.state.collectAsState()
@@ -338,7 +345,8 @@ internal fun PocketDeskContent(
           Box(Modifier.fillMaxWidth().padding(bottom = Space.XL)) {
             Column(Modifier.fillMaxWidth().letterPaper(true).padding(20.dp), verticalArrangement = Arrangement.spacedBy(Space.S)) {
               Text(if (waiting > 0) "等你确认" else "正在做", color = colors.primary, fontFamily = songti, letterSpacing = 2.sp)
-              Text(active?.stage?.takeIf { live.control == null && it.isNotBlank() } ?: title, fontFamily = songti, fontSize = 24.sp, fontWeight = FontWeight.Bold, color = colors.ink)
+              val activity = active?.stage?.takeIf { live.control == null && it.isNotBlank() } ?: title
+              Text(deskCardTitle(waiting, waitingTitle, activity), fontFamily = songti, fontSize = 24.sp, fontWeight = FontWeight.Bold, color = colors.ink)
               if (active != null) Text(taskTime(active.since) + " 开始 · " + stepSummary(active.steps, active.failed, true), color = colors.inkSoft, style = MaterialTheme.typography.bodySmall)
               val wine = colors.primary
               Canvas(Modifier.fillMaxWidth().height(22.dp)) {

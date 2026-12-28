@@ -47,6 +47,13 @@ class LetterPagesTest {
   }
 
   @Test
+  fun aWaitingDecisionTakesPriorityOverTheFinishedToolCall() {
+    assertEquals("提交作品", deskCardTitle(1, "提交作品", "已完成"))
+    assertEquals("有 2 项待处理", deskCardTitle(2, " ", "已完成"))
+    assertEquals("正在整理", deskCardTitle(0, null, "正在整理"))
+  }
+
+  @Test
   fun workOnlyMentionsFailuresWhenNeeded() {
     assertEquals("已经做了 3 步", stepSummary(3, 0, true))
     assertEquals("有 1 步没成", stepSummary(3, 1, false))

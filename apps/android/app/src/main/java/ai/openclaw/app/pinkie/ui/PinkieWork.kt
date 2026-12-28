@@ -48,6 +48,7 @@ internal fun Workbench(
   pending: Boolean,
   status: String,
   waiting: Int,
+  waitingTitle: String?,
   pick: (String) -> Unit,
   onReturn: () -> Unit,
   onTake: () -> Unit,
@@ -71,7 +72,7 @@ internal fun Workbench(
   val focus by animateDpAsState(if (arrived) 0.dp else 6.dp, label = "focus")
   Box {
     Column(if (focus > 0.dp) Modifier.blur(focus) else Modifier) {
-      PocketDeskContent(client, app.liveScreen, session, 0, connected, foreground, pending, status, waiting, onReturn, onTake, replying, onConnect) {
+      PocketDeskContent(client, app.liveScreen, session, 0, connected, foreground, pending, status, waiting, onReturn, onTake, replying, onConnect, waitingTitle) {
         val playbooks by app.pinkieMemory.playbooks.collectAsState()
         val messages by viewModel.chatMessages.collectAsState()
         LaunchedEffect(connected) {

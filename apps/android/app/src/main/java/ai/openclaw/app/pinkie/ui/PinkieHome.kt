@@ -298,6 +298,7 @@ internal fun HomeScreen(
               pending = running > 0,
               status = toolStatusLabel(tools),
               waiting = cards.size + approvals.size,
+              waitingTitle = if (approvals.isNotEmpty()) "想运行这条命令" else cards.firstOrNull()?.title,
               pick = {
                 tab = HomeTab.CHAT
                 pick(it)
