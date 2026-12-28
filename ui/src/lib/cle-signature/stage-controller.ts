@@ -864,7 +864,7 @@ export function createCleStageController(
   // change; querySelectorAll walked all of a long chat every single time.
   const paneElements = doc.getElementsByTagName("openclaw-chat-pane");
   function panes(): StagePane[] {
-    return Array.from(paneElements) as StagePane[];
+    return Array.from<Element>(paneElements) as StagePane[];
   }
   function uniquePane(candidates: StagePane[]): StagePane | null {
     if (candidates.length === 1) {
