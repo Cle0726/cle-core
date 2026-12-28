@@ -1,0 +1,112 @@
+// PINKIE-any.js against the shapes real school systems come in, in a real browser. The model's answer is given here:
+// what is tested is finding the table, taking it apart, and refusing what the page does not say.
+//   PLAYWRIGHT_ROOT=<folder with node_modules/playwright> node --test any-school.test.mjs
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import {createRequire} from 'node:module';
+import path from 'node:path';
+import test, {after, before} from 'node:test';
+import {fileURLToPath} from 'node:url';
+
+const here = path.dirname(fileURLToPath(import.meta.url)), assets = path.join(here, '../assets/kebiao');
+const {chromium} = createRequire(path.join(process.env.PLAYWRIGHT_ROOT || here, 'x.js'))('playwright');
+const read = name => fs.readFileSync(path.join(assets, name), 'utf8');
+const script = `${read('bridge.js')}\n(function(){\n${read('scripts/PINKIE-any.js')}\n})();`;
+let browser;
+before(async () => { browser = await chromium.launch(process.env.BROWSER_CHANNEL ? {channel: process.env.BROWSER_CHANNEL} : {}); });
+after(() => browser?.close());
+
+async function visit(t, pages, {answer, agree = true, ms = 9000, until = 'done'} = {}) {
+  const page = await browser.newPage({viewport: {width: 1000, height: 900}});
+  t.after(() => page.close());
+  const said = [], waiting = [];
+  await page.exposeFunction('hear', raw => {
+    const {action, id, data} = JSON.parse(raw);
+    said.push({action, ...data});
+    const reply = action === 'read' ? answer(data.text) : action === 'check' ? agree : true;
+    if (id) waiting.push(page.evaluate(([i, v]) => window.pinkieTimetableAnswer(i, true, v), [id, reply]).catch(() => {}));
+  });
+  await page.addInitScript('if (window.top === window) window.pinkieTimetable = {postMessage: m => window.hear(m)};');
+  await page.route('**/*', route => {
+    const body = pages[new URL(route.request().url()).pathname];
+    return body ? route.fulfill({contentType: 'text/html; charset=utf-8', body: `<!DOCTYPE html>${body}`}) : route.fulfill({status: 404, body: ''});
+  });
+  page.on('load', () => page.evaluate(script).catch(() => {}));
+  await page.goto('http://school.test/');
+  const end = Date.now() + ms;
+  while (Date.now() < end && !said.some(one => one.action === until)) await new Promise(resolve => setTimeout(resolve, 100));
+  const one = name => said.find(item => item.action === name);
+  return {said, table: one('read')?.text || '', check: one('check'), courses: JSON.parse(one('courses')?.json || 'null'), slots: JSON.parse(one('slots')?.json || 'null'), toasts: said.filter(item => item.action === 'toast').map(item => item.text), page};
+}
+
+const HEAD = '<tr><th>节次</th><th>星期一</th><th>星期二</th><th>星期三</th><th>星期四</th><th>星期五</th><th>星期六</th><th>星期日</th></tr>';
+const TABLE = `<table border=1>${HEAD}
+<tr><td>第一节<br>08:00-08:45</td><td rowspan=2><div>高等数学★</div><div style="display:none">高等数学★<br>张伟<br>1-16周(单)<br>教三-201</div></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+<tr><td>第二节<br>08:55-09:40</td><td></td><td>大学英语<br>李敏<br>1-16周<br>外语楼302</td><td></td><td></td><td></td><td></td></tr></table>`;
+const ANSWER = JSON.stringify({courses: [
+  {name: '高等数学★', teacher: '张伟', room: '教三-201', day: 1, from: 1, to: 2, weeks: '1-16周(单)'},
+  {name: '大学英语', teacher: '李敏', room: '外语楼302', day: 3, from: 2, to: 2, weeks: '1-16周'},
+], slots: [{number: 1, start: '08:00', end: '08:45'}, {number: 2, start: '08:55', end: '09:40'}]});
+
+test('a table inside a frame, opened from the menu, with the details hidden in the cell', async t => {
+  const seen = await visit(t, {
+    '/': '<a href="#" onclick="return false">班级课表查询</a><a href="#" onclick="document.querySelector(\'iframe\').src=\'/kb\';return false">我的课表</a><iframe width=900 height=500></iframe>',
+    '/kb': TABLE,
+  }, {answer: text => { assert.match(text, /张伟 \/ 1-16周\(单\) \/ 教三-201/); return '好的：```json\n' + ANSWER + '\n```'; }});
+  assert.equal(seen.courses.length, 2, JSON.stringify(seen.toasts));
+  assert.deepEqual(seen.courses[0], {name: '高等数学', teacher: '张伟', position: '教三-201', day: 1, weeks: [1, 3, 5, 7, 9, 11, 13, 15], startSection: 1, endSection: 2});
+  assert.equal(seen.slots.length, 2);
+  assert.match(seen.check.text, /周一 1-2节 {2}高等数学 {2}教三-201/);
+});
+
+test('a menu entry that loads a new page', async t => {
+  const seen = await visit(t, {'/': '<ul><li><a href="/kb">学生课表查询</a></li></ul>', '/kb': TABLE}, {answer: () => ANSWER});
+  assert.equal(seen.courses?.length, 2, JSON.stringify(seen.toasts));
+});
+
+test('a week drawn with boxes', async t => {
+  const day = (n, name) => `<div style="position:absolute;left:${60 + n * 120}px;top:0;width:120px;height:30px">${name}</div>`;
+  const box = (n, y, h, text) => `<div style="position:absolute;left:${62 + n * 120}px;top:${y}px;width:112px;height:${h}px"><p>${text.join('</p><p>')}</p></div>`;
+  const seen = await visit(t, {'/': `<div style="position:relative;height:700px">${['周一', '周二', '周三', '周四', '周五', '周六', '周日'].map((name, n) => day(n, name)).join('')}
+    ${[1, 2, 3, 4].map(n => `<div style="position:absolute;left:0;top:${n * 60 - 20}px;width:50px;height:58px">${n}</div>`).join('')}
+    ${box(1, 40, 118, ['数据结构', '1-12周', '实验楼105'])}${box(4, 160, 118, ['体育', '操场'])}</div>`},
+  {answer: text => {
+    assert.match(text, /星期二 \| 高度 \d+-\d+ \| 数据结构 \/ 1-12周 \/ 实验楼105/);
+    assert.match(text, /星期五 \| [^\n]*体育/);
+    return JSON.stringify({courses: [{name: '数据结构', room: '实验楼105', day: 2, from: 1, to: 2, weeks: '1-12周'}, {name: '体育', room: '操场', day: 5, from: 3, to: 4, weeks: ''}], slots: []});
+  }});
+  assert.deepEqual(seen.courses?.map(course => [course.name, course.day, course.weeks.length]), [['数据结构', 2, 12], ['体育', 5, 0]], JSON.stringify(seen.toasts));
+});
+
+test('one class a line', async t => {
+  const seen = await visit(t, {'/': '<table><tr><th>课程名称</th><th>教师</th><th>上课时间</th><th>地点</th></tr><tr><td>大学物理</td><td>陈涛</td><td>周五 3-4节 1-16周</td><td>教一-阶梯1</td></tr></table>'},
+    {answer: () => JSON.stringify({courses: [{name: '大学物理', teacher: '陈涛', room: '教一-阶梯1', day: 5, from: 3, to: 4, weeks: '1-16周'}], slots: []})});
+  assert.equal(seen.courses?.[0].position, '教一-阶梯1', JSON.stringify(seen.toasts));
+});
+
+test('what the page does not say is not kept: invented classes, wrong days, made-up rooms and hours', async t => {
+  const seen = await visit(t, {'/': TABLE}, {answer: () => JSON.stringify({courses: [
+    {name: '大学英语', teacher: '王芳', room: '教九-999', day: 3, from: 2, to: 2, weeks: '1-16周'},
+    {name: '高等数学', day: 2, from: 1, to: 2}, {name: '量子力学', day: 1, from: 1, to: 2}, {name: '大学英语', day: 3, from: 0, to: 0},
+  ], slots: [{number: 1, start: '07:30', end: '08:15'}, {number: 2, start: '08:20', end: '09:05'}]})});
+  assert.deepEqual(seen.courses.map(course => [course.name, course.teacher, course.position]), [['大学英语', '', '']]);
+  assert.equal(seen.slots, null);
+  assert.match(seen.check.text, /另有 3 条和网页对不上/);
+});
+
+test('nothing is kept when the user says no, or when the model answers nonsense', async t => {
+  const no = await visit(t, {'/': TABLE}, {answer: () => ANSWER, agree: false, ms: 4000});
+  assert.equal(no.courses, null);
+  assert.equal(no.said.filter(one => one.action === 'read').length, 1, 'the same table is not read twice');
+  const nonsense = await visit(t, {'/': TABLE}, {answer: () => '抱歉，我不能处理。', ms: 4000});
+  assert.equal(nonsense.courses, null);
+  assert.ok(nonsense.toasts.some(text => /没读懂/.test(text)));
+});
+
+test('a page without a timetable: no wrong doors, no model, and the user is told what to do', async t => {
+  let read = 0;
+  const seen = await visit(t, {'/': `<a href="/other">班级课表</a><a href="/other">教室课表</a><a href="/other">成绩查询</a><table>${HEAD}<tr><td>第一节</td><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr></table>`, '/other': '走错了'}, {answer: () => { read++; return ANSWER; }, ms: 10_500});
+  assert.equal(read, 0);
+  assert.equal(new URL(seen.page.url()).pathname, '/');
+  assert.ok(seen.toasts.some(text => /打开有课表的那一页/.test(text)));
+});
