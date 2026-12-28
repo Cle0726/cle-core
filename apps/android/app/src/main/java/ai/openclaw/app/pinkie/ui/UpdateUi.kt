@@ -153,7 +153,8 @@ private fun UpdateBanner(
           ).fillMaxWidth()
           .glass(behind, Radii.card, elevation = 18.dp)
           .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { updater.open() }
-          .padding(horizontal = 16.dp, vertical = 10.dp),
+          // The buttons give the offer its height; a lone line of words needs the room itself.
+          .padding(horizontal = 16.dp, vertical = if (step == UpdateStep.Idle) 10.dp else 14.dp),
       verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
       when (step) {

@@ -27,6 +27,9 @@ internal class SystemInstaller(
   @Volatile
   private var current = 0
 
+  /** The system's question about the session being waited for, so it can be shown again. */
+  private var asking: Intent? = null
+
   private val receiver =
     object : BroadcastReceiver() {
       override fun onReceive(
@@ -61,6 +64,14 @@ internal class SystemInstaller(
       ContextCompat.registerReceiver(context, receiver, IntentFilter(ACTION_STATUS), ContextCompat.RECEIVER_NOT_EXPORTED)
       listening = true
     }
+    // Asked again while the system is still waiting: show the same question. A second session would leave
+    // the old dialog in front, where neither button does anything any more.
+    val question = asking
+    if (question != null && context.packageManager.packageInstaller.getSessionInfo(current) != null) {
+      context.startActivity(question)
+      return
+    }
+    asking = null
     try {
       withContext(Dispatchers.IO) { commit(apk) }
     } catch (_: IOException) {
@@ -112,10 +123,16 @@ internal class SystemInstaller(
       finish(UpdateProblem.INSTALL_FAILED)
       return
     }
-    context.startActivity(dialog.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    dialog.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    // One left over from before the app was restarted looks the same to the system, which would only bring
+    // that one forward instead of asking about this session.
+    dialog.identifier = "session-$current"
+    asking = dialog
+    context.startActivity(dialog)
   }
 
   private fun finish(problem: UpdateProblem?) {
+    asking = null
     waiting?.invoke(problem)
   }
 }
