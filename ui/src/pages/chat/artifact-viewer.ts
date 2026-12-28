@@ -625,7 +625,6 @@ export function createArtifactPreviewHelpers(ctx: ArtifactHostContext): Artifact
       stopPick();
       stopPick = undefined;
       pick?.setAttribute("aria-pressed", "false");
-      status.textContent = "";
     }
 
     function togglePick(): void {
@@ -640,11 +639,8 @@ export function createArtifactPreviewHelpers(ctx: ArtifactHostContext): Artifact
         return;
       }
       pick?.setAttribute("aria-pressed", "true");
-      status.textContent = "正在准备…";
+      status.textContent = "";
       stopPick = startPick(frame, {
-        onReady: () => {
-          status.textContent = "点一下你想改的地方；再按一次按钮取消。";
-        },
         onPick: (picked) => {
           const text = describePick(picked, item.title, item.path);
           finish();

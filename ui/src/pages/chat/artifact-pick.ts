@@ -97,7 +97,7 @@ function scrollerAt(node: Element | null): Element | null {
 /** 在这个预览框上开始点选。返回停止函数；停止后由调用方重画预览。 */
 export function startPick(
   frame: HTMLIFrameElement,
-  { onPick, onReady }: { onPick: (picked: PickedElement) => void; onReady: () => void },
+  { onPick }: { onPick: (picked: PickedElement) => void },
 ): () => void {
   const doc = frame.ownerDocument;
   const view = doc.defaultView;
@@ -107,7 +107,12 @@ export function startPick(
   const mark = doc.createElement("div");
   mark.className = "pinkie-art-pick-mark";
   mark.hidden = true;
-  layer.append(mark);
+  // 提示盖在预览底部，不另占一行，预览不会跟着跳一下。
+  const hint = doc.createElement("div");
+  hint.className = "pinkie-art-pick-hint";
+  hint.setAttribute("role", "status");
+  hint.textContent = "点一下想改的地方；再按一次按钮取消";
+  layer.append(mark, hint);
   let page: Document | null = null;
 
   const place = () => {
@@ -154,7 +159,6 @@ export function startPick(
     host?.append(layer);
     place();
     view?.addEventListener("resize", place);
-    onReady();
   };
   frame.addEventListener("load", onLoad);
   frame.setAttribute("sandbox", "allow-same-origin");

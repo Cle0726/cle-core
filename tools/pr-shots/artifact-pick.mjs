@@ -99,6 +99,7 @@ function describeViewer() {
     layer: box(".pinkie-art-pick-layer"),
     sandbox: frame?.getAttribute("sandbox"),
     status: document.querySelector(".pinkie-art-status")?.textContent,
+    hint: box(".pinkie-art-pick-hint"),
   };
 }
 
