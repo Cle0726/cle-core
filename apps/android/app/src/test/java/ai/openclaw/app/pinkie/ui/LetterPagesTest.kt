@@ -1,5 +1,6 @@
 package ai.openclaw.app.pinkie.ui
 
+import ai.openclaw.app.pinkie.PinkieDevice
 import ai.openclaw.app.pinkie.PocketFile
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -42,5 +43,12 @@ class LetterPagesTest {
       """.trimIndent()
     assertEquals(DailyLetter("早报", "带书", null), letterFromHistory(history))
     assertEquals(null, letterFromHistory("""{"messages":[]}"""))
+  }
+
+  @Test
+  fun exactLinkedComputerWinsOverSimilarIdsAndRecentAttempts() {
+    val first = PinkieDevice("a", "A", "desktop", online = true)
+    val linked = first.copy(id = "ba")
+    assertEquals(linked, computerOrder(listOf(first, linked), "ba", "a").first())
   }
 }

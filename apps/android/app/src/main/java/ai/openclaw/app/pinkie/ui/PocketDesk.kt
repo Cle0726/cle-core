@@ -445,7 +445,7 @@ private fun DeskEmpty(onReturn: () -> Unit) {
 }
 
 @Composable
-private fun Modifier.parcelTag(): Modifier {
+internal fun Modifier.parcelTag(): Modifier {
   val gold = stationeryGold()
   val paper = sheetPaper()
   return drawBehind {
