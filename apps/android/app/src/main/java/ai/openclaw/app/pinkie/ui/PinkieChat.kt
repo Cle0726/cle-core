@@ -100,6 +100,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -174,7 +175,7 @@ internal fun ChatPane(
   val mainKey by viewModel.mainSessionKey.collectAsState()
   val approvals by viewModel.execApprovals.collectAsState()
   val error by viewModel.chatError.collectAsState()
-  val draft = (LocalContext.current.applicationContext as NodeApp).pinkieDraft
+  val draft = (LocalContext.current.applicationContext as NodeApp).roomDrafts.of(sessionKey, mainKey)
   val touch = remember(sessionKey) { RibbonDrag() }
   var reading by remember(sessionKey) { mutableStateOf(false) }
   var floating by remember { mutableStateOf(0) }
@@ -321,6 +322,8 @@ private fun Messages(
       val thinking = if (tools.isEmpty() && streaming.isNullOrBlank()) running else 0
       buildChatTimeline(messages.filter(::showsSomething), thinking, tools, streaming, outboxItemsForSession(outbox, sessionKey, mainKey)).withVisibleReply()
     }
+  // A side chat starts empty: it says its name and offers a first line.
+  val side = LocalRoomLinks.current?.rooms?.firstOrNull { it.key == sessionKey }
   val failure by viewModel.chatError.collectAsState()
   var liveFrame by remember(sessionKey, mainKey) { mutableStateOf<ChatTimeline?>(null) }
   val timeline = if (failure.isNullOrBlank()) incoming.duringReplyHandoff(liveFrame) else incoming
@@ -355,6 +358,9 @@ private fun Messages(
   }
   val reader = rememberChatReaderScrollController(sessionKey = sessionKey, timeline = timeline, historyLoading = loading)
   TrackRibbon(reader.listState, sessionKey, timeline.items.isEmpty(), touch, onReading)
+  val places = (LocalContext.current.applicationContext as NodeApp).roomPlaces
+  // When each drawn line was said, so a place is found again by its line and not by its row.
+  val spoken = remember(sessionKey) { HashMap<Any, Long>() }
   // Lines already there when the chat opened stay put; only new ones rise in.
   val seen = remember(sessionKey) { HashSet<Any>() }
   // Opening a chat shows its newest line, not the last question with the answer under the composer.
@@ -363,7 +369,29 @@ private fun Messages(
     if (!landed && !loading && timeline.items.isNotEmpty()) {
       seen.addAll(timeline.items.map(::chatTimelineItemKey))
       landed = true
-      reader.jumpToLatest()
+      // Left while reading further up: back to that line, not to the newest.
+      val place = places.of(sessionKey)
+      if (place == null) reader.jumpToLatest() else reader.listState.scrollToItem(place.rowIn(timeline.items.map(::saidAt)), place.offset)
+    }
+  }
+  // What was just said is brought up and its answer followed, as on iPhone. Left to itself the reader
+  // keeps the question at the foot of the screen, with the answer out of sight below it.
+  var asked by remember(sessionKey) { mutableStateOf<String?>(null) }
+  LaunchedEffect(sessionKey, landed, timeline.latestUserMessageId) {
+    if (!landed) return@LaunchedEffect
+    val latest = timeline.latestUserMessageId.orEmpty()
+    if (asked != null && latest.isNotEmpty() && latest != asked) reader.jumpToLatest()
+    asked = latest
+  }
+  DisposableEffect(sessionKey) {
+    val state = reader.listState
+    onDispose {
+      // Still the last layout of the chat being left.
+      val line =
+        state.layoutInfo.visibleItemsInfo
+          .firstOrNull()
+          ?.key
+      if (landed) places.leave(sessionKey, state.firstVisibleItemIndex, state.firstVisibleItemScrollOffset, line?.let { spoken[it] })
     }
   }
   Box(modifier = Modifier.fillMaxSize()) {
@@ -380,6 +408,7 @@ private fun Messages(
       contentPadding = PaddingValues(horizontal = 14.dp, vertical = Space.M),
     ) {
       itemsIndexed(timeline.items, key = { _, item -> chatTimelineItemKey(item) }) { index, item ->
+        saidAt(item)?.let { spoken[chatTimelineItemKey(item)] = it }
         // Pinkie's finished reply replaces the text that was streaming, so it does not rise twice.
         val rises = !(item is ChatTimelineItem.Message && item.message.role != "user")
         val fresh = remember { landed && index < 2 && seen.add(chatTimelineItemKey(item)) && rises }
@@ -396,7 +425,7 @@ private fun Messages(
             is ChatTimelineItem.Message -> {
               MessageRow(item.message)
             }
-            is ChatTimelineItem.StreamingAssistant -> PinkieText(item.text, streaming = true)
+            is ChatTimelineItem.StreamingAssistant -> RoomReply(item.text) { PinkieText(it, streaming = true) }
             is ChatTimelineItem.PendingTools -> Working(toolStatusLabel(item.toolCalls, controlLabel), active = true)
             is ChatTimelineItem.OutboxCommand -> OutboxRow(item.item, onRetry = { viewModel.retryChatOutboxCommand(item.item.id) }, onDelete = { viewModel.deleteChatOutboxCommand(item.item.id) })
             // The tool row already says what is going on; takeover replaces assistant thinking.
@@ -411,6 +440,8 @@ private fun Messages(
           title = "正在读取对话…",
           modifier = Modifier.align(Alignment.Center).padding(horizontal = 20.dp, vertical = 16.dp).padding(bottom = bottom),
         )
+      } else if (side != null) {
+        RoomEmpty(side.title, side.about, sessionKey, viewModel, Modifier.align(Alignment.Center).padding(bottom = bottom))
       } else {
         Box(Modifier.fillMaxSize().padding(bottom = bottom), contentAlignment = Alignment.Center) {
           androidx.compose.material3.TextButton(onClick = onChats) {
@@ -520,6 +551,8 @@ internal fun automaticNote(text: String): String? {
   }
 }
 
+private fun saidAt(item: ChatTimelineItem): Long? = (item as? ChatTimelineItem.Message)?.message?.timestampMs
+
 @Composable
 private fun MessageRow(message: ChatMessage) {
   val texts = message.content.filter { it.type == "text" }.mapNotNull { it.text }
@@ -536,7 +569,7 @@ private fun MessageRow(message: ChatMessage) {
         files.forEach { SentFile(it) }
         if (text.isNotEmpty()) SelectionContainer { MyWords(text) }
       }
-    else -> PinkieText(text, streaming = false, pictures = pictures)
+    else -> RoomReply(text) { PinkieText(it, streaming = false, pictures = pictures) }
   }
 }
 
@@ -837,16 +870,17 @@ private fun Composer(
   val running by viewModel.pendingRunCount.collectAsState()
   val scope = rememberCoroutineScope()
   val app = LocalContext.current.applicationContext as NodeApp
-  val draft = app.pinkieDraft
+  val sessionKey by viewModel.chatSessionKey.collectAsState()
+  val mainKey by viewModel.mainSessionKey.collectAsState()
+  val draft = app.roomDrafts.of(sessionKey, mainKey)
   val input = draft.text
   val attachments = draft.files
   val resolver = app.contentResolver
-  val sessionKey by viewModel.chatSessionKey.collectAsState()
   val messages by viewModel.chatMessages.collectAsState()
   LaunchedEffect(messages) { draft.confirm(messages) }
   // Android may end the app while it is in the background; the words come back with the page.
-  var kept by rememberSaveable { mutableStateOf("") }
-  LaunchedEffect(Unit) {
+  var kept by rememberSaveable(sessionKey) { mutableStateOf("") }
+  LaunchedEffect(draft) {
     if (draft.text.isEmpty()) draft.text = kept
     snapshotFlow { draft.text }.collect { kept = it }
   }

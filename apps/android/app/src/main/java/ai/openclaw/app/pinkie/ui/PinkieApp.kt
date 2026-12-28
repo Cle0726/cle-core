@@ -52,7 +52,7 @@ fun PinkieApp(viewModel: MainViewModel) {
         if (session == null) {
           // Nothing typed under one account is left for the next.
           LaunchedEffect(Unit) {
-            app.pinkieDraft.clear()
+            app.roomDrafts.clear()
             app.directChat.clear()
             app.pinkieCards.invalidateTrust()
             app.pinkieMemory.invalidate()
