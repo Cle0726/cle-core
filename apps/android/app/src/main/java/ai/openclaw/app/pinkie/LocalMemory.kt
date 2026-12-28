@@ -171,6 +171,7 @@ class LocalMemory(
         try {
           val record = row.value
           val id = row.base?.id
+          val original = row.base?.copy(id = record.id)
           val other = if (id == null) page.records.firstOrNull { it.text == record.text && it.id !in claimed } else remote[id]
           if (row.deleted) {
             if (id != null && (other != null || !complete)) call("forget", buildJsonObject { put("id", id) }.toString())
@@ -178,10 +179,16 @@ class LocalMemory(
             continue
           }
           if (id != null && other == null) {
-            if (complete) outcomes[record.id] = if (row.base?.copy(id = record.id) == record) null else row.copy(base = null)
+            if (complete) outcomes[record.id] = if (original == record) null else row.copy(base = null)
             continue
           }
-          val dirty = row.base?.copy(id = record.id) != record
+          val dirty = original != record
+          if (id != null && other != null && dirty && other != row.base && record.updatedAt == other.updatedAt && record.text != other.text) {
+            // Equal clocks cannot order two incompatible edits. Keep both and link the pulled copy.
+            claimed.remove(id)
+            outcomes[record.id] = row.copy(base = null)
+            continue
+          }
           val saved =
             if (other == null || (id != null && dirty && (other == row.base || record.updatedAt > other.updatedAt))) {
               val args =

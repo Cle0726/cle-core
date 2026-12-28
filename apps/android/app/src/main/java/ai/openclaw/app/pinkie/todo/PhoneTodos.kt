@@ -215,7 +215,8 @@ class PhoneTodos(
     note: String = "",
     remind: List<Long>? = null,
   ): TodoReceipt {
-    val clean = title.trim().take(80)
+    val clean = title.trim()
+    if (clean.length > 80 || note.length > 500) throw PinkieException("请精简待办。")
     if (clean.isEmpty()) throw PinkieException("要写清是什么事。")
     if (remind != null && (remind.size > 3 || remind.any { it <= now() })) throw PinkieException("请核对提醒时间。")
     if (due < 0 || due in 1..now()) throw PinkieException("截止时间已经过了，请先核对日期。")
@@ -241,12 +242,13 @@ class PhoneTodos(
     note: String,
     remind: List<Long>? = null,
   ): TodoReceipt? {
-    val clean = title.trim().take(80)
+    val clean = title.trim()
+    if (clean.length > 80 || note.length > 500) throw PinkieException("请精简待办。")
     if (clean.isEmpty()) throw PinkieException("要写清是什么事。")
     return change(id) {
       if (remind != null && (remind.size > 3 || remind.any { at -> at <= now() })) throw PinkieException("请核对提醒时间。")
       val moved = due != it.due || timed != it.timed
-      if (moved && due in 1..now()) throw PinkieException("截止时间已经过了，请先核对日期。")
+      if (due < 0 || (moved && due in 1..now())) throw PinkieException("截止时间已经过了，请先核对日期。")
       it.copy(title = clean, note = note.trim().take(500), due = due, timed = timed, remind = remind?.distinct()?.sorted() ?: if (moved) defaultReminders(due, timed, now()) else it.remind)
     }
   }
@@ -358,7 +360,7 @@ class PhoneTodos(
     for (local in all()) {
       try {
         if (local.deleted) {
-          if (local.remoteId != null && local.remoteId in remote) {
+          if (local.remoteId != null && (local.remoteId in remote || (local.done && list.done.size >= 30))) {
             call("pinkie.todos.change") {
               put("id", local.remoteId)
               put("action", "remove")
@@ -370,7 +372,8 @@ class PhoneTodos(
         var theirs = local.remoteId?.let(remote::get)
         if (local.remoteId == null) {
           if (local.due in 1..now()) continue
-          theirs = list.items.firstOrNull { it.id !in claimed && it.title == local.title && it.due == local.due }
+          theirs = list.items.firstOrNull { it.title == local.title && it.due == local.due }
+          if (theirs != null && theirs.id in claimed) continue
           if (theirs == null) {
             // The computer takes no date that has passed; such a one stays on the phone.
             val added =
@@ -384,6 +387,7 @@ class PhoneTodos(
                   },
                 ).item
             if (!claimed.add(added.id)) continue
+            if (local.note.isNotBlank() && added.note.isNotBlank() && local.note != added.note) continue
             // Checkpoint before a second RPC so an interrupted "done" cannot create another copy.
             val linked = local.copy(remoteId = added.id, base = added.fields, remind = added.remind)
             apply(local, linked)
@@ -393,15 +397,13 @@ class PhoneTodos(
             }
             continue
           }
+          // A first match with conflicting notes must not discard either person's text.
+          if (local.note.isNotBlank() && theirs.note.isNotBlank() && local.note != theirs.note) continue
           claimed += theirs.id
         }
         if (theirs == null) {
           // Gone there. Finished ones only drop off the computer's short list, so they stay.
-          if (!local.done && local.fields == local.base) {
-            apply(local, null)
-          } else if (!local.done) {
-            apply(local, local.copy(remoteId = null, base = null))
-          }
+          if (!local.done && local.fields == local.base) apply(local, null)
           continue
         }
         val base = local.base ?: theirs.fields

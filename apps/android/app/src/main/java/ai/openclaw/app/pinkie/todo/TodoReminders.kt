@@ -17,6 +17,9 @@ import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.edit
+import java.time.Instant
+import java.time.ZoneId
+import java.time.temporal.ChronoUnit
 import kotlin.concurrent.thread
 
 private const val CHANNEL_ID = "pinkie.todos"
@@ -130,11 +133,32 @@ internal fun filterRung(
     lines.filterNot { line ->
       todos.any { item ->
         val last = rang(item.id)
-        last > 0 && last >= (item.remind.lastOrNull { it <= card.at } ?: Long.MAX_VALUE) &&
-          (if (item.due > 0) line.startsWith(item.title + "：") && "截止" in line else line == item.title + if (item.note.isBlank()) "" else "（${item.note}）")
+        val scheduled = item.remind.lastOrNull { it <= card.at }
+        scheduled != null && last >= scheduled && line == desktopReminder(item, card.at)
       }
     }
   if (kept.isEmpty()) return null
   if (kept.size == lines.size) return card
   return card.copy(title = "${kept.size} 件事快到时间了", body = kept.joinToString("\n"))
+}
+
+private fun desktopReminder(
+  item: Todo,
+  at: Long,
+): String {
+  val note = if (item.note.isBlank()) "" else "（${item.note}）"
+  if (item.due <= 0) return item.title + note
+  val zone = ZoneId.systemDefault()
+  val today = Instant.ofEpochMilli(at).atZone(zone).toLocalDate()
+  val due = Instant.ofEpochMilli(item.due).atZone(zone).toLocalDate()
+  val day =
+    when (ChronoUnit.DAYS.between(today, due)) {
+      -1L -> "昨天"
+      0L -> "今天"
+      1L -> "明天"
+      2L -> "后天"
+      else -> "${due.monthValue}月${due.dayOfMonth}日"
+    }
+  val time = if (item.timed) " " + formatDue(item.due, true, zone).takeLast(5) else ""
+  return item.title + "：" + day + time + (if (item.due < at) "已经截止" else "截止") + note
 }
