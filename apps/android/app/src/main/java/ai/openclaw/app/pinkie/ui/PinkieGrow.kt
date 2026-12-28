@@ -28,5 +28,9 @@ internal data class Grown(
     size: Size,
     layoutDirection: LayoutDirection,
     density: Density,
-  ): Outline = Outline.Generic(Path().apply { addRoundRect(RoundRect(rect, CornerRadius(radius))) })
+  ): Outline {
+    // Before the first layout there is no rectangle yet, and a border around nothing crashes.
+    val cut = if (rect.width < 1f || rect.height < 1f) Rect(Offset.Zero, size) else rect
+    return Outline.Generic(Path().apply { addRoundRect(RoundRect(cut, CornerRadius(radius))) })
+  }
 }
