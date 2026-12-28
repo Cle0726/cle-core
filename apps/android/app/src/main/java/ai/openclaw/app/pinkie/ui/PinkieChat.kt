@@ -167,7 +167,11 @@ internal fun ChatPane(
     val bar = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 68.dp
     val under by animateDpAsState(if (activeDesk) bar else 0.dp, Motion.travel(Dp.VisibilityThreshold), label = "under the bar")
     var chip by remember { mutableStateOf(0) }
-    val wordy = viewModel.chatMessages.collectAsState().value.isNotEmpty()
+    val wordy =
+      viewModel.chatMessages
+        .collectAsState()
+        .value
+        .isNotEmpty()
     Column(
       modifier =
         Modifier

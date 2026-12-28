@@ -168,6 +168,7 @@ internal fun HomeScreen(
   }
 
   val behind = rememberHazeState()
+  val sheets = remember { Cover() }
   val foldDesk: (Boolean) -> Unit = { next ->
     if (enoughRoom && cards.isEmpty() && approvals.isEmpty()) {
       expandedSince = if (next) 0L else start
@@ -188,136 +189,138 @@ internal fun HomeScreen(
   }
   val home: @Composable () -> Unit = {
     Box(modifier = Modifier.fillMaxSize()) {
-      BackHandler(enabled = tab != HomeTab.CHAT) { tab = HomeTab.CHAT }
-      if (directMode) {
-        DirectChatPane(
-          app = app,
-          state = directState,
-          timetable = table,
-          behind = behind,
-          notice = { member?.let { UsageNotice(it, behind) { plans = true } } },
-          onSchedule = { app.timetable.shown.value = true },
-          onComputers = onComputers,
-          schedule = { NextClass(table) { app.timetable.shown.value = true } },
-        )
-      } else {
-        ChatPane(
-          activeDesk = activeDesk,
-          expanded = expanded,
-          onFold = foldDesk,
-          schedule = { NextClass(table) { app.timetable.shown.value = true } },
-          viewModel = viewModel,
-          cards = cards,
-          answers = app.pinkieCards,
-          behind = behind,
-          onOpenCard = { openCard = it },
-          notice = {
-            Column(modifier = Modifier.onPage(HomeTab.CHAT), verticalArrangement = Arrangement.spacedBy(6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-              if (!connection.isConnected) {
-                Text(
-                  "电脑未在线 · 点此先用手机直连聊天",
-                  style = MaterialTheme.typography.labelMedium,
-                  color = LocalGlass.current.ink,
-                  modifier =
-                    Modifier
-                      .clip(Radii.cell)
-                      .background(LocalGlass.current.glassFallback)
-                      .clickable { preferPhoneChat = true }
-                      .padding(horizontal = 14.dp, vertical = 8.dp),
+      Box(modifier = Modifier.fillMaxSize().outOfFocus(sheets)) {
+        BackHandler(enabled = tab != HomeTab.CHAT) { tab = HomeTab.CHAT }
+        if (directMode) {
+          DirectChatPane(
+            app = app,
+            state = directState,
+            timetable = table,
+            behind = behind,
+            notice = { member?.let { UsageNotice(it, behind) { plans = true } } },
+            onSchedule = { app.timetable.shown.value = true },
+            onComputers = onComputers,
+            schedule = { NextClass(table) { app.timetable.shown.value = true } },
+          )
+        } else {
+          ChatPane(
+            activeDesk = activeDesk,
+            expanded = expanded,
+            onFold = foldDesk,
+            schedule = { NextClass(table) { app.timetable.shown.value = true } },
+            viewModel = viewModel,
+            cards = cards,
+            answers = app.pinkieCards,
+            behind = behind,
+            onOpenCard = { openCard = it },
+            notice = {
+              Column(modifier = Modifier.onPage(HomeTab.CHAT), verticalArrangement = Arrangement.spacedBy(6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                if (!connection.isConnected) {
+                  Text(
+                    "电脑未在线 · 点此先用手机直连聊天",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = LocalGlass.current.ink,
+                    modifier =
+                      Modifier
+                        .clip(Radii.cell)
+                        .background(LocalGlass.current.glassFallback)
+                        .clickable { preferPhoneChat = true }
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                  )
+                }
+                member?.let { UsageNotice(it, behind) { plans = true } }
+              }
+            },
+            ongoing = running > 0 || live.working != null,
+            controlLabel = if (connection.isConnected && live.control != null) liveLabel(live) else null,
+            onChats = { sheet = HomeSheet.SESSIONS },
+            onSchedule = { app.timetable.shown.value = true },
+          ) {
+            Desk(
+              live = app.liveScreen,
+              connected = connection.isConnected,
+              watching = watching && activeDesk,
+              expanded = expanded,
+              task = if (running > 0) toolStatusLabel(tools) else null,
+              onSessions = { sheet = HomeSheet.SESSIONS },
+              onFold = foldDesk,
+              onOpen = { fullScreen = true },
+              onTakeOver = {
+                takeOnOpen = true
+                fullScreen = true
+              },
+            )
+          }
+        }
+        // The other pages, side by side with the chat; the bar and the dock stay where they are.
+        DeckPage(HomeTab.WORK) {
+          val session by viewModel.chatSessionKey.collectAsState()
+          val streaming by viewModel.chatStreamingAssistantText.collectAsState()
+          GlassSheet(behind = behind, onClose = { tab = HomeTab.CHAT }, title = "工作台") {
+            if (!connection.isConnected) {
+              NoComputer(onComputers)
+            } else {
+              androidx.compose.runtime.key(session, connection.isConnected) {
+                Workbench(
+                  app = app,
+                  viewModel = viewModel,
+                  session = session,
+                  connected = connection.isConnected,
+                  foreground = lifecycle == Lifecycle.State.RESUMED,
+                  pending = running > 0,
+                  status = toolStatusLabel(tools),
+                  waiting = cards.size + approvals.size,
+                  pick = {
+                    tab = HomeTab.CHAT
+                    pick(it)
+                  },
+                  onReturn = { tab = HomeTab.CHAT },
+                  onTake = {
+                    takeOnOpen = true
+                    fullScreen = true
+                  },
+                  replying = !streaming.isNullOrBlank(),
                 )
               }
-              member?.let { UsageNotice(it, behind) { plans = true } }
-            }
-          },
-          ongoing = running > 0 || live.working != null,
-          controlLabel = if (connection.isConnected && live.control != null) liveLabel(live) else null,
-          onChats = { sheet = HomeSheet.SESSIONS },
-          onSchedule = { app.timetable.shown.value = true },
-        ) {
-          Desk(
-            live = app.liveScreen,
-            connected = connection.isConnected,
-            watching = watching && activeDesk,
-            expanded = expanded,
-            task = if (running > 0) toolStatusLabel(tools) else null,
-            onSessions = { sheet = HomeSheet.SESSIONS },
-            onFold = foldDesk,
-            onOpen = { fullScreen = true },
-            onTakeOver = {
-              takeOnOpen = true
-              fullScreen = true
-            },
-          )
-        }
-      }
-      // The other pages, side by side with the chat; the bar and the dock stay where they are.
-      DeckPage(HomeTab.WORK) {
-        val session by viewModel.chatSessionKey.collectAsState()
-        val streaming by viewModel.chatStreamingAssistantText.collectAsState()
-        GlassSheet(behind = behind, onClose = { tab = HomeTab.CHAT }, title = "工作台") {
-          if (!connection.isConnected) {
-            NoComputer(onComputers)
-          } else {
-            androidx.compose.runtime.key(session, connection.isConnected) {
-              Workbench(
-                app = app,
-                viewModel = viewModel,
-                session = session,
-                connected = connection.isConnected,
-                foreground = lifecycle == Lifecycle.State.RESUMED,
-                pending = running > 0,
-                status = toolStatusLabel(tools),
-                waiting = cards.size + approvals.size,
-                pick = {
-                  tab = HomeTab.CHAT
-                  pick(it)
-                },
-                onReturn = { tab = HomeTab.CHAT },
-                onTake = {
-                  takeOnOpen = true
-                  fullScreen = true
-                },
-                replying = !streaming.isNullOrBlank(),
-              )
             }
           }
         }
-      }
-      DeckPage(HomeTab.MEMORY) {
-        MemorySheet(app = app, viewModel = viewModel, connected = connection.isConnected, behind = behind, onClose = { tab = HomeTab.CHAT })
-      }
-      HomeBar(
-        pending = running > 0,
-        live = live,
-        cards = cards,
-        approval = approvals.isNotEmpty(),
-        tool = tools.lastOrNull()?.name,
-        action = memoryAction(tools.lastOrNull()),
-        viewModel = viewModel,
-        connected = connection.isConnected,
-        directMode = directMode,
-        directState = directState,
-        behind = behind,
-        onSessions = { sheet = HomeSheet.SESSIONS },
-        onScreen = { fullScreen = true },
-        onComputers = onComputers,
-        onMenu = { sheet = HomeSheet.MENU },
-      )
-      if (activeDesk && !expanded && watching) {
-        BoxWithConstraints(
-          modifier =
-            Modifier
-              .fillMaxSize()
-              .statusBarsPadding()
-              .navigationBarsPadding()
-              .imePadding()
-              .padding(top = 130.dp, bottom = 82.dp),
-          contentAlignment = Alignment.TopEnd,
-        ) {
-          if (maxHeight >= 118.dp) {
-            LiveMiniWindow(live = app.liveScreen, room = IntSize(constraints.maxWidth, constraints.maxHeight), onOpen = { fullScreen = true }, onClose = {
-              hiddenSince = start
-            })
+        DeckPage(HomeTab.MEMORY) {
+          MemorySheet(app = app, viewModel = viewModel, connected = connection.isConnected, behind = behind, onClose = { tab = HomeTab.CHAT })
+        }
+        HomeBar(
+          pending = running > 0,
+          live = live,
+          cards = cards,
+          approval = approvals.isNotEmpty(),
+          tool = tools.lastOrNull()?.name,
+          action = memoryAction(tools.lastOrNull()),
+          viewModel = viewModel,
+          connected = connection.isConnected,
+          directMode = directMode,
+          directState = directState,
+          behind = behind,
+          onSessions = { sheet = HomeSheet.SESSIONS },
+          onScreen = { fullScreen = true },
+          onComputers = onComputers,
+          onMenu = { sheet = HomeSheet.MENU },
+        )
+        if (activeDesk && !expanded && watching) {
+          BoxWithConstraints(
+            modifier =
+              Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .imePadding()
+                .padding(top = 130.dp, bottom = 82.dp),
+            contentAlignment = Alignment.TopEnd,
+          ) {
+            if (maxHeight >= 118.dp) {
+              LiveMiniWindow(live = app.liveScreen, room = IntSize(constraints.maxWidth, constraints.maxHeight), onOpen = { fullScreen = true }, onClose = {
+                hiddenSince = start
+              })
+            }
           }
         }
       }
@@ -390,7 +393,7 @@ internal fun HomeScreen(
       }
     }
   }
-  CompositionLocalProvider(LocalDeck provides deck) {
+  CompositionLocalProvider(LocalDeck provides deck, LocalCover provides sheets) {
     PageStack(page = cover, onBack = uncover, under = home) { shown ->
       when (shown) {
         HomeCover.SCREEN -> LiveFullScreen(live = app.liveScreen, takeOnOpen = takeOnOpen, onClose = uncover)

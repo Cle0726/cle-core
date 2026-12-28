@@ -1,12 +1,14 @@
 package ai.openclaw.app.pinkie.ui
 
 import ai.openclaw.app.R
+import android.app.ActivityManager
 import android.os.Build
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.VisibilityThreshold
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -53,24 +55,31 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.VisualTransformation
@@ -138,7 +147,8 @@ internal val dayGlass: GlassColors
       line = Color(0xFF26354E).copy(alpha = 0.10f),
       ok = Color(0xFF167856),
       shadow = Color(0xFF24345B).copy(alpha = 0.15f),
-      scrim = Color(0xFF13233E).copy(alpha = 0.18f),
+      // A warm shade that lets the page show through; the blur of the page does the rest.
+      scrim = Color(0xFF2C2729).copy(alpha = 0.20f),
       bubble = Color.White.copy(alpha = 0.92f),
       float = Color(0xFFFEFDFD),
     )
@@ -457,6 +467,38 @@ internal fun GlassField(
 /** Set on a page of the home screen: what would be a sheet is laid out as the page, under [LocalSheetPage]'s title. */
 internal val LocalSheetPage = compositionLocalOf<String?> { null }
 
+/** How much sheet lies over the home page; the page behind goes out of focus by as much. */
+internal class Cover {
+  private val layers = mutableStateMapOf<Any, Float>()
+  val depth: Float
+    get() = layers.values.maxOrNull() ?: 0f
+
+  fun set(
+    layer: Any,
+    value: Float,
+  ) {
+    layers[layer] = value
+  }
+
+  fun clear(layer: Any) {
+    layers.remove(layer)
+  }
+}
+
+internal val LocalCover = staticCompositionLocalOf<Cover?> { null }
+
+/** The page under a sheet. Low-memory phones keep the shade alone. */
+@Composable
+internal fun Modifier.outOfFocus(cover: Cover): Modifier {
+  val context = LocalContext.current
+  val modest = remember(context) { context.getSystemService(ActivityManager::class.java)?.isLowRamDevice == true }
+  if (modest) return this
+  return graphicsLayer {
+    val radius = 14.dp.toPx() * cover.depth
+    renderEffect = if (radius > 0.5f) BlurEffect(radius, radius, TileMode.Clamp) else null
+  }
+}
+
 /**
  * Panel that rises from the bottom; what is behind stays visible through it. It follows the finger
  * down, springs back when let go early, and closes when pulled or flicked far enough.
@@ -487,14 +529,6 @@ internal fun GlassSheet(
     }
     return
   }
-  val canBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-  val scrimStyle =
-    HazeStyle(
-      backgroundColor = colors.base,
-      tint = HazeTint(colors.scrim),
-      blurRadius = if (canBlur) 16.dp else 0.dp,
-      noiseFactor = 0f,
-    )
   val leaving = LocalLeaving.current
   val shown = remember { MutableTransitionState(false) }
   val pull = rememberSheetPull(onClose)
@@ -503,6 +537,12 @@ internal fun GlassSheet(
     if (!leaving) pull.reset()
   }
   SideEffect { pull.leaving = leaving }
+  val cover = LocalCover.current
+  val layer = remember { Any() }
+  // Read off the composition: the page behind follows every frame without the sheet being rebuilt.
+  val risen = animateFloatAsState(if (shown.targetState) 1f else 0f, Motion.fade(), label = "cover")
+  LaunchedEffect(cover) { snapshotFlow { risen.value * (1f - pull.fraction) }.collect { cover?.set(layer, it) } }
+  DisposableEffect(cover) { onDispose { cover?.clear(layer) } }
   PredictiveBackHandler(enabled = !leaving) { progress ->
     try {
       progress.collect { pull.peek(it.progress) }
@@ -518,7 +558,7 @@ internal fun GlassSheet(
         Modifier
           .fillMaxSize()
           .graphicsLayer { alpha = 1f - pull.fraction }
-          .hazeEffect(state = behind, style = scrimStyle)
+          .background(colors.scrim)
           .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClickLabel = "关闭", onClick = pull::dismiss),
       )
     }
