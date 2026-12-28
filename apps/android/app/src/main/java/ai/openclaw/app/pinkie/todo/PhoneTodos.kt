@@ -36,7 +36,7 @@ private const val DAY = 24 * HOUR
 private val DAY_TIME = DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm", Locale.ROOT).withResolverStyle(ResolverStyle.STRICT)
 private val NEW_TODO = Regex("""<todo>\s*(\{[^<>]*})\s*</todo>""")
 private val MARKS = listOf("<todo", "</todo", "<remember", "</remember")
-private val CONFIRM = Regex("记下|记好|记住了|已记|已保存|已添加|已安排|会提醒|记上了")
+private val CONFIRM = Regex("记下[了啦咯]|记好[了啦]|记住[了啦]|帮你记下|已记|已保存|已添加|已安排|会提醒|记上了")
 
 @Serializable
 private data class AskedTodo(
@@ -178,6 +178,23 @@ internal fun streamingReply(reply: String): String = visibleReply(reply).substri
 
 private fun String.substringBeforeConfirmation(): String = CONFIRM.find(this)?.let { take(it.range.first) } ?: this
 
+/** Keep complete sentences before a failed save, without promising that it succeeded. */
+internal fun unsavedReply(body: String): String {
+  val promise = CONFIRM.find(body)
+  val kept =
+    if (promise == null) {
+      body
+    } else {
+      val prefix = body.take(promise.range.first)
+      prefix.take(prefix.indexOfLast { it in "。！？\n" } + 1).trimEnd()
+    }
+  return when {
+    kept.trimEnd('。', '！', '，') in setOf("", "好", "好的", "收到", "没问题") -> "没记上。"
+    promise == null -> kept
+    else -> "$kept\n没记上。"
+  }
+}
+
 /** The user's things to do. They work with neither the network nor the computer. */
 class PhoneTodos(
   file: File,
@@ -220,13 +237,22 @@ class PhoneTodos(
     if (clean.isEmpty()) throw PinkieException("要写清是什么事。")
     if (remind != null && (remind.size > 3 || remind.any { it <= now() })) throw PinkieException("请核对提醒时间。")
     if (due < 0 || due in 1..now()) throw PinkieException("截止时间已经过了，请先核对日期。")
-    synchronized(this) {
-      // Said twice is still one thing to do.
-      stored.items.firstOrNull { !it.deleted && !it.done && it.title == clean && it.due == due }?.let { return TodoReceipt(it, it) }
-      val todo = Todo(UUID.randomUUID().toString(), clean, note.trim().take(500), due, timed, remind?.distinct()?.sorted() ?: defaultReminders(due, timed, now()), createdAt = now())
-      save(stored.copy(items = stored.items + todo))
-      return TodoReceipt(null, todo)
-    }
+    val todo = Todo(UUID.randomUUID().toString(), clean, note.trim(), due, timed, remind?.distinct()?.sorted() ?: defaultReminders(due, timed, now()), createdAt = now())
+    return append(listOf(todo)).single()
+  }
+
+  /** Validate a whole reply before publishing any part of it. */
+  @Synchronized
+  private fun append(batch: List<Todo>): List<TodoReceipt> {
+    val next = stored.items.toMutableList()
+    val receipts =
+      batch.map { todo ->
+        val same = next.firstOrNull { !it.deleted && !it.done && it.title == todo.title && it.due == todo.due }
+        if (same == null) next.add(todo)
+        TodoReceipt(same, same ?: todo)
+      }
+    save(stored.copy(items = next))
+    return receipts
   }
 
   fun setDone(
@@ -278,9 +304,9 @@ class PhoneTodos(
     val body = visibleReply(reply)
     val tail = reply.drop(body.length).trim()
     _lastSaved.value = emptyList()
-    if (tail.isEmpty()) return if (CONFIRM.containsMatchIn(body)) "没记上。" else body
+    if (tail.isEmpty()) return if (CONFIRM.containsMatchIn(body)) unsavedReply(body) else body
     val marks = NEW_TODO.findAll(tail).toList()
-    if (marks.isEmpty() || NEW_TODO.replace(tail, "").isNotBlank() || (body.isNotEmpty() && !reply.drop(body.length).startsWith("\n"))) return "没记上。"
+    if (marks.isEmpty() || NEW_TODO.replace(tail, "").isNotBlank() || (body.isNotEmpty() && !reply.drop(body.length).startsWith("\n"))) return unsavedReply(body)
     return try {
       val parsed =
         marks.map { mark ->
@@ -289,12 +315,13 @@ class PhoneTodos(
           require(asked.title.isNotBlank() && asked.title.length <= 80 && asked.note.length <= 500 && (due.first == 0L || due.first > now()))
           val times = asked.remind?.map { value -> requireNotNull(parseDue(value)?.takeIf { it.second && it.first > now() }).first }
           require((times?.size ?: 0) <= 3)
-          Triple(asked, due, times)
+          val reminders = times?.distinct()?.sorted() ?: defaultReminders(due.first, due.second, now())
+          Todo(UUID.randomUUID().toString(), asked.title.trim(), asked.note.trim(), due.first, due.second, reminders, createdAt = now())
         }
-      _lastSaved.value = parsed.map { (asked, due, times) -> add(asked.title, due.first, due.second, asked.note, times) }
+      _lastSaved.value = append(parsed)
       body.ifBlank { "记下了。" }
     } catch (_: Exception) {
-      "没记上。"
+      unsavedReply(body)
     }
   }
 

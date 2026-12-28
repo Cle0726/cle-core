@@ -1,5 +1,6 @@
 package ai.openclaw.app.pinkie
 
+import ai.openclaw.app.pinkie.todo.unsavedReply
 import ai.openclaw.app.pinkie.todo.visibleReply
 import android.util.AtomicFile
 import kotlinx.coroutines.CancellationException
@@ -142,14 +143,14 @@ class LocalMemory(
     if (!reply.contains("<remember", ignoreCase = true)) return otherwise(reply)
     val body = visibleReply(reply)
     val tail = reply.drop(body.length)
-    val match = rememberTag.matchEntire(tail.trim()) ?: return "没记上。"
-    if (body.isNotEmpty() && !tail.startsWith("\n")) return "没记上。"
-    if (!Regex("记住|记一下|记得|记下来|记下|记着|以后|偏好|称呼我|叫我|remember", RegexOption.IGNORE_CASE).containsMatchIn(user)) return "没记上。"
+    val match = rememberTag.matchEntire(tail.trim()) ?: return unsavedReply(body)
+    if (body.isNotEmpty() && !tail.startsWith("\n")) return unsavedReply(body)
+    if (!Regex("记住|记一下|记得|记下来|记下|记着|以后|偏好|称呼我|叫我|remember", RegexOption.IGNORE_CASE).containsMatchIn(user)) return unsavedReply(body)
     return try {
       save(match.groupValues[1])
       body.ifBlank { "记住了。" }
     } catch (_: PinkieException) {
-      "没记上。"
+      unsavedReply(body)
     }
   }
 
