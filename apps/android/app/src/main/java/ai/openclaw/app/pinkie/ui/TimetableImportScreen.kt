@@ -207,6 +207,8 @@ internal fun TimetableImportScreen(
             !page.listens -> "请先更新手机的系统网页组件（WebView）"
             state.reading -> "找到课表，正在读…"
             state.trouble != null -> state.trouble.orEmpty()
+            // Saved, and about to leave this page: nothing left to read or to press.
+            state.finished -> "已导入"
             signedIn -> state.message ?: "正在读取课表…"
             trouble != null -> trouble.orEmpty()
             scanning -> "微信扫码登录后自动导入"
@@ -244,7 +246,7 @@ internal fun TimetableImportScreen(
           }
         }
         // Pages that did not give the classes by themselves: the user opens the right one and asks again.
-        if (signedIn && !(state.running && adapter.readsAnywhere) && !state.reading && state.trouble == null) {
+        if (signedIn && !state.finished && !(state.running && adapter.readsAnywhere) && !state.reading && state.trouble == null) {
           MainPill(text = "导入课表", enabled = page.progress == 100, modifier = Modifier.fillMaxWidth()) { read(TimetableImport.Asking.Everything) }
         }
       }
