@@ -28,6 +28,7 @@ struct PinkieCard: Codable, Equatable, Identifiable, Sendable {
     var multiSelect: Bool?
     var state: String?
     var session: String?
+    var at: Int64? = nil
 
     var what: Kind {
         switch self.kind {
@@ -60,6 +61,7 @@ final class PinkieCards {
     @ObservationIgnored private var trustEpoch = 0
     /// The daily morning and evening report. Nil until the computer has said.
     private(set) var briefing: Bool?
+    @ObservationIgnored weak var todos: PhoneTodos?
     private let request: PinkieRequest
     @ObservationIgnored private var pushedTimetable: Timetable?
     @ObservationIgnored private var hadClasses = false
@@ -70,8 +72,11 @@ final class PinkieCards {
 
     func refresh() async throws {
         struct Listed: Decodable { var cards: [PinkieCard] }
+        let epoch = self.trustEpoch
         let data = try await self.request("pinkie.cards.list", "{}", 20)
-        let cards = try JSONDecoder().decode(Listed.self, from: data).cards.filter { ($0.state ?? "waiting") == "waiting" && !self.answered.contains($0.id) }
+        let delivered = self.todos == nil ? Set<String>() : await TodoNotifications.delivered()
+        guard epoch == self.trustEpoch else { return }
+        let cards = try JSONDecoder().decode(Listed.self, from: data).cards.compactMap { TodoNotifications.filter($0, items: self.todos?.items ?? [], delivered: delivered) }.filter { ($0.state ?? "waiting") == "waiting" && !self.answered.contains($0.id) }
         if cards != self.waiting { self.waiting = cards }
         try await self.refreshCommands()
     }
