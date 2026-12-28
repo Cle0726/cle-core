@@ -4,6 +4,8 @@ import ai.openclaw.app.BuildConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -107,17 +109,46 @@ class PinkieAccountApi(
   private val client: OkHttpClient =
     OkHttpClient
       .Builder()
-      .callTimeout(20, TimeUnit.SECONDS)
+      .connectTimeout(20, TimeUnit.SECONDS)
+      .readTimeout(30, TimeUnit.SECONDS)
+      .writeTimeout(20, TimeUnit.SECONDS)
+      .callTimeout(35, TimeUnit.SECONDS)
+      .retryOnConnectionFailure(true)
       .followRedirects(false)
       .build(),
+  private val retryDelayMs: Long = 600L,
 ) {
   companion object {
     private const val JOIN = """{"type":"pinkie.join"}"""
-    private const val JOIN_WAIT_MS = 15_000L
+    private const val JOIN_WAIT_MS = 30_000L
 
     // Opening a tier asks the account service several times; a short limit would report a failure that did not happen.
     private const val REDEEM_WAIT_S = 45L
-    private const val PHONE_MODEL = "hy4-flash"
+    private const val STREAM_CONNECT_TIMEOUT_S = 25L
+    private const val STREAM_READ_TIMEOUT_S = 120L
+    private const val STREAM_CALL_TIMEOUT_S = 240L
+    private const val PRIMARY_NETWORK_RETRIES = 2
+    private const val MAX_CONSECUTIVE_NETWORK_DROPS = 5
+
+    // Strictly lightweight-only multi-provider chain for standalone phone chat & fallback (never heavy/paid flagships).
+    internal val PHONE_LIGHT_MODELS =
+      listOf(
+        "hy4-flash",
+        "deepseek-v4-flash",
+        "qwen3.7-flash",
+        "gemini-3-flash-preview",
+        "flash",
+        "@cf/zai-org/glm-4.7-flash",
+        "qwen3.8-flash",
+        "deepseek-flash",
+        "glm-5.3-flash",
+        "minimax-m3.1-flash",
+        "minimax-m3",
+        "deepseek-v4.1-flash",
+        "glm-4.5-flash",
+        "auto-fast",
+        "spark-x2.6",
+      )
   }
 
   private val base = baseUrl.toHttpUrl()
@@ -285,7 +316,23 @@ class PinkieAccountApi(
       temperature = 0.0,
     ) {}
 
-  /** Multi-turn streaming chat with the official phone model, without requiring a computer. */
+  private sealed interface StreamOutcome {
+    data class Ok(
+      val text: String,
+    ) : StreamOutcome
+
+    data class RetryableHttp(
+      val error: PinkieException,
+    ) : StreamOutcome
+
+    data class NetworkDrop(
+      val error: PinkieException,
+    ) : StreamOutcome
+
+    object EmptyReply : StreamOutcome
+  }
+
+  /** Multi-turn streaming chat with the official phone lightweight chain, reconnecting on drops and degrading on errors. */
   suspend fun chatStream(
     session: PinkieSession,
     messages: List<DirectChatTurn>,
@@ -301,9 +348,61 @@ class PinkieAccountApi(
           }
         },
       )
+    val streamClient =
+      client
+        .newBuilder()
+        .connectTimeout(STREAM_CONNECT_TIMEOUT_S, TimeUnit.SECONDS)
+        .readTimeout(STREAM_READ_TIMEOUT_S, TimeUnit.SECONDS)
+        .callTimeout(STREAM_CALL_TIMEOUT_S, TimeUnit.SECONDS)
+        .retryOnConnectionFailure(true)
+        .build()
+
+    var lastError: PinkieException? = null
+    var consecutiveNetworkDrops = 0
+
+    for ((index, model) in PHONE_LIGHT_MODELS.withIndex()) {
+      val maxModelTries = if (index == 0) 1 + PRIMARY_NETWORK_RETRIES else 1
+      var modelTry = 0
+      while (modelTry < maxModelTries) {
+        modelTry++
+        when (val outcome = streamOnce(streamClient, session, model, encodedMessages, temperature, onDelta)) {
+          is StreamOutcome.Ok -> return outcome.text
+          is StreamOutcome.RetryableHttp -> {
+            consecutiveNetworkDrops = 0
+            lastError = outcome.error
+            break
+          }
+          StreamOutcome.EmptyReply -> {
+            consecutiveNetworkDrops = 0
+            lastError = PinkieException("模型暂时没有回答。")
+            break
+          }
+          is StreamOutcome.NetworkDrop -> {
+            consecutiveNetworkDrops++
+            lastError = outcome.error
+            if (consecutiveNetworkDrops >= MAX_CONSECUTIVE_NETWORK_DROPS) {
+              throw outcome.error
+            }
+            val backoff = retryDelayMs * consecutiveNetworkDrops
+            if (backoff > 0L) delay(backoff)
+          }
+        }
+      }
+    }
+    throw lastError ?: PinkieException("模型暂时没有回答。")
+  }
+
+  private suspend fun streamOnce(
+    streamClient: OkHttpClient,
+    session: PinkieSession,
+    model: String,
+    encodedMessages: JsonArray,
+    temperature: Double?,
+    onDelta: (String) -> Unit,
+  ): StreamOutcome {
     val payload =
       buildJsonObject {
-        put("model", PHONE_MODEL)
+        put("model", model)
         put("stream", true)
         if (temperature != null) put("temperature", temperature)
         put("messages", encodedMessages)
@@ -315,21 +414,24 @@ class PinkieAccountApi(
         .header("Authorization", "Bearer ${session.modelKey}")
         .post(payload.toString().toRequestBody("application/json".toMediaType()))
         .build()
-    val httpCall =
-      client
-        .newBuilder()
-        .callTimeout(90, TimeUnit.SECONDS)
-        .readTimeout(60, TimeUnit.SECONDS)
-        .build()
-        .newCall(request)
+    val httpCall = streamClient.newCall(request)
     return withContext(Dispatchers.IO) {
-      val hook = coroutineContext[Job]?.invokeOnCompletion { if (it != null) httpCall.cancel() }
+      var cancelledByCaller = false
+      val hook =
+        coroutineContext[Job]?.invokeOnCompletion { cause ->
+          if (cause != null) {
+            cancelledByCaller = true
+            httpCall.cancel()
+          }
+        }
+      val answer = StringBuilder()
       try {
         httpCall.execute().use { response ->
           if (!response.isSuccessful) {
             val raw = runCatching { response.body.string() }.getOrNull()
             val body = raw?.let { runCatching { json.parseToJsonElement(it) as? JsonObject }.getOrNull() }
             val error = body?.get("error") as? JsonObject
+            val code = error.text("code")
             val msg =
               error.text("message")
                 ?: when (response.code) {
@@ -337,9 +439,12 @@ class PinkieAccountApi(
                   429 -> "请求太频繁或本周额度已用完，请稍后再试。"
                   else -> "模型暂时没有回答。"
                 }
-            throw PinkieException(msg, signedOut = response.code == 401, code = error.text("code"))
+            val exception = PinkieException(msg, signedOut = response.code == 401, code = code)
+            if (response.code == 401 || isUserQuotaError(response.code, code, msg)) {
+              throw exception
+            }
+            return@withContext StreamOutcome.RetryableHttp(exception)
           }
-          val answer = StringBuilder()
           val source = response.body.source()
           while (true) {
             val line = source.readUtf8Line() ?: break
@@ -354,20 +459,35 @@ class PinkieAccountApi(
               onDelta(chunk)
             }
           }
-          if (answer.isEmpty()) throw PinkieException("模型暂时没有回答。")
-          answer.toString()
+          if (answer.isEmpty()) StreamOutcome.EmptyReply else StreamOutcome.Ok(answer.toString())
         }
       } catch (err: CancellationException) {
         throw err
       } catch (err: PinkieException) {
         throw err
       } catch (_: IOException) {
-        if (httpCall.isCanceled()) throw CancellationException()
-        throw PinkieException("连不上官方服务，请检查网络后再试。")
+        if (cancelledByCaller || !coroutineContext.isActive) throw CancellationException()
+        if (answer.isNotEmpty()) return@withContext StreamOutcome.Ok(answer.toString())
+        StreamOutcome.NetworkDrop(PinkieException("连不上官方服务，请检查网络后再试。"))
       } finally {
         hook?.dispose()
       }
     }
+  }
+
+  private fun isUserQuotaError(
+    status: Int,
+    code: String?,
+    message: String?,
+  ): Boolean {
+    if (status == 402) return true
+    val lowerCode = code.orEmpty().lowercase()
+    if (lowerCode == "insufficient_quota" || lowerCode == "insufficient_user_quota") return true
+    val msg = message.orEmpty()
+    return msg.contains("用户额度") ||
+      msg.contains("余额不足") ||
+      msg.contains("本周额度已用完") ||
+      msg.contains("insufficient_user_quota", ignoreCase = true)
   }
 
   /** Removes this phone from the account. The local copy goes either way; a missed call can be cleaned up from the computer. */
@@ -483,21 +603,30 @@ class PinkieAccountApi(
           .encodedPath(path)
           .apply { query?.let { addQueryParameter(it.first, it.second) } }
           .build()
+      val effectiveMethod = method ?: if (body == null) "GET" else "POST"
       val request =
         Request
           .Builder()
           .url(url)
           .header("Accept", "application/json")
           .apply { headers.forEach { (name, value) -> header(name, value) } }
-          .method(method ?: if (body == null) "GET" else "POST", body?.toString()?.toRequestBody("application/json".toMediaType()))
+          .method(effectiveMethod, body?.toString()?.toRequestBody("application/json".toMediaType()))
           .build()
-      try {
-        http.newCall(request).execute().use { response ->
-          Reply(response.code, runCatching { json.parseToJsonElement(response.body.string()) as? JsonObject }.getOrNull())
+      val maxTries = if (effectiveMethod == "GET") 2 else 1
+      for (attempt in 1..maxTries) {
+        try {
+          return@withContext http.newCall(request).execute().use { response ->
+            Reply(response.code, runCatching { json.parseToJsonElement(response.body.string()) as? JsonObject }.getOrNull())
+          }
+        } catch (_: IOException) {
+          if (!coroutineContext.isActive) throw CancellationException()
+          if (attempt >= maxTries) {
+            throw PinkieException("连不上官方服务，请检查网络后再试。")
+          }
+          if (retryDelayMs > 0L) delay(retryDelayMs)
         }
-      } catch (_: IOException) {
-        throw PinkieException("连不上官方服务，请检查网络后再试。")
       }
+      throw PinkieException("连不上官方服务，请检查网络后再试。")
     }
 }
 

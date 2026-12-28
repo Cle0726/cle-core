@@ -77,12 +77,48 @@ struct PinkieAccountAPI: Sendable {
     static let tokenHeader = "X-Pinkie-Link"
     static let computerHeader = "X-Pinkie-Host"
 
+    /// Strictly lightweight-only multi-provider chain for standalone phone chat & fallback (never heavy/paid flagships).
+    static let phoneLightModels: [String] = [
+        "hy4-flash",
+        "deepseek-v4-flash",
+        "qwen3.7-flash",
+        "gemini-3-flash-preview",
+        "flash",
+        "@cf/zai-org/glm-4.7-flash",
+        "qwen3.8-flash",
+        "deepseek-flash",
+        "glm-5.3-flash",
+        "minimax-m3.1-flash",
+        "minimax-m3",
+        "deepseek-v4.1-flash",
+        "glm-4.5-flash",
+        "auto-fast",
+        "spark-x2.6",
+    ]
+
+    private static let streamTimeout: TimeInterval = 180
+    private static let primaryNetworkRetries = 2
+    private static let maxConsecutiveNetworkDrops = 5
+
     let base: URL
     private let session: URLSession
+    private let retryDelayNs: UInt64
 
-    init(base: URL = PinkieAccountAPI.configuredBase, session: URLSession = .init(configuration: .ephemeral, delegate: NoRedirects(), delegateQueue: nil)) {
+    private static func defaultSession() -> URLSession {
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForRequest = 120
+        config.timeoutIntervalForResource = 300
+        return URLSession(configuration: config, delegate: NoRedirects(), delegateQueue: nil)
+    }
+
+    init(
+        base: URL = PinkieAccountAPI.configuredBase,
+        session: URLSession? = nil,
+        retryDelayNs: UInt64 = 600_000_000
+    ) {
         self.base = base
-        self.session = session
+        self.session = session ?? Self.defaultSession()
+        self.retryDelayNs = retryDelayNs
     }
 
     static var configuredBase: URL {
@@ -179,15 +215,70 @@ struct PinkieAccountAPI: Sendable {
             onDelta: { _ in })
     }
 
-    /// Multi-turn streaming chat with the official phone model, without requiring a computer.
+    private enum StreamOutcome {
+        case ok(String)
+        case retryableHTTP(PinkieProblem)
+        case networkDrop(PinkieProblem)
+        case emptyReply
+    }
+
+    /// Multi-turn streaming chat with the official phone lightweight chain, reconnecting on drops and degrading on errors.
     func chatStream(
         _ session: PinkieSession,
         messages: [DirectChatTurn],
         temperature: Double? = nil,
         onDelta: @Sendable (String) async -> Void
     ) async throws -> String {
+        var lastError: PinkieProblem?
+        var consecutiveNetworkDrops = 0
+
+        for (index, model) in Self.phoneLightModels.enumerated() {
+            let maxModelTries = index == 0 ? 1 + Self.primaryNetworkRetries : 1
+            var modelTry = 0
+            while modelTry < maxModelTries {
+                modelTry += 1
+                let outcome = try await self.streamOnce(
+                    session,
+                    model: model,
+                    messages: messages,
+                    temperature: temperature,
+                    onDelta: onDelta)
+                switch outcome {
+                case let .ok(text):
+                    return text
+                case let .retryableHTTP(problem):
+                    consecutiveNetworkDrops = 0
+                    lastError = problem
+                    modelTry = maxModelTries
+                case .emptyReply:
+                    consecutiveNetworkDrops = 0
+                    lastError = PinkieProblem(text: "模型暂时没有回答。")
+                    modelTry = maxModelTries
+                case let .networkDrop(problem):
+                    consecutiveNetworkDrops += 1
+                    lastError = problem
+                    if consecutiveNetworkDrops >= Self.maxConsecutiveNetworkDrops {
+                        throw problem
+                    }
+                    let backoff = self.retryDelayNs * UInt64(consecutiveNetworkDrops)
+                    if backoff > 0 {
+                        try await Task.sleep(nanoseconds: backoff)
+                    }
+                }
+            }
+        }
+        throw lastError ?? PinkieProblem(text: "模型暂时没有回答。")
+    }
+
+    private func streamOnce(
+        _ session: PinkieSession,
+        model: String,
+        messages: [DirectChatTurn],
+        temperature: Double?,
+        onDelta: @Sendable (String) async -> Void
+    ) async throws -> StreamOutcome {
         struct Question: Encodable {
-            var model = "hy4-flash"
+            var model: String
             var stream = true
             var temperature: Double?
             var messages: [DirectChatTurn]
@@ -208,18 +299,18 @@ struct PinkieAccountAPI: Sendable {
 
             var error: Detail?
         }
-        var request = URLRequest(url: self.base.appending(path: "v1/chat/completions"), timeoutInterval: 90)
+        var request = URLRequest(url: self.base.appending(path: "v1/chat/completions"), timeoutInterval: Self.streamTimeout)
         request.httpMethod = "POST"
         request.setValue("Bearer \(session.modelKey)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try JSONEncoder().encode(Question(temperature: temperature, messages: messages))
+        request.httpBody = try JSONEncoder().encode(Question(model: model, temperature: temperature, messages: messages))
         let bytes: URLSession.AsyncBytes
         let response: URLResponse
         do {
             (bytes, response) = try await self.session.bytes(for: request)
         } catch {
             try Task.checkCancellation()
-            throw PinkieProblem(text: "连不上官方服务，请检查网络后再试。")
+            return .networkDrop(PinkieProblem(text: "连不上官方服务，请检查网络后再试。"))
         }
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         if status != 200 {
@@ -238,11 +329,13 @@ struct PinkieAccountAPI: Sendable {
             case 429: "请求太频繁或本周额度已用完，请稍后再试。"
             default: "模型暂时没有回答。"
             }
-            let message = detail?.message?.trimmingCharacters(in: .whitespacesAndNewlines)
-            throw PinkieProblem(
-                text: (message?.isEmpty == false ? message! : fallback),
-                signedOut: status == 401,
-                code: detail?.code)
+            let rawMessage = detail?.message?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let message = rawMessage.flatMap { $0.isEmpty ? nil : $0 } ?? fallback
+            let problem = PinkieProblem(text: message, signedOut: status == 401, code: detail?.code)
+            if status == 401 || Self.isUserQuotaError(status: status, code: detail?.code, message: message) {
+                throw problem
+            }
+            return .retryableHTTP(problem)
         }
         var answer = ""
         do {
@@ -260,10 +353,20 @@ struct PinkieAccountAPI: Sendable {
             throw CancellationError()
         } catch {
             try Task.checkCancellation()
-            if answer.isEmpty { throw PinkieProblem(text: "连不上官方服务，请检查网络后再试。") }
+            if answer.isEmpty { return .networkDrop(PinkieProblem(text: "连不上官方服务，请检查网络后再试。")) }
         }
-        guard !answer.isEmpty else { throw PinkieProblem(text: "模型暂时没有回答。") }
-        return answer
+        return answer.isEmpty ? .emptyReply : .ok(answer)
+    }
+
+    private static func isUserQuotaError(status: Int, code: String?, message: String) -> Bool {
+        if status == 402 { return true }
+        let lowerCode = (code ?? "").lowercased()
+        if lowerCode == "insufficient_quota" || lowerCode == "insufficient_user_quota" { return true }
+        let lowerMsg = message.lowercased()
+        return message.contains("用户额度")
+            || message.contains("余额不足")
+            || message.contains("本周额度已用完")
+            || lowerMsg.contains("insufficient_user_quota")
     }
 
     /// Removes this phone from the account. A missed call can be cleaned up from the computer.
@@ -273,13 +376,13 @@ struct PinkieAccountAPI: Sendable {
 
     /// Asks the user's own computer for one-time access over an end-to-end encrypted tunnel.
     func join(_ session: PinkieSession, computer: String, pinnedIdPk: String? = nil, onPin: @escaping @Sendable (String) -> Void = { _ in }) async throws -> String {
-        var request = URLRequest(url: self.socketURL, timeoutInterval: 15)
+        var request = URLRequest(url: self.socketURL, timeoutInterval: 30)
         for (name, value) in Self.headers(session, computer: computer) { request.setValue(value, forHTTPHeaderField: name) }
         let raw = self.session.webSocketTask(with: request)
         let socket = PinkieE2EWebSocketTask(raw: raw, pinnedIdPk: pinnedIdPk, onPin: onPin)
         socket.resume()
         let deadline = Task {
-            try await Task.sleep(for: .seconds(15))
+            try await Task.sleep(for: .seconds(30))
             socket.cancel(with: .goingAway, reason: nil)
         }
         defer {
@@ -330,7 +433,7 @@ struct PinkieAccountAPI: Sendable {
         _ = try await self.read(Waiting.self, "/pinkie/v1/password/code", headers: [:], body: ["email": email.trimmingCharacters(in: .whitespaces)])
     }
 
-    private func read<T: Decodable>(_: T.Type, _ path: String, query: [URLQueryItem] = [], headers: [String: String], body: [String: String]? = nil, timeout: TimeInterval = 20) async throws -> T {
+    private func read<T: Decodable>(_: T.Type, _ path: String, query: [URLQueryItem] = [], headers: [String: String], body: [String: String]? = nil, timeout: TimeInterval = 35) async throws -> T {
         let (status, data) = try await self.call(path, query: query, headers: headers, body: body, timeout: timeout)
         guard (200..<300).contains(status) else {
             let error = (try? JSONDecoder().decode(ServiceFailure.self, from: data))?.error
@@ -340,24 +443,35 @@ struct PinkieAccountAPI: Sendable {
         return value
     }
 
-    private func call(_ path: String, method: String? = nil, query: [URLQueryItem] = [], headers: [String: String] = [:], body: [String: String]? = nil, timeout: TimeInterval = 20) async throws -> (Int, Data) {
+    private func call(_ path: String, method: String? = nil, query: [URLQueryItem] = [], headers: [String: String] = [:], body: [String: String]? = nil, timeout: TimeInterval = 35) async throws -> (Int, Data) {
         var parts = URLComponents(url: self.base, resolvingAgainstBaseURL: false)!
         parts.path = path
         if !query.isEmpty { parts.queryItems = query }
+        let httpMethod = method ?? (body == nil ? "GET" : "POST")
         var request = URLRequest(url: parts.url!, timeoutInterval: timeout)
-        request.httpMethod = method ?? (body == nil ? "GET" : "POST")
+        request.httpMethod = httpMethod
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
         if let body {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.httpBody = try JSONEncoder().encode(body)
         }
-        do {
-            let (data, response) = try await self.session.data(for: request)
-            return ((response as? HTTPURLResponse)?.statusCode ?? 0, data)
-        } catch {
-            try Task.checkCancellation()
-            throw PinkieProblem(text: "连不上官方服务，请检查网络后再试。")
+        let maxTries = httpMethod == "GET" ? 2 : 1
+        var attempt = 0
+        while true {
+            attempt += 1
+            do {
+                let (data, response) = try await self.session.data(for: request)
+                return ((response as? HTTPURLResponse)?.statusCode ?? 0, data)
+            } catch {
+                try Task.checkCancellation()
+                if attempt >= maxTries {
+                    throw PinkieProblem(text: "连不上官方服务，请检查网络后再试。")
+                }
+                if self.retryDelayNs > 0 {
+                    try await Task.sleep(nanoseconds: self.retryDelayNs)
+                }
+            }
         }
     }
 }
