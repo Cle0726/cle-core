@@ -137,6 +137,56 @@ function record(tag, result, hasToggle) {
   }
 }
 
+/** Records the pointer events and every open / close of the picker, with the caller. */
+async function traceEffort(page) {
+  await page.evaluate(() => {
+    const details = document.querySelector(".agent-chat__input details.chat-controls__model");
+    const log = [];
+    window.__effort = { details, log };
+    const top = () =>
+      Math.round(
+        document.querySelector(".agent-chat__input .pinkie-effort-trigger")?.getBoundingClientRect()
+          .top ?? -1,
+      );
+    for (const type of ["pointerdown", "pointerup", "click"]) {
+      document.addEventListener(
+        type,
+        (event) => log.push(`${type} ${String(event.target.className).slice(0, 40)} top=${top()}`),
+        { capture: true, once: true },
+      );
+    }
+    if (!details) {
+      return;
+    }
+    const note = (what) => {
+      const by = new Error().stack
+        .split("\n")
+        .slice(2, 5)
+        .map((line) => line.trim().replace(/https?:\/\/[^/]+/, ""))
+        .join(" < ");
+      log.push(`${what} ${by}`);
+    };
+    const native = Object.getOwnPropertyDescriptor(HTMLDetailsElement.prototype, "open");
+    Object.defineProperty(details, "open", {
+      configurable: true,
+      get: () => native.get.call(details),
+      set: (value) => {
+        note(`open=${value}`);
+        native.set.call(details, value);
+      },
+    });
+    for (const method of ["setAttribute", "removeAttribute", "toggleAttribute"]) {
+      const original = details[method];
+      details[method] = function (name, ...rest) {
+        if (name === "open") {
+          note(method);
+        }
+        return original.call(this, name, ...rest);
+      };
+    }
+  });
+}
+
 /** Opens the effort slider and says whether it can be moved, with the reason when not. */
 async function openEffort(page) {
   const trigger = page.locator(".agent-chat__input .pinkie-effort-trigger").first();
@@ -144,6 +194,7 @@ async function openEffort(page) {
   if (!(await trigger.isVisible().catch(() => false))) {
     return { usable: false, why: "no effort button" };
   }
+  await traceEffort(page);
   await trigger.click();
   const range = page.locator(".agent-chat__input .chat-controls__reasoning-range:visible").first();
   const usable = await range
@@ -154,18 +205,13 @@ async function openEffort(page) {
     return { usable, range };
   }
   const why = await page.evaluate(() => {
-    const details = document.querySelector(".agent-chat__input .chat-composer-model-control");
+    const trace = window.__effort;
+    const now = document.querySelector(".agent-chat__input details.chat-controls__model");
     return {
-      open: details?.hasAttribute("open") ?? null,
-      view: details?.getAttribute("data-pinkie-picker-view") ?? null,
-      ranges: [...document.querySelectorAll(".chat-controls__reasoning-range")].map((node) => {
-        const rect = node.getBoundingClientRect();
-        return {
-          disabled: node.disabled,
-          box: [rect.left, rect.top, rect.width, rect.height].map(Math.round).join(","),
-          visibility: getComputedStyle(node).visibility,
-        };
-      }),
+      open: now?.open ?? null,
+      view: now?.dataset.pinkiePickerView ?? now?.dataset.clePickerView ?? null,
+      replaced: trace?.details !== now,
+      log: trace?.log ?? [],
     };
   });
   return { usable, why };
@@ -228,6 +274,19 @@ async function pass(name, sessionKey, activeMode, extra, hasToggle = true) {
           `COMPOSER_IDLE_EFFORT ${name} ${width} ${theme} ${JSON.stringify({ usable: idle.usable, why: idle.why })}`,
         );
         await page.keyboard.press("Escape");
+        await page.waitForTimeout(200);
+      }
+      if (width === 420) {
+        // Same width with a draft but no run: tells a typing problem from a run problem.
+        const draft = page.locator(".agent-chat__input textarea");
+        await draft.fill("顺便把上周的数据也对一下，改完告诉我哪几个数字不一样，再按项目分一下组");
+        await page.waitForTimeout(400);
+        const typed = await openEffort(page);
+        console.log(
+          `COMPOSER_TYPED_IDLE_EFFORT ${name} ${width} ${theme} ${JSON.stringify({ usable: typed.usable, why: typed.why })}`,
+        );
+        await page.keyboard.press("Escape");
+        await draft.fill("");
         await page.waitForTimeout(200);
       }
       const input = await startRun(page, gateway, sessionKey, hasToggle);
