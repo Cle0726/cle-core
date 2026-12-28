@@ -29,6 +29,7 @@ final class PinkieModel {
     let workbench: PocketWorkClient
     let directChat: PinkieDirectChat
     let todos = PhoneTodos()
+    let memories = LocalMemory()
     @ObservationIgnored private let localRequest: PinkieRequest
     @ObservationIgnored private var localSync: Task<Void, Never>?
     @ObservationIgnored private var directory: URL?
@@ -77,6 +78,7 @@ final class PinkieModel {
         }
         self.cards.todos = self.todos
         self.directChat.todos = self.todos
+        self.directChat.memories = self.memories
         self.todos.onChange = { TodoNotifications.schedule($0) }
         self.bindLocal()
         if let session, let computerId { self.keepConnected(session, computerId) }
@@ -87,6 +89,7 @@ final class PinkieModel {
         let old = self.directory
         self.directory = next
         self.todos.bind(next)
+        self.memories.bind(next)
         if old != next { TodoNotifications.schedule(self.todos.items, switched: old != nil) }
         if let username = self.session?.username, let next {
             self.directChat.bind(username: next.lastPathComponent == "local" ? username : username + "|" + next.lastPathComponent)
@@ -100,6 +103,7 @@ final class PinkieModel {
             while !Task.isCancelled {
                 guard let self, self.connection == .on, self.computerId == computer else { return }
                 await self.todos.sync(self.localRequest)
+                try? await self.memories.sync(self.localRequest)
                 try? await Task.sleep(for: .seconds(30))
             }
         }
