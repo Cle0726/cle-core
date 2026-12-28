@@ -13,6 +13,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Text
@@ -36,6 +37,7 @@ import androidx.compose.ui.geometry.lerp
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.GraphicsLayer
@@ -43,6 +45,7 @@ import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextLayoutResult
@@ -63,7 +66,8 @@ internal class SendFlights {
   operator fun get(id: String?) = id?.let { active[it] }
 
   val airborne get() = active.values.toList()
-  val lifting by derivedStateOf { active.values.any { it.t.value == 0f } }
+  val atRest by derivedStateOf { active.values.lastOrNull { it.t.value == 0f } }
+  val lifting by derivedStateOf { active.values.any { it.t.value < 0.3f } }
 
   fun update(
     id: String,
@@ -85,6 +89,9 @@ internal class SendFlights {
   fun launch(id: String) = update(id, FlightEvent.Send, ValueAnimator.areAnimatorsEnabled())
 }
 
+// Let the original glass and the morphing send key show through as the paper lifts.
+internal fun liftFill(progress: Float): Float = (progress / 0.25f).coerceIn(0f, 1f)
+
 internal class Flight(
   val id: String,
   val field: Rect,
@@ -96,6 +103,12 @@ internal class Flight(
   var target by mutableStateOf(Rect.Zero)
   var content by mutableStateOf<GraphicsLayer?>(null)
   var attachments = false
+}
+
+@Composable
+internal fun Modifier.holdSourceHeight(flights: SendFlights): Modifier {
+  val source = flights.atRest ?: return this
+  return heightIn(min = with(LocalDensity.current) { source.field.height.toDp() })
 }
 
 internal fun Modifier.flightOrigin(
@@ -145,12 +158,8 @@ internal fun FlightOverlay(flights: SendFlights) {
       Canvas(Modifier.fillMaxSize().onPage(HomeTab.CHAT).onGloballyPositioned { origin = it.positionInRoot() }) {
         val t = flight.t.value
         val layer = flight.content
-        if (layer == null || layer.isReleased || flight.target.isEmpty) {
+        if (t == 0f || layer == null || layer.isReleased || flight.target.isEmpty) {
           if (t == 0f) {
-            val shell = flight.shell.translate(-origin)
-            val corner = CornerRadius(Radii.CARD.toPx())
-            drawRoundRect(colors.cell, shell.topLeft, shell.size, corner)
-            drawRoundRect(colors.picked, shell.topLeft, shell.size, corner)
             val field = flight.field.translate(-origin)
             clipRect(field.left, field.top, field.right, field.bottom) {
               flight.source?.let { drawText(it, colors.ink, field.topLeft) }
@@ -163,13 +172,21 @@ internal fun FlightOverlay(flights: SendFlights) {
         val bounds = lerp(flight.shell, flight.target, t).translate(delta)
         val radius = CornerRadius((Radii.CARD.toPx() * (1f - t) + Radii.CELL.toPx() * t))
         if (!flight.attachments) {
-          drawRoundRect(colors.cell, bounds.topLeft, bounds.size, radius)
-          drawRoundRect(colors.picked, bounds.topLeft, bounds.size, radius)
+          drawRoundRect(colors.cell, bounds.topLeft, bounds.size, radius, alpha = liftFill(t))
+          drawRoundRect(colors.picked, bounds.topLeft, bounds.size, radius, alpha = liftFill(t))
         }
-        val start = if (flight.attachments) flight.shell.topLeft else flight.field.topLeft - Offset(16.dp.toPx(), 11.dp.toPx())
-        val at = lerp(start, flight.target.topLeft, t) + delta
         clipRect(bounds.left, bounds.top, bounds.right, bounds.bottom) {
-          translate(at.x, at.y) { drawLayer(layer) }
+          if (flight.attachments) {
+            // Keep a tall photo and its caption together, without stretching either axis.
+            val fit = minOf(1f, bounds.width / flight.target.width, bounds.height / flight.target.height)
+            translate(bounds.right - flight.target.width * fit, bounds.bottom - flight.target.height * fit) {
+              scale(fit, fit, Offset.Zero) { drawLayer(layer) }
+            }
+          } else {
+            val start = flight.field.topLeft - Offset(16.dp.toPx(), 11.dp.toPx())
+            val at = lerp(start, flight.target.topLeft, t) + delta
+            translate(at.x, at.y) { drawLayer(layer) }
+          }
         }
       }
     }

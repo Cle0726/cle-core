@@ -334,6 +334,7 @@ private fun DirectComposer(
           .keepHorizontal()
           .align(Alignment.CenterVertically)
           .padding(vertical = 10.dp)
+          .holdSourceHeight(flights)
           .flightOrigin(flights, field = true),
       decorationBox = { field ->
         Box {

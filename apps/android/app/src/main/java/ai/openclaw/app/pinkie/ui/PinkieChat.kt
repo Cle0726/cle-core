@@ -964,18 +964,20 @@ private fun Composer(
         )
       }
     }
-    if (attachments.isNotEmpty()) {
+    val retained = flights.atRest?.let { source -> posts.firstOrNull { it.userKey == source.id }?.files }
+    val chips = attachments.map { it.fileName }.ifEmpty { retained.orEmpty().map { it.fileName.orEmpty() } }
+    if (chips.isNotEmpty()) {
       Row(modifier = Modifier.padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        attachments.toList().take(3).forEach { file ->
+        chips.take(3).forEachIndexed { index, name ->
           InputChip(
             selected = false,
-            onClick = { draft.remove(file) },
+            onClick = { attachments.getOrNull(index)?.let(draft::remove) },
             shape = CircleShape,
-            label = { Text(file.fileName.takeLast(10), maxLines = 1) },
+            label = { Text(name.takeLast(10), maxLines = 1) },
             trailingIcon = { Icon(PocketGlyph.Close, contentDescription = "移除", modifier = Modifier.size(16.dp)) },
           )
         }
-        if (attachments.size > 3) Text("+${attachments.size - 3}", modifier = Modifier.align(Alignment.CenterVertically))
+        if (chips.size > 3) Text("+${chips.size - 3}", modifier = Modifier.align(Alignment.CenterVertically))
       }
     }
     Row(verticalAlignment = Alignment.Bottom) {
@@ -1008,6 +1010,7 @@ private fun Composer(
             .keepHorizontal()
             .align(Alignment.CenterVertically)
             .padding(vertical = 12.dp)
+            .holdSourceHeight(flights)
             .flightOrigin(flights, field = true),
         decorationBox = { field ->
           Box {
