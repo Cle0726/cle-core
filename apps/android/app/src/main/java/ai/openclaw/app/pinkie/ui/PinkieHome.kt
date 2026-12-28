@@ -932,3 +932,19 @@ internal fun SwitchRow(
     if (on != null) PinkieSwitch(checked = on, saving = saving)
   }
 }
+
+@Composable
+private fun MenuRow(
+  title: String,
+  onClick: () -> Unit,
+) {
+  Text(
+    title,
+    style = MaterialTheme.typography.bodyLarge,
+    modifier =
+      Modifier
+        .fillMaxWidth()
+        .clickable(onClick = onClick)
+        .padding(horizontal = 16.dp, vertical = 16.dp),
+  )
+}
