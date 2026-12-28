@@ -279,13 +279,11 @@ private fun Modifier.riseIn(fresh: Boolean): Modifier {
   }
 }
 
+internal fun ChatTimelineItem?.isPinkieReply(): Boolean = this is ChatTimelineItem.StreamingAssistant || (this is ChatTimelineItem.Message && message.role == "assistant")
+
 /** In the phone's reversed list the prompt anchor would put the answer under the composer.
  * The reader still suspends following when the user scrolls away. */
-internal fun ChatTimeline.withVisibleReply(): ChatTimeline {
-  val first = items.firstOrNull()
-  val reply = first is ChatTimelineItem.StreamingAssistant || (first is ChatTimelineItem.Message && first.message.role == "assistant")
-  return if (reply) copy(readAnchorIndex = latestContentIndex) else this
-}
+internal fun ChatTimeline.withVisibleReply(): ChatTimeline = if (items.firstOrNull().isPinkieReply()) copy(readAnchorIndex = latestContentIndex) else this
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -358,8 +356,14 @@ private fun Messages(
         // Pinkie's finished reply replaces the text that was streaming, so it does not rise twice.
         val rises = !(item is ChatTimelineItem.Message && item.message.role != "user")
         val fresh = remember { landed && index < 2 && seen.add(chatTimelineItemKey(item)) && rises }
-        val reply = item is ChatTimelineItem.StreamingAssistant || (item is ChatTimelineItem.Message && item.message.role == "assistant")
-        val motion = if (reply) Modifier else Modifier.animateItem().riseIn(fresh)
+        // In a reversed list every new line of a reply moves older rows. A placement
+        // spring would leave the previous question floating over the new text.
+        val motion =
+          when {
+            item.isPinkieReply() -> Modifier
+            timeline.items.firstOrNull().isPinkieReply() -> Modifier.animateItem(placementSpec = null).riseIn(fresh)
+            else -> Modifier.animateItem().riseIn(fresh)
+          }
         Box(motion) {
           when (item) {
             is ChatTimelineItem.Message -> {
