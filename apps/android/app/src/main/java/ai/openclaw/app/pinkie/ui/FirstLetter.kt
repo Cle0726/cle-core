@@ -297,7 +297,7 @@ private fun Practice(
           .fillMaxWidth()
           .height(145.dp)
           .graphicsLayer { alpha = paper * 0.8f }
-          .glass(behind, RoundedCornerShape(27.dp), elevation = 6.dp)
+          .glass(behind, RoundedCornerShape(27.dp))
           .padding(horizontal = 18.dp, vertical = 21.dp),
         verticalArrangement = Arrangement.spacedBy(11.dp),
       ) {

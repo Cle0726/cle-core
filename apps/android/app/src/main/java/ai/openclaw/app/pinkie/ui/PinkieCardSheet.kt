@@ -3,6 +3,8 @@ package ai.openclaw.app.pinkie.ui
 import ai.openclaw.app.GatewayExecApprovalSummary
 import ai.openclaw.app.pinkie.PinkieCard
 import ai.openclaw.app.pinkie.PinkieCards
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -30,6 +32,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -44,9 +51,15 @@ internal fun CardPreview(
   cards: PinkieCards,
   card: PinkieCard,
   behind: HazeState,
-  onOpen: () -> Unit,
+  onOpen: (GrowFrom) -> Unit,
+  /** Its sheet has grown out of it: the card is up there, not down here. */
+  opened: Boolean = false,
 ) {
   val colors = LocalGlass.current
+  var place by remember { mutableStateOf(Rect.Zero) }
+  val corner = with(LocalDensity.current) { 30.dp.toPx() }
+  val grow = { onOpen(GrowFrom(place, corner)) }
+  val here by animateFloatAsState(if (opened) 0f else 1f, tween(durationMillis = 160, delayMillis = if (opened) 40 else 220), label = "lent")
   val kind =
     when {
       card.isNotice -> "Pinkie 告诉你"
@@ -61,8 +74,10 @@ internal fun CardPreview(
     modifier =
       Modifier
         .fillMaxWidth()
+        .onGloballyPositioned { place = it.boundsInWindow() }
+        .graphicsLayer { alpha = here }
         .shake(action.problem)
-        .glass(behind, Radii.card)
+        .glass(behind, Radii.card, Material.Hero)
         .padding(14.dp),
     verticalArrangement = Arrangement.spacedBy(10.dp),
   ) {
@@ -89,15 +104,15 @@ internal fun CardPreview(
           }
         }
       }
-      QuietPill(text = "自己回答", enabled = !action.busy, modifier = Modifier.fillMaxWidth(), onClick = onOpen)
+      QuietPill(text = "自己回答", enabled = !action.busy, modifier = Modifier.fillMaxWidth(), onClick = grow)
     } else {
-      Column(modifier = Modifier.fillMaxWidth().background(colors.cell, Radii.cell).padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+      Column(modifier = Modifier.fillMaxWidth().background(colors.cell, Radii.cell).well(Radii.cell).padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
         card.details.take(2).forEach { row -> Text("${row.label}  ${row.value}", style = MaterialTheme.typography.bodySmall, color = colors.inkSoft, maxLines = 1, overflow = TextOverflow.Ellipsis) }
         // A question without a heading already shows its words above.
         if (card.title.isNotBlank()) Text(card.body, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
         if (card.isQuestion) Text(card.options.joinToString("、") { it.label }, style = MaterialTheme.typography.bodySmall, color = colors.inkSoft, maxLines = 1, overflow = TextOverflow.Ellipsis)
       }
-      MainPill(text = if (card.isQuestion) "选择" else "查看", modifier = Modifier.fillMaxWidth(), onClick = onOpen)
+      MainPill(text = if (card.isQuestion) "选择" else "查看", modifier = Modifier.fillMaxWidth(), onClick = grow)
     }
   }
 }

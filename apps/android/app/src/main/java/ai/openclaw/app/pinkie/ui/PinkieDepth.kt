@@ -1,10 +1,15 @@
 package ai.openclaw.app.pinkie.ui
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.InteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.offset
@@ -13,7 +18,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
@@ -26,12 +33,17 @@ import androidx.compose.ui.graphics.addOutline
 import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.filterIsInstance
 import kotlin.math.roundToInt
 
 // Depth for the whole app: what floats casts two soft shadows and catches a thread of light on top.
@@ -47,9 +59,9 @@ internal enum class Lift(
   val drop: Dp,
   val weight: Float,
 ) {
-  Pressed(near = 2.dp, far = 14.dp, drop = 4.dp, weight = 0.85f),
-  Resting(near = 4.dp, far = 28.dp, drop = 8.dp, weight = 1f),
-  Raised(near = 6.dp, far = 44.dp, drop = 12.dp, weight = 1.3f),
+  Pressed(near = 2.dp, far = 10.dp, drop = 3.dp, weight = 0.7f),
+  Resting(near = 4.dp, far = 26.dp, drop = 9.dp, weight = 1.1f),
+  Raised(near = 8.dp, far = 46.dp, drop = 18.dp, weight = 1.7f),
 }
 
 /** The two shadows of [level] under [shape]. Moving between levels is animated. */
@@ -91,9 +103,84 @@ internal fun Modifier.lift(
 
 /** A thread of light along the top edge, in place of a grey outline. */
 @Composable
-internal fun Modifier.topLight(shape: Shape): Modifier {
-  val light = Color.White.copy(alpha = if (isSystemInDarkTheme()) 0.12f else 0.95f)
+internal fun Modifier.topLight(
+  shape: Shape,
+  strength: Float = 1f,
+): Modifier {
+  val light = Color.White.copy(alpha = (if (isSystemInDarkTheme()) 0.18f else 0.95f) * strength)
   return border(1.dp, Brush.verticalGradient(0f to light, 0.5f to Color.Transparent), shape)
+}
+
+/** Set into its surface rather than lying on it: shade under the top lip, light on the bottom one. */
+@Composable
+internal fun Modifier.well(shape: Shape): Modifier {
+  val dark = isSystemInDarkTheme()
+  val shade = Color.Black.copy(alpha = if (dark) 0.34f else 0.10f)
+  val lip = Color.White.copy(alpha = if (dark) 0.08f else 0.9f)
+  return border(1.dp, Brush.verticalGradient(0f to shade, 0.45f to Color.Transparent, 1f to lip), shape)
+}
+
+/** The side of a pale key. */
+@Composable
+internal fun paleEdge(): Color {
+  val colors = LocalGlass.current
+  return if (isSystemInDarkTheme()) lerp(colors.float, Color.Black, 0.45f) else lerp(colors.float, accent(), 0.24f)
+}
+
+/**
+ * A key with a body. The face stands [depth] above its [edge]; a finger pushes it down into it and
+ * the shadow draws in; letting go springs it back past level. Every press ticks.
+ */
+@Composable
+internal fun Modifier.keycap(
+  source: InteractionSource,
+  shape: Shape,
+  edge: Color,
+  enabled: Boolean = true,
+  depth: Dp = 4.dp,
+  tone: Color? = null,
+): Modifier {
+  val sunk = remember { Animatable(0f) }
+  val haptics = LocalHapticFeedback.current
+  LaunchedEffect(source) {
+    source.interactions.filterIsInstance<PressInteraction>().collectLatest { press ->
+      when (press) {
+        is PressInteraction.Press -> {
+          haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+          sunk.animateTo(1f, tween(60))
+        }
+        is PressInteraction.Release -> {
+          // A quick tap lets go before the key is down; it still goes all the way.
+          if (sunk.value < 0.99f) sunk.animateTo(1f, tween(40))
+          sunk.animateTo(0f, spring(dampingRatio = 0.42f, stiffness = 620f))
+        }
+        is PressInteraction.Cancel -> sunk.animateTo(0f, spring(dampingRatio = 0.7f, stiffness = 500f))
+      }
+    }
+  }
+  val dark = isSystemInDarkTheme()
+  val shade = tone?.takeUnless { dark } ?: if (dark) Color.Black else lerp(Color(PinkieSkin.light.ground), Color.Black, 0.62f)
+  val strength = if (dark) 0.55f else 0.24f
+  return drawWithCache {
+    val face = Path().apply { addOutline(shape.createOutline(size, layoutDirection, this@drawWithCache)) }
+    val cast = face.asAndroidPath()
+    val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.TRANSPARENT }
+    val thick = depth.toPx()
+    onDrawWithContent {
+      if (!enabled) {
+        drawContent()
+        return@onDrawWithContent
+      }
+      val down = sunk.value
+      val wide = (16.dp.toPx() * (1f - 0.75f * down)).coerceAtLeast(0.1f)
+      paint.setShadowLayer(wide, 0f, thick + 6.dp.toPx() * (1f - down).coerceAtLeast(0f), shade.copy(alpha = strength).toArgb())
+      clipPath(face, ClipOp.Difference) {
+        drawIntoCanvas { it.nativeCanvas.drawPath(cast, paint) }
+      }
+      translate(top = thick) { drawPath(face, edge) }
+      translate(top = thick * down) { this@onDrawWithContent.drawContent() }
+    }
+  }
 }
 
 /** A filled track with a raised knob; no outline, and the same size whether it is saving or not. */

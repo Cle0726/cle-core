@@ -5,6 +5,7 @@ import ai.openclaw.app.pinkie.DirectChatMessage
 import ai.openclaw.app.pinkie.DirectChatState
 import ai.openclaw.app.pinkie.timetable.Timetable
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -297,8 +298,9 @@ private fun DirectComposer(
     modifier =
       Modifier
         .fillMaxWidth()
-        .glass(behind, RoundedCornerShape(28.dp))
-        .padding(horizontal = 6.dp, vertical = 4.dp),
+        .glass(behind, RoundedCornerShape(32.dp), Material.Hero)
+        .border(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.26f), RoundedCornerShape(32.dp))
+        .padding(horizontal = 7.dp, vertical = 8.dp),
     verticalAlignment = Alignment.Bottom,
   ) {
     IconButton(

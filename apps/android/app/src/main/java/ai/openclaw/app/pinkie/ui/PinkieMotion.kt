@@ -60,6 +60,9 @@ internal object Motion {
   /** Anything that travels: pages, sheets, cards. It arrives once, without a wobble. */
   fun <T> travel(threshold: T? = null): FiniteAnimationSpec<T> = spring(dampingRatio = 0.88f, stiffness = 380f, visibilityThreshold = threshold)
 
+  /** Out of the thing that was tapped, and back into it: a touch livelier going than coming home. */
+  fun grow(back: Boolean): FiniteAnimationSpec<Float> = spring(dampingRatio = if (back) 0.95f else 0.8f, stiffness = if (back) 420f else 340f, visibilityThreshold = 0.001f)
+
   /** Anything that only changes how solid it is. */
   fun <T> fade(): FiniteAnimationSpec<T> = tween(durationMillis = 200, easing = FastOutSlowInEasing)
 }

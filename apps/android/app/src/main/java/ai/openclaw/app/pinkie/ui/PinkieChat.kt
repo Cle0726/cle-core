@@ -102,6 +102,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -137,7 +138,9 @@ internal fun ChatPane(
   cards: List<PinkieCard>,
   answers: PinkieCards,
   behind: HazeState,
-  onOpenCard: (PinkieCard) -> Unit,
+  onOpenCard: (PinkieCard, GrowFrom) -> Unit,
+  /** The card whose sheet is open. */
+  openedCard: String?,
   /** A line right above the composer, for things the user should know before writing. */
   notice: @Composable () -> Unit = {},
   ongoing: Boolean,
@@ -238,12 +241,13 @@ internal fun ChatPane(
         if (asked != null) {
           CommandCard(asked, behind) { viewModel.resolveExecApproval(asked.id, it) }
         } else if (card != null) {
-          CardPreview(answers, card, behind) { onOpenCard(card) }
+          CardPreview(answers, card, behind, onOpen = { onOpenCard(card, it) }, opened = openedCard == card.id)
         }
       }
       notice()
       RibbonDock(behind, sessionKey, reading, touch, ongoing || waiting > 0, onSchedule) {
-        Composer(viewModel, behind)
+        // One thing leads the page: the composer, until something waits for a yes.
+        Composer(viewModel, behind, leads = waiting == 0)
       }
     }
   }
@@ -767,6 +771,7 @@ private fun OutboxRow(
 private fun Composer(
   viewModel: MainViewModel,
   behind: HazeState,
+  leads: Boolean,
 ) {
   val running by viewModel.pendingRunCount.collectAsState()
   val scope = rememberCoroutineScope()
@@ -831,9 +836,10 @@ private fun Composer(
     modifier =
       Modifier
         .fillMaxWidth()
-        .glass(behind, RoundedCornerShape(28.dp))
-        .border(2.dp, glow, RoundedCornerShape(28.dp))
-        .padding(5.dp),
+        .glass(behind, RoundedCornerShape(32.dp), if (leads) Material.Hero else Material.Card)
+        .then(if (leads) Modifier.border(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.26f), RoundedCornerShape(32.dp)) else Modifier)
+        .border(2.dp, glow, RoundedCornerShape(32.dp))
+        .padding(horizontal = 7.dp, vertical = 8.dp),
   ) {
     if (!available) {
       val label =
@@ -885,7 +891,7 @@ private fun Composer(
       val plus = remember { MutableInteractionSource() }
       var choosing by remember { mutableStateOf(false) }
       Box {
-        IconButton(enabled = !preparingFiles, onClick = { choosing = true }, interactionSource = plus, modifier = Modifier.size(46.dp).jelly(plus, down = 0.82f)) { Icon(PocketGlyph.Add, contentDescription = "加图片或文件") }
+        IconButton(enabled = !preparingFiles, onClick = { choosing = true }, interactionSource = plus, modifier = Modifier.size(50.dp).jelly(plus, down = 0.82f)) { Icon(PocketGlyph.Add, contentDescription = "加图片或文件") }
         DropdownMenu(expanded = choosing, onDismissRequest = { choosing = false }, shape = Radii.cell, containerColor = LocalGlass.current.base) {
           for ((label, kind) in listOf("图片" to "image/*", "文件" to "*/*")) {
             DropdownMenuItem(
@@ -904,7 +910,7 @@ private fun Composer(
         maxLines = 6,
         textStyle = MaterialTheme.typography.bodyLarge.copy(color = LocalGlass.current.ink),
         cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-        modifier = Modifier.weight(1f).align(Alignment.CenterVertically).padding(vertical = 10.dp),
+        modifier = Modifier.weight(1f).align(Alignment.CenterVertically).padding(vertical = 12.dp),
         decorationBox = { field ->
           Box {
             if (input.isEmpty()) Text("让 Pinkie 做点什么", style = MaterialTheme.typography.bodyLarge, color = LocalGlass.current.inkSoft)
@@ -929,6 +935,11 @@ internal fun SendButton(
   onStop: () -> Unit,
 ) {
   val source = remember { MutableInteractionSource() }
+  val colors = LocalGlass.current
+  val accent = MaterialTheme.colorScheme.primary
+  // Waiting for words it is still recognisably the main key, only unlit.
+  val unlit = lerp(colors.cell, accent, 0.16f)
+  val lit = stopping || ready || sending
   val poke = rememberPoke(onSend)
   val pop = remember { Animatable(1f) }
   LaunchedEffect(ready) {
@@ -944,18 +955,19 @@ internal fun SendButton(
       interactionSource = source,
       colors =
         IconButtonDefaults.filledIconButtonColors(
-          containerColor = LocalGlass.current.primary,
-          contentColor = LocalGlass.current.onPrimary,
-          disabledContainerColor = if (sending) LocalGlass.current.primary else LocalGlass.current.fill,
-          disabledContentColor = if (sending) LocalGlass.current.onPrimary else LocalGlass.current.inkSoft,
+          containerColor = colors.primary,
+          contentColor = colors.onPrimary,
+          disabledContainerColor = if (sending) colors.primary else unlit,
+          disabledContentColor = if (sending) colors.onPrimary else accent,
         ),
       modifier =
         poke.modifier
-          .size(46.dp)
+          .size(48.dp)
           .graphicsLayer {
             scaleX = pop.value
             scaleY = pop.value
-          }.jelly(source, down = 0.86f),
+          }.jelly(source, down = 0.95f)
+          .keycap(source, CircleShape, edge = if (lit) lerp(colors.primary, Color.Black, 0.36f) else paleEdge(), depth = 3.dp),
     ) {
       AnimatedContent(
         targetState = stopping,
@@ -966,6 +978,6 @@ internal fun SendButton(
       }
     }
     // Only drawn, so touches go to the button underneath.
-    if (stopping || sending) CircularProgressIndicator(modifier = Modifier.size(46.dp), strokeWidth = 2.5.dp, color = MaterialTheme.colorScheme.primary)
+    if (stopping || sending) CircularProgressIndicator(modifier = Modifier.size(48.dp), strokeWidth = 2.5.dp, color = MaterialTheme.colorScheme.primary)
   }
 }

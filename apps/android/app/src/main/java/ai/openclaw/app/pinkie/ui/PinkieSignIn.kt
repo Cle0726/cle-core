@@ -184,7 +184,7 @@ internal fun SignInScreen(app: NodeApp) {
           modifier =
             Modifier
               .fillMaxWidth()
-              .glass(behind, card, elevation = 16.dp)
+              .glass(behind, card, level = Lift.Raised)
               .padding(start = 22.dp, end = 22.dp, top = 8.dp, bottom = 20.dp),
         ) {
           AnimatedContent(targetState = step, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "card") { shown ->

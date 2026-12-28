@@ -58,7 +58,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -107,6 +110,9 @@ internal fun HomeScreen(
   val shared by app.pinkieShare.pending.collectAsState()
   var sheet by rememberSaveable { mutableStateOf<HomeSheet?>(null) }
   var openCard by remember { mutableStateOf<PinkieCard?>(null) }
+  // What the open card and the menu grew out of, so they can go back there.
+  var cardFrom by remember { mutableStateOf<GrowFrom?>(null) }
+  var menuFrom by remember { mutableStateOf<GrowFrom?>(null) }
   var fullScreen by rememberSaveable { mutableStateOf(false) }
   var plans by rememberSaveable { mutableStateOf(false) }
   var tab by rememberSaveable { mutableStateOf(HomeTab.CHAT) }
@@ -212,7 +218,11 @@ internal fun HomeScreen(
             cards = cards,
             answers = app.pinkieCards,
             behind = behind,
-            onOpenCard = { openCard = it },
+            onOpenCard = { card, from ->
+              cardFrom = from
+              openCard = card
+            },
+            openedCard = openCard?.id,
             notice = {
               Column(modifier = Modifier.onPage(HomeTab.CHAT), verticalArrangement = Arrangement.spacedBy(6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 if (!connection.isConnected) {
@@ -303,7 +313,10 @@ internal fun HomeScreen(
           onSessions = { sheet = HomeSheet.SESSIONS },
           onScreen = { fullScreen = true },
           onComputers = onComputers,
-          onMenu = { sheet = HomeSheet.MENU },
+          onMenu = { from ->
+            menuFrom = from
+            sheet = HomeSheet.MENU
+          },
         )
         if (activeDesk && !expanded && watching) {
           BoxWithConstraints(
@@ -324,7 +337,11 @@ internal fun HomeScreen(
           }
         }
       }
-      Presence(openCard) { card -> CardSheet(cards = app.pinkieCards, card = card, behind = behind, onClose = { openCard = null }) }
+      Presence(openCard) { card ->
+        CompositionLocalProvider(LocalGrowFrom provides cardFrom) {
+          CardSheet(cards = app.pinkieCards, card = card, behind = behind, onClose = { openCard = null })
+        }
+      }
       if (sheet == HomeSheet.GUIDE) {
         Dialog(
           onDismissRequest = { sheet = null },
@@ -368,25 +385,27 @@ internal fun HomeScreen(
               onGuide = { sheet = HomeSheet.GUIDE },
             )
           HomeSheet.MENU ->
-            MenuSheet(
-              app = app,
-              viewModel = viewModel,
-              connected = connection.isConnected,
-              behind = behind,
-              onClose = { sheet = null },
-              onProfile = { sheet = HomeSheet.PROFILE },
-              onMemory = {
+            CompositionLocalProvider(LocalGrowFrom provides menuFrom) {
+              MenuSheet(
+                app = app,
+                viewModel = viewModel,
+                connected = connection.isConnected,
+                behind = behind,
+                onClose = { sheet = null },
+                onProfile = { sheet = HomeSheet.PROFILE },
+                onMemory = {
+                  sheet = null
+                  tab = HomeTab.MEMORY
+                },
+                onGuide = { sheet = HomeSheet.GUIDE },
+                onPlans = {
+                  sheet = null
+                  plans = true
+                },
+              ) {
                 sheet = null
-                tab = HomeTab.MEMORY
-              },
-              onGuide = { sheet = HomeSheet.GUIDE },
-              onPlans = {
-                sheet = null
-                plans = true
-              },
-            ) {
-              sheet = null
-              onComputers()
+                onComputers()
+              }
             }
           HomeSheet.GUIDE -> Unit
         }
@@ -447,8 +466,9 @@ private fun HomeBar(
   onSessions: () -> Unit,
   onScreen: () -> Unit,
   onComputers: () -> Unit,
-  onMenu: () -> Unit,
+  onMenu: (GrowFrom) -> Unit,
 ) {
+  var menuAt by remember { mutableStateOf(Rect.Zero) }
   val sessionKey by viewModel.chatSessionKey.collectAsState()
   val sessions by viewModel.chatSessions.collectAsState()
   val mainKey by viewModel.mainSessionKey.collectAsState()
@@ -475,7 +495,9 @@ private fun HomeBar(
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.SpaceBetween,
   ) {
-    RoundButton(PocketGlyph.Menu, "菜单", behind, onClick = onMenu)
+    Box(Modifier.onGloballyPositioned { menuAt = it.boundsInWindow() }) {
+      RoundButton(PocketGlyph.Menu, "菜单", behind) { onMenu(GrowFrom(menuAt, menuAt.height / 2f)) }
+    }
     val pill = remember { MutableInteractionSource() }
     AnimatedContent(
       targetState = LocalDeck.current?.selected ?: HomeTab.CHAT,

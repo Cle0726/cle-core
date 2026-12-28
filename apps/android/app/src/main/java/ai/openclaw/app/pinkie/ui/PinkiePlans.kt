@@ -6,6 +6,7 @@ import ai.openclaw.app.pinkie.PinkieMembership
 import ai.openclaw.app.pinkie.PinkiePlan
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -58,6 +59,7 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
@@ -163,11 +165,13 @@ internal fun MembershipCell(
     Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
       Row(verticalAlignment = Alignment.CenterVertically) {
         Text(member.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+        val press = remember { MutableInteractionSource() }
         Box(
           Modifier
+            .keycap(press, CircleShape, edge = lerp(colors.primary, Color.Black, 0.36f), depth = 3.dp, tone = colors.primary)
             .clip(CircleShape)
             .background(colors.primary)
-            .clickable(role = Role.Button, onClick = onUpgrade)
+            .clickable(interactionSource = press, indication = LocalIndication.current, role = Role.Button, onClick = onUpgrade)
             .padding(horizontal = 18.dp, vertical = 9.dp),
         ) {
           Text("升级", color = colors.onPrimary, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
@@ -192,11 +196,11 @@ internal fun UsageNotice(
   Arrival(member.usedPercent.takeIf { it >= 80 }, Modifier.onPage(HomeTab.CHAT), identity = { it >= 100 }) { used ->
     Text(
       "${usageText(used)} · 查看档位",
-      style = MaterialTheme.typography.labelLarge,
-      color = if (used >= 100) MaterialTheme.colorScheme.error else LocalGlass.current.ink,
+      style = MaterialTheme.typography.labelMedium,
+      color = if (used >= 100) MaterialTheme.colorScheme.error else LocalGlass.current.inkSoft,
       modifier =
         Modifier
-          .glass(behind, CircleShape)
+          .glass(behind, CircleShape, Material.Veil)
           .clickable(role = Role.Button, onClick = onClick)
           .padding(horizontal = 16.dp, vertical = 9.dp),
     )
