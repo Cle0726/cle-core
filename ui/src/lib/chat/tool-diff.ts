@@ -172,7 +172,11 @@ function editFiles(name: string, args: Record<string, unknown>): ToolDiffFile[] 
     if (changed.length && lines.length) {
       lines.push({ kind: "gap", text: "" });
     }
-    lines.push(...changed);
+    // A large generated edit can exceed the engine's argument limit before
+    // the preview is truncated. Count every change without spreading a call.
+    for (const line of changed) {
+      lines.push(line);
+    }
   }
   return lines.length ? [{ path, action: creates ? "create" : "edit", lines }] : null;
 }
