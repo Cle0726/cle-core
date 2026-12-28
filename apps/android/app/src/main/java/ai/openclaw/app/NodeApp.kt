@@ -3,6 +3,7 @@ package ai.openclaw.app
 import ai.openclaw.app.chat.ChatCacheDatabase
 import ai.openclaw.app.gateway.DeviceAuthStore
 import ai.openclaw.app.gateway.DeviceIdentityStore
+import ai.openclaw.app.pinkie.LocalMemory
 import ai.openclaw.app.pinkie.PinkieCards
 import ai.openclaw.app.pinkie.PinkieChats
 import ai.openclaw.app.pinkie.PinkieDirectChat
@@ -58,7 +59,8 @@ class NodeApp : Application() {
     username: String?,
   ) {
     val todos = PhoneTodos(File(directory, "todos.json"), onChange = { todoReminders.schedule() })
-    val chat = PinkieDirectChat(File(directory, "direct-chat.json"), pinkie::chatStream, todos = todos).also { it.bind(username) }
+    val memories = LocalMemory(File(directory, "memory.json"))
+    val chat = PinkieDirectChat(File(directory, "direct-chat.json"), pinkie::chatStream, todos = todos, memories = memories).also { it.bind(username) }
   }
 
   @Volatile private var activeData: PhoneData? = null
