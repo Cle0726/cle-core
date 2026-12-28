@@ -65,6 +65,8 @@ class LetterPagesTest {
       """.trimIndent()
     assertEquals(DailyLetter("早报", "带书", null), letterFromHistory(history))
     assertEquals(null, letterFromHistory("""{"messages":[]}"""))
+    val quoted = """{"messages":[{"role":"user","content":"参考 [示例] 【每日早报】"},{"role":"assistant","content":"普通回答"}]}"""
+    assertEquals(null, letterFromHistory(quoted))
   }
 
   @Test

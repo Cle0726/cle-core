@@ -64,11 +64,10 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
-import java.text.DateFormat
+import java.time.format.DateTimeFormatter
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
-import java.util.Date
 
 @Serializable
 internal data class DeliveryTimes(
@@ -84,6 +83,8 @@ internal data class DailyLetter(
   val time: Long?,
 )
 
+private fun String.removePrefixTime(): String = if (startsWith("[")) substringAfter("] ", this) else this
+
 internal fun latestLetter(messages: List<ChatMessage>): DailyLetter? {
   var pending: String? = null
   var latest: DailyLetter? = null
@@ -98,8 +99,8 @@ internal fun latestLetter(messages: List<ChatMessage>): DailyLetter? {
       "user" ->
         pending =
           when {
-            text.substringAfter("] ", text).startsWith("【每日早报】") -> "早报"
-            text.substringAfter("] ", text).startsWith("【每日晚报】") -> "晚报"
+            text.removePrefixTime().startsWith("【每日早报】") -> "早报"
+            text.removePrefixTime().startsWith("【每日晚报】") -> "晚报"
             else -> null
           }
       "assistant" -> {
@@ -193,7 +194,9 @@ internal fun BriefingScreen(
       val delivered =
         try {
           readLetter(session)
-        } catch (_: PinkieException) {
+        } catch (cancel: CancellationException) {
+          throw cancel
+        } catch (_: Exception) {
           null
         }
       if (delivered != null && delivered.title == title && delivered != before) {
@@ -203,6 +206,7 @@ internal fun BriefingScreen(
         return@LaunchedEffect
       }
     }
+    notice = "还没收到，稍后再看"
     awaiting = null
   }
 
@@ -303,7 +307,7 @@ internal fun BriefingScreen(
               dismiss()
             }
           }
-          Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.M)) {
+          Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(bottom = Space.S), verticalArrangement = Arrangement.spacedBy(Space.M)) {
             val initial = time.ifBlank { if (morning) "08:30" else "21:30" }
             var hour by remember { mutableStateOf(initial.substringBefore(':')) }
             var minute by remember { mutableStateOf(initial.substringAfter(':')) }
@@ -384,7 +388,7 @@ private fun LetterEnvelope(letter: DailyLetter) {
     ) {
       Row(verticalAlignment = Alignment.CenterVertically) {
         Text(prefix + letter.title, Modifier.weight(1f), fontFamily = songti, fontWeight = FontWeight.Bold, color = colors.ink)
-        letter.time?.let { Text(DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(it)), color = colors.inkSoft, style = MaterialTheme.typography.bodySmall) }
+        letter.time?.let { Text(Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("HH:mm")), color = colors.inkSoft, style = MaterialTheme.typography.bodySmall) }
       }
       Text(letter.body, fontFamily = songti, color = colors.ink, maxLines = if (open) Int.MAX_VALUE else 3, overflow = TextOverflow.Ellipsis, lineHeight = 26.sp)
       Spacer(Modifier.height(40.dp))
