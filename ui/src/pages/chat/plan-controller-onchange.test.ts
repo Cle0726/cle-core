@@ -48,6 +48,24 @@ describe("plan controller onChange", () => {
     await vi.waitFor(() => expect(onChange).toHaveBeenLastCalledWith(PLAN));
   });
 
+  it("does not schedule a duplicate fetch when refresh() is called twice while already in flight", async () => {
+    const replies: Array<(reply: unknown) => void> = [];
+    const { controller, onChange } = setup({
+      request: (() =>
+        new Promise((resolve) => {
+          replies.push(resolve);
+        })) as unknown as PlanControllerOptions["request"],
+    });
+    void controller.refresh();
+    void controller.refresh();
+    expect(replies).toHaveLength(1);
+
+    replies[0]!({ plan: PLAN });
+    await vi.waitFor(() => expect(onChange).toHaveBeenLastCalledWith(PLAN));
+    await Promise.resolve();
+    expect(replies).toHaveLength(1);
+  });
+
   it("reports the cleared plan on a session switch", async () => {
     const { controller, onChange, setKey } = setup();
     await controller.refresh();

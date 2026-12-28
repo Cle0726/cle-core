@@ -122,7 +122,15 @@ const scenario = {
 // Opens the step list and every step once; returns true when the diffs are on screen.
 function openSteps() {
   for (const card of document.querySelectorAll("details.pinkie-process:not([open])")) {
-    card.open = true;
+    if (!card.dataset.shotOpened) {
+      card.dataset.shotOpened = "1";
+      const summary = card.querySelector(".pinkie-process__summary");
+      if (summary) {
+        summary.click();
+      } else {
+        card.open = true;
+      }
+    }
   }
   for (const fold of document.querySelectorAll('.cle-run[aria-expanded="false"]')) {
     fold.click();

@@ -81,11 +81,7 @@ export function createPlanController(options: PlanControllerOptions): PlanContro
   let again = false;
 
   const refresh = async (): Promise<void> => {
-    if (disposed || legacyActive() || !options.isConnected() || !isHostConnected()) {
-      return;
-    }
-    if (pending) {
-      again = true;
+    if (disposed || legacyActive() || pending || !options.isConnected() || !isHostConnected()) {
       return;
     }
     const key = options.getSessionKey();
@@ -131,6 +127,10 @@ export function createPlanController(options: PlanControllerOptions): PlanContro
       return;
     }
     if (event.sessionKey && event.sessionKey !== currentKey) {
+      return;
+    }
+    if (pending) {
+      again = true;
       return;
     }
     void refresh();
