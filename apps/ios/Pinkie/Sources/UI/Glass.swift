@@ -7,8 +7,12 @@ enum Glass {
     static let inkSoft = both(0x61585A, 0xBCC8DA)
     static let base = both(0xEDF1FA, 0x121923)
     static let accent = both(0x822744, 0xA3CEFF)
-    static let cell = both(0xFAFBFE, 0x222C3A)
-    static let fill = both(0xE6EAF1, 0x303D4E)
+    /// A shade under a floating surface, so a card inside a card needs no outline.
+    static let cell = both(0xF5F3F4, 0x1F2836)
+    static let fill = both(0xEAE7EA, 0x354256)
+    /// A surface that floats: nearly solid, told apart by its shadow.
+    static let float = both(0xFEFDFD, 0x2A3446)
+    static let light = both(0xFFFFFF, 0xFFFFFF, 0.95, 0.12)
     static let onMine = Color.white
     static let primary = both(0x742741, 0xF2F5FC)
     static let onPrimary = both(0xFFFFFF, 0x142237)
@@ -20,10 +24,21 @@ enum Glass {
     static let shadow = both(0x24345B, 0x000000, 0.11, 0.44)
     static let line = both(0x26354E, 0xFFFFFF, 0.10, 0.10)
 
+    /// Four corners, and the capsule. Outer corner = inner corner + the space between them.
     enum Radius {
-        static let sheet: CGFloat = 32
-        static let card: CGFloat = 26
+        static let tag: CGFloat = 12
         static let cell: CGFloat = 18
+        static let card: CGFloat = 28
+        static let sheet: CGFloat = 36
+    }
+
+    /// Five steps of space. A page does not write its own.
+    enum Space {
+        static let xs: CGFloat = 4
+        static let s: CGFloat = 8
+        static let m: CGFloat = 12
+        static let l: CGFloat = 16
+        static let xl: CGFloat = 24
     }
 
     static func both(_ day: UInt32, _ night: UInt32, _ dayAlpha: CGFloat = 1, _ nightAlpha: CGFloat = 1) -> Color {
@@ -70,26 +85,17 @@ struct Backdrop: View {
 }
 
 extension View {
-    /// Frosted glass for things that float over content. The system's own glass where it exists.
-    @ViewBuilder
+    /// A floating surface over content: nearly solid, two soft shadows, light along the top.
+    /// `responsive` marks the ones a finger presses; they sink a little with the squash.
     func glass(_ shape: some InsettableShape, responsive: Bool = false) -> some View {
-        if #available(iOS 26, *) {
-            if responsive {
-                self.glassEffect(.regular.tint(Glass.pane).interactive(), in: shape)
-            } else {
-                self.glassEffect(.regular.tint(Glass.pane), in: shape)
-            }
-        } else {
-            self.background(shape.fill(.ultraThinMaterial).overlay(shape.fill(Glass.pane)))
-                .overlay(shape.strokeBorder(Glass.edge, lineWidth: 1))
-                .shadow(color: Glass.shadow, radius: 18, y: 8)
-        }
+        self.background { shape.fill(Glass.float.opacity(0.95)).lift(responsive ? .pressed : .resting) }
+            .topLight(shape)
     }
 
+    /// A group inside a floating surface: told apart by its shade, not by a line.
     func cell() -> some View {
         let shape = RoundedRectangle(cornerRadius: Glass.Radius.cell, style: .continuous)
         return self.background(shape.fill(Glass.cell))
-            .overlay(shape.strokeBorder(Glass.edge, lineWidth: 1))
     }
 
     /// Blur under the floating bar that fades out downwards, so text never runs into the pills.
@@ -175,14 +181,10 @@ struct MainPill: ButtonStyle {
             .foregroundStyle(Glass.onPrimary)
             .padding(.horizontal, 20)
             .frame(minHeight: 50)
-            .background(Glass.primary, in: .capsule)
-            .overlay {
-                if self.forward {
-                    Capsule()
-                        .fill(LinearGradient(colors: [.white.opacity(0.15), .clear], startPoint: .topLeading, endPoint: .bottom))
-                        .overlay(Capsule().strokeBorder(.white.opacity(0.38), lineWidth: 1))
-                        .allowsHitTesting(false)
-                }
+            .background {
+                Capsule().fill(Glass.primary)
+                    .overlay(Capsule().fill(LinearGradient(colors: [.white.opacity(0.16), .clear, .black.opacity(0.08)], startPoint: .top, endPoint: .bottom)))
+                    .lift(configuration.isPressed ? .pressed : .resting, tone: self.enabled ? Glass.primary : .clear)
             }
             .overlay(alignment: .trailing) {
                 if self.forward && !self.working {
@@ -191,7 +193,6 @@ struct MainPill: ButtonStyle {
                 }
             }
             .modifier(PressLight(pressed: configuration.isPressed && self.enabled))
-            .shadow(color: Glass.primary.opacity(self.forward ? 0.15 : 0), radius: 7, y: 4)
             .opacity(self.enabled || self.working ? 1 : 0.35)
             .squash(configuration.isPressed)
     }
@@ -208,7 +209,6 @@ struct QuietPill: ButtonStyle {
             .padding(.horizontal, 20)
             .frame(minHeight: 50)
             .background(Glass.fill, in: .capsule)
-            .overlay(Capsule().strokeBorder(Glass.edge, lineWidth: 1))
             .opacity(self.enabled || self.working ? 1 : 0.4)
             .squash(configuration.isPressed)
     }
@@ -304,7 +304,7 @@ struct PaneSheet<Content: View>: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .presentationDragIndicator(.visible)
         .presentationCornerRadius(Glass.Radius.sheet)
-        .presentationBackground { Rectangle().fill(.ultraThinMaterial).overlay(Glass.pane) }
+        .presentationBackground { Rectangle().fill(.ultraThinMaterial).overlay(Glass.float.opacity(0.9)) }
         .foregroundStyle(Glass.ink)
     }
 }

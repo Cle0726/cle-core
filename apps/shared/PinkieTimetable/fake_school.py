@@ -2,6 +2,7 @@
 """A stand-in Zhengfang school for the timetable tests of both phones: sign in, choose a term, read the classes.
 
 /forget makes the school forget everybody, as real ones do after a while; /move moves a class and says so.
+/qr is the same school with a code to scan with WeChat; /scanned is the scan.
 """
 import http.server
 import json
@@ -15,6 +16,7 @@ logins = []
 wrong = []
 sessions = set()
 moved = []
+scanned = []
 
 HEAD = '<!DOCTYPE html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>教务系统</title>'
 # The real pages load a library that replaces these; scripts have to live with it.
@@ -29,6 +31,11 @@ def login(said=''):
 <label for="mm">密码</label> <input type="text" name="mm" id="mm" aria-label="密码" placeholder="密码" onfocus="this.type='password'"><br><br>
 <button type="button" onclick="this.form.submit()">登 录</button></form>'''
 
+
+# Nothing to fill in, and the words of real pages. The page asks the school until somebody has scanned.
+SCAN = f'''{HEAD}<h2>教务系统登录</h2><p>请使用微信扫描二维码登录</p>
+<div class="qrcode"><svg width="180" height="180" viewBox="0 0 9 9"><path d="M0 0h3v3H0zM6 0h3v3H6zM0 6h3v3H0zM4 4h2v2H4zM7 7h1v1H7z"/></svg></div>
+<script>setInterval(function () {{ fetch('/scan-state').then(function (r) {{ return r.text(); }}).then(function (t) {{ if (t === 'ok') location.href = '{HOME}'; }}); }}, 500);</script>'''
 
 MENU = f'''{HEAD}<h3>学生课表查询</h3><a onclick="clickMenu('N253508','/kbcx/xskbcx_cxXskbcxIndex.html','学生课表查询','null')">课表</a>'''
 
@@ -79,6 +86,16 @@ class School(http.server.BaseHTTPRequestHandler):
         if self.path == '/move':
             moved.append(1)
             return self.page(f'{HEAD}<h3>已调课</h3>')
+        if self.path == '/qr':
+            return self.page(SCAN)
+        if self.path == '/scanned':
+            scanned.append(1)
+            return self.page(f'{HEAD}<h3>已扫码</h3>')
+        if self.path == '/scan-state':
+            if not scanned:
+                return self.page('waiting', kind='text/plain')
+            sessions.add('scan')
+            return self.page('ok', kind='text/plain', **{'Set-Cookie': 'sid=scan; Path=/'})
         if not self.known():
             return self.page(login())
         self.page(TERMS if 'cxXskbcxIndex' in self.path and 'N253508' in self.path else MENU)

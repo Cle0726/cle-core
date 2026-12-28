@@ -42,6 +42,21 @@ class PinkieLiveScreenTest {
     }
 
   @Test
+  fun clearingLeavesNothingOfTheLastComputersScreen() =
+    runTest {
+      var calls = 0
+      val live = PinkieLiveScreen { _, _, _ -> if (++calls == 1) """{"id":"a","width":640,"height":400,"data":"AQID"}""" else awaitCancellation() }
+      val job = launch { live.followScreen(PinkieViewSize.SMALL) }
+      assertNotNull(live.frame.filterNotNull().first())
+      job.cancel()
+
+      live.clear()
+
+      assertNull(live.frame.value)
+      assertNull(live.problem.value)
+    }
+
+  @Test
   fun aDroppedConnectionIsShownThenRecovers() =
     runTest {
       var calls = 0

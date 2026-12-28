@@ -36,6 +36,7 @@ struct ChatPane: View {
 
     @Environment(\.accessibilityReduceMotion) private var still
     @State private var previous: UUID?
+    @Environment(\.underBar) private var underBar
     /// How much of the bottom the composer and dock cover.
     @State private var covering: CGFloat = 0
     @State private var delivered: UUID?
@@ -207,7 +208,8 @@ struct ChatPane: View {
             .animation(self.still ? .easeOut(duration: 0.2) : .spring(response: 0.3, dampingFraction: 0.75), value: self.reading)
         }
         .defaultScrollAnchor(.bottom)
-        .fadeEdges(covering: self.covering)
+        .fadeEdges(clear: self.underBar > 0 ? 4 : 0, covering: self.covering)
+        .contentMargins(.top, self.underBar, for: .scrollContent)
         .scrollDismissesKeyboard(.interactively)
         .overlay {
             if self.rows.isEmpty, self.chat.pendingRunCount == 0, self.chat.isLoading {
@@ -236,7 +238,7 @@ private struct HistoryStage: View {
             .accessibilityHidden(true)
         }
         .padding(18)
-        .glass(.rect(cornerRadius: 24))
+        .glass(.rect(cornerRadius: Glass.Radius.card))
         .padding(.horizontal, 20)
         .onAppear {
             if !self.still { withAnimation(.easeInOut(duration: 0.95).repeatForever()) { self.glow = true } }
@@ -458,7 +460,7 @@ private struct MessageRow: View {
                             .padding(.horizontal, 16)
                             .padding(.vertical, 11)
                             .foregroundStyle(Glass.ink)
-                            .background(self.light.accent.opacity(0.12), in: .rect(cornerRadius: 22, style: .continuous))
+                            .background(self.light.accent.opacity(0.12), in: .rect(cornerRadius: Glass.Radius.cell, style: .continuous))
                     } else {
                         Said(text: text, done: true)
                     }
@@ -566,8 +568,8 @@ private struct Composer: View {
             }
         }
         .padding(5)
-        .glass(.rect(cornerRadius: 28, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous).strokeBorder(Glass.accent.opacity(self.lit ? 1 : 0), lineWidth: 2).allowsHitTesting(false))
+        .glass(.rect(cornerRadius: Glass.Radius.card, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Glass.Radius.card, style: .continuous).strokeBorder(Glass.accent.opacity(self.lit ? 1 : 0), lineWidth: 2).allowsHitTesting(false))
         .animation(.easeOut(duration: 0.25), value: self.lit)
         .photosPicker(isPresented: self.$choosingPictures, selection: self.$picked, maxSelectionCount: FileLimit.picked, matching: .images)
         .fileImporter(isPresented: self.$choosingFiles, allowedContentTypes: [.data], allowsMultipleSelection: true) { result in

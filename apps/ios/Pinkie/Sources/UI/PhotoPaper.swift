@@ -100,7 +100,7 @@ struct PhotoRow: View {
             HStack(spacing: 10) {
                 if let photo = self.store.photo {
                     Image(uiImage: photo).resizable().scaledToFill().frame(width: 32, height: 42)
-                        .clipShape(.rect(cornerRadius: 9)).accessibilityHidden(true)
+                        .clipShape(.rect(cornerRadius: Glass.Radius.tag)).accessibilityHidden(true)
                 }
                 Text("首页背景").font(.body)
                 Spacer(minLength: 0)

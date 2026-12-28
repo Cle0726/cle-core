@@ -77,7 +77,7 @@ struct SignInView: View {
         .padding(.horizontal, 22)
         .padding(.top, 6)
         .padding(.bottom, self.step == .signIn ? 20 : 14)
-        .glass(.rect(cornerRadius: 36, style: .continuous))
+        .glass(.rect(cornerRadius: Glass.Radius.sheet, style: .continuous))
     }
 
     @ViewBuilder private var signInRows: some View {

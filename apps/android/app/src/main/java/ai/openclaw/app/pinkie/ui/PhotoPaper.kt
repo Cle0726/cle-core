@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -159,7 +158,7 @@ internal fun PhotoRow() {
   Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
     Row(verticalAlignment = Alignment.CenterVertically) {
       if (photo != null) {
-        Image(photo.asImageBitmap(), null, Modifier.padding(end = 10.dp).size(32.dp, 42.dp).clip(RoundedCornerShape(9.dp)), contentScale = ContentScale.Crop)
+        Image(photo.asImageBitmap(), null, Modifier.padding(end = 10.dp).size(32.dp, 42.dp).clip(Radii.tag), contentScale = ContentScale.Crop)
       }
       Text("首页背景", Modifier.weight(1f))
       if (photo != null) {

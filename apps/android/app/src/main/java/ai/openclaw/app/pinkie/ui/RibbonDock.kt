@@ -182,7 +182,8 @@ internal fun RibbonDock(
     Box(Modifier.onPage(HomeTab.CHAT).padding(start = (DOCK + DOCK_GAP) * amount, bottom = 56.dp * (1f - amount))) { composer() }
     Box(
       Modifier
-        .padding(bottom = 3.dp * amount)
+        // Folded, it sits level with the middle of the composer beside it.
+        .padding(bottom = 9.dp * amount)
         .width(lerp(open, DOCK, amount))
         .height(DOCK)
         .draggable(
@@ -197,7 +198,7 @@ internal fun RibbonDock(
             }
             pulled = null
           },
-        ).glass(behind, CircleShape)
+        ).glass(behind, CircleShape, Material.Veil)
         .clip(CircleShape),
     ) {
       // The mark of the chosen page slides as the pages do.
