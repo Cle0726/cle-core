@@ -28,7 +28,11 @@ import {
   stableBooleanMapSignature,
   syncToolCardExpansionState,
 } from "../chat-thread.ts";
-import { pinkieEarlierHistory, pinkieLegacyHistoryView } from "../chat-timeline-view.ts";
+import {
+  pinkieEarlierHistory,
+  pinkieLegacyHistoryView,
+  pinkieTimelineViewVersion,
+} from "../chat-timeline-view.ts";
 import type { TimelineItem } from "../chat-timeline.ts";
 import type { CheckpointButtonView } from "../checkpoint-native.ts";
 import { sessionDeepThinkTier } from "../deep-think-helpers.ts";
@@ -825,6 +829,7 @@ export function renderChatThread(input: ChatThreadProps) {
             props.messageActionsVersion,
             ...(props.messageActions ? messageActionsSideBySideRenderKey() : []),
             props.processCardRenderVersion,
+            pinkieTimelineViewVersion(),
             props.checkpointVersion,
             props.messageActionModels,
             editingMessageSignature(props.sessionKey),
