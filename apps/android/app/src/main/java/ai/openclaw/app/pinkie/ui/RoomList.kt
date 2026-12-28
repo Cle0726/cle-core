@@ -127,8 +127,9 @@ internal fun RoomList(panel: RoomPanel) {
   val cut = !panel.connected || panel.problem != null
 
   // The inner edge keeps the sheets' shadows from being cut by the scrolling around the list.
-  Column(Modifier.fillMaxWidth().animateContentSize(Motion.travel()).padding(horizontal = Space.XS)) {
-    WordmarkTitle(Modifier.size(width = 124.dp, height = 42.dp))
+  Column(Modifier.fillMaxWidth().animateContentSize(Motion.travel()).padding(horizontal = Space.S)) {
+    // The same hand as at the top of the home page.
+    RibbonTitle("panel", points = 32f)
     Spacer(Modifier.height(Space.M))
     MainSheet(panel.mainLine, selected = panel.current == main) {
       RoomGrow.from = null
@@ -260,7 +261,7 @@ internal fun RoomList(panel: RoomPanel) {
   }
 }
 
-/** The one sheet that stands above the list: a bigger name and a deeper shadow mark it, not a coloured edge. */
+/** The one sheet that stands above the list: a bigger name and its own shadow mark it, not a coloured edge. */
 @Composable
 private fun MainSheet(
   line: RoomLine?,
@@ -273,7 +274,7 @@ private fun MainSheet(
     Modifier
       .fillMaxWidth()
       .jelly(source, down = 0.97f)
-      .lift(Radii.paper, Lift.Raised)
+      .lift(Radii.paper, Lift.Resting)
       .background(sheetPaper(), Radii.paper)
       .clip(Radii.paper)
       .semantics { if (selected) contentDescription = "主对话，正在看" }

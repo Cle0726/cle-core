@@ -17,6 +17,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalFocusManager
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -73,6 +74,9 @@ internal fun RoomShell(
   val sessions by viewModel.chatSessions.collectAsState()
   val running by viewModel.pendingRunCount.collectAsState()
   val computer by viewModel.activeGatewayStableId.collectAsState()
+  val focus = LocalFocusManager.current
+  // The keyboard of the page behind would cover the account bar at the foot of the panel.
+  LaunchedEffect(open) { if (open) focus.clearFocus() }
 
   val messages by viewModel.chatMessages.collectAsState()
   // What the main chat said last, kept while a side chat is on screen.
