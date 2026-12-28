@@ -50,7 +50,14 @@ enum TodoNotifications {
         let kept = lines.filter { line in
             !items.contains { row in
                 guard let time = row.remind.last(where: { $0 <= at }), delivered.contains("todo-\(row.id)-\(time)") else { return false }
-                return row.due > 0 ? line.hasPrefix(row.title + "：") && line.contains("截止") : line == row.title + (row.note.isEmpty ? "" : "（\(row.note)）")
+                let note = row.note.isEmpty ? "" : "（\(row.note)）"
+                if row.due == 0 { return line == row.title + note }
+                let day = Day(TodoTime.date(row.due))
+                let delta = day.number - Day(TodoTime.date(at)).number
+                let label = [-1: "昨天", 0: "今天", 1: "明天", 2: "后天"][delta] ?? "\(day.parts.month!)月\(day.parts.day!)日"
+                let time = row.timed ? " " + String(TodoTime.format(row.due, true).suffix(5)) : ""
+                let end = row.due < at ? "已经截止" : "截止"
+                return line == row.title + "：" + label + time + end + note
             }
         }
         if kept.isEmpty { return nil }
