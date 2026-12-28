@@ -47,7 +47,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -167,9 +172,11 @@ private fun WeekScreen(
   if (saved.courses.isNotEmpty()) AskForReminders()
   Box(modifier = Modifier.fillMaxSize()) {
     Backdrop(modifier = Modifier.hazeSource(behind)) {
+      if (saved.courses.isNotEmpty()) QuietMargin()
       Column(modifier = Modifier.fillMaxSize().statusBarsPadding().padding(top = 68.dp)) {
         if (saved.courses.isEmpty()) {
-          Column(modifier = Modifier.fillMaxSize().padding(horizontal = 28.dp), verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically)) {
+          // Low on the page: the middle belongs to the picture.
+          Column(modifier = Modifier.fillMaxSize().navigationBarsPadding().padding(start = 28.dp, end = 28.dp, bottom = 72.dp), verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.Bottom)) {
             MainPill(text = "从学校导入", modifier = Modifier.fillMaxWidth(), onClick = onImport)
             QuietPill(text = "手动加课", modifier = Modifier.fillMaxWidth()) { onPanel(TimetablePanel.NewCourse) }
           }
@@ -208,6 +215,22 @@ private fun WeekScreen(
     }
     TimetablePanels(store = app.timetable, panel = panel, today = today, behind = behind, onPanel = onPanel, onImport = onImport)
   }
+}
+
+/** The picture fades into the page's own colour behind the section numbers, so that they stay readable. */
+@Composable
+private fun QuietMargin() {
+  val page = Brush.verticalGradient(PinkieSkin.light.stops(isSystemInDarkTheme()))
+  Box(
+    Modifier
+      .fillMaxSize()
+      .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+      .drawBehind {
+        drawRect(page)
+        val fade = Brush.horizontalGradient(0f to Color.Black.copy(alpha = 0.94f), 0.6f to Color.Black.copy(alpha = 0.82f), 1f to Color.Transparent, endX = 84.dp.toPx())
+        drawRect(fade, blendMode = BlendMode.DstIn)
+      },
+  )
 }
 
 private fun SchoolStatus.line(): String? =

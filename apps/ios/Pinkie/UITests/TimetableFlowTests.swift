@@ -26,9 +26,11 @@ final class TimetableFlowTests: XCTestCase {
         return found
     }
 
+    private var night = false
+
     private func open(_ arguments: String...) {
         self.app.terminate()
-        self.app.launchArguments = ["--timetable"] + arguments
+        self.app.launchArguments = ["--timetable"] + arguments + (self.night ? ["--dark"] : [])
         self.app.launch()
     }
 
@@ -202,6 +204,7 @@ final class TimetableFlowTests: XCTestCase {
         XCTAssertEqual(self.asked(), 2, "课表没变却调了模型")
 
         XCUIDevice.shared.appearance = .dark
+        self.night = true
         self.school("/other/move")
         self.open("--look-now", "--stand-in-model")
         self.banner("课表有变动", "a6-changed")
