@@ -132,9 +132,9 @@ internal fun MemorySheet(
         verticalArrangement = Arrangement.spacedBy(Space.L),
       ) {
         when {
-          !connected -> item(key = "offline") { Slip { Text("电脑未连接", fontFamily = songti, style = MaterialTheme.typography.titleMedium, color = colors.ink) } }
+          !connected -> item(key = "offline") { PlainSlip("电脑未连接") }
           state == MemoryLoadState.UNSUPPORTED ->
-            item(key = "old") { Slip { Text("电脑端版本太旧，升级后可用", fontFamily = songti, style = MaterialTheme.typography.titleMedium, color = colors.ink) } }
+            item(key = "old") { PlainSlip("电脑端版本太旧，升级后可用") }
           state == MemoryLoadState.FAILED ->
             item(key = "failed") {
               Slip {
@@ -156,7 +156,7 @@ internal fun MemorySheet(
             }
           else -> {
             items(shown, key = { it.id }) { item ->
-              MemorySlip(item, Modifier.animateItem(), tilt = if (item.text.length > SHORT_SLIP) 0f else if (item.id.hashCode() % 2 == 0) 0.6f else -0.6f) { from ->
+              MemorySlip(item, Modifier.animateItem(), tilt = tiltOf(item)) { from ->
                 action.clear()
                 top = MemoryTop.Edit(item, from)
               }
@@ -234,6 +234,14 @@ internal fun MemorySheet(
   }
 }
 
+/** A short slip lies a little askew, a long one straight. */
+private fun tiltOf(item: PhoneMemoryRecord): Float =
+  when {
+    item.text.length > SHORT_SLIP -> 0f
+    item.id.hashCode() % 2 == 0 -> 0.6f
+    else -> -0.6f
+  }
+
 /** Where something is on screen, so that what it opens grows out of it. */
 private class SlipPlace {
   private var rect = Rect.Zero
@@ -241,6 +249,14 @@ private class SlipPlace {
   fun from() = GrowFrom(rect, 0f)
 
   val modifier: Modifier = Modifier.onGloballyPositioned { rect = it.boundsInWindow() }
+}
+
+/** A slip that only says how things stand. */
+@Composable
+private fun PlainSlip(words: String) {
+  Slip {
+    Text(words, fontFamily = songti, style = MaterialTheme.typography.titleMedium, color = LocalGlass.current.ink)
+  }
 }
 
 /** A slip of paper on the page. */
