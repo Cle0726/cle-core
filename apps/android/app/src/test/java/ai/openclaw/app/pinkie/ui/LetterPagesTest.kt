@@ -68,4 +68,11 @@ class LetterPagesTest {
     assertEquals(1f, wrapFraction(UpdateStep.Ready, 100))
     assertEquals(0f, wrapFraction(UpdateStep.Installing, 100))
   }
+
+  @Test
+  fun longDecisionsUseTheFullButton() {
+    assertTrue(fitsSeal("确认"))
+    assertFalse(fitsSeal("知道了"))
+    assertFalse(fitsSeal("允许一次"))
+  }
 }

@@ -538,6 +538,7 @@ internal fun GlassSheet(
   behind: HazeState,
   onClose: () -> Unit,
   title: String,
+  letter: Boolean = false,
   content: @Composable ColumnScope.() -> Unit,
 ) {
   val colors = LocalGlass.current
@@ -563,7 +564,7 @@ internal fun GlassSheet(
   val tapped = LocalGrowFrom.current
   val from = remember { tapped }
   if (from != null) {
-    GrowingSheet(behind, from, onClose, title, content)
+    GrowingSheet(behind, from, onClose, title, letter, content)
     return
   }
   val leaving = LocalLeaving.current
@@ -645,6 +646,7 @@ private fun GrowingSheet(
   from: GrowFrom,
   onClose: () -> Unit,
   title: String,
+  letter: Boolean,
   content: @Composable ColumnScope.() -> Unit,
 ) {
   val colors = LocalGlass.current
@@ -702,7 +704,7 @@ private fun GrowingSheet(
       val at = grown.value
       val rest = place
       val start = rest?.let { from.rect.translate(-it.left, -it.top - pull.offset) } ?: Rect.Zero
-      val corner = with(LocalDensity.current) { Radii.SHEET.toPx() }
+      val corner = with(LocalDensity.current) { (if (letter) Radii.PAPER else Radii.SHEET).toPx() }
       val outline =
         rest?.let { Grown(lerpRect(start, Rect(Offset.Zero, it.size), at), (from.radius + (corner - from.radius) * at).coerceAtLeast(0f)) }
           ?: Grown(Rect.Zero, 0f)
@@ -723,7 +725,13 @@ private fun GrowingSheet(
                   .draggable(rememberDraggableState { pull.drag(it) }, Orientation.Vertical, onDragStopped = { pull.settle(it) })
                   .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
               },
-            ).glass(behind, outline, Material.Hero)
+            ).then(
+              if (letter) {
+                Modifier.clip(outline).background(sheetPaper()).airmail()
+              } else {
+                Modifier.glass(behind, outline, Material.Hero)
+              },
+            )
             // The words travel with the outline and come into view as it opens.
             .graphicsLayer {
               translationX = (start.center.x - size.width / 2f) * (1f - at) * 0.45f
@@ -731,7 +739,11 @@ private fun GrowingSheet(
               alpha = ((at - 0.3f) / 0.55f).coerceIn(0f, 1f)
             }.padding(18.dp),
       ) {
-        SheetHead(title)
+        if (letter) {
+          Text(title, Modifier.padding(vertical = Space.S), fontFamily = songti, color = colors.primary, style = MaterialTheme.typography.labelLarge)
+        } else {
+          SheetHead(title)
+        }
         CompositionLocalProvider(LocalGrowFrom provides null) { content() }
       }
     }

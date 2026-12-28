@@ -57,7 +57,7 @@ internal fun CardPreview(
 ) {
   val colors = LocalGlass.current
   var place by remember { mutableStateOf(Rect.Zero) }
-  val corner = with(LocalDensity.current) { Radii.CARD.toPx() }
+  val corner = with(LocalDensity.current) { Radii.PAPER.toPx() }
   val grow = { onOpen(GrowFrom(place, corner)) }
   val here by animateFloatAsState(if (opened) 0f else 1f, tween(durationMillis = 160, delayMillis = if (opened) 40 else 220), label = "lent")
   val kind =
@@ -77,25 +77,26 @@ internal fun CardPreview(
         .onGloballyPositioned { place = it.boundsInWindow() }
         .graphicsLayer { alpha = here }
         .shake(action.problem)
-        .glass(behind, Radii.card, Material.Hero)
-        .padding(14.dp),
+        .glass(behind, Radii.paper, Material.Hero)
+        .background(sheetPaper())
+        .airmail()
+        .padding(Space.L),
     verticalArrangement = Arrangement.spacedBy(10.dp),
   ) {
     Column(modifier = Modifier.padding(horizontal = 4.dp)) {
       Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(kind, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+        Text(kind, fontFamily = songti, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
       }
-      Text(card.title.ifBlank { card.body }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = if (quick) 4 else 2, overflow = TextOverflow.Ellipsis)
+      Text(card.title.ifBlank { card.body }, fontFamily = songti, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = if (quick) 4 else 2, overflow = TextOverflow.Ellipsis)
     }
     if (quick) {
       if (card.title.isNotBlank() && card.body.isNotBlank()) Text(card.body, style = MaterialTheme.typography.bodyMedium, maxLines = 4, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 4.dp))
       // Above the choices: the card grows upwards, so no row moves under a finger.
       Problem(action.problem, modifier = Modifier.padding(horizontal = 4.dp))
       if (card.options.isNotEmpty()) {
-        GlassGroup {
-          Column(modifier = Modifier.heightIn(max = 240.dp).verticalScroll(rememberScrollState())) {
-            card.options.forEachIndexed { index, option ->
-              if (index > 0) GroupLine()
+        Column {
+          Column(modifier = Modifier.heightIn(max = 240.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.S)) {
+            card.options.forEach { option ->
               ChoiceRow(option = option, sending = action.busy && sending == option.label, enabled = !action.busy) {
                 sending = option.label
                 action.run { cards.answer(card, listOf(option.label)) }
@@ -137,13 +138,14 @@ private fun ChoiceRow(
       Modifier
         .fillMaxWidth()
         .then(poke.modifier)
+        .stamp(sheetPaper())
         .clickable(enabled = enabled, role = Role.Button, onClick = poke.click)
         .padding(horizontal = 16.dp, vertical = 13.dp),
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(12.dp),
   ) {
     Column(modifier = Modifier.weight(1f)) {
-      Text(option.label, fontWeight = FontWeight.Medium)
+      Text(option.label, fontFamily = songti, fontWeight = FontWeight.Medium)
       if (option.description.isNotBlank()) Text(option.description, style = MaterialTheme.typography.bodySmall, color = LocalGlass.current.inkSoft)
     }
     Box(Modifier.size(18.dp)) {
@@ -187,21 +189,22 @@ internal fun CardSheet(
         onClose()
       }
     }
-  GlassSheet(behind = behind, onClose = onClose, title = card.title) {
+  GlassSheet(behind = behind, onClose = onClose, title = if (card.isNotice) "Pinkie 告诉你" else "等你确认", letter = true) {
     Column(modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+      if (card.title.isNotBlank()) Text(card.title, fontFamily = songti, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge, color = colors.ink)
       val editing = card.editable && !refusing
       if (card.details.isNotEmpty() || !editing) {
-        GlassGroup {
+        Column {
           card.details.forEachIndexed { index, row ->
-            if (index > 0) GroupLine()
+            if (index > 0) StitchLine()
             Row(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
               Text(row.label, color = colors.inkSoft, modifier = Modifier.width(64.dp))
               Text(row.value, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
             }
           }
           if (!editing) {
-            if (card.details.isNotEmpty()) GroupLine()
-            SelectionContainer { Text(card.body, modifier = Modifier.fillMaxWidth().padding(16.dp)) }
+            if (card.details.isNotEmpty()) StitchLine()
+            SelectionContainer { Text(card.body, fontFamily = songti, color = colors.ink, modifier = Modifier.fillMaxWidth().padding(vertical = Space.M)) }
           }
         }
       }
@@ -209,7 +212,7 @@ internal fun CardSheet(
       if (refusing) GlassField(value = note, onValueChange = { note = it }, label = "要怎么改（可不填）", shape = Radii.cell, singleLine = false)
     }
     Problem(action.problem, modifier = Modifier.padding(top = 10.dp))
-    Row(modifier = Modifier.padding(top = 14.dp).shake(action.problem), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    Row(modifier = Modifier.padding(top = Space.M).shake(action.problem), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
       val wide = Modifier.weight(1f)
       when {
         card.isNotice -> {
@@ -230,7 +233,20 @@ internal fun CardSheet(
         }
         else -> {
           QuietPill(text = "不要", enabled = !action.busy, modifier = wide) { refusing = true }
-          MainPill(text = card.action.ifBlank { "确认" }, enabled = !action.busy && body.isNotBlank(), busy = action.busy && !agreed, done = agreed, modifier = wide.then(agree.modifier), onClick = agree.click)
+          val label = card.action.ifBlank { "确认" }
+          val ready = !action.busy && body.isNotBlank()
+          if (fitsSeal(label)) {
+            val face =
+              when {
+                agreed -> "好了"
+                action.busy -> "…"
+                action.problem != null -> "重试"
+                else -> label
+              }
+            SealButton(face, face, ready, onClick = agree.click)
+          } else {
+            MainPill(label, wide.then(agree.modifier), enabled = ready, busy = action.busy && !agreed, done = agreed, onClick = agree.click)
+          }
         }
       }
     }
@@ -257,12 +273,12 @@ private fun QuestionSheet(
         else -> listOf(label)
       }
   }
-  GlassSheet(behind = behind, onClose = onClose, title = card.title.ifBlank { "Pinkie 想问你" }) {
+  GlassSheet(behind = behind, onClose = onClose, title = "Pinkie 想问你", letter = true) {
     Column(modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-      SelectionContainer { Text(card.body, modifier = Modifier.padding(horizontal = 4.dp)) }
-      GlassGroup {
-        card.options.forEachIndexed { index, option ->
-          if (index > 0) GroupLine()
+      if (card.title.isNotBlank()) Text(card.title, fontFamily = songti, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
+      if (card.body.isNotBlank()) SelectionContainer { Text(card.body, fontFamily = songti, modifier = Modifier.padding(horizontal = Space.XS)) }
+      Column(verticalArrangement = Arrangement.spacedBy(Space.S)) {
+        card.options.forEach { option ->
           OptionRow(option = option, picked = option.label in picks, many = card.multiSelect) { toggle(option.label) }
         }
       }
@@ -276,16 +292,11 @@ private fun QuestionSheet(
           onClose()
         }
       }
-    MainPill(
-      text = "发送",
-      enabled = !action.busy && (picks.isNotEmpty() || note.isNotBlank()),
-      busy = action.busy,
-      modifier =
-        Modifier
-          .fillMaxWidth()
-          .padding(top = 14.dp)
-          .shake(action.problem)
-          .then(send.modifier),
+    SealButton(
+      if (action.busy) "…" else "发送",
+      "发送",
+      !action.busy && (picks.isNotEmpty() || note.isNotBlank()),
+      Modifier.align(Alignment.End).shake(action.problem),
       onClick = send.click,
     )
   }
@@ -302,13 +313,14 @@ private fun OptionRow(
     modifier =
       Modifier
         .fillMaxWidth()
+        .stamp(if (picked) LocalGlass.current.picked else sheetPaper())
         .selectable(selected = picked, role = if (many) Role.Checkbox else Role.RadioButton, onClick = onClick)
         .padding(horizontal = 16.dp, vertical = 13.dp),
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(12.dp),
   ) {
     Column(modifier = Modifier.weight(1f)) {
-      Text(option.label, fontWeight = FontWeight.Medium)
+      Text(option.label, fontFamily = songti, fontWeight = FontWeight.Medium)
       if (option.description.isNotBlank()) Text(option.description, style = MaterialTheme.typography.bodySmall, color = LocalGlass.current.inkSoft)
     }
     // The space stays when not picked, so rows do not reflow.
@@ -328,12 +340,12 @@ internal fun CommandCard(
   val command =
     Modifier
       .fillMaxWidth()
-      .background(LocalGlass.current.cell, Radii.cell)
+      .background(stationeryGold().copy(alpha = 0.13f), Radii.paper)
       .heightIn(max = 140.dp)
       .verticalScroll(rememberScrollState())
       .padding(12.dp)
-  Column(modifier = Modifier.fillMaxWidth().glass(behind, Radii.card).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-    Text("想运行这条命令", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 4.dp))
+  Column(modifier = Modifier.fillMaxWidth().glass(behind, Radii.paper).background(sheetPaper()).airmail().padding(Space.L), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Text("想运行这条命令", fontFamily = songti, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 4.dp))
     SelectionContainer { Text(request.commandText, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, modifier = command) }
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
       QuietPill(text = "不允许", enabled = idle, busy = request.resolvingDecision == "deny", modifier = Modifier.weight(1f)) { onAnswer("deny") }
@@ -347,3 +359,5 @@ internal fun CommandCard(
     }
   }
 }
+
+internal fun fitsSeal(words: String): Boolean = words.isNotBlank() && words.codePointCount(0, words.length) <= 2
