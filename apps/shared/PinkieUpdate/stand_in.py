@@ -29,6 +29,7 @@ class Stand:
         self.sent = 0            # how far the release file being served has got
         self.asked = []          # (path, Range header) of every release file request
         self.looked = 0          # how often the manifest was asked for
+        self.say = False         # print each time it is, when run by itself
 
     def serve(self):
         stand = self
@@ -59,6 +60,8 @@ class Stand:
                 if path == '/releases/latest/download/phone-latest.json':
                     manifest = stand.folder / 'phone-latest.json'
                     stand.looked += 1
+                    if stand.say:
+                        print('asked for the manifest', flush=True)
                     return self.reply(200, manifest.read_bytes()) if manifest.is_file() else self.reply(404)
                 if path.startswith('/releases/download/'):
                     return self.asset(path)
@@ -131,7 +134,9 @@ class Stand:
 
 
 if __name__ == '__main__':
-    Stand(sys.argv[1], int(sys.argv[2]) if len(sys.argv) > 2 else PORT).serve()
+    running = Stand(sys.argv[1], int(sys.argv[2]) if len(sys.argv) > 2 else PORT)
+    running.say = True
+    running.serve()
     print('serving', sys.argv[1], flush=True)
     while True:
         time.sleep(3600)

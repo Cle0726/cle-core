@@ -105,7 +105,11 @@ jobs:
           rm -rf "$release" shots && mkdir -p "$release" shots
           printf '%s' '{"schema":1,"version":"2.5.60","notes":["首页和聊天更顺手","课表会自己刷新","修好了几处闪退"],"ios":{"file":"super-pinkie-ios-2.5.60.ipa"}}' > "$release/phone-latest.json"
           python3 ../../shared/PinkieUpdate/stand_in.py "$release" 8766 > stand.log 2>&1 & stand=$!
-          trap 'kill $stand' EXIT
+          # A second one whose release is the version the test build already has.
+          mkdir -p "$release-same"
+          sed 's/2\.5\.60/0.1.0/g' "$release/phone-latest.json" > "$release-same/phone-latest.json"
+          python3 ../../shared/PinkieUpdate/stand_in.py "$release-same" 8767 > stand-same.log 2>&1 & same=$!
+          trap 'kill $stand $same' EXIT
           kind=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print([p['deviceTypeIdentifier']+' '+k for k in sorted(d, key=lambda k: [int(n) for n in k.split('iOS-')[-1].split('-')] if 'iOS' in k else [0]) for p in d[k] if 'iOS' in k and p['name'].startswith('iPhone')][-1])")
           phone=$(xcrun simctl create "pinkie-update-$GITHUB_RUN_ID" $kind)
           echo "PHONE=$phone" >> "$GITHUB_ENV"
@@ -135,6 +139,8 @@ jobs:
             xcrun xcresulttool export attachments --path "update-$look.xcresult" --output-path "shots/$look" || true
             test -n "$passed" || { grep -E "error:|failed" "update-$look.log" | sort -u | head -40; exit 1; }
           done
+          # Saying nothing only counts if it looked.
+          grep -q "asked for the manifest" stand-same.log
       - if: always()
         run: if [ -n "$PHONE" ]; then xcrun simctl delete "$PHONE"; fi
       - if: always()

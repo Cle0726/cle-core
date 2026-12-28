@@ -1,7 +1,8 @@
 import XCTest
 
 /// The reminder on a phone, against the stand-in of apps/shared/PinkieUpdate/stand_in.py on port 8766
-/// (the app is built to sign in there too). Only the update workflow runs this.
+/// (the app is built to sign in there too), and a second one on 8767 whose release is no newer than the app.
+/// Only the update workflow runs this.
 @MainActor
 final class UpdateFlowTests: XCTestCase {
     private let app = XCUIApplication()
@@ -13,10 +14,10 @@ final class UpdateFlowTests: XCTestCase {
         self.add(picture)
     }
 
-    private func launch(reset: Bool) {
+    private func launch(reset: Bool, port: Int = 8766) {
         self.app.terminate()
         self.app.launchArguments = [
-            "--update-url", "http://127.0.0.1:8766/releases",
+            "--update-url", "http://127.0.0.1:\(port)/releases",
             "-pinkie.noStrongPassword", "YES", "-pinkie.letter.read", "YES",
         ] + (reset ? ["--update-reset"] : [])
         self.app.launch()
@@ -85,5 +86,15 @@ final class UpdateFlowTests: XCTestCase {
         XCTAssertTrue(browser.wait(for: .runningForeground, timeout: 40), "没有打开浏览器")
         Thread.sleep(forTimeInterval: 4)
         self.shot("4-download-page")
+    }
+
+    /// Runs after the test above, so the session is already there. The workflow checks that the app did ask.
+    func testZNothingNewerIsNotMentioned() {
+        self.continueAfterFailure = false
+        let offer = self.app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '新版本'")).firstMatch
+        self.launch(reset: true, port: 8767)
+        self.signIn(offer)
+        XCTAssertFalse(offer.waitForExistence(timeout: 10), "没有更新却弹了提醒")
+        self.shot("5-nothing-newer")
     }
 }
