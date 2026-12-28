@@ -106,7 +106,13 @@ internal fun CardPreview(
       }
       QuietPill(text = "自己回答", enabled = !action.busy, modifier = Modifier.fillMaxWidth(), onClick = grow)
     } else {
-      Column(modifier = Modifier.fillMaxWidth().background(colors.cell, Radii.cell).well(Radii.cell).padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+      val inset =
+        Modifier
+          .fillMaxWidth()
+          .background(colors.cell, Radii.cell)
+          .well(Radii.cell)
+          .padding(12.dp)
+      Column(modifier = inset, verticalArrangement = Arrangement.spacedBy(3.dp)) {
         card.details.take(2).forEach { row -> Text("${row.label}  ${row.value}", style = MaterialTheme.typography.bodySmall, color = colors.inkSoft, maxLines = 1, overflow = TextOverflow.Ellipsis) }
         // A question without a heading already shows its words above.
         if (card.title.isNotBlank()) Text(card.body, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
