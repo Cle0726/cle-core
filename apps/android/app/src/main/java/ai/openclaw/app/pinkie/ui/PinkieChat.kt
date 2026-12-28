@@ -35,6 +35,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.VisibilityThreshold
@@ -678,6 +679,9 @@ internal fun MyWords(
 ) {
   val dark = isSystemInDarkTheme()
   val shape = RoundedCornerShape(Radii.CELL, Radii.CELL, 5.dp, Radii.CELL)
+  val fill = myBubble()
+  // While it flies the overlay paints the paper; the row only measures its words.
+  val face = if (flight == null) Modifier.lift(shape, Lift.Resting).background(fill, shape) else Modifier.flightTarget(flight)
   Text(
     text,
     color = if (dark) Color(0xFFFBE9EE) else LocalGlass.current.onPrimary,
@@ -685,9 +689,31 @@ internal fun MyWords(
     modifier =
       Modifier
         .widthIn(max = bubbleWidth())
-        .then(if (flight == null) Modifier.background(if (dark) Color(0xFF7D4456) else LocalGlass.current.primary, shape) else Modifier.flightTarget(flight))
+        .then(face)
         .padding(horizontal = 15.dp, vertical = Space.M),
   )
+}
+
+/** The user's own bubble: one colour in the list and on the way there. */
+@Composable
+internal fun myBubble(): Color = if (isSystemInDarkTheme()) Color(0xFF7D4456) else LocalGlass.current.primary
+
+/** The paper a reply lies on. The waiting line and the words share it, so it grows and never swaps. */
+@Composable
+internal fun ReplyPaper(
+  modifier: Modifier = Modifier,
+  content: @Composable () -> Unit,
+) {
+  val shape = RoundedCornerShape(Radii.CELL, Radii.CELL, Radii.CELL, 5.dp)
+  Box(
+    modifier
+      .widthIn(max = bubbleWidth())
+      .lift(shape, Lift.Resting)
+      .background(sheetPaper(), shape)
+      // After the paper, so that the paper follows the size and its shadow is not clipped.
+      .animateContentSize()
+      .padding(horizontal = 15.dp, vertical = Space.M),
+  ) { content() }
 }
 
 @Composable
@@ -696,19 +722,23 @@ internal fun PinkieText(
   streaming: Boolean,
   pictures: List<String> = emptyList(),
 ) {
+  // Code, tables and pictures keep their own sideways swipe: the pages must not turn under them.
+  ReplyPaper(if (ownsHorizontal(text)) Modifier.keepHorizontal() else Modifier) {
+    ReplyWords(text, streaming, pictures)
+  }
+}
+
+@Composable
+internal fun ReplyWords(
+  text: String,
+  streaming: Boolean,
+  pictures: List<String> = emptyList(),
+) {
   val colors = LocalGlass.current
-  val shape = RoundedCornerShape(Radii.CELL, Radii.CELL, Radii.CELL, 5.dp)
   val dark = isSystemInDarkTheme()
   val code = if (dark) Color.Black.copy(alpha = 0.28f) else Color(0xFFBB8547).copy(alpha = 0.13f)
   val wine = if (dark) Color(0xFFFFB0C7) else Color(0xFF892543)
   Column(
-    Modifier
-      // Code, tables and pictures keep their own sideways swipe: the pages must not turn under them.
-      .then(if (ownsHorizontal(text)) Modifier.keepHorizontal() else Modifier)
-      .widthIn(max = bubbleWidth())
-      .lift(shape, Lift.Resting)
-      .background(sheetPaper(), shape)
-      .padding(horizontal = 15.dp, vertical = Space.M),
     verticalArrangement = Arrangement.spacedBy(Space.S),
   ) {
     CompositionLocalProvider(LocalChatPaper provides ChatPaper(code, colors.ink, wine)) {
@@ -816,6 +846,8 @@ internal fun ChatLoadingStage(
 internal fun Working(
   label: String,
   active: Boolean = false,
+  /** Already lying on a reply's paper: no card of its own. */
+  bare: Boolean = false,
 ) {
   val colors = LocalGlass.current
   val pulse = rememberInfiniteTransition(label = "work-dot")
@@ -826,13 +858,18 @@ internal fun Working(
       animationSpec = infiniteRepeatable(tween(720), RepeatMode.Reverse),
       label = "dot",
     )
-  Row(
-    modifier =
+  val card =
+    if (bare) {
+      Modifier
+    } else {
       Modifier
         .lift(CircleShape, Lift.Pressed)
         .clip(CircleShape)
         .background(colors.float)
-        .padding(horizontal = 12.dp, vertical = 7.dp),
+        .padding(horizontal = 12.dp, vertical = 7.dp)
+    }
+  Row(
+    modifier = card,
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(8.dp),
   ) {

@@ -23,7 +23,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -330,7 +329,7 @@ private fun MemoryEditor(
     GlassField(value = text, onValueChange = { text = it }, label = "记什么")
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
       for ((key, label) in memoryKinds) {
-        FilterChip(selected = kind == key, onClick = { kind = key }, label = { Text(label) })
+        StampChip(label, kind == key) { kind = key }
       }
     }
     GlassGroup {

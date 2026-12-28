@@ -2,7 +2,6 @@ package ai.openclaw.app.pinkie.ui
 
 import android.animation.ValueAnimator
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -11,6 +10,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.heightIn
@@ -35,7 +35,10 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.lerp
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.clipRect
@@ -54,11 +57,15 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.drawText
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.roundToInt
+import androidx.compose.ui.graphics.lerp as blend
 
 internal enum class FlightEvent { Send, Land, Fail, Cancel, Reduce }
 
@@ -183,8 +190,12 @@ internal fun Modifier.flightTarget(flight: Flight?): Modifier {
 @Composable
 internal fun FlightOverlay(flights: SendFlights) {
   val colors = LocalGlass.current
+  val fill = myBubble()
+  val blank = sheetPaper()
+  val shade = if (isSystemInDarkTheme()) Color.Black else blend(Color(PinkieSkin.light.ground), Color.Black, 0.62f)
   for (flight in flights.airborne) {
     key(flight.id) {
+      val paper = rememberGraphicsLayer()
       LaunchedEffect(flight) {
         // A row may be offscreen after switching chats or scrolling away.
         // A photo also has to finish asynchronous decoding before its row can be measured.
@@ -213,10 +224,32 @@ internal fun FlightOverlay(flights: SendFlights) {
         val arc = 4f * t * (1f - t)
         val delta = Offset(9.dp.toPx() * arc, -18.dp.toPx() * arc) - origin
         val bounds = lerp(flight.shell, flight.target, t).translate(delta)
-        val radius = CornerRadius((Radii.CARD.toPx() * (1f - t) + Radii.CELL.toPx() * t))
+        val up = liftFill(t)
         if (!flight.attachments) {
-          drawRoundRect(colors.cell, bounds.topLeft, bounds.size, radius, alpha = liftFill(t))
-          drawRoundRect(colors.picked, bounds.topLeft, bounds.size, radius, alpha = liftFill(t))
+          // One piece of paper all the way: the composer's round corners turn into the bubble's,
+          // its colour and shadow grow with it, and it lands exactly as the row draws it.
+          fun corner(end: Dp) = CornerRadius(Radii.CARD.toPx() * (1f - t) + end.toPx() * t)
+          val outline =
+            Path().apply {
+              addRoundRect(
+                RoundRect(
+                  rect = Rect(Offset.Zero, bounds.size),
+                  topLeft = corner(Radii.CELL),
+                  topRight = corner(Radii.CELL),
+                  bottomRight = corner(5.dp),
+                  bottomLeft = corner(Radii.CELL),
+                ),
+              )
+            }
+          paper.record(size = IntSize(bounds.width.roundToInt(), bounds.height.roundToInt())) { drawPath(outline, blend(blank, fill, up)) }
+          paper.topLeft = IntOffset(bounds.left.roundToInt(), bounds.top.roundToInt())
+          paper.setPathOutline(outline)
+          paper.shadowElevation = Lift.Resting.elevation.toPx() * up
+          paper.ambientShadowColor = shade
+          paper.spotShadowColor = shade
+          paper.alpha = up
+          drawLayer(paper)
+          layer.alpha = up
         }
         clipRect(bounds.left, bounds.top, bounds.right, bounds.bottom) {
           if (flight.attachments) {
@@ -228,6 +261,8 @@ internal fun FlightOverlay(flights: SendFlights) {
           } else {
             val start = flight.field.topLeft - Offset(16.dp.toPx(), 11.dp.toPx())
             val at = lerp(start, flight.target.topLeft, t) + delta
+            // The typed words are lifted out of the field and give way to the bubble's own.
+            if (up < 1f) flight.source?.let { drawText(it, colors.ink, at + Offset(15.dp.toPx(), Space.M.toPx()), alpha = 1f - up) }
             translate(at.x, at.y) { drawLayer(layer) }
           }
         }
@@ -260,7 +295,7 @@ internal fun ReplySlot(
   flight: Flight? = null,
 ) {
   if (!ValueAnimator.areAnimatorsEnabled()) {
-    if (text.isNullOrBlank()) Working(label, active) else PinkieText(text, streaming)
+    if (text.isNullOrBlank()) ReplyPaper { Working(label, active, bare = true) } else PinkieText(text, streaming)
     return
   }
   val entrance = remember { Animatable(if (flight != null || text.isNullOrBlank()) 0f else 1f) }
@@ -270,20 +305,25 @@ internal fun ReplySlot(
     entrance.animateTo(1f, Motion.grow(false))
   }
   Box(
-    Modifier.makeRoom(flight?.takeIf { it.attachments }).animateContentSize().graphicsLayer {
+    Modifier.makeRoom(flight?.takeIf { it.attachments }).graphicsLayer {
       transformOrigin = TransformOrigin(0.15f, 0f)
       scaleX = 0.84f + entrance.value * 0.16f
       scaleY = entrance.value
       alpha = entrance.value.coerceIn(0f, 1f)
+      // Fading must not render off screen: that would cut the paper's shadow until the last frame.
+      compositingStrategy = CompositingStrategy.ModulateAlpha
     },
   ) {
-    AnimatedContent(
-      targetState = text,
-      contentKey = { it.isNullOrBlank() },
-      transitionSpec = { fadeIn(tween(150)) togetherWith fadeOut(tween(110)) },
-      label = "reply",
-    ) { shown ->
-      if (shown.isNullOrBlank()) Working(label, active) else PinkieText(shown, streaming)
+    val wide = text != null && ownsHorizontal(text)
+    ReplyPaper(if (wide) Modifier.keepHorizontal() else Modifier) {
+      AnimatedContent(
+        targetState = text,
+        contentKey = { it.isNullOrBlank() },
+        transitionSpec = { fadeIn(tween(150, delayMillis = 60)) togetherWith fadeOut(tween(90)) },
+        label = "reply",
+      ) { shown ->
+        if (shown.isNullOrBlank()) Working(label, active, bare = true) else ReplyWords(shown, streaming)
+      }
     }
   }
 }
