@@ -51,6 +51,9 @@ final class Deck {
 }
 
 extension EnvironmentValues {
+    /// How much of the top of the conversation lies under the top bar and whatever floats below it.
+    @Entry var underBar: CGFloat = 0
+
     /// The title the top bar already shows, so a page does not say it twice.
     @Entry var pageTitle: String? = nil
 }
@@ -76,18 +79,23 @@ private struct OnPage: ViewModifier {
 }
 
 extension View {
-    /// Lines scrolled past the top thin out instead of being cut, and none show through the composer
-    /// lying [covering] high over the end of the list.
-    func fadeEdges(covering: CGFloat) -> some View {
-        self.mask {
+    /// Lines scrolled past the top thin out instead of being cut: gone above `clear`, whole again a
+    /// long curve below it. At the other end they are gone before the composer lying `covering` high.
+    func fadeEdges(clear: CGFloat = 0, covering: CGFloat) -> some View {
+        // How solid a line is on its way out, along a curve with no visible start or end.
+        let curve: [Double] = [0, 0.156, 0.5, 0.844, 1]
+        let coming = curve.enumerated().map { Gradient.Stop(color: .black.opacity($0.element), location: Double($0.offset) / 4) }
+        let going = curve.reversed().enumerated().map { Gradient.Stop(color: .black.opacity($0.element), location: Double($0.offset) / 4) }
+        return self.mask {
             VStack(spacing: 0) {
-                LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 16)
+                Color.clear.frame(height: clear)
+                LinearGradient(stops: coming, startPoint: .top, endPoint: .bottom).frame(height: 56)
                 Color.black
-                LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: 28)
+                LinearGradient(stops: going, startPoint: .top, endPoint: .bottom).frame(height: 56)
                 // The band under the composer, down to the physical edge of the phone.
                 Color.clear.frame(height: max(0, covering + 24))
             }
-            .ignoresSafeArea(.container)
+            .ignoresSafeArea(.container, edges: .bottom)
         }
     }
 }

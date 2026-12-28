@@ -4,15 +4,19 @@ import SwiftUI
 struct MistTray<Content: View>: View {
     let activeDesk: Bool
     let expanded: Bool
+    /// Whether there are words to read over the picture.
+    var wordy = true
     let onFold: () -> Void
     @ViewBuilder let content: () -> Content
     @Environment(\.accessibilityReduceMotion) private var still
     @Environment(\.accessibilityReduceTransparency) private var opaque
+    @AppStorage("pinkie.light") private var light = LensLight.folio
+    @Environment(\.underBar) private var underBar
+    @State private var chip: CGFloat = 0
     @GestureState(resetTransaction: Transaction(animation: .spring(response: 0.32, dampingFraction: 0.86))) private var pull = CGFloat.zero
 
     var body: some View {
-        let shape = UnevenRoundedRectangle(topLeadingRadius: 34, topTrailingRadius: 34, style: .continuous)
-        return VStack(spacing: 0) {
+        VStack(spacing: 0) {
             if self.activeDesk {
                 Button(action: self.onFold) {
                     Capsule().fill(Glass.inkSoft.opacity(0.32))
@@ -24,23 +28,33 @@ struct MistTray<Content: View>: View {
                 .accessibilityLabel(self.expanded ? "收起电脑" : "展开电脑")
                 .simultaneousGesture(self.slide)
             }
-            if !self.activeDesk || self.expanded { NextClass().onPage(.chat) }
-            self.content().frame(maxWidth: .infinity, maxHeight: .infinity)
+            self.content()
+                .environment(\.underBar, self.underBar + self.chip)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .overlay(alignment: .top) {
+                    if !self.activeDesk || self.expanded {
+                        VStack(spacing: 0) { NextClass() }
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { self.chip = $0 }
+                            .padding(.top, self.underBar)
+                            .onPage(.chat)
+                    }
+                }
         }
+        // No card and no edge: under the words the wallpaper fades towards its own ground colour, so
+        // they read; with nothing said yet the picture stays clear.
         .background {
-            ZStack {
-                Rectangle().fill(.ultraThinMaterial)
-                    .mask(LinearGradient(colors: [.black.opacity(0.2), .black, .black.opacity(0.46)], startPoint: .top, endPoint: .bottom))
-                LinearGradient(colors: [Glass.cell.opacity(0.36), Glass.cell.opacity(0.47), Glass.cell.opacity(0.18)], startPoint: .topLeading, endPoint: .bottomTrailing)
-                Glass.cell.opacity(self.opaque ? 1 : (self.activeDesk && !self.expanded ? 0.35 : 0))
-            }
-            .clipShape(shape)
-            .overlay(shape.strokeBorder(LinearGradient(colors: [.white.opacity(0.8), .clear], startPoint: .top, endPoint: .center)))
-            .ignoresSafeArea(.container, edges: .bottom)
-            .allowsHitTesting(false)
+            LinearGradient(
+                stops: [.init(color: .clear, location: 0), .init(color: self.ground.opacity(self.veil), location: 0.18), .init(color: self.ground.opacity(self.veil), location: 1)],
+                startPoint: .top, endPoint: .bottom)
+                .ignoresSafeArea(.container, edges: .bottom)
+                .allowsHitTesting(false)
+                .animation(Motion.fade, value: self.veil)
         }
         .offset(y: self.still ? 0 : self.pull)
     }
+
+    private var ground: Color { self.light.sky[1] }
+    private var veil: Double { self.opaque ? 1 : (self.wordy ? (self.activeDesk && !self.expanded ? 0.9 : 0.66) : 0.12) }
 
     private var slide: some Gesture {
         DragGesture(minimumDistance: 10, coordinateSpace: .global)

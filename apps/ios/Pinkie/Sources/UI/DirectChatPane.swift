@@ -21,6 +21,7 @@ struct DirectChatPane: View {
 
     /// Counts messages that went, so each one is felt.
     @State private var sent = 0
+    @Environment(\.underBar) private var underBar
     /// How much of the bottom the composer and dock cover.
     @State private var covering: CGFloat = 0
 
@@ -137,7 +138,8 @@ struct DirectChatPane: View {
                 Color.clear.frame(height: 1).id(Self.end)
             }
             .defaultScrollAnchor(.bottom)
-            .fadeEdges(covering: self.covering)
+            .fadeEdges(clear: self.underBar > 0 ? 4 : 0, covering: self.covering)
+            .contentMargins(.top, self.underBar, for: .scrollContent)
             .scrollDismissesKeyboard(.interactively)
             .onChange(of: self.direct.messages.count) {
                 if !self.reading && !self.scrolling { page.scrollTo(Self.end, anchor: .bottom) }

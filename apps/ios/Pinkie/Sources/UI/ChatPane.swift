@@ -36,6 +36,7 @@ struct ChatPane: View {
 
     @Environment(\.accessibilityReduceMotion) private var still
     @State private var previous: UUID?
+    @Environment(\.underBar) private var underBar
     /// How much of the bottom the composer and dock cover.
     @State private var covering: CGFloat = 0
     @State private var delivered: UUID?
@@ -207,7 +208,8 @@ struct ChatPane: View {
             .animation(self.still ? .easeOut(duration: 0.2) : .spring(response: 0.3, dampingFraction: 0.75), value: self.reading)
         }
         .defaultScrollAnchor(.bottom)
-        .fadeEdges(covering: self.covering)
+        .fadeEdges(clear: self.underBar > 0 ? 4 : 0, covering: self.covering)
+        .contentMargins(.top, self.underBar, for: .scrollContent)
         .scrollDismissesKeyboard(.interactively)
         .overlay {
             if self.rows.isEmpty, self.chat.pendingRunCount == 0, self.chat.isLoading {

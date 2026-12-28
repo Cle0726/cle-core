@@ -18,6 +18,7 @@ struct HomeView: View {
     /// The menu closes first; two sheets cannot swap in one step.
     @State private var plansAfterMenu = false
     @State private var deck = Deck()
+    @State private var barHeight: CGFloat = 66
     /// The user closed the small window for this piece of work; the next one shows it again.
     @State private var hiddenSince: Int64 = 0
     @State private var expandedSince: Int64 = 0
@@ -40,18 +41,21 @@ struct HomeView: View {
             let expanded = activeDesk && showDesk(folded: self.expandedSince != self.model.live.state.since, waiting: waiting, room: room)
             VStack(spacing: 0) {
                 self.bar.zIndex(1)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { self.barHeight = $0 }
                 if activeDesk {
                     self.desk(expanded: expanded, flexible: room && !waiting)
                         .transition(self.still ? .opacity : .move(edge: .top).combined(with: .opacity))
                 }
-                MistTray(activeDesk: activeDesk, expanded: expanded, onFold: {
+                MistTray(activeDesk: activeDesk, expanded: expanded, wordy: self.wordy, onFold: {
                     if room && !waiting { self.fold(expanded) } else { self.full = true }
                 }) {
                     self.conversation
                 }
-                    .overlay { self.pages }
+                    .overlay { self.pages.padding(.top, activeDesk ? 0 : self.barHeight) }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .padding(.top, 12)
+                    // The conversation runs up under the top bar and fades there.
+                    .environment(\.underBar, activeDesk ? 0 : self.barHeight)
+                    .padding(.top, activeDesk ? 0 : -self.barHeight)
                     .opacity(self.arrived || self.still ? 1 : 0)
                     .offset(y: self.arrived || self.still ? 0 : 48)
                     .overlay(alignment: .topTrailing) {
@@ -265,6 +269,12 @@ struct HomeView: View {
                 Button(action: self.onComputers) { Text("连接电脑").frame(maxWidth: .infinity) }.buttonStyle(MainPill())
             }
         }
+    }
+
+    /// Whether there are words lying over the wallpaper.
+    private var wordy: Bool {
+        if self.directMode { return !self.model.directChat.messages.isEmpty }
+        return self.model.chat.map { !isBlank($0) } ?? false
     }
 
     private var inkState: InkState {
