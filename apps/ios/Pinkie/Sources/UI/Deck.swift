@@ -67,7 +67,9 @@ private struct OnPage: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .offset(x: self.still ? (self.deck.tab == self.page ? 0 : self.deck.offset(of: self.page)) : self.deck.offset(of: self.page))
+            // With less motion asked for, the pages change places without travelling.
+            .offset(x: self.still && self.deck.tab == self.page ? 0 : self.deck.offset(of: self.page))
+            .opacity(self.still && self.deck.tab != self.page ? 0 : 1)
             .allowsHitTesting(self.deck.tab == self.page)
             .accessibilityHidden(self.deck.tab != self.page)
     }
