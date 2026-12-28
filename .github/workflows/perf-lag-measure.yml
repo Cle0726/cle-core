@@ -16,11 +16,6 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: main
-          path: core-main
-          persist-credentials: false
-      - uses: actions/checkout@v7
-        with:
           ref: duet/perf-lag
           path: core-branch
           persist-credentials: false
@@ -28,15 +23,14 @@ jobs:
         with:
           node-version: "24.20.0"
           package-manager-cache: false
-      - name: Build both UIs
+      - name: Build the branch UI
         run: |
           corepack enable
           corepack prepare pnpm@11.2.2 --activate
-          for side in main branch; do
-            (cd "core-$side" && pnpm install --frozen-lockfile && pnpm ui:build) || exit 1
-          done
+          cd core-branch && pnpm install --frozen-lockfile && pnpm ui:build
       - name: Fetch Super Pinkie and Playwright
         run: |
+          git clone --depth 1 --branch main https://github.com/Cle0726/super-pinkie sp-old
           git clone --depth 1 --branch duet/perf-lag https://github.com/Cle0726/super-pinkie sp
           git clone --depth 1 --branch duet/perf-probe https://github.com/Cle0726/super-pinkie probe
           mkdir -p sp/tools/perf && cp probe/tools/perf/chat-perf.mjs sp/tools/perf/
@@ -45,14 +39,17 @@ jobs:
           npm install --prefix "$deps" --no-save --no-package-lock "playwright@$version" "ws@8.23.0"
           "$deps/node_modules/.bin/playwright" install --with-deps chromium
           echo "NODE_PATH=$deps/node_modules" >> "$GITHUB_ENV"
-      - name: Install Pinkie on both
+      - name: Install old and new Pinkie files on the same UI
         run: |
-          for side in main branch; do
-            python3 sp/tools/ui-parity/bundle.py install --root sp --control-ui "core-$side/dist/control-ui"
-            node sp/tools/assets/stamp.mjs --root sp --control-ui "core-$side/dist/control-ui"
-          done
-      - name: Measure chatting
+          cp -r core-branch/dist/control-ui ui-old
+          cp -r core-branch/dist/control-ui ui-new
+          python3 sp-old/tools/ui-parity/bundle.py install --root sp-old --control-ui ui-old
+          node sp-old/tools/assets/stamp.mjs --root sp-old --control-ui ui-old
+          python3 sp/tools/ui-parity/bundle.py install --root sp --control-ui ui-new
+          node sp/tools/assets/stamp.mjs --root sp --control-ui ui-new
+      - name: Why styles are recalculated
+        run: node sp/tools/perf/chat-perf.mjs --control-ui ui-new --label new --mode why --out perf-out
+      - name: Measure chatting with old and new Pinkie files
         run: |
-          for side in main branch; do
-            node sp/tools/perf/chat-perf.mjs --control-ui "core-$side/dist/control-ui" --label "kernel-$side" --mode chat --out perf-out
-          done
+          node sp/tools/perf/chat-perf.mjs --control-ui ui-old --label pinkie-old --mode chat --out perf-out
+          node sp/tools/perf/chat-perf.mjs --control-ui ui-new --label pinkie-new --mode chat --out perf-out
