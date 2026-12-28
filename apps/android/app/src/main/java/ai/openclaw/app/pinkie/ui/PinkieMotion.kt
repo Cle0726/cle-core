@@ -31,12 +31,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -122,14 +117,22 @@ internal fun <T : Any> PageStack(
     }
   }
   Box(Modifier.fillMaxSize()) {
+    val dim = shown.value.coerceIn(0f, 1f)
     Box(
       Modifier
         .fillMaxSize()
-        .graphicsLayer { translationX = -size.width * 0.24f * shown.value }
-        .drawWithContent {
-          drawContent()
-          if (shown.value > 0f) drawRect(Color.Black.copy(alpha = 0.16f * shown.value.coerceIn(0f, 1f)))
-        }.then(if (page != null) Modifier.clearAndSetSemantics {} else Modifier),
+        .then(
+          if (current != null || dim > 0.001f) {
+            Modifier
+              .graphicsLayer { translationX = -size.width * 0.24f * shown.value }
+              .drawWithContent {
+                drawContent()
+                if (dim > 0f) drawRect(Color.Black.copy(alpha = 0.16f * dim))
+              }
+          } else {
+            Modifier
+          },
+        ).then(if (page != null) Modifier.clearAndSetSemantics {} else Modifier),
     ) { under() }
     if (current != null) {
       // Registered before the page's own handlers, so those still come first.
@@ -183,34 +186,13 @@ internal fun <T : Any> Arrival(
   }
 }
 
-/** How solid a line is on its way out, along a curve that has no visible start or end. */
-private val EDGE_CURVE = floatArrayOf(0f, 0.156f, 0.5f, 0.844f, 1f)
-
-private fun edgeStops(out: Boolean): Array<Pair<Float, Color>> = Array(EDGE_CURVE.size) { at -> at / 4f to Color.Black.copy(alpha = EDGE_CURVE[if (out) 4 - at else at]) }
-
 /**
- * Lines scrolled past the top thin out instead of being cut: gone above [topClear], whole again
- * [topFade] below that. At the other end they are gone before the composer lying [bottom] high.
+ * Kept as a no-op because wrapping the full-screen message list in CompositingStrategy.Offscreen
+ * with BlendMode.DstIn triggers SwiftShader Vulkan crashes under night mode and live animations.
  */
+@Suppress(UNUSED_PARAMETER)
 internal fun Modifier.fadeEdges(
   topClear: Dp,
   topFade: Dp,
   bottom: Dp,
-): Modifier =
-  graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
-    drawContent()
-    val start = topClear.toPx()
-    val end = start + topFade.toPx()
-    drawRect(Brush.verticalGradient(*edgeStops(out = false), startY = start, endY = end), size = Size(size.width, end), blendMode = BlendMode.DstIn)
-    val floor = size.height - bottom.toPx()
-    val from = floor - 56.dp.toPx()
-    if (bottom > 0.dp && from > end) {
-      drawRect(
-        Brush.verticalGradient(*edgeStops(out = true), startY = from, endY = floor + 4.dp.toPx()),
-        topLeft = Offset(0f, from),
-        size = Size(size.width, size.height - from),
-        blendMode = BlendMode.DstIn,
-      )
-    }
-  }
-
+): Modifier = this
