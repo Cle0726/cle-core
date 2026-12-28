@@ -614,7 +614,10 @@ export function presentationModels(
   for (const model of folded) {
     // Provider names are routing details. The same model ID is one choice,
     // but keep every backing route so an existing session stays selected.
-    const key = model.id.toLowerCase() + "|" + modelOrigin(model);
+    // The official service never folds into the user's own providers: they are
+    // billed separately, so both stay pickable.
+    const official = model.provider === "official" ? "|official" : "";
+    const key = model.id.toLowerCase() + "|" + modelOrigin(model) + official;
     const previous = byId.get(key);
     if (!previous) {
       byId.set(key, model);
@@ -638,6 +641,13 @@ export function presentationModels(
     const key = baseModelKey(model.id);
     modelKeys.set(key, (modelKeys.get(key) || 0) + 1);
   }
+  // 官方和自己的同名（按 ID 或显示名）时，官方那一行补「· 官方」。
+  const sameName = (model: PresentedModel) => [baseModelKey(model.id), baseModelKey(model.name)];
+  const own = new Set(
+    finalModels
+      .filter((model) => model.provider !== "official" && model.available !== false)
+      .flatMap(sameName),
+  );
   // oxlint-disable-next-line oxc/no-map-spread -- row-level copy before tagging the channel label
   return finalModels.map((model) => {
     // oxlint-disable-next-line eslint/no-underscore-dangle -- catalog rows carry a _channel hint
@@ -645,9 +655,12 @@ export function presentationModels(
     const key = baseModelKey(model.id);
     // 只有同一模型能从多个渠道拿到时，才用「· 首字母」区分来源；
     // 独一份的模型保持干净名字，不加后缀。
-    if (!channel || (modelKeys.get(key) || 0) < 2) {
-      return model;
-    }
-    return { ...model, name: `${model.name} · ${channel}` };
+    const tagged =
+      !channel || (modelKeys.get(key) || 0) < 2 ? model.name : `${model.name} · ${channel}`;
+    const name =
+      model.provider === "official" && sameName(model).some((value) => own.has(value))
+        ? `${tagged} · 官方`
+        : tagged;
+    return name === model.name ? model : { ...model, name };
   });
 }

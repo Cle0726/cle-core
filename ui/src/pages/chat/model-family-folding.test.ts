@@ -596,6 +596,22 @@ describe("presentationModels", () => {
     expect(sol.sources).toContain("mm/gpt-6-sol");
   });
 
+  it("never folds the official service into the user's own route, and marks the official one", () => {
+    const models = [
+      { provider: "custom", id: "glm-5.2", name: "GLM 5.2" },
+      { provider: "official", id: "glm-5.2", name: "GLM 5.2" },
+      { provider: "official", id: "kimi-k3", name: "Kimi K3" },
+    ];
+    for (const selected of ["custom/glm-5.2", "official/glm-5.2"]) {
+      const shown = presentationModels(models, selected);
+      expect(shown.map((item) => [item.name, item.sources])).toEqual([
+        ["GLM 5.2", ["custom/glm-5.2"]],
+        ["GLM 5.2 · 官方", ["official/glm-5.2"]],
+        ["Kimi K3", ["official/kimi-k3"]],
+      ]);
+    }
+  });
+
   it("honors the selected source over the clekk weighting when it is the current route", () => {
     const models = [
       { provider: "mm", id: "gpt-6-sol", name: "GPT 6 Sol" },
