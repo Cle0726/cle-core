@@ -1854,6 +1854,15 @@ describe("pinkie chat timeline", () => {
       expect(opened("agent:open:f", [...messages, answer("MEDIA:/tmp/a.png", 5)])).toEqual([
         false,
       ]);
+      // Gateway history hands tool results over as content blocks.
+      const blocks = [...messages];
+      blocks[2] = result(
+        "c1",
+        "image_generate",
+        [{ type: "text", text: "Background task started for image generation (t1)." }] as never,
+        3,
+      );
+      expect(opened("agent:open:g", blocks)).toEqual([true]);
     });
   });
 });

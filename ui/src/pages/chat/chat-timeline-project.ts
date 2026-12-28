@@ -27,12 +27,14 @@ import {
   isRuntimeNoticeMessage,
   isToolCallPart,
   isToolPreamble,
+  isToolResultPart,
   lowerRole,
   partCallId,
   partType,
   pinkieSplitTimelineMessage,
   textParts,
   userText,
+  type LooseRecord,
   type TimelineEntry,
   type TimelineItem,
   type TimelineProcessCard,
@@ -662,8 +664,9 @@ function backgroundJobsPending(entries: TimelineItem[]): boolean {
     for (const entry of item?.messages || []) {
       const message = asLoose(entry?.message);
       const role = lowerRole(message.role || item.role);
-      const body = () =>
-        textParts(message)
+      const parts = textParts(message);
+      const read = (wanted: LooseRecord[]) =>
+        wanted
           .map((part) => (typeof part.text === "string" ? part.text : ""))
           .join("\n");
       if (role === "user") {
@@ -672,10 +675,16 @@ function backgroundJobsPending(entries: TimelineItem[]): boolean {
         } else if (!isInternalUserMessage(message)) {
           started = reported = delivered = 0;
         }
-      } else if (role === "toolresult" && BACKGROUND_STARTED_RE.test(body())) {
+        continue;
+      }
+      // A single call and its result are shown as one assistant message.
+      const results = role === "assistant" ? parts.filter(isToolResultPart) : parts;
+      if (BACKGROUND_STARTED_RE.test(read(results))) {
         started += 1;
-      } else if (role === "assistant") {
-        delivered += (body().match(/^MEDIA:/gmu) || []).length;
+      }
+      if (role === "assistant") {
+        const said = parts.filter((part) => !isToolResultPart(part));
+        delivered += (read(said).match(/^MEDIA:/gmu) || []).length;
       }
     }
   }
