@@ -45,11 +45,14 @@ class ClassReminders(
     timetable().due(last?.takeIf { !it.isAfter(now) }, now).forEach { show(it, now) }
     seen.edit { putString(LAST, now.toString()) }
     schedule(now)
+    (context.applicationContext as? NodeApp)?.schoolWatch?.catchUp()
   }
 
   fun schedule(now: LocalDateTime = LocalDateTime.now()) {
     val intent = PendingIntent.getBroadcast(context, 0, Intent(context, ClassReminderReceiver::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-    val next = timetable().nextReminder(now)
+    // Also wakes when this week's classes are over, to look at next week.
+    val week = timetable().weekAhead(now.toLocalDate())?.at?.takeIf { it.isAfter(now) }
+    val next = listOfNotNull(timetable().nextReminder(now), week).minOrNull()
     if (next == null) {
       alarms.cancel(intent)
       return
@@ -106,6 +109,8 @@ class ClassReminderReceiver : BroadcastReceiver() {
           SchoolWatchJob.keep(app)
           // The alarm for a class: the room may have changed since the last look.
           if (intent.action == null) SchoolWatchJob.now(app)
+        } else {
+          app.schoolWatch.weekAhead()
         }
       } finally {
         pending.finish()

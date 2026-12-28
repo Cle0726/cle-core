@@ -82,8 +82,8 @@
       return ask('read', { text: text(table) });
     },
     // Unlike an alert, always waits for the user, and hears a no.
-    confirmTimetable: function (title, body, confirm) {
-      return ask('check', { title: text(title), text: text(body), confirm: text(confirm) });
+    confirmTimetable: function (title, body, confirm, courses) {
+      return ask('check', { title: text(title), text: text(body), confirm: text(confirm), courses: json(courses) });
     },
     saveImportedCourses: function (value) {
       return ask('courses', { json: json(value) });

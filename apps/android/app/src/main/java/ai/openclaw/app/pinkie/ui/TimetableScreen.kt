@@ -4,6 +4,7 @@ import ai.openclaw.app.NodeApp
 import ai.openclaw.app.pinkie.timetable.Lesson
 import ai.openclaw.app.pinkie.timetable.School
 import ai.openclaw.app.pinkie.timetable.SchoolAdapter
+import ai.openclaw.app.pinkie.timetable.SchoolScripts
 import ai.openclaw.app.pinkie.timetable.SchoolStatus
 import ai.openclaw.app.pinkie.timetable.Timetable
 import ai.openclaw.app.pinkie.timetable.parseTime
@@ -120,7 +121,16 @@ internal fun TimetableScreen(
         },
       )
     choosing -> SchoolsScreen(app = app, onBack = { choosing = false }, onPick = { school, adapter -> source = school to adapter })
-    else -> WeekScreen(app = app, panel = panel, onPanel = { panel = it }, onImport = { choosing = true }, onClose = onClose)
+    else ->
+      WeekScreen(app = app, panel = panel, onPanel = { panel = it }, onImport = { choosing = true }, onClose = onClose, onReview = {
+        // Straight to the school the change came from.
+        val last = app.schools.last
+        val found =
+          SchoolScripts(app.assets).schools().firstOrNull { it.id == last?.id }?.let { school ->
+            school.adapters.firstOrNull { it.script == last?.script }?.let { school to it }
+          }
+        if (found != null) source = found else choosing = true
+      })
   }
 }
 
@@ -131,6 +141,7 @@ private fun WeekScreen(
   onPanel: (TimetablePanel?) -> Unit,
   onImport: () -> Unit,
   onClose: () -> Unit,
+  onReview: () -> Unit,
 ) {
   val saved by app.timetable.state.collectAsState()
   val now by produceState(LocalDateTime.now()) {
@@ -185,7 +196,12 @@ private fun WeekScreen(
       Column(modifier = Modifier.weight(1f)) {
         Text("课表", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
         school.line()?.let { line ->
-          Text(line, style = MaterialTheme.typography.labelMedium, color = LocalGlass.current.inkSoft, modifier = Modifier.clickable(enabled = school.lostSignIn, onClick = onImport))
+          Text(
+            line,
+            style = MaterialTheme.typography.labelMedium,
+            color = if (school.lostSignIn || school.changed) MaterialTheme.colorScheme.primary else LocalGlass.current.inkSoft,
+            modifier = Modifier.clickable(enabled = school.lostSignIn || school.changed, onClick = if (school.lostSignIn) onImport else onReview),
+          )
         }
       }
       RoundButton(PocketGlyph.MoreHoriz, "更多", behind) { onPanel(TimetablePanel.More) }
@@ -197,6 +213,7 @@ private fun WeekScreen(
 private fun SchoolStatus.line(): String? =
   when {
     lostSignIn -> "教务系统要重新登录"
+    changed -> "课表有变动，点这里核对"
     checking -> "正在更新…"
     checkedAt == 0L -> null
     else -> {

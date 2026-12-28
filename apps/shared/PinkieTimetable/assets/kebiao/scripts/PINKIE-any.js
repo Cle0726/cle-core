@@ -230,10 +230,8 @@
       refused = week.text;
       bridge.showToast('找到课表，正在读…');
       const answer = await ask.readTimetable(week.text);
-      if (answer === null) {
-        bridge.showToast('课表没有读出来，请检查网络和登录后重试');
-        continue;
-      }
+      // Pinkie says why, and offers another try.
+      if (answer === null) continue;
       let found;
       try {
         found = checked(answer, week);
@@ -246,7 +244,7 @@
       }
       found.courses.sort((a, b) => a.day - b.day || (a.startSection || 0) - (b.startSection || 0));
       const extra = found.doubtful ? `\n\n另有 ${found.doubtful} 条和网页对不上，没有放进来。` : '';
-      const good = await ask.confirmTimetable(`读到 ${found.courses.length} 节课，核对一下`, found.courses.map(plain).join('\n') + extra, '存下来');
+      const good = await ask.confirmTimetable(`读到 ${found.courses.length} 节课，核对一下`, found.courses.map(plain).join('\n') + extra, '存下来', found.courses);
       if (!good) {
         bridge.showToast('没有保存。换一页，或重新打开课表再试');
         continue;

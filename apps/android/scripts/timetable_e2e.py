@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""The timetable on an emulator: sign in to a stand-in school site, import, lose the network, get reminded.
+"""The timetable on an emulator: sign in to a stand-in school site, import, lose the network, get reminded; then a
+school Pinkie has no script for, read by a stand-in model and kept up to date.
 
     python3 timetable_e2e.py <app.apk> <folder for pictures>
 """
@@ -84,7 +85,8 @@ def type_in(field, value):
 
 def open_timetable():
     sh('am', 'force-stop', APP)
-    sh('am', 'start', '-W', '-n', f'{APP}/ai.openclaw.app.TimetableTestActivity')
+    # The model is a stand-in too: there is no account on this phone.
+    sh('am', 'start', '-W', '-n', f'{APP}/ai.openclaw.app.TimetableTestActivity', '--es', 'model', f'{SITE}/model')
 
 
 def set_clock(stamp):
@@ -252,6 +254,143 @@ set_clock('031209392027.40')
 expect_reminder('10:00 · 教一-阶梯1')
 print('ok: reminded again after a restart, without opening the app')
 
+def another_school():
+    """A school with no script of its own: found and read on its own, checked by the user, and watched."""
+    sh('input', 'keyevent', 'KEYCODE_HOME')
+    sh('pm', 'clear', APP)
+    sh('pm', 'grant', APP, 'android.permission.POST_NOTIFICATIONS')
+    sh('cmd', 'uimode', 'night', 'no')
+    set_clock('030106302027.00')  # a Monday again
+    server = fake_school.start()
+    open_timetable()
+    fake_school.sessions.clear()
+    press('^从学校导入$', seconds=60)
+    type_in('^搜学校$', 'nosuchschool')
+    press('^其他学校$')
+    go_to(f'{SITE}/other/')
+    wait('教务系统登录')
+    type_in('^学号$', fake_school.NAME)
+    type_in('^密码$', fake_school.SECRET)
+    fake_school.slow.append(1)
+    fake_school.refuse.append(1)
+    # Animations on while it reads and asks, for the recording and the frames cut from it.
+    for scale in ('window_animation_scale', 'transition_animation_scale', 'animator_duration_scale'):
+        sh('settings', 'put', 'global', scale, '1')
+    recording = subprocess.Popen(['adb', 'shell', 'screenrecord', '--time-limit', '150', '--size', '540x1200', '/sdcard/reading.mp4'])
+    press('^登 ?录$')
+    wait('^找到课表，正在读')
+    shot('20-reading')
+    wait('本周额度已用完', 60)
+    time.sleep(1)
+    shot('21-refused')
+    fake_school.slow.append(1)
+    press('^重试$')
+    wait('^读到 6 节课|^读到 5 节课', 60)
+    time.sleep(1)
+    shot('22-review')
+    press('^存下来$')
+    wait('^时间和提醒$')
+    shot('23-other-setup')
+    press('^保存$')
+    wait('^高等数学$')
+    wait('^教三-201$')
+    time.sleep(1)
+    shot('24-other-week')
+    sh('pkill', '-INT', 'screenrecord', check=False)
+    recording.wait(timeout=60)
+    adb('pull', '/sdcard/reading.mp4', str(shots / 'reading.mp4'), check=False)
+    for scale in ('window_animation_scale', 'transition_animation_scale', 'animator_duration_scale'):
+        sh('settings', 'put', 'global', scale, '0')
+    assert len(fake_school.asked) == 2, fake_school.asked
+    print('ok: found behind a menu, read, refused once, tried again, checked and saved')
+
+    def looked(stamp):
+        sh('input', 'keyevent', 'KEYCODE_HOME')
+        set_clock(stamp)
+        before = len(fake_school.viewed)
+        look()
+        end = time.time() + 90
+        while time.time() < end and len(fake_school.viewed) == before:
+            time.sleep(1)
+        assert len(fake_school.viewed) > before, 'the school was not looked at'
+        time.sleep(6)
+
+    looked('030106502027.00')
+    assert len(fake_school.asked) == 2, 'a page that had not changed went to the model'
+    print('ok: nothing changed, the model was not asked')
+
+    fake_school.other_moved.append(1)
+    looked('030107102027.00')
+    expect_reminder('课表有变动，打开核对')
+    sh('cmd', 'statusbar', 'expand-notifications')
+    time.sleep(2)
+    shot('25-changed')
+    sh('cmd', 'statusbar', 'collapse')
+    sh('cmd', 'uimode', 'night', 'yes')
+    open_timetable()
+    wait('^课表有变动，点这里核对$')
+    shot('26-changed-header-night')
+    press('^下一周$')
+    wait('^高等数学$')
+    assert not any('实验楼105' in label(n) for n in nodes()), 'the change was saved without asking'
+    press('^课表有变动，点这里核对$')
+    wait('^读到 6 节课', 90)
+    time.sleep(1)
+    shot('27-review-night')
+    press('^存下来$')
+    wait('更新$')
+    press('^下一周$')
+    wait('^实验楼105$')
+    time.sleep(1)
+    shot('28-week-moved-night')
+    print('ok: the change waited for the user, then was saved')
+
+    # Friday noon: the week's last class is over.
+    sh('input', 'keyevent', 'KEYCODE_HOME')
+    set_clock('030512002027.00')
+    look()
+    expect_reminder('下周课表 · 第 2 周')
+    sh('cmd', 'statusbar', 'expand-notifications')
+    time.sleep(2)
+    shot('29-week-ahead')
+    sh('cmd', 'statusbar', 'collapse')
+    print('ok: next week was told once this week was over')
+
+    fake_school.locked.append(1)
+    fake_school.sessions.clear()
+    looked_from = len(fake_school.wrong)
+    set_clock('030809002027.00')
+    look()
+    expect_reminder('教务系统要重新登录')
+    assert len(fake_school.wrong) == looked_from + 1, fake_school.wrong
+    sh('cmd', 'statusbar', 'expand-notifications')
+    time.sleep(2)
+    shot('30-signed-out')
+    sh('cmd', 'statusbar', 'collapse')
+    open_timetable()
+    wait('^教务系统要重新登录$')
+    shot('31-signed-out-header-night')
+    fake_school.locked.clear()
+
+    # The same waiting and failing, at night.
+    press('^教务系统要重新登录$')
+    type_in('^搜学校$', 'nosuchschool')
+    press('^其他学校$')
+    wait('教务系统登录')
+    type_in('^学号$', fake_school.NAME)
+    type_in('^密码$', fake_school.SECRET)
+    fake_school.slow.append(1)
+    fake_school.refuse.append(1)
+    press('^登 ?录$')
+    wait('^找到课表，正在读')
+    shot('32-reading-night')
+    wait('本周额度已用完', 60)
+    time.sleep(1)
+    shot('33-refused-night')
+    server.shutdown()
+    server.server_close()
+
+
 sh('cmd', 'uimode', 'night', 'yes')
 open_timetable()
 wait('^大学物理$')
@@ -266,4 +405,8 @@ press('^更多$')
 press('^手动加课$')
 time.sleep(1)
 shot('11-new-class-night')
+
+sh('cmd', 'connectivity', 'airplane-mode', 'disable')
+time.sleep(10)
+another_school()
 print('all passed')

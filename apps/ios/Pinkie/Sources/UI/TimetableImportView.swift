@@ -76,7 +76,7 @@ private struct SiteView: UIViewRepresentable {
     func updateUIView(_: WKWebView, context _: Context) {}
 }
 
-private struct SchoolSiteView: View {
+struct SchoolSiteView: View {
     let store: TimetableStore
     let watch: SchoolWatch
     let school: School
@@ -98,7 +98,7 @@ private struct SchoolSiteView: View {
         self.onBack = onBack
         self.onDone = onDone
         self._keep = State(initialValue: watch.memory.keep)
-        self._importing = State(initialValue: TimetableImport(school: school.name, store: store))
+        self._importing = State(initialValue: TimetableImport(school: school.name, store: store, model: adapter.readsByModel ? watch.tableModel : nil))
     }
 
     var body: some View {
@@ -128,7 +128,15 @@ private struct SchoolSiteView: View {
             .padding(.vertical, 8)
             SiteView(site: self.site).overlay(alignment: .top) { if self.site.loading { ProgressView().padding(10).glass(.circle).padding(8) } }
             VStack(alignment: .leading, spacing: 8) {
-                Text(self.line).font(.subheadline).foregroundStyle(Glass.inkSoft).lineLimit(2)
+                Text(self.line).font(.subheadline).foregroundStyle(self.importing.trouble == nil ? Glass.inkSoft : Color.red).lineLimit(2)
+                if self.importing.reading {
+                    ProgressView().frame(maxWidth: .infinity)
+                    Button { self.importing.cancel("已取消") } label: { Text("取消").frame(maxWidth: .infinity) }.buttonStyle(QuietPill())
+                }
+                if self.importing.trouble != nil {
+                    Button { self.site.view.reload() } label: { Text("重试").frame(maxWidth: .infinity) }
+                        .buttonStyle(MainPill()).disabled(self.site.loading)
+                }
                 Toggle("保持登录", isOn: self.$keep)
                     .onChange(of: self.keep) { _, keep in self.watch.memory.keep = keep }
                     .padding(.horizontal, 16)
@@ -139,7 +147,7 @@ private struct SchoolSiteView: View {
                         .buttonStyle(MainPill()).disabled(self.site.loading)
                 }
                 // Pages that did not give the classes by themselves: the user opens the right one and asks again.
-                if self.signedIn, !(self.importing.running && self.adapter.readsAnywhere) {
+                if self.signedIn, !(self.importing.running && self.adapter.readsAnywhere), !self.importing.reading, self.importing.trouble == nil {
                     Button { self.read(.everything) } label: { Text("导入课表").frame(maxWidth: .infinity) }
                         .buttonStyle(MainPill()).disabled(self.site.loading)
                 }
@@ -169,11 +177,16 @@ private struct SchoolSiteView: View {
             self.importing.answer = { [site = self.site] in site.run($0) }
             self.site.listen()
             let last = self.watch.memory.last
-            let start = last?.id == self.school.id && last?.script == self.adapter.script ? last?.address ?? "" : self.adapter.url
+            // The model starts from the page it read; the other scripts from where the user went in.
+            var start = self.adapter.url
+            if let last, last.id == self.school.id, last.script == self.adapter.script {
+                start = self.adapter.readsByModel && !last.page.isEmpty ? last.page : last.address
+            }
             self.site.address = start
             self.site.go(start)
         }
         .onDisappear {
+            self.importing.cancel()
             self.site.close()
             self.site.onMessage = { _, _ in }
             self.importing.answer = { _ in }
@@ -181,11 +194,19 @@ private struct SchoolSiteView: View {
         .onChange(of: self.importing.needsSetup) { _, needsSetup in
             guard let needsSetup else { return }
             let school = LastSchool(id: self.school.id, script: self.adapter.script, address: self.site.entrance, page: self.site.address, desktop: self.site.desktop, answers: self.importing.answers)
-            self.watch.begin(school, notices: self.importing.notices)
+            self.watch.begin(school, notices: self.importing.notices, table: self.importing.table)
             self.onDone(needsSetup)
         }
-        .sheet(item: Binding(get: { self.importing.question }, set: { next in if next == nil, let question = self.importing.question { self.importing.dismiss(question) } })) { question in
-            QuestionSheet(importing: self.importing, question: question)
+        .sheet(item: Binding(get: { self.importing.question }, set: { next in
+            guard next == nil, let question = self.importing.question else { return }
+            self.importing.dismiss(question)
+            if case .review = question.kind { self.watch.dismissChange() }
+        })) { question in
+            QuestionSheet(importing: self.importing, question: question, onDecline: {
+                self.importing.decline(question)
+                // Looked at and turned down: the saved classes stay, and this page is not brought up again.
+                self.watch.dismissChange()
+            })
         }
         .alert(self.site.notice?.text ?? "", isPresented: Binding(get: { self.site.notice != nil }, set: { _ in }), presenting: self.site.notice) { notice in
             Button(notice.yes) { self.answer(notice, true) }
@@ -194,6 +215,8 @@ private struct SchoolSiteView: View {
     }
 
     private var line: String {
+        if self.importing.reading { return "找到课表，正在读…" }
+        if let trouble = self.importing.trouble { return trouble }
         if self.signedIn { return self.importing.message ?? "正在读取课表…" }
         return self.trouble ?? (self.scanning ? "微信扫码登录后自动导入" : "登录后自动导入")
     }
@@ -223,12 +246,24 @@ private struct SchoolSiteView: View {
 private struct QuestionSheet: View {
     let importing: TimetableImport
     let question: ImportQuestion
+    let onDecline: () -> Void
     @State private var typed = ""
 
     var body: some View {
         PaneSheet(title: self.question.title) {
-            if !self.question.text.isEmpty { ScrollView { Text(self.question.text).frame(maxWidth: .infinity, alignment: .leading) }.scrollBounceBehavior(.basedOnSize) }
+            if !self.question.text.isEmpty, !self.isReview { ScrollView { Text(self.question.text).frame(maxWidth: .infinity, alignment: .leading) }.scrollBounceBehavior(.basedOnSize) }
             switch self.question.kind {
+            case let .review(confirm):
+                ScrollView {
+                    VStack(spacing: 6) {
+                        ForEach(Array(self.question.text.split(separator: "\n").enumerated()), id: \.offset) { _, line in
+                            Text(line).font(.subheadline).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 14).padding(.vertical, 10)
+                                .background(Glass.cell, in: .rect(cornerRadius: Glass.Radius.cell, style: .continuous))
+                        }
+                    }
+                }
+                Button { self.importing.confirm(self.question) } label: { Text(confirm).frame(maxWidth: .infinity) }.buttonStyle(MainPill())
+                Button(action: self.onDecline) { Text("不对，不存").frame(maxWidth: .infinity) }.buttonStyle(QuietPill())
             case let .say(confirm):
                 Button { self.importing.confirm(self.question) } label: { Text(confirm).frame(maxWidth: .infinity) }.buttonStyle(MainPill())
             case let .type(value, problem):
@@ -249,6 +284,11 @@ private struct QuestionSheet: View {
                 }
             }
         }
-        .presentationDetents([.medium, .large])
+        .presentationDetents(self.isReview ? [.large] : [.medium, .large])
+    }
+
+    private var isReview: Bool {
+        if case .review = self.question.kind { return true }
+        return false
     }
 }
