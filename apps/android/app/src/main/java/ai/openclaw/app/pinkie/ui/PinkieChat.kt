@@ -995,6 +995,7 @@ private fun Composer(
       BasicTextField(
         value = input,
         onValueChange = draft::type,
+        onTextLayout = { flights.layout = it },
         maxLines = 6,
         textStyle = MaterialTheme.typography.bodyLarge.copy(color = LocalGlass.current.ink),
         cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
@@ -1044,6 +1045,8 @@ internal fun SendButton(
     if (ready && android.animation.ValueAnimator.areAnimatorsEnabled()) {
       pop.snapTo(0.7f)
       pop.animateTo(1f, spring(dampingRatio = 0.4f, stiffness = 500f))
+    } else {
+      pop.animateTo(1f, Motion.travel(0.001f))
     }
   }
   // rememberPoke owns the single send click. Keep the keycap's depth without a second tick.

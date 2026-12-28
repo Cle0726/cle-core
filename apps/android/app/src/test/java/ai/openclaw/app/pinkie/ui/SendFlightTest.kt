@@ -48,6 +48,22 @@ class SendFlightTest {
   }
 
   @Test
+  fun finalAnimationSampleStillBelongsToTheFlightUntilHandoff() =
+    runTest {
+      val flights = SendFlights()
+      flights.field = Rect(20f, 50f, 240f, 80f)
+      flights.shell = Rect(0f, 40f, 280f, 90f)
+      flights.update("a", FlightEvent.Send)
+      val last = flights["a"]!!
+      last.t.snapTo(1f)
+      assertSame(last, flights.airborne.single())
+      assertSame(last, flights["a"])
+      flights.update("a", FlightEvent.Land)
+      assertTrue(flights.airborne.isEmpty())
+      assertNull(flights["a"])
+    }
+
+  @Test
   fun lateAckAndRetryReuseOneRowAndKeepNewDraft() =
     runTest {
       val draft = PinkieDraft()

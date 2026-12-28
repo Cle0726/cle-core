@@ -321,6 +321,7 @@ private fun DirectComposer(
     BasicTextField(
       value = input,
       onValueChange = onInput,
+      onTextLayout = { flights.layout = it },
       maxLines = 6,
       textStyle = MaterialTheme.typography.bodyLarge.copy(color = LocalGlass.current.ink),
       cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),

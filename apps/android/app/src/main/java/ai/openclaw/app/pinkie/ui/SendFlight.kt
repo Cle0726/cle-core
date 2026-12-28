@@ -44,6 +44,8 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
 import kotlinx.coroutines.flow.first
@@ -52,6 +54,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 internal enum class FlightEvent { Send, Land, Fail, Cancel, Reduce }
 
 internal class SendFlights {
+  var layout: TextLayoutResult? = null
   var field = Rect.Zero
   var shell = Rect.Zero
   private val active = mutableStateMapOf<String, Flight>()
@@ -66,7 +69,7 @@ internal class SendFlights {
     motion: Boolean = true,
   ) {
     when (event) {
-      FlightEvent.Send -> if (motion && !field.isEmpty && !shell.isEmpty) active[id] = Flight(id, field, shell)
+      FlightEvent.Send -> if (motion && !field.isEmpty && !shell.isEmpty) active[id] = Flight(id, field, shell, layout)
 
       // Failure changes delivery status, never the position of a message already on its way.
       FlightEvent.Fail -> active[id]?.failed = true
@@ -84,11 +87,12 @@ internal class Flight(
   val id: String,
   val field: Rect,
   val shell: Rect,
+  val source: TextLayoutResult?,
 ) {
   val t = Animatable(0f)
   var failed by mutableStateOf(false)
   var target by mutableStateOf(Rect.Zero)
-  var content: GraphicsLayer? = null
+  var content by mutableStateOf<GraphicsLayer?>(null)
   var attachments = false
 }
 
@@ -112,13 +116,11 @@ internal fun Modifier.flightTarget(
   return onGloballyPositioned {
     flight.target = Rect(it.positionInRoot(), it.size.toSize())
   }.drawWithContent {
-    if (flight.t.value >= 1f) {
-      drawContent()
-    } else {
-      layer.record { this@drawWithContent.drawContent() }
-      flight.content = layer
-      flight.attachments = attachments
-    }
+    // Keep ownership until the row has recomposed with its own shape and fill.
+    // The animation can reach 1 a frame before the lazy item is recomposed.
+    layer.record { this@drawWithContent.drawContent() }
+    flight.attachments = attachments
+    flight.content = layer
   }
 }
 
@@ -129,7 +131,7 @@ internal fun FlightOverlay(flights: SendFlights) {
     key(flight.id) {
       LaunchedEffect(flight) {
         // A row may be offscreen after switching chats or scrolling away.
-        val placed = withTimeoutOrNull(650) { snapshotFlow { !flight.target.isEmpty }.first { it } }
+        val placed = withTimeoutOrNull(1500) { snapshotFlow { !flight.target.isEmpty && flight.content != null }.first { it } }
         if (placed == true && ValueAnimator.areAnimatorsEnabled()) {
           flight.t.animateTo(1f, tween(340, easing = CubicBezierEasing(0.21f, 0.72f, 0.24f, 1f)))
           flights.update(flight.id, FlightEvent.Land)
@@ -140,8 +142,16 @@ internal fun FlightOverlay(flights: SendFlights) {
       var origin by remember { mutableStateOf(Offset.Zero) }
       Canvas(Modifier.fillMaxSize().onPage(HomeTab.CHAT).onGloballyPositioned { origin = it.positionInRoot() }) {
         val t = flight.t.value
-        val layer = flight.content ?: return@Canvas
-        if (layer.isReleased || t >= 1f || flight.target.isEmpty) return@Canvas
+        val layer = flight.content
+        if (layer == null || layer.isReleased || flight.target.isEmpty) {
+          if (t == 0f) {
+            val field = flight.field.translate(-origin)
+            clipRect(field.left, field.top, field.right, field.bottom) {
+              flight.source?.let { drawText(it, colors.ink, field.topLeft) }
+            }
+          }
+          return@Canvas
+        }
         val arc = 4f * t * (1f - t)
         val delta = Offset(9.dp.toPx() * arc, -18.dp.toPx() * arc) - origin
         val bounds = lerp(flight.shell, flight.target, t).translate(delta)
