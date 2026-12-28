@@ -1,0 +1,58 @@
+name: perf-lag temporary measure
+
+# 临时量测分支用：同一台机器上分别打包主线和改动版内核界面，装上碧琪的注入文件后量聊天时的开销。只读。
+on:
+  push:
+    branches:
+      - duet/perf-lag-measure
+
+permissions:
+  contents: read
+
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          path: core-main
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          ref: duet/perf-lag
+          path: core-branch
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24.20.0"
+          package-manager-cache: false
+      - name: Build both UIs
+        run: |
+          corepack enable
+          corepack prepare pnpm@11.2.2 --activate
+          for side in main branch; do
+            (cd "core-$side" && pnpm install --frozen-lockfile && pnpm ui:build) || exit 1
+          done
+      - name: Fetch Super Pinkie and Playwright
+        run: |
+          git clone --depth 1 --branch duet/perf-lag https://github.com/Cle0726/super-pinkie sp
+          git clone --depth 1 --branch duet/perf-probe https://github.com/Cle0726/super-pinkie probe
+          mkdir -p sp/tools/perf && cp probe/tools/perf/chat-perf.mjs sp/tools/perf/
+          deps="$RUNNER_TEMP/perf-deps"
+          version="$(node -p "require('./sp/tools/pinkie-toolbox/toolbox-manifest.json').playwrightVersion")"
+          npm install --prefix "$deps" --no-save --no-package-lock "playwright@$version" "ws@8.23.0"
+          "$deps/node_modules/.bin/playwright" install --with-deps chromium
+          echo "NODE_PATH=$deps/node_modules" >> "$GITHUB_ENV"
+      - name: Install Pinkie on both
+        run: |
+          for side in main branch; do
+            python3 sp/tools/ui-parity/bundle.py install --root sp --control-ui "core-$side/dist/control-ui"
+            node sp/tools/assets/stamp.mjs --root sp --control-ui "core-$side/dist/control-ui"
+          done
+      - name: Measure chatting
+        run: |
+          for side in main branch; do
+            node sp/tools/perf/chat-perf.mjs --control-ui "core-$side/dist/control-ui" --label "kernel-$side" --mode chat --out perf-out
+          done
