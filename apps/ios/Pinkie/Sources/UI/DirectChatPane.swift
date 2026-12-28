@@ -22,6 +22,9 @@ struct DirectChatPane: View {
     @State private var scrolling = false
     @FocusState private var composing: Bool
 
+    /// Counts messages that went, so each one is felt.
+    @State private var sent = 0
+
     private static var end: String { "direct-end" }
     private var busy: Bool { self.direct.sending }
     private var isEmpty: Bool { self.direct.messages.isEmpty && !self.busy && self.direct.streamingText?.isEmpty != false }
@@ -32,6 +35,14 @@ struct DirectChatPane: View {
                 self.emptyStage
             } else {
                 self.thread
+            }
+        }
+        .sensoryFeedback(.impact(weight: .medium), trigger: self.sent)
+        .sensoryFeedback(trigger: self.direct.lastEnding) { _, ending in
+            switch ending?.state {
+            case "final": .success
+            case "error": .error
+            default: nil
             }
         }
         .onChange(of: self.busy, initial: true) {
@@ -207,6 +218,7 @@ struct DirectChatPane: View {
         let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !clean.isEmpty else { return }
         if self.direct.send(clean, timetable: self.timetable) {
+            self.sent += 1
             self.input = ""
             self.attachNote = nil
         }

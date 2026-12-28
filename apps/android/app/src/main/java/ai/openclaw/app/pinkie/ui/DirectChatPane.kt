@@ -47,8 +47,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.HazeState
@@ -92,6 +94,19 @@ internal fun DirectChatPane(
   val hasLive = state.sending || !state.streamingText.isNullOrBlank()
   val isEmpty = state.messages.isEmpty() && !hasLive
   TrackRibbon(listState, "direct-phone", isEmpty, touch) { reading = it }
+
+  val haptics = LocalHapticFeedback.current
+  // Only an ending that happens while the chat is open is felt, not the one already there.
+  var felt by remember { mutableStateOf(state.lastEnding?.seq) }
+  LaunchedEffect(state.lastEnding?.seq) {
+    val ending = state.lastEnding ?: return@LaunchedEffect
+    if (ending.seq == felt) return@LaunchedEffect
+    felt = ending.seq
+    when (ending.state) {
+      "final" -> haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+      "error" -> haptics.performHapticFeedback(HapticFeedbackType.Reject)
+    }
+  }
 
   LaunchedEffect(state.messages.size, state.streamingText?.length) {
     if (!reading && !isEmpty) {

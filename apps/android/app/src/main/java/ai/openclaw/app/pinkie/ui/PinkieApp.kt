@@ -18,6 +18,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -43,7 +44,7 @@ fun PinkieApp(viewModel: MainViewModel) {
 
   val taps = remember { Taps() }
   val letter = remember { LetterFlight() }
-  CompositionLocalProvider(LocalTaps provides taps, LocalLetter provides letter) {
+  CompositionLocalProvider(LocalTaps provides taps, LocalLetter provides letter, LocalHapticFeedback provides rememberPinkieHaptics()) {
     Box(Modifier.fillMaxSize()) {
       Backdrop {
         if (session == null) {
