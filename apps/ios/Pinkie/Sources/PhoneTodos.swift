@@ -258,19 +258,23 @@ final class PhoneTodos {
             do {
                 var other = remote.first { $0.id == local.remoteId }
                 if local.deleted {
-                    if let other { _ = try await call("change", ["id": other.id, "action": "remove"]) }
+                    if let id = local.remoteId, other != nil || (local.fields.done && list.done.count >= 30) {
+                        _ = try await call("change", ["id": id, "action": "remove"])
+                    }
                     try self.apply(local, nil)
                     continue
                 }
                 var linked = local
                 if local.remoteId == nil {
                     if local.due != 0 && local.due <= self.now() { continue }
-                    other = list.items.first { !claimed.contains($0.id) && $0.title == local.title && $0.due == local.due }
+                    other = list.items.first { $0.title == local.title && $0.due == local.due }
                     if other == nil {
                         let added = try await call("add", params(local.fields, from: nil))
                         other = try JSONDecoder().decode(Added.self, from: added).item
                     }
-                    guard let other, claimed.insert(other.id).inserted else { continue }
+                    guard let other else { continue }
+                    if !other.note.isEmpty && !local.note.isEmpty && other.note != local.note { continue }
+                    guard claimed.insert(other.id).inserted else { continue }
                     linked.remoteId = other.id
                     linked.base = other.fields
                     linked.fields = other.fields
@@ -279,12 +283,7 @@ final class PhoneTodos {
                     try self.apply(local, linked)
                 }
                 guard let other else {
-                    if !local.done {
-                        var copy = local
-                        copy.remoteId = nil
-                        copy.base = nil
-                        try self.apply(local, local.fields == local.base ? nil : copy)
-                    }
+                    if !local.done && local.fields == local.base { try self.apply(local, nil) }
                     continue
                 }
                 var agreed = linked.fields

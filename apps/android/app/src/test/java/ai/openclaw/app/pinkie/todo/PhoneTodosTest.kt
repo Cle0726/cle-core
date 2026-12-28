@@ -1,5 +1,8 @@
 package ai.openclaw.app.pinkie.todo
 
+import ai.openclaw.app.pinkie.buildDirectSystemPrompt
+import ai.openclaw.app.pinkie.phoneDirectory
+import ai.openclaw.app.pinkie.timetable.Timetable
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -17,6 +20,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import java.io.File
 import java.time.ZoneId
@@ -203,10 +207,15 @@ class PhoneTodosTest {
     val zone = ZoneId.of("America/Los_Angeles")
     assertNull(parseDue("2027-03-14 02:30", zone))
     assertNull(parseDue("2027-02-29 08:00", zone))
+    val prompt = buildDirectSystemPrompt(Timetable(), java.time.LocalDateTime.parse("2026-12-31T23:59"))
+    assertTrue("周四" in prompt && "明天是2027-01-01" in prompt)
     val midnight = parseDue("2027-01-01 00:00", zone)!!.first
     assertEquals("2026-12-31 23:59", formatDue(midnight - 60_000, true, zone))
     val day = parseDue("2027-03-14", zone)!!.first
-    assertEquals(listOf("2027-03-13 20:00", "2027-03-14 09:00"), defaultReminders(day, false, 0, zone).map { formatDue(it, true, zone) })
+    assertEquals(
+      listOf("2027-03-13 20:00", "2027-03-14 09:00"),
+      defaultReminders(day, false, 0, zone).map { formatDue(it, true, zone) },
+    )
     for (tag in listOf("<todo>", "</todo>", "<remember>", "</remember>")) {
       for (n in 1..tag.length) assertEquals("好", visibleReply("好" + tag.take(n)))
     }
@@ -249,5 +258,40 @@ class PhoneTodosTest {
         .PinkieCard("test", "notice", "2 件事快到时间了", "作业：今天 15:00截止\n其他", at = tomorrow)
     assertEquals("其他", filterRung(card, listOf(item)) { tomorrow }?.body)
     assertEquals(card, filterRung(card, listOf(item)) { 0 })
+    val different = card.copy(body = "作业：明天 15:00截止")
+    assertEquals(different, filterRung(different, listOf(item)) { tomorrow })
+  }
+
+  @Test
+  fun conflictingNotesAndEditDuringRemoteDeletionLoseNothing() {
+    there["r9"] = TodoFields("作业", note = "甲")
+    todos.add("作业", note = "乙")
+    sync()
+    sync()
+    assertEquals(
+      setOf("甲", "乙"),
+      todos.items.value
+        .map { it.note }
+        .toSet(),
+    )
+    val pulled = todos.items.value.single { it.remoteId == "r9" }
+    todos.edit(pulled.id, "本地改名", 0, false, "甲")
+    there.remove("r9")
+    sync()
+    sync()
+    assertTrue("本地改名" in titles)
+    assertFalse(there.values.any { it.title == "本地改名" })
+  }
+
+  @Test
+  fun firstPairingAdoptsOfflineDataButOtherComputersAndAccountsCannotSeeIt() {
+    val app = RuntimeEnvironment.getApplication()
+    val initial = phoneDirectory(app, "first", null)
+    assertEquals(initial, phoneDirectory(app, "first", "desk"))
+    val another = phoneDirectory(app, "first", "laptop")
+    assertFalse(another == initial)
+    assertEquals(another, phoneDirectory(app, "first", null))
+    assertFalse(initial == phoneDirectory(app, "second", "desk"))
+    assertEquals(initial, phoneDirectory(app, "first", "desk"))
   }
 }

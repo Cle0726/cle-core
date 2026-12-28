@@ -101,4 +101,26 @@ class LocalMemoryTest {
           .text,
       )
     }
+
+  @Test
+  fun identicalClocksKeepBothEdits() =
+    runBlocking {
+      val memory = open()
+      memory.sync { _, _, _ -> """{"count":1,"records":[{"id":"a","text":"旧","updatedAt":1}]}""" }
+      memory.save(
+        "甲",
+        id =
+          memory.records.value
+            .single()
+            .id,
+      )
+      memory.sync { _, _, _ -> """{"count":1,"records":[{"id":"a","text":"乙","updatedAt":100}]}""" }
+      assertEquals(
+        setOf("甲", "乙"),
+        open()
+          .records.value
+          .map { it.text }
+          .toSet(),
+      )
+    }
 }

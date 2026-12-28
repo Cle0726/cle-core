@@ -134,7 +134,7 @@ final class PinkieDirectChat {
                 guard self.generation == run else { return }
                 let finalText = reply.trimmingCharacters(in: .whitespacesAndNewlines)
                 let raw = finalText.isEmpty ? self.partial.trimmingCharacters(in: .whitespacesAndNewlines) : finalText
-                func settle(_ value: String) -> String { self.todos?.keepFrom(value) ?? PhoneLocal.visible(value) }
+                @MainActor func settle(_ value: String) -> String { self.todos?.keepFrom(value) ?? PhoneLocal.visible(value) }
                 let settled = PhoneLocal.visible(text) != text ? PhoneLocal.visible(raw, streaming: true) : self.memories?.finish(text, raw, otherwise: settle) ?? settle(raw)
                 if !settled.isEmpty {
                     self.messages.append(DirectChatMessage(
