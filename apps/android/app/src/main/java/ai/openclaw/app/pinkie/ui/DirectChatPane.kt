@@ -184,9 +184,7 @@ internal fun DirectChatPane(
       horizontalAlignment = Alignment.CenterHorizontally,
     ) {
       val shownError = attachNote ?: state.error
-      if (!shownError.isNullOrBlank()) {
-        Problem(shownError)
-      }
+      Arrival(shownError?.takeIf { it.isNotBlank() }) { Problem(it) }
       notice()
       RibbonDock(behind, "direct-phone", reading, touch, state.sending, onTasks, onWorks, onMemory, onSchedule) {
         DirectComposer(
@@ -237,12 +235,6 @@ private fun DirectEmptyStage(
       "不用连电脑，现在就能直接和碧琪聊天",
       style = MaterialTheme.typography.titleSmall,
       color = colors.ink,
-      textAlign = TextAlign.Center,
-    )
-    Text(
-      "导入课表后会自动在上课前提醒；需要操作电脑时点右上角连上电脑即可。",
-      style = MaterialTheme.typography.bodySmall,
-      color = colors.inkSoft,
       textAlign = TextAlign.Center,
     )
     FlowRow(

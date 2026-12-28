@@ -1,5 +1,6 @@
 package ai.openclaw.app.pinkie.ui
 
+import ai.openclaw.app.GatewayExecApprovalSummary
 import ai.openclaw.app.MainViewModel
 import ai.openclaw.app.NodeApp
 import ai.openclaw.app.chat.ChatMessage
@@ -117,6 +118,13 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 
+/** The one thing waiting for a yes: a command or a card. */
+private data class Waiting(
+  val id: String,
+  val command: GatewayExecApprovalSummary? = null,
+  val card: PinkieCard? = null,
+)
+
 /** The conversation fills the page; bar and composer float over it. */
 @Composable
 internal fun ChatPane(
@@ -189,22 +197,23 @@ internal fun ChatPane(
     ) {
       // Lines that come and go sit above the card, so its buttons stay where they are.
       val waiting = approvals.size + cards.size
-      if (waiting > 1) Text("还有 ${waiting - 1} 件等你", style = MaterialTheme.typography.labelMedium, color = LocalGlass.current.inkSoft)
+      Arrival((waiting - 1).takeIf { it > 0 }) { more ->
+        Text("还有 $more 件等你", style = MaterialTheme.typography.labelMedium, color = LocalGlass.current.inkSoft)
+      }
       // Words that did not go are still in the composer: say so.
       val unsent = draft.notice?.takeIf { draft.text.isNotEmpty() || draft.files.isNotEmpty() }
-      val refusal = draft.refusal
-      if (refusal != null) {
-        Problem(refusal)
-      } else if (unsent != null) {
-        Problem(unsent)
-      } else if (!error.isNullOrBlank()) {
-        Problem("这条没有完成，请重试。")
-      }
+      val problem = draft.refusal ?: unsent ?: "这条没有完成，请重试。".takeIf { !error.isNullOrBlank() }
+      Arrival(problem) { Problem(it) }
       val command = approvals.firstOrNull()
-      if (command != null) {
-        CommandCard(command, behind) { viewModel.resolveExecApproval(command.id, it) }
-      } else {
-        cards.firstOrNull()?.let { card -> CardPreview(answers, card, behind) { onOpenCard(card) } }
+      val waitingCard = command?.let { Waiting(it.id, command = it) } ?: cards.firstOrNull()?.let { Waiting(it.id, card = it) }
+      Arrival(waitingCard, identity = Waiting::id) { shown ->
+        val asked = shown.command
+        val card = shown.card
+        if (asked != null) {
+          CommandCard(asked, behind) { viewModel.resolveExecApproval(asked.id, it) }
+        } else if (card != null) {
+          CardPreview(answers, card, behind) { onOpenCard(card) }
+        }
       }
       notice()
       RibbonDock(behind, sessionKey, reading, touch, ongoing || waiting > 0, onTasks, onWorks, onMemory, onSchedule) {

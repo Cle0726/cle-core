@@ -6,6 +6,7 @@ import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -54,6 +55,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
@@ -73,6 +75,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeStyle
@@ -463,10 +466,15 @@ internal fun GlassSheet(
       blurRadius = if (canBlur) 10.dp else 0.dp,
       noiseFactor = 0f,
     )
+  val leaving = LocalLeaving.current
   val shown = remember { MutableTransitionState(false) }
-  LaunchedEffect(Unit) { shown.targetState = true }
   val pull = rememberSheetPull(onClose)
-  PredictiveBackHandler { progress ->
+  LaunchedEffect(leaving) {
+    shown.targetState = !leaving
+    if (!leaving) pull.reset()
+  }
+  SideEffect { pull.leaving = leaving }
+  PredictiveBackHandler(enabled = !leaving) { progress ->
     try {
       progress.collect { pull.peek(it.progress) }
       pull.dismiss()
@@ -476,7 +484,7 @@ internal fun GlassSheet(
     }
   }
   Box(modifier = Modifier.fillMaxSize()) {
-    AnimatedVisibility(visibleState = shown, enter = fadeIn(), exit = fadeOut()) {
+    AnimatedVisibility(visibleState = shown, enter = fadeIn(Motion.fade()), exit = fadeOut(Motion.fade())) {
       Box(
         Modifier
           .fillMaxSize()
@@ -485,7 +493,12 @@ internal fun GlassSheet(
           .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClickLabel = "关闭", onClick = pull::dismiss),
       )
     }
-    AnimatedVisibility(visibleState = shown, enter = slideInVertically { it }, exit = slideOutVertically { it }, modifier = Modifier.align(Alignment.BottomCenter)) {
+    AnimatedVisibility(
+      visibleState = shown,
+      enter = slideInVertically(Motion.travel(IntOffset.VisibilityThreshold)) { it },
+      exit = slideOutVertically(Motion.travel(IntOffset.VisibilityThreshold)) { it },
+      modifier = Modifier.align(Alignment.BottomCenter),
+    ) {
       Column(
         modifier =
           Modifier
