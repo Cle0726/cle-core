@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import UserNotifications
+import WebKit
 
 struct SchoolNotice: Codable, Hashable, Sendable {
     var title: String
@@ -39,13 +40,17 @@ final class SchoolWatch {
     private(set) var checkedAt: Date?
     private(set) var checking = false
     private(set) var lostSignIn = false
+    /// The school's page reads differently now and waits for the user to look.
+    private(set) var changed = false
     @ObservationIgnored let memory: SchoolMemory
     @ObservationIgnored private let store: TimetableStore
-    @ObservationIgnored private let reader: NoticeReader
+    @ObservationIgnored private var reader: NoticeReader
     private static let fresh: TimeInterval = 5 * 60
     private static let many = 4
+    /// After the model did not answer, a look by itself leaves it alone this long.
+    private static let rest: TimeInterval = 6 * 60 * 60
 
-    private enum Visit { case read, signIn, nothing }
+    private enum Visit { case read, same, signIn, nothing }
 
     init(store: TimetableStore, memory: SchoolMemory = SchoolMemory(), reader: NoticeReader) {
         self.store = store
@@ -53,33 +58,118 @@ final class SchoolWatch {
         self.reader = reader
         self.checkedAt = memory.checkedAt
         self.lostSignIn = memory.lostSignIn
+        self.changed = memory.changed
+        #if DEBUG
+        let arguments = ProcessInfo.processInfo.arguments
+        // UI tests share one simulator: each starts as a phone that has never seen a school.
+        if arguments.contains("--forget-school") {
+            memory.forget()
+            WKWebsiteDataStore.default().removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast) {}
+            self.checkedAt = nil
+            self.lostSignIn = false
+            self.changed = false
+        }
+        // The simulator's clock cannot be moved to the end of the week.
+        if arguments.contains("--week-over") { memory.weekSent = "" }
+        // The UI test has no account: the stand-in school answers for the model too.
+        if arguments.contains("--stand-in-model") { self.reader = NoticeReader { try await StandInModel.ask($0, $1) } }
+        #endif
+    }
+
+    /// Reads the page of a school Pinkie has no script for, by rules that ship with the app.
+    var tableModel: TableModel {
+        let ask = self.reader.ask
+        return { table in try await ask(SchoolScripts.tableRules(), table) }
+    }
+
+    /// The user looked at the change and kept the old classes.
+    func dismissChange() {
+        self.memory.forgetChange()
+        self.settle(read: false)
+    }
+
+    /// Tells what next week brings once this week's classes are over, once a week. Before that the system holds the
+    /// reminder, so it arrives even if the app is never woken.
+    func planWeek(_ moment: Moment = Moment(Date())) async {
+        var now = moment
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("--week-over") { now = Moment(moment.day + (7 - moment.day.weekday), 23 * 60) }
+        #endif
+        let center = UNUserNotificationCenter.current()
+        let id = "school-week"
+        guard let ahead = self.store.timetable.weekAhead(now.day, moves: self.memory.moves, exams: self.memory.exams) else {
+            return center.removePendingNotificationRequests(withIdentifiers: [id])
+        }
+        guard ahead.week > self.memory.weekSent else { return }
+        let content = self.content(ahead.title, ahead.text)
+        if ahead.at > now {
+            self.memory.weekPlanned = ahead.week
+            try? await center.add(UNNotificationRequest(identifier: id, content: content, trigger: UNCalendarNotificationTrigger(dateMatching: ClassReminders.date(ahead.at), repeats: false)))
+            return
+        }
+        let waiting = await withCheckedContinuation { reply in center.getPendingNotificationRequests { reply.resume(returning: $0.contains { $0.identifier == id }) } }
+        // Planned and no longer waiting: the system has delivered it.
+        if self.memory.weekPlanned != ahead.week || waiting {
+            center.removePendingNotificationRequests(withIdentifiers: [id])
+            guard (try? await center.add(UNNotificationRequest(identifier: id + "-" + ahead.week, content: content, trigger: nil))) != nil else { return }
+        }
+        self.memory.weekSent = ahead.week
     }
 
     /// After the user signed in and the classes were read: everything there is known, and watching begins.
-    func begin(_ school: LastSchool, notices: [String]) {
+    func begin(_ school: LastSchool, notices: [String], table: String? = nil) {
         self.memory.last = school
         _ = self.memory.untold(notices)
+        if let table { self.memory.read(table) }
+        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ["school-changed"])
         self.settle(read: true)
+        Task { await self.planWeek() }
     }
 
     /// `seconds` is what the system leaves us; a visit cut short changes nothing.
     func check(within seconds: Double = 90) async {
-        guard let last = self.memory.last, !self.checking else { return }
-        if let at = self.checkedAt, Date().timeIntervalSince(at) < Self.fresh { return }
+        guard let last = self.memory.last, !self.checking else { return await self.planWeek() }
+        if let at = self.checkedAt, Date().timeIntervalSince(at) < Self.fresh { return await self.planWeek() }
         self.checking = true
         defer { self.checking = false }
         let old = self.store.timetable
-        let (visit, notices) = await self.visit(last, school: old.school, within: seconds)
+        // A page the model reads takes longer.
+        let (visit, notices) = await self.visit(last, school: old.school, within: last.script == "PINKIE-any.js" && seconds >= 90 ? 150 : seconds)
         switch visit {
         case .read:
             let changed = changes(from: old, to: self.store.timetable, today: Day(Date()))
+            self.remember(changed)
             self.settle(read: true)
             await self.tell(changed, self.memory.untold(notices))
+        case .same:
+            self.settle(read: true)
+            await self.tell([], self.memory.untold(notices))
         case .signIn:
-            if !self.memory.lostSignIn { await self.show("signin", "教务系统要重新登录", "登录后课表继续自动更新") }
-            self.memory.lostSignIn = true
+            if self.memory.signInLost() { await self.show("signin", "教务系统要重新登录", "登录后课表继续自动更新") }
             self.settle(read: false)
         case .nothing: break
+        }
+        await self.planWeek()
+    }
+
+    private func remember(_ changed: [LessonChange]) {
+        let moves = changed.compactMap { change in (change.after ?? change.before).map { Move(date: $0.day.text, line: "\(change.title) \(change.text)") } }
+        self.memory.moved(moves, today: Day(Date()).text)
+    }
+
+    /// The model read a page that changed; the saved classes stay until the user has looked.
+    func consider(_ old: Timetable, _ table: String, _ proposed: Timetable) async {
+        func classes(_ timetable: Timetable) -> Set<String> {
+            Set(timetable.courses.filter { !$0.mine }.map { "\($0.name)|\($0.day)|\($0.from ?? 0)|\($0.to ?? 0)|\($0.start ?? "")|\($0.weeks)|\($0.room)" })
+        }
+        if classes(old) == classes(proposed) { return self.memory.read(table) }
+        let found = changes(from: old, to: proposed, today: Day(Date()))
+        self.remember(found)
+        let first = self.memory.differs(table)
+        self.changed = true
+        if first {
+            let what = found.prefix(Self.many).map { "\($0.title) \($0.text)" }.joined(separator: "\n")
+            await self.show("changed", "课表有变动，打开核对", what.isEmpty ? "学校的课表和手机里的不一样了" : what)
         }
     }
 
@@ -90,16 +180,39 @@ final class SchoolWatch {
         }
         self.checkedAt = self.memory.checkedAt
         self.lostSignIn = self.memory.lostSignIn
+        self.changed = self.memory.changed
     }
 
     private func visit(_ last: LastSchool, school: String, within seconds: Double) async -> (Visit, [String]) {
         guard let adapter = (try? SchoolScripts.schools())?.lazy.flatMap(\.adapters).first(where: { $0.script == last.script }),
               let script = try? SchoolScripts.runnable(adapter) else { return (.nothing, []) }
         let site = SchoolSite(), signIn = SchoolVisit(self.memory)
-        let importing = TimetableImport(school: school, store: self.store, answers: last.answers)
         let (ends, end) = AsyncStream.makeStream(of: Visit.self)
-        // The script for any page of the system need not be at the page the user was on.
-        var there = last.page.isEmpty || adapter.readsAnywhere
+        let old = self.store.timetable
+        var proposed: (table: String, timetable: Timetable)?
+        let watch = TableWatch(
+            skip: { [memory] table in
+                if memory.knows(table) {
+                    end.yield(.same)
+                    return true
+                }
+                if let at = memory.failedAt, Date().timeIntervalSince(at) < Self.rest {
+                    end.yield(.nothing)
+                    return true
+                }
+                return false
+            },
+            failed: { [memory] in
+                memory.failedAt = Date()
+                end.yield(.nothing)
+            },
+            proposed: { table, timetable in
+                proposed = (table, timetable)
+                end.yield(.same)
+            })
+        let importing = TimetableImport(school: school, store: self.store, answers: last.answers, model: adapter.readsByModel ? self.tableModel : nil, watch: watch)
+        // The script for any page of the system need not be at the page the user was on; a page read by the model does.
+        var there = last.page.isEmpty || (adapter.readsAnywhere && !adapter.readsByModel)
         site.hide()
         importing.answer = { [weak site] in site?.run($0) }
         site.onMessage = { [weak site] origin, message in
@@ -131,7 +244,9 @@ final class SchoolWatch {
             break
         }
         clock.cancel()
+        importing.cancel()
         site.close()
+        if let proposed { await self.consider(old, proposed.table, proposed.timetable) }
         return (visit, importing.notices)
     }
 
@@ -147,13 +262,36 @@ final class SchoolWatch {
         for notice in await self.reader.read(rest, courses: Set(self.store.timetable.courses.map(\.name)).sorted()) { await self.show(notice.title + notice.text, notice.title, notice.text) }
     }
 
-    private func show(_ id: String, _ title: String, _ text: String) async {
+    private func content(_ title: String, _ text: String) -> UNMutableNotificationContent {
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = text
         content.sound = .default
         content.threadIdentifier = "school"
         content.interruptionLevel = .timeSensitive
+        return content
+    }
+
+    private func show(_ id: String, _ title: String, _ text: String) async {
+        let content = self.content(title, text)
         try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "school-" + id, content: content, trigger: nil))
     }
 }
+
+#if DEBUG
+/// The model of the UI test: the stand-in school answers on its own port.
+enum StandInModel {
+    struct Refused: LocalizedError {
+        var errorDescription: String? { "请求太频繁或本周额度已用完，请稍后再试。" }
+    }
+
+    static func ask(_: String, _ table: String) async throws -> String {
+        var request = URLRequest(url: URL(string: "http://127.0.0.1:8765/model")!)
+        request.httpMethod = "POST"
+        request.httpBody = Data(table.utf8)
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard (response as? HTTPURLConnection)?.statusCode == 200 else { throw Refused() }
+        return String(decoding: data, as: UTF8.self)
+    }
+}
+#endif

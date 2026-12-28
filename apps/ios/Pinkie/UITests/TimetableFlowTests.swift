@@ -127,8 +127,109 @@ final class TimetableFlowTests: XCTestCase {
         for label in ["允许", "Allow"] where self.system.buttons[label].waitForExistence(timeout: 4) { return self.system.buttons[label].tap() }
     }
 
+    private func banner(_ text: String, _ name: String, _ seconds: TimeInterval = 90) {
+        let found = self.system.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", text, text)).firstMatch
+        let there = found.waitForExistence(timeout: seconds)
+        self.shot(there ? name : "failed")
+        XCTAssertTrue(there, "没有提醒：\(text)")
+    }
+
+    /// How often the stand-in model has been asked.
+    private func asked() -> Int {
+        let sent = self.expectation(description: "count")
+        let line = NWConnection(host: "127.0.0.1", port: 8765, using: .tcp)
+        line.start(queue: .global())
+        line.send(content: Data("GET /model/count HTTP/1.0\r\n\r\n".utf8), completion: .contentProcessed { _ in })
+        nonisolated(unsafe) var heard = Data()
+        @Sendable func read() {
+            line.receive(minimumIncompleteLength: 1, maximumLength: 4096) { data, _, done, error in
+                heard.append(data ?? Data())
+                if done || error != nil || String(decoding: heard, as: UTF8.self).contains(";") { sent.fulfill() } else { read() }
+            }
+        }
+        read()
+        self.wait(for: [sent], timeout: 20)
+        line.cancel()
+        let answer = String(decoding: heard, as: UTF8.self)
+        return Int(answer.components(separatedBy: "asked=").last?.components(separatedBy: ";").first ?? "") ?? -1
+    }
+
+    private func signInAtOtherSchool() {
+        _ = self.see("教务系统登录")
+        self.fill("学号", "20230001")
+        self.fill("密码", "pinkie-test")
+        self.dismissKeyboardTip()
+        self.see("登 录").tap()
+    }
+
+    /// A school with no script of its own: found and read on its own, checked by the user, and watched.
+    func testAnotherSchool() throws {
+        XCUIDevice.shared.appearance = .light
+        self.open("--no-classes", "--forget-school", "--stand-in-model")
+        XCTAssertTrue(self.app.buttons["从学校导入"].waitForExistence(timeout: 60))
+        let search = self.app.textFields["搜学校"]
+        self.tap(self.app.buttons["从学校导入"]) { search.waitForExistence(timeout: 20) }
+        self.focus(search)
+        search.typeText("nosuchschool")
+        let address = self.app.textFields["教务网址"]
+        self.tap(self.see("其他学校")) { address.waitForExistence(timeout: 20) }
+        self.focus(address)
+        self.school("/model/slow")
+        self.school("/model/refuse")
+        address.typeText("http://127.0.0.1:8765/other/\n")
+        self.signInAtOtherSchool()
+        _ = self.see("找到课表")
+        self.shot("a1-reading")
+        _ = self.see("本周额度已用完")
+        self.shot("a2-refused")
+        self.tap(self.app.buttons["重试"]) { self.element("核对一下").waitForExistence(timeout: 40) }
+        _ = self.see("核对一下")
+        self.shot("a3-review")
+        self.tap(self.app.buttons["存下来"]) { self.element("时间和提醒").waitForExistence(timeout: 20) }
+        _ = self.see("时间和提醒")
+        self.allowReminders()
+        self.shot("a4-setup")
+        self.tap(self.app.buttons["保存"]) { self.element("高等数学").waitForExistence(timeout: 20) }
+        _ = self.see("教三-201")
+        self.allowReminders()
+        self.shot("a5-week")
+        XCTAssertEqual(self.asked(), 2)
+
+        // The page has not changed: the model is left alone.
+        self.open("--look-now", "--stand-in-model")
+        _ = self.see("高等数学")
+        sleep(30)
+        XCTAssertEqual(self.asked(), 2, "课表没变却调了模型")
+
+        XCUIDevice.shared.appearance = .dark
+        self.school("/other/move")
+        self.open("--look-now", "--stand-in-model")
+        self.banner("课表有变动", "a6-changed")
+        _ = self.see("点这里核对")
+        self.shot("a7-changed-header")
+        self.tap(self.app.buttons["课表有变动，点这里核对"]) { self.element("核对一下").waitForExistence(timeout: 60) }
+        _ = self.see("实验楼105")
+        self.shot("a8-review-dark")
+        self.tap(self.app.buttons["存下来"]) { self.element("核对一下").waitForNonExistence(timeout: 20) }
+        let thisWeek = self.app.buttons.matching(NSPredicate(format: "label CONTAINS '本周'")).firstMatch
+        self.tap(self.app.buttons["下一周"]) { thisWeek.waitForNonExistence(timeout: 20) }
+        _ = self.see("实验楼105")
+        self.shot("a9-week-moved-dark")
+
+        self.open("--week-over", "--stand-in-model")
+        self.banner("下周课表", "a10-week-ahead")
+
+        self.school("/other/lock")
+        self.open("--look-now", "--stand-in-model")
+        self.banner("重新登录", "a11-signed-out")
+        _ = self.see("教务系统要重新登录")
+        self.shot("a12-signed-out-header")
+        self.school("/other/unlock")
+        XCUIDevice.shared.appearance = .light
+    }
+
     func testImportAndReminder() throws {
-        self.open("--no-classes")
+        self.open("--no-classes", "--forget-school")
         XCTAssertTrue(self.app.buttons["从学校导入"].waitForExistence(timeout: 60))
         self.shot("t1-empty")
         self.openSchool()

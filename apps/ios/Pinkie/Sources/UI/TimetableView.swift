@@ -28,6 +28,7 @@ struct TimetableView: View {
     @Environment(SchoolWatch.self) private var watch
     @State private var panel: Panel?
     @State private var importing = false
+    @State private var reviewing: Review?
     @State private var week: Int?
 
     private var updated: String? {
@@ -46,7 +47,9 @@ struct TimetableView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     Text("课表").font(.title2.weight(.semibold))
                     if self.watch.lostSignIn {
-                        Button("教务系统要重新登录") { self.importing = true }.font(.caption).buttonStyle(.plain).foregroundStyle(Glass.inkSoft)
+                        Button("教务系统要重新登录") { self.importing = true }.font(.caption).buttonStyle(.plain).foregroundStyle(Glass.accent)
+                    } else if self.watch.changed {
+                        Button("课表有变动，点这里核对") { self.review() }.font(.caption).buttonStyle(.plain).foregroundStyle(Glass.accent)
                     } else if let line = self.updated {
                         Text(line).font(.caption).foregroundStyle(Glass.inkSoft)
                     }
@@ -75,7 +78,31 @@ struct TimetableView: View {
                 }
             })
         }
+        .fullScreenCover(item: self.$reviewing) { review in
+            ZStack {
+                Backdrop()
+                SchoolSiteView(store: self.store, watch: self.watch, school: review.school, adapter: review.adapter, onBack: { self.reviewing = nil }, onDone: { _ in self.reviewing = nil })
+            }
+            .foregroundStyle(Glass.ink)
+            .tint(Glass.accent)
+        }
         .task(id: self.store.timetable.courses.isEmpty) { if !self.store.timetable.courses.isEmpty { await PinkieReminders.ask() } }
+    }
+
+    private struct Review: Identifiable {
+        var school: School
+        var adapter: SchoolAdapter
+        var id: String { self.school.id + self.adapter.script }
+    }
+
+    /// Straight to the school the change came from.
+    private func review() {
+        let last = self.watch.memory.last
+        if let school = (try? SchoolScripts.schools())?.first(where: { $0.id == last?.id }), let adapter = school.adapters.first(where: { $0.script == last?.script }) {
+            self.reviewing = Review(school: school, adapter: adapter)
+        } else {
+            self.importing = true
+        }
     }
 
     @ViewBuilder
