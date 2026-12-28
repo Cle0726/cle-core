@@ -19,7 +19,11 @@ class PinkieTodosTest {
     day: Int,
     hour: Int = 23,
     minute: Int = 59,
-  ) = LocalDateTime.of(2027, 3, day, hour, minute).atZone(zone).toInstant().toEpochMilli()
+  ): Long {
+    val clock = LocalDateTime.of(2027, 3, day, hour, minute)
+    val there = clock.atZone(zone)
+    return there.toInstant().toEpochMilli()
+  }
 
   @Test
   fun readsTheComputersList() =
@@ -28,7 +32,8 @@ class PinkieTodosTest {
         PinkieTodos { _, _, _ ->
           """{"items":[{"id":"a","title":"交高数作业","note":"","due":1,"timed":true,"remind":[1],"doneAt":0,"when":"明天 18:00","overdue":false}],"done":[]}"""
         }
-      assertEquals("明天 18:00", todos.list().items.single().whenText)
+      val item = todos.list().items.single()
+      assertEquals("明天 18:00", item.whenText)
     }
 
   @Test

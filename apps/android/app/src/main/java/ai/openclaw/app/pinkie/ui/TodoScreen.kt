@@ -118,7 +118,12 @@ internal fun TodoScreen(
     } catch (e: Exception) {
       val old = e is PinkieException && "unknown method" in e.message.orEmpty().lowercase()
       // What was already read stays on screen.
-      load = if (old) Load.OLD_COMPUTER else if (load == Load.READY) Load.READY else Load.FAILED
+      load =
+        when {
+          old -> Load.OLD_COMPUTER
+          load == Load.READY -> Load.READY
+          else -> Load.FAILED
+        }
     }
   }
 

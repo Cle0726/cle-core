@@ -76,7 +76,7 @@ internal fun TodoEditor(
         Choice("今天", date == today) { draft = draft.copy(date = today) }
         Choice("明天", date == today.plusDays(1)) { draft = draft.copy(date = today.plusDays(1)) }
         val other = date != null && date != today && date != today.plusDays(1)
-        Choice(if (other) "${date?.monthValue}月${date?.dayOfMonth}日" else "选日期", other) { picking = Picking.DAY }
+        Choice(if (other) "${date.monthValue}月${date.dayOfMonth}日" else "选日期", other) { picking = Picking.DAY }
       }
       if (draft.date != null) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
