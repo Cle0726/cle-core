@@ -74,11 +74,13 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -90,6 +92,11 @@ import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
 import java.util.Locale
 import kotlin.math.roundToInt
+
+private val updateBannerTop = 66.dp
+internal val LocalUpdateHeight = compositionLocalOf { 0.dp }
+
+internal fun chatHeaderHeight(banner: Dp): Dp = maxOf(80.dp, updateBannerTop + banner)
 
 private val LocalUpdateOrigin = compositionLocalOf<(GrowFrom) -> Unit> { {} }
 
@@ -120,10 +127,14 @@ internal fun UpdateHost(content: @Composable () -> Unit) {
   LaunchedEffect(Unit) { if (updater.automatic) UpdateCheckJob.keep(context) }
 
   var origin by remember { mutableStateOf(GrowFrom(Rect.Zero, 0f)) }
-  CompositionLocalProvider(LocalUpdateOrigin provides { origin = it }) {
+  var bannerHeight by remember { mutableStateOf(0.dp) }
+  val density = LocalDensity.current
+  CompositionLocalProvider(LocalUpdateOrigin provides { origin = it }, LocalUpdateHeight provides (if (remind) bannerHeight else 0.dp)) {
     Box(Modifier.fillMaxSize()) {
       Box(if (remind) Modifier.fillMaxSize().hazeSource(behind) else Modifier.fillMaxSize()) { content() }
-      UpdateBanner(remind, state, behind, updater, Modifier.align(Alignment.TopCenter))
+      UpdateBanner(remind, state, behind, updater, Modifier.align(Alignment.TopCenter)) { height ->
+        bannerHeight = with(density) { height.toDp() }
+      }
       Presence(origin.takeIf { state.sheetOpen }) { from ->
         GrowingPage(from, updater::close) { pull -> UpdateSheet(state, pull, updater) }
       }
@@ -138,7 +149,8 @@ private fun UpdateBanner(
   state: UpdateState,
   behind: HazeState,
   updater: PhoneUpdater,
-  modifier: Modifier = Modifier,
+  modifier: Modifier,
+  onHeight: (Int) -> Unit,
 ) {
   AnimatedVisibility(
     visible = shown,
@@ -160,8 +172,8 @@ private fun UpdateBanner(
         Modifier
           .statusBarsPadding()
           // Below the page's own top bar, whose buttons stay usable.
-          .padding(start = 12.dp, end = 12.dp, top = 66.dp)
-          .offset { IntOffset(0, lifted.roundToInt()) }
+          .padding(start = 12.dp, end = 12.dp, top = updateBannerTop)
+          .onSizeChanged { onHeight(it.height) }
           // Follows the finger upwards; let go early and it comes back.
           .draggable(
             rememberDraggableState { delta -> lifted = (lifted + delta).coerceAtMost(0f) },
@@ -174,7 +186,10 @@ private fun UpdateBanner(
                 animate(lifted, 0f, velocity, spring(dampingRatio = 0.7f, stiffness = 500f)) { at, _ -> lifted = at }
               }
             },
-          ).fillMaxWidth()
+          )
+          // Keep the gesture target stationary while the paper moves under the finger.
+          .offset { IntOffset(0, lifted.roundToInt()) }
+          .fillMaxWidth()
           .onGloballyPositioned { place = it.boundsInWindow() }
           .glass(behind, Radii.paper, Material.Hero)
           .airmail()

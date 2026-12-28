@@ -136,6 +136,13 @@ class LetterPagesTest {
   }
 
   @Test
+  fun bothConversationsClearTheActualHeightOfAnUpdateReminder() {
+    assertEquals(80.dp, chatHeaderHeight(0.dp))
+    assertEquals(136.dp, chatHeaderHeight(70.dp))
+    assertEquals(172.dp, chatHeaderHeight(106.dp))
+  }
+
+  @Test
   fun parcelTiesAtCompletionAndOpensForInstallation() {
     assertEquals(0.5f, wrapFraction(UpdateStep.Downloading(50), 100))
     assertEquals(1f, wrapFraction(UpdateStep.Ready, 100))

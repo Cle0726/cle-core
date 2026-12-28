@@ -119,7 +119,7 @@ internal fun DirectChatPane(
   Box(modifier = Modifier.fillMaxSize()) {
     HomePaper(modifier = Modifier.hazeSource(behind))
     // Use the same clear reading area as the connected conversation.
-    val bar = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 80.dp
+    val bar = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + chatHeaderHeight(LocalUpdateHeight.current)
     var chip by remember { mutableIntStateOf(0) }
     Column(
       modifier =

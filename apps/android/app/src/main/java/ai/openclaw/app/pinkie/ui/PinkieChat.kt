@@ -184,7 +184,7 @@ internal fun ChatPane(
   Box(modifier = Modifier.fillMaxSize()) {
     HomePaper(modifier = Modifier.hazeSource(behind))
     // Keep the transcript between the real header and composer, including their insets.
-    val bar = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 80.dp
+    val bar = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + chatHeaderHeight(LocalUpdateHeight.current)
     val under by animateDpAsState(if (activeDesk) bar else 0.dp, Motion.travel(Dp.VisibilityThreshold), label = "under the bar")
     var chip by remember { mutableStateOf(0) }
     val wordy =
