@@ -45,10 +45,11 @@ internal class UpdateRoutes(
   companion object {
     /** [override] points a test build at a local stand-in; released builds pass an empty string. */
     fun from(override: String): UpdateRoutes {
-      val local = override.trim().trimEnd('/').takeIf { it.isNotEmpty() }?.toHttpUrlOrNull()
+      val stand = override.trim().trimEnd('/')
+      val local = stand.toHttpUrlOrNull()
       if (local != null) {
         return UpdateRoutes(
-          listOf(UpdateRoute(override.trim().trimEnd('/'))),
+          listOf(UpdateRoute(stand)),
           setOf(local.host),
           plainHttpHost = local.host.takeUnless { local.isHttps },
         )

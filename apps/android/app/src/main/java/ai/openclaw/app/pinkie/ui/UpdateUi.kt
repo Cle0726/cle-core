@@ -276,7 +276,13 @@ private fun Status(text: String) {
 @Composable
 private fun ProgressLine(fraction: Float) {
   val shown by animateFloatAsState(fraction.coerceIn(0f, 1f), tween(240, easing = LinearEasing), label = "update progress")
-  Box(Modifier.fillMaxWidth().height(8.dp).clip(CircleShape).background(LocalGlass.current.fill)) {
+  val track = LocalGlass.current.fill
+  val round =
+    Modifier
+      .fillMaxWidth()
+      .height(8.dp)
+      .clip(CircleShape)
+  Box(round.background(track)) {
     Box(Modifier.fillMaxWidth(shown).fillMaxHeight().background(MaterialTheme.colorScheme.primary, CircleShape))
   }
 }

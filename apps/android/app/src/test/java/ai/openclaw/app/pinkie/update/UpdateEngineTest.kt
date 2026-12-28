@@ -121,6 +121,7 @@ class UpdateEngineTest {
       first.assetUrl("2.5.60", "a.apk"),
     )
     assertTrue(real.routes.size > 1)
+
     fun allows(url: String) = real.allows(url.toHttpUrl())
     assertTrue(allows("https://release-assets.githubusercontent.com/x"))
     assertFalse(allows("http://github.com/x"))
@@ -140,7 +141,7 @@ class UpdateEngineTest {
     assertEquals(CheckResult.Failed(UpdateProblem.UNREADABLE), check())
     manifestReply = { MockResponse().setResponseCode(302).setHeader("Location", "https://evil.example/m.json") }
     assertEquals(CheckResult.Failed(UpdateProblem.FOREIGN), check())
-    manifestReply = { MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AT_START) }
+    manifestReply = { MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST) }
     assertEquals(CheckResult.Failed(UpdateProblem.OFFLINE), check())
   }
 
@@ -175,13 +176,13 @@ class UpdateEngineTest {
   fun aTamperedPackageIsThrownAway() {
     served = apk.copyOf().also { it[1234] = 99 }
     assertEquals(UpdateProblem.DAMAGED, failure())
-    assertTrue(folder.root.listFiles().orEmpty().isEmpty())
+    assertTrue(folder.root.list().isNullOrEmpty())
   }
 
   @Test
   fun aLongerFileThanAnnouncedIsThrownAway() {
     served = apk + ByteArray(10)
     assertEquals(UpdateProblem.DAMAGED, failure())
-    assertTrue(folder.root.listFiles().orEmpty().isEmpty())
+    assertTrue(folder.root.list().isNullOrEmpty())
   }
 }

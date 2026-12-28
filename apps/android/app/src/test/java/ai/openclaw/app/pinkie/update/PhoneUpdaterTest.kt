@@ -119,8 +119,9 @@ class PhoneUpdaterTest {
   @Test
   fun aNewVersionShowsOnceAndStaysPutOffAfterARestart() {
     val first = updater().checked()
-    assertEquals("2.5.60", first.state.value.available?.version)
-    assertTrue(first.state.value.banner)
+    val offered = first.state.value
+    assertEquals("2.5.60", offered.available?.version)
+    assertTrue(offered.banner)
     first.later()
     assertFalse(first.state.value.banner)
 
