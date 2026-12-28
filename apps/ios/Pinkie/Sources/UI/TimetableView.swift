@@ -32,6 +32,8 @@ struct TimetableView: View {
     @State private var reviewing: Review?
     @State private var week: Int?
     @AppStorage("pinkie.light") private var light = LensLight.folio
+    @Environment(\.colorScheme) private var scheme
+    @MainActor private static var papers: [String: UIImage] = [:]
 
     private var updated: String? {
         if self.watch.checking { return "正在更新…" }
@@ -102,19 +104,41 @@ struct TimetableView: View {
         #endif
     }
 
-    /// The picture fades into the page's own colour behind the section numbers, so that they stay readable.
+    /// Behind the section numbers the picture fades into its own paper colour, so that they stay readable.
     private var quietMargin: some View {
-        LinearGradient(colors: self.light.sky, startPoint: .top, endPoint: .bottom)
-            .mask {
-                LinearGradient(
-                    stops: [.init(color: .black.opacity(0.94), location: 0), .init(color: .black.opacity(0.82), location: 0.6), .init(color: .clear, location: 1)],
-                    startPoint: .leading, endPoint: .trailing)
+        // The same two layers as the backdrop, so that no edge shows where the wash ends.
+        ZStack {
+            LinearGradient(colors: self.light.sky, startPoint: .top, endPoint: .bottom)
+            if let paper = Self.paper(self.light.artwork) {
+                Image(uiImage: paper).resizable().interpolation(.high).opacity(self.scheme == .dark ? 0.105 : 1)
             }
-            .frame(width: 84)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .ignoresSafeArea()
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
+        }
+        .mask {
+            LinearGradient(
+                stops: [.init(color: .black.opacity(0.94), location: 0), .init(color: .black.opacity(0.82), location: 0.6), .init(color: .clear, location: 1)],
+                startPoint: .leading, endPoint: .trailing)
+        }
+        .frame(width: 84)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    /// The colour of the paper at each height, taken from a stretch of the picture where nothing is painted.
+    private static func paper(_ name: String) -> UIImage? {
+        if let known = self.papers[name] { return known }
+        guard let art = UIImage(named: name)?.cgImage,
+              let column = art.cropping(to: CGRect(x: art.width * 35 / 100, y: 0, width: max(1, art.width / 32), height: art.height)),
+              let small = CGContext(
+                  data: nil, width: 1, height: 64, bitsPerComponent: 8, bytesPerRow: 4,
+                  space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
+        else { return nil }
+        small.interpolationQuality = .high
+        small.draw(column, in: CGRect(x: 0, y: 0, width: 1, height: 64))
+        let paper = small.makeImage().map { UIImage(cgImage: $0) }
+        self.papers[name] = paper
+        return paper
     }
 
     private struct Review: Identifiable {
