@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -78,7 +77,7 @@ internal fun Desk(
 ) {
   val state by live.state.collectAsState()
   val open = connected && state.available
-  val shape = RoundedCornerShape(30.dp)
+  val shape = Radii.card
   val colors = LocalGlass.current
   val haptics = LocalHapticFeedback.current
   var pull by remember(expanded) { mutableFloatStateOf(0f) }
@@ -200,7 +199,7 @@ private fun DeskPicture(
         .fillMaxWidth()
         .padding(start = 5.dp, end = 5.dp, top = 5.dp)
         .jelly(source, down = 0.98f)
-        .clip(RoundedCornerShape(25.dp))
+        .clip(Radii.card)
         .background(Color(0xFF132134))
         .aspectRatio(1.6f)
         .clickable(interactionSource = source, indication = LocalIndication.current, enabled = open, onClickLabel = "放大画面", onClick = onOpen),

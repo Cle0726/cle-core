@@ -166,7 +166,7 @@ private fun EdgeGrip(
 ) {
   val colors = LocalGlass.current
   val right = side == 1
-  val rim = if (right) RoundedCornerShape(topStart = 22.dp, bottomStart = 22.dp) else RoundedCornerShape(topEnd = 22.dp, bottomEnd = 22.dp)
+  val rim = if (right) RoundedCornerShape(topStart = Radii.CARD, bottomStart = Radii.CARD) else RoundedCornerShape(topEnd = Radii.CARD, bottomEnd = Radii.CARD)
   var stretch by remember { mutableStateOf(0f) }
   val haptics = LocalHapticFeedback.current
   val restore = {

@@ -71,7 +71,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.CircularProgressIndicator
@@ -517,7 +516,7 @@ private fun SentFile(name: String) {
 @Composable
 internal fun MyWords(text: String) {
   val colors = LocalGlass.current
-  val shape = RoundedCornerShape(22.dp)
+  val shape = Radii.cell
   Text(
     text,
     color = colors.ink,
@@ -836,9 +835,9 @@ private fun Composer(
     modifier =
       Modifier
         .fillMaxWidth()
-        .glass(behind, RoundedCornerShape(32.dp), if (leads) Material.Hero else Material.Card)
-        .then(if (leads) Modifier.border(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.26f), RoundedCornerShape(32.dp)) else Modifier)
-        .border(2.dp, glow, RoundedCornerShape(32.dp))
+        .glass(behind, Radii.card, if (leads) Material.Hero else Material.Card)
+        .then(if (leads) Modifier.border(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.26f), Radii.card) else Modifier)
+        .border(2.dp, glow, Radii.card)
         .padding(horizontal = 7.dp, vertical = 8.dp),
   ) {
     if (!available) {

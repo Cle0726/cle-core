@@ -29,7 +29,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Icon
@@ -298,8 +297,8 @@ private fun DirectComposer(
     modifier =
       Modifier
         .fillMaxWidth()
-        .glass(behind, RoundedCornerShape(32.dp), Material.Hero)
-        .border(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.26f), RoundedCornerShape(32.dp))
+        .glass(behind, Radii.card, Material.Hero)
+        .border(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.26f), Radii.card)
         .padding(horizontal = 7.dp, vertical = 8.dp),
     verticalAlignment = Alignment.Bottom,
   ) {

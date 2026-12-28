@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -222,7 +221,7 @@ private fun MemoryCard(
         color = colors.primary,
         modifier =
           Modifier
-            .clip(RoundedCornerShape(8.dp))
+            .clip(Radii.tag)
             .background(colors.fill)
             .padding(horizontal = 7.dp, vertical = 2.dp),
       )

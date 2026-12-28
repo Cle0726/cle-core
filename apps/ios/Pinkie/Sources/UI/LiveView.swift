@@ -43,7 +43,7 @@ struct MiniWindow: View {
             PocketGlyph(right ? "chevron.left" : "chevron.right", 18)
                 .foregroundStyle(.tint)
                 .frame(width: 30 + reach, height: 68)
-                .glass(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .glass(RoundedRectangle(cornerRadius: Glass.Radius.cell, style: .continuous))
                 .frame(width: 44, height: 76, alignment: right ? .trailing : .leading)
                 .contentShape(.rect)
         }

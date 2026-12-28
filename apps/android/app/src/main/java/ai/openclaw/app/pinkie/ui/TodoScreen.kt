@@ -163,16 +163,16 @@ internal fun TodoScreen(
         Modifier
           .fillMaxWidth()
           .draggable(rememberDraggableState { pull.drag(it) }, Orientation.Vertical, onDragStopped = { pull.settle(it) })
-          .padding(horizontal = 14.dp, vertical = 8.dp),
+          .padding(horizontal = Space.L, vertical = Space.S),
         verticalAlignment = Alignment.CenterVertically,
       ) {
         RoundButton(PocketGlyph.KeyboardArrowLeft, "返回", behind, onClick = onClose)
-        Text("待办", Modifier.weight(1f).padding(horizontal = 14.dp), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, color = LocalGlass.current.ink)
+        Text("待办", Modifier.weight(1f).padding(horizontal = Space.M), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, color = LocalGlass.current.ink)
       }
       LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 120.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        contentPadding = PaddingValues(start = Space.L, end = Space.L, top = Space.S, bottom = 120.dp),
+        verticalArrangement = Arrangement.spacedBy(Space.M),
       ) {
         if (!connected) {
           item(key = "offline") { Notice(behind, "电脑未连接", "连接电脑", onComputers) }
@@ -217,7 +217,7 @@ internal fun TodoScreen(
       }
     }
     Column(
-      Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(18.dp),
+      Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(Space.L),
       horizontalAlignment = Alignment.End,
       verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -271,7 +271,7 @@ private fun Lead(
 ) {
   val colors = LocalGlass.current
   val place = remember { Place() }
-  val corner = with(LocalDensity.current) { 30.dp.toPx() }
+  val corner = with(LocalDensity.current) { Radii.CARD.toPx() }
   val tone = if (item.overdue) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
   Column(
     Modifier
@@ -281,13 +281,13 @@ private fun Lead(
       .border(1.5.dp, tone.copy(alpha = 0.3f), Radii.card)
       .clickable(onClickLabel = "修改") { onEdit(place.from(corner)) }
       .padding(20.dp),
-    verticalArrangement = Arrangement.spacedBy(8.dp),
+    verticalArrangement = Arrangement.spacedBy(Space.S),
   ) {
     Text(if (item.overdue) "过期了" else "下一件", style = MaterialTheme.typography.labelLarge, color = tone, fontWeight = FontWeight.SemiBold)
     Text(item.whenText.ifEmpty { "没定时间" }, style = MaterialTheme.typography.displaySmall, color = if (item.overdue) tone else colors.ink, fontWeight = FontWeight.SemiBold)
     Text(item.title, style = MaterialTheme.typography.titleLarge, color = colors.ink, maxLines = 3, overflow = TextOverflow.Ellipsis)
     if (item.note.isNotBlank()) Text(item.note, style = MaterialTheme.typography.bodyMedium, color = colors.inkSoft, maxLines = 2, overflow = TextOverflow.Ellipsis)
-    MainPill(text = "做完了", enabled = enabled, modifier = Modifier.fillMaxWidth().padding(top = 8.dp), onClick = onDone)
+    MainPill(text = "做完了", enabled = enabled, modifier = Modifier.fillMaxWidth().padding(top = Space.S), onClick = onDone)
   }
 }
 
@@ -303,7 +303,7 @@ private fun TodoRow(
   val colors = LocalGlass.current
   val place = remember { Place() }
   val press = remember { MutableInteractionSource() }
-  val corner = with(LocalDensity.current) { 18.dp.toPx() }
+  val corner = with(LocalDensity.current) { Radii.CELL.toPx() }
   val done = item.doneAt > 0
   Row(
     modifier
@@ -313,7 +313,7 @@ private fun TodoRow(
       .glass(behind, Radii.cell, if (done) Material.Veil else Material.Card)
       .clickable(press, null, onClickLabel = "修改", enabled = !done) { onOpen(place.from(corner)) }
       .heightIn(min = 64.dp)
-      .padding(horizontal = 10.dp, vertical = 8.dp),
+      .padding(horizontal = Space.M, vertical = Space.S),
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(12.dp),
   ) {
@@ -370,7 +370,7 @@ private fun GroupHead(
 ) {
   Text(
     label,
-    Modifier.padding(start = 8.dp, top = 10.dp),
+    Modifier.padding(start = Space.S, top = Space.S),
     style = MaterialTheme.typography.labelLarge,
     fontWeight = FontWeight.SemiBold,
     color = if (late) MaterialTheme.colorScheme.error else LocalGlass.current.inkSoft,
@@ -385,14 +385,14 @@ private fun Empty(
 ) {
   val colors = LocalGlass.current
   val place = remember { Place() }
-  val corner = with(LocalDensity.current) { 30.dp.toPx() }
+  val corner = with(LocalDensity.current) { Radii.CARD.toPx() }
   Column(
     Modifier
       .fillMaxWidth()
-      .padding(top = 40.dp)
+      .padding(top = Space.XL)
       .then(place.modifier)
       .glass(behind, Radii.card, Material.Hero)
-      .padding(24.dp),
+      .padding(Space.XL),
     horizontalAlignment = Alignment.CenterHorizontally,
     verticalArrangement = Arrangement.spacedBy(16.dp),
   ) {
@@ -412,7 +412,7 @@ private fun Notice(
   onClick: () -> Unit,
 ) {
   Column(
-    Modifier.fillMaxWidth().glass(behind, Radii.card).padding(18.dp),
+    Modifier.fillMaxWidth().glass(behind, Radii.card).padding(Space.L),
     verticalArrangement = Arrangement.spacedBy(12.dp),
   ) {
     Text(words, style = MaterialTheme.typography.titleMedium, color = LocalGlass.current.ink)
@@ -455,7 +455,7 @@ private fun UndoBar(
   onUndo: () -> Unit,
 ) {
   Row(
-    Modifier.glass(behind, CircleShape, Material.Hero).padding(start = 18.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+    Modifier.glass(behind, CircleShape, Material.Hero).padding(start = Space.L, end = Space.S, top = Space.XS, bottom = Space.XS),
     verticalAlignment = Alignment.CenterVertically,
   ) {
     Text(words, style = MaterialTheme.typography.bodyMedium, color = LocalGlass.current.ink)
