@@ -1,6 +1,7 @@
 import { html, render } from "lit";
 import { describe, expect, it, vi } from "vitest";
 import type { MessageGroup, ToolCard } from "../../../lib/chat/chat-types.ts";
+import { pinkieTimelineView } from "../chat-timeline-view.ts";
 import type { TimelineItem } from "../chat-timeline.ts";
 import { createProcessCardController } from "../process-card-controller.ts";
 import {
@@ -193,6 +194,7 @@ describe("native history thought slots", () => {
       timestamp: 1,
       isProcessCard: true,
       processLive: false,
+      processUnfinished: true,
       processState: "oops",
       processThinking: "first\n\nsecond\n\nthird",
       processThinkingSegments: [
@@ -243,6 +245,8 @@ describe("native history thought slots", () => {
       processRows: [],
       processRowCount: 0,
     } as TimelineItem;
+    // A finished card starts folded; this is what the user sees after opening it.
+    pinkieTimelineView("record-with-no-tool-rows").processChoice = true;
     const host = document.createElement("div");
     document.body.append(host);
     try {
@@ -378,6 +382,7 @@ it("reads scoped historical cache only and does not persist rendered history acr
         key: `pinkie:process:${session}:run:${id}`,
         isProcessCard: true,
         processLive: false,
+        processUnfinished: true,
         processThinking: text,
         processLegacyKey: legacyKey,
         processRows: [],

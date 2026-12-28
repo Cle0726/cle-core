@@ -633,19 +633,19 @@ export function renderChatModelControls(props: ChatModelControlsProps) {
         currentOverride: draft.fastModeValue,
       }
     : committedFastMode;
-  const busy =
-    props.loading || props.sending || Boolean(props.activeRunId) || props.stream !== null;
-  const disabled =
+  // The thinking level stays adjustable while a run is going (the gateway says
+  // where it starts); the model does not.
+  const running = props.sending || Boolean(props.activeRunId) || props.stream !== null;
+  const effortDisabled =
     !props.connected ||
-    busy ||
+    props.loading ||
     props.modelSwitching ||
     (props.modelsLoading && selectOptions.length === 0) ||
     !props.gatewayAvailable;
+  const disabled = effortDisabled || running;
+  const thinkingBlocked = !props.connected || props.loading || !props.gatewayAvailable;
   const thinkingDisabled =
-    !props.connected ||
-    busy ||
-    !props.gatewayAvailable ||
-    (thinking.options.length === 0 && thinking.currentOverride === "");
+    thinkingBlocked || (thinking.options.length === 0 && thinking.currentOverride === "");
   const catalogReady =
     props.connected &&
     props.gatewayAvailable &&
@@ -657,8 +657,10 @@ export function renderChatModelControls(props: ChatModelControlsProps) {
     catalogAvailable: props.connected && props.gatewayAvailable,
     disabled,
     draftStore,
+    effortDisabled,
     fastMode,
     modelOptions,
+    running,
     initialFastModeValue: committedFastMode.currentOverride,
     initialModelValue: currentOverride,
     initialThinkingValue: committedThinking.currentOverride,
@@ -666,7 +668,7 @@ export function renderChatModelControls(props: ChatModelControlsProps) {
     selectedModelValue,
     selectedThinkingValue: thinking.currentOverride,
     sessionKey: props.sessionKey,
-    thinkingBlocked: !props.connected || busy || !props.gatewayAvailable,
+    thinkingBlocked,
     thinkingDefaultValue: thinking.defaultValue,
     thinkingDisabled,
     thinkingOptions: [{ value: "", label: thinking.defaultLabel }, ...thinking.options],
@@ -757,8 +759,10 @@ function renderChatModelReasoningSelect(params: {
   catalogReady: boolean;
   catalogAvailable: boolean;
   draftStore: ChatModelPickerDraftStore;
+  effortDisabled: boolean;
   fastMode: ChatFastModeSelectState;
   disabled: boolean;
+  running: boolean;
   initialFastModeValue: ChatFastModeSelectValue;
   initialModelValue: string;
   initialThinkingValue: string;
@@ -782,7 +786,9 @@ function renderChatModelReasoningSelect(params: {
     catalog,
     disabled,
     draftStore,
+    effortDisabled,
     fastMode,
+    running,
     initialFastModeValue,
     initialModelValue,
     initialThinkingValue,
@@ -974,8 +980,11 @@ function renderChatModelReasoningSelect(params: {
   const shouldDisableSave = () => {
     const draft = draftStore.get();
     return Boolean(
-      disabled ||
+      effortDisabled ||
       draft?.saving ||
+      // A model picked from the list waits for the run; a tier that routes to
+      // a sibling endpoint saves and starts with the next message.
+      (running && draft && draft.modelValue !== draft.initialModelValue && !draft.familyStops) ||
       (draft && draft.thinkingValue !== draft.initialThinkingValue && thinkingDisabled) ||
       (draft && draft.fastModeValue !== draft.initialFastModeValue && fastMode.disabled),
     );
@@ -1043,7 +1052,7 @@ function renderChatModelReasoningSelect(params: {
   const openEffort = (event: MouseEvent) => {
     const button = event.currentTarget as HTMLButtonElement;
     const details = button.previousElementSibling;
-    if (!(details instanceof HTMLDetailsElement) || !nativeOwner || disabled) {
+    if (!(details instanceof HTMLDetailsElement) || !nativeOwner || effortDisabled) {
       return;
     }
     if (details.open && view === "effort") {
@@ -1397,6 +1406,11 @@ function renderChatModelReasoningSelect(params: {
                         style=${`--cle-picker-frame: url("${effortFrame(displayTier)}")`}
                       ></div>`,
                     )
+                  : nothing}
+                ${running
+                  ? html`<p class="chat-controls__live-note">
+                      正在回答：改的档位从下一步或下一条消息起用
+                    </p>`
                   : nothing}
                 ${showReasoning
                   ? html`
@@ -1760,7 +1774,7 @@ function renderChatModelReasoningSelect(params: {
           data-cle-effort-trigger
           aria-label=${`思考强度：${reasoningValueLabel}`}
           aria-expanded=${view === "effort" ? "true" : "false"}
-          ?disabled=${disabled}
+          ?disabled=${effortDisabled}
           @click=${openEffort}
           @keydown=${(event: KeyboardEvent) => {
             const button = event.currentTarget as HTMLButtonElement;

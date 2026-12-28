@@ -272,10 +272,20 @@ jobs:
           name: cle-core-pack-linux
           path: ${{ runner.temp }}/cle-pack
 
-      - name: Checkout Cle0726/super-pinkie main
+      # A change that needs both repositories uses the same branch name in each, so the
+      # pair is tested together. Everything else is tested against Super Pinkie main.
+      - name: Checkout Cle0726/super-pinkie (same-named branch, else main)
         shell: bash
+        env:
+          HEAD_REF: ${{ github.head_ref }}
         run: |
-          git clone --depth=1 --branch main https://github.com/Cle0726/super-pinkie.git "$RUNNER_TEMP/super-pinkie"
+          repo=https://github.com/Cle0726/super-pinkie.git
+          ref=main
+          if [ -n "$HEAD_REF" ] && git ls-remote --exit-code --heads "$repo" "refs/heads/$HEAD_REF" >/dev/null; then
+            ref="$HEAD_REF"
+          fi
+          echo "Super Pinkie branch: $ref"
+          git clone --depth=1 --branch "$ref" "$repo" "$RUNNER_TEMP/super-pinkie"
           git -C "$RUNNER_TEMP/super-pinkie" log -n 1 --oneline
 
       - name: Install freshly built cle-core tarball and verify Pinkie runtime patches

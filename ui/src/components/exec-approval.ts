@@ -43,9 +43,17 @@ type MetreCardExtras = {
   onDecide: (item: ExecApprovalRequest, decision: ExecApprovalDecision) => void;
 };
 
-function formatRemaining(ms: number): string {
+function formatRemaining(ms: number, zh: boolean): string {
   const remaining = Math.max(0, ms);
   const totalSeconds = Math.floor(remaining / 1000);
+  if (zh) {
+    const minutes = Math.ceil(totalSeconds / 60);
+    return totalSeconds < 60
+      ? `${totalSeconds} 秒`
+      : minutes < 60
+        ? `${minutes} 分钟`
+        : `${Math.floor(minutes / 60)} 小时`;
+  }
   if (totalSeconds < 60) {
     return `${totalSeconds}s`;
   }
@@ -128,6 +136,9 @@ function renderExecBody(request: ExecApprovalRequestPayload) {
   `;
 }
 
+// Pinkie's own cards already say what is asked; internal ids mean nothing to the person reading them.
+const PINKIE_PLUGIN_ID = "pinkie-mode-architecture";
+
 function renderPluginBody(active: ExecApprovalRequest) {
   return html`
     ${active.pluginDescription
@@ -135,12 +146,14 @@ function renderPluginBody(active: ExecApprovalRequest) {
 ${active.pluginDescription}</pre
         >`
       : nothing}
-    <div class="exec-approval-meta">
-      ${renderMetaRow(t("execApproval.labels.severity"), active.pluginSeverity)}
-      ${renderMetaRow(t("execApproval.labels.plugin"), active.pluginId)}
-      ${renderMetaRow(t("execApproval.labels.agent"), active.request.agentId)}
-      ${renderMetaRow(t("execApproval.labels.session"), active.request.sessionKey)}
-    </div>
+    ${active.pluginId === PINKIE_PLUGIN_ID && active.pluginSeverity === "info"
+      ? nothing
+      : html`<div class="exec-approval-meta">
+          ${renderMetaRow(t("execApproval.labels.severity"), active.pluginSeverity)}
+          ${renderMetaRow(t("execApproval.labels.plugin"), active.pluginId)}
+          ${renderMetaRow(t("execApproval.labels.agent"), active.request.agentId)}
+          ${renderMetaRow(t("execApproval.labels.session"), active.request.sessionKey)}
+        </div>`}
   `;
 }
 
@@ -194,10 +207,10 @@ function renderExecApprovalPrompt(props: ExecApprovalProps, metre: MetreCardExtr
   }
   const request = active.request;
   const remainingMs = active.expiresAtMs - Date.now();
+  const zh = i18n.getLocale() === "zh-CN";
+  const expiresIn = t("execApproval.expiresIn", { time: formatRemaining(remainingMs, zh) });
   const remaining = localizeExpirySubtitle(
-    remainingMs > 0
-      ? t("execApproval.expiresIn", { time: formatRemaining(remainingMs) })
-      : t("execApproval.expired"),
+    remainingMs <= 0 ? t("execApproval.expired") : zh ? expiresIn.replace(" 后", "后") : expiresIn,
     i18n.getLocale(),
   );
   const queueCount = props.queue.length;

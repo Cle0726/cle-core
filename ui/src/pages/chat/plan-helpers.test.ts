@@ -122,6 +122,13 @@ describe("isPlanGatewayEvent", () => {
     expect(isPlanGatewayEvent({ stream: "tool", toolName: "plan_update" })).toBe(true);
   });
 
+  it("reads the tool name where the gateway puts it, under data", () => {
+    const event = { event: "agent", stream: "tool", data: { name: "plan_update", phase: "result" } };
+    expect(isPlanGatewayEvent(event)).toBe(true);
+    expect(isPlanGatewayEvent({ ...event, event: "session.tool" })).toBe(true);
+    expect(isPlanGatewayEvent({ ...event, data: { name: "exec", phase: "result" } })).toBe(false);
+  });
+
   it("rejects unrelated events", () => {
     expect(isPlanGatewayEvent({ event: "chat", state: "delta" })).toBe(false);
     expect(isPlanGatewayEvent({ stream: "tool", name: "read_file" })).toBe(false);

@@ -14,6 +14,7 @@ import {
   pinkieTimelineToggle,
   pinkieTimelineView,
 } from "../chat-timeline-view.ts";
+import { pinkieChildRunIsActive } from "../chat-timeline-rows.ts";
 import {
   pinkieSplitTimelineMessage,
   type TimelineItem,
@@ -135,7 +136,10 @@ function renderProcessCard(
   render: (group: TimelineItem) => unknown,
   getSnapshot?: ProcessSnapshotGetter,
 ): TemplateResult {
-  const open = pinkieProcessOpen(card);
+  const open = pinkieProcessOpen(
+    card,
+    Boolean(card.processJob) && pinkieChildRunIsActive(sessionKey),
+  );
   const rowCount = card.processRowCount || 0;
   // A retained legacy script owns the light-DOM slots and their storage.
   // Do not paint a second native set from cached history in coexistence.
@@ -253,6 +257,7 @@ function renderProcessCard(
         class="pinkie-process"
         .open=${open}
         data-live=${flag(card.processLive)}
+        data-pinkie-rows=${rowCount || nothing}
         data-pinkie-has-thinking=${!legacyOwner && episodes.length ? "1" : nothing}
       >
         <summary

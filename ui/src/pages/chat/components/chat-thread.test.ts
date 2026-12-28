@@ -181,3 +181,61 @@ it("repaints side-by-side support and starter changes without changing the trans
   expect(button()).toBeNull();
   expect(props.messageActionsVersion).toBe(0);
 });
+
+it("repaints a collapsed process card when its summary is clicked without changing messages", () => {
+  const key = "agent:main:process-toggle";
+  const pane = document.createElement("openclaw-chat-pane");
+  document.body.append(pane);
+  const props: Parameters<typeof renderChatThread>[0] = {
+    paneId: "reply-keys",
+    sessionKey: key,
+    assistantName: "Assistant",
+    assistantAvatar: null,
+    loading: false,
+    messages: [
+      { role: "user", content: "edit file", timestamp: 1 },
+      {
+        role: "assistant",
+        content: [{ type: "toolCall", id: "t1", name: "edit", arguments: { path: "a.ts" } }],
+        stopReason: "toolUse",
+        timestamp: 2,
+      },
+      {
+        role: "toolResult",
+        toolCallId: "t1",
+        toolName: "edit",
+        content: "ok",
+        timestamp: 3,
+      },
+      { role: "assistant", content: "done", stopReason: "stop", timestamp: 4 },
+    ],
+    toolMessages: [],
+    streamSegments: [],
+    stream: null,
+    streamStartedAt: null,
+    queue: [],
+    showThinking: false,
+    showToolCalls: true,
+    sessions: null,
+    onDraftChange: vi.fn(),
+    onSend: vi.fn(),
+  };
+  const repaint = () => render(renderChatThread(props), pane);
+  Object.assign(pane, { requestUpdate: repaint });
+
+  repaint();
+  const details = pane.querySelector<HTMLDetailsElement>("details.pinkie-process");
+  const summary = pane.querySelector<HTMLElement>(".pinkie-process__summary");
+  expect(details).not.toBeNull();
+  expect(summary).not.toBeNull();
+  expect(details!.open).toBe(false);
+  expect(pane.querySelector(".pinkie-process__rows")).toBeNull();
+
+  summary!.click();
+  expect(details!.open).toBe(true);
+  expect(pane.querySelector(".pinkie-process__rows")).not.toBeNull();
+
+  summary!.click();
+  expect(details!.open).toBe(false);
+  expect(pane.querySelector(".pinkie-process__rows")).toBeNull();
+});

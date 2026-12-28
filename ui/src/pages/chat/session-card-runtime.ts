@@ -411,7 +411,8 @@ export function startSessionCards() {
   }
 
   function alignCards(thread: Element, composer: Element | null) {
-    if (!composer) {
+    // Nothing to align means nothing to measure: reading rects here forces a layout on every repaint.
+    if (!composer || (!panels.size && !decisionBar)) {
       return;
     }
     const input = composer.getBoundingClientRect();
@@ -631,9 +632,12 @@ export function startSessionCards() {
         panels.delete(id);
       }
     }
-    const groups = [...thread.querySelectorAll(".chat-group")].filter(
-      (group) => !group.closest(".pinkie-session-cards"),
-    );
+    // Only cards need anchoring. Without any, do not walk every message of the thread on each repaint.
+    const groups = cards.length
+      ? [...thread.querySelectorAll(".chat-group")].filter(
+          (group) => !group.closest(".pinkie-session-cards"),
+        )
+      : [];
     const messages = groups.map((group) => ({
       group,
       ids: [...group.querySelectorAll<HTMLElement>("[data-message-id]")].flatMap((node) =>

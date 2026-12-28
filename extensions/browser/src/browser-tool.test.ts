@@ -1862,9 +1862,12 @@ describe("browser tool snapshot labels", () => {
     const imageParams = lastMockCallArg<{
       path?: string;
       extraText?: string;
+      details?: { media?: { outbound?: boolean } };
       imageSanitization?: { maxDimensionPx?: number };
     }>(toolCommonMocks.imageResultFromFile, 0);
     expect(imageParams.path).toBe("/tmp/snap.png");
+    // Looking at a page must not post the picture to the chat.
+    expect(imageParams.details?.media).toEqual({ outbound: false });
     expect(imageParams.extraText).toContain("<<<EXTERNAL_UNTRUSTED_CONTENT");
     expect(imageParams.imageSanitization).toEqual({ maxDimensionPx: 2000 });
     expect(result).toEqual(imageResult);
