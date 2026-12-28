@@ -34,6 +34,7 @@ export function wantsPlanReminder(params: {
   return (
     params.toolNames.includes(PLAN_TOOL) &&
     /^agent:(?:main|project|thinking|learning|metre):/.test(key) &&
+    !key.includes(":pinkie-child:") &&
     !isSubagentSessionKey(key) &&
     !isCronSessionKey(key)
   );
