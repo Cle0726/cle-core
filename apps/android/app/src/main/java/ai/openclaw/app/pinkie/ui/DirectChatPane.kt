@@ -92,6 +92,9 @@ internal fun DirectChatPane(
   val listState = rememberLazyListState()
   val hasLive = state.sending || !state.streamingText.isNullOrBlank()
   val isEmpty = state.messages.isEmpty() && !hasLive
+  // When a reverse list fits on screen its top edge is fixed. Animating reverse
+  // offsets in that case moves old rows down as the composer shrinks, then back up.
+  val needsRoom = listState.canScrollForward || listState.canScrollBackward
   TrackRibbon(listState, "direct-phone", isEmpty, touch) { reading = it }
 
   val haptics = LocalHapticFeedback.current
@@ -154,12 +157,12 @@ internal fun DirectChatPane(
               val answer = state.messages.getOrNull(i + 1)?.takeIf { msg.role == "user" && it.role == "assistant" }
               if (state.replyingTo == msg.id || answer != null) {
                 item(key = "reply:${msg.id}") {
-                  ReplySlot(answer?.text ?: state.streamingText, streaming = answer == null)
+                  ReplySlot(answer?.text ?: state.streamingText, streaming = answer == null, flight = flights[msg.id])
                 }
               }
               item(key = msg.id) {
                 val flight = flights[msg.id]
-                Box(if (flight == null) Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null) else Modifier) {
+                Box(if (needsRoom && flight == null) Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null) else Modifier) {
                   DirectMessageRow(msg, flight) {
                     if (app.directChat.retry(msg.id, timetable)) haptics.performHapticFeedback(HapticFeedbackType.Confirm)
                   }
@@ -226,7 +229,7 @@ private fun DirectMessageRow(
   if (mine) {
     Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
       SelectionContainer { MyWords(message.text, flight) }
-      if (message.failed) RetrySend(retry)
+      if (message.failed) RetrySend(flight, retry)
     }
   } else {
     ReplySlot(message.text, streaming = false)
@@ -334,7 +337,7 @@ private fun DirectComposer(
           .flightOrigin(flights, field = true),
       decorationBox = { field ->
         Box {
-          if (input.isEmpty()) Text("和碧琪聊聊…", style = MaterialTheme.typography.bodyLarge, color = LocalGlass.current.inkSoft)
+          if (input.isEmpty() && !flights.lifting) Text("和碧琪聊聊…", style = MaterialTheme.typography.bodyLarge, color = LocalGlass.current.inkSoft)
           field()
         }
       },

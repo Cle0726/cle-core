@@ -323,6 +323,9 @@ private fun Messages(
     }
   val haptic = LocalHapticFeedback.current
   val reader = rememberChatReaderScrollController(sessionKey = sessionKey, timeline = timeline, historyLoading = loading)
+  // When a reverse list fits on screen its top edge is fixed. Animating reverse
+  // offsets in that case moves old rows down as the composer shrinks, then back up.
+  val needsRoom = reader.listState.canScrollForward || reader.listState.canScrollBackward
   TrackRibbon(reader.listState, sessionKey, timeline.items.isEmpty(), touch, onReading)
   val newest = timeline.items.firstOrNull()
   val prompt =
@@ -371,7 +374,7 @@ private fun Messages(
       }) { index, item ->
         val moved = (item as? ChatTimelineItem.Message)?.message?.idempotencyKey
         val flight = flights[moved]
-        Box(if (flight == null) Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null) else Modifier) {
+        Box(if (needsRoom && flight == null) Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null) else Modifier) {
           val final =
             (item as? ChatTimelineItem.Message)?.message?.takeIf {
               index == 0 && it.role == "assistant" && it.content.all { part -> part.type == "text" }
@@ -383,7 +386,7 @@ private fun Messages(
                 ?.mapNotNull { it.text }
                 ?.joinToString("\n")
                 ?.trim()
-            ReplySlot(text, controlLabel ?: "正在落笔构思…", active = controlLabel == null, streaming = final == null)
+            ReplySlot(text, controlLabel ?: "正在落笔构思…", active = controlLabel == null, streaming = final == null, flight = flights[prompt?.idempotencyKey])
           } else {
             when (item) {
               is ChatTimelineItem.Message -> {
@@ -551,7 +554,7 @@ private fun MessageRow(
           files.forEach { SentFile(it) }
           if (text.isNotEmpty() && !(attached && text == "See attached.")) SelectionContainer { MyWords(text, flight?.takeUnless { attached }) }
         }
-        if (retry != null) RetrySend(retry)
+        if (retry != null) RetrySend(flight, retry)
       }
     }
 
@@ -1008,7 +1011,7 @@ private fun Composer(
             .flightOrigin(flights, field = true),
         decorationBox = { field ->
           Box {
-            if (input.isEmpty()) Text("让 Pinkie 做点什么", style = MaterialTheme.typography.bodyLarge, color = LocalGlass.current.inkSoft)
+            if (input.isEmpty() && !flights.lifting) Text("让 Pinkie 做点什么", style = MaterialTheme.typography.bodyLarge, color = LocalGlass.current.inkSoft)
             field()
           }
         },

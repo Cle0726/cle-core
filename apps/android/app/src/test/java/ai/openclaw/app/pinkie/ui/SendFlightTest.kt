@@ -55,6 +55,9 @@ class SendFlightTest {
       flights.shell = Rect(0f, 40f, 280f, 90f)
       flights.update("a", FlightEvent.Send)
       val last = flights["a"]!!
+      assertTrue(flights.lifting)
+      last.t.snapTo(0.1f)
+      assertFalse(flights.lifting)
       last.t.snapTo(1f)
       assertSame(last, flights.airborne.single())
       assertSame(last, flights["a"])

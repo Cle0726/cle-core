@@ -19,6 +19,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateMapOf
@@ -62,6 +63,7 @@ internal class SendFlights {
   operator fun get(id: String?) = id?.let { active[it] }
 
   val airborne get() = active.values.toList()
+  val lifting by derivedStateOf { active.values.any { it.t.value == 0f } }
 
   fun update(
     id: String,
@@ -145,6 +147,10 @@ internal fun FlightOverlay(flights: SendFlights) {
         val layer = flight.content
         if (layer == null || layer.isReleased || flight.target.isEmpty) {
           if (t == 0f) {
+            val shell = flight.shell.translate(-origin)
+            val corner = CornerRadius(Radii.CARD.toPx())
+            drawRoundRect(colors.cell, shell.topLeft, shell.size, corner)
+            drawRoundRect(colors.picked, shell.topLeft, shell.size, corner)
             val field = flight.field.translate(-origin)
             clipRect(field.left, field.top, field.right, field.bottom) {
               flight.source?.let { drawText(it, colors.ink, field.topLeft) }
@@ -171,8 +177,16 @@ internal fun FlightOverlay(flights: SendFlights) {
 }
 
 @Composable
-internal fun RetrySend(onRetry: () -> Unit) {
-  TextButton(onClick = onRetry) { Text("重发") }
+internal fun RetrySend(
+  flight: Flight?,
+  onRetry: () -> Unit,
+) {
+  // Reserve space on immediate rejection. The action must not precede its bubble.
+  if (flight != null) {
+    Box(Modifier.size(48.dp))
+  } else {
+    TextButton(onClick = onRetry) { Text("重发") }
+  }
 }
 
 // Keep the same lazy item through waiting, the first chunk and subsequent chunks.
@@ -183,9 +197,14 @@ internal fun ReplySlot(
   label: String = "正在落笔构思…",
   active: Boolean = true,
   streaming: Boolean = true,
+  flight: Flight? = null,
 ) {
-  val entrance = remember { Animatable(if (text.isNullOrBlank() && ValueAnimator.areAnimatorsEnabled()) 0f else 1f) }
-  LaunchedEffect(Unit) { entrance.animateTo(1f, Motion.grow(false)) }
+  val entrance = remember { Animatable(if ((flight != null || text.isNullOrBlank()) && ValueAnimator.areAnimatorsEnabled()) 0f else 1f) }
+  LaunchedEffect(flight) {
+    // Lay out immediately to make room, reveal only as the bubble passes above the reply.
+    if (flight != null) snapshotFlow { flight.t.value }.first { it >= 0.88f }
+    entrance.animateTo(1f, Motion.grow(false))
+  }
   Box(
     Modifier.animateContentSize().graphicsLayer {
       transformOrigin = TransformOrigin(0.15f, 0f)
