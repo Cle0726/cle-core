@@ -65,6 +65,24 @@ describe("placement", () => {
     expect(card.parentElement?.firstElementChild).toBe(card);
   });
 
+  it("keeps an unchanged card with its own turn once the user has spoken again", () => {
+    const host = thread();
+    const dom = createPlanCardDom();
+    dom.paint(host, plan(["completed", "completed"]), NOW);
+    host.insertAdjacentHTML(
+      "beforeend",
+      `<div class="chat-group user"><div class="chat-group-messages"></div></div>
+       <div class="chat-group assistant" id="g3"><div class="chat-group-messages"></div></div>`,
+    );
+
+    dom.paint(host, plan(["completed", "completed"]), NOW);
+    expect(dom.card()!.closest(".chat-group")?.id).toBe("g2");
+
+    // The new turn's own plan moves the card down.
+    dom.paint(host, plan(["in_progress", "pending"]), NOW);
+    expect(dom.card()!.closest(".chat-group")?.id).toBe("g3");
+  });
+
   it("stays off the page for a stale plan with no matching tool call", () => {
     const host = thread();
     const dom = createPlanCardDom();
