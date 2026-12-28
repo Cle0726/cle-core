@@ -27,10 +27,11 @@ struct HomeView: View {
     @State private var preferPhoneChat = false
     @Environment(TimetableStore.self) private var timetable
     @Environment(\.accessibilityReduceMotion) private var still
+    @Environment(\.covered) private var covered
 
     private var connected: Bool { self.model.connection == .on }
     private var directMode: Bool { self.model.computerId == nil || (!self.connected && self.preferPhoneChat) }
-    private var watching: Bool { self.phase == .active && !self.full && !self.plans && self.sheet == nil && self.card == nil }
+    private var watching: Bool { self.phase == .active && !self.covered && !self.full && !self.plans && self.sheet == nil && self.card == nil }
 
     var body: some View {
         GeometryReader { space in

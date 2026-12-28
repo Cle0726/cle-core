@@ -76,13 +76,13 @@ struct ChatPane: View {
             VStack(spacing: 10) {
                 // Lines that come and go sit above the card, so its buttons stay where they are.
                 let more = self.cards.commands.count + self.cards.waiting.count - 1
-                if more > 0 { Text("还有 \(more) 件等你").font(.caption).foregroundStyle(Glass.inkSoft) }
+                if more > 0 { Text("还有 \(more) 件等你").font(.caption).foregroundStyle(Glass.inkSoft).arrives(still: self.still) }
                 SendProblem(chat: self.chat, refusal: self.refusal)
-                if let member = self.member { UsageNotice(member: member, action: self.onPlans) }
+                if let member = self.member { UsageNotice(member: member, action: self.onPlans).arrives(still: self.still) }
                 if let command = self.cards.commands.first {
-                    CommandCard(cards: self.cards, command: command)
+                    CommandCard(cards: self.cards, command: command).id(command.id).arrives(still: self.still)
                 } else if let card = self.cards.waiting.first {
-                    CardPreview(cards: self.cards, card: card) { self.onOpen(card) }
+                    CardPreview(cards: self.cards, card: card) { self.onOpen(card) }.id(card.id).arrives(still: self.still)
                 }
                 RibbonDock(folded: self.$folded, touch: self.touch, ongoing: self.chat.pendingRunCount > 0 || !self.cards.waiting.isEmpty || !self.cards.commands.isEmpty, onTasks: self.onTasks, onWorks: self.onWorks, onMemory: self.onMemory, onSchedule: self.onSchedule) {
                     Composer(chat: self.chat, memory: self.memory, refusal: self.$refusal, composing: self.$composing)
@@ -90,7 +90,21 @@ struct ChatPane: View {
             }
             .padding(.horizontal, 14)
             .padding(.bottom, 8)
+            // Whatever comes or goes here moves its neighbours instead of jumping them.
+            .animation(self.still ? Motion.fade : Motion.travel, value: self.standing)
         }
+    }
+
+    /// What stands above the composer right now.
+    private var standing: String {
+        [
+            self.cards.commands.first.map { "\($0.id)" } ?? "",
+            self.cards.waiting.first.map { "\($0.id)" } ?? "",
+            "\(self.cards.commands.count + self.cards.waiting.count)",
+            "\((self.member?.usedPercent ?? 0) >= 80)",
+            self.refusal ?? "",
+            self.chat.errorText ?? "",
+        ].joined(separator: "|")
     }
 
     private var thread: some View {

@@ -58,9 +58,11 @@ struct DirectChatPane: View {
                         .padding(.horizontal, 16)
                         .padding(.vertical, 9)
                         .glass(.capsule)
+                        .arrives(still: self.still)
                 }
                 if let member = self.member {
                     UsageNotice(member: member, action: self.onPlans)
+                        .arrives(still: self.still)
                 }
                 RibbonDock(
                     folded: self.$folded,
@@ -75,6 +77,9 @@ struct DirectChatPane: View {
             }
             .padding(.horizontal, 14)
             .padding(.bottom, 8)
+            .animation(
+                self.still ? Motion.fade : Motion.travel,
+                value: "\(self.attachNote ?? self.direct.error ?? "")|\((self.member?.usedPercent ?? 0) >= 80)")
         }
     }
 
@@ -83,10 +88,6 @@ struct DirectChatPane: View {
             Text("不用连电脑，现在就能直接和碧琪聊天")
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(Glass.ink)
-                .multilineTextAlignment(.center)
-            Text("导入课表后会自动在上课前提醒；需要操作电脑时点右上角连上电脑即可。")
-                .font(.footnote)
-                .foregroundStyle(Glass.inkSoft)
                 .multilineTextAlignment(.center)
             HStack(spacing: 8) {
                 if self.timetable.courses.isEmpty {
