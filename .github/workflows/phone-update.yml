@@ -143,10 +143,24 @@ jobs:
           grep -q "asked for the manifest" stand-same.log
       - if: always()
         run: if [ -n "$PHONE" ]; then xcrun simctl delete "$PHONE"; fi
+      # The Mac's line drops an upload now and then, and the pictures are the point of the run.
       - if: always()
+        id: keep
+        continue-on-error: true
         uses: actions/upload-artifact@v7
         with:
           name: update-ios
+          path: |
+            apps/ios/Pinkie/shots
+            apps/ios/Pinkie/resolve.log
+            apps/ios/Pinkie/build.log
+            apps/ios/Pinkie/update-*.log
+          if-no-files-found: ignore
+      - if: always() && steps.keep.outcome == 'failure'
+        uses: actions/upload-artifact@v7
+        with:
+          name: update-ios
+          overwrite: true
           path: |
             apps/ios/Pinkie/shots
             apps/ios/Pinkie/resolve.log
