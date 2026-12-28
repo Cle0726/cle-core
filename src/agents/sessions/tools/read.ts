@@ -104,6 +104,14 @@ function formatReadCall(args: ReadRenderArgs | undefined, theme: Theme): string 
   return `${theme.fg("toolTitle", theme.bold("read"))} ${pathDisplay}${formatReadLineRange(args, theme)}`;
 }
 
+// NUL bytes mean this is not text. Decoding it would only put mojibake in front
+// of the model, which then turns up in the chat or in a file it writes.
+function isBinaryContent(buffer: Buffer): boolean {
+  const head = buffer.subarray(0, 8192);
+  const utf16 = (head[0] === 0xff && head[1] === 0xfe) || (head[0] === 0xfe && head[1] === 0xff);
+  return !utf16 && head.includes(0);
+}
+
 function trimTrailingEmptyLines(lines: string[]): string[] {
   let end = lines.length;
   while (end > 0 && lines[end - 1] === "") {
@@ -328,8 +336,9 @@ export function createReadToolDefinition(
             } else {
               // Read text content.
               const buffer = await ops.readFile(absolutePath);
-              const textContent =
-                ops.decodeText?.({ buffer, absolutePath }) ?? buffer.toString("utf8");
+              const textContent = isBinaryContent(buffer)
+                ? `[Binary file (${formatSize(buffer.length)}), not shown as text. To get at its contents, use bash with a parser for this format.]`
+                : (ops.decodeText?.({ buffer, absolutePath }) ?? buffer.toString("utf8"));
               const allLines = textContent.split("\n");
               const totalFileLines = allLines.length;
               // Apply offset if specified. Convert from 1-indexed input to 0-indexed array access.
