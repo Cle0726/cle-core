@@ -80,6 +80,8 @@ internal fun CardPreview(
         .glass(behind, Radii.paper, Material.Hero)
         .background(sheetPaper())
         .airmail()
+        .heightIn(max = 348.dp)
+        .verticalScroll(rememberScrollState())
         .padding(Space.L),
     verticalArrangement = Arrangement.spacedBy(10.dp),
   ) {
@@ -94,13 +96,11 @@ internal fun CardPreview(
       // Above the choices: the card grows upwards, so no row moves under a finger.
       Problem(action.problem, modifier = Modifier.padding(horizontal = 4.dp))
       if (card.options.isNotEmpty()) {
-        Column {
-          Column(modifier = Modifier.heightIn(max = 240.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.S)) {
-            card.options.forEach { option ->
-              ChoiceRow(option = option, sending = action.busy && sending == option.label, enabled = !action.busy) {
-                sending = option.label
-                action.run { cards.answer(card, listOf(option.label)) }
-              }
+        Column(verticalArrangement = Arrangement.spacedBy(Space.S)) {
+          card.options.forEach { option ->
+            ChoiceRow(option = option, sending = action.busy && sending == option.label, enabled = !action.busy) {
+              sending = option.label
+              action.run { cards.answer(card, listOf(option.label)) }
             }
           }
         }
@@ -197,9 +197,16 @@ internal fun CardSheet(
         Column {
           card.details.forEachIndexed { index, row ->
             if (index > 0) StitchLine()
-            Row(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-              Text(row.label, color = colors.inkSoft, modifier = Modifier.width(64.dp))
-              Text(row.value, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+            if (LocalDensity.current.fontScale > 1.15f) {
+              Column(Modifier.padding(vertical = Space.S), verticalArrangement = Arrangement.spacedBy(Space.XS)) {
+                Text(row.label, style = MaterialTheme.typography.bodySmall, color = colors.inkSoft)
+                Text(row.value, fontWeight = FontWeight.Medium)
+              }
+            } else {
+              Row(modifier = Modifier.padding(vertical = Space.M), horizontalArrangement = Arrangement.spacedBy(Space.M)) {
+                Text(row.label, color = colors.inkSoft, modifier = Modifier.width(64.dp))
+                Text(row.value, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+              }
             }
           }
           if (!editing) {
@@ -351,6 +358,8 @@ internal fun CommandCard(
         .glass(behind, Radii.paper)
         .background(sheetPaper())
         .airmail()
+        .heightIn(max = 348.dp)
+        .verticalScroll(rememberScrollState())
         .padding(Space.L),
     verticalArrangement = Arrangement.spacedBy(10.dp),
   ) {

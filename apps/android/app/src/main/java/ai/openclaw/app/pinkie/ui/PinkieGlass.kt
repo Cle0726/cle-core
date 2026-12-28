@@ -691,7 +691,7 @@ private fun GrowingSheet(
     // Where the panel rests, in the window; measured outside everything that moves it.
     Box(
       Modifier
-        .align(Alignment.BottomCenter)
+        .align(if (letter) Alignment.Center else Alignment.BottomCenter)
         .fillMaxWidth()
         .navigationBarsPadding()
         .imePadding()
@@ -704,16 +704,19 @@ private fun GrowingSheet(
       val at = grown.value
       val rest = place
       val start = rest?.let { from.rect.translate(-it.left, -it.top - pull.offset) } ?: Rect.Zero
+      // Move the paper itself from the tapped card. An outline alone cannot draw outside the layer.
+      val shift = if (letter && rest != null) start.center - Rect(Offset.Zero, rest.size).center else Offset.Zero
       val corner = with(LocalDensity.current) { (if (letter) Radii.PAPER else Radii.SHEET).toPx() }
       val outline =
-        rest?.let { Grown(lerpRect(start, Rect(Offset.Zero, it.size), at), (from.radius + (corner - from.radius) * at).coerceAtLeast(0f)) }
+        rest?.let { Grown(lerpRect(start.translate(-shift.x, -shift.y), Rect(Offset.Zero, it.size), at), (from.radius + (corner - from.radius) * at).coerceAtLeast(0f)) }
           ?: Grown(Rect.Zero, 0f)
       Column(
         modifier =
           Modifier
             .fillMaxWidth()
             .graphicsLayer {
-              translationY = pull.offset
+              translationX = shift.x * (1f - at)
+              translationY = pull.offset + shift.y * (1f - at)
               // Nothing is left of it once it is back where it came from.
               alpha = if (rest == null) 0f else (at / 0.16f).coerceIn(0f, 1f)
             }.then(
@@ -734,8 +737,8 @@ private fun GrowingSheet(
             )
             // The words travel with the outline and come into view as it opens.
             .graphicsLayer {
-              translationX = (start.center.x - size.width / 2f) * (1f - at) * 0.45f
-              translationY = (start.top) * (1f - at) * 0.45f
+              translationX = (start.center.x - shift.x - size.width / 2f) * (1f - at) * 0.45f
+              translationY = (start.top - shift.y) * (1f - at) * 0.45f
               alpha = ((at - 0.3f) / 0.55f).coerceIn(0f, 1f)
             }.padding(18.dp),
       ) {
