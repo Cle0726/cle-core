@@ -13,13 +13,17 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -37,13 +41,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -55,7 +65,9 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import java.text.DateFormat
+import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
 import java.util.Date
 
 @Serializable
@@ -146,6 +158,7 @@ internal fun BriefingScreen(
   var failed by remember { mutableStateOf(false) }
   var notice by remember { mutableStateOf("") }
   var choose by remember { mutableStateOf(false) }
+  var awaiting by remember(box) { mutableStateOf<String?>(null) }
   var edit by remember { mutableStateOf<Pair<GrowFrom, String>?>(null) }
   val codec = remember { Json { ignoreUnknownKeys = true } }
 
@@ -161,6 +174,38 @@ internal fun BriefingScreen(
       throw PinkieException("没能完成，请重试")
     }
 
+  suspend fun readLetter(session: String): DailyLetter? {
+    val params =
+      buildJsonObject {
+        put("sessionKey", session)
+        put("limit", 100)
+      }
+    return letterFromHistory(request("chat.history", params.toString()))
+  }
+
+  LaunchedEffect(box, connected, awaiting) {
+    val title = awaiting ?: return@LaunchedEffect
+    val session = box.times?.session?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
+    if (!connected) return@LaunchedEffect
+    val before = box.letter
+    repeat(8) {
+      delay(2500)
+      val delivered =
+        try {
+          readLetter(session)
+        } catch (_: PinkieException) {
+          null
+        }
+      if (delivered != null && delivered.title == title && delivered != before) {
+        box.letter = delivered
+        notice = ""
+        awaiting = null
+        return@LaunchedEffect
+      }
+    }
+    awaiting = null
+  }
+
   LaunchedEffect(box, connected, attempt) {
     reading = true
     failed = false
@@ -171,14 +216,7 @@ internal fun BriefingScreen(
         if (box.times?.session != times.session) box.letter = null
         box.times = times
         reading = false
-        if (times.session.isNotBlank()) {
-          val params =
-            buildJsonObject {
-              put("sessionKey", times.session)
-              put("limit", 100)
-            }
-          box.letter = letterFromHistory(request("chat.history", params.toString()))
-        }
+        if (times.session.isNotBlank()) box.letter = readLetter(times.session)
       }
     } catch (cancel: CancellationException) {
       throw cancel
@@ -203,7 +241,7 @@ internal fun BriefingScreen(
         val times = box.times
         if (enabled != null || times != null) {
           Column(Modifier.fillMaxWidth().letterPaper()) {
-            SwitchRow("每日早晚报", enabled, !action.busy && !reading && (connected || times == null), action.busy) { wanted ->
+            SwitchRow("每日早晚报", enabled, !action.busy && !reading && enabled != null, action.busy) { wanted ->
               action.run { app.pinkieCards.setBriefing(wanted) }
             }
             if (enabled == true && times != null) {
@@ -231,7 +269,7 @@ internal fun BriefingScreen(
         Problem(action.problem)
         if (notice.isNotEmpty()) Text(notice, color = colors.inkSoft)
         if (connected && times != null && enabled == true) {
-          SealButton("送信", "现在送", !action.busy, Modifier.align(Alignment.End)) { choose = !choose }
+          SealButton("送信", "现在送", !action.busy && awaiting == null, Modifier.align(Alignment.End)) { choose = !choose }
           AnimatedVisibility(choose) {
             Row(Modifier.fillMaxWidth().letterPaper().padding(Space.M), horizontalArrangement = Arrangement.spacedBy(Space.M)) {
               for (slot in listOf("morning", "evening")) {
@@ -242,6 +280,7 @@ internal fun BriefingScreen(
                   action.run {
                     request("pinkie.briefing.run", buildJsonObject { put("slot", slot) }.toString())
                     notice = "已请 Pinkie 写" + label
+                    awaiting = label
                   }
                 }
               }
@@ -256,7 +295,7 @@ internal fun BriefingScreen(
       val time = if (morning) times.morning else times.evening
       val dismiss = { edit = null }
       CompositionLocalProvider(LocalGrowFrom provides from) {
-        GlassSheet(rememberHazeState(), dismiss, if (morning) "早报几点" else "晚报几点") {
+        GlassSheet(rememberHazeState(), dismiss, if (morning) "早报几点" else "晚报几点", letter = true) {
           val save = { value: String ->
             action.run {
               val params = buildJsonObject { put(slot, value) }
@@ -265,15 +304,22 @@ internal fun BriefingScreen(
             }
           }
           Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.M)) {
-            var at by remember { mutableStateOf(time.ifBlank { if (morning) "08:30" else "21:30" }) }
-            GlassField(at, { at = it.take(5) }, "时:分")
+            val initial = time.ifBlank { if (morning) "08:30" else "21:30" }
+            var hour by remember { mutableStateOf(initial.substringBefore(':')) }
+            var minute by remember { mutableStateOf(initial.substringAfter(':')) }
+            val at = deliveryClock(hour, minute)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+              ClockDigits("小时", hour) { hour = it }
+              Text(":", color = colors.primary, fontFamily = songti, fontSize = 38.sp)
+              ClockDigits("分钟", minute) { minute = it }
+            }
             if (time.isNotBlank() && times.morning.isNotBlank() && times.evening.isNotBlank()) {
               QuietPill(if (morning) "不送早报" else "不送晚报", Modifier.fillMaxWidth(), enabled = connected && !action.busy) { save("") }
             }
             Problem(action.problem)
             Row(horizontalArrangement = Arrangement.spacedBy(Space.M)) {
               QuietPill("取消", Modifier.weight(1f), onClick = dismiss)
-              MainPill("好", Modifier.weight(1f), enabled = connected && at.matches(Regex("([01][0-9]|2[0-3]):[0-5][0-9]")), busy = action.busy) { save(at) }
+              MainPill("好", Modifier.weight(1f), enabled = connected && at != null, busy = action.busy) { at?.let(save) }
             }
           }
         }
@@ -282,13 +328,52 @@ internal fun BriefingScreen(
   }
 }
 
+internal fun deliveryClock(
+  hour: String,
+  minute: String,
+): String? {
+  if (hour.length !in 1..2 || minute.length !in 1..2 || (hour + minute).any { it !in '0'..'9' }) return null
+  if (hour.toInt() > 23 || minute.toInt() > 59) return null
+  return hour.padStart(2, '0') + ":" + minute.padStart(2, '0')
+}
+
+@Composable
+private fun ClockDigits(
+  label: String,
+  value: String,
+  change: (String) -> Unit,
+) {
+  val ink = LocalGlass.current.primary
+  BasicTextField(
+    value,
+    { next -> if (next.length <= 2 && next.all { it in '0'..'9' }) change(next) },
+    Modifier.width(100.dp).semantics { contentDescription = label }.padding(vertical = Space.S),
+    singleLine = true,
+    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+    cursorBrush = SolidColor(ink),
+    textStyle = MaterialTheme.typography.displaySmall.copy(fontFamily = songti, fontWeight = FontWeight.Bold, color = ink, textAlign = TextAlign.Center),
+  )
+}
+
 @Composable
 private fun LetterEnvelope(letter: DailyLetter) {
   val colors = LocalGlass.current
   val gold = stationeryGold()
   val front = lerp(sheetPaper(), gold, 0.12f)
   var open by remember(letter) { mutableStateOf(false) }
-  Column(Modifier.fillMaxWidth().clickable { open = !open }.animateContentSize()) {
+  val stamp = letter.time?.let { Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).toLocalDate() }
+  val today = LocalDate.now()
+  val prefix =
+    when (stamp) {
+      today -> "今天的"
+      today.minusDays(1) -> "昨天的"
+      null -> ""
+      else -> "${stamp.monthValue} 月 ${stamp.dayOfMonth} 日的"
+    }
+  Column(
+    Modifier.fillMaxWidth().clickable { open = !open }.animateContentSize(),
+    verticalArrangement = Arrangement.spacedBy((-54).dp),
+  ) {
     Column(
       Modifier
         .padding(horizontal = Space.M)
@@ -298,12 +383,13 @@ private fun LetterEnvelope(letter: DailyLetter) {
       verticalArrangement = Arrangement.spacedBy(Space.M),
     ) {
       Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(letter.title, Modifier.weight(1f), fontFamily = songti, fontWeight = FontWeight.Bold, color = colors.ink)
-        letter.time?.let { Text(DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(it)), color = colors.inkSoft, style = MaterialTheme.typography.bodySmall) }
+        Text(prefix + letter.title, Modifier.weight(1f), fontFamily = songti, fontWeight = FontWeight.Bold, color = colors.ink)
+        letter.time?.let { Text(DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(it)), color = colors.inkSoft, style = MaterialTheme.typography.bodySmall) }
       }
       Text(letter.body, fontFamily = songti, color = colors.ink, maxLines = if (open) Int.MAX_VALUE else 3, overflow = TextOverflow.Ellipsis, lineHeight = 26.sp)
+      Spacer(Modifier.height(40.dp))
     }
-    Box(Modifier.fillMaxWidth().height(100.dp), contentAlignment = Alignment.BottomCenter) {
+    Box(Modifier.fillMaxWidth().height(104.dp), contentAlignment = Alignment.BottomCenter) {
       Canvas(Modifier.matchParentSize()) {
         val flap = Offset(center.x, size.height * 0.55f)
         val edge =
@@ -321,7 +407,7 @@ private fun LetterEnvelope(letter: DailyLetter) {
         drawLine(gold, Offset(0f, size.height), Offset(size.width * 0.42f, size.height * 0.46f))
         drawLine(gold, Offset(size.width, size.height), Offset(size.width * 0.58f, size.height * 0.46f))
       }
-      Text(if (open) "收起" else "看全文 ›", Modifier.padding(Space.M), color = colors.primary, fontFamily = songti)
+      Text(if (open) "收起" else "看全文 ›", Modifier.padding(bottom = Space.M), color = colors.primary, fontFamily = songti)
     }
   }
 }

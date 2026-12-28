@@ -56,6 +56,15 @@ class LetterPagesTest {
   }
 
   @Test
+  fun deliveryTimesUsePaddedLocalHoursAndRejectIncompleteOrInvalidValues() {
+    assertEquals("08:05", deliveryClock("8", "5"))
+    assertEquals("23:59", deliveryClock("23", "59"))
+    assertEquals(null, deliveryClock("", "30"))
+    assertEquals(null, deliveryClock("24", "00"))
+    assertEquals(null, deliveryClock("12", "60"))
+  }
+
+  @Test
   fun exactLinkedComputerWinsOverSimilarIdsAndRecentAttempts() {
     val first = PinkieDevice("a", "A", "desktop", online = true)
     val linked = first.copy(id = "ba")
