@@ -377,8 +377,8 @@ def another_school():
     type_in('^搜学校$', 'nosuchschool')
     press('^其他学校$')
     wait('教务系统登录')
-    type_in('^学号$', fake_school.NAME)
-    type_in('^密码$', fake_school.SECRET)
+    # The saved sign-in was refused once, so the form is filled in again but the press is left to the user.
+    wait(f'^{fake_school.NAME}$')
     fake_school.slow.append(1)
     fake_school.refuse.append(1)
     press('^登 ?录$')

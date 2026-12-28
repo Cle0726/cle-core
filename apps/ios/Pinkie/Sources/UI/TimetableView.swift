@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 let dayNames = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"]
 
@@ -30,6 +31,7 @@ struct TimetableView: View {
     @State private var importing = false
     @State private var reviewing: Review?
     @State private var week: Int?
+    @AppStorage("pinkie.light") private var light = LensLight.folio
 
     private var updated: String? {
         if self.watch.checking { return "正在更新…" }
@@ -86,7 +88,33 @@ struct TimetableView: View {
             .foregroundStyle(Glass.ink)
             .tint(Glass.accent)
         }
+        .task { Self.darkForTest() }
         .task(id: self.store.timetable.courses.isEmpty) { if !self.store.timetable.courses.isEmpty { await PinkieReminders.ask() } }
+    }
+
+    /// The simulator does not always take the appearance a UI test asks for.
+    private static func darkForTest() {
+        #if DEBUG
+            guard ProcessInfo.processInfo.arguments.contains("--dark") else { return }
+            for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
+                scene.windows.forEach { $0.overrideUserInterfaceStyle = .dark }
+            }
+        #endif
+    }
+
+    /// The picture fades into the page's own colour behind the section numbers, so that they stay readable.
+    private var quietMargin: some View {
+        LinearGradient(colors: self.light.sky, startPoint: .top, endPoint: .bottom)
+            .mask {
+                LinearGradient(
+                    stops: [.init(color: .black.opacity(0.94), location: 0), .init(color: .black.opacity(0.82), location: 0.6), .init(color: .clear, location: 1)],
+                    startPoint: .leading, endPoint: .trailing)
+            }
+            .frame(width: 84)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .ignoresSafeArea()
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 
     private struct Review: Identifiable {
@@ -117,8 +145,10 @@ struct TimetableView: View {
                 Button { self.importing = true } label: { Text("从学校导入").frame(maxWidth: .infinity) }.buttonStyle(MainPill())
                 Button { self.panel = .new } label: { Text("手动加课").frame(maxWidth: .infinity) }.buttonStyle(QuietPill())
             }
+            // Low on the page: the middle belongs to the picture.
             .padding(.horizontal, 28)
-            .frame(maxWidth: 480, maxHeight: .infinity)
+            .padding(.bottom, 56)
+            .frame(maxWidth: 480, maxHeight: .infinity, alignment: .bottom)
             .frame(maxWidth: .infinity)
         } else {
             ScrollView {
@@ -137,6 +167,7 @@ struct TimetableView: View {
                 .padding(.horizontal, 12)
                 .padding(.bottom, 24)
             }
+            .background { self.quietMargin }
         }
     }
 
