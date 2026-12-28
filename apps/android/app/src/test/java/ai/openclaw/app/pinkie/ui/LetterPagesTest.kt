@@ -1,9 +1,12 @@
 package ai.openclaw.app.pinkie.ui
 
+import ai.openclaw.app.chat.ChatMessage
+import ai.openclaw.app.chat.ChatMessageContent
 import ai.openclaw.app.pinkie.DesktopProfile
 import ai.openclaw.app.pinkie.PinkieDevice
 import ai.openclaw.app.pinkie.PocketFile
 import ai.openclaw.app.pinkie.update.UpdateStep
+import ai.openclaw.app.ui.chat.buildChatTimeline
 import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -11,6 +14,17 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LetterPagesTest {
+  @Test
+  fun bothStreamingAndFinishedAnswersStayAboveTheComposer() {
+    val prompt = ChatMessage("q", "user", listOf(ChatMessageContent(text = "问题")), 1L)
+    val answer = ChatMessage("a", "assistant", listOf(ChatMessageContent(text = "回答")), 2L)
+    val live = buildChatTimeline(listOf(prompt), 1, emptyList(), "回")
+    val final = buildChatTimeline(listOf(prompt, answer), 0, emptyList(), null)
+    assertEquals(0, live.withVisibleReply().readAnchorIndex)
+    assertEquals(0, final.withVisibleReply().readAnchorIndex)
+    assertEquals(1, final.readAnchorIndex)
+  }
+
   @Test
   fun replyLeavesAMarginOnPhonesAndStopsGrowingOnTablets() {
     assertEquals(295.2f, bubbleWidthFor(360.dp).value, 0.1f)

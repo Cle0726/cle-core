@@ -16,6 +16,7 @@ import ai.openclaw.app.pinkie.loadPickedFiles
 import ai.openclaw.app.pinkie.sentFiles
 import ai.openclaw.app.ui.chat.ChatMarkdown
 import ai.openclaw.app.ui.chat.ChatPaper
+import ai.openclaw.app.ui.chat.ChatTimeline
 import ai.openclaw.app.ui.chat.ChatTimelineItem
 import ai.openclaw.app.ui.chat.LocalChatPaper
 import ai.openclaw.app.ui.chat.PendingAttachment
@@ -180,8 +181,8 @@ internal fun ChatPane(
   }
   Box(modifier = Modifier.fillMaxSize()) {
     HomePaper(modifier = Modifier.hazeSource(behind))
-    // The conversation runs up under the top bar and fades there; with the computer on top it starts below it.
-    val bar = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 68.dp
+    // Keep the transcript between the real header and composer, including their insets.
+    val bar = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 80.dp
     val under by animateDpAsState(if (activeDesk) bar else 0.dp, Motion.travel(Dp.VisibilityThreshold), label = "under the bar")
     var chip by remember { mutableStateOf(0) }
     val wordy =
@@ -216,7 +217,6 @@ internal fun ChatPane(
             sessionKey = sessionKey,
             mainKey = mainKey,
             top = top + if (shown) with(LocalDensity.current) { chip.toDp() } else 0.dp,
-            clear = if (activeDesk) 0.dp else bar - 44.dp,
             bottom = with(LocalDensity.current) { floating.toDp() },
             onChats = onChats,
             touch = touch,
@@ -279,6 +279,14 @@ private fun Modifier.riseIn(fresh: Boolean): Modifier {
   }
 }
 
+/** In the phone's reversed list the prompt anchor would put the answer under the composer.
+ * The reader still suspends following when the user scrolls away. */
+internal fun ChatTimeline.withVisibleReply(): ChatTimeline {
+  val first = items.firstOrNull()
+  val reply = first is ChatTimelineItem.StreamingAssistant || (first is ChatTimelineItem.Message && first.message.role == "assistant")
+  return if (reply) copy(readAnchorIndex = latestContentIndex) else this
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Messages(
@@ -288,8 +296,6 @@ private fun Messages(
   mainKey: String,
   /** Where the newest screenful may start: below whatever floats at the top. */
   top: Dp,
-  /** Nothing of a line is left above this. */
-  clear: Dp,
   bottom: Dp,
   onChats: () -> Unit,
   touch: RibbonDrag,
@@ -303,7 +309,8 @@ private fun Messages(
   val outbox by viewModel.chatOutboxItems.collectAsState()
   val timeline =
     remember(messages, running, tools, streaming, outbox, sessionKey, mainKey) {
-      buildChatTimeline(messages.filter(::showsSomething), running, tools, streaming, outboxItemsForSession(outbox, sessionKey, mainKey))
+      val thinking = if (tools.isEmpty() && streaming.isNullOrBlank()) running else 0
+      buildChatTimeline(messages.filter(::showsSomething), thinking, tools, streaming, outboxItemsForSession(outbox, sessionKey, mainKey)).withVisibleReply()
     }
   val failure by viewModel.chatError.collectAsState()
   val assistant = remember(messages) { messages.lastOrNull { it.role == "assistant" && showsSomething(it) }?.id }
@@ -334,7 +341,6 @@ private fun Messages(
       reader.jumpToLatest()
     }
   }
-  val fade = if (clear > 0.dp) 60.dp else 36.dp
   Box(modifier = Modifier.fillMaxSize()) {
     LazyColumn(
       state = reader.listState,
@@ -343,10 +349,10 @@ private fun Messages(
       modifier =
         Modifier
           .fillMaxSize()
-          .fadeEdges(clear, fade, bottom)
+          .padding(top = top, bottom = bottom)
           .imeNestedScroll(),
       verticalArrangement = Arrangement.spacedBy(10.dp),
-      contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = top + 12.dp, bottom = bottom + 12.dp),
+      contentPadding = PaddingValues(horizontal = 14.dp, vertical = Space.M),
     ) {
       itemsIndexed(timeline.items, key = { _, item -> chatTimelineItemKey(item) }) { index, item ->
         // Pinkie's finished reply replaces the text that was streaming, so it does not rise twice.
@@ -913,7 +919,7 @@ private fun Composer(
         modifier = Modifier.weight(1f).align(Alignment.CenterVertically).padding(vertical = 12.dp),
         decorationBox = { field ->
           Box {
-            if (input.isEmpty()) Text("让 Pinkie 做点什么", style = MaterialTheme.typography.bodyLarge, color = LocalGlass.current.inkSoft)
+            if (input.isEmpty()) Text("让 Pinkie 做点什么", style = MaterialTheme.typography.bodyLarge, color = LocalGlass.current.inkSoft, maxLines = 1, overflow = TextOverflow.Ellipsis)
             field()
           }
         },

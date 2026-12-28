@@ -118,8 +118,8 @@ internal fun DirectChatPane(
 
   Box(modifier = Modifier.fillMaxSize()) {
     HomePaper(modifier = Modifier.hazeSource(behind))
-    // The conversation runs up under the top bar and fades there.
-    val bar = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 68.dp
+    // Use the same clear reading area as the connected conversation.
+    val bar = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 80.dp
     var chip by remember { mutableIntStateOf(0) }
     Column(
       modifier =
@@ -139,10 +139,10 @@ internal fun DirectChatPane(
             modifier =
               Modifier
                 .fillMaxSize()
-                .fadeEdges(bar - 44.dp, 60.dp, bottomDp)
+                .padding(top = top, bottom = bottomDp)
                 .imeNestedScroll(),
             verticalArrangement = Arrangement.spacedBy(10.dp),
-            contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = top + 12.dp, bottom = bottomDp + 12.dp),
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = Space.M),
           ) {
             if (state.sending && state.streamingText.isNullOrBlank()) {
               item(key = "direct-thinking") {
