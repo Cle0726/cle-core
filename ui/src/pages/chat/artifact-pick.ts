@@ -6,7 +6,6 @@
 export interface PickedElement {
   selector: string;
   text: string;
-  html: string;
 }
 
 export const COMPOSER = ".chat-main .agent-chat__composer-combobox > textarea";
@@ -39,10 +38,15 @@ export function describeElement(node: Element): PickedElement {
       break;
     }
   }
+  // Never serialize arbitrary attributes, form values, hidden markup or link targets.
+  const interactive = node.closest("input, textarea, select, [contenteditable]");
+  const visible = node as HTMLElement;
   return {
     selector: parts.join(" > ") || node.tagName.toLowerCase(),
-    text: ((node as HTMLElement).innerText || node.textContent || "").slice(0, 400),
-    html: node.outerHTML.slice(0, 1200),
+    text:
+      interactive || !node.getClientRects().length || node.querySelector("textarea, select, [contenteditable]")
+        ? ""
+        : (visible.innerText ?? "").slice(0, 400),
   };
 }
 
@@ -58,7 +62,6 @@ export function describePick(picked: PickedElement, title: string, file: string)
     `请改网页预览《${oneLine(title, 60)}》里我点的这一处（文件 ${oneLine(file, 300)}）：`,
     `- 位置：${oneLine(picked.selector, 300)}`,
     ...(text ? [`- 上面的字：「${text}」`] : []),
-    `- 代码：${oneLine(picked.html, 300)}`,
     "改成：",
   ].join("\n");
 }
@@ -67,7 +70,7 @@ export function describePick(picked: PickedElement, title: string, file: string)
 export function prefillComposer(doc: Document, addition: string): boolean {
   const box = doc.querySelector<HTMLTextAreaElement>(COMPOSER);
   const view = doc.defaultView;
-  if (!box || !view) {
+  if (!box || !view || box.disabled || box.readOnly) {
     return false;
   }
   const value = box.value.trim() ? `${box.value.replace(/\s+$/, "")}\n\n${addition}` : addition;
