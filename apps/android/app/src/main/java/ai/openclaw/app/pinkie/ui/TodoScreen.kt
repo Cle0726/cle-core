@@ -188,7 +188,7 @@ internal fun TodoScreen(
           load == Load.FIRST && connected -> item(key = "first") { PageSkeleton() }
           load == Load.READY -> {
             if (lead == null) {
-              item(key = "empty") { Empty(behind, usable) { from -> editing = Editing(null, from) } }
+              item(key = "empty") { Empty(usable) { from -> editing = Editing(null, from) } }
             } else {
               item(key = "lead") {
                 Lead(
@@ -430,28 +430,37 @@ private fun CheckKey(
 
 @Composable
 private fun Empty(
-  behind: HazeState,
   enabled: Boolean,
   onAdd: (GrowFrom) -> Unit,
 ) {
   val colors = LocalGlass.current
   val place = remember { Place() }
-  val corner = with(LocalDensity.current) { Radii.CARD.toPx() }
-  Column(
-    Modifier
-      .fillMaxWidth()
-      .padding(top = Space.XL)
-      .then(place.modifier)
-      .glass(behind, Radii.card, Material.Hero)
-      .padding(Space.XL),
-    horizontalAlignment = Alignment.CenterHorizontally,
-    verticalArrangement = Arrangement.spacedBy(16.dp),
-  ) {
-    Box(Modifier.size(84.dp).background(colors.cell, CircleShape).well(CircleShape), contentAlignment = Alignment.Center) {
-      Icon(PocketGlyph.Check, null, Modifier.size(38.dp), tint = MaterialTheme.colorScheme.primary)
+  val corner = with(LocalDensity.current) { 34.dp.toPx() }
+  val day = LocalDate.now()
+  Box(Modifier.fillMaxWidth().padding(bottom = Space.XL)) {
+    Column(
+      Modifier.fillMaxWidth().letterPaper(airmail = true).padding(start = 20.dp, end = 20.dp, top = Space.XL, bottom = 44.dp),
+      verticalArrangement = Arrangement.spacedBy(Space.L),
+    ) {
+      Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text("今天", Modifier.weight(1f), color = colors.primary, fontFamily = songti, fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
+        Postmark("${day.monthValue}·${day.dayOfMonth}", "待办")
+        Box(
+          Modifier
+            .size(52.dp, 60.dp)
+            .stamp(sheetPaper())
+            .padding(Space.S)
+            .border(1.dp, stationeryGold().copy(alpha = 0.5f)),
+          contentAlignment = Alignment.Center,
+        ) {
+          Icon(PocketGlyph.FactCheck, null, Modifier.size(24.dp), tint = stationeryGold())
+        }
+      }
+      Text("还没有待办", fontFamily = songti, fontWeight = FontWeight.Bold, fontSize = 26.sp, lineHeight = 34.sp, color = colors.ink)
+      StitchLine()
+      StitchLine(Modifier.padding(top = Space.M))
     }
-    Text("还没有待办", style = MaterialTheme.typography.titleLarge, color = colors.ink)
-    MainPill(text = "记一件", enabled = enabled, modifier = Modifier.fillMaxWidth()) { onAdd(place.from(corner)) }
+    SealButton("新建", "记一件", enabled, Modifier.align(Alignment.BottomEnd).offset(-Space.L, Space.XL).then(place.modifier)) { onAdd(place.from(corner)) }
   }
 }
 
