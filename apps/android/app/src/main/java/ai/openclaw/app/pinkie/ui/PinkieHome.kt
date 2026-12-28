@@ -110,7 +110,6 @@ internal fun HomeScreen(
   onComputers: () -> Unit,
 ) {
   val connection by viewModel.gatewayConnectionDisplay.collectAsState()
-  val gateway by viewModel.activeGatewayStableId.collectAsState()
   val directState by app.directChat.state.collectAsState()
   var preferPhoneChat by rememberSaveable { mutableStateOf(false) }
   LaunchedEffect(connection.isConnected) {
