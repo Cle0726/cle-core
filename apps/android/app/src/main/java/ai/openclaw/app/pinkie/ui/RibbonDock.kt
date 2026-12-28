@@ -44,7 +44,10 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -52,6 +55,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
 import dev.chrisbanes.haze.HazeState
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 internal enum class RibbonZone { END, BETWEEN, FAR }
@@ -118,6 +122,27 @@ internal fun TrackRibbon(
   }
 }
 
+internal data class RibbonPlacement(
+  val rise: Float,
+  val spread: Float,
+  val carry: Float,
+)
+
+// While the two controls are side by side, the circle travels with the field.
+// Once the field has cleared the circle vertically the dock can widen underneath.
+// Both stages are reversible, including when the IME closes during a drag.
+internal fun ribbonPlacement(
+  fold: Float,
+  position: Float,
+  pageWidthDp: Float,
+): RibbonPlacement {
+  val distance = (position * pageWidthDp).coerceAtLeast(0f)
+  val rise = maxOf((1f - fold) / 0.4f, distance / 32f).coerceIn(0f, 1f)
+  val spread = maxOf(1f - fold / 0.6f, (distance - 32f) / (pageWidthDp - 32f).coerceAtLeast(1f)).coerceIn(0f, 1f)
+  val carry = distance.coerceAtMost(32f) * (1f - spread * 4f).coerceIn(0f, 1f)
+  return RibbonPlacement(rise, spread, carry)
+}
+
 private val DOCK = 46.dp
 private val DOCK_GAP = 9.dp
 
@@ -145,12 +170,14 @@ internal fun RibbonDock(
   composer: @Composable () -> Unit,
 ) {
   val haptic = LocalHapticFeedback.current
+  val keyboard = LocalSoftwareKeyboardController.current
+  val focus = LocalFocusManager.current
   val deck = LocalDeck.current
   val selected = deck?.selected ?: HomeTab.CHAT
   val chat = selected == HomeTab.CHAT
   val typing = WindowInsets.isImeVisible
   // Only the chat has something to make room for.
-  var folded by remember(session, reading, typing, ongoing, chat) { mutableStateOf(chat && (reading || typing || ongoing)) }
+  var folded by remember(session, reading, typing, ongoing) { mutableStateOf(reading || typing || ongoing) }
   val density = LocalDensity.current.density
   var pulled by remember(session, typing) { mutableStateOf<Float?>(null) }
   val pull =
@@ -169,21 +196,19 @@ internal fun RibbonDock(
     },
     label = "ribbon",
   )
-  var previous by remember(session) { mutableStateOf(folded) }
-  LaunchedEffect(folded) {
-    if (previous != folded && !typing) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-    previous = folded
-  }
-  val amount = (follow ?: progress).coerceIn(0f, 1f)
+  val position = deck?.position ?: 0f
+  val placement = ribbonPlacement((follow ?: progress).coerceIn(0f, 1f), position, LocalWindowInfo.current.containerSize.width / density)
+  val amount = 1f - placement.spread
   BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.BottomStart) {
     val open = maxWidth - DOCK - DOCK_GAP
     val cell = (open - 8.dp) / HomeTab.entries.size
     // Keep the exact same text field, including composing region and attachment picker.
-    Box(Modifier.onPage(HomeTab.CHAT).padding(start = (DOCK + DOCK_GAP) * amount, bottom = 56.dp * (1f - amount))) { composer() }
+    Box(Modifier.onPage(HomeTab.CHAT).padding(start = (DOCK + DOCK_GAP) * amount, bottom = 56.dp * placement.rise)) { composer() }
     Box(
       Modifier
         // Folded, it sits level with the middle of the composer beside it.
-        .padding(bottom = 9.dp * amount)
+        .offset { IntOffset(-placement.carry.dp.roundToPx(), 0) }
+        .padding(bottom = 9.dp * (1f - placement.rise))
         .width(lerp(open, DOCK, amount))
         .height(DOCK)
         .draggable(
@@ -217,26 +242,28 @@ internal fun RibbonDock(
           .width(open)
           .height(DOCK)
           // Folding brings the chosen one to the middle of the circle.
-          .offset { IntOffset(-((4.dp + cell * selected.ordinal + cell / 2 - DOCK / 2) * amount).roundToPx(), 0) }
+          .offset { IntOffset(-((4.dp + cell * position + cell / 2 - DOCK / 2) * amount).roundToPx(), 0) }
           .padding(horizontal = 4.dp),
       ) {
         for (tab in HomeTab.entries) {
           DockCell(
             tab = tab,
             chosen = tab == selected,
+            weight = (1f - abs(position - tab.ordinal)).coerceIn(0f, 1f),
             folding = amount,
             busy = ongoing && tab == if (chat) HomeTab.WORK else HomeTab.CHAT,
             modifier = Modifier.width(cell),
-            enabled = !folded && amount < 0.3f,
+            enabled = amount < 0.3f,
           ) {
-            if (tab != selected) {
-              haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-              deck?.select?.invoke(tab)
+            // The folded dock can be expanded manually while the IME is still up.
+            deck?.select(tab) {
+              keyboard?.hide()
+              focus.clearFocus()
             }
           }
         }
       }
-      if (folded) {
+      if (folded && chat && amount > 0.3f) {
         Box(
           Modifier
             .matchParentSize()
@@ -266,6 +293,7 @@ internal fun RibbonDock(
 private fun DockCell(
   tab: HomeTab,
   chosen: Boolean,
+  weight: Float,
   folding: Float,
   busy: Boolean,
   modifier: Modifier,
@@ -276,14 +304,17 @@ private fun DockCell(
   val showLabel = LocalDensity.current.fontScale <= 1.3f
   val ink = LocalGlass.current.ink
   // The others leave as the dock closes; the chosen one stays.
-  val presence = if (chosen) 1f else (1f - folding * 2f).coerceAtLeast(0f)
+  val presence = 1f - (1f - weight) * (folding * 2f).coerceAtMost(1f)
   Row(
     modifier
       .height(DOCK)
       .jelly(press, down = 0.91f)
       .clip(CircleShape)
-      .graphicsLayer { alpha = presence }
-      .semantics { selected = chosen }
+      .graphicsLayer {
+        alpha = presence
+        scaleX = 1f + 0.18f * weight * (1f - weight)
+        scaleY = scaleX
+      }.semantics { selected = chosen }
       .clickable(press, LocalIndication.current, enabled = enabled, onClick = onClick),
     horizontalArrangement = Arrangement.Center,
     verticalAlignment = Alignment.CenterVertically,

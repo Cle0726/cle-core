@@ -72,26 +72,36 @@ internal fun GlassDrawer(
   val close by rememberUpdatedState(onClose)
   var place by remember { mutableStateOf<Rect?>(null) }
   // How far out it is: 0 is off the left edge, 1 is in place.
-  val out = remember { Animatable(0f) }
+  val deck = LocalDeck.current
+  val pull = deck?.drawer
+  val out = remember { Animatable(pull ?: 0f) }
+
+  fun progress() = deck?.drawer ?: out.value
   // What is left of its outline: 1 is all of it, 0 is the key.
   val whole = remember { Animatable(1f) }
   var pushed by remember { mutableStateOf(false) }
   var width by remember { mutableFloatStateOf(1f) }
-  LaunchedEffect(leaving, place != null) {
+  LaunchedEffect(leaving, place != null, pull != null) {
+    if (pull != null) {
+      snapshotFlow { deck.drawer }.collect { if (it != null) out.snapTo(it) }
+      return@LaunchedEffect
+    }
     if (place == null) return@LaunchedEffect
+    val velocity = deck?.drawerVelocity ?: 0f
+    deck?.drawerVelocity = 0f
     if (!leaving) {
       pushed = false
       launch { whole.animateTo(1f, Motion.grow(false)) }
-      out.animateTo(1f, Motion.grow(false))
+      out.animateTo(1f, Motion.grow(false), velocity)
     } else if (pushed || from == null) {
-      out.animateTo(0f, Motion.grow(true))
+      out.animateTo(0f, Motion.grow(true), velocity)
     } else {
       whole.animateTo(0f, Motion.grow(true))
     }
   }
   val cover = LocalCover.current
   val layer = remember { Any() }
-  LaunchedEffect(cover) { snapshotFlow { (out.value * whole.value).coerceIn(0f, 1f) }.collect { cover?.set(layer, it) } }
+  LaunchedEffect(cover) { snapshotFlow { (progress() * whole.value).coerceIn(0f, 1f) }.collect { cover?.set(layer, it) } }
   DisposableEffect(cover) { onDispose { cover?.clear(layer) } }
   PredictiveBackHandler(enabled = !leaving) { events ->
     try {
@@ -119,7 +129,7 @@ internal fun GlassDrawer(
     Box(
       Modifier
         .fillMaxSize()
-        .graphicsLayer { alpha = (out.value * whole.value).coerceIn(0f, 1f) }
+        .graphicsLayer { alpha = (progress() * whole.value).coerceIn(0f, 1f) }
         .background(colors.scrim)
         // On the way out, touches already reach the page again.
         .then(
@@ -132,7 +142,7 @@ internal fun GlassDrawer(
     )
     Box(
       Modifier
-        .fillMaxWidth(0.86f)
+        .fillMaxWidth(DRAWER_WIDTH)
         .fillMaxHeight()
         .onGloballyPositioned {
           place = Rect(it.positionInWindow(), it.size.toSize())
@@ -154,7 +164,7 @@ internal fun GlassDrawer(
         Modifier
           .fillMaxSize()
           .graphicsLayer {
-            translationX = -size.width * (1f - out.value)
+            translationX = -size.width * (1f - progress())
             alpha = if (rest == null) 0f else (open / 0.16f).coerceIn(0f, 1f)
           }.then(
             if (leaving) {

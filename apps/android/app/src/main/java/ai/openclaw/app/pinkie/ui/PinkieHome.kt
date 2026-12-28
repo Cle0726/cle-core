@@ -138,7 +138,7 @@ internal fun HomeScreen(
   var fullScreen by rememberSaveable { mutableStateOf(false) }
   var plans by remember { mutableStateOf<GrowFrom?>(null) }
   var tab by rememberSaveable { mutableStateOf(HomeTab.CHAT) }
-  val deck = rememberDeck(tab) { tab = it }
+  val deck = rememberDeck({ tab }) { tab = it }
   val member by app.pinkie.membership.collectAsState()
   val running by viewModel.pendingRunCount.collectAsState()
   // The user closed the small window for this piece of work; the next one shows it again.
@@ -221,7 +221,15 @@ internal fun HomeScreen(
   }
   val home: @Composable () -> Unit = {
     Box(modifier = Modifier.fillMaxSize()) {
-      Box(modifier = Modifier.fillMaxSize().outOfFocus(sheets)) {
+      Box(
+        modifier =
+          Modifier
+            .fillMaxSize()
+            .deckGesture(sheet == null && cover == null && openCard == null && todosAt == null && live.control == null) { open ->
+              menuFrom = null
+              sheet = if (open) HomeSheet.MENU else null
+            }.outOfFocus(sheets),
+      ) {
         BackHandler(enabled = tab != HomeTab.CHAT) { tab = HomeTab.CHAT }
         if (directMode) {
           DirectChatPane(
@@ -253,7 +261,7 @@ internal fun HomeScreen(
             },
             openedCard = openCard?.id,
             notice = {
-              Column(modifier = Modifier.onPage(HomeTab.CHAT), verticalArrangement = Arrangement.spacedBy(6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+              Column(verticalArrangement = Arrangement.spacedBy(6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 if (!connection.isConnected) {
                   Text(
                     "电脑未连接 · 手机直连 ›",
@@ -261,6 +269,7 @@ internal fun HomeScreen(
                     color = LocalGlass.current.ink,
                     modifier =
                       Modifier
+                        .onPage(HomeTab.CHAT)
                         .lift(CircleShape)
                         .background(sheetPaper(), CircleShape)
                         .clickable { preferPhoneChat = true }
