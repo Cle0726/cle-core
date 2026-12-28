@@ -25,6 +25,7 @@ import { installToolKind } from "../tool-kind-bridge.ts";
 import { hasLegacyToolStreamOwner, installToolStreamBridge } from "../tool-stream-bridge.ts";
 import { resolveToolRowKind } from "../tool-stream-display.ts";
 import type { SidebarContent } from "./chat-sidebar.ts";
+import { renderToolDiffBlock, renderToolDiffStat, toolCardDiff } from "./chat-tool-diff.ts";
 
 if (typeof window !== "undefined") {
   installToolKind(window);
@@ -298,6 +299,7 @@ function renderCollapsedToolSummary(params: {
   isError?: boolean;
   live?: boolean;
   onToggleExpanded: () => void;
+  diff?: ReturnType<typeof toolCardDiff>;
 }) {
   const { label, icon, name, toolName, toolArgs, expanded, isError, live, onToggleExpanded } =
     params;
@@ -332,6 +334,7 @@ function renderCollapsedToolSummary(params: {
             >${localizedToolDetail(displayName)}</span
           >`
         : nothing}
+      ${renderToolDiffStat(params.diff ?? null)}
     </button>
   `;
 }
@@ -411,6 +414,7 @@ export function renderToolCard(
         expanded: opts.expanded,
         isError,
         live: opts.toolRowLive,
+        diff: isError ? null : toolCardDiff(card),
         onToggleExpanded: () => opts.onToggleExpanded(card.id),
       })}
       ${opts.expanded
@@ -444,6 +448,8 @@ export function renderExpandedToolCardContent(
   const hasOutput = Boolean(card.outputText?.trim());
   const hasInput = Boolean(card.inputText?.trim());
   const isError = isToolCardError(card);
+  // A file change reads as added and removed lines instead of its raw arguments.
+  const diff = toolCardDiff(card);
   const canOpenSidebar = Boolean(onOpenSidebar);
   const fullMessageRequest = buildToolSidebarFullMessageRequest(card, sessionKey);
   const previewSidebarContent =
@@ -491,12 +497,14 @@ export function renderExpandedToolCardContent(
             </div>
           `
         : nothing}
-      ${hasInput
-        ? renderToolDataBlock({
-            label: localizedChromeLabel("Tool input"),
-            text: card.inputText!,
-          })
-        : nothing}
+      ${diff
+        ? renderToolDiffBlock(diff)
+        : hasInput
+          ? renderToolDataBlock({
+              label: localizedChromeLabel("Tool input"),
+              text: card.inputText!,
+            })
+          : nothing}
       ${hasOutput
         ? card.preview
           ? html`${visiblePreview} ${renderRawOutputToggle(card.outputText!)}`
