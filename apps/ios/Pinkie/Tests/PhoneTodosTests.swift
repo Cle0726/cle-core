@@ -42,4 +42,14 @@ struct PhoneTodosTests {
         #expect(store.items.count == 1)
         #expect(store.items.first?.remoteId == "one")
     }
+
+    @Test func sameTitleAtDifferentTimesOnlyHidesTheDeliveredLine() throws {
+        let at = try TodoTime.parse("2027-03-01 13:00").0
+        let due = try TodoTime.parse("2027-03-01 15:00").0
+        let item = Todo(fields: TodoFields(title: "作业", due: due, timed: true, remind: [at]), createdAt: 1)
+        let card = PinkieCard(id: "card", kind: "notice", title: "两件事", body: "作业：今天 15:00截止\n作业：明天 15:00截止", at: at)
+        let shown = TodoNotifications.filter(card, items: [item], delivered: ["todo-\(item.id)-\(at)"])
+        #expect(shown?.body == "作业：明天 15:00截止")
+        #expect(TodoNotifications.filter(card, items: [item], delivered: []) == card)
+    }
 }
