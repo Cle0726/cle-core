@@ -36,7 +36,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -190,7 +189,7 @@ internal fun <T : Any> Arrival(
  * Kept as a no-op because wrapping the full-screen message list in CompositingStrategy.Offscreen
  * with BlendMode.DstIn triggers SwiftShader Vulkan crashes under night mode and live animations.
  */
-@Suppress(UNUSED_PARAMETER)
+@Suppress("UNUSED_PARAMETER")
 internal fun Modifier.fadeEdges(
   topClear: Dp,
   topFade: Dp,
