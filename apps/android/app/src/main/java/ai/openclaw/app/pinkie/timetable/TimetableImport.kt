@@ -203,8 +203,10 @@ class TimetableImport(
   }
 
   /** What each question means when it is waved away. */
-  fun dismiss(question: ImportQuestion) =
-    reply(question, if (question is ImportQuestion.Say || question is ImportQuestion.Review) JsonPrimitive(false) else JsonNull)
+  fun dismiss(question: ImportQuestion) {
+    val no = question is ImportQuestion.Say || question is ImportQuestion.Review
+    reply(question, if (no) JsonPrimitive(false) else JsonNull)
+  }
 
   /** Stops waiting for the model. */
   fun cancel(why: String? = null) {
@@ -272,7 +274,6 @@ class TimetableImport(
     _state.value = _state.value.copy(message = null)
     ask(ImportQuestion.Review(id, data.text("title"), data.text("text"), data.text("confirm").ifBlank { "存下来" }))
   }
-
 
   private fun ask(question: ImportQuestion) {
     _state.value = _state.value.copy(question = question)
@@ -432,8 +433,10 @@ class TimetableImport(
   }
 }
 
-private fun fingerprint(text: String): String =
-  MessageDigest.getInstance("SHA-256").digest(text.toByteArray()).joinToString("") { "%02x".format(it) }
+private fun fingerprint(text: String): String {
+  val digest = MessageDigest.getInstance("SHA-256").digest(text.toByteArray())
+  return digest.joinToString("") { "%02x".format(it) }
+}
 
 private fun JsonObject.text(name: String): String = (this[name] as? JsonPrimitive)?.contentOrNull.orEmpty()
 

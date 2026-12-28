@@ -284,7 +284,13 @@ private fun QuestionSheet(
           verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
           question.text.split('\n').filter { it.isNotBlank() }.forEach { line ->
-            Text(line, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.fillMaxWidth().clip(Radii.cell).background(LocalGlass.current.cell).padding(horizontal = 14.dp, vertical = 10.dp))
+            val cell =
+              Modifier
+                .fillMaxWidth()
+                .clip(Radii.cell)
+                .background(LocalGlass.current.cell)
+                .padding(horizontal = 14.dp, vertical = 10.dp)
+            Text(line, style = MaterialTheme.typography.bodyMedium, modifier = cell)
           }
         }
         MainPill(question.confirm, modifier = Modifier.fillMaxWidth().padding(top = 16.dp)) { onAnswer(JsonPrimitive(true)) }
