@@ -128,6 +128,31 @@ class PhoneTodosTest {
   }
 
   @Test
+  fun malformedActionKeepsOrdinaryAnswerWithoutClaimingSuccess() {
+    val answer = "明天是周二。"
+    assertEquals(answer, todos.keepFrom("$answer\n<todo>{}</todo>"))
+    assertEquals("$answer\n没记上。", todos.keepFrom("$answer 已记下了。\n<todo>{"))
+    assertEquals("可以记下这个公式。", todos.keepFrom("可以记下这个公式。"))
+    assertTrue(todos.lastSaved.value.isEmpty())
+    assertTrue(titles.isEmpty())
+  }
+
+  @Test
+  fun oneReplyIsOneDurableChange() {
+    var writes = 0
+    val store = PhoneTodos(File(folder.root, "todos.json"), onChange = { writes++ }) { now }
+    val first = """<todo>{"title":"一"}</todo>"""
+    val second = """<todo>{"title":"二"}</todo>"""
+    store.keepFrom("$first\n<todo>{}</todo>")
+    assertEquals(0, writes)
+    store.keepFrom("$first\n$second")
+    assertEquals(1, writes)
+    assertEquals(2, store.lastSaved.value.size)
+    val restored = open().items.value
+    assertEquals(setOf("一", "二"), restored.map { it.title }.toSet())
+  }
+
+  @Test
   fun removalCanBeTakenBack() {
     val added = todos.add("取快递").after
     val removed = todos.remove(added.id)!!
