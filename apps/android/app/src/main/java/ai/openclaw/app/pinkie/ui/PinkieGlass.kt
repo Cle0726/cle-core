@@ -519,7 +519,7 @@ internal val LocalCover = staticCompositionLocalOf<Cover?> { null }
 internal fun Modifier.outOfFocus(cover: Cover): Modifier {
   val context = LocalContext.current
   val modest = remember(context) { context.getSystemService(ActivityManager::class.java)?.isLowRamDevice == true }
-  if (modest) return this
+  if (modest || cover.depth <= 0.001f) return this
   return graphicsLayer {
     val radius = 14.dp.toPx() * cover.depth
     renderEffect = if (radius > 0.5f) BlurEffect(radius, radius, TileMode.Clamp) else null
