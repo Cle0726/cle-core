@@ -139,6 +139,9 @@ final class PinkieFeelTests: XCTestCase {
     /// The everyday moves on the home screen, one after another, slow enough to cut apart.
     private func homeTour() {
         self.mark("tour-menu")
+        // With sub-chats on the server the corner opens their drawer, and the menu is inside it.
+        let rooms = self.app.buttons["子聊天"]
+        if self.tapIfThere(rooms, 2) { self.pause() }
         if self.tapIfThere(self.app.buttons["菜单"]) { self.pause(); self.pullDownSheet() }
         self.mark("tour-chats")
         if self.tapIfThere(self.app.buttons.matching(NSPredicate(format: "label CONTAINS '电脑在线'")).firstMatch) { self.pause(); self.pullDownSheet() }
@@ -178,7 +181,9 @@ final class PinkieFeelTests: XCTestCase {
         top.press(forDuration: 0.05, thenDragTo: bottom)
         Thread.sleep(forTimeInterval: 0.6)
         // A tall sheet needs a second pull.
-        if !self.app.buttons["菜单"].isHittable { top.press(forDuration: 0.05, thenDragTo: bottom) }
+        let rooms = self.app.buttons["子聊天"]
+        let corner = rooms.exists ? rooms : self.app.buttons["菜单"]
+        if !corner.isHittable { top.press(forDuration: 0.05, thenDragTo: bottom) }
         self.pause()
     }
 }
