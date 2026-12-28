@@ -10,7 +10,7 @@ final class PinkieFeelTests: XCTestCase {
     override func setUp() async throws {
         self.continueAfterFailure = true
         self.app = XCUIApplication()
-        self.app.launchArguments += ["-pinkie.noStrongPassword", "YES"]
+        self.app.launchArguments += ["-pinkie.noStrongPassword", "YES", "-pinkie.letter.read", "YES"]
         self.addUIInterruptionMonitor(withDescription: "system permissions") { alert in
             for label in ["Allow", "OK", "允许", "好"] where alert.buttons[label].exists {
                 alert.buttons[label].tap()
