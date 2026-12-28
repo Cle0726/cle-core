@@ -38,6 +38,18 @@ final class UpdateFlowTests: XCTestCase {
         }
     }
 
+    /// A tap made while the page is still settling is sometimes lost on a slow Mac: tap until the field has it.
+    private func write(_ text: String, into field: XCUIElement) {
+        let focused = NSPredicate(format: "hasKeyboardFocus == true")
+        for _ in 0..<3 {
+            field.tap()
+            if XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: focused, object: field)], timeout: 5) == .completed {
+                break
+            }
+        }
+        field.typeText(text)
+    }
+
     /// Signs in when the sign-in page is up; the session outlives restarts and the second run.
     private func signIn(_ title: XCUIElement) {
         let name = self.app.textFields["账号或邮箱"]
@@ -45,11 +57,8 @@ final class UpdateFlowTests: XCTestCase {
         // The name is written by hand when the page opens; wait for it to finish.
         Thread.sleep(forTimeInterval: 3)
         XCTAssertFalse(title.exists, "登录页上不该有提醒")
-        name.tap()
-        name.typeText("studio")
-        let password = self.app.secureTextFields["密码"]
-        password.tap()
-        password.typeText("pinkie-test\n")
+        self.write("studio", into: name)
+        self.write("pinkie-test\n", into: self.app.secureTextFields["密码"])
         self.dismissSystemOffers()
     }
 
