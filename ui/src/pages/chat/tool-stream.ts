@@ -1,6 +1,7 @@
 // Control UI module implements app tool stream behavior.
 import { stripInlineDirectiveTagsForDelivery } from "../../../../src/utils/directive-tags.js";
 import type { ChatStreamSegment } from "../../lib/chat/chat-types.ts";
+import { isFileChangeTool } from "../../lib/chat/tool-diff.ts";
 import { formatUnknownText, truncateText } from "../../lib/format.ts";
 import type { SessionCapability } from "../../lib/sessions/index.ts";
 import { uiSessionEventMatches } from "../../lib/sessions/session-key.ts";
@@ -38,6 +39,8 @@ export type ToolStreamEntry = {
   name: string;
   args?: unknown;
   output?: string;
+  /** Set for file changes only, so a failed edit is not shown as applied mid-run. */
+  isError?: boolean;
   startedAt: number;
   updatedAt: number;
   message: Record<string, unknown>;
@@ -254,6 +257,7 @@ function buildToolStreamMessage(entry: ToolStreamEntry): Record<string, unknown>
       type: "toolresult",
       name: entry.name,
       text: entry.output,
+      ...(entry.isError === undefined ? {} : { isError: entry.isError }),
     });
   }
   return {
@@ -757,6 +761,10 @@ export function handleAgentEvent(host: ToolStreamHost, payload?: AgentEventPaylo
       entry.output = output || undefined;
     }
     entry.updatedAt = now;
+  }
+
+  if (phase === "result" && typeof data.isError === "boolean" && isFileChangeTool(name)) {
+    entry.isError = data.isError;
   }
 
   entry.message = buildToolStreamMessage(entry);
