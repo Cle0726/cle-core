@@ -583,6 +583,12 @@ export function pinkieTimelineRows<T>(entry: { key: string }, rows: T[]): T[] {
   return view.open ? rows.slice(-view.count) : [];
 }
 
+let timelineViewVersion = 0;
+
+export function pinkieTimelineViewVersion(): number {
+  return timelineViewVersion;
+}
+
 function pinkieTimelineUpdate(target: EventTarget | null, update: () => void): unknown {
   const pane = (target as Element | null)?.closest?.("openclaw-chat-pane") as unknown as
     | HistoryPane
@@ -590,6 +596,7 @@ function pinkieTimelineUpdate(target: EventTarget | null, update: () => void): u
     | undefined;
   const render = () => {
     update();
+    timelineViewVersion += 1;
     if (pane?.requestUpdate) {
       pane.requestUpdate();
     } else {
