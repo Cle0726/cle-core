@@ -133,9 +133,9 @@ internal fun RoomTitle(
         .height(64.dp)
         .jelly(press, down = 0.96f)
         .clickable(interactionSource = press, indication = null, onClickLabel = "返回主对话", onClick = onBack)
-        .padding(horizontal = 12.dp, vertical = 8.dp),
+        .padding(horizontal = 12.dp, vertical = 4.dp),
   ) {
-    Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontFamily = songti, fontWeight = FontWeight.Bold, fontSize = 18.sp, color = colors.ink)
-    Text(if (state == null) "‹ 主对话" else "‹ 主对话 · $state", maxLines = 1, fontFamily = songti, fontSize = 12.sp, color = colors.inkSoft)
+    Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontFamily = songti, fontWeight = FontWeight.Bold, fontSize = 18.sp, lineHeight = 24.sp, color = colors.ink)
+    Text(if (state == null) "‹ 主对话" else "‹ 主对话 · $state", maxLines = 1, fontFamily = songti, fontSize = 12.sp, lineHeight = 16.sp, color = colors.inkSoft)
   }
 }
