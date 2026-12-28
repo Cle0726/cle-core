@@ -4,9 +4,11 @@ import ai.openclaw.app.NodeApp
 import ai.openclaw.app.pinkie.timetable.Lesson
 import ai.openclaw.app.pinkie.timetable.School
 import ai.openclaw.app.pinkie.timetable.SchoolAdapter
+import ai.openclaw.app.pinkie.timetable.SchoolScripts
 import ai.openclaw.app.pinkie.timetable.SchoolStatus
 import ai.openclaw.app.pinkie.timetable.Timetable
 import ai.openclaw.app.pinkie.timetable.parseTime
+import android.graphics.BitmapFactory
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -46,7 +48,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -120,7 +128,16 @@ internal fun TimetableScreen(
         },
       )
     choosing -> SchoolsScreen(app = app, onBack = { choosing = false }, onPick = { school, adapter -> source = school to adapter })
-    else -> WeekScreen(app = app, panel = panel, onPanel = { panel = it }, onImport = { choosing = true }, onClose = onClose)
+    else ->
+      WeekScreen(app = app, panel = panel, onPanel = { panel = it }, onImport = { choosing = true }, onClose = onClose, onReview = {
+        // Straight to the school the change came from.
+        val last = app.schools.last
+        val found =
+          SchoolScripts(app.assets).schools().firstOrNull { it.id == last?.id }?.let { school ->
+            school.adapters.firstOrNull { it.script == last?.script }?.let { school to it }
+          }
+        if (found != null) source = found else choosing = true
+      })
   }
 }
 
@@ -131,6 +148,7 @@ private fun WeekScreen(
   onPanel: (TimetablePanel?) -> Unit,
   onImport: () -> Unit,
   onClose: () -> Unit,
+  onReview: () -> Unit,
 ) {
   val saved by app.timetable.state.collectAsState()
   val now by produceState(LocalDateTime.now()) {
@@ -156,9 +174,11 @@ private fun WeekScreen(
   if (saved.courses.isNotEmpty()) AskForReminders()
   Box(modifier = Modifier.fillMaxSize()) {
     Backdrop(modifier = Modifier.hazeSource(behind)) {
+      if (saved.courses.isNotEmpty()) QuietMargin()
       Column(modifier = Modifier.fillMaxSize().statusBarsPadding().padding(top = 68.dp)) {
         if (saved.courses.isEmpty()) {
-          Column(modifier = Modifier.fillMaxSize().padding(horizontal = 28.dp), verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically)) {
+          // Low on the page: the middle belongs to the picture.
+          Column(modifier = Modifier.fillMaxSize().navigationBarsPadding().padding(start = 28.dp, end = 28.dp, bottom = 72.dp), verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.Bottom)) {
             MainPill(text = "从学校导入", modifier = Modifier.fillMaxWidth(), onClick = onImport)
             QuietPill(text = "手动加课", modifier = Modifier.fillMaxWidth()) { onPanel(TimetablePanel.NewCourse) }
           }
@@ -185,7 +205,12 @@ private fun WeekScreen(
       Column(modifier = Modifier.weight(1f)) {
         Text("课表", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
         school.line()?.let { line ->
-          Text(line, style = MaterialTheme.typography.labelMedium, color = LocalGlass.current.inkSoft, modifier = Modifier.clickable(enabled = school.lostSignIn, onClick = onImport))
+          Text(
+            line,
+            style = MaterialTheme.typography.labelMedium,
+            color = if (school.lostSignIn || school.changed) MaterialTheme.colorScheme.primary else LocalGlass.current.inkSoft,
+            modifier = Modifier.clickable(enabled = school.lostSignIn || school.changed, onClick = if (school.lostSignIn) onImport else onReview),
+          )
         }
       }
       RoundButton(PocketGlyph.MoreHoriz, "更多", behind) { onPanel(TimetablePanel.More) }
@@ -194,9 +219,37 @@ private fun WeekScreen(
   }
 }
 
+/** Behind the section numbers the picture fades into its own paper colour, so that they stay readable. */
+@Composable
+private fun QuietMargin() {
+  val dark = isSystemInDarkTheme()
+  val light = PinkieSkin.light
+  val resources = LocalContext.current.resources
+  // The colour of the paper at each height, taken from a stretch where nothing is painted.
+  val paper =
+    remember(light) {
+      val small = BitmapFactory.decodeResource(resources, light.artwork, BitmapFactory.Options().apply { inSampleSize = 32 })
+      Brush.verticalGradient(List(small.height) { Color(small.getPixel(small.width * 55 / 100, it)) })
+    }
+  val under = Brush.verticalGradient(light.stops(dark))
+  Box(
+    Modifier
+      .fillMaxSize()
+      .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+      .drawBehind {
+        // The same two layers as the backdrop, so that no edge shows where the wash ends.
+        drawRect(under)
+        drawRect(paper, alpha = if (dark) 0.105f else 1f)
+        val fade = Brush.horizontalGradient(0f to Color.Black.copy(alpha = 0.94f), 0.6f to Color.Black.copy(alpha = 0.82f), 1f to Color.Transparent, endX = 84.dp.toPx())
+        drawRect(fade, blendMode = BlendMode.DstIn)
+      },
+  )
+}
+
 private fun SchoolStatus.line(): String? =
   when {
     lostSignIn -> "教务系统要重新登录"
+    changed -> "课表有变动，点这里核对"
     checking -> "正在更新…"
     checkedAt == 0L -> null
     else -> {

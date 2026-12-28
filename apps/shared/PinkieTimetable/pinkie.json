@@ -26,5 +26,19 @@
     "by": "Pinkie"
    }
   ]
+ },
+ {
+  "id": "any_jiaowu",
+  "name": "其他学校",
+  "initial": "Q",
+  "adapters": [
+   {
+    "name": "自动找课表",
+    "script": "PINKIE-any.js",
+    "url": "",
+    "note": "",
+    "by": "Pinkie"
+   }
+  ]
  }
 ]

@@ -20,6 +20,9 @@ final class SchoolSite: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
     var address = ""
     private(set) var loading = false
     private(set) var desktop = false
+    /// The page did not come: no network, or nobody at that address.
+    private(set) var unreachable = false
+    @ObservationIgnored private var failed: URL?
     var notice: Notice?
     @ObservationIgnored let view: WKWebView
     /// Where the user went in, before the school sent them on.
@@ -73,6 +76,11 @@ final class SchoolSite: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         self.view.load(URLRequest(url: url))
     }
 
+    /// The page that did not come, again; a failed first load leaves nothing to reload.
+    func retry() {
+        if let failed { self.view.load(URLRequest(url: failed)) } else { self.view.reload() }
+    }
+
     /// The code on the page goes to the photos: a phone cannot scan its own screen.
     func saveCode() async -> Bool {
         guard let picture = try? await self.view.takeSnapshot(configuration: nil),
@@ -113,6 +121,8 @@ final class SchoolSite: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
 
     func webView(_ view: WKWebView, didFinish _: WKNavigation!) {
         self.loading = false
+        self.unreachable = false
+        self.failed = nil
         self.address = view.url?.absoluteString ?? self.address
         self.keepSignIn()
     }
@@ -123,8 +133,10 @@ final class SchoolSite: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
     private func stopped(_ error: Error) {
         self.loading = false
         guard (error as? URLError)?.code != .cancelled, (error as NSError).domain == NSURLErrorDomain else { return }
+        NSLog("PinkieTimetable: page not opened: %@", error.localizedDescription)
         if self.quiet { return }
-        self.notice = Notice(text: "网页没有打开，请检查网络和网址。", yes: "好", no: nil) { _ in }
+        self.failed = (error as? URLError)?.failingURL ?? URL(string: self.entrance)
+        self.unreachable = true
     }
 
     /// iOS drops sign-ins without an expiry when the app closes. Giving them one keeps the user signed in.
