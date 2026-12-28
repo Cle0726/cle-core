@@ -75,6 +75,7 @@ import {
   resolveCollapsedToolDetail,
   shouldToggleSelectableDisclosure,
 } from "./chat-tool-cards.ts";
+import { renderToolDiffStat, toolCardDiff } from "./chat-tool-diff.ts";
 import { checkpointHitFor, renderCheckpointButton } from "./checkpoint-view.ts";
 import { renderNativeAssistantActions } from "./message-actions-view.ts";
 
@@ -2715,6 +2716,9 @@ export function renderGroupedMessage(
                   : toolPreview
                     ? html`<span class="chat-tool-msg-summary__preview">${toolPreview}</span>`
                     : nothing}
+                ${renderToolDiffStat(
+                  singleToolCard && !toolMessageHasError ? toolCardDiff(singleToolCard) : null,
+                )}
               </button>
               ${toolMessageExpanded
                 ? html`

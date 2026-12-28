@@ -87,6 +87,10 @@ export const EXACT_PHRASES: ReadonlyMap<string, string> = new Map<string, string
   ["Tool call", "工具小帮手出场"],
   ["Tool result", "工具小帮手回信"],
   ["Tool input", "碧琪收到的小任务"],
+  ["New file", "新建文件"],
+  ["Deleted file", "删除文件"],
+  ["Whole file written", "写入整个文件"],
+  ["Applied to every match", "所有对得上的地方都这样改"],
   ["Tool output", "工具结果"],
   ["Tool error", "这一步碰到一点彩带小状况"],
   ["Tool Access", "工具小帮手通行证"],
@@ -336,6 +340,15 @@ export function localizedChromeValue(value: string, element?: ScopeElement | nul
   const duplicateCount = value.match(/^(\d+) consecutive identical messages collapsed$/i);
   if (duplicateCount) {
     return `连续 ${duplicateCount[1]} 条相同消息已折叠`;
+  }
+  // The line count beside a whole-file write; the step's own label already says it wrote.
+  const lineCount = value.match(/^(\d+) written lines$/);
+  if (lineCount) {
+    return `${lineCount[1]} 行`;
+  }
+  const linesHidden = value.match(/^(\d+) more lines not shown$/);
+  if (linesHidden) {
+    return `还有 ${linesHidden[1]} 行没显示`;
   }
   const messageContext = value.match(/^Message context for (.+)$/i);
   if (messageContext) {

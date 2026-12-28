@@ -1718,6 +1718,109 @@ describe("grouped chat rendering", () => {
     ]);
   });
 
+  it("shows a file change as removed and added lines instead of raw arguments", () => {
+    const container = document.createElement("div");
+    const message = {
+      id: "assistant-diff",
+      role: "assistant",
+      toolCallId: "call-diff",
+      content: [
+        {
+          type: "toolcall",
+          id: "call-diff",
+          name: "code_edit",
+          arguments: { path: "src/a.ts", old_text: "keep\nold\n", new_text: "keep\nnew\nmore\n" },
+        },
+        { type: "toolresult", id: "call-diff", name: "code_edit", text: "已改 src/a.ts" },
+      ],
+      timestamp: Date.now(),
+    };
+    renderAssistantMessage(container, message, { isToolMessageExpanded: () => false });
+    expect(container.querySelector(".chat-tool-diffstat__add")?.textContent).toBe("+2");
+    expect(container.querySelector(".chat-tool-diffstat__del")?.textContent).toBe("−1");
+
+    renderAssistantMessage(container, message, { isToolMessageExpanded: () => true });
+    expect(
+      Array.from(container.querySelectorAll(".chat-tool-diff__line")).map(
+        (line) =>
+          `${line.getAttribute("data-kind")}:${line.querySelector(".chat-tool-diff__text")?.textContent}`,
+      ),
+    ).toEqual(["ctx:keep", "del:old", "add:new", "add:more"]);
+    expect(
+      Array.from(container.querySelectorAll(".chat-tool-card__block-label")).map(
+        (label) => label.textContent,
+      ),
+    ).toEqual(["Tool output"]);
+  });
+
+  it("keeps the raw arguments and no line counts for a failed file change", () => {
+    const container = document.createElement("div");
+    const message = {
+      id: "assistant-diff-failed",
+      role: "assistant",
+      toolCallId: "call-diff-failed",
+      content: [
+        {
+          type: "toolcall",
+          id: "call-diff-failed",
+          name: "edit",
+          arguments: { path: "a.ts", edits: [{ oldText: "x", newText: "y" }] },
+        },
+        {
+          type: "toolresult",
+          id: "call-diff-failed",
+          name: "edit",
+          text: "Could not find the text",
+          isError: true,
+        },
+      ],
+      timestamp: Date.now(),
+    };
+    renderAssistantMessage(container, message, { isToolMessageExpanded: () => true });
+    expect(container.querySelector(".chat-tool-diff")).toBeNull();
+    expect(container.querySelector(".chat-tool-diffstat")).toBeNull();
+    expect(container.querySelector(".chat-tool-card__block code")?.textContent).toContain('"edits"');
+  });
+
+  it("reads an apply_patch call file by file", () => {
+    const container = document.createElement("div");
+    const input = [
+      "*** Begin Patch",
+      "*** Add File: n.txt",
+      "+hello",
+      "*** Update File: a.txt",
+      "@@",
+      " ",
+      "-old",
+      "+new",
+      "*** Delete File: gone.txt",
+      "*** End Patch",
+    ].join("\n");
+    renderAssistantMessage(
+      container,
+      {
+        id: "assistant-patch",
+        role: "assistant",
+        toolCallId: "call-patch",
+        content: [
+          { type: "toolcall", id: "call-patch", name: "apply_patch", arguments: { input } },
+        ],
+        timestamp: Date.now(),
+      },
+      { isToolMessageExpanded: () => true },
+    );
+    expect(
+      Array.from(container.querySelectorAll(".chat-tool-diff__file")).map((file) => [
+        file.getAttribute("data-action"),
+        file.querySelectorAll(".chat-tool-diff__line").length,
+      ]),
+    ).toEqual([
+      ["create", 1],
+      ["edit", 3],
+      ["delete", 0],
+    ]);
+  });
+
   it("classifies a standalone historical build call without guessing from its output", () => {
     const container = document.createElement("div");
     const message = {
