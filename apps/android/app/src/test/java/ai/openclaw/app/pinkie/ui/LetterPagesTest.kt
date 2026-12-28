@@ -30,6 +30,12 @@ class LetterPagesTest {
   }
 
   @Test
+  fun aLongTagKeepsTheFileExtensionAndDoesNotSplitAnEmoji() {
+    assertEquals("清单.pdf", attachmentLabel("清单.pdf"))
+    assertEquals("12345🎈…\nxyz.txt", attachmentLabel("12345🎈_long_name_xyz.txt"))
+  }
+
+  @Test
   fun replyLeavesAMarginOnPhonesAndStopsGrowingOnTablets() {
     assertEquals(295.2f, bubbleWidthFor(360.dp).value, 0.1f)
     assertEquals(319.8f, bubbleWidthFor(390.dp).value, 0.1f)

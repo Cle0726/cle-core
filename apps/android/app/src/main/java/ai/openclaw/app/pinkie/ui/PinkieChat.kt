@@ -80,6 +80,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -590,6 +591,13 @@ internal fun ReturnedLetter(message: String) {
   }
 }
 
+internal fun attachmentLabel(name: String): String {
+  if (name.codePointCount(0, name.length) <= 14) return name
+  val start = name.offsetByCodePoints(0, 6)
+  val end = name.offsetByCodePoints(name.length, -7)
+  return name.take(start) + "…\n" + name.substring(end)
+}
+
 @Composable
 private fun AttachmentPrint(
   file: PendingAttachment,
@@ -611,7 +619,7 @@ private fun AttachmentPrint(
       )
     } else {
       Column(Modifier.width(178.dp).parcelTag().padding(start = 32.dp, end = Space.L, top = Space.M, bottom = Space.M)) {
-        Text(file.fileName, color = colors.ink, fontFamily = songti, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(attachmentLabel(file.fileName), color = colors.ink, fontFamily = songti, maxLines = 2, overflow = TextOverflow.Ellipsis)
         Text(Formatter.formatShortFileSize(LocalContext.current, file.byteCount().toLong()), style = MaterialTheme.typography.bodySmall, color = colors.inkSoft)
       }
     }
@@ -892,8 +900,12 @@ private fun Composer(
       }
     }
     if (attachments.isNotEmpty()) {
-      LazyRow(Modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = Space.S)) {
-        items(attachments.toList(), key = { it.id }) { file -> AttachmentPrint(file) { draft.remove(file) } }
+      val prints = attachments.toList()
+      val strip = rememberLazyListState()
+      // A collapsed toolbar can leave the new tag's remove button beyond the viewport.
+      LaunchedEffect(prints.last().id) { strip.scrollToItem(prints.lastIndex) }
+      LazyRow(Modifier.fillMaxWidth(), state = strip, contentPadding = PaddingValues(horizontal = Space.S)) {
+        items(prints, key = { it.id }) { file -> AttachmentPrint(file) { draft.remove(file) } }
       }
     }
     Row(verticalAlignment = Alignment.Bottom) {
