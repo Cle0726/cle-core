@@ -55,6 +55,15 @@ class TimetableImportTest {
        {"name":"实验","teacher":null,"position":"楼5","day":2,"isCustomTime":true,"customStartTime":"18:30","customEndTime":"20:55","weeks":[2]}]"""
 
   @Test
+  fun theBrowsersOwnWordsAreNotShown() {
+    assertEquals("网络不通，没有读到课表", plainTrouble("没有读到课表：Failed to fetch"))
+    assertEquals("网络不通，没有读到课表", plainTrouble("导入出错：Load failed"))
+    assertEquals("这一页没读出来，换到课表页再试", plainTrouble("Cannot read properties of null (reading 'x')"))
+    assertNull(plainTrouble("请打开 jwgl.xxx.edu.cn 的 Web VPN"))
+    assertNull(plainTrouble("教务系统没有回应（500）"))
+  }
+
+  @Test
   fun keepsWhatTheSchoolScriptFinds() {
     importing.begin()
     send("courses", classes)

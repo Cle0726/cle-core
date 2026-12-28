@@ -121,31 +121,35 @@ def look():
     sh('cmd', 'jobscheduler', 'run', '-f', APP, '41001')
 
 
-def online():
-    # The emulator's network comes up a while after the emulator does; a page opened before that does not load.
-    end = time.time() + 60
-    while time.time() < end and 'bytes from' not in sh('ping', '-c', '1', '-W', '2', '10.0.2.2', check=False):
-        time.sleep(2)
-
-
 def as_root():
     adb('root', check=False)
     time.sleep(3)
     adb('wait-for-device')
 
 
-def import_from(site):
+def import_from(site, go=None):
     press('^从学校导入$')
     # Not on the list: the general systems are.
     type_in('^搜学校$', 'nosuchschool')
     press('^正方教务')
-    go_to(site)
+    (go or go_to)(site)
 
 
-def go_to(site):
+def enter(site):
     type_in('^教务网址$|^http', site)
     time.sleep(1)
     sh('input', 'keyevent', 'KEYCODE_ENTER')
+
+
+def go_to(site):
+    enter(site)
+    # The emulator is now and then without a network for a while after it starts.
+    for _ in range(4):
+        time.sleep(3)
+        if not any(label(n) == '网页打不开' for n in nodes()):
+            return
+        time.sleep(10)
+        press('^重试$')
 
 
 server = fake_school.start()
@@ -158,11 +162,22 @@ sh('settings', 'put', 'global', 'auto_time', '0')
 sh('settings', 'put', 'global', 'auto_time_zone', '0')
 sh('cmd', 'alarm', 'set-timezone', 'Asia/Shanghai')
 set_clock('030106302027.00')  # a Monday
-online()
 
 open_timetable()
 wait('^从学校导入$', 60)
 shot('1-empty')
+
+# Nobody is at this address: said in Chinese, with a way to try again.
+import_from('http://10.0.2.2:8799/', enter)
+wait('^网页打不开$')
+wait('^重试$')
+time.sleep(1)
+shot('0-unreachable')
+press('^重试$')
+wait('^网页打不开$')
+print('ok: a page that does not come is said so and can be tried again')
+
+open_timetable()
 import_from(SITE + '/qr')
 wait('^微信扫码登录后自动导入$')
 time.sleep(3)  # longer than a page needs to count as signed in
@@ -182,7 +197,17 @@ wait('教务系统登录')
 shot('2-school-sign-in')
 type_in('^学号$', fake_school.NAME)
 type_in('^密码$', fake_school.SECRET)
+# The network drops while the classes are being read.
+fake_school.down.append(1)
 press('^登 ?录$')
+wait('^网络不通，没有读到课表$')
+wait('^重试$')
+time.sleep(1)
+shot('2b-offline')
+assert not any('Failed to fetch' in label(n) for n in nodes())
+fake_school.down.clear()
+press('^重试$')
+print('ok: a reading cut off is said in Chinese, and trying again reads on')
 # Nothing to press: signed in is enough.
 press('^2026-2027$')
 wait('^第一学期$')
@@ -197,14 +222,15 @@ time.sleep(1)
 shot('5-week')
 print('ok: signed in once, imported, five classes on the page')
 
-# The colour set with the most painted at the left edge: the section numbers still have to read.
-wear('Pine')
-for night, name in (('no', '5-week-pine'), ('yes', '5-week-pine-night')):
-    sh('cmd', 'uimode', 'night', night)
-    open_timetable()
-    wait('^高等数学$')
-    time.sleep(2)
-    shot(name)
+# The other colour sets: the section numbers still have to read over each picture.
+for light in ('Pine', 'Mist', 'Iris'):
+    wear(light)
+    for night, suffix in (('no', ''), ('yes', '-night')):
+        sh('cmd', 'uimode', 'night', night)
+        open_timetable()
+        wait('^高等数学$')
+        time.sleep(2)
+        shot(f'5-week-{light.lower()}{suffix}')
 sh('cmd', 'uimode', 'night', 'no')
 wear('Folio')
 open_timetable()
@@ -435,6 +461,5 @@ shot('11-new-class-night')
 
 sh('cmd', 'connectivity', 'airplane-mode', 'disable')
 time.sleep(10)
-online()
 another_school()
 print('all passed')

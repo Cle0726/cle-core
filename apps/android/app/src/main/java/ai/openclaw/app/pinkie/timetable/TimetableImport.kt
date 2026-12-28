@@ -1,6 +1,7 @@
 package ai.openclaw.app.pinkie.timetable
 
 import ai.openclaw.app.pinkie.PinkieException
+import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
@@ -78,6 +79,19 @@ interface TableWatch {
     timetable: Timetable,
   )
 }
+
+private val offline = Regex("failed to fetch|load failed|networkerror|network request failed|net::err_|network connection was lost|appears to be offline|timed out|could not connect", RegexOption.IGNORE_CASE)
+
+// Three words in a row: a sentence of the browser's, not a menu's name or an address inside a Chinese one.
+private val foreign = Regex("[A-Za-z']+(?: +[A-Za-z']+){2,}")
+
+/** What to say instead when a script or the system passes on an English error; null when [said] can be shown. */
+internal fun plainTrouble(said: String): String? =
+  when {
+    offline.containsMatchIn(said) -> "网络不通，没有读到课表"
+    foreign.containsMatchIn(said) -> "这一页没读出来，换到课表页再试"
+    else -> null
+  }
 
 data class ImportState(
   val running: Boolean = false,
@@ -162,13 +176,16 @@ class TimetableImport(
     val id = (message["id"] as? JsonPrimitive)?.contentOrNull
     val data = message["data"] as? JsonObject ?: return
     when ((message["action"] as? JsonPrimitive)?.contentOrNull) {
-      "toast" -> _state.value = _state.value.copy(message = data.text("text"))
+      "toast" -> tell(data.text("text"))
       "alert" ->
-        if (who == Asking.Everything) {
+        if (plainTrouble(data.text("text")) != null) {
+          tell(data.text("text"))
+          resolve(id ?: return, true, JsonPrimitive(true))
+        } else if (who == Asking.Everything) {
           ask(ImportQuestion.Say(id ?: return, data.text("title"), data.text("text"), data.text("confirm").ifBlank { "确定" }))
         } else {
           // Nearly always "sign in first, then go on"; when it is a complaint, the user can read it.
-          _state.value = _state.value.copy(message = data.text("text"))
+          tell(data.text("text"))
           resolve(id ?: return, true, JsonPrimitive(true))
         }
       "prompt" -> prompt(id ?: return, data)
@@ -181,6 +198,17 @@ class TimetableImport(
       "read" -> read(id ?: return, data.text("text"))
       "check" -> check(id ?: return, data)
       "done" -> finish()
+    }
+  }
+
+  /** What the script says; a failure in the browser's own words becomes a state the user can try again from. */
+  private fun tell(said: String) {
+    val trouble = plainTrouble(said)
+    if (trouble == null) {
+      _state.value = _state.value.copy(message = said)
+    } else {
+      Log.w("PinkieTimetable", said)
+      _state.value = _state.value.copy(trouble = trouble)
     }
   }
 
@@ -252,7 +280,7 @@ class TimetableImport(
           }
         reading = null
         if (said == null) watch?.failed()
-        _state.value = _state.value.copy(reading = false, trouble = why.takeIf { said == null })
+        _state.value = _state.value.copy(reading = false, trouble = (plainTrouble(why) ?: why).takeIf { said == null })
         resolve(id, true, said?.let(::JsonPrimitive) ?: JsonNull)
       }
     reading = id to job

@@ -142,6 +142,7 @@ internal fun TimetableImportScreen(
 
   LaunchedEffect(Unit) {
     page.listen(SchoolScripts(app.assets).signIn()) { origin, message ->
+      if (page.failing) return@listen
       importing.receive(message)
       visit.receive(origin, message)?.let { page.view.evaluateJavascript(it, null) }
       when (pageSays(message)) {
@@ -200,11 +201,16 @@ internal fun TimetableImportScreen(
         if (page.progress < 100) LinearProgressIndicator(progress = { page.progress / 100f }, modifier = Modifier.fillMaxWidth())
       }
       // Without the clip a page's first frame paints over the bar above it.
-      AndroidView(factory = { page.view }, onRelease = { it.destroy() }, modifier = Modifier.fillMaxWidth().weight(1f).clipToBounds())
+      Box(modifier = Modifier.fillMaxWidth().weight(1f).clipToBounds()) {
+        AndroidView(factory = { page.view }, onRelease = { it.destroy() }, modifier = Modifier.fillMaxSize())
+        // The browser's own error page is in English; the line below says it instead.
+        if (page.unreachable) Box(Modifier.matchParentSize().background(LocalGlass.current.base))
+      }
       Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         val line =
           when {
             !page.listens -> "请先更新手机的系统网页组件（WebView）"
+            page.unreachable -> "网页打不开"
             state.reading -> "找到课表，正在读…"
             state.trouble != null -> state.trouble.orEmpty()
             // Saved, and about to leave this page: nothing left to read or to press.
@@ -214,13 +220,13 @@ internal fun TimetableImportScreen(
             scanning -> "微信扫码登录后自动导入"
             else -> "登录后自动导入"
           }
-        Text(line, style = MaterialTheme.typography.bodyMedium, color = if (state.trouble != null) MaterialTheme.colorScheme.error else LocalGlass.current.inkSoft, maxLines = 2)
+        Text(line, style = MaterialTheme.typography.bodyMedium, color = if (state.trouble != null || page.unreachable) MaterialTheme.colorScheme.error else LocalGlass.current.inkSoft, maxLines = 2)
         if (state.reading) {
           LinearProgressIndicator(modifier = Modifier.fillMaxWidth().clip(Radii.cell))
           QuietPill("取消", modifier = Modifier.fillMaxWidth()) { importing.cancel("已取消") }
         }
-        if (state.trouble != null) {
-          MainPill("重试", modifier = Modifier.fillMaxWidth()) { page.view.reload() }
+        if (state.trouble != null || page.unreachable) {
+          MainPill("重试", enabled = page.progress == 100, modifier = Modifier.fillMaxWidth()) { page.view.reload() }
         }
         Column(modifier = Modifier.fillMaxWidth().clip(Radii.cell).background(LocalGlass.current.cell)) {
           SwitchRow("保持登录", on = keep, enabled = true) {
@@ -228,7 +234,7 @@ internal fun TimetableImportScreen(
             app.schools.keep = it
           }
         }
-        if (scanning) {
+        if (scanning && !page.unreachable) {
           MainPill(text = "存二维码，去微信扫", enabled = page.progress == 100, modifier = Modifier.fillMaxWidth()) {
             scope.launch {
               trouble =
@@ -246,7 +252,7 @@ internal fun TimetableImportScreen(
           }
         }
         // Pages that did not give the classes by themselves: the user opens the right one and asks again.
-        if (signedIn && !state.finished && !(state.running && adapter.readsAnywhere) && !state.reading && state.trouble == null) {
+        if (signedIn && !page.unreachable && !state.finished && !(state.running && adapter.readsAnywhere) && !state.reading && state.trouble == null) {
           MainPill(text = "导入课表", enabled = page.progress == 100, modifier = Modifier.fillMaxWidth()) { read(TimetableImport.Asking.Everything) }
         }
       }

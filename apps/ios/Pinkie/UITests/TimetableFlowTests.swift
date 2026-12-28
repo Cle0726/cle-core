@@ -65,7 +65,7 @@ final class TimetableFlowTests: XCTestCase {
         if tip.exists, tip.isHittable { tip.tap() }
     }
 
-    private func openSchool() {
+    private func openSchool(at url: String = "http://127.0.0.1:8765/jwglxt/xtgl/index_initMenu.html") {
         let search = self.app.textFields["搜学校"]
         self.tap(self.app.buttons["从学校导入"]) { search.waitForExistence(timeout: 20) }
         XCTAssertTrue(search.waitForExistence(timeout: 120))
@@ -76,7 +76,7 @@ final class TimetableFlowTests: XCTestCase {
         self.tap(self.see("正方教务")) { address.waitForExistence(timeout: 20) }
         XCTAssertTrue(address.waitForExistence(timeout: 120))
         self.focus(address)
-        address.typeText("http://127.0.0.1:8765/jwglxt/xtgl/index_initMenu.html\n")
+        address.typeText(url + "\n")
     }
 
     /// Tells the stand-in school to do something, past the app.
@@ -116,7 +116,7 @@ final class TimetableFlowTests: XCTestCase {
 
     /// Signs in at the school. A tap the simulator drops leaves a half-filled form or a refusal, so the
     /// page gets another go; the caller still asserts that the terms arrive.
-    private func signIn() {
+    private func signIn(until: String = "2026-2027") {
         for attempt in 0..<3 {
             // Signed in but slow: there is no form left to fill.
             if attempt > 0, !self.app.webViews.textFields["学号"].exists { return }
@@ -124,7 +124,7 @@ final class TimetableFlowTests: XCTestCase {
             self.fill("密码", "pinkie-test")
             self.dismissKeyboardTip()
             self.see("登 录").tap()
-            if self.element("2026-2027").waitForExistence(timeout: 40) { return }
+            if self.element(until).waitForExistence(timeout: 40) { return }
         }
     }
 
@@ -238,10 +238,25 @@ final class TimetableFlowTests: XCTestCase {
         self.open("--no-classes", "--forget-school")
         XCTAssertTrue(self.app.buttons["从学校导入"].waitForExistence(timeout: 60))
         self.shot("t1-empty")
+
+        // Nobody is at this address: said in Chinese, with a way to try again.
+        self.openSchool(at: "http://127.0.0.1:8799/")
+        _ = self.see("网页打不开")
+        XCTAssertTrue(self.app.buttons["重试"].waitForExistence(timeout: 20))
+        self.shot("t1b-unreachable")
+
+        self.open("--no-classes", "--forget-school")
+        XCTAssertTrue(self.app.buttons["从学校导入"].waitForExistence(timeout: 60))
         self.openSchool()
         _ = self.see("教务系统登录")
         self.shot("t2-school-sign-in")
-        self.signIn()
+        // The network drops while the classes are being read.
+        self.school("/down")
+        self.signIn(until: "网络不通")
+        _ = self.see("网络不通，没有读到课表")
+        self.shot("t2b-offline")
+        self.school("/up")
+        self.tap(self.app.buttons["重试"]) { self.element("2026-2027").waitForExistence(timeout: 30) }
         // Nothing to press: signed in is enough.
         self.tap(self.see("2026-2027")) { self.element("第一学期").waitForExistence(timeout: 20) }
         let term = self.see("第一学期")
@@ -256,15 +271,16 @@ final class TimetableFlowTests: XCTestCase {
         self.allowReminders()
         self.shot("t5-week")
 
-        // The colour set with the most painted at the left edge: the section numbers still have to read.
-        self.light = "pine"
-        self.open()
-        _ = self.see("教三-201")
-        self.shot("t5-week-pine")
-        self.night = true
-        self.open()
-        _ = self.see("教三-201")
-        self.shot("t5-week-pine-night")
+        // The other colour sets: the section numbers still have to read over each picture.
+        for light in ["pine", "mist", "iris"] {
+            self.light = light
+            for night in [false, true] {
+                self.night = night
+                self.open()
+                _ = self.see("教三-201")
+                self.shot("t5-week-\(light)" + (night ? "-night" : ""))
+            }
+        }
         self.night = false
         self.light = nil
 
