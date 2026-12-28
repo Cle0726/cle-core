@@ -900,3 +900,42 @@ html[data-pinkie-night] .pinkie-shortcuts__row {
 html[data-pinkie-night] .pinkie-shortcuts__row dd {
   background: rgba(255, 235, 245, 0.08);
 }
+
+/* 点选修改：按钮保持按下，预览上盖一层描出鼠标下的那一块。 */
+.pinkie-art-btn.pinkie-art-pick[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--accent, #d6568f) 18%, transparent);
+  border-color: var(--accent, #d6568f);
+}
+.pinkie-art-view__body.is-picking {
+  position: relative;
+}
+.pinkie-art-pick-layer {
+  position: absolute;
+  overflow: hidden;
+  cursor: crosshair;
+}
+.pinkie-art-pick-mark {
+  position: absolute;
+  box-sizing: border-box;
+  pointer-events: none;
+  border: 2px solid var(--accent, #d6568f);
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--accent, #d6568f) 14%, transparent);
+}
+.pinkie-art-pick-hint {
+  position: absolute;
+  bottom: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: calc(100% - 24px);
+  box-sizing: border-box;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgb(32 22 30 / 88%);
+  color: #fff;
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
