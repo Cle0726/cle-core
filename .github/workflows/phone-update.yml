@@ -1,0 +1,259 @@
+name: Phone update
+
+# Both phones learning of a new version on their simulators; Android also goes through the whole upgrade.
+on:
+  pull_request:
+    paths:
+      - apps/android/app/src/*/java/ai/openclaw/app/pinkie/update/**
+      - apps/android/app/src/main/java/ai/openclaw/app/pinkie/ui/Update*
+      - apps/android/scripts/update_e2e.py
+      - apps/ios/Pinkie/Sources/Update/**
+      - apps/ios/Pinkie/Sources/UI/Update*
+      - apps/ios/Pinkie/UITests/Update*
+      - apps/shared/PinkieUpdate/**
+      - .github/workflows/phone-update.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: phone-update-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v6
+      # Keys made here and gone with the runner: they sign test packages only, never a release.
+      - name: Two release packages with one key, and the newer one again with another
+        working-directory: apps/android
+        run: |
+          set -euo pipefail
+          export PASS="$(openssl rand -hex 16)"
+          echo "::add-mask::$PASS"
+          for name in once other; do
+            keytool -genkeypair -keystore "$RUNNER_TEMP/$name.jks" -storepass:env PASS -keypass:env PASS -alias once \
+              -keyalg RSA -keysize 2048 -validity 2 -dname "CN=pinkie-update-test-$name"
+          done
+          export ORG_GRADLE_PROJECT_OPENCLAW_ANDROID_STORE_FILE="$RUNNER_TEMP/once.jks"
+          export ORG_GRADLE_PROJECT_OPENCLAW_ANDROID_STORE_PASSWORD="$PASS"
+          export ORG_GRADLE_PROJECT_OPENCLAW_ANDROID_KEY_ALIAS=once
+          export ORG_GRADLE_PROJECT_OPENCLAW_ANDROID_KEY_PASSWORD="$PASS"
+          chmod +x gradlew
+          packages="$RUNNER_TEMP/packages"
+          mkdir -p "$packages"
+          for build in old:2.5.59:2032005059 new:2.5.60:2032005060; do
+            IFS=: read -r name version code <<< "$build"
+            ./gradlew --no-daemon -q :app:assembleThirdPartyRelease \
+              -PpinkieVersionName="$version" -PpinkieVersionCode="$code" \
+              -PpinkieBaseUrl=http://10.0.2.2:8765 -PpinkieUpdateUrl=http://10.0.2.2:8765/releases
+            cp "app/build/outputs/apk/thirdParty/release/openclaw-$version-thirdParty-release.apk" "$packages/$name.apk"
+          done
+          tools="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
+          "$tools/apksigner" sign --ks "$RUNNER_TEMP/other.jks" --ks-pass env:PASS --key-pass env:PASS \
+            --out "$packages/other-key.apk" "$packages/new.apk"
+          "$tools/apksigner" verify --print-certs "$packages/new.apk" \
+            | sed -n 's/.*certificate SHA-256 digest: //p' | head -1 > "$packages/cert.txt"
+          test "$(tr -d '\n' < "$packages/cert.txt" | wc -c)" -eq 64
+          ls -l "$packages"
+      - name: Allow hardware acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6
+          script: python3 -u apps/android/scripts/update_e2e.py "$RUNNER_TEMP/packages" /tmp/update-shots
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: update-android
+          path: /tmp/update-shots
+          if-no-files-found: ignore
+
+  ios:
+    # The user's own Mac when it is set up (label pinkie-mac); GitHub's otherwise.
+    runs-on: ${{ vars.PINKIE_MAC_RUNS_ON || 'macos-15-intel' }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: apps/ios/Pinkie
+    steps:
+      - uses: actions/checkout@v7
+      - name: Newest Xcode and the project file
+        run: |
+          export DEVELOPER_DIR="$(ls -d /Applications/Xcode*.app | sort -V | tail -1)/Contents/Developer"
+          echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
+          xcodebuild -version
+          command -v xcodegen || brew install --quiet xcodegen
+          xcodegen generate
+      - name: Reminder, put off and download page on a simulator, light and dark
+        run: |
+          set -o pipefail
+          release="$RUNNER_TEMP/update-release"
+          rm -rf "$release" shots && mkdir -p "$release" shots
+          printf '%s' '{"schema":1,"version":"2.5.60","notes":["首页和聊天更顺手","课表会自己刷新","修好了几处闪退"],"ios":{"file":"super-pinkie-ios-2.5.60.ipa"}}' > "$release/phone-latest.json"
+          python3 ../../shared/PinkieUpdate/stand_in.py "$release" 8766 > stand.log 2>&1 & stand=$!
+          # A second one whose release is the version the test build already has.
+          mkdir -p "$release-same"
+          sed 's/2\.5\.60/0.1.0/g' "$release/phone-latest.json" > "$release-same/phone-latest.json"
+          python3 ../../shared/PinkieUpdate/stand_in.py "$release-same" 8767 > stand-same.log 2>&1 & same=$!
+          trap 'kill $stand $same' EXIT
+          kind=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print([p['deviceTypeIdentifier']+' '+k for k in sorted(d, key=lambda k: [int(n) for n in k.split('iOS-')[-1].split('-')] if 'iOS' in k else [0]) for p in d[k] if 'iOS' in k and p['name'].startswith('iPhone')][-1])")
+          phone=$(xcrun simctl create "pinkie-update-$GITHUB_RUN_ID" $kind)
+          echo "PHONE=$phone" >> "$GITHUB_ENV"
+          # Swift packages come from GitHub; a Mac behind a slow line drops that now and then.
+          for try in 1 2 3; do
+            xcodebuild -resolvePackageDependencies -project Pinkie.xcodeproj -scheme Pinkie -derivedDataPath build \
+              -skipPackagePluginValidation > resolve.log 2>&1 && break
+            grep -E -A4 "error:" resolve.log | head -20
+            test "$try" -lt 3 || exit 1
+            sleep 45
+          done
+          xcodebuild build-for-testing -project Pinkie.xcodeproj -scheme Pinkie -destination "id=$phone" \
+            -derivedDataPath build -skipPackagePluginValidation PINKIE_BASE_URL=http://127.0.0.1:8766 > build.log 2>&1 \
+            || { grep -E "error:|failed" build.log | sort -u | head -60; exit 1; }
+          # Booted after the build: an 8 GB Mac should not carry both at once.
+          xcrun simctl boot "$phone"
+          xcrun simctl bootstatus "$phone" -b
+          for look in light dark; do
+            xcrun simctl ui "$phone" appearance "$look"
+            xcrun simctl io "$phone" recordVideo --codec=h264 --force "shots/$look.mp4" & film=$!
+            rm -rf "update-$look.xcresult"
+            passed=
+            xcodebuild test-without-building -project Pinkie.xcodeproj -scheme Pinkie -destination "id=$phone" \
+              -derivedDataPath build -only-testing:PinkieUITests/UpdateFlowTests -resultBundlePath "update-$look.xcresult" \
+              > "update-$look.log" 2>&1 && passed=1
+            kill -INT "$film"; wait "$film" || true
+            xcrun xcresulttool export attachments --path "update-$look.xcresult" --output-path "shots/$look" || true
+            test -n "$passed" || { grep -E "error:|failed" "update-$look.log" | sort -u | head -40; exit 1; }
+          done
+          # Saying nothing only counts if it looked.
+          grep -q "asked for the manifest" stand-same.log
+      - if: always()
+        run: if [ -n "$PHONE" ]; then xcrun simctl delete "$PHONE"; fi
+      # The Mac's line drops an upload now and then, and the pictures are the point of the run.
+      - if: always()
+        id: keep
+        continue-on-error: true
+        uses: actions/upload-artifact@v7
+        with:
+          name: update-ios
+          path: |
+            apps/ios/Pinkie/shots
+            apps/ios/Pinkie/resolve.log
+            apps/ios/Pinkie/build.log
+            apps/ios/Pinkie/update-*.log
+          if-no-files-found: ignore
+      - if: always() && steps.keep.outcome == 'failure'
+        run: sleep 90
+      - if: always() && steps.keep.outcome == 'failure'
+        id: again
+        continue-on-error: true
+        uses: actions/upload-artifact@v7
+        with:
+          name: update-ios
+          overwrite: true
+          path: |
+            apps/ios/Pinkie/shots
+            apps/ios/Pinkie/resolve.log
+            apps/ios/Pinkie/build.log
+            apps/ios/Pinkie/update-*.log
+          if-no-files-found: ignore
+      # Last resort when the line to the artifact service stays down: small copies of the stills go into the log.
+      - if: always() && steps.again.outcome == 'failure'
+        run: |
+          for look in light dark; do
+            test -f "shots/$look/manifest.json" || continue
+            python3 -c 'import json,sys; [print(a["exportedFileName"], a["suggestedHumanReadableName"].split("_")[0]) for t in json.load(open(sys.argv[1])) for a in t["attachments"] if a["exportedFileName"].endswith(".png")]' "shots/$look/manifest.json" |
+              while read -r file name; do
+                sips -Z 640 -s format jpeg -s formatOptions 60 "shots/$look/$file" --out "$RUNNER_TEMP/still.jpg" > /dev/null
+                echo "STILL $look-$name $(base64 < "$RUNNER_TEMP/still.jpg" | tr -d '\n')"
+              done
+          done
+
+  # Contact sheets, so a whole run can be looked at in a few pictures.
+  sheets:
+    needs: [android, ios]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: update-*
+          path: in
+      - run: |
+          command -v ffmpeg >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null)
+          sudo apt-get install -y -qq fonts-noto-cjk >/dev/null
+          python3 -c 'import PIL' 2>/dev/null || pip install --quiet pillow
+          mkdir -p out
+          cat > sheets.py <<'PY'
+          import json, pathlib, re, subprocess, tempfile
+          from PIL import Image, ImageDraw, ImageFont
+
+          font = ImageFont.truetype('/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc', 20)
+
+          def sheet(named, out, width, across):
+              cells = []
+              for name, path in named:
+                  picture = Image.open(path).convert('RGB')
+                  picture = picture.resize((width, round(picture.height * width / picture.width)))
+                  cell = Image.new('RGB', (width + 8, picture.height + 34), (128, 128, 128))
+                  cell.paste(picture, (4, 30))
+                  ImageDraw.Draw(cell).text((6, 2), name, font=font, fill=(255, 255, 255))
+                  cells.append(cell)
+              if not cells:
+                  return
+              w, h = max(c.width for c in cells), max(c.height for c in cells)
+              page = Image.new('RGB', (w * min(across, len(cells)), h * -(-len(cells) // across)), (90, 90, 90))
+              for i, cell in enumerate(cells):
+                  page.paste(cell, ((i % across) * w, (i // across) * h))
+              page.save(out, quality=88)
+
+          android = pathlib.Path('in/update-android')
+          sheet([(p.stem, p) for p in sorted(android.glob('*.png'), key=lambda p: (int(re.match(r'\d+', p.stem).group()) if p.stem[0].isdigit() else 99, p.stem))], 'out/android-stills.jpg', 360, 5)
+          for look in ('light', 'dark'):
+              folder = pathlib.Path('in/update-ios/shots') / look
+              listed = folder / 'manifest.json'
+              if listed.is_file():
+                  pictures = [(a['suggestedHumanReadableName'].split('_')[0], folder / a['exportedFileName'])
+                              for test in json.loads(listed.read_text()) for a in test['attachments']
+                              if a['exportedFileName'].endswith('.png')]
+                  sheet(sorted(pictures), f'out/ios-{look}-stills.jpg', 360, 4)
+          films = [(f'android-{p.stem}', p) for p in sorted(android.glob('*.mp4'))] + [('ios-light', pathlib.Path('in/update-ios/shots/light.mp4')),
+                   ('ios-dark', pathlib.Path('in/update-ios/shots/dark.mp4'))]
+          for name, film in films:
+              if not film.is_file():
+                  continue
+              with tempfile.TemporaryDirectory() as tmp:
+                  subprocess.run(['ffmpeg', '-loglevel', 'error', '-i', str(film), '-vf', 'fps=3', f'{tmp}/%04d.png'], check=True)
+                  frames = sorted(pathlib.Path(tmp).glob('*.png'))
+                  # Frames that differ from the one before: the moments something moved.
+                  kept, last = [], None
+                  for frame in frames:
+                      small = Image.open(frame).convert('L').resize((54, 120))
+                      if last is None or sum(abs(a - b) for a, b in zip(small.getdata(), last.getdata())) > 54 * 120:
+                          kept.append(frame)
+                          last = small
+                  for page in range(0, len(kept), 40):
+                      sheet([(f'{int(p.stem) / 3:.1f}s', p) for p in kept[page:page + 40]], f'out/{name}-film-{page // 40 + 1:02d}.jpg', 200, 10)
+          PY
+          python3 sheets.py
+          ls -l out
+      - uses: actions/upload-artifact@v7
+        with:
+          name: update-sheets
+          path: out
+          if-no-files-found: ignore

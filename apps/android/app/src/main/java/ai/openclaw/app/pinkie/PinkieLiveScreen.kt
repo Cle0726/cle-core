@@ -84,6 +84,13 @@ class PinkieLiveScreen(
   private val _problem = MutableStateFlow<String?>(null)
   val problem: StateFlow<String?> = _problem.asStateFlow()
 
+  /** Another computer, or none: nothing of the last one's screen may stay up. */
+  fun clear() {
+    _state.value = PinkieLiveState()
+    _frame.value = null
+    _problem.value = null
+  }
+
   /** Follows whether Pinkie is using the computer. Runs until cancelled; cheap enough to keep on. */
   suspend fun followState() =
     repeating {

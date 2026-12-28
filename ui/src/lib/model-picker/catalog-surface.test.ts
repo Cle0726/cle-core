@@ -77,10 +77,16 @@ describe("surfaceLabels", () => {
 });
 
 describe("surfaceTabs", () => {
-  it("puts 常用模型 and 全部 first", () => {
+  it("puts 常用模型 and 全部 first, inserting 官方模型 when official models exist", () => {
     expect(surfaceTabs(["openai"], 7)).toEqual([
       { brand: "common", label: "常用模型", title: "最近使用的6个模型" },
       { brand: "all", label: "全部 7", title: "全部 7 个可选项" },
+      { brand: "openai", label: "OpenAI", title: "OpenAI" },
+    ]);
+    expect(surfaceTabs(["openai"], 9, 2)).toEqual([
+      { brand: "common", label: "常用模型", title: "最近使用的6个模型" },
+      { brand: "official", label: "官方模型", title: "官方服务提供的 2 个模型" },
+      { brand: "all", label: "全部 9", title: "全部 9 个可选项" },
       { brand: "openai", label: "OpenAI", title: "OpenAI" },
     ]);
   });
@@ -141,19 +147,37 @@ describe("surfaceView", () => {
     expect(picked.tabs[1]!.label).toBe("全部 4");
   });
 
-  it("counts and searches official aliases without interpreting nested ids as providers", () => {
+  it("counts and searches official aliases in their own 官方模型 tab without mixing into brand tabs", () => {
     const rows = [
       { value: "official/vendor/orchid", label: "雪兰", providerLabel: "官方服务" },
+      { value: "official/deepseek-v4.1-flash", label: "DeepSeek V4.1 Flash", providerLabel: "官方服务" },
+      { value: "deepseek/deepseek-chat", label: "DeepSeek Chat", providerLabel: "DeepSeek" },
       { value: "custom/official/vendor/orchid", label: "雪兰", providerLabel: "Custom" },
     ];
     const all = view({ rows, brand: "all" });
-    expect(all.tabs[1]!.label).toBe("全部 1");
-    expect(all.rows.map((row) => row.hidden)).toEqual([false, true]);
+    expect(all.tabs.map((tab) => tab.brand)).toEqual(["common", "official", "all", "deepseek"]);
+    expect(all.tabs.find((tab) => tab.brand === "all")!.label).toBe("全部 3");
+    expect(all.rows.map((row) => row.hidden)).toEqual([false, false, false, true]);
+
+    const officialOnly = view({ rows, brand: "official" });
+    expect(officialOnly.rows.filter((row) => !row.hidden).map((row) => row.value)).toEqual([
+      "official/vendor/orchid",
+      "official/deepseek-v4.1-flash",
+    ]);
+
+    const userDeepSeek = view({ rows, brand: "deepseek" });
+    expect(userDeepSeek.rows.filter((row) => !row.hidden).map((row) => row.value)).toEqual([
+      "deepseek/deepseek-chat",
+    ]);
+
     for (const query of ["雪兰", "vendor/ORCHID"]) {
-      const result = view({ rows, brand: "crossmodel", query });
+      const result = view({ rows, brand: "official", query });
       expect(result.visible).toBe(1);
       expect(result.highlighted).toBe("official/vendor/orchid");
     }
+
+    // Signing out removes official models and falls back from the official tab to 常用模型.
+    expect(view({ rows: ROWS, brand: "official" }).brand).toBe("common");
   });
 
   it("labels the context window and the route", () => {

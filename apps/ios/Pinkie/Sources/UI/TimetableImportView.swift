@@ -87,6 +87,8 @@ private struct SchoolSiteView: View {
     @State private var importing: TimetableImport
     @State private var keep: Bool
     @State private var signedIn = false
+    @State private var scanning = false
+    @State private var trouble: String?
 
     init(store: TimetableStore, watch: SchoolWatch, school: School, adapter: SchoolAdapter, onBack: @escaping () -> Void, onDone: @escaping (Bool) -> Void) {
         self.store = store
@@ -126,12 +128,16 @@ private struct SchoolSiteView: View {
             .padding(.vertical, 8)
             SiteView(site: self.site).overlay(alignment: .top) { if self.site.loading { ProgressView().padding(10).glass(.circle).padding(8) } }
             VStack(alignment: .leading, spacing: 8) {
-                Text(self.signedIn ? self.importing.message ?? "正在读取课表…" : "登录后自动导入").font(.subheadline).foregroundStyle(Glass.inkSoft).lineLimit(2)
+                Text(self.line).font(.subheadline).foregroundStyle(Glass.inkSoft).lineLimit(2)
                 Toggle("保持登录", isOn: self.$keep)
                     .onChange(of: self.keep) { _, keep in self.watch.memory.keep = keep }
                     .padding(.horizontal, 16)
                     .padding(.vertical, 9)
                     .cell()
+                if self.scanning {
+                    Button { self.scan() } label: { Text("存二维码，去微信扫").frame(maxWidth: .infinity) }
+                        .buttonStyle(MainPill()).disabled(self.site.loading)
+                }
                 // Pages that did not give the classes by themselves: the user opens the right one and asks again.
                 if self.signedIn, !(self.importing.running && self.adapter.readsAnywhere) {
                     Button { self.read(.everything) } label: { Text("导入课表").frame(maxWidth: .infinity) }
@@ -146,9 +152,16 @@ private struct SchoolSiteView: View {
                 self.importing.receive(message)
                 if let script = visit.receive(origin, message) { self.site.run(script) }
                 switch pageSays(message) {
-                case "form": self.signedIn = false
+                case "form":
+                    self.signedIn = false
+                    self.scanning = false
+                case "qr":
+                    self.signedIn = false
+                    self.scanning = true
                 case "clear":
                     self.signedIn = true
+                    self.scanning = false
+                    self.trouble = nil
                     if self.importing.needsSetup == nil { self.read(.onlyNew) }
                 default: break
                 }
@@ -177,6 +190,22 @@ private struct SchoolSiteView: View {
         .alert(self.site.notice?.text ?? "", isPresented: Binding(get: { self.site.notice != nil }, set: { _ in }), presenting: self.site.notice) { notice in
             Button(notice.yes) { self.answer(notice, true) }
             if let no = notice.no { Button(no, role: .cancel) { self.answer(notice, false) } }
+        }
+    }
+
+    private var line: String {
+        if self.signedIn { return self.importing.message ?? "正在读取课表…" }
+        return self.trouble ?? (self.scanning ? "微信扫码登录后自动导入" : "登录后自动导入")
+    }
+
+    private func scan() {
+        Task {
+            guard await self.site.saveCode() else {
+                self.trouble = "二维码没有存成功，请截屏后用微信扫"
+                return
+            }
+            let opened = if let wechat = URL(string: "weixin://") { await UIApplication.shared.open(wechat) } else { false }
+            self.trouble = opened ? "在微信「扫一扫」里从相册选二维码" : "没有找到微信，二维码已存到相册"
         }
     }
 

@@ -30,12 +30,19 @@ struct ChatPane: View {
     private var busy: Bool { self.operating || self.chat.pendingRunCount > 0 }
     @State private var touch = RibbonDrag()
     @State private var reading = false
+    @Environment(\.roomKeeping) private var keeping
+    @Environment(\.roomLinks) private var links
+    /// A side chat starts empty: it says its name and offers a first line.
+    private var side: PinkieRoom? { self.links?.rooms.first { $0.key == self.chat.sessionKey } }
+    /// The line to come back to once this conversation has loaded.
+    @State private var returning: Double?
     @State private var folded = false
     @State private var scrolling = false
     @FocusState private var composing: Bool
 
     @Environment(\.accessibilityReduceMotion) private var still
     @State private var previous: UUID?
+    @Environment(\.underBar) private var underBar
     /// How much of the bottom the composer and dock cover.
     @State private var covering: CGFloat = 0
     @State private var delivered: UUID?
@@ -48,15 +55,36 @@ struct ChatPane: View {
     /// A new line comes up from below.
     private var rise: AnyTransition { self.still ? .opacity : .move(edge: .bottom).combined(with: .opacity) }
 
+    /// Its name, and a first line that is sent as it reads. Not offered over something already typed.
+    private func opening(_ room: PinkieRoom) -> some View {
+        let opener = "帮我理一下下一步"
+        return VStack(spacing: 16) {
+            Text(room.title).font(.title2.weight(.semibold)).foregroundStyle(Glass.ink).multilineTextAlignment(.center)
+            if self.chat.input.isEmpty, self.chat.attachments.isEmpty {
+                Button(opener) {
+                    self.chat.input = opener
+                    self.refusal = sendDraft(self.chat)
+                }
+                .buttonStyle(QuietPill())
+            }
+        }
+        .padding(.horizontal, 24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
     var body: some View {
         Group {
             if isBlank(self.chat) {
-                Button(action: self.onChats) {
-                    Label("查看历史会话", image: "Pocket-bubble.left.and.bubble.right")
-                        .font(.subheadline).padding(.horizontal, 18).frame(height: 46).glass(.capsule)
+                if let room = self.side {
+                    self.opening(room)
+                } else {
+                    Button(action: self.onChats) {
+                        Label("查看历史会话", image: "Pocket-bubble.left.and.bubble.right")
+                            .font(.subheadline).padding(.horizontal, 18).frame(height: 46).glass(.capsule)
+                    }
+                    .buttonStyle(Jelly())
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
-                .buttonStyle(Jelly())
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 self.thread
             }
@@ -129,9 +157,10 @@ struct ChatPane: View {
                 // Pinkie's finished reply replaces the text that was streaming, so it does not rise twice.
                 ForEach(self.rows) { message in
                     MessageRow(message: message)
+                        .id(message.id)
                         .transition(message.role.lowercased() == "user" ? self.rise : .identity)
                 }
-                if let text = liveReply(self.chat.streamingAssistantText, after: self.rows) { Said(text: text, done: false).transition(self.rise) }
+                if let text = liveReply(self.chat.streamingAssistantText, after: self.rows) { RoomReply(text: text) { Said(text: $0, done: false) }.transition(self.rise) }
                 if let status = activeWorkLabel(pendingRunCount: self.chat.pendingRunCount, pendingTools: self.chat.pendingToolCalls, streamingText: self.chat.streamingAssistantText, controlLabel: self.controlLabel) {
                     HStack(spacing: 8) {
                         if !self.chat.pendingToolCalls.isEmpty {
@@ -143,6 +172,7 @@ struct ChatPane: View {
                     .transition(self.rise)
                 }
             }
+            .scrollTargetLayout()
             .padding(.horizontal, 14)
             .padding(.vertical, 12)
             .animation(self.still ? .easeOut(duration: 0.2) : .spring(response: 0.38, dampingFraction: 0.8), value: self.rows.count)
@@ -160,6 +190,23 @@ struct ChatPane: View {
             }
         }
         .sensoryFeedback(.success, trigger: self.delivered)
+        // Where each conversation was left while reading further up, so it opens there again.
+        .onScrollTargetVisibilityChange(idType: UUID.self, threshold: 0.1) { visible in
+            guard self.returning == nil, !self.chat.isLoading else { return }
+            let top = self.reading ? self.rows.first { visible.contains($0.id) }?.timestamp : nil
+            self.keeping?.places[self.chat.sessionKey] = top
+        }
+        .onChange(of: self.chat.sessionKey) { self.returning = self.keeping?.places[self.chat.sessionKey] }
+        .task(id: self.returning != nil && !self.rows.isEmpty) {
+            guard let place = self.returning, !self.rows.isEmpty else { return }
+            // The new lines are laid out first.
+            try? await Task.sleep(for: .milliseconds(80))
+            if let line = self.rows.first(where: { $0.timestamp == place }) {
+                self.reading = true
+                page.scrollTo(line.id, anchor: .top)
+            }
+            self.returning = nil
+        }
         // What was just said is always brought up; the rest only while the newest line is in sight.
         .onChange(of: self.rows.count(where: { $0.role.lowercased() == "user" })) { toLatest() }
         .onChange(of: self.rows.count) { if !self.reading && !self.scrolling { page.scrollTo(Self.end, anchor: .bottom) } }
@@ -207,7 +254,8 @@ struct ChatPane: View {
             .animation(self.still ? .easeOut(duration: 0.2) : .spring(response: 0.3, dampingFraction: 0.75), value: self.reading)
         }
         .defaultScrollAnchor(.bottom)
-        .fadeEdges(covering: self.covering)
+        .fadeEdges(clear: self.underBar > 0 ? 4 : 0, covering: self.covering)
+        .contentMargins(.top, self.underBar, for: .scrollContent)
         .scrollDismissesKeyboard(.interactively)
         .overlay {
             if self.rows.isEmpty, self.chat.pendingRunCount == 0, self.chat.isLoading {
@@ -236,7 +284,7 @@ private struct HistoryStage: View {
             .accessibilityHidden(true)
         }
         .padding(18)
-        .glass(.rect(cornerRadius: 24))
+        .glass(.rect(cornerRadius: Glass.Radius.card))
         .padding(.horizontal, 20)
         .onAppear {
             if !self.still { withAnimation(.easeInOut(duration: 0.95).repeatForever()) { self.glow = true } }
@@ -458,9 +506,9 @@ private struct MessageRow: View {
                             .padding(.horizontal, 16)
                             .padding(.vertical, 11)
                             .foregroundStyle(Glass.ink)
-                            .background(self.light.accent.opacity(0.12), in: .rect(cornerRadius: 22, style: .continuous))
+                            .background(self.light.accent.opacity(0.12), in: .rect(cornerRadius: Glass.Radius.cell, style: .continuous))
                     } else {
-                        Said(text: text, done: true)
+                        RoomReply(text: text) { Said(text: $0, done: true) }
                     }
                 }
             }
@@ -566,8 +614,8 @@ private struct Composer: View {
             }
         }
         .padding(5)
-        .glass(.rect(cornerRadius: 28, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous).strokeBorder(Glass.accent.opacity(self.lit ? 1 : 0), lineWidth: 2).allowsHitTesting(false))
+        .glass(.rect(cornerRadius: Glass.Radius.card, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Glass.Radius.card, style: .continuous).strokeBorder(Glass.accent.opacity(self.lit ? 1 : 0), lineWidth: 2).allowsHitTesting(false))
         .animation(.easeOut(duration: 0.25), value: self.lit)
         .photosPicker(isPresented: self.$choosingPictures, selection: self.$picked, maxSelectionCount: FileLimit.picked, matching: .images)
         .fileImporter(isPresented: self.$choosingFiles, allowedContentTypes: [.data], allowsMultipleSelection: true) { result in

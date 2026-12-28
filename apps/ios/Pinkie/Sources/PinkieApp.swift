@@ -50,6 +50,7 @@ struct PinkieApp: App {
             // The system gives about half a minute.
             await watch.check(within: 20)
             await ClassReminders.finished()
+            await PhoneUpdates.shared.notifyIfNew()
         }
     }
 }
@@ -65,10 +66,15 @@ struct RootView: View {
     var body: some View {
         ZStack {
             if self.model.session != nil {
-                HomePaper()
                 PageStack(isOver: self.timetable.shown, onBack: { self.timetable.shown = false }) {
                     PageStack(isOver: self.choosing, onBack: { self.choosing = false }) {
-                        HomeView(model: self.model, letter: self.letter) { self.choosing = true }
+                        // The wallpaper is inside, so the drawer pushes it aside together with the page.
+                        RoomShell(model: self.model) {
+                            ZStack {
+                                HomePaper()
+                                HomeView(model: self.model, letter: self.letter) { self.choosing = true }
+                            }
+                        }
                     } over: {
                         ZStack {
                             Backdrop()
@@ -93,6 +99,7 @@ struct RootView: View {
                 }
             }
         }
+        .modifier(UpdateReminder(allowed: self.model.session != nil))
         .tint(self.light.accent)
         .foregroundStyle(Glass.ink)
         .onChange(of: self.model.session == nil) { self.choosing = false }

@@ -2,6 +2,7 @@ package ai.openclaw.app
 
 import ai.openclaw.app.pinkie.ui.PinkieApp
 import ai.openclaw.app.pinkie.ui.PinkieTheme
+import ai.openclaw.app.pinkie.ui.UpdateHost
 import ai.openclaw.app.ui.AndroidScreenshotModeScreen
 import android.content.Intent
 import android.os.Bundle
@@ -103,7 +104,7 @@ class MainActivity : ComponentActivity() {
         if (currentViewModel == null) {
           Box(Modifier.fillMaxSize().background(colorResource(R.color.pinkie_window)))
         } else {
-          PinkieApp(viewModel = currentViewModel)
+          UpdateHost { PinkieApp(viewModel = currentViewModel) }
         }
       }
     }
