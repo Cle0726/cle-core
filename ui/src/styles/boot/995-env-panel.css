@@ -112,8 +112,8 @@ button.pk-env__row:hover {
   width: 26px;
   height: 15px;
   border-radius: 999px;
-  background: var(--border);
-  box-shadow: inset 0 0 0 7px var(--border);
+  align-self: center;
+  background: color-mix(in srgb, var(--text, #463d44) 36%, var(--card, #fff));
 }
 .pk-env__switch::after {
   content: "";
@@ -125,7 +125,7 @@ button.pk-env__row:hover {
   background: #fff;
 }
 .pk-env [aria-checked="true"] .pk-env__switch {
-  background: var(--accent);
+  background: var(--accent, #d6568f);
   box-shadow: none;
 }
 .pk-env [aria-checked="true"] .pk-env__switch::after {
@@ -206,4 +206,11 @@ html:has(.chat-split-view__pane > .chat-pane__header) .pk-env-toggle {
 html:has(.chat-split-view__pane > .chat-pane__header) .pk-env {
   top: 134px;
   max-height: calc(100vh - 274px);
+}
+button.pk-env__row:active:not(:disabled) {
+  transform: translateY(1px);
+}
+button.pk-env__row:focus-visible {
+  outline: 2px solid var(--accent, #d6568f);
+  outline-offset: -2px;
 }
