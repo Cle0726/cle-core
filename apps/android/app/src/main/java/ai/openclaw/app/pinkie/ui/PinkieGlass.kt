@@ -39,7 +39,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
@@ -187,13 +186,6 @@ internal val nightGlass: GlassColors
     )
 
 internal val LocalGlass = staticCompositionLocalOf { dayGlass }
-
-internal object Radii {
-  // Outer corner = inner corner + the space between them.
-  val sheet = RoundedCornerShape(36.dp)
-  val card = RoundedCornerShape(30.dp)
-  val cell = RoundedCornerShape(18.dp)
-}
 
 internal fun glassRim(colors: GlassColors): Brush = Brush.linearGradient(listOf(Color.White.copy(alpha = 0.6f), colors.hairline, Color.White.copy(alpha = 0.25f)))
 
@@ -707,7 +699,7 @@ private fun GrowingSheet(
       val at = grown.value
       val rest = place
       val start = rest?.let { from.rect.translate(-it.left, -it.top - pull.offset) } ?: Rect.Zero
-      val corner = with(LocalDensity.current) { 36.dp.toPx() }
+      val corner = with(LocalDensity.current) { Radii.SHEET.toPx() }
       val outline =
         rest?.let { Grown(lerpRect(start, Rect(Offset.Zero, it.size), at), (from.radius + (corner - from.radius) * at).coerceAtLeast(0f)) }
           ?: Grown(Rect.Zero, 0f)

@@ -27,7 +27,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -155,7 +154,7 @@ internal fun SignInScreen(app: NodeApp) {
   BackHandler(enabled = step != Step.SignIn) { go(previous) }
 
   val behind = rememberHazeState()
-  val card = RoundedCornerShape(36.dp)
+  val card = Radii.sheet
   val letter = LocalLetter.current
   Box(modifier = Modifier.fillMaxSize()) {
     AirMail(Modifier.hazeSource(behind))

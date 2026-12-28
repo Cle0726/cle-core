@@ -57,7 +57,7 @@ internal fun CardPreview(
 ) {
   val colors = LocalGlass.current
   var place by remember { mutableStateOf(Rect.Zero) }
-  val corner = with(LocalDensity.current) { 30.dp.toPx() }
+  val corner = with(LocalDensity.current) { Radii.CARD.toPx() }
   val grow = { onOpen(GrowFrom(place, corner)) }
   val here by animateFloatAsState(if (opened) 0f else 1f, tween(durationMillis = 160, delayMillis = if (opened) 40 else 220), label = "lent")
   val kind =

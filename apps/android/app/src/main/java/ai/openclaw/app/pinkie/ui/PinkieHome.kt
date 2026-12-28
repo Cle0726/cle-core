@@ -852,7 +852,9 @@ private fun MenuSheet(
   }
   LaunchedEffect(Unit) { quietly { app.pinkieCards.refreshBriefing() } }
   LaunchedEffect(Unit) { quietly { app.pinkie.refreshMembership() } }
-  GlassSheet(behind = behind, onClose = onClose, title = "菜单") {
+  val opener = LocalGrowFrom.current
+  val from = remember { opener }
+  GlassDrawer(behind = behind, from = from, onClose = onClose, title = "菜单") {
     Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
       val profile by app.pinkieMemory.profile.collectAsState()
       LaunchedEffect(active, connected, session?.deviceId) {
@@ -866,7 +868,6 @@ private fun MenuSheet(
         connected = connected,
         onClick = onProfile,
       )
-      // The panel grows upwards from the bottom, so the rows below never move under a finger.
       member?.let { MembershipCell(it, onPlans) }
       uninvited?.let {
         GlassGroup { Text(it, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) }
@@ -881,11 +882,11 @@ private fun MenuSheet(
         }
         val hint =
           when {
-            !connected -> "连接电脑后可设置。"
-            reading || (known == null && action.busy) -> "正在读取这台电脑的设置…"
-            known == null -> "未能读取访问状态 · 点此重试"
-            known -> "$host · 已开启。命令和插件自动批准，任务不再发确认卡。可随时接管或在此关闭。"
-            else -> "$host · 开启后自动批准待处理和后续的命令、插件，发送和删除等操作不再逐次确认。"
+            !connected -> "电脑未连接"
+            reading || (known == null && action.busy) -> "读取中…"
+            known == null -> "没读到 · 点此重试"
+            known -> "$host · 发送和删除也不再确认"
+            else -> "$host · 开启后发送、删除不再逐次确认"
           }
         Text(
           hint,
@@ -900,12 +901,13 @@ private fun MenuSheet(
               }.padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
         )
         GroupLine()
-        MenuRow("手机记忆", onClick = onMemory)
-        GroupLine()
         SwitchRow("每日早晚报", on = briefing, enabled = !action.busy, saving = action.busy && saving == "briefing") { wanted ->
           saving = "briefing"
           action.run { app.pinkieCards.setBriefing(wanted) }
         }
+      }
+      GlassGroup {
+        MenuRow("手机记忆", onClick = onMemory)
         GroupLine()
         MenuRow("课表") {
           onClose()
@@ -913,7 +915,8 @@ private fun MenuSheet(
         }
         GroupLine()
         MenuRow("我的电脑", onClick = onComputers)
-        GroupLine()
+      }
+      GlassGroup {
         SkinRow()
         GroupLine()
         PhotoRow()

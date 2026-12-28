@@ -24,11 +24,21 @@ enum Glass {
     static let shadow = both(0x24345B, 0x000000, 0.11, 0.44)
     static let line = both(0x26354E, 0xFFFFFF, 0.10, 0.10)
 
+    /// Four corners, and the capsule. Outer corner = inner corner + the space between them.
     enum Radius {
-        // Outer corner = inner corner + the space between them.
-        static let sheet: CGFloat = 36
-        static let card: CGFloat = 30
+        static let tag: CGFloat = 12
         static let cell: CGFloat = 18
+        static let card: CGFloat = 28
+        static let sheet: CGFloat = 36
+    }
+
+    /// Five steps of space. A page does not write its own.
+    enum Space {
+        static let xs: CGFloat = 4
+        static let s: CGFloat = 8
+        static let m: CGFloat = 12
+        static let l: CGFloat = 16
+        static let xl: CGFloat = 24
     }
 
     static func both(_ day: UInt32, _ night: UInt32, _ dayAlpha: CGFloat = 1, _ nightAlpha: CGFloat = 1) -> Color {

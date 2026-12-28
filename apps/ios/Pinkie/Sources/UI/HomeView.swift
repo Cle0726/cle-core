@@ -3,7 +3,7 @@ import SwiftUI
 
 struct HomeView: View {
     enum Sheet: String, Identifiable {
-        case chats, menu
+        case chats
         var id: String { self.rawValue }
     }
 
@@ -15,8 +15,7 @@ struct HomeView: View {
     @State private var card: PinkieCard?
     @State private var full = false
     @State private var plans = false
-    /// The menu closes first; two sheets cannot swap in one step.
-    @State private var plansAfterMenu = false
+    @State private var menu = false
     @State private var deck = Deck()
     @State private var barHeight: CGFloat = 66
     /// The user closed the small window for this piece of work; the next one shows it again.
@@ -31,7 +30,7 @@ struct HomeView: View {
 
     private var connected: Bool { self.model.connection == .on }
     private var directMode: Bool { self.model.computerId == nil || (!self.connected && self.preferPhoneChat) }
-    private var watching: Bool { self.phase == .active && !self.covered && self.deck.tab == .chat && !self.full && !self.plans && self.sheet == nil && self.card == nil }
+    private var watching: Bool { self.phase == .active && !self.covered && self.deck.tab == .chat && !self.full && !self.plans && !self.menu && self.sheet == nil && self.card == nil }
 
     var body: some View {
         GeometryReader { space in
@@ -94,30 +93,27 @@ struct HomeView: View {
                 self.expandedSince = 0
             }
         }
-        .sheet(item: self.$sheet, onDismiss: {
-            if self.plansAfterMenu {
-                self.plansAfterMenu = false
-                self.plans = true
-            }
-        }) { sheet in
+        .sheet(item: self.$sheet) { sheet in
             switch sheet {
             case .chats:
                 ChatsSheet(model: self.model, directMode: self.directMode, onComputers: {
                     self.sheet = nil
                     self.onComputers()
                 }) { self.sheet = nil }.presentationDetents([.medium, .large])
-            case .menu:
+            }
+        }
+        .overlay {
+            SideDrawer(open: self.$menu) {
                 MenuSheet(model: self.model, onMemory: {
-                    self.sheet = nil
+                    self.menu = false
                     self.deck.select(.memory)
                 }, onPlans: {
-                    self.plansAfterMenu = true
-                    self.sheet = nil
+                    self.menu = false
+                    self.plans = true
                 }, onComputers: {
-                    self.sheet = nil
+                    self.menu = false
                     self.onComputers()
-                })
-                .presentationDetents([.fraction(0.68), .large])
+                }, onClose: { self.menu = false })
             }
         }
         .background { Color.clear.fullScreenCover(isPresented: self.$plans) { PlansView(model: self.model) { self.plans = false } } }
@@ -155,7 +151,7 @@ struct HomeView: View {
         self.full = false
         self.takeOnOpen = false
         self.plans = false
-        self.plansAfterMenu = false
+        self.menu = false
         self.sheet = nil
         self.card = nil
         self.deck.select(.chat)
@@ -302,7 +298,7 @@ struct HomeView: View {
 
     private var bar: some View {
         HStack {
-            RoundButton(icon: "line.3.horizontal", label: "菜单") { self.sheet = .menu }
+            RoundButton(icon: "line.3.horizontal", label: "菜单") { self.menu = true }
             Spacer(minLength: 8)
             let key = self.directMode ? "direct-phone" : (self.model.chat?.sessionKey ?? phoneMain(self.model.mainKey))
             let scope = self.directMode ? "手机直连" : chatScope(key)
@@ -567,13 +563,13 @@ private struct MenuSheet: View {
     let onMemory: () -> Void
     let onPlans: () -> Void
     let onComputers: () -> Void
+    let onClose: () -> Void
     @Environment(TimetableStore.self) private var timetable
     @State private var doing = Doing()
     @State private var saving = ""
     @State private var guide = false
     @State private var readDevice: String?
     private var host: String? { self.model.connection == .on ? self.model.computerId : nil }
-    @Environment(\.dismiss) private var closeMenu
 
     var body: some View {
         PaneSheet(title: self.profile ? "用户信息" : "菜单") {
@@ -589,7 +585,7 @@ private struct MenuSheet: View {
         .fullScreenCover(isPresented: self.$guide) {
             FirstLetter(returning: true) {
                 self.guide = false
-                self.closeMenu()
+                self.onClose()
             }
         }
         .task(id: self.host) {
@@ -652,26 +648,32 @@ private struct MenuSheet: View {
                     RowDivider()
                     let school = self.timetable.timetable.school
                     Row(title: school.isEmpty ? "大学课表 · 尚未导入" : "课表 · " + school, grouped: true) {
-                        self.closeMenu()
+                        self.onClose()
                         self.timetable.shown = true
                     }
                     RowDivider()
                 }
                 self.accessRow
-                RowDivider()
-                Row(title: "手机记忆", grouped: true, action: self.onMemory)
-                RowDivider()
                 if !self.profile {
+                    RowDivider()
                     self.switchRow("每日早晚报", on: self.model.cards.briefing) { try await self.model.cards.setBriefing($0) }
+                }
+            }
+            .cell()
+            VStack(spacing: 0) {
+                Row(title: "手机记忆", grouped: true, action: self.onMemory)
+                if !self.profile {
                     RowDivider()
                     Row(title: "课表", grouped: true) {
-                        self.closeMenu()
+                        self.onClose()
                         self.timetable.shown = true
                     }
                     RowDivider()
                     Row(title: "我的电脑", grouped: true, action: self.onComputers)
-                    RowDivider()
                 }
+            }
+            .cell()
+            VStack(spacing: 0) {
                 SkinRow()
                 RowDivider()
                 PhotoRow()
@@ -693,13 +695,13 @@ private struct MenuSheet: View {
             self.switchRow("完全访问", on: full) { try await self.model.cards.setFullTrust($0) }
             Group {
                 if self.host == nil {
-                    Text("连接电脑后可设置。")
+                    Text("电脑未连接")
                 } else if !ready || (full == nil && self.doing.busy) {
-                    Text("正在读取这台电脑的设置…")
+                    Text("读取中…")
                 } else if let full {
-                    Text(full ? "\(name) · 已开启。命令和插件自动批准，任务不再发确认卡。可随时接管或在此关闭。" : "\(name) · 开启后自动批准待处理和后续的命令、插件，发送和删除等操作不再逐次确认。")
+                    Text(full ? "\(name) · 发送和删除也不再确认" : "\(name) · 开启后发送、删除不再逐次确认")
                 } else {
-                    Button("未能读取访问状态 · 点此重试") {
+                    Button("没读到 · 点此重试") {
                         self.doing.run { try await self.model.cards.refreshTrust() }
                     }
                 }

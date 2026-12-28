@@ -142,7 +142,7 @@ final class PinkieFeelTests: XCTestCase {
         // With sub-chats on the server the corner opens their drawer, and the menu is inside it.
         let rooms = self.app.buttons["子聊天"]
         if self.tapIfThere(rooms, 2) { self.pause() }
-        if self.tapIfThere(self.app.buttons["菜单"]) { self.pause(); self.pullDownSheet() }
+        if self.tapIfThere(self.app.buttons["菜单"]) { self.pause(); self.pushDrawerAway() }
         self.mark("tour-chats")
         if self.tapIfThere(self.app.buttons.matching(NSPredicate(format: "label CONTAINS '电脑在线'")).firstMatch) { self.pause(); self.pullDownSheet() }
         self.mark("tour-keyboard")
@@ -172,6 +172,14 @@ final class PinkieFeelTests: XCTestCase {
         guard element.waitForExistence(timeout: seconds), element.isHittable else { return false }
         element.tap()
         return true
+    }
+
+    /// The menu goes back the way it came.
+    private func pushDrawerAway() {
+        let right = self.app.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.5))
+        let left = self.app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.5))
+        right.press(forDuration: 0.05, thenDragTo: left)
+        self.pause()
     }
 
     /// A sheet is taken away the way a finger does it.

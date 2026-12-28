@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -125,8 +124,8 @@ internal fun SkinRow() {
         contentAlignment = Alignment.Center,
       ) {
         val outline = if (on) LocalGlass.current.ink else Color.Transparent
-        Box(Modifier.border(1.5.dp, outline, RoundedCornerShape(14.dp)).padding(2.dp)) {
-          Image(painterResource(light.artwork), null, Modifier.size(34.dp, 46.dp).clip(RoundedCornerShape(12.dp)), contentScale = ContentScale.FillBounds)
+        Box(Modifier.border(1.5.dp, outline, Radii.tag).padding(2.dp)) {
+          Image(painterResource(light.artwork), null, Modifier.size(34.dp, 46.dp).clip(Radii.tag), contentScale = ContentScale.FillBounds)
           if (on) {
             Icon(
               PocketGlyph.Check,

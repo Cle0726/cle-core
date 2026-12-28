@@ -238,7 +238,7 @@ private struct HistoryStage: View {
             .accessibilityHidden(true)
         }
         .padding(18)
-        .glass(.rect(cornerRadius: 24))
+        .glass(.rect(cornerRadius: Glass.Radius.card))
         .padding(.horizontal, 20)
         .onAppear {
             if !self.still { withAnimation(.easeInOut(duration: 0.95).repeatForever()) { self.glow = true } }
@@ -460,7 +460,7 @@ private struct MessageRow: View {
                             .padding(.horizontal, 16)
                             .padding(.vertical, 11)
                             .foregroundStyle(Glass.ink)
-                            .background(self.light.accent.opacity(0.12), in: .rect(cornerRadius: 22, style: .continuous))
+                            .background(self.light.accent.opacity(0.12), in: .rect(cornerRadius: Glass.Radius.cell, style: .continuous))
                     } else {
                         Said(text: text, done: true)
                     }
@@ -568,8 +568,8 @@ private struct Composer: View {
             }
         }
         .padding(5)
-        .glass(.rect(cornerRadius: 28, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous).strokeBorder(Glass.accent.opacity(self.lit ? 1 : 0), lineWidth: 2).allowsHitTesting(false))
+        .glass(.rect(cornerRadius: Glass.Radius.card, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Glass.Radius.card, style: .continuous).strokeBorder(Glass.accent.opacity(self.lit ? 1 : 0), lineWidth: 2).allowsHitTesting(false))
         .animation(.easeOut(duration: 0.25), value: self.lit)
         .photosPicker(isPresented: self.$choosingPictures, selection: self.$picked, maxSelectionCount: FileLimit.picked, matching: .images)
         .fileImporter(isPresented: self.$choosingFiles, allowedContentTypes: [.data], allowsMultipleSelection: true) { result in

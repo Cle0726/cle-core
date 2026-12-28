@@ -179,7 +179,7 @@ struct DirectChatPane: View {
                 .padding(.horizontal, 16)
                 .padding(.vertical, 11)
                 .foregroundStyle(Glass.ink)
-                .background(self.light.accent.opacity(0.12), in: .rect(cornerRadius: 22, style: .continuous))
+                .background(self.light.accent.opacity(0.12), in: .rect(cornerRadius: Glass.Radius.cell, style: .continuous))
                 .padding(.leading, 44)
                 .frame(maxWidth: .infinity, alignment: .trailing)
         } else {
@@ -215,7 +215,7 @@ struct DirectChatPane: View {
             }
         }
         .padding(5)
-        .glass(.rect(cornerRadius: 28, style: .continuous))
+        .glass(.rect(cornerRadius: Glass.Radius.card, style: .continuous))
     }
 
     private func send(_ text: String) {
