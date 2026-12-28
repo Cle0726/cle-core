@@ -27,10 +27,13 @@ final class TimetableFlowTests: XCTestCase {
     }
 
     private var night = false
+    private var light: String?
 
     private func open(_ arguments: String...) {
         self.app.terminate()
-        self.app.launchArguments = ["--timetable"] + arguments + (self.night ? ["--dark"] : [])
+        // A colour set other than the saved one, for this launch only.
+        let worn = self.light.map { ["-pinkie.light", $0] } ?? []
+        self.app.launchArguments = worn + ["--timetable"] + arguments + (self.night ? ["--dark"] : [])
         self.app.launch()
     }
 
@@ -252,6 +255,18 @@ final class TimetableFlowTests: XCTestCase {
         _ = self.see("教三-201")
         self.allowReminders()
         self.shot("t5-week")
+
+        // The colour set with the most painted at the left edge: the section numbers still have to read.
+        self.light = "pine"
+        self.open()
+        _ = self.see("教三-201")
+        self.shot("t5-week-pine")
+        self.night = true
+        self.open()
+        _ = self.see("教三-201")
+        self.shot("t5-week-pine-night")
+        self.night = false
+        self.light = nil
 
         // The school moves a class and forgets the user: nobody types, and the change is announced.
         self.school("/move")

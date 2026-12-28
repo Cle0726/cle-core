@@ -110,6 +110,12 @@ def expect_reminder(title, seconds=100):
     raise SystemExit(f'no reminder: {title}; there: {reminders()}')
 
 
+def wear(light):
+    # The colour set chosen in the settings, put where the app keeps it.
+    sh('am', 'force-stop', APP)
+    sh(f"""run-as {APP} sh -c 'mkdir -p shared_prefs; echo "<map><string name=\\"light\\">{light}</string></map>" > shared_prefs/pinkie.look.xml'""")
+
+
 def look():
     # The half-hourly look at the school, now.
     sh('cmd', 'jobscheduler', 'run', '-f', APP, '41001')
@@ -190,6 +196,19 @@ wait('^教三-201$')
 time.sleep(1)
 shot('5-week')
 print('ok: signed in once, imported, five classes on the page')
+
+# The colour set with the most painted at the left edge: the section numbers still have to read.
+wear('Pine')
+for night, name in (('no', '5-week-pine'), ('yes', '5-week-pine-night')):
+    sh('cmd', 'uimode', 'night', night)
+    open_timetable()
+    wait('^高等数学$')
+    time.sleep(2)
+    shot(name)
+sh('cmd', 'uimode', 'night', 'no')
+wear('Folio')
+open_timetable()
+wait('^高等数学$')
 
 press('^线性代数$')
 wait('^教二-105$')
