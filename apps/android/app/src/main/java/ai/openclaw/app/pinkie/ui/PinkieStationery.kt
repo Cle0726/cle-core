@@ -1,6 +1,8 @@
 package ai.openclaw.app.pinkie.ui
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -52,6 +54,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -94,6 +97,7 @@ internal fun PageTitle(
   modifier: Modifier = Modifier,
 ) {
   val gold = stationeryGold()
+  val largeType = LocalDensity.current.fontScale > 1.15f
   val path = remember { PathParser().parsePathString(RIBBON).toPath() }
   val part = remember { Path() }
   val measure = remember { PathMeasure() }
@@ -101,14 +105,15 @@ internal fun PageTitle(
   LaunchedEffect(Unit) { drawn.animateTo(1f, tween(durationMillis = 720, delayMillis = 140)) }
   Column(modifier) {
     Row(verticalAlignment = Alignment.Bottom) {
-      Text(title, fontFamily = songti, fontWeight = FontWeight.Bold, fontSize = 30.sp, color = LocalGlass.current.ink)
+      Text(title, fontFamily = songti, fontWeight = FontWeight.Bold, fontSize = if (largeType) 27.sp else 30.sp, color = LocalGlass.current.ink)
       Spacer(Modifier.width(Space.S))
       Text(
         english,
         fontFamily = cormorant,
         fontWeight = FontWeight.Medium,
         fontStyle = FontStyle.Italic,
-        fontSize = 26.sp,
+        fontSize = if (largeType) 22.sp else 26.sp,
+        maxLines = 1,
         color = MaterialTheme.colorScheme.primary,
       )
     }
@@ -134,6 +139,10 @@ private fun DrawScope.seal(wax: Color) {
     if (step == 0) edge.moveTo(x, y) else edge.lineTo(x, y)
   }
   edge.close()
+  // Offset impressions give the irregular wax a soft contact edge without a shadow layer.
+  for (drop in 1..5) {
+    translate(top = drop.dp.toPx()) { drawPath(edge, Color.Black.copy(alpha = 0.05f)) }
+  }
   val light = Offset(size.width * 0.35f, size.height * 0.3f)
   drawPath(edge, Brush.radialGradient(listOf(lerp(wax, Color.White, 0.18f), wax, lerp(wax, Color.Black, 0.36f)), light, size.width * 0.75f))
   drawCircle(Color.Black.copy(alpha = 0.22f), radius * 0.66f, style = Stroke(width = 2.dp.toPx()))
@@ -335,15 +344,25 @@ internal fun Modifier.stamp(paper: Color): Modifier =
 /** How much of the week is used, as a ribbon drawn along as far as that, ending in a bow. */
 @Composable
 internal fun RibbonProgress(
-  percent: Int,
+  percent: Int?,
   modifier: Modifier = Modifier,
 ) {
   val gold = stationeryGold()
   val full = MaterialTheme.colorScheme.error
-  val wine = if (percent >= 100) full else MaterialTheme.colorScheme.primary
+  val wine = if (percent != null && percent >= 100) full else MaterialTheme.colorScheme.primary
   val drawn = remember { Animatable(0f) }
-  LaunchedEffect(percent) { drawn.animateTo(percent.coerceIn(0, 100) / 100f, tween(durationMillis = 700, delayMillis = 140)) }
-  Canvas(modifier.fillMaxWidth().height(24.dp).semantics { contentDescription = "已用 $percent%" }) {
+  LaunchedEffect(percent) {
+    if (percent == null) {
+      if (android.animation.ValueAnimator.areAnimatorsEnabled()) {
+        drawn.animateTo(1f, infiniteRepeatable(tween(1400), RepeatMode.Reverse))
+      } else {
+        drawn.snapTo(1f)
+      }
+    } else {
+      drawn.animateTo(percent.coerceIn(0, 100) / 100f, tween(durationMillis = 700, delayMillis = 140))
+    }
+  }
+  Canvas(modifier.fillMaxWidth().height(24.dp).semantics { if (percent != null) contentDescription = "已用 $percent%" }) {
     // Drawn on a 230 x 24 strip, stretched to the width there is.
     val x = size.width / 230f
     val y = size.height / 24f

@@ -372,7 +372,6 @@ private fun Messages(
       if (loading) {
         ChatLoadingStage(
           title = "正在读取对话…",
-          detail = "正在从电脑同步历史消息",
           modifier = Modifier.align(Alignment.Center).padding(horizontal = 20.dp, vertical = 16.dp).padding(bottom = bottom),
         )
       } else {
@@ -625,7 +624,7 @@ internal fun ChatLoadingStage(
     verticalArrangement = Arrangement.spacedBy(Space.S),
   ) {
     Text(title, style = MaterialTheme.typography.titleMedium, fontFamily = songti, color = colors.ink)
-    androidx.compose.material3.LinearProgressIndicator(color = colors.primary, trackColor = stationeryGold().copy(alpha = 0.2f))
+    RibbonProgress(null)
     if (detail.isNotBlank()) Text(detail, style = MaterialTheme.typography.bodySmall, color = colors.inkSoft)
   }
 }
