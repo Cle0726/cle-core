@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -187,10 +188,11 @@ internal fun MemorySheet(
         action.clear()
         top = null
       }
-      CompositionLocalProvider(LocalGrowFrom provides over.from, LocalSheetPage provides null) {
+      // The editor lives inside the deck. Blurring the outer home layer would blur the form too.
+      CompositionLocalProvider(LocalGrowFrom provides over.from, LocalSheetPage provides null, LocalCover provides null) {
         when (over) {
           is MemoryTop.Edit ->
-            GlassSheet(behind = behind, onClose = close, title = if (over.item == null) "记一条" else "修改") {
+            GlassSheet(behind = behind, onClose = close, title = if (over.item == null) "记一条" else "修改", letter = true) {
               MemoryEditor(
                 existing = over.item,
                 action = action,
@@ -213,7 +215,7 @@ internal fun MemorySheet(
               )
             }
           is MemoryTop.Clear ->
-            GlassSheet(behind = behind, onClose = close, title = "清空记忆") {
+            GlassSheet(behind = behind, onClose = close, title = "清空记忆", letter = true) {
               Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Text("只清这台电脑上的手机记忆，清了找不回。", style = MaterialTheme.typography.bodyLarge)
                 Problem(action.problem)
@@ -330,7 +332,7 @@ private fun MemoryEditor(
   var pinned by remember(existing?.id) { mutableStateOf(existing?.pinned ?: false) }
   var confirmDelete by remember(existing?.id) { mutableStateOf(false) }
 
-  Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+  Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = Space.S), verticalArrangement = Arrangement.spacedBy(Space.M)) {
     GlassField(value = text, onValueChange = { text = it }, label = "记忆内容（不存密码或密钥）")
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
       for ((key, label) in memoryKinds) {
