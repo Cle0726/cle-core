@@ -129,7 +129,7 @@ struct TimetableView: View {
     private static func paper(_ name: String) -> UIImage? {
         if let known = self.papers[name] { return known }
         guard let art = UIImage(named: name)?.cgImage,
-              let column = art.cropping(to: CGRect(x: art.width * 35 / 100, y: 0, width: max(1, art.width / 32), height: art.height)),
+              let column = art.cropping(to: CGRect(x: art.width * 55 / 100, y: 0, width: max(1, art.width / 32), height: art.height)),
               let small = CGContext(
                   data: nil, width: 1, height: 64, bitsPerComponent: 8, bytesPerRow: 4,
                   space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)

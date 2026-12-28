@@ -229,7 +229,7 @@ private fun QuietMargin() {
   val paper =
     remember(light) {
       val small = BitmapFactory.decodeResource(resources, light.artwork, BitmapFactory.Options().apply { inSampleSize = 32 })
-      Brush.verticalGradient(List(small.height) { Color(small.getPixel(small.width * 35 / 100, it)) })
+      Brush.verticalGradient(List(small.height) { Color(small.getPixel(small.width * 55 / 100, it)) })
     }
   val under = Brush.verticalGradient(light.stops(dark))
   Box(
