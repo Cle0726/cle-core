@@ -178,7 +178,8 @@ internal fun ChatPane(
         Modifier
           .onPage(HomeTab.CHAT)
           .fillMaxSize()
-          .padding(top = under)
+          // The spring swings a little past zero when the computer leaves; a negative padding crashes the app.
+          .padding(top = under.coerceAtLeast(0.dp))
           .riseIn(true),
       horizontalAlignment = Alignment.CenterHorizontally,
     ) {
