@@ -24,6 +24,26 @@ class DeckGestureTest {
     }
 
   @Test
+  fun foldedDockClearsTheComposerBeforeWideningDuringKeyboardDismissal() {
+    for (width in listOf(320f, 412f, 840f)) {
+      assertEquals(RibbonPlacement(0f, 0f, 0f), ribbonPlacement(1f, 0f, width))
+      assertEquals(RibbonPlacement(1f, 1f, 0f), ribbonPlacement(1f, 1f, width))
+      assertEquals(RibbonPlacement(1f, 1f, 0f), ribbonPlacement(0f, 0.5f, width))
+      for (step in 0..100) {
+        val position = step / 100f
+        for (fold in listOf(1f, 0.9f, 0.7f, 0.5f, 0f)) {
+          val placement = ribbonPlacement(fold, position, width)
+          if (placement.rise < 1f) {
+            assertEquals(0f, placement.spread, 0f)
+            assertEquals(position * width, placement.carry, 0.01f)
+          }
+          if (placement.spread > 0f) assertEquals(1f, placement.rise, 0.001f)
+        }
+      }
+    }
+  }
+
+  @Test
   fun directionLocksOnlyOutsideSlopAndOutsideTheDiagonal() {
     assertEquals(DeckAxis.Pending, deckAxis(-6f, 4f, 10f))
     assertEquals(DeckAxis.Child, deckAxis(11f, 10f, 10f))

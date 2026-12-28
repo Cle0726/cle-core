@@ -47,6 +47,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -121,6 +122,27 @@ internal fun TrackRibbon(
   }
 }
 
+internal data class RibbonPlacement(
+  val rise: Float,
+  val spread: Float,
+  val carry: Float,
+)
+
+// While the two controls are side by side, the circle travels with the field.
+// Once the field has cleared the circle vertically the dock can widen underneath.
+// Both stages are reversible, including when the IME closes during a drag.
+internal fun ribbonPlacement(
+  fold: Float,
+  position: Float,
+  pageWidthDp: Float,
+): RibbonPlacement {
+  val distance = (position * pageWidthDp).coerceAtLeast(0f)
+  val rise = maxOf((1f - fold) / 0.4f, distance / 32f).coerceIn(0f, 1f)
+  val spread = maxOf(1f - fold / 0.6f, (distance - 32f) / (pageWidthDp - 32f).coerceAtLeast(1f)).coerceIn(0f, 1f)
+  val carry = distance.coerceAtMost(32f) * (1f - spread * 4f).coerceIn(0f, 1f)
+  return RibbonPlacement(rise, spread, carry)
+}
+
 private val DOCK = 46.dp
 private val DOCK_GAP = 9.dp
 
@@ -175,16 +197,18 @@ internal fun RibbonDock(
     label = "ribbon",
   )
   val position = deck?.position ?: 0f
-  val amount = (follow ?: progress).coerceIn(0f, 1f) * (1f - position).coerceIn(0f, 1f)
+  val placement = ribbonPlacement((follow ?: progress).coerceIn(0f, 1f), position, LocalWindowInfo.current.containerSize.width / density)
+  val amount = 1f - placement.spread
   BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.BottomStart) {
     val open = maxWidth - DOCK - DOCK_GAP
     val cell = (open - 8.dp) / HomeTab.entries.size
     // Keep the exact same text field, including composing region and attachment picker.
-    Box(Modifier.onPage(HomeTab.CHAT).padding(start = (DOCK + DOCK_GAP) * amount, bottom = 56.dp * (1f - amount))) { composer() }
+    Box(Modifier.onPage(HomeTab.CHAT).padding(start = (DOCK + DOCK_GAP) * amount, bottom = 56.dp * placement.rise)) { composer() }
     Box(
       Modifier
         // Folded, it sits level with the middle of the composer beside it.
-        .padding(bottom = 9.dp * amount)
+        .offset { IntOffset(-placement.carry.dp.roundToPx(), 0) }
+        .padding(bottom = 9.dp * (1f - placement.rise))
         .width(lerp(open, DOCK, amount))
         .height(DOCK)
         .draggable(
