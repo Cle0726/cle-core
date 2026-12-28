@@ -75,6 +75,21 @@ class SendFlightTest {
     }
 
   @Test
+  fun onlyTheAttachmentFlightControlsListSpaceUntilItLands() {
+    val flights = SendFlights()
+    flights.field = Rect(20f, 50f, 240f, 80f)
+    flights.shell = Rect(0f, 40f, 280f, 90f)
+    flights.update("photo", FlightEvent.Send, attachments = true)
+    flights.update("words", FlightEvent.Send)
+    assertTrue(flights.sharing)
+    flights.update("photo", FlightEvent.Fail)
+    assertTrue(flights.sharing)
+    flights.update("photo", FlightEvent.Land)
+    assertFalse(flights.sharing)
+    assertEquals("words", flights.airborne.single().id)
+  }
+
+  @Test
   fun photoAndCaptionFitTheSameMovingBoundsAndLandAtNativeSize() {
     val shell = Rect(0f, 600f, 300f, 700f)
     val photo = Rect(80f, 100f, 280f, 500f)

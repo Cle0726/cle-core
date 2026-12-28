@@ -329,7 +329,9 @@ private fun Messages(
   val reader = rememberChatReaderScrollController(sessionKey = sessionKey, timeline = timeline, historyLoading = loading)
   // When a reverse list fits on screen its top edge is fixed. Animating reverse
   // offsets in that case moves old rows down as the composer shrinks, then back up.
-  val needsRoom = reader.listState.canScrollForward || reader.listState.canScrollBackward
+  // Photo rows already release space with the flight. A second placement spring
+  // makes older messages trail the photo, then reverse when the composer folds.
+  val needsRoom = !flights.sharing && (reader.listState.canScrollForward || reader.listState.canScrollBackward)
   TrackRibbon(reader.listState, sessionKey, timeline.items.isEmpty(), touch, onReading)
   val newest = timeline.items.firstOrNull()
   val prompt =
@@ -557,7 +559,7 @@ private fun MessageRow(
         // A file or caption alone is not the landing rect of a row with a decoding photo.
         if (flight == null || images.all { it.image != null || it.failed }) {
           val photoFlight = flight?.takeIf { attached }
-          Column(Modifier.makeRoom(photoFlight).flightTarget(photoFlight, attachments = true), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+          Column(Modifier.makeRoom(photoFlight).flightTarget(photoFlight), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
             images.forEach { state -> state.image?.let { Picture(it) } }
             files.forEach { SentFile(it) }
             if (text.isNotEmpty() && !(attached && text == "See attached.")) SelectionContainer { MyWords(text, flight?.takeUnless { attached }) }
@@ -925,7 +927,7 @@ private fun Composer(
   val send: () -> Unit = {
     val last = mergePhonePosts(messages, posts).lastOrNull()
     draft.posts.take(draft, sessionKey, gateway, last?.idempotencyKey ?: last?.id)?.let {
-      flights.launch(it.userKey)
+      flights.launch(it.userKey, attachments = it.files.isNotEmpty())
       deliver(it)
     }
   }

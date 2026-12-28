@@ -68,6 +68,7 @@ internal class SendFlights {
   operator fun get(id: String?) = id?.let { active[it] }
 
   val airborne get() = active.values.toList()
+  val sharing get() = active.values.any { it.attachments }
   val atRest by derivedStateOf { active.values.lastOrNull { it.t.value == 0f } }
   val lifting by derivedStateOf { active.values.any { it.t.value < 0.3f } }
 
@@ -75,9 +76,10 @@ internal class SendFlights {
     id: String,
     event: FlightEvent,
     motion: Boolean = true,
+    attachments: Boolean = false,
   ) {
     when (event) {
-      FlightEvent.Send -> if (motion && !field.isEmpty && !shell.isEmpty) active[id] = Flight(id, field, shell, layout)
+      FlightEvent.Send -> if (motion && !field.isEmpty && !shell.isEmpty) active[id] = Flight(id, field, shell, layout, attachments)
 
       // Failure changes delivery status, never the position of a message already on its way.
       FlightEvent.Fail -> active[id]?.failed = true
@@ -88,7 +90,10 @@ internal class SendFlights {
     }
   }
 
-  fun launch(id: String) = update(id, FlightEvent.Send, ValueAnimator.areAnimatorsEnabled())
+  fun launch(
+    id: String,
+    attachments: Boolean = false,
+  ) = update(id, FlightEvent.Send, ValueAnimator.areAnimatorsEnabled(), attachments)
 }
 
 // Let the original glass and the morphing send key show through as the paper lifts.
@@ -115,12 +120,12 @@ internal class Flight(
   val field: Rect,
   val shell: Rect,
   val source: TextLayoutResult?,
+  val attachments: Boolean,
 ) {
   val t = Animatable(0f)
   var failed by mutableStateOf(false)
   var target by mutableStateOf(Rect.Zero)
   var content by mutableStateOf<GraphicsLayer?>(null)
-  var attachments = false
 }
 
 @Composable
@@ -140,10 +145,7 @@ internal fun Modifier.flightOrigin(
 // Record the measured row itself. Exactly one draw site owns the pixels in each frame.
 // The overlay is outside the lazy viewport and above the composer, so neither clips the lift.
 @Composable
-internal fun Modifier.flightTarget(
-  flight: Flight?,
-  attachments: Boolean = false,
-): Modifier {
+internal fun Modifier.flightTarget(flight: Flight?): Modifier {
   if (flight == null) return this
   val layer = rememberGraphicsLayer()
   return onGloballyPositioned {
@@ -152,7 +154,6 @@ internal fun Modifier.flightTarget(
     // Keep ownership until the row has recomposed with its own shape and fill.
     // The animation can reach 1 a frame before the lazy item is recomposed.
     layer.record { this@drawWithContent.drawContent() }
-    flight.attachments = attachments
     flight.content = layer
   }
 }
@@ -241,7 +242,7 @@ internal fun ReplySlot(
     entrance.animateTo(1f, Motion.grow(false))
   }
   Box(
-    Modifier.animateContentSize().graphicsLayer {
+    Modifier.makeRoom(flight?.takeIf { it.attachments }).animateContentSize().graphicsLayer {
       transformOrigin = TransformOrigin(0.15f, 0f)
       scaleX = 0.84f + entrance.value * 0.16f
       scaleY = entrance.value
