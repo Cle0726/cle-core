@@ -6,6 +6,7 @@ import type { OpenClawConfig } from "../../config/config.js";
 import { getCompactionSafeguardRuntime } from "../agent-hooks/compaction-safeguard-runtime.js";
 import compactionSafeguardExtension from "../agent-hooks/compaction-safeguard.js";
 import contextPruningExtension from "../agent-hooks/context-pruning.js";
+import planReminderExtension from "../agent-hooks/plan-reminder.js";
 import { buildEmbeddedExtensionFactories } from "./extensions.js";
 
 vi.mock("../../plugins/provider-runtime.js", () => ({
@@ -124,6 +125,21 @@ describe("buildEmbeddedExtensionFactories", () => {
     expect(getCompactionSafeguardRuntime(sessionManager)?.workspaceDir).toBe(
       "/tmp/openclaw-workspace",
     );
+  });
+
+  it("adds the plan-list reminder only when the run asks for it", () => {
+    const build = (planReminder?: boolean) =>
+      buildEmbeddedExtensionFactories({
+        cfg: {} as OpenClawConfig,
+        sessionManager: {} as SessionManager,
+        provider: "anthropic",
+        modelId: "claude-sonnet-4-20250514",
+        model: { id: "claude-sonnet-4-20250514", contextWindow: 200_000 } as Model,
+        planReminder,
+      });
+
+    expect(build()).not.toContain(planReminderExtension);
+    expect(build(true)).toContain(planReminderExtension);
   });
 
   it("enables cache-ttl pruning for custom anthropic-messages providers", () => {
