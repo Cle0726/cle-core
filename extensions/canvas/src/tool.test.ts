@@ -94,7 +94,7 @@ describe("Canvas tool", () => {
       | undefined;
     expect(imageResultParams?.label).toBe("canvas:snapshot");
     expect(imageResultParams?.path).toMatch(/openclaw-canvas-snapshot-.*\.png$/);
-    expect(imageResultParams?.details).toEqual({ format: "png" });
+    expect(imageResultParams?.details).toEqual({ format: "png", media: { outbound: false } });
     expect(imageResultParams?.imageSanitization).toEqual({ maxDimensionPx: 1600 });
   });
 

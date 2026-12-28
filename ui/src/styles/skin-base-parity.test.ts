@@ -64,6 +64,15 @@ describe("K6 W4-Prep: pinned native base skin parity", () => {
     "$name preserves the entire formatted Product source ($productBlob)",
     (item) => {
       let css = read(item.name);
+      if (item.name === "metre") {
+        // The compact links must bypass only the three full-card layout rules.
+        const full = ".pinkie-file-card:not(.pinkie-link-file)";
+        for (const suffix of ["", "__icon", "__name"]) {
+          const selector = full + (suffix ? " .pinkie-file-card" + suffix : "") + " {";
+          expect(css.split(selector)).toHaveLength(2);
+          css = css.replace(selector, ".pinkie-file-card" + suffix + " {");
+        }
+      }
       if (item.name === "sidebar-surface") {
         // 1754cddc deliberately split only the temporary peek-card radius
         // into a higher-specificity rule. Reconstruct the original block
@@ -122,15 +131,25 @@ html[data-laolao-mode="metre"]:not([data-laolao-plain-composer])
   --metre-composer-send-min-width: 34px;
   --metre-composer-send-margin: 0 9px 0 0;
 }
+/* Metre has no follow-up queue, so the pane never carries the follow-up mode:
+ * make room for the stop key whenever both keys are there, and keep the typed
+ * text clear of the send key. */
 html[data-laolao-mode="metre"]:not([data-laolao-plain-composer])
-  openclaw-chat-pane[data-pinkie-followup-mode]
   .agent-chat__input:has(.chat-send-btn--stop)
   button.chat-send-btn:not(.chat-send-btn--stop) {
   --metre-composer-send-margin: 0 49px 0 0;
 }
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not([data-laolao-startup-home="1"])
+  .agent-chat__input:has(.chat-send-btn--stop):has(button.chat-send-btn:not(.chat-send-btn--stop))
+  .agent-chat__composer-combobox {
+  --metre-composer-text-end: 96px;
+}
 `;
         expect(css.split(sendBridge)).toHaveLength(2);
         css = css.replace(sendBridge, "");
+        const compactPadding = "padding: 12px var(--metre-composer-text-end, 52px) 12px 46px";
+        expect(css.split(compactPadding)).toHaveLength(2);
+        css = css.replace(compactPadding, "padding: 12px 52px 12px 46px");
         const declarations = [
           // Wave 9B uses the existing important declarations rather than
           // adding new overrides. Reverse only the measured backdrop bridge.

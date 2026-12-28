@@ -193,7 +193,9 @@ export function createCanvasTool(options?: CanvasToolOptions): AnyAgentTool {
           return await imageResultFromFile({
             label: "canvas:snapshot",
             path: filePath,
-            details: { format: payload.format },
+            // Looking at the canvas must not post the picture to the chat.
+            extraText: `Canvas snapshot saved to ${filePath}. It was not sent to the chat.`,
+            details: { format: payload.format, media: { outbound: false } },
             imageSanitization,
           });
         }

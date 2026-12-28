@@ -76,6 +76,9 @@ export function createPlanController(options: PlanControllerOptions): PlanContro
   let currentKey = options.getSessionKey();
   let plan: PlanData | null = null;
   let pending: symbol | null = null;
+  // A plan_update starts and finishes within one fetch: without a second pass
+  // the card would keep showing the plan from before the step was ticked.
+  let again = false;
 
   const refresh = async (): Promise<void> => {
     if (disposed || legacyActive() || pending || !options.isConnected() || !isHostConnected()) {
@@ -87,6 +90,7 @@ export function createPlanController(options: PlanControllerOptions): PlanContro
     }
     const request = Symbol();
     pending = request;
+    again = false;
     try {
       const result = await options.request<{ plan?: PlanData } | null>("pinkie.plan.get", {
         sessionKey: key,
@@ -107,6 +111,9 @@ export function createPlanController(options: PlanControllerOptions): PlanContro
     } finally {
       if (pending === request) {
         pending = null;
+        if (again) {
+          void refresh();
+        }
       }
     }
   };
@@ -122,6 +129,10 @@ export function createPlanController(options: PlanControllerOptions): PlanContro
     if (event.sessionKey && event.sessionKey !== currentKey) {
       return;
     }
+    if (pending) {
+      again = true;
+      return;
+    }
     void refresh();
   };
 
@@ -132,6 +143,7 @@ export function createPlanController(options: PlanControllerOptions): PlanContro
     currentKey = sessionKey;
     plan = null;
     pending = null;
+    again = false;
     if (!disposed) {
       options.onChange?.(null);
     }

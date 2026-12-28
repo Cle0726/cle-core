@@ -1,4 +1,5 @@
 import type { FastMode, GatewaySessionRow, SessionsListResult } from "../../api/types.ts";
+import { announceLiveThinking } from "../../lib/chat/live-thinking-notice.ts";
 import { resolveChatModelOverrideValue } from "../../lib/chat/model-select-state.ts";
 import { normalizeThinkLevel } from "../../lib/chat/thinking.ts";
 import { isSessionRunActive } from "../../lib/session-run-state.ts";
@@ -361,7 +362,7 @@ export async function switchChatThinkingLevel(
     host.chatThinkingLevel = normalizedNext ?? null;
   }
   try {
-    await host.sessions.patch(
+    const patched = await host.sessions.patch(
       targetSessionKey,
       {
         thinkingLevel: normalizedNext ?? null,
@@ -373,6 +374,7 @@ export async function switchChatThinkingLevel(
     if (host.sessionKey === targetSessionKey) {
       host.chatThinkingLevel = normalizedNext ?? null;
     }
+    announceLiveThinking(patched?.resolved?.liveThinking);
     return true;
   } catch (err) {
     patchSessionRow(host, targetSessionKey, { thinkingLevel: previousThinkingLevel });

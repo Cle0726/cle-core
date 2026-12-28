@@ -174,12 +174,21 @@ function sampleCubicFallback(d: string): {
   };
 }
 
+// Sampling a stroke takes thousands of getPointAtLength calls, and every new
+// space asks again for the same fixed strokes. Callers only read the result.
+const sampledStrokes = new Map<string, CenterlineResult>();
+
 export function computeDomCenterline(
   stroke: PathStrokeSpec,
   host?: SVGElement | null,
   step = 0.8,
 ): CenterlineResult {
   const sampleStep = step || 0.8;
+  const key = host ? `${stroke.id}|${stroke.w}|${sampleStep}|${stroke.d}` : "";
+  const known = key ? sampledStrokes.get(key) : undefined;
+  if (known) {
+    return known;
+  }
   let totalLen: number;
   let getPoint: (s: number) => Point2D;
   let cleanup: (() => void) | null = null;
@@ -233,7 +242,11 @@ export function computeDomCenterline(
         w: signatureStrokeWidth(stroke.w, ty, i / n, stroke.id === "le"),
       });
     }
-    return { pts, len: totalLen };
+    const result = { pts, len: totalLen };
+    if (key && totalLen > 0) {
+      sampledStrokes.set(key, result);
+    }
+    return result;
   } finally {
     cleanup?.();
   }

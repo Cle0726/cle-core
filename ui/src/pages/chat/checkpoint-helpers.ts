@@ -1,6 +1,8 @@
 // K6-16 checkpoint pure helpers. Migrated from super-pinkie
 // `ui/injections/laolao-checkpoint.js`. No DOM, no globals, no timers.
 
+import { historyCandidates } from "../../lib/chat/history-dom-index.ts";
+
 export const CHECKPOINT_LABEL = "回到这一轮之前";
 export const CHECKPOINT_BUSY = "先停下再回退";
 
@@ -88,19 +90,7 @@ export function historyItemForDomId(
   if (!domId.startsWith("msg:") || !Array.isArray(history)) {
     return null;
   }
-  const candidates = history.filter((item) => {
-    const direct = [item?.id, item?.messageId].filter(
-      (value): value is string => typeof value === "string" && Boolean(value),
-    );
-    if (direct.length) {
-      return direct.some((value) => domId === `msg:${value}`);
-    }
-    if (typeof item?.timestamp !== "number") {
-      return false;
-    }
-    const prefix = `msg:${item.role || "unknown"}:${item.timestamp}:`;
-    return domId.startsWith(prefix) && /^\d+$/.test(domId.slice(prefix.length));
-  });
+  const candidates = historyCandidates(history as readonly CheckpointHistoryItem[], domId);
   if (candidates.length === 1) {
     return candidates[0];
   }

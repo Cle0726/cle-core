@@ -164,6 +164,31 @@ describe("environment panel", () => {
     );
   });
 
+  it("switches fixing failed checks on only when the person presses it", async () => {
+    const answers = {
+      "pinkie.fs.git": git,
+      "pinkie.pr.status": {
+        current: { number: 7, title: "购物车改版", state: "OPEN" },
+        autofix: { on: false, max: 3, note: "" },
+      },
+    };
+    const { gwRequest } = open("project", answers);
+    const toggle = () =>
+      [...document.querySelectorAll<HTMLButtonElement>('[role="switch"]')].find(
+        (element) => element.textContent === "检查挂了自动修",
+      );
+    await vi.waitFor(() => expect(toggle()).toBeTruthy());
+    expect(toggle()!.getAttribute("aria-checked")).toBe("false");
+    const writes = () => gwRequest.mock.calls.filter(([method]) => method === "pinkie.pr.autofix");
+    expect(writes()).toEqual([]);
+    toggle()!.click();
+    await vi.waitFor(() =>
+      expect(writes().map(([, params]) => params)).toEqual([
+        { sessionKey: "agent:project:main", number: 7, on: true },
+      ]),
+    );
+  });
+
   it("opens the project's instructions and memory, instructions only with a bound folder", async () => {
     const openProjectSettings = vi.fn();
     const openMemory = vi.fn();

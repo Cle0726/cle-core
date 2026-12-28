@@ -170,6 +170,10 @@ export function installMaterialPreview(
     if (!content) {
       return null;
     }
+    const short = origin.closest<HTMLElement>("button.markdown-file-link[data-file-short]");
+    if (short) {
+      return normalizePath(short.dataset["filePath"] ?? "");
+    }
     const anchor = origin.closest("a[href]");
     const href = anchor?.getAttribute("href") ?? "";
     if (APP_ROUTE.test(href) || /^(?:https?:|\/\/)/i.test(href)) {
@@ -538,6 +542,8 @@ export function installMaterialPreview(
     }
     deliveryCards.set(card, { target, native, pathAttribute });
     card.classList.remove("is-unavailable", "is-media", "is-image", "is-video");
+    // 图片、视频照旧是缩略图；别的文件在聊天里只是一行带图标、能点开的名字。
+    card.classList.toggle("pinkie-link-file", target.kind !== "image" && target.kind !== "video");
     // The bundle supplies an empty host; Lit keeps ownership of the surrounding
     // interpolation. Only this host's children belong to the injection.
     card.replaceChildren();
@@ -558,13 +564,16 @@ export function installMaterialPreview(
     name.className = "laolao-delivery-card__name";
     name.textContent = target.name;
     name.title = target.name;
-    if (native && target.kind !== "external") {
+    if (native) {
+      // 碧琪自己看不了的类型，点名字就在文件夹里找到它。
+      const action = target.kind === "external" ? "reveal" : "preview";
       const open = (): void => {
         if (alive(card, target)) {
-          void panel.runFileAction(target, "preview", doc.querySelector(RAIL));
+          void panel.runFileAction(target, action, doc.querySelector(RAIL));
         }
       };
-      const bindOutputTitle = method(ns["outputPreview"], "bindTitle");
+      const bindOutputTitle =
+        action === "preview" ? method(ns["outputPreview"], "bindTitle") : null;
       if (bindOutputTitle) {
         bindOutputTitle(name, target, open);
       } else {

@@ -9,6 +9,7 @@ import {
   resolveActiveReplyRunSessionId,
   type ReplyBackendQueueMessageOptions,
 } from "../../auto-reply/reply/reply-run-registry.js";
+import type { ThinkLevel } from "../../auto-reply/thinking.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 
 /**
@@ -17,6 +18,9 @@ import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
  * The maps are global-singleton backed so reloads and lazy imports inside the same gateway process
  * do not split active-run bookkeeping.
  */
+/** The model a thinking level was picked for. */
+export type ThinkingModelSelection = { provider: string; model: string };
+
 export type EmbeddedAgentQueueHandle = {
   kind?: "embedded";
   runId?: string;
@@ -26,6 +30,8 @@ export type EmbeddedAgentQueueHandle = {
   isAbortable?: () => boolean;
   isCompacting: () => boolean;
   supportsTranscriptCommitWait?: boolean;
+  /** Carries a new thinking level into the next model request; false when this run cannot. */
+  setThinkingLevel?: (level: ThinkLevel, selection?: ThinkingModelSelection) => boolean;
   cancel?: (reason?: "user_abort" | "restart" | "superseded") => void;
   abort: (reason?: "restart") => void;
   sourceReplyDeliveryMode?: SourceReplyDeliveryMode;

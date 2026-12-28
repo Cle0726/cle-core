@@ -114,4 +114,22 @@ describe("windows output encoding", () => {
     expect(decoder.decode(raw.subarray(splitIndex + 1))).toBe('世"}');
     expect(decoder.flush()).toBe("");
   });
+
+  it("reads marked UTF-16 text on every platform", () => {
+    const raw = Buffer.from("\uFEFF中文 ok", "utf16le");
+    for (const platform of ["win32", "darwin"] as const) {
+      expect(decodeWindowsTextFileBuffer({ buffer: raw, platform, windowsEncoding: "gbk" })).toBe(
+        "中文 ok",
+      );
+    }
+  });
+
+  it("reads a GBK text file off Windows, but leaves other legacy bytes alone", () => {
+    const gbk = Buffer.from([0xc4, 0xe3, 0xba, 0xc3]);
+    expect(decodeWindowsTextFileBuffer({ buffer: gbk, platform: "darwin" })).toBe("你好");
+    const latin1 = Buffer.from("Le caf\u00e9 est tr\u00e8s bon", "latin1");
+    expect(decodeWindowsTextFileBuffer({ buffer: latin1, platform: "darwin" })).toBe(
+      latin1.toString("utf8"),
+    );
+  });
 });
