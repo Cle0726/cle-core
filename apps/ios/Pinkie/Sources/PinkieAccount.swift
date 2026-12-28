@@ -245,12 +245,14 @@ struct PinkieAccountAPI: Sendable {
                 code: detail?.code)
         }
         var answer = ""
+        var finished = false
         do {
             for try await line in bytes.lines {
                 try Task.checkCancellation()
                 guard line.hasPrefix("data:") else { continue }
                 let payload = line.dropFirst(5).trimmingCharacters(in: .whitespaces)
-                guard !payload.isEmpty, payload != "[DONE]" else { continue }
+                if payload == "[DONE]" { finished = true; break }
+                guard !payload.isEmpty else { continue }
                 if let chunk = (try? JSONDecoder().decode(Piece.self, from: Data(payload.utf8)))?.choices?.first?.delta?.content, !chunk.isEmpty {
                     answer += chunk
                     await onDelta(chunk)
@@ -262,6 +264,7 @@ struct PinkieAccountAPI: Sendable {
             try Task.checkCancellation()
             if answer.isEmpty { throw PinkieProblem(text: "连不上官方服务，请检查网络后再试。") }
         }
+        if !finished && (answer.contains("<todo") || answer.contains("<remember")) { throw PinkieProblem(text: "回复中断，没记上。") }
         guard !answer.isEmpty else { throw PinkieProblem(text: "模型暂时没有回答。") }
         return answer
     }
