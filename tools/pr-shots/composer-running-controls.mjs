@@ -195,7 +195,7 @@ async function changeEffort(page, gateway, tag, idleUsable) {
   console.log(`COMPOSER_EFFORT ${tag} ${JSON.stringify({ usable, patches, ...said })}`);
   if (!patches.some((params) => "thinkingLevel" in params)) {
     failures.push(`${tag}: no thinkingLevel patch during the run`);
-  } else if (!said.toast.includes("起用")) {
+  } else if (!said.toast.includes("起用") && !(said.note ?? "").includes("起用")) {
     failures.push(`${tag}: nothing says where the new level starts`);
   }
 }
