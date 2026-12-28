@@ -9,32 +9,31 @@ import ai.openclaw.app.pinkie.PhoneTaskStatus
 import ai.openclaw.app.pinkie.PocketFile
 import ai.openclaw.app.pinkie.PocketShelf
 import ai.openclaw.app.pinkie.PocketWorkClient
+import android.graphics.BitmapFactory
 import android.text.format.Formatter
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -44,26 +43,63 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import java.text.DateFormat
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Date
+
+/** One reading per computer, retained only while its home screen is alive. */
+internal class DeskHistory {
+  data class Reading(
+    val session: String,
+    val shelf: PocketShelf,
+    val at: Date,
+  )
+
+  private var last: Reading? = null
+
+  fun store(
+    session: String,
+    shelf: PocketShelf,
+    at: Date,
+  ) {
+    last = Reading(session, shelf, at)
+  }
+
+  fun read(session: String): Reading? = last?.takeIf { it.session == session }
+}
 
 internal fun latestPhoneTask(shelf: PocketShelf?): PhoneTask? {
   val turn = shelf?.tasks?.firstOrNull() ?: return null
@@ -106,6 +142,12 @@ internal fun deskHeadline(
     working && !liveLabel.isNullOrBlank() -> liveLabel
     else -> taskStatus.text ?: if (pending) toolStatus else "当前没有电脑操作"
   }
+
+internal fun deskCardTitle(
+  waiting: Int,
+  waitingTitle: String?,
+  activity: String,
+): String = if (waiting > 0) waitingTitle?.takeIf { it.isNotBlank() } ?: "有 $waiting 项待处理" else activity
 
 internal fun deskSubtitle(
   connected: Boolean,
@@ -163,14 +205,19 @@ internal fun PocketDeskContent(
   onReturn: () -> Unit,
   onTake: () -> Unit,
   replying: Boolean = false,
+  onConnect: (() -> Unit)? = null,
+  waitingTitle: String? = null,
+  history: DeskHistory? = null,
   clips: @Composable () -> Unit,
 ) {
   val live by screen.state.collectAsState()
   val colors = LocalGlass.current
   var tab by remember { mutableIntStateOf(start) }
   var progress by remember { mutableStateOf(PhoneTaskProgress(session)) }
-  var shelf by remember { mutableStateOf<PocketShelf?>(null) }
+  val saved = remember(session, history) { if (connected) null else history?.read(session) }
+  var shelf by remember(session) { mutableStateOf(saved?.shelf) }
   var asking by remember { mutableStateOf(false) }
+  var readAt by remember(session) { mutableStateOf(saved?.at) }
   var run by remember { mutableStateOf<String?>(null) }
   var opened by remember { mutableStateOf<PocketFile?>(null) }
   var query by remember { mutableStateOf("") }
@@ -210,9 +257,13 @@ internal fun PocketDeskContent(
     PocketPreview(client, file, session) { opened = null }
     return
   }
-  WorkTabs(tab) {
-    run = null
-    tab = it
+  Row(Modifier.fillMaxWidth().padding(bottom = Space.M), horizontalArrangement = Arrangement.spacedBy(Space.S)) {
+    listOf("任务", "作品", "摘录").forEachIndexed { index, name ->
+      StampChip(name, tab == index, Modifier.weight(1f)) {
+        run = null
+        tab = index
+      }
+    }
   }
   if (tab == 2) {
     clips()
@@ -253,7 +304,11 @@ internal fun PocketDeskContent(
         val latest = progress
         val next = latest.received(gen, latestPhoneTask(result))
         if (gen == latest.generation) {
-          shelf = mergePocketShelf(shelf, result, next.task)
+          val received = mergePocketShelf(shelf, result, next.task)
+          val at = Date()
+          shelf = received
+          readAt = at
+          history?.store(target, received, at)
         }
         progress = next
       } catch (error: CancellationException) {
@@ -266,147 +321,295 @@ internal fun PocketDeskContent(
       }
     }
   }
-  Row(verticalAlignment = Alignment.CenterVertically) {
-    Text(
-      deskSubtitle(connected, progress.failures, shelf != null, tab),
-      modifier = Modifier.weight(1f),
-      style = MaterialTheme.typography.bodySmall,
-      color = colors.inkSoft,
-    )
-    TextButton(enabled = connected && !asking, onClick = {
-      haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-      progress = progress.poke()
-    }) {
-      if (connected && asking) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp) else Text("刷新")
-    }
+
+  val turns = shelf?.tasks.orEmpty()
+  val active = turns.firstOrNull()?.takeIf { it.state == "running" }
+  val failed = progress.failures > 0
+  val retry = {
+    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+    progress = progress.poke()
   }
-  if (tab == 0) {
-    val activeWork = (pending || live.working != null || progress.task?.state == "running") && live.control == null
-    Row(
-      Modifier.fillMaxWidth().background(colors.cell, Radii.cell).padding(12.dp),
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(9.dp),
-    ) {
-      if (activeWork) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-      Column(Modifier.weight(1f)) {
-        Text(
-          deskHeadline(
-            liveLabel = if (live.control != null || live.working != null) liveLabel(live) else null,
-            takenOver = live.control != null,
-            working = live.working != null,
-            taskStatus = taskStatus,
-            pending = pending,
-            toolStatus = status,
-          ),
-          style = MaterialTheme.typography.titleSmall,
-          color = colors.ink,
-          maxLines = 2,
-          overflow = TextOverflow.Ellipsis,
-        )
-        if (waiting > 0) TextButton(onClick = onReturn) { Text("返回处理 $waiting 项确认") }
-      }
-      Button(enabled = connected && live.available, onClick = onTake) {
-        Text(if (live.control?.mine == true) "继续操作" else "接管电脑")
-      }
-    }
-    val turns = shelf?.tasks.orEmpty()
-    LazyColumn(Modifier.heightIn(min = 130.dp).padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-      if (shelf != null && turns.isEmpty()) item { Text("本次启动后还没有执行记录", color = colors.inkSoft) }
-      items(turns, key = { it.id }) { turn ->
-        val count = shelf?.files?.count { it.run == turn.id } ?: 0
-        Column(Modifier.fillMaxWidth().background(colors.cell, Radii.cell).padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-          Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            StatusDot(turn.state == "running")
-            Text(turn.stage, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, color = colors.ink)
-            Text(DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(turn.since)), color = colors.inkSoft, style = MaterialTheme.typography.bodySmall)
+  val results = shelf?.files.orEmpty().filter { (run == null || it.run == run) && it.title.contains(query.trim(), ignoreCase = true) }
+  LazyColumn(
+    contentPadding = PaddingValues(top = Space.S, bottom = Space.XL),
+    verticalArrangement = Arrangement.spacedBy(Space.M),
+  ) {
+    if (!connected || failed) {
+      item {
+        Column(Modifier.fillMaxWidth().letterPaper().padding(20.dp), verticalArrangement = Arrangement.spacedBy(Space.M)) {
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(if (connected) "没取到记录" else "电脑未连接", Modifier.weight(1f), fontFamily = songti, fontSize = 21.sp, fontWeight = FontWeight.Bold, color = colors.ink)
+            Postmark("?", if (connected) "重试" else "未连接")
           }
-          Text("工具成功 " + turn.steps + " 次 · 失败 " + turn.failed + " 次", style = MaterialTheme.typography.bodySmall, color = colors.inkSoft)
-          if (count > 0) {
-            TextButton(onClick = {
-              query = ""
-              run = turn.id
-              tab = 1
-              haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-            }) { Text("查看本轮 $count 件作品 →") }
+          if (shelf != null) {
+            StitchLine()
+            readAt?.let { Text("上次读取 · " + taskTime(it.time), color = colors.inkSoft, style = MaterialTheme.typography.bodySmall) }
+            turns.firstOrNull()?.takeIf { tab == 0 && (!connected || active == null) }?.let {
+              Text(deskTaskName(it.stage), fontFamily = songti, fontWeight = FontWeight.Bold, color = colors.ink)
+              Text(stepSummary(it.steps, it.failed, it.state == "running"), color = colors.inkSoft, style = MaterialTheme.typography.bodySmall)
+            }
+          }
+          if (connected) {
+            QuietPill("重试", Modifier.fillMaxWidth(), busy = asking, onClick = retry)
+          } else if (onConnect != null) {
+            QuietPill("重新连接", Modifier.fillMaxWidth(), onClick = onConnect)
           }
         }
       }
     }
-  } else {
-    if (run != null) TextButton(onClick = { run = null }) { Text("仅看本轮 · 显示全部作品") }
-    GlassField(query, { query = it }, "搜索作品名或扩展名")
-    val results = shelf?.files.orEmpty().filter { (run == null || it.run == run) && it.title.contains(query.trim(), ignoreCase = true) }
-    LazyColumn(Modifier.heightIn(min = 130.dp).padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-      if (results.isEmpty() && shelf != null) item { Text(if (query.isEmpty()) "没有可显示的作品" else "没有匹配的文件", color = colors.inkSoft) }
-      items(results, key = { it.id }) { item ->
+    if (tab == 0) {
+      val working = pending || live.working != null || active != null || live.control != null
+      if (connected && (working || waiting > 0)) {
+        item {
+          val title =
+            deskHeadline(
+              liveLabel = if (live.control != null || live.working != null) liveLabel(live) else null,
+              takenOver = live.control != null,
+              working = live.working != null,
+              taskStatus = taskStatus,
+              pending = pending,
+              toolStatus = status,
+            )
+          Box(Modifier.fillMaxWidth().padding(bottom = Space.XL)) {
+            Column(Modifier.fillMaxWidth().letterPaper(true).padding(20.dp), verticalArrangement = Arrangement.spacedBy(Space.S)) {
+              Text(if (waiting > 0) "等你确认" else "正在做", color = colors.primary, fontFamily = songti, letterSpacing = 2.sp)
+              val activity = active?.stage?.takeIf { live.control == null && it.isNotBlank() } ?: title
+              Text(deskCardTitle(waiting, waitingTitle, activity), fontFamily = songti, fontSize = 24.sp, fontWeight = FontWeight.Bold, color = colors.ink)
+              if (active != null) Text(taskTime(active.since) + " 开始 · " + stepSummary(active.steps, active.failed, true), color = colors.inkSoft, style = MaterialTheme.typography.bodySmall)
+              val wine = colors.primary
+              val sewn = remember { Animatable(0f) }
+              LaunchedEffect(Unit) { sewn.animateTo(1f, tween(700)) }
+              Canvas(Modifier.fillMaxWidth().height(22.dp)) {
+                val thread =
+                  Path().apply {
+                    moveTo(0f, center.y)
+                    cubicTo(size.width * 0.28f, size.height * 1.5f, size.width * 0.39f, -center.y, size.width * 0.67f, center.y)
+                    quadraticTo(size.width * 0.88f, size.height, size.width, center.y)
+                  }
+                val dash = PathEffect.dashPathEffect(floatArrayOf(7.dp.toPx(), 5.dp.toPx()))
+                clipRect(right = size.width * sewn.value) {
+                  drawPath(thread, wine, style = Stroke(width = 1.5.dp.toPx(), pathEffect = dash))
+                }
+              }
+              if (waiting > 0) TextButton(onClick = onReturn) { Text("返回处理 $waiting 项确认") }
+              if (live.available) Spacer(Modifier.height(Space.XL))
+            }
+            if (live.available) {
+              val mine = live.control?.mine == true
+              SealButton(if (mine) "继续" else "接管", if (mine) "继续操作" else "接管电脑", true, Modifier.align(Alignment.BottomEnd).offset(-Space.L, Space.XL), onTake)
+            }
+          }
+        }
+      } else if (connected && !failed && shelf != null && turns.isEmpty()) {
+        item { DeskEmpty(onReturn) }
+      }
+      val past = if (!connected || active != null || failed) turns.drop(1) else turns
+      if (past.isNotEmpty()) {
+        item {
+          RuleHead(if (connected) "做过的" else "任务", colors.ink)
+          Column(Modifier.fillMaxWidth().letterPaper().padding(horizontal = Space.L)) {
+            past.forEachIndexed { index, turn ->
+              if (index > 0) StitchLine()
+              val count = shelf?.files?.count { it.run == turn.id } ?: 0
+              Column(Modifier.padding(vertical = Space.M), verticalArrangement = Arrangement.spacedBy(Space.XS)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(Space.S)) {
+                  Text(deskTaskName(turn.stage), Modifier.weight(1f), fontFamily = songti, fontWeight = FontWeight.Bold, color = colors.ink)
+                  Text(taskTime(turn.since), color = colors.inkSoft, style = MaterialTheme.typography.bodySmall)
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                  Text(stepSummary(turn.steps, turn.failed, turn.state == "running"), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = if (turn.failed > 0) MaterialTheme.colorScheme.error else colors.inkSoft)
+                  if (count > 0) {
+                    TextButton(onClick = {
+                      query = ""
+                      run = turn.id
+                      tab = 1
+                    }) { Text("$count 件作品 ›") }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+      if (connected && !working && waiting == 0 && live.available) item { QuietPill("接管电脑", Modifier.fillMaxWidth(), onClick = onTake) }
+    } else {
+      item {
+        if (run != null) TextButton(onClick = { run = null }) { Text("仅看本轮 · 显示全部作品") }
+        SearchLine(query, "搜索作品名或扩展名") { query = it }
+      }
+      if (results.isEmpty() && shelf != null && connected && !failed) {
+        item { DeskBlank(if (query.isEmpty()) "还没有作品" else "没有匹配的文件", PocketGlyph.FolderOpen) }
+      }
+      items(results, key = { it.id }) { file ->
         val press = remember { MutableInteractionSource() }
         Row(
           Modifier
             .fillMaxWidth()
             .jelly(press, down = 0.965f)
-            .clip(Radii.cell)
-            .background(colors.cell)
-            .clickable(press, LocalIndication.current, enabled = item.ready) {
-              haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-              opened = item
-            }.padding(14.dp),
+            .parcelTag()
+            .clickable(press, LocalIndication.current, enabled = connected && file.ready) { opened = file }
+            .padding(start = 36.dp, end = Space.L, top = Space.M, bottom = Space.M),
           verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(12.dp),
+          horizontalArrangement = Arrangement.spacedBy(Space.S),
         ) {
-          Icon(PocketGlyph.FolderOpen, null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
           Column(Modifier.weight(1f)) {
-            Text(item.title, maxLines = 2, overflow = TextOverflow.Ellipsis, color = colors.ink)
-            val size = Formatter.formatShortFileSize(context, item.size.toLong())
-            Text(if (item.ready) "$size · 版本 " + item.v else "无可用副本 · 请在电脑查看", color = colors.inkSoft, style = MaterialTheme.typography.bodySmall)
+            Text(file.title, fontFamily = songti, fontWeight = FontWeight.Bold, color = if (file.ready) colors.ink else colors.inkSoft)
+            val size = Formatter.formatShortFileSize(context, file.size.toLong())
+            Text(if (file.ready) "$size · 版本 " + file.v else "无可用副本 · 请在电脑查看", color = colors.inkSoft, style = MaterialTheme.typography.bodySmall)
           }
-          if (item.ready) Icon(PocketGlyph.KeyboardArrowRight, null, Modifier.size(16.dp), tint = colors.inkSoft)
+          if (connected && foreground && file.canPreviewImage()) WorkPrint(client, file, session)
+        }
+      }
+    }
+    if (connected && !failed) {
+      item {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+          Text(deskSubtitle(true, 0, shelf != null, tab), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = colors.inkSoft)
+          TextButton(enabled = !asking, onClick = retry) {
+            if (asking) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp) else Text("刷新")
+          }
         }
       }
     }
   }
 }
 
+internal fun deskTaskName(stage: String): String = stage.trim().removeSuffix(" · 已结束").ifBlank { "任务" }
+
+internal fun stepSummary(
+  steps: Int,
+  failed: Int,
+  running: Boolean,
+): String =
+  when {
+    failed > 0 -> "有 $failed 步没成"
+    running -> "已经做了 $steps 步"
+    steps > 0 -> "$steps 步做完"
+    else -> "已结束"
+  }
+
+internal fun taskTime(
+  since: Long,
+  zone: ZoneId = ZoneId.systemDefault(),
+  today: LocalDate = LocalDate.now(zone),
+): String {
+  val at = Instant.ofEpochMilli(since).atZone(zone)
+  val clock = at.format(DateTimeFormatter.ofPattern("HH:mm"))
+  return when (at.toLocalDate()) {
+    today -> clock
+    today.minusDays(1) -> "昨天 $clock"
+    else -> "${at.monthValue} 月 ${at.dayOfMonth} 日"
+  }
+}
+
 @Composable
-private fun WorkTabs(
-  tab: Int,
-  choose: (Int) -> Unit,
+internal fun DeskBlank(
+  title: String,
+  icon: androidx.compose.ui.graphics.vector.ImageVector,
 ) {
-  val haptic = LocalHapticFeedback.current
-  val colors = LocalGlass.current
-  BoxWithConstraints(Modifier.fillMaxWidth().background(colors.cell, CircleShape).padding(3.dp)) {
-    val width = maxWidth / 3
-    val x by animateDpAsState(width * tab, spring(0.79f, 490f), label = "desk tab")
-    Box(
-      Modifier
-        .offset(x = x)
-        .width(width)
-        .height(44.dp)
-        .background(colors.glassFallback, CircleShape),
-    )
-    Row {
-      listOf("任务", "作品", "摘录").forEachIndexed { index, title ->
-        val press = remember { MutableInteractionSource() }
-        Box(
-          Modifier
-            .weight(1f)
-            .height(44.dp)
-            .jelly(press, down = 0.9f)
-            .clip(CircleShape)
-            .glint()
-            .semantics { selected = tab == index }
-            .clickable(press, LocalIndication.current) {
-              if (tab != index) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-              choose(index)
-            },
-          contentAlignment = Alignment.Center,
-        ) {
-          Text(
-            title,
-            color = if (tab == index) MaterialTheme.colorScheme.primary else colors.inkSoft,
-            fontWeight = if (tab == index) androidx.compose.ui.text.font.FontWeight.SemiBold else androidx.compose.ui.text.font.FontWeight.Normal,
-          )
-        }
-      }
+  Column(
+    Modifier.fillMaxWidth().letterPaper().padding(vertical = Space.XL, horizontal = Space.L),
+    horizontalAlignment = Alignment.CenterHorizontally,
+    verticalArrangement = Arrangement.spacedBy(Space.M),
+  ) {
+    androidx.compose.material3.Icon(icon, null, Modifier.size(54.dp).stamp(sheetPaper()).padding(Space.M), tint = stationeryGold())
+    Text(title, color = LocalGlass.current.ink, fontFamily = songti)
+  }
+}
+
+@Composable
+private fun DeskEmpty(onReturn: () -> Unit) {
+  val gold = stationeryGold()
+  Column(
+    Modifier
+      .fillMaxWidth()
+      .background(sheetPaper().copy(alpha = 0.62f), Radii.paper)
+      .drawBehind {
+        val dash = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx()))
+        drawRoundRect(
+          gold.copy(alpha = 0.55f),
+          cornerRadius =
+            androidx.compose.ui.geometry
+              .CornerRadius(Radii.PAPER.toPx()),
+          style = Stroke(1.dp.toPx(), pathEffect = dash),
+        )
+      }.padding(vertical = 56.dp, horizontal = Space.L),
+    horizontalAlignment = Alignment.CenterHorizontally,
+    verticalArrangement = Arrangement.spacedBy(Space.XL),
+  ) {
+    Canvas(Modifier.size(94.dp, 56.dp)) {
+      drawRect(gold, style = Stroke(1.5.dp.toPx()))
+      val flap = Offset(center.x, size.height * 0.62f)
+      drawLine(gold, Offset.Zero, flap, 1.5.dp.toPx())
+      drawLine(gold, Offset(size.width, 0f), flap, 1.5.dp.toPx())
     }
+    Text("这次开机还没有记录", color = LocalGlass.current.ink, fontWeight = FontWeight.Bold, fontFamily = songti, fontSize = 18.sp)
+    QuietPill("去说一件事", Modifier.fillMaxWidth(0.7f), onClick = onReturn)
+  }
+}
+
+@Composable
+internal fun Modifier.parcelTag(): Modifier {
+  val gold = stationeryGold()
+  val paper = sheetPaper()
+  return drawBehind {
+    val tip = 20.dp.toPx()
+    val tag =
+      Path().apply {
+        moveTo(0f, center.y)
+        lineTo(tip, 0f)
+        lineTo(size.width, 0f)
+        lineTo(size.width, size.height)
+        lineTo(tip, size.height)
+        close()
+      }
+    translate(top = 3.dp.toPx()) { drawPath(tag, Color.Black.copy(alpha = 0.09f)) }
+    drawPath(tag, paper)
+    drawCircle(gold, 4.dp.toPx(), Offset(tip, center.y), style = Stroke(1.dp.toPx()))
+  }
+}
+
+internal fun PocketFile.canPreviewImage(): Boolean = ready && size in 1..(20 * 1024 * 1024) && safeName.substringAfterLast('.').lowercase() in setOf("png", "jpg", "jpeg", "webp", "gif", "bmp")
+
+@Composable
+private fun WorkPrint(
+  client: PocketWorkClient,
+  file: PocketFile,
+  session: String,
+) {
+  val cache = LocalContext.current.cacheDir
+  val picture by produceState<ImageBitmap?>(null, file.sha, session) {
+    value =
+      try {
+        withContext(Dispatchers.IO) {
+          val copy = client.fetch(file, session, cache) {}
+          try {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(copy.path, bounds)
+            val options = BitmapFactory.Options().apply { inSampleSize = (maxOf(bounds.outHeight, bounds.outWidth) / 192).coerceAtLeast(1) }
+            BitmapFactory.decodeFile(copy.path, options)?.asImageBitmap()
+          } finally {
+            copy.delete()
+            copy.parentFile?.delete()
+          }
+        }
+      } catch (cancel: CancellationException) {
+        throw cancel
+      } catch (_: Exception) {
+        null
+      }
+  }
+  picture?.let {
+    Image(
+      it,
+      null,
+      Modifier
+        .rotate(3f)
+        .size(56.dp)
+        .lift(Radii.paper)
+        .background(sheetPaper())
+        .padding(Space.XS),
+      contentScale = ContentScale.Crop,
+    )
   }
 }

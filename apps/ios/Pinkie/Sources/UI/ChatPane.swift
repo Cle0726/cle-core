@@ -23,10 +23,7 @@ struct ChatPane: View {
     var member: PinkieMembership?
     var onPlans: () -> Void = {}
     let onOpen: (PinkieCard) -> Void
-    let onTasks: () -> Void
-    let onWorks: () -> Void
     let onChats: () -> Void
-    let onMemory: () -> Void
     let onSchedule: () -> Void
     var operating = false
     var controlLabel: String? = nil
@@ -39,6 +36,9 @@ struct ChatPane: View {
 
     @Environment(\.accessibilityReduceMotion) private var still
     @State private var previous: UUID?
+    @Environment(\.underBar) private var underBar
+    /// How much of the bottom the composer and dock cover.
+    @State private var covering: CGFloat = 0
     @State private var delivered: UUID?
     @State private var activeSession: String?
     /// Which picked file is not in the message, and why. Goes with the next change to the composer.
@@ -72,25 +72,41 @@ struct ChatPane: View {
             self.folded = self.busy || self.reading || self.composing
         }
         .onChange(of: self.composing) { self.folded = self.busy || self.composing || self.reading }
+        .onPage(.chat)
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 10) {
                 // Lines that come and go sit above the card, so its buttons stay where they are.
                 let more = self.cards.commands.count + self.cards.waiting.count - 1
-                if more > 0 { Text("还有 \(more) 件等你").font(.caption).foregroundStyle(Glass.inkSoft) }
-                SendProblem(chat: self.chat, refusal: self.refusal)
-                if let member = self.member { UsageNotice(member: member, action: self.onPlans) }
+                if more > 0 { Text("还有 \(more) 件等你").font(.caption).foregroundStyle(Glass.inkSoft).arrives(still: self.still).onPage(.chat) }
+                SendProblem(chat: self.chat, refusal: self.refusal).onPage(.chat)
+                if let member = self.member { UsageNotice(member: member, action: self.onPlans).arrives(still: self.still).onPage(.chat) }
                 if let command = self.cards.commands.first {
-                    CommandCard(cards: self.cards, command: command)
+                    CommandCard(cards: self.cards, command: command).id(command.id).arrives(still: self.still).onPage(.chat)
                 } else if let card = self.cards.waiting.first {
-                    CardPreview(cards: self.cards, card: card) { self.onOpen(card) }
+                    CardPreview(cards: self.cards, card: card) { self.onOpen(card) }.id(card.id).arrives(still: self.still).onPage(.chat)
                 }
-                RibbonDock(folded: self.$folded, touch: self.touch, ongoing: self.chat.pendingRunCount > 0 || !self.cards.waiting.isEmpty || !self.cards.commands.isEmpty, onTasks: self.onTasks, onWorks: self.onWorks, onMemory: self.onMemory, onSchedule: self.onSchedule) {
+                RibbonDock(folded: self.$folded, touch: self.touch, ongoing: self.chat.pendingRunCount > 0 || !self.cards.waiting.isEmpty || !self.cards.commands.isEmpty, onSchedule: self.onSchedule) {
                     Composer(chat: self.chat, memory: self.memory, refusal: self.$refusal, composing: self.$composing)
                 }
             }
             .padding(.horizontal, 14)
             .padding(.bottom, 8)
+            // Whatever comes or goes here moves its neighbours instead of jumping them.
+            .animation(self.still ? Motion.fade : Motion.travel, value: self.standing)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { self.covering = $0 }
         }
+    }
+
+    /// What stands above the composer right now.
+    private var standing: String {
+        [
+            self.cards.commands.first.map { "\($0.id)" } ?? "",
+            self.cards.waiting.first.map { "\($0.id)" } ?? "",
+            "\(self.cards.commands.count + self.cards.waiting.count)",
+            "\((self.member?.usedPercent ?? 0) >= 80)",
+            self.refusal ?? "",
+            self.chat.errorText ?? "",
+        ].joined(separator: "|")
     }
 
     private var thread: some View {
@@ -192,6 +208,8 @@ struct ChatPane: View {
             .animation(self.still ? .easeOut(duration: 0.2) : .spring(response: 0.3, dampingFraction: 0.75), value: self.reading)
         }
         .defaultScrollAnchor(.bottom)
+        .fadeEdges(clear: self.underBar > 0 ? 4 : 0, covering: self.covering)
+        .contentMargins(.top, self.underBar, for: .scrollContent)
         .scrollDismissesKeyboard(.interactively)
         .overlay {
             if self.rows.isEmpty, self.chat.pendingRunCount == 0, self.chat.isLoading {
@@ -220,7 +238,7 @@ private struct HistoryStage: View {
             .accessibilityHidden(true)
         }
         .padding(18)
-        .glass(.rect(cornerRadius: 24))
+        .glass(.rect(cornerRadius: Glass.Radius.card))
         .padding(.horizontal, 20)
         .onAppear {
             if !self.still { withAnimation(.easeInOut(duration: 0.95).repeatForever()) { self.glow = true } }
@@ -442,7 +460,7 @@ private struct MessageRow: View {
                             .padding(.horizontal, 16)
                             .padding(.vertical, 11)
                             .foregroundStyle(Glass.ink)
-                            .background(self.light.accent.opacity(0.12), in: .rect(cornerRadius: 22, style: .continuous))
+                            .background(self.light.accent.opacity(0.12), in: .rect(cornerRadius: Glass.Radius.cell, style: .continuous))
                     } else {
                         Said(text: text, done: true)
                     }
@@ -550,8 +568,8 @@ private struct Composer: View {
             }
         }
         .padding(5)
-        .glass(.rect(cornerRadius: 28, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous).strokeBorder(Glass.accent.opacity(self.lit ? 1 : 0), lineWidth: 2).allowsHitTesting(false))
+        .glass(.rect(cornerRadius: Glass.Radius.card, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Glass.Radius.card, style: .continuous).strokeBorder(Glass.accent.opacity(self.lit ? 1 : 0), lineWidth: 2).allowsHitTesting(false))
         .animation(.easeOut(duration: 0.25), value: self.lit)
         .photosPicker(isPresented: self.$choosingPictures, selection: self.$picked, maxSelectionCount: FileLimit.picked, matching: .images)
         .fileImporter(isPresented: self.$choosingFiles, allowedContentTypes: [.data], allowsMultipleSelection: true) { result in

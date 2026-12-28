@@ -14,10 +14,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -98,12 +98,12 @@ internal fun ClippingDesk(
   saved: List<PhonePlaybook>,
   onPick: (String) -> Unit,
 ) {
-  val clips = remember { messages.mapNotNull(::chatClip) }
+  val clips = remember(messages) { messages.mapNotNull(::chatClip) }
   var tab by remember { mutableStateOf(ClipFilter.ALL) }
   val filter = if (tab == ClipFilter.SAVED && saved.isEmpty()) ClipFilter.ALL else tab
   var query by remember { mutableStateOf("") }
   var ids by remember { mutableStateOf(emptySet<String>()) }
-  val matches = remember(filter, query) { clips.asReversed().filter { it.matches(filter, query) } }
+  val matches = remember(clips, filter, query) { clips.asReversed().filter { it.matches(filter, query) } }
   val colors = LocalGlass.current
   val focus = LocalFocusManager.current
   Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -145,19 +145,24 @@ internal fun ClippingDesk(
         }
       }
     } else {
-      GlassField(query, { query = it }, "搜本次对话或文件名")
-      Text("已加载的消息 · 多选后按时间分享文字，附件仅含名称", color = colors.inkSoft, style = MaterialTheme.typography.bodySmall)
-      LazyColumn(Modifier.weight(1f, fill = false).fillMaxWidth().heightIn(min = 120.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+      SearchLine(query, "搜本次对话或文件名") { query = it }
+      if (filter == ClipFilter.FILES) Text("分享时只包含附件名", color = colors.inkSoft, style = MaterialTheme.typography.bodySmall)
+      LazyColumn(
+        Modifier
+          .weight(1f, fill = false)
+          .fillMaxWidth()
+          .then(if (matches.isEmpty()) Modifier else Modifier.letterPaper().padding(horizontal = Space.L)),
+      ) {
         if (matches.isEmpty()) {
-          item { Text(if (clips.isEmpty()) "聊过之后，就能在这里摘录。" else "没有匹配的消息", color = colors.inkSoft) }
+          item { DeskBlank(if (clips.isEmpty()) "还没有可摘录的对话" else "没有匹配的消息", PocketGlyph.MenuBook) }
         }
-        items(matches) { clip ->
+        itemsIndexed(matches) { index, clip ->
+          if (index > 0) StitchLine()
           val marked = clip.id in ids
           Column(
             Modifier
               .fillMaxWidth()
-              .clip(Radii.cell)
-              .background(if (marked) colors.glassFallback else colors.cell)
+              .background(if (marked) colors.primary.copy(alpha = 0.05f) else sheetPaper())
               .semantics { selected = marked }
               .clickable {
                 focus.clearFocus()
@@ -166,7 +171,7 @@ internal fun ClippingDesk(
             verticalArrangement = Arrangement.spacedBy(6.dp),
           ) {
             Text((if (marked) "✓  " else "○  ") + clip.author, color = if (marked) MaterialTheme.colorScheme.primary else colors.inkSoft, style = MaterialTheme.typography.labelLarge)
-            Text(clip.text, color = colors.ink, style = MaterialTheme.typography.bodyMedium, maxLines = if (marked) Int.MAX_VALUE else 3, overflow = TextOverflow.Ellipsis)
+            Text(clip.text, fontFamily = songti, color = colors.ink, style = MaterialTheme.typography.bodyMedium, maxLines = if (marked) Int.MAX_VALUE else 3, overflow = TextOverflow.Ellipsis)
           }
         }
       }
@@ -182,7 +187,7 @@ private fun ClipBar(
   clear: () -> Unit,
 ) {
   val context = LocalContext.current
-  val output = remember(ids) { clipExport(clips, ids) }
+  val output = remember(clips, ids) { clipExport(clips, ids) }
   var copied by remember(ids) { mutableStateOf(false) }
 
   fun export(copy: Boolean) {
@@ -200,9 +205,9 @@ private fun ClipBar(
       context.startActivity(Intent.createChooser(send, "分享摘录"))
     }
   }
-  Row(Modifier.fillMaxWidth().background(LocalGlass.current.cell, CircleShape), horizontalArrangement = Arrangement.SpaceAround, verticalAlignment = Alignment.CenterVertically) {
-    TextButton(onClick = clear) { Text("清空 " + ids.size + " 项") }
-    TextButton(onClick = { export(true) }) { Text(if (copied) "已复制" else "复制") }
-    TextButton(onClick = { export(false) }) { Text("分享") }
+  Row(Modifier.fillMaxWidth().padding(bottom = Space.S), horizontalArrangement = Arrangement.spacedBy(Space.S), verticalAlignment = Alignment.CenterVertically) {
+    TextButton(onClick = clear) { Text("清空") }
+    QuietPill("分享 " + ids.size + " 条", Modifier.weight(1f)) { export(false) }
+    SealButton(if (copied) "好了" else "复制", "复制", true) { export(true) }
   }
 }

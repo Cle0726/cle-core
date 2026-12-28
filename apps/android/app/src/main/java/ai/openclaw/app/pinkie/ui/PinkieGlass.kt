@@ -1,21 +1,23 @@
 package ai.openclaw.app.pinkie.ui
 
 import ai.openclaw.app.R
+import android.app.ActivityManager
 import android.os.Build
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.VisibilityThreshold
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
@@ -37,7 +39,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
@@ -52,33 +53,53 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.toSize
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeStyle
 import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.hazeEffect
 import kotlinx.coroutines.CancellationException
+import androidx.compose.ui.geometry.lerp as lerpRect
 
 /** Neutral glass keeps text legible over each of the four skies. */
 @Immutable
@@ -110,6 +131,8 @@ internal data class GlassColors(
   val shadow: Color,
   val scrim: Color,
   val bubble: Color = cell,
+  /** A surface that floats: nearly solid, told apart by its shadow. */
+  val float: Color = cell,
 )
 
 internal val dayGlass: GlassColors
@@ -119,8 +142,9 @@ internal val dayGlass: GlassColors
       glass = Color.White.copy(alpha = 0.61f),
       glassFallback = Color(0xFFF6F8FC).copy(alpha = 0.92f),
       hairline = Color(0xFF26354E).copy(alpha = 0.10f),
-      cell = Color(0xFFFAFBFE),
-      fill = Color(0xFFE6EAF1),
+      // A shade under a floating surface, so a well inside a card needs no outline.
+      cell = lerp(Color(0xFFF7F3F2), accent(), 0.035f),
+      fill = lerp(Color.White, accent(), 0.11f),
       mine = Color(PinkieSkin.light.ink),
       onMine = Color.White,
       primary = Color(PinkieSkin.light.ink),
@@ -131,39 +155,40 @@ internal val dayGlass: GlassColors
       line = Color(0xFF26354E).copy(alpha = 0.10f),
       ok = Color(0xFF167856),
       shadow = Color(0xFF24345B).copy(alpha = 0.15f),
-      scrim = Color(0xFF13233E).copy(alpha = 0.3f),
-      bubble = Color.White.copy(alpha = 0.83f),
+      // A warm shade that lets the page show through; the blur of the page does the rest.
+      scrim = Color(0xFF2C2729).copy(alpha = 0.30f),
+      bubble = Color.White.copy(alpha = 0.92f),
+      float = Color(0xFFFFFCFB),
     )
 
 internal val nightGlass: GlassColors
-  get() =
-    GlassColors(
-      base = Color(0xFF121923),
-      glass = Color(0xFF222D3D).copy(alpha = 0.67f),
-      glassFallback = Color(0xFF222D3D).copy(alpha = 0.95f),
+  get() {
+    // By night the neutrals are the skin's own dusk, so the panels belong to the sky behind them.
+    val dusk = Color(PinkieSkin.light.dusk)
+    return GlassColors(
+      base = lerp(dusk, Color.Black, 0.36f),
+      glass = dusk.copy(alpha = 0.67f),
+      glassFallback = dusk.copy(alpha = 0.95f),
       hairline = Color.White.copy(alpha = 0.13f),
-      cell = Color(0xFF222C3A),
-      fill = Color(0xFF303D4E),
+      cell = lerp(dusk, Color.White, 0.08f),
+      fill = lerp(dusk, Color.White, 0.2f),
       mine = Color(PinkieSkin.light.ink),
       onMine = Color.White,
-      primary = Color(0xFFF2F5FC),
-      onPrimary = Color(0xFF142237),
+      // By night the one main key carries the skin's glint: a lamp, not a white slab.
+      primary = accent(true),
+      onPrimary = Color(PinkieSkin.light.dusk),
       picked = accent(true).copy(alpha = 0.14f),
-      ink = Color(0xFFF2F5FC),
-      inkSoft = Color(0xFFBCC8DA),
+      ink = Color(0xFFF3E7DF),
+      inkSoft = Color(0xFFCDBBBF),
       line = Color.White.copy(alpha = 0.1f),
       ok = Color(0xFF70DFAC),
       shadow = Color.Black.copy(alpha = 0.44f),
-      scrim = Color.Black.copy(alpha = 0.45f),
+      scrim = Color.Black.copy(alpha = 0.54f),
+      float = lerp(dusk, Color.White, 0.04f),
     )
+  }
 
 internal val LocalGlass = staticCompositionLocalOf { dayGlass }
-
-internal object Radii {
-  val sheet = RoundedCornerShape(32.dp)
-  val card = RoundedCornerShape(26.dp)
-  val cell = RoundedCornerShape(18.dp)
-}
 
 internal fun glassRim(colors: GlassColors): Brush = Brush.linearGradient(listOf(Color.White.copy(alpha = 0.6f), colors.hairline, Color.White.copy(alpha = 0.25f)))
 
@@ -217,26 +242,47 @@ private fun PaperCharm(
   }
 }
 
-/** Frosted panel over whatever [behind] draws, with a hairline edge and a soft shadow. */
+/** What a floating surface is made of; the weight tells them apart. */
+internal enum class Material(
+  /** How much of the page is kept out. */
+  val solid: Float,
+) {
+  /** Thin glass: the dock, small buttons, passing notices. The page shows through. */
+  Veil(0.62f),
+
+  /** A sheet of card: what lies in the conversation. */
+  Card(0.91f),
+
+  /** The one thing to look at, and whatever has been opened: solid, standing highest. */
+  Hero(0.99f),
+}
+
+/** A floating surface over whatever [behind] draws: two soft shadows and light along the top. */
 @Composable
 internal fun Modifier.glass(
   behind: HazeState,
   shape: Shape,
-  elevation: Dp = 12.dp,
+  material: Material = Material.Card,
+  level: Lift? =
+    when (material) {
+      Material.Veil -> Lift.Pressed
+      Material.Card -> Lift.Resting
+      Material.Hero -> Lift.Raised
+    },
 ): Modifier {
   val colors = LocalGlass.current
   val canBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
   val style =
     HazeStyle(
       backgroundColor = colors.base,
-      tint = HazeTint(if (canBlur) colors.glass else colors.glassFallback),
-      blurRadius = if (canBlur) 30.dp else 0.dp,
-      noiseFactor = if (canBlur) 0.045f else 0f,
+      tint = HazeTint(if (canBlur) colors.float.copy(alpha = material.solid) else colors.float),
+      blurRadius = if (canBlur) 24.dp else 0.dp,
+      noiseFactor = 0f,
     )
-  return shadow(elevation = elevation, shape = shape, ambientColor = colors.shadow, spotColor = colors.shadow, clip = false)
+  return (if (level == null) this else lift(shape, level))
     .clip(shape)
     .hazeEffect(state = behind, style = style)
-    .border(1.dp, glassRim(colors), shape)
+    .topLight(shape)
 }
 
 /** Soft blur under the floating top bar that fades out downwards, so messages never collide with it. */
@@ -267,7 +313,7 @@ internal fun GlassGroup(
         .fillMaxWidth()
         .clip(Radii.cell)
         .background(colors.cell)
-        .border(1.dp, glassRim(colors), Radii.cell),
+        .well(Radii.cell),
     content = content,
   )
 }
@@ -291,8 +337,9 @@ internal fun RoundButton(
     modifier =
       Modifier
         .size(46.dp)
-        .jelly(source, down = 0.91f)
-        .glass(behind, CircleShape)
+        .jelly(source, down = 0.97f)
+        .keycap(source, CircleShape, edge = paleEdge(), enabled = enabled, depth = 3.dp)
+        .glass(behind, CircleShape, Material.Card, level = null)
         .glint()
         .clickable(interactionSource = source, indication = LocalIndication.current, enabled = enabled, onClick = onClick),
     contentAlignment = Alignment.Center,
@@ -318,12 +365,10 @@ internal fun MainPill(
   // While it works the button keeps its full colour, so the spinner reads as progress, not as off.
   val working = busy || done
   val sheen =
-    if (forward && (enabled || working)) {
+    if (enabled || working) {
       Modifier
-        .shadow(8.dp, CircleShape, ambientColor = colors.shadow, spotColor = colors.primary.copy(alpha = 0.3f))
-        .background(colors.primary, CircleShape)
-        .background(Brush.linearGradient(listOf(Color.White.copy(alpha = 0.15f), Color.Transparent)), CircleShape)
-        .border(1.dp, glassRim(colors), CircleShape)
+        .background(Brush.verticalGradient(listOf(lerp(colors.primary, Color.White, 0.16f), colors.primary)), CircleShape)
+        .topLight(CircleShape, 0.45f)
     } else {
       Modifier
     }
@@ -333,16 +378,17 @@ internal fun MainPill(
     shape = CircleShape,
     colors =
       ButtonDefaults.buttonColors(
-        containerColor = if (forward) Color.Transparent else colors.primary,
+        containerColor = Color.Transparent,
         contentColor = colors.onPrimary,
-        disabledContainerColor = if (working) colors.primary else colors.fill,
+        disabledContainerColor = if (working) Color.Transparent else colors.fill,
         disabledContentColor = if (working) colors.onPrimary else colors.inkSoft,
       ),
     contentPadding = PaddingValues(horizontal = 20.dp),
     interactionSource = source,
     modifier =
       modifier
-        .jelly(source)
+        .jelly(source, down = 0.975f)
+        .keycap(source, CircleShape, edge = lerp(colors.primary, Color.Black, 0.36f), enabled = enabled || working, tone = colors.primary)
         .then(sheen)
         .heightIn(min = 50.dp)
         .clip(CircleShape)
@@ -374,10 +420,15 @@ internal fun QuietPill(
     enabled = enabled && !busy,
     shape = CircleShape,
     colors = ButtonDefaults.outlinedButtonColors(containerColor = colors.fill, contentColor = colors.ink),
-    border = BorderStroke(1.dp, glassRim(colors)),
+    border = null,
     contentPadding = PaddingValues(horizontal = 20.dp),
     interactionSource = source,
-    modifier = modifier.jelly(source).heightIn(min = 50.dp),
+    modifier =
+      modifier
+        .jelly(source, down = 0.975f)
+        .keycap(source, CircleShape, edge = paleEdge(), enabled = enabled && !busy)
+        .topLight(CircleShape, 0.7f)
+        .heightIn(min = 50.dp),
   ) { PillFace(text, busy, done = false) }
 }
 
@@ -439,8 +490,43 @@ internal fun GlassField(
         focusedPlaceholderColor = colors.inkSoft,
         unfocusedPlaceholderColor = colors.inkSoft,
       ),
-    modifier = modifier.fillMaxWidth(),
+    modifier = modifier.fillMaxWidth().well(shape),
   )
+}
+
+/** Set on a page of the home screen: what would be a sheet is laid out as the page, under [LocalSheetPage]'s title. */
+internal val LocalSheetPage = compositionLocalOf<String?> { null }
+
+/** How much sheet lies over the home page; the page behind goes out of focus by as much. */
+internal class Cover {
+  private val layers = mutableStateMapOf<Any, Float>()
+  val depth: Float
+    get() = layers.values.maxOrNull() ?: 0f
+
+  fun set(
+    layer: Any,
+    value: Float,
+  ) {
+    layers[layer] = value
+  }
+
+  fun clear(layer: Any) {
+    layers.remove(layer)
+  }
+}
+
+internal val LocalCover = staticCompositionLocalOf<Cover?> { null }
+
+/** The page under a sheet. Low-memory phones keep the shade alone. */
+@Composable
+internal fun Modifier.outOfFocus(cover: Cover): Modifier {
+  val context = LocalContext.current
+  val modest = remember(context) { context.getSystemService(ActivityManager::class.java)?.isLowRamDevice == true }
+  if (modest || cover.depth <= 0.001f) return this
+  return graphicsLayer {
+    val radius = 14.dp.toPx() * cover.depth
+    renderEffect = if (radius > 0.5f) BlurEffect(radius, radius, TileMode.Clamp) else null
+  }
 }
 
 /**
@@ -452,21 +538,50 @@ internal fun GlassSheet(
   behind: HazeState,
   onClose: () -> Unit,
   title: String,
+  letter: Boolean = false,
   content: @Composable ColumnScope.() -> Unit,
 ) {
   val colors = LocalGlass.current
-  val canBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-  val scrimStyle =
-    HazeStyle(
-      backgroundColor = colors.base,
-      tint = HazeTint(colors.scrim),
-      blurRadius = if (canBlur) 10.dp else 0.dp,
-      noiseFactor = 0f,
-    )
+  val page = LocalSheetPage.current
+  if (page != null) {
+    // The same content as a page of its own: no scrim, nothing to pull down.
+    Column(
+      Modifier
+        .fillMaxSize()
+        .padding(horizontal = 10.dp)
+        .glass(behind, Radii.sheet)
+        .padding(18.dp),
+    ) {
+      if (title != page) {
+        Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, color = colors.ink)
+        Spacer(Modifier.size(12.dp))
+      }
+      CompositionLocalProvider(LocalSheetPage provides null) { content() }
+    }
+    return
+  }
+  // Taken once: the panel goes back to where it came from, whatever is tapped afterwards.
+  val tapped = LocalGrowFrom.current
+  val from = remember { tapped }
+  if (from != null) {
+    GrowingSheet(behind, from, onClose, title, letter, content)
+    return
+  }
+  val leaving = LocalLeaving.current
   val shown = remember { MutableTransitionState(false) }
-  LaunchedEffect(Unit) { shown.targetState = true }
   val pull = rememberSheetPull(onClose)
-  PredictiveBackHandler { progress ->
+  LaunchedEffect(leaving) {
+    shown.targetState = !leaving
+    if (!leaving) pull.reset()
+  }
+  SideEffect { pull.leaving = leaving }
+  val cover = LocalCover.current
+  val layer = remember { Any() }
+  // Read off the composition: the page behind follows every frame without the sheet being rebuilt.
+  val risen = animateFloatAsState(if (shown.targetState) 1f else 0f, Motion.fade(), label = "cover")
+  LaunchedEffect(cover) { snapshotFlow { risen.value * (1f - pull.fraction) }.collect { cover?.set(layer, it) } }
+  DisposableEffect(cover) { onDispose { cover?.clear(layer) } }
+  PredictiveBackHandler(enabled = !leaving) { progress ->
     try {
       progress.collect { pull.peek(it.progress) }
       pull.dismiss()
@@ -476,16 +591,21 @@ internal fun GlassSheet(
     }
   }
   Box(modifier = Modifier.fillMaxSize()) {
-    AnimatedVisibility(visibleState = shown, enter = fadeIn(), exit = fadeOut()) {
+    AnimatedVisibility(visibleState = shown, enter = fadeIn(Motion.fade()), exit = fadeOut(Motion.fade())) {
       Box(
         Modifier
           .fillMaxSize()
           .graphicsLayer { alpha = 1f - pull.fraction }
-          .hazeEffect(state = behind, style = scrimStyle)
+          .background(colors.scrim)
           .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClickLabel = "关闭", onClick = pull::dismiss),
       )
     }
-    AnimatedVisibility(visibleState = shown, enter = slideInVertically { it }, exit = slideOutVertically { it }, modifier = Modifier.align(Alignment.BottomCenter)) {
+    AnimatedVisibility(
+      visibleState = shown,
+      enter = slideInVertically(Motion.travel(IntOffset.VisibilityThreshold)) { it },
+      exit = slideOutVertically(Motion.travel(IntOffset.VisibilityThreshold)) { it },
+      modifier = Modifier.align(Alignment.BottomCenter),
+    ) {
       Column(
         modifier =
           Modifier
@@ -497,15 +617,150 @@ internal fun GlassSheet(
             .onSizeChanged { pull.height = it.height.toFloat() }
             .nestedScroll(pull)
             .draggable(rememberDraggableState { pull.drag(it) }, Orientation.Vertical, onDragStopped = { pull.settle(it) })
-            .glass(behind, Radii.sheet, elevation = 20.dp)
+            .glass(behind, Radii.sheet, Material.Hero)
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
             .padding(18.dp),
       ) {
-        Box(Modifier.align(Alignment.CenterHorizontally).size(width = 36.dp, height = 4.dp).background(LocalGlass.current.inkSoft.copy(alpha = 0.35f), CircleShape))
-        Spacer(Modifier.size(10.dp))
-        Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, color = LocalGlass.current.ink)
-        Spacer(Modifier.size(12.dp))
+        SheetHead(title)
         content()
+      }
+    }
+  }
+}
+
+@Composable
+private fun ColumnScope.SheetHead(title: String) {
+  Box(Modifier.align(Alignment.CenterHorizontally).size(width = 36.dp, height = 4.dp).background(LocalGlass.current.inkSoft.copy(alpha = 0.35f), CircleShape))
+  Spacer(Modifier.size(10.dp))
+  Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, color = LocalGlass.current.ink)
+  Spacer(Modifier.size(12.dp))
+}
+
+/**
+ * The same panel, grown out of what was tapped: its outline travels from [from] to its own place and
+ * back again, so it can be caught half way, and a pull lets it go back from under the finger.
+ */
+@Composable
+private fun GrowingSheet(
+  behind: HazeState,
+  from: GrowFrom,
+  onClose: () -> Unit,
+  title: String,
+  letter: Boolean,
+  content: @Composable ColumnScope.() -> Unit,
+) {
+  val colors = LocalGlass.current
+  val leaving = LocalLeaving.current
+  val grown = remember { Animatable(0f) }
+  val pull = rememberSheetPull(onClose)
+  pull.staysPut = true
+  var place by remember { mutableStateOf<Rect?>(null) }
+  LaunchedEffect(leaving, place != null) {
+    if (!leaving) pull.reset()
+    if (place != null) grown.animateTo(if (leaving) 0f else 1f, Motion.grow(leaving))
+  }
+  SideEffect { pull.leaving = leaving }
+  val cover = LocalCover.current
+  val layer = remember { Any() }
+  LaunchedEffect(cover) { snapshotFlow { grown.value.coerceIn(0f, 1f) * (1f - pull.fraction) }.collect { cover?.set(layer, it) } }
+  DisposableEffect(cover) { onDispose { cover?.clear(layer) } }
+  PredictiveBackHandler(enabled = !leaving) { progress ->
+    try {
+      progress.collect { pull.peek(it.progress) }
+      pull.dismiss()
+    } catch (err: CancellationException) {
+      pull.settle(0f)
+      throw err
+    }
+  }
+  Box(modifier = Modifier.fillMaxSize()) {
+    Box(
+      Modifier
+        .fillMaxSize()
+        .graphicsLayer { alpha = (grown.value * (1f - pull.fraction)).coerceIn(0f, 1f) }
+        .background(colors.scrim)
+        // On the way out, touches already reach the page again.
+        .then(
+          if (leaving) {
+            Modifier
+          } else {
+            Modifier.clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClickLabel = "关闭", onClick = pull::dismiss)
+          },
+        ),
+    )
+    // Where the panel rests, in the window; measured outside everything that moves it.
+    Box(
+      Modifier
+        .align(if (letter) Alignment.Center else Alignment.BottomCenter)
+        .fillMaxWidth()
+        .navigationBarsPadding()
+        .imePadding()
+        .padding(10.dp)
+        .onGloballyPositioned {
+          place = Rect(it.positionInWindow(), it.size.toSize())
+          pull.height = it.size.height.toFloat()
+        },
+    ) {
+      // The preview stays put until the measured sheet has actually started drawing.
+      // Pulling a card retraces the same path instead of dragging it off the screen.
+      val preview = from.previewAlpha
+      val at = if (preview == null) grown.value else cardGrowth(grown.value, pull.fraction)
+      val travel = if (preview == null) pull.offset else 0f
+      if (preview != null) {
+        SideEffect { preview.floatValue = cardPreviewAlpha(at) }
+        DisposableEffect(preview) { onDispose { preview.floatValue = 1f } }
+      }
+      val rest = place
+      val start = rest?.let { from.rect.translate(-it.left, -it.top - travel) } ?: Rect.Zero
+      // Move the paper itself from the tapped card. An outline alone cannot draw outside the layer.
+      val shift = if (letter && rest != null) start.center - Rect(Offset.Zero, rest.size).center else Offset.Zero
+      val corner = with(LocalDensity.current) { (if (letter) Radii.PAPER else Radii.SHEET).toPx() }
+      val outline =
+        rest?.let { Grown(lerpRect(start.translate(-shift.x, -shift.y), Rect(Offset.Zero, it.size), at), (from.radius + (corner - from.radius) * at).coerceAtLeast(0f)) }
+          ?: Grown(Rect.Zero, 0f)
+      Column(
+        modifier =
+          Modifier
+            .fillMaxWidth()
+            .graphicsLayer {
+              translationX = shift.x * (1f - at)
+              translationY = travel + shift.y * (1f - at)
+              // Nothing is left of it once it is back where it came from.
+              alpha =
+                when {
+                  rest == null -> 0f
+                  preview != null -> cardPaperAlpha(at)
+                  else -> (at / 0.16f).coerceIn(0f, 1f)
+                }
+            }.then(
+              if (leaving) {
+                Modifier
+              } else {
+                Modifier
+                  .nestedScroll(pull)
+                  .draggable(rememberDraggableState { pull.drag(it) }, Orientation.Vertical, onDragStopped = { pull.settle(it) })
+                  .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
+              },
+            ).then(
+              if (letter) {
+                Modifier.clip(outline).background(sheetPaper()).airmail()
+              } else {
+                Modifier.glass(behind, outline, Material.Hero)
+              },
+            )
+            // The words travel with the outline and come into view as it opens.
+            .graphicsLayer {
+              translationX = (start.center.x - shift.x - size.width / 2f) * (1f - at) * 0.45f
+              translationY = (start.top - shift.y) * (1f - at) * 0.45f
+              alpha = if (preview == null) ((at - 0.3f) / 0.55f).coerceIn(0f, 1f) else (at / 0.5f).coerceIn(0f, 1f)
+            }.padding(18.dp),
+      ) {
+        if (letter) {
+          Text(title, Modifier.padding(vertical = Space.S), fontFamily = songti, color = colors.primary, style = MaterialTheme.typography.labelLarge)
+        } else {
+          SheetHead(title)
+        }
+        CompositionLocalProvider(LocalGrowFrom provides null) { content() }
       }
     }
   }

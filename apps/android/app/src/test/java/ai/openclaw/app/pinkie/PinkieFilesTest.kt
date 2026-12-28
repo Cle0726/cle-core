@@ -93,6 +93,13 @@ class PinkieFilesTest {
   }
 
   @Test
+  fun unreadableAttachmentsDoNotExposeMediaRowIdsOrSplitEmoji() {
+    assertEquals("文件没加上：打不开。", refusalLine(listOf(PickedFile.Refused("1000000020", FileProblem.Unreadable))))
+    val longName = "123456🎈会议当天的报告文档0000.pdf"
+    assertEquals("「123456🎈…0000.pdf」没加上：文件是空的。", refusalLine(listOf(PickedFile.Refused(longName, FileProblem.Empty))))
+  }
+
+  @Test
   fun aFileThatCannotBeOpenedIsRefused() {
     val unreadable = PickedFile.Refused("a.pdf", FileProblem.Unreadable)
     assertEquals(unreadable, readPickedFile("a.pdf", "application/pdf", null) { null })

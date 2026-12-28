@@ -167,9 +167,16 @@ internal fun PendingAttachment.byteCount(): Int = base64.length / 4 * 3 - base64
 /** One short line for what did not get in. */
 internal fun refusalLine(refused: List<PickedFile.Refused>): String? {
   val first = refused.firstOrNull() ?: return null
-  val name = if (first.name.length <= 16) first.name else "${first.name.take(7)}…${first.name.takeLast(8)}"
+  // Unreadable MediaStore entries sometimes provide only a numeric row ID.
+  val name = first.name
+  val label =
+    when {
+      first.problem == FileProblem.Unreadable && name.all(Char::isDigit) -> "文件"
+      name.codePointCount(0, name.length) <= 16 -> "「$name」"
+      else -> "「${name.take(name.offsetByCodePoints(0, 7))}…${name.substring(name.offsetByCodePoints(name.length, -8))}」"
+    }
   val others = if (refused.size > 1) "等 ${refused.size} 个" else ""
-  return "「$name」${others}没加上：${first.problem.words}。"
+  return "$label${others}没加上：${first.problem.words}。"
 }
 
 // The computer keeps "报告.pdf" as "报告---<uuid>.pdf".

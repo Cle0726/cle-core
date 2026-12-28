@@ -21,12 +21,15 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.AnnotatedString
@@ -100,6 +103,15 @@ private val markdownParser: Parser by lazy {
     .build()
 }
 
+/** Optional overrides confined to the conversation that provides them. */
+internal data class ChatPaper(
+  val code: Color,
+  val ink: Color,
+  val link: Color,
+)
+
+internal val LocalChatPaper = compositionLocalOf<ChatPaper?> { null }
+
 /** Renders gateway/chat Markdown using the restricted mobile-safe feature set. */
 @Composable
 fun ChatMarkdown(
@@ -108,8 +120,9 @@ fun ChatMarkdown(
   isStreaming: Boolean = false,
 ) {
   val blocks = remember(text, isStreaming) { segmentChatMarkdown(text, isStreaming) }
+  val paper = LocalChatPaper.current
   val inlineStyles =
-    InlineStyles(inlineCodeBg = mobileCodeBg, inlineCodeColor = mobileCodeText, linkColor = mobileAccent, baseCallout = mobileCallout)
+    InlineStyles(inlineCodeBg = paper?.code ?: mobileCodeBg, inlineCodeColor = paper?.ink ?: mobileCodeText, linkColor = paper?.link ?: mobileAccent, baseCallout = mobileCallout)
 
   Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
     for (block in blocks) {
@@ -147,7 +160,7 @@ private fun RenderMarkdownBlocks(
         RenderParagraph(current, textColor = textColor, inlineStyles = inlineStyles)
       }
       is Heading -> {
-        val headingText = remember(current) { buildInlineMarkdown(current.firstChild, inlineStyles) }
+        val headingText = remember(current, inlineStyles) { buildInlineMarkdown(current.firstChild, inlineStyles) }
         Text(
           text = headingText,
           style = headingStyle(current.level, inlineStyles.baseCallout),
@@ -264,7 +277,7 @@ private fun RenderParagraph(
     return
   }
 
-  val annotated = remember(paragraph) { buildInlineMarkdown(paragraph.firstChild, inlineStyles) }
+  val annotated = remember(paragraph, inlineStyles) { buildInlineMarkdown(paragraph.firstChild, inlineStyles) }
   if (annotated.text.trimEnd().isEmpty()) {
     return
   }
@@ -722,7 +735,7 @@ private fun InlineBase64Image(
       bitmap = image,
       contentDescription = mimeType ?: "image",
       contentScale = ContentScale.Fit,
-      modifier = Modifier.fillMaxWidth(),
+      modifier = Modifier.fillMaxWidth().then(if (LocalChatPaper.current == null) Modifier else Modifier.clip(RoundedCornerShape(10.dp))),
     )
   } else if (imageState.failed) {
     Text(
