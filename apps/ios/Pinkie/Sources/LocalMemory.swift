@@ -136,6 +136,11 @@ final class LocalMemory {
                     }
                     continue
                 }
+                if let id, let other, value != localBase, other != row.base, value.updatedAt == other.updatedAt, value.text != other.text {
+                    claimed.remove(id)
+                    results[value.id] = Row(value: value, base: nil)
+                    continue
+                }
                 let saved: PhoneMemoryRecord
                 if let other, id == nil || value == localBase || (other != row.base && (other.updatedAt ?? 0) >= (value.updatedAt ?? 0)) {
                     saved = other

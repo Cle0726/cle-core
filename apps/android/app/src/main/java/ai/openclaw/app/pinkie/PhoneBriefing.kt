@@ -179,12 +179,13 @@ class PhoneBriefing(
     if (app.phoneData.briefing !== this || app.pinkie.session.value == null) return
     val zone = ZoneId.systemDefault()
     val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
-    if (!desktopEnabled || app
+    val connected =
+      app
         .peekRuntime()
         ?.gatewayConnectionDisplay
         ?.value
-        ?.isConnected != true
-    ) {
+        ?.isConnected == true
+    if (!desktopEnabled || !connected) {
       for ((slot, at) in plan.upcoming(today, zone)) {
         if (now - at !in 0..7200000L) continue
         val evening = slot == "evening"
