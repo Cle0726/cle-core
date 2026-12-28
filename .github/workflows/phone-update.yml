@@ -157,6 +157,10 @@ jobs:
             apps/ios/Pinkie/update-*.log
           if-no-files-found: ignore
       - if: always() && steps.keep.outcome == 'failure'
+        run: sleep 90
+      - if: always() && steps.keep.outcome == 'failure'
+        id: again
+        continue-on-error: true
         uses: actions/upload-artifact@v7
         with:
           name: update-ios
@@ -167,6 +171,17 @@ jobs:
             apps/ios/Pinkie/build.log
             apps/ios/Pinkie/update-*.log
           if-no-files-found: ignore
+      # Last resort when the line to the artifact service stays down: small copies of the stills go into the log.
+      - if: always() && steps.again.outcome == 'failure'
+        run: |
+          for look in light dark; do
+            test -f "shots/$look/manifest.json" || continue
+            python3 -c 'import json,sys; [print(a["exportedFileName"], a["suggestedHumanReadableName"].split("_")[0]) for t in json.load(open(sys.argv[1])) for a in t["attachments"] if a["exportedFileName"].endswith(".png")]' "shots/$look/manifest.json" |
+              while read -r file name; do
+                sips -Z 640 -s format jpeg -s formatOptions 60 "shots/$look/$file" --out "$RUNNER_TEMP/still.jpg" > /dev/null
+                echo "STILL $look-$name $(base64 < "$RUNNER_TEMP/still.jpg" | tr -d '\n')"
+              done
+          done
 
   # Contact sheets, so a whole run can be looked at in a few pictures.
   sheets:

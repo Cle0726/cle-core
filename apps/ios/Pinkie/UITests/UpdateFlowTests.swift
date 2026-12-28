@@ -83,6 +83,7 @@ final class UpdateFlowTests: XCTestCase {
 
         self.launch(reset: true)
         XCTAssertTrue(title.waitForExistence(timeout: 30))
+        Thread.sleep(forTimeInterval: 1)
         let from = title.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: -160)))
         XCTAssertTrue(title.waitForNonExistence(timeout: 5), "上划没有收起")

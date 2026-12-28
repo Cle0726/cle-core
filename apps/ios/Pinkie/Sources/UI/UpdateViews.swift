@@ -26,9 +26,10 @@ struct UpdateReminder: ViewModifier {
                         self.card(release)
                             .padding(.horizontal, 12)
                             .padding(.top, 64)
-                            // Follows the finger upwards; let go early and it comes back.
+                            // Follows the finger upwards; let go early and it comes back. Ahead of the card's own
+                            // tap, or a swipe that starts on the words goes nowhere.
                             .offset(y: min(0, self.drag))
-                            .gesture(DragGesture()
+                            .highPriorityGesture(DragGesture(minimumDistance: 10)
                                 .onChanged { self.drag = $0.translation.height }
                                 .onEnded { value in
                                     if value.translation.height < -36 || value.predictedEndTranslation.height < -140 {
