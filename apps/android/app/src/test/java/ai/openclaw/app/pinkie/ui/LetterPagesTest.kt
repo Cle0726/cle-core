@@ -30,6 +30,22 @@ class LetterPagesTest {
   }
 
   @Test
+  fun clearingTheStreamBeforeHistoryArrivesNeverDropsOrDuplicatesTheBubble() {
+    val prompt = ChatMessage("q", "user", listOf(ChatMessageContent(text = "问题")), 1L)
+    val answer = ChatMessage("a", "assistant", listOf(ChatMessageContent(text = "正式回复")), 2L)
+    val live = buildChatTimeline(listOf(prompt), 0, emptyList(), "已显示的文字").withVisibleReply()
+    val waiting = buildChatTimeline(listOf(prompt), 0, emptyList(), null)
+    val thinking = buildChatTimeline(listOf(prompt), 1, emptyList(), null)
+    val final = buildChatTimeline(listOf(prompt, answer), 0, emptyList(), null).withVisibleReply()
+    val next = buildChatTimeline(listOf(prompt.copy(id = "q2", timestampMs = 3L)), 0, emptyList(), null)
+    assertEquals(live, waiting.duringReplyHandoff(live))
+    assertEquals(live, thinking.duringReplyHandoff(live))
+    assertEquals(final, final.duringReplyHandoff(live))
+    assertEquals(next, next.duringReplyHandoff(live))
+    assertEquals(waiting, waiting.duringReplyHandoff(null))
+  }
+
+  @Test
   fun documentAndPhotoFitBesideTheCollapsedDockAt360dp() {
     assertEquals(60.dp to 162.dp, attachmentWidths(262.dp))
     for (width in 248..360) {

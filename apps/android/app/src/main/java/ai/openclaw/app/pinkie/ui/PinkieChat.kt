@@ -287,6 +287,15 @@ internal fun ChatTimelineItem?.isPinkieReply(): Boolean = this is ChatTimelineIt
  * The reader still suspends following when the user scrolls away. */
 internal fun ChatTimeline.withVisibleReply(): ChatTimeline = if (items.firstOrNull().isPinkieReply()) copy(readAnchorIndex = latestContentIndex) else this
 
+// The gateway clears its delta before the refreshed transcript arrives. Keep only the
+// already displayed frame for the same prompt, never a draft from a different turn.
+internal fun ChatTimeline.duringReplyHandoff(live: ChatTimeline?): ChatTimeline {
+  if (live == null || latestUserMessageId == null || live.items.firstOrNull() !is ChatTimelineItem.StreamingAssistant) return this
+  if (latestUserMessageId != live.latestUserMessageId && latestUserMessageVersion != live.latestUserMessageVersion) return this
+  val newest = items.firstOrNull { it !is ChatTimelineItem.Thinking } as? ChatTimelineItem.Message
+  return if (newest?.message?.role == "user") live else this
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Messages(
@@ -307,12 +316,28 @@ private fun Messages(
   val tools by viewModel.chatPendingToolCalls.collectAsState()
   val streaming by viewModel.chatStreamingAssistantText.collectAsState()
   val outbox by viewModel.chatOutboxItems.collectAsState()
-  val timeline =
+  val incoming =
     remember(messages, running, tools, streaming, outbox, sessionKey, mainKey) {
       val thinking = if (tools.isEmpty() && streaming.isNullOrBlank()) running else 0
       buildChatTimeline(messages.filter(::showsSomething), thinking, tools, streaming, outboxItemsForSession(outbox, sessionKey, mainKey)).withVisibleReply()
     }
   val failure by viewModel.chatError.collectAsState()
+  var liveFrame by remember(sessionKey, mainKey) { mutableStateOf<ChatTimeline?>(null) }
+  val timeline = if (failure.isNullOrBlank()) incoming.duringReplyHandoff(liveFrame) else incoming
+  LaunchedEffect(sessionKey, mainKey, incoming, failure) {
+    if (failure.isNullOrBlank() && incoming.items.firstOrNull() is ChatTimelineItem.StreamingAssistant) {
+      liveFrame = incoming
+    } else {
+      // Bound the wait if history is unavailable. A final row replaces the frame immediately.
+      if (timeline !== incoming) delay(5_000)
+      liveFrame = null
+    }
+  }
+  LaunchedEffect(viewModel, sessionKey) {
+    viewModel.chatRunEndings.collect { event ->
+      if (event.session == sessionKey && event.state != "final") liveFrame = null
+    }
+  }
   val assistant = remember(messages) { messages.lastOrNull { it.role == "assistant" && showsSomething(it) }?.id }
   var previous by remember(sessionKey) { mutableStateOf<String?>(null) }
   var active by remember(sessionKey) { mutableStateOf(false) }
