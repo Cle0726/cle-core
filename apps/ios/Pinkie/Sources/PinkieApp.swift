@@ -14,6 +14,8 @@ struct PinkieApp: App {
         // UI tests need not wait until the last look is old.
         if ProcessInfo.processInfo.arguments.contains("--look-now") { memory.checkedAt = nil }
         #endif
+        model.briefing.table = timetable
+        model.briefing.schedule()
         self._model = State(initialValue: model)
         self._watch = State(initialValue: SchoolWatch(store: timetable, memory: memory, reader: NoticeReader { try await model.ask($0, $1) }))
         self._timetable = State(initialValue: timetable)
@@ -28,6 +30,7 @@ struct PinkieApp: App {
             RootView(model: self.model)
                 .environment(self.timetable)
                 .environment(self.watch)
+                .onChange(of: self.timetable.timetable) { self.model.briefing.schedule() }
                 .onChange(of: self.phase) { _, phase in
                     switch phase {
                     case .active:
@@ -47,6 +50,8 @@ struct PinkieApp: App {
             await ClassReminders.schedule(timetable.timetable)
             await ClassReminders.finished()
             await PinkieReminders.look(model)
+            await model.briefing.schedule()
+            await TodoNotifications.schedule(model.todos.items)
             // The system gives about half a minute.
             await watch.check(within: 20)
             await ClassReminders.finished()

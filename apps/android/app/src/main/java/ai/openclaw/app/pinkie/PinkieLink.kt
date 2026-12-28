@@ -157,12 +157,14 @@ class PinkieLink(
   }
 
   /** Reminders not seen on this phone yet, oldest first. The first call after signing in only sets the starting point. */
+  internal var acceptEvent: (PinkieEvent) -> Boolean = { true }
+
   suspend fun newEvents(): List<PinkieEvent> =
     signedIn { current ->
       val stored = prefs.getString(EVENT_CURSOR_KEY)?.toLongOrNull()
       val events = api.events(current, stored ?: 0L)
       prefs.putString(EVENT_CURSOR_KEY, (events.lastOrNull()?.seq ?: stored ?: 0L).toString())
-      if (stored == null) emptyList() else events
+      if (_session.value != current) emptyList() else events.filter(acceptEvent).let { if (stored == null) emptyList() else it }
     }
 
   private suspend fun <T> signedIn(block: suspend (PinkieSession) -> T): T {

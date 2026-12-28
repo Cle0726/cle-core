@@ -87,6 +87,7 @@ fun PinkieApp(viewModel: MainViewModel) {
         LaunchedEffect(local, connection.isConnected, host) {
           withContext(Dispatchers.IO) {
             app.todoReminders.run()
+            local.briefing.schedule()
             val computer = host ?: return@withContext
             if (!connection.isConnected) return@withContext
             val runtime = app.ensureRuntime()
@@ -96,6 +97,7 @@ fun PinkieApp(viewModel: MainViewModel) {
               runtime.operatorRequest(method, params, timeout).also { check(current()) }
             }
             while (true) {
+              runCatching { local.briefing.sync(computer, request) }
               runCatching { local.todos.sync(computer, request) }
               runCatching { local.memories.sync(request) }
               delay(30_000)

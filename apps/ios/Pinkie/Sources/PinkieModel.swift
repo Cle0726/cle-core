@@ -30,6 +30,7 @@ final class PinkieModel {
     let directChat: PinkieDirectChat
     let todos = PhoneTodos()
     let memories = LocalMemory()
+    let briefing = PhoneBriefing()
     @ObservationIgnored private let localRequest: PinkieRequest
     @ObservationIgnored private var localSync: Task<Void, Never>?
     @ObservationIgnored private var directory: URL?
@@ -79,7 +80,13 @@ final class PinkieModel {
         self.cards.todos = self.todos
         self.directChat.todos = self.todos
         self.directChat.memories = self.memories
-        self.todos.onChange = { TodoNotifications.schedule($0) }
+        self.briefing.todos = self.todos
+        self.cards.localBriefing = self.briefing
+        self.briefing.onChange = { [weak self] in self?.cards.localStatus($0) }
+        self.todos.onChange = { [weak self] in
+            TodoNotifications.schedule($0)
+            self?.briefing.schedule()
+        }
         self.bindLocal()
         if let session, let computerId { self.keepConnected(session, computerId) }
     }
@@ -90,6 +97,7 @@ final class PinkieModel {
         self.directory = next
         self.todos.bind(next)
         self.memories.bind(next)
+        self.briefing.bind(next)
         if old != next { TodoNotifications.schedule(self.todos.items, switched: old != nil) }
         if let username = self.session?.username, let next {
             self.directChat.bind(username: next.lastPathComponent == "local" ? username : username + "|" + next.lastPathComponent)
@@ -102,6 +110,7 @@ final class PinkieModel {
         self.localSync = Task { [weak self] in
             while !Task.isCancelled {
                 guard let self, self.connection == .on, self.computerId == computer else { return }
+                try? await self.briefing.sync(self.localRequest)
                 await self.todos.sync(self.localRequest)
                 try? await self.memories.sync(self.localRequest)
                 try? await Task.sleep(for: .seconds(30))
@@ -174,7 +183,9 @@ final class PinkieModel {
         let stored = self.defaults.object(forKey: Self.cursorKey) as? Int
         let events = try await self.signedIn { try await self.api.events($0, after: Int64(stored ?? 0)) }
         self.defaults.set(events.last.map { Int($0.seq) } ?? stored ?? 0, forKey: Self.cursorKey)
-        return stored == nil ? [] : events
+        let delivered = await TodoNotifications.delivered()
+        let unseen = events.filter { self.briefing.accept($0, computer: self.computerId, delivered: delivered) }
+        return stored == nil ? [] : unseen
     }
 
     /// What happens while the app is on screen is in the conversations already, so it needs no reminder.
@@ -252,6 +263,7 @@ final class PinkieModel {
 
     /// iOS drops sockets while the app sleeps; coming back should not wait for a timeout to notice.
     func wake() {
+        self.briefing.schedule()
         TodoNotifications.schedule(self.todos.items)
         guard let session, let computerId, self.connection != .connecting else { return }
         self.keepConnected(session, computerId)
@@ -339,6 +351,7 @@ final class PinkieModel {
         }
         guard !Task.isCancelled else { return }
         self.connection = .on
+        self.briefing.connection(true)
         if let chat {
             chat.refresh()
         } else {
@@ -355,6 +368,7 @@ final class PinkieModel {
 
     private func lost(_ next: Connection) {
         self.localSync?.cancel()
+        self.briefing.connection(false)
         self.connection = next
         self.cards.clear()
         self.memory.clear()

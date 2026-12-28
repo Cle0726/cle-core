@@ -47,6 +47,14 @@ struct PinkieEvent: Codable, Equatable, Sendable {
     var title: String
     var body: String?
     var session: String?
+    var hostID: String? = nil
+    var createdAt: Int64? = nil
+
+    enum CodingKeys: String, CodingKey {
+        case seq, kind, title, body, session
+        case hostID = "host_id"
+        case createdAt = "created_at"
+    }
 }
 
 /// One membership tier as the service describes it.

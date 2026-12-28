@@ -114,6 +114,6 @@ final class NotificationTaps: NSObject, UNUserNotificationCenterDelegate {
     }
 
     nonisolated func userNotificationCenter(_: UNUserNotificationCenter, willPresent notification: UNNotification, withCompletionHandler done: @escaping (UNNotificationPresentationOptions) -> Void) {
-        done(Self.isOurs(notification.request.identifier) || notification.request.identifier.hasPrefix("todo-") ? [.banner, .list, .sound] : [])
+        done(Self.isOurs(notification.request.identifier) || notification.request.identifier.hasPrefix("todo-") || notification.request.identifier.hasPrefix("brief-") ? [.banner, .list, .sound] : [])
     }
 }
