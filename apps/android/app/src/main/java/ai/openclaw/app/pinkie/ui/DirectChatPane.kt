@@ -26,7 +26,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
@@ -56,6 +55,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
+import java.util.UUID
 
 /** Standalone phone conversation that works with zero computer paired or online. */
 @OptIn(ExperimentalLayoutApi::class)
@@ -73,6 +73,7 @@ internal fun DirectChatPane(
   var input by rememberSaveable { mutableStateOf("") }
   var attachNote by remember { mutableStateOf<String?>(null) }
   var floating by remember { mutableIntStateOf(0) }
+  val flights = remember { SendFlights() }
   val touch = remember { RibbonDrag() }
   var reading by remember { mutableStateOf(false) }
   val shared by app.pinkieShare.pending.collectAsState()
@@ -100,10 +101,7 @@ internal fun DirectChatPane(
     val ending = state.lastEnding ?: return@LaunchedEffect
     if (ending.seq == felt) return@LaunchedEffect
     felt = ending.seq
-    when (ending.state) {
-      "final" -> haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-      "error" -> haptics.performHapticFeedback(HapticFeedbackType.Reject)
-    }
+    if (ending.state == "error") haptics.performHapticFeedback(HapticFeedbackType.Reject)
   }
 
   LaunchedEffect(state.messages.size, state.streamingText?.length) {
@@ -114,7 +112,10 @@ internal fun DirectChatPane(
 
   val sendPrompt: (String) -> Unit = { text ->
     val clean = text.trim()
-    if (clean.isNotEmpty() && app.directChat.send(clean, timetable)) {
+    val id = UUID.randomUUID().toString()
+    if (clean.isNotEmpty() && app.directChat.send(clean, timetable, id)) {
+      if (input.trim() == clean) flights.launch(id) else haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+      reading = false
       input = ""
       attachNote = null
     }
@@ -136,7 +137,6 @@ internal fun DirectChatPane(
         Box(modifier = Modifier.fillMaxSize()) {
           val bottomDp = with(LocalDensity.current) { floating.toDp() }
           val top = bar + with(LocalDensity.current) { chip.toDp() }
-          val reversed = remember(state.messages) { state.messages.asReversed() }
           LazyColumn(
             state = listState,
             reverseLayout = true,
@@ -148,18 +148,23 @@ internal fun DirectChatPane(
             verticalArrangement = Arrangement.spacedBy(10.dp),
             contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = top + 12.dp, bottom = bottomDp + 12.dp),
           ) {
-            if (state.sending && state.streamingText.isNullOrBlank()) {
-              item(key = "direct-thinking") {
-                Working("正在落笔构思…", active = true)
+            for (i in state.messages.indices.reversed()) {
+              val msg = state.messages[i]
+              if (msg.role == "assistant" && state.messages.getOrNull(i - 1)?.role == "user") continue
+              val answer = state.messages.getOrNull(i + 1)?.takeIf { msg.role == "user" && it.role == "assistant" }
+              if (state.replyingTo == msg.id || answer != null) {
+                item(key = "reply:${msg.id}") {
+                  ReplySlot(answer?.text ?: state.streamingText, streaming = answer == null)
+                }
               }
-            }
-            state.streamingText?.takeIf { it.isNotBlank() }?.let { liveText ->
-              item(key = "direct-streaming") {
-                PinkieText(liveText, streaming = true)
+              item(key = msg.id) {
+                val flight = flights[msg.id]
+                Box(if (flight == null) Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null) else Modifier) {
+                  DirectMessageRow(msg, flight) {
+                    if (app.directChat.retry(msg.id, timetable)) haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                  }
+                }
               }
-            }
-            items(reversed, key = { it.id }) { msg ->
-              DirectMessageRow(msg)
             }
           }
           Box(Modifier.align(Alignment.TopCenter).padding(top = bar).onSizeChanged { chip = it.height }) { schedule() }
@@ -188,12 +193,13 @@ internal fun DirectChatPane(
       verticalArrangement = Arrangement.spacedBy(10.dp),
       horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-      val shownError = attachNote ?: state.error
+      val shownError = attachNote ?: state.error?.takeUnless { state.messages.any { it.failed } }
       Arrival(shownError?.takeIf { it.isNotBlank() }, Modifier.onPage(HomeTab.CHAT)) { Problem(it) }
-      notice()
+      Box(Modifier.onPage(HomeTab.CHAT)) { notice() }
       RibbonDock(behind, "direct-phone", reading, touch, state.sending, onSchedule) {
         DirectComposer(
           input = input,
+          flights = flights,
           sending = state.sending,
           behind = behind,
           onInput = {
@@ -206,18 +212,24 @@ internal fun DirectChatPane(
         )
       }
     }
+    FlightOverlay(flights)
   }
 }
 
 @Composable
-private fun DirectMessageRow(message: DirectChatMessage) {
+private fun DirectMessageRow(
+  message: DirectChatMessage,
+  flight: Flight?,
+  retry: () -> Unit,
+) {
   val mine = message.role.equals("user", ignoreCase = true)
   if (mine) {
     Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
-      SelectionContainer { MyWords(message.text) }
+      SelectionContainer { MyWords(message.text, flight) }
+      if (message.failed) RetrySend(retry)
     }
   } else {
-    PinkieText(message.text, streaming = false)
+    ReplySlot(message.text, streaming = false)
   }
 }
 
@@ -279,6 +291,7 @@ private fun QuickChip(
 
 @Composable
 private fun DirectComposer(
+  flights: SendFlights,
   input: String,
   sending: Boolean,
   behind: HazeState,
@@ -292,6 +305,7 @@ private fun DirectComposer(
     modifier =
       Modifier
         .fillMaxWidth()
+        .flightOrigin(flights)
         .glass(behind, Radii.card, Material.Hero)
         .border(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.26f), Radii.card)
         .padding(horizontal = 7.dp, vertical = 8.dp),
@@ -315,7 +329,8 @@ private fun DirectComposer(
           .weight(1f)
           .keepHorizontal()
           .align(Alignment.CenterVertically)
-          .padding(vertical = 10.dp),
+          .padding(vertical = 10.dp)
+          .flightOrigin(flights, field = true),
       decorationBox = { field ->
         Box {
           if (input.isEmpty()) Text("和碧琪聊聊…", style = MaterialTheme.typography.bodyLarge, color = LocalGlass.current.inkSoft)
@@ -324,7 +339,7 @@ private fun DirectComposer(
       },
     )
     val stopping = sending && input.isBlank()
-    val ready = !sending && input.isNotBlank()
+    val ready = input.isNotBlank()
     SendButton(stopping = stopping, sending = sending && !stopping, ready = ready, onSend = onSend, onStop = onStop)
   }
 }

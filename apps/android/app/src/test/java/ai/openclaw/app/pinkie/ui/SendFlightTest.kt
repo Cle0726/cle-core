@@ -1,0 +1,131 @@
+package ai.openclaw.app.pinkie.ui
+
+import ai.openclaw.app.chat.ChatSendOutcome
+import ai.openclaw.app.pinkie.PinkieDirectChat
+import ai.openclaw.app.pinkie.PinkieDraft
+import ai.openclaw.app.pinkie.mergePhonePosts
+import ai.openclaw.app.pinkie.timetable.Timetable
+import ai.openclaw.app.ui.chat.PendingAttachment
+import androidx.compose.ui.geometry.Rect
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.yield
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+class SendFlightTest {
+  @get:Rule val folder = TemporaryFolder()
+
+  @Test
+  fun flightsAreIndependentAndFailureDoesNotRestartMotion() {
+    val flights = SendFlights()
+    flights.field = Rect(20f, 50f, 240f, 80f)
+    flights.shell = Rect(0f, 40f, 280f, 90f)
+    flights.update("a", FlightEvent.Send)
+    val first = flights["a"]
+    flights.field = Rect(20f, 10f, 240f, 35f)
+    flights.update("b", FlightEvent.Send)
+    flights.update("a", FlightEvent.Fail)
+    assertSame(first, flights["a"])
+    assertTrue(first!!.failed)
+    assertEquals(50f, first.field.top, 0f)
+    assertEquals(10f, flights["b"]!!.field.top, 0f)
+    flights.update("a", FlightEvent.Land)
+    assertNull(flights["a"])
+    flights.update("b", FlightEvent.Cancel)
+    assertTrue(flights.airborne.isEmpty())
+    flights.update("c", FlightEvent.Send, motion = false)
+    assertNull(flights["c"])
+    flights.update("d", FlightEvent.Send)
+    flights.update("d", FlightEvent.Reduce)
+    assertTrue(flights.airborne.isEmpty())
+  }
+
+  @Test
+  fun lateAckAndRetryReuseOneRowAndKeepNewDraft() =
+    runTest {
+      val draft = PinkieDraft()
+      val posts = draft.posts
+      draft.text = "first"
+      draft.files.add(PendingAttachment("f", "file.txt", "text/plain", "YQ=="))
+      val first = posts.take(draft, "one", "pc", null)!!
+      draft.text = "second"
+      val second = posts.take(draft, "one", "pc", first.userKey)!!
+      draft.text = "third"
+      assertFalse(posts.deliver(first) { _, _, _ -> ChatSendOutcome.Unconfirmed })
+      val visible = posts.visible("one", "pc")
+      assertTrue(posts.visible("two", "pc").isEmpty())
+      assertTrue(posts.visible("one", "other").isEmpty())
+      val rows = mergePhonePosts(listOf(second.echo()), visible)
+      assertEquals(listOf(first.userKey, second.userKey), rows.map { it.idempotencyKey })
+      val failed = visible.single { it.failed }
+      val retry = posts.retry(failed)!!
+      assertNull(posts.retry(failed))
+      assertTrue(
+        posts.deliver(retry) { words, files, key ->
+          assertEquals("first", words)
+          assertEquals("file.txt", files.single().fileName)
+          assertEquals(first.key, key)
+          ChatSendOutcome.Sent
+        },
+      )
+      posts.reconcile(posts.visible("one", "pc"), rows)
+      assertEquals(rows, mergePhonePosts(rows, posts.visible("one", "pc")))
+      assertEquals("third", draft.text)
+      draft.clear()
+      assertTrue(posts.visible("one", "pc").isEmpty())
+    }
+
+  @Test
+  fun directQueueKeepsReplyOrderAndRetriesInPlace() =
+    runTest {
+      val hold = CompletableDeferred<Unit>()
+      var attempts = 0
+      val chat =
+        PinkieDirectChat(folder.newFile(), stream = { turns, _ ->
+          when (turns.last().content) {
+            "a" -> {
+              hold.await()
+              "A"
+            }
+
+            else -> {
+              if (attempts++ == 0) error("offline") else "B"
+            }
+          }
+        }, scope = this)
+      chat.bind("fixture")
+      assertTrue(chat.send("a", Timetable(), "1"))
+      assertTrue(chat.send("b", Timetable(), "2"))
+      yield()
+      assertEquals("1", chat.state.value.replyingTo)
+      assertEquals(
+        listOf("a", "b"),
+        chat.state.value.messages
+          .map { it.text },
+      )
+      hold.complete(Unit)
+      yield()
+      yield()
+      assertTrue(
+        chat.state.value.messages
+          .last()
+          .failed,
+      )
+      assertTrue(chat.retry("2", Timetable()))
+      assertFalse(chat.retry("2", Timetable()))
+      yield()
+      assertEquals(
+        listOf("a", "A", "b", "B"),
+        chat.state.value.messages
+          .map { it.text },
+      )
+      assertFalse(chat.state.value.sending)
+    }
+}

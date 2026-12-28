@@ -4,13 +4,13 @@ import ai.openclaw.app.pinkie.timetable.Lesson
 import ai.openclaw.app.pinkie.timetable.Timetable
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
@@ -31,6 +31,7 @@ data class DirectChatMessage(
   val role: String,
   val text: String,
   val timestampMs: Long,
+  val failed: Boolean = false,
 )
 
 @Serializable
@@ -50,6 +51,7 @@ data class DirectChatState(
   val sending: Boolean = false,
   val error: String? = null,
   val lastEnding: DirectRunEnding? = null,
+  val replyingTo: String? = null,
 )
 
 /**
@@ -68,6 +70,7 @@ class PinkieDirectChat(
 
   private var owner: String? = null
   private var activeJob: Job? = null
+  private val queued = ArrayDeque<Pair<String, Timetable>>()
   private var endingSeq: Long = 0L
 
   private fun nextEnding(state: String): DirectRunEnding {
@@ -76,6 +79,7 @@ class PinkieDirectChat(
   }
 
   /** Loads the saved conversation for [username], resetting if another account signed in. */
+  @Synchronized
   fun bind(username: String?) {
     val clean = username?.trim().orEmpty()
     if (clean.isEmpty()) {
@@ -83,8 +87,7 @@ class PinkieDirectChat(
       return
     }
     if (owner == clean) return
-    activeJob?.cancel()
-    activeJob = null
+    cancelQueue()
     owner = clean
     val stored = loadStored()
     val kept = if (stored != null && stored.username == clean) stored.messages else emptyList()
@@ -94,140 +97,132 @@ class PinkieDirectChat(
     _state.value = DirectChatState(messages = kept)
   }
 
-  /** Sends [rawText] to the official phone model and streams the reply into [state]. */
+  /** The user row exists immediately. Only one request at a time owns the streaming slot. */
+  @Synchronized
   fun send(
     rawText: String,
     timetable: Timetable,
+    id: String = UUID.randomUUID().toString(),
   ): Boolean {
     val text = rawText.trim()
-    if (text.isEmpty() || _state.value.sending) return false
-    val nowMs = System.currentTimeMillis()
-    val userMessage =
-      DirectChatMessage(
-        id = UUID.randomUUID().toString(),
-        role = "user",
-        text = text,
-        timestampMs = nowMs,
-      )
-    val history = (_state.value.messages + userMessage).takeLast(MAX_HISTORY_TURNS)
-    _state.update {
-      it.copy(
-        messages = it.messages + userMessage,
-        streamingText = null,
-        sending = true,
-        error = null,
-      )
-    }
-    persist(_state.value.messages)
-
-    val turns =
-      buildList {
-        add(DirectChatTurn(role = "system", content = buildDirectSystemPrompt(timetable, clock())))
-        history.forEach { msg -> add(DirectChatTurn(role = msg.role, content = msg.text)) }
-      }
-
-    activeJob =
-      scope.launch {
-        val partial = StringBuilder()
-        try {
-          val reply =
-            stream(turns) { delta ->
-              partial.append(delta)
-              _state.update { it.copy(streamingText = partial.toString()) }
-            }
-          val finalText = reply.trim().ifEmpty { partial.toString().trim() }
-          if (finalText.isNotEmpty()) {
-            val assistantMessage =
-              DirectChatMessage(
-                id = UUID.randomUUID().toString(),
-                role = "assistant",
-                text = finalText,
-                timestampMs = System.currentTimeMillis(),
-              )
-            _state.update {
-              it.copy(
-                messages = it.messages + assistantMessage,
-                streamingText = null,
-                sending = false,
-                error = null,
-                lastEnding = nextEnding("final"),
-              )
-            }
-            persist(_state.value.messages)
-          } else {
-            _state.update {
-              it.copy(
-                streamingText = null,
-                sending = false,
-                error = "模型暂时没有回答。",
-                lastEnding = nextEnding("error"),
-              )
-            }
-          }
-        } catch (_: CancellationException) {
-          val kept = partial.toString().trim()
-          if (kept.isNotEmpty()) {
-            val assistantMessage =
-              DirectChatMessage(
-                id = UUID.randomUUID().toString(),
-                role = "assistant",
-                text = kept,
-                timestampMs = System.currentTimeMillis(),
-              )
-            _state.update {
-              it.copy(
-                messages = it.messages + assistantMessage,
-                streamingText = null,
-                sending = false,
-                error = null,
-                lastEnding = nextEnding("aborted"),
-              )
-            }
-            persist(_state.value.messages)
-          } else {
-            _state.update { it.copy(streamingText = null, sending = false, lastEnding = nextEnding("aborted")) }
-          }
-        } catch (err: PinkieException) {
-          _state.update {
-            it.copy(
-              streamingText = null,
-              sending = false,
-              error = err.message ?: "暂时没有收到回复，请重试。",
-              lastEnding = nextEnding("error"),
-            )
-          }
-        } catch (_: Throwable) {
-          _state.update {
-            it.copy(
-              streamingText = null,
-              sending = false,
-              error = "暂时没有收到回复，请重试。",
-              lastEnding = nextEnding("error"),
-            )
-          }
-        }
-      }
+    if (text.isEmpty()) return false
+    val row = DirectChatMessage(id, "user", text, System.currentTimeMillis())
+    enqueue(row, timetable, _state.value.messages + row)
     return true
   }
 
-  /** Stops an in-flight streaming reply, keeping any text already received. */
+  @Synchronized
+  fun retry(
+    id: String,
+    timetable: Timetable,
+  ): Boolean {
+    val rows = _state.value.messages.toMutableList()
+    val index = rows.indexOfFirst { it.id == id && it.failed }
+    if (index < 0) return false
+    rows[index] = rows[index].copy(failed = false)
+    enqueue(rows[index], timetable, rows)
+    return true
+  }
+
+  private fun enqueue(
+    row: DirectChatMessage,
+    timetable: Timetable,
+    rows: List<DirectChatMessage>,
+  ) {
+    _state.value = _state.value.copy(messages = rows, error = null, sending = true)
+    persist(rows)
+    queued.addLast(row.id to timetable)
+    if (activeJob == null) startNext()
+  }
+
+  private fun startNext() {
+    val (id, timetable) = queued.removeFirstOrNull() ?: return
+    val state = _state.value
+    _state.value = state.copy(replyingTo = id)
+    val history =
+      state.messages
+        .take(state.messages.indexOfFirst { it.id == id } + 1)
+        .filterNot { it.failed }
+        .takeLast(MAX_HISTORY_TURNS)
+    val turns =
+      buildList {
+        add(DirectChatTurn(role = "system", content = buildDirectSystemPrompt(timetable, clock())))
+        history.forEach { add(DirectChatTurn(it.role, it.text)) }
+      }
+    val partial = StringBuilder()
+    val job =
+      scope.launch(start = CoroutineStart.LAZY) {
+        try {
+          val result =
+            stream(turns) { delta ->
+              synchronized(this@PinkieDirectChat) {
+                if (_state.value.replyingTo == id) {
+                  partial.append(delta)
+                  _state.value = _state.value.copy(streamingText = partial.toString())
+                }
+              }
+            }
+          val text = result.trim().ifEmpty { partial.toString().trim() }
+          if (text.isEmpty()) finish(id, "error", error = "模型暂时没有回答。") else finish(id, "final", text)
+        } catch (err: CancellationException) {
+          throw err
+        } catch (err: Exception) {
+          finish(id, "error", error = (err as? PinkieException)?.message ?: "暂时没有收到回复，请重试。")
+        }
+      }
+    activeJob = job
+    job.invokeOnCompletion { cause ->
+      if (cause is CancellationException) finish(id, "aborted", partial.toString().trim())
+    }
+    job.start()
+  }
+
+  @Synchronized
+  private fun finish(
+    id: String,
+    ending: String,
+    text: String = "",
+    error: String? = null,
+  ) {
+    val state = _state.value
+    if (state.replyingTo != id) return
+    val rows = state.messages.toMutableList()
+    val index = rows.indexOfFirst { it.id == id }
+    if (error != null) rows[index] = rows[index].copy(failed = true)
+    if (text.isNotEmpty()) {
+      rows.add(index + 1, DirectChatMessage(UUID.randomUUID().toString(), "assistant", text, System.currentTimeMillis()))
+    }
+    _state.value = state.copy(messages = rows, streamingText = null, sending = queued.isNotEmpty(), error = error, lastEnding = nextEnding(ending), replyingTo = null)
+    persist(rows)
+    activeJob = null
+    startNext()
+  }
+
+  /** Keep any text already received, then continue with the next accepted turn. */
+  @Synchronized
   fun stop() {
+    activeJob?.cancel()
+  }
+
+  private fun cancelQueue() {
+    queued.clear()
+    _state.value = DirectChatState()
     activeJob?.cancel()
     activeJob = null
   }
 
   /** Starts a fresh conversation on this phone for the same signed-in account. */
+  @Synchronized
   fun reset() {
-    activeJob?.cancel()
-    activeJob = null
+    cancelQueue()
     _state.value = DirectChatState()
     persist(emptyList())
   }
 
   /** Drops all state and deletes the saved file when the account signs out. */
+  @Synchronized
   fun clear() {
-    activeJob?.cancel()
-    activeJob = null
+    cancelQueue()
     owner = null
     _state.value = DirectChatState()
     runCatching { file.delete() }

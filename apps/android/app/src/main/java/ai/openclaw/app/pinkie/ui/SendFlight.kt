@@ -1,0 +1,225 @@
+package ai.openclaw.app.pinkie.ui
+
+import android.animation.ValueAnimator
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.lerp
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.toSize
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
+
+internal enum class FlightEvent { Send, Land, Fail, Cancel, Reduce }
+
+internal class SendFlights {
+  var field = Rect.Zero
+  var shell = Rect.Zero
+  private val active = mutableStateMapOf<String, Flight>()
+
+  operator fun get(id: String?) = id?.let { active[it] }
+
+  val airborne get() = active.values.toList()
+
+  fun update(
+    id: String,
+    event: FlightEvent,
+    motion: Boolean = true,
+  ) {
+    when (event) {
+      FlightEvent.Send -> if (motion && !field.isEmpty && !shell.isEmpty) active[id] = Flight(id, field, shell)
+
+      // Failure changes delivery status, never the position of a message already on its way.
+      FlightEvent.Fail -> active[id]?.failed = true
+
+      FlightEvent.Land, FlightEvent.Cancel -> active.remove(id)
+
+      FlightEvent.Reduce -> active.clear()
+    }
+  }
+
+  fun launch(id: String) = update(id, FlightEvent.Send, ValueAnimator.areAnimatorsEnabled())
+}
+
+internal class Flight(
+  val id: String,
+  val field: Rect,
+  val shell: Rect,
+) {
+  val t = Animatable(0f)
+  var failed by mutableStateOf(false)
+  var target by mutableStateOf(Rect.Zero)
+  var content: GraphicsLayer? = null
+  var attachments = false
+}
+
+internal fun Modifier.flightOrigin(
+  flights: SendFlights,
+  field: Boolean = false,
+) = onGloballyPositioned {
+  val bounds = Rect(it.positionInRoot(), it.size.toSize())
+  if (field) flights.field = bounds else flights.shell = bounds
+}
+
+// Record the measured row itself. Exactly one draw site owns the pixels in each frame.
+// The overlay is outside the lazy viewport and above the composer, so neither clips the lift.
+@Composable
+internal fun Modifier.flightTarget(
+  flight: Flight?,
+  attachments: Boolean = false,
+): Modifier {
+  if (flight == null) return this
+  val layer = rememberGraphicsLayer()
+  return onGloballyPositioned {
+    flight.target = Rect(it.positionInRoot(), it.size.toSize())
+  }.drawWithContent {
+    if (flight.t.value >= 1f) {
+      drawContent()
+    } else {
+      layer.record { this@drawWithContent.drawContent() }
+      flight.content = layer
+      flight.attachments = attachments
+    }
+  }
+}
+
+@Composable
+internal fun FlightOverlay(flights: SendFlights) {
+  val colors = LocalGlass.current
+  for (flight in flights.airborne) {
+    key(flight.id) {
+      LaunchedEffect(flight) {
+        // A row may be offscreen after switching chats or scrolling away.
+        val placed = withTimeoutOrNull(650) { snapshotFlow { !flight.target.isEmpty }.first { it } }
+        if (placed == true && ValueAnimator.areAnimatorsEnabled()) {
+          flight.t.animateTo(1f, tween(340, easing = CubicBezierEasing(0.21f, 0.72f, 0.24f, 1f)))
+          flights.update(flight.id, FlightEvent.Land)
+        } else {
+          flights.update(flight.id, FlightEvent.Cancel)
+        }
+      }
+      var origin by remember { mutableStateOf(Offset.Zero) }
+      Canvas(Modifier.fillMaxSize().onPage(HomeTab.CHAT).onGloballyPositioned { origin = it.positionInRoot() }) {
+        val t = flight.t.value
+        val layer = flight.content ?: return@Canvas
+        if (layer.isReleased || t >= 1f || flight.target.isEmpty) return@Canvas
+        val arc = 4f * t * (1f - t)
+        val delta = Offset(9.dp.toPx() * arc, -18.dp.toPx() * arc) - origin
+        val bounds = lerp(flight.shell, flight.target, t).translate(delta)
+        val radius = CornerRadius((Radii.CARD.toPx() * (1f - t) + Radii.CELL.toPx() * t))
+        if (!flight.attachments) {
+          drawRoundRect(colors.cell, bounds.topLeft, bounds.size, radius)
+          drawRoundRect(colors.picked, bounds.topLeft, bounds.size, radius)
+        }
+        val start = if (flight.attachments) flight.shell.topLeft else flight.field.topLeft - Offset(16.dp.toPx(), 11.dp.toPx())
+        val at = lerp(start, flight.target.topLeft, t) + delta
+        clipRect(bounds.left, bounds.top, bounds.right, bounds.bottom) {
+          translate(at.x, at.y) { drawLayer(layer) }
+        }
+      }
+    }
+  }
+}
+
+@Composable
+internal fun RetrySend(onRetry: () -> Unit) {
+  TextButton(onClick = onRetry) { Text("重发") }
+}
+
+// Keep the same lazy item through waiting, the first chunk and subsequent chunks.
+// Only the edge from empty to nonempty changes the content key.
+@Composable
+internal fun ReplySlot(
+  text: String?,
+  label: String = "正在落笔构思…",
+  active: Boolean = true,
+  streaming: Boolean = true,
+) {
+  val entrance = remember { Animatable(if (text.isNullOrBlank() && ValueAnimator.areAnimatorsEnabled()) 0f else 1f) }
+  LaunchedEffect(Unit) { entrance.animateTo(1f, Motion.grow(false)) }
+  Box(
+    Modifier.animateContentSize().graphicsLayer {
+      transformOrigin = TransformOrigin(0.15f, 0f)
+      scaleX = 0.84f + entrance.value * 0.16f
+      scaleY = entrance.value
+      alpha = entrance.value.coerceIn(0f, 1f)
+    },
+  ) {
+    AnimatedContent(
+      targetState = text,
+      contentKey = { it.isNullOrBlank() },
+      transitionSpec = { fadeIn(tween(150)) togetherWith fadeOut(tween(110)) },
+      label = "reply",
+    ) { shown ->
+      if (shown.isNullOrBlank()) Working(label, active) else PinkieText(shown, streaming)
+    }
+  }
+}
+
+@Composable
+internal fun SendGlyph(stopping: Boolean) {
+  val morph by animateFloatAsState(if (stopping) 1f else 0f, Motion.travel(0.001f), label = "stop")
+  val ink = LocalContentColor.current
+  Canvas(Modifier.size(22.dp).semantics { contentDescription = if (stopping) "停止" else "发送" }) {
+    val unit = size.width / 24f
+
+    fun mix(
+      from: Float,
+      to: Float,
+    ) = (from + (to - from) * morph) * unit
+    val path =
+      Path().apply {
+        moveTo(mix(12f, 12f), mix(2.7f, 5f))
+        cubicTo(mix(14f, 17f), mix(6f, 5f), mix(17f, 19f), mix(9f, 5f), mix(20.2f, 19f), mix(10.4f, 9f))
+        lineTo(mix(19.3f, 19f), mix(12.1f, 12f))
+        lineTo(mix(13f, 19f), mix(7.2f, 15f))
+        quadraticTo(mix(13f, 19f), mix(21f, 19f), mix(13f, 15f), mix(21f, 19f))
+        lineTo(mix(11f, 9f), mix(21f, 19f))
+        quadraticTo(mix(11f, 5f), mix(21f, 19f), mix(11f, 5f), mix(7.2f, 15f))
+        lineTo(mix(4.7f, 5f), mix(12.1f, 12f))
+        lineTo(mix(3.8f, 5f), mix(10.4f, 9f))
+        cubicTo(mix(7f, 5f), mix(9f, 5f), mix(10f, 7f), mix(6f, 5f), mix(12f, 12f), mix(2.7f, 5f))
+        close()
+      }
+    drawPath(path, ink)
+  }
+}
