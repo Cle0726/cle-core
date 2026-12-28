@@ -1,8 +1,12 @@
 package ai.openclaw.app.pinkie.timetable
 
 import android.annotation.SuppressLint
+import android.content.ContentValues
 import android.content.Context
+import android.graphics.Bitmap
 import android.net.http.SslError
+import android.os.Environment
+import android.provider.MediaStore
 import android.webkit.CookieManager
 import android.webkit.SslErrorHandler
 import android.webkit.WebChromeClient
@@ -13,14 +17,18 @@ import android.webkit.WebViewClient
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.core.view.drawToBitmap
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
+import java.io.IOException
 
-/** What signin.js tells about the page: "form", "clear" or "signin". */
+/** What signin.js tells about the page: "form", "qr", "clear" or "signin". */
 internal fun pageSays(message: String): String? = runCatching { (Json.parseToJsonElement(message).jsonObject["action"] as? JsonPrimitive)?.contentOrNull }.getOrNull()
 
 /** The school's own site. The user signs in there; what they typed stays in this phone's encrypted store ([SchoolMemory]). */
@@ -125,6 +133,27 @@ class SchoolPage(
     if (wanted.isEmpty()) return
     entrance = if (wanted.startsWith("http://") || wanted.startsWith("https://")) wanted else "https://$wanted"
     view.loadUrl(entrance)
+  }
+
+  /** The code on the page goes to the photos: a phone cannot scan its own screen. */
+  suspend fun saveCode(): Boolean {
+    if (view.width == 0 || view.height == 0) return false
+    val picture = view.drawToBitmap()
+    val photos = view.context.contentResolver
+    return withContext(Dispatchers.IO) {
+      val details =
+        ContentValues().apply {
+          put(MediaStore.Images.Media.DISPLAY_NAME, "pinkie-signin-${System.currentTimeMillis()}.png")
+          put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+          put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/Pinkie")
+        }
+      try {
+        val place = photos.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, details) ?: return@withContext false
+        photos.openOutputStream(place)?.use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) } ?: false
+      } catch (_: IOException) {
+        false
+      }
+    }
   }
 
   fun switchAgent() {
