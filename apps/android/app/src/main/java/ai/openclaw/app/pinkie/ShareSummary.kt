@@ -159,13 +159,13 @@ internal object ShareSummary {
               runCatching {
                 response.use {
                   require(it.code == 200 && it.header("Content-Encoding", "identity").equals("identity", true))
-                  val type = it.body.contentType()
-                  val mime = type?.toString()?.substringBefore(';')?.lowercase()
+                  val type = requireNotNull(it.body.contentType())
+                  val mime = type.toString().substringBefore(';').lowercase()
                   require(mime == "text/html" || mime == "text/plain" || mime == "application/xhtml+xml")
                   require(it.body.contentLength() <= MAX_BYTES)
                   val source = it.body.source()
                   require(!source.request(MAX_BYTES + 1L))
-                  extract(source.readString(type?.charset(Charsets.UTF_8) ?: Charsets.UTF_8), mime != "text/plain")
+                  extract(source.readString(type.charset(Charsets.UTF_8) ?: Charsets.UTF_8), mime != "text/plain")
                 }
               }
             continuation.resumeWith(result)
