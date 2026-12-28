@@ -693,6 +693,16 @@ PY
       ]);
       expect(links.every((link) => link.dataset.fileShort === "1")).toBe(true);
 
+      const hidden = htmlFragment(
+        toSanitizedMarkdownHtml("见 C:\\Users\\Cle\\.openclaw\\记录_1_.txt 吧", {
+          fileLinks: true,
+          shortFileLinks: true,
+        }),
+      );
+      expect(
+        hidden.querySelector<HTMLButtonElement>("button.markdown-file-link")?.dataset.filePath,
+      ).toBe("C:\\Users\\Cle\\.openclaw\\记录_1_.txt");
+
       const full = htmlFragment(toSanitizedMarkdownHtml(text, { fileLinks: true }));
       expect(full.querySelector("button.markdown-file-link")?.textContent).toBe(
         "/Users/cle/文档/月度总结.pdf",

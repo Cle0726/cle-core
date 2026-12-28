@@ -1042,6 +1042,33 @@ md.inline.ruler.before("escape", "pk_math", (state, silent) => {
   return true;
 });
 
+// Windows 路径里的反斜杠不是转义符：交给 markdown-it 会在每个 `\U`、`\周` 处拆成几段（认不出链接），
+// `\.openclaw` 还会丢掉反斜杠。盘符后面的整条文件路径一次吃掉。
+const WINDOWS_PATH_TAIL_RE = new RegExp(
+  `(?:\\\\${UNICODE_SEGMENT_SOURCE})*\\\\${UNICODE_SEGMENT_SOURCE}\\.${FILE_EXTENSION_SOURCE}`,
+  "uy",
+);
+md.inline.ruler.before("escape", "pk_windows_path", (state, silent) => {
+  const env = state.env as Partial<MarkdownRenderEnv> | undefined;
+  if (
+    env?.fileLinks !== true ||
+    state.src.charCodeAt(state.pos) !== 92 ||
+    !/(?:^|[^A-Za-z])[A-Za-z]:$/.test(state.pending)
+  ) {
+    return false;
+  }
+  WINDOWS_PATH_TAIL_RE.lastIndex = state.pos;
+  const match = WINDOWS_PATH_TAIL_RE.exec(state.src);
+  if (!match || state.pos + match[0].length > state.posMax) {
+    return false;
+  }
+  if (!silent) {
+    state.pending += match[0];
+  }
+  state.pos += match[0].length;
+  return true;
+});
+
 md.block.ruler.before(
   "fence",
   "pk_math_block",
