@@ -1,0 +1,41 @@
+name: perf-lag temporary test
+
+on:
+  push:
+    branches:
+      - duet/perf-lag-ci
+
+permissions:
+  contents: read
+
+jobs:
+  ui-tests:
+    name: ${{ matrix.side }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [branch, main]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ matrix.side == 'main' && 'main' || github.sha }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24.16.0"
+      - run: |
+          corepack enable
+          corepack prepare pnpm@11.2.2 --activate
+          pnpm install --frozen-lockfile
+      - name: Chat UI tests
+        run: node scripts/run-vitest.mjs run --config test/vitest/vitest.ui.config.ts ui/src/pages/chat ui/src/lib/chat ui/src/lib/cle-signature
+      - name: Type check UI
+        if: ${{ !cancelled() }}
+        run: pnpm tsgo:test:ui
+      - name: Lint and format of the touched files
+        if: ${{ !cancelled() && matrix.side == 'branch' }}
+        run: |
+          files="ui/src/lib/chat/history-dom-index.ts ui/src/lib/chat/history-dom-index.test.ts ui/src/lib/cle-signature/signature-geometry.ts ui/src/lib/cle-signature/cle-signature.test.ts ui/src/pages/chat/chat-view.test.ts ui/src/pages/chat/checkpoint-helpers.ts ui/src/pages/chat/message-actions-helpers.ts ui/src/pages/chat/session-cards.ts ui/src/pages/chat/session-card-runtime.ts ui/src/pages/chat/components/chat-composer.ts ui/src/pages/chat/components/chat-message.ts"
+          pnpm exec oxfmt --check --threads=1 $files || { pnpm exec oxfmt --write --threads=1 $files; git diff; exit 1; }
+          pnpm exec oxlint $files
