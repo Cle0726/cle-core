@@ -89,6 +89,15 @@ struct MiniWindow: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("电脑小窗口")
+            // Never a bare black box: say that the picture is on its way, or what is in its way.
+            .overlay(alignment: self.live.frame == nil ? .center : .bottom) {
+                if let words = self.live.problem ?? (self.live.frame == nil ? "正在取画面" : nil) {
+                    Text(words).font(.footnote).foregroundStyle(.white).lineLimit(1)
+                        .padding(.horizontal, 8).padding(.vertical, 4)
+                        .background(.black.opacity(0.6), in: .capsule).padding(6)
+                        .allowsHitTesting(false)
+                }
+            }
             Button(action: self.onClose) { PocketGlyph("xmark", 16).font(.caption2.weight(.bold)).foregroundStyle(.white).frame(width: 24, height: 24).background(.black.opacity(0.55), in: .circle).frame(width: 44, height: 44) }
                 .buttonStyle(.plain)
                 .accessibilityLabel("收起画面")

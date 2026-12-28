@@ -170,7 +170,8 @@ internal fun HomeScreen(
   }
 
   AskForReminders()
-  LaunchedEffect(connection.isConnected) {
+  LaunchedEffect(connection.isConnected, gateway) {
+    app.liveScreen.clear()
     if (!connection.isConnected) return@LaunchedEffect
     app.liveScreen.followState()
   }
