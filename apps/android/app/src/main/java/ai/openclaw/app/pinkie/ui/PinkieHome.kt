@@ -12,6 +12,13 @@ import ai.openclaw.app.ui.chat.friendlySessionName
 import ai.openclaw.app.ui.chat.isSelectableChatSession
 import android.Manifest
 import android.os.Build
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.LocalIndication
@@ -82,6 +89,8 @@ private const val SEARCH_PAUSE_MS = 300L
 
 private enum class HomeSheet { SESSIONS, MENU, TASKS, WORKS, GUIDE, MEMORY, PROFILE }
 
+private enum class HomePage { SETTINGS, LOOK }
+
 @Composable
 internal fun HomeScreen(
   app: NodeApp,
@@ -101,6 +110,7 @@ internal fun HomeScreen(
   val shared by app.pinkieShare.pending.collectAsState()
   var sheet by rememberSaveable { mutableStateOf<HomeSheet?>(null) }
   var openCard by remember { mutableStateOf<PinkieCard?>(null) }
+  var page by rememberSaveable { mutableStateOf<HomePage?>(null) }
   var fullScreen by rememberSaveable { mutableStateOf(false) }
   var plans by rememberSaveable { mutableStateOf(false) }
   val member by app.pinkie.membership.collectAsState()
@@ -120,7 +130,7 @@ internal fun HomeScreen(
   val start = live.working?.since?.coerceAtLeast(1) ?: 0L
   val activeDesk = live.showWorkWindow(connection.isConnected, hiddenSince)
   val expanded = activeDesk && showDesk(expandedSince != start, cards.isNotEmpty() || approvals.isNotEmpty(), enoughRoom)
-  val watching = lifecycle == Lifecycle.State.RESUMED && sheet == null && openCard == null && !plans
+  val watching = lifecycle == Lifecycle.State.RESUMED && sheet == null && openCard == null && page == null && !plans
   val pick: (String) -> Unit = { app.pinkieShare.offer(PinkieSharedDraft(text = it)) }
   LaunchedEffect(start) {
     if (start == 0L) {
@@ -135,6 +145,7 @@ internal fun HomeScreen(
       fullScreen = false
       takeOnOpen = false
       sheet = null
+      page = null
       openCard = null
     }
   }
@@ -221,7 +232,6 @@ internal fun HomeScreen(
         onWorks = { sheet = HomeSheet.WORKS },
         ongoing = running > 0 || live.working != null,
         controlLabel = if (connection.isConnected && live.control != null) liveLabel(live) else null,
-        onChats = { sheet = HomeSheet.SESSIONS },
         onMemory = { sheet = HomeSheet.MEMORY },
         onSchedule = { app.timetable.shown.value = true },
       ) {
@@ -276,6 +286,30 @@ internal fun HomeScreen(
         }
       }
     }
+    AnimatedContent(
+      targetState = page,
+      transitionSpec = {
+        if (targetState != null) {
+          slideInHorizontally(spring(dampingRatio = 0.9f, stiffness = 420f)) { it } + fadeIn() togetherWith fadeOut()
+        } else {
+          fadeIn() togetherWith slideOutHorizontally(spring(dampingRatio = 1f, stiffness = 420f)) { it } + fadeOut()
+        }
+      },
+      label = "page",
+    ) { shown ->
+      when (shown) {
+        HomePage.SETTINGS ->
+          SettingsPage(
+            app = app,
+            viewModel = viewModel,
+            connected = connection.isConnected,
+            onMemory = { sheet = HomeSheet.MEMORY },
+            onGuide = { sheet = HomeSheet.GUIDE },
+          ) { page = null }
+        HomePage.LOOK -> LookPage { page = null }
+        null -> Unit
+      }
+    }
     openCard?.let { card -> CardSheet(cards = app.pinkieCards, card = card, behind = behind, onClose = { openCard = null }) }
     when (sheet) {
       HomeSheet.TASKS, HomeSheet.WORKS -> {
@@ -285,7 +319,7 @@ internal fun HomeScreen(
           if (!connection.isConnected) {
             Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
               Text(
-                "连接电脑后，这里会显示电脑上的任务进度与生成的作品；现在可以直接在手机上和碧琪聊天或使用课表。",
+                "电脑未连接",
                 style = MaterialTheme.typography.bodyMedium,
                 color = LocalGlass.current.inkSoft,
               )
@@ -364,11 +398,13 @@ internal fun HomeScreen(
           behind = behind,
           onClose = { sheet = null },
           onProfile = { sheet = HomeSheet.PROFILE },
-          onMemory = { sheet = HomeSheet.MEMORY },
-          onGuide = { sheet = HomeSheet.GUIDE },
           onPlans = {
             sheet = null
             plans = true
+          },
+          onPage = {
+            sheet = null
+            page = it
           },
         ) {
           sheet = null
@@ -588,13 +624,7 @@ private fun SessionsSheet(
     val directState by app.directChat.state.collectAsState()
     GlassSheet(behind = behind, onClose = onClose, title = "对话") {
       Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        SheetRow("手机直连对话 · 无需电脑", selected = true) { onClose() }
-        Text(
-          "当前在手机上直接和碧琪聊天；连接电脑后可同步查看电脑上的历史对话。",
-          style = MaterialTheme.typography.bodySmall,
-          color = LocalGlass.current.inkSoft,
-          modifier = Modifier.padding(horizontal = 4.dp),
-        )
+        SheetRow("手机对话", selected = true) { onClose() }
         MainPill(text = "开始新对话", enabled = !directState.sending, modifier = Modifier.fillMaxWidth()) {
           app.directChat.reset()
           onClose()
@@ -674,8 +704,8 @@ private fun SessionsSheet(
         modifier = Modifier.weight(1f, fill = false).fillMaxWidth().then(if (query.isBlank()) Modifier.heightIn(max = 420.dp) else Modifier.height(420.dp)),
         verticalArrangement = Arrangement.spacedBy(6.dp),
       ) {
-        if (showPhone) item { SheetRow("手机主对话 · 手机记忆", current == phone) { open(viewModel, phone, onClose) } }
-        if (showDesktop) item { SheetRow("电脑主对话 · 电脑记忆", current == desktop) { open(viewModel, desktop, onClose) } }
+        if (showPhone) item { SheetRow("手机主对话", current == phone) { open(viewModel, phone, onClose) } }
+        if (showDesktop) item { SheetRow("电脑主对话", current == desktop) { open(viewModel, desktop, onClose) } }
         items(rows, key = { it.key }) { row -> SheetRow(chatScope(row.key) + " · " + rowTitle(row, mainKey), row.key == current, onLongClick = { editing = row }) { open(viewModel, row.key, onClose) } }
         if (rows.isEmpty() && !showPhone && !showDesktop && !searching) item { Text("没有找到", color = LocalGlass.current.inkSoft, modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) }
       }
@@ -765,6 +795,7 @@ private fun SheetRow(
   )
 }
 
+/** Who is signed in, what is left, and the ways onward. Everything else has a page. */
 @Composable
 private fun MenuSheet(
   app: NodeApp,
@@ -773,26 +804,16 @@ private fun MenuSheet(
   behind: HazeState,
   onClose: () -> Unit,
   onProfile: () -> Unit,
-  onMemory: () -> Unit,
   onPlans: () -> Unit,
-  onGuide: () -> Unit,
+  onPage: (HomePage) -> Unit,
   onComputers: () -> Unit,
 ) {
   val session by app.pinkie.session.collectAsState()
   val action = rememberAction()
   val member by app.pinkie.membership.collectAsState()
   val uninvited by app.pinkie.uninvited.collectAsState()
-  val trust by app.pinkieCards.fullTrust.collectAsState()
-  val briefing by app.pinkieCards.briefing.collectAsState()
   val active by viewModel.activeGatewayStableId.collectAsState()
   val computer by viewModel.serverName.collectAsState()
-  var reading by remember(active, connected) { mutableStateOf(connected) }
-  LaunchedEffect(active, connected) {
-    app.pinkieCards.invalidateTrust()
-    if (connected) quietly { app.pinkieCards.refreshTrust() }
-    reading = false
-  }
-  LaunchedEffect(Unit) { quietly { app.pinkieCards.refreshBriefing() } }
   LaunchedEffect(Unit) { quietly { app.pinkie.refreshMembership() } }
   GlassSheet(behind = behind, onClose = onClose, title = "菜单") {
     Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -814,53 +835,11 @@ private fun MenuSheet(
         GlassGroup { Text(it, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) }
       }
       GlassGroup {
-        var saving by remember { mutableStateOf("") }
-        val known = trust.takeIf { connected && !reading }
-        val host = computer?.takeIf { it.isNotBlank() } ?: "当前电脑"
-        SwitchRow("完全访问", on = known, enabled = !action.busy, saving = action.busy && saving == "trust") { wanted ->
-          saving = "trust"
-          action.run { app.pinkieCards.setFullTrust(wanted) }
-        }
-        val hint =
-          when {
-            !connected -> "连接电脑后可设置。"
-            reading || (known == null && action.busy) -> "正在读取这台电脑的设置…"
-            known == null -> "未能读取访问状态 · 点此重试"
-            known -> "$host · 已开启。命令和插件自动批准，任务不再发确认卡。可随时接管或在此关闭。"
-            else -> "$host · 开启后自动批准待处理和后续的命令、插件，发送和删除等操作不再逐次确认。"
-          }
-        Text(
-          hint,
-          color = LocalGlass.current.inkSoft,
-          style = MaterialTheme.typography.bodySmall,
-          modifier =
-            Modifier
-              .fillMaxWidth()
-              .clickable(enabled = connected && !reading && known == null && !action.busy) {
-                saving = "trust"
-                action.run { app.pinkieCards.refreshTrust() }
-              }.padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
-        )
-        GroupLine()
-        MenuRow("手机记忆", onClick = onMemory)
-        GroupLine()
-        SwitchRow("每日早晚报", on = briefing, enabled = !action.busy, saving = action.busy && saving == "briefing") { wanted ->
-          saving = "briefing"
-          action.run { app.pinkieCards.setBriefing(wanted) }
-        }
-        GroupLine()
-        MenuRow("课表") {
-          onClose()
-          app.timetable.shown.value = true
-        }
-        GroupLine()
         MenuRow("我的电脑", onClick = onComputers)
         GroupLine()
-        SkinRow()
+        MenuRow("设置") { onPage(HomePage.SETTINGS) }
         GroupLine()
-        PhotoRow()
-        GroupLine()
-        MenuRow("使用引导", onClick = onGuide)
+        MenuRow("外观") { onPage(HomePage.LOOK) }
         GroupLine()
         MenuRow("退出登录") { action.run { app.pinkie.signOut() } }
       }
@@ -913,7 +892,7 @@ internal fun SwitchRow(
 }
 
 @Composable
-private fun MenuRow(
+internal fun MenuRow(
   title: String,
   onClick: () -> Unit,
 ) {

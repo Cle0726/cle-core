@@ -39,6 +39,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -75,6 +76,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.chrisbanes.haze.HazeState
+import kotlinx.coroutines.delay
 import java.time.Instant
 import java.time.ZoneId
 import kotlin.math.max
@@ -182,6 +184,11 @@ internal fun MembershipCell(
   }
 }
 
+private const val USAGE_NOTICE_MS = 6_000L
+
+/** Notices already read while the app has been running. */
+private val usageSaid = mutableSetOf<String>()
+
 /** From four fifths on, a line above the composer says where the week stands. */
 @Composable
 internal fun UsageNotice(
@@ -190,6 +197,18 @@ internal fun UsageNotice(
   onClick: () -> Unit,
 ) {
   if (member.usedPercent < 80) return
+  // Below the limit it is a passing word: said once for each tenth, then out of the way.
+  val step = if (member.usedPercent >= 100) 100 else member.usedPercent / 10 * 10
+  val key = "${member.plan}:${member.resetsAt}:$step"
+  var seen by remember(key) { mutableStateOf(key in usageSaid) }
+  LaunchedEffect(key) {
+    if (step < 100 && !seen) {
+      delay(USAGE_NOTICE_MS)
+      usageSaid += key
+      seen = true
+    }
+  }
+  if (seen && step < 100) return
   Text(
     "${usageText(member.usedPercent)} · 查看档位",
     style = MaterialTheme.typography.labelLarge,
