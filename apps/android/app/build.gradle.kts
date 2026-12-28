@@ -91,10 +91,13 @@ android {
     applicationId = "cv.cle0726.pinkie"
     minSdk = 31
     targetSdk = 36
-    versionCode = openClawAndroidVersionCode
-    versionName = openClawAndroidVersionName
+    // The release pipeline passes the computer version's name and a code that only ever grows.
+    versionCode = providers.gradleProperty("pinkieVersionCode").orNull?.toInt() ?: openClawAndroidVersionCode
+    versionName = providers.gradleProperty("pinkieVersionName").orNull ?: openClawAndroidVersionName
     // Tests point a debug build at a local stand-in with -PpinkieBaseUrl.
     buildConfigField("String", "PINKIE_BASE_URL", "\"${providers.gradleProperty("pinkieBaseUrl").orElse("https://api.cle0726.cv").get()}\"")
+    // Empty means the published releases; update tests point it at a local stand-in.
+    buildConfigField("String", "PINKIE_UPDATE_URL", "\"${providers.gradleProperty("pinkieUpdateUrl").orElse("").get()}\"")
     ndk {
       // Support all major ABIs — native libs are tiny (~47 KB per ABI)
       abiFilters += listOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
