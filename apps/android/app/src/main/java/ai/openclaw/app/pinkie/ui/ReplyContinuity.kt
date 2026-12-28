@@ -2,6 +2,7 @@ package ai.openclaw.app.pinkie.ui
 
 import ai.openclaw.app.chat.ChatMessage
 import ai.openclaw.app.chat.ChatMessageContent
+import ai.openclaw.app.pinkie.PhonePost
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -9,6 +10,41 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.delay
+
+// A completed run and its history arrive separately. Removing Thinking between
+// the two moves a bottom-anchored list down a whole row, then straight back up.
+internal fun waitingOwner(
+  tail: ChatMessage?,
+  sending: Boolean,
+  failed: Boolean,
+  previous: String?,
+): String? {
+  if (tail == null || tail.role != "user" || failed) return null
+  val id = tail.idempotencyKey ?: tail.id
+  return id.takeIf { sending || it == previous }
+}
+
+@Composable
+internal fun rememberWaiting(
+  conversation: SendFlights,
+  tail: ChatMessage?,
+  posts: List<PhonePost>,
+  running: Int,
+): Boolean {
+  var previous by remember(conversation) { mutableStateOf<String?>(null) }
+  val post = posts.firstOrNull { it.userKey == tail?.idempotencyKey }
+  val sending = running > 0 || (post != null && post.outcome == null)
+  val owner = waitingOwner(tail, sending, post?.failed == true, previous)
+  LaunchedEffect(owner, sending) {
+    previous = owner
+    if (owner != null && !sending) {
+      // Bound the reservation on stop or when no history is coming.
+      delay(1500)
+      previous = null
+    }
+  }
+  return owner != null
+}
 
 // A cold history read has no local preview. Strip only gateway envelopes on
 // actual attachments, leaving quoted examples and ordinary messages alone.

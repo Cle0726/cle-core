@@ -90,11 +90,12 @@ internal fun DirectChatPane(
   }
 
   val listState = rememberLazyListState()
+  flights.AnchorSends(listState)
   val hasLive = state.sending || !state.streamingText.isNullOrBlank()
   val isEmpty = state.messages.isEmpty() && !hasLive
   // When a reverse list fits on screen its top edge is fixed. Animating reverse
   // offsets in that case moves old rows down as the composer shrinks, then back up.
-  val needsRoom = listState.canScrollForward || listState.canScrollBackward
+  val needsRoom = android.animation.ValueAnimator.areAnimatorsEnabled() && (listState.canScrollForward || listState.canScrollBackward)
   TrackRibbon(listState, "direct-phone", isEmpty, touch) { reading = it }
 
   val haptics = LocalHapticFeedback.current

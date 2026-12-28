@@ -15,10 +15,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -68,6 +70,15 @@ internal class SendFlights {
   var field = Rect.Zero
   var shell = Rect.Zero
   private val active = mutableStateMapOf<String, Flight>()
+  private var viewport: LazyListState? = null
+
+  @Composable
+  fun AnchorSends(list: LazyListState) {
+    DisposableEffect(this, list) {
+      viewport = list
+      onDispose { viewport = null }
+    }
+  }
 
   operator fun get(id: String?) = id?.let { active[it] }
 
@@ -97,7 +108,12 @@ internal class SendFlights {
   fun launch(
     id: String,
     attachments: Boolean = false,
-  ) = update(id, FlightEvent.Send, ValueAnimator.areAnimatorsEnabled(), attachments)
+  ) {
+    // Anchor in the insertion measure pass. Keeping the old first visible key
+    // until the scroll effect runs puts the new row behind the composer for a frame.
+    viewport?.requestScrollToItem(0)
+    update(id, FlightEvent.Send, ValueAnimator.areAnimatorsEnabled(), attachments)
+  }
 }
 
 // Let the original glass and the morphing send key show through as the paper lifts.
@@ -239,7 +255,11 @@ internal fun ReplySlot(
   streaming: Boolean = true,
   flight: Flight? = null,
 ) {
-  val entrance = remember { Animatable(if ((flight != null || text.isNullOrBlank()) && ValueAnimator.areAnimatorsEnabled()) 0f else 1f) }
+  if (!ValueAnimator.areAnimatorsEnabled()) {
+    if (text.isNullOrBlank()) Working(label, active) else PinkieText(text, streaming)
+    return
+  }
+  val entrance = remember { Animatable(if (flight != null || text.isNullOrBlank()) 0f else 1f) }
   LaunchedEffect(flight) {
     // Lay out immediately to make room, reveal only as the bubble passes above the reply.
     if (flight != null) snapshotFlow { flight.t.value }.first { it >= 0.88f }
@@ -266,7 +286,8 @@ internal fun ReplySlot(
 
 @Composable
 internal fun SendGlyph(stopping: Boolean) {
-  val morph by animateFloatAsState(if (stopping) 1f else 0f, Motion.travel(0.001f), label = "stop")
+  val target = if (stopping) 1f else 0f
+  val morph = if (ValueAnimator.areAnimatorsEnabled()) animateFloatAsState(target, Motion.travel(0.001f), label = "stop").value else target
   val ink = LocalContentColor.current
   Canvas(Modifier.size(22.dp).semantics { contentDescription = if (stopping) "停止" else "发送" }) {
     val unit = size.width / 24f

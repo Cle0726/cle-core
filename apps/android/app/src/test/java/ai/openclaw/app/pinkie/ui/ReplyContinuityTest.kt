@@ -12,6 +12,17 @@ class ReplyContinuityTest {
   private val second = ChatMessage("b", "user", listOf(ChatMessageContent(text = "two")), 2, "2:user")
 
   @Test
+  fun waitingSpansTheTerminalGapOnlyForTheSameUnansweredPrompt() {
+    val active = waitingOwner(first, sending = true, failed = false, previous = null)
+    assertEquals("1:user", active)
+    assertEquals(active, waitingOwner(first.copy(id = "remote"), false, false, active))
+    assertNull(waitingOwner(first.copy(role = "assistant"), false, false, active))
+    assertNull(waitingOwner(second, false, false, active))
+    assertNull(waitingOwner(first, false, true, active))
+    assertNull(waitingOwner(first, false, false, null))
+  }
+
+  @Test
   fun burstKeepsTheFirstStreamAboveTheSecondPromptUntilHistoryArrives() {
     val firstChunk = replyRows(listOf(first), "first", null)
     val rows = listOf(first.copy(id = "server"), second)

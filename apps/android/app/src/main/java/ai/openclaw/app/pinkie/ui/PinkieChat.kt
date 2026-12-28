@@ -318,20 +318,23 @@ private fun Messages(
   val previews = draft.posts.previews(sessionKey, gateway)
   val rows = remember(messages, posts, previews) { mergePhonePosts(messages, posts, previews).filter(::showsSomething) }
   val visible = rememberReplyRows(flights, rows, streaming, running)
+  val waiting = rememberWaiting(flights, visible.messages.lastOrNull(), posts, running)
+  val displayedRuns = if (waiting) maxOf(1, running) else running
   val timeline =
-    remember(visible, running, tools, outbox, sessionKey, mainKey) {
-      val built = buildChatTimeline(visible.messages, running, tools, visible.stream, outboxItemsForSession(outbox, sessionKey, mainKey))
+    remember(visible, displayedRuns, tools, outbox, sessionKey, mainKey) {
+      val built = buildChatTimeline(visible.messages, displayedRuns, tools, visible.stream, outboxItemsForSession(outbox, sessionKey, mainKey))
       // There is one reply slot, including while tools or the first words take over.
       val items = built.items.filterNot { it == ChatTimelineItem.Thinking && (visible.stream != null || tools.isNotEmpty()) }
       built.copy(items = items, readAnchorIndex = built.latestContentIndex)
     }
   val haptic = LocalHapticFeedback.current
   val reader = rememberChatReaderScrollController(sessionKey = sessionKey, timeline = timeline, historyLoading = loading)
+  flights.AnchorSends(reader.listState)
   // When a reverse list fits on screen its top edge is fixed. Animating reverse
   // offsets in that case moves old rows down as the composer shrinks, then back up.
   // Photo rows already release space with the flight. A second placement spring
   // makes older messages trail the photo, then reverse when the composer folds.
-  val needsRoom = !flights.sharing && (reader.listState.canScrollForward || reader.listState.canScrollBackward)
+  val needsRoom = !flights.sharing && android.animation.ValueAnimator.areAnimatorsEnabled() && (reader.listState.canScrollForward || reader.listState.canScrollBackward)
   TrackRibbon(reader.listState, sessionKey, timeline.items.isEmpty(), touch, onReading)
   val newest = timeline.items.firstOrNull()
   val prompt =
