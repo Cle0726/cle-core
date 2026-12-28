@@ -197,6 +197,7 @@ final class PinkieModel {
         self.link?.cancel()
         self.link = nil
         if let computerId { self.vault.saveHostPin(computerId, idPk: nil) }
+        _ = ShareInbox()?.take()
         self.vault.save(nil)
         self.defaults.removeObject(forKey: Self.computerKey)
         self.defaults.removeObject(forKey: Self.cursorKey)
