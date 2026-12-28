@@ -983,6 +983,34 @@ function reuseRecentSkillRootScan(params: {
   return [...records];
 }
 
+type RecentPluginSkillDirs = { changeCount: number; resolvedAt: number; dirs: string[] };
+
+const recentPluginSkillDirs = new WeakMap<OpenClawConfig, Map<string, RecentPluginSkillDirs>>();
+
+/** Workspaces without a current plugin snapshot rediscover every plugin on each lookup. */
+function reuseRecentPluginSkillDirs(
+  config: OpenClawConfig,
+  workspaceDir: string,
+  pluginSkillsDir: string,
+): string[] {
+  const byWorkspace = recentPluginSkillDirs.get(config) ?? new Map<string, RecentPluginSkillDirs>();
+  recentPluginSkillDirs.set(config, byWorkspace);
+  const key = JSON.stringify([workspaceDir, pluginSkillsDir]);
+  const recent = byWorkspace.get(key);
+  const age = recent ? Date.now() - recent.resolvedAt : 0;
+  if (
+    recent &&
+    recent.changeCount === getSkillsChangeCount() &&
+    age >= 0 &&
+    age < RECENT_SKILL_ROOT_SCAN_TTL_MS
+  ) {
+    return recent.dirs;
+  }
+  const dirs = resolvePluginSkillDirs({ workspaceDir, config, pluginSkillsDir });
+  byWorkspace.set(key, { changeCount: getSkillsChangeCount(), resolvedAt: Date.now(), dirs });
+  return dirs;
+}
+
 function loadSkillEntries(
   workspaceDir: string,
   opts?: {
@@ -1273,11 +1301,13 @@ function loadSkillEntries(
   const extraDirs = normalizeTrimmedStringList(extraDirsRaw);
   const pluginSkillDirs = workspaceOnly
     ? []
-    : resolvePluginSkillDirs({
-        workspaceDir,
-        config: opts?.config,
-        pluginSkillsDir,
-      });
+    : opts?.reuseRecentScan && opts.config
+      ? reuseRecentPluginSkillDirs(opts.config, workspaceDir, pluginSkillsDir)
+      : resolvePluginSkillDirs({
+          workspaceDir,
+          config: opts?.config,
+          pluginSkillsDir,
+        });
   // Super Pinkie patch apply-pinkie-managed-skills: the App's packaged product skills
   // (PINKIE_MANAGED_SKILLS_DIR) join the search ahead of user extra dirs, only for a
   // workspace owned solely by the main/project/thinking/learning agents. They are never
