@@ -67,6 +67,14 @@ function normalize(status: string | undefined): PlanStatus {
   return status === "completed" || status === "in_progress" ? status : "pending";
 }
 
+function userSpokeBetween(host: ParentNode, card: Element, target: Element): boolean {
+  return [...host.querySelectorAll(".chat-group.user")].some(
+    (group) =>
+      Boolean(card.compareDocumentPosition(group) & Node.DOCUMENT_POSITION_FOLLOWING) &&
+      Boolean(group.compareDocumentPosition(target) & Node.DOCUMENT_POSITION_FOLLOWING),
+  );
+}
+
 export function createPlanCardDom(doc: Document = document): PlanCardDom {
   let card: HTMLElement | null = null;
   let sig = "";
@@ -272,7 +280,13 @@ export function createPlanCardDom(doc: Document = document): PlanCardDom {
       }
       const messages = target.querySelector(":scope > .chat-group-messages");
       const nextSig = planSignature(plan);
-      if (card?.isConnected && sig === nextSig && card.parentElement === messages) {
+      // An unchanged card stays with its own turn: once the user has spoken
+      // again, the newest reply is about something else.
+      if (
+        card?.isConnected &&
+        sig === nextSig &&
+        (card.parentElement === messages || userSpokeBetween(host, card, target))
+      ) {
         return;
       }
       card ??= build();

@@ -103,6 +103,7 @@ import {
   getOrCreateSessionMcpRuntime,
   materializeBundleMcpToolsForRun,
 } from "../../agent-bundle-mcp-tools.js";
+import { wantsPlanReminder } from "../../agent-hooks/plan-reminder.js";
 import { createPreparedEmbeddedAgentSettingsManager } from "../../agent-project-settings.js";
 import { resolveAgentDir, resolveSessionAgentIds } from "../../agent-scope.js";
 import {
@@ -2446,6 +2447,10 @@ export async function runEmbeddedAttempt(
         modelId: params.modelId,
         model: params.model,
         runId: params.runId,
+        planReminder: wantsPlanReminder({
+          toolNames: uncompactedEffectiveTools.map((tool) => tool.name),
+          sessionKey: params.sessionKey,
+        }),
       });
       const resourceLoader = createEmbeddedAgentResourceLoader({
         cwd: effectiveCwd,
