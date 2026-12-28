@@ -70,14 +70,25 @@ internal fun lastLine(messages: List<ChatMessage>): RoomLine? =
   messages.asReversed().firstNotNullOfOrNull { message ->
     message.content
       .filter { it.type == "text" }
-      .firstNotNullOfOrNull { part -> part.text?.lineSequence()?.map { it.trim() }?.firstOrNull { it.isNotEmpty() } }
+      .firstNotNullOfOrNull { part -> firstWords(part.text) }
       ?.takeIf { message.role == "assistant" }
       ?.let { RoomLine(plainLine(it), message.timestampMs ?: 0) }
   }
 
 private val markdownLink = Regex("\\[([^\\[\\]]*)]\\([^)]*\\)")
 
-private fun plainLine(text: String): String = markdownLink.replace(text) { it.groupValues[1] }.replace("**", "").trimStart('#', '>', '-', ' ').take(80)
+private fun firstWords(text: String?): String? =
+  text
+    ?.lineSequence()
+    ?.map { it.trim() }
+    ?.firstOrNull { it.isNotEmpty() }
+
+private fun plainLine(text: String): String =
+  markdownLink
+    .replace(text) { it.groupValues[1] }
+    .replace("**", "")
+    .trimStart('#', '>', '-', ' ')
+    .take(80)
 
 /** The list the drawer shows: current or archived, narrowed by what was typed. */
 internal fun roomRows(
