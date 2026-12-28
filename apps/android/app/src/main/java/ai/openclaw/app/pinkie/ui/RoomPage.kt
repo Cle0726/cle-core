@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -33,6 +32,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -135,7 +135,7 @@ internal fun RoomTitle(
         .clickable(interactionSource = press, indication = null, onClickLabel = "返回主对话", onClick = onBack)
         .padding(horizontal = 12.dp, vertical = 8.dp),
   ) {
-    Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = colors.ink)
-    Text(if (state == null) "‹ 主对话" else "‹ 主对话 · $state", maxLines = 1, style = MaterialTheme.typography.labelMedium, color = colors.inkSoft)
+    Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontFamily = songti, fontWeight = FontWeight.Bold, fontSize = 18.sp, color = colors.ink)
+    Text(if (state == null) "‹ 主对话" else "‹ 主对话 · $state", maxLines = 1, fontFamily = songti, fontSize = 12.sp, color = colors.inkSoft)
   }
 }

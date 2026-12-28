@@ -441,7 +441,7 @@ private fun Messages(
           modifier = Modifier.align(Alignment.Center).padding(horizontal = 20.dp, vertical = 16.dp).padding(bottom = bottom),
         )
       } else if (side != null) {
-        RoomEmpty(side.title, side.about, sessionKey, viewModel, Modifier.align(Alignment.Center).padding(bottom = bottom))
+        RoomEmpty(side, viewModel, Modifier.align(Alignment.Center).padding(bottom = bottom))
       } else {
         Box(Modifier.fillMaxSize().padding(bottom = bottom), contentAlignment = Alignment.Center) {
           androidx.compose.material3.TextButton(onClick = onChats) {

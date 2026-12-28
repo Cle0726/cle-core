@@ -52,8 +52,7 @@ internal fun roomHere(
 
 /**
  * Everything the side chats add around the home screen: the drawer beside it, the links inside
- * replies, and asking the computer again when something may have changed. [footer] sits at the
- * bottom of the drawer.
+ * replies, and asking the computer again when something may have changed.
  */
 @Composable
 internal fun RoomShell(
@@ -74,6 +73,13 @@ internal fun RoomShell(
   val sessions by viewModel.chatSessions.collectAsState()
   val running by viewModel.pendingRunCount.collectAsState()
   val computer by viewModel.activeGatewayStableId.collectAsState()
+
+  val messages by viewModel.chatMessages.collectAsState()
+  // What the main chat said last, kept while a side chat is on screen.
+  var mainLine by remember(computer) { mutableStateOf<RoomLine?>(null) }
+  LaunchedEffect(key, mainKey, messages) {
+    if (key == phoneMain(mainKey)) lastLine(messages)?.let { mainLine = it }
+  }
 
   LaunchedEffect(computer) {
     if (app.roomComputer != computer) {
@@ -128,6 +134,7 @@ internal fun RoomShell(
         rename = { room, title -> app.pinkieRooms.rename(room, title) },
         archive = { app.pinkieRooms.archive(it) },
         restore = { app.pinkieRooms.restore(it) },
+        refresh = { app.pinkieRooms.refresh() },
         delete = { room ->
           // Once the conversation is gone its row has to go too, even if the drawer closes.
           withContext(NonCancellable) {
@@ -142,7 +149,7 @@ internal fun RoomShell(
       )
     }
   val links = if (support == RoomSupport.Yes && !directMode) RoomLinks(rooms, go) else null
-  val panel = RoomPanel(rooms, support, directMode, mainKey, key, sessions, problem, actions, go)
+  val panel = RoomPanel(rooms, support, directMode, connected, mainKey, key, sessions, mainLine, problem, actions, go)
   CompositionLocalProvider(LocalRoomLinks provides links, LocalRoomPanel provides panel, content = page)
 }
 
@@ -151,9 +158,11 @@ internal class RoomPanel(
   val rooms: List<PinkieRoom>,
   val support: RoomSupport,
   val directMode: Boolean,
+  val connected: Boolean,
   val mainKey: String,
   val current: String,
   val sessions: List<ChatSessionEntry>,
+  val mainLine: RoomLine?,
   /** Why the list could not be read just now. */
   val problem: String?,
   val actions: RoomActions,

@@ -1,5 +1,7 @@
 package ai.openclaw.app.pinkie.ui
 
+import ai.openclaw.app.chat.ChatMessage
+import ai.openclaw.app.chat.ChatMessageContent
 import ai.openclaw.app.pinkie.PinkieDraft
 import ai.openclaw.app.pinkie.PinkieRoom
 import ai.openclaw.app.pinkie.RoomSupport
@@ -61,5 +63,30 @@ class RoomStateTest {
     assertEquals(RoomPlace(4, 12), places.of(side))
     places.leave(side, 0, 0)
     assertNull(places.of(side))
+  }
+
+  @Test
+  fun thoseThatNeedAnEyeComeFirstAndTheRestKeepTheirOrder() {
+    val states = listOf("idle", "failed", "idle", "working", "waiting")
+    val rooms = states.mapIndexed { index, state -> PinkieRoom(key = "$index", state = state) }
+    assertEquals(listOf("4", "3", "1", "0", "2"), roomOrder(rooms).map { it.key })
+  }
+
+  @Test
+  fun theOneFirstLineFollowsWhatTheChatWasOpenedFor() {
+    assertEquals(RoomOpener("帮我理一下下一步", "帮我理一下下一步"), roomOpener("  "))
+    assertEquals("先把这件事拆成几步：周五前分工", roomOpener(" 周五前分工 ").words)
+  }
+
+  @Test
+  fun theMainCardShowsWhatWasSaidLastOnOneLine() {
+    fun said(
+      role: String,
+      words: String,
+      at: Long,
+    ) = ChatMessage("$at", role, listOf(ChatMessageContent(type = "text", text = words)), at)
+    val messages = listOf(said("assistant", "\n**好的**，看 [港赛](pinkie://room/a)\n第二行", 1), said("user", "嗯", 2))
+    assertEquals(RoomLine("好的，看 港赛", 1), lastLine(messages))
+    assertNull(lastLine(listOf(said("user", "嗯", 2))))
   }
 }

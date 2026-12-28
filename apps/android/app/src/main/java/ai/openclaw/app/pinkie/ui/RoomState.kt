@@ -1,5 +1,6 @@
 package ai.openclaw.app.pinkie.ui
 
+import ai.openclaw.app.chat.ChatMessage
 import ai.openclaw.app.chat.ChatSessionEntry
 import ai.openclaw.app.pinkie.PinkieDraft
 import ai.openclaw.app.pinkie.PinkieRoom
@@ -35,6 +36,48 @@ internal fun roomName(
   val auto = sessionTitle(key, mainKey, sessions)
   return if (auto == "新对话") friendlySessionName(key).take(24) else auto
 }
+
+/** Those that wait for a yes, then those at work, then what failed; the rest stay as they came. */
+internal fun roomOrder(rooms: List<PinkieRoom>): List<PinkieRoom> =
+  rooms.sortedBy {
+    when {
+      it.waiting -> 0
+      it.working -> 1
+      it.failed -> 2
+      else -> 3
+    }
+  }
+
+/** The one line a fresh side chat offers: what the key says and what it sends. */
+internal data class RoomOpener(
+  val label: String,
+  val words: String,
+)
+
+internal fun roomOpener(about: String): RoomOpener {
+  val reason = about.trim()
+  if (reason.isEmpty()) return RoomOpener("帮我理一下下一步", "帮我理一下下一步")
+  return RoomOpener("先把这件事拆成几步", "先把这件事拆成几步：$reason")
+}
+
+/** The latest thing said in a conversation, on one line, and when. */
+internal data class RoomLine(
+  val words: String,
+  val at: Long,
+)
+
+internal fun lastLine(messages: List<ChatMessage>): RoomLine? =
+  messages.asReversed().firstNotNullOfOrNull { message ->
+    message.content
+      .filter { it.type == "text" }
+      .firstNotNullOfOrNull { part -> part.text?.lineSequence()?.map { it.trim() }?.firstOrNull { it.isNotEmpty() } }
+      ?.takeIf { message.role == "assistant" }
+      ?.let { RoomLine(plainLine(it), message.timestampMs ?: 0) }
+  }
+
+private val markdownLink = Regex("\\[([^\\[\\]]*)]\\([^)]*\\)")
+
+private fun plainLine(text: String): String = markdownLink.replace(text) { it.groupValues[1] }.replace("**", "").trimStart('#', '>', '-', ' ').take(80)
 
 /** The list the drawer shows: current or archived, narrowed by what was typed. */
 internal fun roomRows(
