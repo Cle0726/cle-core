@@ -15,14 +15,8 @@ struct RoomPage<Content: View>: View {
     @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some View {
+        // Nothing is drawn under a pulled page: the wallpaper of the home screen is already there.
         ZStack {
-            // Under a pulled page: the main chat is where it goes back to.
-            Text("主对话")
-                .font(.headline)
-                .foregroundStyle(Glass.inkSoft)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .opacity(self.away > 0 ? 1 : 0)
-                .accessibilityHidden(true)
             self.content.offset(x: self.away)
         }
         .overlay(alignment: .leading) {

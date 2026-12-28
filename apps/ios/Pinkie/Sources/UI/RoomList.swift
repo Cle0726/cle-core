@@ -58,7 +58,7 @@ struct RoomList: View {
     @ViewBuilder private var list: some View {
         let live = roomRows(self.store.rooms, archived: false, query: self.query) { self.label($0) }
         let kept = roomRows(self.store.rooms, archived: true, query: self.query) { self.label($0) }
-        if !self.store.rooms.isEmpty || !self.query.isEmpty { Field(label: "搜索", text: self.$query).padding(.top, 4) }
+        if !self.store.rooms.isEmpty || !self.query.isEmpty { RoomField(label: "搜索", text: self.$query).padding(.top, 4) }
         Problem(text: self.problem ?? self.doing.problem)
         ScrollView {
             LazyVStack(spacing: 2) {
@@ -89,7 +89,7 @@ struct RoomList: View {
         if self.adding {
             let trimmed = self.title.trimmingCharacters(in: .whitespacesAndNewlines)
             VStack(spacing: 8) {
-                Field(label: "名字", text: self.$title)
+                RoomField(label: "名字", text: self.$title)
                     .focused(self.$typing)
                     .submitLabel(.done)
                     .onSubmit { self.create() }
@@ -198,7 +198,7 @@ struct RoomList: View {
         case .rename:
             let next = self.name.trimmingCharacters(in: .whitespacesAndNewlines)
             VStack(spacing: 8) {
-                Field(label: "名字", text: self.$name)
+                RoomField(label: "名字", text: self.$name)
                     .focused(self.$typing)
                     .onAppear { self.typing = true }
                     .onChange(of: self.name) { _, value in if value.count > roomTitleMax { self.name = String(value.prefix(roomTitleMax)) } }
@@ -250,5 +250,21 @@ private struct StateDot: View {
                     withAnimation(.easeInOut(duration: 0.8).repeatForever()) { self.dim = true }
                 }
             }
+    }
+}
+
+/// A wash of ink instead of the card colour, so the wallpaper's own colour shows through day and night.
+private struct RoomField: View {
+    let label: String
+    @Binding var text: String
+
+    var body: some View {
+        let shape = Capsule()
+        TextField(self.label, text: self.$text)
+            .padding(.horizontal, 18)
+            .padding(.vertical, 15)
+            .background(shape.fill(Glass.ink.opacity(0.06)))
+            .overlay(shape.strokeBorder(Glass.edge, lineWidth: 1))
+            .accessibilityLabel(self.label)
     }
 }

@@ -56,7 +56,7 @@ struct RoomDrawerHost<Page: View, Drawer: View>: View {
             self.drawer
                 .frame(width: wide)
                 .frame(maxHeight: .infinity)
-                .background(Glass.base.ignoresSafeArea())
+                .background { Backdrop() }
                 // Comes a little slower than the page leaves, so it reads as lying underneath.
                 .offset(x: self.still ? 0 : -wide * 0.3 * (1 - shown))
                 .opacity(self.still ? shown : min(1, shown * 2))

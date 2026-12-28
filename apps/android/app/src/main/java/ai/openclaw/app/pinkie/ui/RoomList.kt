@@ -41,6 +41,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -117,117 +118,121 @@ internal fun RoomList(
   val main = phoneMain(mainKey)
   val name: (PinkieRoom) -> String = { roomName(it.key, mainKey, rooms, sessions) }
 
-  Column(modifier) {
-    RoomRowFace(name = "主对话", selected = current == main) { onOpen(main) }
-    if (directMode) {
-      Text("连上电脑后可用子聊天", style = MaterialTheme.typography.bodyMedium, color = colors.inkSoft, modifier = Modifier.padding(horizontal = 12.dp, vertical = 14.dp))
-      return@Column
-    }
-    val live = roomRows(rooms, archived = false, query = query, name = name)
-    val kept = roomRows(rooms, archived = true, query = query, name = name)
-    if (rooms.isNotEmpty() || query.isNotEmpty()) {
-      GlassField(value = query, onValueChange = { query = it }, label = "搜索", modifier = Modifier.padding(top = 8.dp))
-    }
-    Problem(problem ?: doing.problem, Modifier.fillMaxWidth().padding(top = 8.dp))
-    val row: @Composable (PinkieRoom) -> Unit = { room ->
-      val chosen = edit?.takeIf { it.key == room.key }
-      Column(Modifier.fillMaxWidth().animateContentSize(Motion.travel())) {
-        RoomRowFace(
-          name = name(room),
-          selected = current == room.key,
-          room = room,
-          onLongClick = {
-            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-            doing.clear()
-            edit = if (chosen == null) RoomEdit.Choose(room.key) else null
-          },
-        ) { onOpen(room.key) }
-        if (chosen != null) {
-          RoomEditor(
-            edit = chosen,
-            title = name(room),
-            archived = room.archived,
-            busy = doing.busy,
-            onEdit = { edit = it },
-            onRename = { next ->
-              doing.run {
-                actions.rename(room.key, next)
-                edit = null
-              }
-            },
-            onArchive = {
-              haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-              doing.run {
-                if (room.archived) actions.restore(room.key) else actions.archive(room.key)
-                edit = null
-              }
-            },
-            onDelete = {
-              haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-              doing.run {
-                actions.delete(room.key)
-                edit = null
-              }
-            },
-          )
-        }
+  // Fields and buttons are a wash of ink, so the wallpaper's own colour shows through day and night.
+  val wash = colors.copy(cell = colors.ink.copy(alpha = 0.06f), fill = colors.ink.copy(alpha = 0.1f))
+  CompositionLocalProvider(LocalGlass provides wash) {
+    Column(modifier) {
+      RoomRowFace(name = "主对话", selected = current == main) { onOpen(main) }
+      if (directMode) {
+        Text("连上电脑后可用子聊天", style = MaterialTheme.typography.bodyMedium, color = colors.inkSoft, modifier = Modifier.padding(horizontal = 12.dp, vertical = 14.dp))
+        return@Column
       }
-    }
-    LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-      items(live, key = { it.key }) { room -> Box(Modifier.animateItem()) { row(room) } }
-      if (support == RoomSupport.Yes) {
-        item(key = "add") {
-          AnimatedContent(
-            targetState = adding,
-            transitionSpec = { fadeIn(Motion.fade()) togetherWith fadeOut(Motion.fade()) },
-            modifier = Modifier.animateItem(),
-            label = "add-room",
-          ) { naming ->
-            if (naming) {
-              NewRoom(busy = doing.busy, onCancel = { adding = false }) { title ->
+      val live = roomRows(rooms, archived = false, query = query, name = name)
+      val kept = roomRows(rooms, archived = true, query = query, name = name)
+      if (rooms.isNotEmpty() || query.isNotEmpty()) {
+        GlassField(value = query, onValueChange = { query = it }, label = "搜索", modifier = Modifier.padding(top = 8.dp))
+      }
+      Problem(problem ?: doing.problem, Modifier.fillMaxWidth().padding(top = 8.dp))
+      val row: @Composable (PinkieRoom) -> Unit = { room ->
+        val chosen = edit?.takeIf { it.key == room.key }
+        Column(Modifier.fillMaxWidth().animateContentSize(Motion.travel())) {
+          RoomRowFace(
+            name = name(room),
+            selected = current == room.key,
+            room = room,
+            onLongClick = {
+              haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+              doing.clear()
+              edit = if (chosen == null) RoomEdit.Choose(room.key) else null
+            },
+          ) { onOpen(room.key) }
+          if (chosen != null) {
+            RoomEditor(
+              edit = chosen,
+              title = name(room),
+              archived = room.archived,
+              busy = doing.busy,
+              onEdit = { edit = it },
+              onRename = { next ->
                 doing.run {
-                  actions.create(title)
-                  adding = false
+                  actions.rename(room.key, next)
+                  edit = null
                 }
-              }
-            } else {
-              Text(
-                "＋ 新开子聊天",
-                style = MaterialTheme.typography.bodyLarge,
-                color = colors.ink,
-                modifier =
-                  Modifier
-                    .fillMaxWidth()
-                    .clip(Radii.cell)
-                    .clickable {
-                      haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
-                      doing.clear()
-                      adding = true
-                    }.padding(horizontal = 14.dp, vertical = 16.dp),
-              )
-            }
+              },
+              onArchive = {
+                haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                doing.run {
+                  if (room.archived) actions.restore(room.key) else actions.archive(room.key)
+                  edit = null
+                }
+              },
+              onDelete = {
+                haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                doing.run {
+                  actions.delete(room.key)
+                  edit = null
+                }
+              },
+            )
           }
         }
       }
-      if (kept.isNotEmpty()) {
-        item(key = "archived") {
-          Text(
-            "已归档 · ${kept.size}" + if (folded && query.isEmpty()) "  ›" else "  ⌄",
-            style = MaterialTheme.typography.labelLarge,
-            color = colors.inkSoft,
-            modifier =
-              Modifier
-                .animateItem()
-                .fillMaxWidth()
-                .clip(Radii.cell)
-                .clickable { folded = !folded }
-                .padding(horizontal = 14.dp, vertical = 14.dp),
-          )
+      LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        items(live, key = { it.key }) { room -> Box(Modifier.animateItem()) { row(room) } }
+        if (support == RoomSupport.Yes) {
+          item(key = "add") {
+            AnimatedContent(
+              targetState = adding,
+              transitionSpec = { fadeIn(Motion.fade()) togetherWith fadeOut(Motion.fade()) },
+              modifier = Modifier.animateItem(),
+              label = "add-room",
+            ) { naming ->
+              if (naming) {
+                NewRoom(busy = doing.busy, onCancel = { adding = false }) { title ->
+                  doing.run {
+                    actions.create(title)
+                    adding = false
+                  }
+                }
+              } else {
+                Text(
+                  "＋ 新开子聊天",
+                  style = MaterialTheme.typography.bodyLarge,
+                  color = colors.ink,
+                  modifier =
+                    Modifier
+                      .fillMaxWidth()
+                      .clip(Radii.cell)
+                      .clickable {
+                        haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
+                        doing.clear()
+                        adding = true
+                      }.padding(horizontal = 14.dp, vertical = 16.dp),
+                )
+              }
+            }
+          }
         }
-        if (!folded || query.isNotEmpty()) items(kept, key = { it.key }) { room -> Box(Modifier.animateItem()) { row(room) } }
-      }
-      if (query.isNotEmpty() && live.isEmpty() && kept.isEmpty()) {
-        item(key = "none") { Text("没有找到", color = colors.inkSoft, modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) }
+        if (kept.isNotEmpty()) {
+          item(key = "archived") {
+            Text(
+              "已归档 · ${kept.size}" + if (folded && query.isEmpty()) "  ›" else "  ⌄",
+              style = MaterialTheme.typography.labelLarge,
+              color = colors.inkSoft,
+              modifier =
+                Modifier
+                  .animateItem()
+                  .fillMaxWidth()
+                  .clip(Radii.cell)
+                  .clickable { folded = !folded }
+                  .padding(horizontal = 14.dp, vertical = 14.dp),
+            )
+          }
+          if (!folded || query.isNotEmpty()) items(kept, key = { it.key }) { room -> Box(Modifier.animateItem()) { row(room) } }
+        }
+        if (query.isNotEmpty() && live.isEmpty() && kept.isEmpty()) {
+          item(key = "none") { Text("没有找到", color = colors.inkSoft, modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) }
+        }
       }
     }
   }
@@ -258,21 +263,22 @@ private fun RoomRowFace(
   ) {
     Column(Modifier.weight(1f)) {
       Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(
-          name,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis,
-          style = MaterialTheme.typography.bodyLarge,
-          fontWeight = if (selected || room?.unread == true) FontWeight.SemiBold else FontWeight.Normal,
-          color = colors.ink,
-          modifier = Modifier.weight(1f, fill = false),
-        )
-        if (room?.unread == true) {
-          Box(Modifier.padding(start = 8.dp).size(8.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+          Text(
+            name,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            style = MaterialTheme.typography.bodyLarge,
+            fontWeight = if (selected || room?.unread == true) FontWeight.SemiBold else FontWeight.Normal,
+            color = colors.ink,
+            modifier = Modifier.weight(1f, fill = false),
+          )
+          if (room?.unread == true) {
+            Box(Modifier.padding(start = 8.dp).size(8.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
+          }
         }
-        Spacer(Modifier.weight(1f))
         if (room != null) {
-          Text(roomTime(room.updatedAt, System.currentTimeMillis()), style = MaterialTheme.typography.labelSmall, color = colors.inkSoft, modifier = Modifier.padding(start = 8.dp))
+          Text(roomTime(room.updatedAt, System.currentTimeMillis()), style = MaterialTheme.typography.labelSmall, color = colors.inkSoft, modifier = Modifier.padding(start = 12.dp))
         }
       }
       if (room != null && (label != null || room.last.isNotBlank())) {

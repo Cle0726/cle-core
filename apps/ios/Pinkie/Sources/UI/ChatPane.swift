@@ -32,8 +32,8 @@ struct ChatPane: View {
     @State private var reading = false
     @Environment(\.roomKeeping) private var keeping
     @Environment(\.roomLinks) private var links
-    /// A side chat starts empty: its name is at the top and the other chats are in its list.
-    private var side: Bool { self.links?.rooms.contains { $0.key == self.chat.sessionKey } == true }
+    /// A side chat starts empty: it says its name and offers a first line.
+    private var side: PinkieRoom? { self.links?.rooms.first { $0.key == self.chat.sessionKey } }
     /// The line to come back to once this conversation has loaded.
     @State private var returning: Double?
     @State private var folded = false
@@ -54,11 +54,28 @@ struct ChatPane: View {
     /// A new line comes up from below.
     private var rise: AnyTransition { self.still ? .opacity : .move(edge: .bottom).combined(with: .opacity) }
 
+    /// Its name, and a first line that is sent as it reads. Not offered over something already typed.
+    private func opening(_ room: PinkieRoom) -> some View {
+        let opener = "帮我理一下下一步"
+        return VStack(spacing: 16) {
+            Text(room.title).font(.title2.weight(.semibold)).foregroundStyle(Glass.ink).multilineTextAlignment(.center)
+            if self.chat.input.isEmpty, self.chat.attachments.isEmpty {
+                Button(opener) {
+                    self.chat.input = opener
+                    self.refusal = sendDraft(self.chat)
+                }
+                .buttonStyle(QuietPill())
+            }
+        }
+        .padding(.horizontal, 24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
     var body: some View {
         Group {
             if isBlank(self.chat) {
-                if self.side {
-                    Color.clear
+                if let room = self.side {
+                    self.opening(room)
                 } else {
                     Button(action: self.onChats) {
                         Label("查看历史会话", image: "Pocket-bubble.left.and.bubble.right")

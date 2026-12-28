@@ -2,7 +2,6 @@ package ai.openclaw.app.pinkie.ui
 
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.core.Animatable
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
@@ -81,10 +80,7 @@ internal fun RoomPage(
     }
   }
   Box(Modifier.fillMaxSize().onSizeChanged { width = it.width.toFloat().coerceAtLeast(1f) }) {
-    // Under a pulled page: the main chat is where it goes back to.
-    Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (away.value > 0f) 1f else 0f }.background(LocalGlass.current.base), contentAlignment = Alignment.Center) {
-      Text("主对话", style = MaterialTheme.typography.titleMedium, color = LocalGlass.current.inkSoft)
-    }
+    // Nothing is drawn under a pulled page: the wallpaper of the home screen is already there.
     Box(Modifier.fillMaxSize().graphicsLayer { translationX = width * away.value }) { content() }
   }
 }

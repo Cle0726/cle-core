@@ -5,7 +5,6 @@ import ai.openclaw.app.pinkie.PinkieRoom
 import ai.openclaw.app.pinkie.RoomSupport
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.core.Animatable
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
@@ -114,10 +113,12 @@ internal fun RoomDrawerHost(
           .graphicsLayer {
             translationX = if (still) 0f else -size.width * 0.3f * (1f - shown.value)
             alpha = (if (still) shown.value else shown.value * 2f).coerceIn(0f, 1f)
-          }.background(LocalGlass.current.base)
-          .then(drag)
+          }.then(drag)
           .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } },
-      ) { drawer() }
+      ) {
+        Backdrop()
+        drawer()
+      }
     }
   }
 }

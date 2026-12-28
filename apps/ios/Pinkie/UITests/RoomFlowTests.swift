@@ -154,6 +154,9 @@ final class RoomFlowTests: XCTestCase {
         self.app.buttons["创建"].tap()
         self.wait(self.app.buttons["trip"], "建好直接进去")
         self.shot("r9-created")
+        self.app.buttons["帮我理一下下一步"].tap()
+        self.see("知道了", 60)
+        self.shot("r9b-opened")
         self.backToMain()
         self.openDrawer()
         let search = self.app.textFields["搜索"]
