@@ -313,7 +313,13 @@ internal fun TopFade(
 ) {
   if (!more) return
   val sky = PinkieSkin.light.stops(isSystemInDarkTheme()).first()
-  Box(modifier.padding(top = top).fillMaxWidth().height(28.dp).background(Brush.verticalGradient(listOf(sky, sky.copy(alpha = 0f)))))
+  Box(
+    modifier
+      .padding(top = top)
+      .fillMaxWidth()
+      .height(28.dp)
+      .background(Brush.verticalGradient(listOf(sky, sky.copy(alpha = 0f)))),
+  )
 }
 
 /** A new line comes up from below. */
