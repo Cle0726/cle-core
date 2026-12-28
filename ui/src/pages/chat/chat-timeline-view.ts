@@ -558,11 +558,24 @@ export function pinkieTimelineView(key: string): TimelineView {
   }));
 }
 
-export function pinkieProcessOpen(entry: { key: string }): boolean {
-  // User 2026-11-16: every card, finished or not, keeps its narration,
-  // thinking and steps on screen. A folded card showed only its thoughts.
-  pinkieTimelineView(entry.key).processDefault = true;
-  return true;
+export function pinkieProcessOpen(
+  entry: {
+    key: string;
+    processLive?: boolean;
+    processUnfinished?: boolean;
+    processOpen?: boolean;
+    processJob?: boolean;
+  },
+  childRunning = false,
+): boolean {
+  // User 2026-12-28: the process stays on screen while the job is going and
+  // folds once it is really done. A click overrides either.
+  const view = pinkieTimelineView(entry.key);
+  view.processDefault =
+    Boolean(entry.processOpen ?? (entry.processLive || entry.processUnfinished)) ||
+    Boolean(entry.processJob && childRunning);
+  view.open = view.processChoice ?? view.processDefault;
+  return view.open;
 }
 
 export function pinkieTimelineRows<T>(entry: { key: string }, rows: T[]): T[] {

@@ -17,6 +17,7 @@ import {
   type TimelineItem,
   type TimelineToolParser,
 } from "./chat-timeline.ts";
+import { normalizeProcessSessionKey } from "./process-card-helpers.ts";
 
 const FAILURE_DETAIL_LIMIT = 180;
 
@@ -331,6 +332,27 @@ export function pinkieRunIsActive(paneSessionKey?: string): boolean {
     ? sessions.map(asLoose).find((item) => item.key === wanted)
     : undefined;
   return session?.hasActiveRun === true;
+}
+
+/** A sub-agent this session started is still working, so its job is not done
+ * even though the turn that started it has answered. */
+export function pinkieChildRunIsActive(paneSessionKey: string): boolean {
+  const wanted = normalizeProcessSessionKey(paneSessionKey);
+  const panes = Array.from(globalThis.document?.querySelectorAll?.("openclaw-chat-pane") || []);
+  return panes.some((pane) => {
+    const sessions = asLoose(asLoose(asLoose(pane).state).sessionsResult).sessions;
+    return (
+      Array.isArray(sessions) &&
+      sessions
+        .map(asLoose)
+        .some(
+          (row) =>
+            typeof row.spawnedBy === "string" &&
+            normalizeProcessSessionKey(row.spawnedBy) === wanted &&
+            (row.hasActiveRun === true || row.status === "running" || row.status === "queued"),
+        )
+    );
+  });
 }
 
 export function pinkieTurnRunId(head: TimelineItem | undefined): string {
