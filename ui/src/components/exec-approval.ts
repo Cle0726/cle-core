@@ -128,6 +128,9 @@ function renderExecBody(request: ExecApprovalRequestPayload) {
   `;
 }
 
+// Pinkie's own cards already say what is asked; internal ids mean nothing to the person reading them.
+const PINKIE_PLUGIN_ID = "pinkie-mode-architecture";
+
 function renderPluginBody(active: ExecApprovalRequest) {
   return html`
     ${active.pluginDescription
@@ -135,12 +138,14 @@ function renderPluginBody(active: ExecApprovalRequest) {
 ${active.pluginDescription}</pre
         >`
       : nothing}
-    <div class="exec-approval-meta">
-      ${renderMetaRow(t("execApproval.labels.severity"), active.pluginSeverity)}
-      ${renderMetaRow(t("execApproval.labels.plugin"), active.pluginId)}
-      ${renderMetaRow(t("execApproval.labels.agent"), active.request.agentId)}
-      ${renderMetaRow(t("execApproval.labels.session"), active.request.sessionKey)}
-    </div>
+    ${active.pluginId === PINKIE_PLUGIN_ID && active.pluginSeverity === "info"
+      ? nothing
+      : html`<div class="exec-approval-meta">
+          ${renderMetaRow(t("execApproval.labels.severity"), active.pluginSeverity)}
+          ${renderMetaRow(t("execApproval.labels.plugin"), active.pluginId)}
+          ${renderMetaRow(t("execApproval.labels.agent"), active.request.agentId)}
+          ${renderMetaRow(t("execApproval.labels.session"), active.request.sessionKey)}
+        </div>`}
   `;
 }
 
