@@ -8,6 +8,8 @@ import ai.openclaw.app.pinkie.PinkieCard
 import ai.openclaw.app.pinkie.PinkieException
 import ai.openclaw.app.pinkie.PinkieLiveState
 import ai.openclaw.app.pinkie.PinkieSharedDraft
+import ai.openclaw.app.pinkie.PinkieTodos
+import ai.openclaw.app.pinkie.todoForNotice
 import ai.openclaw.app.ui.chat.friendlySessionName
 import ai.openclaw.app.ui.chat.isSelectableChatSession
 import android.Manifest
@@ -78,6 +80,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.rememberHazeState
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 
 private const val CARD_POLL_MS = 5_000L
@@ -87,6 +90,12 @@ private const val USAGE_POLL_MS = 120_000L
 private const val SEARCH_PAUSE_MS = 300L
 
 private enum class HomeSheet { SESSIONS, MENU, GUIDE, PROFILE }
+
+/** Where the to-do page grew from, and the to-do a reminder was about. */
+private data class TodosAt(
+  val from: GrowFrom,
+  val focus: String,
+)
 
 /** What covers the whole screen on top of the chat. */
 private enum class HomeCover { SCREEN, PLANS }
@@ -113,6 +122,11 @@ internal fun HomeScreen(
   // What the open card and the menu grew out of, so they can go back there.
   var cardFrom by remember { mutableStateOf<GrowFrom?>(null) }
   var menuFrom by remember { mutableStateOf<GrowFrom?>(null) }
+  // Open while this is set: where the to-do page grew from, and the one it was opened for.
+  var todosAt by remember { mutableStateOf<TodosAt?>(null) }
+  val gateway by viewModel.activeGatewayStableId.collectAsState()
+  // One per computer: another computer's list must never show.
+  val todos = remember(gateway) { PinkieTodos { method, params, timeout -> app.ensureRuntime().operatorRequest(method, params, timeout) } }
   var fullScreen by rememberSaveable { mutableStateOf(false) }
   var plans by rememberSaveable { mutableStateOf(false) }
   var tab by rememberSaveable { mutableStateOf(HomeTab.CHAT) }
@@ -134,7 +148,7 @@ internal fun HomeScreen(
   val start = live.working?.since?.coerceAtLeast(1) ?: 0L
   val activeDesk = live.showWorkWindow(connection.isConnected, hiddenSince)
   val expanded = activeDesk && showDesk(expandedSince != start, cards.isNotEmpty() || approvals.isNotEmpty(), enoughRoom)
-  val watching = lifecycle == Lifecycle.State.RESUMED && sheet == null && openCard == null && !plans && !fullScreen && tab == HomeTab.CHAT
+  val watching = lifecycle == Lifecycle.State.RESUMED && sheet == null && openCard == null && todosAt == null && !plans && !fullScreen && tab == HomeTab.CHAT
   val pick: (String) -> Unit = { app.pinkieShare.offer(PinkieSharedDraft(text = it)) }
   LaunchedEffect(start) {
     if (start == 0L) {
@@ -151,6 +165,7 @@ internal fun HomeScreen(
       sheet = null
       tab = HomeTab.CHAT
       openCard = null
+      todosAt = null
     }
   }
 
@@ -338,8 +353,25 @@ internal fun HomeScreen(
         }
       }
       Presence(openCard) { card ->
+        // A reminder carries no id: its title says which to-do it was.
+        var about by remember(card.id) { mutableStateOf<String?>(null) }
+        LaunchedEffect(card.id, connection.isConnected) {
+          if (card.isNotice && connection.isConnected) quietlyAny { about = todoForNotice(card.title, todos.list().items) }
+        }
         CompositionLocalProvider(LocalGrowFrom provides cardFrom) {
-          CardSheet(cards = app.pinkieCards, card = card, behind = behind, onClose = { openCard = null })
+          CardSheet(
+            cards = app.pinkieCards,
+            card = card,
+            behind = behind,
+            onClose = { openCard = null },
+            onTodos =
+              about?.let { focus ->
+                {
+                  openCard = null
+                  cardFrom?.let { todosAt = TodosAt(it, focus) }
+                }
+              },
+          )
         }
       }
       if (sheet == HomeSheet.GUIDE) {
@@ -402,12 +434,21 @@ internal fun HomeScreen(
                   sheet = null
                   plans = true
                 },
+                onTodos = { from ->
+                  sheet = null
+                  todosAt = TodosAt(from, "")
+                },
               ) {
                 sheet = null
                 onComputers()
               }
             }
           HomeSheet.GUIDE -> Unit
+        }
+      }
+      Presence(todosAt) { open ->
+        GrowingPage(open.from, onClose = { todosAt = null }) { pull ->
+          TodoScreen(todos, connection.isConnected, open.focus, onComputers, onClose = { todosAt = null }, pull = pull)
         }
       }
     }
@@ -429,6 +470,16 @@ internal fun PinkieLiveState.showWorkWindow(
 ): Boolean {
   val operation = working ?: return false
   return connected && available && control == null && operation.since.coerceAtLeast(1) != hiddenSince
+}
+
+/** For what only adds a button: an old computer, or a reply that cannot be read, just leaves it out. */
+private suspend fun quietlyAny(block: suspend () -> Unit) {
+  try {
+    block()
+  } catch (e: CancellationException) {
+    throw e
+  } catch (_: Exception) {
+  }
 }
 
 internal suspend fun quietly(block: suspend () -> Unit) {
@@ -834,8 +885,11 @@ private fun MenuSheet(
   onMemory: () -> Unit,
   onPlans: () -> Unit,
   onGuide: () -> Unit,
+  onTodos: (GrowFrom) -> Unit,
   onComputers: () -> Unit,
 ) {
+  var todoRow by remember { mutableStateOf(Rect.Zero) }
+  val rowCorner = with(LocalDensity.current) { 18.dp.toPx() }
   val session by app.pinkie.session.collectAsState()
   val action = rememberAction()
   val member by app.pinkie.membership.collectAsState()
@@ -899,6 +953,10 @@ private fun MenuSheet(
                 action.run { app.pinkieCards.refreshTrust() }
               }.padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
         )
+        GroupLine()
+        Box(Modifier.onGloballyPositioned { todoRow = it.boundsInWindow() }) {
+          MenuRow("待办") { onTodos(GrowFrom(todoRow, rowCorner)) }
+        }
         GroupLine()
         MenuRow("手机记忆", onClick = onMemory)
         GroupLine()

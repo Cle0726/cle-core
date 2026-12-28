@@ -152,6 +152,8 @@ internal fun CardSheet(
   card: PinkieCard,
   behind: HazeState,
   onClose: () -> Unit,
+  /** Set on a reminder: goes on to the to-do it is about. */
+  onTodos: (() -> Unit)? = null,
 ) {
   if (card.isQuestion) {
     QuestionSheet(cards = cards, card = card, behind = behind, onClose = onClose)
@@ -204,7 +206,18 @@ internal fun CardSheet(
     Row(modifier = Modifier.padding(top = 14.dp).shake(action.problem), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
       val wide = Modifier.weight(1f)
       when {
-        card.isNotice -> MainPill(text = "知道了", enabled = !action.busy, modifier = wide) { answer { cards.seen(card) } }
+        card.isNotice -> {
+          if (onTodos != null) {
+            QuietPill(text = "看待办", enabled = !action.busy, modifier = wide) {
+              // Seen first: this sheet's work stops once it has left.
+              answer {
+                cards.seen(card)
+                onTodos()
+              }
+            }
+          }
+          MainPill(text = "知道了", enabled = !action.busy, modifier = wide) { answer { cards.seen(card) } }
+        }
         refusing -> {
           QuietPill(text = "返回", enabled = !action.busy, modifier = wide) { refusing = false }
           MainPill(text = "不同意", enabled = !action.busy, modifier = wide) { answer { cards.refuse(card, note) } }
