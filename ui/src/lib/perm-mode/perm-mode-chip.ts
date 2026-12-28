@@ -39,6 +39,7 @@ export function installPermModeChip(win: Window = window): { dispose: () => void
   let key = "";
   let mode: PermMode | null = null;
   let asking = false;
+  let saving = false;
   let failedAt = 0;
   let fails = 0;
   let open = false;
@@ -87,14 +88,23 @@ export function installPermModeChip(win: Window = window): { dispose: () => void
   }
 
   async function choose(next: PermMode, go = false): Promise<void> {
+    if (saving || !eligible() || key !== sessionKey() || (go && mode !== "plan")) {
+      return;
+    }
+    saving = true;
     const forKey = key;
     open = false;
     error = "";
+    paint();
     try {
       const result = await request("pinkie.perm.set", { sessionKey: forKey, mode: next });
-      if (forKey === key && result?.["mode"] === next) {
-        mode = next;
+      if (disposed || forKey !== sessionKey() || forKey !== key || !eligible()) {
+        return;
       }
+      if (result?.["mode"] !== next || result?.["sessionKey"] !== forKey) {
+        throw new Error("档位未确认，请重试");
+      }
+      mode = next;
       if (go) {
         await request("chat.send", {
           sessionKey: forKey,
@@ -104,10 +114,13 @@ export function installPermModeChip(win: Window = window): { dispose: () => void
         });
       }
     } catch (cause) {
+      if (disposed || forKey !== sessionKey()) return;
       error = cause instanceof Error && cause.message ? cause.message : "没有改成，请再试一次";
       open = true;
+    } finally {
+      saving = false;
+      paint();
     }
-    paint();
   }
 
   function menu(): HTMLElement {
