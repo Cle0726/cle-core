@@ -60,6 +60,8 @@ function dedupeBySkillName(commands: SkillCommandSpec[]): SkillCommandSpec[] {
 export function listSkillCommandsForAgents(params: {
   cfg: OpenClawConfig;
   agentIds?: string[];
+  /** Menus may reuse a recent directory scan; command execution must not. */
+  reuseRecentScan?: boolean;
 }): SkillCommandSpec[] {
   const mergeSkillFilters = (existing?: string[], incoming?: string[]): string[] | undefined => {
     // undefined = no allowlist (unrestricted); [] = explicit empty allowlist (no skills).
@@ -120,6 +122,7 @@ export function listSkillCommandsForAgents(params: {
         }),
       },
       reservedNames: used,
+      reuseRecentScan: params.reuseRecentScan,
     });
     for (const command of commands) {
       used.add(normalizeLowercaseStringOrEmpty(command.name));
