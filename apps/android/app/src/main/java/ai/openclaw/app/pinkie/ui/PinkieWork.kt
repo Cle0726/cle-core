@@ -17,8 +17,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -44,6 +42,7 @@ internal fun Workbench(
   app: NodeApp,
   viewModel: MainViewModel,
   session: String,
+  onConnect: () -> Unit,
   connected: Boolean,
   foreground: Boolean,
   pending: Boolean,
@@ -54,9 +53,9 @@ internal fun Workbench(
   onTake: () -> Unit,
   replying: Boolean,
 ) {
-  var arrived by remember { mutableStateOf(false) }
+  var arrived by remember(session) { mutableStateOf(!connected) }
   val client =
-    remember {
+    remember(session) {
       PocketWorkClient { method, params, timeout ->
         try {
           app.ensureRuntime().operatorRequest(method, params, timeout)
@@ -65,14 +64,14 @@ internal fun Workbench(
         }
       }
     }
-  LaunchedEffect(Unit) {
+  LaunchedEffect(session) {
     delay(SKELETON_LIMIT_MS)
     arrived = true
   }
   val focus by animateDpAsState(if (arrived) 0.dp else 6.dp, label = "focus")
   Box {
     Column(if (focus > 0.dp) Modifier.blur(focus) else Modifier) {
-      PocketDeskContent(client, app.liveScreen, session, 0, connected, foreground, pending, status, waiting, onReturn, onTake, replying) {
+      PocketDeskContent(client, app.liveScreen, session, 0, connected, foreground, pending, status, waiting, onReturn, onTake, replying, onConnect) {
         val playbooks by app.pinkieMemory.playbooks.collectAsState()
         val messages by viewModel.chatMessages.collectAsState()
         LaunchedEffect(connected) {
@@ -99,14 +98,5 @@ internal fun PageSkeleton() {
         }
       }
     }
-  }
-}
-
-/** What the workbench says without a computer: the one thing that helps. */
-@Composable
-internal fun NoComputer(onConnect: () -> Unit) {
-  Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-    Text("电脑未连接", style = MaterialTheme.typography.bodyMedium, color = LocalGlass.current.inkSoft)
-    MainPill(text = "连接电脑", modifier = Modifier.fillMaxWidth(), onClick = onConnect)
   }
 }

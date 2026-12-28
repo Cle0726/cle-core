@@ -282,33 +282,28 @@ internal fun HomeScreen(
         DeckPage(HomeTab.WORK) {
           val session by viewModel.chatSessionKey.collectAsState()
           val streaming by viewModel.chatStreamingAssistantText.collectAsState()
-          GlassSheet(behind = behind, onClose = { tab = HomeTab.CHAT }, title = "工作台") {
-            if (!connection.isConnected) {
-              NoComputer(onComputers)
-            } else {
-              androidx.compose.runtime.key(session, connection.isConnected) {
-                Workbench(
-                  app = app,
-                  viewModel = viewModel,
-                  session = session,
-                  connected = connection.isConnected,
-                  foreground = lifecycle == Lifecycle.State.RESUMED,
-                  pending = running > 0,
-                  status = toolStatusLabel(tools),
-                  waiting = cards.size + approvals.size,
-                  pick = {
-                    tab = HomeTab.CHAT
-                    pick(it)
-                  },
-                  onReturn = { tab = HomeTab.CHAT },
-                  onTake = {
-                    takeOnOpen = true
-                    fullScreen = true
-                  },
-                  replying = !streaming.isNullOrBlank(),
-                )
-              }
-            }
+          Column(Modifier.fillMaxSize().padding(horizontal = Space.L, vertical = Space.M)) {
+            Workbench(
+              app = app,
+              viewModel = viewModel,
+              session = session,
+              onConnect = onComputers,
+              connected = connection.isConnected,
+              foreground = lifecycle == Lifecycle.State.RESUMED,
+              pending = running > 0,
+              status = toolStatusLabel(tools),
+              waiting = cards.size + approvals.size,
+              pick = {
+                tab = HomeTab.CHAT
+                pick(it)
+              },
+              onReturn = { tab = HomeTab.CHAT },
+              onTake = {
+                takeOnOpen = true
+                fullScreen = true
+              },
+              replying = !streaming.isNullOrBlank(),
+            )
           }
         }
         DeckPage(HomeTab.MEMORY) {

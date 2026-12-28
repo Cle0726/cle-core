@@ -28,6 +28,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
@@ -283,7 +284,7 @@ internal fun RuleHead(
 
 /** A sheet or stamp lying on the panel: a step lighter than it, by day and by night. */
 @Composable
-internal fun sheetPaper(): Color = if (isSystemInDarkTheme()) lerp(LocalGlass.current.float, Color.White, 0.12f) else LocalGlass.current.float
+internal fun sheetPaper(): Color = if (isSystemInDarkTheme()) Color(0xFF4A374F) else Color(0xFFFFFAF3)
 
 /** How far a stamp's teeth bite in. Content keeps this much clear, plus its own space. */
 internal val TOOTH = 2.6.dp
@@ -412,12 +413,13 @@ internal fun SearchLine(
 internal fun StampChip(
   words: String,
   on: Boolean,
+  modifier: Modifier = Modifier,
   onClick: () -> Unit,
 ) {
   val colors = LocalGlass.current
   val press = remember { MutableInteractionSource() }
   Box(
-    Modifier
+    modifier
       .jelly(press, down = 0.95f)
       .stamp(if (on) MaterialTheme.colorScheme.primary else sheetPaper())
       .semantics { selected = on }
@@ -458,4 +460,10 @@ internal fun WaxSeal(
       }.drawBehind { seal(wax) },
     contentAlignment = Alignment.Center,
   ) { content() }
+}
+
+@Composable
+internal fun Modifier.letterPaper(airmail: Boolean = false): Modifier {
+  val face = lift(Radii.paper).background(sheetPaper(), Radii.paper)
+  return if (airmail) face.clip(Radii.paper).airmail() else face
 }
