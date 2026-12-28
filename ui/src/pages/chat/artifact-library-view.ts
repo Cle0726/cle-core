@@ -88,10 +88,6 @@ function str(value: unknown): string {
   return typeof value === "string" ? value : "";
 }
 
-function isMetre(): boolean {
-  return document.documentElement.getAttribute("data-laolao-mode") === "metre";
-}
-
 // The page covers the content area: it starts right of the sidebar only
 // while the sidebar is really docked and shown; collapsed, peeking or
 // hidden it starts at the window edge.
@@ -158,8 +154,6 @@ export function createArtifactLibraryView(ctx: ArtifactHostContext): ArtifactLib
     while (opener?.shadowRoot?.activeElement) {
       opener = opener.shadowRoot.activeElement;
     }
-    const plain = isMetre(); // Metre 里不带碧琪的称呼
-
     const page = el("div", "pinkie-art-page");
     page.setAttribute("role", "dialog");
     page.setAttribute("aria-label", "作品库");
@@ -199,16 +193,11 @@ export function createArtifactLibraryView(ctx: ArtifactHostContext): ArtifactLib
     );
     filters.append(kinds, scope);
 
-    const note = el(
-      "p",
-      "pinkie-art-note",
-      `${plain ? "" : "碧琪"}在这个模式里写出、改过、生成的文件都会放在这里，每次改动都留一个版本。`,
-    );
     const grid = el("div", "pinkie-art-grid");
     const more = button("再看更多", "pinkie-art-more", () => void controller.loadMore());
     more.hidden = true;
     const body = el("div", "pinkie-art-page__body");
-    body.append(note, grid, more);
+    body.append(grid, more);
     page.append(head, filters, body);
 
     // The controller sends kind/query/cursor; mode scope and page size are
@@ -301,13 +290,7 @@ export function createArtifactLibraryView(ctx: ArtifactHostContext): ArtifactLib
       if (snapshot.items.length === 0) {
         const filtered = Boolean(snapshot.query) || snapshot.kind !== "all";
         grid.append(
-          el(
-            "p",
-            "pinkie-art-empty",
-            filtered
-              ? "没有找到符合条件的作品"
-              : `还没有作品。${plain ? "" : "碧琪"}写出网页、文档、图片后会出现在这里。`,
-          ),
+          el("p", "pinkie-art-empty", filtered ? "没有找到符合条件的作品" : "还没有作品"),
         );
       }
       for (const item of snapshot.items) {
