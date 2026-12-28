@@ -16,6 +16,36 @@ let cachedLoggingConfig:
     }
   | undefined;
 
+const CONFIG_PATH_TTL_MS = 1_000;
+const CONFIG_PATH_ENV_KEYS = [
+  "OPENCLAW_CONFIG_PATH",
+  "OPENCLAW_STATE_DIR",
+  "OPENCLAW_HOME",
+  "OPENCLAW_TEST_FAST",
+  "HOME",
+  "USERPROFILE",
+] as const;
+
+let recentConfigPath: { env: (string | undefined)[]; resolvedAt: number; path: string } | undefined;
+
+/** Every log line asks for the path several times, and each lookup probes a list of files. */
+function resolveRecentConfigPath(): string {
+  const env = CONFIG_PATH_ENV_KEYS.map((key) => process.env[key]);
+  const now = Date.now();
+  const recent = recentConfigPath;
+  if (
+    recent &&
+    now >= recent.resolvedAt &&
+    now - recent.resolvedAt < CONFIG_PATH_TTL_MS &&
+    env.every((value, index) => value === recent.env[index])
+  ) {
+    return recent.path;
+  }
+  const path = resolveConfigPath();
+  recentConfigPath = { env, resolvedAt: now, path };
+  return path;
+}
+
 /** Avoids config reads that can mutate or validate config while schema/config commands run. */
 export function shouldSkipMutatingLoggingConfigRead(argv: string[] = process.argv): boolean {
   const [primary, secondary] = getCommandPathWithRootOptions(argv, 2);
@@ -28,7 +58,7 @@ export function readLoggingConfig(): LoggingConfig | undefined {
     return undefined;
   }
   try {
-    const configPath = resolveConfigPath();
+    const configPath = resolveRecentConfigPath();
     if (cachedLoggingConfig?.path === configPath) {
       return cachedLoggingConfig.logging;
     }
