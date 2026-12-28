@@ -24,7 +24,7 @@ import {
 import type { ThemeModeChangeDetail } from "../components/theme-mode-toggle.ts";
 import { t } from "../i18n/index.ts";
 import { copyToClipboard } from "../lib/clipboard.ts";
-import { isGatewayMethodAdvertised } from "../lib/gateway-methods.ts";
+import { isGatewayMethodAdvertised, rememberGatewayMethods } from "../lib/gateway-methods.ts";
 import { isWorkboardEnabledInConfigSnapshot } from "../lib/plugin-activation.ts";
 import { searchForSession } from "../lib/sessions/index.ts";
 import { resolveAgentIdFromSessionKey } from "../lib/sessions/session-key.ts";
@@ -198,8 +198,10 @@ class OpenClawApp extends LitElement {
     this.stopRunNotifyHost = startRunNotifyPage(runNotifyStore, runNotifyPageOptions(this.context));
     this.syncLoginConnection();
     let gatewayClient = this.context.gateway.snapshot.client;
+    rememberGatewayMethods(this.context.gateway.snapshot);
     this.updateGatewayStatus(this.context.gateway.snapshot);
     this.stopGatewaySubscription = this.context.gateway.subscribe((snapshot) => {
+      rememberGatewayMethods(snapshot);
       if (snapshot.client !== gatewayClient) {
         gatewayClient = snapshot.client;
         this.syncLoginConnection();
