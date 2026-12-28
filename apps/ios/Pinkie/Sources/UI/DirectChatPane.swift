@@ -6,9 +6,6 @@ struct DirectChatPane: View {
     let timetable: Timetable
     var member: PinkieMembership?
     var onPlans: () -> Void = {}
-    let onTasks: () -> Void
-    let onWorks: () -> Void
-    let onMemory: () -> Void
     let onSchedule: () -> Void
     let onComputers: () -> Void
 
@@ -22,6 +19,11 @@ struct DirectChatPane: View {
     @State private var scrolling = false
     @FocusState private var composing: Bool
 
+    /// Counts messages that went, so each one is felt.
+    @State private var sent = 0
+    /// How much of the bottom the composer and dock cover.
+    @State private var covering: CGFloat = 0
+
     private static var end: String { "direct-end" }
     private var busy: Bool { self.direct.sending }
     private var isEmpty: Bool { self.direct.messages.isEmpty && !self.busy && self.direct.streamingText?.isEmpty != false }
@@ -32,6 +34,15 @@ struct DirectChatPane: View {
                 self.emptyStage
             } else {
                 self.thread
+            }
+        }
+        .onPage(.chat)
+        .sensoryFeedback(.impact(weight: .medium), trigger: self.sent)
+        .sensoryFeedback(trigger: self.direct.lastEnding) { _, ending in
+            switch ending?.state {
+            case "final": .success
+            case "error": .error
+            default: nil
             }
         }
         .onChange(of: self.busy, initial: true) {
@@ -47,23 +58,28 @@ struct DirectChatPane: View {
                         .padding(.horizontal, 16)
                         .padding(.vertical, 9)
                         .glass(.capsule)
+                        .arrives(still: self.still)
+                        .onPage(.chat)
                 }
                 if let member = self.member {
                     UsageNotice(member: member, action: self.onPlans)
+                        .arrives(still: self.still)
+                        .onPage(.chat)
                 }
                 RibbonDock(
                     folded: self.$folded,
                     touch: self.touch,
                     ongoing: self.busy,
-                    onTasks: self.onTasks,
-                    onWorks: self.onWorks,
-                    onMemory: self.onMemory,
                     onSchedule: self.onSchedule) {
                     self.composer
                 }
             }
             .padding(.horizontal, 14)
             .padding(.bottom, 8)
+            .animation(
+                self.still ? Motion.fade : Motion.travel,
+                value: "\(self.attachNote ?? self.direct.error ?? "")|\((self.member?.usedPercent ?? 0) >= 80)")
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { self.covering = $0 }
         }
     }
 
@@ -72,10 +88,6 @@ struct DirectChatPane: View {
             Text("不用连电脑，现在就能直接和碧琪聊天")
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(Glass.ink)
-                .multilineTextAlignment(.center)
-            Text("导入课表后会自动在上课前提醒；需要操作电脑时点右上角连上电脑即可。")
-                .font(.footnote)
-                .foregroundStyle(Glass.inkSoft)
                 .multilineTextAlignment(.center)
             HStack(spacing: 8) {
                 if self.timetable.courses.isEmpty {
@@ -125,6 +137,7 @@ struct DirectChatPane: View {
                 Color.clear.frame(height: 1).id(Self.end)
             }
             .defaultScrollAnchor(.bottom)
+            .fadeEdges(covering: self.covering)
             .scrollDismissesKeyboard(.interactively)
             .onChange(of: self.direct.messages.count) {
                 if !self.reading && !self.scrolling { page.scrollTo(Self.end, anchor: .bottom) }
@@ -207,6 +220,7 @@ struct DirectChatPane: View {
         let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !clean.isEmpty else { return }
         if self.direct.send(clean, timetable: self.timetable) {
+            self.sent += 1
             self.input = ""
             self.attachNote = nil
         }

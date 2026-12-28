@@ -38,14 +38,17 @@ struct Jelly: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .squash(configuration.isPressed, to: self.down)
-            .sensoryFeedback(.impact(flexibility: .soft, intensity: 0.6), trigger: configuration.isPressed) { _, pressed in pressed }
+            .sensoryFeedback(.impact(weight: .light, intensity: 0.9), trigger: configuration.isPressed) { _, pressed in pressed }
     }
 }
 
 /// A list row lights up while the finger is on it.
 struct RowPress: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label.background(configuration.isPressed ? Glass.line : .clear)
+        configuration.label
+            .background(configuration.isPressed ? Glass.line : .clear)
+            // A row that closes its page still has to be felt: tick on the way down.
+            .sensoryFeedback(.selection, trigger: configuration.isPressed) { _, pressed in pressed }
     }
 }
 

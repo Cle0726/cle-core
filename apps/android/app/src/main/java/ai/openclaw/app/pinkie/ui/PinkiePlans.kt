@@ -189,17 +189,18 @@ internal fun UsageNotice(
   behind: HazeState,
   onClick: () -> Unit,
 ) {
-  if (member.usedPercent < 80) return
-  Text(
-    "${usageText(member.usedPercent)} · 查看档位",
-    style = MaterialTheme.typography.labelLarge,
-    color = if (member.usedPercent >= 100) MaterialTheme.colorScheme.error else LocalGlass.current.ink,
-    modifier =
-      Modifier
-        .glass(behind, CircleShape)
-        .clickable(role = Role.Button, onClick = onClick)
-        .padding(horizontal = 16.dp, vertical = 9.dp),
-  )
+  Arrival(member.usedPercent.takeIf { it >= 80 }, Modifier.onPage(HomeTab.CHAT), identity = { it >= 100 }) { used ->
+    Text(
+      "${usageText(used)} · 查看档位",
+      style = MaterialTheme.typography.labelLarge,
+      color = if (used >= 100) MaterialTheme.colorScheme.error else LocalGlass.current.ink,
+      modifier =
+        Modifier
+          .glass(behind, CircleShape)
+          .clickable(role = Role.Button, onClick = onClick)
+          .padding(horizontal = 16.dp, vertical = 9.dp),
+    )
+  }
 }
 
 /** The four tiers, on their own page. Nothing is sold here: a tier is opened with a code. */

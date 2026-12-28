@@ -24,7 +24,7 @@ struct MistTray<Content: View>: View {
                 .accessibilityLabel(self.expanded ? "收起电脑" : "展开电脑")
                 .simultaneousGesture(self.slide)
             }
-            if !self.activeDesk || self.expanded { NextClass() }
+            if !self.activeDesk || self.expanded { NextClass().onPage(.chat) }
             self.content().frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .background {

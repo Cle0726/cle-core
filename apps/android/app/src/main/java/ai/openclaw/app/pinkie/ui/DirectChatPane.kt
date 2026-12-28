@@ -47,8 +47,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.HazeState
@@ -63,9 +65,6 @@ internal fun DirectChatPane(
   timetable: Timetable,
   behind: HazeState,
   notice: @Composable () -> Unit = {},
-  onTasks: () -> Unit,
-  onWorks: () -> Unit,
-  onMemory: () -> Unit,
   onSchedule: () -> Unit,
   onComputers: () -> Unit,
   schedule: @Composable () -> Unit,
@@ -93,6 +92,19 @@ internal fun DirectChatPane(
   val isEmpty = state.messages.isEmpty() && !hasLive
   TrackRibbon(listState, "direct-phone", isEmpty, touch) { reading = it }
 
+  val haptics = LocalHapticFeedback.current
+  // Only an ending that happens while the chat is open is felt, not the one already there.
+  var felt by remember { mutableStateOf(state.lastEnding?.seq) }
+  LaunchedEffect(state.lastEnding?.seq) {
+    val ending = state.lastEnding ?: return@LaunchedEffect
+    if (ending.seq == felt) return@LaunchedEffect
+    felt = ending.seq
+    when (ending.state) {
+      "final" -> haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+      "error" -> haptics.performHapticFeedback(HapticFeedbackType.Reject)
+    }
+  }
+
   LaunchedEffect(state.messages.size, state.streamingText?.length) {
     if (!reading && !isEmpty) {
       runCatching { listState.scrollToItem(0) }
@@ -112,6 +124,7 @@ internal fun DirectChatPane(
     Column(
       modifier =
         Modifier
+          .onPage(HomeTab.CHAT)
           .fillMaxSize()
           .statusBarsPadding()
           .padding(top = 68.dp),
@@ -125,7 +138,7 @@ internal fun DirectChatPane(
           LazyColumn(
             state = listState,
             reverseLayout = true,
-            modifier = Modifier.fillMaxSize().imeNestedScroll(),
+            modifier = Modifier.fillMaxSize().fadeEdges(bottomDp).imeNestedScroll(),
             verticalArrangement = Arrangement.spacedBy(10.dp),
             contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = bottomDp + 12.dp),
           ) {
@@ -169,11 +182,9 @@ internal fun DirectChatPane(
       horizontalAlignment = Alignment.CenterHorizontally,
     ) {
       val shownError = attachNote ?: state.error
-      if (!shownError.isNullOrBlank()) {
-        Problem(shownError)
-      }
+      Arrival(shownError?.takeIf { it.isNotBlank() }, Modifier.onPage(HomeTab.CHAT)) { Problem(it) }
       notice()
-      RibbonDock(behind, "direct-phone", reading, touch, state.sending, onTasks, onWorks, onMemory, onSchedule) {
+      RibbonDock(behind, "direct-phone", reading, touch, state.sending, onSchedule) {
         DirectComposer(
           input = input,
           sending = state.sending,
@@ -222,12 +233,6 @@ private fun DirectEmptyStage(
       "不用连电脑，现在就能直接和碧琪聊天",
       style = MaterialTheme.typography.titleSmall,
       color = colors.ink,
-      textAlign = TextAlign.Center,
-    )
-    Text(
-      "导入课表后会自动在上课前提醒；需要操作电脑时点右上角连上电脑即可。",
-      style = MaterialTheme.typography.bodySmall,
-      color = colors.inkSoft,
       textAlign = TextAlign.Center,
     )
     FlowRow(
