@@ -155,6 +155,7 @@ internal fun HomeScreen(
   }
 
   AskForReminders()
+  val gateway by viewModel.activeGatewayStableId.collectAsState()
   LaunchedEffect(connection.isConnected, gateway) {
     app.liveScreen.clear()
     if (!connection.isConnected) return@LaunchedEffect
