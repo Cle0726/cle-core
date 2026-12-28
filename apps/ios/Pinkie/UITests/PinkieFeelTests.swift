@@ -181,6 +181,7 @@ final class PinkieFeelTests: XCTestCase {
         top.press(forDuration: 0.05, thenDragTo: bottom)
         Thread.sleep(forTimeInterval: 0.6)
         // A tall sheet needs a second pull.
+        let rooms = self.app.buttons["子聊天"]
         let corner = rooms.exists ? rooms : self.app.buttons["菜单"]
         if !corner.isHittable { top.press(forDuration: 0.05, thenDragTo: bottom) }
         self.pause()
