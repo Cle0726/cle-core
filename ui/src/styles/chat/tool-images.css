@@ -103,3 +103,17 @@ html:not(#p1):not(#p2):not(#p3) .pinkie-process .cle-run .pinkie-tool-thumbs__na
   flex: 0 1 auto;
   font-size: 12px;
 }
+/* 读图那一行：右侧小框已经带文件名，不再摆整条本机路径。只收读文件的行，命令和看图的问题照旧。 */
+html:not(#p1):not(#p2):not(#p3)
+  .pinkie-process
+  .cle-run:is([data-kind="view"], [data-kind="read"]):has(
+    > .pinkie-tool-thumbs > .pinkie-tool-thumbs__name
+  )
+  > span[data-mono],
+html:not(#p1):not(#p2):not(#p3)
+  .chat-tool-msg-summary:is([data-tool-kind="view"], [data-tool-kind="read"]):has(
+    > .pinkie-tool-thumbs > .pinkie-tool-thumbs__name
+  )
+  > :is(.chat-tool-msg-summary__names, .cle-args[data-mono]) {
+  display: none;
+}
