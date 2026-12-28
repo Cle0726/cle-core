@@ -2,6 +2,7 @@ package ai.openclaw.app.pinkie.ui
 
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size

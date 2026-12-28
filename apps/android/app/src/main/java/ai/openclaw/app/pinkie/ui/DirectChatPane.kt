@@ -56,7 +56,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
-import dev.chrisbanes.haze.rememberHazeState
 
 /** Standalone phone conversation that works with zero computer paired or online. */
 @OptIn(ExperimentalLayoutApi::class)
@@ -137,7 +136,6 @@ internal fun DirectChatPane(
         Box(modifier = Modifier.fillMaxSize()) {
           val bottomDp = with(LocalDensity.current) { floating.toDp() }
           val top = bar + with(LocalDensity.current) { chip.toDp() }
-          val lines = rememberHazeState()
           val reversed = remember(state.messages) { state.messages.asReversed() }
           LazyColumn(
             state = listState,
@@ -145,7 +143,6 @@ internal fun DirectChatPane(
             modifier =
               Modifier
                 .fillMaxSize()
-                .hazeSource(lines)
                 .fadeEdges(bar - 44.dp, 60.dp, bottomDp)
                 .imeNestedScroll(),
             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -165,8 +162,6 @@ internal fun DirectChatPane(
               DirectMessageRow(msg)
             }
           }
-          EdgeBlur(lines, bar + 16.dp, top = true, modifier = Modifier.align(Alignment.TopCenter))
-          if (bottomDp > 56.dp) EdgeBlur(lines, 56.dp, top = false, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = bottomDp - 4.dp))
           Box(Modifier.align(Alignment.TopCenter).padding(top = bar).onSizeChanged { chip = it.height }) { schedule() }
           if (isEmpty) {
             DirectEmptyStage(

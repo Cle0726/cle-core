@@ -136,7 +136,7 @@ internal fun GlassDrawer(
         .fillMaxHeight()
         .onGloballyPositioned {
           place = Rect(it.positionInWindow(), it.size.toSize())
-          width = it.size.width.toFloat().coerceAtLeast(1f)
+          width = maxOf(it.size.width.toFloat(), 1f)
         },
     ) {
       val rest = place
