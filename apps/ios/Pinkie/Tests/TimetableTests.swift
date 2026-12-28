@@ -100,6 +100,14 @@ struct TimetableImportTests {
         "{\"action\":\"\(action)\",\"id\":\"p1\",\"data\":{\"json\":\(TimetableImport.quoted(json))}}"
     }
 
+    @Test func theBrowsersOwnWordsAreNotShown() {
+        #expect(plainTrouble("没有读到课表：Failed to fetch") == "网络不通，没有读到课表")
+        #expect(plainTrouble("导入出错：Load failed") == "网络不通，没有读到课表")
+        #expect(plainTrouble("undefined is not an object") == "这一页没读出来，换到课表页再试")
+        #expect(plainTrouble("请打开 jwgl.xxx.edu.cn 的 Web VPN") == nil)
+        #expect(plainTrouble("教务系统没有回应（500）") == nil)
+    }
+
     @Test func keepsWhatTheSchoolScriptFinds() {
         let store = TimetableStore(file: self.file) { _ in }
         let importing = TimetableImport(school: "测试大学", store: store)

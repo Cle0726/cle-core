@@ -15,6 +15,9 @@ data class SchoolAdapter(
 ) {
   /** Pinkie's own scripts ask the system itself; the others read the page that is open. */
   val readsAnywhere: Boolean get() = script.startsWith("PINKIE-")
+
+  /** The script for schools Pinkie does not know: the phone's model reads the page. */
+  val readsByModel: Boolean get() = script == "PINKIE-any.js"
 }
 
 @Serializable
@@ -39,6 +42,9 @@ class SchoolScripts(
   fun schools(): List<School> = json.decodeFromString(SchoolIndex.serializer(), read("schools.json")).schools
 
   fun runnable(adapter: SchoolAdapter): String = runnable(bridge = read("bridge.js"), script = read("scripts/${adapter.script}"))
+
+  /** The rules for the model. They ship with the app; nothing a page says is added to them. */
+  fun tableRules(): String = read("read-table.txt")
 
   /** Runs in every page of a school's site. */
   fun signIn(): String = read("signin.js")

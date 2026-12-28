@@ -7,9 +7,11 @@ import android.graphics.Bitmap
 import android.net.http.SslError
 import android.os.Environment
 import android.provider.MediaStore
+import android.util.Log
 import android.webkit.CookieManager
 import android.webkit.SslErrorHandler
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
@@ -45,6 +47,14 @@ class SchoolPage(
   var progress by mutableStateOf(100)
     private set
   var canGoBack by mutableStateOf(false)
+    private set
+
+  /** The page did not come: no network, or nobody at that address. */
+  var unreachable by mutableStateOf(false)
+    private set
+
+  /** The load under way has failed; what runs in the error page is not the school. */
+  var failing = false
     private set
   var untrusted by mutableStateOf<SslErrorHandler?>(null)
     private set
@@ -100,10 +110,31 @@ class SchoolPage(
           canGoBack = view.canGoBack()
         }
 
+        override fun onPageStarted(
+          view: WebView,
+          url: String,
+          favicon: Bitmap?,
+        ) {
+          failing = false
+        }
+
+        override fun onReceivedError(
+          view: WebView,
+          request: WebResourceRequest,
+          error: WebResourceError,
+        ) {
+          if (!request.isForMainFrame) return
+          Log.w("PinkieTimetable", "page not opened: ${error.errorCode} ${error.description}")
+          failing = true
+          unreachable = true
+        }
+
         override fun onPageFinished(
           view: WebView,
           url: String,
         ) {
+          // Only a finished load takes the cover off, so that the error page never shows while trying again.
+          unreachable = failing
           // The sign-in is worth keeping even if the app is closed a moment later.
           CookieManager.getInstance().flush()
         }

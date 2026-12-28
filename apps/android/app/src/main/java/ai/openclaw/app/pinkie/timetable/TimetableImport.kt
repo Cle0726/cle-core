@@ -1,8 +1,15 @@
 package ai.openclaw.app.pinkie.timetable
 
+import ai.openclaw.app.pinkie.PinkieException
+import android.util.Log
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.builtins.ListSerializer
@@ -16,6 +23,7 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import java.io.IOException
+import java.security.MessageDigest
 
 /** Something the school's script asks the user. */
 sealed interface ImportQuestion {
@@ -43,7 +51,47 @@ sealed interface ImportQuestion {
     val items: List<String>,
     val selected: Int,
   ) : ImportQuestion
+
+  /** What the model read off the page; nothing is kept until the user says so. */
+  data class Review(
+    override val id: String,
+    override val title: String,
+    val text: String,
+    val confirm: String,
+  ) : ImportQuestion
 }
+
+/** The model that reads a timetable for schools Pinkie has no script for. */
+class TableModel(
+  val scope: CoroutineScope,
+  val ask: suspend (table: String) -> String,
+)
+
+/** A look by itself: whether a page needs reading at all, and what was made of it. Nothing is saved. */
+interface TableWatch {
+  /** True when the model need not or should not read this page now. */
+  fun skip(table: String): Boolean
+
+  fun failed()
+
+  fun proposed(
+    table: String,
+    timetable: Timetable,
+  )
+}
+
+private val offline = Regex("failed to fetch|load failed|networkerror|network request failed|net::err_|network connection was lost|appears to be offline|timed out|could not connect", RegexOption.IGNORE_CASE)
+
+// Three words in a row: a sentence of the browser's, not a menu's name or an address inside a Chinese one.
+private val foreign = Regex("[A-Za-z']+(?: +[A-Za-z']+){2,}")
+
+/** What to say instead when a script or the system passes on an English error; null when [said] can be shown. */
+internal fun plainTrouble(said: String): String? =
+  when {
+    offline.containsMatchIn(said) -> "网络不通，没有读到课表"
+    foreign.containsMatchIn(said) -> "这一页没读出来，换到课表页再试"
+    else -> null
+  }
 
 data class ImportState(
   val running: Boolean = false,
@@ -53,6 +101,10 @@ data class ImportState(
   val finished: Boolean = false,
   /** The school's page did not say when the semester starts, or when classes begin. */
   val needsSetup: Boolean = false,
+  /** The model is reading the page. */
+  val reading: Boolean = false,
+  /** Why the page could not be read; the user may try again. */
+  val trouble: String? = null,
 )
 
 /**
@@ -63,8 +115,17 @@ class TimetableImport(
   private val school: String,
   private val store: TimetableStore,
   private val answers: MutableMap<String, String> = mutableMapOf(),
+  private val model: TableModel? = null,
+  private val watch: TableWatch? = null,
   private val answer: (String) -> Unit,
 ) {
+  companion object {
+    /** A week of classes is a few thousand characters; more is not a timetable. */
+    const val MOST_TEXT = 24_000
+    const val MOST_READS = 6
+    const val READ_MS = 75_000L
+  }
+
   private val json =
     Json {
       ignoreUnknownKeys = true
@@ -77,6 +138,13 @@ class TimetableImport(
   private var knowsStart = false
   private var knowsSlots = false
   private var who = Asking.Everything
+  private var reads = 0
+  private var reading: Pair<String, Job>? = null
+  private var confirmed = false
+
+  /** The page the classes came from, as a fingerprint: the same page later needs no model. */
+  var table: String? = null
+    private set
 
   /** What the school told its students, newest first. */
   var notices: List<String> = emptyList()
@@ -91,6 +159,8 @@ class TimetableImport(
     courses = 0
     knowsStart = false
     knowsSlots = false
+    confirmed = false
+    cancel()
     _state.value = ImportState(running = true)
   }
 
@@ -106,13 +176,16 @@ class TimetableImport(
     val id = (message["id"] as? JsonPrimitive)?.contentOrNull
     val data = message["data"] as? JsonObject ?: return
     when ((message["action"] as? JsonPrimitive)?.contentOrNull) {
-      "toast" -> _state.value = _state.value.copy(message = data.text("text"))
+      "toast" -> tell(data.text("text"))
       "alert" ->
-        if (who == Asking.Everything) {
+        if (plainTrouble(data.text("text")) != null) {
+          tell(data.text("text"))
+          resolve(id ?: return, true, JsonPrimitive(true))
+        } else if (who == Asking.Everything) {
           ask(ImportQuestion.Say(id ?: return, data.text("title"), data.text("text"), data.text("confirm").ifBlank { "确定" }))
         } else {
           // Nearly always "sign in first, then go on"; when it is a complaint, the user can read it.
-          _state.value = _state.value.copy(message = data.text("text"))
+          tell(data.text("text"))
           resolve(id ?: return, true, JsonPrimitive(true))
         }
       "prompt" -> prompt(id ?: return, data)
@@ -122,7 +195,20 @@ class TimetableImport(
       "slots" -> save(id ?: return) { keepSlots(data.text("json")) }
       "config" -> save(id ?: return) { keepConfig(data.text("json")) }
       "seasons" -> save(id ?: return) { keepSeasons(data.text("json")) }
+      "read" -> read(id ?: return, data.text("text"))
+      "check" -> check(id ?: return, data)
       "done" -> finish()
+    }
+  }
+
+  /** What the script says; a failure in the browser's own words becomes a state the user can try again from. */
+  private fun tell(said: String) {
+    val trouble = plainTrouble(said)
+    if (trouble == null) {
+      _state.value = _state.value.copy(message = said)
+    } else {
+      Log.w("PinkieTimetable", said)
+      _state.value = _state.value.copy(trouble = trouble)
     }
   }
 
@@ -134,6 +220,10 @@ class TimetableImport(
     _state.value = _state.value.copy(question = null)
     when (question) {
       is ImportQuestion.Say -> Unit
+      is ImportQuestion.Review -> {
+        confirmed = (value as? JsonPrimitive)?.content == "true"
+        if (!confirmed) _state.value = _state.value.copy(trouble = "没有保存")
+      }
       is ImportQuestion.Type -> (value as? JsonPrimitive)?.contentOrNull?.let { answers[question.title] = it }
       is ImportQuestion.Pick -> (value as? JsonPrimitive)?.intOrNull?.let(question.items::getOrNull)?.let { answers[question.title] = it }
     }
@@ -141,7 +231,77 @@ class TimetableImport(
   }
 
   /** What each question means when it is waved away. */
-  fun dismiss(question: ImportQuestion) = reply(question, if (question is ImportQuestion.Say) JsonPrimitive(false) else JsonNull)
+  fun dismiss(question: ImportQuestion) {
+    val no = question is ImportQuestion.Say || question is ImportQuestion.Review
+    reply(question, if (no) JsonPrimitive(false) else JsonNull)
+  }
+
+  /** Stops waiting for the model. */
+  fun cancel(why: String? = null) {
+    val (id, job) = reading ?: return
+    reading = null
+    job.cancel()
+    _state.value = _state.value.copy(reading = false, trouble = why)
+    resolve(id, true, JsonNull)
+  }
+
+  /** The rules the model follows are the app's own; all the page gives is the text to read. */
+  private fun read(
+    id: String,
+    text: String,
+  ) {
+    val model = model ?: return resolve(id, true, JsonNull)
+    val print = fingerprint(text)
+    if (watch?.skip(print) == true) return resolve(id, true, JsonNull)
+    val trouble =
+      when {
+        reading != null -> "正在读上一页"
+        text.length > MOST_TEXT -> "这一页内容太多，打开只有课表的那一页"
+        reads >= MOST_READS -> "读了太多次，退出后再试"
+        else -> null
+      }
+    if (trouble != null) {
+      _state.value = _state.value.copy(trouble = trouble)
+      return resolve(id, true, JsonNull)
+    }
+    reads++
+    confirmed = false
+    table = print
+    _state.value = _state.value.copy(reading = true, trouble = null, message = "找到课表，正在读…")
+    val job =
+      model.scope.launch(start = CoroutineStart.LAZY) {
+        var why = "等了太久，没有读出来"
+        val said =
+          try {
+            withTimeoutOrNull(READ_MS) { model.ask(text) }
+          } catch (err: PinkieException) {
+            why = err.message ?: why
+            null
+          }
+        reading = null
+        if (said == null) watch?.failed()
+        _state.value = _state.value.copy(reading = false, trouble = (plainTrouble(why) ?: why).takeIf { said == null })
+        resolve(id, true, said?.let(::JsonPrimitive) ?: JsonNull)
+      }
+    reading = id to job
+    job.start()
+  }
+
+  private fun check(
+    id: String,
+    data: JsonObject,
+  ) {
+    if (model == null) return resolve(id, true, JsonPrimitive(false))
+    // By itself Pinkie never says yes.
+    if (who == Asking.Nothing) {
+      val print = table
+      val proposed = found(data.text("courses"))?.let { merged(store.state.value, it) }
+      if (print != null && proposed != null) watch?.proposed(print, proposed)
+      return resolve(id, true, JsonPrimitive(false))
+    }
+    _state.value = _state.value.copy(message = null)
+    ask(ImportQuestion.Review(id, data.text("title"), data.text("text"), data.text("confirm").ifBlank { "存下来" }))
+  }
 
   private fun ask(question: ImportQuestion) {
     _state.value = _state.value.copy(question = question)
@@ -213,7 +373,9 @@ class TimetableImport(
       if (courses == 0) {
         _state.value.copy(running = false, question = null)
       } else {
-        ImportState(finished = true, needsSetup = !knowsStart || (!knowsSlots && timetable.needsSlots()))
+        // A page the model reads never says when the semester starts; what the user said before still holds.
+        val startMissing = !knowsStart && (model == null || timetable.semesterStart == null)
+        ImportState(finished = true, needsSetup = startMissing || (!knowsSlots && timetable.needsSlots()))
       }
   }
 
@@ -223,27 +385,45 @@ class TimetableImport(
     value: JsonElement,
   ) = answer("window.pinkieTimetableAnswer(${JsonPrimitive(id)}, $ok, $value)")
 
-  private fun keepCourses(text: String) {
+  private fun found(text: String): List<Course>? =
+    try {
+      courses(text)
+    } catch (_: SerializationException) {
+      null
+    }
+
+  private fun courses(text: String): List<Course> {
     val found = json.decodeFromString(ListSerializer(FoundCourse.serializer()), text).filter { it.name.isNotBlank() && it.day in 1..7 }
     val used = mutableSetOf<String>()
-    val kept =
-      found.map { it.toCourse() }.distinct().map { course ->
-        // Same class, same time, two rooms: both stay, each with an id of its own.
-        var id = course.id
-        while (!used.add(id)) id += "+"
-        course.copy(id = id)
-      }
-    if (kept.isEmpty()) return
-    store.update { old ->
-      val all = kept + old.courses.filter { it.mine }
-      val ids = all.map { it.id }.toSet()
-      old.copy(
-        school = school,
-        courses = all,
-        changes = old.changes.filter { it.course in ids },
-        totalWeeks = maxOf(old.totalWeeks, all.maxOf { it.weeks.maxOrNull() ?: 0 }),
-      )
+    return found.map { it.toCourse() }.distinct().map { course ->
+      // Same class, same time, two rooms: both stay, each with an id of its own.
+      var id = course.id
+      while (!used.add(id)) id += "+"
+      course.copy(id = id)
     }
+  }
+
+  private fun merged(
+    old: Timetable,
+    kept: List<Course>,
+  ): Timetable? {
+    if (kept.isEmpty()) return null
+    val all = kept + old.courses.filter { it.mine }
+    val ids = all.map { it.id }.toSet()
+    return old.copy(
+      school = school,
+      courses = all,
+      changes = old.changes.filter { it.course in ids },
+      totalWeeks = maxOf(old.totalWeeks, all.maxOf { it.weeks.maxOrNull() ?: 0 }),
+    )
+  }
+
+  private fun keepCourses(text: String) {
+    // A page the model read is kept only after the user looked at it.
+    if (model != null && !confirmed) return
+    val kept = courses(text)
+    if (kept.isEmpty()) return
+    store.update { old -> merged(old, kept) ?: old }
     courses = kept.size
   }
 
@@ -279,6 +459,11 @@ class TimetableImport(
       )
     }
   }
+}
+
+private fun fingerprint(text: String): String {
+  val digest = MessageDigest.getInstance("SHA-256").digest(text.toByteArray())
+  return digest.joinToString("") { "%02x".format(it) }
 }
 
 private fun JsonObject.text(name: String): String = (this[name] as? JsonPrimitive)?.contentOrNull.orEmpty()

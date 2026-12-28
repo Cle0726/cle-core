@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Observation
 
@@ -10,6 +11,8 @@ struct SchoolAdapter: Codable, Hashable, Sendable {
     var by: String
     /// Pinkie's own scripts ask the system itself; the others read the page that is open.
     var readsAnywhere: Bool { self.script.hasPrefix("PINKIE-") }
+    /// The script for schools Pinkie does not know: the phone's model reads the page.
+    var readsByModel: Bool { self.script == "PINKIE-any.js" }
 }
 
 struct School: Codable, Hashable, Identifiable, Sendable {
@@ -38,6 +41,9 @@ enum SchoolScripts {
         ].joined(separator: "\n")
     }
 
+    /// The rules for the model. They ship with the app; nothing a page says is added to them.
+    static func tableRules() throws -> String { try self.read("read-table.txt") }
+
     /// Runs in every page of a school's site.
     static func signIn() throws -> String { try self.read("signin.js") }
 
@@ -60,12 +66,34 @@ struct ImportQuestion: Identifiable, Equatable {
         case say(confirm: String)
         case type(value: String, problem: String)
         case pick(items: [String], selected: Int)
+        /// What the model read off the page; nothing is kept until the user says so.
+        case review(confirm: String)
     }
 
     var id: String
     var title: String
     var text: String
     var kind: Kind
+}
+
+/// The model that reads a timetable for schools Pinkie has no script for.
+typealias TableModel = @Sendable (_ table: String) async throws -> String
+
+/// A look by itself: whether a page needs reading at all, and what was made of it. Nothing is saved.
+struct TableWatch {
+    /// True when the model need not or should not read this page now.
+    var skip: @MainActor (_ table: String) -> Bool
+    var failed: @MainActor () -> Void
+    var proposed: @MainActor (_ table: String, _ timetable: Timetable) -> Void
+}
+
+/// What to say instead when a script or the system passes on an English error; nil when `said` can be shown.
+func plainTrouble(_ said: String) -> String? {
+    func has(_ pattern: String) -> Bool { said.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil }
+    if has("failed to fetch|load failed|networkerror|network request failed|network connection was lost|appears to be offline|timed out|could not connect") { return "网络不通，没有读到课表" }
+    // Three words in a row: a sentence of the browser's, not a menu's name or an address inside a Chinese one.
+    if has("[A-Za-z']+( +[A-Za-z']+){2,}") { return "这一页没读出来，换到课表页再试" }
+    return nil
 }
 
 /// Answers the school's script and keeps what it finds. `answer` runs JavaScript in the page.
@@ -80,6 +108,21 @@ final class TimetableImport {
     private(set) var message: String?
     /// Set once classes were saved and the script is finished: whether the start of the semester or the hours are still missing.
     private(set) var needsSetup: Bool?
+    /// The model is reading the page.
+    private(set) var reading = false
+    /// Why the page could not be read; the user may try again.
+    private(set) var trouble: String?
+    /// The page the classes came from, as a fingerprint: the same page later needs no model.
+    @ObservationIgnored private(set) var table: String?
+    @ObservationIgnored private let model: TableModel?
+    @ObservationIgnored private let watch: TableWatch?
+    @ObservationIgnored private var pending: (id: String, work: Task<Void, Never>)?
+    @ObservationIgnored private var reads = 0
+    @ObservationIgnored private var confirmed = false
+    @ObservationIgnored private let readLimit: Duration
+    /// A week of classes is a few thousand characters; more is not a timetable.
+    static let mostText = 24_000
+    static let mostReads = 6
     /// What the user chose, by question.
     @ObservationIgnored private(set) var answers: [String: String]
     /// What the school told its students, newest first.
@@ -94,13 +137,19 @@ final class TimetableImport {
 
     private struct Unreadable: Error {}
 
-    init(school: String, store: TimetableStore, answers: [String: String] = [:]) {
+    init(school: String, store: TimetableStore, answers: [String: String] = [:], model: TableModel? = nil, watch: TableWatch? = nil, readLimit: Duration = .seconds(75)) {
         self.school = school
         self.store = store
         self.answers = answers
+        self.model = model
+        self.watch = watch
+        self.readLimit = readLimit
     }
 
     func begin(_ asking: Asking = .everything) {
+        self.cancel()
+        self.trouble = nil
+        self.confirmed = false
         self.asking = asking
         self.notices = []
         self.running = true
@@ -118,12 +167,12 @@ final class TimetableImport {
         let id = message["id"] as? String
         let title = Self.text(data["title"]), said = Self.text(data["text"])
         switch (action, id) {
-        case ("toast", _): self.message = said
+        case ("toast", _): self.tell(said)
         case ("done", _): self.finish()
         case let ("alert", id?):
-            guard self.asking == .everything else {
+            guard self.asking == .everything, plainTrouble(said) == nil else {
                 // Nearly always "sign in first, then go on"; when it is a complaint, the user can read it.
-                self.message = said
+                self.tell(said)
                 return self.resolve(id, true, "true")
             }
             let confirm = Self.text(data["confirm"])
@@ -139,6 +188,8 @@ final class TimetableImport {
             if self.asking != .everything, let known = self.answers[title], let index = names.firstIndex(of: known) { return self.resolve(id, true, "\(index)") }
             if self.asking == .nothing { return self.resolve(id, true, "null") }
             self.question = ImportQuestion(id: id, title: title, text: "", kind: .pick(items: names, selected: Self.int(data["selected"]) ?? -1))
+        case let ("read", id?): self.read(id, said)
+        case let ("check", id?): self.check(id, data)
         case ("notices", _): self.notices = (Self.parse(Self.text(data["json"])) as? [[String: Any]] ?? []).map { Self.text($0["text"]) }.filter { !$0.isEmpty }
         case let ("courses", id?): self.save(id) { try self.keepCourses(Self.text(data["json"])) }
         case let ("slots", id?): self.save(id) { try self.keepSlots(Self.text(data["json"])) }
@@ -148,7 +199,20 @@ final class TimetableImport {
         }
     }
 
-    func confirm(_ question: ImportQuestion) { self.reply(question, "true") }
+    func confirm(_ question: ImportQuestion) {
+        if case .review = question.kind { self.confirmed = true }
+        self.reply(question, "true")
+    }
+
+    /// Stops waiting for the model.
+    func cancel(_ why: String? = nil) {
+        guard let pending = self.pending else { return }
+        self.pending = nil
+        pending.work.cancel()
+        self.reading = false
+        self.trouble = why
+        self.resolve(pending.id, true, "null")
+    }
     func type(_ text: String, for question: ImportQuestion) {
         self.answers[question.title] = text
         self.reply(question, Self.quoted(text))
@@ -161,7 +225,92 @@ final class TimetableImport {
 
     /// What each question means when it is waved away.
     func dismiss(_ question: ImportQuestion) {
-        if case .say = question.kind { self.reply(question, "false") } else { self.reply(question, "null") }
+        switch question.kind {
+        case .say: self.reply(question, "false")
+        case .review: self.decline(question)
+        default: self.reply(question, "null")
+        }
+    }
+
+    func decline(_ question: ImportQuestion) {
+        self.trouble = "没有保存"
+        self.reply(question, "false")
+    }
+
+    /// The rules the model follows are the app's own; all the page gives is the text to read.
+    private func read(_ id: String, _ text: String) {
+        guard let model else { return self.resolve(id, true, "null") }
+        let print = SHA256.hash(data: Data(text.utf8)).map { String(format: "%02x", $0) }.joined()
+        if self.watch?.skip(print) == true { return self.resolve(id, true, "null") }
+        let refused: String? = self.pending != nil ? "正在读上一页"
+            : text.utf16.count > Self.mostText ? "这一页内容太多，打开只有课表的那一页"
+            : self.reads >= Self.mostReads ? "读了太多次，退出后再试" : nil
+        if let refused {
+            self.trouble = refused
+            return self.resolve(id, true, "null")
+        }
+        self.reads += 1
+        self.confirmed = false
+        self.table = print
+        self.trouble = nil
+        self.message = "找到课表，正在读…"
+        self.reading = true
+        let limit = self.readLimit
+        let work = Task { [weak self] in
+            let result: Result<String, Error>
+            do {
+                result = .success(try await withThrowingTaskGroup(of: String.self) { group in
+                    group.addTask { try await model(text) }
+                    group.addTask {
+                        try await Task.sleep(for: limit)
+                        throw TooSlow()
+                    }
+                    defer { group.cancelAll() }
+                    return try await group.next()!
+                })
+            } catch {
+                result = .failure(error)
+            }
+            guard !Task.isCancelled, let self else { return }
+            self.pending = nil
+            self.reading = false
+            switch result {
+            case let .success(said): self.resolve(id, true, Self.quoted(said))
+            case let .failure(error):
+                let why = error is TooSlow ? "等了太久，没有读出来" : error.localizedDescription
+                self.trouble = plainTrouble(why) ?? why
+                self.watch?.failed()
+                self.resolve(id, true, "null")
+            }
+        }
+        self.pending = (id, work)
+    }
+
+    private struct TooSlow: Error {}
+
+    private func check(_ id: String, _ data: [String: Any]) {
+        guard self.model != nil else { return self.resolve(id, true, "false") }
+        // By itself Pinkie never says yes.
+        if self.asking == .nothing {
+            if let print = self.table, let found = Self.parse(Self.text(data["courses"])) as? [[String: Any]] {
+                var proposed = self.store.timetable
+                if self.merge(Self.courses(found), into: &proposed) { self.watch?.proposed(print, proposed) }
+            }
+            return self.resolve(id, true, "false")
+        }
+        self.message = nil
+        let confirm = Self.text(data["confirm"])
+        self.question = ImportQuestion(id: id, title: Self.text(data["title"]), text: Self.text(data["text"]), kind: .review(confirm: confirm.isEmpty ? "存下来" : confirm))
+    }
+
+    /// What the script says; a failure in the browser's own words becomes a state the user can try again from.
+    private func tell(_ said: String) {
+        guard let trouble = plainTrouble(said) else {
+            self.message = said
+            return
+        }
+        NSLog("PinkieTimetable: %@", said)
+        self.trouble = trouble
     }
 
     private func reply(_ question: ImportQuestion, _ value: String) {
@@ -183,27 +332,40 @@ final class TimetableImport {
     private func finish() {
         self.running = false
         self.question = nil
-        if self.courses > 0 { self.needsSetup = !self.knowsStart || (!self.knowsSlots && self.store.timetable.needsSlots) }
+        // A page the model reads never says when the semester starts; what the user said before still holds.
+        let startMissing = !self.knowsStart && (self.model == nil || self.store.timetable.semesterStart == nil)
+        if self.courses > 0 { self.needsSetup = startMissing || (!self.knowsSlots && self.store.timetable.needsSlots) }
     }
 
     private func resolve(_ id: String, _ ok: Bool, _ value: String) { self.answer("window.pinkieTimetableAnswer(\(Self.quoted(id)), \(ok), \(value))") }
 
-    private func keepCourses(_ text: String) throws {
-        guard let found = Self.parse(text) as? [[String: Any]] else { throw Unreadable() }
+    private static func courses(_ found: [[String: Any]]) -> [Course] {
         var used = Set<String>(), seen = Set<Course>(), kept: [Course] = []
         for var course in found.compactMap(Self.course) where seen.insert(course).inserted {
             // Same class, same time, two rooms: both stay, each with an id of its own.
             while !used.insert(course.id).inserted { course.id += "+" }
             kept.append(course)
         }
+        return kept
+    }
+
+    private func merge(_ kept: [Course], into table: inout Timetable) -> Bool {
+        guard !kept.isEmpty else { return false }
+        let all = kept + table.courses.filter(\.mine)
+        table.school = self.school
+        table.courses = all
+        table.changes.removeAll { change in !all.contains { $0.id == change.course } }
+        table.totalWeeks = max(table.totalWeeks, all.flatMap(\.weeks).max() ?? 0)
+        return true
+    }
+
+    private func keepCourses(_ text: String) throws {
+        guard let found = Self.parse(text) as? [[String: Any]] else { throw Unreadable() }
+        // A page the model read is kept only after the user looked at it.
+        if self.model != nil, !self.confirmed { return }
+        let kept = Self.courses(found)
         guard !kept.isEmpty else { return }
-        try self.store.update { table in
-            let all = kept + table.courses.filter(\.mine)
-            table.school = self.school
-            table.courses = all
-            table.changes.removeAll { change in !all.contains { $0.id == change.course } }
-            table.totalWeeks = max(table.totalWeeks, all.flatMap(\.weeks).max() ?? 0)
-        }
+        try self.store.update { _ = self.merge(kept, into: &$0) }
         self.courses = kept.count
     }
 
