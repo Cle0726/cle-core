@@ -97,7 +97,7 @@ internal fun AccountMenu(
   LaunchedEffect(active, connected, session?.deviceId) {
     if (!connected) return@LaunchedEffect
     quietly { app.pinkieMemory.syncProfile() }
-      }
+  }
   LaunchedEffect(Unit) { quietly { app.pinkieCards.refreshBriefing() } }
   LaunchedEffect(Unit) { quietly { app.pinkie.refreshMembership() } }
 

@@ -2,6 +2,7 @@ package ai.openclaw.app.pinkie.ui
 
 import ai.openclaw.app.MainViewModel
 import ai.openclaw.app.NodeApp
+import ai.openclaw.app.chat.ChatMessage
 import ai.openclaw.app.pinkie.PhoneScene
 import ai.openclaw.app.pinkie.PhoneTask
 import ai.openclaw.app.pinkie.PhoneTaskProgress
@@ -33,7 +34,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -149,20 +149,27 @@ internal fun deskCardTitle(
   activity: String,
 ): String = if (waiting > 0) waitingTitle?.takeIf { it.isNotBlank() } ?: "有 $waiting 项待处理" else activity
 
-internal fun deskSubtitle(
-  connected: Boolean,
-  failures: Int,
-  hasShelf: Boolean,
-  tab: Int,
-): String =
-  when {
-    !connected -> "电脑未连接"
-    failures >= 3 && !hasShelf -> "工作台暂不可用，请检查电脑版本和手机访问开关。"
-    failures >= 3 -> "暂时读不到最新进度，点刷新重试。"
-    !hasShelf -> "正在读取电脑记录…"
-    tab == 0 -> "当前对话 · 电脑启动后最近 20 轮"
-    else -> "当前对话 · 最近 60 件作品"
-  }
+/** What the user said to start a turn: the last words of theirs from around the time it began. */
+internal fun turnTitle(
+  messages: List<ChatMessage>,
+  since: Long,
+): String? =
+  messages
+    .lastOrNull { message ->
+      val at = message.timestampMs ?: return@lastOrNull false
+      message.role.equals("user", ignoreCase = true) && at in (since - TITLE_BEFORE_MS)..(since + TITLE_AFTER_MS) && showsSomething(message)
+    }?.content
+    ?.firstOrNull { it.type == "text" }
+    ?.text
+    ?.let { it.trim().replace(SENT_STAMP, "") }
+    ?.takeIf { it.isNotBlank() && automaticNote(it) == null }
+    ?.lineSequence()
+    ?.first()
+    ?.take(40)
+
+private const val TITLE_BEFORE_MS = 90_000L
+private const val TITLE_AFTER_MS = 5_000L
+private val SENT_STAMP = Regex("^\\[\\w{3} \\d{4}-[^\\]]{6,34}]\\s*")
 
 @Composable
 internal fun PocketDesk(
@@ -208,6 +215,7 @@ internal fun PocketDeskContent(
   onConnect: (() -> Unit)? = null,
   waitingTitle: String? = null,
   history: DeskHistory? = null,
+  said: (Long) -> String? = { null },
   clips: @Composable () -> Unit,
 ) {
   val live by screen.state.collectAsState()
@@ -345,7 +353,7 @@ internal fun PocketDeskContent(
             StitchLine()
             readAt?.let { Text("上次读取 · " + taskTime(it.time), color = colors.inkSoft, style = MaterialTheme.typography.bodySmall) }
             turns.firstOrNull()?.takeIf { tab == 0 && (!connected || active == null) }?.let {
-              Text(deskTaskName(it.stage), fontFamily = songti, fontWeight = FontWeight.Bold, color = colors.ink)
+              Text(said(it.since) ?: deskTaskName(it.stage), fontFamily = songti, fontWeight = FontWeight.Bold, color = colors.ink)
               Text(stepSummary(it.steps, it.failed, it.state == "running"), color = colors.inkSoft, style = MaterialTheme.typography.bodySmall)
             }
           }
@@ -413,7 +421,7 @@ internal fun PocketDeskContent(
               val count = shelf?.files?.count { it.run == turn.id } ?: 0
               Column(Modifier.padding(vertical = Space.M), verticalArrangement = Arrangement.spacedBy(Space.XS)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(Space.S)) {
-                  Text(deskTaskName(turn.stage), Modifier.weight(1f), fontFamily = songti, fontWeight = FontWeight.Bold, color = colors.ink)
+                  Text(said(turn.since) ?: deskTaskName(turn.stage), Modifier.weight(1f), maxLines = 2, fontFamily = songti, fontWeight = FontWeight.Bold, color = colors.ink)
                   Text(taskTime(turn.since), color = colors.inkSoft, style = MaterialTheme.typography.bodySmall)
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -431,7 +439,8 @@ internal fun PocketDeskContent(
           }
         }
       }
-      if (connected && !working && waiting == 0 && live.available) item { QuietPill("接管电脑", Modifier.fillMaxWidth(), onClick = onTake) }
+      // An empty desk has one thing to do; taking over stays on the screen key at the top.
+      if (connected && !working && waiting == 0 && live.available && turns.isNotEmpty()) item { QuietPill("接管电脑", Modifier.fillMaxWidth(), onClick = onTake) }
     } else {
       item {
         if (run != null) TextButton(onClick = { run = null }) { Text("仅看本轮 · 显示全部作品") }
@@ -458,16 +467,6 @@ internal fun PocketDeskContent(
             Text(if (file.ready) "$size · 版本 " + file.v else "无可用副本 · 请在电脑查看", color = colors.inkSoft, style = MaterialTheme.typography.bodySmall)
           }
           if (connected && foreground && file.canPreviewImage()) WorkPrint(client, file, session)
-        }
-      }
-    }
-    if (connected && !failed) {
-      item {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-          Text(deskSubtitle(true, 0, shelf != null, tab), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = colors.inkSoft)
-          TextButton(enabled = !asking, onClick = retry) {
-            if (asking) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp) else Text("刷新")
-          }
         }
       }
     }

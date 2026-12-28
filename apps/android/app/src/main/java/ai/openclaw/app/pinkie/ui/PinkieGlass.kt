@@ -15,9 +15,11 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
@@ -207,7 +209,7 @@ internal fun Backdrop(
           painter = painterResource(theme.artwork),
           contentDescription = null,
           modifier = Modifier.fillMaxSize(),
-          alpha = if (dark) 0.105f else 1f,
+          alpha = if (dark) 0.22f else 1f,
           contentScale = ContentScale.FillBounds,
         )
         PaperCharm(theme, dark)
@@ -328,7 +330,7 @@ internal fun GroupLine() {
 internal fun RoundButton(
   icon: ImageVector,
   label: String,
-  behind: HazeState,
+  @Suppress("UNUSED_PARAMETER") behind: HazeState,
   enabled: Boolean = true,
   onClick: () -> Unit,
 ) {
@@ -338,8 +340,10 @@ internal fun RoundButton(
       Modifier
         .size(46.dp)
         .jelly(source, down = 0.97f)
-        .keycap(source, CircleShape, edge = paleEdge(), enabled = enabled, depth = 3.dp)
-        .glass(behind, CircleShape, Material.Card, level = null)
+        .keycap(source, CircleShape, edge = stationeryGold().copy(alpha = 0.3f), enabled = enabled, depth = 2.dp)
+        .background(sheetPaper(), CircleShape)
+        .border(1.dp, stationeryGold().copy(alpha = 0.6f), CircleShape)
+        .clip(CircleShape)
         .glint()
         .clickable(interactionSource = source, indication = LocalIndication.current, enabled = enabled, onClick = onClick),
     contentAlignment = Alignment.Center,
@@ -419,15 +423,14 @@ internal fun QuietPill(
     onClick = onClick,
     enabled = enabled && !busy,
     shape = CircleShape,
-    colors = ButtonDefaults.outlinedButtonColors(containerColor = colors.fill, contentColor = colors.ink),
-    border = null,
+    colors = ButtonDefaults.outlinedButtonColors(containerColor = sheetPaper(), contentColor = colors.primary, disabledContainerColor = sheetPaper()),
+    border = BorderStroke(1.dp, stationeryGold().copy(alpha = 0.6f)),
     contentPadding = PaddingValues(horizontal = 20.dp),
     interactionSource = source,
     modifier =
       modifier
         .jelly(source, down = 0.975f)
-        .keycap(source, CircleShape, edge = paleEdge(), enabled = enabled && !busy)
-        .topLight(CircleShape, 0.7f)
+        .keycap(source, CircleShape, edge = stationeryGold().copy(alpha = 0.3f), enabled = enabled && !busy, depth = 2.dp)
         .heightIn(min = 50.dp),
   ) { PillFace(text, busy, done = false) }
 }

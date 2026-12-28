@@ -86,27 +86,27 @@ fun PinkieApp(viewModel: MainViewModel) {
           val table by app.timetable.state.collectAsState()
           val host by viewModel.activeGatewayStableId.collectAsState()
           val main by viewModel.mainSessionKey.collectAsState()
-        val local = remember(activeSession?.username, host, connection.isConnected) { app.selectPhone(host?.takeIf { connection.isConnected }) }
-        LaunchedEffect(local, connection.isConnected, host) {
-          withContext(Dispatchers.IO) {
-            app.todoReminders.run()
-            local.briefing.schedule()
-            val computer = host ?: return@withContext
-            if (!connection.isConnected) return@withContext
-            val runtime = app.ensureRuntime()
-            val request: suspend (String, String, Long) -> String = { method, params, timeout ->
-              fun current() = app.phoneData === local && runtime.activeGatewayStableId.value == computer && app.pinkie.session.value == activeSession && runtime.gatewayConnectionDisplay.value.isConnected
-              check(current())
-              runtime.operatorRequest(method, params, timeout).also { check(current()) }
-            }
-            while (true) {
-              runCatching { local.briefing.sync(computer, request) }
-              runCatching { local.todos.sync(computer, request) }
-              runCatching { local.memories.sync(request) }
-              delay(30_000)
+          val local = remember(activeSession?.username, host, connection.isConnected) { app.selectPhone(host?.takeIf { connection.isConnected }) }
+          LaunchedEffect(local, connection.isConnected, host) {
+            withContext(Dispatchers.IO) {
+              app.todoReminders.run()
+              local.briefing.schedule()
+              val computer = host ?: return@withContext
+              if (!connection.isConnected) return@withContext
+              val runtime = app.ensureRuntime()
+              val request: suspend (String, String, Long) -> String = { method, params, timeout ->
+                fun current() = app.phoneData === local && runtime.activeGatewayStableId.value == computer && app.pinkie.session.value == activeSession && runtime.gatewayConnectionDisplay.value.isConnected
+                check(current())
+                runtime.operatorRequest(method, params, timeout).also { check(current()) }
+              }
+              while (true) {
+                runCatching { local.briefing.sync(computer, request) }
+                runCatching { local.todos.sync(computer, request) }
+                runCatching { local.memories.sync(request) }
+                delay(30_000)
+              }
             }
           }
-        }
           var opened by remember { mutableStateOf<String?>(null) }
           LaunchedEffect(host, main, connection.isConnected) {
             if (connection.isConnected && main.startsWith("agent:") && host != null && opened != host) {

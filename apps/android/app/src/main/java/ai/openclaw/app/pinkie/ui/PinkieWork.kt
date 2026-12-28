@@ -75,7 +75,8 @@ internal fun Workbench(
   key(history, session) {
     Box {
       Column(if (focus > 0.dp) Modifier.blur(focus) else Modifier) {
-        PocketDeskContent(client, app.liveScreen, session, 0, connected, foreground, pending, status, waiting, onReturn, onTake, replying, onConnect, waitingTitle, history) {
+        val said by viewModel.chatMessages.collectAsState()
+        PocketDeskContent(client, app.liveScreen, session, 0, connected, foreground, pending, status, waiting, onReturn, onTake, replying, onConnect, waitingTitle, history, { since -> turnTitle(said, since) }) {
           val playbooks by app.pinkieMemory.playbooks.collectAsState()
           val messages by viewModel.chatMessages.collectAsState()
           LaunchedEffect(connected) {

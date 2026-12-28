@@ -264,7 +264,7 @@ internal fun HomeScreen(
               Column(verticalArrangement = Arrangement.spacedBy(6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 if (!connection.isConnected) {
                   Text(
-                    "电脑未连接 · 手机直连 ›",
+                    "手机直连 ›",
                     style = MaterialTheme.typography.labelMedium,
                     color = LocalGlass.current.ink,
                     modifier =
@@ -717,7 +717,7 @@ private fun SessionsSheet(
       Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         SheetRow("手机直连对话 · 无需电脑", selected = true) { onClose() }
         Text(
-          "当前在手机上直接和碧琪聊天；连接电脑后可同步查看电脑上的历史对话。",
+          "连接电脑后可看电脑上的对话",
           style = MaterialTheme.typography.bodySmall,
           color = LocalGlass.current.inkSoft,
           modifier = Modifier.padding(horizontal = 4.dp),
@@ -920,16 +920,16 @@ private fun MenuSheet(
   }
   GlassDrawer(behind = behind, from = from, onClose = onClose, title = if (chats == null) "" else "Pinkie") {
     if (chats == null) {
-      Column(Modifier.imePadding().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.L)) { body() }
+      Column(Modifier.imePadding().navigationBarsPadding().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.L)) { body() }
     } else {
       Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) { chats() }
-      AccountBar(app) { menu = it }
+      Box(Modifier.navigationBarsPadding()) { AccountBar(app) { menu = it } }
     }
   }
   Presence(menu) { over ->
     CompositionLocalProvider(LocalGrowFrom provides over) {
       GlassSheet(behind = behind, onClose = { menu = null }, title = "账号") {
-        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.L)) { body() }
+        Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding(), verticalArrangement = Arrangement.spacedBy(Space.L)) { body() }
       }
     }
   }

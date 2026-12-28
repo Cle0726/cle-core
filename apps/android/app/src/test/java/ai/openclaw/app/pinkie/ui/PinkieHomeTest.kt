@@ -73,8 +73,6 @@ class PinkieHomeTest {
     val scene = PhoneScene(pending = true, replying = false, takenOver = true, foreground = true, connected = true)
     val status = progress.status(scene)
     assertEquals("你在操作", deskHeadline("你在操作", takenOver = true, working = true, taskStatus = status, pending = true, toolStatus = "正在操作电脑"))
-    assertEquals("暂时读不到最新进度，点刷新重试。", deskSubtitle(connected = true, failures = 3, hasShelf = true, tab = 0))
-    assertEquals("工作台暂不可用，请检查电脑版本和手机访问开关。", deskSubtitle(connected = true, failures = 3, hasShelf = false, tab = 0))
   }
 
   @Test
@@ -402,5 +400,12 @@ class PinkieHomeTest {
     assertEquals("Pinkie · 连做 4 步", liveLabel(PinkieLiveState(working = PinkieLiveState.Working(tool = "computer", step = "连做 4 步"))))
     assertEquals("Pinkie 在看网页", liveLabel(PinkieLiveState(working = PinkieLiveState.Working(tool = "app_browser"))))
     assertEquals("空闲", liveLabel(PinkieLiveState()))
+  }
+
+  @Test
+  fun aTurnIsNamedByWhatTheUserSaid() {
+    val asked = ChatMessage("u", "user", listOf(ChatMessageContent(text = "整理评分表\n第二行")), 100_000L)
+    assertEquals("整理评分表", turnTitle(listOf(asked), since = 101_000L))
+    assertEquals(null, turnTitle(listOf(asked), since = 400_000L))
   }
 }

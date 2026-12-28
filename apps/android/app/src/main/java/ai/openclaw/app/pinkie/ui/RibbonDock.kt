@@ -9,6 +9,7 @@ import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -233,7 +234,7 @@ internal fun RibbonDock(
             .offset { IntOffset((4.dp + cell * (deck?.position ?: 0f)).roundToPx(), 4.dp.roundToPx()) }
             .size(cell, DOCK - 8.dp)
             .graphicsLayer { alpha = 1f - amount }
-            .background(LocalGlass.current.picked, CircleShape),
+            .background(if (isSystemInDarkTheme()) MaterialTheme.colorScheme.primary.copy(alpha = 0.32f) else LocalGlass.current.picked, CircleShape),
         )
       }
       Row(

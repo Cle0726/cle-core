@@ -27,6 +27,9 @@ import ai.openclaw.app.ui.chat.chatTimelineItemKey
 import ai.openclaw.app.ui.chat.outboxItemsForSession
 import ai.openclaw.app.ui.chat.rememberBase64ImageState
 import ai.openclaw.app.ui.chat.rememberChatReaderScrollController
+import android.Manifest
+import android.content.pm.PackageManager
+import android.net.Uri
 import android.text.format.Formatter
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -131,6 +134,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.core.content.FileProvider
 import androidx.lifecycle.viewModelScope
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
@@ -142,6 +146,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
+import java.io.File
 
 /** The one thing waiting for a yes: a command or a card. */
 private data class Waiting(
@@ -283,10 +288,12 @@ internal fun ChatPane(
           CardPreview(answers, card, behind, onOpen = { onOpenCard(card, it) }, opened = openedCard == card.id)
         }
       }
-      notice()
+      // The attach menu opens over these lines: they step aside.
+      var attaching by remember { mutableStateOf(false) }
+      AnimatedVisibility(!attaching) { notice() }
       RibbonDock(behind, sessionKey, reading, touch, ongoing || waiting > 0, onSchedule) {
         // One thing leads the page: the composer, until something waits for a yes.
-        Composer(viewModel, behind, leads = waiting == 0, flights = flights, deliver = deliver)
+        Composer(viewModel, behind, leads = waiting == 0, flights = flights, deliver = deliver, onAttaching = { attaching = it })
       }
     }
     FlightOverlay(flights)
@@ -464,7 +471,7 @@ private fun Messages(
           modifier = Modifier.align(Alignment.Center).padding(horizontal = 20.dp, vertical = 16.dp).padding(bottom = bottom),
         )
       } else {
-        Box(Modifier.fillMaxSize().padding(bottom = bottom), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxSize().padding(bottom = bottom), contentAlignment = Alignment.BottomCenter) {
           androidx.compose.material3.TextButton(onClick = onChats) {
             Icon(PocketGlyph.Forum, null, Modifier.size(19.dp))
             Text("查看历史会话", modifier = Modifier.padding(start = 8.dp))
@@ -691,7 +698,16 @@ private fun Picture(base64: String) {
 
 @Composable
 private fun Picture(image: ImageBitmap) {
-  Image(bitmap = image, contentDescription = "图片", modifier = Modifier.keepHorizontal().widthIn(max = bubbleWidth()).heightIn(max = 260.dp).clip(RoundedCornerShape(10.dp)))
+  Image(
+    bitmap = image,
+    contentDescription = "图片",
+    modifier =
+      Modifier
+        .keepHorizontal()
+        .widthIn(max = bubbleWidth())
+        .heightIn(max = 260.dp)
+        .clip(RoundedCornerShape(10.dp)),
+  )
 }
 
 @Composable
@@ -928,6 +944,7 @@ private fun Composer(
   leads: Boolean,
   flights: SendFlights,
   deliver: (PhonePost) -> Unit,
+  onAttaching: (Boolean) -> Unit,
 ) {
   val running by viewModel.pendingRunCount.collectAsState()
   val scope = rememberCoroutineScope()
@@ -984,6 +1001,31 @@ private fun Composer(
         }
       }
     }
+  // A photo taken now goes the same way as a picked one.
+  val context = LocalContext.current
+  var shot by rememberSaveable { mutableStateOf("") }
+  val camera =
+    rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { taken ->
+      val uri = shot.takeIf { it.isNotEmpty() }?.let(Uri::parse)
+      if (taken && uri != null) {
+        scope.launch {
+          preparingFiles = true
+          try {
+            draft.add(withContext(Dispatchers.IO) { loadPickedFiles(resolver, listOf(uri)) })
+          } finally {
+            preparingFiles = false
+          }
+        }
+      }
+    }
+  val shoot = {
+    val folder = File(context.cacheDir, "workspace-files/camera").apply { mkdirs() }
+    val uri = FileProvider.getUriForFile(context, context.packageName + ".fileprovider", File(folder, "photo-${System.currentTimeMillis()}.jpg"))
+    shot = uri.toString()
+    camera.launch(uri)
+  }
+  // The app declares the camera, so the system's camera page needs the permission too.
+  val allow = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted -> if (granted) shoot() }
   val gateway by viewModel.activeGatewayStableId.collectAsState()
   val posts = draft.posts.visible(sessionKey, gateway)
   val sending = posts.any { it.outcome == null }
@@ -1004,12 +1046,12 @@ private fun Composer(
         .border(2.dp, glow, Radii.card)
         .padding(horizontal = 7.dp, vertical = 8.dp),
   ) {
-    if (!available) {
+    // With no computer the top bar and the pill above already say so.
+    if (!available && routing != MemoryLoadState.IDLE) {
       val label =
         when (routing) {
           MemoryLoadState.UNSUPPORTED -> "请升级电脑端，或从顶部切换到电脑主对话"
           MemoryLoadState.FAILED -> "无法确认手机记忆 · 轻点重试"
-          MemoryLoadState.IDLE -> "正在等待电脑连接…"
           else -> "正在确认手机记忆…"
         }
       Text(
@@ -1057,9 +1099,18 @@ private fun Composer(
     Row(verticalAlignment = Alignment.Bottom) {
       val plus = remember { MutableInteractionSource() }
       var choosing by remember { mutableStateOf(false) }
+      LaunchedEffect(choosing) { onAttaching(choosing) }
       Box {
         IconButton(enabled = !preparingFiles, onClick = { choosing = true }, interactionSource = plus, modifier = Modifier.size(50.dp).jelly(plus, down = 0.82f)) { Icon(PocketGlyph.Add, contentDescription = "加图片或文件") }
         DropdownMenu(expanded = choosing, onDismissRequest = { choosing = false }, shape = Radii.paper, containerColor = sheetPaper()) {
+          DropdownMenuItem(
+            text = { Text("拍照", fontFamily = songti) },
+            onClick = {
+              choosing = false
+              if (context.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) shoot() else allow.launch(Manifest.permission.CAMERA)
+            },
+          )
+          StitchLine(Modifier.padding(horizontal = Space.M))
           for ((label, kind) in listOf("图片" to "image/*", "文件" to "*/*")) {
             if (kind == "*/*") StitchLine(Modifier.padding(horizontal = Space.M))
             DropdownMenuItem(

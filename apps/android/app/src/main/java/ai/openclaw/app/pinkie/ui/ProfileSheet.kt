@@ -298,15 +298,14 @@ private fun ProfileEditor(
   if (busy || note.isNotBlank()) {
     Text(progress.ifEmpty { note }, color = if (note.startsWith("没")) MaterialTheme.colorScheme.error else colors.inkSoft, style = MaterialTheme.typography.bodyMedium)
   }
-  if (connected) {
+  if (connected && draft == null && note == "没读到资料") {
+    QuietPill("重新读取", Modifier.fillMaxWidth(), enabled = !busy) { scope.launch { sync(null) } }
+  }
+  if (connected && draft != null) {
     Row(horizontalArrangement = Arrangement.spacedBy(Space.M), verticalAlignment = Alignment.CenterVertically) {
-      QuietPill(if (draft == null) "重新读取" else "放弃更改", Modifier.weight(1f), enabled = !busy) {
-        if (draft != null) {
-          draft = null
-          note = ""
-        } else {
-          scope.launch { sync(null) }
-        }
+      QuietPill("放弃更改", Modifier.weight(1f), enabled = !busy) {
+        draft = null
+        note = ""
       }
       if (record != null) {
         SealButton(if (note == "没存上") "重试" else "保存", "保存资料", !busy && canSaveProfile(draft, current)) {

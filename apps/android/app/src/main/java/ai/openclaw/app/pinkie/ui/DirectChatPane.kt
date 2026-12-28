@@ -117,7 +117,7 @@ internal fun DirectChatPane(
   val sendPrompt: (String) -> Unit = { text ->
     val clean = text.trim()
     val id = UUID.randomUUID().toString()
-    if (clean.isNotEmpty() && app.directChat.send(clean, timetable, id)) {
+    if (clean.isNotEmpty() && app.directChat.send(clean, timetable, id = id)) {
       if (input.trim() == clean) flights.launch(id) else haptics.performHapticFeedback(HapticFeedbackType.Confirm)
       reading = false
       input = ""
@@ -342,7 +342,7 @@ private fun DirectComposer(
           .flightOrigin(flights, field = true),
       decorationBox = { field ->
         Box {
-          if (input.isEmpty() && !flights.lifting) Text("和碧琪聊聊…", style = MaterialTheme.typography.bodyLarge, color = LocalGlass.current.inkSoft)
+          if (input.isEmpty() && !flights.lifting) Text("和 Pinkie 聊聊…", style = MaterialTheme.typography.bodyLarge, color = LocalGlass.current.inkSoft)
           field()
         }
       },

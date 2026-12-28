@@ -220,9 +220,10 @@ private fun UpdateBanner(
                   }
                 } finally {
                   if (!dismissed && lifted != 0f) {
-                    settle = launch {
-                      animate(lifted, 0f, animationSpec = spring(dampingRatio = 0.7f, stiffness = 500f)) { at, _ -> lifted = at }
-                    }
+                    settle =
+                      launch {
+                        animate(lifted, 0f, animationSpec = spring(dampingRatio = 0.7f, stiffness = 500f)) { at, _ -> lifted = at }
+                      }
                   }
                 }
               }
@@ -463,7 +464,7 @@ private val INSTALL_PROBLEMS =
 
 @Composable
 private fun Status(text: String) {
-  Text(text, style = MaterialTheme.typography.bodyMedium, color = LocalGlass.current.ink)
+  Text(text, Modifier.fillMaxWidth().letterPaper().padding(20.dp), style = MaterialTheme.typography.bodyMedium, color = LocalGlass.current.ink)
 }
 
 @Composable

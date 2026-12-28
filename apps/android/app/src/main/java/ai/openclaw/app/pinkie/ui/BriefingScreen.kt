@@ -314,7 +314,7 @@ internal fun BriefingScreen(
             val at = deliveryClock(hour, minute)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
               ClockDigits("小时", hour) { hour = it }
-              Text(":", color = colors.primary, fontFamily = songti, fontSize = 38.sp)
+              Text(":", color = colors.primary, fontFamily = songti, fontSize = 56.sp)
               ClockDigits("分钟", minute) { minute = it }
             }
             if (time.isNotBlank() && times.morning.isNotBlank() && times.evening.isNotBlank()) {
@@ -351,11 +351,11 @@ private fun ClockDigits(
   BasicTextField(
     value,
     { next -> if (next.length <= 2 && next.all { it in '0'..'9' }) change(next) },
-    Modifier.width(100.dp).semantics { contentDescription = label }.padding(vertical = Space.S),
+    Modifier.width(128.dp).semantics { contentDescription = label }.padding(vertical = Space.S),
     singleLine = true,
     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
     cursorBrush = SolidColor(ink),
-    textStyle = MaterialTheme.typography.displaySmall.copy(fontFamily = songti, fontWeight = FontWeight.Bold, color = ink, textAlign = TextAlign.Center),
+    textStyle = MaterialTheme.typography.displayLarge.copy(fontSize = 56.sp, lineHeight = 64.sp, fontFamily = songti, fontWeight = FontWeight.Bold, color = ink, textAlign = TextAlign.Center),
   )
 }
 
